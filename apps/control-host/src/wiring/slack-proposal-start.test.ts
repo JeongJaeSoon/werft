@@ -43,6 +43,13 @@ afterAll(async () => {
   await client.close();
 });
 
+/** The stage's agent's display name, as its posts carry it. */
+async function displayName(stage: ProposalPressStage): Promise<string> {
+  const name = await schema.agentNameOf(db, stage.agentId);
+  if (name === null) throw new Error("the stage's agent has no name");
+  return name;
+}
+
 // The API role's interactions as wireSlackInteractions builds them: a signed
 // press of a proposal's [Start] reaches the starter over the database.
 describe("a proposal's [Start] through the API role's interactions", () => {
@@ -450,6 +457,7 @@ describe("a look-around run's card [Start] through the API role's interactions",
     expect(wired.ephemerals).toEqual([
       { userId: slackUserId, text: SLACK_NOTICE_MESSAGES.ja.channelOff },
     ]);
+    expect(wired.ephemeralNames).toEqual([await displayName(stage)]);
   });
 
   test.each(["ko", "en", "ja"] as const)(
@@ -475,6 +483,7 @@ describe("a look-around run's card [Start] through the API role's interactions",
           text: SLACK_NOTICE_MESSAGES[locale].proposalAlreadyStarted,
         },
       ]);
+      expect(wired.ephemeralNames).toEqual([await displayName(stage)]);
     },
   );
 
@@ -561,6 +570,7 @@ describe("a look-around run's card [Start] through the API role's interactions",
     expect(wired.posts[0]?.text).toContain(
       SLACK_NOTICE_MESSAGES.ja.lookAroundStartPost,
     );
+    expect(wired.posts[0]?.username).toBe(await displayName(stage));
     expect(await proposalRow(db, stage.proposalId)).toMatchObject({
       state: "started",
       started_by_user_id: userId,

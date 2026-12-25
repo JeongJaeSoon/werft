@@ -31,6 +31,7 @@ const state: WorkspaceMcpSessionState = {
   connection: { state: "active", generation: 3 },
   authKind: "bearer",
   agentConnection: null,
+  personConnection: null,
   audience: null,
   network: null,
   tools: ["mcp__docs__search"],
@@ -41,6 +42,7 @@ const state: WorkspaceMcpSessionState = {
   attemptRequesters: "inside",
   actor: null,
   routine: null,
+  answersIn: ["web"],
 };
 const fenced = { sessionId: "sess-1", attemptId: "att-1" };
 const call = (tool: string | null, method: string | null = "tools/call") => ({
@@ -165,6 +167,7 @@ describe("createWorkspaceMcpEgress", () => {
         kind: "granted",
         upstream: {
           url: "https://docs.example.test/mcp",
+          account: expect.any(String),
           target: "/mcp",
           headers: [["authorization", "Bearer example-static-value"]],
           allow: "public_https",
@@ -191,8 +194,28 @@ describe("createWorkspaceMcpEgress", () => {
           connection_owner: "workspace",
           connection_auth_kind: "bearer",
           tool: "search",
+          place: ["web"],
         },
       },
+    ]);
+  });
+
+  test("a call in a turn someone had run again names them, and where its answer goes", async () => {
+    const user = crypto.randomUUID();
+    const recoveredBy = {
+      principal: { kind: "user" as const, id: user },
+      actor_user_id: user,
+      agent_id: null,
+    };
+    const { decide, calls } = egress({ answersIn: ["dm"], recoveredBy });
+    await decide(fenced, call("search"));
+    expect(calls).toEqual([
+      expect.objectContaining({
+        result: expect.objectContaining({
+          place: ["dm"],
+          recovered_by: recoveredBy,
+        }),
+      }),
     ]);
   });
 
@@ -293,6 +316,7 @@ describe("createWorkspaceMcpEgress", () => {
       const decision = await decide(fenced, request);
       expect(decision?.kind === "granted" && decision.upstream).toEqual({
         url: "https://docs.example.test/mcp",
+        account: expect.any(String),
         target: "/mcp",
         headers: [],
         allow: "public_https",

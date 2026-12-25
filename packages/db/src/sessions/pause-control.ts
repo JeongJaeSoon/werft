@@ -198,7 +198,10 @@ export function pauseAtomic(
       const taken = await adoptPark(tx, session, { scope, input, now });
       // The park already said it was waiting; a person's pause changes who
       // may resume it.
-      if (taken.outcome === "accepted") {
+      if (
+        taken.outcome === "accepted" &&
+        taken.response.receipt_status === "succeeded"
+      ) {
         await tellPaused(tx, taken.response.receipt_id);
       }
       return taken;
@@ -294,7 +297,9 @@ export function pauseAtomic(
       turnRowId: null,
       now,
     });
-    await tellPaused(tx, receiptId);
+    // One that waits for its worker is told by how it comes out
+    // (settlePauseReceipt).
+    if (!bound) await tellPaused(tx, receiptId);
     return { outcome: "accepted", response };
   });
 }

@@ -271,11 +271,11 @@ function RefusedAddresses({ agentId }: { readonly agentId: string }) {
                   </Text>
                   {allowedSince(line, rows) ? (
                     <AllowedBadge />
-                  ) : (
+                  ) : asked ? (
                     <RequestState
                       request={asked.get(addressOf(line.host, line.port))}
                     />
-                  )}
+                  ) : null}
                 </div>
                 <Text as="span" variant="meta">
                   {t("agentEgress.denied.summary", {
@@ -299,7 +299,7 @@ function RefusedAddresses({ agentId }: { readonly agentId: string }) {
                 <AllowRefused
                   agentId={agentId}
                   line={line}
-                  request={asked.get(addressOf(line.host, line.port))}
+                  request={asked?.get(addressOf(line.host, line.port))}
                   onOutcome={setOutcome}
                 />
               ) : (
@@ -307,7 +307,7 @@ function RefusedAddresses({ agentId }: { readonly agentId: string }) {
                   agentId={agentId}
                   host={line.host}
                   port={line.port}
-                  request={asked.get(addressOf(line.host, line.port))}
+                  request={asked?.get(addressOf(line.host, line.port))}
                   onOutcome={setOutcome}
                 />
               )}

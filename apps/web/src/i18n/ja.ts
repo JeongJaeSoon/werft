@@ -25,6 +25,7 @@ import { agentSkillsJa } from "./agent-skills.ts";
 import { agentSlackJa } from "./agent-slack.ts";
 import { agentUsageJa } from "./agent-usage.ts";
 import { apiKeysJa } from "./api-keys.ts";
+import { auditExportJa } from "./audit-export.ts";
 import { auditLogJa } from "./audit-log.ts";
 import { auditViewJa } from "./audit-view.ts";
 import { authJa } from "./auth.ts";
@@ -51,6 +52,7 @@ import { modelsJa } from "./models.ts";
 import { networkAccessJa } from "./network-access.ts";
 import { outputsJa } from "./outputs.ts";
 import { permissionsJa } from "./permissions.ts";
+import { personalMcpJa } from "./personal-mcp.ts";
 import { preferencesJa } from "./preferences.ts";
 import { rosterJa } from "./roster.ts";
 import { runtimePackagesJa } from "./runtime-packages.ts";
@@ -75,6 +77,7 @@ import { watchedWaitsJa } from "./watched-waits.ts";
 import { workspaceJa } from "./workspace.ts";
 import { workspaceGeneralJa } from "./workspace-general.ts";
 import { workspaceMcpJa } from "./workspace-mcp.ts";
+import { workspaceSlackSystemJa } from "./workspace-slack-system.ts";
 
 export const slackJa = {
   "slack.error.config":
@@ -224,7 +227,7 @@ export const slackJa = {
   "slack.appMenu": "Slack アプリのメニュー",
   "slack.proactive": "先に提案する",
   "slack.proactive.sentence.mixed":
-    "このエージェントは {proposing} では先に提案し、{calling} では呼ばれたときだけ答えます。",
+    "先に提案するチャンネルは{proposing}件、呼ばれたときだけ答えるチャンネルは{calling}件です。",
   "slack.proactive.sentence.allProposing":
     "このエージェントは、つないだすべてのチャンネルで先に提案します。",
   "slack.proactive.sentence.allCalling":
@@ -239,7 +242,6 @@ export const slackJa = {
     "このエージェントは、どのチャンネルでも先に提案しません。呼ばれればそのまま答えます。",
   "slack.proactive.unavailable":
     "この環境には会話の実行環境がないため、「先に提案する」はオンにできません。",
-  "slack.proactive.more": "{names} ほか {count} 件",
   "slack.proactive.offNote":
     "オフにすると、すべてのチャンネルが「呼ばれたときだけ答える」と同じになります。すでに始めた作業と待っている返事はそのまま続きます。",
   "slack.proactive.threadNote":
@@ -516,6 +518,7 @@ export const ja: Record<MessageKey, string> = {
   ...sessionListJa,
   ...flowJa,
   ...linkedJa,
+  ...personalMcpJa,
   ...loginMethodsJa,
   ...loginProvidersJa,
   ...loginSessionsJa,
@@ -524,6 +527,7 @@ export const ja: Record<MessageKey, string> = {
   ...executionLimitsJa,
   ...budgetZeroJa,
   ...slackApprovalsJa,
+  ...auditExportJa,
   ...auditLogJa,
   ...auditViewJa,
   ...outputsJa,
@@ -535,6 +539,7 @@ export const ja: Record<MessageKey, string> = {
   ...workspaceJa,
   ...workspaceGeneralJa,
   ...workspaceMcpJa,
+  ...workspaceSlackSystemJa,
   ...networkAccessJa,
   ...skillLibraryJa,
   ...skillRepositoriesJa,

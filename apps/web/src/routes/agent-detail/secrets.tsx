@@ -95,7 +95,7 @@ export function AgentSecrets({ agent }: { readonly agent: Agent }) {
   const stuck = (address: { host: string; port: number }) => {
     const key = addressOf(address.host, address.port);
     const line = refused.data?.find((one) => sameAddress(one, address));
-    const latest = asked.get(key);
+    const latest = asked?.get(key);
     // Allowed once and shut again since, it may be asked for once more.
     const request = latest?.state === "allowed" ? undefined : latest;
     if (
@@ -129,7 +129,7 @@ export function AgentSecrets({ agent }: { readonly agent: Agent }) {
     return {
       note: (
         <>
-          {t(note)} <RequestState request={request} />
+          {t(note)} {request && <RequestState request={request} />}
         </>
       ),
       action:

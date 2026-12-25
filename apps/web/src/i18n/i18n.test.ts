@@ -101,6 +101,7 @@ import { agentSkillsEn, agentSkillsJa, agentSkillsKo } from "./agent-skills.ts";
 import { agentSlackEn, agentSlackJa, agentSlackKo } from "./agent-slack.ts";
 import { agentUsageEn, agentUsageJa, agentUsageKo } from "./agent-usage.ts";
 import { apiKeysEn, apiKeysJa, apiKeysKo } from "./api-keys.ts";
+import { auditExportEn, auditExportJa, auditExportKo } from "./audit-export.ts";
 import { auditLogEn, auditLogJa, auditLogKo } from "./audit-log.ts";
 import { auditViewEn, auditViewJa, auditViewKo } from "./audit-view.ts";
 import { authEn, authJa, authKo } from "./auth.ts";
@@ -177,6 +178,7 @@ import {
 } from "./network-access.ts";
 import { outputsEn, outputsJa, outputsKo } from "./outputs.ts";
 import { permissionsEn, permissionsJa, permissionsKo } from "./permissions.ts";
+import { personalMcpEn, personalMcpJa, personalMcpKo } from "./personal-mcp.ts";
 import { preferencesEn, preferencesJa, preferencesKo } from "./preferences.ts";
 import { rosterEn, rosterJa, rosterKo } from "./roster.ts";
 import {
@@ -249,6 +251,11 @@ import {
   workspaceMcpJa,
   workspaceMcpKo,
 } from "./workspace-mcp.ts";
+import {
+  workspaceSlackSystemEn,
+  workspaceSlackSystemJa,
+  workspaceSlackSystemKo,
+} from "./workspace-slack-system.ts";
 
 const catalogs = { ko, ja, en } as const;
 const variables = (text: string) => (text.match(/\{\w+\}/g) ?? []).sort();
@@ -475,6 +482,8 @@ describe("i18n", () => {
     "agentCard.connection",
     "agentCard.connectionNone",
     "agent.releases.field.connection",
+    "agent.releases.field.providerKind",
+    "agent.releases.field.providerEndpoint",
     "agent.ready.releaseTodo",
     "agent.newSession.blocked.connection",
     "settings.connections.empty",
@@ -851,6 +860,7 @@ describe("i18n", () => {
         sessionListKo,
         flowKo,
         linkedKo,
+        personalMcpKo,
         loginMethodsKo,
         loginProvidersKo,
         loginSessionsKo,
@@ -858,6 +868,7 @@ describe("i18n", () => {
         rosterKo,
         executionLimitsKo,
         slackApprovalsKo,
+        auditExportKo,
         auditLogKo,
         auditViewKo,
         outputsKo,
@@ -867,6 +878,7 @@ describe("i18n", () => {
         runtimePackagesKo,
         apiKeysKo,
         workspaceKo,
+        workspaceSlackSystemKo,
         workspaceGeneralKo,
         workspaceMcpKo,
         networkAccessKo,
@@ -932,6 +944,7 @@ describe("i18n", () => {
         sessionListJa,
         flowJa,
         linkedJa,
+        personalMcpJa,
         loginMethodsJa,
         loginProvidersJa,
         loginSessionsJa,
@@ -939,6 +952,7 @@ describe("i18n", () => {
         rosterJa,
         executionLimitsJa,
         slackApprovalsJa,
+        auditExportJa,
         auditLogJa,
         auditViewJa,
         outputsJa,
@@ -948,6 +962,7 @@ describe("i18n", () => {
         runtimePackagesJa,
         apiKeysJa,
         workspaceJa,
+        workspaceSlackSystemJa,
         workspaceGeneralJa,
         workspaceMcpJa,
         networkAccessJa,
@@ -1013,6 +1028,7 @@ describe("i18n", () => {
         sessionListEn,
         flowEn,
         linkedEn,
+        personalMcpEn,
         loginMethodsEn,
         loginProvidersEn,
         loginSessionsEn,
@@ -1020,6 +1036,7 @@ describe("i18n", () => {
         rosterEn,
         executionLimitsEn,
         slackApprovalsEn,
+        auditExportEn,
         auditLogEn,
         auditViewEn,
         outputsEn,
@@ -1029,6 +1046,7 @@ describe("i18n", () => {
         runtimePackagesEn,
         apiKeysEn,
         workspaceEn,
+        workspaceSlackSystemEn,
         workspaceGeneralEn,
         workspaceMcpEn,
         networkAccessEn,

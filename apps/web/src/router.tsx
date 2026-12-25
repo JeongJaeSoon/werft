@@ -421,6 +421,17 @@ const workspaceSlack = createRoute({
   component: WorkspaceSlackRoute,
 });
 
+// Slack sends the admin back here (`slackSystemInstallRedirectUrl`).
+const slackSystemInstall = createRoute({
+  getParentRoute: () => authed,
+  path: "/settings/workspace/integrations/slack/callback",
+  validateSearch: slackInstallSearch,
+  component: lazyRouteComponent(
+    () => import("./routes/workspace-slack-system-callback.tsx"),
+    "SlackSystemCallback",
+  ),
+});
+
 const workspaceGitHub = createRoute({
   getParentRoute: () => authed,
   path: "/settings/workspace/integrations/github",
@@ -779,6 +790,7 @@ const routeTree = root.addChildren([
     workspaceSettings,
     achievementRules,
     workspaceSlack,
+    slackSystemInstall,
     workspaceGitHub,
     workspaceGitHubNewApp,
     orgKeys,

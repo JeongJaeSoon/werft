@@ -2,7 +2,7 @@ import type { UserLocale } from "../access-control/auth.ts";
 import type {
   AuthorizationDecision,
   AuthorizationReason,
-} from "../access-control/authorization.ts";
+} from "../access-control/authorization-requests.ts";
 import type { SlackSurfaceAction } from "../agents/surfaces.ts";
 import {
   TURN_STORAGE_UNAVAILABLE_REASON,
@@ -97,11 +97,18 @@ const SLACK_NOTICE_MESSAGES_KO = {
   cutRoutineOfGuest: "게스트가 마지막으로 저장한 루틴의 작업이에요",
   cutRoutineUnconfirmed:
     "구성원으로 확인되지 않은 사람이 마지막으로 저장한 루틴의 작업이에요",
-  startFresh: "작업이 중간에 끊겼어요. 이 대화에는 아직 저장 지점이 없어요.",
-  startFreshWarning:
-    "이전 대화 문맥 없이 같은 요청을 처음부터 다시 해요. 끊기기 전에 한 일은 확인이 필요해요.",
-  startFreshContinue: "새 문맥으로 계속",
-  startFreshContinued: "새 문맥에서 같은 요청을 다시 하고 있어요",
+  // A session that stopped before it answered: the thread's next message
+  // starts it over, and its first answer opens with what became of the earlier
+  // attempt.
+  startFresh:
+    "답하기 전에 작업이 끊겼어요. 이 스레드에 이어서 말하면 새로 시작해요.",
+  startedFresh:
+    "앞의 시도는 답하기 전에 끊겼어요. 이 스레드를 읽고 새로 시작했어요.",
+  startedFreshOutsideUnknown: "바깥에 한 일이 있는지는 확인하지 못했어요.",
+  // Whoever presses the button an earlier release put on that notice.
+  startFreshPressed: "이 스레드에 이어서 말하면 새로 시작해요",
+  startFreshGoneOn: "이 작업은 이미 이어졌어요",
+  startFreshEnded: "이 작업은 이미 끝났어요",
   repositoryRequired:
     "이 에이전트가 쓸 수 있는 저장소가 없거나(저장소를 고르지 않았거나, 카탈로그에서 빠졌거나, 워크스페이스 상한이 허용하지 않아요) 에이전트의 GitHub 설정을 읽을 수 없어 시작하지 못했어요. 에이전트 관리자가 웹 콘솔에서 GitHub 설정을 확인하고, 저장소가 필요하면 골라 저장해야 해요",
   // The thread's connect card for a start a missing GitHub piece refused:
@@ -212,6 +219,9 @@ const SLACK_NOTICE_MESSAGES_KO = {
   // A mention in a task's thread while the task wraps up (closing): taken
   // up once it is done, said once per closing.
   taskClosingWait: "작업을 마무리하고 있어요. 끝나면 이 글에 이어서 답할게요.",
+  // A mention in the thread of work that ended by itself, where the
+  // installation keeps ended work's threads.
+  workEnded: "이 스레드의 작업은 끝났습니다. 새 스레드에서 불러 주세요",
   // A post in the thread of work that is stopped or paused (admission): no
   // turn is made of it. Said in the thread once a stop for an unmentioned
   // reply, and to whoever mentioned the agent alone when the mention does
@@ -301,6 +311,17 @@ const SLACK_NOTICE_MESSAGES_KO = {
   // A GitHub tool refused for the same people; never says who.
   githubRefused:
     "이 작업에 게스트이거나 확인되지 않은 사람이 참여해 GitHub 도구(PR, 이슈, 리뷰, CI, push, workflow)를 쓰지 않았어요. 워크스페이스 구성원이 이어서 요청하면 쓸 수 있어요",
+  // Where a person's own MCP account would have come first
+  // (ownAccountsUnusedText).
+  ownAccountSignInAgent:
+    "{servers}: 개인 계정에 다시 로그인해야 해서 에이전트 계정으로 했어요. 웹 콘솔의 내 계정에서 다시 로그인할 수 있어요",
+  ownAccountSignInWorkspace:
+    "{servers}: 개인 계정에 다시 로그인해야 해서 워크스페이스 계정으로 했어요. 웹 콘솔의 내 계정에서 다시 로그인할 수 있어요",
+  ownAccountNone: "{servers}: 에이전트 계정으로 했어요",
+  // With no other account; {account} is ownAccountPage, linked where it can be.
+  ownAccountSignIn:
+    "{servers}에 다시 로그인해야 해요. 웹 콘솔의 {account}에서 로그인하면 다음 메시지부터 쓸 수 있어요",
+  ownAccountPage: "내 계정",
   // Under a turn's answer, once: the addresses the egress refused in it
   // (egressDeniedText).
   egressDenied:
@@ -337,6 +358,12 @@ const SLACK_NOTICE_MESSAGES_KO = {
   // answer or a person's input carries it on.
   approvalWaitExpired:
     "승인 요청의 기한이 지나 작업을 일시 정지했어요. 지금 요청에 답하면 이어지고, {continue}",
+  // One that could not pause on it ended there, taking no answer any more.
+  approvalWaitEnded:
+    "답이 없이 요청의 기한이 지나 작업을 멈췄어요. 세션에서 이어 말하면 다시 이어 가요.",
+  // The same, when it cut off work outside that nobody could confirm.
+  approvalWaitCut:
+    "답을 기다리던 요청이 만료되어 하던 일이 끊겼어요. 하던 일이 밖에 이미 반영됐을 수 있어요. 끝났는지는 확인하지 못했어요. 세션에서 이어 말하면 다시 이어 가요.",
   // A task the agent proposed on its own: its [Start] button, and what the
   // presser alone is told when the press starts nothing.
   proposalStart: "시작",
@@ -397,45 +424,45 @@ const SLACK_NOTICE_MESSAGES_KO = {
   cleanupDeferredSession: "이 세션은 정할 일이 남아 정리를 미뤘어요.",
   // Werft's lines about a routine, where its runs go (routineNoticeText):
   // a run's first line and its [Pause], and the grey lines after.
-  routineLabel: "정해진 시간 실행",
+  routineLabel: "루틴",
   routinePause: "멈춤",
   routineResume: "다시 켜기",
   routineSkipsContinue:
-    "'{name}' 정해진 시간 실행의 회차를 {count}번 이어서 건너뛰었어요. 이대로 이어지면 스스로 멈춰요.",
+    "'{name}' 루틴의 회차를 {count}번 이어서 건너뛰었어요. 이대로 이어지면 스스로 멈춰요.",
   routinePausedMissed:
-    "'{name}' 정해진 시간 실행을 멈췄어요. 회차가 {count}번 이어서 돌지 못했어요. 웹 콘솔에서 다시 켤 수 있어요.",
+    "'{name}' 루틴을 멈췄어요. 회차가 {count}번 이어서 돌지 못했어요. 웹 콘솔에서 다시 켤 수 있어요.",
   routinePausedIgnored:
     "'{name}' 둘러보기를 멈췄어요. 제안을 낸 회차가 {count}번 이어서 아무도 시작하지 않은 채 기한이 지났어요. [다시 켜기]로 다시 켤 수 있어요.",
   routinePausedRunTokenMax:
-    "'{name}' 정해진 시간 실행을 멈췄어요. 앞 회차가 한 회차 최대 토큰을 넘겨 멈춘 채 {count}번 건너뛰었어요. 웹 콘솔에서 다시 켤 수 있어요.",
+    "'{name}' 루틴을 멈췄어요. 앞 회차가 한 회차 최대 토큰을 넘겨 멈춘 채 {count}번 건너뛰었어요. 웹 콘솔에서 다시 켤 수 있어요.",
   routinePausedThreadGone:
-    "'{name}' 정해진 시간 실행을 멈췄어요. 만든 스레드를 찾을 수 없어 회차가 {count}번 이어서 돌지 못했어요. 웹 콘솔에서 다시 켤 수 있어요.",
+    "'{name}' 루틴을 멈췄어요. 만든 스레드를 찾을 수 없어 회차가 {count}번 이어서 돌지 못했어요. 웹 콘솔에서 다시 켤 수 있어요.",
   routinePausedMakerUnseen:
-    "'{name}' 정해진 시간 실행을 멈췄어요. 만든 사람이 이 비공개 채널에 있는지 확인할 수 없었어요. 웹 콘솔에서 다시 켤 수 있어요.",
+    "'{name}' 루틴을 멈췄어요. 만든 사람이 이 비공개 채널에 있는지 확인할 수 없었어요. 웹 콘솔에서 다시 켤 수 있어요.",
   routineSkippedMakerUnseen:
-    "'{name}' 정해진 시간 실행의 회차를 건너뛰었어요. 만든 사람이 이 비공개 채널에 있는지 확인할 수 없었어요. 한 번짜리 실행이라 다시 돌지 않아요.",
+    "'{name}' 루틴의 회차를 건너뛰었어요. 만든 사람이 이 비공개 채널에 있는지 확인할 수 없었어요. 한 번짜리 실행이라 다시 돌지 않아요.",
   routineRunInterrupted:
-    "'{name}' 정해진 시간 실행의 이번 회차가 중간에 끊겼어요. 끊긴 턴에서 [이어서 하기]를 누르거나 작업을 닫아 주세요. 그때까지 다음 회차는 건너뛰어요.",
+    "'{name}' 루틴의 이번 회차가 중간에 끊겼어요. 끊긴 턴에서 [이어서 하기]를 누르거나 작업을 닫아 주세요. 그때까지 다음 회차는 건너뛰어요.",
   routineRunTokenMax:
     "이 회차가 한 회차 최대 토큰({tokens})을 넘겨 멈췄어요. 이어 가려면 이 스레드에 한 줄 남겨 주세요.",
   routineServerDown:
-    "서버가 쉬는 동안 '{name}' 정해진 시간 실행의 회차 {count}번이 지나가 건너뛰었어요. 다음 회차는 정해진 시각에 돌아요.",
+    "서버가 쉬는 동안 '{name}' 루틴의 회차 {count}번이 지나가 건너뛰었어요. 다음 회차는 정해진 시각에 돌아요.",
   // A follow-up the agent set in the thread, whose time the server let pass.
   followUpServerDown:
     "서버가 쉬는 동안 이 스레드를 다시 확인하기로 한 때가 지나가 건너뛰었어요. 아직 필요하면 다시 요청해 주세요.",
   followUpCancelled: "이 스레드의 예약한 확인을 취소했어요.",
   // What the presser of [Pause] alone is told.
-  routinePaused: "정해진 시간 실행을 멈췄어요. 웹 콘솔에서 다시 켤 수 있어요",
-  routineAlreadyPaused: "이 정해진 시간 실행은 이미 멈춰 있어요",
-  routineDeleted: "이 정해진 시간 실행은 지워졌어요",
-  routinePauseNoRight: "이 정해진 시간 실행을 멈출 권한이 없어요",
+  routinePaused: "루틴을 멈췄어요. 웹 콘솔에서 다시 켤 수 있어요",
+  routineAlreadyPaused: "이 루틴은 이미 멈춰 있어요",
+  routineDeleted: "이 루틴은 삭제됐어요",
+  routinePauseNoRight: "이 루틴을 멈출 권한이 없어요",
   routinePauseUnavailable:
-    "지금은 정해진 시간 실행을 멈추지 못했어요. 잠시 뒤 다시 눌러 주세요",
+    "지금은 루틴을 멈추지 못했어요. 잠시 뒤 다시 눌러 주세요",
   // What the presser of a routine draft's [Start] alone is told, besides the
   // proposal's own expired and unavailable lines.
-  routineProposalAlreadyStarted: "이 정해진 시간 실행은 이미 켜졌어요",
+  routineProposalAlreadyStarted: "이 루틴은 이미 켜졌어요",
   routineProposalNoRight:
-    "이 채널에서 정해진 시간 실행을 켤 권한이 없어요. 이 에이전트의 담당 팀에 켜 달라고 부탁해 주세요",
+    "이 채널에서 루틴을 켤 권한이 없어요. 이 에이전트의 담당 팀에 켜 달라고 부탁해 주세요",
   routineProposalSharingUnconfirmed:
     "채널이 다른 조직과 공유됐는지 확인하지 못했어요. 잠시 뒤 다시 해 주세요",
   routinePauseRunOver: "이미 끝난 회차예요",
@@ -446,14 +473,14 @@ const SLACK_NOTICE_MESSAGES_KO = {
   dockerBlockUnavailable:
     "지금은 docker를 막지 못했어요. 잠시 뒤 다시 눌러 주세요",
   // What the presser of [Turn back on] alone is told.
-  routineResumed: "정해진 시간 실행을 다시 켰어요",
-  routineAlreadyOn: "이 정해진 시간 실행은 이미 켜져 있어요",
-  routineResumeNoRight: "이 정해진 시간 실행을 다시 켤 권한이 없어요",
+  routineResumed: "루틴을 다시 켰어요",
+  routineAlreadyOn: "이 루틴은 이미 켜져 있어요",
+  routineResumeNoRight: "이 루틴을 다시 켤 권한이 없어요",
   routineResumeUnlinked:
     "Slack 계정을 연결한 사람만 다시 켤 수 있어요. 웹 콘솔에서 Slack 계정을 연결해 주세요",
   routineResumeInactive: "계정이나 그 연결이 비활성이라 다시 켤 수 없어요",
   routineResumeUnavailable:
-    "지금은 정해진 시간 실행을 다시 켜지 못했어요. 잠시 뒤 다시 눌러 주세요",
+    "지금은 루틴을 다시 켜지 못했어요. 잠시 뒤 다시 눌러 주세요",
   // The line that takes [Pause]'s place under a run's first line.
   routineRunEnded: "이 회차는 끝났어요",
   routineRunStopped: "이 회차는 멈췄어요",
@@ -569,11 +596,14 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     cutRoutineUnconfirmed:
       "メンバーと確認できていない人が最後に保存したルーティンの作業です",
     startFresh:
-      "作業が途中で途切れました。この会話にはまだ保存地点がありません。",
-    startFreshWarning:
-      "前の会話の文脈なしで、同じ依頼を最初からやり直します。途切れる前に行ったことは確認が必要です。",
-    startFreshContinue: "新しい文脈で続ける",
-    startFreshContinued: "新しい文脈で同じ依頼をやり直しています",
+      "返答する前に作業が中断されました。このスレッドに続けて書くと、新しく始めます。",
+    startedFresh:
+      "前回は返答する前に中断されました。このスレッドを読んで、新しく始めました。",
+    startedFreshOutsideUnknown:
+      "それまでに外部で何か行ったかどうかは確認できませんでした。",
+    startFreshPressed: "このスレッドに続けて書くと、新しく始めます",
+    startFreshGoneOn: "この作業はすでに続きが始まっています",
+    startFreshEnded: "この作業はすでに終了しています",
     repositoryRequired:
       "このエージェントが使えるリポジトリがないか(リポジトリが選ばれていない、カタログから外れている、またはワークスペースの上限が許可していません)、エージェントのGitHub設定を読み取れないため、開始できませんでした。エージェントの管理者がWebコンソールでGitHub設定を確認し、リポジトリが必要なら選んで保存する必要があります",
     githubAppMissing:
@@ -652,6 +682,8 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "{people} メッセージをお届けできませんでした。もう一度送ってください。",
     taskClosingWait:
       "作業をまとめています。終わったら、この投稿に続けて返信します。",
+    workEnded:
+      "このスレッドの作業は終了しました。新しいスレッドで呼んでください",
     workStopped:
       "この作業は停止しています。続けるには、私をメンションするか、Webで再開してください。",
     workPaused:
@@ -709,6 +741,14 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "この作業にゲストまたは確認できない人が参加したため、エージェントが自分で続けた今回の作業では、接続されたツールを使いませんでした。メンバーが書き込むと続けられます",
     githubRefused:
       "この作業にゲストまたは確認できない人が参加したため、GitHub のツール (PR、イシュー、レビュー、CI、push、workflow) は使いませんでした。ワークスペースのメンバーが続けて依頼すれば使えます",
+    ownAccountSignInAgent:
+      "{servers}: 個人のアカウントに再ログインが必要なため、エージェントのアカウントで行いました。Webコンソールの「アカウント」から再ログインできます",
+    ownAccountSignInWorkspace:
+      "{servers}: 個人のアカウントに再ログインが必要なため、ワークスペースのアカウントで行いました。Webコンソールの「アカウント」から再ログインできます",
+    ownAccountNone: "{servers}: エージェントのアカウントで行いました",
+    ownAccountSignIn:
+      "{servers}に再ログインが必要です。Webコンソールの{account}からログインすると、次のメッセージから使えます",
+    ownAccountPage: "「アカウント」",
     egressDenied:
       "ブロックされた宛先: {hosts}。開けるのはワークスペースの管理者だけで、エージェントの管理者は許可を依頼できます",
     egressDeniedMore: "{hosts} ほか{count}件",
@@ -732,6 +772,10 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "Webのセッションで続けて話すと、リクエストを拒否として扱って再開します。",
     approvalWaitExpired:
       "承認リクエストの期限が切れたため、作業を一時停止しました。今リクエストに答えると続き、{continue}",
+    approvalWaitEnded:
+      "回答がないままリクエストの期限が切れたため、作業を止めました。セッションで続けて話すと再開します。",
+    approvalWaitCut:
+      "回答を待っていたリクエストの期限が切れたため、作業が途中で止まりました。進行中の作業がすでに外部に反映されている可能性があります。終わったかどうかは確認できませんでした。セッションで続けて話すと再開します。",
     proposalStart: "開始",
     proposalExpired:
       "この提案は期限が切れたため閉じました。必要なら私をメンションしてもう一度依頼してください",
@@ -773,41 +817,41 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "この作業セッションには決めることが残っているため、整理を延期しました。",
     cleanupDeferredSession:
       "このセッションには決めることが残っているため、整理を延期しました。",
-    routineLabel: "定期実行",
+    routineLabel: "ルーティン",
     routinePause: "停止",
     routineResume: "再開",
     routineSkipsContinue:
-      "定期実行「{name}」の実行を{count}回続けてスキップしました。このまま続くと自動で停止します。",
+      "ルーティン「{name}」の実行を{count}回続けてスキップしました。このまま続くと自動で停止します。",
     routinePausedMissed:
-      "定期実行「{name}」を停止しました。{count}回続けて実行できませんでした。Webコンソールで再開できます。",
+      "ルーティン「{name}」を停止しました。{count}回続けて実行できませんでした。Webコンソールで再開できます。",
     routinePausedIgnored:
       "見回り「{name}」を停止しました。提案を出した回が{count}回続けて、誰も開始しないまま期限が過ぎました。[再開]で再開できます。",
     routinePausedRunTokenMax:
-      "定期実行「{name}」を停止しました。前の実行が1回あたりの最大トークンを超えて止まったまま、{count}回スキップしました。Webコンソールで再開できます。",
+      "ルーティン「{name}」を停止しました。前の実行が1回あたりの最大トークンを超えて止まったまま、{count}回スキップしました。Webコンソールで再開できます。",
     routinePausedThreadGone:
-      "定期実行「{name}」を停止しました。作成したスレッドが見つからず、{count}回続けて実行できませんでした。Webコンソールで再開できます。",
+      "ルーティン「{name}」を停止しました。作成したスレッドが見つからず、{count}回続けて実行できませんでした。Webコンソールで再開できます。",
     routinePausedMakerUnseen:
-      "定期実行「{name}」を停止しました。作成者がこの非公開チャンネルに参加していることを確認できませんでした。Webコンソールで再開できます。",
+      "ルーティン「{name}」を停止しました。作成者がこの非公開チャンネルに参加していることを確認できませんでした。Webコンソールで再開できます。",
     routineSkippedMakerUnseen:
-      "定期実行「{name}」の実行をスキップしました。作成者がこの非公開チャンネルに参加していることを確認できませんでした。1回だけの実行なので、もう実行されません。",
+      "ルーティン「{name}」の実行をスキップしました。作成者がこの非公開チャンネルに参加していることを確認できませんでした。1回だけの実行なので、もう実行されません。",
     routineRunInterrupted:
-      "定期実行「{name}」の今回の実行が途中で途切れました。途切れたターンで［続きから進める］を押すか、作業を閉じてください。それまで次の実行はスキップします。",
+      "ルーティン「{name}」の今回の実行が途中で途切れました。途切れたターンで［続きから進める］を押すか、作業を閉じてください。それまで次の実行はスキップします。",
     routineRunTokenMax:
       "この実行は1回あたりの最大トークン（{tokens}）を超えたため止まりました。続けるには、このスレッドに一言書いてください。",
     routineServerDown:
-      "サーバーが止まっていた間に、定期実行「{name}」の実行{count}回が過ぎたためスキップしました。次の実行は予定の時刻に行います。",
+      "サーバーが止まっていた間に、ルーティン「{name}」の実行{count}回が過ぎたためスキップしました。次の実行は予定の時刻に行います。",
     followUpServerDown:
       "サーバーが止まっていた間に、このスレッドをあとで確認する予定の時刻が過ぎたためスキップしました。まだ必要な場合は、もう一度依頼してください。",
     followUpCancelled: "このスレッドで予定していた確認を取り消しました。",
-    routinePaused: "定期実行を停止しました。Webコンソールで再開できます",
-    routineAlreadyPaused: "この定期実行はすでに停止しています",
-    routineDeleted: "この定期実行は削除されています",
-    routinePauseNoRight: "この定期実行を停止する権限がありません",
+    routinePaused: "ルーティンを停止しました。Webコンソールで再開できます",
+    routineAlreadyPaused: "このルーティンはすでに停止しています",
+    routineDeleted: "このルーティンは削除されています",
+    routinePauseNoRight: "このルーティンを停止する権限がありません",
     routinePauseUnavailable:
-      "今は定期実行を停止できませんでした。しばらくしてからもう一度押してください",
-    routineProposalAlreadyStarted: "この定期実行はすでに開始されています",
+      "今はルーティンを停止できませんでした。しばらくしてからもう一度押してください",
+    routineProposalAlreadyStarted: "このルーティンはすでに開始されています",
     routineProposalNoRight:
-      "このチャンネルで定期実行を開始する権限がありません。このエージェントの担当チームに開始を依頼してください",
+      "このチャンネルでルーティンを開始する権限がありません。このエージェントの担当チームに開始を依頼してください",
     routineProposalSharingUnconfirmed:
       "チャンネルが他の組織と共有されているか確認できませんでした。しばらくしてからもう一度お試しください",
     routinePauseRunOver: "この回はすでに終了しています",
@@ -817,14 +861,14 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "このエージェントのDockerをブロックする権限がありません",
     dockerBlockUnavailable:
       "今はDockerをブロックできませんでした。しばらくしてからもう一度押してください",
-    routineResumed: "定期実行を再開しました",
-    routineAlreadyOn: "この定期実行はすでに動いています",
-    routineResumeNoRight: "この定期実行を再開する権限がありません",
+    routineResumed: "ルーティンを再開しました",
+    routineAlreadyOn: "このルーティンはすでに動いています",
+    routineResumeNoRight: "このルーティンを再開する権限がありません",
     routineResumeUnlinked:
       "Slackアカウントを連携した人だけが再開できます。WebコンソールでSlackアカウントを連携してください",
     routineResumeInactive: "アカウントまたはその連携が無効なため再開できません",
     routineResumeUnavailable:
-      "今は定期実行を再開できませんでした。しばらくしてからもう一度押してください",
+      "今はルーティンを再開できませんでした。しばらくしてからもう一度押してください",
     routineRunEnded: "この回は終了しました",
     routineRunStopped: "この回は停止しました",
     routineRunFailed: "この回は失敗しました",
@@ -925,11 +969,14 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     cutRoutineUnconfirmed:
       "Work of a routine last saved by someone not confirmed to be a member",
     startFresh:
-      "The work was cut off partway. This conversation has no save point yet.",
-    startFreshWarning:
-      "The same request runs again from the start, without the earlier conversation's context. What it did before it was cut off needs checking.",
-    startFreshContinue: "Continue in a new context",
-    startFreshContinued: "Running the same request again in a new context",
+      "The work was cut off before I could answer. Write in this thread and I will start again.",
+    startedFresh:
+      "The earlier attempt was cut off before it answered. I read this thread and started again.",
+    startedFreshOutsideUnknown:
+      "I could not confirm whether it had already done anything outside.",
+    startFreshPressed: "Write in this thread and I will start again",
+    startFreshGoneOn: "This work has already gone on",
+    startFreshEnded: "This work has already ended",
     repositoryRequired:
       "The agent couldn't start because it has no repository it can use (none was chosen, it was removed from the catalog, or the workspace ceiling does not allow it) or its GitHub settings can't be read. An agent admin needs to check the GitHub settings in the web console and, if a repository is needed, choose one and save",
     githubAppMissing:
@@ -1005,6 +1052,7 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "{people} Your message couldn't be delivered. Please send it again.",
     taskClosingWait:
       "I'm wrapping up the task. Once it's done, I'll reply to this message.",
+    workEnded: "The task in this thread has ended. Call me in a new thread",
     workStopped:
       "This task is stopped. To continue, mention me or resume it on the web.",
     workPaused:
@@ -1062,6 +1110,14 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "A guest or someone who could not be confirmed took part in this work, so the agent did not use connected tools while carrying on by itself. It can go on once a member writes here",
     githubRefused:
       "A guest or someone who could not be confirmed took part in this work, so the GitHub tools (pull requests, issues, reviews, CI, pushes, workflows) were not used. They work when a workspace member asks next",
+    ownAccountSignInAgent:
+      "{servers}: your own account needs signing in to again, so this was done on the agent's account. Sign in again under My account in the web console",
+    ownAccountSignInWorkspace:
+      "{servers}: your own account needs signing in to again, so this was done on the workspace's account. Sign in again under My account in the web console",
+    ownAccountNone: "{servers}: done on the agent's account",
+    ownAccountSignIn:
+      "You need to sign in again to {servers}. Do so under {account} in the web console, and it works from your next message",
+    ownAccountPage: "My account",
     egressDenied:
       "Blocked addresses: {hosts}. Only a workspace admin can open them; an agent admin can ask for that",
     egressDeniedMore: "{hosts} and {count} more",
@@ -1085,6 +1141,10 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "writing in its session on the web carries it on with the request declined.",
     approvalWaitExpired:
       "The approval request expired, so this task is paused. Answering it now carries the task on, and {continue}",
+    approvalWaitEnded:
+      "Nobody answered the request before it expired, so this task stopped. Writing in its session carries it on.",
+    approvalWaitCut:
+      "A request expired with no answer, which cut off the work in progress. It may already have taken effect outside. I could not confirm whether it finished. Writing in its session carries it on.",
     proposalStart: "Start",
     proposalExpired:
       "This proposal expired and is closed. Mention me to ask again if you still need it",
@@ -1126,43 +1186,42 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "This task session still has something to decide, so its cleanup was put off.",
     cleanupDeferredSession:
       "This session still has something to decide, so its cleanup was put off.",
-    routineLabel: "Scheduled run",
+    routineLabel: "Routine",
     routinePause: "Pause",
     routineResume: "Turn back on",
     routineSkipsContinue:
-      "The scheduled run '{name}' skipped {count} runs in a row. If this goes on, it pauses itself.",
+      "The routine '{name}' skipped {count} runs in a row. If this goes on, it pauses itself.",
     routinePausedMissed:
-      "The scheduled run '{name}' is paused. {count} runs in a row didn't go through. You can turn it back on in the web console.",
+      "The routine '{name}' is paused. {count} runs in a row didn't go through. You can turn it back on in the web console.",
     routinePausedIgnored:
       "The look-around '{name}' is paused. {count} runs in a row that proposed work ran past their time with no one starting any. You can turn it back on with [Turn back on].",
     routinePausedRunTokenMax:
-      "The scheduled run '{name}' is paused. Its last run stopped past its per-run token maximum and {count} runs were skipped after it. You can turn it back on in the web console.",
+      "The routine '{name}' is paused. Its last run stopped past its per-run token maximum and {count} runs were skipped after it. You can turn it back on in the web console.",
     routinePausedThreadGone:
-      "The scheduled run '{name}' is paused. The thread it was made in could not be found, so {count} runs in a row didn't go through. You can turn it back on in the web console.",
+      "The routine '{name}' is paused. The thread it was made in could not be found, so {count} runs in a row didn't go through. You can turn it back on in the web console.",
     routinePausedMakerUnseen:
-      "The scheduled run '{name}' is paused. Whoever made it could not be confirmed as a member of this private channel. You can turn it back on in the web console.",
+      "The routine '{name}' is paused. Whoever made it could not be confirmed as a member of this private channel. You can turn it back on in the web console.",
     routineSkippedMakerUnseen:
-      "The scheduled run '{name}' was skipped. Whoever made it could not be confirmed as a member of this private channel. It was a one-time run, so it will not run again.",
+      "The routine '{name}' was skipped. Whoever made it could not be confirmed as a member of this private channel. It was a one-time run, so it will not run again.",
     routineRunInterrupted:
-      "This run of the scheduled run '{name}' was cut off. Press [Continue] on the cut-off turn or close the task. Until then, the next runs are skipped.",
+      "This run of the routine '{name}' was cut off. Press [Continue] on the cut-off turn or close the task. Until then, the next runs are skipped.",
     routineRunTokenMax:
       "This run stopped past its per-run token maximum ({tokens}). To carry on, write a line in this thread.",
     routineServerDown:
-      "{count} runs of the scheduled run '{name}' passed while the server was down, so they were skipped. The next run goes at its scheduled time.",
+      "{count} runs of the routine '{name}' passed while the server was down, so they were skipped. The next run goes at its scheduled time.",
     followUpServerDown:
       "The time set to check this thread again passed while the server was down, so it was skipped. Ask again if it is still needed.",
     followUpCancelled: "The scheduled check of this thread was cancelled.",
     routinePaused:
-      "The scheduled run is paused. You can turn it back on in the web console",
-    routineAlreadyPaused: "This scheduled run is already paused",
-    routineDeleted: "This scheduled run was deleted",
-    routinePauseNoRight:
-      "You don't have permission to pause this scheduled run",
+      "The routine is paused. You can turn it back on in the web console",
+    routineAlreadyPaused: "This routine is already paused",
+    routineDeleted: "This routine was deleted",
+    routinePauseNoRight: "You don't have permission to pause this routine",
     routinePauseUnavailable:
-      "The scheduled run couldn't be paused right now. Press again in a moment",
-    routineProposalAlreadyStarted: "This scheduled run is already on",
+      "The routine couldn't be paused right now. Press again in a moment",
+    routineProposalAlreadyStarted: "This routine is already on",
     routineProposalNoRight:
-      "You don't have permission to turn on a scheduled run in this channel. Ask the agent's managing team to turn it on",
+      "You don't have permission to turn on a routine in this channel. Ask the agent's managing team to turn it on",
     routineProposalSharingUnconfirmed:
       "Couldn't check whether another organization shares this channel. Try again in a moment",
     routinePauseRunOver: "This run is already over",
@@ -1172,16 +1231,16 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "You don't have permission to block Docker for this agent",
     dockerBlockUnavailable:
       "Docker couldn't be blocked right now. Press again in a moment",
-    routineResumed: "The scheduled run is back on",
-    routineAlreadyOn: "This scheduled run is already on",
+    routineResumed: "The routine is back on",
+    routineAlreadyOn: "This routine is already on",
     routineResumeNoRight:
-      "You don't have permission to turn this scheduled run back on",
+      "You don't have permission to turn this routine back on",
     routineResumeUnlinked:
       "Only someone who linked their Slack account can turn it back on. Link yours in the web console",
     routineResumeInactive:
       "Your account or its link is inactive, so you can't turn it back on",
     routineResumeUnavailable:
-      "The scheduled run couldn't be turned back on right now. Press again in a moment",
+      "The routine couldn't be turned back on right now. Press again in a moment",
     routineRunEnded: "This run finished",
     routineRunStopped: "This run was stopped",
     routineRunFailed: "This run failed",
@@ -1338,89 +1397,6 @@ export function slackNoticeText(
     text = text.replaceAll("{time}", slackDateTime(notice.time));
   }
   return text;
-}
-
-/** How many refused addresses a turn's line names before it counts the rest. */
-export const EGRESS_DENIED_NAMED = 5;
-
-/**
- * The line under a turn's answer naming the addresses the egress refused in
- * it, with the agent's page where an admin asks for them when there is one.
- * Each address is code, so Slack makes no link of a host the session chose.
- */
-export function egressDeniedText(
-  locale: UserLocale,
-  addresses: readonly { host: string; port: number }[],
-  link?: string,
-): string {
-  const copy = SLACK_NOTICE_MESSAGES[locale];
-  const named = addresses
-    .slice(0, EGRESS_DENIED_NAMED)
-    .map(
-      ({ host, port }) =>
-        `\`${host.includes(":") ? `[${host}]` : host}:${port}\``,
-    )
-    .join(", ");
-  const rest = addresses.length - EGRESS_DENIED_NAMED;
-  const hosts =
-    rest > 0
-      ? copy.egressDeniedMore
-          .replace("{hosts}", () => named)
-          .replace("{count}", String(rest))
-      : named;
-  const line = copy.egressDenied.replace("{hosts}", () => hosts);
-  return link === undefined ? line : `${line}\n${link}`;
-}
-
-/**
- * The line a channel that turned public hears, in the notice languages a
- * channel post carries (it has no one reader), Korean first.
- */
-export function slackChannelNowPublicText(count: number): string {
-  return (["ko", "ja"] as const)
-    .map((locale) =>
-      slackNoticeText(locale, { message: "channelNowPublic", count }),
-    )
-    .join("\n");
-}
-
-/**
- * The line a channel's thread gets when a person sets it to "only when
- * mentioned": `person` and `bot` are the Slack mentions of whoever pressed
- * and of the agent's bot, filled in as given.
- */
-export function listenChangedText(
-  locale: UserLocale,
-  who: { person: string; bot: string },
-): string {
-  return SLACK_NOTICE_MESSAGES[locale].listenChanged
-    .replaceAll("{person}", () => who.person)
-    .replaceAll("{bot}", () => who.bot);
-}
-
-export function replyUndeliveredText(
-  locale: UserLocale,
-  people: readonly string[],
-): string {
-  return SLACK_NOTICE_MESSAGES[locale].replyUndelivered.replaceAll(
-    "{people}",
-    () => people.join(" "),
-  );
-}
-
-/**
- * What is added to that line once it is undone. `agentOff`: the agent's
- * speaking first is off, so the channel hears every message again but no
- * suggestion will go out.
- */
-export function listenUndoneText(
-  locale: UserLocale,
-  input: { person: string; agentOff: boolean },
-): string {
-  const messages = SLACK_NOTICE_MESSAGES[locale];
-  return messages[
-    input.agentOff ? "listenUndoneAgentOff" : "listenUndone"
-  ].replaceAll("{person}", () => input.person);
 }
 
 /**

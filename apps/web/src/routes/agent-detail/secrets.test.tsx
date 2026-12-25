@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
 import { AGENT_ID, agentServer } from "../../test-support/fake-agents.ts";
-import { json, me, memberMe } from "../../test-support/fake-api.ts";
+import { apiError, json, me, memberMe } from "../../test-support/fake-api.ts";
 import {
   AGENT_LIST,
   AGENT_LOG,
@@ -275,17 +275,27 @@ describe("[보안] an agent's secrets", () => {
     ).toEqual([`PUT ${AGENT_LIST}/${ID}/key`, `DELETE ${AGENT_LIST}/${ID}`]);
   });
 
-  test("a blocked address never refused says how to get it allowed, and has no button for that", async () => {
-    open([VENDOR]);
-    await waitFor(async () =>
-      expect((await rows())[0]?.textContent).toContain(
-        "에이전트가 이 주소를 한 번 부르면 여기서 허용을 요청할 수 있습니다. 어드민에게 바로 부탁해도 됩니다.",
-      ),
-    );
-    const [row] = await rows();
-    expect(within(row as HTMLElement).getByText("막힘")).toBeDefined();
-    expect(button(row, "api.vendor.example:443 허용 요청")).toBeNull();
-  });
+  test.each([
+    ["never asked for", () => json(200, { items: [], next_cursor: null })],
+    [
+      "whose requests cannot be read",
+      () => apiError(503, "BACKEND_UNAVAILABLE", "no", true),
+    ],
+  ])(
+    "a blocked address never refused says how to get it allowed, and has no button for that: %s",
+    async (_, requests) => {
+      open([VENDOR], { [`GET ${ASKED}`]: requests });
+      await waitFor(async () =>
+        expect((await rows())[0]?.textContent).toContain(
+          "에이전트가 이 주소를 한 번 부르면 여기서 허용을 요청할 수 있습니다. 어드민에게 바로 부탁해도 됩니다.",
+        ),
+      );
+      const [row] = await rows();
+      expect(within(row as HTMLElement).getByText("막힘")).toBeDefined();
+      expect(button(row, "api.vendor.example:443 허용 요청")).toBeNull();
+      expect(row?.textContent).not.toContain("요청 없음");
+    },
+  );
 
   test("a blocked address refused before can be asked for, however old the refusal, and then says it was", async () => {
     let asked: unknown[] = [];

@@ -6,6 +6,7 @@ import {
   putSlackBindingResponseSchema,
   REQUEST_BODY_MAX_BYTES,
   reenableSlackBindingResponseSchema,
+  removeSlackBindingResponseSchema,
   resolveSlackBindingResponseSchema,
   type SurfaceBinding,
 } from "@werft-ai/contracts";
@@ -330,6 +331,74 @@ describe("PATCH /v1/agents/{id}/slack-bindings", () => {
       expect(await errorOf(response)).toMatchObject({ code: error.code });
     }
     expect((await patch(app({ patchSlackBinding: outage }), body)).status).toBe(
+      503,
+    );
+  });
+});
+
+describe("DELETE /v1/agents/{id}/slack-bindings/{binding_id}", () => {
+  const remove = (
+    api: ReturnType<typeof app>,
+    binding = BINDING,
+    agent = AGENT,
+  ) =>
+    api.request(`/v1/agents/${agent}/slack-bindings/${binding}`, {
+      method: "DELETE",
+      headers: owner,
+    });
+
+  test("answers the id and the receipt, null when it was off the list already", async () => {
+    for (const receipt_id of [RECEIPT, null]) {
+      let asked: unknown;
+      const response = await remove(
+        app({
+          removeSlackBinding: async (_caller, agentId, bindingId) => {
+            asked = { agentId, bindingId };
+            return { surface_binding_id: BINDING, receipt_id };
+          },
+        }),
+      );
+      expect(response.status).toBe(200);
+      expect(
+        removeSlackBindingResponseSchema.parse(await response.json()),
+      ).toEqual({ surface_binding_id: BINDING, receipt_id });
+      expect(asked).toEqual({ agentId: AGENT, bindingId: BINDING });
+    }
+  });
+
+  test("a bad id never reaches the service; each refusal keeps its code and status", async () => {
+    expect((await remove(app({}), "not-a-binding")).status).toBe(404);
+    expect((await remove(app({}), BINDING, "not-an-agent")).status).toBe(404);
+    const cases: [SessionServiceError, number][] = [
+      [
+        new SessionServiceError("FORBIDDEN", "no", undefined, {
+          reason_code: "role",
+        }),
+        403,
+      ],
+      [new SessionServiceError("NOT_FOUND", "Resource not found"), 404],
+      [
+        new SessionServiceError("REVISION_CONFLICT", "없어진", undefined, {
+          reason_code: "not_gone",
+        }),
+        409,
+      ],
+    ];
+    for (const [error, status] of cases) {
+      const response = await remove(
+        app({
+          removeSlackBinding: async () => {
+            throw error;
+          },
+        }),
+      );
+      expect(response.status).toBe(status);
+      expect(await errorOf(response)).toMatchObject({
+        code: error.code,
+        ...(error.details === undefined ? {} : { details: error.details }),
+      });
+    }
+    expect((await remove(app({ removeSlackBinding: outage }))).status).toBe(
       503,
     );
   });

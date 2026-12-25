@@ -183,7 +183,7 @@ describe("로그인 세션", () => {
     expect(browserOf(null)).toEqual({ browser: null, os: null });
   });
 
-  test("줄마다 브라우저·기기, 로그인 방법, 로그인 시각, 마지막 사용 시각이 보이고, 지금 이 기기는 표시와 함께 맨 위에 있다", async () => {
+  test("줄마다 브라우저·기기, 로그인 수단, 로그인 시각, 마지막 사용 시각이 보이고, 지금 이 기기는 표시와 함께 맨 위에 있다", async () => {
     const here = sessionOf({ current: true, user_agent: UA.iphoneSafari });
     const there = sessionOf({
       user_agent: UA.windowsEdge,
@@ -211,7 +211,7 @@ describe("로그인 세션", () => {
       "로그아웃",
     ]);
     expect(phoneLine(second)?.textContent).toStartWith(
-      `로그인 방법 Okta·만료 ${day(EXPIRES)}`,
+      `로그인 수단 Okta·만료 ${day(EXPIRES)}`,
     );
     expect(
       screen.getByText("마지막 사용 시각은 한 시간에 한 번까지만 바뀝니다."),
@@ -225,7 +225,7 @@ describe("로그인 세션", () => {
     ) as HTMLElement[];
     expect(headers.map((header) => header.textContent)).toEqual([
       "브라우저",
-      "로그인 방법",
+      "로그인 수단",
       "로그인",
       "마지막 사용",
       "만료",

@@ -132,11 +132,11 @@ export function useNewSessionStart(detail: AgentDetail): NewSessionStart {
   // One reason at a time, in this order: the next shows once it is lifted.
   if (scopeReason !== undefined) return blocked(scopeReason);
   if (stopped !== null) return blocked(t(AGENT_REASONS[stopped]));
-  // The agent's page says why in its banner, so no line repeats it.
+  // Who sets a budget is the page's banner's to say.
   if (detail.agent.awaiting_budget)
     return {
       ...blocked(budgetZero ?? t("budgetZero.state")),
-      line: undefined,
+      line: t("budgetZero.newSession"),
     };
   if (unreadable !== null) {
     const say = (copy: boolean) =>
@@ -169,18 +169,30 @@ const RELEASE_REASONS = {
   connection: "agent.newSession.blocked.connection",
 } as const satisfies Record<ReleaseBlock, Parameters<Translate>[0]>;
 
-export function NewSessionReason({
-  reason,
-  action,
+/** The agent page's button, with why it is withheld written under it. */
+export function NewSessionAction({
+  start,
+  audienceLimited,
+  toRelease,
 }: {
-  readonly reason: ReactNode | undefined;
-  readonly action?: ReactNode;
+  readonly start: NewSessionStart;
+  readonly audienceLimited: boolean | undefined;
+  /** The way to where an unreadable release is fixed. */
+  readonly toRelease: ReactNode;
 }) {
-  return reason === undefined ? null : (
-    <Text variant="sub" className="wrap-anywhere">
-      {reason}
-      {action ? <> {action}</> : null}
-    </Text>
+  return (
+    <div
+      data-slot="new-session"
+      className="flex min-w-0 flex-col items-start gap-1.5 lg:max-w-80 lg:items-end lg:text-end"
+    >
+      <NewSessionButton start={start} audienceLimited={audienceLimited} />
+      {start.line === undefined ? null : (
+        <Text variant="sub" className="wrap-anywhere">
+          {start.line}
+          {start.fixedOnReleaseTab ? <> {toRelease}</> : null}
+        </Text>
+      )}
+    </div>
   );
 }
 

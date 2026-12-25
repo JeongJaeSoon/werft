@@ -1,11 +1,9 @@
 import type { components } from "@werft-ai/client";
-import type { MemberView } from "@werft-ai/contracts";
+import type { NamedPerson } from "@werft-ai/contracts";
 import { AGENT_ID } from "../../test-support/fake-agents.ts";
 import {
-  apiError,
   json,
   me,
-  memberPage,
   USER_ID,
   WORKSPACE_ID,
 } from "../../test-support/fake-api.ts";
@@ -25,21 +23,10 @@ export const OTHER_ID = crypto.randomUUID();
 export const BINDING_ID = "6f1d3b5a-8c2e-4a7f-9b0d-1e3c5a7b9d20";
 const NEXT = "2026-12-18T00:00:00.000Z";
 
-const owner: MemberView = {
-  user_id: USER_ID,
-  email: "owner@example.com",
-  display_name: "Owner",
-  role: "admin",
-  disabled_at: null,
-  created_at: "2026-10-01T00:00:00.000Z",
-};
-const kim: MemberView = {
-  ...owner,
-  user_id: OTHER_ID,
-  email: "kim@example.com",
-  display_name: "Kim",
-  role: "member",
-};
+const PEOPLE: NamedPerson[] = [
+  { user_id: USER_ID, display_name: "Owner", active: true },
+  { user_id: OTHER_ID, display_name: "Kim", active: true },
+];
 
 export const EVERYTHING = { pause: true, resume: true, delete: true };
 export const NOTHING = { pause: false, resume: false, delete: false };
@@ -121,12 +108,15 @@ export const listed = (
 ) => json(200, { on_count: on, runs_within_day: runs, items });
 
 export const detailOf = (line: Routine, runs: Run[] = []) =>
-  json(200, { routine: line, runs, next_cursor: null });
+  json(200, {
+    routine: line,
+    people: PEOPLE.filter((one) => one.user_id === line.created_by_user_id),
+    runs,
+    next_cursor: null,
+  });
 
 export const managerRoutes = {
   "GET /v1/auth/me": () => json(200, me()),
-  "GET /v1/members": () =>
-    json(200, memberPage({ items: [owner, kim], next_cursor: null })),
   [`GET /v1/agents/${AGENT_ID}/slack-channels`]: () =>
     json(200, { items: [{ id: "C0DEPLOY", name: "deploys", state: "known" }] }),
   [`GET /v1/agents/${AGENT_ID}/slack-bindings`]: () =>
@@ -136,7 +126,6 @@ export const managerRoutes = {
 export const memberRoutes = {
   "GET /v1/auth/me": () => json(200, me(undefined, "member")),
   "GET /v1/my-teams": () => json(200, { items: [], next_cursor: null }),
-  "GET /v1/members": () => apiError(403, "FORBIDDEN", "forbidden"),
 };
 
 /** The state as a dot and its word, and the dot's colour name. */

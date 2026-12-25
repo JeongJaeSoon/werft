@@ -143,6 +143,7 @@ helm -n werft uninstall werft
 | --- | --- |
 | worker Pod、nonce Secret、workspace PVC | セッション終了・checkpoint 確認後に整理（`kubectl -n werft get pods,secrets,pvc -l app.kubernetes.io/part-of=werft,werft.installation=<installationId>`） |
 | `werft-migrate`、`werft-upgrade-check` Job | 次の設置を妨げず、今消すなら `kubectl -n werft delete job werft-migrate werft-upgrade-check --ignore-not-found` |
+| `werft-audit-export-key` Secret（監査記録のコピーのエクスポートキー） | 次の設置が新しく作るので消してかまいません（`kubectl -n werft delete secret werft-audit-export-key --ignore-not-found`） |
 | ExternalSecret、生成 Secret（`creationPolicy: Orphan`）、ユーザー Secret | 再設置で再利用するか組織方針に従い手動削除 |
 
 ## 確認 [#확인]

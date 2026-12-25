@@ -19,6 +19,8 @@ export type AgentWorkspaceMcpServerRow = {
     /** The workspace's rules let agents call it. */
     workspaceAllowed: boolean;
     agentBlocked: boolean;
+    /** Listed to the agent's own account and not to the workspace's. */
+    agentAccountOnly: boolean;
   }[];
   /** Why a session started now would not get it, which is on; absent if it would. */
   sessionLeftOut?: WorkspaceMcpLeftOutReason | undefined;
@@ -68,8 +70,9 @@ export interface AgentWorkspaceMcpStore {
   /**
    * Replaces the listed tools of one server the agent may not call, under the
    * agent row's lock as `put` takes it; every name must be in the server's
-   * list last read. `expectedBlocked` is what the caller last read: `stale`,
-   * and nothing changed, when they are others by now.
+   * list last read for the workspace's account or the agent's own.
+   * `expectedBlocked` is what the caller last read: `stale`, and nothing
+   * changed, when they are others by now.
    */
   putTools(input: {
     workspaceId: string;

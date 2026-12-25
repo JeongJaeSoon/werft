@@ -409,13 +409,24 @@ describe("session event archiving", () => {
     const running = await session();
     const waiting = await session();
     const pushing = await session();
+    const undecided = await session();
     const beyond = await session();
-    for (const id of [recent, running, waiting, pushing, beyond]) {
+    for (const id of [recent, running, waiting, pushing, undecided, beyond]) {
       await seedEvents(id, 20);
     }
     await client.query(
       `INSERT INTO turns (session_id, sequence, message, status) VALUES ($1, 3, 'busy', 'running')`,
       [running],
+    );
+    // An unknown outcome is waited on, but on a closed session.
+    await client.query(
+      `INSERT INTO turns (session_id, sequence, message, status)
+       VALUES ($1, 3, 'cut', 'outcome_unknown'), ($2, 3, 'cut', 'outcome_unknown')`,
+      [undecided, beyond],
+    );
+    await client.query(
+      `UPDATE sessions SET admission_state = 'closed' WHERE id = $1`,
+      [beyond],
     );
     await client.query(`SET session_replication_role = replica`);
     await client.query(
@@ -461,7 +472,7 @@ describe("session event archiving", () => {
       events: 20,
     });
     expect(await eventRows(beyond)).toHaveLength(0);
-    for (const id of [recent, running, waiting, pushing]) {
+    for (const id of [recent, running, waiting, pushing, undecided]) {
       expect(
         await rows(
           `SELECT 1 FROM session_event_archives WHERE session_id = $1`,

@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
+  type AnswerChannelsRead,
   type AuthorizationRequest,
   conversationIdSchema,
   conversationTopicIdSchema,
@@ -10,8 +11,13 @@ import {
   type ChannelReadGateRefusal,
   type ChannelReadJudgment,
   createChannelReadGate,
+  SEARCH_ANSWER_WITHIN_MS,
 } from "./channel-read-gate.ts";
-import type { AgentChannel } from "./ports/channel-read-store.ts";
+import type {
+  AgentChannel,
+  ChannelReadStore,
+  ChannelReadWithheld,
+} from "./ports/channel-read-store.ts";
 import type { ConversationToolTurn } from "./ports/conversation-read-tool-store.ts";
 
 const IN_CHANNEL = {
@@ -20,6 +26,8 @@ const IN_CHANNEL = {
   channelId: "C1",
   private: false,
 } as const;
+
+const FOUND_AT = new Date("2026-12-03T04:12:00.000Z");
 
 /** A person's turn in public #C1, asking of #C2, a public one it may read. */
 function setup() {
@@ -60,14 +68,16 @@ function setup() {
     // A public channel the agent is not in, as Slack shows it.
     unjoined: null as { sharing: SlackChannelSharing } | null,
     team: "T1" as string | null,
-    read: [] as string[] | "withheld",
+    read: [] as string[] | ChannelReadWithheld,
     readable: true,
     // Channels a search found posts of.
     found: [] as string[],
+    // How long ago each was read, and found.
+    ageMs: 0,
   };
   const seen = {
     asked: [] as AuthorizationRequest[],
-    withheld: [] as string[],
+    withheld: [] as Parameters<ChannelReadStore["withhold"]>[1][],
   };
   const gate = createChannelReadGate({
     store: {
@@ -75,23 +85,31 @@ function setup() {
       teamOf: async () => state.team,
       channelsRead: async () => {
         if (!state.readable) throw new Error("the reads cannot be read");
-        return state.read === "withheld"
-          ? "withheld"
+        const { ageMs } = state;
+        return typeof state.read === "string"
+          ? state.read
           : [
               ...state.read.map((channelId) => ({
                 channelId,
+                channelName: null,
                 method: "history" as const,
+                readAt: FOUND_AT,
+                ageMs,
               })),
-              ...state.found.map((channelId) => ({
+              // Each a minute before the one listed ahead of it.
+              ...state.found.map((channelId, i) => ({
                 channelId,
+                channelName: `${channelId}-name`,
                 method: "search" as const,
+                readAt: new Date(FOUND_AT.getTime() - i * 60_000),
+                ageMs,
               })),
             ];
       },
       turnOf: async () => state.turn,
       localeOf: async () => "ko",
-      async withhold(_turnId, said) {
-        seen.withheld.push(said);
+      async withhold(_turnId, why) {
+        seen.withheld.push(why);
       },
     },
     authorization: {
@@ -407,9 +425,41 @@ describe("what a turn read, judged again before it goes out", () => {
     s.state.read = ["C2"];
     s.state.outsiders = "present";
     const said = await s.gate.recheck(s.turn.turnId);
-    expect(said).toEqual({ locale: "ko", text: expect.any(String) });
+    expect(said).toEqual({
+      locale: "ko",
+      text: expect.any(String),
+      reason: "channel_read_withheld",
+    });
     expect(said?.text).not.toContain("C2");
-    expect(s.seen.withheld).toEqual([said?.text as string]);
+    expect(s.seen.withheld).toEqual(["withheld"]);
+  });
+
+  test("ten minutes after a search found posts it is not said, for good, and Slack is not asked", async () => {
+    const s = setup();
+    s.state.found = ["C2"];
+    s.state.unjoined = { sharing: "internal" };
+    s.state.ageMs = SEARCH_ANSWER_WITHIN_MS - 1;
+    expect(await s.gate.recheck(s.turn.turnId)).toBeNull();
+    s.state.ageMs = SEARCH_ANSWER_WITHIN_MS;
+    // Were it judged again, this would be the reason instead.
+    s.state.outsiders = "present";
+    const late = {
+      locale: "ko",
+      text: "답이 늦어져 보내지 않았습니다. 다시 불러 주세요.",
+      reason: "channel_search_answer_late",
+    } as const;
+    expect(await s.gate.recheck(s.turn.turnId)).toEqual(late);
+    // Kept so, a row of the same turn that comes after is told the same.
+    s.state.read = "answer_late";
+    expect(await s.gate.recheck(s.turn.turnId)).toEqual(late);
+    expect(s.seen.withheld).toEqual(["answer_late", "answer_late"]);
+  });
+
+  test("a channel read by its history has no such time", async () => {
+    const s = setup();
+    s.state.read = ["C2"];
+    s.state.ageMs = SEARCH_ANSWER_WITHIN_MS * 2;
+    expect(await s.gate.recheck(s.turn.turnId)).toBeNull();
   });
 
   test("[보안] a private channel read in a DM is withheld once the person left it, or the agent did", async () => {
@@ -436,8 +486,13 @@ describe("what a turn read, judged again before it goes out", () => {
 });
 
 describe("[보안] how what a turn read stands for what it left", () => {
-  const none = { elsewhere: false, open: true, channels: [] as string[] };
-  const open = { elsewhere: true, open: true, channels: ["C2"] };
+  const none = {
+    elsewhere: false,
+    open: true,
+    channels: [] as string[],
+    found: null as AnswerChannelsRead | null,
+  };
+  const open = { ...none, elsewhere: true, channels: ["C2"] };
   const closed = { ...open, open: false };
   // Which channels it was told of is not known either.
   const untold = { ...closed, channels: null };
@@ -448,14 +503,23 @@ describe("[보안] how what a turn read stands for what it left", () => {
     expect(await standing()).toEqual(none);
     s.state.read = ["C1"];
     expect(await standing()).toEqual({ ...none, channels: ["C1"] });
-    const channels = ["C1", "C2"];
-    s.state.read = channels;
-    s.state.found = ["C2"];
+    const channels = ["C1", "C2", "C3"];
+    s.state.read = ["C1", "C2"];
+    s.state.found = ["C2", "C3"];
     s.state.unjoined = { sharing: "internal" };
-    expect(await standing()).toEqual({ ...open, channels });
+    // What a search found, the first found first, with when that was.
+    const found = {
+      history: [],
+      search: [
+        { id: "C3", name: "C3-name" },
+        { id: "C2", name: "C2-name" },
+      ],
+      found_at: "2026-12-03T04:11:00.000Z",
+    };
+    expect(await standing()).toEqual({ ...open, channels, found });
     for (const outsiders of ["present", "unknown"] as const) {
       s.state.outsiders = outsiders;
-      expect(await standing()).toEqual({ ...closed, channels });
+      expect(await standing()).toEqual({ ...closed, channels, found });
     }
     expect(s.seen.withheld).toEqual([]);
   });

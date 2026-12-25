@@ -97,6 +97,8 @@ export const GROWING_TABLES: readonly string[] = [
   "session_achievements",
   "session_cleanups",
   "session_commit_attributions",
+  "session_ending_notices",
+  "session_endings",
   "session_event_archives",
   "session_forks",
   "session_links",
@@ -112,6 +114,7 @@ export const GROWING_TABLES: readonly string[] = [
   "session_title_requests",
   "sessions",
   "slack_inbound_events",
+  "slack_member_notices",
   "slack_outbox",
   "slack_post_authors",
   "slack_thread_bot_turns",
@@ -138,6 +141,7 @@ export const SMALL_TABLES: Readonly<Record<string, readonly string[]>> = {
   "one row, or one per fixed name": [
     "audit_export_backfills",
     "audit_export_start",
+    "audit_export_status",
     "checkpoint_output_totals",
     "conversation_repository_read_tallies",
     "conversation_runtime_reports",
@@ -311,6 +315,10 @@ function statementsOf(sql: string): string[] {
 
 const name = `"?([a-z_0-9]+)"?`;
 const qualified = String.raw`(?:"?public"?\.)?${name}`;
+const INSERT_WITHOUT_COLUMNS = new RegExp(
+  String.raw`\b(?:INSERT INTO) ${qualified}(?: AS "?\w+"?)? ?(?:OVERRIDING \w+ VALUE )?\(? ?(?:SELECT|VALUES|WITH|TABLE)\b`,
+  "i",
+);
 
 /**
  * Why a statement of a no-transaction migration fails when it runs a second
@@ -458,6 +466,14 @@ export function migrationSafetyProblems(
             `${file}: ${problem} to run again after a failure part way`,
           );
         }
+      }
+      // Two branches may add a column to one table, and which comes first then
+      // depends on the order a database ran them in.
+      const byPosition = bare.match(INSERT_WITHOUT_COLUMNS);
+      if (byPosition?.[1]) {
+        problems.push(
+          `${file}: the INSERT of ${byPosition[1]} rows goes by the order of the columns, which can differ between databases; name them`,
+        );
       }
       const createTable = statement.match(
         new RegExp(`^CREATE TABLE (?:IF NOT EXISTS )?${qualified}`, "i"),

@@ -42,6 +42,8 @@ RUN --mount=type=bind,source=scripts/bun-install.sh,target=/tmp/bun-install.sh \
 COPY apps ./apps
 COPY packages ./packages
 COPY docs/api/index.html docs/api/scalar.js ./docs/api/
+# The API sends this one to Slack as the workspace's own app's icon.
+COPY assets/branding/werft-face-512.png ./assets/branding/
 
 # What is published: deps without test sources, testkit and the demo tools
 # (scripts/image-prune.sh). `deps` itself stays whole for the `local` target.
@@ -147,6 +149,9 @@ COPY --from=gitleaks /tmp/gitleaks/LICENSE /usr/local/share/doc/gitleaks/LICENSE
 COPY --from=gitleaks /tmp/gitleaks/GO-LICENSE /usr/local/share/doc/gitleaks/GO-LICENSE
 COPY --from=gitleaks /tmp/gitleaks/modules /usr/local/share/doc/gitleaks/modules
 WORKDIR /app
+# Compose's volume for the audit export's key takes this owner while it is
+# empty, so migrate, which runs as the app's user, can write the key there.
+RUN install -d -o 1000 -g 1000 -m 0700 /run/werft/audit-export
 # Root's: the app's own user runs this tree and cannot change it. The smoke
 # test lists every path that user can write.
 COPY --from=pruned /app /app

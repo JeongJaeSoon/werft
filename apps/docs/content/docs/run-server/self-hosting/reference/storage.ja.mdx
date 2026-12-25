@@ -46,7 +46,7 @@ checkpoint 一つの transcript 合計（root と全 subagent JSONL 全体）は
 ### 上限を超えた場合 [#상한을-넘으면]
 
 - `durability.checkpoint_pending_reason` に `transcript_too_large`（または `transcript_part_too_large`）を記録し SSE `transcript_limit_reached` を送ります。Slack スレッドには、そのときの大きさと基準、続け方（新しいセッション、または Web の「最初からやり直す」）をセッションごとに一度知らせます。
-- 当該 turn は `completed` で終わりますが checkpoint はコミットされず、以後の新規メッセージと通常 `close` は `409 CHECKPOINT_UNAVAILABLE` で拒否されます（新規セッションまたは `start_fresh`・terminate 後の recovery close を使用）。
+- 当該 turn は `completed` で終わりますが checkpoint はコミットされず、以後の新規メッセージと通常 `close` は `409 CHECKPOINT_UNAVAILABLE` で拒否されます（新規セッションまたは `start_fresh`・terminate を使用）。
 - interrupt された turn で checkpoint が拒否されると `outcome_unknown`（`interrupt_checkpoint_unavailable`）となりセッションが `recovery_required` になります。最後にコミットされた checkpoint のみが復元点として残ります（`CONTEXT_GAP`）。
 
 <a id="결과물out-색인-상한" />
@@ -97,6 +97,7 @@ Werft はセッション削除 API を持ちません。[未使用セッショ�
 | モデル呼び出しの結果と所要時間（`model_calls`） | PostgreSQL | 無期限。試行ごとに 1 行で、モデル提供元がレスポンスに付けたリクエスト番号とメッセージ番号も記録します。モデル提供元がエラーを返した呼び出しでは、メッセージ番号は空です。セッションの呼び出しでは実行試行とターンの番号、会話の呼び出しでは会話の番号も記録します。レスポンスを受け取った呼び出しでは、使用量の記録と同じトークン数（入力、出力、キャッシュ書き込み、キャッシュ読み取り）も記録します。質問・回答・エラー文は残しません。時間は proxy がリクエストを送り始めた時点から、レスポンスヘッダーが届いた時点までと、レスポンスが終わった時点までです | なし（セッションを整理しても残ります） | なし |
 | セッションイベント | PostgreSQL / `session-archive/` | 無期限 | 保管 job 移動後に DB 削除、purge で削除 | セッションルール「この期間動きのないセッションの記録を移す」・「使っていないセッションの削除」 |
 | 権限判定・ツール監査・ブロック先の記録 | PostgreSQL | 無期限。監査ログには既定 `90` 日（`30`–`3650` 日）以内のものだけが表示されます | なし | `POST /v1/workspaces/{id}/audit-retention`（表示する期間） |
+| [監査記録のコピー](#감사-기록의-사본) | checkpoint bucket `audit-log/` | オンにした設置のみ。無期限 | なし。消すときは運用者が bucket から消します | セッションルール「監査記録のコピーをファイル保存先に置く」 |
 | ログインセッション | PostgreSQL | `14` 日（ユーザーあたり直近 `10` 件） | 再ログインまたは期限 `30` 日後に reconciler | なし |
 | Slack プライベートチャンネルメンバーキャッシュ | PostgreSQL | `5` 分 | reconciler・メンバー変動・アプリ解除時即時 | なし |
 | Slack 設置 state | PostgreSQL | `600` 秒 | 使用または再発行時 | なし |
@@ -168,6 +169,54 @@ docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/budget-unknown.ts
 - 実行中 turn、待機承認・質問、未完了 push があるセッションは飛ばします。`1000` 件または `8` MiB ごとに JSONL.gz オブジェクトを作成して legal hold と照合を終えた後にのみ DB 行を削除します。
 - Compose `maintenance` は週 `1` 回（`604800` 秒、手動 `docker compose exec maintenance bun run apps/control-host/src/cli/session-archive.ts`）、Helm は `sessionArchive.schedule`（既定 `0 5 * * 0`）で実行します。
 - 戻す場合は `bun run apps/control-host/src/cli/session-archive.ts restore <session id>` を実行します（再保管されないよう先に期間を調整）。保管オブジェクトはイベントの唯一コピーのため bucket も DB と合わせてバックアップしてください（[バックアップと復元](/run-server/self-hosting/backup-and-restore#kubernetes-설치)）。
+
+## 監査記録のコピー [#감사-기록의-사본]
+
+セッションルール「監査記録のコピーをファイル保存先に置く」（既定はオフ）をオンにすると、reconciler がこの設置のすべてのワークスペースの監査行を checkpoint bucket の `audit-log/` の下にコピーします。会社の SIEM はこのオブジェクトを読みます。Werft が SIEM へ直接送ることはありません。object store をオフにした設置ではオンにできません。
+
+- **コピーするもの。** `receipts`、`authz_decisions`、`tool_call_audits`、`egress_denials`、`egress_accesses`、`launch_plans` の行です。オンにする前の行も対象です。オフの間の行は、再びオンにするとコピーします。秘密の値は隠します。会話の内容はこれらの表にありません。
+- **DB の行はそのままです。** コピーしても DB から消さないため、DB とバックアップの大きさは減りません。
+- **確認できたものだけを完了とします。** オブジェクトを保存し、読み直して一致したときだけ完了と記録します。失敗したものは次の回に送り直します。そのため、同じ行が二つあることはあっても、欠けることはありません。
+- **ロックします。** 保護モードが `locked` なら、オブジェクト version に legal hold を付けます。消す必要があるときは、運用者がその version の legal hold を解除してから消します。checkpoint の整理とセッションの完全削除は `audit-log/` に触れません。bucket の期限 lifecycle も設けません。
+- **状態。** セッションルールの画面と監査ログの画面に、最後にコピーした時刻と、まだコピーのない行の数が表示されます。止まると理由と止まった時刻が表示され、reconciler がエラーログを残します。エクスポートキーがない、または異なると表示されたら、同じバージョンでアップグレードのコマンドをもう一度実行します。このキーは設置が作って合わせるもので、運用者が入れる値ではありません。
+- **LocalStack を使う設置**では、コピーも同じサーバーにあります。サーバーを失うと一緒に失います。
+
+オブジェクトは gzip で圧縮した JSON Lines です。キーは `audit-log/<ワークスペース id>/<表>/<最初の行の UTC 日付>/<最初の行の時刻>-<sha256 の先頭 16 文字>.jsonl.gz` で、ワークスペースに属さない行はワークスペース id の位置が `_installation` になります。1 行が表の 1 行です。
+
+| 項目 | 意味 |
+| --- | --- |
+| `table`、`id` | どの表のどの行か |
+| `version` | その行の版番号。行が変わると、より大きい番号でもう一度コピーします |
+| `row` | 行の列 |
+| `counted` | `authz_decisions` のみ。まとめて数えた読み取りの回数と最後の時刻で、まとめていない行は `null` |
+
+SIEM をつなぐときは次を守ります。
+
+- **読み取り権限は `audit-log/` に絞ります。** bucket 全体を読めるようにすると、checkpoint と会話の原文まで読まれます。
+
+```json
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Effect": "Allow",
+      "Action": "s3:GetObject",
+      "Resource": "arn:aws:s3:::<bucket>/audit-log/*"
+    },
+    {
+      "Effect": "Allow",
+      "Action": "s3:ListBucket",
+      "Resource": "arn:aws:s3:::<bucket>",
+      "Condition": { "StringLike": { "s3:prefix": "audit-log/*" } }
+    }
+  ]
+}
+```
+
+- **オブジェクト作成の通知**を使うときは、接頭辞 `audit-log/` で絞ります。
+- **重複は `table` と `id` で見分けます。** 同じ行が複数あるときは、`version` が最大のものが現在の値です。`version` は 64 ビット整数なので、精度を失わないように読みます。
+
+DB をバックアップから復元した設置は、先に[復元後にすること](/run-server/self-hosting/backup-and-restore#감사-기록의-사본)を行います。
 
 ## workspace volume を失ったとき [#workspace-volume을-잃었을-때]
 

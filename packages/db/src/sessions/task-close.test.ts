@@ -28,7 +28,6 @@ import {
   turns,
 } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
-import { slackSessionThreadNotices } from "../surface/model-cut-notices.ts";
 import { slackOutsideStopNotices } from "../surface/outside-stop-notices.ts";
 import { slackSessionCloseParticipation } from "../surface/session-close-participation.ts";
 import { slackSessionInputParticipation } from "../surface/session-input-participation.ts";
@@ -52,7 +51,6 @@ const decideRecoveryAtomic = (
   decideRecoveryWith(db, input, {
     ...slackSessionInputParticipation,
     ...slackOutsideStopNotices,
-    notices: slackSessionThreadNotices,
   });
 const readSessionTask = (db: Database, sessionId: string) =>
   readSessionTaskWith(db, sessionId, slackSessionCloseParticipation);

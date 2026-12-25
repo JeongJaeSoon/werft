@@ -654,7 +654,7 @@ describe("a turn stopped at a boundary", () => {
     const all = await turnsOf(worker.sessionId);
     expect(all.map((turn) => turn.status)).toEqual(["interrupted"]);
     expect(await yieldRecords(worker.sessionId)).toEqual([]);
-    expect((await sessionOf(worker.sessionId))?.status).toBe("stopped");
+    expect((await sessionOf(worker.sessionId))?.status).toBe("idle");
     expect(await attemptState(worker)).toBe("running");
   });
 

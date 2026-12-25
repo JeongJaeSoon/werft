@@ -105,7 +105,7 @@ const COPY: Readonly<
   >
 > = {
   ko: {
-    title: "정해진 시간 실행 초안: {name}",
+    title: "루틴 초안: {name}",
     name: "이름",
     instructions: "할 일",
     schedule: "일정",
@@ -114,8 +114,7 @@ const COPY: Readonly<
     placeChannel: "이 채널에 회차마다 새 스레드",
     placeThread: "이 스레드에 이어 씀",
     noAskAgain: "켜면 멈출 때까지 회차마다 다시 묻지 않아요",
-    counts:
-      "이 에이전트에 켜진 정해진 시간 실행 {on}개, 하루 예상 {runs}번 (이것을 켜면)",
+    counts: "이 에이전트에 켜진 루틴 {on}개, 하루 예상 {runs}번 (이것을 켜면)",
     runTokenMax: "한 회차 최대 토큰 {tokens}. 넘기면 하던 턴을 마치고 멈춰요",
     started: "켜짐",
     once: "{date} {time} 한 번",
@@ -142,7 +141,7 @@ const COPY: Readonly<
     },
   },
   ja: {
-    title: "定期実行の下書き: {name}",
+    title: "ルーティンの下書き: {name}",
     name: "名前",
     instructions: "やること",
     schedule: "スケジュール",
@@ -152,7 +151,7 @@ const COPY: Readonly<
     placeThread: "このスレッドに続けて書く",
     noAskAgain: "開始すると、停止するまで実行のたびに確認しません",
     counts:
-      "このエージェントで有効な定期実行 {on}件、1日の予定 {runs}回（これを開始した場合）",
+      "このエージェントで有効なルーティン {on}件、1日の予定 {runs}回（これを開始した場合）",
     runTokenMax:
       "1回あたりの最大トークン {tokens}。超えると実行中のターンを終えて停止します",
     started: "開始済み",
@@ -180,7 +179,7 @@ const COPY: Readonly<
     },
   },
   en: {
-    title: "Scheduled run draft: {name}",
+    title: "Routine draft: {name}",
     name: "Name",
     instructions: "Task",
     schedule: "Schedule",
@@ -190,8 +189,7 @@ const COPY: Readonly<
     placeThread: "This thread, each run",
     noAskAgain:
       "Once started, it runs each time without asking again until it is paused",
-    counts:
-      "This agent would have {on} scheduled runs on, about {runs} runs a day",
+    counts: "This agent would have {on} routines on, about {runs} runs a day",
     runTokenMax:
       "Up to {tokens} tokens per run. Past that, it finishes its turn and stops",
     started: "Started",

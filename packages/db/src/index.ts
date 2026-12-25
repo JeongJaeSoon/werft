@@ -46,6 +46,7 @@ import {
   remindParkedGroups as remindParkedGroupsWith,
   tellParkExpired,
 } from "./sessions/approval-reminders.ts";
+import { actionsWhileHeld } from "./sessions/available-actions.ts";
 import { createPostgresSessionCleanupAdmin as createSessionCleanupAdminWith } from "./sessions/cleanup-admin.ts";
 import { createPostgresSessionPurge as createSessionPurgeWith } from "./sessions/cleanup-purge.ts";
 import { createPostgresSessionCleanup as createSessionCleanupWith } from "./sessions/cleanup-sweep.ts";
@@ -55,6 +56,7 @@ import { releaseSharedTakeoverMarks as releaseSharedTakeoverMarksWith } from "./
 import { egressCaKeyRewrap } from "./sessions/egress-ca.ts";
 import { keepEgressDenial } from "./sessions/egress-denials.ts";
 import { settleEstimatedIn } from "./sessions/ended-attempt-exchanges.ts";
+import { createPostgresEndingNoticeStore as createEndingNoticeStoreWith } from "./sessions/ending-rows.ts";
 import { createPostgresTurnInterrupts as createTurnInterruptsWith } from "./sessions/interrupt-control.ts";
 import { expireParkedGroups as expireParkedGroupsWith } from "./sessions/parked-group.ts";
 import { createPostgresWorkerPendingStore as createWorkerPendingStoreWith } from "./sessions/pending-control.ts";
@@ -64,6 +66,10 @@ import {
   createPostgresSessionUnitOfWork as createSessionUnitOfWorkWith,
 } from "./sessions/postgres-unit-of-work.ts";
 import { interruptRevokedTurns as interruptRevokedTurnsWith } from "./sessions/revoked-turns.ts";
+import {
+  settleSessionEndings as settleSessionEndingsWith,
+  tellWaitEnded,
+} from "./sessions/session-endings.ts";
 import { createPostgresSessionFleet as createSessionFleetWith } from "./sessions/session-fleet.ts";
 import { createPostgresSessionStops as createSessionStopsWith } from "./sessions/stop-control.ts";
 import { createPostgresTaskCloses as createTaskClosesWith } from "./sessions/task-close.ts";
@@ -87,6 +93,7 @@ import {
   emergencyStopBindingOf,
   emergencyStopHolds,
 } from "./surface/emergency-stop-hold.ts";
+import { slackEndingNotices } from "./surface/ending-notices.ts";
 import { slackSessionThreadNotices } from "./surface/model-cut-notices.ts";
 import { slackOutsideStopNotices } from "./surface/outside-stop-notices.ts";
 import { slackSessionCleanupNotices } from "./surface/session-cleanup-notice.ts";
@@ -267,6 +274,10 @@ export * from "./memory/deletion-replay.ts";
 export * from "./memory/memory-store.ts";
 export * from "./memory/refusal-list.ts";
 export * from "./migration-head.ts";
+export {
+  type AppliedMigration,
+  appliedMigrationsProblem,
+} from "./migration-journal.ts";
 export * from "./queries.ts";
 export {
   createPostgresLookAroundStops,
@@ -283,10 +294,20 @@ export * from "./sessions/achievement-judgments.ts";
 export * from "./sessions/achievement-rules.ts";
 export { attachmentConfigurationDelivery } from "./sessions/attachment-configuration.ts";
 export {
+  AUDIT_EXPORT_KEY_FILE,
+  readAuditExportKey,
+} from "./sessions/audit-export-key.ts";
+export {
+  type AuditExportProgress,
+  noteAuditExportPass,
+  readAuditExportProgress,
+} from "./sessions/audit-export-status.ts";
+export {
   AUDIT_EXPORT_TABLES,
   type AuditExportBundle,
   type AuditExportRow,
   type AuditExportTable,
+  auditExportKeyMatches,
   confirmAuditExportBundle,
   markAuditExportBacklog,
   pickAuditExportBundle,
@@ -323,6 +344,7 @@ export {
 export { createPostgresEgressForwardRead } from "./sessions/egress-forward.ts";
 export { createPostgresEgressForwardBinding } from "./sessions/egress-token-address.ts";
 export * from "./sessions/ended-attempt-exchanges.ts";
+export { createPostgresSessionEndingReadStore } from "./sessions/ending-rows.ts";
 export * from "./sessions/execution-revocation.ts";
 export * from "./sessions/execution-seats.ts";
 export { createPostgresEgressForwardMark } from "./sessions/forward-allowed-turn.ts";
@@ -400,6 +422,23 @@ const approvalWaitDeps = (
     },
   };
 };
+
+const sessionEndingParts = {
+  people: approvalWaitDeps,
+  servedTitle: sessionSources.servedTitle,
+  ...slackOutsideStopNotices,
+  ...slackEndingNotices,
+};
+
+/** The reconciler's pass over the sessions people ended while they worked. */
+export const settleSessionEndings = (
+  db: Database,
+  options: Parameters<typeof settleSessionEndingsWith>[2],
+) => settleSessionEndingsWith(db, sessionEndingParts, options);
+
+/** What the inbox lists of the ended sessions no message told a person of. */
+export const createPostgresEndingNoticeStore = (db: Database) =>
+  createEndingNoticeStoreWith(db, { ...sessionSources, ...slackEndingNotices });
 
 /** The approval wait reminders. */
 export const remindParkedGroups = (
@@ -534,14 +573,11 @@ export const createPostgresSessionReader = (
       const held = await emergencyStopHolds(db, session.id);
       const stop = await sessionAgentStopOf(db, session.id);
       return {
-        ...session,
+        ...(held ? actionsWhileHeld(session) : session),
         emergency_stop_binding_id: await emergencyStopBindingOf(db, session.id),
         emergency_stopped: held,
         agent_emergency_stop: stop,
         audience_count: await sessionAudienceCount(db, session.id),
-        ...(held && session.start_fresh_available !== undefined
-          ? { start_fresh_available: false }
-          : {}),
       };
     },
   };
@@ -615,7 +651,14 @@ const workerSources = {
   ...routineCutTurnRequester,
   ...slackAskerKind,
   notices: slackSessionThreadNotices,
+  ...slackOutsideStopNotices,
   ...routineRunTokens,
+  tellWaitEnded: (tx: Database, turn: Parameters<typeof tellWaitEnded>[2]) =>
+    tellWaitEnded(
+      tx,
+      { ...sessionEndingParts, approvals: approvalWaitDeps(tx) },
+      turn,
+    ),
 };
 
 /** The session shares: a narrower share detaches the session's channel threads. */
@@ -765,7 +808,7 @@ export const expireParkedGroups = (
   options: Parameters<typeof expireParkedGroupsWith>[2],
 ) =>
   expireParkedGroupsWith(db, continuationSources, options, (tx, input) =>
-    tellParkExpired(tx, approvalWaitDeps(tx), input),
+    tellParkExpired(tx, approvalWaitDeps(tx), input, { stage: "expired" }),
   );
 
 /** The interrupts: a parked turn carried on keeps its sources. */
@@ -816,6 +859,7 @@ export * from "./agents/agent-emergency-stop.ts";
 export * from "./agents/channel-search.ts";
 export * from "./agents/dm-enabled.ts";
 export * from "./agents/public-web-read.ts";
+export { agentNameOf } from "./agents/release-agent-name.ts";
 export { activeAgentsMd } from "./agents/session-agents-md.ts";
 export * from "./agents/web-search.ts";
 export * from "./agents/workspace-emergency-stop.ts";
@@ -883,6 +927,7 @@ export * from "./surface/judgment-review.ts";
 export * from "./surface/link-posting.ts";
 export * from "./surface/look-around-posts.ts";
 export * from "./surface/m1-judgments.ts";
+export * from "./surface/member-notices.ts";
 export * from "./surface/mention-turn-retries.ts";
 export * from "./surface/publish-dms.ts";
 export * from "./surface/publish-notices.ts";
@@ -907,6 +952,7 @@ export * from "./surface/slack-post-author-sweep.ts";
 export * from "./surface/slack-post-authors.ts";
 export * from "./surface/slack-settings.ts";
 export * from "./surface/slack-source-marks.ts";
+export * from "./surface/slack-system-app.ts";
 export * from "./surface/slack-thread-conversation.ts";
 export * from "./surface/slack-uninstall-purge.ts";
 export * from "./surface/surface-binding-listen.ts";
