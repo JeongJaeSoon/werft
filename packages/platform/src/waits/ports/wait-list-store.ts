@@ -7,6 +7,7 @@ import type {
   WaitHeldCause,
   WaitHeldReason,
   WaitId,
+  WaitNoticeSubject,
   WaitState,
   WaitStopReason,
   WaitTargetKind,
@@ -54,6 +55,16 @@ export type WaitListed = {
   note: string | null;
   /** The last ones, oldest first. */
   events: InboundEvent[];
+};
+
+/** The wait an armed line tells of, as its redraw reads it. */
+export type SurfaceCardWait = WaitNoticeSubject & {
+  /** Null while it is open. */
+  endReason: WaitEndReason | null;
+  /** An emergency stop holds it. */
+  stopped: boolean;
+  /** Turned off while a turn it had started was at work. */
+  atWork: boolean;
 };
 
 export type WaitListScope = {

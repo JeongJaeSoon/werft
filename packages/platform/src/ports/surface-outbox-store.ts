@@ -15,9 +15,7 @@ import type {
   TaskProposalId,
   TaskProposalState,
   UserLocale,
-  WaitEndReason,
   WaitId,
-  WaitNoticeSubject,
 } from "@werft-ai/contracts";
 import type { PushRequestDisplay } from "../action/ports/push-requests.ts";
 import type { StoredSourceSet } from "../conversations/index.ts";
@@ -27,6 +25,7 @@ import type {
 } from "../sessions/ports/pending-requests.ts";
 import type { SurfaceRoutineProposalCard } from "../surface/ports/routine-proposal-card.ts";
 import type { SurfaceToldPlace } from "../surface/ports/told-place.ts";
+import type { SurfaceCardWait } from "../waits/ports/wait-list-store.ts";
 
 /**
  * `reply`: a turn's answer in its thread. `failure_notice`: a server line in
@@ -1091,16 +1090,6 @@ export type SurfaceCardProposal = {
   starterSlackUserId: string | null;
   /** The post its task works under, when that is not the card's thread. */
   startPostTs?: string | undefined;
-};
-
-/** The wait an armed line tells of, as its redraw reads it. */
-export type SurfaceCardWait = WaitNoticeSubject & {
-  /** Null while it is open. */
-  endReason: WaitEndReason | null;
-  /** An emergency stop holds it. */
-  stopped: boolean;
-  /** Turned off while a turn it had started was at work. */
-  atWork: boolean;
 };
 
 /** One task a channel introduction's card offers, as its redraw reads it. */
