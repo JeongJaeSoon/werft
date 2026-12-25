@@ -65,4 +65,10 @@ export const ACCEPTED: readonly {
     why: `only a read of another channel is refused with it, and channel_read_tools is ${UNTAKEN}`,
     proof: TURNS,
   })),
+  ...["runtime_config", "restore_runtime_configs[]"].map((config) => ({
+    problem: `/bootstrap-claim response $.${config}.follow_user_language: the receiver refuses this key (additionalProperties: false)`,
+    why: "sent only to a worker that announces follow_user_language",
+    proof:
+      "packages/platform/src/workers/worker-gateway-response-language.test.ts",
+  })),
 ];

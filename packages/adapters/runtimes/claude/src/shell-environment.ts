@@ -1,6 +1,5 @@
 import { mkdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import type { HookCallback } from "@anthropic-ai/claude-agent-sdk";
 import { GITHUB_MCP_SERVER } from "@werft-ai/contracts";
 import type { RepositoryEnvironment } from "@werft-ai/runtime-core";
 import type { ClaudeRuntimeConfig } from "./config.ts";
@@ -117,7 +116,7 @@ export function startShellEnvironment(
 export function attachedValuesHook(
   read: () => Promise<readonly RepositoryEnvironment[]>,
   attach: (repositories: readonly RepositoryEnvironment[]) => void,
-): HookCallback {
+) {
   return async () => {
     try {
       attach(await read());
@@ -125,7 +124,7 @@ export function attachedValuesHook(
     } catch {
       return {
         hookSpecificOutput: {
-          hookEventName: "PostToolUse",
+          hookEventName: "PostToolUse" as const,
           additionalContext: VALUES_NOT_SET,
         },
       };
