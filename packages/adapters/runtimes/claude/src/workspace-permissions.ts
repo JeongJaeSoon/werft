@@ -21,7 +21,8 @@ import {
  * it. File writes have no such switch (an Edit rule cannot hand a path to the
  * classifier without dropping the workspace allow, which would also let a
  * shell redirect run unjudged), so every edit path the policy keeps stays an
- * `ask` or a `deny`. A compound command (`a && b`, `a; b`, `a | b`, `$(b)`) is split
+ * `ask` or a `deny`; in auto a sample of the secret env file is taken out of
+ * its ask and the workspace allow covers it. A compound command (`a && b`, `a; b`, `a | b`, `$(b)`) is split
  * by the engine and every part has to match an allow rule; one part outside
  * asks for the whole, and one part a deny rule names refuses the whole. The engine resolves symlinks before it matches a
  * path rule, so a link inside the workspace that points out is judged by where
@@ -69,14 +70,17 @@ function workspaceRoots(cwd: string): string[] {
 }
 
 const refused = policy.refused;
+/** The file rule a sample of the secret env file is taken out of in auto. */
+const ENV_EDIT_PATH = `**/${refused.envFile}.*`;
 for (const [list, within, name] of [
   [refused.gitShapes, policy.git.ask, "git.ask"],
   [refused.editPaths, policy.sensitiveEditPaths, "sensitiveEditPaths"],
   [[refused.envFile], policy.secretNameParts, "secretNameParts"],
+  [[ENV_EDIT_PATH], policy.sensitiveEditPaths, "sensitiveEditPaths"],
 ] as const) {
   const missing = list.filter((entry) => !within.includes(entry));
   if (missing.length > 0) {
-    throw new Error(`workspace policy refuses ${missing} not in ${name}`);
+    throw new Error(`workspace policy names ${missing} not in ${name}`);
   }
 }
 
@@ -125,25 +129,48 @@ const ENV_REFUSED = [refused.envFile, ...refused.envSecretNames].flatMap(
   (name) => [name, ...NAME_ENDS.map((end) => `${name}${end}*`)],
 );
 
+const envFiles = policy.autoEnvFiles;
+const ENV_ASKED_IN_AUTO = [
+  ...envFiles.asked,
+  ...envFiles.samples.flatMap((name) =>
+    envFiles.sampleEnds.map((end) => `${name}${end}*`),
+  ),
+];
+
 /**
  * A pattern on a secret's name: refused, except that a name that only starts
  * with `envFile` (a sample such as `.env.example`) still asks, since the
- * rule syntax cannot leave the samples out of a refusal.
+ * shell rule syntax cannot leave the samples out of a refusal. In auto only
+ * the listed names ask, so a sample and a name nobody listed are judged.
  */
 function splitSecretNamed(
   patterns: string[],
   deny: string[],
   ask: string[],
+  auto: boolean,
 ): void {
+  const asked = auto ? ENV_ASKED_IN_AUTO : [ENV_NAME];
   for (const pattern of patterns) {
     if (!pattern.includes(ENV_NAME)) {
       deny.push(pattern);
       continue;
     }
-    ask.push(pattern);
-    for (const name of ENV_REFUSED) deny.push(pattern.replace(ENV_NAME, name));
+    // A function: `$` in a name is not a replacement pattern.
+    const named = (name: string) => pattern.replace(ENV_NAME, () => name);
+    ask.push(...asked.map(named));
+    deny.push(...ENV_REFUSED.map(named));
   }
 }
+
+/**
+ * `ENV_EDIT_PATH` as auto asks it. A `!` rule takes the samples out of the
+ * ask before it, and the engine honours one only beside a rule relative to
+ * the session's directory.
+ */
+const ENV_EDIT_ASKS_IN_AUTO = [
+  `Edit(${ENV_EDIT_PATH})`,
+  ...envFiles.samples.map((name) => `Edit(!**/${name})`),
+];
 
 /** The secrets the read patterns name, as paths under a root for `Read`. */
 function secretReadPaths(root: string): string[] {
@@ -163,9 +190,12 @@ export function workspaceRules(
   const ask: string[] = [];
   const deny: string[] = [];
   // The engine applies an Edit rule to every file-writing tool.
-  for (const root of workspaceRoots(cwd)) {
+  const roots = workspaceRoots(cwd);
+  if (mode.auto && roots.length > 0) ask.push(...ENV_EDIT_ASKS_IN_AUTO);
+  for (const root of roots) {
     allow.push(`Edit(/${root}/**)`);
     for (const path of policy.sensitiveEditPaths) {
+      if (mode.auto && path === ENV_EDIT_PATH) continue;
       (refused.editPaths.includes(path) ? deny : ask).push(
         `Edit(/${root}/${path})`,
       );
@@ -200,6 +230,7 @@ function addBashRules(
     ],
     bashDeny,
     bashAsk,
+    auto,
   );
   if (!auto) bashAsk.push(...judgedShellPatterns());
   if (WRAPPED_SHELLS === "refused") bashDeny.push(...policy.shellWrappers);

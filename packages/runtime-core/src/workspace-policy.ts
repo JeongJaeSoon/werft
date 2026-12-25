@@ -149,6 +149,22 @@ export type WorkspacePolicy = {
    */
   autoShellAllow: string[];
   /**
+   * How the Claude adapter reads `refused.envFile*` in auto mode, where a
+   * sample is no reason to ask a person. Outside auto the whole pattern asks.
+   */
+  autoEnvFiles: {
+    /** Names that ask nothing by themselves, each exactly. */
+    samples: string[];
+    /**
+     * Shell patterns that still ask in place of `envFile*`: names that
+     * usually hold values, and a glob, a variable or a quote that hides the
+     * name (`\*` is a literal star).
+     */
+    asked: string[];
+    /** What makes a sample's name another one, which still asks. */
+    sampleEnds: string[];
+  };
+  /**
    * What the Claude adapter refuses outright instead of asking: a key or
    * certificate written, a secret read or copied by its name, git's config
    * changed, and `gh`'s credential, extension and download commands. Every
@@ -161,9 +177,9 @@ export type WorkspacePolicy = {
     editPaths: string[];
     /**
      * The one secret name part whose sample files (`.env.example`) share
-     * its spelling. The rule syntax has no "but not", so only the exact name
-     * and the exact `envSecretNames` are refused; any other name that starts
-     * with it (`.env.local.example`, `.env.testing`) still asks.
+     * its spelling. The shell rule syntax has no "but not", so only the
+     * exact name and the exact `envSecretNames` are refused; any other name
+     * that starts with it asks, or in auto goes by `autoEnvFiles`.
      */
     envFile: string;
     envSecretNames: string[];
@@ -197,6 +213,7 @@ const SHAPE = {
   dev: { commands: "list", ask: "list" },
   shellWrappers: "list",
   autoShellAllow: "list",
+  autoEnvFiles: { samples: "list", asked: "list", sampleEnds: "list" },
   refused: {
     gitShapes: "list",
     editPaths: "list",

@@ -139,6 +139,17 @@ describe("a push is not sent when a commit in it holds a secret", () => {
     );
   }, 30_000);
 
+  test("in a sample settings file, which holds none otherwise", async () => {
+    const own = await repository();
+    await own.commit({ "app/.env.example": "KEY=\nTOKEN=\n" });
+    expect((await own.push()).result.status).toBe("pushed");
+    await own.commit({ "app/.env.example": "KEY=\nTOKEN=SECRET\n" });
+    const at = await own.short("HEAD");
+    expect((await own.push()).result).toEqual(
+      found(`app/.env.example:2 (test-secret, commit ${at})`),
+    );
+  }, 30_000);
+
   test("in a line of a file the repository has, beside one it had already", async () => {
     const lines = "line\n".repeat(20);
     const own = await repository({ "a.ts": `SECRET\n${lines}end\n` });

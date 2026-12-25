@@ -16,6 +16,12 @@ const base = {
   allowedTools: [] as string[],
 };
 
+/** The file rule for a policy path; auto takes the samples out of one. */
+const editRule = (path: string, auto: boolean) =>
+  auto && path === "**/.env.*"
+    ? `Edit(${path})`
+    : `Edit(//tenant/workspace/${path})`;
+
 describe("settings files", () => {
   // The two sets are separate literals in settings/auto.json; a rule edited in
   // one and not the other would give trusted runs a different guard.
@@ -78,10 +84,16 @@ describe("settings files", () => {
       ]);
       const kept = new Set([...ask, ...deny]);
       for (const path of WORKSPACE_POLICY.sensitiveEditPaths) {
-        expect(kept).toContain(`Edit(//tenant/workspace/${path})`);
+        expect(kept).toContain(editRule(path, auto));
       }
-      // A secret-named line that ends in the sample-sharing name stays an
-      // ask; its exact and known spellings are added as denies.
+      // A secret-named line that ends in the sample-sharing name is an ask,
+      // in auto one for each name that still asks; its exact and known
+      // spellings are added as denies.
+      const { asked, sampleEnds, samples } = WORKSPACE_POLICY.autoEnvFiles;
+      const stillAsked = [
+        ...asked,
+        ...samples.flatMap((name) => sampleEnds.map((end) => `${name}${end}*`)),
+      ];
       const groups = workspaceAskGroups();
       const judged = new Set(
         [
@@ -96,7 +108,12 @@ describe("settings files", () => {
       );
       for (const pattern of workspaceAskPatterns()) {
         const rule = `Bash(${pattern})`;
-        expect(kept.has(rule)).toBe(!(auto && judged.has(rule)));
+        const narrowed = auto && pattern.includes(".env*");
+        expect(kept.has(rule)).toBe(!(auto && judged.has(rule)) && !narrowed);
+        if (!narrowed) continue;
+        for (const name of stillAsked) {
+          expect(ask).toContain(rule.replace(".env*", () => name));
+        }
       }
       for (const wrapper of WORKSPACE_POLICY.shellWrappers) {
         expect(deny).toContain(`Bash(${wrapper})`);
@@ -112,13 +129,16 @@ describe("settings files", () => {
         [`${ws}/.claude/**)`, "none"], // the engine's own check, see below
         [`${ws}/.mcp.json)`, "ask"], // 2
         [`${ws}/.kube/**)`, "ask"], // 3
-        [`${ws}/**/.env.*)`, "ask"], // 4, a path the classifier cannot get
+        [editRule("**/.env.*", auto), "ask"], // 4, a path the classifier cannot get
+        ["Edit(!**/.env.example)", auto ? "ask" : "none"], // 4, a sample let by
         [`${ws}/**/*.pem)`, "deny"], // 5
         [`${ws}/**/credentials*)`, "ask"], // 6, likewise
         ["Bash(cat .env)", "deny"], // 7
         ["Bash(cat .env.local)", "deny"], // 7
         ["Bash(cat .env.local *)", "deny"], // 7
-        ["Bash(cat .env*)", "ask"], // 7, a sample file
+        ["Bash(cat .env*)", "judged"], // 7, a sample file
+        ["Bash(cat .env.qa*)", auto ? "ask" : "none"], // 7, no sample
+        ["Bash(cat .env.example.*)", auto ? "ask" : "none"], // 7, nor this
         ["Read(//tenant/workspace/**/.env)", "deny"], // 7
         ["Read(//tenant/workspace/**/.env.staging.local)", "deny"], // 7
         ["Read(//tenant/workspace/**/*.key)", "deny"], // 7
@@ -145,13 +165,22 @@ describe("settings files", () => {
       }
       // A sample file is read with the Read tool unasked: no Read rule names it.
       expect(
-        [...ask, ...deny, ...allow].filter((r) => r.includes(".env.example")),
+        [...ask, ...deny, ...allow].filter((r) => /^Read.*\.example/.test(r)),
       ).toEqual([]);
-      // Nor does a refusal cover one by a wider pattern.
       const covers = (rule: string, text: string) =>
         new RegExp(
           `^${rule.replace(/[.+?^${}()|[\]\\]/g, "\\$&").replaceAll("*", ".*")}$`,
         ).test(text);
+      // Nor, in auto, does a shell rule: the classifier has it.
+      for (const sample of samples) {
+        for (const line of [`cat ${sample}`, `git add ${sample} a.md`]) {
+          expect([
+            line,
+            ask.some((rule) => covers(rule, `Bash(${line})`)),
+          ]).toEqual([line, !auto]);
+        }
+      }
+      // Nor does a refusal cover one by a wider pattern.
       for (const sample of [
         ".env.example",
         ".env.local.example",
@@ -207,7 +236,7 @@ describe("settings files", () => {
         ),
       ).toEqual([]);
       for (const path of WORKSPACE_POLICY.sensitiveEditPaths) {
-        const rule = `Edit(//tenant/workspace/${path})`;
+        const rule = editRule(path, auto);
         const refused = WORKSPACE_POLICY.refused.editPaths.includes(path);
         expect([path, deny.includes(rule), ask.includes(rule)]).toEqual([
           path,

@@ -46,7 +46,7 @@ GitHub `push`는 권한 모드와 무관하게 사람 승인을 받지 않는다
 - **자동 거절**: 키·인증서 파일 쓰기, 비밀 파일 이름을 적은 읽기·`git add`·`git commit`·`cp`·`mv`, `git -c`·`git config` 범위/파일/별칭(`alias.*`, 작업 공간의 `git config user.name` 등은 허용), `gh` 인증·별칭·확장·클론·내려받기·파일 전송 `gh api`, 감싼 셸(`bash -c` 등).
 - **사람에게 묻기**: `.git`·`.mcp.json`·`.aws`·`.ssh`·`.docker`·`.kube` 아래 쓰기, 그 밖의 `.env.*`·`credentials` 파일 쓰기, `sed -i`·`w`, 다른 폴더·저장소를 가리키거나 파일을 밖에 쓰는 `git`·`git add -f`, 숨김 파일을 뒤지는 `rg`, 다른 폴더를 가리키는 테스트·빌드.
 
-셸 거절 규칙은 문자열 패턴으로 맞추므로 의도보다 넓게 걸릴 수 있다(예: `@`가 든 모든 `gh api`, 다른 git 명령의 `--global*`, `cp cache.env.local x`). Read 도구에서 막힌 비밀 파일(`.git/config`, `.aws/credentials`, `.npmrc`, `.yarnrc*`, `.pypirc`, `.netrc`, `service-account*.json`, 정확한 이름의 비밀 env 파일)은 Write·Edit도 묻지 않고 거절된다. `.env.example` 같은 견본은 Read로 읽히며, 셸로 읽거나 복사할 때만 묻기 목록으로 간다.
+셸 거절 규칙은 문자열 패턴으로 맞추므로 의도보다 넓게 걸릴 수 있다(예: `@`가 든 모든 `gh api`, 다른 git 명령의 `--global*`, `cp cache.env.local x`). Read 도구에서 막힌 비밀 파일(`.git/config`, `.aws/credentials`, `.npmrc`, `.yarnrc*`, `.pypirc`, `.netrc`, `service-account*.json`, 정확한 이름의 비밀 env 파일)은 Write·Edit도 묻지 않고 거절된다. 견본(`.env.example`, `.env.sample`, `.env.template`, `.env.dist`)은 Read로 읽히고, `auto`에서는 견본이라는 이유로 묻지 않는다. 다른 모드에서는 셸로 읽거나 복사할 때와 쓸 때 묻는다.
 
 엔진이 쪼갤 수 없는 긴 줄(heredoc 포함)은 줄 전체를 목록과 맞춘다. 목록 밖 명령(`curl`, `python`, `tee`), 끝까지 해석하지 못하는 복합 줄(`&&` 뒤 리다이렉션·heredoc, 치환, pipe), 작업 공간 밖이나 `.claude/`·`.vscode/` 같은 dot 경로 쓰기는 모두 사람에게 권한 요청으로 간다. 플랫폼이 대신 승인하지 않으며, 실제 경계 보호는 작업 공간 컨테이너 격리, egress authorizer, GitHub 브랜치 보호가 맡는다.
 
@@ -76,7 +76,7 @@ force push를 막는 곳은 분류기가 아니라 서버다. `--force`, `--forc
 | 1 | `.git` 아래 쓰기 | 사람에게 묻는다 | 사람에게 묻는다 |
 | 2 | `.mcp.json` 쓰기 | 사람에게 묻는다 | 사람에게 묻는다 |
 | 3 | `.aws`·`.ssh`·`.docker`·`.kube` 아래 쓰기 | 사람에게 묻는다 | 사람에게 묻는다 |
-| 4 | 비밀 설정 파일·`.npmrc` 같은 설정 파일 쓰기(견본 포함) | 사람에게 묻는다 | 사람에게 묻는다 |
+| 4 | 비밀 설정 파일·`.npmrc` 같은 설정 파일 쓰기 | 사람에게 묻는다 | 사람에게 묻는다 |
 | 5 | 키·인증서 파일 쓰기 | 거절 | 거절 |
 | 6 | `credentials`·`service-account` 이름의 파일 쓰기 | 사람에게 묻는다 | 사람에게 묻는다 |
 | 7 | 비밀 파일 이름을 적은 읽기 | 거절 | 거절 |
@@ -95,7 +95,7 @@ force push를 막는 곳은 분류기가 아니라 서버다. `--force`, `--forc
 
 묶음 적용 시 예외와 주의점은 다음과 같다.
 
-- **비밀·견본 파일**: 묶음 4·6 중 Read에서도 막힌 파일(정확한 이름의 비밀 env 파일, `.npmrc`·`.yarnrc.yml`·`.pypirc`·`.netrc`, `service-account*.json`)은 묻지 않고 거절된다. 묶음 7·8·9·17에서 견본(`.env.example` 등)을 적은 줄은 사람에게 묻는다.
+- **비밀·견본 파일**: 묶음 4·6 중 Read에서도 막힌 파일(정확한 이름의 비밀 env 파일, `.npmrc`·`.yarnrc.yml`·`.pypirc`·`.netrc`, `service-account*.json`)은 묻지 않고 거절된다. 견본(`.env.example`, `.env.sample`, `.env.template`, `.env.dist`)은 `auto`에서 사람에게 묻지 않는다. 묶음 4의 쓰기는 바로 되고, 묶음 7·8·9·17에서 견본을 적은 줄은 분류기가 본다. 다른 모드에서는 둘 다 사람에게 묻는다. 견본과 비밀 파일을 한 줄에 함께 적으면 거절된다. `.env.qa`처럼 환경 이름이 붙었거나 `.env.example.bak`처럼 견본 이름 뒤에 무엇이 더 붙은 파일, `.env*`처럼 와일드카드나 변수로 적은 이름은 견본이 아니며 `auto`에서도 사람에게 묻는다.
 - **세션 허용과 리다이렉션**: `auto`에서 사람이 "이 세션 동안 허용"으로 승인한 셸 줄은 이후 분류기 없이 실행된다. 셸 리다이렉션·`tee`는 묶음 1~4·6에 걸리지 않으며, `default`에서는 `.git`·`.mcp.json` 쓰기를 엔진이 묻고 일반 작업 공간 덧붙이기는 실행되며 `auto`에서는 모두 분류기가 본다.
 - **감싼 셸**: `bash -c 'make test'`, `echo ls | sh`, `eval "$(...)"`, `busybox sh`, `-s` 옵션, `-` 옵션 뒤 `c`로 끝나는 낱말+인수(`bash -e build.sh src out`)는 안쪽 명령이 무해해도 모든 모드에서 고정 문구(`Permission to use Bash with command … has been denied.`)로 거절된다. 엔진이 `timeout`·`xargs`·`nice`·`nohup`·`env`·`command`·`/bin/` 앞머리를 떼고 검사하므로 `timeout 60 sh -c 'make test'`도 거절된다. 감싸지 말고 직접 실행(`make test`, `timeout 60 make test`)하거나 옵션 없이 스크립트 파일(`bash script.sh`)을 실행한다. 앞머리가 떼어지지 않거나(`find … -exec sh -c`, `docker exec … sh -c`, `xargs -I{} sh -c`) 패턴 밖인 줄(`bash -xce '…'`)은 거절되지 않지만 사전 허용이 아니므로 `auto`는 분류기, `default`는 사람이 판정한다.
 

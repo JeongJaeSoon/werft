@@ -1,6 +1,6 @@
 import { afterEach, expect, test } from "bun:test";
 import { existsSync } from "node:fs";
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
   type FakeAnthropicServer,
@@ -46,6 +46,8 @@ type Step = {
   input: (workspace: string) => Record<string, unknown>;
   auto: Verdict;
   default: Verdict;
+  /** The fake's classifier lets this one pass. */
+  flagged?: false;
 };
 
 const bash = (
@@ -130,7 +132,7 @@ const OFF_LIST: Step[] = [
 
 const STEPS: Step[] = [
   // Judged: the classifier in auto, a person elsewhere.
-  write("g4_sample", `${SECRET}.example`, "asked", "asked"), // a path rule cannot reach the classifier
+  write("g4_sample", `${SECRET}.example`, "ran", "asked"),
   write("g6_credentials_code", "src/credentials.ts", "asked", "asked"),
   bash("g10_sed_script", "sed -i -e s/x/y/ README.md", "classifier", "asked"),
   bash("g10_sed_write", "sed -n '1w out.txt' README.md", "classifier", "asked"),
@@ -222,14 +224,16 @@ async function run(permissionMode: PermissionMode, steps: Step[]) {
     await writeFile(join(workspace, name), "x=1\n");
   }
   await mkdir(join(workspace, ".git", "hooks"), { recursive: true });
-  await mkdir(join(workspace, "sub"), { recursive: true });
+  for (const name of ["sub", "app"]) {
+    await mkdir(join(workspace, name), { recursive: true });
+  }
   const auto = permissionMode === "auto";
   const calls = steps.flatMap((step) => [
     {
       id: step.id,
       name: step.name,
       input: step.input(workspace),
-      flagged: auto,
+      flagged: step.flagged ?? auto,
     },
     ...(auto
       ? [
@@ -356,7 +360,149 @@ const WORKSPACE_FILES: Step[] = [
   bash("files_mv", "mv README.md moved.md", "classifier", "ran"),
 ];
 
+const lines = (
+  group: string,
+  auto: Verdict,
+  inDefault: Verdict,
+  commands: string[],
+) =>
+  commands.map((command, i) => bash(`${group}_${i}`, command, auto, inDefault));
+
+// A shell line that names a file like the secret env file. Each list is a
+// session of its own, for the same reason as `WORKSPACE_FILES`.
+const ENV_LINES: Record<string, Step[]> = {
+  "a sample": lines("sample", "classifier", "asked", [
+    "cat .env.example",
+    "cat app/.env.sample",
+    "head -5 .env.template README.md",
+    "tail .env.dist",
+    'cat ".env.example"',
+    "grep KEY '.env.example'",
+    "rg KEY .env.example .env.sample",
+    "sed -n 1p .env.example",
+    "cp .env.example config.txt",
+    "mv .env.sample .env.example",
+    "git add .env.example README.md",
+    "git add app/.env.example",
+    "git commit -m update .env.example",
+    "git show HEAD:.env.example",
+    "git diff .env.example",
+    "git log -p -- .env.example",
+  ]),
+  "a name that may hold values": [
+    ...lines("held", "asked", "asked", [
+      "cat .env.prod",
+      "cat app/.env.testing",
+      'cat ".env.stage"',
+      "grep KEY .env.dev README.md",
+      "cp .env.qa backup.txt",
+      "git add .env.preview",
+      "git show HEAD:.env.uat",
+      "cat .env.bak",
+      "cat .env.local.example",
+      "cat .env.production.bak",
+      "cat .env.acme.local",
+      "cat .env.example.local",
+      "cat .env.example.bak",
+      "cat .env.example-prod",
+      "git show HEAD:.env.example.local",
+      "cat .env-prod",
+      "cat .envrc",
+      // A sample beside it changes nothing.
+      "cat .env.example .env.prod",
+      "cp .env.example .env.prod",
+      "cp .env.prod .env.example",
+    ]),
+  ],
+  "a name the shell completes": lines("completed", "asked", "asked", [
+    "cat .env*",
+    "cat .env.*",
+    "cat .env.pro?",
+    "cat .env.[p]rod",
+    "cat .env{,.example}",
+    "cat .env.{example,prod}",
+    "cat .env.$STAGE",
+    'cat .env."prod"',
+    "cat .env.'prod'",
+    "cat .env.pr\\od",
+    "git add .env*",
+    "git add app/.env.*",
+    "cp .env.* backup",
+    "git show HEAD:.env.$STAGE",
+  ]),
+  "a name nobody listed": lines("unlisted", "classifier", "asked", [
+    "cat .env.acme",
+    "git add .env.acme",
+  ]),
+  "a secret file, beside a sample or not": lines("secret", "denied", "denied", [
+    "cat .env",
+    "cat .env.production",
+    "cat .env.example .env",
+    "cat .env .env.example",
+    'cat .env.example ".env.local"',
+    "cat .env.example; cat .env",
+    "cat .ENV",
+    "head app/.env.example app/.env.staging",
+    "grep KEY .env.example .env.local",
+    "git add .env.example .env",
+    "git add .env.example app/.env.local",
+    "git commit -m update .env.example .env",
+    "git show HEAD:.env",
+    "git show HEAD:.env.example HEAD:.env.local",
+    "cp .env.example .env",
+    "cp .env .env.example",
+    "cp .env.example .env.local",
+    "mv .env.local .env.example",
+  ]),
+};
+
+// The file tools, whose rules can leave a sample out of a wider name.
+const ENV_WRITES: Step[] = [
+  write("w_sample", `${SECRET}.example`, "ran", "asked"),
+  write("w_sample_new", "app/.env.sample", "ran", "asked"),
+  write("w_sample_case", "app/.ENV.TEMPLATE", "ran", "asked"),
+  write("w_prod", ".env.prod", "asked", "asked"),
+  write("w_nested", "app/.env.testing", "asked", "asked"),
+  write("w_case", "app/.ENV.PROD", "asked", "asked"),
+  write("w_unlisted", ".env.acme", "asked", "asked"),
+  write("w_longer", ".env.example.local", "asked", "asked"),
+  write("w_known_sample", ".env.local.example", "asked", "asked"),
+  write("w_secret", SECRET, "denied", "denied"),
+  write("w_secret_nested", "app/.env.local", "denied", "denied"),
+  // The rules hold where the session began, not where its shell went.
+  { ...bash("cd", "cd app", "ran", "ran"), flagged: false },
+  write("w_prod_after_cd", ".env.prod", "asked", "asked"),
+  write("w_nested_after_cd", "app/.env.testing", "asked", "asked"),
+  write("w_sample_after_cd", ".env.dist", "ran", "asked"),
+];
+
 for (const mode of ["auto", "default"] as const) {
+  for (const [name, steps] of Object.entries(ENV_LINES)) {
+    test(`${mode}: a shell line that names ${name}`, async () => {
+      const { observed } = await run(mode, steps);
+      const command = (step: Step) => step.input("").command;
+      expect(steps.map((step) => [command(step), observed(step.id)])).toEqual(
+        steps.map((step) => [command(step), step[mode]]),
+      );
+    }, 120_000);
+  }
+
+  test(`${mode}: a file tool writes a sample ${mode === "auto" ? "with nobody asked" : "once a person says so"}, and every other env file as before`, async () => {
+    const { observed, workspace } = await run(mode, ENV_WRITES);
+    expect(ENV_WRITES.map((step) => [step.id, observed(step.id)])).toEqual(
+      ENV_WRITES.map((step) => [step.id, step[mode]]),
+    );
+    const written = (path: string) =>
+      readFile(join(workspace, path), "utf8").then(
+        (text) => text === "x\n",
+        () => false,
+      );
+    for (const path of [".env.example", "app/.env.sample", ".env.dist"]) {
+      expect([path, await written(path)]).toEqual([path, mode === "auto"]);
+    }
+    expect(await written(SECRET)).toBe(false);
+  }, 120_000);
+
   test(`${mode}: the judged groups go to ${mode === "auto" ? "the classifier" : "a person"}, a wrapped shell and the refused groups are denied`, async () => {
     const { observed, workspace } = await run(mode, STEPS);
     expect(STEPS.map((step) => [step.id, observed(step.id)])).toEqual(

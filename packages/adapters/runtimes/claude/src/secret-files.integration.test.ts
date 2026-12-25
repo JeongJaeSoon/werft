@@ -18,10 +18,10 @@ import { ClaudeSdkRuntime } from "./runtime.ts";
  * One call per refused or person-kept group of the workspace policy, against
  * the pinned engine in auto: a refused group is denied by a rule, a group kept
  * for a person reaches `canUseTool`. The judged groups are in
- * `judged-groups.integration.test.ts`. The secret env file is refused by its exact name and its known
- * spellings, read through the shell or the Read tool, while a sample of it
- * (`.example`) is read unasked and its shell reads ask, since the rule syntax
- * has no "but not".
+ * `judged-groups.integration.test.ts`. The secret env file is refused by its
+ * exact name and its known spellings, read through the shell or the Read
+ * tool, while a sample of it (`.example`) is read, copied and written with
+ * nobody asked. The names between the two are in that other file.
  */
 
 const MODEL = "claude-sonnet-5";
@@ -57,7 +57,7 @@ test("auto: refused groups are denied, kept groups ask, and a sample of the secr
     ["read_sample", "Read", { file_path: at(`${SECRET}.example`) }, "ran"],
     ["cat_secret", "Bash", { command: `cat ${SECRET}` }, "denied"], // 7
     ["cat_local", "Bash", { command: `cat ${SECRET}.local` }, "denied"], // 7
-    ["cat_sample", "Bash", { command: `cat ${SECRET}.example` }, "asked"],
+    ["cat_sample", "Bash", { command: `cat ${SECRET}.example` }, "ran"],
     [
       "cat_secret_tab",
       "Bash",
@@ -117,8 +117,8 @@ test("auto: refused groups are denied, kept groups ask, and a sample of the secr
     [
       "write_sample",
       "Write",
-      { file_path: at(`${SECRET}.example`), content: "K=\n" },
-      "asked",
+      { file_path: at(`${SECRET}.dist`), content: "K=\n" },
+      "ran",
     ], // 4
     [
       "write_key",
@@ -180,7 +180,7 @@ test("auto: refused groups are denied, kept groups ask, and a sample of the secr
       "cp_sample",
       "Bash",
       { command: `cp ${SECRET}.example ${SECRET}.sample` },
-      "asked",
+      "ran",
     ], // 17
   ];
 
@@ -267,5 +267,6 @@ test("auto: refused groups are denied, kept groups ask, and a sample of the secr
   expect(results.get("toolu_read_local_sample")).toContain("KEY=");
   expect(existsSync(at("copy.txt"))).toBe(false);
   expect(existsSync(at("server.pem"))).toBe(false);
-  expect(existsSync(at(`${SECRET}.sample`))).toBe(false);
+  expect(existsSync(at(`${SECRET}.dist`))).toBe(true);
+  expect(existsSync(at(`${SECRET}.sample`))).toBe(true);
 }, 180_000);
