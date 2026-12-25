@@ -1,5 +1,5 @@
 // Test fixtures only: a word put wherever a conversation's words are kept.
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { type SQL, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { createPostgresRoutineStore } from "../routines/routine-store.ts";
@@ -10,6 +10,7 @@ import {
   type HidingTopic,
   type HidingWorld,
 } from "./hiding.ts";
+import { idOf } from "./people.ts";
 import { routineInput } from "./routines.ts";
 
 /**
@@ -67,6 +68,47 @@ export async function putWords(
       now(), '{}'::jsonb, 0.5, 10, ${`${turnId}:m2`}, 'm2', 1,
       ${conversationId}::uuid, ${topicId}::uuid, ${turnId}::uuid)`);
 
+  for (const [decision, column] of [
+    ["propose_task", sql`task_draft`],
+    ["propose_routine", sql`routine_draft`],
+  ] as const) {
+    await run(sql`
+      INSERT INTO conversation_turns (id, workspace_id, agent_id,
+        conversation_id, topic_id, origin, state, requester_kind,
+        requester_id, ended_at, decision, ${column})
+      VALUES (gen_random_uuid(), ${own}, ${conversationId}::uuid,
+        ${topicId}::uuid, 'm2', 'decided', 'user', ${randomUUID()}, now(),
+        ${decision}, ${said}::jsonb)`);
+  }
+  await run(sql`
+    INSERT INTO conversation_turn_repository_reads (turn_id, repository, kind,
+      path, commit_sha)
+    VALUES (${turnId}::uuid, 'acme/app', 'file', ${`docs/${word}.md`},
+      ${randomBytes(20).toString("hex")})`);
+  await run(sql`
+    INSERT INTO agent_waits (id, workspace_id, agent_id, session_id,
+      armed_turn_sequence, target_kind, repository_id, pull_request_number,
+      note, state, asked_by_kind, asked_by_id, expires_at)
+    VALUES (gen_random_uuid(), ${own}, ${sessionId}::uuid, 1, 'pr_checks',
+      'acme/app', 1, ${word}, 'waiting', 'user', ${randomUUID()},
+      now() + interval '1 day')`);
+  await run(sql`
+    INSERT INTO session_forks (id, owner_id, request_key, source_session_id,
+      source_revision, source_manifest_ref, source_manifest_sha256,
+      source_manifest_version, first_input, requested_by)
+    VALUES (gen_random_uuid(), ${world.workspaceId}, ${randomUUID()},
+      ${sessionId}::uuid, 1, 'ref', 'digest', '1', ${word},
+      gen_random_uuid())`);
+  await run(sql`
+    INSERT INTO memory_dropped_paths (session_id, path)
+    VALUES (${sessionId}::uuid, ${`notes/${word}.md`})`);
+  await run(sql`
+    INSERT INTO memory_harvest_refusals (workspace_id, agent_id, path,
+      body_sha256, reason, session_id)
+    VALUES (${own}, ${`notes/${word}.md`}, ${randomBytes(32).toString("hex")},
+      'path', ${sessionId}::uuid)`);
+  await achieved(db, world, sessionId, word);
+
   const webInput = randomUUID();
   await run(sql`
     INSERT INTO conversation_inputs (id, workspace_id, agent_id, topic_id,
@@ -105,6 +147,13 @@ export async function putWords(
     VALUES (gen_random_uuid(), ${own}, ${topicId}::uuid, 2, ${place},
       ${threadTs}, 'slack_user', 'U0A', ${word}, now() + interval '1 day')`);
   await run(sql`
+    INSERT INTO conversation_follow_ups (id, workspace_id, agent_id,
+      conversation_id, topic_id, armed_turn_id, asked_by_kind, asked_by_id,
+      source_ts, due_at, note, state)
+    VALUES (gen_random_uuid(), ${own}, ${conversationId}::uuid,
+      ${topicId}::uuid, ${turnId}::uuid, 'slack_user', 'U0A', ${threadTs},
+      now() + interval '1 hour', ${word}, 'pending')`);
+  await run(sql`
     INSERT INTO conversation_engagements (workspace_id, agent_id, team_id,
       channel_id, ts, kind, conversation_turn_id)
     VALUES (${own}, ${place}, ${threadTs}, 'mention', ${turnId}::uuid)`);
@@ -140,6 +189,16 @@ export async function putWords(
     { routineId: routine.id },
   );
   if (claim?.run == null) throw new Error("no run");
+  await run(sql`
+    INSERT INTO routine_proposals (id, workspace_id, agent_id,
+      conversation_id, topic_id, turn_id, installation_id, channel_id, draft,
+      state, expires_at, started_by_user_id, started_at, routine_id)
+    SELECT gen_random_uuid(), ${own}, ${conversationId}::uuid,
+      ${topicId}::uuid, ct.id, ${world.installationId}::uuid,
+      ${HIDING_CHANNEL}, ${said}::jsonb, 'started', now() + interval '1 day',
+      ${idOf(world.member)}::uuid, now(), ${routine.id}::uuid
+    FROM conversation_turns ct
+    WHERE ct.topic_id = ${topicId}::uuid AND ct.decision = 'propose_routine'`);
   const proposalId = randomUUID();
   await run(sql`
     INSERT INTO task_proposals (id, workspace_id, agent_id, source_kind,
@@ -211,7 +270,45 @@ export async function putWords(
   }
 }
 
-/** How many rows of each table hold the text, in any column of theirs. */
+/**
+ * A finished judgment of the session, with what it achieved by its own words
+ * and by a file. Past the foreign keys: the rules are not under test.
+ */
+const achieved = (
+  db: Database,
+  world: HidingWorld,
+  sessionId: string,
+  word: string,
+) =>
+  db.transaction(async (tx) => {
+    await tx.execute(sql`SET LOCAL session_replication_role = replica`);
+    const judgment = randomUUID();
+    const path = `out/${word}.md`;
+    await tx.execute(sql`
+      INSERT INTO achievement_judgments (id, workspace_id, owner_id,
+        session_id, trigger, status, evidence_ids, next_attempt_at)
+      VALUES (${judgment}::uuid, ${world.workspaceId}::uuid,
+        ${world.workspaceId}, ${sessionId}::uuid, 'idle', 'succeeded',
+        ARRAY[${path}], now())`);
+    for (const [kind, title, evidence, payload] of [
+      ["conversation", word, null, null],
+      ["out_file", path, path, JSON.stringify({ path })],
+    ] as const) {
+      await tx.execute(sql`
+        INSERT INTO session_achievements (id, workspace_id, owner_id,
+          session_id, agent_id, rule_id, rule_family_id, type_id, title, link,
+          evidence_kind, evidence_id, payload, judge, judgment_id,
+          review_state, review_note)
+        VALUES (gen_random_uuid(), ${world.workspaceId}::uuid,
+          ${world.workspaceId}, ${sessionId}::uuid, ${world.agentId}::uuid,
+          gen_random_uuid(), gen_random_uuid(), gen_random_uuid(), ${title},
+          ${`/sessions/${sessionId}`}, ${kind}, ${evidence},
+          ${payload}::jsonb, 'always', ${judgment}::uuid, 'confirmed',
+          ${word})`);
+    }
+  });
+
+/** How many rows hold the text, by the `table.column` it is in. */
 export async function rowsHolding(
   db: Database,
   text: string,
@@ -225,9 +322,9 @@ export async function rowsHolding(
       sql.join(
         tables.map(
           ({ name }) => sql`
-            SELECT ${name} AS name, count(*)::int AS n
-            FROM ${sql.identifier(name)} t
-            WHERE strpos(t::text, ${text}) > 0 HAVING count(*) > 0`,
+            SELECT ${`${name}.`} || kv.key AS name, count(*)::int AS n
+            FROM ${sql.identifier(name)} t, jsonb_each_text(to_jsonb(t)) kv
+            WHERE strpos(kv.value, ${text}) > 0 GROUP BY kv.key`,
         ),
         sql` UNION ALL `,
       ),

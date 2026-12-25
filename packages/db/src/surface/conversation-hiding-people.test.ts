@@ -10,6 +10,7 @@ import {
   SessionServiceError,
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
+import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { createDatabaseAgentAuthority } from "../access-control/agent-authority.ts";
 import { createPostgresDecisionLog } from "../access-control/authz-decisions.ts";
@@ -17,6 +18,7 @@ import { createDatabaseIdentityReader } from "../access-control/identity-reader.
 import { createPostgresSessionShareStore } from "../access-control/session-shares.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
+import { putWords } from "../testing/conversation-words.ts";
 import { joinFixtureTeam } from "../testing/fixture-team.ts";
 import {
   HIDING_CHANNEL,
@@ -182,6 +184,44 @@ test("a conversation is placed by its thread, and its channel named only to who 
     { kind: "channel", channel_name: "support", thread_url },
     { kind: "channel", channel_name: null, thread_url },
   ]);
+});
+
+test("a routine made there is named only to who may see its agent, and work nobody knows the end of is told of", async () => {
+  const topic = await newThread();
+  const threadTs = `${1700010000 + threads}.0`;
+  await putWords(db, world, topic, randomUUID(), {
+    threadTs,
+    besideTs: threadTs,
+  });
+  const store = createPostgresConversationHiding(db, "disabled");
+  const unseeing: typeof authorization = {
+    ...authorization,
+    authorize: async (request, how) => {
+      const decided = await authorization.authorize(request, how);
+      return request.action === "agent.read"
+        ? { ...decided, outcome: "deny" }
+        : decided;
+    },
+  };
+  const told = async (of: typeof authorization) => {
+    const found = await createConversationHidingService({
+      authorization: of,
+      store,
+    }).preview(world.admin, topic.sessionId);
+    if (found.state !== "shown") throw new Error(found.state);
+    const { routine_count, routines, unsettled_work } =
+      found.conversation ?? {};
+    return [routine_count, routines?.map(({ name }) => name), unsettled_work];
+  };
+  expect(await told(authorization)).toEqual([
+    1,
+    ["monday pull requests"],
+    false,
+  ]);
+  await db.execute(sql`
+    UPDATE sessions SET workspace_retained_until = now() + interval '1 day'
+    WHERE id = ${topic.sessionId}::uuid`);
+  expect(await told(unseeing)).toEqual([1, [], true]);
 });
 
 describe("a session of a hidden conversation", () => {

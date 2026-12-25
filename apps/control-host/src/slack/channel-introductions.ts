@@ -30,6 +30,7 @@ import {
   type ChannelIntroductionTurnStore,
   type ChannelIntroductionWake,
   type ConversationCallStore,
+  type ConversationReadToolStore,
   type ConversationTurnQueue,
   connectionOf,
   createConversationCalls,
@@ -265,6 +266,45 @@ export function createChannelIntroductionWakes(deps: {
 }
 
 /**
+ * The channel as its introduction is given it, without the messages an agent
+ * may no longer read: null when Slack does not say.
+ */
+export function introductionChannelReader(deps: {
+  slack: Parameters<typeof readIntroductionChannel>[0];
+  botToken: (workspaceId: string, agentId: string) => Promise<string | null>;
+  reads: Pick<ConversationReadToolStore, "withheldAmong">;
+  logger: Pick<StructuredLogger, "warn">;
+}): ChannelIntroductionPassDeps["channel"] {
+  return async (intro) => {
+    const token = await deps.botToken(intro.workspaceId, intro.agentId);
+    if (token === null) return null;
+    try {
+      const read = await readIntroductionChannel(deps.slack, token, intro);
+      const { teamId, channelId } = intro;
+      const withheld = new Set(
+        (
+          await deps.reads.withheldAmong(
+            intro.workspaceId,
+            read.messages.map(({ ts }) => ({ teamId, channelId, ts })),
+          )
+        ).map(({ ts }) => ts),
+      );
+      return {
+        ...read,
+        messages: read.messages.filter(({ ts }) => !withheld.has(ts)),
+      };
+    } catch (error) {
+      deps.logger.warn("Slack channel not read for its introduction", {
+        agent_id: intro.agentId,
+        channel_id: intro.channelId,
+        error: error instanceof Error ? error.message : "error",
+      });
+      return null;
+    }
+  };
+}
+
+/**
  * The pass's step that introduces the agent in channels people invited it
  * to: before the outbox, so a post it writes goes out in the same pass. The
  * channel's guests are judged from its cached members and the install's
@@ -307,40 +347,18 @@ export function slackChannelIntroductions(deps: {
     botToken,
     logger: deps.logger,
   });
-  const reads = createPostgresConversationReadToolStore(db);
   const calls = createPostgresConversationCalls(db);
   const endTurn = createConversationCalls({ store: calls, catalog }).endTurn;
   const queue = createPostgresConversationTurnQueue(db, deps.secretKey);
   const pass: ChannelIntroductionPassDeps = {
     store,
     guests: (intro) => guests.guests(intro),
-    async channel(intro) {
-      const token = await botToken(intro.workspaceId, intro.agentId);
-      if (token === null) return null;
-      try {
-        const read = await readIntroductionChannel(slack, token, intro);
-        const { teamId, channelId } = intro;
-        const withheld = new Set(
-          (
-            await reads.withheldAmong(
-              intro.workspaceId,
-              read.messages.map(({ ts }) => ({ teamId, channelId, ts })),
-            )
-          ).map(({ ts }) => ts),
-        );
-        return {
-          ...read,
-          messages: read.messages.filter(({ ts }) => !withheld.has(ts)),
-        };
-      } catch (error) {
-        deps.logger.warn("Slack channel not read for its introduction", {
-          agent_id: intro.agentId,
-          channel_id: intro.channelId,
-          error: error instanceof Error ? error.message : "error",
-        });
-        return null;
-      }
-    },
+    channel: introductionChannelReader({
+      slack,
+      botToken,
+      reads: createPostgresConversationReadToolStore(db),
+      logger: deps.logger,
+    }),
     wake: createChannelIntroductionWakes({
       store,
       agents: createPostgresAgentStore(db),

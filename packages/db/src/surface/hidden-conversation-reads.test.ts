@@ -1,7 +1,12 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
-import type { AgentId, SessionId, WorkspaceId } from "@werft-ai/contracts";
+import type {
+  AgentId,
+  SessionId,
+  UserId,
+  WorkspaceId,
+} from "@werft-ai/contracts";
 import type { ConversationToolTurn, SessionViewer } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { sql } from "drizzle-orm";
@@ -18,7 +23,9 @@ import { createPostgresAgentGitHubStore } from "../github/agent-github.ts";
 import {
   createPostgresSessionCleanupAdmin,
   createPostgresSessionReader,
+  createPostgresStoppedWaitStore,
 } from "../index.ts";
+import { createPostgresMemoryRefusalListStore } from "../memory/refusal-list.ts";
 import type { Database } from "../queries.ts";
 import { createPostgresRoutineStore } from "../routines/routine-store.ts";
 import * as schema from "../schema.ts";
@@ -88,14 +95,6 @@ async function fill(topic: HidingTopic, word: string, threadTs: string) {
   await db.execute(sql`
     UPDATE routine_runs SET session_id = ${sessionId}::uuid
     WHERE session_id IS NULL`);
-  await db.execute(sql`
-    INSERT INTO conversation_follow_ups (id, workspace_id, agent_id,
-      conversation_id, topic_id, armed_turn_id, asked_by_kind, asked_by_id,
-      source_ts, due_at, note, state)
-    SELECT gen_random_uuid(), workspace_id, agent_id, conversation_id,
-      topic_id, id, 'slack_user', 'U0A', ${threadTs},
-      now() + interval '1 hour', ${word}, 'pending'
-    FROM conversation_turns WHERE id = ${topic.turnId}::uuid`);
   await armedWait(db, {
     workspaceId: world.workspaceId as WorkspaceId,
     agentId: world.agentId as AgentId,
@@ -103,6 +102,27 @@ async function fill(topic: HidingTopic, word: string, threadTs: string) {
     asker: world.member,
     sessionId,
   });
+  await db.execute(sql`
+    INSERT INTO agent_waits (id, workspace_id, agent_id, session_id,
+      armed_turn_sequence, target_kind, repository_id, pull_request_number,
+      note, state, end_reason, ended_at, asked_by_kind, asked_by_id, expires_at)
+    VALUES (gen_random_uuid(), ${world.workspaceId}::uuid,
+      ${world.agentId}::uuid, ${sessionId}::uuid, 1, 'pr_checks', 'acme/other',
+      2, NULL, 'ended', 'expired', now(), 'user', ${idOf(world.member)},
+      now() + interval '1 day')`);
+  const [memory] = rowsOf<{ id: string }>(
+    await db.execute(sql`
+      INSERT INTO memory_documents (id, workspace_id, scope, agent_id, path,
+        state)
+      VALUES (gen_random_uuid(), ${world.workspaceId}::uuid, 'agent',
+        ${world.agentId}::uuid, ${`${randomUUID()}.md`}, 'quarantined')
+      RETURNING id`),
+  );
+  await db.execute(sql`
+    INSERT INTO memory_revisions (document_id, revision, title, body,
+      body_sha256, scan_status, author_session_id)
+    VALUES (${memory?.id}::uuid, 1, 'held', 'held', repeat('0', 64),
+      'quarantined', ${sessionId}::uuid)`);
   await db.execute(sql`
     INSERT INTO receipts (id, owner_id, operation, target_ref, status)
     VALUES (gen_random_uuid(), ${world.workspaceId}, 'rerun_workflow',
@@ -200,6 +220,30 @@ const READS: Record<string, () => Promise<unknown>> = {
       ...seen,
       agentIds: [world.agentId],
       state: null,
+      cursor: undefined,
+      limit: 10,
+    }),
+  "a follow-up opened by its id": async () => {
+    const all = rowsOf<{ id: string }>(
+      await db.execute(sql`
+        SELECT id FROM conversation_follow_ups
+        WHERE workspace_id = ${world.workspaceId}::uuid`),
+    );
+    const store = createPostgresFollowUpStore(db);
+    return Promise.all(all.map(({ id }) => store.find(world.workspaceId, id)));
+  },
+  "the stopped waits a person is told of": () =>
+    createPostgresStoppedWaitStore(db).list({
+      workspaceId: world.workspaceId as WorkspaceId,
+      askedBy: idOf(world.member) as UserId,
+      viewer,
+      limit: 10,
+    }),
+  "who wrote the memory held for a person to look over": () =>
+    createPostgresMemoryRefusalListStore(db, "disabled").heldPage({
+      workspaceId: world.workspaceId,
+      agentId: world.agentId,
+      viewer,
       cursor: undefined,
       limit: 10,
     }),
