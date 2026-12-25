@@ -18,7 +18,6 @@ const STOP = `POST /v1/workspaces/${WORKSPACE_ID}/emergency-stop`;
 const REENABLE = `POST /v1/workspaces/${WORKSPACE_ID}/reenable`;
 const TRANSFER = `POST /v1/workspaces/${WORKSPACE_ID}/primary-owner`;
 const METHODS = "GET /v1/auth/me/login-methods";
-const REAUTH = "POST /v1/auth/me/reauth/start";
 const CALLBACK = "POST /v1/auth/oidc/callback";
 const PROVIDER = crypto.randomUUID();
 const FLOW_KEY = "ap.primaryOwnerTransfer";
@@ -154,11 +153,12 @@ describe("프라이머리 오너 넘기기", () => {
 
   const openForm = async () => {
     const user = await setupUser();
-    await user.click(
-      within(await zone()).getByRole("button", {
-        name: "프라이머리 오너 넘기기",
-      }),
-    );
+    const row = within(await zone()).getByRole("button", {
+      name: "프라이머리 오너 넘기기",
+    }) as HTMLButtonElement;
+    // Off until the page knows whether the account has a password.
+    await waitFor(() => expect(row.disabled).toBe(false));
+    await user.click(row);
     const form = await dialog();
     await user.click(form.getByRole("combobox", { name: "받는 어드민" }));
     return { user, form };
@@ -296,70 +296,40 @@ describe("프라이머리 오너 넘기기", () => {
     [METHODS]: methodsOf("oidc"),
     ...over,
   });
-  /** Picks Bora and types the name; there is no password to give. */
-  const fillSso = async ({
-    user,
-    form,
-  }: Awaited<ReturnType<typeof openForm>>) => {
+
+  test("[보안] 비밀번호가 없는 오너에게는 넘기는 버튼 대신 서버 명령과 문서를 알린다", async () => {
+    const { api } = renderAt(PAGE, ssoRoutes());
+    const region = await zone();
+    await within(region).findByText(/admin set-primary-owner/);
+    within(region).getByText("프라이머리 오너 넘기기");
+    expect(buttons(region)).toEqual(["모든 에이전트 긴급 정지"]);
+    expect(
+      within(region)
+        .getByRole("link", { name: /운영자 명령 문서/ })
+        .getAttribute("href"),
+    ).toEndWith("run-server/self-hosting/recover/");
+    expect(api.calls.some((call) => call.method === "POST")).toBe(false);
+  });
+
+  test("로그인 방법을 읽지 못하면 까닭을 말하고 넘기지 못하게 한다", async () => {
+    renderAt(
+      PAGE,
+      ssoRoutes({
+        [METHODS]: () => apiError(400, "INVALID_REQUEST", "refused"),
+      }),
+    );
+    const { user, form } = await openForm();
     await user.click(await screen.findByRole("option", { name: /Bora/ }));
-    const send = await form.findByRole("button", {
-      name: "다시 로그인하고 넘기기",
-    });
     await user.type(
       form.getByRole("textbox", { name: "받는 사람의 이름 입력" }),
       "Bora",
     );
-    return send;
-  };
-
-  test("[보안] 비밀번호가 없는 사람은 비밀번호 칸 대신 다시 로그인하러 가고, 아직 아무것도 넘어가지 않는다", async () => {
-    sessionStorage.removeItem(FLOW_KEY);
-    const url = "https://keycloak.test/authorize?state=flow-1";
-    const { api, left } = renderAt(
-      PAGE,
-      ssoRoutes({ [REAUTH]: () => json(200, { authorization_url: url }) }),
-    );
-    const opened = await openForm();
-    const send = await fillSso(opened);
+    await form.findByRole("alert");
     expect(
-      opened.form.queryByLabelText("본인 확인: 내 비밀번호") === null,
-    ).toBe(true);
-    opened.form.getByText("본인 확인: 다시 로그인");
-    await opened.user.click(send);
-    await waitFor(() => expect(left).toEqual([url]));
-    // Held while the browser leaves: a second press starts nothing more.
-    await opened.user.click(send);
-    expect(
-      api.calls.filter((c) => c.method === "POST").map((c) => [c.path, c.body]),
-    ).toEqual([
-      [
-        "/v1/auth/me/reauth/start",
-        { action: { kind: "transfer_primary_owner", user_id: bora.user_id } },
-      ],
-    ]);
-    expect(sessionStorage.getItem(FLOW_KEY)).toBe("flow-1");
-  });
-
-  test("다시 로그인을 시작하지 못하면 까닭을 말하고, 비밀번호가 생겼으면 비밀번호 칸을 낸다", async () => {
-    let methods = methodsOf("oidc");
-    renderAt(
-      PAGE,
-      ssoRoutes({
-        [METHODS]: () => methods(),
-        [REAUTH]: () => {
-          methods = methodsOf("oidc", "password");
-          return apiError(409, "REVISION_CONFLICT", "has a password", false, {
-            reason_code: "password_required",
-          });
-        },
-      }),
-    );
-    const opened = await openForm();
-    await opened.user.click(await fillSso(opened));
-    expect((await opened.form.findByRole("alert")).textContent).toBe(
-      "이 계정에는 비밀번호가 있습니다. 비밀번호로 본인을 확인하세요.",
-    );
-    await opened.form.findByLabelText("본인 확인: 내 비밀번호");
+      form
+        .getByRole("button", { name: "넘기기" })
+        .getAttribute("aria-disabled"),
+    ).toBe("true");
   });
 
   describe("로그인 서비스에서 돌아온 뒤", () => {

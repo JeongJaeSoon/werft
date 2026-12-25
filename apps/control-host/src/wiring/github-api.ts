@@ -8,6 +8,7 @@ import {
   createGitHubGate,
   type GitHubAgentContextReader,
   type GitHubPinStore,
+  type PushScanner,
 } from "@werft-ai/platform";
 import {
   connectionsOf,
@@ -119,6 +120,7 @@ export type GitPusher = ReturnType<typeof createGitPusher>;
 export function wireGitPusher(deps: {
   maxGitMemoryBytes: number;
   internalOrigins: readonly string[];
+  scanner: PushScanner;
 }): GitPusher {
   return createGitPusher(deps);
 }

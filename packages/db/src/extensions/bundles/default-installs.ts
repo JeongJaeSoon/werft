@@ -24,8 +24,8 @@ import { repositorySkills } from "./extension-bundles.ts";
 /**
  * What a new agent starts with, written in the transaction that creates it:
  * every workspace MCP server is on for an agent unless turned off, so a
- * server left out of default installs, or one whose connection is not
- * active, is turned off for it; a skill of the default installs is attached
+ * server left out of default installs, one not yet checked, or one whose
+ * connection is not active, is turned off for it; a skill of the default installs is attached
  * to it, following its current version, when that version is in use: one
  * with no current version (only pending or archived versions), a repository
  * skill switched off or removed, and one the workspace already attaches or
@@ -41,6 +41,7 @@ export async function installDefaultsForNewAgent(
       id: workspaceMcpServers.id,
       defaultInstall: workspaceMcpServers.defaultInstall,
       authKind: workspaceMcpServers.authKind,
+      network: workspaceMcpServers.network,
       state: workspaceMcpConnections.state,
     })
     .from(workspaceMcpServers)
@@ -62,6 +63,7 @@ export async function installDefaultsForNewAgent(
     .filter(
       (server) =>
         !server.defaultInstall ||
+        server.network === "unchecked" ||
         (server.authKind !== "none" && server.state !== "active"),
     )
     .map((server) => server.id);

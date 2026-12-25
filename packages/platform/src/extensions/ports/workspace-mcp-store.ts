@@ -70,7 +70,66 @@ export function workspaceMcpAcceptedAuthKinds(
   return (stored ?? [authKind]).filter(isConnectionAuthKind);
 }
 
+/**
+ * Whether the list last read is the server's whole one, over a connection
+ * that still stands: only then is a tool missing from it gone, and not unread.
+ */
+export const toolListIsWhole = (
+  list: {
+    toolsReadAt: Date | null;
+    toolsIncomplete: WorkspaceMcpToolsIncomplete | null;
+  },
+  connection: { state: WorkspaceMcpConnectionState },
+): boolean =>
+  connection.state === "active" &&
+  list.toolsReadAt !== null &&
+  list.toolsIncomplete === null;
+
+/**
+ * What a save of tool words makes of the ones stored. A client is shown the
+ * words of listed tools only, so `stale` asks of those and of the ones it
+ * says it read. Of the stored words for tools not listed, a block stays and,
+ * when the list is `whole`, an allow goes (`dropped`): nobody could see it to
+ * take it back, and it would open the tool if the server listed it again.
+ */
+export function savedToolWords(input: {
+  listed: ReadonlySet<string>;
+  whole: boolean;
+  stored: Readonly<Record<string, string>>;
+  expected: Readonly<Record<string, string>>;
+  next: Readonly<Record<string, string>>;
+}): { stale: boolean; words: Record<string, string>; dropped: string[] } {
+  const { listed, whole, stored, expected, next } = input;
+  const wordOf = (words: Readonly<Record<string, string>>, name: string) =>
+    Object.hasOwn(words, name) ? words[name] : undefined;
+  const unlisted = Object.entries(stored).filter(([name]) => !listed.has(name));
+  const goes = ([, word]: [string, string]) => whole && word === "allow";
+  return {
+    dropped: unlisted
+      .filter(goes)
+      .map(([name]) => name)
+      .sort(),
+    stale: [...listed, ...Object.keys(expected)].some(
+      (name) => wordOf(stored, name) !== wordOf(expected, name),
+    ),
+    words: Object.fromEntries(
+      [
+        ...unlisted.filter((entry) => !goes(entry)),
+        ...Object.entries(next),
+      ].sort(([a], [b]) => (a < b ? -1 : 1)),
+    ),
+  };
+}
+
 export type WorkspaceMcpNetwork = "public" | "private";
+/**
+ * A server's stored judgement: null on a row from before it, `unchecked` on
+ * an imported one nothing may use until a manager connects it.
+ */
+export type WorkspaceMcpRecordNetwork =
+  | WorkspaceMcpNetwork
+  | "unchecked"
+  | null;
 /** What a server URL's name resolved to, judged as a model endpoint is. */
 export type WorkspaceMcpServerNetwork =
   | { network: WorkspaceMcpNetwork }
@@ -118,6 +177,11 @@ export type WorkspaceMcpOAuthPin = {
   issParameterSupported: boolean;
   tokenEndpointAuthMethods: string[];
   client: WorkspaceMcpClient | null;
+  /**
+   * Only on an `unchecked` server: how its address was judged when a manager
+   * asked to connect it, until the sign-in finishes.
+   */
+  checked?: { network: WorkspaceMcpNetwork };
 };
 
 export type WorkspaceMcpTool = { name: string; description: string | null };
@@ -135,6 +199,15 @@ export type WorkspaceMcpUnlistableTool = {
  * read passed what a session carries; `unfinished`, it ran out of time.
  */
 export type WorkspaceMcpToolsIncomplete = "too_large" | "unfinished";
+
+/** A tool list as one read found it. */
+export type WorkspaceMcpListedTools = {
+  tools: ListedWorkspaceMcpTool[];
+  skipped: number;
+  unlistable: WorkspaceMcpUnlistableTool | null;
+  incomplete: WorkspaceMcpToolsIncomplete | null;
+  readAt: Date;
+};
 
 export type WorkspaceMcpPerson = { userId: string; displayName: string };
 
@@ -178,7 +251,7 @@ export type WorkspaceMcpServerRecord = {
    * What the URL resolved to at registration; null on a row from before,
    * which is judged as a public one.
    */
-  network: WorkspaceMcpNetwork | null;
+  network: WorkspaceMcpRecordNetwork;
   tools: WorkspaceMcpTool[];
   toolsSkipped: number;
   /** Set when the last read stopped before the list's end: no session carries it. */
@@ -340,23 +413,58 @@ export interface WorkspaceMcpServerStore {
    * one and active (`stale` otherwise).
    */
   saveTools(
-    input: ManagerCheck & {
-      workspaceId: string;
-      serverId: string;
-      generation: number;
-      tools: ListedWorkspaceMcpTool[];
-      skipped: number;
-      unlistable: WorkspaceMcpUnlistableTool | null;
-      incomplete: WorkspaceMcpToolsIncomplete | null;
-      readAt: Date;
-    },
+    input: ManagerCheck &
+      WorkspaceMcpListedTools & {
+        workspaceId: string;
+        serverId: string;
+        generation: number;
+      },
   ): Promise<
     | { outcome: "saved"; record: WorkspaceMcpServerRecord }
     | { outcome: "not_found" | "actor_inactive" | "stale" }
   >;
   /**
-   * Replaces the server's default and every admin word, with a receipt of
-   * both before and after; `receiptId` is null when nothing changed.
+   * Keeps the OAuth metadata of an `unchecked` server a manager asked to
+   * connect, with the judgement of its address. The server stays unchecked.
+   */
+  pinCheck(
+    input: ManagerCheck & {
+      workspaceId: string;
+      serverId: string;
+      /** The address asked, whole: an imported one may lack its query. */
+      url: string;
+      oauth: WorkspaceMcpOAuthPin;
+    },
+  ): Promise<
+    | { outcome: "pinned"; record: WorkspaceMcpServerRecord }
+    | { outcome: "not_found" | "actor_inactive" | "already_checked" }
+  >;
+  /**
+   * Ends an `unchecked` server's check without a sign-in, with a receipt:
+   * its network and, when `listed`, the tools read and the workspace's
+   * connection that read them.
+   */
+  finishCheck(
+    input: ManagerCheck & {
+      workspaceId: string;
+      serverId: string;
+      url: string;
+      network: WorkspaceMcpNetwork;
+      oauth: WorkspaceMcpOAuthPin | null;
+      /** The token the tools were read with; null when none goes with calls. */
+      bearerToken: string | null;
+      /** Null when the server takes no workspace connection. */
+      listed: WorkspaceMcpListedTools | null;
+    },
+  ): Promise<
+    | { outcome: "checked"; record: WorkspaceMcpServerRecord }
+    | { outcome: "not_found" | "actor_inactive" | "already_checked" }
+  >;
+  /**
+   * Replaces the server's default and every admin word for a listed tool, as
+   * `savedToolWords` says, with a receipt of both before and after and of the
+   * allows it dropped; `receiptId` is null when nothing changed. `expected` is what the caller last read: `stale`, and nothing
+   * changed, when they are others by now.
    */
   setToolRules(
     input: ManagerCheck & {
@@ -364,6 +472,10 @@ export interface WorkspaceMcpServerStore {
       serverId: string;
       toolDefault: "allow_all" | "read_only";
       choices: Record<string, "allow" | "block">;
+      expected: {
+        toolDefault: "allow_all" | "read_only";
+        choices: Record<string, "allow" | "block">;
+      };
     },
   ): Promise<
     | {
@@ -372,7 +484,7 @@ export interface WorkspaceMcpServerStore {
         receiptId: string | null;
       }
     | { outcome: "tool_unknown"; tool: string }
-    | { outcome: "not_found" | "actor_inactive" }
+    | { outcome: "not_found" | "actor_inactive" | "stale" }
   >;
   /**
    * Sets whether an agent created from now on starts with the server on,
@@ -404,6 +516,9 @@ export interface WorkspaceMcpServerStore {
    *
    * `layers` sets whose connections it takes the same way: those of a layer
    * turned off go, once acknowledged. Either left out stays as it is.
+   *
+   * `expectedAccepted` and `expectedLayers` are what the caller last read:
+   * `stale`, and nothing changed, when they are others by now.
    */
   setAcceptedAuthKinds(
     input: ManagerCheck & {
@@ -411,6 +526,8 @@ export interface WorkspaceMcpServerStore {
       serverId: string;
       accepted?: readonly WorkspaceMcpConnectionAuthKind[];
       layers?: readonly WorkspaceMcpConnectionLayer[];
+      expectedAccepted?: readonly WorkspaceMcpConnectionAuthKind[];
+      expectedLayers?: readonly WorkspaceMcpConnectionLayer[];
       oauth: WorkspaceMcpOAuthPin | null;
       acknowledgeDisconnects: boolean;
     },
@@ -428,6 +545,7 @@ export interface WorkspaceMcpServerStore {
         outcome:
           | "not_found"
           | "actor_inactive"
+          | "stale"
           | "unsupported_kind"
           | "oauth_unknown";
       }
@@ -500,6 +618,11 @@ export interface WorkspaceMcpOAuthStore {
         flowId: string;
         tokens: WorkspaceMcpTokens;
         now: Date;
+        /** An `unchecked` server's, read with these tokens: ends its check. */
+        checked?: {
+          network: WorkspaceMcpNetwork;
+          listed: WorkspaceMcpListedTools;
+        };
       },
   ): Promise<
     | { outcome: "connected"; record: WorkspaceMcpServerRecord }

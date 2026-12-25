@@ -216,6 +216,19 @@ describe("an agent's judgment calls use its release's judgment model", () => {
       releaseId: "sha256:release",
       connectionId: "conn-anthropic",
       model: MODEL,
+      jsonAnswers: true,
+    });
+  });
+
+  test("a proxy in front of any model is not asked to hold an answer to a schema", () => {
+    const behindProxy = {
+      connections: {
+        "conn-anthropic": { provider: provider("litellm"), models: [MODEL] },
+      },
+    } as unknown as Pick<SessionCatalog, "connections">;
+    expect(judgmentCallOf(behindProxy, release({}))).toMatchObject({
+      outcome: "ready",
+      jsonAnswers: false,
     });
   });
 
@@ -225,6 +238,7 @@ describe("an agent's judgment calls use its release's judgment model", () => {
       releaseId: "sha256:release",
       connectionId: "conn-anthropic",
       model: MODEL,
+      jsonAnswers: true,
     });
   });
 
