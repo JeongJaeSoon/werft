@@ -3,6 +3,7 @@ import {
   backgroundTasksStoppedKey,
   eventToolCall,
   eventToolResult,
+  githubActionFailureOf,
   inputWaitNoticeStage,
   isCutOffTurnReason,
   isNoApproverNotice,
@@ -394,7 +395,10 @@ export function chatItems(
             formatMessage,
           ),
         });
-      } else if (inputWaitNoticeStage(payload.data) !== null) {
+      } else if (
+        inputWaitNoticeStage(payload.data) !== null ||
+        githubActionFailureOf(payload.data) !== null
+      ) {
         // The open request says it itself, with the time to answer by.
         if (inputWaitNoticeStage(payload.data) === "parked") continue;
         items.push({

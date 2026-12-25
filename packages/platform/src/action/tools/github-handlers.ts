@@ -11,7 +11,7 @@ export const GITHUB_TOOL_HANDLERS: ToolHandlers = {
 
   attach_repository: async (
     { services, actor, sessionId, attemptId, receiptActor, waitLeft },
-    { repository_id, wait_seconds },
+    { repository_id, requested_repository, requested_branch, wait_seconds },
   ) => {
     const attachment = await services.attachments.attach({
       sessionId,
@@ -19,9 +19,26 @@ export const GITHUB_TOOL_HANDLERS: ToolHandlers = {
       actor: receiptActor,
       requestId: actor.toolCallRequestId ?? actor.caller.requestId,
       repositoryId: repository_id,
+      requestedRepository: requested_repository,
       ...waitLeft(wait_seconds),
     });
-    return done({ ...attachment, final: attachment.status !== "pending" });
+    return done({
+      ...attachment,
+      final: attachment.status !== "pending",
+      ...(requested_branch === undefined || attachment.status !== "attached"
+        ? {}
+        : {
+            requested_branch: {
+              name: requested_branch,
+              exists: await services.githubWork.hasBranch(
+                actor,
+                sessionId,
+                repository_id,
+                requested_branch,
+              ),
+            },
+          }),
+    });
   },
 
   request_push: async (

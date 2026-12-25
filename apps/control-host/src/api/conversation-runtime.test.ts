@@ -1,16 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import type { QueuedConversationTurn } from "@werft-ai/platform";
 import {
-  conversationRuntimeBearer,
-  conversationRuntimeConfigFromEnv,
   createMentionConversationTurns,
   runtimeCanEnroll,
 } from "./conversation-runtime.ts";
 
-const CURRENT = ["runtime", "bearer", "current", "0123456789abcdef"].join("-");
-const PREVIOUS = ["runtime", "bearer", "previous", "0123456789abcdef"].join(
-  "-",
-);
 const CALL_TOKEN = ["wec", "one-call"].join("_");
 const WORKSPACE = crypto.randomUUID();
 const AGENT = crypto.randomUUID();
@@ -18,105 +12,13 @@ const CONVERSATION = crypto.randomUUID();
 const TOPIC = crypto.randomUUID();
 const RELEASE = "release-1";
 
-describe("conversationRuntimeConfigFromEnv", () => {
+describe("whether the runtime is on", () => {
   test("a runtime can enrol by the socket or by Kubernetes, and by neither not", () => {
     const yes = () => true;
     const no = () => false;
     expect(runtimeCanEnroll(yes, () => null)).toBe(true);
     expect(runtimeCanEnroll(no, () => ({}))).toBe(true);
     expect(runtimeCanEnroll(no, () => null)).toBe(false);
-  });
-
-  test("off without the bearer and no way for a runtime to enrol", () => {
-    const noDoor = () => false;
-    expect(conversationRuntimeConfigFromEnv({}, noDoor)).toBeNull();
-    expect(
-      conversationRuntimeConfigFromEnv(
-        { CONVERSATION_RUNTIME_TOKEN: "" },
-        noDoor,
-      ),
-    ).toBeNull();
-  });
-
-  test("on without a set bearer where a runtime can enrol, with no bearer of the environment's", () => {
-    for (const env of [{}, { CONVERSATION_RUNTIME_TOKEN: "" }]) {
-      expect(conversationRuntimeConfigFromEnv(env, () => true)).toEqual({
-        tokens: [],
-      });
-    }
-  });
-
-  test("takes the current bearer, and the one being rotated out beside it", () => {
-    expect(
-      conversationRuntimeConfigFromEnv({ CONVERSATION_RUNTIME_TOKEN: CURRENT }),
-    ).toEqual({
-      tokens: [CURRENT],
-    });
-    expect(
-      conversationRuntimeConfigFromEnv({
-        CONVERSATION_RUNTIME_TOKEN: CURRENT,
-        CONVERSATION_RUNTIME_TOKEN_PREVIOUS: PREVIOUS,
-      }),
-    ).toEqual({ tokens: [CURRENT, PREVIOUS] });
-  });
-
-  test("refuses a short bearer or a previous one alone, without echoing either", () => {
-    const short = "too-short-to-be-a-lock";
-    for (const env of [
-      { CONVERSATION_RUNTIME_TOKEN: short },
-      {
-        CONVERSATION_RUNTIME_TOKEN: CURRENT,
-        CONVERSATION_RUNTIME_TOKEN_PREVIOUS: short,
-      },
-      { CONVERSATION_RUNTIME_TOKEN_PREVIOUS: PREVIOUS },
-    ]) {
-      let message = "";
-      try {
-        conversationRuntimeConfigFromEnv(env);
-      } catch (error) {
-        message = (error as Error).message;
-      }
-      expect(message).toMatch(/CONVERSATION_RUNTIME_TOKEN/);
-      expect(message).not.toContain(short);
-      expect(message).not.toContain(PREVIOUS);
-    }
-  });
-
-  test("refuses a bearer, current or previous, that starts as a session credential does, without echoing it", () => {
-    const sessionLike = ["wsc", "a".repeat(40)].join("_");
-    const fresh = ["runtime", "bearer", "fresh", "a".repeat(24)].join("-");
-    for (const env of [
-      { CONVERSATION_RUNTIME_TOKEN: sessionLike },
-      {
-        CONVERSATION_RUNTIME_TOKEN: fresh,
-        CONVERSATION_RUNTIME_TOKEN_PREVIOUS: sessionLike,
-      },
-    ]) {
-      let message = "";
-      try {
-        conversationRuntimeConfigFromEnv(env);
-      } catch (error) {
-        message = (error as Error).message;
-      }
-      expect(message).toMatch(/must not start with wsc_/);
-      expect(message).not.toContain(sessionLike);
-    }
-    const inside = ["runtime", "wsc", "a".repeat(32)].join("_");
-    expect(
-      conversationRuntimeConfigFromEnv({ CONVERSATION_RUNTIME_TOKEN: inside })
-        ?.tokens,
-    ).toEqual([inside]);
-  });
-});
-
-describe("conversationRuntimeBearer", () => {
-  test("is any of the configured bearers and nothing else", () => {
-    const is = conversationRuntimeBearer([CURRENT, PREVIOUS]);
-    expect([is(CURRENT), is(PREVIOUS)]).toEqual([true, true]);
-    expect([is(null), is(""), is(`${CURRENT}x`), is(CURRENT.slice(1))]).toEqual(
-      [false, false, false, false],
-    );
-    expect(conversationRuntimeBearer([CURRENT])(PREVIOUS)).toBe(false);
   });
 });
 

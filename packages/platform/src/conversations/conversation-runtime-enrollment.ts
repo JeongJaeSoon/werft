@@ -139,14 +139,13 @@ export function createConversationRuntimeEnrollment(deps: {
     /**
      * Whether `runtimeId` is the process the token was given to. Another
      * process using it holds a copy: the token is taken back at once, and the
-     * runtime it was given to enrols again by itself. An env token is any
-     * process's that holds its text.
+     * runtime it was given to enrols again by itself.
      */
     async usedByOwn(
       token: ConversationRuntimeToken & { readonly runtimeId?: string | null },
       runtimeId: string,
     ): Promise<boolean> {
-      if (token.runtimeId == null || token.runtimeId === runtimeId) {
+      if (token.runtimeId === runtimeId) {
         return true;
       }
       const revoked = await deps.tokens.revoke({

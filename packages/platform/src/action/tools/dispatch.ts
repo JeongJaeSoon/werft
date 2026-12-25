@@ -219,14 +219,15 @@ export type ToolCall = {
 const OUTSIDE_REQUESTER_HINT =
   "The GitHub tools (pull requests, issues, reviews, CI, pushes, workflow runs), reading included, are off for now, because a guest or someone who could not be confirmed took part in this work. Attaching an allowed repository, cloning and fetching still work. A member of the workspace can ask to go on with this work.";
 /** What the agent is told of a refused call. It never says who took part. */
-const REQUESTER_REFUSAL_HINTS: Record<AttemptRequesterRefusal, string> = {
-  mcp_place_external: OUTSIDE_REQUESTER_HINT,
-  mcp_place_unconfirmed: OUTSIDE_REQUESTER_HINT,
-  attempt_outside_requester: OUTSIDE_REQUESTER_HINT,
-  session_outside_requester:
-    "The GitHub tools (pull requests, issues, reviews, CI, pushes, workflow runs), reading included, are off while you carry on by yourself, because a guest or someone who could not be confirmed took part in this work. Attaching an allowed repository, cloning and fetching still work. They are on again once a member of the workspace writes in this session.",
-  attempt_no_turn: "The GitHub tools are off before a turn has started.",
-};
+export const REQUESTER_REFUSAL_HINTS: Record<AttemptRequesterRefusal, string> =
+  {
+    mcp_place_external: OUTSIDE_REQUESTER_HINT,
+    mcp_place_unconfirmed: OUTSIDE_REQUESTER_HINT,
+    attempt_outside_requester: OUTSIDE_REQUESTER_HINT,
+    session_outside_requester:
+      "The GitHub tools (pull requests, issues, reviews, CI, pushes, workflow runs), reading included, are off while you carry on by yourself, because a guest or someone who could not be confirmed took part in this work. Attaching an allowed repository, cloning and fetching still work. They are on again once a member of the workspace writes in this session.",
+    attempt_no_turn: "The GitHub tools are off before a turn has started.",
+  };
 
 /**
  * The pipeline every tool shares: the feature gate, argument validation, the

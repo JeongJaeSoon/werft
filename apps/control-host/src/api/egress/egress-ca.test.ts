@@ -420,6 +420,7 @@ describe("the routes as the server registers them", () => {
         objectStoreUrl: null,
         secretKey: key,
         observePlace: { observe: async () => undefined },
+        github: {},
       },
       async () => new Response("rest", { status: 418 }),
     );

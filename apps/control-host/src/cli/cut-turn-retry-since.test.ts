@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import type { PGlite } from "@electric-sql/pglite";
-import type { Database } from "@werft-ai/db";
+import { type Database, noteFreshDatabase } from "@werft-ai/db";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import {
@@ -148,6 +148,7 @@ afterEach(async () => {
 async function run(
   argv: string[],
   read: (namespace: string, name: string) => Promise<DeploymentRead>,
+  refusedOpens = 0,
 ) {
   const out: string[] = [];
   const err: string[] = [];
@@ -161,6 +162,7 @@ async function run(
     err: (line) => err.push(line),
     async openDatabase() {
       opened += 1;
+      if (opened <= refusedOpens) throw new Error("connection refused");
       return { db, close: async () => {} };
     },
     readDeployment: read,
@@ -224,6 +226,30 @@ describe("the cut-turn-retry-since command", () => {
   test("after the rollout and its grace, writes now", async () => {
     const ran = await run(AFTER_ROLLOUT, async () => DONE);
     expect(ran.exit).toBe(0);
+    expect(ran.slept).toEqual([30_000]);
+    expect(await written()).toEqual(expect.any(String));
+  });
+
+  test("the first rollout on a database migrate found empty waits no grace, and only that one", async () => {
+    await noteFreshDatabase(db, true);
+    const first = await run(AFTER_ROLLOUT, async () => DONE);
+    expect(first.slept).toEqual([]);
+    expect(await written()).toEqual(expect.any(String));
+    const next = await run(AFTER_ROLLOUT, async () => DONE);
+    expect(next.slept).toEqual([30_000]);
+  });
+
+  test("a first install tried again, or installed again on the database it left, waits the grace", async () => {
+    await noteFreshDatabase(db, true);
+    // Its migrate runs before the hook and finds the schema already there.
+    await noteFreshDatabase(db, false);
+    const ran = await run(AFTER_ROLLOUT, async () => DONE);
+    expect(ran.slept).toEqual([30_000]);
+  });
+
+  test("a database that does not say whether this is the first rollout is waited for", async () => {
+    await noteFreshDatabase(db, true);
+    const ran = await run(AFTER_ROLLOUT, async () => DONE, 1);
     expect(ran.slept).toEqual([30_000]);
     expect(await written()).toEqual(expect.any(String));
   });

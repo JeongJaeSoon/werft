@@ -139,6 +139,7 @@ describe("a push of a light checkpoint", () => {
       bundles: [path],
       commit,
       deadline: Date.now() + 60_000,
+      stillAllowed: async () => true,
       headers: [],
       ref: `refs/heads/agent/${name}`,
       remoteUrl: `${server.origin}/${name}.git`,

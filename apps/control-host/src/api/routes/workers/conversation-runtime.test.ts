@@ -23,19 +23,21 @@ import {
   type WorkerGateway,
   WorkerGatewayError,
 } from "@werft-ai/platform";
-import { envRuntimeTokenOf } from "../../../testing/runtime-tokens.ts";
+import { enrolledRuntimeTokenOf } from "../../../testing/runtime-tokens.ts";
 import { createApiApp } from "../../app.ts";
 import { registerConversationRuntimeRoutes } from "./conversation-runtime.ts";
 import { registerWorkerRoutes } from "./worker.ts";
 
 const CURRENT = ["runtime", "bearer", "current", "0123456789abcdef"].join("-");
-const PREVIOUS = ["runtime", "bearer", "previous", "0123456789abcdef"].join(
-  "-",
-);
+const OTHER = ["runtime", "bearer", "other", "0123456789abcdef"].join("-");
 const WORKER = ["a", "session", "worker", "token"].join("-");
 const runtimeId = crypto.randomUUID();
-// The env token a call under CURRENT is, as the route hands it on.
-const ENV_TOKEN = { id: expect.any(String), seat: "default", origin: "env" };
+// The token a call under CURRENT is, as the route hands it on.
+const CURRENT_TOKEN = {
+  id: expect.any(String),
+  seat: "runtime-0",
+  origin: "enrolled",
+};
 
 function harness(options: { settingTools?: false } = {}) {
   const waitCalls: unknown[] = [];
@@ -109,7 +111,7 @@ function harness(options: { settingTools?: false } = {}) {
         ...(options.settingTools === false
           ? {}
           : { followUpTool: followUps, waitTool: waits }),
-        runtimeTokenOf: envRuntimeTokenOf([CURRENT, PREVIOUS]),
+        runtimeTokenOf: enrolledRuntimeTokenOf([CURRENT, OTHER]),
       });
       registerWorkerRoutes(router, gateway);
     },
@@ -376,12 +378,6 @@ describe("the conversation runtime's routes", () => {
     }
   });
 
-  test("the bearer being rotated out is taken beside the current one", async () => {
-    const h = harness();
-    const turnId = await h.enqueue();
-    expect((await h.next(PREVIOUS))?.turn_id).toBe(turnId);
-  });
-
   test("a report from another runtime or under another lease is refused; one after the lease ended finds the turn closed", async () => {
     const h = harness();
     const turnId = await h.enqueue();
@@ -426,10 +422,10 @@ describe("the conversation runtime's routes", () => {
 
     expect(
       await errorOf(
-        await h.post("/conversation-runtime/turn-result", PREVIOUS, body),
+        await h.post("/conversation-runtime/turn-result", OTHER, body),
       ),
     ).toEqual({ status: 403, code: "FORBIDDEN" });
-    const beat = await h.post("/conversation-runtime/heartbeat", PREVIOUS, {
+    const beat = await h.post("/conversation-runtime/heartbeat", OTHER, {
       runtime_id: runtimeId,
       leases: [{ turn_id: turn.turn_id, lease_id: turn.lease_id }],
     });
@@ -550,7 +546,7 @@ describe("the conversation runtime's routes", () => {
     expect(h.followUpCalls).toEqual([
       {
         runtimeId: call.runtime_id,
-        token: ENV_TOKEN,
+        token: CURRENT_TOKEN,
         turnId: call.turn_id,
         leaseId: call.lease_id,
         args: call.args,
@@ -699,7 +695,7 @@ describe("the conversation runtime's routes", () => {
     expect(h.decideCalls).toEqual([
       {
         runtimeId: call.runtime_id,
-        token: ENV_TOKEN,
+        token: CURRENT_TOKEN,
         turnId: call.turn_id,
         leaseId: call.lease_id,
         decision: call.decision,
@@ -764,7 +760,7 @@ describe("the conversation runtime's routes", () => {
     expect(h.readCalls).toEqual([
       {
         runtimeId: call.runtime_id,
-        token: ENV_TOKEN,
+        token: CURRENT_TOKEN,
         turnId: call.turn_id,
         leaseId: call.lease_id,
         tool: "read_thread",
@@ -864,7 +860,7 @@ describe("the conversation runtime's routes", () => {
     expect(h.readCalls).toEqual([
       {
         runtimeId: call.runtime_id,
-        token: ENV_TOKEN,
+        token: CURRENT_TOKEN,
         turnId: call.turn_id,
         leaseId: call.lease_id,
         tool: "read_repository_file",
@@ -1038,7 +1034,7 @@ describe("the conversation runtime's routes", () => {
   test("the runtime's bearer is 403 on every session worker route and on any other internal path, before any credential lookup", async () => {
     const h = harness();
     for (const path of Object.keys(WORKER_PROTOCOL_ROUTES)) {
-      for (const token of [CURRENT, PREVIOUS]) {
+      for (const token of [CURRENT, OTHER]) {
         expect({
           path,
           ...(await errorOf(await h.post(`/worker${path}`, token, {}))),
@@ -1093,7 +1089,7 @@ describe("the conversation runtime's routes", () => {
               call: async () => ({ outcome: "read", text: "{}" }),
               decide: async () => ({ outcome: "accepted" }),
             },
-            runtimeTokenOf: envRuntimeTokenOf([CURRENT]),
+            runtimeTokenOf: enrolledRuntimeTokenOf([CURRENT]),
             stop: api.signal,
           }),
       });
