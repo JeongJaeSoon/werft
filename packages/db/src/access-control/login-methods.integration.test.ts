@@ -161,9 +161,9 @@ integration("a person's ways to sign in", () => {
       vouchedEmail: `${subject}@example.com`,
       userId,
       sessionId,
+      proof: { kind: "password_entered" },
       workspaceId,
       newLoginMethodId: randomUUID(),
-      receiptId: randomUUID(),
       requestId,
     });
   /** Asked from `asking`, or from a session the person has just made. */
@@ -588,6 +588,7 @@ integration("a person's ways to sign in", () => {
         login_method_id: linked?.id,
         provider_id: providerA.id,
         issuer: ISSUER_A,
+        confirmed_with: "password",
       });
     });
 

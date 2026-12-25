@@ -1,0 +1,1 @@
+ALTER TABLE "login_methods" ADD COLUMN "confirmed" boolean DEFAULT true NOT NULL;

@@ -59,6 +59,8 @@ export const workspaceGeneralKo = {
     "다시 로그인한 계정의 도메인을 워크스페이스가 허용하지 않아 넘기지 않았습니다. 다른 계정으로 로그인했다면 지금 쓰는 계정으로 다시 해 보세요.",
   "workspace.transfer.passwordNow":
     "이 계정에는 비밀번호가 있습니다. 비밀번호로 본인을 확인하세요.",
+  "workspace.transfer.methodUnconfirmed":
+    "지금 쓰는 로그인은 본인 확인 없이 연결한 것이라 이것으로는 넘길 수 없습니다. 원래 쓰던 로그인 수단으로 로그인한 뒤 다시 하세요. 그 수단을 쓸 수 없으면 서버를 관리하는 사람에게 운영자 명령으로 넘겨 달라고 요청하세요.",
   "workspace.transfer.notOwner": "이제 프라이머리 오너가 아닙니다.",
   "workspace.transfer.unconfirmed":
     "다시 로그인한 것을 확인하지 못했습니다. 시간이 지났거나 다른 창에서 끝났을 수 있습니다. 다시 해 보세요.",
@@ -140,6 +142,8 @@ export const workspaceGeneralEn: Record<
     "This workspace does not allow the domain of the account you signed in again with, so the role was not transferred. If it was a different account, try again with the one you are using.",
   "workspace.transfer.passwordNow":
     "This account has a password. Confirm it is you with the password.",
+  "workspace.transfer.methodUnconfirmed":
+    "The login you are using was connected without confirming it is you, so it cannot transfer the role. Sign in the way you did before you connected it, then try again. If you cannot, ask the person who runs the server to transfer it with the operator command.",
   "workspace.transfer.notOwner": "You are no longer the primary owner.",
   "workspace.transfer.unconfirmed":
     "Signing in again could not be confirmed. It may have taken too long or ended in another window. Try again.",
@@ -220,6 +224,8 @@ export const workspaceGeneralJa: Record<
     "再ログインしたアカウントのドメインはワークスペースで許可されていないため、移しませんでした。別のアカウントでログインした場合は、使用中のアカウントでやり直してください。",
   "workspace.transfer.passwordNow":
     "このアカウントにはパスワードがあります。パスワードで本人確認をしてください。",
+  "workspace.transfer.methodUnconfirmed":
+    "使用中のログインは本人確認なしで連携されたため、これでは移せません。元のログイン方法でログインしてから、もう一度お試しください。その方法が使えない場合は、サーバーを管理する人に、運用者コマンドで移すよう依頼してください。",
   "workspace.transfer.notOwner": "すでにプライマリーオーナーではありません。",
   "workspace.transfer.unconfirmed":
     "再ログインを確認できませんでした。時間が過ぎたか、別のウィンドウで終わった可能性があります。もう一度お試しください。",

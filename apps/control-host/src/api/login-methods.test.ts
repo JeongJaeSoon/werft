@@ -24,7 +24,7 @@ import {
   type MockOidcServer,
   startMockOidcServer,
 } from "@werft-ai/testkit/fakes/oidc";
-import { hashWebSessionToken, WorkGate } from "./auth.ts";
+import { hashPassword, hashWebSessionToken, WorkGate } from "./auth.ts";
 import { generateApiKey, hashApiKey } from "./keys.ts";
 import { createFlowSealer } from "./oidc/flow-cookie.ts";
 import { PasswordChecks } from "./password-checks.ts";
@@ -56,8 +56,14 @@ const API_KEY = generateApiKey();
 const BROWSER = { [CSRF_HEADER_NAME]: CSRF_HEADER_VALUE };
 const sealer = createFlowSealer(FLOW_KEY, LOGIN_FLOW_COOKIE_NAME);
 
+// What the signed-in person of these tests signs in with.
+const WORD = made();
+let WORD_HASH = "";
+const PROVED = { body: { current_password: WORD } };
+
 let idp: MockOidcServer;
 beforeAll(async () => {
+  WORD_HASH = await hashPassword(WORD);
   idp = await startMockOidcServer({
     clientId: CLIENT_ID,
     clientSecret: CLIENT_KEY,
@@ -112,6 +118,8 @@ function harness(
     },
     renewWebSession: async () => null,
     signInWithExternalIdentity: async () => signedIn,
+    findUserForLogin: async () =>
+      session && { id: session.userId, passwordHash: WORD_HASH },
   } as unknown as IdentityStore;
   const row: LoginProvider = {
     id: PROVIDER_ID,
@@ -149,6 +157,7 @@ function harness(
     signUpWithInvite: notReached,
     sessionIsFresh: async () => true,
     reauthMethod: notReached,
+    linkProofRefusal: notReached,
     link: notReached,
     list: async () => ({ methods: [], linkable: [] }),
     unlink: async (input) => {
@@ -401,6 +410,7 @@ describe("a person's own ways to sign in", () => {
                   createdAt: linkedAt,
                   lastLoginAt: null,
                   usable: false,
+                  confirmed: false,
                   photoSource: true,
                 },
               ],
@@ -429,6 +439,7 @@ describe("a person's own ways to sign in", () => {
             created_at: linkedAt.toISOString(),
             last_login_at: null,
             usable: false,
+            confirmed: false,
             photo_source: true,
           },
         ],
@@ -471,7 +482,7 @@ describe("a person's own ways to sign in", () => {
 
   test("a link starts a flow sealed with the person and this session", async () => {
     const h = harness();
-    const started = await h.mine("POST", linkStart());
+    const started = await h.mine("POST", linkStart(), PROVED);
     expect(started.status).toBe(200);
     expect(started.headers.get("Cache-Control")).toBe("no-store");
     startProviderLoginResponseSchema.parse(await started.json());
@@ -481,13 +492,53 @@ describe("a person's own ways to sign in", () => {
       providerId: PROVIDER_ID,
       link: { userId: h.session?.userId, sessionId: h.session?.sessionId },
     });
+    // That they gave it, and neither it nor its hash.
+    expect(flow?.link?.proof).toEqual({ kind: "password_entered" });
     expect(flow?.invite).toBeUndefined();
+  });
+
+  test("a wrong password, or none, starts no link", async () => {
+    const h = harness();
+    const wrong = await h.mine("POST", linkStart(), {
+      body: { current_password: made() },
+    });
+    expect(wrong.status).toBe(403);
+    expect(await errorOf(wrong)).toMatchObject({
+      code: "FORBIDDEN",
+      message: "Current password is incorrect",
+    });
+    const none = await h.mine("POST", linkStart());
+    expect(none.status).toBe(400);
+    for (const refused of [wrong, none]) {
+      expect(flowCookieOf(refused)).toBe("");
+    }
+    expect(h.state.providerReads).toBe(0);
+  });
+
+  test("guesses here close the account's password checks, and an oversized body is refused", async () => {
+    const h = harness();
+    for (let i = 0; i < 5; i += 1) {
+      const wrong = await h.mine("POST", linkStart(), {
+        body: { current_password: made() },
+      });
+      expect(wrong.status).toBe(403);
+    }
+    const closed = await h.mine("POST", linkStart(), PROVED);
+    expect(closed.status).toBe(429);
+    expect(Number(closed.headers.get("Retry-After"))).toBeGreaterThan(0);
+    const oversized = await h.mine("POST", linkStart(), {
+      body: { current_password: "x".repeat(65 * 1024) },
+    });
+    expect(oversized.status).toBe(413);
+    for (const refused of [closed, oversized]) {
+      expect(flowCookieOf(refused)).toBe("");
+    }
   });
 
   test("a session left open starts no link and removes nothing", async () => {
     const h = harness({ methods: { sessionIsFresh: async () => false } });
     for (const refused of [
-      await h.mine("POST", linkStart()),
+      await h.mine("POST", linkStart(), PROVED),
       await h.mine("DELETE", `${MINE}/${randomUUID()}`),
     ]) {
       expect(refused.status).toBe(403);
@@ -504,7 +555,7 @@ describe("a person's own ways to sign in", () => {
   test("a link to no provider is 404, and 503 while the session's age cannot be read", async () => {
     const h = harness();
     for (const id of [randomUUID(), "google"]) {
-      const none = await h.mine("POST", linkStart(id));
+      const none = await h.mine("POST", linkStart(id), PROVED);
       expect(none.status).toBe(404);
       expect(flowCookieOf(none)).toBe("");
     }
@@ -517,7 +568,7 @@ describe("a person's own ways to sign in", () => {
     });
     for (const refused of [
       await down.mine("GET", MINE),
-      await down.mine("POST", linkStart()),
+      await down.mine("POST", linkStart(), PROVED),
       await down.mine("DELETE", `${MINE}/${randomUUID()}`),
     ]) {
       expect(refused.status).toBe(503);
@@ -590,7 +641,7 @@ describe("the callback's work slot", () => {
   test("a session read that fails at a link's callback holds no slot", async () => {
     const providerWork = new WorkGate(1, 0);
     const h = harness({ providerWork });
-    const started = await h.mine("POST", linkStart());
+    const started = await h.mine("POST", linkStart(), PROVED);
     const { authorization_url } = startProviderLoginResponseSchema.parse(
       await started.json(),
     );

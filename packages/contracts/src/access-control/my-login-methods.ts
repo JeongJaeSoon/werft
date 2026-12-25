@@ -30,6 +30,12 @@ export const myLoginMethodSchema = z
     /** Whether the person can sign in with it now. */
     usable: z.boolean(),
     /**
+     * False: it was connected without being confirmed with another way to sign
+     * in, so it signs the person in but confirms nothing else as them. Absent
+     * from an API older than this field.
+     */
+    confirmed: z.boolean().exactOptional(),
+    /**
      * Whether the person's photo came from this account, so removing it
      * deletes the photo. Absent from an API older than this field.
      */

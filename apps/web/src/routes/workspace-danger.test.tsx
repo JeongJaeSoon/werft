@@ -428,6 +428,11 @@ describe("프라이머리 오너 넘기기", () => {
         "다시 로그인한 계정의 도메인을 워크스페이스가 허용하지 않아",
         false,
       ],
+      [
+        refused(403, "FORBIDDEN", "method_unconfirmed"),
+        "지금 쓰는 로그인은 본인 확인 없이 연결한 것이라",
+        false,
+      ],
       [refused(403, "FORBIDDEN"), "이제 프라이머리 오너가 아닙니다.", false],
       [
         refused(409, "REVISION_CONFLICT", "not_eligible"),

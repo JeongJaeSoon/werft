@@ -37,6 +37,7 @@ import {
 import {
   insertRequestReceipt,
   insertSystemReceipt,
+  receiptExists,
   secretOwnerWorkspace,
 } from "../sessions/index.ts";
 import { notDeleted } from "../soft-delete.ts";
@@ -269,6 +270,10 @@ export async function writeUserWorkspaceReceipt(
     },
   });
 }
+
+/** Whether such a receipt was written under this id. */
+export const userWorkspaceReceiptExists = (tx: Database, id: string) =>
+  receiptExists(tx, id);
 
 async function recordOf(
   db: Database,

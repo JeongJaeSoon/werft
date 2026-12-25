@@ -1,4 +1,5 @@
 import type { MembershipRole } from "./identity-store.ts";
+import type { LinkProof, ReauthRefusal } from "./reauth-proof.ts";
 
 /** The provider a flow ran against, as the callback read it. */
 type FlowProvider = { id: string; configRevision: number };
@@ -67,15 +68,16 @@ export type LinkLoginMethodInput = ExternalAccount & {
   userId: string;
   /** The session the link was started from; it must still be live. */
   sessionId: string;
+  proof: LinkProof;
   workspaceId: string;
   newLoginMethodId: string;
-  receiptId: string;
   /** The HTTP request of the provider's callback, for the receipt. */
   requestId: string;
 };
 
 export type LinkLoginMethodResult =
-  | { outcome: "linked"; loginMethodId: string }
+  | { outcome: "linked"; loginMethodId: string; confirmed: boolean }
+  | { outcome: ReauthRefusal }
   | { outcome: "provider_off" }
   | { outcome: "session_gone" }
   /** The external account is linked already, to this user or another. */
@@ -94,6 +96,8 @@ export type LoginMethodRecord = {
   lastLoginAt: Date | null;
   /** Whether the user can sign in with it now. */
   usable: boolean;
+  /** False: it signs the user in, and proves nothing else of them. */
+  confirmed: boolean;
   /** Whether the user's photo came from this account. */
   photoSource: boolean;
 };
@@ -134,7 +138,8 @@ export type UnlinkLoginMethodResult =
 /** How the person in a session shows they are there. */
 export type ReauthMethod =
   | { kind: "password" }
-  | { kind: "provider"; providerId: string };
+  /** `confirmed`: whether signing in with it proves more than a sign-in. */
+  | { kind: "provider"; providerId: string; confirmed: boolean };
 
 /** How people come to have, and stop having, ways to sign in. */
 export interface LoginMethodStore {
@@ -166,6 +171,14 @@ export interface LoginMethodStore {
     sessionId: string;
     userId: string;
   }): Promise<ReauthMethod | null>;
+  /**
+   * Why `link` would refuse this proof, so a person hears it before they
+   * leave for the next provider; null when it would not. `link` asks again.
+   */
+  linkProofRefusal(input: {
+    userId: string;
+    proof: LinkProof;
+  }): Promise<ReauthRefusal | null>;
   link(input: LinkLoginMethodInput): Promise<LinkLoginMethodResult>;
   list(userId: string): Promise<LoginMethodsRecord>;
   unlink(input: UnlinkLoginMethodInput): Promise<UnlinkLoginMethodResult>;

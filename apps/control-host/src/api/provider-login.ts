@@ -19,6 +19,7 @@ import { type Admission, admit, ownsAddress } from "./oidc/admission.ts";
 import {
   createFlowSealer,
   type FlowPurpose,
+  type LinkStart,
   type LoginFlow,
 } from "./oidc/flow-cookie.ts";
 import {
@@ -92,23 +93,24 @@ function entryOf(
 }
 
 /**
- * Refuses a provider's answer that does not show a sign-in made for this
- * flow. Whatever was asked of it, a provider may send the browser straight
- * back on the sign-in it still holds: only `auth_time` tells the two apart.
+ * Whether the provider's answer shows a sign-in made for this flow; false when
+ * it does not say when the person signed in. One made before is refused:
+ * whatever was asked of it, a provider may send the browser straight back on
+ * the sign-in it still holds, and only `auth_time` tells the two apart.
  *
  * The provider wrote both `auth_time` and `iat` on its own clock, so how far
  * apart they are is held against how long the flow took on this one, and the
  * two clocks never have to agree. `iat` is no later than `now`, so a sign-in
  * made after the flow started always passes.
  */
-function requireSignInDuring(
+function showsSignInDuring(
   flow: { startedAt: number },
   claims: Record<string, unknown>,
   now: number,
-): void {
+): boolean {
   const { auth_time: authTime, iat } = claims;
   if (typeof authTime !== "number" || typeof iat !== "number") {
-    throw new ProviderLoginError("unproven", REAUTH_REASONS.loginTimeMissing);
+    return false;
   }
   const beforeToken = (iat - authTime) * 1000;
   if (
@@ -117,6 +119,7 @@ function requireSignInDuring(
   ) {
     throw new ProviderLoginError("unproven", REAUTH_REASONS.loginTimeStale);
   }
+  return true;
 }
 
 export type ProviderLoginDeps = {
@@ -372,17 +375,17 @@ export function createProviderLogin(deps: ProviderLoginDeps) {
 
     /**
      * A signed-in person linking one more way to sign in: the flow is bound
-     * to them and to the session they start it from, which the caller found
-     * recent enough. Throws ProviderLoginError.
+     * to them, to the session they start it from, which the caller found
+     * recent enough, and to what they proved themselves with. Throws
+     * ProviderLoginError.
      */
-    async startLink(input: {
-      providerId: string;
-      userId: string;
-      sessionId: string;
-    }): Promise<Started> {
-      return begin(await enabledProvider(input.providerId), {
+    async startLink({
+      providerId,
+      ...link
+    }: { providerId: string } & LinkStart): Promise<Started> {
+      return begin(await enabledProvider(providerId), {
         purpose: "link",
-        link: { userId: input.userId, sessionId: input.sessionId },
+        link,
       });
     },
 
@@ -404,7 +407,7 @@ export function createProviderLogin(deps: ProviderLoginDeps) {
 
     /**
      * The callback of a `link` flow, up to which external account is to be
-     * linked. Only the session the link was started from ends it, and that
+     * linked and what the person proved themselves with before they left. Only the session the link was started from ends it, and that
      * is settled before the provider is asked anything. Throws
      * ProviderLoginError.
      */
@@ -423,7 +426,8 @@ export function createProviderLogin(deps: ProviderLoginDeps) {
       ) {
         throw new ProviderLoginError("rejected", "link_session");
       }
-      return answerOf(input, flow);
+      const { proof } = flow.link;
+      return { ...(await answerOf(input, flow)), proof };
     },
 
     /**
@@ -451,7 +455,9 @@ export function createProviderLogin(deps: ProviderLoginDeps) {
     /**
      * The callback of a `reauth` flow, up to which account just signed in
      * again and what for. The caller's transaction still has to find that
-     * account is the session's own. Throws ProviderLoginError.
+     * account is the session's own. `timed` is false when the provider did
+     * not say when they signed in, which only a link goes on without. Throws
+     * ProviderLoginError.
      */
     async finishReauth(
       input: CallbackInput & {
@@ -468,9 +474,15 @@ export function createProviderLogin(deps: ProviderLoginDeps) {
         throw new ProviderLoginError("rejected", "reauth_session");
       }
       const answer = await answerOf(input, flow);
-      requireSignInDuring(flow, answer.identity.claims, now());
       const { action, confirmationId } = flow.reauth;
-      return { ...answer, action, confirmationId };
+      const timed = showsSignInDuring(flow, answer.identity.claims, now());
+      if (!timed && action.kind !== "link_login_method") {
+        throw new ProviderLoginError(
+          "unproven",
+          REAUTH_REASONS.loginTimeMissing,
+        );
+      }
+      return { ...answer, action, confirmationId, timed };
     },
 
     /**

@@ -23,10 +23,11 @@ import { lockSubjectAndProvider, signUpWithInvite } from "./identity.ts";
 import {
   lockLoginSettings,
   passwordOpenTo,
+  userWorkspaceReceiptExists,
   writeUserWorkspaceReceipt,
 } from "./login-settings.ts";
 import { deletePhotoFrom } from "./profiles.ts";
-import { reauthMethod } from "./reauth.ts";
+import { linkProofHolds, reauthMethod, reauthReceiptId } from "./reauth.ts";
 import { wakeRevokedWebSessions } from "./web-session-wake.ts";
 
 /**
@@ -61,6 +62,14 @@ async function linkLoginMethod(
         ),
       )) > 0;
     if (!live) return { outcome: "session_gone" };
+    const held = await linkProofHolds(
+      tx,
+      input.userId,
+      input.proof,
+      userWorkspaceReceiptExists,
+    );
+    if (held.refusal) return { outcome: held.refusal };
+    const { confirmed } = held;
     const [taken] = await tx
       .select({ id: loginMethods.id })
       .from(loginMethods)
@@ -92,13 +101,26 @@ async function linkLoginMethod(
       issuer: input.issuer,
       subject: input.subject,
       emailAtLink: input.vouchedEmail,
+      confirmed,
     });
-    await writeUserWorkspaceReceipt(tx, input, "link_login_method", {
-      login_method_id: input.newLoginMethodId,
-      provider_id: input.provider.id,
-      issuer: input.issuer,
-    });
-    return { outcome: "linked", loginMethodId: input.newLoginMethodId };
+    const confirmedWith =
+      input.proof.kind === "provider" ? "provider" : "password";
+    await writeUserWorkspaceReceipt(
+      tx,
+      { ...input, receiptId: reauthReceiptId(input.proof) },
+      "link_login_method",
+      {
+        login_method_id: input.newLoginMethodId,
+        provider_id: input.provider.id,
+        issuer: input.issuer,
+        confirmed_with: confirmed ? confirmedWith : null,
+      },
+    );
+    return {
+      outcome: "linked",
+      loginMethodId: input.newLoginMethodId,
+      confirmed,
+    };
   });
 }
 
@@ -172,6 +194,7 @@ async function listLoginMethods(
         createdAt: row.createdAt,
         lastLoginAt: row.lastLoginAt,
         usable: usable(row, hasPassword, enabledIssuers),
+        confirmed: row.confirmed,
         photoSource: row.id === photo?.loginMethodId,
       };
     }),
@@ -353,6 +376,9 @@ export function createPostgresLoginMethodStore(db: Database): LoginMethodStore {
     signUpWithInvite: (input) => signUpWithInvite(db, input),
     sessionIsFresh: (input) => sessionIsFresh(db, input),
     reauthMethod: (input) => reauthMethod(db, input),
+    linkProofRefusal: async ({ userId, proof }) =>
+      (await linkProofHolds(db, userId, proof, userWorkspaceReceiptExists))
+        .refusal,
     link: (input) => linkLoginMethod(db, input),
     list: (userId) => listLoginMethods(db, userId),
     unlink: (input) => unlinkLoginMethod(db, input),

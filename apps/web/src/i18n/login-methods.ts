@@ -23,6 +23,19 @@ export const loginMethodsKo = {
   "loginMethods.link": "연결",
   "loginMethods.linkNamed": "{name} 로그인 연결",
   "loginMethods.starting": "이동하는 중…",
+  "loginMethods.signInOnly": "로그인에만 사용",
+  "loginMethods.confirm.password":
+    "본인인지 먼저 확인합니다. 비밀번호를 입력하면 {name} 로그인 화면으로 이동하고, 거기서 로그인하면 연결됩니다.",
+  "loginMethods.confirm.passwordAction": "확인하고 계속",
+  "loginMethods.confirm.signIn":
+    "본인인지 먼저 확인합니다. 지금 쓰는 로그인 서비스에서 다시 로그인하면 {name} 로그인 화면으로 이어지고, 거기서 로그인하면 연결됩니다.",
+  "loginMethods.confirm.signInAction": "다시 로그인하고 계속",
+  "loginMethods.confirm.wrong":
+    "비밀번호가 맞지 않아 연결하지 않았습니다. 다시 입력하세요.",
+  "loginMethods.confirm.stale":
+    "로그인 서비스가 방금 다시 로그인했는지 확인해 주지 않아 연결하지 않았습니다. 그 서비스에서 로그아웃한 뒤 다시 해 보세요.",
+  "loginMethods.confirm.otherAccount":
+    "지금 쓰는 계정과 다른 계정으로 다시 로그인해 연결하지 않았습니다. 같은 계정으로 다시 해 보세요.",
   "loginMethods.unlink": "연결 해제",
   "loginMethods.unlinkNamed": "{name} 로그인 연결 해제",
   "loginMethods.stale":
@@ -47,6 +60,8 @@ export const loginMethodsKo = {
     "{name} 로그인을 해제했습니다. 세션 {count}개가 로그아웃됐습니다.",
   "loginMethods.done.linked":
     "{name} 로그인을 연결했습니다. 이제 이 로그인으로도 같은 계정에 들어옵니다.",
+  "loginMethods.done.linkedUnconfirmed":
+    "{name} 로그인을 연결했습니다. 원래 쓰던 로그인 서비스가 본인 확인을 해 주지 않아 이 로그인은 로그인에만 쓸 수 있습니다. 프라이머리 오너를 넘길 때의 본인 확인에는 쓸 수 없습니다.",
   "loginMethods.error.gone": "이미 없는 로그인 수단입니다.",
   "loginMethods.error.providerOff": "이 공급자는 지금 쓸 수 없습니다.",
   "loginMethods.callback.taken":
@@ -80,6 +95,19 @@ export const loginMethodsEn: Record<keyof typeof loginMethodsKo, string> = {
   "loginMethods.link": "Connect",
   "loginMethods.linkNamed": "Connect {name} login",
   "loginMethods.starting": "Going there…",
+  "loginMethods.signInOnly": "for signing in only",
+  "loginMethods.confirm.password":
+    "First confirm it is you. Enter your password to go to the {name} sign-in page; signing in there connects it.",
+  "loginMethods.confirm.passwordAction": "Confirm and continue",
+  "loginMethods.confirm.signIn":
+    "First confirm it is you. Sign in again with the sign-in service you are using now, and you go on to the {name} sign-in page; signing in there connects it.",
+  "loginMethods.confirm.signInAction": "Sign in again and continue",
+  "loginMethods.confirm.wrong":
+    "The password is wrong, so nothing was connected. Enter it again.",
+  "loginMethods.confirm.stale":
+    "Your sign-in service does not confirm that you just signed in again, so nothing was connected. Log out of that service, then try again.",
+  "loginMethods.confirm.otherAccount":
+    "You signed in again with another account than the one you are using, so nothing was connected. Try again with the same account.",
   "loginMethods.unlink": "Disconnect",
   "loginMethods.unlinkNamed": "Disconnect {name} login",
   "loginMethods.stale":
@@ -104,6 +132,8 @@ export const loginMethodsEn: Record<keyof typeof loginMethodsKo, string> = {
     "Disconnected the {name} login. {count} sessions were logged out.",
   "loginMethods.done.linked":
     "Connected the {name} login. You now reach the same account with it too.",
+  "loginMethods.done.linkedUnconfirmed":
+    "Connected the {name} login. Your earlier sign-in service could not confirm it is you, so this login is for signing in only. It cannot confirm you when you transfer the primary owner role.",
   "loginMethods.error.gone": "That sign-in method no longer exists.",
   "loginMethods.error.providerOff": "This provider cannot be used right now.",
   "loginMethods.callback.taken":
@@ -138,6 +168,19 @@ export const loginMethodsJa: Record<keyof typeof loginMethodsKo, string> = {
   "loginMethods.link": "連携",
   "loginMethods.linkNamed": "{name} ログインを連携",
   "loginMethods.starting": "移動中…",
+  "loginMethods.signInOnly": "ログインにのみ使用",
+  "loginMethods.confirm.password":
+    "先に本人確認をします。パスワードを入力すると {name} のログイン画面に移動し、そこでログインすると連携されます。",
+  "loginMethods.confirm.passwordAction": "確認して続ける",
+  "loginMethods.confirm.signIn":
+    "先に本人確認をします。使用中のログインサービスで再ログインすると {name} のログイン画面に進み、そこでログインすると連携されます。",
+  "loginMethods.confirm.signInAction": "再ログインして続ける",
+  "loginMethods.confirm.wrong":
+    "パスワードが違うため、連携しませんでした。もう一度入力してください。",
+  "loginMethods.confirm.stale":
+    "再ログインした直後かどうかをログインサービスが知らせないため、連携しませんでした。そのサービスからログアウトして、もう一度お試しください。",
+  "loginMethods.confirm.otherAccount":
+    "使用中のアカウントとは別のアカウントで再ログインしたため、連携しませんでした。同じアカウントでやり直してください。",
   "loginMethods.unlink": "連携を解除",
   "loginMethods.unlinkNamed": "{name} ログインの連携を解除",
   "loginMethods.stale":
@@ -162,6 +205,8 @@ export const loginMethodsJa: Record<keyof typeof loginMethodsKo, string> = {
     "{name} ログインの連携を解除しました。セッションを {count} 件ログアウトしました。",
   "loginMethods.done.linked":
     "{name} ログインを連携しました。このログインでも同じアカウントに入れます。",
+  "loginMethods.done.linkedUnconfirmed":
+    "{name} ログインを連携しました。元のログインサービスで本人確認ができなかったため、このログインはログインにのみ使用できます。プライマリーオーナーを移すときの本人確認には使用できません。",
   "loginMethods.error.gone": "このログイン方法はすでにありません。",
   "loginMethods.error.providerOff": "このプロバイダーは今は使用できません。",
   "loginMethods.callback.taken":

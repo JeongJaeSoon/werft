@@ -3844,6 +3844,13 @@
       "when": 1798167123339,
       "tag": "0723_slack_app_approvals",
       "breakpoints": true
+    },
+    {
+      "idx": 724,
+      "version": "7",
+      "when": 1798170674668,
+      "tag": "0724_login_methods_confirmed",
+      "breakpoints": true
     }
   ]
 }

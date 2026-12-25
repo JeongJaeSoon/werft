@@ -201,6 +201,11 @@ export const loginMethods = pgTable(
       .notNull()
       .defaultNow(),
     lastLoginAt: timestamp("last_login_at", { withTimezone: true }),
+    /**
+     * False when it was connected without its person confirming it with a way
+     * to sign in they had: it signs them in, and proves nothing else of them.
+     */
+    confirmed: boolean().notNull().default(true),
     /** Set when the person unlinked it; the row stays. */
     deletedAt: timestamp("deleted_at", { withTimezone: true }),
     deletedBy: uuid("deleted_by"),
