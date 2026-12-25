@@ -65,6 +65,8 @@ Platform action-level rules guide the classifier: workspace commits, pushing to 
 
 What stops a force push is the server, not the classifier. Whether it uses `--force`, `--force-with-lease` or a `+` refspec, a push that would drop commits of a remote branch is not sent to GitHub, whichever branch it is, and is refused with the reason without asking a person ([`git push` inside a session](/integrations/github#git-push)).
 
+The server also stops a push that holds a secret. In every mode it checks all new commits right before they are sent, and sends nothing when something looks like a secret, when a file has a name agents may not read, or when the check does not finish. A person's approval does not let it by. A person writes exceptions on the default branch ([secret check](/integrations/github#secret-check)).
+
 ### Workspace rule groups [#workspace-rule-groups]
 
 The workspace policy divides non-auto-allowed calls into 19 groups and sets each group's destination per mode. Priority order is **refused → asks a person → allowed**.

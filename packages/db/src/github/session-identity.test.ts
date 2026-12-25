@@ -15,6 +15,7 @@ import { and, asc, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { recordSessionPush } from "../action/index.ts";
 import { agentIdOfRelease } from "../agents/index.ts";
+import { createPostgresPushRequests } from "../index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import {
@@ -24,6 +25,8 @@ import {
   budgetLimits,
   memberships,
   memberTeamMembers,
+  pushIntents,
+  pushRequests,
   receipts,
   sessionShares,
   sessions,
@@ -383,5 +386,120 @@ describe("[보안] the App's name on a session's own requests", () => {
       requesterId: randomUUID(),
     });
     expect(await refusal()).toBeNull();
+  });
+
+  test("a push request goes only while its policy, its budget and whoever asked for it still allow it", async () => {
+    const { workspaceId, agentId, sessionId, attemptId } = world;
+    await db.update(agents).set({
+      activeReleaseId: sql`(SELECT agent_release_id FROM sessions WHERE id = ${sessionId})`,
+      activationRevision: 0,
+    });
+    const stays = await teamPerson(db, workspaceId);
+    const asker = await teamPerson(db, workspaceId);
+    const other = await teamPerson(db, workspaceId);
+    const [turn] = await db
+      .update(turns)
+      .set({
+        attemptId,
+        status: "completed",
+        endedAt: new Date(),
+        requesterKind: "user",
+        requesterId: asker,
+        requesterAuth: null,
+      })
+      .where(eq(turns.sessionId, sessionId))
+      .returning({ id: turns.id });
+    if (turn === undefined) throw new Error("no turn");
+    // Someone else's turn came since: it is not they who asked for the push.
+    await db.insert(turns).values({
+      sessionId,
+      attemptId,
+      sequence: 2,
+      status: "running",
+      message: "next",
+      requesterKind: "user",
+      requesterId: other,
+    });
+    const store = createPostgresPushRequests(db);
+    /** A request made in the asker's turn, or by them over the API. */
+    const requested = async (inTurn: boolean) => {
+      const id = randomUUID();
+      // One made in a turn is judged by the turn's asker, whoever it names.
+      const user = inTurn ? stays : asker;
+      const actor: ReceiptActor = {
+        principal: { kind: "user", id: user },
+        actor_user_id: user,
+        agent_id: null,
+      };
+      const row = {
+        ownerId: world.ownerId,
+        sessionId,
+        repositoryId: "app",
+        targetBranch: `agent/${sessionId}-${inTurn ? "turn" : "api"}`,
+      };
+      // The receipt and catalog rows these name are not under test.
+      await client.exec("SET session_replication_role = replica");
+      await db.insert(pushRequests).values({
+        ...row,
+        id,
+        checkpointRevision: 1,
+        gitCommit: "a".repeat(40),
+        state: "pushing",
+        requestedBy: actor,
+        requestReceiptId: randomUUID(),
+        decidedBy: actor,
+        decidedAt: new Date(),
+        decisionReceiptId: randomUUID(),
+        approvalBasis: "policy",
+      });
+      if (inTurn) {
+        await db.insert(pushIntents).values({
+          ...row,
+          id: randomUUID(),
+          turnId: turn.id,
+          attemptId,
+          status: "requested",
+          pinnedRevision: 1,
+          pushRequestId: id,
+          actor,
+        });
+      }
+      await client.exec("SET session_replication_role = origin");
+      return () => store.stillAllowed({ id });
+    };
+    const ways = [await requested(true), await requested(false)];
+    const goes = () => Promise.all(ways.map((way) => way()));
+    expect(await goes()).toEqual([true, true]);
+
+    await setBudget(workspaceId, agentId, 0);
+    expect(await goes()).toEqual([false, false]);
+    await setBudget(workspaceId, agentId, 10);
+    expect(await goes()).toEqual([true, true]);
+
+    await db.insert(agentGitHubSettings).values({
+      agentId,
+      workspaceId,
+      repositories: [],
+      pushApproval: false,
+      pushAttached: "deny",
+      features: GITHUB_POLICY_CLOSED.features,
+      actionsAllow: [],
+    });
+    await db.update(sessions).set({ githubPolicySource: "agent" });
+    expect(await goes()).toEqual([false, false]);
+    await db.update(agentGitHubSettings).set({ pushAttached: "allow" });
+    expect(await goes()).toEqual([true, true]);
+
+    const leaves = async (user: string) => {
+      await db
+        .delete(memberTeamMembers)
+        .where(eq(memberTeamMembers.userId, user));
+      await db.delete(memberships).where(eq(memberships.userId, user));
+    };
+    await leaves(other);
+    expect(await goes()).toEqual([true, true]);
+    await leaves(asker);
+    expect(await goes()).toEqual([false, false]);
+    expect(await store.stillAllowed({ id: randomUUID() })).toBe(false);
   });
 });

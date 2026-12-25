@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { randomBytes, randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import { GITHUB_FAILURE_WORDS, type ReceiptActor } from "@werft-ai/contracts";
-import type { PushOutcome } from "@werft-ai/platform";
+import { PUSH_REFUSAL_ERRORS, type PushOutcome } from "@werft-ai/platform";
 import { testCaller } from "@werft-ai/testkit/callers";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, asc, eq, sql } from "drizzle-orm";
@@ -216,6 +216,30 @@ describe("the conversation is told once", () => {
       failure(sessionId, "push_cancelled", "turn_finalized_without_pin"),
     ]);
   });
+});
+
+test("a push held back for a secret tells the next turn where, and the steps to take it out", async () => {
+  const gateway = testWorkerGateway(db, sampleAppCatalog([TEST_MODEL]));
+  const sessionId = await queuedSession(db, {
+    principal: OWNER,
+    agentReleaseId: await makeFixtureRelease(db),
+  });
+  const { worker } = await claimLaunch(db, gateway, sessionId);
+  await runNextTurn(gateway, worker);
+  await finishedTwice(await requested(sessionId), {
+    state: "failed",
+    refusal: "secret_found",
+    files: ["src/a.ts:3 (github-pat, commit aaaaaaaaaaaa)"],
+  });
+  await sendInput(db, OWNER, sessionId, "next");
+  const { input } = await gateway.nextInput(worker.principal, worker.scope);
+  expect(input?.message).toContain(
+    `(secret_found): files: src/a.ts:3 (github-pat, commit aaaaaaaaaaaa); ${PUSH_REFUSAL_ERRORS.secret_found.message}\n\n`,
+  );
+  // The person is told without the file's name.
+  expect(await told(sessionId)).toEqual([
+    failure(sessionId, "push_failed", "secret_found"),
+  ]);
 });
 
 test("the next turn's input opens with the failure and why; the one after does not", async () => {
