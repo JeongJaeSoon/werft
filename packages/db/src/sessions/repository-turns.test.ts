@@ -230,6 +230,19 @@ test("a worker that cannot keep the values from its engine gets none, and is tol
   expect(input.message).toContain("prepare-the-app");
 });
 
+test.each([true, undefined])(
+  "an attempt sets attached repositories' values only when its worker announced it (%s)",
+  async (announced) => {
+    const { sessionId } = await sessionWithConfig();
+    await firstTurn(sessionId, {
+      ...CAPABLE,
+      attached_environment: announced,
+    });
+    const [attempt] = await db.select().from(schema.attempts);
+    expect(attempt?.setsAttachedEnvironment).toBe(announced === true);
+  },
+);
+
 test("a turn that stops at a boundary and carries on is not judged", async () => {
   const { sessionId } = await sessionWithConfig();
   const { gateway, worker, input } = await firstTurn(sessionId);
