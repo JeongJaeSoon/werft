@@ -232,7 +232,10 @@ export function SessionRecord({
           id: item.id,
           at: item.at,
           icon: Info,
-          what: item.text,
+          what:
+            item.kind === "lateForSlack"
+              ? t("session.chat.lateForSlack")
+              : item.text,
           under: clock(item.at),
         });
       }

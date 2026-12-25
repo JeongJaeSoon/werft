@@ -251,6 +251,7 @@ export const sessionsKo = {
   "session.chat.turnFailed": "턴이 실패했습니다",
   "session.chat.finished": "세션을 마쳤습니다",
   "session.chat.notRun": "실행 안 함",
+  "session.chat.lateForSlack": "하루가 지나 Slack에 올리지 않았습니다.",
   "session.chat.workspaceQuotaExceeded":
     "작업 공간이 한도를 넘어 이 요청을 멈췄습니다. 파일을 줄인 뒤 다시 요청해 주세요.",
   "session.chat.input": "입력",
@@ -739,6 +740,7 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
   "session.chat.turnFailed": "The turn failed",
   "session.chat.finished": "Session finished",
   "session.chat.notRun": "Not run",
+  "session.chat.lateForSlack": "Not posted to Slack, as a day had passed.",
   "session.chat.workspaceQuotaExceeded":
     "The workspace passed its limit, so this request stopped. Remove some files, then ask again.",
   "session.chat.input": "Input",
@@ -1226,6 +1228,7 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
   "session.chat.turnFailed": "ターンが失敗しました",
   "session.chat.finished": "セッションを終えました",
   "session.chat.notRun": "未実行",
+  "session.chat.lateForSlack": "1日が過ぎたため、Slack には投稿していません。",
   "session.chat.workspaceQuotaExceeded":
     "作業スペースが上限を超えたため、この依頼を止めました。ファイルを減らしてから、もう一度依頼してください。",
   "session.chat.input": "入力",

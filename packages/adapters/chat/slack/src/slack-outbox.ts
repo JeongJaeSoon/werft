@@ -691,11 +691,24 @@ export async function drainSlackOutbox(deps: {
   }
   for (const closed of await deps.outbox.closeUnaddressed()) {
     drain.failed += 1;
-    deps.logger.info("Slack send dropped; its thread no longer takes it", {
+    const row = {
       id: closed.id,
       kind: closed.kind,
       channel_id: closed.channelId,
-    });
+    };
+    if (closed.late === "tried") {
+      deps.logger.warn(
+        "Slack follow-up dropped; no try sent it within a day of its answer",
+        row,
+      );
+    } else if (closed.late === "untried") {
+      deps.logger.info("Slack follow-up dropped; its answer is a day old", row);
+    } else {
+      deps.logger.info(
+        "Slack send dropped; its thread no longer takes it",
+        row,
+      );
+    }
   }
   if (!deps.queuedOnly) {
     drain.heldClosed =

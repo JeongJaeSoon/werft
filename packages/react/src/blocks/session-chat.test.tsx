@@ -97,13 +97,15 @@ const shape = (items: ReturnType<typeof chatItems>) =>
             ? ["reminder", item.state, item.due, item.live ?? false]
             : item.kind === "reminded"
               ? ["reminded", item.text]
-              : [
-                  "tool",
-                  item.name,
-                  item.input,
-                  item.result,
-                  item.withheld ?? false,
-                ],
+              : item.kind === "lateForSlack"
+                ? ["lateForSlack"]
+                : [
+                    "tool",
+                    item.name,
+                    item.input,
+                    item.result,
+                    item.withheld ?? false,
+                  ],
   );
 
 describe("a refused destination's address", () => {
@@ -475,6 +477,36 @@ describe("chatItems for what the engine said after its turn ended", () => {
       ["user", "Build it", null],
       ["reply", "Started the build.", false],
       ["reply", "The build passed.", false],
+    ]);
+  });
+
+  test("says under the one a day kept from Slack that it was not posted, and under no other", () => {
+    const answered = (id: string, minute: string, text: string) => [
+      frame(id, "1", minute, {
+        event: "assistant",
+        data: { ...afterTurn, text },
+      }),
+      frame(`${id}-end`, "1", minute, {
+        event: "result",
+        data: { type: "result" },
+      }),
+    ];
+    const events = [
+      ...answered("2", "3", "The build passed."),
+      ...answered("4", "5", "The tests passed."),
+    ];
+    const asked = turn("1", "Build it", null);
+    const late = { ...asked, slack_late_answers: ["2-end"] };
+    expect(shape(chatItems(events, [late], format))).toEqual([
+      ["user", "Build it", null],
+      ["reply", "The build passed.", false],
+      ["lateForSlack"],
+      ["reply", "The tests passed.", false],
+    ]);
+    expect(shape(chatItems(events, [asked], format))).toEqual([
+      ["user", "Build it", null],
+      ["reply", "The build passed.", false],
+      ["reply", "The tests passed.", false],
     ]);
   });
 

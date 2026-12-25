@@ -179,6 +179,15 @@ export type ChatItem =
       readonly text: string;
       readonly noApprover?: true;
     }
+  | {
+      /**
+       * Under an answer given after its turn that was not posted to Slack,
+       * a day having passed since (`slack_late_answers`).
+       */
+      readonly kind: "lateForSlack";
+      readonly id: string;
+      readonly at: string;
+    }
   | ({
       /** A reminder that went to the thread (`SessionWatching.reminders`). */
       readonly kind: "reminded";
@@ -251,6 +260,9 @@ export function chatItems(
             },
     };
   });
+  const lateForSlack = new Set(
+    (turns ?? []).flatMap((turn) => turn.slack_late_answers ?? []),
+  );
   const heldReplies = new Set<string>();
   const tools = new Map<string, number>();
   const seen = new Set<string>();
@@ -492,6 +504,14 @@ export function chatItems(
         id: frame.id,
         at: frame.occurredAt,
         text: formatMessage({ key: "session.event.heavyTokenUsePaused" }),
+      });
+      continue;
+    }
+    if (payload.event === "result" && lateForSlack.has(frame.id) && !withheld) {
+      items.push({
+        kind: "lateForSlack",
+        id: `late:${frame.id}`,
+        at: frame.occurredAt,
       });
       continue;
     }
@@ -1225,6 +1245,10 @@ export function SessionChat({
                 <Text variant="meta" className="text-center">
                   {time(item.at)} · {item.text}
                   {item.noApprover ? noApproverAction?.() : null}
+                </Text>
+              ) : item.kind === "lateForSlack" ? (
+                <Text variant="meta" className="text-center">
+                  {t("session.chat.lateForSlack")}
                 </Text>
               ) : item.kind === "reminded" ? (
                 <RemindedLine item={item} when={when(item.at)} />

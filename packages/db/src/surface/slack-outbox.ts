@@ -163,6 +163,7 @@ import {
   ofSilencedTurn,
   stopCovers,
 } from "./emergency-stop-hold.ts";
+import { ANSWER_LATE_CODE, lateAnswer, lateTried } from "./late-answers.ts";
 import {
   AFTER_TURN_CLOSED_LINK_GRACE,
   closingReportMode,
@@ -345,6 +346,7 @@ const addressed = (
   ))
   AND NOT ${ofSilencedTurn(row)}
   AND NOT ${lateOfGone(row)}
+  AND ${lateAnswer(row)} IS NULL
   AND (${row}.kind <> 'channel_notice' OR ${channelNoticeCurrent(row, noticeVersions)})
   -- A line to an agent's admin has no session on its row: an image from
   -- before it closes every row with a session and no link in the thread.
@@ -2070,6 +2072,7 @@ export function createPostgresSlackOutboxStore(
     async closeUnaddressed() {
       await detachLinks(db);
       return db.transaction(async (tx) => {
+        const late = lateAnswer(outboxRow('"slack_outbox"'));
         const closed = await tx
           .update(t)
           .set({
@@ -2079,7 +2082,12 @@ export function createPostgresSlackOutboxStore(
             errorCode: sql`CASE WHEN EXISTS (
               SELECT 1 FROM slack_apps a
               WHERE a.id = ${t.slackAppId} AND a.state = 'deleted'
-            ) THEN ${SLACK_OUTBOX_APP_DELETED} ELSE 'not_addressed' END`,
+            ) THEN ${SLACK_OUTBOX_APP_DELETED}
+            WHEN ${late} IS NOT NULL THEN ${ANSWER_LATE_CODE}
+            ELSE 'not_addressed' END`,
+            // Kept on the row, as the event itself may be archived.
+            body: sql`${t.body} || jsonb_strip_nulls(
+              jsonb_build_object('late_event_id', ${late}::text))`,
             ...released,
           })
           .where(
@@ -2098,6 +2106,8 @@ export function createPostgresSlackOutboxStore(
             kind: t.kind,
             channelId: t.channelId,
             inputId: t.inputId,
+            errorCode: t.errorCode,
+            attempts: t.attempts,
           });
         // A mirror closed here never reached Slack: what it held closes too.
         // In id order, as every path that takes several inputs does.
@@ -2110,7 +2120,10 @@ export function createPostgresSlackOutboxStore(
         ].sort()) {
           await closeHeldOfFailedMirror(tx, inputId as ConversationInputId);
         }
-        return closed.map(({ inputId: _, ...row }) => row);
+        return closed.map(({ errorCode, attempts, inputId: _, ...row }) => ({
+          ...row,
+          ...(errorCode === ANSWER_LATE_CODE && lateTried(attempts)),
+        }));
       });
     },
 

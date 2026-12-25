@@ -12,10 +12,12 @@ import {
 import { rowsOf } from "../statement-rows.ts";
 
 /**
- * How long a closed link still takes the follow-ups of answers stored before
- * it closed (afterTurnReplies). A follow-up waits for its turn's reply, which
- * retries and rate limits hold for minutes, hours at worst; a day covers that,
- * and bounds the closed links each pass reads to a day's.
+ * How long an answer an engine gave after its turn may still go to its thread,
+ * from when it was given, and how long a closed link still takes the
+ * follow-ups of answers stored before it closed (afterTurnReplies). A
+ * follow-up waits for its turn's reply, which retries and rate limits hold for
+ * minutes, hours at worst; a day covers that, and bounds the closed links each
+ * pass reads to a day's.
  */
 export const AFTER_TURN_CLOSED_LINK_GRACE = sql.raw("interval '1 day'");
 

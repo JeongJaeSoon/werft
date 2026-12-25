@@ -91,6 +91,7 @@ import {
   emergencyStopBindingOf,
   emergencyStopHolds,
 } from "./surface/emergency-stop-hold.ts";
+import { withLateAnswers } from "./surface/late-answers.ts";
 import { slackSessionThreadNotices } from "./surface/model-cut-notices.ts";
 import { slackOutsideStopNotices } from "./surface/outside-stop-notices.ts";
 import { slackSessionCleanupNotices } from "./surface/session-cleanup-notice.ts";
@@ -534,7 +535,11 @@ export const createPostgresSessionReader = (
           await withUnreadFiles(
             db,
             sessionId,
-            await withTurnWords(db, sessionId, items),
+            await withLateAnswers(
+              db,
+              sessionId,
+              await withTurnWords(db, sessionId, items),
+            ),
           ),
           sources,
         ),
@@ -549,7 +554,11 @@ export const createPostgresSessionReader = (
         await withUnreadFiles(
           db,
           sessionId,
-          await withTurnWords(db, sessionId, [turn]),
+          await withLateAnswers(
+            db,
+            sessionId,
+            await withTurnWords(db, sessionId, [turn]),
+          ),
         ),
         sources,
       );
