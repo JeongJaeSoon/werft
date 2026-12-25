@@ -507,12 +507,13 @@ integration("deleting an agent on PostgreSQL", () => {
     ).toBe("refused");
     expect(
       await store.storeBotToken({
+        actor: null,
         workspaceId,
         slackAppId: createdApp,
         scopes: [],
         botToken: "placeholder-not-a-secret",
       }),
-    ).toBe(null);
+    ).toEqual({ outcome: "not_created" });
     const stored = await db
       .select({ ownerRef: secretValues.ownerRef })
       .from(secretValues)

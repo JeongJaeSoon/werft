@@ -1,3 +1,5 @@
+import type { SlackAppApprovalReturn } from "@werft-ai/contracts";
+
 /**
  * An install link's state as the server keeps it: only the hash of the
  * value, and who may complete it for which agent's app.
@@ -10,6 +12,8 @@ export type SurfaceInstallState = {
   /** The Slack team the workspace's config token belongs to. */
   teamId: string;
   redirectUrl: string;
+  /** Where an approval was started from; null for a first install. */
+  returnTo: SlackAppApprovalReturn | null;
   expiresAt: Date;
 };
 

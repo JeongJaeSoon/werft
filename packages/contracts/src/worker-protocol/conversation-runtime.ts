@@ -68,11 +68,22 @@ export const CONVERSATION_TURN_LEASE_MS = CONVERSATION_TURN_LIMIT_MS + 30_000;
  * How long a lease lasts from the last beat the control host took for it,
  * never past the lease's own end: a runtime that beats for a turn and then
  * goes quiet holds it this long, not the turn's whole lease. A lease never
- * beaten for runs its whole length. With beats `WORKER_HEARTBEAT_INTERVAL_MS`
- * apart, each given up after as long, a runtime that cannot reach the control
- * host for 25 s still holds its turns when it can again.
+ * beaten for runs its whole length, or, for a runtime that beats at once,
+ * `CONVERSATION_TURN_FIRST_BEAT_LEASE_MS`. With beats
+ * `WORKER_HEARTBEAT_INTERVAL_MS` apart, each given up after as long, a runtime
+ * that cannot reach the control host for 25 s still holds its turns when it
+ * can again.
  */
 export const CONVERSATION_TURN_BEAT_LEASE_MS = 30_000;
+/**
+ * How long a lease lasts until its first beat, for a runtime that says it
+ * beats for a turn as it takes it (`beats_at_once`): one whose answer was cut
+ * on its way never knew of the turn, and this is how long that is waited for.
+ * Counted from the answer: the control host beats for the lease itself while
+ * it gets the turn ready.
+ * Beats `WORKER_HEARTBEAT_INTERVAL_MS` apart, four in a row may be missed.
+ */
+export const CONVERSATION_TURN_FIRST_BEAT_LEASE_MS = 10_000;
 /** The most leases one beat names: far past what a runtime runs at once. */
 const CONVERSATION_BEAT_LEASES_MAX = 256;
 /** The longest a poll for the next turn is held open. */
@@ -516,7 +527,9 @@ export type ConversationRuntimeTurn = z.infer<
 /**
  * The turn fields a runtime names in `takes`. A runtime reads a turn strictly,
  * and one it cannot read holds its lease to the end, so the control host puts
- * such a field only in a turn for a runtime that named it.
+ * such a field only in a turn for a runtime that named it. `beats_at_once` is
+ * no field: the runtime beats for a turn as it takes it, so a lease it does not
+ * beat for is short (`CONVERSATION_TURN_FIRST_BEAT_LEASE_MS`).
  */
 export const CONVERSATION_TURN_TAKES = [
   "reads_first",
@@ -525,6 +538,7 @@ export const CONVERSATION_TURN_TAKES = [
   "channel_read_tools",
   "instructions_notice",
   "instructions_bytes",
+  "beats_at_once",
 ] as const;
 export type ConversationTurnTake = (typeof CONVERSATION_TURN_TAKES)[number];
 

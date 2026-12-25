@@ -3841,8 +3841,15 @@
     {
       "idx": 723,
       "version": "7",
-      "when": 1798168858160,
-      "tag": "0723_workspace_mcp_unchecked",
+      "when": 1798167123339,
+      "tag": "0723_slack_app_approvals",
+      "breakpoints": true
+    },
+    {
+      "idx": 724,
+      "version": "7",
+      "when": 1798170673957,
+      "tag": "0724_workspace_mcp_unchecked",
       "breakpoints": true
     }
   ]

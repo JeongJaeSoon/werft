@@ -769,6 +769,7 @@ domains:
       - tests/slack-data-page.
       - tests/slack-event-judgement.
       - tests/slack-notice-setting-labels.
+      - tests/slack-reapproval-notice.
       - tests/slack-write-paths.
       - tests/third-party-notices.
       - tests/turn-end-sites.
