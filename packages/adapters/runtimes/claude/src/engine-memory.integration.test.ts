@@ -443,6 +443,135 @@ describe("the engine's memory at the folder the platform names", () => {
     ).toBe("Tuesdays.\n");
   }, 120_000);
 
+  test("of folders side by side every one is read, and only the open one is written", async () => {
+    const paths = await layout();
+    const memoryDirectory = join(paths.home, ".memory");
+    const read = join(memoryDirectory, "everyone");
+    const written = join(memoryDirectory, "team");
+    await mkdir(read, { recursive: true });
+    await mkdir(written);
+    await writeFile(join(memoryDirectory, "MEMORY.md"), INDEX);
+    await writeFile(join(read, "deploys.md"), "Tuesdays.\n");
+    await writeFile(join(written, "outage.md"), "Connections.\n");
+    await chmod(join(memoryDirectory, "MEMORY.md"), 0o444);
+    await chmod(join(read, "deploys.md"), 0o444);
+    await chmod(read, 0o555);
+    await chmod(memoryDirectory, 0o555);
+    closed.push(memoryDirectory, read);
+    const write = (id: string, path: string): Step => ({
+      id,
+      name: "Write",
+      input: { file_path: path, content: "fresh\n" },
+    });
+    const ran = await drive(
+      paths,
+      [
+        {
+          id: "toolu_read_shared",
+          name: "Read",
+          input: { file_path: join(read, "deploys.md") },
+        },
+        {
+          id: "toolu_read_own",
+          name: "Read",
+          input: { file_path: join(written, "outage.md") },
+        },
+        write("toolu_own", join(written, "fresh.md")),
+        write("toolu_shared", join(read, "fresh.md")),
+        write("toolu_beside", join(memoryDirectory, "fresh.md")),
+        write("toolu_new_folder", join(memoryDirectory, "other", "fresh.md")),
+        {
+          id: "toolu_index",
+          name: "Edit",
+          input: {
+            file_path: join(memoryDirectory, "MEMORY.md"),
+            old_string: "- [Deploys]",
+            new_string: "- [Fresh](team/fresh.md) new\n- [Deploys]",
+          },
+        },
+      ],
+      { memoryDirectory },
+    );
+    expect(ran.asked).toEqual([]);
+    expect(ran.results.get("toolu_read_shared")).toContain("Tuesdays.");
+    expect(ran.results.get("toolu_read_own")).toContain("Connections.");
+    expect([...ran.errored].sort()).toEqual([
+      "toolu_beside",
+      "toolu_index",
+      "toolu_new_folder",
+      "toolu_shared",
+    ]);
+    expect(
+      (await readdir(memoryDirectory, { recursive: true })).sort(),
+    ).toEqual([
+      "MEMORY.md",
+      "everyone",
+      "everyone/deploys.md",
+      "team",
+      "team/fresh.md",
+      "team/outage.md",
+    ]);
+  }, 120_000);
+
+  test("a later turn of one engine is told the index the session started with, not the one laid out since", async () => {
+    const paths = await layout();
+    const memoryDirectory = await folderAt(join(paths.home, ".memory"));
+    const endpoint = server?.url ?? "";
+    const run = new ClaudeSdkRuntime({
+      endpoints: [endpoint],
+      models: ["claude-sonnet-4-5"],
+    }).start(
+      {
+        claudeConfigDir: paths.home,
+        correlationId: "engine-memory",
+        cwd: paths.workspace,
+        home: paths.home,
+        maxTurns: 3,
+        mode: "new",
+        model: "claude-sonnet-4-5",
+        profile: {
+          kind: "anthropic",
+          endpoint,
+          auth: { kind: "api_key", value: "placeholder-local" },
+          principal: { ownerScope: "owner-a" },
+        },
+        settingSources: [],
+        tools: ["Read", "Write"],
+        memoryDirectory,
+      } as ClaudeRuntimeConfig,
+      {
+        onPermission: async () => ({
+          behavior: "deny",
+          message: "No tools expected",
+        }),
+      },
+    );
+    let ended = 0;
+    let requestsBefore = 0;
+    run.send({ message: FIRST_TURN, uuid: crypto.randomUUID() });
+    for await (const frame of run) {
+      const message = frame.envelope.message as { type?: string };
+      if (message.type !== "result") continue;
+      ended += 1;
+      if (ended === 2) {
+        run.finishInput();
+        continue;
+      }
+      requestsBefore = server?.requests.length ?? 0;
+      await writeFile(join(memoryDirectory, "MEMORY.md"), "- LAID_OUT_SINCE\n");
+      run.send({ message: "SECOND_TURN", uuid: crypto.randomUUID() });
+    }
+    const second = JSON.stringify(
+      (server?.requests.slice(requestsBefore) ?? []).map(({ body }) => [
+        body.system,
+        body.messages,
+      ]),
+    );
+    expect(second).toContain("SECOND_TURN");
+    expect(second).toContain(REMEMBERED);
+    expect(second).not.toContain("LAID_OUT_SINCE");
+  }, 60_000);
+
   test("a session restored into a fresh home is told the folder's index as it stands then", async () => {
     const paths = await layout();
     const objects = createMemoryCheckpointObjectStore();
@@ -482,5 +611,8 @@ describe("the engine's memory at the folder the platform names", () => {
     );
     expect(resumed).toContain(FIRST_TURN);
     expect(resumed).toContain("INDEX_AFTER_RESTORE");
+    // The index it was started with before is in the transcript it goes on
+    // from: what a folder's index names outlives the folder in a session.
+    expect(resumed).toContain(REMEMBERED);
   }, 60_000);
 });
