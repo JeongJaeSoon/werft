@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import type { RuntimeStart } from "@werft-ai/runtime-core";
 
 import { claudeRuntimeModule, claudeStartConfig } from "./contract.ts";
-import { FOLLOW_USER_LANGUAGE } from "./repository-instructions.ts";
+import { answerLanguage, resumeNotice } from "./repository-instructions.ts";
 import { buildSdkOptions } from "./runtime.ts";
 
 function start(
@@ -78,41 +78,56 @@ describe("the answer language", () => {
     expect(engineSettings()).not.toHaveProperty("language");
   });
 
-  test.each(["ko", "en", "ja"] as const)(
-    "%s never reaches the system prompt",
-    (language) => {
-      expect(claudeStartConfig(start(language), deps)).not.toHaveProperty(
-        "appendSystemPrompt",
+  const PIECE = "write that piece in the language they asked for";
+  test.each([
+    [{ responseLanguage: "ko" }, ["set to Korean", "even when your instr"]],
+    [{ responseLanguage: "en" }, ["set to English", "even when your instr"]],
+    [{ responseLanguage: "ja" }, ["set to Japanese", "even when your instr"]],
+    [
+      { followUserLanguage: true },
+      ["When your instructions as this agent say", "the person's own last"],
+    ],
+  ] as const)(
+    "%o is said in the system prompt, in the order that decides it",
+    (setting, said) => {
+      const base = start(undefined, [{ text: "Platform paragraph." }]);
+      const config = claudeStartConfig(
+        { ...base, config: { ...base.config, ...setting } },
+        deps,
       );
-      expect(
-        claudeStartConfig(
-          start(language, [{ text: "Platform paragraph." }]),
-          deps,
-        ).appendSystemPrompt,
-      ).toBe("Platform paragraph.");
-      const { systemPrompt } = buildSdkOptions(
-        claudeStartConfig(start(language), deps),
-        { onPermission: async () => ({ behavior: "allow" }) },
+      // A checkpoint is bound to `appendSystemPrompt`, so it is not in that.
+      expect(config.appendSystemPrompt).toBe("Platform paragraph.");
+      const { settings, systemPrompt } = buildSdkOptions(config, {
+        onPermission: async () => ({ behavior: "allow" }),
+      });
+      const { append } = systemPrompt as { append?: string };
+      expect(append).toBe(`Platform paragraph.\n\n${answerLanguage(setting)}`);
+      for (const text of [...said, PIECE]) expect(append).toContain(text);
+      expect(Object.hasOwn(settings as object, "language")).toBe(
+        "responseLanguage" in setting,
       );
-      expect(JSON.stringify(systemPrompt)).not.toMatch(/answer in/i);
     },
   );
 
-  test("following the person adds the sentence to the system prompt, and nothing to settings", () => {
-    const base = start(undefined, [{ text: "Platform paragraph." }]);
-    const config = claudeStartConfig(
-      { ...base, config: { ...base.config, followUserLanguage: true } },
-      deps,
-    );
-    // A checkpoint is bound to `appendSystemPrompt`, so the sentence is not in it.
-    expect(config.appendSystemPrompt).toBe("Platform paragraph.");
-    const { settings, systemPrompt } = buildSdkOptions(config, {
-      onPermission: async () => ({ behavior: "allow" }),
-    });
-    expect((systemPrompt as { append?: string }).append).toBe(
-      `Platform paragraph.\n\n${FOLLOW_USER_LANGUAGE}`,
-    );
-    expect(settings).not.toHaveProperty("language");
+  test("a resume is told the language as it is set now, in place of the one its system prompt recorded", () => {
+    for (const setting of [
+      { responseLanguage: "ko" },
+      { followUserLanguage: true },
+    ] as const) {
+      expect(resumeNotice({ mode: "resume", ...setting })).toBe(
+        `The language to answer in, as it is set now. This replaces what you were told about it before:\n\n${answerLanguage(setting)}`,
+      );
+      expect(resumeNotice({ mode: "new", ...setting })).toBeUndefined();
+    }
+    expect(resumeNotice({ mode: "resume" })).toBeUndefined();
+    expect(
+      resumeNotice({
+        mode: "resume",
+        followUserLanguage: true,
+        instructionsChanged: true,
+        repositoryClaudeMd: { contents: "new rules" },
+      }),
+    ).toMatch(/before:\n\nnew rules\n\nThe language to answer in/);
   });
 
   test("is outside the checkpoint fingerprint: a session resumes on a worker with or without it", () => {
