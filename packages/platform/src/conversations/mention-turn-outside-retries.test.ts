@@ -120,6 +120,7 @@ function pass(options: {
         forgetUnanswered: async () => 0,
         gaveUp: log("gaveUp"),
         providerRefused: log("providerRefused"),
+        requesterRefused: log("requesterRefused"),
         waitedPast: async () => [],
         latePast: async () => [],
         takenAfterLate: async () => [],
@@ -755,6 +756,7 @@ describe("unasked turns placed again, with the queue's order", () => {
                   said.push(`gaveUp ${turnId}`);
                 },
                 providerRefused: async () => {},
+                requesterRefused: async () => {},
                 waitedPast: async () => [],
                 latePast: async () => [],
                 takenAfterLate: async () => [],

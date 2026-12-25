@@ -49,7 +49,7 @@ import type { ConversationRuntimeToken } from "./ports/runtime-token-store.ts";
 import type { WrittenPost } from "./text-authors.ts";
 import type { TopicSessionChecks } from "./topic-session-checks.ts";
 import { letGoUnansweredInputs } from "./unanswered-inputs.ts";
-import type { WebInputTurnRetryStart } from "./web-inputs.ts";
+import type { RequesterRefusal, WebInputTurnRetryStart } from "./web-inputs.ts";
 
 export * from "./memory-conversation-turn-queue.ts";
 
@@ -442,6 +442,15 @@ const outsideRetryGap = (
   );
 };
 
+/**
+ * How long past its time a try waits on who asked while that cannot be told.
+ * With the longest gap before a try (`retryGaps`), under `ENDED_TURN_KEPT_MS`:
+ * a try whose end is forgotten would be ended as one never queued.
+ */
+const REQUESTER_CHECK_WAIT_MS = 4 * 60_000;
+const asksAgain = (refusal: RequesterRefusal, pastDueMs: number) =>
+  refusal === "requester_unconfirmed" && pastDueMs <= REQUESTER_CHECK_WAIT_MS;
+
 /** A mention's input, as its next try is written from it. */
 export type MentionTurnRetryRequest = MentionTurnRequest & {
   inputId: ConversationInputId;
@@ -483,6 +492,7 @@ export type UnaskedTurnRetryStart =
 /** What starting a mention's next try did. */
 export type MentionTurnRetryStart =
   | MentionTurnStart
+  | { outcome: RequesterRefusal }
   // The try kept no input to try again with: past its deadline, say.
   | { outcome: "input_gone" };
 
@@ -763,6 +773,17 @@ export async function endMentionTurns(deps: {
       await deps.retries.letGo(turnId);
       return "retried";
     }
+    // Said nowhere but on its row, written before its input goes: a pass that
+    // fails between writes it again.
+    if (
+      started.outcome === "requester_not_allowed" ||
+      started.outcome === "requester_unconfirmed"
+    ) {
+      if (asksAgain(started.outcome, at.getTime() - nextAt)) return "wait";
+      await deps.retries.requesterRefused(turnId, started.outcome);
+      await deps.retries.letGo(turnId);
+      return "none";
+    }
     // Deleted since (its message or its agent), the channel stopped, the
     // agent paused, its one-to-one conversations off, or the rollout off: as
     // a first try, nothing said.
@@ -830,6 +851,7 @@ export async function endMentionTurns(deps: {
       const age = at.getTime() - turn.createdAt.getTime();
       const queued = await deps.queue.outcome(turn.turnId, at);
       let outcome: ConversationTurnOutcome | undefined;
+      let refused: RequesterRefusal | undefined;
       // Waiting for a place or running: its queue ends it, whenever that is.
       if (queued === "pending") continue;
       if (queued === null) {
@@ -851,6 +873,13 @@ export async function endMentionTurns(deps: {
             // Queued by another pass, or since by its writer. One that ended
             // unqueued (the rollout left on) is marked as any other.
             if (requeued.outcome === "duplicate" && turn.running) continue;
+            if (
+              requeued.outcome === "requester_not_allowed" ||
+              requeued.outcome === "requester_unconfirmed"
+            ) {
+              if (asksAgain(requeued.outcome, age - deps.takeMs)) continue;
+              refused = requeued.outcome;
+            }
           } else if (at.getTime() - turn.requeuedAt.getTime() < deps.takeMs) {
             continue;
           }
@@ -859,6 +888,9 @@ export async function endMentionTurns(deps: {
         outcome = queued;
       }
       const ended = await deps.calls.endTurn(turn.turnId, outcome);
+      if (refused !== undefined) {
+        await deps.retries.requesterRefused(turn.turnId, refused);
+      }
       result.ended += 1;
       deps.logger.info("Mention turn ended", {
         ...ids,

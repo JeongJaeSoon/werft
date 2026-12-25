@@ -145,8 +145,11 @@ export const conversationTurnItemSchema = z
      */
     end_reason: z.enum(CONVERSATION_TURN_END_REASON_VALUES).nullable(),
     /**
-     * The engine's own word for an `end_reason`, or `provider_refused` when
-     * the model connection was refused; never a message body.
+     * The engine's own word for an `end_reason`, or the server's for why no
+     * next try was made: `provider_refused` when the model connection was
+     * refused, `requester_not_allowed` when who asked could not use the agent
+     * by then, `requester_unconfirmed` when that could not be told; never a
+     * message body.
      */
     end_detail: z
       .string()

@@ -225,6 +225,7 @@ describe("a mention's conversation turn", () => {
               inputId: crypto.randomUUID(),
               attempt: 1,
             }) as never,
+          requesterRefusal: async () => null,
         },
         now: () => at,
       });
@@ -305,6 +306,7 @@ describe("a mention's conversation turn", () => {
         retries: {
           requestOf: async () =>
             ({ ...mention, inputId: crypto.randomUUID(), attempt: 1 }) as never,
+          requesterRefusal: async () => null,
         },
       });
 

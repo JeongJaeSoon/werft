@@ -92,6 +92,10 @@ export const agentConversationsKo = {
   "agent.conversations.detail.noReason": "남긴 까닭이 없습니다",
   "agent.conversations.detail.providerRefused":
     "모델 연결에 문제가 있어 모델을 부르지 못함",
+  "agent.conversations.detail.requesterNotAllowed":
+    "다시 시도하기 전에 확인했을 때 시킨 사람이 이 에이전트를 쓸 수 없어 답하지 않음",
+  "agent.conversations.detail.requesterUnconfirmed":
+    "다시 시도하기 전에 시킨 사람을 확인하지 못해 답하지 않음",
   "agent.conversations.detail.tools": "읽은 것",
   "agent.conversations.detail.noTools": "읽은 것이 없습니다",
   "agent.conversations.detail.toolsUnknown":
@@ -283,6 +287,10 @@ export const agentConversationsEn: Record<
   "agent.conversations.detail.noReason": "No reason was left",
   "agent.conversations.detail.providerRefused":
     "Could not call the model because of a problem with the model connection",
+  "agent.conversations.detail.requesterNotAllowed":
+    "Not answered: checked before trying again, the person who asked could not use this agent",
+  "agent.conversations.detail.requesterUnconfirmed":
+    "Not answered: the person who asked could not be checked before trying again",
   "agent.conversations.detail.tools": "Read",
   "agent.conversations.detail.noTools": "Nothing was read",
   "agent.conversations.detail.toolsUnknown":
@@ -476,6 +484,10 @@ export const agentConversationsJa: Record<
   "agent.conversations.detail.noReason": "理由は残されていません",
   "agent.conversations.detail.providerRefused":
     "モデル接続に問題があるため、モデルを呼び出せませんでした",
+  "agent.conversations.detail.requesterNotAllowed":
+    "再試行の前に確認したところ、依頼した人がこのエージェントを使えなかったため、返信しませんでした",
+  "agent.conversations.detail.requesterUnconfirmed":
+    "再試行の前に依頼した人を確認できなかったため、返信しませんでした",
   "agent.conversations.detail.tools": "読んだもの",
   "agent.conversations.detail.noTools": "読んだものはありません",
   "agent.conversations.detail.toolsUnknown":

@@ -45,8 +45,8 @@ import {
   inputTexts,
   keepUnansweredInput,
   keptTurnRequest,
+  markTurnEndDetail,
   markTurnGaveUp,
-  markTurnProviderRefused,
   outsideTry,
   placeRefusedTry,
   releaseKeptTurnRequest,
@@ -610,7 +610,11 @@ export function createPostgresMentionTurnRetries(
     },
 
     async providerRefused(turnId) {
-      await markTurnProviderRefused(db, turnId);
+      await markTurnEndDetail(db, turnId, "provider_refused");
+    },
+
+    async requesterRefused(turnId, refusal) {
+      await markTurnEndDetail(db, turnId, refusal);
     },
 
     async unaskedRequestOf(turnId) {

@@ -2,6 +2,7 @@ import type {
   ConversationInputId,
   ConversationTurnId,
 } from "@werft-ai/contracts";
+import type { RequesterRefusal } from "./web-inputs.ts";
 
 /**
  * How many times a mention's turn is tried for the model's own end, the first
@@ -223,4 +224,9 @@ export interface MentionTurnRetryStore {
    * model: the refusal itself is gone once that is put right.
    */
   providerRefused(turnId: ConversationTurnId): Promise<void>;
+  /** Writes on the try's row that none followed it, and why of who asked. */
+  requesterRefused(
+    turnId: ConversationTurnId,
+    refusal: RequesterRefusal,
+  ): Promise<void>;
 }

@@ -154,6 +154,9 @@ function pass(
         providerRefused: async (turnId) => {
           calls.push(`providerRefused ${turnId}`);
         },
+        requesterRefused: async (turnId, refusal) => {
+          calls.push(`requesterRefused ${refusal} ${turnId}`);
+        },
         waitedPast: async (waitMs) => {
           calls.push(`waitedPast ${waitMs}`);
           return options.waited ?? [];
