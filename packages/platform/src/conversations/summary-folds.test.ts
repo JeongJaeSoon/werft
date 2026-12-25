@@ -361,6 +361,25 @@ describe("a summary fold", () => {
       additionalProperties: false,
     });
 
+    // A request that may have failed for its schema: the next has none.
+    const refused = folderOf({
+      answer: (request) =>
+        request.attempt === 1
+          ? {
+              outcome: "provider_error",
+              callId: conversationCallIdSchema.parse(randomUUID()),
+              status: 422,
+              retryable: true,
+              schemaLeftOut: true,
+            }
+          : {
+              outcome: "answered",
+              callId: conversationCallIdSchema.parse(randomUUID()),
+              value: "people talked about the release",
+            },
+    });
+    expect(await refused.folder.fold(subject)).toBe("written");
+
     const unread = folderOf({ answer: malformed });
     expect(await unread.folder.fold(subject)).toBe("failed");
     expect(unread.calls).toHaveLength(2);

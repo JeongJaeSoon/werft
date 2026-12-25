@@ -14,6 +14,7 @@ import {
   CONVERSATION_CALL_TIMEOUT_MS,
   type ConversationCallRequest,
   createConversationCallExecutor,
+  SCHEMA_LEFT_OUT_MS,
   worthAskingAgain,
 } from "./conversation-call-executor.ts";
 import type { ConversationCalls } from "./conversation-calls.ts";
@@ -46,6 +47,7 @@ function harness(options: {
   answer?: () => OutboundResponse | Promise<OutboundResponse>;
   giveUp?: () => GiveUp | Promise<GiveUp>;
   countMalformed?: () => void;
+  now?: () => number;
 }) {
   const counted: string[] = [];
   const issues: Parameters<ConversationCalls["issue"]>[0][] = [];
@@ -84,6 +86,7 @@ function harness(options: {
         : answered(200, messagesAnswer(`<decision>${ANSWER}</decision>`));
     },
     logger: { warn: (message, fields) => logs.push({ message, fields }) },
+    ...(options.now === undefined ? {} : { now: options.now }),
   });
   return { executor, issues, requests, logs, givenUp, counted };
 }
@@ -395,23 +398,55 @@ describe("createConversationCallExecutor", () => {
       );
     });
 
-    test("a model that refuses it is asked again without it, then no more with it; another model still is", async () => {
-      const { executor, requests } = harness({
-        answer: () =>
-          formatsOf(requests).at(-1) === null
-            ? answered(200, messagesAnswer(`<decision>${ANSWER}</decision>`))
-            : answered(400, { error: { message: ANSWER } }),
+    const refusal = (status: number) => () =>
+      answered(status, { type: "error", error: { message: ANSWER } });
+    const refusedUnread = () => {
+      throw new OutboundRefusedError("answered", "Server answered 503", {
+        status: 503,
       });
-      const refused = await executor.run({ ...request, answerSchema });
-      expect(refused).toMatchObject({ status: 400, retryable: true });
-      expect(worthAskingAgain(refused)).toBe(true);
-      for (const _ of [1, 2]) {
-        expect((await executor.run({ ...request, answerSchema })).outcome).toBe(
-          "answered",
-        );
-      }
-      await executor.run({ ...request, answerSchema, model: "claude-other" });
-      expect(formatsOf(requests)).toEqual([format, null, null, format]);
+    };
+    test.each([
+      ["400", refusal(400)],
+      ["404", refusal(404)],
+      ["422", refusal(422)],
+      ["500", refusal(500)],
+      ["501", refusal(501)],
+      ["503, its body unread", refusedUnread],
+      ["200 with an error for its body", refusal(200)],
+    ])(
+      "a model that fails for it (%s) is asked again without it, then not with it for a while; another model still is",
+      async (_name, refuse) => {
+        let at = 1_000;
+        const { executor, requests } = harness({
+          now: () => at,
+          answer: () =>
+            formatsOf(requests).at(-1) === null
+              ? answered(200, messagesAnswer(`<decision>${ANSWER}</decision>`))
+              : refuse(),
+        });
+        const run = (model = request.model) =>
+          executor.run({ ...request, answerSchema, model });
+        const refused = await run();
+        expect(refused).toMatchObject({ retryable: true });
+        expect(worthAskingAgain(refused)).toBe(true);
+        expect((await run()).outcome).toBe("answered");
+        at += SCHEMA_LEFT_OUT_MS - 1;
+        expect((await run()).outcome).toBe("answered");
+        await run("claude-other");
+        expect(formatsOf(requests)).toEqual([format, null, null, format]);
+        // The failure may have been a passing one: the schema is tried again.
+        at += 1;
+        await run();
+        expect(formatsOf(requests).at(-1)).toEqual(format);
+      },
+    );
+
+    test("a limit is not the schema's doing: the next request has it still", async () => {
+      const { executor, requests } = harness({ answer: refusal(429) });
+      const limited = await executor.run({ ...request, answerSchema });
+      expect(worthAskingAgain(limited)).toBe(false);
+      await executor.run({ ...request, answerSchema });
+      expect(formatsOf(requests)).toEqual([format, format]);
     });
 
     test("a request refused without it too was not refused for it: no third try, and the next request has it again", async () => {

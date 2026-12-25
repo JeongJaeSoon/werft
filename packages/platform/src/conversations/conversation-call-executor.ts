@@ -30,6 +30,11 @@ import type { ConversationCallRefusedBy } from "./ports/conversation-call-store.
 // first grant and never waits on a regrant.
 export const CONVERSATION_CALL_TIMEOUT_MS = 25_000;
 
+// How long a model whose request with an answer's schema failed is asked
+// without one. It ends, as the failure may have been a passing one; a model
+// that does refuse the schema costs one failed call each time it does.
+export const SCHEMA_LEFT_OUT_MS = 10 * 60_000;
+
 export type ConversationCallMessage = {
   role: "user" | "assistant";
   content: string;
@@ -100,6 +105,8 @@ export type ConversationCallResult<T> =
       callId: ConversationCallId;
       status: number;
       retryable: boolean;
+      /** Maybe for the answer's schema it named: the next goes without it. */
+      schemaLeftOut?: true;
       /**
        * A 429's, a 529's or a busy 503's `retry-after` in seconds, else its
        * reset, when it gave one; read up to RETRY_AFTER_READ_RANGE_MS.
@@ -134,13 +141,15 @@ export function createConversationCallExecutor(deps: {
   http: OutboundHttp;
   logger: Logger;
   timeoutMs?: number;
+  now?: () => number;
 }) {
   const url = smallCallUrl(deps.egressUrl);
   const timeoutMs = deps.timeoutMs ?? CONVERSATION_CALL_TIMEOUT_MS;
-  // The models, by connection, that refused a request naming an answer's
-  // schema: an older one, or an endpoint that does not know the field. They
-  // are asked without it till this process ends.
-  const noSchema = new Set<string>();
+  const now = deps.now ?? Date.now;
+  // Till when the models, by connection, that failed a request naming an
+  // answer's schema are asked without it: an older one, or an endpoint that
+  // does not know the field, which refuses it with a status of its choosing.
+  const noSchemaTill = new Map<string, number>();
 
   return {
     async run<T>(
@@ -148,8 +157,15 @@ export function createConversationCallExecutor(deps: {
     ): Promise<ConversationCallResult<T>> {
       const modelKey = `${input.connectionId}/${input.model}`;
       const { answerSchema, ...plain } = input;
-      const withSchema = answerSchema !== undefined && !noSchema.has(modelKey);
+      const withSchema =
+        answerSchema !== undefined &&
+        now() >= (noSchemaTill.get(modelKey) ?? 0);
       const body = smallCallBody(withSchema ? input : plain);
+      const leaveSchemaOut = () => {
+        if (!withSchema) return {};
+        noSchemaTill.set(modelKey, now() + SCHEMA_LEFT_OUT_MS);
+        return { schemaLeftOut: true as const };
+      };
       let issued: Awaited<ReturnType<ConversationCalls["issue"]>>;
       try {
         issued = await deps.calls.issue({
@@ -221,6 +237,7 @@ export function createConversationCallExecutor(deps: {
               callId,
               status,
               retryable: true,
+              ...(busy || status === 529 ? {} : leaveSchemaOut()),
               ...(busy ? { busy } : {}),
               ...(retryAfter === null ? {} : { retryAfterMs: retryAfter }),
             });
@@ -234,21 +251,26 @@ export function createConversationCallExecutor(deps: {
       if (response.status < 200 || response.status > 299) {
         const retryAfter =
           response.status === 429 ? waitAskedMs(response.headers) : null;
-        // A bad request may be the schema's doing: worth one more call
-        // without it. Refused without it too, it was not.
-        const schemaRefused = response.status === 400 && withSchema;
-        if (schemaRefused) noSchema.add(modelKey);
-        else if (response.status === 400) noSchema.delete(modelKey);
+        const limited = response.status === 429 || response.status === 529;
+        // Any other failure may be the schema's doing: worth one more call
+        // without it. A request refused without it too was not refused for it.
+        const schema = limited ? {} : leaveSchemaOut();
+        if (!withSchema && !limited && response.status < 500) {
+          noSchemaTill.delete(modelKey);
+        }
         return failed({
           outcome: "provider_error",
           callId,
           status: response.status,
           retryable:
-            schemaRefused || response.status === 429 || response.status >= 500,
+            "schemaLeftOut" in schema || limited || response.status >= 500,
+          ...schema,
           ...(retryAfter === null ? {} : { retryAfterMs: retryAfter }),
         });
       }
       const text = answerText(response.text);
+      // No answer in it: an endpoint can tell an error under a 200 too.
+      if (text === null) leaveSchemaOut();
       let value: T | null = null;
       try {
         value = text === null ? null : input.parse(text);
@@ -284,15 +306,13 @@ export function providerLimited<T>(
 
 /**
  * Whether asking once more, at once, may get an answer that can be read: this
- * one was not in its shape, or the request's schema was refused and the next
- * goes without it.
+ * one was not in its shape, or the request may have failed for its schema and
+ * the next goes without it.
  */
 export function worthAskingAgain<T>(result: ConversationCallResult<T>) {
   return (
     result.outcome === "malformed" ||
-    (result.outcome === "provider_error" &&
-      result.status === 400 &&
-      result.retryable)
+    (result.outcome === "provider_error" && result.schemaLeftOut === true)
   );
 }
 

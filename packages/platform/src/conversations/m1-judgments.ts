@@ -54,8 +54,10 @@ export type ClaimedReplyJudgment = {
   subject: M1Subject;
   /** Held in the buffer with its text: no session's turn took the reply. */
   held?: boolean;
-  /** A person called the agent in the reply's thread, by a mention. */
+  /** A person called the agent in the reply's thread, by a mention before it. */
   called?: boolean;
+  /** The agent's own bot users in the reply's Slack team. */
+  botUserIds?: readonly string[];
   /** As JudgmentBatch's: when the claim's channel marks were done. */
   readAt?: string;
   /**
@@ -648,13 +650,19 @@ function spokenTarget(
   return posts.find((post) => post.ts === record.target) ?? null;
 }
 
-/** A person or a group of people named in a Slack message's text. */
-const NAMES_SOMEONE = /<(?:@|!subteam\^)[A-Z0-9]+(?:\|[^>]*)?>/;
+/** A person or a group of people named in a Slack message's text, by its id. */
+const NAMED = /<(?:@|!subteam\^)([A-Z0-9]+)(?:\|[^>]*)?>/g;
+
+/** Whether a text names someone, and not the agent among them. */
+function namesOnlyOthers(body: string, botUserIds: readonly string[] = []) {
+  const named = [...body.matchAll(NAMED)].map(([, id]) => id ?? "");
+  return named.length > 0 && !named.some((id) => botUserIds.includes(id));
+}
 
 /**
  * The record of a reply whose judgment could not be read. In a thread the
  * agent was called in the reply is spoken to, as silence would lose it: unless
- * it names someone, which a held reply does only for others than the agent.
+ * it names others alone. A held reply can name the agent too, by an edit.
  * Any other reply stays quiet, and one of work going on goes to its work.
  */
 function recordOf(
@@ -670,7 +678,7 @@ function recordOf(
     claimed.called !== true ||
     (grade !== "m1_engaged" && grade !== "m1") ||
     post === undefined ||
-    NAMES_SOMEONE.test(post.body)
+    namesOnlyOthers(post.body, claimed.botUserIds)
   ) {
     return record;
   }

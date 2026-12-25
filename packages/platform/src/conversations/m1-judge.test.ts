@@ -469,13 +469,22 @@ describe("a catch-up", () => {
       callId: callId(),
       retryable: true,
     });
-    const read = judgeWith([
-      malformed(),
-      { outcome: "answered", callId: callId(), value: { summary: "a line" } },
-    ]);
-    const caught = await read.judge.catchUp(subjectOf(post("a", "1.1")));
-    expect(caught.outcome).toBe("caught_up");
-    expect(read.runs.map((run) => run.attempt)).toEqual([1, 2]);
+    const schemaRefused: ConversationCallResult<unknown> = {
+      outcome: "provider_error",
+      callId: callId(),
+      status: 422,
+      retryable: true,
+      schemaLeftOut: true,
+    };
+    for (const first of [malformed(), schemaRefused]) {
+      const read = judgeWith([
+        first,
+        { outcome: "answered", callId: callId(), value: { summary: "a line" } },
+      ]);
+      const caught = await read.judge.catchUp(subjectOf(post("a", "1.1")));
+      expect(caught.outcome).toBe("caught_up");
+      expect(read.runs.map((run) => run.attempt)).toEqual([1, 2]);
+    }
 
     const unread = judgeWith([malformed(), malformed()]);
     expect(await unread.judge.catchUp(subjectOf(post("a", "1.1")))).toEqual({

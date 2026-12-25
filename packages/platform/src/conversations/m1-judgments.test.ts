@@ -1144,13 +1144,26 @@ describe("runReplyJudgments", () => {
       },
     );
 
+    test.each(["<@U0BOT> Fri?", "<@U0BEA> and <@U0BOT|agent>, Fri?"])(
+      "edited to name the agent, alone or with others, is answered (%s)",
+      async (body) => {
+        const { spoken } = await run(
+          unreadClaim({ botUserIds: ["U0BOT"] }, { body }),
+        );
+        expect(spoken).toHaveLength(1);
+      },
+    );
+
     test.each([
       [
         "of a thread no one called the agent in",
         unreadClaim({ called: false }),
       ],
       ["a session's turn took", unreadClaim({ held: false })],
-      ["naming another person", unreadClaim({}, { body: "<@U0BEA> and you?" })],
+      [
+        "naming another person",
+        unreadClaim({ botUserIds: ["U0BOT"] }, { body: "<@U0BEA> and you?" }),
+      ],
       [
         "naming a group",
         unreadClaim({}, { body: "<!subteam^S0OPS|@ops> look" }),
