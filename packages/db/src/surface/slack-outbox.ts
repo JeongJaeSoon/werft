@@ -338,7 +338,7 @@ const addressed = (
   ))
   AND NOT ${ofSilencedTurn(row)}
   AND NOT ${lateOfGone(row)}
-  AND ${lateAnswer(row)} IS NULL
+  AND ${lateAnswer(row, expression(sql`${row}.session_id`))} IS NULL
   AND (${row}.kind <> 'channel_notice' OR ${channelNoticeCurrent(row, noticeVersions)})
   -- Its row has no session: an older image closes one with no link to go with.
   AND (${row}.kind <> 'agent_admin_dm' OR ${agentAdminDmHolds(db, row)})
@@ -2001,7 +2001,10 @@ export function createPostgresSlackOutboxStore(
     async closeUnaddressed() {
       await detachLinks(db);
       return db.transaction(async (tx) => {
-        const late = lateAnswer(outboxRow('"slack_outbox"'));
+        const late = lateAnswer(
+          outboxRow('"slack_outbox"'),
+          expression(sql`"slack_outbox".session_id`),
+        );
         const closed = await tx
           .update(t)
           .set({

@@ -5,7 +5,7 @@ import type { Database } from "../queries.ts";
 import {
   afterTurnResultOf,
   afterTurnResults,
-  expression,
+  type Expression,
 } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { AFTER_TURN_CLOSED_LINK_GRACE } from "./link-posting.ts";
@@ -17,14 +17,15 @@ import { AFTER_TURN_CLOSED_LINK_GRACE } from "./link-posting.ts";
 export const ANSWER_LATE_CODE = "answer_late";
 
 /**
- * The answer outbox row `row` posts, when an engine gave it after its turn more
- * than AFTER_TURN_CLOSED_LINK_GRACE ago: its event's id, else NULL. Counted
- * from the answer, not from what was asked, nor from when the row was written.
+ * The answer outbox row `row`, of `session`, posts, when an engine gave it after
+ * its turn more than AFTER_TURN_CLOSED_LINK_GRACE ago: its event's id, else
+ * NULL. Counted from the answer, not from what was asked, nor from when the row
+ * was written.
  */
-export const lateAnswer = (row: SQL) => sql`(
+export const lateAnswer = (row: SQL, session: Expression) => sql`(
   CASE WHEN ${row}.dedupe_key LIKE 'after_turn:%' THEN (
     SELECT max(e.id) ${afterTurnResults("e", "et")}
-    WHERE ${afterTurnResultOf("e", expression(sql`${row}.session_id`), "0")}
+    WHERE ${afterTurnResultOf("e", session, "0")}
       AND et.sequence = ${row}.sources_turn
       AND e.source_sequence::text = split_part(${row}.dedupe_key, ':', 4)
       AND e.created_at <= now() - ${AFTER_TURN_CLOSED_LINK_GRACE}) END)`;

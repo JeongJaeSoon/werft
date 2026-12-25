@@ -1339,7 +1339,7 @@ export function SessionChat({
                 </Text>
               ) : item.kind === "lateForSlack" ? (
                 <Text variant="meta" className="text-center">
-                  {t("session.chat.lateForSlack")}
+                  {t("session.record.lateForSlack")}
                 </Text>
               ) : item.kind === "reminded" ? (
                 <RemindedLine item={item} when={when(item.at)} />

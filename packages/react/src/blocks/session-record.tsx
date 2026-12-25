@@ -261,7 +261,7 @@ export function SessionRecord({
           icon: Info,
           what:
             item.kind === "lateForSlack"
-              ? t("session.chat.lateForSlack")
+              ? t("session.record.lateForSlack")
               : item.text,
           under: clock(item.at),
           signIn: item.kind === "notice" && item.signIn === true,
