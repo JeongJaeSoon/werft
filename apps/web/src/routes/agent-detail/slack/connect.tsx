@@ -255,7 +255,7 @@ export function SlackConnect({
           onOpenChange={setRevoking}
         />
       </section>
-      {record && !record.uncertain ? (
+      {slack.removable ? (
         <DangerZone
           id={SECTION.danger}
           tabIndex={-1}

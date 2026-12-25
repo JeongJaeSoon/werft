@@ -163,6 +163,8 @@ export function useSlackApp(agentId: string) {
     /** The outcome to read out in a section of the tab, if it is that one's. */
     noticeAt: (site: SlackActionSite) =>
       outcome?.at === site ? outcome.text : "",
+    /** Whether there is an app to disconnect or delete. */
+    removable: record != null && !record.uncertain,
     /** A record in flight cannot be installed or re-checked. */
     pending: record?.state === "creating" || record?.state === "deleting",
     readError: app.error ?? identities.error,

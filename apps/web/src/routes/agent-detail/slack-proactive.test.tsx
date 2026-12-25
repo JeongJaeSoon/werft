@@ -195,7 +195,7 @@ describe("Slack first-suggestion line", () => {
       view: { state: "listening", listening_until: "2026-12-23T12:00:00.000Z" },
       on: true,
       text: HINT,
-      firstDay: /것은 2026\. 12\. 23\. \d\d:\d\d부터입니다\.$/,
+      firstDay: /것은 12월 23일 \d\d:\d\d부터입니다\.$/,
     },
     { name: "off", view: { state: "off" }, on: false, text: HINT },
     {

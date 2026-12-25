@@ -875,11 +875,15 @@ export function SlackChannels({
         {row.home ? <Badge variant="gray">{t("slack.home")}</Badge> : null}
         {pausedAt ? <GuestPause at={pausedAt} name={name} /> : null}
         {row.status === "left" ? (
-          <StatusText status="wait">{t("agentSlack.left")}</StatusText>
+          <StatusText status="wait" className="text-control">
+            {t("agentSlack.left")}
+          </StatusText>
         ) : row.status === "gone" ? (
-          <StatusText status="idle">{t("slack.gone")}</StatusText>
+          <StatusText status="idle" className="text-control">
+            {t("slack.gone")}
+          </StatusText>
         ) : row.emergency_stop ? (
-          <StatusText status="failed">
+          <StatusText status="failed" className="text-control">
             {t("slack.emergencyStop.badge")}
           </StatusText>
         ) : null}

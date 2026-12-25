@@ -3,7 +3,7 @@ import { unwrap } from "@werft-ai/client";
 import { useWerft } from "@werft-ai/react";
 import {
   FieldError,
-  formatTimestamp,
+  formatClockTime,
   SettingRow,
   Skeleton,
   Switch,
@@ -32,7 +32,7 @@ export function SlackFirstDay({ agentId }: { readonly agentId: string }) {
       {data.state === "waiting"
         ? t("slack.proactive.firstDay.waiting")
         : t("slack.proactive.firstDay.listening", {
-            time: formatTimestamp(data.listening_until ?? "", locale),
+            time: formatClockTime(data.listening_until ?? "", locale, true),
           })}
     </p>
   );

@@ -26,7 +26,7 @@ export function SlackAppCheck({
   return (
     <div className="flex min-w-0 flex-col items-start gap-3">
       <div className="flex min-w-0 flex-col gap-1">
-        <span className="flex flex-wrap items-center gap-x-2">
+        <span className="flex flex-wrap items-center gap-x-2 text-control">
           <Text as="span" weight="medium" className="wrap-anywhere">
             {name}
           </Text>

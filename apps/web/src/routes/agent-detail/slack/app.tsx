@@ -437,7 +437,7 @@ export function SlackDangerSection({ slack }: { readonly slack: SlackApp }) {
   const { t } = useI18n();
   const [deleting, setDeleting] = useState(false);
   const [revoking, setRevoking] = useState(false);
-  if (!slack.record || slack.record.uncertain) return null;
+  if (!slack.removable) return null;
   return (
     <>
       <DangerZone

@@ -127,7 +127,7 @@ export default function SlackTab({
     ...(manages ? (["token", "app"] as const) : []),
   ];
   const manageKeys: readonly SectionKey[] =
-    manages && app.data?.slack_app ? ["danger"] : [];
+    manages && slack.removable ? ["danger"] : [];
   const item = (key: SectionKey) => ({
     id: SECTION[key],
     label: t(SECTION_LABEL[key]),
