@@ -238,6 +238,7 @@ describe("감사 기록의 표", () => {
       receipt({
         actor: { ...nobody, principal_kind: "user", principal_id: id },
       }),
+      receipt({ actor: nobody, routine: { id: null, name: null } }),
     ]);
     await waitFor(() =>
       expect(lines(grid).map((cells) => cells[1])).toEqual([
@@ -250,6 +251,7 @@ describe("감사 기록의 표", () => {
         auditLogKo["auditLog.actor.apiKey"].replace("{id}", id.slice(0, 8)),
         "알 수 없음",
         "알 수 없음",
+        "루틴",
       ]),
     );
   });
@@ -351,8 +353,17 @@ describe("감사 기록의 상세", () => {
         target: { kind: "api_key", id: crypto.randomUUID(), name: null },
         key_revocation: { name: "배포 점검", reason: "저장소에 올라감" },
       }),
+      // For who may not list that person's keys.
+      receipt({
+        action: "revoke_api_key",
+        target: { kind: "api_key", id: null, name: null },
+        key_revocation: { name: null, reason: "저장소에 올라감" },
+      }),
     ]);
-    expect(lines(grid)[0]?.[3]).toBe("배포 점검");
+    expect(lines(grid).map((cells) => cells[3])).toEqual([
+      "배포 점검",
+      auditLogKo["auditLog.target.api_key"],
+    ]);
     expect(facts(beside())["키를 폐기한 까닭"]).toBe("저장소에 올라감");
   });
 
