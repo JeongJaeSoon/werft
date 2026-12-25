@@ -348,11 +348,6 @@ integration("external sign-in first-entry rules", () => {
     expect(
       await signIn("sub-dana", "dana@example.com", { jitRole: "member" }),
     ).toMatchObject({ outcome: "signed_in", via: "jit", workspaceId });
-    // The way in that made the account is its person's own.
-    const dana = await userByEmail("dana@example.com");
-    expect(await methodsOf(dana?.id as string)).toMatchObject([
-      { confirmed: true },
-    ]);
     expect(await signIn("sub-nobody", "nobody@example.com")).toEqual({
       outcome: "rejected",
     });

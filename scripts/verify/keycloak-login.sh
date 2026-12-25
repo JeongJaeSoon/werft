@@ -207,7 +207,9 @@ on_console /
 expect_me "200 bo@acme.example"
 row=$(sql "select u.password_hash is not null, (select count(*) from login_methods l where l.user_id = u.id and l.kind = 'oidc'), (select count(*) from receipts r where r.operation = 'link_login_method' and r.result->>'via' = 'verified_email' and r.actor->>'actor_user_id' = u.id::text) from users u where u.id = '$bo_id'")
 [ "$row" = "t|1|1" ] || fail "bo after the sign-in (password kept|oidc methods|receipts): ${row:-none}"
-echo "  bo: password kept, 1 Keycloak method, 1 receipt"
+confirmed=$(sql "select confirmed from login_methods where user_id = '$bo_id' and kind = 'oidc'")
+[ "$confirmed" = f ] || fail "bo's Keycloak method, joined by address, has confirmed = ${confirmed:-null}"
+echo "  bo: password kept, 1 Keycloak method for signing in only, 1 receipt"
 # The second sign-in takes the link, not the address.
 werft_logout
 sign_in_with_keycloak

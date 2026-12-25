@@ -10,7 +10,7 @@
 - `kc-add` 설정 > 조직 설정 > 로그인의 "로그인 서비스 추가"에 이름과 issuer를 넣으면 서버가 discovery를 읽고 상세 화면으로 간다. 화면의 redirect URI는 `<CONSOLE_ORIGIN>/auth/callback/<공급자 id>`다.
 - `kc-test` client ID와 secret을 넣고 "테스트 로그인"을 누르면 브라우저가 Keycloak의 폼으로 갔다가 `iss`·`code`와 함께 돌아와 "테스트가 통과했습니다."와 받은 계정(sub·이메일·`email_verified`)을 보인다. 계정은 bo다.
 - `kc-enable` "켜기" 뒤 `GET /v1/auth/login-methods`에 그 공급자가 나온다. 가입 규칙은 허용 도메인 `acme.example`, "member로 가입"이다.
-- `kc-auto-link` owner가 `bo@acme.example`을 초대하고 bo가 비밀번호로 가입한 뒤, bo가 버튼으로 들어오면 Keycloak이 검증한 같은 주소라 그 계정에 자동으로 연결된다(`me`가 bo, 비밀번호는 남고 Keycloak 수단 1개, `via: verified_email`인 `link_login_method` receipt 1개). 두 번째 로그인은 연결로 들어오고 수단과 receipt가 늘지 않는다.
+- `kc-auto-link` owner가 `bo@acme.example`을 초대하고 bo가 비밀번호로 가입한 뒤, bo가 버튼으로 들어오면 Keycloak이 검증한 같은 주소라 그 계정에 자동으로 연결된다(`me`가 bo, 비밀번호는 남고 Keycloak 수단 1개, `via: verified_email`인 `link_login_method` receipt 1개). 이 수단은 `confirmed`가 `false`라 로그인에만 쓴다. 두 번째 로그인은 연결로 들어오고 수단과 receipt가 늘지 않는다.
 - `kc-first-signup` 계정이 없는 ana가 버튼으로 들어오면 비밀번호 없는 `member` 계정이 생긴다.
 - `kc-owner-transfer` owner가 ana를 admin으로 올리고 비밀번호로 프라이머리 오너를 넘긴다. 비밀번호가 없는 ana는 [다시 로그인하고 넘기기]로 되돌린다. Keycloak에 bo로 로그인하고 돌아오면 "다른 계정으로 다시 로그인했습니다"로 거절되고 ana가 그대로 프라이머리 오너다. Keycloak의 ana 세션이 살아 있어도 비밀번호를 다시 묻고, 그 뒤에 owner에게 넘어간다. `transfer_primary_owner` receipt는 2개다.
 - `kc-unverified-refused` Keycloak이 주소를 검증하지 않은 uma는 거절되고("이 계정으로 로그인하지 못했습니다") 계정이 생기지 않는다.

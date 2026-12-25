@@ -204,7 +204,8 @@ export const loginMethods = pgTable(
     /**
      * False when it was connected without its person confirming it with a way
      * to sign in they had: it signs them in, and proves nothing else of them.
-     * Null on a row of a release that did not say; `confirmsPerson` reads it.
+     * Null when a connection wrote no answer: a password, the account's first
+     * way in, or a row of an older release. `confirmsPerson` reads it.
      */
     confirmed: boolean(),
     /** Set when the person unlinked it; the row stays. */

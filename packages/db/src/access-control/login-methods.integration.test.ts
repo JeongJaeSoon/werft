@@ -285,7 +285,6 @@ integration("a person's ways to sign in", () => {
         subject: "sub-bob",
         // The provider vouched for no address: none is recorded.
         emailAtLink: null,
-        confirmed: true,
       });
       expect((await inviteRow(inviteId))?.acceptedAt).not.toBeNull();
       expect(await liveSessionsOf(method?.id ?? "")).toBe(1);
