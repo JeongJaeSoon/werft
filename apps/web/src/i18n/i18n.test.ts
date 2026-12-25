@@ -796,6 +796,14 @@ describe("i18n", () => {
     }
   });
 
+  test("English sentences are set apart by a space", () => {
+    expect(
+      Object.values(catalogs.en).filter((text) =>
+        /[a-z)}]\.[A-Z][a-z]* /.test(text),
+      ),
+    ).toEqual([]);
+  });
+
   test("MCP refusals keep the http exception and every url_invalid cause in every locale", () => {
     const expected = {
       ko: {
