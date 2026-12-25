@@ -1,10 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import { slackNoticeVersionSchema } from "@werft-ai/contracts";
-import type { SurfaceOutboxEntry } from "@werft-ai/platform";
+import { type SurfaceOutboxEntry, textLanguage } from "@werft-ai/platform";
 import {
   enqueueSlackChannelNotices,
-  SLACK_CHANNEL_NOTICE_LINES,
   slackChannelNoticeDedupeKey,
+  slackChannelNoticeLine,
   slackChannelNoticeText,
 } from "./slack-channel-notice.ts";
 import {
@@ -26,14 +26,24 @@ const TARGET = {
 describe("channel notice", () => {
   test("one Korean line, then one Japanese line, that notifies no one", () => {
     const text = slackChannelNoticeText();
-    expect(text.split("\n")).toEqual([...SLACK_CHANNEL_NOTICE_LINES]);
-    expect(SLACK_CHANNEL_NOTICE_LINES[0]).toMatch(/[가-힣]/);
-    expect(SLACK_CHANNEL_NOTICE_LINES[1]).toMatch(/[ぁ-んァ-ン]/);
+    expect(text.split("\n")).toEqual([
+      slackChannelNoticeLine("ko"),
+      slackChannelNoticeLine("ja"),
+    ]);
     const sent = slackOutboxText({ text });
-    for (const words of [text, sent]) {
+    for (const words of [text, sent, slackChannelNoticeLine("en")]) {
       expect(words).not.toMatch(/@(channel|here|everyone)|<!/);
     }
   });
+
+  test.each(["ko", "en", "ja"] as const)(
+    "under an introduction in %s, one line in it",
+    (locale) => {
+      const line = slackChannelNoticeLine(locale);
+      expect(line).not.toContain("\n");
+      expect(textLanguage(line)).toBe(locale);
+    },
+  );
 
   test("enqueues one row per channel found, keyed by agent, team, channel and version", async () => {
     const rows: SurfaceOutboxEntry[] = [];

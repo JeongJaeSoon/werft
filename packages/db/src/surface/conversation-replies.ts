@@ -1,4 +1,8 @@
-import type { ConversationTurnId, UserLocale } from "@werft-ai/contracts";
+import type {
+  ConversationTurnId,
+  SlackEmojiAsk,
+  UserLocale,
+} from "@werft-ai/contracts";
 import type {
   ConversationProposalStore,
   ConversationReplyEffect,
@@ -7,7 +11,7 @@ import type {
   StoredSourceSet,
   SurfaceOutboxWriter,
 } from "@werft-ai/platform";
-import { sql } from "drizzle-orm";
+import { type SQL, sql } from "drizzle-orm";
 import { dmTopicLinkedSince } from "../access-control/index.ts";
 import {
   answerChannelsRead,
@@ -24,6 +28,10 @@ import {
 /** One turn's answer row: the same turn twice enqueues once. */
 export const conversationReplyDedupeKey = (turnId: ConversationTurnId) =>
   `conversation_reply:${turnId}`;
+
+/** The same key of a turn id in SQL. */
+export const replyKeyOf = (turnId: SQL) =>
+  sql`('conversation_reply:' || ${turnId})`;
 
 /**
  * The effect of a conversation turn's "reply" decision: its answer as an outbox
@@ -54,9 +62,11 @@ export function createPostgresConversationReplies(
         thread_ts: string | null;
         slack_app_id: string | null;
         requester_name: string | null;
+        requested_with: SlackEmojiAsk | null;
         locale: UserLocale | null;
         awaits_mirror: boolean;
         muted: boolean;
+        stopped: boolean;
       }>(
         await db.execute(sql`
           SELECT t.workspace_id, t.agent_id, t.state, t.decision,
@@ -70,9 +80,17 @@ export function createPostgresConversationReplies(
               WHERE i.id = t.slack_installation_id
                 AND sa.agent_id = t.agent_id), web.slack_app_id) AS slack_app_id,
             u.display_name AS requester_name,
+            (SELECT x.ask FROM conversation_engagements e
+              JOIN slack_emoji_asks x ON x.agent_id = e.agent_id
+                AND x.team_id = e.team_id AND x.channel_id = e.channel_id
+                AND x.ts = e.ts
+              WHERE e.conversation_turn_id = t.id AND e.kind = 'mention'
+              LIMIT 1) AS requested_with,
             ${turnNoticeLocale(sql`t`, sql`u.locale`)} AS locale,
             ${replyAwaitsMirror(sql`t`)} AS awaits_mirror,
-            tp.muted_at IS NOT NULL AS muted
+            tp.muted_at IS NOT NULL AS muted,
+            -- An emergency stop gave up what the turn decided to say.
+            t.given_up_at IS NOT NULL AS stopped
           FROM conversation_turns t
           JOIN conversation_topics tp ON tp.id = t.topic_id
           -- A web turn holds no install: its answer goes where the topic's
@@ -102,6 +120,7 @@ export function createPostgresConversationReplies(
             ON t.requester_kind = 'user' AND u.id::text = t.requester_id
           WHERE t.id = ${turnId}::uuid AND t.origin = 'm2'`),
       );
+      if (turn?.stopped) return "none";
       // A proposal is said with its [Start], under the thread's rule.
       if (turn?.state === "decided" && turn.decision === "propose_task") {
         const effect = await proposals.propose(turnId);
@@ -147,6 +166,9 @@ export function createPostgresConversationReplies(
           text: turn.answer_text,
           ...(turn.locale === null ? {} : { locale: turn.locale }),
           ...(name ? { requested_by: name } : {}),
+          ...(turn.requested_with === null
+            ? {}
+            : { requested_with: turn.requested_with }),
           ...(channelsRead === undefined
             ? {}
             : { channels_read: channelsRead }),

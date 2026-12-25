@@ -170,7 +170,7 @@
 | `attempts` | `sessions` | Kiel |
 | `audit_export_backfills` | `sessions` | Kiel. 감사 표마다 한 줄. 내보내기를 시작하기 전의 줄에 표시를 올리는 훑기가 어디까지 왔는지와 끝났는지(`sessions/audit-exports.ts`). 줄은 함수 `audit_export_start`가 만든다 |
 | `audit_export_bundles` | `sessions` | Kiel. 버킷에 올린 감사 줄 묶음 하나(키, version, sha256, 줄 수, 첫·끝 시각). 함수 `audit_export_confirm`만 쓰고 고치지 않는다. 앱 role은 읽기만 한다 |
-| `audit_export_marks` | `sessions` | Kiel. 아직 버킷에 올리지 않은 감사 줄의 표시(표, 줄 id, 판 번호). 내보내기가 시작된 뒤 다섯 감사 표(`receipts`, `authz_decisions`, `tool_call_audits`, `egress_denials`, `egress_accesses`)의 trigger가 그 줄을 쓰는 transaction에서 올리고, 함수 `audit_export_confirm`이 묶음 줄과 함께 내린다. 앱 role은 읽고 더하기만 하고, 고치거나 지우지 못한다 |
+| `audit_export_marks` | `sessions` | Kiel. 아직 버킷에 올리지 않은 감사 줄의 표시(표, 줄 id, 판 번호). 내보내기가 시작된 뒤 일곱 감사 표(`receipts`, `authz_decisions`, `tool_call_audits`, `egress_denials`, `egress_accesses`, `launch_plans`, `inbound_events`)의 trigger가 그 줄을 쓰는 transaction에서 올리고, 함수 `audit_export_confirm`이 묶음 줄과 함께 내린다. 앱 role은 읽고 더하기만 하고, 고치거나 지우지 못한다 |
 | `audit_export_start` | `sessions` | Kiel. 설치에 한 줄. 내보내기를 처음 켠 때. 이 줄이 없으면 trigger가 아무것도 쓰지 않는다. 함수 `audit_export_start`만 쓰고, 꺼도 지우지 않는다. 앱 role은 읽기만 한다 |
 | `audit_export_status` | `sessions` | Kiel. 설치에 한 줄. 내보내기의 마지막 pass가 어떻게 끝났는지(상태와 그 상태가 시작된 때, 마지막으로 올린 때). reconciler가 쓰고 화면의 상태 줄이 읽는다(`sessions/audit-export-status.ts`). 묶음을 확인하는 데 쓰는 값은 여기가 아니라 앱 role이 볼 수 없는 schema `werft_private`의 `audit_export_key`에 있고, migrate 단계만 쓴다(`sessions/audit-export-key.ts`) |
 | `checkpoint_file_changes` | `sessions` | Kiel |
@@ -215,6 +215,7 @@
 | `session_event_archives` | `sessions` | Kiel |
 | `session_forks` | `sessions` | Kiel |
 | `session_outcomes` | `sessions` | Kiel |
+| `session_progress_notes` | `sessions` | Kiel. 세션마다 한 행. 에이전트가 진행 글에 쓴 말(할 일, 지금, 바꾼 것, 알아낸 것, 막힌 것)의 마지막 것 |
 | `session_repository_attachments` | `sessions` | Kiel |
 | `session_repository_commands` | `sessions` | Kiel |
 | `session_repository_pins` | `sessions` | Kiel |
@@ -249,16 +250,20 @@
 | `slack_channel_kind_checks` | `surface` | Wache. 매일 채널 종류 확인이 채널마다 마지막으로 본 시각. 가장 오래 안 본 채널부터 돌게 한다 |
 | `slack_channel_lifecycle` | `surface` | Wache. Slack 채널 연결의 상태 |
 | `slack_channel_member_cache` | `surface` | Wache |
+| `session_unread_files` | `surface` | Wache. 세션의 글에 붙은 파일 가운데 작업이 읽지 못한 것. 파일의 Slack id와 까닭만 두고, 이름은 글의 행(`slack_post_authors.files`)에서 읽는다. 나중에 읽으면 지운다 |
 | `slack_config_tokens` | `surface` | Wache |
+| `slack_emoji_asks` | `surface` | Wache. 사람이 글에 붙인 이모지로 부탁한 일. 글과 이모지마다 한 행이라 여러 사람이 붙이거나 이벤트가 여러 번 와도 일은 하나다. 글 본문은 두지 않는다 |
 | `slack_inbound_events` | `surface` | Wache |
 | `slack_install_states` | `surface` | Wache |
 | `slack_installations` | `surface` | Wache |
+| `slack_finish_tells` | `surface` | Wache. 부탁한 글에 🔔를 붙여 끝나면 알려 달라고 한 사람. 글의 자리와 Slack id만 둔다. DM을 보낼 줄을 만들었거나, 알릴 결과 없이 끝났거나, 세션이 스레드를 떠났으면 지운다 |
 | `slack_member_notices` | `surface` | Wache. 워크스페이스의 기본 Slack 앱이 구성원에게 보내는 알림 DM. 일 × 알림 종류 × 사람마다 하나이고, 같은 일을 두 번 알리지 않게 지우지 않는다. 글에 넣을 이름은 끝나면 비운다 |
 | `slack_outbox` | `surface` | Wache |
 | `slack_outbox_rate_blocks` | `surface` | Wache |
 | `slack_people_kinds` | `surface` | Wache. 설치의 Slack 사람마다 종류(member, guest, external)와 들은 때. id와 종류만 둔다. 설치를 폐기하면 지우고, 연결된 계정의 guest 줄만 남긴다 |
 | `slack_people_reads` | `surface` | Wache. 설치의 사람 목록을 끝까지 읽은 읽기가 시작된 때 |
-| `slack_post_authors` | `surface` | Wache. Werft가 읽은 Slack 글마다 글쓴이의 종류와 id. 이름과 본문은 두지 않는다. 글을 읽을 때 근거와 같은 트랜잭션에서 쓰고, 글을 가리키는 것이 없으면 지운다 |
+| `slack_post_authors` | `surface` | Wache. Werft가 읽은 Slack 글마다 글쓴이의 종류와 id. 사람 이름과 본문은 두지 않는다. 턴의 입력이 된 글이면 붙어 있던 파일의 Slack id와 파일 이름도 둔다(`files`). 글을 읽을 때 근거와 같은 트랜잭션에서 쓰고, 글을 가리키는 것이 없으면 지운다 |
+| `slack_request_marks` | `surface` | Wache. 부탁한 글에 붙인 상태 이모지 하나. 지금 보이는 것과 Slack에 남아 있을 수 있는 것(`placed`)을 둔다. 일이 끝나 더 바뀌지 않으면 `settled_at`을 적고 다시 보지 않는다. 세션이 스레드를 떠나면 그것도 다시 보아 이모지를 뗀다 |
 | `slack_settings` | `surface` | Wache |
 | `slack_thread_bot_turns` | `surface` | Wache |
 | `slack_uninstall_purges` | `surface` | Wache. 앱을 지운 설치의 Slack 유래 내용 삭제 예약이자 무엇을 언제 지웠는지의 기록. 지우지 않는다 |

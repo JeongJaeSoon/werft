@@ -61,7 +61,7 @@ describe("a channel chosen in the console", () => {
 
   const turns = () =>
     createPostgresChannelIntroductionTurns(db, {
-      noticeText: "notice",
+      noticeText: () => "notice",
       openForMs: async () => 60_000,
       greetingText: (name) => `Hi, I'm ${name}`,
     });
@@ -457,7 +457,7 @@ describe("a channel chosen in the console", () => {
       (due) => due.installationId === w.installationId,
     );
     if (intro === undefined) throw new Error("not due");
-    expect(await turns().greetAtomic(intro)).toBe("greeted");
+    expect(await turns().greetAtomic(intro, "en")).toBe("greeted");
     expect(await w.welcomeDue()).toBe(0);
     expect(await w.posts("channel_introduction")).toBe(1);
     expect(await w.posts("welcome")).toBe(0);
@@ -477,7 +477,7 @@ describe("a channel chosen in the console", () => {
     );
     expect(intro?.quiet).toBe(true);
     if (intro === undefined) throw new Error("not due");
-    expect(await turns().greetAtomic(intro)).toBe("greeted");
+    expect(await turns().greetAtomic(intro, "en")).toBe("greeted");
     expect(await w.posts("channel_introduction")).toBe(1);
     expect(await w.posts("welcome")).toBe(0);
     expect(await w.welcomeDue()).toBe(0);

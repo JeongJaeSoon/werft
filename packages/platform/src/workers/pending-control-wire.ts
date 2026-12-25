@@ -4,6 +4,7 @@ import {
   type PendingControlResponse,
   type PostSessionAnswerRequest,
   type RepositoryAttachOrder,
+  type TurnFile,
   type WorkerCapabilities,
 } from "@werft-ai/contracts";
 import type {
@@ -91,6 +92,8 @@ export function pendingControlResponseOf(
   result: Extract<PendingControlResult, { outcome: "ok" }>,
   request: PendingControlRequest,
   attachments: RepositoryAttachOrder[] | undefined,
+  /** The session's files so far, for the answers to a question. */
+  files: readonly TurnFile[] = [],
 ): PendingControlResponse {
   return {
     ...(attachments === undefined ? {} : { attachments }),
@@ -105,6 +108,11 @@ export function pendingControlResponseOf(
       request.capabilities?.answer_surface !== true
         ? {}
         : { answer_surface: item.answerSurface }),
+      ...(files.length === 0 ||
+      item.answer.kind !== "question" ||
+      request.capabilities?.answer_surface !== true
+        ? {}
+        : { files: [...files] }),
     })),
     ...(result.cancelled === undefined || result.cancelled.length === 0
       ? {}

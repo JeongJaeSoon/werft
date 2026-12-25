@@ -27,7 +27,11 @@ import { sqlLiterals } from "../sql-literals.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { actionableOfTurn } from "./pending-status.ts";
 import type { Expression, SessionAlias } from "./session-fragments.ts";
-import { columnAsJoined, type SessionRowName } from "./session-projections.ts";
+import {
+  columnAsJoined,
+  endedByPerson,
+  type SessionRowName,
+} from "./session-projections.ts";
 
 // What a session's turns, events, requests and launches say about its work,
 // as SQL another domain puts in its own statement: one statement, one
@@ -37,7 +41,7 @@ import { columnAsJoined, type SessionRowName } from "./session-projections.ts";
 /** The alias of the outer statement's turns row whose wait a fragment reads. */
 export type WaitingTurnAlias = '"turns"' | "ot";
 /** The alias of the outer statement's turns row a later turn passed. */
-export type PassedTurnAlias = "t";
+export type PassedTurnAlias = "t" | "et";
 /** The alias of the outer statement's after-turn result row. */
 export type AfterTurnResultAlias = "e";
 
@@ -558,6 +562,35 @@ export async function turnRequester(
   return row;
 }
 
+const UNASKED_KINDS: readonly (string | null)[] = [
+  "agent",
+  "routine",
+  "slack_bot",
+];
+
+/** Whether a turn whose requester is of this kind is one no person asked for. */
+export const nobodyAsked = (requesterKind: string | null) =>
+  UNASKED_KINDS.includes(requesterKind);
+
+/**
+ * Whether no person asked for turn `sequence` of `sessionId`. A turn that
+ * carries another on, as one a wait woke does, is whoever's that one was.
+ */
+export async function turnUnasked(
+  tx: Database,
+  turn: { sessionId: string; sequence: number },
+): Promise<boolean> {
+  const [row] = rowsOf<{ kind: string | null }>(
+    await tx.execute(sql`
+      SELECT coalesce(t.requester_auth #>> '{root,requester_kind}',
+        t.requester_kind) AS kind
+      FROM turns t
+      WHERE t.session_id = ${turn.sessionId}::uuid
+        AND t.sequence = ${turn.sequence}`),
+  );
+  return row !== undefined && nobodyAsked(row.kind);
+}
+
 /**
  * Who asked the turn outer outbox row `row` speaks of (its `session_id` and
  * `sources_turn`), if a person did: a query the caller puts in parentheses.
@@ -676,17 +709,17 @@ export const sessionIsTask = (session: SessionAlias) =>
   sql`${session}.task_closing IS NOT NULL`;
 
 /**
- * How a closed `session` ended, as a mark: :cancelled, :undecided for one
- * the system abandoned for want of a recovery decision (only that close
- * keeps the workspace, close-control.ts, and the mark stays on the row
- * whatever archival moves), :abandoned, or none.
+ * How a closed `session` ended, as a mark: :cancelled, also for one a person
+ * ended before its last turn was done, :abandoned for one the system closed
+ * for want of a recovery decision, or none.
  */
 export const closedReasonMark = (session: SessionAlias) =>
-  sql`CASE ${session}.task_closed_reason
-    WHEN 'cancelled' THEN ':cancelled'
-    WHEN 'abandoned' THEN CASE
-      WHEN ${session}.workspace_retained_until IS NOT NULL
-      THEN ':undecided' ELSE ':abandoned' END ELSE '' END`;
+  sql`CASE WHEN ${session}.task_closed_reason = 'cancelled'
+      OR (${session}.task_closed_reason IS NULL AND ${endedByPerson(session)}
+        AND (SELECT lt.status FROM turns lt WHERE lt.session_id = ${session}.id
+          ORDER BY lt.sequence DESC LIMIT 1) IS DISTINCT FROM 'completed')
+      THEN ':cancelled'
+    WHEN ${session}.task_closed_reason = 'abandoned' THEN ':abandoned' ELSE '' END`;
 
 /**
  * What the completed turns `turnRowIds` said, in order: their assistant

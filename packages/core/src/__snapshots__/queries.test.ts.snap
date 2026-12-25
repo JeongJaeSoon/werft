@@ -267,6 +267,7 @@ exports[`query keys 1`] = `
   ],
   "sessionLaunchRecords": [Function],
   "sessionOutcomes": [Function],
+  "sessionRestarts": [Function],
   "sessionShare": [
     {
       "actor": "user:u-1",
@@ -1133,6 +1134,32 @@ exports[`query options and the request each query makes 1`] = `
         "id-1",
       ],
       "refetchInterval": 5000,
+      "retry": false,
+    },
+  },
+  "sessionRestartsQuery": {
+    "calls": [
+      [
+        "/v1/sessions/{id}/restarts",
+        {
+          "params": {
+            "path": {
+              "id": "id-1",
+            },
+          },
+        },
+      ],
+    ],
+    "options": {
+      "queryKey": [
+        {
+          "actor": "user:u-1",
+          "workspace": "w-1",
+        },
+        "sessions",
+        "id-1",
+        "restarts",
+      ],
       "retry": false,
     },
   },

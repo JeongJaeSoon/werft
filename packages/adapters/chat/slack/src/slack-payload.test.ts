@@ -473,7 +473,10 @@ describe("Slack payload fixtures: cards", () => {
         ),
       ),
       greeting: Object.fromEntries(
-        LOCALES.map((locale) => [locale, slackGreetingText("Deploy", locale)]),
+        LOCALES.map((locale) => [
+          locale,
+          slackGreetingText("Deploy", locale, false),
+        ]),
       ),
     });
   });
@@ -511,7 +514,7 @@ describe("Slack payload fixtures: cards", () => {
             `${locale}-greeting`,
             slackChannelIntroductionMessage({
               locale,
-              text: slackGreetingText("Deploy", locale),
+              text: slackGreetingText("Deploy", locale, false),
               items: [],
               publish,
             }),
@@ -531,6 +534,7 @@ describe("Slack payload fixtures: cards", () => {
             agentId: SESSION,
             agentName: "Deploy",
             agentSummary: "Watches deploys and picks up the work around them.",
+            emoji: false,
             teamName: "Platform",
             appId: SESSION,
             installationId: SESSION,
@@ -923,6 +927,7 @@ describe("Slack payload fixtures: replies, instructions, notices", () => {
         installationId: "installation-1",
         homeBindingId: "BINDING-1",
         channelId: "C0OPS",
+        emoji: false,
       }),
     });
   });
@@ -1170,6 +1175,7 @@ describe("Slack payload fixtures: what the drain sends", () => {
             installationId: "installation-1",
             homeBindingId: "binding-1",
             channelId: "C0OPS",
+            emoji: false,
           }).body,
         }),
         [],

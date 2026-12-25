@@ -50,6 +50,7 @@ export function fakeConversationTools(): FakeConversationTools {
         });
         return tools.decide(decision);
       },
+      waitTool: async () => ({ outcome: "none_set" }),
     }),
     {
       answer: (tool: ReadToolName): ReadAnswer => ({

@@ -28,6 +28,10 @@ import {
   TASK_INTERPRETATION_TEXT_MAX,
 } from "@werft-ai/contracts";
 import {
+  CONVERSATION_WAIT_TOOL,
+  conversationWaitToolArgsSchema,
+} from "@werft-ai/contracts/conversation-waits";
+import {
   conversationRepositoryReadSchema,
   REPOSITORY_PATH_CHARS,
 } from "@werft-ai/contracts/repository-reads";
@@ -37,6 +41,11 @@ import type {
   ConversationRepositoryReadToolName,
   ConversationTurnSource,
 } from "./turn-source.ts";
+import {
+  WAIT_TOOL_DESCRIPTION,
+  WAIT_TOOL_INPUT_SCHEMA,
+  waitToolAnswer,
+} from "./wait-tool.ts";
 
 /** What each read tool tells the model it is for. */
 export const READ_TOOL_DESCRIPTIONS: Record<ConversationReadTool, string> = {
@@ -47,7 +56,7 @@ export const READ_TOOL_DESCRIPTIONS: Record<ConversationReadTool, string> = {
   read_turns:
     "Lists this conversation's recent ended turns: when, what was decided and why, and the answer given. Only this thread's in a channel another organization shares or is invited to.",
   list_open_tasks:
-    "Lists this conversation's tasks that have not ended: their id, name, status and start.",
+    "Lists this conversation's tasks that have not ended: their id, name, status and start, and, when given, the `link` people open it by and how its `pull_request` stands. When one already does what this message is about, propose and start nothing new: reply in one or two sentences that it is under way, or how far it got, with its `link`, and leave out its id and whatever people were already told, such as the cause. A `pull_request` of none means it opened none: if it changed anything, say that nobody outside the task can see or use the change yet, never that it is fixed.",
   read_task_progress:
     "Reads the task of this topic's own thread, ended or not: its status and its last steps (what it said, the tools it called, how its turns ended). Only that thread's task; null when it has none. It reads only: it changes nothing in the task and sends it nothing.",
 };
@@ -112,6 +121,10 @@ const CHANNEL_READ_REFUSALS: Partial<Record<string, string>> = {
 
 const ENDS_TURN =
   "It is this turn's one decision: call one decision tool once, then end the turn.";
+/** The most a proposal's card says: what is suggested and why. */
+export const PROPOSAL_BODY_MAX = 300;
+const WITHIN_REACH =
+  "The goal and the end must be ones a task can reach, as your instructions say of a task.";
 /** What each decision tool tells the model it is for. */
 export const DECISION_TOOL_DESCRIPTIONS: Record<
   ConversationTurnDecision,
@@ -119,11 +132,11 @@ export const DECISION_TOOL_DESCRIPTIONS: Record<
 > = {
   reply: `Answers the person in this conversation with \`body\`, and says why in \`reason\`. ${ENDS_TURN}`,
   route_to_task: `Hands this message to one of the conversation's open tasks, by the \`task_id\` list_open_tasks gives, and says why. ${ENDS_TURN}`,
-  spawn_task: `Starts a new task for this conversation: its \`goal\`, what \`done_when\` it is finished, and, when it is not the agent's usual one, the \`repository\` it works in: its \`id\` as list_repositories gives it, or its owner/name without that tool. The person's message goes with it as they wrote it. Write no answer: the server tells the thread whether the task started. Says why in \`reason\`. ${ENDS_TURN}`,
+  spawn_task: `Starts a new task for this conversation: its \`goal\`, what \`done_when\` it is finished, and, when it is not the agent's usual one, the \`repository\` it works in: its \`id\` as list_repositories gives it, or its owner/name without that tool. Start it also when you do not know whether it can reach what the person asks for: it finds out. It ends with its answer in its thread. The person's message goes with it as they wrote it. Write no answer: the server tells the thread whether the task started. Says why in \`reason\`. ${ENDS_TURN}`,
   no_reply: `Stays quiet: nothing is said, and \`reason\` says why. ${ENDS_TURN}`,
-  propose_routine: `Drafts the routine the person asked for: a task the agent does again on a schedule. Use it only when they asked for something to happen at set times. \`name\` is a short title, \`instructions\` what each run does, written so a run with no one watching can do it, \`schedule\` when it runs (\`kind\` is once, daily, weekdays, weekly, monthly or every_hours; \`time\` is HH:MM on the 24-hour clock; once and every_hours take \`date\` YYYY-MM-DD, weekly takes \`days\` 0 for Sunday to 6, monthly takes \`day\`, every_hours takes \`hours\`, at least 1), \`time_zone\` the IANA name (such as Asia/Seoul) their times are in, and \`run_token_max\` only when they named a most tokens each run may use. Never guess the time zone: if the thread does not say it, reply to ask instead. Give \`sources\` only when they asked you to look around or keep an eye on places and propose what is worth doing, not to do a set task: the places each run reads, \`code\`, \`issues\` (pull requests too) or \`ci\` with a \`repository\` by its owner/name, \`past_tasks\` for your own past work, \`connector\` with a workspace MCP \`server\` by its name. Such a routine only reads and proposes in the channel, and its \`instructions\` say what is worth proposing. If they did not say which places, reply to ask. \`body\` is what the thread is told above the draft. It starts nothing: the routine runs only once someone presses Start on the draft. Refused with bad_schedule, the zone is not known or the schedule never runs from now: reply to ask the person again. Says why in \`reason\`. ${ENDS_TURN}`,
-  propose_task: `Proposes a task nobody asked for, in this thread. Read first, then propose once: the thread, the channel summary, earlier turns and open tasks. \`body\` is what the thread is told: what you suggest and why, in one or two sentences, said politely to a person who may start it (in Korean, 합니다체). \`goal\` and \`done_when\` draft the task, which alone gets them: instructions, how it ends and what it will not do go there, never in \`body\`. \`changes\` is whether the task would change files, GitHub or another service, false when it only reads and answers: the post adds a line saying which, and that it goes on in this thread, so say neither in \`body\`. When it is not the agent's usual one, \`repository\` is where it would work: its \`id\` as list_repositories gives it, never a guess. \`grounds\` says what you read that the task rests on, and \`plan\` the steps it would take. Slack shows the post as plain text, so write each one's heading as a line of its own words in the thread's language, and use no **, ## or code fence. Both are posted below \`body\`, in the same one message of at most ${CONVERSATION_PROPOSAL_TEXT_MAX} characters, and only when this turn read something: with nothing read, the proposal is posted alone, with no plan. It starts nothing: the task starts only if a person presses Start on the proposal. \`evidence\` lists the \`ts\` of the messages it rests on, as read_thread gave them. The server posts nothing when this thread already has an open proposal or open work. Says why in \`reason\`. ${ENDS_TURN}`,
-  introduce: `Introduces you, once, in the channel a person just brought you into. \`body\` is what the channel is told, in its own language and fitted to what it is about, and \`proposals\` are 1 to ${CHANNEL_INTRODUCTION_PROPOSALS_MAX} tasks you could take on there, each with a short \`title\` line the channel sees, its \`goal\` and \`done_when\`, and, when it is not the agent's usual one, the \`repository\` it would work in. Offer only what fits your role, your instructions and the tools you have; when nothing does, call no_reply instead. Slack shows the post as plain text: use no **, ## or code fence. It starts nothing: a task starts only if a person starts it. Says why in \`reason\`. ${ENDS_TURN}`,
+  propose_routine: `Drafts the routine the person asked for: a task the agent does again on a schedule. Use it only when they asked for something to happen at set times. \`name\` is a short title, \`instructions\` what each run does, written so a run with no one watching can do it, \`schedule\` when it runs (\`kind\` is once, daily, weekdays, weekly, monthly or every_hours; \`time\` is HH:MM on the 24-hour clock; once and every_hours take \`date\` YYYY-MM-DD, weekly takes \`days\` 0 for Sunday to 6, monthly takes \`day\`, every_hours takes \`hours\`, at least 1), \`time_zone\` the IANA name (such as Asia/Seoul) their times are in, only when the thread says it, and \`run_token_max\` only when they named a most tokens each run may use. Do not guess the time zone or ask for it first: left out, it is the one of the person's own profile, and the draft shows it. Give \`sources\` only when they asked you to look around or keep an eye on places and propose what is worth doing, not to do a set task: the places each run reads, \`code\`, \`issues\` (pull requests too) or \`ci\` with a \`repository\` by its owner/name, or without one when the thread does not say which, \`past_tasks\` for your own past work, \`connector\` with a workspace MCP \`server\` by its name. Such a routine only reads and proposes in the channel, never in this thread, and its \`instructions\` say what is worth proposing: leave \`sources\` out when they want the result told to them here. Do not ask which repository first: with only one to use, the server takes it and the draft shows it. If they did not say what to look at at all, reply to ask. \`body\` is what the thread is told above the draft. It starts nothing: the routine runs only once someone presses Start on the draft. Says why in \`reason\`. ${ENDS_TURN}`,
+  propose_task: `Proposes a task nobody asked for, in this thread. Read first, then propose once: the thread, the channel summary, earlier turns and open tasks. \`body\` is what the thread is told: what you suggest and why, in one or two sentences on one line, at most ${PROPOSAL_BODY_MAX} characters, said politely and formally to a person who may start it, in the language the thread is in, as plain text with no **, ## or code fence. \`goal\` and \`done_when\` draft the task, which alone gets them: instructions, how it ends and what it will not do go there, never in \`body\`. ${WITHIN_REACH} \`changes\` is whether the task would change files, GitHub or another service, false when it only reads and answers: the post adds a line saying which, and that it goes on in this thread, so say neither in \`body\`. When it is not the agent's usual one, \`repository\` is where it would work: its \`id\` as list_repositories gives it, never a guess. \`grounds\` says what you read that the task rests on, and \`plan\` the steps it would take: both go to the task after its \`goal\`, and only when this turn read something; none of it is posted, so repeat none of it in \`body\`. It starts nothing: the task starts only if a person presses Start on the proposal. \`evidence\` lists the \`ts\` of the messages it rests on, as read_thread gave them. The server posts nothing when this thread already has an open proposal or open work. Says why in \`reason\`. ${ENDS_TURN}`,
+  introduce: `Introduces you, once, in the channel a person just brought you into. \`body\` is what the channel is told, by your own name, in the language this turn asks for and fitted to what the channel is about, and \`proposals\` are 1 to ${CHANNEL_INTRODUCTION_PROPOSALS_MAX} tasks you could take on there, each with a short \`title\` and its \`goal\`, which the channel sees too, in the same language, \`done_when\` it is finished, and, when it is not the agent's usual one, the \`repository\` it would work in. ${WITHIN_REACH} Offer only what fits your role, your instructions and the tools you have; when nothing does, call no_reply instead. Slack shows the post as plain text: use no **, ## or code fence. It starts nothing: a task starts only if a person starts it. Says why in \`reason\`. ${ENDS_TURN}`,
   report_channel: `Reports what you read of the channel this turn was given. \`findings\` are up to ${CHANNEL_REPORT_FINDINGS_MAX} things that may be worth a task, each with \`text\`, a sentence or two in your own words that copies no part of a post, and \`posts\`, the \`ts\` of the 1 to ${CHANNEL_REPORT_POSTS_MAX} posts it rests on, as read_channel gave them. When there is none, call no_reply instead. Says why in \`reason\`. ${ENDS_TURN}`,
 };
 
@@ -133,6 +146,8 @@ const REFUSAL_FIXES: Partial<
 > = {
   unknown_repository:
     " `repository` names no repository this agent may use, or more than one. Call list_repositories for its id, or without that tool give its owner/name, or leave `repository` out, and call again. For one of a routine's `sources`, reply to ask which repository.",
+  bad_schedule:
+    " The time zone is not known, or was left out and the person's profile gives none, or the schedule never runs from now. Reply to ask the person for what is missing.",
   unknown_server:
     " `server` names no workspace MCP server this agent has on. Reply to say so and ask which one, or call again without that place.",
   look_around_not_here:
@@ -143,16 +158,30 @@ const REFUSAL_FIXES: Partial<
 
 /**
  * What propose_task takes past its decision: the runtime folds them into the
- * decision's body, so the control host is sent the decision as every release
+ * task's goal, so the control host is sent the decision as every release
  * knows it.
  */
 export const PROPOSAL_FOLDED_FIELDS = ["grounds", "plan"] as const;
 
+const PROPOSAL_SENTENCES_MAX = 2;
+// Where a sentence ends: never the dot inside a name or a number or after a
+// short form, nor an ellipsis, nor the end of words quoted within a sentence.
+const SENTENCE_END =
+  /(?:(?<!\.|\b(?:e\.g|i\.e|vs|cf|No|Inc|Ltd|Corp|Co|Mr|Ms|Dr))\.(?!\.)|[!?])["'”’)\]]*(?=\s|$)|[。！？]+(?![」』])/g;
+
+/** Whether a card's words go past what it may say, by length or by shape. */
+const tooMuchToSay = (body: string) =>
+  body.length > PROPOSAL_BODY_MAX ||
+  body.includes("\n") ||
+  (body.match(SENTENCE_END)?.length ?? 0) > PROPOSAL_SENTENCES_MAX;
+
 /**
- * A proposal's one post: its body, then its grounds and plan, a blank line
- * apart; those two only when the turn read something, so that no plan is
- * posted on nothing read. The rest of an input not of the decision's shape
- * is left for its parse to name the field at fault.
+ * A proposal as it is sent: its body alone on the card, its grounds and plan
+ * after its goal, where only the task gets them; those two only when the turn
+ * read something, so that no plan is handed on that rests on nothing read. A
+ * body too long for the card is not cut but refused, so the model says it
+ * shorter. The rest of an input not of the decision's shape is left for its
+ * parse to name the field at fault.
  */
 function foldProposal(
   input: Record<string, unknown>,
@@ -160,7 +189,7 @@ function foldProposal(
 ):
   | { decision: Record<string, unknown> }
   | { notText: string }
-  | { tooLong: number } {
+  | { notSent: string } {
   const { grounds, plan, ...decision } = input;
   const said = [grounds, plan];
   for (const [index, part] of said.entries()) {
@@ -168,18 +197,25 @@ function foldProposal(
       return { notText: PROPOSAL_FOLDED_FIELDS[index] ?? "input" };
     }
   }
-  const body = decision.body;
-  if (!read || typeof body !== "string" || body.trim() === "") {
+  const { body, goal } = decision;
+  if (typeof body === "string" && tooMuchToSay(body.trim())) {
+    return {
+      notSent: `Not sent: \`body\` is all the thread is shown, and it must say what you suggest and why in one or two sentences on one line, of at most ${PROPOSAL_BODY_MAX} characters. Move the rest to \`grounds\`, \`plan\` or \`goal\` and call propose_task again.`,
+    };
+  }
+  if (!read || typeof goal !== "string" || goal.trim() === "") {
     return { decision };
   }
-  const post = [body, ...said]
+  const handed = [goal, ...said]
     .filter((part): part is string => typeof part === "string")
     .map((part) => part.trim())
     .filter((part) => part !== "")
     .join("\n\n");
-  return post.length > CONVERSATION_PROPOSAL_TEXT_MAX
-    ? { tooLong: post.length }
-    : { decision: { ...decision, body: post } };
+  return handed.length > TASK_INTERPRETATION_TEXT_MAX
+    ? {
+        notSent: `Not sent: goal, grounds and plan come to ${handed.length} characters together, past the ${TASK_INTERPRETATION_TEXT_MAX} a task is given. Shorten grounds and plan and call propose_task again.`,
+      }
+    : { decision: { ...decision, goal: handed } };
 }
 
 const text = (maxLength: number) => ({
@@ -220,15 +256,15 @@ export const DECISION_INPUT_SCHEMAS: Record<
   no_reply: takes({}),
   propose_task: takes(
     {
-      body: text(CONVERSATION_PROPOSAL_TEXT_MAX),
+      body: text(PROPOSAL_BODY_MAX),
       goal: text(TASK_INTERPRETATION_TEXT_MAX),
       done_when: text(TASK_INTERPRETATION_TEXT_MAX),
       changes: { type: "boolean" },
     },
     {
       repository: text(128),
-      grounds: text(CONVERSATION_PROPOSAL_TEXT_MAX),
-      plan: text(CONVERSATION_PROPOSAL_TEXT_MAX),
+      grounds: text(TASK_INTERPRETATION_TEXT_MAX),
+      plan: text(TASK_INTERPRETATION_TEXT_MAX),
       evidence: {
         type: "array",
         items: { type: "string", pattern: SLACK_TS_PATTERN.source },
@@ -270,9 +306,9 @@ export const DECISION_INPUT_SCHEMAS: Record<
         required: ["kind", "time"],
         additionalProperties: false,
       },
-      time_zone: text(128),
     },
     {
+      time_zone: text(128),
       run_token_max: { type: "integer", minimum: 1 },
       sources: {
         type: "array",
@@ -415,6 +451,18 @@ export const CHANNEL_READ_INPUT_SCHEMAS: Record<
 type HeldTurn = Pick<ConversationRuntimeTurn, "turn_id" | "lease_id">;
 type Answer = { text: string; isError: boolean };
 
+/** A call the contract does not take: the fields at fault, never what was in them. */
+const invalidCall = (
+  tool: string,
+  paths: readonly (readonly PropertyKey[])[],
+): Answer => {
+  const fields = paths.map((path) => path.join(".")).filter((at) => at !== "");
+  return {
+    text: `Not a valid ${tool} call (${[...new Set(fields)].join(", ") || "input"}); call it again with what it takes.`,
+    isError: true,
+  };
+};
+
 // How often a turn is asked to say in its own words what a search found.
 const COPY_REWRITES = 2;
 
@@ -461,7 +509,7 @@ export class ConversationTools {
   constructor(
     private readonly source: Pick<
       ConversationTurnSource,
-      "readTool" | "decisionTool"
+      "readTool" | "decisionTool" | "waitTool"
     >,
   ) {}
 
@@ -501,14 +549,15 @@ export class ConversationTools {
 
   /**
    * The tool server a session started on `key` gives its engine: the read
-   * tools, the repository and channel read tools it was started with, then its
-   * decision tools.
+   * tools, the repository and channel read tools it was started with, the wait
+   * tool where it `waits`, then its decision tools.
    */
   server(
     key: string,
     decisions: readonly ConversationTurnDecision[],
     repositoryReads: readonly ConversationRepositoryReadToolName[] = [],
     channelReads: readonly ChannelReadTool[] = [],
+    waits = false,
   ): LocalToolServer {
     const reads: LocalTool[] = CONVERSATION_READ_TOOL_VALUES.map((tool) => ({
       name: tool,
@@ -552,10 +601,20 @@ export class ConversationTools {
       inputSchema: DECISION_INPUT_SCHEMAS[tool],
       call: (signal, input) => this.decideFor(key, tool, input, signal),
     }));
+    const waiting: LocalTool[] = waits
+      ? [
+          {
+            name: CONVERSATION_WAIT_TOOL,
+            description: WAIT_TOOL_DESCRIPTION,
+            inputSchema: WAIT_TOOL_INPUT_SCHEMA,
+            call: (signal, input) => this.wait(key, input, signal),
+          },
+        ]
+      : [];
     return {
       name: CONVERSATION_TOOL_SERVER,
-      binding: `${CONVERSATION_TOOL_SERVER}-tools-7:${decisions.join(",")};${repositoryReads.join(",")};${channelReads.join(",")}`,
-      tools: [...reads, ...repositories, ...channels, ...decides],
+      binding: `${CONVERSATION_TOOL_SERVER}-tools-8:${decisions.join(",")};${repositoryReads.join(",")};${channelReads.join(",")};${waits ? CONVERSATION_WAIT_TOOL : ""}`,
+      tools: [...reads, ...repositories, ...channels, ...waiting, ...decides],
     };
   }
 
@@ -600,20 +659,53 @@ export class ConversationTools {
   ): Promise<Answer> {
     const parsed = schema.safeParse({ tool, args: input });
     if (!parsed.success) {
-      // The fields at fault, never what was in them.
-      const fields = [
-        ...new Set(
-          parsed.error.issues
-            .map((issue) => issue.path.slice(1).join("."))
-            .filter((field) => field !== ""),
+      return Promise.resolve(
+        invalidCall(
+          tool,
+          parsed.error.issues.map((issue) => issue.path.slice(1)),
         ),
-      ].join(", ");
-      return Promise.resolve({
-        text: `Not a valid ${tool} call (${fields || "input"}); call it again with what it takes.`,
-        isError: true,
-      });
+      );
     }
     return this.read(key, { tool, args: parsed.data.args }, signal);
+  }
+
+  private async wait(
+    key: string,
+    input: Record<string, unknown>,
+    signal: AbortSignal,
+  ): Promise<Answer> {
+    const turn = this.held.get(key);
+    if (turn === undefined) {
+      return { text: "No turn is running in this session.", isError: true };
+    }
+    const parsed = conversationWaitToolArgsSchema.safeParse(input);
+    if (!parsed.success) {
+      return invalidCall(
+        CONVERSATION_WAIT_TOOL,
+        parsed.error.issues.map((issue) => issue.path),
+      );
+    }
+    const args = parsed.data;
+    const told = this.told.get(key);
+    // The note outlives the turn that was let search, and people see it.
+    if (
+      args.action === "wait" &&
+      told !== undefined &&
+      copiesMessage(args.note, told.found, told.said)
+    ) {
+      return {
+        text: `Not waiting: \`note\` copies ${COPIED_TEXT_RUN} characters or more in a row of a post search_channels found. Write it in your own words and call ${CONVERSATION_WAIT_TOOL} again.`,
+        isError: true,
+      };
+    }
+    try {
+      return waitToolAnswer(await this.source.waitTool(turn, args, signal));
+    } catch {
+      return {
+        text: `The call did not arrive, so it may not be waiting; call ${CONVERSATION_WAIT_TOOL} again.`,
+        isError: true,
+      };
+    }
   }
 
   private async ask(
@@ -680,27 +772,16 @@ export class ConversationTools {
       tool === "propose_task"
         ? foldProposal(input, this.readFor.has(turn.turn_id))
         : { decision: input };
-    // The fields at fault, never what was in them.
-    const invalid = (fields: string): Answer => ({
-      text: `Not a valid ${tool} call (${fields || "input"}); call it again with what it takes.`,
-      isError: true,
-    });
-    if ("notText" in sent) return invalid(sent.notText);
-    if ("tooLong" in sent) {
-      return {
-        text: `Not sent: body, grounds and plan come to ${sent.tooLong} characters together, past the ${CONVERSATION_PROPOSAL_TEXT_MAX} of one post. Shorten grounds and plan and call propose_task again.`,
-        isError: true,
-      };
-    }
+    if ("notText" in sent) return invalidCall(tool, [[sent.notText]]);
+    if ("notSent" in sent) return { text: sent.notSent, isError: true };
     const parsed = conversationDecisionSchema.safeParse({
       ...sent.decision,
       tool,
     });
     if (!parsed.success) {
-      return invalid(
-        [
-          ...new Set(parsed.error.issues.map((issue) => issue.path.join("."))),
-        ].join(", "),
+      return invalidCall(
+        tool,
+        parsed.error.issues.map((issue) => issue.path),
       );
     }
     let decision = parsed.data;

@@ -39,6 +39,7 @@ import {
   type M1Waiting,
   runReplyJudgments,
 } from "./m1-judgments.ts";
+import type { OpenQuestion } from "./open-question.ts";
 import type { ChannelSummaryWriteResult } from "./ports/channel-summary-store.ts";
 
 const quietLogger = { warn: () => {}, info: () => {} };
@@ -102,6 +103,7 @@ const judgeOf = (
     subjects,
     rejudged,
     caughtUpSubjects,
+    namingBots: async () => null,
     judge: async (subject, options) => {
       subjects.push(subject);
       rejudged.push(options.rejudge === true);
@@ -171,8 +173,14 @@ function batchStore(writes: M1BatchWrite[] = [], lineWrites: LineWrite[] = []) {
   const kept: (readonly string[])[] = [];
   const store: Pick<
     M1JudgmentStore,
-    "recordBatch" | "writeSummaryLine" | "waiting" | "waited" | "dropCaughtUp"
+    | "recordBatch"
+    | "writeSummaryLine"
+    | "answerStarted"
+    | "waiting"
+    | "waited"
+    | "dropCaughtUp"
   > = {
+    answerStarted: async () => {},
     waiting: async () => {},
     waited: async () => true,
     dropCaughtUp: async (_batch, posts, options) => {
@@ -643,6 +651,105 @@ describe("the summary line", () => {
   });
 });
 
+describe("a batch's posts that name other agents or bots alone", () => {
+  // Judges the rest quiet, telling apart the posts that start with the name.
+  const judgeTelling = () => ({
+    ...judgeOf(async (subject) => judgedQuiet(subject)),
+    namingBots: async (subject: M1Subject) => {
+      const posts = subject.posts.filter((post) => post.body.startsWith("<@"));
+      return posts.length === 0
+        ? null
+        : {
+            posts,
+            record: recordOf(
+              { ...subject, posts },
+              {
+                outcome: "not_called",
+                decision: "quiet",
+                reason: "addressed_to_other_agent",
+              },
+            ),
+          };
+    },
+  });
+  const named = (batch: JudgmentBatch, at: number) => {
+    const input = batch.inputs[at];
+    if (input === undefined) throw new Error("no such post");
+    input.body = "<@U0NEXT> look";
+    return input;
+  };
+
+  test("are recorded apart, the rest kept, and the rest judged without them", async () => {
+    const batch = batchOf("1.1", "1.2", "1.3");
+    const second = named(batch, 1);
+    const judge = judgeTelling();
+    const { recorded, kept, store } = batchStore();
+    const result = await createM1BatchJudge({ judge, store }).judge(batch);
+    expect(
+      recorded.map(({ record, judged }) => [
+        record.verdict.reason,
+        record.refs,
+        judged.length,
+      ]),
+    ).toEqual([
+      ["addressed_to_other_agent", ["1.2"], 1],
+      ["human_conversation", ["1.1", "1.3"], 2],
+    ]);
+    expect(recorded[0]?.judged).toEqual([second.inputId]);
+    expect(kept[0]).toEqual(
+      batch.inputs.filter((post) => post !== second).map((p) => p.inputId),
+    );
+    expect(judge.subjects.map((s) => s.posts.map((p) => p.ts))).toEqual([
+      ["1.1", "1.3"],
+    ]);
+    expect(result).toEqual({ modelCalled: true, left: [] });
+  });
+
+  test("being all of it, the judge is not asked", async () => {
+    const batch = batchOf("1.1", "1.2");
+    named(batch, 0);
+    named(batch, 1);
+    const judge = judgeTelling();
+    const { recorded, store } = batchStore();
+    const result = await createM1BatchJudge({ judge, store }).judge(batch);
+    expect(judge.subjects).toEqual([]);
+    expect(recorded.map(({ record }) => record.refs)).toEqual([["1.1", "1.2"]]);
+    expect(result).toEqual({ modelCalled: false, left: [] });
+  });
+
+  test.each([
+    ["no longer naming them alone is judged with the rest", "anyone?", 1],
+    ["still naming them alone is left to them", "<@U0NEXT> look here", 2],
+  ])(
+    "one edited before its record is written is read again: %s",
+    async (_name, body, records) => {
+      const batch = batchOf("1.1", "1.2");
+      const first = named(batch, 0);
+      const judge = judgeTelling();
+      const { recorded, store } = batchStore([
+        {
+          outcome: "voided",
+          reason: "voided_by_edit",
+          remaining: [
+            { inputId: first.inputId, ts: "1.1", body, editMark: "m1" },
+          ],
+          readAt: "t1",
+        },
+      ]);
+      await createM1BatchJudge({ judge, store }).judge(batch);
+      expect(
+        recorded.filter(
+          ({ record }) => record.verdict.reason === "addressed_to_other_agent",
+        ),
+      ).toHaveLength(records);
+      expect(recorded.at(-1)?.readAt).toBe("t1");
+      expect(judge.subjects.map((s) => s.posts.map((p) => p.body))).toEqual([
+        records === 1 ? [body, "post 1.2"] : ["post 1.2"],
+      ]);
+    },
+  );
+});
+
 describe("createM1BatchJudge when posts change during judgment", () => {
   test("one of three deleted while judged: judged once more on the two left, then no more", async () => {
     const batch = batchOf("1.1", "1.2", "1.3");
@@ -847,8 +954,16 @@ describe("runReplyJudgments", () => {
     }[] = [];
     const store: Pick<
       M1JudgmentStore,
-      "claimReplies" | "finishReply" | "heldWorkClosed" | "waiting" | "waited"
+      | "claimReplies"
+      | "finishReply"
+      | "heldWorkClosed"
+      | "answerStarted"
+      | "keepUnread"
+      | "waiting"
+      | "waited"
     > = {
+      answerStarted: async () => {},
+      keepUnread: async () => {},
       waiting: async () => {},
       waited: async () => true,
       claimReplies: async () => claims.splice(0, 1),
@@ -865,7 +980,7 @@ describe("runReplyJudgments", () => {
     const inputId = conversationInputIdSchema.parse(randomUUID());
     return {
       id: conversationJudgmentIdSchema.parse(randomUUID()),
-      freshTill: new Date("2026-12-07T00:02:00Z"),
+      freshTill: new Date(Date.now() + 120_000),
       subject: {
         grade: "m1_engaged",
         workspaceId: randomUUID(),
@@ -1046,8 +1161,9 @@ describe("runReplyJudgments", () => {
     expect(judge.rejudged).toEqual([false, true]);
     expect(judge.subjects[1]?.posts[0]?.body).toBe("new text");
     expect(finished.map((write) => write.options)).toEqual([
-      { read: { body: "thanks all", editMark: null } },
+      { letGo: true, read: { body: "thanks all", editMark: null } },
       {
+        letGo: true,
         read: { body: "new text", editMark: "m1" },
         readAt: "t1",
         final: true,
@@ -1306,6 +1422,109 @@ describe("runReplyJudgments", () => {
       expect(JSON.stringify(warned)).not.toContain("thanks all");
     });
   });
+
+  describe("a reply whose writer the agent asked back", () => {
+    /** The judge's word on it: an answer, or not, once it has read the question. */
+    const run = async (
+      isAnswer: boolean,
+      options: {
+        openTo?: () => Promise<OpenQuestion | null>;
+        answered?: () => Promise<void>;
+        writes?: M1ReplyWrite[];
+      } = {},
+    ) => {
+      const plain = claimOf();
+      const claim = {
+        ...plain,
+        held: true,
+        replier: "U1",
+        subject: {
+          ...plain.subject,
+          topicId: conversationTopicIdSchema.parse(randomUUID()),
+        },
+      };
+      const did: string[] = [];
+      const warned: unknown[] = [];
+      const asked: ClaimedReplyJudgment[] = [];
+      const { store } = replyStore([claim], options.writes);
+      await runReplyJudgments({
+        store: {
+          ...store,
+          answerStarted: async () => void did.push("started"),
+        },
+        judge: judgeOf(async (subject, given) => {
+          const question = (await given?.questionTo?.()) ?? null;
+          return {
+            record: {
+              ...recordOf(subject, {
+                outcome: "judged",
+                decision: "speak",
+                reason: "needs_agent",
+              }),
+              target: "1.1",
+              ...(isAnswer && question !== null ? { answers: question } : {}),
+            },
+            left: [],
+            modelCalled: true,
+          };
+        }),
+        speaker: { speak: async () => void did.push("own turn") },
+        questions: {
+          openTo: async (reply) => {
+            asked.push(reply);
+            return options.openTo === undefined
+              ? {
+                  text: "Which?",
+                  answered:
+                    options.answered ??
+                    (async () => void did.push("their call")),
+                }
+              : options.openTo();
+          },
+        },
+        logger: { warn: (message, fields) => warned.push({ message, fields }) },
+        deadline: Number.POSITIVE_INFINITY,
+      });
+      return { claim, did, warned, asked };
+    };
+
+    test("one that answers is its writer's call of the agent, and no turn of the agent's own", async () => {
+      const { claim, did, asked } = await run(true);
+      expect(asked).toEqual([claim]);
+      expect(did).toEqual(["their call", "started"]);
+    });
+
+    test("one that does not is answered as any other", async () => {
+      expect((await run(false)).did).toEqual(["own turn", "started"]);
+    });
+
+    test("with nothing asked, or what was asked not read, it is answered as any other", async () => {
+      const none = await run(true, { openTo: async () => null });
+      expect(none.did).toEqual(["own turn", "started"]);
+      const unread = await run(true, {
+        openTo: async () => {
+          throw new Error("boom");
+        },
+      });
+      expect(unread.did).toEqual(["own turn", "started"]);
+      expect(unread.warned).toHaveLength(1);
+    });
+
+    test("one not handed on is left due for a later pass, with no turn in its place", async () => {
+      const { did, warned } = await run(true, {
+        answered: async () => {
+          throw new Error("boom");
+        },
+      });
+      expect(did).toEqual([]);
+      expect(warned).toHaveLength(1);
+      expect(JSON.stringify(warned)).not.toContain("thanks all");
+    });
+
+    test("one whose gate closed at its write calls nothing", async () => {
+      expect((await run(true, { writes: ["dropped"] })).did).toEqual([]);
+    });
+  });
 });
 
 describe("createM1JudgmentRunner", () => {
@@ -1372,6 +1591,8 @@ describe("createM1JudgmentRunner", () => {
       }),
       claimReplies,
       heldWorkClosed: async () => false,
+      resumeAnswers: async () => ({}),
+      answerStarted: async () => {},
       finishReply: async () => "written",
     } as unknown as M1JudgmentStore;
     const batches: JudgmentBatchStore = {
@@ -1629,6 +1850,44 @@ describe("createM1JudgmentRunner", () => {
     expect(most).toBe(1);
     expect(replies.judged).toBe(2);
     expect(batchRun.judged).toBe(1);
+  });
+
+  test("a notice has the runner look at once, with no pass on and by an idle place of one that is; one notice brings every thread waiting then", async () => {
+    const threads: ClaimedReplyJudgment[][] = [];
+    const { store, batches } = storesOf(threads, []);
+    const { promise: held, resolve: release } = Promise.withResolvers<void>();
+    const judge = judgeOf(async (subject) => {
+      if (subject.channelId === "C1") await held;
+      return judgedQuiet(subject);
+    });
+    let notice = Promise.withResolvers<void>();
+    const runner = createM1JudgmentRunner({
+      batches,
+      store,
+      judge,
+      logger: quietLogger,
+      recheckMs: 500,
+      wakeup: {
+        wait: (signal) => {
+          notice = Promise.withResolvers<void>();
+          signal.addEventListener("abort", () => notice.resolve());
+          return notice.promise;
+        },
+      },
+    }).start(60_000);
+    const judgedIn = () => judge.subjects.map((subject) => subject.channelId);
+
+    threads.push([replyIn("C1")]);
+    notice.resolve();
+    await Bun.sleep(20);
+    expect(judgedIn()).toEqual(["C1"]);
+
+    threads.push([replyIn("C2")], [replyIn("C3")]);
+    notice.resolve();
+    await Bun.sleep(20);
+    expect(judgedIn()).toEqual(["C1", "C2", "C3"]);
+    release();
+    await runner.stop();
   });
 
   test("a reply that comes while one place judges is taken by an idle place at its next look, not after that judgment", async () => {

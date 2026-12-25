@@ -34,6 +34,7 @@ import type {
   AcceptSessionTask,
   SessionInputOrigin,
   ToldChannels,
+  WokenBy,
 } from "./ports/session-unit-of-work.ts";
 import { forkNotCopied } from "./session-forks.ts";
 import {
@@ -166,6 +167,7 @@ export function sessionStart(
         origin?: SessionInputOrigin;
         /** As `AcceptSessionInput.readBefore`. */
         readBefore?: unknown;
+        wokenBy?: WokenBy;
         traceContext?: string;
         task?: AcceptSessionTask;
         /** As `appendMessage`'s: channels already asked about as it came. */
@@ -416,6 +418,7 @@ export function sessionStart(
         ...(input.readBefore === undefined
           ? {}
           : { readBefore: input.readBefore }),
+        ...(input.wokenBy && { wokenBy: input.wokenBy }),
         ...(input.traceContext === undefined
           ? {}
           : { traceContext: input.traceContext }),

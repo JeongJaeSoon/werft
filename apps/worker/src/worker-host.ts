@@ -99,6 +99,7 @@ import {
   transcriptReportOf,
   unknownOutcome,
   unsavedTerminal,
+  unsentTerminal,
   type WorkerHostOptions,
   type WorkerRunSummary,
   waitEnd,
@@ -485,6 +486,7 @@ export class WorkerHost {
       },
       onExpired: () => this.approvals.endExpiredWait(this.engine),
       onSessionAllow: (allow) => this.approvals.holdSessionAllow(allow),
+      filesOf: async (files) => this.options.turnFiles?.take(this.scope, files),
       ...(claim.runtime_config.classifier_approval === true
         ? { policyDigest: permissionPolicyDigest(claim.runtime_config) }
         : {}),
@@ -1419,6 +1421,11 @@ export class WorkerHost {
       const checking = this.checkInput(run, turn);
       checking.catch(() => {});
       unwatch = await this.armQuota(run, turn);
+      const files = await Promise.race([
+        this.options.turnFiles?.take(this.scope, input.files),
+        turn.settled.then(() => undefined),
+        this.abandoned.then(() => undefined),
+      ]);
       const unsaid = unsaidOf(this.startup.earlierDropped, this.turnDropped);
       // A turn without memory is told nothing of its files, their names
       // included: the lines wait for one that may read them.
@@ -1433,6 +1440,7 @@ export class WorkerHost {
           ? undefined
           : this.options.memory?.folderNotice(),
         agentsMdPreface(input.preface),
+        files,
       ].filter((line) => line !== undefined);
       await this.deliver(
         run,
@@ -1591,24 +1599,9 @@ export class WorkerHost {
    * it would had the engine answered at once, and the session keeps going.
    */
   private endUnsent(turn: Turn): boolean {
-    if (turn.sent || turn.closed || !turn.fresh) return false;
-    if (turn.timedOut) {
-      this.settleTurn({
-        status: "failed",
-        reason: TURN_TIMEOUT_BEFORE_INPUT_REASON,
-        result: null,
-        usage: null,
-      });
-      return true;
-    }
-    if (!turn.interrupting) return false;
-    this.settleTurn({
-      status: "interrupted",
-      reason: TURN_INTERRUPTED_BEFORE_INPUT_REASON,
-      result: null,
-      usage: null,
-    });
-    return true;
+    const end = unsentTerminal(turn);
+    if (end !== undefined) this.settleTurn(end);
+    return end !== undefined;
   }
 
   private async deliver(

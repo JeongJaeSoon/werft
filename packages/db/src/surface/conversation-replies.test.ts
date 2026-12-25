@@ -209,6 +209,30 @@ describe("a conversation turn's reply decision", () => {
     });
   });
 
+  test("is marked unasked when the agent speaks first, and not when a person asked", async () => {
+    for (const [kind, unasked] of [
+      ["user", undefined],
+      ["agent", true],
+    ] as const) {
+      const turnId = await turnOf({ threadTs: nextTs() });
+      await client.query(
+        "UPDATE conversation_turns SET requester_kind = $2 WHERE id = $1",
+        [turnId, kind],
+      );
+      expect(await replies().post(turnId)).toBe("enqueued");
+      const [row] = await rowsOfTurn(turnId);
+      expect([kind, (row?.body as { unasked?: true }).unasked]).toEqual([
+        kind,
+        unasked,
+      ]);
+      // Not left for a later test's claim.
+      await client.query(
+        "DELETE FROM slack_outbox WHERE conversation_turn_id = $1",
+        [turnId],
+      );
+    }
+  });
+
   test("carries the channels its turn read, from the turn's record and not the answer's words", async () => {
     const turnId = await turnOf({
       threadTs: nextTs(),

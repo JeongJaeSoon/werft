@@ -159,8 +159,8 @@ export type WorkerBinding = {
   // The session row's platform prompt as stored. Null, or absent, for a
   // revision 0 session.
   platformPrompt?: PlatformPrompt | null;
-  // The agent instructions the session follows now (`sessionAgentsMd`), read
-  // at every claim. Null, or absent, when there are none.
+  // The agent's name and instructions the session follows now
+  // (`sessionAgentsMd`), read at every claim. Null, or absent, with no agent.
   agentsMd?: string | null;
   // `pluginName`: the plugin name the engine is given instead of the
   // bundle's own (`pluginNamesApart`), worked out again at every claim.

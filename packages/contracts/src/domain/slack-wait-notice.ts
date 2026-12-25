@@ -1,5 +1,6 @@
 import type { UserLocale } from "../access-control/auth.ts";
 import type {
+  WaitEndReason,
   WaitHeldCause,
   WaitHeldReason,
   WaitTargetKind,
@@ -7,10 +8,13 @@ import type {
 import { budgetReserveNotice } from "./slack-budget-notices.ts";
 import { SLACK_NOTICE_MESSAGES } from "./slack-notices.ts";
 
-/** The wait a line is about: a pull request's, and until when it waits. */
+/** The wait a line is about, and until when it waits. */
 export type WaitNoticeSubject = {
-  kind: Exclude<WaitTargetKind, "slack_reply">;
-  /** Null while the session's own pull request is still to be opened. */
+  kind: WaitTargetKind;
+  /**
+   * Null while the session's own pull request is still to be opened, and for
+   * a reply.
+   */
   pullRequestNumber: number | null;
   expiresAt: Date;
 };
@@ -19,14 +23,16 @@ export type WaitNoticeSubject = {
  * A line Werft posts about a wait in the thread it was armed in: `armed`,
  * which carries [Turn off]; `held`, it stopped, for its turns being refused
  * the model where `cause` says of what, which outsiders are not told
- * (`withheld`); `resumed`, the budget it was
+ * (`withheld`); `resumed`, the budget or limit it was
  * held for opened; `expired`, its end date passed, `while` it still waited,
  * for its pull request to open or for what comes after, was held for the
- * budget, had something it had not carried on from, or could not carry on
+ * budget or limit, had something it had not carried on from, or could not carry on
  * from as the provider refuses its model connection, which members alone may
  * read; `asker_gone`, the person it was for may no longer give the agent
- * work; and `needs_person`, what it waited for came (`seen`) and the agent
- * goes on only once a person writes.
+ * work; `channel_shared`, another organization may read its thread, so the
+ * line names nothing; `repository_gone`, the agent may no longer read its
+ * repository; and `needs_person`, what it waited for came (`seen`) and the
+ * agent goes on only once a person writes.
  */
 export type WaitNotice =
   | { is: "armed" }
@@ -35,13 +41,13 @@ export type WaitNotice =
       reason: WaitHeldReason;
       cause?: WaitHeldCause | "withheld" | null;
     }
-  | { is: "resumed"; heldAt: Date; now: Date }
+  | { is: "resumed"; from: "budget" | "session_limit"; heldAt: Date; now: Date }
   | {
       is: "expired";
       while: "waiting" | "not_opened" | "unfinished" | "connection";
     }
-  | { is: "expired"; while: "budget"; heldAt: Date }
-  | { is: "asker_gone" }
+  | { is: "expired"; while: "budget" | "session_limit"; heldAt: Date }
+  | { is: "asker_gone" | "channel_shared" | "repository_gone" }
   | { is: "needs_person"; seen: WaitSeen };
 
 /** What came, as far as its line says it. */
@@ -52,9 +58,13 @@ export type WaitSeen =
   | "closed"
   | "push_failed";
 
-/** What came of a press of [Turn off]. */
+/**
+ * What came of a press of [Turn off]; `turned_off_at_work`: a turn the wait
+ * had started goes on to its end.
+ */
 export type WaitTurnOffResult =
   | "turned_off"
+  | "turned_off_at_work"
   | "already_ended"
   | "unlinked"
   | "refused"
@@ -70,19 +80,28 @@ export const SLACK_WAIT_MESSAGES: Readonly<
       held: Readonly<Record<WaitHeldReason, string>>;
       /** Instead of `held.same_failure`. */
       refused: Readonly<Record<WaitHeldCause, string>>;
-      resumed: string;
+      resumed: Readonly<Record<"budget" | "session_limit", string>>;
       /** A pull request with no number yet, where the others name one. */
       newPullRequest: string;
+      /** For a wait for a reply, where the others name a pull request. */
+      reply: string;
       expired: {
         waiting: ByTarget;
         not_opened: string;
         budget: string;
+        session_limit: string;
         unfinished: string;
         connection: string;
       };
       askerGone: string;
+      channelShared: string;
+      repositoryGone: string;
       needsPerson: Readonly<Record<WaitSeen, string>>;
       turnOff: string;
+      /** The armed line once its wait is over, in place of its words and [Turn off]. */
+      over: Readonly<Record<"ended" | "turned_off", ByTarget>>;
+      /** After `over.turned_off`, when a turn it had started was at work. */
+      workGoesOn: string;
       /** What the presser of [Turn off] alone is told. */
       told: Readonly<Record<WaitTurnOffResult, string>>;
     }
@@ -93,14 +112,20 @@ export const SLACK_WAIT_MESSAGES: Readonly<
       pr_checks: "{pr}의 CI가 끝나면 이어서 할게요. {until}까지 기다려요.",
       pr_review: "{pr}의 리뷰가 오면 이어서 할게요. {until}까지 기다려요.",
       pr_merged: "{pr}의 머지가 끝나면 이어서 할게요. {until}까지 기다려요.",
+      slack_reply:
+        "이 스레드에 답글이 오면 이어서 할게요. {until}까지 기다려요.",
     },
     held: {
       same_failure:
         "같은 실패가 세 번 이어져 {pr} 일을 멈췄어요. 이 스레드에 글을 쓰면 {until}까지 이어서 해요.",
       budget:
         "이번 달 에이전트 예산이 부족해 {pr} 일을 멈췄어요. 예산이 다시 열리면 {until}까지 이어서 해요. 워크스페이스 어드민에게 월 예산을 올려 달라고 해 주세요.",
+      session_limit:
+        "세션 한도에 닿아 {pr} 일을 멈췄어요. 세션 한도가 오르면 {until}까지 이어서 해요. 워크스페이스 어드민에게 세션 한도를 올려 달라고 해 주세요.",
       work_stopped:
         "작업이 멈춰 있어 {pr} 일을 이어서 하지 못했어요. 작업이 다시 이어지면 {until}까지 이어서 해요.",
+      emergency_stopped:
+        "긴급 정지로 {pr} 일을 멈췄어요. 정지가 풀린 뒤 이 스레드에서 다시 부르면 {until}까지 이어서 해요.",
     },
     refused: {
       budget:
@@ -115,7 +140,12 @@ export const SLACK_WAIT_MESSAGES: Readonly<
         "{pr} 일을 이어 가지 못해 멈췄어요. 예산이나 한도에 닿은 때도 있고, 다른 까닭으로 실패한 때도 있어요. 예산이나 한도를 확인한 뒤 이 스레드에서 다시 부르면 {until}까지 이어서 해요.",
     },
     newPullRequest: "새 PR",
-    resumed: "{held} 예산 부족으로 멈췄다가 {now} 예산이 열려 이어서 해요.",
+    reply: "답글 뒤의",
+    resumed: {
+      budget: "{held} 예산 부족으로 멈췄다가 {now} 예산이 열려 이어서 해요.",
+      session_limit:
+        "{held} 세션 한도에 닿아 멈췄다가 {now} 한도가 올라 이어서 해요.",
+    },
     expired: {
       waiting: {
         pr_checks:
@@ -124,11 +154,15 @@ export const SLACK_WAIT_MESSAGES: Readonly<
           "{until}까지 {pr}의 리뷰가 없어서 그만 기다려요. 더 기다리려면 말해 주세요.",
         pr_merged:
           "{until}까지 {pr}의 머지가 없어서 그만 기다려요. 더 기다리려면 말해 주세요.",
+        slack_reply:
+          "{until}까지 이 스레드에 답글이 없어서 그만 기다려요. 더 기다리려면 말해 주세요.",
       },
       not_opened:
         "{until}까지 PR이 열리지 않아 그만 기다려요. 더 기다리려면 말해 주세요.",
       budget:
         "{held}부터 예산이 없어 멈춰 있다가 {until} 끝나는 날이 지나 {pr} 일을 그만 기다려요. 이어 가려면 워크스페이스 어드민에게 월 예산을 올려 달라고 한 뒤 말해 주세요.",
+      session_limit:
+        "{held}부터 세션 한도에 닿아 멈춰 있다가 {until} 끝나는 날이 지나 {pr} 일을 그만 기다려요. 이어 가려면 워크스페이스 어드민에게 세션 한도를 올려 달라고 한 뒤 말해 주세요.",
       unfinished:
         "{until} 끝나는 날이 지나 {pr} 일을 이어서 하지 않아요. 이어 가려면 말해 주세요.",
       connection:
@@ -136,6 +170,10 @@ export const SLACK_WAIT_MESSAGES: Readonly<
     },
     askerGone:
       "요청한 사람이 이제 이 에이전트에 일을 맡길 수 없어 {pr} 일을 이어서 하지 않아요.",
+    channelShared:
+      "이 채널을 다른 조직과 함께 쓰게 되어 여기서 기다리던 일을 끝냈어요. 우리 조직만 쓰는 채널에서 다시 말해 주세요.",
+    repositoryGone:
+      "저장소를 더는 읽을 수 없어 {pr} 일을 그만 기다려요. 에이전트 관리자에게 저장소 설정을 확인해 달라고 해 주세요.",
     needsPerson: {
       checks: "{pr}의 CI가 끝났어요. 여기에 글을 쓰면 이어서 해요.",
       review: "{pr}에 리뷰가 왔어요. 여기에 글을 쓰면 이어서 해요.",
@@ -145,8 +183,25 @@ export const SLACK_WAIT_MESSAGES: Readonly<
         "{pr} 일의 push가 되지 않았어요. 여기에 글을 쓰면 이어서 해요.",
     },
     turnOff: "끄기",
+    over: {
+      ended: {
+        pr_checks: "{pr}의 CI 기다리기가 끝났어요.",
+        pr_review: "{pr}의 리뷰 기다리기가 끝났어요.",
+        pr_merged: "{pr}의 머지 기다리기가 끝났어요.",
+        slack_reply: "답글 기다리기가 끝났어요.",
+      },
+      turned_off: {
+        pr_checks: "{pr}의 CI 기다리기를 껐어요.",
+        pr_review: "{pr}의 리뷰 기다리기를 껐어요.",
+        pr_merged: "{pr}의 머지 기다리기를 껐어요.",
+        slack_reply: "답글 기다리기를 껐어요.",
+      },
+    },
+    workGoesOn: " 하던 일은 끝까지 해요.",
     told: {
       turned_off: "껐어요. 이제 기다리지 않아요",
+      turned_off_at_work:
+        "껐어요. 이제 기다리지 않아요. 지금 하던 일은 끝까지 해요",
       already_ended: "이미 끝난 기다리기예요",
       refused:
         "여기서는 요청한 사람만 끌 수 있어요. 에이전트 관리자는 웹 콘솔에서 끌 수 있어요",
@@ -160,14 +215,19 @@ export const SLACK_WAIT_MESSAGES: Readonly<
       pr_checks: "{pr} の CI が終わったら続けます。{until} まで待ちます。",
       pr_review: "{pr} のレビューが届いたら続けます。{until} まで待ちます。",
       pr_merged: "{pr} のマージが終わったら続けます。{until} まで待ちます。",
+      slack_reply: "このスレッドに返信が来たら続けます。{until} まで待ちます。",
     },
     held: {
       same_failure:
         "同じ失敗が3回続いたため、{pr} の対応を止めました。このスレッドに書き込むと、{until} まで続けます。",
       budget:
         "今月のエージェント予算が足りないため、{pr} の対応を止めました。予算が使えるようになれば、{until} まで続けます。ワークスペースの管理者に月間予算を上げてもらってください。",
+      session_limit:
+        "セッションの上限に達したため、{pr} の対応を止めました。セッションの上限が上がれば、{until} まで続けます。ワークスペースの管理者にセッションの上限を上げてもらってください。",
       work_stopped:
         "タスクが止まっているため、{pr} の対応を続けられませんでした。タスクが再開すれば、{until} まで続けます。",
+      emergency_stopped:
+        "緊急停止により {pr} の対応を止めました。停止が解除されたあと、このスレッドでもう一度呼び出すと、{until} まで続けます。",
     },
     refused: {
       budget:
@@ -182,8 +242,13 @@ export const SLACK_WAIT_MESSAGES: Readonly<
         "{pr} の対応を続けられなかったため止めました。予算または上限に達した回と、別の理由で失敗した回があります。予算または上限を確認したあと、このスレッドでもう一度呼び出すと、{until} まで続けます。",
     },
     newPullRequest: "新しい PR",
-    resumed:
-      "{held} に予算不足で止まりましたが、{now} に予算が使えるようになったため続けます。",
+    reply: "返信",
+    resumed: {
+      budget:
+        "{held} に予算不足で止まりましたが、{now} に予算が使えるようになったため続けます。",
+      session_limit:
+        "{held} にセッションの上限に達して止まりましたが、{now} に上限が上がったため続けます。",
+    },
     expired: {
       waiting: {
         pr_checks:
@@ -192,11 +257,15 @@ export const SLACK_WAIT_MESSAGES: Readonly<
           "{until} までに {pr} のレビューがなかったため、待つのをやめます。さらに待つ場合は知らせてください。",
         pr_merged:
           "{until} までに {pr} がマージされなかったため、待つのをやめます。さらに待つ場合は知らせてください。",
+        slack_reply:
+          "{until} までにこのスレッドに返信がなかったため、待つのをやめます。さらに待つ場合は知らせてください。",
       },
       not_opened:
         "{until} までに PR が作成されなかったため、待つのをやめます。さらに待つ場合は知らせてください。",
       budget:
         "{held} から予算がなく止まっていましたが、{until} の期限を過ぎたため、{pr} を待つのをやめます。続ける場合は、ワークスペースの管理者に月間予算を上げてもらってから知らせてください。",
+      session_limit:
+        "{held} からセッションの上限に達して止まっていましたが、{until} の期限を過ぎたため、{pr} を待つのをやめます。続ける場合は、ワークスペースの管理者にセッションの上限を上げてもらってから知らせてください。",
       unfinished:
         "{until} の期限を過ぎたため、{pr} の対応を続けません。続ける場合は知らせてください。",
       connection:
@@ -204,6 +273,10 @@ export const SLACK_WAIT_MESSAGES: Readonly<
     },
     askerGone:
       "依頼した人がこのエージェントに仕事を頼めなくなったため、{pr} の対応を続けません。",
+    channelShared:
+      "このチャンネルを他の組織と共有するようになったため、ここで待っていた対応を終えました。自分の組織だけが使うチャンネルで、もう一度知らせてください。",
+    repositoryGone:
+      "リポジトリを読めなくなったため、{pr} を待つのをやめます。エージェント管理者にリポジトリの設定を確認してもらってください。",
     needsPerson: {
       checks: "{pr} の CI が終わりました。ここに書き込むと続けます。",
       review: "{pr} にレビューが届きました。ここに書き込むと続けます。",
@@ -213,8 +286,25 @@ export const SLACK_WAIT_MESSAGES: Readonly<
         "{pr} のプッシュができませんでした。ここに書き込むと続けます。",
     },
     turnOff: "オフにする",
+    over: {
+      ended: {
+        pr_checks: "{pr} の CI 待ちは終わりました。",
+        pr_review: "{pr} のレビュー待ちは終わりました。",
+        pr_merged: "{pr} のマージ待ちは終わりました。",
+        slack_reply: "返信待ちは終わりました。",
+      },
+      turned_off: {
+        pr_checks: "{pr} の CI 待ちをオフにしました。",
+        pr_review: "{pr} のレビュー待ちをオフにしました。",
+        pr_merged: "{pr} のマージ待ちをオフにしました。",
+        slack_reply: "返信待ちをオフにしました。",
+      },
+    },
+    workGoesOn: "進行中だった作業は最後まで行います。",
     told: {
       turned_off: "オフにしました。もう待ちません",
+      turned_off_at_work:
+        "オフにしました。もう待ちません。進行中の作業は最後まで行います",
       already_ended: "この待機はすでに終わっています",
       refused:
         "ここでオフにできるのは依頼した人だけです。エージェント管理者はWebコンソールでオフにできます",
@@ -231,14 +321,20 @@ export const SLACK_WAIT_MESSAGES: Readonly<
       pr_review:
         "I'll carry on once {pr} gets a review. I'll wait until {until}.",
       pr_merged: "I'll carry on once {pr} is merged. I'll wait until {until}.",
+      slack_reply:
+        "I'll carry on once someone replies in this thread. I'll wait until {until}.",
     },
     held: {
       same_failure:
         "The same failure came three times in a row, so work on {pr} has stopped. Write in this thread and it carries on, until {until}.",
       budget:
         "The agent's budget for this month ran short, so work on {pr} has stopped. It carries on if the budget opens again before {until}. Ask a workspace admin to raise its monthly budget.",
+      session_limit:
+        "The session reached its limit, so work on {pr} has stopped. It carries on if the limit is raised before {until}. Ask a workspace admin to raise the session limit.",
       work_stopped:
         "The task is stopped, so work on {pr} could not carry on. It does once the task goes on again, until {until}.",
+      emergency_stopped:
+        "An emergency stop has stopped work on {pr}. Once the stop is lifted, call me again in this thread and it carries on, until {until}.",
     },
     refused: {
       budget:
@@ -253,8 +349,13 @@ export const SLACK_WAIT_MESSAGES: Readonly<
         "Work on {pr} could not carry on and has stopped. At times a budget or limit was reached, and at times it failed for another reason. Check the budget or limit, then call me again in this thread and it carries on, until {until}.",
     },
     newPullRequest: "the new PR",
-    resumed:
-      "This stopped on {held} for lack of budget. The budget opened again on {now}, so work carries on.",
+    reply: "the reply",
+    resumed: {
+      budget:
+        "This stopped on {held} for lack of budget. The budget opened again on {now}, so work carries on.",
+      session_limit:
+        "This stopped on {held} when the session reached its limit. The limit was raised on {now}, so work carries on.",
+    },
     expired: {
       waiting: {
         pr_checks:
@@ -263,11 +364,15 @@ export const SLACK_WAIT_MESSAGES: Readonly<
           "{pr} got no review by {until}, so I've stopped waiting. Tell me if I should wait longer.",
         pr_merged:
           "{pr} was not merged by {until}, so I've stopped waiting. Tell me if I should wait longer.",
+        slack_reply:
+          "No one replied in this thread by {until}, so I've stopped waiting. Tell me if I should wait longer.",
       },
       not_opened:
         "The pull request was not opened by {until}, so I've stopped waiting. Tell me if I should wait longer.",
       budget:
         "Work had been stopped since {held} for lack of budget, and the end date, {until}, has passed, so I've stopped waiting on {pr}. If you still need it, ask a workspace admin to raise its monthly budget, then tell me to carry on.",
+      session_limit:
+        "Work had been stopped since {held} as the session reached its limit, and the end date, {until}, has passed, so I've stopped waiting on {pr}. If you still need it, ask a workspace admin to raise the session limit, then tell me to carry on.",
       unfinished:
         "The end date, {until}, has passed, so work on {pr} won't carry on. Tell me to carry on if you still need it.",
       connection:
@@ -275,6 +380,10 @@ export const SLACK_WAIT_MESSAGES: Readonly<
     },
     askerGone:
       "The person who asked can no longer give this agent work, so work on {pr} won't carry on.",
+    channelShared:
+      "This channel is now shared with another organization, so I've stopped waiting here. Ask again in a channel only your organization uses.",
+    repositoryGone:
+      "I can no longer read the repository, so I've stopped waiting on {pr}. Ask an agent admin to check the repository settings.",
     needsPerson: {
       checks: "CI has finished on {pr}. Write here and I'll carry on.",
       review: "{pr} got a review. Write here and I'll carry on.",
@@ -285,8 +394,25 @@ export const SLACK_WAIT_MESSAGES: Readonly<
         "The push for {pr} did not go through. Write here and I'll carry on.",
     },
     turnOff: "Turn off",
+    over: {
+      ended: {
+        pr_checks: "The wait for CI on {pr} is over.",
+        pr_review: "The wait for a review of {pr} is over.",
+        pr_merged: "The wait for {pr} to be merged is over.",
+        slack_reply: "The wait for a reply is over.",
+      },
+      turned_off: {
+        pr_checks: "The wait for CI on {pr} was turned off.",
+        pr_review: "The wait for a review of {pr} was turned off.",
+        pr_merged: "The wait for {pr} to be merged was turned off.",
+        slack_reply: "The wait for a reply was turned off.",
+      },
+    },
+    workGoesOn: " Work already under way goes on to its end.",
     told: {
       turned_off: "Turned off. The agent no longer waits for this",
+      turned_off_at_work:
+        "Turned off. The agent no longer waits for this, but finishes the work it is on",
       already_ended: "This wait has already ended",
       refused:
         "Only the person who asked can turn this off here. The agent's admins can in the web console",
@@ -298,10 +424,16 @@ export const SLACK_WAIT_MESSAGES: Readonly<
   },
 };
 
-/** A Slack date, the day alone, each reader sees in their own time zone. */
-function slackDate(at: Date): string {
+/**
+ * A Slack date each reader sees in their own time zone: the day alone, or
+ * with its `time`.
+ */
+export function slackDate(at: Date, shows?: "time"): string {
   const seconds = Math.floor(at.getTime() / 1000);
-  return `<!date^${seconds}^{date_short}|${at.toISOString().slice(0, 10)} UTC>`;
+  const iso = at.toISOString();
+  return shows === "time"
+    ? `<!date^${seconds}^{date_short} {time}|${iso.slice(0, 16).replace("T", " ")} UTC>`
+    : `<!date^${seconds}^{date_short}|${iso.slice(0, 10)} UTC>`;
 }
 
 function messageOf(
@@ -317,20 +449,59 @@ function messageOf(
       if (notice.cause === "withheld") {
         return SLACK_NOTICE_MESSAGES[locale][budgetReserveNotice(false)];
       }
-      return notice.cause
+      return notice.reason === "same_failure" && notice.cause
         ? messages.refused[notice.cause]
         : messages.held[notice.reason];
     case "resumed":
-      return messages.resumed;
+      return messages.resumed[notice.from];
     case "expired":
       return notice.while === "waiting"
         ? messages.expired.waiting[kind]
         : messages.expired[notice.while];
     case "asker_gone":
       return messages.askerGone;
+    case "channel_shared":
+      return messages.channelShared;
+    case "repository_gone":
+      return messages.repositoryGone;
     case "needs_person":
       return messages.needsPerson[notice.seen];
   }
+}
+
+/** `text` with what the wait is on in the place of `{pr}`. */
+export function namingTarget(
+  locale: UserLocale,
+  { kind, pullRequestNumber }: Omit<WaitNoticeSubject, "expiresAt">,
+  text: string,
+): string {
+  const { reply, newPullRequest } = SLACK_WAIT_MESSAGES[locale];
+  if (kind === "slack_reply") {
+    // Japanese spaces off a Latin name alone.
+    return text.replaceAll(locale === "ja" ? "{pr} " : "{pr}", reply);
+  }
+  return text.replaceAll(
+    "{pr}",
+    pullRequestNumber === null ? newPullRequest : `PR #${pullRequestNumber}`,
+  );
+}
+
+/**
+ * What the armed line says once its wait is over, however it ended;
+ * `atWork`: a turn it had started was still at work then.
+ */
+export function waitOverText(
+  locale: UserLocale,
+  subject: Omit<WaitNoticeSubject, "expiresAt">,
+  endReason: WaitEndReason,
+  atWork = false,
+): string {
+  const { over, workGoesOn } = SLACK_WAIT_MESSAGES[locale];
+  const text =
+    endReason === "cancelled_by_person"
+      ? `${over.turned_off[subject.kind]}${atWork ? workGoesOn : ""}`
+      : over.ended[subject.kind];
+  return namingTarget(locale, subject, text);
 }
 
 /** The line's words in one language. */
@@ -344,12 +515,8 @@ export function waitNoticeText(
     text = text.replaceAll("{held}", slackDate(notice.heldAt));
   }
   if ("now" in notice) text = text.replaceAll("{now}", slackDate(notice.now));
-  const { pullRequestNumber: number } = subject;
-  const pr =
-    number === null
-      ? SLACK_WAIT_MESSAGES[locale].newPullRequest
-      : `PR #${number}`;
-  return text
-    .replaceAll("{pr}", pr)
-    .replaceAll("{until}", slackDate(subject.expiresAt));
+  return namingTarget(locale, subject, text).replaceAll(
+    "{until}",
+    slackDate(subject.expiresAt),
+  );
 }

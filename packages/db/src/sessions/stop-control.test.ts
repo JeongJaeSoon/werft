@@ -124,6 +124,7 @@ test("a task stopped before its first turn closes at once: its input cancelled, 
   expect(first).toEqual({
     outcome: "cancelled",
     cancelled: 1,
+    waits: 0,
     runningTurnId: null,
     closed: true,
   });
@@ -179,6 +180,7 @@ test("a task whose worker claimed it but took no input yet closes too, with the 
   ).toEqual({
     outcome: "cancelled",
     cancelled: 1,
+    waits: 0,
     runningTurnId: null,
     closed: true,
   });
@@ -212,6 +214,7 @@ test("a stop keeps a non-task session active and a task active once its first tu
   expect(await stop(running)).toEqual({
     outcome: "cancelled",
     cancelled: 0,
+    waits: 0,
     runningTurnId: "1",
     closed: false,
   });
@@ -235,6 +238,7 @@ test("a stop keeps a non-task session active and a task active once its first tu
   expect(await stop(ran)).toEqual({
     outcome: "cancelled",
     cancelled: 1,
+    waits: 0,
     runningTurnId: null,
     closed: false,
   });

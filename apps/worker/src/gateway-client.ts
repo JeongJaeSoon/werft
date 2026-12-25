@@ -59,8 +59,11 @@ import {
   repositoryPinsResponseSchema,
   requestBodyInvalidDetailsSchema,
   restorePlanResponseSchema,
+  type SessionFileAnswer,
+  type SessionFileRequest,
   type StartupReportRequest,
   type StartupReportResponse,
+  sessionFileAnswerSchema,
   startupReportResponseSchema,
   type WorkerCapabilities,
   type WorkerReadyRequest,
@@ -331,6 +334,10 @@ export class HttpWorkerGatewayClient implements WorkerGatewaySession {
 
   memoryFiles(request: MemoryFilesRequest): Promise<MemoryFilesResponse> {
     return this.post("/memory-files", request, memoryFilesResponseSchema);
+  }
+
+  sessionFile(request: SessionFileRequest): Promise<SessionFileAnswer> {
+    return this.post("/session-file", request, sessionFileAnswerSchema);
   }
 
   memoryHarvest(request: MemoryHarvestRequest): Promise<MemoryHarvestResponse> {

@@ -92,6 +92,7 @@ describe("createSessionStop", () => {
     const run = stopWith({
       outcome: "cancelled",
       cancelled: 2,
+      waits: 0,
       runningTurnId: "3",
       closed: false,
     });
@@ -116,6 +117,7 @@ describe("createSessionStop", () => {
     const run = stopWith({
       outcome: "cancelled",
       cancelled: 1,
+      waits: 0,
       runningTurnId: null,
       closed: false,
     });
@@ -132,6 +134,7 @@ describe("createSessionStop", () => {
     const run = stopWith({
       outcome: "cancelled",
       cancelled: 1,
+      waits: 0,
       runningTurnId: null,
       closed: true,
     });
@@ -148,6 +151,7 @@ describe("createSessionStop", () => {
     const run = stopWith({
       outcome: "cancelled",
       cancelled: 0,
+      waits: 0,
       runningTurnId: null,
       closed: false,
     });
@@ -156,7 +160,13 @@ describe("createSessionStop", () => {
 
   test("a turn put back in the queue since it was read is nothing to interrupt", async () => {
     const run = stopWith(
-      { outcome: "cancelled", cancelled: 0, runningTurnId: "3", closed: false },
+      {
+        outcome: "cancelled",
+        cancelled: 0,
+        waits: 0,
+        runningTurnId: "3",
+        closed: false,
+      },
       {
         interrupt: async () => {
           throw new SessionServiceError("TURN_NOT_STARTED", "queued");
@@ -168,7 +178,13 @@ describe("createSessionStop", () => {
 
   test("a caller who may not control the session stops nothing", async () => {
     const run = stopWith(
-      { outcome: "cancelled", cancelled: 1, runningTurnId: "3", closed: false },
+      {
+        outcome: "cancelled",
+        cancelled: 1,
+        waits: 0,
+        runningTurnId: "3",
+        closed: false,
+      },
       { authorization: policy("deny") },
     );
     expect(await run.result).toEqual({ outcome: "not_permitted" });
@@ -178,7 +194,13 @@ describe("createSessionStop", () => {
   test("asks whether the caller may control the session, not whether they may read it", async () => {
     const { policy: authorization, asked } = recording();
     const run = stopWith(
-      { outcome: "cancelled", cancelled: 1, runningTurnId: "3", closed: false },
+      {
+        outcome: "cancelled",
+        cancelled: 1,
+        waits: 0,
+        runningTurnId: "3",
+        closed: false,
+      },
       { authorization },
     );
     await run.result;
@@ -187,7 +209,13 @@ describe("createSessionStop", () => {
 
   test("a caller an admin denied this is told apart from one who never could", async () => {
     const run = stopWith(
-      { outcome: "cancelled", cancelled: 1, runningTurnId: "3", closed: false },
+      {
+        outcome: "cancelled",
+        cancelled: 1,
+        waits: 0,
+        runningTurnId: "3",
+        closed: false,
+      },
       { authorization: policy("deny", "restricted_by_admin") },
     );
     expect(await run.result).toEqual({ outcome: "restricted" });
@@ -196,7 +224,13 @@ describe("createSessionStop", () => {
 
   test("a viewer who holds sessions:read alone stops nothing", async () => {
     const run = stopWith(
-      { outcome: "cancelled", cancelled: 1, runningTurnId: "3", closed: false },
+      {
+        outcome: "cancelled",
+        cancelled: 1,
+        waits: 0,
+        runningTurnId: "3",
+        closed: false,
+      },
       {
         authorization: createAuthorizationPolicy(),
         caller: testCaller("viewer-a", ["sessions:read"]),
@@ -208,7 +242,13 @@ describe("createSessionStop", () => {
 
   test("a caller who may not even see the session stops nothing, and is not asked again", async () => {
     const run = stopWith(
-      { outcome: "cancelled", cancelled: 1, runningTurnId: "3", closed: false },
+      {
+        outcome: "cancelled",
+        cancelled: 1,
+        waits: 0,
+        runningTurnId: "3",
+        closed: false,
+      },
       { authorization: policy("deny", "not_found") },
     );
     expect(await run.result).toEqual({ outcome: "not_permitted" });
@@ -217,7 +257,13 @@ describe("createSessionStop", () => {
 
   test("an authorization that could not be decided is passed on, to be retried", async () => {
     const run = stopWith(
-      { outcome: "cancelled", cancelled: 1, runningTurnId: "3", closed: false },
+      {
+        outcome: "cancelled",
+        cancelled: 1,
+        waits: 0,
+        runningTurnId: "3",
+        closed: false,
+      },
       {
         authorization: {
           authorize: async () => {
@@ -244,6 +290,7 @@ describe("restart", () => {
     const run = stopWith({
       outcome: "cancelled",
       cancelled: 2,
+      waits: 0,
       runningTurnId: "3",
       closed: false,
     });
@@ -270,6 +317,7 @@ describe("restart", () => {
       {
         outcome: "cancelled",
         cancelled: 0,
+        waits: 0,
         runningTurnId: null,
         othersWait: true,
         closed: false,
@@ -300,6 +348,7 @@ describe("restart", () => {
     const run = stopWith({
       outcome: "cancelled",
       cancelled: 1,
+      waits: 0,
       runningTurnId: null,
       closed: false,
     });
@@ -311,6 +360,7 @@ describe("restart", () => {
     const run = stopWith({
       outcome: "cancelled",
       cancelled: 0,
+      waits: 0,
       runningTurnId: null,
       closed: false,
     });
@@ -324,7 +374,13 @@ describe("restart", () => {
 
   test("a caller who may not control the session restarts nothing", async () => {
     const run = stopWith(
-      { outcome: "cancelled", cancelled: 1, runningTurnId: "3", closed: false },
+      {
+        outcome: "cancelled",
+        cancelled: 1,
+        waits: 0,
+        runningTurnId: "3",
+        closed: false,
+      },
       { authorization: policy("deny") },
     );
     await run.result;
@@ -335,7 +391,13 @@ describe("restart", () => {
   test("asks whether the caller may control the session, not whether they may read it", async () => {
     const { policy: authorization, asked } = recording();
     const run = stopWith(
-      { outcome: "cancelled", cancelled: 1, runningTurnId: "3", closed: false },
+      {
+        outcome: "cancelled",
+        cancelled: 1,
+        waits: 0,
+        runningTurnId: "3",
+        closed: false,
+      },
       { authorization },
     );
     await run.result;
@@ -346,7 +408,13 @@ describe("restart", () => {
 
   test("a viewer who holds sessions:read alone restarts nothing, and nothing is cancelled", async () => {
     const run = stopWith(
-      { outcome: "cancelled", cancelled: 1, runningTurnId: "3", closed: false },
+      {
+        outcome: "cancelled",
+        cancelled: 1,
+        waits: 0,
+        runningTurnId: "3",
+        closed: false,
+      },
       {
         authorization: createAuthorizationPolicy(),
         caller: testCaller("viewer-a", ["sessions:read"]),

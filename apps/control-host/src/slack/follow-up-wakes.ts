@@ -1,20 +1,22 @@
 import {
   CONVERSATION_TURN_DECISION_VALUES,
   CONVERSATION_TURN_LEASE_MS,
+  type ConversationRuntimeTurn,
   type ConversationTurnId,
   conversationDecisionTools,
   conversationInputIdSchema,
   conversationTurnIdSchema,
   SCHEDULED_TURN_GRACE_MS,
 } from "@werft-ai/contracts";
+import { FOLLOW_UP_TOOL } from "@werft-ai/contracts/follow-ups";
 import {
   createPostgresAgentBudgetStore,
   createPostgresAgentStore,
   createPostgresConversationCalls,
   createPostgresConversationTurnQueue,
-  createPostgresFollowUpStore,
   createPostgresLateFollowUps,
   createPostgresMentionTurnStatuses,
+  createPostgresToldFollowUps,
   type Database,
   providerRefused,
 } from "@werft-ai/db";
@@ -24,8 +26,8 @@ import {
   type ConversationTurnQueue,
   connectionOf,
   createConversationCalls,
+  type DueInThread,
   type FollowUpPassDeps,
-  type FollowUpPassResult,
   type FollowUpRecord,
   type FollowUpStore,
   type FollowUpTurnIssue,
@@ -47,27 +49,8 @@ import {
   TURN_TAKE_MS,
 } from "../api/conversation-runtime.ts";
 
-/**
- * How the pass wakes a due follow-up: judged where its conditions are, and
- * when it wakes, the agent's own turn written with its permit (root none,
- * the agent's account) and queued under the follow-up's id and this attempt, so
- * its thread's line holds one turn of a try. Queued as `scheduled`, behind
- * what was asked in the thread before it, to be handed out no later than
- * the grace after its time. Sized as a mention's turn; it may answer, stay
- * quiet or, in a channel that hears every message, propose a task, and
- * starts none. It does not wait: the Slack
- * role's pass ends it.
- */
-export function createFollowUpWakes(deps: {
+type ThreadWakeDeps = {
   followUps: Pick<FollowUpStore, "wakeAtomic">;
-  /** Closes one past its grace, with its grey line. */
-  late(
-    followUp: FollowUpRecord,
-    input: Pick<
-      FollowUpWakeInput,
-      "block" | "asker" | "sharing" | "dryRun" | "claimMs"
-    >,
-  ): Promise<FollowUpWake>;
   issue: FollowUpTurnIssue;
   endTurn(turnId: ConversationTurnId): Promise<unknown>;
   queue: Pick<ConversationTurnQueue, "enqueue">;
@@ -79,23 +62,68 @@ export function createFollowUpWakes(deps: {
   /** How long a turn written and not yet queued is its writer's. */
   claimMs: number;
   now?: () => Date;
+};
+
+/**
+ * How the pass wakes a due follow-up: as `createThreadWakes`, but one past its
+ * grace is closed instead.
+ */
+export function createFollowUpWakes({
+  late,
+  ...deps
+}: ThreadWakeDeps & {
+  /** Closes one past its grace, with its grey line. */
+  late(
+    followUp: FollowUpRecord,
+    input: Pick<
+      FollowUpWakeInput,
+      "block" | "asker" | "sharing" | "dryRun" | "claimMs"
+    >,
+  ): Promise<FollowUpWake>;
 }): FollowUpPassDeps["wake"] {
+  // It may set the thread's next one, or cancel it.
+  const wake = createThreadWakes(deps, { follow_up_tools: [FOLLOW_UP_TOOL] });
+  return async (due, how) => {
+    if (!how.late) return wake(due, how);
+    const { block, asker, sharing } = how.place;
+    const closed = await late(due.followUp, {
+      block,
+      asker,
+      sharing,
+      claimMs: deps.claimMs,
+      dryRun: how.dryRun,
+    });
+    if (closed.outcome === "issued") throw new Error("a late wake issued");
+    return closed;
+  };
+}
+
+/**
+ * How what is armed in a thread, a follow-up or a wait, wakes the agent there
+ * when it is due: judged where its conditions are, and when it wakes, the
+ * agent's own turn written with its permit (root none, the agent's account)
+ * and queued under its id and this attempt, so its thread's line holds one
+ * turn of a try. Queued as `scheduled`, behind what was asked in the thread
+ * before it, to be handed out no later than the grace after its time. Sized
+ * as a mention's turn; it may answer, stay quiet, start or hand on a task for
+ * the Werft user who asked, or, in a channel that hears every message,
+ * propose one, beside `tools`. It does not wait: the Slack role's pass ends it.
+ */
+export function createThreadWakes(
+  deps: ThreadWakeDeps,
+  tools: Pick<ConversationRuntimeTurn, "follow_up_tools" | "wait_tools">,
+) {
   const now = deps.now ?? (() => new Date());
-  return async ({ followUp }, how) => {
+  return async (
+    { followUp }: DueInThread,
+    how: Omit<Parameters<FollowUpPassDeps["wake"]>[1], "late">,
+  ): Promise<FollowUpWoke> => {
     const judged = {
       block: how.place.block,
       asker: how.place.asker,
       sharing: how.place.sharing,
       claimMs: deps.claimMs,
     };
-    if (how.late) {
-      const closed = await deps.late(followUp, {
-        ...judged,
-        dryRun: how.dryRun,
-      });
-      if (closed.outcome === "issued") throw new Error("a late wake issued");
-      return closed;
-    }
     // No turn to write: judged alone, so what ends it still ends it. One
     // that would wake waits for the connection, unless this is a dry run.
     const judgedAlone = async (): Promise<FollowUpWoke> => {
@@ -173,16 +201,19 @@ export function createFollowUpWakes(deps: {
             text: how.text,
           },
           // Every tool the agent's own turn may use in this channel; the
-          // runtime that takes it is given those it said it knows. None
-          // starts or hands on a task.
+          // runtime that takes it is given those it said it knows. A task it
+          // starts or hands on is judged as the one who asked, so it needs a
+          // Werft user behind it.
           decision_tools: [
             ...conversationDecisionTools(
               "agent",
               issued.place,
               CONVERSATION_TURN_DECISION_VALUES,
               issued.listen,
+              followUp.askedBy.kind === "user",
             ),
           ],
+          ...tools,
         },
         {
           inputId: conversationInputIdSchema.parse(followUp.id),
@@ -223,13 +254,7 @@ export const slackFollowUpPlaces = (
     ...asks,
   });
 
-/**
- * The pass's step that wakes follow-ups whose time has come: each one's turn
- * waits in its thread's line as a mention's does, and one the server let
- * pass leaves its grey line through the outbox, so the step runs before the
- * outbox is drained.
- */
-export function slackFollowUpWakes(deps: {
+export type SlackWakeDeps = {
   db: Database;
   secretKey: SecretKey;
   catalog: Pick<SessionCatalog, "connections">;
@@ -240,23 +265,42 @@ export function slackFollowUpWakes(deps: {
   logger: Pick<StructuredLogger, "info" | "warn">;
   /** How long one pass may run, past which its claims are taken over. */
   claimMs: number;
-}) {
+};
+
+/** What wakes in a thread are written and queued with, from the real stores. */
+export function threadWakeDeps(
+  deps: Pick<SlackWakeDeps, "db" | "secretKey" | "catalog" | "claimMs">,
+  followUps: Pick<FollowUpStore, "wakeAtomic">,
+): ThreadWakeDeps {
   const { db, catalog } = deps;
-  const followUps = createPostgresFollowUpStore(db);
   const calls = createPostgresConversationCalls(db);
+  return {
+    followUps,
+    issue: followUpTurnIssues({ followUps, calls, catalog }),
+    endTurn: createConversationCalls({ store: calls, catalog }).endTurn,
+    queue: createPostgresConversationTurnQueue(db, deps.secretKey),
+    statuses: createPostgresMentionTurnStatuses(db),
+    catalog,
+    runtimeKinds: installedRuntimeKinds,
+    claimMs: deps.claimMs,
+  };
+}
+
+/**
+ * The pass's step that wakes follow-ups whose time has come: each one's turn
+ * waits in its thread's line as a mention's does, and one held for a person
+ * or let pass by the server leaves its grey line through the outbox, so the
+ * step runs before the outbox is drained.
+ */
+export function slackFollowUpWakes(deps: SlackWakeDeps) {
+  const { db } = deps;
+  const followUps = createPostgresToldFollowUps(db);
   const pass: FollowUpPassDeps = {
     store: followUps,
     placeOf: slackFollowUpPlaces(db, deps),
     wake: createFollowUpWakes({
-      followUps,
+      ...threadWakeDeps(deps, followUps),
       late: createPostgresLateFollowUps(db),
-      issue: followUpTurnIssues({ followUps, calls, catalog }),
-      endTurn: createConversationCalls({ store: calls, catalog }).endTurn,
-      queue: createPostgresConversationTurnQueue(db, deps.secretKey),
-      statuses: createPostgresMentionTurnStatuses(db),
-      catalog,
-      runtimeKinds: installedRuntimeKinds,
-      claimMs: deps.claimMs,
     }),
     logger: deps.logger,
   };
@@ -265,20 +309,21 @@ export function slackFollowUpWakes(deps: {
 }
 
 /**
- * Runs the follow-ups' step: a step that fails is logged and leaves the
- * pass's other steps theirs.
+ * Runs the follow-ups' step, or the thread waits': a step that fails is
+ * logged and leaves the pass's other steps theirs.
  */
 export async function slackFollowUpStep(
-  run: () => Promise<FollowUpPassResult>,
+  run: () => Promise<Record<string, number>>,
   logger: Pick<StructuredLogger, "info" | "warn">,
+  what = "follow-ups",
 ): Promise<void> {
   try {
     const woke = await run();
     if (Object.values(woke).some((count) => count > 0)) {
-      logger.info("Slack follow-ups pass", woke);
+      logger.info(`Slack ${what} pass`, woke);
     }
   } catch (error) {
-    logger.warn("Slack follow-ups pass failed", {
+    logger.warn(`Slack ${what} pass failed`, {
       error: error instanceof Error ? error.message : "error",
     });
   }
