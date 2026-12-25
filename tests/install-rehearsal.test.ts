@@ -82,6 +82,23 @@ describe("install rehearsal workflow", () => {
     expect(text).toContain("/readyz");
     expect(text).toContain('[ "$code" = 200 ]');
   });
+
+  test("both installs are given no option about the conversation runtime and need it up", () => {
+    const runs = (job: string) =>
+      workflow.jobs[job]?.steps.map((step) => step.run ?? "") ?? [];
+    const compose = runs("compose");
+    const deploy = compose.findIndex((run) =>
+      run.includes('test-ops.sh deploy "$RUNNER_TEMP/release.json"\n'),
+    );
+    const seen = compose.findIndex((run) => run.includes("(healthy)"));
+    expect(deploy).toBeGreaterThan(-1);
+    expect(seen).toBeGreaterThan(deploy);
+    expect(compose[seen]).toContain("start --no-conversation-runtime");
+    expect(compose[seen]).toContain('[ -z "$off" ]');
+    expect(runs("kind").join("\n")).toContain(
+      "rollout status deploy/werft-conversation-runtime",
+    );
+  });
 });
 
 describe("rehearsal-release.sh", () => {

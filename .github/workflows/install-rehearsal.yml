@@ -1,7 +1,8 @@
 # Installs the newest published release the way an outside operator does:
 # no registry login, no token, only what the release publishes (the
-# images by digest, the chart as an OCI package). /readyz answering 200 is
-# the pass. A package that cannot be pulled fails the job at the pull step.
+# images by digest, the chart as an OCI package). /readyz answering 200 and
+# a conversation runtime that came up unasked are the pass. A package that
+# cannot be pulled fails the job at the pull step.
 #
 #   release  read the release's manifest from GitHub, anonymously
 #   compose  the docs site's single-server install on a host with an xfs
@@ -29,7 +30,7 @@ on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: 'Release tag to install (empty: the latest release)'
+        description: 'Release tag to install, v0.6.17 or later (empty: the latest release)'
         type: string
         required: false
         default: ''
@@ -198,6 +199,20 @@ jobs:
           code="$(curl -sS -o /dev/null -w '%{http_code}' --max-time 5 http://127.0.0.1:3000/readyz)"
           echo "GET /readyz -> ${code}"
           [ "$code" = 200 ]
+      # The deploy above was given no option about it. Whether it answers is
+      # tests/test-ops-runtime's to show: this installation has no model key.
+      - name: One conversation runtime is healthy, and none is left once turned off
+        run: |
+          runtimes() {
+            docker ps -a --filter label=com.docker.compose.service=conversation-runtime --format '{{.Names}} {{.Status}}'
+          }
+          on="$(runtimes)"
+          echo "no option given: ${on:-none}"
+          [ "$(grep -c '(healthy)' <<<"$on")" = 1 ]
+          scripts/test-ops.sh start --no-conversation-runtime
+          off="$(runtimes)"
+          echo "--no-conversation-runtime: ${off:-none}"
+          [ -z "$off" ]
       - if: failure()
         name: Why the install stopped
         run: |
@@ -261,6 +276,11 @@ jobs:
         # up.sh ends with /readyz and /docs answering 200 through the api.
         run: |
           CHART_PACKAGE="$(ls "$RUNNER_TEMP"/chart/werft-*.tgz)" KIND_IMAGE_MIRROR="${BUN_IMAGE%/*}" deploy/kind/up.sh
+      # up.sh does not wait for it.
+      - name: The conversation runtime is ready
+        env:
+          KUBECONFIG: ${{ runner.temp }}/kind/kubeconfig
+        run: kubectl -n werft rollout status deploy/werft-conversation-runtime --timeout=600s
       - if: failure()
         name: Why the install stopped
         env:
