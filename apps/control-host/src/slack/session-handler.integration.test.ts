@@ -111,7 +111,7 @@ import {
   stopSession,
 } from "@werft-ai/db/testing/launches";
 import { withGuestUseOpen } from "@werft-ai/db/testing/linked-slack";
-import { claimLaunch } from "@werft-ai/db/testing/sessions";
+import { claimLaunch, settleSession } from "@werft-ai/db/testing/sessions";
 import { issueTurnPermit } from "@werft-ai/db/testing/turn-permit";
 import { createLogger } from "@werft-ai/observability";
 import {
@@ -8446,7 +8446,7 @@ describe.each(ENGINES)(
       // A stop before the task's first turn, committed with the input.
       await db.execute(
         sql.raw(`CREATE FUNCTION close_task() RETURNS trigger LANGUAGE plpgsql
-          AS $$ BEGIN UPDATE sessions SET status = 'stopped'
+          AS $$ BEGIN UPDATE sessions SET admission_state = 'closed'
             WHERE id = split_part(NEW.resource, ':', 1)::uuid; RETURN NEW; END $$`),
       );
       await db.execute(
@@ -13348,15 +13348,17 @@ describe.each(ENGINES)("Slack stop requests on %s", (engine) => {
       .from(schema.controlIntents)
       .innerJoin(turns, eq(turns.id, schema.controlIntents.targetTurnId))
       .where(eq(schema.controlIntents.sessionId, sessionId ?? ""));
-  const setTurn = (
+  const setTurn = async (
     sessionId: string,
     sequence: number,
     values: Partial<typeof turns.$inferInsert>,
-  ) =>
-    db
+  ) => {
+    await db
       .update(turns)
       .set(values)
       .where(and(eq(turns.sessionId, sessionId), eq(turns.sequence, sequence)));
+    await settleSession(db, sessionId);
+  };
   const rolloutOn = (fixture: Fixture) =>
     db
       .update(agents)

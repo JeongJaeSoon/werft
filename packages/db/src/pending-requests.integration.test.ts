@@ -2160,7 +2160,8 @@ integration("pending requests and answers on PostgreSQL", () => {
         checkpoint: null,
       });
     expect((await finalize()).status).toBe("completed");
-    expect(await agreed()).toBe("idle");
+    // The second input waits its turn.
+    expect(await agreed()).toBe("queued");
     // The replay is answered from the stored turn and writes nothing.
     expect((await finalize()).status).toBe("completed");
 
@@ -2177,7 +2178,7 @@ integration("pending requests and answers on PostgreSQL", () => {
       "status:needs_input",
       "status:running",
       "result",
-      "status:idle",
+      "status:queued",
       "status:running",
     ]);
     expect(await announced(sessionId)).toBe(false);
