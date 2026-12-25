@@ -282,6 +282,11 @@ import {
   settleTurnInterrupts,
   turnInterruptPending,
 } from "./turn-interrupts.ts";
+import {
+  leaveUnsaved,
+  UNSAVED_TOLD_CLEARED,
+  unsavedAtPoll,
+} from "./unsaved-leave.ts";
 import { grantMissedBy, unspentGrants } from "./unspent-grants.ts";
 import { builtinToolsOf } from "./web-search.ts";
 import { leavesAtBoundary } from "./worker-change.ts";
@@ -707,6 +712,7 @@ export async function advanceCheckpointPointer(
         checkpointRestoreAttemptId: null,
         workspaceRestoreRevision: null,
         workspaceStamp: null,
+        ...UNSAVED_TOLD_CLEARED,
         updatedAt: input.now,
         ...sessionRuntimeOnce(input.runtime),
         ...(resolvesPending
@@ -1926,6 +1932,7 @@ export function createPostgresWorkerUnitOfWork(
             restoreAttemptId: input.attemptId,
             // Good for one claim: this worker writes to the volume from here.
             workspaceStamp: null,
+            ...UNSAVED_TOLD_CLEARED,
             updatedAt: input.now,
           })
           .where(and(eq(sessions.id, candidate.sessionId), launchable("bind")))
@@ -2204,8 +2211,16 @@ export function createPostgresWorkerUnitOfWork(
           asks.handover && !draining && !modelGone && !overBudget
             ? await handoverAtPoll(tx, fenced.attempt)
             : null;
-        if (handover !== null) return { ...none, ...handover };
-        if (!head) return none;
+        const stays = !head && !draining && !modelGone && !overBudget;
+        const unsaved =
+          stays && (handover === null || "stopBackground" in handover)
+            ? await unsavedAtPoll(tx, notices, {
+                ...fenced,
+                asked: handover !== null,
+              })
+            : null;
+        if (handover !== null) return { ...none, ...handover, ...unsaved };
+        if (!head) return { ...none, ...unsaved };
         const { message, turn } = head;
 
         // The head was delivered to an earlier attempt and never finalized:
@@ -3200,92 +3215,122 @@ export function createPostgresWorkerUnitOfWork(
       });
     },
 
-    releaseAtomic(input: ReleaseInput): Promise<ReleaseResult> {
+    async releaseAtomic(input: ReleaseInput): Promise<ReleaseResult> {
       const { fence, now } = input;
-      return db.transaction(async (tx) => {
-        // An expired lease on the current epoch may still release: the
-        // worker is giving the binding up, which only advances the fence.
-        // A superseded epoch cannot; that binding is not its to release.
-        const fenced = await acquireFence(tx, fence);
-        if (fenced.outcome === "stale_epoch") return { released: false };
-        const pause = input.pauseControlId;
-        if (pause !== undefined) {
-          // Committing a pause is a decision taken under the lease, not the
-          // giving up of one; an attempt refused here keeps both.
-          if (fenced.outcome !== "ok") {
-            return { released: false, refused: "lease_expired" };
+      let leftUnsaved = false;
+      const result = await db.transaction(
+        async (tx): Promise<ReleaseResult> => {
+          leftUnsaved = false;
+          // An expired lease on the current epoch may still release: the
+          // worker is giving the binding up, which only advances the fence.
+          // A superseded epoch cannot; that binding is not its to release.
+          const fenced = await acquireFence(tx, fence);
+          if (fenced.outcome === "stale_epoch") return { released: false };
+          const pause = input.pauseControlId;
+          if (pause !== undefined) {
+            // Committing a pause is a decision taken under the lease, not the
+            // giving up of one; an attempt refused here keeps both.
+            if (fenced.outcome !== "ok") {
+              return { released: false, refused: "lease_expired" };
+            }
+            // A close drains through the same control, so the receipt it
+            // names may be either.
+            const [open] =
+              drainOf(fenced.session.admissionState) !== undefined
+                ? await tx
+                    .select({ id: receipts.id })
+                    .from(receipts)
+                    .where(openDrainReceipt(fence.sessionId))
+                    .limit(1)
+                : [];
+            if (open?.id !== pause) {
+              return { released: false, refused: "pause_stale" };
+            }
+            const blocker = await drainBlocker(tx, fenced.session);
+            if (blocker !== null) {
+              return {
+                released: false,
+                refused: "pause_blocked",
+                reason: blocker,
+              };
+            }
+            if (!leaseHeld(fenced.attempt, await dbNow(tx))) {
+              return { released: false, refused: "lease_expired" };
+            }
           }
-          // A close drains through the same control, so the receipt it
-          // names may be either.
-          const [open] =
-            drainOf(fenced.session.admissionState) !== undefined
-              ? await tx
-                  .select({ id: receipts.id })
-                  .from(receipts)
-                  .where(openDrainReceipt(fence.sessionId))
-                  .limit(1)
-              : [];
-          if (open?.id !== pause) {
-            return { released: false, refused: "pause_stale" };
-          }
-          const blocker = await drainBlocker(tx, fenced.session);
-          if (blocker !== null) {
-            return {
-              released: false,
-              refused: "pause_blocked",
-              reason: blocker,
-            };
-          }
-          if (!leaseHeld(fenced.attempt, await dbNow(tx))) {
-            return { released: false, refused: "lease_expired" };
-          }
-        }
-        const [attempt] = await tx
-          .update(attempts)
-          .set({
-            state: "exited",
-            endedAt: now,
-            endReason: boundedReason(input.reason),
-          })
-          .where(ownedAttempt(fence))
-          .returning({ id: attempts.id, executionId: attempts.executionId });
-        if (!attempt) return { released: false };
-        await revokeCredentials(tx, fence.attemptId, now);
-        // The epoch moves on so nothing from this attempt lands later, but
-        // pod_id/execution_id stay: the session is not claimable until the
-        // backend confirms the execution is gone (confirmExecutionGone).
-        expectFenced(
-          await tx
-            .update(sessions)
+          const left =
+            input.unsaved === undefined ||
+            pause !== undefined ||
+            fenced.outcome !== "ok"
+              ? null
+              : await leaveUnsaved(tx, notices, {
+                  session: fenced.session,
+                  attemptId: fence.attemptId,
+                  unsaved: input.unsaved,
+                  now,
+                });
+          leftUnsaved = left !== null;
+          const [attempt] = await tx
+            .update(attempts)
             .set({
-              leaseEpoch: sql`${sessions.leaseEpoch} + 1`,
-              // A drain was asked of it, so a startup it cut short is not
-              // counted; the failures before it still are.
-              ...(input.drained
-                ? {
-                    restoreAttemptId: sql`NULLIF(${sessions.restoreAttemptId}, ${fence.attemptId})`,
-                  }
-                : {}),
-              updatedAt: now,
+              state: "exited",
+              endedAt: now,
+              endReason: boundedReason(input.reason),
             })
-            .where(fencedSession(fence))
-            .returning({ id: sessions.id }),
-          "session",
+            .where(ownedAttempt(fence))
+            .returning({ id: attempts.id, executionId: attempts.executionId });
+          if (!attempt) return { released: false };
+          await revokeCredentials(tx, fence.attemptId, now);
+          // The epoch moves on so nothing from this attempt lands later, but
+          // pod_id/execution_id stay: the session is not claimable until the
+          // backend confirms the execution is gone (confirmExecutionGone).
+          expectFenced(
+            await tx
+              .update(sessions)
+              .set({
+                leaseEpoch: sql`${sessions.leaseEpoch} + 1`,
+                // A drain was asked of it, so a startup it cut short is not
+                // counted; the failures before it still are.
+                ...(input.drained
+                  ? {
+                      restoreAttemptId: sql`NULLIF(${sessions.restoreAttemptId}, ${fence.attemptId})`,
+                    }
+                  : {}),
+                ...left,
+                updatedAt: now,
+              })
+              .where(fencedSession(fence))
+              .returning({ id: sessions.id }),
+            "session",
+          );
+          // The scheduler reclaims the execution and its slot once it sees the
+          // worker gone, which follows this release closely.
+          await wakeScheduler(tx, "released");
+          if (pause !== undefined) {
+            // The pause's stop intent, after the epoch discard above: the
+            // scheduler removes the execution, and confirmExecutionGone settles
+            // the session paused once it is seen gone.
+            await tx
+              .update(executions)
+              .set({ desiredState: "terminated" })
+              .where(eq(executions.id, attempt.executionId));
+          }
+          return { released: true };
+        },
+      );
+      if (leftUnsaved) {
+        options.logger?.warn(
+          "Idle worker went without what it could not save",
+          {
+            session_id: fence.sessionId,
+            attempt_id: fence.attemptId,
+            reason: input.unsaved?.reason,
+            metric: "unsaved_releases_total",
+            value: 1,
+          },
         );
-        // The scheduler reclaims the execution and its slot once it sees the
-        // worker gone, which follows this release closely.
-        await wakeScheduler(tx, "released");
-        if (pause !== undefined) {
-          // The pause's stop intent, after the epoch discard above: the
-          // scheduler removes the execution, and confirmExecutionGone settles
-          // the session paused once it is seen gone.
-          await tx
-            .update(executions)
-            .set({ desiredState: "terminated" })
-            .where(eq(executions.id, attempt.executionId));
-        }
-        return { released: true };
-      });
+      }
+      return result;
     },
 
     readyAtomic(input: ReadyInput): Promise<ReadyResult> {

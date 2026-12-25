@@ -181,6 +181,7 @@ export async function resumableFromStopped(
     | "checkpointPendingReason"
     | "contextResetCheckpointRevision"
     | "contextResetTurnSequence"
+    | "unsavedTurnSequence"
   >,
 ): Promise<boolean> {
   return (

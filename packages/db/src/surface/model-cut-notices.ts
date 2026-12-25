@@ -23,6 +23,7 @@ import {
   checkpointUnrestoredNoticeText,
   drainHeldDedupeKey,
   drainHeldNoticeText,
+  type FailingSaves,
   modelCutDedupeKey,
   modelCutEventMessage,
   modelCutNoticeText,
@@ -33,10 +34,14 @@ import {
   repositoryStopText,
   runtimeRetiredDedupeKey,
   runtimeRetiredNoticeText,
+  savesFailingDedupeKey,
+  savesFailingNoticeText,
   seatStopDedupeKey,
   seatStopNoticeText,
   unsavedDrainDedupeKey,
   unsavedDrainNoticeText,
+  unsavedWorkDedupeKey,
+  unsavedWorkNoticeText,
   workerImageReplacedDedupeKey,
   workerImageReplacedNoticeText,
   workspaceReplacedDedupeKey,
@@ -47,7 +52,7 @@ import {
   readCheckpointSizeRefusal,
   TRANSCRIPT_LIMITS,
 } from "@werft-ai/runtime-core";
-import { eq } from "drizzle-orm";
+import { eq, inArray } from "drizzle-orm";
 import { dbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import { agents, slackOutbox } from "../schema.ts";
@@ -407,6 +412,68 @@ export function enqueueRemoteBaseRefusedNotices(
   });
 }
 
+/**
+ * The thread hears that its work is not being saved, once a stretch. A
+ * workspace over its limit has said so by its own line when it was first
+ * refused, unless that was before an earlier worker went without its work.
+ */
+export async function tellSavesFailing(
+  tx: Database,
+  input: FailingSaves & { sessionId: string; tooLarge: boolean },
+): Promise<Date | null> {
+  const { sessionId } = input;
+  const link = await sessionNoticeThread(tx, sessionId, "through_mute");
+  if (!link) return dbNow(tx);
+  const dedupeKey = (workspaceId: string, linkId: string) =>
+    savesFailingDedupeKey(workspaceId, sessionId, input, linkId);
+  const keys = [dedupeKey(link.workspaceId, link.id)];
+  if (input.tooLarge && input.unsavedTurn === null) {
+    keys.push(
+      checkpointStorageLimitDedupeKey(
+        link.workspaceId,
+        sessionId,
+        input.pointerRevision ?? -1,
+        link.id,
+      ),
+    );
+  }
+  const [told] = await tx
+    .select({ status: slackOutbox.status, slackTs: slackOutbox.slackTs })
+    .from(slackOutbox)
+    .where(inArray(slackOutbox.dedupeKey, keys))
+    .limit(1);
+  if (told === undefined) {
+    const written = await enqueueThreadNotice(tx, sessionId, {
+      throughMute: true,
+      text: savesFailingNoticeText,
+      dedupeKey,
+    });
+    return written === 0 ? dbNow(tx) : null;
+  }
+  if (told.status === "pending" || told.status === "sending") return null;
+  // A post's ts is the time Slack took it, in seconds.
+  const sentAt = Number(told.slackTs ?? Number.NaN) * 1_000;
+  return Number.isFinite(sentAt) ? new Date(sentAt) : dbNow(tx);
+}
+
+/** The thread hears that a worker went without what it could not save. */
+export function enqueueUnsavedWorkNotice(
+  tx: Database,
+  input: { sessionId: string; turnSequence: number; savedAt: Date | null },
+): Promise<number> {
+  return enqueueThreadNotice(tx, input.sessionId, {
+    throughMute: true,
+    text: (locale) => unsavedWorkNoticeText(locale, input.savedAt),
+    dedupeKey: (workspaceId, linkId) =>
+      unsavedWorkDedupeKey(
+        workspaceId,
+        input.sessionId,
+        input.turnSequence,
+        linkId,
+      ),
+  });
+}
+
 /** `!mute` hides the cut turn's line, so a muted thread hears this one. */
 export function enqueueMutedUnsavedDrainNotice(
   tx: Database,
@@ -451,6 +518,8 @@ export const slackSessionThreadNotices: SessionThreadNotices = {
   enqueueCheckpointStashNotices,
   enqueueWorkspaceReplacedNotices,
   enqueueRemoteBaseRefusedNotices,
+  tellSavesFailing,
+  enqueueUnsavedWorkNotice,
   enqueueMutedUnsavedDrainNotice,
   enqueueDrainHeldNotice,
   redrawParkedCards,

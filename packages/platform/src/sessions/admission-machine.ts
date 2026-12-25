@@ -49,7 +49,7 @@ export type AdmissionFacts = {
   unknown_covered: boolean;
   /** A checkpoint a worker may restore. */
   restore_point: boolean;
-  /** A turn ran that no such checkpoint holds. */
+  /** A turn ran that no such checkpoint holds, and no worker left unsaved. */
   uncovered: boolean;
   /** The same, and no start_fresh wrote it off. */
   gap: boolean;

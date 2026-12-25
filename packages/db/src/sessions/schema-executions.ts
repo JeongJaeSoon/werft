@@ -628,6 +628,11 @@ export const workerLaunches = pgTable(
     index("worker_launches_handover_told_idx")
       .on(table.slotReleasedAt)
       .where(sql`${table.handoverToldAt} IS NOT NULL`),
+    // The launches that ended since a given time: whose sessions saved since
+    // then, while another's saves fail (`leavesUnsavedForPerson`).
+    index("worker_launches_released_idx")
+      .on(table.slotReleasedAt)
+      .where(sql`${table.slotReleasedAt} IS NOT NULL`),
     // Every reservation asks whether this session already holds a launch.
     index("worker_launches_open_session_idx")
       .on(table.sessionId)

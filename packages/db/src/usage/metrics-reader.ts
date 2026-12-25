@@ -1,6 +1,8 @@
 import {
+  type CheckpointBlockReason,
   CONVERSATION_TURN_PRIORITY_CLASS_VALUES,
   type ConversationTurnPriorityClass,
+  checkpointBlockReasonSchema,
   ENDED_ADMISSION_STATES,
   TOOL_AUDIT_BASIS_VALUES,
   TOOL_AUDIT_BASIS_VERDICT,
@@ -221,6 +223,8 @@ export type PlatformMetricsSnapshot = {
   outcomeUnknownTurns: number;
   /** Open launches whose worker waits for room no node has. */
   waitingForCapacity: number;
+  /** Sessions holding a slot whose last save failed, every reason, 0 for none. */
+  unsavedSessions: { reason: CheckpointBlockReason; count: number }[];
   /**
    * Replies held for their work's judgment (`m1_to_task`) M1 spoke to that
    * neither an unasked turn nor a session's turn took, ten minutes on.
@@ -341,6 +345,7 @@ export async function readPlatformMetrics(
     settledTurns,
     outcomeUnknownTurns,
     waitingForCapacity,
+    unsavedSessions,
     heldRepliesUnanswered,
     slackUninstallPurgesOverdue,
     toolCallRows,
@@ -366,6 +371,7 @@ export async function readPlatformMetrics(
     readSettledTurns(db, options.buckets),
     readOutcomeUnknownTurns(db),
     readWaitingForCapacity(db),
+    readUnsavedSessions(db),
     readHeldRepliesUnanswered(db),
     readSlackUninstallPurgesOverdue(db),
     readToolCalls(db),
@@ -394,6 +400,7 @@ export async function readPlatformMetrics(
     settledTurns,
     outcomeUnknownTurns,
     waitingForCapacity,
+    unsavedSessions,
     heldRepliesUnanswered,
     slackUninstallPurgesOverdue,
     toolCalls: toolCallRows,
@@ -750,6 +757,27 @@ async function readWaitingForCapacity(db: Database) {
       ),
     );
   return row?.count ?? 0;
+}
+
+async function readUnsavedSessions(db: Database) {
+  const rows = await db
+    .select({
+      reason: sessions.checkpointPendingReason,
+      count: sql<number>`count(*)`.mapWith(Number),
+    })
+    .from(workerLaunches)
+    .innerJoin(sessions, eq(sessions.executionId, workerLaunches.executionId))
+    .where(
+      and(
+        isNull(workerLaunches.slotReleasedAt),
+        isNotNull(sessions.checkpointPendingReason),
+      ),
+    )
+    .groupBy(sessions.checkpointPendingReason);
+  return checkpointBlockReasonSchema.options.map((reason) => ({
+    reason,
+    count: rows.find((row) => row.reason === reason)?.count ?? 0,
+  }));
 }
 
 // By post: a post held twice is one reply, answered by an unasked turn of

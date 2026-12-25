@@ -876,6 +876,7 @@ class MemoryStore implements SchedulerStore {
             this.storageNow() - (this.backgroundSince.get(row.sessionId) ?? 0),
           busy: this.busySessions.has(row.sessionId),
           stayed: this.stayedSessions.has(row.sessionId),
+          unsaved: false,
         })),
       asked: rows.flatMap((row) => {
         const asked = this.handovers.get(row.executionId);

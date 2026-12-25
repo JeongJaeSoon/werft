@@ -13,6 +13,7 @@ import type {
   ActionNotice,
   CallerLimitDimension,
   CheckpointStateInput,
+  FailingSaves,
 } from "@werft-ai/platform";
 import type { CheckpointSizeRefusal } from "@werft-ai/runtime-core";
 import type { Database } from "../queries.ts";
@@ -181,6 +182,21 @@ export type SessionThreadNotices = {
       checkpointRevision: number;
       restoreSuccessCount?: number;
     },
+  ): Promise<number>;
+  /**
+   * Has the thread told, once a stretch, that its work is not being saved
+   * (`tooLarge`: over what a checkpoint holds, which its own line may have
+   * said already). When that went out, or now where no one can be told
+   * there; null while it is still on its way.
+   */
+  tellSavesFailing(
+    tx: Database,
+    input: FailingSaves & { sessionId: string; tooLarge: boolean },
+  ): Promise<Date | null>;
+  /** A worker went without what it could not save after that turn. */
+  enqueueUnsavedWorkNotice(
+    tx: Database,
+    input: { sessionId: string; turnSequence: number; savedAt: Date | null },
   ): Promise<number>;
   /** Only a muted thread: the others hear the cut turn's own line. */
   enqueueMutedUnsavedDrainNotice(

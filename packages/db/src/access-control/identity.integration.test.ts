@@ -131,6 +131,8 @@ const ADDED_COLUMNS: Record<string, string[]> = {
     //
     "context_reset_turn_sequence",
     "context_reset_checkpoint_revision",
+    "unsaved_turn_sequence",
+    "unsaved_told_at",
     // arrives as false
     "input_announced",
     //

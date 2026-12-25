@@ -65,6 +65,7 @@ type BlockerSession = Pick<
   | "checkpointFallbackRevision"
   | "checkpointPendingReason"
   | "contextResetCheckpointRevision"
+  | "unsavedTurnSequence"
   | "pauseReason"
 >;
 

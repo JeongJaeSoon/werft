@@ -2686,10 +2686,12 @@ export function createWorkerGateway(
             if (result.outcome !== "ok") rejected(result);
             unread = result.handoverUnread === true;
             // No new input comes to a draining attempt or a session over
-            // budget, and a seat handover is told at once: the poll ends now.
+            // budget, and a worker that is to go is told at once: it ends now.
             if (
               result.input ||
-              (result.draining ?? result.stopBackground) === true ||
+              (result.draining ??
+                result.stopBackground ??
+                result.leaveUnsaved) === true ||
               result.blocked !== undefined ||
               due()
             ) {
@@ -3478,6 +3480,14 @@ export function createWorkerGateway(
           ? {}
           : { pauseControlId: request.pause_control_id }),
         ...(request.stop_kind === "drain" ? { drained: true } : {}),
+        ...(request.unsaved === undefined
+          ? {}
+          : {
+              unsaved: {
+                turnId: request.unsaved.turn_id,
+                reason: request.unsaved.reason,
+              },
+            }),
       });
       if ("refused" in result) {
         switch (result.refused) {

@@ -349,6 +349,7 @@ describe("a checkpoint committed outside a turn", () => {
     expect(await contextCoverage(db, session)).toEqual({
       lastRanTurn: 1,
       checkpointedTurn: null,
+      unsavedTurn: null,
     });
     expect(await gap(sessionId)).toBe(true);
   });
@@ -451,6 +452,7 @@ describe("coverage, which a commit outside a turn does not change the rules of",
     expect(await contextCoverage(db, session)).toEqual({
       lastRanTurn: 1,
       checkpointedTurn: null,
+      unsavedTurn: null,
     });
     expect(await gap(sessionId)).toBe(true);
   });

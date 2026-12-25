@@ -8,6 +8,8 @@ import { MemoryLogSink, StructuredLogger } from "@werft-ai/observability";
 import {
   drainHeldNoticeText,
   remoteBaseRefusedNoticeText,
+  savesFailingNoticeText,
+  unsavedWorkNoticeText,
   workspaceReplacedNoticeText,
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
@@ -46,7 +48,9 @@ import {
 import {
   enqueueDrainHeldNotice,
   enqueueModelCutNotices,
+  enqueueUnsavedWorkNotice,
   slackSessionThreadNotices,
+  tellSavesFailing,
 } from "./surface/model-cut-notices.ts";
 import { createPostgresSlackOutboxStore } from "./surface/slack-outbox.ts";
 import { fixtureAgent } from "./testing/fixture-agent.ts";
@@ -1027,7 +1031,7 @@ describe("a workspace over what one checkpoint may pin", () => {
       },
     ]);
     expect(rows[0]?.body.text).toContain(
-      "저장본이 상한(전체 10GB, 커밋 256MB)을 넘어 이 작업은 자리를 계속 쓰고 있어요. 큰 파일을 지우거나 작업 공간 밖으로 옮기면 풀려요. 큰 파일을 커밋했다면 그 커밋도 되돌려야 해요.",
+      "저장본이 상한(전체 10GB, 커밋 256MB)을 넘어 저장하지 못했어요. 계속 저장하지 못하면 작업을 멈추고, 저장하지 못한 변경은 사라져요. 큰 파일을 지우거나 작업 공간 밖으로 옮기면 풀려요. 큰 파일을 커밋했다면 그 커밋도 되돌려야 해요.",
     );
     expect(
       (await db.select().from(sessions).where(eq(sessions.id, w.sessionId)))[0]
@@ -1091,7 +1095,7 @@ describe("a workspace over what one checkpoint may pin", () => {
 
     const rows = await w.outbox();
     expect(rows.map((row) => row.body.text)).toEqual([
-      "추적하지 않는 파일이 12,000개로, 담을 수 있는 10,000개를 넘었어요. 그래서 이 작업은 자리를 계속 쓰고 있어요. 파일을 지우거나 .gitignore에 넣으면 다음 저장 때 풀려요. 그 파일들은 저장본에 담기지 않아요.",
+      "추적하지 않는 파일이 12,000개로, 담을 수 있는 10,000개를 넘었어요. 계속 저장하지 못하면 작업을 멈추고, 저장하지 못한 변경은 사라져요. 파일을 지우거나 .gitignore에 넣으면 다음 저장 때 풀려요. 그 파일들은 저장본에 담기지 않아요.",
     ]);
   });
 
@@ -1115,7 +1119,7 @@ describe("a workspace over what one checkpoint may pin", () => {
     });
 
     expect((await w.outbox()).map((row) => row.body.text)).toEqual([
-      "저장본이 상한(전체 10GB, 커밋 256MB)을 넘어 이 작업은 자리를 계속 쓰고 있어요. 큰 파일을 지우거나 작업 공간 밖으로 옮기면 풀려요. 큰 파일을 커밋했다면 그 커밋도 되돌려야 해요.",
+      "저장본이 상한(전체 10GB, 커밋 256MB)을 넘어 저장하지 못했어요. 계속 저장하지 못하면 작업을 멈추고, 저장하지 못한 변경은 사라져요. 큰 파일을 지우거나 작업 공간 밖으로 옮기면 풀려요. 큰 파일을 커밋했다면 그 커밋도 되돌려야 해요.",
     ]);
   });
 });
@@ -1532,6 +1536,107 @@ describe("a session stopped at a claim because its model left the list", () => {
     // PGlite hands notices over after the statement that committed them.
     await client.query("SELECT 1");
     expect(woken).toEqual(["outbox"]);
+  });
+});
+
+describe("a session whose saves keep failing", () => {
+  const failing = (sessionId: string, more: { tooLarge?: boolean } = {}) =>
+    tellSavesFailing(db, {
+      sessionId,
+      pointerRevision: 1,
+      unsavedTurn: null,
+      tooLarge: false,
+      ...more,
+    });
+  /** Starts sending every queued post, and gives those that may go. */
+  async function sending() {
+    const store = createPostgresSlackOutboxStore(db);
+    const claims: Awaited<ReturnType<typeof store.claim>> = [];
+    for (const claim of await store.claim({ limit: 10, leaseMs: 30_000 })) {
+      const begun = await store.beginSend(claim);
+      if (begun !== false && typeof begun !== "string") claims.push(claim);
+    }
+    return {
+      texts: claims.map((claim) => claim.body.text),
+      taken: async (slackTs: string) => {
+        for (const claim of claims) {
+          await store.settle(claim, { status: "sent", slackTs });
+        }
+      },
+    };
+  }
+
+  test.each([{}, { muted: true }])(
+    "counts as told from when Slack took the one post, a muted thread's too (%p)",
+    async (flags) => {
+      const w = await world();
+      const creator = await w.person("creator", { locale: "en" });
+      await w.startSession(creator);
+      await w.thread(creator, flags);
+
+      expect(await failing(w.sessionId)).toBeNull();
+      expect(await failing(w.sessionId)).toBeNull();
+      const post = await sending();
+      expect(post.texts).toEqual([savesFailingNoticeText("en")]);
+      // On its way: not known to have arrived.
+      expect(await failing(w.sessionId)).toBeNull();
+
+      const sentAt = new Date("2026-11-09T01:00:00Z");
+      await post.taken(`${sentAt.getTime() / 1_000}.000100`);
+      const told = await failing(w.sessionId);
+      expect(Math.round((told?.getTime() ?? 0) / 1_000)).toBe(
+        sentAt.getTime() / 1_000,
+      );
+      expect(await w.outbox()).toHaveLength(1);
+    },
+  );
+
+  test("a post Slack refused for good, and a session with no thread, count as told now", async () => {
+    const w = await world();
+    const creator = await w.person("creator");
+    await w.startSession(creator);
+    expect(await failing(w.sessionId)).toBeInstanceOf(Date);
+    expect(await w.outbox()).toEqual([]);
+
+    await w.thread(creator);
+    expect(await failing(w.sessionId)).toBeNull();
+    await db.update(slackOutbox).set({ status: "failed" });
+    expect(await failing(w.sessionId)).toBeInstanceOf(Date);
+  });
+
+  test("the notice of a workspace over its limit is the one post, for that reason only", async () => {
+    const w = await world();
+    const creator = await w.person("creator");
+    await w.startSession(creator);
+    await checkpointAt(w.sessionId, 1);
+    await db
+      .update(sessions)
+      .set({ checkpointRevision: 1 })
+      .where(eq(sessions.id, w.sessionId));
+    await w.thread(creator);
+    await createPostgresWorkerUnitOfWork(db).checkpointStateAtomic({
+      fence: await bind(w.sessionId, "att-1"),
+      now: NOW,
+      pendingReason: "workspace_too_large",
+      workspaceLimitBytes: 10 * 1024 ** 3,
+    });
+    expect(await w.outbox()).toHaveLength(1);
+
+    expect(await failing(w.sessionId, { tooLarge: true })).toBeNull();
+    expect(await w.outbox()).toHaveLength(1);
+    expect(await failing(w.sessionId)).toBeNull();
+    expect(await w.outbox()).toHaveLength(2);
+  });
+
+  test("once given up, the thread hears from when it goes on, once for the turn", async () => {
+    const w = await world();
+    const creator = await w.person("creator", { locale: "ko" });
+    await w.startSession(creator);
+    await w.thread(creator, { muted: true });
+    const input = { sessionId: w.sessionId, turnSequence: 4, savedAt: NOW };
+    await enqueueUnsavedWorkNotice(db, input);
+    await enqueueUnsavedWorkNotice(db, input);
+    expect((await sending()).texts).toEqual([unsavedWorkNoticeText("ko", NOW)]);
   });
 });
 

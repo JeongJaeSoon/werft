@@ -535,6 +535,11 @@ export type NextInputResult =
        */
       workerChange?: true;
       /**
+       * The saves of the worker, idle, keep failing and its session's thread
+       * was told so: it captures once more and goes even when that fails.
+       */
+      leaveUnsaved?: true;
+      /**
        * A seat handover is asked of the attempt's launch, and another
        * transaction held the launch row: nothing was read of the ask and
        * nothing handed out. The poll reads again at its next wake, a short
@@ -791,6 +796,12 @@ export type ReleaseInput = {
   pauseControlId?: string;
   /** The worker was asked to stop rather than failing. */
   drained?: boolean;
+  /**
+   * The last turn that ran, whose work the worker could not save and went
+   * without, told to (`leaveUnsaved`), and why. Recorded only as long as
+   * that still holds; the release itself is made either way.
+   */
+  unsaved?: { turnId: string; reason: CheckpointBlockReason };
 };
 export type ReleaseResult =
   | { released: boolean }

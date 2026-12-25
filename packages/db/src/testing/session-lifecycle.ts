@@ -64,9 +64,10 @@ export type Observed = {
   openInterrupt: boolean;
 };
 
-/** An event of the table, or one of the ways a turn ends that the table does not tell apart. */
+/** An event of the table, or one of the ways a turn ends or a worker goes that the table does not tell apart. */
 export type LifecycleStep =
   | AdmissionEvent
+  | "worker_released_unsaved"
   | "turn_failed"
   | "turn_interrupted"
   | "turn_unknown_saved";
@@ -331,6 +332,24 @@ export function sessionLifecycle(
       );
       return released ? {} : { refused: "stale_worker" };
     },
+    worker_released_unsaved: async (tx, { sessionId, worker }) => {
+      const last = (await turnsOf(tx, sessionId)).at(-1);
+      if (!worker || !last) return null;
+      // Its thread was told long enough ago that the saves fail.
+      await tx
+        .update(sessions)
+        .set({ unsavedToldAt: sql`clock_timestamp() - interval '1 day'` })
+        .where(eq(sessions.id, sessionId));
+      const { released } = await testWorkerGateway(tx, CATALOG).release(
+        worker.principal,
+        {
+          ...worker.scope,
+          reason: "idle",
+          unsaved: { turn_id: String(last.sequence), reason: "publish_failed" },
+        },
+      );
+      return released ? {} : { refused: "stale_worker" };
+    },
     lease_expired: async (tx, { worker }) => {
       if (!worker) return null;
       await tx
@@ -382,7 +401,8 @@ export function sessionLifecycle(
       restore_point: hasRestorePoint(row),
       uncovered:
         coverage.lastRanTurn !== null &&
-        coverage.lastRanTurn > (coverage.checkpointedTurn ?? 0),
+        coverage.lastRanTurn >
+          Math.max(coverage.checkpointedTurn ?? 0, coverage.unsavedTurn ?? 0),
       gap: contextGap(row, coverage),
       restart_asked: row.contextRestartRequestedAt !== null,
       work_to_lose:
