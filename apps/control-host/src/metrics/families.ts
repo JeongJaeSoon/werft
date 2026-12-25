@@ -419,7 +419,7 @@ export function metricFamilies(snapshot: PlatformMetricsSnapshot): Family[] {
     {
       name: "slack_outbox_row_errors",
       type: "gauge",
-      help: "Posts to Slack still on record that were given up because working on them failed inside Werft on every try. Slack refusing one is not counted.",
+      help: "Posts to Slack still on record that were given up because working on them failed inside Werft on every try for an hour. Slack refusing one is not counted.",
       samples: [{ labels: {}, value: snapshot.slackOutbox.rowErrors }],
     },
     {

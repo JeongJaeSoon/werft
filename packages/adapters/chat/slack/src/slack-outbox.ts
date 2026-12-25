@@ -7,6 +7,7 @@ import type {
   ChannelReadAudience,
   ChannelReadGate,
   DeliveryOutcome,
+  SurfaceOutboxBody,
   SurfaceOutboxCards,
   SurfaceOutboxClaim,
   SurfaceOutboxDelivery,
@@ -26,6 +27,7 @@ import {
   SURFACE_OUTBOX_KIND_TABLE,
   SURFACE_ROW_ERROR_CODE,
   type SurfaceChannelLifecycle,
+  surfaceOutboxLook,
   surfaceToldKey,
 } from "@werft-ai/platform";
 import {
@@ -122,6 +124,16 @@ export type SlackOutboxDrain = {
 
 /** How long a row waits for its web input's Slack post before it closes. */
 export const SLACK_INPUT_HOLD_MS = 60 * 60_000;
+
+/**
+ * How long a row whose work throws each time is tried again before it is given
+ * up on: time enough to put back a release that broke it.
+ */
+export const SLACK_ROW_ERROR_MAX_MS = 60 * 60_000;
+
+/** The wait before the next try: 30 s, twice that each time, 5 min at most. */
+const rowErrorWaitMs = (threwForMs: number) =>
+  Math.min(5 * 60_000, 30_000 + threwForMs);
 
 /** How long one pass's posts wait, in all, to be told who reads a channel. */
 export const SLACK_MEMBERS_WAIT_MS = 5_000;
@@ -273,13 +285,13 @@ export async function drainSlackOutbox(deps: {
     heldClosed: 0,
     linksClosed: 0,
   };
-  // A reply Slack may or may not hold: the thread hears so, once.
-  const noticeUncertain = async (row: SurfaceOutboxLost) => {
-    if (row.kind !== "reply" || row.sessionId === null) return;
-    const link_url = sessionUrl(deps.consoleOrigin, row.sessionId);
-    const locale = row.body.locale ?? DEFAULT_USER_LOCALE;
-    const text = SLACK_OUTBOX_MESSAGES[locale].uncertain;
-    await deps.outbox.enqueue({
+  // What a row's thread is told of it, once.
+  const tellThread = (
+    row: SurfaceOutboxLost,
+    dedupeKey: string,
+    body: SurfaceOutboxBody,
+  ) =>
+    deps.outbox.enqueue({
       workspaceId: row.workspaceId,
       agentId: row.agentId,
       appId: row.appId,
@@ -290,12 +302,36 @@ export async function drainSlackOutbox(deps: {
       surfaceUserId: null,
       sessionId: row.sessionId,
       sessionLinkId: row.sessionLinkId,
-      body:
-        link_url === undefined ? { text, locale } : { text, locale, link_url },
-      dedupeKey: `uncertain:${row.id}`,
+      body,
+      dedupeKey,
       sources: row.sources ?? null,
       sourcesTurn: row.sourcesTurn ?? null,
     });
+  // A reply Slack may or may not hold, or will never: the thread hears so.
+  const noticeUncertain = async (row: SurfaceOutboxLost) => {
+    if (row.kind !== "reply" || row.sessionId === null) return;
+    const link_url = sessionUrl(deps.consoleOrigin, row.sessionId);
+    const locale = row.body.locale ?? DEFAULT_USER_LOCALE;
+    const text = SLACK_OUTBOX_MESSAGES[locale].uncertain;
+    await tellThread(
+      row,
+      `uncertain:${row.id}`,
+      link_url === undefined ? { text, locale } : { text, locale, link_url },
+    );
+  };
+  // An answer given up on, to whoever waits for it. A bot that called is not
+  // told: it would call again.
+  const noticeGivenUp = async (row: SurfaceOutboxClaim) => {
+    if (
+      row.kind !== "conversation_reply" ||
+      !row.personAsked ||
+      surfaceOutboxLook(row) === "notice"
+    ) {
+      return noticeUncertain(row);
+    }
+    const locale = row.body.locale ?? DEFAULT_USER_LOCALE;
+    const text = SLACK_NOTICE_MESSAGES[locale].mentionFailed;
+    await tellThread(row, `given_up:${row.id}`, { text, locale });
   };
   // An approval wait's direct message whose person's place in the request's
   // private channels the reconciler's cached list could not tell goes only
@@ -872,10 +908,10 @@ export async function drainSlackOutbox(deps: {
       );
     }
   };
-  // Ends a row whose work threw: tried again, up to the tries every send has,
-  // or `uncertain` once its send began, as Slack may hold it. Whether it waits
-  // to be tried again. A store no row can be worked on without is thrown on,
-  // the row uncounted.
+  // Ends a row whose work threw: tried again until it has thrown for
+  // `SLACK_ROW_ERROR_MAX_MS`, then given up on, or `uncertain` once its send
+  // began, as Slack may hold it. Whether it waits to be tried again. A store no
+  // row can be worked on without is thrown on, the row untouched.
   const endThrown = async (
     claim: SurfaceOutboxClaim,
     step: SendStep,
@@ -888,16 +924,30 @@ export async function drainSlackOutbox(deps: {
       ...faultOf(error),
     });
     if (step === "settled") return false;
+    const threwForMs = claim.rowErrorForMs ?? 0;
     const outcome: SurfaceOutboxSettle =
       step === "begun"
         ? { status: "uncertain", errorCode: "send_threw" }
-        : claim.attempts >= SLACK_SEND_MAX_ATTEMPTS
+        : threwForMs >= SLACK_ROW_ERROR_MAX_MS
           ? { status: "failed", errorCode: SURFACE_ROW_ERROR_CODE }
           : {
               status: "pending",
               errorCode: SURFACE_ROW_ERROR_CODE,
-              retryInMs: slackInboundBackoffMs(claim.attempts),
+              retryInMs: rowErrorWaitMs(threwForMs),
             };
+    if (outcome.status === "failed") {
+      // Before its settle, so a pass that dies between leaves none untold; the
+      // thread's order holds the notice until the row has ended.
+      try {
+        await noticeGivenUp(claim);
+      } catch (untellable) {
+        if (deps.storeDown?.(untellable)) throw untellable;
+        deps.logger.warn("Slack thread not told of a send given up", {
+          ...idsOf(claim),
+          ...faultOf(untellable),
+        });
+      }
+    }
     try {
       const settled = await settle(claim, outcome);
       if (settled && outcome.status === "uncertain") {

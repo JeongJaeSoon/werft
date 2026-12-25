@@ -1,5 +1,5 @@
 {
-  "id": "9c632d01-9b05-49e6-bac3-4a835dd36e0d",
+  "id": "174c7b93-62f3-44fc-b870-e197d5edf57a",
   "prevId": "d2c8fcc4-e0b8-42db-a8c1-5a55d1593600",
   "version": "7",
   "dialect": "postgresql",
@@ -34391,6 +34391,12 @@
         "error_code": {
           "name": "error_code",
           "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "row_error_since": {
+          "name": "row_error_since",
+          "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
         },

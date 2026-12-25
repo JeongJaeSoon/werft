@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { SLACK_NOTICE_MESSAGES } from "@werft-ai/contracts";
 import type {
   SurfaceOutboxClaim,
   SurfaceOutboxLost,
@@ -6,14 +7,15 @@ import type {
   SurfaceOutboxStore,
 } from "@werft-ai/platform";
 import type { RowDelivery } from "./outbox-delivery.ts";
-import { slackInboundBackoffMs } from "./slack-inbox.ts";
 import { drainSlackOutbox } from "./slack-outbox.ts";
+import { SLACK_OUTBOX_MESSAGES } from "./slack-outbox-render.ts";
 import { SLACK_SEND_MAX_ATTEMPTS } from "./slack-send-result.ts";
 
 // A row working on which throws is ended on its own: what a pass does with it
 // and with the rows claimed beside it.
 
 const WORDS = "What only the thread may read.";
+const HOUR_MS = 60 * 60_000;
 
 const row = (
   id: string,
@@ -61,6 +63,7 @@ async function drain(
   const settled: Record<string, SurfaceOutboxSettle> = {};
   const posted: string[] = [];
   const enqueued: string[] = [];
+  const told: string[] = [];
   const logged: string[] = [];
   const batches = [rows, []];
   const send = async ({
@@ -79,6 +82,7 @@ async function drain(
     enqueue: async (entry) => {
       enqueue();
       enqueued.push(entry.dedupeKey);
+      told.push(entry.body.text);
       return "enqueued";
     },
     readerLocale: async () => null,
@@ -128,7 +132,7 @@ async function drain(
     (value) => ({ drain: value, failed: null }),
     (failed: unknown) => ({ drain: null, failed }),
   );
-  return { ...pass, settled, posted, enqueued, logged };
+  return { ...pass, settled, posted, enqueued, told, logged };
 }
 
 const SENT = { status: "sent", slackTs: "1700000000.000200" } as const;
@@ -144,22 +148,74 @@ describe("a row working on which throws", () => {
       b: {
         status: "pending",
         errorCode: "row_error",
-        retryInMs: slackInboundBackoffMs(1),
+        retryInMs: 30_000,
       },
       c: SENT,
     });
     expect(pass.drain).toMatchObject({ claimed: 3, sent: 2, retried: 1 });
   });
 
-  test("is given up at the last try a send has", async () => {
-    const pass = await drain(
-      [row("a", { attempts: SLACK_SEND_MAX_ATTEMPTS })],
-      {
-        throws: { a: "before" },
-      },
-    );
-    expect(pass.settled).toEqual({
+  test("is tried again for an hour, however many tries that takes", async () => {
+    let rowErrorForMs = 0;
+    const waits: number[] = [];
+    while (rowErrorForMs < HOUR_MS) {
+      // Its other tries spent do not end it: they are counted apart.
+      const { settled } = await drain(
+        [row("a", { attempts: SLACK_SEND_MAX_ATTEMPTS, rowErrorForMs })],
+        { throws: { a: "before" } },
+      );
+      if (settled.a?.status !== "pending") throw new Error("given up early");
+      waits.push(settled.a.retryInMs / 1_000);
+      rowErrorForMs += settled.a.retryInMs;
+    }
+    expect(waits.slice(0, 6)).toEqual([30, 60, 120, 240, 300, 300]);
+    const last = await drain([row("a", { rowErrorForMs })], {
+      throws: { a: "before" },
+    });
+    expect(last.settled).toEqual({
       a: { status: "failed", errorCode: "row_error" },
+    });
+  });
+
+  describe("given up on", () => {
+    const answer = { kind: "conversation_reply", personAsked: true } as const;
+    const givenUp = (over: Partial<SurfaceOutboxClaim>, enqueue?: () => void) =>
+      drain([row("a", { rowErrorForMs: HOUR_MS, ...over })], {
+        throws: { a: "before" },
+        enqueue,
+      });
+
+    test("tells whoever waits for an answer, in the words there are for it", async () => {
+      const asked = await givenUp(answer);
+      expect(asked.enqueued).toEqual(["given_up:a"]);
+      expect(asked.told).toEqual([SLACK_NOTICE_MESSAGES.en.mentionFailed]);
+      const session = { kind: "reply", sessionId: "session-1" } as const;
+      const reply = await givenUp(session);
+      expect(reply.enqueued).toEqual(["uncertain:a"]);
+      expect(reply.told).toEqual([SLACK_OUTBOX_MESSAGES.en.uncertain]);
+    });
+
+    test("tells nothing of an answer nobody waits for, or of a notice", async () => {
+      for (const over of [
+        { ...answer, personAsked: false },
+        { ...answer, body: { text: WORDS, look: "notice" as const } },
+        { kind: "failure_notice" as const },
+        { kind: "progress" as const },
+      ]) {
+        const pass = await givenUp(over);
+        expect(pass.enqueued).toEqual([]);
+        expect(pass.settled.a?.status).toBe("failed");
+      }
+    });
+
+    test("ends though its thread cannot be told", async () => {
+      const pass = await givenUp(answer, () => {
+        throw new Error("not stored");
+      });
+      expect(pass.failed).toBeNull();
+      expect(pass.settled).toEqual({
+        a: { status: "failed", errorCode: "row_error" },
+      });
     });
   });
 

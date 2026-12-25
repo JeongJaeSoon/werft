@@ -1,11 +1,13 @@
 import {
   SURFACE_OUTBOX_KIND_VALUES,
   SURFACE_ROW_ERROR_CODE,
+  type SurfaceOutboxSettle,
 } from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { sqlLiterals } from "../sql-literals.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { slackOutbox } from "./schema.ts";
 import { channelNotWaiting } from "./slack-channel-left.ts";
 
 /** Whether the outbox row `row` waits for a send that may start now, no claim on it. */
@@ -51,6 +53,42 @@ export const rowsBehindInThread = sql`
 /** A row working on which threw, spelled as slack_outbox_row_error_idx is. */
 export const isRowError = (row: SQL) =>
   sql`${row}.error_code = ${sqlLiterals([SURFACE_ROW_ERROR_CODE])}`;
+
+/** What a claim tells of its row for when working on it throws. */
+export const claimedForThrows = {
+  rowErrorForMs: sql<
+    number | null
+  >`(extract(epoch FROM now() - ${slackOutbox.rowErrorSince}) * 1000)::float8`,
+  personAsked: sql<boolean>`EXISTS (
+    SELECT 1 FROM conversation_turns ct
+    WHERE ct.id = ${slackOutbox.conversationTurnId}
+      AND ct.requester_kind IN ('user', 'slack_user'))`,
+};
+
+/**
+ * What a settle does to a row's tries. An error of its own takes none: those
+ * are timed instead, from the first until a try ends without one.
+ */
+export const triesSettled = (
+  outcome: SurfaceOutboxSettle,
+  rateLimited: boolean,
+) => {
+  const { attempts, rowErrorSince, status } = slackOutbox;
+  if (
+    outcome.status !== "sent" &&
+    outcome.errorCode === SURFACE_ROW_ERROR_CODE
+  ) {
+    return { rowErrorSince: sql`coalesce(${rowErrorSince}, now())` };
+  }
+  return {
+    rowErrorSince: null,
+    // SET reads the old status: still pending means beginSend never ran. A
+    // rate-limited call gives back the attempt beginSend took.
+    attempts: rateLimited
+      ? sql`CASE WHEN ${status} = 'sending' THEN ${attempts} - 1 ELSE ${attempts} END`
+      : sql`CASE WHEN ${status} = 'pending' THEN ${attempts} + 1 ELSE ${attempts} END`,
+  };
+};
 
 /**
  * Whether neither a rate limit holds row `row` nor an earlier row of its

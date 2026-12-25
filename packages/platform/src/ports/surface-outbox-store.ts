@@ -533,6 +533,10 @@ export type SurfaceOutboxClaim = SurfaceOutboxEntry &
      * beginSend or settle does not count.
      */
     attempts: number;
+    /** How long every try has ended on the row's own error; null if the last did not. */
+    rowErrorForMs?: number | null;
+    /** On a `conversation_reply`: whether a person called for it and waits. */
+    personAsked?: boolean;
     /**
      * The parent conversation of the row's session, read at claim: the only
      * Slack channel the text may link to or name. Null or absent for a row

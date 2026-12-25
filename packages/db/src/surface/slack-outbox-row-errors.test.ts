@@ -7,6 +7,7 @@ import {
   test,
 } from "bun:test";
 import type { PGlite } from "@electric-sql/pglite";
+import { conversationTurnIdSchema } from "@werft-ai/contracts";
 import {
   SURFACE_ROW_ERROR_CODE,
   type SurfaceOutboxEntry,
@@ -113,7 +114,8 @@ describe("a row that threw", () => {
     await due("first");
     const again = await claim();
     expect(names(again)).toEqual(["first"]);
-    expect(again[0]?.attempts).toBe(2);
+    // The try that threw is not one of those a refused send has.
+    expect(again[0]?.attempts).toBe(1);
     if (again[0] === undefined) throw new Error("not claimed");
     // On its way to Slack it still holds its place.
     expect(await outbox().beginSend(again[0])).toBeTruthy();
@@ -137,6 +139,107 @@ describe("a row that threw", () => {
       errorCode: SURFACE_ROW_ERROR_CODE,
     });
     expect(names(await claim())).toEqual(["second"]);
+  });
+
+  describe("is timed from the first throw", () => {
+    const MINUTE_MS = 60_000;
+    const since = (minutes: number) =>
+      client.query(
+        "UPDATE slack_outbox SET row_error_since = now() - make_interval(mins => $1), next_attempt_at = now()",
+        [minutes],
+      );
+    async function claimed() {
+      const [row] = await claim();
+      if (row === undefined) throw new Error("not claimed");
+      return row;
+    }
+
+    test("through every throw in a row, none of them a try", async () => {
+      await enqueue("first");
+      expect((await claimed()).rowErrorForMs).toBeNull();
+      await client.query("UPDATE slack_outbox SET lease_expires_at = now()");
+      await threw("first");
+      for (const minutes of [10, 40]) {
+        await since(minutes);
+        const row = await claimed();
+        expect(row.attempts).toBe(1);
+        expect(row.rowErrorForMs).toBeGreaterThanOrEqual(minutes * MINUTE_MS);
+        expect(row.rowErrorForMs).toBeLessThan((minutes + 1) * MINUTE_MS);
+        await outbox().settle(row, {
+          status: "pending",
+          errorCode: SURFACE_ROW_ERROR_CODE,
+          retryInMs: 30_000,
+        });
+      }
+    });
+
+    // Slack put it off, by its answer or as it was about to be asked.
+    test.each([
+      ["a refused send", "transient", true],
+      ["a check not answered", "sharing_unconfirmed", false],
+      ["a rate limit", "ratelimited", true],
+    ])("and anew after %s", async (_, errorCode, begun) => {
+      await enqueue("first");
+      await threw("first");
+      await since(50);
+      const row = await claimed();
+      if (begun) expect(await outbox().beginSend(row)).toBeTruthy();
+      await outbox().settle(row, {
+        status: "pending",
+        errorCode,
+        retryInMs: 0,
+      });
+      await client.query("DELETE FROM slack_outbox_rate_blocks");
+      await due("first");
+      expect((await claimed()).rowErrorForMs).toBeNull();
+    });
+
+    test("and anew after another row's rate limit held its send", async () => {
+      await enqueue("first");
+      await threw("first");
+      await since(50);
+      const row = await claimed();
+      await client.query(
+        `INSERT INTO slack_outbox_rate_blocks (installation_id, scope, blocked_until)
+         VALUES ($1, 'channel:C0ROOM', now() + interval '1 minute')`,
+        [INSTALL],
+      );
+      expect(await outbox().beginSend(row)).toBe("rate_limited");
+      await client.query("DELETE FROM slack_outbox_rate_blocks");
+      await due("first");
+      expect((await claimed()).rowErrorForMs).toBeNull();
+    });
+  });
+
+  test("a claimed answer says whether a person called for it", async () => {
+    const kinds = ["user", "slack_user", "slack_bot", "agent"] as const;
+    for (const kind of kinds) {
+      const turn = conversationTurnIdSchema.parse(crypto.randomUUID());
+      await client.query(
+        `INSERT INTO conversation_turns (id, workspace_id, agent_id,
+           conversation_id, topic_id, origin, state, requester_kind,
+           requester_id)
+         VALUES ($1, $2, $3, gen_random_uuid(), gen_random_uuid(), 'm2',
+           'running', $4, 'U0ANY')`,
+        [turn, WORKSPACE, AGENT, kind],
+      );
+      await enqueue(kind, {
+        kind: "conversation_reply",
+        conversationTurnId: turn,
+      });
+    }
+    await enqueue("reply");
+    const asked = (await claim()).map((row) => [
+      row.dedupeKey,
+      row.personAsked,
+    ]);
+    expect(asked).toEqual([
+      ["user", true],
+      ["slack_user", true],
+      ["slack_bot", false],
+      ["agent", false],
+      ["reply", false],
+    ]);
   });
 
   test("a post at the channel's top holds no other there", async () => {
