@@ -50,7 +50,6 @@ import { fixtureSessionThread } from "../testing/session-thread.ts";
 import { makeFixtureRelease, releaseAgent } from "../testing/spec-pins.ts";
 import {
   EMPTIED_WORDS,
-  LEFT_WORDS,
   WORDS_AT_DELETION,
 } from "../testing/words-at-deletion.ts";
 import { createPostgresConversationDeletion } from "./conversation-deletion.ts";
@@ -308,38 +307,6 @@ describe("a deletion carried out", () => {
       ),
     );
   });
-
-  test.each([
-    [
-      "",
-      new URL(
-        "../../../../apps/docs/content/docs/run-server/self-hosting/reference/storage.mdx",
-        import.meta.url,
-      ),
-    ],
-    [
-      ".en",
-      new URL(
-        "../../../../apps/docs/content/docs/run-server/self-hosting/reference/storage.en.mdx",
-        import.meta.url,
-      ),
-    ],
-    [
-      ".ja",
-      new URL(
-        "../../../../apps/docs/content/docs/run-server/self-hosting/reference/storage.ja.mdx",
-        import.meta.url,
-      ),
-    ],
-  ])(
-    "the docs name every column that may hold words after a deletion (storage%s.mdx)",
-    async (_, url) => {
-      const page = await Bun.file(url).text();
-      expect(
-        LEFT_WORDS.filter((column) => !page.includes(`\`${column}\``)),
-      ).toEqual([]);
-    },
-  );
 
   test("a session kept for someone to look into is deleted with the rest, and the audit log says so without its words", async () => {
     const settled = await hidingThread(db, world, thread());

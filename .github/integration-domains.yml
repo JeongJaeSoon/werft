@@ -752,6 +752,7 @@ domains:
       - tests/docs-self-hosting-facts.
       - tests/docs-self-hosting-urls.
       - tests/docs-site-links.
+      - tests/docs-words-after-deletion.
       - tests/docs-workspace-policy.
       - tests/egress-ca-sealed-key-readers.
       - tests/env-names.
