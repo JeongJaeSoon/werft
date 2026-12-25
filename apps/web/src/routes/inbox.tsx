@@ -57,6 +57,11 @@ import {
 import { AgentTile, HiddenAgentTile } from "../components/agent-avatar.tsx";
 import { useInboxProposals } from "../components/inbox-proposals.ts";
 import {
+  SLACK_APPROVALS_PATH,
+  slackApprovalsTodo,
+  useSlackApprovals,
+} from "../components/slack-approvals.tsx";
+import {
   OpenSession,
   StoppedWait,
   useSeen,
@@ -120,6 +125,8 @@ interface Row {
     readonly action: AgentSlackAction;
   };
   readonly docker?: { readonly agentId: string; readonly repository: string };
+  /** What the apps waiting for approval in Slack hold back, in words. */
+  readonly approvals?: string;
 }
 
 const KIND_ICON = {
@@ -244,6 +251,23 @@ function Inbox() {
     since: null,
     docker: { agentId: notice.agent_id, repository: notice.repository_id },
   }));
+  const { approvals, left } = useSlackApprovals();
+  const approvalRows: Row[] = [];
+  if (approvals?.next) {
+    const { title, note } = slackApprovalsTodo(t, approvals);
+    const first = approvals.next.agent.name;
+    approvalRows.push({
+      id: "slack-approvals",
+      kind: "setup",
+      title,
+      agent:
+        left > 1
+          ? t("slackApprovals.andMore", { names: first, count: left - 1 })
+          : first,
+      since: null,
+      approvals: note,
+    });
+  }
   const proposalRows: Row[] = proposals.items.map((proposal) => ({
     id: `proposal:${proposal.id}`,
     kind: "suggestion",
@@ -258,6 +282,7 @@ function Inbox() {
     ...stoppedRows,
     ...endingRows,
     ...proposalRows,
+    ...approvalRows,
     ...setupRows,
     ...dockerRows,
   ];
@@ -544,6 +569,10 @@ function Inbox() {
                             >
                               {item.title}
                             </Link>
+                          ) : item.approvals ? (
+                            <Link to={SLACK_APPROVALS_PATH} {...linkProps}>
+                              {item.title}
+                            </Link>
                           ) : null}
                         </span>
                       </TableCell>
@@ -742,6 +771,20 @@ function Inbox() {
                       <Button asChild size="sm">
                         <Link {...dockerTarget(picked.docker.agentId)}>
                           {t("inbox.docker.open")}
+                          <ArrowRight aria-hidden="true" />
+                        </Link>
+                      </Button>
+                    </div>
+                  </>
+                ) : picked.approvals ? (
+                  <>
+                    <p className="m-0 [overflow-wrap:anywhere]">
+                      {picked.approvals} {t("slackApprovals.todoOnePerson")}
+                    </p>
+                    <div>
+                      <Button asChild size="sm">
+                        <Link to={SLACK_APPROVALS_PATH}>
+                          {t("slackApprovals.go")}
                           <ArrowRight aria-hidden="true" />
                         </Link>
                       </Button>

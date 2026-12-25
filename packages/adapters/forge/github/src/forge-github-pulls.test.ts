@@ -462,17 +462,19 @@ describe("GitHub pull requests", () => {
       }
     });
 
-    test("a failed or queued result is not a merge", async () => {
-      for (const [put, polls] of [
-        [[202, pending()], [failed]],
-        [[200, { status: "enqueued", details: { message: "queued" } }], []],
-        [[202, pending()], [{ status: "enqueued", details: { message: "q" } }]],
-      ] as Array<[[number, unknown], unknown[]]>) {
+    test("a failed or queued result is not a merge, and a queued one says so", async () => {
+      const queued = { status: "enqueued", details: { message: "queued" } };
+      for (const [put, polls, end] of [
+        [[202, pending()], [failed], {}],
+        [[200, queued], [], { queued: true }],
+        [[202, pending()], [queued], { queued: true }],
+      ] as Array<[[number, unknown], unknown[], object]>) {
         const github = await scripted(put, polls);
         try {
           expect(await merge(github.forge)).toEqual({
             merged: false,
             sha: null,
+            ...end,
           });
         } finally {
           await github.stop();
@@ -528,7 +530,7 @@ describe("GitHub pull requests", () => {
     });
 
     test("a refusal reaches the caller as a status, without what GitHub echoed", async () => {
-      for (const status of [400, 404, 422]) {
+      for (const status of [400, 404, 409, 422]) {
         const github = await scripted([status, { message: "secret echo" }]);
         try {
           const error = await merge(github.forge).catch(

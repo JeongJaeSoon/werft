@@ -142,6 +142,11 @@ export const RECEIPT_OPERATION_VALUES = [
   // A Slack app deleted through the API: what it closed in Werft and how
   // the Slack side's cleanup went, never a token.
   "delete_slack_app",
+  // A person sent to Slack to approve an agent's app, and one who came back
+  // with it approved: the scopes asked for or granted, never the install
+  // state or the token.
+  "start_slack_app_approval",
+  "approve_slack_app",
   // The workspace's GitHub App registered, replaced or removed; the receipt
   // names the App id, never the key.
   "set_github_app",

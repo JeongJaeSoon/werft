@@ -5,9 +5,12 @@ import {
   setLogIdentity,
 } from "@werft-ai/observability";
 import { type MigrationMeta, readMigrationFiles } from "drizzle-orm/migrator";
+import { drizzle } from "drizzle-orm/node-postgres";
 import { Pool, type PoolClient } from "pg";
 import { MIGRATIONS_FOLDER } from "./migration-journal.ts";
 import { createEnforcedPool, type PoolTimeouts } from "./pool.ts";
+import * as schema from "./schema.ts";
+import { noteFreshDatabase } from "./sessions/fresh-database.ts";
 
 /**
  * The `service` of the migrate step's lines. app-role.ts holds the same
@@ -387,7 +390,21 @@ export async function main(
   if (!databaseUrl) {
     throw new Error("DATABASE_URL is required to run database migrations");
   }
-  await migrateDatabase(databaseUrl);
+  const { adopted, applied, total } = await migrateDatabase(databaseUrl);
+  const pool = createEnforcedPool(
+    databaseUrl,
+    createLogger(),
+    "migrate",
+    MIGRATION_POOL_TIMEOUTS,
+  );
+  try {
+    await noteFreshDatabase(
+      drizzle(pool, { schema }),
+      adopted === 0 && applied === total,
+    );
+  } finally {
+    await pool.end();
+  }
 }
 
 if (import.meta.main) {

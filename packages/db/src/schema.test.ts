@@ -114,6 +114,7 @@ describe("database schema", () => {
       "agent_github_settings",
       "agent_identities",
       "agent_pull_request_settings",
+      "agent_pushed_branches",
       "agent_releases",
       "agent_usage",
       "agent_usage_targets",

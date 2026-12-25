@@ -778,6 +778,8 @@ test("a call reported past the call wait after its try ended is something of the
     state: "ended",
     reason: "lease_expired",
   });
+  // Before a call of it: it never got that far.
+  expect((await retries.attemptOf(leaseEnded.turn))?.called).toBe(false);
   await reportedLate(failed.turn);
   await reportedLate(leaseEnded.turn);
 
@@ -787,6 +789,7 @@ test("a call reported past the call wait after its try ended is something of the
   });
   expect(await retries.attemptOf(leaseEnded.turn)).toMatchObject({
     wentOut: false,
+    called: true,
     callInFlight: false,
   });
 });

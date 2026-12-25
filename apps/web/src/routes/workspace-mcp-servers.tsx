@@ -37,7 +37,7 @@ import {
 import { Plus } from "lucide-react";
 import { useEffect, useId, useState } from "react";
 import { scopedKey } from "../api/queries.ts";
-import { refusalText, useHasPermission, useRole } from "../auth/guard.tsx";
+import { refusalText, useRole } from "../auth/guard.tsx";
 import { WORKSPACE_MCP_RESERVED_NAMES } from "../auth/limits.ts";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { type Outcome, OutcomeLine } from "../components/outcome.tsx";
@@ -120,7 +120,6 @@ export function layersText(
 export function WorkspaceMcpServers() {
   const { t } = useI18n();
   const { client } = useWerft();
-  const manages = useHasPermission("workspace.manage");
   const servers = useQuery(workspaceMcpServersQuery(client));
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   const [registering, setRegistering] = useState(false);
@@ -167,26 +166,21 @@ export function WorkspaceMcpServers() {
       title={t("workspaceMcp.title")}
       description={t("workspaceMcp.description")}
       actions={
-        manages ? (
-          <Button
-            type="button"
-            variant="outline"
-            onClick={(event) => {
-              report(null);
-              setOpener(event.currentTarget);
-              setRegistering(true);
-            }}
-          >
-            <Plus aria-hidden="true" />
-            {t("workspaceMcp.add")}
-          </Button>
-        ) : null
+        <Button
+          type="button"
+          variant="outline"
+          onClick={(event) => {
+            report(null);
+            setOpener(event.currentTarget);
+            setRegistering(true);
+          }}
+        >
+          <Plus aria-hidden="true" />
+          {t("workspaceMcp.add")}
+        </Button>
       }
     >
       <div className="flex flex-col gap-[var(--werft-space-block)]">
-        {manages ? null : (
-          <Text variant="sub">{t("workspaceMcp.readOnly")}</Text>
-        )}
         <OutcomeLine outcome={outcome} live />
         {servers.isPending ? (
           <Skeleton width="60%" label={t("status.loading.title")} />

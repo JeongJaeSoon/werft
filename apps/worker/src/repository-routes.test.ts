@@ -239,7 +239,7 @@ describe("writeRepositoryRoutes", () => {
       );
     });
 
-    test("a push asks for receive-pack, which the route does not have", async () => {
+    test("a push asks the relay for the repository's receive-pack", async () => {
       expect(await git("init", "--quiet", "local")).toBe(0);
       expect(
         await git(

@@ -124,6 +124,9 @@ export const pushRequests = pgTable(
     // A public code and detail for the stage's end (`head_moved`, ...).
     prError: text("pr_error"),
     prErrorDetails: jsonb("pr_error_details"),
+    // When the stage ended without a pull request: the session's next turn is
+    // told of what failed since the one before it began.
+    prEndedAt: timestamp("pr_ended_at", { withTimezone: true }),
     // Which pull request, at which head commit, the drain verified. Only the
     // drain's path writes these; a row saved by the public open is unverified.
     prVerifiedNumber: integer("pr_verified_number"),

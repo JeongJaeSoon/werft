@@ -1,21 +1,9 @@
 import type { StoredSourceSet, SurfaceOutboxEntry } from "@werft-ai/platform";
-import { type SQL, sql } from "drizzle-orm";
+import { sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { slackOutbox as t } from "../schema.ts";
 import type { Condition } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
-
-// The rate limits Slack's 429s set (slack_outbox_rate_blocks) that still
-// cover row `row`: its channel's posts (a reaction: the install's reactions.add) and,
-// for a progress update, which may edit, the install's chat.update.
-export const rateBlocks = (row: SQL) => sql`
-  SELECT b.blocked_until FROM slack_outbox_rate_blocks b
-  WHERE b.installation_id = ${row}.installation_id
-    AND b.scope IN (
-      CASE WHEN ${row}.kind = 'reaction' THEN 'reactions.add'
-        ELSE 'channel:' || ${row}.channel_id END,
-      CASE WHEN ${row}.kind = 'progress' THEN 'chat.update' END)
-    AND b.blocked_until > now()`;
 
 export async function renameOutboxSources(
   tx: Database,

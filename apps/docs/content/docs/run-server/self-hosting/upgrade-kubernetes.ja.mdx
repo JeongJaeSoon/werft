@@ -277,13 +277,13 @@ Helm のインストールでは、api の rolling はどの Pod も先に落と
 `conversationRuntime.enabled` の既定値が `true` になった。値を指定していない設置は、アップグレードすると応答サーバーの Pod が新しく起動する。ランタイムは起動時に api へ登録して自分用の bearer を受け取る（[設定リファレンスの登録](/run-server/self-hosting/reference/configuration#대화-런타임)）。上の手順の順に上げると、ランタイムのイメージは api（制御プレーン）より後に切り替わる。
 
 - 要求するメモリがランタイムの分だけ増える（既定 `2560Mi`）。空きがないとランタイムの Pod は Pending のままになる。ネームスペースの ResourceQuota や LimitRange に引っかかると Pod の作成が拒否され、`helm --wait` が失敗することがある。
-- Secret に入れる値はない。`CONVERSATION_RUNTIME_TOKEN` は任意になり、すでに入れてある設置はそのまま動く。
+- Secret に入れる値はない。`CONVERSATION_RUNTIME_TOKEN` は任意になり、すでに入れてある設置はそのまま動く。`v0.6.18` の次の版からは読まれないので、その版が落ち着いたら Secret から消す。`v0.6.15` 以前で応答サーバーを使っている場合は、その版へ直接上げず、`v0.6.16` 以降を経由する。
 - 無効にするには、先に `on` か `shadow` のエージェントを **オフ** に下げる（この節の末尾）。そのうえで設置の values に `conversationRuntime.enabled=false` を置く。
 - ランタイムが初めて api にターンを問い合わせると、会話ロールアウトの最初の段階が始まる。これを踏まえてアップグレードする。
 - Claude の worker イメージがない設置（一覧がすべて取り下げ済み）ではランタイムだけが外れ、`helm` の NOTES に理由が一行出る。
 - chart が新しく作るもの: ランタイム専用の ServiceAccount `<release>-conversation-runtime`、ランタイム Pod のトークンボリューム（audience `werft-conversation-runtime`、有効期限 `3600` 秒、kubelet が差し替える）、api Pod の自分のアカウントトークンとクラスタ CA のボリューム。どちらの Pod もデフォルトのトークン付与は切ったままにする。ランタイムが release ネームスペースで使っていた `<release>-worker` ServiceAccount は作らなくなる。
 - 新しい Role はない。api は自分のトークンでクラスタの署名鍵（`/openid/v1/jwks`）を読むので、サービスアカウントがそのアドレスを読める必要がある（既定の設定では読める）。Kubernetes `1.21` 以上が必要。
-- `CONVERSATION_RUNTIME_TOKEN` のないランタイムは、登録を知らない古い api に当たると問い合わせ続け、新しい api が起動したら登録する。値があるランタイムはその間その値で動く。
+- `CONVERSATION_RUNTIME_TOKEN` のないランタイムは、登録を知らない古い api に当たると問い合わせ続け、新しい api が起動したら登録する。`v0.6.18` までのランタイムは、値があればその間その値で動く。
 - 前のリリースに戻すと、その chart の値で動く。ランタイムを有効にしたことのない設置はまた無効になるので、戻す前に `on` か `shadow` のエージェントを **オフ** に下げる。有効にしていた設置では、前の chart のランタイムが `<release>-worker` アカウントと `CONVERSATION_RUNTIME_TOKEN` で動く。
 
 ランタイムがないと、`on` のエージェントはメンションと DM に答えられず、`shadow` のエージェントは 1 日後に `on` に上がることがある。該当するエージェントはデータベースで `SELECT id, name, conversation_rollout FROM agents WHERE conversation_rollout <> 'off' AND deleted_at IS NULL;` を実行して探し、[会話方式の変更（運用者）](/integrations/slack-use) の方法で **オフ** を選ぶ。ランタイムを無効にした後に作ったエージェントも、最初の招待の後に自動で上がることがあるので、もう一度確認する。
@@ -371,7 +371,7 @@ fi
 
 3. Job ログの `verdict`、既存セッション再開と checkpoint context、メトリクス規則（[指標収集](/run-server/self-hosting/collect-metrics#4-기존-규칙-갱신)）を確認し、開いていたコンソールタブを再読み込みします。
 
-worker がいなくなって途切れたターンのうち外に届いた痕跡のないものをプラットフォームが自動で再実行するのは([セッションのライフサイクル](/sessions/lifecycle))、`cut_turn_retry_since` の時刻より後に始まったターンだけです。値がなければ再試行は行われません。この時刻は `helm upgrade` のたびに hook Job `werft-cut-turn-retry-since` が書きます。Job は api、reconciler、egress-proxy と、有効にした scheduler・slack・metrics の Deployment の rollout がすべて終わり、古い Pod の `terminationGracePeriodSeconds` が過ぎてから書きます。`cutTurnRetrySince.waitSeconds`(既定 120 秒。この値と一番長い猶予である egress proxy の 140 秒の合計が、`helm` の `--timeout`(既定 5 分)より小さい必要があります)のうちに rollout が終わらなければ何も書かずに `Cut-off turns are not run again by themselves yet` のログを一行残し、upgrade はそのまま成功します。ログ行の `pending` に終わっていない Deployment の名前が載ります。この場合は rollout が終わった後にコマンドを手で実行します。実行する前に、control-host の Deployment だけでなく egress-proxy の Deployment の rollout も終わったか確かめます。
+worker がいなくなって途切れたターンのうち外に届いた痕跡のないものをプラットフォームが自動で再実行するのは([セッションのライフサイクル](/sessions/lifecycle))、`cut_turn_retry_since` の時刻より後に始まったターンだけです。値がなければ再試行は行われません。この時刻は `helm upgrade` のたびに hook Job `werft-cut-turn-retry-since` が書きます。Job は api、reconciler、egress-proxy と、有効にした scheduler・slack・metrics の Deployment の rollout がすべて終わり、古い Pod の `terminationGracePeriodSeconds` が過ぎてから書きます。空のデータベースへの最初のインストールでは待つべき古い Pod がないため、rollout が終わるとすぐに書きます。`cutTurnRetrySince.waitSeconds`(既定 120 秒。この値と一番長い猶予である egress proxy の 140 秒の合計が、`helm` の `--timeout`(既定 5 分)より小さい必要があります)のうちに rollout が終わらなければ何も書かずに `Cut-off turns are not run again by themselves yet` のログを一行残し、upgrade はそのまま成功します。ログ行の `pending` に終わっていない Deployment の名前が載ります。この場合は rollout が終わった後にコマンドを手で実行します。実行する前に、control-host の Deployment だけでなく egress-proxy の Deployment の rollout も終わったか確かめます。
 
 ```bash
 kubectl -n werft logs job/werft-cut-turn-retry-since
