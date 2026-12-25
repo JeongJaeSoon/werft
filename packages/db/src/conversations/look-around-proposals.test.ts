@@ -22,7 +22,13 @@ import { drizzle } from "drizzle-orm/pglite";
 import type { Database } from "../queries.ts";
 import { createPostgresRoutineStore } from "../routines/routine-store.ts";
 import * as schema from "../schema.ts";
-import { sessions, taskProposals, turns, users } from "../schema.ts";
+import {
+  routineRuns,
+  sessions,
+  taskProposals,
+  turns,
+  users,
+} from "../schema.ts";
 import { emptiedColumns, TURN_SKELETON } from "../sessions/cleanup-skeleton.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { createPostgresSlackSourceMarkStore } from "../surface/slack-source-marks.ts";
@@ -30,6 +36,7 @@ import { fixtureAgent } from "../testing/fixture-agent.ts";
 import { fixtureTeam } from "../testing/fixture-team.ts";
 import {
   type RoutineWorld,
+  RUN_READER,
   routineInput,
   routineWorld,
 } from "../testing/routines.ts";
@@ -122,6 +129,7 @@ const proposeTask = () =>
   lookAroundPart({
     store: store(),
     readTarget: async () => "open",
+    readChange: async () => null,
     logger: { warn: () => {} },
   }).tools?.[0];
 
@@ -820,6 +828,49 @@ describe("a look-around proposal's target, read again", () => {
       reason: "started_without_change",
     });
     expect((await again(startedAt + 1)).outcome).toBe("opened");
+  });
+
+  test("one proposed before whose change could not be read is left to the next run, which opens whatever its marks; a first one is proposed", async () => {
+    const { routineId, runId } = await routineRun();
+    const marks = [{ sourceId: ISSUES.id, mark: "same" }];
+    await db
+      .update(routineRuns)
+      .set({ marks })
+      .where(eq(routineRuns.id, runId));
+    await insert(runId, 7, {
+      state: "expired",
+      openedAt: new Date(Date.now() - DAY),
+      expiresAt: new Date(Date.now() - 60_000),
+      endedAt: new Date(),
+    });
+    const attemptId = crypto.randomUUID();
+    await turn("running", attemptId, { kind: "routine", id: routineId });
+    const propose = (number: number) =>
+      store().propose(
+        callOf(attemptId),
+        proposal({ item: { kind: "issue", number }, changedAt: null }),
+      );
+    expect((await propose(8)).outcome).toBe("opened");
+    const runs = createPostgresRoutineStore(db);
+    const unread = async () =>
+      (await runs.runPage(routineId, { viewer: RUN_READER, size: 1 })).runs[0]
+        ?.proposals.unread;
+    expect(await unread()).toBe(0);
+    // Asked twice in one run, it is one target.
+    for (let i = 0; i < 2; i += 1) {
+      expect(await propose(7)).toEqual({
+        outcome: "skipped",
+        reason: "change_unread",
+      });
+    }
+    expect(await unread()).toBe(1);
+    await runs.finishRun(runId, "ended");
+    expect(await runs.lastMarks(routineId)).toBeNull();
+    await db
+      .update(routineRuns)
+      .set({ unreadTargets: [] })
+      .where(eq(routineRuns.id, runId));
+    expect(await runs.lastMarks(routineId)).toEqual(marks);
   });
 
   test("one pressed whose task never opened does not hold back a new proposal of that target", async () => {

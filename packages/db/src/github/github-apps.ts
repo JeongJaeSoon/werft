@@ -15,6 +15,7 @@ import {
   SecretDecryptError,
   type SecretKey,
   type SecretSlot,
+  type WerftGitHubApp,
 } from "@werft-ai/platform";
 import {
   and,
@@ -215,6 +216,17 @@ async function recordOf(
     privateKey: { updatedAt: key.updatedAt, updatedBy: key.updatedBy },
     webhookSecretSet: webhook !== null,
   };
+}
+
+/** Every App the workspace registered, removed ones too: their work stays theirs. */
+export function workspaceGitHubApps(
+  db: Database,
+  workspaceId: string,
+): Promise<WerftGitHubApp[]> {
+  return db
+    .select({ appId: githubApps.appId, slug: githubApps.slug })
+    .from(githubApps)
+    .where(eq(githubApps.workspaceId, workspaceId));
 }
 
 const ENDED_SESSION_STATUSES = ["failed", "stopped"] as const;

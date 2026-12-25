@@ -12,6 +12,7 @@ import {
 import { z } from "zod";
 import type { ConversationTaskDraft } from "../../../conversations/index.ts";
 import {
+  type LookAroundChangeReader,
   type LookAroundProposalSkip,
   type LookAroundTargetReader,
   type LookAroundTargetScope,
@@ -26,8 +27,12 @@ export type LookAroundProposalInput = {
   proposalId: TaskProposalId;
   sourceId: string;
   item: LookAroundItem;
-  /** When the item last changed, as the model read it from its place. */
-  changedAt: number;
+  /**
+   * When the item last changed. An issue's or pull request's as the server
+   * read it, without the changes the workspace's own Apps made, and null when
+   * it could not; any other item's as the model read it from its place.
+   */
+  changedAt: number | null;
   draft: ConversationTaskDraft;
   /** Where its run's list puts it among the run's proposals. */
   importance: LookAroundImportance;
@@ -175,9 +180,11 @@ const SKIPPED: Record<LookAroundProposalSkip, string> = {
   open_work:
     "Not proposed: work about this item is already running. Do not propose it again in this run.",
   expired_without_change:
-    "Not proposed: an earlier proposal about this item expired and the item has not changed since. Propose it again only after it changes.",
+    "Not proposed: an earlier proposal about this item expired and the item has not changed since; what this workspace's agents did to it does not count. Propose it again only after it changes.",
   started_without_change:
-    "Not proposed: a person already started a task about this item and the item has not changed since. Propose it again only after it changes.",
+    "Not proposed: a person already started a task about this item and the item has not changed since; what this workspace's agents did to it does not count. Propose it again only after it changes.",
+  change_unread:
+    "Not proposed: this item was proposed before, and Werft could not read whether it changed since. Do not propose it again in this run; the next run looks again.",
 };
 
 const REFUSED: Record<
@@ -207,6 +214,7 @@ const DESCRIPTION = [
 export function lookAroundPart(deps: {
   store: LookAroundProposalStore;
   readTarget: LookAroundTargetReader;
+  readChange: LookAroundChangeReader;
   logger: { warn(message: string, fields?: Record<string, unknown>): void };
 }): WerftMcpPart {
   // The routine's other open proposals whose targets went away since: read
@@ -244,16 +252,27 @@ export function lookAroundPart(deps: {
             const item = itemOf(args.item);
             const run = await deps.store.lookAroundRun(call);
             const target = lookAroundTargetKey(args.source_id, item);
-            const now = run && (await deps.readTarget(run, target));
+            const changedAt = () => {
+              switch (item.kind) {
+                case "issue":
+                case "pull_request":
+                  return run && deps.readChange(run, target);
+                // A post is as old as its ts, whatever the model says of it.
+                case "message":
+                  return Number(item.ts) * 1000;
+                default:
+                  return Date.parse(args.changed_at);
+              }
+            };
+            const [now, changed] = await Promise.all([
+              run && deps.readTarget(run, target),
+              changedAt(),
+            ]);
             const outcome = await deps.store.propose(call, {
               proposalId,
               sourceId: args.source_id,
               item,
-              // A post is as old as its ts, whatever the model says of it.
-              changedAt:
-                item.kind === "message"
-                  ? Number(item.ts) * 1000
-                  : Date.parse(args.changed_at),
+              changedAt: changed,
               draft: {
                 goal: args.goal,
                 doneWhen: args.done_when,

@@ -32,6 +32,16 @@ export type LookAroundTargetReader = (
   target: LookAroundTargetKey,
 ) => Promise<LookAroundTargetReading>;
 
+/**
+ * When an issue or pull request was last changed by anyone but the
+ * workspace's own Apps, in epoch ms: 0 when only they did, null when it could
+ * not be read.
+ */
+export type LookAroundChangeReader = (
+  scope: LookAroundTargetScope,
+  target: LookAroundTargetKey,
+) => Promise<number | null>;
+
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
@@ -95,20 +105,24 @@ export function lookAroundTargetReader(deps: {
     await issue.api.getRepository();
     return "gone";
   };
-  return async (scope, target) => {
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const late = new Promise<"unknown">((resolve) => {
-      timer = setTimeout(() => resolve("unknown"), deps.timeoutMs);
-    });
-    try {
-      return await Promise.race([
-        read(scope, target).catch(() => "unknown" as const),
-        late,
-      ]);
-    } finally {
-      clearTimeout(timer);
-    }
-  };
+  return (scope, target) => readWithin(read(scope, target), "unknown", deps);
+}
+
+/** What `read` comes to, or `unread` when it fails or takes too long. */
+export async function readWithin<T>(
+  read: Promise<T>,
+  unread: T,
+  { timeoutMs }: { timeoutMs: number },
+): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<T>((resolve) => {
+    timer = setTimeout(() => resolve(unread), timeoutMs);
+  });
+  try {
+    return await Promise.race([read.catch(() => unread), late]);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 export type LookAroundTargetVerdict =

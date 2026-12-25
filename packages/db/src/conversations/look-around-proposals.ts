@@ -37,6 +37,7 @@ import {
   routineOfTurn,
 } from "../github/index.ts";
 import type { Database } from "../queries.ts";
+import { noteUnreadTarget } from "../routines/index.ts";
 import {
   agentReleases,
   agents,
@@ -353,8 +354,8 @@ export function createPostgresLookAroundProposals(
         const now = new Date(rows[0]?.now ?? Date.now()).getTime();
         const reason = lookAroundProposalSkip({
           target,
-          // The model's reading: one later than now is taken as now.
-          changedAt: Math.min(input.changedAt, now),
+          // One read as later than now is taken as now.
+          changedAt: input.changedAt && Math.min(input.changedAt, now),
           now,
           proposals: rows.flatMap((row) =>
             row.target_key === null
@@ -375,6 +376,9 @@ export function createPostgresLookAroundProposals(
             .filter((row) => row.open_work)
             .map((row) => ({ target: row.target_key })),
         });
+        if (reason === "change_unread") {
+          await noteUnreadTarget(tx, run.runId, target);
+        }
         if (reason !== null) return { outcome: "skipped", reason };
         const [opened] = rowsOf<{ expires_at: Date | string }>(
           await tx.execute(sql`

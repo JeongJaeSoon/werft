@@ -226,6 +226,7 @@ describe("database schema", () => {
       "login_providers",
       "login_settings",
       "look_around_channels",
+      "look_around_marks",
       "lost_checkpoint_notices",
       "mcp_account_asks",
       "member_team_members",

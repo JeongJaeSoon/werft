@@ -198,6 +198,7 @@ import {
   wireGitHubSkillReader,
 } from "../wiring/github-api.ts";
 import { createInstallationConfigSource } from "../wiring/installation-config.ts";
+import { startLookAroundMarks } from "../wiring/look-around-watch.ts";
 import { wireM1JudgmentRunner } from "../wiring/m1-judgments.ts";
 import { wireOutbound } from "../wiring/outbound.ts";
 import { wirePushes } from "../wiring/pushes.ts";
@@ -1484,6 +1485,7 @@ const { github, githubGateStore, githubConnections, githubResolver } =
 const installed = installedAgentDeps(process.env).installedIsolation();
 const repositoryConfigDeps = { db, catalog, gate: github, logger, installed };
 startConfigReads(repositoryConfigDeps);
+startLookAroundMarks({ db, github, logger });
 const githubWorkFor = (authorization: AuthorizationPolicy) =>
   createGitHubWorkService({
     authorization,

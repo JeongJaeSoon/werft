@@ -67,18 +67,19 @@ export type LookAroundProposalSkip =
   | "open_proposal"
   | "open_work"
   | "expired_without_change"
-  | "started_without_change";
+  | "started_without_change"
+  | "change_unread";
 
 /**
  * Why not to propose `target` now, or null to go ahead. `changedAt` is when
- * the target last changed, as its place reports it; after a proposal that
- * expired or was started, only a change made later than that is a reason to
- * propose again. A row still `open` past its time counts as expired, before
- * any pass closes it.
+ * the target last changed, null when that could not be read; after a proposal
+ * that expired or was started, only a change known to be made later than that
+ * is a reason to propose again. A row still `open` past its time counts as
+ * expired, before any pass closes it.
  */
 export function lookAroundProposalSkip(input: {
   target: LookAroundTargetKey;
-  changedAt: number;
+  changedAt: number | null;
   now: number;
   proposals: readonly LookAroundProposal[];
   openWork: readonly LookAroundOpenWork[];
@@ -98,6 +99,11 @@ export function lookAroundProposalSkip(input: {
     if (proposal.startedAt !== null) {
       lastStart = Math.max(lastStart, proposal.startedAt);
     }
+  }
+  if (input.changedAt === null) {
+    return Math.max(lastStart, lastExpiry) === Number.NEGATIVE_INFINITY
+      ? null
+      : "change_unread";
   }
   if (input.changedAt <= lastStart) return "started_without_change";
   return input.changedAt <= lastExpiry ? "expired_without_change" : null;

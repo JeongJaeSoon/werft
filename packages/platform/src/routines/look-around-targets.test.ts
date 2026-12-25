@@ -201,6 +201,20 @@ describe("lookAroundProposalSkip, literally", () => {
     expect(skip({ proposals, changedAt: T0 - DAY + 1 })).toBeNull();
   });
 
+  test("one whose change could not be read goes ahead the first time, and waits after one expired or was started", () => {
+    const unread = (...proposals: LookAroundProposal[]) =>
+      skip({ changedAt: null, proposals });
+    expect(unread()).toBeNull();
+    expect(unread(proposal("expired", T0 - DAY, ISSUE_8))).toBeNull();
+    expect(unread(proposal("withdrawn", T0 - DAY))).toBeNull();
+    expect(unread(proposal("expired", T0 - DAY))).toBe("change_unread");
+    expect(unread(proposal("open", T0))).toBe("change_unread");
+    expect(unread(proposal("started", T0 + DAY, ISSUE_7, T0 - DAY))).toBe(
+      "change_unread",
+    );
+    expect(unread(proposal("open", T0 + DAY))).toBe("open_proposal");
+  });
+
   test("the latest expiry is the one a change must come after", () => {
     const proposals = [
       proposal("expired", T0 - 3 * DAY),

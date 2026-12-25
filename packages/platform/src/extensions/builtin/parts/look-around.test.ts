@@ -35,8 +35,10 @@ function partWith(
   options: {
     readings?: Record<string, LookAroundTargetReading>;
     due?: LookAroundTargetDue[] | Error;
+    changedAt?: number;
   } = {},
 ) {
+  const changeRead: string[] = [];
   const asked: { call: WerftMcpCall; input: LookAroundProposalInput }[] = [];
   const checked: WerftMcpCall[] = [];
   const read: string[] = [];
@@ -70,10 +72,24 @@ function partWith(
         read.push(target);
         return options.readings?.[target] ?? "open";
       },
+      readChange: async (scope, target) => {
+        expect(scope).toBe(RUN);
+        changeRead.push(target);
+        return options.changedAt ?? null;
+      },
       logger: { warn: (message) => warned.push(message) },
     }).tools ?? [];
   if (tool === undefined) throw new Error("no tool");
-  return { tool, asked, checked, read, dueAsked, withdrawn, warned };
+  return {
+    tool,
+    asked,
+    checked,
+    read,
+    changeRead,
+    dueAsked,
+    withdrawn,
+    warned,
+  };
 }
 
 const ARGS = {
@@ -150,6 +166,21 @@ describe("propose_task", () => {
     expect(asked).toHaveLength(1);
   });
 
+  test("an issue or pull request changed when the server read it did, whatever the call says; one it could not read is none", async () => {
+    for (const kind of ["issue", "pull_request"]) {
+      for (const changedAt of [0, 1_000, undefined]) {
+        const { tool, asked, changeRead } = partWith(
+          { outcome: "opened", expiresAt: new Date() },
+          true,
+          changedAt === undefined ? {} : { changedAt },
+        );
+        await tool.call({ ...ARGS, item: { kind, number: 7 } }, CALL);
+        expect(asked[0]?.input.changedAt).toBe(changedAt ?? null);
+        expect(changeRead).toEqual([key(7)]);
+      }
+    }
+  });
+
   test("a call that says nothing of how much it matters is medium, and a word outside the three is refused", async () => {
     const { tool, asked } = partWith({
       outcome: "opened",
@@ -181,12 +212,14 @@ describe("propose_task", () => {
   }
 
   test("a skip is told as not proposed, and a refusal as a tool error", async () => {
-    const skipped = await partWith({
-      outcome: "skipped",
-      reason: "expired_without_change",
-    }).tool.call(ARGS, CALL);
-    expect(skipped.isError).toBeUndefined();
-    expect(skipped.content[0]?.text).toStartWith("Not proposed");
+    for (const reason of ["expired_without_change", "change_unread"] as const) {
+      const skipped = await partWith({
+        outcome: "skipped",
+        reason,
+      }).tool.call(ARGS, CALL);
+      expect(skipped.isError).toBeUndefined();
+      expect(skipped.content[0]?.text).toStartWith("Not proposed");
+    }
     const refused = await partWith({
       outcome: "refused",
       reason: "not_look_around",
@@ -217,9 +250,9 @@ describe("propose_task: the target as the server reads it", () => {
   });
 
   test("with no run, it reads nothing and looks at no other proposal", async () => {
-    const { tool, read, dueAsked } = partWith(opened, false);
+    const { tool, read, changeRead, dueAsked } = partWith(opened, false);
     await tool.call(ARGS, CALL);
-    expect([read, dueAsked]).toEqual([[], []]);
+    expect([read, changeRead, dueAsked]).toEqual([[], [], []]);
   });
 
   const due = (n: number, proposedState: "open" | "closed" | null) => ({
