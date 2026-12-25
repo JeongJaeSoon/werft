@@ -26,7 +26,7 @@ Werft does not train any AI model on messages it reads in Slack. Agents call mod
 
 When the message that asked for a task, or any message the agent read for it, is deleted in Slack, the task stops.
 
-- **What stops**: The turn in progress stops, and approval requests still waiting for an answer and waits already set do not go on. Nothing more is written to GitHub either. The session's model, MCP, web, repository and package calls are refused, including those of background work still running after a turn ended.
+- **What stops**: The turn in progress stops, turns waiting to run are cancelled, and approval requests still waiting for an answer and waits already set do not go on. Nothing more is written to GitHub either. The session's model, MCP, web, repository and package calls are refused, including those of background work still running after a turn ended.
 - **Notice**: If work was still under way, its thread is told once that the original message was deleted and the work stopped. The notice never repeats what the message said. To go on, ask again in a new message.
 - **Routines**: That run is closed and does not count toward the misses that pause the routine. The next run opens on time.
 - **What stays**: Answers already posted, saved results, and anything already pushed before the stop stay. Editing a message is not deleting it.
