@@ -27,6 +27,7 @@ import {
  * row as one with no reason and does not refuse its own answer.
  */
 export const EGRESS_CONNECTION_DENIAL_REASONS = [
+  "try_a",
   /** No connection of the session's agent is on for the address. */
   "not_connected",
   /** A key header held a value other than the one the session was given. */

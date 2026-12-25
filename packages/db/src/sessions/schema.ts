@@ -109,6 +109,7 @@ export const sessions = pgTable(
     // Null on rows from before it (not backfilled) and when the first
     // message had no text to derive one from.
     title: text(),
+    tryA: text("try_a"),
     // `derived` (cut from the first message) is the only title a generated
     // one replaces; `user` is one given at create or by rename. The default
     // is `user`: rows from before it, and an API from before it still
