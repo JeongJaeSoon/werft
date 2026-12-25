@@ -16253,7 +16253,7 @@ describe.each(ENGINES)(
         expect(await threadLines()).toEqual([
           {
             dedupeKey: expect.stringMatching(/:stop:100\.000400:100\.000200$/),
-            text: "Stopped the task as you asked. 1 waiting messages were not processed either. Write in this thread again to carry on.",
+            text: "Stopped the task as you asked. 1 waiting messages were not processed either. Mention me again to carry on.",
           },
         ]);
         expect(await admissionOf(sessionId)).toBe("active");
@@ -16297,29 +16297,20 @@ describe.each(ENGINES)(
         expect(await inboxStatuses()).not.toContain("received");
       });
 
-      test("By The Way: a reply written after the stop word is the work's next turn when its turn does not answer it, as before", async () => {
+      test("By The Way: a reply written after the stop word, with no mention, neither carries the work on nor is judged: the thread is told that a mention does", async () => {
         const { fixture, handle, threadNotices, sessionId } =
           await workThread("queued");
         await deliver(fixture, stopWord("100.000150"), { stopWord: true });
         expect(await drain(handle)).toMatchObject({ processed: 1 });
         expect(threadNotices).toHaveLength(1);
         await deliver(fixture, reply("where is the task now?"));
-        expect(await drain(handle)).toMatchObject({ deferred: 1 });
-        const { speaker, outcomes } = issuing();
-        await judgeReplies("btw", speaker);
-        expect(outcomes).toEqual(["issued"]);
-        await answerUnasked("budget_refused");
-        await due();
         expect(await drain(handle)).toMatchObject({ processed: 1, failed: 0 });
-        expect(await messagesOf(sessionId)).toEqual([
-          "summarize the thread",
-          "where is the task now?",
+        expect(await messagesOf(sessionId)).toEqual(["summarize the thread"]);
+        expect(await turnStates(sessionId)).toEqual(CANCELLED_FIRST);
+        expect(await replyInput()).toEqual([]);
+        expect(threadNotices.slice(1)).toMatchObject([
+          { notice: { message: "workStopped" } },
         ]);
-        expect(await turnStates(sessionId)).toEqual([
-          ...CANCELLED_FIRST,
-          { sequence: 2, status: "queued", terminalReason: null },
-        ]);
-        expect(await threadLines()).toEqual([]);
       });
 
       test("By The Way: work open, a reply that only asks whose turn found it deleted (source_deleted): it goes on to the work, which takes no deleted post", async () => {
@@ -17379,6 +17370,22 @@ describe.each(ENGINES)(
         .update(sessions)
         .set({ admissionState: "paused", pauseReason: "awaiting_input" })
         .where(eq(sessions.id, sessionId));
+      const [turn] = await db
+        .select({ id: turns.id })
+        .from(turns)
+        .where(eq(turns.sessionId, sessionId));
+      // An approval: words never answer one, as they do a question.
+      await db.insert(schema.pendingRequests).values({
+        requestId: randomUUID(),
+        sessionId,
+        turnId: turn?.id as number,
+        attemptId: randomUUID(),
+        kind: "permission",
+        payload: {},
+        inputHash: randomUUID(),
+        expiresAt: new Date(Date.now() + 3_600_000),
+        parkedAt: new Date(),
+      });
       await deliver(fixture, call(1, "and the next step"));
       expect(await drain(handle)).toMatchObject({ processed: 1, deferred: 0 });
       expect(await rowOf(sessionId)).toMatchObject({ admission: "paused" });
@@ -19043,12 +19050,20 @@ describe.each(ENGINES)("a bare mention of cut-off work on %s", (engine) => {
     expect(slack.updates.slice(updatesBefore)).toEqual([]);
   });
 
-  test.each([
-    ["files", { files: [{ id: "F0LOG", name: "error.log" }] }],
-    ["attachments", { attachments: [{ fallback: "error.log" }] }],
+  test.each<[string, Record<string, unknown>, string[]]>([
+    [
+      "files goes on with them as its input",
+      { files: [{ id: "F0LOG", name: "error.log" }] },
+      ["📎 error.log"],
+    ],
+    [
+      "attachments goes on with nothing",
+      { attachments: [{ fallback: "error.log" }] },
+      [],
+    ],
   ])(
-    "a mention with no text that brings %s is no bare mention",
-    async (_name, brought) => {
+    "a mention with no text is no bare mention once it brings something: one with %s",
+    async (_what, brought, asked) => {
       const { fixture, view, sessionId } = await workEnded(
         { status: "failed", reason: "worker_ownership_lost" },
         { card: true },
@@ -19056,7 +19071,9 @@ describe.each(ENGINES)("a bare mention of cut-off work on %s", (engine) => {
       const updatesBefore = slack.updates.length;
       await deliver(fixture, bare("100.000200", brought));
       expect(await drain(view.handle)).toMatchObject({ failed: 0 });
-      expect(await turnsOf(sessionId)).toMatchObject([{ sequence: 1 }]);
+      expect(
+        (await turnsOf(sessionId)).slice(1).map((turn) => turn.message),
+      ).toEqual(asked);
       expect(slack.updates.slice(updatesBefore)).toEqual([]);
     },
   );
