@@ -85,7 +85,7 @@ Unfinished states are `queued`, `running`, and `needs_input`; terminal states ar
 
 ## Interrupting a running turn (`interrupt`)
 
-`interrupt` (scope `sessions:control`) stops one active turn while keeping the worker alive. Once accepted, the server refuses remaining model and external calls (package installs, git fetch, MCP) for that turn; the next message runs normally. The example below uses the dev server's fake model delay (`finalDelayMs`) to keep the turn `running`.
+`interrupt` (scope `sessions:control`) stops one active turn while keeping the worker alive. Once accepted, the server refuses remaining model and external calls (package installs, git fetch, MCP, web requests to allowed addresses) for that turn; the next message runs normally. The example below uses the dev server's fake model delay (`finalDelayMs`) to keep the turn `running`.
 
 ```bash
 turn=$(curl -sS "$API/v1/sessions/$SID/messages" \
@@ -124,7 +124,7 @@ When human action is needed, session detail includes `attention` with a `code` a
 | `STARTUP_FAILED`, `RESTORE_FAILED` | Worker startup or checkpoint restore failed |
 | `CATALOG_MISMATCH` | Connection disabled, model removed, or repository changed |
 | `CONTEXT_GAP` | Recovery decision dropped part of earlier context |
-| `SOURCE_DELETED` | Source Slack post deleted (`409 SOURCE_DELETED`, close only, highest priority) |
+| `SOURCE_DELETED` | Source Slack post deleted (the running turn stops too, `409 SOURCE_DELETED`, close only, highest priority) |
 
 ## Usage and settings
 
