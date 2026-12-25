@@ -1,7 +1,7 @@
 {
   "every-notice-copy": {
     "en": {
-      "agentAccountGuestPaused": "A guest or someone from another organization is in this channel, so tools here no longer use the agent's account. It stays paused until an admin turns it back on",
+      "agentAccountGuestPaused": "A guest or someone from another organization is in this channel, so tools here no longer use the agent's account. It stays paused until an agent admin or an admin turns it back on",
       "agentAccountGuestPausedAdmin": "A guest or someone from another organization joined a channel, so the agent's account is paused there. It doesn't turn back on when they leave. To turn it back on, switch on the agent's account in this agent's channel settings",
       "agentAccountGuestsLeftAdmin": "Every guest and everyone from another organization has left a channel where the agent's account was paused. To turn it back on, switch on the agent's account in this agent's channel settings",
       "agentBudgetZeroAdmin": "The monthly budget is $0, so this agent does not run for anyone. It runs as soon as you set one.",
@@ -64,7 +64,7 @@
       "egressDenied": "Blocked addresses: {hosts}. Only a workspace admin can open them; an agent admin can ask for that",
       "egressDeniedMore": "{hosts} and {count} more",
       "egressDeniedWithheld": "Some outside addresses were blocked. An agent admin can see them in the console's Refusal log.",
-      "emergencyStop": "An admin stopped this agent",
+      "emergencyStop": "An agent admin or an admin stopped this agent",
       "failed": "We couldn't process the request right now. Try again shortly",
       "followUpCancelled": "The scheduled check of this thread was cancelled.",
       "followUpServerDown": "The time set to check this thread again passed while the server was down, so it was skipped. Ask again if it is still needed.",
@@ -254,7 +254,7 @@
       "unmuteAlready": "I'm already answering here.",
       "workPaused": "This task is paused. It continues once it's resumed from its session on the web. A mention won't resume it.",
       "workPausedAwaitingInput": "This task paused while waiting for an answer. It continues once the request is answered in its session on the web. A mention won't resume it.",
-      "workPausedEmergencyStop": "This task was paused when an admin stopped the agent in this channel. It continues once it's resumed from its session on the web. A mention won't resume it.",
+      "workPausedEmergencyStop": "This task was paused when an agent admin or an admin stopped the agent in this channel. It continues once it's resumed from its session on the web. A mention won't resume it.",
       "workPausedHeavyTokenUse": "This work has used a lot of tokens. Reply here to keep going.",
       "workPausedInputHeld": "I've kept this message. This task is paused while it waits for an answer. Once the request is answered in its session on the web, I apply the answer first and then take this message.",
       "workPausedOverBudget": "This work has reached the limit an admin set, so it can't continue. Ask an admin to raise the limit.",
@@ -270,7 +270,7 @@
       "workspaceToolsUnconfirmed": "Slack could not confirm whether this channel is shared or who made this request, so tools connected to the workspace were not used"
     },
     "ja": {
-      "agentAccountGuestPaused": "このチャンネルにゲストか他の組織の人がいるため、エージェントのアカウントでツールを使うのを停止しました。管理者が再びオンにするまで停止したままです",
+      "agentAccountGuestPaused": "このチャンネルにゲストか他の組織の人がいるため、エージェントのアカウントでツールを使うのを停止しました。エージェント管理者か管理者が再びオンにするまで停止したままです",
       "agentAccountGuestPausedAdmin": "チャンネルにゲストか他の組織の人が参加したため、そのチャンネルでのエージェントのアカウント利用を停止しました。全員が退出しても自動ではオンに戻りません。再開するには、このエージェントのチャンネル設定でエージェントのアカウントをオンにしてください",
       "agentAccountGuestsLeftAdmin": "エージェントのアカウント利用を停止していたチャンネルから、ゲストと他の組織の人が全員退出しました。再開するには、このエージェントのチャンネル設定でエージェントのアカウントをオンにしてください",
       "agentBudgetZeroAdmin": "月間予算が$0のため、誰が呼び出しても動きません。予算を設定するとすぐに動きます。",
@@ -333,7 +333,7 @@
       "egressDenied": "ブロックされた宛先: {hosts}。開けるのはワークスペースの管理者だけで、エージェントの管理者は許可を依頼できます",
       "egressDeniedMore": "{hosts} ほか{count}件",
       "egressDeniedWithheld": "ブロックされた外部の宛先があります。エージェント管理者がコンソールの「拒否の記録」で確認できます。",
-      "emergencyStop": "管理者がこのエージェントを停止しました",
+      "emergencyStop": "エージェント管理者か管理者がこのエージェントを停止しました",
       "failed": "現在リクエストを処理できませんでした。しばらくしてからもう一度お試しください",
       "followUpCancelled": "このスレッドで予定していた確認を取り消しました。",
       "followUpServerDown": "サーバーが止まっていた間に、このスレッドをあとで確認する予定の時刻が過ぎたためスキップしました。まだ必要な場合は、もう一度依頼してください。",
@@ -523,7 +523,7 @@
       "unmuteAlready": "今も答えています。",
       "workPaused": "この作業は一時停止しています。Webのセッションで再開すると続きます。メンションでは再開できません。",
       "workPausedAwaitingInput": "この作業は回答を待ったまま一時停止しました。Webのセッションでリクエストに答えると続きます。メンションでは再開できません。",
-      "workPausedEmergencyStop": "管理者がこのチャンネルのエージェントを停止したときに、この作業も一時停止しました。Webのセッションで再開すると続きます。メンションでは再開できません。",
+      "workPausedEmergencyStop": "エージェント管理者か管理者がこのチャンネルのエージェントを停止したときに、この作業も一時停止しました。Webのセッションで再開すると続きます。メンションでは再開できません。",
       "workPausedHeavyTokenUse": "トークンを多く使いました。続けるには一言残してください。",
       "workPausedInputHeld": "このメッセージを受け取りました。この作業は回答を待ったまま一時停止しています。Webのセッションでリクエストに答えると、その回答を先に反映してから、このメッセージを処理します。",
       "workPausedOverBudget": "管理者が設定したこの作業の上限に達したため、続けられません。管理者に上限を上げるよう依頼してください。",
