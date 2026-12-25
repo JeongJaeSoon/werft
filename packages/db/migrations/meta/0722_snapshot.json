@@ -9141,6 +9141,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "given_up_by": {
+          "name": "given_up_by",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "requeued_at": {
           "name": "requeued_at",
           "type": "timestamp with time zone",

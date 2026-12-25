@@ -24,6 +24,7 @@ import { sessionCleanedUp } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { startsOf } from "./conversation-proposals.ts";
 import { noticeLocale } from "./notice-locale.ts";
+import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
 
 export const lookAroundPostKey = (runId: string) => `look_around_post:${runId}`;
 export const lookAroundProposalKey = (proposalId: string) =>
@@ -62,9 +63,24 @@ type Owed = {
  */
 export function createPostgresLookAroundPosts(
   db: Database,
-  outbox: Pick<SurfaceOutboxWriter, "enqueue">,
 ): (limit: number) => Promise<void> {
   const conversations = createPostgresConversationStore(db);
+  // Written with its proposals held: an emergency stop that withdraws them
+  // waits and cancels the row, or came first, and nothing is written.
+  const enqueue = (
+    ids: readonly TaskProposalId[],
+    row: Parameters<SurfaceOutboxWriter["enqueue"]>[0],
+  ) =>
+    db.transaction(async (tx) => {
+      const open = rowsOf(
+        await tx.execute(sql`
+          SELECT 1 FROM task_proposals
+          WHERE id = ANY(${`{${ids.join(",")}}`}::uuid[]) AND state = 'open'
+          ORDER BY id FOR SHARE`),
+      );
+      if (open.length < ids.length) return;
+      await createPostgresSlackOutboxStore(tx).enqueue(row);
+    });
   return async (limit) => {
     await withdrawUnpostedLookArounds(db);
     const owed = rowsOf<Owed>(
@@ -120,7 +136,7 @@ export function createPostgresLookAroundPosts(
       const sourcesOf = async (ids: readonly TaskProposalId[]) =>
         storedSourceSet(await lookAroundSources(db, row.run_id, ids));
       const card = async (threadTs: string) =>
-        outbox.enqueue({
+        enqueue([row.id], {
           ...place,
           sources: await sourcesOf([row.id]),
           kind: "look_around_proposal",
@@ -161,9 +177,10 @@ export function createPostgresLookAroundPosts(
         message: "lookAroundPostHeading",
         count: row.run_count,
       }).replaceAll("{name}", row.routine_name);
-      await outbox.enqueue({
+      const ids = listed.map(({ id }) => id);
+      await enqueue(ids, {
         ...place,
-        sources: await sourcesOf(listed.map(({ id }) => id)),
+        sources: await sourcesOf(ids),
         kind: "look_around_post",
         threadTs: "",
         body: {

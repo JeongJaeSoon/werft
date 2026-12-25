@@ -1,5 +1,11 @@
+import type {
+  ConversationRouteEffect,
+  ConversationTaskEffect,
+  SlackNoticeMessage,
+} from "@werft-ai/contracts";
 import { type SQL, sql } from "drizzle-orm";
 import { workspaceStoppedOf } from "../access-control/index.ts";
+import type { StoppedScope } from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
 import { fromSessions } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
@@ -27,6 +33,25 @@ export const ofSilencedTurn = (row: SQL) => sql`(
   ) OR EXISTS (
     SELECT 1 FROM conversation_turns gt
     WHERE gt.id = ${row}.conversation_turn_id AND gt.given_up_at IS NOT NULL)))`;
+
+const STOPPED_LINE = {
+  agent: "taskAgentStopped",
+  workspace: "taskWorkspaceStopped",
+  channel: "taskChannelStopped",
+} as const satisfies Record<StoppedScope, SlackNoticeMessage>;
+
+/**
+ * What a mention's thread is told of a task that did not start, or of a
+ * message not handed to one, once a stop of `stoppedBy` met it first; null
+ * for no stop, or an effect that says nothing or did happen.
+ */
+export const stoppedTaskLine = (
+  effect: ConversationTaskEffect | ConversationRouteEffect,
+  stoppedBy: StoppedScope | null,
+): SlackNoticeMessage | null =>
+  stoppedBy !== null && (effect === "refused" || effect === "failed")
+    ? STOPPED_LINE[stoppedBy]
+    : null;
 
 // The session's Slack channels (one of its threads', or its parent
 // conversation's) joined to `b`, a binding that holds a stop there.

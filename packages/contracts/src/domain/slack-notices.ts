@@ -246,6 +246,12 @@ const SLACK_NOTICE_MESSAGES_KO = {
     "작업에 이어서 맡기려면 웹 콘솔에서 Slack 계정을 연결해 주세요.",
   routeNoRight: "이 작업에 이어서 맡길 권한이 없어요",
   routeFailed: "작업에 넘기지 못했어요.",
+  // A task asked for that an emergency stop met before it started, in the
+  // words a request's card closes with: of the agent, of its workspace, or of
+  // the agent in the channel.
+  taskAgentStopped: "에이전트가 긴급 정지되어 취소됨",
+  taskWorkspaceStopped: "워크스페이스가 긴급 정지되어 취소됨",
+  taskChannelStopped: "이 채널에서 에이전트가 긴급 정지되어 취소됨",
   routeMirror: "원래 스레드에서 이어서 할게요 ↗",
   // A DM's message handed to its person's standalone session.
   routeStandalone: "작업으로 시작했어요",
@@ -673,6 +679,10 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "作業に続けて任せるには、Webコンソールで Slack アカウントを連携してください。",
     routeNoRight: "この作業に続けて任せる権限がありません",
     routeFailed: "作業に引き継げませんでした。",
+    taskAgentStopped: "エージェントが緊急停止されたため取り消し",
+    taskWorkspaceStopped: "ワークスペースが緊急停止されたため取り消し",
+    taskChannelStopped:
+      "このチャンネルでエージェントが緊急停止されたため取り消し",
     routeMirror: "元のスレッドで続けます ↗",
     routeStandalone: "作業として始めました",
     mentionRetrying: "今はお答えできませんでした。もう一度やってみます",
@@ -1025,6 +1035,10 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "To hand this to the task, link your Slack account in the web console.",
     routeNoRight: "This request doesn't have permission to add to that task",
     routeFailed: "This couldn't be handed to the task.",
+    taskAgentStopped: "Cancelled: the agent was emergency-stopped",
+    taskWorkspaceStopped: "Cancelled: the workspace was emergency-stopped",
+    taskChannelStopped:
+      "Cancelled: the agent was emergency-stopped in this channel",
     routeMirror: "Continuing in the original thread ↗",
     routeStandalone: "Started this as a task",
     mentionRetrying: "I couldn't answer just now. I'll try again.",

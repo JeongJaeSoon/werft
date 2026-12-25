@@ -63,7 +63,8 @@ import type { SurfaceToldPlace } from "../surface/ports/told-place.ts";
  * the top of a channel (`threadTs` is never ""), and ends with the AI line.
  * `emergency_stop_notice`: the one line telling a channel its agent was
  * stopped in an emergency, outside any thread (`threadTs` ""), with no
- * session; the only row the channel takes while it is stopped.
+ * session, or in a mention's thread, that the task it asked for was cancelled
+ * by a stop; the only rows the channel takes while it is stopped.
  * `approval_dm`: a parked turn's approval wait told to one approver in their
  * direct message with the agent (`channelId` is their Slack user id,
  * `threadTs` ""), with a link to the session. Sent only while the turn's

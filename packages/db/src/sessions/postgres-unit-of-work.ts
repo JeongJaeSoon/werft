@@ -557,6 +557,14 @@ export function createPostgresSessionUnitOfWork(
           readBefore: input.readBefore,
         });
         if (surfaceRefusal !== null) return { outcome: surfaceRefusal };
+        // Again, with all a stop holds held here: one may have come and been
+        // turned on again since its task was first looked at.
+        if (
+          input.threadLinkId !== undefined &&
+          (await participation.linkTaskEnded(tx, input.threadLinkId))
+        ) {
+          return { outcome: "conflict" };
+        }
         const refused = await admitInput(tx, {
           message: input.message,
           limits: input.limits,

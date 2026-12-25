@@ -226,6 +226,7 @@ describe("a DM person's standalone sessions", () => {
           ? null
           : { personUserId: person, surfaceBindingId: dmBinding },
       traceContext: null,
+      stopped: false,
     };
   };
 

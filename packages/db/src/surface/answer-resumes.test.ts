@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { randomBytes, randomUUID } from "node:crypto";
+import { randomBytes, randomInt, randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import {
   type ConversationId,
@@ -9,6 +9,9 @@ import {
   conversationCallKeySchema,
   conversationIdSchema,
   conversationTurnIdSchema,
+  parseSessionId,
+  SLACK_NOTICE_MESSAGES,
+  type SlackNoticeMessage,
   type TaskProposalId,
 } from "@werft-ai/contracts";
 import {
@@ -39,10 +42,12 @@ import {
 import { createPostgresTaskProposalStore } from "../conversations/task-proposals.ts";
 import { saveBudgetLimit } from "../limits/budget-accounts.ts";
 import type { Database } from "../queries.ts";
+import { createPostgresRoutineStore } from "../routines/routine-store.ts";
 import * as schema from "../schema.ts";
 import { memberTeams } from "../schema.ts";
 import { fixtureAgent } from "../testing/fixture-agent.ts";
 import { idOf, person } from "../testing/people.ts";
+import { routineInput } from "../testing/routines.ts";
 import {
   RELEASE_SPEC_SQL_COLUMNS,
   releaseSpecSqlValues,
@@ -54,6 +59,12 @@ import {
   conversationReplyDedupeKey,
   createPostgresConversationReplies,
 } from "./conversation-replies.ts";
+import { createPostgresConversationRoutes } from "./conversation-routes.ts";
+import { createPostgresConversationTasks } from "./conversation-tasks.ts";
+import {
+  createPostgresLookAroundPosts,
+  lookAroundPostKey,
+} from "./look-around-posts.ts";
 import {
   createPostgresJudgmentAnswers,
   createPostgresM1JudgmentStore,
@@ -805,6 +816,18 @@ const STOPS: Record<string, (admin: Caller, target: StopTarget) => Stop> = {
   },
 };
 
+/** What the thread of a task each kind cancelled is told. */
+const CANCELLED: Record<string, SlackNoticeMessage> = {
+  "the agent": "taskAgentStopped",
+  "the workspace": "taskWorkspaceStopped",
+  "the channel": "taskChannelStopped",
+};
+
+const taskSecret = () =>
+  SecretKey.fromHex(randomBytes(32).toString("hex"), "TEST_KEY");
+const tasks = () => createPostgresConversationTasks(db, taskSecret());
+const routes = () => createPostgresConversationRoutes(db, taskSecret());
+
 describe.each(Object.keys(STOPS))("an emergency stop of %s", (kind) => {
   let halt: { stop(): Promise<void>; end(): Promise<void> };
 
@@ -1006,6 +1029,244 @@ describe.each(Object.keys(STOPS))("an emergency stop of %s", (kind) => {
     expect(await toSend()).toEqual([]);
   });
 
+  const effectOf = async (turnId: ConversationTurnId) =>
+    (
+      await client.query<{ task_effect: string | null }>(
+        "SELECT task_effect FROM conversation_turns WHERE id = $1",
+        [turnId],
+      )
+    ).rows[0]?.task_effect;
+
+  test.each([
+    ["spawn_task", "failed"],
+    ["spawn_task", "refused"],
+    ["route_to_task", "failed"],
+    ["route_to_task", "refused"],
+  ] as const)(
+    "a %s not started when it came stays unstarted, %s, and its thread is told in the asker's language",
+    async (decision, effect) => {
+      const turnId = await asked(decision);
+      await halt.stop();
+      const end = async () => {
+        if (decision === "spawn_task") {
+          const store = tasks();
+          const task = await store.pending(turnId);
+          expect(task).toMatchObject({ stopped: true });
+          return store.settle(
+            task as NonNullable<typeof task>,
+            { effect },
+            effect === "refused" ? { message: "taskNoRight" } : null,
+          );
+        }
+        const store = routes();
+        const route = await store.pending(turnId);
+        expect(route).toMatchObject({ stopped: true });
+        return store.settle(
+          route as NonNullable<typeof route>,
+          effect,
+          effect === "refused" ? "routeNoRight" : null,
+          null,
+        );
+      };
+      expect(await end()).toBe(true);
+      expect(await effectOf(turnId)).toBe(effect);
+      // Told while it is still stopped, beside the channel's own line.
+      const claims = await outbox().claim({ limit: 10, leaseMs: 60_000 });
+      expect(
+        claims
+          .filter((claim) => claim.threadTs !== "")
+          .map(({ kind: sent, channelId, threadTs: at, body }) => [
+            sent,
+            channelId,
+            at,
+            body.text,
+          ]),
+      ).toEqual([
+        [
+          "emergency_stop_notice",
+          CHANNEL,
+          threadTs,
+          SLACK_NOTICE_MESSAGES.ja[CANCELLED[kind] ?? "taskFailed"],
+        ],
+      ]);
+      await halt.end();
+      expect(await toSend()).toEqual([]);
+    },
+  );
+
+  test("a task whose session was made before it is kept as opened, with no line", async () => {
+    const turnId = await asked("spawn_task");
+    await halt.stop();
+    const store = tasks();
+    const task = await store.pending(turnId);
+    if (task === null) throw new Error("no task");
+    const sessionId = parseSessionId(randomUUID());
+    expect(
+      await store.settle(task, { effect: "opened", sessionId }, null),
+    ).toBe(true);
+    expect(await effectOf(turnId)).toBe("opened");
+    const claims = await outbox().claim({ limit: 10, leaseMs: 60_000 });
+    expect(claims.filter((claim) => claim.threadTs !== "")).toEqual([]);
+  });
+
+  test("a task asked for again after it is started as any other", async () => {
+    await asked("spawn_task");
+    await halt.stop();
+    await halt.end();
+    expect(await tasks().pending(await asked("spawn_task"))).toMatchObject({
+      stopped: false,
+    });
+  });
+
+  /** What a mention asked for, decided on and not done yet. */
+  async function asked(decision: "spawn_task" | "route_to_task") {
+    const turnId = await answered();
+    const asker = idOf(await person(db, workspaceId, "member"));
+    await client.query("UPDATE users SET locale = 'ja' WHERE id = $1", [asker]);
+    await client.query(
+      `UPDATE conversation_turns SET decision = $2, requester_kind = 'user',
+         requester_id = $3, task_draft = $4::jsonb, routed_session_id = $5
+       WHERE id = $1`,
+      [
+        turnId,
+        decision,
+        asker,
+        decision === "spawn_task"
+          ? JSON.stringify({ goal: "fix", doneWhen: "CI", repository: null })
+          : null,
+        decision === "spawn_task" ? null : randomUUID(),
+      ],
+    );
+    await client.query(
+      "INSERT INTO conversation_engagements (workspace_id, agent_id, team_id, channel_id, ts, kind, conversation_turn_id) VALUES ($1, $2, $3, $4, $5, 'mention', $6)",
+      [
+        workspaceId,
+        agentId,
+        TEAM,
+        CHANNEL,
+        `${Math.floor(Date.now() / SEC)}.${randomInt(1e6).toString().padStart(6, "0")}`,
+        turnId,
+      ],
+    );
+    return turnId;
+  }
+
+  const lookAroundCards = () => createPostgresLookAroundPosts(db)(10);
+
+  /**
+   * What a look-around run proposed, `count` of it, to go up in CHANNEL: its
+   * routine's own, or, of one that read another channel, the agent's home.
+   */
+  async function lookedAround(
+    options: { count?: number; home?: boolean; state?: "open" | "ended" } = {},
+  ): Promise<string> {
+    const runId = randomUUID();
+    const routine = await createPostgresRoutineStore(db).create(
+      routineInput(
+        { workspaceId, agentId, installationId, sessionId: "" },
+        {
+          kind: "look_around",
+          sources: [{ id: "s", kind: "issues", repositoryId: randomUUID() }],
+          channelId: options.home === true ? "C0ROUTINE" : CHANNEL,
+        },
+      ),
+    );
+    const state = options.state ?? "ended";
+    await client.query(
+      `INSERT INTO routine_runs (id, routine_id, scheduled_at, state, ended_at)
+       VALUES ($1, $2, now(), $3, CASE WHEN $3 = 'open' THEN NULL ELSE now() END)`,
+      [runId, routine.id, state],
+    );
+    if (options.home === true) {
+      await client.query("UPDATE surface_bindings SET home = true");
+      await client.query(
+        "INSERT INTO look_around_channels (run_id, source_id, channel_id) VALUES ($1, $2, 'C0READ')",
+        [runId, randomUUID()],
+      );
+    }
+    for (let n = 0; n < (options.count ?? 1); n += 1) {
+      const id = randomUUID();
+      await client.query(
+        `INSERT INTO task_proposals (id, workspace_id, agent_id, source_kind,
+           routine_run_id, target_key, draft, state, opened_at, expires_at)
+         VALUES ($1, $2, $3, 'look_around', $4, $5, $6, 'open', now(),
+           now() + interval '1 day')`,
+        [
+          id,
+          workspaceId,
+          agentId,
+          runId,
+          `issue:${id}`,
+          {
+            goal: "fix",
+            doneWhen: "CI",
+            repository: null,
+            offer: "Fix it",
+            changes: true,
+          },
+        ],
+      );
+    }
+    return runId;
+  }
+
+  describe.each(["its routine's", "the home"])(
+    "what a look-around proposed in %s channel",
+    (channel) => {
+      const home = channel === "the home";
+
+      test("goes up when nothing is stopped", async () => {
+        await lookedAround({ home });
+        await lookAroundCards();
+        expect(await toSend()).toEqual(["look_around_proposal"]);
+      });
+
+      test("does not once it is stopped", async () => {
+        await lookedAround({ home });
+        await halt.stop();
+        await lookAroundCards();
+        await nothingGoesOut();
+        await lookAroundCards();
+        expect(await toSend()).toEqual([]);
+      });
+
+      test("does not with its card written and not sent", async () => {
+        await lookedAround({ home });
+        await lookAroundCards();
+        await halt.stop();
+        await nothingGoesOut();
+        await lookAroundCards();
+        expect(await toSend()).toEqual([]);
+      });
+
+      test("does not under a post sent before it", async () => {
+        const runId = await lookedAround({ home, count: 2 });
+        await lookAroundCards();
+        await client.query(
+          "UPDATE slack_outbox SET status = 'sent', slack_ts = '1.000001' WHERE dedupe_key = $1",
+          [lookAroundPostKey(runId)],
+        );
+        await halt.stop();
+        await lookAroundCards();
+        await nothingGoesOut();
+        await lookAroundCards();
+        expect(await toSend()).toEqual([]);
+      });
+    },
+  );
+
+  test("lets go of what a look-around still running proposed", async () => {
+    const runId = await lookedAround({ state: "open" });
+    await halt.stop();
+    await halt.end();
+    await client.query(
+      "UPDATE routine_runs SET state = 'ended', ended_at = now() WHERE id = $1",
+      [runId],
+    );
+    await lookAroundCards();
+    expect(await toSend()).toEqual([]);
+  });
+
   test("leaves what is said elsewhere", async () => {
     const elsewhere = { workspaceId, agentId, bindingId };
     if (kind === "the workspace") elsewhere.workspaceId = randomUUID();
@@ -1035,10 +1296,21 @@ describe.each(Object.keys(STOPS))("an emergency stop of %s", (kind) => {
     await diedBeforeAnswering("is it down?");
     const unwritten = await answered("deploy?");
     await queueAnswer(await answered("and the changelog?"));
+    const spawning = await asked("spawn_task");
+    const routing = await asked("route_to_task");
+    await lookedAround();
     await posted("who is on call?");
     await posted("where is the doc?", { overheard: true });
 
     await other.stop();
+
+    expect(await tasks().pending(spawning)).toMatchObject({ stopped: false });
+    expect(await routes().pending(routing)).toMatchObject({ stopped: false });
+    await lookAroundCards();
+    expect(await toSend()).toEqual([
+      "conversation_reply",
+      "look_around_proposal",
+    ]);
 
     const kept = ["is it down?", "where is the doc?", "who is on call?"];
     expect((await heldTexts()).sort()).toEqual(kept);
@@ -1046,10 +1318,7 @@ describe.each(Object.keys(STOPS))("an emergency stop of %s", (kind) => {
       (await judgments()).filter((row) => row.answer_resume !== null),
     ).toEqual([]);
     expect(await postOf(unwritten)).toBe("enqueued");
-    expect(await toSend()).toEqual([
-      "conversation_reply",
-      "conversation_reply",
-    ]);
+    expect(await toSend()).toEqual(["conversation_reply"]);
     const server = serverOf();
     server.ahead = ANSWER_START_MS + SEC;
     await server.pass();

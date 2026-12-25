@@ -56,16 +56,19 @@ export async function releaseReservation(
 }
 
 /**
- * Whether the task the link was reserved for has ended with no session. Holds
- * its turn's row, which a give-up takes before it lets the link go.
+ * Whether the task the link was reserved for has ended with no session, or an
+ * emergency stop gave it up. Holds its turn's row, which a give-up takes for
+ * update before it lets the link go; for its key alone, so an emergency stop,
+ * which holds what a start waits for next, marks the turn with no wait.
  */
 export async function linkTaskEnded(
   tx: Database,
   linkId: string,
 ): Promise<boolean> {
-  const turns = rowsOf<{ effect: string | null }>(
+  const turns = rowsOf<{ effect: string | null; stopped: boolean }>(
     await tx.execute(sql`
-      SELECT t.task_effect AS effect FROM session_links l
+      SELECT t.task_effect AS effect, t.given_up_at IS NOT NULL AS stopped
+      FROM session_links l
       JOIN slack_installations i ON i.id = l.installation_id
       JOIN conversation_engagements e
         ON e.workspace_id = l.workspace_id AND e.team_id = i.team_id
@@ -75,9 +78,12 @@ export async function linkTaskEnded(
         AND t.slack_installation_id = l.installation_id
         AND t.origin = 'm2' AND t.decision = 'spawn_task'
       WHERE l.id = ${linkId}::uuid
-      FOR SHARE OF t`),
+      FOR KEY SHARE OF t`),
   );
-  return turns.some(({ effect }) => effect !== null && effect !== "opened");
+  return turns.some(
+    ({ effect, stopped }) =>
+      effect !== "opened" && (effect !== null || stopped),
+  );
 }
 
 const any = async (db: Database, query: SQL) =>

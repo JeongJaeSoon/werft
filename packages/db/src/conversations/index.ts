@@ -13,6 +13,7 @@ export {
   endUnstartedAgentTurns,
   endWaitingDmTries,
   giveUpDecisions,
+  type StoppedScope,
   stopAgentConversationTurns,
   stopChannelConversationTurns,
   stopWorkspaceConversationTurns,
@@ -122,6 +123,7 @@ export {
   lookedAtChannels,
   offered,
   watchedOtherChannels,
+  withdrawStoppedLookArounds,
   withdrawUnpostedLookArounds,
 } from "./look-around-proposals.ts";
 export { leaveMentionThreadResets } from "./mention-turn-statuses.ts";

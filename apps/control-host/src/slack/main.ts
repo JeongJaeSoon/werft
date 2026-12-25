@@ -882,7 +882,7 @@ export function slackRoutineRuns(deps: {
     serverDown: createPostgresRoutineRunDownLines(db, deps.outbox),
     members: channelMembers,
     pausedMissed: createPostgresRoutinePausedLines(db, deps.outbox),
-    postLookAroundProposals: createPostgresLookAroundPosts(db, deps.outbox),
+    postLookAroundProposals: createPostgresLookAroundPosts(db),
     closeNotice: slackRoutineRunCloser({
       db,
       secrets: () => createPostgresSecretStore(db, deps.secretKey),

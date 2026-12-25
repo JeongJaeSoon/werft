@@ -50,6 +50,7 @@ import {
 import { rowsOf } from "../statement-rows.ts";
 import { TxSignal } from "../tx-abort.ts";
 import { conversationReplyDedupeKey } from "./conversation-replies.ts";
+import { stoppedTaskLine } from "./emergency-stop-hold.ts";
 import { conversationTurnLocale } from "./notice-locale.ts";
 import { sessionLinkReservationKey } from "./session-links.ts";
 import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
@@ -251,11 +252,13 @@ export function createPostgresConversationRoutes(
         team_id: string | null;
         channel_id: string | null;
         ts: string | null;
+        stopped: boolean;
       }>(
         await db.execute(sql`
           SELECT t.workspace_id, t.agent_id, t.conversation_id, t.topic_id,
             t.requester_kind, t.requester_id, t.routed_session_id,
             t.slack_subject, t.sources, t.trace_context,
+            t.given_up_at IS NOT NULL AS stopped,
             c.kind AS conversation_kind, c.person_user_id,
             (SELECT sb.id FROM surface_bindings sb
               WHERE sb.installation_id = t.slack_installation_id
@@ -320,6 +323,7 @@ export function createPostgresConversationRoutes(
               }
             : null,
         traceContext: turn.trace_context,
+        stopped: turn.stopped,
       } as PendingConversationRoute;
     },
 
@@ -468,14 +472,21 @@ export function createPostgresConversationRoutes(
         if (effect !== "routed" && dmPersonOf(route) !== null) {
           await dropOwnBind(tx, route);
         }
-        const written = await recordRouteEffect(
+        // Closed since its input went in (a stop before its first turn,
+        // say): the effect stands, but no thread is pointed at it. The
+        // session before the turn, as an emergency stop takes the two.
+        const task =
+          mirror === null ? null : await openTaskThread(tx, route, true);
+        const [written] = await recordRouteEffect(
           tx,
           route.turnId,
           effect,
           handedInput(route),
         );
         await releaseKeptTurnRequest(tx, route.turnId);
-        if (written.length === 0) return false;
+        if (written === undefined) return false;
+        const stopped = stoppedTaskLine(effect, written.stopped_by);
+        const told = stopped ?? line;
         const { thread } = route;
         if (thread.appId === null) return true;
         let post: {
@@ -483,10 +494,6 @@ export function createPostgresConversationRoutes(
           dedupeKey: string;
           link?: string;
         };
-        // Closed since its input went in (a stop before its first turn,
-        // say): the effect stands, but no thread is pointed at it.
-        const task =
-          mirror === null ? null : await openTaskThread(tx, route, true);
         if (task !== null) {
           const pointed = await pointThreadMirror(tx, {
             workspaceId: route.workspaceId,
@@ -502,10 +509,10 @@ export function createPostgresConversationRoutes(
             dedupeKey: taskMirrorDedupeKey(pointed),
             link: slackMessageUrl(task.channelId, task.threadTs),
           };
-        } else if (line !== null) {
+        } else if (told !== null) {
           // One line per turn, as its answer would be.
           post = {
-            text: line,
+            text: told,
             dedupeKey: conversationReplyDedupeKey(route.turnId),
           };
         } else {
@@ -517,7 +524,8 @@ export function createPostgresConversationRoutes(
           agentId: route.agentId,
           appId: thread.appId,
           installationId: thread.installationId,
-          kind: "conversation_reply",
+          kind:
+            stopped === null ? "conversation_reply" : "emergency_stop_notice",
           channelId: thread.channelId,
           threadTs: thread.threadTs,
           surfaceUserId: null,
@@ -530,8 +538,10 @@ export function createPostgresConversationRoutes(
           }),
           dedupeKey: post.dedupeKey,
           // The turn's whole set: a delete of any of it stops the line.
-          sources: route.sources,
-          conversationTurnId: route.turnId,
+          sources: stopped === null ? route.sources : null,
+          // The stop's line is the server's own: a given-up turn's rows are
+          // not sent.
+          conversationTurnId: stopped === null ? route.turnId : null,
         });
         return true;
       });

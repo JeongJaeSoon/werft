@@ -7,6 +7,7 @@ import { notifyAfterCommit } from "../commit-notices.ts";
 import { expireTurnCalls } from "../limits/index.ts";
 import type { Database } from "../queries.ts";
 import { rowsOf } from "../statement-rows.ts";
+import type { conversationTurns } from "./schema.ts";
 
 const EMERGENCY_STOPPED = TURN_EMERGENCY_STOPPED_REASON;
 
@@ -185,21 +186,30 @@ async function endOpenTurns(
   return { ended, dequeued };
 }
 
+/** What an emergency stop stopped: the agent, all of them, or one place. */
+export type StoppedScope = NonNullable<
+  typeof conversationTurns.$inferSelect.givenUpBy
+>;
+
 /**
  * What a conversation turn decided to say in Slack and no pass has seen
  * through yet, of the turns `covered` picks (over alias `t`), is never said:
- * its answer, its proposal's card, or its channel's introduction. The mark is
- * on the turn, so it holds for one with no place in Slack yet and for a row
- * written beside this stop. Run before the stop cancels its unsent posts: a
- * proposal's writer holds its turn, so its row is there to cancel once this
- * has waited for it.
+ * its answer, its proposal's card, or its channel's introduction. Nor is a
+ * task it decided to start or hand its message to, and has not yet: its
+ * thread is told that `by` was stopped. The mark is on the turn, so it holds
+ * for one with no place in Slack yet and for a row written beside this stop.
+ * Run before the stop cancels its unsent posts: a proposal's writer holds its
+ * turn, so its row is there to cancel once this has waited for it. After the
+ * agents, bindings and sessions the stop holds: whoever holds one of these
+ * turns against this has taken what it needs of those before.
  */
 export async function giveUpDecisions(
   tx: Database,
   covered: SQL,
+  by: StoppedScope,
 ): Promise<void> {
   await tx.execute(sql`
-    UPDATE conversation_turns t SET given_up_at = now()
+    UPDATE conversation_turns t SET given_up_at = now(), given_up_by = ${by}
     WHERE t.state = 'decided' AND t.given_up_at IS NULL AND ${covered}
       AND t.id IN (
         -- Each arm as its index of the turns still due finds them.
@@ -207,7 +217,9 @@ export async function giveUpDecisions(
         WHERE d.origin = 'm2' AND d.slack_status_reset_at IS NULL
           AND d.slack_installation_id IS NOT NULL
           AND d.requester_kind <> 'operator'
-          AND d.decision IN ('reply', 'propose_task', 'propose_routine')
+          AND (d.decision IN ('reply', 'propose_task', 'propose_routine')
+            OR (d.decision IN ('spawn_task', 'route_to_task')
+              AND d.task_effect IS NULL))
         UNION ALL
         SELECT w.id FROM conversation_turns w
         WHERE w.origin = 'm2' AND w.slack_status_reset_at IS NULL

@@ -14,6 +14,7 @@ import {
   dropOverheard,
   giveUpDecisions,
   stopChannelConversationTurns,
+  withdrawStoppedLookArounds,
 } from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
 import {
@@ -146,7 +147,9 @@ export async function lockStopScope(
  *   decision it reaches is recorded.
  * - Each answer it was about to give there is given up: a reply waiting for
  *   its judgment, one decided on and not started, one not in the outbox yet;
- *   an overheard post is not judged.
+ *   an overheard post is not judged, and no look-around proposal goes up.
+ * - Each task a mention there was about to start or hand on to is not: its
+ *   thread is told so.
  * - Each post to the channel not sent yet is cancelled, and every turn cut
  *   off above is marked told in its threads, so its failure is never posted.
  */
@@ -205,6 +208,13 @@ export async function stopChannelWork(
   await giveUpDecisions(
     tx,
     sql`t.conversation_id IN (${channelConversationIds(place, team)})`,
+    "channel",
+  );
+  await withdrawStoppedLookArounds(
+    tx,
+    sql`p.agent_id = ${place.agentId}::uuid
+      AND r.installation_id IN (${installsOf(place.installationIds)})`,
+    place.channelId,
   );
   counts.posts += await cancelChannelPosts(tx, place);
   return counts;
@@ -287,8 +297,9 @@ async function stopOpenSessions(
 /**
  * Every post of the agent not sent yet, in any channel or DM of any of its
  * installs, is cancelled as a channel's stop cancels its own, and every
- * answer it was about to give is given up, no overheard post is judged, and a
- * send under way is marked, so a retry of it ends failed. Run once its
+ * answer it was about to give and task it was about to start is given up, no
+ * overheard post is judged or look-around proposal put up, and a send under
+ * way is marked, so a retry of it ends failed. Run once its
  * conversation turns have ended, the agent's row held as a stop writes it.
  */
 export async function cancelAgentPosts(
@@ -297,7 +308,8 @@ export async function cancelAgentPosts(
 ): Promise<number> {
   await dropOverheard(tx, sql`i.agent_id = ${agentId}::uuid`);
   await giveUpAnswers(tx, sql`j.agent_id = ${agentId}::uuid`);
-  await giveUpDecisions(tx, sql`t.agent_id = ${agentId}::uuid`);
+  await giveUpDecisions(tx, sql`t.agent_id = ${agentId}::uuid`, "agent");
+  await withdrawStoppedLookArounds(tx, sql`p.agent_id = ${agentId}::uuid`);
   return cancelPostsOf(tx, sql`agent_id = ${agentId}::uuid`);
 }
 
@@ -308,7 +320,15 @@ export async function cancelWorkspacePosts(
 ): Promise<number> {
   await dropOverheard(tx, sql`i.workspace_id = ${workspaceId}::uuid`);
   await giveUpAnswers(tx, sql`j.workspace_id = ${workspaceId}::uuid`);
-  await giveUpDecisions(tx, sql`t.workspace_id = ${workspaceId}::uuid`);
+  await giveUpDecisions(
+    tx,
+    sql`t.workspace_id = ${workspaceId}::uuid`,
+    "workspace",
+  );
+  await withdrawStoppedLookArounds(
+    tx,
+    sql`p.workspace_id = ${workspaceId}::uuid`,
+  );
   return cancelPostsOf(tx, sql`workspace_id = ${workspaceId}::uuid`);
 }
 

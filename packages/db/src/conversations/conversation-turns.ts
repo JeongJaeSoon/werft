@@ -20,6 +20,7 @@ import { madeBy } from "../deletion-records.ts";
 import type { Database } from "../queries.ts";
 import { conversationTopics, conversationTurns } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
+import type { StoppedScope } from "./channel-turn-stops.ts";
 import { lockedDeletedSource } from "./deleted-sources.ts";
 import { lockSlackChannelMarks } from "./source-mark-lock.ts";
 
@@ -150,20 +151,29 @@ export function proposalEffectWriter(tx: Database, turnId: ConversationTurnId) {
   };
 }
 
+/**
+ * The turn a route's or a task's effect was recorded on, and what was stopped
+ * when an emergency stop met it first; null for no stop.
+ */
+type EffectRecorded = {
+  id: ConversationTurnId;
+  stopped_by: StoppedScope | null;
+};
+
 export async function recordRouteEffect(
   tx: Database,
   turnId: ConversationTurnId,
   effect: ConversationRouteEffect,
   handedInput: SQL,
 ) {
-  return rowsOf<{ id: ConversationTurnId }>(
+  return rowsOf<EffectRecorded>(
     await tx.execute(sql`
       UPDATE conversation_turns SET task_effect = ${effect}
       WHERE id = ${turnId}::uuid AND decision = 'route_to_task'
         AND task_effect IS NULL
         AND (${effect} = 'routed' OR NOT ${handedInput})
         -- No other end for a turn whose input its task took.
-      RETURNING id`),
+      RETURNING id, given_up_by AS stopped_by`),
   );
 }
 
@@ -172,12 +182,12 @@ export async function recordTaskEffect(
   turnId: ConversationTurnId,
   effect: ConversationTaskEffect,
 ) {
-  return rowsOf<{ id: ConversationTurnId }>(
+  return rowsOf<EffectRecorded>(
     await tx.execute(sql`
       UPDATE conversation_turns SET task_effect = ${effect}
       WHERE id = ${turnId}::uuid AND decision = 'spawn_task'
         AND task_effect IS NULL
-      RETURNING id`),
+      RETURNING id, given_up_by AS stopped_by`),
   );
 }
 

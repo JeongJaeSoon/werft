@@ -227,6 +227,7 @@ export {
 } from "./session-lookups.ts";
 export {
   adoptParent,
+  holdSessionKey,
   holdSessionNowait,
   lockSessionWhere,
   openSessionOfConversation,

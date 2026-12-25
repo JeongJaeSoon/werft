@@ -26,9 +26,15 @@ import {
   withdrawForThreadWork,
 } from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
-import { condition, joinOn, sessionOfRequestInput } from "../sessions/index.ts";
+import {
+  condition,
+  holdSessionKey,
+  joinOn,
+  sessionOfRequestInput,
+} from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { conversationReplyDedupeKey } from "./conversation-replies.ts";
+import { stoppedTaskLine } from "./emergency-stop-hold.ts";
 import { conversationTurnLocale } from "./notice-locale.ts";
 import { releaseReservation } from "./session-link-openers.ts";
 import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
@@ -66,11 +72,13 @@ export function createPostgresConversationTasks(
         team_id: string | null;
         channel_id: string | null;
         ts: string | null;
+        stopped: boolean;
       }>(
         await db.execute(sql`
           SELECT t.workspace_id, t.agent_id, t.conversation_id, t.topic_id,
             t.requester_kind, t.requester_id, t.task_draft, t.slack_subject,
             t.sources, t.trace_context, t.release_id,
+            t.given_up_at IS NOT NULL AS stopped,
             t.slack_installation_id AS installation_id,
             (SELECT sa.id FROM slack_installations i
               JOIN slack_apps sa ON sa.app_id = i.app_id
@@ -139,6 +147,7 @@ export function createPostgresConversationTasks(
         subject: turn.slack_subject,
         sources: turn.sources,
         traceContext: turn.trace_context,
+        stopped: turn.stopped,
       } as PendingConversationTask;
     },
 
@@ -232,25 +241,30 @@ async function settleIn(
   settled: SettledConversationTask,
   line: SlackNotice | null,
 ): Promise<boolean> {
-  if (settled.effect !== "opened" && !(await releaseTaskLink(tx, task))) {
+  if (settled.effect === "opened") {
+    // Before the turn, as an emergency stop takes the two.
+    await holdSessionKey(tx, settled.sessionId);
+  } else if (!(await releaseTaskLink(tx, task))) {
     return false;
   }
-  const written = await recordTaskEffect(tx, task.turnId, settled.effect);
+  const [written] = await recordTaskEffect(tx, task.turnId, settled.effect);
   await releaseKeptTurnRequest(tx, task.turnId);
-  if (written.length === 0) return false;
+  if (written === undefined) return false;
   if (settled.effect === "opened") {
     await recordOpenedSession(tx, task.turnId, settled.sessionId);
     await withdrawForThreadWork(tx, task);
   }
-  if (line === null || task.thread.appId === null) return true;
-  const { message, count: _count, ...link } = line;
+  const stopped = stoppedTaskLine(settled.effect, written.stopped_by);
+  const told = stopped === null ? line : { message: stopped };
+  if (told === null || task.thread.appId === null) return true;
+  const { message, count: _count, ...link } = told;
   const locale = await conversationTurnLocale(tx, task.turnId);
   await createPostgresSlackOutboxStore(tx).enqueue({
     workspaceId: task.workspaceId,
     agentId: task.agentId,
     appId: task.thread.appId,
     installationId: task.thread.installationId,
-    kind: "conversation_reply",
+    kind: stopped === null ? "conversation_reply" : "emergency_stop_notice",
     channelId: task.thread.channelId,
     threadTs: task.thread.threadTs,
     surfaceUserId: null,
@@ -263,8 +277,9 @@ async function settleIn(
     }),
     // One line per turn, as its answer would be.
     dedupeKey: conversationReplyDedupeKey(task.turnId),
-    sources: task.sources,
-    conversationTurnId: task.turnId,
+    sources: stopped === null ? task.sources : null,
+    // The stop's line is the server's own: a given-up turn's rows are not sent.
+    conversationTurnId: stopped === null ? task.turnId : null,
   });
   return true;
 }

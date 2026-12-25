@@ -377,6 +377,8 @@ export function createPostgresMentionTurnRetries(
               -- notice stays after it is on again), its line not yet written.
               OR EXISTS (SELECT 1 FROM slack_outbox o
                 WHERE o.kind = 'emergency_stop_notice'
+                  -- Not a cancelled task's line, which is in its thread.
+                  AND o.thread_ts = ''
                   AND o.agent_id = t.agent_id
                   AND o.channel_id = tp.slack_channel_id
                   -- The same channel id in another Slack team is another channel.

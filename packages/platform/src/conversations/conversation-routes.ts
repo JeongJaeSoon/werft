@@ -51,6 +51,8 @@ export type PendingConversationRoute = {
   dm: { personUserId: string; surfaceBindingId: string | null } | null;
   /** The mention's traceparent, for the turn the task takes it as. */
   traceContext: string | null;
+  /** As `PendingConversationTask.stopped`: it is not handed on. */
+  stopped: boolean;
 };
 
 /** The thread a task reports in: its open primary link's. */
@@ -112,7 +114,9 @@ export interface ConversationRouteStore {
    * the pointer line once. True for the run that recorded it; an effect
    * other than `routed` is not recorded once the turn's input is in its
    * task. An effect other than `routed` also takes back what
-   * `bindStandalone` wrote for the turn, unless an input went in by it.
+   * `bindStandalone` wrote for the turn, unless an input went in by it. Of a
+   * turn an emergency stop met, the line of one `refused` or `failed` is the
+   * stop's, whatever `line` is.
    */
   settle(
     route: PendingConversationRoute,
@@ -240,6 +244,7 @@ export async function routeConversationTurn(
   if (await deps.store.sourceDeleted(route)) {
     return told("voided", null, "source_deleted");
   }
+  if (route.stopped) return told("failed", null, "emergency_stopped");
   const { thread, subject } = route;
   if (subject === null || thread.appId === null) {
     return told("failed", "routeFailed", "turn_unbound");

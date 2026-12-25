@@ -99,6 +99,11 @@ export type PendingConversationTask = {
   sources: StoredSourceSet | null;
   /** The mention's traceparent, for the task session's first turn. */
   traceContext: string | null;
+  /**
+   * An emergency stop came after the decision and before the task: it is not
+   * started, the stop over or not, and `settle` says so in the thread.
+   */
+  stopped: boolean;
 };
 
 /**
@@ -122,7 +127,8 @@ export interface ConversationTaskStore {
    * Records the effect and, with it, the server's one line in the turn's
    * thread and the session an `opened` effect opened: all or none. True for
    * the run that recorded it; false when another run did, which writes
-   * neither.
+   * neither. Of a turn an emergency stop met, the line of one `refused` or
+   * `failed` is the stop's, whatever `line` is.
    */
   settle(
     task: PendingConversationTask,
@@ -305,6 +311,7 @@ async function openPendingTask(
   if (await deps.store.sourceDeleted(task)) {
     return told("voided", null, "source_deleted");
   }
+  if (task.stopped) return told("failed", null, "emergency_stopped");
   const { thread, subject } = task;
   if (
     subject === null ||

@@ -348,8 +348,7 @@ export async function lookAroundCardStage(
         now() - interval '1 minute' + ${n} * interval '1 millisecond',
         now() + interval '1 day')`);
   }
-  const sweep = () =>
-    createPostgresLookAroundPosts(db, createPostgresSlackOutboxStore(db))(50);
+  const sweep = () => createPostgresLookAroundPosts(db)(50);
   const sent = (key: string, ts: string) =>
     db.execute(
       sql`UPDATE slack_outbox SET status = 'sent', slack_ts = ${ts} WHERE dedupe_key = ${key}`,

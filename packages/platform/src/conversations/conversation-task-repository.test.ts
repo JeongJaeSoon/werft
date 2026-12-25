@@ -37,6 +37,7 @@ describe("a spawn_task's task", () => {
     logged: string[] = [],
     reads: ChannelReadStanding = { elsewhere: false, open: true, channels: [] },
     outcome: "opened" | "failed" = "opened",
+    stopped = false,
   ): Promise<ThreadOpening | undefined> {
     const opened: ThreadOpening[] = [];
     const task = {
@@ -66,6 +67,7 @@ describe("a spawn_task's task", () => {
       subject: { subject: { surface: {} }, slackUserId: "U1" },
       sources: SOURCES,
       traceContext: null,
+      stopped,
     } as unknown as PendingConversationTask;
     const deps = {
       store: {
@@ -121,6 +123,20 @@ describe("a spawn_task's task", () => {
     await expect(
       spawnConversationTask(deps, crypto.randomUUID() as ConversationTurnId),
     ).rejects.toThrow("not recorded");
+  });
+
+  test("one an emergency stop met before it started is not opened", async () => {
+    expect(
+      await openingOf(
+        "the build is red",
+        "it passes",
+        "fix the build",
+        [],
+        undefined,
+        "failed",
+        true,
+      ),
+    ).toBeUndefined();
   });
 
   test("carries what its conversation read and what the authors of that are now", async () => {
