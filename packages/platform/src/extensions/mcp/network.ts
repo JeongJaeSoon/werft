@@ -1,12 +1,15 @@
-import { isStorableIdentifier } from "@werft-ai/contracts";
 import { SessionServiceError } from "../../access-control/index.ts";
 import {
   installationHostsRetry,
   installationHostsUnknown,
 } from "../ports/installation-hosts.ts";
-import type { WorkspaceMcpNetwork } from "../ports/workspace-mcp-store.ts";
+import type {
+  WorkspaceMcpNetwork,
+  WorkspaceMcpRecordNetwork,
+} from "../ports/workspace-mcp-store.ts";
 import { refused } from "./refusals.ts";
 import type { WorkspaceMcpRemoteDeps } from "./remote.ts";
+import { workspaceMcpUrlTextProblem } from "./server-shape.ts";
 import type { WorkspaceMcpServiceDeps } from "./service.ts";
 
 /** Where a server URL may be registered and what its requests go out with. */
@@ -23,26 +26,8 @@ export function createWorkspaceMcpNetwork(
   const { remote } = deps;
 
   function checkUrl(url: string): void {
-    if (!isStorableIdentifier(url)) {
-      throw refused(
-        "url_invalid",
-        "The URL may hold no control character or lone surrogate",
-      );
-    }
-    if (!URL.canParse(url))
-      throw refused("url_invalid", "The URL is not a URL");
-    const parsed = new URL(url);
-    if (
-      parsed.username !== "" ||
-      parsed.password !== "" ||
-      parsed.hash !== "" ||
-      url.includes("#")
-    ) {
-      throw refused(
-        "url_invalid",
-        "The URL may hold no user name, password or fragment",
-      );
-    }
+    const text = workspaceMcpUrlTextProblem(url);
+    if (text !== null) throw refused("url_invalid", text);
     const problem = deps.serverUrlProblem(url);
     if (problem !== null) {
       throw refused(
@@ -121,7 +106,7 @@ export function createWorkspaceMcpNetwork(
    */
   function remoteFor(server: {
     url: string;
-    network: WorkspaceMcpNetwork | null;
+    network: WorkspaceMcpRecordNetwork;
   }): WorkspaceMcpRemoteDeps {
     const own =
       server.network === "private"

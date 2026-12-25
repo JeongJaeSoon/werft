@@ -8,6 +8,7 @@ import type {
   ConversationTopicId,
 } from "@werft-ai/contracts";
 import {
+  type SmallCallAnswerSchema,
   smallCallBody,
   smallCallHeaders,
   smallCallText,
@@ -28,6 +29,11 @@ import type { ConversationCallRefusedBy } from "./ports/conversation-call-store.
 // Shorter than the proxy's 30s regrant interval, so a call is answered on its
 // first grant and never waits on a regrant.
 export const CONVERSATION_CALL_TIMEOUT_MS = 25_000;
+
+// How long a model whose request with an answer's schema failed is asked
+// without one. It ends, as the failure may have been a passing one; a model
+// that does refuse the schema costs one failed call each time it does.
+export const SCHEMA_LEFT_OUT_MS = 10 * 60_000;
 
 export type ConversationCallMessage = {
   role: "user" | "assistant";
@@ -51,6 +57,12 @@ export type ConversationCallRequest<T> = {
   maxTokens: number;
   system: string;
   messages: readonly ConversationCallMessage[];
+  /**
+   * The JSON schema of the answer, for a connection whose provider holds an
+   * answer to one. `parse` reads the answer all the same: a model may be cut
+   * off, or its endpoint may not know the field.
+   */
+  answerSchema?: SmallCallAnswerSchema;
   /**
    * Reads the answer's text into the shape the caller asked the model for;
    * null when the text is not that shape.
@@ -93,6 +105,8 @@ export type ConversationCallResult<T> =
       callId: ConversationCallId;
       status: number;
       retryable: boolean;
+      /** Maybe for the answer's schema it named: the next goes without it. */
+      schemaLeftOut?: true;
       /**
        * A 429's, a 529's or a busy 503's `retry-after` in seconds, else its
        * reset, when it gave one; read up to RETRY_AFTER_READ_RANGE_MS.
@@ -102,7 +116,7 @@ export type ConversationCallResult<T> =
       busy?: true;
     }
   // Not JSON, not a Messages answer, or text `parse` did not take.
-  | { outcome: "malformed"; callId: ConversationCallId; retryable: false };
+  | { outcome: "malformed"; callId: ConversationCallId; retryable: true };
 
 type Logger = {
   warn(message: string, fields?: Readonly<Record<string, unknown>>): void;
@@ -113,28 +127,45 @@ type Logger = {
  * one-call token first, then sent as one Messages request through the egress
  * proxy's provider route, which puts the connection's credential on it and
  * settles the reservation from what it used. A call that ends with no answer
- * to read (timed out, unreachable, a provider error) is given up here, so its
- * place under the call limits is free for the next call whatever the proxy
- * reports; one the proxy settled already is left as it is. Never throws;
- * nothing of the prompt or the answer is logged.
+ * read (timed out, unreachable, a provider error, an answer not in its shape)
+ * is given up here, so its place under the call limits is free for the next
+ * call whatever the proxy reports; one the proxy settled already is left as it
+ * is. An answer that was not in its shape is counted, never kept. Never
+ * throws; nothing of the prompt or the answer is logged.
  */
 export function createConversationCallExecutor(deps: {
-  calls: Pick<ConversationCalls, "issue" | "giveUp">;
+  calls: Pick<ConversationCalls, "issue" | "giveUp" | "countMalformed">;
   // The proxy's credential listener, e.g. http://egress-proxy:3129.
   egressUrl: string;
   /** Held to the egress proxy's host alone. */
   http: OutboundHttp;
   logger: Logger;
   timeoutMs?: number;
+  now?: () => number;
 }) {
   const url = smallCallUrl(deps.egressUrl);
   const timeoutMs = deps.timeoutMs ?? CONVERSATION_CALL_TIMEOUT_MS;
+  const now = deps.now ?? Date.now;
+  // Till when the models, by connection, that failed a request naming an
+  // answer's schema are asked without it: an older one, or an endpoint that
+  // does not know the field, which refuses it with a status of its choosing.
+  const noSchemaTill = new Map<string, number>();
 
   return {
     async run<T>(
       input: ConversationCallRequest<T>,
     ): Promise<ConversationCallResult<T>> {
-      const body = smallCallBody(input);
+      const modelKey = `${input.connectionId}/${input.model}`;
+      const { answerSchema, ...plain } = input;
+      const withSchema =
+        answerSchema !== undefined &&
+        now() >= (noSchemaTill.get(modelKey) ?? 0);
+      const body = smallCallBody(withSchema ? input : plain);
+      const leaveSchemaOut = () => {
+        if (!withSchema) return {};
+        noSchemaTill.set(modelKey, now() + SCHEMA_LEFT_OUT_MS);
+        return { schemaLeftOut: true as const };
+      };
       let issued: Awaited<ReturnType<ConversationCalls["issue"]>>;
       try {
         issued = await deps.calls.issue({
@@ -165,14 +196,16 @@ export function createConversationCallExecutor(deps: {
       const failed = async <R extends ConversationCallResult<T>>(
         result: R,
       ): Promise<R> => {
-        // An answer was read: the proxy reports what it used.
         let givenUp: string | undefined;
-        if (result.outcome !== "malformed") {
-          try {
-            givenUp = (await deps.calls.giveUp(callId)).outcome;
-          } catch (error) {
-            givenUp = `failed:${error instanceof Error ? error.name : "error"}`;
+        try {
+          // One not in its shape too: its next try may be reserved before the
+          // proxy's report comes, which settles the call all the same.
+          givenUp = (await deps.calls.giveUp(callId)).outcome;
+          if (result.outcome === "malformed") {
+            await deps.calls.countMalformed(callId);
           }
+        } catch (error) {
+          givenUp = `failed:${error instanceof Error ? error.name : "error"}`;
         }
         deps.logger.warn("Conversation call failed", {
           call_id: callId,
@@ -204,6 +237,7 @@ export function createConversationCallExecutor(deps: {
               callId,
               status,
               retryable: true,
+              ...(busy || status === 529 ? {} : leaveSchemaOut()),
               ...(busy ? { busy } : {}),
               ...(retryAfter === null ? {} : { retryAfterMs: retryAfter }),
             });
@@ -217,15 +251,26 @@ export function createConversationCallExecutor(deps: {
       if (response.status < 200 || response.status > 299) {
         const retryAfter =
           response.status === 429 ? waitAskedMs(response.headers) : null;
+        const limited = response.status === 429 || response.status === 529;
+        // Any other failure may be the schema's doing: worth one more call
+        // without it. A request refused without it too was not refused for it.
+        const schema = limited ? {} : leaveSchemaOut();
+        if (!withSchema && !limited && response.status < 500) {
+          noSchemaTill.delete(modelKey);
+        }
         return failed({
           outcome: "provider_error",
           callId,
           status: response.status,
-          retryable: response.status === 429 || response.status >= 500,
+          retryable:
+            "schemaLeftOut" in schema || limited || response.status >= 500,
+          ...schema,
           ...(retryAfter === null ? {} : { retryAfterMs: retryAfter }),
         });
       }
       const text = answerText(response.text);
+      // No answer in it: an endpoint can tell an error under a 200 too.
+      if (text === null) leaveSchemaOut();
       let value: T | null = null;
       try {
         value = text === null ? null : input.parse(text);
@@ -234,7 +279,7 @@ export function createConversationCallExecutor(deps: {
         // returns null; what it threw may quote the answer.
       }
       if (value === null) {
-        return failed({ outcome: "malformed", callId, retryable: false });
+        return failed({ outcome: "malformed", callId, retryable: true });
       }
       return { outcome: "answered", callId, value };
     },
@@ -256,6 +301,18 @@ export function providerLimited<T>(
   return (
     result.outcome === "provider_error" &&
     (result.status === 429 || result.status === 529 || result.busy === true)
+  );
+}
+
+/**
+ * Whether asking once more, at once, may get an answer that can be read: this
+ * one was not in its shape, or the request may have failed for its schema and
+ * the next goes without it.
+ */
+export function worthAskingAgain<T>(result: ConversationCallResult<T>) {
+  return (
+    result.outcome === "malformed" ||
+    (result.outcome === "provider_error" && result.schemaLeftOut === true)
   );
 }
 

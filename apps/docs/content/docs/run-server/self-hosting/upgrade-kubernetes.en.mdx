@@ -224,6 +224,19 @@ The scheduler removes the workspace PVC of an open session whose worker ended mo
 
 For shared support-window and restore principles see [Upgrade compatibility in Single-server upgrade](/run-server/self-hosting/upgrade-compose#업그레이드-호환성); for drain rules see [Execution isolation](/run-server/self-hosting/explanation/isolation#계약이-오를-때-claim된-worker의-drain); for empty-bucket startup checks see [Prepare checkpoint bucket](/run-server/self-hosting/prepare-storage#비워진-bucket) and [Backup and restore](/run-server/self-hosting/backup-and-restore#kubernetes-설치).
 
+### Release that opens `git push` inside sessions [#세션-안의-git-push가-열리는-릴리스]
+
+From the release after `v0.6.18`, an agent with GitHub turned on can push to GitHub with `git push` inside a shared session. Earlier releases refused every such push. **Before you upgrade, put the branches you want to protect in a [GitHub ruleset](/integrations/github#default-branch-protection).** For what the server refuses and how to block pushes, see [the matching section of the single-server upgrade](/run-server/self-hosting/upgrade-compose#세션-안의-git-push가-열리는-릴리스).
+
+- **Upgrade the egress proxy first and the api next, as in the [steps](#단계) above.** Until the api is on the new version, `git push` inside a session is refused as in earlier releases, and how a request to an API connection ended is not recorded. Do not upgrade the worker before the api.
+- **The console is in the same image as the api.** Reload open console tabs once every `api` Pod runs the new version. Before that, saving the workspace name, the sign-in rule "Invited people only", or an MCP server's tool access, sign-in methods and connection levels can fail, and the Slack app approvals screen may not open.
+- **slack, scheduler and reconciler are unhealthy until the new api is up.** They wait for it to carry out the recorded deletions again, and start on their own once it has. If they stay unhealthy, look at the api log first.
+- After the upgrade, Slack messages that were held up may go out all at once.
+- **There are nine migrations (`0717`–`0725`), and they only add or widen checks.** `0718` and `0719` build an index on `egress_requests` and on `model_calls`, and `0725` reads all of `conversation_judgments` twice. This can take long if any of the three tables has many rows. How long it takes has not been measured. migrate gives one statement up to 300 seconds, and the whole Job has to end within `migrate.activeDeadlineSeconds` (600 seconds by default) and the `--timeout` of `helm`. Look at the row counts of the three tables before you upgrade. What each migration does is in [the table of the single-server upgrade](/run-server/self-hosting/upgrade-compose#api를-먼저-올리고-migration을-확인하는-릴리스).
+- The turn time is fixed at 60 minutes. If you had saved another value, running workers are replaced once ([the matching section](/run-server/self-hosting/upgrade-compose#턴-시간이-60분으로-고정되는-릴리스)).
+- If a firewall narrows where the egress proxy may connect, open `api.github.com:443`.
+- You can roll back to `v0.6.18`. `git push` inside a session is then refused again, and a PR scheduled with a named base branch that has not been opened yet will not open, so ask the agent for it again.
+
 ### Release to check for "Only me" sessions no person started [#사람이-시작하지-않은-나만-보기-세션을-찾는-릴리스]
 
 From the release after `v0.6.17`, only the person who started an "Only me" session answers its requests. Nobody can answer in a session an agent key or a routine started. For the SQL that finds these sessions and how to end them, see [the matching section of the single-server upgrade](/run-server/self-hosting/upgrade-compose#사람이-시작하지-않은-나만-보기-세션을-찾는-릴리스).
@@ -391,7 +404,7 @@ helm -n werft history werft
 helm -n werft rollback werft <revision> --wait --timeout 10m
 ```
 
-Rollback does not run migrate hooks and leaves the database on the newer schema. Roll back only after verifying the rollback floor in [Pre-upgrade gates](/run-server/self-hosting/upgrade-compose#실행-전-게이트) and running manual `upgrade-check.ts` from step `3`. Prefer rolling forward.
+Rollback does not run migrate hooks and leaves the database on the newer schema. Roll back only after verifying the rollback floor in [Pre-upgrade gates](/run-server/self-hosting/upgrade-compose#실행-전-게이트) and running manual `upgrade-check.ts` from step `3`. Once an agent has read another channel, in a conversation or a look-around, do not roll back to a version older than `v0.6.18`. Prefer rolling forward.
 
 ## Delete old worker images [#옛-worker-이미지-지우기]
 

@@ -36,6 +36,7 @@ import {
   users,
   workspaces,
 } from "../schema.ts";
+import { exportedEntries } from "../testing/exported-entries.ts";
 import { settleEndedAttemptExchanges } from "./ended-attempt-exchanges.ts";
 import { createPostgresInstallationSettingsStore } from "./installation-settings.ts";
 import { createPostgresSettingsDocumentStore } from "./settings-document.ts";
@@ -697,7 +698,7 @@ describe("an operator's own rates for a model no price table names", () => {
       { model: "claude-sonnet-5", billing: "none" },
       owner,
     );
-    const exported = await store().exportEntries();
+    const exported = await exportedEntries(db);
     const document = settingsDocumentOf(exported.entries, exported.last4);
     const connection = document.connections["lite-internal"] as Record<
       string,
@@ -756,7 +757,7 @@ describe("an operator's own rates for a model no price table names", () => {
       owner,
     );
     const before = await overrides("lite-internal");
-    const exported = await store().exportEntries();
+    const exported = await exportedEntries(db);
     const result = await store().importEntries(
       parseSettingsDocument(
         settingsDocumentOf(exported.entries, exported.last4),
@@ -816,7 +817,7 @@ describe("an operator's own rates for a model no price table names", () => {
       owner,
     );
     const before = await overrides("lite-internal");
-    const exported = await store().exportEntries();
+    const exported = await exportedEntries(db);
     const document = settingsDocumentOf(exported.entries, exported.last4);
     const { model_rates: _dropped, ...older } = document.connections[
       "lite-internal"
@@ -1037,7 +1038,7 @@ test("an export names a model's setting and an import of it reads back the same"
     { model: "claude-sonnet-5", billing: "none", rates: rates as never },
     owner,
   );
-  const { entries } = await store().exportEntries();
+  const { entries } = await exportedEntries(db);
   // Its rates alone would read back as per_token.
   expect(entries.connection_model_billing).toEqual({
     "lite-internal": { "claude-sonnet-5": "none" },
@@ -1051,7 +1052,7 @@ test("an export names a model's setting and an import of it reads back the same"
     { models: ["claude-opus-5"] },
     owner,
   );
-  expect((await store().exportEntries()).entries).not.toHaveProperty(
+  expect((await exportedEntries(db)).entries).not.toHaveProperty(
     "connection_model_billing",
   );
   expect(

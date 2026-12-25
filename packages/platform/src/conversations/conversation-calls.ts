@@ -17,6 +17,7 @@ import {
 } from "@werft-ai/contracts";
 import { mint, WIRE_VALUES } from "@werft-ai/system";
 import {
+  connectionKindOf,
   connectionModels,
   connectionNetworkOf,
   connectionOf,
@@ -189,7 +190,14 @@ export function judgmentCallOf(
     "id" | "connection_id" | "runtime_config_snapshot"
   >,
 ):
-  | { outcome: "ready"; releaseId: string; connectionId: string; model: string }
+  | {
+      outcome: "ready";
+      releaseId: string;
+      connectionId: string;
+      model: string;
+      /** The connection's provider can hold an answer to a JSON schema. */
+      jsonAnswers: boolean;
+    }
   | { outcome: "unavailable"; reason: ConversationCallUnavailable } {
   const model = releaseJudgmentModel(release);
   const found = callConnection(catalog, release.connection_id, model);
@@ -204,6 +212,8 @@ export function judgmentCallOf(
     releaseId: release.id,
     connectionId: release.connection_id,
     model,
+    jsonAnswers:
+      connectionKindOf(found.connection.provider.kind)?.jsonAnswers === true,
   };
 }
 
@@ -456,6 +466,10 @@ export function createConversationCalls(deps: {
      */
     giveUp(callId: ConversationCallId) {
       return deps.store.giveUpAtomic({ callId });
+    },
+    /** Counts a call whose answer its caller could not read. */
+    countMalformed(callId: ConversationCallId) {
+      return deps.store.countMalformed({ callId });
     },
     /**
      * Ends a turn issued here once its runtime is done with it, and its

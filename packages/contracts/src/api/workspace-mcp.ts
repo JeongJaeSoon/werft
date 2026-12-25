@@ -275,6 +275,14 @@ export const workspaceMcpServerSchema = z
       .strict(),
     tool_default: workspaceMcpToolDefaultSchema,
     tools: z.array(workspaceMcpToolSchema),
+    /**
+     * Absent when a save drops none, and from a release before it, which says
+     * nothing of what its save drops.
+     */
+    tool_allows_dropped: z.array(z.string()).optional().meta({
+      description:
+        "The tools the server no longer lists whose `allow` the next save of its tool rules drops, by name; that save's receipt names them in `dropped_allows`. Absent when there is none.",
+    }),
     /** Tools the server listed that no session can call: a bad or repeated name. */
     tools_skipped: z.number().int().nonnegative(),
     tools_read_at: timestampSchema.nullable(),
@@ -298,11 +306,34 @@ export const workspaceMcpServerSchema = z
      * agent that exists keeps its own choice.
      */
     default_install: z.boolean(),
+    /**
+     * Imported and not yet connected in this installation: nothing uses the
+     * server until `POST .../connect` ends the check. Absent once it has.
+     */
+    unchecked: z.boolean().optional(),
     created_by: personSchema.nullable(),
     created_at: timestampSchema,
   })
   .strict();
 export type WorkspaceMcpServer = z.infer<typeof workspaceMcpServerSchema>;
+
+/** The one path that ends an imported server's check. */
+export const connectWorkspaceMcpServerRequestSchema = z
+  .object({
+    /** As registering: confirms a URL that resolves to a private address. */
+    acknowledge_private: z.boolean().optional(),
+    /**
+     * What follows the `?` of the server's address, which no settings file
+     * carries; empty for an address without one.
+     */
+    url_query: z.string().max(WORKSPACE_MCP_URL_MAX).optional(),
+    /** The workspace's static token, for a server that takes `bearer`. */
+    token: workspaceMcpSecretSchema.optional(),
+  })
+  .strict();
+export type ConnectWorkspaceMcpServerRequest = z.infer<
+  typeof connectWorkspaceMcpServerRequestSchema
+>;
 
 export const workspaceMcpServerListSchema = z
   .object({
@@ -519,11 +550,19 @@ export type DisconnectPersonalMcpConnectionResponse = z.infer<
   typeof disconnectPersonalMcpConnectionResponseSchema
 >;
 
+const LAST_READ = "as last read. Nothing changes when it is another by now.";
+
 /** Replaces the server's default and every admin word for its tools. */
 export const putWorkspaceMcpToolsRequestSchema = z
   .object({
     tool_default: workspaceMcpToolDefaultSchema,
     tool_choices: toolChoicesSchema,
+    expected_tool_default: workspaceMcpToolDefaultSchema.meta({
+      description: `The server's \`tool_default\` ${LAST_READ}`,
+    }),
+    expected_tool_choices: toolChoicesSchema.meta({
+      description: `The admins' words by tool name ${LAST_READ}`,
+    }),
   })
   .strict();
 export type PutWorkspaceMcpToolsRequest = z.infer<
@@ -568,6 +607,12 @@ export type PutWorkspaceMcpDefaultInstallResponse = z.infer<
 export const putWorkspaceMcpAcceptedAuthKindsRequestSchema = z
   .object({
     accepted_auth_kinds: acceptedAuthKindsSchema,
+    // As read, so none for a server this release knows no kind of.
+    expected_accepted_auth_kinds: z
+      .array(workspaceMcpConnectionAuthKindSchema)
+      .meta({
+        description: `The server's \`accepted_auth_kinds\` ${LAST_READ}`,
+      }),
     acknowledge_disconnects: z.boolean().optional(),
   })
   .strict();
@@ -583,6 +628,9 @@ export type PutWorkspaceMcpAcceptedAuthKindsRequest = z.infer<
 export const putWorkspaceMcpConnectionLayersRequestSchema = z
   .object({
     connection_layers: connectionLayersSchema,
+    expected_connection_layers: connectionLayersSchema.meta({
+      description: `The server's \`connection_layers\` ${LAST_READ}`,
+    }),
     acknowledge_disconnects: z.boolean().optional(),
   })
   .strict();
@@ -645,6 +693,11 @@ export const agentWorkspaceMcpServerSchema = z
     name: mcpServerIdSchema,
     /** The agent's sessions may call it: a new one at once, a running one from its next turn. */
     on: z.boolean(),
+    /**
+     * Imported and not yet connected by a workspace manager: no session gets
+     * it, and the agent cannot connect it. Absent once it has.
+     */
+    unchecked: z.boolean().optional(),
     /** Tools stay hidden from sessions until the connection is active. */
     state: workspaceMcpConnectionStateSchema,
     /** Whose external account the agent's calls run as. */
@@ -725,7 +778,12 @@ export const agentWorkspaceMcpToolsParamsSchema = z
  * `allow` is refused.
  */
 export const putAgentWorkspaceMcpToolsRequestSchema = z
-  .object({ tool_choices: toolChoicesSchema })
+  .object({
+    tool_choices: toolChoicesSchema,
+    expected_tool_choices: toolChoicesSchema.meta({
+      description: `The tools blocked for the agent, each as \`block\`, ${LAST_READ}`,
+    }),
+  })
   .strict();
 export type PutAgentWorkspaceMcpToolsRequest = z.infer<
   typeof putAgentWorkspaceMcpToolsRequestSchema
