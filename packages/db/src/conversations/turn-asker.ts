@@ -3,19 +3,22 @@ import { sql } from "drizzle-orm";
 import { guestTurnClosed, heldRequesterKind } from "../access-control/index.ts";
 import type { Database } from "../queries.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { wokenTurns } from "./turn-asks.ts";
 
 /** Whom a follow-up is for: the turn that set it and who asked first. */
 type FollowUpAsker = {
   armed_turn_id: string;
   asked_by_kind: string;
   asked_by_id: string;
+  rearmed_from: string | null;
 };
 
 /**
  * Whether the guest setting now keeps the turn from the person who asked for
  * it: as Slack said of them when they asked, else as their linked accounts
- * say. A turn a follow-up woke is asked for by whom the follow-up is for.
- * False for any other turn no person asked for.
+ * say. A turn a follow-up woke is asked for by whom the follow-up is for,
+ * and one a wait woke by the Werft user it was armed for. False for any other
+ * turn no person asked for.
  */
 export async function turnClosedToAsker(
   db: Database,
@@ -29,12 +32,15 @@ export async function turnClosedToAsker(
     woken_by: FollowUpAsker | null;
   }>(
     await db.execute(sql`
-      SELECT t.workspace_id::text AS workspace_id, t.requester_kind,
-        t.requester_id,
+      SELECT t.workspace_id::text AS workspace_id,
+        coalesce(w.asked_by_kind, t.requester_kind) AS requester_kind,
+        coalesce(w.asked_by_id, t.requester_id) AS requester_id,
         t.slack_subject #>> '{subject,surface,slack_user_kind}' AS slack_kind,
         (SELECT to_jsonb(f) FROM conversation_follow_ups f
           WHERE f.woken_turn_id = t.id) AS woken_by
-      FROM conversation_turns t WHERE t.id = ${turnId}::uuid`),
+      FROM conversation_turns t
+      LEFT JOIN ${wokenTurns} w ON w.turn_id = t.id AND w.method = 'wait'
+      WHERE t.id = ${turnId}::uuid`),
   );
   if (turn === undefined) return false;
   const { workspace_id: workspaceId, woken_by: followUp } = turn;
@@ -52,13 +58,17 @@ export async function turnClosedToAsker(
   );
 }
 
-/** The same of a follow-up, by either of whom it is for. */
+/**
+ * The same of a follow-up, by either of whom it is for. One a person set
+ * again after a restart is theirs alone.
+ */
 export const followUpClosedToAsker = async (
   db: Database,
   workspaceId: string,
   followUp: FollowUpAsker,
 ): Promise<boolean> =>
-  (await turnClosedToAsker(db, followUp.armed_turn_id)) ||
+  (followUp.rearmed_from === null &&
+    (await turnClosedToAsker(db, followUp.armed_turn_id))) ||
   guestTurnClosed(
     db,
     workspaceId,

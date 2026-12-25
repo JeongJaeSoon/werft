@@ -15,7 +15,9 @@ import type {
   TaskProposalId,
   TaskProposalState,
   UserLocale,
+  WaitEndReason,
   WaitId,
+  WaitNoticeSubject,
 } from "@werft-ai/contracts";
 import type { PushRequestDisplay } from "../action/ports/push-requests.ts";
 import type { StoredSourceSet } from "../conversations/index.ts";
@@ -1089,6 +1091,12 @@ export type SurfaceCardProposal = {
   startPostTs?: string | undefined;
 };
 
+/** The wait an armed line tells of, as its redraw reads it. */
+export type SurfaceCardWait = Omit<WaitNoticeSubject, "expiresAt"> & {
+  /** Null while it is open. */
+  endReason: WaitEndReason | null;
+};
+
 /** One task a channel introduction's card offers, as its redraw reads it. */
 export type SurfaceCardIntroductionItem = SurfaceCardProposal & {
   proposalId: string;
@@ -1141,7 +1149,8 @@ export interface SurfaceCardSettleStore {
   /**
    * Marks `due` the sent cards whose request moved on from what they show:
    * answered or closed (web, expiry, session close), a push closed, a
-   * turn's notice whose turn waits no more, a task proposal that expired.
+   * turn's notice whose turn waits no more, a task proposal that expired, a
+   * wait's line whose wait ended.
    * Returns how many.
    */
   markDue(): Promise<number>;
@@ -1181,6 +1190,8 @@ export interface SurfaceCardSettleStore {
   proposal(claim: SurfaceCardClaim): Promise<SurfaceCardProposal | null>;
   /** The tasks a `channel_introduction` card offers, in its order; none for any other card. */
   introduction(claim: SurfaceCardClaim): Promise<SurfaceCardIntroductionItem[]>;
+  /** The wait a line with a [Turn off] names; null when it is gone, or for any other card. */
+  wait(claim: SurfaceCardClaim): Promise<SurfaceCardWait | null>;
   /** The edit's start, or null when the lease is lost or nearly over. */
   beginSend(
     fence: SurfaceCardFence,

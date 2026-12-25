@@ -32,6 +32,8 @@ export type WaitArmRefusal =
   | "no_budget"
   /** A person turned off the wait that woke this turn. */
   | "turned_off"
+  /** A person started the session over: the turn is of the context given up. */
+  | "restarted"
   /** The end date is not after now. */
   | "past_end"
   /** Someone not known to be a member took part (`attemptRequesterRefusal`). */

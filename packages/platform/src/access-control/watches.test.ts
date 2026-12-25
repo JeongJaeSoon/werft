@@ -3,6 +3,7 @@ import {
   type AgentId,
   type AuthorizationDecision,
   type AuthorizationRequest,
+  type ConversationId,
   type ConversationTurnId,
   type SessionId,
   scopesForRole,
@@ -29,6 +30,7 @@ const WORKSPACE = crypto.randomUUID() as WorkspaceId;
 const AGENT = crypto.randomUUID() as AgentId;
 const OPEN_SESSION = crypto.randomUUID() as SessionId;
 const PRIVATE_SESSION = crypto.randomUUID() as SessionId;
+const OPEN_CONVERSATION = crypto.randomUUID() as ConversationId;
 const ADMIN = crypto.randomUUID() as UserId;
 // Reads every wait of the agent, and may not turn one off.
 const READER = crypto.randomUUID() as UserId;
@@ -59,6 +61,7 @@ const RULES = [
   ...[ADMIN, READER, ASKER, MEMBER].map(
     (id) => `session.read ${OPEN_SESSION} ${id}`,
   ),
+  ...[ADMIN, ASKER].map((id) => `conversation.view ${OPEN_CONVERSATION} ${id}`),
 ];
 
 const authorization: AuthorizationPolicy = {
@@ -110,7 +113,7 @@ function wait(overrides: Partial<WaitListed> = {}): WaitListed {
     id: crypto.randomUUID() as WaitId,
     workspaceId: WORKSPACE,
     agentId: AGENT,
-    sessionId: OPEN_SESSION,
+    place: { sessionId: OPEN_SESSION },
     state: "waiting",
     heldReason: null,
     heldCause: null,
@@ -514,13 +517,33 @@ describe("who turns a wait off", () => {
   });
 
   test("one armed in a session they may not open is 404 to the agent's manager, and to the person who asked and left its channel", async () => {
-    const hidden = wait({ sessionId: PRIVATE_SESSION });
+    const hidden = wait({ place: { sessionId: PRIVATE_SESSION } });
     const { watches, cancelled } = service([at("1", hidden)]);
     for (const id of [ADMIN, ASKER]) {
       const answer = await codeOf(watches.cancel(person(id), hidden.id));
       expect(answer).toBe("NOT_FOUND");
     }
     expect(cancelled).toEqual([]);
+  });
+
+  test("one armed in a thread is judged by who sees the conversation, and names no session", async () => {
+    const seen = wait({ place: { conversationId: OPEN_CONVERSATION } });
+    const hidden = wait({
+      place: { conversationId: crypto.randomUUID() as ConversationId },
+    });
+    const { watches, cancelled } = service([at("2", seen), at("1", hidden)]);
+    for (const id of [ADMIN, ASKER]) {
+      const answer = await codeOf(watches.cancel(person(id), hidden.id));
+      expect(answer).toBe("NOT_FOUND");
+    }
+    expect(await codeOf(watches.cancel(person(READER), seen.id))).toBe(
+      "NOT_FOUND",
+    );
+    expect(cancelled).toEqual([]);
+    expect(await watches.cancel(person(ASKER), seen.id)).toMatchObject({
+      wait: { id: seen.id, session_id: null },
+    });
+    expect(cancelled).toEqual([seen.id]);
   });
 
   test("anyone else does not: 403 for one who sees it, 404 for one who does not, for another workspace's and for a key", async () => {

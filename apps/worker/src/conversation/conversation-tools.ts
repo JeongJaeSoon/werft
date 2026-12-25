@@ -28,6 +28,10 @@ import {
   TASK_INTERPRETATION_TEXT_MAX,
 } from "@werft-ai/contracts";
 import {
+  CONVERSATION_WAIT_TOOL,
+  conversationWaitToolArgsSchema,
+} from "@werft-ai/contracts/conversation-waits";
+import {
   conversationRepositoryReadSchema,
   REPOSITORY_PATH_CHARS,
 } from "@werft-ai/contracts/repository-reads";
@@ -37,6 +41,11 @@ import type {
   ConversationRepositoryReadToolName,
   ConversationTurnSource,
 } from "./turn-source.ts";
+import {
+  WAIT_TOOL_DESCRIPTION,
+  WAIT_TOOL_INPUT_SCHEMA,
+  waitToolAnswer,
+} from "./wait-tool.ts";
 
 /** What each read tool tells the model it is for. */
 export const READ_TOOL_DESCRIPTIONS: Record<ConversationReadTool, string> = {
@@ -415,6 +424,18 @@ export const CHANNEL_READ_INPUT_SCHEMAS: Record<
 type HeldTurn = Pick<ConversationRuntimeTurn, "turn_id" | "lease_id">;
 type Answer = { text: string; isError: boolean };
 
+/** A call the contract does not take: the fields at fault, never what was in them. */
+const invalidCall = (
+  tool: string,
+  paths: readonly (readonly PropertyKey[])[],
+): Answer => {
+  const fields = paths.map((path) => path.join(".")).filter((at) => at !== "");
+  return {
+    text: `Not a valid ${tool} call (${[...new Set(fields)].join(", ") || "input"}); call it again with what it takes.`,
+    isError: true,
+  };
+};
+
 // How often a turn is asked to say in its own words what a search found.
 const COPY_REWRITES = 2;
 
@@ -461,7 +482,7 @@ export class ConversationTools {
   constructor(
     private readonly source: Pick<
       ConversationTurnSource,
-      "readTool" | "decisionTool"
+      "readTool" | "decisionTool" | "waitTool"
     >,
   ) {}
 
@@ -501,14 +522,15 @@ export class ConversationTools {
 
   /**
    * The tool server a session started on `key` gives its engine: the read
-   * tools, the repository and channel read tools it was started with, then its
-   * decision tools.
+   * tools, the repository and channel read tools it was started with, the wait
+   * tool where it `waits`, then its decision tools.
    */
   server(
     key: string,
     decisions: readonly ConversationTurnDecision[],
     repositoryReads: readonly ConversationRepositoryReadToolName[] = [],
     channelReads: readonly ChannelReadTool[] = [],
+    waits = false,
   ): LocalToolServer {
     const reads: LocalTool[] = CONVERSATION_READ_TOOL_VALUES.map((tool) => ({
       name: tool,
@@ -552,10 +574,20 @@ export class ConversationTools {
       inputSchema: DECISION_INPUT_SCHEMAS[tool],
       call: (signal, input) => this.decideFor(key, tool, input, signal),
     }));
+    const waiting: LocalTool[] = waits
+      ? [
+          {
+            name: CONVERSATION_WAIT_TOOL,
+            description: WAIT_TOOL_DESCRIPTION,
+            inputSchema: WAIT_TOOL_INPUT_SCHEMA,
+            call: (signal, input) => this.wait(key, input, signal),
+          },
+        ]
+      : [];
     return {
       name: CONVERSATION_TOOL_SERVER,
-      binding: `${CONVERSATION_TOOL_SERVER}-tools-7:${decisions.join(",")};${repositoryReads.join(",")};${channelReads.join(",")}`,
-      tools: [...reads, ...repositories, ...channels, ...decides],
+      binding: `${CONVERSATION_TOOL_SERVER}-tools-8:${decisions.join(",")};${repositoryReads.join(",")};${channelReads.join(",")};${waits ? CONVERSATION_WAIT_TOOL : ""}`,
+      tools: [...reads, ...repositories, ...channels, ...waiting, ...decides],
     };
   }
 
@@ -600,20 +632,53 @@ export class ConversationTools {
   ): Promise<Answer> {
     const parsed = schema.safeParse({ tool, args: input });
     if (!parsed.success) {
-      // The fields at fault, never what was in them.
-      const fields = [
-        ...new Set(
-          parsed.error.issues
-            .map((issue) => issue.path.slice(1).join("."))
-            .filter((field) => field !== ""),
+      return Promise.resolve(
+        invalidCall(
+          tool,
+          parsed.error.issues.map((issue) => issue.path.slice(1)),
         ),
-      ].join(", ");
-      return Promise.resolve({
-        text: `Not a valid ${tool} call (${fields || "input"}); call it again with what it takes.`,
-        isError: true,
-      });
+      );
     }
     return this.read(key, { tool, args: parsed.data.args }, signal);
+  }
+
+  private async wait(
+    key: string,
+    input: Record<string, unknown>,
+    signal: AbortSignal,
+  ): Promise<Answer> {
+    const turn = this.held.get(key);
+    if (turn === undefined) {
+      return { text: "No turn is running in this session.", isError: true };
+    }
+    const parsed = conversationWaitToolArgsSchema.safeParse(input);
+    if (!parsed.success) {
+      return invalidCall(
+        CONVERSATION_WAIT_TOOL,
+        parsed.error.issues.map((issue) => issue.path),
+      );
+    }
+    const args = parsed.data;
+    const told = this.told.get(key);
+    // The note outlives the turn that was let search, and people see it.
+    if (
+      args.action === "wait" &&
+      told !== undefined &&
+      copiesMessage(args.note, told.found, told.said)
+    ) {
+      return {
+        text: `Not waiting: \`note\` copies ${COPIED_TEXT_RUN} characters or more in a row of a post search_channels found. Write it in your own words and call ${CONVERSATION_WAIT_TOOL} again.`,
+        isError: true,
+      };
+    }
+    try {
+      return waitToolAnswer(await this.source.waitTool(turn, args, signal));
+    } catch {
+      return {
+        text: `The call did not arrive, so it may not be waiting; call ${CONVERSATION_WAIT_TOOL} again.`,
+        isError: true,
+      };
+    }
   }
 
   private async ask(
@@ -680,12 +745,7 @@ export class ConversationTools {
       tool === "propose_task"
         ? foldProposal(input, this.readFor.has(turn.turn_id))
         : { decision: input };
-    // The fields at fault, never what was in them.
-    const invalid = (fields: string): Answer => ({
-      text: `Not a valid ${tool} call (${fields || "input"}); call it again with what it takes.`,
-      isError: true,
-    });
-    if ("notText" in sent) return invalid(sent.notText);
+    if ("notText" in sent) return invalidCall(tool, [[sent.notText]]);
     if ("tooLong" in sent) {
       return {
         text: `Not sent: body, grounds and plan come to ${sent.tooLong} characters together, past the ${CONVERSATION_PROPOSAL_TEXT_MAX} of one post. Shorten grounds and plan and call propose_task again.`,
@@ -697,10 +757,9 @@ export class ConversationTools {
       tool,
     });
     if (!parsed.success) {
-      return invalid(
-        [
-          ...new Set(parsed.error.issues.map((issue) => issue.path.join("."))),
-        ].join(", "),
+      return invalidCall(
+        tool,
+        parsed.error.issues.map((issue) => issue.path),
       );
     }
     let decision = parsed.data;

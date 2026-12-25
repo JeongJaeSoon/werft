@@ -46,7 +46,11 @@ export function requesterSlackKindOf(value: unknown): TurnRequesterKind {
   if (!parsed.success) {
     return method === "slack_link" || method === "routine" ? "unknown" : null;
   }
-  if (parsed.data.method === "push_decision" || parsed.data.method === "wait") {
+  if (
+    parsed.data.method === "push_decision" ||
+    parsed.data.method === "wait" ||
+    parsed.data.method === "follow_up"
+  ) {
     return rootSlackKindOf(parsed.data.root);
   }
   return parsed.data.method === "slack_link" || parsed.data.method === "routine"
@@ -75,10 +79,7 @@ type Asker = { kind: string | null; id: string | null };
  */
 function askerOf(turn: AskedTurn): Asker {
   const { data } = requesterAuthSchema.safeParse(turn.requesterAuth);
-  const root =
-    data?.method === "push_decision" || data?.method === "wait"
-      ? data.root
-      : undefined;
+  const root = data !== undefined && "root" in data ? data.root : undefined;
   return root === undefined
     ? { kind: turn.requesterKind, id: turn.requesterId }
     : askerOf({

@@ -841,11 +841,17 @@ export async function endMentionTurns(deps: {
           ? { turn_failure: outcome.reason }
           : {}),
       });
-      // An unasked turn answers or keeps quiet: no 👀, task or status to set
-      // back, no try again but for a place refused, and no line at its end
-      // but a person's reply's budget refusal. Each step is keyed: run
-      // again, it adds nothing.
+      // An unasked turn answers or keeps quiet, and one woken for a person may
+      // start or hand on their task: no 👀 or status to set back, no try again
+      // but for a place refused, and no line at its end but a person's reply's
+      // budget refusal. Each step is keyed: run again, it adds nothing.
       if (!("web" in turn) && turn.unsolicited === true) {
+        if ((await deps.tasks.spawn(turn.turnId)) === "opened") {
+          result.spawned += 1;
+        }
+        if ((await deps.tasks.route(turn.turnId)) === "routed") {
+          result.routed += 1;
+        }
         if ((await deps.replies.post(turn.turnId)) === "enqueued") {
           result.replied += 1;
         }
@@ -1182,6 +1188,9 @@ export function createConversationRuntimeTurns(deps: {
         input.takes?.includes(
           "follow_up_tools" satisfies ConversationTurnTake,
         ) === true;
+      const takesWaitTools =
+        input.takes?.includes("wait_tools" satisfies ConversationTurnTake) ===
+        true;
       const takesChannelReadTools =
         input.takes?.includes(
           "channel_read_tools" satisfies ConversationTurnTake,
@@ -1223,12 +1232,13 @@ export function createConversationRuntimeTurns(deps: {
                     },
                   }),
             };
-            // Checked with the repository read, follow-up and channel read
-            // tools the turn was queued with; a runtime that did not say it
-            // takes them is handed none.
+            // Checked with the repository read, follow-up, wait and channel
+            // read tools the turn was queued with; a runtime that did not say
+            // it takes them is handed none.
             const {
               repository_read_tools: repositoryReadTools,
               follow_up_tools: followUpTools,
+              wait_tools: waitTools,
               channel_read_tools: channelReadTools,
               ...checked
             } = deps.topicSessions === undefined
@@ -1246,6 +1256,9 @@ export function createConversationRuntimeTurns(deps: {
                 : {}),
               ...(takesFollowUpTools && followUpTools !== undefined
                 ? { follow_up_tools: followUpTools }
+                : {}),
+              ...(takesWaitTools && waitTools !== undefined
+                ? { wait_tools: waitTools }
                 : {}),
               ...(takesChannelReadTools && channelReadTools !== undefined
                 ? { channel_read_tools: channelReadTools }

@@ -20,6 +20,7 @@ import {
   expireOverdueTerminations,
   expireParkedGroups,
   finishEarlierRecordDeletes,
+  forgetRestartedNotes,
   interruptRevokedTurns,
   parkDueRequests,
   processedSlackInboundPayloadPurge,
@@ -245,7 +246,14 @@ export async function reconcilerPass(
   await runWaitWakePass({
     logger,
     dryRun,
-    wake: (onError) => runWaitWakes(db, onError),
+    wake: async (onError) => {
+      await forgetRestartedNotes(db);
+      return runWaitWakes(
+        db,
+        await installationConfigOf(db, logger).sessionBudget(),
+        onError,
+      );
+    },
   });
   await runSharedTakeoverRelease({
     logger,

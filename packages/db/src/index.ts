@@ -19,6 +19,10 @@ import {
 } from "./agents/agent-budget.ts";
 import { sessionAgentStopOf } from "./agents/agent-emergency-stop.ts";
 import { conversationTurnEnded } from "./conversations/conversation-turns.ts";
+import {
+  dropFollowUpsOfRestart,
+  forgetFollowUpNotes,
+} from "./conversations/follow-up-wake.ts";
 import { rewrapInstallationMasterKeyWith } from "./conversations/master-key-rewrap.ts";
 import { conversationSessionSourceParticipation as sessionSources } from "./conversations/session-source-participation.ts";
 import {
@@ -99,11 +103,16 @@ import { slackSessionInputParticipation } from "./surface/session-input-particip
 import { slackSessionPurgeParticipation } from "./surface/session-purge-participation.ts";
 import { slackSessionPlaceParticipation } from "./surface/session-slack-place.ts";
 import { createPostgresChannelMemberStore as createChannelMemberStoreWith } from "./surface/slack-channel-members.ts";
-import { slackWaitNotices } from "./surface/wait-notices.ts";
+import { slackWaitNotices, tellNoWaitInDm } from "./surface/wait-notices.ts";
 import {
+  createPostgresConversationWaitStore as createConversationWaitStoreWith,
+  createPostgresSessionRestartStore as createSessionRestartStoreWith,
   createPostgresStoppedWaitStore as createStoppedWaitStoreWith,
+  createPostgresThreadWaitWakes as createThreadWaitWakesWith,
   createPostgresWaitArmStore as createWaitArmStoreWith,
   createPostgresWaitReadStore as createWaitReadStoreWith,
+  endWaitsOfRestart,
+  forgetWaitNotes,
   recheckBudgetHeldWaits,
   runWaitWakes as runWaitWakesWith,
   sessionHasOpenWait,
@@ -174,6 +183,7 @@ export {
 export { beginConversationTurn } from "./conversations/conversation-turns.ts";
 export { createPostgresDirectMessageReadStore } from "./conversations/direct-message-reads.ts";
 export * from "./conversations/engagements.ts";
+export { followUpChain } from "./conversations/follow-up-chain.ts";
 export { createPostgresFollowUpStore } from "./conversations/follow-ups.ts";
 export { createPostgresJudgmentBatchStore } from "./conversations/judgment-batches.ts";
 export {
@@ -620,9 +630,26 @@ const workerSources = {
 export const createPostgresSessionShareStore = (db: Database) =>
   detachingShareStore(db, createSessionShareStore);
 
-/** The requester's stops: cancelled input changes the thread's status. */
+/**
+ * The requester's stops: cancelled input changes the thread's status, and a
+ * restart ends the session's waits and its thread's follow-up.
+ */
 export const createPostgresSessionStops = (db: Database) =>
-  createSessionStopsWith(db, slackSessionStopParticipation);
+  createSessionStopsWith(db, {
+    ...slackSessionStopParticipation,
+    async contextRestarted(tx, restart) {
+      await endWaitsOfRestart(tx, restart);
+      await dropFollowUpsOfRestart(tx, restart);
+    },
+  });
+
+/** A session's restarts, and what each ended armed again. */
+export const createPostgresSessionRestartStore = (db: Database) =>
+  createSessionRestartStoreWith(db, slackWaitNotices);
+
+/** Deletes the notes restarts left once no one may arm their wait again. */
+export const forgetRestartedNotes = async (db: Database) =>
+  (await forgetWaitNotes(db)) + (await forgetFollowUpNotes(db));
 
 /** The workspace MCP egress, judging a session's place by its Slack threads. */
 export const createPostgresWorkspaceMcpEgressStore = (db: Database) =>
@@ -693,6 +720,17 @@ export const createPostgresWaitArmStore = (db: Database) =>
     tell: slackWaitNotices,
   });
 
+/** The waits a conversation's turn arms in its thread. */
+export const createPostgresConversationWaitStore = (db: Database) =>
+  createConversationWaitStoreWith(db, {
+    tell: slackWaitNotices,
+    tellNoWaitInDm: (turnId) => tellNoWaitInDm(db, turnId),
+  });
+
+/** The pass that wakes the waits armed in threads. */
+export const createPostgresThreadWaitWakes = (db: Database) =>
+  createThreadWaitWakesWith(db, { tell: slackWaitNotices });
+
 /** The waits due to be read from GitHub, and what the reads saw. */
 export const createPostgresWaitReadStore = (
   db: Database,
@@ -710,8 +748,9 @@ export const createPostgresHandoffStore = (
 /** The reconciler's pass that wakes the waits armed in sessions. */
 export const runWaitWakes = (
   db: Database,
-  onError: Parameters<typeof runWaitWakesWith>[2],
-) => runWaitWakesWith(db, waitWakeParts, onError);
+  sessionBudget: Parameters<typeof runWaitWakesWith>[1],
+  onError: Parameters<typeof runWaitWakesWith>[3],
+) => runWaitWakesWith(db, sessionBudget, waitWakeParts, onError);
 
 /** The stopped waits an inbox lists, a deleted source's title withheld. */
 export const createPostgresStoppedWaitStore = (db: Database) =>

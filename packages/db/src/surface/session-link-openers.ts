@@ -3,7 +3,10 @@
 import type { TaskProposalId } from "@werft-ai/contracts";
 import { type SQL, sql } from "drizzle-orm";
 import { lockIdempotencyScope } from "../control-shared.ts";
-import { reopenAbandonedTaskProposal } from "../conversations/index.ts";
+import {
+  reopenAbandonedTaskProposal,
+  turnOfTaskOpener,
+} from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
 import {
   CREATE_SESSION,
@@ -63,8 +66,18 @@ export async function linkTaskEnded(
   tx: Database,
   linkId: string,
 ): Promise<boolean> {
-  const turns = rowsOf<{ effect: string | null }>(
+  const [link] = rowsOf<{ opened_by_ts: string }>(
     await tx.execute(sql`
+      SELECT opened_by_ts FROM session_links WHERE id = ${linkId}::uuid`),
+  );
+  const woken = link === undefined ? null : turnOfTaskOpener(link.opened_by_ts);
+  const turns = rowsOf<{ effect: string | null }>(
+    await tx.execute(
+      woken !== null
+        ? sql`
+      SELECT task_effect AS effect FROM conversation_turns
+      WHERE id = ${woken}::uuid FOR SHARE`
+        : sql`
       SELECT t.task_effect AS effect FROM session_links l
       JOIN slack_installations i ON i.id = l.installation_id
       JOIN conversation_engagements e
@@ -75,7 +88,8 @@ export async function linkTaskEnded(
         AND t.slack_installation_id = l.installation_id
         AND t.origin = 'm2' AND t.decision = 'spawn_task'
       WHERE l.id = ${linkId}::uuid
-      FOR SHARE OF t`),
+      FOR SHARE OF t`,
+    ),
   );
   return turns.some(({ effect }) => effect !== null && effect !== "opened");
 }
@@ -89,7 +103,8 @@ export const reservationReleased = async (tx: Database, linkId: string) =>
 
 /**
  * `held` while what reserved the link may still make its session: a mention
- * turn's task not yet settled, a routine's open run, a proposal just started.
+ * turn's or a woken turn's task not yet settled, a routine's open run, a
+ * proposal just started.
  * A proposal's start that gave out is let go here, the proposal open again
  * (`released`); any other is `free` for the next message.
  */
@@ -108,6 +123,10 @@ export async function reservationHold(
         AND e.team_id = (SELECT i.team_id FROM slack_installations i
           WHERE i.id = ${link.installationId}::uuid)
         AND e.channel_id = ${link.channelId} AND e.ts = ${link.openedByTs}
+    UNION ALL
+    SELECT 1 FROM conversation_turns t
+      WHERE t.id = ${turnOfTaskOpener(link.openedByTs)}::uuid
+        AND t.decision = 'spawn_task' AND t.task_effect IS NULL
     UNION ALL
     SELECT 1 FROM routine_runs r JOIN routines rt ON rt.id = r.routine_id
       WHERE r.state = 'open' AND r.notice_ts = ${link.openedByTs}

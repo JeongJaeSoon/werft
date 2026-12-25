@@ -2,10 +2,12 @@ import {
   DEFAULT_USER_LOCALE,
   type TaskProposalState,
   type UserLocale,
+  type WorkspaceId,
 } from "@werft-ai/contracts";
 import type {
   SurfaceCardIntroductionItem,
   SurfaceCardProposal,
+  SurfaceCardSettleStore,
   SurfacePromptCard,
 } from "@werft-ai/platform";
 import { and, eq, type SQL, sql } from "drizzle-orm";
@@ -22,6 +24,7 @@ import {
   sessionIsPrivate,
 } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { getWait } from "../waits/index.ts";
 import { slackSessionThreadNotices } from "./model-cut-notices.ts";
 
 /**
@@ -145,8 +148,40 @@ export async function proposalCardOf(
  * The tasks a channel introduction's post offers as its redraw reads them,
  * in the order they were offered; none for any other row.
  */
-export const introductionCardOf = (db: Database, outboxId: string) =>
+const introductionCardOf = (db: Database, outboxId: string) =>
   proposalsOfCard(db, outboxId, sql`o.kind = 'channel_introduction'`);
+
+/**
+ * Whether the wait an outbox row's line tells of, by its id, is still open:
+ * the line keeps its [Turn off] until then, and one not posted by then is
+ * not posted at all.
+ */
+export const waitOpen = (waitId: SQL): SQL => sql`EXISTS (
+    SELECT 1 FROM agent_waits w
+    WHERE w.id = (${waitId})::uuid AND w.state <> 'ended'
+  )`;
+
+/** What the redraw of a card that no prompt asks for reads. */
+export const cardReadsOf = (
+  db: Database,
+): Pick<SurfaceCardSettleStore, "proposal" | "introduction" | "wait"> => ({
+  proposal: (claim) => proposalCardOf(db, claim.id),
+  introduction: (claim) => introductionCardOf(db, claim.id),
+  async wait({ body, workspaceId }) {
+    const wait =
+      body.wait_id === undefined
+        ? null
+        : await getWait(db, workspaceId as WorkspaceId, body.wait_id);
+    if (wait === null) return null;
+    const { target, endReason } = wait;
+    return {
+      kind: target.kind,
+      pullRequestNumber:
+        target.kind === "slack_reply" ? null : target.pullRequestNumber,
+      endReason,
+    };
+  },
+});
 
 async function proposalsOfCard(
   db: Database,

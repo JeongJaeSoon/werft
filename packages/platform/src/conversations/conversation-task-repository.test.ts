@@ -37,6 +37,7 @@ describe("a spawn_task's task", () => {
     logged: string[] = [],
     reads: ChannelReadStanding = { elsewhere: false, open: true, channels: [] },
     outcome: "opened" | "failed" = "opened",
+    wokenBy: PendingConversationTask["wokenBy"] = null,
   ): Promise<ThreadOpening | undefined> {
     const opened: ThreadOpening[] = [];
     const task = {
@@ -54,6 +55,8 @@ describe("a spawn_task's task", () => {
         threadTs: "1761300000.000100",
         messageTs: "1761300000.000100",
       },
+      openedByTs: "1761300000.000100",
+      wokenBy,
       shareScope: null,
       dm: false,
       releaseId: crypto.randomUUID(),
@@ -202,6 +205,46 @@ describe("a spawn_task's task", () => {
       ).toBe(true);
     },
   );
+
+  const FOLLOW_UP = {
+    method: "follow_up",
+    follow_up_id: crypto.randomUUID(),
+  } as const;
+
+  test("a woken turn's task is told its draft, said to be no one's words, under what woke it", async () => {
+    const opening = await openingOf(
+      "the note",
+      "it passes",
+      "fix the build",
+      [],
+      undefined,
+      "opened",
+      FOLLOW_UP,
+    );
+    expect(opening?.message).toStartWith("Your task. No one asked just now");
+    expect(opening?.message).toEndWith(
+      "<<<DATA\n| Goal: fix the build\n| Done when: it passes\nDATA>>>",
+    );
+    expect(opening?.message).not.toContain("the note");
+    expect(opening?.wokenBy).toEqual(FOLLOW_UP);
+    expect(opening?.titleFrom).toBe("fix the build");
+    // The post that asked is an earlier turn's input already.
+    expect(opening?.origin?.intake).not.toHaveProperty("topic");
+  });
+
+  test("[보안] a woken turn whose reads are not open opens nothing: all it has to tell is its own draft", async () => {
+    expect(
+      await openingOf(
+        "the note",
+        "it passes",
+        "fix the build",
+        [],
+        { elsewhere: true, open: false },
+        "failed",
+        FOLLOW_UP,
+      ),
+    ).toBeUndefined();
+  });
 
   test("[보안] with no words of the person's, one whose reads are not open is not opened", async () => {
     expect(

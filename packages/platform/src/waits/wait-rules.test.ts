@@ -4,7 +4,6 @@ import {
   INBOUND_KIND_VALUES,
   INBOUND_STATE_VALUES,
   type InboundState,
-  parseSessionId,
   WAIT_STATE_VALUES,
   WAIT_TARGET_KIND_VALUES,
   type WaitState,
@@ -16,7 +15,6 @@ import {
 import {
   budgetHeldNextCheckAt,
   budgetHeldVerdict,
-  carryOnPlace,
   ciFailureShape,
   expiresAtOnArm,
   type InboundSeen,
@@ -30,10 +28,12 @@ import {
   WAIT_NOTICE_VALUES,
   type WaitNotice,
   type WaitOutcomeSeen,
+  type WaitRefusal,
   type WaitVerdict,
   waitLength,
   waitMoveAllowed,
   wakeVerdict,
+  wokenConversationTurn,
   wokenTurnsFailed,
 } from "./wait-rules.ts";
 
@@ -46,6 +46,7 @@ const open = {
   expiresAt: EXPIRES,
   place: "open" as const,
   budgetTakesAgentWork: true,
+  refusedBy: null as WaitRefusal | null,
   failureShapes: [] as readonly string[],
   turnsFailed: 0,
 };
@@ -454,13 +455,14 @@ describe("the end date", () => {
 });
 
 describe("the order a wake is judged in", () => {
-  test("end date, then place, then budget, then the same failure", () => {
+  test("end date, then place, then budget, then what refused the turn, then the same failure", () => {
     const three = [LINT, LINT, LINT];
     const all = {
       ...open,
       now: new Date(EXPIRES.getTime() + 1),
       place: "closed" as const,
       budgetTakesAgentWork: false,
+      refusedBy: "session_limit" as const,
       failureShapes: three,
     };
     expect(wakeVerdict(all)).toEqual({ outcome: "end", reason: "expired" });
@@ -481,14 +483,20 @@ describe("the order a wake is judged in", () => {
       outcome: "hold",
       reason: "budget",
     });
-    expect(
-      wakeVerdict({
-        ...all,
-        now: open.now,
-        place: "open",
-        budgetTakesAgentWork: true,
-      }),
-    ).toEqual({ outcome: "hold", reason: "same_failure" });
+    const paid = {
+      ...all,
+      now: open.now,
+      place: "open",
+      budgetTakesAgentWork: true,
+    } as const;
+    expect(wakeVerdict(paid)).toEqual({
+      outcome: "hold",
+      reason: "session_limit",
+    });
+    expect(wakeVerdict({ ...paid, refusedBy: null })).toEqual({
+      outcome: "hold",
+      reason: "same_failure",
+    });
   });
 });
 
@@ -505,32 +513,19 @@ describe("short and long waits", () => {
   });
 });
 
-describe("the session a wait armed in a conversation carries on in", () => {
-  const thread = parseSessionId(randomUUID());
-  const opened = parseSessionId(randomUUID());
-  const theirs = { sessionId: opened, sameAgent: true, askerMayTask: true };
-
-  test("the thread's open session first", () => {
-    expect(
-      carryOnPlace({ threadSession: thread, pullRequestSession: theirs }),
-    ).toEqual({ kind: "thread_session", sessionId: thread });
-  });
-
-  test("else the agent's session that opened the pull request, when the person who asked may give it work", () => {
-    expect(
-      carryOnPlace({ threadSession: null, pullRequestSession: theirs }),
-    ).toEqual({ kind: "pr_session", sessionId: opened });
-  });
-
-  test("else a new session: no such session, another agent's, or one the person may not give work", () => {
-    for (const pullRequestSession of [
-      null,
-      { ...theirs, sameAgent: false },
-      { ...theirs, askerMayTask: false },
-    ]) {
-      expect(carryOnPlace({ threadSession: null, pullRequestSession })).toEqual(
-        { kind: "new_session" },
-      );
+describe("a conversation turn a wait woke", () => {
+  test("only one that ran and decided nothing counts as failed; one no runtime ran, or the budget refused, does not", () => {
+    const end = (endReason: string | null, decided = false) =>
+      wokenConversationTurn({ decided, endReason });
+    expect(end(null, true)).toBe("done");
+    expect(end("budget")).toBe("budget");
+    for (const reason of ["not_taken", "stale", "emergency_stopped"]) {
+      expect(end(reason)).toBe("not_run");
+    }
+    // A word this server does not know, and none at all, are failures: a
+    // turn that ends so over and over is stopped after three.
+    for (const reason of ["model_error", "a_later_word", null]) {
+      expect(end(reason)).toBe("failed");
     }
   });
 });
@@ -615,15 +610,22 @@ describe("the key that tells an inbound event from the same one seen again", () 
     armNumber,
     seen: { kind: "pr_checks", headSha: sha },
   });
+  const posted = (
+    appId: string,
+    eventId = "Ev1",
+    armNumber = 1,
+  ): InboundSeen => ({ source: "slack", armNumber, appId, eventId });
 
   test("the same thing seen for the same arming is the same key", () => {
     expect(inboundDedupeKey(checks(2))).toBe(inboundDedupeKey(checks(2)));
-    const slack = { source: "slack", appId: "A1", eventId: "Ev1" } as const;
-    expect(inboundDedupeKey(slack)).toBe(inboundDedupeKey({ ...slack }));
+    expect(inboundDedupeKey(posted("A1"))).toBe(inboundDedupeKey(posted("A1")));
   });
 
-  test("checks run again on the same commit after the wait was armed again are a new event", () => {
+  test("checks run again on the same commit after the wait was armed again are a new event, as is a reply read again after its turn failed", () => {
     expect(inboundDedupeKey(checks(1))).not.toBe(inboundDedupeKey(checks(2)));
+    expect(inboundDedupeKey(posted("A1", "Ev1", 1))).not.toBe(
+      inboundDedupeKey(posted("A1", "Ev1", 2)),
+    );
   });
 
   test("the same number from another source, or of another kind, is another key", () => {
@@ -633,9 +635,7 @@ describe("the key that tells an inbound event from the same one seen again", () 
         armNumber: 1,
         seen: { kind: "pr_review", reviewId: "Ev1" },
       }),
-    ).not.toBe(
-      inboundDedupeKey({ source: "slack", appId: "1", eventId: "Ev1" }),
-    );
+    ).not.toBe(inboundDedupeKey(posted("1")));
     const merged = inboundDedupeKey({
       source: "github_read",
       armNumber: 1,
@@ -650,10 +650,8 @@ describe("the key that tells an inbound event from the same one seen again", () 
   });
 
   test("a Slack event is told by its app and its id", () => {
-    expect(
-      inboundDedupeKey({ source: "slack", appId: "A1", eventId: "Ev1" }),
-    ).not.toBe(
-      inboundDedupeKey({ source: "slack", appId: "A2", eventId: "Ev1" }),
+    expect(inboundDedupeKey(posted("A1"))).not.toBe(
+      inboundDedupeKey(posted("A2")),
     );
   });
 
@@ -686,20 +684,18 @@ describe("the key that tells an inbound event from the same one seen again", () 
 
   test("a delimiter inside an id never makes two different pairs one key", () => {
     const slack = (appId: string, eventId: string) =>
-      inboundDedupeKey({ source: "slack", appId, eventId });
+      inboundDedupeKey(posted(appId, eventId));
     expect(slack('A","E', "x")).not.toBe(slack("A", 'E","x'));
     expect(slack("A:E", "x")).not.toBe(slack("A", "E:x"));
-    expect(slack('A","E', "x")).toBe('["slack","A\\",\\"E","x"]');
-    expect(slack("A", 'E","x')).toBe('["slack","A","E\\",\\"x"]');
+    expect(slack('A","E', "x")).toBe('["slack",1,"A\\",\\"E","x"]');
+    expect(slack("A", 'E","x')).toBe('["slack",1,"A","E\\",\\"x"]');
     expect(read({ kind: "pr_review", reviewId: '5"]' })).toBe(
       '["github_read",1,"pr_review","5\\"]"]',
     );
   });
 
   test("a key names its source, so the keys of two sources are told apart in the key itself", () => {
-    expect(
-      inboundDedupeKey({ source: "slack", appId: "A1", eventId: "Ev1" }),
-    ).toBe('["slack","A1","Ev1"]');
+    expect(inboundDedupeKey(posted("A1"))).toBe('["slack",1,"A1","Ev1"]');
     expect(read({ kind: "pr_merged", pullRequestNumber: 412 })).toBe(
       '["github_read",1,"pr_merged","412"]',
     );

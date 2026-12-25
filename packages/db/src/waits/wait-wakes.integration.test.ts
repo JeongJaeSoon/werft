@@ -18,6 +18,7 @@ import {
   armedWait,
   checksSeen,
   turnsOf,
+  WAIT_SESSION_BUDGET,
   type WaitWorld,
   waitSession,
   waitWorld,
@@ -95,7 +96,7 @@ integration("waits read and woken by several servers on PostgreSQL", () => {
 
     const errors: unknown[] = [];
     const passes = await atOnce(() =>
-      runWaitWakes(db, (_, error) => errors.push(error)),
+      runWaitWakes(db, WAIT_SESSION_BUDGET, (_, error) => errors.push(error)),
     );
     expect(errors).toEqual([]);
     expect(passes.reduce((sum, { woken }) => sum + woken, 0)).toBe(5);
@@ -119,7 +120,8 @@ integration("waits read and woken by several servers on PostgreSQL", () => {
     await store.record(due, checksSeen(["lint"]));
     const hides = await pool.connect();
     const errors: unknown[] = [];
-    const wake = () => runWaitWakes(db, (_, error) => errors.push(error));
+    const wake = () =>
+      runWaitWakes(db, WAIT_SESSION_BUDGET, (_, error) => errors.push(error));
     try {
       await hides.query("BEGIN");
       await hides.query("SELECT id FROM sessions WHERE id = $1 FOR UPDATE", [

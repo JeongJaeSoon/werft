@@ -96,6 +96,7 @@ export function sessionLifecycle(
     sessionHeld: async () => false,
     continuedSources: async () => null,
     queuedInputCancelled: async () => {},
+    contextRestarted: async () => {},
     stoppedOutside: async (_tx: Database, stop: OutsideStop) => {
       told.push(stop.kind);
     },

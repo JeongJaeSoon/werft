@@ -24,7 +24,6 @@ import {
   agentCallerLimits,
   agents,
   agentUsage,
-  events,
   memberships,
   pendingRequests,
   providerRefusals,
@@ -56,6 +55,7 @@ import {
   requestedPush,
   setWaitBudget,
   turnsOf,
+  WAIT_SESSION_BUDGET,
   type WaitWorld,
   waitDue,
   waitPastEnd,
@@ -116,7 +116,8 @@ async function read(id: WaitId, reading: WaitReading = checksSeen()) {
 }
 
 const errors: unknown[] = [];
-const wake = () => runWaitWakes(db, (_, error) => errors.push(error));
+const wake = () =>
+  runWaitWakes(db, WAIT_SESSION_BUDGET, (_, error) => errors.push(error));
 
 async function waitOf(id: WaitId) {
   const wait = await getWait(db, world.workspaceId, id);
@@ -702,24 +703,6 @@ describe("the four things that stop a wait", () => {
     await read(id, seen);
     expect(await wake()).toEqual({ ...NOTHING, woken: 1 });
     expect(await eventsOf(id)).toEqual(["delivered"]);
-  });
-
-  test("a woken turn the budget refused is not the end: the wait is held for the budget", async () => {
-    const id = await armedWait(db, world);
-    await read(id);
-    await wake();
-    await db.insert(events).values({
-      sessionId: world.sessionId,
-      turnId: (await lastTurn()).id,
-      type: "error",
-      payload: { code: "BUDGET_EXCEEDED", budget_owner: "agent" },
-    });
-    await endLastTurn("completed");
-    await setWaitBudget(db, world, null);
-    expect(await wake()).toEqual({ ...NOTHING, waiting: 1 });
-    await read(id);
-    expect(await wake()).toEqual({ ...NOTHING, held: 1 });
-    expect((await waitOf(id)).heldReason).toBe("budget");
   });
 
   test("another agent's budget being raised judges none of this one's waits", async () => {

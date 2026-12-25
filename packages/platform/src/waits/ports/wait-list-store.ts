@@ -1,5 +1,6 @@
 import type {
   AgentId,
+  ConversationId,
   SessionId,
   UserId,
   WaitEndReason,
@@ -8,20 +9,21 @@ import type {
   WaitId,
   WaitState,
   WaitStopReason,
+  WaitTargetKind,
   WorkspaceId,
 } from "@werft-ai/contracts";
 import type { Principal } from "../../access-control/index.ts";
 import type { PageRow } from "../../conversations/ports/follow-up-store.ts";
 import type { InboundEvent } from "../../inbound/ports/inbound-event-store.ts";
 import type { SessionViewer } from "../../sessions/ports/session-share-store.ts";
-import type { PullRequestWaitKind } from "../wait-github-read.ts";
 
-/** A session's wait as a list shows it, with what came in for it. */
+/** A wait as a list shows it, with what came in for it. */
 export type WaitListed = {
   id: WaitId;
   workspaceId: WorkspaceId;
   agentId: AgentId;
-  sessionId: SessionId;
+  /** Where it was armed, and goes on. */
+  place: { sessionId: SessionId } | { conversationId: ConversationId };
   state: WaitState;
   heldReason: WaitHeldReason | null;
   /** Of a `same_failure` hold whose turns were refused the model. */
@@ -30,10 +32,13 @@ export type WaitListed = {
   connectionRefused: boolean;
   endReason: WaitEndReason | null;
   target: {
-    kind: PullRequestWaitKind;
-    /** `owner/name`, or the catalog's id once the repository left it. */
-    repository: string;
-    /** Null while the push that opens it is on its way. */
+    kind: WaitTargetKind;
+    /**
+     * `owner/name`, or the catalog's id once the repository left it; null
+     * for a reply.
+     */
+    repository: string | null;
+    /** Null while the push that opens it is on its way, and for a reply. */
     pullRequestNumber: number | null;
     /** The branch of the session's push it waits on; null for none. */
     branch: string | null;
@@ -44,7 +49,7 @@ export type WaitListed = {
   expiresAt: Date;
   heldAt: Date | null;
   endedAt: Date | null;
-  /** The Slack thread the session answers in; null for one with none. */
+  /** The Slack thread it answers in; null for a session with none. */
   thread: { teamId: string; channelId: string; ts: string } | null;
   note: string | null;
   /** The last ones, oldest first. */
@@ -57,9 +62,9 @@ export type WaitListScope = {
   agentId: string | null;
   /** Only those this person asked for; null for anyone's. */
   askedBy: UserId | null;
-  /** Null for any session's. */
+  /** The session's and those of the thread it is the work of; null for any. */
   sessionId: SessionId | null;
-  /** Only those armed in a session this viewer sees, neither listed nor counted otherwise. */
+  /** Only those armed where this viewer sees, neither listed nor counted otherwise. */
   viewer: SessionViewer;
 };
 
@@ -102,7 +107,7 @@ export interface StoppedWaitStore {
   }): Promise<boolean>;
 }
 
-/** Every call stays in the workspace it names, and tells of sessions' waits. */
+/** Every call stays in the workspace it names. */
 export interface WaitListStore {
   /**
    * Newest first by when armed, then id. A cursor the store did not mint

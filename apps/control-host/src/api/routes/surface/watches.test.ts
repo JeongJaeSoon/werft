@@ -8,11 +8,14 @@ import {
 } from "@werft-ai/contracts";
 import {
   cancelWaitResponseSchema,
+  type ListSessionRestartsResponse,
+  listSessionRestartsResponseSchema,
   listWatchesResponseSchema,
   type WaitItem,
 } from "@werft-ai/contracts/watches-api";
 import {
   InvalidCursorError,
+  type SessionRestartService,
   SessionServiceError,
   type StoppedWaitService,
   type WatchService,
@@ -61,6 +64,7 @@ const unused = async () => {
 const app = (
   service: Partial<WatchService>,
   markSeen: StoppedWaitService["markSeen"] = unused,
+  restarts: Partial<SessionRestartService> = {},
   names: { hiddenAgentRefs?: HiddenAgentRefs } = {},
 ) =>
   createApiApp({
@@ -71,6 +75,7 @@ const app = (
         router,
         { list: unused, cancel: unused, ...service },
         { markSeen },
+        { list: unused, rearm: unused, ...restarts },
       ),
   });
 
@@ -178,6 +183,103 @@ describe("POST /v1/waits/{wait_id}/seen", () => {
   });
 });
 
+describe("a session's restarts", () => {
+  const SESSION: string = crypto.randomUUID();
+  const item = { type: "wait", id: WAIT } as const;
+  const rearm = (
+    restarts: Partial<SessionRestartService>,
+    body: unknown,
+    csrf = true,
+  ) =>
+    app({}, unused, restarts).request(`/v1/sessions/${SESSION}/rearm`, {
+      method: "POST",
+      headers: { ...signedIn(csrf), "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+
+  test("the list is the service's, of the session given", async () => {
+    const listed: ListSessionRestartsResponse = {
+      can_rearm: true,
+      items: [
+        {
+          at: "2026-12-14T00:00:00.000Z",
+          by: null,
+          through_turn_id: "4",
+          stopped_turn: true,
+          requests_cancelled: 1,
+          items: [
+            {
+              type: "wait",
+              id: WAIT,
+              until: "2026-12-21T00:00:00.000Z",
+              block: "past",
+              target: {
+                kind: "pr_checks",
+                repository: "acme/api",
+                pull_request_number: 491,
+                branch: null,
+              },
+            },
+          ],
+        },
+      ],
+    };
+    const asked: string[] = [];
+    const response = await app({}, unused, {
+      list: async (_caller, id) => {
+        asked.push(id);
+        return listed;
+      },
+    }).request(`/v1/sessions/${SESSION}/restarts`, { headers: signedIn() });
+    expect(response.status).toBe(200);
+    expect(
+      listSessionRestartsResponseSchema.parse(await response.json()),
+    ).toEqual(listed);
+    expect(asked).toEqual([SESSION]);
+  });
+
+  test("one item is armed again, only with the CSRF header and a body naming it", async () => {
+    const asked: unknown[] = [];
+    const restarts: Partial<SessionRestartService> = {
+      rearm: async (_caller, ...named) => {
+        asked.push(named);
+        return { block: "rearmed", receipt_id: null };
+      },
+    };
+    const response = await rearm(restarts, item);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({
+      block: "rearmed",
+      receipt_id: null,
+    });
+    expect((await rearm(restarts, item, false)).status).toBe(403);
+    for (const body of [{}, { ...item, type: "turn" }, { ...item, id: "x" }]) {
+      expect((await rearm(restarts, body)).status).toBe(400);
+    }
+    const large = { ...item, id: "x".repeat(2 ** 21) };
+    expect((await rearm(restarts, large)).status).toBe(413);
+    expect(asked).toEqual([[SESSION, item]]);
+  });
+
+  test("keeps the service's refusals", async () => {
+    for (const [code, status] of [
+      ...REFUSALS,
+      ["SESSION_CLOSED", 409],
+    ] as const) {
+      const refuse = async () => {
+        throw new SessionServiceError(code, "refused");
+      };
+      expect((await rearm({ rearm: refuse }, item)).status).toBe(status);
+      if (code === "SESSION_CLOSED") continue;
+      const read = await app({}, unused, { list: refuse }).request(
+        `/v1/sessions/${SESSION}/restarts`,
+        { headers: signedIn() },
+      );
+      expect(read.status).toBe(status);
+    }
+  });
+});
+
 describe("POST /v1/waits/{wait_id}/cancel", () => {
   const cancelled = { wait: ITEM, receipt_id: crypto.randomUUID() };
   const post = (service: Partial<WatchService>, id: string, csrf = true) =>
@@ -206,12 +308,18 @@ describe("POST /v1/waits/{wait_id}/cancel", () => {
   // Keeps the registered route behind agent-refs.ts, whose own test goes over
   // every such answer.
   test("names the wait's agent to no one who is not told of it", async () => {
-    const response = await app({ cancel: async () => cancelled }, unused, {
+    const names: { hiddenAgentRefs: HiddenAgentRefs } = {
       hiddenAgentRefs: async (_, { agentIds }) => ({
         agentIds: new Set(agentIds),
         releaseIds: new Set(),
       }),
-    }).request(`/v1/waits/${WAIT}/cancel`, {
+    };
+    const response = await app(
+      { cancel: async () => cancelled },
+      unused,
+      {},
+      names,
+    ).request(`/v1/waits/${WAIT}/cancel`, {
       method: "POST",
       headers: signedIn(),
     });

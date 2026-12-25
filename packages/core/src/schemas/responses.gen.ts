@@ -345,7 +345,9 @@ import {
 } from "@werft-ai/contracts/task-proposals-api";
 import {
   cancelWaitResponseSchema,
+  listSessionRestartsResponseSchema,
   listWatchesResponseSchema,
+  rearmSessionWaitResponseSchema,
 } from "@werft-ai/contracts/watches-api";
 import type { ZodType } from "zod";
 
@@ -503,6 +505,8 @@ export const responseSchemas = {
   "POST /v1/sessions/{id}/close": controlAcceptedResponseSchema,
   "POST /v1/sessions/{id}/terminate": terminateSessionResponseSchema,
   "POST /v1/sessions/{id}/restart": restartSessionResponseSchema,
+  "GET /v1/sessions/{id}/restarts": listSessionRestartsResponseSchema,
+  "POST /v1/sessions/{id}/rearm": rearmSessionWaitResponseSchema,
   "POST /v1/sessions/{id}/resume": resumeSessionResponseSchema,
   "POST /v1/sessions/{id}/recovery-decisions": recoveryDecisionResponseSchema,
   "GET /v1/invites": listInvitesResponseSchema,

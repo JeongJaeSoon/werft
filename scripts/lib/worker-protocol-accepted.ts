@@ -47,6 +47,11 @@ export const ACCEPTED: readonly {
     proof: TURNS,
   },
   {
+    problem: `  ${TURN}.wait_tools: the receiver refuses this key (additionalProperties: false)`,
+    why: UNTAKEN,
+    proof: TURNS,
+  },
+  {
     problem: `${READ}: ${NO_BRANCH}`,
     why: "the lines under it",
     proof: TURNS,

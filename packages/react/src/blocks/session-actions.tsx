@@ -1121,15 +1121,10 @@ function commandFor(
   }
 }
 
-/** The commands that say what they cost in a dialog before they run. */
-type ConfirmedAction = Extract<ControlAction, "terminate" | "restart">;
-const CONFIRMED: ReadonlySet<ControlAction> = new Set<ConfirmedAction>([
-  "terminate",
-  "restart",
-]);
-
 export interface SessionControlsProps extends SessionActionProps {
   readonly session: SessionDetailData;
+  /** The session was started over: the chat has a line of it now. */
+  readonly onRestarted?: () => void;
 }
 
 /** The session's commands at its details tab's foot, each with its label. */
@@ -1137,6 +1132,7 @@ export function SessionControls({
   session,
   unavailable,
   refusal,
+  onRestarted,
 }: SessionControlsProps) {
   const { t } = useBlockText();
   const control = useSessionControl(session.id);
@@ -1150,11 +1146,9 @@ export function SessionControls({
   const [confirmingFor, setConfirmingFor] = useState<{
     id: string;
     on: typeof session.admission_state;
-    action: ConfirmedAction;
   } | null>(null);
   const confirming = confirmingFor?.id === session.id;
   const confirmingOn = confirmingFor?.on ?? session.admission_state;
-  const confirmingAction = confirmingFor?.action ?? "terminate";
   const reason = unavailable?.control;
   const actions = actionsFor(session);
   const actionSet = actions.join(" ");
@@ -1216,7 +1210,8 @@ export function SessionControls({
     setOutcome(null);
     ranOn.current = actionSet;
     control.mutate(commandFor(action, session, confirmingOn), {
-      onSuccess: (response) =>
+      onSuccess: (response) => {
+        if (action === "restart") onRestarted?.();
         settle(
           "refused" in response && response.refused !== undefined
             ? {
@@ -1232,18 +1227,15 @@ export function SessionControls({
                     : "session.control.sent",
                 ),
               },
-        ),
+        );
+      },
       onError: (error) => settle({ kind: "error", text: refused(error) }),
     });
   };
 
   const choose = (action: ControlAction) => {
-    if (CONFIRMED.has(action)) {
-      setConfirmingFor({
-        id: session.id,
-        on: session.admission_state,
-        action: action as ConfirmedAction,
-      });
+    if (action === "terminate") {
+      setConfirmingFor({ id: session.id, on: session.admission_state });
     } else run(action);
   };
 
@@ -1312,21 +1304,19 @@ export function SessionControls({
         onOpenChange={(open) => {
           if (!control.isPending && !open) setConfirmingFor(null);
         }}
-        title={t(`session.control.${confirmingAction}.title`)}
-        consequence={
-          confirmingAction === "restart"
-            ? t("session.control.restart.consequence")
-            : // Waiting on recovery, a terminate closes the session for good.
-              confirmingOn === "recovery_required"
-              ? t("session.control.terminate.consequence.recovery")
-              : t("session.control.terminate.consequence")
-        }
-        confirmLabel={t(`session.control.${confirmingAction}.confirm`)}
+        title={t("session.control.terminate.title")}
+        consequence={t(
+          // Waiting on recovery, a terminate closes the session for good.
+          confirmingOn === "recovery_required"
+            ? "session.control.terminate.consequence.recovery"
+            : "session.control.terminate.consequence",
+        )}
+        confirmLabel={t("session.control.terminate.confirm")}
         cancelLabel={t("session.control.cancel")}
         tone="danger"
         role="alertdialog"
         busy={control.isPending}
-        onConfirm={() => run(confirmingAction)}
+        onConfirm={() => run("terminate")}
       />
     </>
   );

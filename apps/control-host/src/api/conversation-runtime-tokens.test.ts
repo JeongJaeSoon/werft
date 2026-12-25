@@ -235,6 +235,7 @@ describe("the internal listener's runtime routes at start", () => {
             decide: async () => ({ outcome: "accepted" }),
           },
           followUpTool: { call: async () => ({ outcome: "none_set" }) },
+          waitTool: { call: async () => ({ outcome: "none_set" }) },
         },
       );
       const { rows } = await client.query<{ live: number }>(

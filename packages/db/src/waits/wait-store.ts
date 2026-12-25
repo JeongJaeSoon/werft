@@ -3,6 +3,7 @@ import type {
   ConversationTopicId,
   ConversationTurnId,
   InboundDropReason,
+  PushRoot,
   SessionId,
   WaitEndReason,
   WaitHeldReason,
@@ -23,10 +24,16 @@ import { rowsOf } from "../statement-rows.ts";
 /** A push of the wait's own session, and the branch it goes to. */
 type WaitPush = { intentId: string; branch: string };
 
+type SessionPlace = { sessionId: SessionId; armedTurnSequence: number };
+/** `sourceTs` is the mention in the thread the wait rests on. */
+type TopicPlace = {
+  topicId: ConversationTopicId;
+  armedTurnId: ConversationTurnId;
+  sourceTs: string;
+};
+
 /** A session or a conversation topic, with the turn that armed the wait there. */
-export type WaitPlace =
-  | { sessionId: SessionId; armedTurnSequence: number }
-  | { topicId: ConversationTopicId; armedTurnId: ConversationTurnId };
+export type WaitPlace = SessionPlace | TopicPlace;
 
 /**
  * A pull request is named by its repository and number, or, until the push
@@ -66,22 +73,34 @@ export type WaitRecord = {
   createdAt: Date;
   endedAt: Date | null;
   endReason: WaitEndReason | null;
+  /** The wait a restart ended that a person armed again as this one. */
+  rearmedFrom: WaitId | null;
+  /** That person, whose request it carries on until a turn arms it again. */
+  askerRoot: PushRoot | null;
 };
 
-/** A wait on a pull request, armed in a session. */
-export type SessionWait = Omit<WaitRecord, "place" | "target"> & {
-  place: { sessionId: SessionId; armedTurnSequence: number };
-  target: Exclude<WaitRecord["target"], { kind: "slack_reply" }>;
+/** One armed in a session, on a pull request. */
+export type SessionWait = Omit<WaitRecord, "target"> & {
+  place: SessionPlace;
+  target: Exclude<WaitTarget, { kind: "slack_reply" }>;
 };
 
-export function isSessionWait(wait: WaitRecord): wait is SessionWait {
-  return "sessionId" in wait.place && wait.target.kind !== "slack_reply";
-}
+/** One armed in a conversation's thread. */
+export type TopicWait = WaitRecord & { place: TopicPlace };
+
+export const isSessionWait = (wait: WaitRecord): wait is SessionWait =>
+  "sessionId" in wait.place && wait.target.kind !== "slack_reply";
+
+export const isTopicWait = (wait: WaitRecord): wait is TopicWait =>
+  "topicId" in wait.place;
+
+/** The baseline of a wait for a reply: posts after `at` count. */
+export const repliesSince = (at: Date) => ({ since: at.getTime() });
 
 /** Tells the wait's place what became of it, in the transaction it did. */
 export type WaitNotices = (
   tx: Database,
-  wait: SessionWait,
+  wait: SessionWait | TopicWait,
   notice: WaitNotice,
   now: Date,
 ) => Promise<void>;
@@ -94,6 +113,7 @@ export type WaitRow = {
   armed_turn_sequence: number | null;
   topic_id: ConversationTopicId | null;
   armed_turn_id: ConversationTurnId | null;
+  source_ts: string | null;
   target_kind: WaitTargetKind;
   repository_id: string | null;
   pull_request_number: number | null;
@@ -117,6 +137,8 @@ export type WaitRow = {
   created_at: Date | string;
   ended_at: Date | string | null;
   end_reason: WaitEndReason | null;
+  rearmed_from: WaitId | null;
+  asker_root: PushRoot | null;
 };
 
 const at = (value: Date | string) => new Date(value);
@@ -130,10 +152,11 @@ function placeOf(row: WaitRow): WaitPlace {
       armedTurnSequence: row.armed_turn_sequence,
     };
   }
-  if (row.topic_id === null || row.armed_turn_id === null) {
+  const { topic_id: topicId, armed_turn_id: armedTurnId } = row;
+  if (topicId === null || armedTurnId === null || row.source_ts === null) {
     throw new Error(`wait ${row.id} has no place`);
   }
-  return { topicId: row.topic_id, armedTurnId: row.armed_turn_id };
+  return { topicId, armedTurnId, sourceTs: row.source_ts };
 }
 
 function targetOf(row: WaitRow): WaitTarget {
@@ -180,6 +203,8 @@ export function recordOf(row: WaitRow): WaitRecord {
     createdAt: at(row.created_at),
     endedAt: atOrNull(row.ended_at),
     endReason: row.end_reason,
+    rearmedFrom: row.rearmed_from,
+    askerRoot: row.asker_root,
   };
 }
 
@@ -208,6 +233,8 @@ export type WaitArmInput = {
   failureShapes?: readonly string[];
   nextCheckAt: Date | null;
   now: Date;
+  /** Given by a person arming again a wait a restart ended. */
+  rearmed?: { from: WaitId; askerRoot: PushRoot };
 };
 
 /**
@@ -224,8 +251,7 @@ export async function armWait(
   const { place, target } = input;
   const session = "sessionId" in place ? place.sessionId : null;
   const sequence = "sessionId" in place ? place.armedTurnSequence : null;
-  const topic = "topicId" in place ? place.topicId : null;
-  const armedTurn = "topicId" in place ? place.armedTurnId : null;
+  const topic = "topicId" in place ? place : null;
   const pullRequest = target.kind === "slack_reply" ? null : target;
   const thread = target.kind === "slack_reply" ? target.slackThreadKey : null;
   const conflict =
@@ -241,25 +267,28 @@ export async function armWait(
   const rows = rowsOf<WaitRow>(
     await db.execute(sql`
       INSERT INTO agent_waits (id, workspace_id, agent_id, session_id,
-        armed_turn_sequence, topic_id, armed_turn_id, target_kind, repository_id,
+        armed_turn_sequence, topic_id, armed_turn_id, source_ts, target_kind, repository_id,
         pull_request_number, push_intent_id, push_branch, slack_thread_key, baseline, note, state,
         asked_by_kind, asked_by_id, failure_shapes, expires_at, next_check_at,
-        created_at)
+        created_at, rearmed_from, asker_root)
       VALUES (${input.id}::uuid, ${input.workspaceId}::uuid,
         ${input.agentId}::uuid, ${session}::uuid, ${sequence}::integer,
-        ${topic}::uuid,
-        ${armedTurn}::uuid, ${target.kind}, ${pullRequest?.repositoryId ?? null},
+        ${topic?.topicId ?? null}::uuid, ${topic?.armedTurnId ?? null}::uuid,
+        ${topic?.sourceTs ?? null}, ${target.kind}, ${pullRequest?.repositoryId ?? null},
         ${pullRequest?.pullRequestNumber ?? null}::integer,
         ${pullRequest?.push?.intentId ?? null}::uuid,
         ${pullRequest?.push?.branch ?? null}, ${thread},
         ${JSON.stringify(input.baseline)}::jsonb, ${input.note}, 'waiting',
         ${input.askedBy.kind}, ${input.askedBy.id},
         ${textArrayLiteral(input.failureShapes ?? [])}, ${timestamp(input.expiresAt)},
-        ${timestampOrNull(input.nextCheckAt)}, ${timestamp(input.now)})
+        ${timestampOrNull(input.nextCheckAt)}, ${timestamp(input.now)},
+        ${input.rearmed?.from ?? null}::uuid,
+        ${input.rearmed ? JSON.stringify(input.rearmed.askerRoot) : null}::jsonb)
       ON CONFLICT ${conflict}
       DO UPDATE SET
         armed_turn_sequence = EXCLUDED.armed_turn_sequence,
         armed_turn_id = EXCLUDED.armed_turn_id,
+        source_ts = EXCLUDED.source_ts,
         push_intent_id = EXCLUDED.push_intent_id,
         push_branch = EXCLUDED.push_branch,
         baseline = EXCLUDED.baseline,
@@ -268,7 +297,8 @@ export async function armWait(
         asked_by_kind = CASE WHEN ${input.byWokenTurn} THEN agent_waits.asked_by_kind ELSE EXCLUDED.asked_by_kind END,
         asked_by_id = CASE WHEN ${input.byWokenTurn} THEN agent_waits.asked_by_id ELSE EXCLUDED.asked_by_id END,
         expires_at = CASE WHEN ${input.byWokenTurn} THEN agent_waits.expires_at ELSE EXCLUDED.expires_at END,
-        next_check_at = EXCLUDED.next_check_at
+        next_check_at = EXCLUDED.next_check_at,
+        asker_root = EXCLUDED.asker_root
       WHERE agent_waits.workspace_id = EXCLUDED.workspace_id
       RETURNING *`),
   );
@@ -337,9 +367,11 @@ function moveColumns(move: WaitMove): SQL {
         held_at = ${timestamp(move.now)},
         next_check_at = ${timestampOrNull(move.nextCheckAt)}`;
     case "ended":
-      // The note is the agent's words and lasts while the wait is open.
+      // The note is the agent's words and lasts while the wait is open; one a
+      // restart ended keeps it for whoever arms it again.
       return sql`state = 'ended', end_reason = ${move.reason},
-        ended_at = ${timestamp(move.now)}, note = NULL, next_check_at = NULL`;
+        ended_at = ${timestamp(move.now)}, next_check_at = NULL
+        ${move.reason === "restarted" ? sql`` : sql`, note = NULL`}`;
   }
 }
 

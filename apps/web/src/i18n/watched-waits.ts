@@ -5,6 +5,7 @@ export const watchedWaitsKo = {
   "waits.on.pr_checks": "CI가 끝나면",
   "waits.on.pr_review": "리뷰가 달리면",
   "waits.on.pr_merged": "머지되면",
+  "waits.on.slack_reply": "스레드에 답글이 오면",
   "waits.unknown": "알 수 없음",
   "waits.until": "{date}까지",
   "waits.state.waiting": "기다리는 중",
@@ -14,6 +15,7 @@ export const watchedWaitsKo = {
   "waits.ended": "끝난 것",
   "waits.held.same_failure": "같은 실패 세 번",
   "waits.held.budget": "월 예산의 80%를 씀",
+  "waits.held.session_limit": "세션 한도에 닿음",
   "waits.held.work_stopped": "세션이 멈춰 있음",
   "waits.stuck.connection": "모델 연결 문제",
   "waits.end.done": "할 일을 마침",
@@ -22,8 +24,14 @@ export const watchedWaitsKo = {
   "waits.end.cancelled_by_agent": "에이전트가 거둠",
   "waits.end.push_cancelled": "PR을 올리지 못함",
   "waits.end.place_gone": "세션이 닫힘",
+  "waits.end.place_gone.thread": "스레드에서 이어 갈 수 없음",
+  "waits.end.channel_shared": "채널을 다른 조직과 함께 쓰게 됨",
+  "waits.end.repository_gone": "저장소를 읽을 수 없음",
   "waits.end.asker_gone": "요청한 사람의 권한이 없어짐",
   "waits.end.needs_person": "구성원이 글을 쓰면 이어 감",
+  "waits.end.restarted": "세션을 새로 시작함",
+  "waits.next.restarted":
+    "세션을 새로 시작해 끝났습니다. 그 세션의 '여기서 새로 시작함' 줄에서 다시 걸 수 있습니다.",
   "waits.cause.budget": "월 예산이 모자라 이어 가지 못함",
   "waits.cause.session_limit": "세션 한도에 닿아 이어 가지 못함",
   "waits.cause.unknown_price": "모델 단가를 몰라 이어 가지 못함",
@@ -55,6 +63,7 @@ export const watchedWaitsKo = {
   "waits.event.review.CHANGES_REQUESTED": "리뷰가 달림: 수정 요청 ({author})",
   "waits.event.review.COMMENTED": "리뷰가 달림: 의견 ({author})",
   "waits.event.review.other": "리뷰가 달림 ({author})",
+  "waits.event.reply": "답글이 옴",
   "waits.event.merged": "머지됨",
   "waits.event.closed": "머지되지 않고 닫힘",
   "waits.event.pushFailed": "PR을 올리지 못함 ({code})",
@@ -65,6 +74,7 @@ export const watchedWaitsKo = {
   "waits.failed.unknown": "까닭을 알 수 없음",
   "waits.drop.not_repository_writer": "쓰기 권한이 없는 사람",
   "waits.drop.not_a_person": "사람이 쓴 것이 아님",
+  "waits.drop.not_a_member": "구성원이 쓴 것이 아님",
   "waits.drop.already_a_turn": "이미 다른 턴이 맡음",
   "waits.drop.target_ended": "기다리기가 먼저 끝남",
   "waits.drop.expired": "기한이 지남",
@@ -82,24 +92,36 @@ export const watchedWaitsKo = {
     "같은 실패가 세 번 이어져 멈췄습니다. 스레드에서 에이전트에게 이어서 해 달라고 하면 다시 시작합니다.",
   "waits.next.budget":
     "이번 달 예산의 80%를 써서 에이전트가 스스로 하는 일이 멈췄습니다. {date}까지 예산이 다시 열리면 저절로 이어서 합니다. 바로 이어 가려면 스레드에서 에이전트에게 말하세요.",
+  "waits.next.session_limit":
+    "세션 한도에 닿아 이어 가지 못하고 있습니다. {date}까지 세션 한도가 오르면 저절로 이어서 합니다. 워크스페이스 어드민에게 세션 한도를 올려 달라고 해 주세요.",
   "waits.next.work_stopped":
     "세션이 사람의 답을 기다리거나 멈춰 있어 이어 가지 못했습니다. {date}까지 세션이 다시 움직이면 저절로 이어서 합니다.",
   "waits.next.expired":
     "{date}까지 기다렸지만 이어서 일할 소식이 없어 끝냈고, 요청한 사람에게 알렸습니다. 더 기다리게 하려면 스레드에서 에이전트에게 말하세요.",
   "waits.next.expiredReview":
     "{date}까지 기다렸지만 이어서 일할 리뷰가 없어 끝냈고, 요청한 사람에게 알렸습니다. 더 기다리게 하려면 스레드에서 에이전트에게 말하세요.",
+  "waits.next.expiredReply":
+    "{date}까지 기다렸지만 이어서 일할 답글이 없어 끝냈고, 요청한 사람에게 알렸습니다. 더 기다리게 하려면 스레드에서 에이전트에게 말하세요.",
   "waits.next.notOpened":
     "{date}까지 PR이 열리지 않아 그만 기다렸고, 요청한 사람에게 알렸습니다. 더 기다리게 하려면 스레드에서 에이전트에게 말하세요.",
   "waits.next.push_cancelled":
     "PR을 올리던 턴이 끝까지 돌지 못해 PR이 열리지 않았습니다. 이어 가려면 스레드에서 에이전트에게 말하세요.",
   "waits.next.done": "들어온 소식으로 이어서 일했고, 더 기다릴 것이 없습니다.",
   "waits.next.place_gone": "이어서 일할 세션이 닫혀 끝냈습니다.",
+  "waits.next.place_gone.thread":
+    "부탁한 글이 삭제됐거나 에이전트가 채널에서 빠져 끝냈습니다.",
+  "waits.next.channel_shared":
+    "채널을 다른 조직과 함께 쓰게 되어 끝냈고, 요청한 사람에게 알렸습니다. 우리 조직만 쓰는 채널에서 다시 부탁하면 새로 걸 수 있습니다.",
+  "waits.next.repository_gone":
+    "에이전트가 이 저장소를 더는 읽을 수 없어 끝냈고, 요청한 사람에게 알렸습니다. 에이전트의 저장소 설정을 확인한 뒤 스레드에서 다시 부탁하면 새로 걸 수 있습니다.",
   "waits.next.asker_gone":
     "요청한 사람이 이 에이전트나 세션을 더 쓸 수 없어 끝냈습니다. 쓸 수 있는 사람이 스레드에서 다시 부탁하면 새로 걸 수 있습니다.",
   "waits.off": "끄기",
   "waits.off.title": "이 일을 더 지켜보지 않을까요?",
   "waits.off.body":
     "에이전트가 이 PR을 더 기다리지 않습니다. 스레드에서 다시 부탁하면 새로 걸 수 있습니다.",
+  "waits.off.bodyReply":
+    "에이전트가 이 스레드의 답글을 더 기다리지 않습니다. 스레드에서 다시 부탁하면 새로 걸 수 있습니다.",
   "waits.off.done": "기다리기를 껐습니다.",
   "waits.off.alreadyEnded": "이미 끝난 기다리기입니다.",
   "waits.wentOn.pr": "PR #{number}",
@@ -119,6 +141,7 @@ export const watchedWaitsEn: Record<keyof typeof watchedWaitsKo, string> = {
   "waits.on.pr_checks": "when CI finishes",
   "waits.on.pr_review": "when a review comes in",
   "waits.on.pr_merged": "when it merges",
+  "waits.on.slack_reply": "When someone replies in the thread",
   "waits.unknown": "Unknown",
   "waits.until": "until {date}",
   "waits.state.waiting": "Waiting",
@@ -128,6 +151,7 @@ export const watchedWaitsEn: Record<keyof typeof watchedWaitsKo, string> = {
   "waits.ended": "Ended",
   "waits.held.same_failure": "same failure 3 times",
   "waits.held.budget": "80% of the budget used",
+  "waits.held.session_limit": "session limit reached",
   "waits.held.work_stopped": "its session is stopped",
   "waits.stuck.connection": "model connection problem",
   "waits.end.done": "Work done",
@@ -136,8 +160,14 @@ export const watchedWaitsEn: Record<keyof typeof watchedWaitsKo, string> = {
   "waits.end.cancelled_by_agent": "Withdrawn by the agent",
   "waits.end.push_cancelled": "Never pushed",
   "waits.end.place_gone": "Session closed",
+  "waits.end.place_gone.thread": "Can't go on in its thread",
+  "waits.end.channel_shared": "Channel shared with another organization",
+  "waits.end.repository_gone": "Repository can't be read",
   "waits.end.asker_gone": "The person who asked lost access",
   "waits.end.needs_person": "Goes on once a member writes",
+  "waits.end.restarted": "Session started over",
+  "waits.next.restarted":
+    "It ended when the session started over. You can wait for it again from the “Started over here” line in that session.",
   "waits.cause.budget": "monthly budget ran short",
   "waits.cause.session_limit": "session limit reached",
   "waits.cause.unknown_price": "model price unknown",
@@ -170,6 +200,7 @@ export const watchedWaitsEn: Record<keyof typeof watchedWaitsKo, string> = {
     "Review: changes requested ({author})",
   "waits.event.review.COMMENTED": "Review: comment ({author})",
   "waits.event.review.other": "Review ({author})",
+  "waits.event.reply": "A reply came",
   "waits.event.merged": "Merged",
   "waits.event.closed": "Closed without merging",
   "waits.event.pushFailed": "Push failed ({code})",
@@ -180,6 +211,7 @@ export const watchedWaitsEn: Record<keyof typeof watchedWaitsKo, string> = {
   "waits.failed.unknown": "cause unknown",
   "waits.drop.not_repository_writer": "no write access",
   "waits.drop.not_a_person": "not from a person",
+  "waits.drop.not_a_member": "not from a member",
   "waits.drop.already_a_turn": "another turn has it",
   "waits.drop.target_ended": "the wait ended first",
   "waits.drop.expired": "time ran out",
@@ -197,12 +229,16 @@ export const watchedWaitsEn: Record<keyof typeof watchedWaitsKo, string> = {
     "It paused after the same failure three times. Ask the agent in the thread to go on, and it starts again.",
   "waits.next.budget":
     "80% of this month's budget is used, so the agent's own work is paused. If the budget opens again by {date}, it goes on by itself. To go on now, tell the agent in the thread.",
+  "waits.next.session_limit":
+    "Its session reached its limit, so it cannot go on. If the session limit is raised by {date}, it goes on by itself. Ask a workspace admin to raise the session limit.",
   "waits.next.work_stopped":
     "Its session is stopped or waiting for a person's answer, so it could not go on. If the session moves again by {date}, it goes on by itself.",
   "waits.next.expired":
     "It waited until {date}, but nothing came that it could act on, so it ended and told the person who asked. To have it wait longer, tell the agent in the thread.",
   "waits.next.expiredReview":
     "It waited until {date}, but no review came that it could act on, so it ended and told the person who asked. To have it wait longer, tell the agent in the thread.",
+  "waits.next.expiredReply":
+    "It waited until {date}, but no reply came that it could act on, so it ended and told the person who asked. To have it wait longer, tell the agent in the thread.",
   "waits.next.notOpened":
     "The pull request was not opened by {date}, so it stopped waiting and told the person who asked. To have it wait longer, tell the agent in the thread.",
   "waits.next.push_cancelled":
@@ -210,12 +246,20 @@ export const watchedWaitsEn: Record<keyof typeof watchedWaitsKo, string> = {
   "waits.next.done":
     "The agent went on with what came in, and there is nothing more to wait for.",
   "waits.next.place_gone": "It ended because its session was closed.",
+  "waits.next.place_gone.thread":
+    "It ended because the message that asked was deleted or the agent left the channel.",
+  "waits.next.channel_shared":
+    "It ended because the channel is now shared with another organization, and the person who asked was told. Ask again in a channel only your organization uses to set a new one.",
+  "waits.next.repository_gone":
+    "It ended because the agent can no longer read this repository, and the person who asked was told. Check the agent's repository settings, then ask again in the thread to set a new one.",
   "waits.next.asker_gone":
     "It ended because the person who asked can no longer use this agent or session. Someone who can may ask again in the thread to set a new one.",
   "waits.off": "Turn off",
   "waits.off.title": "Stop watching this?",
   "waits.off.body":
     "The agent stops waiting on this pull request. Ask again in the thread to set a new one.",
+  "waits.off.bodyReply":
+    "The agent stops waiting for a reply in this thread. Ask again in the thread to set a new one.",
   "waits.off.done": "Turned off the wait.",
   "waits.off.alreadyEnded": "That wait had already ended.",
   "waits.wentOn.pr": "PR #{number}",
@@ -235,6 +279,7 @@ export const watchedWaitsJa: Record<keyof typeof watchedWaitsKo, string> = {
   "waits.on.pr_checks": "CIが終わったら",
   "waits.on.pr_review": "レビューが付いたら",
   "waits.on.pr_merged": "マージされたら",
+  "waits.on.slack_reply": "スレッドに返信が来たら",
   "waits.unknown": "不明",
   "waits.until": "{date}まで",
   "waits.state.waiting": "待機中",
@@ -244,6 +289,7 @@ export const watchedWaitsJa: Record<keyof typeof watchedWaitsKo, string> = {
   "waits.ended": "終了したもの",
   "waits.held.same_failure": "同じ失敗が3回",
   "waits.held.budget": "月間予算の80%を使用",
+  "waits.held.session_limit": "セッションの上限に到達",
   "waits.held.work_stopped": "セッションが停止中",
   "waits.stuck.connection": "モデル接続の問題",
   "waits.end.done": "作業を完了",
@@ -252,8 +298,14 @@ export const watchedWaitsJa: Record<keyof typeof watchedWaitsKo, string> = {
   "waits.end.cancelled_by_agent": "エージェントが取り下げ",
   "waits.end.push_cancelled": "プッシュできなかった",
   "waits.end.place_gone": "セッションが閉じられた",
+  "waits.end.place_gone.thread": "スレッドで続けられない",
+  "waits.end.channel_shared": "チャンネルが他の組織と共有された",
+  "waits.end.repository_gone": "リポジトリを読めない",
   "waits.end.asker_gone": "依頼した人の権限がなくなった",
   "waits.end.needs_person": "メンバーが書き込むと続ける",
+  "waits.end.restarted": "セッションをやり直した",
+  "waits.next.restarted":
+    "セッションを最初からやり直したため終わりました。そのセッションの「ここで最初からやり直しました」の行から、もう一度待つことができます。",
   "waits.cause.budget": "月間予算が足りず続けられなかった",
   "waits.cause.session_limit": "セッションの上限に達し続けられなかった",
   "waits.cause.unknown_price": "モデルの単価がわからず続けられなかった",
@@ -285,6 +337,7 @@ export const watchedWaitsJa: Record<keyof typeof watchedWaitsKo, string> = {
   "waits.event.review.CHANGES_REQUESTED": "レビュー: 修正依頼（{author}）",
   "waits.event.review.COMMENTED": "レビュー: コメント（{author}）",
   "waits.event.review.other": "レビュー（{author}）",
+  "waits.event.reply": "返信が届いた",
   "waits.event.merged": "マージ済み",
   "waits.event.closed": "マージされずにクローズ",
   "waits.event.pushFailed": "プッシュできなかった（{code}）",
@@ -295,6 +348,7 @@ export const watchedWaitsJa: Record<keyof typeof watchedWaitsKo, string> = {
   "waits.failed.unknown": "原因不明",
   "waits.drop.not_repository_writer": "書き込み権限のない人",
   "waits.drop.not_a_person": "人が書いたものではない",
+  "waits.drop.not_a_member": "メンバーが書いたものではない",
   "waits.drop.already_a_turn": "別のターンが担当済み",
   "waits.drop.target_ended": "待機が先に終了",
   "waits.drop.expired": "期限切れ",
@@ -312,12 +366,16 @@ export const watchedWaitsJa: Record<keyof typeof watchedWaitsKo, string> = {
     "同じ失敗が3回続いたため停止しました。スレッドでエージェントに続きを頼むと再開します。",
   "waits.next.budget":
     "今月の予算の80%を使ったため、エージェントの自発的な作業が停止しています。{date}までに予算が再び使えるようになれば自動で続けます。すぐに続けるには、スレッドでエージェントに伝えてください。",
+  "waits.next.session_limit":
+    "セッションの上限に達したため、続けられずにいます。{date}までにセッションの上限が上がれば自動で続けます。ワークスペースの管理者にセッションの上限を上げてもらってください。",
   "waits.next.work_stopped":
     "セッションが停止しているか人の回答を待っているため、続けられませんでした。{date}までにセッションが再び動けば自動で続けます。",
   "waits.next.expired":
     "{date}まで待ちましたが、作業を続けられる動きがなかったため終了し、依頼した人に知らせました。さらに待たせるには、スレッドでエージェントに伝えてください。",
   "waits.next.expiredReview":
     "{date}まで待ちましたが、作業を続けられるレビューがなかったため終了し、依頼した人に知らせました。さらに待たせるには、スレッドでエージェントに伝えてください。",
+  "waits.next.expiredReply":
+    "{date}まで待ちましたが、作業を続けられる返信がなかったため終了し、依頼した人に知らせました。さらに待たせるには、スレッドでエージェントに伝えてください。",
   "waits.next.notOpened":
     "{date}までにPRが作成されなかったため待つのをやめ、依頼した人に知らせました。さらに待たせるには、スレッドでエージェントに伝えてください。",
   "waits.next.push_cancelled":
@@ -326,12 +384,20 @@ export const watchedWaitsJa: Record<keyof typeof watchedWaitsKo, string> = {
     "届いた内容をもとに作業を続け、ほかに待つものはありません。",
   "waits.next.place_gone":
     "作業を続けるセッションが閉じられたため終了しました。",
+  "waits.next.place_gone.thread":
+    "依頼のメッセージが削除されたか、エージェントがチャンネルから外れたため終了しました。",
+  "waits.next.channel_shared":
+    "チャンネルを他の組織と共有するようになったため終了し、依頼した人に知らせました。自分の組織だけが使うチャンネルでもう一度頼むと、新しく設定できます。",
+  "waits.next.repository_gone":
+    "エージェントがこのリポジトリを読めなくなったため終了し、依頼した人に知らせました。エージェントのリポジトリ設定を確認してからスレッドでもう一度頼むと、新しく設定できます。",
   "waits.next.asker_gone":
     "依頼した人がこのエージェントまたはセッションを使えなくなったため終了しました。使える人がスレッドでもう一度頼むと、新しく設定できます。",
   "waits.off": "オフにする",
   "waits.off.title": "この見守りをやめますか？",
   "waits.off.body":
     "エージェントはこのPRを待たなくなります。スレッドでもう一度頼むと、新しく設定できます。",
+  "waits.off.bodyReply":
+    "エージェントはこのスレッドの返信を待たなくなります。スレッドでもう一度頼むと、新しく設定できます。",
   "waits.off.done": "待機をオフにしました。",
   "waits.off.alreadyEnded": "その待機はすでに終わっていました。",
   "waits.wentOn.pr": "PR #{number}",

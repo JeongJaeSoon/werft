@@ -188,6 +188,12 @@ describe("에이전트 대화 탭의 지켜보는 일", () => {
       "12월 21일까지 예산이 다시 열리면 저절로 이어서 합니다.",
     ],
     [
+      "the session's limit",
+      { state: "held", held_reason: "session_limit" },
+      "멈춤 · 세션 한도에 닿음",
+      "12월 21일까지 세션 한도가 오르면 저절로 이어서 합니다.",
+    ],
+    [
       "turns refused by the budget",
       { state: "held", held_reason: "same_failure", held_cause: "budget" },
       "멈춤 · 월 예산이 모자라 이어 가지 못함",
@@ -507,6 +513,45 @@ describe("에이전트 대화 탭의 지켜보는 일", () => {
         .getByRole("link", { name: "대화 보기" })
         .getAttribute("href"),
     ).toBe(`/sessions/${WATCHED_SESSION_ID}`);
+  });
+
+  test("a wait for a reply names no pull request: not in its row, its details, or the question that turns it off", async () => {
+    const reply = wait({
+      session_id: null,
+      target: {
+        kind: "slack_reply",
+        repository: null,
+        pull_request_number: null,
+        branch: null,
+        url: null,
+      },
+      note: "답을 보고 이어서 하기",
+      events: [
+        event({
+          kind: "slack_reply",
+          state: "dropped",
+          drop_reason: "not_a_person",
+        }),
+      ],
+    });
+    renderAt(
+      TAB,
+      adminRoutes(() => page([reply])),
+    );
+    const { row, details, user } = await opened();
+    expect(row.textContent).toContain("스레드에 답글이 오면");
+    expect(details.textContent).toContain(
+      "Slack답글이 옴넘기지 않음 · 구성원이 쓴 것이 아님",
+    );
+    expect(details.textContent).not.toContain("GitHub");
+    await user.click(within(row).getByRole("button", { name: /끄기/ }));
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog.textContent).toContain(
+      "이 스레드의 답글을 더 기다리지 않습니다",
+    );
+    for (const { textContent } of [row, details, dialog]) {
+      expect(textContent).not.toContain("PR");
+    }
   });
 
   test("a value a later server adds still lists, as unknown", async () => {

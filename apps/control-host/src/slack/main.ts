@@ -43,6 +43,7 @@ import {
   createPostgresSessionControl,
   createPostgresSessionLinkStore,
   createPostgresSessionReader,
+  createPostgresSessionRestartStore,
   createPostgresSessionStops,
   createPostgresSessionUnitOfWork,
   createPostgresSlackAppStore,
@@ -192,6 +193,7 @@ import {
   slackPublishNotices,
 } from "./publish-notices.ts";
 import { slackShadowDayStep } from "./shadow-days.ts";
+import { slackThreadWaitWakes } from "./thread-wait-wakes.ts";
 import { slackWelcomeSweep, slackWelcomeSweepStep } from "./welcome-sweep.ts";
 
 type Environment = Readonly<Record<string, string | undefined>>;
@@ -512,6 +514,7 @@ export function slackSessionHandler(deps: {
           store: createPostgresTurnInterrupts(db, { logger }),
         }),
     }),
+    restarts: createPostgresSessionRestartStore(db),
     agentDetails: agentStore,
     releaseRepositoryRefusal: async (workspaceId, releaseId) => {
       const release = await agentStore.findRelease(workspaceId, releaseId);
@@ -1191,19 +1194,39 @@ export async function main(
       store: createPostgresChannelMemberStore(db),
       logger,
     });
-    // Before the outbox: a follow-up the server let pass leaves its line now.
+    // Before the outbox: a follow-up the server let pass, or a wait that ended,
+    // leaves its line now.
+    const wakeDeps = {
+      db,
+      secretKey,
+      catalog,
+      door: members,
+      sharingOf: slackSharingNow({ db, secretKey, slack: slackApi }),
+      logger,
+      claimMs: 2 * settings.passBudgetMs,
+    };
     await slackFollowUpStep(
       () =>
-        slackFollowUpWakes({
-          db,
-          secretKey,
-          catalog,
-          door: members,
-          sharingOf: slackSharingNow({ db, secretKey, slack: slackApi }),
-          logger,
-          claimMs: 2 * settings.passBudgetMs,
+        slackFollowUpWakes(wakeDeps)({ limit: settings.batchSize, deadline }),
+      logger,
+    );
+    const linkedKinds = wireLinkedSlackKinds({
+      db,
+      apiUrl: slackApiUrlFrom(environment),
+      ...send,
+      appStore: createPostgresSlackAppStore(db, secretKey),
+      secrets: () => createPostgresSecretStore(db, secretKey),
+      logger,
+    });
+    await slackFollowUpStep(
+      () =>
+        slackThreadWaitWakes({
+          ...wakeDeps,
+          repositoriesOf: agentRepositoriesOn(db, catalog),
+          kinds: linkedKinds,
         })({ limit: settings.batchSize, deadline }),
       logger,
+      "thread waits",
     );
     await slackChannelIntroductionStep(
       () =>
@@ -1261,14 +1284,7 @@ export async function main(
     );
     await slackLinkedKindFill({
       accounts: createPostgresLinkedSlackAccountStore(db),
-      kinds: wireLinkedSlackKinds({
-        db,
-        apiUrl: slackApiUrlFrom(environment),
-        ...send,
-        appStore: createPostgresSlackAppStore(db, secretKey),
-        secrets: () => createPostgresSecretStore(db, secretKey),
-        logger,
-      }),
+      kinds: linkedKinds,
       logger,
     });
     // Before the outbox, so a line a changed channel writes goes out now.

@@ -1,8 +1,8 @@
 import { createHash } from "node:crypto";
 import type {
+  ConversationTurnEndReason,
   InboundKind,
   InboundState,
-  SessionId,
   WaitEndReason,
   WaitHeldReason,
   WaitState,
@@ -13,8 +13,9 @@ import { REPEAT_RUN_STOP_TIMES, repeatRunTimes } from "../repeat-run.ts";
 
 /**
  * The moves a wait's state may make, and only these. `waking` goes back to
- * `waiting` when the woken turn arms again, to `held` when that turn is cut
- * off by the budget, and to `ended` when it arms nothing more. A held wait
+ * `waiting` when the woken turn arms again or fails, to `held` when that turn
+ * is stopped, or refused by the budget or the session's limit, and to `ended`
+ * when it did its work and arms nothing more. A held wait
  * is never woken straight: it goes back to `waiting` and is judged again.
  */
 export const WAIT_TRANSITIONS: Readonly<
@@ -126,7 +127,8 @@ export type WaitOutcomeSeen =
   | { kind: "failed"; shape: string }
   // The checks passed: their failures start over, the woken turns' do not.
   | { kind: "passed" }
-  // A woken turn failed, or a budget refused it.
+  // A woken turn failed. One a budget or limit refused did not: it goes on
+  // once that is lifted, and changes no count.
   | { kind: "turn_failed" }
   // A woken turn did its work.
   | { kind: "turn_done" }
@@ -189,6 +191,9 @@ export type WaitPlaceStands =
   | "asker_gone"
   | "needs_person";
 
+/** The refusals that pass once an amount is raised, so no failure of the wait's. */
+export type WaitRefusal = Extract<WaitHeldReason, "budget" | "session_limit">;
+
 export type WaitVerdict =
   | { outcome: "wake" }
   | { outcome: "hold"; reason: WaitHeldReason }
@@ -196,16 +201,17 @@ export type WaitVerdict =
 
 /**
  * What to do with a waiting wait whose thing happened, judged in this order:
- * its end date, its place, the agent's budget for its own work, then the
- * same failure three times (`failureShapes` already holds the one just
- * seen) or `turnsFailed` woken turns that did nothing. Only `wake` queues a
- * turn.
+ * its end date, its place, the agent's budget for its own work, what else
+ * would refuse the turn (`refusedBy`), then the same failure three times
+ * (`failureShapes` already holds the one just seen) or `turnsFailed` woken
+ * turns that did nothing. Only `wake` queues a turn.
  */
 export function wakeVerdict(facts: {
   now: Date;
   expiresAt: Date;
   place: WaitPlaceStands;
   budgetTakesAgentWork: boolean;
+  refusedBy: WaitRefusal | null;
   failureShapes: readonly string[];
   turnsFailed: number;
 }): WaitVerdict {
@@ -220,6 +226,9 @@ export function wakeVerdict(facts: {
     return { outcome: "hold", reason: "work_stopped" };
   }
   if (!facts.budgetTakesAgentWork) return { outcome: "hold", reason: "budget" };
+  if (facts.refusedBy !== null) {
+    return { outcome: "hold", reason: facts.refusedBy };
+  }
   if (
     facts.turnsFailed >= WAIT_SAME_FAILURE_TIMES ||
     repeatRunTimes(facts.failureShapes) >= WAIT_SAME_FAILURE_TIMES
@@ -227,6 +236,35 @@ export function wakeVerdict(facts: {
     return { outcome: "hold", reason: "same_failure" };
   }
   return { outcome: "wake" };
+}
+
+/** How a conversation turn ends when no engine ran it: its queue or a stop ended it. */
+const TURN_NOT_RUN: ReadonlySet<ConversationTurnEndReason> = new Set([
+  "not_taken",
+  "stale",
+  "not_queued",
+  "concurrency",
+  "emergency_stopped",
+  "rollout_lowered",
+]);
+
+/** How long after a turn that was not run its wait is judged again. */
+export const TURN_NOT_RUN_AGAIN_MS = 5 * 60_000;
+
+/**
+ * What became of a conversation turn a wait woke, by its decision and why it
+ * has none: `done`, `not_run`, for the runtime's part, so no failure of the
+ * wait's; `budget`, its call was refused; else `failed`.
+ */
+export function wokenConversationTurn(turn: {
+  decided: boolean;
+  endReason: string | null;
+}): "done" | "not_run" | "budget" | "failed" {
+  if (turn.decided) return "done";
+  if (turn.endReason === "budget") return "budget";
+  return (TURN_NOT_RUN as ReadonlySet<string | null>).has(turn.endReason)
+    ? "not_run"
+    : "failed";
 }
 
 /**
@@ -285,35 +323,6 @@ export function mentionsAskedBy(notice: WaitNotice): boolean {
   return notice === "held" || notice === "ended";
 }
 
-export type CarryOnPlace =
-  | { kind: "thread_session"; sessionId: SessionId }
-  | { kind: "pr_session"; sessionId: SessionId }
-  | { kind: "new_session" };
-
-/**
- * Where a wait armed in a conversation carries on, chosen by the server, not
- * the model: the thread's open session; else the session of this agent that
- * opened the pull request waited on, if the person who asked may give it
- * work, as only that session can push to its branch; else a new session.
- */
-export function carryOnPlace(input: {
-  threadSession: SessionId | null;
-  pullRequestSession: {
-    sessionId: SessionId;
-    sameAgent: boolean;
-    askerMayTask: boolean;
-  } | null;
-}): CarryOnPlace {
-  if (input.threadSession !== null) {
-    return { kind: "thread_session", sessionId: input.threadSession };
-  }
-  const opened = input.pullRequestSession;
-  if (opened?.sameAgent && opened.askerMayTask) {
-    return { kind: "pr_session", sessionId: opened.sessionId };
-  }
-  return { kind: "new_session" };
-}
-
 /**
  * The moves an inbound event's state may make. Only `received` moves; an
  * event that reached its end stays there, and nothing sends it again.
@@ -350,18 +359,18 @@ export type InboundSeen =
     }
   /** The push the wait waits on first did not go through. */
   | { source: "werft_push"; armNumber: number; pushIntentId: string }
-  | { source: "slack"; appId: string; eventId: string };
+  | { source: "slack"; armNumber: number; appId: string; eventId: string };
 
 /**
  * The key that tells an inbound event from the same one seen again, for its
- * source. Read from GitHub, the arming goes into it beside what was seen:
- * checks run again on the same commit after the wait was armed again are a
- * new event, not the old one seen twice. Slack sends an event again with
- * the same id.
+ * source. The arming goes into it beside what was seen: checks run again on
+ * the same commit after the wait was armed again are a new event, not the
+ * old one seen twice, and so is a reply whose woken turn failed.
  */
 export function inboundDedupeKey(event: InboundSeen): string {
   if (event.source === "slack") {
-    return JSON.stringify(["slack", event.appId, event.eventId]);
+    const { armNumber, appId, eventId } = event;
+    return JSON.stringify(["slack", armNumber, appId, eventId]);
   }
   if (event.source === "werft_push") {
     return JSON.stringify(["werft_push", event.armNumber, event.pushIntentId]);

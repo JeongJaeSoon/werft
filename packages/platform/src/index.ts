@@ -201,6 +201,11 @@ export * from "./conversations/conversation-runtime-liveness.ts";
 export * from "./conversations/memory-runtime-token-store.ts";
 export * from "./conversations/follow-up-pass.ts";
 export * from "./conversations/follow-up-place.ts";
+export {
+  FOLLOW_UP_THREAD_QUIET_MS,
+  type FollowUpThreadEvent,
+  followUpHold,
+} from "./conversations/follow-up-rules.ts";
 export * from "./conversations/follow-up-tool.ts";
 export * from "./conversations/follow-up-turns.ts";
 export * from "./conversations/task-proposal-console-start.ts";
@@ -226,8 +231,12 @@ export * from "./routines/routine-stop.ts";
 export * from "./handoffs/handoff-pass.ts";
 export * from "./handoffs/handoff-rules.ts";
 export * from "./handoffs/ports/handoff-store.ts";
+export * from "./waits/conversation-wait-tool.ts";
+export * from "./waits/ports/conversation-wait-store.ts";
+export * from "./waits/ports/session-restart-store.ts";
 export * from "./waits/ports/wait-arm-store.ts";
 export * from "./waits/ports/wait-list-store.ts";
+export * from "./waits/session-restarts.ts";
 export * from "./waits/wait-github-read.ts";
 export * from "./waits/wait-pass.ts";
 export * from "./waits/wait-rules.ts";

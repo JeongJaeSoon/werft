@@ -31,6 +31,12 @@ function fromBot(payload: Record<string, unknown>): boolean {
   return event?.bot_id !== undefined;
 }
 
+/** Who wrote the message, or null for an event that names no one. */
+function authorOf(payload: Record<string, unknown>): string | null {
+  const event = payload.event as { user?: unknown } | undefined;
+  return typeof event?.user === "string" ? event.user : null;
+}
+
 // Every lease judgment below is `now()` in the database, the clock the
 // uninstall's superseded check also reads; no app clock enters it.
 const leaseHeld = (fence: SurfaceInboundFence) =>
@@ -133,6 +139,10 @@ export function createPostgresSlackInboundEventStore(
             event.status === "dropped" || event.payload === null
               ? null
               : fromBot(event.payload),
+          authorUserId:
+            event.status === "dropped" || event.payload === null
+              ? null
+              : authorOf(event.payload),
           stopWord:
             event.status === "dropped" || event.payload === null
               ? null

@@ -42,6 +42,7 @@ const TARGET_LABEL = {
   pr_checks: "waits.on.pr_checks",
   pr_review: "waits.on.pr_review",
   pr_merged: "waits.on.pr_merged",
+  slack_reply: "waits.on.slack_reply",
 } as const satisfies Record<string, MessageKey>;
 
 const STATE_LABEL = {
@@ -54,6 +55,7 @@ const STATE_LABEL = {
 const HELD_LABEL = {
   same_failure: "waits.held.same_failure",
   budget: "waits.held.budget",
+  session_limit: "waits.held.session_limit",
   work_stopped: "waits.held.work_stopped",
 } as const satisfies Record<WaitHeldReason, MessageKey>;
 
@@ -73,8 +75,11 @@ const END_LABEL = {
   cancelled_by_agent: "waits.end.cancelled_by_agent",
   push_cancelled: "waits.end.push_cancelled",
   place_gone: "waits.end.place_gone",
+  channel_shared: "waits.end.channel_shared",
+  repository_gone: "waits.end.repository_gone",
   asker_gone: "waits.end.asker_gone",
   needs_person: "waits.end.needs_person",
+  restarted: "waits.end.restarted",
 } as const satisfies Record<WaitEndReason, MessageKey>;
 
 const RESULT_LABEL = {
@@ -107,12 +112,16 @@ const NEXT_LABEL = {
   waking: "waits.next.waking",
   same_failure: "waits.next.same_failure",
   budget: "waits.next.budget",
+  session_limit: "waits.next.session_limit",
   work_stopped: "waits.next.work_stopped",
   done: "waits.next.done",
   push_cancelled: "waits.next.push_cancelled",
   place_gone: "waits.next.place_gone",
+  channel_shared: "waits.next.channel_shared",
+  repository_gone: "waits.next.repository_gone",
   asker_gone: "waits.next.asker_gone",
   needs_person: "waits.next.needs_person",
+  restarted: "waits.next.restarted",
   refused_budget: "waits.next.refused.budget",
   refused_session_limit: "waits.next.refused.session_limit",
   refused_unknown_price: "waits.next.refused.unknown_price",
@@ -135,11 +144,18 @@ export function dayOf(value: string, locale: Locale): string {
   }).format(new Date(value));
 }
 
-/** A later server's wait may be for something else than a pull request. */
-export const onPullRequest = ({ target }: Wait): boolean =>
-  labelOf(TARGET_LABEL, target.kind) !== null;
+/** Whether it waits for a reply in its thread. */
+export const onReply = ({ target }: Wait): boolean =>
+  target.kind === "slack_reply";
 
-/** "PR #491 · CI가 끝나면", or "PR을 여는 중 · CI가 끝나면" while it has no number. */
+/** A later server's wait may be for something else than either. */
+export const onPullRequest = (wait: Wait): boolean =>
+  !onReply(wait) && labelOf(TARGET_LABEL, wait.target.kind) !== null;
+
+/**
+ * "PR #491 · CI가 끝나면", or "PR을 여는 중 · CI가 끝나면" while it has no
+ * number; "스레드에 답글이 오면" for a reply.
+ */
 export function waitTitle(t: Translate, wait: Wait): string {
   const { state, target } = wait;
   const what = t(labelOf(TARGET_LABEL, target.kind) ?? "waits.unknown");
@@ -234,12 +250,18 @@ export function WaitStatus({ wait }: { readonly wait: Wait }) {
   );
 }
 
+/** Whether it was armed in a thread, with no session, that it cannot go on in. */
+const threadGone = (wait: Wait) =>
+  wait.session_id === null && wait.end_reason === "place_gone";
+
 /** "12월 22일까지" while open; "12월 14일 · 기한이 지남" once ended. */
 export function waitWhen(t: Translate, locale: Locale, wait: Wait): string {
   if (wait.ended_at === null) {
     return t("waits.until", { date: dayOf(wait.expires_at, locale) });
   }
-  const reason = wait.end_reason && labelOf(END_LABEL, wait.end_reason);
+  const reason = threadGone(wait)
+    ? "waits.end.place_gone.thread"
+    : wait.end_reason && labelOf(END_LABEL, wait.end_reason);
   return [dayOf(wait.ended_at, locale), ...(reason ? [t(reason)] : [])].join(
     " · ",
   );
@@ -276,8 +298,15 @@ export function wentOnFrom(
   );
 }
 
-function EventWhat({ event }: { readonly event: WaitEvent }) {
+function EventWhat({
+  wait,
+  event,
+}: {
+  readonly wait: Wait;
+  readonly event: WaitEvent;
+}) {
   const { t } = useI18n();
+  if (onReply(wait)) return t("waits.event.reply");
   if (event.push_failure !== null) {
     return withNodes((vars) => t("waits.event.pushFailed", vars), {
       code: <Code className="wrap-anywhere">{event.push_failure}</Code>,
@@ -309,7 +338,10 @@ function resultOf(t: Translate, wait: Wait, event: WaitEvent): string {
   const reason =
     event.state === "received"
       ? stuckOn(wait)
-      : event.drop_reason && labelOf(DROP_LABEL, event.drop_reason);
+      : event.drop_reason === "not_a_person" && onReply(wait)
+        ? // A bot's post is never recorded: it is a guest's or an outsider's.
+          "waits.drop.not_a_member"
+        : event.drop_reason && labelOf(DROP_LABEL, event.drop_reason);
   // The server names no cause for one that broke on the way.
   const why =
     reason ?? (event.state === "failed" ? "waits.failed.unknown" : null);
@@ -317,6 +349,7 @@ function resultOf(t: Translate, wait: Wait, event: WaitEvent): string {
 }
 
 function expiredKey(wait: Wait): MessageKey {
+  if (onReply(wait)) return "waits.next.expiredReply";
   if (wait.target.pull_request_number === null && onPullRequest(wait))
     return "waits.next.notOpened";
   return wait.target.kind === "pr_review"
@@ -334,7 +367,9 @@ function nextOf(t: Translate, locale: Locale, wait: Wait): string | null {
     ? "waits.next.connection"
     : at === "expired"
       ? expiredKey(wait)
-      : at && labelOf(NEXT_LABEL, at);
+      : threadGone(wait)
+        ? "waits.next.place_gone.thread"
+        : at && labelOf(NEXT_LABEL, at);
   return key && t(key, { date: dayOf(wait.expires_at, locale) });
 }
 
@@ -447,10 +482,14 @@ export function WaitDetails({
                   className="text-subtle-foreground"
                 />
                 <span className="text-subtle-foreground">
-                  {event.push_failure === null ? "GitHub" : "Werft"}
+                  {onReply(wait)
+                    ? "Slack"
+                    : event.push_failure === null
+                      ? "GitHub"
+                      : "Werft"}
                 </span>
                 <span className="min-w-0 wrap-anywhere @max-2xl:basis-full">
-                  <EventWhat event={event} />
+                  <EventWhat wait={wait} event={event} />
                 </span>
                 <span>{resultOf(t, wait, event)}</span>
                 {event.state === "delivered" && wait.session_id ? (

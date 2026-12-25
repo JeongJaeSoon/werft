@@ -199,10 +199,10 @@ import {
 } from "./slack-input-holds.ts";
 import { entry, rowOf } from "./slack-outbox-entry.ts";
 import {
-  introductionCardOf,
+  cardReadsOf,
   pressedCardOf,
   promptCardOf,
-  proposalCardOf,
+  waitOpen,
 } from "./slack-prompt-card.ts";
 import { ms, type Raw, released, SENT_CARD } from "./slack-shared.ts";
 import {
@@ -438,6 +438,7 @@ const requestWaits = (db: Database, alias: Exclude<OutboxAlias, "st">) => {
   WHEN ${row}.kind IN ('task_proposal', 'routine_proposal') THEN ${proposalStateOfTurn(
     sql`${row}.conversation_turn_id`,
   )} IS DISTINCT FROM 'expired'
+  WHEN ${row}.body ->> 'wait_id' IS NOT NULL THEN ${waitOpen(sql`${row}.body ->> 'wait_id'`)}
   ELSE true END
 )`;
 };
@@ -649,8 +650,7 @@ function createPostgresSlackCardSettleStore(
       return Boolean(row?.waits);
     },
 
-    proposal: (claim) => proposalCardOf(db, claim.id),
-    introduction: (claim) => introductionCardOf(db, claim.id),
+    ...cardReadsOf(db),
 
     async beginSend(fence, minLeaseLeftMs) {
       const [row] = await rowsOf<Raw>(

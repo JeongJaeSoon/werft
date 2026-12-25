@@ -87,7 +87,6 @@ import {
   NO_REQUESTER,
   pinnedLimitOf,
   recordCallerLimited,
-  requesterAuthOf,
   sessionCostsSeen,
   sessionReach,
   startReach,
@@ -222,6 +221,7 @@ import {
 import { readSessionTask } from "./task-close.ts";
 import { writeTaskRequest } from "./task-open.ts";
 import { wakeForInput } from "./token-pause.ts";
+import { turnRequesterRecord } from "./turn-requester-record.ts";
 import { slackPlaceOf, summarizeTurn, turnBeside } from "./turn-summary.ts";
 import { finishedTurnTimes } from "./turn-timing.ts";
 import { startingRoutinesOf, usageRecord } from "./usage-record.ts";
@@ -670,15 +670,17 @@ export function createPostgresSessionUnitOfWork(
           sessionId,
           sequence: 1,
           message: input.message,
-          actorId: actor?.userId ?? null,
           channel: input.channel ?? null,
           place: from?.place ?? null,
           traceContext: input.traceContext ?? null,
-          ...usageRecord(usage, requester),
-          requesterAuth:
-            handed === null
-              ? await requesterAuthOf(tx, actor, requester)
-              : passedThrough(handed, handed.byAgentId),
+          ...(await turnRequesterRecord(tx, input, {
+            usage,
+            requester,
+            agentId: limitedAgentId,
+          })),
+          ...(handed && {
+            requesterAuth: passedThrough(handed, handed.byAgentId),
+          }),
           ...callerRecord(callerLimit, input.callerSubject),
           given: withAuthors(
             await participation.startSources(tx, taken),
@@ -697,7 +699,7 @@ export function createPostgresSessionUnitOfWork(
           agentOf: () => agentOfRelease(tx, input.agentReleaseId),
           sequence: 1,
         });
-        if (input.task !== undefined) {
+        if (input.task !== undefined && input.wokenBy === undefined) {
           await writeTaskRequest(tx, {
             sessionId,
             inputId: await participation.taskInput(tx, {
@@ -1084,18 +1086,16 @@ export function createPostgresSessionUnitOfWork(
             : { continues: input.continueTurn }),
           ...(platform === undefined
             ? {
-                actorId: input.principal.actor?.userId ?? null,
                 channel: input.channel ?? null,
                 place: from.origin?.place ?? null,
-                ...usageRecord(usage, requester),
-                requesterAuth:
-                  answer === undefined
-                    ? await requesterAuthOf(
-                        tx,
-                        input.principal.actor,
-                        requester,
-                      )
-                    : passedThrough(answer, session.handedByAgentId),
+                ...(await turnRequesterRecord(tx, input, {
+                  usage,
+                  requester,
+                  agentId: limitedAgentId,
+                })),
+                ...(answer && {
+                  requesterAuth: passedThrough(answer, session.handedByAgentId),
+                }),
                 ...callerRecord(senderLimit, input.callerSubject),
               }
             : {

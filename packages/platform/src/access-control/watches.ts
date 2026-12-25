@@ -76,7 +76,7 @@ function waitItem(wait: WaitListed): WaitItem {
   return {
     id: wait.id,
     agent_id: wait.agentId,
-    session_id: wait.sessionId,
+    session_id: "sessionId" in wait.place ? wait.place.sessionId : null,
     state: wait.state,
     held_reason: wait.heldReason,
     ...(wait.heldCause === null ? {} : { held_cause: wait.heldCause }),
@@ -103,7 +103,8 @@ function waitItem(wait: WaitListed): WaitItem {
       thread_ts: thread.ts,
       url: slackMessageUrl(thread.channelId, thread.ts),
     },
-    note: wait.note,
+    // One a restart ended has its note yet, for whoever arms it again.
+    note: wait.state === "ended" ? null : wait.note,
     events: wait.events.map(eventItem),
   };
 }
@@ -196,16 +197,20 @@ export function createWaitCancel({
       watchReaderOf(caller);
     const workspaceId = caller.ownerId as WorkspaceId;
     const wait = await waits.find(workspaceId, id);
+    if (wait === null) throw NOT_FOUND();
     // A line the list would not show this person is not theirs to end.
-    if (
-      wait === null ||
-      !(await wouldAllow(authorization, caller, "session.read", {
-        kind: "session",
-        id: wait.sessionId,
-      }))
-    ) {
-      throw NOT_FOUND();
-    }
+    const { place } = wait;
+    const seen =
+      "sessionId" in place
+        ? await wouldAllow(authorization, caller, "session.read", {
+            kind: "session",
+            id: place.sessionId,
+          })
+        : await wouldAllow(authorization, caller, "conversation.view", {
+            kind: "conversation",
+            id: place.conversationId,
+          });
+    if (!seen) throw NOT_FOUND();
     const asker =
       wait.askedBy.kind === "user" &&
       wait.askedBy.id.toLowerCase() === person.toLowerCase();

@@ -48,6 +48,7 @@ export const agentFollowUpsKo = {
     "같은 답이 세 번 이어져 사람을 기다립니다",
   "agent.followUps.reason.server_down": "서버가 쉬는 동안 때가 지났습니다",
   "agent.followUps.reason.thread_quiet": "7일 동안 스레드에 새 글이 없습니다",
+  "agent.followUps.reason.restarted": "세션을 새로 시작해 끝났습니다",
   "agent.followUps.cancelOf": "{name} 끄기 ({time}에 건 것)",
   "agent.followUps.cancelBody":
     "에이전트가 이 스레드를 다시 확인하지 않습니다. 스레드에서 다시 부르면 새로 걸 수 있습니다.",
@@ -108,6 +109,7 @@ export const agentFollowUpsEn: Record<keyof typeof agentFollowUpsKo, string> = {
   "agent.followUps.reason.server_down":
     "Its time passed while the server was down",
   "agent.followUps.reason.thread_quiet": "No new post in the thread for 7 days",
+  "agent.followUps.reason.restarted": "Ended when the session started over",
   "agent.followUps.cancelOf": "Turn off {name} (set {time})",
   "agent.followUps.cancelBody":
     "The agent will not check this thread again. Mention it in the thread to set a new one.",
@@ -168,6 +170,8 @@ export const agentFollowUpsJa: Record<keyof typeof agentFollowUpsKo, string> = {
     "サーバーが止まっている間に時刻が過ぎました",
   "agent.followUps.reason.thread_quiet":
     "7 日間スレッドに新しい投稿がありません",
+  "agent.followUps.reason.restarted":
+    "セッションを最初からやり直したため終わりました",
   "agent.followUps.cancelOf": "{name} をオフにする（{time} に設定）",
   "agent.followUps.cancelBody":
     "エージェントはこのスレッドを再確認しなくなります。スレッドで呼べば、また設定できます。",
