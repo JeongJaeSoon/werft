@@ -86,11 +86,28 @@ export const toolListIsWhole = (
   list.toolsIncomplete === null;
 
 /**
+ * The tools whose stored allow the next save of tool words drops, in order:
+ * those a `whole` list no longer holds. The one rule for the save and for
+ * what a person is told before it.
+ */
+export function droppedToolAllows(input: {
+  listed: ReadonlySet<string>;
+  whole: boolean;
+  stored: Readonly<Record<string, string>>;
+}): string[] {
+  if (!input.whole) return [];
+  return Object.entries(input.stored)
+    .filter(([name, word]) => word === "allow" && !input.listed.has(name))
+    .map(([name]) => name)
+    .sort();
+}
+
+/**
  * What a save of tool words makes of the ones stored. A client is shown the
  * words of listed tools only, so `stale` asks of those and of the ones it
- * says it read. Of the stored words for tools not listed, a block stays and,
- * when the list is `whole`, an allow goes (`dropped`): nobody could see it to
- * take it back, and it would open the tool if the server listed it again.
+ * says it read. Of the stored words for tools not listed, a block stays and
+ * the allows of `droppedToolAllows` go: an allow left there would open the
+ * tool if the server listed it again.
  */
 export function savedToolWords(input: {
   listed: ReadonlySet<string>;
@@ -99,22 +116,20 @@ export function savedToolWords(input: {
   expected: Readonly<Record<string, string>>;
   next: Readonly<Record<string, string>>;
 }): { stale: boolean; words: Record<string, string>; dropped: string[] } {
-  const { listed, whole, stored, expected, next } = input;
+  const { listed, stored, expected, next } = input;
   const wordOf = (words: Readonly<Record<string, string>>, name: string) =>
     Object.hasOwn(words, name) ? words[name] : undefined;
-  const unlisted = Object.entries(stored).filter(([name]) => !listed.has(name));
-  const goes = ([, word]: [string, string]) => whole && word === "allow";
+  const dropped = droppedToolAllows(input);
   return {
-    dropped: unlisted
-      .filter(goes)
-      .map(([name]) => name)
-      .sort(),
+    dropped,
     stale: [...listed, ...Object.keys(expected)].some(
       (name) => wordOf(stored, name) !== wordOf(expected, name),
     ),
     words: Object.fromEntries(
       [
-        ...unlisted.filter((entry) => !goes(entry)),
+        ...Object.entries(stored).filter(
+          ([name]) => !listed.has(name) && !dropped.includes(name),
+        ),
         ...Object.entries(next),
       ].sort(([a], [b]) => (a < b ? -1 : 1)),
     ),

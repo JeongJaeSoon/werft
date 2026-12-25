@@ -275,6 +275,14 @@ export const workspaceMcpServerSchema = z
       .strict(),
     tool_default: workspaceMcpToolDefaultSchema,
     tools: z.array(workspaceMcpToolSchema),
+    /**
+     * Absent when a save drops none, and from a release before it, which says
+     * nothing of what its save drops.
+     */
+    tool_allows_dropped: z.array(z.string()).optional().meta({
+      description:
+        "The tools the server no longer lists whose `allow` the next save of its tool rules drops, by name; that save's receipt names them in `dropped_allows`. Absent when there is none.",
+    }),
     /** Tools the server listed that no session can call: a bad or repeated name. */
     tools_skipped: z.number().int().nonnegative(),
     tools_read_at: timestampSchema.nullable(),
