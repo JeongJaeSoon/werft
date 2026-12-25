@@ -59,12 +59,15 @@ describe("migration-order.sh", () => {
    * the merge into the main of when the run started, two commits deep. Main
    * has moved on since.
    */
-  function checkout(branchAdds: Record<string, string>) {
+  function checkout(
+    branchAdds: Record<string, string>,
+    mainAdds: Record<string, string> = {},
+  ) {
     const origin = directory();
     const add = (files: Record<string, string>) => {
-      for (const [name, sql] of Object.entries(files)) {
+      for (const [name, text] of Object.entries(files)) {
         mkdirSync(join(origin, folder), { recursive: true });
-        writeFileSync(join(origin, folder, name), sql);
+        writeFileSync(join(origin, folder, name), text);
       }
       git(origin, "add", ".");
       git(origin, "commit", "-q", "--allow-empty", "-m", "change");
@@ -80,7 +83,7 @@ describe("migration-order.sh", () => {
     git(origin, "merge", "-q", "--no-ff", "-m", "merge", "pull");
     git(origin, "branch", "merge");
     git(origin, "switch", "-q", "main");
-    const main = add({ "0003_after.sql": "after the run" });
+    const main = add({ "0003_after.sql": "after the run", ...mainAdds });
     const work = directory();
     git(
       work,
@@ -110,11 +113,20 @@ describe("migration-order.sh", () => {
     };
   }
 
-  test("takes main's migrations of now and the pull request's of its head", () => {
-    const { origin, work, main, head } = checkout({ "2_pull.sql": "pull" });
+  test("merges the pull request's head into the main of now, every file of it", () => {
+    const schema = "../schema.ts";
+    const other = "../other.ts";
+    const { origin, work, main, head } = checkout(
+      { "2_pull.sql": "pull", [schema]: "the pull request's" },
+      { [other]: "main's" },
+    );
     const { exitCode, output, env } = take(work);
 
     expect(exitCode).toBe(0);
+    expect(readFileSync(join(work, folder, schema), "utf8")).toBe(
+      "the pull request's",
+    );
+    expect(readFileSync(join(work, folder, other), "utf8")).toBe("main's");
     const files = [...new Bun.Glob("*.sql").scanSync(join(work, folder))];
     expect(
       Object.fromEntries(
@@ -140,6 +152,14 @@ describe("migration-order.sh", () => {
   test("has nothing to test for a pull request without a migration", () => {
     const { work } = checkout({});
     expect(take(work)).toEqual({ exitCode: 0, output: "", env: "" });
+  });
+
+  test("fails where main has come to conflict with the pull request", () => {
+    const { work } = checkout(
+      { "2_pull.sql": "pull", "../schema.ts": "the pull request's" },
+      { "../schema.ts": "main's" },
+    );
+    expect(take(work).exitCode).toBe(1);
   });
 
   test("fails on a checkout that is not the two sides merged", () => {
@@ -360,6 +380,15 @@ describe("the workflows", () => {
     expect(job?.permissions).toBeUndefined();
     expect(job?.outputs?.main).toBe("${{ steps.sides.outputs.main }}");
     expect(ci.jobs.check?.needs).toContain("migration-order");
+  });
+
+  test("the job tests both orders, a release's rows and the merged schema.ts", () => {
+    const tests = ci.jobs["migration-order"]?.steps.at(-1)?.run?.split(" ");
+    expect(tests?.filter((word) => word.endsWith(".test.ts"))).toEqual([
+      "packages/db/src/migration-order.integration.test.ts",
+      "packages/db/src/migrations-on-release-data.integration.test.ts",
+      "packages/db/src/schema-drift.integration.test.ts",
+    ]);
   });
 
   test("the one that may start jobs runs on main and runs no pull request's code", () => {
