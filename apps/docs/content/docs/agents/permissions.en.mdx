@@ -256,7 +256,7 @@ Workspace MCP servers, built-in `werft` and `github` servers, and skills load on
 
 ### Per-tool allow and block
 
-1. A workspace admin opens the server by its name and, under **Tool access**, sets the default for unset tools (new servers default to read allowed, write blocked; no block-all default) and each tool's override (follow default, allow, block), then clicks **Save tool access**. Members view read-only.
+1. A workspace admin opens the server by its name and, under **Tool access**, sets the default for unset tools (new servers default to read allowed, write blocked; no block-all default) and each tool's override (follow default, allow, block), then clicks **Save tool access**. Only admins see this screen.
 2. An agent administrator can block additional workspace-allowed tools on the agent's **Connections** tab (cannot allow tools blocked by the workspace).
 
 Blocked tools fail from the next call even in running sessions; allowed tools apply to sessions already started from their next turn. Read allowance trusts the server's reported `readOnlyHint`, so block tools individually or turn off untrusted servers. If any tool has a non-boolean `readOnlyHint`, `destructiveHint`, `idempotentHint`, or `openWorldHint`, sessions cannot read that server's tool list and use none of its tools; **Tool access** (after **Read tools again** if needed) names the offending tool.

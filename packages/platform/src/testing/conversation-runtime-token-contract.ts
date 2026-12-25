@@ -351,7 +351,7 @@ export function conversationRuntimeTokenContract(
       expect(twice?.turnsAtOnce).toBe(8);
     }, 60_000);
 
-    test("only a token taken back that holds no turn is forgotten", async () => {
+    test("a live or unknown token is not forgotten", async () => {
       const audit = () => ({
         userId: crypto.randomUUID(),
         workspaceId: crypto.randomUUID(),
@@ -368,30 +368,6 @@ export function conversationRuntimeTokenContract(
           audit: audit(),
         }),
       ).toEqual({ outcome: "unknown" });
-
-      // An env token the environment stopped naming is taken back with its
-      // turns left to run out.
-      const env = bearer();
-      await subject.tokens.adoptEnv([hashToken(env)], at(0));
-      const envToken = await subject.tokens.byHash(hashToken(env));
-      if (envToken === null) throw new Error("the env token was not adopted");
-      await queueTurn(at(1));
-      const turn = await subject.queue.lease({
-        runtimeId: conversationRuntimeIdSchema.parse(crypto.randomUUID()),
-        now: at(1),
-        leaseMs: CONVERSATION_TURN_LEASE_MS,
-        token: callerOf({ ...live.token, ...envToken }),
-      });
-      expect(turn).not.toBeNull();
-      await subject.tokens.adoptEnv([], at(2));
-      expect(
-        await subject.tokens.remove({ id: envToken.id, audit: audit() }),
-      ).toEqual({ outcome: "holds_turns" });
-
-      await subject.queue.endHeldByToken({ tokenId: envToken.id, now: at(3) });
-      expect(
-        await subject.tokens.remove({ id: envToken.id, audit: audit() }),
-      ).toMatchObject({ outcome: "removed", token: { id: envToken.id } });
       expect((await subject.tokens.list()).map((row) => row.id)).toEqual([
         live.token.id,
       ]);

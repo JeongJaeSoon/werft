@@ -99,6 +99,8 @@ Each agent has a `docker_policy` with two values, `repository` and `blocked`. Th
 <a id="단일-서버-설치의-한계" />
 ### Limit of a single-server install
 
+The Werft server containers of Compose (`api`, `scheduler`, `reconciler`, `slack`, and the one-off `migrate` and `maintenance`) run under the same limits as the Pods of the Kubernetes chart: a read-only root file system, every capability dropped and no way to gain a privilege. The only place they can write is a memory `/tmp` of a fixed size.
+
 On a single-server install started with Compose, the scheduler runs as root and mounts the host's Docker socket. A process that holds the Docker socket is root on the daemon host, so a compromised scheduler means host root. The socket's group id differs per daemon, so running the scheduler as an ordinary user would not narrow this boundary. Worker containers have no Docker socket, so a compromised worker cannot reach the host this way. That a single host offers no stronger isolation boundary than this is the limit of a single-server install. An install that needs stronger isolation, such as one shared by several organizations or one whose host runs other work, should use the Kubernetes backend.
 
 <a id="docker-네트워크와-credential-경계" />

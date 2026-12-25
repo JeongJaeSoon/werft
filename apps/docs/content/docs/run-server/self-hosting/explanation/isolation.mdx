@@ -90,6 +90,8 @@ worker가 세션을 맡을 때마다 그 worker가 어떻게 떴는지 한 줄�
 
 ### 단일 서버 설치의 한계
 
+Compose의 Werft 서버 컨테이너(`api`, `scheduler`, `reconciler`, `slack`과 일회용 `migrate`, `maintenance`)는 Kubernetes chart의 Pod와 같은 제한으로 돈다. 루트 파일 시스템은 읽기 전용이고, capability를 모두 버리며, 권한을 새로 얻을 수 없다. 쓸 수 있는 곳은 크기가 정해진 메모리 `/tmp`뿐이다.
+
 Compose로 띄운 단일 서버 설치에서 scheduler는 root로 돌며 호스트의 Docker socket을 마운트한다. Docker socket을 쥔 프로세스는 daemon 호스트의 root와 같으므로, scheduler가 뚫리면 호스트 root를 내주는 것과 같다. socket의 그룹 id는 daemon마다 달라 scheduler를 일반 사용자로 낮춰도 이 경계는 좁혀지지 않는다. worker 컨테이너에는 Docker socket이 없어서, worker가 뚫려도 이 길로는 호스트에 닿지 못한다. 호스트 단독으로는 격리 경계가 이 정도뿐이라는 점이 단일 서버 설치의 한계다. 여러 조직이 같이 쓰거나 호스트에서 다른 일이 함께 도는 등 더 강한 격리가 필요한 설치는 Kubernetes backend를 쓴다.
 
 ## Docker 네트워크와 credential 경계
