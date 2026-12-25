@@ -16,7 +16,7 @@ const { apiUrl } = e2eEnv({ needsMessages: false });
 const project = process.env.E2E_COMPOSE_PROJECT ?? "";
 const slackUrl = process.env.E2E_SLACK_URL ?? "";
 const envFile = process.env.TEST_OPS_ENV_FILE ?? "";
-const TAG = "RT";
+const TAG = "rt";
 
 type Posted = {
   method: string;
