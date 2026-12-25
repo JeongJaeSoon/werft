@@ -94,8 +94,6 @@ const ADDED_COLUMNS: Record<string, string[]> = {
     "github_policy_start",
     // 0242
     "mcp_start",
-    // 0249
-    "env_start",
     // 0262
     "engine_settings_start",
     // 0267

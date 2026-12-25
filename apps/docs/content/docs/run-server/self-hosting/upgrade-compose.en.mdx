@@ -135,6 +135,18 @@ For releases up through `v0.6.13`, follow the corresponding version sections in 
 <a id="비공개-채널의-옛-세션을-옮기는-릴리스" />
 <a id="the-release-that-moves-old-private-channel-sessions" />
 
+<a id="v0619-다음-판으로-올릴-때" />
+### Upgrading past `v0.6.19`
+
+<a id="사용자-변수의-표와-열을-지우는-릴리스" />
+#### The release that drops the user variable tables and column
+
+The migration `drop_user_variable_structure` drops the two empty tables of the retired user variables and the column that kept variable names and version numbers on sessions. It also deletes the daily tool call totals that were added up per API key. No screen or API has read those rows since `v0.6.16`, and the overall and per-person totals stay. This cannot be undone. Audit records and conversations are not deleted.
+
+- **From `v0.6.17` or earlier, upgrade to `v0.6.18` or `v0.6.19` first.** Releases through `v0.6.17` read the dropped column with every session. If you upgrade directly, servers of the earlier release cannot read sessions from the end of the migration until they are replaced.
+- You can roll back to `v0.6.18` or `v0.6.19`. **Do not roll back to `v0.6.17` or earlier.** To return to one of those, restore the database from the backup taken before the upgrade.
+- It locks `sessions`, `agents` and `workspaces` for a moment. If it does not get a lock within 30 seconds, migrate fails. Run it again and it drops what is left.
+
 <a id="v0618-다음-판으로-올릴-때" />
 ### Upgrading past `v0.6.18`
 
@@ -346,7 +358,7 @@ From this release nothing reads `EGRESS_ALLOWLIST` or `EGRESS_PRIVATE_ALLOWLIST`
 
 This release's migration deletes the rows of the registered user variables and their grants. It cannot be undone, and the values cannot be read after the upgrade. Copy any value you have not saved elsewhere before you upgrade. Copies inside a database backup are not deleted by this release, so let them age out with your backup retention if you do not want them. The APIs under `/v1/workspace/variables` and `/v1/agents/{id}/variables` are gone too and return 404.
 
-The variable values copied into older sessions are deleted by the migration of the release after `v0.6.17`, from open and closed sessions alike, also when you skip the releases before it. Variable names and version numbers stay. It cannot be undone, and from that release the upgrade check (`upgrade-check`) no longer says how many variables are left.
+The variable values copied into older sessions are deleted by the migration of the release after `v0.6.17`, from open and closed sessions alike, also when you skip the releases before it. Variable names and version numbers stay until [the release after `v0.6.19`](#사용자-변수의-표와-열을-지우는-릴리스) deletes them. It cannot be undone, and from that release the upgrade check (`upgrade-check`) no longer says how many variables are left.
 
 <a id="litellm-단가-스냅샷을-지우는-릴리스" />
 #### The release that removes the LiteLLM price snapshot
