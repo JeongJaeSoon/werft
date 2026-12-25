@@ -287,6 +287,7 @@ export {
   recordProviderThrottle,
 } from "./limits/provider-throttles.ts";
 export * from "./memory/access-settings.ts";
+export * from "./memory/deletion-replay.ts";
 export * from "./memory/memory-store.ts";
 export * from "./memory/refusal-list.ts";
 export * from "./migration-head.ts";
@@ -919,6 +920,7 @@ export * from "./surface/routine-run-notices.ts";
 export * from "./surface/session-links.ts";
 export { readByMembersOnly } from "./surface/session-slack-place.ts";
 export * from "./surface/shadow-day-results.ts";
+export * from "./surface/slack-app-approvals.ts";
 export * from "./surface/slack-app-close.ts";
 export * from "./surface/slack-apps.ts";
 export * from "./surface/slack-channel-members.ts";

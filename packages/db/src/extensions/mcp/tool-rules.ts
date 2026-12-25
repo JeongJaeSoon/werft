@@ -1,8 +1,14 @@
-import type { WorkspaceMcpToolRules } from "@werft-ai/platform";
+import {
+  savedToolWords,
+  toolListIsWhole,
+  type WorkspaceMcpServerStore,
+  type WorkspaceMcpToolRules,
+} from "@werft-ai/platform";
 import { and, eq, inArray } from "drizzle-orm";
 import type { Database } from "../../queries.ts";
 import {
   agentWorkspaceMcpServerTools,
+  type workspaceMcpConnections,
   type workspaceMcpServers,
 } from "../../schema.ts";
 
@@ -33,6 +39,61 @@ export function toolRulesOf(row: RuleColumns): WorkspaceMcpToolRules {
     toolDefault: row.toolDefault,
     readOnly: toolsReadOnlyOf(row),
     choices: row.toolChoices,
+  };
+}
+
+/**
+ * What a save of the server's tool rules comes to: the words it keeps, and
+ * its receipt's `result`, null when it changes nothing. `dropped_allows`
+ * names the tools whose allow went because the server lists them no more.
+ */
+export function toolRulesSave(
+  server: typeof workspaceMcpServers.$inferSelect,
+  connection: typeof workspaceMcpConnections.$inferSelect,
+  input: Pick<
+    Parameters<WorkspaceMcpServerStore["setToolRules"]>[0],
+    "toolDefault" | "choices" | "expected"
+  >,
+) {
+  const listed = new Set(server.tools.map((tool) => tool.name));
+  const { stale, words, dropped } = savedToolWords({
+    listed,
+    whole: toolListIsWhole(server, connection),
+    stored: server.toolChoices,
+    expected: input.expected.choices,
+    next: input.choices,
+  });
+  if (stale || server.toolDefault !== input.expected.toolDefault) {
+    return { outcome: "stale" as const };
+  }
+  const unknown = Object.keys(input.choices)
+    .sort()
+    .find((name) => !listed.has(name));
+  if (unknown !== undefined) {
+    return { outcome: "tool_unknown" as const, tool: unknown };
+  }
+  const after = { tool_default: input.toolDefault, tool_choices: words };
+  const before = {
+    tool_default: server.toolDefault,
+    tool_choices: Object.fromEntries(
+      Object.keys(server.toolChoices)
+        .sort()
+        .map((name) => [name, server.toolChoices[name]]),
+    ),
+  };
+  return {
+    outcome: "saved" as const,
+    words,
+    result:
+      JSON.stringify(before) === JSON.stringify(after)
+        ? null
+        : {
+            server_id: server.id,
+            name: server.name,
+            before,
+            after,
+            ...(dropped.length > 0 && { dropped_allows: dropped }),
+          },
   };
 }
 

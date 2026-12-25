@@ -26,6 +26,7 @@ export { expireOverdueTerminations } from "./control-unit-of-work.ts";
 export {
   type CutTurnRequesterParticipation,
   requesterStands,
+  submitterStands,
 } from "./cut-turn-retry.ts";
 export {
   type DepartedTurnsSurface,
@@ -136,6 +137,7 @@ export {
   emptyJoinedSlackTurns,
   leaveToPurge,
   purgeSessionAgain,
+  recordSessionPurge,
 } from "./purge-again.ts";
 export { pushStopped, sessionPushStopped } from "./push-stop.ts";
 export {
@@ -158,6 +160,7 @@ export {
   insertSystemReceiptsFrom,
   insertUnlinkedReceipt,
   principalReceipt,
+  receiptExists,
   requestIdOf,
   systemReceipt,
   unlinkedReceipt,

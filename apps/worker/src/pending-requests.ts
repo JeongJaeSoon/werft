@@ -28,6 +28,7 @@ import {
   type WorkerGatewayClient,
   WorkerGatewayRequestError,
 } from "@werft-ai/runtime-core";
+import { WIRE_VALUES } from "@werft-ai/system";
 
 import { WORKER_CAPABILITIES } from "./capabilities.ts";
 import { messageOf } from "./message-of.ts";
@@ -243,7 +244,7 @@ export class PendingRequestRegistry {
       });
       return;
     }
-    const requestId = `req_${randomUUID()}`;
+    const requestId = `${WIRE_VALUES.approvalRequestId.prefix}${randomUUID()}`;
     this.bind(request.localId, requestId);
     this.pending.set(requestId, {
       kind: request.kind,

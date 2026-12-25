@@ -70,11 +70,9 @@ import {
   isNull,
   max,
   not,
-  or,
   sql,
 } from "drizzle-orm";
 import {
-  agentNamedInSession,
   agentsNamedInSessions,
   inputRefusal,
   keyReaches,
@@ -103,7 +101,6 @@ import { workerRuntimeView } from "../checkpoints/index.ts";
 import {
   findIdempotent,
   type IdempotencyScope,
-  isUuid,
   lockIdempotencyScope,
   parseTurnSequence,
 } from "../control-shared.ts";
@@ -153,6 +150,7 @@ import {
   lineOfPageTurn,
   pageTurnRowId,
 } from "./event-page.ts";
+import { hiddenAgentRefsOn } from "./hidden-agent-refs.ts";
 import { acceptanceTransaction, admitInput } from "./input-limits.ts";
 import {
   type InputFrom,
@@ -1881,59 +1879,7 @@ export function createPostgresSessionReader(
       return row ? receiptReadFromRow(row) : null;
     },
 
-    async hiddenAgentRefs(ownerId, viewer, refs) {
-      const agentIds = new Set<string>();
-      const releaseIds = new Set<string>();
-      if (!isUuid(ownerId)) return { agentIds, releaseIds };
-      const unusable = not(agentNamedInSession(db, ownerId, viewer, agents.id));
-      const named = refs.agentIds.filter(isUuid).map((id) => id.toLowerCase());
-      if (named.length > 0) {
-        for (const row of await db
-          .select({ id: agents.id })
-          .from(agents)
-          .where(
-            and(
-              eq(agents.workspaceId, ownerId),
-              inArray(agents.id, named),
-              unusable,
-            ),
-          )) {
-          agentIds.add(row.id);
-        }
-      }
-      const releaseWhere = [
-        refs.releaseIds.length > 0
-          ? inArray(agentReleases.id, [...refs.releaseIds])
-          : undefined,
-        refs.sessionId !== null && isUuid(refs.sessionId)
-          ? inArray(
-              agentReleases.id,
-              db
-                .select({ id: sessions.agentReleaseId })
-                .from(sessions)
-                .where(
-                  and(
-                    eq(sessions.id, refs.sessionId),
-                    eq(sessions.ownerId, ownerId),
-                  ),
-                ),
-            )
-          : undefined,
-      ].filter((clause) => clause !== undefined);
-      if (releaseWhere.length > 0) {
-        for (const row of await db
-          .select({ id: agentReleases.id, agentId: agentReleases.agentId })
-          .from(agentReleases)
-          .innerJoin(agents, eq(agents.id, agentReleases.agentId))
-          .where(
-            and(eq(agents.workspaceId, ownerId), or(...releaseWhere), unusable),
-          )) {
-          releaseIds.add(row.id);
-          agentIds.add(row.agentId);
-        }
-      }
-      return { agentIds, releaseIds };
-    },
+    hiddenAgentRefs: hiddenAgentRefsOn(db),
 
     async readEvents(
       ownerId: string,

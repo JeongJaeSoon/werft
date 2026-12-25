@@ -1,15 +1,25 @@
 import {
   useInfiniteQuery,
   useMutation,
+  useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
+import { useLocation, useNavigate } from "@tanstack/react-router";
 import { type ApiError, unwrap } from "@werft-ai/client";
 import type { MemberView } from "@werft-ai/contracts";
 import { useWerft } from "@werft-ai/react";
 import {
+  Button,
   Combobox,
   DangerZone,
   DangerZoneRow,
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
   Field,
   FieldDescription,
   FieldError,
@@ -17,17 +27,26 @@ import {
   Input,
   RowAction,
   SettingRow,
+  Text,
   Link as TextLink,
 } from "@werft-ai/ui";
-import { type RefObject, useId, useRef, useState } from "react";
-import { memberPagesQuery, queryKeys } from "../api/queries.ts";
+import {
+  type RefObject,
+  useCallback,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+} from "react";
+import { memberPagesQuery, queryKeys, scopedKey } from "../api/queries.ts";
 import { refusalText, useMe, useRole } from "../auth/guard.tsx";
 import { ReasonDialog } from "../components/reason-dialog.tsx";
 import { SEARCH_MAX, SEARCH_SETTLE_MS } from "../components/search-term.ts";
 import { useNotify } from "../components/toast.tsx";
 import { docsSiteUrl } from "../docs-site.ts";
-import { useI18n } from "../i18n/i18n.tsx";
+import { errorKey, useI18n } from "../i18n/i18n.tsx";
 import { sectionTarget } from "./integration-sections.tsx";
+import { UNPROVEN } from "./owner-transfer.ts";
 import { FormDialog } from "./settings-entries.tsx";
 
 /** What an admin can do to the whole workspace at once. */
@@ -43,7 +62,81 @@ export function WorkspaceDanger() {
     >
       <EmergencyStopRow landing={zone} />
       {owner ? <TransferRow landing={zone} /> : null}
+      <TransferReturn landing={zone} />
     </DangerZone>
+  );
+}
+
+/** Says what signing in again to hand the role on came to, once back. */
+function TransferReturn({
+  landing,
+}: {
+  readonly landing: RefObject<HTMLElement | null>;
+}) {
+  const { t, locale } = useI18n();
+  const notify = useNotify();
+  const navigate = useNavigate();
+  const came = useLocation({
+    select: (location) => location.state.ownerTransfer,
+  });
+  const refused = came?.refused;
+  const name = useMe()?.workspace_primary_owner?.display_name;
+  // Said once: Back or a reload does not bring it over newer news.
+  const forget = useCallback(
+    () =>
+      navigate({
+        to: ".",
+        replace: true,
+        resetScroll: false,
+        state: ({ ownerTransfer: _, ...rest }) => rest,
+      }),
+    [navigate],
+  );
+  useEffect(() => {
+    if (!came || refused || !name) return;
+    notify(t("workspace.transfer.done", { name }));
+    void forget();
+  }, [came, refused, name, notify, t, forget]);
+  return (
+    <Dialog
+      open={refused !== undefined}
+      onOpenChange={(open) => {
+        if (!open) void forget();
+      }}
+    >
+      {refused ? (
+        <DialogContent
+          onCloseAutoFocus={(event) => {
+            event.preventDefault();
+            landing.current?.focus();
+          }}
+        >
+          <DialogHeader>
+            <DialogTitle>{t("workspace.transfer.refusedTitle")}</DialogTitle>
+            <DialogDescription>{t(refused)}</DialogDescription>
+          </DialogHeader>
+          {refused === UNPROVEN ? (
+            <Text>
+              <TextLink
+                underline="always"
+                href={`${docsSiteUrl(locale)}run-server/self-hosting/recover/`}
+                target="_blank"
+                newTabLabel={t("shell.docsNewTab")}
+              >
+                {t("workspace.transfer.docs")}
+              </TextLink>
+            </Text>
+          ) : null}
+          <DialogFooter>
+            <DialogClose asChild>
+              <Button type="button" variant="outline">
+                {t("common.close")}
+              </Button>
+            </DialogClose>
+          </DialogFooter>
+        </DialogContent>
+      ) : null}
+    </Dialog>
   );
 }
 
@@ -149,7 +242,16 @@ function TransferRow({
   const [to, setTo] = useState<MemberView | null>(null);
   const [typed, setTyped] = useState("");
   const secret = useRef<HTMLInputElement>(null);
-
+  // The person shows it is them with a password; without one the role moves on
+  // the server.
+  const methods = useQuery({
+    queryKey: scopedKey(client, "my-login-methods"),
+    queryFn: () => unwrap(client.GET("/v1/auth/me/login-methods")),
+    staleTime: 0,
+  });
+  const hasPassword = methods.data?.methods.some(
+    (method) => method.kind === "password",
+  );
   const transfer = useMutation<unknown, ApiError, string>({
     // The variables hold the password; keep it nowhere once the attempt ends.
     gcTime: 0,
@@ -177,14 +279,41 @@ function TransferRow({
       return t("workspace.transfer.notEligible");
     return refusalText(t, error, "workspace.manage", role);
   };
+  const error = transfer.error
+    ? refusal(transfer.error)
+    : methods.error
+      ? t(errorKey((methods.error as ApiError).code))
+      : null;
 
+  if (hasPassword === false) {
+    return (
+      <SettingRow
+        title={t("workspace.transfer.row")}
+        description={
+          <>
+            {t("workspace.transfer.onServer")}{" "}
+            <TextLink
+              underline="always"
+              href={`${docsSiteUrl(locale)}run-server/self-hosting/recover/`}
+              target="_blank"
+              newTabLabel={t("shell.docsNewTab")}
+            >
+              {t("workspace.transfer.docs")}
+            </TextLink>
+          </>
+        }
+      />
+    );
+  }
   return (
     <>
       <DangerZoneRow
         title={t("workspace.transfer.row")}
         description={t("workspace.transfer.rowHint")}
         actionLabel={t("workspace.transfer.action")}
+        disabled={methods.isPending}
         onAction={() => {
+          void methods.refetch();
           transfer.reset();
           setTo(null);
           setTyped("");
@@ -204,10 +333,11 @@ function TransferRow({
             {t("workspace.transfer.undo")}
           </>
         }
-        error={transfer.error ? refusal(transfer.error) : null}
+        error={error}
         submitLabel={t("workspace.transfer.action")}
         pendingLabel={t("workspace.transfer.pending")}
-        blocked={to === null || typed !== to.display_name}
+        destructive
+        blocked={!hasPassword || to === null || typed !== to.display_name}
         onSubmit={(form) =>
           transfer.mutate(String(form.get("current_password")))
         }
@@ -219,27 +349,18 @@ function TransferRow({
             setTyped("");
           }}
         />
-        <Field>
-          <FieldLabel>{t("workspace.transfer.password")}</FieldLabel>
-          <Input
-            ref={secret}
-            name="current_password"
-            type="password"
-            autoComplete="current-password"
-            required
-          />
-          <FieldDescription>
-            {t("workspace.transfer.noPassword")}{" "}
-            <TextLink
-              underline="always"
-              href={`${docsSiteUrl(locale)}run-server/self-hosting/recover/`}
-              target="_blank"
-              newTabLabel={t("shell.docsNewTab")}
-            >
-              {t("workspace.transfer.docs")}
-            </TextLink>
-          </FieldDescription>
-        </Field>
+        {hasPassword ? (
+          <Field>
+            <FieldLabel>{t("workspace.transfer.password")}</FieldLabel>
+            <Input
+              ref={secret}
+              name="current_password"
+              type="password"
+              autoComplete="current-password"
+              required
+            />
+          </Field>
+        ) : null}
         <Field>
           <FieldLabel>{t("workspace.transfer.type")}</FieldLabel>
           <Input

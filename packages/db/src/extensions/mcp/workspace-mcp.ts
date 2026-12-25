@@ -33,6 +33,7 @@ import { writeSystemReceipt } from "../../sessions/index.ts";
 import { deletedBy, notDeleted } from "../../soft-delete.ts";
 import { writeSucceededReceipt } from "../../succeeded-receipt.ts";
 import { mcpAddressInReceipt } from "./receipt-addresses.ts";
+import { toolRulesSave } from "./tool-rules.ts";
 import { agentsUsingWorkspaceMcp } from "./workspace-mcp-agents.ts";
 import {
   acceptedOf,
@@ -1272,40 +1273,20 @@ export function createPostgresWorkspaceMcpStore(
         }
         const server = await heldServer(tx, ws, input.serverId);
         if (server === null) return { outcome: "not_found" as const };
-        const listed = new Set(server.tools.map((tool) => tool.name));
-        const names = Object.keys(input.choices).sort();
-        const unknown = names.find((name) => !listed.has(name));
-        if (unknown !== undefined) {
-          return { outcome: "tool_unknown" as const, tool: unknown };
-        }
-        const after = {
-          tool_default: input.toolDefault,
-          tool_choices: Object.fromEntries(
-            names.map((name) => [name, input.choices[name] ?? "block"]),
-          ),
-        };
-        const before = {
-          tool_default: server.toolDefault,
-          tool_choices: Object.fromEntries(
-            Object.keys(server.toolChoices)
-              .sort()
-              .map((name) => [name, server.toolChoices[name]]),
-          ),
-        };
+        const connection = await heldConnection(tx, server.id);
+        const save = toolRulesSave(server, connection, input);
+        if (save.outcome !== "saved") return save;
         let receiptId: string | null = null;
-        if (JSON.stringify(before) !== JSON.stringify(after)) {
+        if (save.result !== null) {
           await tx
             .update(workspaceMcpServers)
-            .set({
-              toolDefault: after.tool_default,
-              toolChoices: after.tool_choices,
-            })
+            .set({ toolDefault: input.toolDefault, toolChoices: save.words })
             .where(eq(workspaceMcpServers.id, server.id));
           receiptId = await writeSucceededReceipt(tx, input.principal, {
             operation: "set_workspace_mcp_tools",
             resource: { kind: "workspace", id: ws },
             workspaceId: ws,
-            result: { server_id: server.id, name: server.name, before, after },
+            result: save.result,
           });
         }
         const record = await readRecord(tx, ws, server.id, SUBJECT);
@@ -1358,6 +1339,15 @@ export function createPostgresWorkspaceMcpStore(
         const before = acceptedOf(server).sort();
         const after = [...new Set(input.accepted ?? before)].sort();
         const layersBefore = layersOf(server);
+        const { expectedAccepted = before, expectedLayers = layersBefore } =
+          input;
+        if (
+          [...expectedAccepted].sort().join() !== before.join() ||
+          inLayerOrder(expectedLayers).join() !==
+            inLayerOrder(layersBefore).join()
+        ) {
+          return { outcome: "stale" as const };
+        }
         const layers = inLayerOrder(input.layers ?? layersBefore);
         const [stays] = after;
         if (before.length === 0 || stays === undefined) {

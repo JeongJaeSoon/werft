@@ -343,6 +343,11 @@ export const PUSH_REFUSAL_VALUES = [
   // An added line holds the address of the installation's own package
   // registry route (a lockfile the session rewrote); `files` names them.
   "internal_registry_address",
+  // A commit to be pushed holds a secret or a file sessions may not read;
+  // `files` says where, never the value.
+  "secret_found",
+  // The commits to be pushed could not be checked for secrets.
+  "secret_check_unfinished",
 ] as const;
 export const pushRefusalSchema = z.enum(PUSH_REFUSAL_VALUES);
 
@@ -385,8 +390,8 @@ export const attributionMismatchSchema = z.object({
 });
 /** A refusal lists at most this many; the first are the oldest. */
 export const MAX_ATTRIBUTION_MISMATCHES = 20;
-/** The most files an `internal_registry_address` refusal names. */
-export const MAX_INTERNAL_ADDRESS_FILES = 20;
+/** The most places a refusal names in `files`. */
+export const MAX_PUSH_REFUSAL_FILES = 20;
 
 /**
  * `result` of a `request_push`, `resolve_push` or `push` receipt. Fields the
@@ -418,8 +423,9 @@ export const pushReceiptResultSchema = z.object({
     .array(attributionMismatchSchema)
     .max(MAX_ATTRIBUTION_MISMATCHES)
     .optional(),
-  // `internal_registry_address` only: the files, by path, never their lines.
-  files: z.array(z.string()).max(MAX_INTERNAL_ADDRESS_FILES).optional(),
+  // `internal_registry_address`: the files, by path, never their lines.
+  // `secret_found`: `<path>:<line> (<rule>, commit <id>)`, never the value.
+  files: z.array(z.string()).max(MAX_PUSH_REFUSAL_FILES).optional(),
   // A `resolve_push` receipt only: the API key that decided, or null for a
   // person or the policy.
   decider_key: deciderKeySchema.nullable().optional(),
