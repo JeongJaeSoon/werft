@@ -6,6 +6,7 @@ import type {
 
 import { claudeProfileConfig } from "./contract.ts";
 import {
+  GITHUB_TOOLS_NOT_GH,
   instructionsChangedNotice,
   systemPromptAppend,
 } from "./repository-instructions.ts";
@@ -82,8 +83,8 @@ describe("systemPromptAppend", () => {
         mcpServers: { github: {} },
         agentInstructions: "be brief",
       }),
-    ).toMatch(
-      /^platform\n\nThe `gh` command has no GitHub login here, .*`get_pull_request`.*\n\nYour instructions as this agent/,
+    ).toStartWith(
+      `platform\n\n${GITHUB_TOOLS_NOT_GH}\n\nYour instructions as this agent`,
     );
     expect(systemPromptAppend({ mcpServers: { werft: {} } })).toBeUndefined();
   });

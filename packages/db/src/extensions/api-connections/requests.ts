@@ -150,6 +150,7 @@ export function createPostgresApiConnectionRequestStore(
         requesterKind: row.requesterKind,
         requesterId: row.requesterId,
         connectionId: row.connectionId,
+        identity: row.identity,
         keySubject:
           row.key === null
             ? null

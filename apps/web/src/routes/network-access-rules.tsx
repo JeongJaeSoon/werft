@@ -407,6 +407,10 @@ const REASONS = {
   place: "networkAccess.denied.reason.place",
   no_key: "networkAccess.denied.reason.no_key",
   key_unusable: "networkAccess.denied.reason.key_unusable",
+  github_read_only: "networkAccess.denied.reason.github_read_only",
+  github_unavailable: "networkAccess.denied.reason.github_unavailable",
+  access_lost: "networkAccess.denied.reason.access_lost",
+  budget_spent: "networkAccess.denied.reason.budget_spent",
 } as const satisfies Record<EgressDenialReason, MessageKey>;
 
 /** A reason from a newer server shows as sent. */

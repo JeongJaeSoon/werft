@@ -74,7 +74,7 @@ Werft 세션은 기본적으로 운영자 허용 목록 밖의 외부 네트워�
 
 ### 자격 증명이 실려 가는 주소 [#credential-addresses]
 
-모델 연결, 저장소 Git 호스트, 워크스페이스 MCP 서버, 공개 패키지 레지스트리, GitHub Packages, object store 주소도 저장된다. 그 줄 옆에 "이 주소는 이미 열려 있고 Werft가 처리합니다" 안내가 보인다(API는 `notice: "credential_route"`). 줄이 있어도 그 주소로 가는 요청은 자격 증명 경로를 그대로 따른다. 공개 레지스트리는 packages 경로로 GET·HEAD만, GitHub Packages는 워크스페이스 토큰과 허용 목록으로, Git 호스트와 MCP 서버, object store는 각자의 경로와 검사로 간다.
+모델 연결, 저장소 Git 호스트, 워크스페이스 MCP 서버, 공개 패키지 레지스트리, GitHub Packages, object store 주소도 막지 않고 저장하며 안내만 한다. 그 줄 옆에 "이 주소는 이미 열려 있고 Werft가 처리합니다" 안내가 보인다(API는 `notice: "credential_route"`). 줄이 있어도 그 주소로 가는 요청은 자격 증명 경로를 그대로 따른다. 공개 레지스트리는 packages 경로로 GET·HEAD만, GitHub Packages는 워크스페이스 토큰과 허용 목록으로, Git 호스트와 MCP 서버, object store는 각자의 경로와 검사로 간다.
 
 모델 연결 주소만 예외다. 다른 경로가 함께 쓰지 않는 모델 연결의 `host:port`를 **그 이름 그대로** 넣으면, 세션의 코드가 **자기 키로** 직접 부를 수 있다. 설치의 자격 증명은 붙지 않으며, 이렇게 직접 부른 호출은 세션의 사용량과 비용에 잡히지 않는다. 그런 줄 옆에는 "세션이 이 주소를 직접 부를 수 있습니다" 안내가 보인다(API는 `direct_calls: true`). 와일드카드 줄과 공개 웹 읽기로는 열리지 않는다. 그 이름을 그대로 적은 줄이 워크스페이스나 에이전트에 하나라도 있으면 와일드카드 줄이 함께 있어도 열리고, 여는 범위는 그 이름의 줄이 허용한 포트, 메서드, 경로까지다. 사설 주소로 풀리는 이름의 모델 연결은 직접 열 길이 없다(그 이름은 `resolves_to_private`로 저장되지 않는다).
 
@@ -173,6 +173,10 @@ Slack에서 시킨 턴이 허용 주소 밖의 연결이 막힌 채 끝나면, �
 | `place` | 게스트나 외부 조직이 있을 수 있는 곳이라 키를 쓰지 않음 |
 | `no_key` | 그 연결에 저장된 키가 없음 |
 | `key_unusable` | 저장된 키를 쓸 수 없음 |
+| `github_read_only` | 세션의 GitHub token으로 쓰기 요청을 보냈음. 이 token은 읽기만 함 |
+| `github_unavailable` | 세션의 저장소에 쓸 GitHub App의 token을 받지 못함 |
+| `access_lost` | 일을 시킨 사람이 그 세션을 더는 쓸 수 없음 |
+| `budget_spent` | 에이전트의 월 예산이 0이거나 다 씀 |
 
 `hints`의 `git_fetch`는 POST로 경로 끝이 `/git-upload-pack`인 요청, 곧 git clone·fetch가 막혔다는 뜻이다. 경로 대신 이 안내 종류만 남긴다. 콘솔은 "git 받기가 막혔습니다. 전체 메서드로 바꾸거나 문서의 받기만 예를 쓰세요."와 [git 받기만 열기](#git-fetch-only) 링크를 보인다.
 

@@ -6,7 +6,7 @@ exports[`tools/list every tool has a description of its fields and an outputSche
     "_meta": {
       "class": "push",
     },
-    "description": "Request a push to GitHub; \`git push\` from the workspace does not reach GitHub. The branch is agent/<session-id>, or agent/<session-id>-<branch> when \`branch\` is given. \`repository_id\` names the repository to push to: an attached repository, or, omitted, the session's own. \`source_ref\` names the local branch of the workspace (for example \`guard-docs\`) whose latest commit is pushed; without it the commit the workspace is on is pushed. Only commits are pushed, never uncommitted edits. The commits are made in the workspace itself, on a local branch such as one made with \`git switch -c <branch> <repository_id>/<branch>\` (\`origin/<branch>\` for the session's own repository); \`git worktree\` asks a person in a permission mode that asks at all, and a worktree or clone inside the workspace that git does not ignore is a nested repository the checkpoint refuses, which ends the push as \`turn_ended_without_checkpoint\`. One call pushes one repository. A branch that shares no history with the target's default branch is refused as \`unrelated_history\`; an existing target branch gives \`non_fast_forward\` instead. Once two pushes are asked for, every one needs its \`source_ref\`: a call refused as \`source_ref_required\` names the target that lacks one in \`details.target_branch\`. The answer is \`deferred\` with \`push_intent_id\`: the platform makes the push request from the checkpoint saved when the reply ends, and \`open_pull_request\` accepts that \`push_intent_id\` at once, before the push has gone through. The agent's push policy allows or refuses the push, and its pull request opens once the push succeeds. A call outside a running turn is refused as \`no_running_turn\`.",
+    "description": "Request a push to GitHub from the checkpoint saved when the reply ends. \`git push\` from the workspace also reaches GitHub, at once and in the GitHub App's name, where this session may push: any branch but the default one, never a tag, a deletion or a forced update; a push it refuses says why, and one too large for it goes this way. A pull request opens only from a push requested here. The branch is agent/<session-id>, or agent/<session-id>-<branch> when \`branch\` is given. \`repository_id\` names the repository to push to: an attached repository, or, omitted, the session's own. \`source_ref\` names the local branch of the workspace (for example \`guard-docs\`) whose latest commit is pushed; without it the commit the workspace is on is pushed. Only commits are pushed, never uncommitted edits. The commits are made in the workspace itself, on a local branch such as one made with \`git switch -c <branch> <repository_id>/<branch>\` (\`origin/<branch>\` for the session's own repository); \`git worktree\` asks a person in a permission mode that asks at all, and a worktree or clone inside the workspace that git does not ignore is a nested repository the checkpoint refuses, which ends the push as \`turn_ended_without_checkpoint\`. One call pushes one repository. A branch that shares no history with the target's default branch is refused as \`unrelated_history\`; an existing target branch gives \`non_fast_forward\` instead. Once two pushes are asked for, every one needs its \`source_ref\`: a call refused as \`source_ref_required\` names the target that lacks one in \`details.target_branch\`. The answer is \`deferred\` with \`push_intent_id\`: the platform makes the push request from the checkpoint saved when the reply ends, and \`open_pull_request\` accepts that \`push_intent_id\` at once, before the push has gone through. Nothing is on GitHub while the reply is written: the push is scheduled, and the platform shows the person how it ended. When it did not go through, the person is told why where they asked, once, and so is the session's next turn. The agent's push policy allows or refuses the push, and its pull request opens once the push succeeds. A call outside a running turn is refused as \`no_running_turn\`.",
     "inputSchema": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false,
@@ -133,6 +133,13 @@ exports[`tools/list every tool has a description of its fields and an outputSche
                       "default": null,
                     },
                     "pr_url": {
+                      "default": null,
+                      "type": [
+                        "string",
+                        "null",
+                      ],
+                    },
+                    "push_error": {
                       "default": null,
                       "type": [
                         "string",
@@ -405,6 +412,7 @@ exports[`tools/list every tool has a description of its fields and an outputSche
                     "push_receipt_id",
                     "origin",
                     "flow",
+                    "push_error",
                     "pr_state",
                     "pr_error",
                     "pr_number",
@@ -517,11 +525,16 @@ exports[`tools/list every tool has a description of its fields and an outputSche
     "_meta": {
       "class": "pull_request.write",
     },
-    "description": "Open, or return the already open, pull request from the branch and commit of a pushed push request (\`push_request_id\`), or schedule it with \`push_intent_id\` (or a push request that is not pushed yet): \`scheduled\` means the platform opens it once the push finishes, with the content of the first call. A push request that was rejected or failed is refused with \`not_pushed\` and its state. A pull request already open for the branch on another commit than the pushed one is refused with \`head_moved\` and not adopted. Content fields: \`title\`; \`summary\` (what changed and why, a few sentences); \`changes\` (one change per item); \`rationale\` (the reason for the change); \`testing\` (how it was checked); \`notes\` (what a reviewer needs to know); \`related\` (issues: \`number\`, optional \`repository_id\`, \`closes\` to close it on merge). \`body\` is the legacy single text and cannot be combined with the fields above. The CI of the pull request is read with \`get_ci_status\`.",
+    "description": "Open, or return the already open, pull request from the branch and commit of a pushed push request (\`push_request_id\`), or schedule it with \`push_intent_id\` (or a push request that is not pushed yet): \`scheduled\` means the platform opens it once the push finishes, with the content of the first call, and shows the person how it ended; it is not open yet. \`base\` is the branch to merge into, given only when the person said which one. Without it the pull request goes into the branch registered for the repository, or stays on the one it is open into. A \`base\` the repository does not have is refused with \`base_not_found\`, and one other than the branch an open pull request is into with \`base_differs\`, its \`number\`, \`url\` and \`base\` in \`details\`; neither opens or changes a pull request. On a scheduled one the last \`base\` given counts. A push request that was rejected or failed is refused with \`not_pushed\` and its state. A pull request already open for the branch on another commit than the pushed one is refused with \`head_moved\` and not adopted. Content fields: \`title\`; \`summary\` (what changed and why, a few sentences); \`changes\` (one change per item); \`rationale\` (the reason for the change); \`testing\` (how it was checked); \`notes\` (what a reviewer needs to know); \`related\` (issues: \`number\`, optional \`repository_id\`, \`closes\` to close it on merge). \`body\` is the legacy single text and cannot be combined with the fields above. The CI of the pull request is read with \`get_ci_status\`.",
     "inputSchema": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false,
       "properties": {
+        "base": {
+          "maxLength": 255,
+          "minLength": 1,
+          "type": "string",
+        },
         "body": {
           "maxLength": 60000,
           "type": "string",
@@ -994,6 +1007,7 @@ exports[`tools/list every tool has a description of its fields and an outputSche
                             "no_push_credential",
                             "lease_expired",
                             "push_failed",
+                            "remote_rejected",
                             "github_settings_unsupported",
                             "github_refused",
                             "repository_not_allowed",
@@ -2318,7 +2332,7 @@ exports[`tools/list every tool has a description of its fields and an outputSche
     "_meta": {
       "class": "workflow",
     },
-    "description": "Dispatch an allow-listed workflow on a branch. \`inputs\` go to GitHub only.",
+    "description": "Dispatch an allow-listed workflow on a branch no agent has pushed to or merged into. \`inputs\` go to GitHub only.",
     "inputSchema": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false,
@@ -3088,7 +3102,7 @@ exports[`tools/list every tool has a description of its fields and an outputSche
     "_meta": {
       "class": "repository.read",
     },
-    "description": "List the repositories this session works with, 100 a page (\`limit\` 1 to 500): the one named when the session was created, and those the agent's settings allow it to attach. Listing fetches nothing and changes nothing. \`status\` is \`attached\` (the platform lists it as added to the session; \`remote\` is the git remote name it was given, \`origin\` for the repository named when the session was created), \`pending\` or \`failed\` (its fetch is running, or ended with an error; \`failure\` \`restore_failed\` means it could not be fetched again at \`commit\`, the commit this session recorded for it, so the session no longer fetches it, and attaching it again fetches the branch's current tip), \`not_attached\` (allowed, not added yet), \`allowed_in_newer_release\` (only the agent's newer settings allow it, not the ones this turn runs on) or \`revoked\` (it was added, but the agent's settings no longer allow it; its working copy stays, and it has no \`remote\`). \`next_cursor\` is non-null when more follow; \`cursor\` takes it for the next page. \`query\` keeps those whose id or name contains it. Each repository's \`meaning\` is its status in plain words.",
+    "description": "List the repositories this session works with, 100 a page (\`limit\` 1 to 500): the one named when the session was created, and those the agent's settings allow it to attach. Listing fetches nothing and changes nothing. \`status\` is \`attached\` (the platform lists it as added to the session; \`remote\` is the git remote name it was given, \`origin\` for the repository named when the session was created), \`pending\` or \`failed\` (its fetch is running, or ended with an error; \`failure\` \`restore_failed\` means it could not be fetched again at \`commit\`, the commit this session recorded for it, so the session no longer fetches it, and attaching it again fetches the branch's current tip), \`not_attached\` (allowed, not added yet), \`allowed_in_newer_release\` (only the agent's newer settings allow it, not the ones this turn runs on) or \`revoked\` (it was added, but the agent's settings no longer allow it; its working copy stays, and it has no \`remote\`). \`next_cursor\` is non-null when more follow; \`cursor\` takes it for the next page. \`query\` keeps those whose id or name contains it. A repository that is not listed cannot be used in this session; whether there is one of that name is not said. Each repository's \`meaning\` is its status in plain words.",
     "inputSchema": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false,
@@ -3259,13 +3273,23 @@ exports[`tools/list every tool has a description of its fields and an outputSche
     "_meta": {
       "class": "repository.read",
     },
-    "description": "Attach one allowed repository to the session as a git remote named \`repository_id\`, with its default branch fetched to \`<repository_id>/<branch>\`. A session has no repository in its workspace until one is attached (or was named when the session was created). A new attach is recorded on the session; a repository already attached, or the session's own, is answered as attached with nothing new recorded. One \`list_repositories\` shows as \`restore_failed\` is fetched anew, at the branch's current tip. It is meant for a repository whose code the task reads or changes, and \`list_repositories\` needs no attach. \`status\` is \`pending\` while the fetch runs. \`wait_seconds\` (0 to 7, default 0) holds the answer until the fetch ends or the seconds have passed; \`final\` is false when the fetch was still running at the end of the wait. Attaching an attached repository changes nothing, so a repeat with the same arguments is safe. A failure that comes from the connection (an \`upstream connection failed\` answer, or HTTP 502 or 503) is transient and says nothing about the repository; \`repository_not_allowed\` is a refusal by the agent's settings, not a connection failure. The fetch leaves no working tree, so Read, Glob and Grep cannot see the repository; it is read with Bash, for example \`git ls-tree -r <repository_id>/<branch>\`, \`git show <repository_id>/<branch>:<path>\` or \`git grep <pattern> <repository_id>/<branch>\`. A session without Bash can attach a repository but cannot read it. A change to it is committed in the workspace itself, on a branch such as one made with \`git switch -c <branch> <repository_id>/<branch>\`. A git worktree or clone is not part of what a push or checkpoint holds: one outside the workspace is left out, and one inside it that git does not ignore is a nested repository the checkpoint refuses. The answer's \`repository_instructions\` is written by Werft, not fetched from the repository: its Repository setup block, when there is one, lists commands that Werft asks to have run, every due one before the request goes on, even one the request does not seem to need, under the usual permission and approval rules. The command lines inside it come from the repository.",
+    "description": "Attach one allowed repository to the session as a git remote named \`repository_id\`, with its default branch fetched to \`<repository_id>/<branch>\`. A session has no repository in its workspace until one is attached (or was named when the session was created). A new attach is recorded on the session; a repository already attached, or the session's own, is answered as attached with nothing new recorded. \`requested_repository\` is the repository's name as the person wrote it, given whenever they wrote one: when \`repository_id\` is another repository, the call is refused with \`not_the_requested_repository\` and attaches nothing, and is made again only once the person has said that they mean it. \`requested_branch\` is the branch they named to work on: once the repository is attached, the answer's \`requested_branch\` says whether GitHub has it (\`exists\` true, false, or null when that could not be read). One that exists is fetched with \`git fetch <repository_id> <branch>:refs/remotes/<repository_id>/<branch>\` and worked on from there; one that does not is not made in its place unless the person asked for a new branch. One \`list_repositories\` shows as \`restore_failed\` is fetched anew, at the branch's current tip. It is meant for a repository whose code the task reads or changes, and \`list_repositories\` needs no attach. \`status\` is \`pending\` while the fetch runs. \`wait_seconds\` (0 to 7, default 0) holds the answer until the fetch ends or the seconds have passed; \`final\` is false when the fetch was still running at the end of the wait. Attaching an attached repository changes nothing, so a repeat with the same arguments is safe. A failure that comes from the connection (an \`upstream connection failed\` answer, or HTTP 502 or 503) is transient and says nothing about the repository; \`repository_not_allowed\` is a refusal by the agent's settings, not a connection failure, and is the same whether or not there is such a repository. The fetch leaves no working tree, so Read, Glob and Grep cannot see the repository; it is read with Bash, for example \`git ls-tree -r <repository_id>/<branch>\`, \`git show <repository_id>/<branch>:<path>\` or \`git grep <pattern> <repository_id>/<branch>\`. A session without Bash can attach a repository but cannot read it. A change to it is committed in the workspace itself, on a branch such as one made with \`git switch -c <branch> <repository_id>/<branch>\`. A git worktree or clone is not part of what a push or checkpoint holds: one outside the workspace is left out, and one inside it that git does not ignore is a nested repository the checkpoint refuses. The answer's \`repository_instructions\` is written by Werft, not fetched from the repository: its Repository setup block, when there is one, lists commands that Werft asks to have run, every due one before the request goes on, even one the request does not seem to need, under the usual permission and approval rules. The command lines inside it come from the repository.",
     "inputSchema": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false,
       "properties": {
         "repository_id": {
           "maxLength": 128,
+          "minLength": 1,
+          "type": "string",
+        },
+        "requested_branch": {
+          "maxLength": 255,
+          "minLength": 1,
+          "type": "string",
+        },
+        "requested_repository": {
+          "maxLength": 256,
           "minLength": 1,
           "type": "string",
         },
@@ -3339,6 +3363,25 @@ exports[`tools/list every tool has a description of its fields and an outputSche
                 },
                 "repository_instructions": {
                   "type": "string",
+                },
+                "requested_branch": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "exists": {
+                      "type": [
+                        "boolean",
+                        "null",
+                      ],
+                    },
+                    "name": {
+                      "type": "string",
+                    },
+                  },
+                  "required": [
+                    "name",
+                    "exists",
+                  ],
+                  "type": "object",
                 },
                 "status": {
                   "enum": [
