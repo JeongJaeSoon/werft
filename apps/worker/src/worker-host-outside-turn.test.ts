@@ -710,11 +710,15 @@ describe("WorkerHost checkpoints outside a turn", () => {
       const loop = host.runLoop();
       await untilLogged(log, "worker.idle.stop_blocked");
       const before = captures.length;
+      // As a poll that reads a seat handover says it.
+      gateway.askBackgroundStop();
       gateway.askLeaveUnsaved();
       const { outcome } = await loop;
       return {
+        blocked: log.filter((event) => event === "worker.idle.stop_blocked"),
         capturedAfter: captures.length - before,
         gateway,
+        kept: log.includes("worker.handover.kept"),
         outcome,
         seals,
         stopped: entries.find((entry) => entry.event === "worker.stopped")
@@ -735,6 +739,9 @@ describe("WorkerHost checkpoints outside a turn", () => {
       { turn_id: "1", reason: "workspace_too_large" },
     ]);
     expect(left.stopped).toEqual(stopCounted("idle", "unsaved"));
+    // It went: neither a stop blocked, past the one before, nor a seat kept.
+    expect(left.blocked).toHaveLength(1);
+    expect(left.kept).toBe(false);
   });
 
   test("told to go without its last save, a worker whose capture lands goes as any idle one does", async () => {

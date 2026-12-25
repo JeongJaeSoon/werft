@@ -21,7 +21,6 @@ import {
   idleForSec,
   leavesUnsavedForPerson,
   stayedSinceLastTurn,
-  turnUnfinished,
 } from "./slot-room.ts";
 import type { SessionThreadNotices } from "./thread-notices.ts";
 
@@ -58,12 +57,12 @@ const past = (seconds: number | null | undefined, ms: number): boolean =>
   seconds != null && Number(seconds) * 1_000 >= ms;
 
 /**
- * What an idle worker's poll does about saves that keep failing, under the
- * session lock its fence holds: the thread is told first, and once that went
- * out `UNSAVED_RULES.toldMs` ago the worker is told to go without them, for
- * a person who waits for its seat (`asked`, a handover its poll reads) or
- * after `UNSAVED_RULES.unwaitedMs`. No sweep does this: a session whose
- * worker does not poll has no worker to send away.
+ * What a poll does about saves that keep failing, with no turn in line and
+ * under the session lock its fence holds: the thread is told first, and once
+ * that went out `UNSAVED_RULES.toldMs` ago the worker is told to go without
+ * them, for a person who waits for its seat (`asked`, a handover its poll
+ * reads) or after `UNSAVED_RULES.unwaitedMs`. No sweep does this: a session
+ * whose worker does not poll has no worker to send away.
  */
 export async function unsavedAtPoll(
   tx: Database,
@@ -83,7 +82,6 @@ export async function unsavedAtPoll(
     .select({
       idleForSec: idleForSec(),
       toldForSec: toldForSec(),
-      busy: sql<boolean>`${turnUnfinished()}`,
       stayed: sql<boolean>`${stayedSinceLastTurn()}`,
       forPerson: sql<boolean>`${leavesUnsavedForPerson()}`,
     })
@@ -91,7 +89,7 @@ export async function unsavedAtPoll(
     .innerJoin(sessions, eq(sessions.executionId, workerLaunches.executionId))
     .where(eq(workerLaunches.executionId, attempt.executionId))
     .limit(1);
-  if (facts === undefined || facts.busy) return null;
+  if (facts === undefined) return null;
   if (session.unsavedToldAt === null) {
     const tellAfterMs = TOLD_SOON.includes(pending)
       ? UNSAVED_RULES.tellAfterMs

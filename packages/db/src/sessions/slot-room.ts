@@ -136,7 +136,7 @@ function stayedUnsaved(): SQL {
 }
 
 /** A turn of the session a launch row is joined to is open or queued. */
-export function turnUnfinished(): SQL {
+function turnUnfinished(): SQL {
   return sql`EXISTS (
       SELECT 1 FROM ${turns}
       WHERE ${turns.sessionId} = ${sessions.id}

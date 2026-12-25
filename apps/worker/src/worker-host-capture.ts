@@ -715,19 +715,10 @@ export class OwedCapture {
         await this.captureOwed(run, "before_idle_exit");
       }
     }
-    const owed = this.uncoveredTurn();
-    if (owed === undefined || this.deps.stopping !== undefined) return "exit";
-    if (overMs === "budget_spent") return "uncovered";
-    this.retryLater(owed);
-    this.deps.logger.warn("worker.idle.stop_blocked", {
-      reason: "uncovered_turn",
-      turn_id: owed.turnId,
-      failures: owed.failures,
-      metric: "idle_stop_blocked_total",
-      value: 1,
-    });
-    if (asked !== undefined) this.stopKept(asked, "capture_failed", owed);
-    return "uncovered";
+    return this.uncoveredTurn() === undefined ||
+      this.deps.stopping !== undefined
+      ? "exit"
+      : "uncovered";
   }
 
   /**
@@ -751,13 +742,33 @@ export class OwedCapture {
       run,
       asked ?? now - idleSince - idleTimeoutMs,
     );
-    if (ready === "wait" || (ready === "uncovered" && !goes)) return "stay";
-    const unsaved = ready === "uncovered" ? this.leftUnsaved() : undefined;
-    return {
-      kind: "idle",
-      reason: idleStopReason(asked, performance.now() - idleSince),
-      ...(unsaved && { cause: "unsaved", unsaved }),
-    };
+    if (ready === "wait") return "stay";
+    const owed = ready === "uncovered" ? this.uncoveredTurn() : undefined;
+    if (owed === undefined) {
+      const reason = idleStopReason(asked, performance.now() - idleSince);
+      return { kind: "idle", reason };
+    }
+    if (goes) {
+      return {
+        kind: "idle",
+        cause: "unsaved",
+        reason: "Went without its last save, which kept failing",
+        unsaved: {
+          turn_id: owed.turnId,
+          reason: owed.refused ?? "publish_failed",
+        },
+      };
+    }
+    this.retryLater(owed);
+    this.deps.logger.warn("worker.idle.stop_blocked", {
+      reason: "uncovered_turn",
+      turn_id: owed.turnId,
+      failures: owed.failures,
+      metric: "idle_stop_blocked_total",
+      value: 1,
+    });
+    if (asked !== null) this.stopKept(asked, "capture_failed", owed);
+    return "stay";
   }
 
   private retryLater(owed: OwedCheckpoint): void {
@@ -770,17 +781,6 @@ export class OwedCapture {
       owed.refused === "workspace_too_large"
         ? Number.POSITIVE_INFINITY
         : performance.now() + step * spread;
-  }
-
-  /** What the release names when the worker goes without its last save. */
-  private leftUnsaved(): NonNullable<Stop["unsaved"]> | undefined {
-    const owed = this.uncoveredTurn();
-    return (
-      owed && {
-        turn_id: owed.turnId,
-        reason: owed.refused ?? "publish_failed",
-      }
-    );
   }
 
   /**

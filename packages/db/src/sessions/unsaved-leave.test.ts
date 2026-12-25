@@ -15,7 +15,7 @@ import {
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { events, sessions, turns, workerLaunches } from "../schema.ts";
-import { testWorkerGateway } from "../testing/gateway.ts";
+import { TEST_WORKER_OPTIONS, testWorkerGateway } from "../testing/gateway.ts";
 import { confirmExecutionGone } from "../testing/launches.ts";
 import { claimedSession, claimLaunch } from "../testing/sessions.ts";
 import { testSessionCatalog } from "../testing/spec-pins.ts";
@@ -27,7 +27,9 @@ import {
   UNSAVED_REQUEST_LINE,
   unsavedWorkLine,
 } from "./cut-off-input.ts";
+import { acquireFence } from "./fence.ts";
 import { pauseBlocker } from "./pause-control.ts";
+import { unsavedAtPoll } from "./unsaved-leave.ts";
 
 /*
  * An idle worker whose saves keep failing gives its seat back without them:
@@ -262,6 +264,26 @@ describe("telling the thread that saves fail", () => {
     }
   });
 
+  test("passes on that a workspace is too large, whose own line may have told already", async () => {
+    const seen: boolean[] = [];
+    for (const reason of ["workspace_too_large", "publish_failed"] as const) {
+      const fenced = await acquireFence(
+        db,
+        (await failing({ toldS: null, reason })).fence,
+      );
+      if (fenced.outcome !== "ok") throw new Error(fenced.outcome);
+      const tellSavesFailing = async (
+        _: Database,
+        { tooLarge }: { tooLarge: boolean },
+      ) => {
+        seen.push(tooLarge);
+        return null;
+      };
+      await unsavedAtPoll(db, { tellSavesFailing }, fenced, false);
+    }
+    expect(seen).toEqual([true, false]);
+  });
+
   test("a save that commits, and the next claim, end what was told", async () => {
     const worker = await failing({ idleS: MINUTE });
     await append(worker);
@@ -283,13 +305,54 @@ describe("telling the worker to go", () => {
     expect(await leaves(await failing({ idleS, toldS: told }))).toBe(goes);
   });
 
-  test("not while a turn waits: it is handed out instead", async () => {
-    const worker = await failing();
+  test("not while a turn waits: it is handed out instead, and nobody is told", async () => {
+    const worker = await failing({ toldS: null });
     await append(worker);
     const answer = await poll(worker);
     expect(answer.input?.turn_id).toBe("3");
-    expect(answer.leave_unsaved).toBeUndefined();
+    expect((await rowOf(worker)).unsavedToldAt).toBeNull();
   });
+
+  test.each([
+    ["drained", {}],
+    [
+      "over its budget",
+      {
+        options: {
+          ...TEST_WORKER_OPTIONS,
+          sessionBudget: { costUsd: 0, tokens: null },
+        },
+      },
+    ],
+    [
+      "on a model its connection no longer lists",
+      {
+        catalog: testSessionCatalog({
+          models: ["claude-haiku-5"],
+          repositories: CATALOG.repositories,
+        }),
+      },
+    ],
+  ] as const)(
+    "not a worker that goes for another reason: %s",
+    async (why, deps) => {
+      const worker = await failing();
+      if (why === "drained") {
+        await db
+          .update(workerLaunches)
+          .set({ drainRequestedAt: new Date() })
+          .where(eq(workerLaunches.executionId, worker.executionId));
+      }
+      const answer = await testWorkerGateway(db, CATALOG, deps).nextInput(
+        worker.principal,
+        worker.scope,
+      );
+      expect(answer.draining === true || answer.reason !== undefined).toBe(
+        true,
+      );
+      expect(answer.leave_unsaved).toBeUndefined();
+    },
+  );
 });
 
 describe("a person waits for the seat", () => {
@@ -399,6 +462,17 @@ describe("the release of a worker that went without its last save", () => {
     const worker = await failing(state);
     expect(await release(worker, turnId)).toEqual({ released: true });
     expect((await rowOf(worker)).unsavedTurnSequence).toBeNull();
+    expect(await gap(worker)).toBe(true);
+    expect(await dropped(worker)).toEqual([]);
+  });
+
+  test("keeps the gap when the worker names no turn", async () => {
+    const worker = await failing();
+    const { released } = await gateway().release(worker.principal, {
+      ...worker.scope,
+      reason: "idle",
+    });
+    expect(released).toBe(true);
     expect(await gap(worker)).toBe(true);
     expect(await dropped(worker)).toEqual([]);
   });
