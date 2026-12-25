@@ -94522,7 +94522,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Success",
+            "description": "Disconnected; the receipt and whether Slack took the token back.",
             "headers": {
               "X-Request-Id": {
                 "$ref": "#/components/headers/RequestId"
@@ -94530,6 +94530,10 @@
             },
             "content": {
               "application/json": {
+                "example": {
+                  "receipt_id": "c4a1e9d2-7b3f-4e8a-a6c5-1d2e3f4a5b6c",
+                  "token_revoked": true
+                },
                 "schema": {
                   "$ref": "#/components/schemas/DisconnectSlackSystemAppResponse"
                 }
@@ -95172,7 +95176,7 @@
         },
         "responses": {
           "200": {
-            "description": "Success",
+            "description": "Installed; the receipt.",
             "headers": {
               "X-Request-Id": {
                 "$ref": "#/components/headers/RequestId"
@@ -95180,6 +95184,9 @@
             },
             "content": {
               "application/json": {
+                "example": {
+                  "receipt_id": "c4a1e9d2-7b3f-4e8a-a6c5-1d2e3f4a5b6c"
+                },
                 "schema": {
                   "$ref": "#/components/schemas/CompleteSlackSystemAppInstallResponse"
                 }
@@ -95519,7 +95526,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Success",
+            "description": "Queued; `last_notice` says what came of it.",
             "headers": {
               "X-Request-Id": {
                 "$ref": "#/components/headers/RequestId"
@@ -95527,6 +95534,9 @@
             },
             "content": {
               "application/json": {
+                "example": {
+                  "status": "queued"
+                },
                 "schema": {
                   "$ref": "#/components/schemas/TestSlackSystemAppResponse"
                 }

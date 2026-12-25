@@ -4077,7 +4077,12 @@ export const API_ROUTE_DECLARATIONS = [
       state: "state-from-the-redirect",
       code: "code-from-the-redirect",
     },
-    success: { status: 200, schema: "CompleteSlackSystemAppInstallResponse" },
+    success: {
+      status: 200,
+      schema: "CompleteSlackSystemAppInstallResponse",
+      description: "Installed; the receipt.",
+      example: { receipt_id: EXAMPLE_RECEIPT_ID },
+    },
     errors: [400, 401, 403, 404, 409, 413, 503],
     errorCodes: {
       409: [
@@ -4102,7 +4107,13 @@ export const API_ROUTE_DECLARATIONS = [
     description:
       "Ends the install and drops the bot token here, then gives the token back to Slack once (`auth.revoke`): `token_revoked` false says Slack did not take it, and it works until the app is removed in Slack. The app itself and the members' linked accounts stay, so accounts can still be linked. Notices show in the console alone from then on. 409 SLACK_NOT_INSTALLED when it is not installed. Writes a `disconnect_slack_system_app` receipt. Admins only; API keys are refused.",
     auth: "session",
-    success: { status: 200, schema: "DisconnectSlackSystemAppResponse" },
+    success: {
+      status: 200,
+      schema: "DisconnectSlackSystemAppResponse",
+      description:
+        "Disconnected; the receipt and whether Slack took the token back.",
+      example: { receipt_id: EXAMPLE_RECEIPT_ID, token_revoked: true },
+    },
     errors: [401, 403, 404, 409, 503],
     errorCodes: { 409: ["SLACK_NOT_INSTALLED", "REVISION_CONFLICT"] },
     idempotent: false,
@@ -4117,7 +4128,12 @@ export const API_ROUTE_DECLARATIONS = [
     description:
       "Queues one direct message to the caller's own linked Slack account and to nobody else; it goes out within seconds, and `last_notice` of the app says what came of it. 409 SLACK_NOT_INSTALLED when it cannot: `error.details.reason_code` `not_connected` (the app is not installed) or `not_linked` (the caller has no active linked account in its team). Admins only; API keys are refused.",
     auth: "session",
-    success: { status: 200, schema: "TestSlackSystemAppResponse" },
+    success: {
+      status: 200,
+      schema: "TestSlackSystemAppResponse",
+      description: "Queued; `last_notice` says what came of it.",
+      example: { status: "queued" },
+    },
     errors: [401, 403, 404, 409, 503],
     errorCodes: { 409: ["SLACK_NOT_INSTALLED"] },
     idempotent: false,

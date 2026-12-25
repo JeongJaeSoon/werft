@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { environmentManager } from "@tanstack/react-query";
 import type { SlackSystemApp } from "@werft-ai/contracts";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
 import {
@@ -191,36 +192,43 @@ describe("the Werft app in the Slack settings", () => {
   test("a test goes out once, and its result is asked after until it is known", async () => {
     let status: "sent" | "sending" = "sent";
     let reads = 0;
-    const { api } = open(
-      () => {
-        reads += 1;
-        return { ...CONNECTED, last_notice: { at: AT, status } };
-      },
-      {
-        [`POST ${APP}/test-notice`]: () => {
-          status = "sending";
-          return json(200, { status: "queued" });
+    // Loaded by an earlier file with no page, it takes itself for a server
+    // and reads nothing on a timer.
+    const server = environmentManager.isServer();
+    environmentManager.setIsServer(() => false);
+    try {
+      const { api } = open(
+        () => {
+          reads += 1;
+          return { ...CONNECTED, last_notice: { at: AT, status } };
         },
-      },
-    );
-    const user = await setupUser();
-    const app = await section();
-    await user.click(
-      await app.findByRole("button", { name: "나에게 시험 알림" }),
-    );
-    expect(await app.findByText(/ · 보내는 중$/)).toBeTruthy();
-    expect(app.getByText(/내 Slack으로 시험 알림을 보내는 중/)).toBeTruthy();
-    expect(posts(api, `${APP}/test-notice`).map((call) => call.body)).toEqual([
-      null,
-    ]);
-    status = "sent";
-    const before = reads;
-    await waitFor(() => expect(app.getByText(/ · 보냄$/)).toBeTruthy(), {
-      timeout: 20_000,
-    });
-    expect(reads > before).toBe(true);
-    // The screen asks again on its own clock, late on a busy machine.
-  }, 30_000);
+        {
+          [`POST ${APP}/test-notice`]: () => {
+            status = "sending";
+            return json(200, { status: "queued" });
+          },
+        },
+      );
+      const user = await setupUser();
+      const app = await section();
+      await user.click(
+        await app.findByRole("button", { name: "나에게 시험 알림" }),
+      );
+      expect(await app.findByText(/ · 보내는 중$/)).toBeTruthy();
+      expect(app.getByText(/내 Slack으로 시험 알림을 보내는 중/)).toBeTruthy();
+      expect(posts(api, `${APP}/test-notice`).map((call) => call.body)).toEqual(
+        [null],
+      );
+      status = "sent";
+      const before = reads;
+      await waitFor(() => expect(app.getByText(/ · 보냄$/)).toBeTruthy(), {
+        timeout: 6_000,
+      });
+      expect(reads > before).toBe(true);
+    } finally {
+      environmentManager.setIsServer(() => server);
+    }
+  }, 15_000);
 
   test("an admin who linked no account is told why, and where to link one", async () => {
     open({ ...CONNECTED, reaches_you: false });

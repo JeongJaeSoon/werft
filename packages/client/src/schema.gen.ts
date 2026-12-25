@@ -32075,13 +32075,19 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Success */
+            /** @description Disconnected; the receipt and whether Slack took the token back. */
             200: {
                 headers: {
                     "X-Request-Id": components["headers"]["RequestId"];
                     [name: string]: unknown;
                 };
                 content: {
+                    /**
+                     * @example {
+                     *       "receipt_id": "c4a1e9d2-7b3f-4e8a-a6c5-1d2e3f4a5b6c",
+                     *       "token_revoked": true
+                     *     }
+                     */
                     "application/json": components["schemas"]["DisconnectSlackSystemAppResponse"];
                 };
             };
@@ -32373,13 +32379,18 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Success */
+            /** @description Installed; the receipt. */
             200: {
                 headers: {
                     "X-Request-Id": components["headers"]["RequestId"];
                     [name: string]: unknown;
                 };
                 content: {
+                    /**
+                     * @example {
+                     *       "receipt_id": "c4a1e9d2-7b3f-4e8a-a6c5-1d2e3f4a5b6c"
+                     *     }
+                     */
                     "application/json": components["schemas"]["CompleteSlackSystemAppInstallResponse"];
                 };
             };
@@ -32528,13 +32539,18 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Success */
+            /** @description Queued; `last_notice` says what came of it. */
             200: {
                 headers: {
                     "X-Request-Id": components["headers"]["RequestId"];
                     [name: string]: unknown;
                 };
                 content: {
+                    /**
+                     * @example {
+                     *       "status": "queued"
+                     *     }
+                     */
                     "application/json": components["schemas"]["TestSlackSystemAppResponse"];
                 };
             };

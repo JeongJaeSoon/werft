@@ -110,6 +110,14 @@ const REASON_KEY: Readonly<Record<string, MessageKey>> = {
   not_linked: "slackSystem.test.unlinked",
 };
 
+type LastNotice = NonNullable<SlackSystemApp["last_notice"]>;
+const LAST_KEY: Readonly<Record<LastNotice["status"], MessageKey>> = {
+  sending: "slackSystem.last.sending",
+  sent: "slackSystem.last.sent",
+  failed: "slackSystem.last.failed",
+  uncertain: "slackSystem.last.uncertain",
+};
+
 /** Why the system app could not be made, installed or used, in its words. */
 export function slackSystemFailure(error: unknown, t: Translate): string {
   const reason = reasonCodeOf(error);
@@ -348,7 +356,7 @@ function ConnectedRows({
         title={t("slackSystem.last")}
         description={
           last
-            ? `${formatTimestamp(last.at, locale)} · ${t(`slackSystem.last.${last.status}`)}`
+            ? `${formatTimestamp(last.at, locale)} · ${t(LAST_KEY[last.status])}`
             : t("slackSystem.last.none")
         }
         meta={
@@ -379,7 +387,23 @@ function ConnectedRows({
 }
 
 /** Each notice it sends, whom to, and where the console says the same. */
-const NOTICES = ["key", "received", "given"] as const;
+const NOTICES = [
+  {
+    what: "slackSystem.notices.key",
+    who: "slackSystem.notices.key.who",
+    where: "slackSystem.notices.key.where",
+  },
+  {
+    what: "slackSystem.notices.received",
+    who: "slackSystem.notices.received.who",
+    where: "slackSystem.notices.received.where",
+  },
+  {
+    what: "slackSystem.notices.given",
+    who: "slackSystem.notices.given.who",
+    where: "slackSystem.notices.given.where",
+  },
+] as const satisfies readonly Record<"what" | "who" | "where", MessageKey>[];
 
 function Notices() {
   const { t } = useI18n();
@@ -407,15 +431,15 @@ function Notices() {
           </TableHeader>
           <TableBody>
             {NOTICES.map((notice) => (
-              <TableRow key={notice}>
+              <TableRow key={notice.what}>
                 <TableCell className="whitespace-normal">
-                  {t(`slackSystem.notices.${notice}`)}
+                  {t(notice.what)}
                 </TableCell>
                 <TableCell className="whitespace-normal text-muted-foreground">
-                  {t(`slackSystem.notices.${notice}.who`)}
+                  {t(notice.who)}
                 </TableCell>
                 <TableCell className="whitespace-normal text-muted-foreground">
-                  {t(`slackSystem.notices.${notice}.where`)}
+                  {t(notice.where)}
                 </TableCell>
               </TableRow>
             ))}
