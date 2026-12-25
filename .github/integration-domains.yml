@@ -537,6 +537,7 @@ domains:
       - tests/agent-sdk-compat/
       - tests/baseline-ratchet.
       - tests/fake-servers
+      - tests/hiding-words.
       - tests/shell-early-close.
       - tests/ci-concurrency.
       - tests/ci-dispatch-coverage.

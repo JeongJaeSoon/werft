@@ -122,7 +122,7 @@ export const baseline: Baseline = {
     "apps/control-host/src/api/routes/memory/memory-refusals.ts -> packages/contracts/src/api/memory-refusals.ts",
     "packages/contracts/src/access-control/auth.ts -> packages/contracts/src/api/session.ts",
     "packages/contracts/src/access-control/linked-accounts.ts -> packages/contracts/src/api/receipt.ts",
-    "packages/contracts/src/access-control/session-shares.ts -> packages/contracts/src/api/direct-message-writes.ts",
+    "packages/contracts/src/access-control/session-share-requests.ts -> packages/contracts/src/api/direct-message-writes.ts",
     "packages/contracts/src/access-control/session-shares.ts -> packages/contracts/src/api/event.ts",
     "packages/contracts/src/access-control/session-shares.ts -> packages/contracts/src/api/session.ts",
     "packages/contracts/src/access-control/session-shares.ts -> packages/contracts/src/api/turn.ts",
