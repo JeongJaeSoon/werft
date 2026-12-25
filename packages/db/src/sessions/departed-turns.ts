@@ -32,6 +32,7 @@ import type { OutsideStopParticipation } from "./outside-stop.ts";
 import type { ContinuationSources } from "./parked-group.ts";
 import { cancelQueuedInput } from "./recovery-control.ts";
 import { shareScopeOf } from "./session-projections.ts";
+import { turnInterruptPending } from "./turn-interrupts.ts";
 
 /** The surface's part in stopping what a departed person asked for. */
 export type DepartedTurnsSurface = ContinuationSources &
@@ -150,6 +151,8 @@ export async function stopRequesterTurns(
       )
       .orderBy(asc(turns.sequence));
     for (const turn of open) {
+      // One asked to stop already does, for whoever asked first.
+      if (await turnInterruptPending(tx, turn.id)) continue;
       await interruptTurn(
         tx,
         {

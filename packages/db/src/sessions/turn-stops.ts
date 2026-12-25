@@ -44,30 +44,34 @@ export const cancelledTurn = (
   endedAt: Date,
 ) => ({ status: "cancelled" as const, terminalReason, endedAt });
 
-const reasonIn = (stops: Stops, ...more: string[]) =>
-  sql`coalesce(t.terminal_reason, '') IN (${sqlLiterals([
-    ...Object.entries(TAKEN_BACK_TURN_STOPS)
+const reasonIn = (stops: Stops) =>
+  sql`coalesce(t.terminal_reason, '') IN (${sqlLiterals(
+    Object.entries(TAKEN_BACK_TURN_STOPS)
       .filter(([, value]) => value === stops)
       .map(([reason]) => reason),
-    ...more,
-  ])})`;
+  )})`;
 
 /**
  * Whether the turn `t`, cut off or taken back, stops the wait with the given
  * id. An interrupted turn keeps the engine's word for it, so it does unless
- * the platform alone asked: that leaves no actor on the interrupt's receipt,
- * which also tells a turn that never reached the engine from one a person
- * stopped as early.
+ * the platform alone asked. The platform asks only where nothing has yet, so
+ * a second interrupt is a person's. No actor on the one there is says it is
+ * the platform's, of a turn that ended before the engine had it.
  */
 export const turnStopsWait = (waitId: SQL) => sql`CASE t.status
   WHEN 'cancelled' THEN ${reasonIn("session")}
     OR (${reasonIn("woken")} AND t.requester_auth ->> 'method' = 'wait')
     OR (${reasonIn("own")} AND t.requester_auth ->> 'wait_id' = ${waitId}::text)
-  WHEN 'interrupted' THEN NOT ${reasonIn("none")}
-    AND (NOT ${reasonIn("own", TURN_INTERRUPTED_BEFORE_INPUT_REASON)}
-      OR t.requester_auth ->> 'wait_id' = ${waitId}::text
-      OR NOT coalesce((
-        SELECT bool_and(r.actor IS NULL) FROM control_intents c
-        JOIN receipts r ON r.id = c.receipt_id
-        WHERE c.target_turn_id = t.id AND c.kind = 'interrupt'), false))
+  WHEN 'interrupted' THEN (
+      SELECT count(*) > 1 FROM control_intents c
+      WHERE c.target_turn_id = t.id AND c.kind = 'interrupt')
+    OR NOT (${reasonIn("none")}
+      OR (t.requester_auth ->> 'wait_id' IS DISTINCT FROM ${waitId}::text
+        AND (${reasonIn("own")}
+          OR (coalesce(t.terminal_reason, '') = ${TURN_INTERRUPTED_BEFORE_INPUT_REASON}
+            AND EXISTS (
+              SELECT 1 FROM control_intents c
+              JOIN receipts r ON r.id = c.receipt_id
+              WHERE c.target_turn_id = t.id AND c.kind = 'interrupt'
+                AND r.actor IS NULL)))))
   ELSE true END`;

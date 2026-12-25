@@ -128,15 +128,20 @@ async function handOut() {
   };
 }
 
-const rightGoes = () =>
-  db
+/** Returns what gives the right back. */
+async function rightGoes() {
+  const [membership] = await db
     .delete(memberships)
     .where(
       and(
         eq(memberships.workspaceId, world.workspaceId),
         eq(memberships.userId, idOf(leaver)),
       ),
-    );
+    )
+    .returning();
+  if (membership === undefined) throw new Error("they are no member");
+  return membership;
+}
 
 const disabled = () =>
   createPostgresMemberStore(db).setAccess({
@@ -229,6 +234,29 @@ describe("a person's right that goes stops their work, not the session", () => {
     });
   }
 
+  test.each([
+    ["before", [() => stoppedBy(world.asker), disabled]],
+    ["after", [disabled, () => stoppedBy(world.asker)]],
+  ] as const)(
+    "and a person's stop just %s they are disabled is one of the session still",
+    async (_, acts) => {
+      const turn = await runs["the turn of their message"]();
+      for (const act of acts) await act();
+      await turn.interrupted();
+      await otherIsHeld();
+    },
+  );
+
+  test("as they lose the right and are disabled then, with a turn at work", async () => {
+    const turn = await runs["the turn of their message"]();
+    const membership = await rightGoes();
+    expect(await interruptRevokedTurns(db)).toBe(1);
+    await db.insert(memberships).values(membership);
+    await disabled();
+    await turn.interrupted();
+    await otherWakes();
+  });
+
   test("as they are disabled with the turn of their message at work", async () => {
     const turn = await runs["the turn of their message"]();
     await disabled();
@@ -245,17 +273,13 @@ describe("a person's right that goes stops their work, not the session", () => {
     async (at) => {
       await passed(theirs);
       await wake();
-      const [membership] = await db
-        .select()
-        .from(memberships)
-        .where(eq(memberships.userId, idOf(leaver)));
-      if (membership === undefined) throw new Error("they are no member");
+      let membership: Awaited<ReturnType<typeof rightGoes>>;
       if (at === "in line") {
-        await rightGoes();
+        membership = await rightGoes();
         expect((await handOut()).input).toBeNull();
       } else {
         const turn = await handOut();
-        await rightGoes();
+        membership = await rightGoes();
         expect(await interruptRevokedTurns(db)).toBe(1);
         await turn.interrupted(
           at === "handed out" ? "interrupted_before_input" : undefined,
