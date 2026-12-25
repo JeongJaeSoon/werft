@@ -421,7 +421,6 @@ export * from "./settings/settings-transfer.ts";
 export {
   type EgressEntry,
   egressEntryId,
-  mcpServerNeed,
 } from "./settings/settings-transfer-lists.ts";
 export * from "./settings/settings-transfer-service.ts";
 export * from "./titles/session-title.ts";
@@ -504,6 +503,7 @@ export {
 } from "./extensions/mcp/remote.ts";
 export * from "./extensions/mcp/post-mode.ts";
 export {
+  mcpServerNeed,
   workspaceMcpServerShapeProblem,
   workspaceMcpServerUrlProblem,
 } from "./extensions/mcp/server-shape.ts";

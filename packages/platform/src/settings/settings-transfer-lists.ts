@@ -24,7 +24,7 @@ import {
 } from "../catalog/index.ts";
 import {
   mcpAddressInFile,
-  mcpAddressUnfinished,
+  mcpServerNeed,
   workspaceMcpServerShapeProblem,
 } from "../extensions/index.ts";
 import {
@@ -240,17 +240,6 @@ const allowedTools = ({ tool_default, tools }: McpServerFile) =>
   tool_default === "allow_all"
     ? []
     : sorted(Object.keys(tools).filter((name) => tools[name] === "allow"));
-
-/** What a server nobody connected here yet waits for. */
-export const mcpServerNeed = ({
-  url,
-  auth_kind,
-}: Pick<McpServerFile, "url" | "auth_kind">): SettingsNeed =>
-  mcpAddressUnfinished(url)
-    ? "address"
-    : auth_kind === "none"
-      ? "check"
-      : "sign_in";
 
 const mcpServers: TransferList<McpServerFile> = {
   kind: "mcp_server",

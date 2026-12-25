@@ -1,6 +1,7 @@
 import { isIP } from "node:net";
 import {
   isStorableIdentifier,
+  type McpServerFile,
   WORKSPACE_MCP_RESERVED_NAMES,
 } from "@werft-ai/contracts";
 
@@ -65,3 +66,14 @@ export function mcpAddressWithQuery(url: string, query: string): string {
   whole.search = query;
   return whole.href;
 }
+
+/** What a server nobody connected here yet waits for. */
+export const mcpServerNeed = ({
+  url,
+  auth_kind,
+}: Pick<McpServerFile, "url" | "auth_kind">) =>
+  mcpAddressUnfinished(url)
+    ? ("address" as const)
+    : auth_kind === "none"
+      ? ("check" as const)
+      : ("sign_in" as const);

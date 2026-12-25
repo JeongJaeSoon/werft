@@ -28,7 +28,7 @@ export {
 export { WorkspaceMcpRemoteError } from "./mcp/remote.ts";
 export {
   mcpAddressInFile,
-  mcpAddressUnfinished,
+  mcpServerNeed,
   workspaceMcpServerShapeProblem,
 } from "./mcp/server-shape.ts";
 export {
