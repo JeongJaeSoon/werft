@@ -42,11 +42,13 @@ export {
   type MemoryFolderDirectory,
   type MemoryFolderKey,
   type MemoryPlan,
+  type MemorySaving,
   type MemoryTurnReach,
   memoryAccessOfPlan,
   memoryFolderKeyText,
   memoryFoldersFor,
   memoryPlanOf,
+  memorySavingOf,
   sameMemoryFolder,
 } from "./memory-folders.ts";
 export type {

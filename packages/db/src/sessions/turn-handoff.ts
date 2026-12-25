@@ -1,4 +1,5 @@
 import { type RequesterAuth, requesterAuthSchema } from "@werft-ai/contracts";
+import type { MemorySaving } from "@werft-ai/platform";
 import { eq } from "drizzle-orm";
 import { failedActionsLine } from "../action/index.ts";
 import { notifyAfterCommit } from "../commit-notices.ts";
@@ -89,7 +90,24 @@ async function answersOutside(
  * as SHARED_CHANNEL_LINE is.
  */
 export const WITHDRAWN_MEMORY_LINE =
-  "Some of the memory you were given earlier in this session is not given to you now: the people who read your answers are not the ones it is for. Do not use it, and do not mention its files, their names or descriptions, or that it exists.";
+  "Some of the memory you were given earlier in this session is not given to you now. Do not use it, and do not mention its files, their names or descriptions, or that it exists.";
+
+/**
+ * What goes ahead of an input whose turn saves nothing to the agent's memory,
+ * so that it is never said to be saved. It gives no reason, and has none
+ * given: why would tell of who spoke here, or of memory kept for others.
+ */
+export function unsavedMemoryLine(
+  saving: MemorySaving | null,
+  place: "thread" | "session",
+): string | null {
+  if (saving === null || saving === "here") return null;
+  const answer =
+    saving === "new_thread"
+      ? `say only that you cannot save to memory in this ${place}, and ask them to say it again in a new ${place}`
+      : "say only that you cannot save to memory here and that nothing was saved";
+  return `This turn cannot save anything to your memory. When someone asks you to remember something, or to change or forget what you remember, never say or suggest that you did: ${answer}. Give no reason and guess at none, and do not say that there is other memory.`;
+}
 
 /** Recheck the first delivery under the session lock. A redelivery repeats
  * the same attempt's decision, including the memory it was handed. A turn that
@@ -133,20 +151,19 @@ export async function prepareTurnHandoff(
   if (await answersOutside(tx, sources, session)) {
     delivered.message = `${SHARED_CHANNEL_LINE}\n\n${delivered.message}`;
   }
-  const memory = redelivery
-    ? null
-    : await memoryNow(
-        tx,
-        {
-          session,
-          turn,
-          prepended:
-            delivered.record?.prependSkipReason === null
-              ? delivered.record.prependedTurn
-              : null,
-        },
-        sources,
-      );
+  const judgedNow = await memoryNow(
+    tx,
+    {
+      session,
+      turn,
+      prepended:
+        !redelivery && delivered.record?.prependSkipReason === null
+          ? delivered.record.prependedTurn
+          : null,
+    },
+    sources,
+  );
+  const memory = redelivery ? null : judgedNow;
   const held =
     memory === null ? "same" : await heldByWorker(tx, attempt.id, memory);
   if (held === "other") return "other_memory";
@@ -155,6 +172,19 @@ export async function prepareTurnHandoff(
     (await handedOther(tx, session.id, turn.memoryFolderIds ?? []))
   ) {
     delivered.message = `${WITHDRAWN_MEMORY_LINE}\n\n${delivered.message}`;
+  }
+  // A worker handed no memory, or a turn handed out as reading only, saves
+  // nothing even where one judged now would.
+  const saves =
+    held !== "none" && (memory !== null || turn.memoryAccess === "read_write");
+  const unsaved = unsavedMemoryLine(
+    judgedNow.saving === "here" && !saves ? "nowhere" : judgedNow.saving,
+    session.parentConversationId === null && turn.slackMessage === null
+      ? "session"
+      : "thread",
+  );
+  if (unsaved !== null) {
+    delivered.message = `${unsaved}\n\n${delivered.message}`;
   }
   const preface = await agentsMdAtHandOut(tx, session, turn, attempt.id);
   const revoked =

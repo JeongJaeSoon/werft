@@ -17,6 +17,7 @@ import {
   memoryFolderKeyText,
   memoryFoldersFor,
   memoryPlanOf,
+  memorySavingOf,
 } from "./memory-folders.ts";
 
 const channel = { slackTeamId: "T1", channelId: "C1" };
@@ -285,6 +286,50 @@ describe("the memory a turn is handed", () => {
       );
     }
   });
+
+  test.each<
+    [
+      string,
+      Partial<MemoryTurnReach>,
+      asker: MemoryTurnReach["askerKind"],
+      ReturnType<typeof memorySavingOf>,
+    ]
+  >([
+    ["a turn that writes", {}, "member", "here"],
+    [
+      "a session that took in what no folder names",
+      { taken: "unknown" },
+      "member",
+      "new_thread",
+    ],
+    [
+      "a member's turn with another's words",
+      { askerKind: "guest" },
+      "member",
+      "new_thread",
+    ],
+    ["a guest's own turn", { askerKind: "guest" }, "guest", "nowhere"],
+    [
+      "an agent that only reads",
+      { agentAccess: "read_only", taken: "unknown" },
+      "member",
+      "nowhere",
+    ],
+    [
+      "a session shared with some",
+      { audiences: [{ kind: "members" }] },
+      "member",
+      "nowhere",
+    ],
+    ["a preview", { preview: true }, "member", "nowhere"],
+    ["an agent whose memory is off", { agentAccess: "off" }, "member", null],
+    ["a workspace whose ceiling is off", { ceiling: "off" }, "member", null],
+  ])(
+    "asked to remember something, %s says where that is saved",
+    (_name, changed, asker, saving) => {
+      expect(memorySavingOf({ ...OPEN, ...changed }, asker)).toBe(saving);
+    },
+  );
 
   test("a turn writes only for a person or their routine, whatever else is so", () => {
     assertProperty(

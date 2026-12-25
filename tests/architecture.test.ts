@@ -4939,6 +4939,8 @@ describe("architecture", () => {
     expect(await callers("creditedRequesterKindOf")).toEqual([
       "packages/db/src/memory/memory-store.ts",
       "packages/db/src/sessions/attempt-requesters.ts",
+      // Lends nothing: what someone who asks for a memory is told.
+      "packages/db/src/sessions/memory-turns.ts",
     ]);
   });
 

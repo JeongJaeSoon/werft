@@ -79,6 +79,7 @@ import { closeAtomic } from "./close-control.ts";
 import { CUT_OFF_INPUT_LINE } from "./cut-off-input.ts";
 import { markCutTurnRetrySince } from "./cut-turn-retry-since.ts";
 import { closeSessionRow } from "./recovery-control.ts";
+import { unsavedMemoryLine } from "./turn-handoff.ts";
 import { createPostgresWorkerUnitOfWork } from "./worker-unit-of-work.ts";
 
 const OWNER = testCaller("00000000-0000-4000-8000-00000000000a");
@@ -2468,9 +2469,23 @@ describe(`what a turn hands in at its end (${ENGINE})`, () => {
     await linkSlackAccount(db, { ...worker, userId: guest, kind: "guest" });
     await allowGuests(db, worker.workspaceId, true);
     await turnAskedBy(worker.sessionId, 2, onTheWeb(guest));
+    // The member is sent to a new session, which would save it; the guest is
+    // not, and neither is told why. A redelivery says the same.
+    const says = {
+      read_write: null,
+      off: unsavedMemoryLine("nowhere", "session"),
+      read_only: unsavedMemoryLine("new_thread", "session"),
+    };
     for (const access of ["read_write", "off", "read_only"] as const) {
       const handed = await withGuestUseOpen(() => handOut(gateway, worker));
       expect(handed.memory_access).toBe(access);
+      const again = await withGuestUseOpen(() => handOut(gateway, worker));
+      for (const { message } of [handed, again]) {
+        const line = says[access];
+        expect(message.includes("cannot save")).toBe(line !== null);
+        if (line !== null) expect(message).toContain(line);
+        expect(message).not.toMatch(/guest|outside|compan|organi[sz]ation/i);
+      }
       await finish(gateway, worker, handed.turn_id);
       const before = await allMemory();
       const writes = access === "read_write";

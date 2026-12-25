@@ -222,6 +222,24 @@ export function memoryPlanOf(turn: MemoryTurnReach): MemoryPlan {
   return { read, write: writes ? write : null };
 }
 
+/**
+ * What someone who asks a turn to remember something is told of it: that it is
+ * saved `here`, that a `new_thread` would save it, or that it is saved
+ * `nowhere`. Null while the agent has no memory at all.
+ */
+export type MemorySaving = "here" | "new_thread" | "nowhere";
+
+/** `asker`: the kind of the turn's own requester, whoever else it takes in. */
+export function memorySavingOf(
+  turn: MemoryTurnReach,
+  asker: MemoryTurnReach["askerKind"],
+): MemorySaving | null {
+  if (lowestMemoryAccess(turn.agentAccess, turn.ceiling) === "off") return null;
+  if (memoryPlanOf(turn).write !== null) return "here";
+  const anew = memoryPlanOf({ ...turn, askerKind: asker, taken: [] });
+  return anew.write === null ? "nowhere" : "new_thread";
+}
+
 /** `MemoryPlan` as a turn's `memory_access`. */
 export const memoryAccessOfPlan = (plan: MemoryPlan): MemoryAccess =>
   plan.read.length === 0

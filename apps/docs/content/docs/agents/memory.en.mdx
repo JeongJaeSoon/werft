@@ -35,11 +35,11 @@ Once a session has read the managing team's folder or another person's "me" fold
 
 ### Asking it to remember
 
-When you say "remember this" in a short conversation, the agent opens a task that writes it to the folder of that place, and tells you in words which memory it is in once it is saved. If it could not be saved, or memory is off, the agent says so.
+When you say "remember this" in a short conversation, the agent opens a task that writes it to the folder of that place, and tells you in words which memory it is in once it is saved. If it could not be saved, the agent says so, and asks you to say it again in a new thread when one could save it. If memory is off, it says that.
 
 ### Memory from before folders [#earlier-memory]
 
-No existing memory is deleted or changed. A file confirmed to come from one place is put in that place's folder when the API starts. A file that came from several places or has no record of where, one from a channel that has someone from outside in it now, and the `MEMORY.md` the agent used to write are put in no folder and not used in answers. Files that could not be confirmed are looked at again the next time the API starts.
+No existing memory is deleted or changed. A file confirmed to come from one place is put in that place's folder when the API starts. The rest, and the `MEMORY.md` the agent used to write, are put in no folder and not used in answers. Files that could not be confirmed are looked at again the next time the API starts.
 
 ## Access levels and the ceiling
 

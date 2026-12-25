@@ -8,9 +8,11 @@ import {
   type HeldMemoryFolder,
   MEMORY_FOLDER_DIRECTORIES,
   type MemoryFolderKey,
+  type MemorySaving,
   type MemoryTurnReach,
   memoryAccessOfPlan,
   memoryPlanOf,
+  memorySavingOf,
   sameMemoryFolder,
 } from "@werft-ai/platform";
 import { and, eq, isNull, sql } from "drizzle-orm";
@@ -24,7 +26,11 @@ import {
 import type { Database } from "../queries.ts";
 import { attempts, sessions, turns } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
-import { outsiderBefore, turnVoiceKindOf } from "./attempt-requesters.ts";
+import {
+  creditedRequesterKindOf,
+  outsiderBefore,
+  turnVoiceKindOf,
+} from "./attempt-requesters.ts";
 import { conversationAudiences, sessionAudiences } from "./memory-audience.ts";
 import { nextTurnOf } from "./next-turn.ts";
 
@@ -36,8 +42,12 @@ export type TurnMemory = {
   write: HeldMemoryFolder | null;
 };
 
-/** With whether its session was handed some before that this turn is not. */
-export type SessionTurnMemory = TurnMemory & { withdrawn: boolean };
+export type SessionTurnMemory = TurnMemory & {
+  /** Whether its session was handed some before that this turn is not. */
+  withdrawn: boolean;
+  /** What it says when asked to remember something; null while memory is off. */
+  saving: MemorySaving | null;
+};
 
 export const NO_MEMORY: TurnMemory = { access: "off", read: [], write: null };
 
@@ -427,7 +437,11 @@ export async function memoryNow(
   const { session, turn } = input;
   const of = await memorySessionOf(tx, session.id);
   if (of === null || of.agentAccess === "off" || of.ceiling === "off") {
-    return { ...NO_MEMORY, withdrawn: await handedOther(tx, session.id, []) };
+    return {
+      ...NO_MEMORY,
+      withdrawn: await handedOther(tx, session.id, []),
+      saving: null,
+    };
   }
   const agent = { workspaceId: of.workspaceId, agentId: of.agentId };
   const { audiences, personUserId } = await sessionAudiences(
@@ -441,7 +455,7 @@ export async function memoryNow(
   const membersOnly =
     audiences.some(({ kind }) => kind !== "shared_channel") &&
     (await outsiderBefore(tx, session.id, turn.sequence));
-  const memory = await heldMemoryOf(tx, agent, {
+  const reach: MemoryTurnReach = {
     agentAccess: of.agentAccess,
     ceiling: of.ceiling,
     audiences,
@@ -455,9 +469,14 @@ export async function memoryNow(
     preview: session.preview,
     conversation: false,
     taken: membersOnly ? "unknown" : await takenIn(tx, turn, personUserId),
-  });
+  };
+  const memory = await heldMemoryOf(tx, agent, reach);
   return {
     ...memory,
+    saving: memorySavingOf(
+      reach,
+      await creditedRequesterKindOf(tx, of.workspaceId, turn),
+    ),
     withdrawn: await handedOther(
       tx,
       session.id,
