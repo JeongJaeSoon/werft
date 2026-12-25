@@ -42,6 +42,8 @@ const KO = {
   holdGuest: "게스트가 있는 채널이라 먼저 보여 드려요.",
   holdAdmin: "워크스페이스 설정에 따라 먼저 보여 드려요.",
   holdAll: "올리기 전에 먼저 보여 드려요.",
+  holdLong:
+    "답이 길어서 여기에 담지 못했어요. 웹에서 모두 읽고 올릴지 정해 주세요.",
   seen: "올리면 채널 사람이 모두 보고, Werft 웹에서도 이 에이전트를 쓸 수 있는 사람이 봅니다.",
   post: "스레드에 올리기",
   drop: "올리지 않기",
@@ -90,6 +92,8 @@ export const SLACK_OWN_ACCOUNT_MESSAGES: Readonly<
     holdGuest: "This channel has guests, so you see it first.",
     holdAdmin: "Because of a workspace setting, you see it first.",
     holdAll: "You see it before it's posted.",
+    holdLong:
+      "This answer is too long to show here. Read it all on the web, then choose whether to post it.",
     seen: "Once it's posted, everyone in the channel can see it, and so can people who can use this agent in Werft on the web.",
     post: "Post to thread",
     drop: "Don't post",
@@ -134,6 +138,8 @@ export const SLACK_OWN_ACCOUNT_MESSAGES: Readonly<
     holdGuest: "ゲストがいるチャンネルなので、先にお見せします。",
     holdAdmin: "ワークスペースの設定により、先にお見せします。",
     holdAll: "投稿する前に、先にお見せします。",
+    holdLong:
+      "回答が長く、ここに表示できませんでした。ウェブで全文を読んでから、投稿するかどうかを決めてください。",
     seen: "投稿すると、チャンネルの全員が見られ、Werftのウェブでも、このエージェントを使える人が見られます。",
     post: "スレッドに投稿",
     drop: "投稿しない",

@@ -125,6 +125,39 @@ describe("the card of a call of the post tool", () => {
     expect(JSON.stringify(long.blocks)).not.toContain("글글");
   });
 
+  test.each([
+    [
+      "ko",
+      "답이 길어서 여기에 담지 못했어요. 웹에서 모두 읽고 올릴지 정해 주세요.",
+    ],
+    [
+      "en",
+      "This answer is too long to show here. Read it all on the web, then choose whether to post it.",
+    ],
+    [
+      "ja",
+      "回答が長く、ここに表示できませんでした。ウェブで全文を読んでから、投稿するかどうかを決めてください。",
+    ],
+  ] as const)(
+    "says where a post too long for the card would stand that it is, and where to read it (%s)",
+    (locale, line) => {
+      const text = "y".repeat(THREAD_POST_CARD_TEXT_MAX + 1);
+      const { blocks } = cardOf(asked({ text }), { locale });
+      expect((blocks as Block[]).map(({ type }) => type)).toEqual([
+        "section",
+        "section",
+        "context",
+        "actions",
+      ]);
+      expect(blocks[1]).toEqual({
+        type: "section",
+        text: { type: "mrkdwn", text: line },
+      });
+      const short = cardOf(asked({ text: "x" }), { locale });
+      expect(JSON.stringify(short.blocks)).not.toContain(line);
+    },
+  );
+
   test("with no safe link to the web, a post it cannot show has no button at all", () => {
     const text = "y".repeat(THREAD_POST_CARD_TEXT_MAX + 1);
     expect(

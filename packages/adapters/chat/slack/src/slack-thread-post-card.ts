@@ -57,8 +57,9 @@ function answerBlocks(input: unknown, guard: SlackTextGuard): unknown[] | null {
 /**
  * The card for a call of the post tool, to the one person who may answer it:
  * the whole post, drawn as the thread would show it, since an allow posts
- * just that. One the card cannot hold whole has no button to post it: it is
- * answered on the web, where all of it is shown. Null for any other request.
+ * just that. One the card cannot hold whole has no button to post it: a line
+ * in its place sends its person to the web, where all of it is shown and
+ * answered. Null for any other request.
  */
 export function slackThreadPostCard(
   prompt: SlackPrompt,
@@ -108,7 +109,9 @@ export function slackThreadPostCard(
         type: "section",
         text: { type: "mrkdwn", text: `*${say("holdQ")}*\n${why}` },
       },
-      ...(answer === null ? [] : [divider, ...answer, divider]),
+      ...(answer === null
+        ? [{ type: "section", text: { type: "mrkdwn", text: say("holdLong") } }]
+        : [divider, ...answer, divider]),
       {
         type: "context",
         elements: [{ type: "mrkdwn", text: say("seen") }],
