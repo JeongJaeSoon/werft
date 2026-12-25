@@ -261,8 +261,9 @@ export async function drainSlackOutbox(deps: {
   dmOpenWait?: SlackDmOpenWait;
   /**
    * Closes the links of closed sessions once their last report is in, so the
-   * thread's next mention opens a new link. Off when absent; the slack role
-   * turns it on as the console's `slack_close_links` says, each pass.
+   * thread's next mention opens a new link. Off (or absent), only those a
+   * person ended close; the slack role sets it as the console's
+   * `slack_close_links` says, each pass.
    */
   closeLinks?: boolean;
   now?: () => number;
@@ -413,18 +414,26 @@ export async function drainSlackOutbox(deps: {
       ? { kind: "failed", code: OUTSIDERS_PRESENT_CODE }
       : untold(input, OUTSIDERS_UNCONFIRMED_CODE);
   };
-  // What a turn read of other channels is judged once more as its words are
-  // about to be posted. Refused, they are not posted and the thread is told
-  // so instead, once; null lets the row go.
+  // What a turn read of other channels, and how long ago it searched, is
+  // judged once more as its words are about to be posted. Refused, they are
+  // not posted and the thread is told so instead, once; null lets the row go.
+  // A line of the server's own holds none of the turn's words, though it has
+  // the turn's id and may have its answer's key: it goes however late.
   const channelReadHeld = async (
     input: RowDeliveryInput,
   ): Promise<DeliveryOutcome | null> => {
     const { row } = input;
     const turnId = row.conversationTurnId ?? null;
-    if (deps.channelReads === undefined || turnId === null) return null;
-    let withheld: Awaited<ReturnType<ChannelReadGate["recheck"]>>;
+    if (
+      deps.channelReads === undefined ||
+      turnId === null ||
+      surfaceOutboxLook(row) === "notice"
+    ) {
+      return null;
+    }
+    let instead: Awaited<ReturnType<ChannelReadGate["recheck"]>>;
     try {
-      withheld = await deps.channelReads.recheck(turnId);
+      instead = await deps.channelReads.recheck(turnId);
     } catch (error) {
       deps.logger.warn("Channel reads not judged before a Slack send", {
         id: row.id,
@@ -433,7 +442,8 @@ export async function drainSlackOutbox(deps: {
       return untold(input, "channel_read_unconfirmed");
     }
     // Withheld as the turn decided: the row is what is said instead.
-    if (withheld === null || withheld.text === row.body.text) return null;
+    if (instead === null || instead.text === row.body.text) return null;
+    const { reason, ...body } = instead;
     await deps.outbox.enqueue({
       workspaceId: row.workspaceId,
       agentId: row.agentId,
@@ -446,10 +456,10 @@ export async function drainSlackOutbox(deps: {
       surfaceUserId: null,
       sessionId: null,
       sessionLinkId: null,
-      body: withheld,
-      dedupeKey: `${CHANNEL_READ_WITHHELD_REASON}:${turnId}`,
+      body,
+      dedupeKey: `${reason}:${turnId}`,
     });
-    return { kind: "failed", code: CHANNEL_READ_WITHHELD_REASON };
+    return { kind: "failed", code: reason };
   };
   // Whether a session told of other channels may speak in a place now: who
   // reads there, then whether they could read each channel it was told of.
@@ -742,10 +752,11 @@ export async function drainSlackOutbox(deps: {
   });
   // After the enqueues, so a link closes only past its last report's row;
   // the mark moves first past the rows just enqueued.
-  if (deps.closeLinks === true) {
-    await deps.outbox.advanceAnswered();
-    drain.linksClosed = await deps.outbox.closeFinishedLinks(deps.batchSize);
-  }
+  await deps.outbox.advanceAnswered();
+  drain.linksClosed = await deps.outbox.closeFinishedLinks(
+    deps.batchSize,
+    deps.closeLinks === true ? "all" : "ended_by_person",
+  );
   if (deps.botToken === null) return drain;
 
   const botTokenOf = deps.botToken;

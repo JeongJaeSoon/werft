@@ -14,6 +14,7 @@ import {
 } from "@werft-ai/ui";
 import { Info, MessageSquare, Wrench } from "lucide-react";
 import { Fragment, useId, useMemo, useRef, useState } from "react";
+import { useWerft } from "../provider.tsx";
 import type { SessionEventFrame } from "../sessions.ts";
 import {
   chatItems,
@@ -38,6 +39,8 @@ type PlainRow = {
   readonly what: string;
   readonly under: string;
   readonly icon: typeof MessageSquare;
+  /** Ends in a link to the reader's own accounts. */
+  readonly signIn?: boolean;
 };
 
 /** A system event: its kind, state, time and person, then what was said. */
@@ -64,6 +67,16 @@ const TOOLS_SKIPPED = {
   agent_turn: "session.record.toolsSkipped.agentTurn",
 } as const satisfies Record<
   NonNullable<TurnSummary["workspace_tools_skipped"]>,
+  string
+>;
+
+/** By the account used in place of the one to be signed in to again. */
+const SIGN_IN_AGAIN = {
+  agent: "session.record.ownAccount.signInAgent",
+  workspace: "session.record.ownAccount.signInWorkspace",
+  none: "session.record.ownAccount.signIn",
+} as const satisfies Record<
+  NonNullable<TurnSummary["own_accounts_unused"]>[number]["used"],
   string
 >;
 
@@ -136,6 +149,20 @@ export function SessionRecord({
       }),
     }));
     for (const turn of turns ?? []) {
+      for (const { server, reason, used } of turn.own_accounts_unused ?? []) {
+        notices.push({
+          kind: "notice",
+          id: `own-account:${turn.turn_id}:${server}:${used}`,
+          at: turn.ended_at ?? turn.created_at,
+          text: t(
+            reason === "not_connected"
+              ? "session.record.ownAccount.none"
+              : SIGN_IN_AGAIN[used],
+            { server },
+          ),
+          ...(used === "none" ? { signIn: true as const } : {}),
+        });
+      }
       if (turn.workspace_tools_skipped === undefined) continue;
       notices.push({
         kind: "notice",
@@ -234,6 +261,7 @@ export function SessionRecord({
           icon: Info,
           what: item.text,
           under: clock(item.at),
+          signIn: item.kind === "notice" && item.signIn === true,
         });
       }
     }
@@ -348,6 +376,8 @@ export function SessionRecord({
 
 function PlainLine({ row }: { readonly row: PlainRow }) {
   const Icon = row.icon;
+  const { t } = useBlockText();
+  const { renderLink } = useWerft();
   return (
     <div className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] gap-x-2 py-1.5">
       <span className="w-4">
@@ -362,6 +392,16 @@ function PlainLine({ row }: { readonly row: PlainRow }) {
         className="min-w-0 [overflow-wrap:anywhere]"
       >
         {row.what}
+        {row.signIn ? (
+          <>
+            {" · "}
+            {renderLink({
+              to: "account",
+              id: "linked-accounts",
+              children: t("session.record.ownAccount.open"),
+            })}
+          </>
+        ) : null}
       </span>
       <span
         data-slot="session-record-under"

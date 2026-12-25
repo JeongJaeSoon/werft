@@ -28,6 +28,7 @@ import { interruptTurn } from "./interrupt-control.ts";
 import type { OutsideStopParticipation } from "./outside-stop.ts";
 import type { ContinuationSources } from "./parked-group.ts";
 import { cancelQueuedInput } from "./recovery-control.ts";
+import { settleStatus } from "./session-events.ts";
 import { shareScopeOf } from "./session-projections.ts";
 
 /** The surface's part in stopping what a departed person asked for. */
@@ -202,6 +203,7 @@ export async function stopRequesterTurns(
         }
       }
     }
+    await settleStatus(tx, { sessionId: session.id, now: at });
     const first = open[0]?.id ?? cancelled[0]?.id;
     if (first !== undefined) {
       await surface.stoppedOutside(tx, {

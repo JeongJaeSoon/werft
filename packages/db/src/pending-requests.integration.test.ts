@@ -491,7 +491,8 @@ integration("pending requests and answers on PostgreSQL", () => {
     const withdrawn = await register(worker, permission("b"), HASH_B);
     await db
       .update(pendingRequests)
-      .set({ resolvedAt: new Date() })
+      // Before the other ran out, so not because of it.
+      .set({ resolvedAt: new Date(Date.now() - 60_000) })
       .where(eq(pendingRequests.requestId, withdrawn.requestId));
     expect(
       await store.displayOf(owner.ownerId, sessionId, withdrawn.requestId),
@@ -2333,6 +2334,8 @@ integration("pending requests and answers on PostgreSQL", () => {
       `question:${pending.requestId}`,
       "status:needs_input",
       `status:${detail?.status}`,
+      // The record that it closed.
+      "system",
     ]);
   });
 

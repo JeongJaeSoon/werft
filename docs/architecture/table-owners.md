@@ -207,6 +207,8 @@
 | `session_cleanup_sweep` | `sessions` | Kiel |
 | `session_cleanups` | `sessions` | Kiel |
 | `session_commit_attributions` | `sessions` | Kiel |
+| `session_ending_notices` | `sessions` | Kiel |
+| `session_endings` | `sessions` | Kiel. 사람이 실행이 묶인 세션을 끝낼 때 한 줄. reconciler가 하던 바깥일을 정리하고, API가 GitHub에 물은 답을 더한다(`sessions/session-endings.ts`) |
 | `session_event_archives` | `sessions` | Kiel |
 | `session_forks` | `sessions` | Kiel |
 | `session_outcomes` | `sessions` | Kiel |
@@ -248,6 +250,7 @@
 | `slack_inbound_events` | `surface` | Wache |
 | `slack_install_states` | `surface` | Wache |
 | `slack_installations` | `surface` | Wache |
+| `slack_member_notices` | `surface` | Wache. 워크스페이스의 기본 Slack 앱이 구성원에게 보내는 알림 DM. 일 × 알림 종류 × 사람마다 하나이고, 같은 일을 두 번 알리지 않게 지우지 않는다. 글에 넣을 이름은 끝나면 비운다 |
 | `slack_outbox` | `surface` | Wache |
 | `slack_outbox_rate_blocks` | `surface` | Wache |
 | `slack_people_kinds` | `surface` | Wache. 설치의 Slack 사람마다 종류(member, guest, external)와 들은 때. id와 종류만 둔다. 설치를 폐기하면 지우고, 연결된 계정의 guest 줄만 남긴다 |

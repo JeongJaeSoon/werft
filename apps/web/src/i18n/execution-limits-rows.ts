@@ -167,7 +167,8 @@ export const ko = {
   "limits.cleanup.zero": "정리하지 않음",
   "limits.cleanup.refused": "정리가 아무 세션도 알리거나 삭제하지 않습니다.",
   "limits.closeLinks.title": "끝난 세션의 Slack 스레드 연결 끊기",
-  "limits.closeLinks.hint": "그 스레드에서 다시 부르면 새 세션이 시작됩니다.",
+  "limits.closeLinks.hint":
+    "그 스레드에서 다시 부르면 새 세션이 시작됩니다. 끄면 새 스레드에서 불러 달라고 답합니다. 사람이 종료한 세션의 연결은 이 설정과 상관없이 끊깁니다.",
   "limits.closeLinks.detail": "저장하면 10초 안에 적용됩니다.",
   "limits.closeLinks.refused": "스레드 연결을 끊지 않습니다.",
   "limits.packageAge.title": "새로 나온 패키지 버전을 기다리는 기간",
@@ -424,7 +425,8 @@ export const en: Record<keyof typeof ko, string> = {
   "limits.cleanup.refused":
     "the cleanup neither announces nor deletes any session.",
   "limits.closeLinks.title": "Unlink Slack threads of closed sessions",
-  "limits.closeLinks.hint": "Calling again in the thread starts a new session.",
+  "limits.closeLinks.hint":
+    "Calling again in the thread starts a new session. When off, the reply asks to call from a new thread. A session a person ended is unlinked whatever this says.",
   "limits.closeLinks.detail": "A save applies within 10 seconds.",
   "limits.closeLinks.refused": "no thread is unlinked.",
   "limits.packageAge.title": "Wait before using a new package version",
@@ -686,7 +688,7 @@ export const ja: Record<keyof typeof ko, string> = {
     "整理はどのセッションもお知らせせず、削除もしません。",
   "limits.closeLinks.title": "終了したセッションの Slack スレッドの接続を切る",
   "limits.closeLinks.hint":
-    "そのスレッドで再び呼ぶと新しいセッションになります。",
+    "そのスレッドで再び呼ぶと新しいセッションになります。オフにすると、新しいスレッドで呼ぶよう案内します。人が終了したセッションの接続は、この設定に関係なく切れます。",
   "limits.closeLinks.detail": "保存すると 10 秒以内に適用されます。",
   "limits.closeLinks.refused": "スレッドの接続を切りません。",
   "limits.packageAge.title": "新しいパッケージ版を待つ期間",

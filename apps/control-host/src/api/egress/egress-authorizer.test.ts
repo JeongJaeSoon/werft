@@ -2204,6 +2204,9 @@ describe("egress authorizer: remote MCP", () => {
         registeredPublicDeny: false,
       },
     ]);
+
+    await ask(body, { headers: { "x-werft-mcp-session-account": "a1" } });
+    expect(asked[2]).toMatchObject({ sessionAccount: "a1" });
   });
 
   test("says whether the proxy keeps to the registered-upstream mark", async () => {

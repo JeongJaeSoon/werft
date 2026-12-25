@@ -165,4 +165,6 @@ export const DISCONNECTED = {
   accessExpiresAt: null,
   grantedScope: null,
   refreshFailedAt: null,
+  // What the server listed to the credential that goes.
+  toolList: null,
 };

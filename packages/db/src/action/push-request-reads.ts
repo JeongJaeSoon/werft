@@ -1,9 +1,11 @@
 import {
+  OPEN_PULL_REQUEST_STAGES,
   OPEN_PUSH_REQUEST_STATES,
+  type PushRefusal,
   WAITING_PUSH_INTENT_STATUSES,
 } from "@werft-ai/contracts";
 import type { SessionPush } from "@werft-ai/platform";
-import { eq, type SQL, sql } from "drizzle-orm";
+import { and, asc, eq, gte, inArray, or, type SQL, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { pushRequests } from "../schema.ts";
 import { joinTurn } from "../sessions/index.ts";
@@ -185,4 +187,84 @@ export async function pushDeciderKind(
     .where(eq(pushRequests.id, requestId.toLowerCase()))
     .limit(1);
   return facts?.principal ?? null;
+}
+
+/**
+ * How far a push request got, for one whose session has ended: which of its
+ * two steps it is at, and what is known of that step. `lost`: the platform
+ * stopped without knowing whether GitHub took it.
+ */
+export type EndedPush = {
+  id: string;
+  step: "push" | "pull_request";
+  state: "open" | "done" | "not_done" | "lost";
+  repositoryId: string;
+  branch: string;
+  commit: string;
+  /** The turn that asked for it; null for a request no intent made. */
+  turnId: number | null;
+};
+
+const LOST_PUSH_REFUSALS = [
+  "lease_expired",
+  "push_failed",
+] as const satisfies readonly PushRefusal[];
+
+/** The session's push requests `ids` names, and those made since `since`. */
+export async function endedPushesOf(
+  db: Database,
+  at: { sessionId: string; ids: readonly string[]; since: Date },
+): Promise<EndedPush[]> {
+  return db
+    .select({
+      id: pushRequests.id,
+      step: sql<
+        EndedPush["step"]
+      >`CASE WHEN ${pushRequests.state} = 'pushed' AND ${pushRequests.prState} IS NOT NULL THEN 'pull_request' ELSE 'push' END`,
+      state: sql<EndedPush["state"]>`CASE
+        WHEN ${pushRequests.state} IN (${sqlLiterals(OPEN_PUSH_REQUEST_STATES)}) THEN 'open'
+        WHEN ${pushRequests.state} = 'failed' AND ${pushRequests.pushError} ->> 'refusal' IN (${sqlLiterals(LOST_PUSH_REFUSALS)}) THEN 'lost'
+        WHEN ${pushRequests.state} <> 'pushed' THEN 'not_done'
+        WHEN ${pushRequests.prState} IN (${sqlLiterals(OPEN_PULL_REQUEST_STAGES)}) THEN 'open'
+        WHEN ${pushRequests.prState} = 'uncertain' THEN 'lost'
+        WHEN ${pushRequests.prState} IN ('failed', 'cancelled') THEN 'not_done'
+        ELSE 'done' END`,
+      repositoryId: pushRequests.repositoryId,
+      branch: pushRequests.targetBranch,
+      commit: pushRequests.gitCommit,
+      turnId: sql<number | null>`(SELECT i.turn_id FROM push_intents i
+        WHERE i.push_request_id = ${pushRequests.id}
+        ORDER BY i.turn_id LIMIT 1)`.mapWith((id) => Number(id)),
+    })
+    .from(pushRequests)
+    .where(
+      and(
+        eq(pushRequests.sessionId, at.sessionId),
+        or(
+          inArray(pushRequests.id, [...at.ids]),
+          gte(pushRequests.createdAt, at.since),
+        ),
+      ),
+    )
+    .orderBy(asc(pushRequests.createdAt), asc(pushRequests.id));
+}
+
+/** Of the session's push requests, those the platform is still at. */
+export async function openPushIdsOf(
+  db: Database,
+  sessionId: string,
+): Promise<string[]> {
+  const rows = await db
+    .select({ id: pushRequests.id })
+    .from(pushRequests)
+    .where(
+      and(
+        eq(pushRequests.sessionId, sessionId),
+        or(
+          inArray(pushRequests.state, [...OPEN_PUSH_REQUEST_STATES]),
+          inArray(pushRequests.prState, [...OPEN_PULL_REQUEST_STAGES]),
+        ),
+      ),
+    );
+  return rows.map((row) => row.id);
 }

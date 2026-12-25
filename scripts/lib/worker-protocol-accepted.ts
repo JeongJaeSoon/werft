@@ -21,4 +21,9 @@ export const ACCEPTED: readonly {
     why: "set on the running config alone, for a worker that announces session_allow_rules",
     proof: "packages/platform/src/workers/worker-gateway-remember.test.ts",
   })),
+  ...["runtime_config", "restore_runtime_configs[]"].map((config) => ({
+    problem: `/bootstrap-claim response $.${config}.workspace_mcp_sign_in_again: the receiver refuses this key (additionalProperties: false)`,
+    why: "sent only to a worker that announced the capability of that name, and in no restore config",
+    proof: "packages/platform/src/workers/worker-gateway-workspace-mcp.test.ts",
+  })),
 ];

@@ -36,6 +36,11 @@ export type McpEgressRequest = {
    * `registered-public-deny`).
    */
   registeredPublicDeny?: boolean;
+  /**
+   * The account (`EgressUpstream.account`) the exchange's MCP session was
+   * begun on; absent for one in no session, or from a proxy before the mark.
+   */
+  sessionAccount?: string;
 };
 
 export type McpEgressDecision =

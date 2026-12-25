@@ -12,7 +12,7 @@ import {
   type SlackSendResponse,
 } from "./slack-config-api.ts";
 import { drainSlackOutbox } from "./slack-outbox.ts";
-import { slackAgentSender } from "./slack-outbox-render.ts";
+import { slackAgentSender, slackSystemSender } from "./slack-sender-name.ts";
 
 // A task's rows go out as "agent [task]", the agent's other rows as the
 // agent, and an app without chat:write.customize as itself.
@@ -47,37 +47,59 @@ describe("slackAgentSender", () => {
     ).toBe("Payments Agent [a b]");
   });
 
-  test("fits 80 characters exactly, and cuts at 80 past it", () => {
+  test("fits 50 characters exactly, and cuts at 50 past it", () => {
     const name = "Payments Agent";
-    // 14 + " [" + title + "]" = 80 with a 63-character title.
-    const fits = "t".repeat(63);
+    // 14 + " [" + title + "]" = 50 with a 33-character title.
+    const fits = "t".repeat(33);
     expect(slackAgentSender({ agentName: name, taskTitle: fits })).toBe(
       `${name} [${fits}]`,
     );
     const over = slackAgentSender({ agentName: name, taskTitle: `${fits}u` });
-    expect([...(over ?? "")]).toHaveLength(80);
-    expect(over).toBe(`${name} [${"t".repeat(62)}…]`);
+    expect([...(over ?? "")]).toHaveLength(50);
+    expect(over).toBe(`${name} [${"t".repeat(32)}…]`);
+    expect(
+      slackAgentSender({
+        agentName: "결제 담당",
+        taskTitle: "로그인 오류 고치기 ".repeat(8),
+      }),
+    ).toBe(
+      "결제 담당 [로그인 오류 고치기 로그인 오류 고치기 로그인 오류 고치기 로그인 오류 고…]",
+    );
     // Counted in characters, so no surrogate pair is split.
     const emoji = slackAgentSender({
       agentName: name,
       taskTitle: "🚀".repeat(70),
     });
-    expect([...(emoji ?? "")]).toHaveLength(80);
+    expect([...(emoji ?? "")]).toHaveLength(50);
     expect(emoji?.endsWith("🚀…]")).toBe(true);
   });
 
   test("keeps a title that fits exactly, and drops one with no room to cut", () => {
-    const name = "n".repeat(76);
+    const name = "n".repeat(46);
     expect(slackAgentSender({ agentName: name, taskTitle: "x" })).toBe(
       `${name} [x]`,
     );
     expect(slackAgentSender({ agentName: name, taskTitle: "xy" })).toBe(name);
   });
 
-  test("cuts a name too long for a title at 80 and drops the title", () => {
-    const long = "n".repeat(90);
-    expect(slackAgentSender({ agentName: long, taskTitle: "x" })).toBe(
-      "n".repeat(80),
+  test("a name of 50 stays whole; a longer one is cut there, its title dropped", () => {
+    const whole = "n".repeat(50);
+    expect(slackAgentSender({ agentName: whole, taskTitle: "x" })).toBe(whole);
+    expect(slackAgentSender({ agentName: `${whole}n`, taskTitle: "x" })).toBe(
+      `${"n".repeat(49)}…`,
+    );
+  });
+});
+
+describe("slackSystemSender", () => {
+  test("names Werft and the workspace, a long workspace name cut to fit 50", () => {
+    expect(slackSystemSender("에이콘 랩스")).toBe("Werft · 에이콘 랩스");
+    // "Werft · " takes 8 of the 50.
+    expect(slackSystemSender("가".repeat(42))).toBe(
+      `Werft · ${"가".repeat(42)}`,
+    );
+    expect(slackSystemSender("가".repeat(43))).toBe(
+      `Werft · ${"가".repeat(41)}…`,
     );
   });
 });
@@ -182,7 +204,7 @@ describe("posting over the fake Slack", () => {
     ]);
   });
 
-  test("an instruction keeps its sender's name; a refusal names no one", async () => {
+  test("an instruction keeps its sender's name; a line to one person goes out as the agent", async () => {
     expect(
       await usernames([
         [
@@ -209,7 +231,7 @@ describe("posting over the fake Slack", () => {
       ]),
     ).toEqual([
       ["chat.postMessage", "Ada (Web console)"],
-      ["chat.postEphemeral", null],
+      ["chat.postEphemeral", "Payments Agent"],
       ["chat.postMessage", null],
     ]);
   });
@@ -235,7 +257,10 @@ describe("an app without chat:write.customize", () => {
           sent.push(input);
           return answers.shift() ?? ok;
         },
-        postEphemeral: async () => ok,
+        postEphemeral: async (_token, input) => {
+          sent.push(input);
+          return answers.shift() ?? ok;
+        },
         userImage: async () => null,
       },
       botToken: async () => TOKEN,
@@ -260,6 +285,21 @@ describe("an app without chat:write.customize", () => {
     ]);
     expect(sent[1]).toEqual({ ...sent[0], username: undefined } as never);
     expect(sent[1]).not.toHaveProperty("username");
+  });
+
+  test("a line to one person goes once more as the app, not named again", async () => {
+    const { outcome, sent } = await posts(
+      claim({ kind: "notice", surfaceUserId: "U0READER" }),
+      [refusal("missing_scope"), refusal("invalid_blocks")],
+    );
+    expect(outcome).toMatchObject({ kind: "sent" });
+    expect(
+      sent.map((input) => [input.username ?? null, input.blocks !== undefined]),
+    ).toEqual([
+      ["Payments Agent [Fix the login]", true],
+      [null, true],
+      [null, false],
+    ]);
   });
 
   test("a card goes once more as the app with its blocks", async () => {

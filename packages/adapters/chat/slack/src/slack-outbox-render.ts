@@ -3,7 +3,6 @@ import type {
   SurfaceAiLabel,
   SurfaceOutboxClaim,
   SurfaceOutboxEntry,
-  SurfaceOutboxPostedAs,
   SurfaceUnpostedInstruction,
 } from "@werft-ai/platform";
 import {
@@ -24,6 +23,7 @@ import {
 import { slackRoutineRunBlocks } from "./slack-routine-notice.ts";
 import { slackRoutineProposalRowBlocks } from "./slack-routine-proposal.ts";
 import { slackContextLine, slackTextSections } from "./slack-sections.ts";
+import { SLACK_USERNAME_MAX, slackNameWithin } from "./slack-sender-name.ts";
 import { slackWaitArmedBlocks } from "./slack-wait-notice.ts";
 
 /** chat.postMessage truncates `text` past this many characters. */
@@ -75,9 +75,6 @@ export const SLACK_OUTBOX_MESSAGES: Readonly<
   },
 };
 
-/** Slack cuts a `username` past this many characters. */
-const SLACK_USERNAME_MAX = 80;
-
 /**
  * Who an instruction came from, as its `username`; an app that cannot set
  * the name puts it on the text's first line instead.
@@ -91,32 +88,7 @@ export function slackInstructionSender(
   const name = senderName?.replace(/\s+/g, " ").trim();
   if (!name) return via;
   const suffix = ` (${via})`;
-  return `${[...name].slice(0, SLACK_USERNAME_MAX - suffix.length).join("")}${suffix}`;
-}
-
-/**
- * The name the agent's own row goes out under: "agent [task]" for a task,
- * the agent alone otherwise. A title too long to fit is cut inside its
- * brackets; a name too long for one is cut alone. Null with no name.
- */
-export function slackAgentSender(
-  postedAs: SurfaceOutboxPostedAs | null | undefined,
-): string | null {
-  const oneLine = (value: string | null | undefined) => [
-    ...(value?.replace(/\s+/g, " ").trim() ?? ""),
-  ];
-  const name = oneLine(postedAs?.agentName);
-  if (name.length === 0) return null;
-  const title = oneLine(postedAs?.taskTitle);
-  // " [" and "]" around the title, and "…" when it is cut.
-  const room = SLACK_USERNAME_MAX - name.length - 3;
-  // A cut title needs room for one character and its "…".
-  if (title.length === 0 || (title.length > room && room < 2)) {
-    return name.slice(0, SLACK_USERNAME_MAX).join("");
-  }
-  const shown =
-    title.length <= room ? title : [...title.slice(0, room - 1), "…"];
-  return `${name.join("")} [${shown.join("")}]`;
+  return `${slackNameWithin(name, SLACK_USERNAME_MAX - suffix.length)}${suffix}`;
 }
 
 /**

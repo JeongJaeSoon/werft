@@ -304,7 +304,7 @@ OpenAPI: [`interruptSession`](/reference/http-api/session-control/interruptSessi
 | `interrupt` | 돌고 있는 턴 하나를 끊는다 | `target_turn_id` |
 | `pause` | 세션을 멈춘다. 메시지는 받지 않는다 | `expected_revision` |
 | `resume` | 멈춘 세션을 다시 돌린다 | `expected_revision` |
-| `terminate` | 실행을 바로 내린다 | `expected_revision` |
+| `terminate` | 실행을 바로 내리고 세션을 닫는다. 다시 이어 갈 수 없다 | `expected_revision` |
 
 `expected_revision`에는 `GET /v1/sessions/{id}`의 `revision`을 넣는다.
 
@@ -336,16 +336,20 @@ resume=$(curl -sS "$API/v1/sessions/$SID/resume" "${AUTH[@]}" \
   --data "$(jq -nc --argjson revision "$(revision)" '{expected_revision:$revision}')")
 wait_for "/v1/receipts/$(echo "$resume" | jq -r .receipt_id)" .status succeeded
 wait_for "/v1/sessions/$SID" .admission_state active
-doomed=$(curl -sS "$API/v1/sessions/$SID/messages" "${AUTH[@]}" \
+doomed=$(curl -sS "$API/v1/sessions" "${AUTH[@]}" \
   -H "Idempotency-Key: $(uuidgen)" \
-  --data "$(jq -nc --arg message 'GATE-SPEC {"id":"guide-terminate","steps":[],"final":"never","finalDelayMs":300000}' '{message:$message}')")
-DOOMED_TURN=$(echo "$doomed" | jq -r .turn_id)
-wait_for "/v1/sessions/$SID/turns/$DOOMED_TURN" .status running
-terminate=$(curl -sS "$API/v1/sessions/$SID/terminate" "${AUTH[@]}" \
+  --data "$(jq -nc --arg agent "$AGENT" --arg message 'GATE-SPEC {"id":"guide-terminate","steps":[],"final":"never","finalDelayMs":300000}' \
+    '{agent_id:$agent, repository_id:"sample-app", message:$message}')")
+DOOMED=$(echo "$doomed" | jq -r .session_id)
+wait_for "/v1/sessions/$DOOMED/turns/1" .status running
+terminate=$(curl -sS "$API/v1/sessions/$DOOMED/terminate" "${AUTH[@]}" \
   -H "Idempotency-Key: $(uuidgen)" \
-  --data "$(jq -nc --argjson revision "$(revision)" '{expected_revision:$revision, reason:"api guide"}')")
+  --data "$(jq -nc --argjson revision "$(curl -sS "$API/v1/sessions/$DOOMED" "${AUTH[@]}" | jq .revision)" \
+    '{expected_revision:$revision, reason:"api guide"}')")
 echo "$terminate" | jq -e '.receipt_status == "accepted" and .external_effects_reverted == false'
+curl -sS "$API/v1/sessions/$DOOMED" "${AUTH[@]}" | jq -e '.admission_state == "closed"'
 wait_for "/v1/receipts/$(echo "$terminate" | jq -r .receipt_id)" .status succeeded
+curl -sS "$API/v1/sessions/$DOOMED/turns/1" "${AUTH[@]}" | jq -e '.status == "outcome_unknown"'
 ```
 */}
 
@@ -372,7 +376,7 @@ OpenAPI: [`closeSession`](/reference/http-api/session-control/closeSession), [`t
 | 쓰는 때 | 일을 마친 세션을 닫는다 | 멈춰야 하는 실행을 당장 내린다 | 복구할 수 없는 세션을 끝낸다 |
 | scope | `sessions:control` | `sessions:control` | `sessions:recover` |
 | 돌던 턴 | 끝까지 돌고 저장된다 | 바로 끝난다(`outcome_unknown`이 될 수 있다) | 이미 멈춘 세션에 쓴다 |
-| 결과 상태 | `closing` → `closed` | `stopping` → `stopped` | `closed` |
+| 결과 상태 | `closing` → `closed` | 요청 즉시 `closed` | `closed` |
 
 ```sh
 curl -sS "$API/v1/sessions/$SID/close" "${H[@]}" -H "Idempotency-Key: $(uuidgen)" \
@@ -422,7 +426,7 @@ OpenAPI: [`decideSessionRecovery`](/reference/http-api/recovery/decideSessionRec
 | --- | --- |
 | `abandon` | 그 턴을 버리고 이어 간다 |
 | `confirm_completed` | 그 턴이 끝까지 했다고 확인했다(`evidence_ref` 필요) |
-| `start_fresh` | 앞 문맥을 버리고 새로 시작한다 |
+| `start_fresh` | 앞 문맥을 버리고 새로 시작한다. 멈춘 요청은 다시 돌지 않으니 메시지로 새로 보낸다 |
 | `retry_restore` | 저장본을 다시 불러온다 |
 | `close` | 세션을 끝낸다 |
 
@@ -430,26 +434,6 @@ OpenAPI: [`decideSessionRecovery`](/reference/http-api/recovery/decideSessionRec
 curl -sS "$API/v1/sessions/$SID/recovery-decisions" "${H[@]}" -H "Idempotency-Key: $(uuidgen)" \
   -d '{"decision":"abandon","target_turn_id":"6","expected_revision":15,"reason":"no external effect"}'
 ```
-
-{/*
-```bash
-wait_for "/v1/sessions/$SID" .admission_state recovery_required
-curl -sS "$API/v1/sessions/$SID/turns/$DOOMED_TURN" "${AUTH[@]}" \
-  | jq -e '.status == "outcome_unknown"'
-decision=$(curl -sS "$API/v1/sessions/$SID/recovery-decisions" "${AUTH[@]}" \
-  -H "Idempotency-Key: $(uuidgen)" \
-  --data "$(jq -nc --arg turn "$DOOMED_TURN" --argjson revision "$(revision)" \
-    '{decision:"abandon", expected_revision:$revision, reason:"fake call had no external effect", target_turn_id:$turn}')")
-wait_for "/v1/receipts/$(echo "$decision" | jq -r .receipt_id)" .status succeeded
-curl -sS "$API/v1/receipts/$(echo "$decision" | jq -r .receipt_id)" "${AUTH[@]}" \
-  | jq -e '.result.resumable == true'
-recovery_resume=$(curl -sS "$API/v1/sessions/$SID/resume" "${AUTH[@]}" \
-  -H "Idempotency-Key: $(uuidgen)" \
-  --data "$(jq -nc --argjson revision "$(revision)" '{expected_revision:$revision}')")
-wait_for "/v1/receipts/$(echo "$recovery_resume" | jq -r .receipt_id)" .status succeeded
-wait_for "/v1/sessions/$SID" .admission_state active
-```
-*/}
 
 receipt의 `result.resumable`이 `true`면 `resume`으로 세션을 다시 돌린다.
 
