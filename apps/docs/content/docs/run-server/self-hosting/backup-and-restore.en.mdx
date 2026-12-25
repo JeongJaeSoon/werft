@@ -77,8 +77,9 @@ Until the API has finished deleting again, `slack`, `scheduler`, and `reconciler
 - Their logs say `waiting for the api to carry out the recorded deletions` once a minute, and each role's `--health` is unhealthy with the same reason. They start on their own within seconds once the API is done.
 - If the wait does not end, read the API log. An API that cannot reach the bucket or the database does not start, and logs why. If it was cut short while deleting, its next start goes on with what is left.
 - When the database server restarts or another one takes its place, the API looks at the records again within 5 seconds, and the three roles wait briefly meanwhile. A restart of the API alone does not make them wait.
+- The [session event archiving](/run-server/self-hosting/reference/storage#세션-이벤트-보관) job moves nothing meanwhile and leaves it to its next run.
 
-If a record names another workspace than the one its target is in, the API does not apply it and logs an error at every start. Check that you have not attached another installation's database or bucket.
+If the record of a conversation record deletion or of a Slack app's cleanup names another workspace than the one its target is in, the API does not apply it and logs an error at every start. Records of agent memory and of Slack messages are looked up only inside the workspace they name, so a mismatch deletes nothing and logs nothing. If you see the error, check that you have not attached another installation's database or bucket.
 
 Before you restore, check the following.
 

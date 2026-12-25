@@ -4,7 +4,12 @@ import type { PGlite } from "@electric-sql/pglite";
 import * as schema from "@werft-ai/db";
 import { LINE_STALL_MS } from "@werft-ai/db/pool";
 import { createLogger, MemoryLogSink } from "@werft-ai/observability";
-import { deletionRecord, deletionRecordKey } from "@werft-ai/platform";
+import {
+  appliedRecordId,
+  DELETION_RECORDS_PREFIX,
+  deletionRecord,
+  deletionRecordKey,
+} from "@werft-ai/platform";
 import { createMemoryCheckpointObjectStore } from "@werft-ai/testkit/checkpoint-objects";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
@@ -12,6 +17,7 @@ import { bucketServer } from "../testing/bucket-server.ts";
 import {
   DELETION_RECORD_WRITE_MS,
   deletionRecordStore,
+  deletionRecordsAtStart,
   keepDeletionsReplayed,
   replayedAtStart,
   withDeletionRecords,
@@ -149,19 +155,21 @@ describe("the deletion records when the api starts", () => {
   }, 120_000);
   afterAll(() => client.close());
 
-  const start = (
+  const startDeps = (
     objects: Objects | undefined,
     log: ReturnType<typeof logged>,
-  ) =>
-    replayedAtStart({
-      objects,
-      db,
-      startupWait: createStartupWait({
-        logger: log.logger,
-        sleep: async () => {},
-      }),
+    on = db,
+  ) => ({
+    objects,
+    db: on,
+    startupWait: createStartupWait({
       logger: log.logger,
-    });
+      sleep: async () => {},
+    }),
+    logger: log.logger,
+  });
+  const start = (...deps: Parameters<typeof startDeps>) =>
+    replayedAtStart(startDeps(...deps));
 
   test("with the object store disabled it goes on, and says that a restore brings back what was deleted", async () => {
     const log = logged();
@@ -250,14 +258,147 @@ describe("the deletion records when the api starts", () => {
     expect(await schema.deletionsReplayed(db)).toBe(true);
   });
 
-  test("a start that cannot carry them out leaves the other roles waiting", async () => {
-    await forgotten();
-    const list = () => Promise.reject(new Error("denied"));
-    await expect(
-      start({ ...(await bucket()), list }, logged()),
-    ).rejects.toThrow("denied");
-    expect(await schema.deletionsReplayed(db)).toBe(false);
-  });
+  /** Two records, and a store and database that fail where they are told to. */
+  async function failingRecords() {
+    const s3 = await bucket();
+    for (const record of [erasure(), erasure()]) {
+      await s3.putImmutable(
+        deletionRecordKey(record),
+        new TextEncoder().encode(JSON.stringify(record)),
+      );
+    }
+    const [first, later] = (await s3.list(DELETION_RECORDS_PREFIX)) as [
+      string,
+      string,
+    ];
+    const ids = [appliedRecordId(first), appliedRecordId(later)];
+    let failing: "list" | "read" | "apply" | undefined;
+    const objects: Objects = {
+      ...s3,
+      list: async (prefix) => {
+        if (failing === "list") throw new Error("no listing");
+        return s3.list(prefix);
+      },
+      get: async (key) => {
+        if (failing === "read" && key === later) throw new Error("no record");
+        return s3.get(key);
+      },
+    };
+    return {
+      ids,
+      objects,
+      applied: async () =>
+        (
+          await client.query<{ record_id: string }>(
+            "SELECT record_id FROM applied_deletion_records WHERE record_id = ANY($1) ORDER BY record_id",
+            [ids],
+          )
+        ).rows.map((row) => row.record_id),
+      async fail(at: NonNullable<typeof failing>) {
+        failing = at;
+        if (at !== "apply") return;
+        await client.exec(
+          `ALTER TABLE applied_deletion_records ADD CONSTRAINT refused
+            CHECK (record_id <> '${appliedRecordId(later)}') NOT VALID`,
+        );
+      },
+      async mend() {
+        failing = undefined;
+        await client.exec(
+          "ALTER TABLE applied_deletion_records DROP CONSTRAINT IF EXISTS refused",
+        );
+      },
+    };
+  }
+
+  test.each([
+    ["the listing", "list"],
+    ["reading a later record", "read"],
+    ["carrying out a later record", "apply"],
+  ] as const)(
+    "the other roles wait while %s fails, at the start and while the api runs",
+    async (_, at) => {
+      const records = await failingRecords();
+      await forgotten();
+      await records.fail(at);
+      let stop = () => {};
+      try {
+        await expect(start(records.objects, logged())).rejects.toThrow();
+        expect(await records.applied()).toEqual(
+          at === "apply" ? records.ids.slice(0, 1) : [],
+        );
+        expect(await schema.deletionsReplayed(db)).toBe(false);
+
+        const log = logged();
+        stop = keepDeletionsReplayed(
+          {
+            db,
+            records: deletionRecordStore(records.objects, log.logger),
+            logger: log.logger,
+          },
+          5,
+        );
+        await until(() => log.lines().some(([level]) => level === "error"));
+        expect(await schema.deletionsReplayed(db)).toBe(false);
+
+        await records.mend();
+        await until(() => schema.deletionsReplayed(db));
+        expect(await records.applied()).toEqual(records.ids);
+      } finally {
+        stop();
+        await records.mend();
+      }
+    },
+  );
+
+  test.each(["list", "get"] as const)(
+    "a database that takes this one's place during the store's %s is not said to have them",
+    async (call) => {
+      const other = await migratedPGlite();
+      try {
+        const restored = drizzle(other, {
+          schema,
+        }) as unknown as schema.Database;
+        let answering = db;
+        const pool = new Proxy(db, {
+          get(_, name) {
+            const value = Reflect.get(answering, name, answering);
+            return typeof value === "function" ? value.bind(answering) : value;
+          },
+        });
+        const record = erasure();
+        const s3 = await bucket({
+          [deletionRecordKey(record)]: JSON.stringify(record),
+        });
+        const replaced = {
+          ...s3,
+          [call]: (argument: string) => {
+            answering = restored;
+            return s3[call](argument);
+          },
+        };
+        await start(replaced, logged(), pool);
+        expect(answering).toBe(restored);
+        expect(await schema.deletionsReplayed(restored)).toBe(false);
+      } finally {
+        await other.close();
+      }
+    },
+  );
+
+  test("the api goes on looking once it has started", async () => {
+    // Its own: what looks at it has no end but the process's.
+    const own = await migratedPGlite();
+    try {
+      const at = drizzle(own, { schema }) as unknown as schema.Database;
+      await deletionRecordsAtStart(startDeps(await bucket(), logged(), at));
+      await own.exec("UPDATE deletion_replay SET served_by = 'another'");
+      expect(await schema.deletionsReplayed(at)).toBe(false);
+      await until(() => schema.deletionsReplayed(at));
+    } finally {
+      await own.close();
+    }
+  }, 20_000);
 
   test("while it runs, the api carries them out again once the database server is another, tries again after a failure, and otherwise leaves the store alone", async () => {
     const s3 = await bucket();
