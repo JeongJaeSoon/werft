@@ -4,14 +4,23 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import {
+  conversationIdSchema,
+  conversationTopicIdSchema,
+  conversationTurnIdSchema,
   type SessionShareScope,
   SLACK_NOTICE_MESSAGES,
   scopesForRole,
 } from "@werft-ai/contracts";
-import { callerFor } from "@werft-ai/platform";
+import {
+  type ConversationToolTurn,
+  callerFor,
+  type SessionViewer,
+} from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
+import { createPostgresContextFragmentSource } from "../conversations/context-fragments.ts";
+import { createPostgresConversationReadToolStore } from "../conversations/conversation-read-tools.ts";
 import { threadWorkAdmission } from "../conversations/index.ts";
 import { createPostgresSessionShareStore } from "../index.ts";
 import type { Database } from "../queries.ts";
@@ -471,6 +480,157 @@ test("the thread reads the work it left as closed", async () => {
   expect(await admission()).toBe("closed");
 });
 
+describe("the open tasks a conversation of the thread reads", () => {
+  const CONVERSATION = conversationIdSchema.parse(randomUUID());
+  const viewer = (userId: string): SessionViewer => ({
+    userId,
+    apiKeyId: null,
+    agentIds: [AGENT],
+    privateChannels: [],
+  });
+  const VIEWERS = [
+    ["no person", null],
+    ["the one who asked for the work", viewer(CREATOR)],
+    ["someone it is shown to", viewer(NAMED)],
+  ] as const;
+
+  const turnAt = (at: Work): ConversationToolTurn => ({
+    turnId: conversationTurnIdSchema.parse(randomUUID()),
+    workspaceId: WORKSPACE,
+    agentId: AGENT,
+    conversationId: CONVERSATION,
+    topicId: conversationTopicIdSchema.parse(randomUUID()),
+    requester: { kind: "user", id: CREATOR },
+    installationId: INSTALLATION,
+    place: { kind: "channel", teamId: "T1", channelId: "C1", private: false },
+    thread: { teamId: "T1", channelId: at.channel, ts: at.thread },
+  });
+  const listed = async (as: SessionViewer | null) =>
+    (
+      await createPostgresConversationReadToolStore(db).openTasks({
+        turn: turnAt(work),
+        viewer: as,
+        limit: 20,
+      })
+    )
+      .map((task) => task.sessionId)
+      .sort();
+  const ownTask = async (as: SessionViewer | null, at: Work = work) =>
+    (
+      await createPostgresConversationReadToolStore(db).threadTask({
+        turn: turnAt(at),
+        viewer: as,
+        events: 30,
+      })
+    )?.sessionId ?? null;
+  /** The sessions the conversation's context says the agent took part in. */
+  const tookPart = async () =>
+    (
+      await createPostgresContextFragmentSource(db).read({
+        kind: "channel",
+        workspaceId: WORKSPACE,
+        agentId: AGENT,
+        teamId: "T1",
+        channelId: "C1",
+      })
+    ).fragments
+      .flatMap((f) =>
+        f.kind === "engagement" && f.target.kind === "session"
+          ? [f.target.sessionId]
+          : [],
+      )
+      .sort();
+
+  const adopt = async (at: Work) => {
+    await client.query(
+      "UPDATE sessions SET parent_conversation_id = $2 WHERE id = $1",
+      [at.session, CONVERSATION],
+    );
+    await client.query(
+      `INSERT INTO conversation_engagements (workspace_id, agent_id, team_id,
+         channel_id, ts, kind, session_id)
+       VALUES ($1, $2, 'T1', $3, $4, 'mention', $5)`,
+      [WORKSPACE, AGENT, at.channel, at.thread, at.session],
+    );
+  };
+
+  beforeEach(async () => {
+    await client.query(
+      `INSERT INTO conversations (id, workspace_id, agent_id, kind, team_id,
+         channel_id) VALUES ($1, $2, $3, 'channel', 'T1', 'C1')`,
+      [CONVERSATION, WORKSPACE, AGENT],
+    );
+    await adopt(work);
+    await adopt(other);
+  });
+
+  const both = () => [work.session, other.session].sort();
+
+  test("hold every session that is still its thread's", async () => {
+    for (const [, as] of VIEWERS) {
+      expect(await listed(as)).toEqual(both());
+      expect(await ownTask(as)).toBe(work.session);
+    }
+    expect(await tookPart()).toEqual(both());
+  });
+
+  test.each(NARROWED)(
+    "hold none that left its thread, shown to %s, whoever asks",
+    async (scope) => {
+      await share(scope);
+      for (const [who, as] of VIEWERS) {
+        expect(await listed(as), who).toEqual([other.session]);
+        expect(await ownTask(as), who).toBeNull();
+      }
+      expect(await tookPart()).toEqual([other.session]);
+    },
+  );
+
+  test.each(NARROWED)(
+    "hold none shown to %s whose link is not closed yet",
+    async (scope) => {
+      await shareAlone(scope);
+      for (const [who, as] of VIEWERS) {
+        expect(await listed(as), who).toEqual([other.session]);
+        expect(await ownTask(as), who).toBeNull();
+      }
+      expect(await tookPart()).toEqual([other.session]);
+    },
+  );
+
+  test("hold none that left its thread and was widened again", async () => {
+    await share("people");
+    await share("workspace");
+    for (const [who, as] of VIEWERS) {
+      expect(await listed(as), who).toEqual([other.session]);
+      expect(await ownTask(as), who).toBeNull();
+    }
+    expect(await tookPart()).toEqual([other.session]);
+  });
+
+  test("hold the new session of a thread another left", async () => {
+    await share("private");
+    const next = await openWork(work.channel, work.thread);
+    await client.query(
+      "UPDATE sessions SET parent_conversation_id = $2 WHERE id = $1",
+      [next.session, CONVERSATION],
+    );
+    for (const [who, as] of VIEWERS) {
+      expect(await listed(as), who).toEqual(
+        [next.session, other.session].sort(),
+      );
+      expect(await ownTask(as), who).toBe(next.session);
+    }
+  });
+
+  test("hold a private channel's own", async () => {
+    await shareAlone("private_channel");
+    expect(await listed(null)).toEqual(both());
+    expect(await ownTask(null)).toBe(work.session);
+    expect(await tookPart()).toEqual(both());
+  });
+});
+
 test("the session is still judged by the channel it came from", async () => {
   const place = () =>
     sessionSlackPlace(db, {
@@ -550,29 +710,92 @@ test("an approval wait's direct message follows the share's own people and teams
 });
 
 describe("what the thread already shows", () => {
-  test("a progress message loses its buttons in one last edit, and a press on them finds no thread", async () => {
+  /** What goes to the thread after the change, the progress message's edit last. */
+  const afterwards = async () => {
+    await share("private");
+    // An interval passed since the last update.
+    await client.query("UPDATE slack_outbox SET next_attempt_at = NULL");
+    const store = outbox();
+    await store.closeUnaddressed();
+    const claims = await store.claim({ limit: 10, leaseMs: 30_000 });
+    const edit = claims.find((claim) => claim.kind === "progress");
+    if (edit === undefined) throw new Error("no edit");
+    return { store, claims, edit };
+  };
+  const CLOCK = /^<!date\^[0-9]+\^\{time\}\|[0-9]{2}:[0-9]{2} UTC>$/;
+
+  test("the thread reads once that it ended, and its progress message closes as any other session's", async () => {
     await client.query("UPDATE session_links SET report_mode = 'progress'");
     await line("progress", `progress:${work.link}:1:running:1`);
     await sends();
     expect((await outbox().progressLink(work.session))?.id).toBe(work.link);
-    await share("private");
-    // An interval passed since the last update.
-    await client.query("UPDATE slack_outbox SET next_attempt_at = NULL");
+    const { store, claims, edit } = await afterwards();
     expect(await outbox().progressLink(work.session)).toBeNull();
-    const store = outbox();
-    await store.closeUnaddressed();
-    const claims = await store.claim({ limit: 10, leaseMs: 30_000 });
     expect(claims.map((claim) => claim.kind).sort()).toEqual([
       "failure_notice",
       "progress",
     ]);
-    const edit = claims.find((claim) => claim.kind === "progress");
-    if (edit === undefined) throw new Error("no edit");
-    expect(edit.body.blocks).toEqual([
-      { type: "section", text: { type: "mrkdwn", text: ENDED } },
-    ]);
+    expect(
+      claims.filter((claim) => JSON.stringify(claim.body).includes(ENDED)),
+    ).toEqual([expect.objectContaining({ kind: "failure_notice" })]);
+    const [word, at, ...rest] = edit.body.foot?.text.split(" · ") ?? [];
+    expect([word, rest]).toEqual(["Closed", []]);
+    expect(at).toMatch(CLOCK);
+    expect(edit.body).toEqual({
+      text: "Closed",
+      locale: "en",
+      foot: { text: `Closed · ${at}` },
+      progress: { stage: "ended", note: null },
+    });
     expect(await store.beginSend(edit)).toMatchObject({
       progress: { ts: "900.000200" },
+    });
+  });
+
+  test("the closed progress message keeps the note the thread already read, and none written since", async () => {
+    await client.query("UPDATE session_links SET report_mode = 'progress'");
+    const note = (now: string) => ({
+      plan: null,
+      now,
+      changed: "one file",
+      learned: null,
+      blockedOn: null,
+    });
+    const noted = async (key: string, now: string) => {
+      await line("progress", key);
+      await client.query(
+        "UPDATE slack_outbox SET body = $2 WHERE dedupe_key = $1",
+        [
+          key,
+          JSON.stringify({
+            text: now,
+            progress: {
+              stage: "running",
+              note: note(now),
+              stop: { s: work.session, r: work.link },
+            },
+          }),
+        ],
+      );
+    };
+    await noted(`progress:${work.link}:1:running:1`, "reading");
+    await sends();
+    await noted(`progress:${work.link}:2:running:2`, "not posted");
+    const { edit } = await afterwards();
+    expect(edit.body).toMatchObject({
+      text: "reading\n\none file",
+      progress: { stage: "ended", note: note("reading") },
+    });
+    expect(edit.body.progress?.stop).toBeUndefined();
+  });
+
+  test("a progress message gone from Slack is not put up again", async () => {
+    await client.query("UPDATE session_links SET report_mode = 'progress'");
+    await line("progress", `progress:${work.link}:1:running:1`);
+    await sends();
+    const { store, edit } = await afterwards();
+    expect(await store.beginSend(edit)).toMatchObject({
+      progress: { reposted: true },
     });
   });
 

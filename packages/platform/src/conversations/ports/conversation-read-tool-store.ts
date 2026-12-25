@@ -258,7 +258,8 @@ export interface ConversationReadToolStore {
    * The conversation's tasks that have not ended, newest first, that `viewer`
    * sees; with no viewer, only those shared with the workspace or behind the
    * conversation's own private channel. A DM turn of the DM's own person also
-   * lists their standalone sessions of the agent; a channel turn never does.
+   * lists their standalone sessions of the agent; a channel turn never does,
+   * nor a session that left its thread, whoever the viewer is.
    */
   openTasks(input: {
     turn: ConversationToolTurn;
@@ -269,9 +270,9 @@ export interface ConversationReadToolStore {
    * The task of the turn's own topic thread, ended or not, that `viewer`
    * sees as openTasks judges it: the session of the thread's link of the
    * turn's install, agent and workspace, the open link first, else the
-   * newest. Null when the thread has none, that link is revoked, or the
-   * viewer does not see its session; `events` is how many newest events
-   * `eventsAfter` leaves.
+   * newest. Null when the thread has none, that link is revoked, its session
+   * left the thread, or the viewer does not see it; `events` is how many
+   * newest events `eventsAfter` leaves.
    */
   threadTask(input: {
     turn: ConversationToolTurn;

@@ -174,6 +174,13 @@ export const SLACK_WERFT_LINE: Readonly<
   },
 };
 
+/** A time as each reader's client shows it, in UTC where it cannot. */
+export function slackClock(epochSeconds: number): string {
+  const seconds = Math.floor(epochSeconds);
+  const utc = new Date(seconds * 1000).toISOString().slice(11, 16);
+  return `<!date^${seconds}^{time}|${utc} UTC>`;
+}
+
 /** The particle Korean puts after a choice: by whether its last sound closes. */
 function particleTo(answer: string): "로" | "으로" {
   const last = (answer.codePointAt(answer.length - 1) ?? 0) - 0xac00;

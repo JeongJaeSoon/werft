@@ -3,12 +3,12 @@ import {
   type QuestionAnswer,
   SLACK_INTERACTION_ACTIONS,
   type SlackWerftWord,
+  slackClock,
   slackWerftWord,
   type UserLocale,
 } from "@werft-ai/contracts";
 import type { SurfacePromptCard } from "@werft-ai/platform";
 import { type SlackTextGuard, slackOutboxText } from "./slack-outbox-render.ts";
-import { slackClock } from "./slack-progress-message.ts";
 import {
   button,
   consoleLink,

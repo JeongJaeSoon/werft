@@ -267,6 +267,7 @@ export {
   sessionAdmission,
   sessionExecutionRevoked,
   sessionIsPrivate,
+  sessionNarrowed,
   sessionRuntimeKind,
   sessionsJoined,
   sessionsRowId,

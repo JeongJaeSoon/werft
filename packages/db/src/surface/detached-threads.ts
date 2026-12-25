@@ -1,7 +1,12 @@
 import { randomUUID } from "node:crypto";
-import { DEFAULT_USER_LOCALE, slackNoticeText } from "@werft-ai/contracts";
+import {
+  DEFAULT_USER_LOCALE,
+  slackClock,
+  slackNoticeText,
+  slackWerftWord,
+} from "@werft-ai/contracts";
 import type { SessionShareStore } from "@werft-ai/platform";
-import { and, eq, inArray, type SQL, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, type SQL, sql } from "drizzle-orm";
 import { approvalDmRecipientHolds } from "../access-control/index.ts";
 import type { Database } from "../queries.ts";
 import {
@@ -169,26 +174,38 @@ async function tellDetached(tx: Database, linkId: string): Promise<void> {
     dedupeKey: `${DETACHED_KEY_PREFIX}${linkId}`,
   });
   const progressKey = `progress:${linkId}`;
-  const posted = await tx.$count(
-    slackOutbox,
-    and(
-      eq(slackOutbox.installationId, place.installationId),
-      eq(slackOutbox.progressKey, progressKey),
-      inArray(slackOutbox.status, ["sent", "sending"]),
-    ),
-  );
-  if (posted === 0) return;
-  // The progress message's last word, an edit that takes its buttons off.
+  const posted = await tx
+    .select({ status: slackOutbox.status, body: slackOutbox.body })
+    .from(slackOutbox)
+    .where(
+      and(
+        eq(slackOutbox.installationId, place.installationId),
+        eq(slackOutbox.progressKey, progressKey),
+        inArray(slackOutbox.status, ["sent", "sending"]),
+      ),
+    )
+    .orderBy(desc(slackOutbox.seq));
+  if (posted.length === 0) return;
+  // Only what the thread has read already: the session may have noted more.
+  const note =
+    posted.find(({ status }) => status === "sent")?.body.progress?.note ?? null;
+  const closed = slackWerftWord(locale, "closed");
   await tx.insert(slackOutbox).values({
     ...line,
     id: randomUUID(),
     kind: "progress",
+    // As the message of any session closed with nobody asking ends: the same
+    // line and no button, keyed as one, so it only ever edits the post.
     body: {
-      text,
+      text:
+        [note?.now ?? note?.plan, note?.changed, note?.learned]
+          .filter((part) => part != null)
+          .join("\n\n") || closed,
       locale,
-      blocks: [{ type: "section", text: { type: "mrkdwn", text } }],
+      foot: { text: `${closed} · ${slackClock(Date.now() / 1000)}` },
+      progress: { stage: "ended", note },
     },
-    dedupeKey: `${progressKey}:0:closed:detached`,
+    dedupeKey: `${progressKey}:0:closed:0:abandoned`,
     progressKey,
   });
 }

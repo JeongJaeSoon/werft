@@ -57,6 +57,7 @@ import {
   TAKEN_BY_SLACK,
 } from "./input-texts.ts";
 import { leaseHeldUnder } from "./runtime-tokens.ts";
+import { leftItsThread } from "./session-work.ts";
 import { dmTaskHere, standaloneTaskOf } from "./standalone-tasks.ts";
 import {
   type ToolTurnRow,
@@ -559,7 +560,7 @@ export function createPostgresConversationReadToolStore(
       const ofConversation =
         turn.place.kind === "dm"
           ? sql`(${s}.parent_conversation_id = ${turn.conversationId}::uuid AND ${dmTaskHere(s, turn.installationId, turn.thread?.channelId ?? null)})`
-          : sql`${s}.parent_conversation_id = ${turn.conversationId}::uuid`;
+          : sql`(${s}.parent_conversation_id = ${turn.conversationId}::uuid AND NOT ${leftItsThread(s)})`;
       const mine =
         person === null
           ? ofConversation
@@ -640,6 +641,7 @@ export function createPostgresConversationReadToolStore(
           ${fromSessions("sessions")}
           WHERE ${s}.id = ${sessionId}::uuid
             AND ${s}.workspace_id = ${turn.workspaceId}::uuid
+            ${turn.place.kind === "dm" ? sql`` : sql`AND NOT ${leftItsThread(s)}`}
             AND ${visible}
             AND NOT ${sessionCleanedUp(sql`${s}.id`)}`),
       );

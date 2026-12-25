@@ -94,6 +94,8 @@ export const sessionListKo = {
     "좁히면 다시 넓힐 수 없습니다. 이 세션은 나만 보게 되고, 팀과 이어가려면 새 팀 세션을 엽니다.",
   "session.shareChange.leavesSlack":
     "저장하면 Slack 스레드에는 더 올리지 않고 웹에서만 이어 갑니다. 다시 넓혀도 스레드에 이어지지 않으며, 이미 올라간 글은 채널에 남습니다.",
+  "session.shareChange.leavesSlackPrivate":
+    "저장하면 Slack 스레드에는 더 올리지 않고 웹에서만 이어 갑니다. 이미 올라간 글은 채널에 남습니다.",
   "session.shareChange.teams": "팀",
   "session.shareChange.teamsLoading": "내 팀을 읽는 중…",
   "session.shareChange.teamsFailed": "내 팀 목록을 읽지 못했습니다.",
@@ -212,6 +214,8 @@ export const sessionListEn: Record<keyof typeof sessionListKo, string> = {
     "Once narrowed, it cannot be widened again. Only you will see this session; to carry on with your team, open a new team session.",
   "session.shareChange.leavesSlack":
     "Once saved, nothing more is posted to the Slack thread and the session continues only on the web. Widening it later does not reconnect the thread, and messages already posted stay in the channel.",
+  "session.shareChange.leavesSlackPrivate":
+    "Once saved, nothing more is posted to the Slack thread and the session continues only on the web. Messages already posted stay in the channel.",
   "session.shareChange.teams": "Teams",
   "session.shareChange.teamsLoading": "Reading your teams…",
   "session.shareChange.teamsFailed": "Could not read your teams.",
@@ -329,6 +333,8 @@ export const sessionListJa: Record<keyof typeof sessionListKo, string> = {
     "狭めると再び広げられません。このセッションは自分だけが見られるようになり、チームと続けるには新しいチームのセッションを開きます。",
   "session.shareChange.leavesSlack":
     "保存すると、Slack のスレッドにはこれ以上投稿されず、Web だけで続きます。あとで広げてもスレッドにはつながらず、投稿済みのメッセージはチャンネルに残ります。",
+  "session.shareChange.leavesSlackPrivate":
+    "保存すると、Slack のスレッドにはこれ以上投稿されず、Web だけで続きます。投稿済みのメッセージはチャンネルに残ります。",
   "session.shareChange.teams": "チーム",
   "session.shareChange.teamsLoading": "自分のチームを読み込んでいます…",
   "session.shareChange.teamsFailed": "自分のチーム一覧を読み込めませんでした。",
