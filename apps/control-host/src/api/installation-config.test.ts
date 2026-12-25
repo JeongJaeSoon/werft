@@ -242,6 +242,7 @@ test("the read says the lowest isolation level the deployment set, and nothing w
         allowedAddresses: async () => [],
         savedAddressRefusals: async () => [],
         budgetTimeZoneChange: async () => null,
+        auditExportProgress: uncounted,
       },
       sessionArchive: { available: true, reason: null },
       liveRuntimes: noRuntime,
