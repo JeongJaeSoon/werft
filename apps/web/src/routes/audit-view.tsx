@@ -4,7 +4,7 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
+import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { type ApiError, unwrap } from "@werft-ai/client";
 import type {
   AuditReadRequest,
@@ -15,9 +15,11 @@ import type {
   ListMembersResponse,
 } from "@werft-ai/contracts";
 import { useWerft } from "@werft-ai/react";
+import { shortSessionId } from "@werft-ai/react/components";
 import {
   Badge,
   Button,
+  Code,
   CodeBlock,
   ConfirmDialog,
   EmptyState,
@@ -46,8 +48,13 @@ import {
   Textarea,
   Link as TextLink,
 } from "@werft-ai/ui";
-import { type ReactNode, useRef, useState } from "react";
-import { agentsQuery, queryKeys, scopedKey } from "../api/queries.ts";
+import { type ReactNode, useEffect, useRef, useState } from "react";
+import {
+  agentsQuery,
+  memberSummariesQuery,
+  queryKeys,
+  scopedKey,
+} from "../api/queries.ts";
 import { useMe } from "../auth/guard.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { NoPrimaryOwner } from "../components/no-primary-owner.tsx";
@@ -76,16 +83,32 @@ type TargetItem = ListAuditTargetsResponse["items"][number];
 type Target = {
   readonly kind: "session" | "conversation";
   readonly id: string;
+  /** The conversation's thread or topic; null for what was written in none. */
+  readonly topic_id: string | null;
   /** What the dialog and the banner call it. */
   readonly label: MessageKey;
 };
 type Opened = Target & { readonly reason: Reason; readonly read: number };
 
-type Person = { readonly id: string; readonly name: string };
+export type AuditViewSearch = {
+  /** Whose conversations are listed. */
+  readonly person?: string;
+  /** The session, thread or topic of theirs whose reason is asked at once. */
+  readonly ask?: string;
+};
+
+export function auditViewSearch(
+  search: Record<string, unknown>,
+): AuditViewSearch {
+  const { person, ask } = search;
+  if (typeof person !== "string") return {};
+  return typeof ask === "string" ? { person, ask } : { person };
+}
 
 const targetOf = (item: TargetItem): Target => ({
   kind: item.kind,
   id: item.id,
+  topic_id: item.kind === "session" ? null : item.topic_id,
   label:
     item.kind === "session"
       ? "auditView.kind.session"
@@ -141,7 +164,8 @@ function NotPrimaryOwner() {
 }
 
 function AuditView() {
-  const [person, setPerson] = useState<Person | null>(null);
+  const { person, ask } = auditViewSearch(useSearch({ strict: false }));
+  const navigate = useNavigate();
   const [asking, setAsking] = useState<Target | null>(null);
   const [opened, setOpened] = useState<Opened | null>(null);
   const reads = useRef(0);
@@ -155,19 +179,34 @@ function AuditView() {
           opened={opened}
           onEnd={() => setOpened(null)}
           onOpenSession={(id) =>
-            setAsking({ kind: "session", id, label: "auditView.kind.session" })
+            setAsking({
+              kind: "session",
+              id,
+              topic_id: null,
+              label: "auditView.kind.session",
+            })
           }
         />
       ) : (
         <>
           {person ? (
             <Targets
+              key={person}
               person={person}
-              onBack={() => setPerson(null)}
-              onRead={setAsking}
+              ask={ask}
+              onRead={(target) => {
+                setAsking(target);
+                // Asked once: closing the reason leaves the list.
+                if (ask)
+                  void navigate({
+                    to: "/audit-log/view",
+                    search: { person },
+                    replace: true,
+                  });
+              }}
             />
           ) : (
-            <FindPerson onPick={setPerson} />
+            <FindPerson />
           )}
           <SlackSetting />
         </>
@@ -187,7 +226,7 @@ function AuditView() {
   );
 }
 
-function FindPerson({ onPick }: { readonly onPick: (person: Person) => void }) {
+function FindPerson() {
   const { t } = useI18n();
   const { client } = useWerft();
   const self = useMe()?.user?.id;
@@ -234,18 +273,13 @@ function FindPerson({ onPick }: { readonly onPick: (person: Person) => void }) {
                 title={member.display_name}
                 description={member.email}
                 actions={
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={() =>
-                      onPick({
-                        id: member.user_id,
-                        name: member.display_name,
-                      })
-                    }
-                  >
-                    {t("auditView.pick")}
+                  <Button asChild variant="outline" size="sm">
+                    <Link
+                      to="/audit-log/view"
+                      search={{ person: member.user_id }}
+                    >
+                      {t("auditView.pick")}
+                    </Link>
                   </Button>
                 }
               />
@@ -268,23 +302,24 @@ const TARGET_COLUMNS = [
 
 function Targets({
   person,
-  onBack,
+  ask,
   onRead,
 }: {
-  readonly person: Person;
-  readonly onBack: () => void;
+  readonly person: string;
+  readonly ask: string | undefined;
   readonly onRead: (target: Target) => void;
 }) {
   const { t, locale } = useI18n();
   const { client } = useWerft();
+  const members = useQuery(memberSummariesQuery(client, [person]));
   const listed = useInfiniteQuery({
-    queryKey: scopedKey(client, "audit-view", "targets", person.id),
+    queryKey: scopedKey(client, "audit-view", "targets", person),
     queryFn: ({ pageParam }) =>
       unwrap(
         client.GET("/v1/admin/audit-targets", {
           params: {
             query: {
-              user_id: person.id,
+              user_id: person,
               limit: 50,
               ...(pageParam ? { cursor: pageParam } : {}),
             },
@@ -296,15 +331,29 @@ function Targets({
   });
   const items = listed.data?.pages.flatMap((page) => page.items) ?? [];
   const agents = useQuery(agentsQuery(client));
+  const asked = ask
+    ? items.map(targetOf).find(({ id, topic_id }) => (topic_id ?? id) === ask)
+    : undefined;
+  const { hasNextPage, isFetching, isError, fetchNextPage } = listed;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: onRead and asked are new each render; asking once ends `ask`
+  useEffect(() => {
+    if (asked) onRead(asked);
+    else if (ask && hasNextPage && !isFetching && !isError)
+      void fetchNextPage();
+  }, [ask, asked?.id, hasNextPage, isFetching, isError]);
   return (
     <SettingsSection
       title={t("auditView.targets")}
-      description={t("auditView.targetsHint", { name: person.name })}
+      description={t("auditView.targetsHint", {
+        name:
+          members.data?.items.find(({ user_id }) => user_id === person)
+            ?.display_name ?? "—",
+      })}
     >
       <div className="flex flex-col gap-4">
         <div>
-          <Button type="button" variant="ghost" size="sm" onClick={onBack}>
-            {t("auditView.other")}
+          <Button asChild variant="ghost" size="sm">
+            <Link to="/audit-log/view">{t("auditView.other")}</Link>
           </Button>
         </div>
         {listed.isPending ? (
@@ -339,16 +388,32 @@ function Targets({
                       ?.name ?? "—";
                   const [kindColumn, agentColumn, lastColumn, statusColumn] =
                     TARGET_COLUMNS;
+                  // What hiding it, or finding it hidden, names it by.
+                  const name =
+                    item.kind === "session" ? item.id : item.topic_id;
+                  const short =
+                    name && (item.kind === "session" || item.hidden_at)
+                      ? shortSessionId(name)
+                      : null;
+                  const said = `${t(target.label)}${short ? ` ${short}` : ""}, ${agent}`;
                   return (
                     <TableRow
-                      key={`${item.kind}:${item.id}`}
+                      key={`${item.kind}:${name ?? item.id}`}
                       className={PHONE_ROW}
                     >
                       <TableCell
                         className={PHONE_LINE}
                         data-label={t(kindColumn)}
                       >
-                        {t(target.label)}
+                        <span>
+                          {t(target.label)}
+                          {short && name ? (
+                            <>
+                              {" "}
+                              <Code title={name}>{short}</Code>
+                            </>
+                          ) : null}
+                        </span>
                       </TableCell>
                       <TableCell
                         keepOnPhone
@@ -369,7 +434,9 @@ function Targets({
                         className={PHONE_LINE}
                         data-label={t(statusColumn)}
                       >
-                        {item.kind !== "session" ? (
+                        {item.hidden_at ? (
+                          <Badge>{t("auditView.rowHidden")}</Badge>
+                        ) : item.kind !== "session" ? (
                           "—"
                         ) : item.frozen ? (
                           <Badge>{t("auditView.frozen")}</Badge>
@@ -378,17 +445,30 @@ function Targets({
                         )}
                       </TableCell>
                       <TableCell keepOnPhone className={PHONE_LINE}>
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          aria-label={t("auditView.readOf", {
-                            kind: `${t(target.label)}, ${agent}`,
-                          })}
-                          onClick={() => onRead(target)}
-                        >
-                          {t("auditView.read")}
-                        </Button>
+                        <span className="flex justify-end gap-2">
+                          {name && !item.hidden_at ? (
+                            <Button asChild variant="outline" size="sm">
+                              <Link
+                                to="/sessions/hidden/new"
+                                search={{ conversation: name }}
+                                aria-label={t("auditView.hideOf", {
+                                  kind: said,
+                                })}
+                              >
+                                {t("hiddenConversations.ok")}
+                              </Link>
+                            </Button>
+                          ) : null}
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            aria-label={t("auditView.readOf", { kind: said })}
+                            onClick={() => onRead(target)}
+                          >
+                            {t("auditView.read")}
+                          </Button>
+                        </span>
                       </TableCell>
                     </TableRow>
                   );
@@ -539,7 +619,7 @@ function Reading({
         : ((await unwrap(
             client.POST("/v1/conversations/{conversation_id}/audit-read", {
               params: { path: { conversation_id: opened.id } },
-              body,
+              body: { ...body, topic_id: opened.topic_id },
             }),
           )) as ConversationAuditReadResponse);
     },

@@ -19,6 +19,8 @@ const AT = "2026-12-20T05:00:00.000Z";
 const MATE = crypto.randomUUID();
 const SESSION = crypto.randomUUID();
 const CONVERSATION = crypto.randomUUID();
+const TOPIC = crypto.randomUUID();
+const SESSION_READS = `세션 ${SESSION.slice(0, 8)}, 배포 지기 열람`;
 const SESSION_READ = `POST /v1/sessions/${SESSION}/audit-read`;
 const SLACK_SWITCH = `/v1/workspaces/${WORKSPACE_ID}/audit-slack-text`;
 
@@ -55,9 +57,11 @@ const targets = () =>
       {
         kind: "conversation",
         id: CONVERSATION,
+        topic_id: TOPIC,
         conversation_kind: "dm",
         agent_id: AGENT_ID,
         last_activity_at: AT,
+        hidden_at: null,
         turn_count: 1,
       },
       {
@@ -65,6 +69,7 @@ const targets = () =>
         id: SESSION,
         agent_id: AGENT_ID,
         last_activity_at: AT,
+        hidden_at: null,
         status: "idle",
         share_scope: "private",
         frozen: true,
@@ -160,7 +165,7 @@ const reads = (calls: readonly Recorded[]) =>
   calls.filter((call) => call.path.endsWith("/audit-read"));
 
 async function pickMate(user: Awaited<ReturnType<typeof setupUser>>) {
-  await user.click(await screen.findByRole("button", { name: "대상 보기" }));
+  await user.click(await screen.findByRole("link", { name: "대상 보기" }));
 }
 
 async function giveReason(user: Awaited<ReturnType<typeof setupUser>>) {
@@ -203,7 +208,7 @@ test("another admin is told who may read, and no one is listed", async () => {
     await screen.findByText(/프라이머리 오너는 Far 님입니다/),
   ).toBeTruthy();
   expect(document.body.textContent).not.toContain("운영자 명령");
-  expect(screen.queryByRole("button", { name: "대상 보기" })).toBeNull();
+  expect(screen.queryByRole("link", { name: "대상 보기" })).toBeNull();
   expect(screen.queryByRole("switch")).toBeNull();
   expect(screen.queryByRole("link", { name: "감사 보기" })).toBeNull();
   expect(api.calls.some((c) => c.path === "/v1/admin/audit-targets")).toBe(
@@ -224,12 +229,12 @@ test("a read needs all three parts of the reason, sends them, and asks again aft
   await pickMate(user);
   // The list says which agent and what state, never a title or text.
   const list = await screen.findByRole("table", { name: "대상" });
-  await waitFor(() => expect(list.textContent).toContain("세션배포 지기"));
+  await waitFor(() =>
+    expect(list.textContent).toContain(`세션 ${SESSION.slice(0, 8)}배포 지기`),
+  );
   expect(list.textContent).toContain("얼림");
   expect(list.textContent).not.toContain("비밀 작업");
-  await user.click(
-    screen.getByRole("button", { name: "세션, 배포 지기 열람" }),
-  );
+  await user.click(screen.getByRole("button", { name: SESSION_READS }));
   await giveReason(user);
 
   expect(await screen.findByText("에이전트의 답")).toBeTruthy();
@@ -248,9 +253,7 @@ test("a read needs all three parts of the reason, sends them, and asks again aft
 
   await user.click(screen.getByRole("button", { name: "열람 끝내기" }));
   expect(screen.queryByText("에이전트의 답")).toBeNull();
-  await user.click(
-    await screen.findByRole("button", { name: "세션, 배포 지기 열람" }),
-  );
+  await user.click(await screen.findByRole("button", { name: SESSION_READS }));
   const again = await screen.findByRole("dialog");
   expect(
     (
@@ -260,6 +263,61 @@ test("a read needs all three parts of the reason, sends them, and asks again aft
     ).value,
   ).toBe("");
   expect(reads(api.calls)).toHaveLength(1);
+});
+
+test("a hidden conversation is marked by its id and only read, and the others can be hidden from here", async () => {
+  const kept = crypto.randomUUID();
+  const row = (topic_id: string | null, hidden_at: string | null) => ({
+    kind: "conversation",
+    id: CONVERSATION,
+    topic_id,
+    conversation_kind: "dm",
+    agent_id: AGENT_ID,
+    last_activity_at: AT,
+    hidden_at,
+    turn_count: 1,
+  });
+  // The one the address asks for is on the second page.
+  const { api } = renderAt(
+    `/audit-log/view?person=${MATE}&ask=${TOPIC}`,
+    {
+      ...routes(),
+      "GET /v1/admin/audit-targets": (request) =>
+        json(
+          200,
+          new URL(request.url).searchParams.has("cursor")
+            ? { items: [row(TOPIC, AT)], next_cursor: null }
+            : { items: [row(kept, null), row(null, null)], next_cursor: "2" },
+        ),
+    },
+    "ko",
+    "warn",
+  );
+  const user = await setupUser();
+  await giveReason(user);
+  expect(await screen.findByText("대화의 답")).toBeTruthy();
+  expect(reads(api.calls).map((call) => call.body)).toMatchObject([
+    { topic_id: TOPIC, justification_reference: "SEC-1" },
+  ]);
+
+  // Asked once: the list is what is left.
+  await user.click(screen.getByRole("button", { name: "열람 끝내기" }));
+  const list = await screen.findByRole("table", { name: "대상" });
+  expect(screen.queryByRole("dialog") === null).toBe(true);
+  expect(screen.getByText(/^Mate 님의 .*숨긴 대화입니다/)).toBeTruthy();
+  const rows = within(list).getAllByRole("row").slice(1);
+  expect(
+    rows.map((one) => [
+      one.textContent?.includes("숨김"),
+      within(one).queryByRole("link")?.getAttribute("href") ?? null,
+    ]),
+  ).toEqual([
+    [false, `/sessions/hidden/new?conversation=${kept}`],
+    // Written in no topic, so nothing names it.
+    [false, null],
+    [true, null],
+  ]);
+  expect(rows[2]?.textContent).toContain(`개인 대화 ${TOPIC.slice(0, 8)}`);
 });
 
 test("the next page carries the same reason, and nothing writes to the session", async () => {
@@ -283,9 +341,7 @@ test("the next page carries the same reason, and nothing writes to the session",
   );
   const user = await setupUser();
   await pickMate(user);
-  await user.click(
-    await screen.findByRole("button", { name: "세션, 배포 지기 열람" }),
-  );
+  await user.click(await screen.findByRole("button", { name: SESSION_READS }));
   await giveReason(user);
   await user.click(await screen.findByRole("button", { name: "더 보기" }));
 
@@ -318,9 +374,7 @@ test("an empty list and a refused read are said in words", async () => {
   );
   const user = await setupUser();
   await pickMate(user);
-  await user.click(
-    await screen.findByRole("button", { name: "세션, 배포 지기 열람" }),
-  );
+  await user.click(await screen.findByRole("button", { name: SESSION_READS }));
   await giveReason(user);
   expect(await screen.findByRole("alert")).toBeTruthy();
   expect(screen.queryByText("raw refusal")).toBeNull();
@@ -376,7 +430,7 @@ async function openTarget(row: number, spoken: "ko" | "en" | "ja") {
   const t = (key: Parameters<typeof translate>[1]) => translate(spoken, key);
   const user = await setupUser();
   await user.click(
-    await screen.findByRole("button", { name: t("auditView.pick") }),
+    await screen.findByRole("link", { name: t("auditView.pick") }),
   );
   const read = await screen.findAllByText(t("auditView.read"), {
     selector: "button",
@@ -540,9 +594,7 @@ test("a hidden instruction and title say they are hidden", async () => {
   );
   const user = await setupUser();
   await pickMate(user);
-  await user.click(
-    await screen.findByRole("button", { name: "세션, 배포 지기 열람" }),
-  );
+  await user.click(await screen.findByRole("button", { name: SESSION_READS }));
   await giveReason(user);
   expect(await screen.findAllByText("설정으로 가려짐")).toHaveLength(2);
   expect(screen.queryByText("제목 없음")).toBeNull();
@@ -582,9 +634,7 @@ test("a moved answer and a turn without one read differently, and an older api c
   );
   const user = await setupUser();
   await pickMate(user);
-  await user.click(
-    await screen.findByRole("button", { name: "세션, 배포 지기 열람" }),
-  );
+  await user.click(await screen.findByRole("button", { name: SESSION_READS }));
   await giveReason(user);
 
   const read = await screen.findByRole("region", { name: "감사 보기 중" });
@@ -627,9 +677,7 @@ test("a turn's tool calls are read when first unfolded, with the reason, and not
   );
   const user = await setupUser();
   await pickMate(user);
-  await user.click(
-    await screen.findByRole("button", { name: "세션, 배포 지기 열람" }),
-  );
+  await user.click(await screen.findByRole("button", { name: SESSION_READS }));
   await giveReason(user);
 
   const summary = await screen.findByText("도구 호출 내용 보기");

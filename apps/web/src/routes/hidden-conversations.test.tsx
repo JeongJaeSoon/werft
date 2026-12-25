@@ -6,7 +6,7 @@ import type {
   ListConversationHideRequestsResponse,
 } from "@werft-ai/contracts";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
-import { agentListItem, agentServer } from "../test-support/fake-agents.ts";
+import { agentListItem } from "../test-support/fake-agents.ts";
 import {
   apiError,
   json,
@@ -134,7 +134,7 @@ const server = (
   rows: () => HiddenConversationView[],
   requests: () => HideRequest[] = () => [],
 ): Routes => ({
-  ...agentServer([AGENT]),
+  "GET /v1/agents": () => json(200, { items: [AGENT], next_cursor: null }),
   ...self,
   "GET /v1/members": () =>
     json(

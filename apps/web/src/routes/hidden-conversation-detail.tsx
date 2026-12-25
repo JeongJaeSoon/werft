@@ -146,6 +146,21 @@ function Stays({
   );
 }
 
+/** The row of the audit view that reads it: a public channel's is its session's. */
+function auditSearch({
+  place,
+  requested_by_user_id: person,
+  session_id,
+  topic_id,
+}: HidingConversationView) {
+  if (!person) return {};
+  const ask =
+    (place.kind === "dm" || place.kind === "private_channel"
+      ? topic_id
+      : null) ?? session_id;
+  return ask ? { person, ask } : { person };
+}
+
 export function HiddenConversationScreen() {
   return <OneHidden>{(shown) => <Detail {...shown} />}</OneHidden>;
 }
@@ -173,7 +188,9 @@ function Detail({ row, conversation, names }: Shown) {
       actions={
         <>
           <Button asChild variant="outline">
-            <Link to="/audit-log/view">{t("hiddenConversations.audit")}</Link>
+            <Link to="/audit-log/view" search={auditSearch(conversation)}>
+              {t("hiddenConversations.audit")}
+            </Link>
           </Button>
           {row.restorable ? (
             <Button

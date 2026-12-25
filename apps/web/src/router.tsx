@@ -36,7 +36,11 @@ import {
   type AuditLogSearch,
   auditLogSearch,
 } from "./routes/audit-log.tsx";
-import { AuditViewScreen } from "./routes/audit-view.tsx";
+import {
+  AuditViewScreen,
+  type AuditViewSearch,
+  auditViewSearch,
+} from "./routes/audit-view.tsx";
 import { BootstrapScreen } from "./routes/bootstrap.tsx";
 import { ConversationRuntimesScreen } from "./routes/conversation-runtimes.tsx";
 import { DmAgentScreen, type DmSearch, dmSearch } from "./routes/dm.tsx";
@@ -554,6 +558,8 @@ const auditLog = createRoute({
 const auditView = createRoute({
   getParentRoute: () => authed,
   path: "/audit-log/view",
+  validateSearch: (search: Record<string, unknown>): AuditViewSearch =>
+    auditViewSearch(search),
   component: AuditViewScreen,
 });
 
