@@ -22,7 +22,7 @@ export const rateBlocks = (row: SQL) => sql`
     AND b.scope IN (
       CASE WHEN ${row}.kind = 'reaction' THEN 'reactions.add'
         ELSE 'channel:' || ${row}.channel_id END,
-      CASE WHEN ${row}.kind = 'progress' THEN 'chat.update' END)
+      CASE WHEN ${row}.progress_key IS NOT NULL THEN 'chat.update' END)
     AND b.blocked_until > now()`;
 
 /**

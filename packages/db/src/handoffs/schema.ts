@@ -20,6 +20,7 @@ import {
 } from "@werft-ai/platform";
 import { sql } from "drizzle-orm";
 import {
+  boolean,
   check,
   foreignKey,
   index,
@@ -242,6 +243,63 @@ export const handoffMessages = pgTable(
     check(
       "handoff_messages_body_check",
       sql`${table.body} IS NULL OR char_length(${table.body}) BETWEEN 1 AND ${sql.raw(String(HANDOFF_TEXT_MAX))}`,
+    ),
+  ],
+);
+
+/**
+ * The one line a Slack thread has for all the work a turn there handed on,
+ * edited in place. The giver carries no foreign key: a line that shows words
+ * is still to lose them once the session they came from is gone.
+ */
+export const handoffLines = pgTable(
+  "handoff_lines",
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    workspaceId: uuid("workspace_id").notNull(),
+    giverSessionId: uuid("giver_session_id").$type<SessionId>(),
+    giverTurnSequence: integer("giver_turn_sequence"),
+    giverTurnId: uuid("giver_turn_id"),
+    /** Where it stands, once a look of it is queued. */
+    installationId: uuid("installation_id"),
+    channelId: text("channel_id"),
+    // The looks queued so far, the last of them named in its outbox row's key.
+    version: integer().notNull().default(0),
+    /** What the last of them was of, so that nothing new queues nothing. */
+    look: text(),
+    /** Until its last look is in Slack. */
+    live: boolean().notNull().default(true),
+    /** The sessions whose words may be in Slack. */
+    shown: uuid().array().$type<SessionId[]>().notNull().default([]),
+    lookAt: timestamp("look_at", { withTimezone: true }).notNull().defaultNow(),
+    /** When it was last told whether all in the channel may read those; null to be judged at once. */
+    judgedAt: timestamp("judged_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    unique("handoff_lines_session_uniq").on(
+      table.giverSessionId,
+      table.giverTurnSequence,
+    ),
+    unique("handoff_lines_turn_uniq").on(table.giverTurnId),
+    index("handoff_lines_due_idx")
+      .on(table.lookAt)
+      .where(sql`${table.live} OR cardinality(${table.shown}) > 0`),
+    index("handoff_lines_channel_idx")
+      .on(table.installationId, table.channelId)
+      .where(sql`cardinality(${table.shown}) > 0`),
+    check(
+      "handoff_lines_giver_check",
+      sql`(${table.giverSessionId} IS NULL) = (${table.giverTurnSequence} IS NULL)
+        AND num_nonnulls(${table.giverSessionId}, ${table.giverTurnId}) = 1`,
+    ),
+    check(
+      "handoff_lines_version_check",
+      sql`${table.version} >= 0 AND (${table.version} = 0) = (${table.look} IS NULL)
+        AND (${table.version} = 0) = (${table.channelId} IS NULL)
+        AND (${table.channelId} IS NULL) = (${table.installationId} IS NULL)`,
     ),
   ],
 );

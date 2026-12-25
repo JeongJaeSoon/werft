@@ -214,6 +214,7 @@ describe("database schema", () => {
       "github_workflow_dispatches",
       "github_workspace_settings",
       "grants",
+      "handoff_lines",
       "handoff_messages",
       "handoff_wakes",
       "idempotency_keys",

@@ -270,4 +270,5 @@
 | `agent_handoffs` | `handoffs` | Lotse. 에이전트가 다른 에이전트에게 맡긴 일 하나에 한 줄. 맡긴 턴(세션이나 대화)과 `send_key`가 같으면 한 줄이라 턴이 다시 돌아도 한 번만 맡긴다. 대화의 id에는 FK를 두지 않는다(Wache의 표). 처음 부탁한 사람과 그 사람이 들어온 길(`requester_auth`)을 함께 적어, 움직일 때마다 그 사람을 다시 판정한다. 세션 정리에서 남기고 제목만 비운다 |
 | `handoff_messages` | `handoffs` | Lotse. 두 에이전트가 주고받은 글. `written_key`가 같으면 한 줄이다. 온 Slack 글이 지워지거나 세션이 정리되면 글을 비운다 |
 | `handoff_wakes` | `handoffs` | Lotse. 돌아온 답이 깨운 대화 턴 하나에 한 줄. 무엇을 알렸는지와 몇 번째 시도인지를 적어, 턴이 결정 없이 끝나면 같은 답을 다음 턴에 다시 알린다. 턴의 id에는 FK를 두지 않는다(Wache의 표). 글은 담지 않고, 맡긴 일의 줄이 지워지면 함께 지워진다 |
+| `handoff_lines` | `handoffs` | Lotse. 맡긴 턴 하나의 Slack 줄에 한 줄. 몇 번째로 고친 줄인지, 내용이 Slack에 있을 수 있는 맡은 세션이 무엇인지, 언제 다시 볼지를 적는다. 글은 담지 않는다. 세션 정리에서 남긴다 |
 <!-- table-owners:end -->

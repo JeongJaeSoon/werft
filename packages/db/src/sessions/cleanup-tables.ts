@@ -50,6 +50,8 @@ export const SESSION_TABLES_ON_PURGE = {
   events: "purge",
   executions: "purge",
   github_workflow_dispatches: "keep",
+  // No text; it is what the line in Slack loses the session's words by.
+  handoff_lines: "keep",
   // What set the agent moving, with no text; its turn is kept too.
   inbound_events: "keep",
   // Operator notice: its session ids are a JSON array, not a key.

@@ -46,6 +46,7 @@ import {
   type SessionGoesOn,
   settleHandoff,
 } from "./handoff-ends.ts";
+import { startLine } from "./handoff-lines.ts";
 import { giveUpReturn, returnsToTell } from "./handoff-returns.ts";
 import {
   alreadyWritten,
@@ -253,6 +254,7 @@ export function createPostgresHandoffStore(
           text: input.request.text,
           read: await readByGiver(tx, giver),
         });
+        await startLine(tx, input);
         return { outcome: "handed", id };
       }),
 

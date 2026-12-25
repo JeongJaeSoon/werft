@@ -3,6 +3,7 @@ import { type SQL, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { agentHandoffs } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { hastenLines } from "./handoff-lines.ts";
 import { stopHandoffs } from "./handoff-stops.ts";
 
 // What the two agents wrote, taken out again with what it came from. The
@@ -13,13 +14,17 @@ import { stopHandoffs } from "./handoff-stops.ts";
  * the title of one whose request is. Returns how many messages it emptied.
  */
 async function emptyMessages(tx: Database, which: SQL): Promise<number> {
-  const emptied = rowsOf<{ handoff_id: string; kind: string }>(
+  const emptied = rowsOf<{ handoff_id: HandoffId; kind: string }>(
     await tx.execute(sql`
       UPDATE handoff_messages m SET body = NULL
       FROM agent_handoffs h
       WHERE h.id = m.handoff_id AND m.body IS NOT NULL AND ${which}
       RETURNING m.handoff_id, m.kind`),
   );
+  if (emptied.length > 0) {
+    const ids = new Set(emptied.map(({ handoff_id }) => handoff_id));
+    await hastenLines(tx, [...ids]);
+  }
   const requests = emptied.filter(({ kind }) => kind === "request");
   if (requests.length > 0) {
     await tx.execute(sql`

@@ -3,6 +3,7 @@ import { DEFAULT_USER_LOCALE, slackNoticeText } from "@werft-ai/contracts";
 import type { SessionShareStore } from "@werft-ai/platform";
 import { and, eq, inArray, type SQL, sql } from "drizzle-orm";
 import { approvalDmRecipientHolds } from "../access-control/index.ts";
+import { hastenLinesOfSession } from "../handoffs/index.ts";
 import type { Database } from "../queries.ts";
 import {
   sessionLinks,
@@ -207,6 +208,7 @@ export function detachingShareStore(
       db.transaction(async (tx) => {
         const result = await storeOn(tx).set(input);
         if (result.outcome !== "changed") return result;
+        await hastenLinesOfSession(tx, result.share.sessionId);
         const only = sql`l.session_id = ${result.share.sessionId}::uuid`;
         if ((await detach(tx, only, "wait")) > 0) {
           await wakeSlack(tx, "outbox");
