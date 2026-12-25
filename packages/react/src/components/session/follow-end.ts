@@ -34,7 +34,7 @@ export const CHAT_LAYOUT =
  * scroll the whole page.
  */
 export const CHAT_PANEL =
-  "lg:absolute lg:inset-x-0 lg:top-0 lg:col-start-2 lg:max-h-[calc(100%-1rem)]";
+  "lg:absolute lg:inset-x-0 lg:top-0 lg:col-start-2 lg:max-h-[calc(100%-var(--spacing)*4)]";
 
 /**
  * Keeps a scrolling list at its end while the reader is there, the way a
