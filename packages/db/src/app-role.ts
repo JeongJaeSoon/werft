@@ -161,10 +161,10 @@ const EGRESS_REQUEST_END_COLUMNS = [
  * it asks for a proof made with the audit export key, kept in the schema
  * werft_private, where the role has nothing (sessions/audit-export-key.ts).
  * All run by their owner's right. So the role reads the two tables and writes
- * neither, and the sequence only counts on for it. The start, without which the triggers mark nothing, is
- * written by audit_export_start alone, and how far the rows from before are
- * marked by audit_export_start and audit_export_backlog alone: the role reads
- * both.
+ * neither, and the sequence only counts on for it. The start, without which
+ * the triggers mark nothing, is written by audit_export_start alone, and how
+ * far the rows from before are marked by audit_export_start and
+ * audit_export_backlog alone: the role reads both.
  */
 const AUDIT_EXPORT_REVOKES: readonly {
   kind: "TABLE" | "SEQUENCE";
