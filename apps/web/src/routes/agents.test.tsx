@@ -3886,7 +3886,8 @@ describe("에이전트 상세", () => {
       card: { ...CARD, language: "en" },
       activate: false,
     });
-    expect(screen.queryByText(/버전/)).toBeNull();
+    // A number, before or after the word: the Docker row says "이 버전은".
+    expect(screen.queryByText(/버전 ?\d|\d ?버전/)).toBeNull();
   });
 
   test("설명은 창에서 고쳐 그 칸만 저장하고, 포커스는 단추로 돌아오며 바로 반영된다고 말한다", async () => {

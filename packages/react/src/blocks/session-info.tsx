@@ -234,7 +234,7 @@ function SessionIdCopy({ id }: { readonly id: string }) {
  * The details tab's values: the title with its rename, the id to copy, the
  * agent and its settings, who asked and where, the first message, when it
  * started, who sees it with the owner's way to change that, how isolated it
- * runs, and its tokens and cost.
+ * runs, what tools can read when it runs Docker, and its tokens and cost.
  */
 export function SessionInfo({
   session,
@@ -244,6 +244,7 @@ export function SessionInfo({
   shareFailure,
   retryShare,
   shareAction,
+  dockerGuide,
   viewerUserId,
   tokens,
   cost,
@@ -255,6 +256,7 @@ export function SessionInfo({
   readonly shareAction:
     | ((session: SessionDetailData, share: SessionShareView) => ReactNode)
     | undefined;
+  readonly dockerGuide: ReactNode;
   /** Undefined until the usage is read. */
   readonly tokens: number | undefined;
   readonly cost: ReactNode;
@@ -352,6 +354,26 @@ export function SessionInfo({
             id: "isolation",
             label: t("session.isolation.title"),
             value: t(LEVEL_NAME[session.isolation_level]),
+          },
+        ]
+      : []),
+    ...(session.docker
+      ? [
+          {
+            id: "docker",
+            label: t("session.docker.title"),
+            value: (
+              <span className="min-w-0 [overflow-wrap:anywhere]">
+                {session.docker === "on" ? (
+                  <>
+                    {t("session.docker.note")}
+                    {dockerGuide ? <> {dockerGuide}</> : null}
+                  </>
+                ) : (
+                  t("session.docker.unavailable")
+                )}
+              </span>
+            ),
           },
         ]
       : []),

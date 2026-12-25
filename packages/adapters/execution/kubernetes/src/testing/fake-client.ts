@@ -99,14 +99,15 @@ export class FakeKubernetes {
     namespace: string,
     kind: Kind,
     name: string,
-    options: { uid: string; gracePeriodSeconds?: number },
+    // Without a UID the API server deletes whatever is under the name.
+    options: { uid?: string; gracePeriodSeconds?: number },
   ) {
     this.calls.push({ body: options, kind, name, verb: "delete" });
     this.fail("delete", kind);
     const key = this.key(namespace, kind, name);
     const existing = this.objects.get(key);
     if (existing === undefined) return null;
-    if (existing.metadata.uid !== options.uid) {
+    if (options.uid !== undefined && existing.metadata.uid !== options.uid) {
       throw new KubernetesApiError(
         409,
         "DELETE",
@@ -120,7 +121,7 @@ export class FakeKubernetes {
       const owners = object.metadata.ownerReferences as
         | Array<{ uid: string }>
         | undefined;
-      if (owners?.some((o) => o.uid === options.uid))
+      if (owners?.some((o) => o.uid === existing.metadata.uid))
         this.objects.delete(other);
     }
     return {};
@@ -155,14 +156,14 @@ export class FakeKubernetes {
   async podLog(
     namespace: string,
     name: string,
-    options: { container: string; tailLines: number; limitBytes: number },
+    options: { container: string; tailLines?: number; limitBytes: number },
   ) {
     this.calls.push({ body: options, kind: "pods", name, verb: "log" });
     this.fail("log", "pods");
     if (!this.objects.has(this.key(namespace, "pods", name))) return null;
     const lines = (this.logs.get(name) ?? "").split(/(?<=\n)/);
     return lines
-      .slice(-options.tailLines)
+      .slice(-(options.tailLines ?? lines.length))
       .join("")
       .slice(0, options.limitBytes);
   }
