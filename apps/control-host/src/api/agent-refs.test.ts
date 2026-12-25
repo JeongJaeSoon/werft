@@ -41,6 +41,7 @@ const NAMED_TO_THOSE_TOLD = {
     "getSlackOverduePurges",
     "listAdminSessions",
     "listAgentBudgets",
+    "listApiConnections",
     "listAuditTargets",
     "listConversationRuntimeTokens",
     "listEgressAllowRequests",
