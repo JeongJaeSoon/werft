@@ -1,9 +1,14 @@
 import type { ConversationTopicId } from "@werft-ai/contracts";
 import type { AskedTurn } from "@werft-ai/platform";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { wokenTurns } from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
-import { slackInboundEvents } from "../schema.ts";
+import {
+  agentHandoffs,
+  handoffMessages,
+  slackInboundEvents,
+  slackOutbox,
+} from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { replyKeyOf } from "./conversation-replies.ts";
 
@@ -58,6 +63,36 @@ export async function turnsAskedBy(
     answeredTs: row.answered_ts,
     installationId: row.installation_id,
   }));
+}
+
+/**
+ * The posts in a topic that say work handed on for one of the posts `askedTs`
+ * waits for the answer of the person who asked, as somebody else had answered.
+ */
+export async function waitsSaid(
+  db: Database,
+  topicId: ConversationTopicId,
+  askedTs: readonly string[],
+): Promise<string[]> {
+  const rows = await db
+    .select({ ts: slackOutbox.slackTs })
+    .from(handoffMessages)
+    .innerJoin(agentHandoffs, eq(agentHandoffs.id, handoffMessages.handoffId))
+    .innerJoin(
+      slackOutbox,
+      eq(
+        slackOutbox.dedupeKey,
+        replyKeyOf(sql`${handoffMessages.askerAwaitedTurnId}`),
+      ),
+    )
+    .where(
+      and(
+        eq(agentHandoffs.giverTopicId, topicId),
+        inArray(agentHandoffs.giverSourceTs, [...askedTs]),
+        eq(slackOutbox.status, "sent"),
+      ),
+    );
+  return rows.flatMap(({ ts }) => (ts === null ? [] : [ts]));
 }
 
 /** When the post an inbox event is of was written; null for no such event. */

@@ -204,6 +204,38 @@ describe("work handed on from a thread", () => {
     expect(await h.wakes()).toEqual(QUIET);
   });
 
+  test("[보안] somebody else's answer goes nowhere, and only the first turn told so is kept", async () => {
+    const { thread, id } = await handedOn();
+    await h.receiverCalls(id, ASK_GIVER_TOOL, { question: "Which year?" });
+    await h.done(id, "I asked.");
+    await h.apiPass();
+    expect(await h.wakes()).toEqual({ ...QUIET, queued: 1 });
+    await w.runNext(REPLY);
+    const other = { kind: "slack_user", id: "U0OTHER" } as const;
+    const told: string[] = [];
+    for (const words of ["Say here, once", "do not say it again"]) {
+      const { turnId } = await w.askedTurn(thread.topicId, other);
+      told.push(turnId);
+      await h.within(turnId, async (held) => {
+        const answer = await h.call(held, ANSWER_HANDOFF_TOOL, {
+          handoff_id: id,
+          answer: "Last year.",
+        });
+        expect(answer.isError).toBe(true);
+        expect(answer.text).toContain(words);
+      });
+      await w.answered(turnId);
+    }
+    const { rows } = await sql(
+      "SELECT kind, asker_awaited_turn_id AS told FROM handoff_messages WHERE handoff_id = $1 ORDER BY sequence",
+      id,
+    );
+    expect(rows).toEqual([
+      { kind: "request", told: null },
+      { kind: "question", told: told[0] },
+    ]);
+  });
+
   test("declined, it comes back while the other agent still works", async () => {
     const { ids } = await handedOn([receiver, await h.receiver()]);
     const [declined] = ids as [HandoffId];

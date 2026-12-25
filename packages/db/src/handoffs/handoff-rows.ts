@@ -249,6 +249,7 @@ export async function untakenMessage(
 export async function awaitAsker(
   tx: Database,
   handoffId: HandoffId,
+  giver: HandoffGiver,
 ): Promise<boolean> {
   const [question] = await tx
     .select({
@@ -267,7 +268,10 @@ export async function awaitAsker(
   if (question === undefined || question.awaitedAt !== null) return false;
   await tx
     .update(handoffMessages)
-    .set({ askerAwaitedAt: DB_NOW })
+    .set({
+      askerAwaitedAt: DB_NOW,
+      askerAwaitedTurnId: giver.at === "conversation" ? giver.turnId : null,
+    })
     .where(eq(handoffMessages.id, question.id));
   return true;
 }

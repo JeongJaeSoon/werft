@@ -223,6 +223,8 @@ export const handoffMessages = pgTable(
     // Of a question, when the giver was told, once, that only the person who
     // asked for the work may answer it.
     askerAwaitedAt: timestamp("asker_awaited_at", { withTimezone: true }),
+    // The conversation turn that was told so, whose reply says it.
+    askerAwaitedTurnId: uuid("asker_awaited_turn_id"),
   },
   (table) => [
     // Which messages a delete mark's place is in.

@@ -65,7 +65,8 @@ const EXCHANGE_TURNS = 5;
  * same person asked for (`turns`, theirs in this thread). Followed back to
  * their request, over the questions the agent asked about it before. Null when
  * that post asks nothing or was for someone else, and when any of it cannot be
- * told. A post among `deleted`, which Slack may still give, is as gone: a
+ * told. A post among `passed` is as gone: one deleted here, which Slack may
+ * still give, or one that only says the agent waits for this answer. A
  * question about a deleted request stands without it.
  */
 export async function slackQuestionTo(
@@ -74,11 +75,11 @@ export async function slackQuestionTo(
   place: Record<"channelId" | "threadTs" | "ts", string>,
   who: { botUserId: string; slackUserId: string },
   turns: readonly AskedTurn[],
-  deleted: readonly string[],
+  passed: readonly string[],
 ): Promise<SlackExchange | null> {
   const thread = await slackThreadUpTo(slack, botToken, place);
   if (thread === null) return null;
-  const there = thread.posts.filter(({ ts }) => !deleted.includes(ts));
+  const there = thread.posts.filter(({ ts }) => !passed.includes(ts));
   const postAt = (ts: string) => there.find((post) => post.ts === ts);
   const reply = postAt(place.ts);
   if (reply?.user !== who.slackUserId || reply.botId !== undefined) return null;
@@ -99,7 +100,7 @@ export async function slackQuestionTo(
     if (
       last === undefined ||
       turn === undefined ||
-      (asked?.user !== who.slackUserId && !deleted.includes(turn.askedTs)) ||
+      (asked?.user !== who.slackUserId && !passed.includes(turn.askedTs)) ||
       !asksAnything(text)
     ) {
       break;

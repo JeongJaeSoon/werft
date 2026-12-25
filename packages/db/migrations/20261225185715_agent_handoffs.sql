@@ -79,6 +79,7 @@ CREATE TABLE IF NOT EXISTS "handoff_messages" (
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"delivered_at" timestamp with time zone,
 	"asker_awaited_at" timestamp with time zone,
+	"asker_awaited_turn_id" uuid,
 	CONSTRAINT "handoff_messages_sequence_uniq" UNIQUE("handoff_id","sequence"),
 	CONSTRAINT "handoff_messages_written_uniq" UNIQUE("handoff_id","written_key"),
 	CONSTRAINT "handoff_messages_sequence_check" CHECK ("handoff_messages"."sequence" >= 1),

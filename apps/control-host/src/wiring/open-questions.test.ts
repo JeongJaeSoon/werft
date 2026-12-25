@@ -180,7 +180,16 @@ async function turn(
     ],
   );
   thread.push({ ts: answeredTs, user: BOT, text: options.text ?? QUESTION });
+  return id;
 }
+
+/** The question of work handed on for `askedTs`, and the turn told that it waits for the asker. */
+const awaitedIn = (askedTs: string, turnId: string) =>
+  client.query(
+    `INSERT INTO handoff_messages (handoff_id, sequence, kind, written_key, body, asker_awaited_at, asker_awaited_turn_id)
+     SELECT id, 1, 'question', 'q', 'Which year?', now(), $3 FROM agent_handoffs WHERE giver_topic_id = $1 AND giver_source_ts = $2`,
+    [topicId, askedTs, turnId],
+  );
 
 /** The question a reply is asked of, the reply posted in the thread. */
 function openTo(ts: string, replier = ASKER, text = "acme/web") {
@@ -290,6 +299,31 @@ describe("the question open to a reply's writer", () => {
       ts: at(7),
       answered: { posts: [{ ts: at(1) }, { ts: at(5), own: true }] },
     });
+  });
+
+  test("[보안] stands after the agent told somebody else that it waits for the asker, and stays the asker's alone", async () => {
+    await turn(at(1), at(2), { text: "I handed it on." });
+    await turn(at(1), at(3), { woken: "handoff", text: "Which year?" });
+    const told = await turn(at(4), at(5), {
+      asker: OTHER,
+      text: "I am waiting for the answer of the person who asked.",
+    });
+    // Said of nothing handed on, it is another's answer as any.
+    expect(await openTo(at(6))).toBeNull();
+    await awaitedIn(at(1), told);
+    expect(await openTo(at(7), OTHER)).toBeNull();
+    const question = await openTo(at(8), ASKER, "This year.");
+    expect(question?.text).toBe("Which year?");
+    await question?.answered();
+    expect(await openTo(at(9))).toBeNull();
+  });
+
+  test("[보안] is none once the agent wrote something else after it said it waits", async () => {
+    await turn(at(1), at(2), { text: "I handed it on." });
+    await turn(at(1), at(3), { woken: "handoff", text: "Which year?" });
+    await awaitedIn(at(1), await turn(at(4), at(5), { asker: OTHER }));
+    await turn(at(6), at(7), { asker: OTHER, text: "And which day?" });
+    expect(await openTo(at(8))).toBeNull();
   });
 
   test("is none of a turn a follow-up woke: only work handed on brings the call back", async () => {

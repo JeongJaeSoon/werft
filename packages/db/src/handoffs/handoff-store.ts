@@ -496,7 +496,8 @@ export function createPostgresHandoffStore(
           return NOT_OPEN;
         }
         if (!ofAsker) {
-          return { outcome: "not_asker", first: await awaitAsker(tx, id) };
+          const first = await awaitAsker(tx, id, giver);
+          return { outcome: "not_asker", first };
         }
         if (handoff.state === "held" && personWroteAt === null) return NOT_OPEN;
         if (!toldCovers(handoff.toldChannels, toldChannels)) {
