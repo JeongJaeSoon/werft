@@ -218,7 +218,7 @@ export function createWorkspaceMcpEgress(deps: WorkspaceMcpEgressDeps) {
     const { method, tool } = request.rpc;
     const account = usedConnectionMark(state.serverId, chosen);
     // A session begun on another account is not gone on with on this one:
-    // the engine begins a new one and calls again. Nothing was refused, so no
+    // the proxy begins a new one and asks again. Nothing was refused, so no
     // receipt. A call already under way ends on the account it went out on,
     // but what only listens (no method) is not left open on that one.
     if (

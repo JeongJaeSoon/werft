@@ -423,32 +423,35 @@ test("a result a person's own connection may have brought back is not sent, nor 
     "connection_not_recorded",
     "shown",
     "shown",
-    "shown",
+    "may_hold_personal",
   ]);
 });
 
-test("what the engine kept in its files is not sent either, once a turn so far used such a connection", async () => {
-  const stored =
-    "/home/worker/.claude/projects/-workspace/s-1/tool-results/mcp-docs-search-1.txt";
+test("what comes from the workspace or a command is not sent either, once a turn so far used such a connection", async () => {
   const calls: [string, unknown, string?][] = [
-    ["Read", { file_path: stored }],
-    ["Bash", { command: "cd ~/.claude/projects && cat */*.jsonl" }],
-    ["Grep", { pattern: "x", path: "/home/worker" }, `${stored}:1:x`],
-    ["Read", { file_path: "/workspace/README.md" }],
+    ["Read", { file_path: "projects/s1/tool-results/m1.txt" }],
+    ["Bash", { command: "cat /workspace/o.json" }],
+    ["Bash", { command: "date" }, "the list is in tool-results/m1.txt"],
+    ["Grep", { pattern: "x", path: "/workspace" }],
+    ["Glob", { pattern: "*" }],
+    ["Edit", { file_path: "/workspace/a.md" }],
+    // A subagent's account of what it read, and a tool not known here.
+    ["Agent", { prompt: "sum it up" }],
+    ["SomeLaterTool", {}],
   ];
-  const own = "personal_connection";
-  expect(await shownInstead({ tools: [], beforeOrIn: true }, calls)).toEqual([
-    own,
-    own,
-    own,
-    "shown",
-  ]);
-  expect(await shownInstead({ tools: [], beforeOrIn: false }, calls)).toEqual([
-    "shown",
-    "shown",
-    "shown",
-    "shown",
-  ]);
+  expect(await shownInstead({ tools: [], beforeOrIn: true }, calls)).toEqual(
+    calls.map(() => "may_hold_personal"),
+  );
+  expect(await shownInstead({ tools: [], beforeOrIn: false }, calls)).toEqual(
+    calls.map(() => "shown"),
+  );
+  expect(
+    await shownInstead({ tools: [], beforeOrIn: true }, [
+      ["WebSearch"],
+      ["WebFetch", { url: "https://example.com" }],
+      ["AskUserQuestion"],
+    ]),
+  ).toEqual(["shown", "shown", "shown"]);
 });
 
 test("a tool call read stops once inputs and results pass the size of one answer", async () => {

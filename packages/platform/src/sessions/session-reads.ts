@@ -545,7 +545,7 @@ export function sessionReads(
             const call = result && calls.get(result.tool_call_id);
             if (!result || !call) continue;
             const { tool_call_id: _, ...shown } = result;
-            const why = withheldResult(call, shown.text);
+            const why = withheldResult(call.name);
             if (why !== null) {
               call.result_withheld = {
                 reason: why,

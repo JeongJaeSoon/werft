@@ -35,7 +35,7 @@ export const personalMcpKo = {
   "personalMcp.consent.audit":
     "프라이머리 오너는 사유를 적고 감사 보기로 이 세션들의 대화를 읽을 수 있습니다.",
   "personalMcp.consent.results":
-    "내 계정으로 도구가 가져온 내용은 감사 보기에서도 보이지 않습니다. 다만 에이전트가 답에 옮겨 적은 내용은 보입니다.",
+    "내 계정으로 도구가 가져온 내용은 감사 보기에서도 보이지 않습니다. 다만 에이전트가 답이나 도구 입력에 옮겨 적은 내용은 보입니다.",
   "personalMcp.consent.leave":
     "내가 워크스페이스에서 나가면 내 연결은 지워집니다.",
   "personalMcp.agreeSignIn": "동의하고 로그인",
@@ -97,7 +97,7 @@ export const personalMcpEn: Record<keyof typeof personalMcpKo, string> = {
   "personalMcp.consent.audit":
     "The primary owner can read the conversations of these sessions in Audit view after giving a reason.",
   "personalMcp.consent.results":
-    "What tools bring back on your account is not shown in Audit view either. What the agent copies into its answers is.",
+    "What tools bring back on your account is not shown in Audit view either. What the agent copies into its answers or into a tool's input is.",
   "personalMcp.consent.leave":
     "When you leave the workspace, your connection is deleted.",
   "personalMcp.agreeSignIn": "Agree and sign in",
@@ -159,7 +159,7 @@ export const personalMcpJa: Record<keyof typeof personalMcpKo, string> = {
   "personalMcp.consent.audit":
     "プライマリオーナーは、理由を書いて監査閲覧でこれらのセッションの会話を読めます。",
   "personalMcp.consent.results":
-    "自分のアカウントでツールが取得した内容は、監査閲覧でも表示されません。ただし、エージェントが回答に書き写した内容は表示されます。",
+    "自分のアカウントでツールが取得した内容は、監査閲覧でも表示されません。ただし、エージェントが回答やツールの入力に書き写した内容は表示されます。",
   "personalMcp.consent.leave":
     "ワークスペースから抜けると、自分の接続は削除されます。",
   "personalMcp.agreeSignIn": "同意してログイン",

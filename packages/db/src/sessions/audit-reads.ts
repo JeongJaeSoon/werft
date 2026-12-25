@@ -1,8 +1,10 @@
 import { BUILTIN_MCP_SERVER_NAMES } from "@werft-ai/contracts";
 import type { AuditMcpAccounts, SessionReader } from "@werft-ai/platform";
-import { and, eq, gte, inArray, isNotNull, notInArray, sql } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { workspaces } from "../schema.ts";
+import { sqlLiterals } from "../sql-literals.ts";
+import { rowsOf } from "../statement-rows.ts";
 import {
   events,
   pendingRequests,
@@ -222,40 +224,42 @@ async function auditMcpAccounts(
   sessionId: string,
   turnId: string,
 ): Promise<AuditMcpAccounts> {
-  const owner = sql`${receipts.result} ->> 'connection_owner'`;
-  const personal = sql<boolean>`bool_or(${owner} = 'user') IS TRUE`;
-  // A refused call may name none: nothing was asked on anyone's.
-  const unrecorded = sql<boolean>`bool_or(${owner} IS NULL AND ${receipts.status} = 'accepted')`;
-  const sequence = sql<string | null>`${receipts.targetRef} ->> 'turn_id'`;
-  const server = sql<string>`${receipts.result} ->> 'server_id'`;
-  const tool = sql<string>`${receipts.result} ->> 'tool'`;
-  // receipts has no index on its session; the owner's, over the time the
-  // session ran up to the turn's end, keeps the read to those rows.
-  const rows = await db
-    .select({ sequence, server, tool, personal, unrecorded })
-    .from(turns)
-    .innerJoin(sessions, eq(sessions.id, turns.sessionId))
-    .innerJoin(
-      receipts,
-      and(
-        eq(receipts.ownerId, sessions.ownerId),
-        gte(receipts.createdAt, sessions.createdAt),
-        sql`${receipts.createdAt} <= coalesce(${turns.endedAt}, now()) + interval '1 minute'`,
-        eq(receipts.operation, "call_mcp"),
-        sql`${receipts.targetRef} ->> 'session_id' = ${sessionId}`,
-        sql`${tool} IS NOT NULL`,
-        notInArray(server, [...BUILTIN_MCP_SERVER_NAMES]),
-      ),
-    )
-    .where(
-      and(
-        eq(sessions.ownerId, ownerId),
-        eq(turns.sessionId, sessionId),
-        eq(turns.sequence, Number(turnId)),
-      ),
-    )
-    .groupBy(sequence, server, tool)
-    .orderBy(server, tool);
+  // `ran`: the session up to the turn's end, and those its workspace was
+  // copied from, each up to the copy. receipts has no index on its session;
+  // the owner's, over those times, keeps the read to those rows. A refused
+  // call may name no owner: nothing was asked on anyone's.
+  const rows = rowsOf<{
+    sequence: string | null;
+    server: string;
+    tool: string;
+    personal: boolean;
+    unrecorded: boolean;
+  }>(
+    await db.execute(sql`
+      WITH RECURSIVE ran(id, source, since, until, own) AS (
+        SELECT s.id, s.forked_from_session_id, s.created_at,
+          coalesce(t.ended_at, now()) + interval '1 minute', true
+        FROM ${turns} t JOIN ${sessions} s ON s.id = t.session_id
+        WHERE s.owner_id = ${ownerId} AND t.session_id = ${sessionId}
+          AND t.sequence = ${Number(turnId)}
+        UNION ALL
+        SELECT s.id, s.forked_from_session_id, s.created_at, ran.since, false
+        FROM ran JOIN ${sessions} s ON s.id = ran.source
+        WHERE s.owner_id = ${ownerId}
+      )
+      SELECT CASE WHEN ran.own THEN r.target_ref ->> 'turn_id' END AS sequence,
+        r.result ->> 'server_id' AS server, r.result ->> 'tool' AS tool,
+        bool_or(r.result ->> 'connection_owner' = 'user') IS TRUE AS personal,
+        bool_or(r.result ->> 'connection_owner' IS NULL
+          AND r.status = 'accepted') AS unrecorded
+      FROM ran JOIN ${receipts} r ON r.owner_id = ${ownerId}
+        AND r.created_at >= ran.since AND r.created_at <= ran.until
+        AND r.operation = 'call_mcp'
+        AND r.target_ref ->> 'session_id' = ran.id::text
+      WHERE r.result ->> 'tool' IS NOT NULL
+        AND r.result ->> 'server_id' NOT IN (${sqlLiterals(BUILTIN_MCP_SERVER_NAMES)})
+      GROUP BY 1, 2, 3 ORDER BY 2, 3`),
+  );
   return {
     tools: rows.flatMap((row) =>
       row.sequence === turnId

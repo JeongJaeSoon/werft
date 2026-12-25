@@ -898,3 +898,48 @@ test("an audit read is told whose connection each of a turn's tools used, from t
   await turn(3, asked(owner));
   expect(await accounts("3")).toEqual({ tools: [], beforeOrIn: true });
 });
+
+test("an audit read is told of a call by an unrecorded connection alone, and of one in a session the workspace was copied from", async () => {
+  const { ownerId } = await state();
+  const accounts = (of: string) =>
+    auditReads(db).auditMcpAccounts(ownerId, of, "1");
+  const minutes = (n: number) => new Date(Date.now() + n * 60_000);
+  const call = (of: string, connection_owner?: string, at = 0) =>
+    insertUnlinkedReceipt(db, {
+      id: randomUUID(),
+      ownerId,
+      requestId: null,
+      operation: "call_mcp",
+      targetRef: { session_id: of, turn_id: "1", request_id: null },
+      status: "accepted",
+      result: { server_id: "tracker", tool: "read", connection_owner },
+      actor: null,
+      createdAt: minutes(at),
+    });
+  await turn(1, asked(owner));
+  expect(await accounts(sessionId)).toEqual({ tools: [], beforeOrIn: false });
+  await call(sessionId);
+  expect(await accounts(sessionId)).toMatchObject({ beforeOrIn: true });
+
+  // Copied from it before, and copied again: the calls each came after.
+  const forkOf = async (source: string, at: number) => {
+    const id = await privateSession(owner);
+    await db
+      .update(sessions)
+      .set({ forkedFromSessionId: source, createdAt: minutes(at) })
+      .where(eq(sessions.id, id));
+    await db
+      .insert(turns)
+      .values({ sessionId: id, sequence: 1, message: "go", status: "running" })
+      .onConflictDoNothing();
+    return id;
+  };
+  const before = await forkOf(sessionId, -1);
+  expect(await accounts(before)).toEqual({ tools: [], beforeOrIn: false });
+  const copied = await forkOf(sessionId, 1);
+  const again = await forkOf(copied, 2);
+  for (const id of [copied, again]) {
+    // Its own turn of the same number called none of them.
+    expect(await accounts(id)).toEqual({ tools: [], beforeOrIn: true });
+  }
+});

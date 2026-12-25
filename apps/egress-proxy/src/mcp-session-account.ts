@@ -6,7 +6,8 @@
  * on one account is so never gone on with on another's credential.
  */
 
-const HEADER = "mcp-session-id";
+export const MCP_SESSION_HEADER = "mcp-session-id";
+const HEADER = MCP_SESSION_HEADER;
 /** On an authorize: the account the request's session was given to. */
 const ACCOUNT_HEADER = "x-werft-mcp-session-account";
 /** The authorizer's reason_code for a session of another account. */

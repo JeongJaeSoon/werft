@@ -223,14 +223,18 @@ export const auditToolCallsResponseSchema = z
         }),
         result_withheld: z
           .strictObject({
-            reason: z.enum(["personal_connection", "connection_not_recorded"]),
+            reason: z.enum([
+              "personal_connection",
+              "connection_not_recorded",
+              "may_hold_personal",
+            ]),
             is_error: z.boolean().nullable(),
             at: timestampSchema,
           })
           .optional()
           .meta({
             description:
-              "Set when `result` is null because a person's own MCP connection brought it, or whose did was not recorded.",
+              "Set when `result` is null because a person's own MCP connection brought it (`personal_connection`), whose did was not recorded (`connection_not_recorded`), or it was read in the workspace or printed by a command after such a call and may hold what that brought (`may_hold_personal`).",
           }),
       }),
     ),

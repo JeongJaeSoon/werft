@@ -407,7 +407,10 @@ export type AuditMcpAccounts = {
     tool: string;
     account: "shared" | "personal" | "unrecorded";
   }[];
-  /** Whether any turn so far has a tool that is not `shared`. */
+  /**
+   * Whether any turn so far has a tool that is not `shared`, those of the
+   * sessions its workspace was copied from included.
+   */
   beforeOrIn: boolean;
 };
 

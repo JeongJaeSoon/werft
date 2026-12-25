@@ -10457,10 +10457,10 @@ export interface components {
                     /** @constant */
                     not_run?: true;
                 } | null;
-                /** @description Set when `result` is null because a person's own MCP connection brought it, or whose did was not recorded. */
+                /** @description Set when `result` is null because a person's own MCP connection brought it (`personal_connection`), whose did was not recorded (`connection_not_recorded`), or it was read in the workspace or printed by a command after such a call and may hold what that brought (`may_hold_personal`). */
                 result_withheld?: {
                     /** @enum {string} */
-                    reason: "personal_connection" | "connection_not_recorded";
+                    reason: "personal_connection" | "connection_not_recorded" | "may_hold_personal";
                     is_error: boolean | null;
                     /** Format: date-time */
                     at: string;

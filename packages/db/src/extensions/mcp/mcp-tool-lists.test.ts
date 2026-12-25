@@ -202,7 +202,9 @@ describe("the tools a server lists to each account", () => {
       allowed: false,
       agent_account_only: true,
     });
-    expect(await inWorkspace(at.ada)).toBeUndefined();
+    await expect(inWorkspace(at.ada)).rejects.toMatchObject({
+      code: "FORBIDDEN",
+    });
     const other = await fixtureAgent(db, {
       id: randomUUID(),
       workspaceId: at.ws,

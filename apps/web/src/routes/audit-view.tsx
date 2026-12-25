@@ -652,6 +652,17 @@ function Block({
 const CARD =
   "flex min-w-0 flex-col gap-3 rounded-card border border-border bg-card p-4";
 
+const RESULT_WITHHELD = {
+  personal_connection: "auditView.toolPersonal",
+  connection_not_recorded: "auditView.toolUnrecorded",
+  may_hold_personal: "auditView.toolMayHold",
+} as const satisfies Record<
+  NonNullable<
+    AuditToolCallsResponse["calls"][number]["result_withheld"]
+  >["reason"],
+  MessageKey
+>;
+
 /**
  * One turn's tool inputs and results, read the first time it is unfolded.
  * That request is its own audit record; folding and unfolding again is not.
@@ -745,13 +756,7 @@ function ToolBodies({
                   {" · "}
                   {formatTimestamp(call.result_withheld.at, locale)}
                 </Text>
-                <Text>
-                  {t(
-                    call.result_withheld.reason === "personal_connection"
-                      ? "auditView.toolPersonal"
-                      : "auditView.toolUnrecorded",
-                  )}
-                </Text>
+                <Text>{t(RESULT_WITHHELD[call.result_withheld.reason])}</Text>
               </>
             ) : null}
           </div>
