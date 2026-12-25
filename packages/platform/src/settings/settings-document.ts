@@ -69,6 +69,14 @@ export type SettingsDocument = {
 
 export class SettingsDocumentError extends Error {
   override name = "SettingsDocumentError";
+  constructor(
+    message: string,
+    /** The part of the document it is about, where one is known. */
+    readonly field?: string,
+    readonly problem?: "newer_version" | "retired_mcp",
+  ) {
+    super(message);
+  }
 }
 
 /**
@@ -79,6 +87,8 @@ export function refuseCatalogMcp(names: readonly string[]): void {
   if (names.length === 0) return;
   throw new SettingsDocumentError(
     `The settings document is invalid: mcp_servers (${[...names].sort().join(", ")}): ${RETIRED_CATALOG_MCP_MESSAGE}`,
+    "mcp_servers",
+    "retired_mcp",
   );
 }
 
@@ -532,15 +542,16 @@ export type ExistingSettings = {
   stored_values: ReadonlySet<string>;
 };
 
+/** A connection with its models and what they charge, which its row keeps apart. */
+export type SettingsConnectionEntry = {
+  entry: Provider;
+  models?: ConnectionModels | undefined;
+  modelBilling?: Record<string, ModelBilling> | undefined;
+  modelRates?: Record<string, ModelRates> | undefined;
+};
+
 export type SettingsImportAdd =
-  | {
-      kind: "connection";
-      id: string;
-      entry: Provider;
-      models?: ConnectionModels | undefined;
-      modelBilling?: Record<string, ModelBilling> | undefined;
-      modelRates?: Record<string, ModelRates> | undefined;
-    }
+  | ({ kind: "connection"; id: string } & SettingsConnectionEntry)
   | { kind: "repository"; id: string; entry: CatalogRepositoryConfig };
 
 /**
@@ -668,7 +679,7 @@ export function planSettingsImport(
   return plan;
 }
 
-function githubFullName(url: string): string {
+export function githubFullName(url: string): string {
   const { owner, name } = repoRefOf(url) ?? { owner: "", name: "" };
   return `${owner}/${name}`.toLowerCase();
 }

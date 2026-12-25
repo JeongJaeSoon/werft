@@ -149,7 +149,6 @@ import {
   createSessionShareService,
   createSessionTitler,
   createSettingsConsoleService,
-  createSettingsDocumentService,
   createSkillRepositoryService,
   createSkillService,
   createTaskClose,
@@ -204,6 +203,7 @@ import {
   wireBranchHeads,
   wireReleaseInstructions,
 } from "../wiring/release-instructions.ts";
+import { rereadOf, wireSettingsTransfer } from "../wiring/settings-transfer.ts";
 import { renderedHostExtractor } from "../wiring/skill-hosts.ts";
 import {
   slackActiveReleaseWarning,
@@ -881,6 +881,7 @@ const installationConfigAdmin = createInstallationConfigAdmin({
   store: installationConfigStore,
   sessionArchive: sessionArchiveStatusOf(checkpointStorage),
   liveRuntimes: () => runtimeEnrollment.live(),
+  isolation: () => installed,
 });
 const lostCheckpointNoticesAdmin = createLostCheckpointNoticesAdmin({
   authorization,
@@ -1294,18 +1295,14 @@ const settingsDocumentStore = createPostgresSettingsDocumentStore(
   db,
   secretKey,
 );
-// The write already committed; the periodic refresh picks it up if this fails.
-const rereadSettings = () =>
-  catalogRegistry.refresh().catch((error: unknown) => {
-    logger.warn("Installation settings could not be reread after a write", {
-      error_name: error instanceof Error ? error.name : typeof error,
-    });
-  });
-const settingsDocument = createSettingsDocumentService({
+const rereadSettings = rereadOf(catalogRegistry, logger);
+const settingsTransfer = wireSettingsTransfer({
+  db,
   authorization,
   store: settingsDocumentStore,
   reread: rereadSettings,
-  repositoryNetwork: connectionNetwork,
+  network: connectionNetwork,
+  objectStoreUrl,
 });
 const settingsConsole = createSettingsConsoleService({
   authorization,
@@ -2201,7 +2198,7 @@ const app = createApiApp({
     registerCloseRoutes(router, sessions);
     registerReceiptRoutes(router, sessions);
     wireUsageRoutes(router, usage, { db, authorization, catalog, counters });
-    registerInstallationSettingsRoutes(router, settingsDocument);
+    registerInstallationSettingsRoutes(router, settingsTransfer);
     registerSettingsConsoleRoutes(router, settingsConsole);
     registerLoginProviderRoutes(router, providerAdmin);
     registerLoginSettingsRoutes(router, loginSettingsAdmin);

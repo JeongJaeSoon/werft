@@ -6,6 +6,7 @@ import {
   importSettingsResponseSchema,
   listSettingsConnectionsResponseSchema,
   listSettingsModelPricesResponseSchema,
+  SETTINGS_IMPORT_BODY_MAX_BYTES,
   setConnectionModelBillingRequestSchema,
   setConnectionModelsRequestSchema,
   setSettingsCredentialRequestSchema,
@@ -13,11 +14,13 @@ import {
   settingsConnectionImpactResponseSchema,
   settingsDocumentSchema,
   settingsIdParamsSchema,
+  settingsTodoSchema,
 } from "@werft-ai/contracts";
 import type {
   SettingsConsoleService,
-  SettingsDocumentService,
+  SettingsTransferService,
 } from "@werft-ai/platform";
+import { z } from "zod";
 import {
   type ApiRouter,
   apiRoute,
@@ -26,21 +29,38 @@ import {
 } from "../../app.ts";
 import { mapped, requireParams, requireQuery } from "../errors.ts";
 
+/** A later version's file reads this far, for the refusal to say so. */
+const settingsFileSchema = z.union([
+  settingsDocumentSchema,
+  z.looseObject({ version: z.number().int().min(3) }),
+]);
+
 export function registerInstallationSettingsRoutes(
   router: ApiRouter,
-  settings: Pick<SettingsDocumentService, "export" | "import">,
+  settings: Pick<SettingsTransferService, "export" | "import" | "todo">,
 ) {
   apiRoute(router, "exportInstallationSettings", async (context) => {
     const exported = await mapped(() => settings.export(context.get("caller")));
     return jsonWithSchema(context, exportSettingsResponseSchema, exported);
   });
 
+  apiRoute(router, "listInstallationSettingsTodo", async (context) => {
+    const todo = await mapped(() => settings.todo(context.get("caller")));
+    return jsonWithSchema(context, settingsTodoSchema, todo);
+  });
+
   apiRoute(router, "importInstallationSettings", async (context) => {
     const query = requireQuery(context, importSettingsQuerySchema);
-    const document = await parseJsonBody(context, settingsDocumentSchema);
+    const document = await parseJsonBody(
+      context,
+      settingsFileSchema,
+      SETTINGS_IMPORT_BODY_MAX_BYTES,
+    );
     const imported = await mapped(() =>
       settings.import(context.get("caller"), document, {
         dryRun: query.dry_run === "true",
+        ...(query.skip_conflicts === "true" ? { skipConflicts: true } : {}),
+        ...(query.digest === undefined ? {} : { digest: query.digest }),
       }),
     );
     return jsonWithSchema(context, importSettingsResponseSchema, imported);

@@ -1,6 +1,6 @@
 import {
-  AGENT_SAVE_BODY_MAX_BYTES,
   REQUEST_BODY_MAX_BYTES,
+  SETTINGS_IMPORT_BODY_MAX_BYTES,
 } from "@werft-ai/contracts";
 import type { AmbiguousPathGuard } from "./ambiguous-path.ts";
 import type { ApiRouter } from "./app.ts";
@@ -43,10 +43,10 @@ export function serveApiApp(
     // answers without the API's error envelope, so it sits above the contract
     // limit: the app produces the documented 413 up to twice the limit, and
     // only a grossly oversized upload is cut at the transport. The public
-    // listener takes an agent save, its largest body, and no more.
+    // listener takes a settings import, its largest body, by the same margin.
     maxRequestBodySize:
       options.listener === "api"
-        ? AGENT_SAVE_BODY_MAX_BYTES
+        ? SETTINGS_IMPORT_BODY_MAX_BYTES * 2
         : REQUEST_BODY_MAX_BYTES * 2,
     fetch: options.shutdown.front(
       options.guard.front(

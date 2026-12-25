@@ -313,7 +313,13 @@ export function createPostgresAuditRetention(
   db: Database,
 ): AuditRetentionStore {
   return {
-    async setAuditRetentionDays({ workspaceId, adminUserId, principal, days }) {
+    async setAuditRetentionDays({
+      workspaceId,
+      adminUserId,
+      principal,
+      days,
+      receiptId,
+    }) {
       // A value the settings schema refuses would break every later read.
       auditRetentionDaysSchema.parse(days);
       // Same lock as offboarding takes, so an admin disabled mid-request
@@ -343,6 +349,7 @@ export function createPostgresAuditRetention(
         // and those decisions are themselves expired by it: the receipt is
         // what keeps the change.
         await writeSucceededReceipt(tx, principal, {
+          ...(receiptId === undefined ? {} : { id: receiptId }),
           operation: "set_audit_retention",
           resource: { kind: "workspace", id: workspaceId },
           workspaceId,

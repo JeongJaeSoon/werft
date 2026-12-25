@@ -371,8 +371,12 @@ TRACE_INGEST_URL=http://api:4319
 
 ## 設定ドキュメントのインポート・エクスポート [#설정-문서-가져오기내보내기]
 
-モデル接続とリポジトリは DB 行で管理し、コンソールまたは設定ドキュメント（`{"version": 1, "connections": {…}, "repositories": {…}}`）で一括操作できます。インポートは追加専用（`add`・`unchanged`・`inactive`・`needs_value`）で、衝突時は `409 REVISION_CONFLICT`（形式誤りは `400 BAD_REQUEST`）となり何も書き込みません。
+コンソールの**設定 > システム設定 > 設定の書き出し・取り込み**で、ワークスペースの設定を 1 つのファイルで別の設置へ移します。設置の設定を変更できる管理者がログインして使います。同名の Web 経路は管理者 Web セッションのみ受け付け、API key・スクリプトは `403` です。
 
-- **Compose / Kubernetes CLI**: `bun run settings export > settings.json`、`bun run settings import --document - --dry-run < settings.json`（Kubernetes は `bun run settings:k8s …`）。
-- **運用者 CLI 専用**: 設定ドキュメントのエクスポート・インポートは上の `bun run settings export|import` で行います。コンソールにはこれを呼ぶ画面がありません（同名の Web 経路は管理者 Web セッションのみ受け付け、API key・スクリプトは `403`）。取り込みで加わるリポジトリは、git host が今解決されるアドレスで network（プライベート・公開）が決まります。loopback やインストール自身のアドレスなら `400 address_not_allowed`、名前が解決されなければ `503` で、何も書き込みません。
-- **廃止された旧設定**: `PLATFORM_CONFIG_DIR`・`PLATFORM_LEGACY_CONFIG_DIR`・`SESSION_CATALOG_JSON`・`SLACK_API_URL`・`SLACK_EVENTS_PUBLIC_URL` およびドキュメントの `mcp_servers`・`profiles` は使用しません（Slack イベント入口 URL とワークスペース MCP サーバーはコンソールから登録）。`auth_kind: "github_app_explicit"` 行を含む DB は非対応の旧イメージへ戻さないでください。
+ファイルには、モデル接続、リポジトリ、MCP サーバー、ワークスペース全体の HTTP API 接続と許可・遮断アドレス、そして単独の設定のうち既定値から変えたものが入ります。登録したキー、トークン、ログイン情報は入らず、モデル接続のキーだけは見分けるための末尾 4 文字を記載します。MCP サーバーのアドレスは `?` の前までが入り、省いた部分には `?` だけが残ります。`?` より後ろにはキーが含まれることがあるためです。アドレスのパスとパスのルールは書かれたまま入るため、その中にキーがあればファイルにも入ります。ファイルを渡す前に、モデル接続、リポジトリ（`api_base` を含む）、MCP サーバーのアドレスのパス、API 接続と許可アドレスの `path_patterns`、API 接続の `fake_prefix` を確認してください。オフにした接続、外したリポジトリ、エージェント、チーム、メンバー、スキル、エージェント 1 つに置いた API 接続とアドレス、この設置のアドレスとアプリ連携（GitHub App、Slack アプリ、ログイン方法）も入りません。
+
+- **取り込み**: 適用する前に、追加するものと除くものを表示します。追加するものには、MCP サーバーで個別に許可したツール、API 接続のメソッドとパス、リポジトリの GitHub API のアドレス（`api_base`）が別にあればそのアドレス、プライベートアドレスかどうかも表示します。既存の設定は上書きしません。この設置のものと違う項目、変更する権限のない設定、プライベートアドレスの許可アドレスは除き、残りを追加します。監査ログの保管期間のようにプライマリーオーナーが決める設定は、プライマリーオーナーが取り込むときだけ入ります。
+- **取り込んだあと**: キーとトークンを入れ直し、MCP サーバーを 1 つずつ接続します。完了するまでエージェントは使えません。アドレスの `?` より後ろを省いたサーバーは、接続するときにその部分を入力します。
+- **リポジトリのアドレス**: 取り込みで加わるリポジトリは、git host が今解決されるアドレスで network（プライベート・公開）が決まります。loopback や設置自身のアドレスの場合、または名前が解決されない場合は、何も取り込みません。
+- **空の設置の最初のデプロイ**: `SETTINGS_DOCUMENT` の設定ドキュメント（`{"version": 1, "connections": {…}, "repositories": {…}}`）を一度だけ適用します。その後はコンソールで変更します。
+- **廃止された旧設定**: `PLATFORM_CONFIG_DIR`・`PLATFORM_LEGACY_CONFIG_DIR`・`SESSION_CATALOG_JSON`・`SLACK_API_URL`・`SLACK_EVENTS_PUBLIC_URL` およびバージョン 1 ドキュメントの `mcp_servers`・`profiles` は使用しません（Slack イベント入口 URL とワークスペース MCP サーバーはコンソールから登録）。`auth_kind: "github_app_explicit"` 行を含む DB は非対応の旧イメージへ戻さないでください。

@@ -37,7 +37,7 @@ const agent = (over: Partial<GitHubAgentContext> = {}): GitHubAgentContext =>
 
 const watch = (
   context: GitHubAgentContext | null,
-  servers: { serverId: string; on: boolean }[] | null = [],
+  servers: { serverId: string; on: boolean; unchecked?: boolean }[] | null = [],
   marks: Awaited<ReturnType<LookAroundMarkStore["fresh"]>> = [],
 ) => {
   const asked: string[] = [];
@@ -179,5 +179,10 @@ describe("lookAroundWatch", () => {
     expect(
       await watch(agent(), [{ serverId: "LINEAR", on: true }]).of([LINEAR]),
     ).not.toBe("unreadable");
+  });
+
+  test("a connector imported and not yet connected is unreadable", async () => {
+    const rows = [{ serverId: "linear", on: true, unchecked: true }];
+    expect(await watch(agent(), rows).of([LINEAR])).toBe("unreadable");
   });
 });

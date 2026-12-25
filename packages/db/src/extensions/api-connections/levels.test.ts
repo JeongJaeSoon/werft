@@ -684,6 +684,7 @@ describe("a workspace's and an agent's API connections", () => {
         hosts: [{ host: WORKSPACE_HOST, port: 443 }],
         fields: [
           {
+            field_no: 1,
             env_name: env,
             env_name_usable: true,
             placement: "bearer",
