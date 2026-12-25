@@ -130,7 +130,14 @@ export const hiddenConversationsKo = {
   "hiddenConversations.leftHint": "이어받은 말이 그 세션에 계속 보입니다.",
   "hiddenConversations.pulls": "올린 PR과 브랜치 {count}개",
   "hiddenConversations.pulls.one": "올린 PR과 브랜치 1개",
-  "hiddenConversations.pullsHint": "GitHub에 그대로 남습니다.",
+  "hiddenConversations.pullsHint":
+    "PR의 제목과 브랜치 이름은 GitHub와 Werft에 남습니다. 남으면 안 되는 내용이 있으면 GitHub에서 고치세요.",
+  "hiddenConversations.made": "이 대화에서 만든 루틴: {name}",
+  "hiddenConversations.madeUnseen": "이 대화에서 만든 루틴 {count}개",
+  "hiddenConversations.madeUnseen.one": "이 대화에서 만든 루틴 1개",
+  "hiddenConversations.madeHint":
+    "루틴은 그대로 계속됩니다. 지시문에 이 대화의 내용이 옮겨져 있을 수 있으니 확인하세요.",
+  "hiddenConversations.madeOpen": "루틴 보기",
   "hiddenConversations.routine": "루틴",
   "hiddenConversations.routineHint":
     "루틴은 그대로이고, 다음 차례에는 새 세션을 엽니다. 멈추려면 루틴을 끄세요.",
@@ -203,6 +210,10 @@ export const hiddenConversationsKo = {
     "세션이 있었다는 사실, 쓴 비용, 내용 없는 감사 기록도 남습니다.",
   "hiddenConversations.when":
     "대화의 글은 {at}에, 세션의 내용과 파일은 그 뒤 하루 안에 삭제합니다. {at}까지는 숨긴 채로 두고, 언제든 취소할 수 있습니다. 삭제한 뒤에는 되돌릴 수 없고, 백업을 복원해도 되살아나지 않습니다.",
+  "hiddenConversations.unsettled":
+    "이 대화에는 결과를 확인하지 못한 일이 있습니다",
+  "hiddenConversations.unsettledHint":
+    "확인할 수 있게 남겨 둔 작업 공간의 파일도 함께 삭제합니다. 확인해야 하면 삭제하기 전에 하세요.",
   "hiddenConversations.deleteAction": "7일 뒤 삭제",
   "hiddenConversations.deleteTag": "{at}부터 삭제",
   "hiddenConversations.deleting": "삭제하는 중",
@@ -406,7 +417,15 @@ export const hiddenConversationsEn: Record<
     "The words carried over still show in those sessions.",
   "hiddenConversations.pulls": "{count} pull requests and their branches",
   "hiddenConversations.pulls.one": "1 pull request and its branch",
-  "hiddenConversations.pullsHint": "They stay on GitHub.",
+  "hiddenConversations.pullsHint":
+    "The pull request titles and branch names stay on GitHub and in Werft. If they say something that must not stay, change them on GitHub.",
+  "hiddenConversations.made": "Routine made in this conversation: {name}",
+  "hiddenConversations.madeUnseen":
+    "{count} routines made in this conversation",
+  "hiddenConversations.madeUnseen.one": "1 routine made in this conversation",
+  "hiddenConversations.madeHint":
+    "It keeps running. Its instructions may hold something from this conversation, so check them.",
+  "hiddenConversations.madeOpen": "Open the routine",
   "hiddenConversations.routine": "Routine",
   "hiddenConversations.routineHint":
     "The routine stays and opens a new session next time. Turn the routine off to stop it.",
@@ -482,6 +501,10 @@ export const hiddenConversationsEn: Record<
     "That the sessions existed, what they cost and an audit log without content stay too.",
   "hiddenConversations.when":
     "The words are deleted on {at}, and what its sessions hold, with their files, within a day after that. Until {at} it stays hidden and you can cancel at any time. After that it cannot be undone, and restoring a backup does not bring it back.",
+  "hiddenConversations.unsettled":
+    "This conversation has work whose result nobody confirmed",
+  "hiddenConversations.unsettledHint":
+    "The workspace files kept for checking it are deleted too. If someone has to check them, do it before you delete.",
   "hiddenConversations.deleteAction": "Delete in 7 days",
   "hiddenConversations.deleteTag": "Deletes from {at}",
   "hiddenConversations.deleting": "Deleting",
@@ -685,7 +708,14 @@ export const hiddenConversationsJa: Record<
     "引き継いだ内容はそのセッションに表示され続けます。",
   "hiddenConversations.pulls": "作成した PR とブランチ {count}件",
   "hiddenConversations.pulls.one": "作成した PR とブランチ 1件",
-  "hiddenConversations.pullsHint": "GitHub にそのまま残ります。",
+  "hiddenConversations.pullsHint":
+    "PR のタイトルとブランチ名は GitHub と Werft に残ります。残してはいけない内容があれば GitHub で直してください。",
+  "hiddenConversations.made": "この会話で作ったルーティン: {name}",
+  "hiddenConversations.madeUnseen": "この会話で作ったルーティン {count}件",
+  "hiddenConversations.madeUnseen.one": "この会話で作ったルーティン 1件",
+  "hiddenConversations.madeHint":
+    "ルーティンはそのまま続きます。指示文にこの会話の内容が書かれていることがあるので、確認してください。",
+  "hiddenConversations.madeOpen": "ルーティンを開く",
   "hiddenConversations.routine": "ルーティン",
   "hiddenConversations.routineHint":
     "ルーティンはそのまま残り、次回は新しいセッションを開きます。止めるにはルーティンをオフにしてください。",
@@ -760,6 +790,10 @@ export const hiddenConversationsJa: Record<
     "セッションがあったという事実、費用、内容を含まない監査ログも残ります。",
   "hiddenConversations.when":
     "会話のメッセージは {at} に、セッションの内容とファイルはその後 1 日以内に削除します。{at} までは非表示のままで、いつでも取り消せます。削除後は元に戻せず、バックアップを復元しても戻りません。",
+  "hiddenConversations.unsettled":
+    "この会話には結果を確認できていない作業があります",
+  "hiddenConversations.unsettledHint":
+    "確認のために残してある作業領域のファイルも一緒に削除します。確認が必要なら、削除する前に済ませてください。",
   "hiddenConversations.deleteAction": "7日後に削除",
   "hiddenConversations.deleteTag": "{at} から削除",
   "hiddenConversations.deleting": "削除中",

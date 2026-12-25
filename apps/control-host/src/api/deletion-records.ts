@@ -136,6 +136,8 @@ const SKIPPED = {
     "A deletion record could not be read by this release and was not applied; what it deleted may be back",
   other_workspace:
     "A deletion record names another workspace than the one its target is in and was not applied",
+  place_deleted:
+    "A deletion record names a conversation in whose place another one is deleted and was not applied; sessions only it names may be shown",
 } as const;
 
 /**

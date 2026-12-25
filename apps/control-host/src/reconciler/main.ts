@@ -262,7 +262,6 @@ export async function reconcilerPass(
     await withDeletionRecords(logger, environment, async (records) => {
       await runPendingDeletionRecords({ db, logger, records });
       const deleted = await createPostgresConversationDeletion(db, records).run(
-        new Date(),
         (error) =>
           logger.warn(purgeFailure("Conversation deletion", error), {
             error: String(error),

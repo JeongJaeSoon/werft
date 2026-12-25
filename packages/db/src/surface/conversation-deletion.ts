@@ -18,9 +18,12 @@ import {
   deletionRecordNotWritten,
   recordDeletion,
 } from "../deletion-records.ts";
+import { forgetUntakenOf } from "../memory/index.ts";
 import type { Database } from "../queries.ts";
 import {
   closeToPurge,
+  emptyAchievementsOf,
+  endWorkspaceRetention,
   insertSystemReceipt,
   lockSessionForControl,
 } from "../sessions/index.ts";
@@ -29,12 +32,13 @@ import { clearIntroductions } from "./channel-introductions.ts";
 import {
   hiddenWith,
   lockedHidden,
-  ofOtherWorkspace,
   placeOfHidden,
+  type WithdrawalUnkept,
   withdrawAgain,
   withdrawalOf,
+  withdrawalUnkept,
 } from "./conversation-hiding.ts";
-import { type HidingPlace, topicsAt } from "./hiding-places.ts";
+import { type HidingPlace, leftUnsettled, topicsAt } from "./hiding-places.ts";
 import {
   lookAroundPostKey,
   lookAroundProposalKey,
@@ -56,8 +60,8 @@ export type ConversationDeletionRun = {
 };
 
 /**
- * What the installation holds of the conversation outside its sessions. A
- * judgment that also covers another thread's messages stays, as it has their
+ * What the installation holds of the conversation beside what the purge of
+ * its sessions takes. A judgment that also covers another thread's messages stays, as it has their
  * ids alone.
  */
 async function deleteContents(
@@ -133,6 +137,8 @@ async function deleteContents(
     UPDATE slack_outbox SET held_for_input_id = NULL, body = '{"text": ""}'::jsonb
     WHERE held_for_input_id IN ${inputs}`);
   await deleteTopicContents(tx, topics, sessionIds);
+  await emptyAchievementsOf(tx, sessionIds);
+  await forgetUntakenOf(tx, sessionIds);
 }
 
 /**
@@ -146,18 +152,18 @@ export function createPostgresConversationDeletion(
   records: DeletionRecords,
 ) {
   /** Whether the deletion is under way; false for one called off. */
-  const begin = (workspaceId: string, hiddenId: string, now: Date) =>
+  const begin = (workspaceId: string, hiddenId: string) =>
     db.transaction(async (tx) => {
       const row = await lockedHidden(tx, workspaceId, hiddenId);
       if (row?.state === "deleting") return true;
+      const at = await dbNow(tx);
       if (
         row?.state !== "delete_scheduled" ||
         row.delete_after === null ||
-        new Date(row.delete_after) > now
+        new Date(row.delete_after) > at
       ) {
         return false;
       }
-      const at = await dbNow(tx);
       await advanceHiddenDeletion(tx, hiddenId, "deleting", at);
       await recordDeletion(
         tx,
@@ -175,14 +181,15 @@ export function createPostgresConversationDeletion(
       return true;
     });
 
-  const handOver = (sessionId: string, now: Date) =>
+  const handOver = (sessionId: string) =>
     transactionWithBindingRetry(db, async (tx, attempt) => {
       const session = await lockSessionForControl(tx, { sessionId, attempt });
       if (session !== null) {
+        await endWorkspaceRetention(tx, sessionId);
         await closeToPurge(
           tx,
           session,
-          now,
+          await dbNow(tx),
           "superseded by the deletion of its conversation",
         );
       }
@@ -203,13 +210,9 @@ export function createPostgresConversationDeletion(
       if (row?.state !== "deleting") return undefined;
       const now = await dbNow(tx);
       const sessions = await sessionsOf(tx, hiddenId);
-      await deleteContents(
-        tx,
-        placeOfHidden(workspaceId, row),
-        hiddenId,
-        sessions.map((session) => session.id),
-        now,
-      );
+      const sessionIds = sessions.map((session) => session.id);
+      const place = placeOfHidden(workspaceId, row);
+      await deleteContents(tx, place, hiddenId, sessionIds, now);
       if (sessions.some((session) => session.state !== "purged")) {
         return "waiting" as const;
       }
@@ -231,6 +234,7 @@ export function createPostgresConversationDeletion(
           scheduled_by: row.delete_by_user_id,
           deleted_at: now.toISOString(),
           sessions: sessions.length,
+          unsettled_work: await leftUnsettled(tx, sessionIds),
         },
         requestId: null,
       });
@@ -239,7 +243,6 @@ export function createPostgresConversationDeletion(
 
   return {
     async run(
-      now: Date,
       onFailure: (error: unknown) => void,
     ): Promise<ConversationDeletionRun> {
       // In no order, so that ones that keep waiting do not hold back the rest.
@@ -248,16 +251,16 @@ export function createPostgresConversationDeletion(
           SELECT id::text AS id, workspace_id::text AS workspace_id
           FROM hidden_conversations
           WHERE state IN ('delete_scheduled', 'deleting')
-            AND delete_after <= ${now.toISOString()}::timestamptz
+            AND delete_after <= now()
           ORDER BY random() LIMIT ${DELETIONS_PER_RUN}`),
       );
       const run = { finished: 0, waiting: 0, failed: 0 };
       for (const { id, workspace_id: workspaceId } of due) {
         try {
-          if (!(await begin(workspaceId, id, now))) continue;
+          if (!(await begin(workspaceId, id))) continue;
           for (const session of await sessionsOf(db, id)) {
             if (session.state !== "purging" && session.state !== "purged") {
-              await handOver(session.id, now);
+              await handOver(session.id);
             }
           }
           const outcome = await finish(workspaceId, id);
@@ -277,15 +280,15 @@ export function createPostgresConversationDeletion(
 /**
  * Carries on, in a restored database, a deletion that had begun: the
  * conversation is hidden from here, and the reconciler deletes it. False when
- * it was already; "other_workspace", and nothing done, when what it names is
- * not of the record's.
+ * it was already.
  */
 export function deleteConversationAgain(
   db: Database,
   record: ConversationWithdrawalRecord,
-): Promise<boolean | "other_workspace"> {
+): Promise<boolean | WithdrawalUnkept> {
   return transactionWithBindingRetry(db, async (tx, attempt) => {
-    if (await ofOtherWorkspace(tx, record)) return "other_workspace";
+    const unkept = await withdrawalUnkept(tx, record);
+    if (unkept !== null) return unkept;
     if (!(await claimDeletionRecord(tx, record))) return false;
     await withdrawAgain(tx, record, attempt);
     const row = await lockedHidden(tx, record.workspace_id, record.hidden_id);

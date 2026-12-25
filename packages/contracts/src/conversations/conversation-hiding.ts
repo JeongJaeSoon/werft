@@ -70,6 +70,16 @@ export const hidingConversationSchema = z
     in_channel_summary: z.boolean(),
     memory_file_count: countSchema,
     pull_request_urls: z.array(z.string()),
+    /** The routines made in it, which run on. */
+    routine_count: countSchema,
+    /** Those of them the caller may see. */
+    routines: z.array(
+      z
+        .object({ id: z.uuid(), agent_id: agentIdSchema, name: z.string() })
+        .strict(),
+    ),
+    /** Work of its sessions ended with nobody knowing how. */
+    unsettled_work: z.boolean(),
   })
   .strict();
 

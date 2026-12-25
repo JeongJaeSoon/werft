@@ -81,6 +81,7 @@ import {
 } from "./hiding-notices.ts";
 import {
   type HidingPlace,
+  leftUnsettled,
   placeOfRef,
   readPlace,
   type SeenPlace,
@@ -597,7 +598,8 @@ export function createPostgresConversationHiding(
             return { outcome: "wrong_state", receipt: null };
           }
           // One can join it still: a session made as the others were hidden.
-          if ((await hiddenWith(tx, hiddenId)).length !== act.sessionCount) {
+          const held = (await hiddenWith(tx, hiddenId)).map(({ id }) => id);
+          if (held.length !== act.sessionCount) {
             return { outcome: "sessions_changed", receipt: null };
           }
           const now = await dbNow(tx);
@@ -624,6 +626,7 @@ export function createPostgresConversationHiding(
                   reason,
                   scheduled_at: now.toISOString(),
                   delete_after: after.toISOString(),
+                  unsettled_work: await leftUnsettled(tx, held),
                 },
               ),
             },
@@ -923,25 +926,61 @@ async function askedAt(
     : { id: row.id, requestedAt: new Date(row.requested_at) };
 }
 
+/** Why a record of a hiding is not carried out again. */
+export type WithdrawalUnkept = "other_workspace" | "place_deleted";
+
 /**
  * Hides again, in a restored database, what an admin had hidden: by no one,
- * as its record names no one. False when it was already; "other_workspace",
- * and nothing done, when what it names is not of the record's.
+ * as its record names no one. False when it was already.
  */
 export function hideConversationAgain(
   db: Database,
   record: ConversationWithdrawalRecord,
-): Promise<boolean | "other_workspace"> {
+): Promise<boolean | WithdrawalUnkept> {
   return transactionWithBindingRetry(db, async (tx, attempt) => {
-    if (await ofOtherWorkspace(tx, record)) return "other_workspace";
+    const unkept = await withdrawalUnkept(tx, record);
+    if (unkept !== null) return unkept;
     if (!(await claimDeletionRecord(tx, record))) return false;
     await withdrawAgain(tx, record, attempt);
     return true;
   });
 }
 
-/** Whether a session or the topic the record names is another workspace's. */
-export async function ofOtherWorkspace(
+/** What else is hidden at the place the record names, where one at most is. */
+const hiddenBefore = async (
+  tx: Database,
+  record: ConversationWithdrawalRecord,
+) =>
+  rowsOf<Pick<HiddenRow, "id" | "state">>(
+    await tx.execute(sql`
+      SELECT hc.id::text AS id, hc.state FROM hidden_conversations hc
+      WHERE hc.workspace_id = ${record.workspace_id}::uuid
+        AND hc.id <> ${record.hidden_id}::uuid
+        AND (hc.topic_id = ${record.topic_id}::uuid
+          OR (hc.slack_team_id = ${record.thread?.team_id ?? null}
+            AND hc.slack_channel_id = ${record.thread?.channel_id ?? null}
+            AND hc.slack_thread_ts = ${record.thread?.thread_ts ?? null})
+          OR (hc.session_id = ${record.session_id}::uuid
+            AND hc.topic_id IS NULL AND hc.slack_thread_ts IS NULL))`),
+  );
+
+/**
+ * Null for a record that can be carried out. Not when a session or the topic
+ * it names is another workspace's, nor when a conversation being deleted has
+ * its place: that one stays, and nothing of the record's joins its deletion.
+ */
+export async function withdrawalUnkept(
+  tx: Database,
+  record: ConversationWithdrawalRecord,
+): Promise<WithdrawalUnkept | null> {
+  if (await ofOtherWorkspace(tx, record)) return "other_workspace";
+  const before = await hiddenBefore(tx, record);
+  return before.some(({ state }) => state === "deleting" || state === "deleted")
+    ? "place_deleted"
+    : null;
+}
+
+async function ofOtherWorkspace(
   tx: Database,
   record: ConversationWithdrawalRecord,
 ): Promise<boolean> {
@@ -958,7 +997,11 @@ export async function ofOtherWorkspace(
   return found.length > 0;
 }
 
-/** Leaves the conversation of the record hidden, if it is not by now. */
+/**
+ * Leaves the conversation of the record hidden, if it is not by now. An
+ * earlier hiding of its place had ended by then, so it ends here too, also
+ * where no record says that it did.
+ */
 export async function withdrawAgain(
   tx: Database,
   record: ConversationWithdrawalRecord,
@@ -979,6 +1022,7 @@ export async function withdrawAgain(
   if (place.thread !== null) {
     await lockThreadHiding(tx, place.thread, "exclusive");
   }
+  for (const { id } of await hiddenBefore(tx, record)) await unhide(tx, id);
   const relations = new Map(
     record.sessions.map((session) => [session.session_id, session.relation]),
   );

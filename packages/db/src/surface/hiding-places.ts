@@ -372,10 +372,31 @@ async function detailsOf(
   return new Map(rows.map((row) => [row.id, row]));
 }
 
+/**
+ * Whether work of one of the sessions ended with nobody knowing how: a turn
+ * still says so, or a rule closed the session over it and kept its workspace.
+ */
+export async function leftUnsettled(
+  db: Database,
+  sessionIds: readonly string[],
+): Promise<boolean> {
+  if (sessionIds.length === 0) return false;
+  const found = rowsOf(
+    await db.execute(sql`
+      SELECT 1 FROM sessions s WHERE s.id IN ${idsIn(sessionIds)}
+        AND (s.workspace_retained_until IS NOT NULL OR EXISTS (
+          SELECT 1 FROM turns t WHERE t.session_id = s.id
+            AND t.status = 'outcome_unknown'))
+      LIMIT 1`),
+  );
+  return found.length > 0;
+}
+
 /** What the conversation left where neither a hide nor a delete reaches. */
 async function leftElsewhere(
   db: Database,
   place: HidingPlace,
+  topicIds: readonly string[],
   sessionIds: readonly string[],
 ) {
   const { workspaceId, thread } = place;
@@ -384,6 +405,7 @@ async function leftElsewhere(
     memory_files: number;
     pull_requests: string[];
     summarized: boolean;
+    routines: { id: string; agentId: string; name: string }[];
   }>(
     await db.execute(sql`
       SELECT (SELECT count(DISTINCT r.document_id)::int FROM memory_revisions r
@@ -395,12 +417,20 @@ async function leftElsewhere(
             AND hs.team_id = ${thread?.teamId ?? null}
             AND hs.channel_id = ${thread?.channelId ?? null}
             AND ${thread?.threadTs ?? null}::text IN (hs.ts, hs.thread_ts))
-          AS summarized`),
+          AS summarized,
+        (SELECT coalesce(jsonb_agg(jsonb_build_object('id', r.id,
+            'agentId', r.agent_id, 'name', r.name) ORDER BY r.created_at, r.id),
+            '[]'::jsonb)
+          FROM routine_proposals p JOIN routines r ON r.id = p.routine_id
+          WHERE p.topic_id = ANY(${`{${topicIds.join(",")}}`}::uuid[])
+            AND r.deleted_at IS NULL) AS routines`),
   );
   return {
     memoryFiles: row?.memory_files ?? 0,
     pullRequests: row?.pull_requests ?? [],
     summarized: row?.summarized ?? false,
+    routines: row?.routines ?? [],
+    unsettled: await leftUnsettled(db, sessionIds),
   };
 }
 
@@ -486,6 +516,7 @@ export async function readPlace(
       ...(await leftElsewhere(
         db,
         place,
+        topics.filter((t) => reader.all || t.visible).map((t) => t.id),
         shown.map((session) => session.id),
       )),
     },

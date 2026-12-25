@@ -66,6 +66,7 @@ export function hidingRefOf(pasted: string): HidingRef | null {
 const conversationView = (
   { place, ...found }: HidingConversation,
   channelName: string | null,
+  agentsSeen: ReadonlySet<string>,
 ): HidingConversationView => ({
   session_id: found.sessionId as HidingConversationView["session_id"],
   topic_id: found.topicId,
@@ -94,6 +95,15 @@ const conversationView = (
   in_channel_summary: found.summarized,
   memory_file_count: found.memoryFiles,
   pull_request_urls: found.pullRequests,
+  routine_count: found.routines.length,
+  routines: found.routines
+    .filter((routine) => agentsSeen.has(routine.agentId))
+    .map(({ id, agentId, name }) => ({
+      id,
+      agent_id: agentId,
+      name,
+    })) as HidingConversationView["routines"],
+  unsettled_work: found.unsettled,
 });
 
 function hiddenView(
@@ -173,9 +183,18 @@ export function createConversationHidingService(deps: {
           : null,
       ),
     );
+    const agentsSeen = new Set<string>();
+    for (const id of new Set(
+      found.flatMap((one) => one?.routines.map((r) => r.agentId) ?? []),
+    )) {
+      const agent = { kind: "agent", id } as const;
+      if (await wouldAllow(authorization, caller, "agent.read", agent)) {
+        agentsSeen.add(id);
+      }
+    }
     return found.map(
       (one, index) =>
-        one && conversationView(one, channels[index]?.name ?? null),
+        one && conversationView(one, channels[index]?.name ?? null, agentsSeen),
     );
   }
 

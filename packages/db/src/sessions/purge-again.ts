@@ -36,6 +36,19 @@ async function leaveToPurge(tx: Database, sessionId: string): Promise<void> {
 }
 
 /**
+ * Gives up the workspace a rule's close keeps for someone to look into. That
+ * it was kept stays on the row: it marks the close as one nobody decided.
+ */
+export async function endWorkspaceRetention(
+  tx: Database,
+  sessionId: string,
+): Promise<void> {
+  await tx.execute(sql`
+    UPDATE sessions SET workspace_retained_until = now()
+    WHERE id = ${sessionId}::uuid AND workspace_retained_until > now()`);
+}
+
+/**
  * Closes the session as an operator's close does and, once nothing runs for
  * it and its workspace is given up, leaves it to the session purge job, which
  * also removes its stored objects. The caller holds the session, and calls

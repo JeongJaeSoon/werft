@@ -13396,6 +13396,15 @@ export interface components {
                 in_channel_summary: boolean;
                 memory_file_count: number;
                 pull_request_urls: string[];
+                routine_count: number;
+                routines: {
+                    /** Format: uuid */
+                    id: string;
+                    /** Format: uuid */
+                    agent_id: string;
+                    name: string;
+                }[];
+                unsettled_work: boolean;
             } | null;
         } | {
             /** @constant */
@@ -13464,6 +13473,15 @@ export interface components {
                 in_channel_summary: boolean;
                 memory_file_count: number;
                 pull_request_urls: string[];
+                routine_count: number;
+                routines: {
+                    /** Format: uuid */
+                    id: string;
+                    /** Format: uuid */
+                    agent_id: string;
+                    name: string;
+                }[];
+                unsettled_work: boolean;
             } | null;
         };
         ListHiddenConversationsResponse: {
@@ -17411,6 +17429,11 @@ export interface components {
                 primary_owner?: boolean;
                 /** Format: date-time */
                 primary_owner_since?: string;
+                booked_deletions?: {
+                    count: number;
+                    /** Format: date-time */
+                    first_at: string;
+                };
                 api_keys_revoked?: {
                     name: string | null;
                     /** Format: date-time */

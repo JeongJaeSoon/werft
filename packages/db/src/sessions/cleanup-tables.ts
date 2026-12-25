@@ -3,9 +3,10 @@
  * that names a session, by a foreign key to sessions or a column ending in
  * session_id: purge them with the session's content, or keep them. Kept are
  * usage and cost, the records of what it left outside (pull requests,
- * commits, workflow runs, its achievements and its threads, without their
- * text), audits that keep their own days, memory, and the conversation
- * records the cleanup does not reach. The sessions row itself stays, its
+ * commits, workflow runs and its threads), its achievements with their
+ * titles, audits that keep their own days, memory, and the conversation
+ * records the cleanup does not reach; a deletion of its conversation goes
+ * further (testing/words-at-deletion.ts). The sessions row itself stays, its
  * content columns emptied, and so do its turns (cleanup-skeleton.ts): usage
  * counts both as they are read. A table whose delete trigger counts its rows
  * again is kept, or the count would fall. A table that names a session goes

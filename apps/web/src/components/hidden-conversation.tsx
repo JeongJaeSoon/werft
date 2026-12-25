@@ -116,6 +116,7 @@ type Counted =
   | "hiddenConversations.stopsRun"
   | "hiddenConversations.stopsAsk"
   | "hiddenConversations.opened"
+  | "hiddenConversations.madeUnseen"
   | "hiddenConversations.memory"
   | "hiddenConversations.left"
   | "hiddenConversations.pulls"
@@ -359,6 +360,7 @@ export function staysRows(
 ): readonly ReactNode[] {
   const { place, agent_id: agentId, pull_request_urls: pulls } = conversation;
   const memories = conversation.memory_file_count;
+  const unseen = conversation.routine_count - conversation.routines.length;
   return [
     place.thread_url ? (
       <SettingRow
@@ -388,6 +390,30 @@ export function staysRows(
         key="pulls"
         title={counted(t, "hiddenConversations.pulls", pulls.length)}
         description={`${pulls.map(pullName).join(", ")} · ${t("hiddenConversations.pullsHint")}`}
+      />
+    ) : null,
+    ...conversation.routines.map(({ id, agent_id, name }) => (
+      <SettingRow
+        key={id}
+        title={t("hiddenConversations.made", { name })}
+        description={t("hiddenConversations.madeHint")}
+        actions={
+          <Button asChild variant="outline" size="sm">
+            <Link
+              to="/agents/$id/routines/$routineId"
+              params={{ id: agent_id, routineId: id }}
+            >
+              {t("hiddenConversations.madeOpen")}
+            </Link>
+          </Button>
+        }
+      />
+    )),
+    unseen > 0 ? (
+      <SettingRow
+        key="made"
+        title={counted(t, "hiddenConversations.madeUnseen", unseen)}
+        description={t("hiddenConversations.madeHint")}
       />
     ) : null,
     place.kind === "routine" ? (

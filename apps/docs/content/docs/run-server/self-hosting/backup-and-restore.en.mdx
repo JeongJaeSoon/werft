@@ -82,6 +82,8 @@ Until the API has finished deleting again, `slack`, `scheduler`, and `reconciler
 
 If the record of a conversation record deletion or of a Slack app's cleanup names another workspace than the one its target is in, the API does not apply it and logs an error at every start. Records of agent memory and of Slack messages are looked up only inside the workspace they name, so a mismatch deletes nothing and logs nothing. If you see the error, check that you have not attached another installation's database or bucket.
 
+The API starts even when a record cannot be read or applied, and at every start logs the record's name in a warning (not readable) or an error (not applied). The other records are applied. If the log says `names a conversation in whose place another one is deleted`, another conversation of the same Slack thread is already deleted, so that record was not applied. The thread stays closed, but sessions that only this record names may be shown again: check the console and hide them if you need to.
+
 Before you restore, check the following.
 
 - **The original bucket must be readable.** The restore copies the records made since the backup from the original bucket named in the backup. If it cannot read them, it stops before it starts anything. For a LocalStack installation, the original `localstack` must be running.

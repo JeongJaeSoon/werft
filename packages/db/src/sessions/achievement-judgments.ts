@@ -1246,6 +1246,35 @@ export async function recordJudgmentUsageIn(
   return { outcome: "recorded", costUsd: inserted.costUsd };
 }
 
+/**
+ * Empties what the achievements of the sessions say, for a deletion of their
+ * conversation: a title, a file's path, a reviewer's note. The rows stay, as
+ * they are counted.
+ */
+export async function emptyAchievementsOf(
+  tx: Database,
+  sessionIds: readonly string[],
+): Promise<void> {
+  const ids = [...sessionIds];
+  await tx
+    .update(sessionAchievements)
+    .set({
+      title: "",
+      reviewNote: null,
+      // A file's evidence id is its path, and has to stay one of its own.
+      evidenceId: sql`CASE WHEN ${sessionAchievements.evidenceKind} = 'out_file'
+        THEN ${sessionAchievements.id}::text
+        ELSE ${sessionAchievements.evidenceId} END`,
+      payload: sql`CASE WHEN ${sessionAchievements.evidenceKind} <> 'out_file'
+        THEN ${sessionAchievements.payload} END`,
+    })
+    .where(inArray(sessionAchievements.sessionId, ids));
+  await tx
+    .update(achievementJudgments)
+    .set({ evidenceIds: [] })
+    .where(inArray(achievementJudgments.sessionId, ids));
+}
+
 // A row of another judgment stays: the open that made it is told `conflict`.
 async function deleteOpenRow(
   tx: Database,

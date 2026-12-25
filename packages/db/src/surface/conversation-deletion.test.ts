@@ -17,11 +17,17 @@ import {
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
+import {
+  setPrimaryOwnerAsOperator,
+  transferPrimaryOwner,
+} from "../access-control/primary-owner.ts";
 import { applyDeletionRecords } from "../apply-deletion-records.ts";
 import { createPostgresDirectMessageReadStore } from "../conversations/direct-message-reads.ts";
+import { bookedDeletions } from "../conversations/hidden-conversations.ts";
 import { createPostgresSessionPurge } from "../index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
+import { SESSION_TABLES_ON_PURGE } from "../sessions/cleanup-tables.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { putWords, rowsHolding } from "../testing/conversation-words.ts";
 import { deletionBucket } from "../testing/deletion-bucket.ts";
@@ -32,8 +38,14 @@ import {
   hidingDm,
   hidingThread,
   hidingWorld,
+  openedSession,
 } from "../testing/hiding.ts";
 import { idOf } from "../testing/people.ts";
+import {
+  EMPTIED_WORDS,
+  LEFT_WORDS,
+  WORDS_AT_DELETION,
+} from "../testing/words-at-deletion.ts";
 import { createPostgresConversationDeletion } from "./conversation-deletion.ts";
 import {
   createPostgresConversationHiding,
@@ -90,26 +102,39 @@ const count = async (from: ReturnType<typeof sql>) =>
 const sessionsWith = async (hiddenId: string) =>
   (await count(sql`hidden_sessions WHERE hidden_id = ${hiddenId}::uuid`)) ?? 0;
 
-/** Booked by a person who just gave the password their account has. */
-async function book(hiddenId: string, by = world.primaryOwner) {
+/** They just gave the password their account has. */
+async function passwordProof(by: Caller) {
   const [user] = rowsOf<{ hash: string }>(
     await db.execute(sql`
       SELECT password_hash AS hash FROM users WHERE id = ${idOf(by)}::uuid`),
   );
-  return hidingOf().scheduleDeletion({
+  return { kind: "password" as const, passwordHash: user?.hash ?? "" };
+}
+
+const book = async (hiddenId: string, by = world.primaryOwner) =>
+  hidingOf().scheduleDeletion({
     ...actIn(world, by),
     hiddenId,
     reason: "personal_data",
     sessionCount: await sessionsWith(hiddenId),
-    proof: { kind: "password", passwordHash: user?.hash ?? "" },
+    proof: await passwordProof(by),
   });
+
+/** So many days go by for each deletion that is booked. */
+const daysPass = (days: number) =>
+  db.execute(sql`
+    UPDATE hidden_conversations
+    SET delete_after = delete_after - make_interval(days => ${days})
+    WHERE state = 'delete_scheduled'`);
+
+async function bookDue(hiddenId: string) {
+  expect(await book(hiddenId)).toEqual({ outcome: "done" });
+  await daysPass(7);
 }
 
-const inDays = (days: number) => new Date(Date.now() + days * DAY);
-
 /** One pass of the reconciler's step. */
-const pass = (days = 8, of = db, records: Records = "disabled") =>
-  createPostgresConversationDeletion(of, records).run(inDays(days), (error) => {
+const pass = (of = db, records: Records = "disabled") =>
+  createPostgresConversationDeletion(of, records).run((error) => {
     throw error;
   });
 
@@ -147,16 +172,19 @@ describe("a deletion carried out", () => {
     await db.execute(sql`
       UPDATE sessions SET title = ${word} WHERE id = ${copy}::uuid`);
     const before = await rowsHolding(db, kept);
-    // Enough places for the scan to mean something.
-    expect(Object.keys(before).length).toBeGreaterThan(8);
+    // The scan finds a word in every column that is to hold none after.
+    const words = await rowsHolding(db, word);
+    expect(EMPTIED_WORDS.filter((column) => !(column in words))).toEqual([]);
 
     const ids = [await hidden(mine.sessionId), await hidden(dm.topicId)];
     for (const id of ids) expect(await book(id)).toEqual({ outcome: "done" });
     const held = await rowsHolding(db, word);
-    expect(await pass(6)).toEqual({ finished: 0, waiting: 0, failed: 0 });
+    await daysPass(6);
+    expect(await pass()).toEqual({ finished: 0, waiting: 0, failed: 0 });
     expect(await rowsHolding(db, word)).toEqual(held);
 
     // The sessions' words go with the job that purges sessions.
+    await daysPass(1);
     expect(await pass()).toEqual({ finished: 0, waiting: 2, failed: 0 });
     await purgeSessions();
     expect(await pass()).toEqual({ finished: 2, waiting: 0, failed: 0 });
@@ -180,13 +208,109 @@ describe("a deletion carried out", () => {
     expect(
       await count(sql`conversation_judgments WHERE ${ts} = ANY(refs)`),
     ).toBe(1);
+    // A routine made there is its own, by what a person set it to do.
+    expect(
+      await count(sql`routines WHERE agent_id = ${world.agentId}::uuid`),
+    ).toBe(2);
     expect(await pass()).toEqual({ finished: 0, waiting: 0, failed: 0 });
+  });
+
+  test("[보안] every column a word could be put in is decided on, and none is that is gone", async () => {
+    // Text of any kind, but for what a constraint keeps to a set of values.
+    const columns = rowsOf<{ name: string; columns: string[] }>(
+      await db.execute(sql`
+        SELECT c.table_name AS name,
+          array_agg(c.column_name::text ORDER BY c.column_name) AS columns
+        FROM information_schema.columns c
+        JOIN information_schema.tables t USING (table_schema, table_name)
+        WHERE c.table_schema = 'public' AND t.table_type = 'BASE TABLE'
+          AND c.is_generated = 'NEVER' AND c.udt_name IN ('text', '_text',
+            'varchar', '_varchar', 'bpchar', 'jsonb', '_jsonb', 'json', 'bytea')
+          AND NOT EXISTS (
+            SELECT 1 FROM pg_constraint k JOIN pg_attribute a
+              ON a.attrelid = k.conrelid AND a.attname = c.column_name
+            WHERE k.contype = 'c'
+              AND k.conrelid = to_regclass(format('public.%I', c.table_name))
+              AND k.conkey = ARRAY[a.attnum]
+              AND pg_get_constraintdef(k.oid)
+                ~ (${"CHECK \\(\\(\\(?"} || c.column_name || ${" = (ANY|'|\\()"}))
+        GROUP BY 1`),
+    );
+    const purge: Record<string, string> = SESSION_TABLES_ON_PURGE;
+    const decidedElsewhere = (name: string) =>
+      !(name in WORDS_AT_DELETION) &&
+      (purge[name] === "purge" ||
+        ["sessions", "turns", "pending_requests"].includes(name));
+    expect(
+      Object.fromEntries(
+        columns
+          .filter(({ name }) => !decidedElsewhere(name))
+          .map((table) => [table.name, [...table.columns].sort()]),
+      ),
+    ).toEqual(
+      Object.fromEntries(
+        Object.entries(WORDS_AT_DELETION).map(([name, listed]) => [
+          name,
+          listed
+            .split(" ")
+            .map((column) => column.replace(/^[-+]/, ""))
+            .sort(),
+        ]),
+      ),
+    );
+  });
+
+  test.each(["", ".en", ".ja"])(
+    "the docs name every column that may hold words after a deletion (storage%s.mdx)",
+    async (language) => {
+      const page = await Bun.file(
+        new URL(
+          `../../../../apps/docs/content/docs/run-server/self-hosting/reference/storage${language}.mdx`,
+          import.meta.url,
+        ),
+      ).text();
+      expect(
+        LEFT_WORDS.filter((column) => !page.includes(`\`${column}\``)),
+      ).toEqual([]);
+    },
+  );
+
+  test("a session kept for someone to look into is deleted with the rest, and the audit log says so without its words", async () => {
+    const settled = await hidingThread(db, world, thread());
+    const kept = await hidingThread(db, world, thread());
+    await db.execute(sql`
+      UPDATE sessions SET workspace_retained_until = now() + interval '14 days'
+      WHERE id = ${kept.sessionId}::uuid`);
+    const ids = [await hidden(settled.sessionId), await hidden(kept.sessionId)];
+    for (const id of ids) expect(await book(id)).toEqual({ outcome: "done" });
+    await daysPass(7);
+    expect(await pass()).toEqual({ finished: 0, waiting: 2, failed: 0 });
+    await purgeSessions();
+    expect(await pass()).toEqual({ finished: 2, waiting: 0, failed: 0 });
+    for (const operation of [
+      "schedule_conversation_deletion",
+      "delete_conversation",
+    ]) {
+      const told = rowsOf<{ id: string; unsettled: boolean }>(
+        await db.execute(sql`
+          SELECT result ->> 'hidden_id' AS id,
+            (result -> 'unsettled_work')::boolean AS unsettled
+          FROM receipts WHERE operation = ${operation}
+            AND owner_id = ${world.workspaceId}`),
+      );
+      expect(new Map(told.map((row) => [row.id, row.unsettled]))).toEqual(
+        new Map([
+          [ids[0] as string, false],
+          [ids[1] as string, true],
+        ]),
+      );
+    }
   });
 
   test("the audit log says who booked it, when and why, and that it was carried out", async () => {
     const mine = await hidingThread(db, world, thread());
     const id = await hidden(mine.sessionId);
-    await book(id);
+    await bookDue(id);
     await pass();
     await purgeSessions();
     await pass();
@@ -258,6 +382,7 @@ describe("a deletion carried out", () => {
     };
     // A booked one may still come back.
     await expectAll(null);
+    await daysPass(7);
     await pass();
     await expectAll("deleting");
     await purgeSessions();
@@ -272,7 +397,7 @@ describe("a deletion carried out", () => {
       INSERT INTO worker_launches (execution_id, generation, backend, session_id)
       VALUES (${execution}, 1, 'docker', ${mine.sessionId}::uuid)`);
     const id = await hidden(mine.sessionId);
-    await book(id);
+    await bookDue(id);
     const purging = () =>
       count(sql`session_cleanups WHERE session_id = ${mine.sessionId}::uuid`);
     for (const _again of [1, 2]) {
@@ -290,12 +415,11 @@ describe("a deletion carried out", () => {
   test("without its record in the object store nothing begins, and the next pass tries again", async () => {
     const mine = await hidingThread(db, world, thread());
     const id = await hidden(mine.sessionId);
-    await book(id);
+    await bookDue(id);
     const bucket = deletionBucket();
     bucket.state.down = true;
     const failures: unknown[] = [];
     const run = await createPostgresConversationDeletion(db, bucket.store).run(
-      inDays(8),
       (error) => failures.push(error),
     );
     expect([run, failures.length]).toEqual([
@@ -308,7 +432,7 @@ describe("a deletion carried out", () => {
     ).toBe(1);
 
     bucket.state.down = false;
-    await pass(8, db, bucket.store);
+    await pass(db, bucket.store);
     expect(await stateOf(id)).toBe("deleting");
     expect(bucket.records()).toMatchObject([
       { kind: "conversation_deleted", hidden_id: id },
@@ -429,13 +553,70 @@ describe("calling a deletion off", () => {
   });
 });
 
+test.each([
+  [
+    "a transfer",
+    async (to: string) =>
+      transferPrimaryOwner(db, {
+        workspaceId: world.workspaceId,
+        fromUserId: idOf(world.primaryOwner),
+        toUserId: to,
+        requestId: randomUUID(),
+        proof: await passwordProof(world.primaryOwner),
+      }),
+  ],
+  [
+    "the server command",
+    async (to: string) =>
+      setPrimaryOwnerAsOperator(db, {
+        email: `${to}@example.invalid`,
+        receiptId: randomUUID(),
+      }),
+  ],
+] as const)(
+  "a primary owner named by %s has a day at least to call off what is booked, and is told when it begins",
+  async (_name, give) => {
+    const far = await hidingWorld(db);
+    const ids: string[] = [];
+    for (const _each of ["soon", "later"])
+      ids.push(
+        await hidden((await hidingThread(db, world, thread())).sessionId),
+      );
+    for (const id of ids) expect(await book(id)).toEqual({ outcome: "done" });
+    const [soon, later] = ids as [string, string];
+    const leftOf = async (id: string) =>
+      rowsOf<{ hours: number }>(
+        await db.execute(sql`
+          SELECT round(extract(epoch FROM delete_after - now()) / 3600)::int
+            AS hours FROM hidden_conversations WHERE id = ${id}::uuid`),
+      )[0]?.hours;
+    const booked = await bookedDeletions(db, world.workspaceId);
+    expect(booked?.count).toBe(2);
+    expect(await bookedDeletions(db, far.workspaceId)).toBeNull();
+    // Its days are over, and no pass has begun it yet.
+    await db.execute(sql`
+      UPDATE hidden_conversations SET delete_after = now() - interval '1 hour'
+      WHERE id = ${soon}::uuid`);
+
+    await give(idOf(world.admin));
+    expect([await leftOf(soon), await leftOf(later)]).toEqual([24, 7 * 24]);
+    expect(await pass()).toEqual({ finished: 0, waiting: 0, failed: 0 });
+    expect(
+      await hidingOf().cancelDeletion({
+        ...actIn(world, world.admin),
+        hiddenId: soon,
+      }),
+    ).toEqual({ outcome: "done" });
+  },
+);
+
 describe("a database restored from a backup", () => {
   test("[보안] hides and deletes nothing by a record that names another workspace than its row, and tells it", async () => {
     const bucket = deletionBucket();
     const mine = await hidingThread(db, world, thread());
     const backup = await client.dumpDataDir("none");
-    await book(await hidden(mine.sessionId, bucket.store));
-    await pass(8, db, bucket.store);
+    await bookDue(await hidden(mine.sessionId, bucket.store));
+    await pass(db, bucket.store);
     const records = bucket.records();
     expect(records.map((record) => record.kind).sort()).toEqual([
       "conversation_deleted",
@@ -471,6 +652,118 @@ describe("a database restored from a backup", () => {
     }
   }, 60_000);
 
+  test.each(["stored", "missing", "unreadable"] as const)(
+    "keeps what was hidden or deleted again after a restore whose record is %s",
+    async (how) => {
+      const bucket = deletionBucket();
+      const [mine, dm, gone] = [
+        await hidingThread(db, world, thread()),
+        await hidingDm(db, world),
+        await hidingThread(db, world, thread()),
+      ];
+      const places = [
+        mine.sessionId,
+        dm.topicId,
+        await openedSession(db, world, world.member, null),
+        gone.sessionId,
+      ];
+      const backup = await client.dumpDataDir("none");
+      const first: string[] = [];
+      const again: string[] = [];
+      for (const place of places) {
+        const id = await hidden(place, bucket.store);
+        first.push(id);
+        expect(
+          await hidingOf(bucket.store).restore({
+            ...actIn(world, world.primaryOwner),
+            hiddenId: id,
+          }),
+        ).toEqual({ outcome: "done" });
+        again.push(await hidden(place, bucket.store));
+      }
+      await bookDue(again[3] as string);
+      await pass(db, bucket.store);
+      const kinds = bucket.records().map((record) => record.kind);
+      expect([...new Set(kinds)].sort()).toEqual([
+        "conversation_deleted",
+        "conversation_hidden",
+        "conversation_restored",
+      ]);
+      expect(kinds.length).toBe(13);
+      for (const [key, body] of bucket.objects) {
+        if (JSON.parse(body).kind !== "conversation_restored") continue;
+        if (how === "missing") bucket.objects.delete(key);
+        if (how === "unreadable") bucket.objects.set(key, "{}");
+      }
+
+      const older = await PGlite.create({ loadDataDir: backup });
+      try {
+        const back = drizzle(older, { schema }) as unknown as Database;
+        const told: string[] = [];
+        await applyDeletionRecords(
+          back,
+          bucket.store,
+          await bucket.store.list(),
+          (_key, why) => void told.push(why),
+        );
+        expect(told).toEqual(
+          how === "unreadable" ? places.map(() => "unreadable") : [],
+        );
+        const states = (ids: string[]) =>
+          Promise.all(ids.map((id) => stateOf(id, back)));
+        expect(await states(first)).toEqual(places.map(() => undefined));
+        expect(await states(again)).toEqual([
+          "hidden",
+          "hidden",
+          "hidden",
+          "deleting",
+        ]);
+      } finally {
+        await older.close();
+      }
+    },
+    60_000,
+  );
+
+  test("[보안] a record of another hiding of a deleted conversation's place changes nothing there, and is told", async () => {
+    const mine = await hidingThread(db, world, thread());
+    const beside = await hidingThread(db, world, thread());
+    const bucket = deletionBucket();
+    const id = await hidden(mine.sessionId, bucket.store);
+    await bookDue(id);
+    await pass(db, bucket.store);
+    const records = bucket.records();
+    bucket.objects.clear();
+    const other = randomUUID();
+    for (const record of records) {
+      const later = {
+        ...record,
+        id: randomUUID(),
+        at: new Date().toISOString(),
+        hidden_id: other,
+        sessions: [{ session_id: beside.sessionId, relation: "own" }],
+      } as DeletionRecord;
+      bucket.objects.set(deletionRecordKey(later), JSON.stringify(later));
+    }
+    const told: string[] = [];
+    expect(
+      await applyDeletionRecords(
+        db,
+        bucket.store,
+        await bucket.store.list(),
+        (_key, why) => void told.push(why),
+      ),
+    ).toBe(0);
+    expect(told).toEqual(["place_deleted", "place_deleted"]);
+    expect(await stateOf(id)).toBe("deleting");
+    expect(await stateOf(other)).toBeUndefined();
+    expect(
+      await count(
+        sql`hidden_sessions WHERE session_id = ${beside.sessionId}::uuid`,
+      ),
+    ).toBe(0);
+  });
+
   test.each([
     ["taken before the conversation was hidden", false],
     ["taken while its deletion was booked", true],
@@ -487,9 +780,10 @@ describe("a database restored from a backup", () => {
       const id = await hidden(mine.sessionId, bucket.store);
       await book(id);
       if (booked) backup = await client.dumpDataDir("none");
-      await pass(8, db, bucket.store);
+      await daysPass(7);
+      await pass(db, bucket.store);
       await purgeSessions(db, bucket.store);
-      await pass(8, db, bucket.store);
+      await pass(db, bucket.store);
       expect(await stateOf(id)).toBe("deleted");
 
       const older = await PGlite.create({ loadDataDir: backup });
@@ -506,9 +800,9 @@ describe("a database restored from a backup", () => {
           );
         expect(await start()).toBeGreaterThan(0);
         expect(await stateOf(id, back)).toBe("deleting");
-        await pass(0, back, bucket.store);
+        await pass(back, bucket.store);
         await purgeSessions(back, bucket.store);
-        expect(await pass(0, back, bucket.store)).toMatchObject({
+        expect(await pass(back, bucket.store)).toMatchObject({
           finished: 1,
         });
         expect(await rowsHolding(back, word)).toEqual({});

@@ -82,6 +82,9 @@ const conversationOf = (
     in_channel_summary: false,
     memory_file_count: 0,
     pull_request_urls: [],
+    routine_count: 0,
+    routines: [],
+    unsettled_work: false,
     ...fields,
   };
 };
@@ -516,6 +519,30 @@ describe("한 대화와 삭제", () => {
         expect(screen.queryByRole("button", { name }) === null).toBe(true);
     },
   );
+
+  test("삭제하기 전에, 계속되는 루틴과 결과를 확인하지 못한 일을 말한다", async () => {
+    const routine = {
+      id: crypto.randomUUID(),
+      agent_id: AGENT.id,
+      name: "환불 점검",
+    };
+    const conversation = conversationOf({
+      routine_count: 3,
+      routines: [routine],
+      unsettled_work: true,
+    });
+    renderAt(`${one}/delete`, {
+      ...oneServer(PRIMARY, () => ({ ...row, conversation })),
+      [METHODS]: methodsOf("password"),
+    });
+    await screen.findByText("이 대화에는 결과를 확인하지 못한 일이 있습니다");
+    screen.getByText("이 대화에서 만든 루틴: 환불 점검");
+    expect(
+      screen.getByRole("link", { name: "루틴 보기" }).getAttribute("href"),
+    ).toBe(`/agents/${AGENT.id}/routines/${routine.id}`);
+    // Those of an agent the person cannot see have no name.
+    screen.getByText("이 대화에서 만든 루틴 2개");
+  });
 
   test("[보안] 비밀번호가 있으면 이유와 맞는 비밀번호를 받아야 예약한다", async () => {
     const [wrong, right] = [crypto.randomUUID(), crypto.randomUUID()];

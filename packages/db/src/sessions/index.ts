@@ -1,4 +1,7 @@
-export { queueAchievementJudgment } from "./achievement-judgments.ts";
+export {
+  emptyAchievementsOf,
+  queueAchievementJudgment,
+} from "./achievement-judgments.ts";
 export { insertBuiltinAchievementTypes } from "./achievement-rules.ts";
 export { hideSessions, unhideSessions } from "./admin-hidden.ts";
 export type { ApprovalWaitNotice } from "./approval-reminders.ts";
@@ -143,6 +146,7 @@ export { usageEstimated } from "./provider-usage.ts";
 export {
   closeToPurge,
   emptyJoinedSlackTurns,
+  endWorkspaceRetention,
   purgeSessionAgain,
   recordSessionPurge,
 } from "./purge-again.ts";

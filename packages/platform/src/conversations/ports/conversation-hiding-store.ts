@@ -71,6 +71,10 @@ export type HidingConversation = {
   /** The memory files its sessions wrote. */
   memoryFiles: number;
   pullRequests: string[];
+  /** The routines made in it, which run on. */
+  routines: { id: string; agentId: string; name: string }[];
+  /** Work of its sessions ended with nobody knowing how. */
+  unsettled: boolean;
 };
 
 export type HidingPreview =

@@ -572,6 +572,14 @@ function Deletion({ row, conversation, names }: Shown) {
           <Stays conversation={conversation} />
           <Text variant="meta">{t("hiddenConversations.lostKeeps")}</Text>
         </div>
+        {conversation.unsettled_work ? (
+          <Alert variant="red">
+            <AlertTitle>{t("hiddenConversations.unsettled")}</AlertTitle>
+            <AlertDescription>
+              {t("hiddenConversations.unsettledHint")}
+            </AlertDescription>
+          </Alert>
+        ) : null}
         <Alert icon={<Clock strokeWidth={1.5} />}>
           <AlertDescription>
             {t("hiddenConversations.when", {
