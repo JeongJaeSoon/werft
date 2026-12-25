@@ -469,6 +469,25 @@ describe("an answer decided on whose server went down before it began", () => {
     expect(server.turns.map((turn) => turn.body)).toEqual(["and on Friday?"]);
   });
 
+  test("one that answered older posts too is timed by the reply it answers, and waits as that reply alone", async () => {
+    await diedBeforeAnswering("can anyone look at the deploy?");
+    await client.query(
+      "UPDATE conversation_judgments SET refs = ARRAY[$1, target_ts]",
+      [slackTs(Date.now() - 20 * MIN)],
+    );
+    const server = serverOf();
+    server.ahead = ANSWER_START_MS + SEC;
+    await server.pass();
+    await server.pass();
+    expect(server.turns.map((turn) => turn.body)).toEqual([
+      "can anyone look at the deploy?",
+    ]);
+    const { rows } = await client.query<{ refs: string[]; target: string }>(
+      "SELECT refs, target_ts AS target FROM conversation_judgments",
+    );
+    expect(rows.map((row) => row.refs)).toEqual(rows.map((r) => [r.target]));
+  });
+
   test("an overheard post goes back to its channel's next batch and is answered once", async () => {
     const { server } = await diedBeforeAnswering("where is the deploy doc?", {
       overheard: true,

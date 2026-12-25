@@ -217,8 +217,10 @@ async function resumeAnswer(
         ${
           again && row.grade !== "buffer_m1"
             ? // It waits for its judgment again; its due time stays, so past
-              // the answer's time it is given up (`claimReplies`).
+              // the answer's time it is given up (`claimReplies`). Waiting, it
+              // names the reply it answers and no other.
               sql`outcome = NULL, decision = NULL, reason = NULL,
+                refs = ARRAY[target_ts]::text[],
                 sources = NULL, target_ts = NULL, task_reply_kind = NULL,
                 judged_at = NULL, claimed_at = NULL, waiting_until = NULL`
             : sql`answer = ${row.deleted ? "source_deleted" : "not_started"},
