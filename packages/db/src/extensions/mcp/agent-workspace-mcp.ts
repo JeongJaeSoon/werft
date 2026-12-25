@@ -5,6 +5,7 @@ import {
   blockedWorkspaceMcpTools,
   orderSessionExtensions,
   WORKSPACE_MCP_WORKSPACE_REF as SUBJECT,
+  savedToolWords,
   workspaceMcpToolBlocker,
 } from "@werft-ai/platform";
 import { and, asc, eq, inArray, isNull, notInArray, sql } from "drizzle-orm";
@@ -473,11 +474,6 @@ export function createPostgresAgentWorkspaceMcpStore(
           return { outcome: "server_unknown" as const };
         }
         const listed = new Set(server.tools.map((tool) => tool.name));
-        const unknown = input.blocked.find((name) => !listed.has(name));
-        if (unknown !== undefined) {
-          return { outcome: "tool_unknown" as const, tool: unknown };
-        }
-        const after = [...new Set(input.blocked)].sort();
         const [held] = await tx
           .select({ blocked: agentWorkspaceMcpServerTools.blocked })
           .from(agentWorkspaceMcpServerTools)
@@ -489,6 +485,22 @@ export function createPostgresAgentWorkspaceMcpStore(
           )
           .for("update");
         const before = [...(held?.blocked ?? [])].sort();
+        const blocks = (names: readonly string[]) =>
+          Object.fromEntries(names.map((name) => [name, "block"]));
+        const { stale, words } = savedToolWords({
+          listed,
+          // Only blocks are kept here, and those stay either way.
+          whole: false,
+          stored: blocks(before),
+          expected: blocks(input.expectedBlocked),
+          next: blocks(input.blocked),
+        });
+        if (stale) return { outcome: "stale" as const };
+        const unknown = input.blocked.find((name) => !listed.has(name));
+        if (unknown !== undefined) {
+          return { outcome: "tool_unknown" as const, tool: unknown };
+        }
+        const after = Object.keys(words).sort();
         if (JSON.stringify(before) === JSON.stringify(after)) {
           return { outcome: "saved" as const, receiptId: null };
         }

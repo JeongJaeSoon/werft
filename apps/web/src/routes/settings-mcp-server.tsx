@@ -1,6 +1,6 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link, useNavigate, useParams } from "@tanstack/react-router";
-import { type ApiError, unwrap } from "@werft-ai/client";
+import { type ApiError, isApiError, unwrap } from "@werft-ai/client";
 import type { PutWorkspaceMcpToolsRequest } from "@werft-ai/contracts";
 import { useWerft } from "@werft-ai/react";
 import {
@@ -113,6 +113,7 @@ function Server({ server }: { readonly server: ListedMcpServer }) {
   const navigate = useNavigate();
   const role = useRole();
   const [outcome, setOutcome] = useState<Outcome | null>(null);
+  const [rulesOutcome, setRulesOutcome] = useState<Outcome | null>(null);
   const [dialog, setDialog] = useState<Dialog | null>(null);
   const [opener, setOpener] = useState<HTMLElement | null>(null);
   const close = () => setDialog(null);
@@ -233,7 +234,7 @@ function Server({ server }: { readonly server: ListedMcpServer }) {
       ),
     {
       onDone: (answer) =>
-        setOutcome({
+        setRulesOutcome({
           kind: "notice",
           text: t(
             answer.receipt_id === null
@@ -242,7 +243,7 @@ function Server({ server }: { readonly server: ListedMcpServer }) {
             { name },
           ),
         }),
-      onRefused: refused,
+      onRefused: (text) => setRulesOutcome({ kind: "error", text }),
     },
   );
   // `held`: another start is on its way out; a second would replace its flow.
@@ -532,9 +533,16 @@ function Server({ server }: { readonly server: ListedMcpServer }) {
               </RowAction>
             ) : null
           }
-          onSave={(body, saved) => {
+          outcome={<OutcomeLine outcome={rulesOutcome} live />}
+          onSave={(body, reset) => {
             setOutcome(null);
-            rules.mutate(body, { onSuccess: saved });
+            setRulesOutcome(null);
+            rules.mutate(body, {
+              onSuccess: reset,
+              onError: (error) => {
+                if (isApiError(error, "VERSION_MISMATCH")) reset();
+              },
+            });
           }}
         />
       ) : null}
@@ -623,11 +631,15 @@ function Server({ server }: { readonly server: ListedMcpServer }) {
         values={CONNECTION_KINDS}
         taken={accepted}
         label={(kind) => authName(t, kind)}
-        put={(client, chosen, acknowledge) =>
+        put={(client, chosen, read, acknowledge) =>
           unwrap(
             client.PUT("/v1/workspace/mcp-servers/{id}/accepted-auth-kinds", {
               params: { path: { id: server.id } },
-              body: { accepted_auth_kinds: chosen, ...acknowledge },
+              body: {
+                accepted_auth_kinds: chosen,
+                expected_accepted_auth_kinds: read,
+                ...acknowledge,
+              },
             }),
           )
         }
@@ -643,11 +655,15 @@ function Server({ server }: { readonly server: ListedMcpServer }) {
           values={CONNECTION_LAYERS}
           taken={layers}
           label={(layer) => t(LAYER_NAMES[layer])}
-          put={(client, chosen, acknowledge) =>
+          put={(client, chosen, read, acknowledge) =>
             unwrap(
               client.PUT("/v1/workspace/mcp-servers/{id}/connection-layers", {
                 params: { path: { id: server.id } },
-                body: { connection_layers: chosen, ...acknowledge },
+                body: {
+                  connection_layers: chosen,
+                  expected_connection_layers: read,
+                  ...acknowledge,
+                },
               }),
             )
           }

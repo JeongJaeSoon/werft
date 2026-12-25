@@ -434,6 +434,8 @@ describe("an unchecked workspace MCP server", () => {
         service.putTools(at.admin, at.serverId, {
           tool_default: "read_only",
           tool_choices: {},
+          expected_tool_default: "read_only",
+          expected_tool_choices: {},
         }),
     ],
     [
@@ -441,6 +443,7 @@ describe("an unchecked workspace MCP server", () => {
       ({ service }, at) =>
         service.putAcceptedAuthKinds(at.admin, at.serverId, {
           accepted_auth_kinds: ["bearer", "oauth"],
+          expected_accepted_auth_kinds: ["bearer"],
         }),
     ],
   ];
@@ -506,7 +509,7 @@ describe("an unchecked workspace MCP server", () => {
     await untouched(ws, serverId);
   });
 
-  test("[connect] with its token it is read, choices of unknown tools dropped, receipt kept", async () => {
+  test("[connect] with its token it is read, and the receipt says how", async () => {
     const { ws, admin } = await world();
     const serverId = await imported(ws);
     const token = fake();
@@ -522,7 +525,10 @@ describe("an unchecked workspace MCP server", () => {
     expect(server.connection.state).toBe("active");
     const row = await rowOf(serverId);
     expect(row.network).toBe("private");
-    expect(row.toolChoices).toEqual({ search_issues: "allow" });
+    expect(row.toolChoices).toEqual({
+      gone_tool: "block",
+      search_issues: "allow",
+    });
     expect(await secretsOf(serverId)).toEqual(["mcp_bearer_token"]);
     expect(await connectReceipts(ws)).toEqual([
       expect.objectContaining({
@@ -574,11 +580,75 @@ describe("an unchecked workspace MCP server", () => {
     const row = await rowOf(serverId);
     expect(row.network).toBe("public");
     expect(row.oauth).not.toHaveProperty("checked");
-    expect(row.toolChoices).toEqual({ search_issues: "allow" });
+    expect(row.toolChoices).toEqual({
+      gone_tool: "block",
+      search_issues: "allow",
+    });
     expect(await connectReceipts(ws)).toEqual([
       expect.objectContaining({ network: "public" }),
     ]);
   });
+
+  test.each([["bearer"], ["none"], ["oauth"]] as const)(
+    "[connect] an allow of a tool the server lacks goes with the first whole list, and a block stays: %s",
+    async (authKind) => {
+      const { ws, admin } = await world();
+      const token = fake();
+      const words = {
+        gone_allow: "allow",
+        gone_block: "block",
+        search_issues: "allow",
+      } as const;
+      const kept = { gone_block: "block", search_issues: "allow" } as const;
+      const remote: FakeRemoteOptions = {
+        oauth: authKind === "oauth",
+        anonymous: authKind === "none",
+        accepted: [token],
+        // More than is read of any server, so the list is cut short.
+        toolPages: Array.from({ length: 100 }, () =>
+          Array.from({ length: 1000 }, () => ({ name: "bad name!" })),
+        ),
+      };
+      const context = services(remote);
+      const connected = async () => {
+        const serverId = await imported(ws, { authKind, toolChoices: words });
+        await context.service.connect(
+          admin,
+          serverId,
+          authKind === "bearer" ? { token } : {},
+        );
+        if (authKind === "oauth") await signIn(context, admin, serverId);
+        return serverId;
+      };
+
+      const cut = await connected();
+      expect((await rowOf(cut)).toolsIncomplete).not.toBeNull();
+      expect((await rowOf(cut)).toolChoices).toEqual(words);
+      expect((await connectReceipts(ws)).at(-1)).not.toHaveProperty(
+        "dropped_allows",
+      );
+
+      delete remote.toolPages;
+      const read = await connected();
+      expect((await rowOf(read)).toolChoices).toEqual(kept);
+      expect(await connectReceipts(ws)).toContainEqual(
+        expect.objectContaining({
+          server_id: read,
+          dropped_allows: ["gone_allow"],
+        }),
+      );
+
+      // The one cut short: as any server's, with the save after a whole list.
+      await context.service.refreshTools(admin, cut);
+      await context.service.putTools(admin, cut, {
+        tool_default: "read_only",
+        tool_choices: { search_issues: "allow" },
+        expected_tool_default: "read_only",
+        expected_tool_choices: { search_issues: "allow" },
+      });
+      expect((await rowOf(cut)).toolChoices).toEqual(kept);
+    },
+  );
 
   test("[connect] an address that turned private before the sign-in ended is not connected", async () => {
     const { ws, admin } = await world();

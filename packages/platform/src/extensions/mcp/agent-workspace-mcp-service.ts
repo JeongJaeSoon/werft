@@ -26,6 +26,7 @@ import type {
   WorkspaceMcpServerRecord,
   WorkspaceMcpStore,
 } from "../ports/workspace-mcp-store.ts";
+import { SAVED_SINCE } from "./refusals.ts";
 
 const refused = (field: string, reason: string) =>
   new SessionServiceError("BAD_REQUEST", `${field}: ${reason}`, undefined, {
@@ -43,6 +44,7 @@ const REFUSALS = {
     refused(`server_ids.${result.at}`, "server_unknown"),
   tool_unknown: (result: { tool: string }) =>
     refused(`tool_choices.${result.tool}`, "tool_unknown"),
+  stale: SAVED_SINCE,
 };
 type Refusal = keyof typeof REFUSALS;
 
@@ -239,6 +241,7 @@ export function createAgentWorkspaceMcpService(deps: {
           agentId,
           serverId: serverId.toLowerCase(),
           blocked: names,
+          expectedBlocked: Object.keys(request.expected_tool_choices),
           userId,
           principal: caller,
         }),

@@ -37,7 +37,7 @@ export const mcpServerFileSchema = z
       .refine(eachOnce)
       .default(["workspace", "agent", "user"]),
     tool_default: workspaceMcpToolDefaultSchema.default("read_only"),
-    /** Tools an admin chose for, by name; one the server lacks is dropped later. */
+    /** Tools an admin chose for, by name; an allow of one the server lacks goes later. */
     tools: z
       .record(z.string().min(1).max(128), workspaceMcpToolChoiceSchema)
       .default({}),

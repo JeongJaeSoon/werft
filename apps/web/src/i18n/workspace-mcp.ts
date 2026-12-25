@@ -227,6 +227,8 @@ export const workspaceMcpKo = {
     "서버가 자격 값을 응답에 그대로 돌려보내 거절했습니다.",
   "workspaceMcp.error.connection_changed":
     "그사이 연결이 바뀌었습니다. 다시 시도하세요.",
+  "workspaceMcp.error.VERSION_MISMATCH":
+    "그사이 다른 사람이 이 설정을 바꿔서 저장하지 않았습니다. 저장된 값을 다시 읽었으니 확인한 뒤 고치세요.",
   "workspaceMcp.error.not_connected":
     "연결되지 않은 서버입니다. 먼저 연결하세요.",
   "workspaceMcp.error.console_origin_unset":
@@ -620,6 +622,8 @@ export const workspaceMcpEn: Record<keyof typeof workspaceMcpKo, string> = {
     "The server sent the credential back in its answer, so it was refused.",
   "workspaceMcp.error.connection_changed":
     "The connection changed meanwhile. Try again.",
+  "workspaceMcp.error.VERSION_MISMATCH":
+    "Someone else changed these settings meanwhile, so nothing was saved. The saved values were read again. Check them, then make your change.",
   "workspaceMcp.error.not_connected":
     "The server is not connected. Connect it first.",
   "workspaceMcp.error.console_origin_unset":
@@ -1021,6 +1025,8 @@ export const workspaceMcpJa: Record<keyof typeof workspaceMcpKo, string> = {
     "サーバーが資格情報を応答にそのまま返したため拒否しました。",
   "workspaceMcp.error.connection_changed":
     "その間に接続が変わりました。もう一度お試しください。",
+  "workspaceMcp.error.VERSION_MISMATCH":
+    "その間にほかの人がこの設定を変更したため、保存しませんでした。保存されている値を読み直しました。確認してから変更してください。",
   "workspaceMcp.error.not_connected":
     "接続されていないサーバーです。先に接続してください。",
   "workspaceMcp.error.console_origin_unset":

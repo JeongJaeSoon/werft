@@ -132,11 +132,7 @@ export async function signsInWith(
 }
 
 /** The server row's columns for a tool list just read. */
-export function listedColumns(
-  server: typeof workspaceMcpServers.$inferSelect,
-  listed: WorkspaceMcpListedTools,
-) {
-  const names = new Set(listed.tools.map((tool) => tool.name));
+export function listedColumns(listed: WorkspaceMcpListedTools) {
   return {
     tools: listed.tools.map(({ name, description }) => ({ name, description })),
     toolsUnlistable: listed.unlistable,
@@ -147,17 +143,6 @@ export function listedColumns(
       .filter((tool) => tool.readOnly)
       .map((tool) => tool.name),
     toolsHintsReadAt: listed.readAt,
-    // An imported server's choices name tools never read. A list cut short
-    // drops none: a block must hold once the tool is listed.
-    ...(server.toolsReadAt === null && listed.incomplete === null
-      ? {
-          toolChoices: Object.fromEntries(
-            Object.entries(server.toolChoices).filter(([name]) =>
-              names.has(name),
-            ),
-          ),
-        }
-      : {}),
   };
 }
 
