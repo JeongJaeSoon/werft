@@ -36,5 +36,5 @@ ALTER TABLE "slack_member_notices" DROP CONSTRAINT IF EXISTS "slack_member_notic
 ALTER TABLE "slack_member_notices" DROP CONSTRAINT IF EXISTS "slack_member_notices_user_id_users_id_fk", ADD CONSTRAINT "slack_member_notices_user_id_users_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."users"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 CREATE INDEX IF NOT EXISTS "slack_member_notices_open_idx" ON "slack_member_notices" USING btree ("next_attempt_at") WHERE "slack_member_notices"."status" IN ('pending', 'sending');--> statement-breakpoint
 DROP INDEX CONCURRENTLY IF EXISTS "receipts_member_notice_idx";--> statement-breakpoint
-CREATE INDEX CONCURRENTLY "receipts_member_notice_idx" ON "receipts" USING btree ("owner_id","created_at") WHERE "receipts"."operation" IN ('revoke_api_key', 'transfer_primary_owner', 'set_primary_owner');--> statement-breakpoint
+CREATE INDEX CONCURRENTLY "receipts_member_notice_idx" ON "receipts" USING btree ("owner_id","created_at") WHERE "receipts"."operation" IN ('revoke_api_key', 'transfer_primary_owner', 'set_primary_owner', 'disconnect_slack_system_app', 'delete_slack_app');--> statement-breakpoint
 RESET lock_timeout;

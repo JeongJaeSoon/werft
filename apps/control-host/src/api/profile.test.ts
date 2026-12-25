@@ -97,6 +97,7 @@ function harness(
       settings: {},
       createdAt: new Date(),
       primaryOwnerUserId: null,
+      primaryOwnerName: null,
     }),
     keysRevokedByAdmin: async () => [],
   } as unknown as IdentityStore;

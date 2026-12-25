@@ -86,7 +86,7 @@ describe("control host executable", () => {
         const { exitCode, stderr } = await run(args);
         expect(exitCode, args.join(" ")).toBe(2);
         expect(stderr).toContain(
-          "usage: bun run src/main.ts <api|metrics> | <scheduler|reconciler|slack> [--once|--health|--serve]",
+          "usage: bun run src/main.ts <api|metrics> | <scheduler|reconciler|slack> [--once|--health|--alive|--serve]",
         );
       }
     },

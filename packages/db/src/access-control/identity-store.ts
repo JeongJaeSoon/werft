@@ -11,6 +11,7 @@ import type {
 } from "@werft-ai/platform";
 import type { Database } from "../queries.ts";
 import { keysRevokedByAdmin } from "./api-keys.ts";
+import { findWorkspace } from "./find-workspace.ts";
 import {
   bootstrapAdmin,
   consumePasswordReset,
@@ -18,7 +19,6 @@ import {
   createWebSession,
   findLiveMembership,
   findUserForLogin,
-  findWorkspace,
   issuePasswordReset,
   issueSetupLink,
   setUserLocale,

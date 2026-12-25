@@ -142,6 +142,7 @@ class MemoryIdentityStore implements IdentityStore {
         settings: {},
         createdAt: new Date(this.now()),
         primaryOwnerUserId: null,
+        primaryOwnerName: null,
       };
       this.workspaces.push(workspace);
     }
@@ -338,7 +339,11 @@ class MemoryIdentityStore implements IdentityStore {
     return row ? { workspaceId: row.workspaceId, role: row.role } : null;
   }
   async findWorkspace(workspaceId: string) {
-    return this.workspaces.find((w) => w.id === workspaceId) ?? null;
+    const row = this.workspaces.find((w) => w.id === workspaceId);
+    const owner = this.users.find((u) => u.id === row?.primaryOwnerUserId);
+    return row
+      ? { ...row, primaryOwnerName: owner?.displayName ?? null }
+      : null;
   }
   async createWebSession(input: {
     id: string;
@@ -1599,17 +1604,33 @@ describe("login, logout, me", () => {
     await h.bootstrap();
     const cookie = cookieOf(await h.login());
     const workspace = h.identity.workspaces[0];
-    if (!workspace) throw new Error("bootstrap left no workspace");
-    workspace.primaryOwnerUserId = crypto.randomUUID();
+    const self = h.identity.users[0];
+    if (!workspace || !self) throw new Error("bootstrap left no workspace");
+    const other = { ...self, id: crypto.randomUUID(), displayName: "Other" };
+    h.identity.users.push({ ...other, email: "other@example.com" });
+    workspace.primaryOwnerUserId = other.id;
+    const read = async () =>
+      authMeResponseSchema.parse(
+        await (
+          await h.app.request("/v1/auth/me", { headers: { Cookie: cookie } })
+        ).json(),
+      );
 
-    const me = await h.app.request("/v1/auth/me", {
-      headers: { Cookie: cookie },
-    });
-    const body = authMeResponseSchema.parse(await me.json());
+    const body = await read();
     expect(body.principal.kind).toBe("user");
     expect(body.user?.primary_owner).toBe(false);
+    expect(body.workspace_primary_owner).toEqual({
+      user_id: other.id,
+      display_name: "Other",
+    });
     expect(body.permissions).toContain("team.manage");
     expect(body.permissions).not.toContain("session.audit_read");
+
+    // Nobody is, and a member is not told either way.
+    workspace.primaryOwnerUserId = null;
+    expect((await read()).workspace_primary_owner).toBeNull();
+    for (const membership of h.identity.memberships) membership.role = "member";
+    expect(await read()).not.toHaveProperty("workspace_primary_owner");
   });
 
   test("a session saves its user's language, which me then returns", async () => {
