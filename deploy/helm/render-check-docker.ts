@@ -464,6 +464,50 @@ export async function checkWorkerDocker(
     env: { EXECUTION_K8S_DOCKER_NAMESPACE: DOCKER },
   });
   if (side !== WANT_SIDE) fail(`on, draws ${side}, not ${WANT_SIDE}`);
+  // The Docker check reads one Node or the VM's RuntimeClass at a time,
+  // across the cluster, and nothing else; the api shows its result.
+  const reader = manifests.filter((m) =>
+    /^ap-werft-scheduler-docker-check-[0-9a-f]{10}$/.test(m.metadata.name),
+  );
+  const WANT_RULES = JSON.stringify([
+    { apiGroups: [""], resources: ["nodes"], verbs: ["get"] },
+    {
+      apiGroups: ["node.k8s.io"],
+      resources: ["runtimeclasses"],
+      resourceNames: [VM],
+      verbs: ["get"],
+    },
+  ]);
+  if (
+    JSON.stringify(reader.map((m) => m.kind).sort()) !==
+      JSON.stringify(["ClusterRole", "ClusterRoleBinding"]) ||
+    JSON.stringify(reader.find((m) => m.rules)?.rules) !== WANT_RULES ||
+    JSON.stringify(reader.find((m) => m.subjects)?.subjects) !==
+      JSON.stringify([
+        {
+          kind: "ServiceAccount",
+          name: "ap-werft-scheduler",
+          namespace: RELEASE,
+        },
+      ])
+  ) {
+    fail(`the Docker check's rights are ${JSON.stringify(reader)}`);
+  }
+  const clusterRoles = manifests.filter((m) => m.kind === "ClusterRole");
+  if (clusterRoles.length !== 1) {
+    fail(
+      `docker on makes ${clusterRoles.length} ClusterRoles, not its check's alone`,
+    );
+  }
+  const apiEnv: { name: string; value?: string }[] =
+    find(manifests, "Deployment", "ap-werft-api")?.spec?.template?.spec
+      ?.containers?.[0]?.env ?? [];
+  if (
+    apiEnv.find((e) => e.name === "EXECUTION_K8S_DOCKER_NAMESPACE")?.value !==
+    DOCKER
+  ) {
+    fail("the api is not told that docker is on");
+  }
   // The docker Pod's shape the scheduler builds: the image the rule admits.
   const shapeOf = (args: string[]) => {
     const { ok, out } = helm("template", args);
@@ -675,7 +719,8 @@ export async function checkWorkerDocker(
   }
   const notes = helm("install", existing).out;
   for (const words of [
-    `Docker sessions run in namespace ${DOCKER}, on RuntimeClass ${VM} only.`,
+    "No session runs Docker on this version yet.",
+    `with a Pod in namespace ${DOCKER} on RuntimeClass\n  ${VM};`,
     `${PSA}enforce: privileged`,
     `whether RuntimeClass ${VM} exists is not checked`,
     "before turning docker off or renaming",

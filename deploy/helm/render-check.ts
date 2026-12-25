@@ -1657,6 +1657,7 @@ const ISOLATION_ENV = [
   "EXECUTION_K8S_WORKER_VM_RUNTIME_CLASS",
   "EXECUTION_WORKER_LOWEST_ISOLATION",
   "EXECUTION_K8S_DOCKER_NAMESPACE",
+  "EXECUTION_K8S_ISOLATION_CHECK_JOB",
 ].map((name): [string, string] => {
   const fix = reservedHelper.match(
     new RegExp(`^\\s*"${name}" "([^"]+)"$`, "m"),
@@ -5388,6 +5389,29 @@ async function checkIsolationCheck(): Promise<string[]> {
       fail(`it renders with ${off}`);
     }
   }
+  // The scheduler reads its result and the api shows it, under its name;
+  // without the Job neither is told of one.
+  const CHECK_ENV = "EXECUTION_K8S_ISOLATION_CHECK_JOB";
+  for (const [args, want] of [
+    [[], [ISOLATION_CHECK, ISOLATION_CHECK]],
+    [
+      ["--set", "isolationCheck.enabled=false"],
+      [undefined, undefined],
+    ],
+  ] as const) {
+    const manifests = render(["-f", ciDigests, ...args]);
+    const told = ["ap-werft-api", "ap-werft-scheduler"].map((name) => {
+      const holder = manifests.find(
+        (m) => m.kind === "Deployment" && m.metadata.name === name,
+      );
+      return (
+        holder ? (podSpecOf(holder).containers[0].env as EnvVar[]) : []
+      ).find((e) => e.name === CHECK_ENV)?.value;
+    });
+    if (JSON.stringify(told) !== JSON.stringify(want)) {
+      fail(`the api and the scheduler are told ${JSON.stringify(told)}`);
+    }
+  }
   const notes = notesOf([]);
   if (!notes.includes(`logs job/${ISOLATION_CHECK}`)) {
     fail("NOTES do not say where its verdict is");
@@ -5990,6 +6014,7 @@ UNKNOWN  node port ${closedPort} was not determined: the connection failed at on
           // Where nothing answers, as the chart's address does in a cluster.
           CONTROL: silent,
           IMDS: silent,
+          WERFT_VERSION: "v1.2.3",
           ...given,
         },
         stdout: "pipe",
@@ -6024,9 +6049,13 @@ UNKNOWN  node port ${closedPort} was not determined: the connection failed at on
   }
   cases.forEach(([label, , want], i) => {
     const run = runs[i];
-    const last = run?.out.trim().split("\n").at(-1);
+    const [version, last] = run?.out.trim().split("\n").slice(-2) ?? [];
     if (run?.status !== 0 || last !== want) {
       fail(`${label}: exit ${run?.status}, last line ${last}, not ${want}`);
+    }
+    // The scheduler stores the result for this version.
+    if (version !== "version  v1.2.3") {
+      fail(`${label}: the line before the last is ${version}, not the version`);
     }
   });
   cases.forEach(([label, , , , line], i) => {
