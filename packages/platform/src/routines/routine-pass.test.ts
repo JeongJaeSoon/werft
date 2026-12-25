@@ -2812,7 +2812,7 @@ describe("runRoutinePass, a look-around routine", () => {
     await pass();
     let day = 0;
     const next = () => {
-      world.lastMarks = world.keptMarks.findLast((marks) => marks) ?? null;
+      world.lastMarks = world.keptMarks.filter((marks) => marks).at(-1) ?? null;
       day += 1;
       world.nowMs = DUE + day * DAY;
       return pass();

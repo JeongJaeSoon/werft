@@ -230,7 +230,7 @@ describe("lookAroundChangeReader", () => {
     const page = [byApp(5)];
     const whole = reader({ pages: [[entry(3)], page, [entry(2)], page, page] });
     expect(await whole.read()).toEqual(known(at(3)));
-    expect(whole.asked.toSorted()).toEqual([
+    expect([...whole.asked].sort()).toEqual([
       "edits 7",
       ...[1, 2, 3, 4, 5].map((n) => `issue 7 ${n}`),
     ]);

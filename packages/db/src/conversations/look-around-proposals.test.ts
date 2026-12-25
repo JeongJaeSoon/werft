@@ -853,7 +853,10 @@ describe("a look-around proposal's target, read again", () => {
           endedAt: new Date(),
         })
         .where(eq(taskProposals.state, "open"));
-    const same = { outcome: "skipped", reason: "expired_without_change" };
+    const same = {
+      outcome: "skipped",
+      reason: "expired_without_change",
+    } as const;
     expect((await propose("one")).outcome).toBe("opened");
     await ignore();
     expect(await propose("one")).toEqual(same);

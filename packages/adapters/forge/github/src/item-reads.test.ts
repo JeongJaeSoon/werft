@@ -344,7 +344,7 @@ describe("the edits of an issue or pull request", () => {
     const { texts, whole } = await api.listItemEdits(7, ids);
     expect(texts.map(({ id }) => id)).toEqual(["item", ...ids]);
     expect(whole).toBe(true);
-    expect(pages.map((page) => page.length).toSorted()).toEqual([1, 100]);
+    expect(pages.map((page) => page.length).sort()).toEqual([1, 100]);
   });
 
   test("more threads, or more comments of one, than were read are not the whole", async () => {
