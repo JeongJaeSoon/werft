@@ -14,7 +14,8 @@ export type AuditLogPage = ListAuditEventsResponse & { cursors: string[] };
 /**
  * What the caller is told of a target: its name as it is now, null for one
  * that is gone, that they may not see, or whose kind has no name. `hidden` is
- * a target of an agent they are not told of, whose id goes too.
+ * a target of an agent they are not told of, or another person's key they may
+ * not list, whose id goes too.
  */
 export type AuditTargetName = { name: string | null; hidden: boolean };
 
@@ -27,8 +28,8 @@ export type AuditTargetNames = (
 export interface AuditLogReader {
   /**
    * One page of the owner's decision rows and receipts inside the
-   * workspace's retention window, newest first. A cursor it did not mint is
-   * InvalidCursorError.
+   * workspace's retention window, newest first, with no name read for a
+   * target or a routine. A cursor it did not mint is InvalidCursorError.
    */
   page(
     ownerId: string,

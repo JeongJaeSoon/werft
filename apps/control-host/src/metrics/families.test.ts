@@ -47,6 +47,7 @@ function snapshot(
       }),
     ),
     overheardUnlistenedDropped: 0,
+    malformedAnswers: 0,
     repositoryReads: [],
     sessionWorkerImages: [],
     inputStorage: { usedBytes: 0, limitBytes: null },
@@ -135,7 +136,7 @@ describe("session state", () => {
     [row("idle", "resuming"), "idle", "idle"],
     [row("idle", "recovery_required"), "recovery_required", "idle"],
     [row("failed", "recovery_required"), "recovery_required", "failed"],
-    // A terminate that cut a running turn: stopped, yet waiting on a decision.
+    // An emergency stop that cut a running turn: it waits on a decision.
     [row("stopped", "recovery_required"), "recovery_required", "stopped"],
     [row("stopped", "active"), "ended", "stopped"],
     [row("idle", "closed"), "ended", "idle"],
@@ -222,6 +223,7 @@ const ALLOWED_LABELS: Record<string, string[]> = {
   conversation_turns_oldest_wait_seconds: ["class"],
   conversation_turns_running: ["class"],
   conversation_overheard_unlistened_dropped_total: [],
+  conversation_malformed_answers_total: [],
   conversation_repository_reads_total: ["tool", "outcome"],
   input_storage_used_bytes: [],
   input_storage_limit_bytes: [],
@@ -622,6 +624,17 @@ describe("overheard posts dropped as listening stopped", () => {
       "werft_conversation_overheard_unlistened_dropped_total 0",
     );
   });
+});
+
+test("judgment and summary answers not in their shape are one counter with no label, zero included", () => {
+  const of = (malformedAnswers: number) =>
+    renderMetrics(snapshot({ malformedAnswers }))
+      .split("\n")
+      .filter((line) =>
+        line.startsWith("werft_conversation_malformed_answers_total"),
+      );
+  expect(of(3)).toEqual(["werft_conversation_malformed_answers_total 3"]);
+  expect(of(0)).toEqual(["werft_conversation_malformed_answers_total 0"]);
 });
 
 describe("repository reads of agents' own turns", () => {

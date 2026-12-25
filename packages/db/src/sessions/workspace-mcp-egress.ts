@@ -3,6 +3,7 @@ import {
   canonicalJsonOfJson,
   LEGACY_WORKER_MCP_SERVERS,
   SESSION_WORKSPACE_MCP_SERVERS_MAX,
+  type UserId,
   type WorkspaceMcpLeftOut,
   type WorkspaceMcpStart,
   workspaceMcpStartSchema,
@@ -16,6 +17,7 @@ import {
   type SessionWorkspaceMcp,
   WORKSPACE_MCP_WORKSPACE_REF as SUBJECT,
   visibleMcpTools,
+  type WorkspaceMcpCallableTools,
   type WorkspaceMcpCallOutcome,
   type WorkspaceMcpCallRecord,
   type WorkspaceMcpEgressStore,
@@ -29,6 +31,8 @@ import { and, eq, inArray } from "drizzle-orm";
 import { releaseMcpOf } from "../agents/index.ts";
 import {
   agentBlockedToolsOf,
+  checkedServer,
+  listedTo,
   toolRulesOf,
   workspaceMcpTurnedOff,
 } from "../extensions/index.ts";
@@ -49,25 +53,46 @@ import {
   attemptAskedInside,
   attemptRequestersOf,
   attemptTurnsOf,
+  recovererOf,
 } from "./attempt-requesters.ts";
 import { holdAttemptFence } from "./fence.ts";
 import { recordMcpRefusal } from "./mcp-egress.ts";
 import { insertReceipt, unlinkedReceipt } from "./receipt-writes.ts";
-import { sessionMcpAudience } from "./session-mcp-audience.ts";
+import {
+  allowedBeforeConnecting,
+  ownAccountHolder,
+  sessionMcpAudience,
+  userSubjectOf,
+} from "./session-mcp-audience.ts";
 
 /** A stored snapshot this image cannot read names no server. */
 function snapshotOf(value: unknown): WorkspaceMcpStart["servers"] {
   return workspaceMcpStartSchema.safeParse(value).data?.servers ?? [];
 }
 
+/** The servers its person has to sign in to again for the session to have. */
+export const sessionSignInAgainOf = (session: {
+  workspaceMcpStart: unknown;
+}): string[] =>
+  (
+    workspaceMcpStartSchema.safeParse(session.workspaceMcpStart).data
+      ?.sign_in_again ?? []
+  ).map(({ name }) => name);
+
 /**
- * Whether two snapshots give a session the same servers and tools. What they
- * left out is apart: only a claim's notice reads it, and no worker runs it.
+ * Whether two snapshots give a session the same servers and tools, and name
+ * the same ones to be signed in to again: that is told as a worker starts.
+ * What they left out is apart: only a claim's notice reads it, and no worker
+ * runs it.
  */
 export function sameWorkspaceMcpServers(a: unknown, b: unknown): boolean {
-  return (
-    canonicalJsonOfJson(snapshotOf(a)) === canonicalJsonOfJson(snapshotOf(b))
+  const [one, other] = [a, b].map((workspaceMcpStart) =>
+    canonicalJsonOfJson([
+      snapshotOf(workspaceMcpStart),
+      sessionSignInAgainOf({ workspaceMcpStart }),
+    ]),
   );
+  return one === other;
 }
 
 /** The servers the session's snapshot left out, for its claim to tell. */
@@ -173,6 +198,7 @@ export async function sessionWorkspaceMcpOf(
                 unkept.map((server) => server.id),
               ),
               notDeleted(workspaceMcpServers),
+              checkedServer,
             ),
           );
   const urls = new Map(rows.map((row) => [row.id, row.url]));
@@ -224,7 +250,7 @@ export type SessionPlaceChannel = {
  * those of every thread it was in, left since or not, whose words it holds;
  * `channelsAnsweredNow` only those its answers still go to. `companyOnly`
  * says whether all who read in the former are known, now, to be of the
- * company.
+ * company, and `readByMembersOnly` the same of one channel, as last heard.
  */
 export type SessionPlaceParticipation = {
   place: (
@@ -242,6 +268,10 @@ export type SessionPlaceParticipation = {
   companyOnly: (
     db: Database,
     input: SessionPlaceChannelsInput,
+  ) => Promise<boolean>;
+  readByMembersOnly: (
+    db: Database,
+    channel: Pick<SessionPlaceChannel, "installationId" | "channelId">,
   ) => Promise<boolean>;
 };
 
@@ -279,33 +309,86 @@ export async function sessionPlaceChannelsOf(
 const agentSubjectOf = (agentId: string) =>
   workspaceMcpSubjectRef({ kind: "agent", agentId: agentId as AgentId });
 
-/** The agent's own connection to the server; null when it has none. */
-async function agentConnectionOf(
+/** The subject of the connection a call's receipt names. */
+function usedSubjectOf(used: WorkspaceMcpCallRecord["result"]): string {
+  if (used.connection_owner === "workspace") return SUBJECT;
+  if (used.connection_owner === "agent") return agentSubjectOf(used.agent_id);
+  if (used.connection_user_id === undefined) throw new Error("whose account?");
+  return userSubjectOf(used.connection_user_id);
+}
+
+/** An agent's or a person's own connection to the server; null for none. */
+async function ownConnectionOf(
   db: Database,
   serverId: string,
-  agentId: string,
-): Promise<WorkspaceMcpSessionState["agentConnection"]> {
+  subject: string,
+) {
   const [row] = await db
     .select({
       state: workspaceMcpConnections.state,
       generation: workspaceMcpConnections.generation,
       authKind: workspaceMcpConnections.authKind,
+      toolList: workspaceMcpConnections.toolList,
     })
     .from(workspaceMcpConnections)
     .where(
       and(
         eq(workspaceMcpConnections.serverId, serverId),
-        eq(workspaceMcpConnections.subject, agentSubjectOf(agentId)),
+        eq(workspaceMcpConnections.subject, subject),
       ),
     )
     .limit(1);
   if (row === undefined || row.state === "none" || row.authKind === null) {
     return null;
   }
+  const { state, authKind } = row;
+  return { ...row, state, authKind };
+}
+
+type ListedServer = Parameters<typeof toolRulesOf>[0] & {
+  tools: readonly { name: string }[];
+};
+
+/**
+ * What a call may name on a connection the server lists `listed` to: of the
+ * tools the session started with, those still listed, less every deny source.
+ * The rules are those of now, not as the session started: a tool blocked since
+ * is refused, whatever the snapshot listed. A look-around run (`readsOnly`)
+ * reads only, whatever an admin allowed: a tool the server did not mark
+ * read-only is refused in its turn and for as long as the attempt that ran it
+ * lasts.
+ */
+function callableTools(
+  started: WorkspaceMcpStart["servers"][number],
+  listed: ListedServer | undefined,
+  by: {
+    releaseDeny: readonly string[];
+    agentBlocked: readonly string[];
+    readsOnly: boolean;
+  },
+): WorkspaceMcpCallableTools {
+  const prefix = `mcp__${started.name}__`;
+  const stored = new Set((listed?.tools ?? []).map(({ name }) => name));
+  const bare = (tool: string) => tool.slice(prefix.length);
+  const kept = started.tools.filter((tool) => stored.has(bare(tool)));
+  const rules = listed === undefined ? null : toolRulesOf(listed);
+  const blocked: Map<string, WorkspaceMcpToolBlocker> =
+    rules === null
+      ? new Map()
+      : blockedWorkspaceMcpTools(started.name, kept, rules, by.agentBlocked);
+  if (rules !== null && by.readsOnly) {
+    for (const tool of kept) {
+      if (!blocked.has(tool) && mcpToolKind(rules, bare(tool)) === "write") {
+        blocked.set(tool, "look_around");
+      }
+    }
+  }
   return {
-    state: row.state,
-    generation: row.generation,
-    authKind: row.authKind,
+    tools: visibleMcpTools(started.name, kept, by.releaseDeny, [
+      ...blocked.keys(),
+    ]),
+    toolBlocks: Object.fromEntries(blocked),
+    unlisted: started.tools.filter((tool) => !stored.has(bare(tool))),
   };
 }
 
@@ -353,6 +436,7 @@ export function createPostgresWorkspaceMcpEgressStore(
           toolsReadOnly: workspaceMcpServers.toolsReadOnly,
           toolsHintsReadAt: workspaceMcpServers.toolsHintsReadAt,
           toolsReadAt: workspaceMcpServers.toolsReadAt,
+          toolsIncomplete: workspaceMcpServers.toolsIncomplete,
           authKind: workspaceMcpServers.authKind,
           state: workspaceMcpConnections.state,
           generation: workspaceMcpConnections.generation,
@@ -370,6 +454,7 @@ export function createPostgresWorkspaceMcpEgressStore(
             eq(workspaceMcpServers.workspaceId, session.workspaceId),
             eq(workspaceMcpServers.id, started.id),
             notDeleted(workspaceMcpServers),
+            checkedServer,
           ),
         )
         .limit(1);
@@ -377,10 +462,6 @@ export function createPostgresWorkspaceMcpEgressStore(
         agentId: release.agentId,
         serverId: started.id,
       });
-      const stored = new Set(
-        (row?.tools ?? []).map((tool) => `mcp__${started.name}__${tool.name}`),
-      );
-      const kept = started.tools.filter((tool) => stored.has(tool));
       // The running turn is read once: the actor and the routine are those of
       // the turn the record names.
       const ran = await attemptTurnsOf(db, input);
@@ -393,43 +474,18 @@ export function createPostgresWorkspaceMcpEgressStore(
               sessionId: input.sessionId,
               turn: { sequence: Number(turnId) },
             });
-      // The rules as they are now, not as the session started: a tool
-      // blocked since is refused, whatever the snapshot listed.
-      const blocked: Map<string, WorkspaceMcpToolBlocker> =
-        row === undefined
-          ? new Map()
-          : blockedWorkspaceMcpTools(
-              started.name,
-              kept,
-              toolRulesOf(row),
-              (
-                await agentBlockedToolsOf(db, release.agentId, [started.id])
-              ).get(started.id) ?? [],
-            );
-      // A look-around run reads only, whatever an admin allowed: a tool the
-      // server did not mark read-only is refused in its turn and for as long
-      // as the attempt that ran it lasts.
-      if (
-        row !== undefined &&
-        (await attemptReadsOnly(db, {
+      const agentBlocked = await agentBlockedToolsOf(db, release.agentId, [
+        started.id,
+      ]);
+      const by = {
+        releaseDeny: release.deny,
+        agentBlocked: agentBlocked.get(started.id) ?? [],
+        readsOnly: await attemptReadsOnly(db, {
           sessionId: input.sessionId,
           attemptId: input.attemptId,
           agentId: release.agentId,
-        }))
-      ) {
-        const prefix = `mcp__${started.name}__`;
-        for (const tool of kept) {
-          if (
-            !blocked.has(tool) &&
-            mcpToolKind(toolRulesOf(row), tool.slice(prefix.length)) === "write"
-          ) {
-            blocked.set(tool, "look_around");
-          }
-        }
-      }
-      const tools = visibleMcpTools(started.name, kept, release.deny, [
-        ...blocked.keys(),
-      ]);
+        }),
+      };
       const routine = await routineOfTurn(db, {
         sessionId: input.sessionId,
         agentId: release.agentId,
@@ -441,11 +497,72 @@ export function createPostgresWorkspaceMcpEgressStore(
         parentConversationId: session.parentConversationId,
       };
       const place = await participation.place(db, where);
-      const agentConnection = await agentConnectionOf(
+      const answered = await participation.channelsAnsweredNow(db, where);
+      const agentConnection = await ownConnectionOf(
         db,
         started.id,
-        release.agentId,
+        agentSubjectOf(release.agentId),
       );
+      const holderId = session.createdByUserId;
+      const holderConnection =
+        holderId === null
+          ? null
+          : await ownConnectionOf(db, started.id, userSubjectOf(holderId));
+      const audience =
+        agentConnection === null && holderConnection === null
+          ? null
+          : await sessionMcpAudience(db, answered, {
+              ...where,
+              routine: cause?.kind === "routine",
+              askedInside: () =>
+                attemptAskedInside(
+                  db,
+                  { workspaceId, agentId: release.agentId },
+                  input.sessionId,
+                  ran,
+                ),
+            });
+      const holdsOwn =
+        holderId !== null &&
+        audience?.kind === "personal" &&
+        (await ownAccountHolder(db, workspaceId, input.sessionId, ran)) ===
+          holderId;
+      // One to be signed in to again is as none (`usedMcpConnection`).
+      const persons =
+        holdsOwn &&
+        holderConnection?.state === "active" &&
+        !(await allowedBeforeConnecting(db, {
+          ...input,
+          server: started,
+          subject: userSubjectOf(holderId),
+        }))
+          ? { userId: holderId as UserId, ...holderConnection }
+          : null;
+      const ownAccountUnused = (() => {
+        if (!holdsOwn) return null;
+        if (holderConnection !== null) {
+          return holderConnection.state === "needs_reauth"
+            ? { reason: "sign_in_again" as const }
+            : null;
+        }
+        const listed =
+          row === undefined || agentConnection === null
+            ? null
+            : listedTo(row, agentConnection);
+        const rules = listed && toolRulesOf(listed);
+        return {
+          reason: "not_connected" as const,
+          writes: (listed?.tools ?? [])
+            .map(({ name }) => name)
+            .filter((tool) => rules && mcpToolKind(rules, tool) === "write"),
+        };
+      })();
+      const callableOn = (own: NonNullable<typeof holderConnection>) =>
+        callableTools(
+          started,
+          row === undefined ? undefined : listedTo(row, own),
+          by,
+        );
       return {
         ownerId: session.ownerId,
         workspaceId: session.workspaceId,
@@ -458,7 +575,9 @@ export function createPostgresWorkspaceMcpEgressStore(
           (started.url === undefined || row.url === started.url) &&
           !turnedOff,
         url: row?.url ?? null,
-        network: row?.network ?? null,
+        // The read above skips an unchecked one; the type cannot say so.
+        network:
+          row === undefined || row.network === "unchecked" ? null : row.network,
         connection:
           row === undefined
             ? null
@@ -467,23 +586,27 @@ export function createPostgresWorkspaceMcpEgressStore(
                 generation: row.generation ?? 0,
               },
         authKind: row?.authKind ?? "none",
-        agentConnection,
-        audience:
+        agentConnection:
           agentConnection === null
             ? null
-            : await sessionMcpAudience(db, participation, {
-                ...where,
-                routine: cause?.kind === "routine",
-                askedInside: () =>
-                  attemptAskedInside(
-                    db,
-                    { workspaceId, agentId: release.agentId },
-                    input.sessionId,
-                    ran,
-                  ),
-              }),
-        tools,
-        toolBlocks: Object.fromEntries(blocked),
+            : {
+                state: agentConnection.state,
+                generation: agentConnection.generation,
+                authKind: agentConnection.authKind,
+                ...callableOn(agentConnection),
+              },
+        personConnection:
+          persons === null
+            ? null
+            : {
+                userId: persons.userId,
+                generation: persons.generation,
+                authKind: persons.authKind,
+                ...callableOn(persons),
+              },
+        ownAccountUnused,
+        audience,
+        ...callableTools(started, row, by),
         turnId,
         place,
         requesterSlackKind,
@@ -495,6 +618,17 @@ export function createPostgresWorkspaceMcpEgressStore(
           cause,
         ),
         routine: routine.routine_id === undefined ? null : routine,
+        answersIn:
+          answered.length === 0
+            ? [cause?.kind === "api_key" ? "api" : "web"]
+            : [
+                ...new Set(
+                  answered.map(({ surfaceKind }) => surfaceKind ?? "unknown"),
+                ),
+              ].sort(),
+        recoveredBy: recovererOf(
+          ran.own.find((turn) => turn.status === "running"),
+        ),
       };
     },
 
@@ -528,12 +662,7 @@ export function createPostgresWorkspaceMcpEgressStore(
                 workspaceMcpConnections.serverId,
                 record.result.workspace_server_id,
               ),
-              eq(
-                workspaceMcpConnections.subject,
-                record.result.connection_owner === "agent"
-                  ? agentSubjectOf(record.result.agent_id)
-                  : SUBJECT,
-              ),
+              eq(workspaceMcpConnections.subject, usedSubjectOf(record.result)),
               eq(workspaceMcpConnections.state, "active"),
               eq(
                 workspaceMcpConnections.generation,

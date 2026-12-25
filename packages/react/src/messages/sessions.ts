@@ -57,6 +57,8 @@ export const sessionsKo = {
   "sessions.status.cut_off": "하던 일이 끊김",
   "sessions.status.finished": "마침",
   "sessions.capacityWait": "서버에 빈 곳을 기다리는 중",
+  "sessions.isolationWait":
+    "이 설치가 필요한 실행 격리 수준을 갖추지 못해 기다리는 중",
   "sessions.slotWait": "작업 자리를 기다리는 중",
   "sessions.slotReturnWait": "자리를 넘겨주고 다시 기다리는 중",
   "sessions.waitPlace": "줄 {place}번째",
@@ -244,7 +246,7 @@ export const sessionsKo = {
   "session.chat.running": "실행 중",
   "session.chat.failed": "실패",
   "session.chat.turnFailed": "턴이 실패했습니다",
-  "session.chat.finished": "세션을 마쳤습니다",
+  "session.chat.finished": "세션을 닫음",
   "session.chat.notRun": "실행 안 함",
   "session.chat.workspaceQuotaExceeded":
     "작업 공간이 한도를 넘어 이 요청을 멈췄습니다. 파일을 줄인 뒤 다시 요청해 주세요.",
@@ -440,6 +442,8 @@ export const sessionsKo = {
     "에이전트의 설정이 바뀌었습니다. 이 턴부터 새 설정으로 실행됩니다.",
   "session.event.agentReleaseChangedModel":
     "에이전트의 설정이 바뀌었습니다. 이 턴부터 새 설정으로 실행됩니다. 모델: {from} → {to}",
+  "session.event.mcpToolsChanged":
+    "이 세션에서 쓸 수 있는 MCP 도구가 바뀌었습니다. 이 턴부터 바뀐 도구로 실행됩니다.",
   "session.event.workerImageReplaced":
     "worker 이미지 {from}이(가) 철회되어 {to}(으)로 띄웁니다.",
   "session.event.isolationLowered": "전용 VM을 쓸 수 없어 표준으로 띄웠습니다.",
@@ -527,6 +531,8 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
   "sessions.status.cut_off": "Cut off mid-work",
   "sessions.status.finished": "Done",
   "sessions.capacityWait": "Waiting for free server capacity",
+  "sessions.isolationWait":
+    "Waiting: this installation cannot run the required isolation level",
   "sessions.slotWait": "Waiting for a work slot",
   "sessions.slotReturnWait": "Gave its slot to other work, waiting again",
   "sessions.waitPlace": "{place} in line",
@@ -726,7 +732,7 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
   "session.chat.running": "Running",
   "session.chat.failed": "Failed",
   "session.chat.turnFailed": "The turn failed",
-  "session.chat.finished": "Session finished",
+  "session.chat.finished": "Session closed",
   "session.chat.notRun": "Not run",
   "session.chat.workspaceQuotaExceeded":
     "The workspace passed its limit, so this request stopped. Remove some files, then ask again.",
@@ -925,6 +931,8 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
     "The agent's settings changed. The session runs with the new settings from this turn on.",
   "session.event.agentReleaseChangedModel":
     "The agent's settings changed. The session runs with the new settings from this turn on. Model: {from} → {to}",
+  "session.event.mcpToolsChanged":
+    "The MCP tools this session can use changed. The session runs with the changed tools from this turn on.",
   "session.event.workerImageReplaced":
     "Worker image {from} was retracted, so the session launches on {to} instead.",
   "session.event.isolationLowered":
@@ -1015,6 +1023,8 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
   "sessions.status.cut_off": "作業が途中で中断",
   "sessions.status.finished": "完了",
   "sessions.capacityWait": "サーバーの空きを待っています",
+  "sessions.isolationWait":
+    "このインストールで必要な分離レベルを実行できないため待っています",
   "sessions.slotWait": "作業枠を待っています",
   "sessions.slotReturnWait": "枠を譲って再び待っています",
   "sessions.waitPlace": "{place}番目",
@@ -1207,7 +1217,7 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
   "session.chat.running": "実行中",
   "session.chat.failed": "失敗",
   "session.chat.turnFailed": "ターンが失敗しました",
-  "session.chat.finished": "セッションを終えました",
+  "session.chat.finished": "セッションを閉じました",
   "session.chat.notRun": "未実行",
   "session.chat.workspaceQuotaExceeded":
     "作業スペースが上限を超えたため、この依頼を止めました。ファイルを減らしてから、もう一度依頼してください。",
@@ -1400,6 +1410,8 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
     "エージェントの設定が変わりました。このターンから新しい設定で実行されます。",
   "session.event.agentReleaseChangedModel":
     "エージェントの設定が変わりました。このターンから新しい設定で実行されます。モデル: {from} → {to}",
+  "session.event.mcpToolsChanged":
+    "このセッションで使える MCP ツールが変わりました。このターンから変更後のツールで実行されます。",
   "session.event.workerImageReplaced":
     "worker イメージ {from} が撤回されたため、{to} で起動します。",
   "session.event.isolationLowered":

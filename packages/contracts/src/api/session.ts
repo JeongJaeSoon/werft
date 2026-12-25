@@ -14,6 +14,7 @@ import { conversationIdSchema } from "../domain/conversation.ts";
 import { costUsdSchema } from "../domain/cost.ts";
 import { routineScheduleSchema } from "../domain/routine-schedule.ts";
 import { taskClosedReasonSchema } from "../domain/task.ts";
+import { unconfirmedWorkSchema } from "../domain/unconfirmed-work.ts";
 import { REPOSITORY_INSTRUCTIONS_MAX_BYTES } from "../shared/agent-card.ts";
 import {
   agentIdSchema,
@@ -136,6 +137,32 @@ export const PERMISSION_MODE_VALUES = [
   "bypassPermissions",
   "auto",
 ] as const;
+
+/** What a session may be asked to do, each a route of its own. */
+export const SESSION_ACTION_VALUES = [
+  "message",
+  "pause",
+  "resume",
+  "restart",
+  "terminate",
+  "abandon",
+  "retry_restore",
+  "start_fresh",
+] as const;
+export type SessionAction = (typeof SESSION_ACTION_VALUES)[number];
+
+/**
+ * How the last turn of a session ended that stopped before its first answer:
+ * no worker took it, its worker was lost, it failed, or a person stopped it.
+ */
+export const STOPPED_BEFORE_ANSWER_REASONS = [
+  "not_started",
+  "outcome_unknown",
+  "failed",
+  "interrupted",
+] as const;
+export type StoppedBeforeAnswerReason =
+  (typeof STOPPED_BEFORE_ANSWER_REASONS)[number];
 
 export const sessionStatusSchema = z.enum(SESSION_STATUS_VALUES);
 export const admissionStateSchema = z.enum(ADMISSION_STATE_VALUES);
@@ -428,6 +455,7 @@ export const SESSION_WAIT_REASON_VALUES = [
   "waiting_for_capacity",
   "waiting_for_slot",
   "waiting_after_slot_return",
+  "waiting_for_isolation",
 ] as const;
 export const sessionWaitReasonSchema = z.enum(SESSION_WAIT_REASON_VALUES);
 export type SessionWaitReason = z.infer<typeof sessionWaitReasonSchema>;
@@ -664,7 +692,7 @@ export const sessionSummarySchema = z.object({
   }),
   wait_reason: sessionWaitReasonSchema.nullable().optional().meta({
     description:
-      "Why the session's queued input has not started: `waiting_for_capacity` while its worker waits for room (on Kubernetes, a Pod marked Unschedulable; on Docker, no worker network free); the input waits however long that lasts and never fails for it. `waiting_for_slot` while it waits in line for an execution slot; `waiting_after_slot_return` while it does so again after its worker gave its slot back with input queued, to another owner or after 15 minutes with no node for its Pod. Null otherwise, also when it could not be launched anyway. Absent from a server older than the field.",
+      "Why the session's queued input has not started: `waiting_for_capacity` while its worker waits for room (on Kubernetes, a Pod marked Unschedulable; on Docker, no worker network free); the input waits however long that lasts and never fails for it. `waiting_for_slot` while it waits in line for an execution slot; `waiting_after_slot_return` while it does so again after its worker gave its slot back with input queued, to another owner or after 15 minutes with no node for its Pod; `waiting_for_isolation` while it is held because the installation cannot run the lowest isolation level it requires. Null otherwise, also when it could not be launched anyway. Absent from a server older than the field.",
   }),
   waiting_since: timestampSchema.nullable().optional().meta({
     description:
@@ -897,7 +925,33 @@ export const sessionDetailSchema = sessionSummarySchema.extend({
   attention: sessionAttentionSchema.nullable(),
   start_fresh_available: z.boolean().optional().meta({
     description:
-      "Whether `POST /v1/sessions/{id}/recovery-decisions` would take `start_fresh` on the session now, judged on its state alone, not on whether the caller may decide it. True also for a session with no committed checkpoint whose turn ended `outcome_unknown`: start_fresh runs that turn's input again. Absent from a server older than the field.",
+      "Whether `POST /v1/sessions/{id}/recovery-decisions` would take `start_fresh` on the session now, judged on its state alone, not on whether the caller may decide it. The turn it leaves behind is not run again. Absent from a server older than the field.",
+  }),
+  available_actions: z.array(z.enum(SESSION_ACTION_VALUES)).optional().meta({
+    description:
+      "What the session would take now, judged on its state alone, not on whether the caller may ask it; `abandon`, `retry_restore` and `start_fresh` are recovery decisions. Show a control only for what is listed. Absent from a server older than the field.",
+  }),
+  stopped_before_answer: z
+    .object({
+      reason: z.enum(STOPPED_BEFORE_ANSWER_REASONS),
+      /** The turn whose request was left without an answer. */
+      turn_id: turnIdSchema,
+      outside_unknown: z.boolean(),
+    })
+    .strict()
+    .nullable()
+    .optional()
+    .meta({
+      description:
+        "Set on a session that stopped before its first answer with nothing saved; null on any other. A person's next message starts a new context, and the request of `turn_id` is not run again. `reason` says how that turn ended (`not_started`: no worker took it). `outside_unknown`: it may have done something outside that nobody could confirm. Absent from a server older than the field.",
+    }),
+  ending: z.boolean().optional().meta({
+    description:
+      "True on a session that was ended while its worker is not yet seen gone: what its last turn came to is not known until this turns false. Absent from a server older than the field.",
+  }),
+  unconfirmed_work: z.array(unconfirmedWorkSchema).optional().meta({
+    description:
+      "What the session was doing outside when a person ended it, whose result nobody could confirm (`other`: a request to an allowed address). It may already have taken effect; the agent does not do it again. Filled in up to about 15 minutes after the end; an item leaves once its result is known. Absent from a server older than the field.",
   }),
   durability: sessionDurabilitySchema,
   egress_denials_readable: z.boolean().optional().meta({

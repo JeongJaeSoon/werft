@@ -50,6 +50,7 @@ import { modelsJa } from "./models.ts";
 import { networkAccessJa } from "./network-access.ts";
 import { outputsJa } from "./outputs.ts";
 import { permissionsJa } from "./permissions.ts";
+import { personalMcpJa } from "./personal-mcp.ts";
 import { preferencesJa } from "./preferences.ts";
 import { rosterJa } from "./roster.ts";
 import { runtimePackagesJa } from "./runtime-packages.ts";
@@ -57,6 +58,7 @@ import { sessionCleanupsJa } from "./session-cleanups.ts";
 import { sessionListJa } from "./session-list.ts";
 import { sessionTaskJa } from "./session-task.ts";
 import { settingsJa } from "./settings.ts";
+import { settingsTransferJa } from "./settings-transfer.ts";
 import { shellJa } from "./shell.ts";
 import { skillLibraryJa } from "./skill-library.ts";
 import { skillRepositoriesJa } from "./skill-repositories.ts";
@@ -72,6 +74,7 @@ import { watchedWaitsJa } from "./watched-waits.ts";
 import { workspaceJa } from "./workspace.ts";
 import { workspaceGeneralJa } from "./workspace-general.ts";
 import { workspaceMcpJa } from "./workspace-mcp.ts";
+import { workspaceSlackSystemJa } from "./workspace-slack-system.ts";
 
 export const slackJa = {
   "slack.error.config":
@@ -498,6 +501,7 @@ export const ja: Record<MessageKey, string> = {
   ...agentReleasesJa,
   ...agentDockerJa,
   ...agentPackagesJa,
+  ...settingsTransferJa,
   ...agentOverviewJa,
   ...agentAdminsJa,
   ...agentBudgetJa,
@@ -510,6 +514,7 @@ export const ja: Record<MessageKey, string> = {
   ...sessionListJa,
   ...flowJa,
   ...linkedJa,
+  ...personalMcpJa,
   ...loginMethodsJa,
   ...loginProvidersJa,
   ...loginSessionsJa,
@@ -529,6 +534,7 @@ export const ja: Record<MessageKey, string> = {
   ...workspaceJa,
   ...workspaceGeneralJa,
   ...workspaceMcpJa,
+  ...workspaceSlackSystemJa,
   ...networkAccessJa,
   ...skillLibraryJa,
   ...skillRepositoriesJa,

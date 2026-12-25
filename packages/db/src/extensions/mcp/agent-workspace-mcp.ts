@@ -1,13 +1,31 @@
-import type { WorkspaceMcpStart } from "@werft-ai/contracts";
+import type {
+  AgentId,
+  OwnAccountSignIn,
+  UserId,
+  WorkspaceMcpStart,
+} from "@werft-ai/contracts";
 import {
   type AgentWorkspaceMcpServerRow,
   type AgentWorkspaceMcpStore,
   blockedWorkspaceMcpTools,
+  chooseMcpAccount,
+  type McpAccountPlace,
   orderSessionExtensions,
   WORKSPACE_MCP_WORKSPACE_REF as SUBJECT,
+  savedToolWords,
+  workspaceMcpSubjectRef,
   workspaceMcpToolBlocker,
 } from "@werft-ai/platform";
-import { and, asc, eq, inArray, isNull, notInArray, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  eq,
+  inArray,
+  isNull,
+  ne,
+  notInArray,
+  sql,
+} from "drizzle-orm";
 import { lockAgentToChange } from "../../agents/index.ts";
 import type { Database } from "../../queries.ts";
 import {
@@ -23,7 +41,13 @@ import {
 import { lastWorkspaceMcpCalls } from "../../sessions/index.ts";
 import { notDeleted } from "../../soft-delete.ts";
 import { writeSucceededReceipt } from "../../succeeded-receipt.ts";
-import { agentBlockedToolsOf, toolRulesOf } from "./tool-rules.ts";
+import {
+  agentBlockedToolsOf,
+  agentOnlyToolsOf,
+  listedTo,
+  toolRulesOf,
+} from "./tool-rules.ts";
+import { checkedServer } from "./workspace-mcp-records.ts";
 
 /** Whether an agent admin turned the workspace server off for the agent. */
 export async function workspaceMcpTurnedOff(
@@ -131,6 +155,109 @@ async function sessionRideOf(
   );
 }
 
+const agentSubjectOf = (agentId: string) =>
+  workspaceMcpSubjectRef({ kind: "agent", agentId: agentId as AgentId });
+
+type OfAgent = { workspaceId: string; agentId: string };
+
+/** The turn a session takes next, for whose account its calls may use. */
+export type SessionMcpTurn = {
+  /** Who holds the session: the one person whose own account it might use. */
+  holderId: string | null;
+  placeOf(agent: OfAgent): Promise<McpAccountPlace>;
+  /** Of these servers, those a call in it may use that person's account on. */
+  ownAccountOn(
+    agent: OfAgent,
+    servers: readonly { id: string; name: string }[],
+  ): Promise<readonly string[]>;
+};
+
+/**
+ * The servers (`rows`) as the account a call to each would use now is listed
+ * them (`chooseMcpAccount`), without those no account is there for. Of these,
+ * `signInAgain` are the ones the holder's own would be used on, were it signed
+ * in to again.
+ */
+async function listedToAccounts(
+  db: Database,
+  agent: OfAgent,
+  rows: readonly RideRow[],
+  turn: SessionMcpTurn,
+): Promise<{ listed: RideRow[]; signInAgain: OwnAccountSignIn[] }> {
+  const agentSubject = agentSubjectOf(agent.agentId);
+  const holderId = turn.holderId as UserId | null;
+  const ownSubject =
+    holderId === null
+      ? null
+      : workspaceMcpSubjectRef({ kind: "user", userId: holderId });
+  const held = await db
+    .select({
+      serverId: workspaceMcpConnections.serverId,
+      subject: workspaceMcpConnections.subject,
+      state: workspaceMcpConnections.state,
+      generation: workspaceMcpConnections.generation,
+      toolList: workspaceMcpConnections.toolList,
+    })
+    .from(workspaceMcpConnections)
+    .where(
+      and(
+        inArray(
+          workspaceMcpConnections.serverId,
+          rows.map((row) => row.id),
+        ),
+        inArray(workspaceMcpConnections.subject, [
+          SUBJECT,
+          agentSubject,
+          ...(ownSubject === null ? [] : [ownSubject]),
+        ]),
+        ne(workspaceMcpConnections.state, "none"),
+      ),
+    );
+  const place: McpAccountPlace = held.some((row) => row.subject !== SUBJECT)
+    ? await turn.placeOf(agent)
+    : { kind: "wide_web" };
+  const own = held.filter((row) => row.subject === ownSubject);
+  const ownOn =
+    place.kind === "personal" && own.length > 0
+      ? await turn.ownAccountOn(
+          agent,
+          rows.filter((row) => own.some(({ serverId }) => serverId === row.id)),
+        )
+      : [];
+  const signInAgain: OwnAccountSignIn[] = [];
+  const listed = rows.flatMap((row) => {
+    const connectionOf = (subject: string) =>
+      held.find((one) => one.serverId === row.id && one.subject === subject);
+    const agents = connectionOf(agentSubject);
+    const theirs = ownOn.includes(row.id)
+      ? own.find(({ serverId }) => serverId === row.id)
+      : undefined;
+    // One to be signed in to again is as none, as for a call.
+    const persons = theirs?.state === "active" ? theirs : undefined;
+    const choice = chooseMcpAccount({
+      place,
+      personalChosen: false,
+      connections: {
+        user: persons === undefined ? null : holderId,
+        agent: agents === undefined ? null : (agent.agentId as AgentId),
+        workspace: connectionOf(SUBJECT) !== undefined,
+      },
+    });
+    if (choice.outcome === "refused") {
+      if (theirs !== undefined) {
+        const { id, name } = row;
+        signInAgain.push({ id, name, generation: theirs.generation });
+      }
+      return [];
+    }
+    const used = { user: persons, agent: agents, workspace: undefined }[
+      choice.account.kind
+    ];
+    return [used === undefined ? row : listedTo(row, used)];
+  });
+  return { listed, signInAgain };
+}
+
 /**
  * The workspace servers the release's agent uses, with their URLs and tools
  * now, for `sessions.workspace_mcp_start`: every server of its workspace but
@@ -142,12 +269,20 @@ async function sessionRideOf(
  * as far as a session carries; `left_out` names the rest. Null when the
  * agent uses none. Without `lock`, as a turn boundary reads it after the
  * session row: a change landing after the read reaches the next boundary.
+ *
+ * With `nextTurn`, asked only when the agent or the session's holder has a
+ * connection of their own, each server comes with the tools it lists to the
+ * account a call there would use, and one with no account to use is left out,
+ * in `sign_in_again` when the holder's own would be back by signing in.
+ * Without it, with the tools the workspace's account is listed: a session
+ * about to be made has no turn yet to choose by.
  */
 export async function captureWorkspaceMcpStart(
   tx: Database,
   releaseId: string,
   allowed: readonly string[] | null = null,
   lock = true,
+  nextTurn?: SessionMcpTurn,
 ): Promise<WorkspaceMcpStart | null> {
   const read = tx
     .select({
@@ -179,6 +314,7 @@ export async function captureWorkspaceMcpStart(
       and(
         eq(agentReleases.id, releaseId),
         notDeleted(workspaceMcpServers),
+        checkedServer,
         isNull(agentWorkspaceMcpServersOff.serverId),
       ),
     )
@@ -190,14 +326,17 @@ export async function captureWorkspaceMcpStart(
     allowed === null ? rows : rows.filter((row) => allowed.includes(row.name));
   const [some] = kept;
   if (some === undefined) return null;
-  const ride = await sessionRideOf(
-    tx,
-    { workspaceId: some.workspaceId, agentId: some.agentId },
-    kept,
-  );
+  const agent = { workspaceId: some.workspaceId, agentId: some.agentId };
+  const { listed, signInAgain } =
+    nextTurn === undefined
+      ? { listed: kept, signInAgain: [] }
+      : await listedToAccounts(tx, agent, kept, nextTurn);
+  if (listed.length === 0 && signInAgain.length === 0) return null;
+  const ride = await sessionRideOf(tx, agent, listed);
   return {
     servers: ride.carried,
     ...(ride.leftOut.length === 0 ? {} : { left_out: ride.leftOut }),
+    ...(signInAgain.length === 0 ? {} : { sign_in_again: signInAgain }),
   };
 }
 
@@ -210,6 +349,7 @@ async function listOf(
     .select({
       ...rideColumns,
       off: agentWorkspaceMcpServersOff.serverId,
+      network: workspaceMcpServers.network,
       state: workspaceMcpConnections.state,
       connectedByUserId: workspaceMcpConnections.connectedByUserId,
       connectorName: users.displayName,
@@ -249,12 +389,13 @@ async function listOf(
     agentId,
     rows.map((row) => row.id),
   );
+  const agentTools = await agentOnlyToolsOf(db, rows, agentSubjectOf(agentId));
   // What a session started now would leave out, as its tab tells it; a
   // caller's limit, known only at a start, is not applied here.
   const ride = await sessionRideOf(
     db,
     { workspaceId, agentId },
-    rows.filter((row) => row.off === null),
+    rows.filter((row) => row.off === null && row.network !== "unchecked"),
   );
   const leftOut = new Map(
     ride.leftOut.map((server) => [server.id, server.reason]),
@@ -264,6 +405,7 @@ async function listOf(
     serverId: row.id,
     name: row.name,
     on: row.off === null,
+    unchecked: row.network === "unchecked",
     state: row.state ?? "none",
     connectedBy:
       row.connectedByUserId === null ||
@@ -273,16 +415,27 @@ async function listOf(
         : { userId: row.connectedByUserId, displayName: row.connectorName },
     toolCount: row.tools.length,
     toolDefault: row.toolDefault,
-    tools: row.tools.map((tool) => {
-      const rules = toolRulesOf(row);
-      return {
-        name: tool.name,
-        readOnly: rules.readOnly.includes(tool.name),
-        workspaceAllowed:
-          workspaceMcpToolBlocker(rules, tool.name, []) === null,
-        agentBlocked: (agentBlocked.get(row.id) ?? []).includes(tool.name),
-      };
-    }),
+    tools: [
+      ...row.tools.map(({ name }) => ({
+        name,
+        readOnly: toolRulesOf(row).readOnly.includes(name),
+        agentAccountOnly: false,
+      })),
+      ...(agentTools.get(row.id)?.tools ?? []).map(({ name, readOnly }) => ({
+        name,
+        readOnly,
+        agentAccountOnly: true,
+      })),
+    ].map((tool) => ({
+      ...tool,
+      workspaceAllowed:
+        workspaceMcpToolBlocker(
+          { ...toolRulesOf(row), readOnly: tool.readOnly ? [tool.name] : [] },
+          tool.name,
+          [],
+        ) === null,
+      agentBlocked: (agentBlocked.get(row.id) ?? []).includes(tool.name),
+    })),
   }));
 }
 
@@ -468,12 +621,16 @@ export function createPostgresAgentWorkspaceMcpStore(
         if (server === undefined) {
           return { outcome: "server_unknown" as const };
         }
-        const listed = new Set(server.tools.map((tool) => tool.name));
-        const unknown = input.blocked.find((name) => !listed.has(name));
-        if (unknown !== undefined) {
-          return { outcome: "tool_unknown" as const, tool: unknown };
-        }
-        const after = [...new Set(input.blocked)].sort();
+        const agentTools = await agentOnlyToolsOf(
+          tx,
+          [server],
+          agentSubjectOf(agentId),
+        );
+        const listed = new Set(
+          [...server.tools, ...(agentTools.get(server.id)?.tools ?? [])].map(
+            (tool) => tool.name,
+          ),
+        );
         const [held] = await tx
           .select({ blocked: agentWorkspaceMcpServerTools.blocked })
           .from(agentWorkspaceMcpServerTools)
@@ -485,6 +642,22 @@ export function createPostgresAgentWorkspaceMcpStore(
           )
           .for("update");
         const before = [...(held?.blocked ?? [])].sort();
+        const blocks = (names: readonly string[]) =>
+          Object.fromEntries(names.map((name) => [name, "block"]));
+        const { stale, words } = savedToolWords({
+          listed,
+          // Only blocks are kept here, and those stay either way.
+          whole: false,
+          stored: blocks(before),
+          expected: blocks(input.expectedBlocked),
+          next: blocks(input.blocked),
+        });
+        if (stale) return { outcome: "stale" as const };
+        const unknown = input.blocked.find((name) => !listed.has(name));
+        if (unknown !== undefined) {
+          return { outcome: "tool_unknown" as const, tool: unknown };
+        }
+        const after = Object.keys(words).sort();
         if (JSON.stringify(before) === JSON.stringify(after)) {
           return { outcome: "saved" as const, receiptId: null };
         }

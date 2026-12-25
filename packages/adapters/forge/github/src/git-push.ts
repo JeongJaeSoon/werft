@@ -1,10 +1,12 @@
 import { stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import type {
-  GitPushInput,
-  GitPushResult,
-  Pushable,
-  PushReceivable,
+import {
+  type GitPushInput,
+  type GitPushResult,
+  type Pushable,
+  type PushReceivable,
+  type PushScanner,
+  SCAN_IGNORE_FILE,
 } from "@werft-ai/platform";
 import {
   DEFAULT_MAX_GIT_MEMORY_BYTES,
@@ -16,6 +18,7 @@ import {
 import {
   defaultGitRunner,
   FETCH_CHECK_GIT_CONFIG,
+  type GitCommandResult,
   type GitCommandRunner,
   type GitResourceLimits,
   gitConfigArgs,
@@ -27,6 +30,7 @@ import {
   INTERNAL_ROUTE_PICKAXE,
   internalRouteMatcher,
 } from "./internal-route.ts";
+import { parseIgnored, pushSecrets, withheldNames } from "./push-secrets.ts";
 
 const DEFAULT_GIT_PUSH_TIMEOUT_MS = 5 * 60_000;
 // Tens of thousands of branches (one cut off is only packed again whole) or
@@ -50,18 +54,18 @@ const EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
  * Errors carry exit codes and fixed wording only. What git prints comes in
  * part from the remote, and is not passed on.
  */
-export function createGitPusher(
-  options: {
-    gitRunner?: GitCommandRunner;
-    timeoutMs?: number;
-    maxGitMemoryBytes?: number;
-    /**
-     * The credential URL workers are given; no push may add an address on
-     * it. Empty, any packages route path is taken for one.
-     */
-    internalOrigins?: readonly string[];
-  } = {},
-): Pushable & PushReceivable {
+export function createGitPusher(options: {
+  gitRunner?: GitCommandRunner;
+  timeoutMs?: number;
+  maxGitMemoryBytes?: number;
+  /**
+   * The credential URL workers are given; no push may add an address on
+   * it. Empty, any packages route path is taken for one.
+   */
+  internalOrigins?: readonly string[];
+  /** Reads what a push adds before it goes; without an answer none goes. */
+  scanner: PushScanner;
+}): Pushable & PushReceivable {
   const internalRoute = internalRouteMatcher(options.internalOrigins ?? []);
   const gitRunner = options.gitRunner ?? defaultGitRunner;
   const timeoutMs = options.timeoutMs ?? DEFAULT_GIT_PUSH_TIMEOUT_MS;
@@ -362,39 +366,61 @@ export function createGitPusher(
         }
         comparedWith = common.stdout.trim();
       }
-      if (checking !== undefined) {
-        // The tips the session's commits are told apart from, pinned by one
-        // ls-remote so a branch that moves meanwhile changes nothing here:
-        // the PR base, the default branch and the target as the remote has
-        // them. What the bundles already hold is not fetched again.
-        const tips = new Map<string, string>();
-        const base = remote.refs.get(checking.baseRef);
-        if (base !== undefined) tips.set("base", base);
-        const defaultTip = remote.refs.get("HEAD");
-        if (defaultTip !== undefined) tips.set("default", defaultTip);
-        if (previousCommit !== null) tips.set("target", previousCommit);
-        for (const [name, sha] of tips) {
-          const held = await git(inRepo(["cat-file", "-e", `${sha}^{commit}`]));
-          if (held.exitCode === 0) continue;
-          const fetched = await git(
-            inRepo([
-              ...gitConfigArgs(FETCH_CHECK_GIT_CONFIG),
-              "fetch",
-              "--quiet",
-              "--no-tags",
-              "--no-write-fetch-head",
-              input.remoteUrl,
-              `${sha}:refs/push/check/${name}`,
-            ]),
-            true,
+      // The tips the session's commits are told apart from, pinned by one
+      // ls-remote so a branch that moves meanwhile changes nothing here:
+      // the PR base, the default branch and the target as the remote has
+      // them. What the bundles already hold is not fetched again.
+      const tips = new Map<string, string>();
+      const base =
+        checking === undefined ? undefined : remote.refs.get(checking.baseRef);
+      if (base !== undefined) tips.set("base", base);
+      const defaultTip = remote.refs.get("HEAD");
+      if (defaultTip !== undefined) tips.set("default", defaultTip);
+      if (previousCommit !== null) tips.set("target", previousCommit);
+      for (const [name, sha] of tips) {
+        const held = await git(inRepo(["cat-file", "-e", `${sha}^{commit}`]));
+        if (held.exitCode === 0) continue;
+        const fetched = await git(
+          inRepo([
+            ...gitConfigArgs(FETCH_CHECK_GIT_CONFIG),
+            "fetch",
+            "--quiet",
+            "--no-tags",
+            "--no-write-fetch-head",
+            input.remoteUrl,
+            `${sha}:refs/push/check/${name}`,
+          ]),
+          true,
+        );
+        if (fetched.exitCode !== 0) {
+          return refused(
+            "push_failed",
+            `git fetch of the ${name} tip exited ${fetched.exitCode}`,
           );
-          if (fetched.exitCode !== 0) {
-            return refused(
-              "push_failed",
-              `git fetch of the ${name} tip exited ${fetched.exitCode}`,
-            );
-          }
         }
+      }
+      // Work continued from another branch carries that branch's commits,
+      // which this session did not make. Every branch the remote has is
+      // read, and only its branches: anyone can make a `refs/pull` ref.
+      // Not read for every push, as they can be many.
+      let everyBranch: Promise<GitCommandResult> | undefined;
+      const fetchEveryBranch = () => {
+        everyBranch ??= git(
+          inRepo([
+            ...gitConfigArgs(FETCH_CHECK_GIT_CONFIG),
+            "fetch",
+            "--quiet",
+            "--no-tags",
+            "--no-write-fetch-head",
+            input.remoteUrl,
+            "+refs/heads/*:refs/push/branches/*",
+          ]),
+          true,
+        );
+        return everyBranch;
+      };
+      const onRemote = [...tips.values(), "--glob=refs/push/branches/*"];
+      if (checking !== undefined) {
         const judge = (not: readonly string[]) =>
           rangeAttribution(
             async (args) => {
@@ -414,32 +440,14 @@ export function createGitPusher(
           );
         let judged = await judge([...tips.values()]);
         if (judged.status === "unreadable" || judged.mismatches.length > 0) {
-          // Work continued from another branch carries that branch's commits,
-          // which this session did not make. Every branch the remote has is
-          // read, and only its branches: anyone can make a `refs/pull` ref.
-          // Not read for every push, as they can be many.
-          const fetched = await git(
-            inRepo([
-              ...gitConfigArgs(FETCH_CHECK_GIT_CONFIG),
-              "fetch",
-              "--quiet",
-              "--no-tags",
-              "--no-write-fetch-head",
-              input.remoteUrl,
-              "+refs/heads/*:refs/push/branches/*",
-            ]),
-            true,
-          );
+          const fetched = await fetchEveryBranch();
           if (fetched.exitCode !== 0) {
             return refused(
               "push_failed",
               `git fetch of the remote's branches exited ${fetched.exitCode}`,
             );
           }
-          judged = await judge([
-            ...tips.values(),
-            "--glob=refs/push/branches/*",
-          ]);
+          judged = await judge(onRemote);
         }
         if (judged.status === "unreadable") {
           return refused(
@@ -479,11 +487,71 @@ export function createGitPusher(
       }
       const files = filesAddingInternalRoute(added.stdout, internalRoute);
       if (files.length > 0) {
+        const names = await withheldNames(files, {
+          directory: input.directory,
+          scanner: options.scanner,
+          deadline: input.deadline,
+        });
+        if (names === null) {
+          return refused(
+            "secret_check_unfinished",
+            "the names of the files could not be checked",
+          );
+        }
         return {
           status: "refused",
           refusal: "internal_registry_address",
           detail: `${files.length} files add an internal registry address`,
-          files,
+          files: names,
+        };
+      }
+      // As the default branch has it: one this push brings lets nothing by.
+      const ignored =
+        defaultTip === undefined
+          ? null
+          : await git(
+              inRepo(["cat-file", "blob", `${defaultTip}:${SCAN_IGNORE_FILE}`]),
+              false,
+              MAX_LISTED_BYTES,
+            );
+      // Cut off, its last line could name another place than was written.
+      if (ignored?.truncated === true) {
+        return refused(
+          "secret_check_unfinished",
+          "the default branch's ignore file could not be read whole",
+        );
+      }
+      const look = (not: readonly string[]) =>
+        pushSecrets({
+          run: (args, outputLimitBytes) =>
+            git(inRepo(args), false, outputLimitBytes),
+          directory: input.directory,
+          tip: input.commit,
+          not,
+          ignored: parseIgnored(ignored?.exitCode === 0 ? ignored.stdout : ""),
+          scanner: options.scanner,
+          deadline: input.deadline,
+        });
+      let secrets = await look([...tips.values()]);
+      if (secrets.status !== "clean") {
+        const fetched = await fetchEveryBranch();
+        if (fetched.exitCode !== 0) {
+          return refused(
+            "push_failed",
+            `git fetch of the remote's branches exited ${fetched.exitCode}`,
+          );
+        }
+        secrets = await look(onRemote);
+      }
+      if (secrets.status === "unfinished") {
+        return refused("secret_check_unfinished", secrets.detail);
+      }
+      if (secrets.status === "found") {
+        return {
+          status: "refused",
+          refusal: "secret_found",
+          detail: `the new commits hold ${secrets.total} secrets or secret files`,
+          files: secrets.files,
         };
       }
       if (!(await input.stillAllowed())) {

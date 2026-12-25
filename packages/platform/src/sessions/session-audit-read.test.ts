@@ -4,6 +4,7 @@ import {
   type RoutineLocalTime,
 } from "@werft-ai/contracts";
 import type { Caller } from "../access-control/policy.ts";
+import type { AuditMcpAccounts } from "./ports/session-unit-of-work.ts";
 import { sessionReads } from "./session-reads.ts";
 
 const SESSION = "0b3f1c2d-3e4f-4a5b-8c6d-7e8f9a0b1c2d";
@@ -282,6 +283,7 @@ test("with the setting off an audit read of a session shows it all", async () =>
   expect(answer.session.title).toBe("from slack");
 });
 
+const AT = "2026-12-24T05:00:00.000Z";
 const frame = (
   event: "tool_use" | "tool_result",
   data: unknown,
@@ -291,13 +293,14 @@ const frame = (
   event,
   data: {
     data,
+    occurred_at: AT,
     ...(deleted && { source_deleted_at: "2026-12-07T05:00:00.000Z" }),
   },
 });
-const call = (id: string, input: unknown, deleted = false) =>
+const call = (id: string, input: unknown, deleted = false, name = "Bash") =>
   frame(
     "tool_use",
-    { type: "assistant", tool_call: { id, name: "Bash", input } },
+    { type: "assistant", tool_call: { id, name, input } },
     deleted,
   );
 const result = (id: string, text: string, deleted = false) =>
@@ -307,7 +310,11 @@ const result = (id: string, text: string, deleted = false) =>
     deleted,
   );
 
-function toolRead(frames: unknown[], outcome = "allow") {
+function toolRead(
+  frames: unknown[],
+  outcome = "allow",
+  accounts: AuditMcpAccounts = { tools: [], beforeOrIn: false },
+) {
   const asked: unknown[] = [];
   const reads = sessionReads(
     {
@@ -318,6 +325,7 @@ function toolRead(frames: unknown[], outcome = "allow") {
         },
       },
       reader: {
+        auditMcpAccounts: async () => accounts,
         readEvents: async () => ({ items: frames, more: false }),
       },
     } as never,
@@ -365,6 +373,95 @@ test("a turn whose Slack instruction was deleted gives its calls by name alone",
     withheld: true,
     truncated: false,
   });
+});
+
+/** Each call by name with its input, answered; what a read shows in place of the answer. */
+async function shownInstead(
+  accounts: AuditMcpAccounts,
+  calls: [name: string, input?: unknown, answer?: string][],
+) {
+  const { read } = toolRead(
+    calls.flatMap(([name, input = {}, answer = "words of the server"], at) => [
+      call(`c${at}`, input, false, name),
+      result(`c${at}`, answer),
+    ]),
+    "allow",
+    accounts,
+  );
+  const answer = await read();
+  return answer.calls.map((one) => {
+    if (one.result_withheld === undefined) {
+      expect(one.result?.is_error).toBe(false);
+      return "shown";
+    }
+    // Which tool, when and how it went are said; what came back is not.
+    expect(one.input).toBeDefined();
+    expect(one.result).toBeNull();
+    expect(one.result_withheld).toMatchObject({ is_error: false, at: AT });
+    return one.result_withheld.reason;
+  });
+}
+
+test("a result a person's own connection may have brought back is not sent, nor one of an unrecorded connection", async () => {
+  const accounts: AuditMcpAccounts = {
+    tools: [
+      { server: "docs", tool: "search", account: "personal" },
+      { server: "docs", tool: "list files", account: "personal" },
+      { server: "docs", tool: "read", account: "shared" },
+      { server: "wiki", tool: "search", account: "unrecorded" },
+    ],
+    beforeOrIn: true,
+  };
+  expect(
+    await shownInstead(accounts, [
+      ["mcp__docs__search"],
+      ["mcp__docs__search"],
+      ["mcp__docs__list_files"],
+      ["mcp__docs__read"],
+      ["mcp__wiki__search"],
+      ["mcp__gone__search"],
+      ["mcp__github__open_pull_request"],
+      ["mcp__werft__ask"],
+      ["Bash", { command: "ls" }],
+    ]),
+  ).toEqual([
+    "personal_connection",
+    "personal_connection",
+    "personal_connection",
+    "shown",
+    "connection_not_recorded",
+    "connection_not_recorded",
+    "shown",
+    "shown",
+    "may_hold_personal",
+  ]);
+});
+
+test("what comes from the workspace or a command is not sent either, once a turn so far used such a connection", async () => {
+  const calls: [string, unknown, string?][] = [
+    ["Read", { file_path: "projects/s1/tool-results/m1.txt" }],
+    ["Bash", { command: "cat /workspace/o.json" }],
+    ["Bash", { command: "date" }, "the list is in tool-results/m1.txt"],
+    ["Grep", { pattern: "x", path: "/workspace" }],
+    ["Glob", { pattern: "*" }],
+    ["Edit", { file_path: "/workspace/a.md" }],
+    // A subagent's account of what it read, and a tool not known here.
+    ["Agent", { prompt: "sum it up" }],
+    ["SomeLaterTool", {}],
+  ];
+  expect(await shownInstead({ tools: [], beforeOrIn: true }, calls)).toEqual(
+    calls.map(() => "may_hold_personal"),
+  );
+  expect(await shownInstead({ tools: [], beforeOrIn: false }, calls)).toEqual(
+    calls.map(() => "shown"),
+  );
+  expect(
+    await shownInstead({ tools: [], beforeOrIn: true }, [
+      ["WebSearch"],
+      ["WebFetch", { url: "https://example.com" }],
+      ["AskUserQuestion"],
+    ]),
+  ).toEqual(["shown", "shown", "shown"]);
 });
 
 test("a tool call read stops once inputs and results pass the size of one answer", async () => {

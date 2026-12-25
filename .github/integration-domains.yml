@@ -214,6 +214,7 @@ domains:
       - packages/client/
       - packages/storage/
       - docs/api/
+      - docs/architecture/settings.md
       - docs/openapi.json
       - deploy/helm/werft/values-aws.example.yaml
       - infra/compose.core.yml
@@ -447,6 +448,7 @@ domains:
       - packages/adapters/execution/local-docker/src/egress.
       - tests/credential-routes.
       - tests/package-routes.
+      - tests/mcp-session-renewal.
       - tests/sdk-egress-proxy.
       - tests/address-report-retries.
       - tests/egress-denial-memory.

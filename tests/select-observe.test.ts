@@ -868,6 +868,8 @@ const NOT_THE_CHECKOUT: Record<string, string> = {
     "readdir of its own temporary workspace",
   "apps/worker/src/workspace-capture.test.ts":
     "git ls-files in the temporary repository it captures",
+  "packages/adapters/forge/github/src/push-secrets.test.ts":
+    "names git ls-files to fail it, in the temporary repository it pushes from",
   "packages/adapters/runtimes/claude/src/engine-memory.integration.test.ts":
     "lists the transcript directory of its own temporary engine home",
   "tests/checkpoint-pins.test.ts":

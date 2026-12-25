@@ -5,7 +5,18 @@ import {
   stoppedBackgroundCommands,
   TURN_EMERGENCY_STOPPED_REASON,
 } from "@werft-ai/contracts";
-import { and, asc, desc, eq, isNotNull, lt, ne, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  gt,
+  isNotNull,
+  lt,
+  ne,
+  or,
+  sql,
+} from "drizzle-orm";
 import { followUpFact } from "../action/index.ts";
 import type { Database } from "../queries.ts";
 import { attempts, events, sessions, turns } from "../schema.ts";
@@ -20,6 +31,7 @@ import {
   WAKEUP_NOTICE,
 } from "./session-wakeups.ts";
 import type { SessionSourceParticipation } from "./source-participation.ts";
+import { startsOverFrom } from "./stopped-before-answer.ts";
 
 export const notBeforeInput = sql`coalesce(${turns.terminalReason}, '') NOT IN (${sql.join(
   BEFORE_INPUT_TURN_REASONS.map((reason) => sql`${reason}`),
@@ -29,6 +41,15 @@ export const notBeforeInput = sql`coalesce(${turns.terminalReason}, '') NOT IN (
 /** The line before a cut-off turn's input, in the turn after it. */
 export const CUT_OFF_INPUT_LINE =
   "The request before this one was cut off midway. It was:";
+
+/** The first line of a turn that starts a session over which stopped before
+ * its first answer. */
+export const START_OVER_LINE =
+  "An earlier attempt in this conversation was cut off before it answered, and you start over without its context. Read the conversation so far, such as the thread this message came from, before you answer. The earlier request is not run again: do what the new one asks.";
+
+/** After it, when what the earlier attempt did outside is not known. */
+export const OUTSIDE_UNKNOWN_LINE =
+  "Whether the earlier attempt already did something outside, such as a push, a pull request or a tool call that changes something, is not known. Before you do any of the same work, check whether it is already done.";
 
 /** The line between a cut-off turn's input and the turn's own. */
 export const NEW_REQUEST_LINE = "The new request:";
@@ -126,7 +147,16 @@ export async function deliveredTurnInput(
   const own =
     (await turnInputText(tx, input.turn, sources)) ??
     followUpFact(input.turn.message);
-  const { text, record, edited } = await cutOffInput(tx, input, sources);
+  const over = await startsOverFrom(
+    tx,
+    input.turn.sessionId,
+    input.turn.sequence,
+  );
+  const { text, record, edited } = await cutOffInput(
+    tx,
+    { ...input, leftBehind: over?.sequence ?? null },
+    sources,
+  );
   const stopped = await stoppedBackground(tx, input.turn);
   const lost = await lostWakeups(tx, input.turn);
   const message =
@@ -137,6 +167,8 @@ export async function deliveredTurnInput(
       : `${CUT_OFF_INPUT_LINE}\n\n${text}\n\n${NEW_REQUEST_LINE}\n\n${own}`;
   const moved = await onNewWorker(tx, input.turn, input.attemptId);
   const lines = [
+    ...(over === null ? [] : [START_OVER_LINE]),
+    ...(over?.outsideUnknown ? [OUTSIDE_UNKNOWN_LINE] : []),
     ...(moved ? [NEW_WORKER_LINE] : []),
     ...(lost.length === 0 ? [] : [lostWakeupLine(lost)]),
     ...(stopped === null ? [] : [stoppedBackgroundLine(stopped, moved)]),
@@ -316,6 +348,7 @@ async function cutOffInput(
     turn: DeliveredTurn;
     workspaceId: string | null;
     redelivery: boolean;
+    leftBehind: number | null;
   },
   sources: InputSources,
 ): Promise<{
@@ -358,10 +391,17 @@ async function cutOffInput(
   return firstCutOffInput(tx, input, sources, turn.sequence);
 }
 
-/** What a first delivery puts first, of the turns before `before`. */
+/**
+ * What a first delivery puts first, of the turns before `before`; of a
+ * session started over, those since, and else the turn it left behind.
+ */
 async function firstCutOffInput(
   tx: Database,
-  input: { turn: DeliveredTurn; workspaceId: string | null },
+  input: {
+    turn: DeliveredTurn;
+    workspaceId: string | null;
+    leftBehind: number | null;
+  },
   sources: InputSources,
   before: number,
 ): Promise<{
@@ -392,16 +432,25 @@ async function firstCutOffInput(
         // One cancelled before it ran (an emergency stop's) is passed over,
         // as is one whose input never reached the engine: what it was handed
         // first never went out either.
-        ne(turns.status, "cancelled"),
-        notBeforeInput,
+        input.leftBehind === null
+          ? and(ne(turns.status, "cancelled"), notBeforeInput)
+          : or(
+              eq(turns.sequence, input.leftBehind),
+              and(
+                gt(turns.sequence, input.leftBehind),
+                ne(turns.status, "cancelled"),
+                notBeforeInput,
+              ),
+            ),
       ),
     )
     .orderBy(desc(turns.sequence))
     .limit(1);
+  if (cut === undefined) return none;
+  const leftBehind = cut.sequence === input.leftBehind;
   if (
-    cut === undefined ||
-    cut.status !== "failed" ||
-    !isCutOffTurnReason(cut.terminalReason)
+    !leftBehind &&
+    (cut.status !== "failed" || !isCutOffTurnReason(cut.terminalReason))
   ) {
     return none;
   }
@@ -417,20 +466,22 @@ async function firstCutOffInput(
   // What reached outside would reach it again: only a person's [Continue]
   // runs that input, as it does a turn the platform does not run again. So
   // does one begun while a control-host of an older release could have let
-  // a call out unmarked.
+  // a call out unmarked. Not one left behind: a person wrote after it, and
+  // the turn says that what it did outside is not known.
   const [session] = await tx
     .select({ ownerId: sessions.ownerId })
     .from(sessions)
     .where(eq(sessions.id, turn.sessionId))
     .limit(1);
   if (
-    session === undefined ||
-    !(await cutTurnAfterRetrySince(tx, cut.id)) ||
-    (await cutTurnTrace(tx, {
-      ownerId: session.ownerId,
-      sessionId: turn.sessionId,
-      turnSequence: cut.sequence,
-    })) !== null
+    !leftBehind &&
+    (session === undefined ||
+      !(await cutTurnAfterRetrySince(tx, cut.id)) ||
+      (await cutTurnTrace(tx, {
+        ownerId: session.ownerId,
+        sessionId: turn.sessionId,
+        turnSequence: cut.sequence,
+      })) !== null)
   ) {
     return {
       text: null,
@@ -443,7 +494,9 @@ async function firstCutOffInput(
     input.workspaceId !== null &&
     (await routineTurnClosed(tx, input.workspaceId, cut))
   ) {
-    return firstCutOffInput(tx, input, sources, cut.sequence);
+    return leftBehind
+      ? none
+      : firstCutOffInput(tx, input, sources, cut.sequence);
   }
   const read = await readCutOff(tx, cut, input.workspaceId, sources);
   return {

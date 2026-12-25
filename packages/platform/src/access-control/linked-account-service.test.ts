@@ -32,6 +32,7 @@ function serviceWith(overrides: Partial<LinkedAccountStore> = {}) {
   const calls: unknown[] = [];
   const store: LinkedAccountStore = {
     installedSlackTeams: async () => ["T0TEAM"],
+    noticeSlackTeam: async () => null,
     link: async (input) => {
       calls.push(input);
       return { outcome: "linked", account: record, receiptId: LINK };

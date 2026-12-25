@@ -159,6 +159,18 @@ describe("sameWorkspaceMcpServers, which a turn boundary moves a session on", ()
     ).toBe(true);
   });
 
+  test("another server to sign in to again is another snapshot, another connection to it the same", () => {
+    const signedOut = (id: string, generation: number) => ({
+      ...start({}),
+      sign_in_again: [{ id, name: "mail", generation }],
+    });
+    const id = randomUUID();
+    expect(sameWorkspaceMcpServers(start({}), signedOut(id, 1))).toBe(false);
+    expect(sameWorkspaceMcpServers(signedOut(id, 1), signedOut(id, 2))).toBe(
+      true,
+    );
+  });
+
   test("a tool more or less, another URL or another server is another snapshot", () => {
     expect(
       sameWorkspaceMcpServers(start({}), start({ tools: ["mcp__wiki__read"] })),

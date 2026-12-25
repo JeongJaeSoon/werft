@@ -43,6 +43,7 @@ const UNCHECKED_HANDLERS: readonly string[] = [
   "getApiRoot",
   "getOpenApiDocument",
   "logout",
+  "markSessionEndingSeen",
   "markWaitSeen",
   "putAgentPullRequestSettings",
   "putGitHubPullRequestSettings",
@@ -233,6 +234,13 @@ describe("handler schemas and the OpenAPI declarations", () => {
         operationId: "bootstrap",
         kind: "body",
         why: "local setupTokenOnlySchema",
+      },
+      {
+        // The declared document, or any later version's, which it refuses by
+        // name; the document promises no such version.
+        operationId: "importInstallationSettings",
+        kind: "body",
+        why: "local settingsFileSchema",
       },
     ]);
   });

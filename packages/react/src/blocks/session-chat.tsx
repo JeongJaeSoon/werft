@@ -20,6 +20,7 @@ import {
   TURN_WORKSPACE_QUOTA_EXCEEDED_REASON,
   type TurnEventMessageKey,
   type TurnSummary,
+  type UnconfirmedWork,
   unrestoredPathsOf,
   type WakeupDropReason,
   wakeupNoticeOf,
@@ -58,6 +59,7 @@ import type {
   SessionEventFrame,
 } from "../sessions.ts";
 import { cutOffReasonWords } from "./session-steps.ts";
+import { UnconfirmedWorkLine } from "./session-stopped.tsx";
 import type { SessionReminder, SessionWatching } from "./session-watching.ts";
 import { SlackSource } from "./slack-message-link.tsx";
 import { useBlockText } from "./text.ts";
@@ -172,6 +174,8 @@ export type ChatItem =
       readonly at: string;
       readonly text: string;
       readonly noApprover?: true;
+      /** Its reader does what it asks on their own accounts' page. */
+      readonly signIn?: true;
     }
   | ({
       /** A reminder that went to the thread (`SessionWatching.reminders`). */
@@ -431,6 +435,7 @@ export function chatItems(
               "key" in part &&
               (part.key === "session.event.agentReleaseChanged" ||
                 part.key === "session.event.agentReleaseChangedModel" ||
+                part.key === "session.event.mcpToolsChanged" ||
                 part.key === "session.event.drainHeld" ||
                 part.key === "session.event.commandsStopped" ||
                 part.key === "session.event.commandResult.command_failed" ||
@@ -474,6 +479,18 @@ export function chatItems(
           });
         }
       }
+      continue;
+    }
+    if (
+      payload.event === "status" &&
+      payload.data.stopped_before_answer === true
+    ) {
+      items.push({
+        kind: "notice",
+        id: frame.id,
+        at: frame.occurredAt,
+        text: formatMessage({ key: "session.event.startedOver" }),
+      });
       continue;
     }
     if (
@@ -646,8 +663,10 @@ export interface SessionChatProps {
   readonly lostTurnAction?: (turnId: string) => ReactNode;
   /** Drawn after the notice of a request no one may answer: where to fix it. */
   readonly noApproverAction?: () => ReactNode;
-  /** When a finished session ended: its last line says so. */
+  /** When a closed session ended: its last line says so. */
   readonly finishedAt?: string | undefined;
+  /** Under that line: what it was doing outside, its result not known. */
+  readonly unconfirmed?: readonly UnconfirmedWork[] | undefined;
   /** Under that line: why it ended, and what is left of it. */
   readonly finishedNote?: ReactNode;
   /** What the session watches: its reminders, and what its turns went on from. */
@@ -990,6 +1009,7 @@ export function SessionChat({
   lostTurnAction,
   noApproverAction,
   finishedAt,
+  unconfirmed = [],
   finishedNote,
   watching,
   routine,
@@ -1270,11 +1290,17 @@ export function SessionChat({
             <Text
               variant="meta"
               data-slot="session-finished"
-              className="text-center"
+              className="flex items-center gap-3 text-center before:flex-1 before:border-t after:flex-1 after:border-t"
             >
-              {t("session.chat.finished")} · {when(finishedAt)}
+              {/* One flex item, so the gap stays off its own spaces. */}
+              <span>
+                {t("session.chat.finished")} · {when(finishedAt)}
+              </span>
             </Text>
             {finishedNote}
+            {unconfirmed.map((work) => (
+              <UnconfirmedWorkLine key={JSON.stringify(work)} work={work} />
+            ))}
           </li>
         ) : null}
         {later.map((item) =>

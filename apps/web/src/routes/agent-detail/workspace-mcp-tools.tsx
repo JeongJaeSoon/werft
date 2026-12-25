@@ -68,6 +68,11 @@ export function AgentWorkspaceMcpTools({
                         : "workspaceMcp.toolRules.hint.write",
                     )}`}
                   </Badge>
+                  {tool.agent_account_only ? (
+                    <Badge variant="gray">
+                      {t("workspaceMcp.toolRules.agentAccountOnly")}
+                    </Badge>
+                  ) : null}
                 </div>
               </RowLines>
               {tool.workspace_allowed ? (

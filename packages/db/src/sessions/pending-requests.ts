@@ -76,10 +76,7 @@ import {
 } from "./answer-refusal.ts";
 import { sessionCleanedUp } from "./cleanup-hidden.ts";
 import { contextCoverage, contextGap } from "./context-gap.ts";
-import {
-  type ControlStageMeasure,
-  earliestUnknownTurn,
-} from "./control-locks.ts";
+import { earliestUnknownTurn } from "./control-locks.ts";
 import {
   type ContinuationSources,
   closeParkedGroup,
@@ -221,7 +218,6 @@ export async function recordLostInputWait(
   input: {
     sessionId: string;
     closed: ClosedRequest[];
-    measure?: ControlStageMeasure;
     now: Date;
   },
 ) {
@@ -232,7 +228,6 @@ export async function recordLostInputWait(
     stage: "lost",
     requestIds: lost.map((request) => request.requestId),
     turnRowId: turnRowIds.size === 1 ? ([...turnRowIds][0] ?? null) : null,
-    ...(input.measure ? { measure: input.measure } : {}),
     now: input.now,
   });
 }

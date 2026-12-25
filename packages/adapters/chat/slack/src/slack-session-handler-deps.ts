@@ -71,6 +71,11 @@ export type SlackSessionHandlerDeps = BotTalkDeps & {
    */
   taskReplyWaitMs?: number | null;
   /**
+   * False when the thread of work that ended by itself keeps it
+   * (`slack_close_links` off): a mention there is told so, not held.
+   */
+  closeLinks?: boolean;
+  /**
    * Where a mention goes once the agent's rollout is on and the handling table
    * answers `m2`: a conversation turn, queued.
    */

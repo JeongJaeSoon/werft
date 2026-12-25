@@ -13,7 +13,10 @@ import {
   createSlackLinkAppService,
   SLACK_LINK_APP_WAIT_MS,
 } from "./slack-link-app-service.ts";
-import { LINK_APP_COPY } from "./slack-manifest.ts";
+import {
+  LINK_APP_COPY,
+  slackSystemInstallRedirectUrl,
+} from "./slack-manifest.ts";
 import {
   createFakeSlackConfigApi,
   createMemoryConfigTokenStore,
@@ -124,9 +127,12 @@ describe("a start with no link app", () => {
     });
     const [made] = [...slack.state.apps.values()];
     expect(made?.manifest).toMatchObject({
-      display_information: { name: `Acme${LINK_APP_COPY.nameSuffix}` },
+      display_information: { name: `${LINK_APP_COPY.namePrefix}Acme` },
       oauth_config: {
-        redirect_urls: [LINK_REDIRECT],
+        redirect_urls: [
+          LINK_REDIRECT,
+          slackSystemInstallRedirectUrl(LINK_REDIRECT),
+        ],
         scopes: { user: ["openid", "profile"] },
       },
     });

@@ -185,12 +185,14 @@ export function createLinkedAccountService(deps: {
       caller: Caller,
     ): Promise<ListLinkedAccountsResponse> {
       const userId = await permittedPerson(caller);
-      const rows = await store.list(
-        caller.ownerId,
-        userId,
-        LINKED_ACCOUNT_LIST_LIMIT,
-      );
-      return { items: rows.map(linkedAccountView) };
+      const [rows, noticeTeam] = await Promise.all([
+        store.list(caller.ownerId, userId, LINKED_ACCOUNT_LIST_LIMIT),
+        store.noticeSlackTeam(caller.ownerId),
+      ]);
+      return {
+        items: rows.map(linkedAccountView),
+        ...(noticeTeam === null ? {} : { notice_team: noticeTeam }),
+      };
     },
 
     async unlinkAccount(

@@ -876,6 +876,10 @@ describe("presentTurnEvent", () => {
       ]);
     }
     expect(
+      presentTurnEvent({ event: "system", data: { ...moved, only: "mcp" } })
+        .summary,
+    ).toEqual([{ key: "session.event.mcpToolsChanged" }]);
+    expect(
       presentTurnEvent({
         event: "system",
         data: {

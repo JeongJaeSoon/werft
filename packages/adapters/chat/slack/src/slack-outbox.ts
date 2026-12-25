@@ -217,8 +217,9 @@ export async function drainSlackOutbox(deps: {
   dmOpenWait?: SlackDmOpenWait;
   /**
    * Closes the links of closed sessions once their last report is in, so the
-   * thread's next mention opens a new link. Off when absent; the slack role
-   * turns it on as the console's `slack_close_links` says, each pass.
+   * thread's next mention opens a new link. Off (or absent), only those a
+   * person ended close; the slack role sets it as the console's
+   * `slack_close_links` says, each pass.
    */
   closeLinks?: boolean;
   now?: () => number;
@@ -672,10 +673,11 @@ export async function drainSlackOutbox(deps: {
   });
   // After the enqueues, so a link closes only past its last report's row;
   // the mark moves first past the rows just enqueued.
-  if (deps.closeLinks === true) {
-    await deps.outbox.advanceAnswered();
-    drain.linksClosed = await deps.outbox.closeFinishedLinks(deps.batchSize);
-  }
+  await deps.outbox.advanceAnswered();
+  drain.linksClosed = await deps.outbox.closeFinishedLinks(
+    deps.batchSize,
+    deps.closeLinks === true ? "all" : "ended_by_person",
+  );
   if (deps.botToken === null) return drain;
 
   const botTokenOf = deps.botToken;

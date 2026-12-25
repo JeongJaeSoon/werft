@@ -65,6 +65,8 @@ Platform action-level rules guide the classifier: workspace commits, pushing to 
 
 What stops a force push is the server, not the classifier. Whether it uses `--force`, `--force-with-lease` or a `+` refspec, a push that would drop commits of a remote branch is not sent to GitHub, whichever branch it is, and is refused with the reason without asking a person ([`git push` inside a session](/integrations/github#git-push)).
 
+The server also stops a push that holds a secret. In every mode it checks all new commits right before they are sent, and sends nothing when something looks like a secret, when a file has a name agents may not read, or when the check does not finish. A person's approval does not let it by. A person writes exceptions on the default branch ([secret check](/integrations/github#secret-check)).
+
 ### Workspace rule groups [#workspace-rule-groups]
 
 The workspace policy divides non-auto-allowed calls into 19 groups and sets each group's destination per mode. Priority order is **refused → asks a person → allowed**.
@@ -261,6 +263,8 @@ Workspace MCP servers, built-in `werft` and `github` servers, and skills load on
 
 Blocked tools fail from the next call even in running sessions; allowed tools apply to sessions already started from their next turn. Read allowance trusts the server's reported `readOnlyHint`, so block tools individually or turn off untrusted servers. If any tool has a non-boolean `readOnlyHint`, `destructiveHint`, `idempotentHint`, or `openWorldHint`, sessions cannot read that server's tool list and use none of its tools; **Tool access** (after **Read tools again** if needed) names the offending tool.
 
+A save of **Tool access**, the [sign-in methods](#workspace-mcp-accepted-auth-kinds) or the [connection levels](#workspace-mcp-connection-layers) never overwrites what someone else saved. If another person saved the same settings after you opened the screen, nothing changes: the screen says so and reads the saved values again. A block for one agent changes only the tool you clicked. Over the API, send the values you last read in the fields that start with `expected_`; if they have changed since, the request is refused with `412` (`VERSION_MISMATCH`). For a tool the server no longer lists, a block stays through a save and an allow is removed by it. The screen names those tools above the save button before you save, and the save's receipt names them afterwards. While the server is disconnected, or if its tool list could not be read to the end, allows are not removed either.
+
 ### Session loading limit (2 MiB · 20 seconds)
 
 Servers and tools have no fixed count cap, but a session loads up to **2 MiB** total for enabled server names, URLs, and tool names (about 10,000 tools at 128 bytes each). When exceeded, whole servers are loaded in priority order and overflow servers are dropped whole (never partial tools), with names and reasons shown once before the first input:
@@ -280,7 +284,7 @@ Claude engine tool search stays enabled by default so only needed tool definitio
 <a id="신원-경계와-외부-slack-차단" />
 ### Identity boundary and external Slack blocking
 
-Workspace MCP servers run with the **shared connection's credentials**, not the session starter's personal account, including in private Slack channels. Where the [agent's account](#workspace-mcp-agent-account) is used, they run with that agent's credentials instead. For the workspace's connection, connect only accounts whose data every workspace member may see. In the places below, sessions see an empty tool list and calls fail with a `call_mcp` receipt (`CREDENTIAL_UNBOUND`).
+Depending on the place, a workspace MCP server is called with the workspace's connection, [the agent's account](#workspace-mcp-agent-account) or [your own account](#workspace-mcp-personal-account). Private Slack channels use the workspace's connection too, so for it connect only accounts whose data every workspace member may see. In the places below, sessions see an empty tool list and calls fail with a `call_mcp` receipt (`CREDENTIAL_UNBOUND`).
 
 | Place | Reason (`reason`) |
 | --- | --- |
@@ -310,12 +314,13 @@ A run of a look-around routine (`kind: "look_around"`) only reads. The exception
 
 Apart from the workspace's connection, each agent can have an account of its own on a server. A workspace admin or one of the agent's admins connects it on the server's row in the agent's **Connections** tab, by putting in a token or by signing in with their own account, and disconnects it there. A sign-in puts that person's name on what the agent does, so prefer the token of an account made for the agent. The screen and the API show only how it is connected and the token's last four characters. When the person who connected it leaves the workspace, the connection is removed and another admin connects it again.
 
-The agent's account is used in the places below. Other places, and servers the agent has no account on, use the workspace's connection.
+Each place picks the account in the order below. When an account is not connected to the server, the next one is used.
 
 | Place | Account used |
 | --- | --- |
-| Slack channel with the agent's account turned on | The agent's account |
-| Slack DM, web session only you can see, web session only the managing team's side can see (while everyone who had a say is on the agent's side) | The agent's account |
+| Slack DM, web session only you can see | [Your own account](#workspace-mcp-personal-account), the agent's account (while everyone who had a say is on the agent's side), the workspace's connection |
+| Slack channel with the agent's account turned on | The agent's account, the workspace's connection |
+| Web session only the managing team's side can see (while everyone who had a say is on the agent's side) | The agent's account, the workspace's connection |
 | Channel without it turned on, web session the whole workspace can see | The workspace's connection |
 
 A Slack DM or a web session uses the agent's account only while everyone who had a say in the turn is on the agent's side now: its managing team, its admins or a workspace admin. Whoever asked and whoever answered both count, and a turn the agent went on with by itself or a routine started also counts the people of the session's turns before it. If even one of them cannot be confirmed, the workspace's connection is used. An API key counts as the person who made it, and a turn a routine started is the agent's own work. This is checked again at every call. A channel the session has left does not count in choosing the account.
@@ -324,14 +329,37 @@ A Slack DM or a web session uses the agent's account only while everyone who had
 - **All public channels**: turn it on under **Channels that use the agent's account** in the agent's **Connections** tab. It applies to public channels nobody set separately, including ones joined later. You can turn it off for single channels.
 - **Channels it can't be turned on in**: a channel shared with another organization, a channel with a guest or someone from another organization in it, and a channel where Slack could not say either. Turning on all public channels does not use it there.
 - **When a guest or someone from another organization joins**, the agent's account pauses in that channel and calls use the workspace's connection from the next one. The channel gets one line, and the agent's admins who linked a Slack account get a DM. When the last of them leaves the admins get one more DM, but it does not turn on by itself: an admin has to press **Turn back on**. When a member already in the channel is changed to a guest in Slack, it can take up to 60 minutes to count.
+- **When the Slack app is removed and installed again**, the switch of every channel starts off. Turn it on again in the channels that should use it.
 
-A switch takes effect from the next call. Each `call_mcp` receipt records whose connection was used and how it signs in, in `connection_owner` (`workspace` or `agent`) and `connection_auth_kind`. A server's tool list is always read with the workspace's connection. Tools only the workspace's account has are listed too, but the service may refuse them when called with the agent's account. Also, a server the workspace has never been connected to shows no tools even with an agent account; ask a workspace admin to connect the workspace first. A server set not to take the workspace's connection shows no tools either.
+A switch takes effect from the next call. Each `call_mcp` receipt records whose connection was used and how it signs in, in `connection_owner` (`workspace`, `agent` or `user`) and `connection_auth_kind`.
+
+Each account has its own list of a server's tools. It is read with that account on connecting, and again when someone presses **Read tools again**. A session is given the list of the account it will use, so a server with no workspace connection still shows its tools when the agent's or your own account is connected. When the account changes, the list changes from the next turn. Whether a tool only reads is also taken from that list's `readOnlyHint`. While it is not yet known whether a channel has a guest in it, the list of the agent's account is not given.
+
+Per-tool allow and block goes by the tool's name, whichever account calls it. A tool only an agent's account has is marked **Agent accounts only**, and only workspace admins and that agent's admins see it.
+
+### Your own account [#workspace-mcp-personal-account]
+
+In your Slack DMs and in web sessions only you can see, an agent can use MCP servers with your own account. Under **My account › Linked accounts › MCP servers**, sign in or put in a token to connect it, and disconnect it there. The list has the servers used by agents you can use. A server you connected stays in the list with the reason when you cannot use it now, and then you can only disconnect it. Admins can neither see nor change the sign-in you store, and the names of tools only your account has never show on anyone else's screen. The server's default for unset tools applies to those.
+
+Your account is used only for a call that meets all of these. When one of them does not hold or cannot be confirmed, the next account in the table above is used.
+
+- You started the session and only you see it now. When work started in a DM carries on in a channel thread, that channel's account is used from the next call.
+- You are the only person who has spoken to the agent in the current run. Once someone else has a say, your account is not used until that run ends, and is used again when you ask in a new run. For a turn the agent went on with by itself, whoever spoke in the turns before it counts too.
+- The permission mode is `auto` or `default`.
+- It is not a turn an API key or a routine started, work another agent handed over, or a preview session.
+- You are an active member.
+
+Once you press Allow for this session, that tool no longer asks in this session, and the same goes for calls made with your account. For when that allowance ends, see [Waiting for approval and resuming](/sessions/waiting-and-resume). In a run that still holds an allowance given before you connected your account to a server, your account is not used on that server.
+
+When another account was used because you need to sign in to yours again, one line says so: under the answer in Slack, and in the session's activity on the web. When there is no other account to use, the session goes without that server's tools, and a line in the same place asks you to sign in again, with a link to your account page. That line appears once in a session, and the agent can tell you why if you ask. Once you sign in again, the tools are back from the next turn. For a server you never connected, the line appears only when a tool that writes was called with the agent's account. Once you disconnect, the next call uses the next account in the table above, and is refused when there is none. Once an admin turns the server off, calls are refused from the next one. The list of tools changes from the next turn.
+
+When the primary owner reads such a session through [Audit view](/run-server/self-hosting/users-and-keys#audit-view), what your account brought back is not shown. From the turn that used your account on, what files held and commands printed is not shown either, since it may hold what your account brought back; the results of unrelated commands are hidden along with it. What the agent copied into its answer or into the input of a later tool call is shown, and so is what it wrote somewhere outside, such as a PR body or a web page, and then read back.
 
 ### Sign-in methods [#workspace-mcp-accepted-auth-kinds]
 
 Each server has the **sign-in methods** it takes: a static token, an OAuth sign-in, or both. A workspace admin chooses them when registering the server (the register dialog's box for also taking the other method) and changes them under **How it connects** on the server's page. Putting in a token or starting a sign-in with a method the server does not take is refused with `400` (`not_bearer`, `not_oauth`).
 
-The method belongs to **each connection**, not to the server. A connection signs in with one method, and connecting it again with the other deletes the earlier credential. All three connections (the workspace's, an agent's and a person's own) sign in with one of the methods the server takes. **Only that person connects, changes and disconnects their own connection.** When it is a token, an admin can neither read nor put in its value; deleting the server or taking the token method out of what it takes only removes it. A call goes out with the one credential read for that connection's method, and when the server refuses it with `401` or `403`, it is not sent again with another method or another connection. The console currently connects the workspace's and an agent's connection. No call uses a person's own connection yet.
+The method belongs to **each connection**, not to the server. A connection signs in with one method, and connecting it again with the other deletes the earlier credential. All three connections (the workspace's, an agent's and a person's own) sign in with one of the methods the server takes. **Only that person connects, changes and disconnects their own connection.** When it is a token, an admin can neither read nor put in its value; deleting the server or taking the token method out of what it takes only removes it. A call goes out with the one credential read for that connection's method, and when the server refuses it with `401` or `403`, it is not sent again with another method or another connection.
 
 Taking a method out disconnects every connection made with it, whoever's it is. When some would be disconnected, the request is first refused with `400` (`details.reason_code` is `connections_would_disconnect`, `details.connections` the number) and saves only when sent again with `acknowledge_disconnects: true`. The screen shows the number and asks you to press **Disconnect and save** once more. Each change leaves a `set_workspace_mcp_accepted_auth_kinds` receipt.
 
@@ -341,7 +369,7 @@ Each server has its **connection levels**: whose connections it may have. They a
 
 Turning a level off disconnects the connections at that level and deletes their stored secrets. Connections at the other levels stay. When some would be disconnected, the number is confirmed first, as with sign-in methods (`acknowledge_disconnects: true`). Each change leaves a `set_workspace_mcp_connection_layers` receipt.
 
-Putting in a token or starting a sign-in at a level that is off is refused with `400` (`layer_off`). Registering through the API with `workspace` left out of `connection_layers` needs no token. Tool lists are read only with the workspace's connection, so no tools are read from a server with the workspace level off.
+Putting in a token or starting a sign-in at a level that is off is refused with `400` (`layer_off`). Registering through the API with `workspace` left out of `connection_layers` needs no token. A server with the workspace level off shows its tools only where the agent's or your own account is used.
 
 ### Personal account MCP review switch
 
@@ -361,7 +389,7 @@ Every tool of this server only reads, except `wait_for` and `propose_task`. `wai
 
 Choose one of two actions depending on whether an active turn must stop immediately:
 
-1. **Block new inputs, pending approvals, and automatic continuations**: An agent administrator or a workspace admin adds the tool to the caller limit. The screen for reading and changing caller limits is not ready yet; until then, as an exception, call `GET /v1/agents/{id}/caller-limits` and `PUT /v1/agents/{id}/caller-limits` from a sign-in session. Covered callers get `403 FORBIDDEN` (`reason_code: caller_limited`) on new sessions and inputs, and existing "Allow for session" or parked-turn approvals are refused without re-prompting. Platform follow-up turns (parked-turn continuations, post-push-approval turns, recovery `start_fresh` replays) are not created: parked requests close as `cancelled`, receipts end `failed` with `FORBIDDEN` and are audited, and timer-paused sessions stay paused until manually resumed or closed. Widening a limit applies to new sessions at once and to sessions already started from their next turn.
+1. **Block new inputs, pending approvals, and automatic continuations**: An agent administrator or a workspace admin adds the tool to the caller limit. The screen for reading and changing caller limits is not ready yet; until then, as an exception, call `GET /v1/agents/{id}/caller-limits` and `PUT /v1/agents/{id}/caller-limits` from a sign-in session. Covered callers get `403 FORBIDDEN` (`reason_code: caller_limited`) on new sessions and inputs, and existing "Allow for session" or parked-turn approvals are refused without re-prompting. Platform follow-up turns (parked-turn continuations, post-push-approval turns) are not created: parked requests close as `cancelled`, receipts end `failed` with `FORBIDDEN` and are audited, and timer-paused sessions stay paused until manually resumed or closed. Widening a limit applies to new sessions at once and to sessions already started from their next turn.
 2. **Stop unasked calls in a running turn immediately**: Caller limits do not stop calls already allowed in an in-flight turn (sessions keep their start-time limit). Close the session with **End session** (`POST /v1/sessions/{id}/terminate`).
 
 ## Next steps

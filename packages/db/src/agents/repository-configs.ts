@@ -14,6 +14,16 @@ import { agentGitHubSettingsOf } from "../github/index.ts";
 import type { Database } from "../queries.ts";
 import { catalogRepositories, repositoryConfigs } from "../schema.ts";
 
+/** What was read of a repository, gone with its registration. */
+export async function deleteRepositoryConfigs(
+  tx: Database,
+  repositoryId: string,
+): Promise<void> {
+  await tx
+    .delete(repositoryConfigs)
+    .where(eq(repositoryConfigs.repositoryId, repositoryId));
+}
+
 /** Use the same scope as the GitHub tab, without asking GitHub about installations. */
 export async function agentRepositoryConfigs(
   db: Database,

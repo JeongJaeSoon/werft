@@ -24,7 +24,10 @@ import { goPrivateModules } from "./repository-routes.ts";
 import { sessionEnvironments } from "./session-environment.ts";
 import type { Stop, WorkerHostOptions } from "./worker-host-types.ts";
 import { AttachLimitError } from "./workspace.ts";
-import { firstInputLine, leftOutInputLine } from "./workspace-mcp-left-out.ts";
+import {
+  absentServersInputLine,
+  firstInputLine,
+} from "./workspace-mcp-left-out.ts";
 import { reportReuseDeclined } from "./workspace-reuse.ts";
 
 /** What the startup steps read of the host, and the host's waits they run under. */
@@ -537,7 +540,7 @@ export class WorkerStartup {
       throw new Error(unsupportedFeaturesReason(claim.runtime, unmet));
     }
     this.reportStartup();
-    this.unrestoredLine = leftOutInputLine(claim.runtime_config);
+    this.unrestoredLine = absentServersInputLine(claim.runtime_config);
     // Set for a workspace brought back alone too, which has no `restore`.
     const replaced = plan.replacedBase;
     if (claim.restore === null && replaced === undefined) return true;

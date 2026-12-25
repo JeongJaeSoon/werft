@@ -28,6 +28,7 @@ import {
 } from "../schema.ts";
 import { earliestUnknownTurn } from "./control-locks.ts";
 import { wakeDormant } from "./dormant.ts";
+import { RESUME } from "./drain.ts";
 import { attemptHolds, leaseHeld } from "./fence.ts";
 import { type ContinuationSources, closeParkedGroup } from "./parked-group.ts";
 import { openPauseReceipt } from "./pause-control.ts";
@@ -44,8 +45,6 @@ import { pinRefusesLive } from "./session-spec-pin.ts";
 import { dropTimedParks } from "./timed-park.ts";
 import { HEAVY_TOKEN_USE, tokenPauseHeld } from "./token-pause.ts";
 import { callerLimitedRefusal } from "./turn-caller-limit.ts";
-
-export const RESUME = "resume";
 
 type SessionRow = typeof sessions.$inferSelect;
 /**
@@ -435,7 +434,7 @@ export async function moveToResuming(
  * with its lease running. Only such an attempt can carry on as if the
  * pause had never been asked for.
  */
-async function liveDrainer(tx: Database, session: SessionRow) {
+export async function liveDrainer(tx: Database, session: SessionRow) {
   if (session.executionId === null) return undefined;
   const [row] = await tx
     .select({

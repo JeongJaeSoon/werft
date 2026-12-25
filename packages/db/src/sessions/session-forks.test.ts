@@ -766,6 +766,12 @@ describe("opening a fork's session", () => {
       toolDefault: "allow_all",
       tools: [{ name: "read", description: null }],
     });
+    await db.insert(schema.workspaceMcpConnections).values({
+      serverId: wikiId,
+      subject: "workspace",
+      state: "active",
+      connectedAt: new Date(),
+    });
     const accept = createPostgresSessionUnitOfWork(db);
     const first = await accept.acceptInputAtomic({
       ...start,

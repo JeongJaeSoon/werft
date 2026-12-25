@@ -1895,6 +1895,12 @@ describe("tool rules", () => {
     },
   };
 
+  /** What a client reads of a server no admin set rules for. */
+  const asRegistered = {
+    expected_tool_default: "read_only" as const,
+    expected_tool_choices: {},
+  };
+
   test("a new server lets its read tools only; an admin's word wins and is saved with a receipt", async () => {
     const context = setup(listing);
     const { server } = await connected(context);
@@ -1908,6 +1914,7 @@ describe("tool rules", () => {
     const saved = await context.service.putTools(admin, server.id, {
       tool_default: "read_only",
       tool_choices: { close_issue: "allow", search_issues: "block" },
+      ...asRegistered,
     });
     expect(saved.receipt_id).toEqual(expect.any(String));
     expect(
@@ -1919,6 +1926,8 @@ describe("tool rules", () => {
     const again = await context.service.putTools(admin, server.id, {
       tool_default: "read_only",
       tool_choices: { close_issue: "allow", search_issues: "block" },
+      expected_tool_default: "read_only",
+      expected_tool_choices: { close_issue: "allow", search_issues: "block" },
     });
     expect(again.receipt_id).toBe(null);
   });
@@ -1929,6 +1938,7 @@ describe("tool rules", () => {
     const saved = await context.service.putTools(admin, server.id, {
       tool_default: "allow_all",
       tool_choices: {},
+      ...asRegistered,
     });
     expect(saved.server.tool_default).toBe("allow_all");
     expect(saved.server.tools.map((tool) => tool.allowed)).toEqual([
@@ -1945,6 +1955,7 @@ describe("tool rules", () => {
         context.service.putTools(admin, server.id, {
           tool_default: "read_only",
           tool_choices: { not_listed: "allow" },
+          ...asRegistered,
         }),
       ),
     ).toEqual({ code: "BAD_REQUEST", reason: "tool_unknown" });
@@ -1953,6 +1964,7 @@ describe("tool rules", () => {
         context.service.putTools(member, server.id, {
           tool_default: "allow_all",
           tool_choices: {},
+          ...asRegistered,
         }),
       ),
     ).toMatchObject({ code: "FORBIDDEN" });
@@ -1961,6 +1973,7 @@ describe("tool rules", () => {
         context.service.putTools(ownerKey, server.id, {
           tool_default: "allow_all",
           tool_choices: {},
+          ...asRegistered,
         }),
       ),
     ).toMatchObject({ code: "FORBIDDEN" });

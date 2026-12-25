@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Link as RouterLink } from "@tanstack/react-router";
 import { ApiError, unwrap } from "@werft-ai/client";
 import type {
   AuthMeResponse,
@@ -8,7 +9,13 @@ import type {
 import { meQuery, scopedKey } from "@werft-ai/core";
 import { useWerft } from "@werft-ai/react";
 import { Alert, Button, Link, Text } from "@werft-ai/ui";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import {
+  type ReactNode,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { useHasPermission, useMe } from "../auth/guard.tsx";
 import { docsSiteUrl } from "../docs-site.ts";
 import { errorKey, useI18n } from "../i18n/i18n.tsx";
@@ -75,17 +82,18 @@ export function DiskQuotaNotice() {
   );
 }
 
-const OWNER_NOTICE_CLOSED = "werft.primaryOwnerNoticeClosed";
-
 /**
- * Tells a person they were made primary owner, while the server dates it.
- * Closing is kept in this browser for that date: a later handover shows again.
+ * What closes a notice about the person, dated by the server, or undefined
+ * while there is none to show. Closing is kept in this browser for that date:
+ * the same thing happening later shows again.
  */
-function usePrimaryOwnerNotice(): (() => void) | undefined {
-  const since = useMe()?.user?.primary_owner_since;
+function useDatedNotice(
+  storedAs: string,
+  since: string | undefined,
+): (() => void) | undefined {
   const [closed, setClosed] = useState(() => {
     try {
-      return globalThis.localStorage?.getItem(OWNER_NOTICE_CLOSED);
+      return globalThis.localStorage?.getItem(storedAs);
     } catch {
       return null;
     }
@@ -94,11 +102,47 @@ function usePrimaryOwnerNotice(): (() => void) | undefined {
   return () => {
     setClosed(since);
     try {
-      globalThis.localStorage?.setItem(OWNER_NOTICE_CLOSED, since);
+      globalThis.localStorage?.setItem(storedAs, since);
     } catch {
       // Storage off: closed for this page only.
     }
   };
+}
+
+/**
+ * The same, closed for this login alone. For what was done with the person's
+ * account: whoever used another login of theirs cannot close it here, so a
+ * notice of any such kind takes this one.
+ */
+function useLoginNotice(
+  storedAs: string,
+  at: string | undefined,
+): (() => void) | undefined {
+  const login = useMe()?.user?.login_session_id ?? "";
+  return useDatedNotice(storedAs, at && `${login} ${at}`);
+}
+
+/** A note to the person, with the button that closes it. */
+function PersonalNotice(props: {
+  slot: string;
+  close: () => void;
+  closeLabel: string;
+  children: ReactNode;
+}) {
+  return (
+    <Alert
+      variant="amber"
+      data-slot={props.slot}
+      className="items-center rounded-none border-x-0 border-t-0 md:px-[var(--werft-gutter)]"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+        <Text className="text-foreground wrap-anywhere">{props.children}</Text>
+        <Button type="button" variant="outline" size="sm" onClick={props.close}>
+          {props.closeLabel}
+        </Button>
+      </div>
+    </Alert>
+  );
 }
 
 /**
@@ -138,7 +182,7 @@ function useSlackAccountNotice() {
  * all of them.
  */
 export function InstallationNotices() {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const { client } = useWerft();
   const queryClient = useQueryClient();
   const manages = useHasPermission("workspace.manage");
@@ -177,10 +221,41 @@ export function InstallationNotices() {
   });
   const notices = read.data?.notices ?? [];
   const lost = manages && notices.length > 0;
-  const closeOwnerNotice = usePrimaryOwnerNotice();
+  const user = useMe()?.user;
+  const closeOwnerNotice = useDatedNotice(
+    "werft.primaryOwnerNoticeClosed",
+    user?.primary_owner_since,
+  );
+  const revokedKeys = user?.api_keys_revoked ?? [];
+  const closeKeysNotice = useDatedNotice(
+    "werft.keysRevokedNoticeClosed",
+    revokedKeys[0]?.revoked_at,
+  );
+  const given = user?.primary_owner_given;
+  const closeGiven = useLoginNotice(
+    "werft.primaryOwnerGivenNoticeClosed",
+    given?.at,
+  );
+  const slackEnded = user?.slack_notices_ended;
+  const closeSlackEnded = useLoginNotice(
+    "werft.slackNoticesEndedNoticeClosed",
+    slackEnded?.at,
+  );
+  const when = (at: string) =>
+    new Intl.DateTimeFormat(locale, {
+      month: "long",
+      day: "numeric",
+      hour: "numeric",
+      minute: "2-digit",
+    }).format(new Date(at));
   const slackAccount = useSlackAccountNotice();
   const shown =
-    lost || closeOwnerNotice !== undefined || slackAccount !== undefined;
+    lost ||
+    closeGiven !== undefined ||
+    closeSlackEnded !== undefined ||
+    closeOwnerNotice !== undefined ||
+    closeKeysNotice !== undefined ||
+    slackAccount !== undefined;
 
   // The session chat sizes itself to the screen; it has to know how much of
   // that this takes, which changes as the text wraps.
@@ -207,6 +282,39 @@ export function InstallationNotices() {
   const count = notices.reduce((sum, notice) => sum + notice.sessions, 0);
   return (
     <div ref={box} data-slot="installation-notice">
+      {given && closeGiven ? (
+        <PersonalNotice
+          slot="primary-owner-given"
+          close={closeGiven}
+          closeLabel={t("shell.ownerGiven.close")}
+        >
+          {t(
+            given.password
+              ? "shell.ownerGiven.password"
+              : "shell.ownerGiven.sso",
+            { when: when(given.at), name: given.to_name },
+          )}
+        </PersonalNotice>
+      ) : null}
+      {slackEnded && closeSlackEnded ? (
+        <PersonalNotice
+          slot="slack-notices-ended"
+          close={closeSlackEnded}
+          closeLabel={t("shell.slackEnded.close")}
+        >
+          {slackEnded.by_name === null
+            ? t("shell.slackEnded.slack", { when: when(slackEnded.at) })
+            : t("shell.slackEnded.person", {
+                when: when(slackEnded.at),
+                name: slackEnded.by_name,
+              })}{" "}
+          <Link asChild underline="always">
+            <RouterLink to="/settings/workspace/integrations/slack">
+              {t("shell.slackEnded.open")}
+            </RouterLink>
+          </Link>
+        </PersonalNotice>
+      ) : null}
       {slackAccount ? (
         <Alert
           variant="amber"
@@ -217,6 +325,37 @@ export function InstallationNotices() {
               ? t("shell.slackAccount.unreadable")
               : t("shell.slackAccount.unconfirmed")}
           </Text>
+        </Alert>
+      ) : null}
+      {closeKeysNotice ? (
+        <Alert
+          variant="amber"
+          className="items-center rounded-none border-x-0 border-t-0 md:px-[var(--werft-gutter)]"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+            <Text className="text-foreground wrap-anywhere">
+              {revokedKeys.length === 1
+                ? t("shell.keysRevoked.one", {
+                    name: revokedKeys[0]?.name ?? t("apiKeys.unnamed"),
+                  })
+                : t("shell.keysRevoked.many", {
+                    count: revokedKeys.length,
+                  })}{" "}
+              <Link asChild underline="always">
+                <RouterLink to="/account" hash="api-keys">
+                  {t("shell.keysRevoked.open")}
+                </RouterLink>
+              </Link>
+            </Text>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={closeKeysNotice}
+            >
+              {t("shell.keysRevoked.close")}
+            </Button>
+          </div>
         </Alert>
       ) : null}
       {closeOwnerNotice ? (

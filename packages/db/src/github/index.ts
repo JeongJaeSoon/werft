@@ -24,3 +24,12 @@ export {
   sessionLendsGitHub,
   sessionPushLendRefusal,
 } from "./session-identity.ts";
+export {
+  holdRepositoryPrivate,
+  insertRepositoryRow,
+  removeRepositoryRow,
+  repositoryAuditOf,
+  repositoryEntryOf,
+  repositoryRowsIn,
+  unjudgedRepositories,
+} from "./setting-section.ts";

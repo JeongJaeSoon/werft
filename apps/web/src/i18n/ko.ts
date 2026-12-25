@@ -49,6 +49,7 @@ import { modelsKo } from "./models.ts";
 import { networkAccessKo } from "./network-access.ts";
 import { outputsKo } from "./outputs.ts";
 import { permissionsKo } from "./permissions.ts";
+import { personalMcpKo } from "./personal-mcp.ts";
 import { preferencesKo } from "./preferences.ts";
 import { rosterKo } from "./roster.ts";
 import { runtimePackagesKo } from "./runtime-packages.ts";
@@ -56,6 +57,7 @@ import { sessionCleanupsKo } from "./session-cleanups.ts";
 import { sessionListKo } from "./session-list.ts";
 import { sessionTaskKo } from "./session-task.ts";
 import { settingsKo } from "./settings.ts";
+import { settingsTransferKo } from "./settings-transfer.ts";
 import { shellKo } from "./shell.ts";
 import { skillLibraryKo } from "./skill-library.ts";
 import { skillRepositoriesKo } from "./skill-repositories.ts";
@@ -71,6 +73,7 @@ import { watchedWaitsKo } from "./watched-waits.ts";
 import { workspaceKo } from "./workspace.ts";
 import { workspaceGeneralKo } from "./workspace-general.ts";
 import { workspaceMcpKo } from "./workspace-mcp.ts";
+import { workspaceSlackSystemKo } from "./workspace-slack-system.ts";
 
 /**
  * The message catalog's source of truth, spread together from one file per
@@ -500,6 +503,7 @@ export const ko = {
   ...agentReleasesKo,
   ...agentDockerKo,
   ...agentPackagesKo,
+  ...settingsTransferKo,
   ...agentOverviewKo,
   ...agentAdminsKo,
   ...agentBudgetKo,
@@ -512,6 +516,7 @@ export const ko = {
   ...sessionListKo,
   ...flowKo,
   ...linkedKo,
+  ...personalMcpKo,
   ...loginSessionsKo,
   ...dmKo,
   ...rosterKo,
@@ -531,6 +536,7 @@ export const ko = {
   ...workspaceKo,
   ...workspaceGeneralKo,
   ...workspaceMcpKo,
+  ...workspaceSlackSystemKo,
   ...networkAccessKo,
   ...skillLibraryKo,
   ...skillRepositoriesKo,

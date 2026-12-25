@@ -115,6 +115,26 @@ describe("연동 계정", () => {
     }
   });
 
+  test.each([
+    ["앱이 설치된 Slack의 계정에는 보안 알림이 온다고 적는다", "T0MOCK", true],
+    ["앱이 설치되지 않았으면 적지 않는다", undefined, false],
+    ["앱이 다른 Slack에 설치되어 있으면 적지 않는다", "T0OTHER", false],
+  ])("%s", async (_, team, said) => {
+    renderAt("/account", {
+      ...meOk,
+      "GET /v1/linked-accounts": () =>
+        json(200, { items: [slack], ...(team && { notice_team: team }) }),
+    });
+    await waitFor(() =>
+      expect(within(slackRow()).getByText(/U0MOCK/)).toBeTruthy(),
+    );
+    expect(
+      within(slackRow()).queryByText(
+        "보안 알림을 이 계정의 DM으로도 받습니다. 끌 수 없습니다.",
+      ) !== null,
+    ).toBe(said);
+  });
+
   test("연결이 없으면 연결 버튼이 Slack 동의 화면으로 보낸다", async () => {
     const { api, left } = renderAt("/account", {
       ...meOk,

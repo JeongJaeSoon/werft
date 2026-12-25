@@ -17,11 +17,11 @@ import {
   TURN_WORKSPACE_QUOTA_EXCEEDED_REASON,
 } from "@werft-ai/contracts";
 import { type SQL, sql } from "drizzle-orm";
-import { START_FRESH_RERUN_REASON } from "./recovery-control.ts";
 import {
   INCOMPATIBLE_CHECKPOINT_REASON,
   RUNTIME_RETIRED_REASON,
 } from "./restore-failures.ts";
+import { START_FRESH_REASON } from "./status-sets.ts";
 import { OWN_INPUT_STOPPED_REASON } from "./stop-control.ts";
 
 /**
@@ -60,7 +60,7 @@ const TURN_REASON_CODES: readonly string[] = [
   TURN_RAN_LONG_REASON,
   TURN_WORKER_DRAINED_REASON,
   EGRESS_TURN_STOPPED_REASON,
-  START_FRESH_RERUN_REASON,
+  START_FRESH_REASON,
   "closed",
   "terminated",
   "stop_requested",
@@ -288,6 +288,7 @@ export const TURN_SKELETON = {
   sent_by_person: "keep",
   from_person_message: "keep",
   forward_allowed_at: "keep",
+  sign_in_again: NULLED,
 } as const satisfies Record<string, Left>;
 
 /**

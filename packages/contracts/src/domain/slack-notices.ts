@@ -97,11 +97,18 @@ const SLACK_NOTICE_MESSAGES_KO = {
   cutRoutineOfGuest: "게스트가 마지막으로 저장한 루틴의 작업이에요",
   cutRoutineUnconfirmed:
     "구성원으로 확인되지 않은 사람이 마지막으로 저장한 루틴의 작업이에요",
-  startFresh: "작업이 중간에 끊겼어요. 이 대화에는 아직 저장 지점이 없어요.",
-  startFreshWarning:
-    "이전 대화 문맥 없이 같은 요청을 처음부터 다시 해요. 끊기기 전에 한 일은 확인이 필요해요.",
-  startFreshContinue: "새 문맥으로 계속",
-  startFreshContinued: "새 문맥에서 같은 요청을 다시 하고 있어요",
+  // A session that stopped before it answered: the thread's next message
+  // starts it over, and its first answer opens with what became of the earlier
+  // attempt.
+  startFresh:
+    "답하기 전에 작업이 끊겼어요. 이 스레드에 이어서 말하면 새로 시작해요.",
+  startedFresh:
+    "앞의 시도는 답하기 전에 끊겼어요. 이 스레드를 읽고 새로 시작했어요.",
+  startedFreshOutsideUnknown: "바깥에 한 일이 있는지는 확인하지 못했어요.",
+  // Whoever presses the button an earlier release put on that notice.
+  startFreshPressed: "이 스레드에 이어서 말하면 새로 시작해요",
+  startFreshGoneOn: "이 작업은 이미 이어졌어요",
+  startFreshEnded: "이 작업은 이미 끝났어요",
   repositoryRequired:
     "이 에이전트가 쓸 수 있는 저장소가 없거나(저장소를 고르지 않았거나, 카탈로그에서 빠졌거나, 워크스페이스 상한이 허용하지 않아요) 에이전트의 GitHub 설정을 읽을 수 없어 시작하지 못했어요. 에이전트 관리자가 웹 콘솔에서 GitHub 설정을 확인하고, 저장소가 필요하면 골라 저장해야 해요",
   // The thread's connect card for a start a missing GitHub piece refused:
@@ -212,6 +219,9 @@ const SLACK_NOTICE_MESSAGES_KO = {
   // A mention in a task's thread while the task wraps up (closing): taken
   // up once it is done, said once per closing.
   taskClosingWait: "작업을 마무리하고 있어요. 끝나면 이 글에 이어서 답할게요.",
+  // A mention in the thread of work that ended by itself, where the
+  // installation keeps ended work's threads.
+  workEnded: "이 스레드의 작업은 끝났습니다. 새 스레드에서 불러 주세요",
   // A post in the thread of work that is stopped or paused (admission): no
   // turn is made of it. Said in the thread once a stop for an unmentioned
   // reply, and to whoever mentioned the agent alone when the mention does
@@ -301,6 +311,17 @@ const SLACK_NOTICE_MESSAGES_KO = {
   // A GitHub tool refused for the same people; never says who.
   githubRefused:
     "이 작업에 게스트이거나 확인되지 않은 사람이 참여해 GitHub 도구(PR, 이슈, 리뷰, CI, push, workflow)를 쓰지 않았어요. 워크스페이스 구성원이 이어서 요청하면 쓸 수 있어요",
+  // Where a person's own MCP account would have come first
+  // (ownAccountsUnusedText).
+  ownAccountSignInAgent:
+    "{servers}: 개인 계정에 다시 로그인해야 해서 에이전트 계정으로 했어요. 웹 콘솔의 내 계정에서 다시 로그인할 수 있어요",
+  ownAccountSignInWorkspace:
+    "{servers}: 개인 계정에 다시 로그인해야 해서 워크스페이스 계정으로 했어요. 웹 콘솔의 내 계정에서 다시 로그인할 수 있어요",
+  ownAccountNone: "{servers}: 에이전트 계정으로 했어요",
+  // With no other account; {account} is ownAccountPage, linked where it can be.
+  ownAccountSignIn:
+    "{servers}에 다시 로그인해야 해요. 웹 콘솔의 {account}에서 로그인하면 다음 메시지부터 쓸 수 있어요",
+  ownAccountPage: "내 계정",
   // Under a turn's answer, once: the addresses the egress refused in it
   // (egressDeniedText).
   egressDenied:
@@ -569,11 +590,14 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     cutRoutineUnconfirmed:
       "メンバーと確認できていない人が最後に保存したルーティンの作業です",
     startFresh:
-      "作業が途中で途切れました。この会話にはまだ保存地点がありません。",
-    startFreshWarning:
-      "前の会話の文脈なしで、同じ依頼を最初からやり直します。途切れる前に行ったことは確認が必要です。",
-    startFreshContinue: "新しい文脈で続ける",
-    startFreshContinued: "新しい文脈で同じ依頼をやり直しています",
+      "返答する前に作業が中断されました。このスレッドに続けて書くと、新しく始めます。",
+    startedFresh:
+      "前回は返答する前に中断されました。このスレッドを読んで、新しく始めました。",
+    startedFreshOutsideUnknown:
+      "それまでに外部で何か行ったかどうかは確認できませんでした。",
+    startFreshPressed: "このスレッドに続けて書くと、新しく始めます",
+    startFreshGoneOn: "この作業はすでに続きが始まっています",
+    startFreshEnded: "この作業はすでに終了しています",
     repositoryRequired:
       "このエージェントが使えるリポジトリがないか(リポジトリが選ばれていない、カタログから外れている、またはワークスペースの上限が許可していません)、エージェントのGitHub設定を読み取れないため、開始できませんでした。エージェントの管理者がWebコンソールでGitHub設定を確認し、リポジトリが必要なら選んで保存する必要があります",
     githubAppMissing:
@@ -652,6 +676,8 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "{people} メッセージをお届けできませんでした。もう一度送ってください。",
     taskClosingWait:
       "作業をまとめています。終わったら、この投稿に続けて返信します。",
+    workEnded:
+      "このスレッドの作業は終了しました。新しいスレッドで呼んでください",
     workStopped:
       "この作業は停止しています。続けるには、私をメンションするか、Webで再開してください。",
     workPaused:
@@ -709,6 +735,14 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "この作業にゲストまたは確認できない人が参加したため、エージェントが自分で続けた今回の作業では、接続されたツールを使いませんでした。メンバーが書き込むと続けられます",
     githubRefused:
       "この作業にゲストまたは確認できない人が参加したため、GitHub のツール (PR、イシュー、レビュー、CI、push、workflow) は使いませんでした。ワークスペースのメンバーが続けて依頼すれば使えます",
+    ownAccountSignInAgent:
+      "{servers}: 個人のアカウントに再ログインが必要なため、エージェントのアカウントで行いました。Webコンソールの「アカウント」から再ログインできます",
+    ownAccountSignInWorkspace:
+      "{servers}: 個人のアカウントに再ログインが必要なため、ワークスペースのアカウントで行いました。Webコンソールの「アカウント」から再ログインできます",
+    ownAccountNone: "{servers}: エージェントのアカウントで行いました",
+    ownAccountSignIn:
+      "{servers}に再ログインが必要です。Webコンソールの{account}からログインすると、次のメッセージから使えます",
+    ownAccountPage: "「アカウント」",
     egressDenied:
       "ブロックされた宛先: {hosts}。開けるのはワークスペースの管理者だけで、エージェントの管理者は許可を依頼できます",
     egressDeniedMore: "{hosts} ほか{count}件",
@@ -925,11 +959,14 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     cutRoutineUnconfirmed:
       "Work of a routine last saved by someone not confirmed to be a member",
     startFresh:
-      "The work was cut off partway. This conversation has no save point yet.",
-    startFreshWarning:
-      "The same request runs again from the start, without the earlier conversation's context. What it did before it was cut off needs checking.",
-    startFreshContinue: "Continue in a new context",
-    startFreshContinued: "Running the same request again in a new context",
+      "The work was cut off before I could answer. Write in this thread and I will start again.",
+    startedFresh:
+      "The earlier attempt was cut off before it answered. I read this thread and started again.",
+    startedFreshOutsideUnknown:
+      "I could not confirm whether it had already done anything outside.",
+    startFreshPressed: "Write in this thread and I will start again",
+    startFreshGoneOn: "This work has already gone on",
+    startFreshEnded: "This work has already ended",
     repositoryRequired:
       "The agent couldn't start because it has no repository it can use (none was chosen, it was removed from the catalog, or the workspace ceiling does not allow it) or its GitHub settings can't be read. An agent admin needs to check the GitHub settings in the web console and, if a repository is needed, choose one and save",
     githubAppMissing:
@@ -1005,6 +1042,7 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "{people} Your message couldn't be delivered. Please send it again.",
     taskClosingWait:
       "I'm wrapping up the task. Once it's done, I'll reply to this message.",
+    workEnded: "The task in this thread has ended. Call me in a new thread",
     workStopped:
       "This task is stopped. To continue, mention me or resume it on the web.",
     workPaused:
@@ -1062,6 +1100,14 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "A guest or someone who could not be confirmed took part in this work, so the agent did not use connected tools while carrying on by itself. It can go on once a member writes here",
     githubRefused:
       "A guest or someone who could not be confirmed took part in this work, so the GitHub tools (pull requests, issues, reviews, CI, pushes, workflows) were not used. They work when a workspace member asks next",
+    ownAccountSignInAgent:
+      "{servers}: your own account needs signing in to again, so this was done on the agent's account. Sign in again under My account in the web console",
+    ownAccountSignInWorkspace:
+      "{servers}: your own account needs signing in to again, so this was done on the workspace's account. Sign in again under My account in the web console",
+    ownAccountNone: "{servers}: done on the agent's account",
+    ownAccountSignIn:
+      "You need to sign in again to {servers}. Do so under {account} in the web console, and it works from your next message",
+    ownAccountPage: "My account",
     egressDenied:
       "Blocked addresses: {hosts}. Only a workspace admin can open them; an agent admin can ask for that",
     egressDeniedMore: "{hosts} and {count} more",

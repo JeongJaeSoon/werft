@@ -3,7 +3,7 @@ import { type Column, type GetColumnData, type SQL, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { sessions, type turns } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
-import { CLOSE } from "./drain.ts";
+import { CLOSE, RECOVERY_DECISION, RESUME, TERMINATE } from "./drain.ts";
 import {
   condition,
   type SessionAlias,
@@ -202,6 +202,28 @@ export const taskCloseReason = (session: SessionAlias) =>
               AND k.resource = ${session}.id::text
               AND r.status IN ('accepted', 'succeeded')
           ) THEN 'completed' ELSE 'abandoned' END`;
+
+/**
+ * Whether a person ended closed session `session`: terminated it, or closed it
+ * as a recovery decision. Not a terminate it was resumed after, which only
+ * stopped it on an older image.
+ */
+export const endedByPerson = (session: SessionAlias) =>
+  sql`EXISTS (
+        SELECT 1 FROM idempotency_keys k
+        JOIN receipts r ON r.id = k.receipt_id
+        WHERE k.principal = ${session}.owner_id::text
+          AND k.resource = ${session}.id::text
+          AND (k.operation = ${TERMINATE} AND r.status <> 'failed'
+            OR k.operation = ${RECOVERY_DECISION}
+              AND r.result ->> 'resulting_admission_state' = 'closed')
+          AND NOT EXISTS (
+            SELECT 1 FROM idempotency_keys k2
+            JOIN receipts r2 ON r2.id = k2.receipt_id
+            WHERE k2.principal = k.principal
+              AND k2.operation = ${RESUME}
+              AND k2.resource = k.resource
+              AND r2.created_at > r.created_at))`;
 
 /**
  * Why the task session `sessionId` names closed, as `taskCloseReason` reads

@@ -694,6 +694,99 @@ describe("[보안] the card of a request, of a session told of another channel",
   });
 });
 
+describe("an answer made from another channel that is not posted", () => {
+  const NOT_POSTED =
+    "I did not post this answer: what I read in other channels could not be confirmed as fine to show here now. Please ask again.";
+
+  /** A person's turn in a thread that read another channel, its answer queued. */
+  async function answered() {
+    const [conversation, topic] = [crypto.randomUUID(), crypto.randomUUID()];
+    const turn = conversationTurnIdSchema.parse(crypto.randomUUID());
+    await client.query(
+      `INSERT INTO conversations (id, workspace_id, agent_id, kind, team_id,
+         channel_id) VALUES ($1, $2, $3, 'channel', 'T0TOLD', $4)`,
+      [conversation, WORKSPACE, AGENT, HERE],
+    );
+    await client.query(
+      `INSERT INTO conversation_topics (id, workspace_id, agent_id,
+         conversation_id, conversation_kind, slack_team_id, slack_channel_id,
+         slack_thread_ts)
+       VALUES ($1, $2, $3, $4, 'channel', 'T0TOLD', $5, '700.000001')`,
+      [topic, WORKSPACE, AGENT, conversation, HERE],
+    );
+    await client.query(
+      `INSERT INTO conversation_turns (id, workspace_id, agent_id,
+         conversation_id, topic_id, origin, state, requester_kind,
+         requester_id, slack_installation_id, decision, decision_reason,
+         answer_text, ended_at)
+       VALUES ($1, $2, $3, $4, $5, 'm2', 'decided', 'user', $6, $7, 'reply',
+         'asked', 'the answer', now())`,
+      [turn, WORKSPACE, AGENT, conversation, topic, PERSON, INSTALL],
+    );
+    await client.query(
+      `INSERT INTO conversation_turn_channel_reads (turn_id, team_id,
+         channel_id, channel_name, method, posts)
+       VALUES ($1, 'T0TOLD', 'C0PUB', 'pub', 'history', 1)`,
+      [turn],
+    );
+    const openForMs = async () => 60_000;
+    expect(
+      await createPostgresConversationReplies(
+        db,
+        createPostgresSlackOutboxStore(db),
+        createPostgresConversationProposals(db, { openForMs }),
+        createPostgresConversationRoutineProposals(db, { openForMs }),
+      ).post(turn),
+    ).toBe("enqueued");
+    return turn;
+  }
+
+  test("is posted while members alone read the thread", async () => {
+    await answered();
+    expect(await pass()).toEqual(["the answer"]);
+  });
+
+  test("has its thread told so once, for everyone there to read", async () => {
+    const turn = await answered();
+    await membersNow(HERE, ["U0PERSON", "U0GUEST"]);
+    expect(await pass()).toEqual([NOT_POSTED]);
+    expect(await later()).toEqual([]);
+    const { rows } = await client.query(
+      `SELECT kind, channel_id, thread_ts, slack_user_id, status
+       FROM slack_outbox ORDER BY seq`,
+    );
+    expect(rows).toMatchObject([
+      { kind: "conversation_reply", status: "failed" },
+      {
+        kind: "failure_notice",
+        channel_id: HERE,
+        thread_ts: "700.000001",
+        slack_user_id: null,
+        status: "sent",
+      },
+    ]);
+    const turns = await client.query(
+      "SELECT answer_text FROM conversation_turns WHERE id = $1",
+      [turn],
+    );
+    expect(turns.rows).toEqual([{ answer_text: NOT_POSTED }]);
+  });
+
+  test("has its thread told so by the next try, when the one that held it back did not", async () => {
+    const turn = await answered();
+    await createPostgresChannelReadStore(db).withhold(turn, "withheld", {
+      text: NOT_POSTED,
+      reason: "channel_read_withheld",
+    });
+    await client.exec(
+      `UPDATE slack_outbox SET claim_token = gen_random_uuid(),
+         lease_expires_at = now() - interval '1 second'`,
+    );
+    expect(await pass()).toEqual([NOT_POSTED]);
+    expect(await later()).toEqual([]);
+  });
+});
+
 describe("what a turn that searched has posted, kept waiting by Slack", () => {
   /**
    * A person's mention in a thread whose turn found a post of another channel,

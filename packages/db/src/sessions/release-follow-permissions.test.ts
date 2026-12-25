@@ -5,22 +5,35 @@ import {
   effectiveGitHubPolicy,
   GITHUB_FEATURES_NONE,
   type RuntimeConfig,
+  TURN_STORAGE_UNAVAILABLE_REASON,
+  TURN_WORKER_GONE_REASON,
   type WorkerCapabilities,
 } from "@werft-ai/contracts";
-import type { Caller, WorkerGateway } from "@werft-ai/platform";
+import {
+  type Caller,
+  egressClientAddressOf,
+  type WorkerGateway,
+} from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, eq } from "drizzle-orm";
 import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
 import { agentGitHubSettingsOf } from "../github/index.ts";
-import { createPostgresWorkspaceMcpEgressStore } from "../index.ts";
+import {
+  createPostgresEgressForwardBinding,
+  createPostgresSessionControl,
+  createPostgresSessionReader,
+  createPostgresSessionUnitOfWork,
+  createPostgresWorkspaceMcpEgressStore,
+} from "../index.ts";
 import * as schema from "../schema.ts";
+import { joinFixtureTeam } from "../testing/fixture-team.ts";
 import {
   finishTurn,
   type TestWorker,
   testWorkerGateway,
 } from "../testing/gateway.ts";
 import { confirmExecutionGone } from "../testing/launches.ts";
-import { person } from "../testing/people.ts";
+import { idOf, person } from "../testing/people.ts";
 import {
   claimLaunch,
   queuedSession,
@@ -34,6 +47,8 @@ import {
   testSessionCatalog,
 } from "../testing/spec-pins.ts";
 import { NEW_WORKER_LINE } from "./cut-off-input.ts";
+import { markCutTurnRetrySince } from "./cut-turn-retry-since.ts";
+import { START_FRESH_REASON } from "./status-sets.ts";
 
 /**
  * A session takes again, at each turn boundary, what a session started then
@@ -105,7 +120,7 @@ async function sessionOfWorkspace(
   });
   const send = (message: string, as: Caller = by) =>
     sendInput(db, as, sessionId, message);
-  return { workspaceId, agentId, releaseId, sessionId, send };
+  return { workspaceId, agentId, releaseId, sessionId, send, by };
 }
 
 type Scene = Awaited<ReturnType<typeof sessionOfWorkspace>>;
@@ -127,6 +142,12 @@ async function register(
       { name: "read", description: null },
       { name: "search", description: null },
     ],
+  });
+  await db.insert(schema.workspaceMcpConnections).values({
+    serverId: id,
+    subject: "workspace",
+    state: "active",
+    connectedAt: new Date(),
   });
   return id;
 }
@@ -297,6 +318,416 @@ describe("a workspace server turned off for the agent while the session's worker
     const second = await claim(scene.sessionId);
     expect(second.claimed.runtime_config.mcp_servers).toBeUndefined();
     expect(await egressOf(scene, second.claimed.attempt_id)).toBeNull();
+  });
+});
+
+describe("a workspace server only the agent's own account is connected to", () => {
+  /** A session of the team's, its starter inside the agent. */
+  async function ownAccountScene() {
+    let serverId = "";
+    const scene = await sessionOfWorkspace({
+      before: async (agent) => {
+        serverId = await register(agent);
+        await db
+          .update(schema.workspaceMcpServers)
+          .set({ toolDefault: "read_only" })
+          .where(eq(schema.workspaceMcpServers.id, serverId));
+        await db
+          .update(schema.workspaceMcpConnections)
+          .set({
+            subject: `agent:${agent.agentId}`,
+            authKind: "bearer",
+            toolList: {
+              tools: [
+                { name: "merge", description: null, readOnly: true },
+                { name: "drop", description: null, readOnly: false },
+              ],
+              skipped: 0,
+              unlistable: null,
+              incomplete: null,
+              generation: 0,
+              readAt: new Date().toISOString(),
+            },
+          })
+          .where(eq(schema.workspaceMcpConnections.serverId, serverId));
+      },
+    });
+    await joinFixtureTeam(db, scene.workspaceId, idOf(scene.by));
+    const disconnect = () =>
+      db
+        .update(schema.workspaceMcpConnections)
+        .set({ state: "none" })
+        .where(eq(schema.workspaceMcpConnections.serverId, serverId));
+    return { ...scene, disconnect };
+  }
+
+  test("comes with that account's tools from the session's first claim on, which the session's record does not name a change", async () => {
+    const scene = await ownAccountScene();
+    const { worker, claimed } = await claim(scene.sessionId);
+    expect(serverNames(claimed.runtime_config)).toEqual(["wiki"]);
+    expect(claimed.runtime_config.tools).toContain("mcp__wiki__merge");
+    expect(claimed.runtime_config.tools).not.toContain("mcp__wiki__drop");
+    expect(claimed.runtime_config.tools).not.toContain("mcp__wiki__read");
+    expect((await poll(worker)).input).toBeDefined();
+    expect(await moves(scene.sessionId)).toEqual([]);
+  });
+
+  test("a preview is given them at its first claim, and keeps them", async () => {
+    const scene = await ownAccountScene();
+    await db
+      .update(schema.sessions)
+      .set({ preview: true })
+      .where(eq(schema.sessions.id, scene.sessionId));
+    const { worker, claimed } = await claim(scene.sessionId);
+    expect(claimed.runtime_config.tools).toContain("mcp__wiki__merge");
+    const turn = await poll(worker);
+    await scene.disconnect();
+    await finish(worker, turn.input?.turn_id ?? "");
+    await scene.send("second input");
+    expect((await poll(worker)).input?.message).toBe("second input");
+    expect(await serversHeld(scene.sessionId)).toEqual(["wiki"]);
+  });
+
+  test("disconnected while a turn runs, is refused to it at its next call and leaves the lists at the next turn, recorded as a change of tools", async () => {
+    const scene = await ownAccountScene();
+    const first = await claim(scene.sessionId);
+    const turn = await poll(first.worker);
+    const connection = async () =>
+      (await egressOf(scene, first.claimed.attempt_id))?.agentConnection;
+    expect(await connection()).toMatchObject({ tools: ["mcp__wiki__merge"] });
+    await scene.disconnect();
+
+    expect(await connection()).toBeNull();
+    expect(await serversHeld(scene.sessionId)).toEqual(["wiki"]);
+    await finish(first.worker, turn.input?.turn_id ?? "");
+    await scene.send("second input");
+    expect(await poll(first.worker)).toMatchObject(DRAINING);
+    expect(await serversHeld(scene.sessionId)).toEqual([]);
+    expect(
+      (await releaseMoves(db, scene.sessionId)).map(({ payload }) => payload),
+    ).toMatchObject([{ only: "mcp" }]);
+
+    await confirmExecutionGone(db, first.worker.executionId);
+    const second = await claim(scene.sessionId);
+    expect(second.claimed.runtime_config.mcp_servers).toBeUndefined();
+  });
+});
+
+describe("a workspace server only the person's own account was connected to, which is to be signed in to again", () => {
+  const TOLD: WorkerCapabilities = {
+    ...CARRIES,
+    egress_start_bind: true,
+    workspace_mcp_sign_in_again: true,
+  };
+
+  /** A session its starter alone sees, of two servers with one signed out. */
+  async function signedOutScene(state: "active" | "needs_reauth") {
+    let serverId = "";
+    const scene = await sessionOfWorkspace({
+      before: async (agent) => {
+        serverId = await register(agent);
+        // One nobody ever connected.
+        const other = await register(agent, "unconnected");
+        await db
+          .delete(schema.workspaceMcpConnections)
+          .where(eq(schema.workspaceMcpConnections.serverId, other));
+      },
+    });
+    const set = (
+      values: Partial<typeof schema.workspaceMcpConnections.$inferInsert>,
+    ) =>
+      db
+        .update(schema.workspaceMcpConnections)
+        .set(values)
+        .where(eq(schema.workspaceMcpConnections.serverId, serverId));
+    const signOut = () =>
+      set({ state: "needs_reauth", reauthReason: "expired" });
+    const signIn = (generation: number) =>
+      set({
+        state: "active",
+        reauthReason: null,
+        generation,
+        toolList: {
+          tools: [{ name: "mine", description: null, readOnly: false }],
+          skipped: 0,
+          unlistable: null,
+          incomplete: null,
+          generation,
+          readAt: new Date().toISOString(),
+        },
+      });
+    await set({ subject: `user:${idOf(scene.by)}`, authKind: "bearer" });
+    await signIn(1);
+    if (state === "needs_reauth") await signOut();
+    const [session] = await db
+      .select({ ownerId: schema.sessions.ownerId })
+      .from(schema.sessions)
+      .where(eq(schema.sessions.id, scene.sessionId));
+    const ownerId = session?.ownerId ?? "";
+    await db
+      .insert(schema.sessionShares)
+      .values({
+        sessionId: scene.sessionId,
+        ownerId,
+        workspaceId: scene.workspaceId,
+        scope: "private",
+      })
+      .onConflictDoUpdate({
+        target: schema.sessionShares.sessionId,
+        set: { scope: "private" },
+      });
+    // Each of its turns is asked for in the console.
+    const send = async (message?: string) => {
+      if (message !== undefined) await scene.send(message);
+      await db
+        .update(schema.turns)
+        .set({
+          requesterAuth: {
+            method: "web_session",
+            web_session_id: randomUUID(),
+          },
+        })
+        .where(eq(schema.turns.status, "queued"));
+    };
+    await send();
+    /** What each turn says of it, by the turn's number. */
+    const said = async () => {
+      const reader = createPostgresSessionReader(db);
+      const rows = await db
+        .select({ sequence: schema.turns.sequence })
+        .from(schema.turns)
+        .where(eq(schema.turns.sessionId, scene.sessionId));
+      const turns: Record<number, unknown> = {};
+      for (const { sequence } of rows) {
+        const read = await reader.getTurn(
+          ownerId,
+          scene.sessionId,
+          String(sequence),
+        );
+        if (read?.own_accounts_unused) {
+          turns[sequence] = read.own_accounts_unused;
+        }
+      }
+      return turns;
+    };
+    const claimed = async () => {
+      const taken = await claimLaunch(db, gateway, scene.sessionId, TOLD);
+      return { ...taken, config: taken.claimed.runtime_config };
+    };
+    return { ...scene, send, signIn, signOut, said, claimed };
+  }
+  const LINE = [{ server: "wiki", reason: "sign_in_again", used: "none" }];
+
+  test("is said on the first turn that starts so and no later one, with the agent told at every start, until they sign in: then its tools are back the next turn", async () => {
+    const scene = await signedOutScene("needs_reauth");
+    const first = await scene.claimed();
+    expect(first.config.mcp_servers).toBeUndefined();
+    expect(first.config.workspace_mcp_sign_in_again).toEqual(["wiki"]);
+    const one = await poll(first.worker);
+    expect(await scene.said()).toEqual({ 1: LINE });
+    await finish(first.worker, one.input?.turn_id ?? "");
+
+    // The same worker goes on, and so does another one.
+    await scene.send("second input");
+    const two = await poll(first.worker);
+    expect(two.input?.message).toBe("second input");
+    await finish(first.worker, two.input?.turn_id ?? "");
+    await scene.send("third input");
+    await confirmExecutionGone(db, first.worker.executionId);
+    const second = await scene.claimed();
+    expect(second.config.workspace_mcp_sign_in_again).toEqual(["wiki"]);
+    const three = await poll(second.worker);
+    expect(await scene.said()).toEqual({ 1: LINE });
+
+    await scene.signIn(2);
+    await finish(second.worker, three.input?.turn_id ?? "");
+    await scene.send("fourth input");
+    expect(await poll(second.worker)).toMatchObject(DRAINING);
+    await confirmExecutionGone(db, second.worker.executionId);
+    const third = await scene.claimed();
+    expect(third.config.tools).toContain("mcp__wiki__mine");
+    expect(third.config.workspace_mcp_sign_in_again).toBeUndefined();
+    const four = await poll(third.worker);
+    // Signed out anew, it is news again.
+    await scene.signOut();
+    await finish(third.worker, four.input?.turn_id ?? "");
+    await scene.send("fifth input");
+    expect(await poll(third.worker)).toMatchObject(DRAINING);
+    expect(await scene.said()).toEqual({ 1: LINE, 5: LINE });
+  });
+
+  test("is said on the run again of a turn its worker was lost under, once", async () => {
+    await markCutTurnRetrySince(db);
+    const scene = await signedOutScene("needs_reauth");
+    const first = await scene.claimed();
+    const [credential] = await db
+      .select({ tokenHash: schema.workerCredentials.tokenHash })
+      .from(schema.workerCredentials)
+      .where(eq(schema.workerCredentials.purpose, "egress_report"));
+    const client = egressClientAddressOf("10.0.3.2");
+    if (!credential || client === null) throw new Error("nothing to bind");
+    await createPostgresEgressForwardBinding(db).start({
+      tokenHash: credential.tokenHash,
+      client,
+    });
+    await poll(first.worker);
+    expect(await scene.said()).toEqual({ 1: LINE });
+
+    // The console session it was asked in is a fixture's: none to stand on
+    // while it is judged whether the turn runs again.
+    const [asked] = await db.select().from(schema.turns);
+    const requesterAuth = asked?.requesterAuth ?? null;
+    await db.update(schema.turns).set({ requesterAuth: null });
+    await confirmExecutionGone(db, first.worker.executionId);
+    await db.update(schema.turns).set({ requesterAuth });
+    await db.update(schema.sessions).set({ restoreRetryAt: null });
+    const second = await scene.claimed();
+    const again = await poll(second.worker);
+    expect(again.input?.turn_id).toBe("2");
+    expect(await scene.said()).toEqual({ 2: LINE });
+
+    await finishTurn(gateway, second.worker, "2", false);
+    await scene.send("third input");
+    const third = await poll(second.worker);
+    expect(third.input?.message).toBe("third input");
+    expect(await scene.said()).toEqual({ 2: LINE });
+  });
+
+  describe("of a turn that ended with a notice alone, not run again,", () => {
+    /** Its first turn cut off with the line kept, and no turn after it. */
+    async function endedWithNotice() {
+      const scene = await signedOutScene("needs_reauth");
+      const first = await scene.claimed();
+      await poll(first.worker);
+      expect(await scene.said()).toEqual({ 1: LINE });
+      await confirmExecutionGone(db, first.worker.executionId);
+      await db.update(schema.sessions).set({ restoreRetryAt: null });
+      expect(
+        await db
+          .select({
+            status: schema.turns.status,
+            reason: schema.turns.terminalReason,
+          })
+          .from(schema.turns),
+      ).toEqual([{ status: "failed", reason: TURN_WORKER_GONE_REASON }]);
+      const next = async () => {
+        const { worker } = await scene.claimed();
+        expect((await poll(worker)).input?.turn_id).toBe("2");
+        return worker;
+      };
+      return { ...scene, next };
+    }
+
+    test("is said on the turn that continues it, once", async () => {
+      const scene = await endedWithNotice();
+      const { outcome } = await createPostgresSessionUnitOfWork(
+        db,
+      ).appendInputAtomic({
+        principal: scene.by,
+        sessionId: scene.sessionId,
+        idempotencyKey: randomUUID(),
+        payloadHash: "continue:1",
+        message: "",
+        continueTurn: 1,
+        limits: { storageLimitBytes: 1e15 },
+      });
+      expect(outcome).toBe("accepted");
+      await scene.send();
+      const worker = await scene.next();
+      expect(await scene.said()).toEqual({ 2: LINE });
+
+      await finishTurn(gateway, worker, "2", false);
+      await scene.send("third input");
+      expect((await poll(worker)).input?.message).toBe("third input");
+      expect(await scene.said()).toEqual({ 2: LINE });
+    });
+
+    test.each([TURN_WORKER_GONE_REASON, TURN_STORAGE_UNAVAILABLE_REASON])(
+      "is said on the turn of the next message instead (%s)",
+      async (terminalReason) => {
+        const scene = await endedWithNotice();
+        await db.update(schema.turns).set({ terminalReason });
+        await scene.send("second input");
+        await scene.next();
+        expect(await scene.said()).toEqual({ 2: LINE });
+      },
+    );
+
+    test("is said on the turn of the message that starts it over in a new context", async () => {
+      const scene = await signedOutScene("needs_reauth");
+      const first = await scene.claimed();
+      await poll(first.worker);
+      expect(await scene.said()).toEqual({ 1: LINE });
+      const [session] = await db.select().from(schema.sessions);
+      // Asked to pause, its worker went away with the outcome unknown.
+      expect(
+        await createPostgresSessionControl(db).pauseAtomic({
+          principal: scene.by,
+          sessionId: scene.sessionId,
+          idempotencyKey: randomUUID(),
+          payloadHash: randomUUID(),
+          expectedRevision: session?.revision ?? -1,
+          reason: null,
+          now: new Date(),
+        }),
+      ).toMatchObject({ outcome: "accepted" });
+      await confirmExecutionGone(db, first.worker.executionId);
+      await scene.send("second input");
+      expect(
+        await db
+          .select({ reason: schema.turns.terminalReason })
+          .from(schema.turns)
+          .where(eq(schema.turns.sequence, 1)),
+      ).toEqual([{ reason: START_FRESH_REASON }]);
+      const { worker } = await scene.claimed();
+      expect((await poll(worker)).input?.turn_id).toBe("2");
+      expect(await scene.said()).toEqual({ 2: LINE });
+    });
+
+    test("is said on neither once they signed in again", async () => {
+      const scene = await endedWithNotice();
+      await scene.signIn(2);
+      await scene.send("second input");
+      await scene.next();
+      expect(await scene.said()).toEqual({});
+    });
+  });
+
+  test("is said to nobody while the account works, nor once others may read the session", async () => {
+    const scene = await signedOutScene("active");
+    const first = await scene.claimed();
+    expect(first.config.tools).toContain("mcp__wiki__mine");
+    expect(first.config.workspace_mcp_sign_in_again).toBeUndefined();
+    const one = await poll(first.worker);
+    expect(await scene.said()).toEqual({});
+
+    await scene.signOut();
+    await finish(first.worker, one.input?.turn_id ?? "");
+    await scene.send("second input");
+    expect(await poll(first.worker)).toMatchObject(DRAINING);
+    expect(await scene.said()).toEqual({ 2: LINE });
+    await db
+      .update(schema.sessionShares)
+      .set({ scope: "workspace" })
+      .where(eq(schema.sessionShares.sessionId, scene.sessionId));
+    expect(await scene.said()).toEqual({});
+    await confirmExecutionGone(db, first.worker.executionId);
+    const second = await scene.claimed();
+    expect(second.config.workspace_mcp_sign_in_again).toBeUndefined();
+  });
+
+  test("a disconnected one is named to nobody, and the agent is no longer told of it", async () => {
+    const scene = await signedOutScene("needs_reauth");
+    const first = await scene.claimed();
+    const one = await poll(first.worker);
+    await db.delete(schema.workspaceMcpConnections);
+    await finish(first.worker, one.input?.turn_id ?? "");
+    await scene.send("second input");
+    expect(await poll(first.worker)).toMatchObject(DRAINING);
+    await confirmExecutionGone(db, first.worker.executionId);
+    const second = await scene.claimed();
+    expect(second.config.workspace_mcp_sign_in_again).toBeUndefined();
+    expect(await scene.said()).toEqual({ 1: LINE });
   });
 });
 

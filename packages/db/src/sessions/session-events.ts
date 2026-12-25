@@ -118,7 +118,6 @@ export async function recordInputWaitStage(
     stage: InputWaitEventData["stage"];
     requestIds: string[];
     turnRowId: number | null;
-    measure?: ControlStageMeasure;
     now: Date;
   },
 ) {
@@ -133,7 +132,6 @@ export async function recordInputWaitStage(
       request_ids: input.requestIds,
     }),
     turnRowId: input.turnRowId,
-    ...(input.measure ? { measure: input.measure } : {}),
     now: input.now,
   });
 }
@@ -196,31 +194,20 @@ export async function announceInputWaitEnded(
     waitingBefore: boolean;
     turnRowId: number | null;
     at: Date;
-    measure?: ControlStageMeasure;
   },
 ) {
   if (!input.waitingBefore) return;
-  const measure = input.measure ?? (async (_stage, work) => work());
-  if (
-    await measure("wait_after_stop_ms", () =>
-      awaitingInputAt(tx, input.sessionId, input.at),
-    )
-  ) {
-    return;
-  }
-  const [session] = await measure("read_stopped_session_ms", () =>
-    tx
-      .select({ status: sessions.status })
-      .from(sessions)
-      .where(eq(sessions.id, input.sessionId))
-      .limit(1),
-  );
+  if (await awaitingInputAt(tx, input.sessionId, input.at)) return;
+  const [session] = await tx
+    .select({ status: sessions.status })
+    .from(sessions)
+    .where(eq(sessions.id, input.sessionId))
+    .limit(1);
   if (!session) return;
   await recordStatus(tx, {
     sessionId: input.sessionId,
     phase: publicStatus(session.status, false),
     turnRowId: input.turnRowId,
-    measure,
     now: input.at,
   });
 }

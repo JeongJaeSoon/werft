@@ -6,6 +6,8 @@ export type AgentWorkspaceMcpServerRow = {
   serverId: string;
   name: string;
   on: boolean;
+  /** Imported and not yet connected: no session gets it, whatever `on` says. */
+  unchecked?: boolean;
   state: "none" | "active" | "needs_reauth";
   connectedBy: { userId: string; displayName: string } | null;
   toolCount: number;
@@ -17,6 +19,8 @@ export type AgentWorkspaceMcpServerRow = {
     /** The workspace's rules let agents call it. */
     workspaceAllowed: boolean;
     agentBlocked: boolean;
+    /** Listed to the agent's own account and not to the workspace's. */
+    agentAccountOnly: boolean;
   }[];
   /** Why a session started now would not get it, which is on; absent if it would. */
   sessionLeftOut?: WorkspaceMcpLeftOutReason | undefined;
@@ -26,7 +30,12 @@ export type PutAgentWorkspaceMcpToolsResult =
   | { outcome: "saved"; receiptId: string | null }
   | { outcome: "tool_unknown"; tool: string }
   | {
-      outcome: "not_found" | "server_unknown" | "actor_inactive" | "outranked";
+      outcome:
+        | "not_found"
+        | "server_unknown"
+        | "actor_inactive"
+        | "outranked"
+        | "stale";
     };
 
 export type PutAgentWorkspaceMcpServersResult =
@@ -59,15 +68,18 @@ export interface AgentWorkspaceMcpStore {
     principal: Principal;
   }): Promise<PutAgentWorkspaceMcpServersResult>;
   /**
-   * Replaces the tools of one server the agent may not call, under the
+   * Replaces the listed tools of one server the agent may not call, under the
    * agent row's lock as `put` takes it; every name must be in the server's
-   * list last read.
+   * list last read for the workspace's account or the agent's own.
+   * `expectedBlocked` is what the caller last read: `stale`, and nothing
+   * changed, when they are others by now.
    */
   putTools(input: {
     workspaceId: string;
     agentId: string;
     serverId: string;
     blocked: readonly string[];
+    expectedBlocked: readonly string[];
     userId: string;
     principal: Principal;
   }): Promise<PutAgentWorkspaceMcpToolsResult>;

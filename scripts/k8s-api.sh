@@ -3,7 +3,7 @@
 # of a Kubernetes install, the way `bun run grants` does inside the compose api
 # container: the Pod already has DATABASE_URL from the chart's Secret, so
 # nothing secret passes through this shell. Stdin reaches the CLI:
-# `settings import --document -` reads the document from it.
+# `settings seed --document -` reads the document from it.
 #
 #   scripts/k8s-api.sh <grants|settings> <args...>
 #
