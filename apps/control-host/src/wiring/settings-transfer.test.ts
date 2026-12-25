@@ -778,13 +778,30 @@ describe("an import", () => {
     const none = await planWith(null);
     expect(names(none.add)).toEqual(["setting:session_token_limit"]);
     expect(none.leave.map(({ id, reason }) => [id, reason])).toEqual([
-      ["audit_export_enabled", "unknown"],
+      ["audit_export_enabled", "object_store_disabled"],
     ]);
     const some = await planWith("https://objects.example.com");
     expect(some.leave).toEqual([]);
     expect(names(some.add).sort()).toEqual([
       "setting:audit_export_enabled",
       "setting:session_token_limit",
+    ]);
+  });
+
+  test("a time zone the database does not know is left out for that, and nothing else", async () => {
+    const here = await installation();
+    // A database whose zone list is shorter than the server's.
+    await here.db.execute(
+      sql`CREATE VIEW public.pg_timezone_names AS SELECT * FROM pg_catalog.pg_timezone_names WHERE name <> 'Asia/Seoul'`,
+    );
+    await here.db.execute(sql`SET search_path = public, pg_catalog`);
+    const plan = await planOf(here, here.owner, {
+      version: 2,
+      settings: { budget_time_zone: "Asia/Seoul", session_token_limit: 5 },
+    });
+    expect(names(plan.add)).toEqual(["setting:session_token_limit"]);
+    expect(plan.leave.map(({ id, reason }) => [id, reason])).toEqual([
+      ["budget_time_zone", "unknown_time_zone"],
     ]);
   });
 
