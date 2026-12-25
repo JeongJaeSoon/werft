@@ -314,6 +314,7 @@ export function createOutboxSlackNoticeSink(
               workspaceId: notice.workspaceId,
               teamId: notice.teamId,
               surfaceUserId: notice.readerSlackUserId,
+              agentId: notice.agentId,
             })) ??
         DEFAULT_USER_LOCALE,
     );
