@@ -39,6 +39,7 @@ import {
   secretKeys,
   secretName,
   type WorkspaceSecret,
+  withoutValue,
 } from "./secrets-data.ts";
 import { FormDialog } from "./settings-entries.tsx";
 
@@ -239,6 +240,7 @@ function AddSecret({
     to !== null &&
     (addresses?.some((row) => covers(row, to)) ||
       (overridden?.opens_hosts === true &&
+        !withoutValue(overridden) &&
         overridden.hosts.some((host) => sameAddress(host, to))));
   return (
     <FormDialog
@@ -430,7 +432,11 @@ function ChangeSecret({
       opener={opener}
       pending={pending}
       title={name}
-      description={t("secrets.replace.description")}
+      description={t(
+        withoutValue(secret)
+          ? "secrets.replace.first"
+          : "secrets.replace.description",
+      )}
       error={error}
       submitLabel={t("secrets.replace.submit")}
       pendingLabel={t("secrets.form.saving")}
@@ -511,7 +517,6 @@ function DeleteSecret({
   owner,
   secret,
   workspace,
-  addresses,
   fallbackFocus,
   onDone,
   onClose,
@@ -519,7 +524,6 @@ function DeleteSecret({
   readonly owner: SecretOwner;
   readonly secret: Secret & Partial<WorkspaceSecret>;
   readonly workspace: readonly Secret[];
-  readonly addresses: readonly EgressDestination[] | undefined;
   /** The row's button is gone with the row, and the dialog before with its own. */
   readonly fallbackFocus: () => HTMLElement | null;
   /** Told what was done, for the page to say. */
@@ -547,28 +551,43 @@ function DeleteSecret({
     },
   );
   const { used_by = [], replaced_by = [] } = secret;
-  const under = workspace.find((other) => sameNames(other, secret));
-  // Those the address list says nothing of are open by the secret alone.
-  const closing = secret.opens_hosts
-    ? secret.hosts.filter(
-        (host) => addresses && !addresses.some((row) => covers(row, host)),
-      )
-    : [];
+  const under = workspace.find(
+    (other) => sameNames(other, secret) && !withoutValue(other),
+  );
+  // The server's answers: what stays open is the egress proxy's to judge.
+  const closing = secret.hosts.filter((host) => host.closes_on_delete);
+  const keeps = replaced_by.filter((agent) => !agent.closes_on_delete.length);
+  const shuts = replaced_by.filter((agent) => agent.closes_on_delete.length);
   const lines =
     owner === null
       ? [
-          t("secrets.delete.workspace"),
+          t(
+            withoutValue(secret)
+              ? "secrets.delete.noValue"
+              : "secrets.delete.workspace",
+          ),
           used_by.length === 0
             ? t("secrets.delete.usedByNone")
             : t("secrets.delete.usedBy", { agents: names(used_by) }),
-          replaced_by.length > 0 &&
-            t("secrets.delete.keeps", { agents: names(replaced_by) }),
+          keeps.length > 0 &&
+            t("secrets.delete.keeps", { agents: names(keeps) }),
+          shuts.length > 0 &&
+            t("secrets.delete.shuts", {
+              agents: shuts
+                .map(
+                  (agent) =>
+                    `${agent.name} (${agent.closes_on_delete.map(secretAddress).join(", ")})`,
+                )
+                .join(", "),
+            }),
         ]
       : [
-          t("secrets.delete.agent", { agent: owner.name }),
+          withoutValue(secret)
+            ? t("secrets.delete.noValue")
+            : t("secrets.delete.agent", { agent: owner.name }),
           under
             ? t("secrets.delete.back", { address: secretAddresses(under) })
-            : t("secrets.delete.without"),
+            : !withoutValue(secret) && t("secrets.delete.without"),
         ];
   if (closing.length > 0)
     lines.push(
@@ -582,9 +601,17 @@ function DeleteSecret({
       onOpenChange={(open) => (open || pending ? null : onClose())}
       title={t("secrets.delete.title", { name })}
       consequence={
-        <ul className="m-0 flex list-disc flex-col gap-2 pl-5">
-          {lines.map((line) => line && <li key={line}>{line}</li>)}
-        </ul>
+        // Spans: the dialog says this in a paragraph, which holds no list.
+        <>
+          {lines.map(
+            (line) =>
+              line && (
+                <span key={line} className="mt-2 ml-5 list-item list-disc">
+                  {line}
+                </span>
+              ),
+          )}
+        </>
       }
       tone="danger"
       busy={pending}

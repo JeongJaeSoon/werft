@@ -26,8 +26,9 @@ const summary = (name: string, host: string) => ({
       param_name: null,
     },
   ],
-  hosts: [{ host, port: 443 }],
+  hosts: [{ host, port: 443, closes_on_delete: true }],
   opens_hosts: true,
+  has_key: true,
   updated_at: "2026-12-02T03:00:00.000Z",
   updated_by: USER_ID,
   updated_by_name: "정서윤",
@@ -46,16 +47,19 @@ export const shared = (
   ...over,
 });
 
-/** One an agent's list holds, open unless told otherwise. */
+/** One an agent's list holds, open unless told otherwise, and then by itself. */
 export const listed = (
   name: string,
   host: string,
-  over: Partial<Mine> & { readonly open?: boolean } = {},
+  over: Partial<Mine> & {
+    readonly open?: boolean;
+    readonly closes?: boolean;
+  } = {},
 ): Mine => {
-  const { open = true, ...rest } = over;
+  const { open = true, closes = open, ...rest } = over;
   return {
     ...summary(name, host),
-    hosts: [{ host, port: 443, open }],
+    hosts: [{ host, port: 443, open, closes_on_delete: closes }],
     level: "agent",
     overridden: false,
     ...rest,

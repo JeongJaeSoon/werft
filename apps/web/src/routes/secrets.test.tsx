@@ -49,6 +49,10 @@ async function openAdd() {
   return { user, dialog, field, save };
 }
 
+/** What a confirmation says will happen, line by line. */
+const consequences = (confirm: HTMLElement) =>
+  [...confirm.querySelectorAll("p > span")].map((line) => line.textContent);
+
 async function openChange(name: string) {
   const user = await setupUser();
   await user.click(await screen.findByRole("button", { name: `${name} 변경` }));
@@ -72,7 +76,13 @@ describe("[보안] the workspace's secrets", () => {
       routes([
         shared("REPORT_API_KEY", "report.example.com"),
         shared("SENTRY_TOKEN", "sentry.example.com", {
-          hosts: [{ host: "sentry.example.com", port: 8443 }],
+          hosts: [
+            {
+              host: "sentry.example.com",
+              port: 8443,
+              closes_on_delete: true,
+            },
+          ],
           last_used_on: "2026-12-09",
           updated_by: null,
           updated_by_name: null,
@@ -242,13 +252,58 @@ describe("[보안] the workspace's secrets", () => {
     );
   });
 
-  test("deleting says which agents are affected and which are not, and only a confirmation deletes", async () => {
+  test("one with no value says so in the list, where a value is entered, and before it is deleted", async () => {
+    renderAt(
+      PAGE,
+      routes([
+        shared("BILLING_API_KEY", "billing.example.com", {
+          has_key: false,
+          hosts: [
+            {
+              host: "billing.example.com",
+              port: 443,
+              closes_on_delete: false,
+            },
+          ],
+        }),
+        shared("SENTRY_TOKEN", "sentry.example.com"),
+      ]),
+    );
+    const [without, saved] = await rows();
+    expect(without?.textContent).toContain("값 없음");
+    expect(without?.textContent).toContain(
+      "아직 값이 없어 요청에 붙지 않습니다. [변경]에서 값을 넣으세요.",
+    );
+    expect(saved?.textContent).not.toContain("값 없음");
+    const { user, dialog } = await openChange("BILLING_API_KEY");
+    expect(dialog.textContent).toContain(
+      "아직 값이 없습니다. 저장하면 다음 요청부터 이 값이 붙습니다.",
+    );
+    expect(dialog.textContent).not.toContain("지금 값은 볼 수 없습니다.");
+    await user.click(within(dialog).getByRole("button", { name: "삭제" }));
+    expect(
+      consequences(
+        await screen.findByRole("dialog", {
+          name: "BILLING_API_KEY 비밀 값을 삭제할까요?",
+        }),
+      ),
+    ).toEqual([
+      "아직 값이 없어 어느 요청에도 붙지 않는 비밀 값입니다.",
+      "최근 7일에 쓴 에이전트가 없습니다.",
+    ]);
+  });
+
+  test("deleting says which agents are affected, which are shut out of an address and which are not, and only a confirmation deletes", async () => {
     const agent = (name: string) => ({ agent_id: crypto.randomUUID(), name });
+    const address = { host: "sentry.example.com", port: 443 };
     let connections: List = [
       shared("SENTRY_TOKEN", "sentry.example.com", {
         id: ID,
         used_by: [agent("문서 지기"), agent("리뷰 도우미")],
-        replaced_by: [agent("배포 지기")],
+        replaced_by: [
+          { ...agent("배포 지기"), closes_on_delete: [address] },
+          { ...agent("결제 담당"), closes_on_delete: [] },
+        ],
       }),
     ];
     const { api } = renderAt(PAGE, {
@@ -264,14 +319,13 @@ describe("[보안] the workspace's secrets", () => {
     const confirm = await screen.findByRole("dialog", {
       name: "SENTRY_TOKEN 비밀 값을 삭제할까요?",
     });
-    expect(
-      within(confirm)
-        .getAllByRole("listitem")
-        .map((line) => line.textContent),
-    ).toEqual([
+    // Said in a paragraph, which holds no list.
+    expect(confirm.querySelector("p ul, p li, p div")).toBeNull();
+    expect(consequences(confirm)).toEqual([
       "모든 에이전트가 다음 요청부터 이 값을 쓰지 못합니다.",
       "최근 7일에 쓴 에이전트: 문서 지기, 리뷰 도우미",
-      "같은 이름의 자기 값을 쓰는 에이전트는 그대로입니다: 배포 지기",
+      "같은 이름의 비밀 값을 따로 둔 에이전트는 그대로입니다: 결제 담당",
+      "이 값이 연 주소로 자기 값을 보내는 에이전트는 그 주소가 막힙니다: 배포 지기 (sentry.example.com)",
       "이 값으로 열린 sentry.example.com도 닫힙니다. 따로 허용한 주소는 그대로입니다.",
     ]);
     expect(api.calls.some(({ method }) => method === "DELETE")).toBe(false);

@@ -25,6 +25,7 @@ export const secretsKo = {
   "secrets.tag.overrides": "덮어씀",
   "secrets.tag.unused": "안 씀",
   "secrets.tag.blocked": "막힘",
+  "secrets.tag.noValue": "값 없음",
   "secrets.nameUnusable":
     "이제 쓸 수 없는 이름이라 세션에 들어가지 않습니다. 삭제하고 다른 이름으로 추가하세요.",
   "secrets.blocked.allow":
@@ -37,6 +38,12 @@ export const secretsKo = {
     "이 주소는 아직 막혀 있습니다. 에이전트가 이 주소를 한 번 부르면 여기서 허용을 요청할 수 있습니다. 어드민에게 바로 부탁해도 됩니다.",
   "secrets.blocked.unchecked":
     "아직 막힌 주소입니다. 허용을 요청할 수 있는지 확인하지 못했습니다. 어드민에게 바로 부탁해도 됩니다.",
+  "secrets.blocked.workspace":
+    "어드민이 차단한 주소라 이 값이 붙지 않습니다. 쓰려면 어드민이 외부 사이트 접속에서 차단을 풀어야 합니다.",
+  "secrets.noValue":
+    "아직 값이 없어 요청에 붙지 않습니다. [변경]에서 값을 넣으세요.",
+  "secrets.noValue.workspace":
+    "아직 값이 없어 요청에 붙지 않습니다. 어드민이 워크스페이스 설정에서 값을 넣어야 합니다.",
   "secrets.change": "변경",
   "secrets.change.for": "{name} 변경",
   "secrets.add": "비밀 값 추가",
@@ -80,17 +87,23 @@ export const secretsKo = {
   "secrets.replace.valueOf": "{name}의 새 값",
   "secrets.replace.description":
     "다음 요청부터 새 값이 붙습니다. 지금 값은 볼 수 없습니다.",
+  "secrets.replace.first":
+    "아직 값이 없습니다. 저장하면 다음 요청부터 이 값이 붙습니다.",
   "secrets.replace.fixed":
     "이름, 주소, 붙이는 자리를 바꾸려면 삭제하고 다시 추가하세요.",
   "secrets.replace.submit": "새 값 저장",
   "secrets.delete": "삭제",
   "secrets.delete.title": "{name} 비밀 값을 삭제할까요?",
+  "secrets.delete.noValue":
+    "아직 값이 없어 어느 요청에도 붙지 않는 비밀 값입니다.",
   "secrets.delete.workspace":
     "모든 에이전트가 다음 요청부터 이 값을 쓰지 못합니다.",
   "secrets.delete.usedBy": "최근 7일에 쓴 에이전트: {agents}",
   "secrets.delete.usedByNone": "최근 7일에 쓴 에이전트가 없습니다.",
   "secrets.delete.keeps":
-    "같은 이름의 자기 값을 쓰는 에이전트는 그대로입니다: {agents}",
+    "같은 이름의 비밀 값을 따로 둔 에이전트는 그대로입니다: {agents}",
+  "secrets.delete.shuts":
+    "이 값이 연 주소로 자기 값을 보내는 에이전트는 그 주소가 막힙니다: {agents}",
   "secrets.delete.agent":
     "{agent}만 이 값을 씁니다. 다른 에이전트는 그대로입니다.",
   "secrets.delete.back":
@@ -168,6 +181,7 @@ export const secretsEn: Record<keyof typeof secretsKo, string> = {
   "secrets.tag.overrides": "Overrides",
   "secrets.tag.unused": "Not used",
   "secrets.tag.blocked": "Blocked",
+  "secrets.tag.noValue": "No value",
   "secrets.nameUnusable":
     "This name can no longer be used, so sessions do not get it. Delete it and add it under another name.",
   "secrets.blocked.allow":
@@ -180,6 +194,12 @@ export const secretsEn: Record<keyof typeof secretsKo, string> = {
     "This address is still blocked. Once the agent has called it, you can ask here to allow it. You can also ask an admin directly.",
   "secrets.blocked.unchecked":
     "This address is still blocked. Could not check whether you can ask here to allow it. You can also ask an admin directly.",
+  "secrets.blocked.workspace":
+    "An admin blocked this address, so this value is not attached. To use it, an admin has to lift the block in Website access.",
+  "secrets.noValue":
+    "It has no value yet, so nothing is attached. Enter one from its Change button.",
+  "secrets.noValue.workspace":
+    "It has no value yet, so nothing is attached. An admin has to enter one in the workspace settings.",
   "secrets.change": "Change",
   "secrets.change.for": "Change {name}",
   "secrets.add": "Add a secret",
@@ -222,17 +242,22 @@ export const secretsEn: Record<keyof typeof secretsKo, string> = {
   "secrets.replace.valueOf": "New value of {name}",
   "secrets.replace.description":
     "The new value is attached from the next request. The current one cannot be shown.",
+  "secrets.replace.first":
+    "It has no value yet. Once saved, this value is attached from the next request.",
   "secrets.replace.fixed":
     "To change the name, address or how it is attached, delete it and add it again.",
   "secrets.replace.submit": "Save the new value",
   "secrets.delete": "Delete",
   "secrets.delete.title": "Delete {name}?",
+  "secrets.delete.noValue": "It has no value yet, so no request carries it.",
   "secrets.delete.workspace":
     "No agent can use this value from the next request.",
   "secrets.delete.usedBy": "Used in the last 7 days by: {agents}",
   "secrets.delete.usedByNone": "No agent used it in the last 7 days.",
   "secrets.delete.keeps":
-    "Agents with their own value of this name are not affected: {agents}",
+    "Agents with their own secret of this name are not affected: {agents}",
+  "secrets.delete.shuts":
+    "Agents that send their own value to an address this one opened are blocked there: {agents}",
   "secrets.delete.agent":
     "Only {agent} uses this value. Other agents are not affected.",
   "secrets.delete.back":
@@ -311,6 +336,7 @@ export const secretsJa: Record<keyof typeof secretsKo, string> = {
   "secrets.tag.overrides": "上書き",
   "secrets.tag.unused": "未使用",
   "secrets.tag.blocked": "ブロック中",
+  "secrets.tag.noValue": "値なし",
   "secrets.nameUnusable":
     "使えなくなった名前のため、セッションには入りません。削除して別の名前で追加してください。",
   "secrets.blocked.allow":
@@ -318,11 +344,17 @@ export const secretsJa: Record<keyof typeof secretsKo, string> = {
   "secrets.blocked.ask":
     "まだブロックされている接続先です。管理者が許可するとリクエストにこの値が付きます。",
   "secrets.blocked.asked":
-    "この接続先の許可を管理者に依頼しました。許可されるとリクエストにこの値が付きます。",
+    "この接続先の許可を管理者に申請しました。許可されるとリクエストにこの値が付きます。",
   "secrets.blocked.noRecord":
-    "この接続先はまだブロックされています。エージェントがこの接続先を一度呼び出すと、ここで許可を依頼できます。管理者に直接頼むこともできます。",
+    "この接続先はまだブロックされています。エージェントがこの接続先を一度呼び出すと、ここで許可を申請できます。管理者に直接頼むこともできます。",
   "secrets.blocked.unchecked":
-    "まだブロックされている接続先です。許可を依頼できるか確認できませんでした。管理者に直接頼むこともできます。",
+    "まだブロックされている接続先です。許可を申請できるか確認できませんでした。管理者に直接頼むこともできます。",
+  "secrets.blocked.workspace":
+    "管理者が遮断した接続先のため、この値は付きません。使うには、管理者が「外部サイトへのアクセス」で遮断を解除する必要があります。",
+  "secrets.noValue":
+    "まだ値がないため、リクエストに付きません。［変更］から値を入力してください。",
+  "secrets.noValue.workspace":
+    "まだ値がないため、リクエストに付きません。管理者がワークスペース設定で値を入力する必要があります。",
   "secrets.change": "変更",
   "secrets.change.for": "{name} を変更",
   "secrets.add": "シークレットを追加",
@@ -365,17 +397,23 @@ export const secretsJa: Record<keyof typeof secretsKo, string> = {
   "secrets.replace.valueOf": "{name} の新しい値",
   "secrets.replace.description":
     "次のリクエストから新しい値が付きます。今の値は表示できません。",
+  "secrets.replace.first":
+    "まだ値がありません。保存すると次のリクエストからこの値が付きます。",
   "secrets.replace.fixed":
     "名前・接続先・付ける場所を変えるには、削除して追加し直してください。",
   "secrets.replace.submit": "新しい値を保存",
   "secrets.delete": "削除",
   "secrets.delete.title": "{name} を削除しますか？",
+  "secrets.delete.noValue":
+    "まだ値がなく、どのリクエストにも付いていないシークレットです。",
   "secrets.delete.workspace":
     "すべてのエージェントが次のリクエストからこの値を使えなくなります。",
   "secrets.delete.usedBy": "過去7日間に使ったエージェント: {agents}",
   "secrets.delete.usedByNone": "過去7日間に使ったエージェントはありません。",
   "secrets.delete.keeps":
-    "同じ名前の自分の値を使うエージェントには影響しません: {agents}",
+    "同じ名前のシークレットを別に持つエージェントには影響しません: {agents}",
+  "secrets.delete.shuts":
+    "この値で開いた接続先へ自分の値を送っているエージェントは、その接続先がブロックされます: {agents}",
   "secrets.delete.agent":
     "この値を使うのは {agent} だけです。ほかのエージェントには影響しません。",
   "secrets.delete.back":

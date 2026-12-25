@@ -30,6 +30,7 @@ import {
   sameNames,
   secretName,
   useAgentSecrets,
+  withoutValue,
 } from "../secrets-data.ts";
 import { useSecretDialogs } from "../secrets-dialogs.tsx";
 import { type SecretRow, SecretsTable } from "../secrets-table.tsx";
@@ -40,6 +41,10 @@ import {
   RequestState,
   useAgentRequests,
 } from "./egress-request.tsx";
+
+/** A value there is, that some address of it does not let through. */
+const heldBack = (secret: AgentSecret) =>
+  !withoutValue(secret) && secret.hosts.some(({ open }) => !open);
 
 /** What stands in the place of the list for someone who may not read it. */
 export function HiddenSecrets() {
@@ -67,10 +72,7 @@ export function AgentSecrets({ agent }: { readonly agent: Agent }) {
     addresses: destinations.data?.items,
     onOutcome: setOutcome,
   });
-  const refused = useRefused(
-    agent.id,
-    own.some(({ hosts }) => hosts.some(({ open }) => !open)),
-  );
+  const refused = useRefused(agent.id, own.some(heldBack));
   const asked = useAgentRequests(agent.id);
   const title = t("secrets.title");
   if (listed.isPending)
@@ -144,7 +146,7 @@ export function AgentSecrets({ agent }: { readonly agent: Agent }) {
     };
   };
   const ownRow = (secret: AgentSecret): SecretRow => {
-    const blocked = secret.hosts
+    const blocked = (withoutValue(secret) ? [] : secret.hosts)
       .filter(({ open }) => !open)
       .map(({ host, port }) => stuck({ host, port }));
     return {
@@ -170,15 +172,20 @@ export function AgentSecrets({ agent }: { readonly agent: Agent }) {
       ),
     };
   };
-  const workspaceRow = (secret: AgentSecret): SecretRow => ({
-    secret,
-    tag: t("secrets.tag.workspace"),
-    state: secret.overridden
-      ? { label: t("secrets.tag.unused"), variant: "gray" }
-      : secret.hosts.some(({ open }) => !open)
-        ? { label: t("secrets.tag.blocked"), variant: "amber" }
-        : undefined,
-  });
+  const workspaceRow = (secret: AgentSecret): SecretRow => {
+    // It opens its addresses itself: only a block holds it back.
+    const blocked = !secret.overridden && heldBack(secret);
+    return {
+      secret,
+      tag: t("secrets.tag.workspace"),
+      state: secret.overridden
+        ? { label: t("secrets.tag.unused"), variant: "gray" }
+        : blocked
+          ? { label: t("secrets.tag.blocked"), variant: "amber" }
+          : undefined,
+      notes: blocked ? [t("secrets.blocked.workspace")] : [],
+    };
+  };
 
   return (
     <>

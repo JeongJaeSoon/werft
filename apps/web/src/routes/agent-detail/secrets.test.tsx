@@ -149,6 +149,94 @@ describe("[보안] an agent's secrets", () => {
     expect(document.documentElement.outerHTML).not.toContain(typed);
   });
 
+  test("a workspace secret with no value opens nothing for the agent's own of that name", async () => {
+    open([
+      listed("REPORT_API_KEY", "report.example.com", {
+        level: "workspace",
+        has_key: false,
+        open: false,
+      }),
+    ]);
+    await rows();
+    const user = await setupUser();
+    await user.click(screen.getByRole("button", { name: "비밀 값 추가" }));
+    const dialog = await screen.findByRole("dialog", { name: "비밀 값 추가" });
+    const field = (name: string) => within(dialog).getByLabelText(name);
+    await user.type(field("이름"), "REPORT_API_KEY");
+    await user.type(field("주소"), "report.example.com");
+    expect(dialog.textContent).toContain("아직 막힌 주소입니다.");
+  });
+
+  test("a secret with no value says so and whose it is to enter, not that its address is blocked", async () => {
+    open([
+      listed("DEPLOY_HOOK_KEY", "hooks.example.com", {
+        has_key: false,
+        open: false,
+      }),
+      listed("REPORT_API_KEY", "report.example.com", {
+        level: "workspace",
+        has_key: false,
+        open: false,
+      }),
+    ]);
+    const [own, shared] = await rows();
+    for (const row of [own, shared]) {
+      expect(row?.textContent).toContain("값 없음");
+      expect(row?.textContent).not.toContain("막힘");
+    }
+    expect(own?.textContent).toContain("[변경]에서 값을 넣으세요.");
+    expect(shared?.textContent).toContain(
+      "어드민이 워크스페이스 설정에서 값을 넣어야 합니다.",
+    );
+    expect(screen.queryByRole("button", { name: /허용/ })).toBeNull();
+  });
+
+  test("a workspace secret an admin's block holds back says who can lift it", async () => {
+    open([
+      listed("REPORT_API_KEY", "report.example.com", {
+        level: "workspace",
+        open: false,
+      }),
+    ]);
+    const [row] = await rows();
+    expect(row?.textContent).toContain("막힘");
+    expect(row?.textContent).toContain(
+      "쓰려면 어드민이 외부 사이트 접속에서 차단을 풀어야 합니다.",
+    );
+  });
+
+  test.each([
+    ["the workspace's keeps the address open", false],
+    ["nothing else opens it", true],
+  ])(
+    "deleting says an address closes only when it does: %s",
+    async (_, closes) => {
+      open([
+        {
+          ...OWN,
+          hosts: OWN.hosts.map((host) => ({
+            ...host,
+            closes_on_delete: closes,
+          })),
+        },
+        REPLACED,
+      ]);
+      const user = await setupUser();
+      await user.click(
+        await screen.findByRole("button", { name: "SENTRY_TOKEN 변경" }),
+      );
+      await user.click(
+        within(
+          await screen.findByRole("dialog", { name: "SENTRY_TOKEN" }),
+        ).getByRole("button", { name: "삭제" }),
+      );
+      const confirm = await screen.findByRole("dialog", {
+        name: "SENTRY_TOKEN 비밀 값을 삭제할까요?",
+      });
+      expect(confirm.textContent?.includes("닫힙니다")).toBe(closes);
+    },
+  );
+
   test("changing and deleting go to this agent's own, and deleting says the workspace's takes over", async () => {
     const { api } = open([{ ...OWN, id: ID }, REPLACED], {
       [`PUT ${AGENT_LIST}/${ID}/key`]: () => json(200, { version: 2 }),
@@ -253,6 +341,25 @@ describe("[보안] an agent's secrets", () => {
         button((await rows())[0], "api.vendor.example:443 허용하기"),
       ).not.toBeNull(),
     );
+  });
+
+  test("the allowed addresses name no secret that has no value", async () => {
+    open(
+      [
+        listed("DEPLOY_HOOK_KEY", "hooks.example.com", {
+          has_key: false,
+          open: false,
+        }),
+      ],
+      {
+        [`GET ${ALLOWED}`]: () =>
+          json(200, { items: [destination("hooks.example.com")] }),
+      },
+    );
+    await rows();
+    const list = await screen.findByRole("list", { name: "허용 주소" });
+    expect(within(list).getAllByRole("listitem")).toHaveLength(1);
+    expect(list.textContent).not.toContain("비밀 값");
   });
 
   test("the allowed addresses name the secrets that go there, and those a secret alone opened", async () => {

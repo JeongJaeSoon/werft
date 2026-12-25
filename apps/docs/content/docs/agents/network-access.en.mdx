@@ -204,10 +204,12 @@ Allowed connections are recorded per agent too. When a session's engine goes out
 | Scope | API |
 | --- | --- |
 | One session (admins and agent admins who can read that session) | `GET /v1/sessions/{id}/egress-accesses` (one row per turn, route and address, oldest first) |
-| Whole workspace (admins only) | `GET /v1/workspace/egress-accesses` (one line per agent, route and address, latest first; `agent_id: null` for sessions without an agent) |
+| Whole workspace (admins only) | `GET /v1/workspace/egress-accesses` (one line per agent, route and address, latest date first; `agent_id: null` for sessions without an agent) |
 | One agent (admins · agent admins) | `GET /v1/agents/{id}/egress-accesses` (`404` if missing or deleted) |
 
 Rows of the one-session API carry `allowed_by`: the wildcard row (`*.docs.example.com`) when one opened the address, or `public:web_read` when [public web reading](#public-web-read) did. The console has no screen for reached addresses, so read them through the API.
+
+`last_on` of a grouped line is the date of the last connection, counted in UTC. Lines of the same date are in order of their address. When it was first allowed (`first_allowed_at`) keeps its time.
 
 All three accept `route` to read one route, and page by 50 rows (up to 100 with `limit`) through `next_cursor`. The readers are the same as for [refused addresses](#check-refused-addresses), and API keys are refused. `egress_accesses_readable` in a session's detail says whether the caller can read that session's rows. Cleaning up a session does not delete these records.
 
@@ -365,13 +367,15 @@ There is no switch. A connection is in use as soon as it has a key. Members and 
 
 1. Select **Add a secret** and enter the name, the value, the address, and how to attach it. The name becomes the environment variable name in sessions. The address must be `https`. Add the port if it is not 443. The value goes after `Authorization: Bearer` by default, or in a request header you name.
 2. To replace a value, select **Change** in its row and enter the new one. It is attached from the next request. To change the name, the address, or how it is attached, delete the secret and add it again.
-3. To delete it, select **Change**, then **Delete**. You confirm after seeing which agents can no longer use it.
+3. To delete it, select **Change**, then **Delete**. The confirmation says which agents can no longer use it, and which of the addresses it opened become blocked.
 
 A stored value is never shown again to anyone, not even its last characters. The list shows the name, the address, the date of the last use, and when and by whom it was changed. The date of the last use is a UTC date. In an agent's list it counts that agent's use only.
 
 An agent's **Connections** tab shows that agent's values together with the workspace's. Values marked **Workspace** cannot be changed there. Anyone who is neither an admin nor an admin of the agent sees a notice in place of the list.
 
-When an agent admin's value goes to an address that is still blocked, its row says **Blocked**. Once the agent has been refused at that address, you can ask to allow it from that row. Workspace admins allow it there directly.
+When an agent admin's value goes to an address that is still blocked, its row says **Blocked**. Once the agent has been refused at that address, you can ask to allow it from that row. Workspace admins allow it there directly. A workspace value opens its addresses itself, so it says **Blocked** only when an admin blocked the address. To use it, an admin has to lift the block.
+
+A row whose name and address are registered with no value saved yet says **No value**. Until a value is saved, nothing is attached to requests and its address is not opened.
 
 ### Register through the API [#api-connections-api]
 
@@ -381,7 +385,7 @@ When an agent admin's value goes to an address that is still blocked, its row sa
 
 Write an environment variable name with uppercase letters, digits and `_`. Names the platform sets, and names a tool reads its own settings from (`EDITOR`, names that start with `NPM_CONFIG_`, engine settings), are refused as `reserved`. The list is the one a repository's `.werft` file is held to. If a connection registered earlier uses a name that is blocked now, the session does not get it and that field in the `GET` list has `env_name_usable: false`. Delete the connection and register it under another name.
 
-`GET` returns the name, the addresses, the environment variable names, when and by whom the connection last changed, and the date it was last used. An agent's list also shows the workspace connections, and marks the ones its own replace as `overridden`. For each address, an agent's list also says in `open` whether this agent's requests can carry the connection's key there under the current settings. No part of a stored value can be read back.
+`GET` returns the name, the addresses, the environment variable names, when and by whom the connection last changed, and the date it was last used. An agent's list also shows the workspace connections, and marks the ones its own replace as `overridden`. For each address, an agent's list also says in `open` whether this agent's requests can carry the connection's key there under the current settings. A connection with no key saved yet has `has_key: false`, and its `open` is `false` too. `closes_on_delete` of an address says whether it is open now and becomes blocked once this connection is deleted. In the workspace's list, `closes_on_delete` of each agent in `replaced_by` holds the addresses that become blocked for that agent. No part of a stored value can be read back.
 
 Each change leaves one receipt, which names the connection, its addresses, and the agent when it is an agent connection.
 
@@ -424,7 +428,7 @@ Each request leaves one row with the time, session, connection, method, path, an
 Workspace admins see every agent's requests in the **Requests** tab of **Secrets**. Agent admins see their agent's requests in its **Connections** tab. You can filter by secret, by whose value was attached, and by who asked. Nothing after the `?` of a path is shown.
 
 - **Only requests of sessions you can view have a line.** A session you cannot open on the session screen has no line, even for an admin.
-- **Requests of sessions you cannot view** are only added up for each secret and address: the number of requests, the failures, and the date of the last use. These totals are not shown while you filter by who asked.
+- **Requests of sessions you cannot view** are only added up for each secret and address: the number of requests, the failures, the ones with an unknown result, and the date of the last use. These totals are not shown while you filter by who asked.
 - **Download CSV** holds the lines the screen shows, with the same filters. It does not hold the totals.
 
 ## Read next

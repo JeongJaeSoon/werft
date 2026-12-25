@@ -13,7 +13,12 @@ import {
 } from "@werft-ai/ui";
 import type { ReactNode } from "react";
 import { type Locale, type Translate, useI18n } from "../i18n/i18n.tsx";
-import { type Secret, secretAddresses, secretName } from "./secrets-data.ts";
+import {
+  type Secret,
+  secretAddresses,
+  secretName,
+  withoutValue,
+} from "./secrets-data.ts";
 import { changedText } from "./secrets-dialogs.tsx";
 
 /** A UTC date, as the day it names wherever it is read. */
@@ -71,13 +76,23 @@ export function SecretsTable({
         </TableHeader>
         <TableBody>
           {rows.map((row) => {
-            const { secret, tag, state, actions } = row;
+            const { secret, tag, actions } = row;
+            const state =
+              row.state ??
+              (withoutValue(secret)
+                ? {
+                    label: t("secrets.tag.noValue"),
+                    variant: "amber" as const,
+                  }
+                : undefined);
             const notes = [
               secret.fields.some((field) => !field.env_name_usable) &&
                 t("secrets.nameUnusable"),
+              withoutValue(secret) &&
+                t(actions ? "secrets.noValue" : "secrets.noValue.workspace"),
               ...(row.notes ?? []),
             ].filter(Boolean);
-            const last = lastText(t, locale, row);
+            const last = lastText(t, locale, { secret, state });
             const changed = changedText(t, locale, secret);
             return (
               <TableRow key={secret.id}>
