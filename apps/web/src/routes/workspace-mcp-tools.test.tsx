@@ -11,7 +11,7 @@ import {
 } from "../test-support/fake-api.ts";
 import { appHarness } from "../test-support/render-app.tsx";
 
-const { renderAt, screen, within } = await appHarness();
+const { renderAt, screen, waitFor, within } = await appHarness();
 
 const PAGE = "/settings/workspace/mcp-servers";
 const LIST = "/v1/workspace/mcp-servers";
@@ -62,6 +62,12 @@ function server(over: Partial<WorkspaceMcpServer> = {}): WorkspaceMcpServer {
     ...over,
   };
 }
+
+/** What a save of `server()` says it was read as. */
+const READ = {
+  expected_tool_default: "read_only",
+  expected_tool_choices: { edit_page: "allow" },
+};
 
 const routes = (
   items: readonly WorkspaceMcpServer[],
@@ -159,8 +165,57 @@ describe("워크스페이스 MCP 도구 권한", () => {
         .filter((call) => call.method === "PUT" && call.path === TOOLS)
         .map((call) => call.body),
     ).toEqual([
-      { tool_default: "allow_all", tool_choices: { search: "block" } },
+      { tool_default: "allow_all", tool_choices: { search: "block" }, ...READ },
     ]);
+  });
+
+  test("a save over what someone else saved says so under the button, shows what is saved now, and the next save starts from it", async () => {
+    let current = server();
+    const { api } = renderAt(PAGE, {
+      ...routes([]),
+      [`GET ${LIST}`]: () => json(200, { items: [current] }),
+      [`PUT ${TOOLS}`]: () =>
+        apiError(412, "VERSION_MISMATCH", "changed since"),
+    });
+    const { row, user } = await opened();
+    const search = () =>
+      (within(row).getByLabelText("search 어드민 값") as HTMLSelectElement)
+        .value;
+    const button = () =>
+      within(row).getByRole("button", { name: "wiki 도구 권한 저장" });
+    const save = () => user.click(button());
+    await user.selectOptions(
+      within(row).getByLabelText("search 어드민 값"),
+      "allow",
+    );
+    current = server({
+      tools: server().tools.map((tool) => ({ ...tool, choice: "block" })),
+    });
+    await save();
+    const said = translate("ko", "workspaceMcp.error.VERSION_MISMATCH");
+    await screen.findByText(said);
+    expect(button().nextElementSibling?.textContent).toBe(said);
+    await waitFor(() => expect(search()).toBe("block"));
+    await save();
+    await waitFor(() =>
+      expect(
+        api.calls
+          .filter((call) => call.method === "PUT")
+          .map((call) => call.body),
+      ).toEqual([
+        {
+          tool_default: "read_only",
+          tool_choices: { search: "allow", edit_page: "allow" },
+          ...READ,
+        },
+        {
+          tool_default: "read_only",
+          tool_choices: { search: "block", edit_page: "block" },
+          expected_tool_default: "read_only",
+          expected_tool_choices: { search: "block", edit_page: "block" },
+        },
+      ]),
+    );
   });
 
   test("a save that changed nothing says so", async () => {
@@ -258,7 +313,7 @@ describe("워크스페이스 MCP 도구 권한", () => {
         .filter((call) => call.method === "PUT" && call.path === TOOLS)
         .map((call) => call.body),
     ).toEqual([
-      { tool_default: "allow_all", tool_choices: { search: "block" } },
+      { tool_default: "allow_all", tool_choices: { search: "block" }, ...READ },
     ]);
     expect(row.textContent).not.toContain("초안에서 뺐습니다");
   });
@@ -463,6 +518,13 @@ describe("워크스페이스 MCP 도구 안내 문장, 세 언어", () => {
       ja: "サーバーから消えたツール 3 個(A, B, C)を下書きから外しました",
     },
     {
+      name: "a save over what someone else saved",
+      key: "workspaceMcp.error.VERSION_MISMATCH",
+      ko: "그사이 다른 사람이 이 설정을 바꿔서 저장하지 않았습니다. 저장된 값을 다시 읽었으니 확인한 뒤 고치세요.",
+      en: "Someone else changed these settings meanwhile, so nothing was saved. The saved values were read again. Check them, then make your change.",
+      ja: "その間にほかの人がこの設定を変更したため、保存しませんでした。保存されている値を読み直しました。確認してから変更してください。",
+    },
+    {
       name: "one tool read away",
       key: "workspaceMcp.toolRules.dropped",
       ko: "서버에서 사라진 도구를 초안에서 뺐습니다: A",
@@ -478,8 +540,8 @@ describe("워크스페이스 MCP 도구 안내 문장, 세 언어", () => {
     },
   ] as const;
 
-  test("the tool sentences are three rows", () => {
-    expect(SENTENCES).toHaveLength(3);
+  test("the tool sentences are four rows", () => {
+    expect(SENTENCES).toHaveLength(4);
   });
 
   test.each(SENTENCES)("$name", ({ key, ko, en, ja }) => {

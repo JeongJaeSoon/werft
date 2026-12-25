@@ -11,8 +11,8 @@ const FLUSH = "0000";
 // before the remote's objects are fetched.
 const CAPABILITIES =
   "report-status delete-refs ofs-delta no-thin object-format=sha1";
-/** A reason is one line of a client's output. */
-const MAX_REASON_CHARS = 1_000;
+/** A reason is one line of a client's output; the longest names twenty files. */
+const MAX_REASON_CHARS = 10_000;
 
 const COMMAND = /^([0-9a-f]{40}) ([0-9a-f]{40}) ([^\0\n]+)/;
 

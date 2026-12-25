@@ -696,13 +696,13 @@ integration("settings console writes", () => {
       expect(written.map((one) => one.result)).toEqual([
         {
           connection_id: "en-legacy",
-          endpoint: "https://models.example.com./v1",
+          endpoint: "https://models.example.com.",
           host_port: "models.example.com:443",
           source: "console",
         },
         {
           connection_id: "en-legacy",
-          endpoint: "https://models.example.com./v1",
+          endpoint: "https://models.example.com.",
           host_port: "models.example.com:443",
           source: "console",
         },

@@ -23,6 +23,7 @@
     "./testing/reviewable": "./src/testing/reviewable-contract.ts",
     "./testing/workflow-runnable": "./src/testing/workflow-runnable-contract.ts",
     "./testing/pushable": "./src/testing/pushable-contract.ts",
+    "./testing/push-scan": "./src/testing/push-scan.ts",
     "./testing/delivery": "./src/testing/delivery-contract.ts",
     "./testing/conversation-turn-queue": "./src/testing/conversation-turn-queue-contract.ts",
     "./testing/conversation-runtime-tokens": "./src/testing/conversation-runtime-token-contract.ts",
