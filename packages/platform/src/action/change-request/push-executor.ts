@@ -78,16 +78,18 @@ export function createPushExecutor(deps: {
       remote?: { remoteUrl: string; remoteRef: string },
     ): PushOutcome => ({ state: "failed", refusal, ...remote });
     if (job.attempt > maxAttempts) return refuse("lease_expired");
-    const repository = Object.hasOwn(catalog.repositories, job.repositoryId)
-      ? catalog.repositories[job.repositoryId]
-      : undefined;
-    if (
-      repository === undefined ||
-      job.repositoryBinding === null ||
-      repositoryBinding(job.repositoryId, repository) !== job.repositoryBinding
-    ) {
-      return refuse("catalog_changed");
-    }
+    /** The catalog's entry while it is still the one that was asked for. */
+    const pinned = () => {
+      const entry = Object.hasOwn(catalog.repositories, job.repositoryId)
+        ? catalog.repositories[job.repositoryId]
+        : undefined;
+      return entry !== undefined &&
+        repositoryBinding(job.repositoryId, entry) === job.repositoryBinding
+        ? entry
+        : undefined;
+    };
+    const repository = pinned();
+    if (repository === undefined) return refuse("catalog_changed");
     const branch = job.targetBranch;
     const remote = {
       remoteUrl: repository.url,
@@ -147,7 +149,8 @@ export function createPushExecutor(deps: {
           bundles: source.files,
           commit: job.gitCommit,
           deadline,
-          stillAllowed: async () => true,
+          stillAllowed: async () =>
+            pinned() !== undefined && (await store.stillAllowed(job)),
         },
         { push_request_id: job.id },
       );
