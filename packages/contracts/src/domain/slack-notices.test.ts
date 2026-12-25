@@ -404,6 +404,9 @@ describe("approvalWaitText", () => {
         expect(approvalWaitText(locale, { stage: "ended", place })).toBe(
           m.approvalWaitEnded,
         );
+        expect(
+          approvalWaitText(locale, { stage: "ended", cut: true, place }),
+        ).toBe(m.approvalWaitCut);
         for (const stage of ["parked", "reminder", "last"] as const) {
           expect(said(stage)).toContain(date);
           expect(said(stage)).not.toContain(other);

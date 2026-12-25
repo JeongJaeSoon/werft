@@ -35,13 +35,21 @@ export type UnconfirmedWorkKind = (typeof UNCONFIRMED_WORK_KIND_VALUES)[number];
 export const ENDING_ASKED_AS_VALUES = ["requester", "agent_admin"] as const;
 export type EndingAskedAs = (typeof ENDING_ASKED_AS_VALUES)[number];
 
+/**
+ * What cut the work off: a person closed the session, or a request its turn
+ * waited on expired with no answer, which leaves the session open.
+ */
+export const ENDING_CAUSE_VALUES = ["closed", "wait_expired"] as const;
+export type EndingCause = (typeof ENDING_CAUSE_VALUES)[number];
+
 type EndingNotice = {
+  cause: EndingCause;
   as: EndingAskedAs;
   agentName: string;
   /** Null when its reader cannot see the session now; its title may be none. */
   session: { title: string | null } | null;
   sessionId: string;
-  /** When it was ended, as its reader is shown a time. */
+  /** When it was cut off, as its reader is shown a time. */
   endedAt: string;
   kinds: readonly UnconfirmedWorkKind[];
 };
@@ -58,6 +66,8 @@ const COPY: Record<
   {
     closed: Record<EndingAskedAs, string>;
     closedUnnamed: Record<EndingAskedAs, string>;
+    expired: Record<EndingAskedAs, string>;
+    expiredUnnamed: Record<EndingAskedAs, string>;
     unconfirmed: string;
     hidden: string;
     adminHidden: string;
@@ -74,6 +84,18 @@ const COPY: Record<
     closedUnnamed: {
       requester: "맡기신 세션 하나가 닫혔어요.",
       agent_admin: "{agent}의 세션 하나가 닫혔어요.",
+    },
+    expired: {
+      requester:
+        "답을 기다리던 요청이 만료되어, 맡기신 세션에서 하던 일이 끊겼어요: {title}",
+      agent_admin:
+        "답을 기다리던 요청이 만료되어, {agent}의 세션에서 하던 일이 끊겼어요: {title}",
+    },
+    expiredUnnamed: {
+      requester:
+        "답을 기다리던 요청이 만료되어, 맡기신 세션에서 하던 일이 끊겼어요.",
+      agent_admin:
+        "답을 기다리던 요청이 만료되어, {agent}의 세션에서 하던 일이 끊겼어요.",
     },
     unconfirmed:
       "하던 일이 밖에 이미 반영됐을 수 있어요. 끝났는지는 확인하지 못했어요.",
@@ -98,6 +120,18 @@ const COPY: Record<
       requester: "A session you asked for was closed.",
       agent_admin: "A session of {agent} was closed.",
     },
+    expired: {
+      requester:
+        "A request expired with no answer, which cut off the work in a session you asked for: {title}",
+      agent_admin:
+        "A request expired with no answer, which cut off the work in a session of {agent}: {title}",
+    },
+    expiredUnnamed: {
+      requester:
+        "A request expired with no answer, which cut off the work in a session you asked for.",
+      agent_admin:
+        "A request expired with no answer, which cut off the work in a session of {agent}.",
+    },
     unconfirmed:
       "The work in progress may already have taken effect outside. I could not confirm whether it finished.",
     hidden:
@@ -121,6 +155,18 @@ const COPY: Record<
       requester: "依頼されたセッションが1件閉じられました。",
       agent_admin: "{agent} のセッションが1件閉じられました。",
     },
+    expired: {
+      requester:
+        "回答を待っていたリクエストの期限が切れたため、依頼されたセッションの作業が途中で止まりました: {title}",
+      agent_admin:
+        "回答を待っていたリクエストの期限が切れたため、{agent} のセッションの作業が途中で止まりました: {title}",
+    },
+    expiredUnnamed: {
+      requester:
+        "回答を待っていたリクエストの期限が切れたため、依頼されたセッションの作業が途中で止まりました。",
+      agent_admin:
+        "回答を待っていたリクエストの期限が切れたため、{agent} のセッションの作業が途中で止まりました。",
+    },
     unconfirmed:
       "進行中の作業がすでに外部に反映されている可能性があります。終わったかどうかは確認できませんでした。",
     hidden:
@@ -138,16 +184,20 @@ const COPY: Record<
 };
 
 /**
- * What the person whose work a closed session was doing is told, the same in
- * Slack and in the console's inbox. Someone who cannot see the session now
+ * What the person whose work was cut off is told, the same in Slack and in
+ * the console's inbox: what cut it off, then that nobody knows how it ended. Someone who cannot see the session now
  * gets neither its title nor the work, only its id to have it checked; an
  * admin of its agent gets the time and the kinds of work, and not the id.
  */
 export function endingNoticeText(
   locale: UserLocale,
-  { as, agentName, session, sessionId, endedAt, kinds }: EndingNotice,
+  { cause, as, agentName, session, sessionId, endedAt, kinds }: EndingNotice,
 ): string {
   const copy = COPY[locale];
+  const [titled, unnamed] =
+    cause === "closed"
+      ? [copy.closed, copy.closedUnnamed]
+      : [copy.expired, copy.expiredUnnamed];
   const said = (line: string) =>
     line
       .replace("{agent}", () => agentName)
@@ -158,15 +208,15 @@ export function endingNoticeText(
       kinds.includes(kind),
     ).map((kind) => copy.kinds[kind]);
     return [
-      `${said(copy.closedUnnamed[as])} ${copy.unconfirmed}`,
+      `${said(unnamed[as])} ${copy.unconfirmed}`,
       `${copy.time}: ${endedAt}`,
       ...(named.length === 0 ? [] : [`${copy.work}: ${named.join(", ")}`]),
       copy.adminHidden,
     ].join("\n");
   }
   if (session === null) {
-    return `${said(copy.closedUnnamed[as])} ${copy.unconfirmed} ${said(copy.hidden)}`;
+    return `${said(unnamed[as])} ${copy.unconfirmed} ${said(copy.hidden)}`;
   }
-  const closed = session.title === null ? copy.closedUnnamed : copy.closed;
-  return `${said(closed[as])}\n${copy.unconfirmed}`;
+  const opening = session.title === null ? unnamed : titled;
+  return `${said(opening[as])}\n${copy.unconfirmed}`;
 }

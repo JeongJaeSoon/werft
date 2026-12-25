@@ -26,6 +26,10 @@ import { sessions } from "./schema.ts";
  * replicas ask GitHub about what no record says (`read_due_at`), and the
  * reconciler tells the people whose work stays unconfirmed (`told_at`, set
  * whether or not there was anyone to tell).
+ *
+ * Also a turn's end on a request that expired, once it cut off such work and
+ * its own line did not reach whoever it was for (tellWaitEnded): written told,
+ * under an id of its own, with no execution to see gone (`gone_at` null).
  */
 export const sessionEndings = pgTable(
   "session_endings",

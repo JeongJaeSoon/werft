@@ -22,6 +22,7 @@ import {
   type SQL,
   sql,
 } from "drizzle-orm";
+import { type AnyPgColumn, alias } from "drizzle-orm/pg-core";
 import type { DB_NOW } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import {
@@ -91,6 +92,56 @@ export function heldAfterExpiry(at: Date | typeof DB_NOW) {
       sql`(SELECT 1 FROM ${turnContinuations} c WHERE c.parked_turn_id = ${pendingRequests.turnId})`,
     ),
   );
+}
+
+/**
+ * A request held live that ran out of its time by `at` with no answer: that
+ * ends its turn (endExpiredWait), and the wait of every request beside it.
+ * One closed for another reason before then ends nothing.
+ */
+export function ranOutLive(
+  request: Record<
+    "answeredAt" | "parkedAt" | "expiresAt" | "settledOutcome",
+    AnyPgColumn
+  >,
+  at: Date | SQL,
+) {
+  return and(
+    isNull(request.answeredAt),
+    isNull(request.parkedAt),
+    lte(request.expiresAt, at),
+    or(isNull(request.settledOutcome), eq(request.settledOutcome, "expired")),
+  );
+}
+
+/**
+ * Whether the outer query's request closed within its own time because one
+ * beside it ran out of its own. An answer that came first and was dropped
+ * unused with the turn (`cancelled`) closed the same way: nothing acted on
+ * it. Until the worker says so, one with no answer is judged at its close,
+ * or now.
+ */
+export function closedWithWait(db: Database) {
+  const beside = alias(pendingRequests, "beside");
+  const closedAt = sql`CASE WHEN ${pendingRequests.answeredAt} IS NULL
+    THEN coalesce(${pendingRequests.resolvedAt}, ${STATEMENT_NOW})
+    WHEN ${pendingRequests.settledOutcome} = 'cancelled'
+    THEN ${pendingRequests.settledAt} END`;
+  return sql<boolean>`coalesce(${and(
+    isNull(pendingRequests.parkedAt),
+    gt(pendingRequests.expiresAt, closedAt),
+    exists(
+      db
+        .select({ one: sql`1` })
+        .from(beside)
+        .where(
+          and(
+            eq(beside.turnId, pendingRequests.turnId),
+            ranOutLive(beside, closedAt),
+          ),
+        ),
+    ),
+  )}, false)`;
 }
 
 /** What a person can answer now: open, or held after its expiry. */

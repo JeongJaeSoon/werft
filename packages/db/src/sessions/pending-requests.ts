@@ -89,7 +89,9 @@ import {
   answerable,
   answerableRequest,
   askerIsLive,
+  closedWithWait,
   heldAfterExpiry,
+  ranOutLive,
 } from "./pending-status.ts";
 import {
   insertAcceptance,
@@ -841,6 +843,7 @@ export function createPostgresPendingRequests(
         .select({
           kind: pendingRequests.kind,
           answer: pendingRequests.answer,
+          waitEnded: closedWithWait(db),
           open: openNow(db, sessionId, requestId),
         })
         .from(pendingRequests)
@@ -850,7 +853,9 @@ export function createPostgresPendingRequests(
       if (!row) return null;
       const kind = row.kind === "permission" ? "permission" : "question";
       if (row.open) return { state: "open", kind };
-      if (row.answer === null) return { state: "closed", kind };
+      if (row.answer === null || row.waitEnded) {
+        return { state: "closed", kind };
+      }
       if (kind === "question") return { state: "answered", kind };
       const stored = row.answer as { decision?: unknown; remember?: unknown };
       return {
@@ -873,15 +878,7 @@ export function createPostgresPendingRequests(
           createdAt: pendingRequests.createdAt,
           expiresAt: pendingRequests.expiresAt,
           expired: sql<boolean>`${pendingRequests.expiresAt} <= ${DB_NOW}`,
-          // Closed within its own time, by another of its turn's held live
-          // that ran out of its own: that ends the turn (endExpiredWait),
-          // which can come before the worker says this one closed.
-          waitEnded: sql<boolean>`${pendingRequests.parkedAt} IS NULL
-            AND ${pendingRequests.expiresAt} > coalesce(${pendingRequests.resolvedAt}, ${DB_NOW})
-            AND EXISTS (SELECT 1 FROM ${pendingRequests} beside
-              WHERE beside.turn_id = ${pendingRequests.turnId}
-                AND beside.answered_at IS NULL AND beside.parked_at IS NULL
-                AND beside.expires_at <= coalesce(${pendingRequests.resolvedAt}, ${DB_NOW}))`,
+          waitEnded: closedWithWait(db),
           settledReason: pendingRequests.settledReason,
           admissionState: sessions.admissionState,
           open: openNow(db, sessionId, requestId),
@@ -909,7 +906,7 @@ export function createPostgresPendingRequests(
       } | null;
       const state = row.open
         ? ("open" as const)
-        : answer === null
+        : answer === null || row.waitEnded
           ? ("closed" as const)
           : ("answered" as const);
       const decider = (row.answeredBy as { actor_user_id?: unknown } | null)
@@ -1228,6 +1225,21 @@ export function createPostgresPendingRequests(
         // usually ended too, and the answer is late, not misdirected.
         if (lapsed && !held) {
           return { outcome: "expired" };
+        }
+        // One beside it ran out first: its turn ends there, and takes no
+        // more answers from then on.
+        if (pending.parkedAt === null) {
+          const [ranOut] = await tx
+            .select({ id: pendingRequests.requestId })
+            .from(pendingRequests)
+            .where(
+              and(
+                eq(pendingRequests.turnId, pending.turnId),
+                ranOutLive(pendingRequests, at),
+              ),
+            )
+            .limit(1);
+          if (ranOut) return { outcome: "expired" };
         }
         // The session row is locked, so nothing can move the epoch, the
         // lease or the turn while this reads them. A parked request is

@@ -183,6 +183,7 @@ const endingAt = (over: Record<string, unknown> = {}) => {
     session: { title: "배포 스크립트 정리" },
     agent_name: "배포 지기",
     asked_as: "requester",
+    cause: "closed",
     ended_at: "2026-12-07T08:10:00.000Z",
     work_kinds: [],
     told_at: "2026-12-07T08:25:30.000Z",
@@ -229,6 +230,30 @@ test("a closed session whose work outside nobody could confirm is stopped work t
   await user.click(within(panel).getByRole("link", { name: "세션 열기" }));
   await waitFor(() => expect(seen()).toBe(1));
   expect(history.location.pathname).toBe(`/sessions/${SESSION}`);
+});
+
+test("work cut off by a request that expired says so first, and never that the session was closed", async () => {
+  endingAt({ cause: "wait_expired" });
+  const text = (await detail()).textContent ?? "";
+  expect(text).toContain(
+    "답을 기다리던 요청이 만료되어, 맡기신 세션에서 하던 일이 끊겼어요: 배포 스크립트 정리",
+  );
+  expect(text).toContain("끝났는지는 확인하지 못했어요.");
+  expect(text).not.toContain("닫혔어요");
+});
+
+test("an admin who cannot see a session cut off so reads the same of it, under a name that says so", async () => {
+  endingAt({
+    cause: "wait_expired",
+    session: null,
+    asked_as: "agent_admin",
+    work_kinds: ["tool"],
+  });
+  const text = (await detail()).textContent ?? "";
+  expect(text).toContain(
+    "답을 기다리던 요청이 만료되어, 배포 지기의 세션에서 하던 일이 끊겼어요.",
+  );
+  expect(screen.getByRole("table").textContent).toContain("일이 끊긴 세션");
 });
 
 test("someone who cannot see that session now reads its id and no title, and puts the line away", async () => {

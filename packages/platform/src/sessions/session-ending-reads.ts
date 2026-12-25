@@ -173,8 +173,9 @@ export function createSessionEndingReads(deps: {
 }
 
 /**
- * The closed sessions whose unconfirmed work a person's inbox lists, until
- * they open each. One they can no longer see is listed without its title.
+ * The sessions whose unconfirmed work a person's inbox lists, closed or cut
+ * off by an expired request, until they open each. One they can no longer see
+ * is listed without its title.
  */
 export function createEndingNoticeService({
   authorization,
@@ -197,6 +198,7 @@ export function createEndingNoticeService({
         session: row.session,
         agent_name: row.agentName,
         asked_as: row.as,
+        cause: row.cause,
         ended_at: row.endedAt.toISOString(),
         work_kinds: row.workKinds,
         told_at: row.toldAt.toISOString(),

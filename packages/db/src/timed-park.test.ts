@@ -965,6 +965,143 @@ test("a turn ended on a request that expired live leaves the session waiting for
   ]);
 });
 
+describe("a request beside one that expires while both are held live", () => {
+  const service = () =>
+    createPendingRequestService({
+      authorization: databasePolicy(db),
+      store: createPostgresPendingRequests(db),
+    });
+  const allow = (turn: { sessionId: string }, requestId: string) =>
+    service().answer(owner, turn.sessionId, {
+      idempotencyKey: crypto.randomUUID(),
+      body: { request_id: requestId, kind: "permission", decision: "allow" },
+    });
+  const runsOut = (requestId: string) =>
+    db
+      .update(pendingRequests)
+      .set({ expiresAt: new Date(Date.now() - 1_000) })
+      .where(eq(pendingRequests.requestId, requestId));
+  type Settled = NonNullable<
+    Parameters<
+      Awaited<ReturnType<typeof askingTurn>>["gateway"]["pendingControl"]
+    >[1]["settled"]
+  >;
+  const settle = (
+    turn: Awaited<ReturnType<typeof askingTurn>>,
+    settled: Settled,
+  ) =>
+    turn.gateway.pendingControl(turn.principal, {
+      ...turn.scope,
+      answers_after: 0,
+      settled,
+    });
+  const shown = async (turn: { sessionId: string }, requestId: string) => {
+    const display = await createPostgresPendingRequests(db).displayOf(
+      owner.ownerId,
+      turn.sessionId,
+      requestId,
+    );
+    return {
+      state: display?.state,
+      decision: display?.decision,
+      closedReason: display?.closedReason,
+      outcome: await service().outcome(owner, turn.sessionId, requestId),
+    };
+  };
+
+  test("takes no answer from then on, though its own time is not up", async () => {
+    const turn = await askingTurn();
+    const first = await turn.register({ checkpoint: false });
+    const beside = await turn.register({ checkpoint: false });
+    await runsOut(first.requestId);
+
+    await expect(allow(turn, beside.requestId)).rejects.toMatchObject({
+      code: "REQUEST_EXPIRED",
+    });
+    expect((await row(beside.requestId)).answeredAt).toBeNull();
+  });
+
+  test("still takes one when the other was withdrawn before its time ran out", async () => {
+    const turn = await askingTurn();
+    const first = await turn.register({ checkpoint: false });
+    const beside = await turn.register({ checkpoint: false });
+    await settle(turn, [{ request_id: first.requestId, outcome: "cancelled" }]);
+    await runsOut(first.requestId);
+
+    await allow(turn, beside.requestId);
+    expect((await row(beside.requestId)).answeredAt).not.toBeNull();
+  });
+
+  test("answered before then but dropped with the turn, reads as closed with it and not as allowed, and its card is drawn again", async () => {
+    const turn = await askingTurn();
+    const first = await turn.register({ checkpoint: false });
+    const beside = await turn.register({ checkpoint: false });
+    await allow(turn, beside.requestId);
+    expect(await shown(turn, beside.requestId)).toMatchObject({
+      state: "answered",
+      decision: "allow",
+    });
+    const cardId = crypto.randomUUID();
+    await client.exec("SET session_replication_role = replica");
+    await db.insert(slackOutbox).values({
+      id: cardId,
+      workspaceId: crypto.randomUUID(),
+      agentId: crypto.randomUUID(),
+      slackAppId: crypto.randomUUID(),
+      installationId: crypto.randomUUID(),
+      kind: "input_notice",
+      channelId: "C0ROOM",
+      threadTs: "1.1",
+      sessionId: turn.sessionId,
+      body: { text: "card" },
+      dedupeKey: `prompt:${crypto.randomUUID()}:${beside.requestId}`,
+      status: "sent",
+      slackTs: "2.2",
+      settleState: "settled",
+      settleRendered: "allowed",
+    });
+    await client.exec("SET session_replication_role = origin");
+    await runsOut(first.requestId);
+
+    await settle(turn, [
+      { request_id: first.requestId, outcome: "expired" },
+      {
+        request_id: beside.requestId,
+        outcome: "cancelled",
+        reason: "interrupt",
+      },
+    ]);
+
+    expect(await shown(turn, beside.requestId)).toEqual({
+      state: "closed",
+      decision: null,
+      closedReason: "wait_ended",
+      outcome: { state: "closed", kind: "permission" },
+    });
+    const [card] = await db
+      .select({ state: slackOutbox.settleState })
+      .from(slackOutbox)
+      .where(eq(slackOutbox.id, cardId));
+    expect(card).toEqual({ state: "due" });
+  });
+
+  test("answered and acted on, still reads as allowed", async () => {
+    const turn = await askingTurn();
+    const first = await turn.register({ checkpoint: false });
+    const beside = await turn.register({ checkpoint: false });
+    await allow(turn, beside.requestId);
+    await settle(turn, [{ request_id: beside.requestId, outcome: "answered" }]);
+    await runsOut(first.requestId);
+    await settle(turn, [{ request_id: first.requestId, outcome: "expired" }]);
+
+    expect(await shown(turn, beside.requestId)).toMatchObject({
+      state: "answered",
+      decision: "allow",
+      outcome: { state: "answered", decision: "allow" },
+    });
+  });
+});
+
 describe("the receipt of the input whose turn parks", () => {
   test("a parking finalize settles it succeeded, with no error: a park waits for a person and is no failure", async () => {
     const turn = await askingTurn();

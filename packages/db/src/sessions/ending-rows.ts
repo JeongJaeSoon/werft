@@ -1,4 +1,8 @@
-import { parseSessionId, type UnconfirmedWork } from "@werft-ai/contracts";
+import {
+  type EndingCause,
+  parseSessionId,
+  type UnconfirmedWork,
+} from "@werft-ai/contracts";
 import {
   type EndingLook,
   type EndingNoticeStore,
@@ -161,6 +165,10 @@ const isUnconfirmed = (item: EndingWork) =>
 export const unconfirmedOf = (work: readonly EndingWork[] | null) =>
   (work ?? []).filter(isUnconfirmed);
 
+/** What cut the work off, of an ending whose person was told. */
+export const causeOf = (ending: { goneAt: Date | null }): EndingCause =>
+  ending.goneAt === null ? "wait_expired" : "closed";
+
 /** Each kind of the work once. */
 export const kindsOf = (work: readonly EndingWork[]) => [
   ...new Set(work.map(({ kind }) => kind)),
@@ -183,6 +191,8 @@ export async function unconfirmedWorkOf(
       and(
         eq(sessionEndings.sessionId, sessionId),
         isNotNull(sessionEndings.toldAt),
+        // Not what an expired request cut off while it was open (`causeOf`).
+        isNotNull(sessionEndings.goneAt),
       ),
     )
     .orderBy(asc(sessionEndings.createdAt));
@@ -245,8 +255,9 @@ export async function unconfirmedWorkOf(
 export type EndingDmFailed = (receiptId: SQL, userId: SQL) => SQL;
 
 /**
- * The endings a person is told of in the console: those with no Slack
- * account to take a message, and those whose message Slack did not take.
+ * The endings a person is told of in the console, a turn's cut off by an
+ * expired request included: those with no Slack account to take a message,
+ * and those whose message Slack did not take.
  */
 export function createPostgresEndingNoticeStore(
   db: Database,
@@ -269,6 +280,7 @@ export function createPostgresEndingNoticeStore(
             string | null
           >`CASE WHEN ${visible} THEN ${parts.servedTitle("sessions")} END`,
           endedAt: sessionEndings.createdAt,
+          goneAt: sessionEndings.goneAt,
           work: sessionEndings.work,
           toldAt,
         })
@@ -285,8 +297,9 @@ export function createPostgresEndingNoticeStore(
         )
         .orderBy(asc(toldAt), asc(receiptId))
         .limit(input.limit);
-      return rows.map(({ visible: sees, title, work, ...row }) => ({
+      return rows.map(({ visible: sees, title, work, goneAt, ...row }) => ({
         ...row,
+        cause: causeOf({ goneAt }),
         sessionId: parseSessionId(row.sessionId),
         session: sees ? { title } : null,
         workKinds:

@@ -203,7 +203,8 @@ export const STATUS_OF_TURNS = sql<
  * After a write that queued, ended or cancelled turns: a session that takes
  * input reads as its turns say, the stream says so once, and with nothing
  * left to run no worker is asked for. Any other admission keeps the status
- * its own writer gave it.
+ * its own writer gave it, and so does a session that failed for want of its
+ * model: what waits there runs with the next input, which asks for a worker.
  */
 export async function settleStatus(
   tx: Database,
@@ -217,6 +218,10 @@ export async function settleStatus(
         eq(sessions.id, input.sessionId),
         eq(sessions.admissionState, "active"),
         sql`${sessions.status} IS DISTINCT FROM ${STATUS_OF_TURNS}`,
+        sql`NOT (${sessions.status} = 'failed' AND ${STATUS_OF_TURNS} = 'queued'
+          AND ${sessions.executionId} IS NULL AND ${sessions.podId} IS NULL
+          AND NOT EXISTS (SELECT 1 FROM ${unassignedSessions} u
+            WHERE u.session_id = ${sessions}.id))`,
       ),
     )
     .returning({ status: sessions.status });
@@ -262,7 +267,12 @@ export async function takeInputAgain(
  */
 export async function settleStaleStatuses(
   db: Database,
-  options: { limit: number; dryRun: boolean },
+  options: {
+    limit: number;
+    dryRun: boolean;
+    /** One session's failure is told here; the others are still settled. */
+    onError: (sessionId: string, error: unknown) => void;
+  },
 ): Promise<string[]> {
   const stale = rowsOf<{ id: string }>(
     await db.execute(sql`
@@ -279,17 +289,23 @@ export async function settleStaleStatuses(
       LIMIT ${options.limit}`),
   ).map((row) => row.id);
   if (options.dryRun) return stale;
+  const settled: string[] = [];
   for (const sessionId of stale) {
-    await db.transaction(async (tx) => {
-      await tx
-        .select({ id: sessions.id })
-        .from(sessions)
-        .where(eq(sessions.id, sessionId))
-        .for("update");
-      await settleStatus(tx, { sessionId, now: await dbNow(tx) });
-    });
+    try {
+      await db.transaction(async (tx) => {
+        await tx
+          .select({ id: sessions.id })
+          .from(sessions)
+          .where(eq(sessions.id, sessionId))
+          .for("update");
+        await settleStatus(tx, { sessionId, now: await dbNow(tx) });
+      });
+      settled.push(sessionId);
+    } catch (error) {
+      options.onError(sessionId, error);
+    }
   }
-  return stale;
+  return settled;
 }
 
 /**

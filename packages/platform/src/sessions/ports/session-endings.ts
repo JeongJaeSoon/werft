@@ -1,5 +1,6 @@
 import type {
   EndingAskedAs,
+  EndingCause,
   SessionId,
   UnconfirmedWorkKind,
 } from "@werft-ai/contracts";
@@ -46,6 +47,7 @@ export type UnseenEndingNotice = {
   id: string;
   sessionId: SessionId;
   as: EndingAskedAs;
+  cause: EndingCause;
   agentName: string | null;
   /** Null when they cannot see the session now. */
   session: { title: string | null } | null;

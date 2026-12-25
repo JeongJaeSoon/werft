@@ -269,7 +269,16 @@ export async function runReconciler(input: {
     dry_run: dryRun,
     session_ids: reminded,
   });
-  const statusesSettled = await input.settleStatuses({ dryRun, limit });
+  // Nor on this one: the next pass finds the same sessions again.
+  const statusesSettled = await input
+    .settleStatuses({ dryRun, limit })
+    .catch((error: unknown) => {
+      input.logger.warn("Session statuses not settled", {
+        dry_run: dryRun,
+        error: error instanceof Error ? error.message : String(error),
+      });
+      return [];
+    });
   input.logger.info("Session statuses settled from their turns", {
     dry_run: dryRun,
     session_ids: statusesSettled,

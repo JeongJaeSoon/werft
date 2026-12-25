@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, test } from "bun:test";
 import type { AdmissionState, SessionStatus } from "@werft-ai/contracts";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
-import { asc, eq, inArray } from "drizzle-orm";
+import { asc, eq, inArray, sql } from "drizzle-orm";
 import { createPostgresSessionReader } from "../index.ts";
 import type { Database } from "../queries.ts";
 import {
@@ -128,6 +128,44 @@ describe("a session reads the same in its detail, a list and its Slack thread", 
   );
 });
 
+const onError = (_sessionId: string, error: unknown) => {
+  throw error;
+};
+
+test("a session whose status cannot be settled is named, and the others are settled", async () => {
+  await settleStaleStatuses(db, { limit: 1_000, dryRun: false, onError });
+  const ids = await Promise.all(
+    [0, 1, 2].map(async () => (await lifecycle.reach(db, [])).sessionId),
+  );
+  await db
+    .update(sessions)
+    .set({ status: "idle" })
+    .where(inArray(sessions.id, ids));
+  const [stuck] = await settleStaleStatuses(db, {
+    limit: 1_000,
+    dryRun: true,
+    onError,
+  });
+  if (stuck === undefined) throw new Error("nothing is stale");
+  // Its event cannot be written; which is the first the pass comes to.
+  await db.execute(
+    sql.raw(`ALTER TABLE events ADD CONSTRAINT one_stuck
+      CHECK (session_id <> '${stuck}' OR type <> 'status') NOT VALID`),
+  );
+  const failed: string[] = [];
+  try {
+    const settled = await settleStaleStatuses(db, {
+      limit: 1_000,
+      dryRun: false,
+      onError: (sessionId) => failed.push(sessionId),
+    });
+    expect(failed).toEqual([stuck]);
+    expect(settled.sort()).toEqual(ids.filter((id) => id !== stuck).sort());
+  } finally {
+    await db.execute(sql.raw("ALTER TABLE events DROP CONSTRAINT one_stuck"));
+  }
+});
+
 test("rows an older release left are set right once, and no other row is touched", async () => {
   const left = async (
     steps: LifecycleStep[],
@@ -142,7 +180,7 @@ test("rows an older release left are set right once, and no other row is touched
     return sessionId;
   };
   // Whatever the tests above left.
-  await settleStaleStatuses(db, { limit: 1_000, dryRun: false });
+  await settleStaleStatuses(db, { limit: 1_000, dryRun: false, onError });
   const stale = [
     // Stopped by a person, then waiting for input.
     [await left([...RUNS, "turn_interrupted"], "stopped"), "idle"],
@@ -171,7 +209,7 @@ test("rows an older release left are set right once, and no other row is touched
 
   const ids = stale.map(([id]) => id).sort();
   const pass = (dryRun: boolean) =>
-    settleStaleStatuses(db, { limit: 1_000, dryRun });
+    settleStaleStatuses(db, { limit: 1_000, dryRun, onError });
   expect((await pass(true)).sort()).toEqual(ids);
   expect((await pass(false)).sort()).toEqual(ids);
   for (const [id, status] of stale) {

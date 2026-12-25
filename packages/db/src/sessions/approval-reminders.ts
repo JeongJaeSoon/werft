@@ -170,7 +170,8 @@ async function recipientsOf(
 /**
  * Writes each line: the requester's in the session's thread, or else, as
  * everyone else's, a direct message to a person with a linked Slack
- * account. True when a row went in.
+ * account. `wrote` when a row went in; `reached` is who has one, now or
+ * from before.
  */
 async function tell(
   tx: Database,
@@ -185,8 +186,9 @@ async function tell(
       inThread: boolean,
     ) => string;
   },
-): Promise<boolean> {
+): Promise<{ wrote: boolean; reached: ReadonlySet<string> }> {
   let wrote = false;
+  const reached = new Set<string>();
   for (const { stage, recipient, direct, memberOf, subject } of input.to
     .sends) {
     const row = {
@@ -202,7 +204,10 @@ async function tell(
         text: (locale) => input.text(stage, locale, true),
       });
       if (line === "enqueued") wrote = true;
-      if (line !== "no_thread") continue;
+      if (line !== "no_thread") {
+        reached.add(recipient.userId);
+        continue;
+      }
     }
     if (!direct || subject === null) continue;
     const dm = await notices.dm(tx, {
@@ -213,8 +218,9 @@ async function tell(
       ...(memberOf === undefined ? {} : { memberOf }),
     });
     if (dm === "enqueued") wrote = true;
+    if (dm !== "no_app") reached.add(recipient.userId);
   }
-  return wrote;
+  return { wrote, reached };
 }
 
 /**
@@ -288,7 +294,7 @@ export async function remindParkedGroups(
         )
         .limit(1);
       if (!open) return false;
-      return tell(tx, deps.notices, {
+      const { wrote } = await tell(tx, deps.notices, {
         sessionId: group.sessionId,
         turnRowId,
         to,
@@ -300,6 +306,7 @@ export async function remindParkedGroups(
             inThread,
           }),
       });
+      return wrote;
     });
     if (sent) told.add(parseSessionId(group.sessionId));
   }
@@ -310,21 +317,22 @@ export async function remindParkedGroups(
  * The line that a group lapsed with no answer, to whoever its park's line
  * goes to, once per group and person: `expired` when the clock parked it and
  * the session stays paused on it, still answerable; `ended` when it could
- * not park and its turn ended there. In the expiry's or the turn's end's
- * transaction, which holds the session row.
+ * not park and its turn ended there, `cut` when that cut off work outside
+ * nobody could confirm. In the expiry's or the turn's end's transaction,
+ * which holds the session row. Returns whom the line reaches.
  */
 export async function tellParkExpired(
   tx: Database,
   deps: WaitDeps,
   input: { sessionId: string; turnRowId: number },
-  stage: "expired" | "ended" = "expired",
-): Promise<boolean> {
+  how: { stage: "expired" } | { stage: "ended"; cut: boolean },
+): Promise<{ reached: ReadonlySet<string> }> {
   const to = await recipientsOf(tx, deps, input.turnRowId, ["expired"]);
-  if (to === null) return false;
+  if (to === null) return { reached: new Set() };
   return tell(tx, deps.notices, {
     ...input,
     to,
     text: (_stage, locale, inThread) =>
-      approvalWaitText(locale, { stage, place: to.place, inThread }),
+      approvalWaitText(locale, { ...how, place: to.place, inThread }),
   });
 }

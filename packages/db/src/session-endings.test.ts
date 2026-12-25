@@ -10,11 +10,14 @@ import {
 import { randomBytes, randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import {
+  DEFAULT_USER_LOCALE,
   EGRESS_PURPOSE_VALUES,
   endingNoticeText,
   parseSessionId,
   type SessionId,
+  SLACK_NOTICE_MESSAGES,
   slackDateTime,
+  TURN_INPUT_WAIT_EXPIRED_REASON,
 } from "@werft-ai/contracts";
 import {
   type Caller,
@@ -41,6 +44,7 @@ import {
   events,
   linkedAccounts,
   memberships,
+  pendingRequests,
   pushRequests,
   receipts,
   sessionEndingNotices,
@@ -67,6 +71,7 @@ import {
   joinFixtureTeam,
 } from "./testing/fixture-team.ts";
 import {
+  checkpointOf,
   deliverTurn,
   finalizeTurn,
   testWorkerGateway,
@@ -205,6 +210,8 @@ type Working = World & {
   turnId: number;
   /** The worker ends the turn, its checkpoint committed. */
   save: () => Promise<void>;
+  /** The worker ends the turn on a request that expired. */
+  expire: () => Promise<void>;
 };
 
 /** A session of the requester whose worker is in its first turn. */
@@ -238,6 +245,21 @@ async function working(w: World): Promise<Working> {
     turnId: turn.id,
     save: async () => {
       await finalizeTurn(gateway, worker, sequence, 0);
+    },
+    expire: async () => {
+      await gateway.finalize(worker.principal, {
+        ...worker.scope,
+        turn_id: sequence,
+        finalize_key: `${worker.scope.attempt_id}:${sequence}`,
+        final_source_sequence: 0,
+        terminal: {
+          status: "interrupted",
+          reason: TURN_INPUT_WAIT_EXPIRED_REASON,
+          result: null,
+          usage: null,
+        },
+        checkpoint: checkpointOf(sessionId, 0),
+      });
     },
   };
 }
@@ -530,6 +552,7 @@ for (const way of ["terminate", "close"] as const) {
         body: {
           approver_as: "requester",
           text: endingNoticeText("en", {
+            cause: "closed",
             as: "requester",
             agentName: "builder",
             session: { title: "Fix the build" },
@@ -977,6 +1000,7 @@ describe("who is told", () => {
     expect(dm?.sessionId).toBeNull();
     expect((dm?.body as { text: string }).text).toBe(
       endingNoticeText("en", {
+        cause: "closed",
         as: "requester",
         agentName: "builder",
         session: null,
@@ -1012,6 +1036,221 @@ describe("who is told", () => {
         },
       },
     });
+  });
+});
+
+describe("a turn its worker ended on a request that expired", () => {
+  const SAID = SLACK_NOTICE_MESSAGES[DEFAULT_USER_LOCALE];
+  const EXPIRED_AT = new Date(Date.now() - 60_000);
+  const created = (back: "before" | "after") =>
+    new Date(EXPIRED_AT.getTime() + (back === "before" ? -1_000 : 1_000));
+
+  /** A frame of the turn, as the worker streamed it. */
+  const framed = (
+    s: Working,
+    type: "tool_use" | "tool_result",
+    neutral: Record<string, unknown>,
+    createdAt: Date,
+  ) =>
+    db.insert(events).values({
+      sessionId: s.sessionId,
+      turnId: s.turnId,
+      type,
+      payload: {},
+      neutral,
+      createdAt,
+    });
+  const used = (s: Working, id: string, name: string) =>
+    framed(s, "tool_use", { tool_call: { id, name } }, created("before"));
+  const back = (
+    s: Working,
+    id: string,
+    when: "before" | "after",
+    isError?: boolean,
+  ) =>
+    framed(
+      s,
+      "tool_result",
+      {
+        tool_result: {
+          tool_call_id: id,
+          ...(isError === undefined ? {} : { is_error: isError }),
+        },
+      },
+      created(when),
+    );
+  /** A call to create an issue the egress proxy let out, earlier in the turn. */
+  async function calling(s: Working, readOnly: string[] = []) {
+    await called(s, await trackerServer(s, readOnly), "create_issue");
+    await db
+      .update(receipts)
+      .set({ createdAt: new Date(EXPIRED_AT.getTime() - 5_000) })
+      .where(eq(receipts.operation, "call_mcp"));
+    await db
+      .update(turns)
+      .set({ createdAt: new Date(EXPIRED_AT.getTime() - 60_000) })
+      .where(eq(turns.id, s.turnId));
+    const id = randomUUID();
+    await used(s, id, "mcp__tracker__create_issue");
+    return id;
+  }
+
+  /** The request runs out of its time, and the worker ends the turn on it. */
+  async function expire(s: Working, toolUseId: string = randomUUID()) {
+    await db.insert(pendingRequests).values({
+      sessionId: s.sessionId,
+      requestId: randomUUID(),
+      turnId: s.turnId,
+      attemptId: s.attemptId,
+      kind: "permission",
+      payload: {},
+      inputHash: "asked",
+      toolUseId,
+      expiresAt: EXPIRED_AT,
+    });
+    await s.expire();
+  }
+
+  const lines = async (w: World) =>
+    (
+      await db
+        .select({ to: slackOutbox.channelId, body: slackOutbox.body })
+        .from(slackOutbox)
+        .where(
+          and(
+            eq(slackOutbox.agentId, w.agentId),
+            eq(slackOutbox.kind, "approval_dm"),
+          ),
+        )
+    ).map(({ to, body }) => ({ to, text: (body as { text: string }).text }));
+
+  test.each<[string, boolean, (s: Working) => Promise<unknown>]>([
+    ["had nothing out", false, async () => {}],
+    ["had a call out with no result", true, (s) => calling(s)],
+    [
+      "had one out its engine dropped as it was interrupted",
+      true,
+      async (s) => back(s, await calling(s), "after", true),
+    ],
+    [
+      "had one that came back as it was interrupted",
+      false,
+      async (s) => back(s, await calling(s), "after", false),
+    ],
+    [
+      "had one that came back before, failed or not",
+      false,
+      async (s) => back(s, await calling(s), "before", true),
+    ],
+    [
+      "had one out its server marks read-only",
+      false,
+      (s) => calling(s, ["create_issue"]),
+    ],
+    [
+      "had sent a request to an allowed address",
+      true,
+      (s) =>
+        db
+          .update(turns)
+          .set({ forwardAllowedAt: new Date() })
+          .where(eq(turns.id, s.turnId)),
+    ],
+  ])(
+    "that %s: its person gets one line, which says whether work was cut off: %p",
+    async (_, cut, doing) => {
+      const w = await world();
+      await linkSlack(w, w.requester);
+      const s = await working(w);
+      await doing(s);
+      await expire(s);
+      expect(await lines(w)).toEqual([
+        {
+          to: slackIdOf(w.requester),
+          text: cut ? SAID.approvalWaitCut : SAID.approvalWaitEnded,
+        },
+      ]);
+      expect(await db.select().from(sessionEndings)).toEqual([]);
+    },
+  );
+
+  test("the call it asked for never went out: an earlier one of the same tool that came back leaves nothing", async () => {
+    const w = await world();
+    await linkSlack(w, w.requester);
+    const s = await working(w);
+    await back(s, await calling(s), "before");
+    const asked = randomUUID();
+    await used(s, asked, "mcp__tracker__create_issue");
+    await expire(s, asked);
+    expect((await lines(w)).map(({ text }) => text)).toEqual([
+      SAID.approvalWaitEnded,
+    ]);
+  });
+
+  const inbox = (w: World, caller: Caller) =>
+    createPostgresEndingNoticeStore(db).list({
+      workspaceId: w.workspaceId,
+      userId: idOf(caller),
+      viewer: { userId: idOf(caller), apiKeyId: null, agentIds: [w.agentId] },
+      limit: 100,
+    });
+
+  test("a person no line reaches is told of work cut off in the console's inbox, and the session has no closed work", async () => {
+    const w = await world();
+    const s = await working(w);
+    await calling(s);
+    await expire(s);
+    expect(await lines(w)).toEqual([]);
+    expect(await inbox(w, w.requester)).toMatchObject([
+      {
+        sessionId: s.sessionId,
+        as: "requester",
+        cause: "wait_expired",
+        session: { title: "Fix the build" },
+      },
+    ]);
+    expect(await inbox(w, w.admin)).toEqual([]);
+    expect(await pass()).toBe(0);
+    await end(s, "terminate");
+    expect(await unconfirmedWorkOf(db, s.sessionId)).toEqual([]);
+  });
+
+  test("a person no line reaches is told nothing more when no work was cut off", async () => {
+    const w = await world();
+    const s = await working(w);
+    await expire(s);
+    expect(await inbox(w, w.requester)).toEqual([]);
+  });
+
+  test("the agent's admins are told once each when who asked is no longer a member, the expired request first", async () => {
+    const w = await world();
+    await linkSlack(w, w.admin);
+    const s = await working(w);
+    await calling(s);
+    await db
+      .update(memberships)
+      .set({ disabledAt: new Date() })
+      .where(
+        and(
+          eq(memberships.workspaceId, w.workspaceId),
+          eq(memberships.userId, idOf(w.requester)),
+        ),
+      );
+    await expire(s);
+    expect(await lines(w)).toEqual([
+      {
+        to: slackIdOf(w.admin),
+        text: endingNoticeText(DEFAULT_USER_LOCALE, {
+          cause: "wait_expired",
+          as: "agent_admin",
+          agentName: "builder",
+          session: { title: "Fix the build" },
+          sessionId: s.sessionId,
+          endedAt: "",
+          kinds: [],
+        }),
+      },
+    ]);
   });
 });
 

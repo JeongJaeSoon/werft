@@ -817,6 +817,17 @@ export function createPostgresWorkerPendingStore(
               );
           }
         }
+        // Their cards say an answer that nothing acted on.
+        await notices.redrawParkedCards(tx, {
+          sessionId: fence.sessionId,
+          requestIds: input.settled.flatMap((settlement) =>
+            settlement.outcome === "cancelled" &&
+            settledNow.has(settlement.request_id) &&
+            byId.get(settlement.request_id)?.answeredAt
+              ? [settlement.request_id]
+              : [],
+          ),
+        });
         if (settledNow.size > 0) {
           await announceInputWaitEnded(tx, {
             sessionId: fence.sessionId,
