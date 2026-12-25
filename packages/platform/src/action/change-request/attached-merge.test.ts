@@ -155,7 +155,18 @@ function harness(
     listPullRequestFileStatuses: async () => {
       throw new Error("not used");
     },
-    listPullRequestFiles: unused,
+    listPullRequestFiles: async () => ({
+      files: [
+        {
+          filename: "src/a.ts",
+          previousFilename: null,
+          status: "modified",
+          additions: 1,
+          deletions: 0,
+          patch: null,
+        },
+      ],
+    }),
     listPullRequestReviews: unused,
     getRepositoryPermission: unused,
     listWorkflowRunJobs: unused,
@@ -188,7 +199,7 @@ function harness(
           draft: false,
           additions: null,
           deletions: null,
-          changedFiles: null,
+          changedFiles: 1,
           commits: null,
         },
         rateLimit: {
@@ -375,7 +386,11 @@ describe("merging in a repository the session attached (94S-2556)", () => {
       method: "squash",
       pull_request: { number: 7, repository_id: "sandbox" },
     });
-    expect(h.calls).toEqual(["read sandbox#7", `merge sandbox#7 ${PUSHED}`]);
+    expect(h.calls).toEqual([
+      "read sandbox#7",
+      "read sandbox#7",
+      `merge sandbox#7 ${PUSHED}`,
+    ]);
     expect(h.minted).toEqual([
       'sandbox {"contents":"write","pull_requests":"read"}',
     ]);
