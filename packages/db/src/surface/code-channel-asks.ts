@@ -12,6 +12,7 @@ import type { Database } from "../queries.ts";
 import { fromTurns } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { createPostgresCodeChannelStore } from "./code-channels.ts";
+import { noticeLocale } from "./notice-locale.ts";
 
 /** The ask a session's own tool makes, for the person its turn answers. */
 export function createPostgresCodeChannelAsker(db: Database): CodeChannelAsker {
@@ -36,7 +37,8 @@ export function createPostgresCodeChannelAsker(db: Database): CodeChannelAsker {
         method: string | null;
       }>(
         await db.execute(sql`
-          SELECT t.actor_id AS "userId", u.locale,
+          SELECT t.actor_id AS "userId",
+            ${noticeLocale(sql`l.release_id`, sql`u.locale`)} AS locale,
             t.requester_auth->>'method' AS method,
             CASE t.requester_kind WHEN 'slack_user' THEN t.requester_id
               ELSE la.external_user_id END AS "slackUserId"

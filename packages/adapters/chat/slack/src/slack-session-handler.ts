@@ -116,6 +116,7 @@ import {
   callerLimitedNotice,
   githubConnectNotice,
   releaseNotice,
+  sessionRefusedNotice,
 } from "./slack-start-refusals.ts";
 import { stopThreadWork } from "./slack-stop-request.ts";
 import {
@@ -1942,8 +1943,7 @@ export function createSlackSessionHandler(
       !fromBot &&
       event.thread_ts !== undefined &&
       event.thread_ts !== event.ts &&
-      // A code channel is the work's own: all said there is to it.
-      !isChannelThread(event.thread_ts) &&
+      !isChannelThread(event.thread_ts) && // All said there is to the work.
       // An emoji asks outright, with no words for M1 to judge, which judged
       // an answer already.
       aboutNothing
@@ -2902,7 +2902,7 @@ export function createSlackSessionHandler(
         }
         throw new SlackInboundDropped("storage_limit_exceeded");
       } else {
-        await notice(error.code, { message: "failed" });
+        await notice(error.code, sessionRefusedNotice(error.code));
       }
       return;
     }

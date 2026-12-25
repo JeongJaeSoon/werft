@@ -451,6 +451,33 @@ describe("moving", () => {
     ]);
   });
 
+  test("a later answer in the thread does not stand for the channel's, nor the channel's for it", async () => {
+    await moved();
+    for (const [sequence, channel] of [
+      [1, CODE],
+      [2, CODE],
+      [3, ORIGIN],
+      [4, ORIGIN],
+      [5, CODE],
+    ] as const) {
+      await run(
+        `INSERT INTO turns (session_id, sequence, message, status, ended_at,
+           created_at, slack_message)
+         VALUES ($1, $2, 'go', 'completed', now(), now() + interval '1 second', $3)`,
+        [
+          work.session,
+          sequence,
+          JSON.stringify({ team_id: "T1", channel_id: channel, ts: "950.1" }),
+        ],
+      );
+    }
+    const due = await outbox().unansweredTurns(10);
+    expect(due.map((turn) => [turn.turnId, turn.channelId])).toEqual([
+      [4, ORIGIN],
+      [5, CODE],
+    ]);
+  });
+
   test("an answer in the thread leads to no post of the channel, one in the channel does", async () => {
     await moved();
     const link = String((await openLink())[0]?.id);

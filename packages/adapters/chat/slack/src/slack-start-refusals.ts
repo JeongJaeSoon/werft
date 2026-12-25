@@ -45,6 +45,14 @@ export function callerLimitedNotice(details: unknown): SlackNotice {
   return { message: callerLimitedMessage(details) };
 }
 
+/**
+ * What a refusal with no line of its own says. A session its asker may not see
+ * reads as not found, which trying again would not change.
+ */
+export const sessionRefusedNotice = (code: string): SlackNotice => ({
+  message: code === "NOT_FOUND" ? "outOfShare" : "failed",
+});
+
 /** A release that cannot be read is told apart from a model connection off. */
 export function releaseNotice(details: unknown): SlackNotice {
   const reason = (details as { reason_code?: unknown } | undefined)

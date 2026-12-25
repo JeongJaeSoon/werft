@@ -398,6 +398,7 @@ export {
   sessionTurnIn,
   sourcedTurnsOf,
   sourcesThroughTurn,
+  type TurnPlace,
   turnAskedByOutsider,
   turnCompleted,
   turnIsRetry,

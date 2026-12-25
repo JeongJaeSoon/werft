@@ -11,6 +11,10 @@ import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
+import {
+  RELEASE_SPEC_SQL_COLUMNS,
+  releaseSpecSqlValues,
+} from "../testing/spec-pins.ts";
 import { createPostgresCodeChannelAsker } from "./code-channel-asks.ts";
 
 let client: PGlite;
@@ -129,6 +133,21 @@ test("a member asks as their own Slack account, in their language", async () => 
       locale: "ja",
     },
   ]);
+});
+
+test("the language the agent is set to answer in goes before the member's", async () => {
+  await linked();
+  await run(
+    `INSERT INTO agent_releases (id, agent_id, version_id, card_sha256,
+       repository_id, runtime_config_snapshot, effective_tools, policy_pins,
+       ${RELEASE_SPEC_SQL_COLUMNS})
+     VALUES ('rel-1', $1, $2, $3, 'sample-app', '{"language":"ko"}', '{}', '{}',
+       ${releaseSpecSqlValues()})`,
+    [AGENT, randomUUID(), "a".repeat(64)],
+  );
+  await turnOf({ kind: "user", id: PERSON, actor: PERSON });
+  await ask();
+  expect(await kept()).toMatchObject([{ locale: "ko" }]);
 });
 
 test("so does a Slack account no member linked", async () => {
