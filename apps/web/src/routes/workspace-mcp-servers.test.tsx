@@ -1079,12 +1079,20 @@ describe("서버가 받는 인증 방식", () => {
     ]);
   });
 
-  test.each([
+  const overtaken: {
+    route: string;
+    button: string;
+    box: string;
+    now: Partial<WorkspaceMcpServer>;
+    expected: string;
+    seen: string[];
+    left: string[];
+  }[] = [
     {
       route: "accepted-auth-kinds",
       button: "tracker이(가) 받는 방식 변경",
       box: "OAuth",
-      now: { accepted_auth_kinds: ["bearer" as const] },
+      now: { accepted_auth_kinds: ["bearer"] },
       expected: "expected_accepted_auth_kinds",
       seen: ["bearer", "oauth"],
       left: ["true", "false"],
@@ -1093,12 +1101,13 @@ describe("서버가 받는 인증 방식", () => {
       route: "connection-layers",
       button: "tracker의 연결 단위 변경",
       box: "워크스페이스",
-      now: { connection_layers: ["workspace" as const, "agent" as const] },
+      now: { connection_layers: ["workspace", "agent"] },
       expected: "expected_connection_layers",
       seen: ["workspace", "agent", "user"],
       left: ["true", "true", "false"],
     },
-  ])(
+  ];
+  test.each(overtaken)(
     "$route: a save over what someone else saved says so and the boxes show what is saved now",
     async ({ route, button, box, now, expected, seen, left }) => {
       const open: WorkspaceMcpServer = {
