@@ -330,6 +330,7 @@ jobs:
         with:
           # Both parents of the merge: main and the pull request's head.
           fetch-depth: 2
+          persist-credentials: false
       - id: sides
         run: .github/scripts/migration-order.sh
       - if: steps.sides.outputs.main != ''
