@@ -384,6 +384,11 @@ function RoutineView({
       ]);
     },
   });
+  // A window opens on a page that says nothing of what was pressed before.
+  const clearSaid = () => {
+    setNotice("");
+    if (act.isError) act.reset();
+  };
   const toggle =
     routine.state === "on" && allowed?.pause
       ? ("pause" as const)
@@ -456,7 +461,7 @@ function RoutineView({
                 type="button"
                 variant="outline"
                 onClick={() => {
-                  setNotice("");
+                  clearSaid();
                   setEditing(true);
                 }}
               >
@@ -468,7 +473,7 @@ function RoutineView({
                 type="button"
                 variant="outline"
                 onClick={() => {
-                  setNotice("");
+                  clearSaid();
                   setPicking(true);
                 }}
               >

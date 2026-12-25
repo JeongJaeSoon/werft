@@ -299,20 +299,28 @@ describe("지금 실행", () => {
       "channel_shared",
       "회차를 열지 않았습니다: 다른 조직에 공유했거나 초대 중인 채널이었습니다",
     ],
-  ])("a run that does not open says why: %s", async (reason_code, words) => {
-    const user = await setupUser();
-    const line = routine();
-    renderAt(detailAt(line.id), {
-      ...pageOver({ line }),
-      [`POST ${routinePath(line.id)}/run`]: () =>
-        apiError(409, "AGENT_NOT_RUNNABLE", "blocked", false, { reason_code }),
-    });
-    await user.click(
-      await screen.findByRole("button", { name: "어제 실패한 배포 메뉴" }),
-    );
-    await user.click(
-      await screen.findByRole("menuitem", { name: "지금 실행" }),
-    );
-    expect(await screen.findByText(words)).toBeDefined();
-  });
+  ])(
+    "a run that does not open says why, until the edit window opens: %s",
+    async (reason_code, words) => {
+      const user = await setupUser();
+      const line = routine();
+      renderAt(detailAt(line.id), {
+        ...pageOver({ line }),
+        [`POST ${routinePath(line.id)}/run`]: () =>
+          apiError(409, "AGENT_NOT_RUNNABLE", "blocked", false, {
+            reason_code,
+          }),
+      });
+      await user.click(
+        await screen.findByRole("button", { name: "어제 실패한 배포 메뉴" }),
+      );
+      await user.click(
+        await screen.findByRole("menuitem", { name: "지금 실행" }),
+      );
+      expect(await screen.findByText(words)).toBeDefined();
+      await user.click(screen.getByRole("button", { name: "고치기" }));
+      await screen.findByRole("dialog");
+      expect(screen.queryByText(words) === null).toBe(true);
+    },
+  );
 });
