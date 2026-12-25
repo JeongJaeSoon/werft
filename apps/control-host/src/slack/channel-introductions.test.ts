@@ -31,6 +31,8 @@ const introOf = (): DueChannelIntroduction => ({
   invited: true,
   emoji: false,
   quiet: false,
+  fixedLanguage: null,
+  inviterLanguage: null,
   queuedAt: QUEUED_AT,
   changedAt: QUEUED_AT,
   attempt: 0,

@@ -217,7 +217,8 @@ describe("a person's propose_routine decision, as its effect runs", () => {
           text: WORDS,
           // The words Werft adds in the asker's language, its AI line
           // naming them.
-          locale: "ko",
+          // As the words read, not as the asker's Werft does.
+          locale: "en",
           requested_by: "Ada Lovelace",
           routine_proposal: {
             id: proposal?.id,

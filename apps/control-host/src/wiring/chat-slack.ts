@@ -99,7 +99,7 @@ export {
   setMentionThreadStatus,
   slackBotToken,
   slackCallerOf,
-  slackChannelNoticeText,
+  slackChannelNoticeLine,
   slackEventsUrl,
   slackGreetingText,
   slackLinkAuthorizeUrl,

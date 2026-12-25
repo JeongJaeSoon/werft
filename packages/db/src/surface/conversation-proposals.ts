@@ -23,7 +23,7 @@ import {
 import type { Database } from "../queries.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { heardListen } from "./dm-rows.ts";
-import { noticeLocale } from "./notice-locale.ts";
+import { cardLocale, noticeLocale } from "./notice-locale.ts";
 import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
 
 /** One turn's proposal row: the same turn twice enqueues once. */
@@ -173,6 +173,7 @@ export function createPostgresConversationProposals(
           case "opened":
             break;
         }
+        const locale = cardLocale(turn.locale, turn.answer_text);
         await createPostgresSlackOutboxStore(tx).enqueue({
           workspaceId: turn.workspace_id,
           agentId: turn.agent_id,
@@ -188,7 +189,7 @@ export function createPostgresConversationProposals(
             text: turn.answer_text,
             proposal_id: proposalId,
             starts: startsOf(turn.task_draft, false),
-            ...(turn.locale === null ? {} : { locale: turn.locale }),
+            ...(locale === null ? {} : { locale }),
           },
           dedupeKey: taskProposalDedupeKey(turnId),
           sources: turn.sources,

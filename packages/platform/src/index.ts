@@ -442,6 +442,7 @@ export {
 } from "./workers/provider-exchanges.ts";
 export * from "./extensions/builtin/index.ts";
 export { MASKED, maskSecrets } from "./text-checks.ts";
+export { textLanguage } from "./text-language.ts";
 export * from "./memory/index.ts";
 export * from "./workers/legacy-runtime-configs.ts";
 export * from "./github/egress/github-packages.ts";

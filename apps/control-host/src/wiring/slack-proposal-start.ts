@@ -14,6 +14,7 @@ import {
   type Database,
   dropUnopenedSessionLink,
   findAgentSlackApp,
+  lookAroundCardLocale,
   lookAroundTargetOf,
   recordProposalStart,
 } from "@werft-ai/db";
@@ -289,13 +290,16 @@ export function slackTaskProposalStarter(
           try {
             const botToken = await token(pressed);
             if (botToken === null) return null;
+            // As the card pressed reads.
             const locale =
+              (await lookAroundCardLocale(db, press.proposalId)) ??
               (await deps.outbox.readerLocale({
                 workspaceId: press.workspaceId,
                 teamId: press.teamId,
                 surfaceUserId: press.slackUserId,
                 agentId: press.agentId,
-              })) ?? DEFAULT_USER_LOCALE;
+              })) ??
+              DEFAULT_USER_LOCALE;
             const sent = await deps.botApi.postMessage(botToken, {
               channelId: proposal.thread.channelId,
               threadTs: "",
