@@ -154,11 +154,11 @@ Follow the [order](#2-control-host--egress-proxy--worker-순서) above. In anoth
 
 | First | Then | If the second goes first |
 | --- | --- | --- |
-| api | Console | The workspace name and the sign-in rule "Invited people only" cannot be saved, and the Slack app approvals screen does not open |
+| api | Console | The workspace name, the sign-in rule "Invited people only", and an MCP server's tool access, sign-in methods and connection levels cannot be saved, and the Slack app approvals screen does not open |
 | api | Egress proxy | `git push` inside a session is refused, and how a request to an API connection ended is not recorded |
 | api | worker | `git push` inside a session is refused |
 
-The console is in the same image as the api, so they change together. Reload open console tabs once every api runs the new version. If you serve the console separately, upgrade the api first.
+The console is in the same image as the api, so they change together. Reload open console tabs once every api runs the new version. A tab that was not reloaded cannot save the MCP server settings above. If a script saves them over the API, change it to also send the values it last read in the fields that start with `expected_` ([workspace MCP servers](/agents/permissions#workspace-mcp-servers)). If you serve the console separately, upgrade the api first.
 
 - **slack, scheduler and reconciler are unhealthy until the new api is up.** They wait for it to carry out the recorded deletions again, and start on their own once it has. If they stay unhealthy, look at the api log first ([Content deleted after the backup](/run-server/self-hosting/backup-and-restore#백업-뒤에-지운-내용)).
 - After the upgrade, Slack messages that were held up may go out all at once.
