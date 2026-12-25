@@ -90,7 +90,7 @@ Agent admins manage Slack apps and channel bindings on the agent detail's Slack 
 
 - **Externally shared channels (Slack Connect)**: `listen: "free"` is refused (`400 external_shared_channel`). In externally shared channels, guest requests, or turns where Slack cannot confirm sharing or sender identity, workspace MCP server calls are automatically blocked ([Workspace MCP servers](/agents/permissions#workspace-mcp-servers)). While Slack reports a pending invitation to another organization, the channel is treated as externally shared too. Once five minutes have passed since the last check Slack is asked again, and the channel counts as internal only once Slack says it is neither shared nor invited. In an externally shared channel, or one whose sharing is not known, a conversation turn does not read the channel summary, and reads earlier turns and tasks of the current thread only. A task in progress goes on after its channel is shared or another organization is invited to it. Whoever asked for the task is told so once, in a message only they see, and the agent is told on every turn.
 - **Channel archive, rename, and delete**: Archiving or renaming updates channel state and name only. Deleting a channel marks its binding `gone` and clears home status, approval, and channel summary. Uninstalling the app in Slack (`app_uninstalled`, `tokens_revoked`) revokes the installation and active identity.
-- **Reactions, web DM mirroring, and deleted messages**: Agent apps use `reactions:write` (adds one 👀 on messages the agent answers) and `im:write` (mirrors web one-to-one messages into Slack DM as `Name (Web console)`). Turns initiated by a deleted Slack message are redacted as "Deleted in Slack" in the web console and API. Deleting one of the agent's answers in Slack takes it out of what later answers draw on too, and the web console's record keeps it.
+- **Reactions, web DM mirroring, and deleted messages**: Agent apps use `reactions:write` ([status emoji on the message that asked](/integrations/slack-use#replies-and-task-reports)) and `im:write` (mirrors web one-to-one messages into Slack DM as `Name (Web console)`). Turns initiated by a deleted Slack message are redacted as "Deleted in Slack" in the web console and API. Deleting one of the agent's answers in Slack takes it out of what later answers draw on too, and the web console's record keeps it.
 
 ## Channel reading [#channel-reading]
 
@@ -100,12 +100,12 @@ For what is kept of the messages, see [Data handling and storage](/integrations/
 
 ## Approvals and answers
 
-When a session started from a Slack thread waits on tool permission or a question, Werft posts a card in that thread mentioning the requester with a web link and expiry time. If the session pauses while it waits and the deadline moves later, the card's expiry time changes to the new one.
+When a session started from a Slack thread waits on tool permission or a question, Werft posts in that thread. The first line calls the person who started the session, or whom the agent chose. A tool permission card also has a web link and expiry time; if the session pauses while it waits and the deadline moves later, the card changes to the new one.
 
 | Request type | Actions on the card |
 | --- | --- |
 | Tool permission | Shows a one-line summary and collapsible raw input with **Allow**, **Deny**, and (when the engine suggests a rule) **Allow for this session** |
-| Question | Choice buttons for up to 5 options, **Type answer** when free text is allowed, or **Answer** modal (over 10 questions or 100 choices link to the web console) |
+| Question | Choice buttons for up to 5 options, or an **Answer** modal (over 10 questions or 100 choices link to the web console). Answering in words in the thread works too |
 
 Pushes are governed by policy, so no push approval cards are posted. Only linked Slack users who are authorized to answer that session on the web can use card buttons.
 
@@ -135,11 +135,11 @@ If judgment or the answer turn fails or exceeds the "Judgment wait for a reply t
 
 ## Stop a task
 
-In an open task thread (channel or DM) of an agent with the conversation switch `on`, send only one of `그만`, `그만해`, `멈춰`, `멈춰줘`, `중지`, `止めて`, `やめて`, `ストップ`, `停止`, or `stop` to interrupt the running turn and cancel queued messages.
+The **Stop** button on the progress message, the stop button Slack shows, and the [🛑 emoji](/integrations/slack-use#emoji) interrupt the running turn and cancel queued messages. In an open task thread (channel or DM) of an agent with the conversation switch `on`, so does sending only one of `stop`, `please stop`, `그만`, `그만해`, `멈춰`, `멈춰 줘`, `멈춰 주세요`, `중지`, `止めて`, `止めてください`, `やめて`, `ストップ`, or `停止`.
 
-- **Who can stop**: Anyone who can go on with that session, judged the same as the web's interrupt. Unauthorized users see an ephemeral notice and their message is treated as normal input.
+- **Who can stop**: Anyone who can go on with that session, judged the same as the web's interrupt. Someone who may not is told so alone and the work goes on; their message does not become its input.
 - **What is cancelled**: When someone who can control the session stops it (whoever started it, the responsible team, agent admins, or workspace admins), every queued message is cancelled. When anyone else who can use the agent stops a public channel's session, only the queued messages they sent are cancelled. If other requests remain and the task goes on, the notice in the thread says so.
-- **Session stays open**: Reply in the same thread to continue. If someone who can control the session stops it before the first turn started and nothing is left to continue, the task closes immediately.
+- **Session stays open**: Mention the agent and tell it to go on to continue; a message without a mention does not start it. If someone who can control the session stops it before the first turn started and nothing is left to continue, the task closes immediately.
 - **Stopped or paused threads**: Mentioning the agent in a stopped session thread restarts it if the sender can control the session, attaching up to 50 unmentioned human replies posted while stopped as reference context on the first human turn. Sessions paused by emergency stop must be resumed on the web after re-enabling the channel. While a workspace admin has emergency-stopped the whole workspace, no thread of the workspace takes a new request and the channel shows one line saying so; after it is turned on again, stopped sessions still need a person to resume them on the web console ([details](/integrations/slack-use)).
 
 ## Thread commands

@@ -30,12 +30,14 @@ import {
   fromSessions,
   hiddenSession,
   lastTurnOf,
+  repliedQuestion,
   sessionAdmission,
   stopKeyedAfter,
   stoppedWork,
 } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { emergencyStopHolds } from "./emergency-stop-hold.ts";
+import { showsProgressMessage } from "./link-posting.ts";
 import { m1GateOpenForWrite } from "./m1-judgments.ts";
 
 const secs = (ms: number) => sql`make_interval(secs => ${ms / 1000})`;
@@ -174,6 +176,23 @@ export function createPostgresBoundReplyStore(db: Database): BoundReplyStore {
     async work(sessionId) {
       const admission = await sessionAdmission(db, sessionId);
       return sessionWorkClosed(admission) ? "closed" : "open";
+    },
+
+    async progressShown(sessionLinkId) {
+      const [shown] = await db
+        .select({ id: sessionLinks.id })
+        .from(sessionLinks)
+        .where(
+          and(
+            eq(sessionLinks.id, sessionLinkId),
+            showsProgressMessage(sql.raw('"session_links"')),
+          ),
+        );
+      return shown !== undefined;
+    },
+
+    repliedQuestion(sessionId, answerKey) {
+      return repliedQuestion(db, sessionId, answerKey);
     },
 
     async stoppedWork(sessionId) {

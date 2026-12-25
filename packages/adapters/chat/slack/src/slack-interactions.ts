@@ -23,6 +23,7 @@ import {
   slackEphemeralBlockActionsPayloadSchema,
   slackInteractionPayloadSchema,
   slackInteractionValueSchema,
+  slackMessageActionPayloadSchema,
   slackProposalValueSchema,
   slackQuestionViewMetadataSchema,
   slackRoutineValueSchema,
@@ -34,7 +35,6 @@ import type {
   LinkedAccountStore,
   McpAccountAskStore,
   PendingRequestService,
-  RequesterCloseReason,
   RoutineProposalStartResult,
   SurfaceBindingLookup,
   SurfaceConversationScope,
@@ -42,7 +42,6 @@ import type {
   SurfaceOutboxWriter,
   SurfacePostedCardKey,
   SurfaceProgressLink,
-  TaskClose,
 } from "@werft-ai/platform";
 import {
   type AuthorizationPolicy,
@@ -59,6 +58,7 @@ import {
   mcpAskRemembered,
 } from "./slack-account-ask.ts";
 import { slackAiLabelSuffix, withSlackAiLabel } from "./slack-ai-label.ts";
+import { createAskMenuPress } from "./slack-ask-menu.ts";
 import {
   SLACK_CARD_SETTLE_TIMING,
   settleSlackCards,
@@ -74,6 +74,11 @@ import {
   slackCallerOf,
 } from "./slack-decision.ts";
 import { createDockerPress, type DockerBlocker } from "./slack-docker-block.ts";
+import {
+  createEmojiPickPress,
+  isEmojiPick,
+  type SlackEmojiPicker,
+} from "./slack-emoji-pick.ts";
 import {
   admitSecretLookup,
   type SlackEventsGate,
@@ -93,7 +98,6 @@ import type { Pressed, PressHost } from "./slack-press-host.ts";
 import {
   SLACK_PROMPT_MESSAGES,
   slackNoticeView,
-  slackOptionAnswer,
   slackOwnershipLostNotice,
   slackQuestionAnswers,
   slackQuestionView,
@@ -105,6 +109,7 @@ import {
   ROUTINE_PROPOSAL_NOTICES,
   type TaskProposalStarter,
 } from "./slack-proposal-notice.ts";
+import { slackOptionAnswer } from "./slack-question-card.ts";
 import { createRearmPress, type WaitRearmer } from "./slack-restart-notice.ts";
 import {
   ROUTINE_PAUSE_NOTICES,
@@ -114,6 +119,7 @@ import {
 } from "./slack-routine-notice.ts";
 import type { SlackPromptResult } from "./slack-settled-result.ts";
 import { createWaitPress, type WaitTurner } from "./slack-wait-notice.ts";
+import { createWorkPress, type WorkPressDeps } from "./slack-work-stop.ts";
 
 /** Redraws the card; `via` is "slack" when this press settled it. */
 type SettleCard = () => Promise<void>;
@@ -124,7 +130,7 @@ export type SlackInteractionOutcome =
   | { kind: "bad_request" }
   | { kind: "ok"; body: SlackInteractionResponse; result: string };
 
-export type SlackInteractionDeps = {
+export type SlackInteractionDeps = WorkPressDeps & {
   signingSecrets: Pick<SlackSigningSecrets, "forAgent" | "known">;
   /** The same gate as events: a press counts once its signature holds. */
   gate: SlackEventsGate;
@@ -142,8 +148,6 @@ export type SlackInteractionDeps = {
     "answer" | "listPendingRequests" | "outcome"
   >;
   sessions: Pick<SessionService, "continueTurn" | "startFreshTurn">;
-  /** Closes a task from its progress message's buttons. */
-  tasks?: Pick<TaskClose, "close">;
   /** Starts a proposed task for whoever pressed its [Start]. */
   proposals?: TaskProposalStarter;
   /** Pauses a routine for whoever pressed [Pause] on one of its runs. */
@@ -156,6 +160,8 @@ export type SlackInteractionDeps = {
   rearm?: WaitRearmer;
   /** Changes what a channel hears for whoever pressed the buttons that ask. */
   listen?: ListenChanger;
+  /** Hands an emoji's ask, or a menu's, to the agent its person chose. */
+  emoji?: SlackEmojiPicker;
   /** The MCP account questions a turn's requester alone is asked. */
   mcpAsks?: Pick<McpAccountAskStore, "forPress" | "choose">;
   slack: Pick<SlackBotApi, "userInfo"> &
@@ -297,6 +303,8 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
       createDockerPress({ ...pressHost, blocker: deps.docker }),
     ],
   ]);
+  const pressEmojiPick = createEmojiPickPress(pressHost, deps);
+  const pressAskMenu = createAskMenuPress(pressHost, { ...deps, now });
 
   /**
    * Redraws a card from its request as stored, in the language it was
@@ -345,10 +353,12 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
         cardGuard(pressed, posted.conversationScope),
       );
       if (card === null) return;
+      const { text, blocks, foot } = card;
       await deps.slack.updateMessage(pressed.botToken, {
         channelId: pressed.channelId,
         ts,
-        ...card,
+        text,
+        blocks: withSlackAiLabel(blocks, posted.locale, undefined, foot),
       });
     } catch (error) {
       deps.logger.warn("Slack card update failed", {
@@ -1057,12 +1067,8 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
       if (actionId === SLACK_INTERACTION_ACTIONS.turnStartFresh) {
         return ok(await startFreshTurn(pressed, payload.message.ts, value));
       }
-      if (actionId === SLACK_INTERACTION_ACTIONS.taskComplete) {
-        return ok(await closeTask(pressed, value, "completed"));
-      }
-      if (actionId === SLACK_INTERACTION_ACTIONS.taskCancel) {
-        return ok(await closeTask(pressed, value, "cancelled"));
-      }
+      const work = await pressWork(pressed, actionId, value);
+      if (work !== null) return ok(work);
       if (actionId === SLACK_INTERACTION_ACTIONS.permissionAllowNote) {
         await notice(pressed, "noteRetired");
         return ok("note_retired");
@@ -1278,33 +1284,19 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
     return "started_fresh";
   }
 
-  /**
-   * [Done] or [Cancel] on a task's progress message: the task closes with
-   * that reason for whoever pressed, if they may control its session; anyone
-   * else is told so alone. The message says so on the outbox's next pass.
-   */
-  const closeTask = async (
-    pressed: Pressed,
-    value: SlackInteractionValue,
-    reason: RequesterCloseReason,
-  ): Promise<string> => {
-    if (deps.tasks === undefined) return "ignored";
-    const admitted = await admitOnThread(
-      pressed,
-      value.s,
-      value.r,
-      await deps.outbox.progressLink(value.s),
-      "session.submit",
-    );
-    if ("refused" in admitted) return `refused:${admitted.refused}`;
-    const outcome = await deps.tasks.close(admitted.caller, value.s, reason);
-    if (outcome === "not_permitted") {
-      await notice(pressed, "taskCloseNotPermitted");
-      return "refused:not_permitted";
-    }
-    if (outcome === "refused") await notice(pressed, "failed");
-    return `task_${outcome}`;
-  };
+  // Any button of the session's progress message, judged in its thread.
+  const pressWork = createWorkPress(deps, {
+    admit: async (pressed, value) =>
+      admitOnThread(
+        pressed,
+        value.s,
+        value.r,
+        await deps.outbox.progressLink(value.s),
+        "session.submit",
+      ),
+    tell,
+    newRequestId,
+  });
 
   async function onSubmit(
     agentId: string,
@@ -1473,7 +1465,10 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
       );
       if (alone.success) {
         if (alone.data.api_app_id !== app.appId) return ok("app_mismatch");
-        return pressMcpAsk(agentId, target, alone.data);
+        const press = isEmojiPick(alone.data.actions[0]?.action_id ?? "")
+          ? pressEmojiPick
+          : pressMcpAsk;
+        return press(agentId, target, alone.data);
       }
       const actions = slackBlockActionsPayloadSchema.safeParse(parsed.data);
       if (actions.success) {
@@ -1486,6 +1481,12 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
           return ok("app_mismatch", CLEAR);
         }
         return onSubmit(agentId, target, submit.data);
+      }
+      const chosen = slackMessageActionPayloadSchema.safeParse(parsed.data);
+      if (chosen.success) {
+        return (chosen.data.api_app_id ?? app.appId) === app.appId
+          ? pressAskMenu(agentId, target, chosen.data)
+          : ok("app_mismatch");
       }
       if (
         parsed.data.type === "block_actions" ||

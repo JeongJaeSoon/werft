@@ -47,6 +47,7 @@ import {
   slackOutboxGuard,
   slackWerftNoticeLine,
 } from "./slack-outbox-render.ts";
+import { slackProgressBody } from "./slack-progress-message.ts";
 import {
   consoleLink,
   escapeMrkdwn,
@@ -57,7 +58,6 @@ import {
   slackStartFreshNotice,
 } from "./slack-prompts.ts";
 import { slackRestartedBlocks } from "./slack-restart-notice.ts";
-import { slackProgressMessage } from "./slack-session-status.ts";
 
 /** Enqueues the instructions sent from the web or the API, once each. */
 export async function enqueueSlackInstructions(deps: {
@@ -269,6 +269,32 @@ export function finalReplyText(
     else {
       const text = eventText(event.payload);
       if (text !== null) parts.push(text);
+    }
+  }
+  return parts.join("\n\n").trim();
+}
+
+/**
+ * The last thing the model wrote between its last two questions, the events
+ * ending with the later one's tool call: its answer to what came in between.
+ */
+export function saidBetweenQuestions(
+  events: SurfaceUnansweredTurn["events"],
+): string {
+  const calls = events.map(({ payload }) => eventToolCall(payload)?.name);
+  const asks = calls.filter((name) => name !== undefined).at(-1);
+  if (asks === undefined) return "";
+  const end = calls.lastIndexOf(asks);
+  let parts: string[] = [];
+  let after = true;
+  for (const [index, { payload }] of events.slice(0, end).entries()) {
+    const text = eventText(payload);
+    if (calls[index] !== undefined) {
+      after = true;
+      if (calls[index] === asks) parts = [];
+    } else if (text !== null && text.trim() !== "") {
+      parts = after ? [text] : [...parts, text];
+      after = false;
     }
   }
   return parts.join("\n\n").trim();
@@ -489,22 +515,6 @@ function enqueueProgress(
   },
   row: SurfaceProgressDue,
 ) {
-  const link_url = sessionUrl(deps.consoleOrigin, row.sessionId);
-  const locale = row.locale ?? DEFAULT_USER_LOCALE;
-  const message = slackProgressMessage({
-    locale,
-    state: row.state,
-    startedAt: row.startedAt,
-    ...(link_url === undefined ? {} : { linkUrl: link_url }),
-    ...(row.task
-      ? {
-          closes: {
-            sessionId: row.sessionId,
-            sessionLinkId: row.sessionLinkId,
-          },
-        }
-      : {}),
-  });
   return deps.outbox.enqueue({
     workspaceId: row.workspaceId,
     agentId: row.agentId,
@@ -516,12 +526,14 @@ function enqueueProgress(
     surfaceUserId: null,
     sessionId: row.sessionId,
     sessionLinkId: row.sessionLinkId,
-    body: {
-      text: message.text,
-      locale,
-      blocks: message.blocks,
-      ...(link_url === undefined ? {} : { link_url }),
-    },
+    body: slackProgressBody({
+      row,
+      locale: row.locale ?? DEFAULT_USER_LOCALE,
+      linkUrl: sessionUrl(deps.consoleOrigin, row.sessionId),
+      nowSeconds: Date.now() / 1000,
+    }),
+    sources: row.sources,
+    sourcesTurn: row.sourcesTurn,
     dedupeKey: slackProgressDedupeKey(
       row.sessionLinkId,
       row.updates + 1,
@@ -1015,38 +1027,60 @@ export async function enqueueSlackPrompts(deps: {
       channelId: row.channelId,
       conversationScope: row.conversationScope ?? null,
     });
+    const { requesterSlackUserId: asker } = row;
+    const mentionUserIds =
+      row.mentionUserIds ?? (asker === null ? [] : [asker]);
     const message = slackPromptMessage(
       { ...row.prompt, sessionId: row.sessionId },
       {
         locale,
         requesterSlackUserId: row.requesterSlackUserId,
+        mentionUserIds,
         ...(link_url === undefined ? {} : { linkUrl: link_url }),
         guard,
       },
     );
-    await deps.outbox.enqueue({
+    const place = {
       workspaceId: row.workspaceId,
       agentId: row.agentId,
       appId: row.slackAppId,
       installationId: row.installationId,
-      kind: "input_notice",
       channelId: row.channelId,
       threadTs: row.threadTs,
       surfaceUserId: null,
       sessionId: row.sessionId,
       sessionLinkId: row.sessionLinkId,
+      sources: row.sources,
+      sourcesTurn: row.sourcesTurn,
+    };
+    // Ahead of the question: once that is in, the request is not read again.
+    const said = saidBetweenQuestions(row.events ?? []);
+    if (said !== "") {
+      await deps.outbox.enqueue({
+        ...place,
+        kind: "reply",
+        body: {
+          text: said,
+          locale,
+          ...(link_url === undefined ? {} : { link_url }),
+          ...(asker === null ? {} : { mention_user_ids: [asker] }),
+        },
+        dedupeKey: `${slackTurnDedupeKey("completed", row.sessionLinkId, row.sourcesTurn ?? 0)}:${row.prompt.requestId}`,
+      });
+    }
+    await deps.outbox.enqueue({
+      ...place,
+      kind: "input_notice",
       body: {
         text: message.text,
         locale,
         blocks: message.blocks,
         ...(link_url === undefined ? {} : { link_url }),
-        ...(row.requesterSlackUserId === null
+        ...(mentionUserIds.length === 0
           ? {}
-          : { mention_user_ids: [row.requesterSlackUserId] }),
+          : { mention_user_ids: mentionUserIds }),
       },
       dedupeKey: slackPromptDedupeKey(row.sessionLinkId, row.prompt.requestId),
-      sources: row.sources,
-      sourcesTurn: row.sourcesTurn,
     });
   }
   return pending.length;

@@ -12,6 +12,7 @@ import {
 } from "@werft-ai/platform";
 import { withSlackAiLabel } from "./slack-ai-label.ts";
 import { slackStartCardBlocks } from "./slack-channel-introduction.ts";
+import { slackChartBlock } from "./slack-chart.ts";
 import { withDockerActions } from "./slack-docker-block.ts";
 import { stripSlackGroupMentions } from "./slack-group-mentions.ts";
 import { slackListenChangeBlocks } from "./slack-listen-change.ts";
@@ -21,9 +22,14 @@ import {
   isSafeLink,
   mapCodeAndText,
 } from "./slack-presentation.ts";
+import {
+  slackProgressActions,
+  slackProgressNoteBlocks,
+} from "./slack-progress-message.ts";
 import { slackRoutineRunBlocks } from "./slack-routine-notice.ts";
 import { slackRoutineProposalRowBlocks } from "./slack-routine-proposal.ts";
 import { slackContextLine, slackTextSections } from "./slack-sections.ts";
+import { slackUrlRefs } from "./slack-url-refs.ts";
 import { slackWaitArmedBlocks } from "./slack-wait-notice.ts";
 
 /** chat.postMessage truncates `text` past this many characters. */
@@ -146,10 +152,10 @@ function outboxEscaper(
 }
 
 /**
- * The reply as Slack blocks when it holds a table that fits a table block:
- * the text around it in sections, the table, then the link. Null when the
- * reply has no such table or too many blocks; the plain text then carries
- * the table as one line per row.
+ * The reply as Slack blocks when it holds a table that fits a table block, or
+ * charts: the text around them in sections, each of them, then the link. Null
+ * when the reply has none or too many blocks; the plain text then carries
+ * each table as one line per row.
  */
 export function slackReplyBlocks(
   body: SurfaceOutboxEntry["body"],
@@ -168,6 +174,12 @@ export function slackReplyBlocks(
           row.map((text) => ({ type: "raw_text", text: guard(text) })),
         ),
       });
+      continue;
+    }
+    if ("chart" in part) {
+      const chart = slackChartBlock(part.chart, guard);
+      if (chart === null) return null;
+      blocks.push(chart);
       continue;
     }
     // The text after a table opens with the break that closed the table.
@@ -254,6 +266,9 @@ export function slackOutboxAiLabel(
     const channelsRead = claim.body.channels_read;
     return {
       requestedBy: claim.body.requested_by ?? null,
+      ...(claim.body.requested_with === undefined
+        ? {}
+        : { emoji: claim.body.requested_with }),
       ...(channelsRead === undefined ? {} : { channelsRead }),
     };
   }
@@ -297,6 +312,22 @@ export function slackWerftNoticeEphemeral(
   return line === null ? { text } : { text, blocks: [line] };
 }
 
+/**
+ * What Werft says of the work under the post, its words guarded as the text
+ * is. The link is Werft's own, to a post of the same channel.
+ */
+export function slackOutboxFoot(
+  body: SurfaceOutboxEntry["body"],
+  guard: SlackTextGuard = (text) => text,
+): string | undefined {
+  if (body.foot === undefined) return undefined;
+  const { text, link } = body.foot;
+  return [
+    ...(text === "" ? [] : [guard(text)]),
+    ...(link === undefined ? [] : [`<${link.url}|${link.label}>`]),
+  ].join(" · ");
+}
+
 export function slackOutboxPresentation(
   claim: Pick<SurfaceOutboxClaim, "kind" | "body">,
   guard?: SlackTextGuard,
@@ -306,7 +337,14 @@ export function slackOutboxPresentation(
       kind: "instruction";
       sender: NonNullable<SurfaceOutboxEntry["body"]["sender"]>;
     }
-  | { kind: "blocks"; blocks: unknown[]; fallback: boolean }
+  | {
+      kind: "blocks";
+      blocks: unknown[];
+      /** Refused, the post goes as its text. */
+      fallback: boolean;
+      /** Refused, these go first: the same post without its newer blocks. */
+      simpler?: unknown[];
+    }
   | { kind: "text" } {
   const sender = claim.body.sender;
   if (
@@ -316,6 +354,36 @@ export function slackOutboxPresentation(
     return { kind: "instruction", sender };
   }
   const { locale } = claim.body;
+  const foot = slackOutboxFoot(claim.body, guard);
+  if (claim.kind === "progress" && claim.body.progress !== undefined) {
+    const { progress } = claim.body;
+    const words = locale ?? DEFAULT_USER_LOCALE;
+    const drawn = (plain: boolean) => {
+      const note = slackProgressNoteBlocks(
+        progress,
+        words,
+        (text) => slackOutboxText({ ...claim.body, text }, guard),
+        (text) => guard?.(text) ?? text,
+        plain,
+      );
+      return (
+        note && [
+          ...withSlackAiLabel(
+            note.length === 0 ? note : [...note, { type: "divider" }],
+            locale,
+            label,
+            foot,
+          ),
+          ...slackProgressActions(progress, words),
+        ]
+      );
+    };
+    const [blocks, simpler] = [drawn(false), drawn(true)];
+    if (blocks !== null && simpler !== null) {
+      return { kind: "blocks", blocks, simpler, fallback: true };
+    }
+    return { kind: "text" };
+  }
   // A run's first line with its [Pause], or a paused one's [Turn back on].
   const routineId = claim.body.routine_id ?? claim.body.resume_routine_id;
   if (claim.kind === "routine_notice" && routineId !== undefined) {
@@ -368,7 +436,7 @@ export function slackOutboxPresentation(
   if (card !== undefined) {
     return {
       kind: "blocks",
-      blocks: withSlackAiLabel(card, locale, label),
+      blocks: withSlackAiLabel(card, locale, label, foot),
       fallback: false,
     };
   }
@@ -391,7 +459,7 @@ export function slackOutboxPresentation(
     claim.kind === "reply" || claim.kind === "conversation_reply"
       ? slackReplyBlocks(claim.body, guard)
       : null;
-  if (label === undefined) {
+  if (label === undefined && foot === undefined) {
     return table === null
       ? { kind: "text" }
       : { kind: "blocks", blocks: table, fallback: true };
@@ -399,11 +467,11 @@ export function slackOutboxPresentation(
   // The text, then the AI line; too big for blocks, the text carries both.
   const said = table ?? slackTextSections(slackOutboxText(claim.body, guard));
   return said === null ||
-    said.length >= (label.channelsRead === undefined ? 50 : 49)
+    said.length >= (label?.channelsRead === undefined ? 50 : 49)
     ? { kind: "text" }
     : {
         kind: "blocks",
-        blocks: withSlackAiLabel(said, locale, label),
+        blocks: withSlackAiLabel(said, locale, label, foot),
         fallback: true,
       };
 }
@@ -429,74 +497,6 @@ export function slackOutboxScope(
         ? claim.channelId
         : null;
   return channelId === null ? null : { teamId: scope.teamId, channelId };
-}
-
-function isSlackUrl(url: URL): boolean {
-  return (
-    url.protocol === "slack:" ||
-    url.hostname === "slack.com" ||
-    url.hostname.endsWith(".slack.com")
-  );
-}
-
-const CHANNEL_ID_IN_TEXT =
-  /(?<![A-Za-z0-9])[CGD](?=[A-Z0-9]*\d)[A-Z0-9]{8,11}(?![A-Za-z0-9])/g;
-
-// A Slack id as Slack makes them: its kind's capital, then capitals and
-// digits with a digit among them. Links may write it in either case.
-const channelIdOf = (value: string) =>
-  /^[CGD](?=[A-Z0-9]*\d)[A-Z0-9]+$/i.test(value) ? value.toUpperCase() : null;
-const teamIdOf = (value: string) =>
-  /^[TE](?=[A-Z0-9]*\d)[A-Z0-9]+$/i.test(value) ? value.toUpperCase() : null;
-
-function parsedUrl(raw: string): URL | null {
-  for (const candidate of raw.includes("://") ? [raw] : [`https://${raw}`]) {
-    try {
-      return new URL(candidate);
-    } catch {}
-  }
-  return null;
-}
-
-// Each well-formed %XX, as often as it was encoded; a malformed one stays
-// as written and keeps none of the others from decoding.
-function decoded(value: string): string {
-  let text = value;
-  for (let pass = 0; pass < 5; pass += 1) {
-    const next = text.replace(/%([0-9A-Fa-f]{2})/g, (_, hex: string) =>
-      String.fromCharCode(Number.parseInt(hex, 16)),
-    );
-    if (next === text) break;
-    text = next;
-  }
-  return text;
-}
-
-/**
- * The channel and team ids a Slack URL names in its path or query
- * (`/archives/C…`, `/client/T…/C…`, `?team=T…&id=C…`), percent-encoded
- * or not; empty for any other URL.
- */
-function slackUrlRefs(raw: string): { channels: string[]; teams: string[] } {
-  const refs = { channels: [] as string[], teams: [] as string[] };
-  // Any link, a fragment included, can carry an id as bare text would, and
-  // one that does not parse still shows it.
-  refs.channels = decoded(raw).match(CHANNEL_ID_IN_TEXT) ?? [];
-  const url = parsedUrl(raw);
-  if (url === null) return refs;
-  const values = [
-    ...url.pathname.split("/").map(decoded),
-    ...url.searchParams.values(),
-  ];
-  if (!isSlackUrl(url)) return refs;
-  for (const value of values) {
-    const channel = channelIdOf(value);
-    const team = channel === null ? teamIdOf(value) : null;
-    if (channel !== null) refs.channels.push(channel);
-    if (team !== null) refs.teams.push(team);
-  }
-  refs.channels = [...new Set(refs.channels)];
-  return refs;
 }
 
 const MARKDOWN_LINK = /\[([^\]\n]*)\]\(\s*<?([^()\s<>]+)>?\s*\)/y;

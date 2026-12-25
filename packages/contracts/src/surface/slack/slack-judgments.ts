@@ -25,9 +25,19 @@ export const SLACK_JUDGMENT_RECENT_LIMIT = 50;
 const slackIdSchema = z.string().regex(/^[A-Za-z0-9_-]{1,64}$/);
 const slackTsSchema = z.string().regex(/^\d{1,20}\.\d{1,10}$/);
 
-/** A Slack message's link, made from its channel and ts when shown. */
-export function slackMessageUrl(channelId: string, ts: string): string {
-  return `https://slack.com/archives/${channelId}/p${ts.replace(".", "")}`;
+/**
+ * A Slack message's link, made from its channel and ts when shown; a reply's
+ * names its thread, or a phone opens the channel instead of it.
+ */
+export function slackMessageUrl(
+  channelId: string,
+  ts: string,
+  threadTs?: string,
+): string {
+  const url = `https://slack.com/archives/${channelId}/p${ts.replace(".", "")}`;
+  return threadTs === undefined || threadTs === ts
+    ? url
+    : `${url}?thread_ts=${threadTs}&cid=${channelId}`;
 }
 
 export const slackJudgmentChannelSchema = z

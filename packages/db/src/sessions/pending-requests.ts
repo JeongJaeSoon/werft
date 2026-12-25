@@ -18,10 +18,10 @@ import {
 import type {
   AnswerRequestInput,
   AnswerRequestResult,
+  AskedRequest,
   PendingRequestDisplayReader,
   PendingRequestStore,
   RequestPlace,
-  SurfacePendingPrompt,
 } from "@werft-ai/platform";
 import {
   isRequestStopReason,
@@ -295,7 +295,7 @@ export async function cancelParkedRequests(
     message:
       "the parked request was cancelled before its answer resumed the turn",
   },
-) {
+): Promise<number> {
   const cancelled = await tx
     .update(pendingRequests)
     .set({
@@ -322,7 +322,7 @@ export async function cancelParkedRequests(
   const receiptIds = cancelled.flatMap((row) =>
     row.receiptId === null ? [] : [row.receiptId],
   );
-  if (receiptIds.length === 0) return;
+  if (receiptIds.length === 0) return cancelled.length;
   await tx
     .update(receipts)
     .set({
@@ -333,6 +333,7 @@ export async function cancelParkedRequests(
     .where(
       and(inArray(receipts.id, receiptIds), eq(receipts.status, "accepted")),
     );
+  return cancelled.length;
 }
 
 type InputWaitRow = {
@@ -754,7 +755,7 @@ export async function surfacePromptOf(
     payload: unknown;
     expiresAt: Date;
   },
-): Promise<SurfacePendingPrompt["prompt"] | null> {
+): Promise<AskedRequest | null> {
   const { requestId, expiresAt } = request;
   const stored = request.payload as {
     kind?: string;
@@ -822,7 +823,11 @@ function classifierOf(
 
 type PendingRequestSources = Pick<
   SessionSourceParticipation,
-  "servedTitle" | "directSourceDeletedAt" | "continuedSources"
+  | "servedTitle"
+  | "directSourceDeletedAt"
+  | "continuedSources"
+  | "answerPostDeleted"
+  | "nameAnswerPosts"
 > &
   Pick<ContinuationSources, "notices">;
 
@@ -839,6 +844,8 @@ export function createPostgresPendingRequests(
     "servedTitle",
     "directSourceDeletedAt",
     "continuedSources",
+    "answerPostDeleted",
+    "nameAnswerPosts",
   ]);
   return {
     async requestOutcome(ownerId, sessionId, requestId) {
@@ -875,6 +882,7 @@ export function createPostgresPendingRequests(
           payload: pendingRequests.payload,
           answer: pendingRequests.answer,
           answeredBy: pendingRequests.answeredBy,
+          answeredAt: pendingRequests.answeredAt,
           createdAt: pendingRequests.createdAt,
           expiresAt: pendingRequests.expiresAt,
           expired: sql<boolean>`${pendingRequests.expiresAt} <= ${DB_NOW}`,
@@ -927,6 +935,7 @@ export function createPostgresPendingRequests(
             : null,
         decidedByUserId:
           state === "answered" && typeof decider === "string" ? decider : null,
+        decidedAt: row.answeredAt?.toISOString() ?? null,
         closedReason:
           state !== "closed"
             ? null
@@ -1326,6 +1335,11 @@ export function createPostgresPendingRequests(
           }
         }
 
+        const posts = input.posts ?? [];
+        if (await sources.answerPostDeleted(tx, session.workspaceId, posts)) {
+          return { outcome: "source_deleted" };
+        }
+
         const waitingBefore = await inputWaitBefore(tx, session, at);
         const receiptId = randomUUID();
         await insertAcceptance(
@@ -1381,6 +1395,18 @@ export function createPostgresPendingRequests(
                 : null,
           })
           .where(eq(pendingRequests.requestId, pending.requestId));
+        // Posts of a session with no workspace were refused above.
+        if (posts.length > 0 && session.workspaceId !== null) {
+          await sources.nameAnswerPosts(
+            tx,
+            {
+              workspaceId: session.workspaceId,
+              sessionId,
+              turnRowId: pending.turnId,
+            },
+            posts,
+          );
+        }
         await announceInputWaitEnded(tx, {
           sessionId,
           waitingBefore,

@@ -79,6 +79,20 @@ export const keepsProgressMessage = (link: SQL) => sql`(
   ${link}.role = 'primary' AND ${link}.thread_id <> '' AND ${reportsProgress(link)}
 )`;
 
+/**
+ * Whether the thread of link `link` has a progress message Slack took, which
+ * still takes the work's every change.
+ */
+export const showsProgressMessage = (link: SQL) => sql`(
+  ${keepsProgressMessage(link)} AND NOT ${link}.muted
+  AND ${link}.closed_at IS NULL AND ${link}.revoked_at IS NULL
+  AND EXISTS (
+    SELECT 1 FROM slack_outbox sm
+    WHERE sm.installation_id = ${link}.installation_id
+      AND sm.progress_key = 'progress:' || ${link}.id
+      AND sm.status = 'sent')
+)`;
+
 // Whether link `link` has a progress message up (Slack took it, or may be
 // taking it) that it no longer keeps: its mode moved off progress mid-work
 // (a channel's pick, an agent's rollout). The message takes no more

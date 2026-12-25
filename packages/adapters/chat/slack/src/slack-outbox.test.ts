@@ -147,7 +147,7 @@ describe("createOutboxSlackNoticeSink", () => {
       onceKey: "T0ACME:C0OPS:100.000100:stop:100.000300",
     });
     expect(enqueued[0]?.body).toEqual({
-      text: "Stopped the task as you asked. 2 waiting messages were not processed either. Write in this thread again to carry on.",
+      text: "Stopped the task as you asked. 2 waiting messages were not processed either. Mention me again to carry on.",
       locale: "en",
     });
   });

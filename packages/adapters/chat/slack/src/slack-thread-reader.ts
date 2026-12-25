@@ -15,7 +15,6 @@ import {
   type SlackThreadApi,
 } from "./slack-config-api.ts";
 import { unescapeSlackText } from "./slack-entities.ts";
-import { withFilesNote, writtenAsText } from "./slack-files.ts";
 import type { SlackInboxLogger } from "./slack-inbox.ts";
 import { isTokenGone } from "./slack-token-gone.ts";
 
@@ -73,11 +72,11 @@ export async function readOwnReply(
     post === undefined ||
     post.user !== reply.slackUserId ||
     post.botId !== undefined ||
-    !writtenAsText(post.subtype)
+    (post.subtype !== undefined && post.subtype !== "thread_broadcast")
   ) {
     return null;
   }
-  const text = withFilesNote(unescapeSlackText(post.text), post.fileCount ?? 0);
+  const text = unescapeSlackText(post.text);
   return messageTextSchema.safeParse(text).success ? text : null;
 }
 

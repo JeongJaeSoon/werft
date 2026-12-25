@@ -441,6 +441,27 @@ export async function dropOpenEvent(
   await events.settle(workspaceId, open.id, { state: "dropped", reason, now });
 }
 
+/** Takes back every open wait of a session a person stopped; how many. */
+export async function cancelSessionWaits(
+  tx: Database,
+  sessionId: string,
+  now: Date,
+): Promise<number> {
+  const open = rowsOf<{ id: WaitId; workspace_id: WorkspaceId }>(
+    await tx.execute(sql`
+      SELECT id, workspace_id FROM agent_waits
+      WHERE session_id = ${sessionId}::uuid AND state <> 'ended'
+      ORDER BY id`),
+  );
+  let taken = 0;
+  for (const wait of open) {
+    if (await cancelWait(tx, wait.workspace_id, wait.id, "person", now)) {
+      taken += 1;
+    }
+  }
+  return taken;
+}
+
 /** Takes a wait back: the agent that armed it, or a person, ends it. */
 export const cancelWait = (
   db: Database,

@@ -94,6 +94,14 @@ describe("Markdown", () => {
     expect((globalThis as { __pwned?: number }).__pwned).toBeUndefined();
   });
 
+  test("그래프로 그려 달라는 표시는 보이지 않고 제목과 표가 남는다", () => {
+    const text =
+      "**실패** <!-- chart: bar -->\n\n| 날 | 수 |\n| - | - |\n| 7일 | 3 |";
+    const { container } = render(<Markdown text={text} />);
+    expect(container.textContent).toBe("실패 날수7일3");
+    expect(markdownPlainText(text)).not.toContain("chart");
+  });
+
   test("짧은 답은 접지 않고, 아주 긴 답은 블록 사이에서 접고 키보드로 편다", async () => {
     const user = await setupUser();
     const short = render(<Markdown text={REPLY} fold={FOLD} />);

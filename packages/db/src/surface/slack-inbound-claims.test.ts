@@ -295,6 +295,27 @@ describe("claiming the Slack inbox", () => {
     await settle();
   });
 
+  test("an emoji takes its turn in the channel of the message it is on", async () => {
+    await settle();
+    const app = await agentApp();
+    const ts = "1792800000.000100";
+    const emoji = (at: number) =>
+      channelEvent(app, {
+        type: "reaction_added",
+        event: { item: { type: "message", channel: "C0MOCK", ts } },
+        at,
+        conversationKey: conversationKeyOf(app.slackAppId, {
+          channel: "C0MOCK",
+          ts,
+        }),
+      });
+    await expectTurns([
+      await mention(app, { ts, at: 100 }),
+      await emoji(101),
+      await emoji(102),
+    ]);
+  });
+
   test("a late retry of an older event waits while its channel has one in flight", async () => {
     await settle();
     const app = await agentApp();

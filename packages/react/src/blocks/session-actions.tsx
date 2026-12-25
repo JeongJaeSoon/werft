@@ -556,6 +556,7 @@ export function PendingAnswers({
   subject,
   answerable = true,
   layout = "card",
+  framedQuestions = true,
   heading,
   meta,
   announceSent = true,
@@ -575,6 +576,8 @@ export function PendingAnswers({
   readonly subject?: ReactNode;
   /** How a permission request is drawn; a question is always a card. */
   readonly layout?: ApprovalLayout | undefined;
+  /** False in a box that says itself whose answer is waited for. */
+  readonly framedQuestions?: boolean;
   /** The session as the summary layout's first line names it. */
   readonly heading?: ReactNode;
   /** The summary layout's second line for a request, such as its wait. */
@@ -1023,7 +1026,7 @@ export function PendingAnswers({
                     // QuestionCard has no title-line slot yet.
                     <p className="m-0 mb-2 text-caption">{subject}</p>
                   )}
-                  {question(request, "card")}
+                  {question(request, framedQuestions ? "card" : "plain")}
                 </>
               )}
             </li>

@@ -30,6 +30,7 @@ function introOf(
     state: "queued",
     invitedAt: QUEUED_AT,
     invited: true,
+    emoji: false,
     quiet: false,
     queuedAt: QUEUED_AT,
     changedAt: QUEUED_AT,
@@ -460,6 +461,7 @@ describe("an introduction being posted", () => {
 });
 
 describe("an introduction's turn input", () => {
+  const BY_INVITE = { invited: true, emoji: false };
   const about = { name: "payments", topic: "Card payments", purpose: "Ops" };
 
   test("holds the channel and its messages in data blocks, their ts and writers its sources", () => {
@@ -469,7 +471,7 @@ describe("an introduction's turn input", () => {
         { ts: "1.000001", slackUserId: "U1", text: "first" },
         { ts: "2.000002", slackUserId: "U2", text: "second" },
       ],
-      true,
+      BY_INVITE,
     );
     expect(input.sources).toEqual([
       { ts: "1.000001", slackUserId: "U1" },
@@ -485,11 +487,11 @@ describe("an introduction's turn input", () => {
       { ts: "1.000001", slackUserId: "U1", text: "a".repeat(400) },
       { ts: "2.000002", slackUserId: "U2", text: "newest" },
     ];
-    const whole = channelIntroductionTurnInput(about, messages, true);
+    const whole = channelIntroductionTurnInput(about, messages, BY_INVITE);
     const fitted = channelIntroductionTurnInput(
       about,
       messages,
-      true,
+      BY_INVITE,
       whole.text.length - 1,
     );
     expect(fitted.sources).toEqual([{ ts: "2.000002", slackUserId: "U2" }]);
@@ -497,7 +499,7 @@ describe("an introduction's turn input", () => {
   });
 
   test("with no messages says so, and has no sources", () => {
-    const input = channelIntroductionTurnInput(about, [], true);
+    const input = channelIntroductionTurnInput(about, [], BY_INVITE);
     expect(input.sources).toEqual([]);
     expect(input.text).toContain(
       "Its people wrote nothing in the week before you joined.",
@@ -506,10 +508,20 @@ describe("an introduction's turn input", () => {
 
   test("starts with who connected the agent: a person who invited it, or one who chose the channel in the console", () => {
     const first = (invited: boolean) =>
-      channelIntroductionTurnInput(about, [], invited).text.split(",")[0];
+      channelIntroductionTurnInput(about, [], {
+        invited,
+        emoji: false,
+      }).text.split(",")[0];
     expect(first(true)).toBe("A person just invited you to this Slack channel");
     expect(first(false)).toBe(
       "A person just connected you to this Slack channel in the console",
     );
+  });
+
+  test("says a 🤖 calls the agent too, only where its app hears emoji", () => {
+    const line = (emoji: boolean) =>
+      channelIntroductionTurnInput(about, [], { invited: true, emoji }).text;
+    expect(line(true)).toContain("a 🤖 put on a message calls you");
+    expect(line(false)).not.toContain("🤖");
   });
 });

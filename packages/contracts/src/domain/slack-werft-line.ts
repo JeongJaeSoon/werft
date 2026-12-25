@@ -1,0 +1,201 @@
+import type { UserLocale } from "../access-control/auth.ts";
+
+/**
+ * What the one grey line Werft adds under an agent's post says of where the
+ * work stands. `{name}` is a person, said only where everyone who reads it is
+ * of the company; each such word has its nameless twin. `{at}` is a time.
+ */
+export type SlackWerftWord =
+  | "queued"
+  | "started"
+  | "running"
+  | "updated"
+  | "capacityWait"
+  | "providerWait"
+  | "answerWait"
+  | "answerWaitOf"
+  | "approvalWait"
+  | "approvalWaitOf"
+  | "checksWait"
+  | "reviewWait"
+  | "reviewWaitOf"
+  | "mergeWait"
+  | "replyWait"
+  | "blocked"
+  | "fresh"
+  | "reconnecting"
+  | "paused"
+  | "resumeOnWeb"
+  | "recovery"
+  | "decideOnWeb"
+  | "halted"
+  | "stopped"
+  | "stoppedBy"
+  | "sourceDeleted"
+  | "done"
+  | "cancelled"
+  | "closed"
+  | "decided"
+  | "decidedBy"
+  | "answeredInWords"
+  | "answeredInWordsBy"
+  | "answered"
+  | "answeredBy"
+  | "unreadFiles"
+  | "seeProgress"
+  | "seeQuestion";
+
+const ko = {
+  queued: "곧 시작",
+  started: "{at} 시작",
+  running: "진행 중",
+  updated: "{at} 업데이트",
+  capacityWait: "서버의 빈 곳을 기다리는 중",
+  providerWait: "모델 회사 한도로 잠시 기다리는 중",
+  answerWait: "답 기다림",
+  answerWaitOf: "{name} 님 답 기다림",
+  approvalWait: "승인 기다림",
+  approvalWaitOf: "{name} 님 승인 기다림",
+  checksWait: "PR 검사 기다림",
+  reviewWait: "검토 기다림",
+  reviewWaitOf: "{name} 님 검토 기다림",
+  mergeWait: "PR 병합 기다림",
+  replyWait: "답글 기다림",
+  // `{thing}`: what the agent says keeps it from going on.
+  blocked: "{thing} 막힘",
+  fresh: "새 문맥에서 다시 하는 중",
+  reconnecting: "연결이 끊겨 다시 시도하는 중",
+  paused: "일시 정지됨",
+  resumeOnWeb: "웹에서 다시 시작",
+  recovery: "이어 갈지 결정 기다림",
+  decideOnWeb: "웹에서 정하기",
+  halted: "멈춤",
+  stopped: "{at}에 멈췄어요",
+  stoppedBy: "{name} 님이 {at}에 멈췄어요",
+  sourceDeleted: "원래 글이 지워져 멈춤",
+  done: "마침",
+  cancelled: "취소함",
+  closed: "닫힘",
+  // `{answer}`: the choices a person made of a question's; `{to}` its particle.
+  decided: "‘{answer}’{to} 정함",
+  decidedBy: "{name} 님이 ‘{answer}’{to} 정함",
+  answeredInWords: "글로 답함",
+  answeredInWordsBy: "{name} 님이 글로 답함",
+  answered: "답함",
+  answeredBy: "{name} 님이 답함",
+  unreadFiles: "파일 {count}개를 읽지 못함",
+  seeProgress: "진행 글 보기",
+  seeQuestion: "질문 보기",
+} as const satisfies Record<SlackWerftWord, string>;
+
+export const SLACK_WERFT_LINE: Readonly<
+  Record<UserLocale, Readonly<Record<SlackWerftWord, string>>>
+> = {
+  ko,
+  ja: {
+    queued: "まもなく開始",
+    started: "{at} 開始",
+    running: "進行中",
+    updated: "{at} 更新",
+    capacityWait: "サーバーの空きを待っています",
+    providerWait: "モデル提供元の上限により少し待っています",
+    answerWait: "回答待ち",
+    answerWaitOf: "{name} さんの回答待ち",
+    approvalWait: "承認待ち",
+    approvalWaitOf: "{name} さんの承認待ち",
+    checksWait: "PR のチェック待ち",
+    reviewWait: "レビュー待ち",
+    reviewWaitOf: "{name} さんのレビュー待ち",
+    mergeWait: "PR のマージ待ち",
+    replyWait: "返信待ち",
+    blocked: "{thing} で止まっています",
+    fresh: "新しいコンテキストでやり直しています",
+    reconnecting: "接続が切れたため再試行しています",
+    paused: "一時停止中",
+    resumeOnWeb: "Web で再開",
+    recovery: "続けるかどうかの決定待ち",
+    decideOnWeb: "Web で決める",
+    halted: "停止",
+    stopped: "{at} に停止しました",
+    stoppedBy: "{name} さんが {at} に停止しました",
+    sourceDeleted: "元のメッセージが削除されたため停止",
+    done: "完了",
+    cancelled: "キャンセル",
+    closed: "クローズ済み",
+    decided: "「{answer}」に決定",
+    decidedBy: "{name} さんが「{answer}」に決定",
+    answeredInWords: "文章で回答済み",
+    answeredInWordsBy: "{name} さんが文章で回答",
+    answered: "回答済み",
+    answeredBy: "{name} さんが回答",
+    unreadFiles: "読めなかったファイル {count} 件",
+    seeProgress: "進行状況を見る",
+    seeQuestion: "質問を見る",
+  },
+  en: {
+    queued: "Starting soon",
+    started: "Started {at}",
+    running: "In progress",
+    updated: "Updated {at}",
+    capacityWait: "Waiting for room on the server",
+    providerWait: "Waiting a moment on the model provider's limit",
+    answerWait: "Waiting for an answer",
+    answerWaitOf: "Waiting for {name}'s answer",
+    approvalWait: "Waiting for approval",
+    approvalWaitOf: "Waiting for {name}'s approval",
+    checksWait: "Waiting for the PR's checks",
+    reviewWait: "Waiting for a review",
+    reviewWaitOf: "Waiting for {name}'s review",
+    mergeWait: "Waiting for the PR to merge",
+    replyWait: "Waiting for a reply",
+    blocked: "Blocked: {thing}",
+    fresh: "Starting again in a new context",
+    reconnecting: "Connection lost, trying again",
+    paused: "Paused",
+    resumeOnWeb: "Resume on the web",
+    recovery: "Waiting for a decision on whether to go on",
+    decideOnWeb: "Decide on the web",
+    halted: "Stopped",
+    stopped: "Stopped at {at}",
+    stoppedBy: "Stopped by {name} at {at}",
+    sourceDeleted: "Stopped because the original message was deleted",
+    done: "Done",
+    cancelled: "Cancelled",
+    closed: "Closed",
+    decided: "“{answer}” chosen",
+    decidedBy: "{name} chose “{answer}”",
+    answeredInWords: "Answered in words",
+    answeredInWordsBy: "{name} answered in words",
+    answered: "Answered",
+    answeredBy: "{name} answered",
+    unreadFiles: "Files it couldn't read: {count}",
+    seeProgress: "See progress",
+    seeQuestion: "See the question",
+  },
+};
+
+/** The particle Korean puts after a choice: by whether its last sound closes. */
+function particleTo(answer: string): "로" | "으로" {
+  const last = (answer.codePointAt(answer.length - 1) ?? 0) - 0xac00;
+  const closing = last >= 0 && last < 11_172 ? last % 28 : 0;
+  // ㄹ takes the same form as no closing sound.
+  return closing === 0 || closing === 8 ? "로" : "으로";
+}
+
+export function slackWerftWord(
+  locale: UserLocale,
+  word: SlackWerftWord,
+  values: {
+    name?: string;
+    at?: string;
+    thing?: string;
+    answer?: string;
+    count?: string;
+  } = {},
+): string {
+  const said = { ...values, to: particleTo(values.answer ?? "") };
+  return SLACK_WERFT_LINE[locale][word].replace(
+    /\{(name|at|thing|answer|count|to)\}/g,
+    (whole, key: keyof typeof said) => said[key] ?? whole,
+  );
+}

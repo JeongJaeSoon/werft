@@ -1342,6 +1342,12 @@ export const slackOutbox = pgTable(
       "slack_outbox_correlation_check",
       sql`(${table.correlationId} IS NULL OR ${table.kind} = 'input_mirror') AND (${table.heldForInputId} IS NULL OR ${table.kind} <> 'input_mirror')`,
     ),
+    // The replies that name who is waited for, or are owed a redraw.
+    index("slack_outbox_foot_idx")
+      .on(table.settleNextAt)
+      .where(
+        sql`${table.kind} = 'reply' AND ${table.status} = 'sent' AND (${table.settleState} = 'due' OR ${table.settleUncertainLatestAt} IS NOT NULL OR ${table.settleRendered} LIKE 'foot:wait:%')`,
+      ),
     // The rows waiting for an input's post, which its settle releases.
     index("slack_outbox_held_idx")
       .on(table.heldForInputId)
@@ -1386,7 +1392,7 @@ export const slackOutbox = pgTable(
     // message (and a model notice's, which fails at send).
     check(
       "slack_outbox_channel_check",
-      sql`${table.channelId} !~ '^[UW]' OR ${table.kind} IN ('model_notice', 'approval_dm', 'agent_admin_dm', 'publish_dm')`,
+      sql`${table.channelId} !~ '^[UW]' OR ${table.kind} IN ('model_notice', 'approval_dm', 'agent_admin_dm', 'publish_dm', 'finish_dm')`,
     ),
     check(
       "slack_outbox_user_check",
@@ -1427,23 +1433,6 @@ export const slackOutbox = pgTable(
       .on(table.status)
       .where(sql`${table.errorCode} = 'row_error'`),
   ],
-);
-
-// Slack's rate limits, as its 429s told them, and the spacing of an install's
-// progress edits: until `blocked_until` the outbox sends nothing an install's
-// `scope` covers, from any replica. `scope` is `channel:<id>` (posts into one
-// channel) or a method (`chat.update`, `reactions.add`), whose limit is
-// the install's.
-export const slackOutboxRateBlocks = pgTable(
-  "slack_outbox_rate_blocks",
-  {
-    installationId: uuid("installation_id")
-      .notNull()
-      .references(() => slackInstallations.id, { onDelete: "cascade" }),
-    scope: text().notNull(),
-    blockedUntil: timestamp("blocked_until", { withTimezone: true }).notNull(),
-  },
-  (table) => [primaryKey({ columns: [table.installationId, table.scope] })],
 );
 
 // The thread status the `slack` role last sent for a session link, and what

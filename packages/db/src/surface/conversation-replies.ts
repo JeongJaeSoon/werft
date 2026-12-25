@@ -1,4 +1,8 @@
-import type { ConversationTurnId, UserLocale } from "@werft-ai/contracts";
+import type {
+  ConversationTurnId,
+  SlackEmojiAsk,
+  UserLocale,
+} from "@werft-ai/contracts";
 import type {
   ConversationProposalStore,
   ConversationReplyEffect,
@@ -58,6 +62,7 @@ export function createPostgresConversationReplies(
         thread_ts: string | null;
         slack_app_id: string | null;
         requester_name: string | null;
+        requested_with: SlackEmojiAsk | null;
         locale: UserLocale | null;
         awaits_mirror: boolean;
         muted: boolean;
@@ -75,6 +80,12 @@ export function createPostgresConversationReplies(
               WHERE i.id = t.slack_installation_id
                 AND sa.agent_id = t.agent_id), web.slack_app_id) AS slack_app_id,
             u.display_name AS requester_name,
+            (SELECT x.ask FROM conversation_engagements e
+              JOIN slack_emoji_asks x ON x.agent_id = e.agent_id
+                AND x.team_id = e.team_id AND x.channel_id = e.channel_id
+                AND x.ts = e.ts
+              WHERE e.conversation_turn_id = t.id AND e.kind = 'mention'
+              LIMIT 1) AS requested_with,
             ${turnNoticeLocale(sql`t`, sql`u.locale`)} AS locale,
             ${replyAwaitsMirror(sql`t`)} AS awaits_mirror,
             tp.muted_at IS NOT NULL AS muted,
@@ -155,6 +166,9 @@ export function createPostgresConversationReplies(
           text: turn.answer_text,
           ...(turn.locale === null ? {} : { locale: turn.locale }),
           ...(name ? { requested_by: name } : {}),
+          ...(turn.requested_with === null
+            ? {}
+            : { requested_with: turn.requested_with }),
           ...(channelsRead === undefined
             ? {}
             : { channels_read: channelsRead }),

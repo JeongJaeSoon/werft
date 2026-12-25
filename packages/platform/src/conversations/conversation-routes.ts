@@ -42,6 +42,8 @@ export type PendingConversationRoute = {
     channelId: string;
     threadTs: string;
     messageTs: string;
+    /** The message an emoji asked about; null when the person wrote. */
+    aboutTs?: string | null;
   };
   /** As `PendingConversationTask.wokenBy`. */
   wokenBy: WokenBy | null;

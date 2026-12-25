@@ -12,7 +12,11 @@ import { sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { turnRequester } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
-import { endCarriedEvent, requestReplyJudgment } from "../surface/index.ts";
+import {
+  endCarriedEvent,
+  openSlackRequestMark,
+  requestReplyJudgment,
+} from "../surface/index.ts";
 import { turnGoneUntaken } from "./conversation-turn-queue.ts";
 import { lockedDeletedSource } from "./deleted-sources.ts";
 import { noteProposalReply } from "./task-proposals.ts";
@@ -319,4 +323,14 @@ async function takePost(
       ${input.turn.sessionId}::uuid
     )
     ON CONFLICT DO NOTHING`);
+  // A person's own post the turn answers shows where the work stands.
+  if (own && requester.kind !== "slack_bot") {
+    await openSlackRequestMark(tx, {
+      workspaceId: place.workspaceId,
+      agentId: place.agentId,
+      teamId: place.teamId,
+      channelId: input.channelId,
+      askTs: ts,
+    });
+  }
 }

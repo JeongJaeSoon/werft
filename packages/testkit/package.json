@@ -31,6 +31,7 @@
     "./property": "./src/property.ts",
     "./scripted-messages": "./src/fakes/scripted-messages.ts",
     "./secret-shapes": "./src/secret-shapes.ts",
+    "./slack-features": "./src/slack-features.ts",
     "./skill-marketplace-fixtures": "./src/skill-marketplace-fixtures.ts",
     "./tls-client-hello": "./src/tls-client-hello.ts",
     "./workspace": "./src/workspace.ts"

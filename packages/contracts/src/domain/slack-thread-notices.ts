@@ -4,9 +4,9 @@ const ko = {
   // A stop asked for in the work's thread (handling table row 12); `{count}`
   // is the number of waiting messages it cancelled.
   sessionStopped:
-    "요청하신 대로 작업을 멈췄어요. 이어서 하려면 이 스레드에 다시 써 주세요.",
+    "요청하신 대로 작업을 멈췄어요. 이어서 하려면 저를 다시 불러 주세요.",
   sessionStoppedQueued:
-    "요청하신 대로 작업을 멈췄어요. 기다리던 글 {count}개도 처리하지 않았어요. 이어서 하려면 이 스레드에 다시 써 주세요.",
+    "요청하신 대로 작업을 멈췄어요. 기다리던 글 {count}개도 처리하지 않았어요. 이어서 하려면 저를 다시 불러 주세요.",
   // The stop closed a task before its first turn: nothing to carry on.
   // `{count}` is the messages waiting after the task's request.
   taskStoppedBeforeStart:
@@ -14,6 +14,12 @@ const ko = {
   taskStoppedBeforeStartQueued:
     "요청하신 대로 작업을 시작하기 전에 멈추고 닫았어요. 기다리던 글 {count}개도 처리하지 않았어요. 다시 하려면 새로 맡겨 주세요.",
   nothingToStop: "지금 멈출 작업이 없어요.",
+  // To whoever put an emoji on a message to ask an agent for it.
+  noAgentHere: "지금 이 채널에서 부를 수 있는 에이전트가 없어요.",
+  emojiPostUnread:
+    "게스트나 다른 회사 사람이 쓴 글이라 에이전트가 읽지 않아요. 부탁할 내용을 직접 적어 멘션해 주세요.",
+  menuPostByApp:
+    "앱이 올린 글은 에이전트에게 맡길 수 없어요. 부탁할 내용을 직접 적어 멘션해 주세요.",
   // The same three, to someone who may not control the session, when turns
   // they did not ask for are still queued. `{count}` is their own messages.
   sessionStoppedOthersWait:
@@ -78,7 +84,7 @@ const ko = {
   // progress with no person in it: no turn until a person writes there.
   botTalkWaitsForPerson:
     "사람 없이 봇과 같은 말을 되풀이하거나 진전 없이 주고받고 있어 여기서 기다려요. 사람이 이 스레드에 글을 쓰면 이어 가요",
-  stopNotPermitted: "이 스레드의 작업을 멈출 권한이 없어요",
+  stopNotPermitted: "멈출 권한이 없어요. 작업은 계속 중이에요.",
   // A stop made away from the thread; `{name}` only where the company alone
   // reads it.
   outsidePaused:
@@ -108,14 +114,19 @@ export const SLACK_THREAD_NOTICES = {
   ko,
   ja: {
     sessionStopped:
-      "ご依頼どおり作業を止めました。続けるにはこのスレッドにもう一度書いてください。",
+      "ご依頼どおり作業を止めました。続けるには、もう一度私を呼んでください。",
     sessionStoppedQueued:
-      "ご依頼どおり作業を止めました。待っていた{count}件のメッセージも処理していません。続けるにはこのスレッドにもう一度書いてください。",
+      "ご依頼どおり作業を止めました。待っていた{count}件のメッセージも処理していません。続けるには、もう一度私を呼んでください。",
     taskStoppedBeforeStart:
       "ご依頼どおり、作業を始める前に止めて閉じました。もう一度行うには、新しく依頼してください。",
     taskStoppedBeforeStartQueued:
       "ご依頼どおり、作業を始める前に止めて閉じました。待っていた{count}件のメッセージも処理していません。もう一度行うには、新しく依頼してください。",
     nothingToStop: "今止める作業はありません。",
+    noAgentHere: "今このチャンネルで呼べるエージェントはいません。",
+    emojiPostUnread:
+      "ゲストや他社の方が書いた投稿なので、エージェントは読みません。依頼の内容を書いてメンションしてください。",
+    menuPostByApp:
+      "アプリが投稿したメッセージは、エージェントに任せられません。依頼の内容を書いてメンションしてください。",
     sessionStoppedOthersWait:
       "ご依頼どおり実行中の作業を止めました。待っていた別の依頼が残っているため、作業はその依頼で続きます。",
     sessionStoppedQueuedOthersWait:
@@ -167,7 +178,7 @@ export const SLACK_THREAD_NOTICES = {
     restartNotPermitted: "作業を依頼した人だけが最初からやり直せます。",
     botTalkWaitsForPerson:
       "人を挟まずにボットと同じやり取りを繰り返しているか、進展のないやり取りが続いているため、ここで待ちます。人がこのスレッドに書き込むと続けます",
-    stopNotPermitted: "このスレッドの作業を止める権限がありません",
+    stopNotPermitted: "停止する権限がありません。作業は続いています。",
     outsidePaused:
       "この作業は一時停止されました。続けるにはWebのセッションで再開してください。",
     outsidePausedBy:
@@ -190,14 +201,19 @@ export const SLACK_THREAD_NOTICES = {
   },
   en: {
     sessionStopped:
-      "Stopped the task as you asked. Write in this thread again to carry on.",
+      "Stopped the task as you asked. Mention me again to carry on.",
     sessionStoppedQueued:
-      "Stopped the task as you asked. {count} waiting messages were not processed either. Write in this thread again to carry on.",
+      "Stopped the task as you asked. {count} waiting messages were not processed either. Mention me again to carry on.",
     taskStoppedBeforeStart:
       "Stopped and closed the task before it started, as you asked. To do it again, ask for it as a new task.",
     taskStoppedBeforeStartQueued:
       "Stopped and closed the task before it started, as you asked. {count} waiting messages were not processed either. To do it again, ask for it as a new task.",
     nothingToStop: "There's nothing to stop right now.",
+    noAgentHere: "There is no agent to call in this channel right now.",
+    emojiPostUnread:
+      "A guest or someone from another company wrote this message, so the agent does not read it. Mention the agent and write what you need.",
+    menuPostByApp:
+      "An app posted this message, so it can't be handed to the agent. Mention the agent and write what you need.",
     sessionStoppedOthersWait:
       "Stopped what was running, as you asked. Other requests are still waiting, so the task goes on with those.",
     sessionStoppedQueuedOthersWait:
@@ -248,8 +264,7 @@ export const SLACK_THREAD_NOTICES = {
       "Only the person who asked for this task can start it over.",
     botTalkWaitsForPerson:
       "A bot and I have been repeating ourselves or talking with no progress and no person in between, so I'll wait here. I'll carry on once a person writes in this thread",
-    stopNotPermitted:
-      "You don't have permission to stop the work in this thread",
+    stopNotPermitted: "You can't stop this work. It's still going.",
     outsidePaused:
       "This task was paused. Resume it in its session on the web to go on.",
     outsidePausedBy:

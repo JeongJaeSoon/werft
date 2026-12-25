@@ -1,10 +1,9 @@
 import { slackScopeSegmentSchema, slackTsSchema } from "@werft-ai/contracts";
 import { z } from "zod";
-import { SlackApiError } from "./slack-config-api.ts";
+import { slackReactedSchema } from "./slack-emoji-ask.ts";
 import { unescapeSlackText } from "./slack-entities.ts";
-import { slackFileCount, withFilesNote } from "./slack-files.ts";
 import { withoutBotMention } from "./slack-mention.ts";
-import type { SlackSessionHandlerDeps } from "./slack-session-handler-deps.ts";
+import { postWithFiles, textWithFileNames } from "./slack-post-files.ts";
 
 const slackMessageShape = z.object({
   type: z.enum(["app_mention", "message"]),
@@ -14,63 +13,43 @@ const slackMessageShape = z.object({
   user: z.string().min(1),
   text: z.string().default(""),
   subtype: z.string().optional(),
-  // Only how many there are is read.
   files: z.unknown().optional(),
+  x_files: z.unknown().optional(),
+  // Only whether they are there is read.
   attachments: z.unknown().optional(),
   bot_id: z.string().optional(),
   channel_type: z.string().optional(),
+  // Set by `createSlackReactionHandler`: the message an emoji asks about.
+  reacted: slackReactedSchema.optional(),
 });
 
 /**
  * A message in the forms Slack gives it, which the session's origin reads it
  * in. A person's post with files is a plain message: it goes the way its text
- * alone would.
+ * alone would, and `text` stays the words they wrote.
  */
 export const slackMessageSchema = slackMessageShape.transform((message) => ({
-  ...message,
-  subtype:
-    message.subtype === "file_share" && message.bot_id === undefined
-      ? undefined
-      : message.subtype,
-  fileCount: slackFileCount(message),
+  ...postWithFiles(message),
+  text: message.text,
 }));
 
 /**
  * What a turn or a judgment is given of a message: Slack's entities decoded,
  * the agent's own mention taken out where `botUserId` is given, and its files
- * said. Who it speaks to and whether it stops anything is judged on `text`.
+ * named. Who it speaks to and whether it stops anything is judged on `text`.
  */
 export const slackBodyOf = (
-  message: Pick<z.infer<typeof slackMessageSchema>, "text" | "fileCount">,
+  message: Pick<z.infer<typeof slackMessageSchema>, "text" | "files">,
   botUserId?: string,
 ): string =>
-  withFilesNote(
-    unescapeSlackText(
+  unescapeSlackText(
+    textWithFileNames(
       botUserId === undefined
         ? message.text
         : withoutBotMention(message.text, botUserId),
+      message.files ?? [],
     ),
-    message.fileCount,
   );
-
-/** The message's link for the web; a turn goes on without one. */
-export async function permalinkOf(
-  deps: Pick<SlackSessionHandlerDeps, "slack" | "logger">,
-  botToken: string,
-  message: { channel: string; ts: string },
-  ids: Record<string, unknown>,
-): Promise<string | null> {
-  try {
-    return await deps.slack.permalink(botToken, {
-      channelId: message.channel,
-      ts: message.ts,
-    });
-  } catch (error) {
-    const code = error instanceof SlackApiError ? error.code : "error";
-    deps.logger.warn("Slack permalink not given; going on", { ...ids, code });
-    return null;
-  }
-}
 
 /**
  * The place fields of a channel message that are in no form Slack gives;

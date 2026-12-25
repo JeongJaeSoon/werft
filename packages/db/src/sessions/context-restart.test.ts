@@ -214,6 +214,7 @@ describe("asking for a restart", () => {
     expect(await restart(before)).toEqual({
       outcome: "cancelled",
       cancelled: 1,
+      waits: 0,
       runningTurnId: null,
       closed: false,
     });
@@ -235,6 +236,7 @@ describe("asking for a restart", () => {
     expect(await restart(before)).toEqual({
       outcome: "cancelled",
       cancelled: 1,
+      waits: 0,
       runningTurnId: null,
       closed: false,
     });
@@ -296,6 +298,7 @@ describe("asking for a restart", () => {
     expect(first).toEqual({
       outcome: "cancelled",
       cancelled: 1,
+      waits: 0,
       runningTurnId: null,
       closed: false,
     });
@@ -307,6 +310,7 @@ describe("asking for a restart", () => {
     expect(restarted).toEqual({
       outcome: "cancelled",
       cancelled: 1,
+      waits: 0,
       runningTurnId: null,
       closed: false,
     });

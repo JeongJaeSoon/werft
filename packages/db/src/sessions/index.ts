@@ -144,6 +144,10 @@ export {
 } from "./purge-again.ts";
 export { pushStopped, sessionPushStopped } from "./push-stop.ts";
 export {
+  questionAskedAgain,
+  repliedQuestion,
+} from "./question-replies.ts";
+export {
   attemptEndedTurn,
   newTurnQueue,
   personWaitsOnTurn,
@@ -287,6 +291,7 @@ export {
   stopSessionsOnDeletedSource,
 } from "./source-deletion.ts";
 export type {
+  AnswerPost,
   SessionSourceParticipation,
   SourceMessage,
 } from "./source-participation.ts";
@@ -389,9 +394,11 @@ export {
   workspaceToolsSkippedOfTurn,
 } from "./turn-projections.ts";
 export {
+  collectObjectsAgain,
   inputTurnOfSession,
   latestTurnSources,
   lockSessionForSourceInput,
+  nameTurnSourcesFrom,
   renameTurnSources,
   shareSessionForSources,
   turnsHoldPlace,
@@ -406,6 +413,13 @@ export {
   routineTurnStatuses,
   turnAwaitsInput,
 } from "./usage-record.ts";
+export {
+  endedTurnMark,
+  personStop,
+  personStopMark,
+  pickedUpMark,
+  sessionHoldMark,
+} from "./work-standing.ts";
 export {
   readWorkerStartupTotals,
   type WorkerStartupTotals,

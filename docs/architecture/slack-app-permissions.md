@@ -20,9 +20,13 @@
 | 기능 | 하는 일 | 권한 | 승인하기 전의 동작 |
 | --- | --- | --- | --- |
 | `base` | Slack에서 글을 읽고 답한다 | `assistant:write`, `app_mentions:read`, `chat:write`, `chat:write.customize`, `im:history`, `channels:history`, `groups:history`, `channels:read`, `groups:read`, `users:read`, `channels:join`, `groups:write` | 빠진 권한이 드는 일만 하지 못한다 |
-| `reactions` | 답할 글에 👀를 단다 | `reactions:write` | 👀 없이 답한다 |
+| `reactions` | 부탁한 글에 일의 상태를 이모지로 단다 | `reactions:write` | 이모지 없이 답한다 |
 | `direct_messages` | 웹에서 먼저 쓴 글을 Slack DM에 남긴다 | `im:write` | 이미 열린 DM에만 남긴다 |
+| `files` | 글에 붙인 파일을 읽는다 | `files:read` | 읽지 못한 파일의 이름과 까닭을 답에 적는다 |
+| `quick_asks` | 다른 사람의 글에 붙인 이모지와 메시지의 ⋯ 메뉴로 부탁을 받는다 | `reactions:read`, `commands` | 멘션과 스레드의 글로만 부탁을 받는다 |
 <!-- features:end -->
+
+`files`와 `quick_asks`는 아직 `held`입니다. 권한을 묻지 않고, 어느 앱에서도 켜지지 않습니다.
 
 ## 앱마다 필요한 권한
 
@@ -33,8 +37,6 @@
 - 기능은 허락된 권한이 모두 있을 때만 켜집니다(`slackAppCan`, SQL에서는 `slackAppCanSql`). 앱 설정에 권한을 적은 것만으로는 켜지지 않습니다.
 
 콘솔의 승인 목록, 현황, 수신함, 에이전트의 Slack 탭은 모두 `missingSlackFeatures`의 답을 씁니다.
-
-코드 채널 시험(`slack-code-channel-trial.ts`)의 에이전트 하나에는 시험에 쓰는 권한도 함께 묻습니다. 기능 목록에 없는 권한이라, 빠져 있어도 승인이 필요한 앱으로 세지 않습니다.
 
 ## 상태
 

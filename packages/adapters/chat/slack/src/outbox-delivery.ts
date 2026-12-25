@@ -13,6 +13,7 @@ import type {
   Notifiable,
   SurfaceAiLabel,
   SurfaceOutboxBegun,
+  SurfaceOutboxBody,
   SurfaceOutboxClaim,
   SurfaceOutboxPostedAs,
   SurfaceOutboxSettle,
@@ -39,10 +40,12 @@ import {
   slackAgentSender,
   slackInstructionFallbackText,
   slackOutboxAiLabel,
+  slackOutboxFoot,
   slackOutboxGuard,
   slackOutboxPresentation,
   slackOutboxText,
 } from "./slack-outbox-render.ts";
+import type { SlackPostFootReader } from "./slack-post-foot.ts";
 import { SLACK_REACTION_NAME } from "./slack-reaction.ts";
 import {
   classifySlackSendResult,
@@ -142,6 +145,8 @@ export type RowDeliveryDeps = {
   /** Null when the app has no readable token: the row waits, unsent. */
   botToken: (workspaceId: string, slackAppId: string) => Promise<string | null>;
   consoleOrigin: string | null;
+  /** The line under a reply or a question, read before each send. */
+  foot?: SlackPostFootReader;
   /** Told of the Slack references a row's text lost to its scope. */
   logger?: Pick<SlackInboxLogger, "warn">;
 };
@@ -200,6 +205,99 @@ const blocksRefused = (response: SlackSendResponse) => {
 // Nothing but formatting marks left: Slack would show an empty message.
 const isBlank = (text: string) => /^[\s*_~`>#|-]*$/.test(text);
 
+/**
+ * The row with the one guard its text goes through: on its Markdown here, and
+ * again on the text Slack reads once rendered (the render can join pieces),
+ * every way it goes out after.
+ */
+function guardedRow(
+  row: Pick<SurfaceOutboxClaim, "kind" | "channelId" | "body"> & {
+    conversationScope?: SurfaceOutboxClaim["conversationScope"];
+  },
+) {
+  const { guard: rowGuard, dropped } = slackOutboxGuard({
+    ...row,
+    conversationScope: row.conversationScope ?? null,
+  });
+  // A text the guard emptied still says the answer is done; one that was
+  // only marks to begin with goes as it was.
+  let changed = false;
+  const guard = (text: string) => {
+    const kept = rowGuard(text);
+    if (kept !== text) changed = true;
+    return kept;
+  };
+  const emptied = (text: string) => changed && isBlank(text);
+  const empty =
+    SLACK_OUTBOX_MESSAGES[row.body.locale ?? DEFAULT_USER_LOCALE].emptyReply;
+  const orEmpty = (body: SurfaceOutboxBody, text: string) =>
+    emptied(text) ? asWerftNotice({ ...body, text: empty }) : null;
+  // Cut before the guard: past what a post's blocks can show, nothing more
+  // can be shown, and the guard's time grows with what it reads.
+  const kept =
+    row.body.blocks === undefined
+      ? guard(slackGuardSource(row.body.text, row.body.tail))
+      : null;
+  return {
+    guard,
+    dropped,
+    body:
+      kept === null
+        ? row.body
+        : (orEmpty(row.body, kept) ?? { ...row.body, text: kept }),
+    /** The body as it goes out, its line and the text that carries both. */
+    words(
+      kind: SurfaceOutboxClaim["kind"],
+      body: SurfaceOutboxBody,
+      aiLabel?: SurfaceAiLabel,
+    ) {
+      const foot = slackOutboxFoot(body, guard);
+      const reserve = slackAiLabelSuffix(
+        body.locale,
+        slackOutboxAiLabel({ kind, body }, aiLabel),
+        foot,
+      ).length;
+      const rendered =
+        kind === "input_notice" && body.blocks !== undefined
+          ? body.text
+          : slackOutboxText(body, guard, reserve);
+      const shown = orEmpty(body, rendered) ?? body;
+      const label = slackOutboxAiLabel({ kind, body: shown }, aiLabel);
+      const suffix = slackAiLabelSuffix(body.locale, label, foot);
+      const answer =
+        shown === body
+          ? rendered
+          : slackOutboxText(shown, guard, suffix.length);
+      return { shown, label, text: answer + suffix };
+    },
+  };
+}
+
+/** A sent reply as it is drawn again, with the line it should carry now. */
+export function slackReplyAgain(
+  row: Pick<SurfaceOutboxClaim, "channelId" | "body"> & {
+    conversationScope?: SurfaceOutboxClaim["conversationScope"];
+  },
+  foot: SurfaceOutboxBody["foot"] | null,
+  aiLabel: SurfaceAiLabel | undefined,
+): { text: string; blocks: unknown[] } {
+  const guarded = guardedRow({ ...row, kind: "reply" });
+  const { foot: _, link_url, ...said } = guarded.body;
+  const linked =
+    foot?.link || link_url === undefined ? said : { ...said, link_url };
+  const { shown, label, text } = guarded.words(
+    "reply",
+    foot == null ? linked : { ...linked, foot },
+    aiLabel,
+  );
+  const drawn = slackOutboxPresentation(
+    { kind: "reply", body: shown },
+    guarded.guard,
+    label,
+  );
+  return { text, blocks: drawn.kind === "blocks" ? drawn.blocks : [] };
+}
+
 export function createRowDelivery(deps: RowDeliveryDeps): RowDelivery {
   // An instruction goes under its sender's name and profile image. An app
   // installed before chat:write.customize may be refused the name; Slack
@@ -212,6 +310,15 @@ export function createRowDelivery(deps: RowDeliveryDeps): RowDelivery {
       : deps.slack
           .userImage(botToken, claim.body.sender.slack_user_id)
           .catch(() => null);
+  // Read before begin as well; a post goes without the line rather than wait.
+  const footOf = async (botToken: string, claim: SurfaceOutboxClaim) => {
+    if (claim.kind !== "reply" && claim.kind !== "input_notice") return null;
+    const { id, channelId, body } = claim;
+    const read = await deps
+      .foot?.({ id, channelId, locale: body.locale }, botToken)
+      .catch(() => null);
+    return read?.foot ?? null;
+  };
   const postMessage = async (
     botToken: string,
     claim: SurfaceOutboxClaim,
@@ -245,7 +352,10 @@ export function createRowDelivery(deps: RowDeliveryDeps): RowDelivery {
         return deps.slack.postMessage(botToken, input);
       };
       if (presentation.kind === "text") return post(target);
-      const response = await post({ ...target, blocks: presentation.blocks });
+      let response = await post({ ...target, blocks: presentation.blocks });
+      if (presentation.simpler !== undefined && blocksRefused(response)) {
+        response = await post({ ...target, blocks: presentation.simpler });
+      }
       if (!presentation.fallback) return response;
       // Slack posted nothing when it refused the blocks (an app or workspace
       // without table support); the same reply goes once more as plain text.
@@ -308,10 +418,18 @@ export function createRowDelivery(deps: RowDeliveryDeps): RowDelivery {
         ...(blocks === undefined ? {} : { blocks }),
       });
     // An empty list takes an earlier update's blocks off a labelled post.
-    const textOnly = label === undefined ? undefined : [];
+    const textOnly =
+      label === undefined && claim.body.progress === undefined ? undefined : [];
     let edited = await edit(
       presentation.kind === "blocks" ? presentation.blocks : textOnly,
     );
+    if (
+      presentation.kind === "blocks" &&
+      presentation.simpler !== undefined &&
+      blocksRefused(edited)
+    ) {
+      edited = await edit(presentation.simpler);
+    }
     if (
       presentation.kind === "blocks" &&
       presentation.fallback &&
@@ -419,36 +537,8 @@ export function createRowDelivery(deps: RowDeliveryDeps): RowDelivery {
 
   const deliver = async (input: RowDeliveryInput): Promise<DeliveryOutcome> => {
     const { row, attempts } = input;
-    // The one guard a row's text goes through: on its Markdown here, and
-    // again on the text Slack reads once rendered (the render can join
-    // pieces), every way it goes out below.
-    const { guard: rowGuard, dropped } = slackOutboxGuard(row);
-    // A text the guard emptied still says the answer is done; one that was
-    // only marks to begin with goes as it was.
-    let changed = false;
-    const guard = (text: string) => {
-      const kept = rowGuard(text);
-      if (kept !== text) changed = true;
-      return kept;
-    };
-    const emptied = (text: string) => changed && isBlank(text);
-    const empty =
-      SLACK_OUTBOX_MESSAGES[row.body.locale ?? DEFAULT_USER_LOCALE].emptyReply;
-    // Cut before the guard: past what a post's blocks can show, nothing more
-    // can be shown, and the guard's time grows with what it reads.
-    const kept =
-      row.body.blocks === undefined
-        ? guard(slackGuardSource(row.body.text, row.body.tail))
-        : "";
-    let claim =
-      row.body.blocks !== undefined
-        ? row
-        : {
-            ...row,
-            body: emptied(kept)
-              ? asWerftNotice({ ...row.body, text: empty })
-              : { ...row.body, text: kept },
-          };
+    const { guard, dropped, body: said, words } = guardedRow(row);
+    let claim = { ...row, body: said };
     const logDropped = () => {
       if (dropped.size === 0) return;
       deps.logger?.warn(
@@ -486,6 +576,7 @@ export function createRowDelivery(deps: RowDeliveryDeps): RowDelivery {
           };
     }
     const iconUrl = await senderImage(botToken, claim);
+    const foot = await footOf(botToken, claim);
     const begun = await input.begin();
     if (begun === false) return { kind: "lease_lost" };
     const postedAs = begun === true ? null : begun;
@@ -522,28 +613,15 @@ export function createRowDelivery(deps: RowDeliveryDeps): RowDelivery {
             deps.consoleOrigin,
           ).toString()
         : modelLink;
-    const body =
-      link === undefined ? claim.body : { ...claim.body, link_url: link };
-    const reserve = slackAiLabelSuffix(
-      body.locale,
-      slackOutboxAiLabel(claim, postedAs?.aiLabel),
-    ).length;
-    const rendered =
-      claim.kind === "input_notice" && claim.body.blocks !== undefined
-        ? claim.body.text
-        : slackOutboxText(body, guard, reserve);
-    const shown = emptied(rendered)
-      ? asWerftNotice({ ...body, text: empty })
-      : body;
-    const label = slackOutboxAiLabel(
-      { kind: claim.kind, body: shown },
-      postedAs?.aiLabel,
-    );
-    const suffix = slackAiLabelSuffix(body.locale, label);
-    const answer =
-      shown === body ? rendered : slackOutboxText(shown, guard, suffix.length);
-    // The notification, and the post when blocks cannot carry it.
-    const text = answer + suffix;
+    const body = {
+      ...claim.body,
+      ...(link === undefined ? {} : { link_url: link }),
+      ...(foot === null ? {} : { foot }),
+    };
+    // The progress message leads on from there.
+    if (claim.kind === "reply" && foot?.link) delete body.link_url;
+    // The text: the notification, and the post when blocks cannot carry it.
+    const { shown, label, text } = words(claim.kind, body, postedAs?.aiLabel);
     // The row as it goes out, so its blocks hold what its text does.
     const going = { ...claim, body: shown };
     // Whether the call Slack answered was chat.update: its rate limit is

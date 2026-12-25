@@ -22,6 +22,7 @@ export { createPostgresWaitListStore } from "./wait-list.ts";
 export { forgetWaitNotes } from "./wait-restart.ts";
 export {
   armWait,
+  cancelSessionWaits,
   cancelWait,
   getWait,
   isSessionWait,

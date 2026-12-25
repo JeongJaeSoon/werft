@@ -31,13 +31,17 @@ export const CHANNEL_INTRODUCTION_HISTORY_MS = 7 * 24 * 60 * 60_000;
 /**
  * The fixed first line of an introduction's turn: a person invited the agent,
  * or, for a channel chosen in the console that no one invited it to, a person
- * connected it.
+ * connected it. Where its app hears an emoji put on a message, how to call it
+ * is to say so.
  */
-export function channelIntroductionTurnFirstLine(invited: boolean): string {
+export function channelIntroductionTurnFirstLine({
+  invited,
+  emoji,
+}: Pick<DueChannelIntroduction, "invited" | "emoji">): string {
   const how = invited
     ? "invited you to this Slack channel"
     : "connected you to this Slack channel in the console";
-  return `A person just ${how}, and you are here for the first time. No one asked you anything. You may introduce yourself here once: in the channel's own language, say in a line or two who you are and how you can help here, then offer 1 to 3 tasks you could take on, fitted to what the channel is about, its recent messages, your role, your instructions and the tools you have. Name no one. If nothing fits, or there is nothing useful to say, stay quiet.`;
+  return `A person just ${how}, and you are here for the first time. No one asked you anything. You may introduce yourself here once: in the channel's own language, say in a line or two who you are and how you can help here,${emoji ? " and that a mention of you or a 🤖 put on a message calls you," : ""} then offer 1 to 3 tasks you could take on, fitted to what the channel is about, its recent messages, your role, your instructions and the tools you have. Name no one. If nothing fits, or there is nothing useful to say, stay quiet.`;
 }
 const ABOUT_LINE = "The channel, as Slack describes it:";
 const MESSAGES_LINE =
@@ -66,11 +70,11 @@ export type ChannelIntroductionMessage = ChannelIntroductionSource & {
 export function channelIntroductionTurnInput(
   about: ChannelIntroductionAbout,
   messages: readonly ChannelIntroductionMessage[],
-  invited: boolean,
+  intro: Pick<DueChannelIntroduction, "invited" | "emoji">,
   max = CONVERSATION_TURN_TEXT_MAX,
 ): { text: string; sources: ChannelIntroductionSource[] } {
   const head = [
-    channelIntroductionTurnFirstLine(invited),
+    channelIntroductionTurnFirstLine(intro),
     "",
     ABOUT_LINE,
     dataBlock(
@@ -227,7 +231,7 @@ export async function runChannelIntroductionPass(
     const input = channelIntroductionTurnInput(
       channel.about,
       channel.messages,
-      intro.invited,
+      intro,
     );
     const woke = await deps.wake(intro, {
       attempt: intro.attempt + 1,

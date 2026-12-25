@@ -111,6 +111,7 @@ async function run(
     },
     // No unasked turn answered the reply.
     boundReplies: {
+      progressShown: async () => false,
       stoppedWork: async () => null,
       hiddenWork: async () => null,
       heldSince: async () => null,

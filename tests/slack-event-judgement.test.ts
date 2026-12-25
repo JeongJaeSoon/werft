@@ -32,6 +32,7 @@ test("one place reads a person off a Slack event, and every way in asks it", asy
     `${SLACK}/slack-decision.ts`,
     `${SLACK}/slack-interactions.ts`,
     `${SLACK}/slack-session-handler.ts`,
+    `${SLACK}/slack-session-stopped.ts`,
     `${SLACK}/slack-thread-commands.ts`,
   ]);
 }, 30_000);

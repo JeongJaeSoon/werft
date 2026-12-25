@@ -33,6 +33,7 @@ import {
   GITHUB_FEATURES_NONE,
   SESSION_SCOPE_VALUES,
   SLACK_NOTICE_MESSAGES,
+  slackWerftWord,
   TASK_CLOSING_DEFAULT,
 } from "@werft-ai/contracts";
 import * as schema from "@werft-ai/db";
@@ -101,6 +102,8 @@ const BOT_USER = "U0BOT";
 const PERSON = "U0OWNER";
 const CHANNEL = "C0OPS";
 const BOT_CREDENTIAL = "fake-bot-credential";
+/** The first word of a progress message before its turn runs. */
+const QUEUED = slackWerftWord("en", "queued");
 const LIMITS = {
   EXECUTION_SLOT_LIMIT: "10",
   SESSION_COST_LIMIT_USD: "25",
@@ -722,7 +725,7 @@ describe.each(ENGINES)("Slack DM turns opening tasks on %s", (engine) => {
     await sendOutbox();
     // The task's report in the DM thread, and nothing the model wrote.
     expect(dmPosts("100.000100").map((post) => post.text)).toEqual([
-      `${SLACK_NOTICE_MESSAGES.en.progressQueued}\n\nAI agent · Werft`,
+      `${QUEUED}\n\nAI agent · Werft · ${QUEUED}`,
     ]);
     expect(
       slack.messages.filter((posted) => posted.text.includes("MODEL-TEXT")),

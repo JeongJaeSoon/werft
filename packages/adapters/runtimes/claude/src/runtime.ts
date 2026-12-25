@@ -679,6 +679,9 @@ export function buildSdkOptions(
       }
     },
     cwd: config.cwd,
+    ...(config.readableDirectories === undefined
+      ? {}
+      : { additionalDirectories: [...config.readableDirectories] }),
     env: runtimeEnvironment(config),
     // The checkpoint quiescence gate. PreToolUse runs for
     // every tool before the permission check, auto-allowed ones included, so

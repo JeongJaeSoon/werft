@@ -2795,7 +2795,7 @@ describe("Slack management", () => {
       });
       const user = await setupUser();
       await screen.findByText(
-        "승인하기 전에는 이 기능만 꺼져 있습니다: 답할 글에 👀 달기.",
+        "승인하기 전에는 이 기능만 꺼져 있습니다: 부탁한 글에 상태 이모지 달기.",
       );
       expect(
         screen.getByRole("link", { name: "모든 앱 보기" }).getAttribute("href"),

@@ -88,6 +88,8 @@ export type PendingConversationTask = {
     channelId: string;
     threadTs: string;
     messageTs: string;
+    /** The message an emoji asked about; null when the person wrote. */
+    aboutTs?: string | null;
   };
   /** What its thread's link is reserved by: that message, or a woken turn. */
   openedByTs: string;

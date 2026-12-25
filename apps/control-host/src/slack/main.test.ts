@@ -803,7 +803,12 @@ describe("tellSlackRequester", () => {
     ]);
   });
 
-  test("a mention inside a thread is told in that thread", async () => {
+  test.each([
+    ["a mention inside a thread", {}, "100.000100"],
+    ["an emoji on a reply", { aboutTs: "150.000150" }, "100.000100"],
+    // Its thread may have no reply yet, and then shows nothing.
+    ["an emoji on a message of the channel", { aboutTs: "100.000100" }, ""],
+  ])("%s is told where it is seen", async (_what, about, threadTs) => {
     const threads: string[] = [];
     await tellSlackRequester(
       {
@@ -831,10 +836,11 @@ describe("tellSlackRequester", () => {
           channelId: "C0ROOM1",
           threadTs: "100.000100",
           messageTs: "200.000200",
+          ...about,
         },
       },
       { message: "taskConnect" },
     );
-    expect(threads).toEqual(["100.000100"]);
+    expect(threads).toEqual([threadTs]);
   });
 });

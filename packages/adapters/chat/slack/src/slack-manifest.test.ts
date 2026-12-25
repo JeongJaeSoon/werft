@@ -9,6 +9,7 @@ import {
   slackAppRedirectUrl,
   slackAuthorizeUrl,
   slackLinkRedirectUrl,
+  slackTasksTab,
 } from "./slack-manifest.ts";
 
 const AGENT = "019a0000-0000-7000-8000-0000000000c1";
@@ -51,7 +52,7 @@ describe("agent app manifest", () => {
     for (const event of events) expect(event).not.toMatch(/^reaction_/);
   });
 
-  test("Finalize subscribes to these events, the bot's join and leave, the channel's archive, rename and delete, its sharing with another organization, the Home tab opening and people's kinds changing included", () => {
+  test("Finalize subscribes to these events, the bot's join and leave, the channel's archive, rename and delete, its sharing with another organization, the Home tab opening, Slack's stop button and people's kinds changing included", () => {
     expect([...SLACK_AGENT_BOT_EVENTS]).toEqual([
       "app_mention",
       "message.im",
@@ -72,6 +73,7 @@ describe("agent app manifest", () => {
       "channel_shared",
       "channel_unshared",
       "app_home_opened",
+      "agent_session_stopped",
       "user_change",
       "team_join",
       "app_uninstalled",
@@ -288,7 +290,7 @@ describe("how an exported agent app manifest differs from this build's", () => {
     const fewer = built();
     fewer.settings.event_subscriptions?.bot_events.pop();
     const more = loose();
-    more.settings.event_subscriptions.bot_events.push("reaction_added");
+    more.settings.event_subscriptions.bot_events.push("pin_added");
     for (const manifest of [fewer, more])
       expect(agentManifestDrift(manifest)).toEqual({
         state: "events",
@@ -298,6 +300,25 @@ describe("how an exported agent app manifest differs from this build's", () => {
         },
       });
   });
+
+  test.each([undefined, true, false])(
+    "Slack's Tasks tab set to %p is no difference, and is read as it is set",
+    (tasksTab) => {
+      const manifest = buildAgentAppManifest({
+        name: "Release notes",
+        botName: "release-notes",
+        description: "Writes the release notes",
+        redirectUrl: REDIRECT,
+        eventsUrl: `https://events.example.test/v1/slack/events/${AGENT}`,
+        tasksTab,
+      });
+      expect(agentManifestDrift(manifest)).toEqual({ state: "current" });
+      expect(slackTasksTab(manifest)).toBe(tasksTab);
+      expect("agent_tasks_enabled" in manifest.features.app_home).toBe(
+        tasksTab !== undefined,
+      );
+    },
+  );
 
   test("a scope fewer waits for a person, and one more is not taken back", () => {
     const fewer = loose();
@@ -331,7 +352,7 @@ describe("how an exported agent app manifest differs from this build's", () => {
       const manifest = loose();
       const { scopes } = manifest.oauth_config;
       scopes.bot = scopes.bot.filter((scope) => scope !== lacking);
-      manifest.settings.event_subscriptions.bot_events.push("reaction_added");
+      manifest.settings.event_subscriptions.bot_events.push("pin_added");
       const drift = agentManifestDrift(manifest);
       expect(
         drift.state === "events" && {

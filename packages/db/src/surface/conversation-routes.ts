@@ -55,6 +55,7 @@ import { conversationReplyDedupeKey } from "./conversation-replies.ts";
 import { stoppedTaskLine, threadOwedStopLine } from "./emergency-stop-hold.ts";
 import { conversationTurnLocale } from "./notice-locale.ts";
 import { sessionLinkReservationKey } from "./session-links.ts";
+import { emojiAboutTs } from "./slack-emoji-asks.ts";
 import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
 
 /**
@@ -250,6 +251,7 @@ export function createPostgresConversationRoutes(
           dm_binding_id: string | null;
           thread_ts: string | null;
           stopped: boolean;
+          about_ts: string | null;
         }
       >(
         await db.execute(sql`
@@ -270,7 +272,7 @@ export function createPostgresConversationRoutes(
               WHERE i.id = t.slack_installation_id
                 AND sa.agent_id = t.agent_id) AS slack_app_id,
             tp.slack_thread_ts AS thread_ts,
-            e.*
+            e.*, ${emojiAboutTs(sql`e`, sql`t.agent_id`)} AS about_ts
           FROM conversation_turns t
           JOIN conversations c ON c.id = t.conversation_id
           JOIN conversation_topics tp ON tp.id = t.topic_id
@@ -303,6 +305,7 @@ export function createPostgresConversationRoutes(
           channelId: turn.channel_id,
           threadTs: turn.thread_ts,
           messageTs: turn.ts,
+          aboutTs: turn.about_ts,
         },
         wokenBy: turn.woken_by,
         requesterUserId: turn.person_id,

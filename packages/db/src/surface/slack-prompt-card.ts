@@ -17,7 +17,7 @@ import {
 } from "../action/index.ts";
 import { conversationSessionSourceParticipation } from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
-import { linkedAccounts } from "../schema.ts";
+import { linkedAccounts, users } from "../schema.ts";
 import {
   answerSurfaceOf,
   createPostgresPendingRequests,
@@ -31,6 +31,7 @@ import {
   workWentOn,
 } from "../waits/index.ts";
 import { slackSessionThreadNotices } from "./model-cut-notices.ts";
+import { nameableIn } from "./post-foot.ts";
 
 /**
  * A posted card's request as stored, for its redraw: in the card's own
@@ -46,6 +47,8 @@ export async function promptCardOf(
     dedupeKey: string;
     body: unknown;
     sessionId: string;
+    /** The post drawn, to say a name where it may. */
+    post?: Parameters<typeof nameableIn>[1];
   },
 ): Promise<SurfacePromptCard | null> {
   const [prefix, , ...rest] = row.dedupeKey.split(":");
@@ -95,12 +98,28 @@ export async function promptCardOf(
       .limit(1);
     deciderSlackUserId = linked?.slackUserId ?? null;
   }
-  const body = row.body as { locale?: UserLocale; link_url?: string };
+  const { decidedByUserId } = display;
+  const [decider] =
+    decidedByUserId !== null &&
+    row.post !== undefined &&
+    (await nameableIn(db, row.post))
+      ? await db
+          .select({ name: users.displayName })
+          .from(users)
+          .where(eq(users.id, decidedByUserId))
+      : [];
+  const body = row.body as {
+    locale?: UserLocale;
+    link_url?: string;
+    mention_user_ids?: string[];
+  };
   return {
     locale: body.locale ?? DEFAULT_USER_LOCALE,
     linkUrl: body.link_url ?? null,
     decidedVia,
     deciderSlackUserId,
+    deciderName: decider?.name ?? null,
+    mentionUserIds: body.mention_user_ids ?? [],
     display,
   };
 }

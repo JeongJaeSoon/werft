@@ -1,7 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { MESSAGE_MAX_BYTES, slackNoticeText } from "@werft-ai/contracts";
 import type { StoppedWork } from "@werft-ai/platform";
-import { withFilesNote } from "./slack-files.ts";
 import {
   BOT_TALK_HELD_MORE_LINE,
   BOT_TALK_HELD_REFERENCE_LINE,
@@ -96,13 +95,13 @@ describe("the replies a turn carries for reference", () => {
     ]);
   });
 
-  test("a reply with files is carried as its text, saying they came; a stop word or no text beside them is not", () => {
-    const file = { user: "U0BOB", subtype: "file_share", fileCount: 1 };
+  test("a reply with files is carried, its files named; a stop word beside them is not", () => {
+    const file = { user: "U0BOB", files: [{ id: "F1", name: null }] };
     const carried = heldReplyPosts(
       [
-        { ...file, ts: "100.000100", text: "the plan" },
-        { ...file, ts: "100.000200", text: "stop" },
-        { ...file, ts: "100.000300", text: "" },
+        { ...file, ts: "100.000100", text: "the plan\n\n\u{1F4CE} F1" },
+        { ...file, ts: "100.000200", text: "stop\n\n\u{1F4CE} F1" },
+        { ...file, ts: "100.000300", text: "\u{1F4CE} F1" },
       ],
       {
         threadTs: "100.000000",
@@ -115,7 +114,8 @@ describe("the replies a turn carries for reference", () => {
       },
     );
     expect(carried.map(({ body }) => body)).toEqual([
-      withFilesNote("the plan", 1),
+      "the plan\n\n\u{1F4CE} F1",
+      "\u{1F4CE} F1",
     ]);
   });
 
@@ -196,12 +196,15 @@ describe("what a post in the thread of stopped or paused work comes to, every ca
   const cases = states.flatMap((state) =>
     [true, false].flatMap((called) =>
       [true, false].flatMap((fromBot) =>
-        [true, false].map((emergencyStopHolds) => ({
-          ...state,
-          called,
-          fromBot,
-          emergencyStopHolds,
-        })),
+        [true, false].flatMap((emergencyStopHolds) =>
+          [true, false].map((byPerson) => ({
+            ...state,
+            called,
+            fromBot,
+            emergencyStopHolds,
+            byPerson,
+          })),
+        ),
       ),
     ),
   );
@@ -210,12 +213,13 @@ describe("what a post in the thread of stopped or paused work comes to, every ca
     post.pauseReason === "heavy_token_use";
 
   test("a resume is asked only for a person's call of stopped work with no emergency stop holding: nothing else can open the session again", () => {
-    expect(cases).toHaveLength(80);
+    expect(cases).toHaveLength(160);
     for (const post of cases) {
       expect(stoppedWorkHandling(post) === "resume").toBe(
         post.admission === "stopped" &&
           post.called &&
           !post.fromBot &&
+          !post.byPerson &&
           !post.emergencyStopHolds,
       );
     }
@@ -236,9 +240,21 @@ describe("what a post in the thread of stopped or paused work comes to, every ca
           ? "tell_thread"
           : parked(post)
             ? "take"
-            : post.admission === "stopped"
-              ? "resume"
-              : "tell_alone",
+            : post.byPerson
+              ? "go_on"
+              : post.admission === "stopped"
+                ? "resume"
+                : "tell_alone",
+      );
+    }
+  });
+
+  test("work a person stopped goes on for a person's call alone: no reply beside it and no bot starts it again", () => {
+    for (const post of cases.filter(
+      (post) => post.byPerson && !parked(post) && !post.emergencyStopHolds,
+    )) {
+      expect(stoppedWorkHandling(post)).toBe(
+        post.fromBot ? "nothing" : post.called ? "go_on" : "tell_thread",
       );
     }
   });
@@ -256,6 +272,7 @@ describe("what a post in the thread of stopped or paused work comes to, every ca
       admission: "paused",
       pauseReason: "heavy_token_use",
       emergencyStopHolds: false,
+      byPerson: false,
     } as const;
     expect(stoppedWorkHandling({ ...post, called: true, fromBot: false })).toBe(
       "take",
@@ -313,6 +330,7 @@ describe("the line of work paused for heavy token use", () => {
     episode: "ep-1",
     turns: 2,
     emergencyStopHolds: false,
+    byPerson: false,
     language: null,
   };
 

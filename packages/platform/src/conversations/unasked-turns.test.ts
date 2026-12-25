@@ -620,7 +620,6 @@ describe("endMentionTurns with an unasked turn", () => {
             return "enqueued";
           },
         },
-        reactions: { react: log("react") },
         tasks: { spawn: log("spawn"), route: log("route") },
         calls: {
           endTurn: async () => ({ ended: "recorded", state, refusal }),
@@ -705,7 +704,6 @@ describe("endMentionTurns with an unasked turn", () => {
         ended: 1,
         replied: 1,
         unasked: 1,
-        reacted: 0,
         retried: 0,
         gaveUp: 0,
         reset: 0,
@@ -736,7 +734,6 @@ describe("endMentionTurns with an unasked turn", () => {
         budgetRefused: counted,
         gaveUp: 0,
         retried: 0,
-        reacted: 0,
       });
     }
   });
@@ -763,12 +760,11 @@ describe("endMentionTurns with an unasked turn", () => {
     }
   });
 
-  test("a mention's turn beside it still gets its 👀, its effects, and its status", async () => {
+  test("a mention's turn beside it still gets its effects and its status", async () => {
     const mention = dueOf(false);
     const { run, calls } = endingsOf([mention], "no_decision");
     await run();
     expect(calls).toEqual([
-      `react ${mention.turnId}`,
       `spawn ${mention.turnId}`,
       `route ${mention.turnId}`,
       `reply ${mention.turnId}`,

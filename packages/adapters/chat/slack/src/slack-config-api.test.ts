@@ -124,7 +124,7 @@ describe("what a read of channels takes from Slack's answer", () => {
     }
   });
 
-  test("a thread's post says how many files came with it, and nothing of them", async () => {
+  test("a thread's post with files is a post like any other, its files named", async () => {
     const post = { ts: "100.1", user: "U1", text: "the plan" };
     const { messages } = await answering({
       messages: [
@@ -138,7 +138,11 @@ describe("what a read of channels takes from Slack's answer", () => {
     });
     expect(messages).toStrictEqual([
       post,
-      { ...post, subtype: "file_share", fileCount: 1 },
+      {
+        ...post,
+        text: "the plan\n\n\u{1F4CE} n",
+        files: [{ id: "F1", name: "n" }],
+      },
     ]);
   });
 

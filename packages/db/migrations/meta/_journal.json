@@ -3935,6 +3935,13 @@
       "when": 1798193661811,
       "tag": "0736_turn_given_up",
       "breakpoints": true
+    },
+    {
+      "idx": 737,
+      "version": "7",
+      "when": 1798193661812,
+      "tag": "0737_exotic_whistler",
+      "breakpoints": true
     }
   ]
 }

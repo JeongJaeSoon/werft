@@ -151,7 +151,6 @@ import {
   createSettingsConsoleService,
   createSkillRepositoryService,
   createSkillService,
-  createTaskClose,
   createTimelineService,
   createUsageService,
   createWerftMcpServer,
@@ -202,6 +201,7 @@ import {
   wireBranchHeads,
   wireReleaseInstructions,
 } from "../wiring/release-instructions.ts";
+import { wireWorkerSessionFiles } from "../wiring/session-files.ts";
 import { rereadOf, wireSettingsTransfer } from "../wiring/settings-transfer.ts";
 import { renderedHostExtractor } from "../wiring/skill-hosts.ts";
 import {
@@ -1836,6 +1836,7 @@ const workers = createWorkerGateway({
   repositoryPins: repositoryPinStore,
   ...workerReportStores(db, logger),
   memory: agentMemory,
+  ...wireWorkerSessionFiles(slackReads, skillObjects),
   attribution: {
     store: sessionAttribution,
     ledger: commitAttributions,
@@ -2093,15 +2094,14 @@ const auth = {
   logger,
 };
 const slackPresses = wireSlackPresses({
+  ...slackReads,
   ...proposalStarts,
   sharing: slackChannelKinds,
   signingSecrets: slackSigningSecrets,
   gate: slackEventsGateOf(installationConfig),
-  db,
   pending: pendingRequests,
   catalog,
-  tasks: createTaskClose({ authorization, closes: taskCloses }),
-  logger,
+  interrupts,
   agentSettings: agents,
 });
 const probePool = createProbePool(databaseUrl, logger);

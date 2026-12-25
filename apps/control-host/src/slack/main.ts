@@ -19,7 +19,6 @@ import {
   createPostgresChannelMemberStore,
   createPostgresConversationCalls,
   createPostgresConversationProposals,
-  createPostgresConversationReactions,
   createPostgresConversationReplies,
   createPostgresConversationRoutes,
   createPostgresConversationRoutineProposals,
@@ -47,6 +46,7 @@ import {
   createPostgresSessionStops,
   createPostgresSessionUnitOfWork,
   createPostgresSlackAppStore,
+  createPostgresSlackEmojiStore,
   createPostgresSlackInboundEventStore,
   createPostgresSlackOutboxStore,
   createPostgresSurfaceBindingStore,
@@ -182,6 +182,7 @@ import {
   wireSlackInbound,
   wireSlackOutbound,
 } from "../wiring/slack-worker.ts";
+import { wireInbox } from "../wiring/waits.ts";
 import {
   slackChannelIntroductionStep,
   slackChannelIntroductions,
@@ -199,6 +200,10 @@ import {
   slackPublishNoticeStep,
   slackPublishNotices,
 } from "./publish-notices.ts";
+import {
+  slackFinishTellsStep,
+  slackRequestMarksStep,
+} from "./request-marks.ts";
 import { slackShadowDayStep } from "./shadow-days.ts";
 import { slackThreadWaitWakes } from "./thread-wait-wakes.ts";
 import { slackWelcomeSweep, slackWelcomeSweepStep } from "./welcome-sweep.ts";
@@ -530,6 +535,7 @@ export function slackSessionHandler(deps: {
         }),
     }),
     restarts: createPostgresSessionRestartStore(db),
+    pending: wireInbox(db, authorization).pendingRequests,
     agentDetails: agentStore,
     releaseRepositoryRefusal: async (workspaceId, releaseId) => {
       const release = await agentStore.findRelease(workspaceId, releaseId);
@@ -543,6 +549,7 @@ export function slackSessionHandler(deps: {
     welcomeOutbox: createPostgresSlackOutboxStore(db),
     homeAgents: createPostgresSlackAppStore(db, secretKey),
     homeReaders: createPostgresSlackOutboxStore(db),
+    emojiAsks: createPostgresSlackEmojiStore(db),
     introductions: createPostgresChannelIntroductionStore(db),
     cards: createPostgresSlackOutboxStore(db).cards,
     logger,
@@ -630,7 +637,7 @@ type TaskRequester = Pick<
 > & {
   thread: Pick<
     PendingConversationTask["thread"],
-    "appId" | "teamId" | "channelId" | "threadTs" | "messageTs"
+    "appId" | "teamId" | "channelId" | "threadTs" | "messageTs" | "aboutTs"
   >;
 };
 
@@ -670,7 +677,7 @@ export async function tellSlackRequester(
       userId: slackUserId,
       // Asked in the channel itself: nobody has opened its thread yet.
       threadTs:
-        task.thread.threadTs === task.thread.messageTs
+        task.thread.threadTs === (task.thread.aboutTs ?? task.thread.messageTs)
           ? ""
           : task.thread.threadTs,
       ...slackWerftNoticeEphemeral(
@@ -1017,10 +1024,6 @@ export function slackMentionTurnEndings(deps: {
   return endMentionTurns({
     statuses,
     queue,
-    reactions: createPostgresConversationReactions(
-      db,
-      createPostgresSlackOutboxStore(db),
-    ),
     replies: createPostgresConversationReplies(
       db,
       createPostgresSlackOutboxStore(db),
@@ -1217,8 +1220,10 @@ async function slackPass({
       api: slackApi,
       botToken,
       delivery,
+      foot,
     } = wireSlackOutbound(
       slackOutboundDeps(otel, {
+        posts: outbox,
         apiUrl: slackApiUrlFrom(environment),
         secrets,
         consoleOrigin,
@@ -1257,6 +1262,16 @@ async function slackPass({
     ) {
       logger.info("Slack mention turns pass", mentions);
     }
+    const marking = {
+      db,
+      slack: slackApi,
+      botToken,
+      logger,
+      limit: settings.batchSize,
+      deadline,
+    };
+    await slackRequestMarksStep(marking);
+    await slackFinishTellsStep({ ...marking, outbox });
     // An approval wait's direct message the reconciler could not place in a
     // private channel, and a follow-up set there, ask Slack here, where Slack
     // may be asked.
@@ -1285,6 +1300,7 @@ async function slackPass({
         slack: slackApi,
         botToken,
         delivery: tracedSlackDelivery(tracer, delivery),
+        foot,
         bindings: createPostgresSurfaceBindingStore(db),
         members,
         sharingOf: slackOutboxSharing({ db, secretKey, slack: slackApi }),

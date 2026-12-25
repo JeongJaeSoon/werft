@@ -102,7 +102,7 @@ export function turnTools(turn: ConversationRuntimeTurn): string[] {
  * win where the two differ.
  */
 export const CONVERSATION_TURN_INSTRUCTIONS =
-  "Each turn ends with one call to a decision tool, also after reading with the read tools. Text written outside a decision tool reaches nobody: an answer goes in reply's body.";
+  "Each turn ends with one call to a decision tool, also after reading with the read tools. Text written outside a decision tool reaches nobody: an answer goes in reply's body. A line that starts with \u{1F4CE} names the files attached to a message. They cannot be opened here, only in a task: when the request needs what is in them, start a task or pass it to the one at work.";
 
 /** Sent once, in the same turn, when the engine ended it with no decision. */
 export const DECISION_ASKED_AGAIN =

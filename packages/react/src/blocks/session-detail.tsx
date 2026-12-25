@@ -99,6 +99,7 @@ import {
 } from "./session-progress.tsx";
 import { SessionRecord } from "./session-record.tsx";
 import { RestartLine } from "./session-restart-line.tsx";
+import { SessionReturnPanel } from "./session-return.tsx";
 import { readSessionSteps, readsDisagree } from "./session-steps.ts";
 import type { SessionWatching } from "./session-watching.ts";
 import { useBlockText } from "./text.ts";
@@ -173,6 +174,11 @@ export interface SessionDetailProps extends SessionActionProps {
    */
   readonly budgetZeroSaid?: boolean | undefined;
   /**
+   * The viewer opened the session after long away from it: the panel over the
+   * composer says where the work stands.
+   */
+  readonly longAway?: boolean | undefined;
+  /**
    * The person viewing, by user id. A private session reads as theirs alone
    * only for the person who started it; anyone else who may see it (a key's
    * admin, one who took it over), or a host that does not say, reads it as
@@ -229,6 +235,7 @@ export function SessionDetail({
   budgetLink,
   setsBudget = false,
   budgetZeroSaid = false,
+  longAway = false,
   viewerUserId,
   unavailable,
   refusal,
@@ -251,9 +258,15 @@ export function SessionDetail({
     [id],
   );
   const summary = reported?.id === id ? reported.summary : undefined;
+  const [returnFolded, setReturnFolded] = useState(false);
+  // Once the viewer had a request to answer, the requests stay where the
+  // answer was given.
+  const [answersInReturn, setAnswersInReturn] = useState(false);
   if (draftFor !== id) {
     setDraftFor(id);
     setDraft("");
+    setReturnFolded(false);
+    setAnswersInReturn(false);
   }
   const current = onTabChange ? (tab ?? "outputs") : ownTab;
   const changeTab = onTabChange ?? setOwnTab;
@@ -318,21 +331,6 @@ export function SessionDetail({
       </PageFrame>
     );
   }
-  const waiting = pending.data ? (
-    <PendingAnswers
-      sessionId={id}
-      items={pending.data.items}
-      answerable={pending.data.answerable}
-      status={detail.status}
-      continueIn={detail.channel === "slack" ? "thread" : "session"}
-      showEmpty={false}
-      unavailable={unavailable}
-      refusal={refusal}
-      title={{ id: WAITING_ID, ref: waitingTitle, text: t("session.pending") }}
-    />
-  ) : pending.error ? (
-    renderError(pending.error, () => void pending.refetch())
-  ) : null;
   const working =
     detail.status === "running" ||
     detail.status === "queued" ||
@@ -392,8 +390,32 @@ export function SessionDetail({
         turnsCurrent: turns.dataUpdatedAt >= session.dataUpdatedAt,
       })
     : undefined;
-  // The requests sit at the conversation's end: land on them.
+  const progress =
+    longAway && (working || detail.progress?.waits_for)
+      ? detail.progress
+      : null;
+  if (progress && mine.length > 0 && !answersInReturn) setAnswersInReturn(true);
+  const inReturn = Boolean(progress) && answersInReturn;
+  const waiting = pending.data ? (
+    <PendingAnswers
+      sessionId={id}
+      items={pending.data.items}
+      answerable={pending.data.answerable}
+      status={detail.status}
+      continueIn={detail.channel === "slack" ? "thread" : "session"}
+      showEmpty={false}
+      framedQuestions={!inReturn}
+      unavailable={unavailable}
+      refusal={refusal}
+      title={{ id: WAITING_ID, ref: waitingTitle, text: t("session.pending") }}
+    />
+  ) : pending.error ? (
+    renderError(pending.error, () => void pending.refetch())
+  ) : null;
+  // The requests sit at the conversation's end, or in the panel over the
+  // composer: land on them.
   const showRequests = () => {
+    setReturnFolded(false);
     requestAnimationFrame(() => {
       const title = waitingTitle.current;
       title?.parentElement?.scrollIntoView?.({ block: "nearest" });
@@ -429,7 +451,11 @@ export function SessionDetail({
         usage={usage.data ? <UsageFigures usage={usage.data} /> : null}
         after={<StreamRestMark rest={events.rest} onWake={events.wake} />}
       />
-      <SessionInputNeeded requests={mine} onShow={showRequests} />
+      <SessionInputNeeded
+        // The open panel shows them itself.
+        requests={inReturn && !returnFolded ? [] : mine}
+        onShow={showRequests}
+      />
       {/* Refused: a session open to someone its cost is not told to. */}
       {usage.error && !isApiError(usage.error, "FORBIDDEN")
         ? renderError(usage.error, () => void usage.refetch())
@@ -500,7 +526,7 @@ export function SessionDetail({
             )}
             after={
               <>
-                {waiting}
+                {inReturn ? null : waiting}
                 <ClosedRequests items={pending.data?.cancelled} />
               </>
             }
@@ -541,6 +567,16 @@ export function SessionDetail({
         setsBudget={setsBudget}
         budgetZeroSaid={budgetZeroSaid}
       />
+      {progress ? (
+        <SessionReturnPanel
+          progress={progress}
+          waiting={detail.status === "needs_input"}
+          folded={returnFolded}
+          onFoldedChange={setReturnFolded}
+        >
+          {inReturn ? waiting : null}
+        </SessionReturnPanel>
+      ) : null}
       {/* Held at the screen's end while the page scrolls under it, its box
           16px above that end. */}
       <div className="sticky bottom-0 bg-surface pb-4">

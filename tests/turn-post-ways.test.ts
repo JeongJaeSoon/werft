@@ -110,6 +110,8 @@ test("each place that names a post read beside a turn's own keeps who wrote it",
     [`${platform}/ports/conversation-read-tool-store.ts`]: 1,
   });
   expect(calls("recordSlackPostAuthors")).toEqual({
+    // The posts that answered what a session asked.
+    [`${db}/conversations/answer-posts.ts`]: 1,
     // The posts a conversation's turn answers.
     [`${db}/conversations/conversation-call-store.ts`]: 1,
     // What its read tools read.

@@ -63,7 +63,12 @@ import type { SessionReminder, SessionWatching } from "./session-watching.ts";
 import { SlackSource } from "./slack-message-link.tsx";
 import { useBlockText } from "./text.ts";
 import { toolLabel, toolTarget } from "./tool-line.ts";
-import { BriefText, instructionOf, isProposed } from "./turn-words.tsx";
+import {
+  BriefText,
+  instructionOf,
+  isProposed,
+  UnreadFiles,
+} from "./turn-words.tsx";
 
 /** The words of a turn, started or not, that lost what it ran on. */
 const TAKEN_BACK: Partial<Record<string, TurnEventMessageKey>> = {
@@ -241,6 +246,7 @@ export function chatItems(
               message: "",
               person_message: undefined,
               brief: undefined,
+              unread_files: undefined,
               source_deleted_at: deletedAt,
             },
     };
@@ -938,35 +944,40 @@ function Instruction({
       (turn.routine && "deleted" in turn.routine) || opensFor?.deleted;
     const said = opening ? ROUTINE_STARTED : ROUTINE_SENT;
     return (
-      <details
-        data-slot="session-inserted"
-        className="group/inserted min-w-0 text-caption text-muted-foreground"
-      >
-        <summary className="mx-auto w-fit max-w-full cursor-pointer list-none rounded-control text-center [overflow-wrap:anywhere] hover:text-foreground focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:outline-offset-2 [&::-webkit-details-marker]:hidden">
-          {proposed
-            ? turn.created_by
-              ? t("session.chat.proposalStarted", {
-                  person: turn.created_by.display_name,
-                })
-              : t("session.chat.proposalStartedUnnamed")
-            : asker === "platform"
-              ? (continued ?? t("session.chat.platformSent"))
-              : deleted
-                ? t(said.deleted)
-                : name
-                  ? t(said.named, { name })
-                  : t(said.withheld)}{" "}
-          · {time}
-          <ChevronRight
-            className="ms-1 inline-block size-4 align-middle transition-transform group-open/inserted:rotate-90 motion-reduce:transition-none"
-            strokeWidth={1.5}
-            aria-hidden="true"
-          />
-        </summary>
-        <div className="mx-auto mt-2 w-fit max-w-full whitespace-pre-wrap rounded-card border px-3 py-2 text-control text-foreground [overflow-wrap:anywhere]">
-          {proposed && turn.brief ? <BriefText brief={turn.brief} /> : words}
+      <>
+        <details
+          data-slot="session-inserted"
+          className="group/inserted min-w-0 text-caption text-muted-foreground"
+        >
+          <summary className="mx-auto w-fit max-w-full cursor-pointer list-none rounded-control text-center [overflow-wrap:anywhere] hover:text-foreground focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:outline-offset-2 [&::-webkit-details-marker]:hidden">
+            {proposed
+              ? turn.created_by
+                ? t("session.chat.proposalStarted", {
+                    person: turn.created_by.display_name,
+                  })
+                : t("session.chat.proposalStartedUnnamed")
+              : asker === "platform"
+                ? (continued ?? t("session.chat.platformSent"))
+                : deleted
+                  ? t(said.deleted)
+                  : name
+                    ? t(said.named, { name })
+                    : t(said.withheld)}{" "}
+            · {time}
+            <ChevronRight
+              className="ms-1 inline-block size-4 align-middle transition-transform group-open/inserted:rotate-90 motion-reduce:transition-none"
+              strokeWidth={1.5}
+              aria-hidden="true"
+            />
+          </summary>
+          <div className="mx-auto mt-2 w-fit max-w-full whitespace-pre-wrap rounded-card border px-3 py-2 text-control text-foreground [overflow-wrap:anywhere]">
+            {proposed && turn.brief ? <BriefText brief={turn.brief} /> : words}
+          </div>
+        </details>
+        <div className="mx-auto w-fit max-w-full">
+          <UnreadFiles files={turn.unread_files} />
         </div>
-      </details>
+      </>
     );
   }
   const bot = asker === "slack_bot" ? turn.requester?.name : undefined;
@@ -1000,6 +1011,7 @@ function Instruction({
           </span>
         ) : null
       }
+      footer={<UnreadFiles files={turn.unread_files} />}
     >
       {words}
     </ChatMessage>

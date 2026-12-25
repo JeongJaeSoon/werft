@@ -42,6 +42,7 @@ import { heardListen } from "./dm-rows.ts";
 import { noticeLocale } from "./notice-locale.ts";
 import { carriedPublishPart, markNoticeCarried } from "./publish-notices.ts";
 import { slackChannelNoticeOwed } from "./slack-channel-notices.ts";
+import { hearsEmoji } from "./slack-emoji-asks.ts";
 import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
 import { recordSlackPostAuthors } from "./slack-post-authors.ts";
 
@@ -64,6 +65,7 @@ type Row = {
   state: DueChannelIntroduction["state"];
   created_at: Date | string;
   inviter_slack_user_id: string | null;
+  emoji: boolean | null;
   quiet: boolean;
   queued_at: Date | string;
   updated_at: Date | string;
@@ -84,6 +86,7 @@ const dueOf = (row: Row): DueChannelIntroduction => ({
   state: row.state,
   invitedAt: ms(row.created_at),
   invited: row.inviter_slack_user_id !== null,
+  emoji: row.emoji === true,
   quiet: row.quiet,
   queuedAt: ms(row.queued_at),
   changedAt: ms(row.updated_at),
@@ -150,7 +153,11 @@ export function createPostgresChannelIntroductionTurns(
   options: {
     noticeText: string;
     openForMs: () => Promise<number>;
-    greetingText: (agentName: string, locale: UserLocale) => string;
+    greetingText: (
+      agentName: string,
+      locale: UserLocale,
+      emoji: boolean,
+    ) => string;
   },
 ): ChannelIntroductionTurnStore {
   return {
@@ -177,6 +184,8 @@ export function createPostgresChannelIntroductionTurns(
             ci.inviter_slack_user_id, ci.queued_at,
             ci.updated_at, ci.attempt, ci.turn_id, ci.conversation_id,
             ci.topic_id,
+            (SELECT ${hearsEmoji(sql`sa`)} FROM slack_apps sa
+              WHERE sa.app_id = i.app_id AND sa.agent_id = ci.agent_id) AS emoji,
             coalesce(${heardListen("b")} <> 'free', false) AS quiet
           FROM channel_introductions ci
           JOIN slack_installations i ON i.id = ci.installation_id
@@ -445,10 +454,15 @@ export function createPostgresChannelIntroductionTurns(
         const [said] = rowsOf<{
           name: string;
           slack_app_id: string | null;
+          emoji: boolean | null;
           locale: UserLocale | null;
         }>(
           await tx.execute(sql`
             SELECT a.name,
+              (SELECT ${hearsEmoji(sql`sa`)} FROM slack_installations i
+                JOIN slack_apps sa ON sa.app_id = i.app_id
+                WHERE i.id = ${intro.installationId}::uuid
+                  AND sa.agent_id = a.id) AS emoji,
               (SELECT sa.id FROM slack_installations i
                 JOIN slack_apps sa ON sa.app_id = i.app_id
                 WHERE i.id = ${intro.installationId}::uuid
@@ -480,6 +494,7 @@ export function createPostgresChannelIntroductionTurns(
             text: options.greetingText(
               said.name,
               locale ?? DEFAULT_USER_LOCALE,
+              said.emoji === true,
             ),
             ...(owed ? { notice: options.noticeText } : {}),
             ...(carried === null ? {} : { publish: carried.publish }),

@@ -30,8 +30,15 @@ export function slackConversationKey(
 ): string | null {
   const text = (value: unknown) =>
     typeof value === "string" && value !== "" ? value : null;
-  const channel = text(event.channel);
-  const thread = text(event.thread_ts) ?? text(event.ts);
+  const isRecord = (value: unknown): value is Record<string, unknown> =>
+    typeof value === "object" && value !== null;
+  // An emoji event names the message it is on.
+  const at =
+    event.type === "reaction_added" && isRecord(event.item)
+      ? event.item
+      : event;
+  const channel = text(at.channel);
+  const thread = text(at.thread_ts) ?? text(at.ts);
   return channel === null || thread === null
     ? null
     : `${slackAppId}:${channel}:${thread}`;

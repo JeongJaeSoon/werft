@@ -1,3 +1,5 @@
+import type { SlackPostFile } from "./slack-post-files.ts";
+
 /** One message of a thread as `conversations.replies` gives it. */
 export type SlackThreadMessage = {
   ts: string;
@@ -7,8 +9,10 @@ export type SlackThreadMessage = {
   botId?: string;
   subtype?: string;
   text: string;
-  /** Set when files came with it. */
-  fileCount?: number;
+  /** What a person attached to it, named in `text` too. */
+  files?: SlackPostFile[];
+  /** Set on every message of a thread with replies, its first one too. */
+  threadTs?: string;
 };
 
 /**

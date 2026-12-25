@@ -142,7 +142,11 @@ const rollout = (value: "off" | "shadow" | "on") =>
     AGENT,
   ]);
 
-async function begun(dedupeKey: string, sourcesTurn: number | null) {
+async function begun(
+  dedupeKey: string,
+  sourcesTurn: number | null,
+  kind: SurfaceOutboxEntry["kind"] = "failure_notice",
+) {
   await client.exec("DELETE FROM slack_outbox");
   const outbox = createPostgresSlackOutboxStore(db);
   const entry: SurfaceOutboxEntry = {
@@ -150,7 +154,7 @@ async function begun(dedupeKey: string, sourcesTurn: number | null) {
     agentId: AGENT,
     appId: crypto.randomUUID(),
     installationId: INSTALL,
-    kind: "failure_notice",
+    kind,
     channelId: "C0ROOM",
     threadTs: "1.1",
     surfaceUserId: null,
@@ -159,6 +163,7 @@ async function begun(dedupeKey: string, sourcesTurn: number | null) {
     body: { text: "Done." },
     dedupeKey,
     sourcesTurn,
+    ...(kind === "progress" && { progressKey: `progress:${LINK}` }),
   };
   expect(await outbox.enqueue(entry)).toBe("enqueued");
   const [claim] = await outbox.claim({ limit: 10, leaseMs: 30_000 });
@@ -202,6 +207,26 @@ describe(`the AI line a row reads on ${ENGINE}`, () => {
     ];
     for (const [key, turn, requestedBy] of named) {
       expect([key, await begun(key, turn)]).toEqual([key, { requestedBy }]);
+    }
+  });
+
+  test("a progress message is whoever asked last's, and says when their own post opened the thread", async () => {
+    await rollout("on");
+    const progress = () =>
+      begun(`progress:${LINK}:1:running:3`, null, "progress");
+    expect(await progress()).toEqual({ requestedBy: "Grace" });
+    // Grace's turn came from the post the thread hangs under; then a reply.
+    for (const [ts, above] of [
+      ["1.1", { askedAbove: true }],
+      ["1.5", {}],
+    ] as const) {
+      await client.query(
+        "UPDATE turns SET slack_message = jsonb_build_object('ts', $2::text) WHERE session_id = $1 AND sequence = 2",
+        [SESSION, ts],
+      );
+      expect(await progress()).toEqual({ requestedBy: "Grace", ...above });
+      // Ada's own answer is not Grace's to show.
+      expect(await begun(`reply:${LINK}:1`, 1)).toEqual({ requestedBy: "Ada" });
     }
   });
 

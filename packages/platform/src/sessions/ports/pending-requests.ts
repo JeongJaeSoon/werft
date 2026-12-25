@@ -55,6 +55,22 @@ export function isRequestStopReason(
   return (REQUEST_STOP_REASONS as readonly (string | null)[]).includes(reason);
 }
 
+/** How the key of an answer written as a reply in the work's thread begins. */
+export const REPLY_ANSWER_KEY = "slack-reply:";
+
+/** A question a reply in its thread answers. */
+export type RepliedQuestion = { requestId: string; questionIds: string[] };
+
+/** A Slack post an answer was written in, who wrote it, and its files. */
+export type AnswerPost = {
+  place: { teamId: string; channelId: string; ts: string };
+  writer:
+    | { kind: "slack_user"; id: string }
+    | { kind: "bot"; id: string | null; userId?: string | undefined }
+    | { kind: "unknown" };
+  files?: { id: string; name: string | null }[] | undefined;
+};
+
 export type AnswerRequestInput = {
   principal: Principal;
   sessionId: string;
@@ -69,6 +85,12 @@ export type AnswerRequestInput = {
    * held to the rule of a direct message.
    */
   channelId?: string | undefined;
+  /**
+   * The Slack posts the answer was written in: sources of the turn that asked
+   * from then on, their files the session's to read, and an answer in a
+   * deleted one is refused.
+   */
+  posts?: readonly AnswerPost[] | undefined;
   /**
    * Who answered, kept with an allow: each later call a session allow
    * covers, and the call a parked allow's grant is spent on, judges this
@@ -131,6 +153,31 @@ export type PendingRequestOutcome =
  */
 export type ToolSummaryContext = { repository?: string; branch?: string };
 
+/** A request a person can still settle, as a card asks it. */
+export type AskedRequest =
+  | {
+      kind: "permission";
+      requestId: string;
+      tool: string;
+      input: unknown;
+      context: ToolSummaryContext;
+      /**
+       * The rules the run offered to keep for the session, redacted for
+       * display. Present, the card offers "allow for the session"; the
+       * worker that registered it announced it can take the answer.
+       */
+      rememberOffer?: { toolName: string; ruleContent?: string }[];
+      /** Auto mode refused the call: its allow is good for one more call. */
+      classifier?: PermissionClassifier;
+      expiresAt: string;
+    }
+  | {
+      kind: "question";
+      requestId: string;
+      questions: PendingQuestion[];
+      expiresAt: string;
+    };
+
 /**
  * A request as a card shows it, settled or not. The input is the stored
  * one, already redacted for display. A typed answer is never here: only
@@ -160,6 +207,8 @@ export type PendingRequestDisplay = (
   /** The allow was also kept for the session; absent or null, it was not. */
   remember?: "session" | null;
   decidedByUserId: string | null;
+  /** When it was answered; absent or null, it was not. */
+  decidedAt?: string | null;
   /** Why a request no one answered closed. */
   closedReason:
     | "expired"

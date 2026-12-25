@@ -42,6 +42,7 @@ import { conversationReplyDedupeKey } from "./conversation-replies.ts";
 import { stoppedTaskLine, threadOwedStopLine } from "./emergency-stop-hold.ts";
 import { conversationTurnLocale } from "./notice-locale.ts";
 import { releaseReservation } from "./session-link-openers.ts";
+import { emojiAboutTs } from "./slack-emoji-asks.ts";
 import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
 
 /**
@@ -73,6 +74,7 @@ export function createPostgresConversationTasks(
           conversation_kind: string;
           thread_ts: string | null;
           stopped: boolean;
+          about_ts: string | null;
         }
       >(
         await db.execute(sql`
@@ -87,7 +89,7 @@ export function createPostgresConversationTasks(
             b.id AS binding_id, b.surface_kind,
             ${kind} AS conversation_kind,
             tp.slack_thread_ts AS thread_ts,
-            e.*
+            e.*, ${emojiAboutTs(sql`e`, sql`t.agent_id`)} AS about_ts
           FROM conversation_turns t
           JOIN conversation_topics tp ON tp.id = t.topic_id
           -- A person's ask alone opens a task, never unsolicited talk.
@@ -129,6 +131,7 @@ export function createPostgresConversationTasks(
           channelId: turn.channel_id,
           threadTs: turn.thread_ts,
           messageTs: turn.ts,
+          aboutTs: turn.about_ts,
         },
         shareScope:
           shareScopeOf({

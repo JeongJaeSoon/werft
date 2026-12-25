@@ -48,7 +48,6 @@ import {
 import { botTalkWaits } from "./slack-bot-talk.ts";
 import { standingsOf, writtenPosts } from "./slack-carried-authors.ts";
 import { messageKindFollower } from "./slack-channel-conversion.ts";
-import { tryCodeChannel } from "./slack-code-channel-trial.ts";
 import { SlackApiError, type SlackThreadApi } from "./slack-config-api.ts";
 import {
   agentForSlackEvent,
@@ -58,8 +57,8 @@ import {
   slackBatchCallerOf,
   slackCallerOf,
 } from "./slack-decision.ts";
+import { slackReactedMessage } from "./slack-emoji-ask.ts";
 import { SLACK_SEARCH_PASS_FIELD } from "./slack-events-service.ts";
-import { withoutFilesNote } from "./slack-files.ts";
 import { tellHiddenWork } from "./slack-hidden-work.ts";
 import {
   CHANNEL_KIND_OF,
@@ -74,13 +73,19 @@ import {
 } from "./slack-inbox.ts";
 import { mentionsBot, placeOf, withoutBotMention } from "./slack-mention.ts";
 import {
-  permalinkOf,
   slackBodyOf,
   slackMessageSchema,
   unreadablePlace,
 } from "./slack-message-place.ts";
 import type { SlackThreadNoticeRecord } from "./slack-notice-sink.ts";
 import { slackThreadNoticeDedupeKey } from "./slack-outbox-enqueue.ts";
+import { slackPermalinkOf } from "./slack-permalink.ts";
+import {
+  filesOfOurs,
+  type SlackPostFile,
+  withoutFileNames,
+} from "./slack-post-files.ts";
+import { answersQuestion } from "./slack-question-reply.ts";
 import {
   type BatchPost,
   type CarriedBatch,
@@ -97,13 +102,12 @@ import {
   githubConnectNotice,
   releaseNotice,
 } from "./slack-start-refusals.ts";
+import { stopThreadWork } from "./slack-stop-request.ts";
 import {
-  closedNotice,
   heldOf,
   heldReplyPosts,
   SLACK_HELD_REPLY_MAX,
   slackTsBefore,
-  stoppedNotice,
   stoppedWorkHandling,
   stoppedWorkKeptNotice,
   stoppedWorkLineKey,
@@ -233,6 +237,11 @@ export function createSlackSessionHandler(
     const surfaceRef = formatSurfaceRef(event.channel, threadTs);
     const channel = { teamId: claim.teamId, channelId: event.channel };
     const own = { ts: event.ts, slackUserId: event.user, botId: event.bot_id };
+    // The message an emoji asked about, this event the asking of it.
+    const { reacted } = event;
+    // The post in the channel itself its lines go beside, its thread unopened.
+    const topTs =
+      reacted === undefined || reacted.threaded ? event.ts : threadTs;
     const channelPlace = () =>
       deps.buffer.place({
         kind: "channel",
@@ -248,7 +257,7 @@ export function createSlackSessionHandler(
       slackAppId: claim.slackAppId,
       teamId: claim.teamId,
       threadTs,
-      ...placeOf(event.channel, dm, threadTs, event.ts),
+      ...placeOf(event.channel, dm, threadTs, topTs),
     };
     // Not told who wrote, to the last try: the post ends with no turn made,
     // and its writer is told so once in the thread.
@@ -335,6 +344,8 @@ export function createSlackSessionHandler(
       }
       const bufferedBody = slackBodyOf(event);
       if (!messageTextSchema.safeParse(bufferedBody).success) return null;
+      // Files alone, put to no one, say nothing to judge.
+      if (judged === "buffer_m1" && event.text.trim() === "") return null;
       const unheard = await deps.audience.unheardReason({
         agentId: agent.agentId,
         teamId: claim.teamId,
@@ -464,6 +475,7 @@ export function createSlackSessionHandler(
         slackUserId: next.user,
         rule: judgeThreadReply(next.text, agent.botUserId),
         inboundEventId: follower.id,
+        files: next.files,
       };
     };
 
@@ -548,7 +560,8 @@ export function createSlackSessionHandler(
      * decision. A request by anyone else is context. Null when no one may ask.
      */
     const leadOf = async (
-      posts: (Omit<BatchPost, "role" | "requester"> & {
+      posts: (Omit<BatchPost, "role" | "requester" | "files"> & {
+        files: SlackPostFile[] | undefined;
         route: TakenRoute;
         raw: unknown;
       })[],
@@ -618,6 +631,7 @@ export function createSlackSessionHandler(
           requester,
           inboundEventId: post.inboundEventId,
           ...(kind === undefined ? {} : { kind }),
+          ...filesOfOurs(post.files, kind),
           raw: post.raw,
         });
       }
@@ -978,6 +992,7 @@ export function createSlackSessionHandler(
               slackUserId: event.user,
               text: slackBodyOf(event, agent.botUserId),
               inboundEventId: null,
+              files: event.files,
               route,
               raw: (claim.payload as { event?: unknown }).event,
             },
@@ -986,6 +1001,7 @@ export function createSlackSessionHandler(
               slackUserId: reply.slackUserId,
               text: reply.text,
               inboundEventId: reply.inboundEventId,
+              files: reply.files,
               route: reply.route,
               raw: reply.raw,
             })),
@@ -1136,7 +1152,7 @@ export function createSlackSessionHandler(
      * at the first post that is neither. Null when none.
      */
     const mentionsBehind = async (
-      own: string,
+      own: Pick<BatchPost, "text" | "files">,
       requesterUserId: string | null,
       resource: SlackInput["resource"],
     ): Promise<{
@@ -1160,8 +1176,11 @@ export function createSlackSessionHandler(
         { id: claim.id, claimToken: claim.claimToken },
         SLACK_TASK_REPLY_BATCH_MAX,
       );
-      const posts: Pick<BatchPost, "ts" | "slackUserId" | "text" | "role">[] = [
-        { ts: event.ts, slackUserId: event.user, text: own, role: "request" },
+      const posts: Pick<
+        BatchPost,
+        "ts" | "slackUserId" | "text" | "role" | "files"
+      >[] = [
+        { ts: event.ts, slackUserId: event.user, ...own, role: "request" },
       ];
       const mentions: string[] = [];
       const ended: string[] = [];
@@ -1210,7 +1229,7 @@ export function createSlackSessionHandler(
         const text = slackBodyOf(next, agent.botUserId);
         if (
           !messageTextSchema.safeParse(text).success ||
-          isStopRequest(withoutFilesNote(text))
+          isStopRequest(withoutFileNames(text))
         ) {
           break;
         }
@@ -1240,14 +1259,16 @@ export function createSlackSessionHandler(
         });
         if (unheard !== null) break;
         let role: BatchPost["role"] = "context";
+        let files: ReturnType<typeof filesOfOurs> = {};
         if (mentioned) {
+          const user = await deps.slack.userInfo(botToken, next.user);
           const decided = await authorizeSlackInput(deps, {
             event: {
               appId: claim.appId,
               teamId: claim.teamId,
               agentId: claim.agentId,
             },
-            user: await deps.slack.userInfo(botToken, next.user),
+            user,
             action: "session.submit",
             channel: { id: event.channel, dm: false },
             resource,
@@ -1270,18 +1291,20 @@ export function createSlackSessionHandler(
             decided.actorUserId !== null
           ) {
             role = "request";
+            files = filesOfOurs(
+              next.files,
+              slackUserKindOf(user, claim.teamId),
+            );
           }
         }
-        const read = [
-          ...posts,
-          { ts: next.ts, slackUserId: next.user, text, role },
-        ];
+        const post = { ts: next.ts, slackUserId: next.user, text, role };
+        const read = [...posts, post];
         // As many as one message and one mention's turn hold; the rest are
         // their own turns after.
         const joined = slackBatchMessage(read, "mentions");
         if (joined.length > CONVERSATION_TURN_TEXT_MAX) break;
         if (!messageTextSchema.safeParse(joined).success) break;
-        posts.push({ ts: next.ts, slackUserId: next.user, text, role });
+        posts.push({ ...post, ...files });
         if (mentioned) mentions.push(next.ts);
         ended.push(follower.id);
       }
@@ -1317,12 +1340,7 @@ export function createSlackSessionHandler(
         });
         return;
       }
-      const held = await deps.inbox.renew(claim, deps.leaseMs);
-      if (held === null) throw new SlackLeaseLost();
-      if (held.installationStatus === "revoked") {
-        throw new SlackInboundDropped("installation_revoked");
-      }
-      await stopIfLeft();
+      await stillOurs();
       // A task may have taken the thread since it was read.
       if (found === null) {
         await deferIfThreadTaken(deps, agent.installationId, surfaceRef);
@@ -1428,147 +1446,6 @@ export function createSlackSessionHandler(
     // them are one stop.
     const stopKey = `${stopKeyPrefix}${event.ts}`;
 
-    // Set once the poster was told they may not stop the work: if the session
-    // then refuses the word as input too, that is not said a second time.
-    let stopRefused = false;
-
-    /**
-     * Stops the thread's work for the person who wrote the stop word and
-     * says so in the thread. False when the message is input after all: the
-     * person may not stop the work (they are told so, alone), or it closed.
-     */
-    const stopRequest = async (
-      caller: Caller,
-      link: SessionLinkRecord,
-      sessionId: string,
-    ): Promise<boolean> => {
-      const held = await deps.inbox.renew(claim, deps.leaseMs);
-      if (held === null) throw new SlackLeaseLost();
-      if (held.installationStatus === "revoked") {
-        throw new SlackInboundDropped("installation_revoked");
-      }
-      await stopIfLeft();
-      const here = {
-        workspaceId: agent.workspaceId,
-        agentId: agent.agentId,
-        installationId: agent.installationId,
-        slackAppId: claim.slackAppId,
-        teamId: claim.teamId,
-        channelId: event.channel,
-        threadTs,
-      };
-      // Input queued until now is cancelled: the thread's earlier posts are
-      // in, and its later ones wait for this event's lease.
-      let stopped: Awaited<ReturnType<typeof deps.stops.stop>>;
-      try {
-        stopped = await deps.stops.stop(caller, sessionId, {
-          idempotencyKey: stopKey,
-        });
-      } catch (error) {
-        const refused =
-          error instanceof SessionServiceError &&
-          !RETRYABLE_SESSION_CODES.has(error.code)
-            ? error.code
-            : null;
-        // What may clear is tried again, and told only on the last try: after
-        // it the row ends `failed` and the writer would hear nothing. A refusal
-        // waiting cannot clear is told at once, and the thread's next post is
-        // not held behind five more tries.
-        if (refused === null && !slackInboundLastTry(claim.attempts)) {
-          throw error;
-        }
-        if (refused !== null) {
-          deps.logger.info("Slack stop request refused", {
-            ...ids,
-            session_id: sessionId,
-            code: refused,
-          });
-        }
-        await deps.notices.record({
-          ...here,
-          slackUserId: event.user,
-          reason: "stop_failed",
-          notice: { message: refused === null ? "stopGaveUp" : "stopFailed" },
-          onceKey: `${agent.installationId}:${surfaceRef}:${event.user}:stop_failed:${event.ts}`,
-        });
-        if (addressed !== undefined) addressed.told = true;
-        if (refused === null) throw error;
-        throw new SlackInboundDropped("stop_failed");
-      }
-      deps.logger.info("Slack stop request", {
-        ...ids,
-        session_id: sessionId,
-        outcome: stopped.outcome,
-        ...(stopped.outcome === "stopped"
-          ? { interrupted: stopped.interrupted, cancelled: stopped.cancelled }
-          : {}),
-      });
-      if (stopped.outcome === "closed") return false;
-      if (
-        stopped.outcome === "not_permitted" ||
-        stopped.outcome === "restricted"
-      ) {
-        await deps.notices.record({
-          ...here,
-          slackUserId: event.user,
-          reason: "stop_not_permitted",
-          notice: {
-            message:
-              stopped.outcome === "restricted"
-                ? "restrictedByAdmin"
-                : "stopNotPermitted",
-          },
-          onceKey: `${agent.installationId}:${surfaceRef}:${event.user}:stop:${event.ts}`,
-        });
-        stopRefused = true;
-        return false;
-      }
-      if (stopped.outcome === "nothing_running") {
-        // Nothing to stop: the word is no input, and only whoever wrote it is
-        // told, once per post.
-        await deps.notices.record({
-          ...here,
-          slackUserId: event.user,
-          reason: "nothing_to_stop",
-          notice: stoppedNotice(stopped),
-          onceKey: `${agent.installationId}:${surfaceRef}:${event.user}:stop:${event.ts}`,
-        });
-        return true;
-      }
-      const line = {
-        ...here,
-        sessionId,
-        sessionLinkId: link.id,
-        onceKey: `${agent.installationId}:${surfaceRef}:stop:${event.ts}`,
-        // Whoever may stop it is its requester or one who may control it:
-        // the line answers them, as a task's thread line does its requester.
-        readerSlackUserId: event.user,
-      };
-      if (stopped.outcome === "stopped" && stopped.closed) {
-        try {
-          await deps.notices.recordInThread({
-            ...line,
-            notice: closedNotice(stopped.cancelled),
-          });
-        } catch (error) {
-          // Not retried: the closed session's link may close before a
-          // retry, which then ends as a stop already made and would not
-          // write the line either.
-          deps.logger.warn("Slack stop line lost for a task it closed", {
-            ...ids,
-            session_id: sessionId,
-            code: error instanceof Error ? error.name : "error",
-          });
-        }
-        return true;
-      }
-      await deps.notices.recordInThread({
-        ...line,
-        notice: stoppedNotice(stopped),
-      });
-      return true;
-    };
-
     /**
      * A mention of stopped work by someone who may control its session
      * resumes it: the session's own resume judges the right and
@@ -1581,12 +1458,7 @@ export function createSlackSessionHandler(
       sessionId: string,
       stopped: StoppedWork,
     ): Promise<boolean> => {
-      const held = await deps.inbox.renew(claim, deps.leaseMs);
-      if (held === null) throw new SlackLeaseLost();
-      if (held.installationStatus === "revoked") {
-        throw new SlackInboundDropped("installation_revoked");
-      }
-      await stopIfLeft();
+      await stillOurs();
       try {
         // Keyed by the post: its other event and a retry ask the same resume
         // again. Once the work is stopped again its revision differs, so the
@@ -1652,18 +1524,16 @@ export function createSlackSessionHandler(
         pause_reason: stopped.pauseReason,
         mentioned: called,
       });
-      // Someone just told they may not stop the work is not told a second
-      // thing.
-      const handling = stopRefused
-        ? "nothing"
-        : stoppedWorkHandling({
-            admission: stopped.admission,
-            pauseReason: stopped.pauseReason,
-            called,
-            fromBot,
-            emergencyStopHolds: stopped.emergencyStopHolds,
-          });
+      const handling = stoppedWorkHandling({
+        admission: stopped.admission,
+        pauseReason: stopped.pauseReason,
+        byPerson: stopped.byPerson,
+        called,
+        fromBot,
+        emergencyStopHolds: stopped.emergencyStopHolds,
+      });
       if (handling === "nothing") return true;
+      if (handling === "go_on") return false;
       // A post deleted before it was looked at resumes nothing and has no
       // line enqueued, as its turn would be refused in silence.
       const deleted = await deps.boundReplies.deletedPosts(
@@ -1672,7 +1542,7 @@ export function createSlackSessionHandler(
           teamId: claim.teamId,
           channelId: event.channel,
         },
-        [event.ts],
+        reacted === undefined ? [event.ts] : [event.ts, reacted.ts],
       );
       if (deleted.length > 0) return true;
       if (
@@ -1803,7 +1673,11 @@ export function createSlackSessionHandler(
       const written = heldReplyPosts(posts.messages, {
         threadTs,
         postTs: event.ts,
-        own: new Set([event.ts, ...(batch?.posts ?? []).map((p) => p.ts)]),
+        own: new Set([
+          event.ts,
+          ...(reacted === undefined ? [] : [reacted.ts]),
+          ...(batch?.posts ?? []).map((p) => p.ts),
+        ]),
         ...from,
         from: from.ts,
         approvedAt,
@@ -2050,7 +1924,9 @@ export function createSlackSessionHandler(
       !dm &&
       !fromBot &&
       event.thread_ts !== undefined &&
-      event.thread_ts !== event.ts
+      event.thread_ts !== event.ts &&
+      // An emoji asks outright, with no words for M1 to judge.
+      reacted === undefined
     ) {
       const routed = await boundReplyRoute(sessionId, found.id, mentioned);
       if (routed !== "current_path" && routed !== "session") {
@@ -2169,7 +2045,8 @@ export function createSlackSessionHandler(
     // beside it in the channel: an ephemeral line in the thread the mention
     // would start shows nowhere its writer looks.
     const noticeThreadTs = (message: SlackNotice["message"]) =>
-      message === "pendingApproval" && event.thread_ts === undefined
+      message === "pendingApproval" &&
+      (event.thread_ts === undefined || topTs === threadTs)
         ? ""
         : threadTs;
     const notice = async (
@@ -2223,6 +2100,15 @@ export function createSlackSessionHandler(
         throw new SlackInboundDropped("channel_left");
       if (live?.status === "gone")
         throw new SlackInboundDropped("channel_gone");
+    };
+    /** Before the event is acted on: it is still this handler's to act on. */
+    const stillOurs = async (): Promise<void> => {
+      const held = await deps.inbox.renew(claim, deps.leaseMs);
+      if (held === null) throw new SlackLeaseLost();
+      if (held.installationStatus === "revoked") {
+        throw new SlackInboundDropped("installation_revoked");
+      }
+      await stopIfLeft();
     };
 
     // A channel whose kind Slack now reports otherwise than the binding was set
@@ -2480,35 +2366,66 @@ export function createSlackSessionHandler(
       });
       return;
     }
+    // A held text an edit changed is decoded already; the agent's mention is
+    // still taken out of it, as an edit may add one (a stop, say).
+    const words =
+      editedText === undefined
+        ? slackBodyOf(event, agent.botUserId)
+        : withoutBotMention(editedText, agent.botUserId);
     const message =
       batch !== undefined
         ? slackBatchMessage(batch.posts)
-        : editedText === undefined
-          ? slackBodyOf(event, agent.botUserId)
-          : withoutBotMention(editedText, agent.botUserId);
+        : reacted === undefined
+          ? words
+          : slackReactedMessage(words, reacted);
     if (!messageTextSchema.safeParse(message).success) {
-      if (event.fileCount > 0 && (dm || mentioned) && !fromBot) {
-        await deps.notices.record({
-          ...writtenAt,
-          slackUserId: event.user,
-          reason: "files_unread",
-          notice: { message: "filesUnread" },
-          // Slack sends a mention as two events: one line for the post.
-          onceKey: `${agent.installationId}:${surfaceRef}:${event.ts}:files_unread`,
-        });
-        return;
-      }
       const on = { ...asked, botToken, notice, decision, requestId, message };
       await continueOnMention(deps, mentioned && !fromBot && route, on);
       return;
     }
-    const post = { ...asked, ...channel, mentioned, fromBot, message };
-    if (await tryCodeChannel(deps, { ...post, botToken })) return;
     await unmuteOnRequest(deps, { ...asked, mentioned, fromBot, message });
+    const files = fromBot
+      ? {}
+      : filesOfOurs(event.files, slackUserKindOf(user, claim.teamId));
+    // What the emoji is on goes with the ask, as read under its writer.
+    const about =
+      reacted === undefined
+        ? []
+        : [
+            {
+              ts: reacted.ts,
+              slackUserId: reacted.user,
+              ...(reacted.files === undefined ? {} : { files: reacted.files }),
+            },
+          ];
+    const standingsNow = (posts: Parameters<typeof standingsOf>[2]) =>
+      standingsOf(
+        deps,
+        { agentId: agent.agentId, teamId: claim.teamId, botToken },
+        posts,
+      );
+    const writtenBy = (
+      posts: Parameters<typeof standingsOf>[2],
+      standings: Awaited<ReturnType<typeof standingsOf>>,
+    ) =>
+      writtenPosts(channel, [
+        { ...own, ...files },
+        ...posts.map(({ files, ...post }) => ({
+          ...post,
+          ...filesOfOurs(
+            files,
+            standings.find((author) => author.id === post.slackUserId)
+              ?.standing,
+          ),
+        })),
+      ]);
+    // Those the message carries beside itself.
+    const batched = (batch?.posts ?? []).filter((post) => post !== batch?.lead);
     if (mentionHandling === "m2") {
       // Only where the thread's work closed: the mentions its close let go
       // together are one turn. Elsewhere each is its own.
       const released =
+        reacted === undefined &&
         (
           await deps.sessionLinks.closedSessions(
             agent.installationId,
@@ -2516,11 +2433,25 @@ export function createSlackSessionHandler(
           )
         ).length > 0;
       const behind = released
-        ? await mentionsBehind(message, decision.actorUserId, resource)
+        ? await mentionsBehind(
+            { text: message, ...files },
+            decision.actorUserId,
+            resource,
+          )
         : null;
       const { text, ...taken } = behind ?? {
         text: message,
-        written: writtenPosts(channel, [own]),
+        written: writtenBy(about, await standingsNow(about)),
+        // Deleted, it ends the turn as the asking post would.
+        ...(reacted === undefined
+          ? {}
+          : {
+              carried: {
+                posts: [reacted.ts],
+                mentions: [],
+                inboundEventIds: [],
+              },
+            }),
       };
       await mentionTurn(
         botToken,
@@ -2543,71 +2474,100 @@ export function createSlackSessionHandler(
     // the message is no input. Anyone else's goes on as input.
     // The session recovered above counts too: a task's effect makes one
     // outside this channel's lease, before its link learns it.
+    const bound =
+      found !== null && sessionId !== null && found.openedByTs !== event.ts
+        ? { link: found, sessionId }
+        : null;
     if (
       !fromBot &&
-      found !== null &&
-      sessionId !== null &&
-      found.openedByTs !== event.ts &&
-      isStopRequest(withoutFilesNote(message)) &&
+      bound !== null &&
+      isStopRequest(withoutFileNames(message)) &&
       (await stopHandling()) === "stop_session"
     ) {
       // A stop that takes ends here, so the link learns its session first.
-      if (found.sessionId === null) {
-        await deps.threadSessions.attach(found.id, sessionId);
+      if (bound.link.sessionId === null) {
+        await deps.threadSessions.attach(bound.link.id, bound.sessionId);
       }
-      const stopped = await stopRequest(caller, found, sessionId);
-      if (stopped) return;
+      await stillOurs();
+      const taken = await stopThreadWork(deps, {
+        caller,
+        session: { id: bound.sessionId, linkId: bound.link.id },
+        here: {
+          workspaceId: agent.workspaceId,
+          agentId: agent.agentId,
+          installationId: agent.installationId,
+          slackAppId: claim.slackAppId,
+          teamId: claim.teamId,
+          channelId: event.channel,
+          threadTs,
+        },
+        surfaceRef,
+        ts: event.ts,
+        slackUserId: event.user,
+        stopKey,
+        attempts: claim.attempts,
+        ids,
+        told: () => {
+          if (addressed !== undefined) addressed.told = true;
+        },
+      });
+      if (taken) return;
     }
-    if (found !== null && sessionId !== null && found.openedByTs !== event.ts) {
-      if (dm) await leaveShared(deps, writer, found.id, sessionId);
-      else if (mentioned) await waitOutClosedWork(found, sessionId);
+    if (bound !== null) {
+      if (dm) await leaveShared(deps, writer, bound.link.id, bound.sessionId);
+      else if (mentioned) await waitOutClosedWork(bound.link, bound.sessionId);
     }
     // Work stopped or paused: no turn and a line, unless this mention resumes
     // it for its turn. A bot's mention waits where the bot talk goes nowhere.
-    if (
-      found !== null &&
-      sessionId !== null &&
-      found.openedByTs !== event.ts &&
-      ((await stoppedWorkEnds(caller, found, sessionId)) ||
-        (fromBot &&
-          (await botTalkWaits(deps, claim, found, sessionId, event.ts))))
-    ) {
-      return;
+    if (bound !== null) {
+      const { link, sessionId } = bound;
+      if (await stoppedWorkEnds(caller, link, sessionId)) return;
+      if (fromBot) {
+        if (await botTalkWaits(deps, claim, link, sessionId, event.ts)) return;
+      } else if (
+        reacted === undefined &&
+        (await answersQuestion(deps, {
+          caller,
+          sessionId,
+          text: message,
+          channel,
+          ts: event.ts,
+          written: async () => writtenBy(batched, await standingsNow(batched)),
+        }))
+      ) {
+        return;
+      }
     }
     // Read from Slack before the lease is renewed for the turn, so the slow
     // read is not what the turn's write follows.
     const unheard =
-      found !== null && sessionId !== null && found.openedByTs !== event.ts
-        ? await heldReplies(sessionId, botToken, allowedOn?.approvedAt ?? null)
-        : heldOf([]);
-    const beside = [
-      ...(batch?.posts ?? []).filter((post) => post !== batch?.lead),
-      ...unheard.posts,
-    ];
-    const authors = {
-      written: writtenPosts(channel, [own, ...beside]),
-      standings: await standingsOf(
-        deps,
-        { agentId: agent.agentId, teamId: claim.teamId, botToken },
-        beside,
-      ),
-    };
+      bound === null
+        ? heldOf([])
+        : await heldReplies(
+            bound.sessionId,
+            botToken,
+            allowedOn?.approvedAt ?? null,
+          );
+    const beside = [...about, ...batched, ...unheard.posts];
+    const standings = await standingsNow(beside);
+    const authors = { written: writtenBy(beside, standings), standings };
     const slackMessage: SlackMessageRef = {
       team_id: claim.teamId,
       channel_id: event.channel,
       ts: event.ts,
       thread_ts: event.thread_ts ?? null,
-      permalink: await permalinkOf(deps, botToken, event, ids),
+      permalink: await slackPermalinkOf(
+        deps,
+        botToken,
+        // The asking itself is no message to go to.
+        { channelId: event.channel, ts: reacted?.ts ?? event.ts },
+        ids,
+      ),
     };
 
-    const held = await deps.inbox.renew(claim, deps.leaseMs);
-    if (held === null) throw new SlackLeaseLost();
-    if (held.installationStatus === "revoked") {
-      throw new SlackInboundDropped("installation_revoked");
-    }
     // The permalink lookup is the slow step; the bot may have left meanwhile.
     // A leave that lands after this read still finds the turn in flight.
-    await stopIfLeft();
+    await stillOurs();
 
     let link: SessionLinkRecord;
     if (found !== null) {
@@ -2645,6 +2605,7 @@ export function createSlackSessionHandler(
     };
     // The replies a stop left unheard that the turn asked for carries.
     let attached: string[] = [];
+    const aboutTs = about.map((post) => post.ts);
     try {
       // Before the turn: the turn's transaction takes the message as this
       // topic's input.
@@ -2674,7 +2635,16 @@ export function createSlackSessionHandler(
                 },
           origin: messageOrigin(slackMessage, {
             topic: { topicId, engagement: openedAs },
-            written: authors.written,
+            ...(reacted === undefined
+              ? { written: authors.written }
+              : {
+                  ...authors,
+                  sources: carriedSourcesOf(
+                    batch,
+                    [event.ts, ...aboutTs],
+                    channel,
+                  ),
+                }),
           }),
           ...slackTraceOf(claim),
         });
@@ -2712,11 +2682,17 @@ export function createSlackSessionHandler(
                     ],
                   }),
             },
-            ...(batch === undefined && attached.length === 0
+            ...(batch === undefined &&
+            attached.length === 0 &&
+            reacted === undefined
               ? { written: authors.written }
               : {
                   ...authors,
-                  sources: carriedSourcesOf(batch, attached, channel),
+                  sources: carriedSourcesOf(
+                    batch,
+                    [...attached, ...aboutTs],
+                    channel,
+                  ),
                 }),
           }),
         });
@@ -2826,17 +2802,9 @@ export function createSlackSessionHandler(
           `a Slack reply a turn carries for reference was deleted: ${event.ts}`,
         );
       }
-      // Slack deleted what the turn would come from, or the poster was already
-      // told of the stop's refusal: nothing is said, the warning above is the
-      // record.
+      // Slack deleted what the turn would come from: nothing is said, the
+      // warning above is the record.
       if (error.code === "SOURCE_DELETED") return;
-      if (stopRefused) {
-        // Nothing more is said, but a storage refusal still ends dropped.
-        if (error.code === "STORAGE_LIMIT_EXCEEDED") {
-          throw new SlackInboundDropped("storage_limit_exceeded");
-        }
-        return;
-      }
       // Stopped or paused since the look above: told as it would have been,
       // never resumed on a turn already refused. Going again by this look,
       // the refusal is told as a failure below.

@@ -87,11 +87,11 @@ describe("slackNoticeFor", () => {
   test("a stop's lines are the wording decided for them, the count in each language", () => {
     expect(SLACK_NOTICE_MESSAGES.ko).toMatchObject({
       sessionStopped:
-        "요청하신 대로 작업을 멈췄어요. 이어서 하려면 이 스레드에 다시 써 주세요.",
+        "요청하신 대로 작업을 멈췄어요. 이어서 하려면 저를 다시 불러 주세요.",
       sessionStoppedQueued:
-        "요청하신 대로 작업을 멈췄어요. 기다리던 글 {count}개도 처리하지 않았어요. 이어서 하려면 이 스레드에 다시 써 주세요.",
+        "요청하신 대로 작업을 멈췄어요. 기다리던 글 {count}개도 처리하지 않았어요. 이어서 하려면 저를 다시 불러 주세요.",
       nothingToStop: "지금 멈출 작업이 없어요.",
-      stopNotPermitted: "이 스레드의 작업을 멈출 권한이 없어요",
+      stopNotPermitted: "멈출 권한이 없어요. 작업은 계속 중이에요.",
       taskStoppedBeforeStart:
         "요청하신 대로 작업을 시작하기 전에 멈추고 닫았어요. 다시 하려면 새로 맡겨 주세요.",
     });

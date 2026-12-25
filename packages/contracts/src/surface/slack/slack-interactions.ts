@@ -32,7 +32,12 @@ export const SLACK_INTERACTION_ACTIONS = {
    * session with no committed checkpoint (start_fresh); `r` is the turn id.
    */
   turnStartFresh: "turn.start_fresh",
-  /** Closes the task of a progress message; `r` is its session link. */
+  /** Stops the work of a progress message; `r` is its session link. */
+  workStop: "work.stop",
+  /**
+   * Retired: closed the task of a progress message. A press on one posted
+   * before still does; `r` is its session link.
+   */
   taskComplete: "task.complete",
   taskCancel: "task.cancel",
   /**
@@ -95,6 +100,11 @@ export const SLACK_INTERACTION_ACTIONS = {
    * it on. Its value is a {@link slackProposalValueSchema} naming the draft.
    */
   routineProposalStart: "routine_proposal.start",
+  /**
+   * An agent's name on the question whoever put an emoji on a message alone
+   * sees, one button each. Its value is a `slackEmojiPickValueSchema`.
+   */
+  emojiPick: "emoji.pick",
 } as const;
 export const SLACK_QUESTION_VIEW_CALLBACK = "question.answer";
 /** Retired with its button: a modal still open submits nothing. */
@@ -215,6 +225,8 @@ export const slackEphemeralBlockActionsPayloadSchema = z.looseObject({
     thread_ts: slackTs.optional(),
   }),
   actions: slackBlockActionsPayloadSchema.shape.actions,
+  /** Where Slack takes a change to the message, which has no ts to edit. */
+  response_url: z.string().max(512).optional(),
   state: z
     .looseObject({
       values: z.record(z.string(), z.record(z.string(), z.unknown())),

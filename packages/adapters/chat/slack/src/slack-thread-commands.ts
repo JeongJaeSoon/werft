@@ -37,7 +37,6 @@ import {
   slackCallerOf,
 } from "./slack-decision.ts";
 import { unescapeSlackText } from "./slack-entities.ts";
-import { withoutFilesNote } from "./slack-files.ts";
 import { type SlackInboxLogger, slackInboundLastTry } from "./slack-inbox.ts";
 import { placeOf, withoutBotMention } from "./slack-mention.ts";
 import type {
@@ -45,6 +44,7 @@ import type {
   SlackThreadNoticeRecord,
 } from "./slack-notice-sink.ts";
 import { sessionUrl } from "./slack-outbox-render.ts";
+import { withoutFileNames } from "./slack-post-files.ts";
 import { slackOwnershipLostNotice } from "./slack-prompts.ts";
 import { closedNotice, stoppedWorkNotice } from "./slack-stopped-work.ts";
 
@@ -512,7 +512,7 @@ export async function unmuteOnRequest(
   },
 ): Promise<void> {
   if (!(asked.mentioned || asked.dm) || asked.fromBot) return;
-  if (isStopRequest(withoutFilesNote(asked.message))) return;
+  if (isStopRequest(withoutFileNames(asked.message))) return;
   const { link, sessionId } = asked.route;
   const work =
     link === null || sessionId === null ? null : { linkId: link.id, sessionId };
@@ -682,7 +682,7 @@ export async function continueOnMention(
     decision: Parameters<typeof slackCallerOf>[0];
     requestId: string;
     agentId: string;
-    event: { channel: string; files?: unknown; attachments?: unknown };
+    event: { channel: string; attachments?: unknown };
     botToken: string;
     ids: Record<string, unknown>;
     notice: (reason: string, text: SlackNotice) => Promise<unknown>;
@@ -692,7 +692,6 @@ export async function continueOnMention(
   const went =
     asked.message === "" &&
     // A post that brought something is no bare mention.
-    asked.event.files === undefined &&
     asked.event.attachments === undefined &&
     route &&
     route.link !== null &&
