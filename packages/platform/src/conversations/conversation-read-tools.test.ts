@@ -67,6 +67,12 @@ const openTask = (title: string): ConversationOpenTask => ({
   createdAt: new Date(0),
 });
 
+const WITHHELD = {
+  text: "not posted",
+  locale: "en",
+  reason: "channel_read_withheld",
+} as const;
+
 /** The service over doubles the test sets as it goes. */
 function setup(turn: ConversationToolTurn = turnOf()) {
   const state = {
@@ -111,7 +117,7 @@ function setup(turn: ConversationToolTurn = turnOf()) {
     usable: [] as { id: string; repo: { owner: string; name: string } }[],
     servers: [] as { serverId: string; name: string }[],
     sharing: "unbound" as SlackChannelSharing | null | "unbound",
-    withheld: null as { text: string; locale: "en" } | null,
+    withheld: null as typeof WITHHELD | null,
     channelSharing: "internal" as SlackChannelSharing | null,
   };
   const seen = {
@@ -309,7 +315,7 @@ describe("a decision whose turn read channels it may no longer tell of", () => {
     ];
     for (const decision of decisions) {
       const s = setup();
-      s.state.withheld = { text: "not posted", locale: "en" };
+      s.state.withheld = WITHHELD;
       expect(await s.decide(decision)).toEqual({ outcome: "accepted" });
       expect(s.seen.decisions).toEqual([
         expect.objectContaining({
@@ -326,7 +332,7 @@ describe("a decision whose turn read channels it may no longer tell of", () => {
 
   test("one that says nothing stays silent, without its reason", async () => {
     const s = setup();
-    s.state.withheld = { text: "not posted", locale: "en" };
+    s.state.withheld = WITHHELD;
     await s.decide({ tool: "no_reply", reason: marker });
     expect(s.seen.decisions).toEqual([
       expect.objectContaining({
@@ -355,7 +361,7 @@ describe("a decision that stands in for one that kept copying a found post", () 
 
   test("is withheld as any answer is", async () => {
     const s = setup();
-    s.state.withheld = { text: "not posted", locale: "en" };
+    s.state.withheld = WITHHELD;
     await s.decide(standIn);
     expect(s.seen.decisions).toEqual([
       expect.objectContaining({
@@ -828,6 +834,7 @@ describe("createConversationReadTools", () => {
       s.state.threadTask = {
         ...own,
         ownerId: "o",
+        ended: false,
         told: false,
         eventsAfter: undefined,
       };
@@ -835,7 +842,10 @@ describe("createConversationReadTools", () => {
         tasks: [{ name: "this thread's task" }],
       });
       expect(await route(own)).toEqual({ outcome: "accepted" });
-      s.state.threadTask = { ...s.state.threadTask, status: "stopped" };
+      // What it reads as does not say it ended: one that failed takes work.
+      s.state.threadTask = { ...s.state.threadTask, status: "failed" };
+      expect((await s.data("list_open_tasks")).tasks).toHaveLength(1);
+      s.state.threadTask = { ...s.state.threadTask, ended: true };
       expect(await s.data("list_open_tasks")).toMatchObject({ tasks: [] });
     },
   );
@@ -852,6 +862,7 @@ describe("createConversationReadTools", () => {
       s.state.threadTask = {
         ...openTask("this thread's task"),
         ownerId: "o",
+        ended: false,
         told: false,
         eventsAfter: undefined,
       };
@@ -929,6 +940,7 @@ describe("read_task_progress", () => {
     titleSources: [placeSource(at("90.0"))],
     status: "running",
     createdAt: new Date("2026-12-08T01:00:00.000Z"),
+    ended: false,
     told: false,
     eventsAfter: "ev_9",
     ...overrides,
@@ -1494,7 +1506,7 @@ describe("[보안] a turn that reads one channel for a look-around run", () => {
 
   test("a report that may no longer be told keeps no word of it", async () => {
     const s = reader();
-    s.state.withheld = { text: "not posted", locale: "en" };
+    s.state.withheld = WITHHELD;
     await s.decide(report);
     expect(s.seen.decisions).toEqual([
       expect.objectContaining({

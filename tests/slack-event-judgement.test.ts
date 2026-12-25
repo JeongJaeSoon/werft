@@ -40,7 +40,7 @@ test("one place reads a person off a Slack event, and every way in asks it", asy
 
 test("only a kept answer's subject, and whom a woken turn is for, are marked as judged again", async () => {
   expect(await filesWith(/judged_again: true/)).toEqual([
-    "packages/contracts/src/access-control/authorization.ts",
+    "packages/contracts/src/access-control/authorization-requests.ts",
     "packages/db/src/conversations/turn-asks.ts",
   ]);
   expect(await filesWith(/\bgivenSubjectSchema\.\w*[pP]arse\(/)).toEqual([

@@ -64,6 +64,21 @@ export const endedTurnMark = (session: Expression) => sql`(
   ORDER BY et.sequence DESC LIMIT 1)`;
 
 /**
+ * Whether `session` waits on a person since a turn before its first answer:
+ * nothing of this context was saved, and its last turn gave none. The next
+ * message starts it over (stoppedBeforeAnswer), so no decision is waited for.
+ */
+const unanswered = (session: SessionAlias, id: Expression) => sql`(
+  ${session}.admission_state = 'recovery_required'
+  AND (${session}.checkpoint_revision IS NULL
+    OR ${session}.checkpoint_revision <= ${session}.context_reset_checkpoint_revision)
+  AND (SELECT dt.status FROM turns dt
+    WHERE dt.session_id = ${id} AND dt.delivery_started_at IS NOT NULL
+      AND dt.status IN ('completed', 'failed', 'interrupted', 'outcome_unknown')
+      AND dt.sequence > coalesce(${session}.context_reset_turn_sequence, 0)
+    ORDER BY dt.sequence DESC LIMIT 1) IS DISTINCT FROM 'completed')`;
+
+/**
  * What holds `session` whatever its turns say, as a mark with its last turn:
  * source_deleted, recovery, paused, or halted for one stopped with no person's
  * stop to name. Null for none. A park for a person's answer is no hold: the
@@ -73,6 +88,8 @@ export const sessionHoldMark = (session: SessionAlias, id: Expression) => sql`(
   SELECT hold.mark || ':' || (${lastTurnSequence(id, "rt")})
   FROM (SELECT CASE
     WHEN ${session}.source_deleted_at IS NOT NULL THEN 'source_deleted'
+    WHEN ${unanswered(session, id)} THEN
+      CASE WHEN NOT EXISTS (${personStop(id)}) THEN 'halted' END
     WHEN ${session}.admission_state = 'recovery_required' THEN 'recovery'
     WHEN ${session}.admission_state IN ('stopping', 'stopped') THEN 'halted'
     WHEN ${session}.admission_state IN ('pausing', 'paused')

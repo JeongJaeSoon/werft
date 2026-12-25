@@ -20,11 +20,14 @@ export const OUTSIDE_STOP_KEY_PREFIX = "outside_stop:";
 
 const MESSAGES = {
   paused: ["outsidePaused", "outsidePausedBy"],
+  pause_failed: ["outsidePauseFailed", "outsidePauseFailed"],
+  pause_blocked: ["outsidePauseBlocked", "outsidePauseBlocked"],
   ended: ["outsideEnded", "outsideEndedBy"],
   interrupted: ["outsideInterrupted", "outsideInterruptedBy"],
   // A message already waiting starts by itself: nothing to ask for.
   interruptedNext: ["outsideInterruptedNext", "outsideInterruptedNextBy"],
   stopped: ["outsideStopped", "outsideStopped"],
+  unanswered: ["startFresh", "startFresh"],
   source_deleted: ["outsideSourceDeleted", "outsideSourceDeleted"],
 } as const satisfies Record<
   OutsideStop["kind"] | "interruptedNext",
@@ -127,6 +130,7 @@ async function enqueueOutsideStopNotice(
     slackNoticeText(locale, { message: named }).replace("{name}", () =>
       slackEscaped(actor.name),
     );
+  const inDm = withName !== undefined && link.channelId.startsWith("D");
   const [row] = await tx
     .insert(slackOutbox)
     .values({
@@ -142,13 +146,18 @@ async function enqueueOutsideStopNotice(
       slackUserId: null,
       sessionId: stop.sessionId,
       sessionLinkId: link.id,
-      body:
-        withName === undefined
-          ? { text, locale }
-          : link.channelId.startsWith("D")
-            ? { text: withName, locale }
-            : { text, for_members: withName, locale },
-      dedupeKey: `${ofKind}${stop.key}`,
+      body: {
+        text: inDm ? withName : text,
+        ...(withName !== undefined && !inDm ? { for_members: withName } : {}),
+        locale,
+        ...(stop.kind === "pause_blocked" ? { opens_session: true } : {}),
+      },
+      // The key the cut turn's own failure line would take (the adapter's
+      // slackTurnDedupeKey): this one stands in its place.
+      dedupeKey:
+        stop.cutTurn == null
+          ? `${ofKind}${stop.key}`
+          : `failure:${link.id}:${stop.cutTurn}`,
     })
     .onConflictDoNothing({ target: slackOutbox.dedupeKey })
     .returning({ id: slackOutbox.id });

@@ -66,10 +66,14 @@ export type BoundReplyPost = {
 };
 
 /** Work that is closed, as a mention in its thread waits on it. */
-export type ClosedWork =
-  // receiptIdSchema parsed.
-  | { admission: "closing"; closeReceiptId: string | null }
-  | { admission: "closed" };
+export type ClosedWork = {
+  /** `settling`: it may still be running, a close draining or a turn being cut. */
+  state: "settling" | "done";
+  /** The control that ends it; receiptIdSchema parsed, null when none is open. */
+  endReceiptId: string | null;
+  /** A person ended it, so its thread lets go of it whatever the settings say. */
+  endedByPerson: boolean;
+};
 
 /**
  * Work that is stopped or paused, as a post in its thread finds it: work still
@@ -130,8 +134,7 @@ export interface BoundReplyStore {
   work(sessionId: string): Promise<"open" | "closed">;
   /**
    * The session's work as a mention in its thread sees it: null while it is
-   * open; `closing` with the close receipt its drain waits on (null when none
-   * is found), or `closed`.
+   * open.
    */
   closedWork(sessionId: string): Promise<ClosedWork | null>;
   /**

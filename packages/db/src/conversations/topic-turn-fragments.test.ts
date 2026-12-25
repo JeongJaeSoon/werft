@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import {
+  CHANNEL_READ_WITHHELD_VALUES,
   type ConversationId,
   type ConversationTopicId,
   type ConversationTurnId,
@@ -12,6 +13,7 @@ import {
   type TaskProposalId,
 } from "@werft-ai/contracts";
 import {
+  type ChannelReadWithheld,
   type ConversationKey,
   type ConversationToolTurn,
   channelSharingNow,
@@ -633,7 +635,7 @@ describe("topic turn fragments", () => {
   const readChannel = (
     turnId: string,
     channel: string,
-    refused: "withheld" | "channel_off" | null = null,
+    refused: ChannelReadWithheld | "channel_off" | null = null,
   ) =>
     client.query(
       `INSERT INTO conversation_turn_channel_reads
@@ -671,7 +673,7 @@ describe("topic turn fragments", () => {
       answer: string,
       channel: string | null,
       status: "sent" | "pending" | null,
-      refused?: "withheld" | "channel_off",
+      refused?: ChannelReadWithheld | "channel_off",
     ) => {
       const turnId = await answered({ answer });
       await client.query(
@@ -686,7 +688,10 @@ describe("topic turn fragments", () => {
     const shown = await said("elsewhere, up", OTHER_CHANNEL, "sent");
     const waiting = await said("elsewhere, waiting", OTHER_CHANNEL, "pending");
     const never = await said("elsewhere, no post", OTHER_CHANNEL, null);
-    const held = await said("held back", OTHER_CHANNEL, null, "withheld");
+    const held: ConversationTurnId[] = [];
+    for (const why of CHANNEL_READ_WITHHELD_VALUES) {
+      held.push(await said(why, OTHER_CHANNEL, null, why));
+    }
     const refused = await said("refused", OTHER_CHANNEL, null, "channel_off");
     const own = await said("its own channel", CHANNEL, null);
     const none = await said("no channel", null, null);
@@ -719,7 +724,7 @@ describe("topic turn fragments", () => {
         [shown, ["elsewhere, up", null]],
         [waiting, [null, null]],
         [never, [null, null]],
-        [held, [null, null]],
+        ...held.map((id): [ConversationTurnId, null[]] => [id, [null, null]]),
         [other, [null, null]],
       ]),
     );
@@ -736,10 +741,13 @@ describe("topic turn fragments", () => {
     expect(await drafts()).toEqual(["open goal"]);
     await readChannel(turnId, OTHER_CHANNEL);
     expect(await drafts()).toEqual([null]);
-    await client.query(
-      "UPDATE conversation_turn_channel_reads SET refused = 'withheld' WHERE refused IS NULL",
-    );
-    expect(await drafts()).toEqual([null]);
+    for (const why of CHANNEL_READ_WITHHELD_VALUES) {
+      await client.query(
+        "UPDATE conversation_turn_channel_reads SET refused = $1 WHERE refused IS DISTINCT FROM 'channel_off'",
+        [why],
+      );
+      expect(await drafts()).toEqual([null]);
+    }
   });
 
   test("a DM's answer made from a channel is its person's next turn's too: the console showed it", async () => {

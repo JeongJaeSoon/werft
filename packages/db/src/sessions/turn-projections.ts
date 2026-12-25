@@ -27,7 +27,11 @@ import { sqlLiterals } from "../sql-literals.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { actionableOfTurn } from "./pending-status.ts";
 import type { Expression, SessionAlias } from "./session-fragments.ts";
-import { columnAsJoined, type SessionRowName } from "./session-projections.ts";
+import {
+  columnAsJoined,
+  endedByPerson,
+  type SessionRowName,
+} from "./session-projections.ts";
 
 // What a session's turns, events, requests and launches say about its work,
 // as SQL another domain puts in its own statement: one statement, one
@@ -262,9 +266,47 @@ export const githubRefusedOfTurn = sql<true | null>`(
   LIMIT 1
 )`;
 
+/**
+ * The MCP servers the turn called on another account than the person's own,
+ * each once, by name, as its receipts say to tell
+ * (`ownAccountUnusedResult`), and those it had none to call on until the
+ * person signs in again (`turns.sign_in_again`), while they alone read the
+ * session. Null when there is neither.
+ */
+export const ownAccountsUnusedOfTurn = sql<NonNullable<
+  SurfaceUnansweredTurn["ownAccountsUnused"]
+> | null>`(
+  SELECT jsonb_agg(jsonb_build_object(
+      'server', u.server, 'reason', u.reason, 'used', u.used)
+    ORDER BY u.server COLLATE "C")
+  FROM (
+    SELECT ur.result->>'server_id' AS server,
+      max(ur.result->>'own_account_unused') AS reason,
+      min(ur.result->>'connection_owner') AS used
+    FROM receipts ur
+    WHERE ur.owner_id = ${sessions.ownerId}
+      AND ur.created_at >= ${turns.createdAt}
+      AND ur.created_at <= coalesce(${turns.endedAt}, now()) + interval '1 minute'
+      AND ur.operation = 'call_mcp'
+      AND ur.status = 'accepted'
+      AND ur.target_ref->>'session_id' = ${turns.sessionId}::text
+      AND ur.target_ref->>'turn_id' = ${turns.sequence}::text
+      AND ur.result ? 'own_account_unused'
+    GROUP BY 1
+    UNION ALL
+    SELECT si.told->>'name', 'sign_in_again', 'none'
+    FROM jsonb_array_elements(${turns.signInAgain}) AS si(told)
+    WHERE EXISTS (
+      SELECT 1 FROM session_shares sis
+      WHERE sis.session_id = ${turns.sessionId} AND sis.scope = 'private'
+    )
+  ) u
+)`;
+
 /** What the lines under a turn's answer are read from. */
 export const turnNoteColumns = {
   githubRefused: githubRefusedOfTurn,
+  ownAccountsUnused: ownAccountsUnusedOfTurn,
   workspaceToolsSkipped: workspaceToolsSkippedOfTurn,
   egressDenied: egressDeniedOfTurn,
 };
@@ -272,6 +314,9 @@ export const turnNoteColumns = {
 /** `turnNoteColumns` as read: null for a note the turn has none of. */
 type TurnNotes = {
   githubRefused: true | null;
+  ownAccountsUnused: NonNullable<
+    SurfaceUnansweredTurn["ownAccountsUnused"]
+  > | null;
   workspaceToolsSkipped: NonNullable<
     SurfaceUnansweredTurn["workspaceToolsSkipped"]
   > | null;
@@ -282,6 +327,7 @@ type TurnNotes = {
 /** A row without the notes its turn has none of. */
 export function withoutNullNotes<Rest>({
   githubRefused,
+  ownAccountsUnused,
   workspaceToolsSkipped,
   egressDenied,
   egressWithheld,
@@ -290,6 +336,7 @@ export function withoutNullNotes<Rest>({
   return {
     ...rest,
     ...(githubRefused === null ? {} : { githubRefused }),
+    ...(ownAccountsUnused === null ? {} : { ownAccountsUnused }),
     ...(workspaceToolsSkipped === null ? {} : { workspaceToolsSkipped }),
     ...(egressDenied === null ? {} : { egressDenied }),
     ...(egressWithheld === null || egressDenied === null
@@ -662,13 +709,17 @@ export const sessionIsTask = (session: SessionAlias) =>
   sql`${session}.task_closing IS NOT NULL`;
 
 /**
- * How a closed `session` ended, as a mark: :cancelled, :abandoned for one the
- * system closed for want of a recovery decision, or none.
+ * How a closed `session` ended, as a mark: :cancelled, also for one a person
+ * ended before its last turn was done, :abandoned for one the system closed
+ * for want of a recovery decision, or none.
  */
 export const closedReasonMark = (session: SessionAlias) =>
-  sql`CASE ${session}.task_closed_reason
-    WHEN 'cancelled' THEN ':cancelled'
-    WHEN 'abandoned' THEN ':abandoned' ELSE '' END`;
+  sql`CASE WHEN ${session}.task_closed_reason = 'cancelled'
+      OR (${session}.task_closed_reason IS NULL AND ${endedByPerson(session)}
+        AND (SELECT lt.status FROM turns lt WHERE lt.session_id = ${session}.id
+          ORDER BY lt.sequence DESC LIMIT 1) IS DISTINCT FROM 'completed')
+      THEN ':cancelled'
+    WHEN ${session}.task_closed_reason = 'abandoned' THEN ':abandoned' ELSE '' END`;
 
 /**
  * What the completed turns `turnRowIds` said, in order: their assistant

@@ -99,6 +99,7 @@ test("each writer of outbox rows past the store is one of these", () => {
     [`${db}/approval-wait-notices.ts`]: 2,
     [`${db}/channel-stop.ts`]: 2,
     [`${db}/detached-threads.ts`]: 2,
+    [`${db}/ending-notices.ts`]: 1,
     [`${db}/isolation-lowered-notices.ts`]: 1,
     [`${db}/model-cut-notices.ts`]: 1,
     [`${db}/muted-lines.ts`]: 2,
@@ -119,7 +120,7 @@ test("each writer of outbox rows past the store is one of these", () => {
 test("each call that writes in Slack is one of these", () => {
   expect(
     uses(
-      /(?:slack|[aA]pi)\s*\.(?:postMessage|editMessage|deleteMessage|updateMessage|postEphemeral|setStatus|openView|updateView|publishView|addReaction)\??\.?\(/g,
+      /(?:(?:slack|[aA]pi)\s*\.(?:postMessage|editMessage|deleteMessage|updateMessage|postEphemeral|setStatus|openView|updateView|publishView|addReaction)\??\.?|\bpostAgentEphemeral)\(/g,
     ),
   ).toEqual({
     // Alone to the person who wrote or pressed.
@@ -127,14 +128,20 @@ test("each call that writes in Slack is one of these", () => {
     [`${slack}/slack-account-ask.ts`]: 1,
     [`${slack}/slack-app-home.ts`]: 1,
     [`${slack}/slack-emoji-ask.ts`]: 1,
+    // `postAgentEphemeral` and the post in it, for the callers listed here.
+    [`${slack}/slack-sender-name.ts`]: 2,
+    // The workspace's own app, to one member of their own account.
+    [`${slack}/slack-member-notice.ts`]: 1,
     // Proposals and routines, before any session of theirs.
     [`${host}/wiring/slack-proposal-start.ts`]: 2,
     [`${host}/wiring/slack-routine-pause.ts`]: 1,
     // The outbox's own sender, past `beginSend`.
-    [`${slack}/outbox-delivery.ts`]: 10,
+    [`${slack}/outbox-delivery.ts`]: 6,
     // Posts already up: a card once its request ended, a pressed button's.
     [`${slack}/slack-card-settle.ts`]: 1,
-    [`${slack}/slack-interactions.ts`]: 8,
+    [`${slack}/slack-interactions.ts`]: 7,
+    // Example posts of one trial agent; nothing of a session is in them.
+    [`${slack}/slack-fold-trial.ts`]: 3,
     [`${slack}/slack-thread-commands.ts`]: 1,
     // A thread's status, claimed as the outbox claims, and that of a message
     // just taken into its session.

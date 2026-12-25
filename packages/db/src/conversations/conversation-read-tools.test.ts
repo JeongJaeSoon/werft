@@ -15,7 +15,6 @@ import {
   conversationTopicIdSchema,
   conversationTurnIdSchema,
   conversationTurnLeaseIdSchema,
-  ENDED_SESSION_STATUSES,
 } from "@werft-ai/contracts";
 import type { ConversationRepositoryReadTool } from "@werft-ai/contracts/repository-reads";
 import {
@@ -1600,7 +1599,7 @@ describe("the read tools' store on PostgreSQL", () => {
     }
     await db
       .update(sessions)
-      .set({ status: ENDED_SESSION_STATUSES[0] })
+      .set({ admissionState: "closed" })
       .where(eq(sessions.id, ids.ended));
     await db.insert(sessionShares).values({
       sessionId: ids.mine,

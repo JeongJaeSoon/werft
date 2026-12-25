@@ -845,9 +845,12 @@ describe("a read tool call", () => {
           ...CONVERSATION_READ_TOOL_REFUSAL_VALUES,
           ...CONVERSATION_REPOSITORY_READ_REFUSAL_VALUES,
           // `external_shared` is told as the read tools' own reason is, and
-          // `withheld` is of a read already answered.
+          // `withheld` and `answer_late` are of a read already answered.
           ...CHANNEL_READ_REFUSAL_VALUES.filter(
-            (reason) => reason !== "external_shared" && reason !== "withheld",
+            (reason) =>
+              reason !== "external_shared" &&
+              reason !== "withheld" &&
+              reason !== "answer_late",
           ),
         ]),
       ].sort(),

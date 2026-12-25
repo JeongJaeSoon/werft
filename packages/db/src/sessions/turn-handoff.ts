@@ -16,6 +16,7 @@ import {
 import { type AttemptRow, leaseHeld, type SessionRow } from "./fence.ts";
 import { memoryAccessNow } from "./memory-turns.ts";
 import { agentIsDeleted } from "./runnable-gates.ts";
+import { settleStatus } from "./session-events.ts";
 import type { SessionPlaceParticipation } from "./workspace-mcp-egress.ts";
 
 export type HandoffSources = InputSources &
@@ -146,6 +147,7 @@ export async function prepareTurnHandoff(
       ? { by: "agent deletion", now }
       : { by: "permission revocation", turnId: turn.id, now },
   );
+  await settleStatus(tx, { sessionId: session.id, now });
   await notifyAfterCommit(tx, "session_events", session.id);
   return "revoked";
 }

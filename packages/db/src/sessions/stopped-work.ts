@@ -7,6 +7,7 @@ import { sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { sqlLiterals } from "../sql-literals.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { messageStartsOver } from "./recovery-control.ts";
 import { sessionResponseLanguage } from "./response-language.ts";
 import { expression } from "./session-fragments.ts";
 import { personStop } from "./work-standing.ts";
@@ -53,7 +54,7 @@ export async function stoppedWork(
   // The events are read only for a stopped session, in the statement that
   // read its admission: a resume in between cannot give a stop its episode.
   const [row] = rowsOf<{
-    admission_state: StoppedWork["admission"];
+    admission_state: StoppedWork["admission"] | "recovery_required";
     pause_reason: PauseReason | null;
     revision: number;
     episode: string | null;
@@ -70,7 +71,7 @@ export async function stoppedWork(
           WHERE e.session_id = s.id AND e.type = 'status'
             AND e.payload->>'admission_state' IN ('active', 'resuming')) END AS episode,
         s.source_deleted_at IS NOT NULL AS source_deleted,
-        CASE WHEN s.admission_state = 'active' OR (
+        CASE WHEN s.admission_state IN ('active', 'recovery_required') OR (
           s.admission_state = 'paused' AND s.pause_reason = 'awaiting_input') THEN (
           SELECT extract(epoch FROM ps.at)::text
           FROM (${personStop(expression(sql`s.id`))}) ps) END AS stopped_at
@@ -80,9 +81,19 @@ export async function stoppedWork(
   const episode =
     row.stopped_at === null ? row.episode : `stop-${row.stopped_at}`;
   if (episode === null) return null;
+  // Waiting on a decision, it says so itself; one the next message starts over
+  // waits for a person to ask the agent, as any work a person stopped.
+  if (
+    row.admission_state === "recovery_required" &&
+    (await messageStartsOver(db, sessionId)) === null
+  ) {
+    return null;
+  }
   const byPerson = row.stopped_at !== null;
+  const admission = byPerson ? "stopped" : row.admission_state;
+  if (admission === "recovery_required") return null;
   return {
-    admission: byPerson ? "stopped" : row.admission_state,
+    admission,
     pauseReason: byPerson ? null : row.pause_reason,
     revision: row.revision,
     episode,

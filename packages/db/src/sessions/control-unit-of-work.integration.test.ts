@@ -37,6 +37,7 @@ import {
 import {
   confirmExecutionGone,
   launchSession,
+  stopSession,
   type TestLaunch,
 } from "../testing/launches.ts";
 import {
@@ -321,7 +322,7 @@ integration("session terminate on PostgreSQL", () => {
     expect(result.response.receipt_status).toBe("accepted");
 
     const after = await sessionRow(session.session_id);
-    expect(after.admissionState).toBe("stopping");
+    expect(after.admissionState).toBe("closed");
     expect(after.revision).toBe(before.revision + 1);
     expect(after.leaseEpoch).toBe(before.leaseEpoch + 1);
     // The binding stays until the kill is confirmed: no new claim yet.
@@ -343,7 +344,7 @@ integration("session terminate on PostgreSQL", () => {
     expect(queue).toEqual([{ turnId: running.id }]);
     expect(await receiptRow(appended.response.receipt_id)).toMatchObject({
       status: "failed",
-      error: { code: "SESSION_STOPPED" },
+      error: { code: "SESSION_CLOSED" },
       // The acceptance response stays so the same-key retry still replays.
       result: { receipt_id: appended.response.receipt_id },
     });
@@ -421,12 +422,7 @@ integration("session terminate on PostgreSQL", () => {
       "session_binding_peek_ms",
       "launch_lock_ms",
       "session_lock_ms",
-      "cancel_queued_turns_ms",
-      "database_clock_ms",
-      "wait_before_stop_ms",
-      "resolve_pending_requests_ms",
-      "execution_stop_intent_ms",
-      "update_session_ms",
+      "close_session_ms",
       "insert_status_event_ms",
       "notify_status_event_ms",
       "update_wait_announcement_ms",
@@ -523,14 +519,14 @@ integration("session terminate on PostgreSQL", () => {
       slotReleased: true,
     });
     expect((await sessionRow(session.session_id)).admissionState).toBe(
-      "stopped",
+      "closed",
     );
     expect((await receiptRow(result.response.receipt_id)).status).toBe(
       "succeeded",
     );
   });
 
-  test("execution confirmed gone with a safe terminal: session stopped, receipt succeeded", async () => {
+  test("execution confirmed gone with a safe terminal: session stays closed, receipt succeeded", async () => {
     const { session, launch: l, claimed } = await bound("safe");
     await deliver(claimed);
     await gateway.finalize(principalOf(claimed), {
@@ -556,7 +552,7 @@ integration("session terminate on PostgreSQL", () => {
       slotReleased: true,
     });
     const after = await sessionRow(session.session_id);
-    expect(after.admissionState).toBe("stopped");
+    expect(after.admissionState).toBe("closed");
     expect(after.status).toBe("stopped");
     expect(after.executionId).toBeNull();
     const receipt = await receiptRow(result.response.receipt_id);
@@ -567,7 +563,7 @@ integration("session terminate on PostgreSQL", () => {
       unconfirmed_turn_id: null,
       external_effects_reverted: false,
     });
-    // Stopped is not eligible for dispatch.
+    // Closed is not eligible for dispatch.
     const signal = await db
       .select()
       .from(unassignedSessions)
@@ -575,7 +571,7 @@ integration("session terminate on PostgreSQL", () => {
     expect(signal).toEqual([]);
   });
 
-  test("execution confirmed gone mid-turn: turn outcome_unknown, admission recovery_required, receipt names the turn", async () => {
+  test("execution confirmed gone mid-turn: turn outcome_unknown, session stays closed, receipt names the turn", async () => {
     const { session, launch: l, claimed } = await bound("unknown");
     await deliver(claimed);
     const before = await sessionRow(session.session_id);
@@ -587,9 +583,8 @@ integration("session terminate on PostgreSQL", () => {
       slotReleased: true,
     });
     const after = await sessionRow(session.session_id);
-    expect(after.admissionState).toBe("recovery_required");
-    // The operator asked for this stop: the session did not fail. The unknown
-    // turn still holds it for a recovery decision.
+    // The unknown turn is a record; nobody is asked to decide on it.
+    expect(after.admissionState).toBe("closed");
     expect(after.status).toBe("stopped");
     const [turn] = await db
       .select({ status: turns.status, outcomeUnknown: turns.outcomeUnknown })
@@ -602,7 +597,7 @@ integration("session terminate on PostgreSQL", () => {
     const { ownerId: _ownerId, ...accepted } = session;
     expect(await receiptRow(session.receipt_id)).toMatchObject({
       status: "unknown",
-      error: { code: "RECOVERY_REQUIRED" },
+      error: { code: "SESSION_CLOSED" },
       result: accepted,
     });
     const receipt = await receiptRow(result.response.receipt_id);
@@ -646,9 +641,10 @@ integration("session terminate on PostgreSQL", () => {
       .from(executions)
       .where(eq(executions.id, l.executionId));
     expect(execution?.desiredState).toBe("terminated");
-    expect((await sessionRow(session.session_id)).admissionState).toBe(
-      "stopping",
-    );
+    expect(await sessionRow(session.session_id)).toMatchObject({
+      admissionState: "closed",
+      executionId: l.executionId,
+    });
 
     const sink = new MemoryLogSink();
     await createPostgresWorkerUnitOfWork(db, {
@@ -689,7 +685,7 @@ integration("session terminate on PostgreSQL", () => {
     expect(released).toBe(1);
   });
 
-  test("a session with no execution is stopped and its receipt succeeds at once", async () => {
+  test("a session with no execution is closed and its receipt succeeds at once", async () => {
     const session = await queuedSession(`idle-${crypto.randomUUID()}`);
     const before = await sessionRow(session.session_id);
     const sink = new MemoryLogSink();
@@ -707,7 +703,7 @@ integration("session terminate on PostgreSQL", () => {
     if (result.outcome !== "accepted") throw new Error(result.outcome);
     expect(result.response.receipt_status).toBe("succeeded");
     const after = await sessionRow(session.session_id);
-    expect(after.admissionState).toBe("stopped");
+    expect(after.admissionState).toBe("closed");
     expect(after.revision).toBe(before.revision + 1);
     const [turn] = await db
       .select({ status: turns.status })
@@ -805,10 +801,6 @@ integration("session terminate on PostgreSQL", () => {
       }),
     ).toEqual({ outcome: "conflict" });
 
-    await db
-      .update(sessions)
-      .set({ admissionState: "closed" })
-      .where(eq(sessions.id, session.session_id));
     const closed = await sessionRow(session.session_id);
     expect(await terminate(session, closed.revision)).toEqual({
       outcome: "rejected",
@@ -816,7 +808,7 @@ integration("session terminate on PostgreSQL", () => {
     });
   });
 
-  test("two terminates waiting on one kill both succeed when it is confirmed", async () => {
+  test("a second terminate before the kill is confirmed is answered with the first one's receipt", async () => {
     const { session, launch: l, claimed } = await bound("twice");
     await deliver(claimed);
     const first = await terminate(
@@ -828,7 +820,7 @@ integration("session terminate on PostgreSQL", () => {
       session,
       (await sessionRow(session.session_id)).revision,
     );
-    if (second.outcome !== "accepted") throw new Error(second.outcome);
+    expect(second).toEqual({ outcome: "replayed", response: first.response });
     expect((await receiptRow(first.response.receipt_id)).status).toBe(
       "accepted",
     );
@@ -841,9 +833,6 @@ integration("session terminate on PostgreSQL", () => {
 
     await confirmExecutionGone(db, l.executionId);
     expect((await receiptRow(first.response.receipt_id)).status).toBe(
-      "succeeded",
-    );
-    expect((await receiptRow(second.response.receipt_id)).status).toBe(
       "succeeded",
     );
   });
@@ -910,31 +899,28 @@ integration("session terminate on PostgreSQL", () => {
     );
     if (result.outcome !== "accepted") throw new Error(result.outcome);
     expect(result.response.receipt_status).toBe("accepted");
-    const stopping = await statusFrames(session);
-    expect(stopping.at(-1)).toEqual({
-      phase: "idle",
-      admission_state: "stopping",
+    const ending = await statusFrames(session);
+    expect(ending.at(-1)).toEqual({
+      phase: "stopped",
+      admission_state: "closed",
+      closed_by: "terminate",
       reason: "operator",
       actor: { owner_id: session.ownerId },
     });
-    expect(stopping.at(-1)).toMatchObject(await readsAs(session));
-    // Nothing says stopped while the kill is still unconfirmed.
-    expect(stopping.map((frame) => frame.admission_state)).not.toContain(
-      "stopped",
-    );
+    expect(ending.at(-1)).toMatchObject(await readsAs(session));
 
     await confirmExecutionGone(db, l.executionId);
     expect((await receiptRow(result.response.receipt_id)).status).toBe(
       "succeeded",
     );
-    const stopped = await statusFrames(session);
-    expect(stopped.slice(stopping.length)).toEqual([
-      { phase: "stopped", admission_state: "stopped" },
+    const settled = await statusFrames(session);
+    expect(settled.slice(ending.length)).toEqual([
+      { phase: "stopped", admission_state: "closed" },
     ]);
-    expect(stopped.at(-1)).toMatchObject(await readsAs(session));
+    expect(settled.at(-1)).toMatchObject(await readsAs(session));
     // Seeing the same exit again settles nothing and says nothing.
     await confirmExecutionGone(db, l.executionId);
-    expect(await statusFrames(session)).toHaveLength(stopped.length);
+    expect(await statusFrames(session)).toHaveLength(settled.length);
   });
 
   test("an exit nobody asked for fails the turn as gone and puts the session, still active, on the stream", async () => {
@@ -957,7 +943,7 @@ integration("session terminate on PostgreSQL", () => {
     expect(frames.at(-1)).toMatchObject(await readsAs(session));
   });
 
-  test("a terminate that cuts a running turn puts stopped, not failed, on the stream with recovery_required", async () => {
+  test("a terminate that cuts a running turn puts closed, never failed or recovery_required, on the stream", async () => {
     const { session, launch: l, claimed } = await bound("stream-cut");
     await deliver(claimed);
     const result = await terminate(
@@ -965,16 +951,16 @@ integration("session terminate on PostgreSQL", () => {
       (await sessionRow(session.session_id)).revision,
     );
     if (result.outcome !== "accepted") throw new Error(result.outcome);
-    const stopping = await statusFrames(session);
-    expect(stopping.at(-1)).toMatchObject({
-      phase: "running",
-      admission_state: "stopping",
+    const ending = await statusFrames(session);
+    expect(ending.at(-1)).toMatchObject({
+      phase: "stopped",
+      admission_state: "closed",
     });
 
     await confirmExecutionGone(db, l.executionId);
     const frames = await statusFrames(session);
-    expect(frames.slice(stopping.length)).toEqual([
-      { phase: "stopped", admission_state: "recovery_required" },
+    expect(frames.slice(ending.length)).toEqual([
+      { phase: "stopped", admission_state: "closed" },
     ]);
     expect(frames.at(-1)).toMatchObject(await readsAs(session));
     // Seeing the same exit again settles nothing and says nothing.
@@ -994,67 +980,49 @@ integration("session terminate on PostgreSQL", () => {
     expect(await statusFrames(session)).toEqual([
       {
         phase: "stopped",
-        admission_state: "stopped",
+        admission_state: "closed",
+        closed_by: "terminate",
         reason: "operator",
         actor: { owner_id: session.ownerId },
       },
     ]);
   });
 
-  test("terminate on a stopped session changes nothing on it, so the revision a client holds stays good", async () => {
-    const { session, launch: l, claimed } = await bound("restop");
+  test("terminate on a stopped session closes it, and it no longer resumes", async () => {
+    const { session, claimed } = await bound("restop");
     await deliver(claimed);
     await finishTurn(claimed, 0);
-    const first = await terminate(
-      session,
-      (await sessionRow(session.session_id)).revision,
-    );
-    if (first.outcome !== "accepted") throw new Error(first.outcome);
-    await confirmExecutionGone(db, l.executionId);
+    await stopSession(db, session.session_id);
     const stopped = await sessionRow(session.session_id);
     expect(stopped.admissionState).toBe("stopped");
-    const framesBefore = await statusFrames(session);
 
     const key = crypto.randomUUID();
-    const again = await terminate(session, stopped.revision, {
+    const ended = await terminate(session, stopped.revision, {
       idempotencyKey: key,
     });
-    if (again.outcome !== "accepted") throw new Error(again.outcome);
-    expect(again.response.receipt_status).toBe("succeeded");
+    if (ended.outcome !== "accepted") throw new Error(ended.outcome);
+    expect(ended.response.receipt_status).toBe("succeeded");
     const after = await sessionRow(session.session_id);
-    expect({
-      revision: after.revision,
-      leaseEpoch: after.leaseEpoch,
-      updatedAt: after.updatedAt,
-      admissionState: after.admissionState,
-    }).toEqual({
-      revision: stopped.revision,
-      leaseEpoch: stopped.leaseEpoch,
-      updatedAt: stopped.updatedAt,
-      admissionState: "stopped",
-    });
-    expect((await receiptRow(again.response.receipt_id)).result).toEqual({
+    expect(after.admissionState).toBe("closed");
+    expect((await receiptRow(ended.response.receipt_id)).result).toEqual({
       execution_gone: true,
       checkpoint_revision: 0,
       unconfirmed_turn_id: null,
       external_effects_reverted: false,
     });
-    // No transition, so nothing new on the stream either.
-    expect(await statusFrames(session)).toEqual(framesBefore);
     expect(
       await terminate(session, stopped.revision, { idempotencyKey: key }),
-    ).toEqual({ outcome: "replayed", response: again.response });
-
-    // The revision read before the second terminate still resumes.
-    const resumed = await controls().resumeAtomic({
-      principal: { ownerId: session.ownerId },
-      sessionId: session.session_id,
-      idempotencyKey: crypto.randomUUID(),
-      payloadHash: "hash-resume",
-      expectedRevision: stopped.revision,
-      now: clock,
-    });
-    expect(resumed.outcome).toBe("accepted");
+    ).toEqual({ outcome: "replayed", response: ended.response });
+    expect(
+      await controls().resumeAtomic({
+        principal: { ownerId: session.ownerId },
+        sessionId: session.session_id,
+        idempotencyKey: crypto.randomUUID(),
+        payloadHash: "hash-resume",
+        expectedRevision: after.revision,
+        now: clock,
+      }),
+    ).toEqual({ outcome: "rejected", admissionState: "closed" });
   });
 
   test("a claim that reaches the session after its terminate committed binds nothing", async () => {
@@ -1062,7 +1030,7 @@ integration("session terminate on PostgreSQL", () => {
     const session = await queuedSession(partition);
     const l = await launchSession(db, { sessionId: session.session_id });
     const before = await sessionRow(session.session_id);
-    // Terminate while the container is still booting: the row is `stopping`
+    // Terminate while the container is still booting: the row is `closed`
     // and the launch's kill is recorded.
     const result = await terminate(session, before.revision);
     if (result.outcome !== "accepted") throw new Error(result.outcome);

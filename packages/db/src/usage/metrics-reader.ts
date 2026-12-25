@@ -27,6 +27,7 @@ import {
   isNotNull,
   isNull,
   lte,
+  ne,
   sql,
 } from "drizzle-orm";
 import { readRepositoryReadTallies } from "../conversations/index.ts";
@@ -749,7 +750,14 @@ async function readOutcomeUnknownTurns(db: Database) {
   const [row] = await db
     .select({ count: sql<number>`count(*)`.mapWith(Number) })
     .from(turns)
-    .where(eq(turns.status, "outcome_unknown"));
+    .innerJoin(sessions, eq(sessions.id, turns.sessionId))
+    .where(
+      and(
+        eq(turns.status, "outcome_unknown"),
+        // One on a closed session waits for no one's decision.
+        ne(sessions.admissionState, "closed"),
+      ),
+    );
   return row?.count ?? 0;
 }
 

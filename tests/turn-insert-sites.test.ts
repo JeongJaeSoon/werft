@@ -32,9 +32,8 @@ const SITES: Record<string, "input" | "platform"> = {
   "packages/db/src/action/push-follow-ups.ts#queuePushFollowUps": "platform",
   "packages/db/src/sessions/parked-group.ts#continueParkedTurn": "platform",
   "packages/db/src/sessions/boundary-stop.ts#carryStoppedTurnOn": "platform",
-  // start_fresh, and a cut-off turn run again by itself, queue again an input
-  // the limit already admitted.
-  "packages/db/src/sessions/recovery-control.ts#rerunUnknownTurn": "platform",
+  // A cut-off turn run again by itself queues again an input the limit already
+  // admitted.
   "packages/db/src/sessions/cut-turn-retry.ts#retryCutTurn": "platform",
   "packages/db/src/waits/wait-wakes.ts#queueWokenTurn": "platform",
 };

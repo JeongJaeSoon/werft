@@ -1,5 +1,5 @@
 import {
-  ENDED_SESSION_STATUSES,
+  ENDED_ADMISSION_STATES,
   type SessionId,
   type TaskClosing,
 } from "@werft-ai/contracts";
@@ -28,10 +28,7 @@ import { privateSession } from "./session-projections.ts";
 import { CLOSING_ADMISSION_STATES } from "./status-sets.ts";
 
 const notEnded = (session: SQL) =>
-  sql`${session}.status::text NOT IN (${sql.join(
-    ENDED_SESSION_STATUSES.map((status) => sql`${status}`),
-    sql`, `,
-  )})`;
+  sql`${session}.admission_state NOT IN (${sqlLiterals(ENDED_ADMISSION_STATES)})`;
 
 /** The turn's input is in its task: its own receipt, whoever wrote it. */
 export const turnInputHanded = (input: {

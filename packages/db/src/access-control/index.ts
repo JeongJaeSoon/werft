@@ -30,6 +30,7 @@ export {
   agentIdentityOfInstall,
   callerHoldsRight,
   installStillLive,
+  isSystemSlackApp,
   liveIdentityOfInstall,
   revokeAgentIdentities,
   revokeInstallationIdentities,
@@ -39,7 +40,7 @@ export { holdsRight, lockAgentKeyIssue } from "./api-keys.ts";
 export {
   agentAdminDmHolds,
   approvalDmRecipientHolds,
-  approvalWaitRecipientHolds,
+  noticeRecipientHolds,
   repositoryNoticeFallback,
   userLocale,
 } from "./approval-wait-recipients.ts";

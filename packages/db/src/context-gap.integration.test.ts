@@ -39,7 +39,11 @@ import {
   testWorkerGateway,
   workerOf,
 } from "./testing/gateway.ts";
-import { confirmExecutionGone, launchSession } from "./testing/launches.ts";
+import {
+  confirmExecutionGone,
+  launchSession,
+  stopSession,
+} from "./testing/launches.ts";
 import {
   partitionedSession,
   sessionRow as readSession,
@@ -755,17 +759,7 @@ integration("context gap on PostgreSQL", () => {
 
     const resumable = await queuedSession("fresh-resumable");
     await runOneTurn(resumable, { checkpoint: checkpointAt(0) });
-    const row = await sessionRow(resumable.session_id);
-    const stopped = await controls().terminateAtomic({
-      principal: { ownerId: resumable.ownerId },
-      sessionId: resumable.session_id,
-      idempotencyKey: crypto.randomUUID(),
-      payloadHash: crypto.randomUUID(),
-      expectedRevision: row.revision,
-      reason: "done for now",
-      now: clock,
-    });
-    expect(stopped.outcome).toBe("accepted");
+    await stopSession(db, resumable.session_id);
     expect((await sessionRow(resumable.session_id)).admissionState).toBe(
       "stopped",
     );
@@ -782,7 +776,7 @@ integration("context gap on PostgreSQL", () => {
       thenQueue: "second input",
     });
     // Turn 2 runs uncovered while the worker is still bound, then the
-    // session is terminated: the exit lands in `stopped`, not in recovery.
+    // session is stopped: the exit lands in `stopped`, not in recovery.
     const l = await launch(session);
     const claimed = await claim(l);
     const next = await gateway.nextInput(
@@ -803,18 +797,7 @@ integration("context gap on PostgreSQL", () => {
       },
       checkpoint: null,
     });
-    const running = await sessionRow(session.session_id);
-    const terminated = await controls().terminateAtomic({
-      principal: { ownerId: session.ownerId },
-      sessionId: session.session_id,
-      idempotencyKey: crypto.randomUUID(),
-      payloadHash: crypto.randomUUID(),
-      expectedRevision: running.revision,
-      reason: "stop",
-      now: clock,
-    });
-    expect(terminated.outcome).toBe("accepted");
-    await confirmExecutionGone(db, l.executionId);
+    await stopSession(db, session.session_id);
     const stopped = await sessionRow(session.session_id);
     expect(stopped.admissionState).toBe("stopped");
 

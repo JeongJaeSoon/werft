@@ -15,9 +15,32 @@ import {
   sessions,
   unassignedSessions,
 } from "../schema.ts";
+import { availableActions } from "../sessions/available-actions.ts";
+import { settleStatus } from "../sessions/session-events.ts";
 import { type TestWorker, workerOf } from "./gateway.ts";
 import { launchSession } from "./launches.ts";
 import { fixtureRelease, TEST_MODEL, testSessionCatalog } from "./spec-pins.ts";
+
+/** Whether a start_fresh decision would be taken on the session now. */
+export async function startFreshAvailable(
+  tx: Database,
+  sessionId: string,
+): Promise<boolean> {
+  const [session] = await tx
+    .select()
+    .from(sessions)
+    .where(eq(sessions.id, sessionId));
+  if (!session) return false;
+  const read = await availableActions(tx, session, 0);
+  return read.start_fresh_available === true;
+}
+
+/**
+ * For a test that writes a turn itself: the session then reads as its turns
+ * say, as after every write of the product's own.
+ */
+export const settleSession = (db: Database, sessionId: string) =>
+  db.transaction((tx) => settleStatus(tx, { sessionId, now: new Date() }));
 
 export type PartitionedSession = {
   sessionId: string;

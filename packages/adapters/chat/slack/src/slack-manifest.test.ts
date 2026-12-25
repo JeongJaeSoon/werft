@@ -9,6 +9,8 @@ import {
   slackAppRedirectUrl,
   slackAuthorizeUrl,
   slackLinkRedirectUrl,
+  slackSystemAuthorizeUrl,
+  slackSystemInstallRedirectUrl,
   slackTasksTab,
 } from "./slack-manifest.ts";
 
@@ -219,46 +221,81 @@ describe("link app manifest", () => {
     );
   });
 
-  test("the whole manifest: user scopes openid and profile only, no bot, no events", () => {
-    const manifest = buildLinkAppManifest({
-      workspaceName: "Acme",
-      redirectUrl: LINK_REDIRECT,
-    });
-    expect(manifest).toEqual({
+  const INSTALL_REDIRECT =
+    "https://console.example.ts.net/settings/workspace/integrations/slack/callback";
+
+  test("the whole manifest: it writes under a name, reads nothing, and its message box is closed", () => {
+    expect(
+      buildLinkAppManifest({
+        workspaceName: "한빛랩",
+        workspaceSlug: "hanbit-lab",
+        redirectUrl: LINK_REDIRECT,
+      }),
+    ).toEqual({
       display_information: {
-        name: `Acme${LINK_APP_COPY.nameSuffix}`,
+        name: "Werft · 한빛랩",
         description: LINK_APP_COPY.description,
       },
-      oauth_config: {
-        redirect_urls: [LINK_REDIRECT],
-        scopes: { user: ["openid", "profile"] },
+      features: {
+        app_home: {
+          home_tab_enabled: false,
+          messages_tab_enabled: true,
+          messages_tab_read_only_enabled: true,
+        },
+        // Slack takes no Korean in a bot's name.
+        bot_user: { display_name: "Werft (hanbit-lab)", always_online: false },
       },
+      oauth_config: {
+        redirect_urls: [LINK_REDIRECT, INSTALL_REDIRECT],
+        scopes: {
+          user: ["openid", "profile"],
+          bot: ["chat:write", "chat:write.customize"],
+        },
+      },
+      // No event subscription and no interactivity.
       settings: {
         org_deploy_enabled: false,
         socket_mode_enabled: false,
         token_rotation_enabled: false,
       },
     });
-    expect(manifest.oauth_config.scopes).not.toHaveProperty("bot");
-    expect(manifest).not.toHaveProperty("features");
   });
 
   test("the words are these, under review as one constant", () => {
     expect(LINK_APP_COPY).toEqual({
-      nameSuffix: " 계정 연결",
-      description: "Werft 콘솔에서 Slack 계정을 연결합니다.",
+      namePrefix: "Werft · ",
+      description: "Werft의 보안 알림을 보내고 Slack 계정을 연결합니다.",
     });
   });
 
-  test("a long workspace name is cut to Slack's 35, keeping the suffix", () => {
+  test("a long workspace name is cut to Slack's 35 with the cut shown, and the longest address fits the bot's name", () => {
+    const slug = "a".repeat(64);
     const manifest = buildLinkAppManifest({
       workspaceName: "Department of Very Long Workspace Names 한국어",
+      workspaceSlug: slug,
       redirectUrl: LINK_REDIRECT,
     });
-    expect(manifest.display_information.name).toMatchInlineSnapshot(
-      `"Department of Very Long Works 계정 연결"`,
+    expect(manifest.display_information.name).toBe(
+      "Werft · Department of Very Long Wo…",
     );
     expect([...manifest.display_information.name]).toHaveLength(35);
+    expect(manifest.features.bot_user.display_name).toBe(`Werft (${slug})`);
+  });
+
+  test("the install asks for the bot scopes alone, back at its own callback", () => {
+    const url = new URL(
+      slackSystemAuthorizeUrl({
+        clientId: "1.own",
+        redirectUrl: slackSystemInstallRedirectUrl(LINK_REDIRECT),
+        state: "one-time",
+      }),
+    );
+    expect(Object.fromEntries(url.searchParams)).toEqual({
+      client_id: "1.own",
+      scope: "chat:write,chat:write.customize",
+      redirect_uri: INSTALL_REDIRECT,
+      state: "one-time",
+    });
   });
 });
 

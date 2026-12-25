@@ -27,13 +27,16 @@ import type { Database } from "../queries.ts";
 import { sessionLinks } from "../schema.ts";
 import {
   CLOSE,
+  endedByPerson,
   fromSessions,
   hiddenSession,
   lastTurnOf,
   repliedQuestion,
   sessionAdmission,
+  sessionAlias,
   stopKeyedAfter,
   stoppedWork,
+  TERMINATE,
 } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { emergencyStopHolds } from "./emergency-stop-hold.ts";
@@ -308,33 +311,38 @@ export function createPostgresBoundReplyStore(db: Database): BoundReplyStore {
     },
 
     async closedWork(sessionId) {
-      // The close receipt a closing's drain waits on, by the owner's index:
-      // closeAtomic writes it under the session owner's partition, whoever
-      // asked (another owner is not_found). Read only while closing, newest
-      // first, so the scan stops at it.
+      // The receipt its end waits on, by the owner's index: a control writes
+      // it under the session owner's partition, whoever asked (another owner
+      // is not_found). Read only while it settles, newest first, so the scan
+      // stops at it.
+      const settling = sql`(s.admission_state = 'closing'
+        OR s.execution_id IS NOT NULL)`;
       const [session] = rowsOf<{
         admission_state: string;
+        settling: boolean;
         receipt_id: string | null;
+        by_person: boolean;
       }>(
         await db.execute(sql`
-          SELECT s.admission_state,
-            CASE WHEN s.admission_state = 'closing' THEN (
+          SELECT s.admission_state, ${settling} AS settling,
+            ${endedByPerson(sessionAlias("s"))} AS by_person,
+            CASE WHEN ${settling} THEN (
               SELECT r.id FROM receipts r
-              WHERE r.owner_id = s.owner_id::text AND r.operation = ${CLOSE}
+              WHERE r.owner_id = s.owner_id::text
+                AND r.operation IN (${CLOSE}, ${TERMINATE})
                 AND r.status = 'accepted'
                 AND r.target_ref->>'session_id' = s.id::text
               ORDER BY r.created_at DESC LIMIT 1) END AS receipt_id
           ${fromSessions("s")} WHERE s.id = ${sessionId}::uuid`),
       );
-      if (!sessionWorkClosed(session?.admission_state)) return null;
-      if (session?.admission_state !== "closing")
-        return { admission: "closed" };
+      if (!session || !sessionWorkClosed(session.admission_state)) return null;
       return {
-        admission: "closing",
-        closeReceiptId:
+        state: session.settling ? "settling" : "done",
+        endReceiptId:
           session.receipt_id === null
             ? null
             : receiptIdSchema.parse(session.receipt_id),
+        endedByPerson: session.by_person,
       };
     },
 

@@ -26,7 +26,7 @@ export const TAKEN_BACK_TURN_STOPS = {
   requester_disabled: "none",
   own_input_stopped: "none",
   wait_turned_off: "none",
-  // The turn that runs its input again says how that went.
+  // A person chose to go on without it: the turns after say how that goes.
   operator_start_fresh: "none",
   // The session is not active after, until a person resumes it, or for good.
   terminated: "none",

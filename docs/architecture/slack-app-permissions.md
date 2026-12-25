@@ -38,6 +38,8 @@
 
 콘솔의 승인 목록, 현황, 수신함, 에이전트의 Slack 탭은 모두 `missingSlackFeatures`의 답을 씁니다.
 
+워크스페이스의 Werft 앱(`slack_apps.kind = 'link'`)은 에이전트의 앱이 아니어서 이 목록과 승인 목록에 들지 않습니다. 보안 알림을 쓰는 봇 권한 `chat:write`와 `chat:write.customize`만 묻고, 이 둘은 `packages/contracts/src/surface/slack/slack-system-app.ts`의 `SLACK_SYSTEM_BOT_SCOPES`에 적습니다. 워크스페이스 어드민이 설정에서 설치하거나 다시 설치할 때 승인합니다.
+
 ## 상태
 
 | 상태 | 언제 |

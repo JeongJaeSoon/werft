@@ -58,6 +58,7 @@ import {
   slackAppRedirectUrl,
   slackTasksTab,
 } from "./slack-manifest.ts";
+import type { SlackLastNotice } from "./slack-member-notice.ts";
 import { slackSecretSummaryOf } from "./slack-secret-service.ts";
 import { isTokenGone } from "./slack-token-gone.ts";
 
@@ -222,6 +223,8 @@ export function createSlackAppService(deps: {
   /** Read on each use: an owner can change it while the API runs. */
   eventsPublicUrl?: () => Promise<string | null>;
   onAgentAppChanged?: (agentId: string) => void;
+  /** Sends what the workspace's own app says last, before its token goes. */
+  lastNotice?: SlackLastNotice;
   /** Why the agent's Slack sessions would be refused now; null when they would start. */
   activeReleaseWarning?: (
     workspaceId: string,
@@ -769,6 +772,10 @@ export function createSlackAppService(deps: {
       }
       if (finished.app.agentId !== null) {
         deps.onAgentAppChanged?.(finished.app.agentId);
+      }
+      // While the token still works: the cleanup gives it back.
+      if (finished.lastNotice !== null && finished.botToken !== null) {
+        await deps.lastNotice?.(finished.lastNotice, finished.botToken);
       }
       const slackCleanup = await cleanUpInSlack(workspaceId, {
         appId,

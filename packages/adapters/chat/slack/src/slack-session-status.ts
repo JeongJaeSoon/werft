@@ -1,3 +1,4 @@
+import type { SessionStatus } from "@werft-ai/contracts";
 import type {
   MentionTurnDue,
   SurfaceThreadStatusFacts,
@@ -40,12 +41,8 @@ export type SlackStatusActionStage = {
 /** One session's state, as `slackSessionStatus` reads it. */
 export type SlackSessionStatusMaterial = {
   lifecycle: SlackSessionLifecycle;
-  /** A pending request the answer path would accept. */
-  answerableRequest: boolean;
-  /** A turn running or waiting on input. */
-  runningTurn: boolean;
-  /** A queued turn, platform continuation and follow-up turns included. */
-  queuedTurn: boolean;
+  /** As the API and the console read it. */
+  status: SessionStatus;
   actionStages: readonly SlackStatusActionStage[];
 };
 
@@ -59,10 +56,11 @@ export function slackSessionStatus(
 ): SlackThreadStatus {
   if (material.lifecycle === "closed") return "closed";
   if (material.lifecycle === "recovery") return "active";
-  if (material.answerableRequest) return "suspended";
+  if (material.status === "needs_input") return "suspended";
   if (material.lifecycle === "paused") return "active";
-  if (material.runningTurn || material.queuedTurn) return "processing";
-  return "active";
+  return material.status === "running" || material.status === "queued"
+    ? "processing"
+    : "active";
 }
 
 /** Design slack-approval-ui §4–§5: lease 60s, takeover grace 30s, W 5 min. */
@@ -137,9 +135,7 @@ export function slackStatusMaterial(
               facts.admissionState === "stopped"
             ? "paused"
             : "open",
-    answerableRequest: facts.answerableRequest,
-    runningTurn: facts.runningTurn,
-    queuedTurn: facts.queuedTurn,
+    status: facts.status,
     actionStages: facts.actionStages,
   };
 }

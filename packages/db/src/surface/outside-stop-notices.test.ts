@@ -3,6 +3,7 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import { slackNoticeText } from "@werft-ai/contracts";
+import type { WorkerGateway } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
@@ -14,16 +15,26 @@ import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { sessions, turns } from "../schema.ts";
 import { stopRequesterTurns } from "../sessions/departed-turns.ts";
-import { testWorkerGateway } from "../testing/gateway.ts";
-import { claimedSession } from "../testing/sessions.ts";
+import { stopOnDeletedSource } from "../sessions/source-deletion.ts";
+import {
+  deliverTurn,
+  finishTurn,
+  type TestWorker,
+  testWorkerGateway,
+} from "../testing/gateway.ts";
+import { confirmExecutionGone } from "../testing/launches.ts";
+import { claimedSession, claimLaunch, sendInput } from "../testing/sessions.ts";
 import { testSessionCatalog } from "../testing/spec-pins.ts";
 import { slackOutsideStopNotices } from "./outside-stop-notices.ts";
 import { createPostgresSessionLinkStore } from "./session-links.ts";
 import { readByMembersOnly } from "./session-slack-place.ts";
 import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
+import { slackSourceDeletionParticipation } from "./source-deletion-participation.ts";
 
 let client: PGlite;
 let db: Database;
+let gateway: WorkerGateway;
+let worker: TestWorker;
 let sessionId: string;
 let ownerId: string;
 
@@ -59,10 +70,11 @@ beforeEach(async () => {
   client = await migratedPGlite();
   db = drizzle(client, { schema }) as unknown as Database;
   ownerId = randomUUID();
-  const gateway = testWorkerGateway(db, CATALOG);
-  const worker = await claimedSession(db, gateway, { ownerId });
-  await gateway.nextInput(worker.principal, worker.scope);
-  sessionId = worker.sessionId;
+  gateway = testWorkerGateway(db, CATALOG);
+  const claimed = await claimedSession(db, gateway, { ownerId });
+  await gateway.nextInput(claimed.principal, claimed.scope);
+  worker = claimed;
+  sessionId = claimed.sessionId;
 
   // Only the rows the notice and the outbox read.
   await client.exec("SET session_replication_role = replica");
@@ -131,7 +143,7 @@ afterEach(async () => {
 const principal = () =>
   ({
     ownerId,
-    actor: { principal: ownerId, userId: ACTOR },
+    actor: { principal: { kind: "user", id: ACTOR }, userId: ACTOR },
   }) as unknown as Parameters<
     ReturnType<typeof createPostgresTurnInterrupts>["interruptAtomic"]
   >[0]["principal"];
@@ -142,7 +154,7 @@ const stopRows = async () =>
       SELECT body ->> 'text' AS text, body ->> 'for_members' AS for_members,
         channel_id
       FROM slack_outbox
-      WHERE dedupe_key LIKE 'outside_stop:%' ORDER BY created_at, id`)) as unknown as {
+      WHERE kind = 'failure_notice' ORDER BY created_at, id`)) as unknown as {
       rows: { text: string; for_members: string | null; channel_id: string }[];
     }
   ).rows;
@@ -197,16 +209,104 @@ const interrupt = (fromThread?: true) =>
     ...(fromThread ? { fromThread } : {}),
   });
 
-test("a pause is told once, and again only for a later pause", async () => {
+test("a pause is told once, when it has held and not when it was asked for", async () => {
   expect((await pause()).outcome).toBe("accepted");
   expect((await pause()).outcome).toBe("rejected");
+  await finishTurn(gateway, worker, "1");
+  expect(await told()).toEqual([]);
+  await confirmExecutionGone(db, worker.executionId);
   expect(await told()).toEqual([said("outsidePausedBy", NAME)]);
-  await db
-    .update(sessions)
-    .set({ admissionState: "active" })
-    .where(eq(sessions.id, sessionId));
+});
+
+test("a pause whose worker went away under the turn says so, in place of the turn's own failure", async () => {
   await pause();
-  expect(await told()).toHaveLength(2);
+  await confirmExecutionGone(db, worker.executionId);
+  expect(await told()).toEqual([said("outsidePauseFailed")]);
+  expect(await createPostgresSlackOutboxStore(db).unansweredTurns(10)).toEqual(
+    [],
+  );
+  // As the line says, the thread's next message is taken up.
+  await sendInput(db, { ownerId }, sessionId, "go on");
+  const next = await claimLaunch(db, gateway, sessionId);
+  expect(await deliverTurn(gateway, next.worker)).toBe("2");
+});
+
+const dropTranscript = () =>
+  gateway.heartbeat(worker.token, {
+    ...worker.scope,
+    attempt_state: "running",
+    transcript: { persisted_at: null, mirror_error: "batch 1 dropped" },
+  });
+const deleteSource = () =>
+  stopOnDeletedSource(
+    db,
+    {
+      sessionId,
+      source: {
+        workspaceId: WORKSPACE,
+        teamId: "T1",
+        channelId: "C1",
+        ts: "900.000100",
+      },
+      now: new Date(),
+    },
+    slackSourceDeletionParticipation,
+  );
+
+test("a pause that failed between turns and holds the session asks for a look on the web, once, with the session's link", async () => {
+  await dropTranscript();
+  await pause();
+  await finishTurn(gateway, worker, "1");
+  await confirmExecutionGone(db, worker.executionId);
+  await confirmExecutionGone(db, worker.executionId);
+  expect(await told()).toEqual([said("outsidePauseBlocked")]);
+  const [line] = await createPostgresSlackOutboxStore(db).claim({
+    limit: 1,
+    leaseMs: 30_000,
+  });
+  expect(line?.body.opens_session).toBe(true);
+  expect(line?.sessionId).toBe(sessionId);
+});
+
+for (const [why, before, lines] of [
+  // The deletion says its own line, under the turn it cut.
+  ["whose source was deleted", deleteSource, ["outsideSourceDeleted"]],
+  [
+    "that left the thread",
+    () =>
+      db
+        .update(schema.sessionLinks)
+        .set({ revokedAt: new Date() })
+        .where(eq(schema.sessionLinks.id, LINK)),
+    [],
+  ],
+] as const) {
+  test(`a pause that failed between turns is not told to the thread of a session ${why}`, async () => {
+    await dropTranscript();
+    await pause();
+    await before();
+    await finishTurn(gateway, worker, "1");
+    await confirmExecutionGone(db, worker.executionId);
+    const [row] = await db
+      .select({ admission: sessions.admissionState })
+      .from(sessions)
+      .where(eq(sessions.id, sessionId));
+    expect(row?.admission).toBe("recovery_required");
+    expect(await told()).toEqual(lines.map((line) => said(line)));
+  });
+}
+
+test("a close is told once its worker is gone, however it went", async () => {
+  const closed = await createPostgresSessionControl(db).closeAtomic(
+    await control(),
+  );
+  expect(closed.outcome).toBe("accepted");
+  expect(await told()).toEqual([]);
+  await confirmExecutionGone(db, worker.executionId);
+  expect(await told()).toEqual([said("outsideEndedBy", NAME)]);
+  expect(await createPostgresSlackOutboxStore(db).unansweredTurns(10)).toEqual(
+    [],
+  );
 });
 
 test("stopping a turn parked for an answer is told", async () => {
@@ -373,17 +473,17 @@ for (const [place, change] of [
 ] as const) {
   test(`no name is said in ${place}`, async () => {
     await client.exec(change);
-    await pause();
-    expect(await told()).toEqual([said("outsidePaused")]);
+    await terminate();
+    expect(await told()).toEqual([said("outsideEnded")]);
   });
 }
 
 test("a channel's row has the name in its line for members, and no such line where a guest or another company's person asked", async () => {
-  await pause();
+  await terminate();
   expect(await stopRows()).toEqual([
     {
-      text: said("outsidePaused"),
-      for_members: said("outsidePausedBy", NAME),
+      text: said("outsideEnded"),
+      for_members: said("outsideEndedBy", NAME),
       channel_id: "C1",
     },
   ]);
@@ -395,9 +495,9 @@ test("a channel's row has the name in its line for members, and no such line whe
       .where(eq(sessions.id, sessionId));
     await db.execute(sql`
       UPDATE turns SET requester_auth = ${JSON.stringify({ slack_user_kind: kind })}::jsonb`);
-    await pause();
+    await terminate();
     expect(await stopRows()).toEqual([
-      { text: said("outsidePaused"), for_members: null, channel_id: "C1" },
+      { text: said("outsideEnded"), for_members: null, channel_id: "C1" },
     ]);
   }
 });
@@ -407,10 +507,10 @@ test("a direct message says the name with nobody to ask about", async () => {
     `UPDATE surface_bindings SET surface_kind = 'dm', external_surface_id = NULL;
      UPDATE session_links SET channel_id = 'D1'`,
   );
-  await pause();
+  await terminate();
   expect(await stopRows()).toEqual([
     {
-      text: said("outsidePausedBy", NAME),
+      text: said("outsideEndedBy", NAME),
       for_members: null,
       channel_id: "D1",
     },
@@ -444,7 +544,7 @@ test("a muted thread is told too", async () => {
     { id: LINK, sessionId },
     true,
   );
-  await pause();
+  await terminate();
   const store = createPostgresSlackOutboxStore(db);
   const going: string[] = [];
   for (const claim of await store.claim({ limit: 20, leaseMs: 30_000 })) {
@@ -453,7 +553,7 @@ test("a muted thread is told too", async () => {
       going.push(claim.body.text);
     }
   }
-  expect(going).toEqual([said("outsidePaused")]);
+  expect(going).toEqual([said("outsideEnded")]);
 });
 
 /** The thread keeps a progress message, `up` once Slack took it. */

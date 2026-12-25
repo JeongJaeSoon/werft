@@ -41,6 +41,7 @@ import {
 import { SLACK_PROMPT_MESSAGES, slackPromptMessage } from "./slack-prompts.ts";
 import { slackRoutineRunBlocks } from "./slack-routine-notice.ts";
 import { slackRoutineProposalMessage } from "./slack-routine-proposal.ts";
+import type { startFreshPressNotice } from "./slack-stopped-work.ts";
 import { slackTaskProposalMessage } from "./slack-task-proposal.ts";
 import { openSlackEventsGate } from "./testing/slack-fakes.ts";
 
@@ -88,7 +89,7 @@ let calls: Call[];
 let role: WorkspaceRole;
 let answerError: Error | null;
 let continueError: Error | null;
-let startFreshError: Error | null;
+let sessionNow: Parameters<typeof startFreshPressNotice>[0];
 // What closing a task answers a press of its progress message's buttons.
 let taskClose: "closed" | "not_permitted" | "already_closed" | "refused" =
   "closed";
@@ -131,7 +132,7 @@ beforeEach(() => {
   role = "admin";
   answerError = null;
   continueError = null;
-  startFreshError = null;
+  sessionNow = { admission_state: "active" };
   viewUpdateError = null;
   channelLeft = false;
   outcome = { state: "open", kind: "permission" };
@@ -425,11 +426,7 @@ function deps(): SlackInteractionDeps {
         if (continueError !== null) throw continueError;
         return undefined;
       }) as never,
-      startFreshTurn: (async (...args: unknown[]) => {
-        calls.push({ method: "start_fresh", args });
-        if (startFreshError !== null) throw startFreshError;
-        return undefined;
-      }) as never,
+      getSession: (async () => sessionNow) as never,
     },
     tasks: realTaskClose
       ? createTaskClose({
@@ -539,6 +536,7 @@ function deps(): SlackInteractionDeps {
       },
       readerLocale: async () => presserLocale,
     },
+    agentName: async () => "Payments Agent",
     connectUrl: "https://app.example/settings/linked-accounts",
     logger: {
       warn() {},
@@ -977,9 +975,11 @@ describe("Slack interactions", () => {
     const sent = notice?.args[1] as {
       userId: string;
       text: string;
+      username?: string;
       blocks?: unknown[];
     };
     expect(sent.userId).toBe(STRANGER);
+    expect(sent.username).toBe("Payments Agent");
     expect(sent.text).toContain("https://app.example/settings/linked-accounts");
     // The grey line an outbox notice is, its words the same.
     expect(sent.blocks).toEqual([
@@ -1684,92 +1684,52 @@ describe("the start-fresh button on the notice of a turn of unknown outcome with
       user,
     );
 
-  test("a press decides start_fresh on the turn as the presser and takes the button away", async () => {
-    const outcome = await send(pressStartFresh("1"));
-    expect(outcome).toEqual({
-      kind: "ok",
-      body: { ok: true },
-      result: "started_fresh",
-    });
-    const [started] = called("start_fresh");
-    expect(started?.args.slice(1)).toEqual([SESSION, { turnId: 1 }]);
-    expect(
-      (started?.args[0] as { actor: { userId: string } }).actor.userId,
-    ).toBe(USER);
-    expect(called("continue")).toEqual([]);
-    const [update] = called("update");
-    const drawn = update?.args[1] as {
-      channelId: string;
-      ts: string;
-      blocks: unknown[];
-    };
-    expect({ channelId: drawn.channelId, ts: drawn.ts }).toEqual({
-      channelId: CHANNEL,
-      ts: CARD_TS,
-    });
-    const shown = JSON.stringify(drawn.blocks);
-    expect(shown).not.toContain(SLACK_INTERACTION_ACTIONS.turnStartFresh);
-    expect(shown).toContain("Running the same request again in a new context");
-  });
+  const stopped = {
+    reason: "outcome_unknown",
+    turn_id: "1",
+    outside_unknown: true,
+  } as const;
 
-  test("the redrawn notice keeps the AI line under rollout `on`, and has none without", async () => {
-    await send(pressStartFresh("1"));
-    aiLabel = { requestedBy: "Ada" };
-    await send(pressStartFresh("1"));
-    aiLabel = null;
-    expect(called("aiLabel")[0]?.args).toEqual([
-      { agentId: AGENT, sessionId: SESSION, turnId: 1 },
-    ]);
-    const [off, on] = called("update").map(
-      (call) => call.args[1] as { text: string; blocks: unknown[] },
-    );
-    expect(JSON.stringify(off)).not.toContain("Werft");
-    expect(on?.blocks.at(-1)).toEqual(slackAiLabelBlock("en", "Ada"));
-    expect(on?.text).toEndWith("\n\nAI agent · Werft");
-  });
+  test.each([
+    [
+      { admission_state: "recovery_required", stopped_before_answer: stopped },
+      "startFreshPressed",
+    ],
+    [{ admission_state: "recovery_required" }, "needsPersonRecovery"],
+    [{ admission_state: "active" }, "startFreshGoneOn"],
+    [{ admission_state: "resuming" }, "startFreshGoneOn"],
+    [{ admission_state: "closing" }, "startFreshEnded"],
+    [{ admission_state: "closed" }, "startFreshEnded"],
+    [{ admission_state: "stopped" }, "workStopped"],
+    [
+      { admission_state: "paused", pause_reason: "awaiting_input" },
+      "workPausedAwaitingInput",
+    ],
+  ] as const)(
+    "a press on a session that is %p starts nothing and tells the presser alone %s",
+    async (now, message) => {
+      sessionNow = now;
+      const outcome = await send(pressStartFresh("1"));
+      expect((outcome as { result: string }).result).toBe(`told:${message}`);
+      expect(called("ephemeral")).toHaveLength(1);
+      expect(JSON.stringify(called("ephemeral"))).toContain(
+        JSON.stringify(SLACK_NOTICE_MESSAGES.en[message]).slice(1, -1),
+      );
+      expect([...called("continue"), ...called("update")]).toEqual([]);
+    },
+  );
 
-  test("pressed again, the same turn is asked for again and the store decides it once", async () => {
-    await send(pressStartFresh("1"));
-    await send(pressStartFresh("1"));
-    expect(called("start_fresh").map((call) => call.args.slice(1))).toEqual([
-      [SESSION, { turnId: 1 }],
-      [SESSION, { turnId: 1 }],
-    ]);
-  });
-
-  test("a person who may not send to the session decides nothing and the notice stays", async () => {
+  test("a person who may not send to the session is told nothing of where it stands", async () => {
     const outcome = await send(pressStartFresh("1", "U0STRANGER"));
     expect((outcome as { result: string }).result).toStartWith("refused:");
-    expect(called("start_fresh")).toEqual([]);
-    expect(called("update")).toEqual([]);
+    expect(JSON.stringify(called("ephemeral"))).not.toContain(
+      SLACK_NOTICE_MESSAGES.en.startFreshGoneOn,
+    );
   });
 
   test("a value that names no turn is ignored", async () => {
     const outcome = await send(pressStartFresh("toolu_1"));
     expect((outcome as { result: string }).result).toBe("ignored");
-    expect(called("start_fresh")).toEqual([]);
-  });
-
-  test("a session that moved on another way runs nothing and tells nobody", async () => {
-    startFreshError = new SessionServiceError(
-      "REQUEST_STALE",
-      "Session is active with nothing to recover",
-    );
-    const outcome = await send(pressStartFresh("1"));
-    expect((outcome as { result: string }).result).toBe("stale");
-    expect(called("update")).toEqual([]);
-    expect(called("ephemeral")).toEqual([]);
-  });
-
-  test("a decision that fails leaves the notice as it is and tells the presser", async () => {
-    startFreshError = new SessionServiceError(
-      "RECOVERY_REQUIRED",
-      "The previous execution has not been confirmed gone",
-    );
-    const outcome = await send(pressStartFresh("1"));
-    expect((outcome as { result: string }).result).toBe("failed");
-    expect(called("update")).toEqual([]);
-    expect(called("ephemeral")).toHaveLength(1);
   });
 });
 
@@ -2698,7 +2658,7 @@ describe("a card's value against the message pressed", () => {
       SLACK_INTERACTION_ACTIONS.turnStartFresh,
       "3",
       "session.submit",
-      "started_fresh",
+      "told:startFreshGoneOn",
     ],
   ] as const;
   const pressValue = (actionId: string, s: string, r: string) =>

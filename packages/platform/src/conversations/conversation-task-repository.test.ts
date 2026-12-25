@@ -35,7 +35,12 @@ describe("a spawn_task's task", () => {
     doneWhen = "it passes",
     goal = "fix the build",
     logged: string[] = [],
-    reads: ChannelReadStanding = { elsewhere: false, open: true, channels: [] },
+    reads: ChannelReadStanding = {
+      elsewhere: false,
+      open: true,
+      channels: [],
+      found: null,
+    },
     outcome: "opened" | "failed" = "opened",
     wokenBy: PendingConversationTask["wokenBy"] = null,
     stopped = false,
@@ -164,6 +169,32 @@ describe("a spawn_task's task", () => {
     expect(opening?.titleFrom).toBe("the build is red");
   });
 
+  test("where a search was part of the reading, it is told when and in which channels, and keeps that; asked in the person's words alone, neither", async () => {
+    const found = {
+      history: [],
+      search: [
+        { id: "C0PRODUCT", name: "product" },
+        { id: "C0NEWS", name: null },
+      ],
+      found_at: "2026-12-03T04:12:33.000Z",
+    };
+    const openedWith = (open: boolean) =>
+      openingOf("the build is red", "it passes", "fix the build", [], {
+        elsewhere: false,
+        open,
+        channels: [],
+        found,
+      });
+    const opening = await openedWith(true);
+    expect(opening?.message).toEndWith(
+      "\nDATA>>>\n\nPart of the reading above was found by Slack search in #product, #C0NEWS at 2026-12-03 04:12 UTC. The original posts may have been changed or deleted since.",
+    );
+    expect(opening?.foundBySearch).toEqual(found);
+    const alone = await openedWith(false);
+    expect(alone?.message).toBe("the build is red");
+    expect(alone).not.toHaveProperty("foundBySearch");
+  });
+
   test("every line of the reading is marked, so none passes for the person's or ends the block", async () => {
     const opening = await openingOf(
       "the build is red",
@@ -197,7 +228,7 @@ describe("a spawn_task's task", () => {
   ] as const)(
     "[보안] one whose turn read %s is asked, and keeps the channels it is told of, as that stands when it opens",
     async (_name, standing, readToo, told) => {
-      const reads = { ...standing, channels: ["C0READ"] };
+      const reads = { ...standing, channels: ["C0READ"], found: null };
       const opening = await openingOf(
         "the build is red",
         "it passes",
@@ -256,7 +287,7 @@ describe("a spawn_task's task", () => {
         "it passes",
         "fix the build",
         [],
-        { elsewhere: true, open: false, channels: ["C0READ"] },
+        { elsewhere: true, open: false, channels: ["C0READ"], found: null },
         "failed",
         FOLLOW_UP,
       ),
@@ -270,7 +301,7 @@ describe("a spawn_task's task", () => {
         "it passes",
         "fix the build",
         [],
-        { elsewhere: true, open: false, channels: ["C0READ"] },
+        { elsewhere: true, open: false, channels: ["C0READ"], found: null },
         "failed",
       ),
     ).toBeUndefined();

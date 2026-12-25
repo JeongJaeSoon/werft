@@ -64,6 +64,11 @@ export const firstHeaderMsOf = (headers: Headers) => {
 export const countOf = (header: string | null) =>
   header !== null && /^\d{1,12}$/.test(header) ? Number(header) : undefined;
 
+// On an MCP authorize in a session of the server's: the mark of the account
+// it was begun on, as an earlier grant's `upstream.account` gave it, or
+// `none`. A proxy from before sends none at all.
+export const EGRESS_MCP_SESSION_ACCOUNT_HEADER = "x-werft-mcp-session-account";
+
 /** Whether the proxy that asks said it keeps to `feature`. */
 export function proxyKeepsTo(request: Request, feature: string): boolean {
   return (request.headers.get(EGRESS_FEATURES_HEADER) ?? "")

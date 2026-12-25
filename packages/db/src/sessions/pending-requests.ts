@@ -76,10 +76,7 @@ import {
 } from "./answer-refusal.ts";
 import { sessionCleanedUp } from "./cleanup-hidden.ts";
 import { contextCoverage, contextGap } from "./context-gap.ts";
-import {
-  type ControlStageMeasure,
-  earliestUnknownTurn,
-} from "./control-locks.ts";
+import { earliestUnknownTurn } from "./control-locks.ts";
 import {
   type ContinuationSources,
   closeParkedGroup,
@@ -92,7 +89,9 @@ import {
   answerable,
   answerableRequest,
   askerIsLive,
+  closedWithWait,
   heldAfterExpiry,
+  ranOutBeside,
 } from "./pending-status.ts";
 import {
   insertAcceptance,
@@ -221,7 +220,6 @@ export async function recordLostInputWait(
   input: {
     sessionId: string;
     closed: ClosedRequest[];
-    measure?: ControlStageMeasure;
     now: Date;
   },
 ) {
@@ -232,7 +230,6 @@ export async function recordLostInputWait(
     stage: "lost",
     requestIds: lost.map((request) => request.requestId),
     turnRowId: turnRowIds.size === 1 ? ([...turnRowIds][0] ?? null) : null,
-    ...(input.measure ? { measure: input.measure } : {}),
     now: input.now,
   });
 }
@@ -853,6 +850,7 @@ export function createPostgresPendingRequests(
         .select({
           kind: pendingRequests.kind,
           answer: pendingRequests.answer,
+          waitEnded: closedWithWait(db),
           open: openNow(db, sessionId, requestId),
         })
         .from(pendingRequests)
@@ -862,7 +860,9 @@ export function createPostgresPendingRequests(
       if (!row) return null;
       const kind = row.kind === "permission" ? "permission" : "question";
       if (row.open) return { state: "open", kind };
-      if (row.answer === null) return { state: "closed", kind };
+      if (row.answer === null || row.waitEnded) {
+        return { state: "closed", kind };
+      }
       if (kind === "question") return { state: "answered", kind };
       const stored = row.answer as { decision?: unknown; remember?: unknown };
       return {
@@ -886,6 +886,7 @@ export function createPostgresPendingRequests(
           createdAt: pendingRequests.createdAt,
           expiresAt: pendingRequests.expiresAt,
           expired: sql<boolean>`${pendingRequests.expiresAt} <= ${DB_NOW}`,
+          waitEnded: closedWithWait(db),
           settledReason: pendingRequests.settledReason,
           admissionState: sessions.admissionState,
           open: openNow(db, sessionId, requestId),
@@ -913,7 +914,7 @@ export function createPostgresPendingRequests(
       } | null;
       const state = row.open
         ? ("open" as const)
-        : answer === null
+        : answer === null || row.waitEnded
           ? ("closed" as const)
           : ("answered" as const);
       const decider = (row.answeredBy as { actor_user_id?: unknown } | null)
@@ -941,11 +942,13 @@ export function createPostgresPendingRequests(
             ? null
             : isRequestStopReason(row.settledReason)
               ? row.settledReason
-              : row.expired
-                ? ("expired" as const)
-                : SESSION_ENDED_STATES.has(row.admissionState)
-                  ? ("session_closed" as const)
-                  : ("stale" as const),
+              : row.waitEnded
+                ? ("wait_ended" as const)
+                : row.expired
+                  ? ("expired" as const)
+                  : SESSION_ENDED_STATES.has(row.admissionState)
+                    ? ("session_closed" as const)
+                    : ("stale" as const),
         createdAt: row.createdAt.toISOString(),
         expiresAt: row.expiresAt.toISOString(),
       };
@@ -1231,6 +1234,16 @@ export function createPostgresPendingRequests(
         // usually ended too, and the answer is late, not misdirected.
         if (lapsed && !held) {
           return { outcome: "expired" };
+        }
+        // One beside it ran out first: its turn ends there, and takes no
+        // more answers from then on.
+        if (pending.parkedAt === null) {
+          const [ranOut] = await ranOutBeside(
+            tx,
+            { turnId: pending.turnId, askedAt: pending.createdAt },
+            at,
+          ).limit(1);
+          if (ranOut) return { outcome: "expired" };
         }
         // The session row is locked, so nothing can move the epoch, the
         // lease or the turn while this reads them. A parked request is

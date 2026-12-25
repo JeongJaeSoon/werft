@@ -8,7 +8,7 @@ import {
   userIdSchema,
 } from "../shared/ids.ts";
 import { waitIdSchema } from "../waits/wait-words.ts";
-import { slackUserKindSchema } from "./authorization.ts";
+import { receiptActorSchema, slackUserKindSchema } from "./authorization.ts";
 
 /**
  * `turns.requester_kind`. Text with no CHECK: a release in the support
@@ -80,6 +80,11 @@ const carried = {
   carried_from: carriedFromSchema.optional(),
   /** The agents the request passed through, first first; copied on a carry. */
   via: z.array(z.unknown()).optional(),
+  /**
+   * Who had a turn that ended unknown run again, null when that was not kept;
+   * copied on a carry.
+   */
+  recovered_by: receiptActorSchema.nullable().optional(),
 };
 export const requesterAuthSchema = z.discriminatedUnion("method", [
   z.object({

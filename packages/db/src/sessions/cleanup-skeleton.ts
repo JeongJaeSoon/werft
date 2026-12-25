@@ -4,6 +4,7 @@ import {
   TURN_AGENT_DELETED_REASON,
   TURN_BUDGET_EXCEEDED_REASON,
   TURN_EMERGENCY_STOPPED_REASON,
+  TURN_INPUT_WAIT_EXPIRED_REASON,
   TURN_INPUT_WAIT_PARKED_REASON,
   TURN_RAN_LONG_REASON,
   TURN_REQUESTER_DISABLED_REASON,
@@ -18,11 +19,11 @@ import {
   TURN_WORKSPACE_QUOTA_EXCEEDED_REASON,
 } from "@werft-ai/contracts";
 import { type SQL, sql } from "drizzle-orm";
-import { START_FRESH_RERUN_REASON } from "./recovery-control.ts";
 import {
   INCOMPATIBLE_CHECKPOINT_REASON,
   RUNTIME_RETIRED_REASON,
 } from "./restore-failures.ts";
+import { START_FRESH_REASON } from "./status-sets.ts";
 import {
   OWN_INPUT_STOPPED_REASON,
   WAIT_TURNED_OFF_REASON,
@@ -60,12 +61,13 @@ const TURN_REASON_CODES: readonly string[] = [
   TURN_REQUESTER_DISABLED_REASON,
   TURN_STORAGE_UNAVAILABLE_REASON,
   ...BEFORE_INPUT_TURN_REASONS,
+  TURN_INPUT_WAIT_EXPIRED_REASON,
   TURN_INPUT_WAIT_PARKED_REASON,
   TURN_SLOT_YIELDED_REASON,
   TURN_RAN_LONG_REASON,
   TURN_WORKER_DRAINED_REASON,
   EGRESS_TURN_STOPPED_REASON,
-  START_FRESH_RERUN_REASON,
+  START_FRESH_REASON,
   "closed",
   "terminated",
   "stop_requested",
@@ -188,6 +190,7 @@ export const SESSION_SKELETON = {
   preview: "keep",
   closed_to_guests: "keep",
   told_channel_ids: NULLED,
+  found_by_search: NULLED,
   runtime_spec: NULLED,
   spec_source: NULLED,
   spec_source_digest: NULLED,
@@ -293,6 +296,7 @@ export const TURN_SKELETON = {
   sent_by_person: "keep",
   from_person_message: "keep",
   forward_allowed_at: "keep",
+  sign_in_again: NULLED,
 } as const satisfies Record<string, Left>;
 
 /**

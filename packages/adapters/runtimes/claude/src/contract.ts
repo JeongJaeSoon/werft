@@ -1010,7 +1010,10 @@ function decisionOf(
       return {
         behavior: "deny",
         message: answer.message ?? CANCELLED[answer.reason],
-        ...(answer.reason === "park" ? { interrupt: true } : {}),
+        // The host ends the turn with these two.
+        ...(answer.reason === "park" || answer.reason === "expired"
+          ? { interrupt: true }
+          : {}),
       };
   }
 }

@@ -42,6 +42,7 @@ import {
   inputWaitBefore,
   recordEvent,
   recordStatus,
+  settleStatus,
 } from "./session-events.ts";
 import { recordTaskClosedReason } from "./task-fields.ts";
 
@@ -315,6 +316,7 @@ export function createPostgresSessionStops(
           ownInputOf === null && !closed
             ? await cancelParkedRequests(tx, { sessionId }, now)
             : 0;
+        await settleStatus(tx, { sessionId, now });
         await announceInputWaitEnded(tx, {
           sessionId,
           waitingBefore,

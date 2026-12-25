@@ -183,6 +183,38 @@ describe(`the AI line a row reads on ${ENGINE}`, () => {
     expect(await begun(`reply:${LINK}:1`, 1)).toEqual({ requestedBy: "Ada" });
   });
 
+  test("says what a search found, on the answers alone of a session started with it, whatever the rollout", async () => {
+    const found = {
+      history: [],
+      search: [{ id: "C0PRODUCT", name: "product" }],
+      found_at: "2026-12-03T04:12:00.000Z",
+    };
+    const foundBy = (value: object | null) =>
+      client.query("UPDATE sessions SET found_by_search = $1 WHERE id = $2", [
+        value === null ? null : JSON.stringify(value),
+        SESSION,
+      ]);
+    await foundBy(found);
+    try {
+      for (const value of ["on", "off"] as const) {
+        await rollout(value);
+        for (const key of [`reply:${LINK}:1`, `after_turn:${LINK}:1:9`]) {
+          expect(await begun(key, 1)).toEqual({
+            requestedBy: "Ada",
+            channelsRead: found,
+          });
+        }
+      }
+      expect(await begun(`failure:${LINK}:1`, 1)).toBeUndefined();
+      await rollout("on");
+      expect(await begun(`failure:${LINK}:1`, 1)).toEqual({
+        requestedBy: "Ada",
+      });
+    } finally {
+      await foundBy(null);
+    }
+  });
+
   test("names the sender of the turn the row is about", async () => {
     await rollout("on");
     const named: [string, number | null, string | null][] = [

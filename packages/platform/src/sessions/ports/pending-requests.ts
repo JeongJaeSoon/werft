@@ -209,9 +209,14 @@ export type PendingRequestDisplay = (
   decidedByUserId: string | null;
   /** When it was answered; absent or null, it was not. */
   decidedAt?: string | null;
-  /** Why a request no one answered closed. */
+  /**
+   * Why a request closed with no answer, or with one nothing acted on.
+   * `wait_ended`: another its turn waited on beside it expired, which ended
+   * the turn.
+   */
   closedReason:
     | "expired"
+    | "wait_ended"
     | "session_closed"
     | "stale"
     | RequestStopReason

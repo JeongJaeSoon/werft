@@ -17,13 +17,12 @@ import {
   turnIdSchema,
   userIdSchema,
 } from "../shared/index.ts";
-import { receiptStatusSchema } from "./receipt.ts";
 import {
-  attemptStateSchema,
   messageInputSchema,
   messageTextSchema,
-  turnStatusSchema,
-} from "./session.ts";
+} from "../shared/message-text.ts";
+import { receiptStatusSchema } from "./receipt.ts";
+import { attemptStateSchema, turnStatusSchema } from "./session.ts";
 
 export const sessionMessageSchema = z
   .object({ message: messageTextSchema })
@@ -243,6 +242,19 @@ export const turnSummarySchema = z.object({
       description:
         "Why the turn did not use the workspace's MCP servers: `shared_channel`, its Slack channel is shared with another organization or one is invited to it; `requester`, a Slack guest or a person of another organization took part in the request; `unconfirmed`, Slack could not tell either; `earlier_requester`, such a person took part in another turn of the same work; `agent_turn`, the same, in a turn the agent carried on by itself. Absent when none was held back so, and from a server before the field.",
     }),
+  own_accounts_unused: z
+    .array(
+      z.object({
+        server: z.string(),
+        reason: z.enum(["sign_in_again", "not_connected"]),
+        used: z.enum(["agent", "workspace", "none"]),
+      }),
+    )
+    .optional()
+    .meta({
+      description:
+        "MCP servers the turn called on the `used` account, not the person's own: theirs needs `sign_in_again`, or is `not_connected` and the call could write. With `none` there was no other account and the server had no tools: said of the session's first turn so, until they sign in.",
+    }),
 });
 export const turnDetailSchema = turnSummarySchema.extend({
   result: z.unknown().nullable(),
@@ -260,6 +272,10 @@ export type PostSessionMessageResponse = z.infer<
   typeof postSessionMessageResponseSchema
 >;
 export type TurnSummary = z.infer<typeof turnSummarySchema>;
+/** One server a turn used another account than the person's own on, or none. */
+export type OwnAccountUnused = NonNullable<
+  TurnSummary["own_accounts_unused"]
+>[number];
 export type TurnContext = z.infer<typeof turnContextSchema>;
 export type TurnTiming = z.infer<typeof turnTimingSchema>;
 export type TurnDetail = z.infer<typeof turnDetailSchema>;

@@ -20,8 +20,8 @@ import { personWaitsOnTurn } from "./queue-keys.ts";
 /**
  * Whether the turn (`turns`) takes up an earlier one's message with nobody
  * asking for it in the turn itself: it carries a park on, or is the platform's
- * own retry or the rerun a start_fresh decision made, which the old turn
- * names. It keeps the person flags of the turn it takes up.
+ * own retry or the rerun an earlier release's start_fresh made, which the
+ * old turn names. It keeps the person flags of the turn it takes up.
  */
 export const takesUpEarlierMessage = () => sql<boolean>`(
   ${turns.prependSkipReason} IS NOT DISTINCT FROM 'retry'

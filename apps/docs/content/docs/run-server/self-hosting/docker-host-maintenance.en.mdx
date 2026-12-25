@@ -13,7 +13,7 @@ Migrate single-server Docker workspaces created under an older quota setting to 
 
 ## Before you begin [#준비물]
 
-- **Workspace migration**: No container may hold the target volume (including stopped ones; terminate running sessions first). The session must not be `closed`, must have no pending reclaim claim, and quota preflight (`verifyWorkspaceQuota`) must pass. The digest-pinned helper image must already be pulled on the daemon (default `DEFAULT_MIGRATION_HELPER_IMAGE`; override with `--helper-image` or `EXECUTION_WORKSPACE_MIGRATION_IMAGE`).
+- **Workspace migration**: No container may hold the target volume (including stopped ones; pause running sessions first). The session must not be `closed`, must have no pending reclaim claim, and quota preflight (`verifyWorkspaceQuota`) must pass. The digest-pinned helper image must already be pulled on the daemon (default `DEFAULT_MIGRATION_HELPER_IMAGE`; override with `--helper-image` or `EXECUTION_WORKSPACE_MIGRATION_IMAGE`).
 - **Network pool expansion**: Docker daemon admin access, a maintenance window, a non-overlapping CIDR agreed across all compose projects on the host, and each installation's `EXECUTION_INSTALLATION_ID` and `EXECUTION_SLOT_LIMIT`.
 
 ## Steps [#단계]

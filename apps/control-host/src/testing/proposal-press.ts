@@ -391,8 +391,15 @@ export function wiredProposalPresses(
   const created: { caller: unknown; input: unknown; sessionId: string }[] = [];
   const byKey = new Map<string, string>();
   const ephemerals: { userId: string; text: string }[] = [];
+  /** The name each of `ephemerals` went out under. */
+  const ephemeralNames: (string | null)[] = [];
   /** The posts put up in the channel. */
-  const posts: { channelId: string; threadTs: string; text: string }[] = [];
+  const posts: {
+    channelId: string;
+    threadTs: string;
+    text: string;
+    username?: string;
+  }[] = [];
   let postAnswer = async (): Promise<object> => ({
     ok: true,
     ts: START_POST_TS,
@@ -457,7 +464,7 @@ export function wiredProposalPresses(
     continueTurn: async () => {
       throw new Error("not a turn press");
     },
-    startFreshTurn: async () => {
+    getSession: async () => {
       throw new Error("not a turn press");
     },
   } satisfies Partial<SessionService> as SlackInteractionsStageDeps["sessions"];
@@ -487,11 +494,12 @@ export function wiredProposalPresses(
       }),
       postEphemeral: async (
         _token: string,
-        message: { userId: string; text: string },
+        message: { userId: string; text: string; username?: string },
       ) => {
         if (ephemeralRefusal !== null) throw ephemeralRefusal;
         ephemerals.push({ userId: message.userId, text: message.text });
-        return { ok: true };
+        ephemeralNames.push(message.username ?? null);
+        return { httpStatus: 200, body: { ok: true } };
       },
       postMessage: async (
         _token: string,
@@ -558,7 +566,12 @@ export function wiredProposalPresses(
       return targetReading;
     },
     channelReads: {
-      standing: async () => ({ elsewhere: false, open: true, channels: [] }),
+      standing: async () => ({
+        elsewhere: false,
+        open: true,
+        channels: [],
+        found: null,
+      }),
     },
     logger: new StructuredLogger({ sinks: [sink] }),
     agentSettings: {} as SlackInteractionsStageDeps["agentSettings"],
@@ -700,6 +713,7 @@ export function wiredProposalPresses(
     results,
     created,
     ephemerals,
+    ephemeralNames,
     posts,
     asked,
     unrecorded,

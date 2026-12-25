@@ -26,6 +26,7 @@ import {
   createSessionRestartService,
   createThreadPostTexts,
   createWatchService,
+  type EndingNoticeService,
   type SessionCatalog,
   type StoppedWaitService,
   type ThreadPostTexts,
@@ -70,6 +71,7 @@ export function conversationConsoleRoutes(deps: {
   catalog: Pick<SessionCatalog, "connections">;
   postTexts: ConsolePostTexts;
   stoppedWaits: StoppedWaitService;
+  endingNotices: EndingNoticeService;
 }): (router: ApiRouter) => void {
   const { db, authorization, agents, catalog, stoppedWaits } = deps;
   const { postTexts, auditPostTexts } = deps.postTexts;
@@ -129,7 +131,13 @@ export function conversationConsoleRoutes(deps: {
   return (router) => {
     registerConversationTurnRoutes(router, turnList);
     registerConversationFollowUpRoutes(router, followUps);
-    registerWatchRoutes(router, watches, stoppedWaits, restarts);
+    registerWatchRoutes(
+      router,
+      watches,
+      stoppedWaits,
+      restarts,
+      deps.endingNotices,
+    );
     registerDirectMessageRoutes(router, directMessages);
     registerDirectMessageWriteRoutes(router, directMessageWrites);
   };

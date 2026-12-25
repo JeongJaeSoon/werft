@@ -28,6 +28,9 @@ export const WORKER_CAPABILITIES: WorkerCapabilities = {
   // once an attempt of `runtime_config.workspace_mcp_left_out`
   // (workspace-mcp-left-out.ts).
   workspace_mcp_ordered: true,
+  // worker-host.ts tells the engine once an attempt
+  // (workspace-mcp-left-out.ts).
+  workspace_mcp_sign_in_again: true,
   // The claim schema this image parses takes a repository skill's
   // `<source>:<name>`; extension names only label bundles here.
   qualified_extension_names: true,

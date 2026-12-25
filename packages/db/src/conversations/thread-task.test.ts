@@ -211,6 +211,7 @@ describe("the thread's task a By The Way turn reads", () => {
       status: expect.any(String),
       createdAt: expect.any(Date),
       told: false,
+      ended: false,
       eventsAfter: undefined,
     });
   });

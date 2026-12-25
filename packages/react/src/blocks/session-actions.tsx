@@ -365,7 +365,7 @@ const RECOVERY_TEXT = {
 } as const satisfies Record<RecoveryKey, { label: string; hint: string }>;
 
 /**
- * The decisions a recovery_required session offers whoever may write to it:
+ * The decisions a session waiting on a person offers whoever may write to it:
  * give up the turn whose outcome is unknown and resume, or, where no
  * checkpoint covers the context, go on without it. A restore given up on
  * offers its retry to whoever holds sessions:recover, and going on without
@@ -398,22 +398,30 @@ export function RecoveryDecisions({
   const [decidedOn, setDecidedOn] = useState<number | null>(null);
   const hintIds = useId();
   const titleId = useId();
+  // A server that lists what the session takes is believed; for an older one
+  // it is read off the session's state.
+  const taken = session.available_actions;
   const waiting =
-    session.admission_state === "recovery_required" &&
-    session.revision !== decidedOn;
+    session.revision !== decidedOn &&
+    // Stopped before its first answer, it goes on from its own notice.
+    session.stopped_before_answer == null &&
+    (taken !== undefined || session.admission_state === "recovery_required");
   const restoreGivenUp =
-    session.attention?.code === "RESTORE_FAILED" &&
-    session.attention.retry_at === null;
+    taken?.includes("retry_restore") ??
+    (session.attention?.code === "RESTORE_FAILED" &&
+      session.attention.retry_at === null);
   const freshOffered =
-    (session.attention?.code === "CONTEXT_GAP" && unknownTurnId === null) ||
-    (restoreGivenUp &&
-      (session.start_fresh_available ?? unknownTurnId === null));
+    taken?.includes("start_fresh") ??
+    ((session.attention?.code === "CONTEXT_GAP" && unknownTurnId === null) ||
+      (restoreGivenUp &&
+        (session.start_fresh_available ?? unknownTurnId === null)));
+  const abandonOffered = taken?.includes("abandon") ?? true;
   const choices: readonly {
     readonly key: RecoveryKey;
     readonly choice: RecoveryChoice;
   }[] = waiting
     ? [
-        ...(unknownTurnId === null
+        ...(unknownTurnId === null || !abandonOffered
           ? []
           : [
               {
@@ -477,12 +485,12 @@ export function RecoveryDecisions({
       onSuccess: (response) => {
         setDecidedOn(choice.revision);
         setOutcome(
-          response.refused === undefined
-            ? { kind: "notice", text: t("session.control.sent") }
-            : {
+          "refused" in response && response.refused !== undefined
+            ? {
                 kind: "error",
                 text: heldBack("session.control.sentRefused", response.refused),
-              },
+              }
+            : { kind: "notice", text: t("session.control.sent") },
         );
       },
       onError: (error) => setOutcome({ kind: "error", text: refused(error) }),
@@ -1070,34 +1078,29 @@ export function PendingAnswers({
 /** The commands with a button; stopping the running turn is the composer's. */
 type ControlAction = Exclude<SessionControl["action"], "interrupt">;
 
-/**
- * The commands an admission state takes. Recovery decisions are their own
- * screen; a closed or stopping session takes nothing here.
- */
-export function actionsFor(
-  session: SessionDetailData,
-): readonly ControlAction[] {
+const CONTROL_ACTIONS = ["pause", "resume", "restart", "terminate"] as const;
+
+/** What each admission state takes, for a server that does not say. */
+const ACTIONS_BY_ADMISSION: Partial<
+  Record<SessionDetailData["admission_state"], readonly ControlAction[]>
+> = {
+  active: ["pause", "restart", "terminate"],
+  pausing: ["resume", "terminate"],
+  // A restart leaves it paused: the new context starts with the resume.
+  paused: ["resume", "restart", "terminate"],
+  resuming: ["terminate"],
+  recovery_required: ["terminate"],
+  closing: ["terminate"],
+  stopped: ["resume", "restart"],
+};
+
+/** The commands the session takes now; recovery has its own screen. */
+function actionsFor(session: SessionDetailData): readonly ControlAction[] {
+  const taken = session.available_actions;
+  if (taken) return CONTROL_ACTIONS.filter((action) => taken.includes(action));
   // An admin's stop is not resumed or restarted: only a new session goes on.
   if (session.admin_termination) return [];
-  switch (session.admission_state) {
-    case "active":
-      return ["pause", "restart", "terminate"];
-    case "pausing":
-      return ["resume", "terminate"];
-    // A restart leaves the admission as it is: the new context starts with
-    // the resume.
-    case "paused":
-      return ["resume", "restart", "terminate"];
-    case "resuming":
-    case "recovery_required":
-    case "closing":
-      return ["terminate"];
-    case "stopped":
-      return ["resume", "restart"];
-    case "stopping":
-    case "closed":
-      return [];
-  }
+  return ACTIONS_BY_ADMISSION[session.admission_state] ?? [];
 }
 
 function commandFor(
@@ -1107,32 +1110,26 @@ function commandFor(
   decidedOn: SessionDetailData["admission_state"] = session.admission_state,
 ): SessionControl {
   const expected_revision = session.revision;
-  switch (action) {
-    case "pause":
-      return { action, body: { expected_revision } };
-    case "terminate":
-      return {
-        action,
-        // What the dialog said rests on it: from recovery_required the
-        // terminate closes for good.
-        body: { expected_revision, expected_admission_state: decidedOn },
-      };
-    case "resume":
-      return { action, body: { expected_revision } };
-    case "restart":
-      return { action };
-  }
+  if (action === "restart") return { action };
+  if (action !== "terminate") return { action, body: { expected_revision } };
+  return {
+    action,
+    body: { expected_revision, expected_admission_state: decidedOn },
+  };
 }
 
 export interface SessionControlsProps extends SessionActionProps {
   readonly session: SessionDetailData;
   /** The session was started over: the chat has a line of it now. */
   readonly onRestarted?: () => void;
+  /** Drawn before the commands, on their line. */
+  readonly lead?: ReactNode;
 }
 
 /** The session's commands at its details tab's foot, each with its label. */
 export function SessionControls({
   session,
+  lead,
   unavailable,
   refusal,
   onRestarted,
@@ -1142,10 +1139,10 @@ export function SessionControls({
   const refused = useRefusal(refusal);
   const heldBack = useHeldBack();
   const [outcome, setOutcome] = useState<Outcome | null>(null);
-  // What the terminate dialog was opened on: its copy and the command both
-  // rest on it, so a session that moves while it is open is refused, not
-  // closed on a promise the dialog no longer shows. Not a remount per
-  // session: a command still in flight keeps its button held and its answer.
+  // What the terminate dialog was opened on: a session that moves while it is
+  // open is refused, not closed on a state its reader did not see. Not a
+  // remount per session: a command still in flight keeps its button held and
+  // its answer.
   const [confirmingFor, setConfirmingFor] = useState<{
     id: string;
     on: typeof session.admission_state;
@@ -1292,6 +1289,7 @@ export function SessionControls({
     <>
       <div className="flex min-w-0 flex-col items-start gap-1">
         <div className="flex flex-wrap items-center gap-2 self-stretch">
+          {lead}
           {actions.length === 0 ? null : group}
         </div>
         {/* No say in the width: a long outcome would widen the panel's
@@ -1308,12 +1306,7 @@ export function SessionControls({
           if (!control.isPending && !open) setConfirmingFor(null);
         }}
         title={t("session.control.terminate.title")}
-        consequence={t(
-          // Waiting on recovery, a terminate closes the session for good.
-          confirmingOn === "recovery_required"
-            ? "session.control.terminate.consequence.recovery"
-            : "session.control.terminate.consequence",
-        )}
+        consequence={t("session.control.terminate.consequence")}
         confirmLabel={t("session.control.terminate.confirm")}
         cancelLabel={t("session.control.cancel")}
         tone="danger"
@@ -1332,8 +1325,11 @@ export function SessionComposer({
   draft,
   onDraftChange,
   waitsAfterDrain = false,
+  startsOver = false,
 }: SessionActionProps & {
   readonly session: SessionDetailData;
+  /** Drawn to send again the request a stopped session never answered. */
+  readonly startsOver?: boolean;
   readonly draft?: string;
   readonly onDraftChange?: Dispatch<SetStateAction<string>>;
   /** Server shutdowns cut its last turn and nothing carried it on. */
@@ -1341,25 +1337,41 @@ export function SessionComposer({
 }) {
   const { t } = useBlockText();
   const send = useSendMessage(session.id);
-  const waiting = useSlowPending(send.isPending);
+  const decide = useRecoveryDecision(session.id);
+  const sending = decide.isPending || send.isPending;
+  const failure = decide.error ?? send.error;
+  const waiting = useSlowPending(sending);
   const refused = useRefusal(refusal);
   const [notice, setNotice] = useState<Outcome | null>(null);
   // A session parked for a person's answer still takes messages: they run
   // once the answer carries its work on.
   const parked = session.pause_reason === "awaiting_input";
-  const inactive = session.admission_state !== "active" && !parked;
+  const inactive =
+    !startsOver &&
+    !(
+      session.available_actions?.includes("message") ??
+      (session.admission_state === "active" || parked)
+    );
   const reason =
     unavailable?.send ??
     (session.admin_termination
       ? t("session.composer.adminStopped")
       : inactive
         ? t(
-            ENDED_ADMISSION_STATES.includes(session.admission_state)
-              ? "session.composer.inactive"
-              : "session.composer.held",
+            session.admission_state === "closed"
+              ? "session.composer.closed"
+              : ENDED_ADMISSION_STATES.includes(session.admission_state)
+                ? "session.composer.inactive"
+                : "session.composer.held",
           )
         : undefined);
   const rootRef = useRef<HTMLDivElement>(null);
+  // The button that asked for this composer is gone: the keyboard goes to
+  // the request it filled in.
+  const asked = useRef(startsOver);
+  useEffect(() => {
+    if (asked.current) rootRef.current?.querySelector("textarea")?.focus();
+  }, []);
   const noticeRef = useRef<HTMLOutputElement>(null);
   const control = useSessionControl(session.id);
   const turnId = session.current_turn_id;
@@ -1443,19 +1455,25 @@ export function SessionComposer({
         onValueChange={onDraftChange}
         disabled={reason !== undefined}
         disabledReason={reason}
-        pending={send.isPending}
+        pending={sending}
         error={
-          send.error && notice?.kind !== "error"
-            ? refused(send.error)
-            : undefined
+          failure && notice?.kind !== "error" ? refused(failure) : undefined
         }
         onSend={(message) => {
           setNotice(null);
-          return keepFocus(
-            send.mutateAsync({ message }).then(() => {
-              setNotice({ kind: "sent", text: t("session.composer.sent") });
-            }),
-          );
+          const deliver = async () => {
+            // Only a session waiting on recovery opens the new context with
+            // the message itself.
+            if (startsOver && session.admission_state === "stopped") {
+              await decide.mutateAsync({
+                decision: "start_fresh",
+                revision: session.revision,
+              });
+            }
+            await send.mutateAsync({ message });
+            setNotice({ kind: "sent", text: t("session.composer.sent") });
+          };
+          return keepFocus(deliver());
         }}
       />
       {/* Empty, the line would leave a gap under the send button, the

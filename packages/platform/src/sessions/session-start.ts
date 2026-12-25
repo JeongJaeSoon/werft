@@ -1,4 +1,5 @@
 import {
+  type AnswerChannelsRead,
   type ConversationId,
   type CreateSessionRequest,
   type CreateSessionResponse,
@@ -161,6 +162,8 @@ export function sessionStart(
         parentConversationId?: ConversationId;
         /** As `AcceptSessionInput.closedToGuests`. */
         closedToGuests?: ToldChannels;
+        /** As `AcceptSessionInput.foundBySearch`. */
+        foundBySearch?: AnswerChannelsRead;
         origin?: SessionInputOrigin;
         /** As `AcceptSessionInput.readBefore`. */
         readBefore?: unknown;
@@ -410,6 +413,7 @@ export function sessionStart(
           ? {}
           : { parentConversationId: input.parentConversationId }),
         ...(input.closedToGuests && { closedToGuests: input.closedToGuests }),
+        ...(input.foundBySearch && { foundBySearch: input.foundBySearch }),
         ...(input.origin === undefined ? {} : { origin: input.origin }),
         ...(input.readBefore === undefined
           ? {}

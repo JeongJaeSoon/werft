@@ -29,8 +29,13 @@ import {
   createSessionUnitOfWorkWithoutSurface,
 } from "../index.ts";
 import type { Database } from "../queries.ts";
+import {
+  modelRemovedCause,
+  quarantineLaunch,
+} from "../scheduler/launch-quarantine.ts";
 import * as schema from "../schema.ts";
 import { joinFixtureTeam } from "../testing/fixture-team.ts";
+import { launchSession } from "../testing/launches.ts";
 import { acting, idOf, person } from "../testing/people.ts";
 import { queuedSession, sendInput } from "../testing/sessions.ts";
 import {
@@ -38,6 +43,10 @@ import {
   makeFixtureRelease,
   TEST_MODEL,
 } from "../testing/spec-pins.ts";
+import {
+  type DepartedTurnsSurface,
+  stopRequesterTurns,
+} from "./departed-turns.ts";
 import { OWN_INPUT_STOPPED_REASON, stopKeyedAfter } from "./stop-control.ts";
 
 // The policy decides before these writes open. Each test takes something back
@@ -683,6 +692,80 @@ describe("a stop by who may interrupt a session but not control it", () => {
     });
     expect(await stopBy(admin)).toMatchObject({ waits: 3 });
     expect(await stands()).toEqual({ requests: [], wait: "ended" });
+  });
+
+  describe("in a session that failed for want of its model", () => {
+    const stands = async () => ({
+      status: (
+        await db
+          .select({ status: sessions.status })
+          .from(sessions)
+          .where(eq(sessions.id, sessionId))
+      )[0]?.status,
+      workerWanted:
+        (
+          await db
+            .select()
+            .from(schema.unassignedSessions)
+            .where(eq(schema.unassignedSessions.sessionId, sessionId))
+        ).length > 0,
+      waiting: (await lined()).filter(({ status }) => status === "queued")
+        .length,
+    });
+    const failed = (waiting: number) => ({
+      status: "failed" as const,
+      workerWanted: false,
+      waiting,
+    });
+
+    beforeEach(async () => {
+      await sendInput(db, user, sessionId, "mine");
+      const launch = await launchSession(db, { sessionId });
+      await db.transaction((tx) =>
+        quarantineLaunch(tx, launch, sessionId, modelRemovedCause("left")),
+      );
+      expect(await stands()).toEqual(failed(2));
+    });
+
+    test("it stays failed while others' messages wait, however often they stop their own", async () => {
+      expect(await stopBy(user, "stop:1")).toMatchObject({ cancelled: 1 });
+      expect(await stands()).toEqual(failed(1));
+      expect(await stopBy(user, "stop:2")).toMatchObject({ cancelled: 0 });
+      expect(await stands()).toEqual(failed(1));
+    });
+
+    const leaves = (who: Caller) =>
+      db.transaction((tx) =>
+        stopRequesterTurns(
+          tx,
+          { userId: idOf(who), workspaceId, principal: {}, actor: null },
+          {
+            queuedInputCancelled: async () => {},
+            stoppedOutside: async () => {},
+          } as unknown as DepartedTurnsSurface,
+        ),
+      );
+
+    test("it stays failed when a person whose message waits is no longer a member, and is idle once nothing waits", async () => {
+      await leaves(user);
+      expect(await stands()).toEqual(failed(1));
+      await leaves(starter);
+      expect(await stands()).toEqual({
+        status: "idle",
+        workerWanted: false,
+        waiting: 0,
+      });
+    });
+
+    test("a new message queues it with all that waited, and asks for a worker", async () => {
+      await stopBy(user);
+      await sendInput(db, user, sessionId, "again");
+      expect(await stands()).toEqual({
+        status: "queued",
+        workerWanted: true,
+        waiting: 2,
+      });
+    });
   });
 
   test("whoever controls the session still stops all of it, and closes a task not started", async () => {

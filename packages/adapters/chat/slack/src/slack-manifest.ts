@@ -1,5 +1,6 @@
 import {
   DEFAULT_USER_LOCALE,
+  SLACK_SYSTEM_BOT_SCOPES,
   type SlackAppGrant,
   type SlackAppPermissions,
   slackAppCan,
@@ -9,6 +10,7 @@ import {
 } from "@werft-ai/contracts";
 import { z } from "zod";
 import { slackAskMenuItems } from "./slack-ask-menu.ts";
+import { slackNameWithin } from "./slack-sender-name.ts";
 
 // Slack's limits on what a manifest may say about an app.
 const APP_NAME_MAX = 35;
@@ -239,26 +241,49 @@ export const SLACK_LINK_USER_SCOPES = ["openid", "profile"] as const;
 
 /** The link app's words in Slack, kept together for copy review. */
 export const LINK_APP_COPY = {
-  nameSuffix: " 계정 연결",
-  description: "Werft 콘솔에서 Slack 계정을 연결합니다.",
+  namePrefix: "Werft · ",
+  description: "Werft의 보안 알림을 보내고 Slack 계정을 연결합니다.",
 } as const;
 
 /**
- * The workspace's account-linking app: Sign in with Slack only, so no bot,
- * no bot scopes and no events. The workspace's name is cut, not the
- * suffix, to fit Slack's limit.
+ * The workspace's own app: people link their accounts through it, and once an
+ * admin installs it, it sends them notices. It writes and reads nothing, so
+ * it has no events and its message box in Slack is closed. The workspace's
+ * name is cut to fit Slack's limit; the bot's name, which takes no other
+ * letters, has the workspace's address instead.
  */
 export function buildLinkAppManifest(input: {
   workspaceName: string;
+  workspaceSlug: string;
   redirectUrl: string;
 }) {
-  const suffix = LINK_APP_COPY.nameSuffix;
-  const name = `${clip(input.workspaceName.trim(), APP_NAME_MAX - [...suffix].length).trim()}${suffix}`;
+  const prefix = LINK_APP_COPY.namePrefix;
   return {
-    display_information: { name, description: LINK_APP_COPY.description },
+    display_information: {
+      name: `${prefix}${slackNameWithin(input.workspaceName, APP_NAME_MAX - [...prefix].length)}`,
+      description: LINK_APP_COPY.description,
+    },
+    features: {
+      app_home: {
+        home_tab_enabled: false,
+        // The tab shows the notices; read-only closes its message box.
+        messages_tab_enabled: true,
+        messages_tab_read_only_enabled: true,
+      },
+      bot_user: {
+        display_name: clip(`Werft (${input.workspaceSlug})`, BOT_NAME_MAX),
+        always_online: false,
+      },
+    },
     oauth_config: {
-      redirect_urls: [input.redirectUrl],
-      scopes: { user: [...SLACK_LINK_USER_SCOPES] },
+      redirect_urls: [
+        input.redirectUrl,
+        slackSystemInstallRedirectUrl(input.redirectUrl),
+      ],
+      scopes: {
+        user: [...SLACK_LINK_USER_SCOPES],
+        bot: [...SLACK_SYSTEM_BOT_SCOPES],
+      },
     },
     settings: {
       org_deploy_enabled: false,
@@ -271,4 +296,30 @@ export function buildLinkAppManifest(input: {
 /** The console page Sign in with Slack returns to. */
 export function slackLinkRedirectUrl(consoleOrigin: string): string {
   return new URL("/settings/linked-accounts/slack", consoleOrigin).toString();
+}
+
+/**
+ * The console page Slack returns to once an admin approved installing the
+ * workspace's own app, on the origin its accounts link at.
+ */
+export function slackSystemInstallRedirectUrl(linkRedirectUrl: string): string {
+  return new URL(
+    "/settings/workspace/integrations/slack/callback",
+    linkRedirectUrl,
+  ).toString();
+}
+
+/** Where a workspace admin approves installing the workspace's own app. */
+export function slackSystemAuthorizeUrl(input: {
+  clientId: string;
+  redirectUrl: string;
+  state: string;
+}): string {
+  const params = new URLSearchParams({
+    client_id: input.clientId,
+    scope: SLACK_SYSTEM_BOT_SCOPES.join(","),
+    redirect_uri: input.redirectUrl,
+    state: input.state,
+  });
+  return `${SLACK_AUTHORIZE_URL}?${params.toString()}`;
 }

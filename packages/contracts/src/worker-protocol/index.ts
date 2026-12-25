@@ -5,7 +5,7 @@ import {
   mcpServerIdSchema,
   RESPONSE_LANGUAGE_VALUES,
 } from "../agents/agents.ts";
-import { workspaceMcpLeftOutSchema } from "../agents/session-extensions.ts";
+import { absentWorkspaceMcpShape } from "../agents/session-extensions.ts";
 import { surfaceKindSchema } from "../agents/surfaces.ts";
 import {
   postSessionAnswerRequestSchema,
@@ -463,9 +463,8 @@ export const runtimeConfigSchema = z
         { message: "must not repeat a server" },
       )
       .optional(),
-    // Servers the snapshot left out, whole. Only sent to a worker that
-    // announced `workspace_mcp_ordered`; not part of any fingerprint.
-    workspace_mcp_left_out: workspaceMcpLeftOutSchema.min(1).optional(),
+    // The servers the session goes without; not part of any fingerprint.
+    ...absentWorkspaceMcpShape,
     // Here and not at the claim's top level, where an older worker would
     // drop it and run without it: such a worker refuses the claim instead.
     // Absent for a session created without it (revision 0), so its claims

@@ -235,6 +235,41 @@ async function recordLapsed(
   });
 }
 
+/** The surface's line that a turn ended on a request that expired, once per turn. */
+export type ExpiredWaitLine = {
+  tellWaitEnded(
+    tx: Database,
+    turn: { sessionId: string; turnRowId: number },
+  ): Promise<unknown>;
+};
+
+/** A turn its worker ended on a request that expired live: recorded and told. */
+export async function endExpiredWait(
+  tx: Database,
+  surface: ExpiredWaitLine,
+  turn: { sessionId: string; turnRowId: number },
+  now: Date,
+) {
+  const expired = await tx
+    .select({ id: pendingRequests.requestId })
+    .from(pendingRequests)
+    .where(
+      and(
+        eq(pendingRequests.sessionId, turn.sessionId),
+        eq(pendingRequests.turnId, turn.turnRowId),
+        isNull(pendingRequests.answeredAt),
+        sql`${pendingRequests.expiresAt} <= statement_timestamp()`,
+      ),
+    );
+  await recordInputWaitStage(tx, {
+    ...turn,
+    stage: "ended",
+    requestIds: expired.map(({ id }) => id),
+    now,
+  });
+  await surface.tellWaitEnded(tx, turn);
+}
+
 /** Lapsed requests of a turn carried on: settled and recorded as declined. */
 async function expireLapsedParked(
   tx: Database,
