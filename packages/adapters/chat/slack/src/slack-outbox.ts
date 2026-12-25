@@ -593,7 +593,7 @@ export async function drainSlackOutbox(deps: {
     input: RowDeliveryInput,
   ): Promise<DeliveryOutcome | null> => {
     const { row } = input;
-    if (row.sessionId === null || row.sessionLinkId === null) return null;
+    if (row.sessionId === null) return null;
     const judged = await deps.codeChannels?.ofRow(row.id);
     if (!judged || judged.may === "yes") return null;
     const held: DeliveryOutcome =

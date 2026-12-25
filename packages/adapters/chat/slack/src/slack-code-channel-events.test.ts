@@ -183,9 +183,9 @@ describe("the thread work left", () => {
     may = "no";
     const other = inThread({ thread_ts: "901.1" });
     const top = inThread({ thread_ts: undefined });
-    await handle(claimOf(other));
-    await handle(claimOf(top));
-    expect(passed).toEqual([other, top]);
+    const unsaid = { type: "reaction_added", user: "U0ADA" };
+    for (const event of [other, top, unsaid]) await handle(claimOf(event));
+    expect(passed).toEqual([other, top, unsaid]);
   });
 });
 
@@ -331,8 +331,10 @@ describe("ahead of the other handlers", () => {
   test("once the work is over, a writer is told so and nothing is started", async () => {
     at = { openedAt: OPENED_AT, open: false };
     await handle(claimOf(said({ text: "<@U0BOT> one more" })));
-    await handle(claimOf(said({ bot_id: "B1" })));
+    await handle(claimOf(said({ user: "U0OTHERBOT", bot_id: "B1" })));
+    await handle(claimOf(said({ user: "U0BOT" })));
     expect(passed).toEqual([]);
+    expect(told).toHaveLength(1);
     expect(told).toMatchObject([
       { slackUserId: "U0ADA", notice: { message: "codeChannelOver" } },
     ]);
