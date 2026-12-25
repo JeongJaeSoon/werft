@@ -978,9 +978,11 @@ export function createPostgresSlackOutboxStore(
           WITH o AS (SELECT ${agentId}::uuid AS agent_id,
             ${sessionId}::uuid AS session_id, ${turnId}::int AS sources_turn,
             'message' AS kind, 'failure:' AS dedupe_key,
-            (SELECT l.thread_id FROM session_links l
-             WHERE l.session_id = ${sessionId}::uuid AND l.role = 'primary'
-             ORDER BY l.created_at DESC LIMIT 1) AS thread_ts)
+            l.channel_id, l.thread_id AS thread_ts
+          FROM (SELECT) one LEFT JOIN LATERAL (
+            SELECT channel_id, thread_id FROM session_links
+            WHERE session_id = ${sessionId}::uuid AND role = 'primary'
+            ORDER BY created_at DESC LIMIT 1) l ON true)
           SELECT ${aiLabelOf("o")} AS ai_label FROM o`),
       );
       return row?.ai_label ?? null;
