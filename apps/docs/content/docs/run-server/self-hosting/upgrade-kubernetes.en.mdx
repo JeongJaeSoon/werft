@@ -231,7 +231,7 @@ From the release after `v0.6.19`, the server no longer refuses the default branc
 - **Waiting push requests and scheduled PRs end without being pushed.** Finish the waiting push requests before you upgrade and nothing has to be pushed again. For one already on its way, the server reads GitHub to see whether it arrived.
 - Upgrade the egress proxy first and the api next, as in the [steps](#단계) above. Until the api is on the new version, `git push` behaves as in the earlier release. Reload open console tabs once every `api` Pod has changed. Even while old and new `api` Pods run side by side, the same push request is not pushed twice.
 - **The `api` Pod gets an `emptyDir` volume, `push-scratch`.** It holds the pushes the Pod has received, up to `8` GiB per Pod (the volume's `sizeLimit` is `16Gi`). Check that the disk of the node the `api` Pod runs on has that much room.
-- The migration of this change is `0735_session_pushes`, and it only adds or widens checks.
+- The migration of this change is `20261225140540_session_pushes`, and it only adds or widens checks.
 - You can roll back to `v0.6.19`. What changes when you do is the same as in the [single-server upgrade](/run-server/self-hosting/upgrade-compose#올리는-순서와-되돌리기).
 
 ### Release that opens `git push` inside sessions [#세션-안의-git-push가-열리는-릴리스]

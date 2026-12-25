@@ -3921,13 +3921,7 @@
       "when": 1798191538242,
       "tag": "0734_session_found_by_search",
       "breakpoints": true
-    },
-    {
-      "idx": 735,
-      "version": "7",
-      "when": 1798206568823,
-      "tag": "0735_session_pushes",
-      "breakpoints": true
     }
-  ]
+  ],
+  "closed": "Nothing is added here. A new migration is a file named by its time: bun run --cwd packages/db db:generate"
 }

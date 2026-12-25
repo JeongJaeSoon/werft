@@ -1,6 +1,7 @@
 {
   "release": "v0.6.15",
   "through": "0624_launch_plans",
+  "stamped": [],
   "tables": {
     "agent_releases": [
       {

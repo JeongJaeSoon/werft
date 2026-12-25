@@ -169,7 +169,7 @@ An agent now pushes with `git push` inside the session and opens the PR with a b
 
 Follow the [order](#2-control-host--egress-proxy--worker-순서) above: the api before the egress proxy and the worker. Until the api runs the new version, an egress proxy and a worker behave as in the earlier release. Reload open console tabs once every api runs the new version. A tab that was not reloaded cannot read a session's list of pushes. Even while an old and a new api run side by side, the same push request is not pushed twice.
 
-The migration of this change is `0735_session_pushes`. It creates the table of push records, adds one column each to `agent_pushed_branches` and `agent_waits`, and widens the checks on `agent_waits`. Nothing is deleted, and the earlier release's push request tables stay.
+The migration of this change is `20261225140540_session_pushes`. It creates the table of push records, adds one column each to `agent_pushed_branches` and `agent_waits`, and widens the checks on `agent_waits`. Nothing is deleted, and the earlier release's push request tables stay.
 
 You can roll back to `v0.6.19`, and there is nothing to delete when you do. The following changes.
 

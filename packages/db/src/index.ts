@@ -268,6 +268,10 @@ export * from "./memory/deletion-replay.ts";
 export * from "./memory/memory-store.ts";
 export * from "./memory/refusal-list.ts";
 export * from "./migration-head.ts";
+export {
+  type AppliedMigration,
+  appliedMigrationsProblem,
+} from "./migration-journal.ts";
 export * from "./queries.ts";
 export {
   createPostgresLookAroundStops,
