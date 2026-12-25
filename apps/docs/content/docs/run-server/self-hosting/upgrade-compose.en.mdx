@@ -141,9 +141,9 @@ For releases up through `v0.6.13`, follow the corresponding version sections in 
 <a id="대화를-숨기고-삭제하는-릴리스" />
 #### The release that hides and deletes conversations
 
-From this release, an admin hides a conversation in the console and the primary owner deletes a hidden one ([what hiding and deleting do](/run-server/self-hosting/reference/storage#숨기면)). Earlier releases do not know that a conversation is hidden. **Do not roll back while any conversation is hidden.**
+From this release, an admin hides a conversation in the console and the primary owner deletes a hidden one ([what hiding and deleting do](/run-server/self-hosting/reference/storage#숨기면)). Earlier releases do not know that a conversation is hidden. **Do not roll back while any conversation is hidden or being deleted.**
 
-The primary owner sees whether there are hidden conversations and scheduled deletions in the console, under **Sessions > Hidden conversations**. Another admin's list leaves out some of the conversations that admin cannot see.
+The primary owner sees whether there are hidden conversations and scheduled deletions in the console, under **Sessions > Hidden conversations**. A conversation being deleted shows as **Deleting**. Another admin's list leaves out some of the conversations that admin cannot see.
 
 If you have to roll back anyway, know this first.
 

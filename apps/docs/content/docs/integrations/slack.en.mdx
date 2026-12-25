@@ -101,9 +101,10 @@ This app does not read the channel list, channel messages, DMs, email addresses 
 | A conversation asked to be hidden was hidden | The person who asked | The screen at the conversation's address |
 | A conversation asked to be hidden stays visible | The person who asked | The conversation is still there |
 | Someone asked to hide a conversation | Every admin but the one who asked | **Sessions > Hidden conversations** |
+| A scheduled conversation deletion was called off by the server | The primary owner | The banner at the top of the console (14 days), **Sessions > Hidden conversations** |
 
 - These are security notices, so members cannot turn them off. Revoking your own key sends none.
-- A notice of a hidden conversation has the agent's name, whether it was a thread or a DM, and the first 8 characters of the session ID. It never has the conversation's title or text, or the channel's name. The notice an admin gets of a request has only who asked and the reason they chose. Bringing a conversation back or deleting it sends none.
+- A notice of a hidden conversation has the agent's name, whether it was a thread or a DM, and the first 8 characters of the session ID. It never has the conversation's title or text, or the channel's name. The notice an admin gets of a request has only who asked and the reason they chose. The notice of deletions called off has only how many. Bringing a conversation back or deleting it sends none.
 - They go only to active members who linked their Slack account. Werft never guesses a person from a matching email. Others see them in the console only, and linking later does not bring past notices by DM.
 - A notice of a key or a sign-in method names the key or the sign-in service at most. It never contains the key's value or the reason it was revoked.
 - A notice Slack may or may not have received is not sent again, so nobody gets it twice. The same facts stay in the console.

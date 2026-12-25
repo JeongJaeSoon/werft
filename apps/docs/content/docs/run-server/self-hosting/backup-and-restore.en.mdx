@@ -65,7 +65,7 @@ Deleting any of the following leaves a record under `deletions/` in the checkpoi
 - Agent memory (an agent deletes a file, or a person [erases an earlier revision's text](/agents/memory#옛-판-내용-지우기))
 - Content of sessions that [unused session cleanup](/run-server/self-hosting/reference/storage#안-쓰는-세션-정리) purged. After a restore it is hidden at once, and the next purge job removes it
 - Messages deleted in Slack, if Werft held anything of them
-- [Conversations deleted in the console](/run-server/self-hosting/reference/storage#대화-숨기기와-삭제). Hiding one and restoring one leave a record too, and a restored database hides or restores it again. This record also holds the reason chosen
+- [Conversations deleted in the console](/run-server/self-hosting/reference/storage#대화-숨기기와-삭제). Hiding one, restoring one and cancelling a scheduled deletion leave a record too, and each is carried out again in a restored database. This record also holds the reason chosen
 - [Conversation records an admin deleted earlier](/run-server/self-hosting/reference/storage#대화-기록의-관리자-삭제). The channel summary goes whole, including lines added after the deletion. A conversation deleted again does not say who deleted it
 - [The removal of a Slack app](/integrations/slack-data) and the content cleaned up for it. The app is disconnected again, and content not yet cleaned up goes on the day it was due. If that day has passed, it goes 7 business days after the restore. A backup taken while the app was removed already holds the cleanup day, so if that day has passed, the content goes at the first cleanup after the restore
 
@@ -82,7 +82,9 @@ Until the API has finished deleting again, `slack`, `scheduler`, and `reconciler
 
 If the record of a conversation record deletion or of a Slack app's cleanup names another workspace than the one its target is in, the API does not apply it and logs an error at every start. Records of agent memory and of Slack messages are looked up only inside the workspace they name, so a mismatch deletes nothing and logs nothing. If you see the error, check that you have not attached another installation's database or bucket.
 
-The API starts even when a record cannot be read or applied, and at every start logs the record's name in a warning (not readable) or an error (not applied). The other records are applied. If the log says `names a conversation in whose place another one is deleted`, another conversation of the same Slack thread is already deleted, so that record was not applied. The thread stays closed, but sessions that only this record names may be shown again: check the console and hide them if you need to.
+The API starts even when a record cannot be read or applied, and at every start logs the record's name in a warning (not readable) or an error (not applied). The other records are applied. If the log says `names a conversation in whose place another one is deleted`, another conversation of the same Slack thread is already deleted, so that record was not applied. The thread stays closed, but sessions that only this record names may be shown again: check the console and hide them if you need to. If the log says `names a conversation that was hidden again after it`, the same conversation was hidden again after that record, and it is left as it was hidden last. Check here too whether sessions that only this record names are shown.
+
+**A restore can call scheduled conversation deletions off.** The conversations are not deleted and stay hidden, and the primary owner is told. Schedule them again if you still need to. In an installation with the object store off, a restart of the database server does this too. **If you put both the database and the object store back to an earlier state**, the primary owner first checks the scheduled deletions under **Sessions > Hidden conversations** in the console and cancels those that should not happen.
 
 Before you restore, check the following.
 
