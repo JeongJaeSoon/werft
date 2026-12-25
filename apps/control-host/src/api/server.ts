@@ -736,9 +736,7 @@ const {
 const sessionPlace = wireSlackSessionPlace({
   ...slackReads,
   bindings: surfaceBindingStore,
-  db,
   members: slackChannelMembers,
-  logger,
 });
 const githubSettingsStore = createPostgresGitHubSettingsStore(db);
 const extensionDeps = extensionDepsFor(db);
