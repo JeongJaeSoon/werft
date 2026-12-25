@@ -113,7 +113,9 @@ export {
   tallyStaleTurn,
 } from "./judgment-buffer.ts";
 export {
+  deleteProposalRows,
   liveHome,
+  lookAroundProposalsIn,
   lookAroundSources,
   lookedAtChannels,
   offered,
@@ -121,6 +123,7 @@ export {
   withdrawUnpostedLookArounds,
 } from "./look-around-proposals.ts";
 export { leaveMentionThreadResets } from "./mention-turn-statuses.ts";
+export { postSubjectGone } from "./post-subject.ts";
 export { createPostgresConversationRuntimeTokenStore } from "./runtime-tokens.ts";
 export { adoptSessionParent } from "./session-parents.ts";
 export { emptyInputTextOf } from "./session-purge.ts";

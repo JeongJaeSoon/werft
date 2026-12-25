@@ -72,6 +72,7 @@ import {
   lockedTurnReadDeleted,
   markMirrorUnconfirmed,
   outboxSources,
+  postSubjectGone,
   proposalStateOfTurn,
   servedTitle,
   unmirroredWebInputs,
@@ -833,18 +834,8 @@ export function createPostgresSlackOutboxStore(
         ) {
           return "link_closed";
         }
-        // A turn deleted with its conversation's records has no more to say.
-        // Locked: a delete under way is waited for, a later one sees the row.
-        if (
-          input.conversationTurnId != null &&
-          rowsOf(
-            await tx.execute(sql`
-              SELECT 1 FROM conversation_turns
-              WHERE id = ${input.conversationTurnId}::uuid FOR KEY SHARE`),
-          ).length === 0
-        ) {
-          return "duplicate";
-        }
+        // Deleted with its conversation's records, it has no more to say.
+        if (await postSubjectGone(tx, input)) return "duplicate";
         // A row of no session (an input's mirror) keeps its sources as given.
         const sources =
           input.sources == null

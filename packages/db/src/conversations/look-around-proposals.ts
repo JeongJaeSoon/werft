@@ -31,6 +31,7 @@ import {
   withDirectSources,
 } from "@werft-ai/platform";
 import { and, eq, type SQL, sql } from "drizzle-orm";
+import { madeBy } from "../deletion-records.ts";
 import {
   causeIsLookAround,
   causeOfTurn,
@@ -474,6 +475,39 @@ export async function withdrawUnpostedLookArounds(db: Database): Promise<void> {
         WHERE o.dedupe_key IN ('look_around_proposal:' || p.id::text,
           'look_around_post:' || p.routine_run_id::text))`);
 }
+
+/**
+ * The ids, as a subquery, of the look-around proposals opened by `upTo` that
+ * went up in the channel or are to: a proposal is of its card's channel, else
+ * of its run's post's, else of the one it would go to.
+ */
+export const lookAroundProposalsIn = (
+  place: { agentId: string; teamId: string; channelId: string },
+  upTo: string,
+) => sql`(
+  SELECT p.id FROM task_proposals p
+  JOIN routine_runs rr ON rr.id = p.routine_run_id
+  JOIN routines r ON r.id = rr.routine_id
+  JOIN slack_installations i ON i.id = r.installation_id
+  WHERE p.source_kind = 'look_around' AND p.agent_id = ${place.agentId}::uuid
+    AND i.team_id = ${place.teamId}
+    AND ${place.channelId}::text = coalesce(
+      (SELECT o.channel_id FROM slack_outbox o
+        WHERE o.dedupe_key = 'look_around_proposal:' || p.id::text),
+      (SELECT o.channel_id FROM slack_outbox o
+        WHERE o.dedupe_key = 'look_around_post:' || rr.id::text),
+      CASE WHEN ${watchedOtherChannels} THEN ${homeOf()} END,
+      r.channel_id)
+    ${madeBy("p.opened_at", upTo)})`;
+
+/** Deletes the look-around proposals among `ids`, a subquery, alone. */
+export const deleteProposalRows = async (tx: Database, ids: SQL) =>
+  rowsOf<{ id: string; run_id: string }>(
+    await tx.execute(sql`
+      DELETE FROM task_proposals p
+      WHERE p.source_kind = 'look_around' AND p.id IN ${ids}
+      RETURNING p.id, p.routine_run_id AS run_id`),
+  );
 
 /**
  * Where a look-around proposal `p` stands, as a subquery of one row or none:
