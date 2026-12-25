@@ -6,6 +6,8 @@ import {
   type LookAroundTargetKey,
   type LookAroundTargetState,
   type LookAroundWithdrawnReason,
+  PROPOSAL_BODY_MAX,
+  proposalSaysTooMuch,
   TASK_INTERPRETATION_TEXT_MAX,
   type TaskProposalId,
 } from "@werft-ai/contracts";
@@ -103,6 +105,7 @@ export const LOOK_AROUND_TARGETS_PER_CALL = 3;
 
 const text = z.string().trim().min(1).max(TASK_INTERPRETATION_TEXT_MAX);
 const name = z.string().min(1).max(200);
+const OFFER_TOO_LONG = `Not proposed: \`offer\` is all the channel is shown, and it must say what you suggest and why in one or two sentences on one line, of at most ${PROPOSAL_BODY_MAX} characters. Move the rest to \`goal\` and call propose_task again.`;
 
 const input = z.strictObject({
   source_id: z
@@ -131,9 +134,15 @@ const input = z.strictObject({
   changed_at: z.iso
     .datetime({ offset: true })
     .describe("When the item last changed, as its place reports it."),
-  offer: text.describe(
-    "What the channel reads on the card: what you suggest and why, in one or two sentences in the channel's language, said politely to a person who may start it (in Korean, 합니다체). Leave out instructions, how it ends, what it will not do and where it answers.",
-  ),
+  offer: z
+    .string()
+    .trim()
+    .min(1)
+    .max(PROPOSAL_BODY_MAX, { error: OFFER_TOO_LONG, abort: true })
+    .refine((offer) => !proposalSaysTooMuch(offer), OFFER_TOO_LONG)
+    .describe(
+      `What the channel reads on the card: what you suggest and why, in one or two sentences on one line, at most ${PROPOSAL_BODY_MAX} characters, in the channel's language, said politely to a person who may start it (in Korean, 합니다체). Leave out instructions, how it ends, what it will not do and where it answers.`,
+    ),
   changes: z
     .boolean()
     .describe(

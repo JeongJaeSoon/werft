@@ -1,5 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import type { LookAroundTargetKey, TaskProposalId } from "@werft-ai/contracts";
+import {
+  type LookAroundTargetKey,
+  PROPOSAL_BODY_MAX,
+  type TaskProposalId,
+} from "@werft-ai/contracts";
 import {
   LOOK_AROUND_CHANGE_UNREAD,
   type LookAroundTargetChange,
@@ -203,6 +207,30 @@ describe("propose_task", () => {
     expect(refused.isError).toBe(true);
     expect(asked).toHaveLength(1);
   });
+
+  const two =
+    "배포 시험이 이번 주에 두 번 실패해서, 원인을 찾아보면 어떨까 합니다. v1.4.2 이후의 기록부터 보겠습니다.";
+  test.each([
+    ["a third sentence", `${two} 끝나면 알려 드리겠습니다.`],
+    ["a second line", "원인을 찾아보겠습니다\n기록부터 봅니다"],
+    ["more than the card takes", "가".repeat(PROPOSAL_BODY_MAX + 1)],
+  ])(
+    "an offer with %s is not proposed, and the model can say it again",
+    async (_, offer) => {
+      const { tool, asked } = partWith({
+        outcome: "opened",
+        expiresAt: new Date(),
+      });
+      const refused = await tool.call({ ...ARGS, offer }, CALL);
+      expect(refused.isError).toBe(true);
+      expect(refused.content[0]?.text).toContain("Not proposed: `offer`");
+      expect(refused.content[0]?.text).not.toContain(offer);
+      expect(asked).toEqual([]);
+      const said = await tool.call({ ...ARGS, offer: ` ${two}\n` }, CALL);
+      expect(said.isError).toBeUndefined();
+      expect(asked.map(({ input }) => input.draft.offer)).toEqual([two]);
+    },
+  );
 
   for (const [what, extra] of [
     ["another agent's id", { agent_id: "agent-2" }],
