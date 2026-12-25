@@ -137,6 +137,11 @@ import { SkillRepositoryScreen } from "./routes/settings-skill-repository.tsx";
 import { SkillVersionScreen } from "./routes/settings-skill-review.tsx";
 import { SkillsScreen } from "./routes/settings-skills.tsx";
 import {
+  SlackAppApprovalsScreen,
+  type SlackAppApprovalsSearch,
+  slackAppApprovalsSearch,
+} from "./routes/slack-app-approvals.tsx";
+import {
   TeamDirectoryScreen,
   teamDirectorySearch,
 } from "./routes/team-directory.tsx";
@@ -586,6 +591,14 @@ const ownerlessAgents = createRoute({
   component: OwnerlessAgentsScreen,
 });
 
+const slackAppApprovals = createRoute({
+  getParentRoute: () => authed,
+  path: "/agents/slack-approvals",
+  validateSearch: (search: Record<string, unknown>): SlackAppApprovalsSearch =>
+    slackAppApprovalsSearch(search),
+  component: SlackAppApprovalsScreen,
+});
+
 const sessionCleanups = createRoute({
   getParentRoute: () => authed,
   path: "/sessions/cleanups",
@@ -824,6 +837,7 @@ const routeTree = root.addChildren([
     auditLog,
     auditView,
     ownerlessAgents,
+    slackAppApprovals,
     workspacePermissions,
     sessionCleanups,
     hiddenConversations,

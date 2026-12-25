@@ -36,12 +36,14 @@ import {
   SESSION_LINK_ROLE_VALUES,
   SESSION_LINK_VISIBILITY_VALUES,
   type SessionLinkReportMode,
+  SLACK_APP_APPROVAL_RETURN_VALUES,
   SLACK_APP_KIND_VALUES,
   SLACK_APP_STATE_VALUES,
   SLACK_INBOUND_DROP_REASON_VALUES,
   SLACK_INBOUND_EVENT_STATUS_VALUES,
   SLACK_MANIFEST_SYNC_ERROR_VALUES,
   SLACK_SURFACE_ACTION_VALUES,
+  type SlackAppApprovalReturn,
   type SlackAppKind,
   type SlackAppState,
   type SlackInboundDropFields,
@@ -299,6 +301,15 @@ export const slackApps = pgTable(
      * refreshed by each start's manifest check); null when not known.
      */
     botScopes: text("bot_scopes").array(),
+    /**
+     * Who last went to Slack to approve the app, and who last came back with
+     * it approved. No foreign key, as `created_by`; null before either, and on
+     * an app last approved before these columns.
+     */
+    approvalStartedBy: uuid("approval_started_by"),
+    approvalStartedAt: timestamp("approval_started_at", { withTimezone: true }),
+    approvedBy: uuid("approved_by"),
+    approvedAt: timestamp("approved_at", { withTimezone: true }),
     createdByTokenUser: text("created_by_token_user"),
     /** No foreign key: the row outlives the account; null for the CLI. */
     createdBy: uuid("created_by"),
@@ -394,12 +405,20 @@ export const slackInstallStates = pgTable(
     actorUserId: uuid("actor_user_id").notNull(),
     teamId: text("team_id").notNull(),
     redirectUrl: text("redirect_url").notNull(),
+    /** The screen an approval was started from; null for a first install. */
+    returnTo: text("return_to").$type<SlackAppApprovalReturn>(),
     expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
   },
-  (table) => [index("slack_install_states_expires_idx").on(table.expiresAt)],
+  (table) => [
+    index("slack_install_states_expires_idx").on(table.expiresAt),
+    check(
+      "slack_install_states_return_to_check",
+      sql`${table.returnTo} IS NULL OR ${table.returnTo} IN (${sql.raw(sqlList(SLACK_APP_APPROVAL_RETURN_VALUES))})`,
+    ),
+  ],
 );
 
 // One row per (team_id, event_id): Slack keeps `event_id` across its retries.

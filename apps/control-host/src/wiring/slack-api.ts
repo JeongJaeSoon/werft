@@ -29,6 +29,7 @@ import {
 } from "@werft-ai/observability";
 import {
   type AgentIdentityStore,
+  type AgentStore,
   type AuditThreadReader,
   type ChannelGuestsReadable,
   type ChannelMemberStore,
@@ -40,12 +41,16 @@ import {
   type DeletionRecords,
   messageOf,
   type RoutineThreadFinder,
+  resolveAgentRelease,
   type SecretKey,
   type SecretStore,
+  type SessionCatalogView,
   type SessionPlaceObserver,
   type SessionPlaceReaders,
   type SessionService,
+  SessionServiceError,
   type SessionStartChannels,
+  type SurfaceAppApprovalStore,
   type SurfaceAppStore,
   type SurfaceBindingStore,
   type SurfaceGuestPauseStore,
@@ -61,6 +66,7 @@ import {
   agentSlackBotToken,
   type ChannelGuests,
   composeSlackFinalize,
+  createSlackAppApprovalService,
   createSlackAppService,
   createSlackAudience,
   createSlackAudienceCache,
@@ -93,6 +99,7 @@ import {
   slackBotToken,
   slackPublicUrlsOf,
 } from "./chat-slack.ts";
+import { releaseStartableIn } from "./release-startable.ts";
 import { slackDockerBlocker } from "./slack-docker-block.ts";
 import { slackListenChanger } from "./slack-listen-change.ts";
 import {
@@ -479,6 +486,7 @@ export interface SlackServicesStageDeps {
   installs: SurfaceInstallStore;
   bindings: SurfaceBindingStore;
   installStates: NonNullable<Param<typeof createSlackInstallService>["states"]>;
+  approvals: SurfaceAppApprovalStore;
   consoleOrigin: string | null;
   /** The events base, read on each use. */
   eventsPublicUrl: () => Promise<string | null>;
@@ -515,6 +523,37 @@ export function slackEventsStores(
   };
 }
 
+/** What stops an agent's active release from answering in Slack, if anything. */
+export const slackActiveReleaseWarning =
+  (
+    db: Database,
+    agents: AgentStore,
+    catalog: SessionCatalogView,
+  ): SlackServicesStageDeps["activeReleaseWarning"] =>
+  async (workspaceId, agentId) => {
+    const release = (await agents.get(workspaceId, agentId))?.active_release;
+    if (!release) return { code: "no_active_release" };
+    try {
+      await resolveAgentRelease(
+        { store: agents, catalog },
+        workspaceId,
+        release.id,
+      );
+    } catch (error) {
+      if (
+        error instanceof SessionServiceError &&
+        error.code === "RELEASE_SPEC_UNAVAILABLE"
+      ) {
+        return { code: "release_unavailable", release_id: release.id };
+      }
+      throw error;
+    }
+    // Missing and dropped from the catalog take the same fix: a new release.
+    return (await releaseStartableIn(db, catalog, workspaceId, release))
+      ? null
+      : { code: "repository_required", release_id: release.id };
+  };
+
 /** The binding service, with the introductions store that only closes over `db`. */
 export function wireSlackBindings(
   db: Database,
@@ -536,6 +575,7 @@ export interface SlackServicesStage {
   apps: ReturnType<typeof createSlackAppService>;
   events: ReturnType<typeof createSlackEventsService>;
   install: ReturnType<typeof createSlackInstallService>;
+  approvals: ReturnType<typeof createSlackAppApprovalService>;
   linkApps: ReturnType<typeof createSlackLinkAppService>;
 }
 
@@ -612,15 +652,15 @@ export function wireSlackServices(
     authorization,
     apps: appStore,
     states: deps.installStates,
+    approvals: deps.approvals,
+    manifests: apps,
     secrets: secrets(),
     tokens: config.tokens,
     identities: deps.identities,
     api: config.api,
-    manifests: apps,
     finalize: composeSlackFinalize(
       createSlackEventsFinalize({
         apps,
-        agents: appStore,
         publicUrl: deps.eventsPublicUrl,
       }),
       deps.welcome.finalize,
@@ -640,6 +680,11 @@ export function wireSlackServices(
     apps,
     events,
     install,
+    approvals: createSlackAppApprovalService({
+      authorization,
+      approvals: deps.approvals,
+      tokens: config.tokens,
+    }),
     linkApps,
   };
 }

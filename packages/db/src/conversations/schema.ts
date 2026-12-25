@@ -743,9 +743,9 @@ export const conversationTurnQueue = pgTable(
     leaseId: uuid("lease_id"),
     runtimeId: uuid("runtime_id"),
     leaseExpiresAt: timestamp("lease_expires_at", { withTimezone: true }),
-    // The end the lease was given, kept here from its runtime's first beat
-    // on, when lease_expires_at starts to follow the beats; null on a lease
-    // never beaten for, whose lease_expires_at is still that end.
+    // The end the lease was given, kept here once lease_expires_at is another:
+    // from its runtime's first beat on, which it then follows, or from the
+    // start for a lease cut short until that beat; null while it is that end.
     leaseEndsBy: timestamp("lease_ends_by", { withTimezone: true }),
     // How it ended: the holder's result, or not_taken / lease_expired.
     outcome: jsonb(),
