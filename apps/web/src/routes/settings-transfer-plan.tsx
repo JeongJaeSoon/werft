@@ -102,7 +102,7 @@ function Notes({ notes }: { readonly notes: PlanAdd["notes"] }) {
       <Badge
         key={note}
         variant={note === "private_address" ? "gray" : "amber"}
-        className="ml-2"
+        className="mx-1 my-1"
       >
         {t(`settingsTransfer.note.${note}`)}
       </Badge>
