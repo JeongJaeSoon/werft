@@ -217,6 +217,7 @@ function ReceiptRow({
   readonly repository: string | undefined;
 }) {
   const { t, locale } = useI18n();
+  const admin = useHasPermission("workspace.manage");
   const result = (receipt.result ?? {}) as {
     session_id?: string;
     release_id?: string;
@@ -238,7 +239,11 @@ function ReceiptRow({
     result.reason_code ? gitHubRefusalLabel(t, result.reason_code) : null,
     result.reason_code === "ambiguous_app" ||
     result.reason_code === "pinned_app_removed"
-      ? t(`agentGitHub.refusalNext.${result.reason_code}`)
+      ? t(
+          admin
+            ? `agentGitHub.refusalNext.${result.reason_code}`
+            : "agentGitHub.askAdmin",
+        )
       : null,
     release
       ? t("agentGitHub.activity.release", {
@@ -554,6 +559,7 @@ function GitHubSettings({
   const { client } = useWerft();
   const cache = useQueryClient();
   const manages = useManagesAgent();
+  const admin = useHasPermission("workspace.manage");
   const apps = useAuthorAppNames();
   const toggles = useRepositoryToggles(agentId);
   // The settings the server holds, or what a first save starts from.
@@ -637,13 +643,15 @@ function GitHubSettings({
   const enabled = useEnabled(agentId, notify);
   const [adding, setAdding] = useState(false);
   const titleId = useId();
-  const settingsLink = (
+  // The page opens to admins only; anyone else is told whom to ask.
+  const settingsLink = admin ? (
     <Link asChild>
       <RouterLink to="/settings/workspace/integrations/github">
         {t("agentGitHub.settingsLink")}
       </RouterLink>
     </Link>
-  );
+  ) : null;
+  const next = settingsLink ?? t("agentGitHub.askAdmin");
   const onOff = (on: boolean) => (
     <Text as="span" variant="sub">
       {t(on ? "agentGitHub.on" : "agentGitHub.off")}
@@ -826,16 +834,19 @@ function GitHubSettings({
                       option.reason ? (
                         <>
                           {t(`agentGitHub.featureReason.${option.reason}`)}{" "}
+                          {admin && option.reason === "app_permission_missing"
+                            ? `${t("agentGitHub.appPermissionNext")} `
+                            : null}
                           {option.reason === "github_host_unsupported"
                             ? null
-                            : settingsLink}
+                            : next}
                         </>
                       ) : uninstalled.length > 0 ? (
                         <>
                           {t("agentGitHub.reviewerNotInstalled", {
                             repositories: uninstalled.join(", "),
                           })}{" "}
-                          {settingsLink}
+                          {next}
                         </>
                       ) : (
                         t(`agentGitHub.feature.${feature}Hint`)

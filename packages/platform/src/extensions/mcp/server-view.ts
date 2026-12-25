@@ -7,7 +7,11 @@ import {
   type WorkspaceMcpToolRules,
   workspaceMcpToolBlocker,
 } from "../../catalog/index.ts";
-import type { WorkspaceMcpServerRecord } from "../ports/workspace-mcp-store.ts";
+import {
+  droppedToolAllows,
+  toolListIsWhole,
+  type WorkspaceMcpServerRecord,
+} from "../ports/workspace-mcp-store.ts";
 import { whyNoSessionCarries } from "./session-extension-order.ts";
 
 const person = (value: { userId: string; displayName: string } | null) =>
@@ -98,6 +102,7 @@ export function workspaceMcpServerViewOf(
           ) === null,
       };
     }),
+    ...droppedAllowsView(record),
     tools_skipped: record.toolsSkipped,
     tools_read_at: record.toolsReadAt?.toISOString() ?? null,
     ...sessionLeftOutView({
@@ -125,6 +130,17 @@ export function workspaceMcpServerViewOf(
     created_by: person(record.createdBy),
     created_at: record.createdAt.toISOString(),
   };
+}
+
+function droppedAllowsView(
+  record: WorkspaceMcpServerRecord,
+): Pick<WorkspaceMcpServer, "tool_allows_dropped"> {
+  const names = droppedToolAllows({
+    listed: new Set(record.tools.map((tool) => tool.name)),
+    whole: toolListIsWhole(record, record.connection),
+    stored: record.toolChoices,
+  });
+  return names.length === 0 ? {} : { tool_allows_dropped: names };
 }
 
 function sessionLeftOutView(

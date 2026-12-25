@@ -23,8 +23,8 @@ export async function person(
   db: Database,
   workspaceId: string,
   role: WorkspaceRole,
+  userId: string = randomUUID(),
 ): Promise<Caller> {
-  const userId = randomUUID();
   await db.insert(users).values({
     id: userId,
     email: `${userId}@example.invalid`,

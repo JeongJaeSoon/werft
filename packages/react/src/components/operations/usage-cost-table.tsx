@@ -4,45 +4,32 @@ import type {
 } from "@werft-ai/contracts";
 import {
   Button,
-  Card,
   cn,
-  EmptyState,
-  GridTable,
-  GridTableCell,
-  GridTableColumnHeader,
-  GridTableHeader,
-  GridTableRow,
+  Table,
+  TableBody,
+  TableCell,
+  TableContainer,
+  TableHead,
+  TableHeader,
+  TableRow,
   Text,
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
 } from "@werft-ai/ui";
-import type { JSX, ReactElement, ReactNode, Ref } from "react";
+import type { JSX, ReactNode, Ref } from "react";
 import { useWerft } from "../../provider.tsx";
-import { keepWithCount } from "./keep-with-count.tsx";
-import type { UsageCostTableMessages } from "./messages.ts";
-import { Value } from "./placeholders.tsx";
+import { COST_CARDS_MESSAGES } from "./cost-cards-messages.ts";
+import {
+  OPERATIONS_MESSAGES,
+  type UsageCostTableMessages,
+} from "./messages.ts";
+import { Rows } from "./placeholders.tsx";
 import { USAGE_BREAKDOWN_MESSAGES } from "./usage-breakdown-messages.ts";
-import { HEAD_SLOT, ROW_SLOT, TABLE_SLOT } from "./usage-card.tsx";
 import { UsageMeter } from "./usage-meter.tsx";
 import { useOperationsMessages } from "./use-messages.ts";
 
 type Row = UsageBreakdownResponse["rows"][number];
-
-// The rows are subgrids of the table, so a narrow template is set on the
-// table. In the phone form a row below 460px is its name over one line of
-// its cost, sessions and tokens: the other cells, the bar and the header go.
-const PHONE_TABLE = "[@container(width<460px)]:grid-cols-[minmax(0,1fr)]";
-const PHONE_HIDE = "[@container(width<460px)]:hidden";
-const PHONE_ONLY = "hidden [@container(width<460px)]:block";
-// Otherwise below 460px a table drops tokens, or sessions beside the
-// conversation column.
-const NARROW_TABLE =
-  "[@container(width<300px)]:grid-cols-[minmax(0,1fr)_48px_minmax(104px,max-content)] [@container(300px<=width<460px)]:grid-cols-[minmax(5rem,1fr)_48px_minmax(104px,max-content)]";
-const NARROW_TALK =
-  "[@container(width<300px)]:grid-cols-[minmax(0,1fr)_88px_minmax(80px,max-content)] [@container(300px<=width<460px)]:grid-cols-[minmax(5rem,1fr)_88px_minmax(80px,max-content)]";
-// With the conversation column a half-width table at 1280px (about 474px)
-// would wrap an agent's name, so that table drops tokens below 560px.
-const NARROW_TABLE_TALK =
-  "[@container(460px<=width<560px)]:grid-cols-[minmax(5rem,1fr)_48px_96px_minmax(104px,max-content)]";
-const TALK_HIDE = "[@container(width<560px)]:hidden";
 
 /** The rows past the first ten, summed into one row. */
 export interface UsageCostTableRest {
@@ -57,7 +44,7 @@ export interface UsageCostTableRest {
 }
 
 export interface UsageCostTableProps {
-  /** Names the table: "에이전트 나눠 보기", "비용이 큰 에이전트". */
+  /** Names the table: "에이전트 나눠 보기". */
   readonly label: string;
   /** Heads the first column: "에이전트". */
   readonly head: string;
@@ -68,62 +55,45 @@ export interface UsageCostTableProps {
   /** The summed row after `rows`, with what opens every row in its place. */
   readonly rest?: UsageCostTableRest | undefined;
   readonly onShowAll?: (() => void) | undefined;
-  /** The token column, hidden below 560px beside the conversation column. */
-  readonly tokens?: boolean | undefined;
   /**
    * Counts the conversation calls in each row's cost, and shows in a column
    * how much of it they are. Without it the cost is the sessions' alone.
    */
   readonly conversation?: boolean | undefined;
-  /**
-   * Links a row's judgment line to the agent's M1 judgment records; without
-   * it the line is plain text.
-   */
-  readonly judgmentLink?:
-    | ((agentId: string, children: ReactNode) => ReactElement)
-    | undefined;
-  /** How many rows hold their place while the rows are read. */
-  readonly placeholderRows?: number | undefined;
-  /** False inside a card that frames it already. */
-  readonly framed?: boolean | undefined;
-  /** Below 460px each row is its name over a line, as on a phone. */
-  readonly phone?: boolean | undefined;
   /** The table, which then takes focus from script. */
-  readonly tableRef?: Ref<HTMLDivElement> | undefined;
+  readonly tableRef?: Ref<HTMLTableElement> | undefined;
   readonly messages?: Partial<UsageCostTableMessages> | undefined;
 }
 
-/**
- * The row's calls of unknown price under its cost, which holds none of them.
- * An API from before the field answers without it.
- */
-function UnknownCalls({
-  row,
-  known,
+/** A cost whose parts a pointer, the keyboard or a tap opens. */
+function Cost({
+  parts,
+  children,
 }: {
-  readonly row: Row;
-  /** The cost over this line has an amount. */
-  readonly known: boolean;
-}) {
-  const { format, unknownPrice } = useOperationsMessages(
-    "usageCostTable",
-    undefined,
-  );
-  const calls = row.unknown_price?.call_count ?? 0;
-  if (calls === 0) return null;
-  const text = unknownPrice.calls(format.count(calls));
-  const line = known ? `+ ${text}` : text;
+  readonly parts: readonly string[];
+  readonly children: string;
+}): ReactNode {
+  if (parts.length === 0) return children;
   return (
-    // An end cell does not wrap; this line may, so a narrow column keeps it.
-    <Text as="span" variant="meta" title={line} className="whitespace-normal">
-      {keepWithCount(line, format.count(calls))}
-    </Text>
+    <Tooltip>
+      <TooltipTrigger asChild={true}>
+        <span
+          // biome-ignore lint/a11y/noNoninteractiveTabindex: keyboard users reach the parts only through focus
+          tabIndex={0}
+          className="rounded-sm focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:-outline-offset-2"
+        >
+          {children}
+        </span>
+      </TooltipTrigger>
+      <TooltipContent>{parts.join(" · ")}</TooltipContent>
+    </Tooltip>
   );
 }
 
 /**
- * A name over its share of the cost, then sessions, tokens, how much of the
- * cost was conversations when asked, and the cost.
+ * A line for each name: sessions, tokens, how much of the cost was
+ * conversations when asked, the cost, and its bar against the largest. On a
+ * phone a row is its name over one line of the same figures.
  */
 export function UsageCostTable({
   label,
@@ -132,260 +102,197 @@ export function UsageCostTable({
   rows,
   rest,
   onShowAll,
-  tokens = true,
   conversation = false,
-  judgmentLink,
-  placeholderRows = 3,
-  framed = true,
-  phone = false,
   tableRef,
   messages: override,
 }: UsageCostTableProps): JSX.Element {
   const { locale } = useWerft();
   const split = USAGE_BREAKDOWN_MESSAGES[locale];
+  const { atLeast } = COST_CARDS_MESSAGES[locale].topSessions;
+  const { costSplit } = OPERATIONS_MESSAGES[locale].usageKpis;
   const { messages, format, unknownPrice } = useOperationsMessages(
     "usageCostTable",
     override,
   );
-  if (rows?.length === 0 && rest === undefined) {
-    const title = {
-      agent: messages.emptyAgent,
-      model: messages.emptyModel,
-      user: split.emptyPerson,
-      team: split.emptyTeam,
-    }[by];
-    const empty = <EmptyState title={title} />;
-    return framed ? empty : <div className="px-4">{empty}</div>;
-  }
   const unnamed = {
     agent: messages.noAgent,
     model: messages.noModel,
     user: split.noPerson,
     team: split.noTeam,
   }[by];
-  const loading = rows === undefined;
-  const spent = (r: Row) =>
-    Number(r.cost_usd ?? 0) +
-    (conversation ? Number(r.conversation?.cost_usd ?? 0) : 0);
+  const empty = {
+    agent: messages.emptyAgent,
+    model: messages.emptyModel,
+    user: split.emptyPerson,
+    team: split.emptyTeam,
+  }[by];
+  const talkOf = (row: Row) =>
+    conversation ? Number(row.conversation?.cost_usd ?? 0) : 0;
+  const spent = (row: Row) => Number(row.cost_usd ?? 0) + talkOf(row);
   const max = Math.max(0, ...(rows ?? []).map(spent));
-  const columns = [
-    "minmax(0,1fr)",
-    tokens ? "56px" : "64px",
-    ...(tokens ? ["80px"] : []),
-    ...(conversation ? ["104px"] : []),
-    // Grows for a cost line whose count and words stay together.
-    "minmax(112px,max-content)",
-  ];
-  const hide = phone ? PHONE_HIDE : undefined;
-  const tokenHide = conversation ? TALK_HIDE : PHONE_HIDE;
-  const sessionHide = phone || conversation ? PHONE_HIDE : undefined;
-  const phoneLine = (...parts: string[]) =>
-    phone ? (
-      <Text as="span" variant="meta" className={PHONE_ONLY}>
-        {parts.join(" · ")}
-      </Text>
-    ) : null;
+  const line = (cost: ReactNode, sessions: number, tokens: number) => (
+    <>
+      {messages.cost} {cost} · {messages.sessions} {format.count(sessions)} ·{" "}
+      {messages.tokens} {format.tokens(tokens)}
+    </>
+  );
+  const parts = (sessions: string, talk: number) =>
+    conversation ? [costSplit(sessions, format.usd(talk))] : [];
+  const restCost = rest ? (
+    <Cost
+      parts={parts(
+        format.usd(rest.costUsd - rest.conversationUsd),
+        rest.conversationUsd,
+      )}
+    >
+      {format.usd(rest.costUsd)}
+    </Cost>
+  ) : null;
   const restShare = rest
     ? split.ofAll(format.percent(rest.costUsd, rest.totalUsd))
     : "";
-  const shown = rows ?? Array.from({ length: placeholderRows }, () => null);
-  const table = (
-    <GridTable
-      ref={tableRef}
-      tabIndex={tableRef ? -1 : undefined}
-      aria-label={label}
-      aria-busy={loading || undefined}
-      className={cn(
-        conversation && NARROW_TABLE_TALK,
-        phone
-          ? PHONE_TABLE
-          : conversation
-            ? NARROW_TALK
-            : tokens && NARROW_TABLE,
-      )}
-      columns={columns.join(" ")}
-      align={columns.map((_, i) => (i === 0 ? "start" : "end"))}
-      {...TABLE_SLOT}
-    >
-      <GridTableHeader className={hide}>
-        <GridTableColumnHeader {...HEAD_SLOT}>{head}</GridTableColumnHeader>
-        <GridTableColumnHeader className={sessionHide} {...HEAD_SLOT}>
-          {messages.sessions}
-        </GridTableColumnHeader>
-        {tokens ? (
-          <GridTableColumnHeader className={tokenHide} {...HEAD_SLOT}>
-            {messages.tokens}
-          </GridTableColumnHeader>
-        ) : null}
-        {conversation ? (
-          <GridTableColumnHeader {...HEAD_SLOT}>
-            {messages.conversation}
-          </GridTableColumnHeader>
-        ) : null}
-        <GridTableColumnHeader {...HEAD_SLOT}>
-          {messages.cost}
-        </GridTableColumnHeader>
-      </GridTableHeader>
-      {shown.map((row, i) => {
-        const name =
-          row === null
-            ? ""
-            : row.agent_hidden
-              ? messages.hiddenAgent
-              : (row.label ?? unnamed);
-        // Sessions of unknown price alone have no amount, unless the row's
-        // conversations do.
-        const known = row !== null && (row.cost_usd !== null || spent(row) > 0);
-        const cost =
-          row === null
-            ? ""
-            : known
-              ? format.usd(spent(row))
-              : unknownPrice.noAmount;
-        const talk =
-          conversation && row?.conversation && row.conversation.call_count > 0
-            ? row.conversation
-            : undefined;
-        // What an agent that only watches its channels spends.
-        const judgmentUsd = talk?.by_class.judgment_usd ?? 0;
-        const judgmentText = `${messages.judgment} ${format.usd(judgmentUsd)}`;
-        const judgment =
-          Number(judgmentUsd) === 0
-            ? null
-            : judgmentLink && row?.key && by === "agent"
-              ? judgmentLink(row.key, judgmentText)
-              : judgmentText;
-        return (
-          <GridTableRow
-            key={row ? (row.key ?? (row.agent_hidden ? "hidden" : "")) : i}
-            {...ROW_SLOT}
-          >
-            <GridTableCell lines className="gap-1">
-              {/* The whole name, wrapped anywhere: the cell truncates only
-                    the lines after it. */}
-              <Text
-                as="span"
-                className={cn(
-                  "max-w-full [overflow-wrap:anywhere]",
-                  by === "model" && row?.label && "font-mono text-control",
-                )}
-              >
-                <Value loading={loading}>{name}</Value>
-              </Text>
-              <div className={cn("w-full", hide)}>
-                <UsageMeter
-                  value={row === null ? undefined : spent(row)}
-                  max={max || 1}
-                  label={messages.costShare(name)}
-                />
-              </div>
-              {row
-                ? phoneLine(
-                    `${messages.cost} ${cost}`,
-                    `${messages.sessions} ${format.count(row.session_count)}`,
-                    ...(tokens
-                      ? [`${messages.tokens} ${format.tokens(row.token_count)}`]
-                      : []),
-                  )
-                : null}
-              {phone && row?.unknown_price?.call_count ? (
-                <span className={PHONE_ONLY}>
-                  <UnknownCalls row={row} known={known} />
-                </span>
-              ) : null}
-              {phone && talk ? (
-                <Text as="span" variant="meta" className={PHONE_ONLY}>
-                  {messages.conversation} {format.usd(talk.cost_usd)}
-                  {judgment ? <> · {judgment}</> : null}
-                </Text>
-              ) : null}
-            </GridTableCell>
-            <GridTableCell className={cn("tabular-nums", sessionHide)}>
-              <Value loading={loading} width="1.5rem">
-                {row ? format.count(row.session_count) : null}
-              </Value>
-            </GridTableCell>
-            {tokens ? (
-              <GridTableCell className={cn("tabular-nums", tokenHide)}>
-                <Value loading={loading}>
-                  {row ? format.tokens(row.token_count) : null}
-                </Value>
-              </GridTableCell>
-            ) : null}
+  return (
+    <TableContainer label={label}>
+      <Table
+        ref={tableRef}
+        tabIndex={tableRef ? -1 : undefined}
+        compact
+        stackOnPhone
+        aria-label={label}
+        aria-busy={rows === undefined || undefined}
+      >
+        <TableHeader>
+          <TableRow>
+            <TableHead scope="col" ratio={1}>
+              {head}
+            </TableHead>
+            <TableHead scope="col" variant="numeric">
+              {messages.sessions}
+            </TableHead>
+            <TableHead scope="col" variant="numeric">
+              {messages.tokens}
+            </TableHead>
             {conversation ? (
-              <GridTableCell
-                lines
-                className={cn("items-end tabular-nums", hide)}
-              >
-                <Value loading={loading}>
-                  {row ? format.usd(row.conversation?.cost_usd ?? 0) : null}
-                </Value>
-                {judgment ? (
-                  <Text as="span" variant="meta" title={judgmentText}>
-                    {judgment}
-                  </Text>
-                ) : null}
-              </GridTableCell>
+              <TableHead scope="col" variant="numeric">
+                {messages.conversation}
+              </TableHead>
             ) : null}
-            <GridTableCell lines className={cn("items-end tabular-nums", hide)}>
-              <Value loading={loading}>{row ? cost : null}</Value>
-              {row ? <UnknownCalls row={row} known={known} /> : null}
-            </GridTableCell>
-          </GridTableRow>
-        );
-      })}
-      {rest && rows ? (
-        <GridTableRow data-rest="">
-          <GridTableCell lines className="gap-1">
-            <span className="flex min-w-0 flex-wrap items-baseline gap-x-2">
-              <Text as="span">{split.rest(format.count(rest.count))}</Text>
-              {onShowAll ? (
-                <Button
-                  variant="link"
-                  size="sm"
-                  className="h-auto min-h-6 px-0"
-                  onClick={onShowAll}
+            <TableHead scope="col" variant="numeric">
+              {messages.cost}
+            </TableHead>
+            <TableHead scope="col" ratio={2}>
+              <span className="sr-only">{messages.share}</span>
+            </TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          <Rows items={rows} columns={conversation ? 6 : 5} empty={empty}>
+            {(row) => {
+              const name = row.agent_hidden
+                ? messages.hiddenAgent
+                : (row.label ?? unnamed);
+              const unknownCalls = row.unknown_price?.call_count ?? 0;
+              // Sessions of unknown price alone have no amount, unless the
+              // row's conversations do.
+              const known = row.cost_usd !== null || spent(row) > 0;
+              const usd = format.usd(spent(row));
+              const cost = (
+                <Cost
+                  parts={[
+                    ...parts(
+                      row.cost_usd === null
+                        ? unknownPrice.noAmount
+                        : format.usd(row.cost_usd),
+                      talkOf(row),
+                    ),
+                    ...(unknownCalls > 0
+                      ? [unknownPrice.calls(format.count(unknownCalls))]
+                      : []),
+                  ]}
                 >
-                  {split.showAll}
-                </Button>
+                  {!known
+                    ? unknownPrice.noAmount
+                    : unknownCalls > 0
+                      ? atLeast(usd)
+                      : usd}
+                </Cost>
+              );
+              return (
+                <TableRow key={row.key ?? (row.agent_hidden ? "hidden" : "")}>
+                  <TableCell
+                    summary={line(cost, row.session_count, row.token_count)}
+                    className={cn(by === "model" && row.label && "font-mono")}
+                  >
+                    {name}
+                  </TableCell>
+                  <TableCell variant="numeric">
+                    {format.count(row.session_count)}
+                  </TableCell>
+                  <TableCell variant="numeric">
+                    {format.tokens(row.token_count)}
+                  </TableCell>
+                  {conversation ? (
+                    <TableCell variant="numeric">
+                      {format.usd(talkOf(row))}
+                    </TableCell>
+                  ) : null}
+                  <TableCell variant="numeric">{cost}</TableCell>
+                  <TableCell>
+                    <UsageMeter
+                      value={spent(row)}
+                      max={max || 1}
+                      label={messages.costShare(name)}
+                    />
+                  </TableCell>
+                </TableRow>
+              );
+            }}
+          </Rows>
+          {rest && rows ? (
+            <TableRow data-rest="">
+              <TableCell
+                summary={
+                  <>
+                    {line(restCost, rest.sessionCount, rest.tokenCount)} ·{" "}
+                    {restShare}
+                  </>
+                }
+              >
+                <span className="inline-flex items-baseline gap-2">
+                  {split.rest(format.count(rest.count))}
+                  {onShowAll ? (
+                    <Button
+                      variant="link"
+                      size="sm"
+                      className="h-auto min-h-6 px-0"
+                      onClick={onShowAll}
+                    >
+                      {split.showAll}
+                    </Button>
+                  ) : null}
+                </span>
+              </TableCell>
+              <TableCell variant="numeric">
+                {format.count(rest.sessionCount)}
+              </TableCell>
+              <TableCell variant="numeric">
+                {format.tokens(rest.tokenCount)}
+              </TableCell>
+              {conversation ? (
+                <TableCell variant="numeric">
+                  {format.usd(rest.conversationUsd)}
+                </TableCell>
               ) : null}
-            </span>
-            <Text as="span" variant="meta" className={hide}>
-              {restShare}
-            </Text>
-            {phoneLine(
-              `${messages.cost} ${format.usd(rest.costUsd)}`,
-              restShare,
-              `${messages.sessions} ${format.count(rest.sessionCount)}`,
-              ...(tokens
-                ? [`${messages.tokens} ${format.tokens(rest.tokenCount)}`]
-                : []),
-            )}
-            {conversation && rest.conversationUsd > 0
-              ? phoneLine(
-                  `${messages.conversation} ${format.usd(rest.conversationUsd)}`,
-                )
-              : null}
-          </GridTableCell>
-          <GridTableCell className={cn("tabular-nums", sessionHide)}>
-            {format.count(rest.sessionCount)}
-          </GridTableCell>
-          {tokens ? (
-            <GridTableCell className={cn("tabular-nums", tokenHide)}>
-              {format.tokens(rest.tokenCount)}
-            </GridTableCell>
+              <TableCell variant="numeric">{restCost}</TableCell>
+              <TableCell>
+                <Text as="span" variant="meta">
+                  {restShare}
+                </Text>
+              </TableCell>
+            </TableRow>
           ) : null}
-          {conversation ? (
-            <GridTableCell className={cn("tabular-nums", hide)}>
-              {format.usd(rest.conversationUsd)}
-            </GridTableCell>
-          ) : null}
-          <GridTableCell className={cn("tabular-nums", hide)}>
-            {format.usd(rest.costUsd)}
-          </GridTableCell>
-        </GridTableRow>
-      ) : null}
-    </GridTable>
+        </TableBody>
+      </Table>
+    </TableContainer>
   );
-  return framed ? <Card flush>{table}</Card> : table;
 }

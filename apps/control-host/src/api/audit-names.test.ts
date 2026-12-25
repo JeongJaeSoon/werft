@@ -217,6 +217,11 @@ beforeAll(async () => {
       ...onWorkspace,
       id: receipt.revoked,
       operation: "revoke_api_key",
+      actor: {
+        principal: { kind: "user", id: people.admin },
+        actor_user_id: people.admin,
+        agent_id: null,
+      },
       targetRef: {
         resource: { kind: "api_key", id: key.ofMember },
         workspace_id: WORKSPACE,
@@ -326,18 +331,28 @@ test.each([
   },
 );
 
+const REVOCATION = { name: "laptop", reason: "left on a shared machine" };
+
 test.each([
-  ["admin", "laptop"],
-  ["inside", "laptop"],
-  ["outside", null],
+  ["admin", REVOCATION],
+  ["inside", REVOCATION],
+  ["outside", { name: null, reason: null }],
 ] as const)(
-  "a member's revoked key is named to %s only if they may list it",
-  async (who, name) => {
+  "a member's revoked key is named, and why it was, to %s only if they may list it; the row itself stays",
+  async (who, told) => {
     for (const rows of await logs(who)) {
-      expect(rows.get(receipt.revoked)?.key_revocation).toEqual({
-        name,
-        reason: "left on a shared machine",
+      const row = rows.get(receipt.revoked);
+      expect(row?.key_revocation).toEqual(told);
+      expect(row).toMatchObject({
+        action: "revoke_api_key",
+        actor: { user_id: people.admin },
+        target: { kind: "api_key" },
+        outcome: "succeeded",
       });
+      expect(row?.at).toBeString();
+      expect(
+        JSON.stringify([...rows.values()]).includes(REVOCATION.reason),
+      ).toBe(told.reason !== null);
     }
   },
 );

@@ -123,20 +123,6 @@ describe("탭의 구역 목차", () => {
       github(false),
       ["GitHub", "GitHub 알림을 받는 주소"],
     ],
-    [
-      "GitHub, 구성원",
-      GITHUB,
-      member,
-      github(true),
-      GITHUB_ALL.filter(
-        (name) =>
-          ![
-            "에이전트가 쓰는 저장소",
-            "GitHub 알림을 받는 주소",
-            "위험 구역",
-          ].includes(name),
-      ),
-    ],
   ])(
     "%s: 이 쪽에 있는 구역을 빠짐없이 차례대로 가리킨다",
     async (_, path, who, answers, names) => {
@@ -228,6 +214,10 @@ describe("설정 사이드바의 연동 항목", () => {
     expect(
       (await sidebar()).queryByRole("link", { name: "앱 연동" }),
     ).toBeNull();
+    // The GitHub page is the admins' alone, so its tab is not offered.
+    expect(
+      (await tabs()).getAllByRole("link").map((link) => link.textContent),
+    ).toEqual(["Slack"]);
   });
 });
 

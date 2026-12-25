@@ -12,5 +12,10 @@ export {
   formatTimestamp,
   type TimestampLocale,
 } from "./format-timestamp.ts";
+export {
+  type TimeDisplay,
+  TimeDisplayProvider,
+  useTimeFormat,
+} from "./time-display.ts";
 export { useMediaQuery } from "./use-media-query.ts";
 export { useReducedMotion } from "./use-reduced-motion.ts";

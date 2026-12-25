@@ -5,7 +5,6 @@ import type { ListMyLoginMethodsResponse } from "@werft-ai/contracts";
 import { scopedKey } from "@werft-ai/core";
 import { useWerft } from "@werft-ai/react";
 import {
-  Badge,
   ConfirmDialog,
   EmptyState,
   formatTimestamp,
@@ -13,6 +12,7 @@ import {
   RowLines,
   RowList,
   SettingsSection,
+  StatusText,
   Text,
   type TileIcon,
 } from "@werft-ai/ui";
@@ -100,7 +100,11 @@ function MethodRow({
           >
             {name}
           </Text>
-          <Badge variant={state.on ? "green" : "gray"}>{state.label}</Badge>
+          <Text as="span" variant="meta">
+            <StatusText status={state.on ? "done" : "idle"}>
+              {state.label}
+            </StatusText>
+          </Text>
         </span>
         <Text
           as="span"
@@ -284,7 +288,6 @@ export function LoginMethods() {
               }
               action={
                 <Action
-                  variant="danger"
                   label={t("loginMethods.unlink")}
                   name={t("loginMethods.unlinkNamed", {
                     name: nameOf(t, method),
