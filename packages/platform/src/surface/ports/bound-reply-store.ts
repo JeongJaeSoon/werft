@@ -190,6 +190,14 @@ export interface BoundReplyStore {
     tss: readonly string[],
   ): Promise<string[]>;
   /**
+   * Those of the channel's posts the agent sent as its own; not a person's
+   * words its app posted for them.
+   */
+  ownPosts(
+    place: { workspaceId: string; agentId: string; channelId: string },
+    tss: readonly string[],
+  ): Promise<string[]>;
+  /**
    * Whether the post was held for its work's (`m1_to_task`) judgment: it
    * keeps that grade though the work closed while it waited.
    */
