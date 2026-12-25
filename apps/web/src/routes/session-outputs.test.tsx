@@ -1283,7 +1283,8 @@ describe("the session's GitHub work", () => {
         );
         return [
           target?.replace("acme/demo ← ", ""),
-          [meta?.replace(/ · push .*$/, ""), note ?? null],
+          // Without when it was, which ends the line.
+          [meta?.replace(/ · [^·]*$/, ""), note ?? null],
         ];
       });
     const commit = COMMIT.slice(0, 7);
