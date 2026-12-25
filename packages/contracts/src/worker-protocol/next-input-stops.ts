@@ -16,6 +16,9 @@ export const nextInputStops = {
     .literal(WORKER_CHANGE_REASON)
     .optional()
     .catch(undefined),
+  // Capture once more and go even when that fails too, naming the turn on the
+  // release (`unsaved`). A worker that does not know it stays, as before.
+  leave_unsaved: z.literal(true).optional(),
   // Idle, it may stay till then: the session waits for something soon.
   hold_until: timestampSchema.optional(),
 };

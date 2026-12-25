@@ -164,9 +164,9 @@ export const sessionsKo = {
   "session.blocked.sourceDeleted":
     "원본 Slack 메시지가 지워져 세션이 멈췄습니다.",
   "session.checkpointHeld.tooLarge":
-    "작업 공간이 저장 지점의 크기 상한을 넘어 저장하지 못했습니다. 저장할 때까지 이 세션이 작업 자리를 계속 씁니다. 큰 파일을 지우거나 작업 공간 밖으로 옮기면 풀립니다. 커밋은 256 MiB까지만 저장되므로, 큰 파일을 커밋했다면 그 커밋도 되돌려야 합니다.",
+    "작업 공간이 저장 지점의 크기 상한을 넘어 저장하지 못했습니다. 계속 저장하지 못하면 작업을 멈추고, 저장하지 못한 변경은 사라집니다. 큰 파일을 지우거나 작업 공간 밖으로 옮기면 풀립니다. 커밋은 256 MiB까지만 저장되므로, 큰 파일을 커밋했다면 그 커밋도 되돌려야 합니다.",
   "session.checkpointHeld.failed":
-    "작업 공간의 저장 지점을 남기지 못했습니다. 저장할 때까지 이 세션이 작업 자리를 계속 씁니다.",
+    "작업 공간의 저장 지점을 남기지 못했습니다. 계속 저장하지 못하면 작업을 멈추고, 저장하지 못한 변경은 사라집니다.",
   "session.progress.tools": "도구 호출 {count}",
   "session.progress.toolsAtLeast": "도구 호출 {count}+",
   "session.progress.time": "시간 {duration}",
@@ -455,6 +455,10 @@ export const sessionsKo = {
     "세션이 시작한 커밋이 저장소에서 사라져 브랜치의 지금 코드에 바꾼 것을 합쳤습니다. 충돌 {conflicts}곳, 브랜치의 것을 둔 파일 {kept}개, push하지 않아 커밋하지 않은 변경이 된 커밋 {commits}개입니다. 옮기지 않은 것은 다른 브랜치 {branches}개, stash {stashes}개입니다.",
   "session.event.workspaceStashNotRestored":
     "저장 지점에 싣지 못한 stash {count}개는 되살리지 못했습니다. .gitignore로 빠지는 파일이 든 것 {ignored}개, 크기 한도 때문에 뺀 것 {overLimit}개, git이 받지 않은 것 {skipped}개입니다. 필요하면 다시 만들어야 합니다.",
+  "session.event.unsavedWorkDropped":
+    "저장이 계속 실패해서 이 작업을 멈춰 두었습니다. 다시 말을 걸면 마지막으로 저장한 때({savedAt})부터 이어 갑니다. 그 뒤에 바꾼 파일과 커밋, 나눈 이야기는 에이전트에게 남아 있지 않습니다. 이미 GitHub에 올린 것은 그대로 있습니다.",
+  "session.event.unsavedWorkDropped.neverSaved":
+    "저장이 계속 실패해서 이 작업을 멈춰 두었습니다. 저장된 것이 없어서, 다시 말을 걸면 처음부터 시작합니다. 바꾼 파일과 커밋, 나눈 이야기는 에이전트에게 남아 있지 않습니다. 이미 GitHub에 올린 것은 그대로 있습니다.",
   "session.event.phase.interrupting": "멈추는 중",
   "session.event.phase.engine_stopped": "엔진이 멈춤",
   "session.event.approvalCheckpointFailed.capture_failed":
@@ -640,9 +644,9 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
   "session.blocked.sourceDeleted":
     "The Slack message it came from was deleted, so the session stopped.",
   "session.checkpointHeld.tooLarge":
-    "The workspace is over the checkpoint storage limit, so it could not be saved. Until it is, this session keeps holding its place to run. Delete large files or move them out of the workspace to free it. Commits are saved only up to 256 MiB, so a commit that added a large file has to be undone too.",
+    "The workspace is over the checkpoint storage limit, so it could not be saved. If it still cannot be saved, the work stops and the changes that were not saved are lost. Delete large files or move them out of the workspace to free it. Commits are saved only up to 256 MiB, so a commit that added a large file has to be undone too.",
   "session.checkpointHeld.failed":
-    "The workspace could not be saved to a checkpoint. Until it is, this session keeps holding its place to run.",
+    "The workspace could not be saved to a checkpoint. If it still cannot be saved, the work stops and the changes that were not saved are lost.",
   "session.progress.tools": "Tool calls {count}",
   "session.progress.toolsAtLeast": "Tool calls {count}+",
   "session.progress.time": "Time {duration}",
@@ -941,6 +945,10 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
     "The commit the session started from is gone from the repository, so its changes were merged onto the branch as it is now. Conflicts: {conflicts}. Files kept as the branch has them: {kept}. Commits not pushed, now uncommitted changes: {commits}. Not carried: other branches {branches}, stash entries {stashes}.",
   "session.event.workspaceStashNotRestored":
     "{count} stash entries the checkpoint did not carry could not be brought back: {ignored} hold files .gitignore leaves out, {overLimit} were left out to keep the checkpoint under its size limit, {skipped} were refused by git. Make them again if they are needed.",
+  "session.event.unsavedWorkDropped":
+    "This work was stopped because it kept failing to save. Send a message and it goes on from the last save ({savedAt}). The agent no longer has the files and commits changed or the conversation held after that. What was already pushed to GitHub is still there.",
+  "session.event.unsavedWorkDropped.neverSaved":
+    "This work was stopped because it kept failing to save. Nothing was saved, so your next message starts it from the beginning. The agent no longer has the files and commits it changed or the conversation. What was already pushed to GitHub is still there.",
   "session.event.phase.interrupting": "Stopping",
   "session.event.phase.engine_stopped": "Engine stopped",
   "session.event.approvalCheckpointFailed.capture_failed":
@@ -1124,9 +1132,9 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
   "session.blocked.sourceDeleted":
     "元の Slack メッセージが削除されたため、セッションは停止しました。",
   "session.checkpointHeld.tooLarge":
-    "作業スペースが保存ポイントの容量上限を超えたため、保存できませんでした。保存できるまで、このセッションは作業枠を使い続けます。大きなファイルを削除するか作業スペースの外へ移すと解放されます。コミットは 256 MiB までしか保存されないため、大きなファイルをコミットした場合はそのコミットも取り消す必要があります。",
+    "作業スペースが保存ポイントの容量上限を超えたため、保存できませんでした。このまま保存できないと作業を止め、保存できなかった変更は失われます。大きなファイルを削除するか作業スペースの外へ移すと解放されます。コミットは 256 MiB までしか保存されないため、大きなファイルをコミットした場合はそのコミットも取り消す必要があります。",
   "session.checkpointHeld.failed":
-    "作業スペースの保存ポイントを残せませんでした。保存できるまで、このセッションは作業枠を使い続けます。",
+    "作業スペースの保存ポイントを残せませんでした。このまま保存できないと作業を止め、保存できなかった変更は失われます。",
   "session.progress.tools": "ツール呼び出し {count}",
   "session.progress.toolsAtLeast": "ツール呼び出し {count}+",
   "session.progress.time": "時間 {duration}",
@@ -1416,6 +1424,10 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
     "セッションが始まったコミットがリポジトリになくなったため、ブランチの今のコードに変更を合わせました。競合 {conflicts} か所、ブランチの内容のままのファイル {kept} 件、push していなかったため未コミットの変更になったコミット {commits} 件です。移していないのは、他のブランチ {branches} 件と stash {stashes} 件です。",
   "session.event.workspaceStashNotRestored":
     "保存ポイントに載せられなかった stash {count} 件は戻せていません。.gitignore で除外されるファイルを含むもの {ignored} 件、サイズ上限のため外したもの {overLimit} 件、git が受け付けなかったもの {skipped} 件です。必要なら作り直してください。",
+  "session.event.unsavedWorkDropped":
+    "保存に失敗し続けたため、この作業を止めました。もう一度話しかけると、最後に保存した時点（{savedAt}）から続けます。その後に変更したファイルとコミット、やり取りした内容はエージェントに残っていません。すでに GitHub に push したものはそのまま残っています。",
+  "session.event.unsavedWorkDropped.neverSaved":
+    "保存に失敗し続けたため、この作業を止めました。保存されたものがないため、もう一度話しかけると最初から始めます。変更したファイルとコミット、やり取りした内容はエージェントに残っていません。すでに GitHub に push したものはそのまま残っています。",
   "session.event.phase.interrupting": "停止中",
   "session.event.phase.engine_stopped": "エンジン停止",
   "session.event.approvalCheckpointFailed.capture_failed":

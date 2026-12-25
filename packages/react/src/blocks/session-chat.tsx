@@ -21,6 +21,7 @@ import {
   type TurnEventMessageKey,
   type TurnSummary,
   unrestoredPathsOf,
+  unsavedWorkOf,
   type WakeupDropReason,
   wakeupNoticeOf,
 } from "@werft-ai/contracts";
@@ -381,10 +382,11 @@ export function chatItems(
       } else if (
         unrestoredPathsOf(payload.data) !== null ||
         stashLeftOutOf(payload.data) !== null ||
-        replacedBaseOf(payload.data) !== null
+        replacedBaseOf(payload.data) !== null ||
+        unsavedWorkOf(payload.data) !== null
       ) {
-        // What a restore left out is gone from disk; the person may be
-        // counting on it, so it is said in the conversation.
+        // What a restore left out or a save missed is gone from disk; the
+        // person may be counting on it, so it is said in the conversation.
         items.push({
           kind: "notice",
           id: frame.id,

@@ -103,6 +103,7 @@ export * from "./surface/checkpoint-fallback-notice.ts";
 export * from "./surface/checkpoint-storage-limit-notice.ts";
 export * from "./surface/checkpoint-unrestored-notice.ts";
 export * from "./surface/unsaved-drain-notice.ts";
+export * from "./surface/unsaved-work-notice.ts";
 export * from "./surface/runtime-retired-notice.ts";
 export * from "./surface/uninstall-deadline.ts";
 export * from "./surface/release-unapplied-notice.ts";
@@ -444,6 +445,7 @@ export * from "./workers/worker-gateway.ts";
 export * from "./workers/worker-gateway-lease.ts";
 export type { WorkspaceSeal } from "./workers/worker-report-calls.ts";
 export { restorePlanOnWire } from "./workers/restore-plan-wire.ts";
+export { UNSAVED_RULES } from "./workers/unsaved-rules.ts";
 export type {
   EgressAccess,
   EgressGrant,

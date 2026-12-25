@@ -1644,12 +1644,22 @@ export const finalizeResponseSchema = z.object({
 // `memory_dropped`: what the attempt's turns could not hand in and no turn
 // of it was told, kept for the session's next attempt; the worker resends
 // the release once without it when a gateway older than it refuses it.
+// `unsaved`: the last turn that ran, which no checkpoint covers, and why.
+// Only from a worker told to go so (`leave_unsaved`): the session then goes
+// on from its last checkpoint instead of waiting for a recovery decision.
 export const releaseRequestSchema = workerScopeSchema
   .extend({
     reason: z.string().min(1),
     pause_control_id: z.string().min(1).optional(),
     stop_kind: z.literal("drain").optional(),
     memory_dropped: memoryDroppedSchema.optional(),
+    unsaved: z
+      .object({
+        turn_id: turnIdSchema,
+        reason: checkpointBlockReasonSchema,
+      })
+      .strict()
+      .optional(),
   })
   .strict();
 export const releaseResponseSchema = z.object({ released: z.boolean() });

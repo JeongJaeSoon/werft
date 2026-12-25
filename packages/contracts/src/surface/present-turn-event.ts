@@ -21,6 +21,7 @@ import {
   stoppedForSeatHandover,
   stoppedForWorkerChange,
   unrestoredPathsOf,
+  unsavedWorkOf,
 } from "../api/neutral-event.ts";
 import type { SessionStatus } from "../api/session.ts";
 import type { BudgetOwnerKind } from "../domain/budget.ts";
@@ -97,6 +98,8 @@ export type TurnEventMessageKey =
   | "session.event.workspacePathsNotRestoredUnnamed.one"
   | "session.event.workspaceStashNotRestored"
   | "session.event.workspaceBaseMissing"
+  | "session.event.unsavedWorkDropped"
+  | "session.event.unsavedWorkDropped.neverSaved"
   | `session.event.approvalCheckpointFailed.${ApprovalCheckpointFailure}`
   | "session.event.repositoryRestoreFailed"
   | "session.event.backgroundTasksStopped"
@@ -627,6 +630,19 @@ function system(data: Record<string, unknown>): TurnEventPresentation {
             overLimit: String(stash.overLimit),
             skipped: String(stash.skipped),
           }),
+        ],
+      };
+    }
+    const unsaved = unsavedWorkOf(data);
+    if (unsaved !== null) {
+      return {
+        label,
+        summary: [
+          unsaved.savedAt === null
+            ? message("session.event.unsavedWorkDropped.neverSaved")
+            : message("session.event.unsavedWorkDropped", {
+                savedAt: unsaved.savedAt,
+              }),
         ],
       };
     }

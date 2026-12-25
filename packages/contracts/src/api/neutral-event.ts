@@ -156,6 +156,29 @@ export function stashLeftOutOf(data: unknown): StashLeftOut | null {
   return left.ignored + left.overLimit + left.skipped === 0 ? null : left;
 }
 
+export const UNSAVED_WORK_DROPPED_SUBTYPE = "unsaved_work_dropped";
+
+/**
+ * What an `unsaved_work_dropped` event says: when the checkpoint the session
+ * goes on from was saved, null for a session never saved. Null for anything
+ * else.
+ */
+export function unsavedWorkOf(
+  data: unknown,
+): { savedAt: string | null } | null {
+  const record = asRecord(data);
+  if (
+    record === null ||
+    record.type !== "system" ||
+    record.subtype !== UNSAVED_WORK_DROPPED_SUBTYPE
+  ) {
+    return null;
+  }
+  return {
+    savedAt: typeof record.saved_at === "string" ? record.saved_at : null,
+  };
+}
+
 /**
  * The command names of a `background_tasks_stopped` event, or null for
  * anything else. The event arrives from a worker, so only names of that shape
