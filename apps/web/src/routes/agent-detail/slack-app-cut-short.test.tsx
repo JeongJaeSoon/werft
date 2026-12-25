@@ -48,6 +48,7 @@ const read = (app: AppRead["slack_app"]): AppRead => ({
   events: { state: "pending", checked_at: null, url: null },
   manifest_sync: null,
   reauthorization: null,
+  missing_features: [],
   warnings: [],
   config_token: "active",
 });

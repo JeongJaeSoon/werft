@@ -54,6 +54,7 @@ const appResponse = (slackApp: SlackApp | null): SlackAppRead => ({
   events: { state: "verified", checked_at: null, url: null },
   manifest_sync: null,
   reauthorization: null,
+  missing_features: [],
   warnings: [],
   config_token: "active",
 });
