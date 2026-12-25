@@ -23,6 +23,7 @@ import {
   type StartGitHubAppManifestResponse,
   type StartGitHubInstallationResponse,
 } from "@werft-ai/contracts";
+import { mint } from "@werft-ai/system";
 import {
   ACTOR_INACTIVE,
   type AuthorizationPolicy,
@@ -530,7 +531,7 @@ export function createGitHubAppService(deps: {
       const expiresAt = new Date(
         at.getTime() + GITHUB_APP_MANIFEST_STATE_TTL_SECONDS * 1000,
       );
-      const state = randomBytes(32).toString("base64url");
+      const state = mint("connectCheck");
       const login =
         body.owner.kind === "organization" ? body.owner.login : null;
       await manifests.states.issueState(
@@ -709,7 +710,7 @@ export function createGitHubAppService(deps: {
       const expiresAt = new Date(
         at.getTime() + GITHUB_INSTALLATION_STATE_TTL_SECONDS * 1000,
       );
-      const state = randomBytes(32).toString("base64url");
+      const state = mint("connectCheck");
       await installs.store.issueState(
         hashToken(state),
         {

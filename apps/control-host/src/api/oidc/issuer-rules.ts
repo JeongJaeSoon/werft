@@ -51,3 +51,17 @@ export function authorizationParams(
     ? { hd: only }
     : {};
 }
+
+/**
+ * Asks the provider to sign the person in again rather than send them back
+ * on the sign-in it still holds, and to say when they signed in
+ * (`auth_time`, which `max_age` makes required). A provider may ignore both:
+ * what it answers is what is judged.
+ */
+export function reauthParams(issuer: string): Record<string, string> {
+  return {
+    max_age: "0",
+    // Not a value Google documents for `prompt`.
+    ...(issuer === GOOGLE_ISSUER ? {} : { prompt: "login" }),
+  };
+}

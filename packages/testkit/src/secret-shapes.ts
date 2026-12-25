@@ -55,14 +55,19 @@ export function fakeSecrets(): FakeSecret[] {
       value: `${pat}_${drawn(LETTERS, 22)}${drawn(DIGITS, 60)}`,
       nearMisses: [`${pat}_${drawn(LETTERS, 19)}`],
     },
-    {
-      shape: "platform_token",
-      value: `wct_${drawn(LETTERS.slice(0, 26), 1)}${drawn(`${LETTERS}${DIGITS}`, 42)}`,
+    // One prefix the rule reads by its form, and the two it reads by name.
+    ...[
+      ["platform_token", "wct_"],
+      ["platform_token_long_prefix", "werft_"],
+      ["platform_token_trace", "egress-trace-"],
+    ].map(([shape = "", prefix = ""]) => ({
+      shape,
+      value: `${prefix}${drawn(LETTERS.slice(0, 26), 1)}${drawn(word, 42)}`,
       nearMisses: [
-        `wct_${drawn(LETTERS.slice(0, 26), 1)}${drawn(LETTERS, 38)}`,
-        `wct_${drawn(LETTERS.slice(26), 43)}`,
+        `${prefix}${drawn(LETTERS.slice(0, 26), 1)}${drawn(LETTERS, 38)}`,
+        `${prefix}${drawn(LETTERS.slice(26), 43)}`,
       ],
-    },
+    })),
     {
       shape: "private_key",
       value: `${keyEdge("BEGIN", "RSA PRIVATE")}\n${drawn(LETTERS, 64)}`,

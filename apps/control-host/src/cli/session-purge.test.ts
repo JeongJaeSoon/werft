@@ -325,7 +325,7 @@ test.each(["locked", "unversioned"])(
   },
 );
 
-test("while the bucket takes no record no session is touched, the run says the rest waits, and exits 1", async () => {
+test("while the bucket takes no record nothing of a session is deleted, the run says the rest waits, and exits 1", async () => {
   const due = [await dueSession(), await dueSession()];
   records.state.failing = 403;
   const log = logger();
@@ -338,9 +338,14 @@ test("while the bucket takes no record no session is touched, the run says the r
   ).toBe(1);
 
   expect(calls).toEqual(["close"]);
-  for (const sessionId of due) {
-    expect(await stateOf(sessionId)).toEqual({
-      cleanup: "deleted",
+  const states = [await stateOf(due[0] ?? ""), await stateOf(due[1] ?? "")];
+  // The one it stopped at has begun, and is shown to nobody again.
+  expect(states.map(({ cleanup }) => cleanup).sort()).toEqual([
+    "deleted",
+    "purging",
+  ]);
+  for (const state of states) {
+    expect(state).toMatchObject({
       events: 1,
       title: "a title a person wrote",
       receipts: [],
