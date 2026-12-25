@@ -370,6 +370,35 @@ describe("a woken turn that decided nothing", () => {
       { state: "ended", endReason: "giver_stopped" },
     ]);
   });
+
+  test("given up on after it answered, work that has asked something new since goes on", async () => {
+    const { id } = await handedOn();
+    const asks = async (question: string) => {
+      await h.receiverCalls(id, ASK_GIVER_TOOL, { question });
+      await h.done(id, "I asked.");
+      await h.apiPass();
+    };
+    await asks("Which year?");
+    for (let time = 1; time <= 2; time += 1) {
+      await h.wakes();
+      await w.runNext(FAILED);
+      await w.endings();
+    }
+    await h.wakes();
+    await w.runNext(FAILED, async (held) => {
+      await h.call(held, ANSWER_HANDOFF_TOOL, {
+        handoff_id: id,
+        answer: "This year.",
+      });
+      await h.apiPass();
+      await asks("Which currency?");
+    });
+    await w.endings();
+    expect(await h.wakes()).toEqual({ ...QUIET, given_up: 1, queued: 1 });
+    const { turn } = await w.runNext(REPLY);
+    expect(turn.input.text).toContain("Which currency?");
+    expect(turn.input.text).not.toContain("Which year?");
+  });
 });
 
 describe("[보안] which turn of a conversation hands work on", () => {
