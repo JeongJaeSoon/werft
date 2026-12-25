@@ -42,6 +42,7 @@ import {
 } from "./session-spec-pin.ts";
 import type { SessionThreadNotices } from "./thread-notices.ts";
 import { queuedTurnLimitedOn } from "./turn-caller-limit.ts";
+import { turnRunAgain } from "./turn-projections.ts";
 import { sameWorkspaceMcpServers } from "./workspace-mcp-egress.ts";
 
 const held = alias(agentReleases, "held_release");
@@ -185,7 +186,8 @@ async function previewMcpStart(
 /**
  * Keeps on the turn about to start the servers its person has to sign in to
  * again before the session has them, for the line under its answer: each once
- * in the session until they do, which makes the connection another.
+ * in the session until they do, which makes the connection another. A turn cut
+ * off and run again has no answer for it to stand under, so it moves on.
  */
 async function sayWhereToSignIn(
   tx: Database,
@@ -195,10 +197,18 @@ async function sayWhereToSignIn(
 ): Promise<void> {
   const due = start?.sign_in_again ?? [];
   if (turnId === undefined || due.length === 0) return;
+  const kepts = and(
+    eq(turns.sessionId, sessionId),
+    isNotNull(turns.signInAgain),
+  );
+  await tx
+    .update(turns)
+    .set({ signInAgain: null })
+    .where(and(kepts, turnRunAgain('"turns"')));
   const before = await tx
     .select({ turnId: turns.id, servers: turns.signInAgain })
     .from(turns)
-    .where(and(eq(turns.sessionId, sessionId), isNotNull(turns.signInAgain)));
+    .where(kepts);
   const said = before.flatMap(({ servers }) => servers ?? []);
   const unsaid = due.filter(
     ({ id, generation }) =>

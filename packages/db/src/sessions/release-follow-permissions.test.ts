@@ -7,12 +7,17 @@ import {
   type RuntimeConfig,
   type WorkerCapabilities,
 } from "@werft-ai/contracts";
-import type { Caller, WorkerGateway } from "@werft-ai/platform";
+import {
+  type Caller,
+  egressClientAddressOf,
+  type WorkerGateway,
+} from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, eq } from "drizzle-orm";
 import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
 import { agentGitHubSettingsOf } from "../github/index.ts";
 import {
+  createPostgresEgressForwardBinding,
   createPostgresSessionReader,
   createPostgresWorkspaceMcpEgressStore,
 } from "../index.ts";
@@ -38,6 +43,7 @@ import {
   testSessionCatalog,
 } from "../testing/spec-pins.ts";
 import { NEW_WORKER_LINE } from "./cut-off-input.ts";
+import { markCutTurnRetrySince } from "./cut-turn-retry-since.ts";
 
 /**
  * A session takes again, at each turn boundary, what a session started then
@@ -405,6 +411,7 @@ describe("a workspace server only the agent's own account is connected to", () =
 describe("a workspace server only the person's own account was connected to, which is to be signed in to again", () => {
   const TOLD: WorkerCapabilities = {
     ...CARRIES,
+    egress_start_bind: true,
     workspace_mcp_sign_in_again: true,
   };
 
@@ -542,6 +549,43 @@ describe("a workspace server only the person's own account was connected to, whi
     await scene.send("fifth input");
     expect(await poll(third.worker)).toMatchObject(DRAINING);
     expect(await scene.said()).toEqual({ 1: LINE, 5: LINE });
+  });
+
+  test("is said on the run again of a turn its worker was lost under, once", async () => {
+    await markCutTurnRetrySince(db);
+    const scene = await signedOutScene("needs_reauth");
+    const first = await scene.claimed();
+    const [credential] = await db
+      .select({ tokenHash: schema.workerCredentials.tokenHash })
+      .from(schema.workerCredentials)
+      .where(eq(schema.workerCredentials.purpose, "egress_report"));
+    const client = egressClientAddressOf("10.0.3.2");
+    if (!credential || client === null) throw new Error("nothing to bind");
+    await createPostgresEgressForwardBinding(db).start({
+      tokenHash: credential.tokenHash,
+      client,
+    });
+    await poll(first.worker);
+    expect(await scene.said()).toEqual({ 1: LINE });
+
+    // The console session it was asked in is a fixture's: none to stand on
+    // while it is judged whether the turn runs again.
+    const [asked] = await db.select().from(schema.turns);
+    const requesterAuth = asked?.requesterAuth ?? null;
+    await db.update(schema.turns).set({ requesterAuth: null });
+    await confirmExecutionGone(db, first.worker.executionId);
+    await db.update(schema.turns).set({ requesterAuth });
+    await db.update(schema.sessions).set({ restoreRetryAt: null });
+    const second = await scene.claimed();
+    const again = await poll(second.worker);
+    expect(again.input?.turn_id).toBe("2");
+    expect(await scene.said()).toEqual({ 2: LINE });
+
+    await finishTurn(gateway, second.worker, "2", false);
+    await scene.send("third input");
+    const third = await poll(second.worker);
+    expect(third.input?.message).toBe("third input");
+    expect(await scene.said()).toEqual({ 2: LINE });
   });
 
   test("is said to nobody while the account works, nor once others may read the session", async () => {

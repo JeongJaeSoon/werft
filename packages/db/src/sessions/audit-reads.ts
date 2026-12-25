@@ -319,10 +319,12 @@ async function auditMcpAccounts(
   sessionId: string,
   turnId: string,
 ): Promise<AuditMcpAccounts> {
-  // `ran`: the session up to the turn's end, and those its workspace was
-  // copied from, each up to the copy. receipts has no index on its session;
-  // the owner's, over those times, keeps the read to those rows. A refused
-  // call may name no owner: nothing was asked on anyone's.
+  // `ran`: the session until a later turn starts, and those its workspace was
+  // copied from, each up to the copy. What runs on after the turn ends is
+  // stored on it until then, and its calls name no turn. receipts has no
+  // index on its session; the owner's, over those times, keeps the read to
+  // those rows. A refused call may name no owner: nothing was asked on
+  // anyone's.
   const rows = rowsOf<{
     sequence: string | null;
     server: string;
@@ -331,18 +333,27 @@ async function auditMcpAccounts(
     unrecorded: boolean;
   }>(
     await db.execute(sql`
-      WITH RECURSIVE ran(id, source, since, until, own) AS (
+      WITH RECURSIVE later(sequence, started_at) AS (
+        SELECT n.sequence, n.started_at
+        FROM ${turns} t JOIN ${turns} n ON n.session_id = t.session_id
+          AND n.sequence > t.sequence AND n.started_at > t.started_at
+        WHERE t.session_id = ${sessionId} AND t.sequence = ${Number(turnId)}
+      ), ran(id, source, since, until, own, began) AS (
         SELECT s.id, s.forked_from_session_id, s.created_at,
-          coalesce(t.ended_at, now()) + interval '1 minute', true
+          coalesce((SELECT min(started_at) FROM later), now())
+            + interval '1 minute', true, t.started_at
         FROM ${turns} t JOIN ${sessions} s ON s.id = t.session_id
         WHERE s.owner_id = ${ownerId} AND t.session_id = ${sessionId}
           AND t.sequence = ${Number(turnId)}
         UNION ALL
-        SELECT s.id, s.forked_from_session_id, s.created_at, ran.since, false
+        SELECT s.id, s.forked_from_session_id, s.created_at, ran.since, false,
+          NULL
         FROM ran JOIN ${sessions} s ON s.id = ran.source
         WHERE s.owner_id = ${ownerId}
       )
-      SELECT CASE WHEN ran.own THEN r.target_ref ->> 'turn_id' END AS sequence,
+      SELECT CASE WHEN ran.own THEN coalesce(r.target_ref ->> 'turn_id',
+          CASE WHEN r.created_at >= ran.began THEN ${turnId}::text END)
+        END AS sequence,
         r.result ->> 'server_id' AS server, r.result ->> 'tool' AS tool,
         bool_or(r.result ->> 'connection_owner' = 'user') IS TRUE AS personal,
         bool_or(r.result ->> 'connection_owner' IS NULL
@@ -351,6 +362,8 @@ async function auditMcpAccounts(
         AND r.created_at >= ran.since AND r.created_at <= ran.until
         AND r.operation = 'call_mcp'
         AND r.target_ref ->> 'session_id' = ran.id::text
+        AND (ran.own AND r.target_ref ->> 'turn_id' IN (
+          SELECT sequence::text FROM later)) IS NOT TRUE
       WHERE r.result ->> 'tool' IS NOT NULL
         AND r.result ->> 'server_id' NOT IN (${sqlLiterals(BUILTIN_MCP_SERVER_NAMES)})
       GROUP BY 1, 2, 3 ORDER BY 2, 3`),

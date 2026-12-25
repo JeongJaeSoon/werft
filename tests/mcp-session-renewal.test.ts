@@ -123,6 +123,39 @@ test.each(["initialize", "notifications/initialized"])(
   },
 );
 
+test.each(["initialize", "notifications/initialized"])(
+  "an account changed again during %s is sent nothing in the session begun on the one before",
+  async (method) => {
+    const { up, now, whoami, sent } = await world();
+    await whoami();
+    now.account = accountMark();
+    const third = accountMark();
+    up.during(method, () => {
+      now.account = third;
+    });
+    expect(await whoami()).toMatchObject({
+      failed: expect.stringContaining("Session not found"),
+    });
+    expect(sent("tools/call")).toBe(1);
+    expect(await whoami()).toBe(third);
+
+    const calls = up.seen.filter((one) => one.session !== null);
+    const accountsOf = Map.groupBy(calls, (one) => one.session);
+    for (const each of accountsOf.values()) {
+      expect(new Set(each.map((one) => one.account)).size).toBe(1);
+    }
+    // None began on the second account and went on as the third.
+    const onThird = up.seen.filter(
+      (one) => one.account === `Bearer for-${third}`,
+    );
+    expect(onThird.map((one) => one.method)).toEqual([
+      "initialize",
+      "notifications/initialized",
+      "tools/call",
+    ]);
+  },
+);
+
 test("a server that gives out sessions no more is called without one", async () => {
   const { up, now, whoami } = await world();
   await whoami();

@@ -899,6 +899,78 @@ test("an audit read is told whose connection each of a turn's tools used, from t
   expect(await accounts("3")).toEqual({ tools: [], beforeOrIn: true });
 });
 
+test("an audit read of a turn is told of the calls made after it ended, however late, until a later turn starts", async () => {
+  const { ownerId } = await state();
+  const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000);
+  const call = (connection_owner: string, minutes: number, turnId?: string) =>
+    insertUnlinkedReceipt(db, {
+      id: randomUUID(),
+      ownerId,
+      requestId: null,
+      operation: "call_mcp",
+      targetRef: {
+        session_id: sessionId,
+        turn_id: turnId ?? null,
+        request_id: null,
+      },
+      status: "accepted",
+      result: { server_id: "tracker", tool: "read", connection_owner },
+      actor: null,
+      createdAt: ago(minutes),
+    });
+  const read = (of: string) =>
+    auditReads(db).auditMcpAccounts(ownerId, sessionId, of);
+  const readBy = (account: string) => [
+    { server: "tracker", tool: "read", account },
+  ];
+  await db
+    .update(sessions)
+    .set({ createdAt: ago(60) })
+    .where(eq(sessions.id, sessionId));
+  await turn(1, { ...asked(owner), startedAt: ago(50), endedAt: ago(49) });
+
+  // What went on after the turn called on the shared account, then its own.
+  await call("workspace", 40);
+  expect(await read("1")).toEqual({
+    tools: readBy("shared"),
+    beforeOrIn: false,
+  });
+  await call("user", 30);
+  const own = { tools: readBy("personal"), beforeOrIn: true };
+  expect(await read("1")).toEqual(own);
+
+  // The later turn is after it, and is not told of it as its own call.
+  await turn(2, { ...asked(owner), startedAt: ago(20), endedAt: ago(19) });
+  expect(await read("1")).toEqual(own);
+  expect(await read("2")).toEqual({ tools: [], beforeOrIn: true });
+});
+
+test("a turn is not told of a later one's calls, unless that one ran first", async () => {
+  const { ownerId } = await state();
+  const ago = (seconds: number) => new Date(Date.now() - seconds * 1_000);
+  await db
+    .update(sessions)
+    .set({ createdAt: ago(600) })
+    .where(eq(sessions.id, sessionId));
+  await turn(1, { ...asked(owner), startedAt: ago(300), endedAt: ago(200) });
+  await turn(2, { ...asked(owner), startedAt: ago(190), endedAt: ago(100) });
+  await insertUnlinkedReceipt(db, {
+    id: randomUUID(),
+    ownerId,
+    requestId: null,
+    operation: "call_mcp",
+    targetRef: { session_id: sessionId, turn_id: "2", request_id: null },
+    status: "accepted",
+    result: { server_id: "tracker", tool: "read", connection_owner: "user" },
+    actor: null,
+    createdAt: ago(180),
+  });
+  const read = () => auditReads(db).auditMcpAccounts(ownerId, sessionId, "1");
+  expect(await read()).toEqual({ tools: [], beforeOrIn: false });
+  await turn(1, { ...asked(owner), startedAt: ago(90), endedAt: ago(80) });
+  expect(await read()).toEqual({ tools: [], beforeOrIn: true });
+});
+
 test("an audit read is told of a call by an unrecorded connection alone, and of one in a session the workspace was copied from", async () => {
   const { ownerId } = await state();
   const accounts = (of: string) =>

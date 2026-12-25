@@ -19,6 +19,7 @@ export function startAccountMcpServer() {
   let holding = false;
   let failing: string | undefined;
   let keeping = true;
+  const during = new Map<string, () => void>();
   const server = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
@@ -33,6 +34,7 @@ export function startAccountMcpServer() {
       const account = request.headers.get("authorization");
       const session = request.headers.get("mcp-session-id");
       seen.push({ method, session, account });
+      during.get(method)?.();
       const answer = (result: object, headers = {}) =>
         Response.json({ jsonrpc: "2.0", id, result }, { headers });
       if (method === failing) return new Response("not now", { status: 500 });
@@ -79,6 +81,10 @@ export function startAccountMcpServer() {
     keepNone: () => {
       keeping = false;
       sessions.clear();
+    },
+    /** Runs `then` each time it is sent `method`, before it answers. */
+    during: (method: string, then: () => void) => {
+      during.set(method, then);
     },
     /** Answers `method` with a 500, until told another or none. */
     fail: (method?: string) => {

@@ -447,8 +447,8 @@ export interface SessionReader {
     sessionId: string,
     turnIds: readonly string[],
   ): Promise<ReadonlyMap<string, { name: string; count: number }[]>>;
-  // Whose connections the MCP calls of the session went out on, up to the end
-  // of the turn named.
+  // Whose connections the MCP calls of the session went out on, up to the last
+  // one a result stored on the turn named can hold, also after its end.
   auditMcpAccounts(
     ownerId: string,
     sessionId: string,
