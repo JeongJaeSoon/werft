@@ -65,6 +65,8 @@ export function createGitPusher(options: {
   /** How long a git may print nothing before it is taken to be stuck. */
   silentMs?: number;
   maxGitMemoryBytes?: number;
+  /** What a push's directory has room for; the disk's, unless told otherwise. */
+  roomOf?: (directory: string) => Promise<number>;
   /**
    * The credential URL workers are given; no push may add an address on
    * it. Empty, any packages route path is taken for one.
@@ -75,13 +77,14 @@ export function createGitPusher(options: {
 }): Pushable & PushReceivable {
   const internalRoute = internalRouteMatcher(options.internalOrigins ?? []);
   const gitRunner = options.gitRunner ?? defaultGitRunner;
+  const roomOf = options.roomOf ?? diskRoom;
 
   /** git in the bare repository of `directory`, on the disk's room as it is now. */
   async function gitIn(input: PushRemote & { directory: string }) {
     const { directory, headers, remoteUrl } = input;
     const limits = {
       cpuSeconds: CPU_SECONDS,
-      fileSizeBytes: Math.max(LEAST_FILE_BYTES, await diskRoom(directory)),
+      fileSizeBytes: Math.max(LEAST_FILE_BYTES, await roomOf(directory)),
       memoryBytes: options.maxGitMemoryBytes ?? DEFAULT_MAX_GIT_MEMORY_BYTES,
     };
     const baseEnv = { ...UNTRUSTED_GIT_ENV, LC_ALL: "C", TMPDIR: directory };

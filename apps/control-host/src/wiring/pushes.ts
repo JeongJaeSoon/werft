@@ -17,6 +17,7 @@ import {
   type SecretKey,
 } from "@werft-ai/platform";
 import { gitPushGrantKeyOf, routeGitPush } from "../api/egress/git-push.ts";
+import { pushSpaceFromEnv } from "../push-space.ts";
 import { wireGitPusher } from "./github-api.ts";
 import { gitleaksPushScanner, gitleaksTextScanner } from "./gitleaks.ts";
 
@@ -38,11 +39,16 @@ export function wirePushes(
       logger: StructuredLogger;
       secretKey: SecretKey;
       sessions: Parameters<typeof createSessionPush>[0]["store"];
-      git: Omit<Parameters<typeof wireGitPusher>[0], "scanner">;
+      git: Omit<Parameters<typeof wireGitPusher>[0], "roomOf" | "scanner">;
     },
 ) {
   const { db, logger, gate } = deps;
-  const pusher = wireGitPusher({ ...deps.git, scanner: gitleaksPushScanner() });
+  const space = pushSpaceFromEnv(process.env);
+  const pusher = wireGitPusher({
+    ...deps.git,
+    roomOf: space.roomOf,
+    scanner: gitleaksPushScanner(),
+  });
   const branches = createPostgresAgentPushedBranches(db);
   const targets = createPostgresPushTargets(db);
   const records = createPostgresSessionPushes(db);
@@ -60,6 +66,7 @@ export function wirePushes(
     sender: createPushSender({ gate, pusher, branches, logger }),
     receiver: pusher,
     logger,
+    ...space,
   });
   const retired = createRetiredPushes({
     store: createPostgresRetiredPushes(db),

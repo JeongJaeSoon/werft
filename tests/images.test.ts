@@ -39,6 +39,7 @@ import {
   SHUTDOWN_FAREWELL_MS,
 } from "../apps/control-host/src/api/shutdown.ts";
 import { PASS_LOOP_ROLES } from "../apps/control-host/src/pass-loop/loop.ts";
+import { PUSH_SPACE_BYTES } from "../apps/control-host/src/push-space.ts";
 import { DEFAULT_MAX_BODY_BYTES_IN_FLIGHT } from "../apps/egress-proxy/src/credential.ts";
 import {
   bodyRoomsFor,
@@ -4267,6 +4268,20 @@ describe("compose publishes nothing beyond loopback and runs pinned images", () 
     }
   });
 
+  // /tmp is memory in Compose and 1 GiB in the chart, and a push is any size.
+  test("the api holds what sessions push on the disk, in both installations", () => {
+    expect(services.api?.volumes).toEqual(["push-scratch:/var/tmp"]);
+    expect(services.api?.environment?.PUSH_SCRATCH_DIR).toBe("/var/tmp");
+    const chart = read("deploy/helm/werft/templates/api.yaml");
+    expect(chart).toMatch(/name: PUSH_SCRATCH_DIR\n +value: \/var\/tmp\n/);
+    expect(chart).toMatch(/name: push-scratch\n +mountPath: \/var\/tmp\n/);
+    // A Pod past the limit is evicted, so the api stops well short of it.
+    const limit = /name: push-scratch\n +emptyDir:\n +sizeLimit: (\d+)Gi\n/;
+    expect(Number(limit.exec(chart)?.[1]) * 1024 ** 3).toBe(
+      2 * PUSH_SPACE_BYTES,
+    );
+  });
+
   test("the egress proxy is held to what a worker is, and its memory is bounded", () => {
     const proxy = services["egress-proxy"];
     expect(proxy?.read_only).toBe(true);
@@ -4923,6 +4938,7 @@ describe("compose layers", () => {
         "fake-github-key",
         "local-s3-data",
         "postgres-data",
+        "push-scratch",
       ]);
       expect(services.localstack?.volumes).toEqual(
         expect.arrayContaining([
@@ -5149,7 +5165,9 @@ describe("compose layers", () => {
       ).toContain(
         `${TEST_OPS_SETTINGS.PLATFORM_SETTINGS_DOCUMENT}:/settings/installation.json`,
       );
-      expect(services.api?.volumes ?? []).toEqual([]);
+      expect(services.api?.volumes?.map(({ source }) => source)).toEqual([
+        "push-scratch",
+      ]);
       expect(services.api?.environment?.AWS_ENDPOINT_URL).toBeUndefined();
     },
     COMPOSE_RENDER_TIMEOUT_MS,
@@ -5518,7 +5536,9 @@ describe("compose layers", () => {
             set: service.environment?.[variable] !== undefined,
           }).toEqual({ name, variable, set: holdsKey(name, variable) });
       }
-      expect(services.api?.volumes ?? []).toEqual([]);
+      expect(services.api?.volumes?.map(({ source }) => source)).toEqual([
+        "push-scratch",
+      ]);
     },
     COMPOSE_RENDER_TIMEOUT_MS,
   );

@@ -80,7 +80,7 @@ x-pass-loop-bun-options: &pass-loop-bun-options --smol
 # securityContext does: a read-only root, no capability and no way to gain
 # one. /tmp is the only path it writes: status files, and what a command an
 # operator runs leaves for `docker compose exec` to read. The api takes a
-# larger /tmp of its own.
+# larger /tmp of its own, and a volume for the pushes it holds.
 x-app-confinement: &app-confinement
   read_only: true
   cap_drop: [ALL]
@@ -359,10 +359,13 @@ services:
     # holds none of it, leaving the former per-verification allocation as
     # headroom. /tmp is memory, and what is written there counts here: each
     # verification a bundle (DEFAULT_MAX_WORKSPACE_BUNDLE_BYTES) and git's
-    # copy of it, an approved push the same. So:
+    # copy of it, and what the two gitleaks at once are handed (at most
+    # MAX_READ_BYTES of a push each). So:
     #   2 x (2 x 1536) MiB = 6144 MiB for verification
     #   + 512 MiB for the API itself
-    #   + 3 x (2 x 256) MiB = 1536 MiB, the size of /tmp    = 8192 MiB
+    #   + 2 x (2 x 256) + 512 MiB = 1536 MiB, the size of /tmp    = 8192 MiB
+    # A session's push has no size to count here, so it is held on the disk,
+    # in the volume at PUSH_SCRATCH_DIR.
     # A crafted delta can drive index-pack to the cap, so the process bounds,
     # not a representative measurement, set the limit.
     # Change the two values together: raising the cap without the limit
@@ -372,6 +375,9 @@ services:
     <<: *app-confinement
     tmpfs:
       - /tmp:uid=1000,gid=1000,size=1536m
+    volumes:
+      # The image's /var/tmp is any user's to write, and so is the volume.
+      - push-scratch:/var/tmp
     # Like the other long-running services: an api the OOM killer or a crash
     # ended comes back on its own rather than waiting for someone to start it.
     restart: unless-stopped
@@ -483,6 +489,8 @@ services:
       CHECKPOINT_OBJECT_PROTECTION: ${CHECKPOINT_OBJECT_PROTECTION:-locked}
       # Sized with mem_limit above.
       CHECKPOINT_GIT_MEMORY_MB: ${CHECKPOINT_GIT_MEMORY_MB:-1536}
+      # The volume above. Not a value to set.
+      PUSH_SCRATCH_DIR: /var/tmp
       # Trace export. Off unless OTEL_TRACES_EXPORTER=otlp; empty means unset
       # to the API. Workers receive their settings in the claim; the slack
       # service gets the collector's and the tenant keys below as well.
@@ -875,3 +883,4 @@ networks:
 
 volumes:
   postgres-data:
+  push-scratch:
