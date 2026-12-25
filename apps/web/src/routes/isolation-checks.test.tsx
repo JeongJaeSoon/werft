@@ -208,7 +208,7 @@ describe("the isolation checks", () => {
   test("each reason counts as the contract counts it", () => {
     const of = (kind: string) =>
       Object.entries(GATE_REASONS)
-        .filter(([, state]) => state === kind)
+        .filter(([, [state]]) => state === kind)
         .map(([reason]) => reason)
         .sort();
     expect(of("failed")).toEqual(

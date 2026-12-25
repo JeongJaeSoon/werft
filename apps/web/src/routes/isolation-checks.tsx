@@ -11,7 +11,7 @@ import {
 import type { ReactNode } from "react";
 import { DockerGuide } from "../components/docker-guide.tsx";
 import { docsSiteUrl } from "../docs-site.ts";
-import { type Translate, useI18n } from "../i18n/i18n.tsx";
+import { type MessageKey, type Translate, useI18n } from "../i18n/i18n.tsx";
 import { sectionTarget } from "./integration-sections.tsx";
 
 type Results = Pick<
@@ -29,31 +29,46 @@ const DOT = {
   not_checked: "idle",
 } as const satisfies Record<State, string>;
 
-/** What each reason says of the check: that it failed, could not tell, or has no result that counts. */
-export const GATE_REASONS: Record<
+const STATE_WORDS = {
+  passed: "isolationChecks.state.passed",
+  failed: "isolationChecks.state.failed",
+  unproven: "isolationChecks.state.unproven",
+  not_checked: "isolationChecks.state.not_checked",
+} as const satisfies Record<State, MessageKey>;
+
+const WORKER_WORDS = {
+  passed: "isolationChecks.worker.passed",
+  failed: "isolationChecks.worker.failed",
+  unproven: "isolationChecks.worker.unproven",
+  not_checked: "isolationChecks.worker.not_checked",
+} as const satisfies Record<State, MessageKey>;
+
+/** What each reason says of the check: that it failed, could not tell, or has no result that counts; and its words. */
+export const GATE_REASONS = {
+  host_devices_visible: ["failed", "isolationChecks.gate.host_devices_visible"],
+  no_virtio_devices: ["failed", "isolationChecks.gate.no_virtio_devices"],
+  same_kernel_as_node: ["failed", "isolationChecks.gate.same_kernel_as_node"],
+  not_a_vm_runtime: ["failed", "isolationChecks.gate.not_a_vm_runtime"],
+  network_reached: ["failed", "isolationChecks.gate.network_reached"],
+  admission_missing: ["failed", "isolationChecks.gate.admission_missing"],
+  source_spoofed: ["failed", "isolationChecks.gate.source_spoofed"],
+  peer_impersonated: ["failed", "isolationChecks.gate.peer_impersonated"],
+  no_kata_node: ["unproven", "isolationChecks.gate.no_kata_node"],
+  target_unknown: ["unproven", "isolationChecks.gate.target_unknown"],
+  probe_unreadable: ["unproven", "isolationChecks.gate.probe_unreadable"],
+  ipv6_unproven: ["unproven", "isolationChecks.gate.ipv6_unproven"],
+  settings_changed: ["not_checked", "isolationChecks.gate.settings_changed"],
+  not_checked: ["not_checked", "isolationChecks.gate.not_checked"],
+  check_expired: ["not_checked", "isolationChecks.gate.check_expired"],
+} as const satisfies Record<
   DockerGate["reason_codes"][number],
-  Exclude<State, "passed">
-> = {
-  host_devices_visible: "failed",
-  no_virtio_devices: "failed",
-  same_kernel_as_node: "failed",
-  not_a_vm_runtime: "failed",
-  network_reached: "failed",
-  admission_missing: "failed",
-  source_spoofed: "failed",
-  peer_impersonated: "failed",
-  no_kata_node: "unproven",
-  target_unknown: "unproven",
-  probe_unreadable: "unproven",
-  ipv6_unproven: "unproven",
-  settings_changed: "not_checked",
-  not_checked: "not_checked",
-  check_expired: "not_checked",
-};
+  readonly [Exclude<State, "passed">, MessageKey]
+>;
 
 function gateState({ state, reason_codes }: DockerGate): State {
   if (state === "open") return "passed";
-  const states = reason_codes.map((reason) => GATE_REASONS[reason]);
+  // One a newer API gives counts as nothing here, so never as a pass.
+  const states = reason_codes.map((reason) => GATE_REASONS[reason]?.[0]);
   return states.includes("failed")
     ? "failed"
     : states.includes("not_checked")
@@ -122,7 +137,7 @@ function WorkerRow({ check }: { readonly check: WorkerCheck }) {
       warns={check.node_ports.length > 0}
     >
       <Line>
-        {t(`isolationChecks.worker.${check.state}`, {
+        {t(WORKER_WORDS[check.state], {
           names: namesOf(t, check.reached),
         })}{" "}
         {check.state === "passed" ? null : guide("isolation-verdict")}
@@ -155,7 +170,7 @@ function DockerRow({ gate }: { readonly gate: DockerGate }) {
           .filter((reason) => Object.hasOwn(GATE_REASONS, reason))
           .map((reason) => (
             <Line key={reason}>
-              {t(`isolationChecks.gate.${reason}`, {
+              {t(GATE_REASONS[reason][1], {
                 names: namesOf(t, gate.reached),
               })}
             </Line>
@@ -210,9 +225,7 @@ function CheckRow({
         </>
       }
       actions={
-        <StatusText status={DOT[state]}>
-          {t(`isolationChecks.state.${state}`)}
-        </StatusText>
+        <StatusText status={DOT[state]}>{t(STATE_WORDS[state])}</StatusText>
       }
     />
   );
