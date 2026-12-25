@@ -121,6 +121,7 @@ function pass(
           // Ended long ago: no wait between tries is left.
           endedAt: new Date(Date.now() - HOUR_MS),
           wentOut: false,
+          called: true,
           callInFlight: false,
           waitedOnProvider: false,
           callTooLarge: false,
