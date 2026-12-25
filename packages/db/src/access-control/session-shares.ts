@@ -237,20 +237,26 @@ export async function sessionCostsSeen(
  * With `act`, whether they may do that to it instead (`decideReach`).
  * `ofThousands`: the same answer, asked of so many sessions that the agents
  * the viewer is inside of are better looked up once for all than again for
- * each.
+ * each. `"givers_first"`: that, in a statement that holds the rule many times
+ * and begins with `seenGivers`, so that the rule of the sessions that handed
+ * work on is planned and asked once.
  */
 export function sessionVisibleTo(
   db: Database,
   viewer: SessionViewer,
   act: SessionReachAct = "view_session",
-  ofThousands = false,
+  ofThousands: boolean | "givers_first" = false,
 ): SQL {
   const door = doorOpenTo(viewer);
   // The conversation is its giver's agent's: who reads the work may use the
   // agent that does it too, whichever way they come to it.
   const uses = sql`(${sessions}.handed_by_agent_id IS NULL OR EXISTS (SELECT 1 FROM ${agentReleases} har WHERE har.id = ${sessions}.agent_release_id AND ${uuidIn(sql`har.agent_id`, viewer.agentIds)}))`;
+  const own = withinShare(db, viewer, act, door, ofThousands !== false);
+  if (ofThousands === "givers_first") {
+    return sql`(${uses} AND ${own} AND (${sessions}.handed_from_session_id IS NULL OR ${sessions}.handed_from_session_id IN (SELECT sg.id FROM seen_givers sg)))`;
+  }
   return sql`(${uses} AND ${andOfGiver(
-    withinShare(db, viewer, act, door, ofThousands),
+    own,
     // Few sessions have a giver: each is asked about by itself.
     withinShare(db, viewer, "view_session", door),
   )})`;
@@ -265,6 +271,18 @@ export function sessionVisibleTo(
  */
 const andOfGiver = (rule: SQL, giverRule: SQL): SQL =>
   sql`(${rule} AND (${sessions}.handed_from_session_id IS NULL OR EXISTS (SELECT 1 FROM (SELECT giver.* FROM ${sessions} giver WHERE giver.id = ${sessions}.handed_from_session_id AND NOT ${sessionCleanedUp(sql`giver.id`)}) AS ${sql.identifier("sessions")} WHERE ${giverRule})))`;
+
+/**
+ * What a statement that asks `sessionVisibleTo` `"givers_first"` begins with:
+ * of the owner's sessions that handed work on, those the viewer sees. Without
+ * it the statement fails.
+ */
+export const seenGivers = (
+  db: Database,
+  ownerId: string,
+  viewer: SessionViewer,
+): SQL =>
+  sql`WITH seen_givers AS MATERIALIZED (SELECT ${sessions.id} FROM ${sessions} WHERE ${sessions.id} IN (SELECT hs.handed_from_session_id FROM ${sessions} hs WHERE hs.owner_id = ${ownerId} AND hs.handed_from_session_id IS NOT NULL) AND NOT ${sessionCleanedUp(sessions.id)} AND ${withinShare(db, viewer, "view_session", doorOpenTo(viewer), true)})`;
 
 /** The session that handed another its work, unless its content is cleaned up. */
 export async function giverSession(db: Database, sessionId: string) {

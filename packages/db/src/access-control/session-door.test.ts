@@ -9,6 +9,7 @@ import { drizzle } from "drizzle-orm/pglite";
 import {
   createPostgresRoutineStore,
   createPostgresSessionCleanupAdmin,
+  createPostgresSessionFleet,
   createPostgresSessionReader,
 } from "../index.ts";
 import type { Database } from "../queries.ts";
@@ -784,6 +785,50 @@ describe("a session passes the door of where it was asked for, then its share", 
         }
       });
     });
+
+    test.each([
+      "console/private",
+      "console/people",
+      "dm/workspace",
+      "public/workspace",
+      "private/private_channel",
+    ])(
+      "is counted for those who see it, and for the others among what they cannot: from %s",
+      async (giver) => {
+        const totalOf = (counts: Record<string, number>) =>
+          Object.values(counts).reduce((sum, n) => sum + n, 0);
+        const counted = new Set<number>();
+        const present = [conversation.private, conversation.public];
+        const starter = await viewerOf("starter", present);
+        const viewers = [starter];
+        for (const who of PEOPLE) viewers.push(await viewerOf(who, present));
+        await handedFrom(giver, async (tx) => {
+          const reader = createPostgresSessionReader(tx);
+          const fleet = createPostgresSessionFleet(tx);
+          const same = async (viewer: SessionViewer) => {
+            const one = (await sees(tx, viewer)) ? 1 : 0;
+            const query = { q: child(), by: "agent" } as const;
+            const { counts } = await reader.countSessions(ws, query, viewer);
+            expect(totalOf(counts)).toBe(one);
+            const unseen = await fleet.outOfViewCounts(
+              ws,
+              { q: child() },
+              viewer,
+            );
+            expect(totalOf(unseen)).toBe(1 - one);
+            counted.add(one);
+          };
+          for (const viewer of viewers) await same(viewer);
+          await seedSessionCleanup(tx, {
+            sessionId: sessionOf.get(giver) as string,
+            workspaceId: ws,
+            state: "deleted",
+          });
+          await same(starter);
+        });
+        expect([...counted].sort()).toEqual([0, 1]);
+      },
+    );
 
     test("is not seen by one who may not use the agent that does it, though they asked for it", async () => {
       const starter = await viewerOf("starter", []);

@@ -118,6 +118,7 @@ export {
   placeMostlySeen,
   readScope,
   requestPlace,
+  seenGivers,
   sessionAudienceCount,
   sessionCostSeenBy,
   sessionCostsSeen,
