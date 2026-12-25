@@ -84,7 +84,8 @@ const at = (second: number) =>
 
 /**
  * The agent called at `askedTs` and its reply at `answeredTs`, in the thread
- * too. `woken`: by what came back of work handed on for that call.
+ * too. `woken`: by what came back of work handed on for that call, or by a
+ * follow-up it set.
  */
 async function turn(
   askedTs: string,
@@ -94,7 +95,7 @@ async function turn(
     text?: string;
     decision?: string;
     requester?: string;
-    woken?: boolean;
+    woken?: "handoff" | "follow_up";
   } = {},
 ) {
   const id = randomUUID();
@@ -115,7 +116,23 @@ async function turn(
       options.woken ? null : JSON.stringify({ slackUserId: asker }),
     ],
   );
-  if (options.woken) {
+  if (options.woken === "follow_up") {
+    await client.query(
+      `INSERT INTO conversation_follow_ups (id, workspace_id, agent_id, conversation_id, topic_id, armed_turn_id, asked_by_kind, asked_by_id, source_ts, due_at, ended_at, state, woken_turn_id)
+       VALUES ($1, $2, $3, $4, $5, $6, 'slack_user', $7, $8, now() + interval '1 hour', now(), 'woken', $9)`,
+      [
+        randomUUID(),
+        WORKSPACE,
+        agent,
+        CONVERSATION,
+        topicId,
+        randomUUID(),
+        asker,
+        askedTs,
+        id,
+      ],
+    );
+  } else if (options.woken === "handoff") {
     const handoffId = randomUUID();
     await client.query(
       `INSERT INTO agent_handoffs (id, workspace_id, giver_agent_id, receiver_agent_id, giver_topic_id, giver_turn_id, giver_source_ts, conversation_id, send_key, asked_by_user_id, person_wrote_at, next_open_at)
@@ -261,7 +278,7 @@ describe("the question open to a reply's writer", () => {
   test("[보안] is the one the agent asked once work it handed on for them came back, and nobody else's", async () => {
     await turn(at(1), at(2), { text: "I handed it on." });
     await turn(at(3), at(4), { asker: OTHER, text: "Done." });
-    await turn(at(1), at(5), { woken: true, text: "Which year?" });
+    await turn(at(1), at(5), { woken: "handoff", text: "Which year?" });
     expect(await openTo(at(6), OTHER)).toBeNull();
     const question = await openTo(at(7), ASKER, "This year.");
     expect(question?.text).toBe("Which year?");
@@ -273,6 +290,12 @@ describe("the question open to a reply's writer", () => {
       ts: at(7),
       answered: { posts: [{ ts: at(1) }, { ts: at(5), own: true }] },
     });
+  });
+
+  test("is none of a turn a follow-up woke: only work handed on brings the call back", async () => {
+    await turn(at(1), at(2), { text: "I will look again." });
+    await turn(at(1), at(5), { woken: "follow_up", text: "Which year?" });
+    expect(await openTo(at(6))).toBeNull();
   });
 
   test("a mention of theirs after it answered it; one that came after the reply did not", async () => {
