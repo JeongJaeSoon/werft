@@ -1033,6 +1033,52 @@ describe("a light checkpoint whose base commit is gone", () => {
     ).toEqual([]);
   });
 
+  test("is merged however long the files took to move up from the clone", async () => {
+    const from = await session(everyKindOfChange);
+    await rewriteRemote(rewritten);
+    const next = await replacement(from);
+    // The move changes each file's ctime, which git's index holds in seconds:
+    // the real git, except that its clone ends in an earlier second.
+    const bin = join(scratch, "bin");
+    await mkdir(bin);
+    await writeFile(
+      join(bin, "git"),
+      `#!/bin/sh\n${Bun.which("git")} "$@" || exit\nfor arg; do [ "$arg" = clone ] && sleep 1.1; done\nexit 0\n`,
+      { mode: 0o755 },
+    );
+    const path = process.env.PATH;
+    process.env.PATH = `${bin}:${path ?? ""}`;
+    let plan: Awaited<ReturnType<typeof next.restore>>;
+    try {
+      plan = await next.restore();
+    } finally {
+      process.env.PATH = path;
+    }
+
+    expect(plan.replacedBase).toMatchObject({ conflicts: 1 });
+    expect(await read("clash.txt")).toContain("the session's\n");
+    expect(existsSync(join(workspace, "gone.txt"))).toBe(false);
+  });
+
+  test("is merged into a file whose stored line endings its attributes would change", async () => {
+    const from = await session(() =>
+      writeFile(join(workspace, "edited.txt"), "the session's\n"),
+    );
+    await rewriteRemote({ "edited.txt": "the remote's\r\n" });
+    await writeFile(join(other, ".gitattributes"), "*.txt text\n");
+    await git(other, "add", ".gitattributes");
+    await git(other, "commit", "--quiet", "-m", "attributes");
+    await git(other, "push", "--quiet", origin, "rewritten:main");
+    expect(await git(other, "show", "HEAD:edited.txt")).toBe(
+      "the remote's\r\n",
+    );
+
+    const plan = await (await replacement(from)).restore();
+
+    expect(plan.replacedBase).toMatchObject({ conflicts: 1, kept: [] });
+    expect(await read("edited.txt")).toContain("the session's\n");
+  });
+
   test("leaves the workspace alone when access goes before the fresh clone", async () => {
     const from = await session(everyKindOfChange);
     await rewriteRemote(rewritten);
