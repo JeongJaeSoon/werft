@@ -1771,7 +1771,69 @@ describe("a reply whose judgment could not be read", () => {
     expect(await open()).toBe(0);
   });
 
-  test("one whose judgment waited out the provider is judged again alone, the one before it staying judged", async () => {
+  test("a claim let go before its unread replies are answered answers none of them: the next claim does, once", async () => {
+    const at = await place();
+    await mention(at, MID_THREAD);
+    await hold(at, "100.000004", "one");
+    await hold(at, REPLY, "two");
+    const store = createPostgresM1JudgmentStore(db);
+    const judged: string[] = [];
+    const spoken: [by: string, target: string, context: string[]][] = [];
+    const runAs = (
+      by: string,
+      clock: () => number,
+      finishReply: typeof store.finishReply,
+    ) =>
+      runReplyJudgments({
+        store: {
+          ...store,
+          claimReplies: () => store.claimReplies({ now: new Date(clock()) }),
+          finishReply,
+        },
+        judge: {
+          judge: (subject, options) => {
+            judged.push(subject.posts[0]?.ts ?? "");
+            return unread.judge(subject, options);
+          },
+        },
+        speaker: {
+          speak: async ({ target, context }) =>
+            void spoken.push([by, target.ts, context.map(({ ts }) => ts)]),
+        },
+        logger: { warn: () => {}, info: () => {} },
+        clock,
+        deadline: Number.POSITIVE_INFINITY,
+      });
+    const start = Date.now();
+    const lapsed = start + 121_000;
+    const written: unknown[] = [];
+    await runAs(
+      "late",
+      () => start,
+      async (...args) => {
+        const first = written.length === 0;
+        // Another replica lets the claim go right before the first write, and
+        // claims what is left right after it.
+        if (first) {
+          await store.claimReplies({
+            now: new Date(lapsed),
+            skip: [{ agentId: AGENT, teamId: TEAM, channelId: CHANNEL }],
+          });
+        }
+        const result = await store.finishReply(...args);
+        written.push(result);
+        if (first) await runAs("next", () => lapsed, store.finishReply);
+        return result;
+      },
+    );
+    expect(written).toHaveLength(2);
+    expect(written).not.toContain("written");
+    expect(judged).toEqual(["100.000004", REPLY]);
+    expect(spoken).toEqual([["next", REPLY, ["100.000004"]]]);
+    expect(await open()).toBe(0);
+  });
+
+  test("one whose judgment waited out the provider is judged again alone,the one before it staying judged", async () => {
     const at = await place();
     await mention(at, MID_THREAD);
     await hold(at, "100.000004", "one");
