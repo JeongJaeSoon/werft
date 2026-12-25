@@ -475,8 +475,9 @@ export interface SessionReader {
   /**
    * Which of these agents and releases `viewer` is not told of: the ids
    * given that name such an agent or a release of one, and, when `sessionId`
-   * is given, that session's own agent and release when it is one. An id of
-   * no agent is not hidden; there is nothing to hide.
+   * is given, that session's own agent and release when it is one; for
+   * `routineId`, the routine's agent. An id of no agent is not hidden; there
+   * is nothing to hide.
    */
   hiddenAgentRefs(
     ownerId: string,
@@ -485,6 +486,7 @@ export interface SessionReader {
       agentIds: readonly string[];
       releaseIds: readonly string[];
       sessionId: string | null;
+      routineId?: string;
     },
   ): Promise<{
     agentIds: ReadonlySet<string>;

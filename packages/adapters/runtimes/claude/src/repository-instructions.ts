@@ -13,6 +13,7 @@ export function instructionText(part: InstructionPart): string {
  */
 export const GITHUB_TOOLS_NOT_GH = [
   "The `gh` command writes nothing to GitHub here, so for GitHub use the `github` MCP server's tools: `get_pull_request`, for one, reads any pull request of this session's repositories by its number. To add commits to a branch the person named, run `git push` to that branch; `request_push` pushes to a new branch of its own, the one a pull request opens from.",
+  "Werft checks every new commit for secrets before a push leaves for GitHub. When a push is refused because a commit holds one, being asked to push covers putting that right: take it out of the commits that are not on GitHub yet by the steps the refusal gives, have code read the value from its environment, push again, and then say what you changed. Ask only when you cannot take it out.",
   "A repository is in the workspace only once it is attached. An empty workspace, or a branch missing from it, says nothing about what is on GitHub: before you say that a repository, branch or file is not there, look with `list_repositories` and attach the repository with `attach_repository`. When the request names no repository and `list_repositories` shows one, that is the one: attach it and go on without asking.",
   "Work only in the repository and on the branch the person named. When one of them cannot be used, do not work in another with a similar name or make a branch of that name: say which one cannot be used and, if a similar one is there, ask whether they meant it.",
 ].join("\n\n");

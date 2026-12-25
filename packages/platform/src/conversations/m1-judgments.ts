@@ -26,6 +26,7 @@ import {
 import {
   M1_RECHECK_MS,
   type M1Judge,
+  type M1Judgment,
   type M1Post,
   type M1Record,
   type M1Subject,
@@ -53,6 +54,10 @@ export type ClaimedReplyJudgment = {
   subject: M1Subject;
   /** Held in the buffer with its text: no session's turn took the reply. */
   held?: boolean;
+  /** A person called the agent in the reply's thread, by a mention before it. */
+  called?: boolean;
+  /** The agent's own bot users in the reply's Slack team. */
+  botUserIds?: readonly string[];
   /** As JudgmentBatch's: when the claim's channel marks were done. */
   readAt?: string;
   /**
@@ -637,13 +642,51 @@ function spokenTarget(
 ): M1Post | null {
   if (
     record === null ||
-    record.verdict.outcome !== "judged" ||
     record.verdict.decision !== "speak" ||
     record.target === null
   ) {
     return null;
   }
   return posts.find((post) => post.ts === record.target) ?? null;
+}
+
+/** A person or a group of people named in a Slack message's text, by its id. */
+const NAMED = /<(?:@|!subteam\^)([A-Z0-9]+)(?:\|[^>]*)?>/g;
+
+/** Whether a text names someone, and not the agent among them. */
+function namesOnlyOthers(body: string, botUserIds: readonly string[] = []) {
+  const named = [...body.matchAll(NAMED)].map(([, id]) => id ?? "");
+  return named.length > 0 && !named.some((id) => botUserIds.includes(id));
+}
+
+/**
+ * The record of a reply whose judgment could not be read. In a thread the
+ * agent was called in the reply is spoken to, as silence would lose it: unless
+ * it names others alone. A held reply can name the agent too, by an edit.
+ * Any other reply stays quiet, and one of work going on goes to its work.
+ */
+function recordOf(
+  claimed: ClaimedReplyJudgment,
+  { record, unread }: M1Judgment,
+): M1Record | null {
+  const { grade, posts } = claimed.subject;
+  const [post] = posts;
+  if (
+    record === null ||
+    unread !== true ||
+    claimed.held !== true ||
+    claimed.called !== true ||
+    (grade !== "m1_engaged" && grade !== "m1") ||
+    post === undefined ||
+    namesOnlyOthers(post.body, claimed.botUserIds)
+  ) {
+    return record;
+  }
+  return {
+    ...record,
+    verdict: { outcome: "failed", decision: "speak", reason: "malformed" },
+    target: post.ts,
+  };
 }
 
 async function speakSafely(
@@ -790,7 +833,7 @@ async function judgeReply(
       });
       waitedOut ||= judgment.waitedOut === true;
       askAgainAt = judgment.askAgainAt ?? askAgainAt;
-      return judgment.record;
+      return recordOf(claimed, judgment);
     } catch (error) {
       deps.logger.warn("Reply judgment failed", {
         judgment_id: claimed.id,

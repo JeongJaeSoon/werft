@@ -1,4 +1,4 @@
-import { createHash, randomBytes } from "node:crypto";
+import { createHash } from "node:crypto";
 import {
   isMcpToolName,
   isRecord,
@@ -9,6 +9,7 @@ import {
   WORKSPACE_MCP_UNLISTABLE_TEXT_MAX,
 } from "@werft-ai/contracts";
 import { OutsideError } from "@werft-ai/runtime-core";
+import { mint } from "@werft-ai/system";
 import {
   type ClientAuthMethod,
   type ListedWorkspaceMcpTool,
@@ -481,7 +482,7 @@ export function manualAuthMethod(
 }
 
 export function pkcePair(): { verifier: string; challenge: string } {
-  const verifier = randomBytes(32).toString("base64url");
+  const verifier = mint("connectCheck");
   const challenge = createHash("sha256").update(verifier).digest("base64url");
   return { verifier, challenge };
 }

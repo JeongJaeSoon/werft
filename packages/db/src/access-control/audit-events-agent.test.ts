@@ -7,7 +7,6 @@ import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import type { Database } from "../queries.ts";
-import { createPostgresRoutineStore } from "../routines/routine-store.ts";
 import * as schema from "../schema.ts";
 import {
   agentReleases,
@@ -18,7 +17,6 @@ import {
   users,
   workspaces,
 } from "../schema.ts";
-import { routineInput, routineWorld } from "../testing/routines.ts";
 import { makeFixtureRelease, sessionPinColumns } from "../testing/spec-pins.ts";
 import { createPostgresAuditLogReader } from "./audit-events.ts";
 import { createPostgresDecisionLog } from "./authz-decisions.ts";
@@ -306,67 +304,43 @@ describe("audit log reader: one agent's rows and MCP calls", () => {
     });
   });
 
-  test("a call or a push request of a routine's run names the routine, by its name now; a deleted routine, or one of another workspace, leaves the id alone; no other row names one", async () => {
-    const world = await routineWorld(db);
-    const routines = createPostgresRoutineStore(db);
-    const kept = await routines.create(routineInput(world, { name: "weekly" }));
-    const gone = await routines.create(routineInput(world));
-    await routines.remove(gone.id);
-    const naming = (routineId: string) => ({ routine_id: routineId });
-    const asCall = (routineId: string) => ({
-      ...mcpCall(world.agentId, "dispatch_workflow"),
-      result: {
-        ...mcpCall(world.agentId, "dispatch_workflow").result,
-        ...naming(routineId),
-      },
+  test("a call or a push request of a routine's run carries the routine's id, its name left to who may see it; no other row carries one", async () => {
+    const owner = await workspace();
+    const routineId = randomUUID();
+    const call = mcpCall(randomUUID(), "dispatch_workflow");
+    const asCall = (id: string) => ({
+      ...call,
+      result: { ...call.result, routine_id: id },
     });
-    const asPush = (routineId: string) => ({
-      operation: "request_push",
-      result: naming(routineId),
-    });
-    const owner = world.workspaceId;
     const ids = {
-      call: await receipt(owner, asCall(kept.id)),
-      push: await receipt(owner, asPush(kept.id)),
-      deleted: await receipt(owner, asCall(gone.id)),
+      call: await receipt(owner, asCall(routineId)),
+      push: await receipt(owner, {
+        operation: "request_push",
+        result: { routine_id: routineId },
+      }),
       // The routine's own management receipts name it too, but are no call of its run.
       managed: await receipt(owner, {
         operation: "pause_routine",
-        result: naming(kept.id),
+        result: { routine_id: routineId },
       }),
-      person: await receipt(owner, mcpCall(world.agentId, "dispatch_workflow")),
+      person: await receipt(owner, call),
       forged: await receipt(owner, asCall("not-a-uuid")),
     };
-    const routineOf = async () => {
-      const page = await reader().page(owner, {}, undefined, 50);
-      return Object.fromEntries(
+    const page = await reader().page(owner, {}, undefined, 50);
+    expect(
+      Object.fromEntries(
         Object.entries(ids).map(([name, id]) => [
           name,
           page.items.find((row) => row.id === id)?.routine ?? null,
         ]),
-      );
-    };
-    expect(await routineOf()).toEqual({
-      call: { id: kept.id, name: "weekly" },
-      push: { id: kept.id, name: "weekly" },
-      deleted: { id: gone.id, name: null },
+      ),
+    ).toEqual({
+      call: { id: routineId, name: null },
+      push: { id: routineId, name: null },
       managed: null,
       person: null,
       forged: null,
     });
-    // Another workspace's receipt naming this routine learns nothing of it.
-    const foreignOwner = await workspace();
-    const foreign = await receipt(foreignOwner, asCall(kept.id));
-    expect(
-      (await reader().page(foreignOwner, {}, undefined, 50)).items.find(
-        (row) => row.id === foreign,
-      )?.routine,
-    ).toEqual({ id: kept.id, name: null });
-    await db
-      .update(schema.routines)
-      .set({ name: "renamed" })
-      .where(eq(schema.routines.id, kept.id));
-    expect((await routineOf()).call).toEqual({ id: kept.id, name: "renamed" });
   });
 
   test("a decision under an action name since dropped is still listed, found by it and counted", async () => {

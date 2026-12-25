@@ -1,4 +1,3 @@
-import { randomBytes } from "node:crypto";
 import {
   type CompleteSlackInstallRequest,
   type CompleteSlackInstallResponse,
@@ -30,6 +29,7 @@ import {
   type SurfaceInstallStore,
   secretOwnerRef,
 } from "@werft-ai/platform";
+import { mint } from "@werft-ai/system";
 import { type SlackAppService, slackAppView } from "./slack-app-service.ts";
 import { isCodeChannelTrial } from "./slack-code-channel-trial.ts";
 import {
@@ -309,7 +309,7 @@ export function createSlackInstallService(deps: {
     const expiresAt = new Date(
       issuedAt.getTime() + SLACK_INSTALL_STATE_TTL_SECONDS * 1000,
     );
-    const value = randomBytes(32).toString("base64url");
+    const value = mint("connectCheck");
     return {
       stateHash: hashToken(value),
       state: {

@@ -1,4 +1,4 @@
-import { randomBytes, timingSafeEqual } from "node:crypto";
+import { timingSafeEqual } from "node:crypto";
 import {
   type AgentId,
   type CompleteWorkspaceMcpOAuthRequest,
@@ -25,6 +25,7 @@ import {
   type WorkspaceMcpServer,
   type WorkspaceMcpServerList,
 } from "@werft-ai/contracts";
+import { mint } from "@werft-ai/system";
 import {
   ACTOR_INACTIVE,
   type AuthorizationPolicy,
@@ -58,6 +59,7 @@ import {
   notDone,
   refused,
   remoteCall,
+  SAVED_SINCE,
 } from "./refusals.ts";
 import {
   authorizationUrl,
@@ -223,6 +225,7 @@ export function createWorkspaceMcpService(deps: WorkspaceMcpServiceDeps) {
   async function answerTaken(
     saved: Awaited<ReturnType<typeof store.setAcceptedAuthKinds>>,
   ): Promise<PutWorkspaceMcpAcceptedAuthKindsResponse> {
+    if (saved.outcome === "stale") throw SAVED_SINCE();
     if (saved.outcome === "would_disconnect") {
       throw new SessionServiceError(
         "BAD_REQUEST",
@@ -646,7 +649,7 @@ export function createWorkspaceMcpService(deps: WorkspaceMcpServiceDeps) {
         );
         client = registered.client;
       }
-      const state = randomBytes(32).toString("base64url");
+      const state = mint("connectCheck");
       const { verifier, challenge } = pkcePair();
       const expiresAt = new Date(
         now().getTime() + WORKSPACE_MCP_OAUTH_FLOW_TTL_SECONDS * 1000,
@@ -820,7 +823,12 @@ export function createWorkspaceMcpService(deps: WorkspaceMcpServiceDeps) {
         serverId,
         toolDefault: request.tool_default,
         choices: request.tool_choices,
+        expected: {
+          toolDefault: request.expected_tool_default,
+          choices: request.expected_tool_choices,
+        },
       });
+      if (saved.outcome === "stale") throw SAVED_SINCE();
       if (saved.outcome === "tool_unknown") {
         throw new SessionServiceError(
           "BAD_REQUEST",
@@ -874,6 +882,7 @@ export function createWorkspaceMcpService(deps: WorkspaceMcpServiceDeps) {
           workspaceId: caller.ownerId,
           serverId,
           accepted: request.accepted_auth_kinds,
+          expectedAccepted: request.expected_accepted_auth_kinds,
           oauth,
           acknowledgeDisconnects: request.acknowledge_disconnects === true,
         }),
@@ -895,6 +904,7 @@ export function createWorkspaceMcpService(deps: WorkspaceMcpServiceDeps) {
           workspaceId: caller.ownerId,
           serverId,
           layers: request.connection_layers,
+          expectedLayers: request.expected_connection_layers,
           oauth: null,
           acknowledgeDisconnects: request.acknowledge_disconnects === true,
         }),
