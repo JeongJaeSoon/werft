@@ -52,7 +52,7 @@ afterAll(() => client.close());
 
 beforeEach(async () => {
   await client.exec(
-    "DELETE FROM slack_apps; DELETE FROM slack_installations; DELETE FROM slack_inbound_events",
+    "DELETE FROM slack_apps; DELETE FROM slack_installations; DELETE FROM slack_inbound_events; DELETE FROM deleted_sources",
   );
   agent = randomUUID();
   topicId = conversationTopicIdSchema.parse(randomUUID());
@@ -261,6 +261,36 @@ describe("the question open to a reply's writer", () => {
     await client.exec(change);
     expect(await openTo(at(4))).toBeNull();
   });
+
+  const markDeleted = (ts: string, reason: string, channel = "C1") =>
+    client.query(
+      "INSERT INTO deleted_sources (workspace_id, team_id, channel_id, ts, deleted_at, reason) VALUES ($1, 'T1', $2, $3, now(), $4)",
+      [WORKSPACE, channel, ts, reason],
+    );
+
+  test.each(["slack_deleted", "admin_deleted"])(
+    "stands without the request once that is %s, and is none once it is itself",
+    async (reason) => {
+      await turn(at(1), at(2));
+      await markDeleted(at(1), reason, "C2");
+      const posts = async () => {
+        await client.exec("DELETE FROM slack_inbound_events");
+        await (await openTo(at(4)))?.answered();
+        const [row] = await inbox();
+        return row?.payload.event;
+      };
+      expect(await posts()).toMatchObject({
+        answered: { posts: [{ ts: at(1) }, { ts: at(2) }] },
+      });
+      await markDeleted(at(1), reason);
+      expect(await posts()).toMatchObject({
+        text: `<@${BOT}> acme/web`,
+        answered: { posts: [{ ts: at(2), own: true }] },
+      });
+      await markDeleted(at(2), reason);
+      expect(await posts()).toBeUndefined();
+    },
+  );
 
   test("is none of a turn no person called for, nor with no token to read the thread", async () => {
     await turn(at(1), at(2), { requester: "slack_bot" });

@@ -237,35 +237,42 @@ export function slackAgentStage(settings: SettingsHelpers) {
       slackApiUrl: slack.url,
     });
     let delivered = 0;
+    /** One event of Slack's put in the inbox, taken by the next pass. */
+    const comes = async (event: Record<string, unknown>) => {
+      delivered += 1;
+      const eventId = `Ev${delivered}`;
+      await inbox.record({
+        workspaceId,
+        agentId,
+        slackAppId,
+        teamId: TEAM,
+        appId: APP_ID,
+        eventId,
+        eventType: String(event.type),
+        eventSubtype: null,
+        eventTime: new Date(Date.now() + delivered),
+        status: "received",
+        payload: { type: "event_callback", event_id: eventId, event },
+        conversationKey: slackConversationKey(slackAppId, event),
+      });
+    };
+    /** A pass of the Slack role over what is due in the inbox. */
+    const pass = async () => {
+      await catalog.refresh();
+      return drainSlackInbox({
+        inbox,
+        handler,
+        logger,
+        concurrency: 1,
+        leaseMs: 30_000,
+        deadline: Date.now() + 10_000,
+      });
+    };
     /** Slack's events, each taken by the handler before the next comes. */
     const takes = async (...events: Record<string, unknown>[]) => {
-      await catalog.refresh();
       for (const event of events) {
-        delivered += 1;
-        const eventId = `Ev${delivered}`;
-        await inbox.record({
-          workspaceId,
-          agentId,
-          slackAppId,
-          teamId: TEAM,
-          appId: APP_ID,
-          eventId,
-          eventType: String(event.type),
-          eventSubtype: null,
-          eventTime: new Date(Date.now() + delivered),
-          status: "received",
-          payload: { type: "event_callback", event_id: eventId, event },
-          conversationKey: slackConversationKey(slackAppId, event),
-        });
-        const passed = await drainSlackInbox({
-          inbox,
-          handler,
-          logger,
-          concurrency: 1,
-          leaseMs: 30_000,
-          deadline: Date.now() + 10_000,
-        });
-        expect(passed).toMatchObject({ claimed: 1, processed: 1 });
+        await comes(event);
+        expect(await pass()).toMatchObject({ claimed: 1, processed: 1 });
       }
     };
     const actor = {
@@ -277,6 +284,8 @@ export function slackAgentStage(settings: SettingsHelpers) {
     return {
       agentId,
       memberId,
+      comes,
+      pass,
       takes,
       stop: async () => {
         const { outcome } = await agentStops.stop({ ...actor, agentId });
@@ -325,5 +334,5 @@ export function slackAgentStage(settings: SettingsHelpers) {
     };
   }
 
-  return { slack, client: () => client, agentInSlack };
+  return { slack, client: () => client, db: () => db, secretKey, agentInSlack };
 }

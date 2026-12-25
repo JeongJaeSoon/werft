@@ -1,11 +1,13 @@
 import { describe, expect, test } from "bun:test";
 import { CONVERSATION_TURN_TEXT_MAX } from "@werft-ai/contracts";
-import type { AskedTurn } from "@werft-ai/platform";
+import { type AskedTurn, askedWordsOf } from "@werft-ai/platform";
 import type { SlackThreadMessage } from "./slack-config-api.ts";
 import {
   recordQuestionAnswer,
   slackAnsweredSchema,
+  slackAnswerSubject,
   slackMessageAbout,
+  slackMessageToWork,
   slackPostsAbout,
   slackQuestionTo,
 } from "./slack-question-answer.ts";
@@ -36,6 +38,7 @@ const read = (
     slackUserId?: string;
     nextCursor?: string;
     ts?: string;
+    deleted?: string[];
   } = {},
 ) =>
   slackQuestionTo(
@@ -49,6 +52,7 @@ const read = (
     { channelId: "C1", threadTs: "1.0", ts: options.ts ?? "2.0" },
     { botUserId: BOT, slackUserId: options.slackUserId ?? ASKER },
     options.turns ?? TURNS,
+    options.deleted ?? [],
   );
 
 describe("what a reply would answer", () => {
@@ -57,11 +61,23 @@ describe("what a reply would answer", () => {
       question: "Which repository should I look at?",
       reply: answer,
       posts: [
-        { ts: "1.0", own: false, text: root.text },
+        { ts: "1.0", own: false, text: "every morning at 10" },
         { ts: "1.5", own: true, text: question.text },
       ],
     });
   });
+
+  test.each([
+    ["still gives", [root, question, answer]],
+    ["no longer gives", [question, answer]],
+  ])(
+    "the question alone, when the request was deleted and Slack %s it",
+    async (_how, messages) => {
+      const found = await read(messages, { deleted: ["1.0"] });
+      expect(found?.question).toBe(question.text);
+      expect(found?.posts.map((post) => post.ts)).toEqual(["1.5"]);
+    },
+  );
 
   test("someone else's word in between changes nothing", async () => {
     const between = says("1.7", "U0OTHER", "acme/web is down, by the way?");
@@ -118,9 +134,14 @@ describe("what a reply would answer", () => {
       { slackUserId: "U0OTHER" },
     ],
     [
-      "the request was deleted",
+      "the request is not in the thread",
       [question, answer],
       { turns: [turn("1.2", "1.5")] },
+    ],
+    [
+      "the question was deleted",
+      [root, question, answer],
+      { deleted: ["1.5"] },
     ],
     ["the reply was deleted", [root, question], {}],
     [
@@ -241,6 +262,50 @@ describe("what a turn reads of an answer", () => {
     expect(text).toStartWith("acme/web\n\n");
     expect(text).toEndWith("\n> …");
     expect(text).not.toMatch(/[\u{D800}-\u{DFFF}]/u);
+  });
+
+  test.each([
+    ["nothing cut", "Which repository?\nI can also tidy the old ones.", 1],
+    ["cut in the question", "word ".repeat(CONVERSATION_TURN_TEXT_MAX), 1],
+    ["cut before the question", "Which repository?", 5_000],
+  ])(
+    "its writer's words are their posts and none of the agent's, %s",
+    (_what, asked, times) => {
+      const said = "look at CI &amp; issues\r\n\r\n> as before ".repeat(times);
+      const about = {
+        user: ASKER,
+        answered: {
+          posts: [
+            { ts: "1.0", own: false, text: said },
+            { ts: "1.5", own: true, text: asked },
+          ],
+        },
+      };
+      const text = slackMessageAbout("acme/web\n\nsoon", about);
+      const { firstAskedTs, parts } = slackAnswerSubject(
+        "acme/web\n\nsoon",
+        about,
+      );
+      expect(firstAskedTs).toBe("1.0");
+      const words = askedWordsOf(text, parts);
+      const whole = said.replaceAll("&amp;", "&").replaceAll("\r\n", "\n");
+      expect(words.text).toEndWith("\n\nacme/web\n\nsoon");
+      expect(whole).toStartWith(
+        words.text.slice(0, -"\n\nacme/web\n\nsoon".length),
+      );
+      expect(asked).toStartWith(words.askedBack ?? "");
+      if (times === 1) expect(words.text).toStartWith(whole);
+      expect(words.askedBack === undefined).toBe(times > 1);
+      expect(slackMessageToWork("acme/web\n\nsoon", about)).toBe(words.text);
+    },
+  );
+
+  test("what is left of a deleted exchange is told as that", () => {
+    const text = slackMessageAbout("acme/web", {
+      user: ASKER,
+      answered: { posts: posts.slice(1) },
+    });
+    expect(text).toContain("the rest was deleted.\n\nYou asked back:\n> Which");
   });
 
   test("a message about nothing is its words", () => {

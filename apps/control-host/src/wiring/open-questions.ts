@@ -1,4 +1,5 @@
 import {
+  createPostgresBoundReplyStore,
   createPostgresSlackInboundEventStore,
   type Database,
   findAgentSlackApp,
@@ -29,6 +30,7 @@ export function slackOpenQuestions(deps: {
 }): OpenQuestions {
   const { db } = deps;
   const inbox = createPostgresSlackInboundEventStore(db);
+  const { deletedPosts } = createPostgresBoundReplyStore(db);
   return {
     async openTo({ subject, replier, botUserIds }) {
       const { workspaceId, agentId, teamId, channelId, threadTs, topicId } =
@@ -64,12 +66,20 @@ export function slackOpenQuestions(deps: {
         app.slackAppId,
       );
       if (token === null) return null;
+      // Slack still gives a post an admin deleted here.
+      const deleted = await deletedPosts(
+        { workspaceId, teamId, channelId },
+        turns
+          .flatMap(({ askedTs, answeredTs }) => [askedTs, answeredTs])
+          .filter((posted) => posted !== null),
+      );
       const exchange = await slackQuestionTo(
         deps.slack,
         token,
         { channelId, threadTs, ts },
         { botUserId, slackUserId: replier },
         turns,
+        deleted,
       );
       const questionTs = exchange?.posts.at(-1)?.ts;
       if (exchange === null || questionTs === undefined) return null;

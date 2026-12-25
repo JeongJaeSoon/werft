@@ -199,3 +199,4 @@ export {
   outboxSources,
   sourceSetHoldsMark,
 } from "./turn-sources.ts";
+export { keptTurnWords } from "./turn-words.ts";

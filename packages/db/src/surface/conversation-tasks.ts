@@ -21,7 +21,7 @@ import {
   conversationKindOf,
   countTaskOpenFailure,
   handSpawnTo,
-  keptTurnRequest,
+  keptTurnWords,
   lockedDeletedSource,
   recordOpenedSession,
   recordTaskEffect,
@@ -163,7 +163,7 @@ export function createPostgresConversationTasks(
       );
     },
 
-    requestText: (turnId) => keptTurnRequest(db, secretKey, turnId),
+    request: (turnId) => keptTurnWords(db, secretKey, turnId),
 
     handToSession: (task, sessionId) => handSpawnTo(db, task.turnId, sessionId),
 

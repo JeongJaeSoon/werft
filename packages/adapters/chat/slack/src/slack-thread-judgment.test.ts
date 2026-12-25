@@ -105,10 +105,14 @@ async function receive(options: {
               revokedAt: null,
             }
           : null,
+      statusOf: async () => ({ muted: false }),
       // A turn already taken: the retry path hands its input back.
       closedSessions: async () => [],
       slackTurn: async () =>
         (options.taken ?? true) ? { sequence: 3, requesterId: "user-1" } : null,
+    },
+    threadConversations: {
+      conversationOf: async () => ({ turn: null, muted: false }),
     },
     inbox: { followers: async () => [] },
     buffer: {
@@ -804,7 +808,10 @@ function sharedChannelHandler(options: {
       slackTurn: async () => null,
       setMuted: async () => false,
     },
-    threadConversations: { setConversationMuted: async () => "same" },
+    threadConversations: {
+      conversationOf: async () => ({ turn: null, muted: false }),
+      setConversationMuted: async () => "same",
+    },
     leaseMs: 60_000,
     buffer: {
       place: async () => ({
@@ -841,6 +848,7 @@ function sharedChannelHandler(options: {
       setStatus: async () => undefined,
     },
     boundReplies: {
+      deletedPosts: async () => [],
       hiddenWork: async () => null,
       engagedBefore: async () => false,
       closedWork: async () => null,

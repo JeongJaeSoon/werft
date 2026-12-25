@@ -4,14 +4,19 @@ import {
   slackTsSchema,
 } from "@werft-ai/contracts";
 import {
+  type AnswerParts,
   type AskedTurn,
+  askedWordsOf,
   asksAnything,
+  type BoundReplyStore,
+  type ConversationTurnSurfaceSubject,
   type SurfaceInboundEventStore,
 } from "@werft-ai/platform";
 import { z } from "zod";
 import type { SlackThreadApi, SlackThreadMessage } from "./slack-config-api.ts";
 import { type SlackReacted, slackReactedMessage } from "./slack-emoji-ask.ts";
 import { unescapeSlackText } from "./slack-entities.ts";
+import { withoutBotMention } from "./slack-mention.ts";
 import { agentWords, slackThreadUpTo } from "./slack-post-facts.ts";
 import { type SlackPostFile, withoutFileNames } from "./slack-post-files.ts";
 import { slackTsBefore } from "./slack-stopped-work.ts";
@@ -19,7 +24,8 @@ import { slackTsBefore } from "./slack-stopped-work.ts";
 /**
  * What a reply answers, as its synthetic mention carries it: the writer's
  * request and what the agent asked back about it, oldest first, the last of
- * them the question answered.
+ * them the question answered. A post deleted before it was handed over is not
+ * among them.
  */
 export const slackAnsweredSchema = z.object({
   posts: z
@@ -34,7 +40,7 @@ export const slackAnsweredSchema = z.object({
           .optional(),
       }),
     )
-    .min(2),
+    .min(1),
 });
 type AnsweredPost = {
   ts: string;
@@ -59,7 +65,8 @@ const EXCHANGE_TURNS = 5;
  * same person asked for (`turns`, theirs in this thread). Followed back to
  * their request, over the questions the agent asked about it before. Null when
  * that post asks nothing or was for someone else, and when any of it cannot be
- * told.
+ * told. A post among `deleted`, which Slack may still give, is as gone: a
+ * question about a deleted request stands without it.
  */
 export async function slackQuestionTo(
   slack: Pick<SlackThreadApi, "threadReplies">,
@@ -67,16 +74,18 @@ export async function slackQuestionTo(
   place: Record<"channelId" | "threadTs" | "ts", string>,
   who: { botUserId: string; slackUserId: string },
   turns: readonly AskedTurn[],
+  deleted: readonly string[],
 ): Promise<SlackExchange | null> {
   const thread = await slackThreadUpTo(slack, botToken, place);
   if (thread === null) return null;
-  const postAt = (ts: string) => thread.posts.find((post) => post.ts === ts);
+  const there = thread.posts.filter(({ ts }) => !deleted.includes(ts));
+  const postAt = (ts: string) => there.find((post) => post.ts === ts);
   const reply = postAt(place.ts);
   if (reply?.user !== who.slackUserId || reply.botId !== undefined) return null;
   const posts: AnsweredPost[] = [];
   let question: string | null = null;
   for (let before = place.ts, i = 0; i < EXCHANGE_TURNS; i += 1) {
-    const last = thread.posts
+    const last = there
       .filter(
         (post) =>
           post.user === who.botUserId &&
@@ -90,22 +99,22 @@ export async function slackQuestionTo(
     if (
       last === undefined ||
       turn === undefined ||
-      asked?.user !== who.slackUserId ||
+      (asked?.user !== who.slackUserId && !deleted.includes(turn.askedTs)) ||
       !asksAnything(text)
     ) {
       break;
     }
     question ??= text;
-    posts.unshift(
-      {
+    posts.unshift({ ts: last.ts, own: true, text: last.text });
+    if (asked !== undefined) {
+      posts.unshift({
         ts: asked.ts,
         own: false,
-        text: asked.text,
+        text: withoutBotMention(asked.text, who.botUserId),
         ...(asked.files === undefined ? {} : { files: asked.files }),
-      },
-      { ts: last.ts, own: true, text: last.text },
-    );
-    before = asked.ts;
+      });
+    }
+    before = turn.askedTs;
   }
   return question === null ? null : { posts, question, reply };
 }
@@ -177,9 +186,37 @@ export function recordQuestionAnswer(
   });
 }
 
+/**
+ * What an emoji or an answer asks as it is taken: without the posts it goes on
+ * that have a delete mark by now, the same event where none has. Null for an
+ * emoji on a deleted message, which leaves nothing to ask about.
+ */
+export async function slackAskNow<
+  E extends Pick<SlackAbout, "reacted" | "answered"> & { channel: string },
+>(
+  { deletedPosts }: Pick<BoundReplyStore, "deletedPosts">,
+  { workspaceId, teamId }: { workspaceId: string; teamId: string },
+  event: E,
+): Promise<E | null> {
+  const { reacted, answered, channel: channelId } = event;
+  const posts = reacted === undefined ? (answered?.posts ?? []) : [reacted];
+  if (posts.length === 0) return event;
+  const place = { workspaceId, teamId, channelId };
+  const gone = await deletedPosts(
+    place,
+    posts.map(({ ts }) => ts),
+  );
+  if (gone.length === 0) return event;
+  if (reacted !== undefined || answered === undefined) return null;
+  const left = answered.posts.filter(({ ts }) => !gone.includes(ts));
+  return { ...event, answered: { posts: left } };
+}
+
 const CUT = "\n> …";
 const ANSWERED_LINE =
   "This answers what you asked them back, below, about what they asked you for before. Go on with that request now, with all it says, as if they had called you with it and this answer together.";
+const ANSWERED_IN_PART_LINE =
+  "This answers what you asked them back about something they asked you for before. Only what is left of that is below; the rest was deleted.";
 
 const quoted = (text: string) =>
   unescapeSlackText(text)
@@ -194,22 +231,43 @@ const fits = (text: string) =>
 /**
  * An answer with what it answers under it: the request it goes on, in its
  * writer's words, and what the agent asked back, cut to what one turn takes.
+ * `parts`: where each is in it.
  */
-function slackAnsweredMessage(words: string, { posts }: SlackAnswered): string {
-  const head = `${words}\n\n${ANSWERED_LINE}\n`;
-  let kept = posts
-    .map(
-      ({ own, text }) =>
-        `\n${own ? "You asked back:" : "They wrote:"}\n${quoted(text)}`,
-    )
-    .join("\n");
+function slackAnsweredMessage(
+  words: string,
+  { posts }: SlackAnswered,
+): { text: string; parts?: AnswerParts } {
+  if (posts.length === 0) return { text: words };
+  const whole = posts.some(({ own }) => own) && posts.some(({ own }) => !own);
+  const head = `${words}\n\n${whole ? ANSWERED_LINE : ANSWERED_IN_PART_LINE}\n`;
+  let all = head;
+  const spans = posts.map(({ own, text }, i) => {
+    all += `${i === 0 ? "" : "\n"}\n${own ? "You asked back:" : "They wrote:"}\n`;
+    const at = all.length;
+    all += quoted(text);
+    return { own, at, end: all.length };
+  });
+  let kept = all.slice(head.length);
+  let cutAt = all.length;
   while (kept !== CUT && !fits(head + kept)) {
     // By code points, so no character is cut in two.
     const points = [...kept];
     const room = Math.floor(points.length * 0.9) - CUT.length;
-    kept = room <= 0 ? CUT : points.slice(0, room).join("") + CUT;
+    const left = room <= 0 ? "" : points.slice(0, room).join("");
+    cutAt = head.length + left.length;
+    kept = left + CUT;
   }
-  return fits(head + kept) ? head + kept : words;
+  const text = head + kept;
+  if (!fits(text)) return { text: words };
+  return {
+    text,
+    parts: {
+      words: words.length,
+      posts: spans
+        .filter(({ at }) => at < cutAt)
+        .map((span) => ({ ...span, end: Math.min(span.end, cutAt) })),
+    },
+  };
 }
 
 type SlackAbout = {
@@ -218,7 +276,7 @@ type SlackAbout = {
   answered?: SlackAnswered | undefined;
 };
 
-/** A message with the posts it is about, as a turn reads it. */
+/** A message with the posts it is about, as a conversation's turn reads it. */
 export const slackMessageAbout = (
   words: string,
   { reacted, answered }: SlackAbout,
@@ -226,8 +284,34 @@ export const slackMessageAbout = (
   reacted !== undefined
     ? slackReactedMessage(words, reacted)
     : answered !== undefined
-      ? slackAnsweredMessage(words, answered)
+      ? slackAnsweredMessage(words, answered).text
       : words;
+
+/**
+ * The same as work takes it: of an answer, its writer's own posts alone, as
+ * the work reads the whole of its message as a person's.
+ */
+export function slackMessageToWork(words: string, about: SlackAbout): string {
+  if (about.reacted !== undefined || about.answered === undefined) {
+    return slackMessageAbout(words, about);
+  }
+  const { text, parts } = slackAnsweredMessage(words, about.answered);
+  return askedWordsOf(text, parts).text;
+}
+
+/** What an answer's turn keeps beside its text (`slackMessageAbout`). */
+export function slackAnswerSubject(
+  words: string,
+  { answered }: SlackAbout,
+): Pick<ConversationTurnSurfaceSubject, "firstAskedTs" | "parts"> {
+  if (answered === undefined) return {};
+  const first = answered.posts.find(({ own }) => !own);
+  const { parts } = slackAnsweredMessage(words, answered);
+  return {
+    ...(first === undefined ? {} : { firstAskedTs: first.ts }),
+    ...(parts === undefined ? {} : { parts }),
+  };
+}
 
 /**
  * The posts of people a message goes with, as read under their writers: what

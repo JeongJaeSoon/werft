@@ -96,7 +96,10 @@ export interface ConversationRouteStore {
   handed(route: PendingConversationRoute): Promise<boolean>;
   /** A message the turn read is marked deleted. */
   sourceDeleted(route: PendingConversationRoute): Promise<boolean>;
-  /** The request as the turn's runtime was given it; null once it is gone. */
+  /**
+   * The request the turn's runtime was given, in the person's words alone:
+   * none of what the agent had asked them back. Null once it is gone.
+   */
   requestText(turnId: ConversationTurnId): Promise<string | null>;
   /**
    * The named task when it is still an open task of the turn's own
