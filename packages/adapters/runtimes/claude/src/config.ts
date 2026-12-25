@@ -113,8 +113,8 @@ export type ClaudeRuntimeConfig = DriverConfig & {
    * as it is.
    */
   shellEnvironment?: Readonly<Record<string, string>>;
-  /** The userinfo of the engine's proxy variables (`proxyUrlWithReportToken`). */
-  egressReportToken?: string;
+  /** The userinfo of the engine's proxy variables (`proxyUrlWithTraceId`). */
+  egressTraceId?: string;
   /**
    * Required for every plugin and for every MCP server that is not plain
    * data; a run missing one is refused before it starts, because no

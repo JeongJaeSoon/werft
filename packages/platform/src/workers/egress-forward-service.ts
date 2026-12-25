@@ -83,8 +83,8 @@ export type EgressForwardOutcome =
   /** Not judged: the installation's own hosts are not told yet. */
   | { kind: "unavailable"; reasonCode: "installation_hosts_pending" };
 
-/** A token shown from an address it is not held to; that ask is refused. */
-export type EgressTokenElsewhere = {
+/** A trace ID shown from an address it is not held to; that ask is refused. */
+export type EgressTraceElsewhere = {
   attemptId: string;
   boundAddress: EgressClientAddress;
   askingAddress: EgressClientAddress;
@@ -113,7 +113,7 @@ export type EgressForwardServiceDeps = {
     allowedBy?: string;
   }) => Promise<unknown>;
   /** The operator's warning; once per attempt and asking address. */
-  shownElsewhere: (shown: EgressTokenElsewhere) => void;
+  shownElsewhere: (shown: EgressTraceElsewhere) => void;
   /** Whether a credential is carried to host:port for the workspace. */
   credentialRoute: (
     workspaceId: string,
@@ -203,7 +203,7 @@ export function createEgressForwardService(deps: EgressForwardServiceDeps) {
   // The worker's own bind says which address is the attempt's. An ask from
   // another one is told to the operator, not on the session's list.
   const told = new Set<string>();
-  function tellElsewhere(shown: EgressTokenElsewhere): void {
+  function tellElsewhere(shown: EgressTraceElsewhere): void {
     const pair = `${shown.attemptId} ${shown.askingAddress}`;
     if (told.has(pair)) return;
     if (told.size >= TOLD_ELSEWHERE_MAX) {

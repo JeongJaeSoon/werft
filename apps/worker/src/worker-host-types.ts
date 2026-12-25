@@ -85,8 +85,8 @@ export type RuntimeLaunch = RuntimeResumePlan & {
   gitEnvironment?: GitEnvironment;
   sessionEnvironment?: Readonly<Record<string, string>>;
   shellEnvironment?: Readonly<Record<string, string>>;
-  /** The claim's `egress_report` token for the engine's proxy variables. */
-  egressReportToken?: string;
+  /** The claim's egress trace ID for the engine's proxy variables. */
+  egressTraceId?: string;
   /** Where the claim's inspected-HTTPS authorities were written. */
   egressTrust?: EgressTrustFiles;
   /**

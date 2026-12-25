@@ -287,10 +287,10 @@ export function claudeStartConfig(
     ...(config.shellEnvironment === undefined
       ? {}
       : { shellEnvironment: config.shellEnvironment }),
-    // Same reason: a token is the attempt's.
-    ...(config.egressReportToken === undefined
+    // Same reason: a trace ID is the attempt's.
+    ...(config.egressTraceId === undefined
       ? {}
-      : { egressReportToken: config.egressReportToken }),
+      : { egressTraceId: config.egressTraceId }),
     // Same reason: what a run trusts moves at every rotation.
     ...(config.egressTrust === undefined
       ? {}

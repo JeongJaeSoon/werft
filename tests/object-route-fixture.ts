@@ -48,7 +48,7 @@ const OWN_HOSTS = ["192.0.2.1"];
 type ObjectRouteSession = {
   sessionId: string;
   claim(): Promise<string>;
-  /** The last claim's `egress_report` token. */
+  /** The last claim's egress trace ID. */
   reportToken(): string;
   /**
    * An internal address TEST_OWNER's workspace allows, for every agent, with

@@ -701,8 +701,8 @@ export const bootstrapClaimResponseSchema = workerScopeSchema.extend({
   // repository: a repository the agent attaches mid-session is fetched with
   // it. Top-level so an older worker drops it.
   repository_access: egressTokenAuthSchema.optional(),
-  // The attempt's marker for the forward proxy: the engine's proxy variables
-  // carry it as userinfo, so a refusal the proxy reports names its attempt.
+  // The attempt's egress trace ID: the engine's proxy variables carry it as
+  // userinfo, so a refusal the proxy reports names its attempt.
   // No credential route takes it; the proxy reads it off a request no operator
   // list allows, to ask for allowed addresses. Top-level: older workers drop it.
   egress_report: egressTokenAuthSchema.optional(),

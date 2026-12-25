@@ -10,7 +10,7 @@ export type EgressClientAddress = string & { readonly [clientAddress]: true };
 
 /**
  * What the egress proxy's question about one destination finds: whose
- * attempt its `egress_report` token is, and the row of that attempt's
+ * attempt its egress trace ID is, and the row of that attempt's
  * workspace for the host and port, the agent's own before the workspace's.
  */
 export type EgressForwardFinding =
@@ -90,7 +90,7 @@ export type EgressForwardRead = {
     tokenHash: Uint8Array;
   }): Promise<EgressTokenIdentity | null>;
   /**
-   * The attempts whose live `egress_report` token is bound to `client`, for
+   * The attempts whose live egress trace ID is bound to `client`, for
    * a request that carries no token: only as many as it takes to tell one
    * from several, so at most two. An address handed on to a new worker
    * before the old one's token is revoked has two; none is chosen. No order

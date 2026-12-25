@@ -160,11 +160,11 @@ export function createWorkerHost(
                   ...input,
                   instructionFiles,
                   repositoryTransport: credentialRelay.originFor,
-                  egressReportToken: egressBind.bound(),
+                  egressTraceId: egressBind.bound(),
                 }),
               remoteBase: {
                 repositoryTransport: credentialRelay.originFor,
-                egressReportToken: () => egressBind.bound(),
+                egressTraceId: () => egressBind.bound(),
                 clone: (descriptor, signal) =>
                   workspace.prepare({ descriptor, restore: null, signal }),
               },
@@ -403,9 +403,9 @@ export function runtimeStart(
       ...(launch.egressTrust === undefined
         ? {}
         : { egressTrust: launch.egressTrust }),
-      ...(launch.egressReportToken === undefined
+      ...(launch.egressTraceId === undefined
         ? {}
-        : { egressReportToken: launch.egressReportToken }),
+        : { egressTraceId: launch.egressTraceId }),
     },
     bindings: {
       ...profile.bindings,

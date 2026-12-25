@@ -8,15 +8,15 @@ import {
 } from "../apps/control-host/src/api/auth.ts";
 import { generateApiKey } from "../apps/control-host/src/api/keys.ts";
 import { generateInviteToken } from "../apps/control-host/src/api/routes/access-control/invites.ts";
-import { reportTokenOf } from "../apps/egress-proxy/src/denial-report.ts";
+import { egressTraceIdOf } from "../apps/egress-proxy/src/denial-report.ts";
 import type { ClaimedJudgment } from "../packages/platform/src/achievements/achievement-judgment-store.ts";
 import { issueJudgmentToken } from "../packages/platform/src/achievements/judgment-token.ts";
 import { pkcePair } from "../packages/platform/src/extensions/mcp/remote.ts";
 import {
   generateEgressToken,
-  issueEgressReportToken,
+  issueEgressTraceId,
 } from "../packages/platform/src/workers/egress-tokens.ts";
-import { egressReportCredentialsOf } from "../packages/runtime-core/src/egress-report.ts";
+import { egressTraceCredentialsOf } from "../packages/runtime-core/src/egress-trace.ts";
 import {
   mint,
   WIRE_VALUES,
@@ -43,7 +43,7 @@ describe("values already handed out", () => {
       weo_: generateEgressToken("object_store"),
       wem_: generateEgressToken("mcp"),
       wek_: generateEgressToken("packages"),
-      wed_: issueEgressReportToken({ egress_start_bind: true }),
+      "egress-trace-": issueEgressTraceId({ egress_start_bind: true }),
       wej_: judgment,
       "": pkcePair().verifier,
       // Their issuers need a database.
@@ -67,9 +67,9 @@ describe("values already handed out", () => {
     const { prefix, reads } = WIRE_VALUES.egressTraceId;
     const lost = [prefix, ...reads].filter((start) => {
       const trace = `${start}${randomBytes(32).toString("base64url")}`;
-      const { username, password } = egressReportCredentialsOf(trace);
+      const { username, password } = egressTraceCredentialsOf(trace);
       const field = `Basic ${btoa(`${username}:${password}`)}`;
-      return reportTokenOf(field) !== trace;
+      return egressTraceIdOf(field) !== trace;
     });
     expect(lost).toEqual([]);
   });
