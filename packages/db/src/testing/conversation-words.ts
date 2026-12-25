@@ -1,6 +1,5 @@
 // Test fixtures only: a word put wherever a conversation's words are kept.
 import { randomBytes, randomUUID } from "node:crypto";
-import { receiptActorOf } from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
 import { recordSessionPush } from "../action/session-pushes.ts";
 import type { Database } from "../queries.ts";
@@ -325,7 +324,11 @@ async function failed(
     ownerId: world.workspaceId,
     sessionId,
     turnId: "1",
-    actor: receiptActorOf(world.member),
+    actor: {
+      principal: { kind: "user", id: idOf(world.member) },
+      actor_user_id: idOf(world.member),
+      agent_id: null,
+    },
     requestId: randomUUID(),
     repositoryId: "app",
     command: {
