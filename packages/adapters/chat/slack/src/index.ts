@@ -56,6 +56,7 @@ export {
   SLACK_TASK_REPLY_BATCH_MAX,
   slackBatchMessage,
 } from "./slack-reply-batch.ts";
+export type { WaitRearmer } from "./slack-restart-notice.ts";
 export type { RoutinePauser, RoutinePress } from "./slack-routine-notice.ts";
 export * from "./slack-routine-run-over.ts";
 export * from "./slack-secret-service.ts";

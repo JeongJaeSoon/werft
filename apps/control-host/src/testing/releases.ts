@@ -75,6 +75,8 @@ export async function releaseOnConnection(
   db: Database,
   input: {
     workspaceId?: string;
+    /** An agent the workspace has already, in place of a new one. */
+    agentId?: string;
     connection: SpecSource["connection"];
     model: string;
     /** The rest of the spec, where a test needs other than the default. */
@@ -88,15 +90,17 @@ export async function releaseOnConnection(
     .insert(workspaces)
     .values({ id: workspaceId, slug: `ws-${workspaceId}`, name: "test" })
     .onConflictDoNothing();
-  const agentId = randomUUID();
-  await fixtureAgent(db, {
-    id: agentId,
-    workspaceId,
-    slug: `release-${agentId.slice(0, 8)}`,
-    name: "release",
-    status: "active",
-    managingTeamId: await fixtureTeam(db, workspaceId),
-  });
+  const agentId = input.agentId ?? randomUUID();
+  if (input.agentId === undefined) {
+    await fixtureAgent(db, {
+      id: agentId,
+      workspaceId,
+      slug: `release-${agentId.slice(0, 8)}`,
+      name: "release",
+      status: "active",
+      managingTeamId: await fixtureTeam(db, workspaceId),
+    });
+  }
   const versionId = randomUUID();
   await db.insert(agentVersions).values({
     id: versionId,

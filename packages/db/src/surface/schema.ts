@@ -459,6 +459,8 @@ export const slackInboundEvents = pgTable(
      * which the task clock reads as a person's.
      */
     fromBot: boolean("from_bot"),
+    /** The Slack id of its writer; null as `fromBot` is, or if it names none. */
+    authorUserId: text("author_user_id"),
     claimToken: uuid("claim_token"),
     leaseExpiresAt: timestamp("lease_expires_at", { withTimezone: true }),
     /** Claims so far, lease expiries included. */
@@ -1314,7 +1316,7 @@ export const slackOutbox = pgTable(
     index("slack_outbox_settle_idx")
       .on(table.settleNextAt)
       .where(
-        sql`${table.kind} IN ('input_notice', 'task_proposal', 'routine_proposal', 'channel_introduction', 'look_around_proposal') AND ${table.status} = 'sent' AND ${table.settleState} IS DISTINCT FROM 'abandoned' AND (${table.settleState} IS DISTINCT FROM 'settled' OR ${table.settleUncertainLatestAt} IS NOT NULL)`,
+        sql`(${table.kind} IN ('input_notice', 'task_proposal', 'routine_proposal', 'channel_introduction', 'look_around_proposal') OR ${table.body} ->> 'wait_id' IS NOT NULL) AND ${table.status} = 'sent' AND ${table.settleState} IS DISTINCT FROM 'abandoned' AND (${table.settleState} IS DISTINCT FROM 'settled' OR ${table.settleUncertainLatestAt} IS NOT NULL)`,
       ),
     foreignKey({
       name: "slack_outbox_session_link_fk",

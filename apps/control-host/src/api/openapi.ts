@@ -646,8 +646,11 @@ import {
 } from "@werft-ai/contracts/task-proposals-api";
 import {
   cancelWaitResponseSchema,
+  listSessionRestartsResponseSchema,
   listWatchesQuerySchema,
   listWatchesResponseSchema,
+  rearmSessionWaitRequestSchema,
+  rearmSessionWaitResponseSchema,
   waitParamsSchema,
 } from "@werft-ai/contracts/watches-api";
 import { z } from "zod";
@@ -687,6 +690,7 @@ const requestComponents = {
   ListConversationTurnsQuery: listConversationTurnsQuerySchema,
   ListFollowUpsQuery: listFollowUpsQuerySchema,
   ListWatchesQuery: listWatchesQuerySchema,
+  RearmSessionWaitRequest: rearmSessionWaitRequestSchema,
   ListTaskProposalsQuery: listTaskProposalsQuerySchema,
   ListEgressAccessesQuery: listEgressAccessesQuerySchema,
   ListEgressRequestsQuery: listEgressRequestsQuerySchema,
@@ -1220,6 +1224,8 @@ const responseComponents = {
   CancelFollowUpResponse: cancelFollowUpResponseSchema,
   ListWatchesResponse: listWatchesResponseSchema,
   CancelWaitResponse: cancelWaitResponseSchema,
+  ListSessionRestartsResponse: listSessionRestartsResponseSchema,
+  RearmSessionWaitResponse: rearmSessionWaitResponseSchema,
   StartTaskProposalResponse: startTaskProposalResponseSchema,
   ListTaskProposalsResponse: listTaskProposalsResponseSchema,
   ListDmMessagesResponse: listDmMessagesResponseSchema,
@@ -7404,7 +7410,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Session control",
     summary: "Start a new context on the same session",
     description:
-      "Stops the session's work and has its next turn start with no memory of the conversation so far. The workspace stays as it is, uncommitted files included, and so do the session's thread, title, sharing and budget. Nothing is run again: send the next input when you want work done. First the queued input is cancelled (each input's receipt fails with `CONTROL_SUPERSEDED`) and the running turn, if any, is asked to stop, as an interrupt does; open questions and approvals of a parked turn are cancelled. Then the session is marked: its worker leaves once the turn has ended and its last checkpoint is committed, and the next worker starts a new engine session without restoring the conversation. It keeps the checkout it finds on the workspace volume, and where the volume is gone it brings back the workspace of the last checkpoint, its untracked files included. A turn cut off before the restart can no longer be continued. The session's admission state does not change: a `paused` session stays paused and starts the new context when it is resumed. A request with an Idempotency-Key already used for a restart of this session answers what the first one did and marks nothing again. Unlike a recovery decision's `start_fresh`, this is the call of whoever may control the session, on a session that takes work.",
+      "Stops the session's work and has its next turn start with no memory of the conversation so far. The workspace stays as it is, uncommitted files included, and so do the session's thread, title, sharing and budget. Nothing is run again: send the next input when you want work done. First the queued input is cancelled (each input's receipt fails with `CONTROL_SUPERSEDED`) and the running turn, if any, is asked to stop, as an interrupt does; open questions and approvals of a parked turn are cancelled. What the session waited for ends with it (`end_reason` `restarted`): GET /v1/sessions/{id}/restarts lists it, to be armed again one by one. Then the session is marked: its worker leaves once the turn has ended and its last checkpoint is committed, and the next worker starts a new engine session without restoring the conversation. It keeps the checkout it finds on the workspace volume, and where the volume is gone it brings back the workspace of the last checkpoint, its untracked files included. A turn cut off before the restart can no longer be continued. The session's admission state does not change: a `paused` session stays paused and starts the new context when it is resumed. A request with an Idempotency-Key already used for a restart of this session answers what the first one did and marks nothing again. Unlike a recovery decision's `start_fresh`, this is the call of whoever may control the session, on a session that takes work.",
     scope: "control",
     success: {
       status: 200,
@@ -7423,6 +7429,73 @@ export const API_ROUTE_DECLARATIONS = [
       IDEMPOTENCY_CONFLICT:
         "Here: the key was used for a stop of this session, not a restart. Nothing was stopped or marked; send the restart under a new key.",
     },
+  },
+  {
+    method: "get",
+    path: "/v1/sessions/{id}/restarts",
+    operationId: "listSessionRestarts",
+    tag: "Session control",
+    summary: "Where the session was started over, and what each restart ended",
+    description:
+      "The session's restarts, newest first. `at` is when, `by` who asked (null for an API key), and `through_turn_id` the last turn before it: the agent remembers nothing up to there. `closed` is whether it closed the session, as no turn had started; its `items` may be armed again all the same. `stopped_turn` is whether a turn was running, and `requests_cancelled` how many open questions and approvals were cancelled. `items` is what it ended that a signed-in person may arm again with POST /v1/sessions/{id}/rearm: a `wait` for a pull request, or a `follow_up`, a time the agent set to look at the session's Slack thread. `until` is the wait's end or that time. `block` is null while it may be armed, else why not: `rearmed` (someone did already), `past` (`until` has come), `pull_request_closed`, `taken` (the same thing is waited for already) or `note_deleted` (what the agent wrote down for it was deleted); take any other as unknown. `can_rearm` is whether there is something to arm and the caller may write in the session. Whoever may read the session may read this. Signed in; API keys are refused. It changes nothing.",
+    auth: "session",
+    success: {
+      status: 200,
+      schema: "ListSessionRestartsResponse",
+      description: "The restarts, newest first; empty when there was none.",
+      example: {
+        can_rearm: true,
+        items: [
+          {
+            at: "2026-12-14T06:00:00.000Z",
+            by: { user_id: EXAMPLE_USER_ID, name: "Ada" },
+            through_turn_id: "4",
+            closed: false,
+            stopped_turn: true,
+            requests_cancelled: 0,
+            items: [
+              {
+                type: "wait",
+                id: "019a0000-0000-7000-8000-0000000000e1",
+                until: "2026-12-21T05:02:00.000Z",
+                block: null,
+                target: {
+                  kind: "pr_checks",
+                  repository: "acme/api",
+                  pull_request_number: 491,
+                  branch: null,
+                },
+              },
+            ],
+          },
+        ],
+      },
+    },
+    errors: [401, 403, 404, 503],
+  },
+  {
+    method: "post",
+    path: "/v1/sessions/{id}/rearm",
+    operationId: "rearmSessionWait",
+    tag: "Session control",
+    summary: "Arm again one thing a restart ended",
+    description:
+      "Arms one of the `items` of GET /v1/sessions/{id}/restarts again, named by its `type` and `id`. What it waited for and when it ends stay as they were, so a thing that happened in between starts the session's next turn at once. From then on it is the caller's: the turn it starts is judged as asked by them. Whoever may write in the session may press it. Pressed twice, it is armed once: when nothing was armed the answer is still 200, with the item's `block` and no receipt. It writes a `rearm_wait` receipt on the session. An id no restart of this session ended answers 404. Signed in; API keys are refused.",
+    auth: "session",
+    body: "RearmSessionWaitRequest",
+    requestExample: {
+      type: "wait",
+      id: "019a0000-0000-7000-8000-0000000000e1",
+    },
+    success: {
+      status: 200,
+      schema: "RearmSessionWaitResponse",
+      description: "Armed, or why it was not.",
+      example: { block: null, receipt_id: EXAMPLE_RECEIPT_ID },
+    },
+    errors: [400, 401, 403, 404, 409, 413, 503],
+    errorCodes: { 409: ["SESSION_CLOSED"] },
+    idempotent: false,
   },
   {
     method: "post",
@@ -10150,7 +10223,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Agents",
     summary: "What agents are watching, newest first",
     description:
-      "Two kinds of row in one list, told apart by `type`. A `follow_up` is a time an agent set to look at a Slack thread again, with the fields of GET /v1/agents/{id}/follow-ups except `withheld`. A `wait` is something on GitHub a session waits for (`target`): the checks of a pull request, a review of it, or its merge. When it happens, the server starts the session's next turn. A wait can be on a push of the session that is still on its way: `target.branch` names its branch, and `target.pull_request_number` is null until the pull request it opens has a number. A wait in `state` `held` stopped for its `held_reason`. It goes on once someone writes in the session (`same_failure`), once the agent has monthly budget again (`budget`), or once the session itself runs again after it was stopped or waited for a person's answer (`work_stopped`). For `same_failure`, `held_cause` is there when its turns were refused the model: `budget` (the agent's monthly budget), `session_limit`, `unknown_price`, `limits` (more than one of them) or `mixed` (some were refused and some failed). An `ended` one has its `end_reason`: `done` (the turn it started did not wait again), `expired`, `cancelled_by_person`, `cancelled_by_agent`, `push_cancelled` (the turn that asked for the push did not complete), `place_gone` (its session closed), `asker_gone` (the person who asked may no longer give the agent work) or `needs_person`. Take any other reason or cause as unknown. A wait that ended with `needs_person` told the person who asked that its thing happened: someone not known to be a member took part in the session, so the agent goes on only once a member writes. `connection_refused` is true on a `waiting` one whose thing happened while the model provider refuses the connection the session would call: it goes on by itself once the connection works again. Newest `created_at` first (ties by `id`, descending), `limit` per page (default 50, at most 100); pass `next_cursor` back as `cursor`, null on the last page, and a cursor that does not decode answers 400. `state` is `open` (the default) or `ended`. With `agent_id`, the list is that agent's: the workspace's admins, the agent's admins and its managing team's members see what anyone asked for, and anyone else who may see the agent sees the follow-ups of the conversations they may view and the waits they asked for. Rows set in a direct message are listed only to its person, and rows set in a private channel only to its current members, whatever the caller's role. Any other row the caller may not see is left out the same way: it is not in the page, in the counts or behind a cursor. A channel's members are confirmed with Slack in the background, so a member's first read may leave its rows out and one a few seconds later list them. An agent the caller may not see answers 404. With `session_id`, it is that session's by the same rule: the waits armed in it, and the follow-ups of the Slack thread it is the newest session of. A session the caller may not read is refused as GET /v1/sessions/{id} refuses it, and one of an agent they may not see answers 404. `agent_id` and `session_id` together answer 400. With neither, the list is what the caller asked for, whichever the agent; follow-ups of an agent or a conversation they may no longer see, and waits of a session they may no longer read, are left out. A wait's `agent_id` is null for an agent the caller is not told of. Cancel a follow-up with POST /v1/agents/{id}/follow-ups/{follow_up_id}/cancel and a wait with POST /v1/waits/{wait_id}/cancel. A wait ends at `expires_at` if nothing happens. Its `note` is what the agent wrote it does next, kept only while open. Its `events` are the last 50 things that came in for it, oldest first, and what became of each: `delivered` started the turn `turn_id` of the session, `dropped` woke no one for its `drop_reason`, and `received` is kept until the wait goes on. A `drop_reason` is `not_repository_writer` (a review by someone who may not write to the repository), `not_a_person` (a bot's review), `superseded` (the agent set the same wait again before going on from it), `target_ended` or `expired` (the wait ended first), `asker_gone` (the person who asked lost their access), or `needs_person` (the person who asked was told instead); take any other value as unknown. An event carries `checks` (how many failed, and the names of the first 20), `review` (its author and its state as GitHub names it) or `merged` (false when the pull request was closed unmerged), by its `kind`, or `push_failure` when the push the wait was on did not go through. `open_count` and `ended_count` count the rows the caller sees in each state, whatever the page holds. Signed in; API keys are refused. It changes nothing.",
+      "Two kinds of row in one list, told apart by `type`. A `follow_up` is a time an agent set to look at a Slack thread again, with the fields of GET /v1/agents/{id}/follow-ups except `withheld`. A `wait` is something the agent waits for (`target`): on GitHub, the checks of a pull request, a review of it, or its merge; or, with `target.kind` `slack_reply`, a member's reply in the Slack thread it was set in, where `repository`, `pull_request_number`, `branch` and `url` are null. When it happens, the server starts the next turn of the session it was set in. One set in a Slack thread by an agent called there has a null `session_id`: the agent goes on in that thread (`slack_thread`), with no session. A wait can be on a push of the session that is still on its way: `target.branch` names its branch, and `target.pull_request_number` is null until the pull request it opens has a number. A wait in `state` `held` stopped for its `held_reason`. It goes on once someone writes in the session or the thread (`same_failure`), once the agent has monthly budget again (`budget`), once the session limit is raised (`session_limit`), or once the session itself runs again after it was stopped or waited for a person's answer (`work_stopped`). One an emergency stop of the agent, the channel or the workspace holds (`emergency_stopped`) does not go on when the stop is lifted: it does once a person who may give the agent that work calls it in the thread, or writes in the session or resumes it, and it then reads how things stand once. Its `expires_at` runs on meanwhile; past it the wait ends as `expired`, still with that `held_reason`, and no one is told. For `same_failure`, `held_cause` is there when its turns were refused the model: `budget` (the agent's monthly budget), `session_limit`, `unknown_price`, `limits` (more than one of them) or `mixed` (some were refused and some failed). An `ended` one has its `end_reason`: `done` (the turn it started did not wait again), `expired`, `cancelled_by_person`, `cancelled_by_agent`, `push_cancelled` (the turn that asked for the push did not complete), `place_gone` (its session closed, or in a thread the post that asked was deleted or the agent left the channel), `channel_shared` (another organization shares the thread's channel now), `repository_gone` (the agent may no longer read the repository for the thread), `asker_gone` (the person who asked may no longer give the agent work), `needs_person` or `restarted` (a person started the session over; GET /v1/sessions/{id}/restarts lists it to be armed again). Take any other reason or cause as unknown. A wait that ended with `needs_person` told the person who asked that its thing happened: someone not known to be a member took part in the session, so the agent goes on only once a member writes. `connection_refused` is true on a `waiting` one whose thing happened while the model provider refuses the connection the session would call: it goes on by itself once the connection works again. Newest `created_at` first (ties by `id`, descending), `limit` per page (default 50, at most 100); pass `next_cursor` back as `cursor`, null on the last page, and a cursor that does not decode answers 400. `state` is `open` (the default) or `ended`. With `agent_id`, the list is that agent's: the workspace's admins, the agent's admins and its managing team's members see what anyone asked for, and anyone else who may see the agent sees the follow-ups of the conversations they may view and the waits they asked for. Rows set in a direct message are listed only to its person, and rows set in a private channel only to its current members, whatever the caller's role. Any other row the caller may not see is left out the same way: it is not in the page, in the counts or behind a cursor. A channel's members are confirmed with Slack in the background, so a member's first read may leave its rows out and one a few seconds later list them. An agent the caller may not see answers 404. With `session_id`, it is that session's by the same rule: the waits armed in it, and the follow-ups of the Slack thread it is the newest session of. A session the caller may not read is refused as GET /v1/sessions/{id} refuses it, and one of an agent they may not see answers 404. `agent_id` and `session_id` together answer 400. With neither, the list is what the caller asked for, whichever the agent; follow-ups of an agent or a conversation they may no longer see, and waits of a session they may no longer read, are left out. A wait's `agent_id` is null for an agent the caller is not told of. Cancel a follow-up with POST /v1/agents/{id}/follow-ups/{follow_up_id}/cancel and a wait with POST /v1/waits/{wait_id}/cancel. A wait ends at `expires_at` if nothing happens. Its `note` is what the agent wrote it does next, kept only while open. Its `events` are the last 50 things that came in for it, oldest first, and what became of each: `delivered` started the turn `turn_id` of the session (null where the agent went on in a thread), `dropped` woke no one for its `drop_reason`, and `received` is kept until the wait goes on. A `drop_reason` is `not_repository_writer` (a review by someone who may not write to the repository), `not_a_person` (a bot's review, or a reply by a guest or someone of another organization), `already_a_turn` (the reply started a turn of its own, and the wait ended with it), `superseded` (the agent set the same wait again before going on from it, or a reply came before a person had it go on after an emergency stop), `target_ended` or `expired` (the wait ended first), `asker_gone` (the person who asked lost their access), or `needs_person` (the person who asked was told instead); take any other value as unknown. An event carries `checks` (how many failed, and the names of the first 20), `review` (its author and its state as GitHub names it) or `merged` (false when the pull request was closed unmerged), by its `kind`, or `push_failure` when the push the wait was on did not go through. `open_count` and `ended_count` count the rows the caller sees in each state, whatever the page holds. Signed in; API keys are refused. It changes nothing.",
     auth: "session",
     query: "ListWatchesQuery",
     success: {
@@ -10222,7 +10295,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Agents",
     summary: "Turn off a wait",
     description:
-      "Ends the wait with `end_reason` `cancelled_by_person` and clears its note, so nothing starts a turn for it any more. A turn it already started runs on. Those with `routine.manage` on the agent may turn off any of its waits, and the person who asked (`asked_by.user_id`) their own. A wait the caller would not see in GET /v1/watches, or none, answers 404. Writes a `cancel_wait` receipt on the agent. A wait that had ended already is returned as it is with `receipt_id` null and nothing written, so two calls at once end it once. Signed in; API keys are refused.",
+      "Ends the wait with `end_reason` `cancelled_by_person` and clears its note, so nothing starts a turn for it any more. The turn it woke that has not started is cancelled with it; one at work goes on to its end, and `turn_goes_on` is then true. Turns people asked for, or another wait woke, are not touched. Those with `routine.manage` on the agent may turn off any of its waits, and the person who asked (`asked_by.user_id`) their own. A wait the caller would not see in GET /v1/watches, or none, answers 404. Writes a `cancel_wait` receipt on the agent. A wait that had ended already is returned as it is with `receipt_id` null and nothing written, so two calls at once end it once. Signed in; API keys are refused.",
     auth: "session",
     success: {
       status: 200,

@@ -25,6 +25,7 @@ import type {
 } from "../sessions/ports/pending-requests.ts";
 import type { SurfaceRoutineProposalCard } from "../surface/ports/routine-proposal-card.ts";
 import type { SurfaceToldPlace } from "../surface/ports/told-place.ts";
+import type { SurfaceCardWait } from "../waits/ports/wait-list-store.ts";
 
 /**
  * `reply`: a turn's answer in its thread. `failure_notice`: a server line in
@@ -1074,6 +1075,8 @@ export interface SurfaceThreadStatusStore {
  */
 export type SurfaceCardRendered =
   | CardChoice
+  // A wait's line while an emergency stop holds the wait: it may open again.
+  | "waitStopped"
   | "allowed"
   | "allowedSession"
   | "denied"
@@ -1153,7 +1156,8 @@ export interface SurfaceCardSettleStore {
   /**
    * Marks `due` the sent cards whose request moved on from what they show:
    * answered or closed (web, expiry, session close), a push closed, a
-   * turn's notice whose turn waits no more, a task proposal that expired.
+   * turn's notice whose turn waits no more, a task proposal that expired, a
+   * wait's line whose wait ended.
    * Returns how many.
    */
   markDue(): Promise<number>;
@@ -1193,6 +1197,8 @@ export interface SurfaceCardSettleStore {
   proposal(claim: SurfaceCardClaim): Promise<SurfaceCardProposal | null>;
   /** The tasks a `channel_introduction` card offers, in its order; none for any other card. */
   introduction(claim: SurfaceCardClaim): Promise<SurfaceCardIntroductionItem[]>;
+  /** The wait a line with a [Turn off] names; null when it is gone, or for any other card. */
+  wait(claim: SurfaceCardClaim): Promise<SurfaceCardWait | null>;
   /** The edit's start, or null when the lease is lost or nearly over. */
   beginSend(
     fence: SurfaceCardFence,

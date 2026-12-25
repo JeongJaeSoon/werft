@@ -1,5 +1,5 @@
 {
-  "id": "de8aba2f-64cb-424c-aa1a-ff8f282290be",
+  "id": "c4e4ab93-1d6b-41c2-b6d8-f72597a694cc",
   "prevId": "109d650f-13a5-414e-b2d3-5764f93d89b3",
   "version": "7",
   "dialect": "postgresql",
@@ -10059,6 +10059,12 @@
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
+        },
+        "rearmed_from": {
+          "name": "rearmed_from",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {
@@ -10150,6 +10156,38 @@
           "concurrently": false,
           "method": "btree",
           "with": {}
+        },
+        "conversation_follow_ups_rearmed_from_uniq": {
+          "name": "conversation_follow_ups_rearmed_from_uniq",
+          "columns": [
+            {
+              "expression": "rearmed_from",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"conversation_follow_ups\".\"rearmed_from\" IS NOT NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "conversation_follow_ups_kept_note_idx": {
+          "name": "conversation_follow_ups_kept_note_idx",
+          "columns": [
+            {
+              "expression": "due_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"conversation_follow_ups\".\"state\" = 'dropped' AND \"conversation_follow_ups\".\"note\" IS NOT NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
         }
       },
       "foreignKeys": {
@@ -10231,7 +10269,7 @@
         },
         "conversation_follow_ups_end_reason_check": {
           "name": "conversation_follow_ups_end_reason_check",
-          "value": "\"conversation_follow_ups\".\"end_reason\" IS NULL OR \"conversation_follow_ups\".\"end_reason\" IN ('cancelled_by_person','cancelled_by_agent','arming_turn_unfinished','source_deleted','agent_stopped','no_admin','channel_unreachable','channel_shared','sharing_unconfirmed','conversation_off','budget_refused','provider_refused','waits_for_person','server_down','thread_quiet')"
+          "value": "\"conversation_follow_ups\".\"end_reason\" IS NULL OR \"conversation_follow_ups\".\"end_reason\" IN ('cancelled_by_person','cancelled_by_agent','arming_turn_unfinished','source_deleted','agent_stopped','no_admin','channel_unreachable','channel_shared','sharing_unconfirmed','conversation_off','budget_refused','provider_refused','waits_for_person','server_down','thread_quiet','restarted')"
         },
         "conversation_follow_ups_asked_by_check": {
           "name": "conversation_follow_ups_asked_by_check",
@@ -10247,7 +10285,7 @@
         },
         "conversation_follow_ups_shape_check": {
           "name": "conversation_follow_ups_shape_check",
-          "value": "\"conversation_follow_ups\".\"due_at\" > \"conversation_follow_ups\".\"created_at\"\n        AND (\"conversation_follow_ups\".\"ended_by_user_id\" IS NULL OR \"conversation_follow_ups\".\"end_reason\" IS NOT DISTINCT FROM 'cancelled_by_person')\n        AND (\"conversation_follow_ups\".\"held_at\" IS NOT NULL) = (\"conversation_follow_ups\".\"state\" = 'held')\n        AND CASE \"conversation_follow_ups\".\"state\"\n        WHEN 'pending' THEN \"conversation_follow_ups\".\"note\" IS NOT NULL AND \"conversation_follow_ups\".\"end_reason\" IS NULL AND \"conversation_follow_ups\".\"ended_at\" IS NULL\n        WHEN 'held' THEN \"conversation_follow_ups\".\"note\" IS NOT NULL AND \"conversation_follow_ups\".\"end_reason\" IS NOT NULL AND \"conversation_follow_ups\".\"end_reason\" IN ('waits_for_person','thread_quiet') AND \"conversation_follow_ups\".\"ended_at\" IS NULL\n        WHEN 'woken' THEN \"conversation_follow_ups\".\"note\" IS NULL AND \"conversation_follow_ups\".\"end_reason\" IS NULL AND \"conversation_follow_ups\".\"ended_at\" IS NOT NULL AND \"conversation_follow_ups\".\"woken_turn_id\" IS NOT NULL\n        WHEN 'replaced' THEN \"conversation_follow_ups\".\"note\" IS NULL AND \"conversation_follow_ups\".\"end_reason\" IS NULL AND \"conversation_follow_ups\".\"ended_at\" IS NOT NULL\n        WHEN 'cancelled' THEN \"conversation_follow_ups\".\"note\" IS NULL AND \"conversation_follow_ups\".\"end_reason\" IS NOT NULL AND \"conversation_follow_ups\".\"end_reason\" IN ('cancelled_by_person', 'cancelled_by_agent') AND \"conversation_follow_ups\".\"ended_at\" IS NOT NULL\n        ELSE \"conversation_follow_ups\".\"note\" IS NULL AND \"conversation_follow_ups\".\"end_reason\" IS NOT NULL AND \"conversation_follow_ups\".\"end_reason\" NOT IN ('cancelled_by_person', 'cancelled_by_agent') AND \"conversation_follow_ups\".\"ended_at\" IS NOT NULL\n      END"
+          "value": "\"conversation_follow_ups\".\"due_at\" > \"conversation_follow_ups\".\"created_at\"\n        AND (\"conversation_follow_ups\".\"ended_by_user_id\" IS NULL OR \"conversation_follow_ups\".\"end_reason\" IS NOT DISTINCT FROM 'cancelled_by_person')\n        AND (\"conversation_follow_ups\".\"held_at\" IS NOT NULL) = (\"conversation_follow_ups\".\"state\" = 'held')\n        AND CASE \"conversation_follow_ups\".\"state\"\n        WHEN 'pending' THEN \"conversation_follow_ups\".\"note\" IS NOT NULL AND \"conversation_follow_ups\".\"end_reason\" IS NULL AND \"conversation_follow_ups\".\"ended_at\" IS NULL\n        WHEN 'held' THEN \"conversation_follow_ups\".\"note\" IS NOT NULL AND \"conversation_follow_ups\".\"end_reason\" IS NOT NULL AND \"conversation_follow_ups\".\"end_reason\" IN ('waits_for_person','thread_quiet') AND \"conversation_follow_ups\".\"ended_at\" IS NULL\n        WHEN 'woken' THEN \"conversation_follow_ups\".\"note\" IS NULL AND \"conversation_follow_ups\".\"end_reason\" IS NULL AND \"conversation_follow_ups\".\"ended_at\" IS NOT NULL AND \"conversation_follow_ups\".\"woken_turn_id\" IS NOT NULL\n        WHEN 'replaced' THEN \"conversation_follow_ups\".\"note\" IS NULL AND \"conversation_follow_ups\".\"end_reason\" IS NULL AND \"conversation_follow_ups\".\"ended_at\" IS NOT NULL\n        WHEN 'cancelled' THEN \"conversation_follow_ups\".\"note\" IS NULL AND \"conversation_follow_ups\".\"end_reason\" IS NOT NULL AND \"conversation_follow_ups\".\"end_reason\" IN ('cancelled_by_person', 'cancelled_by_agent') AND \"conversation_follow_ups\".\"ended_at\" IS NOT NULL\n        ELSE (\"conversation_follow_ups\".\"note\" IS NULL OR \"conversation_follow_ups\".\"end_reason\" = 'restarted') AND \"conversation_follow_ups\".\"end_reason\" IS NOT NULL AND \"conversation_follow_ups\".\"end_reason\" NOT IN ('cancelled_by_person', 'cancelled_by_agent') AND \"conversation_follow_ups\".\"ended_at\" IS NOT NULL\n      END"
         }
       },
       "isRLSEnabled": false
@@ -21254,6 +21292,25 @@
           "primaryKey": false,
           "notNull": true,
           "default": false
+        },
+        "through_turn": {
+          "name": "through_turn",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "by_user_id": {
+          "name": "by_user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "requests_cancelled": {
+          "name": "requests_cancelled",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
         }
       },
       "indexes": {},
@@ -32221,6 +32278,12 @@
           "type": "text",
           "primaryKey": false,
           "notNull": false
+        },
+        "author_user_id": {
+          "name": "author_user_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {
@@ -32910,7 +32973,7 @@
             }
           ],
           "isUnique": false,
-          "where": "\"slack_outbox\".\"kind\" IN ('input_notice', 'task_proposal', 'routine_proposal', 'channel_introduction', 'look_around_proposal') AND \"slack_outbox\".\"status\" = 'sent' AND \"slack_outbox\".\"settle_state\" IS DISTINCT FROM 'abandoned' AND (\"slack_outbox\".\"settle_state\" IS DISTINCT FROM 'settled' OR \"slack_outbox\".\"settle_uncertain_latest_at\" IS NOT NULL)",
+          "where": "(\"slack_outbox\".\"kind\" IN ('input_notice', 'task_proposal', 'routine_proposal', 'channel_introduction', 'look_around_proposal') OR \"slack_outbox\".\"body\" ->> 'wait_id' IS NOT NULL) AND \"slack_outbox\".\"status\" = 'sent' AND \"slack_outbox\".\"settle_state\" IS DISTINCT FROM 'abandoned' AND (\"slack_outbox\".\"settle_state\" IS DISTINCT FROM 'settled' OR \"slack_outbox\".\"settle_uncertain_latest_at\" IS NOT NULL)",
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -33091,22 +33154,6 @@
           "method": "btree",
           "with": {}
         },
-        "slack_outbox_row_error_idx": {
-          "name": "slack_outbox_row_error_idx",
-          "columns": [
-            {
-              "expression": "status",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "where": "\"slack_outbox\".\"error_code\" = 'row_error'",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
         "slack_outbox_unsure_idx": {
           "name": "slack_outbox_unsure_idx",
           "columns": [
@@ -33119,6 +33166,22 @@
           ],
           "isUnique": false,
           "where": "\"slack_outbox\".\"status\" = 'uncertain' AND \"slack_outbox\".\"kind\" = 'conversation_reply'",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "slack_outbox_row_error_idx": {
+          "name": "slack_outbox_row_error_idx",
+          "columns": [
+            {
+              "expression": "status",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"slack_outbox\".\"error_code\" = 'row_error'",
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -35353,6 +35416,24 @@
           "primaryKey": false,
           "notNull": false
         },
+        "source_ts": {
+          "name": "source_ts",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "rearmed_from": {
+          "name": "rearmed_from",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "asker_root": {
+          "name": "asker_root",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
         "author_check_at": {
           "name": "author_check_at",
           "type": "timestamp with time zone",
@@ -35546,6 +35627,38 @@
           "method": "btree",
           "with": {}
         },
+        "agent_waits_rearmed_from_uniq": {
+          "name": "agent_waits_rearmed_from_uniq",
+          "columns": [
+            {
+              "expression": "rearmed_from",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"agent_waits\".\"rearmed_from\" IS NOT NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "agent_waits_kept_note_idx": {
+          "name": "agent_waits_kept_note_idx",
+          "columns": [
+            {
+              "expression": "expires_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"agent_waits\".\"state\" = 'ended' AND \"agent_waits\".\"note\" IS NOT NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
         "agent_waits_author_check_idx": {
           "name": "agent_waits_author_check_idx",
           "columns": [
@@ -35633,15 +35746,15 @@
         },
         "agent_waits_held_reason_check": {
           "name": "agent_waits_held_reason_check",
-          "value": "\"agent_waits\".\"held_reason\" IS NULL OR \"agent_waits\".\"held_reason\" IN ('same_failure','budget','work_stopped')"
+          "value": "\"agent_waits\".\"held_reason\" IS NULL OR \"agent_waits\".\"held_reason\" IN ('same_failure','budget','session_limit','work_stopped','emergency_stopped')"
         },
         "agent_waits_end_reason_check": {
           "name": "agent_waits_end_reason_check",
-          "value": "\"agent_waits\".\"end_reason\" IS NULL OR \"agent_waits\".\"end_reason\" IN ('done','expired','cancelled_by_person','cancelled_by_agent','push_cancelled','place_gone','asker_gone','needs_person')"
+          "value": "\"agent_waits\".\"end_reason\" IS NULL OR \"agent_waits\".\"end_reason\" IN ('done','expired','cancelled_by_person','cancelled_by_agent','push_cancelled','place_gone','channel_shared','repository_gone','asker_gone','needs_person','restarted')"
         },
         "agent_waits_place_check": {
           "name": "agent_waits_place_check",
-          "value": "(\"agent_waits\".\"session_id\" IS NULL) = (\"agent_waits\".\"armed_turn_sequence\" IS NULL)\n        AND (\"agent_waits\".\"topic_id\" IS NULL) = (\"agent_waits\".\"armed_turn_id\" IS NULL)\n        AND num_nonnulls(\"agent_waits\".\"session_id\", \"agent_waits\".\"topic_id\") = 1"
+          "value": "(\"agent_waits\".\"session_id\" IS NULL) = (\"agent_waits\".\"armed_turn_sequence\" IS NULL)\n        AND (\"agent_waits\".\"topic_id\" IS NULL) = (\"agent_waits\".\"armed_turn_id\" IS NULL)\n        AND (\"agent_waits\".\"topic_id\" IS NULL) = (\"agent_waits\".\"source_ts\" IS NULL)\n        AND num_nonnulls(\"agent_waits\".\"session_id\", \"agent_waits\".\"topic_id\") = 1"
         },
         "agent_waits_target_check": {
           "name": "agent_waits_target_check",
@@ -35677,7 +35790,7 @@
         },
         "agent_waits_ended_check": {
           "name": "agent_waits_ended_check",
-          "value": "CASE \"agent_waits\".\"state\"\n        WHEN 'ended' THEN \"agent_waits\".\"end_reason\" IS NOT NULL AND \"agent_waits\".\"ended_at\" IS NOT NULL AND \"agent_waits\".\"note\" IS NULL\n        ELSE \"agent_waits\".\"end_reason\" IS NULL AND \"agent_waits\".\"ended_at\" IS NULL\n      END"
+          "value": "CASE \"agent_waits\".\"state\"\n        WHEN 'ended' THEN \"agent_waits\".\"end_reason\" IS NOT NULL AND \"agent_waits\".\"ended_at\" IS NOT NULL AND (\"agent_waits\".\"note\" IS NULL OR \"agent_waits\".\"end_reason\" = 'restarted')\n        ELSE \"agent_waits\".\"end_reason\" IS NULL AND \"agent_waits\".\"ended_at\" IS NULL\n      END"
         },
         "agent_waits_push_check": {
           "name": "agent_waits_push_check",
@@ -36455,6 +36568,22 @@
           ],
           "isUnique": false,
           "where": "\"inbound_events\".\"state\" = 'received'",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "inbound_events_conversation_turn_idx": {
+          "name": "inbound_events_conversation_turn_idx",
+          "columns": [
+            {
+              "expression": "conversation_turn_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"inbound_events\".\"conversation_turn_id\" IS NOT NULL",
           "concurrently": false,
           "method": "btree",
           "with": {}

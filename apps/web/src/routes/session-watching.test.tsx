@@ -173,6 +173,53 @@ describe("what a session watches", () => {
     expect(within(box).queryByRole("button", { name: /끄기/ })).toBeNull();
   });
 
+  test("a wait set again after a restart is on the card at once, with no turn between", async () => {
+    const armed = wait({ session_id: SESSION.id });
+    const { expires_at: until, target } = armed.wait;
+    let open: Watch[] = [];
+    renderAt(
+      PATH,
+      routes((request) => watchServer(open)(request), {
+        [`GET /v1/sessions/${SESSION.id}/restarts`]: () =>
+          json(200, {
+            can_rearm: true,
+            items: [
+              {
+                at: "2026-12-16T03:00:00.000Z",
+                by: { user_id: USER_ID, name: "Owner" },
+                through_turn_id: "4",
+                closed: false,
+                stopped_turn: false,
+                requests_cancelled: 0,
+                items: [
+                  {
+                    type: "wait",
+                    id: armed.wait.id,
+                    until,
+                    block: open.length > 0 ? "rearmed" : null,
+                    target: {
+                      kind: target.kind,
+                      repository: target.repository,
+                      pull_request_number: target.pull_request_number,
+                      branch: target.branch,
+                    },
+                  },
+                ],
+              },
+            ],
+          }),
+        [`POST /v1/sessions/${SESSION.id}/rearm`]: () => {
+          open = [armed];
+          return json(200, { block: null, receipt_id: crypto.randomUUID() });
+        },
+      }),
+    );
+    const again = await screen.findByRole("button", { name: /다시 걸기$/ });
+    expect(screen.queryByRole("region", { name: "지켜보는 일" })).toBeNull();
+    await (await setupUser()).click(again);
+    expect((await cards()).textContent).toContain("PR #491 · CI가 끝나면");
+  });
+
   test("a follow-up that woke is a reminder in the chat, by when it did; one turned off is not", async () => {
     // The server keeps no note of one that ended.
     const ended = (over: Parameters<typeof followUp>[0]) =>

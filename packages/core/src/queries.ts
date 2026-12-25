@@ -45,6 +45,7 @@ import type {
   UsageAgentCostsResponse,
   WorkspacePermissions,
 } from "@werft-ai/contracts";
+import type { ListSessionRestartsResponse } from "@werft-ai/contracts/watches-api";
 
 type Options<T, K extends QueryKey> = QueryObserverOptions<
   T,
@@ -268,6 +269,7 @@ export function queryKeysOf(client: ApiClient) {
       [s, "sessions", id, "pending-requests"] as const,
     answerablePendingRequests: [s, "pending-requests"] as const,
     sessionTurns: (id: string) => [s, "sessions", id, "turns"] as const,
+    sessionRestarts: (id: string) => [s, "sessions", id, "restarts"] as const,
     sessionCheckpoints: (id: string) =>
       [s, "sessions", id, "checkpoints"] as const,
     sessionEgressDenials: (id: string) =>
@@ -999,6 +1001,17 @@ export function sessionCheckpointsQuery(client: ApiClient, id: string) {
           },
         }),
       ) as Promise<ListSessionCheckpointsResponse>,
+  );
+}
+
+/** Where the session was started over, newest first. An API key gets 403. */
+export function sessionRestartsQuery(client: ApiClient, id: string) {
+  return queryOptions(
+    queryKeysOf(client).sessionRestarts(id),
+    () =>
+      unwrap(
+        client.GET("/v1/sessions/{id}/restarts", { params: { path: { id } } }),
+      ) as Promise<ListSessionRestartsResponse>,
   );
 }
 

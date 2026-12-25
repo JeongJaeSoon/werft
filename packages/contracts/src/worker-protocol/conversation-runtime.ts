@@ -138,6 +138,12 @@ const AGENT_DECISIONS = [
   ...ANSWER_ONLY,
   "propose_task",
 ] as const satisfies readonly ConversationTurnDecision[];
+// The agent's own turn that something a person asked for woke: a task it opens
+// or hands on is that person's request going on.
+const WOKEN_DECISIONS = [
+  ...PERSON_DECISIONS,
+  "propose_task",
+] as const satisfies readonly ConversationTurnDecision[];
 // A person in a Slack channel may also ask for a routine there.
 const SLACK_PERSON_DECISIONS = [
   ...PERSON_DECISIONS,
@@ -172,17 +178,22 @@ const DECISION_TOOLS_BY_REQUESTER: Record<
  * (`known_decision_tools`): one that said nothing is given none past the
  * first four, which it would not parse. `listen` is the channel's, as the
  * turn was issued: the agent proposes only where it hears every message,
- * never where it was only called (or no longer listens).
+ * never where it was only called (or no longer listens). `woken`: the agent's
+ * own turn, woken by what a person had it wait for or come back to.
  */
 export function conversationDecisionTools(
   kind: string,
   place: ConversationKind = "channel",
   runtimeKnows: readonly string[] = [],
   listen?: BindingListen,
+  woken = false,
 ): readonly ConversationTurnDecision[] {
-  const tools = Object.hasOwn(DECISION_TOOLS_BY_REQUESTER, kind)
-    ? (DECISION_TOOLS_BY_REQUESTER[kind] ?? ANSWER_ONLY)
-    : ANSWER_ONLY;
+  const tools =
+    woken && kind === "agent"
+      ? WOKEN_DECISIONS
+      : Object.hasOwn(DECISION_TOOLS_BY_REQUESTER, kind)
+        ? (DECISION_TOOLS_BY_REQUESTER[kind] ?? ANSWER_ONLY)
+        : ANSWER_ONLY;
   return conversationDecisionToolsKnown(
     tools.filter(
       (tool) =>
@@ -485,6 +496,12 @@ export const conversationRuntimeTurnSchema = z
       .max(32)
       .optional(),
     /**
+     * The tools the engine waits with, by name: those of a person's call, and
+     * of a turn such a wait woke. Only in a turn handed to a runtime that said
+     * it takes the field (`takes`).
+     */
+    wait_tools: z.array(z.string().min(1).max(64)).min(1).max(32).optional(),
+    /**
      * The tools that read the chat's other channels the engine is given, by
      * name: those of a person's turn, and of the agent's reply in a thread it
      * is in. A runtime ends the topic's session after a turn that read with
@@ -535,6 +552,7 @@ export const CONVERSATION_TURN_TAKES = [
   "reads_first",
   "repository_read_tools",
   "follow_up_tools",
+  "wait_tools",
   "channel_read_tools",
   "instructions_notice",
   "instructions_bytes",
@@ -1012,6 +1030,40 @@ export type ConversationFollowUpToolResponse = z.infer<
   typeof conversationFollowUpToolResponseSchema
 >;
 
+/** A wait tool call, its arguments the waits contract's, as a follow-up's. */
+export const conversationWaitToolRequestSchema =
+  conversationFollowUpToolRequestSchema;
+/**
+ * `waiting`: the agent goes on in the thread once it happens, by `until` at
+ * the latest. `already_happened`: nothing waits, and `facts` is what was read
+ * of it, names and numbers alone. `reason` is read as a follow-up tool's is.
+ */
+export const conversationWaitToolResponseSchema = z.discriminatedUnion(
+  "outcome",
+  [
+    z
+      .object({ outcome: z.literal("waiting"), until: timestampSchema })
+      .strict(),
+    z
+      .object({
+        outcome: z.literal("already_happened"),
+        facts: z.record(z.string(), z.unknown()),
+      })
+      .strict(),
+    z.object({ outcome: z.literal("cancelled") }).strict(),
+    z.object({ outcome: z.literal("none_set") }).strict(),
+    z
+      .object({
+        outcome: z.literal("refused"),
+        reason: z.string().regex(/^[a-z_]{1,64}$/),
+      })
+      .strict(),
+  ],
+);
+export type ConversationWaitToolResponse = z.infer<
+  typeof conversationWaitToolResponseSchema
+>;
+
 export const CONVERSATION_RUNTIME_ROUTE_PREFIX = "/conversation-runtime";
 /**
  * Where a runtime asks for its bearer, under /internal and alone on the
@@ -1047,6 +1099,10 @@ export const CONVERSATION_RUNTIME_ROUTES = {
   "/follow-up-tool": {
     request: conversationFollowUpToolRequestSchema,
     response: conversationFollowUpToolResponseSchema,
+  },
+  "/wait-tool": {
+    request: conversationWaitToolRequestSchema,
+    response: conversationWaitToolResponseSchema,
   },
   // Gives the bearer up, once the runtime has reported every turn it ran.
   "/leave": {

@@ -2,6 +2,7 @@ import { describe, expect, mock, test } from "bun:test";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ApiClient } from "@werft-ai/client";
 import type { TurnSummary } from "@werft-ai/contracts";
+import type { SessionRestartItem } from "@werft-ai/contracts/watches-api";
 import { setupDom, setupUser } from "@werft-ai/ui/test-support/dom";
 import type { SessionEventFrame } from "../sessions.ts";
 import type { SessionWatching } from "./session-watching.ts";
@@ -1688,6 +1689,59 @@ describe("the reminder words", () => {
       ),
     ).toEqual([]);
   });
+});
+
+test("a restart's line comes after all its earlier turns said, even later than it", () => {
+  const said = (id: string, turnId: string, minute: string, text: string) =>
+    frame(id, turnId, minute, {
+      event: "assistant",
+      data: { type: "assistant", text },
+    });
+  const restart = (at: string, through_turn_id: string | null) => ({
+    at,
+    through_turn_id: through_turn_id as SessionRestartItem["through_turn_id"],
+    by: null,
+    closed: false,
+    stopped_turn: true,
+    requests_cancelled: 0,
+    items: [],
+  });
+  const view = render(
+    <QueryClientProvider client={new QueryClient()}>
+      <WerftProvider
+        client={{} as ApiClient}
+        locale="ko"
+        renderLink={({ children }) => <a href="/">{children}</a>}
+      >
+        <SessionChat
+          state="open"
+          turns={[turn("1", "처음 일", null), turn("4", "새로 할 일", null)]}
+          events={[
+            said("1", "1", "3", "멈추며 남긴 말"),
+            said("2", "4", "5", "새 답"),
+          ]}
+          restarts={[
+            restart("2026-11-23T01:06:00.000Z", "4"),
+            restart("2026-11-23T01:02:00.000Z", "1"),
+          ]}
+          restartLine={({ at }) => <p>{at}</p>}
+        />
+      </WerftProvider>
+    </QueryClientProvider>,
+  );
+  const words = [
+    "처음 일",
+    "멈추며 남긴 말",
+    "2026-11-23T01:02:00.000Z",
+    "새로 할 일",
+    "새 답",
+    "2026-11-23T01:06:00.000Z",
+  ];
+  const all = view.container.textContent ?? "";
+  const places = words.map((word) => all.indexOf(word));
+  expect(places).not.toContain(-1);
+  expect(places).toEqual([...places].sort((a, b) => a - b));
+  view.unmount();
 });
 
 describe("SessionChat's reminder lines", () => {

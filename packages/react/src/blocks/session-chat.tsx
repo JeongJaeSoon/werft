@@ -24,6 +24,7 @@ import {
   type WakeupDropReason,
   wakeupNoticeOf,
 } from "@werft-ai/contracts";
+import type { SessionRestartItem } from "@werft-ai/contracts/watches-api";
 import {
   Alert,
   Badge,
@@ -624,10 +625,40 @@ export function groupTools(
   return out;
 }
 
+/**
+ * The lines with each restart after the turns it left behind, whose last
+ * words may come after it: a turn it stopped ends a moment later.
+ */
+function withRestarts(
+  lines: ReturnType<typeof groupTools>,
+  restarts: readonly SessionRestartItem[],
+) {
+  const out: (
+    | (typeof lines)[number]
+    | { kind: "restart"; id: string; restart: SessionRestartItem }
+  )[] = [];
+  const left = [...restarts].sort((a, b) => a.at.localeCompare(b.at));
+  const place = (turnId: number) => {
+    while (left[0] && Number(left[0].through_turn_id ?? 0) < turnId) {
+      const restart = left.shift() as SessionRestartItem;
+      out.push({ kind: "restart", id: `restart:${restart.at}`, restart });
+    }
+  };
+  for (const line of lines) {
+    if (line.kind === "user") place(Number(line.turn.turn_id));
+    out.push(line);
+  }
+  place(Number.POSITIVE_INFINITY);
+  return out;
+}
+
 export interface SessionChatProps {
   readonly events: readonly SessionEventFrame[];
   readonly state: EventStreamState;
   readonly turns?: readonly TurnSummary[] | undefined;
+  /** Where the session was started over, each drawn by `restartLine`. */
+  readonly restarts?: readonly SessionRestartItem[] | undefined;
+  readonly restartLine?: (restart: SessionRestartItem) => ReactNode;
   /** The agent's name over its messages; a generic word without one. */
   readonly agentName?: string | undefined;
   /** Whether a call with no result yet still runs (the session is working). */
@@ -980,6 +1011,8 @@ export function SessionChat({
   events,
   state,
   turns,
+  restarts = [],
+  restartLine,
   agentName,
   working = false,
   after,
@@ -1113,8 +1146,10 @@ export function SessionChat({
         </Text>
       ) : null}
       <ChatList aria-label={t("session.events")}>
-        {groupTools(lines).map((item) =>
-          item.kind === "tools" ? (
+        {withRestarts(groupTools(lines), restarts).map((item) =>
+          item.kind === "restart" ? (
+            <li key={item.id}>{restartLine?.(item.restart)}</li>
+          ) : item.kind === "tools" ? (
             <li key={item.id}>
               <ChatToolGroup
                 summary={t("session.chat.tools", {

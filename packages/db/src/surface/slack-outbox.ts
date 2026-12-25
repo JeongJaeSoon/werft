@@ -210,10 +210,11 @@ import {
 } from "./slack-outbox-due.ts";
 import { ANSWER_LANDS_BY, entry, rowOf } from "./slack-outbox-entry.ts";
 import {
-  introductionCardOf,
+  cardReadsOf,
+  noWaitEnded,
   pressedCardOf,
   promptCardOf,
-  proposalCardOf,
+  stopUntold,
 } from "./slack-prompt-card.ts";
 import { ms, type Raw, released, SENT_CARD } from "./slack-shared.ts";
 import {
@@ -437,13 +438,13 @@ const requestWaits = (db: Database, alias: Exclude<OutboxAlias, "st">) => {
   WHEN ${row}.kind IN ('task_proposal', 'routine_proposal') THEN ${proposalStateOfTurn(
     sql`${row}.conversation_turn_id`,
   )} IS DISTINCT FROM 'expired'
-  ELSE true END
+  ELSE ${noWaitEnded(row)} END
 )`;
 };
 
-// Every CardChoice: the card still waits on its request.
+// Every CardChoice, and `waitStopped`: the card still waits on its request.
 const CHOICES = sql.raw(
-  "('open', 'reject_only', 'open_requester_left', 'reject_only_requester_left')",
+  "('open', 'reject_only', 'open_requester_left', 'reject_only_requester_left', 'waitStopped')",
 );
 
 const SHOWS_CHOICE = sql`coalesce(o.settle_rendered, 'open') IN ${CHOICES}`;
@@ -501,7 +502,7 @@ function createPostgresSlackCardSettleStore(
     markDue() {
       return markDueWhere(
         sql`o.settle_state IS NULL AND ${SHOWS_CHOICE}
-          AND NOT ${requestWaits(db, "o")}`,
+          AND (NOT ${requestWaits(db, "o")} OR ${stopUntold})`,
       );
     },
 
@@ -648,8 +649,7 @@ function createPostgresSlackCardSettleStore(
       return Boolean(row?.waits);
     },
 
-    proposal: (claim) => proposalCardOf(db, claim.id),
-    introduction: (claim) => introductionCardOf(db, claim.id),
+    ...cardReadsOf(db),
 
     async beginSend(fence, minLeaseLeftMs) {
       const [row] = await rowsOf<Raw>(

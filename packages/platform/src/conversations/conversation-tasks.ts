@@ -27,6 +27,7 @@ import {
   usableRepositories,
 } from "../catalog/index.ts";
 import type { GitHubAgentContextReader } from "../github/ports/github-gate.ts";
+import type { WokenBy } from "../sessions/ports/session-unit-of-work.ts";
 import type {
   SessionLinkRecord,
   SessionLinkStore,
@@ -88,11 +89,19 @@ export type PendingConversationTask = {
     threadTs: string;
     messageTs: string;
   };
+  /** What its thread's link is reserved by: that message, or a woken turn. */
+  openedByTs: string;
+  /**
+   * What woke the turn, days after `thread.messageTs` asked for it, as may
+   * be; null for a turn that answers that message.
+   */
+  wokenBy: WokenBy | null;
   /** A DM's task is its person's; a private channel's, its members'. */
   shareScope: "private" | "private_channel" | null;
   /** The turn is in a DM: its refusals are told there, not by ephemeral. */
   dm: boolean;
   releaseId: string | null;
+  /** The person who asked. */
   requesterUserId: string;
   draft: ConversationTaskDraft;
   subject: ConversationTurnSurfaceSubject | null;
@@ -123,6 +132,11 @@ export interface ConversationTaskStore {
    * still open; null when it made none.
    */
   madeSession(task: PendingConversationTask): Promise<string | null>;
+  /** Makes the decision a hand-off to the session, for its own effect. */
+  handToSession(
+    task: PendingConversationTask,
+    sessionId: string,
+  ): Promise<void>;
   /**
    * Records the effect and, with it, the server's one line in the turn's
    * thread and the session an `opened` effect opened: all or none. True for
@@ -297,7 +311,7 @@ async function openPendingTask(
       task.thread.installationId,
       `${task.thread.channelId}:${task.thread.threadTs}`,
     );
-    if (open?.openedByTs === task.thread.messageTs && open.sessionId == null) {
+    if (open?.openedByTs === task.openedByTs && open.sessionId == null) {
       await deps.threads.attach(open.id, made);
     }
     await deps.store.settle(
@@ -329,7 +343,7 @@ async function openPendingTask(
       thread.installationId,
       `${thread.channelId}:${thread.threadTs}`,
     );
-    if (reserved?.openedByTs === thread.messageTs) {
+    if (reserved?.openedByTs === task.openedByTs) {
       await deps.store.dropUnopenedLink(reserved);
     }
     return told("failed", "taskFailed", "sources_unreadable");
@@ -340,9 +354,18 @@ async function openPendingTask(
 
   const surfaceRef = `${thread.channelId}:${thread.threadTs}`;
   let link = await deps.links.find(thread.installationId, surfaceRef);
-  // Another message opened the thread's work since the turn was written.
-  if (link !== null && link.openedByTs !== thread.messageTs) {
-    return told("failed", "taskFailed", "thread_taken");
+  if (link !== null && link.openedByTs !== task.openedByTs) {
+    // Another message opened the thread's work since the turn was written.
+    if (task.wokenBy === null) {
+      return told("failed", "taskFailed", "thread_taken");
+    }
+    if (link.revokedAt !== null) {
+      return told("failed", "taskFailed", "thread_revoked");
+    }
+    // Its opener is still at it: the next try finds the session.
+    if (link.sessionId === null) throw new Error("The thread is being opened");
+    await deps.store.handToSession(task, link.sessionId);
+    return "none";
   }
 
   const decision = await deps.authorization.authorize({
@@ -382,14 +405,18 @@ async function openPendingTask(
     return "refused";
   }
 
-  const requestText = await deps.store.requestText(turnId);
+  // A woken turn's draft is its request: no person wrote one.
+  const requestText =
+    task.wokenBy === null
+      ? await deps.store.requestText(turnId)
+      : wokenTaskMessage(task.draft);
   if (requestText === null) {
     return told("failed", "taskFailed", "request_gone");
   }
   // Its thread is told what it was asked. Where what the turn read may not be
   // told now, or that is not known, that is the person's own words alone.
   const reads = await deps.channelReads.standing(turnId);
-  if (!reads.open && requestText.trim() === "") {
+  if (!reads.open && (task.wokenBy !== null || requestText.trim() === "")) {
     return told("failed", "taskFailed", "nothing_to_ask");
   }
   const draft: ConversationTaskDraft = reads.open
@@ -404,26 +431,28 @@ async function openPendingTask(
     surfaceRef,
     channelId: thread.channelId,
     threadId: thread.threadTs,
-    openedByTs: thread.messageTs,
+    openedByTs: task.openedByTs,
     agentId: task.agentId,
     releaseId: task.releaseId,
     createdBy: task.requesterUserId,
   });
-  if (link.openedByTs !== thread.messageTs) {
+  if (link.openedByTs !== task.openedByTs) {
     return told("failed", "taskFailed", "thread_taken");
   }
 
   const caller = callerOf(subject.subject, task, requestId);
   const opened = await openThreadTask(deps, caller, link, {
-    message: reads.open
-      ? withReading(requestText, draft, () =>
-          deps.logger.info(
-            "Conversation task's reading left out: too long",
-            ids,
-          ),
-        )
-      : requestText,
-    titleFrom: requestText,
+    message:
+      reads.open && task.wokenBy === null
+        ? withReading(requestText, draft, () =>
+            deps.logger.info(
+              "Conversation task's reading left out: too long",
+              ids,
+            ),
+          )
+        : requestText,
+    titleFrom: task.wokenBy === null ? requestText : draft.goal,
+    ...(task.wokenBy && { wokenBy: task.wokenBy }),
     ...(task.draft.repository === null
       ? {}
       : {
@@ -449,12 +478,15 @@ async function openPendingTask(
         permalink: null,
       },
       {
-        topic: { topicId: task.topicId, engagement: "mention" },
+        // The post a woken turn goes on from was taken by the turn it asked.
+        ...(task.wokenBy === null && {
+          topic: { topicId: task.topicId, engagement: "mention" as const },
+        }),
         sources: task.sources,
         standings,
       },
     ),
-    task: taskTerms(requestText, draft),
+    task: taskTerms(task.wokenBy === null ? requestText : draft.goal, draft),
     ...(task.traceContext === null ? {} : { traceContext: task.traceContext }),
   });
   if (!("sessionId" in opened)) {
@@ -521,6 +553,13 @@ export function draftBlock(draft: { goal: string; doneWhen?: string }) {
     draft.doneWhen === undefined ? "" : `\nDone when: ${draft.doneWhen}`;
   return dataBlock(`Goal: ${draft.goal}${done}`);
 }
+
+/** What a task a woken turn opens starts with, before the turn's own draft. */
+const WOKEN_TASK_LINE =
+  "Your task. No one asked just now: you came back by yourself to what someone asked for in this thread, and found this work to do. Commits reach only pull requests this session opens: to change another one, fetch its commits and send the change as a new pull request.";
+
+const wokenTaskMessage = (draft: ConversationTaskDraft) =>
+  `${WOKEN_TASK_LINE}\n${draftBlock(draft)}`;
 
 /**
  * The task's first message: the person's words, then how the conversation

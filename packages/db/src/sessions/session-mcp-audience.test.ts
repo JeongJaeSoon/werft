@@ -516,6 +516,32 @@ describe("a session in no channel", () => {
         await inside();
       });
 
+      test("whoever a wait or a follow-up woke it for", async () => {
+        const someone = await outsider();
+        for (const by of [
+          { method: "wait", wait_id: randomUUID() },
+          { method: "follow_up", follow_up_id: randomUUID() },
+        ]) {
+          const wokenFor = (userId: string) => ({
+            status: "running",
+            ...agentsOwn(),
+            requesterAuth: {
+              ...by,
+              root: {
+                requester_kind: "user",
+                requester_id: userId,
+                requester_auth: null,
+                via: [],
+              },
+            },
+          });
+          await turn(1, wokenFor(insider));
+          await inside();
+          await turn(1, wokenFor(someone));
+          await notAll();
+        }
+      });
+
       test("nobody known to have asked is not everyone", async () => {
         await turn(1, { status: "running", ...agentsOwn() });
         await notAll();

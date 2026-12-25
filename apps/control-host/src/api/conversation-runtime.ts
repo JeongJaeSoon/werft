@@ -15,6 +15,7 @@ import {
   conversationRepositoryReadTools,
   conversationTurnIdSchema,
 } from "@werft-ai/contracts";
+import { CONVERSATION_WAIT_TOOL } from "@werft-ai/contracts/conversation-waits";
 import { FOLLOW_UP_TOOL } from "@werft-ai/contracts/follow-ups";
 import type { StructuredLogger } from "@werft-ai/observability";
 import {
@@ -25,6 +26,7 @@ import {
   type ConversationRuntimeTokenStore,
   type ConversationRuntimeTurns,
   type ConversationTurnQueue,
+  type ConversationWaitTool,
   connectionOf,
   type FollowUpTool,
   hashToken,
@@ -42,6 +44,7 @@ import {
   type UnaskedTurnRetryStart,
   type UnsolicitedTurnRequest,
   type UnsolicitedTurnStart,
+  WAITS,
   WEB_INPUT_TURN_DECISIONS,
   type WebInputTurnRequest,
   type WebInputTurnRetryRequests,
@@ -117,6 +120,7 @@ export async function conversationRuntimeRoutes<
     turns: ConversationRuntimeTurns;
     readTools: Pick<ConversationReadTools, "call" | "decide">;
     followUpTool: Pick<FollowUpTool, "call">;
+    waitTool: Pick<ConversationWaitTool, "call">;
   },
 >(
   tokens: Pick<ConversationRuntimeTokenStore, "revokeEnv" | "byHash">,
@@ -272,6 +276,8 @@ export function createMentionConversationTurns(deps: {
           ...(issued.place === "channel"
             ? { follow_up_tools: [FOLLOW_UP_TOOL] }
             : {}),
+          // In a DM too, where it is refused with what works instead.
+          ...(WAITS === "on" ? { wait_tools: [CONVERSATION_WAIT_TOOL] } : {}),
           channel_read_tools: [...CHANNEL_READ_TOOL_VALUES],
         },
         {

@@ -317,6 +317,13 @@ describe("a mention's conversation turn", () => {
       ["set_follow_up"],
       undefined,
     ]);
+    // In a DM it is refused, with what works there instead.
+    const wait = ["wait_for"];
+    expect(queuedTurns.map((turn) => turn.wait_tools)).toEqual([
+      wait,
+      wait,
+      wait,
+    ]);
     // One who called may ask of another channel, from a channel or their DM.
     const both = ["read_channel", "search_channels"] as const;
     expect(queuedTurns.map((turn) => turn.channel_read_tools)).toEqual([

@@ -40,6 +40,7 @@ import { slackFileCount, withFilesNote } from "./slack-files.ts";
 import { slackConversationKey } from "./slack-inbox.ts";
 import { mentionsBot, withoutBotMention } from "./slack-mention.ts";
 import { slackRequestSignature } from "./slack-signature.ts";
+import { slackThreadCommand } from "./slack-thread-commands.ts";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /**
@@ -813,11 +814,18 @@ export function createSlackEventsService(deps: {
         }
       }
     }
-    // A bot's is no stop: it keeps its place in its thread.
+    // A bot's is no stop: it keeps its place in its thread. `!restart` put
+    // to the agent stops its work too.
+    const { text } = event;
     return (event.type === "message" || event.type === "app_mention") &&
       event.bot_id === undefined &&
-      typeof event.text === "string" &&
-      isStopRequest(withoutBotMention(event.text, resolved.botUserId))
+      typeof text === "string" &&
+      (isStopRequest(withoutBotMention(text, resolved.botUserId)) ||
+        slackThreadCommand(
+          { text },
+          resolved.botUserId,
+          event.channel_type === "im" || mentionsBot(text, resolved.botUserId),
+        )?.name === "restart")
       ? { status: "received", stopWord: true }
       : { status: "received" };
   }

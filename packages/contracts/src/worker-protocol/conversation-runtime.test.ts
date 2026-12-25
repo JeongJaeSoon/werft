@@ -131,6 +131,22 @@ describe("conversation decision tools by requester", () => {
     ]);
   });
 
+  test("[보안] the agent's own turn may start or hand on a task only when something a person asked for woke it, and no one else's turn gains by it", () => {
+    const given = (kind: string, woken?: boolean) => [
+      ...conversationDecisionTools(kind, "channel", KNOWN, "mention", woken),
+    ];
+    expect(given("agent", true)).toEqual([
+      "reply",
+      "route_to_task",
+      "spawn_task",
+      "no_reply",
+    ]);
+    expect(given("agent", false)).toEqual(["reply", "no_reply"]);
+    for (const kind of NOT_AGENT) {
+      expect(given(kind, true)).toEqual(given(kind));
+    }
+  });
+
   test("another agent's message, and a kind not known, get reply and no_reply alone", () => {
     for (const kind of NOT_AGENT.slice(3)) {
       for (const place of ["channel", "dm"] as const) {
@@ -391,6 +407,7 @@ describe("what a runtime says it knows when it asks for a turn", () => {
       "reads_first",
       "repository_read_tools",
       "follow_up_tools",
+      "wait_tools",
       "channel_read_tools",
       "instructions_notice",
       "instructions_bytes",
@@ -477,6 +494,7 @@ describe("a runtime's beat for the leases it holds", () => {
       "/read-tool",
       "/decision-tool",
       "/follow-up-tool",
+      "/wait-tool",
       "/leave",
     ]);
     expect(CONVERSATION_TURN_BEAT_LEASE_MS).toBe(30_000);
@@ -602,6 +620,7 @@ describe("the repository read tools a conversation turn carries", () => {
       "reads_first",
       "repository_read_tools",
       "follow_up_tools",
+      "wait_tools",
       "channel_read_tools",
       "instructions_notice",
       "instructions_bytes",

@@ -118,8 +118,9 @@ async function scan() {
     );
     for (const file of files) {
       const path = relative(ROOT, file);
-      // The db package's fixtures open what a test asks for.
-      if (path.startsWith("packages/db/src/testing/")) continue;
+      // Fixtures open what a test asks for.
+      if (/^(packages\/db|apps\/control-host)\/src\/testing\//.test(path))
+        continue;
       found.set(
         path,
         read(

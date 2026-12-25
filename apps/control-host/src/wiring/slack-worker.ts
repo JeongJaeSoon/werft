@@ -87,6 +87,7 @@ export interface SlackInboundDeps {
     typeof createSlackSessionHandler
   >["threadConversations"];
   stops: Param<typeof createSlackSessionHandler>["stops"];
+  restarts: Param<typeof createSlackSessionHandler>["restarts"];
   botTalk: Param<typeof createSlackSessionHandler>["botTalk"];
   agentDetails: Param<typeof createSlackSessionHandler>["agentDetails"];
   releaseRepositoryRefusal: Param<
@@ -156,6 +157,7 @@ export function wireSlackInbound(deps: SlackInboundDeps): SlackInboundHandler {
     audience,
     sessions: deps.sessions,
     stops: deps.stops,
+    restarts: deps.restarts,
     agentDetails: deps.agentDetails,
     releaseRepositoryRefusal: deps.releaseRepositoryRefusal,
     slack: slackApi,

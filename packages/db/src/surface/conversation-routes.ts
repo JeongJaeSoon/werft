@@ -9,7 +9,6 @@ import type {
   ConversationRouteStore,
   ConversationRouteTask,
   ConversationRouteTaskThread,
-  ConversationTurnSurfaceSubject,
   PendingConversationRoute,
   SecretKey,
   StoredSourceSet,
@@ -18,7 +17,10 @@ import { asWerftNotice } from "@werft-ai/platform";
 import { sql } from "drizzle-orm";
 import { findPgError } from "../control-shared.ts";
 import {
+  type AskRow,
   adoptSessionParent,
+  askOfTurn,
+  askSubjectOf,
   handOffClosing,
   keptTurnRequest,
   lockedDeletedSource,
@@ -232,32 +234,27 @@ export function createPostgresConversationRoutes(
 ): ConversationRouteStore {
   return {
     async pending(turnId) {
-      const [turn] = rowsOf<{
-        workspace_id: string;
-        agent_id: string;
-        conversation_id: string;
-        topic_id: string | null;
-        requester_kind: string;
-        requester_id: string;
-        routed_session_id: string | null;
-        slack_subject: ConversationTurnSurfaceSubject | null;
-        sources: StoredSourceSet | null;
-        trace_context: string | null;
-        installation_id: string | null;
-        slack_app_id: string | null;
-        conversation_kind: string;
-        person_user_id: string | null;
-        dm_binding_id: string | null;
-        thread_ts: string | null;
-        team_id: string | null;
-        channel_id: string | null;
-        ts: string | null;
-        stopped: boolean;
-      }>(
+      const [turn] = rowsOf<
+        AskRow & {
+          workspace_id: string;
+          agent_id: string;
+          conversation_id: string;
+          topic_id: string | null;
+          routed_session_id: string | null;
+          sources: StoredSourceSet | null;
+          trace_context: string | null;
+          installation_id: string | null;
+          slack_app_id: string | null;
+          conversation_kind: string;
+          person_user_id: string | null;
+          dm_binding_id: string | null;
+          thread_ts: string | null;
+          stopped: boolean;
+        }
+      >(
         await db.execute(sql`
           SELECT t.workspace_id, t.agent_id, t.conversation_id, t.topic_id,
-            t.requester_kind, t.requester_id, t.routed_session_id,
-            t.slack_subject, t.sources, t.trace_context,
+            t.routed_session_id, t.sources, t.trace_context,
             t.given_up_at IS NOT NULL AS stopped,
             c.kind AS conversation_kind, c.person_user_id,
             (SELECT sb.id FROM surface_bindings sb
@@ -273,13 +270,12 @@ export function createPostgresConversationRoutes(
               WHERE i.id = t.slack_installation_id
                 AND sa.agent_id = t.agent_id) AS slack_app_id,
             tp.slack_thread_ts AS thread_ts,
-            e.team_id, e.channel_id, e.ts
+            e.*
           FROM conversation_turns t
           JOIN conversations c ON c.id = t.conversation_id
           JOIN conversation_topics tp ON tp.id = t.topic_id
-          -- A person's mention alone hands work on (G2).
-          JOIN conversation_engagements e ON e.conversation_turn_id = t.id
-            AND e.kind = 'mention'
+          -- A person's ask alone hands work on.
+          JOIN LATERAL ${askOfTurn()} e ON true
           WHERE t.id = ${turnId}::uuid AND t.origin = 'm2'
             AND t.state = 'decided' AND t.decision = 'route_to_task'
             AND t.task_effect IS NULL`),
@@ -289,11 +285,7 @@ export function createPostgresConversationRoutes(
         turn.routed_session_id === null ||
         turn.topic_id === null ||
         turn.installation_id === null ||
-        turn.team_id === null ||
-        turn.channel_id === null ||
-        turn.ts === null ||
-        !turn.thread_ts ||
-        turn.requester_kind !== "user"
+        !turn.thread_ts
       ) {
         return null;
       }
@@ -312,8 +304,9 @@ export function createPostgresConversationRoutes(
           threadTs: turn.thread_ts,
           messageTs: turn.ts,
         },
-        requesterUserId: turn.requester_id,
-        subject: turn.slack_subject,
+        wokenBy: turn.woken_by,
+        requesterUserId: turn.person_id,
+        subject: askSubjectOf(turn, turn.installation_id),
         sources: turn.sources,
         dm:
           turn.conversation_kind === "dm" && turn.person_user_id !== null

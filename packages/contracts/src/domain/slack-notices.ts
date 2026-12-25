@@ -434,7 +434,15 @@ const SLACK_NOTICE_MESSAGES_KO = {
   // A follow-up the agent set in the thread, whose time the server let pass.
   followUpServerDown:
     "서버가 쉬는 동안 이 스레드를 다시 확인하기로 한 때가 지나가 건너뛰었어요. 아직 필요하면 다시 요청해 주세요.",
+  // The agent tried to wait for a pull request in a DM.
+  waitNotInDm:
+    "DM에서는 PR 소식을 기다렸다가 이어서 할 수 없어요. 작업으로 맡겨 달라고 하면 그 작업이 기다렸다가 이어서 해요.",
   followUpCancelled: "이 스레드의 예약한 확인을 취소했어요.",
+  // A reminder held for a person: it stays in the console's list.
+  followUpHeldQuiet:
+    "7일 동안 이 스레드에 새 글이 없어 리마인드를 멈췄어요. 목록에는 '멈춤'으로 남아 있어요. 이어서 보려면 저를 불러 주세요.",
+  followUpHeldSame:
+    "같은 답이 세 번 이어져 리마인드를 멈췄어요. 목록에는 '멈춤'으로 남아 있어요. 이어서 보려면 저를 불러 주세요.",
   // What the presser of [Pause] alone is told.
   routinePaused: "정해진 시간 실행을 멈췄어요. 웹 콘솔에서 다시 켤 수 있어요",
   routineAlreadyPaused: "이 정해진 시간 실행은 이미 멈춰 있어요",
@@ -816,7 +824,13 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "サーバーが止まっていた間に、定期実行「{name}」の実行{count}回が過ぎたためスキップしました。次の実行は予定の時刻に行います。",
     followUpServerDown:
       "サーバーが止まっていた間に、このスレッドをあとで確認する予定の時刻が過ぎたためスキップしました。まだ必要な場合は、もう一度依頼してください。",
+    waitNotInDm:
+      "DMでは、PRの動きを待ってから続けることができません。タスクとして任せると伝えれば、そのタスクが待ってから続けます。",
     followUpCancelled: "このスレッドで予定していた確認を取り消しました。",
+    followUpHeldQuiet:
+      "7 日間このスレッドに新しい投稿がないため、リマインドを止めました。一覧には「停止中」として残っています。続けて確認するには、私を呼んでください。",
+    followUpHeldSame:
+      "同じ返答が 3 回続いたため、リマインドを止めました。一覧には「停止中」として残っています。続けて確認するには、私を呼んでください。",
     routinePaused: "定期実行を停止しました。Webコンソールで再開できます",
     routineAlreadyPaused: "この定期実行はすでに停止しています",
     routineDeleted: "この定期実行は削除されています",
@@ -1176,7 +1190,13 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "{count} runs of the scheduled run '{name}' passed while the server was down, so they were skipped. The next run goes at its scheduled time.",
     followUpServerDown:
       "The time set to check this thread again passed while the server was down, so it was skipped. Ask again if it is still needed.",
+    waitNotInDm:
+      "I can't wait for a pull request and carry on in a DM. Ask me to run it as a task, and the task will wait and carry on.",
     followUpCancelled: "The scheduled check of this thread was cancelled.",
+    followUpHeldQuiet:
+      'I paused the reminder because this thread had no new post for 7 days. It stays in the list as "Paused". To pick it up again, mention me.',
+    followUpHeldSame:
+      'I paused the reminder because the same answer came three times in a row. It stays in the list as "Paused". To pick it up again, mention me.',
     routinePaused:
       "The scheduled run is paused. You can turn it back on in the web console",
     routineAlreadyPaused: "This scheduled run is already paused",

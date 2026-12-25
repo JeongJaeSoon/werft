@@ -44,6 +44,8 @@ export const FOLLOW_UP_END_REASON_VALUES = [
   "server_down",
   // No person posted in its thread for a week.
   "thread_quiet",
+  // A person started its thread's session over. They may set it again.
+  "restarted",
 ] as const;
 export type FollowUpEndReason = (typeof FOLLOW_UP_END_REASON_VALUES)[number];
 

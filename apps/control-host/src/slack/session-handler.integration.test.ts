@@ -112,6 +112,7 @@ import {
 } from "@werft-ai/db/testing/launches";
 import { withGuestUseOpen } from "@werft-ai/db/testing/linked-slack";
 import { issueTurnPermit } from "@werft-ai/db/testing/turn-permit";
+import { armedWait, type WaitWorld } from "@werft-ai/db/testing/waits";
 import { createLogger } from "@werft-ai/observability";
 import {
   type Caller,
@@ -13345,6 +13346,47 @@ describe.each(ENGINES)("Slack stop requests on %s", (engine) => {
       ["running", "cancelled"],
     );
     expect(await interruptsOf(session.id)).toHaveLength(1);
+  });
+
+  test("`!restart` starts the work over once for the post's two events: the running turn is interrupted, what waited is not done, its wait ends, one line says so, and it is no input", async () => {
+    const { fixture, view, root, session, post } = await workingThread();
+    const waitId = await armedWait(db, {
+      ...fixture,
+      asker: fixture.owner,
+      sessionId: session.id,
+    } as unknown as WaitWorld);
+    const ts = at(1);
+    const said = { thread_ts: root, text: `<@${BOT_USER}> !restart` };
+    await deliver(fixture, mention(ts, said), { stopWord: true });
+    await deliver(fixture, post(ts, said), { stopWord: true });
+    expect(await drain(view.handle)).toMatchObject({ failed: 0 });
+
+    expect(await turnStatesOf(session.id)).toMatchObject([
+      { sequence: 1, status: "running" },
+      { sequence: 2, status: "cancelled" },
+    ]);
+    expect(await interruptsOf(session.id)).toEqual([
+      { kind: "interrupt", turnId: 1 },
+    ]);
+    const [after] = await sessionsOf(fixture);
+    expect(after?.admissionState).toBe("active");
+    expect(after?.contextRestartRequestedAt).toBeInstanceOf(Date);
+    expect(view.notices).toEqual([]);
+    expect(view.threadNotices).toMatchObject([
+      {
+        threadTs: root,
+        notice: { message: "restarted" },
+        more: [
+          { message: "restartStoppedTurn" },
+          { message: "restartCancelled", count: 1 },
+          { message: "restartEnded", count: 1 },
+        ],
+        restarted: {
+          sessionId: session.id,
+          items: [{ type: "wait", id: waitId }],
+        },
+      },
+    ]);
   });
 
   test("the requester stops the work of an agent with no admin row, marked ownerless 15 days ago", async () => {

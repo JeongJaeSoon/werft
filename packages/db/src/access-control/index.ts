@@ -15,6 +15,7 @@ export {
 export { lockedAdministers, managingTeamAllowed } from "./agent-admins.ts";
 export {
   builtinToolsDenyOf,
+  callerReachesRepository,
   callerRefusalNow,
   inputRefusal,
   lockCallerLimit,
@@ -60,6 +61,7 @@ export {
   heldRequesterKind,
   linkSpeaks,
   personalKeyOwner,
+  slackAccountOf,
   storedRequester,
 } from "./linked-slack-accounts.ts";
 export {

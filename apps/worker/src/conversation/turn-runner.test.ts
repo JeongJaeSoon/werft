@@ -613,6 +613,7 @@ describe("a conversation turn of an input tried before", () => {
             });
           }),
         decisionTool: async () => ({ outcome: "accepted" }),
+        waitTool: async () => ({ outcome: "none_set" }),
       }),
     });
 
@@ -1077,6 +1078,18 @@ describe("a conversation turn's repository read tools", () => {
     expect(seen.start?.bundle.instructions).toEqual([
       { text: CONVERSATION_TURN_INSTRUCTIONS },
     ]);
+  });
+
+  test("a turn given the wait tool has it, and the topic's next turn without it goes on in no session that has", async () => {
+    const { module, seen } = reading("no_reply", { reason: "quiet" });
+    const { runner } = runnerWith(module);
+    const given = { ...own(), wait_tools: ["wait_for", "a_later_wait"] };
+    expect((await runner.run(given, live())).outcome).toBe("completed");
+    const tools = [...READS, "wait_for", ...OWN];
+    expect(toolsOf(seen)).toEqual(tools);
+    expect(seen.start?.config.tools).toEqual(named(tools));
+    await runner.run({ ...own(), topic_session: "keep" }, live());
+    expect(toolsOf(seen)).toEqual([...READS, ...OWN]);
   });
 
   test("a turn given the five repository read tools an older control host serves gives its engine those five, never the changed-files or CI log reads", async () => {

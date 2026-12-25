@@ -689,11 +689,14 @@ describe("endMentionTurns with an unasked turn", () => {
   });
 
   for (const state of ["decided", "no_decision"] as const) {
-    test(`${state}: its answer, its end on the judgment, and nothing a mention does`, async () => {
+    test(`${state}: the task it decided on, its answer, its end on the judgment, and nothing else a mention does`, async () => {
       const turn = dueOf(true);
       const { run, calls } = endingsOf([turn], state);
       const result = await run();
       expect(calls).toEqual([
+        ...(state === "decided"
+          ? [`spawn ${turn.turnId}`, `route ${turn.turnId}`]
+          : []),
         `reply ${turn.turnId}`,
         `answer ${turn.turnId}`,
         `confirmReset ${turn.turnId}`,
@@ -747,6 +750,9 @@ describe("endMentionTurns with an unasked turn", () => {
       const { run, calls } = endingsOf([turn], state, refusal, "enqueued");
       const result = await run();
       expect(calls).toEqual([
+        ...(state === "decided"
+          ? [`spawn ${turn.turnId}`, `route ${turn.turnId}`]
+          : []),
         `reply ${turn.turnId}`,
         // A place refused is looked at to be placed again: here, no try is.
         ...(refusal === "concurrency" ? [`attemptOf ${turn.turnId}`] : []),

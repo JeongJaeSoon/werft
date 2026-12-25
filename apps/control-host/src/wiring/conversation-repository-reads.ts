@@ -4,19 +4,23 @@ import {
   allowTurnRequestBytes,
   createPostgresAgentBudgetStore,
   createPostgresAgentWorkspaceMcpStore,
+  createPostgresConversationWaitStore,
   createPostgresToldFollowUps,
   createPostgresTopicTurnContexts,
+  followUpChain,
 } from "@werft-ai/db";
 import {
   type AgentWorkspaceMcpStore,
   channelSharingNow,
   createConversationReadTools,
   createConversationRepositoryReads,
+  createConversationWaitTool,
   createFollowUpTool,
   createTopicSessionChecks,
   turnChannelSharingNow,
 } from "@werft-ai/platform";
 import { agentRepositoriesOn } from "./github-agent-context.ts";
+import { waitReaderOf } from "./waits.ts";
 
 type RepositoryReadDeps = Parameters<
   typeof createConversationRepositoryReads
@@ -62,6 +66,7 @@ export function wireConversationReads(
       | "sharingOf"
     > & {
       db: Parameters<typeof agentRepositoriesOn>[0];
+      gate: Parameters<typeof waitReaderOf>[1];
       logger: NonNullable<
         Parameters<typeof createTopicSessionChecks>[0]["logger"]
       >;
@@ -75,12 +80,22 @@ export function wireConversationReads(
   );
   const workspaceMcp = createPostgresAgentWorkspaceMcpStore(deps.db);
   const sharingOf = turnChannelSharingNow({ store, sharing: deps.sharing });
+  const budgets = createPostgresAgentBudgetStore(deps.db);
   return {
     followUpTool: createFollowUpTool({
       store,
       followUps: createPostgresToldFollowUps(deps.db),
       sharingOf,
-      budgets: createPostgresAgentBudgetStore(deps.db),
+      budgets,
+      chains: { chainOf: (turn) => followUpChain(deps.db, turn) },
+    }),
+    waitTool: createConversationWaitTool({
+      store,
+      waits: createPostgresConversationWaitStore(deps.db),
+      sharingOf,
+      budgets,
+      repositories: deps.gate,
+      reader: waitReaderOf(deps.db, deps.gate),
     }),
     topicSessionChecks: createTopicSessionChecks({
       contexts,

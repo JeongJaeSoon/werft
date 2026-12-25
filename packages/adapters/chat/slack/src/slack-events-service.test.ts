@@ -519,6 +519,33 @@ describe("Slack events service", () => {
     );
   });
 
+  test("`!restart` put to the agent is recorded as a stop; unmentioned in a channel, from a bot or any other command, it is not", async () => {
+    const w = world();
+    await w.install();
+    const said = [
+      { text: `<@${BOT_USER}> !restart` },
+      {
+        type: "message",
+        channel: "D0DM",
+        channel_type: "im",
+        text: "!restart",
+      },
+      { type: "message", text: "!restart" },
+      { text: `<@${BOT_USER}> !restart the server` },
+      { text: `<@${BOT_USER}> !status` },
+    ];
+    for (const [i, extra] of said.entries()) {
+      await w.service.receive(
+        w.signed(w.event({ ...MENTION, ...extra }, { eventId: `Ev0RE${i}` })),
+      );
+    }
+    expect(
+      [...w.inbox.rows.values()].map((row) =>
+        "stopWord" in row ? row.stopWord : undefined,
+      ),
+    ).toEqual([true, true, undefined, undefined, undefined]);
+  });
+
   test("a stop word alone, its mention aside, is recorded as one; any other post is not", async () => {
     const w = world();
     await w.install();

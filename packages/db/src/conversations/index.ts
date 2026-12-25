@@ -65,6 +65,7 @@ export {
   countTaskOpenFailure,
   deleteRoutineTurnsOverBy,
   deleteRuntimeTurns,
+  handSpawnTo,
   insertOwnTurn,
   lockedTurnReadDeleted,
   markTurnGaveUp,
@@ -93,14 +94,30 @@ export {
   deleteInstallEngagements,
   postEngaged,
 } from "./engagements.ts";
+export { personPostedAt } from "./follow-up-chain.ts";
+export { rearmFollowUp, restartedFollowUps } from "./follow-up-restart.ts";
 export {
+  type BoundRow,
+  bindingInChannel,
+  boundOf,
+  CANCELLED_TRY,
   dropFollowUpsOfAgent,
+  dropFollowUpsOfRestart,
   dropFollowUpsOfSource,
-  followUpSourceOfTurn,
+  endedByRestartOf,
+  forgetFollowUpNotes,
+  lockWokenPlace,
+  ofSessionThread,
+  stopUnstartedTry,
+  writeWokenTurn,
 } from "./follow-up-wake.ts";
-export { createPostgresFollowUpStore } from "./follow-ups.ts";
+export {
+  armingPlaceGone,
+  createPostgresFollowUpStore,
+  heldNow,
+} from "./follow-ups.ts";
 export { linkInputAlias, linkIntroductionThread } from "./input-aliases.ts";
-export { inputTexts } from "./input-texts.ts";
+export { inputTexts, leftForLaterTurns } from "./input-texts.ts";
 export { batchWaitingUntil } from "./judgment-batches.ts";
 export {
   dropBufferedInputs,
@@ -133,7 +150,9 @@ export { emptyInputTextOf } from "./session-purge.ts";
 export { conversationSessionSourceParticipation } from "./session-source-participation.ts";
 export {
   sessionWorkClosed,
+  threadAttachedSession,
   threadWorkAdmission,
+  threadWorkOver,
   threadWorkSession,
   workAdmission,
 } from "./session-work.ts";
@@ -160,11 +179,21 @@ export {
   turnProposal,
   withdrawForThreadWork,
 } from "./task-proposals.ts";
+export { repliesBecame } from "./thread-replies.ts";
 export { turnClosedToAsker } from "./turn-asker.ts";
+export {
+  type AskRow,
+  askOfTurn,
+  askSubjectOf,
+  taskOpenerOf,
+  turnOfTaskOpener,
+  wokenTurnSource,
+} from "./turn-asks.ts";
 export { answerChannelsRead } from "./turn-channel-reads.ts";
 export { readRepositoryReadTallies } from "./turn-repository-reads.ts";
 export { recordOpenedSession, turnsOpening } from "./turn-sessions.ts";
 export {
+  conversationTurnHoldsPlace,
   newTurnSources,
   outboxSources,
   sourceSetHoldsMark,

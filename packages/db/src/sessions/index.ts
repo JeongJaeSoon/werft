@@ -21,11 +21,13 @@ export type { SessionPurgeParticipation } from "./cleanup-purge.ts";
 export type { SessionCleanupNotices } from "./cleanup-sweep.ts";
 export type { SessionCloseParticipation } from "./close-participation.ts";
 export { contextCoverage, contextGap } from "./context-gap.ts";
+export { givenUpContext } from "./context-restart.ts";
 export { controlClock, lockSessionForControl } from "./control-locks.ts";
 export { expireOverdueTerminations } from "./control-unit-of-work.ts";
 export {
   type CutTurnRequesterParticipation,
   requesterStands,
+  type SubmittedTurn,
   submitterStands,
 } from "./cut-turn-retry.ts";
 export {
@@ -78,7 +80,7 @@ export {
   secretOwnerWorkspace,
 } from "./installation-settings.ts";
 export { createJudgmentExchangeLedger } from "./judgment-exchanges.ts";
-export { launchable, launchRefusal } from "./launch-gate.ts";
+export { launchable, launchRefusal, withinBudget } from "./launch-gate.ts";
 export { earlierConfigs } from "./legacy-configs.ts";
 export { awaitingLaunch, readLineFacts } from "./line-facts.ts";
 export { lineCounts } from "./line-waits.ts";
@@ -288,11 +290,17 @@ export type {
   SessionSourceParticipation,
   SourceMessage,
 } from "./source-participation.ts";
+export { takesUpEarlierMessage } from "./standing-refusals.ts";
 export {
   SETTLED_TURN_STATUSES,
   UNSETTLED_TURN_STATUSES,
 } from "./status-sets.ts";
-export { stopKeyedAfter } from "./stop-control.ts";
+export {
+  cancelTurnsOfWait,
+  closedUnstarted,
+  sessionClosedUnstarted,
+  stopKeyedAfter,
+} from "./stop-control.ts";
 export {
   lastTurnOf,
   type StoppedWork,
@@ -388,6 +396,7 @@ export {
   shareSessionForSources,
   turnsHoldPlace,
 } from "./turn-source-commands.ts";
+export { turnStopsWait } from "./turn-stops.ts";
 export {
   confirmTextAuthors,
   unconfirmedAuthors,

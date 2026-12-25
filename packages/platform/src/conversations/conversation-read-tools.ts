@@ -682,6 +682,8 @@ export function createConversationReadTools(deps: {
                 turn.requester.kind,
                 turn.place.kind,
                 CONVERSATION_TURN_DECISION_VALUES,
+                undefined,
+                turn.woken,
               );
       if (!allowed.includes(decision.tool)) {
         return { outcome: "refused", reason: "tool_not_allowed" };

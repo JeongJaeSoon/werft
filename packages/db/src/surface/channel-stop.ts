@@ -13,7 +13,9 @@ import {
   channelConversationIds,
   dropOverheard,
   giveUpDecisions,
+  stopAgentConversationTurns,
   stopChannelConversationTurns,
+  stopWorkspaceConversationTurns,
   withdrawStoppedLookArounds,
 } from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
@@ -26,6 +28,7 @@ import {
 } from "../sessions/index.ts";
 import { wakeSlack } from "../slack-wake.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { holdWaitsOfStop } from "../waits/index.ts";
 import { lockChannelKind } from "./channel-scope.ts";
 import { giveUpAnswers } from "./m1-judgments.ts";
 import { slackSessionThreadNotices } from "./model-cut-notices.ts";
@@ -145,6 +148,8 @@ export async function lockStopScope(
  * - Each running conversation turn there ends without a decision: its
  *   permit takes no more provider calls and its lease is ended, so no
  *   decision it reaches is recorded.
+ * - Each open wait of those sessions and threads is held, and goes on only
+ *   when a person asks for more there (holdWaitsOfStop).
  * - Each answer it was about to give there is given up: a reply waiting for
  *   its judgment, one decided on and not started, one not in the outbox yet;
  *   an overheard post is not judged, and no look-around proposal goes up.
@@ -194,7 +199,15 @@ export async function stopChannelWork(
     slackSessionStopParticipation,
   );
   const counts: EmergencyStopCounts = { ...stopped, posts: 0 };
-  counts.turns += await stopChannelConversationTurns(tx, place, team);
+  counts.turns += await holdWaitsOfStop(
+    tx,
+    sql`w.workspace_id = ${place.workspaceId}::uuid
+      AND w.agent_id = ${place.agentId}::uuid
+      AND (w.session_id = ANY(${`{${held.join(",")}}`}::uuid[])
+        OR w.topic_id IN (SELECT tp.id FROM conversation_topics tp
+          WHERE tp.conversation_id IN (${channelConversationIds(place, team)})))`,
+    () => stopChannelConversationTurns(tx, place, team),
+  );
   await dropOverheard(
     tx,
     sql`i.agent_id = ${place.agentId}::uuid AND i.slack_team_id = ${team}
@@ -293,6 +306,31 @@ async function stopOpenSessions(
   const counts = await stopSessionsWork(tx, ids, input, agentSessionStopParts);
   return { ids, ...counts };
 }
+
+/**
+ * Every conversation turn of the agent ends as `stopAgentConversationTurns`
+ * has it, under the agent's row the caller holds, and its open waits, of its
+ * sessions too, are held for the stop. Answers the turns ended.
+ */
+export const stopAgentTurns = (
+  tx: Database,
+  place: { workspaceId: string; agentId: string },
+): Promise<number> =>
+  holdWaitsOfStop(
+    tx,
+    sql`w.workspace_id = ${place.workspaceId}::uuid
+      AND w.agent_id = ${place.agentId}::uuid`,
+    () => stopAgentConversationTurns(tx, place),
+  );
+
+/** The same for the workspace, whatever the agent, under its row. */
+export const stopWorkspaceTurns = (
+  tx: Database,
+  workspaceId: string,
+): Promise<number> =>
+  holdWaitsOfStop(tx, sql`w.workspace_id = ${workspaceId}::uuid`, () =>
+    stopWorkspaceConversationTurns(tx, workspaceId),
+  );
 
 /**
  * Every post of the agent not sent yet, in any channel or DM of any of its

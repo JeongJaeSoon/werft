@@ -2,11 +2,13 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import type { WaitId } from "@werft-ai/contracts";
+import type { SessionBudget } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { dbNow } from "../db-clock.ts";
 import {
+  createPostgresAgentBudgetStore,
   createPostgresTurnInterrupts,
   createPostgresWaitReadStore,
   interruptRevokedTurns,
@@ -26,10 +28,13 @@ import {
   armedWait,
   checksSeen,
   endTurn,
+  saveSessionLimit,
   setWaitBudget,
   turnsOf,
+  WAIT_SESSION_BUDGET,
   type WaitWorld,
   waitDue,
+  waitPastEnd,
   waitSession,
   waitWorld,
 } from "../testing/waits.ts";
@@ -58,7 +63,7 @@ beforeEach(async () => {
 afterEach(() => client.close());
 
 const wake = () =>
-  runWaitWakes(db, (_, error) => {
+  runWaitWakes(db, WAIT_SESSION_BUDGET, (_, error) => {
     throw error;
   });
 
@@ -138,7 +143,6 @@ async function rounds(
 
 describe("how often a woken turn that does nothing is woken again", () => {
   const FAILURES = ["engine_crashed", "launch_failed", "catalog_mismatch"];
-  const workspaceRefuses = () => refusedBy({ budget_owner: "workspace" });
 
   test.each<
     [
@@ -161,22 +165,19 @@ describe("how often a woken turn that does nothing is woken again", () => {
       ["held", "same_failure"],
     ],
     [
-      "the workspace's budget refused it",
+      "nothing prices its model, which no amount raised lets through",
       async () => {
-        await workspaceRefuses();
+        await refusedBy({ session_limit: "unknown_price_tokens" });
         await end("completed");
       },
       3,
       ["held", "same_failure"],
     ],
     [
-      "the session's own limit refused it",
-      async () => {
-        await refusedBy({ session_limit: "cost" });
-        await end("completed");
-      },
-      3,
-      ["held", "same_failure"],
+      "the session ran into its limit",
+      () => end("failed", "budget_exceeded"),
+      1,
+      ["held", "session_limit"],
     ],
     [
       "it armed the wait again, then failed",
@@ -188,14 +189,14 @@ describe("how often a woken turn that does nothing is woken again", () => {
       ["held", "same_failure"],
     ],
     [
-      "it armed the wait again, then a budget refused it",
+      "it armed the wait again, then the budget refused it",
       async () => {
         await rearm();
-        await workspaceRefuses();
+        await refusedBy({ budget_owner: "agent" });
         await end("completed");
       },
-      3,
-      ["held", "same_failure"],
+      1,
+      ["held", "budget"],
     ],
     [
       "it armed the wait again every other time",
@@ -239,8 +240,8 @@ describe("how often a woken turn that does nothing is woken again", () => {
       ["held", "work_stopped"],
     ],
     [
-      "it was taken back before it ran",
-      () => end("cancelled"),
+      "a stop took it back before it ran",
+      () => end("cancelled", "stop_requested"),
       1,
       ["held", "work_stopped"],
     ],
@@ -323,6 +324,186 @@ describe("how often a woken turn that does nothing is woken again", () => {
     await wake();
     expect((await waitOf(id)).state).toBe("waiting");
     expect(await rounds(id, () => end("failed"))).toBe(3);
+  });
+});
+
+describe("a woken turn a budget or limit refused, though the read said it would go", () => {
+  const raiseBudget = async (costUsd: number) => {
+    const set = await createPostgresAgentBudgetStore(db).set({
+      principal: world.asker,
+      workspaceId: world.workspaceId,
+      agentId: world.agentId,
+      limit: { costUsd },
+      receiptId: randomUUID(),
+      agentAdmins: false,
+    });
+    expect(set.outcome).toBe("set");
+  };
+  const raiseLimit = async (costUsd: number) => {
+    const saved = await saveSessionLimit(db, world, costUsd);
+    expect(saved.changed).toBe(true);
+  };
+  const REFUSALS = [
+    ["the agent's month", { budget_owner: "agent" }, "budget", raiseBudget],
+    // A session begun before every call was charged to its agent alone.
+    [
+      "a budget no longer kept",
+      { budget_owner: "team" },
+      "budget",
+      raiseBudget,
+    ],
+    [
+      "the session's limit",
+      { session_limit: "spend" },
+      "session_limit",
+      raiseLimit,
+    ],
+  ] as const;
+
+  const refused = async (payload: Record<string, unknown>) => {
+    await refusedBy(payload);
+    await end("completed");
+  };
+
+  test.each(REFUSALS)(
+    "%s: refused five times, with the checks failing the same way, it stays open and each raise wakes it once, with no one writing",
+    async (_, payload, reason, raise) => {
+      const id = await armedWait(db, world);
+      for (let raised = 1; raised <= 5; raised += 1) {
+        await readPassed(id, ["lint"]);
+        expect((await wake()).woken).toBe(1);
+        await refused(payload);
+        expect(await wake()).toMatchObject({ held: 1, waiting: 0 });
+        expect(await standsAt(id)).toEqual(["held", reason]);
+        expect(await wake()).toMatchObject({ woken: 0, waiting: 0 });
+        await raise(50 + raised);
+        expect(await wake()).toMatchObject({ waiting: 1 });
+      }
+      await readPassed(id, ["lint"]);
+      expect((await wake()).woken).toBe(1);
+      await end("completed");
+      expect((await wake()).ended).toBe(1);
+      expect((await waitOf(id)).endReason).toBe("done");
+    },
+  );
+
+  test.each(REFUSALS)(
+    "%s: never raised, it ends on its date and wakes nothing",
+    async (_, payload) => {
+      const id = await armedWait(db, world);
+      await readPassed(id);
+      await wake();
+      await refused(payload);
+      await wake();
+      await waitPastEnd(db, id);
+      expect(await wake()).toMatchObject({ ended: 1, woken: 0 });
+      expect((await waitOf(id)).endReason).toBe("expired");
+      expect(await turnsOf(db, world.sessionId)).toHaveLength(2);
+    },
+  );
+
+  test.each(REFUSALS)(
+    "%s: raised while the turn it refused still ran, it goes on all the same",
+    async (_, payload, reason, raise) => {
+      const id = await armedWait(db, world);
+      await readPassed(id);
+      await wake();
+      await refusedBy(payload);
+      await raise(51);
+      await end("completed");
+      await wake();
+      expect(await standsAt(id)).toEqual(["held", reason]);
+      expect(await wake()).toMatchObject({ waiting: 1 });
+    },
+  );
+
+  test.each([
+    ["before", ["refused", "failed", "failed", "failed"]],
+    ["among", ["failed", "refused", "refused", "failed", "failed"]],
+  ] as const)(
+    "refusals %s failures are not counted: the third failure stops it",
+    async (_, ends) => {
+      const id = await armedWait(db, world);
+      let costUsd = 50;
+      for (const how of ends) {
+        await readPassed(id);
+        expect((await wake()).woken).toBe(1);
+        if (how === "failed") await end("failed", "engine_crashed");
+        else await refused({ session_limit: "spend" });
+        await wake();
+        if (how === "refused") {
+          costUsd += 1;
+          await raiseLimit(costUsd);
+          await wake();
+        }
+      }
+      await readPassed(id);
+      expect(await wake()).toMatchObject({ woken: 0, held: 1 });
+      expect(await standsAt(id)).toEqual(["held", "same_failure"]);
+    },
+  );
+
+  test("one that armed the wait again is held once for it, and goes on once raised, each time", async () => {
+    const id = await armedWait(db, world);
+    await readPassed(id);
+    await wake();
+    for (const costUsd of [51, 52]) {
+      await rearm();
+      await refused({ session_limit: "spend" });
+      await readPassed(id);
+      expect(await wake()).toMatchObject({ held: 1 });
+      await raiseLimit(costUsd);
+      expect(await wake()).toMatchObject({ waiting: 1 });
+      await readPassed(id);
+      expect(await wake()).toMatchObject({ woken: 1 });
+    }
+  });
+});
+
+describe("a session past its limit when what it waited for happens", () => {
+  const spend = (costUsd: number) =>
+    db
+      .update(schema.sessions)
+      .set({ costUsd })
+      .where(eq(schema.sessions.id, world.sessionId));
+
+  test.each([
+    ["with nothing in line", false],
+    ["with a person's turn in line, which will not start either", true],
+  ])(
+    "%s, no turn is queued: held until the limit is over what it spent",
+    async (_, inLine) => {
+      const id = await armedWait(db, world);
+      await readPassed(id);
+      await spend(50);
+      if (inLine) {
+        await sendInput(db, world.asker, world.sessionId, "how is it going?");
+      }
+      const before = (await turnsOf(db, world.sessionId)).length;
+      expect(await wake()).toMatchObject({ held: 1, woken: 0 });
+      expect(await standsAt(id)).toEqual(["held", "session_limit"]);
+      // Saved, and still not over what it spent.
+      await saveSessionLimit(db, world, 49);
+      expect(await wake()).toMatchObject({ waiting: 0 });
+      const raised = (budget: SessionBudget) =>
+        runWaitWakes(db, budget, (_, error) => {
+          throw error;
+        });
+      expect(await raised({ costUsd: 60, tokens: null })).toMatchObject({
+        waiting: 1,
+      });
+      expect(await turnsOf(db, world.sessionId)).toHaveLength(before);
+    },
+  );
+
+  test("its token limit holds it as its cost limit does", async () => {
+    const id = await armedWait(db, world);
+    await readPassed(id);
+    await db.update(schema.sessions).set({ providerTokens: 1000 });
+    await runWaitWakes(db, { costUsd: 50, tokens: 1000 }, (_, error) => {
+      throw error;
+    });
+    expect(await standsAt(id)).toEqual(["held", "session_limit"]);
   });
 });
 
