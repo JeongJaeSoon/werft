@@ -43,6 +43,7 @@ import {
   sessionWorkClosed,
   tallyStaleTurn,
   tellPlaceFreed,
+  threadEngagedBefore,
   threadWorkAdmission,
   turnOutOnTopic,
   turnOutOnTopicSince,
@@ -919,25 +920,19 @@ export function createPostgresM1JudgmentStore(db: Database): M1JudgmentStore {
                         AND n.workspace_id = i.workspace_id
                         AND n.provider = 'slack_bot' AND n.status = 'active'
                         AND s.team_id = i.slack_team_id) AS bot_user_ids,
-                    -- A mention of the agent before the reply: the thread's
-                    -- first message, one a session took, or one a
-                    -- conversation turn answers, which keeps no input.
-                    EXISTS (
-                      SELECT 1 FROM conversation_topics tp
-                      JOIN conversation_engagements e
-                        ON e.agent_id = i.agent_id
-                        AND e.workspace_id = i.workspace_id
-                        AND e.team_id = i.slack_team_id
-                        AND e.channel_id = i.slack_channel_id
-                      WHERE tp.id = i.topic_id AND e.kind = 'mention'
-                        AND e.ts::numeric < i.slack_ts::numeric
-                        AND (e.ts = tp.slack_thread_ts OR EXISTS (
-                          SELECT 1 FROM conversation_inputs ci
-                          WHERE ci.topic_id = tp.id
-                            AND ci.slack_ts = e.ts) OR EXISTS (
-                          SELECT 1 FROM conversation_turns ct
-                          WHERE ct.id = e.conversation_turn_id
-                            AND ct.topic_id = tp.id))) AS called,
+                    -- A mention of the agent in the thread before the reply.
+                    ${threadEngagedBefore(
+                      {
+                        workspaceId: sql`i.workspace_id`,
+                        agentId: sql`i.agent_id`,
+                        teamId: sql`i.slack_team_id`,
+                        channelId: sql`i.slack_channel_id`,
+                        threadTs: sql`(SELECT tp.slack_thread_ts
+                          FROM conversation_topics tp WHERE tp.id = i.topic_id)`,
+                        ts: sql`i.slack_ts`,
+                      },
+                      sql`e.kind = 'mention'`,
+                    )} AS called,
                     -- When a later claim's look gives the reply up: as long
                     -- as it is fresh, or its judge is taken to have died.
                     (SELECT least(j.created_at + ${replyFreshFor()},
@@ -1278,6 +1273,8 @@ export function createPostgresM1JudgmentStore(db: Database): M1JudgmentStore {
           const written = rowsOf(
             await tx.execute(sql`
             UPDATE conversation_judgments SET
+              -- The reply, after the earlier ones its answer takes with it.
+              refs = ${textArray(record.refs)},
               sources = ${columns.sources}::jsonb,
               release_id = ${record.releaseId}, call_key = ${record.callKey},
               attempts = ${record.attempts}, outcome = ${columns.outcome},

@@ -4862,10 +4862,18 @@ describe("M1 judgment records behind the Slack tab", () => {
               decision: "quiet",
               answer: null,
             },
+            {
+              ...first,
+              id: "00000000-0000-4000-8000-0000000000b3",
+              decision: "quiet",
+              answer: null,
+              answered_with_later: true,
+            },
           ],
         }),
     });
     const recent = await screen.findByRole("table", { name: "최근 판단" });
+    expect(within(recent).getByText("뒤의 글에서 함께 답함")).toBeDefined();
     expect(within(recent).getByText("답하기로 정함")).toBeDefined();
     expect(within(recent).getByText("없음")).toBeDefined();
   });

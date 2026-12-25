@@ -264,6 +264,7 @@ describe("an unbound thread the agent took part in lately", () => {
         teamId: "T1",
         channelId: "C1",
         threadTs: "1.0",
+        ts: "2.0",
       },
     ]);
     expect(receipt).toMatchObject({

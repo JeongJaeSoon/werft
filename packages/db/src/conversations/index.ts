@@ -85,6 +85,7 @@ export {
   sessionHoldsSource,
   titleDeletedAt,
 } from "./deleted-sources.ts";
+export { threadEngagedBefore } from "./engaged-thread.ts";
 export {
   deleteChannelEngagements,
   deleteInstallEngagements,

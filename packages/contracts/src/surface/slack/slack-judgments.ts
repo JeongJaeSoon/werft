@@ -82,6 +82,11 @@ export const slackJudgmentItemSchema = z
     /** What became of a judgment that spoke; null when nothing did. */
     answer: z.enum(JUDGMENT_ANSWER_VALUES).nullable(),
     /**
+     * A reply left quiet as its judgment could not be read, which the reply to
+     * a later message of its thread took along. Absent from an older server.
+     */
+    answered_with_later: z.boolean().optional(),
+    /**
      * Its turn's proposal when the turn decided to propose a task; its
      * `answer` stays `no_reply`. Null for any other judgment; absent from an
      * older server.

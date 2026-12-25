@@ -133,6 +133,18 @@ export function createPostgresJudgmentReviewStore(
           decision: conversationJudgments.decision,
           reason: conversationJudgments.reason,
           answer: conversationJudgments.answer,
+          // An answer to an unread reply names in its refs, before its own
+          // target, the unread ones it took along.
+          answeredWithLater: sql<boolean>`(${conversationJudgments.outcome} = 'failed'
+            AND ${conversationJudgments.decision} = 'quiet'
+            AND ${conversationJudgments.reason} = 'malformed'
+            AND EXISTS (
+              SELECT 1 FROM conversation_judgments later
+              WHERE later.agent_id = conversation_judgments.agent_id
+                AND later.slack_team_id = conversation_judgments.slack_team_id
+                AND later.slack_channel_id = conversation_judgments.slack_channel_id
+                AND later.outcome = 'failed' AND later.answer = 'replied'
+                AND conversation_judgments.refs <@ later.refs))`,
           proposal: sql<ProposalColumns | null>`(
             SELECT row_to_json(proposal)
             FROM ${turnProposal(sql`${conversationJudgments.turnId}`)} proposal)`,
@@ -176,6 +188,7 @@ export function createPostgresJudgmentReviewStore(
           decision: row.decision,
           reason: row.reason,
           answer: row.answer,
+          answeredWithLater: row.answeredWithLater,
           proposal: row.proposal && {
             effect: row.proposal.effect,
             state: row.proposal.state,

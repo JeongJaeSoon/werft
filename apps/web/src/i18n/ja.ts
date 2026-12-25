@@ -328,6 +328,7 @@ export const slackJa = {
   "slack.judgments.answerAll": "すべての結果",
   "slack.judgments.answer": "結果",
   "slack.judgments.answerNone": "なし",
+  "slack.judgments.answeredWithLater": "後のメッセージでまとめて返信",
   "slack.judgments.answer.replied": "返信すると決定",
   "slack.judgments.answer.no_reply": "返信しないと決定",
   "slack.judgments.answer.no_decision": "決まらず終了",

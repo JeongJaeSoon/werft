@@ -331,6 +331,7 @@ export const slackEn = {
   "slack.judgments.answerAll": "All outcomes",
   "slack.judgments.answer": "Outcome",
   "slack.judgments.answerNone": "None",
+  "slack.judgments.answeredWithLater": "Answered with a later message",
   "slack.judgments.answer.replied": "Decided to reply",
   "slack.judgments.answer.no_reply": "Decided not to reply",
   "slack.judgments.answer.no_decision": "Ended with no decision",

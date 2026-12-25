@@ -333,6 +333,7 @@ export const slackKo = {
   "slack.judgments.answerAll": "모든 결과",
   "slack.judgments.answer": "결과",
   "slack.judgments.answerNone": "없음",
+  "slack.judgments.answeredWithLater": "뒤의 글에서 함께 답함",
   "slack.judgments.answer.replied": "답하기로 정함",
   "slack.judgments.answer.no_reply": "답하지 않기로 정함",
   "slack.judgments.answer.no_decision": "정하지 못하고 끝남",

@@ -291,6 +291,7 @@ export function createSlackSessionHandler(
           teamId: claim.teamId,
           channelId: event.channel,
           threadTs,
+          ts: event.ts,
         }));
       const handling = inboundHandling({
         place: "channel",
