@@ -303,10 +303,10 @@ describe("a push is not sent when a commit in it holds a secret", () => {
     const at = await fresh.short("HEAD");
     const { result } = await fresh.push();
     if (result.status !== "refused") throw new Error("sent");
-    expect(result.files?.toSorted()).toEqual(
+    expect([...(result.files ?? [])].sort()).toEqual(
       names
         .map((name) => `app/${name} (secret file name, commit ${at})`)
-        .toSorted(),
+        .sort(),
     );
 
     const changed = await repository({ ".env.prod": "PORT=1\n" });
