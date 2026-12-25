@@ -6,11 +6,21 @@ import type {
 } from "@werft-ai/contracts";
 import { Alert, AlertDescription, formatTimestamp, Text } from "@werft-ai/ui";
 import { scopedKey } from "../api/queries.ts";
-import { useI18n } from "../i18n/i18n.tsx";
+import { type MessageKey, useI18n } from "../i18n/i18n.tsx";
 
 // Only until the first copy is reported: each read of the settings writes an
 // audit row, which is one more to copy.
 const FIRST_COPY_REFETCH_MS = 15_000;
+
+const STOPPED = {
+  object_store_disabled: "auditExport.stopped.object_store_disabled",
+  object_store_failed: "auditExport.stopped.object_store_failed",
+  key_missing: "auditExport.stopped.key_missing",
+  key_differs: "auditExport.stopped.key_differs",
+} as const satisfies Record<
+  NonNullable<AuditExportStatus["reason"]>,
+  MessageKey
+>;
 
 /** The whole installation's settings, as its admins read them. */
 export const installationConfigQuery = (client: ApiClient) =>
@@ -69,7 +79,7 @@ export function AuditExportLine({
     <Alert variant="amber" role="status">
       <AlertDescription>
         {status.state === "stopped" && status.reason
-          ? t(`auditExport.stopped.${status.reason}`, {
+          ? t(STOPPED[status.reason], {
               since: at(status.stopped_since ?? ""),
             })
           : status.checked_at
