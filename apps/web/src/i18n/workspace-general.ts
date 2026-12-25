@@ -46,10 +46,8 @@ export const workspaceGeneralKo = {
     "활성 어드민 가운데서 고릅니다. 구성원에게 넘기려면 먼저 어드민으로 올립니다.",
   "workspace.transfer.noAdmin": "맞는 활성 어드민이 없습니다.",
   "workspace.transfer.password": "본인 확인: 내 비밀번호",
-  "workspace.transfer.signIn": "본인 확인: 다시 로그인",
-  "workspace.transfer.signInHint":
-    "버튼을 누르면 로그인 서비스로 갑니다. 다시 로그인하면 바로 넘어갑니다.",
-  "workspace.transfer.signInAction": "다시 로그인하고 넘기기",
+  "workspace.transfer.onServer":
+    "내 계정에 비밀번호가 없어 여기서 넘길 수 없습니다. 서버를 관리하는 사람에게 서버에서 admin set-primary-owner 명령으로 넘겨 달라고 요청하세요.",
   "workspace.transfer.refusedTitle": "넘기지 못했습니다",
   "workspace.transfer.unproven":
     "로그인 서비스가 방금 다시 로그인했는지 확인해 주지 않아 여기서 넘길 수 없습니다. 서버를 관리하는 사람에게 운영자 명령으로 넘겨 달라고 요청하세요.",
@@ -127,10 +125,8 @@ export const workspaceGeneralEn: Record<
     "Choose among active admins. To give it to a member, make them an admin first.",
   "workspace.transfer.noAdmin": "No active admin matches.",
   "workspace.transfer.password": "Confirm it is you: your password",
-  "workspace.transfer.signIn": "Confirm it is you: sign in again",
-  "workspace.transfer.signInHint":
-    "The button takes you to your sign-in service. Once you sign in again, the role moves at once.",
-  "workspace.transfer.signInAction": "Sign in again and transfer",
+  "workspace.transfer.onServer":
+    "Your account has no password, so the role cannot be transferred here. Ask the person who runs the server to transfer it there with the admin set-primary-owner command.",
   "workspace.transfer.refusedTitle": "The role was not transferred",
   "workspace.transfer.unproven":
     "Your sign-in service does not confirm that you just signed in again, so the role cannot be transferred here. Ask the person who runs the server to transfer it with the operator command.",
@@ -207,10 +203,8 @@ export const workspaceGeneralJa: Record<
     "有効な管理者から選びます。メンバーに移すには、先に管理者にします。",
   "workspace.transfer.noAdmin": "該当する有効な管理者がいません。",
   "workspace.transfer.password": "本人確認: あなたのパスワード",
-  "workspace.transfer.signIn": "本人確認: 再ログイン",
-  "workspace.transfer.signInHint":
-    "ボタンを押すとログインサービスに移動します。再ログインすると、すぐに移ります。",
-  "workspace.transfer.signInAction": "再ログインして移す",
+  "workspace.transfer.onServer":
+    "あなたのアカウントにはパスワードがないため、ここでは移せません。サーバーを管理する人に、サーバーで admin set-primary-owner コマンドを使って移すよう依頼してください。",
   "workspace.transfer.refusedTitle": "移せませんでした",
   "workspace.transfer.unproven":
     "再ログインした直後かどうかをログインサービスが知らせないため、ここでは移せません。サーバーを管理する人に、運用者コマンドで移すよう依頼してください。",

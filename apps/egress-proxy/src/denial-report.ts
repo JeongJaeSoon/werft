@@ -1,3 +1,4 @@
+import { isWireValue, WIRE_VALUES } from "@werft-ai/system/wire-values";
 import type { ProxyLogger } from "./logger.ts";
 import { messageOf } from "./message-of.ts";
 
@@ -56,10 +57,10 @@ export function reportedMethodOf(method: string | undefined) {
 
 const BASIC = /^basic +([A-Za-z0-9+/]+={0,2})$/i;
 const MAX_TOKEN_LENGTH = 512;
-// What the worker writes (runtime-core) and the gateway issues (worker-gateway.ts).
+// What the worker writes (runtime-core/src/egress-report.ts).
 const REPORT_USER = "werft";
-const REPORT_TOKEN_PREFIX = "wed_";
-const TRACE_PREFIX = "egress-trace-";
+// The one shape of a trace id that stands as the user name.
+const [TRACE_AS_USER] = WIRE_VALUES.egressTraceId.reads;
 const TRACE_PASSWORD = "none";
 
 /**
@@ -87,13 +88,11 @@ export function reportTokenOf(field: string | undefined): string | undefined {
   const token =
     user === REPORT_USER
       ? password
-      : user?.startsWith(TRACE_PREFIX) && password === TRACE_PASSWORD
+      : user?.startsWith(TRACE_AS_USER) && password === TRACE_PASSWORD
         ? user
         : null;
   if (token === null || token.length > MAX_TOKEN_LENGTH) return undefined;
-  return token.startsWith(REPORT_TOKEN_PREFIX) || token.startsWith(TRACE_PREFIX)
-    ? token
-    : undefined;
+  return isWireValue("egressTraceId", token) ? token : undefined;
 }
 
 function decodeURIComponentOrNull(value: string): string | null {
