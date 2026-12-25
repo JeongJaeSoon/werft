@@ -19,9 +19,18 @@ export const GITHUB_TOOLS_NOT_GH = [
 ].join("\n\n");
 
 /**
+ * No tool hides or deletes a conversation, and the engine alone names ways of
+ * its own command line for it. English comes first: with Korean first, a small
+ * model answered a Japanese question in Korean.
+ */
+export const HIDING_IS_ASKED_FOR =
+  "You cannot hide or delete a conversation or a message, nor pass on a request to, so never say that you did or will. Asked to, say so, and tell in the person's language how to ask for it: whoever started the conversation sends you `hide this conversation` alone in its Slack thread (in Japanese `この会話を非表示にして`, in Korean `이 대화 숨겨 줘`), or presses Ask to hide on its page in the Werft console (in Japanese 非表示を依頼, in Korean 숨기기 부탁). An admin then hides it in Werft. What was posted in Slack stays there until it is deleted in Slack.";
+
+/**
  * The text appended to the engine's preset system prompt: the caller's own
- * addition first, then the word on `gh`, then the agent's instructions and
- * the repository's, each under a heading that says where it came from.
+ * addition first, then the words on hiding and on `gh`, then the agent's
+ * instructions and the repository's, each under a heading that says where it
+ * came from.
  */
 export function systemPromptAppend(
   config: Pick<
@@ -31,11 +40,12 @@ export function systemPromptAppend(
     | "mcpServers"
     | "repositoryClaudeMd"
   >,
-): string | undefined {
+): string {
   const instructions = config.repositoryClaudeMd?.contents ?? null;
-  const parts = [
+  return [
     config.appendSystemPrompt,
     // Not part of `appendSystemPrompt`: a checkpoint is bound to that text.
+    HIDING_IS_ASKED_FOR,
     config.mcpServers !== undefined &&
     Object.hasOwn(config.mcpServers, "github")
       ? GITHUB_TOOLS_NOT_GH
@@ -46,8 +56,9 @@ export function systemPromptAppend(
     instructions === null || instructions.trim() === ""
       ? undefined
       : `Contents of the instruction file (AGENTS.md, else CLAUDE.md) at the root of the repository you are working in (project instructions checked into it):\n\n${instructions}`,
-  ].filter((part): part is string => part !== undefined);
-  return parts.length === 0 ? undefined : parts.join("\n\n");
+  ]
+    .filter((part) => part !== undefined)
+    .join("\n\n");
 }
 
 /**
