@@ -1,7 +1,7 @@
 import type {
   WorkspaceMcpCredential,
   WorkspaceMcpCredentialStore,
-  WorkspaceMcpNetwork,
+  WorkspaceMcpRecordNetwork,
   WorkspaceMcpRefreshDecision,
   WorkspaceMcpRefreshInput,
   WorkspaceMcpSubject,
@@ -26,7 +26,7 @@ export function createWorkspaceMcpCredentials({
   store: WorkspaceMcpCredentialStore;
   remoteFor: (server: {
     url: string;
-    network: WorkspaceMcpNetwork | null;
+    network: WorkspaceMcpRecordNetwork;
   }) => WorkspaceMcpRemoteDeps;
   now: () => Date;
 }) {

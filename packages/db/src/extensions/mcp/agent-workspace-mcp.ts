@@ -25,6 +25,7 @@ import { lastWorkspaceMcpCalls } from "../../sessions/index.ts";
 import { notDeleted } from "../../soft-delete.ts";
 import { writeSucceededReceipt } from "../../succeeded-receipt.ts";
 import { agentBlockedToolsOf, toolRulesOf } from "./tool-rules.ts";
+import { checkedServer } from "./workspace-mcp-records.ts";
 
 /** Whether an agent admin turned the workspace server off for the agent. */
 export async function workspaceMcpTurnedOff(
@@ -180,6 +181,7 @@ export async function captureWorkspaceMcpStart(
       and(
         eq(agentReleases.id, releaseId),
         notDeleted(workspaceMcpServers),
+        checkedServer,
         isNull(agentWorkspaceMcpServersOff.serverId),
       ),
     )
@@ -211,6 +213,7 @@ async function listOf(
     .select({
       ...rideColumns,
       off: agentWorkspaceMcpServersOff.serverId,
+      network: workspaceMcpServers.network,
       state: workspaceMcpConnections.state,
       connectedByUserId: workspaceMcpConnections.connectedByUserId,
       connectorName: users.displayName,
@@ -255,7 +258,7 @@ async function listOf(
   const ride = await sessionRideOf(
     db,
     { workspaceId, agentId },
-    rows.filter((row) => row.off === null),
+    rows.filter((row) => row.off === null && row.network !== "unchecked"),
   );
   const leftOut = new Map(
     ride.leftOut.map((server) => [server.id, server.reason]),
@@ -265,6 +268,7 @@ async function listOf(
     serverId: row.id,
     name: row.name,
     on: row.off === null,
+    unchecked: row.network === "unchecked",
     state: row.state ?? "none",
     connectedBy:
       row.connectedByUserId === null ||

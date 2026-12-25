@@ -57,6 +57,7 @@ import { sessionCleanupsKo } from "./session-cleanups.ts";
 import { sessionListKo } from "./session-list.ts";
 import { sessionTaskKo } from "./session-task.ts";
 import { settingsKo } from "./settings.ts";
+import { settingsTransferKo } from "./settings-transfer.ts";
 import { shellKo } from "./shell.ts";
 import { skillLibraryKo } from "./skill-library.ts";
 import { skillRepositoriesKo } from "./skill-repositories.ts";
@@ -501,6 +502,7 @@ export const ko = {
   ...agentDockerKo,
   ...agentIsolationKo,
   ...agentPackagesKo,
+  ...settingsTransferKo,
   ...agentOverviewKo,
   ...agentAdminsKo,
   ...agentBudgetKo,

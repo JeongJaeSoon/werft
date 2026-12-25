@@ -37,13 +37,7 @@ function keyOrNull(): SecretKey | null {
   }
 }
 
-/**
- * The console's network access routes: a workspace's allowed addresses,
- * judged as a model connection's endpoint is and never one a credential is
- * carried to, the requests to allow one an agent was refused, judged the
- * same way when allowed, and the certificate authority of inspected HTTPS.
- */
-export function egressDestinationRoutes(deps: {
+type EgressDestinationDeps = {
   db: Parameters<typeof createPostgresEgressDestinationStore>[0];
   authorization: AuthorizationPolicy;
   network: EgressDestinationNetworkCheck;
@@ -60,12 +54,13 @@ export function egressDestinationRoutes(deps: {
    * already parsed.
    */
   tracing?: TracingSettings | undefined;
-  /** Left out, this process's master key (`egressCaStoreOf`). */
-  secretKey?: SecretKey | undefined;
-}): (router: ApiRouter) => void {
+};
+
+/** A workspace's allowed addresses, as the console and an import judge one. */
+export function egressDestinationServiceOf(deps: EgressDestinationDeps) {
   const tracing = deps.tracing ?? parseTracingSettings(process.env);
   const credential = egressCredentialRoutesOf(deps.db, deps.objectStoreUrl);
-  const service = createEgressDestinationService({
+  return createEgressDestinationService({
     authorization: deps.authorization,
     store: createPostgresEgressDestinationStore(deps.db),
     network: deps.network,
@@ -79,6 +74,21 @@ export function egressDestinationRoutes(deps: {
         ? null
         : egressHostOf(new URL(tracing.endpoint).hostname),
   });
+}
+
+/**
+ * The console's network access routes: a workspace's allowed addresses,
+ * judged as a model connection's endpoint is and never one a credential is
+ * carried to, the requests to allow one an agent was refused, judged the
+ * same way when allowed, and the certificate authority of inspected HTTPS.
+ */
+export function egressDestinationRoutes(
+  deps: EgressDestinationDeps & {
+    /** Left out, this process's master key (`egressCaStoreOf`). */
+    secretKey?: SecretKey | undefined;
+  },
+): (router: ApiRouter) => void {
+  const service = egressDestinationServiceOf(deps);
   const requests = createEgressAllowRequestService({
     authorization: deps.authorization,
     store: createPostgresEgressAllowRequestStore(deps.db),

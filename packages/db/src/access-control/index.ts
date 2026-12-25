@@ -68,9 +68,11 @@ export {
 } from "./managing-team-keep-one.ts";
 export {
   actorStillMember,
+  holdWorkspaceSettings,
   lockActorAccount,
   lockedRole,
   lockPeople,
+  readRole,
 } from "./people-locks.ts";
 export {
   lockWritePermission,
@@ -78,6 +80,7 @@ export {
   readPermissionSources,
 } from "./permission-store.ts";
 export { callerKindOf, userKindNow } from "./person-kind.ts";
+export { requestAuditOf } from "./request-audit.ts";
 export {
   keyReaches,
   lockAgentUsage,

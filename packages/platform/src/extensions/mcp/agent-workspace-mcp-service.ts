@@ -65,7 +65,9 @@ function connectionOf(record: WorkspaceMcpServerRecord): AgentMcpConnection {
   // A row left by a disconnect still names the kind it had.
   const authKind = connection.state === "none" ? null : connection.authKind;
   return {
-    allowed: record.connectionLayers.includes("agent"),
+    allowed:
+      record.connectionLayers.includes("agent") &&
+      record.network !== "unchecked",
     workspace_allowed: record.connectionLayers.includes("workspace"),
     accepted_auth_kinds: record.acceptedAuthKinds,
     auth_kind: authKind,
@@ -91,6 +93,7 @@ const listOf = (
     server_id: row.serverId,
     name: row.name,
     on: row.on,
+    ...(row.unchecked ? { unchecked: true } : {}),
     state: row.state,
     connected_by:
       row.connectedBy === null

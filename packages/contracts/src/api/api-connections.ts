@@ -21,16 +21,18 @@ const fieldShape = {
   fake_length: z.number().int().min(14).max(4096).nullable().optional(),
 };
 
+export const apiConnectionHeaderSchema = z
+  .string()
+  .regex(/^[a-z0-9][a-z0-9_-]*$/)
+  // The proxy writes or strips these itself: no key travels in one.
+  .refine((name) => !UNUSABLE_HEADERS.test(name));
+
 const fieldSchema = z.discriminatedUnion("placement", [
   z.strictObject({ ...fieldShape, placement: z.literal("bearer") }),
   z.strictObject({
     ...fieldShape,
     placement: z.literal("header"),
-    param_name: z
-      .string()
-      .regex(/^[a-z0-9][a-z0-9_-]*$/)
-      // The proxy writes or strips these itself: no key travels in one.
-      .refine((name) => !UNUSABLE_HEADERS.test(name)),
+    param_name: apiConnectionHeaderSchema,
   }),
 ]);
 
@@ -94,6 +96,8 @@ const connectionSummaryShape = {
   ),
   fields: z.array(
     z.strictObject({
+      /** What a key is saved under. An older API leaves it out. */
+      field_no: fieldNo.optional(),
       env_name: z.string(),
       /**
        * False: the name is one a tool reads its own settings from, blocked
