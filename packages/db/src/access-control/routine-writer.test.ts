@@ -152,7 +152,7 @@ const made = async (principal: Principal) => {
   const input = routineInput(world, {
     createdByUserId: principal.actor?.userId ?? null,
   });
-  const result = await store.createAudited(input, {
+  const result = await store.createAudited(input, null, {
     principal,
     receiptId: randomUUID(),
     idempotencyKey: randomUUID(),

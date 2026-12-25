@@ -30,6 +30,7 @@ import {
   DangerZoneRow,
   EmptyState,
   FieldError,
+  formatTimestamp,
   ItemCount,
   KeyValueList,
   Link,
@@ -110,6 +111,7 @@ const RUN_STATE_UNKNOWN: StateView = {
 
 const PAUSED_REASON = {
   person: "agent.routines.paused.person",
+  managing_team_changed: "agent.routines.paused.managing_team_changed",
   misses: "agent.routines.paused.misses",
   ignored: "agent.routines.paused.ignored",
 } as const satisfies Record<NonNullable<Routine["paused_reason"]>, MessageKey>;
@@ -551,6 +553,13 @@ function RoutineView({
                               ),
                             }),
                           ]),
+                      ...(month.team_since
+                        ? [
+                            t("agent.routines.month.teamSince", {
+                              at: formatTimestamp(month.team_since, locale),
+                            }),
+                          ]
+                        : []),
                     ].join(" · "),
                   },
                 ]

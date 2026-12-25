@@ -109,6 +109,24 @@ export const linkedSessionNarrowed = narrowed(sql`l.session_id`);
 export const sessionNarrowed = (session: SessionAlias) =>
   narrowed(sql`${session}.id`);
 
+/** The columns a new session keeps of the repository it works in, if any. */
+export const repositoryColumns = (
+  repository: NonNullable<AcceptSessionInput["repository"]>,
+) =>
+  repository === "none"
+    ? {
+        repositoryMode: "none" as const,
+        repositoryId: null,
+        repoUrl: null,
+        branch: null,
+      }
+    : {
+        repositoryMode: "repository" as const,
+        repositoryId: repository.id,
+        repoUrl: repository.url,
+        branch: repository.branch,
+      };
+
 /** The columns a new session keeps of the channels it is told of. */
 export const toldColumns = ({
   closedToGuests: told,

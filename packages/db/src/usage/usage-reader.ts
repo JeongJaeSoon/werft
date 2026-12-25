@@ -17,6 +17,7 @@ import {
 } from "@werft-ai/platform";
 import { and, eq, inArray, isNull, not, type SQL, sql } from "drizzle-orm";
 import {
+  agentSpans,
   agentsHiddenFrom,
   sessionCostSeenBy,
   sessionVisibleTo,
@@ -26,6 +27,7 @@ import type { Database } from "../queries.ts";
 import {
   achievementCategories,
   achievementJudgments,
+  achievementJudgmentUsage,
   achievementRules,
   achievementTypes,
   agentReleases,
@@ -40,7 +42,6 @@ import {
   sessionEventArchives,
   sessionModelUsage,
   sessionOutcomes,
-  sessionPreMeteringCost,
   sessions,
   storageUsage,
   turns,
@@ -54,6 +55,7 @@ import {
   lineCounts,
   seatSessions,
   sessionCleanedUp,
+  sessionPart,
   toolCallDays,
   toolCallFindings,
   toolCallHours,
@@ -85,7 +87,6 @@ import {
   readRequesterTotals,
   requesterOf,
   requesterSplit,
-  runSeconds,
 } from "./session-figures.ts";
 import { talkCost, talkFrom, talkIncomplete } from "./talk-cost.ts";
 import {
@@ -99,12 +100,12 @@ import {
   agentKey,
   callNarrowed,
   periodBounds,
-  startedBy,
   talkedBy,
+  teamThen,
 } from "./usage-filter.ts";
+import { type UsageParts, usageParts } from "./usage-parts.ts";
 import { readSeatTime } from "./usage-seat-time.ts";
 import {
-  rollupOfPeriod,
   type SeriesTopRow,
   seriesPart,
   seriesTop,
@@ -114,6 +115,8 @@ import {
 const untilOf = (period: { since: Date; until?: Date }) =>
   period.until ?? new Date(Math.max(Date.now(), period.since.getTime()));
 
+const ofAgent = sql`LEFT JOIN ${agentReleases} ON ${agentReleases.id} = ${sessions.agentReleaseId}`;
+
 // The provider calls of one session, or of the sessions created in a period.
 function callsOf(
   of:
@@ -121,10 +124,8 @@ function callsOf(
     | { filter: UsageTotalsFilter; period: { since: Date; until: Date } },
 ): SQL {
   if ("sessionId" in of) return eq(providerUsage.sessionId, of.sessionId);
-  const { since, until } = periodBounds(of.period);
-  return sql`${providerUsage.sessionId} IN (SELECT ${sessions.id} FROM ${sessions}
-    WHERE ${sessions.createdAt} >= ${since} AND ${sessions.createdAt} < ${until}
-      AND ${startedBy(of.filter) ?? sql`TRUE`})`;
+  const parts = usageParts(of.filter, periodBounds(of.period));
+  return sql`EXISTS (SELECT 1 FROM ${parts.sessions} WHERE ${parts.call})`;
 }
 
 // Each split of a conversation's cost is one FILTER list over the calls.
@@ -216,19 +217,18 @@ type BreakdownRow = Partial<TalkColumns> & BreakdownFiguresRow;
 
 // What a row counts under, read alike from the sessions, the rollup and the
 // conversation calls: the agent, the person who started the session or
-// asked for the call, or the agent's managing team now (an agent that moved
-// takes its past sessions along).
+// asked for the call, or the team that managed the agent when the money was
+// spent or the call was made.
 function breakdownKeys(
   filter: UsageSummaryFilter,
   by: "agent" | "user" | "team",
 ) {
-  const ofAgent = sql`${sessions} LEFT JOIN ${agentReleases} ON ${agentReleases.id} = ${sessions.agentReleaseId}`;
   return {
     agent: {
       session: agentKey(filter, sql`${agentReleases.agentId}`),
-      sessionFrom: ofAgent,
+      sessionNamed: ofAgent,
       pair: agentKey(filter, sql`${sessionModelUsage.agentId}`),
-      pairFrom: sql`${sessionModelUsage}`,
+      pairNamed: sql``,
       talk: agentKey(filter, sql`${conversationCalls.agentId}`),
       talkFrom,
       label: sql`${agents.name}`,
@@ -236,21 +236,21 @@ function breakdownKeys(
     },
     user: {
       session: sql`${sessions.createdByUserId}`,
-      sessionFrom: sql`${sessions}`,
+      sessionNamed: sql``,
       pair: sql`${sessions.createdByUserId}`,
-      pairFrom: sql`${sessionModelUsage} JOIN ${sessions} ON ${sessions.id} = ${sessionModelUsage.sessionId}`,
+      pairNamed: sql`JOIN ${sessions} ON ${sessions.id} = ${sessionModelUsage.sessionId}`,
       talk: sql`${conversationCalls.requesterUserId}`,
       talkFrom,
       label: sql`${users.displayName}`,
       named: sql`LEFT JOIN ${users} ON ${users.id} = keyed.group_key`,
     },
     team: {
-      session: sql`${agents.managingTeamId}`,
-      sessionFrom: sql`${ofAgent} LEFT JOIN ${agents} ON ${agents.id} = ${agentReleases.agentId}`,
-      pair: sql`${agents.managingTeamId}`,
-      pairFrom: sql`${sessionModelUsage} LEFT JOIN ${agents} ON ${agents.id} = ${sessionModelUsage.agentId}`,
-      talk: sql`${agents.managingTeamId}`,
-      talkFrom: sql`${talkFrom} LEFT JOIN ${agents} ON ${agents.id} = ${conversationCalls.agentId}`,
+      session: sessionPart.teamId,
+      sessionNamed: sql``,
+      pair: sql`part_team_id`,
+      pairNamed: sql``,
+      talk: sql`tp.team_id`,
+      talkFrom: sql`${talkFrom} ${teamThen(sql`${conversationCalls.agentId}`, sql`${conversationCalls.createdAt}`)}`,
       label: sql`${memberTeams.name}`,
       named: sql`LEFT JOIN ${memberTeams} ON ${memberTeams.id} = keyed.group_key`,
     },
@@ -264,8 +264,7 @@ function breakdownKeys(
 function breakdownByKey(
   filter: UsageSummaryFilter,
   by: "agent" | "user" | "team",
-  inPeriod: SQL,
-  pairs: SQL,
+  parts: UsageParts,
   talk: SQL,
 ) {
   const key = breakdownKeys(filter, by);
@@ -273,16 +272,16 @@ function breakdownByKey(
     WITH counted AS (
       SELECT ${key.session} AS group_key,
              grouping(${key.session}) = 1 AS total,
-             count(*) AS session_count, sum(${sessions.costUsd}) AS cost_usd
-      FROM ${key.sessionFrom}
-      WHERE ${inPeriod}
+             count(*) FILTER (WHERE ${sessionPart.made}) AS session_count,
+             sum(${sessionPart.costUsd}) AS cost_usd
+      FROM ${parts.sessions} ${key.sessionNamed}
+      WHERE ${sessionPart.used}
       GROUP BY GROUPING SETS ((${key.session}), ())
     ),
     tokens AS (
       SELECT ${key.pair} AS group_key,
              grouping(${key.pair}) = 1 AS total, ${pairTokenSums}
-      FROM ${key.pairFrom}
-      WHERE ${pairs}
+      FROM ${parts.pairs} ${key.pairNamed}
       GROUP BY GROUPING SETS ((${key.pair}), ())
     ),
     talk AS (
@@ -325,46 +324,47 @@ function breakdownByKey(
 // no session falls in the period.
 function summaryGroups(
   filter: UsageSummaryFilter,
-  inPeriod: SQL,
+  parts: UsageParts,
   until: SQL,
   by: "agent" | "user",
 ) {
   const grouping = {
     agent: {
       key: agentKey(filter, sql`${agentReleases.agentId}`),
-      from: sql`${sessions} LEFT JOIN ${agentReleases} ON ${agentReleases.id} = ${sessions.agentReleaseId}`,
+      keyed: ofAgent,
       name: sql`${agents.name}`,
       named: sql`LEFT JOIN ${agents} ON ${agents.id}::text = grouped.key`,
     },
     user: {
       key: sql`${sessions.createdByUserId}`,
-      from: sql`${sessions}`,
+      keyed: sql``,
       name: sql`${users.displayName}`,
       named: sql`LEFT JOIN ${users} ON ${users.id}::text = grouped.key`,
     },
   }[by];
   return sql`
     WITH picked AS (
-      SELECT ${sessions.id} AS id, ${sessions.costUsd} AS cost_usd,
-             ${sessions.providerTokens} AS provider_tokens, ${grouping.key}::text AS key,
-             ${personStarted} AS person
-      FROM ${grouping.from}
-      WHERE ${inPeriod}
+      SELECT ${sessions.id} AS id, ${sessionPart.costUsd} AS cost_usd,
+             ${sessionPart.providerTokens} AS provider_tokens, ${grouping.key}::text AS key,
+             ${personStarted} AS person, ${sessionPart.made} AS made,
+             ${sessionPart.used} AS used, ${sessionPart.since} AS part_since, ${sessionPart.until} AS part_until
+      FROM ${parts.sessions} ${grouping.keyed}
     ),
     per_key AS (
-      SELECT key, count(*) AS session_count, sum(cost_usd) AS cost_usd,
+      SELECT key, count(*) FILTER (WHERE made) AS session_count, sum(cost_usd) AS cost_usd,
              sum(provider_tokens) AS provider_tokens,
              sum(cost_usd) FILTER (WHERE person) AS person_usd,
-             sum(cost_usd) FILTER (WHERE NOT person) AS agent_usd
+             sum(cost_usd) FILTER (WHERE NOT person) AS agent_usd,
+             bool_or(used) AS used
       FROM picked
       GROUP BY key
     ),
     turn_key AS (
       SELECT picked.key,
              count(*) FILTER (WHERE ${incomplete}) AS incomplete,
-             sum(${runSeconds}) FILTER (WHERE ${ran}) AS seconds
+             sum(${parts.seconds("picked")}) FILTER (WHERE ${ran}) AS seconds
       FROM picked
-      JOIN ${turns} ON ${turns.sessionId} = picked.id
+      JOIN ${turns} ON ${turns.sessionId} = picked.id AND ${parts.turn("picked")}
       GROUP BY picked.key
     ),
     grouped AS (
@@ -374,6 +374,7 @@ function summaryGroups(
              coalesce(turn_key.seconds, 0) AS seconds
       FROM per_key
       LEFT JOIN turn_key ON turn_key.key IS NOT DISTINCT FROM per_key.key
+      WHERE per_key.used OR turn_key.incomplete IS NOT NULL
     )
     SELECT now() AS read_at, ${until} AS until,
            grouped.key, ${grouping.name} AS name,
@@ -469,6 +470,16 @@ type AchievementRuleRow = {
   waiting: number;
 };
 
+// The turns of each part `s` that keep its cost incomplete.
+const incompleteOf = (parts: UsageParts) => sql`
+        t AS (
+          SELECT s.id AS session_id, s.part_since, count(*) AS incomplete
+          FROM s
+          JOIN ${turns} ON ${turns.sessionId} = s.id AND ${parts.turn("s")}
+          WHERE ${incomplete}
+          GROUP BY 1, 2
+        )`;
+
 const COUNTED = sql`a.review_state IN ('auto', 'confirmed')`;
 
 /**
@@ -482,21 +493,22 @@ async function usageAchievements(
   options: UsageAchievementsFilter,
 ): Promise<UsageAchievementsRecord> {
   const { since, until } = periodBounds(options.period);
+  const parts = usageParts(filter, { since, until });
+  // An achievement, as its session, is of the part the session was made in.
   const picked = sql`
     s AS (
       SELECT ${sessions.id} AS id, ${agentKey(filter, sql`${agentReleases.agentId}`)} AS agent_id,
-             ${sessions.costUsd} AS cost_usd, ${sessions.preview} AS preview
-      FROM ${sessions}
-      LEFT JOIN ${agentReleases} ON ${agentReleases.id} = ${sessions.agentReleaseId}
-      WHERE ${sessions.createdAt} >= ${since} AND ${sessions.createdAt} < ${until}
-        AND ${startedBy(filter) ?? sql`TRUE`}
-        AND ${options.agentId === undefined ? sql`TRUE` : sql`${agentReleases.agentId} = ${options.agentId}::uuid`}
+             ${sessionPart.costUsd} AS cost_usd, ${sessions.preview} AS preview,
+             ${sessionPart.made} AS made, ${sessionPart.used} AS used,
+             ${sessionPart.since} AS part_since, ${sessionPart.until} AS part_until
+      FROM ${parts.sessions} ${ofAgent}
+      WHERE ${options.agentId === undefined ? sql`TRUE` : sql`${agentReleases.agentId} = ${options.agentId}::uuid`}
     ),
     a AS (
       SELECT sa.*, r.category_id
       FROM ${sessionAchievements} sa
       JOIN ${achievementRules} r ON r.id = sa.rule_id
-      WHERE sa.session_id IN (SELECT id FROM s) AND sa.superseded_at IS NULL
+      WHERE sa.session_id IN (SELECT id FROM s WHERE made) AND sa.superseded_at IS NULL
         AND ${options.typeId === undefined ? sql`TRUE` : sql`sa.type_id = ${options.typeId}::uuid`}
         AND ${options.categoryId === undefined ? sql`TRUE` : sql`r.category_id = ${options.categoryId}::uuid`}
     )`;
@@ -514,12 +526,7 @@ async function usageAchievements(
           FROM a
           GROUP BY a.session_id
         ),
-        t AS (
-          SELECT ${turns.sessionId} AS session_id, count(*) AS incomplete
-          FROM ${turns}
-          WHERE ${turns.sessionId} IN (SELECT id FROM s) AND ${incomplete}
-          GROUP BY ${turns.sessionId}
-        ),
+        ${incompleteOf(parts)},
         j AS (
           SELECT ${achievementJudgments.sessionId} AS session_id,
                  count(*) FILTER (WHERE ${achievementJudgments.calls} > 0) AS judgments,
@@ -530,24 +537,54 @@ async function usageAchievements(
           WHERE ${achievementJudgments.sessionId} IN (SELECT id FROM s)
           GROUP BY ${achievementJudgments.sessionId}
         ),
+        -- The judge's calls of a later part, and of the first those to take
+        -- from it: they are told one by one, what no call explains is not.
+        later AS (${
+          parts.cut
+            ? sql`
+          SELECT s.id AS session_id, s.part_since, count(*) AS calls,
+                 sum(${achievementJudgmentUsage.costUsd}) AS cost_usd
+          FROM s
+          JOIN ${achievementJudgments} ON ${achievementJudgments.sessionId} = s.id
+          JOIN ${achievementJudgmentUsage} ON ${achievementJudgmentUsage.judgmentId} = ${achievementJudgments.id}
+            AND ${achievementJudgmentUsage.workspaceId} = ${achievementJudgments.workspaceId}
+            AND CASE WHEN s.made THEN ${achievementJudgmentUsage.createdAt} >= s.part_until
+              ELSE ${achievementJudgmentUsage.createdAt} >= s.part_since
+                AND ${achievementJudgmentUsage.createdAt} < s.part_until END
+          GROUP BY 1, 2`
+            : sql`SELECT NULL::uuid AS session_id, NULL::timestamptz AS part_since,
+          0 AS calls, 0 AS cost_usd WHERE false`
+        }),
+        judged AS (
+          SELECT s.id AS session_id, s.part_since,
+                 CASE WHEN s.made THEN j.judgments ELSE 0 END AS judgments,
+                 CASE WHEN s.made THEN j.estimated_calls ELSE 0 END AS estimated_calls,
+                 CASE WHEN s.made THEN j.calls - coalesce(later.calls, 0) ELSE later.calls END AS calls,
+                 CASE WHEN s.made THEN j.cost_usd - coalesce(later.cost_usd, 0) ELSE later.cost_usd END AS cost_usd
+          FROM s
+          JOIN j ON j.session_id = s.id
+          LEFT JOIN later ON later.session_id = s.id AND later.part_since = s.part_since
+        ),
         g AS (
           SELECT s.agent_id, grouping(s.agent_id) = 1 AS total,
-                 count(s.id) FILTER (WHERE NOT s.preview)::int AS session_count,
+                 count(s.id) FILTER (WHERE s.made AND NOT s.preview)::int AS session_count,
                  coalesce(sum(s.cost_usd), 0) AS cost_usd,
                  coalesce(sum(t.incomplete), 0)::int AS incomplete,
                  (count(*) FILTER (WHERE per.counted > 0 AND NOT s.preview))::int AS sessions_with,
                  coalesce(sum(per.counted), 0)::int AS counted,
                  coalesce(sum(per.waiting), 0)::int AS waiting,
                  coalesce(sum(per.rejected), 0)::int AS rejected,
-                 coalesce(sum(j.judgments), 0)::int AS judgments,
-                 coalesce(sum(j.calls), 0)::int AS calls,
-                 coalesce(sum(j.cost_usd), 0) AS judge_cost_usd,
-                 coalesce(sum(j.estimated_calls), 0)::int AS estimated_calls
+                 coalesce(sum(judged.judgments), 0)::int AS judgments,
+                 coalesce(sum(judged.calls), 0)::int AS calls,
+                 coalesce(sum(judged.cost_usd), 0) AS judge_cost_usd,
+                 coalesce(sum(judged.estimated_calls), 0)::int AS estimated_calls
           FROM s
-          LEFT JOIN per ON per.session_id = s.id
-          LEFT JOIN t ON t.session_id = s.id
-          LEFT JOIN j ON j.session_id = s.id
+          LEFT JOIN per ON per.session_id = s.id AND s.made
+          LEFT JOIN t ON t.session_id = s.id AND t.part_since = s.part_since
+          LEFT JOIN judged ON judged.session_id = s.id AND judged.part_since = s.part_since
           GROUP BY GROUPING SETS ((s.agent_id), ())
+          HAVING grouping(s.agent_id) = 1 OR bool_or(s.used)
+            OR sum(t.incomplete) > 0 OR sum(judged.calls) > 0
         )
         SELECT now() AS read_at, ${until} AS until, g.agent_id::text AS key,
                ${agents.name} AS name, g.total, g.session_count,
@@ -608,7 +645,7 @@ async function usageAchievements(
                a.link, a.evidence_kind, a.judge, a.review_state,
                ty.key AS type_key, ty.name AS type_name,
                s.agent_id, ag.name AS agent_name,
-               s.cost_usd::text AS session_cost_usd,
+               (SELECT sum(own.cost_usd) FROM s own WHERE own.id = s.id)::text AS session_cost_usd,
                (SELECT count(*) FROM a c
                 WHERE c.session_id = a.session_id
                   AND c.review_state IN ('auto', 'confirmed'))::int AS session_achievement_count,
@@ -620,7 +657,7 @@ async function usageAchievements(
           AND o.session_id = a.session_id AND o.id::text = a.evidence_id
         JOIN ${achievementRules} r ON r.id = a.rule_id
         JOIN ${achievementTypes} ty ON ty.id = a.type_id
-        JOIN s ON s.id = a.session_id
+        JOIN s ON s.id = a.session_id AND s.made
         JOIN ${sessions} ss ON ss.id = a.session_id
         LEFT JOIN ${agents} ag ON ag.id = s.agent_id
         WHERE EXISTS (
@@ -830,8 +867,10 @@ export function createPostgresUsageReader(db: Database): UsageReader {
     agentsHiddenFrom: (ownerId, viewer) =>
       agentsHiddenFrom(db, ownerId, viewer),
 
-    agentCosts: (ownerId, agentIds, since) =>
-      agentCostsOf(db, ownerId, agentIds, since),
+    agentSpans: (ownerId, userId) => agentSpans(db, ownerId, userId),
+
+    agentCosts: (ownerId, agentIds, since, spans) =>
+      agentCostsOf(db, ownerId, agentIds, since, spans),
 
     async sessionUsage(ownerId, sessionId) {
       const [row] = await db
@@ -900,54 +939,52 @@ export function createPostgresUsageReader(db: Database): UsageReader {
     },
 
     async usageSummary(filter, period) {
-      const { since, until } = periodBounds(period);
-      const picked = db.$with("picked").as(
-        db
-          .select({
-            id: sessions.id,
-            costUsd: sessions.costUsd,
-            providerTokens: sessions.providerTokens,
-            person: sql<boolean>`${personStarted}`.as("person"),
-          })
-          .from(sessions)
-          .where(
-            and(
-              sql`${sessions.createdAt} >= ${since}`,
-              sql`${sessions.createdAt} < ${until}`,
-              startedBy(filter),
-            ),
-          ),
+      const bounds = periodBounds(period);
+      const parts = usageParts(filter, bounds);
+      const split = requesterSplit(sql`cost_usd`, sql`person`);
+      const ofPicked = sql`FROM ${turns}
+        JOIN picked ON picked.id = ${turns.sessionId} AND ${parts.turn("picked")}`;
+      const [row] = rowsOf<
+        RequesterTotals & {
+          read_at: Date | string;
+          until: Date | string;
+          session_count: number;
+          cost_usd: string;
+          provider_tokens: number | string;
+          incomplete: number;
+          run_seconds: number | string;
+        }
+      >(
+        await db.execute(sql`
+          WITH picked AS (
+            SELECT ${sessions.id} AS id, ${sessionPart.costUsd} AS cost_usd,
+                   ${sessionPart.providerTokens} AS provider_tokens,
+                   ${personStarted} AS person, ${sessionPart.made} AS made,
+                   ${sessionPart.since} AS part_since, ${sessionPart.until} AS part_until
+            FROM ${parts.sessions}
+          )
+          SELECT now() AS read_at, ${bounds.until} AS until,
+                 (count(*) FILTER (WHERE made))::int AS session_count,
+                 coalesce(sum(cost_usd), 0)::text AS cost_usd,
+                 ${split.personUsd} AS total_person_usd,
+                 ${split.agentUsd} AS total_agent_usd,
+                 coalesce(sum(provider_tokens), 0) AS provider_tokens,
+                 (SELECT count(*) ${ofPicked} WHERE ${incomplete})::int AS incomplete,
+                 (SELECT coalesce(floor(sum(${parts.seconds("picked")})), 0)
+                  ${ofPicked} WHERE ${ran})::bigint AS run_seconds
+          FROM picked`),
       );
-      const pickedTurns = inArray(
-        turns.sessionId,
-        db.select({ id: picked.id }).from(picked),
-      );
-      const [row] = await db
-        .with(picked)
-        .select({
-          readAt: sql<Date>`now()`.mapWith((value) => new Date(value)),
-          until: sql<Date>`${until}`.mapWith((value) => new Date(value)),
-          sessionCount: sql<number>`count(*)`.mapWith(Number),
-          costUsd: sql<string>`coalesce(sum(${picked.costUsd}), 0)::text`,
-          sessionByRequester: requesterSplit(picked.costUsd, picked.person),
-          providerTokens:
-            sql<number>`coalesce(sum(${picked.providerTokens}), 0)`.mapWith(
-              Number,
-            ),
-          incompleteTurnCount: sql<number>`(${db
-            .select({ count: sql`count(*)` })
-            .from(turns)
-            .where(and(pickedTurns, incomplete))})`.mapWith(Number),
-          runSeconds: sql<number>`(${db
-            .select({
-              seconds: sql`coalesce(floor(sum(${runSeconds})), 0)`,
-            })
-            .from(turns)
-            .where(and(pickedTurns, ran))})`.mapWith(Number),
-        })
-        .from(picked);
       if (!row) throw new Error("usage summary read returned no row");
-      return row;
+      return {
+        readAt: new Date(row.read_at),
+        until: new Date(row.until),
+        sessionCount: row.session_count,
+        costUsd: row.cost_usd,
+        sessionByRequester: requesterOf(row),
+        providerTokens: Number(row.provider_tokens),
+        incompleteTurnCount: row.incomplete,
+        runSeconds: Number(row.run_seconds),
+      };
     },
 
     // The rows are few (provider_usage_session_price_unknown_idx holds
@@ -973,20 +1010,21 @@ export function createPostgresUsageReader(db: Database): UsageReader {
 
     async usageOutcomes(filter, period) {
       const { since, until } = periodBounds(period);
+      const parts = usageParts(filter, { since, until });
       const callAgent = agentKey(filter, sql`${conversationCalls.agentId}`);
       // Outcomes are counted per session before the join, so a session's
-      // cost adds once however many pull requests it opened.
+      // cost adds once however many pull requests it opened. They are of the
+      // part it was made in, and its cost of every part.
       const rows = await executeWithoutJit<OutcomeRow>(
         db,
         sql`
         WITH s AS (
           SELECT ${sessions.id} AS id, ${agentKey(filter, sql`${agentReleases.agentId}`)} AS agent_id,
-                 ${sessions.costUsd} AS cost_usd, ${sessions.providerTokens} AS provider_tokens,
-                 ${sessions.preview} AS preview
-          FROM ${sessions}
-          LEFT JOIN ${agentReleases} ON ${agentReleases.id} = ${sessions.agentReleaseId}
-          WHERE ${sessions.createdAt} >= ${since} AND ${sessions.createdAt} < ${until}
-            AND ${startedBy(filter) ?? sql`TRUE`}
+                 ${sessionPart.costUsd} AS cost_usd, ${sessionPart.providerTokens} AS provider_tokens,
+                 ${sessions.preview} AS preview, ${sessionPart.made} AS made,
+                 ${sessionPart.used} AS used, ${sessionPart.since} AS part_since,
+                 ${sessionPart.until} AS part_until
+          FROM ${parts.sessions} ${ofAgent}
         ),
         o AS (
           SELECT ${sessionOutcomes.sessionId} AS session_id, count(*) AS prs,
@@ -999,15 +1037,10 @@ export function createPostgresUsageReader(db: Database): UsageReader {
             AND ${sessionOutcomes.sessionId} IN (SELECT id FROM s)
           GROUP BY ${sessionOutcomes.sessionId}
         ),
-        t AS (
-          SELECT ${turns.sessionId} AS session_id, count(*) AS incomplete
-          FROM ${turns}
-          WHERE ${turns.sessionId} IN (SELECT id FROM s) AND ${incomplete}
-          GROUP BY ${turns.sessionId}
-        ),
+        ${incompleteOf(parts)},
         -- The turns that opened these sessions, each once however many it
         -- opened, and their calls: the conversation's share of the outcome.
-        ct AS (${turnsOpening(sql`SELECT id FROM s`)}),
+        ct AS (${turnsOpening(sql`SELECT id FROM s WHERE made`)}),
         c AS (
           SELECT ${callAgent} AS agent_id, grouping(${callAgent}) = 1 AS total,
                  coalesce(sum(${talkCost}), 0) AS cost_usd,
@@ -1019,7 +1052,7 @@ export function createPostgresUsageReader(db: Database): UsageReader {
         ),
         g AS (
           SELECT s.agent_id, grouping(s.agent_id) = 1 AS total,
-                 count(s.id) FILTER (WHERE NOT s.preview)::int AS session_count,
+                 count(s.id) FILTER (WHERE s.made AND NOT s.preview)::int AS session_count,
                  coalesce(sum(s.cost_usd), 0) AS cost_usd,
                  coalesce(sum(s.provider_tokens), 0)::bigint AS token_count,
                  coalesce(sum(t.incomplete), 0)::int AS incomplete,
@@ -1030,11 +1063,13 @@ export function createPostgresUsageReader(db: Database): UsageReader {
                  coalesce(sum(o.closed), 0)::int AS closed_pr_count,
                  jsonb_build_object('added', coalesce(sum(o.files_added), 0)::int, 'modified', coalesce(sum(o.files_modified), 0)::int,
                    'removed', coalesce(sum(o.files_removed), 0)::int, 'recordedPrCount', coalesce(sum(o.files_recorded), 0)::int) AS merged_pr_file_changes,
-                 coalesce(sum(s.cost_usd) FILTER (WHERE o.merged > 0), 0) AS cost_of_merged_sessions_usd
+                 coalesce(sum(s.cost_usd) FILTER (WHERE merged.session_id IS NOT NULL), 0) AS cost_of_merged_sessions_usd
           FROM s
-          LEFT JOIN o ON o.session_id = s.id
-          LEFT JOIN t ON t.session_id = s.id
+          LEFT JOIN o ON o.session_id = s.id AND s.made
+          LEFT JOIN o merged ON merged.session_id = s.id AND merged.merged > 0
+          LEFT JOIN t ON t.session_id = s.id AND t.part_since = s.part_since
           GROUP BY GROUPING SETS ((s.agent_id), ())
+          HAVING grouping(s.agent_id) = 1 OR bool_or(s.used) OR sum(t.incomplete) > 0
         )
         SELECT now() AS read_at, ${until} AS until, g.agent_id::text AS key,
                ${agents.name} AS name, g.total, g.session_count,
@@ -1085,13 +1120,10 @@ export function createPostgresUsageReader(db: Database): UsageReader {
       usageAchievements(db, filter, options),
 
     async usageSummaryGroups(filter, period, by) {
-      const { since, until } = periodBounds(period);
-      const inPeriod = sql`${sessions.createdAt} >= ${since}
-        AND ${sessions.createdAt} < ${until}
-        AND ${startedBy(filter) ?? sql`TRUE`}`;
+      const bounds = periodBounds(period);
       const rows = await executeWithoutJit<SummaryGroupRow>(
         db,
-        summaryGroups(filter, inPeriod, until, by),
+        summaryGroups(filter, usageParts(filter, bounds), bounds.until, by),
       );
       const [first] = rows;
       if (!first) throw new Error("usage summary groups read returned no row");
@@ -1123,10 +1155,7 @@ export function createPostgresUsageReader(db: Database): UsageReader {
 
     async usageSeries(filter, period, unit, split) {
       const { since, until } = periodBounds(period);
-      const started = startedBy(filter);
-      const inPeriod = sql`${sessions.createdAt} >= ${since}
-            AND ${sessions.createdAt} < ${until}
-            AND ${started ?? sql`TRUE`}`;
+      const counted = usageParts(filter, { since, until });
       const span = seriesBuckets(unit, since, until);
       const day = span.key(sessions.createdAt);
       // The summary's figures per bucket of created_at. Sessions and their
@@ -1137,11 +1166,10 @@ export function createPostgresUsageReader(db: Database): UsageReader {
       const query = sql`
         WITH per_day AS (
           SELECT ${day} AS day,
-                 count(*) AS session_count,
-                 sum(${sessions.costUsd}) AS cost_usd,
-                 sum(${sessions.providerTokens}) AS provider_tokens
-          FROM ${sessions}
-          WHERE ${inPeriod}
+                 count(*) FILTER (WHERE ${sessionPart.made}) AS session_count,
+                 sum(${sessionPart.costUsd}) AS cost_usd,
+                 sum(${sessionPart.providerTokens}) AS provider_tokens
+          FROM ${counted.sessions}
           GROUP BY 1
         ),
         talk_day AS (
@@ -1155,10 +1183,9 @@ export function createPostgresUsageReader(db: Database): UsageReader {
         turn_day AS (
           SELECT ${day} AS day,
                  count(*) FILTER (WHERE ${incomplete}) AS incomplete,
-                 sum(${runSeconds}) FILTER (WHERE ${ran}) AS seconds
-          FROM ${sessions}
-          JOIN ${turns} ON ${turns.sessionId} = ${sessions.id}
-          WHERE ${inPeriod}
+                 sum(${counted.seconds("sessions")}) FILTER (WHERE ${ran}) AS seconds
+          FROM ${counted.sessions}
+          JOIN ${turns} ON ${turns.sessionId} = ${sessions.id} AND ${counted.turn("sessions")}
           GROUP BY 1
         ),
         days AS (${span.slots}),
@@ -1221,8 +1248,7 @@ export function createPostgresUsageReader(db: Database): UsageReader {
                 : breakdownKeys(filter, split.by),
             bucketOf: span.key,
             slots: span.slots,
-            inPeriod,
-            rollup: rollupOfPeriod({ since, until, started }, inPeriod),
+            parts: usageParts(filter, { since, until }, split.by === "team"),
             talk: {
               from: talkFrom,
               cost: talkCost,
@@ -1274,15 +1300,7 @@ export function createPostgresUsageReader(db: Database): UsageReader {
 
     async usageBreakdown(filter, period, by) {
       const { since, until } = periodBounds(period);
-      const started = startedBy(filter);
-      const inPeriod = sql`${sessions.createdAt} >= ${since}
-        AND ${sessions.createdAt} < ${until}
-        AND ${started ?? sql`TRUE`}`;
-      const ofPeriod = rollupOfPeriod({ since, until, started }, inPeriod);
-      const pairs = ofPeriod(
-        sessionModelUsage.sessionCreatedAt,
-        sessionModelUsage.sessionId,
-      );
+      const parts = usageParts(filter, { since, until }, by === "team");
       // One snapshot, so both statements read the same rows and now().
       const { rows, unknown, split } = await db.transaction(
         async (tx) => {
@@ -1293,26 +1311,18 @@ export function createPostgresUsageReader(db: Database): UsageReader {
                 ? breakdownByKey(
                     filter,
                     by,
-                    inPeriod,
-                    pairs,
+                    parts,
                     talkInPeriod(filter, since, until),
                   )
-                : breakdownByModel(
-                    inPeriod,
-                    pairs,
-                    ofPeriod(
-                      sessionPreMeteringCost.sessionCreatedAt,
-                      sessionPreMeteringCost.sessionId,
-                    ),
-                  ),
+                : breakdownByModel(parts),
             ),
           );
           return {
             rows: grouped,
             unknown: rowsOf<UnknownPriceGroupRow>(
-              await tx.execute(unknownPriceByKey(filter, inPeriod, by)),
+              await tx.execute(unknownPriceByKey(filter, parts, by)),
             ),
-            split: await readRequesterTotals(tx, inPeriod),
+            split: await readRequesterTotals(tx, parts.sessions),
           };
         },
         { isolationLevel: "repeatable read", accessMode: "read only" },

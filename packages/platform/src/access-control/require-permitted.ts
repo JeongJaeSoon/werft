@@ -67,6 +67,21 @@ export async function wouldAllow(
 }
 
 /**
+ * Whether the caller, whom `action` lets read an agent's records, reads only
+ * those of the time its present managing team has had it: everyone but whoever
+ * reads every agent's, the workspace's admins.
+ */
+export const readsPresentTeamOnly = async (
+  authorization: AuthorizationPolicy,
+  caller: Caller,
+  action: AuthorizationAction,
+): Promise<boolean> =>
+  !(await wouldAllow(authorization, caller, action, {
+    kind: "workspace",
+    id: caller.ownerId,
+  }));
+
+/**
  * Runs a judgement; a refusal of someone who may not see the agent reads as
  * "not found", as the agent's own page answers them.
  */

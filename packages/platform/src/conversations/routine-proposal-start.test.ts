@@ -32,6 +32,7 @@ const PROPOSAL: StartableRoutineProposal = {
     timeZone: "Asia/Seoul",
     runTokenMax: null,
   },
+  teamChangedAt: "2026-12-14 00:00:00.000001+00",
 };
 
 const PRESS = {
@@ -108,6 +109,7 @@ describe("a press of a routine draft's [Start]", () => {
         workspaceId: WORKSPACE,
         proposalId: PROPOSAL.id,
         createdByUserId: PRESSER,
+        teamChangedAt: PROPOSAL.teamChangedAt,
         schedule: { kind: "daily", time: "09:00" },
         timeZone: "Asia/Seoul",
         // 09:00 tomorrow in Seoul, not today's past one.
@@ -176,6 +178,12 @@ describe("a press of a routine draft's [Start]", () => {
     const w = world({ judged: judged as RoutineProposalPresserJudgment });
     expect(await w.press()).toBe(result);
     expect(w.starts).toEqual([]);
+    expect(w.closed).toEqual([]);
+  });
+
+  test("[보안] the agent's managing team changing while it was judged leaves its card to be pressed again", async () => {
+    const w = world({ started: "team_changed" });
+    expect(await w.press()).toBe("unavailable");
     expect(w.closed).toEqual([]);
   });
 

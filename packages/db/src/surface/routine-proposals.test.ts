@@ -520,11 +520,12 @@ describe("a routine draft's proposal, as its [Start] and its time move it", () =
       [proposalId],
     );
 
-  const start = (proposalId: string) =>
+  const start = (proposalId: string, teamChangedAt: string | null = null) =>
     starts().start({
       workspaceId: WORKSPACE,
       proposalId,
       createdByUserId: PERSON,
+      teamChangedAt,
       schedule: read.schedule,
       timeZone: read.timeZone,
       nextRunAt: NEXT,
@@ -645,6 +646,26 @@ describe("a routine draft's proposal, as its [Start] and its time move it", () =
     expect((await routinesMadeBy(id))[0]?.name).toBe("Nightly report");
   });
 
+  test("[보안] a press judged before the agent's managing team changed turns nothing on and leaves it open; judged after, it starts", async () => {
+    const { id } = await proposed();
+    const before = await routineCount();
+    await client.query(
+      `INSERT INTO agent_team_changes (agent_id, workspace_id, from_team_id, to_team_id, changed_at)
+       SELECT id, workspace_id, managing_team_id, managing_team_id, now() FROM agents WHERE id = $1`,
+      [AGENT],
+    );
+    try {
+      expect(await start(id, null)).toBe("team_changed");
+      expect(await routineCount()).toBe(before);
+      expect((await stateOf(id))?.state).toBe("open");
+      const judged = await starts().startable(WORKSPACE, id);
+      expect(judged?.teamChangedAt).toEqual(expect.any(String));
+      expect(await start(id, judged?.teamChangedAt)).toBe("started");
+    } finally {
+      await client.query("DELETE FROM agent_team_changes");
+    }
+  });
+
   test("pressed for a workspace that is not the proposal's it finds none and turns nothing on", async () => {
     const { id } = await proposed();
     const before = await routineCount();
@@ -653,6 +674,7 @@ describe("a routine draft's proposal, as its [Start] and its time move it", () =
         workspaceId: crypto.randomUUID(),
         proposalId: id,
         createdByUserId: PERSON,
+        teamChangedAt: null,
         schedule: read.schedule,
         timeZone: read.timeZone,
         nextRunAt: NEXT,
