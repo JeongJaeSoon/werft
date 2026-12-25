@@ -1,4 +1,8 @@
-import { markCutTurnRetrySince, markPostAuthorsSince } from "@werft-ai/db";
+import {
+  markCutTurnRetrySince,
+  markPostAuthorsSince,
+  takeFreshDatabase,
+} from "@werft-ai/db";
 import { createLogger } from "@werft-ai/observability";
 import { messageOf, UsageError } from "@werft-ai/platform";
 import { readArgs, UNREADABLE_ARGS, withUsage } from "./cli-args.ts";
@@ -18,7 +22,8 @@ import { kubeRequest } from "./kube-request.ts";
  * `--after-rollout` (the chart's hook) they are written only once each named
  * Deployment has rolled out and the old Pods' grace has passed; a rollout not
  * over in time writes nothing and exits 0, and the command is run by hand
- * once it is.
+ * once it is. The first rollout on a database migrate found empty has no old
+ * Pods, and waits no grace.
  */
 
 const NAME = "cut-turn-retry-since";
@@ -34,7 +39,8 @@ export const USAGE = `Usage: bun run apps/control-host/src/cli/cut-turn-retry-si
                     release that kept no authors and was upgraded again.
   --after-rollout   first waits until each --deployment has rolled out (every replica updated and
                     available), checking again for --wait-seconds, then waits --grace-seconds for
-                    the old Pods to end. A rollout not over in time writes nothing and exits 0.
+                    the old Pods to end, unless this is the first rollout on a new database. A
+                    rollout not over in time writes nothing and exits 0.
 Environment: DATABASE_URL (required); with --after-rollout, the Pod's ServiceAccount or KUBECONFIG
 Output: one line of JSON on stdout.
 Exit codes: 0 written, or not written as the rollout was not over in time; 1 unexpected error; 2 usage`;
@@ -140,11 +146,12 @@ export function rolledOut(deployment: DeploymentRead): boolean {
 
 /**
  * Waits until every Deployment has rolled out, checking again for `waitMs`,
- * then for `graceMs`. Pending: those not rolled out, or not read, at the
- * last check.
+ * then for `graceMs` unless `firstRollout` says no older Pod can be there.
+ * Pending: those not rolled out, or not read, at the last check.
  */
 export async function awaitRollout(deps: {
   rollout: Rollout;
+  firstRollout?: () => Promise<boolean>;
   read: (name: string) => Promise<DeploymentRead | null>;
   sleep: (ms: number) => Promise<void>;
   now: () => number;
@@ -162,8 +169,24 @@ export async function awaitRollout(deps: {
     if (deps.now() >= until) return { done: false, pending };
     await deps.sleep(deps.intervalMs ?? CHECK_INTERVAL_MS);
   }
-  await deps.sleep(rollout.graceMs);
+  if (!(await deps.firstRollout?.())) await deps.sleep(rollout.graceMs);
   return { done: true };
+}
+
+/** Whether no older Pod served this database; one that does not answer says no. */
+async function firstRollout(io: DatabaseCommandIo): Promise<boolean> {
+  const url = io.env.DATABASE_URL;
+  if (!url) return false;
+  try {
+    const { db, close } = await io.openDatabase(url);
+    try {
+      return await takeFreshDatabase(db);
+    } finally {
+      await close();
+    }
+  } catch {
+    return false;
+  }
 }
 
 type Io = DatabaseCommandIo & {
@@ -194,6 +217,7 @@ export async function cutTurnRetrySinceMain(
   if (rollout !== null) {
     const waited = await awaitRollout({
       rollout,
+      firstRollout: () => firstRollout(io),
       read: (name) => io.readDeployment(rollout.namespace, name),
       sleep: io.sleep,
       now: io.now,

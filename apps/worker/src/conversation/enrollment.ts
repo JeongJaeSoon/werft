@@ -8,14 +8,11 @@ import {
   type ConversationRuntimeId,
   conversationRuntimeEnrollResponseSchema,
 } from "@werft-ai/contracts";
-import { isRetryable, WorkerGatewayRequestError } from "@werft-ai/runtime-core";
+import { WorkerGatewayRequestError } from "@werft-ai/runtime-core";
 import type { WorkerLogger } from "../console-logger.ts";
 import { messageOf } from "../message-of.ts";
 import { PERMANENT_POLL_EXIT_DELAY_MS } from "./conversation-host.ts";
 import { type FetchLike, refusal } from "./turn-source.ts";
-
-/** The bearer every other route takes, and whether this process holds it by enrolling. */
-export type RuntimeBearer = { token: string; enrolled: boolean };
 
 const ENROLL_PATH = `/internal${CONVERSATION_RUNTIME_ROUTE_PREFIX}${CONVERSATION_RUNTIME_ENROLL_ROUTE.path}`;
 
@@ -31,16 +28,13 @@ function judgedAndRefused(error: WorkerGatewayRequestError): boolean {
 }
 
 /**
- * Gives an enrolled bearer back as the process ends. One from the
- * environment is the operator's, not this process's to give up. A leave that
- * failed is logged: the control host takes the bearer back on its own.
+ * Gives the bearer back as the process ends. A leave that failed is logged:
+ * the control host takes the bearer back on its own.
  */
 export async function leaveRuntimeBearer(
-  bearer: RuntimeBearer,
   source: { leave(): Promise<void> },
   logger: WorkerLogger,
 ): Promise<void> {
-  if (!bearer.enrolled) return;
   await source.leave().catch((error) =>
     logger.warn("conversation_runtime.leave_failed", {
       error: messageOf(error),
@@ -53,17 +47,15 @@ export async function leaveRuntimeBearer(
  * and kept in memory alone. The door is what the platform mounted: a Pod's
  * service account token for the audience of enrolment (Kubernetes), else the
  * enrolment socket (Compose). A control host that judged the enrolment and
- * refused it ends the process after the permanent-error delay, whatever
- * `envToken` holds: a seat that was taken back must not run on. A control
- * host from before enrolment answers the path some other way, and only
- * then `envToken`, when there is one, is the bearer.
+ * refused it ends the process after the permanent-error delay: a seat that
+ * was taken back must not run on. Any other answer is asked again, so the
+ * runtime joins as soon as the control host can enrol it.
  */
 export async function obtainRuntimeBearer(options: {
   gatewayUrl: string;
   runtimeId: ConversationRuntimeId;
   /** Where this process runs: its Pod's or container's name. */
   seat: string;
-  envToken: string | undefined;
   requestTimeoutMs: number;
   logger: WorkerLogger;
   tokenFile?: string;
@@ -71,20 +63,12 @@ export async function obtainRuntimeBearer(options: {
   retryMs?: number;
   refusedExitDelayMs?: number;
   fetch?: FetchLike;
-}): Promise<RuntimeBearer> {
+}): Promise<string> {
   const { logger } = options;
   const tokenFile = options.tokenFile ?? CONVERSATION_RUNTIME_ENROLL_TOKEN_PATH;
   const socketPath = options.socketPath ?? CONVERSATION_RUNTIME_ENROLL_SOCKET;
   const call: FetchLike =
     options.fetch ?? ((input, init) => globalThis.fetch(input, init));
-  const fromEnv = (): RuntimeBearer => {
-    if (options.envToken === undefined || options.envToken === "") {
-      throw new Error(
-        "No way to enrol is mounted and CONVERSATION_RUNTIME_TOKEN is not set",
-      );
-    }
-    return { token: options.envToken, enrolled: false };
-  };
   for (;;) {
     // The kubelet replaces the token before it runs out: read at each try.
     const serviceAccountToken = await readFile(tokenFile, "utf8").then(
@@ -97,7 +81,11 @@ export async function obtainRuntimeBearer(options: {
         () => true,
         () => false,
       ));
-    if (serviceAccountToken === undefined && !socket) return fromEnv();
+    if (serviceAccountToken === undefined && !socket) {
+      throw new Error(
+        `No way to enrol is mounted: neither the service account token (${tokenFile}) nor the enrolment socket (${socketPath}) is there`,
+      );
+    }
     let failure: WorkerGatewayRequestError | undefined;
     try {
       const response = await call(
@@ -126,7 +114,7 @@ export async function obtainRuntimeBearer(options: {
           door: socket ? "socket" : "kubernetes",
           seat: enrolled.seat,
         });
-        return { token: enrolled.token, enrolled: true };
+        return enrolled.token;
       }
       failure = await refusal(response);
     } catch (error) {
@@ -146,15 +134,6 @@ export async function obtainRuntimeBearer(options: {
         options.refusedExitDelayMs ?? PERMANENT_POLL_EXIT_DELAY_MS,
       );
       throw failure;
-    }
-    // With no bearer in the environment there is nothing to fall back to: keep
-    // asking, so the runtime joins as soon as the control host can enrol it.
-    if (!isRetryable(failure) && options.envToken) {
-      logger.warn("conversation_runtime.enrollment_not_offered", {
-        status: failure.status,
-        action: "the bearer from the environment is used",
-      });
-      return fromEnv();
     }
     logger.warn("conversation_runtime.enrollment_failed", {
       error: failure.message,

@@ -289,7 +289,6 @@ describe("a conversation runtime enrolling with its Pod's token", () => {
 
   test("B20 /internal enrols no one without a Pod's token: no bearer, a runtime's and a worker's are none", async () => {
     const h = harness();
-    await h.tokens.adoptEnv([hashToken(ENV_BEARER)], h.now());
     const enrolled = await h.enroll(h.pod("werft-conversation-runtime-0"));
     const before = await h.tokens.list();
     h.lookups.count = 0;
@@ -556,14 +555,6 @@ describe("an enrolled runtime's bearer", () => {
       [again.token_id, null],
       [runtime.token_id, "misuse"],
     ]);
-  });
-
-  test("an env bearer is any process's: another runtime id does not take it back", async () => {
-    const h = harness();
-    await h.tokens.adoptEnv([hashToken(ENV_BEARER)], h.now());
-    expect(await h.nextTurnStatus(ENV_BEARER, crypto.randomUUID())).toBe(200);
-    expect(await h.nextTurnStatus(ENV_BEARER, crypto.randomUUID())).toBe(200);
-    expect(h.logged("conversation_runtime.revoked_misuse")).toEqual([]);
   });
 
   test("B23 leaving gives up its own token alone: another runtime runs on", async () => {

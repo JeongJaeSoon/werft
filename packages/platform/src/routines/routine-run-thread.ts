@@ -58,6 +58,8 @@ export function routineRunThreads(deps: {
     ) {
       return "place_unreachable";
     }
+    // Its work is over for good: the run opens another there.
+    if (session.sourceDeleted) return null;
     const stopped = (await deps.work.stoppedWork(sessionId)) !== null;
     return threadWorkStopped({ stopped, session })
       ? "thread_work_stopped"

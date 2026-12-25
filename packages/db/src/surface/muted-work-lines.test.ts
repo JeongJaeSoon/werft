@@ -391,6 +391,9 @@ test("a muted thread is told a person is needed, not that its work started", asy
   expect(await due()).toEqual(["recovery", "started"]);
   await mute();
   expect(await due()).toEqual(["recovery"]);
+  // Stopped on a deleted message, it was told so and takes no decision.
+  await client.exec("UPDATE sessions SET source_deleted_at = now()");
+  expect(await due()).toEqual([]);
 });
 
 test.each([
