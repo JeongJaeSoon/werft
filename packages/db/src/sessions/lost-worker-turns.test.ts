@@ -9,6 +9,7 @@ import { createSessionUnitOfWorkWithoutSurface as createPostgresSessionUnitOfWor
 import * as schema from "../schema.ts";
 import { queueMessages, receipts, sessions, turns } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { startFreshAvailable } from "../testing/sessions.ts";
 import { fixtureRelease, TEST_MODEL } from "../testing/spec-pins.ts";
 import { contextCoverage, distinctFromEach, ranAfter } from "./context-gap.ts";
 import {
@@ -17,7 +18,7 @@ import {
   WORKER_GONE_END,
   WORKER_OWNERSHIP_LOST_END,
 } from "./execution-gone.ts";
-import { startFreshAvailable, startFreshOffered } from "./recovery-control.ts";
+import { startFreshOffered } from "./recovery-control.ts";
 
 // The ways a turn whose worker went away is ended and read, with more than
 // one reason: nothing here may assume the reason is worker_ownership_lost.

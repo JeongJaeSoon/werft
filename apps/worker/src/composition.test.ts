@@ -2,6 +2,7 @@ import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import {
   type BootstrapClaimRequest,
+  CONVERSATION_TOOL_SERVER,
   runtimeConfigSchema,
 } from "@werft-ai/contracts";
 import { realRuntimeFor } from "@werft-ai/runtime-registry/testing";
@@ -525,6 +526,21 @@ describe("claimFingerprint", () => {
     expect(claude.fingerprint(profile).profileSha256).not.toBe(
       claude.fingerprint(without).profileSha256,
     );
+  });
+
+  test("a session is given no server of the conversation's tools, which alone read and search channels", () => {
+    for (const runtimeConfig of Object.values(shipped)) {
+      const { bundle } = runtimeProfile(
+        config,
+        claude,
+        { principal, runtimeConfig, workspace: { repository: null } },
+        () => null,
+      );
+      expect(bundle).not.toHaveProperty("localToolServers");
+      expect(bundle.mcpServers.map(({ name }) => name)).not.toContain(
+        CONVERSATION_TOOL_SERVER,
+      );
+    }
   });
 
   test("the engine's instructions and the workspace's AGENTS.md come from one list", () => {

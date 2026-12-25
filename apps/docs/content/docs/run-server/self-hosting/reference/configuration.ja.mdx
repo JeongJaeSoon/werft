@@ -77,7 +77,7 @@ docker run --rm -i --network none --entrypoint bun <worker-image> \
 | 移動処理の動作（`SESSION_ARCHIVE_DRY_RUN`） | `true`（件数のみ） | `true`・`false` | `true` は移動せず件数のみ記録 |
 | 保存データの整理: 削除せず数えるだけ（`CHECKPOINT_GC_DRY_RUN`） | `false` | `true`・`false` | `true` は削除せず対象のみ集計（[checkpoint GC](/run-server/self-hosting/backup-and-restore#3-checkpoint-gc)） |
 | 状態の修復: 直さず記録だけする（`RECONCILER_DRY_RUN`） | `false` | `true`・`false` | `true` は DB 更新せずログのみ（[セッション復旧](/run-server/self-hosting/recover#1-멈춘-세션-복구)） |
-| 終了したセッションの Slack スレッドの接続を切る（`SLACK_ROLE_CLOSE_LINKS`） | `true` | `true`・`false` | `true` は閉じたセッションのスレッド紐付けを解除 |
+| 終了したセッションの Slack スレッドの接続を切る（`SLACK_ROLE_CLOSE_LINKS`） | `true` | `true`・`false` | `true` は自然に終わったセッションのスレッドの接続を切る。人が終了したセッションの接続は、この設定に関係なく切れる |
 | 使っていないセッションの削除（`session_cleanup_after_days`） | `0`（オフ） | `0`（オフ）または `30`–`3650` 日 | `7` 日前通知 → 非表示 → `7` 日後 purge（[未使用セッション整理](/run-server/self-hosting/reference/storage#안-쓰는-세션-정리)） |
 | 停止したセッションの作業領域の保持（`EXECUTION_WORKSPACE_STOPPED_TTL_SEC`） | `86400`（`1` 日） | `0`–`315360000` 秒 | 経過後に scheduler が workspace 回収（[ストレージ](/run-server/self-hosting/reference/storage)） |
 | 一時停止したセッションの作業領域の保持（`EXECUTION_WORKSPACE_PAUSED_TTL_SEC`） | `86400`（`1` 日） | `0`–`315360000` 秒 | 復元可能な `paused` セッションの workspace 回収 |

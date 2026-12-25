@@ -13,7 +13,9 @@ Examples reuse the session (`SID`) from [Start a session](/sessions/start). The 
 | Scope | `sessions:control` | `sessions:control` | `sessions:recover` |
 | Running turn | Finishes and commits checkpoint | Killed immediately (`outcome_unknown` possible) | Session already stopped |
 | Queued input | Cancelled on close | Cancelled immediately | Cancelled immediately |
-| Result state | `closed` (permanent) | `stopped` (resumable) | `closed` (permanent) |
+| Result state | `closed` (permanent) | `closed` at once (permanent) | `closed` (permanent) |
+
+All three end the session for good. To come back to it later, use [`pause`](/sessions/lifecycle).
 
 ## close
 
@@ -44,9 +46,15 @@ While draining, `admission_state` is `closing`. Open permission requests or ques
 
 `terminate` kills execution immediately without reverting external effects (`external_effects_reverted: false`).
 
-- An idle session becomes `stopped` and remains resumable.
-- If a turn was running, that turn becomes `outcome_unknown` and the session enters `status: stopped`, `admission_state: recovery_required` (unexpected worker loss without a stop request instead ends the turn as `failed`/`worker_gone` and leaves the session `idle`; worker loss during unresolved `interrupt` or `close` drain sets `status: failed`).
-- Calling `terminate` on a `recovery_required` session permanently closes it (`closed`) like recovery `close`, leaving the turn `outcome_unknown`.
+- The session is `closed` in the same request, whatever its state, and cannot be continued. Use `pause` when you mean to come back to it.
+- With no execution to stop, the receipt is `succeeded` at once. Otherwise it stays `accepted`, and `ending` in the session detail is `true`, until the execution is seen gone. If that is never seen, the receipt becomes `unknown`.
+- The turn it cut off may stay `outcome_unknown`. It is not run again, and no recovery decision waits on it.
+- If files may be unsaved, the workspace is kept for 14 days (`workspace_retained_until`).
+- A session that an earlier release terminated and left `stopped` can still be resumed. Terminating it again closes it.
+
+### What was under way outside
+
+When an execution goes away during `terminate` or `close`, Werft looks for what its turn was writing outside. It checks a push to a branch on GitHub with reads only, and just records the result once it is known. Fetching a repository, a tool call whose result came back, a tool marked read-only and web requests that all went out by [public web reading](/agents/network-access#public-web-read) do not count. Once one web request went out by an allowed address's entry or an API connection they do, because Werft cannot tell whether it only read. Work it could not confirm within 15 minutes, or has no way to check (such as the push of a tag, opening a pull request, or an MCP tool call), appears in `unconfirmed_work` of the session detail and on the closed session's screen. The person who asked for the work is told once by Slack DM, or under **Stopped work** in the inbox if they have not linked Slack. For work no person asked for, or whose requester is no longer a member, the agent's admins are told. If the agent has no admin either, it appears only in the inbox of the workspace's admins, with no DM. An admin who cannot see the session is told only the agent's name, the time and the kind of work. Nothing about it is posted to the thread, and the work is never done again automatically.
 
 ```bash
 created=$(curl -sS "$API/v1/sessions" \
@@ -60,13 +68,14 @@ until [ "$(curl -sS "$API/v1/sessions/$TID/turns/1" -H "Authorization: Bearer $K
   sleep 1
 done
 REV=$(curl -sS "$API/v1/sessions/$TID" -H "Authorization: Bearer $KEY" | jq .revision)
-curl -sS "$API/v1/sessions/$TID/terminate" \
+terminate=$(curl -sS "$API/v1/sessions/$TID/terminate" \
   -H "Authorization: Bearer $KEY" \
   -H 'Content-Type: application/json' \
   -H "Idempotency-Key: $(uuidgen)" \
-  -d "$(jq -nc --argjson r "$REV" '{expected_revision: $r, reason: "runaway turn"}')" \
-  | jq '{receipt_status, external_effects_reverted}'
-until [ "$(curl -sS "$API/v1/sessions/$TID" -H "Authorization: Bearer $KEY" | jq -r .admission_state)" = recovery_required ]; do
+  -d "$(jq -nc --argjson r "$REV" '{expected_revision: $r, reason: "runaway turn"}')")
+echo "$terminate" | jq '{receipt_status, external_effects_reverted}'
+RID=$(echo "$terminate" | jq -r .receipt_id)
+until [ "$(curl -sS "$API/v1/receipts/$RID" -H "Authorization: Bearer $KEY" | jq -r .status)" = succeeded ]; do
   sleep 2
 done
 curl -sS "$API/v1/sessions/$TID/turns/1" -H "Authorization: Bearer $KEY" | jq '{status}'
@@ -82,13 +91,14 @@ Reference: [`POST /v1/sessions/{id}/terminate`](/reference/http-api/session-cont
 | --- | --- |
 | `abandon` | Marks the turn `cancelled` and allows resuming from the last checkpoint |
 | `confirm_completed` | Marks the turn done when the checkpoint covers it (`evidence_ref` required) |
-| `start_fresh` | Drops prior conversation and runs queued input in a new Claude Code session |
+| `start_fresh` | Drops prior conversation and goes on in a new Claude Code session. Queued input runs; the request that stopped does not run again |
 | `retry_restore` | Retries restoring the same checkpoint after fixing the cause |
 | `close` | Closes the session permanently |
 
 ```bash
-REV=$(curl -sS "$API/v1/sessions/$TID" -H "Authorization: Bearer $KEY" | jq .revision)
-decision=$(curl -sS "$API/v1/sessions/$TID/recovery-decisions" \
+STOPPED='<recovery_required session id>'
+REV=$(curl -sS "$API/v1/sessions/$STOPPED" -H "Authorization: Bearer $KEY" | jq .revision)
+decision=$(curl -sS "$API/v1/sessions/$STOPPED/recovery-decisions" \
   -H "Authorization: Bearer $KEY" \
   -H 'Content-Type: application/json' \
   -H "Idempotency-Key: $(uuidgen)" \

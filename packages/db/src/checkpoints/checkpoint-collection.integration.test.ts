@@ -197,6 +197,11 @@ integration("checkpoint collection store on PostgreSQL", () => {
     };
     const settled = await closedAgo("2 days");
     const recent = await closedAgo("1 hour");
+    // Terminated, its worker never seen gone.
+    const bound = await closedAgo("2 days");
+    await db.execute(
+      sql`UPDATE sessions SET execution_id = ${`exec-${bound}`}, pod_id = ${`exec-${bound}`} WHERE id = ${bound}`,
+    );
     const active = await session({ checkpointRevision: 2 });
     await db.execute(
       sql`UPDATE sessions SET updated_at = now() - interval '2 days' WHERE id = ${active}`,
@@ -223,9 +228,12 @@ integration("checkpoint collection store on PostgreSQL", () => {
     expect(await store.settleCollection(recent)).toBe(false);
     expect(await store.settleCollection(active)).toBe(false);
     expect(await store.settleCollection(pushed)).toBe(false);
+    expect(await store.settleCollection(bound)).toBe(false);
 
     const listed = await store.listSessionIds({ after: null, limit: 10_000 });
     expect(listed).not.toContain(settled);
-    expect(listed).toEqual(expect.arrayContaining([recent, active, pushed]));
+    expect(listed).toEqual(
+      expect.arrayContaining([recent, active, pushed, bound]),
+    );
   });
 });

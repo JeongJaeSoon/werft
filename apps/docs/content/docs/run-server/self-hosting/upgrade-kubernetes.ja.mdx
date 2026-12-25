@@ -231,7 +231,7 @@ scheduler は、worker が終了して 24 時間を過ぎた開いているセ�
 - **待っていた push リクエストと PR の予約は、push されずに終わります。** 上げる前に、待っている push リクエストを終わらせておけば、push し直す必要はありません。すでに GitHub へ送られていたものは、GitHub を読んで届いたかを確かめます。
 - 上の[手順](#단계)どおり、egress proxy を先に、api をその次に上げます。api が新しい版になるまで、`git push` は前の版と同じように動きます。すべての `api` Pod が替わってから、開いているコンソールを再読み込みします。前の `api` Pod と新しい Pod が同時に動いていても、同じ push リクエストが二度 push されることはありません。
 - **`api` Pod に `emptyDir` ボリューム `push-scratch` が加わります。** 受け取った push をここに置き、Pod 一つが `8`GiB まで使います（ボリュームの `sizeLimit` は `16Gi`）。`api` Pod が動くノードのディスクにそれだけの空きがあるか確認してください。
-- この変更の migration は `0728_session_pushes` で、足すか条件を広げるだけです。
+- この変更の migration は `0735_session_pushes` で、足すか条件を広げるだけです。
 - `v0.6.19` に戻すことができます。戻したときに変わる点は[単一サーバーアップグレード](/run-server/self-hosting/upgrade-compose#올리는-순서와-되돌리기)と同じです。
 
 ### セッション内の `git push` が使えるようになるリリース [#세션-안의-git-push가-열리는-릴리스]
@@ -413,6 +413,8 @@ kubectl -n werft exec deploy/werft-api -- bun run apps/control-host/src/cli/cut-
 helm -n werft history werft
 helm -n werft rollback werft <revision> --wait --timeout 10m
 ```
+
+`<revision>` には、`helm history` で `APP VERSION` が戻す先の版（例: `v0.6.18`）で、`STATUS` が `superseded` の revision のうち最後のものを入れます。すぐ前の revision は選びません。上の手順どおりにアップグレードすると、egress proxy、制御系、worker を順に入れ替え、新しい版の revision が 3 つできます。すぐ前のものは制御系がすでに新しい版なので、そこへ戻しても元に戻りません。手順 `3` の `upgrade-check.ts` も、この revision の値で実行します。
 
 ロールバックでは migrate hook が走らず DB は新 schema のまま残ります。[実行前ゲート](/run-server/self-hosting/upgrade-compose#실행-전-게이트)のロールバック下限と手順 `3` の手動 `upgrade-check.ts` 結果を確認した後にのみ戻してください。エージェントがほかのチャンネルを一度でも読んだ後(会話でも見回りでも)は、`v0.6.18` より前の版に戻さないでください。ロールフォワードを優先します。
 

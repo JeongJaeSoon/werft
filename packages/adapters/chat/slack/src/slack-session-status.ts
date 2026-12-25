@@ -1,4 +1,5 @@
 import {
+  type SessionStatus,
   SLACK_INTERACTION_ACTIONS,
   SLACK_NOTICE_MESSAGES,
   type SlackNoticeMessage,
@@ -37,12 +38,8 @@ export type SlackSessionLifecycle =
 /** One session's state, as `slackSessionStatus` reads it. */
 export type SlackSessionStatusMaterial = {
   lifecycle: SlackSessionLifecycle;
-  /** A pending request the answer path would accept. */
-  answerableRequest: boolean;
-  /** A turn running or waiting on input. */
-  runningTurn: boolean;
-  /** A queued turn, platform continuation and follow-up turns included. */
-  queuedTurn: boolean;
+  /** As the API and the console read it. */
+  status: SessionStatus;
 };
 
 /**
@@ -55,10 +52,11 @@ export function slackSessionStatus(
 ): SlackThreadStatus {
   if (material.lifecycle === "closed") return "closed";
   if (material.lifecycle === "recovery") return "active";
-  if (material.answerableRequest) return "suspended";
+  if (material.status === "needs_input") return "suspended";
   if (material.lifecycle === "paused") return "active";
-  if (material.runningTurn || material.queuedTurn) return "processing";
-  return "active";
+  return material.status === "running" || material.status === "queued"
+    ? "processing"
+    : "active";
 }
 
 /** What a progress message says, from the state `progressDue` reads. */
@@ -246,9 +244,7 @@ export function slackStatusMaterial(
               facts.admissionState === "stopped"
             ? "paused"
             : "open",
-    answerableRequest: facts.answerableRequest,
-    runningTurn: facts.runningTurn,
-    queuedTurn: facts.queuedTurn,
+    status: facts.status,
   };
 }
 

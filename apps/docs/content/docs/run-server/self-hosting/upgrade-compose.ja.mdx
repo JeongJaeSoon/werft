@@ -169,7 +169,7 @@ SDK が上がるとイメージ搭載のランタイムバージョンが変わ�
 
 上の[順序](#2-control-host--egress-proxy--worker-순서)どおり、api を egress proxy と worker より先に上げます。api が新しい版になるまで、egress proxy と worker は前の版と同じように動きます。すべての api が新しい版に替わってから、開いているコンソールを再読み込みします。再読み込みしていない画面では、セッションの push 一覧を読めません。前の api と新しい api が同時に動いていても、同じ push リクエストが二度 push されることはありません。
 
-この変更の migration は `0728_session_pushes` です。push の記録の表を作り、`agent_pushed_branches` と `agent_waits` に列を一つずつ足し、`agent_waits` の条件を広げます。削除するものはありません。前の版の push リクエストの表も残します。
+この変更の migration は `0735_session_pushes` です。push の記録の表を作り、`agent_pushed_branches` と `agent_waits` に列を一つずつ足し、`agent_waits` の条件を広げます。削除するものはありません。前の版の push リクエストの表も残します。
 
 `v0.6.19` に戻すことができ、戻すときに消すものはありません。戻すと、次の点が変わります。
 

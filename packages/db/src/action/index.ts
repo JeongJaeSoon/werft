@@ -1,4 +1,9 @@
 export { endedByUpdateLine } from "./ended-by-update.ts";
+export {
+  type EndedPush,
+  endedPushesOf,
+  openPushIdsOf,
+} from "./ended-pushes.ts";
 export { insertPullRequestOutcome } from "./pull-requests.ts";
 export { followUpFact } from "./push-follow-ups.ts";
 export {

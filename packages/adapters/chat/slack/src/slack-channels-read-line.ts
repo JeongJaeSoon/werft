@@ -70,16 +70,26 @@ export function slackLookedAtLine(
   );
 }
 
+/** The day, in Slack in its reader's own time zone and language. */
+function dayOf(at: string, locale: UserLocale): string {
+  const day = new Intl.DateTimeFormat(locale, {
+    month: "short",
+    day: "numeric",
+    timeZone: "UTC",
+  }).format(new Date(at));
+  return ` (<!date^${Math.floor(Date.parse(at) / 1_000)}^{date_short}|${day}>)`;
+}
+
 /**
  * The line under an answer made from other channels, as Slack's mrkdwn, each
- * channel its link. Made of the server's own record: what the answer says of
- * where it read is only its text.
+ * channel its link, with the day a search found posts in them. Made of the
+ * server's own record: what the answer says of where it read is only its text.
  */
 export function slackChannelsReadLine(
-  { history, search }: AnswerChannelsRead,
-  locale: UserLocale | undefined,
+  { history, search, found_at }: AnswerChannelsRead,
+  locale: UserLocale = DEFAULT_USER_LOCALE,
 ): string {
-  const words = WORDS[locale ?? DEFAULT_USER_LOCALE];
+  const words = WORDS[locale];
   const parts: [string, string[]][] = [
     [
       words.read,
@@ -87,8 +97,9 @@ export function slackChannelsReadLine(
     ],
     [words.found, search.map(({ id }) => `<#${id}>`)],
   ];
-  return parts
+  const line = parts
     .filter(([, shown]) => shown.length > 0)
     .map(([label, shown]) => listed(label, shown, words))
     .join(" · ");
+  return found_at === undefined ? line : line + dayOf(found_at, locale);
 }

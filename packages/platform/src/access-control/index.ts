@@ -11,6 +11,7 @@ export {
   consoleSessionRequired,
   consoleUserOf,
 } from "./console-session.ts";
+export { watchReaderOf } from "./conversation-follow-ups.ts";
 export { sentIfMatchOf } from "./if-match.ts";
 export type { RoleAction } from "./permission-policy.ts";
 export {
@@ -52,3 +53,4 @@ export {
   TEAM_NOT_FOUND,
   WORKSPACE_RECLAIMING,
 } from "./service-errors.ts";
+export { watchViewerOf } from "./watches.ts";

@@ -40,6 +40,7 @@ const UNCHECKED_HANDLERS: readonly string[] = [
   "getApiRoot",
   "getOpenApiDocument",
   "logout",
+  "markSessionEndingSeen",
   "markWaitSeen",
   "putAgentPullRequestSettings",
   "putGitHubPullRequestSettings",

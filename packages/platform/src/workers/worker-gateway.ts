@@ -113,6 +113,7 @@ import {
 import type { CheckpointPointer } from "../checkpoints/ports/checkpoint-store.ts";
 import type { CheckpointVerifier } from "../checkpoints/ports/checkpoint-verifier.ts";
 import {
+  absentMcpServers,
   attachedMcpServers,
   attachedSkills,
   BundleIntegrityError,
@@ -1824,10 +1825,7 @@ export function createWorkerGateway(
                   withMcp(run.runtime_config, mcp, mcpToken),
                   extensions,
                 ),
-                // Only for a worker that announced `workspace_mcp_ordered`.
-                ...(binding.workspaceMcpLeftOut === undefined
-                  ? {}
-                  : { workspace_mcp_left_out: binding.workspaceMcpLeftOut }),
+                ...absentMcpServers(binding, request.capabilities),
                 // Only for a worker that announced `response_language`: an
                 // older one refuses the field, so it runs without the language
                 // rather than not at all. Outside every fingerprint.

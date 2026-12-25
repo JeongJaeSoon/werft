@@ -67,6 +67,7 @@ async function drain(
     afterTurnReplies: none,
     unpromptedRequests: none,
     expireSending: none,
+    closeFinishedLinks: async () => 0,
     closeUnaddressed: none,
     closeOverdueHeld: async () => 0,
     untoldUncertain: none,

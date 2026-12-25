@@ -486,6 +486,8 @@ export function createPostgresCheckpointStore(
             eq(sessions.id, sessionId),
             isNull(sessions.checkpointCollectionSettledAt),
             eq(sessions.admissionState, "closed"),
+            // A terminated session is closed while its worker is still going.
+            isNull(sessions.executionId),
             lt(sessions.updatedAt, sql`now() - interval '1 day'`),
             sql`NOT EXISTS (SELECT 1 FROM ${pushRequests} WHERE ${pushRequests.sessionId} = ${sessions.id} AND ${inArray(pushRequests.state, [...OPEN_PUSH_REQUEST_STATES])})`,
             // A deferred or pinned intent still becomes a request that

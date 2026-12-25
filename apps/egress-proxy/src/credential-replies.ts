@@ -1,9 +1,13 @@
 import { unanswered } from "@werft-ai/system/upstream-http";
+import type { PackagesOff } from "./authorizer-refusals.ts";
+import type { Authorized } from "./credential.ts";
 import { s3Error } from "./credential-bodies.ts";
 import {
   BUDGET_EXCEEDED,
   BUDGET_EXCEEDED_ERROR_CODE,
   BUILTIN_RETRY_AFTER_SECONDS,
+  PACKAGES_OFF,
+  PACKAGES_OFF_REASONS,
   TURN_STOPPED,
   UNDECIDED_RETRY_AFTER_SECONDS,
   UPSTREAM_UNREACHED_HEADER,
@@ -11,6 +15,7 @@ import {
 import type { CredentialRoute } from "./credential-route.ts";
 import type { ProxyLogger } from "./logger.ts";
 import { messageOf } from "./message-of.ts";
+import { packageRefusal } from "./package-age.ts";
 import { undecidedMessage } from "./provider-line-hold.ts";
 import type { EgressPurpose } from "./purposes.ts";
 import { BodyTooLargeError } from "./request-bodies.ts";
@@ -159,6 +164,40 @@ export function createCredentialReplies({ logger }: { logger: ProxyLogger }) {
     return messagesRefusal(message, TURN_STOPPED);
   }
 
+  function packagesOffReply(off: PackagesOff, registry?: string): Response {
+    // A log line, not a receipt: clients retry a refusal (Bundler four
+    // times), and the authorizer's log holds the decision.
+    logger.info("Credential route packages off", {
+      registry: registry ?? null,
+      agent_id: off.agentId,
+      cause: off.cause,
+    });
+    const reason = `${PACKAGES_OFF}: ${PACKAGES_OFF_REASONS.get(off.cause ?? "switched_off")}`;
+    const refused = packageRefusal(
+      reason,
+      registry,
+      // Bundler reads a 401 or 403 from any of its fetches as a bad token; a
+      // 409 it reports as a failed fetch.
+      registry === "rubygems" ? 409 : 403,
+    );
+    // Bun prints no refusal's body, and its headers under --verbose.
+    refused.headers.set("x-werft-refusal", reason);
+    return refused;
+  }
+
+  /** The log line of an exchange cut because `again`, its regrant, said so. */
+  function logCut(again: Authorized, fields: Record<string, unknown>): void {
+    const answered = again.kind === "granted" ? 200 : 503;
+    const status = again.kind === "refused" ? again.status : answered;
+    const said = { ...fields, status };
+    // A person's stop is recorded, not raised as a fault.
+    if (again.kind === "refused" && again.turnStopped === true) {
+      logger.info("Credential exchange cut: its turn was stopped", said);
+    } else {
+      logger.warn("Credential exchange cut: its grant ended", said);
+    }
+  }
+
   return {
     reply,
     retryLater,
@@ -171,6 +210,8 @@ export function createCredentialReplies({ logger }: { logger: ProxyLogger }) {
     builtinUnavailable,
     budgetExceededReply,
     turnStoppedReply,
+    packagesOffReply,
+    logCut,
   };
 }
 

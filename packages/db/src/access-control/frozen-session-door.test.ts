@@ -461,7 +461,7 @@ describe("from a private channel to the last pull request", () => {
     expect(await openNumbers(withPulls)).toEqual([11, 12]);
     // No other act, the end again included.
     expect(await terminate(withPulls)).toMatchObject({
-      code: "SESSION_STOPPED",
+      code: "SESSION_CLOSED",
     });
     for (const action of ["session.control", "session.recover"] as const) {
       expect(await reasonOf(withPulls, action)).toBe("not_found");
@@ -493,33 +493,22 @@ describe("from a private channel to the last pull request", () => {
     expect(await listedRow(frozen)).toBeUndefined();
   });
 
-  test("one closed before its person left is not added", async () => {
-    const by = await newMember();
-    const closed = await session({ by });
-    await openPullRequest(closed, 15);
-    expect(await closeByOwner(closed, by)).toEqual(ENDED_NOW);
-    const before = (await frozenList()).total;
-    await disable(by);
-    expect((await frozenList()).total).toBe(before);
-    expect(await listedRow(closed)).toBeUndefined();
-  });
-
-  test("one its person had stopped shows only for a pull request", async () => {
-    const by = await newMember();
-    const withPull = await session({ by });
-    await openPullRequest(withPull, 14);
-    const bare = await session({ by });
-    expect(await terminate(withPull, by)).toEqual(ENDED_NOW);
-    expect(await terminate(bare, by)).toEqual(ENDED_NOW);
-    const before = (await frozenList()).total;
-    await disable(by);
-    expect((await frozenList()).total).toBe(before);
-    expect(await openNumbers(withPull)).toEqual([14]);
-    expect(await listedRow(bare)).toBeUndefined();
-    expect(await terminate(withPull)).toMatchObject({
-      code: "SESSION_STOPPED",
-    });
-  });
+  test.each([
+    ["closed", closeByOwner],
+    ["terminated", terminate],
+  ] as const)(
+    "one %s before its person left is not added",
+    async (_how, end) => {
+      const by = await newMember();
+      const ended = await session({ by });
+      await openPullRequest(ended, 15);
+      expect(await end(ended, by)).toEqual(ENDED_NOW);
+      const before = (await frozenList()).total;
+      await disable(by);
+      expect((await frozenList()).total).toBe(before);
+      expect(await listedRow(ended)).toBeUndefined();
+    },
+  );
 });
 
 describe("frozen sessions and the admin's acts", () => {

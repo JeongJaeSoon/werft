@@ -18,6 +18,7 @@ import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import {
   agentAdmins,
+  agents,
   linkedAccounts,
   memberships,
   receipts,
@@ -33,6 +34,7 @@ import {
   holdFixtureTeam,
   joinFixtureTeam,
 } from "../testing/fixture-team.ts";
+import { createPostgresSlackInstallStore } from "./slack-install-states.ts";
 import {
   registerSlackInstallation,
   verifySlackInstallation,
@@ -412,6 +414,96 @@ describe("the agent's account in every public channel", () => {
     expect(await pauses.agentAccountOf(channel)).toEqual({
       on: true,
       guestPausedAt: null,
+    });
+  });
+
+  describe("once the Slack app is removed and installed again", () => {
+    const reinstall = async ({
+      workspaceId,
+      agentId,
+      owner,
+      key,
+    }: Awaited<ReturnType<typeof world>>) => {
+      await createPostgresSlackInstallStore(db).revokeInstallation(key, null);
+      await registerSlackInstallation(db, { ...key, workspaceId });
+      await verifySlackInstallation(db, { ...key, botUserId: "B0BOT" });
+      const linked = await createPostgresAgentIdentityStore(db).link({
+        principal: owner,
+        workspaceId,
+        agentId,
+        key,
+        credentialRef: `slack-bot-${randomUUID().slice(0, 8)}`,
+      });
+      if (linked.outcome !== "linked") throw new Error(linked.outcome);
+      return linked;
+    };
+    const setting = async (agentId: string) =>
+      (
+        await db
+          .select({ on: agents.agentAccountPublicChannels })
+          .from(agents)
+          .where(eq(agents.id, agentId))
+      )[0]?.on;
+
+    test("it and every channel's switch start off, whatever each was, until an admin turns them on", async () => {
+      const at = await world();
+      const { agentId, admin } = at;
+      await everyPublicChannel(admin, agentId, true);
+      await set(admin, agentId, "C0ON", true);
+      await set(admin, agentId, "C0OFF", false);
+      await set(admin, agentId, "C0GUEST");
+      const pauses = createPostgresSurfaceGuestPauseStore(db);
+      const paused = {
+        installationId: at.installationId,
+        channelId: "C0GUEST",
+      };
+      expect(await pauses.pause(paused)).toBe("paused");
+      await pauses.guestsLeft(paused);
+
+      const { identity, receiptId } = await reinstall(at);
+      expect(await setting(agentId)).toBe(false);
+      const [receipt] = await db
+        .select({ result: receipts.result })
+        .from(receipts)
+        .where(eq(receipts.id, receiptId));
+      expect(receipt?.result).toMatchObject({
+        agent_account_public_channels: false,
+      });
+      const channels = ["C0ON", "C0OFF", "C0GUEST", "C0NEW"];
+      for (const channelId of channels) {
+        await store().ensureInvitedChannel(
+          identity.installationId,
+          channelId,
+          "public_channel",
+        );
+        expect(await reads(identity.installationId, channelId)).toBe(false);
+      }
+
+      await everyPublicChannel(admin, agentId, true);
+      for (const channelId of channels) {
+        expect(await reads(identity.installationId, channelId)).toBe(true);
+      }
+    });
+
+    test("an agent linked for the first time keeps what an admin set before", async () => {
+      const at = await world();
+      const other = randomUUID();
+      await fixtureAgent(db, {
+        id: other,
+        workspaceId: at.workspaceId,
+        managingTeamId: await fixtureTeam(db, at.workspaceId),
+        slug: `a-${other.slice(0, 8)}`,
+        name: "bot",
+      });
+      await everyPublicChannel(at.owner, other, true);
+      await everyPublicChannel(at.admin, at.agentId, true);
+      await reinstall({
+        ...at,
+        agentId: other,
+        key: { ...at.key, appId: `A${randomUUID().slice(0, 8).toUpperCase()}` },
+      });
+      expect(await setting(other)).toBe(true);
+      expect(await setting(at.agentId)).toBe(true);
     });
   });
 

@@ -619,6 +619,7 @@ describe("Slack prompt cards", () => {
       "approved",
       "rejected",
       "expired",
+      "waitEnded",
       "closed",
       "stopped",
       "workspaceStopped",
@@ -905,6 +906,7 @@ describe("slackSettledCard", () => {
   test("an expired or closed request, or one the agent's or the workspace's emergency stop cancelled, names nobody and says why", () => {
     for (const [closedReason, line] of [
       ["expired", ":hourglass: *만료됨*"],
+      ["wait_ended", ":hourglass: *함께 기다리던 요청이 만료되어 취소됨*"],
       ["stale", ":white_circle: *더 이상 답할 수 없어요*"],
       ["session_closed", ":white_circle: *더 이상 답할 수 없어요*"],
       [

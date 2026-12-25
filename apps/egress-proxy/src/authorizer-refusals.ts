@@ -1,9 +1,18 @@
 import {
   BUDGET_EXCEEDED,
   CREDENTIAL_REFUSAL_REASONS,
+  PACKAGES_OFF,
   PACKAGES_OFF_REASONS,
+  TURN_STOPPED,
 } from "./credential-constants.ts";
-import { hasReasonCode, RECEIPT_ID, receiptOf } from "./provider-line-hold.ts";
+import { MCP_SESSION_MOVED } from "./mcp-session-account.ts";
+import {
+  hasReasonCode,
+  PROVIDER_REQUEST_TOO_LARGE,
+  RECEIPT_ID,
+  receiptOf,
+  type Unreachable,
+} from "./provider-line-hold.ts";
 
 /** What a worker is told of a refused credential: its receipt, and why when there are words for it. */
 export function credentialRefused(body: unknown): string {
@@ -35,6 +44,36 @@ export function packagesOffOf(body: unknown): PackagesOff {
         ? cause
         : null,
   };
+}
+
+export type Refused = {
+  kind: "refused";
+  status: number;
+  budgetExceeded?: true;
+  // A person stopped the turn the call is for: an answer, not a fault.
+  turnStopped?: true;
+  // The MCP session was begun on another account than the call's now.
+  sessionMoved?: true;
+  // The session's agent has the public package registries off.
+  packagesOff?: PackagesOff;
+  said?: string;
+  // Larger than all its provider gives in a minute: no wait lets it go.
+  tooLarge?: true;
+  unreachable?: Unreachable;
+  unanswerable?: string;
+};
+
+/** What a 403 of the authorizer's says by its reason_code, else its words. */
+export function refusedFor(
+  status: number,
+  body: unknown,
+): Omit<Refused, "kind" | "status"> {
+  const says = (code: string) => status === 403 && hasReasonCode(body, code);
+  if (says(TURN_STOPPED)) return { turnStopped: true };
+  if (says(MCP_SESSION_MOVED)) return { sessionMoved: true };
+  if (says(PROVIDER_REQUEST_TOO_LARGE)) return { tooLarge: true };
+  if (says(PACKAGES_OFF)) return { packagesOff: packagesOffOf(body) };
+  return { said: credentialRefused(body) };
 }
 
 // The authorizer's reason_code for a budget refusal, by its refuser.

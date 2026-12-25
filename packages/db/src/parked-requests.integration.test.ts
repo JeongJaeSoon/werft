@@ -568,8 +568,8 @@ integration("parked pending requests on PostgreSQL", () => {
     await finalizeParked(worker, "interrupted");
 
     expect((await request(requestId)).parkedAt).toBeNull();
-    expect((await sessionRow(sessionId)).status).toBe("stopped");
-    expect((await reads(owner, sessionId)).status).toBe("stopped");
+    expect((await sessionRow(sessionId)).status).toBe("idle");
+    expect((await reads(owner, sessionId)).status).toBe("idle");
   });
 
   test("pendingControl stamps delivered_at once, when it first hands an answer over", async () => {
@@ -671,7 +671,7 @@ integration("parked pending requests on PostgreSQL", () => {
     });
     expect((await receipt(accepted.receipt_id))?.status).toBe("failed");
     expect(await sessionRow(terminated.sessionId)).toMatchObject({
-      admissionState: "stopped",
+      admissionState: "closed",
       pauseReason: null,
     });
   });

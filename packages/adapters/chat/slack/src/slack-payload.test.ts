@@ -972,6 +972,7 @@ describe("Slack payload fixtures: what the drain sends", () => {
       },
       readerLocale: async () => null,
       advanceAnswered: async () => 0,
+      closeFinishedLinks: async () => 0,
       unpostedInstructions: async () => [],
       unmirroredInputs: async () => [],
       unansweredTurns: async () => [],
@@ -1317,26 +1318,24 @@ describe("Slack payload fixtures: thread status", () => {
       over: Partial<SlackSessionStatusMaterial>,
     ): SlackSessionStatusMaterial => ({
       lifecycle: "open",
-      answerableRequest: false,
-      runningTurn: false,
-      queuedTurn: false,
+      status: "idle",
       ...over,
     });
     expectFixture("thread-status", {
       idle: slackSessionStatus(material({})),
-      running: slackSessionStatus(material({ runningTurn: true })),
-      queued: slackSessionStatus(material({ queuedTurn: true })),
+      running: slackSessionStatus(material({ status: "running" })),
+      queued: slackSessionStatus(material({ status: "queued" })),
       "waiting-on-request": slackSessionStatus(
-        material({ answerableRequest: true }),
+        material({ status: "needs_input" }),
       ),
       recovery: slackSessionStatus(
-        material({ lifecycle: "recovery", answerableRequest: true }),
+        material({ lifecycle: "recovery", status: "needs_input" }),
       ),
       paused: slackSessionStatus(
-        material({ lifecycle: "paused", runningTurn: true }),
+        material({ lifecycle: "paused", status: "running" }),
       ),
       closed: slackSessionStatus(
-        material({ lifecycle: "closed", answerableRequest: true }),
+        material({ lifecycle: "closed", status: "needs_input" }),
       ),
     });
   });
@@ -1511,17 +1510,15 @@ describe("Slack payload fixtures: card edits and status writes", () => {
       over: Partial<SurfaceThreadStatusFacts>,
     ): SurfaceThreadStatusFacts => ({
       admissionState: "active",
+      status: "idle",
       executionRevoked: false,
       unknownTurn: false,
-      answerableRequest: false,
-      runningTurn: false,
-      queuedTurn: false,
       ...over,
     });
     expectFixture("status-writes", {
-      running: await statusWritten(facts({ runningTurn: true })),
+      running: await statusWritten(facts({ status: "running" })),
       "waiting-on-request": await statusWritten(
-        facts({ answerableRequest: true }),
+        facts({ status: "needs_input" }),
       ),
       closed: await statusWritten(facts({ admissionState: "closed" })),
       "unchanged-is-skipped": await statusWritten(facts({}), "active"),

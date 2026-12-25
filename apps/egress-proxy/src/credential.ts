@@ -12,9 +12,9 @@ import {
   budgetRefusalLog,
   credentialRefused,
   isBudgetRefusal,
-  type PackagesOff,
-  packagesOffOf,
+  type Refused,
   refusalKindOf,
+  refusedFor,
 } from "./authorizer-refusals.ts";
 import {
   arrivingBody,
@@ -44,9 +44,6 @@ import {
   EGRESS_EXCHANGES_AT_ONCE,
   LEDGER_TIMEOUT_MS,
   MAX_ERROR_BODY_BYTES,
-  PACKAGES_OFF,
-  PACKAGES_OFF_REASONS,
-  TURN_STOPPED,
   UNAUTHORIZED_IDLE_SECONDS,
 } from "./credential-constants.ts";
 import {
@@ -103,6 +100,17 @@ import { createExchangeLine } from "./exchange-line.ts";
 import { waitTurn } from "./exchange-wait.ts";
 import { hostKey } from "./host-key.ts";
 import { createProxyLogger, type ProxyLogger } from "./logger.ts";
+import {
+  bindSession,
+  sessionAccountHeaders,
+  sessionNotFound,
+  unbindSession,
+} from "./mcp-session-account.ts";
+import {
+  inNewSession,
+  sessionMovedUnder,
+  toldSession,
+} from "./mcp-session-renewal.ts";
 import { messageOf } from "./message-of.ts";
 import { type ModelCall, modelCallRecord } from "./model-call-report.ts";
 import { connectionsFor, openFileLimitAtStart } from "./open-files.ts";
@@ -114,7 +122,6 @@ import {
   askWholeDocument,
   cutoffOf,
   isBunClient,
-  packageRefusal,
   packumentPathOf,
   ReleaseTimes,
   releaseTimesOf,
@@ -140,7 +147,6 @@ import {
   DEFAULT_UNDECIDED_BACKOFF_MS,
   decidedWithin,
   grantBody,
-  hasReasonCode,
   heldGradeOf,
   holdClock,
   isUndecided,
@@ -150,7 +156,6 @@ import {
   lineHeaders,
   lineWait,
   lineWaited,
-  PROVIDER_REQUEST_TOO_LARGE,
   providerBusy,
   refusalBody,
   refusalOf,
@@ -375,20 +380,6 @@ export type CredentialProxyServer = {
   stop(): void;
 };
 
-type Refused = {
-  kind: "refused";
-  status: number;
-  budgetExceeded?: true;
-  // A person stopped the turn the call is for: an answer, not a fault.
-  turnStopped?: true;
-  // The session's agent has the public package registries off.
-  packagesOff?: PackagesOff;
-  said?: string;
-  // Larger than all its provider gives in a minute: no wait lets it go.
-  tooLarge?: true;
-  unreachable?: { reasonCode: string; retryAfterSeconds?: number };
-  unanswerable?: string;
-};
 export type Authorized =
   | { kind: "granted"; grant: EgressGrant }
   | Refused
@@ -488,6 +479,8 @@ export function startCredentialProxy(
     builtinUnavailable,
     budgetExceededReply,
     turnStoppedReply,
+    packagesOffReply,
+    logCut,
   } = createCredentialReplies({ logger });
 
   async function authorize(
@@ -499,8 +492,11 @@ export function startCredentialProxy(
     exchangeId: string,
     /** What is left of a hold; the ask is cut there if that comes first. */
     withinMs = Number.POSITIVE_INFINITY,
-    /** A Messages call's headers for the line (provider-line-hold.ts). */
-    line: Record<string, string> = {},
+    /**
+     * A Messages call's headers for the line (provider-line-hold.ts), or an
+     * MCP call's session's account (mcp-session-account.ts).
+     */
+    more: Record<string, string> = {},
   ): Promise<Authorized> {
     const timeoutMs = askMs;
     let response: Response;
@@ -515,8 +511,9 @@ export function startCredentialProxy(
           // would hold a registered upstream to the operator's list.
           "x-werft-egress-features": EGRESS_FEATURES,
           ...(purpose === "provider"
-            ? { "x-werft-exchange-id": exchangeId, ...line }
+            ? { "x-werft-exchange-id": exchangeId }
             : {}),
+          ...more,
         },
         body: JSON.stringify({ token, purpose, ...question }),
         redirect: "manual",
@@ -563,19 +560,7 @@ export function startCredentialProxy(
         return { kind: "refused", status, budgetExceeded: true };
       }
       if (outage) return { kind: "refused", status, unreachable: outage };
-      if (status === 403 && hasReasonCode(refusal, TURN_STOPPED)) {
-        return { kind: "refused", status, turnStopped: true };
-      }
-      if (
-        status === 403 &&
-        hasReasonCode(refusal, PROVIDER_REQUEST_TOO_LARGE)
-      ) {
-        return { kind: "refused", status, tooLarge: true };
-      }
-      if (status === 403 && hasReasonCode(refusal, PACKAGES_OFF)) {
-        return { kind: "refused", status, packagesOff: packagesOffOf(refusal) };
-      }
-      return { kind: "refused", status, said: credentialRefused(refusal) };
+      return { kind: "refused", status, ...refusedFor(status, refusal) };
     }
     const grant = parseGrant(granted, authorizeUrl);
     if (grant === null) {
@@ -884,6 +869,7 @@ export function startCredentialProxy(
       const refused = await ledger?.open(sent, signal);
       if (refused) return refused;
       const headers = upstreamRequestHeaders(request.headers, grant);
+      if (grant.account !== undefined) unbindSession(headers);
       if (aged !== null && aged.kind !== "download" && days !== undefined) {
         askWholeDocument(aged.registry, headers);
       }
@@ -1113,6 +1099,7 @@ export function startCredentialProxy(
       if (response.status === 401 && !grant.builtin)
         return serverUnauthorized(response, reply);
       headers.delete("www-authenticate");
+      if (grant.account !== undefined) bindSession(headers, grant.account);
     }
     if (!response.ok) {
       const relayed = await withheldIfLeaking(
@@ -1510,6 +1497,11 @@ export function startCredentialProxy(
       // an address does not let it back in.
       const deniedSince = new Set<string>();
       let unsure = false;
+      // The request as it goes upstream: in the MCP session begun for it, once
+      // its own was another account's.
+      let going = request;
+      let session =
+        route.purpose === "mcp" ? sessionAccountHeaders(request.headers) : {};
       const watchGrant = (grant: EgressGrant) => {
         regrant = setTimeout(async () => {
           // From its start: a call that would connect while it is under way
@@ -1522,6 +1514,8 @@ export function startCredentialProxy(
               ? { ...question, regrant: true }
               : question,
             exchangeId,
+            undefined,
+            session,
           );
           if (ended) return;
           unsure = again.kind !== "granted";
@@ -1535,27 +1529,8 @@ export function startCredentialProxy(
           const refused = again.kind === "refused" && again.status !== 503;
           const stale = performance.now() - grantedAt >= regrantGraceMs;
           if (refused || stale) {
-            const fields = {
-              purpose: route.purpose,
-              ...grant.logFields,
-              status:
-                again.kind === "refused"
-                  ? again.status
-                  : again.kind === "undecided"
-                    ? 503
-                    : 200,
-              stale,
-              client,
-            };
-            // A person's stop is recorded, not raised as a fault.
-            if (again.kind === "refused" && again.turnStopped === true) {
-              logger.info(
-                "Credential exchange cut: its turn was stopped",
-                fields,
-              );
-            } else {
-              logger.warn("Credential exchange cut: its grant ended", fields);
-            }
+            const { purpose } = route;
+            logCut(again, { purpose, ...grant.logFields, stale, client });
             revocation.abort(new Error("egress grant ended"));
             return;
           }
@@ -1597,9 +1572,16 @@ export function startCredentialProxy(
           }
           whole = Promise.resolve(batch);
         }
-        let line = lineHeaders(route);
+        let line = { ...lineHeaders(route), ...session };
         const ask = (withinMs?: number) =>
           authorize(token, route.purpose, question, exchangeId, withinMs, line);
+        const mcpRefusal = (rpc: McpCall) => (status: 401 | 403) =>
+          options.reportMcpServerRefusal?.({
+            token,
+            server: route.server ?? "",
+            ...rpc,
+            status,
+          });
         const askedAt = performance.now();
         const clock = holdClock(ends, (ms) => untilEnded(Bun.sleep(ms), ends));
         // Held for its turn, the idle clock off (the exchange's deadline
@@ -1638,32 +1620,50 @@ export function startCredentialProxy(
             return budgetExceededReply();
           }
           if (answer.turnStopped) return turnStoppedReply(route.purpose);
+          if (answer.sessionMoved) return sessionNotFound();
           if (answer.tooLarge) return requestTooLargeReply();
           if (answer.packagesOff !== undefined) {
-            const { agentId, cause } = answer.packagesOff;
-            // A log line, not a receipt: clients retry a refusal (Bundler
-            // four times), and the authorizer's log holds the decision.
-            logger.info("Credential route packages off", {
-              registry: route.registry ?? null,
-              agent_id: agentId,
-              cause,
-            });
-            const reason = `${PACKAGES_OFF}: ${PACKAGES_OFF_REASONS.get(cause ?? "switched_off")}`;
-            const refused = packageRefusal(
-              reason,
-              route.registry,
-              // Bundler reads a 401 or 403 from any of its fetches as a bad
-              // token; a 409 it reports as a failed fetch.
-              route.registry === "rubygems" ? 409 : 403,
-            );
-            // Bun prints no refusal's body, and its headers under --verbose.
-            refused.headers.set("x-werft-refusal", reason);
-            return refused;
+            return packagesOffReply(answer.packagesOff, route.registry);
           }
           const said = answer.said ?? credentialRefused(null);
           return reply(answer.status, said, route.purpose);
         };
         let authorized = await Promise.race([ask(), bodyStalled]);
+        if (sessionMovedUnder(request, authorized)) {
+          server.timeout(request, 0);
+          const next = await inNewSession(request, ends, {
+            ask: (rpc, its) => {
+              const asked = { ...question, rpc };
+              return authorize(token, "mcp", asked, exchangeId, undefined, its);
+            },
+            send: (message, rpc, grant, body, signal) =>
+              exchange(
+                message,
+                route,
+                grant,
+                client,
+                signal,
+                Promise.resolve(body),
+                null,
+                exchangeId,
+                undefined,
+                undefined,
+                undefined,
+                mcpRefusal(rpc),
+              ),
+          });
+          if (next instanceof Response) {
+            release();
+            return next;
+          }
+          if (next instanceof Request) {
+            server.timeout(request, idleSeconds);
+            going = next;
+            session = sessionAccountHeaders(going.headers);
+            line = { ...lineHeaders(route), ...session };
+            authorized = await ask();
+          } else authorized = next;
+        }
         if (
           authorized.kind === "undecided" &&
           route.purpose === "provider" &&
@@ -1789,7 +1789,7 @@ export function startCredentialProxy(
         );
         const sent = () =>
           exchange(
-            request,
+            going,
             route,
             grant,
             client,
@@ -1826,13 +1826,7 @@ export function startCredentialProxy(
                     token,
                     attemptId: authorized.grant.logFields.attempt_id ?? null,
                   }),
-            (status) =>
-              options.reportMcpServerRefusal?.({
-                token,
-                server: route.server ?? "",
-                ...(question.rpc as McpCall),
-                status,
-              }),
+            mcpRefusal(question.rpc as McpCall),
           );
         // The exchange a caught busy answer ended is over: the call waits its
         // turn and goes as a new one, with its own ledger entry and regrants.
@@ -1873,7 +1867,7 @@ export function startCredentialProxy(
         }
         return new Response(body, {
           status: response.status,
-          headers: response.headers,
+          headers: toldSession(response.headers, going, request),
         });
       } catch (error) {
         release();

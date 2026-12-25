@@ -1,3 +1,4 @@
+import type { WorkspaceMcpLeftOut } from "@werft-ai/contracts";
 import type { AttachedSkill } from "../bundles/session-attachments.ts";
 
 /** An MCP server as a claim names it. */
@@ -81,6 +82,26 @@ export function sessionAttachments(input: {
     ...builtin(true),
     ...builtin(false),
   ];
+}
+
+/** The claim's words for the workspace servers the session goes without. */
+export function absentMcpServers(
+  session: {
+    workspaceMcpLeftOut?: WorkspaceMcpLeftOut | undefined;
+    signInAgain?: readonly string[];
+  },
+  /** What the worker announced. */
+  worker: { workspace_mcp_sign_in_again?: true | undefined } | undefined,
+) {
+  const { workspaceMcpLeftOut: leftOut, signInAgain = [] } = session;
+  return {
+    // Only a worker that announced `workspace_mcp_ordered` is bound to one.
+    ...(leftOut === undefined ? {} : { workspace_mcp_left_out: leftOut }),
+    // An older worker refuses the field; it runs untold.
+    ...(signInAgain.length > 0 && worker?.workspace_mcp_sign_in_again === true
+      ? { workspace_mcp_sign_in_again: [...signInAgain] }
+      : {}),
+  };
 }
 
 /** The claim's MCP servers, or with `fingerprinted` those restore configs name. */

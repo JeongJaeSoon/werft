@@ -189,43 +189,6 @@ export function createSessionService(deps: SessionServiceDeps) {
       return appended(result, agentPrivate);
     },
 
-    /**
-     * [Continue in a new context] on the Slack notice of a turn whose outcome
-     * is unknown, on a session with no committed checkpoint: a start_fresh
-     * decision that runs that turn's input again, for anyone who may write
-     * to the session and control it. Pressed twice, by anyone, it decides once.
-     */
-    async startFreshTurn(
-      actor: Caller,
-      sessionId: string,
-      input: { turnId: number },
-    ): Promise<ControlAcceptedResponse> {
-      await requirePermitted(authorization, actor, "session.submit", {
-        kind: "session",
-        id: sessionId,
-        session_act: "control",
-      });
-      const turnId = String(input.turnId);
-      await observePlace({ sessionId });
-      const result = await controls.decideRecoveryAtomic({
-        principal: actor,
-        sessionId,
-        idempotencyKey: `start_fresh:${turnId}`,
-        payloadHash: payloadHash({ start_fresh_turn: turnId }),
-        decision: {
-          decision: "start_fresh",
-          // Not compared: byTurn pins the decision on target_turn_id.
-          expected_revision: 0,
-          target_turn_id: turnId,
-          reason: "Continued in a new context from the Slack notice",
-        },
-        byTurn: true,
-        asWriter: true,
-        now: now(),
-      });
-      return recoveryDecided(result);
-    },
-
     async terminateSession(
       actor: Caller,
       sessionId: string,
@@ -402,7 +365,7 @@ export function createSessionService(deps: SessionServiceDeps) {
         writerMay ? { ...resource, session_act: "control" } : resource,
         input.justification,
       );
-      // A fresh start queues the turn the session gave up again.
+      // A fresh start puts the input that waited back in line.
       if (input.body.decision === "start_fresh") {
         await observePlace({ sessionId });
       }

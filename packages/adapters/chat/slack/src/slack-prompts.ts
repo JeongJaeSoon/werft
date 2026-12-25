@@ -162,6 +162,7 @@ export const SLACK_PROMPT_MESSAGES: Readonly<Record<UserLocale, PromptCopy>> = {
       approved: "push 승인됨",
       rejected: "push 거절됨",
       expired: "만료됨",
+      waitEnded: "함께 기다리던 요청이 만료되어 취소됨",
       closed: "더 이상 답할 수 없어요",
       stopped: "에이전트가 긴급 정지되어 취소됨",
       workspaceStopped: "워크스페이스가 긴급 정지되어 취소됨",
@@ -189,6 +190,7 @@ export const SLACK_PROMPT_MESSAGES: Readonly<Record<UserLocale, PromptCopy>> = {
       approved: "이미 승인된 push 요청이에요",
       rejected: "이미 거절된 push 요청이에요",
       expired: "만료된 요청이에요",
+      waitEnded: "함께 기다리던 요청이 만료되어 취소된 요청이에요",
       closed: "만료됐거나 더 이상 답할 수 없는 요청이에요",
       stopped: "에이전트가 긴급 정지되어 취소된 요청이에요",
       workspaceStopped: "워크스페이스가 긴급 정지되어 취소된 요청이에요",
@@ -245,6 +247,7 @@ export const SLACK_PROMPT_MESSAGES: Readonly<Record<UserLocale, PromptCopy>> = {
       approved: "push承認済み",
       rejected: "push却下済み",
       expired: "期限切れ",
+      waitEnded: "同時に待っていたリクエストが期限切れになったため取り消し",
       closed: "もう回答できません",
       stopped: "エージェントが緊急停止されたため取り消し",
       workspaceStopped: "ワークスペースが緊急停止されたため取り消し",
@@ -272,6 +275,8 @@ export const SLACK_PROMPT_MESSAGES: Readonly<Record<UserLocale, PromptCopy>> = {
       approved: "すでに承認されたpushリクエストです",
       rejected: "すでに却下されたpushリクエストです",
       expired: "期限切れのリクエストです",
+      waitEnded:
+        "同時に待っていたリクエストが期限切れになったため取り消されたリクエストです",
       closed: "期限切れか、もう回答できないリクエストです",
       stopped: "エージェントが緊急停止されたため取り消されたリクエストです",
       workspaceStopped:
@@ -328,6 +333,7 @@ export const SLACK_PROMPT_MESSAGES: Readonly<Record<UserLocale, PromptCopy>> = {
       approved: "Push approved",
       rejected: "Push rejected",
       expired: "Expired",
+      waitEnded: "Cancelled: another request waiting with it expired",
       closed: "Can no longer be answered",
       stopped: "Cancelled: the agent was emergency-stopped",
       workspaceStopped: "Cancelled: the workspace was emergency-stopped",
@@ -354,6 +360,8 @@ export const SLACK_PROMPT_MESSAGES: Readonly<Record<UserLocale, PromptCopy>> = {
       approved: "This push request was already approved",
       rejected: "This push request was already rejected",
       expired: "This request has expired",
+      waitEnded:
+        "This request was cancelled because another one waiting with it expired",
       closed: "This request expired or can no longer be answered",
       stopped: "This request was cancelled by the agent's emergency stop",
       workspaceStopped:
@@ -454,54 +462,6 @@ export function slackOwnershipLostNotice(input: {
     blocks: [
       { type: "section", text: plain(said) },
       ...(aside === "" ? [] : [{ type: "context", elements: [plain(aside)] }]),
-      ...(elements.length === 0 ? [] : [{ type: "actions", elements }]),
-    ],
-  };
-}
-
-/**
- * The notice of a turn whose outcome is unknown on a session with no
- * committed checkpoint: what happened, what the button gives up, the button
- * that runs the turn again in a new context, and the console link.
- * `continued`: the same notice once someone pressed, with no button left.
- */
-export function slackStartFreshNotice(input: {
-  locale: UserLocale;
-  sessionId: string;
-  turnId: number;
-  linkUrl?: string;
-  continued?: boolean;
-}): { text: string; blocks: unknown[] } {
-  const copy = SLACK_NOTICE_MESSAGES[input.locale];
-  const value: SlackInteractionValue = {
-    s: input.sessionId,
-    r: String(input.turnId),
-  };
-  const elements = [
-    ...(input.continued
-      ? []
-      : [
-          button(
-            copy.startFreshContinue,
-            SLACK_INTERACTION_ACTIONS.turnStartFresh,
-            JSON.stringify(value),
-            "primary",
-          ),
-        ]),
-    ...consoleLink(SLACK_PROMPT_MESSAGES[input.locale].link, input.linkUrl),
-  ];
-  return {
-    text: copy.startFresh,
-    blocks: [
-      { type: "section", text: plain(copy.startFresh) },
-      {
-        type: "context",
-        elements: [
-          plain(
-            input.continued ? copy.startFreshContinued : copy.startFreshWarning,
-          ),
-        ],
-      },
       ...(elements.length === 0 ? [] : [{ type: "actions", elements }]),
     ],
   };
@@ -1126,6 +1086,7 @@ const SETTLED_MARK: Record<SlackPromptResult, string> = {
   approved: ":white_check_mark:",
   rejected: ":no_entry_sign:",
   expired: ":hourglass:",
+  waitEnded: ":hourglass:",
   closed: ":white_circle:",
   stopped: ":octagonal_sign:",
   workspaceStopped: ":octagonal_sign:",

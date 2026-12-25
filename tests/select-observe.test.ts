@@ -854,6 +854,8 @@ const NOT_THE_CHECKOUT: Record<string, string> = {
     "git ls-files in the repositories it restores into",
   "apps/worker/src/conversation/topic-sessions.test.ts":
     "readdir of its own topic root; isDirectory is about what the code made",
+  "apps/worker/src/conversation/turn-runner.integration.test.ts":
+    "walks the temporary folders its engine writes under",
   "apps/worker/src/extension-bundles.test.ts":
     "lists the temporary workspace and home it installs bundles into",
   "apps/worker/src/instruction-files.test.ts":

@@ -20,6 +20,7 @@ import {
   mention,
   plain,
 } from "./slack-prompts.ts";
+import { slackAgentSender, slackNamedPost } from "./slack-sender-name.ts";
 
 type AskCopy = {
   /** Above the card; `{name}` is the requester. */
@@ -216,10 +217,17 @@ export async function postSlackMcpAsk(
     channelId: string;
     threadTs: string;
     requesterSlackUserId: string;
+    /** The agent that asks. */
+    agentName: string | null;
     card: { text: string; blocks: unknown[] };
   },
 ): Promise<boolean> {
-  const sent = await slack.postEphemeral(botToken, {
+  const post = slackNamedPost(
+    (message: Parameters<SlackBotSender["postEphemeral"]>[1]) =>
+      slack.postEphemeral(botToken, message),
+    slackAgentSender(input),
+  );
+  const sent = await post({
     channelId: input.channelId,
     userId: input.requesterSlackUserId,
     threadTs: input.threadTs,

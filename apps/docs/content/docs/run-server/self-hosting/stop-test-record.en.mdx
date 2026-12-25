@@ -40,7 +40,7 @@ This is the admin termination (`POST /v1/admin/sessions/{id}/terminate`).
 | Worker container | Present | Gone | Gone | Gone | Gone |
 | Member personal key | Usable | Usable | Usable | Usable | Usable |
 
-A message sent after the stop is refused with `409`. Termination does not touch personal keys. A session terminated by an admin cannot be switched back on: resume is `403 admin_terminated` even after the recovery decision `abandon`. A session a member ended themselves can be resumed by that member.
+A message sent after the stop is refused with `409`. Termination does not touch personal keys. A session terminated by an admin cannot be switched back on. Termination has changed since this table was measured: whoever ends it, the session is now `closed` in the same request and cannot be resumed, and the running turn becomes `outcome_unknown` once the execution is gone ([Close a session](/sessions/close#terminate)).
 
 ### Agent emergency stop [#emergency-stop]
 

@@ -1,5 +1,7 @@
 import {
+  createPostgresEndingNoticeStore,
   createPostgresPendingRequests,
+  createPostgresSessionEndingReadStore,
   createPostgresSessionOutcomes,
   createPostgresStoppedWaitStore,
   createPostgresWaitReadStore,
@@ -8,7 +10,9 @@ import {
 } from "@werft-ai/db";
 import {
   type AuthorizationPolicy,
+  createEndingNoticeService,
   createPendingRequestService,
+  createSessionEndingReads,
   createStoppedWaitService,
   createWaitGitHubReader,
   createWaitReadPass,
@@ -17,6 +21,7 @@ import {
 
 type ReadPassDeps = Parameters<typeof createWaitReadPass>[0];
 type WaitGate = Parameters<typeof createWaitGitHubReader>[0]["gate"];
+type EndingReadDeps = Parameters<typeof createSessionEndingReads>[0];
 
 /** What a person finds in their inbox: requests to answer, and waits that stopped. */
 export function wireInbox(db: Database, authorization: AuthorizationPolicy) {
@@ -24,12 +29,17 @@ export function wireInbox(db: Database, authorization: AuthorizationPolicy) {
     authorization,
     stopped: createPostgresStoppedWaitStore(db),
   });
+  const endingNotices = createEndingNoticeService({
+    authorization,
+    notices: createPostgresEndingNoticeStore(db),
+  });
   const pendingRequests = createPendingRequestService({
     authorization,
     store: createPostgresPendingRequests(db),
     stoppedWaits,
+    endingNotices,
   });
-  return { pendingRequests, stoppedWaits };
+  return { pendingRequests, stoppedWaits, endingNotices };
 }
 
 /** Reads GitHub for waits, on the rate-limit budget the outcome reads share. */
@@ -39,14 +49,17 @@ export const waitReaderOf = (db: Database, gate: WaitGate) =>
     quota: createPostgresSessionOutcomes(db),
   });
 
-/** Has this replica read the waits that are due. */
-export const startWaitReads = (
+/**
+ * Has this replica read, of GitHub, the waits that are due and what ended
+ * sessions left unconfirmed there. Each pass is named for the shutdown.
+ */
+export function startDueReads(
   db: Database,
-  gate: WaitGate,
+  gate: WaitGate & EndingReadDeps["gate"],
   members: ReadPassDeps["members"],
-  logger: ReadPassDeps["logger"],
-) =>
-  createWaitReadPass({
+  logger: ReadPassDeps["logger"] & EndingReadDeps["logger"],
+) {
+  const waits = createWaitReadPass({
     store: createPostgresWaitReadStore(db, (waitId, error) =>
       logger.warn("Wait read failed", {
         wait_id: waitId,
@@ -57,6 +70,17 @@ export const startWaitReads = (
     members,
     logger,
   }).start();
+  const endings = createSessionEndingReads({
+    store: createPostgresSessionEndingReadStore(db),
+    gate,
+    quota: createPostgresSessionOutcomes(db),
+    logger,
+  }).start();
+  return [
+    { name: "wait-reads", close: () => waits.stop() },
+    { name: "session-ending-reads", close: () => endings.stop() },
+  ];
+}
 
 /**
  * Keeps a session's idle worker beside a wait that ends soon. With waits
