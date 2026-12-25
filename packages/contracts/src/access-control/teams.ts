@@ -10,6 +10,7 @@ import {
   userIdSchema,
   workspaceIdSchema,
 } from "../shared/index.ts";
+import { managingTeamKeepSchema } from "./managing-team-change.ts";
 import { photoUrlSchema } from "./workspaces.ts";
 
 // Teams: a group of people in a workspace. Naming a team an
@@ -334,10 +335,10 @@ export const listAdministeredAgentsResponseSchema = z
 
 /**
  * The agent's managing team. Null is refused: an agent always has one, and
- * this changes which.
+ * this changes which. What `keep` does not name is cut, all of it without one.
  */
 export const setAgentManagingTeamRequestSchema = z
-  .object({ team_id: teamIdSchema })
+  .object({ team_id: teamIdSchema, keep: managingTeamKeepSchema.optional() })
   .strict();
 export const setAgentManagingTeamResponseSchema = z
   .object({

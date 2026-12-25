@@ -593,6 +593,9 @@ export function createPostgresSessionUnitOfWork(
         await tx.insert(sessions).values({
           id: sessionId,
           ownerId: scope.principal,
+          // The clock, not the transaction's start: it is the team's that
+          // manages the agent held above (session-team.ts).
+          createdAt: sql`clock_timestamp()`,
           ...repository,
           attachedRepositoryIds: input.attachedRepositoryIds ?? null,
           extensions: input.extensions ?? null,

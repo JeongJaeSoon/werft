@@ -8,6 +8,7 @@ export * from "./authorization.ts";
 export * from "./credential-lifetimes.ts";
 export * from "./linked-accounts.ts";
 export * from "./login-providers.ts";
+export * from "./managing-team-change.ts";
 export * from "./my-login-methods.ts";
 export * from "./permission-policy.ts";
 export * from "./session-cleanups.ts";

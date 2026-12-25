@@ -3837,6 +3837,13 @@
       "when": 1798151654278,
       "tag": "0722_agent_pushed_branches",
       "breakpoints": true
+    },
+    {
+      "idx": 723,
+      "version": "7",
+      "when": 1798168926337,
+      "tag": "0723_agent_team_periods",
+      "breakpoints": true
     }
   ]
 }

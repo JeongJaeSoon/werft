@@ -1,9 +1,27 @@
 import type {
   AdminSubjectInactiveReason,
   Agent,
+  AgentOwnConnections,
+  ManagingTeamChangePreview,
+  ManagingTeamKeep,
+  ManagingTeamReview,
+  ManagingTeamReviewPart,
   OwnerlessReason,
 } from "@werft-ai/contracts";
 import type { TeamActor } from "./team-store.ts";
+
+/**
+ * What a change of managing team cut and stopped, as it is kept. A record a
+ * migration wrote for a change made before is `{}`: what it cut is not known.
+ */
+export type AgentTeamChangeRecord = {
+  cut?: AgentOwnConnections;
+  routine_ids?: string[];
+  removed_admins?: { user_ids: string[]; team_ids: string[] };
+  kept_api_key_ids?: string[];
+  revoked_api_key_count?: number;
+  cancelled_request_count?: number;
+};
 
 export type AgentAdminSubject = { kind: "user" | "team"; id: string };
 
@@ -69,6 +87,17 @@ export type SetManagingTeamResult =
         | "actor_inactive";
     };
 
+export type PreviewManagingTeamResult =
+  | { outcome: "preview"; preview: ManagingTeamChangePreview }
+  | {
+      outcome:
+        | "not_found"
+        | "team_not_found"
+        | "team_not_allowed"
+        | "team_holding"
+        | "actor_inactive";
+    };
+
 /**
  * `subject_not_found`: no member or team by that id in the workspace.
  * `subject_inactive`: a disabled person, a deleted team, or a team the
@@ -108,13 +137,41 @@ export interface AgentAdminStore {
     agentId: string;
     subject: AgentAdminSubject;
   }): Promise<AgentAdminChangeResult>;
-  /** Never to null: a managing team is replaced, not cleared. */
+  /**
+   * Never to null: a managing team is replaced, not cleared. What `keep` does
+   * not name is cut in the same transaction (`ManagingTeamKeep`).
+   */
   setManagingTeam(input: {
     actor: TeamActor;
     receiptId: string;
     agentId: string;
     teamId: string;
+    keep: ManagingTeamKeep;
   }): Promise<SetManagingTeamResult>;
+  /** What a change to `teamId` would do now, read without holding anything. */
+  previewManagingTeamChange(input: {
+    actor: TeamActor;
+    agentId: string;
+    teamId: string;
+  }): Promise<PreviewManagingTeamResult>;
+  /** The agent's last change of managing team; null when it had none. */
+  managingTeamReview(
+    workspaceId: string,
+    agentId: string,
+  ): Promise<ManagingTeamReview | null>;
+  /**
+   * Marks a part of the change made at `changedAt` as gone through; one that
+   * a later change replaced is left as it is.
+   */
+  reviewManagingTeamChange(input: {
+    actor: TeamActor;
+    agentId: string;
+    part: ManagingTeamReviewPart;
+    changedAt: Date;
+  }): Promise<
+    | { outcome: "reviewed"; review: ManagingTeamReview | null }
+    | { outcome: "not_found" | "actor_inactive" }
+  >;
   /**
    * The workspace's agents no one live administers now (`ownerless`),
    * earliest `ownerless_since` first and those not yet marked last, at most
