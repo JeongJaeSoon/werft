@@ -1,10 +1,13 @@
 import type { HandoffId, SessionId } from "@werft-ai/contracts";
 import { type HandoffReturnRef, textAuthorsOf } from "@werft-ai/platform";
-import type { HandedSessionParticipation } from "../sessions/index.ts";
+import type {
+  HandedInput,
+  HandedSessionParticipation,
+} from "../sessions/index.ts";
 import {
   markTold,
   type UntoldReturn,
-  untoldReturn,
+  untoldReturns,
 } from "./handoff-returns.ts";
 import {
   askerOf,
@@ -14,6 +17,22 @@ import {
   onceEachAuthor,
   untakenMessage,
 } from "./handoff-rows.ts";
+import { toldToTurn } from "./handoff-wakes.ts";
+
+/** What came back as the input of the giver's that takes it; null for nothing. */
+function wordsBack(back: readonly UntoldReturn[]): HandedInput | null {
+  const [first] = back;
+  if (first === undefined) return null;
+  return {
+    requesterAuth: askerOf(first.handoff).auth,
+    viaAgentIds: [
+      ...new Set(back.map(({ handoff }) => handoff.receiverAgentId)),
+    ],
+    textAuthors: onceEachAuthor(
+      back.flatMap(({ word }) => textAuthorsOf(word?.textAuthors ?? null)),
+    ),
+  };
+}
 
 /**
  * What a handoff answers the acceptance of its sessions' inputs: the input
@@ -71,29 +90,27 @@ export const handedSessions: HandedSessionParticipation = {
   },
 
   async returned(tx, { sessionId, returns }) {
-    // In one order, as whoever else holds several of them takes them.
-    const refs = [...(returns as readonly HandoffReturnRef[])].sort((a, b) =>
-      a.id < b.id ? -1 : 1,
+    const back = await untoldReturns(
+      tx,
+      returns as readonly HandoffReturnRef[],
     );
-    const back: UntoldReturn[] = [];
-    for (const ref of refs) {
-      const one = await untoldReturn(tx, ref);
-      if (one?.handoff.giverSessionId !== sessionId) return null;
-      back.push(one);
+    if (!back?.every(({ handoff }) => handoff.giverSessionId === sessionId)) {
+      return null;
     }
-    const [first] = back;
-    if (first === undefined) return null;
-    return {
-      requesterAuth: askerOf(first.handoff).auth,
-      viaAgentIds: [
-        ...new Set(back.map(({ handoff }) => handoff.receiverAgentId)),
-      ],
-      textAuthors: onceEachAuthor(
-        back.flatMap(({ word }) => textAuthorsOf(word?.textAuthors ?? null)),
-      ),
-      async taken() {
-        for (const one of back) await markTold(tx, one);
-      },
-    };
+    const words = wordsBack(back);
+    return (
+      words && {
+        ...words,
+        async taken() {
+          for (const one of back) await markTold(tx, one);
+        },
+      }
+    );
+  },
+
+  async woke(tx, turnId) {
+    const words = wordsBack(await toldToTurn(tx, turnId));
+    if (words === null) throw new Error(`no handoff woke turn ${turnId}`);
+    return words;
   },
 };

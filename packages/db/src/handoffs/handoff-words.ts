@@ -1,3 +1,4 @@
+import type { HandoffId } from "@werft-ai/contracts";
 import { type SQL, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { agentHandoffs } from "../schema.ts";
@@ -30,6 +31,12 @@ async function emptyMessages(tx: Database, which: SQL): Promise<number> {
   }
   return emptied.length;
 }
+
+/** All of one handoff: the work rested on a message that is deleted. */
+export const emptyHandoffWords = (
+  tx: Database,
+  id: HandoffId,
+): Promise<number> => emptyMessages(tx, sql`h.id = ${id}::uuid`);
 
 /** Those written by a turn that had read the Slack message. */
 export function emptyHandoffWordsOfSource(

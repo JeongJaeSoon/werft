@@ -160,6 +160,7 @@ import {
   type HandedSessionParticipation,
   passedThrough,
   withoutHandedWork,
+  wokeTheTurn,
 } from "./handed-participation.ts";
 import { acceptanceTransaction, admitInput } from "./input-limits.ts";
 import {
@@ -664,6 +665,8 @@ export function createPostgresSessionUnitOfWork(
         });
         const { readBefore } = input;
         const taken = { workspaceId, sessionId, from, readBefore };
+        const passedOn =
+          handed ?? (await wokeTheTurn(tx, handedWork, input.wokenBy));
         await insertQueuedTurn(tx, {
           sessionId,
           sequence: 1,
@@ -676,13 +679,13 @@ export function createPostgresSessionUnitOfWork(
             requester,
             agentId: limitedAgentId,
           })),
-          ...(handed && {
-            requesterAuth: passedThrough(handed),
+          ...(passedOn && {
+            requesterAuth: passedThrough(passedOn),
           }),
           ...callerRecord(callerLimit, input.callerSubject),
           given: withAuthors(
             await participation.startSources(tx, taken),
-            handed?.textAuthors,
+            passedOn?.textAuthors,
           ),
           handedOn: input.task !== undefined,
         });
@@ -1092,12 +1095,14 @@ export function createPostgresSessionUnitOfWork(
           );
         }
         const sequence = await inputSequence(tx, session);
+        const passedOn =
+          answer ?? (await wokeTheTurn(tx, handedWork, input.wokenBy));
         await insertQueuedTurn(tx, {
           sessionId: sessionId,
           sequence,
           message,
           traceContext: input.traceContext ?? null,
-          given: withAuthors(carried.given, answer?.textAuthors),
+          given: withAuthors(carried.given, passedOn?.textAuthors),
           handedOn: conversationTurnId !== undefined,
           ...(input.continueTurn === undefined
             ? {}
@@ -1111,8 +1116,8 @@ export function createPostgresSessionUnitOfWork(
                   requester,
                   agentId: limitedAgentId,
                 })),
-                ...(answer && {
-                  requesterAuth: passedThrough(answer),
+                ...(passedOn && {
+                  requesterAuth: passedThrough(passedOn),
                 }),
                 ...callerRecord(senderLimit, input.callerSubject),
               }

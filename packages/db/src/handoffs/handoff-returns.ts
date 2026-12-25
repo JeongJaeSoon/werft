@@ -43,7 +43,7 @@ function wordOf(
 }
 
 /** What a handoff, as `u`, came to that its giver has not been told. */
-const UNTOLD = sql`((u.state = 'ended' AND u.end_told_at IS NULL
+export const UNTOLD = sql`((u.state = 'ended' AND u.end_told_at IS NULL
     AND u.end_reason <> 'giver_stopped')
   OR (u.state IN ('asking', 'held') AND EXISTS (
     SELECT 1 FROM handoff_messages q WHERE q.handoff_id = u.id
@@ -136,22 +136,26 @@ function backOf({ handoff, receiverAgentName, word }: Made): HandoffBack {
 const cameAt = ({ handoff, word }: Made): Date | null =>
   handoff.endedAt ?? word?.createdAt ?? null;
 
-export async function returnsToTell(
+/** What the handoffs of one turn wake its giver with. */
+export type ReturnsOfTurn = Omit<HandoffReturns, "sessionId"> & {
+  /** One of those in `back`: they share their giver, turn and asker. */
+  handoff: HandoffRow;
+};
+
+/** What is due of the handoffs `which` holds for, turn by turn. */
+export async function returnsOfTurns(
   db: Database,
-  { limit, lateAfterMs }: { limit: number; lateAfterMs: number },
-): Promise<HandoffReturns[]> {
-  const made = await madeBy(
-    db,
-    sql`(${agentHandoffs.giverSessionId}, ${agentHandoffs.giverTurnSequence}) IN ${DUE_TURNS}`,
-  );
-  if (made.length === 0) return [];
+  which: SQL,
+  lateAfterMs: number,
+): Promise<ReturnsOfTurn[]> {
   const byTurn = new Map<string, Made[]>();
-  for (const one of made) {
-    const turn = `${one.handoff.giverSessionId}:${one.handoff.giverTurnSequence}`;
+  for (const one of await madeBy(db, which)) {
+    const { giverSessionId, giverTurnSequence, giverTurnId } = one.handoff;
+    const turn = giverTurnId ?? `${giverSessionId}:${giverTurnSequence}`;
     byTurn.set(turn, [...(byTurn.get(turn) ?? []), one]);
   }
   const lateBefore = Date.now() - lateAfterMs;
-  const due = [...byTurn.values()].flatMap((ofTurn): HandoffReturns[] => {
+  return [...byTurn.values()].flatMap((ofTurn): ReturnsOfTurn[] => {
     const ids = new Set(
       returnsDue(
         ofTurn.map((one) => ({
@@ -164,12 +168,11 @@ export async function returnsToTell(
     );
     const back = ofTurn.filter(({ handoff }) => ids.has(handoff.id));
     const [first] = back;
-    const sessionId = first?.handoff.giverSessionId;
-    if (first === undefined || sessionId == null) return [];
+    if (first === undefined) return [];
     return [
       {
+        handoff: first.handoff,
         workspaceId: first.handoff.workspaceId,
-        sessionId,
         asker: askerOf(first.handoff),
         back: back.map(backOf),
         goingOn: ofTurn.filter(
@@ -179,7 +182,22 @@ export async function returnsToTell(
       },
     ];
   });
-  return due.slice(0, limit);
+}
+
+export async function returnsToTell(
+  db: Database,
+  { limit, lateAfterMs }: { limit: number; lateAfterMs: number },
+): Promise<HandoffReturns[]> {
+  const due = await returnsOfTurns(
+    db,
+    sql`(${agentHandoffs.giverSessionId}, ${agentHandoffs.giverTurnSequence}) IN ${DUE_TURNS}`,
+    lateAfterMs,
+  );
+  return due
+    .flatMap(({ handoff: { giverSessionId: sessionId }, ...returns }) =>
+      sessionId === null ? [] : [{ ...returns, sessionId }],
+    )
+    .slice(0, limit);
 }
 
 export type UntoldReturn = {
@@ -213,6 +231,25 @@ export async function untoldReturn(
   if ((word?.id ?? null) !== ref.messageId) return null;
   if (word !== null && (word.body === null) !== ref.emptied) return null;
   return isTold({ handoff, word }) ? null : { handoff, word };
+}
+
+/** In one order, as whoever else holds several of them takes them. */
+export const inIdOrder = (
+  refs: readonly HandoffReturnRef[],
+): HandoffReturnRef[] => [...refs].sort((a, b) => (a.id < b.id ? -1 : 1));
+
+/** All of them held, or null when any one no longer stands so. */
+export async function untoldReturns(
+  tx: Database,
+  refs: readonly HandoffReturnRef[],
+): Promise<UntoldReturn[] | null> {
+  const back: UntoldReturn[] = [];
+  for (const ref of inIdOrder(refs)) {
+    const one = await untoldReturn(tx, ref);
+    if (one === null) return null;
+    back.push(one);
+  }
+  return back;
 }
 
 export async function markTold(

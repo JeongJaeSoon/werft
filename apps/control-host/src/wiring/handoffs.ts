@@ -1,16 +1,24 @@
 import {
+  createPostgresConversationHandingStore,
+  type createPostgresConversationReadToolStore,
   createPostgresHandoffStore,
   type Database,
   endHandedSession,
 } from "@werft-ai/db";
 import {
+  createConversationHandoffTools,
   createHandoffPass,
   handoffPart,
   mergeSources,
   type ReadBefore,
+  type SurfaceAppStore,
   sourceSetOf,
   storedSourceSet,
+  turnChannelSharingNow,
 } from "@werft-ai/platform";
+import { slackCarriedAuthors } from "./carried-authors.ts";
+import { agentSlackBotToken, createSlackBotApi } from "./chat-slack.ts";
+import { type SecretStoreSource, slackApiOptions } from "./slack-api.ts";
 
 type PassDeps = Parameters<typeof createHandoffPass>[0];
 
@@ -36,6 +44,53 @@ function readBefore(sources: readonly unknown[]): ReadBefore {
   };
 }
 
+const handoffStore = (db: Database, logger: PassDeps["logger"]) =>
+  createPostgresHandoffStore(db, (id, error) =>
+    logger.warn("Handoff not settled", {
+      handoff_id: id,
+      error: String(error),
+    }),
+  );
+
+type ConversationDeps = Parameters<typeof createConversationHandoffTools>[0];
+
+/** The same tools as a conversation's turn calls them. */
+export function wireConversationHandoffs({
+  sharing,
+  slack,
+  turns,
+  ...deps
+}: Pick<ConversationDeps, "agents" | "channelReads"> & {
+  turns: ReturnType<typeof createPostgresConversationReadToolStore>;
+  sharing: Parameters<typeof turnChannelSharingNow>[0]["sharing"];
+  slack: Parameters<typeof slackApiOptions>[0] & {
+    db: Database;
+    appStore: SurfaceAppStore;
+    secrets: SecretStoreSource;
+    logger: PassDeps["logger"];
+  };
+}) {
+  const { db, appStore, secrets, logger } = slack;
+  return createConversationHandoffTools({
+    ...deps,
+    turns,
+    handing: createPostgresConversationHandingStore(db),
+    handoffs: handoffStore(db, logger),
+    sharingOf: turnChannelSharingNow({ store: turns, sharing }),
+    carriedAuthors: slackCarriedAuthors({
+      db,
+      slack: createSlackBotApi(slackApiOptions(slack)),
+      botToken: (workspaceId, agentId) =>
+        agentSlackBotToken(
+          { apps: appStore, secrets: secrets() },
+          workspaceId,
+          agentId,
+        ),
+      logger,
+    }),
+  });
+}
+
 /**
  * Work agents hand each other: the tools of the built-in `werft` server they
  * do it with, and the pass that carries it on.
@@ -48,12 +103,7 @@ export function wireHandoffs(
     },
 ) {
   const { agents, controls, logger, place, sessions } = deps;
-  const store = createPostgresHandoffStore(db, (id, error) =>
-    logger.warn("Handoff not settled", {
-      handoff_id: id,
-      error: String(error),
-    }),
-  );
+  const store = handoffStore(db, logger);
   return {
     tools: handoffPart({ store, agents, place }),
     pass: createHandoffPass({

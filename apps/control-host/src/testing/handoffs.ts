@@ -110,7 +110,10 @@ export async function handoffWorld(db: Database): Promise<HandoffWorld> {
 /** Leaves the receiver to a team the asker is not in. */
 export async function makeReceiverPrivate(
   db: Database,
-  { workspaceId, receiver }: HandoffWorld,
+  {
+    workspaceId,
+    receiver,
+  }: { workspaceId: string; receiver: { agentId: string } },
 ): Promise<void> {
   const teamId = randomUUID();
   await db

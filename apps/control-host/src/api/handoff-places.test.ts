@@ -8,11 +8,16 @@ import {
 } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
-import type { HandoffId } from "@werft-ai/contracts";
+import type {
+  ConversationId,
+  ConversationTopicId,
+  HandoffId,
+} from "@werft-ai/contracts";
 import * as schema from "@werft-ai/db";
 import {
   channelContexts,
   conversations,
+  conversationTopics,
   createPostgresSessionShareStore,
   createPostgresSlackSourceMarkStore,
   createPostgresSurfaceBindingStore,
@@ -23,6 +28,7 @@ import {
   turns,
 } from "@werft-ai/db";
 import { joinFixtureTeam } from "@werft-ai/db/testing/fixture-team";
+import { followUpTurn } from "@werft-ai/db/testing/follow-ups";
 import { idOf, person } from "@werft-ai/db/testing/people";
 import { databasePolicy } from "@werft-ai/db/testing/policy";
 import {
@@ -161,7 +167,31 @@ async function placeOf(kind: "public_channel" | "private_channel" | "dm") {
   return conversationId;
 }
 
-const handInConversation = (
+/** A running turn of the giver's in a thread there. */
+async function runningTurnIn(conversationId: string) {
+  const [place] = await db
+    .select()
+    .from(conversations)
+    .where(eq(conversations.id, conversationId));
+  if (place === undefined) throw new Error("no such conversation");
+  const { workspaceId, agentId, kind } = place;
+  const topicId = randomUUID() as ConversationTopicId;
+  await db.insert(conversationTopics).values({
+    id: topicId,
+    workspaceId,
+    agentId,
+    conversationId: place.id,
+    conversationKind: kind,
+  });
+  const turnId = await followUpTurn(
+    db,
+    { workspaceId, agentId, conversationId: place.id as ConversationId },
+    topicId,
+  );
+  return { topicId, turnId };
+}
+
+const handInConversation = async (
   conversationId: string,
   shareScope: "private" | "private_channel" | null,
   sources: unknown = null,
@@ -170,8 +200,9 @@ const handInConversation = (
     giver: {
       at: "conversation",
       conversationId,
-      topicId: randomUUID(),
-      turnId: randomUUID(),
+      ...(await runningTurnIn(conversationId)),
+      earlierTurnIds: [],
+      sourceTs: "1700000000.000100",
       shareScope,
       sources,
       textAuthors: [],

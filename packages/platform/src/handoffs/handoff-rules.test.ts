@@ -6,17 +6,21 @@ import {
   handoffIdSchema,
 } from "@werft-ai/contracts";
 import {
+  HANDOFF_WAKE_AGAIN_FOR_MS,
   type HandingTurn,
   type HandoffReturn,
   handOffRefusal,
   handoffMoveAllowed,
   handoffTalkVerdict,
+  handoffWakeMove,
   returnsDue,
+  toldCovers,
 } from "./handoff-rules.ts";
 
 const allowed: HandingTurn = {
   handed: false,
   begunByPerson: true,
+  personLinked: true,
   wokenBy: "person",
   place: "other",
   readers: "company",
@@ -35,12 +39,26 @@ describe("handOffRefusal", () => {
     ["not_asked_by_person", { begunByPerson: false, wokenBy: "handoff" }],
     ["not_a_person_turn", { wokenBy: "other" }],
     ["web_conversation", { place: "web_conversation" }],
+    ["account_not_linked", { personLinked: false }],
     ["shared_channel", { readers: "shared" }],
     ["shared_channel", { readers: "unknown" }],
     ["read_elsewhere", { readsOpen: false }],
   ] as const)("%s", (reason, turn) => {
     expect(handOffRefusal({ ...allowed, ...turn })).toBe(reason);
   });
+});
+
+test("[보안] words told of channels go only where all of them were told of", () => {
+  const some = { channels: ["C0A", "C0B"] };
+  const unnamed = { channels: null };
+  expect(toldCovers(null, null)).toBe(true);
+  expect(toldCovers(some, null)).toBe(true);
+  expect(toldCovers(some, { channels: ["C0B"] })).toBe(true);
+  expect(toldCovers(unnamed, some)).toBe(true);
+  expect(toldCovers(unnamed, unnamed)).toBe(true);
+  expect(toldCovers(null, some)).toBe(false);
+  expect(toldCovers(some, { channels: ["C0B", "C0C"] })).toBe(false);
+  expect(toldCovers(some, unnamed)).toBe(false);
 });
 
 test("a handoff makes only the moves listed", () => {
@@ -117,6 +135,53 @@ describe("returnsDue", () => {
       done.id,
     ]);
   });
+});
+
+describe("handoffWakeMove", () => {
+  const now = new Date();
+  const ago = (ms: number) => new Date(now.getTime() - ms);
+  const againInMs = 5 * 60_000;
+  const wake = {
+    failures: 0,
+    now,
+    endedAt: ago(1_000),
+    firstWokenAt: ago(2_000),
+    againInMs,
+  };
+
+  test("one that decided took what it was told, and one a person ended is left", () => {
+    expect(handoffWakeMove({ ...wake, end: "done", failures: 1 })).toEqual({
+      state: "taken",
+      failures: 1,
+    });
+    expect(handoffWakeMove({ ...wake, end: "stopped" })).toEqual({
+      state: "given_up",
+      failures: 0,
+    });
+  });
+
+  test("one that failed is followed at once, until the third", () => {
+    const failed = (failures: number) =>
+      handoffWakeMove({ ...wake, end: "failed", failures });
+    expect(failed(0)).toEqual({ state: "again", failures: 1 });
+    expect(failed(1)).toEqual({ state: "again", failures: 2 });
+    expect(failed(2)).toEqual({ state: "given_up", failures: 3 });
+  });
+
+  test.each(["not_run", "budget"] as const)(
+    "%s waits, counts as no failure, and is left after an hour",
+    (end) => {
+      expect(handoffWakeMove({ ...wake, end, failures: 2 })).toBeNull();
+      const waited = { ...wake, end, failures: 2, endedAt: ago(againInMs) };
+      expect(handoffWakeMove(waited)).toEqual({ state: "again", failures: 2 });
+      expect(
+        handoffWakeMove({
+          ...waited,
+          firstWokenAt: ago(HANDOFF_WAKE_AGAIN_FOR_MS),
+        }),
+      ).toEqual({ state: "given_up", failures: 2 });
+    },
+  );
 });
 
 describe("handoffTalkVerdict", () => {

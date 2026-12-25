@@ -19,6 +19,10 @@ export type HandoffGiver =
       conversationId: string;
       topicId: string;
       turnId: string;
+      /** The tries of the same input before this turn, which decided nothing. */
+      earlierTurnIds: readonly string[];
+      /** The `ts` of the Slack post that asked for what the turn does. */
+      sourceTs: string;
       /** Who may see what begins there; null for the agent's own share. */
       shareScope: "private" | "private_channel" | null;
       /** The Slack messages the turn read, as a turn's `sources`. */
@@ -135,6 +139,12 @@ export type HandoffWritten =
   | { outcome: "written"; state: HandoffState }
   | { outcome: "not_open" };
 
+/**
+ * The same of the giver's answer. `told_elsewhere`: its turn was told of
+ * channels that some who may see the work may not read.
+ */
+export type HandoffAnswered = HandoffWritten | { outcome: "told_elsewhere" };
+
 /** Work handed from one agent to another, and what the two write about it. */
 export interface HandoffStore {
   /**
@@ -210,7 +220,9 @@ export interface HandoffStore {
       giverAgentId: string;
       giver: HandoffGiver;
       personWroteAt: Date | null;
+      /** As `NewHandoff.toldChannels`, now. */
+      toldChannels: ToldChannels | null;
       writing: HandoffWriting;
     },
-  ): Promise<HandoffWritten>;
+  ): Promise<HandoffAnswered>;
 }

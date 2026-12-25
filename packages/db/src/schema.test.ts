@@ -213,6 +213,7 @@ describe("database schema", () => {
       "github_workspace_settings",
       "grants",
       "handoff_messages",
+      "handoff_wakes",
       "idempotency_keys",
       "inbound_events",
       "installation_component_addresses",

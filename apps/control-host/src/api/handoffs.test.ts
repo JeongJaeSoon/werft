@@ -424,6 +424,7 @@ describe("a question and its answer", () => {
         turnSequence: 1,
       },
       personWroteAt,
+      toldChannels: null,
       writing: { text: "Net.", key },
     });
 
@@ -474,6 +475,7 @@ describe("a question and its answer", () => {
         giverAgentId: agentId,
         giver,
         personWroteAt: null,
+        toldChannels: null,
         writing,
       }),
     ).toEqual({ outcome: "not_open" });
@@ -483,6 +485,7 @@ describe("a question and its answer", () => {
         giverAgentId: world.giver.agentId,
         giver: { ...giver, sessionId: elsewhere.giverSessionId },
         personWroteAt: null,
+        toldChannels: null,
         writing,
       }),
     ).toEqual({ outcome: "not_open" });
@@ -638,6 +641,7 @@ describe("telling the giver what came back", () => {
           turnSequence: n + 1,
         },
         personWroteAt: null,
+        toldChannels: null,
         writing: { text: "Net.", key: `answer-${n}` },
       });
       await pass();

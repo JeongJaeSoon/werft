@@ -1,5 +1,5 @@
 {
-  "id": "383e2060-cffd-4063-b431-128c9bfbb61a",
+  "id": "27c28115-7ea6-4756-bf46-5e9727c7cef1",
   "prevId": "39236fa1-e2c9-4960-a987-beb34929733d",
   "version": "7",
   "dialect": "postgresql",
@@ -15977,6 +15977,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "giver_source_ts": {
+          "name": "giver_source_ts",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "conversation_id": {
           "name": "conversation_id",
           "type": "uuid",
@@ -16341,7 +16347,7 @@
         },
         "agent_handoffs_place_check": {
           "name": "agent_handoffs_place_check",
-          "value": "(\"agent_handoffs\".\"giver_session_id\" IS NULL) = (\"agent_handoffs\".\"giver_turn_sequence\" IS NULL)\n        AND (\"agent_handoffs\".\"giver_topic_id\" IS NULL) = (\"agent_handoffs\".\"giver_turn_id\" IS NULL)\n        AND num_nonnulls(\"agent_handoffs\".\"giver_session_id\", \"agent_handoffs\".\"giver_topic_id\") = 1\n        AND (\"agent_handoffs\".\"giver_topic_id\" IS NULL OR \"agent_handoffs\".\"conversation_id\" IS NOT NULL)"
+          "value": "(\"agent_handoffs\".\"giver_session_id\" IS NULL) = (\"agent_handoffs\".\"giver_turn_sequence\" IS NULL)\n        AND (\"agent_handoffs\".\"giver_topic_id\" IS NULL) = (\"agent_handoffs\".\"giver_turn_id\" IS NULL)\n        AND (\"agent_handoffs\".\"giver_topic_id\" IS NULL) = (\"agent_handoffs\".\"giver_source_ts\" IS NULL)\n        AND num_nonnulls(\"agent_handoffs\".\"giver_session_id\", \"agent_handoffs\".\"giver_topic_id\") = 1\n        AND (\"agent_handoffs\".\"giver_topic_id\" IS NULL OR \"agent_handoffs\".\"conversation_id\" IS NOT NULL)"
         },
         "agent_handoffs_share_scope_check": {
           "name": "agent_handoffs_share_scope_check",
@@ -16508,6 +16514,140 @@
         "handoff_messages_body_check": {
           "name": "handoff_messages_body_check",
           "value": "\"handoff_messages\".\"body\" IS NULL OR char_length(\"handoff_messages\".\"body\") BETWEEN 1 AND 20000"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.handoff_wakes": {
+      "name": "handoff_wakes",
+      "schema": "",
+      "columns": {
+        "turn_id": {
+          "name": "turn_id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "handoff_id": {
+          "name": "handoff_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "input_id": {
+          "name": "input_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "attempt": {
+          "name": "attempt",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "failures": {
+          "name": "failures",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "told": {
+          "name": "told",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "state": {
+          "name": "state",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'open'"
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "handoff_wakes_handoff_idx": {
+          "name": "handoff_wakes_handoff_idx",
+          "columns": [
+            {
+              "expression": "handoff_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "handoff_wakes_open_idx": {
+          "name": "handoff_wakes_open_idx",
+          "columns": [
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"handoff_wakes\".\"state\" = 'open'",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "handoff_wakes_handoff_id_agent_handoffs_id_fk": {
+          "name": "handoff_wakes_handoff_id_agent_handoffs_id_fk",
+          "tableFrom": "handoff_wakes",
+          "tableTo": "agent_handoffs",
+          "columnsFrom": [
+            "handoff_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "handoff_wakes_input_uniq": {
+          "name": "handoff_wakes_input_uniq",
+          "nullsNotDistinct": false,
+          "columns": [
+            "input_id",
+            "attempt"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "handoff_wakes_state_check": {
+          "name": "handoff_wakes_state_check",
+          "value": "\"handoff_wakes\".\"state\" IN ('open', 'taken', 'again', 'given_up')"
+        },
+        "handoff_wakes_tries_check": {
+          "name": "handoff_wakes_tries_check",
+          "value": "\"handoff_wakes\".\"attempt\" >= 1 AND \"handoff_wakes\".\"failures\" BETWEEN 0 AND \"handoff_wakes\".\"attempt\""
         }
       },
       "isRLSEnabled": false

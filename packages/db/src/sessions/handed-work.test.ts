@@ -82,6 +82,7 @@ test("purging either side's session empties what the two wrote, and no other's",
   const store = createPostgresHandoffStore(db, {
     goesOn: () => sql<boolean>`false`,
     placeOf: slackSessionPlaceParticipation.place,
+    conversationTurnRuns: async () => false,
     onError: (_, error) => {
       throw error;
     },

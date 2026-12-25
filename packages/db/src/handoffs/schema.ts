@@ -11,7 +11,13 @@ import {
   type RequesterAuth,
   type SessionId,
 } from "@werft-ai/contracts";
-import type { TextAuthor, ToldChannels } from "@werft-ai/platform";
+import {
+  HANDOFF_WAKE_STATES,
+  type HandoffReturnRef,
+  type HandoffWakeState,
+  type TextAuthor,
+  type ToldChannels,
+} from "@werft-ai/platform";
 import { sql } from "drizzle-orm";
 import {
   check,
@@ -51,6 +57,8 @@ export const agentHandoffs = pgTable(
     giverTurnSequence: integer("giver_turn_sequence"),
     giverTopicId: uuid("giver_topic_id"),
     giverTurnId: uuid("giver_turn_id"),
+    // The Slack post of the person's call the topic's turn carries out.
+    giverSourceTs: text("giver_source_ts"),
     // Whose main conversation the receiver's session is listed under.
     conversationId: uuid("conversation_id"),
     // Who may see work begun in the conversation; a session's own shares
@@ -138,6 +146,7 @@ export const agentHandoffs = pgTable(
       "agent_handoffs_place_check",
       sql`(${table.giverSessionId} IS NULL) = (${table.giverTurnSequence} IS NULL)
         AND (${table.giverTopicId} IS NULL) = (${table.giverTurnId} IS NULL)
+        AND (${table.giverTopicId} IS NULL) = (${table.giverSourceTs} IS NULL)
         AND num_nonnulls(${table.giverSessionId}, ${table.giverTopicId}) = 1
         AND (${table.giverTopicId} IS NULL OR ${table.conversationId} IS NOT NULL)`,
     ),
@@ -233,6 +242,49 @@ export const handoffMessages = pgTable(
     check(
       "handoff_messages_body_check",
       sql`${table.body} IS NULL OR char_length(${table.body}) BETWEEN 1 AND ${sql.raw(String(HANDOFF_TEXT_MAX))}`,
+    ),
+  ],
+);
+
+/**
+ * The conversation turns that what came back woke, one row each. A turn that
+ * ended with nothing decided leaves the same words to the next: `input_id`
+ * names them in the thread's line, and `attempt` the try.
+ */
+export const handoffWakes = pgTable(
+  "handoff_wakes",
+  {
+    // No foreign key, as of the conversation ids above.
+    turnId: uuid("turn_id").primaryKey(),
+    // One of those it was told of: they share their giver's turn and asker.
+    handoffId: uuid("handoff_id")
+      .notNull()
+      .$type<HandoffId>()
+      .references(() => agentHandoffs.id, { onDelete: "cascade" }),
+    inputId: uuid("input_id").notNull(),
+    attempt: integer().notNull(),
+    // How many of the tries so far failed at the work, this one counted.
+    failures: integer().notNull().default(0),
+    /** What it was told of. */
+    told: jsonb().$type<HandoffReturnRef[]>().notNull(),
+    state: text().$type<HandoffWakeState>().notNull().default("open"),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    index("handoff_wakes_handoff_idx").on(table.handoffId, table.createdAt),
+    index("handoff_wakes_open_idx")
+      .on(table.createdAt)
+      .where(sql`${table.state} = 'open'`),
+    unique("handoff_wakes_input_uniq").on(table.inputId, table.attempt),
+    check(
+      "handoff_wakes_state_check",
+      sql`${table.state} IN (${sqlLiterals(HANDOFF_WAKE_STATES)})`,
+    ),
+    check(
+      "handoff_wakes_tries_check",
+      sql`${table.attempt} >= 1 AND ${table.failures} BETWEEN 0 AND ${table.attempt}`,
     ),
   ],
 );

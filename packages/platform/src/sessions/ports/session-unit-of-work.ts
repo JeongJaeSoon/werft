@@ -90,11 +90,14 @@ export type SessionInputOrigin = InputOrigin & { intake?: unknown };
 /**
  * What woke the conversation turn an input comes from. The input is judged
  * as the principal's, the person whose request goes on; its turn is the
- * agent's own work, with that person as its root. A woken turn took no post,
- * so a task it starts keeps none as its request.
+ * agent's own work, with that person as its root. One that the answers of
+ * other agents woke (`handoff_turn`, by its own id) is still that person's,
+ * through those agents. A woken turn took no post, so a task it starts keeps
+ * none as its request.
  */
 export type WokenBy =
   | { method: "follow_up"; follow_up_id: string }
+  | { method: "handoff_turn"; handoff_turn_id: string }
   | Pick<Extract<RequesterAuth, { method: "wait" }>, "method" | "wait_id">;
 
 export type AcceptSessionInput = {

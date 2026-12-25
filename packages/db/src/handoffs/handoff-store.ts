@@ -4,14 +4,15 @@ import type {
   HandoffMessageKind,
   SessionId,
 } from "@werft-ai/contracts";
-import type {
-  HandoffAnswer,
-  HandoffCallStore,
-  HandoffGiver,
-  HandoffStore,
-  HandoffToOpen,
-  HandoffWriting,
-  HandoffWritten,
+import {
+  type HandoffAnswer,
+  type HandoffCallStore,
+  type HandoffStore,
+  type HandoffToOpen,
+  type HandoffWriting,
+  type HandoffWritten,
+  type NewHandoff,
+  toldCovers,
 } from "@werft-ai/platform";
 import {
   and,
@@ -59,6 +60,7 @@ import {
 } from "./handoff-rows.ts";
 import { stoppedToEnd, stopWorkOfEndedGivers } from "./handoff-stops.ts";
 import { talkVerdict } from "./handoff-talk.ts";
+import { emptyHandoffWords } from "./handoff-words.ts";
 
 const NOT_OPEN: HandoffWritten = { outcome: "not_open" };
 
@@ -71,6 +73,14 @@ export type HandoffStoreParts = {
   goesOn: SessionGoesOn;
   /** Who reads the places a session answers in. */
   placeOf: HandingPlace;
+  /**
+   * Holds a conversation's turn, so that a stop of it comes before or after:
+   * whether it runs still, and no emergency stop holds.
+   */
+  conversationTurnRuns(
+    tx: Database,
+    turn: { agentId: string; turnId: string },
+  ): Promise<boolean>;
   /** One handoff that could not be settled: the others are. */
   onError(id: HandoffId, error: unknown): void;
 };
@@ -82,15 +92,17 @@ export type HandoffStoreParts = {
  */
 async function holdGiver(
   tx: Database,
-  giver: HandoffGiver,
+  { giver, giverAgentId }: Pick<NewHandoff, "giver" | "giverAgentId">,
+  conversationTurnRuns: HandoffStoreParts["conversationTurnRuns"],
 ): Promise<{ turn: SQL; cutOff: SQL } | null> {
   if (giver.at === "conversation") {
-    await tx.execute(
-      sql`SELECT pg_advisory_xact_lock(hashtext(${`handoff:${giver.topicId}`}))`,
-    );
+    const { turnId, earlierTurnIds } = giver;
+    if (!(await conversationTurnRuns(tx, { agentId: giverAgentId, turnId }))) {
+      return null;
+    }
     return {
-      turn: eq(agentHandoffs.giverTurnId, giver.turnId),
-      cutOff: sql`false`,
+      turn: eq(agentHandoffs.giverTurnId, turnId),
+      cutOff: inArray(agentHandoffs.giverTurnId, [...earlierTurnIds]),
     };
   }
   const { sessionId, turnSequence } = giver;
@@ -177,12 +189,13 @@ export function createPostgresHandoffStore(
                 giverSessionId: null,
                 giverTopicId: giver.topicId,
                 giverTurnId: giver.turnId,
+                giverSourceTs: giver.sourceTs,
                 conversationId: giver.conversationId,
                 shareScope: giver.shareScope,
               };
         // The place is held: of two calls at once the second reads what the
         // first made, and a stop comes before them or finds what they made.
-        const from = await holdGiver(tx, giver);
+        const from = await holdGiver(tx, input, parts.conversationTurnRuns);
         if (from === null) return { outcome: "stopped" };
         const made = await tx
           .select({
@@ -325,6 +338,8 @@ export function createPostgresHandoffStore(
         const handoff = await lockHandoff(tx, { id });
         if (handoff === null || handoff.state === "ended") return false;
         await moveHandoff(tx, handoff, { state: "ended", reason });
+        // A mark set before the words were written has not emptied them.
+        if (reason === "source_deleted") await emptyHandoffWords(tx, id);
         return true;
       }),
 
@@ -421,7 +436,10 @@ export function createPostgresHandoffStore(
         return { outcome: "written", state: "ended" };
       }),
 
-    answer: (id, { giverAgentId, giver, personWroteAt, writing }) =>
+    answer: (
+      id,
+      { giverAgentId, giver, personWroteAt, toldChannels, writing },
+    ) =>
       db.transaction(async (tx) => {
         const handoff = await lockHandoff(tx, { id });
         const same =
@@ -440,6 +458,9 @@ export function createPostgresHandoffStore(
           (handoff.state === "held" && personWroteAt !== null);
         if (!waits || (await untakenMessage(tx, id, "answer")) !== null) {
           return NOT_OPEN;
+        }
+        if (!toldCovers(handoff.toldChannels, toldChannels)) {
+          return { outcome: "told_elsewhere" };
         }
         await writeMessage(tx, id, {
           kind: "answer",

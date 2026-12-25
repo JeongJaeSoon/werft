@@ -203,7 +203,7 @@ import {
   wireGitHubSkillReader,
   wireGitPusher,
 } from "../wiring/github-api.ts";
-import { wireHandoffs } from "../wiring/handoffs.ts";
+import { wireConversationHandoffs, wireHandoffs } from "../wiring/handoffs.ts";
 import { createInstallationConfigSource } from "../wiring/installation-config.ts";
 import { wireM1JudgmentRunner } from "../wiring/m1-judgments.ts";
 import { wireOutbound } from "../wiring/outbound.ts";
@@ -1836,6 +1836,13 @@ const conversationReads = wireConversationReads({
   channels: channelReads,
   logger,
 });
+const handoffTools = wireConversationHandoffs({
+  turns: conversationReadToolStore,
+  agents,
+  channelReads,
+  sharing: slackChannelKinds,
+  slack: slackReads,
+});
 // Wakes the polls on the turn queue; while it hears nothing they poll as before.
 const conversationTurnNotifier =
   conversationRuntime === null
@@ -2395,7 +2402,11 @@ logger.info("API listening", { port: server.port });
 
 const runtimeRoutes = await startupWait(
   "database",
-  () => runtimeEnrollment.routes(conversationTurns, conversationReads),
+  () =>
+    runtimeEnrollment.routes(conversationTurns, {
+      ...conversationReads,
+      handoffTools,
+    }),
   isStorageUnavailable,
 );
 // /internal, which the public listener above does not serve at all.

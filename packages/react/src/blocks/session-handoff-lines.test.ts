@@ -27,7 +27,9 @@ const message = (
   created_at: at(minute),
 });
 
-const handoff = (extra: Partial<HandoffView> = {}): HandoffView =>
+const handoff = (
+  extra: Partial<Omit<HandoffView, "id">> & { id?: string } = {},
+): HandoffView =>
   ({
     id: "h-1",
     state: "working",
@@ -164,7 +166,8 @@ describe("withHandoffs", () => {
   });
 });
 
-const ids2 = (handoffs: readonly HandoffView[]) => handoffs.map(({ id }) => id);
+const ids2 = (handoffs: readonly HandoffView[]): string[] =>
+  handoffs.map(({ id }) => id);
 
 describe("standing", () => {
   const ended = (end_reason: HandoffView["end_reason"]) =>

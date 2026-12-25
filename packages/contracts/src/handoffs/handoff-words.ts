@@ -76,6 +76,8 @@ export const HANDOFF_TEXT_MAX = 20_000;
 export const HAND_OFF_REFUSAL_VALUES = [
   // The turn is of work no person asked for: a routine's, a bot's, a key's.
   "not_asked_by_person",
+  // The person who asked has no linked Werft account: nobody's rights to use.
+  "account_not_linked",
   // A wait or a follow-up woke the turn, not a person or an answer.
   "not_a_person_turn",
   // The turn does work another agent handed it.

@@ -25,6 +25,7 @@ import {
   agentHandoffs,
   agentReleases,
   agents,
+  handoffMessages,
   sessions,
   turns,
 } from "../schema.ts";
@@ -155,6 +156,11 @@ export const createHandoffCallStore = (
       agentId,
       sessionId: sessionId as SessionId,
       sequence: turn.sequence,
+      giver: {
+        at: "session",
+        sessionId: sessionId as SessionId,
+        turnSequence: turn.sequence,
+      },
       facts: {
         ...begun,
         handed: session.handedByAgentId !== null,
@@ -175,19 +181,25 @@ export const createHandoffCallStore = (
     };
   },
 
-  async givenBy(sessionId, id) {
+  async givenBy(from, id) {
     const rows = await db
       .select({
         id: agentHandoffs.id,
         title: agentHandoffs.title,
+        titleSources: sql<unknown>`(SELECT r.sources FROM ${handoffMessages} r
+          WHERE r.handoff_id = ${agentHandoffs.id} AND r.kind = 'request')`,
+        toldChannels: agentHandoffs.toldChannels,
         receiverAgentName: receiverName,
         state: agentHandoffs.state,
         endReason: agentHandoffs.endReason,
+        endToldAt: agentHandoffs.endToldAt,
       })
       .from(agentHandoffs)
       .where(
         and(
-          eq(agentHandoffs.giverSessionId, sessionId as SessionId),
+          "sessionId" in from
+            ? eq(agentHandoffs.giverSessionId, from.sessionId as SessionId)
+            : eq(agentHandoffs.giverTopicId, from.topicId),
           id === undefined ? undefined : eq(agentHandoffs.id, id),
         ),
       )
@@ -196,8 +208,10 @@ export const createHandoffCallStore = (
       db,
       rows.map((row) => row.id),
     );
-    return rows.map((row) => {
+    return rows.map(({ endToldAt, ...row }) => {
       const word = words.get(row.id);
+      // What a stop left untold wakes no turn: it is there to be read.
+      const settled = endToldAt !== null || row.endReason === "giver_stopped";
       return {
         ...row,
         word:
@@ -205,8 +219,9 @@ export const createHandoffCallStore = (
             ? null
             : {
                 kind: word.kind,
-                told: word.deliveredAt !== null,
+                told: word.deliveredAt !== null || settled,
                 text: word.body,
+                sources: word.sources,
               },
       };
     });

@@ -2,6 +2,7 @@
 // only the names other domains use, not a barrel over the directory.
 export { handedSessions } from "./handed-session.ts";
 export { createPostgresHandoffReader } from "./handoff-reader.ts";
+export { giveUpReturn, untoldReturns } from "./handoff-returns.ts";
 export {
   stopAgentHandoffs,
   stopChannelHandoffs,
@@ -12,6 +13,15 @@ export {
   createPostgresHandoffStore,
   type HandoffStoreParts,
 } from "./handoff-store.ts";
+export {
+  recordWake,
+  settleWake,
+  stopConversationHandoffsOf,
+  stopTopicHandoffs,
+  type TopicReturns,
+  toldToTurn,
+  topicReturnsDue,
+} from "./handoff-wakes.ts";
 export {
   emptyHandoffWordsOfSession,
   emptyHandoffWordsOfSource,

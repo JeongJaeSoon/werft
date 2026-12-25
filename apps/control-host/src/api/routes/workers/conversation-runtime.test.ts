@@ -14,6 +14,7 @@ import {
   WORKER_PROTOCOL_ROUTES,
 } from "@werft-ai/contracts";
 import {
+  type ConversationHandoffTools,
   type ConversationReadTools,
   type ConversationRuntimeTurns,
   type ConversationWaitTool,
@@ -38,6 +39,18 @@ const runtimeId = crypto.randomUUID();
 const ENV_TOKEN = { id: expect.any(String), seat: "default", origin: "env" };
 
 function harness(options: { settingTools?: false } = {}) {
+  const handoffCalls: unknown[] = [];
+  let handoffAnswer: Awaited<ReturnType<ConversationHandoffTools["call"]>> = {
+    outcome: "answered",
+    text: "Handed over.",
+    is_error: false,
+  };
+  const handoffs: Pick<ConversationHandoffTools, "call"> = {
+    async call(input) {
+      handoffCalls.push(input);
+      return handoffAnswer;
+    },
+  };
   const waitCalls: unknown[] = [];
   let waitAnswer: Awaited<ReturnType<ConversationWaitTool["call"]>> = {
     outcome: "none_set",
@@ -108,7 +121,11 @@ function harness(options: { settingTools?: false } = {}) {
         readTools,
         ...(options.settingTools === false
           ? {}
-          : { followUpTool: followUps, waitTool: waits }),
+          : {
+              followUpTool: followUps,
+              waitTool: waits,
+              handoffTools: handoffs,
+            }),
         runtimeTokenOf: envRuntimeTokenOf([CURRENT, PREVIOUS]),
       });
       registerWorkerRoutes(router, gateway);
@@ -185,6 +202,10 @@ function harness(options: { settingTools?: false } = {}) {
     followUpCalls,
     answerFollowUps(answer: typeof followUpAnswer) {
       followUpAnswer = answer;
+    },
+    handoffCalls,
+    answerHandoffs(answer: typeof handoffAnswer) {
+      handoffAnswer = answer;
     },
     waitCalls,
     answerWaits(answer: typeof waitAnswer) {
@@ -509,6 +530,7 @@ describe("the conversation runtime's routes", () => {
       "/conversation-runtime/decision-tool",
       "/conversation-runtime/follow-up-tool",
       "/conversation-runtime/wait-tool",
+      "/conversation-runtime/handoff-tool",
     ]) {
       expect(await errorOf(await h.post(path, null, {}))).toEqual({
         status: 401,
@@ -527,6 +549,7 @@ describe("the conversation runtime's routes", () => {
     expect(h.decideCalls).toEqual([]);
     expect(h.followUpCalls).toEqual([]);
     expect(h.waitCalls).toEqual([]);
+    expect(h.handoffCalls).toEqual([]);
   });
 
   test("a follow-up tool call carries its lease and arguments the follow-ups contract takes; the service's verdict on the turn is its status", async () => {
@@ -658,20 +681,66 @@ describe("the conversation runtime's routes", () => {
     }
   });
 
-  test("a control host built without the follow-up or the wait tool refuses it and sets nothing", async () => {
+  test("a call of a tool that hands work on carries its lease, the tool and arguments the tool itself judges; the service's verdict on the turn is its status", async () => {
+    const h = harness();
+    const call = {
+      runtime_id: runtimeId,
+      turn_id: crypto.randomUUID(),
+      lease_id: crypto.randomUUID(),
+      tool: "hand_work",
+      args: { anything: ["the tool", "says what is wrong"] },
+    };
+    const hand = (body: unknown) =>
+      h.post("/conversation-runtime/handoff-tool", CURRENT, body);
+    for (const answer of [
+      { outcome: "answered", text: "Handed over.", is_error: false },
+      { outcome: "answered", text: "No such agent.", is_error: true },
+      { outcome: "refused", reason: "tool_not_allowed" },
+    ] as const) {
+      h.answerHandoffs(answer);
+      const answered = await hand(call);
+      expect<unknown>([answered.status, await answered.json()]).toEqual([
+        200,
+        answer,
+      ]);
+    }
+    expect(h.handoffCalls).toHaveLength(3);
+    expect(h.handoffCalls[0]).toEqual({
+      runtimeId: call.runtime_id,
+      token: ENV_TOKEN,
+      turnId: call.turn_id,
+      leaseId: call.lease_id,
+      tool: call.tool,
+      args: call.args,
+      requestId: expect.any(String),
+    });
+    for (const [outcome, status, code] of [
+      ["unknown_turn", 404, "NOT_FOUND"],
+      ["not_holder", 403, "FORBIDDEN"],
+      ["lease_expired", 409, "REQUEST_EXPIRED"],
+    ] as const) {
+      h.answerHandoffs({ outcome });
+      expect(await errorOf(await hand(call))).toEqual({ status, code });
+    }
+  });
+
+  test("a control host built without the follow-up, the wait or the handoff tools refuses them and sets nothing", async () => {
     const h = harness({ settingTools: false });
-    for (const [path, args] of [
-      ["follow-up-tool", { action: "cancel" }],
+    for (const [path, call] of [
+      ["follow-up-tool", { args: { action: "cancel" } }],
       [
         "wait-tool",
-        { action: "cancel", for: "pr_checks", pull_request_number: 12 },
+        {
+          args: { action: "cancel", for: "pr_checks", pull_request_number: 12 },
+        },
       ],
+      ["handoff-tool", { tool: "hand_work", args: {} }],
     ] as const) {
       const answered = await h.post(`/conversation-runtime/${path}`, CURRENT, {
         runtime_id: runtimeId,
         turn_id: crypto.randomUUID(),
         lease_id: crypto.randomUUID(),
-        args,
+        ...call,
       });
       expect([answered.status, await answered.json()]).toEqual([
         200,

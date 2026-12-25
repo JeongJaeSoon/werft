@@ -7,6 +7,7 @@ import {
   type CONVERSATION_TURN_REPOSITORY_READ_TOOLS,
   type ConversationDecision,
   type ConversationDecisionToolResponse,
+  type ConversationHandoffToolResponse,
   type ConversationReadTool,
   type ConversationReadToolResponse,
   type ConversationRuntimeId,
@@ -78,6 +79,12 @@ export interface ConversationTurnSource {
     args: ConversationWaitToolArgs,
     signal: AbortSignal,
   ): Promise<ConversationWaitToolResponse | { outcome: "turn_not_held" }>;
+  /** One call of a tool that hands work on, as readTool. */
+  handoffTool(
+    turn: Pick<ConversationRuntimeTurn, "turn_id" | "lease_id">,
+    call: { tool: string; args: Record<string, unknown> },
+    signal: AbortSignal,
+  ): Promise<ConversationHandoffToolResponse | { outcome: "turn_not_held" }>;
   /**
    * Tells the control host the leases this runtime holds, which keeps each
    * from ending while the beats come. Returns the turns named that it holds
@@ -167,6 +174,7 @@ export class HttpConversationTurnSource implements ConversationTurnSource {
           "reads_first",
           "repository_read_tools",
           "wait_tools",
+          "handoff_tools",
           "channel_read_tools",
           "instructions_notice",
           "instructions_bytes",
@@ -233,8 +241,20 @@ export class HttpConversationTurnSource implements ConversationTurnSource {
     return this.callTool("/wait-tool", turn, { args }, signal);
   }
 
+  async handoffTool(
+    turn: Pick<ConversationRuntimeTurn, "turn_id" | "lease_id">,
+    call: { tool: string; args: Record<string, unknown> },
+    signal: AbortSignal,
+  ): Promise<ConversationHandoffToolResponse | { outcome: "turn_not_held" }> {
+    return this.callTool("/handoff-tool", turn, call, signal);
+  }
+
   private async callTool<
-    Path extends "/read-tool" | "/decision-tool" | "/wait-tool",
+    Path extends
+      | "/read-tool"
+      | "/decision-tool"
+      | "/wait-tool"
+      | "/handoff-tool",
   >(
     path: Path,
     turn: Pick<ConversationRuntimeTurn, "turn_id" | "lease_id">,

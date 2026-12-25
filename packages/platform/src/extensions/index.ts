@@ -3,9 +3,11 @@
 
 // The built-in werft server belongs to this domain (extensions/builtin).
 export {
+  toolInputSchema,
   WERFT_MCP_METHODS,
   type WerftMcpCall,
   type WerftMcpPart,
+  type WerftMcpTool,
   type WerftMcpToolResult,
   werftTool,
 } from "./builtin/index.ts";

@@ -25,7 +25,9 @@ import {
 } from "../../app.ts";
 import {
   type FollowUpToolCall,
+  type HandoffToolCall,
   registerFollowUpToolRoute,
+  registerHandoffToolRoute,
   registerWaitToolRoute,
   type WaitToolCall,
 } from "../../conversation-follow-up-route.ts";
@@ -70,6 +72,7 @@ export function registerConversationRuntimeRoutes(
     readTools: Pick<ConversationReadTools, "call" | "decide">;
     followUpTool?: FollowUpToolCall;
     waitTool?: WaitToolCall;
+    handoffTools?: HandoffToolCall;
     runtimeTokenOf: (
       token: string | null,
     ) => Promise<ConversationRuntimeBearer | null>;
@@ -391,6 +394,7 @@ export function registerConversationRuntimeRoutes(
 
   registerFollowUpToolRoute(router, deps.followUpTool, { ownProcess, caller });
   registerWaitToolRoute(router, deps.waitTool, { ownProcess, caller });
+  registerHandoffToolRoute(router, deps.handoffTools, { ownProcess, caller });
 }
 
 /**

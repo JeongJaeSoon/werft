@@ -22,6 +22,7 @@ import type { StructuredLogger } from "@werft-ai/observability";
 import {
   type AgentStore,
   type ConversationCalls,
+  type ConversationHandoffTools,
   type ConversationReadTools,
   type ConversationRuntimeBearer,
   type ConversationRuntimeTokenStore,
@@ -30,6 +31,7 @@ import {
   type ConversationWaitTool,
   connectionOf,
   type FollowUpTool,
+  givingToolDefinitions,
   hashToken,
   type MentionTurnRequest,
   type MentionTurnRetryRequests,
@@ -219,6 +221,7 @@ export async function conversationRuntimeRoutes<
     readTools: Pick<ConversationReadTools, "call" | "decide">;
     followUpTool: Pick<FollowUpTool, "call">;
     waitTool: Pick<ConversationWaitTool, "call">;
+    handoffTools: Pick<ConversationHandoffTools, "call">;
   },
 >(
   tokens: Pick<ConversationRuntimeTokenStore, "adoptEnv" | "byHash">,
@@ -376,6 +379,7 @@ export function createMentionConversationTurns(deps: {
             : {}),
           // In a DM too, where it is refused with what works instead.
           ...(WAITS === "on" ? { wait_tools: [CONVERSATION_WAIT_TOOL] } : {}),
+          handoff_tools: givingToolDefinitions(),
           channel_read_tools: [...CHANNEL_READ_TOOL_VALUES],
         },
         {

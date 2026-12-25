@@ -2,7 +2,9 @@ import { describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import {
   AGENT_BUDGET_ZERO_REASON,
+  CONVERSATION_TURN_TEXT_MAX,
   HANDOFF_TEXT_MAX,
+  HANDOFF_TITLE_MAX,
   type HandoffId,
   MESSAGE_MAX_BYTES,
   requesterAuthSchema,
@@ -15,6 +17,7 @@ import {
   handoffErrorOf,
   handoffRequestInput,
   handoffReturnsInput,
+  returnsAtOnce,
 } from "./handoff-pass.ts";
 import type { HandoffBack } from "./ports/handoff-store.ts";
 
@@ -119,6 +122,26 @@ describe("what a giver is told of what came back", () => {
     expect(Buffer.byteLength(input)).toBeLessThanOrEqual(MESSAGE_MAX_BYTES);
     expect(input.split("The rest is left out")).toHaveLength(n + 1);
     expect(input).toContain("(3)");
+  });
+
+  test("a conversation's turn takes what its own input holds, and is told how many more there are", () => {
+    const fits = (message: string) =>
+      message.length <= CONVERSATION_TURN_TEXT_MAX;
+    const told = returnsAtOnce({
+      back: Array.from({ length: 200 }, () =>
+        back({
+          title: "t".repeat(HANDOFF_TITLE_MAX),
+          receiverAgentName: "n".repeat(HANDOFF_TITLE_MAX),
+          text: "\n".repeat(HANDOFF_TEXT_MAX),
+        }),
+      ),
+      goingOn: 1,
+    });
+    expect(told.back.length + told.goingOn).toBe(201);
+    const input = handoffReturnsInput(told, fits);
+    expect(fits(input)).toBe(true);
+    expect(input).toContain(`(${told.goingOn})`);
+    for (const { id } of told.back) expect(input).toContain(id);
   });
 });
 

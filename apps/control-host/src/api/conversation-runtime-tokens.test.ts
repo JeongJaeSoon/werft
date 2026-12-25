@@ -236,6 +236,7 @@ describe("the internal listener's runtime routes at start", () => {
           },
           followUpTool: { call: async () => ({ outcome: "none_set" }) },
           waitTool: { call: async () => ({ outcome: "none_set" }) },
+          handoffTools: { call: async () => ({ outcome: "unknown_turn" }) },
         },
       );
       const { rows } = await client.query<{ live: number }>(

@@ -61,6 +61,7 @@ export const GROWING_TABLES: readonly string[] = [
   "github_webhook_deliveries",
   "github_workflow_dispatches",
   "handoff_messages",
+  "handoff_wakes",
   "idempotency_keys",
   "inbound_events",
   "judgment_batches",

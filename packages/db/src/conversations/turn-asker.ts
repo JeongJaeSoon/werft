@@ -17,8 +17,8 @@ type FollowUpAsker = {
  * Whether the guest setting now keeps the turn from the person who asked for
  * it: as Slack said of them when they asked, else as their linked accounts
  * say. A turn a follow-up woke is asked for by whom the follow-up is for,
- * and one a wait woke by the Werft user it was armed for. False for any other
- * turn no person asked for.
+ * and one a wait or handed work woke by the Werft user it was for. False for
+ * any other turn no person asked for.
  */
 export async function turnClosedToAsker(
   db: Database,
@@ -39,7 +39,8 @@ export async function turnClosedToAsker(
         (SELECT to_jsonb(f) FROM conversation_follow_ups f
           WHERE f.woken_turn_id = t.id) AS woken_by
       FROM conversation_turns t
-      LEFT JOIN ${wokenTurns} w ON w.turn_id = t.id AND w.method = 'wait'
+      LEFT JOIN ${wokenTurns} w ON w.turn_id = t.id
+        AND w.method IN ('wait', 'handoff_turn')
       WHERE t.id = ${turnId}::uuid`),
   );
   if (turn === undefined) return false;

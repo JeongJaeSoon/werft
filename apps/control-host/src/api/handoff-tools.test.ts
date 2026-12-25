@@ -435,7 +435,7 @@ describe("which turn hands work on", () => {
   test("one that is over does not", async () => {
     await call(READ_HANDOFFS_TOOL);
     await giverDone();
-    await refusedAs("no turn of this session is running");
+    await refusedAs("no turn is running here");
   });
 });
 
@@ -590,7 +590,7 @@ describe("asking, answering and declining", () => {
     const answer = { handoff_id: id, answer: "Net." };
     expect((await call(ANSWER_HANDOFF_TOOL, answer, other)).isError).toBe(true);
     const read = await call(READ_HANDOFFS_TOOL, { handoff_id: id }, other);
-    expect(read.text).toBe("This session handed nothing on with that id.");
+    expect(read.text).toBe("Nothing was handed on from here with that id.");
   });
 });
 
@@ -600,7 +600,7 @@ describe("reading what was handed on", () => {
       .text;
 
   test("the words come only once a turn took them, then whole", async () => {
-    expect(await read()).toBe("This session handed nothing on.");
+    expect(await read()).toBe("Nothing was handed on from here.");
     const { id, sessionId } = await working();
     expect(await read(id)).toContain("It wrote nothing yet.");
     const result = `It is 1,204. ${"All of it. ".repeat(1_000)}`;

@@ -82,6 +82,10 @@ export function turnChannelReadTools(
 const turnWaits = (turn: ConversationRuntimeTurn) =>
   turn.wait_tools?.includes(CONVERSATION_WAIT_TOOL) === true;
 
+/** The tools a turn's engine hands work on with: all the turn carries. */
+const turnHandoffTools = (turn: ConversationRuntimeTurn) =>
+  turn.handoff_tools ?? [];
+
 /** The tools a turn's engine is started with. */
 export function turnTools(turn: ConversationRuntimeTurn): string[] {
   return [
@@ -91,6 +95,7 @@ export function turnTools(turn: ConversationRuntimeTurn): string[] {
       ...turnRepositoryReadTools(turn),
       ...turnChannelReadTools(turn),
       ...(turnWaits(turn) ? [CONVERSATION_WAIT_TOOL] : []),
+      ...turnHandoffTools(turn).map(({ name }) => name),
       ...turnDecisionTools(turn),
     ].map((tool) => `mcp__${CONVERSATION_TOOL_SERVER}__${tool}`),
   ];
@@ -119,8 +124,8 @@ const bytesOf = (text: string) => utf8.encode(JSON.stringify(text)).length;
 const TURN_OVERHEAD_BYTES = 1_024;
 
 // The engine was started on one model, provider, output cap and set of
-// decision, wait, repository and channel read tools: a turn on others starts
-// its own, so no turn is given a tool its requester is not.
+// decision, wait, handoff, repository and channel read tools: a turn on others
+// starts its own, so no turn is given a tool its requester is not.
 const startedFor = (turn: ConversationRuntimeTurn) =>
   JSON.stringify([
     turn.model,
@@ -131,6 +136,7 @@ const startedFor = (turn: ConversationRuntimeTurn) =>
     turnRepositoryReadTools(turn),
     turnChannelReadTools(turn),
     turnWaits(turn),
+    turnHandoffTools(turn),
   ]);
 
 /** The platform's word to a turn's engine: with repository reads, how to read. */
@@ -347,6 +353,7 @@ export function createConversationTurnRunner(deps: {
                   turnRepositoryReadTools(turn),
                   turnChannelReadTools(turn),
                   turnWaits(turn),
+                  turnHandoffTools(turn),
                 ),
               ],
             },

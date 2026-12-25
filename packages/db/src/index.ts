@@ -23,6 +23,7 @@ import {
   dropFollowUpsOfRestart,
   forgetFollowUpNotes,
 } from "./conversations/follow-up-wake.ts";
+import { conversationTurnRuns } from "./conversations/handoff-turns.ts";
 import { rewrapInstallationMasterKeyWith } from "./conversations/master-key-rewrap.ts";
 import { conversationSessionSourceParticipation as sessionSources } from "./conversations/session-source-participation.ts";
 import {
@@ -191,6 +192,12 @@ export { createPostgresDirectMessageReadStore } from "./conversations/direct-mes
 export * from "./conversations/engagements.ts";
 export { followUpChain } from "./conversations/follow-up-chain.ts";
 export { createPostgresFollowUpStore } from "./conversations/follow-ups.ts";
+export { createPostgresConversationHandingStore } from "./conversations/handoff-turns.ts";
+export {
+  createPostgresTopicHandoffWakes,
+  type DueTopicReturns,
+  type TopicReturnsJudged,
+} from "./conversations/handoff-wakes.ts";
 export { createPostgresJudgmentBatchStore } from "./conversations/judgment-batches.ts";
 export {
   createPostgresJudgmentBufferStore,
@@ -773,6 +780,7 @@ export const createPostgresHandoffStore = (
   createHandoffStoreWith(db, {
     goesOn: sessionHasOpenWait,
     placeOf: slackSessionPlaceParticipation.place,
+    conversationTurnRuns,
     onError,
   });
 

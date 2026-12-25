@@ -3,6 +3,7 @@ import type {
   AppendMessageInput,
   HandedReturn,
   TextAuthor,
+  WokenBy,
 } from "@werft-ai/platform";
 import type { Database } from "../queries.ts";
 
@@ -64,6 +65,8 @@ export type HandedSessionParticipation = {
     tx: Database,
     input: { sessionId: string; returns: readonly HandedReturn[] },
   ): Promise<HandedWords | null>;
+  /** What came back that woke a conversation's turn, which starts this input. */
+  woke(tx: Database, turnId: string): Promise<HandedInput>;
 };
 
 /** The part handed work has in a stop of the session that handed it on. */
@@ -94,6 +97,16 @@ export async function agentsWords(
   return handedWork.returned(tx, { sessionId, returns: input.handoffReturns });
 }
 
+/** The same of an input a conversation's turn starts, where such words woke it. */
+export const wokeTheTurn = async (
+  tx: Database,
+  handedWork: HandedSessionParticipation,
+  wokenBy: WokenBy | undefined,
+): Promise<HandedInput | null> =>
+  wokenBy?.method === "handoff_turn"
+    ? handedWork.woke(tx, wokenBy.handoff_turn_id)
+    : null;
+
 /** The credential of someone whose request came through other agents, with those. */
 export const passedThrough = ({
   requesterAuth,
@@ -114,4 +127,5 @@ export const withoutHandedWork: HandedSessionParticipation = {
   opened: needsPart,
   answered: needsPart,
   returned: needsPart,
+  woke: needsPart,
 };
