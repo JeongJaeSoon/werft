@@ -215,6 +215,7 @@ integration(
       database = await createTempDatabase({ prefix: "launch_claim_it" });
       pool = new Pool({ connectionString: database.url });
       db = drizzle(pool, { schema });
+      await schema.markDeletionsReplayed(db, await schema.servedBy(db));
       // The Messages upstream, on the host: only the proxy's credential
       // route reaches it, and only with the catalog's key on the request.
       messages = startFakeAnthropicServer(textReply("through the route"), {

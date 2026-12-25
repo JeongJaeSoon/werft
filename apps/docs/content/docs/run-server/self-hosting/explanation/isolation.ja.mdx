@@ -49,6 +49,7 @@ pass 全体は PostgreSQL session advisory lock（`scheduler:pass`）で直列�
 | `0` | 正常（`lastSuccessAt`） | pass が正常完了 |
 | `75` | ロック省略 | 別 pass が lock を保持（成功・失敗に含めず、続くと health stale） |
 | `76` | degraded（`lastDegradedAt`） | 処理は終えたが backoff（`launch_backoff_count`）・quarantine（`launch_quarantined_count`）・交代上限到達（`replacement_exhausted_count`）セッションあり（`completed degraded`、連続失敗 streak をリセット） |
+| `77` | 待機（`waiting`） | API が[記録された削除を DB に適用し直す](/run-server/self-hosting/backup-and-restore#백업-뒤에-지운-내용)前なので何もしない（成功・失敗に含めず、1 秒後に再確認）。`slack` と `reconciler` も同じ |
 | `1` | 失敗 | その他のエラー発生 |
 
 SIGTERM を受けると進行中の pass は次の安全地点で新規予約を止め、`30` 秒以内に終わらなければ強制終了します。scheduler を止めても稼働中の worker は終了せず、slot は次回 pass が worker 不在を確認してから返還されます。1 回の pass は次の順で進みます。

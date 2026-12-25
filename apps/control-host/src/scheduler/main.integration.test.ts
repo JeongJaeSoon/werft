@@ -7,7 +7,9 @@ import {
   createPostgresInstallationConfigStore,
   executions,
   installationConfig,
+  markDeletionsReplayed,
   recordedExecutionSeats,
+  servedBy,
   sessions,
   turns,
   unassignedSessions,
@@ -36,6 +38,7 @@ import { createTempDatabase, type TempDatabase } from "@werft-ai/testkit";
 import { eq, inArray, sql } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
+import { DeletionsNotReplayedError } from "../job-database.ts";
 import { judgeHealth, readStatus } from "../pass-loop/health.ts";
 import { runPassLoop } from "../pass-loop/loop.ts";
 import { main } from "./main.ts";
@@ -126,6 +129,7 @@ function failureRun(options: {
     database = await createTempDatabase({ prefix: options.prefix });
     pool = new Pool({ connectionString: database.url });
     db = drizzle(pool, { schema });
+    await markDeletionsReplayed(db, await servedBy(db));
     if (options.tempDir) dir = await mkdtemp(join(tmpdir(), options.tempDir));
     await session(crashing);
   }, 120_000);
@@ -233,6 +237,14 @@ integration("scheduler pass against Docker and PostgreSQL", () => {
       await db.insert(unassignedSessions).values({ sessionId: id });
     }
   }, 120_000);
+
+  test("before the API has carried out the recorded deletions a pass launches nothing", async () => {
+    await expect(main(environment())).rejects.toThrow(
+      DeletionsNotReplayedError,
+    );
+    expect(await db.$count(executions)).toBe(0);
+    await markDeletionsReplayed(db, await servedBy(db));
+  });
 
   afterAll(async () => {
     const rows = await db
