@@ -296,6 +296,9 @@ async function fill(s: Seeded, options = { thread: true }): Promise<void> {
   await db.execute(sql`
     INSERT INTO session_progress_notes (session_id, turn_sequence, now)
     VALUES (${id}, 1, ${words})`);
+  await db.execute(sql`
+    INSERT INTO session_unread_files (session_id, file_id, reason)
+    VALUES (${id}, 'F0KEPT', 'too_large')`);
 
   await db.execute(sql`
     INSERT INTO control_intents (id, session_id, kind, target_turn_id,

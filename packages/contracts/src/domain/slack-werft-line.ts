@@ -41,6 +41,7 @@ export type SlackWerftWord =
   | "answeredInWordsBy"
   | "answered"
   | "answeredBy"
+  | "unreadFiles"
   | "seeProgress"
   | "seeQuestion";
 
@@ -82,6 +83,7 @@ const ko = {
   answeredInWordsBy: "{name} 님이 글로 답함",
   answered: "답함",
   answeredBy: "{name} 님이 답함",
+  unreadFiles: "파일 {count}개를 읽지 못함",
   seeProgress: "진행 글 보기",
   seeQuestion: "질문 보기",
 } as const satisfies Record<SlackWerftWord, string>;
@@ -126,6 +128,7 @@ export const SLACK_WERFT_LINE: Readonly<
     answeredInWordsBy: "{name} さんが文章で回答",
     answered: "回答済み",
     answeredBy: "{name} さんが回答",
+    unreadFiles: "読めなかったファイル {count} 件",
     seeProgress: "進行状況を見る",
     seeQuestion: "質問を見る",
   },
@@ -165,6 +168,7 @@ export const SLACK_WERFT_LINE: Readonly<
     answeredInWordsBy: "{name} answered in words",
     answered: "Answered",
     answeredBy: "{name} answered",
+    unreadFiles: "Files it couldn't read: {count}",
     seeProgress: "See progress",
     seeQuestion: "See the question",
   },
@@ -181,11 +185,17 @@ function particleTo(answer: string): "로" | "으로" {
 export function slackWerftWord(
   locale: UserLocale,
   word: SlackWerftWord,
-  values: { name?: string; at?: string; thing?: string; answer?: string } = {},
+  values: {
+    name?: string;
+    at?: string;
+    thing?: string;
+    answer?: string;
+    count?: string;
+  } = {},
 ): string {
   const said = { ...values, to: particleTo(values.answer ?? "") };
   return SLACK_WERFT_LINE[locale][word].replace(
-    /\{(name|at|thing|answer|to)\}/g,
+    /\{(name|at|thing|answer|count|to)\}/g,
     (whole, key: keyof typeof said) => said[key] ?? whole,
   );
 }

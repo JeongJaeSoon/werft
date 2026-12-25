@@ -59,6 +59,7 @@ import {
   createPostgresSecretStore,
   createPostgresSessionShareStore,
   createPostgresSlackAppStore,
+  createPostgresSlackFinishTells,
   createPostgresSlackInboundEventStore,
   createPostgresSlackOutboxStore,
   createPostgresSurfaceBindingStore,
@@ -128,8 +129,12 @@ import {
   settingsCatalog,
   settingsDocument,
 } from "../testing/settings.ts";
+import { wireOutboxReadChecks } from "../wiring/channel-reading.ts";
 import { slackCatalog, slackSessionHandler } from "./main.ts";
-import { slackRequestMarksStep } from "./request-marks.ts";
+import {
+  slackFinishTellsStep,
+  slackRequestMarksStep,
+} from "./request-marks.ts";
 
 const CONNECTIONS = `connections:
   main:
@@ -8711,6 +8716,143 @@ describe.each(ENGINES)("a progress link's progress message on %s", (engine) => {
       expect(shown()).toEqual(["white_check_mark"]);
     });
   });
+
+  // Whoever puts the bell on a message that asked for work is told of its end.
+  describe("the bell on the message that asked", () => {
+    const tells = () => createPostgresSlackFinishTells(db);
+    const bell = (fixture: Fixture, slackUserId = PERSON, ts = THREAD) =>
+      tells().tellWhenDone({
+        workspaceId: fixture.workspaceId,
+        teamId: TEAM,
+        channelId: CHANNEL,
+        agentId: fixture.agentId,
+        ts,
+        slackUserId,
+      });
+    const wishes = () => db.select().from(schema.slackFinishTells);
+    const secrets = () => createPostgresSecretStore(db, key);
+    /** The pass a role makes: the answers, who is owed a line, their sends. */
+    const pass = async () => {
+      await outboxPass();
+      await slackFinishTellsStep({
+        db,
+        outbox: createPostgresSlackOutboxStore(db),
+        slack: createSlackBotApi({ apiUrl: slack.url }),
+        botToken: (workspaceId, slackAppId) =>
+          slackBotToken(secrets(), workspaceId, slackAppId),
+        logger,
+        limit: 10,
+        deadline: Date.now() + 10_000,
+      });
+      const { mayReadFinished } = wireOutboxReadChecks(
+        {
+          db,
+          apiUrl: slack.url,
+          appStore: createPostgresSlackAppStore(db, key),
+          secrets,
+          logger,
+        },
+        new AbortController().signal,
+      );
+      await outboxPass({ mayReadFinished });
+    };
+    const told = () =>
+      posted().filter(({ channelId }) => channelId.startsWith("U"));
+    const toldPeople = () =>
+      told()
+        .map(({ channelId }) => channelId)
+        .sort();
+    const asked = async () => {
+      const fixture = await agentInSlack();
+      await mention(fixture, THREAD);
+      return { fixture, sessionId: await sessionOf(fixture) };
+    };
+    const finish = (sessionId: string) =>
+      endTurn(sessionId, 1, "completed", [[text("The secret plan.")]]);
+
+    test("each is told once the work is done, by a link to the answer and none of its words", async () => {
+      const { fixture, sessionId } = await asked();
+      await bell(fixture);
+      await bell(fixture);
+      await bell(fixture, STRANGER);
+      await setTurn(sessionId, "running");
+      await pass();
+      expect(told()).toEqual([]);
+
+      await finish(sessionId);
+      await pass();
+      expect(toldPeople()).toEqual([PERSON, STRANGER]);
+      const [answer] = posted().filter(
+        ({ channelId }) => channelId === CHANNEL,
+      );
+      expect(answer?.text).toStartWith("The secret plan.");
+      for (const line of told()) {
+        expect(JSON.stringify(line)).toContain(
+          `p${answer?.ts.replace(".", "")}`,
+        );
+        expect(JSON.stringify(line)).not.toContain("The secret plan.");
+      }
+
+      // Put on again, or another pass: no one is told twice.
+      await bell(fixture);
+      await pass();
+      await pass();
+      expect(told()).toHaveLength(2);
+      expect(await wishes()).toEqual([]);
+      // It asked for nothing: the work has the one turn it had.
+      expect(await db.select().from(turns)).toHaveLength(1);
+    });
+
+    test("on work already done, its person is told at once", async () => {
+      const { fixture, sessionId } = await asked();
+      await finish(sessionId);
+      await pass();
+      expect(told()).toEqual([]);
+      await bell(fixture);
+      await pass();
+      expect(toldPeople()).toEqual([PERSON]);
+    });
+
+    test("work cut short is told of to no one", async () => {
+      const { fixture, sessionId } = await asked();
+      await bell(fixture);
+      await endTurn(sessionId, 1, "failed");
+      await pass();
+      expect(told()).toEqual([]);
+    });
+
+    test("only those who may read the channel as it is sent are told", async () => {
+      const { fixture, sessionId } = await asked();
+      const [guest, other, left] = ["U0GUEST", "U0OTHERORG", "U0LEFT"];
+      slack.users.set(guest, { isRestricted: true });
+      slack.users.set(other, { teamId: "T0OTHERORG" });
+      for (const who of [PERSON, guest, other, left]) await bell(fixture, who);
+      const room = {
+        id: CHANNEL,
+        name: "ops",
+        isPrivate: true,
+        isArchived: false,
+        members: [APP_ID],
+        people: [PERSON, guest, other],
+      };
+      slack.conversations.push(room);
+      slack.channels.set(CHANNEL, { isPrivate: true });
+      try {
+        await finish(sessionId);
+        await pass();
+        expect(toldPeople()).toEqual([PERSON]);
+      } finally {
+        slack.conversations.splice(slack.conversations.indexOf(room), 1);
+        slack.channels.delete(CHANNEL);
+      }
+    });
+
+    test("on a message that asked for no work, nothing is kept", async () => {
+      const { fixture } = await asked();
+      await bell(fixture, PERSON, "100.000900");
+      expect(await wishes()).toEqual([]);
+    });
+  });
 });
 
 // A task closes on its pull request merged or closed, and on its
@@ -9768,6 +9910,100 @@ describe.each(ENGINES)("a task's time rules on %s", (engine) => {
       deadline: Date.now() + 10_000,
     });
   };
+
+  // A push, a merge or a deployment is asked for as the tool's call.
+  test.each(["question", "permission"] as const)(
+    "no emoji put on the agent's %s card answers it",
+    async (kind) => {
+      const fixture = await agentInSlack();
+      await mention(fixture, THREAD);
+      const sessionId = await sessionOf(fixture);
+      const [session] = await db
+        .select()
+        .from(sessions)
+        .where(eq(sessions.id, sessionId));
+      if (!session) throw new Error("no session");
+      const attemptId = `att-${randomUUID()}`;
+      await db.insert(attempts).values({
+        id: attemptId,
+        sessionId,
+        executionId: `exec-${attemptId}`,
+        leaseEpoch: session.leaseEpoch,
+        executionGeneration: session.executionGeneration,
+        authRevision: session.authRevision,
+        state: "running",
+        leaseExpiresAt: new Date(Date.now() + 60_000),
+      });
+      const [turn] = await db
+        .update(turns)
+        .set({ status: "needs_input", attemptId })
+        .where(eq(turns.sessionId, sessionId))
+        .returning({ id: turns.id });
+      await outboxPass();
+      await db.insert(pendingRequests).values({
+        requestId: `req_${randomUUID()}`,
+        sessionId,
+        turnId: turn?.id ?? 0,
+        attemptId,
+        kind,
+        payload:
+          kind === "question"
+            ? {
+                kind,
+                questions: [
+                  {
+                    question_id: "q0",
+                    prompt: "Ship it?",
+                    options: [
+                      { option_id: "q0o0", label: "Yes" },
+                      { option_id: "q0o1", label: "No" },
+                    ],
+                    multi_select: false,
+                    allow_free_text: true,
+                  },
+                ],
+              }
+            : { kind, tool: "Bash", input: { command: "git status" } },
+        inputHash: "a".repeat(64),
+        expiresAt: new Date(Date.now() + 60_000),
+      });
+      const waiting = () =>
+        db
+          .select({
+            answer: pendingRequests.answer,
+            resolvedAt: pendingRequests.resolvedAt,
+          })
+          .from(pendingRequests);
+      await outboxPass();
+      await outboxPass();
+      const card = posted().find((one) =>
+        (one.options.blocks ?? "").includes(`"${kind}.`),
+      );
+      if (card === undefined)
+        throw new Error(`no card went up: ${JSON.stringify(posted())}`);
+      for (const reaction of [
+        "+1",
+        "-1",
+        "white_check_mark",
+        "robot_face",
+        "mag",
+        "memo",
+        "bell",
+      ]) {
+        await viaGate(fixture, {
+          type: "reaction_added",
+          user: PERSON,
+          reaction,
+          item: { type: "message", channel: CHANNEL, ts: card.ts },
+          item_user: BOT_USER,
+          event_ts: `${Math.floor(Date.now() / 1000)}.000100`,
+        });
+      }
+      await drainInbox();
+      expect(await waiting()).toEqual([{ answer: null, resolvedAt: null }]);
+      expect(await db.select({ id: turns.id }).from(turns)).toHaveLength(1);
+    },
+  );
 
   test("a person's mention in a channel waiting for approval counts, its receipt keeping no text and its task no turn", async () => {
     const sessionId = await sessionInThread(TASK_CLOSING_DEFAULT);

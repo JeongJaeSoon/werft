@@ -298,6 +298,7 @@ describe("database schema", () => {
       "session_shares",
       "session_stops",
       "session_title_requests",
+      "session_unread_files",
       "sessions",
       "settings_generation",
       "setup_links",

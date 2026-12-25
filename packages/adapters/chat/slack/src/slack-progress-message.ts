@@ -46,16 +46,23 @@ export function slackClock(epochSeconds: number): string {
   return `<!date^${seconds}^{time}|${utc} UTC>`;
 }
 
-/** Where an update's state has the work: its first words, and what it names. */
+/**
+ * Where an update's state has the work: its first words, what it names, and
+ * how many of its files could not be read.
+ */
 export function slackProgressState(state: string): {
   stage: string;
   detail: string | undefined;
+  unreadFiles: number;
 } {
-  const [stage = "", , detail] = state.replace(/~\d+$/, "").split(":");
+  const [, mark = "", unread = 0] =
+    /^(.*?)(?:\^(\d+))?(?:~\d+)?$/s.exec(state) ?? [];
+  const [stage = "", , detail] = mark.split(":");
+  const unreadFiles = Number(unread);
   // A last turn that did not complete finished nothing.
   return stage === "idle" && detail === "cut"
-    ? { stage: "halted", detail: undefined }
-    : { stage, detail };
+    ? { stage: "halted", detail: undefined, unreadFiles }
+    : { stage, detail, unreadFiles };
 }
 
 // The stages a person can stop: something runs, will, or is waited for.
@@ -182,6 +189,15 @@ function progressLine(
   }
 }
 
+/**
+ * How many files the work could not read, to end Werft's line with; empty for
+ * none. Which and why are said by the agent and on the web, never here.
+ */
+export const slackUnreadFilesNote = (count: number, locale: UserLocale) =>
+  count === 0
+    ? ""
+    : ` · ${slackWerftWord(locale, "unreadFiles", { count: String(count) })}`;
+
 /** The note's parts in the order they show, each under its heading. */
 function noteParts(
   note: ProgressNoteText,
@@ -252,7 +268,18 @@ export function slackProgressBody(input: {
   nowSeconds: number;
 }): SurfaceOutboxBody {
   const { row, locale } = input;
-  const said = progressLine(row, locale, input.linkUrl, input.nowSeconds);
+  const { unreadFiles } = slackProgressState(row.state);
+  const unread = slackUnreadFilesNote(unreadFiles, locale);
+  const { text, named } = progressLine(
+    row,
+    locale,
+    input.linkUrl,
+    input.nowSeconds,
+  );
+  const said = {
+    text: `${text}${unread}`,
+    named: named === undefined ? undefined : `${named}${unread}`,
+  };
   const stage = shownStage(row.state);
   const { note } = row;
   const parts =

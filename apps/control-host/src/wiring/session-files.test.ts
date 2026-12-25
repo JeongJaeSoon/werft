@@ -17,11 +17,14 @@ function stage(
     body?: BodyInit;
     /** Whether the session's messages still have F1, read by read. */
     has?: () => boolean;
+    /** The store that keeps what could not be read does not answer. */
+    noteFails?: boolean;
   } = {},
 ) {
   const stored = new Map<string, Uint8Array>();
   const calls: string[] = [];
   const warned: unknown[] = [];
+  const noted: (string | null)[] = [];
   const has = options.has ?? (() => true);
   const files = wireSessionFiles({
     files: {
@@ -29,6 +32,10 @@ function stage(
       reader: async (session, fileId) =>
         session === SESSION && fileId === "F1" && has() ? OWNER : null,
       kept: async () => new Set(["F1"]),
+      noteUnread: async (_session, _file, reason) => {
+        if (options.noteFails) throw new Error("storage");
+        noted.push(reason);
+      },
     },
     objects: {
       list: async (prefix) =>
@@ -64,7 +71,7 @@ function stage(
     },
     logger: { warn: (...said: unknown[]) => warned.push(said) } as never,
   });
-  return { files, stored, calls, warned };
+  return { files, stored, calls, warned, noted };
 }
 
 describe("a file attached to a session's message", () => {
@@ -80,13 +87,25 @@ describe("a file attached to a session's message", () => {
 
   test("before the app may read files is not read, and Slack is not asked", async () => {
     for (const scopes of [["chat:write"], null]) {
-      const { files, calls } = stage({ scopes });
+      const { files, calls, noted } = stage({ scopes });
       expect(await files.store(SESSION, "F1")).toEqual({
         outcome: "unread",
         reason: "no_permission",
       });
       expect(calls).toEqual([]);
+      expect(noted).toEqual(["no_permission"]);
     }
+  });
+
+  test("that was read is noted so, and is handed over when the note is lost", async () => {
+    const read = stage();
+    await read.files.store(SESSION, "F1");
+    expect(read.noted).toEqual([null]);
+    const lost = stage({ noteFails: true });
+    expect(await lost.files.store(SESSION, "F1")).toMatchObject({
+      outcome: "stored",
+    });
+    expect(lost.warned).toHaveLength(1);
   });
 
   test("of no message of the session is not read", async () => {

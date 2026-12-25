@@ -13,7 +13,8 @@ import type { SurfaceLinkedTurnTarget } from "../../ports/surface-outbox-store.t
  * for work a person stopped, `source_deleted`, `recovery`, `paused` or
  * `halted` for a session held, and once a message is up and no turn is
  * unfinished `waiting:<last turn>:<what>[:<Slack user>]` or `idle:<last turn>`.
- * `~<revision>` follows when the agent wrote a note.
+ * `^<count>` follows when the agent could not read that many of the work's
+ * files, then `~<revision>` when it wrote a note.
  */
 export type SurfaceProgressDue = SurfaceLinkedTurnTarget & {
   state: string;
@@ -45,4 +46,6 @@ export type SurfacePostFoot = {
   questionTs: string | null;
   /** The thread's progress message, once it is up. */
   progressTs: string | null;
+  /** How many files of the work its agent could not read. */
+  unreadFiles: number;
 };

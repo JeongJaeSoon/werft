@@ -38,6 +38,7 @@ import { sqlLiterals } from "../sql-literals.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { endsProgressMessage, keepsProgressMessage } from "./link-posting.ts";
 import { sessionNoticeLocale } from "./notice-locale.ts";
+import { unreadFileCount } from "./session-files.ts";
 import { nameableThread } from "./session-slack-place.ts";
 
 // What each thread's one progress message should show, when that is not what
@@ -229,7 +230,8 @@ export async function progressDue(
                 AND s.progress_key = 'progress:' || session_links.id
                 AND s.status = 'sent'
             ) THEN coalesce(${outsideWaitMark(link, session)}, ${endedTurnMark(session)}, 'idle:0') END
-          ) || coalesce('~' || (
+          ) || coalesce('^' || NULLIF(${unreadFileCount(sql`session_links.session_id`)}, 0), '')
+          || coalesce('~' || (
             SELECT pn.revision FROM session_progress_notes pn
             WHERE pn.session_id = ${session}), '') END AS state,
           last.dedupe_key AS last_key,
@@ -323,7 +325,7 @@ async function toldOf(
     "note" | "sources" | "sourcesTurn" | "personName" | "since"
   >
 > {
-  const state = row.state.replace(/~\d+$/, "");
+  const state = row.state.replace(/(\^\d+)?(~\d+)?$/, "");
   const [stage, , , slackUserId] = state.split(":");
   const [stop] =
     stage === "stopped"

@@ -8,6 +8,7 @@ import {
   type RoutineLocalTime,
   type RoutinePauseResult,
   type RoutineResumeResult,
+  SLACK_ASK_MENU_CALLBACKS,
   SLACK_INTERACTION_ACTIONS,
   SLACK_NOTE_VIEW_CALLBACK,
   SLACK_NOTICE_MESSAGES,
@@ -1506,6 +1507,17 @@ describe("Slack interactions", () => {
       actions: [{ action_id: "permission.allow", value: "{}" }],
     });
     expect(await send(other)).toMatchObject({ result: "app_mismatch" });
+    const chosen = form({
+      type: "message_action",
+      api_app_id: "A0OTHER",
+      callback_id: SLACK_ASK_MENU_CALLBACKS.take,
+      trigger_id: "t",
+      team: { id: TEAM },
+      user: { id: LINKED },
+      channel: { id: CHANNEL },
+      message: { ts: CARD_TS },
+    });
+    expect(await send(chosen)).toMatchObject({ result: "app_mismatch" });
     expect(
       await send(press("something.else", { s: SESSION, r: "toolu_1" })),
     ).toMatchObject({ result: "ignored" });

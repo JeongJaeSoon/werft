@@ -14,6 +14,7 @@ const NONE: SurfacePostFoot = {
   waits: null,
   questionTs: null,
   progressTs: null,
+  unreadFiles: 0,
 };
 const PROGRESS = "100.000200";
 const QUESTION = "100.000500";
@@ -22,6 +23,7 @@ const WAITS: SurfacePostFoot = {
   waits: { for: "question", personName: "Kim <!channel>" },
   questionTs: QUESTION,
   progressTs: PROGRESS,
+  unreadFiles: 0,
 };
 const logger = { info: () => {}, warn: () => {} };
 const link = (ts: string) =>
@@ -66,6 +68,18 @@ describe("the line under a post", () => {
     );
     expect((await read(NONE))?.foot).toBeNull();
     expect(await read(null)).toBeNull();
+  });
+
+  test("counts the files that could not be read, where no progress message does", async () => {
+    const two = { ...WAITS, unreadFiles: 2 };
+    expect((await read({ ...two, progressTs: null }))?.foot?.text).toBe(
+      "Kim &lt;!channel&gt; 님 답 기다림 · 파일 2개를 읽지 못함",
+    );
+    expect((await read(two))?.foot?.text).toBe(
+      "Kim &lt;!channel&gt; 님 답 기다림",
+    );
+    // No line is added for it alone: the agent's answer says it.
+    expect((await read({ ...NONE, unreadFiles: 2 }))?.foot).toBeNull();
   });
 
   test("goes on with a link of its own when Slack gives none", async () => {

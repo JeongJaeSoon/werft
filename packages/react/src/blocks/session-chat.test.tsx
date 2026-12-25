@@ -1291,6 +1291,33 @@ describe("SessionChat's sides for an instruction, by who asked", async () => {
     expect(show({ message: packed }).textContent).toContain("## Goal");
   });
 
+  test("files that could not be read stand under the message with why, folded or not, and go with it", () => {
+    const over = {
+      message: packed,
+      requester: asked("user", {}),
+      created_by: person,
+      unread_files: [
+        { name: "trace.zip", reason: "unsupported" as const },
+        { name: null, reason: "too_large" as const },
+      ],
+    };
+    const unread = (item: Element) =>
+      [...item.querySelectorAll("[data-slot='session-unread-files'] li")].map(
+        (line) => line.textContent,
+      );
+    const said = [
+      "trace.zip · 그림, PDF, 텍스트 파일이 아닙니다",
+      "이름 없는 파일 · 20MB를 넘습니다",
+    ];
+    expect(unread(show(over))).toEqual(said);
+    const folded = show({ ...over, person_message: null, brief });
+    expect(folded.querySelector("details")?.open).toBe(false);
+    expect(
+      folded.querySelector("details [data-slot='session-unread-files']"),
+    ).toBeNull();
+    expect(unread(folded)).toEqual(said);
+  });
+
   test("work a person only started is a line naming them that opens to its goal, never their words", () => {
     const item = show({
       message: packed,

@@ -163,6 +163,20 @@ describe("a thread's progress message", () => {
     ]);
   });
 
+  test.each([
+    ["running:1^2~3", "진행 중 · ", " · 파일 2개를 읽지 못함"],
+    ["idle:4^1", "마침 · ", " · 파일 1개를 읽지 못함"],
+    ["idle:4", "마침 · ", " 업데이트"],
+  ])(
+    "%s: the files that could not be read are counted at the line's end",
+    async (state, starts, ends) => {
+      const said = (await lineOf(row({ state, note: WORKING }))).elements[0]
+        ?.text;
+      expect(said).toStartWith(`Werft · ${starts}`);
+      expect(said).toEndWith(ends);
+    },
+  );
+
   test("at work: an edit of the same post, what it does now marked in progress", async () => {
     const call = await only(row({ note: WORKING }), { ts: "150.1" });
     expect(call.ts).toBe("150.1");

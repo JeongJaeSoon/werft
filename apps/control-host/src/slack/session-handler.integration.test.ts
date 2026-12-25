@@ -11,6 +11,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import {
   authorizeSlackInput,
   BOT_TALK_HELD_MORE_LINE,
+  createAskMenuPress,
   createOutboxSlackNoticeSink,
   createRowDelivery,
   createSlackAudienceCache,
@@ -54,6 +55,7 @@ import {
   GITHUB_CEILING_NONE,
   inBudgetTimeZone,
   SESSION_SCOPE_VALUES,
+  SLACK_ASK_MENU_CALLBACKS,
   SLACK_INBOUND_MAX_ATTEMPTS,
   SLACK_INTERACTION_ACTIONS,
   SLACK_NOTICE_MESSAGES,
@@ -112,6 +114,7 @@ import {
   launchSession,
 } from "@werft-ai/db/testing/launches";
 import { withGuestUseOpen } from "@werft-ai/db/testing/linked-slack";
+import { claimLaunch } from "@werft-ai/db/testing/sessions";
 import { issueTurnPermit } from "@werft-ai/db/testing/turn-permit";
 import { createLogger } from "@werft-ai/observability";
 import {
@@ -13029,6 +13032,70 @@ describe.each(ENGINES)("an emoji that asks on %s", (engine) => {
     event_ts: "400.000100",
     ...extra,
   });
+  /** An item of the message's ⋯ menu, chosen by `user`. */
+  const choose = async (
+    fixture: Fixture,
+    ts: string,
+    ask: keyof typeof SLACK_ASK_MENU_CALLBACKS = "take",
+    user = PERSON,
+  ) => {
+    const work: Promise<void>[] = [];
+    const refused = () => Promise.reject(new Error("not asked here"));
+    const press = createAskMenuPress(
+      {
+        ok: (result) => ({ kind: "ok", result }),
+        defer: (run) => void work.push(run()),
+        botToken: () => Promise.resolve(randomUUID()),
+        localeOf: () => Promise.resolve("en"),
+        tell: refused,
+        edit: refused,
+        failed: (_pressed, error) => {
+          throw error;
+        },
+        handled: (_agentId, outcome) =>
+          expect(outcome).toMatchObject({ result: "ask_menu:taken" }),
+      },
+      {
+        agents: createPostgresAgentIdentityStore(db),
+        bindings: createPostgresSurfaceBindingStore(db),
+        now: () => new Date(),
+        emoji: {
+          asks: { agentsIn: refused },
+          answer: refused,
+          inbox: createPostgresSlackInboundEventStore(db),
+          slack: createSlackBotApi({ apiUrl: slack.url }),
+        },
+      },
+    );
+    const outcome = await press(fixture.agentId, fixture, {
+      type: "message_action",
+      callback_id: SLACK_ASK_MENU_CALLBACKS[ask],
+      trigger_id: randomUUID(),
+      team: { id: TEAM },
+      user: { id: user },
+      channel: { id: CHANNEL },
+      message: { ts },
+    });
+    expect(outcome).toMatchObject({ result: "accepted" });
+    await Promise.all(work);
+  };
+  const EMOJI_OF = { take: "robot_face", look: "mag", tidy: "memo" } as const;
+  /** The two ways to ask of a message. */
+  const WAYS = [
+    [
+      "an emoji",
+      (fixture, ts, ask = "take", user = PERSON) =>
+        deliver(
+          fixture,
+          reaction(ts, {
+            reaction: EMOJI_OF[ask],
+            user,
+            event_ts: `4${ts}`,
+          }),
+        ),
+    ],
+    ["the menu", choose],
+  ] as [string, typeof choose][];
   const messagesOf = async (fixture: Fixture) => {
     const [session, ...others] = await sessionsOf(fixture);
     expect(others).toEqual([]);
@@ -13065,50 +13132,55 @@ describe.each(ENGINES)("an emoji that asks on %s", (engine) => {
     expect(notices).toEqual([]);
   });
 
-  test("the words follow the emoji, and nothing else of the work does", async () => {
-    const fixture = await agentInSlack();
-    const { handle } = handler();
-    const asked: [string, string][] = [
-      ["robot_face", "Please take this on."],
-      ["mag", "Please look into this. Don't change anything."],
-      ["memo", "Please sum this up."],
-    ];
-    for (const [index, [name]] of asked.entries()) {
-      const ts = `30${index}.000100`;
-      written(ts, "The build is red.");
-      await deliver(
-        fixture,
-        reaction(ts, { reaction: name, event_ts: `40${index}.000100` }),
+  test.each(WAYS)(
+    "the words follow what %s asked, and nothing else of the work does",
+    async (_way, put) => {
+      const fixture = await agentInSlack();
+      const { handle } = handler();
+      const asked = [
+        ["take", "Please take this on."],
+        ["look", "Please look into this. Don't change anything."],
+        ["tidy", "Please sum this up."],
+      ] as const;
+      for (const [index, [ask]] of asked.entries()) {
+        const ts = `30${index}.000100`;
+        written(ts, "The build is red.");
+        await put(fixture, ts, ask);
+        await drain(handle);
+      }
+      const made = await sessionsOf(fixture);
+      expect(made).toHaveLength(3);
+      const first = await Promise.all(
+        made.map(async (session) => (await turnsOf(session.id))[0]?.message),
       );
-      await drain(handle);
-    }
-    const made = await sessionsOf(fixture);
-    expect(made).toHaveLength(3);
-    const first = await Promise.all(
-      made.map(async (session) => (await turnsOf(session.id))[0]?.message),
-    );
-    expect(first.map((text) => text?.split("\n")[0])).toEqual(
-      asked.map(([, words]) => words),
-    );
-    expect(new Set(made.map((session) => session.agentReleaseId)).size).toBe(1);
-  });
+      expect(first.map((text) => text?.split("\n")[0])).toEqual(
+        asked.map(([, words]) => words),
+      );
+      expect(new Set(made.map((session) => session.agentReleaseId)).size).toBe(
+        1,
+      );
+    },
+  );
 
-  test("in a thread with work going on, it is that work's next input", async () => {
-    const fixture = await agentInSlack();
-    const { handle } = handler();
-    await deliver(fixture, mention("100.000100"));
-    await drain(handle);
-    slack.threads.set(`${CHANNEL}/100.000100`, [
-      { ts: "100.000100", user: PERSON, text: "summarize the thread" },
-      { ts: "100.000200", user: WRITER, text: "The tests fail too." },
-    ]);
-    await deliver(fixture, reaction("100.000200", { reaction: "mag" }));
-    expect(await drain(handle)).toMatchObject({ processed: 1 });
-    const said = await messagesOf(fixture);
-    expect(said).toHaveLength(2);
-    expect(said[1]).toStartWith("Please look into this.");
-    expect(said[1]).toEndWith("\n> The tests fail too.");
-  });
+  test.each(WAYS)(
+    "in a thread with work going on, %s is that work's next input",
+    async (_way, put) => {
+      const fixture = await agentInSlack();
+      const { handle } = handler();
+      await deliver(fixture, mention("100.000100"));
+      await drain(handle);
+      slack.threads.set(`${CHANNEL}/100.000100`, [
+        { ts: "100.000100", user: PERSON, text: "summarize the thread" },
+        { ts: "100.000200", user: WRITER, text: "The tests fail too." },
+      ]);
+      await put(fixture, "100.000200", "look");
+      expect(await drain(handle)).toMatchObject({ processed: 1 });
+      const said = await messagesOf(fixture);
+      expect(said).toHaveLength(2);
+      expect(said[1]).toStartWith("Please look into this.");
+      expect(said[1]).toEndWith("\n> The tests fail too.");
+    },
+  );
 
   test("on a reply, it is asked in the reply's thread", async () => {
     const fixture = await agentInSlack();
@@ -13136,6 +13208,23 @@ describe.each(ENGINES)("an emoji that asks on %s", (engine) => {
     );
     await drain(handle);
     expect(await messagesOf(fixture)).toHaveLength(1);
+  });
+
+  test("the same ask by the emoji and by the menu is one work; another ask is its next input", async () => {
+    const fixture = await agentInSlack();
+    written(POST, "The build is red.");
+    const { handle } = handler();
+    await deliver(fixture, reaction(POST));
+    await choose(fixture, POST);
+    await drain(handle);
+    await choose(fixture, POST);
+    await drain(handle);
+    expect(await messagesOf(fixture)).toHaveLength(1);
+    await choose(fixture, POST, "tidy");
+    await drain(handle);
+    expect((await messagesOf(fixture)).at(-1)).toStartWith(
+      "Please sum this up.",
+    );
   });
 
   test("an emoji that led to no work, its person not let in, gives way to one of someone who is", async () => {
@@ -13166,7 +13255,7 @@ describe.each(ENGINES)("an emoji that asks on %s", (engine) => {
     expect(await sessionsOf(fixture)).toEqual([]);
   });
 
-  // What stops a mention stops the emoji, and tells its person the same.
+  // What stops a mention stops both, and tells their person the same.
   const refused: [string, string, (fixture: Fixture) => unknown][] = [
     [
       "a guest",
@@ -13226,14 +13315,18 @@ describe.each(ENGINES)("an emoji that asks on %s", (engine) => {
           .where(eq(schema.budgetLimits.subjectId, fixture.agentId)),
     ],
   ];
-  test.each(refused)(
-    "%s is answered as their mention is",
-    async (_name, user, arrange) => {
+  test.each(
+    refused.flatMap(([name, ...rest]) =>
+      WAYS.map(([way, put]) => [name, way, put, ...rest] as const),
+    ),
+  )(
+    "%s asking by %s is answered as their mention is",
+    async (_name, _way, put, user, arrange) => {
       const fixture = await agentInSlack();
       await arrange(fixture);
-      const answerTo = async (event: Record<string, unknown>) => {
+      const answerTo = async (ask: () => Promise<unknown>) => {
         const { handle, notices, threadNotices } = handler();
-        await deliver(fixture, event);
+        await ask();
         const { retried } = await drain(handle);
         const { rows } = (await db.execute(
           sql`SELECT status, drop_reason FROM slack_inbound_events
@@ -13249,9 +13342,11 @@ describe.each(ENGINES)("an emoji that asks on %s", (engine) => {
           ],
         };
       };
-      const asMention = await answerTo(mention("200.000100", { user }));
+      const asMention = await answerTo(() =>
+        deliver(fixture, mention("200.000100", { user })),
+      );
       written(POST, "The build is red.");
-      expect(await answerTo(reaction(POST, { user }))).toEqual({
+      expect(await answerTo(() => put(fixture, POST, "take", user))).toEqual({
         ...asMention,
         sessions: asMention.sessions === 0 ? 0 : asMention.sessions + 1,
       });
@@ -14708,31 +14803,30 @@ describe.each(ENGINES)(
       ])(
         "a reply that answers the work's question brings its files to the turn that asked: %s",
         async (_shape, replies, words, files) => {
-          const { fixture, handle, sessionId } = await workThread("running");
-          const launch = await launchSession(db, { sessionId });
-          const attemptId = randomUUID();
-          await db.insert(schema.attempts).values({
-            id: attemptId,
-            sessionId,
-            executionId: launch.executionId,
-            leaseEpoch: 0,
-            executionGeneration: launch.generation,
-            authRevision: 0,
-            state: "running",
-            leaseExpiresAt: new Date(Date.now() + 60_000),
+          const { fixture, handle, sessionId } = await workThread("queued");
+          const gateway = createWorkerGateway({
+            work: schema.createPostgresWorkerUnitOfWork(db),
+            catalog: await settingsCatalog(db),
+            checkpoints: { verify: async () => ({ status: "verified" }) },
+            pending: schema.createPostgresWorkerPendingStore(db),
+            options: {
+              sessionBudget: { costUsd: 1_000, tokens: null },
+              leaseTtlMs: 60_000,
+              sleep: async () => {},
+            },
           });
-          const [turn] = await db
-            .update(turns)
-            .set({ status: "running", attemptId, startedAt: new Date() })
-            .where(eq(turns.sessionId, sessionId))
-            .returning({ id: turns.id });
-          await db.insert(schema.pendingRequests).values({
-            requestId: randomUUID(),
-            sessionId,
-            turnId: turn?.id as number,
-            attemptId,
-            kind: "question",
-            payload: {
+          const { worker } = await claimLaunch(db, gateway, sessionId);
+          const { input } = await gateway.nextInput(
+            worker.principal,
+            worker.scope,
+          );
+          if (!input) throw new Error("no input delivered");
+          await gateway.registerPending(worker.principal, {
+            ...worker.scope,
+            turn_id: input.turn_id,
+            request_id: `req_${randomUUID()}`,
+            input_hash: "a".repeat(64),
+            request: {
               kind: "question",
               questions: [
                 {
@@ -14747,11 +14841,13 @@ describe.each(ENGINES)(
                 },
               ],
             },
-            inputHash: randomUUID(),
-            expiresAt: new Date(Date.now() + 3_600_000),
           });
-          for (const one of replies) await deliver(fixture, one);
-          await drain(handle);
+          // The rest come while the first waits to be judged, and go with it.
+          for (const one of replies) {
+            await deliver(fixture, one);
+            await due();
+            await drain(handle);
+          }
           await judgeReplies("speak");
           await due();
           expect(await drain(handle)).toMatchObject({ failed: 0 });

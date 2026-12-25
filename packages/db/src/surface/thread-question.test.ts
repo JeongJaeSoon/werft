@@ -421,6 +421,28 @@ test("called instead of whoever asked, another person is waited for: on the newe
   expect(await waitedFor()).toEqual(["U0INSTEAD"]);
 });
 
+test("the files the work could not read are counted, on the progress message and under a reply, and no longer once read", async () => {
+  await ownApp();
+  await client.query(
+    `UPDATE agents SET conversation_rollout = 'on' WHERE id = $1`,
+    [agentId],
+  );
+  const files = createPostgresSessionFiles(db);
+  const unread = async (id: string) => ({
+    line: ((await store().progressDue?.(10, 0)) ?? []).map(
+      (row) => row.state.match(/\^\d+/)?.[0] ?? null,
+    ),
+    foot: (await store().postFoot?.(id))?.unreadFiles,
+  });
+  const newest = await posted("reply", "reply:one");
+  expect(await unread(newest.id)).toEqual({ line: [null], foot: 0 });
+  expect(await reply("950.1")).toBe("ok");
+  await files.noteUnread(sessionId, LOG.id, "too_large");
+  expect(await unread(newest.id)).toEqual({ line: ["^1"], foot: 1 });
+  await files.noteUnread(sessionId, LOG.id, null);
+  expect(await unread(newest.id)).toEqual({ line: [null], foot: 0 });
+});
+
 test.each([
   [
     "someone from outside may read",

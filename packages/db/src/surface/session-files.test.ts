@@ -16,7 +16,10 @@ import {
   slackReply,
   slackStart,
 } from "../testing/slack-acceptance.ts";
-import { createPostgresSessionFiles } from "./session-files.ts";
+import {
+  createPostgresSessionFiles,
+  withUnreadFiles,
+} from "./session-files.ts";
 import { recordSlackPostAuthors } from "./slack-post-authors.ts";
 import { createPostgresSlackSourceMarkStore } from "./slack-source-marks.ts";
 
@@ -121,6 +124,45 @@ test("[보안] a file of another channel, posted at the same instant or not, is 
     "F2",
     "F3",
   ]);
+});
+
+test("a file that could not be read shows on the turn it came with, until it is read or gone", async () => {
+  const { sessionId, workspaceId } = await twoTurns();
+  const other = await twoTurns();
+  const shown = async (of = sessionId, deleted: string | null = null) =>
+    (
+      await withUnreadFiles(
+        db,
+        of,
+        ["1", "2"].map((turn_id) => ({
+          turn_id,
+          source_deleted_at: deleted,
+        })) as never[],
+      )
+    ).map((turn: { unread_files?: unknown }) => turn.unread_files);
+  expect(await shown()).toEqual([undefined, undefined]);
+  await files().noteUnread(sessionId, "F2", "failed");
+  await files().noteUnread(sessionId, "F2", "too_large");
+  await files().noteUnread(sessionId, "F1", "unsupported");
+  await files().noteUnread(sessionId, "F3", "failed");
+  const first = [
+    { name: "a.png", reason: "unsupported" },
+    { name: "b.log", reason: "too_large" },
+  ];
+  expect(await shown()).toEqual([first, [{ name: "c.pdf", reason: "failed" }]]);
+  expect(await shown(other.sessionId)).toEqual([undefined, undefined]);
+  expect(await shown(sessionId, "2026-12-25T00:00:00.000Z")).toEqual([
+    undefined,
+    undefined,
+  ]);
+  await files().noteUnread(sessionId, "F3", null);
+  expect(await shown()).toEqual([first, undefined]);
+  await createPostgresSlackSourceMarkStore(db).dropFile({
+    workspaceId,
+    teamId: SLACK_TEAM,
+    fileId: "F1",
+  });
+  expect(await shown()).toEqual([first.slice(1), undefined]);
 });
 
 test("a deleted message takes its files along, and its settled session is collected again", async () => {

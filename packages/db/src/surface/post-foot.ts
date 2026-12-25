@@ -9,6 +9,7 @@ import {
 } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { answererOf, outsideWaitMark, personAt } from "./progress-due.ts";
+import { unreadFileCount } from "./session-files.ts";
 import { nameableThread, readByMembersOnly } from "./session-slack-place.ts";
 
 // What the line under an agent's post says: whom the work waits for, under
@@ -75,6 +76,7 @@ export async function postFootOf(
     channel_id: string;
     mark: string;
     progress_ts: string | null;
+    unread_files: number;
   }>(
     await db.execute(sql`
       SELECT o.session_link_id, o.workspace_id, i.team_id, o.installation_id,
@@ -84,7 +86,8 @@ export async function postFootOf(
          WHERE p.installation_id = o.installation_id
            AND p.progress_key = 'progress:' || o.session_link_id
            AND p.status = 'sent'
-         ORDER BY p.seq DESC LIMIT 1) AS progress_ts
+         ORDER BY p.seq DESC LIMIT 1) AS progress_ts,
+        ${unreadFileCount(sql`session_links.session_id`)} AS unread_files
       ${ofReply}
       WHERE o.id = ${id}::uuid
         AND (o.kind = 'reply'
@@ -127,6 +130,7 @@ export async function postFootOf(
           },
     questionTs: asked ?? null,
     progressTs: row.progress_ts,
+    unreadFiles: row.unread_files,
   };
 }
 

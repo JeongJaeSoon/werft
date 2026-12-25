@@ -91,6 +91,7 @@ import { slackSessionThreadNotices } from "./surface/model-cut-notices.ts";
 import { slackOutsideStopNotices } from "./surface/outside-stop-notices.ts";
 import { slackSessionCleanupNotices } from "./surface/session-cleanup-notice.ts";
 import { slackSessionCloseParticipation } from "./surface/session-close-participation.ts";
+import { withUnreadFiles } from "./surface/session-files.ts";
 import { slackSessionInputParticipation } from "./surface/session-input-participation.ts";
 import { sessionProgressOf } from "./surface/session-progress.ts";
 import { slackSessionPurgeParticipation } from "./surface/session-purge-participation.ts";
@@ -517,7 +518,11 @@ export const createPostgresSessionReader = (
         items: await withStartingRoutines(
           db,
           ownerId,
-          await withTurnWords(db, sessionId, items),
+          await withUnreadFiles(
+            db,
+            sessionId,
+            await withTurnWords(db, sessionId, items),
+          ),
           sources,
         ),
       };
@@ -528,7 +533,11 @@ export const createPostgresSessionReader = (
       const [asked] = await withStartingRoutines(
         db,
         ownerId,
-        await withTurnWords(db, sessionId, [turn]),
+        await withUnreadFiles(
+          db,
+          sessionId,
+          await withTurnWords(db, sessionId, [turn]),
+        ),
         sources,
       );
       return asked ?? turn;

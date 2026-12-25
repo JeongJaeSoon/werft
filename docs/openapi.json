@@ -13738,6 +13738,45 @@
               }
             ]
           },
+          "unread_files": {
+            "description": "The files attached in Slack to the turn's message, or to an answer the turn asked for, that the agent could not read. Absent when there are none, for a deleted source, in an audit read where `audit_slack_text_hidden` leaves `message` empty, and from a server before the field.",
+            "minItems": 1,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "description": "As its poster named it; null when Slack does not say."
+                },
+                "reason": {
+                  "type": "string",
+                  "enum": [
+                    "no_permission",
+                    "too_large",
+                    "unsupported",
+                    "external",
+                    "deleted",
+                    "failed"
+                  ],
+                  "description": "`no_permission`: the agent's Slack app may not read files. `too_large`: over the size a session takes. `unsupported`: neither a picture, a PDF nor text. `external`: kept outside Slack. `deleted`: deleted in Slack. `failed`: Slack or the installation's storage did not answer; it is asked for again."
+                }
+              },
+              "required": [
+                "name",
+                "reason"
+              ],
+              "additionalProperties": false
+            }
+          },
           "terminal_reason": {
             "anyOf": [
               {
@@ -14309,6 +14348,45 @@
                 "type": "null"
               }
             ]
+          },
+          "unread_files": {
+            "description": "The files attached in Slack to the turn's message, or to an answer the turn asked for, that the agent could not read. Absent when there are none, for a deleted source, in an audit read where `audit_slack_text_hidden` leaves `message` empty, and from a server before the field.",
+            "minItems": 1,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "description": "As its poster named it; null when Slack does not say."
+                },
+                "reason": {
+                  "type": "string",
+                  "enum": [
+                    "no_permission",
+                    "too_large",
+                    "unsupported",
+                    "external",
+                    "deleted",
+                    "failed"
+                  ],
+                  "description": "`no_permission`: the agent's Slack app may not read files. `too_large`: over the size a session takes. `unsupported`: neither a picture, a PDF nor text. `external`: kept outside Slack. `deleted`: deleted in Slack. `failed`: Slack or the installation's storage did not answer; it is asked for again."
+                }
+              },
+              "required": [
+                "name",
+                "reason"
+              ],
+              "additionalProperties": false
+            }
           },
           "terminal_reason": {
             "anyOf": [
@@ -17581,6 +17659,45 @@
                           "type": "null"
                         }
                       ]
+                    },
+                    "unread_files": {
+                      "description": "The files attached in Slack to the turn's message, or to an answer the turn asked for, that the agent could not read. Absent when there are none, for a deleted source, in an audit read where `audit_slack_text_hidden` leaves `message` empty, and from a server before the field.",
+                      "minItems": 1,
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "name": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "description": "As its poster named it; null when Slack does not say."
+                          },
+                          "reason": {
+                            "type": "string",
+                            "enum": [
+                              "no_permission",
+                              "too_large",
+                              "unsupported",
+                              "external",
+                              "deleted",
+                              "failed"
+                            ],
+                            "description": "`no_permission`: the agent's Slack app may not read files. `too_large`: over the size a session takes. `unsupported`: neither a picture, a PDF nor text. `external`: kept outside Slack. `deleted`: deleted in Slack. `failed`: Slack or the installation's storage did not answer; it is asked for again."
+                          }
+                        },
+                        "required": [
+                          "name",
+                          "reason"
+                        ],
+                        "additionalProperties": false
+                      }
                     },
                     "terminal_reason": {
                       "anyOf": [

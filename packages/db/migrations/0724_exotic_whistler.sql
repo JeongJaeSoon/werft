@@ -1,14 +1,15 @@
 -- migrate:no-transaction
 -- The note an agent keeps of its work, what a stop waits on and who asked it,
--- the files attached to a Slack post, what a person asks by an emoji on one,
--- the emoji that tells where a request stands, and who is to be told of its
--- end. The new columns are nullable or have a constant default, so no row is
--- rewritten. Each CHECK is added NOT VALID, dropped first in the same statement
--- so no write lands between, then validated in a statement of its own. The
--- ALTERs would queue writers behind them while they wait on another session's
--- lock, so that wait ends. An older image leaves a finish_dm row pending. The last two indexes are on tables that grow, so they are
--- built without blocking writes. Every statement may run again after a failure
--- part way.
+-- the files attached to a Slack post and which of them could not be read, what
+-- a person asks by an emoji on one, the emoji that tells where a request
+-- stands, and who is to be told of its end. The new columns are nullable or
+-- have a constant default, so no row is rewritten. Each CHECK is added NOT
+-- VALID, dropped first in the same statement so no write lands between, then
+-- validated in a statement of its own. The ALTERs would queue writers behind
+-- them while they wait on another session's lock, so that wait ends. An older
+-- image leaves a finish_dm row pending. The last two indexes are on tables that
+-- grow, so they are built without blocking writes. Every statement may run
+-- again after a failure part way.
 SET lock_timeout = '30s';--> statement-breakpoint
 CREATE TABLE IF NOT EXISTS "session_progress_notes" (
 	"session_id" uuid PRIMARY KEY NOT NULL,
@@ -22,6 +23,14 @@ CREATE TABLE IF NOT EXISTS "session_progress_notes" (
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
 	CONSTRAINT "session_progress_notes_said_check" CHECK ("session_progress_notes"."plan" IS NOT NULL OR "session_progress_notes"."now" IS NOT NULL),
 	CONSTRAINT "session_progress_notes_session_id_sessions_id_fk" FOREIGN KEY ("session_id") REFERENCES "public"."sessions"("id") ON DELETE no action ON UPDATE no action
+);--> statement-breakpoint
+CREATE TABLE IF NOT EXISTS "session_unread_files" (
+	"session_id" uuid NOT NULL,
+	"file_id" text NOT NULL,
+	"reason" text NOT NULL,
+	CONSTRAINT "session_unread_files_pk" PRIMARY KEY("session_id","file_id"),
+	CONSTRAINT "session_unread_files_reason_check" CHECK ("session_unread_files"."reason" IN ('no_permission','too_large','unsupported','external','deleted','failed')),
+	CONSTRAINT "session_unread_files_session_id_sessions_id_fk" FOREIGN KEY ("session_id") REFERENCES "public"."sessions"("id") ON DELETE no action ON UPDATE no action
 );--> statement-breakpoint
 CREATE TABLE IF NOT EXISTS "slack_emoji_asks" (
 	"workspace_id" uuid NOT NULL,

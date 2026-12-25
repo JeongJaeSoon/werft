@@ -73,7 +73,8 @@ function writtenAt(row: { payload: unknown; receivedAt: Date }): number {
 /**
  * The channel an event's row takes its turn in, `<slack_app_id>:<channel>`:
  * a DM is a channel too, and a channel event (a member, a rename, an
- * archive) waits in the line of the messages it changes the rules for. Read
+ * archive) waits in the line of the messages it changes the rules for, and an
+ * emoji names the channel of the message it is on. Read
  * from the payload, which a received row keeps, so rows stored with a
  * thread's conversation_key line up with the rest of their channel. Null
  * for an event that names no channel.
@@ -83,6 +84,7 @@ const lane = (alias: string) =>
     `(${alias}.slack_app_id::text || ':' || NULLIF(CASE jsonb_typeof(${alias}.payload->'event'->'channel')
       WHEN 'string' THEN ${alias}.payload->'event'->>'channel'
       WHEN 'object' THEN ${alias}.payload->'event'->'channel'->>'id'
+      ELSE ${alias}.payload->'event'->'item'->>'channel'
     END, ''))`,
   );
 

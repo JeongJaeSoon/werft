@@ -13,6 +13,7 @@ import type {
 import type { SlackBotApi } from "./slack-config-api.ts";
 import type { SlackInboxLogger } from "./slack-inbox.ts";
 import { slackPermalinkOf } from "./slack-permalink.ts";
+import { slackUnreadFilesNote } from "./slack-progress-message.ts";
 import { escapeMrkdwn } from "./slack-prompts.ts";
 
 // Werft's line under an agent's reply or question: whom the work waits for,
@@ -50,7 +51,7 @@ export function createSlackPostFoot(deps: {
         ? (["seeQuestion", questionTs] as const)
         : (["seeProgress", progressTs] as const);
     const [unnamed, named] = WAIT_WORDS[waits?.for ?? "question"];
-    const text =
+    const wait =
       waits === null
         ? ""
         : waits.personName === null
@@ -58,6 +59,11 @@ export function createSlackPostFoot(deps: {
           : slackWerftWord(locale, named, {
               name: escapeMrkdwn(waits.personName),
             });
+    // Where the thread has a progress message, that one's line says it.
+    const text =
+      wait === "" || progressTs !== null
+        ? wait
+        : `${wait}${slackUnreadFilesNote(said.unreadFiles, locale)}`;
     if (ts === null) {
       return { rendered: said.rendered, foot: text === "" ? null : { text } };
     }

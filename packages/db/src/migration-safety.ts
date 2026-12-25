@@ -111,6 +111,7 @@ export const GROWING_TABLES: readonly string[] = [
   "session_shares",
   "session_stops",
   "session_title_requests",
+  "session_unread_files",
   "sessions",
   "slack_emoji_asks",
   "slack_finish_tells",

@@ -1,5 +1,10 @@
-import type { TurnFile } from "@werft-ai/contracts";
-import { sql } from "drizzle-orm";
+import type {
+  TurnFile,
+  TurnFileUnread,
+  TurnUnreadFile,
+} from "@werft-ai/contracts";
+import type { TurnRecord } from "@werft-ai/platform";
+import { type SQL, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { collectObjectsAgain } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
@@ -12,7 +17,7 @@ import { rowsOf } from "../statement-rows.ts";
 /** A file as its post's row keeps it: what Slack calls it, never its bytes. */
 export type SlackPostFile = { id: string; name: string | null };
 
-const filesOf = (sessionId: string) => sql`
+const filesOf = (sessionId: SQL) => sql`
   SELECT t.sequence, s.workspace_id, s.agent_release_id, p.ts, file.position,
     file.value->>'id' AS id, file.value->>'name' AS name
   FROM turns t
@@ -24,9 +29,20 @@ const filesOf = (sessionId: string) => sql`
     AND p.ts = source.value->>'ts'
   CROSS JOIN LATERAL jsonb_array_elements(p.files)
     WITH ORDINALITY AS file (value, position)
-  WHERE t.session_id = ${sessionId}::uuid
+  WHERE t.session_id = ${sessionId}
     AND jsonb_typeof(t.sources->'direct') = 'array'
     AND p.files IS NOT NULL`;
+
+const idOf = (sessionId: string) => sql`${sessionId}::uuid`;
+
+/** How many files of the session its agent could not read. */
+export const unreadFileCount = (sessionId: SQL) => sql`(
+  CASE WHEN EXISTS (SELECT 1 FROM session_unread_files u
+    WHERE u.session_id = ${sessionId})
+  THEN (SELECT count(DISTINCT f.id)::int FROM (${filesOf(sessionId)}) f
+    JOIN session_unread_files u ON u.session_id = ${sessionId}
+      AND u.file_id = f.id)
+  ELSE 0 END)`;
 
 export function createPostgresSessionFiles(db: Database) {
   return {
@@ -45,7 +61,7 @@ export function createPostgresSessionFiles(db: Database) {
               JOIN turns parked ON parked.id = c.parked_turn_id
               WHERE t.session_id = ${sessionId}::uuid
                 AND t.sequence = ${turn})) AS own
-          FROM (${filesOf(sessionId)}) f WHERE sequence <= ${turn}
+          FROM (${filesOf(idOf(sessionId))}) f WHERE sequence <= ${turn}
           GROUP BY id ORDER BY min(ts), min(position), id`),
       );
       return rows.map(({ id, name, own }) => ({
@@ -61,7 +77,8 @@ export function createPostgresSessionFiles(db: Database) {
     ): Promise<{ workspaceId: string; agentId: string } | null> {
       const [row] = rowsOf<{ workspace_id: string; agent_id: string }>(
         await db.execute(sql`
-          SELECT f.workspace_id, r.agent_id FROM (${filesOf(sessionId)}) f
+          SELECT f.workspace_id, r.agent_id
+          FROM (${filesOf(idOf(sessionId))}) f
           JOIN agent_releases r ON r.id = f.agent_release_id
           WHERE f.id = ${fileId} LIMIT 1`),
       );
@@ -69,16 +86,58 @@ export function createPostgresSessionFiles(db: Database) {
         ? null
         : { workspaceId: row.workspace_id, agentId: row.agent_id };
     },
+    /** Keeps why the file could not be read, or that it was (null). */
+    async noteUnread(
+      sessionId: string,
+      fileId: string,
+      reason: TurnFileUnread | null,
+    ): Promise<void> {
+      await db.execute(
+        reason === null
+          ? sql`DELETE FROM session_unread_files
+              WHERE session_id = ${sessionId}::uuid AND file_id = ${fileId}`
+          : sql`INSERT INTO session_unread_files (session_id, file_id, reason)
+              VALUES (${sessionId}::uuid, ${fileId}, ${reason})
+              ON CONFLICT (session_id, file_id)
+              DO UPDATE SET reason = EXCLUDED.reason`,
+      );
+    },
     /** The files the session's object store may keep. */
     async kept(sessionId: string): Promise<ReadonlySet<string>> {
       const rows = rowsOf<{ id: string }>(
         await db.execute(
-          sql`SELECT DISTINCT id FROM (${filesOf(sessionId)}) f`,
+          sql`SELECT DISTINCT id FROM (${filesOf(idOf(sessionId))}) f`,
         ),
       );
       return new Set(rows.map(({ id }) => id));
     },
   };
+}
+
+/** The turns with the files of their messages the agent could not read. */
+export async function withUnreadFiles<T extends TurnRecord>(
+  db: Database,
+  sessionId: string,
+  records: T[],
+): Promise<T[]> {
+  const rows = rowsOf<TurnUnreadFile & { sequence: number }>(
+    await db.execute(sql`
+      SELECT f.sequence, max(f.name) AS name, u.reason
+      FROM session_unread_files u
+      JOIN (${filesOf(idOf(sessionId))}) f ON f.id = u.file_id
+      WHERE u.session_id = ${sessionId}::uuid
+      GROUP BY f.sequence, f.id, u.reason
+      ORDER BY f.sequence, min(f.ts), min(f.position), f.id`),
+  );
+  if (rows.length === 0) return records;
+  return records.map((turn) => {
+    const unread_files = rows
+      .filter(({ sequence }) => sequence === Number(turn.turn_id))
+      .map(({ name, reason }) => ({ name, reason }));
+    return unread_files.length === 0 || turn.source_deleted_at !== null
+      ? turn
+      : { ...turn, unread_files };
+  });
 }
 
 /**

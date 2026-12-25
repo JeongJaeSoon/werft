@@ -102,6 +102,7 @@ export const SESSION_TABLES_ON_PURGE = {
   session_share_targets: "purge",
   session_shares: "purge",
   session_stops: "purge",
+  session_unread_files: "purge",
   session_title_requests: "purge",
   slack_outbox: "purge",
   // A conversation record that goes with its conversation turn, not the session.

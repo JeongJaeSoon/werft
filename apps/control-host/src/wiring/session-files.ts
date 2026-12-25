@@ -94,18 +94,26 @@ export function wireSessionFiles(deps: {
   return {
     upToTurn: (sessionId, turn) => files.upToTurn(sessionId, turn),
     async store(sessionId, fileId) {
-      try {
-        return await read(sessionId, fileId);
-      } catch (error) {
-        deps.logger.warn(
-          "A file attached to a session's message was not read",
-          {
-            session_id: sessionId,
-            error_name: error instanceof Error ? error.name : "UnknownError",
-          },
+      const failed = (message: string, error: unknown) =>
+        deps.logger.warn(message, {
+          session_id: sessionId,
+          error_name: error instanceof Error ? error.name : "UnknownError",
+        });
+      const answer = await read(sessionId, fileId).catch((error) => {
+        failed("A file attached to a session's message was not read", error);
+        return { outcome: "unread", reason: "failed" } as const;
+      });
+      // What people are shown of it never holds the file back from the work.
+      await files
+        .noteUnread(
+          sessionId,
+          fileId,
+          answer.outcome === "unread" ? answer.reason : null,
+        )
+        .catch((error) =>
+          failed("Whether a session's file was read was not kept", error),
         );
-        return { outcome: "unread", reason: "failed" };
-      }
+      return answer;
     },
   };
 }
