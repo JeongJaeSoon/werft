@@ -224,6 +224,10 @@ scheduler は、worker が終了して 24 時間を過ぎた開いているセ�
 
 サポート窓口・ローリング更新・checkpoint 復元契約の詳細は[単一サーバーアップグレードのアップグレード互換性](/run-server/self-hosting/upgrade-compose#업그레이드-호환성)、drain 規則は[実行隔離](/run-server/self-hosting/explanation/isolation#계약이-오를-때-claim된-worker의-drain)、空 bucket の起動拒否は[checkpoint bucket 準備](/run-server/self-hosting/prepare-storage#비워진-bucket)と[バックアップと復元](/run-server/self-hosting/backup-and-restore#kubernetes-설치)を参照してください。
 
+### 会話を非表示にし、削除するリリース [#대화를-숨기고-삭제하는-릴리스]
+
+`v0.6.19` の次の版から、コンソールで会話を非表示にし、削除します。**非表示の会話があるときは、前の版に戻さないでください。** 前の版では、非表示の会話が再び表示されます。非表示の会話と予約した削除を確認する場所と、戻してからもう一度上げるとどうなるかは、[単一サーバーアップグレードの該当リリースの節](/run-server/self-hosting/upgrade-compose#대화를-숨기고-삭제하는-릴리스)を参照してください。
+
 ### セッション内の `git push` が使えるようになるリリース [#세션-안의-git-push가-열리는-릴리스]
 
 `v0.6.18` の次の版から、GitHub をオンにしたエージェントは、共有セッション内の `git push` で GitHub に push できます。前の版はすべて拒否していました。**上げる前に、守りたいブランチを [GitHub ruleset](/integrations/github#default-branch-protection) に入れます。** サーバーが拒否するものと push を止める方法は、[単一サーバーアップグレードの該当リリースの節](/run-server/self-hosting/upgrade-compose#세션-안의-git-push가-열리는-릴리스)を参照してください。
