@@ -58,6 +58,7 @@ import { useState } from "react";
 import { shownOnly } from "../../api/conversation-lists.ts";
 import { useRole } from "../../auth/guard.tsx";
 import { useAgentAccess } from "../../components/agent-access.tsx";
+import { channelText } from "../../components/channel-text.ts";
 import { LoadFailure } from "../../components/load-failure.tsx";
 import { PagedListFooter } from "../../components/paged-list-footer.tsx";
 import { reasonKey } from "../../components/refusal.ts";
@@ -839,7 +840,9 @@ function ProposalWords({ proposal }: { readonly proposal: OpenProposal }) {
               {" "}
               ·{" "}
               {t("agent.routines.proposals.lookedAt", {
-                channels: lookedAt.map(watchedName).join(", "),
+                channels: lookedAt
+                  .map((channel) => watchedName(t, channel))
+                  .join(", "),
               })}
             </>
           ) : null}
@@ -857,13 +860,17 @@ function ProposalWords({ proposal }: { readonly proposal: OpenProposal }) {
   );
 }
 
-const watchedName = ({
-  channel_id,
-  name,
-}: {
-  readonly channel_id: string;
-  readonly name: string | null;
-}) => (name === null ? channel_id : `#${name}`);
+const watchedName = (
+  t: Translate,
+  {
+    channel_id: id,
+    ...told
+  }: {
+    readonly channel_id: string;
+    readonly name: string | null;
+    readonly is_private?: boolean | undefined;
+  },
+) => channelText(t, { id, ...told });
 
 const UNPOSTED_REASON = {
   unposted: "agent.routines.unposted.unposted",
@@ -1188,7 +1195,7 @@ function RunTable({ runs }: { readonly runs: readonly RoutineRun[] }) {
                           className="whitespace-normal wrap-anywhere"
                         >
                           {t("agent.routines.run.channelSkipped", {
-                            channel: watchedName(channel),
+                            channel: watchedName(t, channel),
                           })}{" "}
                           {t(why)}
                         </Text>

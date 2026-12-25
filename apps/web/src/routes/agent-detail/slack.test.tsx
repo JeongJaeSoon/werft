@@ -1087,7 +1087,7 @@ describe("Slack management", () => {
     expect(within(list).queryByText("공개")).toBeNull();
     expect(
       within(list).getByText("비공개").parentElement?.textContent,
-    ).toContain("C8");
+    ).toContain("비공개 채널 C8");
     await user.click(screen.getByRole("button", { name: "채널 추가" }));
     const dialog = screen.getByRole("dialog");
     await within(dialog).findByText("#secret");
@@ -1576,9 +1576,9 @@ describe("Slack management", () => {
         shown: "#old-launch (보관됨)",
       },
       {
-        name: "an archived channel with no name to look up still shows its id",
+        name: "an archived channel whose name is withheld is said to be private, with its id",
         item: { id: "C123", name: "unknown", state: "unknown" },
-        shown: "채널 ID: C123",
+        shown: "비공개 채널 C123",
       },
     ] as const) {
       test(lookedUp.name, async () => {
@@ -4608,7 +4608,7 @@ describe("M1 judgment records behind the Slack tab", () => {
     ]);
   });
 
-  test("a judged channel goes by its name in Slack, and by its ID when Slack does not know it", async () => {
+  test("a judged channel goes by its name in Slack, and as a private one with its ID when its name is withheld", async () => {
     renderAt(DETAIL, {
       ...routes(APP, true),
       [`GET ${PATH}/slack/judgments`]: () =>
@@ -4629,7 +4629,7 @@ describe("M1 judgment records behind the Slack tab", () => {
     });
     const table = await screen.findByRole("table", { name: "채널별 판단" });
     expect(await within(table).findByText("#team-ops")).toBeDefined();
-    expect(within(table).getByText("채널 ID: C456")).toBeDefined();
+    expect(within(table).getByText("비공개 채널 C456")).toBeDefined();
   });
 
   test("each channel's posts dropped as listening stopped are a column of their own; an api that sends none reads as 0", async () => {

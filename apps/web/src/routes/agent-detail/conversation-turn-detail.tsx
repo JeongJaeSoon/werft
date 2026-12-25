@@ -32,6 +32,7 @@ import {
 } from "@werft-ai/ui";
 import { type ReactNode, useState } from "react";
 import { scopedKey } from "../../api/queries.ts";
+import { channelText } from "../../components/channel-text.ts";
 import { inboxProposalsKey } from "../../components/inbox-proposals.ts";
 import { LoadFailure } from "../../components/load-failure.tsx";
 import { reasonKey } from "../../components/refusal.ts";
@@ -138,7 +139,7 @@ function ChannelReads({
               <Text variant="sub">
                 {read.channel === null
                   ? t("agent.conversations.detail.channelRead.unnamed")
-                  : `#${read.channel.name ?? read.channel.id}`}
+                  : channelText(t, read.channel)}
                 {read.method === "search"
                   ? ` · ${t("agent.conversations.detail.channelRead.search")}`
                   : null}

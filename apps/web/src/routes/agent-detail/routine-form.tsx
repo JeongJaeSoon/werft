@@ -31,6 +31,7 @@ import {
   SESSION_TITLE_MAX_CHARS,
   SESSION_TITLE_MAX_GRAPHEMES,
 } from "../../auth/limits.ts";
+import { lookedUpText } from "../../components/channel-text.ts";
 import { type MessageKey, useI18n } from "../../i18n/i18n.tsx";
 import { useRoutineSave } from "./routine-save.tsx";
 import { type Routine, routineRefusal, weekdayName } from "./routines.tsx";
@@ -341,10 +342,8 @@ function RoutineForm({
       one.external_surface_id === null ? [] : [one.external_surface_id],
     ),
   );
-  const channelName = (channelId: string) => {
-    const found = names.data?.items.find((one) => one.id === channelId);
-    return found?.state === "known" ? `#${found.name}` : channelId;
-  };
+  const channelName = (channelId: string) =>
+    lookedUpText(t, names.data?.items, channelId) ?? channelId;
 
   const schedule = scheduleOf(values);
   const place =

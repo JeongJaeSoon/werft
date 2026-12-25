@@ -40,6 +40,7 @@ import { agentAdminsQuery } from "../../api/queries.ts";
 import { useManagesAgent } from "../../components/agent-access.tsx";
 import { useAgentManagerNames } from "../../components/agent-manager-names.ts";
 import { GitHubTileMark, SlackMark } from "../../components/brand-marks.tsx";
+import { lookedUpText } from "../../components/channel-text.ts";
 import { LoadFailure } from "../../components/load-failure.tsx";
 import { useI18n } from "../../i18n/i18n.tsx";
 import { useSessionRowStatus } from "../session-overview.tsx";
@@ -412,9 +413,7 @@ function Connections({ agentId }: { readonly agentId: string }) {
     home ? [home] : [],
     manages && installed,
   );
-  const homeName = channels.data?.items.find(
-    (row) => row.id === home && row.state === "known",
-  )?.name;
+  const homeName = home && lookedUpText(t, channels.data?.items, home);
   const github = useQuery(agentGitHubQuery(client, agentId));
   const on = github.data?.enabled === true;
   const app = useGitHubSettings(manages && on).data;
@@ -443,7 +442,7 @@ function Connections({ agentId }: { readonly agentId: string }) {
         ? [
             bindings &&
               t("agent.connections.channels", { count: bindings.length }),
-            homeName && `${t("slack.home")} #${homeName}`,
+            homeName && `${t("slack.home")} ${homeName}`,
           ]
         : [],
     },

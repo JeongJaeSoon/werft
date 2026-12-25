@@ -820,19 +820,22 @@ export function SlackChannels({
     const known = row.external_surface_id
       ? names[row.external_surface_id]
       : undefined;
+    const lookedUp = archivedNames.data?.items.find(
+      (item) => item.id === row.external_surface_id,
+    );
     const archivedName =
       row.membership?.error === ARCHIVED_ERROR
         ? (known?.name ??
-          archivedNames.data?.items.find(
-            (item) =>
-              item.id === row.external_surface_id && item.state === "known",
-          )?.name)
+          (lookedUp?.state === "known" ? lookedUp.name : undefined))
         : undefined;
-    return archivedName
-      ? t("slack.archivedChannel", { name: archivedName })
-      : known
-        ? `#${known.name}`
-        : t("slack.channelId", { id: row.external_surface_id ?? "" });
+    if (archivedName) return t("slack.archivedChannel", { name: archivedName });
+    if (known) return `#${known.name}`;
+    return t(
+      row.surface_kind === "private_channel" || lookedUp?.state === "unknown"
+        ? "slack.privateChannel"
+        : "slack.channelId",
+      { id: row.external_surface_id ?? "" },
+    );
   };
   /** The row's second line: what stops the channel, and what mends it. */
   const whyOf = (row: Binding, name: string): ReactNode => {

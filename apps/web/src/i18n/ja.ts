@@ -361,6 +361,7 @@ export const slackJa = {
   "slack.homeChannel": "ホームチャンネル",
   "slack.homeUnset": "未選択",
   "slack.channelId": "チャンネル ID: {id}",
+  "slack.privateChannel": "非公開チャンネル {id}",
   "slack.archivedChannel": "#{name}(アーカイブ済み)",
   "slack.channelsLoading": "チャンネルを読み込み中",
   "slack.botId": "ボット ID",

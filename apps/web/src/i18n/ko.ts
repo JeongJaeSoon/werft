@@ -366,6 +366,7 @@ export const slackKo = {
   "slack.homeChannel": "홈 채널",
   "slack.homeUnset": "선택 안 됨",
   "slack.channelId": "채널 ID: {id}",
+  "slack.privateChannel": "비공개 채널 {id}",
   "slack.archivedChannel": "#{name} (보관됨)",
   "slack.channelsLoading": "채널을 불러오는 중입니다",
   "slack.botId": "봇 ID",

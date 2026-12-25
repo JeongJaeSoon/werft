@@ -27,6 +27,7 @@ import {
 import { ChevronLeft } from "lucide-react";
 import { useId } from "react";
 import { REPOSITORY_INSTRUCTIONS_MAX_BYTES } from "../../../auth/limits.ts";
+import { lookedUpText } from "../../../components/channel-text.ts";
 import { LoadFailure } from "../../../components/load-failure.tsx";
 import { reasonCode } from "../../../components/refusal.ts";
 import {
@@ -138,12 +139,8 @@ function useChannelName(agentId: string, data: Judgments | undefined) {
     agentId,
     data?.channels.map((channel) => channel.channel_id) ?? [],
   );
-  return (id: string) => {
-    const found = names.data?.items.find(
-      (item) => item.id === id && item.state === "known",
-    );
-    return found ? `#${found.name}` : t("slack.channelId", { id });
-  };
+  return (id: string) =>
+    lookedUpText(t, names.data?.items, id) ?? t("slack.channelId", { id });
 }
 
 const refused = (judgments: ReturnType<typeof useSlackJudgments>) =>

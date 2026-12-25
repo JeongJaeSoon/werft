@@ -366,6 +366,7 @@ export const slackEn = {
   "slack.homeChannel": "Home channel",
   "slack.homeUnset": "Not selected",
   "slack.channelId": "Channel ID: {id}",
+  "slack.privateChannel": "Private channel {id}",
   "slack.archivedChannel": "#{name} (archived)",
   "slack.channelsLoading": "Loading channels",
   "slack.botId": "Bot ID",
