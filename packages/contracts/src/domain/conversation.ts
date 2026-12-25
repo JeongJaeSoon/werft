@@ -411,8 +411,13 @@ export const M1_MODEL_REASON_VALUES = [
 ] as const;
 export type M1ModelReason = (typeof M1_MODEL_REASON_VALUES)[number];
 
-/** Why a judgment stopped before the model: it was never called. */
+/**
+ * Why a judgment stopped before the model: it was never called. All but
+ * `addressed_to_other_agent`, a post that names other agents or bots alone and
+ * is theirs to answer, are of a judgment that could not be made.
+ */
 export const JUDGMENT_NOT_CALLED_REASON_VALUES = [
+  "addressed_to_other_agent",
   "budget_refused",
   "concurrency_limited",
   "rate_limited",
@@ -537,7 +542,7 @@ export type JudgmentRule =
  * system text changes, so judgments under other rules are never compared
  * as one.
  */
-export const M1_PROMPT_VERSION = 5;
+export const M1_PROMPT_VERSION = 6;
 
 /**
  * What became of the summary line a batch judgment gave: added; not added

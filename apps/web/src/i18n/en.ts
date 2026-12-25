@@ -361,6 +361,7 @@ export const slackEn = {
   "slack.judgments.headApiBase":
     "GitHub did not find the repository, so whether it has newer instructions is unknown. Check this installation's GitHub API address and the GitHub App's access to the repository.",
   "slack.judgments.reason.not_for_agent": "Not for the agent",
+  "slack.judgments.reason.addressed_to_other_agent": "Calls another agent",
   "slack.judgments.reason.human_conversation": "People talking",
   "slack.judgments.reason.already_handled": "Already handled",
   "slack.judgments.reason.out_of_scope": "Out of scope",
