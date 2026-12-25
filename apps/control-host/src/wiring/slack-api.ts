@@ -36,6 +36,7 @@ import {
   type ChannelReadAudience,
   type ChannelSharingReadable,
   type ConversationThreadReader,
+  channelNameGate,
   createSurfaceBindingService,
   createTaskProposalListService,
   type DeletionRecords,
@@ -770,7 +771,9 @@ export function wireSlackInteractions(deps: SlackInteractionsStageDeps) {
  * Slack, and the console's route for a press there, both over the one
  * starter. The stores a press reads that only close over `db` are built here.
  */
-export function wireSlackPresses(deps: SlackInteractionsStageDeps) {
+export function wireSlackPresses(
+  deps: SlackInteractionsStageDeps & { startChannels: SessionStartChannels },
+) {
   const proposalStart = consoleTaskProposalStart({
     ...deps,
     links: createPostgresLinkedAccountStore(deps.db),
@@ -779,6 +782,7 @@ export function wireSlackPresses(deps: SlackInteractionsStageDeps) {
   const proposalList = createTaskProposalListService({
     authorization: deps.authorization,
     proposals: createPostgresTaskProposalStore(deps.db),
+    channelNames: channelNameGate(deps.startChannels),
   });
   return {
     interactions: wireSlackInteractions(deps),

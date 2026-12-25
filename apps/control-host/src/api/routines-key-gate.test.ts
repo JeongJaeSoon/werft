@@ -151,6 +151,7 @@ describe("routines, with the real stores and policy", () => {
       github: createPostgresAgentGitHubStore(db),
       workspaceMcp: createPostgresAgentWorkspaceMcpStore(db),
       threads: { find: async () => "found" },
+      channelNames: async () => new Set(),
       sharingOf: async () => "internal",
       watchChannel: async () => null,
       runs: {

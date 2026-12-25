@@ -63,10 +63,12 @@ const agentAuthority: AgentAuthority = {
     resource.kind === "agent" && [AGENT, BARE_AGENT].includes(resource.id)
       ? resource.id
       : null,
-  isAdmin: async () => false,
+  isAdmin: async (_workspace, _agent, userId) =>
+    userId === agentAdmin.subject.principal?.id,
 };
 
 const admin = user("admin");
+const agentAdmin = user("member");
 const query = (
   q: string,
   more: Partial<SearchSlackChannelsQuery> = {},
@@ -877,6 +879,19 @@ describe("searching an agent's Slack channels", () => {
       expect(
         w.slack.calls.filter((call) => call.method === "conversations.info"),
       ).toHaveLength(2);
+    });
+
+    test("who may approve the agent's channels finds a private one the bot is in by name, in it or not; who may not is refused", async () => {
+      const { service } = world({ inPrivate: [] });
+      const found = (caller: Caller) =>
+        service.searchSlackChannels(caller, AGENT, query("dev-p"));
+      expect(names(await found(outside))).toEqual(["dev-private"]);
+      expect(names(await found(agentAdmin))).toEqual(["dev-private"]);
+      const refused = await refusal(found(user("member")));
+      expect(refused.code).toBe("FORBIDDEN");
+      expect(JSON.stringify([refused.message, refused.details])).not.toContain(
+        "dev-private",
+      );
     });
 
     test("a channel Slack sends without is_private is named as a private one is", async () => {

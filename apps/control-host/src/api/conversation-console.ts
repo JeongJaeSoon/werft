@@ -16,6 +16,7 @@ import {
   type AuditThreadReader,
   type AuthorizationPolicy,
   type ConversationThreadReader,
+  channelNameGate,
   createAuditThreadPostTexts,
   createConversationCalls,
   createConversationFollowUpService,
@@ -26,6 +27,7 @@ import {
   createWatchService,
   type EndingNoticeService,
   type SessionCatalog,
+  type SessionStartChannels,
   type StoppedWaitService,
   type ThreadPostTexts,
 } from "@werft-ai/platform";
@@ -68,6 +70,7 @@ export function conversationConsoleRoutes(deps: {
   agents: Pick<AgentStore, "get">;
   catalog: Pick<SessionCatalog, "connections">;
   postTexts: ConsolePostTexts;
+  startChannels: SessionStartChannels;
   stoppedWaits: StoppedWaitService;
   endingNotices: EndingNoticeService;
 }): (router: ApiRouter) => void {
@@ -98,6 +101,7 @@ export function conversationConsoleRoutes(deps: {
     runtimeKinds: installedRuntimeKinds,
     postTexts,
     store: dms,
+    channelNames: channelNameGate(deps.startChannels),
   });
   // A message's first try starts here; the Slack role's pass ends it and
   // writes its next tries.

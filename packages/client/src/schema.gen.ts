@@ -23466,6 +23466,8 @@ export interface components {
                     channel: {
                         id: string;
                         name: string | null;
+                        /** @description True when `name` is null because it is not told to the caller: the channel is private now and the caller is not in it, or Slack could not say. Absent otherwise. */
+                        is_private?: boolean;
                     } | null;
                     method: string;
                     since: string | null;
@@ -23593,6 +23595,8 @@ export interface components {
                         channel: {
                             id: string;
                             name: string | null;
+                            /** @description True when `name` is null because it is not told to the caller: the channel is private now and the caller is not in it, or Slack could not say. Absent otherwise. */
+                            is_private?: boolean;
                         } | null;
                         method: string;
                         since: string | null;
@@ -23932,6 +23936,8 @@ export interface components {
                 looked_at?: {
                     channel_id: string;
                     name: string | null;
+                    /** @description True when `name` is null because it is not told to the caller: the channel is private now and the caller is not in it, or Slack could not say. Absent otherwise. */
+                    is_private?: boolean;
                 }[];
                 unposted_reason?: string;
                 withheld: boolean;
@@ -23983,11 +23989,15 @@ export interface components {
                         history: {
                             id: string;
                             name: string | null;
+                            /** @description True when `name` is null because it is not told to the caller: the channel is private now and the caller is not in it, or Slack could not say. Absent otherwise. */
+                            is_private?: boolean;
                             days: number;
                         }[];
                         search: {
                             id: string;
                             name: string | null;
+                            /** @description True when `name` is null because it is not told to the caller: the channel is private now and the caller is not in it, or Slack could not say. Absent otherwise. */
+                            is_private?: boolean;
                         }[];
                         /** Format: date-time */
                         found_at?: string;
@@ -24090,11 +24100,15 @@ export interface components {
                         history: {
                             id: string;
                             name: string | null;
+                            /** @description True when `name` is null because it is not told to the caller: the channel is private now and the caller is not in it, or Slack could not say. Absent otherwise. */
+                            is_private?: boolean;
                             days: number;
                         }[];
                         search: {
                             id: string;
                             name: string | null;
+                            /** @description True when `name` is null because it is not told to the caller: the channel is private now and the caller is not in it, or Slack could not say. Absent otherwise. */
+                            is_private?: boolean;
                         }[];
                         /** Format: date-time */
                         found_at?: string;
@@ -25140,6 +25154,8 @@ export interface components {
                 channels?: {
                     channel_id: string;
                     name: string | null;
+                    /** @description True when `name` is null because it is not told to the caller: the channel is private now and the caller is not in it, or Slack could not say. Absent otherwise. */
+                    is_private?: boolean;
                     /** @enum {string} */
                     state: "waiting" | "read" | "skipped";
                     reason: string | null;

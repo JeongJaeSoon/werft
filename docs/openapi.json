@@ -71238,6 +71238,10 @@
                                 "string",
                                 "null"
                               ]
+                            },
+                            "is_private": {
+                              "description": "True when `name` is null because it is not told to the caller: the channel is private now and the caller is not in it, or Slack could not say. Absent otherwise.",
+                              "type": "boolean"
                             }
                           },
                           "required": [
@@ -72068,6 +72072,10 @@
                                       "string",
                                       "null"
                                     ]
+                                  },
+                                  "is_private": {
+                                    "description": "True when `name` is null because it is not told to the caller: the channel is private now and the caller is not in it, or Slack could not say. Absent otherwise.",
+                                    "type": "boolean"
                                   }
                                 },
                                 "required": [
@@ -74029,6 +74037,10 @@
                           "string",
                           "null"
                         ]
+                      },
+                      "is_private": {
+                        "description": "True when `name` is null because it is not told to the caller: the channel is private now and the caller is not in it, or Slack could not say. Absent otherwise.",
+                        "type": "boolean"
                       }
                     },
                     "required": [
@@ -74378,6 +74390,10 @@
                                         "null"
                                       ]
                                     },
+                                    "is_private": {
+                                      "description": "True when `name` is null because it is not told to the caller: the channel is private now and the caller is not in it, or Slack could not say. Absent otherwise.",
+                                      "type": "boolean"
+                                    },
                                     "days": {
                                       "type": "integer",
                                       "exclusiveMinimum": 0,
@@ -74405,6 +74421,10 @@
                                         "string",
                                         "null"
                                       ]
+                                    },
+                                    "is_private": {
+                                      "description": "True when `name` is null because it is not told to the caller: the channel is private now and the caller is not in it, or Slack could not say. Absent otherwise.",
+                                      "type": "boolean"
                                     }
                                   },
                                   "required": [
@@ -75074,6 +75094,10 @@
                                         "null"
                                       ]
                                     },
+                                    "is_private": {
+                                      "description": "True when `name` is null because it is not told to the caller: the channel is private now and the caller is not in it, or Slack could not say. Absent otherwise.",
+                                      "type": "boolean"
+                                    },
                                     "days": {
                                       "type": "integer",
                                       "exclusiveMinimum": 0,
@@ -75101,6 +75125,10 @@
                                         "string",
                                         "null"
                                       ]
+                                    },
+                                    "is_private": {
+                                      "description": "True when `name` is null because it is not told to the caller: the channel is private now and the caller is not in it, or Slack could not say. Absent otherwise.",
+                                      "type": "boolean"
                                     }
                                   },
                                   "required": [
@@ -79894,6 +79922,10 @@
                           "string",
                           "null"
                         ]
+                      },
+                      "is_private": {
+                        "description": "True when `name` is null because it is not told to the caller: the channel is private now and the caller is not in it, or Slack could not say. Absent otherwise.",
+                        "type": "boolean"
                       },
                       "state": {
                         "type": "string",

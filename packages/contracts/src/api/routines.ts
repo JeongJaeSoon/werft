@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { channelNameWithheldSchema } from "../agents/surfaces.ts";
 import { slackChannelIdSchema } from "../domain/conversation.ts";
 import { costUsdSchema } from "../domain/cost.ts";
 import { routineScheduleSchema } from "../domain/routine-schedule.ts";
@@ -320,6 +321,7 @@ export const routineRunSchema = z
           .object({
             channel_id: slackChannelIdSchema,
             name: z.string().nullable(),
+            is_private: channelNameWithheldSchema,
             state: z.enum(["waiting", "read", "skipped"]),
             // LookAroundChannelSkip, or one a later release added.
             reason: z.string().nullable(),

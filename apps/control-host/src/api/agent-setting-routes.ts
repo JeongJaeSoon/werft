@@ -23,6 +23,7 @@ import {
   type AuthorizationPolicy,
   type ChannelMemberCheckable,
   type ChannelSharingReadable,
+  channelNameGate,
   channelSharingNow,
   createAgentBudgetAlertService,
   createAgentBudgetService,
@@ -39,6 +40,7 @@ import {
   createWorkspaceEmergencyStopService,
   type DeletionRecords,
   type RoutineThreadFinder,
+  type SessionStartChannels,
   type SurfaceBindingService,
 } from "@werft-ai/platform";
 import { wireLookAroundWatch } from "../wiring/look-around-watch.ts";
@@ -75,6 +77,7 @@ export function agentSettingRoutes(deps: {
   routineThreads: RoutineThreadFinder;
   channelMembers: ChannelMemberCheckable;
   channelSharing: ChannelSharingReadable;
+  startChannels: SessionStartChannels;
   slackBindings: Pick<SurfaceBindingService, "watchSlackChannel">;
   slackApps: Parameters<typeof wireRoutineRunPlaces>[0]["apps"];
   catalog: Parameters<typeof wireLookAroundWatch>[0]["catalog"];
@@ -116,6 +119,7 @@ export function agentSettingRoutes(deps: {
     workspaceMcp: createPostgresAgentWorkspaceMcpStore(db),
     threads: deps.routineThreads,
     members: deps.channelMembers,
+    channelNames: channelNameGate(deps.startChannels),
     sharingOf,
     watchChannel: deps.slackBindings.watchSlackChannel,
     runs: {

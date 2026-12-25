@@ -190,6 +190,9 @@ function world(
   const watchAsks: string[] = [];
   const channelSets: string[][] = [];
   const memberAsks: string[] = [];
+  const nameAsks: string[] = [];
+  /** The channels whose names a caller is told now. */
+  const named = new Set<string>();
   const created: RoutineRecord[] = [];
   const moves: string[] = [];
   const checks: boolean[] = [];
@@ -349,6 +352,10 @@ function world(
         return member === "unknowable" ? "unconfirmed" : member;
       },
     },
+    channelNames: async (caller, agentId, channelIds) => {
+      nameAsks.push(`${caller.actor?.userId} ${agentId} ${channelIds}`);
+      return new Set(channelIds.filter((id) => named.has(id)));
+    },
     sharingOf: async ({ externalShared }) =>
       externalShared ? "external" : "internal",
     watchChannel: async (_caller, { agentId, installationId, channelId }) => {
@@ -383,6 +390,8 @@ function world(
     summedSince,
     threadAsks,
     memberAsks,
+    nameAsks,
+    named,
   };
 }
 
@@ -1122,6 +1131,28 @@ describe("the channels a look-around routine watches", () => {
 });
 
 describe("stopping, turning on again and deleting", () => {
+  test.each(["not_member", "unconfirmed"] as const)(
+    "one with routine.manage who is %s in its private channel stops it and deletes it",
+    async (member) => {
+      const made = routine({ channelId: "C4" });
+      const { service, moves } = world(
+        [manageAgent(MANAGER), readAgent(MANAGER)],
+        [made],
+        {},
+        REACH,
+        member,
+      );
+      const who = person(MANAGER);
+      const { routine: seen } = await service.get(who, made.id, { limit: 20 });
+      expect(seen.allowed).toMatchObject({ pause: true, delete: true });
+      expect([
+        await outcome(service.pause(who, made.id)),
+        await outcome(service.remove(who, made.id)),
+      ]).toEqual(["ok", "ok"]);
+      expect(moves).toEqual([`${made.id} paused`, `${made.id} deleted`]);
+    },
+  );
+
   test("a stop is for whoever may start work in its channel, who manages it, or who made it", async () => {
     const made = routine();
     const { service, moves } = world(
@@ -2115,6 +2146,50 @@ describe("a routine's runs", () => {
       guest: { dms: true, publicIn: ["C1", "C2", "C3"] },
     });
     expect(await said()).toEqual([undefined, undefined]);
+  });
+
+  test("[보안] a run's channels are named as the reader may see them now, each asked once; what was kept stays as it was", async () => {
+    const watching = routine({ kind: "look_around", sources: [] });
+    const { service, runs, named, nameAsks, authorization } = world(
+      [readAgent(READER)],
+      [watching],
+    );
+    const channel = { state: "read", reason: null, posts: 1 } as const;
+    const channels: RoutineRunRead["channels"] = [
+      { ...channel, channelId: "C1", name: "open" },
+      { ...channel, channelId: "C4", name: "kept-name" },
+      { ...channel, channelId: "C5", name: null },
+    ];
+    runs.push(run({ channels }), run({ channels }));
+    const said = async () =>
+      (await service.get(person(READER), watching.id, { limit: 20 })).runs.map(
+        (each) =>
+          each.channels?.map(({ channel_id, name, is_private }) => [
+            channel_id,
+            name,
+            is_private,
+          ]),
+      );
+    named.add("C1");
+    const withheld = [
+      ["C1", "open", undefined],
+      ["C4", null, true],
+      ["C5", null, undefined],
+    ];
+    expect(await said()).toEqual([withheld, withheld]);
+    expect(nameAsks).toEqual([`${READER} ${AGENT} C1,C4`]);
+    named.add("C4");
+    expect((await said())[0]?.[1]).toEqual(["C4", "kept-name", undefined]);
+    // A guest is told of no channel, so none is asked about.
+    nameAsks.length = 0;
+    authorization.conversationViewerOf = async () => ({
+      userId: READER,
+      agentIds: [AGENT],
+      presentIn: [],
+      guest: { dms: true, publicIn: ["C1"] },
+    });
+    expect(await said()).toEqual([undefined, undefined]);
+    expect(nameAsks).toEqual([]);
   });
 
   test("what the month cost is said to those who read the agent's usage alone", async () => {

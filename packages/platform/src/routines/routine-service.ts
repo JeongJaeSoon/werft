@@ -28,6 +28,8 @@ import {
 import {
   type AuthorizationPolicy,
   type Caller,
+  type ChannelNameGate,
+  channelNamesFor,
   conversationViewerFor,
   NOT_FOUND,
   requirePermitted,
@@ -141,15 +143,13 @@ export type RoutineThreadFinder = {
 };
 
 /** A run over before a channel was read left it unread. */
-const runChannels = ({
-  state,
-  channels,
-}: Pick<RoutineRunRead, "state" | "channels">): NonNullable<
-  RoutineDetail["runs"][number]["channels"]
-> =>
+const runChannels = (
+  { state, channels }: Pick<RoutineRunRead, "state" | "channels">,
+  toldName: Awaited<ReturnType<typeof channelNamesFor>>,
+): NonNullable<RoutineDetail["runs"][number]["channels"]> =>
   channels.map((channel) => ({
     channel_id: channel.channelId,
-    name: channel.name,
+    ...toldName({ id: channel.channelId, name: channel.name }),
     posts: channel.posts,
     ...(channel.state === "read"
       ? { state: channel.state, reason: null }
@@ -224,6 +224,7 @@ export function createRoutineService(deps: {
     ChannelMemberCheckable,
     "answerMembership" | "cachedMembership"
   >;
+  channelNames: ChannelNameGate;
   /** Asked for a look-around routine alone. */
   sharingOf: ChannelSharingNow;
   /** Gets the agent into a channel to watch; else why it is not taken. */
@@ -868,6 +869,19 @@ export function createRoutineService(deps: {
       const view = await viewFor(caller, routine.agentId);
       const allowed = await allowedFor(caller, routine.agentId);
       const lookAround = routine.kind === "look_around";
+      const toldName = await channelNamesFor(
+        deps.channelNames,
+        caller,
+        routine.agentId,
+        view.guest
+          ? []
+          : page.runs.flatMap((run) =>
+              run.channels.map(({ channelId, name }) => ({
+                id: channelId,
+                name,
+              })),
+            ),
+      );
       return {
         routine: {
           ...view(routine),
@@ -893,7 +907,7 @@ export function createRoutineService(deps: {
           paused_for_input: run.pausedForInput,
           ended_at: run.endedAt === null ? null : iso(run.endedAt),
           proposals: lookAround ? run.proposals : null,
-          ...(view.guest ? {} : { channels: runChannels(run) }),
+          ...(view.guest ? {} : { channels: runChannels(run, toldName) }),
           github_write_blocked_at: null,
         })),
         next_cursor: page.nextCursor,

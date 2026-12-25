@@ -92,6 +92,7 @@ export function slackRoutinePauser(deps: {
           userId === inChannel ? "member" : "unconfirmed",
         cachedMembership: async () => "unconfirmed",
       },
+      channelNames: async () => new Set(),
       sharingOf: async () => null,
       watchChannel: async () => "not_in_channel",
       runs: {

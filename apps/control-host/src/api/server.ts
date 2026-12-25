@@ -831,6 +831,7 @@ const conversationConsole = conversationConsoleRoutes({
   agents: agentStore,
   catalog,
   postTexts: slackPostTexts,
+  startChannels: slackStartChannels,
   ...inboxNotices,
 });
 const agentSettings = agentSettingRoutes({
@@ -840,6 +841,7 @@ const agentSettings = agentSettingRoutes({
   routineThreads: slackThreads,
   channelMembers: slackChannelMembers,
   channelSharing: slackChannelKinds,
+  startChannels: slackStartChannels,
   slackBindings,
   slackApps: slackStores.apps,
   catalog,
@@ -2092,6 +2094,7 @@ const auth = {
 const slackPresses = wireSlackPresses({
   ...proposalStarts,
   sharing: slackChannelKinds,
+  startChannels: slackStartChannels,
   signingSecrets: slackSigningSecrets,
   gate: slackEventsGateOf(installationConfig),
   db,
