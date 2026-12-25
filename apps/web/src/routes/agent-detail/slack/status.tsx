@@ -1,8 +1,23 @@
 import { Link as RouterLink } from "@tanstack/react-router";
-import { Badge, Code, IntegrationHeader, Link, Skeleton } from "@werft-ai/ui";
+import {
+  Badge,
+  Button,
+  Code,
+  FieldError,
+  IntegrationHeader,
+  Link,
+  MoreLink,
+  Skeleton,
+} from "@werft-ai/ui";
+import { ExternalLink } from "lucide-react";
 import { type ReactNode, useId } from "react";
 import { SlackMark } from "../../../components/brand-marks.tsx";
 import { LoadFailure } from "../../../components/load-failure.tsx";
+import {
+  SLACK_APPROVALS_PATH,
+  SlackApprovalBanner,
+  slackFeatureNames,
+} from "../../../components/slack-approvals.tsx";
 import { useI18n } from "../../../i18n/i18n.tsx";
 import type { SlackApp } from "./actions.ts";
 import { SlackWarnings } from "./parts.tsx";
@@ -11,6 +26,7 @@ import {
   SECTION,
   SECTION_TARGET,
   STATE_BADGE,
+  slackFailure,
   slackReason,
   slackState,
 } from "./shared.ts";
@@ -146,6 +162,38 @@ export function SlackHeader({
           />
         ) : null}
         <SlackWarnings warnings={warnings} />
+        {manages && slack.missingFeatures.length > 0 ? (
+          <SlackApprovalBanner
+            status="wait"
+            label={t("slackApprovals.state.needs_approval")}
+            actions={
+              <>
+                <MoreLink asChild size="control" arrow>
+                  <RouterLink to={SLACK_APPROVALS_PATH}>
+                    {t("slackApprovals.seeAll")}
+                  </RouterLink>
+                </MoreLink>
+                <Button
+                  type="button"
+                  size="sm"
+                  once={true}
+                  disabled={slack.busy}
+                  onClick={slack.approve}
+                >
+                  {t("slackApprovals.approve")}
+                  <ExternalLink aria-hidden="true" />
+                </Button>
+              </>
+            }
+          >
+            {t("slackApprovals.agentNote", {
+              features: slackFeatureNames(t, slack.missingFeatures),
+            })}
+          </SlackApprovalBanner>
+        ) : null}
+        {slack.approveError ? (
+          <FieldError>{slackFailure(slack.approveError, t)}</FieldError>
+        ) : null}
       </IntegrationHeader>
     </section>
   );

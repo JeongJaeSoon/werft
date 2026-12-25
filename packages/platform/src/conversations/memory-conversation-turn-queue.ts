@@ -41,7 +41,10 @@ type Lease = {
   /** The token it was taken under; null when the caller named none. */
   token: Pick<ConversationRuntimeToken, "id" | "seat"> | null;
   expiresAt: Date;
-  /** The end it was given, kept from its first beat on; null while unbeaten. */
+  /**
+   * The end it was given, kept from its first beat on, or from the start when
+   * it is cut short until that beat; null while `expiresAt` is that end.
+   */
   endsBy: Date | null;
 };
 
@@ -265,7 +268,7 @@ export function createMemoryConversationTurnQueue(
       return "queued";
     },
 
-    async lease({ runtimeId, now, leaseMs, token }) {
+    async lease({ runtimeId, now, leaseMs, firstBeatMs, token }) {
       // A token taken back since its caller was let in leases nothing, and
       // is no runtime being there.
       if (
@@ -304,12 +307,16 @@ export function createMemoryConversationTurnQueue(
       const [first] = leaseOrder(heads, out);
       const entry = first === undefined ? undefined : entries.get(first.id);
       if (first === undefined || entry === undefined) return null;
+      const givenEnd = new Date(now.getTime() + leaseMs);
       const lease: Lease = {
         id: conversationTurnLeaseIdSchema.parse(crypto.randomUUID()),
         runtimeId,
         token: token === undefined ? null : { id: token.id, seat: token.seat },
-        expiresAt: new Date(now.getTime() + leaseMs),
-        endsBy: null,
+        expiresAt:
+          firstBeatMs === undefined
+            ? givenEnd
+            : new Date(now.getTime() + Math.min(firstBeatMs, leaseMs)),
+        endsBy: firstBeatMs === undefined ? null : givenEnd,
       };
       entries.set(first.id, {
         turn: entry.turn,
@@ -320,7 +327,7 @@ export function createMemoryConversationTurnQueue(
       return {
         ...entry.turn,
         lease_id: lease.id,
-        lease_expires_at: lease.expiresAt.toISOString(),
+        lease_expires_at: givenEnd.toISOString(),
       };
     },
 

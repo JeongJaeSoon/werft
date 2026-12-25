@@ -1159,6 +1159,14 @@ to:
 {{- end -}}
 {{- end -}}
 
+{{- /* Startup and liveness of a role that waits for the API's recorded deletions,
+which a restart does not end. --health is asked first: it is enough outside the
+wait, and the release before, whose image this chart may run, has no --alive. */ -}}
+{{- define "ap.aliveCommand" -}}
+{{- $ask := printf "bun run apps/control-host/src/main.ts %s" . -}}
+{{- list "sh" "-c" (printf "%s --health || exec %s --alive" $ask $ask) | toJson -}}
+{{- end -}}
+
 {{- /* A component's Pods over zones, then nodes; ScheduleAnyway never leaves one unscheduled. */ -}}
 {{- define "ap.topologySpread" -}}
 {{- range list "topology.kubernetes.io/zone" "kubernetes.io/hostname" }}

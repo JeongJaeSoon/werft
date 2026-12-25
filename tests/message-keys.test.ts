@@ -108,6 +108,7 @@ const BUILT = [
   "slack.configToken.*",
   "slack.eventsUrl.*",
   "slack.state.*",
+  "slackApprovals.state.*",
   "teams.role.*",
   "workspaceMcp.error.*",
   "workspaceMcp.reauth.*",

@@ -1,5 +1,5 @@
 import { parseRequestId, type RequestId } from "@werft-ai/contracts";
-import { type SQL, sql } from "drizzle-orm";
+import { eq, type SQL, sql } from "drizzle-orm";
 import type { PgInsertValue } from "drizzle-orm/pg-core";
 import { receiptResultShown } from "../extensions/index.ts";
 import type { Database } from "../queries.ts";
@@ -78,6 +78,18 @@ export function principalReceipt(
   return requestId === null
     ? unlinkedReceipt({ ...values, requestId })
     : requestReceipt({ ...values, requestId });
+}
+
+/** Whether a receipt was written under an id its writer did not make up. */
+export async function receiptExists(
+  tx: Database,
+  id: string,
+): Promise<boolean> {
+  const [row] = await tx
+    .select({ id: receipts.id })
+    .from(receipts)
+    .where(eq(receipts.id, id));
+  return row !== undefined;
 }
 
 /**

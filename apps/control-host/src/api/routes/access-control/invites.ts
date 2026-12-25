@@ -1,4 +1,4 @@
-import { randomBytes, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import {
   acceptInviteRequestSchema,
   acceptInviteResponseSchema,
@@ -18,6 +18,7 @@ import {
   type LoginSettingsStore,
   SessionServiceError,
 } from "@werft-ai/platform";
+import { mint } from "@werft-ai/system";
 import {
   type ApiRouter,
   apiRoute,
@@ -41,10 +42,7 @@ import type {
 import { requireParams } from "../errors.ts";
 import { passwordClosedTo, workspaceView } from "./auth.ts";
 
-// 32 random bytes, base64url, like every other one-time token here.
-export function generateInviteToken(): string {
-  return `apv_${randomBytes(32).toString("base64url")}`;
-}
+export const generateInviteToken = () => mint("inviteToken");
 
 /**
  * The console path an invite link opens. The token rides in the fragment, as
