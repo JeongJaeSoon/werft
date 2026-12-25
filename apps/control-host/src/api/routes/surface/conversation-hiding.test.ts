@@ -126,6 +126,7 @@ describe("POST /v1/admin/hidden-conversations", () => {
       delete_reason: null,
       delete_after: null,
       deleted_at: null,
+      deletion_released_at: null,
       name_id: ID,
       restorable: false,
       conversation: null,
