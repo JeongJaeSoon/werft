@@ -62,7 +62,8 @@ export async function askingWorld(db: Database): Promise<AskingWorld> {
   await db.insert(slackInstallations).values({
     id: installationId,
     workspaceId,
-    appId: "A0ASKING",
+    // An app is in a Slack team once, and a test may make more than one world.
+    appId: `A${installationId.slice(0, 8).toUpperCase()}`,
     teamId: TEAM,
     botUserId: "U0BOT",
     status: "verified",

@@ -340,6 +340,10 @@ const SLACK_NOTICE_MESSAGES_KO = {
     "이 요청을 승인할 수 있는 사람이 없어 진행하지 않았습니다. 에이전트 관리자를 지정해 주세요.",
   noApproverChannel:
     "이 요청을 승인할 수 있는 사람이 이 채널에 없어 진행하지 않았습니다. 에이전트 관리자가 이 채널에 참여하고 Slack 계정을 연결하게 해 주세요.",
+  // Once per change of the agent's managing team that cancelled what the
+  // thread's session was waiting on.
+  requestsCancelledTeamChanged:
+    "에이전트의 담당 팀이 바뀌어, 답을 기다리던 요청을 취소했습니다. 아직 필요하면 다시 요청해 주세요.",
   // A parked turn's approval wait: the line when it parks, the reminders
   // its approvers get later and the one the day before it lapses, with
   // where the work goes on after it (approvalWaitText). None names the
@@ -760,6 +764,8 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "このリクエストを承認できる人がいないため、実行しませんでした。エージェントの管理者を指定してください。",
     noApproverChannel:
       "このチャンネルにはこのリクエストを承認できる人がいないため、実行しませんでした。エージェントの管理者にこのチャンネルへの参加とSlackアカウントの連携を依頼してください。",
+    requestsCancelledTeamChanged:
+      "エージェントの担当チームが変わったため、回答を待っていたリクエストを取り消しました。まだ必要な場合は、もう一度依頼してください。",
     approvalWaitParked:
       "承認を待ったまま作業を一時停止しました。Webのセッションでリクエストに答えると続きます。{time}までに回答がなくても、作業は停止したまま待ちます。その後に答えても続き、{continue}",
     approvalWaitReminder:
@@ -1129,6 +1135,8 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "No one can approve this request, so it was not carried out. Please assign an admin to this agent.",
     noApproverChannel:
       "No one in this channel can approve this request, so it was not carried out. Ask an agent admin to join this channel and connect their Slack account.",
+    requestsCancelledTeamChanged:
+      "The agent's responsible team changed, so the request waiting for an answer was cancelled. If you still need it, please ask again.",
     approvalWaitParked:
       "This task paused while waiting for approval. It continues once the request is answered in its session on the web. With no answer by {time}, it stays paused and waiting: an answer still carries it on, and {continue}",
     approvalWaitReminder:

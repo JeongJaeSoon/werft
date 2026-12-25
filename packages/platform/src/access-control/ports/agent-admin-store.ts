@@ -50,26 +50,6 @@ export type AgentAdminChangeResult =
     };
 
 /**
- * `team_not_found`: no live team by that id (for an admin).
- * `team_not_allowed`: anyone else naming a team they are not in.
- * `team_holding`: the team only holds agents that had none before teams were
- * required; no one names it as a destination.
- * `team_empty`: the team has no active member, so the agent would have no
- * admin through it.
- */
-export type SetManagingTeamResult =
-  | { outcome: "set" | "unchanged"; agent: Agent }
-  | { outcome: "team_empty"; agentIds: string[] }
-  | {
-      outcome:
-        | "not_found"
-        | "team_not_found"
-        | "team_not_allowed"
-        | "team_holding"
-        | "actor_inactive";
-    };
-
-/**
  * `subject_not_found`: no member or team by that id in the workspace.
  * `subject_inactive`: a disabled person, a deleted team, or a team the
  * naming found no active member in.
@@ -108,13 +88,6 @@ export interface AgentAdminStore {
     agentId: string;
     subject: AgentAdminSubject;
   }): Promise<AgentAdminChangeResult>;
-  /** Never to null: a managing team is replaced, not cleared. */
-  setManagingTeam(input: {
-    actor: TeamActor;
-    receiptId: string;
-    agentId: string;
-    teamId: string;
-  }): Promise<SetManagingTeamResult>;
   /**
    * The workspace's agents no one live administers now (`ownerless`),
    * earliest `ownerless_since` first and those not yet marked last, at most

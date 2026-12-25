@@ -84,6 +84,8 @@ const HAND_WRITTEN = [
   // 0415: a Codex release and the activation events naming one are
   // deletable only under a transaction setting no app code sets any more.
   "function agent_releases_approve_once() trigger language plpgsql volatility=v parallel=u body md5 c34abd8ed0fd35add6c094f0a3cbfaa3",
+  // Which team managed an agent when, written as the agent's team changes.
+  "function agent_team_periods_follow() trigger language plpgsql volatility=v parallel=u body md5 e4f99e7ce5596bb4335e755a94c1c96c",
   // 0442: a set_agent_workspace_mcp receipt, whichever release wrote it,
   // carries its word into the off pairs.
   "function agent_workspace_mcp_receipt_word() trigger language plpgsql volatility=v parallel=u body md5 5928f62983394c4dd1c2eab6714ec4fb",
@@ -242,6 +244,8 @@ const HAND_WRITTEN = [
   "trigger CREATE TRIGGER agent_versions_catalog_mcp_retired BEFORE INSERT ON public.agent_versions FOR EACH ROW WHEN (card_names_catalog_mcp(new.card)) EXECUTE FUNCTION refuse_catalog_mcp_write() enabled=O",
   "trigger CREATE TRIGGER agent_versions_insert_only BEFORE DELETE OR UPDATE ON public.agent_versions FOR EACH ROW EXECUTE FUNCTION agents_reject_mutation() enabled=O",
   "trigger CREATE TRIGGER agents_draft_catalog_mcp_retired BEFORE UPDATE OF draft_version_id ON public.agents FOR EACH ROW WHEN (((new.draft_version_id IS DISTINCT FROM old.draft_version_id) AND version_names_catalog_mcp(new.draft_version_id))) EXECUTE FUNCTION refuse_catalog_mcp_write() enabled=O",
+  "trigger CREATE TRIGGER agents_team_period_insert AFTER INSERT ON public.agents FOR EACH ROW EXECUTE FUNCTION agent_team_periods_follow() enabled=O",
+  "trigger CREATE TRIGGER agents_team_period_update AFTER UPDATE OF managing_team_id ON public.agents FOR EACH ROW WHEN ((old.managing_team_id IS DISTINCT FROM new.managing_team_id)) EXECUTE FUNCTION agent_team_periods_follow() enabled=O",
   "trigger CREATE TRIGGER authz_decision_repeats_audit_export_mark AFTER UPDATE ON public.authz_decision_repeats FOR EACH ROW EXECUTE FUNCTION authz_decision_repeats_audit_export_mark() enabled=O",
   "trigger CREATE TRIGGER authz_decision_repeats_count_up BEFORE UPDATE ON public.authz_decision_repeats FOR EACH ROW EXECUTE FUNCTION authz_decision_repeats_count_up() enabled=O",
   "trigger CREATE TRIGGER authz_decisions_append_only BEFORE UPDATE ON public.authz_decisions FOR EACH ROW EXECUTE FUNCTION authz_decisions_refuse_update() enabled=O",

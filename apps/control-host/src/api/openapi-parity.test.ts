@@ -57,6 +57,7 @@ import type {
   JudgmentReviewService,
   LaunchRecordReadService,
   LinkedAccountService,
+  ManagingTeamService,
   MemberService,
   MemoryAccessService,
   MemoryRefusalListService,
@@ -351,6 +352,7 @@ function apiApp() {
         router,
         {} as TeamService,
         {} as AgentAdminService,
+        {} as ManagingTeamService,
         {} as SlackChannelSearchService,
       );
       registerAgentUsageRoutes(router, {} as AgentUsageService);

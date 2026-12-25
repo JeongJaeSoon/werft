@@ -45,6 +45,7 @@ import { linkedKo } from "./linked.ts";
 import { loginMethodsKo } from "./login-methods.ts";
 import { loginProvidersKo } from "./login-providers.ts";
 import { loginSessionsKo } from "./login-sessions.ts";
+import { managingTeamChangeKo } from "./managing-team-change.ts";
 import { membersKo } from "./members.ts";
 import { memoryAccessKo } from "./memory-access.ts";
 import { modelsKo } from "./models.ts";
@@ -496,6 +497,7 @@ export const ko = {
   ...homeKo,
   ...homeTimelineKo,
   ...inboxKo,
+  ...managingTeamChangeKo,
   ...membersKo,
   ...teamsKo,
   ...agentListKo,

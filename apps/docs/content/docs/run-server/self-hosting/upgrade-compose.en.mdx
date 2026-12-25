@@ -138,6 +138,28 @@ For releases up through `v0.6.13`, follow the corresponding version sections in 
 <a id="v0619-다음-판으로-올릴-때" />
 ### Upgrading past `v0.6.19`
 
+<a id="담당-팀을-바꿀-때-고르지-않은-것을-끊는-릴리스" />
+#### Release that cuts what is not picked when the responsible team changes
+
+From this release, changing an agent's responsible team cuts the connections, separately added administrators and API keys that were not picked, and pauses its routines. For all the rules, see [When the responsible team changes](/agents/permissions#change-team). The upgrade itself changes the following at once.
+
+- **Who sees past sessions shared with the responsible team.** A session belongs to the team that was responsible when it was shared. On an agent whose team changed before, the present team no longer sees the former team's sessions, and the former team sees them again. The team of that time comes from the records of the change. With no record it is the present team, and a session from when the agent had no responsible team goes to the first team given it afterwards. If the team of that time was deleted, only whoever started the session sees it.
+- **The team past usage and cost count for.** In the same way, the team of that time. The cost of a session that went on after the responsible team changed is split between the two teams. The monthly budget and this month's spending do not change.
+- **A routine's figures for this month, and the records of refused and reached addresses.** On an agent whose responsible team changed before, they show only what came after the present team took it. A workspace admin still sees every record of refused and reached addresses.
+- **Routines made before the responsible team changed.** One that is on keeps running. Only the agent's present administrators can turn a paused one on again; whoever made it can pause and delete it.
+- **API keys of an agent whose responsible team changed before.** The upgrade revokes none. If the agent has keys made before the change, the list to check on its **Access** tab shows how many. Open it there and revoke the ones you will not use, or press **Keep using** to leave the rest as they are. The line stays until one of the two is done.
+
+Change a responsible team only after every api is on the new release and you have reloaded the console. `PUT /v1/agents/{id}/managing-team` without `keep` cuts everything, and a console tab opened before the upgrade does not send it. An api on an earlier release refuses a request that has `keep` with `400`.
+
+The migration `agent_team_periods` waits up to 30 seconds for locks on `agents`, `member_teams`, `routines` and `egress_allow_requests`. Past that it fails without changing anything; run it again.
+
+Before rolling back to an earlier release, change the reason on the routines this rule paused to one that release knows. Otherwise it cannot read that agent's routines. While you are rolled back, the rules of this release do not apply. Changes of the responsible team are still recorded in the meantime and carry on when you upgrade again.
+
+```sql
+UPDATE routines SET paused_reason = 'person'
+WHERE paused_reason = 'managing_team_changed';
+```
+
 <a id="로그인-방법이-확인됐는지-보는-릴리스" />
 #### The release that looks at whether a sign-in method is confirmed
 

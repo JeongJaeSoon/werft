@@ -447,6 +447,24 @@ describe("허용 요청 탭", () => {
         .map((call) => new URLSearchParams(call.search).get("state")),
     ).toContain("closed");
   });
+
+  test("담당 팀이 바뀌어 취소된 요청은 거절과 다르게 보인다", async () => {
+    renderAt(
+      PAGE,
+      routes([], [{ ...RETURNED, state: "cancelled", reason: null }]),
+    );
+    const user = await requestsTab();
+    await user.click(
+      within(await screen.findByRole("group", { name: "보기" })).getByText(
+        "처리한 요청",
+      ),
+    );
+    const row = within(
+      await screen.findByRole("list", { name: "요청" }),
+    ).getByRole("listitem");
+    expect(row.textContent).toContain("담당 팀이 바뀌어 취소됨");
+    expect(row.textContent).not.toContain("거절함");
+  });
 });
 
 describe("열린 주소 요청 수", () => {

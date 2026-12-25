@@ -102,7 +102,7 @@ describe("who reads an agent's usage", () => {
   const FIGURES = { agent: [true, true, true, true], people: false };
   const NOTHING = { agent: [false, false, false, false], people: false };
 
-  test("its admins and its managing team as it is now, and each person's share only the workspace's admins", async () => {
+  test("its admins and the teams that managed it, and each person's share only the workspace's admins", async () => {
     const workspaceId = randomUUID();
     await db.insert(workspaces).values({
       id: workspaceId,
@@ -145,7 +145,7 @@ describe("who reads an agent's usage", () => {
     await db
       .insert(agentAdminTeams)
       .values({ workspaceId, agentId, teamId: adminTeam });
-    // Used as the old team's, which its row keeps after the agent moves.
+    // Used as the old team's, which reads its own time after the agent moves.
     await db.insert(sessions).values({
       id: randomUUID(),
       ownerId: workspaceId,
@@ -180,7 +180,8 @@ describe("who reads an agent's usage", () => {
     await managedBy(newManaging);
     expect(await seen()).toEqual({
       ...always,
-      before: NOTHING,
+      // Of the agent as it is now, in a list, nothing.
+      before: { agent: [true, true, true, false], people: false },
       after: FIGURES,
     });
   });

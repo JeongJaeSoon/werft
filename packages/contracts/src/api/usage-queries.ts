@@ -86,9 +86,9 @@ function checkScope(
 }
 
 /**
- * Narrows a read to the caller's workspace's agents: one agent, the agents a
- * team manages now, or both at once. An id the workspace does not have reads
- * nothing.
+ * Narrows a read to the caller's workspace's agents: one agent, what agents
+ * did and spent while a team managed them, or both at once. An id the
+ * workspace does not have reads nothing.
  */
 const usageNarrowQuerySchema = z.object({
   // teamIdSchema's own shape; importing it pulls the agents schemas along.
@@ -189,10 +189,11 @@ export const usageSeriesQuerySchema = usagePeriodQuerySchema
 
 /**
  * GET /v1/usage/breakdown: the summary's sessions grouped by model, agent,
- * the person who started them or the agent's managing team now. `agent_id`
- * and `team_id` narrow them and the conversation calls. `q` keeps the rows
- * whose label holds it, case aside; `limit` keeps the first rows of those
- * and sums the others into `rest`. Without either, every row.
+ * the person who started them or the team that managed the agent when each
+ * part was spent. `agent_id` and `team_id` narrow them and the conversation
+ * calls.
+ * `q` keeps the rows whose label holds it, case aside; `limit` keeps the first
+ * rows of those and sums the others into `rest`. Without either, every row.
  */
 export const usageBreakdownQuerySchema = usagePeriodQuerySchema
   .extend(usageNarrowQuerySchema.shape)

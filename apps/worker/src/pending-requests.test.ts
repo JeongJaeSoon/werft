@@ -785,6 +785,48 @@ describe("PendingRequestRegistry", () => {
     });
   });
 
+  test("denies the request the gateway cancelled and leaves the others waiting", async () => {
+    const gateway = new FakeWorkerGateway();
+    const poll = gateway.pendingControl.bind(gateway);
+    const cancelled: string[] = [];
+    gateway.pendingControl = async (request) => ({
+      ...(await poll(request)),
+      // Handed out again until the worker settles it, as the real one does.
+      cancelled: cancelled
+        .filter((id) => !gateway.settled.some((s) => s.request_id === id))
+        .map((request_id) => ({ request_id, message: "The team changed" })),
+    });
+    const harness = registry({ gateway });
+    const first = harness.ask(permission("req-cancelled"));
+    const second = harness.ask(permission("req-kept", "pwd"));
+    const requestId = await harness.idFor("req-cancelled");
+    const keptId = await harness.idFor("req-kept");
+
+    cancelled.push(requestId);
+
+    expect(await first).toEqual({
+      kind: "cancelled",
+      reason: "refused",
+      message: "The team changed",
+    });
+    await waitFor(() => gateway.settled.length === 1, "settlement");
+    expect(gateway.settled).toEqual([
+      { request_id: requestId, outcome: "cancelled", reason: "refused" },
+    ]);
+    expect(harness.registry.outstanding).toBe(1);
+    expect(harness.lost).toHaveLength(0);
+
+    gateway.answer({
+      request_id: keptId,
+      kind: "permission",
+      decision: "allow",
+    });
+    expect(await second).toEqual({
+      kind: "selected",
+      optionKind: "allow_once",
+    });
+  });
+
   test("denies what the gateway will not take, and retries what it merely could not", async () => {
     let attempts = 0;
     const flaky: PendingRequestsOptions["gateway"] = {
