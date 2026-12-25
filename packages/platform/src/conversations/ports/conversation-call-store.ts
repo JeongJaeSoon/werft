@@ -218,6 +218,11 @@ export interface ConversationCallStore {
     callId: ConversationCallId;
   }): Promise<{ outcome: "timed_out" | "released" | "ended" }>;
   /**
+   * Adds one to its channel's tally of answers not in the shape asked for.
+   * A number alone: nothing of the answer is kept.
+   */
+  countMalformed(input: { callId: ConversationCallId }): Promise<void>;
+  /**
    * Times out, as giveUpAtomic does, up to `limit` calls of no turn still in
    * flight past CONVERSATION_CALL_STALE_MS from their start, the oldest
    * first: their caller died or never gave them up. Says which.

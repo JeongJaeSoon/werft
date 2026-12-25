@@ -3,7 +3,7 @@ title: "Permissions"
 description: Tool permission modes, workspace rule groups, human approval, agent administrators and responsible teams, and workspace MCP server permissions.
 ---
 
-This page explains how administrators and workspace members check and configure tool execution modes (`default` and `auto`), human approval rules, agent administrators and responsible teams, workspace MCP servers, and caller limits.
+This page explains how workspace admins, agent admins and members check and configure tool execution modes (`default` and `auto`), human approval rules, agent administrators and responsible teams, workspace MCP servers, and caller limits.
 
 Agent permissions work in three layers:
 
@@ -190,9 +190,9 @@ Changing a team role is not blocked. Deleting a responsible team returns `409 TE
 
 ### Who can use it [#who-can-use]
 
-**Who can use it**, on the agent's **Permissions** tab, sets who besides the responsible team and admins can use the agent. Only workspace admins and the agent's admins see it.
+**Who can use it**, on the agent's **Permissions** tab, sets who besides the responsible team, the agent's admins and workspace admins can use the agent. Only workspace admins and the agent's admins see it.
 
-- **Everyone in the workspace** (the default) or **Chosen teams only** (choose at least one team). The responsible team and admins can always use the agent.
+- **Everyone in the workspace** (the default) or **Chosen teams only** (choose at least one team). The responsible team, the agent's admins and workspace admins can always use the agent.
 - A workspace admin can choose any team. An agent admin who is a `member` can add only teams they are in, and can remove any team.
 - It applies once the agent is published. Before that, only the people who manage it reach it.
 - Whoever can use the agent can call it from Slack channels, DMs and the web, and sees the sessions started in public channels, past ones included. It does not let them manage the agent or see its settings ([members outside the responsible team](#outside-members)).
@@ -262,6 +262,8 @@ Workspace MCP servers, built-in `werft` and `github` servers, and skills load on
 2. An agent administrator can block additional workspace-allowed tools on the agent's **Connections** tab (cannot allow tools blocked by the workspace).
 
 Blocked tools fail from the next call even in running sessions; allowed tools apply to sessions already started from their next turn. Read allowance trusts the server's reported `readOnlyHint`, so block tools individually or turn off untrusted servers. If any tool has a non-boolean `readOnlyHint`, `destructiveHint`, `idempotentHint`, or `openWorldHint`, sessions cannot read that server's tool list and use none of its tools; **Tool access** (after **Read tools again** if needed) names the offending tool.
+
+A save of **Tool access**, the [sign-in methods](#workspace-mcp-accepted-auth-kinds) or the [connection levels](#workspace-mcp-connection-layers) never overwrites what someone else saved. If another person saved the same settings after you opened the screen, nothing changes: the screen says so and reads the saved values again. A block for one agent changes only the tool you clicked. Over the API, send the values you last read in the fields that start with `expected_`; if they have changed since, the request is refused with `412` (`VERSION_MISMATCH`). For a tool the server no longer lists, a block stays through a save and an allow is removed by it. The screen names those tools above the save button before you save, and the save's receipt names them afterwards. While the server is disconnected, or if its tool list could not be read to the end, allows are not removed either.
 
 ### Session loading limit (2 MiB · 20 seconds)
 

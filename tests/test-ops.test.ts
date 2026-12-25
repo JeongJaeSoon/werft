@@ -112,6 +112,12 @@ async function sandbox() {
   return { dir, env, calls };
 }
 
+/** What migrate's log holds after the seed took the document, or did not. */
+const SEEDED =
+  "seeded from the settings document /settings/installation.json (SETTINGS_DOCUMENT); from here on settings are changed in the console";
+const NOT_SEEDED =
+  "note: the settings document /settings/installation.json (SETTINGS_DOCUMENT) not imported: the installation already holds settings";
+
 describe("scripts/test-ops.sh", () => {
   let dir: string;
   let env: Record<string, string>;
@@ -995,7 +1001,7 @@ case "$*" in
   version*) echo 28.0.4 ;;
   "compose version --short") echo 2.38.2 ;;
   *" config --format json") echo '${render}' ;;
-  *" --dry-run") echo '{"add":[]}' ;;
+  *" logs --no-color --no-log-prefix migrate") echo '${SEEDED}' ;;
 esac
 exit 0
 `,
@@ -2080,18 +2086,18 @@ exec "${bun}" "$@"
   });
 
   // A host with nothing deployed, on the same stubs.
-  async function freshHost(dryRun = `echo '{"add":[]}'`) {
+  async function freshHost(migrateSaid = SEEDED) {
     const docker = await deployedSameWorker();
     await rm(join(dir, "state"), { recursive: true });
     await writeFile(
       join(dir, "bin", "docker"),
-      docker.replace(`echo '{"add":[]}'`, dryRun),
+      docker.replace(SEEDED, migrateSaid),
       { mode: 0o755 },
     );
   }
 
   test("deploy refuses when the database lacks the settings document", async () => {
-    await freshHost(`echo '{"add":[{"id":"gone"}]}'`);
+    await freshHost(NOT_SEEDED);
     const missing = await run(["deploy", join(dir, "release.json")], env);
     expect(missing.exitCode).toBe(1);
     expect(missing.stderr).toContain(
@@ -2121,7 +2127,7 @@ exec "${bun}" "$@"
     const result = await run(["deploy", join(dir, "release.json")], env);
     expect(result.stderr).toContain("deploy: done");
     expect(result.exitCode).toBe(0);
-    expect(await dockerCalls()).toContain("--dry-run");
+    expect(await dockerCalls()).toContain("logs --no-color --no-log-prefix");
   });
 
   const OVERLAY = `-f ${repoRoot}/infra/compose.conversation-runtime.yml`;
@@ -2413,7 +2419,7 @@ exit 0`,
     const docker = await deployedSameWorker();
     await writeFile(
       join(dir, "bin", "docker"),
-      docker.replace(`echo '{"add":[]}'`, `echo '{"add":[{"id":"gone"}]}'`),
+      docker.replace(SEEDED, NOT_SEEDED),
       { mode: 0o755 },
     );
     const manifest = JSON.parse(
@@ -2432,7 +2438,7 @@ exit 0`,
       "the settings document changed; it is not imported into a deployed installation",
     );
     const called = await dockerCalls();
-    expect(called).not.toContain("--dry-run");
+    expect(called).not.toContain("logs --no-color --no-log-prefix migrate");
     expect(called).not.toContain("run --rm --no-deps -T migrate");
   });
 
@@ -2707,7 +2713,7 @@ case "$*" in
   version*) echo 28.0.4 ;;
   "compose version --short") echo 2.38.2 ;;
   *" config --format json") cat "${world}/render" ;;
-  *" --dry-run") echo '{"add":[]}' ;;
+  *" logs --no-color --no-log-prefix migrate") echo '${SEEDED}' ;;
   *" port localstack 4566") echo 127.0.0.1:4566 ;;
   *" port postgres 5432") echo 127.0.0.1:5432 ;;
   *" ps -aq localstack") echo ls1 ;;

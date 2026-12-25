@@ -8,6 +8,7 @@ import {
   createPostgresTopicTurnContexts,
 } from "@werft-ai/db";
 import {
+  type AgentWorkspaceMcpStore,
   channelSharingNow,
   createConversationReadTools,
   createConversationRepositoryReads,
@@ -35,6 +36,14 @@ export function wireConversationRepositoryReads(deps: RepositoryReadDeps) {
       reads.readable(turn.scope.workspace_id, turn.scope.agent_id),
   };
 }
+
+/** The workspace servers a turn's agent has: on for it, and connected here. */
+export const agentServersOn =
+  (workspaceMcp: Pick<AgentWorkspaceMcpStore, "list">) =>
+  async (workspaceId: string, agentId: string) =>
+    ((await workspaceMcp.list(workspaceId, agentId)) ?? []).filter(
+      (server) => server.on && !server.unchecked,
+    );
 
 /**
  * A turn's read tools, answered here: the runtime holds no Slack token. The
@@ -92,10 +101,7 @@ export function wireConversationReads(
       events: deps.events,
       repositories: repositories.reads,
       repositoriesOf: agentRepositoriesOn(deps.db, deps.catalog),
-      serversOnOf: async (workspaceId, agentId) =>
-        ((await workspaceMcp.list(workspaceId, agentId)) ?? []).filter(
-          (server) => server.on,
-        ),
+      serversOnOf: agentServersOn(workspaceMcp),
       sharingOf,
     }),
   };

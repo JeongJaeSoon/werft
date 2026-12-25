@@ -30,15 +30,11 @@ import {
   Text,
 } from "@werft-ai/ui";
 import { type FormEvent, useId, useState } from "react";
-import {
-  refusalText,
-  useHasPermission,
-  useMe,
-  useRole,
-} from "../auth/guard.tsx";
+import { refusalText, useMe, useRole } from "../auth/guard.tsx";
 import { SECRET_VALUE_LENGTH, SECRET_VALUE_PATTERN } from "../auth/limits.ts";
 import { FormError } from "../components/auth-page.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
+import { namedConnections } from "./github-permission-table.ts";
 import { sectionTarget } from "./integration-sections.tsx";
 import { githubSettingsKey } from "./workspace-github-access.tsx";
 import type { OnOutcome } from "./workspace-settings.tsx";
@@ -82,7 +78,6 @@ export function GitHubUserLinkRow({
   const queryClient = useQueryClient();
   const role = useRole();
   const workspaceId = useMe()?.workspace?.id ?? "";
-  const canManage = useHasPermission("workspace.manage");
   const [dialog, setDialog] = useState<"secret" | "callback" | null>(null);
   const [switching, setSwitching] = useState<string | null>(null);
   const selectId = useId();
@@ -123,7 +118,7 @@ export function GitHubUserLinkRow({
   const data = settings.data;
   if (!data) return null;
   const oauth = data.oauth;
-  const authors = data.connections.filter(
+  const authors = namedConnections(data).filter(
     (connection) => connection.role === "author",
   );
   const chosen = authors.find(
@@ -132,7 +127,7 @@ export function GitHubUserLinkRow({
   const ready = userLinkReady(data);
   const controls = (
     <>
-      {canManage && authors.length > 1 ? (
+      {authors.length > 1 ? (
         <NativeSelect
           id={selectId}
           size="sm"
@@ -166,7 +161,7 @@ export function GitHubUserLinkRow({
       <Badge variant={ready ? "green" : "amber"}>
         {t(ready ? "githubUserLink.on" : "githubUserLink.setupNeeded")}
       </Badge>
-      {canManage && (oauth.client_id || oauth.callback_url) ? (
+      {oauth.client_id || oauth.callback_url ? (
         <RowMenu label={t("githubUserLink.menu")}>
           {(close) => (
             <>

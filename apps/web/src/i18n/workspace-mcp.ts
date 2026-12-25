@@ -227,6 +227,8 @@ export const workspaceMcpKo = {
     "서버가 자격 값을 응답에 그대로 돌려보내 거절했습니다.",
   "workspaceMcp.error.connection_changed":
     "그사이 연결이 바뀌었습니다. 다시 시도하세요.",
+  "workspaceMcp.error.VERSION_MISMATCH":
+    "그사이 다른 사람이 이 설정을 바꿔서 저장하지 않았습니다. 저장된 값을 다시 읽었으니 확인한 뒤 고치세요.",
   "workspaceMcp.error.not_connected":
     "연결되지 않은 서버입니다. 먼저 연결하세요.",
   "workspaceMcp.error.console_origin_unset":
@@ -259,12 +261,12 @@ export const workspaceMcpKo = {
     "읽기 허용은 서버가 알린 readOnlyHint를 그대로 믿습니다. 서버가 쓰기 도구를 읽기로 알리면 그 도구도 허용됩니다. 믿지 못하는 서버는 도구별로 막거나 서버를 끄세요.",
   "workspaceMcp.toolRules.column.hint": "서버 표시",
   "workspaceMcp.toolRules.column.now": "지금",
-  "workspaceMcp.toolRules.column.choice": "관리자 값",
+  "workspaceMcp.toolRules.column.choice": "어드민 값",
   "workspaceMcp.toolRules.hint.read": "읽기",
   "workspaceMcp.toolRules.hint.write": "쓰기",
   "workspaceMcp.toolRules.allowed": "허용됨",
   "workspaceMcp.toolRules.blocked": "차단됨",
-  "workspaceMcp.toolRules.choiceFor": "{name} 관리자 값",
+  "workspaceMcp.toolRules.choiceFor": "{name} 어드민 값",
   "workspaceMcp.toolRules.choice.follow": "기본값 따름",
   "workspaceMcp.toolRules.choice.allow": "허용",
   "workspaceMcp.toolRules.choice.block": "차단",
@@ -280,12 +282,43 @@ export const workspaceMcpKo = {
     "서버에서 사라진 도구를 초안에서 뺐습니다: {name}",
   "workspaceMcp.toolRules.droppedMany":
     "도구 {count}개({names})가 서버에서 사라져 초안에서 뺐습니다",
+  "workspaceMcp.toolRules.allowGoes":
+    "저장하면 지금 서버 목록에 없는 도구의 허용을 뺍니다: {name}",
+  "workspaceMcp.toolRules.allowsGo":
+    "저장하면 지금 서버 목록에 없는 도구의 허용 {count}개를 뺍니다: {names}",
   "workspaceMcp.toolRules.unlistable":
     "세션이 이 서버의 도구 목록을 읽지 못해 허용된 도구도 쓰지 못합니다. 도구 {tool}의 {hint} 값이 true나 false가 아닙니다: {value}",
   "workspaceMcp.toolRules.unlistableAnnotations":
     "세션이 이 서버의 도구 목록을 읽지 못해 허용된 도구도 쓰지 못합니다. 도구 {tool}의 annotations가 객체가 아닙니다: {value}",
   "workspaceMcp.error.tool_unknown":
     "서버의 도구 목록에 없는 도구가 있습니다. 도구를 다시 읽은 뒤 저장하세요.",
+  "workspaceMcp.unchecked.signIn": "로그인 필요",
+  "workspaceMcp.unchecked.bearer": "token 필요",
+  "workspaceMcp.unchecked.check": "연결 확인 필요",
+  "workspaceMcp.unchecked.address": "주소의 ? 뒤 필요",
+  "workspaceMcp.unchecked.toolsUnread": "도구를 아직 읽지 않음",
+  "workspaceMcp.unchecked.addressBody":
+    "설정 파일에는 주소의 ? 뒤가 들어가지 않습니다. 원래 설치의 MCP 서버 화면에서 확인해 넣으세요.",
+  "workspaceMcp.unchecked.query": "주소의 ? 뒤",
+  "workspaceMcp.unchecked.queryHint":
+    "{address} 뒤에 붙습니다. 없으면 비워 두세요.",
+  "workspaceMcp.unchecked.bearerBody": "주소를 확인한 뒤 token으로 연결합니다.",
+  "workspaceMcp.unchecked.notice":
+    "가져온 서버입니다. 연결을 확인하기 전에는 어느 에이전트도 쓰지 않습니다.",
+  "workspaceMcp.unchecked.agent":
+    "워크스페이스 어드민이 먼저 연결해야 쓸 수 있습니다.",
+  "workspaceMcp.private.title": "사설 주소에 연결할까요?",
+  "workspaceMcp.private.body":
+    "{address} 주소는 사설 네트워크에 있습니다. 연결하면 모든 에이전트가 이 서버의 도구로 사설 네트워크에 닿을 수 있습니다.",
+  "workspaceMcp.private.confirm": "사설 주소로 연결",
+  "workspaceMcp.error.already_checked":
+    "이미 연결을 확인한 서버입니다. 화면을 새로 고치세요.",
+  "workspaceMcp.error.connection_unchecked":
+    "아직 연결을 확인하지 않은 서버입니다. 먼저 연결하세요.",
+  "workspaceMcp.error.address_unfinished":
+    "주소의 ? 뒤가 비어 있는 서버입니다. MCP 서버 화면에서 넣고 연결하세요.",
+  "workspaceMcp.error.token_required":
+    "이 서버에 연결하려면 token이 필요합니다.",
   "agentWorkspaceMcp.title": "워크스페이스 MCP 서버",
   "agentWorkspaceMcp.description":
     "워크스페이스에 등록한 MCP 서버는 기본으로 씁니다. 이 에이전트가 쓰지 않을 것은 끕니다.",
@@ -593,6 +626,8 @@ export const workspaceMcpEn: Record<keyof typeof workspaceMcpKo, string> = {
     "The server sent the credential back in its answer, so it was refused.",
   "workspaceMcp.error.connection_changed":
     "The connection changed meanwhile. Try again.",
+  "workspaceMcp.error.VERSION_MISMATCH":
+    "Someone else changed these settings meanwhile, so nothing was saved. The saved values were read again. Check them, then make your change.",
   "workspaceMcp.error.not_connected":
     "The server is not connected. Connect it first.",
   "workspaceMcp.error.console_origin_unset":
@@ -646,12 +681,43 @@ export const workspaceMcpEn: Record<keyof typeof workspaceMcpKo, string> = {
     "Removed from your draft, as the server no longer lists it: {name}",
   "workspaceMcp.toolRules.droppedMany":
     "Removed from your draft, as the server no longer lists these {count} tools: {names}",
+  "workspaceMcp.toolRules.allowGoes":
+    "Saving removes the allow for a tool the server no longer lists: {name}",
+  "workspaceMcp.toolRules.allowsGo":
+    "Saving removes the allows for {count} tools the server no longer lists: {names}",
   "workspaceMcp.toolRules.unlistable":
     "Sessions cannot read this server's tool list, so they cannot use any of its tools, allowed or not. The {hint} of tool {tool} is not true or false: {value}",
   "workspaceMcp.toolRules.unlistableAnnotations":
     "Sessions cannot read this server's tool list, so they cannot use any of its tools, allowed or not. The annotations of tool {tool} are not an object: {value}",
   "workspaceMcp.error.tool_unknown":
     "A tool is not in the server's tool list. Read the tools again, then save.",
+  "workspaceMcp.unchecked.signIn": "Needs sign-in",
+  "workspaceMcp.unchecked.bearer": "Needs a token",
+  "workspaceMcp.unchecked.check": "Needs a connection check",
+  "workspaceMcp.unchecked.address": "Needs the address after ?",
+  "workspaceMcp.unchecked.toolsUnread": "Tools not read yet",
+  "workspaceMcp.unchecked.addressBody":
+    "A settings file leaves out what follows the ? of an address. Look it up on the MCP server's page on the source installation.",
+  "workspaceMcp.unchecked.query": "Address after ?",
+  "workspaceMcp.unchecked.queryHint":
+    "Added to {address}. Leave it empty if there is none.",
+  "workspaceMcp.unchecked.bearerBody":
+    "The address is checked, then the server is connected with the token.",
+  "workspaceMcp.unchecked.notice":
+    "This server was imported. No agent uses it until its connection is checked.",
+  "workspaceMcp.unchecked.agent":
+    "A workspace manager has to connect it first.",
+  "workspaceMcp.private.title": "Connect to a private address?",
+  "workspaceMcp.private.body":
+    "{address} is on a private network. Once connected, every agent can reach that network through this server’s tools.",
+  "workspaceMcp.private.confirm": "Connect to private address",
+  "workspaceMcp.error.already_checked":
+    "This server's connection is already checked. Reload the page.",
+  "workspaceMcp.error.connection_unchecked":
+    "This server's connection is not checked yet. Connect it first.",
+  "workspaceMcp.error.address_unfinished":
+    "This server's address is missing what follows the ?. Enter it on the MCP servers page and connect.",
+  "workspaceMcp.error.token_required": "Connecting this server needs a token.",
   "agentWorkspaceMcp.title": "Workspace MCP servers",
   "agentWorkspaceMcp.description":
     "This agent uses every MCP server of the workspace. Turn off the ones it should not use.",
@@ -967,6 +1033,8 @@ export const workspaceMcpJa: Record<keyof typeof workspaceMcpKo, string> = {
     "サーバーが資格情報を応答にそのまま返したため拒否しました。",
   "workspaceMcp.error.connection_changed":
     "その間に接続が変わりました。もう一度お試しください。",
+  "workspaceMcp.error.VERSION_MISMATCH":
+    "その間にほかの人がこの設定を変更したため、保存しませんでした。保存されている値を読み直しました。確認してから変更してください。",
   "workspaceMcp.error.not_connected":
     "接続されていないサーバーです。先に接続してください。",
   "workspaceMcp.error.console_origin_unset":
@@ -1021,12 +1089,44 @@ export const workspaceMcpJa: Record<keyof typeof workspaceMcpKo, string> = {
     "サーバーから消えたツールを下書きから外しました: {name}",
   "workspaceMcp.toolRules.droppedMany":
     "サーバーから消えたツール {count} 個({names})を下書きから外しました",
+  "workspaceMcp.toolRules.allowGoes":
+    "保存すると、今サーバーの一覧にないツールの許可を外します: {name}",
+  "workspaceMcp.toolRules.allowsGo":
+    "保存すると、今サーバーの一覧にないツールの許可 {count} 個を外します: {names}",
   "workspaceMcp.toolRules.unlistable":
     "セッションはこのサーバーのツール一覧を読めないため、許可したツールも使えません。ツール {tool} の {hint} が true でも false でもありません: {value}",
   "workspaceMcp.toolRules.unlistableAnnotations":
     "セッションはこのサーバーのツール一覧を読めないため、許可したツールも使えません。ツール {tool} の annotations がオブジェクトではありません: {value}",
   "workspaceMcp.error.tool_unknown":
     "サーバーのツール一覧にないツールがあります。ツールを再読み込みしてから保存してください。",
+  "workspaceMcp.unchecked.signIn": "ログインが必要",
+  "workspaceMcp.unchecked.bearer": "token が必要",
+  "workspaceMcp.unchecked.check": "接続の確認が必要",
+  "workspaceMcp.unchecked.address": "アドレスの ? より後ろが必要",
+  "workspaceMcp.unchecked.toolsUnread": "ツールは未読み込み",
+  "workspaceMcp.unchecked.addressBody":
+    "設定ファイルにはアドレスの ? より後ろが入りません。元のインストール環境の MCP サーバー画面で確認して入力してください。",
+  "workspaceMcp.unchecked.query": "アドレスの ? より後ろ",
+  "workspaceMcp.unchecked.queryHint":
+    "{address} の後ろに付きます。なければ空のままにします。",
+  "workspaceMcp.unchecked.bearerBody":
+    "アドレスを確認してから token で接続します。",
+  "workspaceMcp.unchecked.notice":
+    "取り込んだサーバーです。接続を確認するまで、どのエージェントも使いません。",
+  "workspaceMcp.unchecked.agent":
+    "先にワークスペースの管理者が接続する必要があります。",
+  "workspaceMcp.private.title": "プライベートアドレスに接続しますか？",
+  "workspaceMcp.private.body":
+    "{address} はプライベートネットワークにあります。接続すると、すべてのエージェントがこのサーバーのツールを通じてそのネットワークに到達できます。",
+  "workspaceMcp.private.confirm": "プライベートアドレスに接続",
+  "workspaceMcp.error.already_checked":
+    "このサーバーの接続はすでに確認されています。ページを再読み込みしてください。",
+  "workspaceMcp.error.connection_unchecked":
+    "このサーバーの接続はまだ確認されていません。先に接続してください。",
+  "workspaceMcp.error.address_unfinished":
+    "アドレスの ? より後ろが入っていないサーバーです。MCP サーバー画面で入力して接続してください。",
+  "workspaceMcp.error.token_required":
+    "このサーバーに接続するには token が必要です。",
   "agentWorkspaceMcp.title": "ワークスペースの MCP サーバー",
   "agentWorkspaceMcp.description":
     "ワークスペースに登録した MCP サーバーは既定で使います。このエージェントが使わないものはオフにします。",

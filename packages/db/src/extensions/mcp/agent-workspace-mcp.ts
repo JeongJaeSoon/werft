@@ -5,6 +5,7 @@ import {
   blockedWorkspaceMcpTools,
   orderSessionExtensions,
   WORKSPACE_MCP_WORKSPACE_REF as SUBJECT,
+  savedToolWords,
   workspaceMcpToolBlocker,
 } from "@werft-ai/platform";
 import { and, asc, eq, inArray, isNull, notInArray, sql } from "drizzle-orm";
@@ -24,6 +25,7 @@ import { lastWorkspaceMcpCalls } from "../../sessions/index.ts";
 import { notDeleted } from "../../soft-delete.ts";
 import { writeSucceededReceipt } from "../../succeeded-receipt.ts";
 import { agentBlockedToolsOf, toolRulesOf } from "./tool-rules.ts";
+import { checkedServer } from "./workspace-mcp-records.ts";
 
 /** Whether an agent admin turned the workspace server off for the agent. */
 export async function workspaceMcpTurnedOff(
@@ -179,6 +181,7 @@ export async function captureWorkspaceMcpStart(
       and(
         eq(agentReleases.id, releaseId),
         notDeleted(workspaceMcpServers),
+        checkedServer,
         isNull(agentWorkspaceMcpServersOff.serverId),
       ),
     )
@@ -210,6 +213,7 @@ async function listOf(
     .select({
       ...rideColumns,
       off: agentWorkspaceMcpServersOff.serverId,
+      network: workspaceMcpServers.network,
       state: workspaceMcpConnections.state,
       connectedByUserId: workspaceMcpConnections.connectedByUserId,
       connectorName: users.displayName,
@@ -254,7 +258,7 @@ async function listOf(
   const ride = await sessionRideOf(
     db,
     { workspaceId, agentId },
-    rows.filter((row) => row.off === null),
+    rows.filter((row) => row.off === null && row.network !== "unchecked"),
   );
   const leftOut = new Map(
     ride.leftOut.map((server) => [server.id, server.reason]),
@@ -264,6 +268,7 @@ async function listOf(
     serverId: row.id,
     name: row.name,
     on: row.off === null,
+    unchecked: row.network === "unchecked",
     state: row.state ?? "none",
     connectedBy:
       row.connectedByUserId === null ||
@@ -469,11 +474,6 @@ export function createPostgresAgentWorkspaceMcpStore(
           return { outcome: "server_unknown" as const };
         }
         const listed = new Set(server.tools.map((tool) => tool.name));
-        const unknown = input.blocked.find((name) => !listed.has(name));
-        if (unknown !== undefined) {
-          return { outcome: "tool_unknown" as const, tool: unknown };
-        }
-        const after = [...new Set(input.blocked)].sort();
         const [held] = await tx
           .select({ blocked: agentWorkspaceMcpServerTools.blocked })
           .from(agentWorkspaceMcpServerTools)
@@ -485,6 +485,22 @@ export function createPostgresAgentWorkspaceMcpStore(
           )
           .for("update");
         const before = [...(held?.blocked ?? [])].sort();
+        const blocks = (names: readonly string[]) =>
+          Object.fromEntries(names.map((name) => [name, "block"]));
+        const { stale, words } = savedToolWords({
+          listed,
+          // Only blocks are kept here, and those stay either way.
+          whole: false,
+          stored: blocks(before),
+          expected: blocks(input.expectedBlocked),
+          next: blocks(input.blocked),
+        });
+        if (stale) return { outcome: "stale" as const };
+        const unknown = input.blocked.find((name) => !listed.has(name));
+        if (unknown !== undefined) {
+          return { outcome: "tool_unknown" as const, tool: unknown };
+        }
+        const after = Object.keys(words).sort();
         if (JSON.stringify(before) === JSON.stringify(after)) {
           return { outcome: "saved" as const, receiptId: null };
         }

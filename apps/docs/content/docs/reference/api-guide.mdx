@@ -28,7 +28,7 @@ KEY=<api-key>
 H=(-H "Authorization: Bearer $KEY" -H 'Content-Type: application/json')
 ```
 
-권한 요청과 질문에는 본인의 로그인 쿠키로 답한다(3절). 콘솔에 화면이 아직 없는 관리 작업에는 API 키 대신 로그인 쿠키(`WERFT_COOKIE`)를 쓴다. 관리자가 콘솔에 로그인해 받은 세션 쿠키이며, 쿠키 이름은 `__Host-werft_session`이다. 콘솔에 로그인한 브라우저의 개발자 도구에서 이 쿠키의 값을 복사해 `__Host-werft_session=<값>` 꼴로 넣는다. 해당 예시는 `-H "Cookie: $WERFT_COOKIE"`로 보낸다. 쿠키는 API 키와 같은 비밀이므로 저장소·로그·채팅에 남기지 않는다.
+권한 요청과 질문에는 본인의 로그인 쿠키로 답한다(3절). 콘솔에 화면이 아직 없는 관리 작업에는 API 키 대신 로그인 쿠키(`WERFT_COOKIE`)를 쓴다. 어드민이 콘솔에 로그인해 받은 세션 쿠키이며, 쿠키 이름은 `__Host-werft_session`이다. 콘솔에 로그인한 브라우저의 개발자 도구에서 이 쿠키의 값을 복사해 `__Host-werft_session=<값>` 꼴로 넣는다. 해당 예시는 `-H "Cookie: $WERFT_COOKIE"`로 보낸다. 쿠키는 API 키와 같은 비밀이므로 저장소·로그·채팅에 남기지 않는다.
 
 ```sh
 WERFT_COOKIE=<login-cookie>
@@ -148,13 +148,13 @@ SID=$(echo "$created" | jq -r .session_id)
 - `model`을 넣으면 에이전트 카드의 모델 대신 그 모델을 쓴다.
 - 일할 자리가 비지 않으면 거절하지 않고 `queued`로 기다린다.
 - 다른 워크스페이스의 에이전트, 쓸 수 없는 비공개 에이전트, 아직 게시하지 않은 에이전트는 없는 에이전트와 같이 `404 NOT_FOUND`다.
-- 예전의 `agent_release_id`도 한 릴리스 동안 받는다. 이 필드로 만든 세션의 `201` 응답에는 `Deprecation: true` 헤더가 붙고 다음 릴리스에서 빠지므로 `agent_id`로 옮긴다. 두 필드를 함께 보내거나 둘 다 빼면 `400 BAD_REQUEST`다. 게시하기 전의 미리보기(`preview: true`)만은 시험할 설정을 `agent_release_id`로 정한다.
+- 예전의 `agent_release_id`도 아직 받는다. 이 필드로 만든 세션의 `201` 응답에는 `Deprecation: true` 헤더가 붙는다. 앞으로 빠질 필드이므로 `agent_id`로 옮긴다. 두 필드를 함께 보내거나 둘 다 빼면 `400 BAD_REQUEST`다. 게시하기 전의 미리보기(`preview: true`)만은 시험할 설정을 `agent_release_id`로 정한다.
 
 흔한 오류:
 
 - `400`: 본문이 틀렸거나 `Idempotency-Key`가 없다.
 - `404`: 에이전트를 찾을 수 없다.
-- `409 AGENT_NOT_RUNNABLE`: 에이전트가 지금 일할 수 없다. `details.reason_code`가 `agent_budget_zero`이면 월 예산이 $0이다. admin이 [예산을 정하면](/usage-and-limits#에이전트-월-예산-정하기) 바로 만들 수 있다.
+- `409 AGENT_NOT_RUNNABLE`: 에이전트가 지금 일할 수 없다. `details.reason_code`가 `agent_budget_zero`이면 월 예산이 $0이다. 어드민이 [예산을 정하면](/usage-and-limits#에이전트-월-예산-정하기) 바로 만들 수 있다.
 - `409 IDEMPOTENCY_CONFLICT`: 같은 키로 다른 본문을 보냈다.
 - `422 UNSUPPORTED_CAPABILITY`: 모델이나 저장소를 이 서버가 쓸 수 없다.
 
@@ -163,7 +163,7 @@ SID=$(echo "$created" | jq -r .session_id)
 제목을 주지 않으면 첫 메시지로 만든다. 나중에 바꾸려면 콘솔의 세션 화면 **상세** 탭에서 **이름 바꾸기**를 쓴다. API 키로는 바꿀 수 없다.
 
 - 제목은 80자까지다. 비거나 더 길면 `400`이다.
-- 세션을 만든 사람, 에이전트 관리자, admin만 바꿀 수 있다.
+- 세션을 만든 사람, 에이전트 관리자, 어드민만 바꿀 수 있다.
 
 ## 3. pending-requests의 승인·질문에 답하기
 

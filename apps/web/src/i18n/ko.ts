@@ -11,6 +11,7 @@ import { agentEmergencyStopKo } from "./agent-emergency-stop.ts";
 import { agentFollowUpsKo } from "./agent-follow-ups.ts";
 import { agentGitHubKo } from "./agent-github.ts";
 import { agentInstructionsKo } from "./agent-instructions.ts";
+import { agentIsolationKo } from "./agent-isolation.ts";
 import { agentListKo } from "./agent-list.ts";
 import { agentMemoryKo } from "./agent-memory.ts";
 import { agentNewKo } from "./agent-new.ts";
@@ -57,6 +58,7 @@ import { sessionCleanupsKo } from "./session-cleanups.ts";
 import { sessionListKo } from "./session-list.ts";
 import { sessionTaskKo } from "./session-task.ts";
 import { settingsKo } from "./settings.ts";
+import { settingsTransferKo } from "./settings-transfer.ts";
 import { shellKo } from "./shell.ts";
 import { skillLibraryKo } from "./skill-library.ts";
 import { skillRepositoriesKo } from "./skill-repositories.ts";
@@ -86,17 +88,17 @@ export const slackKo = {
   "slack.error.config":
     "워크스페이스의 Slack 앱 생성 설정이 필요합니다. 어드민에게 설정을 요청하세요.",
   "slack.error.refused":
-    "Slack이 요청을 거절했습니다(코드: {code}). 코드를 관리자에게 알려 주세요.",
+    "Slack이 요청을 거절했습니다(코드: {code}). 코드를 어드민에게 알려 주세요.",
   "slack.error.noAnswer":
     "Slack이 응답하지 않아 설치를 끝내지 못했습니다. Slack 탭에서 설치를 처음부터 다시 시작하세요.",
   "slack.error.unknown":
-    "요청을 처리하지 못했습니다. 다시 시도해도 같을 수 있습니다(코드: {code}). 코드를 관리자에게 알려 주세요.",
+    "요청을 처리하지 못했습니다. 다시 시도해도 같을 수 있습니다(코드: {code}). 코드를 어드민에게 알려 주세요.",
   "slack.error.consoleOrigin":
-    "콘솔의 공개 주소(CONSOLE_ORIGIN)가 설정되지 않아 Slack 앱을 만들 수 없습니다. 관리자에게 설정을 요청하세요.",
+    "콘솔의 공개 주소(CONSOLE_ORIGIN)가 설정되지 않아 Slack 앱을 만들 수 없습니다. 운영자에게 설정을 요청하세요.",
   "slack.error.eventsUrl":
-    "Slack이 이벤트를 보낼 https 주소를 알 수 없습니다. 관리자에게 CONSOLE_ORIGIN 설정을 요청하거나, 이벤트를 콘솔과 따로 받으면 어드민이 설정 > 연결·도구 > 앱 연동 > Slack의 이벤트 입구 주소를 적으세요.",
+    "Slack이 이벤트를 보낼 https 주소를 알 수 없습니다. 운영자에게 CONSOLE_ORIGIN 설정을 요청하거나, 이벤트를 콘솔과 따로 받으면 어드민이 설정 > 연결·도구 > 앱 연동 > Slack의 이벤트 입구 주소를 적으세요.",
   "slack.error.creating":
-    "앱 생성 결과를 확인 중입니다. Slack에 앱이 있는지 관리자에게 확인한 뒤 새로고침하세요.",
+    "앱 생성 결과를 확인 중입니다. Slack에 앱이 있는지 어드민에게 확인한 뒤 새로고침하세요.",
   "slack.error.notInstalled": "Slack 앱을 설치한 뒤 채널을 연결하세요.",
   "slack.error.denied":
     "Slack에서 설치를 허용하지 않았습니다. Slack 탭에서 다시 설치할 수 있습니다.",
@@ -441,7 +443,7 @@ export const slackKo = {
   "slack.emergencyStop.byUnknown": "{at}에 멈췄습니다. 이유: {reason}",
   "slack.emergencyStop.title": "{channel}에서 긴급 정지",
   "slack.emergencyStop.description":
-    "이 채널에서 에이전트가 하던 일을 바로 멈추고 채널 사용을 끕니다. 진행 중인 작업은 끊기고, 아직 보내지 않은 글은 취소됩니다. 채널에는 관리자가 에이전트를 멈췄다고 알립니다. 관리자가 꺼 둔 연결은 정지를 풀어도 꺼진 채로 남습니다.",
+    "이 채널에서 에이전트가 하던 일을 바로 멈추고 채널 사용을 끕니다. 진행 중인 작업은 끊기고, 아직 보내지 않은 글은 취소됩니다. 채널에는 에이전트 관리자나 어드민이 에이전트를 멈췄다고 알립니다. 따로 꺼 둔 연결은 정지를 풀어도 꺼진 채로 남습니다.",
   "slack.emergencyStop.reason": "이유",
   "slack.emergencyStop.reasonHint": "감사 기록에 남습니다.",
   "slack.emergencyStop.reasonRequired": "이유를 입력하세요.",
@@ -500,7 +502,9 @@ export const ko = {
   ...agentSettingsKo,
   ...agentReleasesKo,
   ...agentDockerKo,
+  ...agentIsolationKo,
   ...agentPackagesKo,
+  ...settingsTransferKo,
   ...agentOverviewKo,
   ...agentAdminsKo,
   ...agentBudgetKo,

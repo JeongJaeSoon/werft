@@ -114,6 +114,35 @@ describe("why a session waits in the scheduler's line", () => {
     });
   });
 
+  test("a session held because its installation's lowest level cannot run says so", async () => {
+    const floor = await waiting("agent:a", 60);
+    const other = await waiting("agent:b", 60);
+    for (const [{ sessionId }, installedLowest] of [
+      [floor, "standard"],
+      [other, "reduced"],
+    ] as const) {
+      await db.insert(schema.launchPlans).values({
+        sessionId,
+        outcome: "hold",
+        level: "highest",
+        deviation: "highest_unavailable",
+        decidedBy: "installation",
+        installedStandard: false,
+        installedHighest: false,
+        installedLowest,
+      });
+    }
+
+    const waits = await lineWaits(
+      db,
+      [floor.sessionId, other.sessionId],
+      ANY_SPEND,
+    );
+
+    expect(waits.get(floor.sessionId)?.reason).toBe("waiting_for_isolation");
+    expect(waits.get(other.sessionId)?.reason).toBe("waiting_for_slot");
+  });
+
   test("a session its idle worker left before the input came is not shown as giving a slot back", async () => {
     const { sessionId } = await waiting("agent:a", 60);
     const launch = await gaveSlotBack(sessionId);

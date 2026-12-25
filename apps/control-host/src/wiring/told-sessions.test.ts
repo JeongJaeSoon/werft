@@ -4,6 +4,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import type { PGlite } from "@electric-sql/pglite";
 import {
+  conversationTurnIdSchema,
   SLACK_NOTICE_MESSAGES,
   scopesForRole,
   type UserLocale,
@@ -12,6 +13,10 @@ import type { Database } from "@werft-ai/db";
 import * as schema from "@werft-ai/db";
 import {
   createPostgresChannelMemberStore,
+  createPostgresChannelReadStore,
+  createPostgresConversationProposals,
+  createPostgresConversationReplies,
+  createPostgresConversationRoutineProposals,
   createPostgresPendingRequests,
   createPostgresSlackOutboxStore,
 } from "@werft-ai/db";
@@ -307,10 +312,10 @@ const wired = () => ({
 let sentAt = 0;
 
 /** One pass of the slack role; what went out, in order. */
-async function pass(beforeBegin?: () => Promise<void>) {
+async function pass(beforeBegin?: (text: string) => Promise<void>) {
   const posted: string[] = [];
   const send = async ({ row, begin }: Parameters<RowDelivery["direct"]>[0]) => {
-    await beforeBegin?.();
+    await beforeBegin?.(row.body.text);
     if ((await begin()) === false) return { kind: "lease_lost" as const };
     posted.push(row.body.text);
     sentAt += 1;
@@ -661,6 +666,141 @@ describe("[보안] the card of a request, of a session told of another channel",
       expect(edits[0]?.includes("read-elsewhere")).toBe(!guest);
     }
   });
+});
+
+describe("an answer made from another channel that is not posted", () => {
+  const NOT_POSTED =
+    "I did not post this answer: what I read in other channels could not be confirmed as fine to show here now. Please ask again.";
+
+  /** A person's turn in a thread that read another channel, its answer queued. */
+  async function answered() {
+    const [conversation, topic] = [crypto.randomUUID(), crypto.randomUUID()];
+    const turn = conversationTurnIdSchema.parse(crypto.randomUUID());
+    await client.query(
+      `INSERT INTO conversations (id, workspace_id, agent_id, kind, team_id,
+         channel_id) VALUES ($1, $2, $3, 'channel', 'T0TOLD', $4)`,
+      [conversation, WORKSPACE, AGENT, HERE],
+    );
+    await client.query(
+      `INSERT INTO conversation_topics (id, workspace_id, agent_id,
+         conversation_id, conversation_kind, slack_team_id, slack_channel_id,
+         slack_thread_ts)
+       VALUES ($1, $2, $3, $4, 'channel', 'T0TOLD', $5, '700.000001')`,
+      [topic, WORKSPACE, AGENT, conversation, HERE],
+    );
+    await client.query(
+      `INSERT INTO conversation_turns (id, workspace_id, agent_id,
+         conversation_id, topic_id, origin, state, requester_kind,
+         requester_id, slack_installation_id, decision, decision_reason,
+         answer_text, ended_at)
+       VALUES ($1, $2, $3, $4, $5, 'm2', 'decided', 'user', $6, $7, 'reply',
+         'asked', 'the answer', now())`,
+      [turn, WORKSPACE, AGENT, conversation, topic, PERSON, INSTALL],
+    );
+    await client.query(
+      `INSERT INTO conversation_turn_channel_reads (turn_id, team_id,
+         channel_id, channel_name, method, posts)
+       VALUES ($1, 'T0TOLD', 'C0PUB', 'pub', 'history', 1)`,
+      [turn],
+    );
+    const openForMs = async () => 60_000;
+    expect(
+      await createPostgresConversationReplies(
+        db,
+        createPostgresSlackOutboxStore(db),
+        createPostgresConversationProposals(db, { openForMs }),
+        createPostgresConversationRoutineProposals(db, { openForMs }),
+      ).post(turn),
+    ).toBe("enqueued");
+    return turn;
+  }
+
+  test("is posted while members alone read the thread", async () => {
+    await answered();
+    expect(await pass()).toEqual(["the answer"]);
+  });
+
+  test("has its thread told so once, for everyone there to read", async () => {
+    const turn = await answered();
+    await membersNow(HERE, ["U0PERSON", "U0GUEST"]);
+    expect(await pass()).toEqual([NOT_POSTED]);
+    expect(await later()).toEqual([]);
+    const { rows } = await client.query(
+      `SELECT kind, channel_id, thread_ts, slack_user_id, status
+       FROM slack_outbox ORDER BY seq`,
+    );
+    expect(rows).toMatchObject([
+      { kind: "conversation_reply", status: "failed" },
+      {
+        kind: "failure_notice",
+        channel_id: HERE,
+        thread_ts: "700.000001",
+        slack_user_id: null,
+        status: "sent",
+      },
+    ]);
+    const turns = await client.query(
+      "SELECT answer_text FROM conversation_turns WHERE id = $1",
+      [turn],
+    );
+    expect(turns.rows).toEqual([{ answer_text: NOT_POSTED }]);
+  });
+
+  test("has its thread told so by the next try, when the one that held it back did not", async () => {
+    const turn = await answered();
+    await createPostgresChannelReadStore(db).withhold(turn, NOT_POSTED);
+    await client.exec(
+      `UPDATE slack_outbox SET claim_token = gen_random_uuid(),
+         lease_expires_at = now() - interval '1 second'`,
+    );
+    expect(await pass()).toEqual([NOT_POSTED]);
+    expect(await later()).toEqual([]);
+  });
+});
+
+test("a line working on which throws for an hour ends and its thread is told so once; its next line waits for that and the other threads' do not", async () => {
+  const [first, faulty, last] = [await work(), await work(), await work()];
+  await line(first, "reply:first:1");
+  await line(faulty, "reply:faulty:1");
+  await line(faulty, "reply:faulty:2");
+  await line(last, "reply:last:1");
+  const throwing = () =>
+    pass(async (text) => {
+      if (text === "reply:faulty:1") throw new Error("not this one");
+    });
+  const waitsOver = (minutes: number) =>
+    client.query(
+      `UPDATE slack_outbox SET next_attempt_at = NULL, claim_token = NULL,
+         lease_expires_at = NULL,
+         row_error_since = row_error_since - make_interval(mins => $1)
+       WHERE status = 'pending'`,
+      [minutes],
+    );
+  const faults = async () =>
+    (
+      await client.query(
+        `SELECT status, attempts, error_code FROM slack_outbox
+         WHERE dedupe_key = 'reply:faulty:1'`,
+      )
+    ).rows;
+
+  expect(await throwing()).toEqual(["reply:first:1", "reply:last:1"]);
+  const waits = { status: "pending", attempts: 0, error_code: "row_error" };
+  expect(await faults()).toEqual([waits]);
+  // Six more tries, 54 minutes in all.
+  for (let tries = 0; tries < 6; tries += 1) {
+    await waitsOver(9);
+    expect(await throwing()).toEqual([]);
+    expect(await faults()).toEqual([waits]);
+  }
+  await waitsOver(9);
+  expect(await throwing()).toEqual([
+    "reply:faulty:2",
+    "We couldn't confirm the answer was sent. Check it on the web",
+  ]);
+  expect(await faults()).toEqual([{ ...waits, status: "failed" }]);
+  await waitsOver(0);
+  expect(await throwing()).toEqual([]);
 });
 
 describe("a session told of no other channel", () => {

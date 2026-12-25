@@ -34,6 +34,7 @@ function snapshot(
     waitingForCapacity: 0,
     heldRepliesUnanswered: 0,
     slackUninstallPurgesOverdue: 0,
+    slackOutbox: { rowErrors: 0, oldestWaitSeconds: 0 },
     toolCalls: [],
     providerUsage: [],
     launchQueue: { sessions: 0, oldestWaitSeconds: 0 },
@@ -47,6 +48,7 @@ function snapshot(
       }),
     ),
     overheardUnlistenedDropped: 0,
+    malformedAnswers: 0,
     repositoryReads: [],
     sessionWorkerImages: [],
     inputStorage: { usedBytes: 0, limitBytes: null },
@@ -214,6 +216,8 @@ const ALLOWED_LABELS: Record<string, string[]> = {
   seat_handover_late_total: [],
   held_replies_unanswered: [],
   slack_uninstall_purges_overdue: [],
+  slack_outbox_row_errors: [],
+  slack_outbox_oldest_wait_seconds: [],
   input_queue_oldest_age_seconds: [],
   egress_denials_last_10m: [],
   egress_denials_top_session_last_10m: [],
@@ -222,6 +226,7 @@ const ALLOWED_LABELS: Record<string, string[]> = {
   conversation_turns_oldest_wait_seconds: ["class"],
   conversation_turns_running: ["class"],
   conversation_overheard_unlistened_dropped_total: [],
+  conversation_malformed_answers_total: [],
   conversation_repository_reads_total: ["tool", "outcome"],
   input_storage_used_bytes: [],
   input_storage_limit_bytes: [],
@@ -622,6 +627,17 @@ describe("overheard posts dropped as listening stopped", () => {
       "werft_conversation_overheard_unlistened_dropped_total 0",
     );
   });
+});
+
+test("judgment and summary answers not in their shape are one counter with no label, zero included", () => {
+  const of = (malformedAnswers: number) =>
+    renderMetrics(snapshot({ malformedAnswers }))
+      .split("\n")
+      .filter((line) =>
+        line.startsWith("werft_conversation_malformed_answers_total"),
+      );
+  expect(of(3)).toEqual(["werft_conversation_malformed_answers_total 3"]);
+  expect(of(0)).toEqual(["werft_conversation_malformed_answers_total 0"]);
 });
 
 describe("repository reads of agents' own turns", () => {

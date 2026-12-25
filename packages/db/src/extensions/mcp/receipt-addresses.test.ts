@@ -3,6 +3,7 @@ import type { PGlite } from "@electric-sql/pglite";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq } from "drizzle-orm";
 import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
+import type { Database } from "../../queries.ts";
 import * as schema from "../../schema.ts";
 import { receipts } from "../../schema.ts";
 import {
@@ -10,7 +11,11 @@ import {
   startAuditExport,
 } from "../../sessions/audit-exports.ts";
 import { receiptReadFromRow } from "../../sessions/receipt-reads.ts";
-import { mcpAddressInReceipt } from "./receipt-addresses.ts";
+import { insertSystemReceipt } from "../../sessions/receipt-writes.ts";
+import {
+  mcpAddressInReceipt,
+  repositoryAddressInReceipt,
+} from "./receipt-addresses.ts";
 
 let client: PGlite;
 let db: PgliteDatabase<typeof schema>;
@@ -125,11 +130,97 @@ describe("an MCP server's address in a receipt", () => {
     for (const [operation, result] of [
       ["delete_workspace_mcp_server", { server_id: "s", name: "n" }],
       ["create_workspace_mcp_server", null],
-      ["add_repository", { url: "https://git.example.com/acme/app" }],
+      ["open_pull_request", { url: "https://git.example.com/a/b/pull/1#c" }],
     ] as const) {
       const { api, exported } = await shown(operation, result);
       expect(api).toEqual(result);
       expect(exported).toEqual(result);
     }
+  });
+});
+
+test("a receipt is written as it is shown, whichever store writes it", async () => {
+  const id = crypto.randomUUID();
+  await insertSystemReceipt(db as unknown as Database, {
+    id,
+    ownerId: OWNER,
+    requestId: null,
+    operation: "resolve_repository",
+    targetRef: {
+      resource: { kind: "workspace", id: OWNER },
+      workspace_id: OWNER,
+    },
+    result: { url: "https://someone:word@git.example.com/acme/app?a=b" },
+    status: "succeeded",
+  });
+  const [row] = await db.select().from(receipts).where(eq(receipts.id, id));
+  expect(row?.result).toEqual({ url: "https://git.example.com/acme/app" });
+});
+
+test.each([
+  "import_connection",
+  "create_connection",
+  "disable_connection",
+  "enable_connection",
+])(
+  "a model connection's address in %s is read and exported as its server",
+  async (operation) => {
+    const result = {
+      connection_id: "relay",
+      endpoint: "https://someone:word@models.example.com:8443/team-a/v1?k=v",
+      host_port: "models.example.com:8443",
+    };
+    const { stored, api, exported } = await shown(operation, result);
+    const server = {
+      ...result,
+      endpoint: "https://models.example.com:8443",
+    };
+    expect(api).toEqual(server);
+    expect(exported).toEqual(server);
+    expect(stored).toEqual(result);
+  },
+);
+
+describe("a repository's address in a receipt", () => {
+  const CASES = [
+    ["https://git.example.com/acme/app", "https://git.example.com/acme/app"],
+    [
+      "https://someone:word@git.example.com:8443/acme/app.git?a=b#part",
+      "https://git.example.com:8443/acme/app.git",
+    ],
+    ["https://some@one:word@git.example.com/a", "https://git.example.com/a"],
+    ["https://git.example.com/a@b/app#x@y", "https://git.example.com/a@b/app"],
+    ["https://git.example.com?a=b", "https://git.example.com"],
+    ["http://someone@[fd00::1]:8080/a", "http://[fd00::1]:8080/a"],
+    ["git@git.example.com:acme/app.git", "git.example.com:acme/app.git"],
+    // Cut at the `?`, what is left names no port.
+    ["https://someone:wo?rd@git.example.com/a", null],
+  ] as const;
+
+  test.each(CASES)("is written with its path alone: %s", (url, kept) => {
+    expect(repositoryAddressInReceipt(url)).toBe(kept);
+  });
+
+  test.each(CASES)("is read and exported so: %s", async (url, kept) => {
+    const result = { repository_id: "r", url };
+    const { stored, api, exported } = await shown("add_repository", result);
+    expect(api).toEqual({ ...result, url: kept });
+    expect(exported).toEqual({ ...result, url: kept });
+    expect(stored).toEqual(result);
+  });
+
+  test.each([
+    ["import_repository", "url"],
+    ["resolve_repository", "url"],
+    ["set_repository_branch", "url"],
+    ["register_skill_repository", "url"],
+    ["push", "remote_url"],
+  ])("is so in %s too", async (operation, field) => {
+    const { api, exported } = await shown(operation, {
+      [field]: "https://someone:word@git.example.com/acme/app",
+    });
+    const kept = { [field]: "https://git.example.com/acme/app" };
+    expect(api).toEqual(kept);
+    expect(exported).toEqual(kept);
   });
 });

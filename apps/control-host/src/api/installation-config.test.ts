@@ -232,6 +232,33 @@ const noRuntime = async () => ({
   reportedAt: null,
 });
 
+test("the read says the lowest isolation level the deployment set, and nothing where it was not given", async () => {
+  const admin = (lowest?: "standard") =>
+    createInstallationConfigAdmin({
+      authorization: authorization(),
+      source: { view: async () => viewWith([]) } as InstallationConfigSource,
+      store: {
+        setValues: async () => ({ changed: false }),
+        allowedAddresses: async () => [],
+        savedAddressRefusals: async () => [],
+        budgetTimeZoneChange: async () => null,
+      },
+      sessionArchive: { available: true, reason: null },
+      liveRuntimes: noRuntime,
+      ...(lowest === undefined
+        ? {}
+        : {
+            isolation: () => ({ standard: true, highest: false, lowest }),
+          }),
+    });
+  expect(
+    (await admin("standard").read(signInAdmin())).lowest_isolation_level,
+  ).toBe("standard");
+  expect(await admin().read(signInAdmin())).not.toHaveProperty(
+    "lowest_isolation_level",
+  );
+});
+
 test("both the read and the save say whether this deployment can archive, and sums what every live runtime says it runs at once, and says how many there are", async () => {
   const status = { available: false, reason: "unversioned" } as const;
   const asked = new Date("2026-12-08T03:00:00.000Z");

@@ -238,6 +238,7 @@ describe("감사 기록의 표", () => {
       receipt({
         actor: { ...nobody, principal_kind: "user", principal_id: id },
       }),
+      receipt({ actor: nobody, routine: { id: null, name: null } }),
     ]);
     await waitFor(() =>
       expect(lines(grid).map((cells) => cells[1])).toEqual([
@@ -250,6 +251,7 @@ describe("감사 기록의 표", () => {
         auditLogKo["auditLog.actor.apiKey"].replace("{id}", id.slice(0, 8)),
         "알 수 없음",
         "알 수 없음",
+        "루틴",
       ]),
     );
   });
@@ -351,9 +353,23 @@ describe("감사 기록의 상세", () => {
         target: { kind: "api_key", id: crypto.randomUUID(), name: null },
         key_revocation: { name: "배포 점검", reason: "저장소에 올라감" },
       }),
+      // For who may not list that person's keys.
+      receipt({
+        action: "revoke_api_key",
+        target: { kind: "api_key", id: null, name: null },
+        key_revocation: { name: null, reason: null },
+      }),
     ]);
-    expect(lines(grid)[0]?.[3]).toBe("배포 점검");
+    expect(lines(grid).map((cells) => cells[3])).toEqual([
+      "배포 점검",
+      auditLogKo["auditLog.target.api_key"],
+    ]);
     expect(facts(beside())["키를 폐기한 까닭"]).toBe("저장소에 올라감");
+    const user = await setupUser();
+    const withheld = within(grid).getAllByRole("row")[2] as HTMLElement;
+    await user.click(within(withheld).getByRole("button"));
+    expect(facts(beside())["기록의 원래 이름"]).toBe("revoke_api_key");
+    expect(Object.keys(facts(beside()))).not.toContain("키를 폐기한 까닭");
   });
 
   test("워크스페이스 이름을 바꾼 줄은 목록과 상세에 앞뒤 이름을 보인다", async () => {
