@@ -1,5 +1,6 @@
 import type {
   HandoffEndReason,
+  HandoffFailure,
   HandoffId,
   HandoffLineStanding,
   HandoffMessageKind,
@@ -14,10 +15,12 @@ export type HandoffLineWork = {
   standing: HandoffLineStanding;
   /**
    * Whether those the line is drawn for may read what was said: false leaves
-   * who wrote, and neither title, text nor session.
+   * who wrote and how it ended, and neither title, text nor session.
    */
   readable: boolean;
   title: string | null;
+  /** Why it ended, where the receiver did not say so itself. */
+  failure: HandoffFailure | null;
   sessionId: SessionId | null;
   messages: { kind: HandoffMessageKind; text: string | null }[];
 };
@@ -73,12 +76,42 @@ const OVER: ReadonlySet<HandoffLineStanding> = new Set([
 export const handoffOver = (standing: HandoffLineStanding): boolean =>
   OVER.has(standing);
 
+/** An end the line has to give the reason of: a result or a refusal does. */
+export const handoffFailure = (
+  reason: HandoffEndReason | null,
+): HandoffFailure | null =>
+  reason === "done" || reason === "declined" ? null : reason;
+
+const KEPT: Partial<Record<HandoffLineStanding, HandoffLineStanding>> = {
+  receiver: "handed",
+  approval: "handed",
+  giver: "asked",
+  asker: "asked",
+};
+
+/**
+ * The line as it stands in Slack until the next edit. An edit folds what a
+ * reader has open, so only four things make one: work handed on, an answer
+ * come back, a question asked, and the end. What changes between them, that
+ * the work goes on, waits for an approval or for whose answer, is left out:
+ * the line says what happened, which stays true.
+ */
+export const handoffLineKept = (line: HandoffLine): HandoffLine => ({
+  ...line,
+  works: line.works.map((work) => ({
+    ...work,
+    standing: KEPT[work.standing] ?? work.standing,
+  })),
+});
+
 // Going on, what needs a person first: nothing else moves it. Over, a result
 // says more than a failure, and a failure more than a stop.
 const SAID_FIRST: readonly HandoffLineStanding[] = [
   "approval",
   "asker",
+  "asked",
   "receiver",
+  "handed",
   "giver",
   "done",
   "failed",

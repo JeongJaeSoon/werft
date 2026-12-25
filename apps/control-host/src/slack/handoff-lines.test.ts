@@ -6,6 +6,7 @@ import { randomUUID } from "node:crypto";
 import {
   type HandoffId,
   type SessionId,
+  SLACK_HANDOFF_MESSAGES,
   scopesForRole,
 } from "@werft-ai/contracts";
 import * as schema from "@werft-ai/db";
@@ -21,6 +22,7 @@ import {
   createSessionShareService,
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
+import { approvalWait } from "../testing/approval-wait.ts";
 import {
   endLastTurn,
   handIn,
@@ -56,6 +58,8 @@ type Post = { edits: string | null; text: string; blocks: unknown[] };
 const REQUEST = "Add up the third quarter's sales.";
 const TITLE = "The third quarter";
 const RESULT = "It came to 412.";
+const words = SLACK_HANDOFF_MESSAGES.en;
+const HANDED = words.head.handed.replace("{agents}", "");
 
 let w: WokenTurnWorld;
 let h: ThreadHandoffs;
@@ -170,15 +174,19 @@ const HOUR = 60 * MINUTE;
 /** Past the longest time between two looks at work going on. */
 const soon = () => after(31 * SECOND);
 
+/** Those of `posts` that are the line. */
+const plansOf = (posts: Post[]) =>
+  posts.filter(
+    ({ blocks }) => (blocks[0] as { type?: string })?.type === "plan",
+  );
+
 /** The line as Slack has it after `posts`; one post or edit is expected. */
 function only(posts: Post[]): Post & {
   title: string;
   tasks: Task[];
   button: boolean;
 } {
-  const drawn = posts.filter(
-    ({ blocks }) => (blocks[0] as { type?: string })?.type === "plan",
-  );
+  const drawn = plansOf(posts);
   expect(drawn).toHaveLength(1);
   const [post] = drawn as [Post];
   const [plan, actions] = post.blocks as [
@@ -271,9 +279,9 @@ async function dmNow() {
   );
 }
 
-/** Work that a session the person started handed on, its thread in `channel`. */
-async function handedInSession(channel: string) {
-  const asker = callerFor(
+/** The person who asked, signed in on the web. */
+const askerNow = () =>
+  callerFor(
     {
       kind: "user",
       id: w.person.userId,
@@ -284,6 +292,10 @@ async function handedInSession(channel: string) {
     { kind: "web" },
     randomUUID(),
   );
+
+/** Work that a session the person started handed on, its thread in `channel`. */
+async function handedInSession(channel: string) {
+  const asker = askerNow();
   const { session_id } = await h.sessions.createSession(asker, {
     idempotencyKey: randomUUID(),
     body: { agent_id: w.world.agentId, message: "Get the numbers." },
@@ -350,21 +362,14 @@ const lines = async () =>
 describe("the line of handed-on work", () => {
   test("is one post of the thread, edited as the work goes on, and stays when it is over", async () => {
     const made = await handedOn();
-    const first = only(await pass());
-    expect(first).toMatchObject({ edits: null, button: true });
-    expect(first.title).toContain("1");
-    // Its session is not there yet, so nobody is known to see it.
-    tellsNothing(first);
+    // Its session is not there yet, so nobody is known to see it: it waits.
+    expect(await pass()).toEqual([]);
 
     await h.apiPass();
     const opened = only(await soon());
-    const ts = opened.edits;
-    expect(ts).not.toBeNull();
-    expect(opened.button).toBe(false);
-    expect(opened.tasks.map(({ status }) => status)).toEqual([
-      "complete",
-      "in_progress",
-    ]);
+    expect(opened).toMatchObject({ edits: null, button: false });
+    expect(opened.title).toContain("1");
+    expect(opened.tasks.map(({ status }) => status)).toEqual(["complete"]);
     expect(holds(opened, REQUEST)).toBe(true);
     expect(holds(opened, TITLE)).toBe(true);
     expect(opened.tasks[0]?.sources?.[0]?.url).toBe(
@@ -381,7 +386,7 @@ describe("the line of handed-on work", () => {
     expect(await soon()).toEqual([]);
     await finished(made.id);
     const done = only(await soon());
-    expect(done.edits).toBe(ts);
+    expect(done.edits).not.toBeNull();
     expect(holds(done, RESULT)).toBe(true);
     expect(done.tasks.map(({ status }) => status)).toEqual([
       "complete",
@@ -397,36 +402,52 @@ describe("the line of handed-on work", () => {
     expect(await lines()).toMatchObject([{ live: false }]);
   });
 
-  test("is one for all the agents a turn handed work", async () => {
+  test("is one for all the agents a turn handed work, edited once for each that answers", async () => {
     const { ids } = await handedOn([receiver, await h.receiver()]);
     await h.apiPass();
     const both = only(await pass());
-    expect(both.tasks).toHaveLength(4);
+    expect(both.tasks).toHaveLength(2);
     await finished(ids[0] as HandoffId, "The north sold 200.");
     const half = only(await soon());
-    expect(half.tasks.map(({ status }) => status)).toEqual([
-      "complete",
-      "complete",
-      "complete",
-      "in_progress",
-    ]);
-    expect(await lines()).toHaveLength(1);
+    expect(half.tasks).toHaveLength(3);
+    // It still says that work is handed on, not that it is done.
+    expect(half.title).toContain(HANDED);
+    expect(await soon()).toEqual([]);
+    await finished(ids[1] as HandoffId, "The south sold 212.");
+    const all = only(await soon());
+    expect(holds(all, "The north sold 200.")).toBe(true);
+    expect(holds(all, "The south sold 212.")).toBe(true);
+    expect(await lines()).toMatchObject([{ version: 3 }]);
   });
 
-  test("says when the work asks back, and when the one who asked has to say", async () => {
+  test("is there without words when the session takes long to open", async () => {
+    await handedOn();
+    expect(await pass()).toEqual([]);
+    await sql(
+      "UPDATE agent_handoffs SET created_at = created_at - interval '61 seconds'",
+    );
+    const first = only(await soon());
+    expect(first).toMatchObject({ edits: null, button: true });
+    tellsNothing(first);
+    // Its session opens, which is none of what the line is edited for.
+    await h.apiPass();
+    expect(await soon()).toEqual([]);
+  });
+
+  test("is edited when a question comes, and for nothing till the answer is back", async () => {
     const { id, thread } = await working();
     await h.receiverCalls(id, ASK_GIVER_TOOL, { question: "Gross or net?" });
     await endLastTurn(w.db, await receiverSessionOf(w.db, id), "completed");
     await h.apiPass();
     const asking = only(await soon());
     expect(holds(asking, "Gross or net?")).toBe(true);
+    expect(asking.tasks).toHaveLength(2);
     expect(await h.wakes()).toMatchObject({ queued: 1 });
     await w.runNext(REPLY);
     await w.endings();
     await h.wakes();
     // The turn asked the person in the thread, and left the question open.
-    const person = only(await soon());
-    expect(person.title).not.toBe(asking.title);
+    expect(plansOf(await soon())).toEqual([]);
 
     const more = await w.askedTurn(thread.topicId);
     await h.within(more.turnId, async (held) => {
@@ -438,8 +459,59 @@ describe("the line of handed-on work", () => {
       ).toMatchObject({ isError: false });
     });
     await h.apiPass();
-    const answer = only(await soon());
-    expect(holds(answer, "Net.")).toBe(true);
+    expect(plansOf(await soon())).toEqual([]);
+
+    // It asks once more, and that is another edit, with all said until then.
+    await h.receiverCalls(id, ASK_GIVER_TOOL, { question: "In euros?" });
+    await endLastTurn(w.db, await receiverSessionOf(w.db, id), "completed");
+    await h.apiPass();
+    const again = only(await soon());
+    for (const text of ["Gross or net?", "Net.", "In euros?"]) {
+      expect(holds(again, text)).toBe(true);
+    }
+  });
+
+  describe("while the work waits for an approval", () => {
+    async function waiting() {
+      const made = await working();
+      const sessionId = await receiverSessionOf(w.db, made.id);
+      const wait = await approvalWait(w.db, sessionId);
+      return { ...made, sessionId, wait };
+    }
+
+    test("is not edited, and says no more than that it was handed on", async () => {
+      const { post, wait } = await waiting();
+      expect(post.title).toContain(HANDED);
+      expect(post.tasks.map(({ status }) => status)).toEqual(["complete"]);
+      expect(await soon()).toEqual([]);
+      await wait.park();
+      await h.apiPass();
+      expect(await soon()).toEqual([]);
+    });
+
+    test("ends with what the agent says of an approval that was refused", async () => {
+      const { id, wait } = await waiting();
+      await wait.park();
+      await wait.answer(askerNow(), "deny");
+      await h.apiPass();
+      expect(await soon()).toEqual([]);
+      await finished(id, "I was not allowed to delete the old report.");
+      const refused = only(await soon());
+      expect(holds(refused, "I was not allowed to delete")).toBe(true);
+      expect(await soon()).toEqual([]);
+    });
+
+    test("ends with why when nobody approved it in time", async () => {
+      const { wait } = await waiting();
+      await wait.park();
+      await wait.lapse();
+      await h.apiPass();
+      const late = only(await soon());
+      expect(late.tasks.at(-1)).toMatchObject({ status: "error" });
+      expect(late.tasks.at(-1)?.title).toEndWith(words.failure.not_answered);
+      // What it was to be allowed is not for the thread.
+      expect(holds(late, "the-old-report")).toBe(false);
+    });
   });
 
   test("says the work stopped when no turn could be told what came of it", async () => {
@@ -480,6 +552,7 @@ describe("the line of handed-on work", () => {
 
   test("is not written in a channel that holds an emergency stop, and is once it is lifted", async () => {
     await handedOn();
+    await h.apiPass();
     await sql(
       `UPDATE surface_bindings SET emergency_stopped_at = now(),
          emergency_stop_reason = 'a leak suspected', mode = 'off'
@@ -515,7 +588,7 @@ describe("[보안] what the line shows of the work", () => {
     const { post } = await working();
     tellsNothing(post);
     expect(post.button).toBe(true);
-    expect(post.tasks).toHaveLength(2);
+    expect(post.tasks).toHaveLength(1);
 
     // Alone with those who may, everyone there may read it.
     await membersNow(["U0ASKER", "U0BOT"]);
@@ -557,9 +630,13 @@ describe("[보안] what the line shows of the work", () => {
     expect(guest.edits).not.toBeNull();
     tellsNothing(guest);
 
+    // Who may read it now is no reason for an edit: the button has it.
     await membersNow(["U0ASKER", "U0MATE", "U0BOT"]);
-    const back = only(await after(2 * MINUTE));
-    expect(holds(back, RESULT)).toBe(true);
+    expect(await after(2 * MINUTE)).toEqual([]);
+    expect(await after(2 * HOUR)).toEqual([]);
+
+    const next = await over();
+    expect(holds(next.post, RESULT)).toBe(true);
     slack.up = false;
     await membersNow(["U0ASKER", "U0MATE", "U0BOT"]);
     tellsNothing(only(await after(2 * MINUTE)));

@@ -1,13 +1,20 @@
 import type { UserLocale } from "../access-control/auth.ts";
-import type { HandoffMessageKind } from "../handoffs/handoff-words.ts";
+import type {
+  HandoffFailure,
+  HandoffMessageKind,
+} from "../handoffs/handoff-words.ts";
 
 /** Whom the work of a line waits for, or how it ended. */
 export type HandoffLineStanding =
+  /** It was handed on; whether it goes on or waits is not said. */
+  | "handed"
   | "receiver"
   | "giver"
   | "asker"
   /** A person has to allow what the receiver's session is about to do. */
   | "approval"
+  /** The receiver asked back, whoever its question waits for. */
+  | "asked"
   | "done"
   | "failed"
   | "stopped";
@@ -22,6 +29,8 @@ export const SLACK_HANDOFF_MESSAGES: Readonly<
     UserLocale,
     {
       head: Readonly<Record<HandoffLineStanding, string>>;
+      /** Why it ended, after how it ended. */
+      failure: Readonly<Record<HandoffFailure, string>>;
       /** Of one who asked but whose name is not known. */
       someone: string;
       someAgent: string;
@@ -52,13 +61,27 @@ export const SLACK_HANDOFF_MESSAGES: Readonly<
 > = {
   ko: {
     head: {
+      handed: "{agents}에게 일을 맡김",
       receiver: "{agents}의 답을 기다리는 중",
       giver: "{agents}의 답을 기다리는 중",
       asker: "{person} 님의 답을 기다리는 중",
       approval: "{agents}에게 맡긴 일이 승인을 기다리는 중",
+      asked: "{agents}에게 맡긴 일에 질문이 돌아옴",
       done: "{agents}에게 맡긴 일 끝남",
       failed: "{agents}에게 맡긴 일을 하지 못함",
       stopped: "{agents}에게 맡긴 일이 멈춤",
+    },
+    failure: {
+      agent_unavailable: "부탁한 사람이 쓸 수 없는 에이전트입니다.",
+      agent_paused: "에이전트가 멈춰 있습니다.",
+      no_budget: "에이전트에 남은 예산이 없습니다.",
+      asker_gone: "부탁한 사람이 이제 일을 맡길 수 없습니다.",
+      could_not_start: "세션을 시작하지 못했습니다.",
+      not_answered: "승인이나 답을 기한 안에 받지 못했습니다.",
+      failed: "결과를 내지 못하고 끝났습니다.",
+      stopped: "맡은 쪽이 멈췄습니다.",
+      giver_stopped: "맡긴 쪽이 멈췄습니다.",
+      source_deleted: "일의 바탕이 된 메시지가 삭제됐습니다.",
     },
     someone: "부탁한 사람",
     someAgent: "에이전트",
@@ -91,13 +114,27 @@ export const SLACK_HANDOFF_MESSAGES: Readonly<
   },
   en: {
     head: {
+      handed: "Work handed to {agents}",
       receiver: "Waiting for {agents}",
       giver: "Waiting for {agents}",
       asker: "Waiting for {person}",
       approval: "Work handed to {agents} waits for an approval",
+      asked: "{agents} asked a question about the work",
       done: "{agents} finished the work",
       failed: "{agents} could not do the work",
       stopped: "Work handed to {agents} stopped",
+    },
+    failure: {
+      agent_unavailable: "The person who asked cannot use the agent.",
+      agent_paused: "The agent is paused.",
+      no_budget: "The agent has no budget left.",
+      asker_gone: "The person who asked can no longer hand on work.",
+      could_not_start: "Its session could not be started.",
+      not_answered: "Nobody gave the approval or answer it needed in time.",
+      failed: "It ended without a result.",
+      stopped: "The agent's work was stopped.",
+      giver_stopped: "The agent that handed it on was stopped.",
+      source_deleted: "A message the work rested on was deleted.",
     },
     someone: "the person who asked",
     someAgent: "an agent",
@@ -130,13 +167,27 @@ export const SLACK_HANDOFF_MESSAGES: Readonly<
   },
   ja: {
     head: {
+      handed: "{agents} に作業を依頼しました",
       receiver: "{agents} の回答を待っています",
       giver: "{agents} の回答を待っています",
       asker: "{person} さんの回答を待っています",
       approval: "{agents} に依頼した作業が承認を待っています",
+      asked: "{agents} から質問がありました",
       done: "{agents} への依頼が完了",
       failed: "{agents} は依頼された作業を完了できませんでした",
       stopped: "{agents} に依頼した作業が止まりました",
+    },
+    failure: {
+      agent_unavailable: "依頼した方が使えないエージェントです。",
+      agent_paused: "エージェントが停止しています。",
+      no_budget: "エージェントの予算が残っていません。",
+      asker_gone: "依頼した方は、もう作業を依頼できません。",
+      could_not_start: "セッションを開始できませんでした。",
+      not_answered: "承認や回答を期限までに受け取れませんでした。",
+      failed: "結果を出せずに終わりました。",
+      stopped: "依頼された側が止まりました。",
+      giver_stopped: "依頼した側が止まりました。",
+      source_deleted: "作業のもとになったメッセージが削除されました。",
     },
     someone: "依頼した方",
     someAgent: "エージェント",

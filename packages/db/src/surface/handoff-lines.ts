@@ -11,6 +11,7 @@ import {
   type HandoffLineReader,
   type HandoffLineStore,
   handoffLineHead,
+  handoffLineKept,
   type SessionViewer,
   SURFACE_PROGRESS_STOPPED_CODE,
   type SurfaceOutboxStatus,
@@ -72,8 +73,6 @@ const nextLookMs = (quietMs: number) =>
  */
 const nextJudgeMs = (quietMs: number) =>
   between(5 * MINUTE_MS, quietMs / 12, 24 * HOUR_MS);
-/** How long words held back for want of an answer are still asked about. */
-const UNTOLD_MS = HOUR_MS;
 
 const lineKey = (id: string, version: number) =>
   `handoff_line:${id}:${version}`;
@@ -343,9 +342,6 @@ async function seenByAll(
   return new Set([...seen, ...byEach]);
 }
 
-const sameSet = (some: ReadonlySet<string>, list: readonly string[]) =>
-  some.size === new Set(list).size && list.every((id) => some.has(id));
-
 async function queueLook(
   tx: Database,
   line: HandoffLineRow,
@@ -364,7 +360,7 @@ async function queueLook(
     body: {
       text: handoffLineTitle(
         locale,
-        handoffLineHead(lineShown(content, new Set())),
+        handoffLineHead(handoffLineKept(lineShown(content, new Set()))),
       ),
       locale,
     },
@@ -425,6 +421,9 @@ export function createPostgresHandoffLineStore(db: Database): HandoffLineStore {
           });
           return { outcome: "queued" as const };
         };
+        if (last === null && content.opening) {
+          return same({ lookAt: fromDbNow(nextLookMs(0)) });
+        }
         if (last === null || content.look !== line.look) return queue();
         const soon = { lookAt: fromDbNow(nextLookMs(quietMs)) };
         switch (last.status) {
@@ -444,13 +443,11 @@ export function createPostgresHandoffLineStore(db: Database): HandoffLineStore {
         }
 
         const judged = line.judgedAt;
-        const untold = judged === null && quietMs < UNTOLD_MS;
         const judgeDue =
-          judged === null
-            ? line.shown.length > 0 || untold
-            : line.shown.length > 0 &&
-              (await dbNow(tx)).getTime() - judged.getTime() >=
-                nextJudgeMs(quietMs);
+          line.shown.length > 0 &&
+          (judged === null ||
+            (await dbNow(tx)).getTime() - judged.getTime() >=
+              nextJudgeMs(quietMs));
         if (judgeDue) {
           const known =
             last.channelId.startsWith("D") ||
@@ -463,27 +460,23 @@ export function createPostgresHandoffLineStore(db: Database): HandoffLineStore {
               channel: { workspaceId, agentId, installationId, channelId },
             };
           }
-          const told = readers !== "unknown";
           const seen = await seenByAll(
             tx,
             line,
             last,
             content,
-            told ? "members" : "unknown",
+            readers ?? "members",
           );
-          if (!sameSet(seen, line.shown)) return queue();
-          if (told) {
-            return same({
-              judgedAt: DB_NOW,
-              live: !content.settled,
-              lookAt: fromDbNow(
-                content.settled ? nextJudgeMs(quietMs) : nextLookMs(quietMs),
-              ),
-            });
-          }
-          return same(
-            content.settled ? { lookAt: fromDbNow(MINUTE_MS) } : soon,
-          );
+          // Words are taken out at once. Those that may be read again go in
+          // with the next edit, if one comes: until then the button has them.
+          if (!line.shown.every((shown) => seen.has(shown))) return queue();
+          return same({
+            judgedAt: DB_NOW,
+            live: !content.settled,
+            lookAt: fromDbNow(
+              content.settled ? nextJudgeMs(quietMs) : nextLookMs(quietMs),
+            ),
+          });
         }
         return content.settled
           ? same({ live: false, lookAt: fromDbNow(nextJudgeMs(quietMs)) })
@@ -505,7 +498,7 @@ export function createPostgresHandoffLineStore(db: Database): HandoffLineStore {
           shown: [...new Set([...line.shown, ...seen])],
           judgedAt: told ? DB_NOW : null,
         });
-        return lineShown(content, seen);
+        return handoffLineKept(lineShown(content, seen));
       }),
 
     async sent(row, line: HandoffLine) {

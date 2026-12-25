@@ -8,6 +8,8 @@ import {
 import {
   type HandoffGiver,
   type HandoffLine,
+  handoffFailure,
+  handoffOver,
   handoffStanding,
   maskSecrets,
   type SessionViewer,
@@ -192,8 +194,16 @@ export type LineContent = {
   /** Who started the session that handed it on; null for a conversation. */
   giverStartedBy: string | null;
   works: LineWork[];
-  /** Names what the line says: the same while it says the same. */
+  /**
+   * Names what an edit is made for: work handed on, a question asked, an end,
+   * and a text emptied. All else that changes waits for the next of them.
+   */
   look: string;
+  /**
+   * Some of it was only just handed on and has no session yet. It is not in
+   * `look` till it has, so that the edit made for it can show its words.
+   */
+  opening: boolean;
   /** Nothing more is to come of the work. */
   settled: boolean;
 };
@@ -216,6 +226,8 @@ export async function lineContent(
       askerName: userDisplayName(sql`${agentHandoffs.askedByUserId}`),
       giverStartedBy: sql<string | null>`(SELECT gs.created_by_user_id
         FROM sessions gs WHERE gs.id = ${agentHandoffs.giverSessionId})`,
+      opening: sql<boolean>`(${agentHandoffs.state} = 'opening'
+        AND ${agentHandoffs.createdAt} > ${DB_NOW} - interval '1 minute')`,
       awaitsApproval: sql<boolean>`(${sessions.id} IS NOT NULL
         AND EXISTS (${actionableOfSession(db)}))`,
       giverAtWork: sql<boolean>`EXISTS (SELECT 1 FROM turns gt
@@ -273,15 +285,18 @@ export async function lineContent(
     look: createHash("sha256")
       .update(
         JSON.stringify(
-          works.map(({ handoff, standing, messages: said }) => [
-            handoff.id,
-            standing,
-            handoff.receiverSessionId,
-            said.map(({ id, body }) => [id, body === null]),
-          ]),
+          works
+            .filter((_, index) => !rows[index]?.opening)
+            .map(({ handoff, standing, messages: said }) => [
+              handoff.id,
+              handoffOver(standing) && standing,
+              said.filter(({ kind }) => kind === "question").length,
+              said.flatMap(({ id, body }) => (body === null ? [id] : [])),
+            ]),
         ),
       )
       .digest("hex"),
+    opening: rows.some(({ opening }) => opening),
     settled:
       !waking &&
       works.every(
@@ -308,6 +323,7 @@ export const lineShown = (
       standing,
       readable,
       title: readable && title !== null ? maskSecrets(title) : null,
+      failure: handoffFailure(handoff.endReason),
       sessionId: readable ? receiverSessionId : null,
       messages: messages.map(({ kind, body }) => ({
         kind,

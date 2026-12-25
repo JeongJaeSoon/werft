@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
+  HANDOFF_END_REASON_VALUES,
   type HandoffId,
   type HandoffLineStanding,
   handoffLineTitle,
@@ -8,7 +9,9 @@ import {
 import {
   type HandoffLineFacts,
   type HandoffLineWork,
+  handoffFailure,
   handoffLineHead,
+  handoffLineKept,
   handoffStanding,
 } from "./handoff-line.ts";
 
@@ -72,11 +75,51 @@ const work = (
   standing,
   readable: false,
   title: null,
+  failure: null,
   sessionId: null,
   messages: Array.from({ length: messages }, () => ({
     kind: "request" as const,
     text: null,
   })),
+});
+
+describe("the line as it stays in Slack till its next edit", () => {
+  test.each<[HandoffLineStanding, HandoffLineStanding]>([
+    ["receiver", "handed"],
+    ["approval", "handed"],
+    ["giver", "asked"],
+    ["asker", "asked"],
+    ["done", "done"],
+    ["failed", "failed"],
+    ["stopped", "stopped"],
+  ])("tells %s as %s", (standing, kept) => {
+    const line = {
+      giverName: "Planner",
+      askerName: "Kim",
+      works: [work("South", standing)],
+    };
+    expect(handoffLineKept(line)).toEqual({
+      ...line,
+      works: [{ ...line.works[0], standing: kept } as HandoffLineWork],
+    });
+  });
+
+  test("names first the agents that asked, then those handed work", () => {
+    expect(title(work("North", "handed"), work("South", "asked", 2))).toBe(
+      "South asked a question about the work · 3 messages",
+    );
+    expect(title(work("North", "handed"), work("South", "done", 2))).toBe(
+      "Work handed to North · 3 messages",
+    );
+  });
+});
+
+test("an end needs a reason where no result or refusal tells it", () => {
+  expect(
+    HANDOFF_END_REASON_VALUES.filter((one) => !handoffFailure(one)),
+  ).toEqual(["done", "declined"]);
+  expect(handoffFailure("not_answered")).toBe("not_answered");
+  expect(handoffFailure(null)).toBeNull();
 });
 
 const title = (...works: HandoffLineWork[]) =>

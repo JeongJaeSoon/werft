@@ -85,7 +85,7 @@ const richText = (text: string, head?: string) => ({
 });
 
 function tasksOf(drawn: Drawn, work: HandoffLineWork, max: number) {
-  const { locale, line, consoleOrigin } = drawn;
+  const { locale, consoleOrigin } = drawn;
   const words = SLACK_HANDOFF_MESSAGES[locale];
   const url =
     work.sessionId === null
@@ -96,6 +96,7 @@ function tasksOf(drawn: Drawn, work: HandoffLineWork, max: number) {
     title: clip(title, TITLE_MAX, "…"),
     status,
   });
+  // None is shown as going on: the line stands as it is till its next edit.
   const said = work.messages.map((message, index) => ({
     ...task(
       String(index),
@@ -114,19 +115,25 @@ function tasksOf(drawn: Drawn, work: HandoffLineWork, max: number) {
         sources: [{ type: "url", url, text: words.see }],
       }),
   }));
-  // Told by its last message already, one that is done or was declined.
-  const last = work.messages.at(-1)?.kind;
-  const told =
-    work.standing === "done" ||
-    (work.standing === "failed" && last === "decline");
-  if (told) return said;
-  const standing = handoffStandingText(locale, {
-    standing: work.standing,
-    agents: [work.standing === "giver" ? line.giverName : work.receiverName],
+  const end = endOf(drawn, work);
+  return end === null ? said : [...said, task("end", end, "error")];
+}
+
+/** How the work ended and why, where its last message does not say so. */
+function endOf(
+  { locale, line }: Drawn,
+  { standing, failure, receiverName, messages }: HandoffLineWork,
+): string | null {
+  const declined = standing === "failed" && messages.at(-1)?.kind === "decline";
+  if (!handoffOver(standing) || standing === "done" || declined) return null;
+  const how = handoffStandingText(locale, {
+    standing,
+    agents: [receiverName],
     person: line.askerName,
   });
-  const status = handoffOver(work.standing) ? "error" : "in_progress";
-  return [...said, task("now", standing, status)];
+  return failure === null
+    ? how
+    : `${how}: ${SLACK_HANDOFF_MESSAGES[locale].failure[failure]}`;
 }
 
 /**
@@ -212,8 +219,11 @@ export function slackHandoffWindow(drawn: Drawn) {
   );
   const blocks = line.works.flatMap((work): unknown[] => {
     const agent = work.receiverName;
+    const how = endOf(drawn, work);
+    const end = how === null ? [] : [section(how)];
     if (!work.readable) {
       return [
+        ...end,
         section(
           [words.notReader, words.answerStays]
             .map((text) => handoffLineWords(locale, text, { agent }))
@@ -239,6 +249,7 @@ export function slackHandoffWindow(drawn: Drawn) {
           headOf(drawn, work, message),
         ),
       ),
+      ...end,
       ...(url === undefined || !isSafeLink(url)
         ? []
         : [linkLine(handoffLineWords(locale, words.seeOf, { agent }), url)]),
