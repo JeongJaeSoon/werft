@@ -1,9 +1,9 @@
 import type { AgentDetail } from "@werft-ai/contracts";
 import { Badge, Card, Section, Steps } from "@werft-ai/ui";
 import type { ReactNode } from "react";
-import { releaseLine } from "../../components/release-id.tsx";
+import { settingsLine } from "../../components/settings-id.tsx";
 import { useI18n } from "../../i18n/i18n.tsx";
-import { unreadableActiveRelease } from "./new-session.tsx";
+import { unreadableActiveSettings } from "./new-session.tsx";
 
 const STATUS_WORD = {
   active: "agents.status.active",
@@ -17,18 +17,18 @@ const STATUS_WORD = {
  */
 export function AgentReadiness({
   detail,
-  releaseLink,
+  historyLink,
 }: {
   readonly detail: AgentDetail;
-  readonly releaseLink: ReactNode;
+  readonly historyLink: ReactNode;
 }) {
   const { t } = useI18n();
   const { agent } = detail;
-  const released = detail.releases.length > 0;
-  const unreadable = unreadableActiveRelease(detail);
-  // A paused or archived agent starts no session whatever its release.
+  const saved = detail.settings_history.length > 0;
+  const unreadable = unreadableActiveSettings(detail);
+  // A paused or archived agent starts no session whatever its settings.
   const runnable = agent.status === "active";
-  if (runnable && agent.active_release_id !== null && unreadable === null)
+  if (runnable && agent.active_settings_id !== null && unreadable === null)
     return null;
   return (
     <Section
@@ -42,14 +42,14 @@ export function AgentReadiness({
           todoLabel={t("agent.ready.stepTodo")}
           items={[
             {
-              id: "release",
-              title: t("agent.ready.release"),
-              state: released ? "done" : "todo",
-              description: released
-                ? t("agent.ready.releaseDone", {
-                    count: detail.releases.length,
+              id: "settings",
+              title: t("agent.ready.settings"),
+              state: saved ? "done" : "todo",
+              description: saved
+                ? t("agent.ready.settingsDone", {
+                    count: detail.settings_history.length,
                   })
-                : t("agent.ready.releaseTodo"),
+                : t("agent.ready.settingsTodo"),
             },
             {
               id: "activate",
@@ -68,11 +68,11 @@ export function AgentReadiness({
               ) : (
                 // The new-session button's reason, with the same way out.
                 <>
-                  {releaseLine(
-                    (vars) => t("newSession.releaseUnreadable", vars),
+                  {settingsLine(
+                    (vars) => t("newSession.settingsUnreadable", vars),
                     unreadable,
                   )}{" "}
-                  {releaseLink}
+                  {historyLink}
                 </>
               ),
             },

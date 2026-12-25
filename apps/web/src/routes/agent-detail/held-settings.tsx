@@ -4,6 +4,7 @@ import type {
   AgentCard,
   AgentDetail,
   SaveAgentResponse,
+  SettingsSave,
 } from "@werft-ai/contracts";
 import { useWerft } from "@werft-ai/react";
 import { Alert, AlertActions, Button } from "@werft-ai/ui";
@@ -43,9 +44,7 @@ export function saveFailureText(t: Translate, reason: string | null): string {
   }
 }
 
-const SAVED: Partial<
-  Record<SaveAgentResponse["release"]["status"], MessageKey>
-> = {
+const SAVED: Partial<Record<SettingsSave["status"], MessageKey>> = {
   applied: "agent.save.applied",
   saved: "agent.save.savedOnly",
   unchanged: "agent.savedNoChange",
@@ -59,10 +58,10 @@ const SAVED: Partial<
  */
 export function savedOutcome(
   t: Translate,
-  release: SaveAgentResponse["release"],
+  save: SettingsSave,
   card?: AgentCard,
 ): Outcome {
-  const saved = SAVED[release.status];
+  const saved = SAVED[save.status];
   // The card keeps the names it declared, and nothing reads them now.
   const unused = card?.capabilities.env?.length
     ? ` ${t("agent.save.envUnused")}`
@@ -72,7 +71,7 @@ export function savedOutcome(
     : {
         kind: "error",
         text: t("agent.save.failed", {
-          reason: saveFailureText(t, release.reason),
+          reason: saveFailureText(t, save.reason),
         }),
       };
 }
@@ -95,7 +94,7 @@ export function HeldSettings({
   const role = useRole();
   const [outcome, setOutcome] = useState<string | null>(null);
   const waiting = detail.draft;
-  const running = detail.active_release;
+  const running = detail.active_settings;
   const held = waiting !== null && (waiting.failure !== null || running);
   const result = useRef<HTMLOutputElement>(null);
   // A save that clears the line removes the button that had the keyboard; it
@@ -128,12 +127,12 @@ export function HeldSettings({
       ) as Promise<SaveAgentResponse>;
     },
     onMutate: () => setOutcome(null),
-    onSuccess: async ({ release, ...updated }) => {
+    onSuccess: async ({ settings_save: save, ...updated }) => {
       cleared.current = updated.draft === null;
       setOutcome(
-        release.status === "applied" || release.status === "unchanged"
+        save.status === "applied" || save.status === "unchanged"
           ? t("agent.draft.done")
-          : savedOutcome(t, release).text,
+          : savedOutcome(t, save).text,
       );
       queryClient.setQueryData(
         queryKeysOf(client).agent(detail.agent.id),

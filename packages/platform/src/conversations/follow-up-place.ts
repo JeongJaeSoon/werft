@@ -32,7 +32,7 @@ export function followUpPlaces(deps: {
   return async ({ followUp, channelId, binding }) => {
     const { workspaceId, agentId, askedBy } = followUp;
     const detail = await deps.agents.get(workspaceId, agentId);
-    const release = detail?.active_release ?? null;
+    const release = detail?.active_settings ?? null;
     const stopped: FollowUpBlock | null =
       detail === null || detail.agent.status !== "active" || release === null
         ? "agent_stopped"

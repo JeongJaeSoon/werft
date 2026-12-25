@@ -18,7 +18,8 @@ import {
   updateAgentRequestSchema,
 } from "@werft-ai/contracts";
 import { type AgentService, NOT_FOUND } from "@werft-ai/platform";
-import type { MiddlewareHandler } from "hono";
+import type { Context, MiddlewareHandler } from "hono";
+import { z } from "zod";
 import {
   type ApiEnvironment,
   type ApiRouter,
@@ -27,6 +28,16 @@ import {
   parseJsonBody,
 } from "../../app.ts";
 import { requireParams, requireQuery } from "../errors.ts";
+
+// A console tab opened on the last release still sends `release_id`. Taken for
+// one release.
+const activateBodySchema = z.preprocess((sent) => {
+  if (typeof sent !== "object" || sent === null || !("release_id" in sent)) {
+    return sent;
+  }
+  const { release_id, ...rest } = sent;
+  return { settings_id: release_id, ...rest };
+}, activateAgentRequestSchema);
 
 /**
  * Answers 404 for a deleted agent on every `/v1/agents/{id}` route, ahead
@@ -127,20 +138,26 @@ export function registerAgentRoutes(
     return jsonWithSchema(context, deleteAgentResponseSchema, deleted);
   });
 
-  apiRoute(router, "createAgentRelease", async (context) => {
-    const params = requireParams(context, agentIdParamsSchema);
-    const body = await parseJsonBody(context, createAgentReleaseRequestSchema);
-    const released = await service.createRelease(
+  const saveSettings = async (context: Context<ApiEnvironment>) =>
+    service.createRelease(
       context.get("caller"),
-      params.id,
-      body,
+      requireParams(context, agentIdParamsSchema).id,
+      await parseJsonBody(context, createAgentReleaseRequestSchema),
     );
-    return jsonWithSchema(context, createAgentReleaseResponseSchema, released);
+  apiRoute(router, "saveAgentSettings", async (context) => {
+    const saved = await saveSettings(context);
+    return jsonWithSchema(context, createAgentReleaseResponseSchema, saved);
+  });
+  // Where a console tab opened on the last release still sends it. Taken for
+  // one release.
+  router.post("/agents/:id/releases", async (context) => {
+    const saved = await saveSettings(context);
+    return jsonWithSchema(context, createAgentReleaseResponseSchema, saved);
   });
 
   apiRoute(router, "activateAgent", async (context) => {
     const params = requireParams(context, agentIdParamsSchema);
-    const body = await parseJsonBody(context, activateAgentRequestSchema);
+    const body = await parseJsonBody(context, activateBodySchema);
     const activated = await service.activateAgent(
       context.get("caller"),
       params.id,

@@ -10,7 +10,7 @@ type AgentState =
   | Agent["status"];
 type AgentSummary = Pick<
   Agent,
-  "status" | "active_release_id" | "emergency_stop" | "awaiting_budget"
+  "status" | "active_settings_id" | "emergency_stop" | "awaiting_budget"
 >;
 type ListedAgent = Pick<
   AgentListItem,
@@ -21,11 +21,11 @@ type ListedAgent = Pick<
 const switchedOn = (agent: Pick<Agent, "awaiting_budget">): AgentState =>
   agent.awaiting_budget ? "awaitingBudget" : "active";
 
-/** An agent never released is a draft, whatever its status; archived wins. */
+/** An agent never published is a draft, whatever its status; archived wins. */
 function agentState(agent: AgentSummary): AgentState {
   if (agent.status === "archived") return "archived";
   if (agent.emergency_stop) return "emergencyStopped";
-  if (agent.active_release_id === null) return "draft";
+  if (agent.active_settings_id === null) return "draft";
   return agent.status === "active" ? switchedOn(agent) : agent.status;
 }
 

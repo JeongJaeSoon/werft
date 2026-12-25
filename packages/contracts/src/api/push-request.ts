@@ -10,6 +10,7 @@ import {
   sessionIdParamsSchema,
   sessionIdSchema,
   timestampSchema,
+  withFormerNames,
 } from "../shared/index.ts";
 import { githubPolicyReceiptFieldsSchema } from "./receipt.ts";
 
@@ -213,16 +214,34 @@ export const PUSH_APPROVAL_BASIS_VALUES = ["human", "policy"] as const;
  * settings that decided. Absent on deciders written before them. The release
  * is null in an answer to someone who is not told of its agent.
  */
+const policyDeciderSchema = z
+  .object({
+    kind: z.literal("policy"),
+    agent_release_id: agentReleaseIdSchema.nullable(),
+    policy_source: z.enum(GITHUB_POLICY_SOURCE_VALUES).optional(),
+    agent_settings_revision: z.number().int().nullable().optional(),
+  })
+  .strict();
+
 export const pushDeciderSchema = z.union([
   receiptActorSchema,
-  z
-    .object({
-      kind: z.literal("policy"),
-      agent_release_id: agentReleaseIdSchema.nullable(),
-      policy_source: z.enum(GITHUB_POLICY_SOURCE_VALUES).optional(),
-      agent_settings_revision: z.number().int().nullable().optional(),
+  policyDeciderSchema,
+]);
+
+// Stored under the name it was first given, which receipts keep; a push
+// request's answer says it under the present one too.
+const answeredPushDeciderSchema = z.union([
+  receiptActorSchema,
+  policyDeciderSchema
+    .extend({
+      agent_settings_id: agentReleaseIdSchema.nullable().optional(),
+      agent_release_id: agentReleaseIdSchema.nullable().meta({
+        deprecated: true,
+        description:
+          "Deprecated: the same value as `agent_settings_id`. Removed in the next release.",
+      }),
     })
-    .strict(),
+    .overwrite(withFormerNames({ agent_release_id: "agent_settings_id" })),
 ]);
 
 export const pushRequestSchema = z.object({
@@ -235,7 +254,7 @@ export const pushRequestSchema = z.object({
   state: pushRequestStateSchema,
   requested_by: receiptActorSchema,
   requested_at: timestampSchema,
-  resolved_by: pushDeciderSchema.nullable(),
+  resolved_by: answeredPushDeciderSchema.nullable(),
   resolved_at: timestampSchema.nullable(),
   resolution_reason: z.string().nullable(),
   request_receipt_id: receiptIdSchema,

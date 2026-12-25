@@ -407,12 +407,12 @@ export function releaseStanding(
   session: Pick<SessionRow, "releaseUnappliedId" | "releaseUnappliedReason">,
   release: { releaseId: string; activeReleaseId: string | null },
 ): {
-  release_is_active: boolean;
-  release_unapplied_reason: ReleaseUnappliedReason | null;
+  settings_is_active: boolean;
+  settings_unapplied_reason: ReleaseUnappliedReason | null;
 } {
   return {
-    release_is_active: release.activeReleaseId === release.releaseId,
-    release_unapplied_reason:
+    settings_is_active: release.activeReleaseId === release.releaseId,
+    settings_unapplied_reason:
       session.releaseUnappliedId === release.activeReleaseId
         ? (RELEASE_UNAPPLIED_REASONS.find(
             (reason) => reason === session.releaseUnappliedReason,

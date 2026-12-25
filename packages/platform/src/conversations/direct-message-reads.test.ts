@@ -680,7 +680,7 @@ describe("a web message no turn answered", () => {
               status: state.status ?? "active",
               dm_enabled: state.dmEnabled ?? true,
             },
-            active_release:
+            active_settings:
               release === null
                 ? null
                 : {

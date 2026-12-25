@@ -4,9 +4,9 @@ import { type ApiError, unwrap } from "@werft-ai/client";
 import type {
   ActivateAgentResponse,
   AgentDetail,
-  AgentRelease,
   CreateSessionResponse,
   PostSessionMessageResponse,
+  SavedSettings,
 } from "@werft-ai/contracts";
 import {
   agentSessionListsFilter,
@@ -57,45 +57,53 @@ import { useSetTeamManagingChannel } from "./team-channel.ts";
 
 const utf8 = new TextEncoder();
 
-const newest = (releases: readonly AgentRelease[]) =>
-  [...releases].sort((a, b) => b.created_at.localeCompare(a.created_at))[0];
+const newest = (history: readonly SavedSettings[]) =>
+  [...history].sort((a, b) => b.created_at.localeCompare(a.created_at))[0];
 
-/** The newest release of this version on this connection. */
-export function releaseOf(
+/** The newest settings of this version on this connection. */
+export function savedSettingsOf(
   detail: AgentDetail,
   versionId: string | null,
   connectionId: string,
-): AgentRelease | undefined {
+): SavedSettings | undefined {
   return newest(
-    detail.releases.filter(
-      (release) =>
-        release.version_id === versionId &&
-        release.connection_id === connectionId,
+    detail.settings_history.filter(
+      (settings) =>
+        settings.version_id === versionId &&
+        settings.connection_id === connectionId,
     ),
   );
 }
 
 /**
- * The release a preview tries on this agent: the one its draft saved, else,
+ * The settings a preview tries on this agent: the ones its draft saved, else,
  * with no draft and none published, the newest. None when nothing waits to
- * be tried, or when the draft's release was never made: an older one would
+ * be tried, or when the draft's settings were never made: older ones would
  * stand in for the settings last saved.
  */
-export function previewRelease(detail: AgentDetail): AgentRelease | undefined {
+export function previewSettings(
+  detail: AgentDetail,
+): SavedSettings | undefined {
   const { draft } = detail;
   if (draft) {
-    // A refused save left a release only for what was saved before it.
+    // A refused save left settings only for what was saved before it.
     if (draft.failure !== null) return undefined;
-    const drafted = releaseOf(detail, draft.version_id, draft.connection_id);
-    return drafted?.id === detail.agent.active_release_id ? undefined : drafted;
+    const drafted = savedSettingsOf(
+      detail,
+      draft.version_id,
+      draft.connection_id,
+    );
+    return drafted?.id === detail.agent.active_settings_id
+      ? undefined
+      : drafted;
   }
-  return detail.agent.active_release_id === null
-    ? newest(detail.releases)
+  return detail.agent.active_settings_id === null
+    ? newest(detail.settings_history)
     : undefined;
 }
 
 type StartBody = {
-  agent_release_id: string;
+  settings_id: string;
   message: string;
   preview: true;
 };
@@ -107,15 +115,15 @@ type FollowUp = {
 };
 
 /**
- * Tries a release in a preview session: the first message starts one, the
- * next ones go to it. A new release needs a new chat, so the caller keys
- * this on the release.
+ * Tries saved settings in a preview session: the first message starts one,
+ * the next ones go to it. New settings need a new chat, so the caller keys
+ * this on their id.
  */
 export function PreviewChat({
-  releaseId,
+  settingsId,
   agentName,
 }: {
-  readonly releaseId: string;
+  readonly settingsId: string;
   readonly agentName: string;
 }) {
   const { t } = useI18n();
@@ -230,7 +238,7 @@ export function PreviewChat({
         : {
             key: crypto.randomUUID(),
             body: {
-              agent_release_id: releaseId,
+              settings_id: settingsId,
               message,
               preview: true as const,
             },
@@ -320,22 +328,22 @@ export function PreviewChat({
   );
 }
 
-/** A preview chat over the page, for a release tried from the agent's page. */
+/** A preview chat over the page, for settings tried from the agent's page. */
 export function PreviewDialog({
-  release,
+  settings,
   agentName,
   onClose,
   returnTo,
 }: {
   /** Open while set. */
-  readonly release: AgentRelease | null;
+  readonly settings: SavedSettings | null;
   readonly agentName: string;
   readonly onClose: () => void;
   /** Where focus goes on close when the button that opened it is gone. */
   readonly returnTo?: RefObject<HTMLElement | null>;
 }) {
   const { t, locale } = useI18n();
-  const open = release !== null;
+  const open = settings !== null;
   // The screens open it from their own buttons, with no Dialog.Trigger for
   // Radix to give focus back to. A layout effect runs before Radix's focus
   // move, so what holds focus then is the opener.
@@ -369,17 +377,17 @@ export function PreviewDialog({
         <DialogHeader>
           <DialogTitle>
             {t("agents.preview.dialogTitle", {
-              release: formatSettingLabel(release?.label ?? "", locale),
+              settings: formatSettingLabel(settings?.label ?? "", locale),
             })}
           </DialogTitle>
           <DialogDescription>
             {t("agents.preview.dialogDescription")}
           </DialogDescription>
         </DialogHeader>
-        {release ? (
+        {settings ? (
           <PreviewChat
-            key={release.id}
-            releaseId={release.id}
+            key={settings.id}
+            settingsId={settings.id}
             agentName={agentName}
           />
         ) : null}
@@ -389,7 +397,7 @@ export function PreviewDialog({
 }
 
 /**
- * Publishes a release: activates it with the revision the screen read. The
+ * Publishes settings: activates them with the revision the screen read. The
  * agent lists are read again whatever the answer, since a lost answer may
  * still have published it.
  */
@@ -399,13 +407,13 @@ export function usePublishAgent(agentId: string) {
   return useMutation<
     ActivateAgentResponse,
     ApiError,
-    { readonly releaseId: string; readonly expected: number }
+    { readonly settingsId: string; readonly expected: number }
   >({
-    mutationFn: ({ releaseId, expected }) =>
+    mutationFn: ({ settingsId, expected }) =>
       unwrap(
         client.POST("/v1/agents/{id}/activate", {
           params: { path: { id: agentId } },
-          body: { release_id: releaseId, expected_revision: expected },
+          body: { settings_id: settingsId, expected_revision: expected },
         }),
       ),
     onSettled: () =>
@@ -415,7 +423,7 @@ export function usePublishAgent(agentId: string) {
 
 /**
  * The confirmation before publishing, naming the team that gains the agent.
- * Only an agent with no active release is published here. When its team has
+ * Only an agent with no active settings is published here. When its team has
  * no managing channel yet, it asks for one first: the announcement of the
  * agent goes there.
  */

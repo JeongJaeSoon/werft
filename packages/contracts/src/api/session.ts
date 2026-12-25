@@ -18,6 +18,7 @@ import { REPOSITORY_INSTRUCTIONS_MAX_BYTES } from "../shared/agent-card.ts";
 import {
   agentIdSchema,
   agentReleaseIdSchema,
+  formerly,
   pageSchema,
   paginationQuerySchema,
   receiptIdSchema,
@@ -29,6 +30,7 @@ import {
   timestampSchema,
   turnIdSchema,
   userIdSchema,
+  withFormerNames,
   workspaceLimitModeSchema,
 } from "../shared/index.ts";
 import {
@@ -602,24 +604,42 @@ export const sessionSummarySchema = z.object({
     .object({
       id: agentIdSchema,
       name: z.string().min(1),
-      release_version_no: z.number().int().positive(),
-      // Null from a server before release labels, for the rollout reason above.
-      release_label: releaseLabelSchema.nullable().default(null),
+      settings_version_no: z.number().int().positive(),
+      release_version_no: formerly(
+        z.number().int().positive(),
+        "settings_version_no",
+      ),
+      // Null from a server before the field, for the rollout reason above.
+      settings_label: releaseLabelSchema.nullable().default(null),
+      release_label: formerly(releaseLabelSchema.nullable(), "settings_label"),
       // Null from a server before the field, for the same rollout reason.
-      release_is_active: z.boolean().nullable().default(null),
+      settings_is_active: z.boolean().nullable().default(null),
+      release_is_active: formerly(z.boolean().nullable(), "settings_is_active"),
       // Null from a server before the field, for the same rollout reason.
-      release_unapplied_reason: z
+      settings_unapplied_reason: z
         .enum(RELEASE_UNAPPLIED_REASONS)
         .nullable()
         .default(null),
+      release_unapplied_reason: formerly(
+        z.enum(RELEASE_UNAPPLIED_REASONS).nullable(),
+        "settings_unapplied_reason",
+      ),
       // Null from a server before the field, for the same rollout reason.
       archived: z.boolean().nullable().default(null),
     })
+    .overwrite(
+      withFormerNames({
+        settings_version_no: "release_version_no",
+        settings_label: "release_label",
+        settings_is_active: "release_is_active",
+        settings_unapplied_reason: "release_unapplied_reason",
+      }),
+    )
     .nullable()
     .default(null)
     .meta({
       description:
-        "The agent the session was created for and the settings it is pinned to: `release_version_no` is the card version those settings run, `release_label` their label (the Asia/Seoul second they were made, as `2026-10-30_14:30:28`, with `-2`, `-3`, … for later settings of the agent in the same second), `release_is_active` whether they are the agent's active settings when read (false while it has none; a session not started as a preview is pinned to the active settings at its next turn), `release_unapplied_reason` why the session's last turn boundary could not pin it to the active settings and their skills, so it keeps the settings and skills it holds (null when nothing held it back; `skills_unresolved` may come while `release_is_active` is true), `archived` whether the agent is archived when read (an archived agent runs no new session; its past sessions keep their agent). `name` is the agent's name now, not when the session started. Null for a session created without `agent_release_id`.",
+        "The agent the session was created for and the settings it is pinned to: `settings_version_no` is the card version those settings run, `settings_label` their label (the Asia/Seoul second they were made, as `2026-10-30_14:30:28`, with `-2`, `-3`, … for later settings of the agent in the same second), `settings_is_active` whether they are the agent's active settings when read (false while it has none; a session not started as a preview is pinned to the active settings at its next turn), `settings_unapplied_reason` why the session's last turn boundary could not pin it to the active settings and their skills, so it keeps the settings and skills it holds (null when nothing held it back; `skills_unresolved` may come while `settings_is_active` is true), `archived` whether the agent is archived when read (an archived agent runs no new session; its past sessions keep their agent). `name` is the agent's name now, not when the session started. Null for an old session created without an agent.",
     }),
   preview: z.boolean().default(false).meta({
     description:
@@ -988,8 +1008,9 @@ export const newSessionShareScopeSchema = z.enum(
 );
 export type NewSessionShareScope = z.infer<typeof newSessionShareScopeSchema>;
 
-export const createSessionRequestSchema = z
-  .object({
+/** The fields of a session's start, before which of them go together. */
+export const createSessionFieldsSchema = z.strictObject(
+  {
     title: sessionTitleSchema.optional().meta({
       description: `The session's name. Omitted, it is derived from \`message\`: whitespace and line breaks collapsed to one space, the ends trimmed, and text longer than ${SESSION_TITLE_MAX_GRAPHEMES} characters cut to ${SESSION_TITLE_MAX_GRAPHEMES - 1} and an ellipsis (…). Rename it later with \`PATCH /v1/sessions/{id}\`.`,
     }),
@@ -1027,12 +1048,11 @@ export const createSessionRequestSchema = z
     message: messageInputSchema,
     agent_id: agentIdSchema.optional().meta({
       description:
-        "The agent the session runs, as `id` from `GET /v1/agents`. The session starts on the agent's settings as they are now, the last saved; a save made later reaches it from its next turn. Send this or `agent_release_id`, not both (400). An agent in another workspace, one the caller may not use, one not there, or one with no settings in use yet answers 404, as settings that are not there do.",
+        "The agent the session runs, as `id` from `GET /v1/agents`. The session starts on the agent's settings as they are now, the last saved; a save made later reaches it from its next turn. Required, but for a preview, which sends `settings_id` instead. An agent in another workspace, one the caller may not use, one not there, or one with no settings in use yet answers 404, as settings that are not there do.",
     }),
-    agent_release_id: agentReleaseIdSchema.optional().meta({
-      deprecated: true,
+    settings_id: agentReleaseIdSchema.optional().meta({
       description:
-        "Deprecated: send `agent_id`; this field is removed in the next release, and a session created with it answers with a `Deprecation` header. Names the agent by the id of any of its settings; the session runs the agent's settings as they are now, whichever id is sent. A preview is the exception: it needs this field and runs the settings named. An agent with no settings in use is judged on the settings named. Send this or `agent_id`, not both (400).",
+        "The saved settings a preview (`preview: true`) runs, as `settings_save.settings_id` of the save. Sent without `preview`, 400: any other session runs its agent's settings as they are now.",
     }),
     model: z.string().min(1).optional().meta({
       description:
@@ -1040,7 +1060,7 @@ export const createSessionRequestSchema = z
     }),
     preview: z.boolean().optional().meta({
       description:
-        "Starts a preview: the agent's admin tries the settings `agent_release_id` names before the agent is published; sent with `agent_id` instead, 400. For a published agent, 400 with `details.reason_code` `agent_published`: its sessions run the settings as saved. Only a person signed in to the console may send it (400 for an API key or Slack), and only one who manages the settings' agent (403 `FORBIDDEN` with `reason_code: role`; someone who cannot see the agent gets 404 as for settings that are not there). The session is shared with its creator alone and cannot be widened (409), every later message and answer needs the sender to still manage the agent, and it counts toward no achievement. Omitted, false.",
+        "Starts a preview: the agent's admin tries the settings `settings_id` names before the agent is published; sent with `agent_id` instead, 400. For a published agent, 400 with `details.reason_code` `agent_published`: its sessions run the settings as saved. Only a person signed in to the console may send it (400 for an API key or Slack), and only one who manages the settings' agent (403 `FORBIDDEN` with `reason_code: role`; someone who cannot see the agent gets 404 as for settings that are not there). The session is shared with its creator alone and cannot be widened (409), every later message and answer needs the sender to still manage the agent, and it counts toward no achievement. Omitted, false.",
     }),
     share_scope: newSessionShareScopeSchema.optional().meta({
       description:
@@ -1054,20 +1074,34 @@ export const createSessionRequestSchema = z
       description:
         "How long the session's permission and question requests wait for an answer, in seconds: `park_after_seconds` before the platform parks the turn and frees its worker (0 parks at once), `expire_after_seconds` from the request until it stops taking answers and is denied. Each can only shorten the installation's value; a longer one is taken as the installation's. Omitted, the installation's values apply. A request takes the values in force when it is raised.",
     }),
+  },
+  {
+    error: (issue) =>
+      issue.code === "unrecognized_keys" &&
+      issue.keys.includes("agent_release_id")
+        ? "agent_release_id is no longer taken: send agent_id, or settings_id for a preview"
+        : undefined,
+  },
+);
+
+export const createSessionRequestSchema = createSessionFieldsSchema
+  .refine((body) => body.preview === true || body.agent_id !== undefined, {
+    message: "Send agent_id",
+    path: ["agent_id"],
   })
-  .strict()
+  .refine((body) => body.preview === true || body.settings_id === undefined, {
+    message: "settings_id is for a preview: send agent_id",
+    path: ["settings_id"],
+  })
   .refine(
     (body) =>
-      (body.agent_id === undefined) !== (body.agent_release_id === undefined),
+      body.preview !== true ||
+      (body.settings_id !== undefined && body.agent_id === undefined),
     {
-      message: "Send exactly one of agent_id and agent_release_id",
-      path: ["agent_id"],
+      message: "A preview names the settings it tries: send settings_id alone",
+      path: ["settings_id"],
     },
-  )
-  .refine((body) => body.preview !== true || body.agent_id === undefined, {
-    message: "A preview names the release it tries: send agent_release_id",
-    path: ["agent_id"],
-  });
+  );
 export const createSessionResponseSchema = z.object({
   session_id: sessionIdSchema,
   turn_id: turnIdSchema,

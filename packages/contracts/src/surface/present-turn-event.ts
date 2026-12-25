@@ -78,8 +78,8 @@ export type TurnEventMessageKey =
   | "session.event.cutTurnGaveUp"
   | "session.event.drainHeld"
   | "session.event.modelMigrated"
-  | "session.event.agentReleaseChanged"
-  | "session.event.agentReleaseChangedModel"
+  | "session.event.agentSettingsChanged"
+  | "session.event.agentSettingsChangedModel"
   | "session.event.workerImageReplaced"
   | "session.event.isolationLowered"
   | "session.event.configPrevious"
@@ -492,11 +492,11 @@ function system(data: Record<string, unknown>): TurnEventPresentation {
         summary: [
           typeof data.from_model === "string" &&
           typeof data.to_model === "string"
-            ? message("session.event.agentReleaseChangedModel", {
+            ? message("session.event.agentSettingsChangedModel", {
                 from: clip(data.from_model),
                 to: clip(data.to_model),
               })
-            : message("session.event.agentReleaseChanged"),
+            : message("session.event.agentSettingsChanged"),
         ],
       };
     }

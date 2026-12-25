@@ -92,7 +92,8 @@ export const dmKo = {
   "dm.notStarted.dmOff": "개인 대화가 꺼져 이 글은 처리되지 않았습니다.",
   "dm.notStarted.notOn":
     "에이전트가 아직 대화를 받지 않아 처리되지 않았습니다.",
-  "dm.notStarted.noRelease": "에이전트에 지금 설정이 없어 처리되지 않았습니다.",
+  "dm.notStarted.noSettings":
+    "에이전트에 지금 설정이 없어 처리되지 않았습니다.",
   "dm.notStarted.connection": "모델 연결을 쓸 수 없어 처리되지 않았습니다.",
   "dm.notStarted.tooLong": "글이 너무 길어 처리되지 않았습니다.",
   "dm.notStarted.canStart": "아직 처리되지 않았습니다.",
@@ -209,7 +210,7 @@ export const dmEn: Record<keyof typeof dmKo, string> = {
   "dm.notStarted.dmOff": "Not handled: one-to-one conversations are off.",
   "dm.notStarted.notOn":
     "Not handled: the agent is not taking conversations yet.",
-  "dm.notStarted.noRelease": "Not handled: the agent has no current settings.",
+  "dm.notStarted.noSettings": "Not handled: the agent has no current settings.",
   "dm.notStarted.connection":
     "Not handled: the model connection cannot be used.",
   "dm.notStarted.tooLong": "Not handled: the message is too long.",
@@ -334,7 +335,7 @@ export const dmJa: Record<keyof typeof dmKo, string> = {
     "1対1の会話がオフのため、このメッセージは処理されませんでした。",
   "dm.notStarted.notOn":
     "エージェントがまだ会話を受け付けていないため、処理されませんでした。",
-  "dm.notStarted.noRelease":
+  "dm.notStarted.noSettings":
     "エージェントに現在の設定がないため、処理されませんでした。",
   "dm.notStarted.connection":
     "モデル接続を使えないため、処理されませんでした。",

@@ -35,7 +35,11 @@ import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import { testCatalog } from "../testing/catalog.ts";
 import { issuePersonalKey } from "../testing/personal-key.ts";
-import { allowRepositories, releaseIn } from "../testing/releases.ts";
+import {
+  agentOfRelease,
+  allowRepositories,
+  releaseIn,
+} from "../testing/releases.ts";
 import { seedSettings, settingsDocument } from "../testing/settings.ts";
 import { SHUTDOWN_DRAIN_MS, SHUTDOWN_FAREWELL_MS } from "./shutdown.ts";
 
@@ -352,6 +356,7 @@ integration("API server on PostgreSQL", () => {
   // The workspace the keys belong to; a session runs one of its releases.
   const ownerId = crypto.randomUUID();
   let releaseId = "";
+  let agentId = "";
 
   beforeAll(async () => {
     root = await mkdtemp(join(tmpdir(), "server-integration-"));
@@ -361,6 +366,7 @@ integration("API server on PostgreSQL", () => {
     db = drizzle(pool, { schema });
     await seedSettings(db, settingsDocument(CONNECTIONS, REPOSITORIES));
     releaseId = await releaseIn(db, ownerId);
+    agentId = await agentOfRelease(db, releaseId);
     await createPostgresInstallationSettingsStore(
       db,
       SecretKey.fromHex(MASTER_KEY, "PLATFORM_SECRET_KEY"),
@@ -500,22 +506,22 @@ integration("API server on PostgreSQL", () => {
           });
 
         // The catalog is what the database says: a repository it does not
-        // register is 422, a release of no agent here 404, and a release
+        // register is 422, an agent that is not here 404, and an agent
         // on a registered repository is accepted.
         const unknown = await call(plaintext, "POST", "/sessions", {
-          agent_release_id: releaseId,
+          agent_id: agentId,
           repository_id: "missing",
           message: "hi",
         });
         expect(unknown.status).toBe(422);
         const stranger = await call(plaintext, "POST", "/sessions", {
-          agent_release_id: `sha256:${"0".repeat(64)}`,
+          agent_id: crypto.randomUUID(),
           repository_id: "app",
           message: "hi",
         });
         expect(stranger.status).toBe(404);
         const created = await call(plaintext, "POST", "/sessions", {
-          agent_release_id: releaseId,
+          agent_id: agentId,
           repository_id: "app",
           message: "hi",
         });
@@ -549,7 +555,7 @@ integration("API server on PostgreSQL", () => {
           });
         }
         const writeWithoutScope = await call(readOnly, "POST", "/sessions", {
-          agent_release_id: releaseId,
+          agent_id: agentId,
           repository_id: "app",
           message: "hi",
         });

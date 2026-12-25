@@ -1389,7 +1389,7 @@ export function createPostgresSessionReader(
               name: agents.name,
               activeReleaseId: agents.activeReleaseId,
               status: agents.status,
-              release_version_no: agentVersions.versionNo,
+              versionNo: agentVersions.versionNo,
               createdAt: agentReleases.createdAt,
               earlier: earlierInSecond(agentReleases),
             })
@@ -1455,8 +1455,11 @@ export function createPostgresSessionReader(
             ? {
                 id: release.id,
                 name: release.name,
-                release_version_no: release.release_version_no,
-                release_label: releaseLabel(release.createdAt, release.earlier),
+                settings_version_no: release.versionNo,
+                settings_label: releaseLabel(
+                  release.createdAt,
+                  release.earlier,
+                ),
                 ...releaseStanding(row, release),
                 archived: release.status === "archived",
               }

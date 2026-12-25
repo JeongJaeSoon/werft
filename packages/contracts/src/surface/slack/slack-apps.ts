@@ -6,7 +6,12 @@ import {
   slackSecretSummarySchema,
 } from "../../access-control/slack-secrets.ts";
 import { workspaceParamsSchema } from "../../access-control/workspaces.ts";
-import { agentIdSchema, timestampSchema } from "../../shared/index.ts";
+import {
+  agentIdSchema,
+  formerly,
+  timestampSchema,
+  withFormerNames,
+} from "../../shared/index.ts";
 
 /**
  * `agent`: one app per agent, created by the platform. `link`: the
@@ -86,9 +91,9 @@ export const slackWarningSchema = z
 
 /**
  * Why the agent's Slack mentions and DMs are refused with a notice while
- * connecting still goes ahead. `repository_required`: the active release
- * needs a repository and names none, or its GitHub settings cannot be read.
- * `release_unavailable`: the active release's connection is disabled or
+ * connecting still goes ahead. `repository_required`: the active settings
+ * need a repository and name none, or their GitHub settings cannot be read.
+ * `release_unavailable`: the active settings' connection is disabled or
  * gone, or its model left the connection's list. `no_active_release`:
  * nothing is activated yet.
  */
@@ -96,15 +101,19 @@ export const slackAgentWarningSchema = z.discriminatedUnion("code", [
   z
     .object({
       code: z.literal("repository_required"),
-      release_id: z.string(),
+      settings_id: z.string(),
+      release_id: formerly(z.string(), "settings_id"),
     })
-    .strict(),
+    .strict()
+    .overwrite(withFormerNames({ settings_id: "release_id" })),
   z
     .object({
       code: z.literal("release_unavailable"),
-      release_id: z.string(),
+      settings_id: z.string(),
+      release_id: formerly(z.string(), "settings_id"),
     })
-    .strict(),
+    .strict()
+    .overwrite(withFormerNames({ settings_id: "release_id" })),
   z.object({ code: z.literal("no_active_release") }).strict(),
 ]);
 

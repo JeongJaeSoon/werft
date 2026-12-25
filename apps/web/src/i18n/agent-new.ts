@@ -22,7 +22,7 @@ export const agentNewKo = {
     "에이전트가 쓸 모델 연결과 모델을 정합니다. 저장하면 이 연결로 첫 설정이 만들어지고, 게시하기 전에 시험할 수 있습니다. 에이전트가 누구인지, 역할과 말투는 만든 뒤 설정 탭의 에이전트 지침에 적고, 빌드·테스트·코딩 규칙은 저장소의 AGENTS.md에 적습니다.",
   "agents.flow.saveNext": "저장하고 시험하기",
   "agents.flow.saving": "저장하는 중…",
-  "agents.flow.releaseFailed":
+  "agents.flow.settingsFailed":
     "에이전트는 저장했지만 첫 설정을 만들지 못했습니다: {reason}. 저장을 다시 누르면 같은 에이전트를 고쳐 다시 시도합니다.",
   "agents.flow.later": "나중에 하기",
   "agents.flow.done":
@@ -46,7 +46,7 @@ export const agentNewKo = {
   "agents.preview.openSession": "세션 열기",
   "agents.preview.needsInput":
     "에이전트가 답을 기다립니다. 세션을 열어 답하세요.",
-  "agents.preview.dialogTitle": "시험: {release}",
+  "agents.preview.dialogTitle": "시험: {settings}",
   "agents.preview.dialogDescription":
     "이 설정을 쓰기 전에 미리보기 세션으로 시험합니다. 미리보기 세션은 나만 봅니다.",
   "agents.publish.title": "이 에이전트를 게시할까요?",
@@ -111,7 +111,7 @@ export const agentNewEn: Record<keyof typeof agentNewKo, string> = {
     "Choose the model connection and model the agent uses. Saving makes the first settings on that connection, which you can test before you publish them. Once it is made, write who the agent is, its role and tone in Agent instructions on the Settings tab, and keep build, test and coding rules in the repository's AGENTS.md.",
   "agents.flow.saveNext": "Save and test",
   "agents.flow.saving": "Saving…",
-  "agents.flow.releaseFailed":
+  "agents.flow.settingsFailed":
     "The agent was saved, but its first settings could not be made: {reason}. Saving again edits the same agent and tries again.",
   "agents.flow.later": "Do this later",
   "agents.flow.done":
@@ -135,7 +135,7 @@ export const agentNewEn: Record<keyof typeof agentNewKo, string> = {
   "agents.preview.openSession": "Open session",
   "agents.preview.needsInput":
     "The agent is waiting for an answer. Open the session to answer.",
-  "agents.preview.dialogTitle": "Test: {release}",
+  "agents.preview.dialogTitle": "Test: {settings}",
   "agents.preview.dialogDescription":
     "Test these settings in a preview session before using them. Only you see preview sessions.",
   "agents.publish.title": "Publish this agent?",
@@ -199,7 +199,7 @@ export const agentNewJa: Record<keyof typeof agentNewKo, string> = {
     "エージェントが使うモデル接続とモデルを選びます。保存するとその接続で最初の設定が作成され、公開する前にテストできます。エージェントが誰か、役割と口調は作成後に設定タブの「エージェントへの指示」に書き、ビルド・テスト・コーディングのルールはリポジトリの AGENTS.md に書きます。",
   "agents.flow.saveNext": "保存してテスト",
   "agents.flow.saving": "保存中…",
-  "agents.flow.releaseFailed":
+  "agents.flow.settingsFailed":
     "エージェントは保存しましたが、最初の設定を作成できませんでした: {reason}。もう一度保存すると、同じエージェントを更新して再試行します。",
   "agents.flow.later": "あとで設定",
   "agents.flow.done":
@@ -223,7 +223,7 @@ export const agentNewJa: Record<keyof typeof agentNewKo, string> = {
   "agents.preview.openSession": "セッションを開く",
   "agents.preview.needsInput":
     "エージェントが回答を待っています。セッションを開いて回答してください。",
-  "agents.preview.dialogTitle": "テスト: {release}",
+  "agents.preview.dialogTitle": "テスト: {settings}",
   "agents.preview.dialogDescription":
     "この設定を使う前に、プレビューセッションでテストします。プレビューセッションは自分だけが見られます。",
   "agents.publish.title": "このエージェントを公開しますか？",

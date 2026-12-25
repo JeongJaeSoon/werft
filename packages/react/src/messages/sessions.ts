@@ -265,23 +265,23 @@ export const sessionsKo = {
   "session.share.workspaceLimited": "담당 팀이 보기(담당 팀과 관리자)",
   "session.share.failed": "공유 범위를 확인하지 못했습니다.",
   "session.share.retry": "다시 시도",
-  "session.release.title": "이 세션이 쓰는 설정",
-  "session.release.notActive": "지금 설정 아님",
-  "session.release.unapplied.engineChanged":
+  "session.settings.title": "이 세션이 쓰는 설정",
+  "session.settings.notActive": "지금 설정 아님",
+  "session.settings.unapplied.engineChanged":
     "새 설정을 적용하지 못함: 엔진이 다름",
-  "session.release.unapplied.connectionMissing":
+  "session.settings.unapplied.connectionMissing":
     "새 설정을 적용하지 못함: 모델 연결이 꺼졌거나 없음",
-  "session.release.unapplied.modelRemoved":
+  "session.settings.unapplied.modelRemoved":
     "새 설정을 적용하지 못함: 모델이 연결의 사용할 모델에서 빠짐",
-  "session.release.unapplied.runtimeUnshipped":
+  "session.settings.unapplied.runtimeUnshipped":
     "새 설정을 적용하지 못함: worker 이미지에 그 런타임 버전이 없음",
-  "session.release.unapplied.credentialUnbound":
+  "session.settings.unapplied.credentialUnbound":
     "새 설정을 적용하지 못함: 자격 증명이 에이전트에 연결되지 않음",
-  "session.release.unapplied.callerLimited":
+  "session.settings.unapplied.callerLimited":
     "새 설정을 적용하지 못함: 세션을 시작한 사람이나 기다리는 메시지를 보낸 사람의 호출자 제한이 새 설정을 막음",
-  "session.release.unapplied.specUnverified":
+  "session.settings.unapplied.specUnverified":
     "새 설정을 적용하지 못함: 설정을 확인하지 못함",
-  "session.release.unapplied.skillsUnresolved":
+  "session.settings.unapplied.skillsUnresolved":
     "새 설정을 적용하지 못함: 스킬을 실을 수 없음",
   "session.controls.title": "세션 조작",
   "session.composer.placeholder": "이 세션에 메시지",
@@ -436,9 +436,9 @@ export const sessionsKo = {
     "{model}을(를) 쓰던 모델 연결이 꺼지거나 없어져 이 세션의 모델 요청이 차단되었습니다. 관리자에게 연결 복원을 요청하거나, 다른 연결을 쓰는 설정으로 새 세션을 시작하세요.",
   "session.event.modelMigrated":
     "{from}이(가) 허용 목록에서 빠져 같은 시리즈의 {to}(으)로 옮겼습니다. 다음 턴부터 {to}(으)로 실행됩니다.",
-  "session.event.agentReleaseChanged":
+  "session.event.agentSettingsChanged":
     "에이전트의 설정이 바뀌었습니다. 이 턴부터 새 설정으로 실행됩니다.",
-  "session.event.agentReleaseChangedModel":
+  "session.event.agentSettingsChangedModel":
     "에이전트의 설정이 바뀌었습니다. 이 턴부터 새 설정으로 실행됩니다. 모델: {from} → {to}",
   "session.event.workerImageReplaced":
     "worker 이미지 {from}이(가) 철회되어 {to}(으)로 띄웁니다.",
@@ -748,23 +748,23 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
   "session.share.workspaceLimited": "Responsible team (the team and admins)",
   "session.share.failed": "Could not read who this session is shared with.",
   "session.share.retry": "Try again",
-  "session.release.title": "Settings this session uses",
-  "session.release.notActive": "Not the current settings",
-  "session.release.unapplied.engineChanged":
+  "session.settings.title": "Settings this session uses",
+  "session.settings.notActive": "Not the current settings",
+  "session.settings.unapplied.engineChanged":
     "New settings not applied: they run on another engine",
-  "session.release.unapplied.connectionMissing":
+  "session.settings.unapplied.connectionMissing":
     "New settings not applied: their model connection is disabled or gone",
-  "session.release.unapplied.modelRemoved":
+  "session.settings.unapplied.modelRemoved":
     "New settings not applied: their model is off the connection's models in use",
-  "session.release.unapplied.runtimeUnshipped":
+  "session.settings.unapplied.runtimeUnshipped":
     "New settings not applied: the worker images do not ship their runtime version",
-  "session.release.unapplied.credentialUnbound":
+  "session.settings.unapplied.credentialUnbound":
     "New settings not applied: a credential they use is not bound to the agent",
-  "session.release.unapplied.callerLimited":
+  "session.settings.unapplied.callerLimited":
     "New settings not applied: the caller limit of whoever started the session or sent a waiting message blocks them",
-  "session.release.unapplied.specUnverified":
+  "session.settings.unapplied.specUnverified":
     "New settings not applied: they could not be verified",
-  "session.release.unapplied.skillsUnresolved":
+  "session.settings.unapplied.skillsUnresolved":
     "New settings not applied: their skills cannot be loaded",
   "session.controls.title": "Session controls",
   "session.composer.placeholder": "Message this session",
@@ -921,9 +921,9 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
     "Model requests for this session were blocked because the model connection that served {model} was disabled or is gone. Ask an administrator to restore it, or start a new session on settings that use another connection.",
   "session.event.modelMigrated":
     "{from} left the allowed list, so the session moved to {to}, the next model of the same series. It runs on {to} from this turn on.",
-  "session.event.agentReleaseChanged":
+  "session.event.agentSettingsChanged":
     "The agent's settings changed. The session runs with the new settings from this turn on.",
-  "session.event.agentReleaseChangedModel":
+  "session.event.agentSettingsChangedModel":
     "The agent's settings changed. The session runs with the new settings from this turn on. Model: {from} → {to}",
   "session.event.workerImageReplaced":
     "Worker image {from} was retracted, so the session launches on {to} instead.",
@@ -1229,23 +1229,23 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
   "session.share.workspaceLimited": "担当チーム（担当チームと管理者）",
   "session.share.failed": "共有範囲を確認できませんでした。",
   "session.share.retry": "再試行",
-  "session.release.title": "このセッションが使う設定",
-  "session.release.notActive": "現在の設定ではない",
-  "session.release.unapplied.engineChanged":
+  "session.settings.title": "このセッションが使う設定",
+  "session.settings.notActive": "現在の設定ではない",
+  "session.settings.unapplied.engineChanged":
     "新しい設定は未適用: 別のエンジンで動く",
-  "session.release.unapplied.connectionMissing":
+  "session.settings.unapplied.connectionMissing":
     "新しい設定は未適用: モデル接続が無効か、なくなっている",
-  "session.release.unapplied.modelRemoved":
+  "session.settings.unapplied.modelRemoved":
     "新しい設定は未適用: モデルが接続の「使用するモデル」から外れている",
-  "session.release.unapplied.runtimeUnshipped":
+  "session.settings.unapplied.runtimeUnshipped":
     "新しい設定は未適用: ランタイムのバージョンが worker イメージに入っていない",
-  "session.release.unapplied.credentialUnbound":
+  "session.settings.unapplied.credentialUnbound":
     "新しい設定は未適用: 認証情報がエージェントに紐づいていない",
-  "session.release.unapplied.callerLimited":
+  "session.settings.unapplied.callerLimited":
     "新しい設定は未適用: セッションを開始した人または待機中のメッセージの送信者の呼び出し元制限が新しい設定を妨げている",
-  "session.release.unapplied.specUnverified":
+  "session.settings.unapplied.specUnverified":
     "新しい設定は未適用: 設定を確認できなかった",
-  "session.release.unapplied.skillsUnresolved":
+  "session.settings.unapplied.skillsUnresolved":
     "新しい設定は未適用: スキルを読み込めない",
   "session.controls.title": "セッション操作",
   "session.composer.placeholder": "このセッションにメッセージ",
@@ -1396,9 +1396,9 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
     "{model} を使っていたモデル接続が無効になったかなくなったため、このセッションのモデルリクエストがブロックされました。管理者に復元を依頼するか、別の接続を使う設定で新しいセッションを開始してください。",
   "session.event.modelMigrated":
     "{from} が許可リストから外れたため、同じシリーズの {to} に切り替えました。このターンから {to} で実行されます。",
-  "session.event.agentReleaseChanged":
+  "session.event.agentSettingsChanged":
     "エージェントの設定が変わりました。このターンから新しい設定で実行されます。",
-  "session.event.agentReleaseChangedModel":
+  "session.event.agentSettingsChangedModel":
     "エージェントの設定が変わりました。このターンから新しい設定で実行されます。モデル: {from} → {to}",
   "session.event.workerImageReplaced":
     "worker イメージ {from} が撤回されたため、{to} で起動します。",

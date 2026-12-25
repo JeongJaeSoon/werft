@@ -380,7 +380,7 @@ describe("what is read of a due follow-up's place", () => {
             ? null
             : ({
                 agent: { ...agent, managing_team_id: "team" },
-                active_release: release,
+                active_settings: release,
               } as never),
       },
       budgets: {

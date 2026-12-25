@@ -229,7 +229,7 @@ function post(body: unknown, headers: Record<string, string> = {}) {
 }
 
 const valid = {
-  agent_release_id: RELEASE,
+  agent_id: release().agent_id,
   repository_id: "sample-app",
   message: "hello",
 };
@@ -253,9 +253,17 @@ describe("POST /v1/sessions validation", () => {
       expect(error.message).toBe("Request body is invalid");
       return requestBodyInvalidDetailsSchema.parse(error.details).issues;
     };
-    const { agent_release_id: _, ...withoutRelease } = valid;
-    expect((await issuesOf(withoutRelease)).map((issue) => issue.path)).toEqual(
-      ["agent_id"],
+    const { agent_id: _, ...unnamed } = valid;
+    expect((await issuesOf(unnamed)).map((issue) => issue.path)).toEqual([
+      "agent_id",
+    ]);
+    // A caller that still sends the retired field is told what to send.
+    expect(
+      (await issuesOf({ ...unnamed, agent_release_id: RELEASE })).map(
+        (issue) => issue.message,
+      ),
+    ).toContain(
+      "agent_release_id is no longer taken: send agent_id, or settings_id for a preview",
     );
     expect(
       (await issuesOf({ ...valid, message: "", title: 7 })).map(
@@ -264,7 +272,7 @@ describe("POST /v1/sessions validation", () => {
     ).toEqual(["title", "message"]);
   });
 
-  test("a session names its agent by agent_id or, deprecated, agent_release_id: exactly one", async () => {
+  test("an API key's session names its agent by agent_id alone", async () => {
     const pinned: string[] = [];
     const answer = {
       session_id: crypto.randomUUID(),
@@ -288,20 +296,22 @@ describe("POST /v1/sessions validation", () => {
         },
         body: JSON.stringify(body),
       });
-    const { agent_release_id: _, ...unnamed } = valid;
-    const agentId = release().agent_id;
+    const { agent_id: _, ...unnamed } = valid;
     const cases = [
-      ["agent_id alone", { ...unnamed, agent_id: agentId }],
-      ["agent_release_id alone", valid],
-      ["both", { ...valid, agent_id: agentId }],
+      ["agent_id", valid],
+      ["agent_release_id", { ...unnamed, agent_release_id: RELEASE }],
+      ["both", { ...valid, agent_release_id: RELEASE }],
+      ["settings_id", { ...unnamed, settings_id: RELEASE }],
+      ["agent_id and settings_id", { ...valid, settings_id: RELEASE }],
       ["neither", unnamed],
       [
         "an agent not in the workspace",
         { ...unnamed, agent_id: crypto.randomUUID() },
       ],
+      ["a preview by agent_id", { ...valid, preview: true }],
       [
-        "a preview by agent_id",
-        { ...unnamed, agent_id: agentId, preview: true },
+        "a preview by settings_id",
+        { ...unnamed, settings_id: RELEASE, preview: true },
       ],
     ] as const;
     const answered = [];
@@ -311,24 +321,26 @@ describe("POST /v1/sessions validation", () => {
         name,
         response.status,
         response.status === 201 ? null : await errorCode(response),
-        response.headers.get("Deprecation"),
       ]);
     }
     expect(answered).toEqual([
-      ["agent_id alone", 201, null, null],
-      ["agent_release_id alone", 201, null, "true"],
-      ["both", 400, "BAD_REQUEST", null],
-      ["neither", 400, "BAD_REQUEST", null],
-      ["an agent not in the workspace", 404, "NOT_FOUND", null],
-      ["a preview by agent_id", 400, "BAD_REQUEST", null],
+      ["agent_id", 201, null],
+      ["agent_release_id", 400, "BAD_REQUEST"],
+      ["both", 400, "BAD_REQUEST"],
+      ["settings_id", 400, "BAD_REQUEST"],
+      ["agent_id and settings_id", 400, "BAD_REQUEST"],
+      ["neither", 400, "BAD_REQUEST"],
+      ["an agent not in the workspace", 404, "NOT_FOUND"],
+      ["a preview by agent_id", 400, "BAD_REQUEST"],
+      ["a preview by settings_id", 400, "BAD_REQUEST"],
     ]);
-    // Both starts run the agent's active release.
-    expect(pinned).toEqual([RELEASE, RELEASE]);
+    // The start runs the agent's active settings.
+    expect(pinned).toEqual([RELEASE]);
   });
 
   // A key's preview is refused by the service anyway; only a console caller,
   // whom the service lets preview, shows the body check itself.
-  test("a console preview by agent_id is 400 on agent_id; by agent_release_id it starts", async () => {
+  test("a console preview by agent_id is 400; by settings_id, or as a tab opened on the last release sends it, it starts", async () => {
     const session: ResolvedWebSession = {
       sessionId: crypto.randomUUID(),
       userId: crypto.randomUUID(),
@@ -375,23 +387,27 @@ describe("POST /v1/sessions validation", () => {
         },
         body: JSON.stringify(body),
       });
-    const { agent_release_id: _, ...unnamed } = valid;
-    const byAgent = await request({
-      ...unnamed,
-      agent_id: release().agent_id,
-      preview: true,
-    });
+    const { agent_id: _, ...unnamed } = valid;
+    const byAgent = await request({ ...valid, preview: true });
     expect(byAgent.status).toBe(400);
     const { error } = apiErrorResponseSchema.parse(await byAgent.json());
     expect(
       requestBodyInvalidDetailsSchema
         .parse(error.details)
         .issues.map((issue) => issue.path),
-    ).toEqual(["agent_id"]);
+    ).toEqual(["settings_id"]);
     expect(pinned).toEqual([]);
-    const byRelease = await request({ ...valid, preview: true });
-    expect(byRelease.status).toBe(201);
-    expect(pinned).toEqual([RELEASE]);
+    for (const named of [
+      { settings_id: RELEASE },
+      { agent_release_id: RELEASE },
+    ]) {
+      const started = await request({ ...unnamed, ...named, preview: true });
+      expect(started.status).toBe(201);
+    }
+    expect(pinned).toEqual([RELEASE, RELEASE]);
+    // The two names together say nothing a tab sends.
+    const both = await request({ ...valid, agent_release_id: RELEASE });
+    expect(both.status).toBe(400);
   });
 
   // 94S-1999: a session's Slack thread (and with it a private channel's

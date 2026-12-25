@@ -71,7 +71,7 @@ expires_at …
 csp_…
 ```
 
-`demo-key`는 `up`이 만든 데모 owner의 웹 로그인 세션으로 `POST /v1/api-keys`를 불러 그 owner의 개인 key를 발급한다. `key_id`와 만료 시각은 stderr로, key 자체는 stdout으로 한 번만 나온다. 다시 볼 수 없으니 변수에만 둔다. 이 key로 만든 세션은 데모 owner의 것이다. 세션을 만들 때 쓰는 데모 에이전트의 release id는 `scripts/local.sh demo-release release-notes`가 출력한다. scope는 [API key](/api-keys)에 있다.
+`demo-key`는 `up`이 만든 데모 owner의 웹 로그인 세션으로 `POST /v1/api-keys`를 불러 그 owner의 개인 key를 발급한다. `key_id`와 만료 시각은 stderr로, key 자체는 stdout으로 한 번만 나온다. 다시 볼 수 없으니 변수에만 둔다. 이 key로 만든 세션은 데모 owner의 것이다. 세션을 만들 때 쓰는 데모 에이전트의 ID는 `scripts/local.sh demo-agent release-notes`가 출력한다. scope는 [API key](/api-keys)에 있다.
 
 HTTP API 예제는 `API`와 `KEY`를 같은 터미널에서 이어 쓴다.
 

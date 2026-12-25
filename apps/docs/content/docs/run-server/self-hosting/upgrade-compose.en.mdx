@@ -85,7 +85,7 @@ API `/readyz` alone does not guarantee a safe upgrade. Database schema, worker p
 
 - **Rollback and upgrade floors**: the current rollback floor is `v0.2.0` (or any later release marked irreversible in the changelog). Direct upgrades from `v0.3.0` or earlier are unsupported. The upgrade floor for `v0.6.16` and later is `v0.6.15` ([The release that removes the LiteLLM price snapshot](#litellm-단가-스냅샷을-지우는-릴리스)). Crossing below a floor requires restoring the pre-upgrade database backup.
 - **Staging verification**: on a test installation with new control-host + previous worker, confirm turn `1` completes → remove worker → turn `2` completes from checkpoint with no `400 BAD_REQUEST` on worker API requests.
-- **Unknown settings and release rows**: current builds ignore unknown workspace setting keys and GitHub permission switches while isolating unreadable `agent_releases` rows into `unreadable_releases`. After storing new keys or switches, do not roll back to releases that reject them.
+- **Unknown workspace and agent settings**: current builds ignore unknown workspace setting keys and GitHub permission switches while isolating unreadable agent settings into `unreadable_settings`. After storing new keys or switches, do not roll back to releases that reject them.
 
 ### Compose checkpoint checks [#compose-전용-checkpoint-검사]
 
@@ -463,7 +463,7 @@ From this release the installation has a maximum lifetime, in days, for a sign-i
 
 From this release a session already started also settles its skill list again from the current skill attachments when a turn starts. When you change an attachment, approve a new version, or turn a skill off, it takes the changed list from its next turn ([Skills in a session](/agents/skills#skills-in-a-session)). There is no migration.
 
-- **Upgrade the web before the api, or together with it.** When no new list can be settled and a session keeps running on its previous list, the api sends the new value `skills_unresolved` in `agent.release_unapplied_reason` of the session response. An earlier web does not know the value and shows no reason on the session screen.
+- **Upgrade the web before the api, or together with it.** When no new list can be settled and a session keeps running on its previous list, the api sends the new value `skills_unresolved` in the session response as the reason the settings were not applied. An earlier web does not know the value and shows no reason on the session screen.
 - Nothing to remove on rollback. After a rollback a session keeps the skill list it has to the end.
 
 <a id="감사-기록을-보존-기간-뒤에도-지우지-않는-릴리스" />

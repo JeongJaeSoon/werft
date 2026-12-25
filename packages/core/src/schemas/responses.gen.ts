@@ -532,7 +532,7 @@ export const responseSchemas = {
   "GET /v1/agents/{id}": agentDetailSchema,
   "PATCH /v1/agents/{id}": saveAgentResponseSchema,
   "DELETE /v1/agents/{id}": deleteAgentResponseSchema,
-  "POST /v1/agents/{id}/releases": createAgentReleaseResponseSchema,
+  "POST /v1/agents/{id}/settings": createAgentReleaseResponseSchema,
   "POST /v1/agents/{id}/activate": activateAgentResponseSchema,
   "GET /v1/workspace/mcp-servers": workspaceMcpServerListSchema,
   "POST /v1/workspace/mcp-servers": workspaceMcpServerSchema,

@@ -365,7 +365,7 @@ describe("긴급 정지 대화상자", () => {
 });
 
 describe("긴급 정지된 에이전트의 개요 활성화 단계와 설정 카드 부제", () => {
-  /** A released agent that reads stopped: a paused status and the stop. */
+  /** A published agent that reads stopped: a paused status and the stop. */
   const stoppedRoutes = async (status: "paused" | "archived") => {
     const server = agentServer();
     await server.routes[`PATCH /v1/agents/${AGENT_ID}`](
@@ -443,7 +443,7 @@ describe("긴급 정지 상태 글", () => {
     const { activation: _, ...stopped } = listed;
     const en = render(
       <I18nProvider locale="en">
-        <AgentStateText agent={{ ...stopped, active_release_id: "rel-1" }} />
+        <AgentStateText agent={{ ...stopped, active_settings_id: "rel-1" }} />
       </I18nProvider>,
     );
     expect(en.container.textContent).toBe("Emergency stop");

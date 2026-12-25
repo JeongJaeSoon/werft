@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import type { components } from "@werft-ai/client";
-import type { AgentDetail, AgentRelease } from "@werft-ai/contracts";
+import type { AgentDetail, SavedSettings } from "@werft-ai/contracts";
 import { useWerft } from "@werft-ai/react";
 import {
   Badge,
@@ -27,7 +27,7 @@ import {
   REPOSITORY_INSTRUCTIONS_WARN_LENGTH,
 } from "../../auth/limits.ts";
 import { useManagesAgent } from "../../components/agent-access.tsx";
-import { releaseLine } from "../../components/release-id.tsx";
+import { settingsLine } from "../../components/settings-id.tsx";
 import { useI18n } from "../../i18n/i18n.tsx";
 import {
   mcpChange,
@@ -35,22 +35,22 @@ import {
   useAgentGitHubActivity,
 } from "./github-activity.ts";
 import {
-  previousRelease,
-  type ReleaseChange,
-  releaseChanges,
+  previousSettings,
   rollbackChanges,
-} from "./release-changes.ts";
+  type SettingsChange,
+  settingsChanges,
+} from "./settings-changes.ts";
 import {
-  ReleaseChangeList,
-  ReleaseChangesSummary,
-} from "./release-changes-view.tsx";
+  SettingsChangeList,
+  SettingsChangesSummary,
+} from "./settings-changes-view.tsx";
 
-/** The connection the agent runs on now: its active release's, else its newest. */
-export function releasedConnection(detail: AgentDetail): string | undefined {
-  const active = detail.releases.find(
-    (release) => release.id === detail.agent.active_release_id,
+/** The connection the agent runs on now: its active settings', else its newest. */
+export function settingsConnection(detail: AgentDetail): string | undefined {
+  const active = detail.settings_history.find(
+    (settings) => settings.id === detail.agent.active_settings_id,
   );
-  return (active ?? detail.releases.at(-1))?.connection_id;
+  return (active ?? detail.settings_history.at(-1))?.connection_id;
 }
 
 /**
@@ -59,42 +59,42 @@ export function releasedConnection(detail: AgentDetail): string | undefined {
  * `activated_at`.
  */
 const everUsed = (detail: AgentDetail) =>
-  detail.releases.filter(
-    (release) =>
-      release.activated_at != null ||
-      release.id === detail.agent.active_release_id,
+  detail.settings_history.filter(
+    (settings) =>
+      settings.activated_at != null ||
+      settings.id === detail.agent.active_settings_id,
   );
 
 type Receipt = components["schemas"]["Receipt"];
 
 /**
- * What the release's instruction file costs or lacks: unread, refused, or so
- * long that every run pays for it. A long file only warns; the release and
- * its sessions go ahead.
+ * What the settings' instruction file costs or lacks: unread, refused, or so
+ * long that every run pays for it. A long file only warns; the settings and
+ * their sessions go ahead.
  */
-function InstructionsNote({ release }: { readonly release: AgentRelease }) {
+function InstructionsNote({ settings }: { readonly settings: SavedSettings }) {
   const { t, locale } = useI18n();
   // `== null`: an API from before the snapshot omits it mid-rollout.
-  const snapshot = release.instructions_snapshot;
+  const snapshot = settings.instructions_snapshot;
   if (snapshot == null) return null;
-  // Null on a release made before the length was kept: no warning.
-  const length = release.instructions_length ?? null;
+  // Null on settings made before the length was kept: no warning.
+  const length = settings.instructions_length ?? null;
   const note =
     snapshot.kind === "read_failed"
-      ? t("agent.releases.instructionsReadFailed")
+      ? t("agent.settingsHistory.instructionsReadFailed")
       : snapshot.kind === "refused"
-        ? t("agent.releases.instructionsRefused", {
+        ? t("agent.settingsHistory.instructionsRefused", {
             size: REPOSITORY_INSTRUCTIONS_MAX_BYTES / 1024,
           })
         : length !== null && length > REPOSITORY_INSTRUCTIONS_WARN_LENGTH
-          ? t("agent.releases.instructionsLong", {
+          ? t("agent.settingsHistory.instructionsLong", {
               length: length.toLocaleString(locale),
               warn: REPOSITORY_INSTRUCTIONS_WARN_LENGTH.toLocaleString(locale),
             })
           : null;
   const secret =
     snapshot.kind === "text" && snapshot.secret_lines?.length
-      ? t("agent.releases.instructionsSecret", {
+      ? t("agent.settingsHistory.instructionsSecret", {
           file: snapshot.file,
           lines: snapshot.secret_lines.join(", "),
         })
@@ -132,13 +132,13 @@ function McpChangeLines({ receipt }: { readonly receipt: Receipt }) {
 
 type Entry =
   | {
-      readonly kind: "release";
+      readonly kind: "settings";
       readonly at: string;
-      readonly item: AgentRelease;
+      readonly item: SavedSettings;
     }
   | { readonly kind: "access"; readonly at: string; readonly item: Receipt };
 
-export function Releases({
+export function SettingsHistory({
   detail,
   result,
   activating,
@@ -148,19 +148,19 @@ export function Releases({
   readonly detail: AgentDetail;
   readonly result: ReactNode;
   readonly activating: string | undefined;
-  readonly onActivate: (release: AgentRelease) => void;
+  readonly onActivate: (settings: SavedSettings) => void;
   /** Whether the tab is open; every tab stays mounted. */
   readonly shown: boolean;
 }) {
   const { t, locale } = useI18n();
   const { client } = useWerft();
   const manages = useManagesAgent();
-  const [confirming, setConfirming] = useState<AgentRelease | null>(null);
+  const [confirming, setConfirming] = useState<SavedSettings | null>(null);
   const used = everUsed(detail);
   const labels = used.flatMap((item) => (item.label ? [item.label] : []));
   // Only roles that list members get names; anyone else reads "a member".
   // Read when the tab opens, not with every visit to the agent, and only
-  // for the people who made a listed release.
+  // for the people who made the listed settings.
   const listsMembers = useHasPermission("member.manage");
   const authors = [
     ...new Set(
@@ -177,7 +177,7 @@ export function Releases({
   const activity = useAgentGitHubActivity(detail.agent.id, shown);
   const entries: Entry[] = [
     ...used.map(
-      (item): Entry => ({ kind: "release", at: item.created_at, item }),
+      (item): Entry => ({ kind: "settings", at: item.created_at, item }),
     ),
     ...(activity.data?.items ?? [])
       .filter(
@@ -190,32 +190,32 @@ export function Releases({
   ].sort((a, b) => b.at.localeCompare(a.at));
   const cards = new Map(detail.versions.map((v) => [v.id, v.card]));
   const cardOf = (versionId: string) => cards.get(versionId);
-  const current = detail.releases.find(
-    ({ id }) => id === detail.agent.active_release_id,
+  const current = detail.settings_history.find(
+    ({ id }) => id === detail.agent.active_settings_id,
   );
   const at = (iso: string) => <RelativeTime value={iso} locale={locale} />;
 
   return (
     <SettingsSection
-      title={t("agent.releases.title")}
-      description={t("agent.releases.auto")}
+      title={t("agent.settingsHistory.title")}
+      description={t("agent.settingsHistory.auto")}
     >
       {result}
       {/* `?? []`: an API from before the field omits it mid-rollout. */}
-      {(detail.unreadable_releases ?? []).map((item) => (
+      {(detail.unreadable_settings ?? []).map((item) => (
         <Text
           key={item.id}
           as="p"
           variant="sub"
           className="wrap-anywhere"
-          data-unreadable-release={item.id}
+          data-unreadable-settings={item.id}
         >
-          {releaseLine(
+          {settingsLine(
             (vars) =>
               t(
-                item.id === detail.agent.active_release_id
-                  ? "agent.releases.unreadableActive"
-                  : "agent.releases.unreadable",
+                item.id === detail.agent.active_settings_id
+                  ? "agent.settingsHistory.unreadableActive"
+                  : "agent.settingsHistory.unreadable",
                 vars,
               ),
             item.id,
@@ -224,25 +224,25 @@ export function Releases({
       ))}
       {entries.length === 0 ? (
         <EmptyState
-          title={t("agent.releases.empty")}
-          description={t("agent.releases.emptyBody")}
+          title={t("agent.settingsHistory.empty")}
+          description={t("agent.settingsHistory.emptyBody")}
         />
       ) : (
-        <TableContainer label={t("agent.releases.title")} framed>
-          <Table aria-label={t("agent.releases.title")}>
+        <TableContainer label={t("agent.settingsHistory.title")} framed>
+          <Table aria-label={t("agent.settingsHistory.title")}>
             <TableHeader>
               <TableRow>
                 <TableHead scope="col" ratio={1} className="max-md:hidden">
-                  {t("agent.releases.colWhen")}
+                  {t("agent.settingsHistory.colWhen")}
                 </TableHead>
                 <TableHead scope="col" ratio={1} className="max-md:hidden">
-                  {t("agent.releases.colBy")}
+                  {t("agent.settingsHistory.colBy")}
                 </TableHead>
                 <TableHead scope="col" ratio={3}>
-                  {t("agent.releases.colWhat")}
+                  {t("agent.settingsHistory.colWhat")}
                 </TableHead>
                 <TableHead scope="col" ratio={0} variant="actions">
-                  {t("agent.releases.colActions")}
+                  {t("agent.settingsHistory.colActions")}
                 </TableHead>
               </TableRow>
             </TableHeader>
@@ -268,7 +268,7 @@ export function Releases({
                             <McpChangeLines receipt={entry.item} />
                           ) : null}
                           <Text as="span" variant="meta">
-                            {t("agent.releases.accessKept")}
+                            {t("agent.settingsHistory.accessKept")}
                           </Text>
                         </div>
                       </TableCell>
@@ -277,28 +277,29 @@ export function Releases({
                   );
                 }
                 const item = entry.item;
-                const active = item.id === detail.agent.active_release_id;
+                const active = item.id === detail.agent.active_settings_id;
                 // `??`: an API from before the label omits it mid-rollout.
                 const name = formatSettingLabel(
                   item.label ?? item.created_at,
                   locale,
                   labels,
                 );
-                const label = t("agent.releaseLabel", {
-                  release: name,
+                const label = t("agent.settingsLabel", {
+                  settings: name,
                   connection: item.connection_id,
                 });
                 const by = item.created_by
-                  ? (names.get(item.created_by) ?? t("agent.releases.byMember"))
-                  : t("agent.releases.byUnknown");
+                  ? (names.get(item.created_by) ??
+                    t("agent.settingsHistory.byMember"))
+                  : t("agent.settingsHistory.byUnknown");
                 // Against the settings listed before it, not a hidden save.
-                const previous = previousRelease(used, item);
+                const previous = previousSettings(used, item);
                 const when = (
                   <span className="flex flex-wrap items-center gap-2 tabular-nums">
                     {name}
                     {active ? (
                       <Badge variant="green">
-                        {t("agent.releases.active")}
+                        {t("agent.settingsHistory.active")}
                       </Badge>
                     ) : null}
                   </span>
@@ -316,31 +317,31 @@ export function Releases({
                           {when}
                           {by}
                         </span>
-                        <ReleaseChangesSummary
-                          release={item}
+                        <SettingsChangesSummary
+                          settings={item}
                           previous={previous}
                           changes={
                             previous
-                              ? releaseChanges(previous, item, cardOf)
+                              ? settingsChanges(previous, item, cardOf)
                               : []
                           }
                           by={by}
                         />
-                        <InstructionsNote release={item} />
+                        <InstructionsNote settings={item} />
                       </div>
                     </TableCell>
                     <TableCell variant="actions">
                       {active || !manages ? null : (
                         <RowAction
                           disabled={activating !== undefined}
-                          aria-label={t("agent.releases.rollbackFor", {
-                            release: label,
+                          aria-label={t("agent.settingsHistory.rollbackFor", {
+                            settings: label,
                           })}
                           onClick={() => setConfirming(item)}
                         >
                           {activating === item.id
-                            ? t("agent.releases.rollingBack")
-                            : t("agent.releases.rollback")}
+                            ? t("agent.settingsHistory.rollingBack")
+                            : t("agent.settingsHistory.rollback")}
                         </RowAction>
                       )}
                     </TableCell>
@@ -352,7 +353,7 @@ export function Releases({
         </TableContainer>
       )}
       <RollbackConfirm
-        release={confirming}
+        settings={confirming}
         changes={
           confirming && current
             ? rollbackChanges(current, confirming, cardOf)
@@ -366,30 +367,30 @@ export function Releases({
   );
 }
 
-/** The question a rollback asks first. Null `release` keeps it closed. */
+/** The question a rollback asks first. Null `settings` keeps it closed. */
 function RollbackConfirm({
-  release,
+  settings,
   changes,
   labels,
   onClose,
   onActivate,
 }: {
-  readonly release: AgentRelease | null;
+  readonly settings: SavedSettings | null;
   /** What going back changes against the settings in use. */
-  readonly changes: readonly ReleaseChange[];
+  readonly changes: readonly SettingsChange[];
   readonly labels: readonly string[];
   readonly onClose: () => void;
-  readonly onActivate: (release: AgentRelease) => void;
+  readonly onActivate: (settings: SavedSettings) => void;
 }) {
   const { t, locale } = useI18n();
-  const name = formatSettingLabel(release?.label ?? "", locale, labels);
+  const name = formatSettingLabel(settings?.label ?? "", locale, labels);
   return (
     <ConfirmDialog
-      open={release !== null}
+      open={settings !== null}
       onOpenChange={(open) => {
         if (!open) onClose();
       }}
-      title={t("agent.rollback.title", { release: name })}
+      title={t("agent.rollback.title", { settings: name })}
       consequence={
         <span className="flex flex-col gap-2">
           <span>{t("agent.rollback.content")}</span>
@@ -397,18 +398,18 @@ function RollbackConfirm({
           <span>{t("agent.rollback.mayRefuse")}</span>
         </span>
       }
-      confirmLabel={t("agent.releases.rollback")}
+      confirmLabel={t("agent.settingsHistory.rollback")}
       cancelLabel={t("common.cancel")}
       onConfirm={() => {
-        if (release) onActivate(release);
+        if (settings) onActivate(settings);
         onClose();
       }}
     >
       {changes.length > 0 ? (
         <div className="max-h-[40vh] overflow-y-auto">
-          <ReleaseChangeList
+          <SettingsChangeList
             changes={changes}
-            beforeLabel={t("agent.releases.active")}
+            beforeLabel={t("agent.settingsHistory.active")}
             afterLabel={name}
           />
         </div>

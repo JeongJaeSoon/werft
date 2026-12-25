@@ -2046,7 +2046,7 @@ export interface paths {
         put?: never;
         /**
          * Durably accept a session and its first input
-         * @description Creates a session of an agent (`agent_id`) and queues `message` as turn `1`; the session starts on the agent's settings as they are now, the last saved. `agent_release_id`, the agent named by the id of any of its settings, is still taken for one release, and a session created with it answers with a `Deprecation: true` header; send one of the two, not both (400). A preview needs `agent_release_id`. A private agent (`GET /v1/agents/{id}/usage`) is used only by the members of its teams, the workspace's admins, its admins and the members of its managing team; for anyone else its settings answer 404, the very answer of settings that do not exist, before the integrity and state refusals below and whatever else the caller lacks (a key without the scope, or bound to another agent, or a Slack channel past its ceiling, included). Whoever may use the agent starts it, inside it or not, and a personal key as its creator. The session runs the spec of the agent's active settings (their connection, runtime and the card's model), whichever of its settings ids is sent as `agent_release_id` (a preview alone runs the settings named). The session's detail shows those settings in `agent` (`release_label`, `release_version_no`, `release_is_active`), and `GET /v1/admin/sessions` in `agent_release_id`. `repository_id` is optional; a repository named here is checked against the agent's GitHub settings list where those apply and against the workspace ceiling, else 403 GITHUB_REFUSED. A session created without one starts in an empty workspace, has no default push target (`POST /v1/sessions/{id}/push-requests` must name an attached repository, else it answers 409 PUSH_SOURCE_MISSING) and its detail's `repository_id` is null. The 201 means the input is stored, not that it ran: follow the turn with `GET /v1/sessions/{id}/turns/{turn_id}` or the event stream. `model` picks one of the models the settings' connection offers; omitted, the model of the settings' card runs. The session's detail reports it as `model`. A session waits in `queued` while no execution slot is free; it is never refused for that. A key bound to the agent may create it (it reads the agent's `id` from `GET /v1/usable-agents`). Omitted, an agent with GitHub settings starts without a repository and attaches what it needs, and an agent with none uses the settings' `repository_id`. Settings whose connection is disabled or gone, or whose model left the connection's list, answer 409 RELEASE_SPEC_UNAVAILABLE; so do stored settings this build cannot read (ones a newer build stored) when they are the settings the session would run, with `details.reason_code` `release_unreadable` and its `release_id`. An agent that is paused or archived answers 409 AGENT_NOT_RUNNABLE with `details.reason_code` `agent_inactive`, and an agent with no active settings, sent settings no activation ever approved, answers it with `release_unapproved`; sent as `agent_id`, such an agent answers 404. An active agent no one administers (`ownerless`) is not refused for that. Older settings of the agent start the session on the active settings, and a retry of a session made earlier gets its first answer. The caller limits of the agent (`GET /v1/agents/{id}/caller-limits`) that reach the caller are merged (the workspace's, those of the teams the caller is in, and the Slack channel's) and fixed on the session as `caller_limit`; the first turn runs under the creator's limit, so a start is checked the way an input is: a repository outside the merged `repositories`, an MCP server outside `mcp_servers`, or a tool the settings load that `tools_deny` names answers 403 `FORBIDDEN` with `details` `{reason_code: caller_limited, dimension: repository | mcp_server | tool}` and no session. The write merges the limits again under lock, and its result wins over a rule changed since. The receipt settles with turn `1`: `succeeded` when it completes, parks to wait for a person's answers (`interrupted` with reason `input_wait_parked`; the turn that carries on is a turn of its own), gives its slot up (`interrupted` with reason `slot_yielded`; the turn that carries on is a turn of its own) goes on in a new turn after a long run (`interrupted` with reason `ran_long`; the turn that carries on is a turn of its own) or goes on in another worker because its own was told to stop (`interrupted` with reason `worker_drained`; the turn that carries on is a turn of its own. When the third turn in a row carried on this way is stopped again with no tool finished, no turn carries it on: the session waits for a person, its stream says `turn_drain_held`, and the receipt stays `succeeded`), `failed` when it fails, is otherwise interrupted, or is cancelled, `unknown` when its outcome is unknown. `succeeded` says the input was taken, not that the work is done: read the end from the session's state or its events (a stop that waits for a person is the `turn_drain_held` event).
+         * @description Creates a session of an agent (`agent_id`) and queues `message` as turn `1`; the session starts on the agent's settings as they are now, the last saved. `agent_release_id` is no longer taken (400, naming `agent_id`). A preview sends `settings_id`, the saved settings it tries, instead of `agent_id`. A private agent (`GET /v1/agents/{id}/usage`) is used only by the members of its teams, the workspace's admins, its admins and the members of its managing team; for anyone else its settings answer 404, the very answer of settings that do not exist, before the integrity and state refusals below and whatever else the caller lacks (a key without the scope, or bound to another agent, or a Slack channel past its ceiling, included). Whoever may use the agent starts it, inside it or not, and a personal key as its creator. The session runs the spec of the agent's active settings (their connection, runtime and the card's model); a preview alone runs the settings it names. The session's detail shows those settings in `agent` (`settings_label`, `settings_version_no`, `settings_is_active`), and `GET /v1/admin/sessions` in `agent_settings_id`. `repository_id` is optional; a repository named here is checked against the agent's GitHub settings list where those apply and against the workspace ceiling, else 403 GITHUB_REFUSED. A session created without one starts in an empty workspace, has no default push target (`POST /v1/sessions/{id}/push-requests` must name an attached repository, else it answers 409 PUSH_SOURCE_MISSING) and its detail's `repository_id` is null. The 201 means the input is stored, not that it ran: follow the turn with `GET /v1/sessions/{id}/turns/{turn_id}` or the event stream. `model` picks one of the models the settings' connection offers; omitted, the model of the settings' card runs. The session's detail reports it as `model`. A session waits in `queued` while no execution slot is free; it is never refused for that. A key bound to the agent may create it (it reads the agent's `id` from `GET /v1/usable-agents`). Omitted, an agent with GitHub settings starts without a repository and attaches what it needs, and an agent with none uses the settings' `repository_id`. Settings whose connection is disabled or gone, or whose model left the connection's list, answer 409 RELEASE_SPEC_UNAVAILABLE; so do stored settings this build cannot read (ones a newer build stored) when they are the settings the session would run, with `details.reason_code` `release_unreadable` and its `release_id`. An agent that is paused or archived answers 409 AGENT_NOT_RUNNABLE with `details.reason_code` `agent_inactive`, and an agent with no active settings answers 404. An active agent no one administers (`ownerless`) is not refused for that. A retry of a session made earlier gets its first answer. The caller limits of the agent (`GET /v1/agents/{id}/caller-limits`) that reach the caller are merged (the workspace's, those of the teams the caller is in, and the Slack channel's) and fixed on the session as `caller_limit`; the first turn runs under the creator's limit, so a start is checked the way an input is: a repository outside the merged `repositories`, an MCP server outside `mcp_servers`, or a tool the settings load that `tools_deny` names answers 403 `FORBIDDEN` with `details` `{reason_code: caller_limited, dimension: repository | mcp_server | tool}` and no session. The write merges the limits again under lock, and its result wins over a rule changed since. The receipt settles with turn `1`: `succeeded` when it completes, parks to wait for a person's answers (`interrupted` with reason `input_wait_parked`; the turn that carries on is a turn of its own), gives its slot up (`interrupted` with reason `slot_yielded`; the turn that carries on is a turn of its own) goes on in a new turn after a long run (`interrupted` with reason `ran_long`; the turn that carries on is a turn of its own) or goes on in another worker because its own was told to stop (`interrupted` with reason `worker_drained`; the turn that carries on is a turn of its own. When the third turn in a row carried on this way is stopped again with no tool finished, no turn carries it on: the session waits for a person, its stream says `turn_drain_held`, and the receipt stays `succeeded`), `failed` when it fails, is otherwise interrupted, or is cancelled, `unknown` when its outcome is unknown. `succeeded` says the input was taken, not that the work is done: read the end from the session's state or its events (a stop that waits for a person is the `turn_drain_held` event).
          *
          *     **Scope:** `sessions:write` (API key or cookie session). **Idempotency-Key:** required.
          */
@@ -2728,7 +2728,7 @@ export interface paths {
         };
         /**
          * List the session's push requests
-         * @description Every push request of the session, newest first, with its state and who requested and resolved it. An `agent_id` or `agent_release_id` of an agent the caller is not told of is null.
+         * @description Every push request of the session, newest first, with its state and who requested and resolved it. An `agent_id` or `agent_settings_id` of an agent the caller is not told of is null.
          *
          *     **Scope:** `sessions:read` (API key or cookie session).
          */
@@ -3038,7 +3038,7 @@ export interface paths {
         };
         /**
          * What the workspace's achievement rules counted in the session
-         * @description The session's achievements in force, oldest first, and its latest judgment. Only the platform's judge writes achievements: when the session's evidence appears or changes (a pull request opened, merged or closed, a review submitted, a checkpoint whose `out/` files differ from its parent's) a judgment is queued in the same transaction, one queued per session, while the installation has a decision model (an enabled `openai_decisions` connection); without one nothing is queued, and a judgment already queued ends `skipped` with `judge_unavailable` and counts nothing, `always` rules included. The judge takes a queued judgment once two minutes have passed since the last such change. It pairs each rule in use with the session's evidence of its type's `evidence_kind`. An `always` rule counts every pair at no cost; one rule family counts a piece of evidence of a session once (`evidence_id`: the outcome id, the `out/` path, or null for the conversation). `title` and `link` are the pull request or review as `owner/repo#number` and its URL, the file's path and the session's console path, or the session's title and console path. `payload` is set only for the built-in types (`pull_request`, `code_review`, `document`). `review_state` is `auto` for pull request and review evidence, counted at once, and `needs_review` for `out/` files and the conversation, counted once a person confirms them; `confirmed` and `rejected` are a person's decision (`POST /v1/achievements/{id}/review`), which a later judgment never changes. `agent_id` and `agent_release_id` are null for an agent the caller is not told of. `rule_title`, `rule_version` and `type_key` name the rule version that counted it and its type. `threshold` is the workspace threshold its judgment held a `luna` rule's `probability` against, kept with that judgment; null when that judgment asked the judge nothing. `rejudged_after_merge` is true for pull request evidence counted by a judgment made after the pull request merged, in a session with a judgment made before the merge.
+         * @description The session's achievements in force, oldest first, and its latest judgment. Only the platform's judge writes achievements: when the session's evidence appears or changes (a pull request opened, merged or closed, a review submitted, a checkpoint whose `out/` files differ from its parent's) a judgment is queued in the same transaction, one queued per session, while the installation has a decision model (an enabled `openai_decisions` connection); without one nothing is queued, and a judgment already queued ends `skipped` with `judge_unavailable` and counts nothing, `always` rules included. The judge takes a queued judgment once two minutes have passed since the last such change. It pairs each rule in use with the session's evidence of its type's `evidence_kind`. An `always` rule counts every pair at no cost; one rule family counts a piece of evidence of a session once (`evidence_id`: the outcome id, the `out/` path, or null for the conversation). `title` and `link` are the pull request or review as `owner/repo#number` and its URL, the file's path and the session's console path, or the session's title and console path. `payload` is set only for the built-in types (`pull_request`, `code_review`, `document`). `review_state` is `auto` for pull request and review evidence, counted at once, and `needs_review` for `out/` files and the conversation, counted once a person confirms them; `confirmed` and `rejected` are a person's decision (`POST /v1/achievements/{id}/review`), which a later judgment never changes. `agent_id` and `agent_settings_id` are null for an agent the caller is not told of. `rule_title`, `rule_version` and `type_key` name the rule version that counted it and its type. `threshold` is the workspace threshold its judgment held a `luna` rule's `probability` against, kept with that judgment; null when that judgment asked the judge nothing. `rejudged_after_merge` is true for pull request evidence counted by a judgment made after the pull request merged, in a session with a judgment made before the merge.
          *
          *     `judgment_count` is the session's finished judgments and `judge_cost_usd` what their judge calls cost, apart from the session's own cost; it is absent, with `judge_estimated_call_count`, for a reader who is not told the session's `cost_usd`. `judge_estimated_call_count` counts those calls whose usage never came back, counted from an estimate (the request's bytes over four as input tokens, no output tokens); it is absent from a server older than the field.
          *
@@ -3763,7 +3763,7 @@ export interface paths {
         put?: never;
         /**
          * Create an agent and its first card version
-         * @description Without `connection_id` no settings are made or activated. With it the save makes the first settings on that connection and activates them, as `PATCH /v1/agents/{id}` does; the card's `model` must be one the connection offers (`GET /v1/connections`). The agent and its card are kept when the settings are refused: `release.status` is then `failed` with the reason, and the agent's `draft` holds the request until a new save. The creator administers the agent. `monthly_budget_usd` sets its monthly budget with it: only a workspace admin may send it, and from anyone else the request is 403 and no agent is made. Left out, the budget is 0 and the agent runs for no one until an admin sets one (`PUT /v1/agents/{id}/budget-limit`). `managing_team_id` is required (400 BAD_REQUEST with a `details.issues` entry at `managing_team_id` when absent): an admin names any live team (404 when there is none by that id), anyone else only a team they are in (403 FORBIDDEN, `details.reason_code` `team_not_allowed`). A slug already used in the workspace answers 409 ALREADY_EXISTS. A team with no active member answers 409 LAST_AGENT_ADMIN (`details.agent_ids` empty): its members would be the agent's admins, and there would be none. API keys are refused. The body is at most 320 KiB for a console session of a workspace admin, so `card.agents_md` can reach its 256 KiB, and the usual 64 KiB for a member's console session (413 beyond it). An API key gets 403 `web_session_required` whatever the size.
+         * @description Without `connection_id` no settings are made or activated. With it the save makes the first settings on that connection and activates them, as `PATCH /v1/agents/{id}` does; the card's `model` must be one the connection offers (`GET /v1/connections`). The agent and its card are kept when the settings are refused: `settings_save.status` is then `failed` with the reason, and the agent's `draft` holds the request until a new save. The creator administers the agent. `monthly_budget_usd` sets its monthly budget with it: only a workspace admin may send it, and from anyone else the request is 403 and no agent is made. Left out, the budget is 0 and the agent runs for no one until an admin sets one (`PUT /v1/agents/{id}/budget-limit`). `managing_team_id` is required (400 BAD_REQUEST with a `details.issues` entry at `managing_team_id` when absent): an admin names any live team (404 when there is none by that id), anyone else only a team they are in (403 FORBIDDEN, `details.reason_code` `team_not_allowed`). A slug already used in the workspace answers 409 ALREADY_EXISTS. A team with no active member answers 409 LAST_AGENT_ADMIN (`details.agent_ids` empty): its members would be the agent's admins, and there would be none. API keys are refused. The body is at most 320 KiB for a console session of a workspace admin, so `card.agents_md` can reach its 256 KiB, and the usual 64 KiB for a member's console session (413 beyond it). An API key gets 403 `web_session_required` whatever the size.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
@@ -3805,7 +3805,7 @@ export interface paths {
         };
         /**
          * How many agents the workspace has, by state, and how many the caller administers
-         * @description `all` is how many agents GET /v1/agents lists read to the last page; `administered` is how many of them the caller administers now, directly or through a team they are a live member of; `active` is how many are `active` with an `active_release_id`, and `draft` how many are not `archived` and have none yet; `ownerless` how many no one live administers now, the rows `ownerless=true` lists; `awaiting_budget` how many have a monthly budget of 0, the rows `awaiting_budget=true` lists; `slack_installed` how many, archived ones aside, have their Slack app installed now, a hand-made app included. Answered for the same callers as the list, over the same agents: every member counts what the list shows them, so a private agent the caller may not use is in no count. API keys are refused. It changes nothing.
+         * @description `all` is how many agents GET /v1/agents lists read to the last page; `administered` is how many of them the caller administers now, directly or through a team they are a live member of; `active` is how many are `active` with an `active_settings_id`, and `draft` how many are not `archived` and have none yet; `ownerless` how many no one live administers now, the rows `ownerless=true` lists; `awaiting_budget` how many have a monthly budget of 0, the rows `awaiting_budget=true` lists; `slack_installed` how many, archived ones aside, have their Slack app installed now, a hand-made app included. Answered for the same callers as the list, over the same agents: every member counts what the list shows them, so a private agent the caller may not use is in no count. API keys are refused. It changes nothing.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope.
          */
@@ -3827,7 +3827,7 @@ export interface paths {
         };
         /**
          * An agent with its versions, settings history and active settings
-         * @description The agent's settings: its card versions, settings history and active settings. Read by the workspace's admins and by those inside the agent: its admins and the live members of its managing team. A member outside it gets 404, the answer of an id of no agent in the workspace: the agent is hidden from them. A private agent the caller may not use is 404 too, with the body of an id of no agent, whatever the caller's other rights outside it. Stored settings this build cannot read (ones a newer build stored, which the insert-only table keeps) are left out of `releases` and named in `unreadable_releases` by their id and `reason_code` alone (`policy_pins_unreadable` or `row_unreadable`), never their values; while they are the active settings, `active_release` is null and `agent.active_release_id` still names it. It changes nothing.
+         * @description The agent's settings: its card versions, settings history and active settings. Read by the workspace's admins and by those inside the agent: its admins and the live members of its managing team. A member outside it gets 404, the answer of an id of no agent in the workspace: the agent is hidden from them. A private agent the caller may not use is 404 too, with the body of an id of no agent, whatever the caller's other rights outside it. Stored settings this build cannot read (ones a newer build stored, which the insert-only table keeps) are left out of `settings_history` and named in `unreadable_settings` by their id and `reason_code` alone (`policy_pins_unreadable` or `row_unreadable`), never their values; while they are the active settings, `active_settings` is null and `agent.active_settings_id` still names it. It changes nothing.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope.
          */
@@ -3845,14 +3845,14 @@ export interface paths {
         head?: never;
         /**
          * Rename or describe an agent, or save its card and connection
-         * @description `name` and `description` change the agent itself: no version is made, and `description: null` clears it. Neither reaches a run. A `card` becomes a new version; existing versions never change, and a card equal to one the agent already has reuses it. A card or `connection_id` changes what the agent does: unless it equals what the agent runs (`release.status: unchanged`, no new settings), the save makes new settings of it and activates them (`applied`). `connection_id` alone saves the card the agent runs now on that connection; without a card or connection the agent's current ones are used. Refused settings (`failed`, with their `reason`) keeps the card version and leaves the request as the agent's `draft`; a save a newer one replaced answers `superseded` and changes nothing. `security_level` (`reduced`, `standard` or `highest`) sets how strong a fence the agent's workers run inside: it changes the row only, makes no new settings version, leaves the settings id and `activation_revision` as they are, and applies from the next worker that starts, not to one already running. `reduced` and `standard` are accepted unless below the installation's lowest worker level, which is refused first with 400 and `details.reason_code` `isolation_level_below_lowest`; where the installation has prepared no standard runtime, workers start at `reduced` instead once launches read the level. `highest`, where the installation has prepared no runtime for it, is refused with 400 and `details.reason_code` `isolation_level_unavailable`; asking for the level the agent already has is never refused. A change writes an `update_agent` receipt with `security_level` and `security_level_before` in its result; saving the value already stored writes none. The body is at most 320 KiB for a console session of a workspace admin, so `card.agents_md` can reach its 256 KiB, and the usual 64 KiB for a member's console session (413 beyond it). An API key gets 403 `web_session_required` whatever the size. `docker_policy` (`repository` or `blocked`) says whether the agent's workers may be given Docker: `repository`, the default, leaves it to the attached repository's file, and `blocked` is the admin's refusal, which always wins; no value turns Docker on by itself. Nothing reads the value yet when a worker starts, so for now it changes no behavior. It changes the row only, makes no new settings version, and a change writes an `update_agent` receipt with `docker_policy` and `docker_policy_before` in its result; saving the value already stored writes none. Admins and the agent's admins; API keys are refused.
+         * @description `name` and `description` change the agent itself: no version is made, and `description: null` clears it. Neither reaches a run. A `card` becomes a new version; existing versions never change, and a card equal to one the agent already has reuses it. A card or `connection_id` changes what the agent does: unless it equals what the agent runs (`settings_save.status: unchanged`, no new settings), the save makes new settings of it and activates them (`applied`). `connection_id` alone saves the card the agent runs now on that connection; without a card or connection the agent's current ones are used. Refused settings (`failed`, with their `reason`) keeps the card version and leaves the request as the agent's `draft`; a save a newer one replaced answers `superseded` and changes nothing. `security_level` (`reduced`, `standard` or `highest`) sets how strong a fence the agent's workers run inside: it changes the row only, makes no new settings version, leaves the settings id and `activation_revision` as they are, and applies from the next worker that starts, not to one already running. `reduced` and `standard` are accepted unless below the installation's lowest worker level, which is refused first with 400 and `details.reason_code` `isolation_level_below_lowest`; where the installation has prepared no standard runtime, workers start at `reduced` instead once launches read the level. `highest`, where the installation has prepared no runtime for it, is refused with 400 and `details.reason_code` `isolation_level_unavailable`; asking for the level the agent already has is never refused. A change writes an `update_agent` receipt with `security_level` and `security_level_before` in its result; saving the value already stored writes none. The body is at most 320 KiB for a console session of a workspace admin, so `card.agents_md` can reach its 256 KiB, and the usual 64 KiB for a member's console session (413 beyond it). An API key gets 403 `web_session_required` whatever the size. `docker_policy` (`repository` or `blocked`) says whether the agent's workers may be given Docker: `repository`, the default, leaves it to the attached repository's file, and `blocked` is the admin's refusal, which always wins; no value turns Docker on by itself. Nothing reads the value yet when a worker starts, so for now it changes no behavior. It changes the row only, makes no new settings version, and a change writes an `update_agent` receipt with `docker_policy` and `docker_policy_before` in its result; saving the value already stored writes none. Admins and the agent's admins; API keys are refused.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
         patch: operations["updateAgent"];
         trace?: never;
     };
-    "/v1/agents/{id}/releases": {
+    "/v1/agents/{id}/settings": {
         parameters: {
             query?: never;
             header?: never;
@@ -3867,7 +3867,7 @@ export interface paths {
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
-        post: operations["createAgentRelease"];
+        post: operations["saveAgentSettings"];
         delete?: never;
         options?: never;
         head?: never;
@@ -5836,7 +5836,7 @@ export interface paths {
         get: operations["getAgentChannelSearch"];
         /**
          * Turn search of public Slack channels off or on for one agent (admin)
-         * @description Saves on the agent whether it is kept from searching public Slack channels while its workspace lets it; it makes no release and applies from the next search. While off, the agent reads only the channels it is in. Turned back on, the agent follows its workspace again; while the workspace has it off, turning one agent on is 400 `workspace_channel_search_off`. A change writes a `set_agent_channel_search` receipt with `channel_search_off_before` and `channel_search_off_after`; saving the value already stored writes none. Admins of the workspace, signed in; the agent's admins, members and API keys are 403, refused before the body is read.
+         * @description Saves on the agent whether it is kept from searching public Slack channels while its workspace lets it; it saves no new settings and applies from the next search. While off, the agent reads only the channels it is in. Turned back on, the agent follows its workspace again; while the workspace has it off, turning one agent on is 400 `workspace_channel_search_off`. A change writes a `set_agent_channel_search` receipt with `channel_search_off_before` and `channel_search_off_after`; saving the value already stored writes none. Admins of the workspace, signed in; the agent's admins, members and API keys are 403, refused before the body is read.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
@@ -6825,7 +6825,7 @@ export interface paths {
         };
         /**
          * The agent's Slack app, if the platform made one
-         * @description The agent's live Slack app (`creating`, `created` or `deleting`), or null when it has none. Secrets appear only as whether each is stored; `secrets.slack_bot_token.configured` says whether Slack handed over a bot token; an install refused after the code exchange keeps it, so the agent's `slack_bot` identity is what says the app is installed. The install link comes from `POST /v1/agents/{id}/slack/install/start`. `warnings` says why every Slack mention and DM would be refused with a notice in the thread: `no_active_release` before an activation, `release_unavailable` (with the `release_id`) while the active settings' connection is disabled or gone, or its model left the connection's list, and `repository_required` (with the `release_id`) while a session cannot start: the settings name a repository the catalog or the workspace's repository ceiling does not allow, or the agent's GitHub settings cannot be read. Connecting is not blocked. `config_token_issuer_changed` (with the app's maker as `previous_user_id` and the token's issuer as `user_id`) says the App Configuration Token now belongs to another Slack user than the one who made this app, who may not be able to manage it or install it. `config_token` is the workspace's App Configuration Token state (`unset`, `active`, `needs_reentry`), readable here by the agent's admins too: only `active` can create the app, and only an admin can set it. `events.last_received_at` is when a request signed by the app last reached the events route (kept to within a minute), absent before any; `events.state` stays `verified` when Slack stops sending, so an old `last_received_at` on an app that should be busy says events are being lost before they arrive. `manifest_sync` is the last check of the app's manifest against this server's build, null before any: each start of the API reads every agent app's manifest from Slack (`apps.manifest.export`) and, when only its bot events differ, sends the whole manifest again, which Slack takes without a new install; an app whose bot scopes differ is left for an admin. A recheck and an install's Finalize record their send too. `manifest_sync.error` null: nothing is left for the server to send on its own (the manifest was current or was sent, or it waits for an install: no event subscription yet, or bot scopes that changed). Otherwise the app needs an update: `config_token_inactive` (no active App Configuration Token, nothing was read or sent), `events_url_unset`, `slack_refused` or `no_answer`; the next start or a recheck tries again. `reauthorization` lists the bot scopes this build asks for that the installed app's bot token was not granted (`missing_scopes`), null when it holds them all or before the grant is known (the install records it, each start of the API reads it again from Slack with `auth.test`): Slack needs the manifest and a new install (OAuth) before they apply, which `POST /v1/agents/{id}/slack/app/approval/start` does in one step. `missing_features` names the features those scopes belong to, which stay off until then. Admins, the agent's admins and the live members of its managing team; API keys are refused.
+         * @description The agent's live Slack app (`creating`, `created` or `deleting`), or null when it has none. Secrets appear only as whether each is stored; `secrets.slack_bot_token.configured` says whether Slack handed over a bot token; an install refused after the code exchange keeps it, so the agent's `slack_bot` identity is what says the app is installed. The install link comes from `POST /v1/agents/{id}/slack/install/start`. `warnings` says why every Slack mention and DM would be refused with a notice in the thread: `no_active_release` before an activation, `release_unavailable` (with the `settings_id`) while the active settings' connection is disabled or gone, or its model left the connection's list, and `repository_required` (with the `settings_id`) while a session cannot start: the settings name a repository the catalog or the workspace's repository ceiling does not allow, or the agent's GitHub settings cannot be read. Connecting is not blocked. `config_token_issuer_changed` (with the app's maker as `previous_user_id` and the token's issuer as `user_id`) says the App Configuration Token now belongs to another Slack user than the one who made this app, who may not be able to manage it or install it. `config_token` is the workspace's App Configuration Token state (`unset`, `active`, `needs_reentry`), readable here by the agent's admins too: only `active` can create the app, and only an admin can set it. `events.last_received_at` is when a request signed by the app last reached the events route (kept to within a minute), absent before any; `events.state` stays `verified` when Slack stops sending, so an old `last_received_at` on an app that should be busy says events are being lost before they arrive. `manifest_sync` is the last check of the app's manifest against this server's build, null before any: each start of the API reads every agent app's manifest from Slack (`apps.manifest.export`) and, when only its bot events differ, sends the whole manifest again, which Slack takes without a new install; an app whose bot scopes differ is left for an admin. A recheck and an install's Finalize record their send too. `manifest_sync.error` null: nothing is left for the server to send on its own (the manifest was current or was sent, or it waits for an install: no event subscription yet, or bot scopes that changed). Otherwise the app needs an update: `config_token_inactive` (no active App Configuration Token, nothing was read or sent), `events_url_unset`, `slack_refused` or `no_answer`; the next start or a recheck tries again. `reauthorization` lists the bot scopes this build asks for that the installed app's bot token was not granted (`missing_scopes`), null when it holds them all or before the grant is known (the install records it, each start of the API reads it again from Slack with `auth.test`): Slack needs the manifest and a new install (OAuth) before they apply, which `POST /v1/agents/{id}/slack/app/approval/start` does in one step. `missing_features` names the features those scopes belong to, which stay off until then. Admins, the agent's admins and the live members of its managing team; API keys are refused.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope.
          */
@@ -7545,7 +7545,7 @@ export interface paths {
         };
         /**
          * The agents the caller could start a session with now
-         * @description Every agent `POST /v1/sessions` would accept a start on for this caller at this request, oldest `created_at` first (ties by `id`), 200 per page. `next_cursor` is present only when more follow: pass it back as `cursor` for the next page; on the last page it is left out, so a reader that does not know it still gets the first page as before. The page is cut after every check below, so an agent left out never pushes a usable one off the page. A cursor that does not decode to a position in that order answers 400. The agent is `active` with an `active_release_id`, the caller may use it (open to the workspace; or a private agent whose teams the caller is in, or that the caller administers or manages, or a workspace admin), and the settings' connection is still in the catalog and their spec verified. A key bound to an agent lists that agent alone when it could start there, and a service key bound to none lists the agents open to the workspace. A private agent the caller may not use is not in the list, and nothing in the answer tells that it exists. Caller limits (`GET /v1/agents/{id}/caller-limits`) remove no agent from the list. Needs `sessions:write`. `active_release_id` is what to send as `agent_release_id`.
+         * @description Every agent `POST /v1/sessions` would accept a start on for this caller at this request, oldest `created_at` first (ties by `id`), 200 per page. `next_cursor` is present only when more follow: pass it back as `cursor` for the next page; on the last page it is left out, so a reader that does not know it still gets the first page as before. The page is cut after every check below, so an agent left out never pushes a usable one off the page. A cursor that does not decode to a position in that order answers 400. The agent is `active` with an `active_settings_id`, the caller may use it (open to the workspace; or a private agent whose teams the caller is in, or that the caller administers or manages, or a workspace admin), and the settings' connection is still in the catalog and their spec verified. A key bound to an agent lists that agent alone when it could start there, and a service key bound to none lists the agents open to the workspace. A private agent the caller may not use is not in the list, and nothing in the answer tells that it exists. Caller limits (`GET /v1/agents/{id}/caller-limits`) remove no agent from the list. Needs `sessions:write`. `id` is what to send as `agent_id`.
          *
          *     **Scope:** `sessions:write` (API key or cookie session).
          */
@@ -8870,17 +8870,14 @@ export interface components {
             message: string;
             /**
              * Format: uuid
-             * @description The agent the session runs, as `id` from `GET /v1/agents`. The session starts on the agent's settings as they are now, the last saved; a save made later reaches it from its next turn. Send this or `agent_release_id`, not both (400). An agent in another workspace, one the caller may not use, one not there, or one with no settings in use yet answers 404, as settings that are not there do.
+             * @description The agent the session runs, as `id` from `GET /v1/agents`. The session starts on the agent's settings as they are now, the last saved; a save made later reaches it from its next turn. Required, but for a preview, which sends `settings_id` instead. An agent in another workspace, one the caller may not use, one not there, or one with no settings in use yet answers 404, as settings that are not there do.
              */
             agent_id?: string;
-            /**
-             * @deprecated
-             * @description Deprecated: send `agent_id`; this field is removed in the next release, and a session created with it answers with a `Deprecation` header. Names the agent by the id of any of its settings; the session runs the agent's settings as they are now, whichever id is sent. A preview is the exception: it needs this field and runs the settings named. An agent with no settings in use is judged on the settings named. Send this or `agent_id`, not both (400).
-             */
-            agent_release_id?: string;
+            /** @description The saved settings a preview (`preview: true`) runs, as `settings_save.settings_id` of the save. Sent without `preview`, 400: any other session runs its agent's settings as they are now. */
+            settings_id?: string;
             /** @description One of the models the settings' connection offers. Omitted, the model of the agent settings' card. */
             model?: string;
-            /** @description Starts a preview: the agent's admin tries the settings `agent_release_id` names before the agent is published; sent with `agent_id` instead, 400. For a published agent, 400 with `details.reason_code` `agent_published`: its sessions run the settings as saved. Only a person signed in to the console may send it (400 for an API key or Slack), and only one who manages the settings' agent (403 `FORBIDDEN` with `reason_code: role`; someone who cannot see the agent gets 404 as for settings that are not there). The session is shared with its creator alone and cannot be widened (409), every later message and answer needs the sender to still manage the agent, and it counts toward no achievement. Omitted, false. */
+            /** @description Starts a preview: the agent's admin tries the settings `settings_id` names before the agent is published; sent with `agent_id` instead, 400. For a published agent, 400 with `details.reason_code` `agent_published`: its sessions run the settings as saved. Only a person signed in to the console may send it (400 for an API key or Slack), and only one who manages the settings' agent (403 `FORBIDDEN` with `reason_code: role`; someone who cannot see the agent gets 404 as for settings that are not there). The session is shared with its creator alone and cannot be widened (409), every later message and answer needs the sender to still manage the agent, and it counts toward no achievement. Omitted, false. */
             preview?: boolean;
             /**
              * @description Who sees the session: `private`, its creator alone, or `workspace`. Omitted, `workspace`; the server never fills in the sender's remembered choice. Sent by a person signed in to the console, it also becomes their choice for this workspace, `session_defaults.share_scope` of `GET /v1/auth/me`, in the same write as the session, unless `remember_share_scope` is false; an API key's choice is not remembered. `private` needs a person who starts the session: sent with an agent key, 400 with `details.reason_code` `session_without_starter`. A preview is always `private`.
@@ -10318,7 +10315,7 @@ export interface components {
                 }[];
             };
             connection_id?: string;
-            /** @description Whether a save that changes what the agent does activates the settings it makes. Omitted, true. False is for an agent not published yet, one with no active settings, which only its admins and the workspace's admins see: the settings are made but not activated (`release.status: saved`), the agent's draft keeps the change, a preview session (`POST /v1/sessions` with `preview: true`) can try it, and `POST /v1/agents/{id}/activate` publishes it. A published agent runs what is saved, so false answers 400 with `details.reason_code` `agent_published` and nothing is saved. */
+            /** @description Whether a save that changes what the agent does activates the settings it makes. Omitted, true. False is for an agent not published yet, one with no active settings, which only its admins and the workspace's admins see: the settings are made but not activated (`settings_save.status: saved`), the agent's draft keeps the change, a preview session (`POST /v1/sessions` with `preview: true`) can try it, and `POST /v1/agents/{id}/activate` publishes it. A published agent runs what is saved, so false answers 400 with `details.reason_code` `agent_published` and nothing is saved. */
             activate?: boolean;
             /** @description USD a month, to six decimals. Only a workspace admin may send it. Left out, it is 0. */
             monthly_budget_usd?: number;
@@ -10366,10 +10363,10 @@ export interface components {
                 }[];
             };
             connection_id?: string;
-            /** @description Whether a save that changes what the agent does activates the settings it makes. Omitted, true. False is for an agent not published yet, one with no active settings, which only its admins and the workspace's admins see: the settings are made but not activated (`release.status: saved`), the agent's draft keeps the change, a preview session (`POST /v1/sessions` with `preview: true`) can try it, and `POST /v1/agents/{id}/activate` publishes it. A published agent runs what is saved, so false answers 400 with `details.reason_code` `agent_published` and nothing is saved. */
+            /** @description Whether a save that changes what the agent does activates the settings it makes. Omitted, true. False is for an agent not published yet, one with no active settings, which only its admins and the workspace's admins see: the settings are made but not activated (`settings_save.status: saved`), the agent's draft keeps the change, a preview session (`POST /v1/sessions` with `preview: true`) can try it, and `POST /v1/agents/{id}/activate` publishes it. A published agent runs what is saved, so false answers 400 with `details.reason_code` `agent_published` and nothing is saved. */
             activate?: boolean;
         };
-        CreateAgentReleaseRequest: {
+        SaveAgentSettingsRequest: {
             /** Format: uuid */
             version_id: string;
             connection_id: string;
@@ -10390,7 +10387,7 @@ export interface components {
             };
         };
         ActivateAgentRequest: {
-            release_id: string;
+            settings_id: string;
             expected_revision: number;
         };
         CreateApiKeyRequest: {
@@ -11029,20 +11026,40 @@ export interface components {
              */
             title_deleted_at: string | null;
             /**
-             * @description The agent the session was created for and the settings it is pinned to: `release_version_no` is the card version those settings run, `release_label` their label (the Asia/Seoul second they were made, as `2026-10-30_14:30:28`, with `-2`, `-3`, … for later settings of the agent in the same second), `release_is_active` whether they are the agent's active settings when read (false while it has none; a session not started as a preview is pinned to the active settings at its next turn), `release_unapplied_reason` why the session's last turn boundary could not pin it to the active settings and their skills, so it keeps the settings and skills it holds (null when nothing held it back; `skills_unresolved` may come while `release_is_active` is true), `archived` whether the agent is archived when read (an archived agent runs no new session; its past sessions keep their agent). `name` is the agent's name now, not when the session started. Null for a session created without `agent_release_id`.
+             * @description The agent the session was created for and the settings it is pinned to: `settings_version_no` is the card version those settings run, `settings_label` their label (the Asia/Seoul second they were made, as `2026-10-30_14:30:28`, with `-2`, `-3`, … for later settings of the agent in the same second), `settings_is_active` whether they are the agent's active settings when read (false while it has none; a session not started as a preview is pinned to the active settings at its next turn), `settings_unapplied_reason` why the session's last turn boundary could not pin it to the active settings and their skills, so it keeps the settings and skills it holds (null when nothing held it back; `skills_unresolved` may come while `settings_is_active` is true), `archived` whether the agent is archived when read (an archived agent runs no new session; its past sessions keep their agent). `name` is the agent's name now, not when the session started. Null for an old session created without an agent.
              * @default null
              */
             agent: {
                 /** Format: uuid */
                 id: string;
                 name: string;
-                release_version_no: number;
+                settings_version_no: number;
+                /**
+                 * @deprecated
+                 * @description Deprecated: the same value as `settings_version_no`. Removed in the next release.
+                 */
+                release_version_no?: number;
                 /** @default null */
-                release_label: string | null;
+                settings_label: string | null;
+                /**
+                 * @deprecated
+                 * @description Deprecated: the same value as `settings_label`. Removed in the next release.
+                 */
+                release_label?: string | null;
                 /** @default null */
-                release_is_active: boolean | null;
+                settings_is_active: boolean | null;
+                /**
+                 * @deprecated
+                 * @description Deprecated: the same value as `settings_is_active`. Removed in the next release.
+                 */
+                release_is_active?: boolean | null;
                 /** @default null */
-                release_unapplied_reason: ("engine_changed" | "connection_missing" | "model_removed" | "runtime_unshipped" | "credential_unbound" | "caller_limited" | "spec_unverified" | "skills_unresolved") | null;
+                settings_unapplied_reason: ("engine_changed" | "connection_missing" | "model_removed" | "runtime_unshipped" | "credential_unbound" | "caller_limited" | "spec_unverified" | "skills_unresolved") | null;
+                /**
+                 * @deprecated
+                 * @description Deprecated: the same value as `settings_unapplied_reason`. Removed in the next release.
+                 */
+                release_unapplied_reason?: ("engine_changed" | "connection_missing" | "model_removed" | "runtime_unshipped" | "credential_unbound" | "caller_limited" | "spec_unverified" | "skills_unresolved") | null;
                 /** @default null */
                 archived: boolean | null;
             } | null;
@@ -11265,20 +11282,40 @@ export interface components {
              */
             title_deleted_at: string | null;
             /**
-             * @description The agent the session was created for and the settings it is pinned to: `release_version_no` is the card version those settings run, `release_label` their label (the Asia/Seoul second they were made, as `2026-10-30_14:30:28`, with `-2`, `-3`, … for later settings of the agent in the same second), `release_is_active` whether they are the agent's active settings when read (false while it has none; a session not started as a preview is pinned to the active settings at its next turn), `release_unapplied_reason` why the session's last turn boundary could not pin it to the active settings and their skills, so it keeps the settings and skills it holds (null when nothing held it back; `skills_unresolved` may come while `release_is_active` is true), `archived` whether the agent is archived when read (an archived agent runs no new session; its past sessions keep their agent). `name` is the agent's name now, not when the session started. Null for a session created without `agent_release_id`.
+             * @description The agent the session was created for and the settings it is pinned to: `settings_version_no` is the card version those settings run, `settings_label` their label (the Asia/Seoul second they were made, as `2026-10-30_14:30:28`, with `-2`, `-3`, … for later settings of the agent in the same second), `settings_is_active` whether they are the agent's active settings when read (false while it has none; a session not started as a preview is pinned to the active settings at its next turn), `settings_unapplied_reason` why the session's last turn boundary could not pin it to the active settings and their skills, so it keeps the settings and skills it holds (null when nothing held it back; `skills_unresolved` may come while `settings_is_active` is true), `archived` whether the agent is archived when read (an archived agent runs no new session; its past sessions keep their agent). `name` is the agent's name now, not when the session started. Null for an old session created without an agent.
              * @default null
              */
             agent: {
                 /** Format: uuid */
                 id: string;
                 name: string;
-                release_version_no: number;
+                settings_version_no: number;
+                /**
+                 * @deprecated
+                 * @description Deprecated: the same value as `settings_version_no`. Removed in the next release.
+                 */
+                release_version_no?: number;
                 /** @default null */
-                release_label: string | null;
+                settings_label: string | null;
+                /**
+                 * @deprecated
+                 * @description Deprecated: the same value as `settings_label`. Removed in the next release.
+                 */
+                release_label?: string | null;
                 /** @default null */
-                release_is_active: boolean | null;
+                settings_is_active: boolean | null;
+                /**
+                 * @deprecated
+                 * @description Deprecated: the same value as `settings_is_active`. Removed in the next release.
+                 */
+                release_is_active?: boolean | null;
                 /** @default null */
-                release_unapplied_reason: ("engine_changed" | "connection_missing" | "model_removed" | "runtime_unshipped" | "credential_unbound" | "caller_limited" | "spec_unverified" | "skills_unresolved") | null;
+                settings_unapplied_reason: ("engine_changed" | "connection_missing" | "model_removed" | "runtime_unshipped" | "credential_unbound" | "caller_limited" | "spec_unverified" | "skills_unresolved") | null;
+                /**
+                 * @deprecated
+                 * @description Deprecated: the same value as `settings_unapplied_reason`. Removed in the next release.
+                 */
+                release_unapplied_reason?: ("engine_changed" | "connection_missing" | "model_removed" | "runtime_unshipped" | "credential_unbound" | "caller_limited" | "spec_unverified" | "skills_unresolved") | null;
                 /** @default null */
                 archived: boolean | null;
             } | null;
@@ -12659,7 +12696,7 @@ export interface components {
             items: {
                 /** Format: uuid */
                 session_id: string;
-                /** @description The agent the session was created for. Null for a session created without `agent_release_id`. */
+                /** @description The agent the session was created for. Null for an old session created without an agent. */
                 agent_id: string | null;
                 /** Format: uuid */
                 departed_user_id: string;
@@ -12881,7 +12918,12 @@ export interface components {
                 session_id: string;
                 created_by_user_id: string | null;
                 created_by_api_key_id: string | null;
-                agent_release_id: string | null;
+                agent_settings_id: string | null;
+                /**
+                 * @deprecated
+                 * @description Deprecated: the same value as `agent_settings_id`. Removed in the next release.
+                 */
+                agent_release_id?: string | null;
                 /** @enum {string} */
                 status: "queued" | "running" | "needs_input" | "idle" | "failed" | "stopped";
                 /** @enum {string} */
@@ -13270,10 +13312,15 @@ export interface components {
             } | {
                 /** @constant */
                 kind: "policy";
+                /**
+                 * @deprecated
+                 * @description Deprecated: the same value as `agent_settings_id`. Removed in the next release.
+                 */
                 agent_release_id: string | null;
                 /** @enum {string} */
                 policy_source?: "release" | "agent";
                 agent_settings_revision?: number | null;
+                agent_settings_id?: string | null;
             }) | null;
             resolved_at: string | null;
             resolution_reason: string | null;
@@ -13829,7 +13876,12 @@ export interface components {
                 /** Format: uuid */
                 session_id: string;
                 agent_id: string | null;
-                agent_release_id: string | null;
+                agent_settings_id: string | null;
+                /**
+                 * @deprecated
+                 * @description Deprecated: the same value as `agent_settings_id`. Removed in the next release.
+                 */
+                agent_release_id?: string | null;
                 /** Format: uuid */
                 rule_id: string;
                 /** Format: uuid */
@@ -13911,7 +13963,12 @@ export interface components {
                 /** Format: uuid */
                 session_id: string;
                 agent_id: string | null;
-                agent_release_id: string | null;
+                agent_settings_id: string | null;
+                /**
+                 * @deprecated
+                 * @description Deprecated: the same value as `agent_settings_id`. Removed in the next release.
+                 */
+                agent_release_id?: string | null;
                 /** Format: uuid */
                 rule_id: string;
                 /** Format: uuid */
@@ -13968,7 +14025,12 @@ export interface components {
         };
         AgentGitHubResponse: {
             enabled: boolean;
-            active_release_id: string | null;
+            active_settings_id: string | null;
+            /**
+             * @deprecated
+             * @description Deprecated: the same value as `active_settings_id`. Removed in the next release.
+             */
+            active_release_id?: string | null;
             github: {
                 repositories: string[];
                 features: {
@@ -16318,11 +16380,21 @@ export interface components {
             } | {
                 /** @constant */
                 code: "repository_required";
-                release_id: string;
+                settings_id: string;
+                /**
+                 * @deprecated
+                 * @description Deprecated: the same value as `settings_id`. Removed in the next release.
+                 */
+                release_id?: string;
             } | {
                 /** @constant */
                 code: "release_unavailable";
-                release_id: string;
+                settings_id: string;
+                /**
+                 * @deprecated
+                 * @description Deprecated: the same value as `settings_id`. Removed in the next release.
+                 */
+                release_id?: string;
             } | {
                 /** @constant */
                 code: "no_active_release";
@@ -16385,11 +16457,21 @@ export interface components {
             } | {
                 /** @constant */
                 code: "repository_required";
-                release_id: string;
+                settings_id: string;
+                /**
+                 * @deprecated
+                 * @description Deprecated: the same value as `settings_id`. Removed in the next release.
+                 */
+                release_id?: string;
             } | {
                 /** @constant */
                 code: "release_unavailable";
-                release_id: string;
+                settings_id: string;
+                /**
+                 * @deprecated
+                 * @description Deprecated: the same value as `settings_id`. Removed in the next release.
+                 */
+                release_id?: string;
             } | {
                 /** @constant */
                 code: "no_active_release";
@@ -16491,11 +16573,21 @@ export interface components {
             } | {
                 /** @constant */
                 code: "repository_required";
-                release_id: string;
+                settings_id: string;
+                /**
+                 * @deprecated
+                 * @description Deprecated: the same value as `settings_id`. Removed in the next release.
+                 */
+                release_id?: string;
             } | {
                 /** @constant */
                 code: "release_unavailable";
-                release_id: string;
+                settings_id: string;
+                /**
+                 * @deprecated
+                 * @description Deprecated: the same value as `settings_id`. Removed in the next release.
+                 */
+                release_id?: string;
             } | {
                 /** @constant */
                 code: "no_active_release";
@@ -17903,7 +17995,12 @@ export interface components {
                     admins: string[];
                     more_admins: number;
                 } | null;
-                active_release_id: string | null;
+                active_settings_id: string | null;
+                /**
+                 * @deprecated
+                 * @description Deprecated: the same value as `active_settings_id`. Removed in the next release.
+                 */
+                active_release_id?: string | null;
                 activation_revision: number;
                 /** @constant */
                 auto_model_migration: false;
@@ -17942,8 +18039,18 @@ export interface components {
                         mcp_servers: string[];
                     };
                     connection_id: string | null;
-                    release_label: string | null;
-                    release_model: string | null;
+                    settings_label: string | null;
+                    /**
+                     * @deprecated
+                     * @description Deprecated: the same value as `settings_label`. Removed in the next release.
+                     */
+                    release_label?: string | null;
+                    settings_model: string | null;
+                    /**
+                     * @deprecated
+                     * @description Deprecated: the same value as `settings_model`. Removed in the next release.
+                     */
+                    release_model?: string | null;
                     draft_model?: string | null;
                     admins: string[];
                     needs_input_count: number;
@@ -17979,11 +18086,11 @@ export interface components {
                 all: number;
                 /** @description How many of those the caller administers now, directly or through a team. */
                 administered: number;
-                /** @description How many of `all` are `active` with an `active_release_id`: the agents people can talk to. */
+                /** @description How many of `all` are `active` with an `active_settings_id`: the agents people can talk to. */
                 active: number;
-                /** @description How many of `all` are not `archived` and have no `active_release_id` yet. */
+                /** @description How many of `all` are not `archived` and have no `active_settings_id` yet. */
                 draft: number;
-                /** @description How many of `all` are in neither `active` nor `draft`: paused with an `active_release_id`, or archived. `active`, `draft` and `inactive` add up to `all`. */
+                /** @description How many of `all` are in neither `active` nor `draft`: paused with an `active_settings_id`, or archived. `active`, `draft` and `inactive` add up to `all`. */
                 inactive: number;
                 /** @description How many of `all` no one live administers now (`ownerless` true). */
                 ownerless: number;
@@ -18362,7 +18469,12 @@ export interface components {
                     admins: string[];
                     more_admins: number;
                 } | null;
-                active_release_id: string | null;
+                active_settings_id: string | null;
+                /**
+                 * @deprecated
+                 * @description Deprecated: the same value as `active_settings_id`. Removed in the next release.
+                 */
+                active_release_id?: string | null;
                 activation_revision: number;
                 /** @constant */
                 auto_model_migration: false;
@@ -18448,7 +18560,7 @@ export interface components {
                 /** Format: date-time */
                 created_at: string;
             }[];
-            releases: {
+            settings_history: {
                 id: string;
                 /** Format: uuid */
                 agent_id: string;
@@ -18535,7 +18647,98 @@ export interface components {
                 activated_at: string | null;
                 deactivated_at: string | null;
             }[];
-            active_release: {
+            /**
+             * @deprecated
+             * @description Deprecated: the same value as `settings_history`. Removed in the next release.
+             */
+            releases?: {
+                id: string;
+                /** Format: uuid */
+                agent_id: string;
+                /** Format: uuid */
+                version_id: string;
+                card_sha256: string;
+                connection_id: string;
+                repository_id: string | null;
+                runtime_config_snapshot: {
+                    [key: string]: unknown;
+                };
+                effective_tools: {
+                    tools: string[];
+                    mcp: string[];
+                };
+                policy_pins: {
+                    tools?: {
+                        default: {
+                            /** @enum {string} */
+                            builtin: "allow" | "ask" | "deny";
+                            /** @enum {string} */
+                            mcp: "allow" | "ask" | "deny";
+                        };
+                        per_tool: {
+                            [key: string]: "allow" | "ask" | "deny";
+                        };
+                    };
+                    github?: {
+                        repositories: string[];
+                        features: {
+                            workflows: boolean;
+                            actions: boolean;
+                            checks: boolean;
+                            issues: boolean;
+                            review: boolean;
+                        } & {
+                            [key: string]: boolean;
+                        };
+                        actions_allow: {
+                            workflow: string;
+                            ref?: string;
+                        }[];
+                        push_approval?: boolean;
+                    };
+                };
+                instructions_snapshot: ({
+                    /** @constant */
+                    kind: "no_repository";
+                } | {
+                    /** @constant */
+                    kind: "absent";
+                    repository_id: string;
+                    commit: string;
+                } | {
+                    /** @constant */
+                    kind: "text";
+                    repository_id: string;
+                    commit: string;
+                    file: string;
+                    text: string;
+                    bytes: number;
+                    truncated: boolean;
+                    secret_lines?: number[];
+                } | {
+                    /** @constant */
+                    kind: "refused";
+                    repository_id: string;
+                    commit: string;
+                    reason: string;
+                } | {
+                    /** @constant */
+                    kind: "read_failed";
+                    repository_id: string;
+                    /** @enum {string} */
+                    reason: "not_on_github" | "branch_missing" | "github_failed";
+                }) | null;
+                instructions_length?: number | null;
+                created_by: string | null;
+                /** Format: date-time */
+                created_at: string;
+                approved_by: string | null;
+                approved_at: string | null;
+                label: string;
+                activated_at: string | null;
+                deactivated_at: string | null;
+            }[];
+            active_settings: {
                 id: string;
                 /** Format: uuid */
                 agent_id: string;
@@ -18622,7 +18825,107 @@ export interface components {
                 activated_at: string | null;
                 deactivated_at: string | null;
             } | null;
-            unreadable_releases: {
+            /**
+             * @deprecated
+             * @description Deprecated: the same value as `active_settings`. Removed in the next release.
+             */
+            active_release?: {
+                id: string;
+                /** Format: uuid */
+                agent_id: string;
+                /** Format: uuid */
+                version_id: string;
+                card_sha256: string;
+                connection_id: string;
+                repository_id: string | null;
+                runtime_config_snapshot: {
+                    [key: string]: unknown;
+                };
+                effective_tools: {
+                    tools: string[];
+                    mcp: string[];
+                };
+                policy_pins: {
+                    tools?: {
+                        default: {
+                            /** @enum {string} */
+                            builtin: "allow" | "ask" | "deny";
+                            /** @enum {string} */
+                            mcp: "allow" | "ask" | "deny";
+                        };
+                        per_tool: {
+                            [key: string]: "allow" | "ask" | "deny";
+                        };
+                    };
+                    github?: {
+                        repositories: string[];
+                        features: {
+                            workflows: boolean;
+                            actions: boolean;
+                            checks: boolean;
+                            issues: boolean;
+                            review: boolean;
+                        } & {
+                            [key: string]: boolean;
+                        };
+                        actions_allow: {
+                            workflow: string;
+                            ref?: string;
+                        }[];
+                        push_approval?: boolean;
+                    };
+                };
+                instructions_snapshot: ({
+                    /** @constant */
+                    kind: "no_repository";
+                } | {
+                    /** @constant */
+                    kind: "absent";
+                    repository_id: string;
+                    commit: string;
+                } | {
+                    /** @constant */
+                    kind: "text";
+                    repository_id: string;
+                    commit: string;
+                    file: string;
+                    text: string;
+                    bytes: number;
+                    truncated: boolean;
+                    secret_lines?: number[];
+                } | {
+                    /** @constant */
+                    kind: "refused";
+                    repository_id: string;
+                    commit: string;
+                    reason: string;
+                } | {
+                    /** @constant */
+                    kind: "read_failed";
+                    repository_id: string;
+                    /** @enum {string} */
+                    reason: "not_on_github" | "branch_missing" | "github_failed";
+                }) | null;
+                instructions_length?: number | null;
+                created_by: string | null;
+                /** Format: date-time */
+                created_at: string;
+                approved_by: string | null;
+                approved_at: string | null;
+                label: string;
+                activated_at: string | null;
+                deactivated_at: string | null;
+            } | null;
+            unreadable_settings: {
+                id: string;
+                /** @enum {string} */
+                reason_code: "policy_pins_unreadable" | "row_unreadable";
+            }[];
+            /**
+             * @deprecated
+             * @description Deprecated: the same value as `unreadable_settings`. Removed in the next release.
+             */
+            unreadable_releases?: {
                 id: string;
                 /** @enum {string} */
                 reason_code: "policy_pins_unreadable" | "row_unreadable";
@@ -18676,7 +18979,12 @@ export interface components {
                     admins: string[];
                     more_admins: number;
                 } | null;
-                active_release_id: string | null;
+                active_settings_id: string | null;
+                /**
+                 * @deprecated
+                 * @description Deprecated: the same value as `active_settings_id`. Removed in the next release.
+                 */
+                active_release_id?: string | null;
                 activation_revision: number;
                 /** @constant */
                 auto_model_migration: false;
@@ -18762,7 +19070,7 @@ export interface components {
                 /** Format: date-time */
                 created_at: string;
             }[];
-            releases: {
+            settings_history: {
                 id: string;
                 /** Format: uuid */
                 agent_id: string;
@@ -18849,7 +19157,98 @@ export interface components {
                 activated_at: string | null;
                 deactivated_at: string | null;
             }[];
-            active_release: {
+            /**
+             * @deprecated
+             * @description Deprecated: the same value as `settings_history`. Removed in the next release.
+             */
+            releases?: {
+                id: string;
+                /** Format: uuid */
+                agent_id: string;
+                /** Format: uuid */
+                version_id: string;
+                card_sha256: string;
+                connection_id: string;
+                repository_id: string | null;
+                runtime_config_snapshot: {
+                    [key: string]: unknown;
+                };
+                effective_tools: {
+                    tools: string[];
+                    mcp: string[];
+                };
+                policy_pins: {
+                    tools?: {
+                        default: {
+                            /** @enum {string} */
+                            builtin: "allow" | "ask" | "deny";
+                            /** @enum {string} */
+                            mcp: "allow" | "ask" | "deny";
+                        };
+                        per_tool: {
+                            [key: string]: "allow" | "ask" | "deny";
+                        };
+                    };
+                    github?: {
+                        repositories: string[];
+                        features: {
+                            workflows: boolean;
+                            actions: boolean;
+                            checks: boolean;
+                            issues: boolean;
+                            review: boolean;
+                        } & {
+                            [key: string]: boolean;
+                        };
+                        actions_allow: {
+                            workflow: string;
+                            ref?: string;
+                        }[];
+                        push_approval?: boolean;
+                    };
+                };
+                instructions_snapshot: ({
+                    /** @constant */
+                    kind: "no_repository";
+                } | {
+                    /** @constant */
+                    kind: "absent";
+                    repository_id: string;
+                    commit: string;
+                } | {
+                    /** @constant */
+                    kind: "text";
+                    repository_id: string;
+                    commit: string;
+                    file: string;
+                    text: string;
+                    bytes: number;
+                    truncated: boolean;
+                    secret_lines?: number[];
+                } | {
+                    /** @constant */
+                    kind: "refused";
+                    repository_id: string;
+                    commit: string;
+                    reason: string;
+                } | {
+                    /** @constant */
+                    kind: "read_failed";
+                    repository_id: string;
+                    /** @enum {string} */
+                    reason: "not_on_github" | "branch_missing" | "github_failed";
+                }) | null;
+                instructions_length?: number | null;
+                created_by: string | null;
+                /** Format: date-time */
+                created_at: string;
+                approved_by: string | null;
+                approved_at: string | null;
+                label: string;
+                activated_at: string | null;
+                deactivated_at: string | null;
+            }[];
+            active_settings: {
                 id: string;
                 /** Format: uuid */
                 agent_id: string;
@@ -18936,7 +19335,107 @@ export interface components {
                 activated_at: string | null;
                 deactivated_at: string | null;
             } | null;
-            unreadable_releases: {
+            /**
+             * @deprecated
+             * @description Deprecated: the same value as `active_settings`. Removed in the next release.
+             */
+            active_release?: {
+                id: string;
+                /** Format: uuid */
+                agent_id: string;
+                /** Format: uuid */
+                version_id: string;
+                card_sha256: string;
+                connection_id: string;
+                repository_id: string | null;
+                runtime_config_snapshot: {
+                    [key: string]: unknown;
+                };
+                effective_tools: {
+                    tools: string[];
+                    mcp: string[];
+                };
+                policy_pins: {
+                    tools?: {
+                        default: {
+                            /** @enum {string} */
+                            builtin: "allow" | "ask" | "deny";
+                            /** @enum {string} */
+                            mcp: "allow" | "ask" | "deny";
+                        };
+                        per_tool: {
+                            [key: string]: "allow" | "ask" | "deny";
+                        };
+                    };
+                    github?: {
+                        repositories: string[];
+                        features: {
+                            workflows: boolean;
+                            actions: boolean;
+                            checks: boolean;
+                            issues: boolean;
+                            review: boolean;
+                        } & {
+                            [key: string]: boolean;
+                        };
+                        actions_allow: {
+                            workflow: string;
+                            ref?: string;
+                        }[];
+                        push_approval?: boolean;
+                    };
+                };
+                instructions_snapshot: ({
+                    /** @constant */
+                    kind: "no_repository";
+                } | {
+                    /** @constant */
+                    kind: "absent";
+                    repository_id: string;
+                    commit: string;
+                } | {
+                    /** @constant */
+                    kind: "text";
+                    repository_id: string;
+                    commit: string;
+                    file: string;
+                    text: string;
+                    bytes: number;
+                    truncated: boolean;
+                    secret_lines?: number[];
+                } | {
+                    /** @constant */
+                    kind: "refused";
+                    repository_id: string;
+                    commit: string;
+                    reason: string;
+                } | {
+                    /** @constant */
+                    kind: "read_failed";
+                    repository_id: string;
+                    /** @enum {string} */
+                    reason: "not_on_github" | "branch_missing" | "github_failed";
+                }) | null;
+                instructions_length?: number | null;
+                created_by: string | null;
+                /** Format: date-time */
+                created_at: string;
+                approved_by: string | null;
+                approved_at: string | null;
+                label: string;
+                activated_at: string | null;
+                deactivated_at: string | null;
+            } | null;
+            unreadable_settings: {
+                id: string;
+                /** @enum {string} */
+                reason_code: "policy_pins_unreadable" | "row_unreadable";
+            }[];
+            /**
+             * @deprecated
+             * @description Deprecated: the same value as `unreadable_settings`. Removed in the next release.
+             */
+            unreadable_releases?: {
                 id: string;
                 /** @enum {string} */
                 reason_code: "policy_pins_unreadable" | "row_unreadable";
@@ -18958,11 +19457,32 @@ export interface components {
                     model: string;
                 } | null;
             };
-            release: {
+            settings_save: {
                 /** @enum {string} */
                 status: "applied" | "saved" | "failed" | "unchanged" | "superseded";
                 reason: string | null;
-                release_id: string | null;
+                settings_id: string | null;
+                /**
+                 * @deprecated
+                 * @description Deprecated: the same value as `settings_id`. Removed in the next release.
+                 */
+                release_id?: string | null;
+                version_id: string | null;
+            };
+            /**
+             * @deprecated
+             * @description Deprecated: the same value as `settings_save`. Removed in the next release.
+             */
+            release?: {
+                /** @enum {string} */
+                status: "applied" | "saved" | "failed" | "unchanged" | "superseded";
+                reason: string | null;
+                settings_id: string | null;
+                /**
+                 * @deprecated
+                 * @description Deprecated: the same value as `settings_id`. Removed in the next release.
+                 */
+                release_id?: string | null;
                 version_id: string | null;
             };
             /** @description What the save stored but warns about; absent when nothing is. `agents_md_long`: the card sent has `agents_md` longer than 40000 characters, which every run of the agent pays for. `agents_md_past_conversation_turn`: the card's `agents_md` is too long for a conversation turn (120000 bytes as JSON text, about 40000 characters in Korean or Japanese), so the agent answers in conversations without it. Its work sessions still read it whole. `agents_md_secret_lines`: some lines of the card's `agents_md` look like a secret, listed in `agents_md_secret_lines`. Absent from a server older than the field. */
@@ -18974,8 +19494,99 @@ export interface components {
             /** Format: uuid */
             receipt_id: string;
         };
-        CreateAgentReleaseResponse: {
-            release: {
+        SaveAgentSettingsResponse: {
+            settings: {
+                id: string;
+                /** Format: uuid */
+                agent_id: string;
+                /** Format: uuid */
+                version_id: string;
+                card_sha256: string;
+                connection_id: string;
+                repository_id: string | null;
+                runtime_config_snapshot: {
+                    [key: string]: unknown;
+                };
+                effective_tools: {
+                    tools: string[];
+                    mcp: string[];
+                };
+                policy_pins: {
+                    tools?: {
+                        default: {
+                            /** @enum {string} */
+                            builtin: "allow" | "ask" | "deny";
+                            /** @enum {string} */
+                            mcp: "allow" | "ask" | "deny";
+                        };
+                        per_tool: {
+                            [key: string]: "allow" | "ask" | "deny";
+                        };
+                    };
+                    github?: {
+                        repositories: string[];
+                        features: {
+                            workflows: boolean;
+                            actions: boolean;
+                            checks: boolean;
+                            issues: boolean;
+                            review: boolean;
+                        } & {
+                            [key: string]: boolean;
+                        };
+                        actions_allow: {
+                            workflow: string;
+                            ref?: string;
+                        }[];
+                        push_approval?: boolean;
+                    };
+                };
+                instructions_snapshot: ({
+                    /** @constant */
+                    kind: "no_repository";
+                } | {
+                    /** @constant */
+                    kind: "absent";
+                    repository_id: string;
+                    commit: string;
+                } | {
+                    /** @constant */
+                    kind: "text";
+                    repository_id: string;
+                    commit: string;
+                    file: string;
+                    text: string;
+                    bytes: number;
+                    truncated: boolean;
+                    secret_lines?: number[];
+                } | {
+                    /** @constant */
+                    kind: "refused";
+                    repository_id: string;
+                    commit: string;
+                    reason: string;
+                } | {
+                    /** @constant */
+                    kind: "read_failed";
+                    repository_id: string;
+                    /** @enum {string} */
+                    reason: "not_on_github" | "branch_missing" | "github_failed";
+                }) | null;
+                instructions_length?: number | null;
+                created_by: string | null;
+                /** Format: date-time */
+                created_at: string;
+                approved_by: string | null;
+                approved_at: string | null;
+                label: string;
+                activated_at: string | null;
+                deactivated_at: string | null;
+            };
+            /**
+             * @deprecated
+             * @description Deprecated: the same value as `settings`. Removed in the next release.
+             */
+            release?: {
                 id: string;
                 /** Format: uuid */
                 agent_id: string;
@@ -19065,8 +19676,18 @@ export interface components {
             created: boolean;
         };
         ActivateAgentResponse: {
-            active_release_id: string;
-            previous_release_id: string | null;
+            active_settings_id: string;
+            /**
+             * @deprecated
+             * @description Deprecated: the same value as `active_settings_id`. Removed in the next release.
+             */
+            active_release_id?: string;
+            previous_settings_id: string | null;
+            /**
+             * @deprecated
+             * @description Deprecated: the same value as `previous_settings_id`. Removed in the next release.
+             */
+            previous_release_id?: string | null;
             activation_revision: number;
             receipt_id: string | null;
         };
@@ -19398,7 +20019,12 @@ export interface components {
                     admins: string[];
                     more_admins: number;
                 } | null;
-                active_release_id: string | null;
+                active_settings_id: string | null;
+                /**
+                 * @deprecated
+                 * @description Deprecated: the same value as `active_settings_id`. Removed in the next release.
+                 */
+                active_release_id?: string | null;
                 activation_revision: number;
                 /** @constant */
                 auto_model_migration: false;
@@ -19458,7 +20084,12 @@ export interface components {
                     admins: string[];
                     more_admins: number;
                 } | null;
-                active_release_id: string | null;
+                active_settings_id: string | null;
+                /**
+                 * @deprecated
+                 * @description Deprecated: the same value as `active_settings_id`. Removed in the next release.
+                 */
+                active_release_id?: string | null;
                 activation_revision: number;
                 /** @constant */
                 auto_model_migration: false;
@@ -19518,7 +20149,12 @@ export interface components {
                         admins: string[];
                         more_admins: number;
                     } | null;
-                    active_release_id: string | null;
+                    active_settings_id: string | null;
+                    /**
+                     * @deprecated
+                     * @description Deprecated: the same value as `active_settings_id`. Removed in the next release.
+                     */
+                    active_release_id?: string | null;
                     activation_revision: number;
                     /** @constant */
                     auto_model_migration: false;
@@ -19581,7 +20217,12 @@ export interface components {
                     admins: string[];
                     more_admins: number;
                 } | null;
-                active_release_id: string | null;
+                active_settings_id: string | null;
+                /**
+                 * @deprecated
+                 * @description Deprecated: the same value as `active_settings_id`. Removed in the next release.
+                 */
+                active_release_id?: string | null;
                 activation_revision: number;
                 /** @constant */
                 auto_model_migration: false;
@@ -19631,7 +20272,12 @@ export interface components {
                 name: string;
                 description: string | null;
                 managing_team_name: string;
-                active_release_id: string;
+                active_settings_id: string;
+                /**
+                 * @deprecated
+                 * @description Deprecated: the same value as `active_settings_id`. Removed in the next release.
+                 */
+                active_release_id?: string;
             }[];
             next_cursor?: string;
         };
@@ -39170,10 +39816,10 @@ export interface operations {
                      *           "agent": {
                      *             "id": "8f6c1d2e-4b3a-4c5d-9e8f-7a6b5c4d3e2f",
                      *             "name": "Checkout fixer",
-                     *             "release_version_no": 3,
-                     *             "release_label": "2026-10-11_17:00:00",
-                     *             "release_is_active": true,
-                     *             "release_unapplied_reason": null,
+                     *             "settings_version_no": 3,
+                     *             "settings_label": "2026-10-11_17:00:00",
+                     *             "settings_is_active": true,
+                     *             "settings_unapplied_reason": null,
                      *             "archived": false
                      *           },
                      *           "preview": false,
@@ -39323,7 +39969,7 @@ export interface operations {
                     "application/json": components["schemas"]["CreateSessionResponse"];
                 };
             };
-            /** @description - `BAD_REQUEST`: The request is malformed: the body is not JSON or does not match the request schema; the `Idempotency-Key` header is missing, empty or longer than 255 characters. Fix the request before retrying. A body its schema refuses, `agent_release_id` missing included, names each field at fault in `details.issues` (`RequestBodyInvalidDetails`). */
+            /** @description - `BAD_REQUEST`: The request is malformed: the body is not JSON or does not match the request schema; the `Idempotency-Key` header is missing, empty or longer than 255 characters. Fix the request before retrying. A body its schema refuses, `agent_id` missing included, names each field at fault in `details.issues` (`RequestBodyInvalidDetails`). */
             400: {
                 headers: {
                     "X-Request-Id": components["headers"]["RequestId"];
@@ -39404,7 +40050,7 @@ export interface operations {
             /**
              * @description - `IDEMPOTENCY_CONFLICT`: This `Idempotency-Key` was already used for this operation and resource with a different body. Use a new key for a new intent.
              *     - `RELEASE_SPEC_UNAVAILABLE`: The connection the agent's settings name is disabled or gone, or its model left the connection's list; choose a connection and a model it offers in the agent's settings and save. `error.details.reason_code` is `connection_missing` or `model_removed`. `release_unreadable`: the settings were stored by a newer build and this build cannot read them (`details.release_id`, and `details.unreadable` `policy_pins_unreadable` or `row_unreadable`); upgrade to a newer build, or restore earlier settings from the agent's change history.
-             *     - `AGENT_NOT_RUNNABLE`: The agent cannot run: `error.details.reason_code` is `agent_inactive` (the agent is paused or archived), `release_unapproved` (`agent_release_id` names settings that never ran as the agent's own) or `agent_budget_zero` (the agent's monthly budget is 0, so it runs for no one until a workspace admin sets one; a session's next message and its resume answer this too). Earlier settings the agent once ran on still start a session while the agent is active. An active agent no one administers (`ownerless`) is not refused for that.
+             *     - `AGENT_NOT_RUNNABLE`: The agent cannot run: `error.details.reason_code` is `agent_inactive` (the agent is paused or archived), `release_unapproved` (the settings named never ran as the agent's own) or `agent_budget_zero` (the agent's monthly budget is 0, so it runs for no one until a workspace admin sets one; a session's next message and its resume answer this too). Earlier settings the agent once ran on still start a session while the agent is active. An active agent no one administers (`ownerless`) is not refused for that.
              */
             409: {
                 headers: {
@@ -39720,10 +40366,10 @@ export interface operations {
                      *       "agent": {
                      *         "id": "8f6c1d2e-4b3a-4c5d-9e8f-7a6b5c4d3e2f",
                      *         "name": "Checkout fixer",
-                     *         "release_version_no": 3,
-                     *         "release_label": "2026-10-11_17:00:00",
-                     *         "release_is_active": true,
-                     *         "release_unapplied_reason": null,
+                     *         "settings_version_no": 3,
+                     *         "settings_label": "2026-10-11_17:00:00",
+                     *         "settings_is_active": true,
+                     *         "settings_unapplied_reason": null,
                      *         "archived": false
                      *       },
                      *       "preview": false,
@@ -39883,10 +40529,10 @@ export interface operations {
                      *       "agent": {
                      *         "id": "8f6c1d2e-4b3a-4c5d-9e8f-7a6b5c4d3e2f",
                      *         "name": "Checkout fixer",
-                     *         "release_version_no": 3,
-                     *         "release_label": "2026-10-11_17:00:00",
-                     *         "release_is_active": true,
-                     *         "release_unapplied_reason": null,
+                     *         "settings_version_no": 3,
+                     *         "settings_label": "2026-10-11_17:00:00",
+                     *         "settings_is_active": true,
+                     *         "settings_unapplied_reason": null,
                      *         "archived": false
                      *       },
                      *       "preview": false,
@@ -42463,7 +43109,7 @@ export interface operations {
              *     - `SESSION_CLOSED`: The session is closed and accepts no further commands.
              *     - `CHECKPOINT_UNAVAILABLE`: The session has no committed checkpoint that can serve this request. A pending checkpoint problem holds new work, so a new turn could not be checkpointed; `message` names it.
              *     - `SOURCE_DELETED`: A Slack message the input or the session drew on was deleted, so no turn is made from it. A session stopped for it (attention SOURCE_DELETED) takes no input and does not resume; close is the only control left.
-             *     - `AGENT_NOT_RUNNABLE`: The agent cannot run: `error.details.reason_code` is `agent_inactive` (the agent is paused or archived), `release_unapproved` (`agent_release_id` names settings that never ran as the agent's own) or `agent_budget_zero` (the agent's monthly budget is 0, so it runs for no one until a workspace admin sets one; a session's next message and its resume answer this too). Earlier settings the agent once ran on still start a session while the agent is active. An active agent no one administers (`ownerless`) is not refused for that. Here `details.reason_code` is `agent_budget_zero`: the agent's monthly budget is 0. Nothing is queued; send the message again once a workspace admin sets a budget.
+             *     - `AGENT_NOT_RUNNABLE`: The agent cannot run: `error.details.reason_code` is `agent_inactive` (the agent is paused or archived), `release_unapproved` (the settings named never ran as the agent's own) or `agent_budget_zero` (the agent's monthly budget is 0, so it runs for no one until a workspace admin sets one; a session's next message and its resume answer this too). Earlier settings the agent once ran on still start a session while the agent is active. An active agent no one administers (`ownerless`) is not refused for that. Here `details.reason_code` is `agent_budget_zero`: the agent's monthly budget is 0. Nothing is queued; send the message again once a workspace admin sets a budget.
              */
             409: {
                 headers: {
@@ -45713,7 +46359,7 @@ export interface operations {
                      *           "id": "0b1c2d3e-4f5a-4b6c-8d7e-9f0a1b2c3d4e",
                      *           "session_id": "0f8b6a52-3d1e-4c7a-9b2f-5e6d7c8a9b01",
                      *           "agent_id": null,
-                     *           "agent_release_id": null,
+                     *           "agent_settings_id": null,
                      *           "rule_id": "7d3a4e5f-6b7c-4d8e-8f9a-1b2c3d4e5f60",
                      *           "rule_family_id": "8e4b5f6a-7c8d-4e9f-9a0b-2c3d4e5f6a71",
                      *           "type_id": "9f5c6a7b-8d9e-4f0a-8b1c-3d4e5f6a7b82",
@@ -45988,7 +46634,7 @@ export interface operations {
                      *         "id": "0b1c2d3e-4f5a-4b6c-8d7e-9f0a1b2c3d4e",
                      *         "session_id": "0f8b6a52-3d1e-4c7a-9b2f-5e6d7c8a9b01",
                      *         "agent_id": null,
-                     *         "agent_release_id": null,
+                     *         "agent_settings_id": null,
                      *         "rule_id": "7d3a4e5f-6b7c-4d8e-8f9a-1b2c3d4e5f60",
                      *         "rule_family_id": "8e4b5f6a-7c8d-4e9f-9a0b-2c3d4e5f6a71",
                      *         "type_id": "9f5c6a7b-8d9e-4f0a-8b1c-3d4e5f6a7b82",
@@ -47355,7 +48001,7 @@ export interface operations {
              *     - `PAUSE_COMMITTING`: The pause has already committed its stop and can no longer be cancelled; wait for it, then resume.
              *     - `PENDING_REQUESTS_OPEN`: A request the parked turn waits on is neither answered nor expired yet. The session's parked turn still has a request that is neither answered nor expired: answer it, or wait for its `expires_at`. Its answer then resumes the session.
              *     - `SOURCE_DELETED`: A Slack message the input or the session drew on was deleted, so no turn is made from it. A session stopped for it (attention SOURCE_DELETED) takes no input and does not resume; close is the only control left. A Slack message among the sources of one of the session's turns was deleted. The session cannot resume; close it.
-             *     - `AGENT_NOT_RUNNABLE`: The agent cannot run: `error.details.reason_code` is `agent_inactive` (the agent is paused or archived), `release_unapproved` (`agent_release_id` names settings that never ran as the agent's own) or `agent_budget_zero` (the agent's monthly budget is 0, so it runs for no one until a workspace admin sets one; a session's next message and its resume answer this too). Earlier settings the agent once ran on still start a session while the agent is active. An active agent no one administers (`ownerless`) is not refused for that. Here `details.reason_code` is `agent_budget_zero`: the agent's monthly budget is 0. The session stays as it is; resume it once a workspace admin sets a budget.
+             *     - `AGENT_NOT_RUNNABLE`: The agent cannot run: `error.details.reason_code` is `agent_inactive` (the agent is paused or archived), `release_unapproved` (the settings named never ran as the agent's own) or `agent_budget_zero` (the agent's monthly budget is 0, so it runs for no one until a workspace admin sets one; a session's next message and its resume answer this too). Earlier settings the agent once ran on still start a session while the agent is active. An active agent no one administers (`ownerless`) is not refused for that. Here `details.reason_code` is `agent_budget_zero`: the agent's monthly budget is 0. The session stays as it is; resume it once a workspace admin sets a budget.
              */
             409: {
                 headers: {
@@ -50235,7 +50881,7 @@ export interface operations {
                      *           "managing_team_id": "019a0000-0000-7000-8000-00000000b0a1",
                      *           "managing_team_name": "Finance",
                      *           "status": "active",
-                     *           "active_release_id": null,
+                     *           "active_settings_id": null,
                      *           "activation_revision": -1,
                      *           "auto_model_migration": false,
                      *           "packages_enabled": false,
@@ -50994,7 +51640,7 @@ export interface operations {
             };
         };
     };
-    createAgentRelease: {
+    saveAgentSettings: {
         parameters: {
             query?: never;
             header?: {
@@ -51009,7 +51655,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["CreateAgentReleaseRequest"];
+                "application/json": components["schemas"]["SaveAgentSettingsRequest"];
             };
         };
         responses: {
@@ -51020,7 +51666,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["CreateAgentReleaseResponse"];
+                    "application/json": components["schemas"]["SaveAgentSettingsResponse"];
                 };
             };
             /** @description - `BAD_REQUEST`: The request is malformed: the body is not JSON or does not match the request schema. Fix the request before retrying. */
@@ -64126,7 +64772,7 @@ export interface operations {
                 };
             };
             /**
-             * @description - `AGENT_NOT_RUNNABLE`: The agent cannot run: `error.details.reason_code` is `agent_inactive` (the agent is paused or archived), `release_unapproved` (`agent_release_id` names settings that never ran as the agent's own) or `agent_budget_zero` (the agent's monthly budget is 0, so it runs for no one until a workspace admin sets one; a session's next message and its resume answer this too). Earlier settings the agent once ran on still start a session while the agent is active. An active agent no one administers (`ownerless`) is not refused for that. Here `details.reason_code` is `dm_off` (the agent's one-to-one conversations are off) or `agent_budget_zero` (its monthly budget is 0). Nothing is kept.
+             * @description - `AGENT_NOT_RUNNABLE`: The agent cannot run: `error.details.reason_code` is `agent_inactive` (the agent is paused or archived), `release_unapproved` (the settings named never ran as the agent's own) or `agent_budget_zero` (the agent's monthly budget is 0, so it runs for no one until a workspace admin sets one; a session's next message and its resume answer this too). Earlier settings the agent once ran on still start a session while the agent is active. An active agent no one administers (`ownerless`) is not refused for that. Here `details.reason_code` is `dm_off` (the agent's one-to-one conversations are off) or `agent_budget_zero` (its monthly budget is 0). Nothing is kept.
              *     - `IDEMPOTENCY_CONFLICT`: This `Idempotency-Key` was already used for this operation and resource with a different body. Use a new key for a new intent. Here the key is `client_message_id`, sent before with another `body` or `topic_id`.
              */
             409: {
@@ -70672,7 +71318,7 @@ export interface operations {
                     /**
                      * @example {
                      *       "enabled": true,
-                     *       "active_release_id": "rel_example",
+                     *       "active_settings_id": "rel_example",
                      *       "settings_revision": 3,
                      *       "start_repository_id": null,
                      *       "push_attached": "allow",
@@ -77611,7 +78257,7 @@ export interface operations {
                      *         "managing_team_id": "019a0000-0000-7000-8000-00000000b0a1",
                      *         "managing_team_name": "Finance",
                      *         "status": "active",
-                     *         "active_release_id": null,
+                     *         "active_settings_id": null,
                      *         "activation_revision": -1,
                      *         "auto_model_migration": false,
                      *         "packages_enabled": false,
@@ -78543,7 +79189,7 @@ export interface operations {
                      *             "managing_team_id": "019a0000-0000-7000-8000-00000000b0a1",
                      *             "managing_team_name": "Finance",
                      *             "status": "active",
-                     *             "active_release_id": null,
+                     *             "active_settings_id": null,
                      *             "activation_revision": -1,
                      *             "auto_model_migration": false,
                      *             "packages_enabled": false,
@@ -78656,7 +79302,7 @@ export interface operations {
                      *         "managing_team_id": "019a0000-0000-7000-8000-00000000b0a1",
                      *         "managing_team_name": "Finance",
                      *         "status": "active",
-                     *         "active_release_id": null,
+                     *         "active_settings_id": null,
                      *         "activation_revision": -1,
                      *         "auto_model_migration": false,
                      *         "packages_enabled": false,
@@ -78862,7 +79508,7 @@ export interface operations {
                      *           "name": "Finance analyst",
                      *           "description": "Reads the quarterly reports and flags outliers.",
                      *           "managing_team_name": "Finance",
-                     *           "active_release_id": "rel_example"
+                     *           "active_settings_id": "rel_example"
                      *         }
                      *       ]
                      *     }

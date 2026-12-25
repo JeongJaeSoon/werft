@@ -86,7 +86,7 @@ export function shareLineKey(
 }
 
 type CreateBody = {
-  readonly agent_release_id: string;
+  readonly agent_id: string;
   readonly message: string;
   readonly share_scope: NewSessionShareScope;
   readonly remember_share_scope: false;
@@ -100,7 +100,7 @@ export function startable(agent: AgentListItem): boolean {
     agent.activation === "active" &&
     !emergencyStopped(agent) &&
     !agent.awaiting_budget &&
-    agent.active_release_id !== null
+    agent.active_settings_id !== null
   );
 }
 
@@ -194,13 +194,14 @@ export function NewConversation({
       document.getElementById(textId)?.focus();
       return;
     }
-    if (agent?.active_release_id == null) {
+    // `agent` is startable, so it has active settings to start on.
+    if (agent === undefined) {
       setMissing("agent");
       return;
     }
     if (tooLong) return;
     const body: CreateBody = {
-      agent_release_id: agent.active_release_id,
+      agent_id: agent.id,
       message,
       share_scope: shareScope,
       // Nothing was chosen here, so the remembered choice stays as it was.
@@ -209,7 +210,7 @@ export function NewConversation({
     const sent = unanswered.current;
     const next =
       sent !== null &&
-      sent.body.agent_release_id === body.agent_release_id &&
+      sent.body.agent_id === body.agent_id &&
       sent.body.message === body.message &&
       sent.body.share_scope === body.share_scope
         ? sent

@@ -234,6 +234,12 @@ describe("handler schemas and the OpenAPI declarations", () => {
         kind: "body",
         why: "local setupTokenOnlySchema",
       },
+      // The declared body, also taking the former release_id for one release.
+      {
+        operationId: "activateAgent",
+        kind: "body",
+        why: "local activateBodySchema",
+      },
     ]);
   });
 

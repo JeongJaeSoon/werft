@@ -148,7 +148,7 @@ SID=$(echo "$created" | jq -r .session_id)
 - With `model`, the session uses that model instead of the one on the agent's card.
 - When no worker is free, the session waits as `queued` instead of being refused.
 - An agent in another workspace, a private agent you may not use, and an agent not yet published all answer `404 NOT_FOUND`, the same as an agent that does not exist.
-- The old `agent_release_id` is still accepted for one release. A session created with it gets a `Deprecation: true` header on the `201` response, and the field goes away in the next release, so move to `agent_id`. Sending both fields, or neither, is `400 BAD_REQUEST`. Only a preview before publishing (`preview: true`) still names the settings to try with `agent_release_id`.
+- Only a preview before publishing (`preview: true`) sends `settings_id`, the ID of the settings to try, instead of `agent_id`. Sending both fields, or neither, is `400 BAD_REQUEST`.
 
 Common errors:
 

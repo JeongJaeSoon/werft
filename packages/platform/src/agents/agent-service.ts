@@ -32,9 +32,9 @@ import {
   RUNTIME_KIND_VALUES,
   releaseModel,
   type SaveAgentResponse,
-  type SaveRelease,
   SECRET_LINES_MAX,
   type SecurityLevel,
+  type SettingsSave,
   TEAM_LIST_LIMIT,
   type UnreadableRelease,
   type UsableAgent,
@@ -249,11 +249,11 @@ function assertCardWritable(card: AgentCard): void {
 
 /** The agent's active release when it is a row this build cannot read. */
 function unreadableActiveOf(
-  record: Pick<AgentRecord, "agent" | "unreadable_releases">,
+  record: Pick<AgentRecord, "agent" | "unreadable_settings">,
 ): UnreadableRelease | null {
   return (
-    record.unreadable_releases.find(
-      (release) => release.id === record.agent.active_release_id,
+    record.unreadable_settings.find(
+      (release) => release.id === record.agent.active_settings_id,
     ) ?? null
   );
 }
@@ -282,14 +282,14 @@ export function agentReleaseReaders(
       const named = await store.findRelease(workspaceId, releaseId);
       if (named === null) return null;
       const record = await store.get(workspaceId, named.agent_id);
-      return record?.agent.active_release_id ?? null;
+      return record?.agent.active_settings_id ?? null;
     },
     async activeReleaseOfAgent(
       workspaceId: string,
       agentId: string,
     ): Promise<string | null> {
       const record = await store.get(workspaceId, agentId);
-      return record?.agent.active_release_id ?? null;
+      return record?.agent.active_settings_id ?? null;
     },
     notRunnableReason: (
       workspaceId: string,
@@ -731,7 +731,7 @@ export function createAgentService(deps: {
   function withBehavior(record: AgentRecord): AgentDetail {
     const cardOf = (versionId: string) =>
       record.versions.find((version) => version.id === versionId)?.card;
-    const active = record.active_release;
+    const active = record.active_settings;
     const activeCard = active ? cardOf(active.version_id) : undefined;
     const { draft } = record;
     const draftCard = draft ? cardOf(draft.version_id) : undefined;
@@ -780,14 +780,14 @@ export function createAgentService(deps: {
     >,
   ): Promise<SaveAgentResponse> {
     if (fields.card !== undefined) assertCardWritable(fields.card);
-    const done = (record: AgentRecord, release: SaveRelease) => ({
+    const done = (record: AgentRecord, settingsSave: SettingsSave) => ({
       ...withBehavior(record),
-      release,
+      settings_save: settingsSave,
     });
-    const nothing: SaveRelease = {
+    const nothing: SettingsSave = {
       status: "unchanged",
       reason: null,
-      release_id: null,
+      settings_id: null,
       version_id: null,
     };
     const identity = {
@@ -824,7 +824,7 @@ export function createAgentService(deps: {
       // Before any write.
       if (
         fields.activate === false &&
-        record.agent.active_release_id !== null
+        record.agent.active_settings_id !== null
       ) {
         throw new SessionServiceError(
           "BAD_REQUEST",
@@ -840,7 +840,7 @@ export function createAgentService(deps: {
           record.agent.security_level,
         );
       }
-      const active = record.active_release;
+      const active = record.active_settings;
       const { draft } = record;
       const cardOf = (versionId: string | undefined) =>
         record.versions.find((version) => version.id === versionId)?.card;
@@ -969,10 +969,10 @@ export function createAgentService(deps: {
         }
         const moved = await store.get(caller.ownerId, agentId);
         if (!moved) throw NOT_FOUND();
-        running = moved.active_release;
+        running = moved.active_settings;
         expectedRevision = moved.agent.activation_revision;
       }
-      let release: SaveRelease;
+      let settingsSave: SettingsSave;
       if (outcome.status === "failed") {
         const kept = await store.recordDraftFailure({
           workspaceId: caller.ownerId,
@@ -981,37 +981,37 @@ export function createAgentService(deps: {
           draftVersionId: saved.versionId,
           failure: outcome.reason,
         });
-        release = kept
+        settingsSave = kept
           ? {
               status: "failed",
               reason: outcome.reason,
-              release_id: null,
+              settings_id: null,
               version_id: saved.versionId,
             }
           : {
               status: "superseded",
               reason: null,
-              release_id: null,
+              settings_id: null,
               version_id: saved.versionId,
             };
       } else if (outcome.status === "applied" || outcome.status === "saved") {
-        release = {
+        settingsSave = {
           status: outcome.status,
           reason: null,
-          release_id: outcome.releaseId,
+          settings_id: outcome.releaseId,
           version_id: saved.versionId,
         };
       } else {
-        release = {
+        settingsSave = {
           status: "superseded",
           reason: null,
-          release_id: null,
+          settings_id: null,
           version_id: saved.versionId,
         };
       }
       const fresh = await store.get(caller.ownerId, agentId);
       if (!fresh) throw NOT_FOUND();
-      return done(fresh, release);
+      return done(fresh, settingsSave);
     }
   }
 
@@ -1094,7 +1094,7 @@ export function createAgentService(deps: {
       const who = { userId: caller.actor?.userId ?? null, keyAgentId };
       const pageSize = TEAM_LIST_LIMIT;
       const usable = async (agent: Agent): Promise<UsableAgent | null> => {
-        const releaseId = agent.active_release_id;
+        const releaseId = agent.active_settings_id;
         if (releaseId === null) return null;
         try {
           await resolveAgentRelease(
@@ -1112,7 +1112,7 @@ export function createAgentService(deps: {
           name: agent.name,
           description: agent.description,
           managing_team_name: agent.managing_team_name,
-          active_release_id: releaseId,
+          active_settings_id: releaseId,
         };
       };
       const found: { item: UsableAgent; cursor: string }[] = [];
@@ -1160,7 +1160,7 @@ export function createAgentService(deps: {
         repository_configs: await store.repositoryConfigs(
           caller.ownerId,
           detail.agent.id,
-          detail.active_release?.policy_pins.github,
+          detail.active_settings?.policy_pins.github,
         ),
       };
     },
@@ -1202,10 +1202,10 @@ export function createAgentService(deps: {
       if (request.connection_id === undefined) {
         return warnedOf(card, {
           ...withBehavior(detail),
-          release: {
+          settings_save: {
             status: "unchanged",
             reason: null,
-            release_id: null,
+            settings_id: null,
             version_id: detail.versions.at(-1)?.id ?? null,
           },
         });
@@ -1329,7 +1329,7 @@ export function createAgentService(deps: {
       if (unreadableActive) throw releaseUnreadable(unreadableActive);
       const github =
         request.github ??
-        carriedPin(carried?.active_release?.policy_pins.github);
+        carriedPin(carried?.active_settings?.policy_pins.github);
       if (github !== undefined) {
         await checkGitHub(
           caller.ownerId,
@@ -1376,7 +1376,10 @@ export function createAgentService(deps: {
         throw githubSettingsOwned();
       }
       assertReleaseIdentity(result.release);
-      return { release: result.release, created: result.outcome === "created" };
+      return {
+        settings: result.release,
+        created: result.outcome === "created",
+      };
     },
 
     async activateAgent(
@@ -1387,7 +1390,7 @@ export function createAgentService(deps: {
       const userId = await manageAgent(caller, agentId);
       const release = await resolveRelease(
         caller.ownerId,
-        request.release_id,
+        request.settings_id,
         agentId,
       );
       if (release.agent_id !== agentId.toLowerCase()) throw NOT_FOUND();
@@ -1435,16 +1438,16 @@ export function createAgentService(deps: {
           );
         case "unchanged":
           return {
-            active_release_id: release.id,
-            previous_release_id: null,
+            active_settings_id: release.id,
+            previous_settings_id: null,
             activation_revision: result.revision,
             receipt_id: null,
           };
         default:
           await deps.welcome?.activated(caller.ownerId, agentId, release.id);
           return {
-            active_release_id: release.id,
-            previous_release_id: result.previousReleaseId,
+            active_settings_id: release.id,
+            previous_settings_id: result.previousReleaseId,
             activation_revision: result.revision,
             receipt_id: result.receiptId,
           };

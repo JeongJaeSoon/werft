@@ -148,7 +148,7 @@ function wired() {
       agents: {
         get: async (workspaceId, agentId) =>
           workspaceId === WORKSPACE && agentId === AGENT
-            ? ({ active_release: null } as unknown as AgentRecord)
+            ? ({ active_settings: null } as unknown as AgentRecord)
             : null,
       },
       store: {

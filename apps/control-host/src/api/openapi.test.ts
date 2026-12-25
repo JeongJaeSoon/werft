@@ -44,7 +44,7 @@ const UNDOCUMENTED_OPERATIONS = new Set<ApiOperationId>([
   "acceptInvite",
   "activateAgent",
   "createAgent",
-  "createAgentRelease",
+  "saveAgentSettings",
   "createApiKey",
   "createInvite",
   "disableMember",
@@ -638,7 +638,7 @@ describe("OpenAPI document", () => {
         "/v1/agents/counts",
         "/v1/agents/shadow-day-results",
         "/v1/agents/{id}",
-        "/v1/agents/{id}/releases",
+        "/v1/agents/{id}/settings",
         "/v1/agents/{id}/skills",
         "/v1/agents/{id}/skills/{name}",
         "/v1/agents/{id}/slack-bindings",
@@ -1256,16 +1256,15 @@ describe("OpenAPI document", () => {
     expect(receipt.required).not.toContain("actor");
   });
 
-  test("a session names its agent, the release field deprecated; its repository_id is optional and judged by the ceiling", () => {
+  test("a session names its agent, with no field for its settings but a preview's; its repository_id is optional and judged by the ceiling", () => {
     const request = buildOpenApiDocument().components.schemas
       .CreateSessionRequest as {
       required: string[];
-      properties: Record<string, { description?: string; deprecated?: true }>;
+      properties: Record<string, { description?: string }>;
     };
-    expect(request.required).not.toContain("agent_id");
-    expect(request.required).not.toContain("agent_release_id");
-    expect(request.properties.agent_id?.deprecated).toBeUndefined();
-    expect(request.properties.agent_release_id?.deprecated).toBe(true);
+    expect(request.properties).toHaveProperty("agent_id");
+    expect(request.properties.settings_id?.description).toContain("preview");
+    expect(request.properties).not.toHaveProperty("agent_release_id");
     expect(request.required).not.toContain("repository_id");
     expect(request.properties.repository_id?.description).toContain(
       "workspace ceiling",

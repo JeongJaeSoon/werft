@@ -157,12 +157,12 @@ async function world(installed: Installed = EVERYTHING) {
   const agentId = created.agent.id;
   const version = created.versions[0];
   if (!version) throw new Error("a new agent has a version");
-  const { release } = await service.createRelease(admin, agentId, {
+  const { settings: release } = await service.createRelease(admin, agentId, {
     version_id: version.id,
     connection_id: TEST_CONNECTION_ID,
   });
   await service.activateAgent(admin, agentId, {
-    release_id: release.id,
+    settings_id: release.id,
     expected_revision: -1,
   });
   return { workspaceId, admin, service, agentId };
@@ -256,17 +256,17 @@ describe("PATCH /v1/agents/{id} security_level, over the real policy and stores"
     const body = (await raised.json()) as {
       agent: {
         security_level: string;
-        active_release_id: string | null;
+        active_settings_id: string | null;
         activation_revision: number;
       };
-      release: { status: string };
+      settings_save: { status: string };
     };
     expect(body.agent).toMatchObject({
       security_level: "highest",
-      active_release_id: before.release,
+      active_settings_id: before.release,
       activation_revision: before.revision,
     });
-    expect(body.release.status).toBe("unchanged");
+    expect(body.settings_save.status).toBe("unchanged");
     expect(await rowOf(agentId)).toEqual({ ...before, level: "highest" });
     // Only this agent's row: another workspace's agent keeps its own.
     expect((await rowOf(elsewhere.agentId)).level).toBe("standard");
@@ -563,13 +563,13 @@ describe("PATCH /v1/agents/{id} docker_policy, over the real policy and stores",
     const body = (await blocked.json()) as {
       agent: {
         docker_policy: string;
-        active_release_id: string | null;
+        active_settings_id: string | null;
         activation_revision: number;
       };
     };
     expect(body.agent).toMatchObject({
       docker_policy: "blocked",
-      active_release_id: before.release,
+      active_settings_id: before.release,
       activation_revision: before.revision,
     });
     expect(await rowOf(agentId)).toEqual({ ...before, docker: "blocked" });

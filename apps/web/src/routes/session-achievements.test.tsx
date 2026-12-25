@@ -58,7 +58,7 @@ function achievement(
     id,
     session_id: SESSION_ID,
     agent_id: AGENT_ID,
-    agent_release_id: null,
+    agent_settings_id: null,
     rule_id: RULE_ID,
     rule_family_id: RULE_ID,
     type_id: TYPE_ID,

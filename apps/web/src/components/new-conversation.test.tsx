@@ -90,7 +90,7 @@ describe("who sees the session the dialog starts", () => {
     await user.type(text, "배포 상태를 알려 주세요{Enter}");
     await waitFor(() => expect(posted()).toHaveLength(1));
     expect(posted()[0]?.body).toEqual({
-      agent_release_id: agent.active_release_id,
+      agent_id: agent.id,
       message: "배포 상태를 알려 주세요",
       share_scope: "workspace",
       remember_share_scope: false,
@@ -191,9 +191,7 @@ describe("the new conversation dialog", () => {
     }
     await user.type(text, "요약{Enter}");
     await waitFor(() => expect(posted()).toHaveLength(1));
-    expect(
-      (posted()[0]?.body as { agent_release_id: string }).agent_release_id,
-    ).toBe(live.active_release_id as string);
+    expect((posted()[0]?.body as { agent_id: string }).agent_id).toBe(live.id);
   });
 
   test("the dialog focuses the agent search on open; with the one agent known, the message", async () => {
@@ -345,11 +343,11 @@ describe("the new conversation dialog", () => {
     await waitFor(() => expect(posted()).toHaveLength(2));
     const [sent, resent] = posted();
     expect(sent?.body).toMatchObject({
-      agent_release_id: first.active_release_id,
+      agent_id: first.id,
       message: "요약",
     });
     expect(resent?.body).toMatchObject({
-      agent_release_id: second.active_release_id,
+      agent_id: second.id,
       message: "요약",
     });
     expect(

@@ -872,7 +872,7 @@ describe("presentTurnEvent", () => {
     for (const ids of [{}, { from: null, to: null }]) {
       const data = { ...moved, ...ids };
       expect(presentTurnEvent({ event: "system", data }).summary).toEqual([
-        { key: "session.event.agentReleaseChanged" },
+        { key: "session.event.agentSettingsChanged" },
       ]);
     }
     expect(
@@ -886,7 +886,7 @@ describe("presentTurnEvent", () => {
       }).summary,
     ).toEqual([
       {
-        key: "session.event.agentReleaseChangedModel",
+        key: "session.event.agentSettingsChangedModel",
         params: { from: "claude-sonnet-5", to: "claude-opus-5" },
       },
     ]);

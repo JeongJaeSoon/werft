@@ -225,7 +225,9 @@ function ReceiptRow({
     ref?: string;
     reason_code?: string;
   };
-  const release = detail.releases.find((r) => r.id === result.release_id);
+  const settings = detail.settings_history.find(
+    (saved) => saved.id === result.release_id,
+  );
   const parts = [
     result.workflow
       ? result.ref
@@ -240,9 +242,9 @@ function ReceiptRow({
     result.reason_code === "pinned_app_removed"
       ? t(`agentGitHub.refusalNext.${result.reason_code}`)
       : null,
-    release
-      ? t("agentGitHub.activity.release", {
-          release: formatSettingLabel(release.label, locale),
+    settings
+      ? t("agentGitHub.activity.settings", {
+          settings: formatSettingLabel(settings.label, locale),
         })
       : null,
     receipt.operation === "set_agent_github"
@@ -579,7 +581,7 @@ function GitHubSettings({
                 // Read by nothing now, but an API from before requires it.
                 start_repository_id: null,
                 // Left out when untouched: the server keeps the saved policy,
-                // or on a first save takes the active release's. A retired
+                // or on a first save takes the active settings'. A retired
                 // value is written as what it does, so that dropping the
                 // approval switch does not open pushes.
                 ...(change === UNBLOCK_PUSH

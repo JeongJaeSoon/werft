@@ -26,7 +26,7 @@ export const rawUiValuesAllowlist: RawUiCounts = {
   "apps/web/src/routes/agent-detail/lazy-tabs.tsx": { "raw-length": 1 },
   "apps/web/src/routes/agent-detail/memory.tsx": { "raw-length": 1 },
   "apps/web/src/routes/agent-detail/new-session.tsx": { "raw-length": 1 },
-  "apps/web/src/routes/agent-detail/release-changes-view.tsx": {
+  "apps/web/src/routes/agent-detail/settings-changes-view.tsx": {
     "raw-length": 1,
   },
   "apps/web/src/routes/agent-detail/slack/channels.tsx": { "raw-length": 1 },

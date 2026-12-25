@@ -2399,7 +2399,7 @@ export function createSlackSessionHandler(
       );
       // Without a release the decision still judges who may start the
       // agent; only someone it lets in is told the agent has none.
-      release = detail?.active_release ?? null;
+      release = detail?.active_settings ?? null;
       resource =
         release === null
           ? { kind: "surface_binding" }

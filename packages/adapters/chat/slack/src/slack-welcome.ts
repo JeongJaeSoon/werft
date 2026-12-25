@@ -145,7 +145,7 @@ export function createSlackWelcome(deps: {
     const home = await homeOf(workspaceId, agentId);
     if (home === null) return { status: "no_home" };
     const detail = await deps.agents.get(workspaceId, agentId);
-    const releaseId = detail?.agent.active_release_id;
+    const releaseId = detail?.agent.active_settings_id;
     if (!detail || !releaseId) return { status: "no_release" };
     if (await deps.agents.releaseSuperseded(workspaceId, agentId, releaseId)) {
       return { status: "rollback" };

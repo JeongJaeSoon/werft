@@ -227,7 +227,7 @@ assert_once() {
 asks=4
 spec="$(jq -nc --argjson n "$asks" '{id: "replicas-flow", final: "replicas flow done",
   steps: [range(0; $n) | {tool: "Write", input: {file_path: (".kube/hello" + tostring + ".txt"), content: "replicas\n"}}]}')"
-body="$(jq -nc --arg m "GATE-SPEC ${spec}" --arg r "$KIND_RELEASE_ID" '{agent_release_id: $r, repository_id: "sample-app", message: $m}')"
+body="$(jq -nc --arg m "GATE-SPEC ${spec}" --arg r "$KIND_AGENT_ID" '{agent_id: $r, repository_id: "sample-app", message: $m}')"
 created_session="$(post "$PORT_A" /v1/sessions "$body")"
 sid="$(echo "$created_session" | jq -r .session_id)"
 echo "created on A: ${sid} $(echo "$created_session" | jq -c '{turn_id, status}')"
@@ -325,7 +325,7 @@ terminate() {
 }
 terminate "$PORT_A" "$sid"
 spec3='{"id":"replicas-spread","steps":[],"final":"spread done"}'
-body3="$(jq -nc --arg m "GATE-SPEC ${spec3}" --arg r "$KIND_RELEASE_ID" '{agent_release_id: $r, repository_id: "sample-app", message: $m}')"
+body3="$(jq -nc --arg m "GATE-SPEC ${spec3}" --arg r "$KIND_AGENT_ID" '{agent_id: $r, repository_id: "sample-app", message: $m}')"
 for pair in $(seq 1 $((SPREAD_SESSIONS / 2))); do
   on_a="$(post "$PORT_A" /v1/sessions "$body3" | jq -r .session_id)"
   on_b="$(post "$PORT_B" /v1/sessions "$body3" | jq -r .session_id)"

@@ -51,7 +51,7 @@ import { type Outcome, OutcomeLine } from "../../components/outcome.tsx";
 import { errorKey, useI18n } from "../../i18n/i18n.tsx";
 import { DmSetting } from "./dm-setting.tsx";
 import { HeldSettings, savedOutcome } from "./held-settings.tsx";
-import { releasedConnection } from "./releases.tsx";
+import { settingsConnection } from "./settings-history.tsx";
 import { draftVersion, shownVersion } from "./versions.tsx";
 
 type Setting = "name" | "description" | "model" | "judgmentModel" | "language";
@@ -68,7 +68,7 @@ interface Change {
 const savedCard = (detail: AgentDetail) =>
   (draftVersion(detail) ?? shownVersion(detail))?.card;
 const savedConnection = (detail: AgentDetail) =>
-  detail.draft?.connection_id ?? releasedConnection(detail);
+  detail.draft?.connection_id ?? settingsConnection(detail);
 
 /** A model is picked with the connection that offers it. */
 const modelKey = (connection: string | undefined, model: string) =>
@@ -115,11 +115,13 @@ function useSaveSetting(agentId: string) {
         card: cardFromDraft({ ...draftFromCard(card), ...changed }, card),
         ...(connection ? { connection_id: connection } : {}),
         // An unpublished agent is published only by its own button.
-        ...(latest.agent.active_release_id === null ? { activate: false } : {}),
+        ...(latest.agent.active_settings_id === null
+          ? { activate: false }
+          : {}),
       });
     },
     onMutate: () => setOutcome(null),
-    onSuccess: async ({ release, ...updated }, { setting }) => {
+    onSuccess: async ({ settings_save: save, ...updated }, { setting }) => {
       queryClient.setQueryData(queryKeysOf(client).agent(agentId), updated);
       setOutcome(
         setting === "name" || setting === "description"
@@ -127,7 +129,7 @@ function useSaveSetting(agentId: string) {
           : // A refused save is said by the held line above the rows.
             updated.draft?.failure
             ? null
-            : { setting, ...savedOutcome(t, release, savedCard(updated)) },
+            : { setting, ...savedOutcome(t, save, savedCard(updated)) },
       );
       await queryClient.invalidateQueries(agentListsFilter(client));
     },

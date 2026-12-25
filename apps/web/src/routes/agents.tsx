@@ -262,7 +262,7 @@ function AgentList({
   };
   const administered = useQuery(administeredAgentsQuery(client));
   // The administered list carries no summaries; the sessions, model and
-  // release come from the list API by id, as the "all" tab reads them.
+  // settings come from the list API by id, as the "all" tab reads them.
   const ids = administered.data?.items.map((agent) => agent.id) ?? [];
   const summaries = useQuery({
     ...agentSummariesQuery(client, ids),
@@ -469,7 +469,7 @@ function AgentList({
           onRetry={() => void administered.refetch()}
         />
       ) : summaries.error ? (
-        // A dash would claim no model or release; say the read failed.
+        // A dash would claim no model or settings; say the read failed.
         <LoadFailure
           error={summaries.error}
           onRetry={() => void summaries.refetch()}
@@ -517,9 +517,9 @@ function administeredWithSummaries(
  * fails the type check here.
  */
 function activationOf(agent: Agent): AgentActivation {
-  if (agent.status === "active" && agent.active_release_id !== null)
+  if (agent.status === "active" && agent.active_settings_id !== null)
     return "active";
-  if (agent.status !== "archived" && agent.active_release_id === null)
+  if (agent.status !== "archived" && agent.active_settings_id === null)
     return "draft";
   return "inactive";
 }
@@ -635,7 +635,7 @@ function AgentTable({ agents }: { readonly agents: readonly AgentListItem[] }) {
               {t("agents.column.model")}
             </TableHead>
             <TableHead scope="col" variant="nowrap" ratio={0.8}>
-              {t("agents.column.release")}
+              {t("agents.column.settings")}
             </TableHead>
             <TableHead scope="col" variant="numeric">
               {t("agents.column.cost")}

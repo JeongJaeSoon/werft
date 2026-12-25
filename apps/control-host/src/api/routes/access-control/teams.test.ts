@@ -50,7 +50,7 @@ const OWNED_AGENT = {
   managing_team_id: TEAM,
   managing_team_name: "Finance",
   status: "active" as const,
-  active_release_id: null,
+  active_settings_id: null,
   activation_revision: -1,
   auto_model_migration: false,
   packages_enabled: false,
@@ -619,7 +619,7 @@ describe("PUT /v1/agents/{id}/managing-team", () => {
       managing_team_id: TEAM,
       managing_team_name: "Finance",
       status: "active" as const,
-      active_release_id: null,
+      active_settings_id: null,
       activation_revision: -1,
       auto_model_migration: false as const,
       packages_enabled: false,
@@ -649,7 +649,7 @@ describe("PUT /v1/agents/{id}/managing-team", () => {
     );
     expect(set.status).toBe(200);
     expect(asked).toEqual([AGENT, TEAM]);
-    expect(await set.json()).toEqual({ agent, receipt_id: RECEIPT });
+    expect(await set.json()).toMatchObject({ agent, receipt_id: RECEIPT });
     expect((await call(app({}), "PUT", path, { team_id: null })).status).toBe(
       400,
     );

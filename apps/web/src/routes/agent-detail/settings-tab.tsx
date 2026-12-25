@@ -3,7 +3,7 @@ import { type ApiError, unwrap } from "@werft-ai/client";
 import type {
   ActivateAgentResponse,
   AgentDetail,
-  AgentRelease,
+  SavedSettings,
 } from "@werft-ai/contracts";
 import { useWerft } from "@werft-ai/react";
 import {
@@ -38,25 +38,25 @@ import {
   TabSection,
   TakesFocus,
 } from "./placement.tsx";
-import { Releases } from "./releases.tsx";
 import { SectionNavLayout } from "./section-nav.tsx";
+import { SettingsHistory } from "./settings-history.tsx";
 import { AgentSkills } from "./skills.tsx";
 
 /** What the screen showed when its activation lost the race. */
 interface Conflict {
   readonly seenRevision: number;
-  readonly seenActiveReleaseId: string | null;
+  readonly seenActiveSettingsId: string | null;
 }
 
-/** Activating a release. */
-export function useReleaseActivation({
+/** Activating saved settings. */
+export function useSettingsActivation({
   detail,
   onOutcome,
-  openRelease,
+  openHistory,
 }: {
   readonly detail: AgentDetail;
   readonly onOutcome: (outcome: Outcome | null) => void;
-  readonly openRelease: () => void;
+  readonly openHistory: () => void;
 }) {
   const { t, locale } = useI18n();
   const { client } = useWerft();
@@ -64,17 +64,17 @@ export function useReleaseActivation({
   const role = useRole();
   const { agent } = detail;
   const [conflict, setConflict] = useState<Conflict | null>(null);
-  const releaseLabel = (releaseId: string | null) => {
-    const release = detail.releases.find((r) => r.id === releaseId);
-    return release
-      ? t("agent.releaseLabel", {
-          release: formatSettingLabel(release.label, locale),
-          connection: release.connection_id,
+  const settingsLabel = (settingsId: string | null) => {
+    const settings = detail.settings_history.find((r) => r.id === settingsId);
+    return settings
+      ? t("agent.settingsLabel", {
+          settings: formatSettingLabel(settings.label, locale),
+          connection: settings.connection_id,
         })
       : t("agent.noActive");
   };
-  const rolledBack = (release: string) =>
-    `${t("agent.rolledBack", { release })} ${t("agent.rollback.settingsKept")}`;
+  const rolledBack = (settings: string) =>
+    `${t("agent.rolledBack", { settings })} ${t("agent.rollback.settingsKept")}`;
 
   // A read in flight began before the rollback and would answer with the old
   // values, so it is dropped first. Null when the read fails.
@@ -90,16 +90,16 @@ export function useReleaseActivation({
     ActivateAgentResponse,
     ApiError,
     {
-      release: AgentRelease;
+      settings: SavedSettings;
       expected: number;
       seenActive: string | null;
     }
   >({
-    mutationFn: ({ release, expected }) =>
+    mutationFn: ({ settings, expected }) =>
       unwrap(
         client.POST("/v1/agents/{id}/activate", {
           params: { path: { id: agent.id } },
-          body: { release_id: release.id, expected_revision: expected },
+          body: { settings_id: settings.id, expected_revision: expected },
         }),
       ),
     onMutate: () => onOutcome(null),
@@ -107,8 +107,8 @@ export function useReleaseActivation({
       setConflict(null);
       if (result.receipt_id === null) {
         onOutcome({ kind: "notice", text: t("agent.alreadyActive") });
-      } else if (result.previous_release_id === null) {
-        // The agent's first release: publishing, not a rollback.
+      } else if (result.previous_settings_id === null) {
+        // The agent's first settings: publishing, not a rollback.
         await readAfterRollback();
         onOutcome({
           kind: "notice",
@@ -117,36 +117,36 @@ export function useReleaseActivation({
       } else {
         // Every row of the history was in use once, newer or older.
         const after = await readAfterRollback();
-        const release = releaseLabel(result.active_release_id);
+        const settings = settingsLabel(result.active_settings_id);
         onOutcome({
           kind: "notice",
           text: after
-            ? rolledBack(release)
-            : t("agent.rolledBack.unchecked", { release }),
+            ? rolledBack(settings)
+            : t("agent.rolledBack.unchecked", { settings }),
         });
       }
       await queryClient.invalidateQueries({
         queryKey: queryKeysOf(client).agents,
       });
     },
-    onError: async (error, { release, expected, seenActive }) => {
+    onError: async (error, { settings, expected, seenActive }) => {
       // The server may have committed before the answer was lost, so the
       // outcome is read, never assumed.
       if (error.code === "NETWORK_ERROR") {
         const after = await readAfterRollback();
-        const done = after?.agent.active_release_id === release.id;
+        const done = after?.agent.active_settings_id === settings.id;
         onOutcome(
           after === null
             ? {
                 kind: "error",
                 text: t("agent.rollback.unknown", {
-                  release: releaseLabel(release.id),
+                  settings: settingsLabel(settings.id),
                 }),
               }
             : done
               ? {
                   kind: "notice",
-                  text: rolledBack(releaseLabel(release.id)),
+                  text: rolledBack(settingsLabel(settings.id)),
                 }
               : after.agent.activation_revision === expected
                 ? {
@@ -158,7 +158,7 @@ export function useReleaseActivation({
                     // may have applied and then been replaced.
                     kind: "error",
                     text: t("agent.rollback.movedMeanwhile", {
-                      release: releaseLabel(release.id),
+                      settings: settingsLabel(settings.id),
                     }),
                   },
         );
@@ -173,9 +173,9 @@ export function useReleaseActivation({
       if (error.code === "REVISION_CONFLICT") {
         setConflict({
           seenRevision: expected,
-          seenActiveReleaseId: seenActive,
+          seenActiveSettingsId: seenActive,
         });
-        openRelease();
+        openHistory();
         return;
       }
       onOutcome({
@@ -187,13 +187,15 @@ export function useReleaseActivation({
 
   return {
     conflict,
-    releaseLabel,
-    activating: activate.isPending ? activate.variables?.release.id : undefined,
-    activate: (release: AgentRelease) =>
+    settingsLabel,
+    activating: activate.isPending
+      ? activate.variables?.settings.id
+      : undefined,
+    activate: (settings: SavedSettings) =>
       activate.mutate({
-        release,
+        settings,
         expected: agent.activation_revision,
-        seenActive: agent.active_release_id,
+        seenActive: agent.active_settings_id,
       }),
   };
 }
@@ -205,15 +207,15 @@ export function SettingsTab({
   placed,
   activation,
   onReload,
-  releaseSection,
+  historySection,
 }: {
   readonly detail: AgentDetail;
   readonly manages: boolean;
   readonly shown: boolean;
   readonly placed: Placed | null;
-  readonly activation: ReturnType<typeof useReleaseActivation>;
+  readonly activation: ReturnType<typeof useSettingsActivation>;
   readonly onReload: () => void;
-  readonly releaseSection: RefObject<HTMLDivElement | null>;
+  readonly historySection: RefObject<HTMLDivElement | null>;
 }) {
   const { t } = useI18n();
   const budget = useAgentBudget(detail.agent.id);
@@ -233,7 +235,7 @@ export function SettingsTab({
           items: [
             { id: "set-docker", label: t("agent.docker.title") },
             { id: "set-packages", label: t("agent.packages.title") },
-            { id: "set-release", label: t("agent.releases.title") },
+            { id: "set-release", label: t("agent.settingsHistory.title") },
             ...(budgetWithheld(budget)
               ? []
               : [{ id: BUDGET_ANCHOR, label: t("agentBudget.title") }]),
@@ -248,7 +250,7 @@ export function SettingsTab({
         <AgentBasics detail={detail} manages={manages} />
       </TabSection>
       <TabSection anchor="set-instr">
-        <AgentInstructions detail={detail} releaseSection={releaseSection} />
+        <AgentInstructions detail={detail} historySection={historySection} />
       </TabSection>
       <TabSection anchor="set-skills">
         <AgentSkills agentId={detail.agent.id} />
@@ -261,10 +263,10 @@ export function SettingsTab({
       </TabSection>
       <TabSection
         anchor="set-release"
-        ref={releaseSection}
-        label={t("agent.releases.title")}
+        ref={historySection}
+        label={t("agent.settingsHistory.title")}
       >
-        <ReleaseSection
+        <HistorySection
           detail={detail}
           shown={shown}
           placed={placed}
@@ -280,7 +282,7 @@ export function SettingsTab({
   );
 }
 
-function ReleaseSection({
+function HistorySection({
   detail,
   shown,
   placed,
@@ -290,24 +292,24 @@ function ReleaseSection({
   readonly detail: AgentDetail;
   readonly shown: boolean;
   readonly placed: Placed | null;
-  readonly activation: ReturnType<typeof useReleaseActivation>;
+  readonly activation: ReturnType<typeof useSettingsActivation>;
   readonly onReload: () => void;
 }) {
   const { t } = useI18n();
   const { agent } = detail;
-  const { conflict, releaseLabel } = activation;
-  const seenRelease = detail.releases.find(
-    (release) => release.id === conflict?.seenActiveReleaseId,
+  const { conflict, settingsLabel } = activation;
+  const seenSettings = detail.settings_history.find(
+    (settings) => settings.id === conflict?.seenActiveSettingsId,
   );
   const reloaded =
     conflict !== null && agent.activation_revision !== conflict.seenRevision;
   return (
-    <Releases
+    <SettingsHistory
       detail={detail}
       shown={shown}
       result={
         <>
-          <PlacedOutcome placed={placed} at="releases" />
+          <PlacedOutcome placed={placed} at="history" />
           <TakesFocus on={conflict}>
             {conflict ? (
               <Alert asChild variant="red" data-status="conflict" role="alert">
@@ -318,8 +320,8 @@ function ReleaseSection({
                   <AlertDescription>
                     {reloaded
                       ? t("agent.conflict.reloaded", {
-                          seen: releaseLabel(conflict.seenActiveReleaseId),
-                          now: releaseLabel(agent.active_release_id),
+                          seen: settingsLabel(conflict.seenActiveSettingsId),
+                          now: settingsLabel(agent.active_settings_id),
                         })
                       : t("agent.conflict.body")}
                   </AlertDescription>
@@ -327,18 +329,19 @@ function ReleaseSection({
                     <RevisionDiff
                       before={
                         detail.versions.find(
-                          (v) => v.id === seenRelease?.version_id,
+                          (v) => v.id === seenSettings?.version_id,
                         )?.card ?? null
                       }
                       after={
-                        detail.active_release
+                        detail.active_settings
                           ? (detail.versions.find(
-                              (v) => v.id === detail.active_release?.version_id,
+                              (v) =>
+                                v.id === detail.active_settings?.version_id,
                             )?.card ?? null)
                           : null
                       }
-                      beforeLabel={releaseLabel(conflict.seenActiveReleaseId)}
-                      afterLabel={releaseLabel(agent.active_release_id)}
+                      beforeLabel={settingsLabel(conflict.seenActiveSettingsId)}
+                      afterLabel={settingsLabel(agent.active_settings_id)}
                     />
                   ) : (
                     <AlertActions>

@@ -312,10 +312,10 @@ async function detailOf(
       row.awaitingBudget,
     ),
     versions: versions.map(versionOf),
-    releases,
-    active_release:
+    settings_history: releases,
+    active_settings:
       releases.find((release) => release.id === agent.activeReleaseId) ?? null,
-    unreadable_releases: read.flatMap((release) =>
+    unreadable_settings: read.flatMap((release) =>
       "unreadable" in release ? [release.unreadable] : [],
     ),
     behavior_revision: agent.behaviorRevision,

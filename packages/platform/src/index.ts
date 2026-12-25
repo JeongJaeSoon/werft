@@ -365,6 +365,7 @@ export * from "./github/service/github-connection-resolver.ts";
 export * from "./github/service/github-gate.ts";
 export * from "./action/github/github-mcp-server.ts";
 export * from "./sessions/mcp-settings.ts";
+export type { SessionStartRequest } from "./sessions/named-release.ts";
 export * from "./catalog/mcp-tool-decision.ts";
 export * from "./catalog/placement.ts";
 export * from "./sessions/repository-attachment-service.ts";

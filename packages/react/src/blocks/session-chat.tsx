@@ -429,8 +429,8 @@ export function chatItems(
           presented.some(
             (part) =>
               "key" in part &&
-              (part.key === "session.event.agentReleaseChanged" ||
-                part.key === "session.event.agentReleaseChangedModel" ||
+              (part.key === "session.event.agentSettingsChanged" ||
+                part.key === "session.event.agentSettingsChangedModel" ||
                 part.key === "session.event.drainHeld" ||
                 part.key === "session.event.commandsStopped" ||
                 part.key === "session.event.commandResult.command_failed" ||

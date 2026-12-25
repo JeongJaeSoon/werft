@@ -97,7 +97,7 @@ function harness(
       async get(workspaceId: string, agentId: string) {
         if (workspaceId !== WORKSPACE || agentId !== AGENT) return null;
         return {
-          active_release:
+          active_settings:
             "release" in options
               ? options.release
               : {
@@ -517,7 +517,7 @@ describe("an agent's own proposal by the channel's listening, through the real s
       statuses: schema.createPostgresMentionTurnStatuses(db),
       agents: {
         get: async () => ({
-          active_release: {
+          active_settings: {
             id: "release-1",
             connection_id: "anthropic",
             runtime_config_snapshot: { model: MODEL },

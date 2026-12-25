@@ -295,7 +295,7 @@ settle_receipt() {
 step sessions
 new_session() {
   local spec="$1"
-  post /v1/sessions "$(jq -nc --arg m "GATE-SPEC ${spec}" --arg r "$KIND_RELEASE_ID" '{agent_release_id: $r, repository_id: "sample-app", message: $m}')" |
+  post /v1/sessions "$(jq -nc --arg m "GATE-SPEC ${spec}" --arg r "$KIND_AGENT_ID" '{agent_id: $r, repository_id: "sample-app", message: $m}')" |
     jq -r .session_id
 }
 s1="$(new_session '{"id":"upgrade-wait","final":"approved turn done","steps":[{"tool":"Write","input":{"file_path":".kube/up.txt","content":"upgrade\n"}}]}')"
@@ -415,8 +415,7 @@ if [ -n "$FROM_RELEASE" ]; then
   }
   # A forward to a Pod replaced since it was opened answers nothing.
   open_api
-  agent="$(console GET /v1/agents | jq -r --arg r "$KIND_RELEASE_ID" '.. | objects | select(.active_release_id? == $r) | .id')"
-  [[ "$agent" =~ ^[0-9a-f-]{36}$ ]] || fail "the checks' agent was not found: '${agent}'"
+  agent="$KIND_AGENT_ID"
   console PUT "/v1/agents/${agent}/dm/settings" '{"dm_enabled":true}' >/dev/null
   # On is reached from shadow only.
   for mode in shadow on; do

@@ -191,7 +191,7 @@ integration("an agent's judgment model on PostgreSQL", () => {
       owner.ownerId,
       agentId,
     );
-    const release = agent?.active_release as AgentRelease;
+    const release = agent?.active_settings as AgentRelease;
     const call = judgmentCallOf(catalog, release);
     if (call.outcome !== "ready") return call;
     return createConversationCalls({
@@ -241,7 +241,7 @@ integration("an agent's judgment model on PostgreSQL", () => {
       connection_id: TEST_CONNECTION_ID,
     });
     const agentId = made.agent.id;
-    const first = made.agent.active_release_id as string;
+    const first = made.agent.active_settings_id as string;
     const conversationId = await conversationOf(agentId);
 
     const one = await judge(agentId, conversationId, catalogOf(ALL));
@@ -254,8 +254,8 @@ integration("an agent's judgment model on PostgreSQL", () => {
     const moved = await service().updateAgent(owner, agentId, {
       card: card(OTHER_SMALL),
     });
-    expect(moved.release.status).toBe("applied");
-    const second = moved.agent.active_release_id as string;
+    expect(moved.settings_save.status).toBe("applied");
+    const second = moved.agent.active_settings_id as string;
     expect(second).not.toBe(first);
     // A channel holds one M1 call in progress at a time, so each call takes a
     // conversation of its own.
@@ -281,7 +281,7 @@ integration("an agent's judgment model on PostgreSQL", () => {
     );
     if (three.outcome !== "issued") throw new Error(three.outcome);
     expect(await ledgerOf(three.callId)).toEqual({
-      releaseId: cleared.agent.active_release_id,
+      releaseId: cleared.agent.active_settings_id,
       model: CARD_MODEL,
     });
   });
@@ -322,7 +322,9 @@ integration("an agent's judgment model on PostgreSQL", () => {
       status: "failed",
       reason: "judgment_model_not_in_connection",
     });
-    expect(refused.agent.active_release_id).toBe(made.agent.active_release_id);
+    expect(refused.agent.active_settings_id).toBe(
+      made.agent.active_settings_id,
+    );
   });
 
   test("a member outside the managing team is refused, and the workspace's decision model is left as it was", async () => {

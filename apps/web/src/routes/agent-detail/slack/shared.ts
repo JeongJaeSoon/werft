@@ -58,12 +58,12 @@ export const SLACK_WARNING_KEY = {
     body: "slack.repositoryRequired.body",
   },
   release_unavailable: {
-    title: "slack.releaseUnavailable.title",
-    body: "slack.releaseUnavailable.body",
+    title: "slack.settingsUnavailable.title",
+    body: "slack.settingsUnavailable.body",
   },
   no_active_release: {
-    title: "slack.noActiveRelease.title",
-    body: "slack.noActiveRelease.body",
+    title: "slack.noActiveSettings.title",
+    body: "slack.noActiveSettings.body",
   },
 } as const satisfies Record<
   components["schemas"]["GetSlackAppResponse"]["warnings"][number]["code"],

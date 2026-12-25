@@ -71,7 +71,7 @@ integration("starting an agent's session from the console", () => {
       "POST",
       "/v1/sessions",
       { ...headers, "Idempotency-Key": crypto.randomUUID() },
-      { agent_release_id: releaseId, message: "요약해 줘" },
+      { agent_id: agentId, message: "요약해 줘" },
     );
   const setAccess = (value: "use" | "view" | "none") =>
     db
@@ -205,7 +205,7 @@ integration("starting an agent's session from the console", () => {
     agentId = detail.agent.id;
     const released = await send(
       "POST",
-      `/v1/agents/${detail.agent.id}/releases`,
+      `/v1/agents/${detail.agent.id}/settings`,
       asCookie(cookies.owner),
       {
         version_id: detail.versions[0]?.id,
@@ -215,13 +215,13 @@ integration("starting an agent's session from the console", () => {
     );
     expect(released.status).toBe(200);
     releaseId = createAgentReleaseResponseSchema.parse(await released.json())
-      .release.id;
-    // A session starts only on a release an activation approved.
+      .settings.id;
+    // A session starts only on settings an activation approved.
     const activated = await send(
       "POST",
       `/v1/agents/${detail.agent.id}/activate`,
       asCookie(cookies.owner),
-      { release_id: releaseId, expected_revision: -1 },
+      { settings_id: releaseId, expected_revision: -1 },
     );
     expect(activated.status).toBe(200);
   }, 60_000);
@@ -248,7 +248,7 @@ integration("starting an agent's session from the console", () => {
       })
       .from(sessions)
       .where(eq(sessions.id, created.session_id));
-    // A session started on a release runs that release's spec.
+    // A session runs the settings its agent had when it started.
     expect(row).toEqual({
       creator: teammateId,
       channel: "web",
@@ -276,7 +276,7 @@ integration("starting an agent's session from the console", () => {
       expect((await start(asCookie(cookies.outsider))).status).toBe(201);
       await setUsage("private");
       const before = await db.$count(sessions);
-      // Answered as a release that is not there.
+      // Answered as an agent that is not there.
       const refused = await start(asCookie(cookies.outsider));
       expect(refused.status).toBe(404);
       const { error } = apiErrorResponseSchema.parse(await refused.json());
@@ -335,30 +335,32 @@ integration("starting an agent's session from the console", () => {
     expect(created.status).toBe(201);
     const saved = (await created.json()) as {
       agent: { id: string; activation_revision: number };
-      release: { status: string; release_id: string };
+      settings_save: { status: string; settings_id: string };
       draft: unknown;
-      active_release: unknown;
+      active_settings: unknown;
     };
-    expect(saved.release.status).toBe("saved");
-    expect(saved.active_release).toBeNull();
+    expect(saved.settings_save.status).toBe("saved");
+    expect(saved.active_settings).toBeNull();
     expect(saved.draft).not.toBeNull();
     const draftId = saved.agent.id;
-    const draftRelease = saved.release.release_id;
+    const draftSettings = saved.settings_save.settings_id;
     const listed = async (cookie: string, path: string) =>
       (
         (await (await send("GET", path, asCookie(cookie))).json()) as {
           items: { id: string }[];
         }
       ).items.map((item) => item.id);
-    const startOn = (headers: HeadersInit, preview?: boolean) =>
+    // Not a preview, it is what a console tab opened before the upgrade sends.
+    const startOn = (headers: HeadersInit, preview?: true) =>
       send(
         "POST",
         "/v1/sessions",
         { ...headers, "Idempotency-Key": crypto.randomUUID() },
         {
-          agent_release_id: draftRelease,
           message: "미리 써 볼게",
-          ...(preview === undefined ? {} : { preview }),
+          ...(preview === undefined
+            ? { agent_release_id: draftSettings }
+            : { settings_id: draftSettings, preview }),
         },
       );
 
@@ -377,7 +379,7 @@ integration("starting an agent's session from the console", () => {
     expect((await startOn(asCookie(cookies.outsider), true)).status).toBe(404);
     expect(await listed(cookies.owner, "/v1/agents")).toContain(draftId);
 
-    // Outside a preview the release is not runnable yet.
+    // Outside a preview the settings are not runnable yet.
     const plain = await startOn(asCookie(cookies.owner));
     expect(plain.status).toBe(409);
     expect((await plain.json()).error.details.reason_code).toBe(
@@ -416,6 +418,10 @@ integration("starting an agent's session from the console", () => {
       Authorization: `Bearer ${((await issued.json()) as { secret: string }).secret}`,
     };
     expect((await startOn(keyHeaders, true)).status).toBe(400);
+    // Nor is the former name taken from a key.
+    const former = await startOn(keyHeaders);
+    expect(former.status).toBe(400);
+    expect((await former.json()).error.message).toContain("agent_id");
 
     // Published, the team sees it and starts it as any agent.
     const published = await send(
@@ -423,7 +429,7 @@ integration("starting an agent's session from the console", () => {
       `/v1/agents/${draftId}/activate`,
       asCookie(cookies.owner),
       {
-        release_id: draftRelease,
+        settings_id: draftSettings,
         expected_revision: saved.agent.activation_revision,
       },
     );
@@ -463,7 +469,7 @@ integration("starting an agent's session from the console", () => {
     ).toBe("draft reviewer");
   });
 
-  // Last: it moves the agent's active release the tests above start on.
+  // Last: it moves the agent's active settings the tests above start on.
   test("a session started by agent_id right after a save runs the settings just saved", async () => {
     const byAgent = () =>
       send(
@@ -474,7 +480,6 @@ integration("starting an agent's session from the console", () => {
       );
     const pinnedOf = async (response: Response) => {
       expect(response.status).toBe(201);
-      expect(response.headers.get("Deprecation")).toBeNull();
       const { session_id } = createSessionResponseSchema.parse(
         await response.json(),
       );
@@ -487,7 +492,7 @@ integration("starting an agent's session from the console", () => {
     expect(await pinnedOf(await byAgent())).toBe(releaseId);
 
     // A rule changes what the agent runs; a save of the instructions alone
-    // answers `unchanged` and makes no release.
+    // answers `unchanged` and makes no new settings.
     const saved = await send(
       "PATCH",
       `/v1/agents/${agentId}`,

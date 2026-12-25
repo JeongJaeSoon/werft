@@ -10,22 +10,22 @@ const LONG_ID = /^sha256:[0-9a-f]{13,}$/;
 const CLIPPED =
   "inline-block max-w-[19ch] overflow-clip whitespace-nowrap align-baseline";
 
-type Translated = (vars: { release: string }) => string;
+type Translated = (vars: { settings: string }) => string;
 
 /**
- * A translated line whose `{release}` is that release's id, twelve hex digits
+ * A translated line whose `{settings}` is their id, twelve hex digits
  * of it on screen, with a button after the line that copies all of it.
  * `copy={false}` where no button may sit.
  */
-export function releaseLine(
+export function settingsLine(
   translate: Translated,
   id: string,
   { copy = true }: { readonly copy?: boolean } = {},
 ): ReactNode {
-  return <ReleaseLine key={id} translate={translate} id={id} copy={copy} />;
+  return <SettingsLine key={id} translate={translate} id={id} copy={copy} />;
 }
 
-function ReleaseLine({
+function SettingsLine({
   translate,
   id,
   copy,
@@ -45,16 +45,16 @@ function ReleaseLine({
     whole.current.focus();
     window.getSelection()?.selectAllChildren(whole.current);
   }, [refusals]);
-  if (!LONG_ID.test(id)) return translate({ release: id });
+  if (!LONG_ID.test(id)) return translate({ settings: id });
   return (
     <>
-      {withNodes((vars) => translate({ release: vars.release ?? "" }), {
-        release: (
+      {withNodes((vars) => translate({ settings: vars.settings ?? "" }), {
+        settings: (
           <Code
             ref={whole}
             size="inherit"
             tabIndex={refused ? -1 : undefined}
-            data-release-id=""
+            data-settings-id=""
             className={cn(refused ? "wrap-anywhere" : CLIPPED)}
           >
             {id}
@@ -71,7 +71,7 @@ function ReleaseLine({
             // Its own colour: the line may be an error's.
             className="align-middle text-foreground"
             iconClassName="size-3.5"
-            label={t("release.copyId")}
+            label={t("agent.settingsId.copy")}
             copiedLabel={t("agent.card.copied")}
             description={id}
             onResult={(ok) => setRefusals((count) => (ok ? 0 : count + 1))}
