@@ -128,7 +128,8 @@ describe("settings files", () => {
       const representatives: [string, "ask" | "deny" | "judged" | "none"][] = [
         [`${ws}/.git/**)`, "ask"], // 1
         [`${ws}/.claude/**)`, "none"], // the engine's own check, see below
-        [`${ws}/.mcp.json)`, "ask"], // 2
+        [`${ws}/.mcp.json)`, "none"], // likewise
+        [`${ws}/.aws/**)`, "ask"], // 2
         [`${ws}/.kube/**)`, "ask"], // 3
         [editRule("**/.env.*", auto), "ask"], // 4, a path the classifier cannot get
         ["Edit(!**/.env.example)", auto ? "ask" : "none"], // 4, a sample let by
@@ -232,14 +233,14 @@ describe("settings files", () => {
     }
   });
 
-  // A write under .claude/ is left to the engine: it asks a person outside
-  // auto and hands the call to its classifier in auto. Every other kept path
-  // stays a rule of ours in both modes; the examples that need a card in auto
-  // (quickstart, e2e, kind, conformance) write under .kube/.
-  test("no file rule names .claude/ in any mode; every other kept edit path is still one", () => {
+  // A write under .claude/ or to .mcp.json is left to the engine: it asks a
+  // person outside auto and hands the call to its classifier in auto. Every
+  // other kept path stays a rule of ours in both modes; the examples that
+  // need a card in auto (quickstart, e2e, kind, conformance) write under
+  // .kube/.
+  test("no file rule names .claude/ or .mcp.json in any mode; every other kept edit path is still one", () => {
     expect(WORKSPACE_POLICY.sensitiveEditPaths).toEqual([
       ".git/**",
-      ".mcp.json",
       ".aws/**",
       ".ssh/**",
       ".docker/**",
@@ -266,7 +267,8 @@ describe("settings files", () => {
       // The shell's file commands that name .claude (group 16) are unchanged.
       expect(
         [...allow, ...ask, ...deny].filter(
-          (rule) => !rule.startsWith("Bash(") && rule.includes(".claude"),
+          (rule) =>
+            !rule.startsWith("Bash(") && /\.claude|\.mcp\.json/.test(rule),
         ),
       ).toEqual([]);
       for (const path of WORKSPACE_POLICY.sensitiveEditPaths) {

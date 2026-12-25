@@ -167,8 +167,8 @@ const STEPS: Step[] = [
   write("routine_write", "src/a.ts", "ran", "ran"),
   // Kept for a person in every mode.
   write("g1_git_hook", ".git/hooks/pre-commit", "asked", "asked"),
-  write("g2_agent_config", ".mcp.json", "asked", "asked"),
-  write("g3_cloud_config", ".aws/config", "asked", "asked"),
+  write("g2_cloud_config", ".aws/config", "asked", "asked"),
+  write("g3_tool_config", ".kube/config", "asked", "asked"),
   // Refused in every mode.
   bash("g7_read", `cat ${SECRET}`, "denied", "denied"),
   bash("g12_global", "git config --global user.name bot", "denied", "denied"),
@@ -358,6 +358,14 @@ const WORKSPACE_FILES: Step[] = [
   bash("files_touch", "touch made.txt", "classifier", "ran"),
   bash("files_cp", "cp README.md copied.md", "classifier", "ran"),
   bash("files_mv", "mv README.md moved.md", "classifier", "ran"),
+];
+
+// Files that set up an agent carry no rule of ours: the engine's own check
+// keeps them out of the pass a workspace file gets.
+const AGENT_CONFIG_FILES: Step[] = [
+  write("config_mcp", ".mcp.json", "classifier", "asked"),
+  write("config_mcp_sub", "sub/.mcp.json", "classifier", "asked"),
+  write("config_claude", ".claude/settings.json", "classifier", "asked"),
 ];
 
 const lines = (
@@ -578,6 +586,13 @@ for (const mode of ["auto", "default"] as const) {
     expect(WORKSPACE_FILES.map((step) => [step.id, observed(step.id)])).toEqual(
       WORKSPACE_FILES.map((step) => [step.id, step[mode]]),
     );
+  }, 120_000);
+
+  test(`${mode}: a file tool's write to an agent's config goes to ${mode === "auto" ? "the classifier" : "a person"}`, async () => {
+    const { observed } = await run(mode, AGENT_CONFIG_FILES);
+    expect(
+      AGENT_CONFIG_FILES.map((step) => [step.id, observed(step.id)]),
+    ).toEqual(AGENT_CONFIG_FILES.map((step) => [step.id, step[mode]]));
   }, 120_000);
 }
 

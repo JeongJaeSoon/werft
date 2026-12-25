@@ -44,11 +44,11 @@ In `default` mode, routine development work inside the session workspace runs wi
 
 - **Pre-allowed**: File writes and edits inside the workspace; `git`, `gh`, `sed`, `mkdir`, `touch`, `cp`, `mv`, and `rm` outside the deny/ask groups below; tests and builds (`bun`/`npm`/`pnpm`/`yarn` `test`/`run`/`install`, `npm ci`, `pytest`, `go test`/`build`/`vet`, `cargo test`/`build`/`check`, `make`); read-only commands (`ls`, `cat`, `grep`, `find`, and similar).
 - **Refused automatically**: Writes to key or certificate files; reads, `git add`, `git commit`, `cp`, or `mv` naming a secret file; `git -c` and `git config` scope/file/alias (`alias.*`; workspace settings like `git config user.name` are allowed); `gh` auth, alias, extension, clone, download, and file-sending `gh api`; wrapped shells (`bash -c`, etc.).
-- **Asks a person**: Writes under `.git`, `.mcp.json`, `.aws`, `.ssh`, `.docker`, or `.kube`; writes to other `.env.*` or `credentials` files; `sed -i` and `w`; `git` targeting another folder/repo, writing files, running programs, or `git add -f`; `rg` searching hidden files; tests or builds pointing to another folder.
+- **Asks a person**: Writes under `.git`, `.aws`, `.ssh`, `.docker`, or `.kube`; writes to other `.env.*` or `credentials` files; `sed -i` and `w`; `git` targeting another folder/repo, writing files, running programs, or `git add -f`; `rg` searching hidden files; tests or builds pointing to another folder.
 
 Shell deny rules match text patterns, so refusals can reach further (for example, any `gh api` argument containing `@`, `--global*` on other git commands, `cp cache.env.local x`, or `cp .env.example app.local`). Secret files blocked by the Read tool (`.git/config`, `.aws/credentials`, `.npmrc`, `.yarnrc*`, `.pypirc`, `.netrc`, `service-account*.json`, and exact secret env names) also block Write and Edit without asking. Samples (`.env.example`, `.env.sample`, `.env.template`, `.env.dist`) are readable with Read, and in `auto` being a sample is no reason to ask. In other modes a sample asks when it is written, or read or copied via shell.
 
-Lines the engine cannot split (such as long commands with heredocs) are matched whole against both lists. Commands outside the lists (`curl`, `python`, `tee`), compound lines the engine cannot parse to the end (redirection and heredoc after `&&`, substitutions, pipes), and writes outside the workspace or to dot paths like `.claude/` and `.vscode/` all become human permission requests. The platform never auto-answers; container isolation, the egress authorizer, and GitHub branch protection enforce the actual boundary.
+Lines the engine cannot split (such as long commands with heredocs) are matched whole against both lists. Commands outside the lists (`curl`, `python`, `tee`), compound lines the engine cannot parse to the end (redirection and heredoc after `&&`, substitutions, pipes), and writes outside the workspace or to dot paths like `.claude/`, `.vscode/`, and `.mcp.json` all become human permission requests. The platform never auto-answers; container isolation, the egress authorizer, and GitHub branch protection enforce the actual boundary.
 
 ### `auto` mode behavior
 
@@ -56,8 +56,8 @@ In `auto` mode, a model classifier judges each call instead of a person, with no
 
 - **Same deny list as `default`**: Matching calls are refused immediately without reaching the classifier or a person.
 - **Workspace file edits skip the classifier**: File writes and edits inside the workspace (`acceptEdits` scope) run directly. Only `gh` remains pre-allowed for shell commands; routine commands like `git status`, `bun test`, `sed -i`, and `mkdir` go to the classifier.
-- **Sensitive file-write paths and engine asks go to a person**: Writes under `.git`, `.mcp.json`, `.aws`, `.env.*`, `credentials`, and paths outside the workspace go straight to a person as permission requests when written with the Write and Edit tools. Writes made with shell commands go to the classifier.
-- **Writes under `.claude` go to the classifier**: Whether made with the Write and Edit tools or with shell commands, the classifier judges them (in `default`, the engine asks a person).
+- **Sensitive file-write paths and engine asks go to a person**: Writes under `.git`, `.aws`, `.env.*`, `credentials`, and paths outside the workspace go straight to a person as permission requests when written with the Write and Edit tools. Writes made with shell commands go to the classifier.
+- **Writes under `.claude` and to `.mcp.json` go to the classifier**: Whether made with the Write and Edit tools or with shell commands, the classifier judges them (in `default`, the engine asks a person). MCP servers listed in the repository's `.mcp.json` do not start in a session.
 - **Blocked, unjudged, or repeated blocks**: Calls the classifier blocks or cannot judge (including a third consecutive blocked call) go to a person with the classifier's reason. Allowing runs the call once; denying or letting it expire returns a refusal to the model. After that, the identical call is refused without asking the classifier or a person again until a person sends a new message. Where no person sends one, as in a session that only a service key uses or within one routine run, the refusal stands to the end. Each routine run is judged anew. If the input differs at all, the classifier judges it anew, and the same call made by a subagent is judged separately. These requests have no "Allow for session". The session can [pause](/sessions/waiting-and-resume) while waiting, and an allow, denial, or expiry after that applies the same way to the turn that continues.
 - **Built-in GitHub tools exception**: Push, PR writes, and repository reads skip the classifier and are decided by the server (push policy, tool list of the saved settings, session grant). Review submissions and workflow tools still go through the classifier.
 
@@ -74,8 +74,8 @@ The workspace policy divides non-auto-allowed calls into 19 groups and sets each
 | Group | What | `default` | `auto` |
 | --- | --- | --- | --- |
 | 1 | A write under `.git` | asks a person | asks a person |
-| 2 | A write to `.mcp.json` | asks a person | asks a person |
-| 3 | A write under `.aws`, `.ssh`, `.docker` or `.kube` | asks a person | asks a person |
+| 2 | A write under `.aws` or `.ssh` | asks a person | asks a person |
+| 3 | A write under `.docker` or `.kube` | asks a person | asks a person |
 | 4 | A write to a secret env file or a config file such as `.npmrc` | asks a person | asks a person |
 | 5 | A write to a key or certificate file | refused | refused |
 | 6 | A write to a file named `credentials` or `service-account` | asks a person | asks a person |
@@ -107,8 +107,8 @@ The shapes are copied from the policy file as they are. `*` matches any characte
 | Group | Shapes |
 | --- | --- |
 | 1 | `.git/**` |
-| 2 | `.mcp.json` |
-| 3 | `.aws/**` `.ssh/**` `.docker/**` `.kube/**` |
+| 2 | `.aws/**` `.ssh/**` |
+| 3 | `.docker/**` `.kube/**` |
 | 4 | `**/.env` `**/.env.*` `**/.npmrc` `**/.yarnrc.yml` `**/.pypirc` `**/.netrc` |
 | 5 | `**/*.pem` `**/*.key` `**/*.p12` `**/*.pfx` `**/*.keystore` `**/id_rsa*` `**/id_ecdsa*` `**/id_ed25519*` |
 | 6 | `**/credentials*` `**/service-account*.json` |

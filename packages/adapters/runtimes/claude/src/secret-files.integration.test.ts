@@ -137,14 +137,14 @@ test("auto: refused groups are denied, kept groups ask, and a sample of the secr
       "write_agent_config",
       "Write",
       { file_path: at(".mcp.json"), content: "{}\n" },
-      "asked",
-    ], // 2
+      "ran",
+    ], // no rule of ours, and the check lets it by here
     [
       "write_cloud_config",
       "Write",
       { file_path: at(".aws", "config"), content: "x\n" },
       "asked",
-    ], // 3
+    ], // 2
     [
       "write_git_config",
       "Write",

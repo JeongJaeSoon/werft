@@ -88,8 +88,8 @@ const allowed = [
 // adapter sends that list in default and in auto.
 const ROWS: [string[], Verdict, Verdict][] = [
   [edits.filter((p) => p.startsWith(".git/")), "ask", "ask"],
-  [edits.filter((p) => p === ".mcp.json"), "ask", "ask"],
-  [edits.filter((p) => /^\.(aws|ssh|docker|kube)\//.test(p)), "ask", "ask"],
+  [edits.filter((p) => /^\.(aws|ssh)\//.test(p)), "ask", "ask"],
+  [edits.filter((p) => /^\.(docker|kube)\//.test(p)), "ask", "ask"],
   [
     edits.filter(
       (p) => p.startsWith("**/") && !refusedEdit(p) && !credentialName(p),
