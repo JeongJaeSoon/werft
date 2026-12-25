@@ -95,6 +95,7 @@ const ROUTES: Record<string, "404" | "itself"> = {
   "POST /v1/agents/{id}/mcp/workspace-servers/{server_id}/oauth/complete":
     "404",
   "POST /v1/agents/{id}/mcp/workspace-servers/{server_id}/oauth/start": "404",
+  "POST /v1/agents/{id}/mcp/workspace-servers/{server_id}/tools/refresh": "404",
   "POST /v1/agents/{id}/memory/revisions/{document_id}/{revision}/erase": "404",
   "POST /v1/agents/{id}/reenable": "404",
   "POST /v1/agents/{id}/releases": "404",
