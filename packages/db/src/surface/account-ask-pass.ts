@@ -104,7 +104,8 @@ export function createPostgresAccountAskPassStore(
             AND (t.ended_at < clock_timestamp() - interval '1 minute'
               OR EXISTS (
                 SELECT 1 FROM slack_outbox o
-                WHERE o.session_link_id = l.id AND o.kind = 'reply'
+                WHERE o.session_id = a.session_id
+                  AND o.session_link_id = l.id AND o.kind = 'reply'
                   AND o.sources_turn = a.turn_sequence))
           ORDER BY a.opened_at, a.id
           LIMIT ${limit}`),

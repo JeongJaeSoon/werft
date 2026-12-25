@@ -427,7 +427,7 @@ When something you ask for in a channel thread needs an account of yours, the ag
 
 In a channel that has guests, or where that could not be checked, and in a workspace with [Personal account MCP review](#personal-mcp-review) on, **Allow** is not offered and every answer is shown to you first. The same holds when this changes after you chose Allow. In a channel shared with another organization nothing is asked or posted. Nothing is asked either for work requested by a guest, someone from another organization, an API key, a routine or a bot.
 
-With **Allow**, the engine's auto mode judges for each answer whether it looks sensitive. It is one screen, not a guarantee, so a sensitive answer can still be posted. It does not consider whether others in the channel could already see that data either. For an account with data that must not be seen by others, choose **Review before posting**.
+With **Allow**, the engine's auto mode judges for each answer whether it looks sensitive. It is a filter, not a guarantee, so a sensitive answer can still be posted. It does not consider whether others in the channel could already see that data either. For an account with data that must not be seen by others, choose **Review before posting**.
 
 ### When an MCP server refuses a call [#mcp-refusal-notice]
 
@@ -459,7 +459,9 @@ It is a console screen only and cannot be changed with API keys or scripts. Ever
 
 Every task session also carries the built-in `werft` server (`werft://docs/…`). Outside `plan` mode, Claude sessions read these docs with `ListMcpResourcesTool` and `ReadMcpResourceTool` without asking. Resources from other MCP servers are not passed to sessions.
 
-Every tool of this server only reads, except `wait_for` and `propose_task`. `wait_for` writes or removes one record inside Werft, a wait for a pull request's CI, review or merge ([Wait for a pull request and carry on](/sessions/waiting-and-resume#waits)). It writes nothing to GitHub. `propose_task` appears only in a session that a look-around routine's run opened (`readOnlyHint: false`) and, for that run's agent and workspace, writes one task proposal row for one target each time it is called. On every call the server checks again that the turn is the run's, so it refuses a turn a person sent in the same session, and another session that calls it by name.
+Every tool of this server only reads, except `wait_for`, `propose_task`, `needs_own_account` and `post_to_thread`. `wait_for` writes or removes one record inside Werft, a wait for a pull request's CI, review or merge ([Wait for a pull request and carry on](/sessions/waiting-and-resume#waits)). It writes nothing to GitHub. `propose_task` appears only in a session that a look-around routine's run opened (`readOnlyHint: false`) and, for that run's agent and workspace, writes one task proposal row for one target each time it is called. On every call the server checks again that the turn is the run's, so it refuses a turn a person sent in the same session, and another session that calls it by name.
+
+The other two serve [using your account in a channel thread](#slack-account-card). `needs_own_account` appears only in a session that answers in a channel thread. It names the servers that need the account of the person asking, and notes that the work needs one of them; Werft then asks that person with the card once the turn ends. `post_to_thread` appears only in a session that works with your account, and posts only to the thread the work was asked for in. Before a post goes, the engine's auto mode or the account's owner decides.
 
 ## Blocking a tool in a hurry
 

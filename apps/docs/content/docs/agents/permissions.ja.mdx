@@ -459,7 +459,9 @@ Slack DM と Web セッションがエージェントのアカウントを使う
 
 すべての作業セッションには導入版のドキュメントを提供する組み込み `werft` サーバー (`werft://docs/…`) が付く。Claude セッションは `plan` モード以外では `ListMcpResourcesTool`・`ReadMcpResourceTool` で人の承認なしに読める。他の MCP サーバーの resource はセッションに渡されない。
 
-このサーバーのツールは `wait_for` と `propose_task` を除き、読むだけである。`wait_for` は、pull request の CI、レビュー、マージを待つ記録を Werft の中に一つ書くか、取り下げる ([pull request を待って続ける](/sessions/waiting-and-resume#waits))。GitHub には何も書かない。`propose_task` は見回りルーティンの回が開いたセッションにだけ表示され (`readOnlyHint: false`)、その回のエージェントとワークスペースに、1 回の呼び出しで対象 1 つにつき作業提案の行を 1 つ書く。呼び出しのたびにサーバーが回のターンかどうかを判定し直すため、同じセッションで人が送ったターンや、名前を知って直接呼んだ他のセッションは拒否される。
+このサーバーのツールは `wait_for`、`propose_task`、`needs_own_account`、`post_to_thread` を除き、読むだけである。`wait_for` は、pull request の CI、レビュー、マージを待つ記録を Werft の中に一つ書くか、取り下げる ([pull request を待って続ける](/sessions/waiting-and-resume#waits))。GitHub には何も書かない。`propose_task` は見回りルーティンの回が開いたセッションにだけ表示され (`readOnlyHint: false`)、その回のエージェントとワークスペースに、1 回の呼び出しで対象 1 つにつき作業提案の行を 1 つ書く。呼び出しのたびにサーバーが回のターンかどうかを判定し直すため、同じセッションで人が送ったターンや、名前を知って直接呼んだ他のセッションは拒否される。
+
+残りの 2 つは [チャンネルのスレッドで自分のアカウントを使う](#slack-account-card) ために使う。`needs_own_account` はチャンネルのスレッドで回答するセッションにだけ表示される。頼んだ人のアカウントが必要なサーバーを知らせ、そのうちの 1 つが必要だと記録すると、ターンが終わったあと Werft がその人にカードで尋ねる。`post_to_thread` は自分のアカウントで作業するセッションにだけ表示され、その作業を頼んだスレッドにだけ投稿する。投稿する前に、エンジンの auto mode かアカウントの持ち主が判断する。
 
 ## ツールを急いで止める
 
