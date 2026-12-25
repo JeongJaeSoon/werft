@@ -1,6 +1,7 @@
 import {
   BUDGET_ACCOUNT_REFUSED_EVENT_CODE,
   backgroundTasksStoppedKey,
+  EGRESS_TURN_STOPPED_REASON,
   eventToolCall,
   eventToolResult,
   githubActionFailureOf,
@@ -91,6 +92,18 @@ const TOLD_ELSEWHERE: ReadonlySet<string | null> = new Set([
   TURN_SLOT_YIELDED_REASON,
   TURN_RAN_LONG_REASON,
   TURN_WORKER_DRAINED_REASON,
+]);
+
+/**
+ * What an interrupted turn ends for when a person stopped it: the engine's own
+ * words for being cut, or its calls refused for the stop. The platform's own
+ * interrupts leave their reason instead, so any other is no person's.
+ */
+const PERSON_STOPPED: ReadonlySet<string | null> = new Set([
+  "error_during_execution",
+  "aborted_streaming",
+  "aborted_tools",
+  EGRESS_TURN_STOPPED_REASON,
 ]);
 
 /** The words of a turn that ended without a result and did not fail. */
@@ -193,6 +206,11 @@ export type ChatItem =
        * turn does. Its result is not a failure.
        */
       readonly notRun?: true;
+      /**
+       * A person stopped the turn while the call ran, which cut it: not a
+       * failure, and no word on how far it got.
+       */
+      readonly stopped?: true;
     }
   | {
       /**
@@ -282,6 +300,15 @@ export function chatItems(
     };
   });
   const heldReplies = new Set<string>();
+  const personStopped = new Set(
+    (turns ?? []).flatMap((turn) =>
+      turn.status === "interrupted" && PERSON_STOPPED.has(turn.terminal_reason)
+        ? [turn.turn_id]
+        : [],
+    ),
+  );
+  // The turns whose stop had reached the worker by the frame being read.
+  const stopping = new Set<string | null>();
   const tools = new Map<string, number>();
   const seen = new Set<string>();
   const stepsBack = new Set<string>();
@@ -320,18 +347,30 @@ export function chatItems(
       if (result === null || index === undefined) continue;
       const call = items[index];
       if (call?.kind !== "tool") continue;
+      // The engine writes a refusal, and a call it cut, as an error result; a
+      // call that never ran did not fail, nor did one a person's stop cut.
+      const error = result.is_error === true && result.not_run !== true;
+      const stopped =
+        error &&
+        frame.turnId !== null &&
+        stopping.has(frame.turnId) &&
+        personStopped.has(frame.turnId);
       items[index] = {
         ...call,
         result: {
           text: withheld ? "" : result.text,
-          // The engine writes a refusal as an error result; a call that
-          // never ran did not fail.
-          error: result.is_error === true && result.not_run !== true,
+          error: error && !stopped,
         },
         ...(result.not_run === true ? { notRun: true as const } : {}),
+        ...(stopped ? { stopped: true as const } : {}),
       };
       continue;
     }
+    if (
+      payload.event === "status" &&
+      (payload.data as { phase?: unknown }).phase === "interrupting"
+    )
+      stopping.add(frame.turnId);
     if (payload.event === "error" && withheld) {
       items.push({
         kind: "reply",
@@ -1220,6 +1259,8 @@ export function SessionChat({
                     <span className="flex-none text-caption text-[var(--werft-tone-progress-fg)]">
                       {t("session.chat.running")}
                     </span>
+                  ) : item.calls.some((call) => call.stopped) ? (
+                    <Badge variant="gray">{t("sessions.status.stopped")}</Badge>
                   ) : null
                 }
               >
@@ -1236,6 +1277,10 @@ export function SessionChat({
                         </span>
                       ) : call.notRun ? (
                         <Badge variant="gray">{t("session.chat.notRun")}</Badge>
+                      ) : call.stopped ? (
+                        <Badge variant="gray">
+                          {t("sessions.status.stopped")}
+                        </Badge>
                       ) : call.result === null && working ? (
                         <span className="flex-none text-caption text-[var(--werft-tone-progress-fg)]">
                           {t("session.chat.running")}
