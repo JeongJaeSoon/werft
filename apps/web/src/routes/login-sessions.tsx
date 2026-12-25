@@ -23,7 +23,7 @@ import {
 import { useState } from "react";
 import { useLeaveSignedOut } from "../auth/signed-out.ts";
 import { LoadFailure } from "../components/load-failure.tsx";
-import { PHONE_LINE, PHONE_ROW } from "../components/stacked-cells.ts";
+import { SummaryDot } from "../components/member-table.tsx";
 import { StatusScreen } from "../components/status-screen.tsx";
 import { ToastProvider, useNotify } from "../components/toast.tsx";
 import { errorKey, type MessageKey, useI18n } from "../i18n/i18n.tsx";
@@ -259,13 +259,26 @@ function LoginSessionsSection() {
               <TableBody>
                 {sessions.map((session) => {
                   const name = browserName(session);
+                  // A provider's name may carry direction marks.
+                  const method = <bdi>{methodName(session)}</bdi>;
+                  const expires = (
+                    <TableTime
+                      value={session.expires_at}
+                      locale={locale}
+                      dateAlone
+                    />
+                  );
                   return (
-                    <TableRow
-                      key={session.id}
-                      className={PHONE_ROW}
-                      data-current={session.current}
-                    >
-                      <TableCell className={PHONE_LINE}>
+                    <TableRow key={session.id} data-current={session.current}>
+                      <TableCell
+                        summary={
+                          <>
+                            {t("loginSessions.methodLabel")} {method}
+                            <SummaryDot />
+                            {t("loginSessions.expires")} {expires}
+                          </>
+                        }
+                      >
                         <span className="inline-flex flex-wrap items-center gap-2">
                           <Text as="span" weight="medium">
                             {name}
@@ -277,33 +290,18 @@ function LoginSessionsSection() {
                           ) : null}
                         </span>
                       </TableCell>
-                      {/* A provider's name can be one 64-letter word, or carry
-                          direction marks: it wraps anywhere and is isolated. */}
-                      <TableCell
-                        keepOnPhone
-                        className={`${PHONE_LINE} whitespace-normal wrap-anywhere`}
-                        data-label={t("loginSessions.methodLabel")}
-                      >
-                        <bdi>{methodName(session)}</bdi>
+                      {/* It can also be one 64-letter word. */}
+                      <TableCell className="whitespace-normal wrap-anywhere">
+                        {method}
                       </TableCell>
-                      <TableCell
-                        keepOnPhone
-                        variant="nowrap"
-                        className={PHONE_LINE}
-                        data-label={t("loginSessions.signedIn")}
-                      >
+                      <TableCell variant="nowrap">
                         <TableTime
                           value={session.created_at}
                           locale={locale}
                           dateAlone
                         />
                       </TableCell>
-                      <TableCell
-                        keepOnPhone
-                        variant="nowrap"
-                        className={PHONE_LINE}
-                        data-label={t("loginSessions.lastSeen")}
-                      >
+                      <TableCell variant="nowrap">
                         {session.last_seen_at === null ? (
                           t("loginSessions.notRecorded")
                         ) : (
@@ -313,23 +311,8 @@ function LoginSessionsSection() {
                           />
                         )}
                       </TableCell>
-                      <TableCell
-                        keepOnPhone
-                        variant="nowrap"
-                        className={PHONE_LINE}
-                        data-label={t("loginSessions.expires")}
-                      >
-                        <TableTime
-                          value={session.expires_at}
-                          locale={locale}
-                          dateAlone
-                        />
-                      </TableCell>
-                      <TableCell
-                        keepOnPhone
-                        variant="actions"
-                        className={`${PHONE_LINE} max-md:text-left`}
-                      >
+                      <TableCell variant="nowrap">{expires}</TableCell>
+                      <TableCell keepOnPhone variant="actions">
                         <RowAction
                           disabled={busy}
                           aria-label={t("loginSessions.revokeFor", {

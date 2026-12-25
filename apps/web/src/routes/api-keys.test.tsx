@@ -142,9 +142,15 @@ const section = (name: "개인 API 키" | "에이전트 키") =>
   within(screen.getByRole("region", { name }));
 const rows = (keys: Pick<typeof screen, "getAllByRole"> = screen) =>
   keys.getAllByRole("row").filter((row) => row.dataset.revoked);
-/** A key row's cells, in the header's order. */
+/** The line under the name that stands for the other cells on a phone. */
+const SUMMARY = "[data-slot=table-summary]";
+/** A key row's cells, in the header's order, without the phone's line. */
 const cells = (row: HTMLElement | undefined) =>
-  [...(row?.querySelectorAll("td") ?? [])].map((cell) => cell.textContent);
+  [...(row?.querySelectorAll("td") ?? [])].map((cell) =>
+    [...cell.children].some((child) => child.matches(SUMMARY))
+      ? cell.firstElementChild?.textContent
+      : cell.textContent,
+  );
 
 const agentOptions = () =>
   screen.queryAllByRole("option").map((option) => option.textContent);
@@ -222,6 +228,9 @@ describe("API key", () => {
       ]);
       expect(cells(laptop)[5]).toContain(OTHER_KEY_ID);
       expect(cells(unnamed)[3]).toBe("사용 기록 없음");
+      expect(unnamed?.querySelector(SUMMARY)?.textContent).toBe(
+        "만료 없음·세션 보기",
+      );
       const docs = personal.getByRole("link", { name: /^API 문서/ });
       expect(docs.textContent).toContain(apiKeysKo["apiKeys.docsNewTab"]);
       expect(docs.getAttribute("href")).toBe("/docs");
@@ -494,7 +503,7 @@ describe("API key", () => {
         ),
       ),
     });
-    await screen.findByText("만료 없음");
+    await screen.findAllByText("만료 없음");
     const states = rows().map((row) => {
       const marked = row.querySelector("[data-expiry]") as HTMLElement | null;
       return marked
@@ -670,7 +679,9 @@ describe("API key", () => {
       ...memberOk,
       ...keysServer([key({ scopes: ["sessions:read", "sessions:write"] })]),
     });
-    expect(await screen.findByText("세션 보기, 세션 만들기")).toBeDefined();
+    await waitFor(() =>
+      expect(cells(rows()[0])[1]).toBe("세션 보기, 세션 만들기"),
+    );
     const user = await setupUser();
     await user.click(screen.getByRole("button", { name: "새 에이전트 키" }));
     const read = await screen.findByRole("checkbox", {
@@ -941,7 +952,7 @@ describe("API key", () => {
         screen.getAllByRole("status").map((status) => status.textContent),
       ).toContain("키를 폐기했습니다."),
     );
-    await waitFor(() => expect(screen.getByText(/^폐기됨/)).toBeDefined());
+    await waitFor(() => expect(cells(rows()[0])[4]).toStartWith("폐기됨"));
     expect(screen.queryByRole("button", { name: /폐기$/ })).toBeNull();
   });
 
@@ -960,7 +971,7 @@ describe("API key", () => {
     expect(
       await screen.findByText("어드민이 폐기함 · 노트북을 잃어버림"),
     ).toBeDefined();
-    expect(screen.getByText(/^폐기됨/)).toBeDefined();
+    expect(cells(rows()[0])[4]).toStartWith("폐기됨");
   });
 
   test("가진 것보다 넓은 범위(403)는 우리 문구만 보이고 서버의 영어 문구는 없다", async () => {

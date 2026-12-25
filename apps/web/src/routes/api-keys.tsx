@@ -75,9 +75,9 @@ import { API_KEY_NAME_MAX } from "../auth/limits.ts";
 import { ReasonButton } from "../auth/reason-button.tsx";
 import { FormError } from "../components/auth-page.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
+import { SummaryDot } from "../components/member-table.tsx";
 import { type Outcome, OutcomeLine } from "../components/outcome.tsx";
 import { SEARCH_MAX, SEARCH_SETTLE_MS } from "../components/search-term.ts";
-import { PHONE_LINE, PHONE_ROW } from "../components/stacked-cells.ts";
 import { StatusScreen } from "../components/status-screen.tsx";
 import { withNodes } from "../components/with-nodes.tsx";
 import {
@@ -483,7 +483,7 @@ function Expiry({ of: key }: { readonly of: ApiKeyView }) {
     <span
       data-tone={tone}
       data-expiry={state}
-      className="inline-flex max-w-full items-center gap-1 font-medium text-[var(--werft-tone-fg)]"
+      className="inline-flex max-w-full items-center gap-1 align-bottom font-medium text-[var(--werft-tone-fg)]"
     >
       <Icon aria-hidden="true" className={ICON} />
       <span className="min-w-0 truncate max-md:whitespace-normal">
@@ -592,13 +592,22 @@ function KeyList({
               const agent = agentName(key.agent_id);
               const name = key.name ?? t("apiKeys.unnamed");
               const title = agent === null ? name : `${agent} · ${name}`;
+              const scopes = key.scopes
+                .map((scope) => t(SCOPE_NAME[scope]))
+                .join(", ");
               return (
-                <TableRow
-                  key={key.id}
-                  className={PHONE_ROW}
-                  data-revoked={key.revoked_at !== null}
-                >
-                  <TableCell className={`${PHONE_LINE} ${TWO_LINES}`}>
+                <TableRow key={key.id} data-revoked={key.revoked_at !== null}>
+                  <TableCell
+                    className={TWO_LINES}
+                    summary={
+                      // A phone shows the scopes nowhere else, so none is cut.
+                      <span className="whitespace-normal">
+                        <Expiry of={key} />
+                        <SummaryDot />
+                        {scopes}
+                      </span>
+                    }
+                  >
                     <RowLines>
                       <span className="flex min-w-0 flex-wrap items-center gap-x-2">
                         <Text
@@ -628,19 +637,8 @@ function KeyList({
                       ) : null}
                     </RowLines>
                   </TableCell>
-                  <TableCell
-                    keepOnPhone
-                    className={PHONE_LINE}
-                    data-label={t("apiKeys.scopes")}
-                  >
-                    {key.scopes.map((scope) => t(SCOPE_NAME[scope])).join(", ")}
-                  </TableCell>
-                  <TableCell
-                    keepOnPhone
-                    variant="nowrap"
-                    className={`${PHONE_LINE} ${TWO_LINES}`}
-                    data-label={t("apiKeys.column.created")}
-                  >
+                  <TableCell>{scopes}</TableCell>
+                  <TableCell variant="nowrap" className={TWO_LINES}>
                     <TableTime
                       value={key.created_at}
                       locale={locale}
@@ -658,12 +656,7 @@ function KeyList({
                       </Text>
                     ) : null}
                   </TableCell>
-                  <TableCell
-                    keepOnPhone
-                    variant="nowrap"
-                    className={PHONE_LINE}
-                    data-label={t("apiKeys.column.lastUsed")}
-                  >
+                  <TableCell variant="nowrap">
                     {key.last_used_at === null ? (
                       t("apiKeys.neverUsed")
                     ) : (
@@ -674,19 +667,10 @@ function KeyList({
                       />
                     )}
                   </TableCell>
-                  <TableCell
-                    keepOnPhone
-                    variant="nowrap"
-                    className={PHONE_LINE}
-                    data-label={t("apiKeys.column.expires")}
-                  >
+                  <TableCell variant="nowrap">
                     <Expiry of={key} />
                   </TableCell>
-                  <TableCell
-                    keepOnPhone
-                    className={PHONE_LINE}
-                    data-label={t("apiKeys.column.id")}
-                  >
+                  <TableCell>
                     <KeyId
                       id={key.id}
                       onCopied={(ok) =>
@@ -702,11 +686,7 @@ function KeyList({
                       <FormError>{t("apiKeys.copyIdFailed")}</FormError>
                     ) : null}
                   </TableCell>
-                  <TableCell
-                    keepOnPhone
-                    variant="actions"
-                    className={`${PHONE_LINE} max-md:text-left`}
-                  >
+                  <TableCell keepOnPhone variant="actions">
                     {key.revoked_at ? null : (
                       <RowAction
                         variant="danger"

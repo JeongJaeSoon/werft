@@ -109,10 +109,17 @@ const rows = async () =>
   (within(await list()).getAllByRole("row") as HTMLElement[]).slice(1);
 const cells = (row: HTMLElement | undefined) =>
   within(row as HTMLElement).getAllByRole("cell") as HTMLElement[];
-/** Each cell's words; a time's without its Tooltip's. */
+/** The line under the browser that stands for the other cells on a phone. */
+const phoneLine = (row: HTMLElement | undefined) =>
+  row?.querySelector("[data-slot=table-summary]") ?? null;
+/** Each cell's words: a time's without its Tooltip's, the first without the phone's line. */
 const texts = (row: HTMLElement | undefined) =>
   cells(row).map(
-    (cell) => (cell.querySelector("time") ?? cell).textContent ?? "",
+    (cell, index) =>
+      (index === 0
+        ? cell.firstElementChild
+        : (cell.querySelector("time") ?? cell)
+      )?.textContent ?? "",
   );
 const day = (iso: string) =>
   formatTableDateTime(iso, "ko", { dateAlone: true });
@@ -203,6 +210,9 @@ describe("로그인 세션", () => {
       day(EXPIRES),
       "로그아웃",
     ]);
+    expect(phoneLine(second)?.textContent).toStartWith(
+      `로그인 방법 Okta·만료 ${day(EXPIRES)}`,
+    );
     expect(
       screen.getByText("마지막 사용 시각은 한 시간에 한 번까지만 바뀝니다."),
     ).toBeDefined();
