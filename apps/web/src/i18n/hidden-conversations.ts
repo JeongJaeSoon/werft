@@ -219,6 +219,42 @@ export const hiddenConversationsKo = {
   "hiddenConversations.refusedKept": "대화는 숨긴 채로 있습니다.",
   "hiddenConversations.unproven":
     "로그인 서비스가 방금 다시 로그인했는지 확인해 주지 않아 본인인지 알 수 없습니다.",
+
+  "hiddenConversations.menu": "세션 메뉴",
+  "hiddenConversations.ask": "숨기기 부탁",
+  "hiddenConversations.ask.title": "이 대화를 숨겨 달라고 부탁할까요?",
+  "hiddenConversations.ask.seen":
+    "어드민에게는 내 이름, 부탁한 시각, 이유만 보입니다. 대화의 내용은 보이지 않습니다.",
+  "hiddenConversations.ask.then":
+    "어드민이 숨기면 나도 콘솔에서 볼 수 없고, 에이전트도 더는 읽지 않습니다. 여기서 나온 세션도 함께 숨겨지고 진행 중인 일은 멈춥니다.",
+  "hiddenConversations.ask.slack":
+    "Slack에 쓴 글은 남습니다. 필요하면 Slack에서 직접 삭제하세요.",
+  "hiddenConversations.ask.reason": "이유(선택)",
+  "hiddenConversations.ask.noReason": "고르지 않음",
+  "hiddenConversations.ask.ok": "부탁하기",
+  "hiddenConversations.ask.sent": "숨기기를 부탁했습니다 · {at}",
+  "hiddenConversations.ask.wait":
+    "어드민이 숨기기 전까지는 그대로 보입니다. 숨기면 Slack DM으로 알려 드립니다.",
+  "hiddenConversations.ask.undo": "부탁 취소",
+  "hiddenConversations.ask.toast": "어드민에게 부탁했습니다.",
+  "hiddenConversations.ask.undone": "부탁을 취소했습니다.",
+  "hiddenConversations.ask.moved": "그 사이 이 대화의 상태가 바뀌었습니다.",
+  "hiddenConversations.gone.title": "어드민이 숨긴 대화입니다",
+  "hiddenConversations.gone.body":
+    "되살리기 전까지 볼 수 없습니다. 데이터는 서버에 남아 있고, 프라이머리 오너만 사유를 적고 감사 보기에서 읽을 수 있습니다.",
+  "hiddenConversations.gone.askAdmin":
+    "다시 보아야 하면 어드민에게 이 세션 ID를 알려 주세요.",
+  "hiddenConversations.gone.askOwner":
+    "다시 보아야 하면 프라이머리 오너에게 이 세션 ID를 알려 주세요.",
+  "hiddenConversations.gone.mineTitle": "부탁하신 대화를 숨겼습니다",
+  "hiddenConversations.gone.mineBody":
+    "{asked}에 부탁하셨고, {hidden}에 어드민이 숨겼습니다. 이제 콘솔에서 볼 수 없고 에이전트도 읽지 않습니다. 데이터는 서버에 남아 있고, 프라이머리 오너만 사유를 적고 감사 보기에서 읽을 수 있습니다.",
+  "hiddenConversations.gone.mineSlack":
+    "Slack에 쓴 글은 남아 있으니 필요하면 Slack에서 직접 삭제하세요.",
+  "hiddenConversations.gone.topic":
+    "어드민이 이 주제의 대화를 숨겼습니다. 에이전트도 더는 읽지 않습니다. 새로 쓰는 글은 새 주제로 시작합니다.",
+  "hiddenConversations.gone.mineTopic":
+    "부탁하신 대로 어드민이 이 주제의 대화를 숨겼습니다({at}). 에이전트도 더는 읽지 않습니다. Slack에 쓴 글은 남아 있으니 필요하면 직접 삭제하세요. 새로 쓰는 글은 새 주제로 시작합니다.",
 } as const;
 
 export const hiddenConversationsEn: Record<
@@ -449,6 +485,43 @@ export const hiddenConversationsEn: Record<
   "hiddenConversations.refusedKept": "The conversation stays hidden.",
   "hiddenConversations.unproven":
     "Your sign-in service does not confirm that you just signed in again, so it cannot be known that it is you.",
+
+  "hiddenConversations.menu": "Session menu",
+  "hiddenConversations.ask": "Ask to hide",
+  "hiddenConversations.ask.title": "Ask to have this conversation hidden?",
+  "hiddenConversations.ask.seen":
+    "Admins see your name, when you asked and the reason. They do not see what the conversation says.",
+  "hiddenConversations.ask.then":
+    "Once an admin hides it, you can no longer see it in the console and the agent stops reading it. Sessions that came from it are hidden too, and running work stops.",
+  "hiddenConversations.ask.slack":
+    "What you wrote in Slack stays. Delete it in Slack yourself if you need to.",
+  "hiddenConversations.ask.reason": "Reason (optional)",
+  "hiddenConversations.ask.noReason": "Not given",
+  "hiddenConversations.ask.ok": "Send request",
+  "hiddenConversations.ask.sent": "Asked to hide · {at}",
+  "hiddenConversations.ask.wait":
+    "It stays visible until an admin hides it. You get a Slack DM when that happens.",
+  "hiddenConversations.ask.undo": "Cancel request",
+  "hiddenConversations.ask.toast": "Your request was sent to the admins.",
+  "hiddenConversations.ask.undone": "Request cancelled.",
+  "hiddenConversations.ask.moved": "This conversation changed in the meantime.",
+  "hiddenConversations.gone.title": "An admin hid this conversation",
+  "hiddenConversations.gone.body":
+    "It cannot be seen until it is restored. Its data stays on the server, and only the primary owner can read it, in the audit view and with a reason.",
+  "hiddenConversations.gone.askAdmin":
+    "If you need it back, give an admin this session ID.",
+  "hiddenConversations.gone.askOwner":
+    "If you need it back, give the primary owner this session ID.",
+  "hiddenConversations.gone.mineTitle":
+    "The conversation you asked us to hide is hidden",
+  "hiddenConversations.gone.mineBody":
+    "You asked at {asked} and an admin hid it at {hidden}. It can no longer be seen in the console, and the agent does not read it. Its data stays on the server, and only the primary owner can read it, in the audit view and with a reason.",
+  "hiddenConversations.gone.mineSlack":
+    "What you wrote in Slack is still there; delete it in Slack if you need to.",
+  "hiddenConversations.gone.topic":
+    "An admin hid this topic. The agent no longer reads it either. What you write now starts a new topic.",
+  "hiddenConversations.gone.mineTopic":
+    "As you asked, an admin hid this topic ({at}). The agent no longer reads it either. What you wrote in Slack is still there, so delete it yourself if you need to. What you write now starts a new topic.",
 };
 
 export const hiddenConversationsJa: Record<
@@ -676,4 +749,40 @@ export const hiddenConversationsJa: Record<
   "hiddenConversations.refusedKept": "会話は非表示のままです。",
   "hiddenConversations.unproven":
     "ログインサービスが、いま再ログインしたことを確認できないため、本人かどうか分かりません。",
+
+  "hiddenConversations.menu": "セッションのメニュー",
+  "hiddenConversations.ask": "非表示を依頼",
+  "hiddenConversations.ask.title": "この会話を非表示にするよう依頼しますか？",
+  "hiddenConversations.ask.seen":
+    "管理者に表示されるのは、自分の名前、依頼した時刻、理由だけです。会話の内容は表示されません。",
+  "hiddenConversations.ask.then":
+    "管理者が非表示にすると、自分もコンソールで閲覧できなくなり、エージェントも読まなくなります。ここから生まれたセッションも非表示になり、実行中の作業は停止します。",
+  "hiddenConversations.ask.slack":
+    "Slack に書いたメッセージは残ります。必要なら Slack で自分で削除してください。",
+  "hiddenConversations.ask.reason": "理由（任意）",
+  "hiddenConversations.ask.noReason": "選択なし",
+  "hiddenConversations.ask.ok": "依頼する",
+  "hiddenConversations.ask.sent": "非表示を依頼しました · {at}",
+  "hiddenConversations.ask.wait":
+    "管理者が非表示にするまではそのまま表示されます。非表示になったら Slack の DM でお知らせします。",
+  "hiddenConversations.ask.undo": "依頼を取り消す",
+  "hiddenConversations.ask.toast": "管理者に依頼しました。",
+  "hiddenConversations.ask.undone": "依頼を取り消しました。",
+  "hiddenConversations.ask.moved": "その間にこの会話の状態が変わりました。",
+  "hiddenConversations.gone.title": "管理者が非表示にした会話です",
+  "hiddenConversations.gone.body":
+    "元に戻すまで閲覧できません。データはサーバーに残り、プライマリーオーナーだけが理由を入力して監査閲覧で読めます。",
+  "hiddenConversations.gone.askAdmin":
+    "再度見る必要がある場合は、管理者にこのセッション ID を伝えてください。",
+  "hiddenConversations.gone.askOwner":
+    "再度見る必要がある場合は、プライマリーオーナーにこのセッション ID を伝えてください。",
+  "hiddenConversations.gone.mineTitle": "依頼された会話を非表示にしました",
+  "hiddenConversations.gone.mineBody":
+    "{asked} に依頼され、{hidden} に管理者が非表示にしました。コンソールでは閲覧できず、エージェントも読みません。データはサーバーに残り、プライマリーオーナーだけが理由を入力して監査閲覧で読めます。",
+  "hiddenConversations.gone.mineSlack":
+    "Slack に書いたメッセージは残っています。必要なら Slack で削除してください。",
+  "hiddenConversations.gone.topic":
+    "管理者がこのトピックの会話を非表示にしました。エージェントも読みません。これから書く内容は新しいトピックになります。",
+  "hiddenConversations.gone.mineTopic":
+    "依頼どおり、管理者がこのトピックの会話を非表示にしました（{at}）。エージェントも読みません。Slack に書いたメッセージは残っているので、必要なら自分で削除してください。これから書く内容は新しいトピックになります。",
 };

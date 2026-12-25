@@ -64,11 +64,17 @@ import {
 } from "../components/list-pages.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { NoApproverAdminsLink } from "../components/no-approver-admins-link.tsx";
+import {
+  HiddenSession,
+  SessionHideRequest,
+  SessionMenu,
+} from "../components/own-conversation-hiding.tsx";
 import { usePhoneHeaderSlot } from "../components/phone-header-slot.tsx";
 import { reasonCode, reasonKey } from "../components/refusal.ts";
 import { SEARCH_MAX, useSearchTerm } from "../components/search-term.ts";
 import { SelectFilter } from "../components/select-filter.tsx";
 import { StatusScreen } from "../components/status-screen.tsx";
+import { ToastProvider } from "../components/toast.tsx";
 import { errorKey, useI18n } from "../i18n/i18n.tsx";
 import { scheduleText } from "./agent-detail/routines.tsx";
 import { AdminStopNotice } from "./session-admin-stop.tsx";
@@ -784,60 +790,67 @@ export function SessionDetailScreen() {
   return (
     // The screen fills the shell's main area, so the chat reaches the bottom.
     <div className="flex flex-1 flex-col">
-      <SessionDetail
-        id={id}
-        routineSchedule={({ schedule, time_zone }) =>
-          scheduleText(t, locale, schedule, time_zone)
-        }
-        budgetLink={budgetZero.link}
-        setsBudget={budgetZero.sets}
-        budgetZeroSaid={budgetZero.said}
-        phoneHeaderSlot={phoneHeaderSlot}
-        viewerUserId={principal?.kind === "user" ? principal.id : undefined}
-        tab={tab ?? "outputs"}
-        onTabChange={(next) =>
-          void navigate({
-            search: ({ tab: _, ...rest }) =>
-              next === "outputs" ? rest : { ...rest, tab: next },
-            replace: true,
-          })
-        }
-        loading={<StatusScreen kind="loading" />}
-        renderError={loadError}
-        panel={(session, report) => (
-          <SessionOutputsPanel session={session} onSummary={report} />
-        )}
-        notice={(session) => (
-          <>
-            {agentStop.notice}
-            {budgetZero.notice}
-            {session ? <AdminStopNotice session={session} /> : null}
-            {session ? <SessionTaskNotice session={session} /> : null}
-          </>
-        )}
-        info={(session) => <SessionTaskRules session={session} />}
-        finishedNote={(session) => <SessionTaskClosed session={session} />}
-        watching={watching}
-        shareAction={(session, share) => (
-          <SessionShareAction session={session} share={share} />
-        )}
-        noApproverAction={(session) =>
-          session.agent ? (
-            <NoApproverAdminsLink agentId={session.agent.id} />
-          ) : null
-        }
-        unavailable={{
-          ...budgetZero.unavailable,
-          ...agentStop.unavailable,
-          ...withheld,
-          ...unavailable,
-        }}
-        refusal={(error) =>
-          reasonCode(error) === "agent_budget_zero"
-            ? budgetZeroRefusal(t)
-            : t(reasonKey(error, SESSION_REFUSALS) ?? errorKey(error.code))
-        }
-      />
+      <ToastProvider dismissLabel={t("common.dismiss")}>
+        <SessionDetail
+          id={id}
+          routineSchedule={({ schedule, time_zone }) =>
+            scheduleText(t, locale, schedule, time_zone)
+          }
+          budgetLink={budgetZero.link}
+          setsBudget={budgetZero.sets}
+          budgetZeroSaid={budgetZero.said}
+          phoneHeaderSlot={phoneHeaderSlot}
+          viewerUserId={principal?.kind === "user" ? principal.id : undefined}
+          tab={tab ?? "outputs"}
+          onTabChange={(next) =>
+            void navigate({
+              search: ({ tab: _, ...rest }) =>
+                next === "outputs" ? rest : { ...rest, tab: next },
+              replace: true,
+            })
+          }
+          loading={<StatusScreen kind="loading" />}
+          renderError={loadError}
+          panel={(session, report) => (
+            <SessionOutputsPanel session={session} onSummary={report} />
+          )}
+          notice={(session) => (
+            <>
+              {agentStop.notice}
+              {budgetZero.notice}
+              {session ? <AdminStopNotice session={session} /> : null}
+              {session ? <SessionTaskNotice session={session} /> : null}
+              {session ? <SessionHideRequest sessionId={id} /> : null}
+            </>
+          )}
+          menu={<SessionMenu key={id} sessionId={id} />}
+          hidden={(notFound) => (
+            <HiddenSession sessionId={id} notFound={notFound} />
+          )}
+          info={(session) => <SessionTaskRules session={session} />}
+          finishedNote={(session) => <SessionTaskClosed session={session} />}
+          watching={watching}
+          shareAction={(session, share) => (
+            <SessionShareAction session={session} share={share} />
+          )}
+          noApproverAction={(session) =>
+            session.agent ? (
+              <NoApproverAdminsLink agentId={session.agent.id} />
+            ) : null
+          }
+          unavailable={{
+            ...budgetZero.unavailable,
+            ...agentStop.unavailable,
+            ...withheld,
+            ...unavailable,
+          }}
+          refusal={(error) =>
+            reasonCode(error) === "agent_budget_zero"
+              ? budgetZeroRefusal(t)
+              : t(reasonKey(error, SESSION_REFUSALS) ?? errorKey(error.code))
+          }
+        />
+      </ToastProvider>
     </div>
   );
 }

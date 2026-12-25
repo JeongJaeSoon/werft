@@ -132,6 +132,13 @@ export interface SessionDetailProps extends SessionActionProps {
    * that message.
    */
   readonly notice?: (session: SessionDetailData | undefined) => ReactNode;
+  /** The host's menu at the end of the head. */
+  readonly menu?: ReactNode;
+  /**
+   * The host's whole screen for a session an admin hid, which the API says
+   * only to one who could see it. It is given the words for one not found.
+   */
+  readonly hidden?: (notFound: ReactNode) => ReactNode;
   /** The host's section of the details tab, such as a task's closing rules. */
   readonly info?: (session: SessionDetailData) => ReactNode;
   /** Under the chat's line that the session finished: why, and what is left. */
@@ -192,16 +199,20 @@ export interface SessionOutputsSummary {
   readonly refused: boolean;
 }
 
+const notFoundDetails = (error: unknown) =>
+  isApiError(error, "NOT_FOUND")
+    ? (error.details as {
+        readonly reason_code?: unknown;
+        readonly cleaned_up_at?: unknown;
+      } | null)
+    : null;
+
 /**
  * When the cleanup of unused sessions hid it: the API says so on the 404, and
  * only to one who could see the session.
  */
 function cleanedUpAt(error: unknown): string | undefined {
-  if (!isApiError(error, "NOT_FOUND")) return undefined;
-  const details = error.details as {
-    readonly reason_code?: unknown;
-    readonly cleaned_up_at?: unknown;
-  } | null;
+  const details = notFoundDetails(error);
   return details?.reason_code === "cleaned_up" &&
     typeof details.cleaned_up_at === "string"
     ? details.cleaned_up_at
@@ -217,6 +228,8 @@ export function SessionDetail({
   onTabChange,
   phoneHeaderSlot,
   notice,
+  menu,
+  hidden,
   info,
   finishedNote,
   watching,
@@ -291,7 +304,7 @@ export function SessionDetail({
   );
 
   if (detail === undefined) {
-    return (
+    const frame = (
       <PageFrame>
         {session.isPending ? (
           loading
@@ -311,6 +324,10 @@ export function SessionDetail({
         )}
       </PageFrame>
     );
+    return hidden &&
+      notFoundDetails(session.error)?.reason_code === "conversation_hidden"
+      ? hidden(frame)
+      : frame;
   }
   const waiting = pending.data ? (
     <PendingAnswers
@@ -787,20 +804,23 @@ export function SessionDetail({
               viewerUserId={viewerUserId}
             />
           </div>
-          <DetailPanelTrigger
-            asChild={true}
-            className={phoneHeaderSlot ? "max-md:hidden" : undefined}
-          >
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon"
-              aria-label={t("session.panel.open")}
-              title={t("session.panel.open")}
+          <div className="flex flex-none items-center gap-2">
+            {menu}
+            <DetailPanelTrigger
+              asChild={true}
+              className={phoneHeaderSlot ? "max-md:hidden" : undefined}
             >
-              <PanelRight strokeWidth={1.5} aria-hidden="true" />
-            </Button>
-          </DetailPanelTrigger>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                aria-label={t("session.panel.open")}
+                title={t("session.panel.open")}
+              >
+                <PanelRight strokeWidth={1.5} aria-hidden="true" />
+              </Button>
+            </DetailPanelTrigger>
+          </div>
           {phoneHeaderSlot
             ? createPortal(
                 <DetailPanelTrigger asChild={true}>
