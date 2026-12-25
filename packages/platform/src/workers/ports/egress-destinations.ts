@@ -63,6 +63,8 @@ export type EgressDestinationStore = {
       pathPatterns?: string[];
       /** The address set the console brought the row in from: receipt only. */
       preset?: EgressPresetId;
+      /** The receipt's id, for a caller that names it. */
+      receiptId?: string;
     },
   ): Promise<
     | { outcome: "added"; record: EgressDestinationRecord }

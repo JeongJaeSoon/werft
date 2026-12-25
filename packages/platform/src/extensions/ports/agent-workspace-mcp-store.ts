@@ -6,6 +6,8 @@ export type AgentWorkspaceMcpServerRow = {
   serverId: string;
   name: string;
   on: boolean;
+  /** Imported and not yet connected: no session gets it, whatever `on` says. */
+  unchecked?: boolean;
   state: "none" | "active" | "needs_reauth";
   connectedBy: { userId: string; displayName: string } | null;
   toolCount: number;

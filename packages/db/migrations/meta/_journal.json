@@ -3862,22 +3862,29 @@
     {
       "idx": 726,
       "version": "7",
-      "when": 1798180840490,
-      "tag": "0726_slack_system_app",
+      "when": 1798181588340,
+      "tag": "0726_workspace_mcp_unchecked",
       "breakpoints": true
     },
     {
       "idx": 727,
       "version": "7",
-      "when": 1798180840491,
-      "tag": "0727_slack_member_notices",
+      "when": 1798188565070,
+      "tag": "0727_slack_system_app",
       "breakpoints": true
     },
     {
       "idx": 728,
       "version": "7",
-      "when": 1798180840492,
-      "tag": "0728_slack_system_app_install",
+      "when": 1798188565071,
+      "tag": "0728_slack_member_notices",
+      "breakpoints": true
+    },
+    {
+      "idx": 729,
+      "version": "7",
+      "when": 1798188565072,
+      "tag": "0729_slack_system_app_install",
       "breakpoints": true
     }
   ]

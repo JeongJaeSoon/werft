@@ -807,6 +807,10 @@ export const settleDeadUnknownBudget = (
   input: Parameters<typeof settleDeadUnknownBudgetWith>[2],
 ) => settleDeadUnknownBudgetWith(db, { conversationTurnEnded }, input);
 
+export {
+  credentialLifetimesSection,
+  workspaceSettingsSection,
+} from "./access-control/setting-section.ts";
 export * from "./agents/agent-budget.ts";
 export * from "./agents/agent-emergency-stop.ts";
 export * from "./agents/channel-search.ts";
@@ -816,6 +820,14 @@ export { agentNameOf } from "./agents/release-agent-name.ts";
 export { activeAgentsMd } from "./agents/session-agents-md.ts";
 export * from "./agents/web-search.ts";
 export * from "./agents/workspace-emergency-stop.ts";
+export { apiConnectionsSection } from "./extensions/api-connections/setting-section.ts";
+export { mcpServersSection } from "./extensions/mcp/setting-section.ts";
+export {
+  githubCeilingSection,
+  githubPackagesSection,
+  repositoriesSection,
+} from "./github/setting-section.ts";
+export { memoryCeilingSection } from "./memory/setting-section.ts";
 export * from "./sessions/image-packages.ts";
 export * from "./sessions/repository-attachments.ts";
 export * from "./sessions/response-language.ts";
@@ -830,6 +842,12 @@ export * from "./sessions/session-events.ts";
 export { createPostgresSessionForks } from "./sessions/session-forks.ts";
 export * from "./sessions/session-outcomes.ts";
 export * from "./sessions/session-titles.ts";
+export {
+  achievementJudgeSection,
+  connectionsSection,
+  egressSection,
+  installationConfigSection,
+} from "./sessions/setting-section.ts";
 export * from "./sessions/settings-document.ts";
 export { endSourceDeletedSession } from "./sessions/source-deletion.ts";
 export * from "./sessions/stop-control.ts";
@@ -846,6 +864,7 @@ export {
   sessionWorkspaceMcpOf,
 } from "./sessions/workspace-mcp-egress.ts";
 export { sealWorkspaceStamp } from "./sessions/workspace-stamp.ts";
+export { createPostgresSettingsTransferStore } from "./settings/settings-transfer-store.ts";
 export { notDeleted } from "./soft-delete.ts";
 export * from "./surface/agent-proactive.ts";
 export * from "./surface/bot-talk-facts.ts";

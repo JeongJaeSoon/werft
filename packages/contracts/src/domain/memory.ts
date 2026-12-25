@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { defineSettings } from "../shared/setting-definition.ts";
 
 /**
  * Only `agent` is written: one memory folder per agent. The other scopes stay
@@ -221,3 +222,19 @@ export const memoryPathSchema = z
   );
 
 export type MemoryAccess = z.infer<typeof memoryAccessSchema>;
+
+export const MEMORY_SETTINGS = defineSettings({
+  memory_ceiling: {
+    schema: memoryAccessSchema,
+    default: "read_write",
+    scope: "workspace",
+    change: "workspace.manage",
+    applies: "next_turn",
+    receipt: "set_memory_ceiling",
+    store: {
+      table: "memory_workspace_settings",
+      columns: ["access_ceiling"],
+    },
+    move: { file: true },
+  },
+});

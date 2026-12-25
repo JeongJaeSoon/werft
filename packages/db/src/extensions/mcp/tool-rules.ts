@@ -1,6 +1,7 @@
 import {
   savedToolWords,
   toolListIsWhole,
+  type WorkspaceMcpListedTools,
   type WorkspaceMcpServerStore,
   type WorkspaceMcpToolRules,
 } from "@werft-ai/platform";
@@ -94,6 +95,33 @@ export function toolRulesSave(
             after,
             ...(dropped.length > 0 && { dropped_allows: dropped }),
           },
+  };
+}
+
+/**
+ * The words an imported server keeps once connecting it read its tools, as a
+ * save would keep them, and what its receipt says of the allows that went.
+ */
+export function importedToolWords(
+  stored: Readonly<Record<string, string>>,
+  listed: WorkspaceMcpListedTools,
+) {
+  const names = new Set(listed.tools.map((tool) => tool.name));
+  const { words, dropped } = savedToolWords({
+    listed: names,
+    whole: toolListIsWhole(
+      { toolsReadAt: listed.readAt, toolsIncomplete: listed.incomplete },
+      { state: "active" },
+    ),
+    stored,
+    expected: stored,
+    next: Object.fromEntries(
+      Object.entries(stored).filter(([name]) => names.has(name)),
+    ),
+  });
+  return {
+    toolChoices: words,
+    receipt: dropped.length > 0 ? { dropped_allows: dropped } : {},
   };
 }
 

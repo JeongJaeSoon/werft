@@ -74,7 +74,7 @@ export function createAuditLogService(deps: {
     });
   // `audit_log.read` opens the rows, not the names in them: each target, and
   // the routine a call's row names beside it, is named only to a caller who
-  // sees that name elsewhere.
+  // sees that name elsewhere. Why a key was revoked goes with its name.
   const pageFor = async (
     caller: Caller,
     filter: AuditLogFilter,
@@ -104,7 +104,7 @@ export function createAuditLogService(deps: {
         }),
         ...(item.key_revocation &&
           names[at]?.hidden && {
-            key_revocation: { ...item.key_revocation, name: null },
+            key_revocation: { name: null, reason: null },
           }),
       })),
     });
