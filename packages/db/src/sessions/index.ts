@@ -21,11 +21,13 @@ export type { SessionPurgeParticipation } from "./cleanup-purge.ts";
 export type { SessionCleanupNotices } from "./cleanup-sweep.ts";
 export type { SessionCloseParticipation } from "./close-participation.ts";
 export { contextCoverage, contextGap } from "./context-gap.ts";
+export { givenUpContext } from "./context-restart.ts";
 export { controlClock, lockSessionForControl } from "./control-locks.ts";
 export { expireOverdueTerminations } from "./control-unit-of-work.ts";
 export {
   type CutTurnRequesterParticipation,
   requesterStands,
+  type SubmittedTurn,
   submitterStands,
 } from "./cut-turn-retry.ts";
 export {
@@ -80,7 +82,7 @@ export {
   secretOwnerWorkspace,
 } from "./installation-settings.ts";
 export { createJudgmentExchangeLedger } from "./judgment-exchanges.ts";
-export { launchable, launchRefusal } from "./launch-gate.ts";
+export { launchable, launchRefusal, withinBudget } from "./launch-gate.ts";
 export { earlierConfigs } from "./legacy-configs.ts";
 export { awaitingLaunch, readLineFacts } from "./line-facts.ts";
 export { lineCounts } from "./line-waits.ts";
@@ -108,10 +110,7 @@ export type {
 } from "./outside-stop.ts";
 export { parkedGroupWaits } from "./parked-group-waits.ts";
 export { hasRestorePoint } from "./pause-policy.ts";
-export {
-  createPostgresPendingRequests,
-  surfacePromptOf,
-} from "./pending-requests.ts";
+export { createPostgresPendingRequests } from "./pending-requests.ts";
 export {
   actionableKindsBySession,
   actionableNow,
@@ -143,6 +142,10 @@ export {
   recordSessionPurge,
 } from "./purge-again.ts";
 export { pushStopped, sessionPushStopped } from "./push-stop.ts";
+export {
+  questionAskedAgain,
+  repliedQuestion,
+} from "./question-replies.ts";
 export {
   attemptEndedTurn,
   newTurnQueue,
@@ -242,6 +245,7 @@ export {
 } from "./session-lookups.ts";
 export {
   adoptParent,
+  holdSessionKey,
   holdSessionNowait,
   lockSessionWhere,
   openSessionOfConversation,
@@ -277,6 +281,7 @@ export {
   sessionAdmission,
   sessionExecutionRevoked,
   sessionIsPrivate,
+  sessionNarrowed,
   sessionRuntimeKind,
   sessionsJoined,
   sessionsRowId,
@@ -301,20 +306,28 @@ export {
   stopSessionsOnDeletedSource,
 } from "./source-deletion.ts";
 export type {
+  AnswerPost,
   SessionSourceParticipation,
   SourceMessage,
 } from "./source-participation.ts";
+export { takesUpEarlierMessage } from "./standing-refusals.ts";
 export {
   SETTLED_TURN_STATUSES,
   UNSETTLED_TURN_STATUSES,
 } from "./status-sets.ts";
-export { stopKeyedAfter } from "./stop-control.ts";
+export {
+  cancelTurnsOfWait,
+  closedUnstarted,
+  sessionClosedUnstarted,
+  stopKeyedAfter,
+} from "./stop-control.ts";
 export { startedOverOfTurn } from "./stopped-before-answer.ts";
 export {
   lastTurnOf,
   type StoppedWork,
   stoppedWork,
 } from "./stopped-work.ts";
+export { surfacePromptOf } from "./surface-prompt.ts";
 export { writeSystemReceipt } from "./system-receipts.ts";
 export {
   markAwaitingTakeover,
@@ -368,6 +381,7 @@ export {
   lastTurnSequence,
   laterTurnEnded,
   laterTurnLeft,
+  nobodyAsked,
   type PassedTurnAlias,
   pendingRequestsJoined,
   previousAfterTurnResult,
@@ -390,6 +404,7 @@ export {
   turnRequester,
   turnsJoined,
   turnsNamingSource,
+  turnUnasked,
   unfinishedTurnMark,
   type WaitingTurnAlias,
   waitingTurnColumns,
@@ -398,18 +413,32 @@ export {
   workspaceToolsSkippedOfTurn,
 } from "./turn-projections.ts";
 export {
+  collectObjectsAgain,
   inputTurnOfSession,
   latestTurnSources,
   lockSessionForSourceInput,
+  nameTurnSourcesFrom,
   renameTurnSources,
   shareSessionForSources,
   turnsHoldPlace,
 } from "./turn-source-commands.ts";
+export { turnStopsWait } from "./turn-stops.ts";
+export {
+  confirmTextAuthors,
+  unconfirmedAuthors,
+} from "./unconfirmed-authors.ts";
 export {
   lastTurnStatus,
   routineTurnStatuses,
   turnAwaitsInput,
 } from "./usage-record.ts";
+export {
+  endedTurnMark,
+  personStop,
+  personStopMark,
+  pickedUpMark,
+  sessionHoldMark,
+} from "./work-standing.ts";
 export type { WorkerSources } from "./worker-sources.ts";
 export {
   readWorkerStartupTotals,

@@ -20,6 +20,7 @@ import {
   turnsForStatus,
 } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { holdWaitsOfStop } from "../waits/index.ts";
 import { lockChannelKind, narrowLinkedSession } from "./channel-scope.ts";
 import {
   markCutTurnsTold,
@@ -227,12 +228,12 @@ export function createPostgresSessionLinkStore(db: Database): SessionLinkStore {
           .where(and(eq(t.id, linkId), isNull(t.sessionId)))
           .returning({ id: t.id });
         if (attached.length === 0) return;
-        if (stopped)
-          await stopJoiningSession(
-            tx,
-            sessionId.toLowerCase(),
-            slackSessionStopParticipation,
+        if (stopped) {
+          const joining = sessionId.toLowerCase();
+          await holdWaitsOfStop(tx, sql`w.session_id = ${joining}::uuid`, () =>
+            stopJoiningSession(tx, joining, slackSessionStopParticipation),
           );
+        }
         // A turn a stop cut before this thread held the session, the
         // channel on again or not, is never told here as a failure.
         await markCutTurnsTold(tx, sessionId.toLowerCase());

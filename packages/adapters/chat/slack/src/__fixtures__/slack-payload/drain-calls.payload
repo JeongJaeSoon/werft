@@ -33,6 +33,7 @@
       {
         "blocks": [
           {
+            "expand": true,
             "text": {
               "text": "done",
               "type": "mrkdwn",
@@ -189,7 +190,7 @@
             "is_collapsible": true,
             "title": {
               "emoji": false,
-              "text": "Raw input (Bash)",
+              "text": "Raw input",
               "type": "plain_text"
             },
             "type": "container"
@@ -201,7 +202,7 @@
                 "style": "primary",
                 "text": {
                   "emoji": false,
-                  "text": "Allow",
+                  "text": "Allow: Run a command",
                   "type": "plain_text"
                 },
                 "type": "button",

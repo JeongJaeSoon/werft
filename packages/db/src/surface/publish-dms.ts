@@ -9,6 +9,7 @@ import type { Database } from "../queries.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { noticeLocale } from "./notice-locale.ts";
 import { agentSlackInstall } from "./publish-notices.ts";
+import { hearsEmoji } from "./slack-emoji-asks.ts";
 
 /**
  * The publish DMs that are owed, read from the database alone: a live,
@@ -27,6 +28,7 @@ export function createPostgresPublishDmStore(db: Database): PublishDmStore {
         agent_id: string;
         agent_name: string;
         agent_summary: string | null;
+        emoji: boolean;
         team_name: string;
         app_id: string;
         installation_id: string;
@@ -38,6 +40,7 @@ export function createPostgresPublishDmStore(db: Database): PublishDmStore {
                  a.description AS agent_summary, t.name AS team_name,
                  sa.id AS app_id, i.id AS installation_id,
                  la.external_user_id AS slack_user_id,
+                 ${hearsEmoji(sql`sa`)} AS emoji,
                  ${noticeLocale(sql`a.active_release_id`, sql`pu.locale`)} AS locale
           FROM agents a
           JOIN member_teams t ON t.id = a.managing_team_id
@@ -68,6 +71,7 @@ export function createPostgresPublishDmStore(db: Database): PublishDmStore {
         agentId: row.agent_id,
         agentName: row.agent_name,
         agentSummary: row.agent_summary,
+        emoji: row.emoji,
         teamName: row.team_name,
         appId: row.app_id,
         installationId: row.installation_id,

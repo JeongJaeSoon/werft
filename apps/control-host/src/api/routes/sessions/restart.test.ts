@@ -76,6 +76,7 @@ describe("restart route", () => {
     const { response, cancels, interrupts } = restart({
       outcome: "cancelled",
       cancelled: 2,
+      waits: 0,
       runningTurnId: "3",
       closed: false,
     });
@@ -107,6 +108,7 @@ describe("restart route", () => {
     const settled = await restart({
       outcome: "cancelled",
       cancelled: 0,
+      waits: 0,
       runningTurnId: null,
       closed: false,
     }).response;

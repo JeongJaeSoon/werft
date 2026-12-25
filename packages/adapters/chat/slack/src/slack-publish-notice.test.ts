@@ -30,6 +30,7 @@ const target = (
   agentId: agent,
   agentName: `Agent ${agent}`,
   agentSummary: "Triages issues",
+  emoji: false,
   publisherName: "Ada",
   teamId: "team-1",
   teamName: "Platform",
@@ -491,6 +492,13 @@ describe("the card", () => {
     expect(ja).toContain("最初の1日は会話を聞くだけ");
   });
 
+  test("says a 🤖 calls it too, only where its app hears emoji", () => {
+    for (const locale of ["ko", "ja", "en"] as const) {
+      expect(words(body({ locale, emoji: true }))).toContain("🤖");
+      expect(words(body({ locale }))).not.toContain("🤖");
+    }
+  });
+
   test("a name of the limit's length stays whole, and one past it is cut to end in an ellipsis", () => {
     const whole = words(body({ agentName: "a".repeat(100) }));
     expect(whole).toContain("a".repeat(100));
@@ -588,6 +596,7 @@ describe("the publish DM", () => {
     agentId: agent,
     agentName: "Ops",
     agentSummary: "Triages issues",
+    emoji: false,
     teamName: "Platform",
     appId: `app-${agent}`,
     installationId: `install-${agent}`,

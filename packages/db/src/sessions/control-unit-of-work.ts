@@ -90,6 +90,7 @@ import {
   recordEvent,
   recordStatus,
 } from "./session-events.ts";
+import { type CancelledTurnReason, cancelledFor } from "./turn-stops.ts";
 
 export const REVOKE_EXECUTION = "revoke_execution";
 
@@ -173,7 +174,7 @@ type StopBy =
 
 /** The reason a queued turn is cancelled with, where it is not `terminated`. */
 const CANCELLED_REASONS: Partial<
-  Record<StopBy | "permission revocation", string>
+  Record<StopBy | "permission revocation", CancelledTurnReason>
 > = {
   "agent deletion": TURN_AGENT_DELETED_REASON,
   "permission revocation": TURN_PERMISSION_REVOKED_REASON,
@@ -198,7 +199,7 @@ export async function cancelQueuedInput(
     .set({
       status: "cancelled",
       endedAt: now,
-      terminalReason: CANCELLED_REASONS[by] ?? "terminated",
+      terminalReason: cancelledFor(CANCELLED_REASONS[by] ?? "terminated"),
     })
     .where(
       and(

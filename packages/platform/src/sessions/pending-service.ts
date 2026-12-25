@@ -22,6 +22,7 @@ import {
 import { payloadHash } from "../payload-hash.ts";
 import { mayAnswerRequest } from "./fleet.ts";
 import {
+  type AnswerPost,
   type PendingRequestOutcome,
   type PendingRequestStore,
   REQUEST_CANCELLED_BY_AGENT_DELETION,
@@ -190,6 +191,8 @@ export function createPendingRequestService(deps: {
         body: PostSessionAnswerRequest;
         /** The Slack channel it was pressed in. */
         channelId?: string;
+        /** The Slack posts it was written in. */
+        posts?: readonly AnswerPost[];
       },
     ): Promise<PostSessionAnswerResponse> {
       const judge = () =>
@@ -235,6 +238,7 @@ export function createPendingRequestService(deps: {
           decisionId: decision.decision_id,
         },
         channelId: input.channelId,
+        posts: input.posts,
         answererSubject: actor.subject,
       });
       switch (result.outcome) {

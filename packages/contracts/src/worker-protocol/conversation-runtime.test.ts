@@ -131,6 +131,22 @@ describe("conversation decision tools by requester", () => {
     ]);
   });
 
+  test("[보안] the agent's own turn may start or hand on a task only when something a person asked for woke it, and no one else's turn gains by it", () => {
+    const given = (kind: string, woken?: boolean) => [
+      ...conversationDecisionTools(kind, "channel", KNOWN, "mention", woken),
+    ];
+    expect(given("agent", true)).toEqual([
+      "reply",
+      "route_to_task",
+      "spawn_task",
+      "no_reply",
+    ]);
+    expect(given("agent", false)).toEqual(["reply", "no_reply"]);
+    for (const kind of NOT_AGENT) {
+      expect(given(kind, true)).toEqual(given(kind));
+    }
+  });
+
   test("another agent's message, and a kind not known, get reply and no_reply alone", () => {
     for (const kind of NOT_AGENT.slice(3)) {
       for (const place of ["channel", "dm"] as const) {
@@ -202,6 +218,8 @@ describe("a propose_routine decision", () => {
       { kind: "code", repository: "acme/app" },
       { kind: "issues", repository: "acme/app" },
       { kind: "ci", repository: "app" },
+      // None named: the server settles it.
+      { kind: "code" },
       { kind: "past_tasks" },
       { kind: "connector", server: "sentry" },
     ];
@@ -211,7 +229,6 @@ describe("a propose_routine decision", () => {
     } as never);
     for (const bad of [
       [],
-      [{ kind: "code" }],
       [{ kind: "connector" }],
       [{ kind: "past_tasks", repository: "acme/app" }],
       [{ kind: "wiki", repository: "acme/app" }],
@@ -223,17 +240,13 @@ describe("a propose_routine decision", () => {
     }
   });
 
-  test("without its words, name, task, schedule or zone it is no decision", () => {
-    for (const field of [
-      "body",
-      "name",
-      "instructions",
-      "schedule",
-      "time_zone",
-    ] as const) {
+  test("without its words, name, task or schedule it is no decision; without a zone it is, the server's to settle", () => {
+    for (const field of ["body", "name", "instructions", "schedule"] as const) {
       const { [field]: _left, ...rest } = draft;
       expect(conversationDecisionSchema.safeParse(rest).success).toBe(false);
     }
+    const { time_zone: _zone, ...unzoned } = draft;
+    expect(conversationDecisionSchema.safeParse(unzoned).success).toBe(true);
     for (const field of ["body", "name", "instructions"] as const) {
       expect(
         conversationDecisionSchema.safeParse({ ...draft, [field]: " " })
@@ -391,6 +404,7 @@ describe("what a runtime says it knows when it asks for a turn", () => {
       "reads_first",
       "repository_read_tools",
       "follow_up_tools",
+      "wait_tools",
       "channel_read_tools",
       "instructions_notice",
       "instructions_bytes",
@@ -477,6 +491,7 @@ describe("a runtime's beat for the leases it holds", () => {
       "/read-tool",
       "/decision-tool",
       "/follow-up-tool",
+      "/wait-tool",
       "/leave",
     ]);
     expect(CONVERSATION_TURN_BEAT_LEASE_MS).toBe(30_000);
@@ -602,6 +617,7 @@ describe("the repository read tools a conversation turn carries", () => {
       "reads_first",
       "repository_read_tools",
       "follow_up_tools",
+      "wait_tools",
       "channel_read_tools",
       "instructions_notice",
       "instructions_bytes",

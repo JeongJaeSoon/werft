@@ -26,7 +26,7 @@ import {
 } from "@werft-ai/platform";
 import { sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
-import { leftJoinSession } from "../sessions/index.ts";
+import { leftJoinSession, sessionAlias } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { createPostgresChannelSummaryStore } from "./channel-summaries.ts";
 import { lockedDeletedSource } from "./deleted-sources.ts";
@@ -37,6 +37,7 @@ import {
   leftForLaterTurns,
   POSTS_OF_TURN,
 } from "./input-texts.ts";
+import { leftItsThread } from "./session-work.ts";
 
 /** The conversation columns a fragment's scope is read off. */
 type ConversationColumns = {
@@ -254,7 +255,8 @@ export function createPostgresContextFragmentSource(
 
         // An engagement is the conversation's through its session's parent
         // or its conversation turn's conversation; a channel one must be of
-        // a message in that channel too.
+        // a message in that channel too, and of no session that left its
+        // thread there.
         const engagements = rowsOf<
           ConversationColumns & {
             engagement_kind: EngagementKind;
@@ -279,7 +281,8 @@ export function createPostgresContextFragmentSource(
             WHERE c.id = ${conversation.id}::uuid
               AND e.workspace_id = c.workspace_id AND e.agent_id = c.agent_id
               AND (c.kind = 'dm'
-                OR (e.team_id = c.team_id AND e.channel_id = c.channel_id))
+                OR (e.team_id = c.team_id AND e.channel_id = c.channel_id
+                  AND NOT ${leftItsThread(sessionAlias("s"))}))
             ORDER BY e.created_at, e.ts`),
         );
         for (const row of engagements) {
