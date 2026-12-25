@@ -116,6 +116,7 @@ export {
   turnRowPlace,
   writeStartShare,
 } from "./session-shares.ts";
+export { agentSpans, periodAt, withinSpans } from "./session-team.ts";
 export { lockSessionWriter, type SessionWrite } from "./session-writer.ts";
 export { requesterAuthOf, turnSubmitter } from "./turn-submission.ts";
 export { userDisplayName } from "./user-names.ts";

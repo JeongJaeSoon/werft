@@ -1,4 +1,6 @@
-import { and, eq, inArray, sql } from "drizzle-orm";
+import type { AgentUsageSpan } from "@werft-ai/platform";
+import { and, eq, inArray, type SQL, sql } from "drizzle-orm";
+import { withinSpans } from "../access-control/index.ts";
 import type { Database } from "../queries.ts";
 import {
   agentReleases,
@@ -13,24 +15,33 @@ import { talkCost, talkFrom } from "./talk-cost.ts";
 /**
  * Each named agent of the workspace, not deleted, with its spend since
  * `since` as the usage breakdown by agent adds it: its sessions' cost and its
- * conversation calls' beside them, a released call adding nothing. Summed as
- * numerics and turned into whole millionths of a dollar once, at the end.
+ * conversation calls' beside them, a released call adding nothing. With
+ * `spans`, of what was made in one of them alone. Summed as numerics and
+ * turned into whole millionths of a dollar once, at the end.
  */
 export async function agentCostsOf(
   db: Database,
   ownerId: string,
   agentIds: readonly string[],
   since: Date,
+  spans?: readonly AgentUsageSpan[],
 ): Promise<ReadonlyMap<string, number>> {
   if (agentIds.length === 0) return new Map();
   const from = sql`${since.toISOString()}::timestamptz`;
+  const asked = new Set(agentIds.map((id) => id.toLowerCase()));
+  const read = spans?.filter((span) => asked.has(span.agentId));
+  const spent = (agentId: SQL, at: SQL) =>
+    read === undefined ? sql`true` : withinSpans(agentId, at, read);
   const picked = db
     .select({ id: agents.id })
     .from(agents)
     .where(
       and(
         eq(agents.workspaceId, ownerId),
-        inArray(agents.id, [...agentIds]),
+        inArray(
+          agents.id,
+          read === undefined ? [...agentIds] : read.map((span) => span.agentId),
+        ),
         notDeleted(agents),
       ),
     );
@@ -44,6 +55,7 @@ export async function agentCostsOf(
         WHERE ${sessions.ownerId} = ${ownerId}
           AND ${sessions.createdAt} >= ${from}
           AND ${agentReleases.agentId} IN (SELECT id FROM picked)
+          AND ${spent(sql`${agentReleases.agentId}`, sql`${sessions.createdAt}`)}
         GROUP BY 1
       ),
       talk AS (
@@ -53,6 +65,7 @@ export async function agentCostsOf(
           AND ${conversationCalls.createdAt} >= ${from}
           AND ${conversationCalls.state} <> 'released'
           AND ${conversationCalls.agentId} IN (SELECT id FROM picked)
+          AND ${spent(sql`${conversationCalls.agentId}`, sql`${conversationCalls.createdAt}`)}
         GROUP BY 1
       )
       SELECT picked.id::text AS agent_id,

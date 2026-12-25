@@ -40,6 +40,7 @@ import type {
   ModelCallStore,
   ModelCallTokens,
 } from "./ports/model-call-store.ts";
+import type { AgentUsageSpan } from "./ports/usage-reader.ts";
 
 const HOUR_MS = 3_600_000;
 const DAY_MS = 24 * HOUR_MS;
@@ -341,18 +342,34 @@ export function createModelCallService(deps: {
       return { reader: { ...as, agentIds: null }, everyAgent };
     }
     const agentIds: string[] = [];
+    const spans: AgentUsageSpan[] = [];
     if (scope === "all") {
-      for (const id of await store.agentsInside(workspaceId, userId)) {
-        const allowed = await wouldAllow(
-          authorization,
-          actor,
-          "usage.agent_read",
-          { kind: "agent", id },
-        );
-        if (allowed) agentIds.push(id);
+      for (const span of await store.agentSpans(workspaceId, userId)) {
+        // The policy judges the agent as it is managed now; a time that ended
+        // is its team's, who may no longer be let into the agent.
+        const allowed =
+          span.until !== null ||
+          (await wouldAllow(authorization, actor, "usage.agent_read", {
+            kind: "agent",
+            id: span.agentId,
+          }));
+        if (!allowed) continue;
+        if (span.since === null && span.until === null) {
+          agentIds.push(span.agentId);
+        } else {
+          spans.push(span);
+        }
       }
     }
-    return { reader: { ...as, agentIds, own: true }, everyAgent };
+    return {
+      reader: {
+        ...as,
+        agentIds,
+        ...(spans.length > 0 && { spans }),
+        own: true,
+      },
+      everyAgent,
+    };
   }
 
   const callsOf = async (

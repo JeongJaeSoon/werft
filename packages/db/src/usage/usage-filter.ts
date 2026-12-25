@@ -5,9 +5,11 @@ import {
   type UsageTotalsFilter,
 } from "@werft-ai/platform";
 import { and, eq, type SQL, sql } from "drizzle-orm";
+import { periodAt, withinSpans } from "../access-control/index.ts";
 import {
   agentReleases,
   agents,
+  agentTeamPeriods,
   conversationCalls,
   sessions,
 } from "../schema.ts";
@@ -22,16 +24,21 @@ export function periodBounds(period: { since: Date; until?: Date }) {
   return { since, until };
 }
 
-// The owner's agents the narrowing names, as a condition on `agents`.
-function agentNamed(narrow: UsageNarrow): SQL {
+// The owner's agents the narrowing names, as a condition on `agents`: a team's
+// are those it managed at `at`.
+function agentNamed(narrow: UsageNarrow, at: SQL): SQL {
   return and(
     eq(agents.workspaceId, narrow.ownerId),
     narrow.agentId === undefined ? undefined : eq(agents.id, narrow.agentId),
     narrow.teamId === undefined
       ? undefined
-      : eq(agents.managingTeamId, narrow.teamId),
+      : sql`EXISTS (SELECT 1 FROM ${agentTeamPeriods} tp WHERE ${periodAt(sql`${agents.id}`, at)} AND tp.team_id = ${narrow.teamId})`,
   ) as SQL;
 }
+
+/** Joins as `tp` the period of the team that managed the agent at `at`. */
+export const teamThen = (agentId: SQL, at: SQL): SQL =>
+  sql`LEFT JOIN ${agentTeamPeriods} tp ON ${periodAt(agentId, at)}`;
 
 function sessionNarrowed(narrow: UsageNarrow | undefined): SQL | undefined {
   if (narrow === undefined) return undefined;
@@ -40,7 +47,7 @@ function sessionNarrowed(narrow: UsageNarrow | undefined): SQL | undefined {
     sql`EXISTS (SELECT 1 FROM ${agentReleases}
       JOIN ${agents} ON ${agents.id} = ${agentReleases.agentId}
       WHERE ${agentReleases.id} = ${sessions.agentReleaseId}
-        AND ${agentNamed(narrow)})`,
+        AND ${agentNamed(narrow, sql`${sessions}.created_at`)})`,
   );
 }
 
@@ -52,7 +59,8 @@ export function callNarrowed(narrow: UsageNarrow): SQL {
   const owned = sql`${conversationCalls.workspaceId} = ${narrow.ownerId}`;
   if (narrow.agentId === undefined && narrow.teamId === undefined) return owned;
   return sql`(${owned} AND EXISTS (SELECT 1 FROM ${agents}
-    WHERE ${agents.id} = ${conversationCalls.agentId} AND ${agentNamed(narrow)}))`;
+    WHERE ${agents.id} = ${conversationCalls.agentId}
+      AND ${agentNamed(narrow, sql`${conversationCalls}.created_at`)}))`;
 }
 
 /**
@@ -83,6 +91,13 @@ export function startedBy(filter: UsageTotalsFilter): SQL | undefined {
       return and(
         eq(sessions.ownerId, filter.ownerId),
         sql`EXISTS (SELECT 1 FROM ${agentReleases} WHERE ${agentReleases.id} = ${sessions.agentReleaseId} AND ${agentReleases.agentId} = ${filter.agentId})`,
+        filter.spans === undefined
+          ? undefined
+          : withinSpans(
+              sql`${filter.agentId}::uuid`,
+              sql`${sessions}.created_at`,
+              filter.spans,
+            ),
         narrowed,
       );
   }

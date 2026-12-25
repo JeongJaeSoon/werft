@@ -17,6 +17,7 @@ import {
 } from "@werft-ai/platform";
 import { and, eq, inArray, isNull, not, type SQL, sql } from "drizzle-orm";
 import {
+  agentSpans,
   agentsHiddenFrom,
   sessionCostSeenBy,
   sessionVisibleTo,
@@ -101,6 +102,7 @@ import {
   periodBounds,
   startedBy,
   talkedBy,
+  teamThen,
 } from "./usage-filter.ts";
 import { readSeatTime } from "./usage-seat-time.ts";
 import {
@@ -216,8 +218,8 @@ type BreakdownRow = Partial<TalkColumns> & BreakdownFiguresRow;
 
 // What a row counts under, read alike from the sessions, the rollup and the
 // conversation calls: the agent, the person who started the session or
-// asked for the call, or the agent's managing team now (an agent that moved
-// takes its past sessions along).
+// asked for the call, or the team that managed the agent when the session or
+// the call was made.
 function breakdownKeys(
   filter: UsageSummaryFilter,
   by: "agent" | "user" | "team",
@@ -245,12 +247,12 @@ function breakdownKeys(
       named: sql`LEFT JOIN ${users} ON ${users.id} = keyed.group_key`,
     },
     team: {
-      session: sql`${agents.managingTeamId}`,
-      sessionFrom: sql`${ofAgent} LEFT JOIN ${agents} ON ${agents.id} = ${agentReleases.agentId}`,
-      pair: sql`${agents.managingTeamId}`,
-      pairFrom: sql`${sessionModelUsage} LEFT JOIN ${agents} ON ${agents.id} = ${sessionModelUsage.agentId}`,
-      talk: sql`${agents.managingTeamId}`,
-      talkFrom: sql`${talkFrom} LEFT JOIN ${agents} ON ${agents.id} = ${conversationCalls.agentId}`,
+      session: sql`tp.team_id`,
+      sessionFrom: sql`${ofAgent} ${teamThen(sql`${agentReleases.agentId}`, sql`${sessions}.created_at`)}`,
+      pair: sql`tp.team_id`,
+      pairFrom: sql`${sessionModelUsage} ${teamThen(sql`${sessionModelUsage.agentId}`, sql`${sessionModelUsage.sessionCreatedAt}`)}`,
+      talk: sql`tp.team_id`,
+      talkFrom: sql`${talkFrom} ${teamThen(sql`${conversationCalls.agentId}`, sql`${conversationCalls.createdAt}`)}`,
       label: sql`${memberTeams.name}`,
       named: sql`LEFT JOIN ${memberTeams} ON ${memberTeams.id} = keyed.group_key`,
     },
@@ -830,8 +832,10 @@ export function createPostgresUsageReader(db: Database): UsageReader {
     agentsHiddenFrom: (ownerId, viewer) =>
       agentsHiddenFrom(db, ownerId, viewer),
 
-    agentCosts: (ownerId, agentIds, since) =>
-      agentCostsOf(db, ownerId, agentIds, since),
+    agentSpans: (ownerId, userId) => agentSpans(db, ownerId, userId),
+
+    agentCosts: (ownerId, agentIds, since, spans) =>
+      agentCostsOf(db, ownerId, agentIds, since, spans),
 
     async sessionUsage(ownerId, sessionId) {
       const [row] = await db

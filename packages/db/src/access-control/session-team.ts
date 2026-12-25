@@ -1,4 +1,4 @@
-import type { SessionViewerIdentity } from "@werft-ai/platform";
+import type { AgentUsageSpan, SessionViewerIdentity } from "@werft-ai/platform";
 import { type SQL, type SQLWrapper, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import {
@@ -83,6 +83,58 @@ const insidePeriod = (
   userId: string | SQLWrapper,
 ): SQL =>
   sql`(CASE WHEN tp.ended_at = 'infinity' THEN ${insideAgent(db, workspaceId, userId, sql`tp.agent_id`)} ELSE ${liveMember(db, workspaceId, userId)} AND (${workspaceManager(db, workspaceId, userId)} OR EXISTS (SELECT 1 FROM ${memberTeamMembers} tm WHERE tm.team_id = tp.team_id AND tm.user_id = ${userId} AND tm.removed_at IS NULL)) END)`;
+
+/** `UsageReader.agentSpans`. */
+export async function agentSpans(
+  db: Database,
+  workspaceId: string,
+  userId: string,
+): Promise<AgentUsageSpan[]> {
+  const rows = rowsOf<{
+    agent_id: string;
+    since: string | null;
+    until: string | null;
+  }>(
+    await db.execute(sql`
+      SELECT tp.agent_id, nullif(tp.started_at, '-infinity')::text AS since,
+             nullif(tp.ended_at, 'infinity')::text AS until
+      FROM ${agentTeamPeriods} tp
+      JOIN ${agents} ta ON ta.id = tp.agent_id AND ta.deleted_at IS NULL
+      JOIN ${memberTeams} tt ON tt.id = tp.team_id AND tt.archived_at IS NULL
+      WHERE tp.workspace_id = ${workspaceId}
+        AND ${insidePeriod(db, sql`${workspaceId}::uuid`, sql`${userId}::uuid`)}
+      ORDER BY tp.agent_id, tp.started_at`),
+  );
+  return rows.map(({ agent_id, since, until }) => ({
+    agentId: agent_id,
+    since,
+    until,
+  }));
+}
+
+/** What the agent `agentId` did at `at` is in one of `spans`. */
+export function withinSpans(
+  agentId: SQL,
+  at: SQL,
+  spans: readonly AgentUsageSpan[],
+): SQL {
+  if (spans.length === 0) return sql`false`;
+  return sql`(${sql.join(
+    spans.map(
+      (span) =>
+        sql`(${agentId} = ${span.agentId}::uuid${
+          span.since === null
+            ? sql``
+            : sql` AND ${at} >= ${span.since}::timestamptz`
+        }${
+          span.until === null
+            ? sql``
+            : sql` AND ${at} < ${span.until}::timestamptz`
+        })`,
+    ),
+    sql` OR `,
+  )})`;
+}
 
 /**
  * Whether a person is inside the team the session had at `at`. A deleted team

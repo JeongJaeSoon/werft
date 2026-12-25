@@ -3,14 +3,13 @@ import type { UsageSummaryFilter } from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
 import {
   agentReleases,
-  agents,
   providerUsage,
   sessionModelUsage,
   sessionPreMeteringCost,
   sessions,
 } from "../schema.ts";
 import { pairTokenSums } from "./cache-hour-writes.ts";
-import { agentKey } from "./usage-filter.ts";
+import { agentKey, teamThen } from "./usage-filter.ts";
 
 export type BreakdownFiguresRow = {
   key: string | null;
@@ -92,7 +91,7 @@ export function unknownPriceByKey(
     model: sql`${providerUsage.model}`,
     agent: agentKey(filter, sql`${agentReleases.agentId}`),
     user: sql`${sessions.createdByUserId}`,
-    team: sql`${agents.managingTeamId}`,
+    team: sql`tp.team_id`,
   }[by];
   return sql`
     SELECT ${key}::text AS key, grouping(${key}) = 1 AS total,
@@ -102,7 +101,7 @@ export function unknownPriceByKey(
     FROM ${providerUsage}
     JOIN ${sessions} ON ${sessions.id} = ${providerUsage.sessionId}
     LEFT JOIN ${agentReleases} ON ${agentReleases.id} = ${sessions.agentReleaseId}
-    LEFT JOIN ${agents} ON ${agents.id} = ${agentReleases.agentId}
+    ${by === "team" ? teamThen(sql`${agentReleases.agentId}`, sql`${sessions}.created_at`) : sql``}
     WHERE ${providerUsage.priceUnknown} AND ${inPeriod}
     GROUP BY GROUPING SETS ((${key}), ())`;
 }

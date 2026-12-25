@@ -189,10 +189,10 @@ export const usageSeriesQuerySchema = usagePeriodQuerySchema
 
 /**
  * GET /v1/usage/breakdown: the summary's sessions grouped by model, agent,
- * the person who started them or the agent's managing team now. `agent_id`
- * and `team_id` narrow them and the conversation calls. `q` keeps the rows
- * whose label holds it, case aside; `limit` keeps the first rows of those
- * and sums the others into `rest`. Without either, every row.
+ * the person who started them or the team that managed the agent when they
+ * were made. `agent_id` and `team_id` narrow them and the conversation calls.
+ * `q` keeps the rows whose label holds it, case aside; `limit` keeps the first
+ * rows of those and sums the others into `rest`. Without either, every row.
  */
 export const usageBreakdownQuerySchema = usagePeriodQuerySchema
   .extend(usageNarrowQuerySchema.shape)

@@ -236,6 +236,7 @@ function service(
       agentExists: async (ownerId, agentId) =>
         ownerId === WORKSPACE && agentId === AGENT,
       agentsHiddenFrom: async () => hiddenAgents,
+      agentSpans: async () => [{ agentId: AGENT, since: null, until: null }],
       agentCosts: async (ownerId, agentIds, since) => {
         costsAsked.push({ ownerId, agentIds, since });
         return new Map(
@@ -1293,6 +1294,7 @@ describe("usage service", () => {
         },
         agentExists: async () => false,
         agentsHiddenFrom: async () => [],
+        agentSpans: async () => [],
         agentCosts: async () => new Map(),
         sessionUsage: async () => null,
         sessionCostSeen: async () => true,
@@ -1653,6 +1655,7 @@ describe("usage service", () => {
         },
         agentExists: async () => false,
         agentsHiddenFrom: async () => [],
+        agentSpans: async () => [],
         agentCosts: async () => new Map(),
         sessionUsage: async () => null,
         sessionCostSeen: async () => true,
@@ -1778,6 +1781,7 @@ describe("usage service", () => {
             seatSessions: notRead,
             agentExists: async () => false,
             agentsHiddenFrom: async () => [],
+            agentSpans: async () => [],
             agentCosts: async () => new Map(),
             sessionUsage: async () => null,
             sessionCostSeen: async () => true,
@@ -1894,6 +1898,7 @@ describe("usage service", () => {
         seatSessions: notRead,
         agentExists: async () => false,
         agentsHiddenFrom: async () => [],
+        agentSpans: async () => [],
         agentCosts: async () => new Map(),
         sessionUsage: async () => null,
         sessionCostSeen: async () => true,
@@ -2313,6 +2318,7 @@ describe("usage service", () => {
         seatSessions: notRead,
         agentExists: async () => false,
         agentsHiddenFrom: async () => [],
+        agentSpans: async () => [],
         agentCosts: async () => new Map(),
         sessionUsage: async () => null,
         sessionCostSeen: async () => true,

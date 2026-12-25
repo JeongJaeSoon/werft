@@ -3,6 +3,7 @@ import { eq, inArray, or, type SQL, sql } from "drizzle-orm";
 import {
   conversationVisibleTo,
   sessionVisibleTo,
+  withinSpans,
 } from "../access-control/index.ts";
 import type { Database } from "../queries.ts";
 import { modelCalls, sessions } from "../schema.ts";
@@ -17,11 +18,21 @@ const at = (date: Date) => sql`${date.toISOString()}::timestamptz`;
 /** The calls the enclosing query reads as `c`, before who may see each. */
 export async function inReach(
   db: Database,
-  { workspaceId, viewer, agentIds, own }: ModelCallReader,
+  { workspaceId, viewer, agentIds, spans, own }: ModelCallReader,
 ): Promise<SQL> {
   const every = sql`c.workspace_id = ${workspaceId}::uuid`;
   if (agentIds === null) return every;
   const reached = [inArray(sql`c.agent_id`, [...agentIds])];
+  // A session's calls are of when it was made, as its cost is.
+  if (spans !== undefined) {
+    reached.push(
+      withinSpans(
+        sql`c.agent_id`,
+        sql`coalesce((SELECT ms.created_at FROM ${sessions} ms WHERE ms.id = c.session_id), c.ended_at)`,
+        spans,
+      ),
+    );
+  }
   if (own && viewer.userId !== null) {
     // Listed first: only then are they found by an index and not among a
     // period's calls.
