@@ -196,6 +196,17 @@ export function createThreadSessionRouter(deps: {
       return deps.links.attachSession(linkId, sessionId);
     },
 
+    /**
+     * The session already made under the link's id, the link filled with it;
+     * null when none was.
+     */
+    async made(link: SessionLinkRecord): Promise<string | null> {
+      const made = await deps.links.openedSession(link);
+      return made === null
+        ? null
+        : (await deps.links.attachSession(link.id, made)).sessionId;
+    },
+
     /** Who may still be opening the link's session; see the store. */
     openingHold: (link: SessionLinkRecord) => deps.links.openingHold(link),
 

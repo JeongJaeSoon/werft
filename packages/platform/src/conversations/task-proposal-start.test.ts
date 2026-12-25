@@ -85,6 +85,8 @@ let judgment: ProposalPresserJudgment;
 let spawn: AuthorizationDecision;
 let held: SessionLinkRecord | null;
 let openError: Error | null;
+/** What each look for a session made under the link finds, in order. */
+let madeNow: (string | null)[];
 let appendError: Error | null;
 let appended: ({ sessionId: string } & Record<string, unknown>)[];
 /** What happens to the proposal while its task is opening. */
@@ -294,6 +296,11 @@ const run = (input = press(), words?: ProposalStarterWords) =>
           ]);
           return `topic of ${threadTs}` as ConversationTopicId;
         },
+        async made(link) {
+          const made = madeNow.shift() ?? null;
+          if (made !== null) link.sessionId = made;
+          return made;
+        },
         async open(caller, link, opening) {
           opened.push({ caller, opening });
           whileOpening();
@@ -450,6 +457,7 @@ beforeEach(() => {
   spawn = allow;
   held = null;
   openError = null;
+  madeNow = [];
   appendError = null;
   appended = [];
   whileOpening = () => {};
@@ -2192,6 +2200,21 @@ describe("what people said in the thread since the card", () => {
     },
   );
 
+  test.each(["IDEMPOTENCY_CONFLICT", "GITHUB_REFUSED"] as const)(
+    "a press again answered %s takes the session an earlier press made, adding nothing to it",
+    async (code) => {
+      proposal.state = "started";
+      proposal.startedByUserId = PRESSER;
+      const made = crypto.randomUUID();
+      madeNow = [null, made];
+      openError = new SessionServiceError(code, "no");
+      later = { outcome: "unread" };
+      expect(await run()).toBe("started");
+      expect(recorded).toEqual([made]);
+      expect([appended, dropped, denials, told]).toEqual([[], [], [], []]);
+    },
+  );
+
   test("not read, and no task opened: the presser is told only why it did not", async () => {
     later = { outcome: "unread" };
     openError = new SessionServiceError("BACKEND_UNAVAILABLE", "busy");
@@ -2220,6 +2243,16 @@ describe("what people said in the thread since the card", () => {
       proposal.siblingSessionId = made;
       return made;
     };
+
+    test("one made there before this proposal was started, its link not filled yet, takes the task too", async () => {
+      const made = crypto.randomUUID();
+      madeNow = [null, made];
+      openError = new SessionServiceError("IDEMPOTENCY_CONFLICT", "differs");
+      expect(await run()).toBe("started");
+      expect(appended.map((input) => input.sessionId)).toEqual([made]);
+      expect(dropped).toEqual([]);
+      expect(recorded).toEqual([made]);
+    });
 
     test("it goes in with the message", async () => {
       sibling();

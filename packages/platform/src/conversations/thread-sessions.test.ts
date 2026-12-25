@@ -156,6 +156,18 @@ describe("the thread session router", () => {
     ]);
   });
 
+  test("a session made under the link's id fills the link; with none made nothing is filled", async () => {
+    const { router, calls } = routerOf({ opened: "sess-made" });
+    expect(await router.made(link())).toBe("sess-made");
+    expect(calls).toEqual([
+      ["openedSession", "link-1"],
+      ["attachSession", "link-1", "sess-made"],
+    ]);
+    const none = routerOf({});
+    expect(await none.router.made(link())).toBeNull();
+    expect(none.calls).toEqual([["openedSession", "link-1"]]);
+  });
+
   test("opening makes the session under the link's id, then fills the link", async () => {
     const { router, calls } = routerOf({});
     await router.open(caller, link(), {

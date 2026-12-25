@@ -396,7 +396,7 @@ export async function startTaskProposal(
     links: Pick<SessionLinkStore, "find">;
     threads: Pick<
       ThreadSessionRouter,
-      "reserveLink" | "open" | "append" | "topicOf"
+      "reserveLink" | "made" | "open" | "append" | "topicOf"
     >;
     tasks: Pick<ConversationTaskStore, "dropUnopenedLink">;
     authorization: Pick<AuthorizationPolicy, "authorize">;
@@ -839,35 +839,15 @@ export async function startTaskProposal(
         };
   // Whether this press put its message in: only then is what it left out told.
   let asked = false;
-  // The thread's session is another task of the same post's: this one goes
-  // into it as a message, keyed by its proposal so a press again adds it once.
-  if (sessionId !== null && proposal.siblingSessionId === sessionId) {
-    try {
-      await deps.threads.append(caller, sessionId, {
-        idempotencyKey: `proposal_start:${proposal.proposalId}`,
-        body: { message, mode: "enqueue" },
-        // No topic: the post is already the first task's input, and one
-        // message is taken by one turn.
-        origin: messageOrigin(source, { sources, ...authors }),
-      });
-      asked = true;
-    } catch (error) {
-      if (!(error instanceof SessionServiceError)) throw error;
-      // An earlier press added it, before more was said in the thread.
-      if (error.code !== "IDEMPOTENCY_CONFLICT") {
-        return failed(
-          reasonCodeOf(error.details) === AGENT_BUDGET_ZERO_REASON
-            ? await deps.budgetZeroLine(proposal, judged.subject)
-            : {
-                message: RETRYABLE_SESSION_CODES.has(error.code)
-                  ? "proposalStartUnfinished"
-                  : "proposalNotStarted",
-              },
-          error.code,
-        );
-      }
-    }
-  }
+  // An earlier press, or one beside this, may have made the session without
+  // filling the link; what it was asked is not what this press would ask.
+  let found = false;
+  const madeBefore = async () => {
+    const made = await deps.threads.made(link);
+    found = made !== null;
+    return made === null ? null : parseSessionId(made);
+  };
+  if (sessionId === null) sessionId = await madeBefore();
   if (sessionId === null) {
     const told = `${message}\n\n${SESSION_READ_TOO_MUCH}`;
     const opening: ThreadOpening = {
@@ -922,7 +902,18 @@ export async function startTaskProposal(
     let opened: Awaited<ReturnType<typeof openThreadTask>>;
     try {
       opened = await openThreadTask(
-        { threads: deps.threads, store: deps.tasks },
+        {
+          threads: {
+            open: (...opens) =>
+              deps.threads.open(...opens).catch(async (error: unknown) => {
+                if (!(error instanceof SessionServiceError)) throw error;
+                const made = await madeBefore();
+                if (made === null) throw error;
+                return made;
+              }),
+          },
+          store: deps.tasks,
+        },
         caller,
         link,
         opening,
@@ -952,7 +943,40 @@ export async function startTaskProposal(
       );
     }
     sessionId = opened.sessionId;
-    asked = true;
+    asked = !found;
+  }
+  // The thread's session is another task of the same post's: this one goes
+  // into it as a message, keyed by its proposal so a press again adds it once.
+  // One found made by the press that started this proposal is not its own.
+  if (
+    proposal.siblingSessionId === sessionId ||
+    (found && proposal.state !== "started")
+  ) {
+    try {
+      await deps.threads.append(caller, sessionId, {
+        idempotencyKey: `proposal_start:${proposal.proposalId}`,
+        body: { message, mode: "enqueue" },
+        // No topic: the post is already the first task's input, and one
+        // message is taken by one turn.
+        origin: messageOrigin(source, { sources, ...authors }),
+      });
+      asked = true;
+    } catch (error) {
+      if (!(error instanceof SessionServiceError)) throw error;
+      // An earlier press added it, before more was said in the thread.
+      if (error.code !== "IDEMPOTENCY_CONFLICT") {
+        return failed(
+          reasonCodeOf(error.details) === AGENT_BUDGET_ZERO_REASON
+            ? await deps.budgetZeroLine(proposal, judged.subject)
+            : {
+                message: RETRYABLE_SESSION_CODES.has(error.code)
+                  ? "proposalStartUnfinished"
+                  : "proposalNotStarted",
+              },
+          error.code,
+        );
+      }
+    }
   }
   if (asked && later.outcome !== "read") {
     deps.logger.info("Posts since the proposal's card not read", {

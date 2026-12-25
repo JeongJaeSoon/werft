@@ -1041,3 +1041,52 @@ describe("what is said in a proposal's thread after its card", () => {
     },
   );
 });
+
+describe("two presses of a proposal's [Start] and the one session they make", () => {
+  test.each([
+    { first: "cut short", said: false },
+    { first: "cut short", said: true },
+    { first: "still going", said: false },
+    { first: "still going", said: true },
+  ])(
+    "the first $first, a post between them $said: its thread holds the session, the proposal started",
+    async ({ first, said }) => {
+      const stage = await proposalPressStage(db);
+      const { slackUserId } = await stage.member();
+      const wired = wiredProposalPresses(db, stage);
+      const pressAgain = async () => {
+        if (said) {
+          wired.thread.push({
+            ts: `${stage.cardTs.split(".")[0]}.001001`,
+            user: slackUserId,
+            text: "only on main",
+          });
+        }
+        await wired.press(slackUserId);
+      };
+      wired.onCreated(async () => {
+        if (first === "cut short") throw new Error("connection lost");
+        await pressAgain();
+        await wired.results(1);
+      });
+      await wired.press(slackUserId);
+      if (first === "cut short") {
+        await wired.results(1);
+        await pressAgain();
+      }
+
+      expect(await wired.results(2)).toContain("proposal:started");
+      expect(wired.created).toHaveLength(1);
+      const sessionId = wired.created[0]?.sessionId ?? "none";
+      const links = await db
+        .select({ sessionId: schema.sessionLinks.sessionId })
+        .from(schema.sessionLinks)
+        .where(eq(schema.sessionLinks.agentId, stage.agentId));
+      expect(links).toEqual([{ sessionId }]);
+      expect(await proposalRow(db, stage.proposalId)).toMatchObject({
+        state: "started",
+        started_session_id: sessionId,
+      });
+    },
+  );
+});

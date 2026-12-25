@@ -12,6 +12,7 @@ import { and, asc, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import {
   createPostgresAgentBudgetStore,
+  createPostgresSessionStops,
   createPostgresWaitArmStore,
   createPostgresWaitReadStore,
   runWaitWakes,
@@ -1066,15 +1067,33 @@ describe("the reply of a turn a wait woke", () => {
   });
 });
 
+/** How the closed work reads where it is told: empty for work that was done. */
+const closedAs = async () => {
+  const [row] = rowsOf<{ mark: string }>(
+    await db.execute(sql`
+      SELECT ${closedReasonMark(sessionAlias("s"), expression(sql`s.id`))} AS mark
+      FROM sessions s WHERE s.id = ${world.sessionId}::uuid`),
+  );
+  return row?.mark;
+};
+
+test("work a person stopped while it only waited, cancelled afterwards, is not done", async () => {
+  await armedWait(db, world);
+  await endTurn(db, world.sessionId, 1, "completed");
+  const stop = await createPostgresSessionStops(db).cancelQueued({
+    principal: world.asker,
+    sessionId: world.sessionId,
+    idempotencyKey: randomUUID(),
+  });
+  expect(stop).toMatchObject({ outcome: "cancelled", waits: 1 });
+  await db
+    .update(schema.sessions)
+    .set({ admissionState: "closed", taskClosedReason: "cancelled" })
+    .where(eq(schema.sessions.id, world.sessionId));
+  expect(await closedAs()).toBe(":cancelled");
+});
+
 test("work cancelled while it waits is not done, whether the wait has ended yet or not; it is once nothing is waited for", async () => {
-  const closedAs = async () => {
-    const [row] = rowsOf<{ mark: string }>(
-      await db.execute(sql`
-        SELECT ${closedReasonMark(sessionAlias("s"), expression(sql`s.id`))} AS mark
-        FROM sessions s WHERE s.id = ${world.sessionId}::uuid`),
-    );
-    return row?.mark;
-  };
   const id = await armedWait(db, world);
   await endTurn(db, world.sessionId, 1, "completed");
   await db

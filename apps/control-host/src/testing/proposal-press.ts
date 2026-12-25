@@ -60,6 +60,7 @@ import {
   type LookAroundTargetReading,
   type SecretStore,
   type SessionService,
+  SessionServiceError,
 } from "@werft-ai/platform";
 import { eq, sql } from "drizzle-orm";
 import {
@@ -390,6 +391,8 @@ export function wiredProposalPresses(
   const sink = new MemoryLogSink();
   const created: { caller: unknown; input: unknown; sessionId: string }[] = [];
   const byKey = new Map<string, string>();
+  /** The message each key's session was made with. */
+  const askedUnder = new Map<string, string>();
   const ephemerals: { userId: string; text: string }[] = [];
   /** The name each of `ephemerals` went out under. */
   const ephemeralNames: (string | null)[] = [];
@@ -428,6 +431,8 @@ export function wiredProposalPresses(
   let threadRefusal: Error | null = null;
   /** What the next session to be created is refused with, once. */
   let refuseNext: Error | null = null;
+  /** Run once a session is made, before its maker is answered. */
+  let afterCreate: () => Promise<void> = async () => {};
   const sessions = {
     async createSession(caller, input) {
       if (refuseNext !== null) {
@@ -461,7 +466,12 @@ export function wiredProposalPresses(
         if (accepted.outcome !== "accepted") throw new Error(accepted.outcome);
         sessionId = accepted.response.session_id;
         byKey.set(input.idempotencyKey, sessionId);
+        askedUnder.set(input.idempotencyKey, input.body.message);
         created.push({ caller, input, sessionId });
+        await afterCreate();
+      } else if (askedUnder.get(input.idempotencyKey) !== input.body.message) {
+        // As the session service answers another body under the same key.
+        throw new SessionServiceError("IDEMPOTENCY_CONFLICT", "differs");
       }
       return { session_id: sessionId } as Awaited<
         ReturnType<SessionService["createSession"]>
@@ -528,20 +538,24 @@ export function wiredProposalPresses(
         ask: {
           oldest?: string;
           latest?: string;
+          threadTs: string;
           limit: number;
           cursor?: string;
         },
       ) => {
         if (threadRefusal !== null) throw threadRefusal;
         const from = Number(ask.cursor ?? 0);
+        // The thread's first post comes with every page, whatever the range.
+        const head = thread.filter((post) => post.ts === ask.threadTs);
         const within = thread.filter(
           (post) =>
+            post.ts !== ask.threadTs &&
             (ask.oldest === undefined || post.ts >= ask.oldest) &&
             (ask.latest === undefined || post.ts <= ask.latest),
         );
         const next = from + ask.limit;
         return {
-          messages: within.slice(from, next),
+          messages: [...head, ...within.slice(from, next)],
           nextCursor: next < within.length ? String(next) : null,
         };
       },
@@ -751,6 +765,10 @@ export function wiredProposalPresses(
     /** Slack refuses every read of the thread from now on, with `error`. */
     refuseThreadReads: (error: Error) => {
       threadRefusal = error;
+    },
+    /** Runs `run` each time a session is made, before its maker is answered. */
+    onCreated: (run: () => Promise<void>) => {
+      afterCreate = run;
     },
     /** The warnings logged, in order. */
     warnings: () => sink.records.filter((record) => record.level === "warn"),
