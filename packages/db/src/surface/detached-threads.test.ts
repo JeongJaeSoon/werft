@@ -629,6 +629,29 @@ describe("the open tasks a conversation of the thread reads", () => {
     expect(await ownTask(null)).toBe(work.session);
     expect(await tookPart()).toEqual(both());
   });
+
+  test("leave a DM's own conversation as it was", async () => {
+    const dm = randomUUID();
+    await client.query(
+      `INSERT INTO conversations (id, workspace_id, agent_id, kind,
+         person_user_id) VALUES ($1, $2, $3, 'dm', $4)`,
+      [dm, WORKSPACE, AGENT, CREATOR],
+    );
+    await client.query(
+      "UPDATE sessions SET parent_conversation_id = $2 WHERE id = $1",
+      [work.session, dm],
+    );
+    await shareAlone("private");
+    const { fragments } = await createPostgresContextFragmentSource(db).read({
+      kind: "dm",
+      workspaceId: WORKSPACE,
+      agentId: AGENT,
+      personUserId: CREATOR,
+    });
+    expect(fragments).toMatchObject([
+      { target: { kind: "session", sessionId: work.session } },
+    ]);
+  });
 });
 
 test("the session is still judged by the channel it came from", async () => {
@@ -780,13 +803,25 @@ describe("what the thread already shows", () => {
     };
     await noted(`progress:${work.link}:1:running:1`, "reading");
     await sends();
-    await noted(`progress:${work.link}:2:running:2`, "not posted");
-    const { edit } = await afterwards();
-    expect(edit.body).toMatchObject({
-      text: "reading\n\none file",
-      progress: { stage: "ended", note: note("reading") },
-    });
-    expect(edit.body.progress?.stop).toBeUndefined();
+    // One on its way as the share changed, and one still waiting.
+    const going = `progress:${work.link}:2:running:2`;
+    await noted(going, "not known to be posted");
+    await client.query(
+      `UPDATE slack_outbox SET status = 'sending', claim_token = $2,
+         lease_expires_at = now() + interval '1 minute' WHERE dedupe_key = $1`,
+      [going, randomUUID()],
+    );
+    await noted(`progress:${work.link}:3:running:3`, "not posted");
+    await share("private");
+    const closing = await client.query<{ body: Record<string, unknown> }>(
+      "SELECT body FROM slack_outbox WHERE dedupe_key LIKE 'progress:%:closed:%'",
+    );
+    expect(closing.rows.map(({ body }) => body)).toEqual([
+      expect.objectContaining({
+        text: "reading\n\none file",
+        progress: { stage: "ended", note: note("reading") },
+      }),
+    ]);
   });
 
   test("a progress message gone from Slack is not put up again", async () => {
