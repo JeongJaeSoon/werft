@@ -23,7 +23,7 @@ export type PressHost = {
   localeOf(
     agentId: string,
     app: PressApp,
-    input: PressPlace,
+    input: Pick<PressPlace, "teamId" | "userId">,
   ): Promise<UserLocale>;
   tell(pressed: Pressed, text: string, linkUrl?: string): Promise<void>;
   edit(

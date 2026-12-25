@@ -1,0 +1,398 @@
+import { describe, expect, test } from "bun:test";
+import { slackDateTime, type UserLocale } from "@werft-ai/contracts";
+import {
+  type HomeRunning,
+  type HomeViewer,
+  type HomeWaiting,
+  type HomeWork,
+  slackAppHomeView,
+  slackHomeListView,
+} from "./slack-home-view.ts";
+
+const SETTINGS = "https://console.example.test/agents/a?tab=slack";
+const CONNECT = "https://console.example.test/settings/linked-accounts";
+const NOW = new Date("2026-12-26T00:00:00Z");
+const ASKED = new Date("2026-12-25T23:12:00Z");
+const S1 = "019a0000-0000-7000-8000-0000000000a1";
+const T1 = "019a0000-0000-7000-8000-0000000000b1";
+const T2 = "019a0000-0000-7000-8000-0000000000b2";
+const L1 = "019a0000-0000-7000-8000-0000000000c1";
+const LOCALES: UserLocale[] = ["ko", "ja", "en"];
+
+const NO_WORK: HomeWork = { waiting: [], running: [], scheduled: [] };
+
+const view = (
+  viewer: HomeViewer,
+  over: Partial<Parameters<typeof slackAppHomeView>[0]> = {},
+) =>
+  slackAppHomeView({
+    locale: "ko",
+    role: "배포를 돌보고, 배포 기록과 PR을 봐요.",
+    botUserId: "U0BOT",
+    channelIds: ["C0PAY", "C0DEPLOY"],
+    settingsUrl: SETTINGS,
+    connectUrl: CONNECT,
+    emoji: false,
+    viewer,
+    now: NOW,
+    ...over,
+  });
+
+type Block = {
+  type: string;
+  text?: { type: string; text: string };
+  accessory?: { action_id: string; url?: string; value?: string };
+  elements?: { text: string }[];
+};
+const blocksOf = (drawn: Record<string, unknown>) => drawn.blocks as Block[];
+const words = (drawn: Record<string, unknown>) =>
+  blocksOf(drawn).map(
+    (block) => block.text?.text ?? block.elements?.[0]?.text ?? "",
+  );
+
+const mrkdwn = (text: string, accessory?: unknown) => ({
+  type: "section",
+  text: { type: "mrkdwn", text },
+  ...(accessory === undefined ? {} : { accessory }),
+});
+const pressed = (text: string, actionId: string, value: string) => ({
+  type: "button",
+  action_id: actionId,
+  text: { type: "plain_text", text, emoji: false },
+  value,
+});
+const opens = (text: string, url: string) => ({
+  type: "button",
+  action_id: "home.link",
+  text: { type: "plain_text", text, emoji: false },
+  url,
+});
+
+const question: HomeWaiting = {
+  sessionId: S1,
+  requestId: "toolu_1",
+  kind: "question",
+  text: "세 번 모두 실패한 웹훅, 버릴까요 모아 둘까요?",
+  place: { kind: "channel", channelId: "C0PAY" },
+  askedAt: ASKED,
+  onCard: true,
+  webUrl: "https://console.example.test/sessions/1",
+};
+const running: HomeRunning = {
+  sessionId: S1,
+  title: "영수증 글꼴 바꾸기",
+  place: { kind: "channel", channelId: "C0CS" },
+  since: new Date(NOW.getTime() - 12 * 60_000),
+  permalink: "https://hanbit.slack.example/archives/C0CS/p1",
+  webUrl: null,
+  stopLinkId: L1,
+};
+
+describe("the Home tab of a confirmed person", () => {
+  test("their work, then their accounts, then the channels, as designed", () => {
+    expect(
+      view({
+        kind: "confirmed",
+        work: {
+          waiting: [question],
+          running: [running],
+          scheduled: [
+            {
+              kind: "routine",
+              id: T1,
+              name: "장애 요약",
+              channelId: "C0PAY",
+              schedule: {
+                type: "weekly",
+                days: ["fri"],
+                time: "17:00",
+                timezone: "Asia/Seoul",
+              } as never,
+              paused: false,
+              may: { pause: true, resume: true },
+            },
+            {
+              kind: "routine",
+              id: T2,
+              name: "아침 배포 확인",
+              channelId: "C0DEPLOY",
+              schedule: {} as never,
+              paused: true,
+              may: { pause: true, resume: true },
+            },
+            {
+              kind: "follow_up",
+              id: T1,
+              note: "결제 PR 다시 보기",
+              channelId: "C0PAY",
+              dueAt: ASKED,
+            },
+          ],
+        },
+        accounts: { slack: { name: "정서윤" }, github: "not_linked" },
+      }),
+    ).toEqual({
+      type: "home",
+      blocks: [
+        mrkdwn("*나를 기다리는 것*"),
+        mrkdwn(
+          `세 번 모두 실패한 웹훅, 버릴까요 모아 둘까요?\n<#C0PAY> · ${slackDateTime(ASKED)}`,
+          pressed(
+            "답하기",
+            "home.answer",
+            JSON.stringify({ s: S1, r: "toolu_1" }),
+          ),
+        ),
+        mrkdwn("*지금 하는 일*"),
+        mrkdwn(
+          "<https://hanbit.slack.example/archives/C0CS/p1|영수증 글꼴 바꾸기>\n<#C0CS> · 12분째",
+          pressed("멈추기", "home.stop_work", JSON.stringify({ s: S1, r: L1 })),
+        ),
+        mrkdwn("*정해진 시간에 하는 일*"),
+        mrkdwn(
+          expect.stringMatching(/^장애 요약\n.+ · <#C0PAY>$/) as never,
+          pressed("멈추기", "home.routine_pause", JSON.stringify({ t: T1 })),
+        ),
+        mrkdwn(
+          "아침 배포 확인\n멈춰 있음 · <#C0DEPLOY>",
+          pressed(
+            "다시 켜기",
+            "home.routine_resume",
+            JSON.stringify({ t: T2 }),
+          ),
+        ),
+        mrkdwn(
+          `결제 PR 다시 보기\n${slackDateTime(ASKED)}, 한 번 · <#C0PAY>`,
+          pressed("멈추기", "home.follow_up_stop", JSON.stringify({ t: T1 })),
+        ),
+        mrkdwn("*내 계정 연결*", pressed("관리", "home.accounts", "open")),
+        mrkdwn("Slack · 연결됨 · 정서윤"),
+        mrkdwn("GitHub · 연결 안 됨", opens("연결", CONNECT)),
+        {
+          type: "context",
+          elements: [
+            {
+              type: "mrkdwn",
+              text: `연결된 채널 <#C0PAY> <#C0DEPLOY> · <${SETTINGS}|채널에 추가>`,
+            },
+          ],
+        },
+      ],
+    });
+  });
+
+  test("with nothing to show, no list is drawn", () => {
+    expect(
+      words(
+        view({
+          kind: "confirmed",
+          work: NO_WORK,
+          accounts: { slack: { name: null }, github: { name: "seoyun" } },
+        }),
+      ),
+    ).toEqual([
+      "*내 계정 연결*",
+      "Slack · 연결됨",
+      "GitHub · 연결됨 · seoyun",
+      `연결된 채널 <#C0PAY> <#C0DEPLOY> · <${SETTINGS}|채널에 추가>`,
+    ]);
+  });
+
+  test("a fourth row gives way to a window of them all", () => {
+    const work = {
+      ...NO_WORK,
+      running: Array.from({ length: 4 }, (_, i) => ({
+        ...running,
+        title: `일 ${i + 1}`,
+        permalink: null,
+      })),
+    };
+    const drawn = view({
+      kind: "confirmed",
+      work,
+      accounts: { slack: { name: null }, github: "off" },
+    });
+    expect(words(drawn).filter((text) => text.startsWith("일 "))).toHaveLength(
+      3,
+    );
+    expect(blocksOf(drawn)[0]?.accessory).toMatchObject({
+      action_id: "home.show_all",
+      value: "running",
+    });
+    const all = slackHomeListView({
+      locale: "ko",
+      list: "running",
+      work,
+      webUrl: null,
+      now: NOW,
+    });
+    expect(all).toMatchObject({
+      type: "modal",
+      callback_id: "home.list",
+      private_metadata: "running",
+      title: { text: "지금 하는 일" },
+    });
+    expect(blocksOf(all)).toHaveLength(4);
+  });
+
+  test("a window past what Slack takes says how many are left on the web", () => {
+    const rows = Array.from({ length: 120 }, () => running);
+    const all = slackHomeListView({
+      locale: "en",
+      list: "running",
+      work: { ...NO_WORK, running: rows },
+      webUrl: "https://console.example.test/sessions",
+      now: NOW,
+    });
+    expect(blocksOf(all).length).toBeLessThanOrEqual(100);
+    expect(words(all).at(-1)).toBe("25 more. See them all on the web.");
+  });
+
+  test("a request with no card in Slack is opened on the web, and what one may not stop has no button", () => {
+    const drawn = view({
+      kind: "confirmed",
+      work: {
+        waiting: [{ ...question, onCard: false, place: { kind: "web" } }],
+        running: [{ ...running, stopLinkId: null, place: { kind: "dm" } }],
+        scheduled: [
+          {
+            kind: "routine",
+            id: T1,
+            name: "a",
+            channelId: "C0PAY",
+            schedule: {} as never,
+            paused: true,
+            may: { pause: false, resume: false },
+          },
+        ],
+      },
+      accounts: { slack: { name: null }, github: "off" },
+    });
+    const rows = blocksOf(drawn);
+    expect(rows[1]?.accessory).toMatchObject({
+      action_id: "home.link",
+      url: question.webUrl as string,
+    });
+    expect(rows[3]?.text?.text).toContain("\n1:1 대화 · 12분째");
+    expect(rows[3]?.accessory).toBeUndefined();
+    expect(rows[5]?.accessory).toBeUndefined();
+  });
+
+  test("nothing someone wrote mentions anyone, links anywhere or breaks a line", () => {
+    const drawn = view({
+      kind: "confirmed",
+      work: {
+        waiting: [{ ...question, text: "<!channel> a\nb & <@U0ELSE>" }],
+        running: [{ ...running, title: "x|y>\n<!here>" }],
+        scheduled: [],
+      },
+      accounts: { slack: { name: "<!here>" }, github: "off" },
+    });
+    const text = words(drawn);
+    expect(text[1]).toStartWith("&lt;!channel&gt; a b &amp; &lt;@U0ELSE&gt;\n");
+    expect(text[3]).toStartWith(`<${running.permalink}|x¦y&gt; &lt;!here&gt;>`);
+    expect(text[5]).toBe("Slack · 연결됨 · &lt;!here&gt;");
+  });
+});
+
+describe("the Home tab of anyone else", () => {
+  const plainRole = {
+    type: "section",
+    text: {
+      type: "plain_text",
+      text: "배포를 돌보고, 배포 기록과 PR을 봐요.",
+      emoji: false,
+    },
+  };
+  const how = [
+    mrkdwn("*부르는 법*"),
+    mrkdwn(
+      "채널 글에 <@U0BOT> 멘션을 넣으면 답해요. 위쪽 메시지 탭에서 바로 말을 걸어도 돼요.",
+    ),
+    {
+      type: "context",
+      elements: [
+        {
+          type: "mrkdwn",
+          text: `연결된 채널 <#C0PAY> <#C0DEPLOY> · <${SETTINGS}|채널에 추가>`,
+        },
+      ],
+    },
+  ];
+
+  test("a member who has not linked reads of the agent and is asked to link", () => {
+    expect(view({ kind: "unlinked" }).blocks).toEqual([
+      plainRole,
+      mrkdwn(
+        "*Slack 계정*\n아직 Werft와 연결되지 않았어요. 연결하면 일을 맡기고, 맡긴 일을 여기서 볼 수 있어요.",
+        opens("연결", CONNECT),
+      ),
+      ...how,
+    ]);
+    expect(words(view({ kind: "stale" }))[1]).toContain("다시 연결해 주세요");
+  });
+
+  test("one who was not confirmed reads of the agent alone", () => {
+    expect(view({ kind: "unconfirmed" }).blocks).toEqual([plainRole, ...how]);
+  });
+
+  test.each(LOCALES)(
+    "in %s, the emoji are listed where the app hears them",
+    (locale) => {
+      const listed = JSON.stringify(
+        view({ kind: "unlinked" }, { locale, emoji: true }),
+      );
+      const without = JSON.stringify(view({ kind: "unlinked" }, { locale }));
+      for (const sign of [
+        ...["🤖", "🔍", "📝", "🛑", "🔔", "⋯"],
+        ...["👀", "🙋", "✅", "⚠️"],
+      ]) {
+        expect(listed).toContain(sign);
+        expect(without).not.toContain(sign);
+      }
+    },
+  );
+
+  test("no role leaves out what it does; no console, the links; no channel, the list", () => {
+    expect(
+      view(
+        { kind: "unlinked" },
+        { role: "  ", settingsUrl: null, connectUrl: "", channelIds: [] },
+      ).blocks,
+    ).toEqual([
+      mrkdwn(expect.stringContaining("*Slack 계정*") as never),
+      how[0],
+      how[1],
+      {
+        type: "context",
+        elements: [{ type: "mrkdwn", text: "아직 연결된 공개 채널이 없어요." }],
+      },
+    ]);
+  });
+
+  test("past twenty channels the rest is counted, and an id that is no Slack id is not linked", () => {
+    const ids = Array.from({ length: 25 }, (_, i) => `C0${i + 10}`);
+    expect(
+      words(
+        view(
+          { kind: "unconfirmed" },
+          { channelIds: [...ids, "<!channel>"], settingsUrl: null },
+        ),
+      ).at(-1),
+    ).toBe(
+      `연결된 채널 ${ids
+        .slice(0, 20)
+        .map((id) => `<#${id}>`)
+        .join(" ")} 외 5개`,
+    );
+  });
+
+  test("the role goes as plain text, clipped to Slack's size", () => {
+    const [role] = blocksOf(
+      view({ kind: "unconfirmed" }, { role: `<!channel> ${"r".repeat(4000)}` }),
+    );
+    expect(role?.text?.type).toBe("plain_text");
+    expect(role?.text?.text).toStartWith("<!channel> rrr");
+    expect([...(role?.text?.text ?? "")].length).toBe(3000);
+  });
+});

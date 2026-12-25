@@ -1,0 +1,586 @@
+import {
+  type RoutineSchedule,
+  SLACK_EMOJI_GUIDE,
+  SLACK_INTERACTION_ACTIONS,
+  type SlackInteractionValue,
+  slackDateTime,
+  type UserLocale,
+} from "@werft-ai/contracts";
+import { isSafeLink } from "./slack-presentation.ts";
+import { button, escapeMrkdwn, plain } from "./slack-prompts.ts";
+import { routineScheduleWords } from "./slack-routine-proposal.ts";
+
+/** Where a piece of work was asked for, as its row says it. */
+export type HomePlace =
+  | { kind: "channel"; channelId: string }
+  | { kind: "dm" | "web" };
+
+/** A question or a permission request that waits on the person. */
+export type HomeWaiting = {
+  sessionId: string;
+  requestId: string;
+  kind: "question" | "permission";
+  /** The question asked, or the title of the work that asks permission. */
+  text: string | null;
+  place: HomePlace;
+  askedAt: Date;
+  /** Whether its card in Slack takes the answer; else it is given on the web. */
+  onCard: boolean;
+  webUrl: string | null;
+};
+
+/** Work the person asked for that has not ended. */
+export type HomeRunning = {
+  sessionId: string;
+  title: string | null;
+  place: HomePlace;
+  since: Date;
+  /** The Slack post it started from; null when it has none. */
+  permalink: string | null;
+  webUrl: string | null;
+  /** The thread's link, which a stop is judged at; null where it has none, or for one who may not stop it. */
+  stopLinkId: string | null;
+};
+
+/** A routine of the person's, or one look back at a thread they asked for. */
+export type HomeScheduled =
+  | {
+      kind: "routine";
+      id: string;
+      name: string;
+      channelId: string;
+      schedule: RoutineSchedule;
+      paused: boolean;
+      may: { pause: boolean; resume: boolean };
+    }
+  | {
+      kind: "follow_up";
+      id: string;
+      note: string | null;
+      channelId: string | null;
+      dueAt: Date;
+    };
+
+export type HomeWork = {
+  waiting: readonly HomeWaiting[];
+  running: readonly HomeRunning[];
+  scheduled: readonly HomeScheduled[];
+};
+
+/** `off`: an admin has not turned the workspace's GitHub accounts on. */
+export type HomeAccounts = {
+  slack: { name: string | null };
+  github: { name: string | null } | "not_linked" | "off";
+};
+
+/**
+ * Who is looking at the tab. One `unconfirmed` is told of the agent alone:
+ * who they are is not known, or they are no member of the workspace.
+ */
+export type HomeViewer =
+  | { kind: "confirmed"; work: HomeWork; accounts: HomeAccounts }
+  | { kind: "unlinked" | "stale" | "unconfirmed" };
+
+export type HomeList = keyof HomeWork;
+
+type HomeMessages = Readonly<{
+  lists: Readonly<Record<HomeList, string>>;
+  showAll: string;
+  answer: string;
+  stop: string;
+  pause: string;
+  resume: string;
+  paused: string;
+  openWeb: string;
+  dm: string;
+  web: string;
+  untitled: string;
+  permissionFor: (title: string) => string;
+  lookBack: string;
+  once: (at: string) => string;
+  elapsed: Readonly<
+    Record<"now" | "minutes" | "hours" | "days", (count: number) => string>
+  >;
+  moreOnWeb: (count: number) => string;
+  accounts: string;
+  manage: string;
+  linked: string;
+  notLinked: string;
+  link: string;
+  githubOff: string;
+  slackAccount: string;
+  githubAccount: string;
+  linkSlack: string;
+  linkSlackAgain: string;
+  call: string;
+  callHow: (bot: string) => string;
+  channels: string;
+  noChannels: string;
+  more: (count: number) => string;
+  add: string;
+  /** The title and the way out of a small window that only says something. */
+  notice: string;
+  close: string;
+  /** To a presser whose account was not confirmed. */
+  refused: Readonly<Record<"link" | "unconfirmed", string>>;
+}>;
+
+export const SLACK_HOME_MESSAGES: Readonly<Record<UserLocale, HomeMessages>> = {
+  ko: {
+    lists: {
+      waiting: "나를 기다리는 것",
+      running: "지금 하는 일",
+      scheduled: "정해진 시간에 하는 일",
+    },
+    showAll: "모두 보기",
+    answer: "답하기",
+    stop: "멈추기",
+    pause: "멈추기",
+    resume: "다시 켜기",
+    paused: "멈춰 있음",
+    openWeb: "웹에서 열기",
+    dm: "1:1 대화",
+    web: "웹",
+    untitled: "제목 없는 작업",
+    permissionFor: (title) => `‘${title}’ 작업이 허락을 기다려요`,
+    lookBack: "한 번 다시 보기",
+    once: (at) => `${at}, 한 번`,
+    elapsed: {
+      now: () => "방금 시작했어요",
+      minutes: (count) => `${count}분째`,
+      hours: (count) => `${count}시간째`,
+      days: (count) => `${count}일째`,
+    },
+    moreOnWeb: (count) => `${count}개가 더 있어요. 웹에서 모두 볼 수 있어요.`,
+    accounts: "내 계정 연결",
+    manage: "관리",
+    linked: "연결됨",
+    notLinked: "연결 안 됨",
+    link: "연결",
+    githubOff: "워크스페이스 관리자가 GitHub 연동을 켜면 연결할 수 있어요.",
+    slackAccount: "Slack 계정",
+    githubAccount: "GitHub 계정",
+    linkSlack:
+      "아직 Werft와 연결되지 않았어요. 연결하면 일을 맡기고, 맡긴 일을 여기서 볼 수 있어요.",
+    linkSlackAgain:
+      "Werft와의 연결을 다시 확인해야 해요. 다시 연결해 주세요. 연결하면 맡긴 일을 여기서 볼 수 있어요.",
+    call: "부르는 법",
+    callHow: (bot) =>
+      `채널 글에 ${bot} 멘션을 넣으면 답해요. 위쪽 메시지 탭에서 바로 말을 걸어도 돼요.`,
+    channels: "연결된 채널",
+    noChannels: "아직 연결된 공개 채널이 없어요.",
+    more: (count) => `외 ${count}개`,
+    add: "채널에 추가",
+    notice: "안내",
+    close: "닫기",
+    refused: {
+      link: "Slack 계정을 Werft와 연결한 뒤에 할 수 있어요.",
+      unconfirmed:
+        "워크스페이스 구성원인지 확인하지 못해서 할 수 없어요. 구성원이라면 잠시 뒤 다시 시도해 주세요.",
+    },
+  },
+  ja: {
+    lists: {
+      waiting: "自分の対応待ち",
+      running: "実行中の作業",
+      scheduled: "予定されている作業",
+    },
+    showAll: "すべて表示",
+    answer: "回答する",
+    stop: "停止",
+    pause: "一時停止",
+    resume: "再開",
+    paused: "一時停止中",
+    openWeb: "Webで開く",
+    dm: "ダイレクトメッセージ",
+    web: "Web",
+    untitled: "無題の作業",
+    permissionFor: (title) => `「${title}」の作業が許可を待っています`,
+    lookBack: "一度だけの見直し",
+    once: (at) => `${at}、一度だけ`,
+    elapsed: {
+      now: () => "開始したばかりです",
+      minutes: (count) => `${count}分経過`,
+      hours: (count) => `${count}時間経過`,
+      days: (count) => `${count}日経過`,
+    },
+    moreOnWeb: (count) => `ほかに${count}件あります。Webですべて表示できます。`,
+    accounts: "連携アカウント",
+    manage: "管理",
+    linked: "連携済み",
+    notLinked: "未連携",
+    link: "連携する",
+    githubOff: "ワークスペース管理者がGitHub連携を有効にすると連携できます。",
+    slackAccount: "Slackアカウント",
+    githubAccount: "GitHubアカウント",
+    linkSlack:
+      "まだWerftと連携していません。連携すると、作業を依頼し、依頼した作業をここで確認できます。",
+    linkSlackAgain:
+      "Werftとの連携をもう一度確認する必要があります。連携し直してください。連携すると、依頼した作業をここで確認できます。",
+    call: "呼び方",
+    callHow: (bot) =>
+      `チャンネルの投稿で${bot}をメンションすると答えます。上のメッセージタブから直接話しかけることもできます。`,
+    channels: "接続済みのチャンネル",
+    noChannels: "接続済みの公開チャンネルはまだありません。",
+    more: (count) => `ほか${count}件`,
+    add: "チャンネルに追加",
+    notice: "お知らせ",
+    close: "閉じる",
+    refused: {
+      link: "SlackアカウントをWerftと連携すると操作できます。",
+      unconfirmed:
+        "ワークスペースのメンバーであることを確認できなかったため、操作できません。メンバーの場合は、しばらくしてからもう一度お試しください。",
+    },
+  },
+  en: {
+    lists: {
+      waiting: "Waiting for you",
+      running: "Working on now",
+      scheduled: "Scheduled work",
+    },
+    showAll: "Show all",
+    answer: "Answer",
+    stop: "Stop",
+    pause: "Pause",
+    resume: "Turn back on",
+    paused: "Paused",
+    openWeb: "Open on the web",
+    dm: "Direct message",
+    web: "Web",
+    untitled: "Untitled work",
+    permissionFor: (title) => `“${title}” is waiting for permission`,
+    lookBack: "One-time follow-up",
+    once: (at) => `${at}, once`,
+    elapsed: {
+      now: () => "Just started",
+      minutes: (count) => `${count} min so far`,
+      hours: (count) => `${count} hr so far`,
+      days: (count) => `${count} ${count === 1 ? "day" : "days"} so far`,
+    },
+    moreOnWeb: (count) => `${count} more. See them all on the web.`,
+    accounts: "Linked accounts",
+    manage: "Manage",
+    linked: "Linked",
+    notLinked: "Not linked",
+    link: "Link",
+    githubOff: "You can link it once a workspace admin turns GitHub on.",
+    slackAccount: "Slack account",
+    githubAccount: "GitHub account",
+    linkSlack:
+      "Not linked to Werft yet. Link it to ask for work and see that work here.",
+    linkSlackAgain:
+      "Your link to Werft needs to be confirmed again. Please link it again to see your work here.",
+    call: "How to call it",
+    callHow: (bot) =>
+      `Mention ${bot} in a channel post and it answers. You can also write to it in the Messages tab above.`,
+    channels: "Connected channels",
+    noChannels: "No public channels connected yet.",
+    more: (count) => `and ${count} more`,
+    add: "Add to a channel",
+    notice: "Notice",
+    close: "Close",
+    refused: {
+      link: "Link your Slack account to Werft first.",
+      unconfirmed:
+        "We couldn't confirm that you are a member of this workspace, so nothing was done. If you are, try again in a moment.",
+    },
+  },
+};
+
+// What a list shows on the tab itself; the rest opens in a window.
+const SHOWN_ROWS = 3;
+// A view holds 100 blocks: a window's rows leave room for its last line.
+const WINDOW_ROWS = 95;
+// A Home view holds 100 blocks; the channels share one line well below that.
+const SHOWN_CHANNELS = 20;
+// Slack refuses a section past 3,000 characters.
+const SECTION_MAX = 3000;
+const ROW_TITLE_MAX = 200;
+
+const SLACK_ID = /^[A-Z0-9]{2,32}$/;
+
+const clip = (value: string, max: number) => {
+  const chars = [...value];
+  return chars.length > max ? `${chars.slice(0, max - 1).join("")}…` : value;
+};
+
+const section = (text: string, accessory?: unknown) => ({
+  type: "section",
+  text: { type: "mrkdwn", text },
+  ...(accessory === undefined ? {} : { accessory }),
+});
+
+const context = (text: string) => ({
+  type: "context",
+  elements: [{ type: "mrkdwn", text }],
+});
+
+/** One line of someone's words: nothing in it mentions anyone or links. */
+const words = (text: string) =>
+  escapeMrkdwn(clip(text.replace(/\s+/g, " ").trim(), ROW_TITLE_MAX));
+
+/** A button that opens a page: Slack opens it, and nothing acts on its press. */
+export const homeLinkButton = (text: string, url: string) => ({
+  type: "button",
+  action_id: SLACK_INTERACTION_ACTIONS.homeLink,
+  text: plain(text, 75),
+  url,
+});
+
+const linkTo = (text: string, url: string | null) =>
+  url !== null && isSafeLink(url) ? homeLinkButton(text, url) : undefined;
+
+const placeText = (place: HomePlace, m: HomeMessages) =>
+  place.kind === "channel" && SLACK_ID.test(place.channelId)
+    ? `<#${place.channelId}>`
+    : place.kind === "dm"
+      ? m.dm
+      : m.web;
+
+function elapsedText(since: Date, now: Date, m: HomeMessages): string {
+  const minutes = Math.floor((now.getTime() - since.getTime()) / 60_000);
+  if (minutes < 1) return m.elapsed.now(0);
+  if (minutes < 60) return m.elapsed.minutes(minutes);
+  const hours = Math.floor(minutes / 60);
+  return hours < 24
+    ? m.elapsed.hours(hours)
+    : m.elapsed.days(Math.floor(hours / 24));
+}
+
+const requestValue = (value: SlackInteractionValue) => JSON.stringify(value);
+
+function waitingRow(row: HomeWaiting, m: HomeMessages) {
+  const title = words(row.text ?? m.untitled);
+  return section(
+    `${row.kind === "permission" ? m.permissionFor(title) : title}\n${placeText(row.place, m)} · ${slackDateTime(row.askedAt)}`,
+    row.onCard
+      ? button(
+          m.answer,
+          SLACK_INTERACTION_ACTIONS.homeAnswer,
+          requestValue({ s: row.sessionId, r: row.requestId }),
+        )
+      : linkTo(m.openWeb, row.webUrl),
+  );
+}
+
+function runningRow(row: HomeRunning, m: HomeMessages, now: Date) {
+  const title = words(row.title ?? m.untitled);
+  const link = row.permalink ?? row.webUrl;
+  const named =
+    link !== null && isSafeLink(link)
+      ? `<${link}|${title.replaceAll("|", "¦")}>`
+      : title;
+  return section(
+    `${named}\n${placeText(row.place, m)} · ${elapsedText(row.since, now, m)}`,
+    row.stopLinkId === null
+      ? undefined
+      : button(
+          m.stop,
+          SLACK_INTERACTION_ACTIONS.homeStopWork,
+          requestValue({ s: row.sessionId, r: row.stopLinkId }),
+        ),
+  );
+}
+
+function scheduledRow(row: HomeScheduled, m: HomeMessages, locale: UserLocale) {
+  const place =
+    row.channelId !== null && SLACK_ID.test(row.channelId)
+      ? ` · <#${row.channelId}>`
+      : "";
+  if (row.kind === "follow_up") {
+    return section(
+      `${words(row.note ?? m.lookBack)}\n${m.once(slackDateTime(row.dueAt))}${place}`,
+      button(
+        m.stop,
+        SLACK_INTERACTION_ACTIONS.homeFollowUpStop,
+        JSON.stringify({ t: row.id }),
+      ),
+    );
+  }
+  const value = JSON.stringify({ t: row.id });
+  return section(
+    `${words(row.name)}\n${row.paused ? m.paused : routineScheduleWords(row.schedule, locale)}${place}`,
+    row.paused
+      ? row.may.resume
+        ? button(m.resume, SLACK_INTERACTION_ACTIONS.homeRoutineResume, value)
+        : undefined
+      : row.may.pause
+        ? button(m.pause, SLACK_INTERACTION_ACTIONS.homeRoutinePause, value)
+        : undefined,
+  );
+}
+
+function rowsOf(
+  work: HomeWork,
+  list: HomeList,
+  locale: UserLocale,
+  now: Date,
+): unknown[] {
+  const m = SLACK_HOME_MESSAGES[locale];
+  switch (list) {
+    case "waiting":
+      return work.waiting.map((row) => waitingRow(row, m));
+    case "running":
+      return work.running.map((row) => runningRow(row, m, now));
+    case "scheduled":
+      return work.scheduled.map((row) => scheduledRow(row, m, locale));
+  }
+}
+
+const HOME_LISTS: readonly HomeList[] = ["waiting", "running", "scheduled"];
+
+/** The lists of the person's work, each left out when it is empty. */
+function workBlocks(work: HomeWork, locale: UserLocale, now: Date): unknown[] {
+  const m = SLACK_HOME_MESSAGES[locale];
+  return HOME_LISTS.flatMap((list) => {
+    const rows = rowsOf(work, list, locale, now);
+    if (rows.length === 0) return [];
+    return [
+      section(
+        `*${m.lists[list]}*`,
+        rows.length > SHOWN_ROWS
+          ? button(m.showAll, SLACK_INTERACTION_ACTIONS.homeShowAll, list)
+          : undefined,
+      ),
+      ...rows.slice(0, SHOWN_ROWS),
+    ];
+  });
+}
+
+/** A window that only says something, with a page to go to when it has one. */
+export function slackHomeNoticeView(
+  locale: UserLocale,
+  text: string,
+  linkUrl?: string,
+): Record<string, unknown> {
+  const m = SLACK_HOME_MESSAGES[locale];
+  return {
+    type: "modal",
+    title: plain(m.notice, 24),
+    close: plain(m.close, 24),
+    blocks: [section(escapeMrkdwn(text), linkTo(m.openWeb, linkUrl ?? null))],
+  };
+}
+
+/** Every row of one list, in a window over the tab. */
+export function slackHomeListView(input: {
+  locale: UserLocale;
+  list: HomeList;
+  work: HomeWork;
+  webUrl: string | null;
+  now: Date;
+}): Record<string, unknown> {
+  const m = SLACK_HOME_MESSAGES[input.locale];
+  const rows = rowsOf(input.work, input.list, input.locale, input.now);
+  const left = rows.length - WINDOW_ROWS;
+  return {
+    type: "modal",
+    callback_id: SLACK_HOME_LIST_CALLBACK,
+    private_metadata: input.list,
+    title: plain(m.lists[input.list], 24),
+    close: plain(m.close, 24),
+    blocks: [
+      ...rows.slice(0, WINDOW_ROWS),
+      ...(left > 0
+        ? [section(m.moreOnWeb(left), linkTo(m.openWeb, input.webUrl ?? null))]
+        : []),
+      // Slack takes no window without a block.
+      ...(rows.length === 0 ? [context(SLACK_HOME_EMPTY[input.locale])] : []),
+    ],
+  };
+}
+
+export const SLACK_HOME_LIST_CALLBACK = "home.list";
+
+const SLACK_HOME_EMPTY: Readonly<Record<UserLocale, string>> = {
+  ko: "이제 남은 것이 없어요.",
+  ja: "残っているものはありません。",
+  en: "Nothing left here.",
+};
+
+function accountBlocks(
+  accounts: HomeAccounts,
+  locale: UserLocale,
+  connectUrl: string,
+): unknown[] {
+  const m = SLACK_HOME_MESSAGES[locale];
+  const { slack, github } = accounts;
+  const named = (name: string | null) =>
+    `${m.linked}${name === null ? "" : ` · ${words(name)}`}`;
+  return [
+    section(
+      `*${m.accounts}*`,
+      button(m.manage, SLACK_INTERACTION_ACTIONS.homeAccounts, "open"),
+    ),
+    section(`Slack · ${named(slack.name)}`),
+    typeof github === "object"
+      ? section(`GitHub · ${named(github.name)}`)
+      : section(
+          `GitHub · ${m.notLinked}${github === "off" ? ` · ${m.githubOff}` : ""}`,
+          github === "off" ? undefined : linkTo(m.link, connectUrl),
+        ),
+  ];
+}
+
+/**
+ * The Home tab as one person sees it. Their own work and accounts are drawn
+ * for a confirmed person alone; anyone else reads of the agent, and a member
+ * who has not linked their account is asked to. Only public channels are
+ * named: every member of the workspace can open the tab.
+ */
+export function slackAppHomeView(input: {
+  locale: UserLocale;
+  role: string;
+  botUserId: string;
+  channelIds: readonly string[];
+  /** The console's Slack settings of the agent; null with no console. */
+  settingsUrl: string | null;
+  /** The web page where a person links their accounts; empty with no console. */
+  connectUrl: string;
+  /** The agent's app hears an emoji put on a message. */
+  emoji: boolean;
+  viewer: HomeViewer;
+  now: Date;
+}): Record<string, unknown> {
+  const { locale, viewer, connectUrl } = input;
+  const m = SLACK_HOME_MESSAGES[locale];
+  const channels = input.channelIds.filter((id) => SLACK_ID.test(id));
+  const shown = channels.slice(0, SHOWN_CHANNELS).map((id) => `<#${id}>`);
+  const rest = channels.length - shown.length;
+  const bot = SLACK_ID.test(input.botUserId) ? `<@${input.botUserId}>` : "@";
+  const role = input.role.trim();
+  const introduction = [
+    ...(role === ""
+      ? []
+      : [{ type: "section", text: plain(role, SECTION_MAX) }]),
+    ...(viewer.kind === "unlinked" || viewer.kind === "stale"
+      ? [
+          section(
+            `*${m.slackAccount}*\n${viewer.kind === "stale" ? m.linkSlackAgain : m.linkSlack}`,
+            linkTo(m.link, connectUrl),
+          ),
+        ]
+      : []),
+    section(`*${m.call}*`),
+    section(m.callHow(bot)),
+    ...(input.emoji ? [section(SLACK_EMOJI_GUIDE[locale])] : []),
+  ];
+  const add =
+    input.settingsUrl === null ? "" : ` · <${input.settingsUrl}|${m.add}>`;
+  return {
+    type: "home",
+    blocks: [
+      ...(viewer.kind === "confirmed"
+        ? [
+            ...workBlocks(viewer.work, locale, input.now),
+            ...accountBlocks(viewer.accounts, locale, connectUrl),
+          ]
+        : introduction),
+      context(
+        shown.length === 0
+          ? `${m.noChannels}${add}`
+          : `${m.channels} ${[...shown, ...(rest > 0 ? [m.more(rest)] : [])].join(" ")}${add}`,
+      ),
+    ],
+  };
+}

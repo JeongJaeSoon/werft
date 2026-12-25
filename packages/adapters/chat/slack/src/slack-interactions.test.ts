@@ -492,6 +492,7 @@ function deps(): SlackInteractionDeps {
       },
       updateMessage: record("update") as never,
       openView: record("view", { viewId: "V1" }) as never,
+      pushView: record("viewPush", { viewId: "V2" }) as never,
       updateView: async (...args: unknown[]) => {
         calls.push({ method: "viewUpdate", args });
         if (viewUpdateError !== null) throw viewUpdateError;

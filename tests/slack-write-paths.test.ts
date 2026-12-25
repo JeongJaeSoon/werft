@@ -122,13 +122,15 @@ test("each writer of outbox rows past the store is one of these", () => {
 test("each call that writes in Slack is one of these", () => {
   expect(
     uses(
-      /(?:(?:slack|[aA]pi)\s*\.(?:postMessage|editMessage|deleteMessage|updateMessage|postEphemeral|setStatus|openView|updateView|publishView|addReaction)\??\.?|\bpostAgentEphemeral)\(/g,
+      /(?:(?:slack|[aA]pi)\s*\.(?:postMessage|editMessage|deleteMessage|updateMessage|postEphemeral|setStatus|openView|pushView|updateView|publishView|addReaction)\??\.?|\bpostAgentEphemeral)\(/g,
     ),
   ).toEqual({
     // Alone to the person who wrote or pressed.
     [`${host}/slack/main.ts`]: 1,
     [`${slack}/slack-account-ask.ts`]: 1,
     [`${slack}/slack-app-home.ts`]: 1,
+    // Windows over the Home tab, to a presser confirmed at the press.
+    [`${slack}/slack-home-press.ts`]: 2,
     [`${slack}/slack-emoji-ask.ts`]: 1,
     // `postAgentEphemeral` and the post in it, for the callers listed here.
     [`${slack}/slack-sender-name.ts`]: 2,

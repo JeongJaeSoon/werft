@@ -105,6 +105,20 @@ export const SLACK_INTERACTION_ACTIONS = {
    * sees, one button each. Its value is a `slackEmojiPickValueSchema`.
    */
   emojiPick: "emoji.pick",
+  /**
+   * The buttons of the Home tab and the windows it opens. A press there
+   * carries no channel and no message, so none of these is a card's; each is
+   * judged for the presser when it is pressed.
+   */
+  homeLink: "home.link",
+  homeShowAll: "home.show_all",
+  homeAnswer: "home.answer",
+  homeStopWork: "home.stop_work",
+  homeRoutinePause: "home.routine_pause",
+  homeRoutineResume: "home.routine_resume",
+  homeFollowUpStop: "home.follow_up_stop",
+  homeAccounts: "home.accounts",
+  homeUnlink: "home.unlink",
 } as const;
 export const SLACK_QUESTION_VIEW_CALLBACK = "question.answer";
 /** Retired with its button: a modal still open submits nothing. */
@@ -234,6 +248,23 @@ export const slackEphemeralBlockActionsPayloadSchema = z.looseObject({
     .optional(),
 });
 
+/** A press on the Home tab, or in a window opened from it. */
+export const slackHomeActionsPayloadSchema = z.looseObject({
+  type: z.literal("block_actions"),
+  api_app_id: slackId,
+  team: z.looseObject({ id: slackId }),
+  user: z.looseObject({ id: slackId }),
+  container: z.looseObject({ type: z.literal("view") }),
+  view: z.looseObject({
+    id: z.string().min(1).max(64),
+    type: z.enum(["home", "modal"]),
+    callback_id: z.string().max(255).default(""),
+    private_metadata: z.string().max(3000).default(""),
+  }),
+  trigger_id: z.string().min(1).max(256),
+  actions: slackBlockActionsPayloadSchema.shape.actions,
+});
+
 export const slackViewSubmissionPayloadSchema = z.looseObject({
   type: z.literal("view_submission"),
   api_app_id: slackId,
@@ -296,6 +327,9 @@ export type SlackQuestionViewMetadata = z.infer<
 >;
 export type SlackBlockActionsPayload = z.infer<
   typeof slackBlockActionsPayloadSchema
+>;
+export type SlackHomeActionsPayload = z.infer<
+  typeof slackHomeActionsPayloadSchema
 >;
 export type SlackViewSubmissionPayload = z.infer<
   typeof slackViewSubmissionPayloadSchema

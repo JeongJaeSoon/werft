@@ -21,6 +21,7 @@ import {
   sessionLinkIdSchema,
   slackBlockActionsPayloadSchema,
   slackEphemeralBlockActionsPayloadSchema,
+  slackHomeActionsPayloadSchema,
   slackInteractionPayloadSchema,
   slackInteractionValueSchema,
   slackMessageActionPayloadSchema,
@@ -87,6 +88,7 @@ import {
   verifySlackRequest,
 } from "./slack-events-service.ts";
 import { tryPlanWindow } from "./slack-fold-trial.ts";
+import { createHomePress } from "./slack-home-press.ts";
 import type { SlackInboxLogger } from "./slack-inbox.ts";
 import { createListenPress, type ListenChanger } from "./slack-listen-press.ts";
 import {
@@ -167,7 +169,12 @@ export type SlackInteractionDeps = WorkPressDeps & {
   /** The MCP account questions a turn's requester alone is asked. */
   mcpAsks?: Pick<McpAccountAskStore, "forPress" | "choose">;
   slack: Pick<SlackBotApi, "userInfo"> &
-    Required<Pick<SlackBotApi, "updateMessage" | "openView" | "updateView">> &
+    Required<
+      Pick<
+        SlackBotApi,
+        "updateMessage" | "openView" | "pushView" | "updateView"
+      >
+    > &
     Pick<SlackBotSender, "postEphemeral">;
   botToken(workspaceId: string, slackAppId: string): Promise<string | null>;
   outbox: SurfaceOutboxCards & Pick<SurfaceOutboxWriter, "readerLocale">;
@@ -309,6 +316,7 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
   ]);
   const pressEmojiPick = createEmojiPickPress(pressHost, deps);
   const pressAskMenu = createAskMenuPress(pressHost, { ...deps, now });
+  const pressHome = createHomePress(pressHost, deps);
 
   /**
    * Redraws a card from its request as stored, in the language it was
@@ -1432,6 +1440,12 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
           ? pressEmojiPick
           : pressMcpAsk;
         return press(agentId, target, alone.data);
+      }
+      const home = slackHomeActionsPayloadSchema.safeParse(parsed.data);
+      if (home.success) {
+        return home.data.api_app_id === app.appId
+          ? pressHome(agentId, target, home.data)
+          : ok("app_mismatch");
       }
       const actions = slackBlockActionsPayloadSchema.safeParse(parsed.data);
       if (actions.success) {

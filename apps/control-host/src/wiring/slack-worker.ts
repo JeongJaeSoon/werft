@@ -202,11 +202,14 @@ export function wireSlackInbound(deps: SlackInboundDeps): SlackInboundHandler {
       agents: deps.identities,
       apps: deps.homeAgents,
       bindings: deps.bindings,
+      links: deps.links,
       readers: deps.homeReaders,
       slack: slackApi,
       botToken,
       settingsUrl: (agentId) =>
         slackAgentSettingsUrl(deps.consoleOrigin, agentId),
+      connectUrl: slackConnectUrl(deps.consoleOrigin),
+      logger: deps.logger,
       next: createSlackSessionStoppedHandler({
         authorization: deps.authorization,
         agents: deps.identities,
