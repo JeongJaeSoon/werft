@@ -23,6 +23,7 @@ import {
   emptyJoinedSlackTurns,
   leaveToPurge,
   lockSessionForControl,
+  recordSessionPurge,
 } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { revokeUnlessVerifiedSince } from "./slack-install-states.ts";
@@ -240,7 +241,7 @@ const startedSessions = (b: Install) => sql`
 /**
  * Closes the session as an operator's close does and, once nothing runs for
  * it and its workspace is given up, leaves it to the session purge job, which
- * also removes its stored objects and records the deletion.
+ * also removes its stored objects.
  */
 function handOver(
   db: Database,
@@ -346,7 +347,11 @@ export function createPostgresSlackUninstallPurge(
     );
     let busy = 0;
     for (const { id } of sessions) {
-      if ((await handOver(db, now, booking.id, id)) === "waiting") busy += 1;
+      const outcome = await handOver(db, now, booking.id, id);
+      if (outcome === "waiting") busy += 1;
+      // From here the session is shown to nobody, so a backup from before
+      // must not show it either. One not recorded now is by the purge job.
+      if (outcome === "handed") await recordSessionPurge(db, deletions, id);
     }
     return purgeRecords(now, booking.id, busy);
   };
@@ -396,7 +401,8 @@ export function createPostgresSlackUninstallPurge(
 /**
  * Carries out a recorded pass in a restored database: the install is revoked
  * again, and what it had brought in by the record's time goes. Its sessions
- * have records of their own. False when it was already.
+ * have records of their own. False when it was already; "other_workspace",
+ * and nothing done, when the install is not of the record's.
  *
  * An install verified after the record keeps its connection and everything:
  * the pass did not commit, and a reinstall keeps what is not yet deleted.
@@ -404,14 +410,17 @@ export function createPostgresSlackUninstallPurge(
 export function purgeSlackInstallAgain(
   db: Database,
   record: SurfaceInstallPurgeRecord,
-): Promise<boolean> {
+): Promise<boolean | "other_workspace"> {
   return db.transaction(async (tx) => {
-    if (!(await claimDeletionRecord(tx, record))) return false;
     const [install] = rowsOf<Install>(
       await tx.execute(sql`
         SELECT id AS installation_id, workspace_id, app_id, team_id
         FROM slack_installations WHERE id = ${record.installation_id}::uuid`),
     );
+    if (install && install.workspace_id !== record.workspace_id) {
+      return "other_workspace";
+    }
+    if (!(await claimDeletionRecord(tx, record))) return false;
     if (!install) return true;
     const revoked = await revokeUnlessVerifiedSince(
       tx,

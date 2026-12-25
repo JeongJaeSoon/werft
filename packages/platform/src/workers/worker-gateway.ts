@@ -1,4 +1,4 @@
-import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import type {
   AdditionalWorkspaceRepository,
   AllowCheckRequest,
@@ -65,6 +65,7 @@ import {
   WORKSPACE_STOPPED_MESSAGE,
   WORKSPACE_STOPPED_REASON,
 } from "@werft-ai/contracts";
+import { isWireValue, mint, WIRE_VALUES } from "@werft-ai/system";
 import {
   type AuthorizationPolicy,
   type CallerLimitDimension,
@@ -72,7 +73,6 @@ import {
 } from "../access-control/index.ts";
 import {
   hashJudgmentToken,
-  JUDGMENT_TOKEN_PREFIX,
   type JudgeConnections,
   type JudgmentEgressStore,
 } from "../achievements/index.ts";
@@ -162,7 +162,6 @@ import type {
 import {
   hashTitleToken,
   type SessionTitler,
-  TITLE_TOKEN_PREFIX,
   titleRequestLimits,
   titleRun,
 } from "../titles/index.ts";
@@ -424,14 +423,6 @@ export const hashWorkerToken = hashToken;
  */
 export function launchNonceFingerprint(nonceHash: Uint8Array): string {
   return createHash("sha256").update(nonceHash).digest("hex");
-}
-
-export function generateLaunchNonce(): string {
-  return `wln_${randomBytes(32).toString("base64url")}`;
-}
-
-function generateSessionToken(): string {
-  return `wsc_${randomBytes(32).toString("base64url")}`;
 }
 
 /**
@@ -1340,7 +1331,7 @@ export function createWorkerGateway(
     token: string,
     proxy: ProxyReads,
   ): Promise<EgressGrant | null> {
-    if (deps.titles === undefined || !token.startsWith(TITLE_TOKEN_PREFIX)) {
+    if (deps.titles === undefined || !isWireValue("titleToken", token)) {
       return null;
     }
     const tokenHash = hashTitleToken(token);
@@ -1427,8 +1418,8 @@ export function createWorkerGateway(
     if (deps.meteredCalls === undefined || exchangeId === undefined) {
       return null;
     }
-    const gate = deps.meteredCalls.gates.find(({ prefix }) =>
-      token.startsWith(prefix),
+    const gate = deps.meteredCalls.gates.find((one) =>
+      isWireValue(one.tokenName, token),
     );
     if (gate === undefined) return null;
     // Before the token is bound or anything reserved on it.
@@ -1692,7 +1683,7 @@ export function createWorkerGateway(
         );
       }
       const at = now();
-      const sessionToken = generateSessionToken();
+      const sessionToken = mint("runToken");
       const providerToken = generateEgressToken("provider");
       const repositoryToken = generateEgressToken("repository");
       const objectStoreToken = generateEgressToken("object_store");
@@ -1727,7 +1718,7 @@ export function createWorkerGateway(
             }),
         ...(deps.engines === undefined ? {} : { engines: deps.engines }),
         ...(deps.skillCalling && { skillCalling: deps.skillCalling }),
-        attemptId: `att_${randomUUID()}`,
+        attemptId: `${WIRE_VALUES.attemptId.prefix}${randomUUID()}`,
         credentialHash: hashWorkerToken(sessionToken),
         credentialTtlMs: sessionTokenTtlMs,
         egress: {
@@ -2393,7 +2384,7 @@ export function createWorkerGateway(
         );
       if (
         deps.judgments === undefined ||
-        !request.token.startsWith(JUDGMENT_TOKEN_PREFIX)
+        !isWireValue("judgmentToken", request.token)
       ) {
         throw invalid();
       }

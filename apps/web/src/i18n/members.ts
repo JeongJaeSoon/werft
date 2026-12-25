@@ -32,6 +32,10 @@ export const membersKo = {
     "비활성 구성원의 역할은 다시 활성화한 뒤 바꿀 수 있습니다.",
   "members.disableSelf": "자기 자신은 비활성화할 수 없습니다.",
   "members.primaryOwnerKept": "먼저 프라이머리 오너를 넘기세요.",
+  "members.primaryOwnerRole":
+    "프라이머리 오너는 어드민이 하는 일에 더해 감사 보기와 로그인 방법을 맡습니다. 한 명입니다.",
+  "members.noPrimaryOwner":
+    "이 워크스페이스에는 프라이머리 오너가 없습니다. 운영자 명령으로 프라이머리 오너를 정하세요.",
   "members.disableLastAdmin":
     "하나뿐인 어드민은 비활성화할 수 없습니다 — 다른 사람을 먼저 어드민으로 정하세요.",
   "members.roleSelf": "자기 자신의 역할은 바꿀 수 없습니다.",
@@ -205,6 +209,10 @@ export const membersEn: Record<keyof typeof membersKo, string> = {
   "members.roleDisabled": "Re-enable this member before changing their role.",
   "members.disableSelf": "You cannot disable yourself.",
   "members.primaryOwnerKept": "Transfer primary owner first.",
+  "members.primaryOwnerRole":
+    "The primary owner does everything an admin does, plus audit views and how people sign in. One person.",
+  "members.noPrimaryOwner":
+    "This workspace has no primary owner. Name one with the operator command.",
   "members.disableLastAdmin":
     "The only admin cannot be disabled — make someone else an admin first.",
   "members.roleSelf": "You cannot change your own role.",
@@ -380,6 +388,10 @@ export const membersJa: Record<keyof typeof membersKo, string> = {
     "無効のメンバーのロールは、再有効化してから変更できます。",
   "members.disableSelf": "自分自身は無効化できません。",
   "members.primaryOwnerKept": "先にプライマリーオーナーを移してください。",
+  "members.primaryOwnerRole":
+    "プライマリーオーナーは、管理者の操作に加えて、監査閲覧とログイン方法を担当します。1名です。",
+  "members.noPrimaryOwner":
+    "このワークスペースにはプライマリーオーナーがいません。運用者コマンドでプライマリーオーナーを決めてください。",
   "members.disableLastAdmin":
     "唯一の管理者は無効化できません。先にほかの人を管理者にしてください。",
   "members.roleSelf": "自分自身のロールは変更できません。",

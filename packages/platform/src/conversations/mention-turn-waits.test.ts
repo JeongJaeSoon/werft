@@ -132,6 +132,9 @@ function pass(
           calls.push(`tell ${line} ${turnId}`);
           return web.has(turnId) ? "no_thread" : "enqueued";
         },
+        closeCalls: async (turnId) => {
+          calls.push(`closeCalls ${turnId}`);
+        },
         letGo: async (turnId) => {
           calls.push(`letGo ${turnId}`);
         },

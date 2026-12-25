@@ -1,4 +1,5 @@
 import type { BudgetAccountId, BudgetRootKind } from "@werft-ai/contracts";
+import type { PrefixedValueName } from "@werft-ai/system";
 import type {
   CallNetwork,
   ModelRateBook,
@@ -13,8 +14,8 @@ export type MeteredCallPricedBy = Exclude<PricedBy, "fallback">;
 /**
  * Provider calls that serve no session, each held on a budget account and
  * granted to the proxy on a token its caller's own module issued. The worker
- * gateway is handed these when it is assembled and asks them by a token's
- * prefix; it never learns whom a call serves.
+ * gateway is handed these when it is assembled and asks them by how a token
+ * starts; it never learns whom a call serves.
  */
 export type MeteredCalls = {
   gates: readonly MeteredCallGate[];
@@ -42,8 +43,8 @@ export type MeteredCalls = {
 };
 
 export type MeteredCallGate = {
-  /** Every token this gate answers for starts with it. */
-  prefix: string;
+  /** Which token this gate answers for. */
+  tokenName: PrefixedValueName;
   /**
    * The connection a grant on the token would go out on, read with nothing
    * bound, counted or reserved: null for a token no grant would take. Asked

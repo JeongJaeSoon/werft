@@ -136,6 +136,7 @@ export {
   emptyJoinedSlackTurns,
   leaveToPurge,
   purgeSessionAgain,
+  recordSessionPurge,
 } from "./purge-again.ts";
 export { pushStopped, sessionPushStopped } from "./push-stop.ts";
 export {
@@ -162,6 +163,7 @@ export {
   insertSystemReceiptsFrom,
   insertUnlinkedReceipt,
   principalReceipt,
+  receiptExists,
   requestIdOf,
   systemReceipt,
   unlinkedReceipt,

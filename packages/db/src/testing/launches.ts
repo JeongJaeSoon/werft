@@ -7,11 +7,11 @@ import {
 import {
   type ConfirmExecutionGoneResult,
   DEFAULT_NONCE_TTL_MS,
-  generateLaunchNonce,
   hashWorkerToken,
   type ReserveLaunchInput,
   type SchedulerDemand,
 } from "@werft-ai/platform";
+import { mint } from "@werft-ai/system";
 
 import { fromDbNow } from "../db-clock.ts";
 import {
@@ -128,7 +128,7 @@ export async function insertUnreservedLaunch(
   input: { partition: string },
 ): Promise<TestLaunch> {
   const executionId = `exec-${randomUUID()}`;
-  const nonce = generateLaunchNonce();
+  const nonce = mint("launchToken");
   await db.insert(workerLaunches).values({
     executionId,
     generation: 1,
