@@ -629,7 +629,7 @@ describe("the conversation runtime's routes", () => {
     expect(h.waitCalls).toHaveLength(3);
     expect(h.waitCalls[0]).toEqual({
       runtimeId: call.runtime_id,
-      token: ENV_TOKEN,
+      token: CURRENT_TOKEN,
       turnId: call.turn_id,
       leaseId: call.lease_id,
       args: call.args,
