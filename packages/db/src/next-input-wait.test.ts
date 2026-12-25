@@ -203,6 +203,43 @@ describe("the lock-free question of a waiting nextInput", () => {
     expect(await pending(idle.fence)).toBe(true);
   });
 
+  test("an input written from posts a search found leaves that on the session, beside what it knew", async () => {
+    const { sessionId } = await idleSession();
+    const found = (id: string, day: string) => ({
+      history: [],
+      search: [{ id, name: null }],
+      found_at: `${day}T00:00:00.000Z`,
+    });
+    const kept = async () =>
+      (
+        await db
+          .select({ found: sessions.foundBySearch })
+          .from(sessions)
+          .where(eq(sessions.id, sessionId))
+      )[0]?.found;
+    const send = (foundBySearch?: ReturnType<typeof found>) =>
+      createPostgresSessionUnitOfWork(db).appendInputAtomic({
+        principal: OWNER,
+        sessionId,
+        idempotencyKey: crypto.randomUUID(),
+        payloadHash: crypto.randomUUID(),
+        message: "the routine's input",
+        limits: LIMITS,
+        ...(foundBySearch && { foundBySearch }),
+      });
+    await send(found("C1", "2026-12-05"));
+    await send(found("C2", "2026-12-03"));
+    await send();
+    expect(await kept()).toEqual({
+      history: [],
+      search: [
+        { id: "C2", name: null },
+        { id: "C1", name: null },
+      ],
+      found_at: "2026-12-03T00:00:00.000Z",
+    });
+  });
+
   const SENT_BACK: [string, (idle: Idle) => Promise<unknown>][] = [
     [
       "the scheduler asked the idle worker to stop",

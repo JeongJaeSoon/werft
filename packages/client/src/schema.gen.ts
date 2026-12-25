@@ -24796,6 +24796,20 @@ export interface components {
                 agent_id: string;
                 name: string;
                 instructions: string | null;
+                /** @description The Slack channels a search found the posts in that the instructions were written from (`search`; `history` is empty), and when the first was found. Null for a routine made without a search, once a person changes its instructions, for a caller `instructions` is null for and for a guest; absent from a server older than the field. */
+                found_by_search?: {
+                    history: {
+                        id: string;
+                        name: string | null;
+                        days: number;
+                    }[];
+                    search: {
+                        id: string;
+                        name: string | null;
+                    }[];
+                    /** Format: date-time */
+                    found_at?: string;
+                } | null;
                 schedule: {
                     /** @constant */
                     kind: "once";
@@ -25023,6 +25037,20 @@ export interface components {
                 agent_id: string;
                 name: string;
                 instructions: string | null;
+                /** @description The Slack channels a search found the posts in that the instructions were written from (`search`; `history` is empty), and when the first was found. Null for a routine made without a search, once a person changes its instructions, for a caller `instructions` is null for and for a guest; absent from a server older than the field. */
+                found_by_search?: {
+                    history: {
+                        id: string;
+                        name: string | null;
+                        days: number;
+                    }[];
+                    search: {
+                        id: string;
+                        name: string | null;
+                    }[];
+                    /** Format: date-time */
+                    found_at?: string;
+                } | null;
                 schedule: {
                     /** @constant */
                     kind: "once";
@@ -25131,6 +25159,20 @@ export interface components {
                 agent_id: string | null;
                 name: string;
                 instructions: string | null;
+                /** @description The Slack channels a search found the posts in that the instructions were written from (`search`; `history` is empty), and when the first was found. Null for a routine made without a search, once a person changes its instructions, for a caller `instructions` is null for and for a guest; absent from a server older than the field. */
+                found_by_search?: {
+                    history: {
+                        id: string;
+                        name: string | null;
+                        days: number;
+                    }[];
+                    search: {
+                        id: string;
+                        name: string | null;
+                    }[];
+                    /** Format: date-time */
+                    found_at?: string;
+                } | null;
                 schedule: {
                     /** @constant */
                     kind: "once";
@@ -25243,6 +25285,20 @@ export interface components {
                 agent_id: string;
                 name: string;
                 instructions: string | null;
+                /** @description The Slack channels a search found the posts in that the instructions were written from (`search`; `history` is empty), and when the first was found. Null for a routine made without a search, once a person changes its instructions, for a caller `instructions` is null for and for a guest; absent from a server older than the field. */
+                found_by_search?: {
+                    history: {
+                        id: string;
+                        name: string | null;
+                        days: number;
+                    }[];
+                    search: {
+                        id: string;
+                        name: string | null;
+                    }[];
+                    /** Format: date-time */
+                    found_at?: string;
+                } | null;
                 schedule: {
                     /** @constant */
                     kind: "once";
@@ -25365,6 +25421,20 @@ export interface components {
                 agent_id: string;
                 name: string;
                 instructions: string | null;
+                /** @description The Slack channels a search found the posts in that the instructions were written from (`search`; `history` is empty), and when the first was found. Null for a routine made without a search, once a person changes its instructions, for a caller `instructions` is null for and for a guest; absent from a server older than the field. */
+                found_by_search?: {
+                    history: {
+                        id: string;
+                        name: string | null;
+                        days: number;
+                    }[];
+                    search: {
+                        id: string;
+                        name: string | null;
+                    }[];
+                    /** Format: date-time */
+                    found_at?: string;
+                } | null;
                 schedule: {
                     /** @constant */
                     kind: "once";

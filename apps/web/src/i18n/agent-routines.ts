@@ -74,6 +74,8 @@ export const agentRoutinesKo = {
   "agent.routines.detail.instructions": "할 일",
   "agent.routines.detail.instructionsHidden":
     "이 에이전트를 읽을 수 있는 사람만 할 일을 봅니다.",
+  "agent.routines.detail.madeFromSearch":
+    "검색으로 찾은 글에서 만듦: {channels} ({day})",
   "agent.routines.detail.readOnly": "읽기만 합니다",
   "agent.routines.detail.nextRun": "다음 회차",
   "agent.routines.detail.pausedWhy": "멈춘 까닭",
@@ -334,6 +336,8 @@ export const agentRoutinesEn: Record<keyof typeof agentRoutinesKo, string> = {
   "agent.routines.detail.instructions": "Task",
   "agent.routines.detail.instructionsHidden":
     "Only people who can read this agent see the task.",
+  "agent.routines.detail.madeFromSearch":
+    "Made from posts found by search: {channels} ({day})",
   "agent.routines.detail.readOnly": "Read-only",
   "agent.routines.detail.nextRun": "Next run",
   "agent.routines.detail.pausedWhy": "Paused because",
@@ -599,6 +603,8 @@ export const agentRoutinesJa: Record<keyof typeof agentRoutinesKo, string> = {
   "agent.routines.detail.instructions": "タスク",
   "agent.routines.detail.instructionsHidden":
     "このエージェントを読める人だけがタスクを見られます。",
+  "agent.routines.detail.madeFromSearch":
+    "検索で見つけた投稿から作成: {channels} ({day})",
   "agent.routines.detail.readOnly": "読み取りのみ",
   "agent.routines.detail.nextRun": "次回の実行",
   "agent.routines.detail.pausedWhy": "停止の理由",

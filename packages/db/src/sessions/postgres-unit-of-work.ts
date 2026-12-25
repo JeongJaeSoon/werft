@@ -58,6 +58,7 @@ import {
   sessionRepositoryOf,
   storedPendingReasonHoldsWork,
   transcriptLimitAttention,
+  withFoundBefore,
 } from "@werft-ai/platform";
 import {
   and,
@@ -792,6 +793,7 @@ export function createPostgresSessionUnitOfWork(
             githubPolicyStart: sessions.githubPolicyStart,
             callerLimit: sessions.callerLimit,
             preview: sessions.preview,
+            foundBySearch: sessions.foundBySearch,
           })
           .from(sessions)
           .where(
@@ -1075,6 +1077,12 @@ export function createPostgresSessionUnitOfWork(
           .update(sessions)
           .set({
             ...(revived ? { status: "queued" as const } : {}),
+            ...(input.foundBySearch && {
+              foundBySearch: withFoundBefore(
+                input.foundBySearch,
+                session.foundBySearch,
+              ),
+            }),
             updatedAt: new Date(),
           })
           .where(eq(sessions.id, sessionId));

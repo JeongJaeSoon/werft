@@ -88,6 +88,36 @@ describe("루틴 한 줄의 쪽", () => {
     expect(screen.getByRole("table", { name: "회차 기록" })).toBeDefined();
   });
 
+  test.each([
+    ["ko", "검색으로 찾은 글에서 만듦: #product, #C0SALES ("],
+    ["en", "Made from posts found by search: #product, #C0SALES ("],
+    ["ja", "検索で見つけた投稿から作成: #product、#C0SALES ("],
+  ] as const)(
+    "a task written from posts a search found says which channels and when (%s)",
+    async (locale, words) => {
+      const line = routine({
+        found_by_search: {
+          history: [],
+          search: [
+            { id: "C0PRODUCT", name: "product" },
+            { id: "C0SALES", name: null },
+          ],
+          found_at: "2026-12-03T04:12:00.000Z",
+        },
+      });
+      renderAt(detailAt(line.id), page(line), locale);
+      const task = await screen.findByText(line.instructions ?? "");
+      expect(task.closest("dd")?.textContent).toContain(words);
+    },
+  );
+
+  test("a task written from none says nothing of a search", async () => {
+    const line = routine({ found_by_search: null });
+    renderAt(detailAt(line.id), page(line));
+    const task = await screen.findByText(line.instructions ?? "");
+    expect(task.closest("dd")?.textContent).toBe(line.instructions ?? "");
+  });
+
   test("the runs say how each went: a link to the session, its cost, a failure's reason, and one row for the server's down time", async () => {
     const line = routine();
     const sessionId = crypto.randomUUID();

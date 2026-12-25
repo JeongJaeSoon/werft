@@ -177,7 +177,7 @@ describe("how agents read Slack channels", () => {
   test("the screen's bounds and first values are the contract's", async () => {
     const contract = await import("@werft-ai/contracts");
     const { CHANNEL_HISTORY } = await import("./workspace-channel-reading.tsx");
-    const { CHANNELS_NAMED } = await import("./dm-topic.tsx");
+    const { CHANNELS_NAMED } = await import("../components/found-channels.ts");
     expect(CHANNEL_HISTORY).toEqual({
       channel_history_days: {
         first: contract.CHANNEL_HISTORY_DEFAULT_DAYS as 7,

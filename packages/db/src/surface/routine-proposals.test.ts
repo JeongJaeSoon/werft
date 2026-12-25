@@ -670,6 +670,38 @@ describe("a routine draft's proposal, as its [Start] and its time move it", () =
     ]);
   });
 
+  test("one asked of posts a search found names their channels and day on its card, and keeps them on its routine", async () => {
+    const found = {
+      history: [],
+      search: [{ id: "C0PRODUCT", name: "product" }],
+      found_at: "2026-12-03T04:12:00.000Z",
+    };
+    const asked = ts();
+    const turn = await turnOf({ topic: await topicOf(asked), askedTs: asked });
+    // A read of another channel is no search, and one refused found nothing.
+    await client.query(
+      `INSERT INTO conversation_turn_channel_reads (turn_id, team_id,
+         channel_id, channel_name, method, since, until, posts, refused, read_at)
+       VALUES ($1, $2, 'C0PRODUCT', 'product', 'search', null, null, 3, null, $3),
+         ($1, $2, 'C0READ', 'read', 'history', $3, $3, 4, null, $3),
+         ($1, $2, 'C0OFF', 'off', 'search', null, null, 0, 'channel_off', $3)`,
+      [turn, TEAM, found.found_at],
+    );
+    expect(await routines().propose(turn)).toBe("proposed");
+    expect((await cardsOf(turn))[0]?.body.routine_proposal).toMatchObject({
+      found_by_search: found,
+    });
+    await client.query(
+      "UPDATE routine_proposals SET opened_at = now() - interval '1 minute', expires_at = now() + interval '1 hour' WHERE turn_id = $1",
+      [turn],
+    );
+    const [proposal] = await proposalsOf(turn);
+    expect(await start(proposal?.id ?? "")).toBe("started");
+    expect(await routinesMadeBy(proposal?.id ?? "")).toMatchObject([
+      { found_by_search: found },
+    ]);
+  });
+
   test("a draft's name with a line break is one line in its routine, as a name made through the API is", async () => {
     const { id } = await proposed({
       draft: { ...DRAFT, name: "  Nightly\n report\t " },

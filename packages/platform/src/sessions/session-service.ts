@@ -1,4 +1,5 @@
 import {
+  type AnswerChannelsRead,
   type CloseSessionRequest,
   type ControlAcceptedResponse,
   type ConversationTurnId,
@@ -110,6 +111,8 @@ export function createSessionService(deps: SessionServiceDeps) {
         /** As `AppendMessageInput.conversationTurnId`. */
         conversationTurnId?: ConversationTurnId;
         wokenBy?: WokenBy;
+        /** As `AppendMessageInput.foundBySearch`. */
+        foundBySearch?: AnswerChannelsRead;
         /** Channels the input's own surface asked Slack about as it came. */
         placeObserved?: readonly string[];
       },
@@ -148,6 +151,7 @@ export function createSessionService(deps: SessionServiceDeps) {
           ? {}
           : { conversationTurnId: input.conversationTurnId }),
         ...(input.wokenBy && { wokenBy: input.wokenBy }),
+        ...(input.foundBySearch && { foundBySearch: input.foundBySearch }),
         ...(agentPrivate ? { agentPrivate: true as const } : {}),
       });
       const response = appended(result, agentPrivate);

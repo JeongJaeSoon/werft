@@ -122,6 +122,7 @@ function routine(overrides: Partial<RoutineRecord> = {}): RoutineRecord {
     createdByUserId: MAKER,
     name: "daily report",
     instructions: "sum up yesterday's failures",
+    foundBySearch: null,
     schedule: daily("10:00"),
     timeZone: "Asia/Seoul" as RoutineTimeZone,
     installationId: INSTALL,
@@ -1139,6 +1140,27 @@ describe("the channels a look-around routine watches", () => {
       guest: { dms: true, publicIn: [] },
     });
     expect(await kinds()).toEqual(["past_tasks"]);
+  });
+
+  test("[보안] the channels a search found its task in are told to who may read the agent, and to no guest", async () => {
+    const foundBySearch = {
+      history: [],
+      search: [{ id: "C0PRODUCT", name: "product" }],
+      found_at: "2026-12-03T04:12:00.000Z",
+    };
+    const made = routine({ foundBySearch });
+    const { service, authorization } = world([readAgent(READER)], [made]);
+    const told = async () =>
+      (await service.get(person(READER), made.id, { limit: 20 })).routine
+        .found_by_search;
+    expect(await told()).toEqual(foundBySearch);
+    authorization.conversationViewerOf = async () => ({
+      userId: READER,
+      agentIds: [AGENT],
+      presentIn: [],
+      guest: { dms: true, publicIn: [] },
+    });
+    expect(await told()).toBeNull();
   });
 });
 

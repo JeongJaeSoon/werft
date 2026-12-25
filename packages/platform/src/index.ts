@@ -390,6 +390,7 @@ export * from "./catalog/startable.ts";
 export * from "./sessions/catalog-registry.ts";
 export * from "./sessions/event-codecs.ts";
 export * from "./sessions/feature-gate.ts";
+export * from "./sessions/found-by-search.ts";
 export * from "./sessions/git-attribution.ts";
 export * from "./action/change-request/pull-request-settings-retired.ts";
 export * from "./action/change-request/pull-request-tail.ts";

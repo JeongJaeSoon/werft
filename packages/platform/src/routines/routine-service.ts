@@ -177,6 +177,7 @@ function routineView(
     agent_id: routine.agentId,
     name: routine.name,
     instructions: readable ? routine.instructions : null,
+    found_by_search: readable && !guest ? routine.foundBySearch : null,
     schedule: routine.schedule as Routine["schedule"],
     time_zone: routine.timeZone,
     channel_id: routine.channelId,

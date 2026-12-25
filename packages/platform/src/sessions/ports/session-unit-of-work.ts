@@ -256,6 +256,9 @@ export type AppendMessageInput = {
   // As `AcceptSessionInput.agentPrivate`: only a replay goes through.
   agentPrivate?: true;
   callerSubject?: AuthorizationSubject;
+  // As `AcceptSessionInput.foundBySearch`: the session's answers say so from
+  // here on, beside any it was opened with.
+  foundBySearch?: AnswerChannelsRead;
   /**
    * The conversation turn that hands this message to the session:
    * the turn is the request's key, in a scope of its own that no key a

@@ -247,6 +247,21 @@ describe("what a routine keeps of who wrote its instructions", () => {
     ).toEqual([false, true]);
   });
 
+  test("where a search found what they were written from goes once a person changes them, not when saved as they were", async () => {
+    const foundBySearch = {
+      history: [],
+      search: [{ id: "C0PRODUCT", name: "product" }],
+      found_at: "2026-12-03T04:12:00.000Z",
+    };
+    const { id, instructions } = await store.create(
+      routineInput(world, { foundBySearch }),
+    );
+    const same = await saved(id, by(SAVER), instructions);
+    expect(same?.routine.foundBySearch).toEqual(foundBySearch);
+    const changed = await saved(id, by(SAVER), "something else");
+    expect(changed?.routine.foundBySearch).toBeNull();
+  });
+
   test("with a key that names no one: a person's own key says nothing of them", async () => {
     const withKey = (apiKeyKind: "personal" | "operator"): Principal => ({
       ownerId: world.workspaceId,

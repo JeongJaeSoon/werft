@@ -76,6 +76,7 @@ function routineOf(overrides: Partial<RoutineRecord> = {}): RoutineRecord {
     createdByUserId: crypto.randomUUID(),
     name: "Monday pull requests",
     instructions: "List the pull requests that wait for review.",
+    foundBySearch: null,
     schedule: { kind: "daily", time },
     timeZone,
     installationId: crypto.randomUUID(),
@@ -557,6 +558,8 @@ function stage(
     appended: [] as [string, string, string][],
     /** Who asked for each of those turns, in the same order. */
     appendedBy: [] as Caller[],
+    /** What a search had found for each, in the same order. */
+    appendedFound: [] as unknown[],
     sessionTokens: new Map<string, number>(),
     downLines: [] as string[],
     /** The lines of a routine that paused itself, once per run that did it. */
@@ -918,6 +921,7 @@ function stage(
             input.body.message,
           ]);
           world.appendedBy.push(caller);
+          world.appendedFound.push(input.foundBySearch);
         }
         return {
           turn_id: String(7 + (seen === -1 ? world.appended.length - 1 : seen)),
@@ -1360,6 +1364,37 @@ describe("runRoutinePass", () => {
     world.links.push(link);
     return link;
   };
+
+  test("a routine written from posts a search found says so to the session it opens, and to the one it joins", async () => {
+    const foundBySearch = {
+      history: [],
+      search: [{ id: "C0PRODUCT", name: "product" }],
+      found_at: "2026-12-03T04:12:00.000Z",
+    };
+    const opens = stage({ routine: { foundBySearch } });
+    await opens.pass();
+    expect(opens.world.opened[0]?.opening).toMatchObject({ foundBySearch });
+
+    const joins = stage({ routine: { foundBySearch } });
+    const theirs = crypto.randomUUID();
+    joins.world.sessionTokens.set(theirs, 0);
+    personsLink(joins.world, theirs);
+    await joins.pass();
+    expect(joins.world.appendedFound).toEqual([foundBySearch]);
+
+    const looks = stage({
+      routine: {
+        kind: "look_around",
+        sources: [{ id: "s-past", kind: "past_tasks" }],
+        foundBySearch,
+      },
+    });
+    looks.world.watched = [
+      { sourceId: "s-past", kind: "past_tasks", mark: "2026-12-20" },
+    ];
+    await looks.pass();
+    expect(looks.world.created[0]?.[1]).toMatchObject({ foundBySearch });
+  });
 
   test("C2: a person who opened a task in the run's thread before the run reached the front: the run hands its input to that task as the routine's turn, opens none, and does not fail", async () => {
     const { world, pass } = stage();

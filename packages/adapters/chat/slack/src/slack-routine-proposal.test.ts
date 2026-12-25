@@ -317,6 +317,31 @@ describe("a routine's draft card", () => {
     ).toEqual(blocksOf(message).slice(0, -1));
   });
 
+  test.each([
+    ["ko", "검색으로 찾은 글에서 만듦: <#C0PRODUCT>, <#C0SALES> ("],
+    ["en", "Made from posts found by search: <#C0PRODUCT>, <#C0SALES> ("],
+    ["ja", "検索で見つけた投稿から作成: <#C0PRODUCT>、<#C0SALES>"],
+  ] as const)(
+    "one written from posts a search found says which channels, and when, under the task (%s)",
+    (locale, words) => {
+      const foundBySearch = {
+        history: [],
+        search: [
+          { id: "C0PRODUCT", name: "product" },
+          { id: "C0SALES", name: null },
+        ],
+        found_at: "2026-12-03T04:12:00.000Z",
+      };
+      const [line, ...more] = contextOf(card({ foundBySearch }, locale));
+      expect(line).toStartWith(words);
+      expect(line).toContain("<!date^1796271120^");
+      expect(more).toEqual([]);
+      expect(JSON.stringify(card({}, locale))).not.toContain(
+        words.split(":")[0] as string,
+      );
+    },
+  );
+
   test("everything the model wrote goes as plain text, and the notification text is escaped", () => {
     const loud = "<!channel> ping <@U0ALL>";
     const message = slackRoutineProposalMessage({

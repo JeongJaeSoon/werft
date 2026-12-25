@@ -70,6 +70,25 @@ export function slackLookedAtLine(
   );
 }
 
+const MADE_FROM: Readonly<Record<UserLocale, string>> = {
+  ko: "검색으로 찾은 글에서 만듦: ",
+  en: "Made from posts found by search: ",
+  ja: "検索で見つけた投稿から作成: ",
+};
+
+/** Where a search found the posts a routine was written from, as mrkdwn. */
+export function slackMadeFromSearchLine(
+  { search, found_at }: AnswerChannelsRead,
+  locale: UserLocale,
+): string {
+  const line = listed(
+    MADE_FROM[locale],
+    search.map(({ id }) => `<#${id}>`),
+    WORDS[locale],
+  );
+  return found_at === undefined ? line : line + dayOf(found_at, locale);
+}
+
 /** The day, in Slack in its reader's own time zone and language. */
 function dayOf(at: string, locale: UserLocale): string {
   const day = new Intl.DateTimeFormat(locale, {
