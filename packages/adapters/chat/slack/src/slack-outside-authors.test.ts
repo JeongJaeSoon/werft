@@ -130,6 +130,7 @@ async function readThread(
       recordDecision: unused,
       closeThreadReads: unused,
       addDirectSources: async () => true,
+      readTooMuch: async () => false,
       markInternalRead: unused,
       deletedAmong: async () => [],
       endedTurns: unused,
