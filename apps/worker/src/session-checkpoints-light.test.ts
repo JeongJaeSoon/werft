@@ -47,6 +47,7 @@ import {
   startGitHttpServer,
 } from "@werft-ai/testkit/git-http";
 
+import { fetchBranchInstructions } from "./branch-instructions.ts";
 import { IMAGE_GIT_AUTHOR } from "./git-trailers.ts";
 import { captureOntoChain } from "./light-checkpoint.ts";
 import { SessionCheckpoints } from "./session-checkpoints.ts";
@@ -244,6 +245,13 @@ function worker(
         captureWorkspace({ ...input, writeIndex: true, writeStash: true }),
     }),
     instructionsCommit: () => preparer.instructionsCommit(),
+    // As the worker has it: a restore reads the branch as it is now.
+    refreshInstructions: (input) =>
+      fetchBranchInstructions({
+        ...input,
+        instructionFiles: ["CLAUDE.md"],
+        repositoryTransport,
+      }),
     remoteBase: {
       repositoryTransport,
       clone: (given, stop) =>
@@ -1275,6 +1283,45 @@ describe("a light checkpoint whose base commit is gone", () => {
     await pushedIsBack(plan);
   });
 
+  test("restores after another restore when what the session merged is gone from the remote", async () => {
+    const from = await session(async () => {
+      await commit(workspace, { "local.txt": "the session's own\n" });
+      await mergeSomeoneElses({ "theirs.txt": "someone else's\n" });
+    });
+    const next = await replacement(from);
+    await next.restore();
+    const second = await publish(next.port, next.gateway, from.objects, 2);
+    await rewriteRemote(rewritten, ["theirs.txt"]);
+
+    const plan = await (
+      await replacement({ ...second, objects: from.objects })
+    ).restore();
+
+    expect(plan.replacedBase?.commits).toEqual(["write local.txt"]);
+    expect(plan.replacedBase?.lost).toEqual({ branches: ["main"], count: 1 });
+    expect(await read("local.txt")).toBe("the session's own\n");
+    expect(existsSync(join(workspace, "theirs.txt"))).toBe(false);
+  });
+
+  test("leaves out what the branch has after the restore of a whole checkpoint, which names no commit", async () => {
+    const from = await session(
+      async () => {
+        await commit(workspace, { "local.txt": "the session's own\n" });
+        await mergeSomeoneElses({ "theirs.txt": "someone else's\n" });
+      },
+      { light: false },
+    );
+    expect(from.manifest.workspace).not.toHaveProperty("remoteBase");
+    const next = await replacement(from);
+    await next.restore();
+
+    const second = await publish(next.port, next.gateway, from.objects, 2);
+
+    expect(second.manifest.workspace.remoteBase?.commits).toEqual([
+      (await git(other, "rev-parse", "main")).trim(),
+    ]);
+  });
+
   test("knows a commit by who the session commits as, with nothing else to tell by", async () => {
     const from = await session(async () => {
       await writeFile(join(workspace, "pushed.txt"), "the session's\n");
@@ -1396,6 +1443,32 @@ describe("a light checkpoint whose base commit is gone", () => {
       expect(plan.replacedBase?.elsewhere).toEqual(elsewhere);
       expect(existsSync(join(workspace, "side.txt"))).toBe("side.txt" in taken);
       expect(await read("local.txt")).toBe("the session's own\n");
+    },
+  );
+
+  test.each([
+    ["has", async () => {}],
+    ["dropped", () => git(origin, "branch", "-D", "side")],
+  ])(
+    "says nothing of a merged branch from before the base, whose files are put back, that the remote %s",
+    async (_, settle) => {
+      await git(other, "switch", "--quiet", "--create", "side");
+      await git(other, "switch", "--quiet", "main");
+      await commit(other, { "newer.txt": "after side left main\n" });
+      await git(other, "push", "--quiet", origin, "main");
+      const from = await session(async () => {
+        await commit(workspace, { "local.txt": "the session's own\n" });
+        await git(other, "switch", "--quiet", "side");
+        await mergeSomeoneElses({ "side.txt": "theirs\n" }, [], "side");
+      });
+      await settle();
+      await rewriteRemote(rewritten, ["side.txt"]);
+
+      const plan = await (await replacement(from)).restore();
+
+      expect(await read("side.txt")).toBe("theirs\n");
+      expect(plan.replacedBase?.lost).toBeUndefined();
+      expect(plan.replacedBase?.elsewhere).toBeUndefined();
     },
   );
 

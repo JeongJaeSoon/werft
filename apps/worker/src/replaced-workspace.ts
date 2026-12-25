@@ -280,14 +280,15 @@ export async function mergeOntoClone(input: {
     ]);
     if (held.code !== 0) continue;
     theirs.push(`^${tip}`);
-    const kept = await onRemote(tip);
-    if (!kept) lost.add(branch);
     const fork = await opened.git(["merge-base", base, tip]);
     // Its files are then the session's changes, which are put back.
     if (fork.code !== 0) continue;
     const changes = await diff(fork.stdout.trim(), tip);
     for (const change of changes) remoteChanges.add(same(change));
-    if (!kept) continue;
+    if (!(await onRemote(tip))) {
+      lost.add(branch);
+      continue;
+    }
     const inClone = await remote(["merge-base", "--is-ancestor", tip, "HEAD"]);
     // One the branch took as a new commit is there all the same.
     if (

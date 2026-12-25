@@ -34,8 +34,10 @@ export function repositoryAccess(
 
 /**
  * The commits the next light bundle may leave out after a restore: those the
- * restored one named, and where the branch's tip, fetched just now, meets
- * what was restored.
+ * restored one named. What was pushed or merged past them stays in the
+ * bundle, so it is not lost with the remote's commit. A whole checkpoint
+ * names none: then it is where the branch's tip, fetched just now, meets what
+ * was restored.
  */
 export async function restoredRemote(input: {
   root: string;
@@ -45,7 +47,7 @@ export async function restoredRemote(input: {
   signal: AbortSignal;
 }): Promise<string[]> {
   const { tip } = input;
-  if (tip === undefined) return [...input.named];
+  if (input.named.length > 0 || tip === undefined) return [...input.named];
   const git = localGit(
     input.root,
     input.signal,
@@ -54,9 +56,7 @@ export async function restoredRemote(input: {
       : { GIT_ALTERNATE_OBJECT_DIRECTORIES: tip.objects },
   );
   const met = await git(["merge-base", tip.commit, input.head]);
-  return met.code === 0
-    ? [...new Set([...input.named, met.stdout.trim()])]
-    : [...input.named];
+  return met.code === 0 ? [met.stdout.trim()] : [];
 }
 
 type CaptureInput = Parameters<typeof captureWorkspace>[0];
