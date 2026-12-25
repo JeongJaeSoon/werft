@@ -9,6 +9,7 @@ import { receipts, users, workspaces } from "../schema.ts";
 import * as receiptWrites from "../sessions/index.ts";
 import { adminBySignIn } from "./login-settings.ts";
 import { lockPeople, namePrimaryOwner } from "./people-locks.ts";
+import { reauthRefusal } from "./reauth.ts";
 
 export type OperatorPrimaryOwnerResult =
   | {
@@ -44,13 +45,8 @@ export async function transferPrimaryOwner(
     if ((await lockOwnerName(tx, workspaceId)) !== fromUserId) {
       return { outcome: "not_primary_owner" };
     }
-    const [sender] = await tx
-      .select({ passwordHash: users.passwordHash })
-      .from(users)
-      .where(eq(users.id, fromUserId));
-    if (sender?.passwordHash !== input.fromPasswordHash) {
-      return { outcome: "sender_changed" };
-    }
+    const refusal = await reauthRefusal(tx, fromUserId, input.proof);
+    if (refusal) return { outcome: refusal };
     const to = people.find((person) => person.userId === toUserId);
     if (!to?.live || to.role !== "admin") return { outcome: "not_live_admin" };
     if (toUserId === fromUserId) return { outcome: "transferred" };

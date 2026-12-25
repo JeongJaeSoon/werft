@@ -514,6 +514,7 @@ describe("OpenAPI document", () => {
         "/v1/auth/me/login-sessions",
         "/v1/auth/me/login-sessions/revoke-others",
         "/v1/auth/me/login-sessions/{id}",
+        "/v1/auth/me/reauth/start",
         "/v1/auth/me/view-marks/{view}",
         "/v1/auth/oidc/callback",
         "/v1/auth/password-reset",

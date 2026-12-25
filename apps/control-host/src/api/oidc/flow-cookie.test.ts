@@ -103,6 +103,15 @@ describe("flow cookie", () => {
     secretVersion: 2,
   } as const;
 
+  const again = {
+    purpose: "reauth",
+    reauth: {
+      userId: owner.userId,
+      sessionId: owner.sessionId,
+      action: { kind: "transfer_primary_owner", user_id: flow.providerId },
+    },
+  } satisfies Partial<LoginFlow>;
+
   test("every purpose a flow can have opens as that purpose", () => {
     for (const purpose of ["login", "invite", "link"] as const) {
       expect(sealer.open(sealer.seal({ ...flow, purpose }))?.purpose).toBe(
@@ -112,6 +121,30 @@ describe("flow cookie", () => {
     expect(
       sealer.open(sealer.seal({ ...flow, purpose: "test", test: owner })),
     ).toEqual({ ...flow, purpose: "test", test: owner });
+    expect(sealer.open(sealer.seal({ ...flow, ...again }))).toEqual({
+      ...flow,
+      ...again,
+    });
+  });
+
+  test("a reauth flow names who signs in again and for what, and no other flow does", () => {
+    const { reauth } = again;
+    const broken: unknown[] = [
+      { ...flow, purpose: "reauth" },
+      { ...flow, purpose: "login", reauth },
+      { ...flow, purpose: "link", reauth },
+      ...[
+        null,
+        { ...reauth, userId: "" },
+        { ...reauth, sessionId: undefined },
+        { ...reauth, action: undefined },
+        { ...reauth, action: { kind: "something_else" } },
+        { ...reauth, action: { kind: "transfer_primary_owner" } },
+      ].map((value) => ({ ...flow, purpose: "reauth", reauth: value })),
+    ];
+    for (const payload of broken) {
+      expect(sealer.open(sealRaw(payload)), JSON.stringify(payload)).toBeNull();
+    }
   });
 
   test("a test flow names who runs it and which secret it tries, and no other flow does", () => {

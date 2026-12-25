@@ -1,7 +1,9 @@
+import type { AuditAuthorKind } from "@werft-ai/contracts";
 import type { SessionReader } from "@werft-ai/platform";
 import { and, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { workspaces } from "../schema.ts";
+import { requesterSlackKindOf } from "./attempt-requesters.ts";
 import {
   events,
   pendingRequests,
@@ -82,6 +84,7 @@ async function auditStoredTexts(
     .select({
       sequence: turns.sequence,
       message: turns.message,
+      requesterAuth: turns.requesterAuth,
       terminalReason: turns.terminalReason,
       // Archiving moves a session's events up to a point in time, so a turn
       // that ran before it has events there.
@@ -121,16 +124,25 @@ async function auditStoredTexts(
     .groupBy(turns.sequence);
   const answers = new Map(written.map((row) => [row.sequence, row.answer]));
   return new Map(
-    rows.map(({ sequence, message, terminalReason, answerArchived }) => [
-      String(sequence),
+    rows.map((row) => [
+      String(row.sequence),
       {
-        message,
-        terminal_reason: terminalReason,
-        answer: answers.get(sequence) ?? null,
-        answer_archived: answerArchived,
+        message: row.message,
+        author_kind: slackAuthorKindOf(row.requesterAuth),
+        terminal_reason: row.terminalReason,
+        answer: answers.get(row.sequence) ?? null,
+        answer_archived: row.answerArchived,
       },
     ]),
   );
+}
+
+/** Who sent a turn's instruction in Slack; null when no person did, there. */
+function slackAuthorKindOf(requesterAuth: unknown): AuditAuthorKind | null {
+  const auth = requesterAuth as { method?: unknown } | null;
+  if (auth?.method !== "slack_link") return null;
+  const kind = requesterSlackKindOf(auth);
+  return kind === "unknown" ? "unconfirmed" : kind;
 }
 
 /**

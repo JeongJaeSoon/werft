@@ -1,10 +1,12 @@
 import type {
   LoginProviderTestEntry,
   LoginProviderTestResult,
+  ReauthAction,
 } from "@werft-ai/contracts";
 import {
   LOGIN_FLOW_COOKIE_NAME,
   LOGIN_FLOW_TTL_MINUTES,
+  REAUTH_REASONS,
 } from "@werft-ai/contracts";
 import type {
   LoginProvider,
@@ -29,18 +31,20 @@ import {
   OidcRejectedError,
   OidcUnavailableError,
   type ProviderRequest,
+  reauthParams,
   startFlow,
   tokenIssuers,
 } from "./oidc/index.ts";
 import { sameString } from "./same-string.ts";
 
 const FLOW_TTL_MS = LOGIN_FLOW_TTL_MINUTES * 60 * 1000;
-// A flow cookie sealed by a replica whose clock runs ahead of this one.
+// How far another clock may be from this one: the replica's that sealed the
+// flow cookie, or the provider's that says when the person signed in.
 const CLOCK_SKEW_MS = 60 * 1000;
 
 /**
  * Why a provider sign-in did not go through. `reason` is for the server
- * log; a response says no more than the kind.
+ * log; a response says no more than the kind, but for `unproven`.
  */
 export class ProviderLoginError extends Error {
   constructor(
@@ -49,8 +53,15 @@ export class ProviderLoginError extends Error {
      * the provider's answer does not prove who is signing in. `forbidden`:
      * proven, and outside the allowed domains. `unavailable`: the provider
      * or this installation's settings cannot serve a sign-in now.
+     * `unproven`: the provider says who it is and not that they signed in
+     * just now.
      */
-    readonly kind: "not_found" | "rejected" | "forbidden" | "unavailable",
+    readonly kind:
+      | "not_found"
+      | "rejected"
+      | "forbidden"
+      | "unavailable"
+      | "unproven",
     readonly reason: string,
   ) {
     super(`provider sign-in ${kind}: ${reason}`);
@@ -74,6 +85,28 @@ function entryOf(
   if (known === "linkable") return "links";
   if (known === "account_exists") return "link_required";
   return admission.jitRole !== null ? "joins" : "invite_only";
+}
+
+/**
+ * Refuses a provider's answer that does not show a sign-in made for this
+ * flow. Whatever was asked of it, a provider may send the browser straight
+ * back on the sign-in it still holds: only `auth_time` tells the two apart.
+ */
+function requireSignInDuring(
+  flow: { startedAt: number },
+  authTime: unknown,
+  now: number,
+): void {
+  if (typeof authTime !== "number") {
+    throw new ProviderLoginError("unproven", REAUTH_REASONS.loginTimeMissing);
+  }
+  const signedInAt = authTime * 1000;
+  if (
+    signedInAt < flow.startedAt - CLOCK_SKEW_MS ||
+    signedInAt > now + CLOCK_SKEW_MS
+  ) {
+    throw new ProviderLoginError("unproven", REAUTH_REASONS.loginTimeStale);
+  }
 }
 
 export type ProviderLoginDeps = {
@@ -178,7 +211,7 @@ export function createProviderLogin(deps: ProviderLoginDeps) {
   /** The authorization request of a flow, and the cookie that binds it. */
   const begin = (
     found: { provider: LoginProvider; clientSecret: string | null },
-    bound: Pick<LoginFlow, "purpose" | "test" | "invite" | "link">,
+    bound: Pick<LoginFlow, "purpose" | "test" | "invite" | "link" | "reauth">,
   ): Started => {
     const { client, endpoints, policy } = connectionOf(found);
     // The browser is sent here, so the same rule as the server's requests.
@@ -191,10 +224,15 @@ export function createProviderLogin(deps: ProviderLoginDeps) {
     const flow = startFlow({
       endpoints,
       client,
-      extraParams: authorizationParams(
-        found.provider.issuer,
-        found.provider.allowedDomains,
-      ),
+      extraParams: {
+        ...authorizationParams(
+          found.provider.issuer,
+          found.provider.allowedDomains,
+        ),
+        ...(bound.purpose === "reauth"
+          ? reauthParams(found.provider.issuer)
+          : {}),
+      },
     });
     return {
       authorizationUrl: flow.authorizationUrl,
@@ -373,6 +411,51 @@ export function createProviderLogin(deps: ProviderLoginDeps) {
         throw new ProviderLoginError("rejected", "link_session");
       }
       return answerOf(input, flow);
+    },
+
+    /**
+     * A signed-in person signing in again at their provider to do one thing
+     * a session alone may not. The caller found that they may do it and
+     * which provider their session came from. Throws ProviderLoginError.
+     */
+    async startReauth(input: {
+      providerId: string;
+      userId: string;
+      sessionId: string;
+      action: ReauthAction;
+    }): Promise<Started> {
+      return begin(await enabledProvider(input.providerId), {
+        purpose: "reauth",
+        reauth: {
+          userId: input.userId,
+          sessionId: input.sessionId,
+          action: input.action,
+        },
+      });
+    },
+
+    /**
+     * The callback of a `reauth` flow, up to which account just signed in
+     * again and what for. The caller's transaction still has to find that
+     * account is the session's own. Throws ProviderLoginError.
+     */
+    async finishReauth(
+      input: CallbackInput & {
+        /** The live session of this request, when there is one. */
+        session: { userId: string; sessionId: string } | null;
+      },
+    ) {
+      const flow = flowOf(input, "reauth");
+      if (
+        flow.reauth === undefined ||
+        input.session?.userId !== flow.reauth.userId ||
+        input.session.sessionId !== flow.reauth.sessionId
+      ) {
+        throw new ProviderLoginError("rejected", "reauth_session");
+      }
+      const answer = await answerOf(input, flow);
+      requireSignInDuring(flow, answer.identity.claims.auth_time, now());
+      return { ...answer, action: flow.reauth.action };
     },
 
     /**

@@ -106,6 +106,7 @@ test("audit read fills a turn whose Slack source was deleted", async () => {
       "1",
       {
         message: "deleted in Slack",
+        author_kind: null,
         terminal_reason: "because",
         answer: "the answer\n\nand its end",
         answer_archived: false,
@@ -117,6 +118,35 @@ test("audit read fills a turn whose Slack source was deleted", async () => {
     "another session's",
   );
   expect(await read(randomUUID())).toEqual(new Map());
+});
+
+test("an audit read says who sent an instruction in Slack, as its turn kept it", async () => {
+  const workspaceId = randomUUID();
+  const kindOf = async (requesterAuth: Record<string, unknown> | null) => {
+    const id = await session(workspaceId, "slack", "derived");
+    await db
+      .update(schema.turns)
+      .set({ requesterAuth })
+      .where(eq(schema.turns.sessionId, id));
+    const read = await auditReads(db).auditStoredTexts(workspaceId, id, ["1"]);
+    return read.get("1")?.author_kind;
+  };
+  const linked = {
+    method: "slack_link",
+    installation_id: randomUUID(),
+    linked_account_id: randomUUID(),
+    linked_account_revision: 1,
+  };
+  for (const kind of ["member", "guest", "external"] as const) {
+    expect(await kindOf({ ...linked, slack_user_kind: kind })).toBe(kind);
+  }
+  // A turn that never kept it is told apart from a member's.
+  expect(await kindOf(linked)).toBe("unconfirmed");
+  // A routine's words are its own, whoever made it.
+  expect(await kindOf({ method: "routine", slack_user_kind: "guest" })).toBe(
+    null,
+  );
+  expect(await kindOf(null)).toBe(null);
 });
 
 test("an audit read says which turns have their events in the archive", async () => {

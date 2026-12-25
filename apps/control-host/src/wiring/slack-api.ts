@@ -27,6 +27,7 @@ import {
 } from "@werft-ai/observability";
 import {
   type AgentIdentityStore,
+  type AuditThreadReader,
   type ChannelGuestsReadable,
   type ChannelMemberStore,
   type ChannelReadAudience,
@@ -49,6 +50,10 @@ import {
   type SurfaceInstallStore,
 } from "@werft-ai/platform";
 import type { ApiRouter } from "../api/app.ts";
+import {
+  type ConsolePostTexts,
+  consolePostTexts,
+} from "../api/conversation-console.ts";
 import { registerTaskProposalStartRoutes } from "../api/routes/surface/task-proposal-start.ts";
 import {
   agentSlackBotToken,
@@ -57,6 +62,7 @@ import {
   createSlackAppService,
   createSlackAudience,
   createSlackAudienceCache,
+  createSlackAuditThreadReader,
   createSlackBotApi,
   createSlackBotNames,
   createSlackChannelGuests,
@@ -135,6 +141,8 @@ export interface SlackBotStage {
    * a routine made in a thread asks it whether the thread is there.
    */
   threads: ConversationThreadReader & RoutineThreadFinder;
+  /** The console's reads of Slack posts; only its audit half reads everyone's. */
+  postTexts: ConsolePostTexts;
 }
 
 export function wireSlackBot(deps: SlackBotStageDeps): SlackBotStage {
@@ -159,6 +167,10 @@ export function wireSlackBot(deps: SlackBotStageDeps): SlackBotStage {
     guests: null,
     logger: deps.logger,
   });
+  const threads = {
+    ...wireSlackThreadReader(deps),
+    ...wireSlackRoutineThreads({ api, appStore, secrets }),
+  };
   return {
     api,
     join,
@@ -178,10 +190,12 @@ export function wireSlackBot(deps: SlackBotStageDeps): SlackBotStage {
         logger: deps.logger,
       }),
     },
-    threads: {
-      ...wireSlackThreadReader(deps),
-      ...wireSlackRoutineThreads({ api, appStore, secrets }),
-    },
+    threads,
+    postTexts: consolePostTexts({
+      threads,
+      auditThreads: wireSlackAuditThreadReader(deps),
+      logger: deps.logger,
+    }),
   };
 }
 
@@ -297,21 +311,35 @@ export function wireSlackSessionPlace(
   });
 }
 
-/**
- * A conversation turn's thread reads, with their own bot API and audience:
- * whether the channel is shared, and who may be heard, as the slack role
- * judges it for the judgment buffer.
- */
-export function wireSlackThreadReader(deps: {
+type ThreadReaderDeps = {
   apiUrl: string;
   fetch?: typeof fetch;
   appStore: SurfaceAppStore;
   secrets: SecretStoreSource;
   bindings: Pick<SurfaceBindingStore, "recordExternalShared">;
   logger: StructuredLogger;
-}): ConversationThreadReader {
+};
+
+/**
+ * A conversation turn's thread reads, with their own bot API and audience:
+ * whether the channel is shared, and who may be heard, as the slack role
+ * judges it for the judgment buffer.
+ */
+export const wireSlackThreadReader = (
+  deps: ThreadReaderDeps,
+): ConversationThreadReader => createSlackThreadReader(threadReads(deps));
+
+/** An audit read's thread reads, which share nothing with a turn's. */
+export const wireSlackAuditThreadReader = (
+  deps: ThreadReaderDeps,
+): AuditThreadReader => createSlackAuditThreadReader(threadReads(deps));
+
+function threadReads(
+  deps: ThreadReaderDeps,
+): Param<typeof createSlackThreadReader> &
+  Param<typeof createSlackAuditThreadReader> {
   const slack = createSlackBotApi(slackApiOptions(deps));
-  return createSlackThreadReader({
+  return {
     slack,
     audience: createSlackAudience({
       slack,
@@ -326,7 +354,7 @@ export function wireSlackThreadReader(deps: {
         agentId,
       ),
     logger: deps.logger,
-  });
+  };
 }
 
 /** Whether the thread a routine is made in is one of its channel, asked of Slack. */

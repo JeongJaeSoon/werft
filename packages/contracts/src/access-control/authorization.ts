@@ -758,6 +758,13 @@ export const authorizationReasonSchema = z.enum(AUTHORIZATION_REASON_VALUES);
 export const SLACK_USER_KIND_VALUES = ["member", "guest", "external"] as const;
 export const slackUserKindSchema = z.enum(SLACK_USER_KIND_VALUES);
 
+/** Who wrote a text an audit read shows; `unconfirmed` when Slack did not say. */
+export const auditAuthorKindSchema = z.enum([
+  ...SLACK_USER_KIND_VALUES,
+  "unconfirmed",
+]);
+export type AuditAuthorKind = z.infer<typeof auditAuthorKindSchema>;
+
 /**
  * The fields of a Slack user object the decision reads.
  * Not strict: Slack sends many more, and they are dropped.

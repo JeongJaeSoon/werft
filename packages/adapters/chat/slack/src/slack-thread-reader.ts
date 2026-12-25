@@ -1,5 +1,7 @@
 import { messageTextSchema } from "@werft-ai/contracts";
 import type {
+  AuditThreadPost,
+  AuditThreadReader,
   ConversationThreadMessage,
   ConversationThreadReader,
   RoutineThreadFinder,
@@ -110,6 +112,70 @@ export function createSlackRoutineThreadFinder(deps: {
   };
 }
 
+type ThreadReaderDeps<Asked extends keyof SlackAudience> = {
+  slack: SlackThreadApi & SlackBotUserApi;
+  audience: Pick<SlackAudience, Asked>;
+  botToken(workspaceId: string, agentId: string): Promise<string | null>;
+  logger: Pick<SlackInboxLogger, "warn">;
+};
+
+// The app was removed, or never installed.
+const NO_TOKEN = { outcome: "unavailable", noAccess: true } as const;
+
+/** Slack's 429 on any of the read's asks, as the read's answer. */
+async function waitingAsked<T>(
+  read: () => Promise<T>,
+): Promise<T | { outcome: "rate_limited"; retryAfterMs?: number }> {
+  try {
+    return await read();
+  } catch (error) {
+    if (!(error instanceof SlackRateLimitedError)) throw error;
+    return {
+      outcome: "rate_limited",
+      ...(error.retryAfterStated
+        ? { retryAfterMs: error.retryAfterSeconds * 1000 }
+        : {}),
+    };
+  }
+}
+
+/** One page of a thread as Slack gives it, or why it did not. */
+async function threadPage(
+  deps: ThreadReaderDeps<never>,
+  botToken: string,
+  {
+    agentId,
+    thread,
+    limit,
+    oldest,
+    latest,
+    cursor,
+  }: Parameters<AuditThreadReader["readEveryone"]>[0],
+): Promise<
+  | Awaited<ReturnType<SlackThreadApi["threadReplies"]>>
+  | ReturnType<typeof unavailable>
+> {
+  try {
+    return await deps.slack.threadReplies(botToken, {
+      channelId: thread.channelId,
+      threadTs: thread.ts,
+      limit,
+      ...(oldest === undefined ? {} : { oldest }),
+      ...(latest === undefined ? {} : { latest }),
+      ...(cursor === undefined ? {} : { cursor }),
+    });
+  } catch (error) {
+    if (error instanceof SlackRateLimitedError) throw error;
+    deps.logger.warn("Slack thread read failed", {
+      event: "slack.thread_read.failed",
+      agent_id: agentId,
+      channel_id: thread.channelId,
+      ...(error instanceof SlackApiError ? { slack_error: error.code } : {}),
+    });
+    return unavailable(error);
+  }
+}
+
 /**
  * A conversation turn's thread read, with the agent's bot token. A channel
  * another organization shares is not read, nor one whose sharing Slack would
@@ -119,47 +185,18 @@ export function createSlackRoutineThreadFinder(deps: {
  * A post through an app is the app's bot's when its user is that bot's own or
  * it names none; any other is its user's, judged as a person's is.
  */
-export function createSlackThreadReader(deps: {
-  slack: SlackThreadApi & SlackBotUserApi;
-  audience: Pick<SlackAudience, "channelSharing" | "authorUnheardReason">;
-  botToken(workspaceId: string, agentId: string): Promise<string | null>;
-  logger: Pick<SlackInboxLogger, "warn">;
-}): ConversationThreadReader {
-  return {
-    async read(input) {
-      try {
-        return await readThread(input);
-      } catch (error) {
-        // Any of the read's asks, the audience's too: the turn reads no more.
-        if (error instanceof SlackRateLimitedError) {
-          return {
-            outcome: "rate_limited",
-            ...(error.retryAfterStated
-              ? { retryAfterMs: error.retryAfterSeconds * 1000 }
-              : {}),
-          };
-        }
-        throw error;
-      }
-    },
-  };
+export function createSlackThreadReader(
+  deps: ThreadReaderDeps<"channelSharing" | "authorUnheardReason">,
+): ConversationThreadReader {
+  // Any of the read's asks, the audience's too: the turn reads no more.
+  return { read: (input) => waitingAsked(() => readThread(input)) };
 
-  async function readThread({
-    workspaceId,
-    agentId,
-    thread,
-    limit,
-    oldest,
-    latest,
-    cursor,
-    dm,
-    continued,
-  }: Parameters<ConversationThreadReader["read"]>[0]): ReturnType<
-    ConversationThreadReader["read"]
-  > {
+  async function readThread(
+    input: Parameters<ConversationThreadReader["read"]>[0],
+  ): ReturnType<ConversationThreadReader["read"]> {
+    const { workspaceId, agentId, thread, dm, continued } = input;
     const botToken = await deps.botToken(workspaceId, agentId);
-    // No token: the app was removed, or never installed.
-    if (botToken === null) return { outcome: "unavailable", noAccess: true };
+    if (botToken === null) return NO_TOKEN;
     const asked = {
       agentId,
       channelId: thread.channelId,
@@ -182,26 +219,8 @@ export function createSlackThreadReader(deps: {
       if (sharing === "external") return { outcome: "external_shared" };
       if (sharing === null) return unavailable(refused);
     }
-    let page: Awaited<ReturnType<SlackThreadApi["threadReplies"]>>;
-    try {
-      page = await deps.slack.threadReplies(botToken, {
-        channelId: thread.channelId,
-        threadTs: thread.ts,
-        limit,
-        ...(oldest === undefined ? {} : { oldest }),
-        ...(latest === undefined ? {} : { latest }),
-        ...(cursor === undefined ? {} : { cursor }),
-      });
-    } catch (error) {
-      if (error instanceof SlackRateLimitedError) throw error;
-      deps.logger.warn("Slack thread read failed", {
-        event: "slack.thread_read.failed",
-        agent_id: agentId,
-        channel_id: thread.channelId,
-        ...(error instanceof SlackApiError ? { slack_error: error.code } : {}),
-      });
-      return unavailable(error);
-    }
+    const page = await threadPage(deps, botToken, input);
+    if ("outcome" in page) return page;
     return {
       outcome: "read",
       ...(await heardPosts(page.messages, {
@@ -260,44 +279,122 @@ export async function heardPosts(
 ): Promise<{ messages: ConversationThreadMessage[]; withheld: number }> {
   const messages: ConversationThreadMessage[] = [];
   let withheld = 0;
-  for (const post of posts) {
-    if (post.subtype !== undefined && NOT_WRITTEN.has(post.subtype)) continue;
-    const text = unescapeSlackText(post.text);
-    const at = {
-      ts: post.ts,
-      ...(post.threadTs === undefined ? {} : { threadTs: post.threadTs }),
-    };
-    const byApp = post.botId !== undefined || post.subtype === "bot_message";
-    const botUser =
-      post.botId === undefined || post.user === undefined
-        ? null
-        : await ask.botUserOf(post.botId);
-    if (byApp && (post.user === undefined || post.user === botUser)) {
-      messages.push({
-        ...at,
-        author: {
-          kind: "bot",
-          botId: post.botId ?? null,
-          slackUserId: post.user,
-        },
-        text,
-      });
-      continue;
-    }
+  for await (const { author, ...post } of writtenPosts(posts, ask.botUserOf)) {
     if (
-      post.user === undefined ||
-      // Whether the user is the bot's own could not be told.
-      botUser === undefined ||
-      (await ask.unheard(post.user)) !== null
+      author === null ||
+      (author.kind === "person" &&
+        (await ask.unheard(author.slackUserId)) !== null)
     ) {
       withheld += 1;
       continue;
     }
-    messages.push({
-      ...at,
-      author: { kind: "person", slackUserId: post.user },
-      text,
-    });
+    messages.push({ ...post, author });
   }
   return { messages, withheld };
+}
+
+/**
+ * The posts someone wrote, in the order given. `author` is null when Slack
+ * names no user, or would not say whether the user is the bot's own.
+ */
+async function* writtenPosts(
+  posts: readonly SlackChannelMessage[],
+  botUserOf: ReturnType<typeof botUsersOnce>,
+): AsyncGenerator<{
+  ts: string;
+  threadTs?: string;
+  text: string;
+  author: ConversationThreadMessage["author"] | null;
+}> {
+  for (const post of posts) {
+    if (post.subtype !== undefined && NOT_WRITTEN.has(post.subtype)) continue;
+    const { ts, threadTs, user, botId } = post;
+    const written = {
+      ts,
+      ...(threadTs === undefined ? {} : { threadTs }),
+      text: unescapeSlackText(post.text),
+    };
+    const byApp = botId !== undefined || post.subtype === "bot_message";
+    const botUser =
+      botId === undefined || user === undefined ? null : await botUserOf(botId);
+    if (byApp && (user === undefined || user === botUser)) {
+      yield {
+        ...written,
+        author: { kind: "bot", botId: botId ?? null, slackUserId: user },
+      };
+    } else {
+      yield {
+        ...written,
+        author:
+          user === undefined || botUser === undefined
+            ? null
+            : { kind: "person", slackUserId: user },
+      };
+    }
+  }
+}
+
+/**
+ * An audit read's thread, with the agent's bot token: every post, whoever
+ * wrote it and whoever shares the channel, each person's with who they are to
+ * the company. Slack asking to wait before it says who wrote one does not
+ * lose the text: that author, and those after, are unconfirmed.
+ */
+export function createSlackAuditThreadReader(
+  deps: ThreadReaderDeps<"authorKind">,
+): AuditThreadReader {
+  return {
+    readEveryone: (input) =>
+      waitingAsked(async () => {
+        const { workspaceId, agentId, thread } = input;
+        const botToken = await deps.botToken(workspaceId, agentId);
+        if (botToken === null) return NO_TOKEN;
+        const page = await threadPage(deps, botToken, input);
+        if ("outcome" in page) return page;
+        let limited = false;
+        const unlessLimited = async <T>(ask: () => Promise<T>) => {
+          if (limited) return undefined;
+          try {
+            return await ask();
+          } catch (error) {
+            if (!(error instanceof SlackRateLimitedError)) throw error;
+            limited = true;
+            return undefined;
+          }
+        };
+        const botUserOf = botUsersOnce(deps, { agentId, botToken });
+        const kindOf = async (slackUserId: string) =>
+          (await unlessLimited(() =>
+            deps.audience.authorKind({
+              agentId,
+              channelId: thread.channelId,
+              botToken,
+              teamId: thread.teamId,
+              slackUserId,
+              rateLimitThrows: true,
+            }),
+          )) ?? "unconfirmed";
+        const posts: AuditThreadPost[] = [];
+        for await (const { ts, text, author } of writtenPosts(
+          page.messages,
+          (botId) => unlessLimited(() => botUserOf(botId)),
+        )) {
+          posts.push({
+            ts,
+            text,
+            authorKind:
+              author === null
+                ? "unconfirmed"
+                : author.kind === "bot"
+                  ? null
+                  : await kindOf(author.slackUserId),
+          });
+        }
+        return {
+          outcome: "read",
+          posts,
+          ...(page.nextCursor === null ? {} : { next: page.nextCursor }),
+        };
+      }),
+  };
 }
