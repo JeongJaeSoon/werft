@@ -1571,6 +1571,8 @@ describe("a turn its worker ended on a request that expired", () => {
     "a person with no Slack account is told in the inbox, though %s thread has the line",
     async (_, inChannel) => {
       const w = await world();
+      // Another person's account is not theirs.
+      await linkSlack(w, w.admin);
       const s = await working(w);
       const channels = inChannel ? [await inPrivateChannel(s, [])] : [];
       await inThread(s);
