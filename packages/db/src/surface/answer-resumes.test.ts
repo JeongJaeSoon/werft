@@ -1267,6 +1267,14 @@ describe.each(Object.keys(STOPS))("an emergency stop of %s", (kind) => {
         expect(await toSend()).toEqual([]);
       });
 
+      test("does not when the next look for cards comes after it has ended", async () => {
+        await lookedAround({ home });
+        await halt.stop();
+        await halt.end();
+        await lookAroundCards();
+        expect(await toSend()).toEqual([]);
+      });
+
       test("does not with its card written and not sent", async () => {
         await lookedAround({ home });
         await lookAroundCards();
