@@ -11,6 +11,7 @@ import type { PGlite } from "@electric-sql/pglite";
 import type { AgentId, HandoffId, SessionId } from "@werft-ai/contracts";
 import * as schema from "@werft-ai/db";
 import {
+  agentHandoffs,
   createPostgresSessionControl,
   type Database,
   handoffMessages,
@@ -172,6 +173,17 @@ describe("a question whose session is over ends with it", () => {
     expect(await stands(id)).toBe(`ended: ${reason}`);
     // Its giver is told so, and is not left to wait.
     expect(await giverTurns()).toHaveLength(2);
+  });
+
+  test("one held for the person who asked does too", async () => {
+    const { id, sessionId } = await asking();
+    await db
+      .update(agentHandoffs)
+      .set({ state: "held" })
+      .where(eq(agentHandoffs.id, id));
+    await admission(sessionId, "closed");
+    await pass();
+    expect(await stands(id)).toBe("ended: stopped");
   });
 
   test("an answer already written does not keep it open", async () => {

@@ -349,7 +349,7 @@ async function switchedFor(
   agentId: string,
   channel: SessionSlackChannel,
 ): Promise<SessionSlackChannel> {
-  if (channel.agentId === agentId || channel.channelId === null) return channel;
+  if (channel.channelId === null) return channel;
   const own = await bindingOf(db, agentId, channel.channelId);
   return own === undefined || own.teamId !== channel.teamId
     ? channel

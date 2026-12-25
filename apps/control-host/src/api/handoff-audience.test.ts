@@ -221,6 +221,26 @@ describe("[보안] before whom the work's own accounts are used", () => {
     await share("private");
     expect(await audience()).toBe("personal");
   });
+
+  test("the person's, where it was handed on in a direct message", async () => {
+    await twoTeams();
+    const { workspaceId, giver, receiver, asker } = world;
+    const sessionId = await handedOn();
+    const conversationId = randomUUID();
+    await db.insert(conversations).values({
+      id: conversationId,
+      workspaceId,
+      agentId: giver.agentId,
+      kind: "dm",
+      personUserId: idOf(asker),
+    });
+    await db
+      .update(sessions)
+      .set({ handedFromSessionId: null, parentConversationId: conversationId })
+      .where(eq(sessions.id, sessionId));
+    const { audience } = await callOf(sessionId, receiver.agentId);
+    expect(audience?.kind).toBe("personal");
+  });
 });
 
 describe("where the work is, for the servers of the workspace", () => {
@@ -279,6 +299,32 @@ describe("where the work is, for the servers of the workspace", () => {
       );
       const { place } = await callOf(await handedOn(), receiver.agentId);
       expect(place).toBe("internal");
+    },
+  );
+
+  test.each([
+    ["its own is on there", ["receiver"], "on"],
+    ["the giver's alone is on there", ["giver"], "off"],
+    ["it is not in the channel", null, "off"],
+  ] as const)(
+    "[보안] the work's own account in the giver's channel, where %s",
+    async (_, on, agentAccount) => {
+      const { giver, receiver } = world;
+      await inChannel(
+        on === null ? [giver.agentId] : [giver.agentId, receiver.agentId],
+        false,
+      );
+      for (const who of on ?? ["giver" as const]) {
+        await db
+          .update(surfaceBindings)
+          .set({ agentAccount: true })
+          .where(eq(surfaceBindings.agentId, world[who].agentId));
+      }
+      const { audience } = await callOf(await handedOn(), receiver.agentId);
+      expect(audience).toMatchObject({
+        kind: "channels",
+        channels: [{ agentAccount }],
+      });
     },
   );
 

@@ -15,6 +15,7 @@ import {
   createPostgresLinkedSlackAccountStore,
   createPostgresSessionShareStore,
   type Database,
+  slackInstallations,
   turns,
 } from "@werft-ai/db";
 import { joinFixtureTeam } from "@werft-ai/db/testing/fixture-team";
@@ -26,6 +27,7 @@ import {
   type Caller,
   createSessionShareService,
   storedStandingOf,
+  UNKNOWN_AUTHOR,
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { desc, eq } from "drizzle-orm";
@@ -242,6 +244,36 @@ test("[보안] an answer names everyone who wrote in the giver's session as well
       { kind: "user", id: idOf(other) },
     ]),
   );
+});
+
+test("[보안] a bot that asked in the giver's session is named with its team, and one of no known team is unknown", async () => {
+  const installationId = randomUUID();
+  await db.insert(slackInstallations).values({
+    id: installationId,
+    workspaceId: world.workspaceId,
+    appId: `A${randomUUID().slice(0, 8)}`,
+    teamId: "T0BOTS",
+  });
+  const authorsAfter = async (installation: string) => {
+    await db
+      .update(turns)
+      .set({
+        actorId: null,
+        requesterKind: "slack_bot",
+        requesterId: "U0BOT",
+        requesterAuth: {
+          method: "slack_bot",
+          installation_id: installation,
+          agent_id: world.giver.agentId,
+        } as never,
+      })
+      .where(eq(turns.sessionId, world.giverSessionId));
+    return (await talkOf(db, await handIn(db, world)))[0]?.textAuthors;
+  };
+  expect(await authorsAfter(installationId)).toEqual([
+    { kind: "bot", team_id: "T0BOTS", id: "U0BOT", standing: "member" },
+  ]);
+  expect(await authorsAfter(randomUUID())).toEqual([UNKNOWN_AUTHOR]);
 });
 
 describe("[보안] the person who asked is judged as Slack knows them now", () => {

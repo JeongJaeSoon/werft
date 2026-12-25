@@ -13,6 +13,7 @@ import * as schema from "@werft-ai/db";
 import {
   agentHandoffs,
   createPostgresHandoffReader,
+  createPostgresSessionReader,
   createPostgresSessionShareStore,
   createPostgresSlackSourceMarkStore,
   type Database,
@@ -361,6 +362,56 @@ describe("[보안] the giver's own turns and events", () => {
     expect(rest.items[0]?.event).toBe("tool_result");
     expect(JSON.stringify(rest.items)).not.toContain(RESULT);
     expect(JSON.stringify(rest.items)).toContain("the notes");
+  });
+
+  test("withhold a tool's event that says of no call, and nothing that is of no tool", async () => {
+    await share("workspace");
+    await told();
+    await makeReceiverPrivate(db, world);
+    const { giverSessionId, sessions: service } = world;
+    const caller = await colleague();
+    const before = await service.readEvents(caller, giverSessionId, PAGE);
+    const of = (type: string, sourceSequence: number, payload: object) => ({
+      sessionId: giverSessionId,
+      attemptId: "attempt",
+      type,
+      sourceSequence,
+      payload: { type: "assistant", ...payload },
+    });
+    await db
+      .insert(events)
+      .values([
+        of("assistant", 1, { text: "I look at it." }),
+        of("tool_use", 2, { note: RESULT }),
+        of("tool_result", 3, { note: RESULT }),
+      ]);
+    const after = async (id: string | undefined) => {
+      if (id === undefined) throw new Error("no event to read on from");
+      const page = { ...PAGE, after: id };
+      return (await service.readEvents(caller, giverSessionId, page)).items;
+    };
+    const all = await after(before.items.at(-1)?.id);
+    expect(all.map(({ event }) => event)).toEqual([
+      "assistant",
+      "tool_use",
+      "tool_result",
+    ]);
+    expect(JSON.stringify(all)).toContain("I look at it.");
+    expect(JSON.stringify(all)).not.toContain(RESULT);
+    const tools = await after(all[0]?.id);
+    expect(tools).toHaveLength(2);
+    expect(JSON.stringify(tools)).not.toContain(RESULT);
+  });
+
+  test("are whole for a read that is nobody's", async () => {
+    await told();
+    await makeReceiverPrivate(db, world);
+    const { items } = await createPostgresSessionReader(db).listTurns(
+      world.workspaceId,
+      world.giverSessionId,
+      { limit: 50 },
+    );
+    expect(items.at(-1)?.message).toContain(RESULT);
   });
 });
 
