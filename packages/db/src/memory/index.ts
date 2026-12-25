@@ -1,6 +1,6 @@
 export { memoryCeilingOf } from "./ceiling.ts";
 export { deleteMemoryAgain } from "./delete-again.ts";
-export { databaseSinceReplay } from "./deletion-replay.ts";
+export { databaseSinceReplay, deletionsReplayed } from "./deletion-replay.ts";
 export {
   clearToldDroppedPaths,
   type DroppedPaths,

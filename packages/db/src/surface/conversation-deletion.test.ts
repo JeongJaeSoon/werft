@@ -28,6 +28,7 @@ import {
   threadHidingOf,
 } from "../conversations/hidden-conversations.ts";
 import { createPostgresSessionPurge } from "../index.ts";
+import { markDeletionsReplayed, servedBy } from "../memory/deletion-replay.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { SESSION_TABLES_ON_PURGE } from "../sessions/cleanup-tables.ts";
@@ -74,6 +75,7 @@ const thread = () => {
 beforeAll(async () => {
   client = await migratedPGlite();
   db = drizzle(client, { schema }) as unknown as Database;
+  await markDeletionsReplayed(db, await servedBy(db));
 }, 120_000);
 afterAll(() => client.close());
 beforeEach(async () => {

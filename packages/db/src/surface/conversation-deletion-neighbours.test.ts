@@ -6,6 +6,7 @@ import { drizzle } from "drizzle-orm/pglite";
 import { createPostgresConversationStore } from "../conversations/conversation-store.ts";
 import { topicHiddenAt } from "../conversations/hidden-conversations.ts";
 import { createPostgresSessionPurge } from "../index.ts";
+import { markDeletionsReplayed, servedBy } from "../memory/deletion-replay.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
@@ -106,6 +107,7 @@ test("deleting a conversation changes no row of its neighbours", async () => {
   const client = await migratedPGlite();
   try {
     const db = drizzle(client, { schema }) as unknown as Database;
+    await markDeletionsReplayed(db, await servedBy(db));
     const world = await hidingWorld(db);
     const far = await hidingWorld(db);
     const [ts, other] = ["1710000001.000100", "1710000002.000100"];

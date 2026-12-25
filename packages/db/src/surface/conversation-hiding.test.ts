@@ -229,6 +229,52 @@ describe("what was still to run", () => {
     expect(await sessionHeld(db, mine.sessionId)).toBe(false);
   });
 
+  test("what the conversation and its session wait for ends, and restoring sets none going again", async () => {
+    const at = thread();
+    const mine = await hidingThread(db, world, at);
+    const asked = sql`'user', ${idOf(world.member)}, now() + interval '9 days'`;
+    await db.execute(sql`
+      INSERT INTO agent_waits (id, workspace_id, agent_id, topic_id,
+        armed_turn_id, source_ts, session_id, armed_turn_sequence, target_kind,
+        repository_id, pull_request_number, note, state, asked_by_kind,
+        asked_by_id, expires_at)
+      VALUES (gen_random_uuid(), ${world.workspaceId}::uuid,
+          ${world.agentId}::uuid, ${mine.topicId}::uuid, ${mine.turnId}::uuid,
+          ${at}, NULL, NULL, 'pr_merged', 'acme/app', 7, 'note', 'waiting',
+          ${asked}),
+        (gen_random_uuid(), ${world.workspaceId}::uuid,
+          ${world.agentId}::uuid, NULL, NULL, NULL, ${mine.sessionId}::uuid, 1,
+          'pr_merged', 'acme/app', 8, 'note', 'waiting', ${asked})`);
+    await db.execute(sql`
+      INSERT INTO conversation_follow_ups (id, workspace_id, agent_id,
+        conversation_id, topic_id, armed_turn_id, asked_by_kind, asked_by_id,
+        source_ts, due_at, note, state)
+      VALUES (gen_random_uuid(), ${world.workspaceId}::uuid,
+        ${world.agentId}::uuid, ${mine.conversationId}::uuid,
+        ${mine.topicId}::uuid, ${mine.turnId}::uuid, 'slack_user', 'U0A',
+        ${at}, now() + interval '9 days', 'note', 'pending')`);
+    const waits = async () =>
+      rowsOf(
+        await db.execute(sql`
+          SELECT CASE WHEN session_id IS NULL THEN 'conversation'
+              ELSE 'session' END AS of, state, end_reason, note
+          FROM agent_waits WHERE agent_id = ${world.agentId}::uuid
+          UNION ALL SELECT 'follow-up', state, end_reason, note
+          FROM conversation_follow_ups WHERE agent_id = ${world.agentId}::uuid
+          ORDER BY 1`),
+      );
+    const { hiddenId } = await hide(byId(mine.sessionId));
+    const ended = { end_reason: "cancelled_by_person", note: null };
+    const stopped = [
+      { of: "conversation", state: "ended", ...ended },
+      { of: "follow-up", state: "cancelled", ...ended },
+      { of: "session", state: "ended", ...ended },
+    ];
+    expect(await waits()).toEqual(stopped);
+    await store.restore({ ...actIn(world, world.admin), hiddenId });
+    expect(await waits()).toEqual(stopped);
+  });
+
   test("an answer being prepared is given up for good", async () => {
     const at = thread();
     const mine = await hidingThread(db, world, at);

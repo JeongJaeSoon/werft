@@ -18,7 +18,7 @@ import {
   deletionRecordNotWritten,
   recordDeletion,
 } from "../deletion-records.ts";
-import { forgetUntakenOf } from "../memory/index.ts";
+import { deletionsReplayed, forgetUntakenOf } from "../memory/index.ts";
 import type { Database } from "../queries.ts";
 import {
   closeToPurge,
@@ -167,6 +167,8 @@ export function createPostgresConversationDeletion(
       ) {
         return false;
       }
+      // Not before the recorded deletions are applied to this very database.
+      if (!(await deletionsReplayed(tx))) return false;
       await advanceHiddenDeletion(tx, hiddenId, "deleting", at);
       await recordDeletion(
         tx,

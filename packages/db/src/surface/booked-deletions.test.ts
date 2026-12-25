@@ -254,10 +254,30 @@ describe("a booked deletion when the database server is another", () => {
       },
     ]);
     expect(released?.count).toBe(count);
+    const other = await hidingWorld(db);
+    expect(await releasedDeletions(db, other.workspaceId, at)).toBeNull();
 
     // Booked again, it is no longer among those let go.
     await book(ids[0] as string, records);
     expect((await releasedDeletions(db, world.workspaceId, at))?.count).toBe(1);
+  });
+
+  test("does not begin until the recorded deletions are applied there", async () => {
+    const bucket = deletionBucket();
+    const { id } = await booked(bucket.store);
+    await db.execute(sql`
+      UPDATE hidden_conversations SET delete_after = now()
+      WHERE id = ${id}::uuid`);
+    const pass = () =>
+      createPostgresConversationDeletion(db, bucket.store).run((error) => {
+        throw error;
+      });
+    await db.execute(markedBy());
+    expect(await pass()).toEqual({ finished: 0, waiting: 0, failed: 0 });
+    expect(await bookingsIn(db)).toEqual({ [id]: "delete_scheduled" });
+    await start(db, bucket.store);
+    expect(await pass()).toEqual({ finished: 0, waiting: 1, failed: 0 });
+    expect(await bookingsIn(db)).toEqual({ [id]: "deleting" });
   });
 
   test("is left as it is by a start on the same server, however long unused", async () => {

@@ -111,6 +111,15 @@ async function fill(topic: HidingTopic, word: string, threadTs: string) {
       ${world.agentId}::uuid, ${sessionId}::uuid, 1, 'pr_checks', 'acme/other',
       2, NULL, 'ended', 'expired', now(), 'user', ${idOf(world.member)},
       now() + interval '1 day')`);
+  // One the conversation set itself, which ends when its thread is hidden.
+  await db.execute(sql`
+    INSERT INTO agent_waits (id, workspace_id, agent_id, topic_id,
+      armed_turn_id, source_ts, target_kind, repository_id,
+      pull_request_number, note, state, asked_by_kind, asked_by_id, expires_at)
+    VALUES (gen_random_uuid(), ${world.workspaceId}::uuid,
+      ${world.agentId}::uuid, ${topic.topicId}::uuid, ${topic.turnId}::uuid,
+      ${threadTs}, 'pr_merged', 'acme/app', 7, ${word}, 'waiting', 'user',
+      ${idOf(world.member)}, now() + interval '9 days')`);
   const endingId = randomUUID();
   await db.execute(sql`
     INSERT INTO session_endings (receipt_id, session_id, open_push_ids, work,
@@ -180,6 +189,18 @@ async function routineRuns() {
   );
 }
 
+const waitsOf = (state: "open" | "ended") =>
+  createPostgresWaitListStore(db).page({
+    workspaceId: world.workspaceId as WorkspaceId,
+    agentId: null,
+    askedBy: null,
+    sessionId: null,
+    viewer,
+    state,
+    cursor: undefined,
+    limit: 10,
+  });
+
 const READS: Record<string, () => Promise<unknown>> = {
   "the session list, searched by title": () =>
     createPostgresSessionReader(db).listSessions(
@@ -201,17 +222,8 @@ const READS: Record<string, () => Promise<unknown>> = {
       },
     ),
   "the runs of a routine": routineRuns,
-  "what an agent waits for": () =>
-    createPostgresWaitListStore(db).page({
-      workspaceId: world.workspaceId as WorkspaceId,
-      agentId: null,
-      askedBy: null,
-      sessionId: null,
-      viewer,
-      state: "open",
-      cursor: undefined,
-      limit: 10,
-    }),
+  "what an agent waits for": () => waitsOf("open"),
+  "what an agent waited for": () => waitsOf("ended"),
   "an agent's GitHub activity": () =>
     createPostgresAgentGitHubStore(db).activity(
       world.workspaceId,
