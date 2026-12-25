@@ -1,4 +1,6 @@
 import {
+  AGENT_CHARACTER_COLOR_VALUES,
+  AGENT_CHARACTER_KIND_VALUES,
   AGENT_DESCRIPTION_MAX_LENGTH,
   AGENT_STATUS_VALUES,
   CONVERSATION_ROLLOUT_VALUES,
@@ -54,6 +56,12 @@ export const agents = pgTable(
     name: text().notNull(),
     /** On the row like `name`, so editing it mints no version. */
     description: text(),
+    /**
+     * The drawing beside the name, both or neither. Neither: an API before
+     * the columns made the agent, and `characterOf` answers from its id.
+     */
+    characterKind: text("character_kind"),
+    characterColor: text("character_color"),
     status: text().notNull().default("active"),
     /**
      * An admin's emergency stop of the whole agent, set together and held
@@ -258,6 +266,10 @@ export const agents = pgTable(
     check(
       "agents_docker_policy_check",
       sql`${table.dockerPolicy} IN (${sqlLiterals(DOCKER_POLICY_VALUES)})`,
+    ),
+    check(
+      "agents_character_check",
+      sql`(${table.characterKind} IS NULL) = (${table.characterColor} IS NULL) AND ${table.characterKind} IN (${sqlLiterals(AGENT_CHARACTER_KIND_VALUES)}) AND ${table.characterColor} IN (${sqlLiterals(AGENT_CHARACTER_COLOR_VALUES)})`,
     ),
     check(
       "agents_conversation_rollout_check",
