@@ -94,7 +94,11 @@ jobs:
       # its images through ci.yml (e2e, quickstart: the same Dockerfiles up to
       # the runtime stage), and the main push that merges it builds, smokes,
       # license-checks and scans the digest it publishes (publish-main), which
-      # is the digest a release promotes. supply-chain still runs bun audit.
+      # is the digest a release promotes. supply-chain still runs bun audit,
+      # and says no more than a warning about what the pull request did not
+      # change. So whatever an image takes in from outside belongs here: all of
+      # apps/worker but its src, and every file the Dockerfiles name but the
+      # apps' and packages' sources (tests/supply-chain.test.ts).
       # No path list (a full-validation plan) builds.
       - id: images
         env:
@@ -112,20 +116,21 @@ jobs:
             images=skip
             while IFS= read -r -d '' path; do
               case "$path" in
-                Dockerfile* | */Dockerfile* | .dockerignore | \
-                  package.json | */package.json | bun.lock | scripts/bun-install.sh | bunfig.toml | tsconfig.base.json | \
+                apps/worker/src/image-runtime.ts) ;;
+                apps/worker/src/*) continue ;;
+                Dockerfile* | */Dockerfile* | .dockerignore | apps/worker/* | \
+                  package.json | */package.json | bun.lock | */bun.lock | scripts/bun-install.sh | bunfig.toml | tsconfig.base.json | \
                   LICENSE | LICENSE-FREEE.md | THIRD_PARTY_NOTICES.md | scripts/third-party-notices.ts | scripts/image-packages.ts | scripts/image-prune.sh | \
-                  scripts/fetch-pinned.ts | packages/adapters/runtimes/registry/* | \
-                  apps/worker/git-hooks/* | apps/worker/src/image-runtime.ts | apps/worker/managed-settings.json | \
+                  scripts/fetch-pinned.ts | packages/adapters/runtimes/registry/* | docs/api/* | assets/branding/* | \
                   scripts/test-ops.sh | scripts/prepare-xfs.sh | infra/test-ops.env.example | tests/fixtures/test-ops-release-manifest.json | \
-                  .github/workflows/images.yml | .github/scripts/ci-plan.sh | .github/scripts/image-*.sh | \
+                  .github/workflows/images.yml | .github/scripts/ci-plan.sh | .github/scripts/image-* | \
                   .github/scripts/test-ops-bundle.sh | .github/scripts/supply-chain-verdict.sh | \
-                  .github/vulnerability-exceptions.json)
-                  images=build
-                  echo "images: $path is an image input"
-                  break
-                  ;;
+                  .github/scripts/npm-audit.ts | .github/vulnerability-exceptions.json) ;;
+                *) continue ;;
               esac
+              images=build
+              echo "images: $path is an image input"
+              break
             done <"$paths"
           fi
           echo "images=$images" >>"$GITHUB_OUTPUT"

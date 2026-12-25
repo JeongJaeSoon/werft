@@ -5,6 +5,7 @@ import {
   mkdtempSync,
   readFileSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from "node:fs";
 import { copyFile, mkdir, mkdtemp, writeFile } from "node:fs/promises";
@@ -394,16 +395,31 @@ describe("supply-chain-verdict.sh", () => {
       expect(
         (await verdict(npmOnly, "fail", "[]", plan("skip", "skipped"))).code,
       ).toBe(0);
-      const found = await verdict(
-        { npm: "found 1" },
-        "warn",
-        "[]",
-        plan("skip", "skipped"),
-      );
-      expect(found.code).toBe(1);
       const missing = await verdict({}, "warn", "[]", plan("skip", "skipped"));
       expect(missing.code).toBe(1);
       expect(missing.out).toContain("::error::npm: no result");
+    });
+
+    test("a finding stops only the pull request that changes what the images take in", async () => {
+      const judged = async (env: Record<string, string>) => {
+        const run = await verdict({ npm: "found 1" }, "warn", "[]", env);
+        return [run.code, run.out.match(/::(error|warning)::npm: 1 high/)?.[1]];
+      };
+      expect(await judged(plan("skip", "skipped"))).toEqual([0, "warning"]);
+      expect(
+        await judged({
+          ...plan("skip", "skipped", "push"),
+          GITHUB_REF: "refs/heads/main",
+        }),
+      ).toEqual([1, "error"]);
+      const built = await verdict(
+        { ...all("clean"), npm: "found 1" },
+        "warn",
+        "[]",
+        plan("build", "success"),
+      );
+      expect(built.code).toBe(1);
+      expect(built.out).toContain("::error::npm: 1 high or critical");
     });
 
     test("a planned build cannot pass with dependency scans alone", async () => {
@@ -710,15 +726,41 @@ describe("images.yml supply-chain", () => {
         rmSync(dir, { recursive: true, force: true });
       }
     };
-    // docs/api ships in the control-host image, but nothing the build checks
-    // reads it, and ci.yml's e2e builds the same stage.
     const source = [
       "apps/control-host/src/api/x.ts",
+      "apps/worker/src/workspace.ts",
+      "apps/web/src/main.tsx",
       "packages/db/src/y.ts",
-      "docs/api/index.html",
+      "tests/images.test.ts",
     ];
     expect(decide("pull_request", source)).toBe("images=skip");
+    // Every file and folder a Dockerfile takes from the repository but
+    // Werft's own source: a finding only warns a pull request that skips.
+    const ownSource = /^(apps|packages)(\/(web|testkit)|\/[^/]+\/src(\/.+)?)?$/;
+    const taken = ["control-host", "worker", "egress-proxy"].flatMap((app) => {
+      const file = readFileSync(join(root, `apps/${app}/Dockerfile`), "utf8");
+      const copied = [...file.matchAll(/^COPY (.+)$/gm)]
+        .map(([, line]) => (line as string).split(/\s+/))
+        .filter((words) => !words.some((word) => word.startsWith("--from=")))
+        .flatMap((words) =>
+          words.filter((word) => !word.startsWith("--")).slice(0, -1),
+        );
+      const mounted = [...file.matchAll(/type=bind,source=([^,\s]+)/g)].map(
+        ([, path]) => path as string,
+      );
+      return [...copied, ...mounted]
+        .filter((path) => !ownSource.test(path))
+        .map((path) =>
+          statSync(join(root, path)).isDirectory() ? `${path}/new` : path,
+        );
+    });
+    expect(taken).toContain("apps/worker/python-requirements.txt");
     for (const input of [
+      ...new Set(taken),
+      "scripts/agent-sdk-compat/bun.lock",
+      "apps/worker/src/image-runtime.ts",
+      ".github/scripts/image-tools-session.ts",
+      ".github/scripts/npm-audit.ts",
       "apps/worker/Dockerfile",
       ".dockerignore",
       "bun.lock",
