@@ -265,6 +265,28 @@ describe("a post that throws as it is queued", () => {
     expect((await pass(due)).posted).toEqual(["capacity_wait:a:exec-1:1"]);
   });
 
+  test("holds nothing as a progress update, which yet waits behind another", async () => {
+    const update = {
+      ...place("a"),
+      state: "running:1",
+      updates: 0,
+      startedAt: null,
+      task: false,
+    };
+    const KEY = "progress:a:1:running:1";
+    throwing.add(KEY).add("reply:a:1");
+    const due = {
+      progressDue: async () => (rows.has(KEY) ? [] : [update]),
+      unansweredTurns: answersOf([turn("a")]),
+    };
+    await pass(due);
+    expect(tries).toEqual([KEY, "reply:a:1"]);
+    throwing.clear();
+    now += 30 * SECOND;
+    expect((await pass(due)).posted).toEqual(["reply:a:1"]);
+    expect((await pass(due)).posted).toEqual([KEY]);
+  });
+
   test("holds no post of its thread once it is no longer due", async () => {
     throwing.add("reply:a:1");
     const turns = [turn("a", 1), turn("a", 2)];
