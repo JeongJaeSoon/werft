@@ -10,10 +10,7 @@ import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { captureWorkspaceMcpStart } from "../extensions/index.ts";
-import {
-  createPostgresSessionControl,
-  createPostgresWorkspaceMcpEgressStore,
-} from "../index.ts";
+import { createPostgresWorkspaceMcpEgressStore } from "../index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import {
@@ -869,42 +866,21 @@ describe("what a call's receipt says of the turn", () => {
     await turn(1, { ...asked(insider), requesterAuth: auth });
     expect((await state()).recoveredBy).toBeUndefined();
     await turn(1, { status: "outcome_unknown" });
-    await db
-      .update(sessions)
-      .set({ admissionState: "recovery_required", status: "failed" })
-      .where(eq(sessions.id, world.sessionId));
-    const [session] = await db
-      .select({ ownerId: sessions.ownerId, revision: sessions.revision })
-      .from(sessions)
-      .where(eq(sessions.id, world.sessionId));
-    if (session === undefined) throw new Error("no session");
-    const presser = await person(db, world.workspaceId, "admin");
-    const decided = await createPostgresSessionControl(db).decideRecoveryAtomic(
-      {
-        principal: { ...presser, ownerId: session.ownerId },
-        sessionId: world.sessionId,
-        idempotencyKey: randomUUID(),
-        payloadHash: randomUUID(),
-        decision: {
-          decision: "start_fresh",
-          expected_revision: session.revision,
-          reason: "again",
-        },
-        now: new Date(),
-      },
-    );
-    expect(decided.outcome).toBe("accepted");
-    await db
-      .update(turns)
-      .set({ status: "running", attemptId: attempt })
-      .where(and(eq(turns.sessionId, world.sessionId), eq(turns.sequence, 2)));
-    const by = expect.objectContaining({ actor_user_id: idOf(presser) });
+    const presser = idOf(await person(db, world.workspaceId, "admin"));
+    const by = {
+      principal: { kind: "user", id: presser },
+      actor_user_id: presser,
+      agent_id: null,
+    };
+    // As a start_fresh that ran the turn again left it.
+    const again = { ...auth, recovered_by: by };
+    await turn(2, {
+      status: "running",
+      ...asked(insider),
+      requesterAuth: again,
+    });
     expect(await state()).toMatchObject({ turnId: "2", recoveredBy: by });
 
-    const [again] = await db
-      .select({ requesterAuth: turns.requesterAuth })
-      .from(turns)
-      .where(and(eq(turns.sessionId, world.sessionId), eq(turns.sequence, 2)));
     await turn(2, {});
     await turn(3, {
       status: "running",
@@ -915,7 +891,7 @@ describe("what a call's receipt says of the turn", () => {
         root: {
           requester_kind: "user",
           requester_id: insider,
-          requester_auth: again?.requesterAuth,
+          requester_auth: again,
           via: [],
         },
       },

@@ -8,6 +8,7 @@ import {
   TURN_STORAGE_UNAVAILABLE_REASON,
   TURN_WORKER_GONE_REASON,
   type WorkerCapabilities,
+  webSessionIdSchema,
 } from "@werft-ai/contracts";
 import {
   type Caller,
@@ -20,7 +21,6 @@ import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
 import { agentGitHubSettingsOf } from "../github/index.ts";
 import {
   createPostgresEgressForwardBinding,
-  createPostgresSessionControl,
   createPostgresSessionReader,
   createPostgresSessionUnitOfWork,
   createPostgresWorkspaceMcpEgressStore,
@@ -28,6 +28,7 @@ import {
 import * as schema from "../schema.ts";
 import { joinFixtureTeam } from "../testing/fixture-team.ts";
 import {
+  finalizeTurn,
   finishTurn,
   type TestWorker,
   testWorkerGateway,
@@ -658,21 +659,17 @@ describe("a workspace server only the person's own account was connected to, whi
       const first = await scene.claimed();
       await poll(first.worker);
       expect(await scene.said()).toEqual({ 1: LINE });
-      const [session] = await db.select().from(schema.sessions);
-      // Asked to pause, its worker went away with the outcome unknown.
-      expect(
-        await createPostgresSessionControl(db).pauseAtomic({
-          principal: scene.by,
-          sessionId: scene.sessionId,
-          idempotencyKey: randomUUID(),
-          payloadHash: randomUUID(),
-          expectedRevision: session?.revision ?? -1,
-          reason: null,
-          now: new Date(),
-        }),
-      ).toMatchObject({ outcome: "accepted" });
+      await finalizeTurn(gateway, first.worker, "1", null, "outcome_unknown");
       await confirmExecutionGone(db, first.worker.executionId);
-      await scene.send("second input");
+      const { actor } = scene.by;
+      if (!actor) throw new Error("no actor");
+      const webSessionId = webSessionIdSchema.parse(randomUUID());
+      await sendInput(
+        db,
+        { ...scene.by, actor: { ...actor, webSessionId } },
+        scene.sessionId,
+        "second input",
+      );
       expect(
         await db
           .select({ reason: schema.turns.terminalReason })

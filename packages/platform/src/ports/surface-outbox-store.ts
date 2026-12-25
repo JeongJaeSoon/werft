@@ -607,15 +607,9 @@ export type SurfaceUnansweredTurn = SurfaceLinkedTurnTarget & {
   terminalReason?: string | null;
   /** The session is paused: a resume that found no room went back to it. */
   sessionPaused?: boolean;
-  /**
-   * The turn's outcome is unknown and its session has no committed
-   * checkpoint: the thread's next message starts it over, as its notice says.
-   */
+  /** Outcome unknown, no checkpoint: the thread's next message starts over. */
   startFreshOffered?: boolean;
-  /**
-   * Of the first answer of a session started over: whether what the attempt
-   * before it did outside is unknown. Null or absent for any other turn.
-   */
+  /** Of the first answer after a session started over; else null or absent. */
   startedOver?: { outsideUnknown: boolean } | null;
   /**
    * Of a turn whose worker went away: `again`, its input runs again by
