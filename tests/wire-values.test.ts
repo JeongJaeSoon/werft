@@ -28,13 +28,13 @@ import { isProductSource } from "./table-writes.ts";
 describe("values already handed out", () => {
   // Written out, not read off the definition: an install holds the hashes of
   // these, and a mixed-version one reads them by how they start.
-  test("each issuer hands out the shape it always did", async () => {
+  test("each issuer hands out the shape written here", async () => {
     const judgment = await issueJudgmentToken(
       { issueToken: async () => true },
       {} as ClaimedJudgment,
     );
     const issued = {
-      csp_: generateApiKey(),
+      werft_: generateApiKey(),
       aps_: generateWebSessionToken(),
       apr_: generatePasswordResetToken(),
       apv_: generateInviteToken(),

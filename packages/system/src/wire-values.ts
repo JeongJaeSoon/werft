@@ -44,7 +44,8 @@ export const WIRE_VALUES = {
   },
 
   // Held by a person or a customer's program.
-  apiKey: { kind: "token", prefix: "csp_", reads: ["werft_"], masked: true },
+  // `csp_` stays read: keys issued with it still work, some with no expiry.
+  apiKey: { kind: "token", prefix: "werft_", reads: ["csp_"], masked: true },
   webLoginToken: { kind: "token", prefix: "aps_", masked: true },
   passwordResetToken: { kind: "token", prefix: "apr_", masked: true },
   inviteToken: { kind: "token", prefix: "apv_", masked: true },

@@ -211,7 +211,7 @@ async function issueKey(
     userId: keyUserId,
     scopes: scopes.split(",") as SessionScope[],
   });
-  expect(issued.plaintext).toStartWith("csp_");
+  expect(issued.plaintext).toStartWith("werft_");
   return issued;
 }
 

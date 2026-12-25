@@ -171,7 +171,7 @@ Preconditions:
   9. `ap_web GET /v1/api-keys`: member는 자기 개인 key와 자기 에이전트 key 둘, `other`는 `[]`. 아무 key를 `ap_web DELETE /v1/api-keys/$ID` → `200`과 `receipt_id`, 다시 → `200` `receipt_id: null`, 그 key로 `/v1/auth/me` → `401`.
   10. owner가 `ap_web POST "/v1/members/$MEMBER_ID/disable" '{"reason":"verify scenario d"}'` → `200`(`member.disabled_at`이 찬다). 그 뒤 member 개인 key `/v1/auth/me` → `401`, member가 발급한 에이전트 key로 4의 세션 생성 → `201`.
   11. `SELECT action, outcome, reason_code, principal_kind, count(*) FROM authz_decisions WHERE action LIKE 'api_key.%' OR reason_code = 'agent_ceiling' GROUP BY 1,2,3,4` → `api_key.manage allow`(3의 발급과 8의 두 요청), `api_key.manage deny role user`(5의 둘), `api_key.manage_own allow`, `api_key.manage_own deny role api_key`(7의 둘), `session.submit deny agent_ceiling api_key`(4의 둘), `session.read deny agent_ceiling api_key`(4의 읽기들). `SELECT operation, result FROM receipts WHERE operation IN ('create_api_key','revoke_api_key')` → 발급마다 `create_api_key`, 폐기 한 번에 `revoke_api_key`, `result`에는 kind·agent_id·scopes만.
-  - 증거는 `| tee "$EVIDENCE/access-control-d.txt"`. 남기기 전에 `csp_`·`apv_` 값을 가린다.
+  - 증거는 `| tee "$EVIDENCE/access-control-d.txt"`. 남기기 전에 `werft_`(API key)·`apv_` 값을 가린다.
 - **g. 에이전트의 Slack 앱 연결.** owner bootstrap·login은 [web-login.md](./web-login.md). 에이전트는 d의 2처럼 `ap_web POST /v1/agents`로 둘(`research`→`AID`, `finance`→`BID`) 만든다. c와 같은 스택에서 이어 하면 slug가 겹치니 `g-research`·`g-finance`처럼 바꾼다. 플랫폼이 만든 앱은 c의 3(install complete)이 설치 행과 연결을 함께 만들어 이 route를 부를 일이 없다. 이 route는 예전에 손으로 만들어 등록해 둔 앱을 잇는 경로다. 손으로 만든 앱을 새로 등록하는 길은 없으므로 설치 행(`A0VERIFY`·`T0VERIFY`·bot `B0VERIFY`)을 저장소 함수로 만들고, bot을 바꿔 다시 확인하는 경우(`bot_mismatch`)까지 본다. 아래 함수 호출은 저장소 fixture를 쓰는 내부 진단이다. 사용자 이벤트 수신은 procedures.md의 P-SLACK-INBOUND로 따로 검증한다.
 
   ```sh
