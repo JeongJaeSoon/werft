@@ -32,6 +32,8 @@ In a short chat you can ask an agent about messages in other channels. For examp
 
 An answer that read other channels has one line under it saying where. For example: `Read: #support (last 7 days)`
 
+A routine made from an answer that searched shows where on its start card and its page, such as `Made from posts found by search: #product (Dec 3)`, and its answers say where the posts were found. So do the answers of reminders and waits set in such an answer. Once a person edits and saves the routine's instructions, the line is gone.
+
 Right before posting, the channels read are checked again. If it cannot be confirmed that they may be shown there, a line asking you to ask again is posted instead of the answer.
 
 Task sessions do not read other channels. To hand over work based on them, ask in a short chat first, then start the task. An answer that read more than 256 messages cannot start or propose a task. The agent says why, so ask again about fewer channels or a shorter time.
@@ -111,6 +113,36 @@ Choose each channel's **Report mode** under **Channels** in the agent's **Slack*
 | Notify only | One `Started working` line plus completion, needs-input, and failure reports |
 
 In every mode, when the agent's background work finishes after its turn ended, its answer is posted as a new message. See [Task reports](/integrations/slack#task-reports) for details.
+
+## Move a task to a code channel [#code-channel]
+
+A task that grows long can go on in a Slack code channel instead of its thread. Press **Move to a code channel** on the progress message, or call the agent and ask it to move. The agent never moves a task by itself and never asks whether to. A task you do not move finishes in its thread.
+
+- **When it moves**: Slack creates a new channel named after the task, and one line in the original thread says when it moved and where. It is still one task: calling the agent in the original thread reaches the same task, and the answer is posted in the thread you called from.
+- **In the code channel**: The agent answers without being mentioned. Stopping and approving work as they do in a thread. Approvals and questions are also in the console's inbox, and answering in one place closes both.
+- **When it is done**: The last result is posted once in the original thread, and then the code channel is archived. A task that was cancelled or did not finish leaves one line saying so.
+- **When a person archives the channel**: The task stops and goes back to its original thread. Call the agent again there to go on. Renaming the channel changes nothing about the task.
+- **Who is brought in**: Slack invites whoever wrote the original message. If someone else moved a task from a private channel, that person is invited too.
+
+**When someone is not in the original channel**: So that people outside the original channel do not see what is in it, the two places share the work only while everyone in the code channel is also in the original channel. Otherwise, or when that cannot be confirmed, one fixed line and a link to the web session are posted instead, and messages written in the original thread do not reach the task. Once that person leaves, posting starts again.
+
+- When the original channel is public, every member of the company counts as being in it. Guests and people from other organizations count only when they really are.
+- When the original channel is private, the code channel is private too, and the same rule covers the answers and approval cards posted in the code channel. On the web, only people in both channels see the session, and messages and buttons from people outside the original channel do not reach the task.
+- Messages already posted stay visible to people who join the code channel later. Check before you invite more people.
+
+**Tasks that do not move**: Tasks in a one-to-one conversation, in a channel shared with another organization, or in a session you narrowed on the web stay where they are. So do tasks whose app does not have the code channel permission (`code_channels:manage`) [approved](/integrations/slack#approve-app-permissions-again), tasks Slack refuses to move, and tasks whose original channel cannot be confirmed as private or public. The person who asked is told why, alone, and the task goes on where it was. Whether code channels are available depends on your company's Slack plan and settings.
+
+### PR tab [#pull-request-tab]
+
+When a task in a code channel opens a pull request on GitHub, one line with a link to the pull request and a link to the session in the console is posted, and the channel gets a PR tab. Werft sends the tab only the address and state (open, merged, or closed) of the pull request. Code changes are never posted in Slack messages or tabs. Slack reads the tab's contents from GitHub itself, with the GitHub account of the person looking.
+
+The tab needs three things on Slack's side. If any is missing, use the links.
+
+1. An owner of the GitHub organization installs the [Slack Code GitHub App](https://github.com/apps/slack-code) on the organization and picks the repositories. This app is not Werft's GitHub App.
+2. A Slack admin approves that organization in the admin dashboard under **Feature Access** > **Slack Code** > **GitHub organizations**. If it is not listed, they add it by name.
+3. The person looking connects their own GitHub account in Slack.
+
+See [Slack's guide to PR tabs](https://docs.slack.dev/ai/slack-code/pr-tabs) for details.
 
 ## Stop a task
 
