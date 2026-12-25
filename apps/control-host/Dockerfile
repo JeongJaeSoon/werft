@@ -149,8 +149,10 @@ COPY --from=gitleaks /tmp/gitleaks/LICENSE /usr/local/share/doc/gitleaks/LICENSE
 COPY --from=gitleaks /tmp/gitleaks/GO-LICENSE /usr/local/share/doc/gitleaks/GO-LICENSE
 COPY --from=gitleaks /tmp/gitleaks/modules /usr/local/share/doc/gitleaks/modules
 WORKDIR /app
-COPY --from=pruned --chown=1000:1000 /app /app
-COPY --from=web --chown=1000:1000 /app/apps/web/dist /app/apps/web/dist
+# Root's: the app's own user runs this tree and cannot change it. The smoke
+# test lists every path that user can write.
+COPY --from=pruned /app /app
+COPY --from=web /app/apps/web/dist /app/apps/web/dist
 COPY LICENSE LICENSE-FREEE.md ./
 # The corresponding source of every Debian package in this image;
 # see apps/worker/Dockerfile.
@@ -204,8 +206,8 @@ CMD ["bun", "run", "packages/testkit/src/fake-mcp-main.ts"]
 # mock IdPs, and the demo-account CLIs, which DEMO_ACCOUNTS=local gates. Never
 # published; demo-data.ts imports demo-accounts.ts, so they travel together.
 FROM runtime AS local
-COPY --from=deps --chown=1000:1000 /app/packages/testkit /app/packages/testkit
-COPY --from=deps --chown=1000:1000 /app/apps/control-host/src/cli/demo-accounts.ts /app/apps/control-host/src/cli/demo-data.ts /app/apps/control-host/src/cli/
+COPY --from=deps /app/packages/testkit /app/packages/testkit
+COPY --from=deps /app/apps/control-host/src/cli/demo-accounts.ts /app/apps/control-host/src/cli/demo-data.ts /app/apps/control-host/src/cli/
 # The fake GitHub App's key directory: a compose volume mounted here takes
 # this owner, so the fake (uid 1000) can write the key it generates.
 USER root

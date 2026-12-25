@@ -1,6 +1,6 @@
 {
-  "id": "964deed7-55a2-4948-bc81-087aa5de1115",
-  "prevId": "cde18bfd-3fef-41ef-938e-a1630292c8df",
+  "id": "c119ac6f-430f-4ef0-be20-7087b603e3d4",
+  "prevId": "98c698ba-8384-4b55-9362-89d41c018da0",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -4726,6 +4726,12 @@
         "pr_verified_head_sha": {
           "name": "pr_verified_head_sha",
           "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "pr_ended_at": {
+          "name": "pr_ended_at",
+          "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
         }
@@ -11621,7 +11627,7 @@
           "name": "connection_id",
           "type": "uuid",
           "primaryKey": false,
-          "notNull": true
+          "notNull": false
         },
         "key_subject": {
           "name": "key_subject",
@@ -11699,6 +11705,12 @@
         },
         "end_reason": {
           "name": "end_reason",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "identity": {
+          "name": "identity",
           "type": "text",
           "primaryKey": false,
           "notNull": false
@@ -11845,6 +11857,10 @@
         "egress_requests_value_check": {
           "name": "egress_requests_value_check",
           "value": "(\"egress_requests\".\"key_subject\" IS NULL) = (\"egress_requests\".\"key_version\" IS NULL) AND \"egress_requests\".\"port\" BETWEEN 1 AND 65535 AND char_length(\"egress_requests\".\"host\") <= 253 AND octet_length(\"egress_requests\".\"path\") <= 2048"
+        },
+        "egress_requests_identity_check": {
+          "name": "egress_requests_identity_check",
+          "value": "\"egress_requests\".\"identity\" IS NULL OR (\"egress_requests\".\"identity\" = 'github_app' AND \"egress_requests\".\"connection_id\" IS NULL)"
         }
       },
       "isRLSEnabled": false
@@ -27489,7 +27505,7 @@
         },
         "egress_denials_connection_reason_check": {
           "name": "egress_denials_connection_reason_check",
-          "value": "\"egress_denials\".\"connection_reason\" IS NULL OR (\"egress_denials\".\"reason\" IS NULL AND \"egress_denials\".\"connection_reason\" IN ('not_connected', 'foreign_key', 'keyless', 'look_around', 'two_connections', 'place', 'no_key', 'key_unusable'))"
+          "value": "\"egress_denials\".\"connection_reason\" IS NULL OR (\"egress_denials\".\"reason\" IS NULL AND \"egress_denials\".\"connection_reason\" IN ('not_connected', 'foreign_key', 'keyless', 'look_around', 'two_connections', 'place', 'no_key', 'key_unusable', 'github_read_only', 'github_unavailable', 'access_lost', 'budget_spent'))"
         }
       },
       "isRLSEnabled": false
@@ -31565,6 +31581,30 @@
           "primaryKey": false,
           "notNull": true,
           "default": "now()"
+        },
+        "approval_started_by": {
+          "name": "approval_started_by",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "approval_started_at": {
+          "name": "approval_started_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "approved_by": {
+          "name": "approved_by",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "approved_at": {
+          "name": "approved_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {
@@ -32375,6 +32415,12 @@
           "primaryKey": false,
           "notNull": true,
           "default": "now()"
+        },
+        "return_to": {
+          "name": "return_to",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {
@@ -32425,7 +32471,12 @@
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},
-      "checkConstraints": {},
+      "checkConstraints": {
+        "slack_install_states_return_to_check": {
+          "name": "slack_install_states_return_to_check",
+          "value": "\"slack_install_states\".\"return_to\" IS NULL OR \"slack_install_states\".\"return_to\" IN ('approvals','agent')"
+        }
+      },
       "isRLSEnabled": false
     },
     "public.slack_installations": {
@@ -37245,6 +37296,58 @@
       },
       "foreignKeys": {},
       "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.agent_pushed_branches": {
+      "name": "agent_pushed_branches",
+      "schema": "",
+      "columns": {
+        "github_repository_id": {
+          "name": "github_repository_id",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "branch": {
+          "name": "branch",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "pushed_at": {
+          "name": "pushed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "merges_open": {
+          "name": "merges_open",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "run_starts_before": {
+          "name": "run_starts_before",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {
+        "agent_pushed_branches_pkey": {
+          "name": "agent_pushed_branches_pkey",
+          "columns": [
+            "github_repository_id",
+            "branch"
+          ]
+        }
+      },
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},

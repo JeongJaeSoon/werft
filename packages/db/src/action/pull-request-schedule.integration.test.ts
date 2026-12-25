@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import type { ReceiptActor } from "@werft-ai/contracts";
+import type { OpenPullRequestRequest, ReceiptActor } from "@werft-ai/contracts";
 import {
   PUSH_REFUSAL_ERRORS,
   type PullRequestStore,
@@ -138,7 +138,7 @@ integration("scheduling a pull request on PostgreSQL", () => {
   const schedule = (
     sessionId: string,
     ref: { pushRequestId: string } | { pushIntentId: string },
-    content: unknown = FIRST,
+    content: OpenPullRequestRequest = FIRST,
   ) =>
     store.schedule({ ownerId: OWNER, sessionId, ref, content, actor: ACTOR });
 

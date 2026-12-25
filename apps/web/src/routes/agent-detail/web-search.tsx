@@ -4,17 +4,15 @@ import { useWerft } from "@werft-ai/react";
 import {
   FieldError,
   RowList,
-  Section,
   SettingRow,
+  SettingsSection,
   Switch,
   Text,
 } from "@werft-ai/ui";
 import { useId, useState } from "react";
 import { scopedKey } from "../../api/queries.ts";
 import { refusalText, useHasPermission, useRole } from "../../auth/guard.tsx";
-import { useManagesAgent } from "../../components/agent-access.tsx";
 import { LoadFailure } from "../../components/load-failure.tsx";
-import { SECTION_BODY } from "../../components/section-body.ts";
 import { StatusScreen } from "../../components/status-screen.tsx";
 import { useI18n } from "../../i18n/i18n.tsx";
 
@@ -23,11 +21,6 @@ import { useI18n } from "../../i18n/i18n.tsx";
  * workspace's admins get a switch, and only while the workspace has it on.
  */
 export function AgentWebSearch({ agentId }: { readonly agentId: string }) {
-  if (!useManagesAgent()) return null;
-  return <WebSearchSection agentId={agentId} />;
-}
-
-function WebSearchSection({ agentId }: { readonly agentId: string }) {
   const { t } = useI18n();
   const { client } = useWerft();
   const role = useRole();
@@ -130,9 +123,5 @@ function WebSearchSection({ agentId }: { readonly agentId: string }) {
       </RowList>
     );
   })();
-  return (
-    <Section title={title}>
-      <div className={SECTION_BODY}>{body}</div>
-    </Section>
-  );
+  return <SettingsSection title={title}>{body}</SettingsSection>;
 }

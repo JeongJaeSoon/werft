@@ -96,7 +96,7 @@ import {
   users,
   workspaces,
 } from "../schema.ts";
-import { bytea, sqlList, textArrayLiteral } from "../schema-shared.ts";
+import { sqlList, textArrayLiteral } from "../schema-shared.ts";
 import { sqlLiterals } from "../sql-literals.ts";
 
 /**
@@ -299,6 +299,15 @@ export const slackApps = pgTable(
      * refreshed by each start's manifest check); null when not known.
      */
     botScopes: text("bot_scopes").array(),
+    /**
+     * Who last went to Slack to approve the app, and who last came back with
+     * it approved. No foreign key, as `created_by`; null before either, and on
+     * an app last approved before these columns.
+     */
+    approvalStartedBy: uuid("approval_started_by"),
+    approvalStartedAt: timestamp("approval_started_at", { withTimezone: true }),
+    approvedBy: uuid("approved_by"),
+    approvedAt: timestamp("approved_at", { withTimezone: true }),
     createdByTokenUser: text("created_by_token_user"),
     /** No foreign key: the row outlives the account; null for the CLI. */
     createdBy: uuid("created_by"),
@@ -372,34 +381,6 @@ export const slackApps = pgTable(
       sql`${table.state} NOT IN ('created', 'deleting', 'deleted') OR (${table.appId} IS NOT NULL AND ${table.clientId} IS NOT NULL)`,
     ),
   ],
-);
-
-/**
- * Install links in flight: the sha256 of each OAuth `state`, never the
- * value, with who may complete it for which agent's app, or with no agent
- * for the workspace's own. A row is deleted when the link is completed,
- * whatever the outcome, or once it expired.
- */
-export const slackInstallStates = pgTable(
-  "slack_install_states",
-  {
-    stateHash: bytea("state_hash").primaryKey(),
-    workspaceId: uuid("workspace_id")
-      .notNull()
-      .references(() => workspaces.id),
-    agentId: uuid("agent_id"),
-    slackAppId: uuid("slack_app_id")
-      .notNull()
-      .references(() => slackApps.id),
-    actorUserId: uuid("actor_user_id").notNull(),
-    teamId: text("team_id").notNull(),
-    redirectUrl: text("redirect_url").notNull(),
-    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
-    createdAt: timestamp("created_at", { withTimezone: true })
-      .notNull()
-      .defaultNow(),
-  },
-  (table) => [index("slack_install_states_expires_idx").on(table.expiresAt)],
 );
 
 // One row per (team_id, event_id): Slack keeps `event_id` across its retries.

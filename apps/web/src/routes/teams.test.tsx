@@ -2266,6 +2266,12 @@ const admins = (over: Partial<AgentAdminsView> = {}): AgentAdminsView => ({
   teams: [],
   ...over,
 });
+/** In the admins' table: the overview, mounted beside it, names them too. */
+const adminNamed = async (name: string) =>
+  within(
+    await screen.findByRole("table", { name: "에이전트 관리자" }),
+  ).findByText(name);
+
 // A second admin, so the row under test may be removed.
 const PAYMENTS_ADMIN = {
   team_id: TEAM_ID,
@@ -2277,6 +2283,56 @@ const PAYMENTS_ADMIN = {
 describe("에이전트 관리자", () => {
   test("픽스처는 서버가 보낼 수 있는 모양이다", () => {
     expect(agentAdminsViewSchema.safeParse(admins()).success).toBe(true);
+  });
+
+  test("관리자 표는 사람과 팀마다 한 줄에 어떻게 관리자가 됐는지 적고, 담당 팀에만 담당 팀이라 붙인다", async () => {
+    renderAt(`/agents/${AGENT_ID}?tab=admins`, {
+      ...agentServer().routes,
+      ...teamServer().routes,
+      "GET /v1/auth/me": () => json(200, me()),
+      [`GET /v1/agents/${AGENT_ID}/admins`]: () =>
+        json(
+          200,
+          admins({
+            managing_team: {
+              team_id: MANAGING_TEAM_ID,
+              name: "재무",
+              member_names: ["이민호", null],
+            },
+            teams: [
+              { ...PAYMENTS_ADMIN, member_names: ["정서윤"] },
+              {
+                ...PAYMENTS_ADMIN,
+                team_id: MANAGING_TEAM_ID,
+                name: "재무",
+                member_names: [],
+              },
+            ],
+          }),
+        ),
+    });
+    await adminNamed("Mate");
+    const rows = within(
+      screen.getByRole("table", { name: "에이전트 관리자" }),
+    ).getAllByRole("row");
+    // The first cell says how as well, for a phone that hides the second.
+    expect(
+      rows
+        .slice(1)
+        .map((row) => within(row).getAllByRole("cell")[0]?.textContent),
+    ).toEqual([
+      "이민호담당 팀 구성원",
+      "이름 없는 구성원담당 팀 구성원",
+      "Matemate@example.com따로 추가",
+      "결제팀팀따로 추가 · 구성원 1명",
+      "재무팀담당 팀따로 추가 · 구성원 0명",
+    ]);
+    // Only the team no one active is in is warned about.
+    expect(
+      screen
+        .getAllByText(/팀에 활성 구성원이 없습니다/)
+        .map((warning) => warning.textContent?.split(" ")[0]),
+    ).toEqual(["재무"]);
   });
 
   test("member인 에이전트 관리자는 팀을 붙이지 못하고 그 이유를 듣는다. 이미 붙은 팀은 뗄 수 있다 (94S-837)", async () => {
@@ -2822,21 +2878,12 @@ describe("에이전트 관리자", () => {
       },
     });
     const user = await setupUser();
-    expect(
-      (await screen.findByText("Mate")).closest("li")?.textContent,
-    ).toContain("mate@example.com · 10/11부터 관리자");
-    // The list's summaries name the admins, so a change marks them stale; the
-    // overview watches this agent's summary, so it may be read again at once.
-    const summary = keys.agentSummaries([AGENT_ID]);
-    const listReads = () =>
-      api.calls.filter((c) => c.method === "GET" && c.path === "/v1/agents")
-        .length;
-    await waitFor(() =>
-      expect(services.queryClient.getQueryState(summary)?.fetchStatus).toBe(
-        "idle",
-      ),
+    expect((await adminNamed("Mate")).closest("tr")?.textContent).toContain(
+      "mate@example.com",
     );
-    const reads = listReads();
+    // The list's summaries name the admins, so a change marks them stale.
+    const summary = keys.agentSummaries([AGENT_ID]);
+    services.queryClient.setQueryData(summary, {});
     const picker = screen.getByRole("combobox", {
       name: "관리자로 추가할 사람이나 팀",
     }) as HTMLInputElement;
@@ -2858,10 +2905,9 @@ describe("에이전트 관리자", () => {
         ?.body,
     ).toEqual({ team_id: TEAM_ID });
     await waitFor(() =>
-      expect(
-        services.queryClient.getQueryState(summary)?.isInvalidated === true ||
-          listReads() > reads,
-      ).toBe(true),
+      expect(services.queryClient.getQueryState(summary)?.isInvalidated).toBe(
+        true,
+      ),
     );
 
     await user.click(
@@ -2894,7 +2940,7 @@ describe("에이전트 관리자", () => {
     const picker = (await screen.findByRole("combobox", {
       name: "관리자로 추가할 사람이나 팀",
     })) as HTMLInputElement;
-    await screen.findByText("Mate");
+    await adminNamed("Mate");
     await pick(user, picker, "결제");
     // Load-failure panels on the page show the same 404 words; the refusal is the alert.
     expect(
@@ -2908,7 +2954,7 @@ describe("에이전트 관리자", () => {
       screen.queryByRole("button", { name: "결제팀을(를) 관리자에서 빼기" }) ===
         null,
     ).toBe(true);
-    expect(screen.getByText("Mate")).toBeDefined();
+    await adminNamed("Mate");
     // A toast region mounts as soon as one is raised and is filled later, so
     // its absence is the check; reading its text would pass before the fill.
     expect(toastRegion() === null).toBe(true);
@@ -3106,7 +3152,7 @@ describe("에이전트 관리자", () => {
       "GET /v1/my-teams": () => apiError(500, "INTERNAL", "Internal error"),
       [`GET /v1/agents/${AGENT_ID}/admins`]: () => json(200, admins()),
     });
-    expect(await screen.findByText("Mate")).toBeDefined();
+    await adminNamed("Mate");
     expect(
       screen.queryByRole("button", { name: "Mate을(를) 관리자에서 빼기" }),
     ).toBeNull();
@@ -3125,7 +3171,7 @@ describe("에이전트 관리자", () => {
         apiError(503, "BACKEND_UNAVAILABLE", "Backend unavailable"),
     });
     await screen.findByRole("tabpanel");
-    const people = document.getElementById("acc-people") as HTMLElement;
+    const people = document.getElementById("acc-admins") as HTMLElement;
     const alert = await within(people).findByRole("alert");
     expect(alert.textContent).toContain(
       "서버가 응답하지 않습니다 — 잠시 뒤 다시 시도하세요.",
@@ -3142,7 +3188,7 @@ describe("에이전트 관리자", () => {
       "GET /v1/my-teams": () => json(200, { items: [], next_cursor: null }),
       [`GET /v1/agents/${AGENT_ID}/admins`]: () => json(200, admins()),
     });
-    expect(await screen.findByText("Mate")).toBeDefined();
+    await adminNamed("Mate");
     expect(
       screen.queryByRole("button", { name: "Mate을(를) 관리자에서 빼기" }),
     ).toBeNull();

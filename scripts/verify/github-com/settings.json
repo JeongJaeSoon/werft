@@ -1,0 +1,26 @@
+{
+  "version": 1,
+  "connections": {
+    "fake-messages": {
+      "kind": "anthropic",
+      "endpoint": "http://fake-messages:4010",
+      "auth": {
+        "kind": "api_key",
+        "stored": true
+      },
+      "models": ["claude-sonnet-5"]
+    }
+  },
+  "repositories": {
+    "sample-app": {
+      "url": "https://github.com/agent/sample-app.git",
+      "branch": "main",
+      "auth": {
+        "kind": "github_app",
+        "app_id": 1,
+        "installation_id": 1,
+        "stored": true
+      }
+    }
+  }
+}

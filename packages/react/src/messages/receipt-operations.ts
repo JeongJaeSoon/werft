@@ -246,6 +246,8 @@ export const receiptOperationEn: Record<ReceiptOperation, string> = {
   delete_slack_app: "Delete Slack app",
   install_slack_system_app: "Install the Werft app in Slack",
   disconnect_slack_system_app: "Disconnect the Werft app's Slack notices",
+  start_slack_app_approval: "Start Slack app approval",
+  approve_slack_app: "Approve Slack app",
   delete_slack_secret: "Delete Slack secret",
 };
 
@@ -493,5 +495,7 @@ export const receiptOperationJa: Record<ReceiptOperation, string> = {
   delete_slack_app: "Slack アプリの削除",
   install_slack_system_app: "Slack への Werft アプリのインストール",
   disconnect_slack_system_app: "Werft アプリの Slack 通知の連携解除",
+  start_slack_app_approval: "Slack アプリの承認の開始",
+  approve_slack_app: "Slack アプリの承認",
   delete_slack_secret: "Slack シークレットの削除",
 };

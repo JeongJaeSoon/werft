@@ -363,8 +363,8 @@ describe("the api's heartbeat connections", () => {
       pressureWiringFailures(
         swapped(
           server,
-          "                  logger,\n                  storagePressure,\n",
-          "                  logger,\n",
+          "                    logger,\n                    storagePressure,\n",
+          "                    logger,\n",
         ),
       ),
     ).toEqual(["createEgressAuthorizer not given storagePressure"]);

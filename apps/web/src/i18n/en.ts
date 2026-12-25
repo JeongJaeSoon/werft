@@ -21,6 +21,7 @@ import { agentReleasesEn } from "./agent-releases.ts";
 import { agentRoutinesEn } from "./agent-routines.ts";
 import { agentSettingsEn } from "./agent-settings.ts";
 import { agentSkillsEn } from "./agent-skills.ts";
+import { agentSlackEn } from "./agent-slack.ts";
 import { agentUsageEn } from "./agent-usage.ts";
 import { apiKeysEn } from "./api-keys.ts";
 import { auditLogEn } from "./audit-log.ts";
@@ -63,6 +64,7 @@ import { skillRepositoryEn } from "./skill-repository.ts";
 import { skillRepositorySkillsEn } from "./skill-repository-skills.ts";
 import { skillRepositoryWaitEn } from "./skill-repository-wait.ts";
 import { skillReviewEn } from "./skill-review.ts";
+import { slackApprovalsEn } from "./slack-approvals.ts";
 import { teamsEn } from "./teams.ts";
 import { usageEn } from "./usage.ts";
 import { usingAgentsEn } from "./using-agents.ts";
@@ -144,10 +146,6 @@ export const slackEn = {
     "The manifest was sent to Slack again. It adds permissions to the app, which apply once the app is installed again.",
   "slack.eventsUrl.sent":
     "The Request URL was sent to Slack again. Slack may not check an unchanged URL again. If it keeps waiting, press Retry on the app's Event Subscriptions page.",
-  "slack.reauthorize.needed": "Slack reapproval needed",
-  "slack.reauthorize.body":
-    "This app now asks for new permissions ({scopes}) that its install has not approved yet. Until it is approved again, only what needs them is off; everything else keeps working. Reapprove sends the app's settings to Slack, then opens Slack's approval screen.",
-  "slack.reauthorize.action": "Reapprove",
   "slack.manifestSync.needed": "Update needed",
   "slack.manifestSync.config_token_inactive":
     "The App Configuration Token is not active, so Werft could not check or update this app's Slack settings. It may not receive newly added events. Enter the token again, then press Recheck.",
@@ -211,25 +209,18 @@ export const slackEn = {
     "First choose the home channel where the agent posts its introduction and notices. The channel you choose is in use right away. For a private channel, invite the bot there with /invite.",
   "slack.channelHome": "Set home: {channel}",
   "slack.channelConnect": "Connect {channel}",
-  "slack.connectedChannels": "Connected channels",
   "slack.channelsAudience":
     "Everyone in a connected channel reads the replies, including people outside the responsible team.",
   "slack.noConnectedChannels": "No connected channels",
   "slack.addChannelHint":
     "Choose Add channel to select where this agent responds.",
   "slack.addChannel": "Add channel",
-  "slack.cardHint": "The app, address and channels this agent uses in Slack.",
   "slack.tokenHint":
     "The workspace's {token} this agent's Slack app is made with. Register or replace it in App integrations > Slack.",
   "slack.tokenManage": "Manage in App integrations > Slack",
-  "slack.addressesHint":
-    "The Events Request URL this agent's app uses. The console puts it in the app it makes; Slack must check it before channel messages reach the agent.",
-  "slack.appsHint":
-    "The Slack app this console made for this agent. Install and reinstall it here; disconnect and delete it in the danger zone.",
   "slack.appsEmpty": "This agent has no Slack app yet.",
   "slack.appName": "{name} app",
   "slack.appMenu": "Slack app menu",
-  "slack.basicHint": "Which bots this agent answers in Slack.",
   "slack.proactive": "Propose first",
   "slack.proactive.sentence.mixed":
     "This agent proposes first in {proposing}, and answers only when called in {calling}.",
@@ -250,17 +241,8 @@ export const slackEn = {
   "slack.proactive.more": "{names} and {count} more",
   "slack.proactive.offNote":
     "Off makes every channel the same as 'answer only when called'. Work already started and answers being waited for carry on.",
-  "slack.proactive.listCap": "Channels that answer only when called: {count}",
-  "slack.proactive.addNote":
-    "Add a channel with the button on a Slack proposal.",
   "slack.proactive.threadNote":
     "In a thread it is already talking in, it keeps answering without being called.",
-  "slack.proactive.revert": "Undo",
-  "slack.proactive.revertOf": "Undo for {channel}",
-  "slack.proactive.reverted": "It proposes first in that channel again.",
-  "slack.proactive.revertFailed": "Could not undo: {channel}. {reason}",
-  "slack.proactive.shared":
-    "Shared with another organization, or an invitation is pending",
   "slack.proactive.changedSlackBy": "Changed in Slack by {name}",
   "slack.proactive.changedSlack": "Changed in Slack",
   "slack.proactive.changedWebBy": "Changed on the web by {name}",
@@ -278,8 +260,8 @@ export const slackEn = {
   "slack.report.notify_only": "Notifications only",
   "slack.report.progress": "One progress message",
   "slack.report.per_step": "A new post per step",
-  "slack.report.default": "Default (now: {mode})",
-  "slack.report.defaultPlain": "Default",
+  "slack.report.default": "Default",
+  "slack.report.defaultNow": "Now: {mode}",
   "slack.reportOf": "Reports in {channel}",
   "slack.reportSaved":
     "Reports saved. Work under way that has no setting of its own uses it at once.",
@@ -297,6 +279,8 @@ export const slackEn = {
     "The agent's account can't be turned on in a channel with a guest or someone from another organization in it.",
   "slack.agentAccount.guestUnknown":
     "Slack didn't say whether a guest or someone from another organization is in this channel, so it wasn't turned on. Try again shortly.",
+  "slack.agentAccount.pausedShort": "Paused",
+  "slack.agentAccount.pausedOf": "Paused: see why in {channel}",
   "slack.agentAccount.paused":
     "Paused: a guest or someone from another organization joined",
   "slack.agentAccount.pausedAt":
@@ -394,7 +378,6 @@ export const slackEn = {
   "slack.judgments.reason.unreachable": "Model unreachable",
   "slack.judgments.reason.provider_error": "Provider error",
   "slack.judgments.reason.malformed": "Unreadable answer",
-  "slack.basic": "Basic",
   "slack.advanced": "Advanced",
   "slack.homeChannel": "Home channel",
   "slack.homeUnset": "Not selected",
@@ -402,7 +385,6 @@ export const slackEn = {
   "slack.archivedChannel": "#{name} (archived)",
   "slack.channelsLoading": "Loading channels",
   "slack.botId": "Bot ID",
-  "slack.dm": "Direct messages",
   "slack.public": "Public",
   "slack.private": "Private",
   "slack.off": "Off",
@@ -432,6 +414,7 @@ export const slackEn = {
   "slack.botIdInvalid": "Enter a Slack user ID that starts with U or W.",
   "slack.search": "Find channels",
   "slack.privateInvite": "/invite required",
+  "slack.joinTroubleOf": "{state}: see why in {channel}",
   "slack.joinFailed": "Join failed",
   "slack.joinFailedWhy":
     "The channel is archived, or a workspace policy kept the bot out.",
@@ -448,10 +431,10 @@ export const slackEn = {
   "slack.approve": "Approve",
   "slack.approveChannel": "Approve channel: {channel}",
   "slack.approved": "Channel approved.",
-  "slack.left": "Left",
   "slack.inactive": "Inactive",
+  "slack.channelMenu": "{channel} menu",
   "slack.emergencyStop.action": "Emergency stop",
-  "slack.emergencyStop.actionOf": "Emergency stop in {channel}",
+  "slack.emergencyStop.lift": "Lift the emergency stop",
   "slack.emergencyStop.badge": "Emergency-stopped",
   "slack.emergencyStop.by": "Stopped by {who} at {at}. Reason: {reason}",
   "slack.emergencyStop.byUnknown": "Stopped at {at}. Reason: {reason}",
@@ -475,10 +458,6 @@ export const slackEn = {
   "slack.emergencyStop.resumeSubmitting": "Turning on",
   "slack.emergencyStop.resumed": "{channel} is on again.",
   "slack.gone": "Deleted",
-  "slack.goneHint":
-    "The channel was deleted in Slack, so the agent neither receives nor sends messages there.",
-  "slack.leftHint":
-    "The bot left the channel, so it neither receives nor sends messages there. Invite it again and the channel returns to awaiting approval.",
   "slack.add": "Connect",
   "slack.noChannels":
     "No channels found. Invite the bot to private channels with /invite first.",
@@ -542,6 +521,7 @@ export const en: Record<MessageKey, string> = {
   ...rosterEn,
   ...executionLimitsEn,
   ...budgetZeroEn,
+  ...slackApprovalsEn,
   ...auditLogEn,
   ...auditViewEn,
   ...outputsEn,
@@ -561,6 +541,7 @@ export const en: Record<MessageKey, string> = {
   ...skillRepositorySkillsEn,
   ...skillReviewEn,
   ...agentSkillsEn,
+  ...agentSlackEn,
   ...skillRepositoryWaitEn,
   ...githubEn,
   ...githubDeliveriesEn,

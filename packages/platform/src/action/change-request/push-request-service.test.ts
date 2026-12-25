@@ -635,6 +635,7 @@ describe("a push request is approved by policy or refused", () => {
             request_receipt_id: "019a0000-0000-7000-8000-0000000000e1",
             finished_at: null,
             push_receipt_id: null,
+            push_error: null,
             origin: "direct" as const,
             flow: "legacy" as const,
             pr_state: null,

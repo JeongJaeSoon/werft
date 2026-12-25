@@ -146,6 +146,11 @@ export const RECEIPT_OPERATION_VALUES = [
   // members' linked accounts stay either way.
   "install_slack_system_app",
   "disconnect_slack_system_app",
+  // A person sent to Slack to approve an agent's app, and one who came back
+  // with it approved: the scopes asked for or granted, never the install
+  // state or the token.
+  "start_slack_app_approval",
+  "approve_slack_app",
   // The workspace's GitHub App registered, replaced or removed; the receipt
   // names the App id, never the key.
   "set_github_app",

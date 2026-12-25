@@ -2,13 +2,10 @@
 # service, which is off without it. `scripts/test-ops.sh` lays it over a
 # single-server installation given --conversation-runtime. It names no path,
 # so it merges the same under either project directory.
-#
-# No bearer is set here: the runtime enrols for one of its own. A
-# CONVERSATION_RUNTIME_TOKEN in the environment still reaches both sides.
 
-# Where the runtime enrols: a memory volume only the API and the runtime
-# mount, owned by the uid both run as, so reaching the API's socket on it is
-# the credential. Gone with the stack.
+# Where the runtime enrols for its bearer, and what turns its routes on in the
+# API: a memory volume only those two mount, owned by the uid both run as, so
+# reaching the API's socket on it is the credential. Gone with the stack.
 volumes:
   conversation-runtime-enroll:
     driver: local

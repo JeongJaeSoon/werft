@@ -138,9 +138,14 @@ function harness(
   };
   const forgeFor = (repository: string): GitHubApi => ({
     maxBodyLength: 65_536,
-    getRepository: unused,
+    getRepository: async () => ({
+      id: 1,
+      defaultBranch: "main",
+      private: true,
+    }),
     itemState: unused,
     getBranchHead: unused,
+    hasBranch: unused,
     readTree: unused,
     readBlob: unused,
     findPullRequestForBranch: async () => null,
@@ -269,6 +274,7 @@ function harness(
         ceilingRevision: 1,
       }),
       findDispatch: async () => null,
+      holdForRun: async () => true,
       recordReceipt: async (receipt) => {
         gateReceipts.push(receipt);
         return `gate-receipt-${gateReceipts.length}`;
@@ -302,6 +308,7 @@ function harness(
     }),
     catalog: CATALOG,
     gate,
+    branches: { startMerge: unused, endMerge: unused },
     redact: (line) => line,
     attribution: {
       attribution: async () => null,
@@ -317,6 +324,7 @@ function harness(
       listPullRequestSources: async () => [],
       failHeadMoved: async () => {},
       schedule: unused,
+      scheduleTarget: unused,
       findSource: async (_owner, sessionId, pushRequestId) =>
         sources.find(
           (entry) =>
