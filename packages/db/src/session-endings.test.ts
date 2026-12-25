@@ -717,9 +717,12 @@ for (const way of ["terminate", "close"] as const) {
       const listing = (readOnly: string[]) => ({
         generation: 1,
         readAt,
+        skipped: 0,
+        unlistable: null,
         incomplete: null,
         tools: ["sync", "list_mine", "both"].map((name) => ({
           name,
+          description: null,
           readOnly: readOnly.includes(name),
         })),
       });
