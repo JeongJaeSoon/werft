@@ -791,6 +791,7 @@ export function createSlackAppService(deps: {
         appId: finished.appId,
         maker: finished.maker,
         botTokenUnreadable: finished.botTokenUnreadable,
+        deleteRefused: finished.deleteRefused,
         attempt: finished.attempt,
         botToken: finished.botToken,
       };
