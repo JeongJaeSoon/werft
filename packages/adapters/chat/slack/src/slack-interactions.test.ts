@@ -735,6 +735,64 @@ describe("Slack interactions", () => {
     expect(called("update")).toEqual([]);
   });
 
+  test("[보안] a card in a code channel is left to the next pass, which asks who is there before it draws the answer", async () => {
+    const leftToNextPass = async (inCodeChannel: boolean) => {
+      const claim = {
+        id: crypto.randomUUID(),
+        claimToken: crypto.randomUUID(),
+        workspaceId: WORKSPACE,
+        appId: SLACK_APP,
+        sessionId: SESSION,
+        channelId: CHANNEL,
+        messageTs: CARD_TS,
+        dedupeKey: `prompt:${LINK}:toolu_1`,
+        body: { text: "ls", blocks: [], locale: "en" as const },
+        attempts: 0,
+      };
+      const due = [claim];
+      const left: unknown[] = [];
+      const given = deps();
+      const body = press(SLACK_INTERACTION_ACTIONS.permissionAllow, {
+        s: SESSION,
+        r: "toolu_1",
+      });
+      await createSlackInteractionService({
+        ...given,
+        outbox: {
+          ...given.outbox,
+          cards: {
+            markDueAt: async () => true,
+            markDue: async () => 0,
+            expireInflight: async () => 0,
+            claim: async () => due.splice(0),
+            turnWaits: async () => false,
+            beginSend: async () => new Date(),
+            finish: async () => true,
+            defer: async (_claim: unknown, as: { failed: boolean }) => {
+              left.push(as.failed);
+              return true;
+            },
+          } as never,
+        },
+        codeChannels: {
+          ask: async () => ({ outcome: "opening" }),
+          isOpen: async () => inCodeChannel,
+          audienceOfRow: async (id) =>
+            inCodeChannel && id === claim.id ? ({} as never) : null,
+        },
+      }).receive({
+        agentId: AGENT,
+        rawBody: new TextEncoder().encode(body),
+        ...signed(body),
+      });
+      await drain();
+      return left;
+    };
+    expect(await leftToNextPass(true)).toEqual([false]);
+    expect(called("update")).toEqual([]);
+    expect(await leftToNextPass(false)).toEqual([]);
+  });
+
   test("a request still open after the press keeps its buttons", async () => {
     posted = { ...toolDisplay(), state: "open", decision: null };
     await send(

@@ -146,6 +146,7 @@ describe("[Move to a code channel] on a progress message", () => {
             return asked;
           },
           isOpen: async () => false,
+          audienceOfRow: async () => null,
         },
       },
       {

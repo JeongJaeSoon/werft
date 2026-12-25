@@ -21,7 +21,7 @@ export type WorkPressDeps = {
   /** Closes a task from the buttons progress messages had before. */
   tasks?: Pick<TaskClose, "close">;
   /** Moves the work to a code channel, and knows one as it is pressed in. */
-  codeChannels?: Pick<CodeChannelStore, "ask" | "isOpen">;
+  codeChannels?: Pick<CodeChannelStore, "ask" | "isOpen" | "audienceOfRow">;
 };
 
 const CLOSES: Readonly<Record<string, RequesterCloseReason>> = {

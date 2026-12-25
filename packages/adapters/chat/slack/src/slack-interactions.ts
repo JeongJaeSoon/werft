@@ -333,6 +333,13 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
           slack: deps.slack,
           botToken: async () => pressed.botToken,
           logger: deps.logger,
+          // Who is there takes Slack to say: the next pass asks, and draws it.
+          codeChannels: {
+            ofRow: async (id) =>
+              (await deps.codeChannels?.audienceOfRow(id))
+                ? { may: undefined }
+                : null,
+          },
           batchSize: 1,
           deadline: Date.now() + SLACK_CARD_SETTLE_TIMING.leaseMs,
           only,

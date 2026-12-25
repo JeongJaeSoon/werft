@@ -15,9 +15,10 @@ const LAST = SLACK_CARD_SETTLE_TIMING.maxAttempts - 1;
 
 /** What one pass over the card does: what it edits, and how it is deferred. */
 async function settled(
-  may: "no" | "unknown" | undefined,
+  may: "yes" | "no" | "unknown" | undefined,
   waits: boolean,
   attempts = 0,
+  codeChannel?: "yes" | "no" | "unknown",
 ) {
   const claim: SurfaceCardClaim = {
     id: crypto.randomUUID(),
@@ -70,6 +71,12 @@ async function settled(
     botToken: async () => crypto.randomUUID(),
     logger: { info: () => {}, warn: () => {} },
     ...(may !== undefined && { mayTell: async () => may }),
+    ...(codeChannel !== undefined && {
+      codeChannels: {
+        ofRow: () =>
+          Promise.resolve({ audience: {} as never, may: codeChannel }),
+      },
+    }),
     batchSize: 1,
     deadline: Date.now() + 1000,
   });
@@ -92,4 +99,20 @@ test("[보안] is asked about again while Slack does not say, and at last drawn 
   expect(deferred).toEqual([]);
   expect(edits).toHaveLength(1);
   expect(edits[0]).not.toContain("elsewhere");
+});
+
+test("[보안] in a code channel someone could not read the origin of, a card is drawn without what was asked, or left while Slack does not say", async () => {
+  // Nothing to redraw: its request ended as the card already says.
+  expect((await settled("yes", false, 0, "yes")).edits).toEqual([]);
+  const held = await settled("yes", false, 0, "no");
+  expect(held.edits).toHaveLength(1);
+  expect(held.edits[0]).not.toContain("elsewhere");
+  expect(await settled("yes", false, 0, "unknown")).toEqual({
+    edits: [],
+    deferred: [true],
+  });
+  // What this app may not tell there stays untold, whoever is in the channel.
+  expect((await settled("no", false, 0, "yes")).edits[0]).not.toContain(
+    "elsewhere",
+  );
 });

@@ -5,43 +5,7 @@
 // is red until it is listed, and it is listed only if it says nothing of a
 // session, or judges who may see the session itself.
 import { expect, test } from "bun:test";
-import { readFile } from "node:fs/promises";
-import { join, relative, sep } from "node:path";
-import { typescriptFiles } from "./typescript-files.ts";
-
-const root = join(import.meta.dir, "..");
-
-const sources = await Promise.all(
-  (
-    await Promise.all(
-      ["packages", "apps"].map((directory) =>
-        typescriptFiles(
-          join(root, directory),
-          (name) => !name.endsWith(".test.ts") && !name.endsWith(".d.ts"),
-        ),
-      ),
-    )
-  )
-    .flat()
-    .map((path) => relative(root, path).split(sep).join("/"))
-    .filter((path) => /^\w+\/(?:[\w-]+\/)+?src\//.test(path))
-    .filter((path) => !/\/(?:testing|testkit|node_modules|dist)\//.test(path))
-    .map(async (path) => ({
-      path,
-      text: await readFile(join(root, path), "utf8"),
-    })),
-);
-
-function uses(pattern: RegExp): Record<string, number> {
-  return Object.fromEntries(
-    sources
-      .map(
-        ({ path, text }) => [path, text.match(pattern)?.length ?? 0] as const,
-      )
-      .filter(([, count]) => count > 0)
-      .sort(([a], [b]) => (a < b ? -1 : 1)),
-  );
-}
+import { DIRECT_SLACK_WRITE, uses } from "./slack-writers.ts";
 
 const db = "packages/db/src/surface";
 const slack = "packages/adapters/chat/slack/src";
@@ -123,11 +87,7 @@ test("each writer of outbox rows past the store is one of these", () => {
 });
 
 test("each call that writes in Slack is one of these", () => {
-  expect(
-    uses(
-      /(?:(?:slack|[aA]pi)\s*\.(?:postMessage|editMessage|deleteMessage|updateMessage|postEphemeral|setStatus|openView|updateView|publishView|addReaction)\??\.?|\bpostAgentEphemeral)\(/g,
-    ),
-  ).toEqual({
+  expect(uses(DIRECT_SLACK_WRITE)).toEqual({
     // Alone to the person who wrote or pressed.
     [`${host}/slack/main.ts`]: 1,
     [`${slack}/slack-account-ask.ts`]: 1,

@@ -21,6 +21,7 @@
 | --- | --- |
 | [모듈 지도](architecture/modules.md) | 층, import 방향, 이름 규칙, 폴더의 소속 |
 | [권한 판정](architecture/permissions.md) | 권한이 정해지는 순서와 동작을 더하는 법 |
+| [코드 채널](architecture/code-channels.md) | 옮긴 일의 내용이 나갈 수 있는 자리와 자리마다의 판정 |
 | [워크스페이스 설정](architecture/settings.md) | 설정의 정의, 새 설정을 더하는 법, 설정 목록 |
 | [표 주인](architecture/table-owners.md) | DB 표마다 어느 폴더가 쓰기를 맡는지 |
 | [내부 ID와 token](architecture/wire-values.md) | 부분끼리 주고받는 값의 이름, 모양, 로그에 남겨도 되는지, 새 값을 더하는 규칙 |
