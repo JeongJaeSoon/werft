@@ -24,6 +24,10 @@ import { SessionServiceError } from "./service-errors.ts";
 
 const WORKSPACE = "019a0000-0000-7000-8000-000000000021";
 const AGENT = "019a0000-0000-7000-8000-000000000022";
+/** It leaves no author out: none of these reads may ask it. */
+const auditPostTexts: ThreadPostTexts = {
+  texts: () => Promise.reject(new Error("only an audit read asks this")),
+};
 
 function service(allow = true, exists = true) {
   const authorized: unknown[] = [];
@@ -59,6 +63,7 @@ function service(allow = true, exists = true) {
       channelReads: async () => NO_CHANNEL_READS,
     },
     postTexts: { texts: async () => new Map() },
+    auditPostTexts,
   });
   return { list, authorized, paged };
 }
@@ -317,6 +322,7 @@ function world() {
     },
     store,
     postTexts,
+    auditPostTexts,
   });
   const turn = (conversationId: string): Turn => {
     const row = rows.get(conversationId);
@@ -568,6 +574,7 @@ describe("a turn's message as Slack or Werft gives it", () => {
         channelReads: async () => NO_CHANNEL_READS,
       },
       postTexts: { texts: async () => slack },
+      auditPostTexts,
     }).readConversationTurn(caller("admin"), AGENT, row.item.id);
   }
 
@@ -660,6 +667,7 @@ describe("a turn's message as Slack or Werft gives it", () => {
             return new Map();
           },
         },
+        auditPostTexts,
       }).readConversationTurn(caller("admin"), AGENT, row.item.id);
     const link = {
       slack: {

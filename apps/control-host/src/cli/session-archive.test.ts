@@ -5,6 +5,7 @@ import { createPostgresInstallationConfigStore } from "@werft-ai/db";
 import { createLogger } from "@werft-ai/observability";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
+import { WAITING_REASON } from "../pass-loop/loop.ts";
 import { runSessionArchive } from "./session-archive.ts";
 
 function logger() {
@@ -43,6 +44,7 @@ const running = { ...locked, DATABASE_URL: "postgres://unused" };
 let client: PGlite;
 beforeAll(async () => {
   client = await migratedPGlite();
+  await deletionsCarriedOut();
 });
 afterAll(async () => {
   await client.close();
@@ -55,6 +57,11 @@ const saved = (key: string, value: unknown) =>
   createPostgresInstallationConfigStore(
     drizzle(client, { schema }),
   ).importValue(key, value);
+
+async function deletionsCarriedOut() {
+  const db = drizzle(client, { schema }) as unknown as schema.Database;
+  await schema.markDeletionsReplayed(db, await schema.servedBy(db));
+}
 
 function stores() {
   const calls: string[] = [];
@@ -162,6 +169,24 @@ test("archives with the saved days and dry run, never the env's", async () => {
     after_days: 30,
     dry_run: false,
   });
+});
+
+test("moves nothing until the api has carried out the recorded deletions", async () => {
+  await saved("session_archive_dry_run", false);
+  const run = async () => {
+    const log = logger();
+    const { connect } = stores();
+    expect(
+      await runSessionArchive({ connect, environment: running, logger: log }),
+    ).toBe(0);
+    return log.lines;
+  };
+  await client.exec("DELETE FROM deletion_replay");
+  expect(await run()).toEqual([
+    { message: "Session archive skipped", fields: { reason: WAITING_REASON } },
+  ]);
+  await deletionsCarriedOut();
+  expect((await run()).at(-1)?.message).toBe("Session archive completed");
 });
 
 test("a saved 0 skips archiving after the read", async () => {

@@ -15,6 +15,7 @@
     "./fake-platform-mcp": "./src/fake-platform-mcp.ts",
     "./fakes/account-mcp": "./src/fakes/account-mcp.ts",
     "./fakes/control-api": "./src/fakes/control-api.ts",
+    "./fakes/cutting-proxy": "./src/fakes/cutting-proxy.ts",
     "./fakes/drain": "./src/fakes/drain.ts",
     "./fakes/egress-authorizer": "./src/fakes/egress-authorizer.ts",
     "./fakes/model-calls": "./src/fakes/model-calls.ts",

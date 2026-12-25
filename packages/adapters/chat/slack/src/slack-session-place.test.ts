@@ -1,6 +1,17 @@
 import { describe, expect, jest, test } from "bun:test";
-import { SLACK_CHANNEL_INTERNAL_FRESH_MS } from "@werft-ai/contracts";
-import type { SessionPlaceOf } from "@werft-ai/platform";
+import {
+  conversationIdSchema,
+  conversationInputIdSchema,
+  conversationRuntimeIdSchema,
+  conversationTopicIdSchema,
+  conversationTurnIdSchema,
+  SLACK_CHANNEL_INTERNAL_FRESH_MS,
+} from "@werft-ai/contracts";
+import {
+  createConversationRuntimeTurns,
+  createMemoryConversationTurnQueue,
+  type SessionPlaceOf,
+} from "@werft-ai/platform";
 import { createSlackChannelSharingReader } from "./slack-channel-sharing.ts";
 import {
   SLACK_HTTP_TIMEOUT_MS,
@@ -239,4 +250,76 @@ describe("createSlackSessionPlaceObserver", () => {
     await silent.place.observe(unmade, { asked: [], staleOnly: false });
     expect(silent.unconfirmed).toEqual(["C0OPS"]);
   });
+
+  for (const takes of [["beats_at_once"], []]) {
+    test(`a turn whose people are still being read when the wait for them ends is still its runtime's to beat for, one that takes ${JSON.stringify(takes)}`, async () => {
+      const { place } = observer(
+        [channel("C0OPS")],
+        async () => "internal",
+        () => new Promise(() => {}),
+      );
+      let clock = NOW;
+      const turns = createConversationRuntimeTurns({
+        queue: createMemoryConversationTurnQueue(),
+        now: () => new Date(clock),
+        memory: async () => {
+          await place.settle({
+            agentId: "agent-1",
+            parentConversationId: "conv-1",
+          });
+          return null;
+        },
+      });
+      const runtimeId = conversationRuntimeIdSchema.parse(crypto.randomUUID());
+      const turnId = conversationTurnIdSchema.parse(crypto.randomUUID());
+      const input = { id: crypto.randomUUID(), text: "hi" };
+      await turns.queue.enqueue(
+        {
+          turn_id: turnId,
+          scope: {
+            workspace_id: crypto.randomUUID(),
+            agent_id: crypto.randomUUID(),
+            conversation_id: conversationIdSchema.parse(crypto.randomUUID()),
+            topic_id: conversationTopicIdSchema.parse(crypto.randomUUID()),
+          },
+          model: "claude-haiku-5-5",
+          provider: {
+            kind: "anthropic",
+            endpoint: "https://api.anthropic.com",
+            auth: { kind: "egress_token", token: crypto.randomUUID() },
+          },
+          call: { max_tokens: 1_024 },
+          input,
+          fresh_input: input,
+        },
+        {
+          inputId: conversationInputIdSchema.parse(crypto.randomUUID()),
+          attempt: 1,
+          priorityClass: "called",
+          requester: { kind: "user", id: "U0ASKER" },
+          takeBy: new Date(clock + 30_000),
+          now: new Date(clock),
+        },
+      );
+      jest.useFakeTimers();
+      try {
+        const poll = turns.nextTurn({ runtimeId, waitMs: 0, takes });
+        for (let ms = 0; ms < SLACK_HTTP_TIMEOUT_MS; ms += 100) {
+          for (let n = 0; n < 20; n += 1) await Promise.resolve();
+          clock += 100;
+          jest.advanceTimersByTime(100);
+        }
+        const turn = await poll;
+        if (turn === null) throw new Error("no turn");
+        expect(
+          await turns.beat({
+            runtimeId,
+            leases: [{ turnId, leaseId: turn.lease_id }],
+          }),
+        ).toEqual([]);
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+  }
 });

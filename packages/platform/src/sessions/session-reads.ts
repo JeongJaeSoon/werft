@@ -661,6 +661,7 @@ export function sessionReads(
                 : { ...turn, message: kept?.message ?? turn.message }),
               terminal_reason: kept?.terminal_reason ?? turn.terminal_reason,
               message_hidden: hidden,
+              author_kind: hidden ? null : (kept?.author_kind ?? null),
               answer: kept?.answer ?? null,
               answer_archived: kept?.answer_archived ?? false,
               tools: tools.get(turn.turn_id) ?? [],

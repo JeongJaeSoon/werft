@@ -1,5 +1,6 @@
 import type {
   AdmissionState,
+  AuditAuthorKind,
   AuthorizationSubject,
   BudgetOwnerKind,
   ConversationId,
@@ -464,6 +465,8 @@ export interface SessionReader {
       string,
       {
         message: string;
+        // Null for an instruction no person sent in Slack.
+        author_kind: AuditAuthorKind | null;
         terminal_reason: string | null;
         answer: string | null;
         answer_archived: boolean;

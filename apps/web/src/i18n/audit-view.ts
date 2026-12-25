@@ -54,6 +54,9 @@ export const auditViewKo = {
   "auditView.title": "제목",
   "auditView.untitled": "제목 없음",
   "auditView.instruction": "지시",
+  "auditView.author.guest": "게스트",
+  "auditView.author.external": "다른 회사",
+  "auditView.author.unconfirmed": "소속을 확인하지 못함",
   "auditView.answer": "에이전트 답",
   "auditView.answerNote":
     "답에는 실패한 시도와 턴이 끝난 뒤에 쓴 글도 들어 있어, 사용자에게 나간 답과 다를 수 있습니다.",
@@ -152,6 +155,9 @@ export const auditViewEn = {
   "auditView.title": "Title",
   "auditView.untitled": "Untitled",
   "auditView.instruction": "Instruction",
+  "auditView.author.guest": "Guest",
+  "auditView.author.external": "Another company",
+  "auditView.author.unconfirmed": "Company could not be checked",
   "auditView.answer": "Agent answer",
   "auditView.answerNote":
     "Answers include text from failed attempts and text written after a turn ended, so they can differ from the reply people received.",
@@ -252,6 +258,9 @@ export const auditViewJa = {
   "auditView.title": "タイトル",
   "auditView.untitled": "無題",
   "auditView.instruction": "指示",
+  "auditView.author.guest": "ゲスト",
+  "auditView.author.external": "他社",
+  "auditView.author.unconfirmed": "所属を確認できませんでした",
   "auditView.answer": "エージェントの回答",
   "auditView.answerNote":
     "回答には失敗した試行の文章やターン終了後に書かれた文章も含まれるため、利用者に届いた回答と異なることがあります。",

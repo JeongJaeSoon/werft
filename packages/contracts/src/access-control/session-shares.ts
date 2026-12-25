@@ -22,7 +22,10 @@ import {
   userIdSchema,
 } from "../shared/index.ts";
 import { apiKeyIdSchema } from "./api-keys.ts";
-import { AUDIT_READ_CATEGORY_VALUES } from "./authorization.ts";
+import {
+  AUDIT_READ_CATEGORY_VALUES,
+  auditAuthorKindSchema,
+} from "./authorization.ts";
 import { teamIdSchema } from "./teams.ts";
 
 // Who sees a session: its creator alone, the people or teams it
@@ -169,6 +172,10 @@ export const auditReadResponseSchema = z
       turnSummarySchema.extend({
         message_hidden: z.boolean().default(false).meta({
           description: "True when `audit_slack_text_hidden` emptied `message`.",
+        }),
+        author_kind: auditAuthorKindSchema.nullable().optional().meta({
+          description:
+            "Who sent `message` in Slack, as Slack said when it came: a member of the company, a `guest`, someone of another organization (`external`), or `unconfirmed` when that was not kept. In a turn that goes on with people's answers `message` is those answers, so this is who answered, and `unconfirmed` when more than one person did. Null for a message sent elsewhere and while `message_hidden` is true. Absent from a server before the field.",
         }),
         answer: z.string().nullable().default(null).meta({
           description:
