@@ -10,10 +10,13 @@ import {
   recordSlackPostAuthors,
   runWaitWakes,
 } from "@werft-ai/db";
+import { sendInput } from "@werft-ai/db/testing/sessions";
 import {
   armedWait,
   checksSeen,
+  endTurn,
   turnsOf,
+  WAIT_SESSION_BUDGET,
   type WaitWorld,
   waitDue,
   waitWorld,
@@ -63,16 +66,20 @@ async function happened(...authors: TextAuthor[]): Promise<WaitId> {
     .set({ attemptId: "attempt-1", textAuthors: authors })
     .where(eq(turns.sessionId, world.sessionId));
   const id = await armedWait(db, world);
+  await finished(id);
+  return id;
+}
+
+async function finished(id: WaitId): Promise<void> {
   await waitDue(db, id);
   const reads = createPostgresWaitReadStore(db);
   const [due] = await reads.claimDue({ limit: 1, leaseMs: 60_000 });
   if (due === undefined) throw new Error("the wait is not due");
   await reads.record(due, checksSeen());
-  return id;
 }
 
 const reconcile = () =>
-  runWaitWakes(db, (_, error) => {
+  runWaitWakes(db, WAIT_SESSION_BUDGET, (_, error) => {
     throw error;
   });
 
@@ -195,6 +202,32 @@ describe("a wait kept only by a writer Slack said nothing of", () => {
     );
     await reconcile();
     expect(await stands(id)).toBe("needs_person");
+  });
+
+  test("held by an emergency stop, it has Slack asked anew once a person has it go on", async () => {
+    const id = await happened(writer("unknown"));
+    await reconcile();
+    for (let check = 0; check < WAIT_AUTHOR_CHECKS; check += 1) {
+      await askingTime();
+      await ask();
+    }
+    const { workspaceId, agentId, sessionId, asker } = world;
+    const at = { principal: asker, workspaceId, agentId, reason: "a leak" };
+    const stops = schema.createPostgresAgentEmergencyStopStore(db);
+    await stops.stop(at);
+    expect(await stands(id)).toBe("held");
+    await stops.reenable(at);
+    await sendInput(db, asker, sessionId, "go on");
+    const last = (await turnsOf(db, sessionId)).at(-1);
+    await endTurn(db, sessionId, last?.sequence ?? 0, "completed");
+    expect((await reconcile()).waiting).toBe(1);
+
+    await finished(id);
+    users.U0WRITER = {};
+    await reconcile();
+    await ask();
+    expect(await authorsKept()).toEqual([writer("member")]);
+    expect((await reconcile()).woken).toBe(1);
   });
 
   test("a bot is asked about only while the channel of its post is known", async () => {

@@ -52,6 +52,11 @@ const wokenTurnDone = sql`(w.state = 'waking' AND coalesce(
       AND t.requester_auth ->> 'wait_id' = w.id::text
     ORDER BY t.sequence DESC LIMIT 1) END, false))`;
 
+/** Held from now; once it goes on, its writers are asked of anew too. */
+const HOLD_FOR_STOP = sql`state = 'held',
+  held_reason = 'emergency_stopped', held_at = clock_timestamp(),
+  next_check_at = NULL, author_check_at = NULL, author_checks = 0`;
+
 /**
  * Holds the open waits that `which` (SQL over `w`) names for an emergency
  * stop, in its transaction, around `endTurns`, which ends the conversation
@@ -71,11 +76,27 @@ export async function holdWaitsOfStop<T>(
     SELECT 1 FROM agent_waits w WHERE ${open} ORDER BY w.id FOR UPDATE`);
   const ended = await endTurns();
   await tx.execute(sql`
-    UPDATE agent_waits w SET state = 'held',
-      held_reason = 'emergency_stopped', held_at = clock_timestamp(),
-      next_check_at = NULL
+    UPDATE agent_waits w SET ${HOLD_FOR_STOP}
     WHERE ${open} AND NOT ${wokenTurnDone}`);
   return ended;
+}
+
+/**
+ * Holds the waits that woke `turnIds`, thread turns whose decision the same
+ * stop gave up: what they were woken for was not done. Within the stop's
+ * transaction, after `holdWaitsOfStop`, which locked them.
+ */
+export async function holdWaitsGivenUp(
+  tx: Database,
+  turnIds: readonly string[],
+): Promise<void> {
+  if (turnIds.length === 0) return;
+  await tx.execute(sql`
+    UPDATE agent_waits w SET ${HOLD_FOR_STOP}
+    WHERE w.state = 'waking' AND w.id IN (
+      SELECT e.target_id FROM inbound_events e
+      WHERE e.target_kind = 'wait'
+        AND e.conversation_turn_id = ANY(${`{${turnIds.join(",")}}`}::uuid[]))`);
 }
 
 /**

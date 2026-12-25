@@ -28,7 +28,7 @@ import {
 } from "../sessions/index.ts";
 import { wakeSlack } from "../slack-wake.ts";
 import { rowsOf } from "../statement-rows.ts";
-import { holdWaitsOfStop } from "../waits/index.ts";
+import { holdWaitsGivenUp, holdWaitsOfStop } from "../waits/index.ts";
 import { lockChannelKind } from "./channel-scope.ts";
 import { giveUpAnswers } from "./m1-judgments.ts";
 import { slackSessionThreadNotices } from "./model-cut-notices.ts";
@@ -218,7 +218,7 @@ export async function stopChannelWork(
     sql`j.agent_id = ${place.agentId}::uuid AND j.slack_team_id = ${team}
       AND j.slack_channel_id = ${place.channelId}`,
   );
-  await giveUpDecisions(
+  await giveUpTurns(
     tx,
     sql`t.conversation_id IN (${channelConversationIds(place, team)})`,
     "channel",
@@ -232,6 +232,14 @@ export async function stopChannelWork(
   counts.posts += await cancelChannelPosts(tx, place);
   return counts;
 }
+
+/**
+ * What the turns `covered` picks decided is given up (`giveUpDecisions`), and
+ * a wait that woke one of them is held with the rest.
+ */
+const giveUpTurns = async (
+  ...[tx, ...rest]: Parameters<typeof giveUpDecisions>
+) => holdWaitsGivenUp(tx, await giveUpDecisions(tx, ...rest));
 
 /**
  * The agent's part in stopping a session of its own: nothing is marked told,
@@ -346,7 +354,7 @@ export async function cancelAgentPosts(
 ): Promise<number> {
   await dropOverheard(tx, sql`i.agent_id = ${agentId}::uuid`);
   await giveUpAnswers(tx, sql`j.agent_id = ${agentId}::uuid`);
-  await giveUpDecisions(tx, sql`t.agent_id = ${agentId}::uuid`, "agent");
+  await giveUpTurns(tx, sql`t.agent_id = ${agentId}::uuid`, "agent");
   await withdrawStoppedLookArounds(tx, sql`p.agent_id = ${agentId}::uuid`);
   return cancelPostsOf(tx, sql`agent_id = ${agentId}::uuid`);
 }
@@ -358,7 +366,7 @@ export async function cancelWorkspacePosts(
 ): Promise<number> {
   await dropOverheard(tx, sql`i.workspace_id = ${workspaceId}::uuid`);
   await giveUpAnswers(tx, sql`j.workspace_id = ${workspaceId}::uuid`);
-  await giveUpDecisions(
+  await giveUpTurns(
     tx,
     sql`t.workspace_id = ${workspaceId}::uuid`,
     "workspace",

@@ -847,6 +847,44 @@ describe("an emergency stop", () => {
     expect((await waits())[0]?.end_reason).toBe("done");
   });
 
+  describe.each([...WHAT])("of the %s", (what) => {
+    test.each([
+      ["an answer", REPLY, []],
+      ["a task", SPAWN, ["emergency_stop_notice"]],
+    ] as const)(
+      "gives up %s a woken turn decided on and holds its wait, which goes on after the call",
+      async (_name, decided, told) => {
+        const thread = await w.newThread();
+        await askedToWait(thread);
+        await reads();
+        expect(await pass()).toEqual({ ...QUIET, queued: 1 });
+        await w.runNext(decided);
+        await emergency(what, "stop");
+        expect(await waits()).toEqual([expect.objectContaining(STOPPED)]);
+        await emergency(what, "lift");
+        await w.endings();
+        const { rows: posts } = await w.client.query<{ kind: string }>(
+          `SELECT kind FROM slack_outbox
+           WHERE thread_ts = $1 AND status = 'pending'
+             AND kind IN ('conversation_reply', 'emergency_stop_notice')`,
+          [thread.threadTs],
+        );
+        expect(posts.map(({ kind }) => kind)).toEqual([...told]);
+        const { rows: opened } = await w.client.query("SELECT 1 FROM sessions");
+        expect(opened).toEqual([]);
+
+        expect(await pass()).toEqual(QUIET);
+        await called(thread);
+        expect(await pass()).toEqual({ ...QUIET, waiting: 1 });
+        expect(await reads()).toBe(1);
+        expect(await pass()).toEqual({ ...QUIET, queued: 1 });
+        await w.runNext(REPLY);
+        await w.endings();
+        expect(await pass()).toEqual({ ...QUIET, ended: 1 });
+      },
+    );
+  });
+
   test("[보안] whoever calls has to be one who may have the agent do that work now", async () => {
     const { thread } = await waitingThread();
     await emergency("agent", "stop");

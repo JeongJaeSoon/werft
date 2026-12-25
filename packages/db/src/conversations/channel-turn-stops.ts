@@ -201,14 +201,16 @@ export type StoppedScope = NonNullable<
  * Run before the stop cancels its unsent posts: a proposal's writer holds its
  * turn, so its row is there to cancel once this has waited for it. After the
  * agents, bindings and sessions the stop holds: whoever holds one of these
- * turns against this has taken what it needs of those before.
+ * turns against this has taken what it needs of those before. Answers the
+ * turns it marked.
  */
 export async function giveUpDecisions(
   tx: Database,
   covered: SQL,
   by: StoppedScope,
-): Promise<void> {
-  await tx.execute(sql`
+): Promise<string[]> {
+  return rowsOf<{ id: string }>(
+    await tx.execute(sql`
     UPDATE conversation_turns t SET given_up_at = now(), given_up_by = ${by}
     WHERE t.state = 'decided' AND t.given_up_at IS NULL AND ${covered}
       AND t.id IN (
@@ -227,7 +229,9 @@ export async function giveUpDecisions(
           AND w.decision IN ('reply', 'propose_task', 'propose_routine')
         UNION ALL
         SELECT ci.turn_id FROM channel_introductions ci
-        WHERE ci.state = 'turn_queued' AND ci.turn_id IS NOT NULL)`);
+        WHERE ci.state = 'turn_queued' AND ci.turn_id IS NOT NULL)
+    RETURNING t.id::text AS id`),
+  ).map((row) => row.id);
 }
 
 /**
