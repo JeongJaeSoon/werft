@@ -376,7 +376,8 @@ describe("모델 호출 탭", () => {
         json(200, { found: items.length > 0 ? "call" : null, ...page(items) }),
     });
     const number = only.id.slice(0, 8);
-    const shown = at(`?q=${number}`, found([only]));
+    // Quoted, as the app writes one that would read as a figure (1234e567).
+    const shown = at(`?q=${encodeURIComponent(`"${number}"`)}`, found([only]));
     expect(
       await screen.findByText(/기간과 필터에 상관없이 찾았습니다/),
     ).toBeTruthy();
