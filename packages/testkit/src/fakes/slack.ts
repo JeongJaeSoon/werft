@@ -190,6 +190,7 @@ export type SendSlackEventInput = {
 type Context = {
   token: string | null;
   params: Record<string, string>;
+  origin: string;
 };
 
 class SlackError extends Error {
@@ -299,6 +300,7 @@ export function createFakeSlackWebApi(
   const scopesOf = new Map<string, string>();
   /** The scopes each issued bot token holds, as Slack's header lists them. */
   const tokenScopes = new Map<string, string>();
+  const files = new Map<string, Uint8Array<ArrayBuffer>>();
   const installAnswer: Record<string, unknown> = {};
   const manifestUpdateAnswer: Record<string, unknown> = {};
   const users = new Map<string, FakeSlackUser>();
@@ -891,6 +893,24 @@ export function createFakeSlackWebApi(
       return {};
     },
 
+    "files.info"(context) {
+      installedBot(context);
+      const held = tokenScopes.get(context.token ?? "");
+      if (held !== undefined && !held.split(",").includes("files:read")) {
+        throw new SlackError("missing_scope");
+      }
+      const id = context.params.file ?? "";
+      const file = files.get(id);
+      if (!file) throw new SlackError("file_not_found");
+      return {
+        file: {
+          id,
+          size: file.byteLength,
+          url_private: `${context.origin}/files/${id}`,
+        },
+      };
+    },
+
     "views.open"(context) {
       installedBot(context);
       const { trigger_id, view } = context.params;
@@ -1424,6 +1444,23 @@ export function createFakeSlackWebApi(
         }
         return Response.json({ ok: true, messages: messages.slice(after) });
       }
+      // A file someone uploaded, by its id: the body is its bytes.
+      if (url.pathname.startsWith("/fake/files/")) {
+        const id = url.pathname.slice("/fake/files/".length);
+        if (request.method === "PUT") files.set(id, await request.bytes());
+        else if (request.method === "DELETE") files.delete(id);
+        else return null;
+        return Response.json({ ok: true });
+      }
+      // Stands in for files.slack.com, which takes a bot token alone.
+      if (url.pathname.startsWith("/files/") && request.method === "GET") {
+        const token = request.headers.get("authorization")?.slice(7) ?? "";
+        const file = files.get(url.pathname.slice("/files/".length));
+        if (![...apps.values()].some((app) => app.botTokens.includes(token))) {
+          return new Response(null, { status: 302 });
+        }
+        return new Response(file ?? null, { status: file ? 200 : 404 });
+      }
       if (url.pathname === "/fake/reactions" && request.method === "GET") {
         return Response.json({ ok: true, reactions, pressAnswers });
       }
@@ -1745,6 +1782,7 @@ export function createFakeSlackWebApi(
           ? authorization.slice("Bearer ".length)
           : null,
         params: await paramsOf(request, url),
+        origin: url.origin,
       };
       try {
         const failure = failures.get(method);

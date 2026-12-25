@@ -7123,7 +7123,7 @@ describe.each(ENGINES)("a progress message on %s", (engine) => {
   const KEY = "progress-1";
 
   // Update `n` of the progress message in the mention's thread.
-  async function progress(n: number, value: string) {
+  async function progress(n: number | string, value: string) {
     const [link] = await db.select().from(sessionLinks);
     const [app] = await db.select({ id: slackApps.id }).from(slackApps);
     if (!link?.sessionId || !app) throw new Error("no link");
@@ -7268,6 +7268,26 @@ describe.each(ENGINES)("a progress message on %s", (engine) => {
         blocks: undefined,
       },
     ]);
+  });
+
+  test("a person's stop is shown at once, and still waits out a Retry-After", async () => {
+    await mention(await agentInSlack(), THREAD);
+    await progress(1, "step 1");
+    await outboxPass();
+    await progress("stopped:1", "stopped");
+    expect(await outboxPass()).toMatchObject({ sent: 1 });
+    expect(slack.updates.map(({ text }) => text)).toEqual(["stopped"]);
+
+    await progress(2, "step 2");
+    await intervalOver();
+    slack.rateLimit("chat.update", 30);
+    expect(await outboxPass()).toMatchObject({ retried: 1 });
+    await progress("stopped:2", "stopped again");
+    expect(await outboxPass()).toMatchObject({ claimed: 0 });
+    expect(slack.updates).toHaveLength(1);
+    await intervalOver();
+    expect(await outboxPass()).toMatchObject({ sent: 1 });
+    expect(slack.updates.at(-1)?.text).toBe("stopped again");
   });
 
   test("a Retry-After shorter than the interval still waits the interval", async () => {

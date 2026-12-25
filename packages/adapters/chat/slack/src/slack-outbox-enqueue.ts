@@ -280,9 +280,9 @@ export function saidBetweenQuestions(
   events: SurfaceUnansweredTurn["events"],
 ): string {
   const calls = events.map(({ payload }) => eventToolCall(payload)?.name);
-  const end = calls.findLastIndex((name) => name !== undefined);
-  if (end === -1) return "";
-  const asks = calls[end];
+  const asks = calls.filter((name) => name !== undefined).at(-1);
+  if (asks === undefined) return "";
+  const end = calls.lastIndexOf(asks);
   let parts: string[] = [];
   let after = true;
   for (const [index, { payload }] of events.slice(0, end).entries()) {

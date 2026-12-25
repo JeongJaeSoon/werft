@@ -238,6 +238,11 @@ export class SlackOutboxDmThreadError extends Error {
 const STOPPED_TURNS = sqlLiterals(["interrupted", "cancelled"]);
 // The progress message's row for work the server closed, with nobody asking.
 const CLOSED_UNASKED = ":closed:[0-9]+:abandoned(~|$)";
+// Whether update `row` of a progress message still waits for the one before
+// it. A person's stop is shown at once: only a Retry-After holds it.
+const waitsAfter = (row: string, earlier: string) =>
+  sql.raw(`(${earlier}.next_attempt_at > now() AND NOT (
+    ${earlier}.status = 'sent' AND ${row}.dedupe_key LIKE 'progress:%:stopped:%'))`);
 
 // The sessions domain's tables a builder statement here joins, and their
 // columns.
@@ -2202,7 +2207,7 @@ export function createPostgresSlackOutboxStore(
                     OR p.status = 'sending'
                     OR (p.status = 'pending' AND p.claim_token IS NOT NULL
                       AND p.lease_expires_at > now())
-                    OR p.next_attempt_at > now())
+                    OR ${waitsAfter("c", "p")})
               ))
             ORDER BY c.seq
             LIMIT ${limit}
@@ -2373,7 +2378,7 @@ export function createPostgresSlackOutboxStore(
           }>(
             await tx.execute(sql`
               WITH me AS (
-                SELECT seq, dedupe_key LIKE 'progress:%:closed:%' AS closing
+                SELECT seq, dedupe_key, dedupe_key LIKE 'progress:%:closed:%' AS closing
                 FROM slack_outbox WHERE id = ${fence.id}::uuid
               ),
               k AS (
@@ -2392,8 +2397,8 @@ export function createPostgresSlackOutboxStore(
                   WHERE CASE WHEN me.closing THEN k.closing AND k.seq > me.seq
                     ELSE k.seq > me.seq OR k.closing END
                 ) AS superseded,
-                (SELECT max(next_attempt_at) FROM k
-                 WHERE next_attempt_at > now())::text AS wait_until,
+                (SELECT max(k.next_attempt_at) FROM k, me
+                 WHERE ${waitsAfter("me", "k")})::text AS wait_until,
                 EXISTS (
                   SELECT 1 FROM k WHERE error_code = ${SURFACE_PROGRESS_STOPPED_CODE}
                     OR ((status = 'uncertain' OR error_code = 'missing_ts') AND progress_ts IS NULL)

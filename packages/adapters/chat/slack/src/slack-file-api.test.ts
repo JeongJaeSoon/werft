@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
+import { createFakeSlackWebApi } from "@werft-ai/testkit/fakes/slack";
 import { createSlackFileReader } from "./slack-file-api.ts";
 
 const FILE = "F0FILE";
@@ -172,5 +173,38 @@ describe("a file Slack does not give", () => {
   test("for its own trouble may be asked for again", async () => {
     const down = slack(uploaded(), () => new Response("", { status: 503 }));
     expect(await down.read()).toEqual({ outcome: "unread", reason: "failed" });
+  });
+});
+
+test("the stand-in for Slack gives a file to an app's token, and to no other", async () => {
+  const slack = createFakeSlackWebApi();
+  slack.apps.set("A0FILES", {
+    appId: "A0FILES",
+    clientId: "client",
+    clientSecret: randomUUID(),
+    signingSecret: randomUUID(),
+    manifest: null,
+    botTokens: [BOT],
+  });
+  const send = async (input: string | URL | Request, init?: RequestInit) =>
+    (await slack.handle(new Request(input, init))) ??
+    new Response("", { status: 404 });
+  const origin = "http://mock-slack:4020";
+  await send(`${origin}/fake/files/${FILE}`, { method: "PUT", body: "hello" });
+
+  const reader = createSlackFileReader({
+    apiUrl: `${origin}/api`,
+    fetch: send as typeof fetch,
+  });
+  expect(await reader.read(BOT, FILE)).toMatchObject({
+    outcome: "read",
+    kind: "txt",
+  });
+  expect((await send(`${origin}/files/${FILE}`)).status).toBe(302);
+
+  await send(`${origin}/fake/files/${FILE}`, { method: "DELETE" });
+  expect(await reader.read(BOT, FILE)).toEqual({
+    outcome: "unread",
+    reason: "deleted",
   });
 });
