@@ -1078,9 +1078,8 @@ export function createPostgresSessionUnitOfWork(
             from: from.origin,
           });
         }
-        // Queueing it settled a session that takes input (enqueueWithin). One
-        // paused, or on its way in or out, after a failure waits on this
-        // input now: it no longer reads as failed.
+        // Queueing it settled a session that takes input (enqueueWithin). Any
+        // other that failed waits on this input now, so it reads as queued.
         const revived =
           startsOver === null &&
           session.status === "failed" &&

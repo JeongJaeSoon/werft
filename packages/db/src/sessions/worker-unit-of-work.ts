@@ -235,7 +235,7 @@ import {
 import { recordTurnStart } from "./look-around-interjection.ts";
 import { retiredCatalogServerOfSession } from "./mcp-egress.ts";
 import type { OutsideStopParticipation } from "./outside-stop.ts";
-import { parkAndRedraw } from "./park-and-redraw.ts";
+import { parkAndRedraw, parkSession } from "./park-and-redraw.ts";
 import {
   type ContinuationSources,
   type ExpiredWaitLine,
@@ -917,40 +917,7 @@ async function parkOnApprovalCheckpoint(
         eq(queueMessages.turnId, turn.id),
       ),
     );
-  const parked = await parkAndRedraw(tx, input.notices, {
-    sessionId: session.id,
-    turnRowId: turn.id,
-    now,
-  });
-  await recordInputWaitStage(tx, {
-    sessionId: session.id,
-    stage: "parked",
-    requestIds: parked,
-    turnRowId: turn.id,
-    now,
-  });
-  const takesInput = session.admissionState === "active";
-  await tx
-    .update(sessions)
-    .set({
-      ...(takesInput ? {} : { status: "idle" as const }),
-      lastTurnAt: now,
-      updatedAt: now,
-    })
-    .where(eq(sessions.id, session.id));
-  if (takesInput) {
-    await settleStatus(tx, { sessionId: session.id, turnRowId: turn.id, now });
-  } else if (session.status !== "idle") {
-    await recordStatus(tx, {
-      sessionId: session.id,
-      phase: publicStatus(
-        "idle",
-        await awaitingInputAt(tx, session.id, await dbNow(tx)),
-      ),
-      turnRowId: turn.id,
-      now,
-    });
-  }
+  await parkSession(tx, input.notices, session, turn.id, now);
   return true;
 }
 
