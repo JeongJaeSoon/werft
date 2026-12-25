@@ -66,6 +66,7 @@ import {
   type SlackDmOpenWait,
 } from "./slack-outbox-enqueue.ts";
 import { SLACK_OUTBOX_MESSAGES, sessionUrl } from "./slack-outbox-render.ts";
+import { enqueueSlackOwnerPrompts } from "./slack-owner-prompts.ts";
 import type { SlackPostFootReader } from "./slack-post-foot.ts";
 import {
   faultOf,
@@ -791,6 +792,12 @@ export async function drainSlackOutbox(deps: {
       limit: deps.batchSize,
     });
     drain.enqueued += await enqueueSlackPrompts({
+      outbox: deps.outbox,
+      each,
+      consoleOrigin: deps.consoleOrigin,
+      limit: deps.batchSize,
+    });
+    drain.enqueued += await enqueueSlackOwnerPrompts({
       outbox: deps.outbox,
       each,
       consoleOrigin: deps.consoleOrigin,

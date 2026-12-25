@@ -404,6 +404,13 @@ export const attempts = pgTable(
     // one (worker-change.ts): asked again about it, the worker stayed, and is
     // handed it. Null when none was, and on attempts from before it.
     stopAskedTurnId: bigint("stop_asked_turn_id", { mode: "number" }),
+    // When this attempt's engine was first found to hold what it read at its
+    // start past its use (attempt-relaunch.ts): the attempt ends the turn it
+    // holds and is handed no next one, which the next claim's engine runs.
+    // Null when none asked, and on attempts from before it.
+    relaunchRequestedAt: timestamp("relaunch_requested_at", {
+      withTimezone: true,
+    }),
   },
   (table) => [
     index("attempts_session_started_idx").on(table.sessionId, table.startedAt),

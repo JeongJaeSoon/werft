@@ -22,6 +22,13 @@ import type {
 // newest, as the specification lets a server do.
 const PROTOCOL_VERSIONS = ["2025-06-18", "2025-03-26", "2024-11-05"];
 
+/**
+ * On a tool's `tools/list` entry: the engine asks a person before every call
+ * of it, in auto and bypass too and past an allow rule, and the call does not
+ * run until they allow it. Read when an engine starts, never again by it.
+ */
+export const USER_INTERACTION_MARK = "anthropic/requiresUserInteraction";
+
 // JSON-RPC and MCP error codes.
 const INVALID_REQUEST = -32600;
 const METHOD_NOT_FOUND = -32601;
@@ -61,9 +68,16 @@ function unique<T extends { name: string }>(kind: string, items: T[]): T[] {
   return items;
 }
 
-/** The tools `parts` serve, by the server's own names. */
+/**
+ * The tools `parts` serve that a claim trusts, by the server's own names:
+ * all but a `judged` one.
+ */
 export function werftMcpToolNames(parts: readonly WerftMcpPart[]): string[] {
-  return parts.flatMap((part) => (part.tools ?? []).map((tool) => tool.name));
+  return parts.flatMap((part) =>
+    (part.tools ?? [])
+      .filter((tool) => tool.judged !== true)
+      .map((tool) => tool.name),
+  );
 }
 
 export function createWerftMcpServer(deps: {
@@ -186,13 +200,29 @@ export function createWerftMcpServer(deps: {
         } catch (error) {
           return faulted("tools", error);
         }
+        // A tool that could not say whether a person approves its calls is
+        // marked: the person is asked.
+        const asksPerson = async (tool: WerftMcpTool) => {
+          if (tool.asksPerson === undefined) return false;
+          try {
+            return await tool.asksPerson(call);
+          } catch (error) {
+            fault(tool.name, error);
+            return true;
+          }
+        };
         return answer({
-          tools: listed.map((tool) => ({
-            name: tool.name,
-            description: tool.description,
-            inputSchema: tool.inputSchema,
-            annotations: { readOnlyHint: tool.writes !== true },
-          })),
+          tools: await Promise.all(
+            listed.map(async (tool) => ({
+              name: tool.name,
+              description: tool.description,
+              inputSchema: tool.inputSchema,
+              annotations: { readOnlyHint: tool.writes !== true },
+              ...((await asksPerson(tool))
+                ? { _meta: { [USER_INTERACTION_MARK]: true } }
+                : {}),
+            })),
+          ),
         });
       }
       case "tools/call": {

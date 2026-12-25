@@ -64,6 +64,7 @@ import {
   sessionMcpAudience,
   userSubjectOf,
 } from "./session-mcp-audience.ts";
+import { serversAllowedInThread } from "./thread-attachment.ts";
 
 /** A stored snapshot this image cannot read names no server. */
 function snapshotOf(value: unknown): WorkspaceMcpStart["servers"] {
@@ -400,6 +401,11 @@ function callableTools(
 export function createPostgresWorkspaceMcpEgressStore(
   db: Database,
   participation: SessionPlaceParticipation,
+  /** Told that a turn's call was refused by the server for its account. */
+  accountRefused?: (
+    db: Database,
+    need: { sessionId: string; turn: number; serverId: string },
+  ) => Promise<void>,
 ): WorkspaceMcpEgressStore {
   return {
     async sessionState(input): Promise<WorkspaceMcpSessionState | null> {
@@ -531,7 +537,9 @@ export function createPostgresWorkspaceMcpEgressStore(
         holderId !== null &&
         audience?.kind === "personal" &&
         (await ownAccountHolder(db, workspaceId, input.sessionId, ran)) ===
-          holderId;
+          holderId &&
+        ((await serversAllowedInThread(db, input.sessionId))?.has(started.id) ??
+          true);
       // One to be signed in to again is as none (`usedMcpConnection`).
       const persons =
         holdsOwn &&
@@ -637,13 +645,30 @@ export function createPostgresWorkspaceMcpEgressStore(
       };
     },
 
-    recordRefusal: (
+    async recordRefusal(
       record:
         | WorkspaceMcpRefusalRecord
         | McpCallRefusalRecord
         | WorkspaceMcpServerRefusalRecord,
       cap?: McpRefusalCap,
-    ) => recordMcpRefusal(db, record, cap),
+    ) {
+      const id = await recordMcpRefusal(db, record, cap);
+      const { result, sessionId, turnId } = record;
+      // Only a tool the model asked for: listing a server's tools is no work
+      // a person wanted done.
+      if (
+        "upstream_status" in result &&
+        result.method === "tools/call" &&
+        turnId !== null
+      ) {
+        await accountRefused?.(db, {
+          sessionId,
+          turn: Number(turnId),
+          serverId: result.workspace_server_id,
+        });
+      }
+      return id;
+    },
 
     async recordCall(
       record: WorkspaceMcpCallRecord,

@@ -6,6 +6,27 @@ import type {
 import type { AskedRequest } from "../../sessions/ports/pending-requests.ts";
 
 /**
+ * Why a post waits for its person: the channel has a guest, the workspace
+ * has every such post reviewed, they chose to see each one first (or whether
+ * there is a guest is not known), or auto mode held this one.
+ */
+export type ThreadPostHold = "guest" | "admin" | "chosen" | "sensitive";
+
+/**
+ * A request of a session attached to a thread for its requester alone, as
+ * the card only that requester sees in the thread. The session has no link.
+ */
+export type SurfaceOwnerPrompt = Omit<
+  SurfacePendingPrompt,
+  "sessionLinkId" | "requesterSlackUserId" | "mentionUserIds" | "events"
+> & {
+  /** The session's requester's Slack account: the card's one reader. */
+  requesterSlackUserId: string;
+  /** For a call of the post tool. */
+  hold: ThreadPostHold;
+};
+
+/**
  * A request of a live linked session that a person can still settle, with
  * no outbox row yet: a permission or question a client can answer.
  */

@@ -183,6 +183,7 @@ import {
   wireSlackOutbound,
 } from "../wiring/slack-worker.ts";
 import { wireInbox } from "../wiring/waits.ts";
+import { slackAccountAskStep } from "./account-asks.ts";
 import {
   slackChannelIntroductionStep,
   slackChannelIntroductions,
@@ -1138,14 +1139,8 @@ export async function servedPass(
   }
 }
 
-async function slackPass({
-  environment,
-  logger,
-  pool,
-  db,
-  registry,
-  catalog,
-}: SlackRole): Promise<SlackInboxDrain> {
+async function slackPass(role: SlackRole): Promise<SlackInboxDrain> {
+  const { environment, logger, pool, db, registry, catalog } = role;
   const settings = slackRoleSettings();
   tracerOnce ??= slackTracer(environment);
   const otel = await tracerOnce;
@@ -1450,6 +1445,10 @@ async function slackPass({
       logger,
       limit: settings.batchSize,
     });
+    await slackAccountAskStep(
+      { ...role, ...send, secretKey, slack: slackApi, outbox },
+      { limit: settings.batchSize, deadline },
+    );
     // Before the outbox: an answer Slack does not hold goes again now.
     await settleUnsureAnswers({
       store: createPostgresUnsureAnswerStore(db),

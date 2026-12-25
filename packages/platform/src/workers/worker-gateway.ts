@@ -1045,6 +1045,7 @@ export function createWorkerGateway(
       | "platformPrompt"
       | "repository"
       | "callerToolsDeny"
+      | "threadAttached"
       | "workspaceMcp"
       | "sessionId"
       | "githubMcp"

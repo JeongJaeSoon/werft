@@ -1,5 +1,6 @@
 export * from "./channel-read-audience.ts";
 export * from "./outbox-delivery.ts";
+export { createSlackAccountAskPass } from "./slack-account-ask-pass.ts";
 export * from "./slack-ai-label.ts";
 export * from "./slack-app-approval-service.ts";
 export * from "./slack-app-home.ts";

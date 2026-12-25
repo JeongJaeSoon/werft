@@ -264,6 +264,7 @@ import { sessionRepositoryOf } from "./session-repository.ts";
 import { launchAsks, launchAskUnread, seatHandoverPolls } from "./slot-room.ts";
 import { standingRefusals } from "./standing-refusals.ts";
 import { RAN_TURN_STATUSES } from "./status-sets.ts";
+import { threadAttachedOf } from "./thread-attachment.ts";
 import { type SessionThreadNotices, tellSeatStop } from "./thread-notices.ts";
 import { pauseForTokensIfDue as pauseForTokens } from "./token-pause.ts";
 import { insertToolCallAudits } from "./tool-call-audit.ts";
@@ -1411,11 +1412,14 @@ function sessionSpecOf(
 async function releaseRunOf(
   tx: Database,
   session: SessionRow,
-): Promise<Pick<WorkerBinding, "releaseLanguage" | "callerToolsDeny">> {
+): Promise<
+  Pick<WorkerBinding, "releaseLanguage" | "callerToolsDeny" | "threadAttached">
+> {
   const callerToolsDeny = builtinToolsDenyOf(session.callerLimit);
   if (session.agentReleaseId === null) {
     return { callerToolsDeny, releaseLanguage: null };
   }
+  const threadAttached = await threadAttachedOf(tx, session.id);
   const [release] = await tx
     .select({ snapshot: agentReleases.runtimeConfigSnapshot })
     .from(agentReleases)
@@ -1423,6 +1427,7 @@ async function releaseRunOf(
     .limit(1);
   return {
     callerToolsDeny,
+    ...(threadAttached ? { threadAttached } : {}),
     releaseLanguage: responseLanguageOf(release?.snapshot),
   };
 }

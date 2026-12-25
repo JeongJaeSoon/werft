@@ -1,4 +1,5 @@
 import { SLACK_CHANNEL_INTERNAL_FRESH_MS } from "@werft-ai/contracts";
+import type { PersonalPostGuests } from "@werft-ai/platform";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { conversationChannelOf } from "../conversations/index.ts";
@@ -53,6 +54,28 @@ export async function readByMembersOnly(
     ),
   );
   return row?.only === true;
+}
+
+/**
+ * Whether a channel has a guest, as Slack's words kept here tell it: `absent`
+ * only while `readByMembersOnly` holds, `present` for anyone in its list known
+ * to be no member, however old that word is, and `unknown` for the rest.
+ */
+export async function channelGuestsNow(
+  db: Database,
+  channel: { installationId: string; channelId: string },
+): Promise<PersonalPostGuests> {
+  if (await readByMembersOnly(db, channel)) return "absent";
+  const [row] = rowsOf<{ present: boolean }>(
+    await db.execute(sql`SELECT EXISTS (
+      SELECT 1 FROM slack_channel_member_cache mc
+      JOIN slack_people_kinds k ON k.installation_id = mc.installation_id
+        AND k.slack_user_id = ANY (mc.member_ids)
+      WHERE mc.installation_id = ${channel.installationId}::uuid
+        AND mc.channel_id = ${channel.channelId}::text
+        AND k.kind <> 'member') AS present`),
+  );
+  return row?.present === true ? "present" : "unknown";
 }
 
 /**

@@ -213,6 +213,12 @@ import {
   workReportsOf,
 } from "./slack-outbox-entry.ts";
 import {
+  attachedThreadOf,
+  conversationScopeOf,
+  ownerOfAttachedThread,
+  unpromptedOwnerRequests,
+} from "./slack-owner-prompts.ts";
+import {
   cardReadsOf,
   noWaitEnded,
   pressedCardOf,
@@ -290,9 +296,12 @@ const workLocale = sessionNoticeLocale(
   sql`${sessionLinks.createdBy}`,
 );
 
-// The request id of a card's key: whatever follows the link id, which holds
-// no colon (slackPromptDedupeKey).
-const promptRequestId = (row: SQL, prefix: "prompt:" | "push:") => {
+// The request id of a card's key: whatever follows the link id, or the session
+// id, neither of which holds a colon (slackPromptDedupeKey).
+const promptRequestId = (
+  row: SQL,
+  prefix: "prompt:" | "push:" | "owner_prompt:",
+) => {
   const from = prefix.length + 1;
   return sql`substr(${row}.dedupe_key, ${sql.raw(String(from))} + position(':' in substr(${row}.dedupe_key, ${sql.raw(String(from))})))`;
 };
@@ -355,7 +364,12 @@ const addressed = (
       AND l.channel_id = ${row}.channel_id
       AND l.thread_id = ${row}.thread_ts
       AND ${linkTakes(row)}
-  )))
+  -- A session attached to a thread has no link (ThreadPersonalSession): its
+  -- posts go to that thread, and any other line to its requester alone.
+  )) OR (${row}.session_link_id IS NULL AND CASE ${row}.kind
+    WHEN 'thread_post' THEN ${attachedThreadOf(row)}
+    WHEN 'notice' THEN ${ownerOfAttachedThread(row)}
+    ELSE false END))
 )`;
 };
 
@@ -421,6 +435,8 @@ const requestWaits = (db: Database, alias: Exclude<OutboxAlias, "st">) => {
     ${pushRequestWaiting(promptRequestId(row, "push:"), sql`${row}.session_id`)}
   ) WHEN ${row}.kind = 'input_notice' THEN EXISTS (
     ${answerableTurnAt(db, alias)}
+  ) WHEN ${row}.kind = 'notice' AND ${row}.dedupe_key LIKE 'owner\\_prompt:%' THEN EXISTS (
+    ${answerableRequest(db, promptRequestId(row, "owner_prompt:"), sql`${row}.session_id`)}
   ) WHEN ${row}.dedupe_key LIKE 'approval_wait:%' THEN ${approvalWaits(db, row)}
   WHEN ${row}.dedupe_key LIKE 'session_ending:%' THEN ${approvalDmRecipientHolds(db, row)}
   WHEN ${row}.kind IN ('task_proposal', 'routine_proposal') THEN ${proposalStateOfTurn(
@@ -448,23 +464,6 @@ const CARD_RELEASED = sql`
 // change, an end state is final.
 const settledAs = (rendered: SQL) =>
   sql`CASE WHEN coalesce(${rendered}, 'open') IN ${CHOICES} THEN NULL ELSE 'settled' END`;
-
-/**
- * A session's parent conversation as the outbox claim reads it; a DM
- * conversation keeps no team of its own, so its install's is it.
- */
-const conversationScopeOf = (sessionId: SQL, installationId: SQL) =>
-  sql<SurfaceConversationScope | null>`(
-    SELECT json_build_object(
-      'kind', cv.kind,
-      'teamId', COALESCE(cv.team_id, si.team_id),
-      'channelId', cv.channel_id
-    )
-    ${fromSessions("s")}
-    JOIN conversations cv ON cv.id = s.parent_conversation_id
-    JOIN slack_installations si ON si.id = ${installationId}
-    WHERE s.id = ${sessionId}
-  )`;
 
 /** The `slack` role's redraws of posted cards (design slack-approval-ui §4). */
 function createPostgresSlackCardSettleStore(
@@ -1715,6 +1714,8 @@ export function createPostgresSlackOutboxStore(
       );
       return workReportsOf(db, rows);
     },
+
+    unpromptedOwnerRequests: (limit) => unpromptedOwnerRequests(db, limit),
 
     async unpromptedRequests(limit) {
       const target = {

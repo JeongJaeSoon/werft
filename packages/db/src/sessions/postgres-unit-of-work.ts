@@ -669,6 +669,13 @@ export function createPostgresSessionUnitOfWork(
             await participation.attachLink(tx, { linkId, sessionId });
           }
         }
+        if (input.accountAskId !== undefined) {
+          await participation.attachAsked(tx, {
+            askId: input.accountAskId,
+            sessionId,
+            userId: actor?.userId ?? null,
+          });
+        }
         const receiptId = randomUUID();
         const response: CreateSessionResponse = {
           session_id: sessionId,

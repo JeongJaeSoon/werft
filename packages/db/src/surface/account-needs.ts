@@ -1,0 +1,159 @@
+import type { AccountNeedCall, AccountNeedStore } from "@werft-ai/platform";
+import { eq, sql } from "drizzle-orm";
+import { pinnedLimitOf } from "../access-control/index.ts";
+import {
+  type AccountNeedOf,
+  insertAccountNeed,
+  ownAccountOnlyServers,
+} from "../extensions/index.ts";
+import type { Database } from "../queries.ts";
+import { agentReleases, sessions } from "../schema.ts";
+import {
+  holdAttemptFence,
+  nextMcpTurn,
+  runningTurnId,
+  turnAskedByOutsider,
+} from "../sessions/index.ts";
+import { rowsOf } from "../statement-rows.ts";
+import { linkDetached } from "./detached-threads.ts";
+import {
+  sessionSlackPlace,
+  slackSessionPlaceParticipation,
+} from "./session-slack-place.ts";
+
+// Link `l` is the channel thread its session answers in, still open.
+const inChannelNow =
+  () => sql`(l.role = 'primary' AND l.channel_id NOT LIKE 'D%'
+  AND l.closed_at IS NULL AND NOT ${linkDetached()})`;
+
+/**
+ * Who asked the turn with a post of their own in its session's channel
+ * thread, and that thread; null when nobody can be asked about it there: a
+ * turn a wait woke, a routine's, a key's, a guest's and one asked on the web.
+ */
+async function askedInThread(
+  db: Database,
+  turn: { sessionId: string; turn: number },
+): Promise<AccountNeedOf | null> {
+  const [asked] = rowsOf<AccountNeedOf>(
+    await db.execute(sql`
+      SELECT l.workspace_id AS "workspaceId", l.agent_id AS "agentId",
+        la.user_id AS "requesterUserId",
+        la.external_user_id AS "requesterSlackUserId",
+        i.team_id AS "teamId", l.channel_id AS "channelId",
+        l.thread_id AS "threadTs"
+      FROM turns
+      JOIN sessions ON sessions.id = turns.session_id
+      JOIN session_links l ON l.session_id = turns.session_id
+        AND l.channel_id = turns.slack_message->>'channel_id'
+      JOIN slack_installations i ON i.id = l.installation_id
+        AND i.team_id = turns.slack_message->>'team_id'
+        AND i.status <> 'revoked'
+      JOIN linked_accounts la ON la.workspace_id = l.workspace_id
+        AND la.user_id::text = turns.requester_id
+        AND la.provider = 'slack'
+        AND la.external_tenant = i.team_id
+        AND la.status = 'active'
+      WHERE turns.session_id = ${turn.sessionId}::uuid
+        AND turns.sequence = ${turn.turn}
+        AND turns.requester_kind = 'user'
+        AND NOT coalesce(${turnAskedByOutsider}, false)
+        AND NOT sessions.preview
+        AND ${inChannelNow()}
+      LIMIT 1`),
+  );
+  return asked ?? null;
+}
+
+/**
+ * Keeps that the turn needs its requester's own account of the server, for
+ * the pass that asks them once it ended; nothing for a turn nobody can be
+ * asked about.
+ */
+export async function noteAccountNeed(
+  tx: Database,
+  need: { sessionId: string; turn: number; serverId: string },
+): Promise<void> {
+  const asked = await askedInThread(tx, need);
+  if (asked !== null) await insertAccountNeed(tx, need, asked);
+}
+
+/** The attempt's running turn, when its requester can be asked about it. */
+async function askableTurn(
+  db: Database,
+  call: AccountNeedCall,
+): Promise<number | null> {
+  const turnId = await runningTurnId(db, call);
+  if (turnId === null) return null;
+  const turn = Number(turnId);
+  const asked = await askedInThread(db, { sessionId: call.sessionId, turn });
+  return asked === null ? null : turn;
+}
+
+async function serversFor(
+  db: Database,
+  call: AccountNeedCall,
+): Promise<{ id: string; name: string }[]> {
+  const [session] = await db
+    .select({
+      id: sessions.id,
+      releaseId: agentReleases.id,
+      agentId: agentReleases.agentId,
+      callerLimit: sessions.callerLimit,
+      parentConversationId: sessions.parentConversationId,
+      createdByUserId: sessions.createdByUserId,
+    })
+    .from(sessions)
+    .innerJoin(agentReleases, eq(agentReleases.id, sessions.agentReleaseId))
+    .where(eq(sessions.id, call.sessionId))
+    .limit(1);
+  if (session === undefined) return [];
+  const place = await sessionSlackPlace(db, {
+    sessionId: session.id,
+    agentId: session.agentId,
+    channelId: null,
+  });
+  if (place === "external") return [];
+  return ownAccountOnlyServers(
+    db,
+    session.releaseId,
+    pinnedLimitOf(session.callerLimit)?.mcp_servers ?? null,
+    nextMcpTurn(db, slackSessionPlaceParticipation, session, call.attemptId),
+  );
+}
+
+export function createPostgresAccountNeedStore(db: Database): AccountNeedStore {
+  return {
+    async inChannelThread(sessionId) {
+      const rows = rowsOf(
+        await db.execute(sql`
+          SELECT 1 FROM session_links l
+          WHERE l.session_id = ${sessionId}::uuid AND ${inChannelNow()}
+          LIMIT 1`),
+      );
+      return rows.length === 1;
+    },
+
+    async servers(call) {
+      if ((await askableTurn(db, call)) === null) return [];
+      return (await serversFor(db, call)).map(({ name }) => name);
+    },
+
+    note: ({ server, ...call }) =>
+      db.transaction(async (tx) => {
+        if (await holdAttemptFence(tx, call)) return false;
+        const turn = await askableTurn(tx, call);
+        if (turn === null) return false;
+        const found = (await serversFor(tx, call)).find(
+          ({ name }) => name === server,
+        );
+        if (found === undefined) return false;
+        await noteAccountNeed(tx, {
+          sessionId: call.sessionId,
+          turn,
+          serverId: found.id,
+        });
+        return true;
+      }),
+  };
+}

@@ -1661,7 +1661,11 @@ const githubMcpGrantKey =
 const werftVersion = werftVersionOf(process.env);
 const werftMcpServerParts = werftMcpParts(
   { version: werftVersion },
-  { ...werftMcpStores(db, installationConfig, github, logger), authorization },
+  {
+    ...werftMcpStores(db, installationConfig, github, logger),
+    authorization,
+    channels: { sharing: slackChannelKinds, guests: access.channelGuests },
+  },
 );
 const werftMcp = createWerftMcpServer({
   parts: werftMcpServerParts,

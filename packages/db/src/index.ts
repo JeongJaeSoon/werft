@@ -84,6 +84,7 @@ import {
   createPostgresWorkspaceMcpEgressStore as createWorkspaceMcpEgressStoreWith,
   sessionPlaceChannelsOf,
 } from "./sessions/workspace-mcp-egress.ts";
+import { noteAccountNeed } from "./surface/account-needs.ts";
 import { noticeSent } from "./surface/action-notice-sent.ts";
 import {
   enqueueApprovalWaitDm,
@@ -234,7 +235,7 @@ export * from "./extensions/api-connections/store.ts";
 export * from "./extensions/builtin/status.ts";
 export { createPostgresSkillDefaultInstallStore } from "./extensions/bundles/default-installs.ts";
 export * from "./extensions/bundles/extension-bundles.ts";
-export * from "./extensions/mcp/account-asks.ts";
+export { createPostgresMcpAccountAskStore } from "./extensions/mcp/account-asks.ts";
 export * from "./extensions/mcp/agent-workspace-mcp.ts";
 export * from "./extensions/mcp/workspace-mcp.ts";
 export { createPostgresSkillGitSourceStore } from "./extensions/skills/skill-git-sources.ts";
@@ -729,7 +730,11 @@ export const forgetRestartedNotes = async (db: Database) =>
 
 /** The workspace MCP egress, judging a session's place by its Slack threads. */
 export const createPostgresWorkspaceMcpEgressStore = (db: Database) =>
-  createWorkspaceMcpEgressStoreWith(db, slackSessionPlaceParticipation);
+  createWorkspaceMcpEgressStoreWith(
+    db,
+    slackSessionPlaceParticipation,
+    noteAccountNeed,
+  );
 
 /** An API connection's requests, placed as the workspace MCP egress is. */
 export const createPostgresApiConnectionRequests = (
@@ -986,6 +991,8 @@ export {
 export { sealWorkspaceStamp } from "./sessions/workspace-stamp.ts";
 export { createPostgresSettingsTransferStore } from "./settings/settings-transfer-store.ts";
 export { notDeleted } from "./soft-delete.ts";
+export { createPostgresAccountAskPassStore } from "./surface/account-ask-pass.ts";
+export { createPostgresAccountNeedStore } from "./surface/account-needs.ts";
 export * from "./surface/agent-proactive.ts";
 export * from "./surface/bot-talk-facts.ts";
 export * from "./surface/bound-replies.ts";
@@ -1042,6 +1049,7 @@ export * from "./surface/surface-guest-pause.ts";
 export * from "./surface/task-proposal-messages.ts";
 export { createPostgresThreadPeopleReader } from "./surface/thread-people.ts";
 export * from "./surface/thread-personal-sessions.ts";
+export * from "./surface/thread-posts.ts";
 export * from "./surface/unjoined-bindings.ts";
 export { createPostgresUnsureAnswerStore } from "./surface/unsure-answers.ts";
 export * from "./surface/welcome-due.ts";

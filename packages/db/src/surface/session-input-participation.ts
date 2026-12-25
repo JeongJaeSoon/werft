@@ -16,6 +16,7 @@ import {
 } from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
 import type { SessionInputParticipation } from "../sessions/index.ts";
+import { attachAskedSession } from "./account-ask-pass.ts";
 import {
   channelEmergencyStopped,
   emergencyStopHolds,
@@ -165,6 +166,8 @@ export const slackSessionInputParticipation: SessionInputParticipation<MessageIn
         throw new Error(`Slack thread ${linkId} already holds another session`);
       }
     },
+
+    attachAsked: attachAskedSession,
 
     async handedOnEnded(tx, from) {
       return (

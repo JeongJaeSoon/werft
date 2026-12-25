@@ -52,6 +52,54 @@ const footMark = (
    WHERE m.mark LIKE '%:pr_review%'),
   'foot:none') END`;
 
+// Reply `o` is the first its turn gave: the one its person was asked beside.
+const firstOfTurn = sql`(o.kind = 'reply' AND NOT EXISTS (
+  SELECT 1 FROM slack_outbox n
+  WHERE n.session_link_id = o.session_link_id AND n.kind = 'reply'
+    AND n.sources_turn = o.sources_turn AND n.seq < o.seq))`;
+
+/**
+ * Whom reply `id`'s turn left a question for about their own accounts, and
+ * whether they declined every one. A question answered as the same one was
+ * before, which offers that one answer alone, was put to nobody.
+ */
+async function askedBeside(
+  db: Database,
+  id: string,
+): Promise<SurfacePostFoot["asked"]> {
+  const [row] = rowsOf<{
+    slackUserId: string;
+    declined: boolean;
+    servers: string[];
+  }>(
+    await db.execute(sql`
+      SELECT a.requester_slack_user_id AS "slackUserId",
+        bool_and(a.chosen IS NOT DISTINCT FROM 'decline') AS declined,
+        array_agg(s.name ORDER BY s.name) AS servers
+      FROM slack_outbox o
+      JOIN mcp_account_asks a ON a.session_id = o.session_id
+        AND a.turn_sequence = o.sources_turn
+        AND (a.state = 'open' OR (a.state = 'chosen'
+          AND NOT (cardinality(a.offered) = 1 AND a.chosen <> 'decline')))
+      JOIN workspace_mcp_servers s ON s.id = a.server_id
+      WHERE o.id = ${id}::uuid AND ${firstOfTurn}
+      GROUP BY a.requester_slack_user_id`),
+  );
+  return row ?? null;
+}
+
+/** Owes a redraw to the reply question `askId` was put beside. */
+export async function askedFootDue(tx: Database, askId: string): Promise<void> {
+  await tx.execute(sql`
+    UPDATE slack_outbox SET settle_state = 'due'
+    WHERE id IN (
+      SELECT o.id FROM mcp_account_asks a
+      JOIN slack_outbox o ON o.session_id = a.session_id
+        AND o.sources_turn = a.turn_sequence AND ${firstOfTurn}
+      WHERE a.id = ${askId}::uuid)
+      AND settle_state IS DISTINCT FROM 'abandoned'`);
+}
+
 const ofReply = sql`
   FROM slack_outbox o
   JOIN session_links ON session_links.id = o.session_link_id
@@ -94,7 +142,19 @@ export async function postFootOf(
           OR (o.kind = 'input_notice' AND o.dedupe_key LIKE 'prompt:%'))`),
   );
   if (row === undefined) return null;
-  const [, who, slackUserId, asked] =
+  const asked = await askedBeside(db, id);
+  if (asked !== null) {
+    // This line stays, whoever the work waits for since.
+    return {
+      rendered: asked.declined ? "foot:ask:stopped" : "foot:ask:asked",
+      waits: null,
+      asked,
+      questionTs: null,
+      progressTs: row.progress_ts,
+      unreadFiles: row.unread_files,
+    };
+  }
+  const [, who, slackUserId, askedTs] =
     /^foot:wait:(question|review)(?::([^@]*))?(?:@(.+))?$/.exec(row.mark) ?? [];
   if (who !== undefined) {
     await db.execute(sql`
@@ -128,7 +188,8 @@ export async function postFootOf(
             for: who === "review" ? "review" : "question",
             personName: person?.name ?? null,
           },
-    questionTs: asked ?? null,
+    asked: null,
+    questionTs: askedTs ?? null,
     progressTs: row.progress_ts,
     unreadFiles: row.unread_files,
   };

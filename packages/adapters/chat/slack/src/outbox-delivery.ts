@@ -257,7 +257,9 @@ function guardedRow(
         foot,
       ).length;
       const rendered =
-        kind === "input_notice" && body.blocks !== undefined
+        // A card's text is escaped already, whoever sees it.
+        (kind === "input_notice" || kind === "notice") &&
+        body.blocks !== undefined
           ? body.text
           : slackOutboxText(body, guard, reserve);
       const shown = orEmpty(body, rendered) ?? body;

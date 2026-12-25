@@ -36,7 +36,7 @@ export function werftMcpStores(
   github: Pick<GitHubConversationReadGate, "conversationRead"> &
     Parameters<typeof waitReaderOf>[1],
   logger: StructuredLogger,
-): Omit<WerftMcpPartDeps, "authorization"> {
+): Omit<WerftMcpPartDeps, "authorization" | "channels"> {
   return {
     ...wireWerftMcpStores(db),
     waitReader: waitReaderOf(db, github),

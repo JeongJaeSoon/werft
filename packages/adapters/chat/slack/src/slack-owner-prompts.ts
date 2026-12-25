@@ -1,0 +1,88 @@
+import { DEFAULT_USER_LOCALE } from "@werft-ai/contracts";
+import type {
+  SurfaceOutboxDue,
+  SurfaceOutboxEntry,
+  SurfaceOutboxWriter,
+  SurfaceOwnerPrompt,
+} from "@werft-ai/platform";
+import {
+  endedRow,
+  enqueueEachOrThrow,
+  type SlackEnqueueEach,
+} from "./slack-enqueue-each.ts";
+import { sessionUrl, slackOutboxGuard } from "./slack-outbox-render.ts";
+import { slackPromptMessage } from "./slack-prompts.ts";
+import { slackThreadPostCard } from "./slack-thread-post-card.ts";
+
+export const slackOwnerPromptDedupeKey = (
+  sessionId: string,
+  requestId: string,
+) => `owner_prompt:${sessionId}:${requestId}`;
+
+/**
+ * The cards of sessions attached to a thread for their requester alone: a
+ * `notice` only that requester sees in the thread, never posted to it when
+ * Slack will not show it to them. A post of the session's waits under its own
+ * card; any other request has the card a linked thread gets. Its tool input
+ * and the classifier's reason are theirs to see.
+ */
+export function enqueueSlackOwnerPrompts(deps: {
+  outbox: Pick<SurfaceOutboxDue, "unpromptedOwnerRequests"> &
+    Pick<SurfaceOutboxWriter, "enqueue">;
+  each?: SlackEnqueueEach;
+  consoleOrigin: string | null;
+  limit: number;
+}): Promise<number> {
+  const row = (due: SurfaceOwnerPrompt) => ({
+    kind: "notice" as const,
+    surfaceUserId: due.requesterSlackUserId,
+    dedupeKey: slackOwnerPromptDedupeKey(due.sessionId, due.prompt.requestId),
+  });
+  const put = async (due: SurfaceOwnerPrompt) => {
+    const locale = due.locale ?? DEFAULT_USER_LOCALE;
+    const link_url = sessionUrl(deps.consoleOrigin, due.sessionId);
+    const { guard } = slackOutboxGuard({
+      kind: "notice",
+      channelId: due.channelId,
+      conversationScope: due.conversationScope ?? null,
+    });
+    const prompt = { ...due.prompt, sessionId: due.sessionId };
+    const linkUrl = link_url === undefined ? {} : { linkUrl: link_url };
+    const message =
+      slackThreadPostCard(prompt, {
+        locale,
+        hold: due.hold,
+        ...linkUrl,
+        guard,
+      }) ??
+      slackPromptMessage(prompt, {
+        locale,
+        requesterSlackUserId: due.requesterSlackUserId,
+        ...linkUrl,
+        guard,
+      });
+    const entry: SurfaceOutboxEntry = {
+      workspaceId: due.workspaceId,
+      agentId: due.agentId,
+      appId: due.slackAppId,
+      installationId: due.installationId,
+      channelId: due.channelId,
+      threadTs: due.threadTs,
+      sessionId: due.sessionId,
+      sessionLinkId: null,
+      ...row(due),
+      body: { text: message.text, locale, blocks: message.blocks },
+      sources: due.sources,
+      sourcesTurn: due.sourcesTurn,
+    };
+    await deps.outbox.enqueue(entry);
+    return true;
+  };
+  return (deps.each ?? enqueueEachOrThrow)({
+    name: "owner_prompts",
+    limit: deps.limit,
+    read: (limit) => deps.outbox.unpromptedOwnerRequests(limit),
+    endsAs: (due) => endedRow(due, row(due)),
+    put,
+  });
+}

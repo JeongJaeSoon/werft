@@ -195,6 +195,10 @@ beforeEach(async () => {
         },
       },
       logger: { warn() {} },
+      channels: {
+        sharing: { sharingOf: async () => null },
+        guests: { guestsIn: async () => "unknown" },
+      },
     },
   );
   const store = createPostgresGitHubMcpStore(db);

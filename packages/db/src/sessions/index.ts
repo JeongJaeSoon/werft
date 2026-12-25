@@ -3,6 +3,7 @@ export { insertBuiltinAchievementTypes } from "./achievement-rules.ts";
 export type { ApprovalWaitNotice } from "./approval-reminders.ts";
 export { spendCallApproval } from "./approval-spends.ts";
 export { type AskerKindParticipation, askerNow } from "./asker-now.ts";
+export { requestAttemptRelaunch } from "./attempt-relaunch.ts";
 export {
   askedInsideAgent,
   attemptRequestersOf,
@@ -171,7 +172,10 @@ export {
   systemReceipt,
   unlinkedReceipt,
 } from "./receipt-writes.ts";
-export { lastWorkspaceMcpCalls } from "./recent-mcp-calls.ts";
+export {
+  lastWorkspaceMcpCalls,
+  ownAccountServersOf,
+} from "./recent-mcp-calls.ts";
 export {
   closeSessionRow,
   messageStartsOver,
@@ -242,6 +246,7 @@ export {
   turnOfOrigin,
   turnsForStatus,
 } from "./session-lookups.ts";
+export { nextMcpTurn, userSubjectOf } from "./session-mcp-audience.ts";
 export {
   adoptParent,
   holdSessionKey,

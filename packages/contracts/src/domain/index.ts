@@ -18,6 +18,7 @@ export * from "./slack-emoji.ts";
 export * from "./slack-filled-notices.ts";
 export * from "./slack-notice.ts";
 export * from "./slack-notices.ts";
+export * from "./slack-own-account.ts";
 export { ownAccountsUnusedText } from "./slack-own-account-notice.ts";
 export * from "./slack-restart-notice.ts";
 export * from "./slack-routine-notice.ts";

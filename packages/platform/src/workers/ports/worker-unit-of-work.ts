@@ -145,6 +145,9 @@ export type WorkerBinding = {
   // The built-in (non-`mcp__`) tools the session's pinned caller limit denies
   // (`sessions.caller_limit.tools_deny`). Absent or empty: nothing is removed.
   callerToolsDeny?: readonly string[];
+  // The session is a personal one attached to the Slack thread it was asked
+  // from (ThreadPersonalSession), from its start to its end.
+  threadAttached?: boolean;
   // The answer language the release pins (`runtime_config_snapshot.language`),
   // only ko, en or ja. Null, or absent, for `follow-user`, a release made
   // before the field, and a session without a release.

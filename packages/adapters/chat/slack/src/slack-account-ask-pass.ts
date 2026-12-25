@@ -1,0 +1,157 @@
+import { DEFAULT_USER_LOCALE, slackOwnAccountText } from "@werft-ai/contracts";
+import type {
+  AccountAskDue,
+  AccountAskPassStore,
+  AccountAskStanding,
+  ChannelGuestsReadable,
+  ChannelSharingReadable,
+  SurfaceOutboxEntry,
+  SurfaceOutboxWriter,
+} from "@werft-ai/platform";
+import {
+  type McpAskCardKind,
+  mcpAskOffered,
+  slackMcpAskCard,
+} from "./slack-account-ask.ts";
+import type { SlackInboxLogger } from "./slack-inbox.ts";
+import { escapeMrkdwn, mention } from "./slack-prompts.ts";
+
+/** How long a channel Slack says nothing of is asked about again. */
+const PLACE_UNKNOWN_FOR_MS = 10 * 60_000;
+
+/** The card the need is asked with, for a person who has not chosen here. */
+export const mcpAskCardKind = (
+  now: Pick<AccountAskStanding, "connected" | "guests" | "reviewAll">,
+): McpAskCardKind => {
+  if (!now.connected) return "connect";
+  if (now.guests === "present") return "guest";
+  if (now.reviewAll) return "admin";
+  return now.guests === "unknown" ? "unknown" : "open";
+};
+
+/**
+ * Asks the people whose turns in a channel's thread needed an account of
+ * their own, each alone, once the turn's answer is in the thread; and does
+ * what they chose where the press that chose it could not. One who chose
+ * here before is not asked again: an allowed server goes on in their own
+ * session, a declined one gets a line that says so.
+ */
+export function createSlackAccountAskPass(deps: {
+  store: Pick<
+    AccountAskPassStore,
+    "due" | "standing" | "opened" | "asBefore" | "drop" | "undone"
+  >;
+  guests: ChannelGuestsReadable;
+  sharing: ChannelSharingReadable;
+  outbox: Pick<SurfaceOutboxWriter, "enqueue">;
+  carryOut(askId: string): Promise<void>;
+  /** Where a person connects a server; empty for an install with no address. */
+  connectUrl: string;
+  logger: Pick<SlackInboxLogger, "warn">;
+}) {
+  const { store } = deps;
+
+  const toRequester = (
+    due: AccountAskDue,
+    key: "mcp_ask" | "mcp_ask_still",
+    said: { text: string; blocks?: unknown[] },
+  ): SurfaceOutboxEntry => ({
+    workspaceId: due.workspaceId,
+    agentId: due.agentId,
+    appId: due.slackAppId,
+    installationId: due.installationId,
+    // For one person: never posted to the thread when Slack will not show it.
+    kind: "notice",
+    surfaceUserId: due.requesterSlackUserId,
+    channelId: due.channelId,
+    threadTs: due.threadTs,
+    sessionId: due.sessionId,
+    sessionLinkId: due.sessionLinkId,
+    dedupeKey: `${key}:${due.id}`,
+    body: { ...said, locale: due.locale ?? DEFAULT_USER_LOCALE },
+    sources: due.sources,
+    sourcesTurn: due.turn,
+  });
+
+  async function ask(due: AccountAskDue): Promise<void> {
+    // What Slack says is kept where the standing is read from; an answer
+    // that does not come leaves what is kept.
+    await Promise.allSettled([
+      deps.guests.guestsIn(due.workspaceId, due.agentId, due.channelId),
+      deps.sharing.sharingOf(due.workspaceId, due.agentId, due.channelId),
+    ]);
+    const now = await store.standing(due);
+    if (!now.askable || now.place === "external") return store.drop(due.id);
+    if (now.place !== "internal") {
+      if (due.waitedMs > PLACE_UNKNOWN_FOR_MS) await store.drop(due.id);
+      return;
+    }
+    const locale = due.locale ?? DEFAULT_USER_LOCALE;
+    if (now.chosen === "decline") {
+      const text = slackOwnAccountText(locale, "still", {
+        name: mention(due.requesterSlackUserId),
+        server: escapeMrkdwn(due.serverName),
+      });
+      await deps.outbox.enqueue(toRequester(due, "mcp_ask_still", { text }));
+      return store.drop(due.id);
+    }
+    if (now.chosen !== null && now.connected) {
+      if (await store.asBefore(due.id, now.chosen)) {
+        await deps.carryOut(due.id);
+      }
+      return;
+    }
+    const kind = mcpAskCardKind(now);
+    const card = slackMcpAskCard({
+      locale,
+      askId: due.id,
+      requesterSlackUserId: due.requesterSlackUserId,
+      serverName: due.serverName,
+      kind,
+      ...(deps.connectUrl === "" ? {} : { connectUrl: deps.connectUrl }),
+    });
+    // The card first: one queued twice is one, and a question open with no
+    // card would never be answered.
+    await deps.outbox.enqueue(toRequester(due, "mcp_ask", card));
+    await store.opened(due.id, mcpAskOffered(kind));
+  }
+
+  const each = async <T>(
+    items: readonly T[],
+    idOf: (item: T) => string,
+    deadline: number,
+    work: (item: T) => Promise<void>,
+  ): Promise<number> => {
+    let done = 0;
+    for (const item of items) {
+      if (Date.now() >= deadline) break;
+      try {
+        await work(item);
+        done += 1;
+      } catch (error) {
+        deps.logger.warn("Own-account question left for the next pass", {
+          event: "slack.own_account.retry",
+          ask_id: idOf(item),
+          error: error instanceof Error ? error.name : "error",
+        });
+      }
+    }
+    return done;
+  };
+
+  return async function pass(by: {
+    limit: number;
+    deadline: number;
+  }): Promise<{ asked: number; carriedOut: number }> {
+    const due = await store.due(by.limit);
+    const asked = await each(due, ({ id }) => id, by.deadline, ask);
+    const undone = await store.undone(by.limit);
+    const carriedOut = await each(
+      undone,
+      (id) => id,
+      by.deadline,
+      deps.carryOut,
+    );
+    return { asked, carriedOut };
+  };
+}

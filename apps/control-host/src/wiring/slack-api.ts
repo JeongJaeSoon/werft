@@ -10,6 +10,7 @@ import {
   createPostgresChannelIntroductionStore,
   createPostgresChannelMemberStore,
   createPostgresLinkedAccountStore,
+  createPostgresMcpAccountAskStore,
   createPostgresMemberNoticeStore,
   createPostgresSessionPlaceChannels,
   createPostgresSessionStops,
@@ -23,6 +24,7 @@ import {
   createPostgresSlackSourceMarkStore,
   createPostgresTaskCloses,
   createPostgresTaskProposalStore,
+  createPostgresThreadPersonalSessionStore,
   createPostgresUnjoinedBindings,
   type Database,
 } from "@werft-ai/db";
@@ -108,6 +110,7 @@ import {
   slackPublicUrlsOf,
 } from "./chat-slack.ts";
 import { releaseStartableIn } from "./release-startable.ts";
+import { wireOwnAccountWork } from "./slack-account-asks.ts";
 import { slackDockerBlocker } from "./slack-docker-block.ts";
 import { slackListenChanger } from "./slack-listen-change.ts";
 import {
@@ -778,6 +781,12 @@ export function wireSlackInteractions(deps: SlackInteractionsStageDeps) {
       ),
       answer: deps.answerPress,
       slack: deps.botApi,
+    },
+    answerPress: deps.answerPress,
+    threadSessions: createPostgresThreadPersonalSessionStore(deps.db),
+    mcpAsks: {
+      store: createPostgresMcpAccountAskStore(deps.db),
+      carryOut: wireOwnAccountWork({ ...deps, links }),
     },
     slack: deps.botApi,
     botToken: async (workspaceId, slackAppId) =>

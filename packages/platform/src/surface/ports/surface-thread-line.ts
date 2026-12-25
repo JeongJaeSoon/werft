@@ -57,6 +57,11 @@ export type SurfacePostFoot = {
   rendered: `foot:${string}`;
   /** Whom the work waits for, under the thread's newest post alone. */
   waits: { for: "question" | "review"; personName: string | null } | null;
+  /**
+   * Whom the turn's work needs an account of, asked alone beside this post,
+   * and whether they declined all of it; said in place of `waits`.
+   */
+  asked: { slackUserId: string; servers: string[]; declined: boolean } | null;
   /** The post that asks the question waited on. */
   questionTs: string | null;
   /** The thread's progress message, once it is up. */

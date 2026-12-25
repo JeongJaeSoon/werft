@@ -1,5 +1,6 @@
 import {
   brandedUserIdSchema,
+  type McpAskChoice,
   parseAgentId,
   parseUserId,
   parseWorkspaceId,
@@ -8,86 +9,194 @@ import {
   MCP_ACCOUNT_ASK_OPEN_FOR_MS,
   type McpAccountAskStore,
 } from "@werft-ai/platform";
-import { and, eq, gt, sql } from "drizzle-orm";
+import { and, eq, gt, isNull, lte, sql } from "drizzle-orm";
 import { DB_NOW } from "../../db-clock.ts";
 import type { Database } from "../../queries.ts";
-import { mcpAccountAsks, turns } from "../../schema.ts";
+import { mcpAccountAsks, turns, workspaceMcpServers } from "../../schema.ts";
+import { notDeleted } from "../../soft-delete.ts";
+
+const asks = mcpAccountAsks;
+
+const OPEN_UNTIL = sql`${DB_NOW} + make_interval(secs => ${MCP_ACCOUNT_ASK_OPEN_FOR_MS / 1000})`;
+
+/** Whether the server takes a connection of a person's own. */
+export const takesOwnAccount = (
+  server: Pick<
+    typeof workspaceMcpServers.$inferSelect,
+    "acceptedAuthKinds" | "authKind" | "connectionLayers"
+  >,
+): boolean =>
+  (server.acceptedAuthKinds !== null || server.authKind !== "none") &&
+  (server.connectionLayers?.includes("user") ?? true);
+
+/** Whose turn it was, and the channel thread they asked in. */
+export type AccountNeedOf = {
+  workspaceId: string;
+  agentId: string;
+  requesterUserId: string;
+  requesterSlackUserId: string;
+  teamId: string;
+  channelId: string;
+  threadTs: string;
+};
 
 /**
- * The questions a turn's requester alone is asked in Slack about which
- * account to try an MCP server with again. Time is the database's: a
- * question opens and runs out by its clock, whatever the caller's says.
+ * Keeps that a turn needs its requester's own account of the server, to ask
+ * them once it ended: once for a turn and server, and nothing for a server
+ * that takes no person's account.
+ */
+export async function insertAccountNeed(
+  tx: Database,
+  need: { sessionId: string; turn: number; serverId: string },
+  of: AccountNeedOf,
+): Promise<void> {
+  const [server] = await tx
+    .select()
+    .from(workspaceMcpServers)
+    .where(
+      and(
+        eq(workspaceMcpServers.workspaceId, of.workspaceId),
+        eq(workspaceMcpServers.id, need.serverId),
+        notDeleted(workspaceMcpServers),
+      ),
+    )
+    .limit(1);
+  if (server === undefined || !takesOwnAccount(server)) return;
+  await tx
+    .insert(asks)
+    .values({
+      id: crypto.randomUUID(),
+      workspaceId: of.workspaceId,
+      agentId: of.agentId,
+      serverId: need.serverId,
+      sessionId: need.sessionId,
+      turnSequence: need.turn,
+      requesterUserId: of.requesterUserId,
+      requesterSlackUserId: of.requesterSlackUserId,
+      slackTeamId: of.teamId,
+      slackChannelId: of.channelId,
+      slackThreadTs: of.threadTs,
+      offered: [],
+      state: "needed",
+      openedAt: DB_NOW,
+      expiresAt: OPEN_UNTIL,
+    })
+    .onConflictDoNothing();
+}
+
+/**
+ * A need becomes a question with the buttons its card shows, open for a day
+ * from now. False when it is no need any more.
+ */
+export async function openAccountAsk(
+  db: Database,
+  id: string,
+  offered: readonly McpAskChoice[],
+): Promise<boolean> {
+  const rows = await db
+    .update(asks)
+    .set({
+      state: "open",
+      offered: [...offered],
+      openedAt: DB_NOW,
+      expiresAt: OPEN_UNTIL,
+    })
+    .where(and(eq(asks.id, id), eq(asks.state, "needed")))
+    .returning({ id: asks.id });
+  return rows.length === 1;
+}
+
+/**
+ * A need of a person who allowed the server in this thread before is as if
+ * chosen so again, with no card. False when it is no need any more.
+ */
+export async function chooseAsBefore(
+  db: Database,
+  id: string,
+  choice: Exclude<McpAskChoice, "decline">,
+): Promise<boolean> {
+  const rows = await db
+    .update(asks)
+    .set({
+      state: "chosen",
+      offered: [choice],
+      chosen: choice,
+      remember: false,
+      chosenAt: DB_NOW,
+    })
+    .where(and(eq(asks.id, id), eq(asks.state, "needed")))
+    .returning({ id: asks.id });
+  return rows.length === 1;
+}
+
+/** A need nobody is asked about after all. */
+export async function dropAccountNeed(db: Database, id: string): Promise<void> {
+  await db
+    .update(asks)
+    .set({ state: "dropped" })
+    .where(and(eq(asks.id, id), eq(asks.state, "needed")));
+}
+
+/** Drops the needs that waited a day for their turn to end or Slack to say. */
+export async function dropOldAccountNeeds(db: Database): Promise<void> {
+  await db
+    .update(asks)
+    .set({ state: "dropped" })
+    .where(and(eq(asks.state, "needed"), lte(asks.expiresAt, DB_NOW)));
+}
+
+/** What was chosen is done. */
+export async function accountAskCarriedOut(
+  tx: Database,
+  id: string,
+): Promise<void> {
+  await tx
+    .update(asks)
+    .set({ carriedOutAt: DB_NOW })
+    .where(
+      and(eq(asks.id, id), eq(asks.state, "chosen"), isNull(asks.carriedOutAt)),
+    );
+}
+
+/**
+ * The questions a turn's requester alone is asked in Slack about their own
+ * account of an MCP server. Time is the database's: a question opens and
+ * runs out by its clock, whatever the caller's says.
  */
 export function createPostgresMcpAccountAskStore(
   db: Database,
 ): McpAccountAskStore {
   return {
-    async open(input) {
-      const id = crypto.randomUUID();
-      // No foreign key holds the turn: the row is written only while the
-      // session has that turn, which stays put while this transaction runs.
-      await db.transaction(async (tx) => {
-        const [turn] = await tx
-          .select({ id: turns.id })
-          .from(turns)
-          .where(
-            and(
-              eq(turns.sessionId, input.sessionId),
-              eq(turns.sequence, input.turn),
-            ),
-          )
-          .limit(1)
-          .for("key share");
-        if (turn === undefined) {
-          throw new Error(
-            `Session ${input.sessionId} has no turn ${input.turn} to ask about`,
-          );
-        }
-        await tx.insert(mcpAccountAsks).values({
-          id,
-          workspaceId: input.workspaceId,
-          agentId: input.agentId,
-          serverId: input.serverId,
-          sessionId: input.sessionId,
-          turnSequence: input.turn,
-          requesterUserId: input.requesterUserId,
-          requesterSlackUserId: input.requesterSlackUserId,
-          slackTeamId: input.slack.teamId,
-          slackChannelId: input.slack.channelId,
-          slackThreadTs: input.slack.threadTs,
-          offered: [...input.offered],
-          openedAt: DB_NOW,
-          expiresAt: sql`${DB_NOW} + make_interval(secs => ${MCP_ACCOUNT_ASK_OPEN_FOR_MS / 1000})`,
-        });
-      });
-      return id;
-    },
-
     async forPress(id) {
       const [row] = await db
         .select({
-          workspaceId: mcpAccountAsks.workspaceId,
-          agentId: mcpAccountAsks.agentId,
-          requesterUserId: mcpAccountAsks.requesterUserId,
-          requesterSlackUserId: mcpAccountAsks.requesterSlackUserId,
-          teamId: mcpAccountAsks.slackTeamId,
-          channelId: mcpAccountAsks.slackChannelId,
-          threadTs: mcpAccountAsks.slackThreadTs,
-          offered: mcpAccountAsks.offered,
-          state: mcpAccountAsks.state,
-          expired: sql<boolean>`${mcpAccountAsks.expiresAt} <= ${DB_NOW}`,
+          workspaceId: asks.workspaceId,
+          agentId: asks.agentId,
+          serverName: workspaceMcpServers.name,
+          requesterUserId: asks.requesterUserId,
+          requesterSlackUserId: asks.requesterSlackUserId,
+          teamId: asks.slackTeamId,
+          channelId: asks.slackChannelId,
+          threadTs: asks.slackThreadTs,
+          offered: asks.offered,
+          state: asks.state,
+          expired: sql<boolean>`${asks.expiresAt} <= ${DB_NOW}`,
           turnRequesterKind: turns.requesterKind,
           turnRequesterId: turns.requesterId,
         })
-        .from(mcpAccountAsks)
+        .from(asks)
+        .innerJoin(
+          workspaceMcpServers,
+          eq(workspaceMcpServers.id, asks.serverId),
+        )
         .innerJoin(
           turns,
           and(
-            eq(turns.sessionId, mcpAccountAsks.sessionId),
-            eq(turns.sequence, mcpAccountAsks.turnSequence),
+            eq(turns.sessionId, asks.sessionId),
+            eq(turns.sequence, asks.turnSequence),
           ),
         )
-        .where(eq(mcpAccountAsks.id, id))
+        .where(eq(asks.id, id))
         .limit(1);
       if (row === undefined) return null;
       const turnRequester =
@@ -97,6 +206,7 @@ export function createPostgresMcpAccountAskStore(
       return {
         workspaceId: parseWorkspaceId(row.workspaceId),
         agentId: parseAgentId(row.agentId),
+        serverName: row.serverName,
         requesterUserId: parseUserId(row.requesterUserId),
         requesterSlackUserId: row.requesterSlackUserId,
         slack: {
@@ -107,23 +217,32 @@ export function createPostgresMcpAccountAskStore(
         offered: row.offered,
         turnRequesterUserId: turnRequester?.success ? turnRequester.data : null,
         standing:
-          row.state === "chosen" ? "chosen" : row.expired ? "expired" : "open",
+          row.state === "chosen"
+            ? "chosen"
+            : row.state === "open" && !row.expired
+              ? "open"
+              : "expired",
       };
     },
 
-    async choose({ id, choice, remember }) {
+    async choose({ id, choice }) {
       const taken = await db
-        .update(mcpAccountAsks)
-        .set({ state: "chosen", chosen: choice, remember, chosenAt: DB_NOW })
+        .update(asks)
+        .set({
+          state: "chosen",
+          chosen: choice,
+          remember: false,
+          chosenAt: DB_NOW,
+        })
         .where(
           and(
-            eq(mcpAccountAsks.id, id),
-            eq(mcpAccountAsks.state, "open"),
-            gt(mcpAccountAsks.expiresAt, DB_NOW),
-            sql`${choice} = ANY(${mcpAccountAsks.offered})`,
+            eq(asks.id, id),
+            eq(asks.state, "open"),
+            gt(asks.expiresAt, DB_NOW),
+            sql`${choice} = ANY(${asks.offered})`,
           ),
         )
-        .returning({ id: mcpAccountAsks.id });
+        .returning({ id: asks.id });
       return taken.length === 1;
     },
   };

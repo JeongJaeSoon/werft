@@ -1,17 +1,23 @@
 import {
+  type AccountNeedStore,
   type AuthorizationPolicy,
+  type ChannelGuestsReadable,
+  type ChannelSharingReadable,
   docsPart,
   guidePart,
   type LookAroundProposalStore,
   type LookAroundTargetReader,
   lookAroundPart,
+  ownAccountPart,
   type ProgressNoteStore,
   progressPart,
   type RepositoryCommandStore,
   repositoryCommandsPart,
   statusPart,
   type ThreadPeopleReader,
+  type ThreadPostStore,
   threadPeoplePart,
+  threadPostPart,
   WAITS,
   type WaitArmStore,
   type WaitGitHubReader,
@@ -36,6 +42,13 @@ export type WerftMcpPartDeps = {
   waitArms: WaitArmStore;
   waitReader: Pick<WaitGitHubReader, "readToArm" | "judgeReads">;
   waits?: typeof WAITS;
+  accountNeeds: AccountNeedStore;
+  threadPosts: ThreadPostStore;
+  /** What Slack says of a channel before a post goes there. */
+  channels: {
+    sharing: ChannelSharingReadable;
+    guests: ChannelGuestsReadable;
+  };
   logger: { warn(message: string, fields?: Record<string, unknown>): void };
 };
 
@@ -79,5 +92,11 @@ export function werftMcpParts(
     ...((deps.waits ?? WAITS) === "off"
       ? []
       : [waitPart({ store: deps.waitArms, reader: deps.waitReader })]),
+
+    // What a turn in a channel needs of its requester's own accounts.
+    ownAccountPart({ needs: deps.accountNeeds }),
+
+    // Posts of a personal session to the thread it is attached to.
+    threadPostPart({ posts: deps.threadPosts, ...deps.channels }),
   ];
 }
