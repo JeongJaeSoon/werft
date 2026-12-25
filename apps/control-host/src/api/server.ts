@@ -876,7 +876,6 @@ const { store: slackSettingsStore } = carryOverSlackSettings({
   warn: (message, fields) => logger.warn(message, fields ?? {}),
   retryMs: CATALOG_READ_RETRY_MS,
 });
-const slackEventsBase = slackEventsBaseOf(slackSettingsStore, consoleOrigin);
 const installationConfigAdmin = createInstallationConfigAdmin({
   authorization,
   source: installationConfig,
@@ -946,7 +945,7 @@ const {
   bindings: surfaceBindingStore,
   installStates: slackStores.installs,
   consoleOrigin,
-  eventsPublicUrl: slackEventsBase,
+  eventsPublicUrl: slackEventsBaseOf(slackSettingsStore, consoleOrigin),
   appKind: (ws, appId) => slackAppKind(db, ws, appId),
   activeReleaseWarning: slackActiveReleaseWarning,
 });
@@ -1422,7 +1421,6 @@ const { store: githubWebhookSettingsStore } = carryOverGitHubWebhookSettings({
   info: (message, fields) => logger.info(message, fields ?? {}),
   retryMs: CATALOG_READ_RETRY_MS,
 });
-const githubWebhookUrl = githubWebhookUrlFrom(githubWebhookSettingsStore);
 const githubWebhookDeliveries = createPostgresGitHubWebhookDeliveryStore(db);
 const githubWebhookSettingsAdmin = createGitHubWebhookSettingsAdmin({
   authorization,
@@ -1437,7 +1435,7 @@ const githubApps = createGitHubAppService({
   store: githubAppStore,
   directory: githubAppDirectory,
   apiBase: githubAppApiBaseFrom(process.env),
-  webhookUrl: githubWebhookUrl,
+  webhookUrl: githubWebhookUrlFrom(githubWebhookSettingsStore),
   repositories: () =>
     Object.entries(catalog.repositories)
       .filter(

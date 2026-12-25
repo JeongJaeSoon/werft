@@ -5,6 +5,7 @@ import {
   type GitHubCallError,
   type GitHubTimelineEntry,
 } from "@werft-ai/platform";
+import { statusOf } from "./once-failure.ts";
 
 type Account = { login?: string; type?: string } | null;
 /** What of a timeline entry is read; each kind of entry has some of it. */
@@ -53,16 +54,46 @@ function lastPageOf(link: string | undefined, page: number): number {
   return last === undefined ? page : Number(last);
 }
 
-/** What changed in a repository's issues and pull requests, as one grant reads it. */
+/** How a repository's issues and pull requests stand, as one grant reads it. */
 export function itemReadsOf(deps: {
   /** One request each, never retried or held back. */
   once: Octokit;
   failed: (what: string, error: unknown) => GitHubCallError;
   target: { owner: string; repo: string };
   headers: { authorization: string };
-}): Pick<GitHubApi, "lastChangedItem" | "listItemTimeline"> {
+}): Pick<GitHubApi, "itemState" | "lastChangedItem" | "listItemTimeline"> {
   const { once, failed, target, headers } = deps;
   return {
+    async itemState(number) {
+      try {
+        const { status, data } = await once.request(
+          "GET /repos/{owner}/{repo}/issues/{issue_number}",
+          {
+            ...target,
+            issue_number: number,
+            headers,
+            request: { redirect: "manual" },
+          },
+        );
+        if ((status as number) === 301) {
+          // A renamed repository's issues answer so too.
+          const repository = await once.request("GET /repos/{owner}/{repo}", {
+            ...target,
+            headers,
+            request: { redirect: "manual" },
+          });
+          if (repository.status === 200) return "transferred";
+          if ((repository.status as number) === 301) return "renamed";
+        } else if (data.state === "open" || data.state === "closed") {
+          return data.state;
+        }
+        throw new Error("no state in the issue");
+      } catch (error) {
+        // 410: deleted, or its repository keeps no issues.
+        if ([404, 410].includes(statusOf(error) ?? 0)) return "not_found";
+        throw failed("issue read", error);
+      }
+    },
     async lastChangedItem(list) {
       try {
         const { data } = await once.request(
