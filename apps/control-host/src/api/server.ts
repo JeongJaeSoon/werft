@@ -5,7 +5,6 @@ import {
   checkStorageCounter,
   closeLostCheckpointNotices,
   createDatabaseAgentAuthority,
-  createPostgresAchievementJudgments,
   createPostgresAchievementRuleStore,
   createPostgresAgentCallerLimitsStore,
   createPostgresAgentGitHubStore,
@@ -31,10 +30,8 @@ import {
   createPostgresGitHubSettingsStore,
   createPostgresGitHubWebhookDeliveryStore,
   createPostgresGitHubWebhookSettingsStore,
-  createPostgresHandoffReader,
   createPostgresInstallationSettingsStore,
   createPostgresInviteStore,
-  createPostgresJudgmentEgress,
   createPostgresJudgmentReviewStore,
   createPostgresLinkedAccountStore,
   createPostgresLoginMethodStore,
@@ -108,7 +105,6 @@ import {
   type AuthorizationPolicy,
   CATALOG_REFRESH_MS,
   conversationCallGates,
-  createAchievementJudge,
   createAchievementRuleService,
   createAgentCallerLimitsService,
   createAgentGitHubService,
@@ -119,7 +115,6 @@ import {
   createApiKeyService,
   createCatalogRegistry,
   createConversationRuntimeTurns,
-  createDecisionsClient,
   createExtensionBundleService,
   createGitHubAppService,
   createGitHubMcpServer,
@@ -171,6 +166,7 @@ import { isObjectStoreUnreachable } from "@werft-ai/storage";
 import { requiredDatabaseUrl } from "../database-url.ts";
 import { apiInstallationProfile } from "../installation-profile.ts";
 import { onStopSignals } from "../role-start.ts";
+import { wireAchievementJudge } from "../wiring/achievement-judge.ts";
 import { wireAttachmentConfiguration } from "../wiring/attachment-configuration.ts";
 import { wireAuthorization } from "../wiring/authorization.ts";
 import { wireChannelReads } from "../wiring/channel-reading.ts";
@@ -192,7 +188,7 @@ import {
   wireGitHubRegistry,
   wireGitHubSkillReader,
 } from "../wiring/github-api.ts";
-import { wireConversationHandoffs, wireHandoffs } from "../wiring/handoffs.ts";
+import { wireHandoffs } from "../wiring/handoffs.ts";
 import { createInstallationConfigSource } from "../wiring/installation-config.ts";
 import { wireM1JudgmentRunner } from "../wiring/m1-judgments.ts";
 import { wireOutbound } from "../wiring/outbound.ts";
@@ -1590,31 +1586,15 @@ const handoffs = wireHandoffs(db, {
   logger,
 });
 const handoffPass = handoffs.pass.start();
-// A replica judges sessions with new evidence; only it writes achievements.
-const achievementJudgments = createPostgresAchievementJudgments(db);
-const judgmentEgress = createPostgresJudgmentEgress(db);
-// The judge calls Luna through the egress proxy's credential listener, the
-// one generated titles use, on an `openai_decisions` connection of the
-// installation settings.
 const judgeEgressUrl = sessionTitleEgressUrlFromEnv(process.env);
-const achievementJudge = createAchievementJudge({
-  store: achievementJudgments,
+// A replica judges sessions with new evidence; only it writes achievements.
+const achievements = wireAchievementJudge(db, {
   outputs: checkpoints.outputs,
   logger,
-  models: judgeConnections,
-  ...(judgeEgressUrl === null
-    ? {}
-    : {
-        luna: {
-          connections: judgeConnections,
-          tokens: judgmentEgress,
-          decisions: createDecisionsClient({
-            egressUrl: judgeEgressUrl,
-            http: oneHostOutbound(judgeEgressUrl, { private: true }),
-          }),
-        },
-      }),
-}).start();
+  connections: judgeConnections,
+  egressUrl: judgeEgressUrl,
+});
+const achievementJudge = achievements.judge.start();
 // What starts a task proposal, for a reply M1 read so and for a press.
 const proposalStarts = {
   secrets: slackSecretStore,
@@ -1667,16 +1647,10 @@ const githubMcpGrantKey =
 // The built-in `werft` MCP server every session has: what it serves is its
 // parts', and a claim trusts exactly the tools they name.
 const werftVersion = werftVersionOf(process.env);
-const werftMcpServerParts = [
-  ...werftMcpParts(
-    { version: werftVersion },
-    {
-      ...werftMcpStores(db, installationConfig, github, logger),
-      authorization,
-    },
-  ),
-  handoffs.tools,
-];
+const werftMcpServerParts = werftMcpParts(
+  { version: werftVersion },
+  { ...werftMcpStores(db, installationConfig, github, logger), authorization },
+).concat(handoffs.tools);
 const werftMcp = createWerftMcpServer({
   parts: werftMcpServerParts,
   version: werftVersion,
@@ -1792,13 +1766,7 @@ const conversationReads = wireConversationReads({
   catalog,
   channels: channelReads,
   consoleOrigin,
-});
-const handoffTools = wireConversationHandoffs({
-  turns: conversationReadToolStore,
   agents,
-  channelReads,
-  sharing: slackChannelKinds,
-  slack: slackReads,
 });
 const agentMemory = createMemoryService(
   createPostgresMemoryStore(db, deletionRecords),
@@ -1922,7 +1890,7 @@ const workers = createWorkerGateway({
     upstreams: githubPackagesConfig.upstreams,
   },
   judgments: {
-    store: judgmentEgress,
+    store: achievements.egress,
     upstream: judgeConnections.upstream,
     network: judgeConnections.network,
   },
@@ -2204,7 +2172,7 @@ const app = createApiApp({
     });
     registerSessionHandoffRoutes(router, {
       authorization,
-      handoffs: createPostgresHandoffReader(db),
+      handoffs: handoffs.reader,
     });
     registerSessionShareRoutes(router, shares, sessions);
     registerTimelineRoutes(
@@ -2233,7 +2201,7 @@ const app = createApiApp({
       router,
       createSessionAchievementService({
         authorization,
-        store: achievementJudgments,
+        store: achievements.judgments,
         judgeConnections,
       }),
     );
@@ -2369,11 +2337,7 @@ logger.info("API listening", { port: server.port });
 
 const runtimeRoutes = await startupWait(
   "database",
-  () =>
-    runtimeEnrollment.routes(conversationTurns, {
-      ...conversationReads,
-      handoffTools,
-    }),
+  () => runtimeEnrollment.routes(conversationTurns, conversationReads),
   isStorageUnavailable,
 );
 // /internal, which the public listener above does not serve at all.

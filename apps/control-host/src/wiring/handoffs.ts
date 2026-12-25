@@ -1,6 +1,7 @@
 import {
   createPostgresConversationHandingStore,
   type createPostgresConversationReadToolStore,
+  createPostgresHandoffReader,
   createPostgresHandoffStore,
   type Database,
   endHandedSession,
@@ -93,7 +94,7 @@ export function wireConversationHandoffs({
 
 /**
  * Work agents hand each other: the tools of the built-in `werft` server they
- * do it with, and the pass that carries it on.
+ * do it with, the pass that carries it on, and what the console reads of it.
  */
 export function wireHandoffs(
   db: Database,
@@ -106,6 +107,7 @@ export function wireHandoffs(
   const store = handoffStore(db, logger);
   return {
     tools: handoffPart({ store, agents, place }),
+    reader: createPostgresHandoffReader(db),
     pass: createHandoffPass({
       store,
       sessions,

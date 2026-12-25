@@ -8,6 +8,74 @@ import { SlackInboundDropped, slackInboundLastTry } from "./slack-inbox.ts";
 import type { SlackSessionHandlerDeps } from "./slack-session-handler-deps.ts";
 import { closedNotice, stoppedNotice } from "./slack-stopped-work.ts";
 
+type Here = Omit<
+  Parameters<SlackSessionHandlerDeps["notices"]["record"]>[0],
+  "slackUserId" | "reason" | "notice" | "onceKey"
+>;
+
+/** What a post that may be a stop word alone has stopped, or stops, besides. */
+export function stopWordOf(
+  deps: Pick<
+    SlackSessionHandlerDeps,
+    "stops" | "notices" | "sessionLinks" | "threadConversations"
+  >,
+  post: {
+    /** A person's, and nothing but the word. */
+    alone: boolean;
+    here: Here & { threadTs: string };
+    surfaceRef: string;
+    ts: string;
+    slackUserId: string;
+    stopKey: string;
+  },
+) {
+  const { here, surfaceRef, slackUserId } = post;
+  let before: Promise<boolean> | undefined;
+  return {
+    /**
+     * Its stop was made in work this thread has closed since: the post read
+     * again, by its other event or by a retry of the pass that lost its lease
+     * after the stop. It is done, whatever the thread holds now: taken on, it
+     * would be held for judgment, a mention of the thread, or a stop of the
+     * work opened there since. A new stop word is another post, under another
+     * key.
+     */
+    madeBefore(): Promise<boolean> {
+      before ??= post.alone
+        ? deps.sessionLinks
+            .closedSessions(here.installationId, surfaceRef)
+            .then((sessionIds) =>
+              deps.stops.stoppedBefore(sessionIds, {
+                idempotencyKey: post.stopKey,
+              }),
+            )
+        : Promise.resolve(false);
+      return before;
+    },
+    /** Stops what the thread's conversation had others do for its writer. */
+    async stopHandedOn(): Promise<boolean> {
+      if (!post.alone) return false;
+      return deps.threadConversations.stopHandedOn(
+        {
+          agentId: here.agentId,
+          teamId: here.teamId,
+          channelId: here.channelId,
+          threadTs: here.threadTs,
+        },
+        slackUserId,
+        await deps.notices.threadEntry({
+          ...here,
+          sessionId: null,
+          sessionLinkId: null,
+          notice: stoppedNotice({ outcome: "stopped", cancelled: 0 }),
+          onceKey: `${here.installationId}:${surfaceRef}:stop:${post.ts}`,
+          readerSlackUserId: slackUserId,
+        }),
+      );
+    },
+  };
+}
+
 /**
  * Stops the thread's work for the person who wrote the stop word and says so
  * in the thread, or to them alone that they may not. False when the message
@@ -21,10 +89,7 @@ export async function stopThreadWork(
   word: {
     caller: Caller;
     session: { id: string; linkId: string };
-    here: Omit<
-      Parameters<SlackSessionHandlerDeps["notices"]["record"]>[0],
-      "slackUserId" | "reason" | "notice" | "onceKey"
-    >;
+    here: Here;
     surfaceRef: string;
     ts: string;
     slackUserId: string;
