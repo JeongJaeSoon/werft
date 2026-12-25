@@ -146,17 +146,23 @@ async function posted(
 }
 
 /** The agent's own app, which its cards and progress message go out through. */
-const ownApp = () =>
-  db.insert(schema.slackApps).values({
+async function ownApp() {
+  const [install] = await db
+    .select({ appId: schema.slackInstallations.appId })
+    .from(schema.slackInstallations)
+    .where(eq(schema.slackInstallations.id, world.installationId));
+  if (install === undefined) throw new Error("no installation");
+  await db.insert(schema.slackApps).values({
     id: randomUUID(),
     workspaceId: world.workspaceId,
     kind: "agent",
     agentId,
     state: "created",
-    appId: "A0ASKING",
+    appId: install.appId,
     clientId: "1.1",
     redirectUrl: "https://console.example/cb",
   });
+}
 
 const inWords = (request: string): PostSessionAnswerRequest => ({
   request_id: request,
