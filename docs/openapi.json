@@ -22414,6 +22414,7 @@
                     "github_read_only",
                     "github_unavailable",
                     "access_lost",
+                    "try_clash",
                     "budget_spent"
                   ]
                 },
@@ -22525,6 +22526,7 @@
                       "github_read_only",
                       "github_unavailable",
                       "access_lost",
+                      "try_clash",
                       "budget_spent"
                     ]
                   }

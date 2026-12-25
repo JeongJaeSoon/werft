@@ -1,0 +1,2 @@
+ALTER TABLE "egress_denials" DROP CONSTRAINT "egress_denials_connection_reason_check";--> statement-breakpoint
+ALTER TABLE "egress_denials" ADD CONSTRAINT "egress_denials_connection_reason_check" CHECK ("egress_denials"."connection_reason" IS NULL OR ("egress_denials"."reason" IS NULL AND "egress_denials"."connection_reason" IN ('not_connected', 'foreign_key', 'keyless', 'look_around', 'two_connections', 'place', 'no_key', 'key_unusable', 'github_read_only', 'github_unavailable', 'access_lost', 'try_clash', 'budget_spent')));

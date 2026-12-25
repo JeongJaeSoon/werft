@@ -47,6 +47,7 @@ export const EGRESS_CONNECTION_DENIAL_REASONS = [
   /** Whoever asked for the work can no longer use the session. */
   "access_lost",
   /** The agent's monthly budget is 0 or spent. */
+  "try_clash",
   "budget_spent",
 ] as const;
 export type EgressConnectionDenialReason =
