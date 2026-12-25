@@ -9,7 +9,6 @@ export const hiddenConversationsKo = {
   "hiddenConversations.hideOf": "대화 숨기기: {name}",
   "hiddenConversations.ok": "숨기기",
   "hiddenConversations.restore": "되살리기",
-  "hiddenConversations.adminOnly": "숨긴 대화는 어드민만 볼 수 있습니다.",
   "hiddenConversations.desc":
     "볼 수 있던 대화와 내가 숨긴 대화입니다. 내가 볼 수 없는 대화는 ID와 숨긴 시각만 나오고, 프라이머리 오너만 되살릴 수 있습니다.",
   "hiddenConversations.descOwner":
@@ -267,7 +266,6 @@ export const hiddenConversationsEn: Record<
   "hiddenConversations.hideOf": "Hide conversation: {name}",
   "hiddenConversations.ok": "Hide",
   "hiddenConversations.restore": "Restore",
-  "hiddenConversations.adminOnly": "Only admins can see hidden conversations.",
   "hiddenConversations.desc":
     "Conversations you could see, and ones you hid. For those you cannot see, only the ID and the time are shown, and only the primary owner can restore them.",
   "hiddenConversations.descOwner":
@@ -534,7 +532,6 @@ export const hiddenConversationsJa: Record<
   "hiddenConversations.hideOf": "会話を非表示にする: {name}",
   "hiddenConversations.ok": "非表示にする",
   "hiddenConversations.restore": "元に戻す",
-  "hiddenConversations.adminOnly": "非表示の会話は管理者だけが閲覧できます。",
   "hiddenConversations.desc":
     "閲覧できた会話と、自分が非表示にした会話です。閲覧できない会話は ID と時刻だけが表示され、元に戻せるのはプライマリーオーナーだけです。",
   "hiddenConversations.descOwner":
@@ -584,7 +581,7 @@ export const hiddenConversationsJa: Record<
   "hiddenConversations.askWhat":
     "この会話と、ここから生まれたセッションがすべて非表示になり、実行中の作業があれば停止します。",
   "hiddenConversations.askStays":
-    "Slack に投稿されたメッセージとエージェントのメモリーはそのまま残ります。",
+    "Slack に投稿されたメッセージとエージェントのメモリはそのまま残ります。",
   "hiddenConversations.askTold":
     "依頼した人とプライマリーオーナーに通知します。自分が閲覧できない会話の場合、元に戻せるのはプライマリーオーナーだけです。",
   "hiddenConversations.askToldOwner": "依頼した人に通知します。",
@@ -648,11 +645,11 @@ export const hiddenConversationsJa: Record<
   "hiddenConversations.slackHint":
     "メンバーの書き込みとエージェントの返信はそのまま残ります。Slack で別に削除してください。",
   "hiddenConversations.slackOpen": "Slack で開く",
-  "hiddenConversations.memory": "この会話から書いたメモリー {count}件",
-  "hiddenConversations.memory.one": "この会話から書いたメモリー 1件",
+  "hiddenConversations.memory": "この会話から書いたメモリ {count}件",
+  "hiddenConversations.memory.one": "この会話から書いたメモリ 1件",
   "hiddenConversations.memoryHint":
-    "エージェントは引き続き読みます。顧客情報があれば、メモリーからその行を削除してください。",
-  "hiddenConversations.memoryOpen": "メモリーを見る",
+    "エージェントは引き続き読みます。顧客情報があれば、メモリからその行を削除してください。",
+  "hiddenConversations.memoryOpen": "メモリを見る",
   "hiddenConversations.left": "一緒に非表示にしない複製セッション {count}件",
   "hiddenConversations.left.one": "一緒に非表示にしない複製セッション 1件",
   "hiddenConversations.leftHint":
@@ -664,9 +661,9 @@ export const hiddenConversationsJa: Record<
   "hiddenConversations.routineHint":
     "ルーティンはそのまま残り、次回は新しいセッションを開きます。止めるにはルーティンをオフにしてください。",
   "hiddenConversations.staysUnseen":
-    "Slack に投稿されたメッセージとエージェントのメモリー",
+    "Slack に投稿されたメッセージとエージェントのメモリ",
   "hiddenConversations.staysUnseenHint":
-    "ある場合はそのまま残ります。Slack のメッセージは、依頼した人に自分で削除するよう頼んでください。メモリーは、通知を受けたプライマリーオーナーが確認します。",
+    "ある場合はそのまま残ります。Slack のメッセージは、依頼した人に自分で削除するよう頼んでください。メモリは、通知を受けたプライマリーオーナーが確認します。",
   "hiddenConversations.foot":
     "サーバーのデータは削除されず、非表示にしたことは監査ログに残ります。プライマリーオーナーと、この会話をしていた人に通知されます。",
   "hiddenConversations.footOwner":

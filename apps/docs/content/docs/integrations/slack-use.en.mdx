@@ -58,6 +58,7 @@ Mention the agent (or write directly in a DM) with a single `!` command to run i
 - **`!mute` / `!unmute`**: Stops the agent posting in the thread, or lets it post again. It keeps working and the results stay on the web; a muted thread still hears when the work fails or needs an answer. Mentioning it with a request also makes it answer again. Example: `@agent !mute`
 - **Unknown command**: A single unknown `!` word (such as `!stauts`) starts no work and shows only to you: ``Unknown command. Run `!help` to see available commands.``
 - **Continue with a bare mention**: In a task's thread whose turn was cut off, mention the agent with nothing else to continue from the last save point, as **Continue** does. Example: `@agent`
+- **Ask to hide**: Write only "hide this conversation" in the thread to get a confirmation, shown only to you, where you pick a reason. **Ask to hide** sends it to the admins. Only the person who started the thread can ask. With other words around it, or said another way, it is read as a normal message. [When a conversation is hidden or deleted](/integrations/slack-data#대화를-숨기거나-삭제하면) says what changes. Example: `@agent hide this conversation`
 
 ## Replies and task reports
 

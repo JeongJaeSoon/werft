@@ -89,7 +89,7 @@ The default `locked` protection mode requires versioning, Object Lock, and SSE-S
 
 ## Per-data retention [#데이터별-보존]
 
-Werft provides no API to delete sessions. Only installations enabling [Unused session cleanup](#안-쓰는-세션-정리) clear inactive session content while leaving skeleton rows.
+Werft provides no delete API for API keys. The content of a session or conversation is deleted in two ways. An installation with [Unused session cleanup](#안-쓰는-세션-정리) on clears inactive session content and leaves skeleton rows. The primary owner [deletes a hidden conversation](#대화-숨기기와-삭제) in the console, which the table below calls conversation deletion.
 
 | Data | Location | Retention | Deleted by | Configuration |
 | --- | --- | --- | --- | --- |
@@ -101,14 +101,15 @@ Werft provides no API to delete sessions. Only installations enabling [Unused se
 | Slack private channel member cache | PostgreSQL | `5`m | Reconciler, membership change, or app uninstall | None |
 | Slack install state | PostgreSQL | `600`s | On use or reissue | None |
 | Slack event inbox raw `payload` | PostgreSQL | Until processed (`7`d if failed) | Slack role immediately; reconciler (`7`d) | None |
-| Conversation input rows (`conversation_inputs`) | PostgreSQL | Indefinite | None | None |
+| Conversation input rows (`conversation_inputs`) | PostgreSQL | Indefinite | Conversation deletion | None |
 | Judgment buffer (`conversation_inputs` buffered rows) | PostgreSQL | Until judged/caught up (`3`m/`10`m, or when the disk fills) | Reconciler | `JUDGMENT_BUFFER_DISK_MB` ([Configuration](/run-server/self-hosting/reference/configuration)) |
-| Engagement records (`conversation_engagements`) | PostgreSQL | Indefinite | None | None |
+| Engagement records (`conversation_engagements`) | PostgreSQL | Indefinite | Conversation deletion | None |
 | Writers of Slack messages read (`slack_post_authors`, ids only) | PostgreSQL | While a record uses the message as a source (checked once a day) | Reconciler, source delete, app removal | None |
-| Conversation turns (`conversation_turns`) and permits (`conversation_turn_permits`) | PostgreSQL | Indefinite (permits follow turn lease) | None | None |
-| Channel summaries (`channel_summaries`, etc.) | PostgreSQL | Current indefinite; old versions `7`d | Reconciler, source delete/edit | None |
+| Conversation turns (`conversation_turns`) and permits (`conversation_turn_permits`) | PostgreSQL | Indefinite (permits follow turn lease) | Conversation deletion | None |
+| Channel summaries (`channel_summaries`, etc.) | PostgreSQL | Current indefinite; old versions `7`d | Reconciler, source delete/edit, conversation deletion | None |
 | Conversation turn queue (`conversation_turn_queue`) | PostgreSQL | Encrypted while queued (effect wait `<= 60`m, cleared `10`m post-end) | Sweep | None |
-| Slack outbox (`slack_outbox`) | PostgreSQL | Indefinite | Unused session cleanup purge | None |
+| Slack outbox (`slack_outbox`) | PostgreSQL | Indefinite | Unused session cleanup purge; conversation deletion, the text only | None |
+| Hidden conversations and requests to hide (`hidden_conversations`, `hidden_sessions`, `conversation_hide_requests`; no content) | PostgreSQL | Indefinite (the hidden rows go when it is restored) | Restoring it | None |
 | Web DM / turn-detail Slack body cache | API memory | `30`s (max `1,000` threads) | Expiry, LRU, or API restart | None |
 | Source delete/edit markers (`deleted_sources`, `edited_sources`) | PostgreSQL | `70`m (kept while referenced; an admin's `admin_deleted` mark is kept until Slack reports the delete) | Reconciler | None |
 | API keys, users, invites, links, encrypted secrets | PostgreSQL | Indefinite | Secrets deleted with connection/App | None |
@@ -138,9 +139,31 @@ Before it deletes a session's content, the purge job writes a [record of the del
 
 If settings cannot be read, reconciler skips cleanup and the purge job exits `1` without deleting anything. Upgrade all components before enabling.
 
+## Hiding and deleting a conversation [#대화-숨기기와-삭제]
+
+An admin hides a conversation that holds personal data or a secret in the console, under **Sessions > Hidden conversations**. The unit is one Slack thread or one DM topic, with the sessions opened from it and the sessions forked from those. [Roles and permissions](/roles-and-permissions) says who may do what.
+
+### Once hidden [#숨기면]
+
+- **The data stays on the server.** It only stops showing on screens, in search, in the API, in an agent's context and in channel summaries. Only the primary owner reads it, in [Audit view](/run-server/self-hosting/users-and-keys#audit-view) and with a reason.
+- Running work stops, and approvals and questions that waited are cancelled. Restoring it does not start the work again; it goes on once someone writes there.
+- A new message in the thread is answered once, asking for a new thread. A routine opens a new session at its next run.
+- Unused session cleanup does not touch a hidden conversation.
+- Messages in Slack and the agent's memory files stay. Delete the messages in Slack yourself, and check the memory on the [memory screen](/agents/memory).
+- An answer already written in another thread stays as that thread's. Usage and cost totals still count the hidden conversation.
+
+### Once deleted [#삭제하면]
+
+- Only the primary owner deletes a hidden conversation, in the console. They choose a reason and confirm who they are with their current password or a new sign-in, and the deletion is scheduled for `7` days later. Until then it can be cancelled, and the conversation stays hidden.
+- When the time comes, the reconciler deletes the conversation's turns and inputs, judgment and engagement records, its lines in the channel summary, its proposals and the text of what was posted. The [purge job](#안-쓰는-세션-정리) deletes the sessions' content and files. Once it has started it cannot be undone.
+- That the sessions existed, their cost and the audit records, which hold no content, stay. Messages in Slack and the agent's memory files are not deleted. The thread stays closed.
+- The [record of the deletion](/run-server/self-hosting/backup-and-restore#백업-뒤에-지운-내용) is written first; when it cannot be, the deletion waits for the next pass. So a restore from an older backup deletes it again. The record of hiding is kept in the same place, and a restore from a backup made before the hiding hides it again. A scheduled deletion is not recorded, so a restore leaves the conversation hidden.
+
+If your sign-in service does not say that you just signed in, no deletion is scheduled and the conversation stays hidden.
+
 ## Conversation records deleted earlier [#대화-기록의-관리자-삭제]
 
-There is no way now to delete the records of one channel conversation alone. For a conversation deleted with an earlier release's server command, the following still holds.
+For a conversation deleted with an earlier release's server command, the following still holds. That command is gone; a hidden conversation is now [deleted in the console](#대화-숨기기와-삭제).
 
 - A session sourced from the deleted records stops with an `admin_deleted` mark (`SOURCE_DELETED`). The mark is kept for as long as Slack still has the message, so the message is not used as a source or as context again. Once Slack reports the message deleted, the mark is cleaned up like any other delete mark. A mark holds no message text.
 - The reconciler deletes, once per conversation, what the command of `v0.6.16` and earlier left: the outbox rows (`slack_outbox`) of what the deleted turns posted or were to post to Slack, the routine turns that were already over at the delete, and the tasks the channel's introduction offered. A routine turn that was running at the delete stays, and so does anything queued or moved after it.

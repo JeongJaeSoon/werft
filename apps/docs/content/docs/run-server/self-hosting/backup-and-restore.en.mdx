@@ -65,6 +65,7 @@ Deleting any of the following leaves a record under `deletions/` in the checkpoi
 - Agent memory (an agent deletes a file, or a person [erases an earlier revision's text](/agents/memory#옛-판-내용-지우기))
 - Content of sessions that [unused session cleanup](/run-server/self-hosting/reference/storage#안-쓰는-세션-정리) purged. After a restore it is hidden at once, and the next purge job removes it
 - Messages deleted in Slack, if Werft held anything of them
+- [Conversations deleted in the console](/run-server/self-hosting/reference/storage#대화-숨기기와-삭제). Hiding one and restoring one leave a record too, and a restored database hides or restores it again. This record also holds the reason chosen
 - [Conversation records an admin deleted earlier](/run-server/self-hosting/reference/storage#대화-기록의-관리자-삭제). The channel summary goes whole, including lines added after the deletion. A conversation deleted again does not say who deleted it
 - [The removal of a Slack app](/integrations/slack-data) and the content cleaned up for it. The app is disconnected again, and content not yet cleaned up goes on the day it was due. If that day has passed, it goes 7 business days after the restore. A backup taken while the app was removed already holds the cleanup day, so if that day has passed, the content goes at the first cleanup after the restore
 

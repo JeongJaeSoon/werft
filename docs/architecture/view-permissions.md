@@ -32,6 +32,8 @@ flowchart TD
 
 감사 보기(`session.audit_read`)는 이 순서 밖의 문이다. 프라이머리 오너가 사유, 분류와 근거를 적고 열며, 연 일은 감사 기록에 남는다.
 
+어드민이 숨긴 대화는 문보다 먼저 거른다. 시작한 사람에게도 어드민에게도 없는 것과 같고, 감사 보기만 연다. 숨김은 스레드 자리(Slack이 아니면 주제나 세션 하나)에 걸리므로 그 스레드에 있는 모든 에이전트의 대화와 거기서 연 세션이 함께 빠진다. 대화를 읽는 새 조회는 `packages/db/src/conversations/hidden-conversations.ts`의 조건을, 세션을 읽는 새 조회는 `sessionCleanedUp`을 건다. 사람이 볼 수 없는 대화를 가리켜 숨기거나 부탁할 때의 답에는 그 대화가 누구의 것인지, 무엇이 함께 숨는지를 담지 않는다.
+
 | 하는 일 | 코드 |
 | --- | --- |
 | 대화 하나를 보는지 | `policy.ts`의 `conversationReason` (`conversation.view`) |
