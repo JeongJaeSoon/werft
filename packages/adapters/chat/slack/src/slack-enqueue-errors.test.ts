@@ -293,14 +293,16 @@ describe("a post that throws as it is queued", () => {
   test("is sent before what another flow queued in its thread after it threw", async () => {
     const due = { unansweredTurns: answersOf([turn("a")]) };
     queueDirectly("before", "a");
+    // Another pass's claim, not lapsed yet.
+    leasedUntil.set("before", 10 * SECOND);
     throwing.add("reply:a:1");
     now += SECOND;
-    expect((await pass(due)).posted).toEqual(["before"]);
+    expect((await pass(due)).posted).toEqual([]);
     now += 9 * SECOND;
     queueDirectly("after", "a");
     queueDirectly("elsewhere", "b");
     now += SECOND;
-    expect((await pass(due)).posted).toEqual(["elsewhere"]);
+    expect((await pass(due)).posted).toEqual(["before", "elsewhere"]);
     throwing.clear();
     // Its claim has lapsed, so one claim takes both, the later post first.
     now += 40 * SECOND;
