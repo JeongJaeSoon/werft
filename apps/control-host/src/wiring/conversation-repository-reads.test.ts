@@ -523,6 +523,7 @@ describe("wireConversationReads", () => {
           return "external";
         },
       },
+      waking: "on",
     } as unknown as Parameters<typeof wireConversationReads>[0]);
     expect(
       await followUpTool.call({

@@ -22,6 +22,7 @@ import type {
 /**
  * Whether the pass wakes turns. `record`: it reads and judges each due
  * follow-up as it would and writes nothing, the judgment in its log alone.
+ * Until it is `on`, no turn is given the follow-up tool and a set is refused.
  */
 export const FOLLOW_UP_WAKING: "record" | "on" = "record";
 

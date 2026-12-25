@@ -26,6 +26,7 @@ import {
   type ConversationRuntimeTurns,
   type ConversationTurnQueue,
   connectionOf,
+  FOLLOW_UP_WAKING,
   type FollowUpTool,
   hashToken,
   type MentionTurnRequest,
@@ -165,9 +166,12 @@ export function createMentionConversationTurns(deps: {
   runtimeKinds: readonly string[];
   /** Where a try again reads its input; unset, nothing is tried again. */
   retries?: MentionTurnRetryRequests;
+  /** `FOLLOW_UP_WAKING`; a test sets its own. */
+  waking?: typeof FOLLOW_UP_WAKING;
   now?: () => Date;
 }) {
   const now = deps.now ?? (() => new Date());
+  const waking = deps.waking ?? FOLLOW_UP_WAKING;
   // A try of the mention's input: the first, with an input id of its own,
   // or the next after `retryOf`, with its input id and the next attempt.
   async function begin(
@@ -267,9 +271,10 @@ export function createMentionConversationTurns(deps: {
               CONVERSATION_TURN_DECISION_VALUES,
             ),
           ],
-          // A person's call in a channel's thread may set its follow-up; a
-          // runtime that did not say it takes the tool is handed none.
-          ...(issued.place === "channel"
+          // A person's call in a channel's thread may set its follow-up, once
+          // one set is woken; a runtime that did not say it takes the tool is
+          // handed none.
+          ...(waking === "on" && issued.place === "channel"
             ? { follow_up_tools: [FOLLOW_UP_TOOL] }
             : {}),
           channel_read_tools: [...CHANNEL_READ_TOOL_VALUES],

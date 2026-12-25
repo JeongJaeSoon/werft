@@ -9,6 +9,7 @@ import type {
   SlackUserKind,
 } from "@werft-ai/contracts";
 import type { FollowUpToolArgs } from "@werft-ai/contracts/follow-ups";
+import { FOLLOW_UP_WAKING } from "./follow-up-pass.ts";
 import {
   createFollowUpTool,
   type FollowUpChain,
@@ -77,6 +78,8 @@ function rig(
     chain?: FollowUpChain;
     noChains?: boolean;
     token?: ConversationRuntimeToken;
+    /** `built`: as the constant of this build has it. */
+    waking?: typeof FOLLOW_UP_WAKING | "built";
   } = {},
 ) {
   const seen = {
@@ -146,6 +149,7 @@ function rig(
               options.chain ?? { thread: [], lastPersonAt: NOW },
           },
         }),
+    ...(options.waking === "built" ? {} : { waking: options.waking ?? "on" }),
     now: () => new Date(NOW),
   });
   const call = (args: FollowUpToolArgs) =>
@@ -247,6 +251,26 @@ describe("a person's call in a channel's thread", () => {
       outcome: "none_set",
     });
     expect(none.seen.armed).toEqual([]);
+  });
+});
+
+describe("while follow-ups are not woken", () => {
+  test("a set is refused and writes nothing; one set before is still cancelled", async () => {
+    const { call, seen } = rig(person(), { waking: "record", open: true });
+    expect(await call(SET)).toEqual({
+      outcome: "refused",
+      reason: "tool_not_allowed",
+    });
+    expect(seen.armed).toEqual([]);
+    expect(await call({ action: "cancel" })).toEqual({ outcome: "cancelled" });
+    expect(seen.cancelled).toHaveLength(1);
+  });
+
+  test("the tool built with no word of its own goes by the constant, so turning it on lets a set through", async () => {
+    const { call } = rig(person(), { waking: "built" });
+    expect((await call(SET)).outcome).toBe(
+      FOLLOW_UP_WAKING === "on" ? "set" : "refused",
+    );
   });
 });
 

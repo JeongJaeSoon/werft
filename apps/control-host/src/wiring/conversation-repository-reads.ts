@@ -14,6 +14,7 @@ import {
   createConversationRepositoryReads,
   createFollowUpTool,
   createTopicSessionChecks,
+  type FOLLOW_UP_WAKING,
   turnChannelSharingNow,
 } from "@werft-ai/platform";
 import { agentRepositoriesOn } from "./github-agent-context.ts";
@@ -65,6 +66,8 @@ export function wireConversationReads(
       logger: NonNullable<
         Parameters<typeof createTopicSessionChecks>[0]["logger"]
       >;
+      /** `FOLLOW_UP_WAKING`; a test sets its own. */
+      waking?: typeof FOLLOW_UP_WAKING;
     },
 ) {
   const { store } = deps;
@@ -81,6 +84,7 @@ export function wireConversationReads(
       followUps: createPostgresToldFollowUps(deps.db),
       sharingOf,
       budgets: createPostgresAgentBudgetStore(deps.db),
+      ...(deps.waking === undefined ? {} : { waking: deps.waking }),
     }),
     topicSessionChecks: createTopicSessionChecks({
       contexts,
