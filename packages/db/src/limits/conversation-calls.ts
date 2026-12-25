@@ -972,11 +972,12 @@ export async function expireTurnCalls(
 }
 
 /**
- * The caller has expired the permits in this transaction. Close in-flight
- * calls before the next try can see them and hold their reservations as
- * unknown. A late report can still settle each call at its actual cost.
+ * The turns' permits grant nothing more: the caller expired them in this
+ * transaction, or the turns have ended. Close in-flight calls before the
+ * next try can see them and hold their reservations as unknown. A late
+ * report can still settle each call at its actual cost.
  */
-export async function closeLeaseEndedTurnCalls(
+export async function closeTurnCalls(
   tx: Database,
   turnIds: readonly ConversationTurnId[],
 ): Promise<void> {

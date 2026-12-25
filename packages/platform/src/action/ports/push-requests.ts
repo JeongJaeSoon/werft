@@ -151,6 +151,18 @@ export const PUSH_REFUSAL_ERRORS: Record<
     message:
       "A file in the push (files lists them) holds the installation's internal package registry address, which means nothing outside it. Make the lockfile again with `bun install --frozen-lockfile`, or put the public registry's address back, commit, and call request_push again",
   },
+  // The agent reads this text, also in the output of its own `git push`: it
+  // says what to do, in steps a session may run without naming the file.
+  secret_found: {
+    code: "FORBIDDEN",
+    message:
+      "Nothing was pushed: a commit in the push holds what looks like a secret, or a file whose name says it is one (files says where, never the value). Take it out of every commit in the push, not only out of the latest files; nobody else has these commits yet: 1) `git reset <the last commit the repository already has on this branch, or the commit this branch started from>` undoes the commits not pushed yet and keeps your files; 2) take the value out of the file, and leave a secret file out of git, its name in .gitignore; 3) `git add` the other files by name, make the commits again with their messages, and push again. No comment and no ignore file in the push lets it by. When it is not a secret, a person adds `<path>:<rule>:<line>` to .gitleaksignore on the default branch on GitHub. When you cannot take it out, tell the requester which file and why",
+  },
+  secret_check_unfinished: {
+    code: "BACKEND_UNAVAILABLE",
+    message:
+      "Nothing was pushed: the commits in the push could not be checked for secrets to the end. Push again; when it happens again, push fewer commits or smaller files at a time, or tell the requester",
+  },
   // The agent reads this text: it says what to do, and that the retry comes a
   // turn later because a checkpoint is taken when a turn ends.
   uncommitted_changes: {
@@ -281,7 +293,7 @@ export type PushOutcome =
       reasonCode?: PushReasonCode;
       /** `attribution_mismatch` only. */
       mismatches?: AttributionMismatchDetail[];
-      /** `internal_registry_address` only: paths, never their lines. */
+      /** `internal_registry_address` and `secret_found`: places, never what is there. */
       files?: string[];
       /** `push_failed` only: a workflow run was being started on the branch. */
       runStarting?: true;
@@ -385,6 +397,12 @@ export interface PushRequestStore {
    * counted, so a pusher still alive from before cannot finish it.
    */
   claimNextApproved(leaseMs: number): Promise<PushJob | null>;
+  /**
+   * Whether a claimed request may still go, asked right ahead of the send:
+   * the push policy as the claim judged it, the agent's budget, and whether
+   * who asked for the push could still ask for it.
+   */
+  stillAllowed(job: Pick<PushJob, "id">): Promise<boolean>;
   /**
    * pushing → pushed | failed, with a `push` receipt. False when the row is
    * no longer this attempt's: not pushing, or claimed again after its lease
