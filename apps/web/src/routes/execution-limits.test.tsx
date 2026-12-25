@@ -235,6 +235,18 @@ describe("the page", () => {
     }
   });
 
+  test("the installation's lowest isolation level is read out with nothing to change it", async () => {
+    open({ ...DEFAULTS, lowest_isolation_level: "standard" });
+    const nav = await screen.findByRole("navigation", {
+      name: "이 쪽의 구역",
+    });
+    within(nav).getByRole("link", { name: "실행 격리 수준" });
+    const section = document.getElementById("isolation") as HTMLElement;
+    within(section).getByText("표준");
+    expect(within(section).queryAllByRole("button")).toEqual([]);
+    expect(within(section).queryAllByRole("combobox")).toEqual([]);
+  });
+
   test("times and sizes read in the unit a person says them in", async () => {
     open(config({ queue_owner_share_percent: { value: 25 } }));
     for (const [name, text] of [

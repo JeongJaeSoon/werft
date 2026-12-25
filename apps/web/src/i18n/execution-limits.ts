@@ -15,6 +15,9 @@ export const executionLimitsKo = {
   "limits.section.share": "먼저 내주는 기준",
   "limits.section.share.description":
     "자리가 모두 찼을 때 누가 먼저 양보할지 정합니다. 누구의 일도 거절하지 않습니다.",
+  "limits.isolation.title": "이 설치의 최소 수준",
+  "limits.isolation.hint":
+    "설치 설정에서만 바꿉니다. 작업 세션은 이 수준 아래로 시작하지 않고, 대화에 답하는 서버에는 적용되지 않습니다.",
   "limits.section.keep": "작업 공간과 저장본",
   "limits.section.keep.description":
     "작업 공간을 비워도 저장본에서 되살립니다.",
@@ -108,6 +111,9 @@ export const executionLimitsEn: Record<keyof typeof executionLimitsKo, string> =
     "limits.section.share": "Who gives way first",
     "limits.section.share.description":
       "Decides who gives way when every seat is taken. No one's work is refused.",
+    "limits.isolation.title": "Lowest level on this installation",
+    "limits.isolation.hint":
+      "Only the installation's deployment setting changes it. Work sessions never start below it; the servers that answer conversations are not affected.",
     "limits.section.keep": "Workspaces and saved copies",
     "limits.section.keep.description":
       "A cleared workspace is restored from its saved copy.",
@@ -202,6 +208,9 @@ export const executionLimitsJa: Record<keyof typeof executionLimitsKo, string> =
     "limits.section.share": "先に譲る基準",
     "limits.section.share.description":
       "枠がすべて埋まったときに誰が先に譲るかを決めます。誰の作業も断りません。",
+    "limits.isolation.title": "このインストールの最低レベル",
+    "limits.isolation.hint":
+      "インストールの設定でのみ変更できます。作業セッションはこのレベル未満では起動しません。会話に応答するサーバーには適用されません。",
     "limits.section.keep": "作業領域と保存データ",
     "limits.section.keep.description":
       "作業領域を消しても、保存データから復元します。",

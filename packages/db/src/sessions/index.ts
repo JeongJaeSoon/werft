@@ -72,6 +72,7 @@ export type {
   SessionHoldParticipation,
   SessionInputParticipation,
 } from "./input-participation.ts";
+export { lockInstallationConfig } from "./installation-config-lock.ts";
 export {
   lockSettingsGeneration,
   repositoryNetworkOf,
@@ -198,6 +199,7 @@ export {
   recordSchedulerPass,
   type SchedulerPassTotals,
 } from "./scheduler-pass-totals.ts";
+export { sealedLast4 } from "./sealed-last4.ts";
 export {
   sessionCallTarget,
   sessionCallTargetOf,

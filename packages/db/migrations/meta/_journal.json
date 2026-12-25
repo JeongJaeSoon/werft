@@ -3862,8 +3862,15 @@
     {
       "idx": 726,
       "version": "7",
-      "when": 1798183230404,
-      "tag": "0726_warm_launches",
+      "when": 1798181588340,
+      "tag": "0726_workspace_mcp_unchecked",
+      "breakpoints": true
+    },
+    {
+      "idx": 727,
+      "version": "7",
+      "when": 1798187749433,
+      "tag": "0727_warm_launches",
       "breakpoints": true
     }
   ]

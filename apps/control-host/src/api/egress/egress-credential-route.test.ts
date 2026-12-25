@@ -1,6 +1,11 @@
 import { describe, expect, test } from "bun:test";
+import { randomUUID } from "node:crypto";
+import * as schema from "@werft-ai/db";
+import { migratedPGlite } from "@werft-ai/testkit/pglite";
+import { drizzle } from "drizzle-orm/pglite";
 import {
   egressCredentialRoute,
+  egressCredentialRoutesOf,
   egressModelEndpoint,
   egressRoutedHosts,
 } from "./egress-credential-route.ts";
@@ -73,3 +78,23 @@ describe("the credential routes", () => {
     expect(await model("other", "mcp.example.com", 443)).toBe(true);
   });
 });
+
+test("a server imported and not yet connected carries no credential to its host", async () => {
+  const client = await migratedPGlite();
+  const db = drizzle(client, { schema }) as unknown as Parameters<
+    typeof egressCredentialRoutesOf
+  >[0];
+  const workspaceId = randomUUID();
+  await client.query(
+    "INSERT INTO workspaces (id, slug, name) VALUES ($1, 'ws', 'ws')",
+    [workspaceId],
+  );
+  await client.query(
+    "INSERT INTO workspace_mcp_servers (id, workspace_id, name, url, auth_kind, network) VALUES ($1, $2, 'imported', 'https://imported.example.com/mcp', 'bearer', 'unchecked'), ($3, $2, 'checked', 'https://checked.example.com/mcp', 'bearer', 'public')",
+    [randomUUID(), workspaceId, randomUUID()],
+  );
+  const routed = await egressCredentialRoutesOf(db, null).routed(workspaceId);
+  expect(routed("checked.example.com", 443)).toBe(true);
+  expect(routed("imported.example.com", 443)).toBe(false);
+  await client.close();
+}, 120_000);

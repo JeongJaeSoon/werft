@@ -1,27 +1,43 @@
 import { z } from "zod";
 import { connectionKindSchema } from "../shared/provider-kind.ts";
+import { settingsPlanSchema } from "./settings-transfer.ts";
+
+const entries = z.record(z.string().min(1), z.record(z.string(), z.unknown()));
 
 /**
- * The installation's settings without a secret value. Each entry is checked on import against the catalog's own rules; this schema
- * holds only the document's outline.
+ * The installation's settings without a secret value. Each entry is checked
+ * on import against its own rules; this schema holds only the outline.
+ * Version 1 held connections and repositories; an export writes version 2.
  */
-export const settingsDocumentSchema = z
-  .object({
-    version: z.literal(1),
-    connections: z.record(z.string().min(1), z.record(z.string(), z.unknown())),
-    repositories: z.record(
-      z.string().min(1),
-      z.record(z.string(), z.unknown()),
-    ),
-    /**
-     * The retired installation catalog MCP: an older export's empty field is
-     * taken, a server in it refuses the import, and an export leaves it out.
-     */
-    mcp_servers: z
-      .record(z.string().min(1), z.record(z.string(), z.unknown()))
-      .optional(),
-  })
-  .strict();
+export const settingsDocumentSchema = z.discriminatedUnion("version", [
+  z
+    .object({
+      version: z.literal(1),
+      connections: entries,
+      repositories: entries,
+      /**
+       * The retired installation catalog MCP: an older export's empty field is
+       * taken, a server in it refuses the import.
+       */
+      mcp_servers: entries.optional(),
+    })
+    .strict(),
+  z
+    .object({
+      version: z.literal(2),
+      connections: entries.optional(),
+      repositories: entries.optional(),
+      /** The workspace's MCP servers, by name. */
+      mcp_servers: entries.optional(),
+      /** The workspace's API connections, by name. */
+      api_connections: entries.optional(),
+      /** The whole workspace's allowed and blocked addresses. */
+      egress: z.array(z.record(z.string(), z.unknown())).optional(),
+      /** Settings of one value that differ from their default, by id. */
+      settings: z.record(z.string().min(1), z.unknown()).optional(),
+    })
+    .strict(),
+]);
 
 export const exportSettingsResponseSchema = z
   .object({
@@ -34,10 +50,22 @@ export type ExportSettingsResponse = z.infer<
 >;
 
 export const importSettingsQuerySchema = z
-  .object({ dry_run: z.enum(["true", "false"]).optional() })
+  .object({
+    dry_run: z.enum(["true", "false"]).optional(),
+    /**
+     * `true`: entries that cannot be added are left out and named in `plan`.
+     * Otherwise one of them refuses the whole import.
+     */
+    skip_conflicts: z.enum(["true", "false"]).optional(),
+    /** The `plan.digest` a person confirmed; an apply that skips needs it. */
+    digest: z
+      .string()
+      .regex(/^sha256:[0-9a-f]{64}$/)
+      .optional(),
+  })
   .strict();
 
-/** Entries as `<kind>:<id>` (`connection:`, `repository:`). */
+/** Entries as `<kind>:<id>`, such as `connection:` and `setting:`. */
 const entryList = z.array(z.string().min(1));
 
 export const importSettingsResponseSchema = z
@@ -47,6 +75,8 @@ export const importSettingsResponseSchema = z
     unchanged: entryList,
     /** Same content as a disabled or removed row, which stays so. */
     inactive: entryList,
+    /** Only for `skip_conflicts=true`. */
+    plan: settingsPlanSchema.optional(),
     /** Stored entries that run once the console sets their value. */
     needs_value: entryList,
     receipt_ids: z.array(z.string().uuid()),

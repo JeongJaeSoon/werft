@@ -3,6 +3,7 @@ import type {
   GitHubCeiling,
   GitHubFeatures,
   ReceiptActor,
+  RepositoryCeiling,
 } from "@werft-ai/contracts";
 import type { SecretAudit } from "../../secrets/ports/secret-store.ts";
 
@@ -91,5 +92,9 @@ export interface GitHubSettingsStore {
     actor: ReceiptActor;
     /** The request the change came in on, which its decision names too. */
     requestId: string;
+    /** Left out, the repository ceiling stays as it is. */
+    repositoryCeiling?: RepositoryCeiling | null;
+    /** The receipt's id, for a caller that names it. */
+    receiptId?: string;
   }): Promise<PutGitHubCeilingResult>;
 }

@@ -1427,8 +1427,10 @@ printf '%s\\n' "$@" > "${dir}/kubectl-args"
 
   test("follows the chart's fullname for another release and namespace", async () => {
     expect(
-      run(["settings", "export"], { NAMESPACE: "ap", RELEASE: "prod" })
-        .exitCode,
+      run(["settings", "seed", "--document", "-"], {
+        NAMESPACE: "ap",
+        RELEASE: "prod",
+      }).exitCode,
     ).toBe(0);
     const args = await kubectlArgs();
     expect(args.slice(0, 5)).toEqual([
