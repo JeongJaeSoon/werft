@@ -203,9 +203,6 @@ describe("settings files", () => {
           }
         }
       }
-      // The engine is only tried with about this many rules, and a person's
-      // own come on top: list a name once for a command, not for each start.
-      expect(allow.length + ask.length + deny.length).toBeLessThan(10_000);
       // Nor, in auto, does a shell rule: the classifier has it.
       for (const sample of samples) {
         for (const line of [`cat ${sample}`, `git add ${sample} a.md`]) {

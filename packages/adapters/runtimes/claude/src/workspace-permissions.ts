@@ -143,8 +143,9 @@ const ENV_LINES_IN_AUTO = [
 ];
 /**
  * What auto asks in place of `envFile*`: one rule for a line and a name, not
- * one for each way a name may start, so that the rules stay few enough for
- * the engine (`settings.test.ts` holds their number).
+ * one for each way a name may start, so that the rules stay within the size
+ * the engine can hand its classifier (`judged-groups.integration.test.ts`
+ * holds it).
  */
 const ENV_NAME_ASKS_IN_AUTO = [
   ...envFiles.asked,

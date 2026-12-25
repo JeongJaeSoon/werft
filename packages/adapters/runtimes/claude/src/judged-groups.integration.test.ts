@@ -596,6 +596,54 @@ for (const mode of ["auto", "default"] as const) {
   }, 120_000);
 }
 
+/** Characters, well under the size the engine can hand its classifier. */
+const CLASSIFIER_RULES_LIMIT = 700_000;
+
+// Every file rule carries the workspace's path, so a long one is measured.
+test("auto: the rules stay within the size the engine can hand its classifier", async () => {
+  isolated = await createIsolatedWorkspace({ prefix: "judged-size-" });
+  const { home, workspace } = isolated;
+  const cwd = join(workspace, "a".repeat(100), "b".repeat(100));
+  await mkdir(cwd, { recursive: true });
+  const fake = startFakeAnthropicServer(() => textReply("done"));
+  server = fake;
+  const runtime = new ClaudeSdkRuntime({
+    endpoints: [fake.url],
+    models: [MODEL],
+  }).start(
+    {
+      claudeConfigDir: home,
+      correlationId: "judged-size",
+      cwd,
+      home,
+      maxTurns: 2,
+      mode: "new",
+      model: MODEL,
+      permissionMode: "auto",
+      profile: {
+        kind: "anthropic",
+        endpoint: fake.url,
+        auth: { kind: "api_key", value: "placeholder-local" },
+        principal: { ownerScope: "owner-a" },
+      },
+      settingSources: [],
+      tools: ["Read", "Write", "Edit", "Bash"],
+    },
+    { onPermission: async () => ({ behavior: "deny", message: "none" }) },
+  );
+  const consume = (async () => {
+    for await (const _frame of runtime) {
+    }
+  })();
+  runtime.send({ message: "go", uuid: crypto.randomUUID() });
+  runtime.finishInput();
+  await consume;
+  const sent = JSON.stringify(fake.requests[0]?.body.safeguards ?? null);
+  expect(sent).toContain("Bash(git add *.env)");
+  expect(sent).toContain(`${cwd}/`);
+  expect(sent.length).toBeLessThan(CLASSIFIER_RULES_LIMIT);
+}, 60_000);
+
 // The narrowed shell allow leaves the rules a person adds alone: a shell line
 // allowed for the session runs unjudged again, as it did before.
 test("auto: a shell line a person allowed for the session runs without the classifier", async () => {
