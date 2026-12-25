@@ -159,6 +159,12 @@ async function topic(conversationId: string, threadTs: string) {
   return id;
 }
 
+const onFirstDay = () =>
+  client.query(
+    "UPDATE agents SET conversation_shadow_since = now() WHERE id = $1",
+    [AGENT],
+  );
+
 /** A judgment that spoke for `target`, of the posts `refs`: a batch's by default. */
 async function spoke(
   at: Place,
@@ -323,6 +329,21 @@ describe("the unasked turn of a judgment that spoke", () => {
       });
     });
   }
+
+  test("on the agent's first day: a post it only overheard makes no turn, a reply in a thread it took part in does", async () => {
+    const at = await place();
+    await onFirstDay();
+    const overheard = await spoke(at);
+    expect((await issue(at, overheard).issued).outcome).toBe("rollout_off");
+    expect(await judgmentOf(overheard)).toEqual({
+      turn_id: null,
+      answer: null,
+    });
+    const reply = await spoke(at, "100.000001", ["100.000001"], "m1_engaged");
+    expect(
+      (await issue(at, reply, { sources: ["100.000001"] }).issued).outcome,
+    ).toBe("issued");
+  });
 
   test("a deleted post of its text makes none", async () => {
     const at = await place();
@@ -1537,8 +1558,9 @@ describe("a closed work's thread reply that spoke", () => {
 describe("a batch that spoke keeps its post's topic for the turn", () => {
   const POST = "100.000009";
   /** A post held in a thread of its own, judged in a batch that spoke for it. */
-  async function judged(rollout: "on" | "shadow") {
-    const at = await place({ rollout });
+  async function judged(agent: "on" | "shadow" | "first day") {
+    const at = await place({ rollout: agent === "shadow" ? "shadow" : "on" });
+    if (agent === "first day") await onFirstDay();
     // A batch is closed for an agent with a release only.
     await client.query(
       "UPDATE agents SET status = 'active', active_release_id = 'rel-unasked', activation_revision = 1 WHERE id = $1",
@@ -1618,13 +1640,16 @@ describe("a batch that spoke keeps its post's topic for the turn", () => {
     expect(await topicThere(topicId)).toBe(false);
   });
 
-  test("rollout shadow: no turn comes, and the topic goes with the post", async () => {
-    const { at, topicId, judgmentId } = await judged("shadow");
-    expect(await topicThere(topicId)).toBe(false);
-    // The rollout is told, not the topic gone: nothing is written on it.
-    const { issued } = issue(at, judgmentId, { topicId, sources: [POST] });
-    expect((await issued).outcome).toBe("rollout_off");
-  });
+  test.each(["shadow", "first day"] as const)(
+    "%s: no turn comes, and the topic goes with the post",
+    async (agent) => {
+      const { at, topicId, judgmentId } = await judged(agent);
+      expect(await topicThere(topicId)).toBe(false);
+      // The rollout is told, not the topic gone: nothing is written on it.
+      const { issued } = issue(at, judgmentId, { topicId, sources: [POST] });
+      expect((await issued).outcome).toBe("rollout_off");
+    },
+  );
 });
 
 describe("a channel's buffer drops no overheard post by count", () => {

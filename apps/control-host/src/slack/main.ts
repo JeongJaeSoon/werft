@@ -59,6 +59,7 @@ import {
   lookAroundRead,
   newSessionGitHubReaders,
   providerRefused,
+  raiseToAnswering,
   rolloutOf,
   sendNoticesAfterCommit,
   takeMentionCarried,
@@ -192,7 +193,7 @@ import {
   slackPublishNoticeStep,
   slackPublishNotices,
 } from "./publish-notices.ts";
-import { slackShadowDayStep } from "./shadow-days.ts";
+import { slackAnsweringStep, slackShadowDayStep } from "./shadow-days.ts";
 import { slackWelcomeSweep, slackWelcomeSweepStep } from "./welcome-sweep.ts";
 
 type Environment = Readonly<Record<string, string | undefined>>;
@@ -1221,6 +1222,10 @@ export async function main(
           claimMs: 2 * settings.passBudgetMs,
           openForMs: taskProposalOpenForMs(db, logger),
         })({ limit: settings.batchSize, deadline }),
+      logger,
+    );
+    await slackAnsweringStep(
+      () => raiseToAnswering(db, new Date(), settings.batchSize),
       logger,
     );
     await slackShadowDayStep(

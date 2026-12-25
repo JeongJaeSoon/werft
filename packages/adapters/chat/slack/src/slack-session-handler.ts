@@ -31,6 +31,7 @@ import type {
 import {
   type Caller,
   CarriedInboundChanged,
+  effectiveListen,
   InboundPostTaken,
   inboundHandling,
   isStopRequest,
@@ -299,7 +300,7 @@ export function createSlackSessionHandler(
         input: event.thread_ts === undefined ? "top_level" : "reply",
         rollout: place.rollout,
         mode: live.mode,
-        listen: live.listen,
+        listen: effectiveListen(live.listen, place.awaitsInvite !== true),
         lifecycleStop,
       });
       const judged =

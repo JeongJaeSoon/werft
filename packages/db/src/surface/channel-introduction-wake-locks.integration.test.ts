@@ -103,6 +103,7 @@ integration("two wakes of one introduction on PostgreSQL", () => {
       managingTeamId: await fixtureTeam(db, workspaceId),
       slug: `wake-${counter}`,
       name: "agent",
+      conversationShadowAwaitsInvite: true,
     });
     const appId = `A0WAKE${counter}`;
     await db.insert(slackApps).values({
@@ -222,7 +223,7 @@ integration("two wakes of one introduction on PostgreSQL", () => {
           AND target_ref->'resource'->>'id' = ${agentId}`),
     );
 
-  test("an agent still waiting for its first invite: both finish with no deadlock, one issues, and one receipt takes it off to shadow", async () => {
+  test("an agent still waiting for its first invite: both finish with no deadlock, one issues, and one receipt has it answer when called", async () => {
     const w = await world();
     const settled = await wokenTwice(w);
     expect(settled.map((s) => s.status)).toEqual(["fulfilled", "fulfilled"]);
@@ -230,9 +231,7 @@ integration("two wakes of one introduction on PostgreSQL", () => {
       .flatMap((s) => (s.status === "fulfilled" ? [s.value.outcome] : []))
       .sort();
     expect(outcomes).toEqual(["issued", "moved"]);
-    expect(await receipts(w.agentId)).toEqual([
-      { before: "off", after: "shadow" },
-    ]);
+    expect(await receipts(w.agentId)).toEqual([{ before: "off", after: "on" }]);
     const [agent] = await db
       .select({
         rollout: agents.conversationRollout,
@@ -240,7 +239,7 @@ integration("two wakes of one introduction on PostgreSQL", () => {
       })
       .from(agents)
       .where(eq(agents.id, w.agentId));
-    expect(agent).toEqual({ rollout: "shadow", awaitsInvite: false });
+    expect(agent).toEqual({ rollout: "on", awaitsInvite: false });
   }, 30_000);
 
   test("an agent already on: both finish with no deadlock, one issues, and no receipt is written", async () => {
