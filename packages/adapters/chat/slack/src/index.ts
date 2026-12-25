@@ -24,6 +24,7 @@ export * from "./slack-config-api.ts";
 export * from "./slack-config-token.ts";
 export * from "./slack-decision.ts";
 export type { DockerBlocker } from "./slack-docker-block.ts";
+export { createSlackEnqueueErrors } from "./slack-enqueue-each.ts";
 export * from "./slack-events-finalize.ts";
 export * from "./slack-events-service.ts";
 export * from "./slack-guard-source.ts";

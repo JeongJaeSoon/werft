@@ -7,7 +7,10 @@ import {
   test,
 } from "bun:test";
 import type { PGlite } from "@electric-sql/pglite";
-import { conversationTurnIdSchema } from "@werft-ai/contracts";
+import {
+  conversationInputIdSchema,
+  conversationTurnIdSchema,
+} from "@werft-ai/contracts";
 import {
   SURFACE_ROW_ERROR_CODE,
   type SurfaceOutboxEntry,
@@ -314,6 +317,83 @@ describe("a row that threw", () => {
     await threw("first");
     await enqueue("second", { threadTs: "" });
     expect(names(await claim())).toEqual(["second"]);
+  });
+});
+
+describe("a post given up on before it was queued", () => {
+  const givenUp = { body: { text: "" }, givenUp: true } as const;
+
+  test("is counted with those that threw, and goes nowhere", async () => {
+    await enqueue("answer", givenUp);
+    await enqueue("input", {
+      ...givenUp,
+      kind: "input_mirror",
+      inputId: conversationInputIdSchema.parse(crypto.randomUUID()),
+      channelId: "",
+      threadTs: "",
+    });
+    await enqueue("progress", {
+      ...givenUp,
+      kind: "progress",
+      progressKey: "progress:1",
+    });
+    await enqueue("at a direct message's top", {
+      ...givenUp,
+      channelId: "D0PERSON",
+      threadTs: "",
+    });
+    await enqueue("next");
+    expect(names(await claim())).toEqual(["next"]);
+    await client.exec("DELETE FROM slack_outbox WHERE dedupe_key = 'next'");
+    expect(await readSlackOutboxState(db)).toEqual({
+      rowErrors: 4,
+      oldestWaitSeconds: 0,
+    });
+  });
+
+  test("leaves its turn answered, and the next one due", async () => {
+    const [session, link] = [crypto.randomUUID(), crypto.randomUUID()];
+    await client.query(
+      `INSERT INTO slack_apps (id, workspace_id, kind, agent_id, state, app_id,
+         client_id, redirect_url)
+       VALUES ($1, $2, 'agent', $3, 'created', 'A0APP', 'A0APP.c',
+         'https://example.invalid/slack/callback')`,
+      [APP, WORKSPACE, AGENT],
+    );
+    await client.query(
+      `INSERT INTO sessions (id, owner_id, workspace_id, repository_mode,
+         agent_release_id)
+       VALUES ($1, $2::uuid, $2::uuid, 'none', 'rel-1')`,
+      [session, WORKSPACE],
+    );
+    await client.query(
+      `INSERT INTO session_links (id, workspace_id, owner_id, session_id,
+         installation_id, surface_binding_id, surface_ref, channel_id,
+         thread_id, opened_by_ts, agent_id, release_id, created_at)
+       VALUES ($1, $2::uuid, $2::uuid, $3, $4, gen_random_uuid(), 'C0ROOM:1',
+         'C0ROOM', $5, $5, $6, 'rel-1', now() - interval '1 hour')`,
+      [link, WORKSPACE, session, INSTALL, THREAD, AGENT],
+    );
+    await client.query(
+      `INSERT INTO turns (session_id, sequence, message, status)
+       VALUES ($1, 1, 'first', 'completed'), ($1, 2, 'second', 'completed')`,
+      [session],
+    );
+    const dueTurns = async () =>
+      (await outbox().unansweredTurns(10)).map(({ turnId }) => turnId);
+    expect(await dueTurns()).toEqual([1, 2]);
+    await enqueue(`reply:${link}:1`, {
+      ...givenUp,
+      sessionId: session,
+      sessionLinkId: link,
+    });
+    expect(await dueTurns()).toEqual([2]);
+    await outbox().advanceAnswered();
+    const { rows } = await client.query<{ answered_through: number }>(
+      "SELECT answered_through FROM session_links WHERE id = $1",
+      [link],
+    );
+    expect(rows).toEqual([{ answered_through: 1 }]);
   });
 });
 

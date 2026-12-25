@@ -8,7 +8,6 @@ import {
   SLACK_USER_CHANNEL_CODE,
   type SlackNoticeVersionEntry,
   slackOutboxChannelRefused,
-  slackOutboxDmThreadRefused,
   TURN_EMERGENCY_STOPPED_REASON,
   type UserLocale,
   withStoredNeutralFields,
@@ -204,7 +203,7 @@ import {
   rowsBehindInThread,
   triesSettled,
 } from "./slack-outbox-due.ts";
-import { entry, rowOf } from "./slack-outbox-entry.ts";
+import { entry, lacksDmThread, rowOf } from "./slack-outbox-entry.ts";
 import {
   introductionCardOf,
   pressedCardOf,
@@ -761,8 +760,7 @@ export function createPostgresSlackOutboxStore(
       if (slackOutboxChannelRefused(input)) {
         throw new SlackOutboxUserChannelError(input.kind);
       }
-      // A row held for a web input's post takes that post's thread later.
-      if (input.heldForInputId == null && slackOutboxDmThreadRefused(input)) {
+      if (lacksDmThread(input)) {
         throw new SlackOutboxDmThreadError(input.kind);
       }
       return db.transaction(async (tx) => {

@@ -1,5 +1,14 @@
 import type { SlackNoticeVersion } from "@werft-ai/contracts";
-import type { SurfaceOutboxDue, SurfaceOutboxWriter } from "@werft-ai/platform";
+import type {
+  SurfaceChannelNoticeTarget,
+  SurfaceOutboxDue,
+  SurfaceOutboxWriter,
+} from "@werft-ai/platform";
+import {
+  endedRow,
+  enqueueEachOrThrow,
+  type SlackEnqueueEach,
+} from "./slack-enqueue-each.ts";
 
 /**
  * The line a channel hears when the agent starts reading every message of
@@ -41,12 +50,12 @@ export function slackChannelNoticeDedupeKey(target: {
 export async function enqueueSlackChannelNotices(deps: {
   outbox: Pick<SurfaceOutboxDue, "unnoticedChannels"> &
     Pick<SurfaceOutboxWriter, "enqueue">;
+  each?: SlackEnqueueEach;
   limit: number;
 }): Promise<number> {
   const unnoticedChannels = deps.outbox.unnoticedChannels;
   if (unnoticedChannels === undefined) return 0;
-  const targets = await unnoticedChannels.call(deps.outbox, deps.limit);
-  for (const target of targets) {
+  const put = async (target: SurfaceChannelNoticeTarget) => {
     await deps.outbox.enqueue({
       workspaceId: target.workspaceId,
       agentId: target.agentId.toLowerCase(),
@@ -61,6 +70,17 @@ export async function enqueueSlackChannelNotices(deps: {
       body: { text: slackChannelNoticeText(), locale: "ko" },
       dedupeKey: slackChannelNoticeDedupeKey(target),
     });
-  }
-  return targets.length;
+    return true;
+  };
+  return (deps.each ?? enqueueEachOrThrow)({
+    name: "channel_notices",
+    limit: deps.limit,
+    read: (limit) => unnoticedChannels.call(deps.outbox, limit),
+    endsAs: (target) =>
+      endedRow(target, {
+        kind: "channel_notice",
+        dedupeKey: slackChannelNoticeDedupeKey(target),
+      }),
+    put,
+  });
 }

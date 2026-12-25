@@ -509,6 +509,8 @@ export type SurfaceOutboxEntry = {
    * `task_proposal` row's proposal was made in; set on those alone.
    */
   conversationTurnId?: ConversationTurnId | null;
+  /** Written `failed` with `row_error`: putting its words in threw too long. */
+  givenUp?: true;
 };
 
 export type SurfaceOutboxFence = { id: string; claimToken: string };

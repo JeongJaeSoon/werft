@@ -32,6 +32,7 @@ export {
   createSlackChannelSharingReader,
   createSlackConfigApi,
   createSlackConfigTokens,
+  createSlackEnqueueErrors,
   createSlackEventsFinalize,
   createSlackEventsService,
   createSlackGuestPauseHandler,
