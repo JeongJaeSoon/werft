@@ -131,6 +131,11 @@ export type UnlinkLoginMethodResult =
   /** The emergency admin keeps their password; name another one first. */
   | { outcome: "emergency_admin" };
 
+/** How the person in a session shows they are there. */
+export type ReauthMethod =
+  | { kind: "password" }
+  | { kind: "provider"; providerId: string };
+
 /** How people come to have, and stop having, ways to sign in. */
 export interface LoginMethodStore {
   /**
@@ -153,6 +158,14 @@ export interface LoginMethodStore {
     userId: string;
     maxAgeMs: number;
   }): Promise<boolean>;
+  /**
+   * A password whenever the account has one, else the provider the session
+   * was signed in with. Null when the session or that provider is gone.
+   */
+  reauthMethod(input: {
+    sessionId: string;
+    userId: string;
+  }): Promise<ReauthMethod | null>;
   link(input: LinkLoginMethodInput): Promise<LinkLoginMethodResult>;
   list(userId: string): Promise<LoginMethodsRecord>;
   unlink(input: UnlinkLoginMethodInput): Promise<UnlinkLoginMethodResult>;

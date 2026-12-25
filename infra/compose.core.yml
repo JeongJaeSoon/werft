@@ -778,6 +778,10 @@ services:
         condition: service_completed_successfully
       postgres:
         condition: service_healthy
+      # Its passes do nothing, and it is unhealthy, until the API has carried
+      # out the recorded deletions: started after it, it is so for no moment.
+      api:
+        condition: service_healthy
 
   # The weekly jobs: checkpoint GC, then the session event archive, whose
   # days and dry run are the console's, then the purge of sessions deleted as

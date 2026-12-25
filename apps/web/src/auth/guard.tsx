@@ -184,6 +184,14 @@ export function permissionReason(
       });
 }
 
+/** The signed-in person's own role in words: the primary owner's, not "admin". */
+export function useOwnRoleLabel(): string | undefined {
+  const { t } = useI18n();
+  const role = useRole();
+  if (useMe()?.user?.primary_owner) return t("permissions.owner");
+  return role === undefined ? undefined : roleLabel(t, role);
+}
+
 /** A role's name; one this build has no words for is shown as the server sent it. */
 export function roleLabel(t: Translate, role: string): string {
   const key = `role.${role}`;

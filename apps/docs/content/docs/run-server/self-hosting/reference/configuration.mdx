@@ -245,12 +245,14 @@ Helm chart([Kubernetes 설치](/run-server/self-hosting/kubernetes))가 values�
 | 구성요소 | readiness | liveness | startup |
 | --- | --- | --- | --- |
 | api | `GET /readyz` | `GET /healthz` | `GET /healthz` (`5`초 × `24`) |
-| scheduler | `bun run apps/control-host/src/main.ts scheduler --health` | 동일 | `10`초 × `22` |
-| reconciler | `bun run apps/control-host/src/main.ts reconciler --health` | 동일 | `10`초 × `10` |
-| slack | `bun run apps/control-host/src/main.ts slack --health` | 동일 | `10`초 × `10` |
+| scheduler | `bun run apps/control-host/src/main.ts scheduler --health` | `--health`, 실패하면 `--alive` | `10`초 × `22` |
+| reconciler | `bun run apps/control-host/src/main.ts reconciler --health` | `--health`, 실패하면 `--alive` | `10`초 × `10` |
+| slack | `bun run apps/control-host/src/main.ts slack --health` | `--health`, 실패하면 `--alive` | `10`초 × `10` |
 | egress-proxy | `bun run /app/src/healthcheck.ts` | 동일 | 없음 |
 
 `/healthz`는 HTTP 응답만 확인하고 `/readyz`는 DB·schema·설정을 확인하므로 DB 일시 장애 시 `api` Pod는 재시작 없이 트래픽에서만 빠진다.
+
+`--alive`는 `--health`와 같되, API가 [기록된 삭제를 다시 적용](/run-server/self-hosting/backup-and-restore#백업-뒤에-지운-내용)하기를 기다리는 동안에도 통과한다. startup도 liveness와 같은 명령을 쓴다. 그래서 기다리는 Pod는 `Ready`가 아닐 뿐 다시 시작하지 않는다.
 
 ## chart 리소스
 

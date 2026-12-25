@@ -3848,8 +3848,15 @@
     {
       "idx": 724,
       "version": "7",
-      "when": 1798172550982,
-      "tag": "0724_audit_export_proofs",
+      "when": 1798169850878,
+      "tag": "0724_deletion_replay",
+      "breakpoints": true
+    },
+    {
+      "idx": 725,
+      "version": "7",
+      "when": 1798173588304,
+      "tag": "0725_audit_export_proofs",
       "breakpoints": true
     }
   ]
