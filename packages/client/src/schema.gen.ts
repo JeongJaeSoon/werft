@@ -40772,10 +40772,10 @@ export interface operations {
                      *             "kind": "claude_agent_sdk",
                      *             "version": "0.2.1",
                      *             "connection_id": "anthropic-main",
-                     *             "model": "claude-sonnet-5",
+                     *             "model": "claude-sonnet-5-6",
                      *             "permission_mode": "auto"
                      *           },
-                     *           "model": "claude-sonnet-5",
+                     *           "model": "claude-sonnet-5-6",
                      *           "repository_id": "sample-app",
                      *           "repository": {
                      *             "id": "sample-app",
@@ -41322,10 +41322,10 @@ export interface operations {
                      *         "kind": "claude_agent_sdk",
                      *         "version": "0.2.1",
                      *         "connection_id": "anthropic-main",
-                     *         "model": "claude-sonnet-5",
+                     *         "model": "claude-sonnet-5-6",
                      *         "permission_mode": "auto"
                      *       },
-                     *       "model": "claude-sonnet-5",
+                     *       "model": "claude-sonnet-5-6",
                      *       "repository_id": "sample-app",
                      *       "repository": {
                      *         "id": "sample-app",
@@ -41485,10 +41485,10 @@ export interface operations {
                      *         "kind": "claude_agent_sdk",
                      *         "version": "0.2.1",
                      *         "connection_id": "anthropic-main",
-                     *         "model": "claude-sonnet-5",
+                     *         "model": "claude-sonnet-5-6",
                      *         "permission_mode": "auto"
                      *       },
-                     *       "model": "claude-sonnet-5",
+                     *       "model": "claude-sonnet-5-6",
                      *       "repository_id": "sample-app",
                      *       "repository": {
                      *         "id": "sample-app",
@@ -43792,7 +43792,7 @@ export interface operations {
                      *           "turn_id": "4",
                      *           "attempt_id": "att_01",
                      *           "committed_at": "2026-10-11T08:20:00Z",
-                     *           "model": "claude-sonnet-5-5",
+                     *           "model": "claude-sonnet-5-6",
                      *           "current": true,
                      *           "retired": false,
                      *           "collected": false,
@@ -81859,7 +81859,7 @@ export interface operations {
                      *           "kind": "anthropic",
                      *           "billing": "metered",
                      *           "models": [
-                     *             "claude-sonnet-5",
+                     *             "claude-sonnet-5-6",
                      *             "claude-haiku-5-5"
                      *           ],
                      *           "model_successors": {}
@@ -84526,7 +84526,7 @@ export interface operations {
                      *           "billing": "per_token",
                      *           "auth_kind": "api_key",
                      *           "models": [
-                     *             "claude-sonnet-5",
+                     *             "claude-sonnet-5-6",
                      *             "claude-haiku-5-5"
                      *           ],
                      *           "model_families": null,
@@ -84538,7 +84538,7 @@ export interface operations {
                      *           "disabled_at": null,
                      *           "model_billing": [
                      *             {
-                     *               "model": "claude-sonnet-5",
+                     *               "model": "claude-sonnet-5-6",
                      *               "billing": "per_token",
                      *               "basis": "table",
                      *               "changed_by": null,
@@ -84767,7 +84767,7 @@ export interface operations {
                      * @example {
                      *       "items": [
                      *         {
-                     *           "model": "claude-sonnet-5-5",
+                     *           "model": "claude-sonnet-5-6",
                      *           "input": 2,
                      *           "output": 10,
                      *           "cache_read": 0.1,
@@ -84775,9 +84775,7 @@ export interface operations {
                      *           "cache_write_long": 4,
                      *           "operator_connection": null,
                      *           "long_context": [],
-                     *           "speeds": {
-                     *             "fast": 6
-                     *           },
+                     *           "speeds": {},
                      *           "us_multiplier": 1.1,
                      *           "max_prompt_tokens": null
                      *         }
@@ -85098,7 +85096,7 @@ export interface operations {
                 /**
                  * @example {
                  *       "models": [
-                 *         "claude-sonnet-5",
+                 *         "claude-sonnet-5-6",
                  *         "claude-haiku-5-5"
                  *       ]
                  *     }
@@ -85249,7 +85247,7 @@ export interface operations {
             content: {
                 /**
                  * @example {
-                 *       "model": "claude-sonnet-5",
+                 *       "model": "claude-sonnet-5-6",
                  *       "billing": "none"
                  *     }
                  */
@@ -85270,7 +85268,7 @@ export interface operations {
                      *       "receipt_id": "019a0000-0000-7000-8000-0000000000f3",
                      *       "warning": "paid_model_zeroed",
                      *       "zeroed_models": [
-                     *         "claude-sonnet-5"
+                     *         "claude-sonnet-5-6"
                      *       ]
                      *     }
                      */
@@ -85412,8 +85410,8 @@ export interface operations {
                      * @example {
                      *       "models": [
                      *         {
-                     *           "id": "claude-sonnet-5",
-                     *           "display_name": "Claude Sonnet 5",
+                     *           "id": "claude-sonnet-5-6",
+                     *           "display_name": "Claude Sonnet 5.6",
                      *           "selected": true
                      *         },
                      *         {
@@ -85423,7 +85421,7 @@ export interface operations {
                      *         }
                      *       ],
                      *       "missing": [
-                     *         "claude-sonnet-5-6"
+                     *         "claude-sonnet-5-5"
                      *       ],
                      *       "skipped": 0,
                      *       "truncated": false
@@ -86971,8 +86969,8 @@ export interface operations {
                      * @example {
                      *       "rows": [
                      *         {
-                     *           "key": "claude-opus-5-5",
-                     *           "label": "claude-opus-5-5",
+                     *           "key": "claude-opus-5-6",
+                     *           "label": "claude-opus-5-6",
                      *           "session_count": 9,
                      *           "input_tokens": 182000,
                      *           "output_tokens": 64000,

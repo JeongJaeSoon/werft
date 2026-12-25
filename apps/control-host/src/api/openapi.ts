@@ -2367,14 +2367,14 @@ const SETTINGS_CONNECTION_EXAMPLE = {
   endpoint: "https://api.anthropic.com",
   billing: "per_token",
   auth_kind: "api_key",
-  models: ["claude-sonnet-5", "claude-haiku-5-5"],
+  models: ["claude-sonnet-5-6", "claude-haiku-5-5"],
   model_families: null,
   credential: { source: "stored", last4: "x9Qa" },
   created_at: "2026-11-04T03:00:00.000Z",
   disabled_at: null,
   model_billing: [
     {
-      model: "claude-sonnet-5",
+      model: "claude-sonnet-5-6",
       billing: "per_token",
       basis: "table",
       changed_by: null,
@@ -2442,10 +2442,10 @@ const EXAMPLE_SESSION_SUMMARY = {
     kind: "claude_agent_sdk",
     version: "0.2.1",
     connection_id: "anthropic-main",
-    model: "claude-sonnet-5",
+    model: "claude-sonnet-5-6",
     permission_mode: "auto",
   },
-  model: "claude-sonnet-5",
+  model: "claude-sonnet-5-6",
   repository_id: "sample-app",
   repository: {
     id: "sample-app",
@@ -6315,7 +6315,7 @@ export const API_ROUTE_DECLARATIONS = [
             turn_id: "4",
             attempt_id: "att_01",
             committed_at: "2026-10-11T08:20:00Z",
-            model: "claude-sonnet-5-5",
+            model: "claude-sonnet-5-6",
             current: true,
             retired: false,
             collected: false,
@@ -13744,7 +13744,7 @@ export const API_ROUTE_DECLARATIONS = [
             id: "anthropic-main",
             kind: "anthropic",
             billing: "metered",
-            models: ["claude-sonnet-5", "claude-haiku-5-5"],
+            models: ["claude-sonnet-5-6", "claude-haiku-5-5"],
             model_successors: {},
           },
         ],
@@ -14243,7 +14243,7 @@ export const API_ROUTE_DECLARATIONS = [
       example: {
         items: [
           {
-            model: "claude-sonnet-5-5",
+            model: "claude-sonnet-5-6",
             input: 2,
             output: 10,
             cache_read: 0.1,
@@ -14251,7 +14251,7 @@ export const API_ROUTE_DECLARATIONS = [
             cache_write_long: 4,
             operator_connection: null,
             long_context: [],
-            speeds: { fast: 6 },
+            speeds: {},
             us_multiplier: 1.1,
             max_prompt_tokens: null,
           },
@@ -14312,7 +14312,7 @@ export const API_ROUTE_DECLARATIONS = [
     auth: "session",
     body: "SetConnectionModelsRequest",
     requestExample: {
-      models: ["claude-sonnet-5", "claude-haiku-5-5"],
+      models: ["claude-sonnet-5-6", "claude-haiku-5-5"],
     },
     success: {
       status: 200,
@@ -14333,7 +14333,7 @@ export const API_ROUTE_DECLARATIONS = [
     description: `${SETTINGS_MANAGERS} Sets one of the connection's \`models\` to \`per_token\` or \`none\`, beside its definition as the models are: the list answers it in \`model_billing\` with \`basis: admin\`, who and when. A value the definition already says (its \`billing\`, else \`per_token\`) drops the model's own setting, and the price data decide again. \`none\` is 400 \`invalid_entry\` on a connection that is not on the internal network; \`per_token\` is 400 \`invalid_entry\` for a model the price tables and the LiteLLM snapshot do not price, whose calls could not be charged, unless \`rates\` come with it; a model the connection does not list is 400 \`invalid_entry\`. \`rates\` are the operator's own, in USD per million tokens as decimal strings from \`0\` to \`10000\` with at most 6 decimal places (another value is 400 naming the range): \`input\` and \`output\`, and the cache parts, each left out charged from \`input\`. They come only for a model the price tables do not price (else 400 \`invalid_entry\`), and the list answers them in the model's \`rates\`. With \`none\` nobody is billed: calls take what they would cost at these rates from the agent's monthly budget, and without rates they take nothing (\`priced: false\` in the list); a write without \`rates\` drops the model's rates. A call that asked for the model is priced by them from its next open, recorded \`priced_by: admin\` with \`price_version\` \`admin@<when they were set>\`, even when the answer names a model nothing prices; an answer naming a model the price tables price is charged the dearer of the two. Making a model the price data price cost nothing answers \`warning: paid_model_zeroed\` with \`zeroed_models\`. A call reads the setting from its next open; a session keeps what it shows as unbilled, and its pause after many tokens, from when it was accepted. A disabled connection is 409 \`disabled\`, a stored one of a kind this release no longer runs 409 \`kind_unsupported\`. Writes a \`set_connection_model_billing\` receipt with the model, \`billing\` and the \`previous\` charge, also when the setting is dropped.`,
     auth: "session",
     body: "SetConnectionModelBillingRequest",
-    requestExample: { model: "claude-sonnet-5", billing: "none" },
+    requestExample: { model: "claude-sonnet-5-6", billing: "none" },
     success: {
       status: 200,
       schema: "SettingsChangeResponse",
@@ -14342,7 +14342,7 @@ export const API_ROUTE_DECLARATIONS = [
       example: {
         ...SETTINGS_CHANGE_EXAMPLE("lite-internal"),
         warning: "paid_model_zeroed",
-        zeroed_models: ["claude-sonnet-5"],
+        zeroed_models: ["claude-sonnet-5-6"],
       },
     },
     errors: [400, 401, 403, 404, 409, 503],
@@ -14364,8 +14364,8 @@ export const API_ROUTE_DECLARATIONS = [
       example: {
         models: [
           {
-            id: "claude-sonnet-5",
-            display_name: "Claude Sonnet 5",
+            id: "claude-sonnet-5-6",
+            display_name: "Claude Sonnet 5.6",
             selected: true,
           },
           {
@@ -14374,7 +14374,7 @@ export const API_ROUTE_DECLARATIONS = [
             selected: false,
           },
         ],
-        missing: ["claude-sonnet-5-6"],
+        missing: ["claude-sonnet-5-5"],
         skipped: 0,
         truncated: false,
       },
@@ -14841,8 +14841,8 @@ export const API_ROUTE_DECLARATIONS = [
       example: {
         rows: [
           {
-            key: "claude-opus-5-5",
-            label: "claude-opus-5-5",
+            key: "claude-opus-5-6",
+            label: "claude-opus-5-6",
             session_count: 9,
             input_tokens: 182000,
             output_tokens: 64000,
