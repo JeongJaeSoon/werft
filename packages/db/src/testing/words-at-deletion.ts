@@ -125,6 +125,7 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
   memory_revisions: "+title +body body_sha256 sources +unmerged",
 
   // Routines: the draft of one goes with the conversation, the routine stays.
+  // A run's findings are emptied as it opens its session or ends, days before.
   look_around_channels: "channel_id channel_name state reason findings",
   routine_runs: "state reason notice_ts marks",
   routines:

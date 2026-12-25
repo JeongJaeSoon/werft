@@ -114,6 +114,7 @@ export {
   lockedThreadHiding,
   lockedTopicHidden,
   lockThreadHiding,
+  postInHidden,
   proposalOfHidden,
   threadHidden,
   threadHidingOf,

@@ -8,6 +8,7 @@ import {
   conversationIdSchema,
   conversationRuntimeIdSchema,
   conversationTurnLeaseIdSchema,
+  type SessionId,
 } from "@werft-ai/contracts";
 import {
   type AgentChannel,
@@ -30,6 +31,7 @@ import {
   conversations,
   conversationTurns,
   deletedSources,
+  hiddenConversations,
   lookAroundChannels,
   users,
 } from "../schema.ts";
@@ -355,6 +357,28 @@ describe("the channels of a look-around run on PostgreSQL", () => {
     });
     expect((await read()).findings).toEqual([FINDING]);
     await db.delete(deletedSources);
+  });
+
+  test("[보안] a line that rests on a post of a hidden thread is not handed on", async () => {
+    const { read } = await decided(report());
+    const hide = (slackChannelId: string, slackThreadTs: string) =>
+      db.insert(hiddenConversations).values({
+        id: randomUUID(),
+        workspaceId: world.workspaceId,
+        sessionId: randomUUID() as SessionId,
+        slackTeamId: TEAM,
+        slackChannelId,
+        slackThreadTs,
+        state: "hidden",
+        reason: "sensitive",
+        hiderSaw: true,
+        hiddenAt: new Date(),
+      });
+    await hide("C0OTHER", "100.000001");
+    expect((await read()).findings).toEqual([FINDING, OTHER]);
+    await hide("C0SUPPORT", "100.000003");
+    expect((await read()).findings).toEqual([FINDING]);
+    await db.delete(hiddenConversations);
   });
 
   test("[보안] a channel skipped after it was read keeps none of what was found", async () => {
