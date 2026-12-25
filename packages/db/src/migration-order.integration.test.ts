@@ -97,9 +97,6 @@ integration("the migrations main does not have yet", () => {
     git("merge-base", "HEAD", "origin/main");
   const onMain = migrationsAt(main);
   const inBranch = migrationsAt(process.env.MIGRATION_ORDER_BRANCH || "HEAD");
-  const own = readJournal(MIGRATIONS_FOLDER).filter(
-    ({ tag }) => !onMain.has(tag),
-  );
 
   test("the folder is sound, and nobody writes rows in an order nobody read", () => {
     expect(migrationFolderProblems(MIGRATIONS_FOLDER)).toEqual([]);
@@ -116,18 +113,14 @@ integration("the migrations main does not have yet", () => {
     ).toEqual([]);
   });
 
-  test.skipIf(own.length === 0)(
-    "end at the same schema on a database that ran main's first as on an empty one",
-    async () => {
-      const mains = only(({ tag }) => onMain.has(tag));
-      const [empty, followed] = await Promise.all([
-        schemaAfter(MIGRATIONS_FOLDER),
-        schemaAfter(mains, MIGRATIONS_FOLDER),
-      ]);
-      expect(diffCatalogs(followed, empty)).toEqual(SAME);
-    },
-    180_000,
-  );
+  test("end at the same schema on a database that ran main's first as on an empty one", async () => {
+    const mains = only(({ tag }) => onMain.has(tag));
+    const [empty, followed] = await Promise.all([
+      schemaAfter(MIGRATIONS_FOLDER),
+      schemaAfter(mains, MIGRATIONS_FOLDER),
+    ]);
+    expect(diffCatalogs(followed, empty)).toEqual(SAME);
+  }, 180_000);
 });
 
 integration("two migrations merged in the other order than their times", () => {
