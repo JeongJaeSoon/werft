@@ -137,7 +137,7 @@ test("the person who asked turns it off once, from its own channel", async () =>
   expect(await press()).toBe("already_ended");
 });
 
-test("one armed in a thread is turned off there by the person who asked, while they may see its conversation", async () => {
+test("one armed in a thread is turned off there by the person who asked, while they may write there: no one views a conversation from Slack", async () => {
   const { id: conversationId } = await createPostgresConversationStore(
     db,
   ).findOrCreateConversation({
@@ -156,9 +156,10 @@ test("one armed in a thread is turned off there by the person who asked, while t
   });
   const there = { teamId: FOLLOW_UP_TEAM, channelId: FOLLOW_UP_CHANNEL };
   expect(await press()).toBe("unavailable");
+  allowed = [];
   expect(await press(there)).toBe("refused");
   expect(await stateOf()).toBe("waiting");
-  allowed.push("conversation.view");
+  allowed = ["session.submit"];
   const asker = presser;
   presser = linked(crypto.randomUUID());
   expect(await press(there)).toBe("refused");
