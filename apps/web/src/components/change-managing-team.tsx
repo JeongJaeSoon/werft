@@ -137,7 +137,7 @@ export function ChangeManagingTeam({
         <SheetContent
           title={t("teamChange.title")}
           closeLabel={t("common.close")}
-          className="max-h-[90dvh] [--werft-control-height:2.75rem]"
+          className="max-h-[90dvh] [--werft-control-height:--spacing(11)]"
         >
           {body}
         </SheetContent>
@@ -148,7 +148,7 @@ export function ChangeManagingTeam({
       <DialogContent
         aria-describedby={undefined}
         onCloseAutoFocus={(event) => focusBack(opener.current)(event)}
-        className="max-h-[calc(100dvh-2.5rem)] gap-3 overflow-y-auto p-6 sm:max-w-[37.5rem]"
+        className="max-h-[calc(100dvh-var(--werft-space-10))] gap-3 overflow-y-auto p-6 sm:max-w-150"
       >
         <div className="flex h-3 items-center justify-between">
           <DialogTitle>{t("teamChange.title")}</DialogTitle>
@@ -614,7 +614,7 @@ function Consequences({
           />
           {t("teamChange.same")}
         </summary>
-        <ul className="m-0 flex list-none flex-col gap-1 p-0 pt-2 pl-[1.125rem]">
+        <ul className="m-0 flex list-none flex-col gap-1 p-0 pt-2 pl-4.5">
           {(
             [
               "teamChange.sameSessions",
@@ -668,7 +668,7 @@ function Line({
   const [open, setOpen] = useState(false);
   const panelId = useId();
   return (
-    <li className="grid min-w-0 grid-cols-[1.125rem_minmax(0,1fr)_auto] items-start gap-x-3">
+    <li className="grid min-w-0 grid-cols-[--spacing(4.5)_minmax(0,1fr)_auto] items-start gap-x-3">
       <Icon
         aria-hidden="true"
         className="mt-0.5 size-4 justify-self-center text-muted-foreground"
