@@ -407,7 +407,8 @@ sql() { k exec deploy/postgres -- psql -U postgres -d sessions -v ON_ERROR_STOP=
 runtimes_counted() {
   local config="" own="" seats _
   k rollout status "$runtime" --timeout=300s >/dev/null
-  for _ in $(seq 1 60); do
+  # One killed is counted until it has not asked for 200 seconds.
+  for _ in $(seq 1 120); do
     running_pods runtime_pods conversation-runtime
     if [ "${#runtime_pods[@]}" = "$1" ]; then
       seats="$(printf ",'%s'" "${runtime_pods[@]}")"
@@ -437,7 +438,6 @@ reply_spec() {
     | "GATE-SPEC " + (tojson | sub("@"; "\\u0061"))'
 }
 # send_dm <topic, or null for a new one> <body as JSON>: prints the topic.
-dms=0
 send_dm() {
   local sent
   sent="$(kind_console "$PORT_A" POST "/v1/agents/${agent}/dm/messages" "$(jq -nc --arg t "$1" --argjson b "$2" --arg key "replicas-$(openssl rand -hex 8)" \

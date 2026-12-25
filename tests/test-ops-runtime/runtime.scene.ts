@@ -1,18 +1,11 @@
-import { afterAll, beforeAll, expect, test } from "bun:test";
+import { beforeAll, expect, test } from "bun:test";
 import { readFileSync, writeFileSync } from "node:fs";
 import {
   setUpChat,
   slackUserOf,
 } from "../../scripts/seat-load/company-chat.ts";
 import { docker, serviceContainer } from "../conformance/docker.ts";
-import {
-  deleteMadeAgents,
-  e2eEnv,
-  e2eOwnerCookie,
-  e2eStack,
-  poll,
-  scripted,
-} from "../e2e/client.ts";
+import { e2eEnv, e2eOwnerCookie, poll, scripted } from "../e2e/client.ts";
 
 /**
  * The conversation runtime of the installation run.sh deployed with
@@ -179,28 +172,59 @@ beforeAll(async () => {
     "content-type": "application/json",
     "x-requested-with": "werft-web",
   };
+  const get = <T>(path: string) => json<T>(`${apiUrl}${path}`, { headers });
+  const post = <T>(path: string, body: object) =>
+    json<T>(`${apiUrl}${path}`, {
+      method: "POST",
+      headers: { ...headers, "idempotency-key": crypto.randomUUID() },
+      body: JSON.stringify(body),
+    });
   // Any key will do for the fake model.
-  for (const id of ["fake-messages", "fake-decisions"]) {
-    await json(
-      `${apiUrl}/v1/installation/settings/connections/${id}/credential`,
+  for (const id of ["fake-messages", "fake-decisions"])
+    await post(`/v1/installation/settings/connections/${id}/credential`, {
+      value: crypto.randomUUID(),
+    });
+  const me = await get<{ user: { id: string }; workspace: { id: string } }>(
+    "/v1/auth/me",
+  );
+  const { items: connections } = await get<{
+    items: { id: string; models: string[] }[];
+  }>("/v1/connections");
+  const makeAgent = async (slug: string) => {
+    const { team } = await post<{ team: { id: string } }>("/v1/teams", {
+      name: slug,
+    });
+    await post(`/v1/teams/${team.id}/members`, { user_id: me.user.id });
+    const made = await post<{
+      agent: { id: string; activation_revision: number };
+      versions: { id: string }[];
+    }>("/v1/agents", {
+      slug,
+      name: slug,
+      managing_team_id: team.id,
+      monthly_budget_usd: 1_000,
+      card: {
+        role: "scene",
+        instructions: "Do what the scripted prompt says.",
+        language: "ko",
+        model: connections[0]?.models[0],
+        capabilities: { mcp: null },
+        rules: [],
+      },
+    });
+    const { release } = await post<{ release: { id: string } }>(
+      `/v1/agents/${made.agent.id}/releases`,
       {
-        method: "POST",
-        headers: { ...headers, "idempotency-key": crypto.randomUUID() },
-        body: JSON.stringify({ value: crypto.randomUUID() }),
+        version_id: made.versions[0]?.id,
+        connection_id: connections[0]?.id,
       },
     );
-  }
-  const { noRepositoryReleaseId } = await e2eStack({ needsMessages: false });
-  const { items } = await json<{
-    items: { id: string; active_release_id: string | null }[];
-  }>(`${apiUrl}/v1/agents?limit=100`, { headers });
-  const agentId = items.find(
-    (agent) => agent.active_release_id === noRepositoryReleaseId,
-  )?.id;
-  if (!agentId) throw new Error("the stack's agent was not found");
-  const me = await json<{ workspace: { id: string } }>(`${apiUrl}/v1/auth/me`, {
-    headers,
-  });
+    await post(`/v1/agents/${made.agent.id}/activate`, {
+      release_id: release.id,
+      expected_revision: made.agent.activation_revision,
+    });
+    return { agentId: made.agent.id };
+  };
   const channels = await setUpChat({
     apiUrl,
     slackUrl,
@@ -215,12 +239,11 @@ beforeAll(async () => {
       posts: [],
       replies: [],
     },
-    makeAgent: async () => ({ agentId }),
+    makeAgent,
     person: () => ({ cookie }),
   });
   channel = channels[0] as typeof channel;
 }, 120_000);
-afterAll(deleteMadeAgents);
 
 test("a new installation given no option runs one runtime, and it answers a mention", async () => {
   const running = await runtimes();
