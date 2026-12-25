@@ -15,6 +15,7 @@ type CiReads = Pick<
   GitHubApi,
   | "getWorkflowRun"
   | "getCommitCi"
+  | "listFinishedWorkflowRuns"
   | "listPullRequestFiles"
   | "listPullRequestReviews"
   | "getRepositoryPermission"
@@ -40,6 +41,9 @@ export function logAddressRefusal(location: string): string | null {
   if (isIP(url.hostname.replace(/^\[|\]$/g, "")) !== 0) return "ip_literal";
   return null;
 }
+
+/** How many of a repository's latest finished runs one read asks for. */
+const FINISHED_RUNS = 30;
 
 const HANDED_ON = new Set([301, 302, 303, 307, 308]);
 
@@ -120,6 +124,26 @@ export function ciReadsOf(deps: {
           checks.data.total_count > checks.data.check_runs.length ||
           runs.data.total_count > runs.data.workflow_runs.length,
       };
+    },
+    async listFinishedWorkflowRuns() {
+      try {
+        const { data } = await once.request(
+          "GET /repos/{owner}/{repo}/actions/runs",
+          {
+            ...target,
+            status: "completed",
+            per_page: FINISHED_RUNS,
+            headers,
+          },
+        );
+        return data.workflow_runs.map((run) => ({
+          id: Number(run.id),
+          attempt: run.run_attempt ?? 1,
+          conclusion: run.conclusion ?? null,
+        }));
+      } catch (error) {
+        throw failed("finished workflow runs read", error);
+      }
     },
     async listPullRequestFiles(number, page) {
       try {

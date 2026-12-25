@@ -98,6 +98,15 @@ function app(
     itemState: async () => {
       throw new Error("not used");
     },
+    lastChangedItem: async () => {
+      throw new Error("not used");
+    },
+    listItemTimeline: async () => {
+      throw new Error("not used");
+    },
+    listFinishedWorkflowRuns: async () => {
+      throw new Error("not used");
+    },
     hasBranch: async () => {
       throw new Error("not used");
     },

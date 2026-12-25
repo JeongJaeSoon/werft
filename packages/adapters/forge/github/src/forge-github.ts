@@ -44,6 +44,7 @@ import {
 import { branchReadsOf } from "./branch-reads.ts";
 import { ciReadsOf } from "./ci-reads.ts";
 import { createInstallationCredentials } from "./installation-credentials.ts";
+import { itemReadsOf } from "./item-reads.ts";
 import { mergeAsyncOf, mergedOf } from "./merge-async.ts";
 import { onceFailure, statusOf } from "./once-failure.ts";
 import { pullRequestOf } from "./pull-request-of.ts";
@@ -709,6 +710,12 @@ export function createGitHubConnection(
           ? { id: run.workflow_run_id, html_url: run.html_url }
           : null;
       },
+      ...itemReadsOf({
+        once,
+        failed: (what, error) => onceFailure(logger, what, error),
+        target,
+        headers,
+      }),
       ...ciReadsOf({
         client,
         once,

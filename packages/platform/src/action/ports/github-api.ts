@@ -68,6 +68,22 @@ export type GitHubPullRequestReview = {
 /** What a person may do in a repository, by every way they were given it. */
 export type GitHubRepositoryPermission = "admin" | "write" | "read" | "none";
 
+/**
+ * One entry of an issue's or pull request's timeline. `isBot`: GitHub's word
+ * for the account; `appId`: the App the change was made through.
+ */
+export type GitHubTimelineEntry = {
+  /** GitHub's word for it: `commented`, `labeled`, `cross-referenced`. */
+  event: string;
+  /** When it was made, or its words last edited. */
+  at: Date;
+  /** Null when GitHub names no account, as for a commit. */
+  actor: { login: string; isBot: boolean } | null;
+  appId: number | null;
+  /** A commit's author email; null for anything else. */
+  authorEmail: string | null;
+};
+
 /** One job of a workflow run. */
 export type GitHubWorkflowJob = {
   id: number;
@@ -144,6 +160,22 @@ export interface GitHubApi {
   itemState(
     number: number,
   ): Promise<"open" | "closed" | "transferred" | "renamed" | "not_found">;
+  /**
+   * The issue or pull request changed last, and when: an edit of its words
+   * and a comment on it count. Null when there is none. The issues list holds
+   * pull requests too where the credential reads them. One request.
+   */
+  lastChangedItem(
+    list: "issues" | "pulls",
+  ): Promise<{ number: number; updatedAt: Date } | null>;
+  /**
+   * One page (from 1) of issue or pull request `number`'s timeline, oldest
+   * first, and the number of its last page. One request.
+   */
+  listItemTimeline(
+    number: number,
+    page: number,
+  ): Promise<{ entries: GitHubTimelineEntry[]; lastPage: number }>;
   /**
    * Each file's `status` as GitHub lists the pull request's files, 100 a
    * page, reading at most `pages` pages. One request a page, as for
@@ -239,6 +271,10 @@ export interface GitHubApi {
   ): Promise<ReadableStream<Uint8Array>>;
   /** Needs `checks: read` and `actions: read`; `perPage` runs of each list. */
   getCommitCi(sha: string, perPage: number): Promise<GitHubCommitCi>;
+  /** The repository's latest finished workflow runs, on any branch. One request. */
+  listFinishedWorkflowRuns(): Promise<
+    { id: number; attempt: number; conclusion: string | null }[]
+  >;
   /** `sendBefore` as for a dispatch. */
   rerunWorkflow(
     runId: number,

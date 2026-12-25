@@ -80,6 +80,15 @@ function harness(
     itemState: async () => {
       throw new Error("not used");
     },
+    lastChangedItem: async () => {
+      throw new Error("not used");
+    },
+    listItemTimeline: async () => {
+      throw new Error("not used");
+    },
+    listFinishedWorkflowRuns: async () => {
+      throw new Error("not used");
+    },
     readTree: async () => {
       throw new Error("not used");
     },
