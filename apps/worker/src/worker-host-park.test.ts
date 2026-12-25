@@ -224,6 +224,44 @@ describe("WorkerHost park", () => {
     ]);
   });
 
+  test("a request that expires while held live ends its turn there, saved and saying why, and the same worker takes what is said next", async () => {
+    const gateway = new FakeWorkerGateway();
+    const register = gateway.registerPending.bind(gateway);
+    gateway.registerPending = async (request) => ({
+      ...(await register(request)),
+      expires_in_ms: 20,
+    });
+    const { captured, host, runtime } = harness(
+      [
+        ...askingTurn(),
+        { type: "emit", message: resultMessage(SESSION_ID, 2) },
+        { type: "await-input" },
+      ],
+      { gateway },
+    );
+    gateway.enqueue("run ls");
+    gateway.enqueue("go on without it");
+    const summary = await host.runLoop();
+
+    expect(summary.turns).toEqual([
+      { turnId: "1", status: "interrupted", reason: "input_wait_expired" },
+      { turnId: "2", status: "completed", reason: null },
+    ]);
+    expect(gateway.finalized[0]?.checkpoint).not.toBeNull();
+    // Nothing is left to park: the request is over.
+    expect(captured[0]?.pendingApprovals).toBeUndefined();
+    expect(gateway.settled.map((settled) => settled.outcome)).toEqual([
+      "expired",
+    ]);
+    expect(runtime.permissionDecisions).toEqual([
+      {
+        behavior: "deny",
+        message: expect.stringContaining("No answer arrived"),
+        interrupt: true,
+      },
+    ]);
+  });
+
   test("a park control cuts the turn, finalizes it parked and releases for the control", async () => {
     const { captured, gateway, host, runtime } = harness(askingTurn());
     gateway.enqueue("run ls");

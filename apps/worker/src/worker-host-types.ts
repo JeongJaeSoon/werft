@@ -359,6 +359,8 @@ export type Turn = {
    * kept for the checkpoint, and the park control that asked, if one did.
    */
   parking?: { approvals: ParkedApproval[]; controlId?: string };
+  /** The turn is being cut because a request it waited on expired. */
+  waitExpired?: true;
   /** The turn was asked to stop before its next tool, or ran long. */
   boundaryStop?: BoundaryStopAsk | undefined;
   /** The input went to the engine: an interrupt can only reach it from here. */
@@ -506,8 +508,8 @@ export const TOOL_USE_FRAME_WAIT_MS = 10_000;
 // again a minute later, this many times; then the turn waits live.
 export const PARK_NOT_NOW_MAX = 5;
 /**
- * The most an approval-wait checkpoint may take, lease to upload. Past it
- * the request is registered without one, and a crash leaves the turn unknown
+ * The most an approval-wait checkpoint may take once its lease is held. Past
+ * it the request is registered without one, and a crash leaves the turn unknown
  * as before.
  */
 export const APPROVAL_CHECKPOINT_MS = 10_000;

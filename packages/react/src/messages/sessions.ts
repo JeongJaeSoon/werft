@@ -477,6 +477,8 @@ export const sessionsKo = {
     "요청에 답이 없어 만료되었고, 거절로 처리했습니다.",
   "session.event.inputWaitHeld":
     "기한이 지나 일시 정지했습니다. 카드에 답하면 이어 가고, 답하지 않고 메시지를 보내거나 다시 시작하면 그 요청은 거절로 처리합니다.",
+  "session.event.inputWaitEnded":
+    "요청에 답이 없이 기한이 지나 작업을 멈췄습니다. 메시지를 보내면 이어 갑니다.",
   "session.event.heavyTokenUsePaused":
     "토큰을 많이 써서 일시 정지했습니다. 계속하려면 메시지를 남겨 주세요.",
   "session.event.agentDeleted": "에이전트가 삭제되어 이 작업을 멈췄습니다.",
@@ -962,6 +964,8 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
     "Nobody answered the request before it expired, so it counts as declined.",
   "session.event.inputWaitHeld":
     "The request expired and the work is paused. Answering the card carries it on; sending a message or resuming without answering counts the request as declined.",
+  "session.event.inputWaitEnded":
+    "Nobody answered the request before it expired, so the work stopped. Send a message to carry it on.",
   "session.event.heavyTokenUsePaused":
     "Paused because this work has used a lot of tokens. Send a message to keep going.",
   "session.event.agentDeleted":
@@ -1435,6 +1439,8 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
     "リクエストに回答がないまま期限切れになったため、拒否として扱いました。",
   "session.event.inputWaitHeld":
     "期限が過ぎたため一時停止しました。カードに回答すると再開し、回答せずにメッセージを送るか再開すると、そのリクエストは拒否として扱います。",
+  "session.event.inputWaitEnded":
+    "リクエストに回答がないまま期限が過ぎたため、作業を止めました。メッセージを送ると再開します。",
   "session.event.heavyTokenUsePaused":
     "トークンを多く使ったため一時停止しました。続けるにはメッセージを残してください。",
   "session.event.agentDeleted":

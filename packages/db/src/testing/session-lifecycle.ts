@@ -434,6 +434,7 @@ export async function sessionLifecycle(client: PGlite) {
         notices: slackSessionThreadNotices,
         stoppedOutside: surface.stoppedOutside,
         routineRunTokensDue: async () => () => false,
+        tellWaitEnded: async () => {},
       }).confirmExecutionGoneAtomic({
         executionId: worker.executionId,
         now: new Date(),

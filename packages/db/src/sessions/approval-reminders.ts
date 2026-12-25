@@ -307,15 +307,17 @@ export async function remindParkedGroups(
 }
 
 /**
- * The line that a group the clock parked lapsed with no answer and the
- * session stays paused on it, still answerable, to whoever its park's line
- * went to, once per group and person. In the expiry's transaction, which
- * holds the session row.
+ * The line that a group lapsed with no answer, to whoever its park's line
+ * goes to, once per group and person: `expired` when the clock parked it and
+ * the session stays paused on it, still answerable; `ended` when it could
+ * not park and its turn ended there. In the expiry's or the turn's end's
+ * transaction, which holds the session row.
  */
 export async function tellParkExpired(
   tx: Database,
   deps: WaitDeps,
   input: { sessionId: string; turnRowId: number },
+  stage: "expired" | "ended" = "expired",
 ): Promise<boolean> {
   const to = await recipientsOf(tx, deps, input.turnRowId, ["expired"]);
   if (to === null) return false;
@@ -323,6 +325,6 @@ export async function tellParkExpired(
     ...input,
     to,
     text: (_stage, locale, inThread) =>
-      approvalWaitText(locale, { stage: "expired", place: to.place, inThread }),
+      approvalWaitText(locale, { stage, place: to.place, inThread }),
   });
 }

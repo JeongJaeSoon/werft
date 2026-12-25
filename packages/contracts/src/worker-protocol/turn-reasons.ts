@@ -121,6 +121,14 @@ export const BEFORE_INPUT_TURN_REASONS = [
 export const TURN_INPUT_WAIT_PARKED_REASON = "input_wait_parked";
 
 /**
+ * The terminal reason of a turn its worker interrupted because a request it
+ * held live, having no checkpoint to park on, expired unanswered: the model
+ * is not left to go on without the answer. Nothing of it stays open; a
+ * person's next message carries the session on.
+ */
+export const TURN_INPUT_WAIT_EXPIRED_REASON = "input_wait_expired";
+
+/**
  * Why the platform asks a running turn to stop between two model requests:
  * `yield` gives its slot to a session ahead of it in line. The turn goes on
  * by itself in a new turn; no person is asked.

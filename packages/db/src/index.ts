@@ -631,6 +631,8 @@ const workerSources = {
   notices: slackSessionThreadNotices,
   ...slackOutsideStopNotices,
   ...routineRunTokens,
+  tellWaitEnded: (tx: Database, turn: Parameters<typeof tellParkExpired>[2]) =>
+    tellParkExpired(tx, approvalWaitDeps(tx), turn, "ended"),
 };
 
 /** The session shares: a narrower share detaches the session's channel threads. */

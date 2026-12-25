@@ -634,12 +634,18 @@ describe("chatItems for a turn's wait on an answer", () => {
   test("an expiry is a notice line; a park, which the open request says itself, and a lost wait are none", () => {
     expect(
       chatItems(
-        [waited("5", "parked"), waited("6", "lost"), waited("7", "expired")],
+        [
+          waited("5", "parked"),
+          waited("6", "lost"),
+          waited("7", "expired"),
+          waited("8", "ended"),
+        ],
         [],
         (part) => part.key,
       ),
     ).toMatchObject([
       { kind: "notice", id: "7", text: "session.event.inputWaitExpired" },
+      { kind: "notice", id: "8", text: "session.event.inputWaitEnded" },
     ]);
   });
 });

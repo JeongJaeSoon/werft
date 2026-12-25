@@ -1,8 +1,10 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import type { PGlite } from "@electric-sql/pglite";
 import {
+  DEFAULT_USER_LOCALE,
   parseSessionId,
   type RegisterPendingRequest,
+  SLACK_NOTICE_MESSAGES,
 } from "@werft-ai/contracts";
 import {
   type Caller,
@@ -24,19 +26,25 @@ import {
 } from "./index.ts";
 import * as schema from "./schema.ts";
 import {
+  agentReleases,
   approvalCheckpoints,
   attempts,
+  events,
   installationConfig,
   pendingRequests,
   permissionGrants,
   receipts,
   sessions,
+  slackApps,
+  slackInstallations,
+  slackOutbox,
   turnContinuations,
   turns,
 } from "./schema.ts";
 import { parkTurnRequests } from "./sessions/pending-requests.ts";
 import { NOT_NOW_RETRY_MS, parkDueRequests } from "./sessions/timed-park.ts";
 import { testWorkerGateway } from "./testing/gateway.ts";
+import { linkSlackAccount } from "./testing/linked-slack.ts";
 import { newWorkspaceAdmin } from "./testing/people.ts";
 import { databasePolicy } from "./testing/policy.ts";
 import { claimedSession } from "./testing/sessions.ts";
@@ -874,6 +882,78 @@ function finalizeInterrupted(
     },
   });
 }
+
+test("a turn ended on a request that expired live leaves the session waiting for a person, and tells its requester once", async () => {
+  const turn = await askingTurn();
+  const { requestId } = await turn.register({ checkpoint: false });
+  // Asked beside it, and still within its time.
+  await turn.register({ checkpoint: false });
+  const [asked] = await db
+    .select({
+      agentId: agentReleases.agentId,
+      userId: sessions.createdByUserId,
+    })
+    .from(sessions)
+    .innerJoin(agentReleases, eq(agentReleases.id, sessions.agentReleaseId))
+    .where(eq(sessions.id, turn.sessionId));
+  if (!asked?.userId) throw new Error("no asker");
+  await linkSlackAccount(db, {
+    workspaceId: owner.ownerId,
+    agentId: asked.agentId,
+    userId: asked.userId,
+    kind: "member",
+  });
+  const [installed] = await db.select().from(slackInstallations);
+  if (!installed) throw new Error("no install");
+  await db.insert(slackApps).values({
+    id: crypto.randomUUID(),
+    workspaceId: owner.ownerId,
+    kind: "agent",
+    agentId: asked.agentId,
+    state: "created",
+    appId: installed.appId,
+    clientId: "1.1",
+    redirectUrl: "https://example.invalid/slack/callback",
+    eventsState: "verified",
+  });
+  await db
+    .update(pendingRequests)
+    .set({ expiresAt: new Date(Date.now() - 1_000) })
+    .where(eq(pendingRequests.requestId, requestId));
+
+  await finalizeInterrupted(turn, "input_wait_expired");
+
+  expect(
+    await db
+      .select({ status: sessions.status, admission: sessions.admissionState })
+      .from(sessions)
+      .where(eq(sessions.id, turn.sessionId)),
+  ).toEqual([{ status: "idle", admission: "active" }]);
+  const stages = await db
+    .select({ payload: events.payload })
+    .from(events)
+    .where(
+      and(
+        eq(events.sessionId, turn.sessionId),
+        sql`${events.payload}->>'subtype' = 'input_wait'`,
+      ),
+    );
+  expect(stages.map(({ payload }) => payload)).toEqual([
+    expect.objectContaining({ stage: "ended", request_ids: [requestId] }),
+  ]);
+  const told = await db
+    .select({ kind: slackOutbox.kind, body: slackOutbox.body })
+    .from(slackOutbox)
+    .where(eq(slackOutbox.sessionId, turn.sessionId));
+  expect(told).toEqual([
+    {
+      kind: "approval_dm",
+      body: expect.objectContaining({
+        text: SLACK_NOTICE_MESSAGES[DEFAULT_USER_LOCALE].approvalWaitEnded,
+      }),
+    },
+  ]);
+});
 
 describe("the receipt of the input whose turn parks", () => {
   test("a parking finalize settles it succeeded, with no error: a park waits for a person and is no failure", async () => {

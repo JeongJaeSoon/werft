@@ -8,6 +8,7 @@ import {
   MODEL_NOT_ALLOWED_EVENT_CODE,
   type ModelCutCause,
   memoryAccessSchema,
+  TURN_INPUT_WAIT_EXPIRED_REASON,
   TURN_INPUT_WAIT_PARKED_REASON,
   TURN_INTERRUPTED_BEFORE_INPUT_REASON,
   TURN_WORKER_DRAINED_REASON,
@@ -1568,7 +1569,14 @@ async function issueCredentials(
 export type WorkerSources = HandoffSources &
   ContinuationSources &
   OutsideStopParticipation &
-  RoutinesParticipation & { notices: SessionThreadNotices };
+  RoutinesParticipation & {
+    notices: SessionThreadNotices;
+    /** The line that a turn ended on a request that expired, once per turn. */
+    tellWaitEnded(
+      tx: Database,
+      turn: { sessionId: string; turnRowId: number },
+    ): Promise<unknown>;
+  };
 
 /**
  * The worker's side of a session, with the surface's part in sources: what
@@ -2804,6 +2812,30 @@ export function createPostgresWorkerUnitOfWork(
           turnRowId: turn.id,
           now,
         });
+        if (ended.reason === TURN_INPUT_WAIT_EXPIRED_REASON) {
+          const expired = await tx
+            .select({ id: pendingRequests.requestId })
+            .from(pendingRequests)
+            .where(
+              and(
+                eq(pendingRequests.sessionId, fence.sessionId),
+                eq(pendingRequests.turnId, turn.id),
+                isNull(pendingRequests.answeredAt),
+                sql`${pendingRequests.expiresAt} <= statement_timestamp()`,
+              ),
+            );
+          await recordInputWaitStage(tx, {
+            sessionId: fence.sessionId,
+            stage: "ended",
+            requestIds: expired.map(({ id }) => id),
+            turnRowId: turn.id,
+            now,
+          });
+          await sources.tellWaitEnded(tx, {
+            sessionId: fence.sessionId,
+            turnRowId: turn.id,
+          });
+        }
         // A person's close waits for no recovery decision: the session stays
         // closing, and its worker's exit closes it.
         const recovers =

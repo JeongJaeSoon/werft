@@ -441,7 +441,6 @@ export class TurnApprovals {
       if (Buffer.byteLength(JSON.stringify(waiting)) > PARKED_STATE_MAX_BYTES) {
         return null;
       }
-      const startedAt = performance.now();
       const { lease, preparation } = await run.leaseCheckpoint("approval_wait");
       if (lease === null) {
         this.deps.logger.info("worker.approval_checkpoint.skipped", {
@@ -456,12 +455,9 @@ export class TurnApprovals {
       // Past it the capture is dropped and nothing carries it, so its
       // uploads stop waiting out a busy store then, not at the attempt's end.
       // A timeout signal holds no timer that a capture done early must clear.
+      const startedAt = performance.now();
       const deadline = AbortSignal.timeout(
-        Math.max(
-          0,
-          (this.deps.options.approvalCheckpointMs ?? APPROVAL_CHECKPOINT_MS) -
-            (performance.now() - startedAt),
-        ),
+        this.deps.options.approvalCheckpointMs ?? APPROVAL_CHECKPOINT_MS,
       );
       const late = new Promise<"late">((resolve) => {
         deadline.addEventListener("abort", () => resolve("late"));
