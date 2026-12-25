@@ -46,10 +46,7 @@ import {
 } from "drizzle-orm";
 import { notifyAfterCommit } from "../commit-notices.ts";
 import { madeBy } from "../deletion-records.ts";
-import {
-  closeLeaseEndedTurnCalls,
-  topicCallInProgress,
-} from "../limits/index.ts";
+import { closeTurnCalls, topicCallInProgress } from "../limits/index.ts";
 import type { Database } from "../queries.ts";
 import {
   conversationRuntimeReports,
@@ -754,7 +751,7 @@ export function createPostgresConversationTurnQueue(
       UPDATE conversation_turn_permits
       SET expires_at = LEAST(expires_at, clock_timestamp())
       WHERE turn_id IN (${ids})`);
-    await closeLeaseEndedTurnCalls(tx, turnIds);
+    await closeTurnCalls(tx, turnIds);
     await told(tx, ...turnIds);
     await wakeSlack(tx, "turn_ended");
     return expired;
