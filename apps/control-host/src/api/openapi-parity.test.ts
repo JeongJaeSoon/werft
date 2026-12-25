@@ -39,6 +39,7 @@ import type {
   EgressCaService,
   EgressDenialReadService,
   EgressDestinationService,
+  EndingNoticeService,
   ExecutionRevocationAdminService,
   GitHubAppService,
   GitHubRepositoryService,
@@ -302,6 +303,7 @@ function apiApp() {
         {} as WatchService,
         {} as StoppedWaitService,
         {} as SessionRestartService,
+        {} as EndingNoticeService,
       );
       registerTaskProposalStartRoutes(
         router,

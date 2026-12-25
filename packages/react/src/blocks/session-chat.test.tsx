@@ -162,6 +162,42 @@ describe("chatItems with lines no event carries", () => {
   });
 });
 
+test("a session started over is one line between the request left behind and the next", () => {
+  const status = {
+    admission_state: "active",
+    phase: "queued",
+    context_reset_turn_id: "1",
+  };
+  const events = (data: Record<string, unknown>) => [
+    {
+      ...frame("1", "1", "1", {
+        event: "status",
+        data,
+      } as SessionEventFrame["payload"]),
+      turnId: null,
+      occurredAt: "2026-11-23T01:01:30.000Z",
+    },
+  ];
+  const said = (data: Record<string, unknown>) =>
+    shape(
+      chatItems(
+        events(data),
+        [turn("1", "Ask", null), turn("2", "Ask again", null)],
+        ({ key }) => key,
+      ),
+    );
+  const asks = [
+    ["user", "Ask", null],
+    ["user", "Ask again", null],
+  ];
+  expect(said({ ...status, stopped_before_answer: true })).toEqual([
+    asks[0],
+    ["notice", "session.event.startedOver"],
+    asks[1],
+  ] as ReturnType<typeof said>);
+  expect(said(status)).toEqual(asks as ReturnType<typeof said>);
+});
+
 describe("chatItems for a turn whose Slack message was deleted", () => {
   const format = () => "";
 
@@ -299,6 +335,7 @@ describe("chatItems for a turn its worker's lost lease cut off", () => {
   test.each([
     ["agent_deleted", "failed", "session.event.agentDeleted"],
     ["permission_revoked", "interrupted", "session.event.permissionRevoked"],
+    ["source_deleted", "interrupted", "session.event.sourceDeleted"],
   ] as const)(
     "a turn ended for %s says so, running or still queued, and offers no way on",
     (terminal_reason, ended, text) => {

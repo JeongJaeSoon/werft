@@ -16,3 +16,4 @@ export * from "./slack-restart-notice.ts";
 export * from "./slack-routine-notice.ts";
 export * from "./slack-wait-notice.ts";
 export * from "./task.ts";
+export * from "./unconfirmed-work.ts";

@@ -458,7 +458,7 @@ export function wiredProposalPresses(
     continueTurn: async () => {
       throw new Error("not a turn press");
     },
-    startFreshTurn: async () => {
+    getSession: async () => {
       throw new Error("not a turn press");
     },
   } satisfies Partial<SessionService> as SlackInteractionsStageDeps["sessions"];

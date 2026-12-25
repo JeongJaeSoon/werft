@@ -54,6 +54,7 @@ import {
   remindParkedGroups as remindParkedGroupsWith,
   tellParkExpired,
 } from "./sessions/approval-reminders.ts";
+import { actionsWhileHeld } from "./sessions/available-actions.ts";
 import { createPostgresSessionCleanupAdmin as createSessionCleanupAdminWith } from "./sessions/cleanup-admin.ts";
 import { createPostgresSessionPurge as createSessionPurgeWith } from "./sessions/cleanup-purge.ts";
 import { createPostgresSessionCleanup as createSessionCleanupWith } from "./sessions/cleanup-sweep.ts";
@@ -63,6 +64,7 @@ import { releaseSharedTakeoverMarks as releaseSharedTakeoverMarksWith } from "./
 import { egressCaKeyRewrap } from "./sessions/egress-ca.ts";
 import { keepEgressDenial } from "./sessions/egress-denials.ts";
 import { settleEstimatedIn } from "./sessions/ended-attempt-exchanges.ts";
+import { createPostgresEndingNoticeStore as createEndingNoticeStoreWith } from "./sessions/ending-rows.ts";
 import { createPostgresTurnInterrupts as createTurnInterruptsWith } from "./sessions/interrupt-control.ts";
 import { expireParkedGroups as expireParkedGroupsWith } from "./sessions/parked-group.ts";
 import { createPostgresWorkerPendingStore as createWorkerPendingStoreWith } from "./sessions/pending-control.ts";
@@ -72,6 +74,7 @@ import {
   createPostgresSessionUnitOfWork as createSessionUnitOfWorkWith,
 } from "./sessions/postgres-unit-of-work.ts";
 import { interruptRevokedTurns as interruptRevokedTurnsWith } from "./sessions/revoked-turns.ts";
+import { settleSessionEndings as settleSessionEndingsWith } from "./sessions/session-endings.ts";
 import { createPostgresSessionFleet as createSessionFleetWith } from "./sessions/session-fleet.ts";
 import { createPostgresSessionStops as createSessionStopsWith } from "./sessions/stop-control.ts";
 import { createPostgresTaskCloses as createTaskClosesWith } from "./sessions/task-close.ts";
@@ -95,6 +98,7 @@ import {
   emergencyStopBindingOf,
   emergencyStopHolds,
 } from "./surface/emergency-stop-hold.ts";
+import { slackEndingNotices } from "./surface/ending-notices.ts";
 import { slackSessionThreadNotices } from "./surface/model-cut-notices.ts";
 import { slackOutsideStopNotices } from "./surface/outside-stop-notices.ts";
 import { slackSessionCleanupNotices } from "./surface/session-cleanup-notice.ts";
@@ -334,6 +338,7 @@ export {
 export { createPostgresEgressForwardRead } from "./sessions/egress-forward.ts";
 export { createPostgresEgressForwardBinding } from "./sessions/egress-token-address.ts";
 export * from "./sessions/ended-attempt-exchanges.ts";
+export { createPostgresSessionEndingReadStore } from "./sessions/ending-rows.ts";
 export * from "./sessions/execution-revocation.ts";
 export * from "./sessions/execution-seats.ts";
 export { createPostgresEgressForwardMark } from "./sessions/forward-allowed-turn.ts";
@@ -407,6 +412,26 @@ const approvalWaitDeps = (
     },
   };
 };
+
+/** The reconciler's pass over the sessions people ended while they worked. */
+export const settleSessionEndings = (
+  db: Database,
+  options: Parameters<typeof settleSessionEndingsWith>[2],
+) =>
+  settleSessionEndingsWith(
+    db,
+    {
+      people: approvalWaitDeps,
+      servedTitle: sessionSources.servedTitle,
+      ...slackOutsideStopNotices,
+      ...slackEndingNotices,
+    },
+    options,
+  );
+
+/** What the inbox lists of the ended sessions no message told a person of. */
+export const createPostgresEndingNoticeStore = (db: Database) =>
+  createEndingNoticeStoreWith(db, { ...sessionSources, ...slackEndingNotices });
 
 /** The approval wait reminders. */
 export const remindParkedGroups = (
@@ -542,14 +567,11 @@ export const createPostgresSessionReader = (
       const held = await emergencyStopHolds(db, session.id);
       const stop = await sessionAgentStopOf(db, session.id);
       return {
-        ...session,
+        ...(held ? actionsWhileHeld(session) : session),
         emergency_stop_binding_id: await emergencyStopBindingOf(db, session.id),
         emergency_stopped: held,
         agent_emergency_stop: stop,
         audience_count: await sessionAudienceCount(db, session.id),
-        ...(held && session.start_fresh_available !== undefined
-          ? { start_fresh_available: false }
-          : {}),
       };
     },
   };
@@ -623,6 +645,7 @@ const workerSources = {
   ...routineCutTurnRequester,
   ...slackAskerKind,
   notices: slackSessionThreadNotices,
+  ...slackOutsideStopNotices,
   ...routineRunTokens,
 };
 

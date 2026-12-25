@@ -1,0 +1,82 @@
+import type { EndingAskedAs, SessionId } from "@werft-ai/contracts";
+import type { SessionViewer } from "./session-share-store.ts";
+
+/**
+ * What became of work a session was doing outside as it ended. `open`: the
+ * platform is still at it; `unread`: GitHub is still to be asked. `unknown`
+ * is what is left when neither can say.
+ */
+export type EndingWorkOutcome =
+  | "open"
+  | "unread"
+  | "done"
+  | "not_done"
+  | "unknown";
+
+/** Names only: never what a call sent. */
+export type EndingWork =
+  | {
+      kind: "push" | "pull_request";
+      pushRequestId: string;
+      outcome: EndingWorkOutcome;
+    }
+  | { kind: "tool"; server: string; tool: string; outcome: "unknown" }
+  | { kind: "other"; outcome: "unknown" };
+
+/** A push or pull request GitHub is asked about, for one ended session. */
+export type EndingLook = {
+  kind: "push" | "pull_request";
+  pushRequestId: string;
+  repositoryId: string;
+  branch: string;
+  commit: string;
+};
+
+export type EndingAnswer = {
+  pushRequestId: string;
+  outcome: "done" | "not_done" | "unknown";
+};
+
+/** An ended session's notice as the inbox of the person it is for lists it. */
+export type UnseenEndingNotice = {
+  id: string;
+  sessionId: SessionId;
+  as: EndingAskedAs;
+  agentName: string | null;
+  /** Null when they cannot see the session now. */
+  session: { title: string | null } | null;
+  toldAt: Date;
+};
+
+/**
+ * What a person is told of in the console: the endings no direct message
+ * could tell them.
+ */
+export interface EndingNoticeStore {
+  list(input: {
+    workspaceId: string;
+    userId: string;
+    viewer: SessionViewer;
+    limit: number;
+  }): Promise<UnseenEndingNotice[]>;
+  /** False for a notice that is not this person's. */
+  markSeen(input: { userId: string; id: string }): Promise<boolean>;
+}
+
+export interface SessionEndingReadStore {
+  /** The ended sessions with something to ask, each leased to this caller. */
+  claimUnread(input: {
+    limit: number;
+    leaseMs: number;
+  }): Promise<{ endingId: string; sessionId: string; looks: EndingLook[] }[]>;
+  /**
+   * Writes the answers, and has what is still unread asked again after
+   * `againInMs` while the ending waits on it. An answer that comes after the
+   * ending was told is kept too, and tells no one again.
+   */
+  record(
+    endingId: string,
+    answers: readonly EndingAnswer[],
+    againInMs: number,
+  ): Promise<void>;
+}

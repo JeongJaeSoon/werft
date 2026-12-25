@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import {
   type ControlAcceptedResponse,
-  type TURN_PERMISSION_REVOKED_REASON,
+  type PlatformInterruptReason,
   terminalTurnStatusSchema,
 } from "@werft-ai/contracts";
 import type { StructuredLogger } from "@werft-ai/observability";
@@ -30,6 +30,7 @@ import {
   turnContinuations,
   turns,
 } from "../schema.ts";
+import { endingReplay } from "./control-locks.ts";
 import {
   type ControlResultEvent,
   logControlResult,
@@ -68,7 +69,7 @@ export async function interruptTurn(
     actor: ReturnType<typeof receiptActorOf> | null;
     at: Date;
     /** Kept on the receipt until the turn ends, which then ends as it. */
-    reason?: typeof TURN_PERMISSION_REVOKED_REASON;
+    reason?: PlatformInterruptReason;
     /**
      * The caller may stop a running turn but not control the session: an
      * ended turn's requests, and the resume they wait for, stay.
@@ -252,6 +253,12 @@ export function createPostgresTurnInterrupts(
         // lifecycle; nothing there polls for control, so the intent would
         // wait forever.
         if (open && turn.attemptId === null) return { outcome: "unsupported" };
+        // The end already stops the turn: its receipt is the answer, and the
+        // thread hears of the one stop.
+        if (open && session.admissionState === "closed") {
+          const ending = await endingReplay(tx, sessionId);
+          if (ending) return ending;
+        }
         // An ended turn's interrupt closes its parked group, which may resume
         // an answered one onto the workspace GC is removing. Checked before
         // anything is written, so the same request goes through afterwards.

@@ -1,5 +1,5 @@
 import { ENDED_ATTEMPT_STATES } from "@werft-ai/contracts";
-import { and, eq, min, notInArray } from "drizzle-orm";
+import { and, eq, inArray, min, notInArray, sql } from "drizzle-orm";
 import {
   lockSessionWriter,
   type SessionWrite,
@@ -12,7 +12,13 @@ import {
   lockIdempotencyScope,
 } from "../control-shared.ts";
 import type { Database } from "../queries.ts";
-import { attempts, sessions, turns, workerLaunches } from "../schema.ts";
+import {
+  attempts,
+  receipts,
+  sessions,
+  turns,
+  workerLaunches,
+} from "../schema.ts";
 
 export type ControlStageMeasure = <T>(
   stage: string,
@@ -37,6 +43,30 @@ export async function earliestUnknownTurn(
   return row?.sequence === null || row?.sequence === undefined
     ? null
     : String(row.sequence);
+}
+
+/**
+ * The answer to a stop pressed again on a closed session whose worker is not
+ * yet seen gone: the receipt that waits on it. Undefined once it settled.
+ */
+export async function endingReplay(tx: Database, sessionId: string) {
+  const [open] = await tx
+    .select({ id: receipts.id, status: receipts.status })
+    .from(receipts)
+    .where(
+      and(
+        inArray(receipts.operation, ["terminate", "close"]),
+        inArray(receipts.status, ["accepted", "unknown"]),
+        sql`${receipts.targetRef}->>'session_id' = ${sessionId}`,
+      ),
+    )
+    .limit(1);
+  return (
+    open && {
+      outcome: "replayed" as const,
+      response: { receipt_id: open.id, receipt_status: open.status },
+    }
+  );
 }
 
 /**

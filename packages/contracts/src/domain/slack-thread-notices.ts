@@ -85,6 +85,10 @@ const ko = {
     "이 작업이 일시 정지됐어요. 웹의 세션에서 다시 시작해야 이어져요.",
   outsidePausedBy:
     "{name}님이 이 작업을 일시 정지했어요. 웹의 세션에서 다시 시작해야 이어져요.",
+  outsidePauseFailed:
+    "일시 정지하지 못했고, 하던 일이 중간에 끊겼어요. 이 스레드에 이어서 말하면 다시 시작해요.",
+  outsidePauseBlocked:
+    "일시 정지하지 못했어요. 이 작업을 이어 가려면 웹에서 확인이 필요해요.",
   outsideEnded: "이 작업이 끝났어요.",
   outsideEndedBy: "{name}님이 이 작업을 끝냈어요.",
   outsideInterrupted: "지금 하던 일만 멈췄어요. 이어서 말하면 돼요.",
@@ -93,6 +97,8 @@ const ko = {
   outsideInterruptedNext: "지금 하던 일만 멈췄어요.",
   outsideInterruptedNextBy: "{name}님이 지금 하던 일만 멈췄어요.",
   outsideStopped: "이 작업에서 하던 일을 멈췄어요.",
+  outsideSourceDeleted:
+    "원래 글이 지워져 이 작업을 멈췄어요. 계속하려면 이 스레드가 아니라 새 글로 다시 부탁해 주세요.",
   // The session refused the stop for good. Input queued before the refused
   // interrupt may already be cancelled, so the line does not promise either way.
   stopFailed:
@@ -170,6 +176,10 @@ export const SLACK_THREAD_NOTICES = {
       "この作業は一時停止されました。続けるにはWebのセッションで再開してください。",
     outsidePausedBy:
       "{name}さんがこの作業を一時停止しました。続けるにはWebのセッションで再開してください。",
+    outsidePauseFailed:
+      "一時停止できず、作業が途中で中断されました。このスレッドに続けて書くと、もう一度始めます。",
+    outsidePauseBlocked:
+      "一時停止できませんでした。続けるには、ウェブでの確認が必要です。",
     outsideEnded: "この作業は終了されました。",
     outsideEndedBy: "{name}さんがこの作業を終了しました。",
     outsideInterrupted:
@@ -179,6 +189,8 @@ export const SLACK_THREAD_NOTICES = {
     outsideInterruptedNext: "実行中の処理だけを停止しました。",
     outsideInterruptedNextBy: "{name}さんが実行中の処理だけを停止しました。",
     outsideStopped: "この作業の実行中の処理を停止しました。",
+    outsideSourceDeleted:
+      "元のメッセージが削除されたため、この作業を停止しました。続けるには、このスレッドではなく新しいメッセージであらためて依頼してください。",
     stopFailed:
       "作業を止められませんでした。待っていたメッセージは取り消された可能性があります。Webのセッションで確認してください",
     stopGaveUp:
@@ -250,6 +262,10 @@ export const SLACK_THREAD_NOTICES = {
       "This task was paused. Resume it in its session on the web to go on.",
     outsidePausedBy:
       "{name} paused this task. Resume it in its session on the web to go on.",
+    outsidePauseFailed:
+      "I could not pause, and the work was cut off midway. Write in this thread and I will start again.",
+    outsidePauseBlocked:
+      "I could not pause. This session needs a check on the web before it can go on.",
     outsideEnded: "This task was ended.",
     outsideEndedBy: "{name} ended this task.",
     outsideInterrupted:
@@ -259,6 +275,8 @@ export const SLACK_THREAD_NOTICES = {
     outsideInterruptedNext: "Only the work in progress was stopped.",
     outsideInterruptedNextBy: "{name} stopped only the work in progress.",
     outsideStopped: "The work in progress on this task was stopped.",
+    outsideSourceDeleted:
+      "The original message was deleted, so this task was stopped. To go on, ask again in a new message, not in this thread.",
     stopFailed:
       "I couldn't stop the task. Waiting messages may have been cancelled. Check its session on the web",
     stopGaveUp:

@@ -211,6 +211,8 @@ export interface GitHubGate {
 /** What the gate reads of a session at every grant. */
 export type GitHubSessionContext = {
   pushStopped?: boolean;
+  /** A post the session was working from is gone; refused as `deleted` is. */
+  sourceDeleted?: boolean;
   ownerId: string;
   sessionId: string;
   repositoryId: string | null;

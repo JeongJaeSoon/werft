@@ -406,25 +406,74 @@ test("a terminate decided on another admission is a revision conflict once the s
   expect((await sessionRow(session.sessionId)).admissionState).toBe("closed");
 });
 
-test("a terminate that cut a running turn leaves recovery_required; the next terminate closes it", async () => {
+test("a terminate that cuts a running turn closes the session, and the turn reads unknown once the worker is gone", async () => {
   const session = await running();
-  const first = await terminate(
+  const asked = await terminate(
     session,
     (await sessionRow(session.sessionId)).revision,
   );
-  if (first.outcome !== "accepted") throw new Error(first.outcome);
-  expect((await sessionRow(session.sessionId)).admissionState).toBe("stopping");
-  await confirmExecutionGone(db, session.executionId);
-  const cut = await sessionRow(session.sessionId);
-  expect({ status: cut.status, admissionState: cut.admissionState }).toEqual({
-    status: "stopped",
-    admissionState: "recovery_required",
-  });
+  if (asked.outcome !== "accepted") throw new Error(asked.outcome);
+  const pressed = await sessionRow(session.sessionId);
+  expect(pressed.admissionState).toBe("closed");
+  // Until its worker is seen gone the turn still runs and the receipt waits.
+  expect((await turnRows(session.sessionId))[0]?.status).toBe("running");
+  expect((await receiptRow(asked.response.receipt_id)).status).toBe("accepted");
 
-  const second = await terminate(session, cut.revision);
-  if (second.outcome !== "accepted") throw new Error(second.outcome);
-  expect(second.response.receipt_status).toBe("succeeded");
-  expect((await sessionRow(session.sessionId)).admissionState).toBe("closed");
+  await confirmExecutionGone(db, session.executionId);
+  const gone = await sessionRow(session.sessionId);
+  expect({
+    status: gone.status,
+    admissionState: gone.admissionState,
+    executionId: gone.executionId,
+  }).toEqual({
+    status: "stopped",
+    admissionState: "closed",
+    executionId: null,
+  });
+  expect((await turnRows(session.sessionId))[0]?.status).toBe(
+    "outcome_unknown",
+  );
+  expect(await receiptRow(asked.response.receipt_id)).toMatchObject({
+    status: "succeeded",
+    result: { execution_gone: true, unconfirmed_turn_id: "1" },
+  });
+  // Its files may be nowhere but on the volume.
+  expect(
+    (gone.workspaceRetainedUntil?.getTime() ?? 0) - Date.now(),
+  ).toBeGreaterThan(13 * 24 * 60 * 60 * 1000);
+  // Nothing waits on a recovery decision nobody can make any more.
+  const [input] = await db
+    .select({ status: receipts.status, error: receipts.error })
+    .from(receipts)
+    .where(eq(receipts.operation, "create_session"));
+  expect(input).toMatchObject({
+    status: "unknown",
+    error: { code: "SESSION_CLOSED" },
+  });
+});
+
+test("a terminate an older api left stopping closes once the worker is gone", async () => {
+  const session = await running();
+  const { revision } = await sessionRow(session.sessionId);
+  const asked = await terminate(session, revision);
+  if (asked.outcome !== "accepted") throw new Error(asked.outcome);
+  // What that api wrote in place of the close.
+  await db
+    .update(sessions)
+    .set({ admissionState: "stopping", status: "running" })
+    .where(eq(sessions.id, session.sessionId));
+  await confirmExecutionGone(db, session.executionId);
+  const gone = await sessionRow(session.sessionId);
+  expect({ status: gone.status, admissionState: gone.admissionState }).toEqual({
+    status: "stopped",
+    admissionState: "closed",
+  });
+  expect((await receiptRow(asked.response.receipt_id)).status).toBe(
+    "succeeded",
+  );
+  expect((await streamed(session)).at(-1)).toMatchObject({
+    admission_state: "closed",
+  });
 });
 
 test("terminate cancels a running session's queued input and wakes the Slack role once for its thread", async () => {
@@ -473,7 +522,7 @@ test("an operator's abandon of the unknown turn wakes the Slack role once for it
   expect(await heard()).toEqual(["turn_ended"]);
 });
 
-test("terminate still stops, and does not close, a session that is not waiting on recovery", async () => {
+test("terminate closes a session with no turn running", async () => {
   const session = await running();
   await gateway.finalize(session.principal, {
     ...session.scope,
@@ -488,25 +537,21 @@ test("terminate still stops, and does not close, a session that is not waiting o
   const result = await terminate(session, active.revision);
   if (result.outcome !== "accepted") throw new Error(result.outcome);
   expect(result.response.receipt_status).toBe("accepted");
-  expect((await sessionRow(session.sessionId)).admissionState).toBe("stopping");
+  expect((await sessionRow(session.sessionId)).admissionState).toBe("closed");
   await confirmExecutionGone(db, session.executionId);
-  const stopped = await sessionRow(session.sessionId);
+  const closed = await sessionRow(session.sessionId);
   expect({
-    status: stopped.status,
-    admissionState: stopped.admissionState,
-  }).toEqual({ status: "stopped", admissionState: "stopped" });
+    status: closed.status,
+    admissionState: closed.admissionState,
+  }).toEqual({ status: "stopped", admissionState: "closed" });
 
-  // A stopped session is where a terminate leads already: still not closed.
-  const again = await terminate(session, stopped.revision);
-  if (again.outcome !== "accepted") throw new Error(again.outcome);
-  const after = await sessionRow(session.sessionId);
-  expect({
-    admissionState: after.admissionState,
-    revision: after.revision,
-  }).toEqual({ admissionState: "stopped", revision: stopped.revision });
+  expect(await terminate(session, closed.revision)).toEqual({
+    outcome: "rejected",
+    admissionState: "closed",
+  });
   expect(
     (await streamed(session)).filter(
       (frame) => frame.subtype === "session_closed",
     ),
-  ).toEqual([]);
+  ).toHaveLength(1);
 });

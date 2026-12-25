@@ -38,7 +38,7 @@ export {
   keptWithoutClaim,
   setAsideReclaimable,
 } from "./dormant.ts";
-export { CLOSE, openDrainReceipt } from "./drain.ts";
+export { CLOSE, openDrainReceipt, TERMINATE } from "./drain.ts";
 export { placedFor } from "./egress-bundle-match.ts";
 export { keepEgressDenial } from "./egress-denials.ts";
 export { createPostgresEgressForwardRead } from "./egress-forward.ts";
@@ -165,7 +165,12 @@ export {
   unlinkedReceipt,
 } from "./receipt-writes.ts";
 export { lastWorkspaceMcpCalls } from "./recent-mcp-calls.ts";
-export { closeSessionRow, startFreshOffered } from "./recovery-control.ts";
+export {
+  closeSessionRow,
+  messageStartsOver,
+  startFreshOffered,
+  startFreshWaits,
+} from "./recovery-control.ts";
 export {
   CONFIG_WAIT_MS,
   mayHaveRepositories,
@@ -199,6 +204,7 @@ export {
   sessionCallTargetOf,
   sessionConnectionId,
 } from "./session-connection.ts";
+export type { EndingNotice, SessionEndingParts } from "./session-endings.ts";
 export type {
   ArchiveChunkRow,
   ArchivedEventCache,
@@ -244,6 +250,7 @@ export {
 } from "./session-parent-commands.ts";
 export {
   closedTaskReasonOf,
+  endedByPerson,
   fromSessions,
   fromToldSession,
   joinSession,
@@ -277,6 +284,7 @@ export {
 } from "./slot-room.ts";
 export {
   endSourceDeletedSession,
+  type SourceDeletionParticipation,
   stopSessionsOnDeletedSource,
 } from "./source-deletion.ts";
 export type {
@@ -288,6 +296,7 @@ export {
   UNSETTLED_TURN_STATUSES,
 } from "./status-sets.ts";
 export { stopKeyedAfter } from "./stop-control.ts";
+export { startedOverOfTurn } from "./stopped-before-answer.ts";
 export {
   lastTurnOf,
   type StoppedWork,

@@ -67,6 +67,30 @@ CREATE TABLE "handoff_messages" (
 	CONSTRAINT "handoff_messages_body_check" CHECK ("handoff_messages"."body" IS NULL OR char_length("handoff_messages"."body") BETWEEN 1 AND 20000)
 );
 --> statement-breakpoint
+CREATE TABLE "session_ending_notices" (
+	"receipt_id" uuid NOT NULL,
+	"user_id" uuid NOT NULL,
+	"asked_as" text NOT NULL,
+	"way" text NOT NULL,
+	"told_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"seen_at" timestamp with time zone,
+	CONSTRAINT "session_ending_notices_receipt_id_user_id_pk" PRIMARY KEY("receipt_id","user_id"),
+	CONSTRAINT "session_ending_notices_check" CHECK ("session_ending_notices"."asked_as" IN ('requester', 'agent_admin') AND "session_ending_notices"."way" IN ('slack', 'inbox'))
+);
+--> statement-breakpoint
+CREATE TABLE "session_endings" (
+	"receipt_id" uuid PRIMARY KEY NOT NULL,
+	"session_id" uuid NOT NULL,
+	"turn_id" bigint,
+	"open_push_ids" uuid[] NOT NULL,
+	"work" jsonb,
+	"gone_at" timestamp with time zone,
+	"told_at" timestamp with time zone,
+	"next_look_at" timestamp with time zone DEFAULT now(),
+	"read_due_at" timestamp with time zone,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL
+);
+--> statement-breakpoint
 ALTER TABLE "sessions" ADD COLUMN "handed_by_agent_id" uuid;--> statement-breakpoint
 ALTER TABLE "sessions" ADD COLUMN "handed_from_session_id" uuid;--> statement-breakpoint
 ALTER TABLE "agent_handoffs" ADD CONSTRAINT "agent_handoffs_giver_session_id_sessions_id_fk" FOREIGN KEY ("giver_session_id") REFERENCES "public"."sessions"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
@@ -75,6 +99,8 @@ ALTER TABLE "agent_handoffs" ADD CONSTRAINT "agent_handoffs_receiver_session_id_
 ALTER TABLE "agent_handoffs" ADD CONSTRAINT "agent_handoffs_giver_fk" FOREIGN KEY ("workspace_id","giver_agent_id") REFERENCES "public"."agents"("workspace_id","id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "agent_handoffs" ADD CONSTRAINT "agent_handoffs_receiver_fk" FOREIGN KEY ("workspace_id","receiver_agent_id") REFERENCES "public"."agents"("workspace_id","id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "handoff_messages" ADD CONSTRAINT "handoff_messages_handoff_id_agent_handoffs_id_fk" FOREIGN KEY ("handoff_id") REFERENCES "public"."agent_handoffs"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "session_ending_notices" ADD CONSTRAINT "session_ending_notices_receipt_id_session_endings_receipt_id_fk" FOREIGN KEY ("receipt_id") REFERENCES "public"."session_endings"("receipt_id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "session_endings" ADD CONSTRAINT "session_endings_session_id_sessions_id_fk" FOREIGN KEY ("session_id") REFERENCES "public"."sessions"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 CREATE UNIQUE INDEX "agent_handoffs_session_send_uniq" ON "agent_handoffs" USING btree ("giver_session_id","giver_turn_sequence","send_key") WHERE "agent_handoffs"."giver_session_id" IS NOT NULL;--> statement-breakpoint
 CREATE UNIQUE INDEX "agent_handoffs_turn_send_uniq" ON "agent_handoffs" USING btree ("giver_turn_id","send_key") WHERE "agent_handoffs"."giver_turn_id" IS NOT NULL;--> statement-breakpoint
 CREATE INDEX "agent_handoffs_topic_idx" ON "agent_handoffs" USING btree ("giver_topic_id","created_at");--> statement-breakpoint
@@ -82,4 +108,8 @@ CREATE INDEX "agent_handoffs_open_idx" ON "agent_handoffs" USING btree ("state",
 CREATE INDEX "agent_handoffs_untold_idx" ON "agent_handoffs" USING btree ("ended_at") WHERE "agent_handoffs"."state" = 'ended' AND "agent_handoffs"."end_told_at" IS NULL;--> statement-breakpoint
 CREATE INDEX "agent_handoffs_giver_idx" ON "agent_handoffs" USING btree ("workspace_id","giver_agent_id","created_at");--> statement-breakpoint
 CREATE INDEX "agent_handoffs_receiver_idx" ON "agent_handoffs" USING btree ("workspace_id","receiver_agent_id","created_at");--> statement-breakpoint
-CREATE INDEX "handoff_messages_sources_idx" ON "handoff_messages" USING gin ("sources" jsonb_path_ops) WHERE "handoff_messages"."sources" IS NOT NULL;
+CREATE INDEX "handoff_messages_sources_idx" ON "handoff_messages" USING gin ("sources" jsonb_path_ops) WHERE "handoff_messages"."sources" IS NOT NULL;--> statement-breakpoint
+CREATE INDEX "session_ending_notices_inbox_idx" ON "session_ending_notices" USING btree ("user_id") WHERE "session_ending_notices"."seen_at" IS NULL;--> statement-breakpoint
+CREATE INDEX "session_endings_session_idx" ON "session_endings" USING btree ("session_id");--> statement-breakpoint
+CREATE INDEX "session_endings_look_idx" ON "session_endings" USING btree ("next_look_at") WHERE "session_endings"."next_look_at" IS NOT NULL;--> statement-breakpoint
+CREATE INDEX "session_endings_read_idx" ON "session_endings" USING btree ("read_due_at") WHERE "session_endings"."read_due_at" IS NOT NULL;

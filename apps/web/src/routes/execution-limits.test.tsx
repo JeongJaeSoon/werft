@@ -470,6 +470,14 @@ describe("a switch", () => {
   const toggle = () =>
     screen.findByRole("switch", { name: title("closeLinks") });
 
+  test("the thread link switch says a session a person ended is outside it", async () => {
+    open();
+    await toggle();
+    within(await rowOf("closeLinks")).getByText(
+      /사람이 종료한 세션의 연결은 이 설정과 상관없이 끊깁니다/,
+    );
+  });
+
   test("saves at once, only its own key", async () => {
     const { patches } = open();
     const user = await setupUser();

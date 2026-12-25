@@ -4,7 +4,6 @@ import {
 } from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
 import {
-  conversationSessionSourceParticipation,
   deleteChannelEngagements,
   deleteChannelSummary,
   deleteRoutineTurnsOverBy,
@@ -35,6 +34,7 @@ import {
 } from "./channel-introductions.ts";
 import { lockNoticeApp, uncarryNotices } from "./publish-notices.ts";
 import { dropSlackPostAuthors } from "./slack-post-authors.ts";
+import { slackSourceDeletionParticipation } from "./source-deletion-participation.ts";
 
 /** What one delete removes. */
 type ConversationRecordCounts = {
@@ -546,7 +546,7 @@ export async function removeConversationRecords(
       ...(await stopSessionsOnDeletedSource(
         db,
         { ...place, ts },
-        conversationSessionSourceParticipation,
+        slackSourceDeletionParticipation,
       )),
     );
   }

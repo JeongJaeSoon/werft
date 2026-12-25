@@ -87,6 +87,7 @@ import {
   NO_REQUESTER,
   pinnedLimitOf,
   recordCallerLimited,
+  requesterAuthOf,
   sessionCostsSeen,
   sessionReach,
   startReach,
@@ -115,6 +116,7 @@ import {
   encodeTurnCursor,
   rethrowCursorCastError,
 } from "../cursors.ts";
+import { dbNow } from "../db-clock.ts";
 import { captureWorkspaceMcpStart } from "../extensions/index.ts";
 import { captureGitHubPolicyStart } from "../github/index.ts";
 import { readWorkspaceLimitMode } from "../limits/index.ts";
@@ -129,22 +131,23 @@ import {
   executions,
   idempotencyKeys,
   receipts,
-  sessionEventArchives,
   sessions,
   turns,
   users,
   workerLaunches,
 } from "../schema.ts";
 import { auditReads, withheldTitle } from "./audit-reads.ts";
+import { availableActions } from "./available-actions.ts";
 import {
   closeWithoutSurface,
   type SessionCloseParticipation,
 } from "./close-participation.ts";
 import { contextGapAttention } from "./context-gap.ts";
-import { continuedTurn } from "./continued-turn.ts";
+import { continuationCancelled, continuedTurn } from "./continued-turn.ts";
 import { answeredCreate } from "./create-session-replay.ts";
 import { cutOffInputEdited } from "./cut-off-input.ts";
 import { drainAttention } from "./drain.ts";
+import { unconfirmedWorkOf } from "./ending-rows.ts";
 import { enqueueWithin } from "./enqueue.ts";
 import {
   type EventPageRow,
@@ -180,10 +183,10 @@ import {
   READ_AT,
   sessionStanding,
 } from "./pending-status.ts";
-import { newTurnQueue, turnPersonFlags } from "./queue-keys.ts";
+import { newTurnQueue, personTurn, turnPersonFlags } from "./queue-keys.ts";
 import { receiptReadFromRow } from "./receipt-reads.ts";
 import { insertAcceptance, principalReceipt } from "./receipt-writes.ts";
-import { startFreshAvailable } from "./recovery-control.ts";
+import { messageStartsOver, openNewContext } from "./recovery-control.ts";
 import { releaseStanding } from "./release-follow.ts";
 import { startupFailedAttention } from "./restore-failures.ts";
 import { resultParts } from "./result-parts.ts";
@@ -202,6 +205,7 @@ import {
   archiveChunkHolding,
   archiveChunksAfter,
   createArchivedEventCache,
+  LAST_EVENT_AT,
   sameChunks,
 } from "./session-event-archives.ts";
 import { recordStatus } from "./session-events.ts";
@@ -1000,7 +1004,19 @@ export function createPostgresSessionUnitOfWork(
         if (await participation.sessionHeld(tx, sessionId)) {
           return { outcome: "emergency_stopped" };
         }
-        if (refusesInput(session)) {
+        const requesterAuth =
+          platform === undefined
+            ? await requesterAuthOf(tx, input.principal.actor, requester)
+            : null;
+        // Only a person's own words go on from a session that stopped before
+        // it answered; a bot's or a key's wait for a person's.
+        const startsOver =
+          input.continueTurn === undefined &&
+          input.wokenBy === undefined &&
+          personTurn({ ...usageRecord(usage, requester), requesterAuth })
+            ? await messageStartsOver(tx, sessionId)
+            : null;
+        if (startsOver === null && refusesInput(session)) {
           return {
             outcome: "rejected",
             admissionState: session.admissionState,
@@ -1014,6 +1030,7 @@ export function createPostgresSessionUnitOfWork(
         // advisory reason (the run was not quiescent) holds nothing back.
         const pendingReason = session.checkpointPendingReason;
         if (
+          startsOver === null &&
           pendingReason !== null &&
           storedPendingReasonHoldsWork(pendingReason)
         ) {
@@ -1061,6 +1078,17 @@ export function createPostgresSessionUnitOfWork(
         }
         const refused = await admitInput(tx, { message, limits: input.limits });
         if (refused) return refused;
+        // Past every refusal above: they commit, and none may leave the
+        // session started over with no message to run.
+        if (startsOver !== null) {
+          await openNewContext(
+            tx,
+            startsOver.session,
+            startsOver.plan,
+            "The next message started a new context",
+            await dbNow(tx),
+          );
+        }
         const sequence = await inputSequence(tx, session);
         await insertQueuedTurn(tx, {
           sessionId: sessionId,
@@ -1115,8 +1143,9 @@ export function createPostgresSessionUnitOfWork(
           .set({
             // A session the scheduler gave up launching is left
             // `failed` with nothing queued; this input is what launches it
-            // again, so it reads as queued from here.
-            status: sql`CASE WHEN ${sessions.status} = 'failed' THEN 'queued'::session_status ELSE ${sessions.status} END`,
+            // again, so it reads as queued from here. So does one it started
+            // over.
+            status: sql`CASE WHEN ${sessions.status} = 'failed' OR ${startsOver !== null} THEN 'queued'::session_status ELSE ${sessions.status} END`,
             updatedAt: new Date(),
           })
           .where(eq(sessions.id, sessionId));
@@ -1157,40 +1186,6 @@ export function createPostgresSessionUnitOfWork(
 }
 
 const CREATED_AT_TEXT = sql<string>`${sessions.createdAt}::text`;
-// The newest event in stream order (ids are commit order within a session),
-// one index probe where max(created_at) visited every event of every listed
-// session; with none left in events, the last archived one. Qualified by
-// hand: drizzle renders a single-table select's columns bare, and a bare
-// "id" here would be the event's.
-const LAST_EVENT_AT = sql<Date | null>`coalesce((
-  SELECT e.created_at FROM ${events} e
-  WHERE e.session_id = ${sessions}.id
-  ORDER BY e.id DESC LIMIT 1
-), (
-  SELECT a.last_created_at FROM ${sessionEventArchives} a
-  WHERE a.session_id = ${sessions}.id
-  ORDER BY a.from_id DESC LIMIT 1
-))`.mapWith(events.createdAt);
-
-/** The turn a continuation queued was cancelled before it ran. */
-async function continuationCancelled(
-  tx: Database,
-  sessionId: string,
-  result: unknown,
-): Promise<boolean> {
-  const parsed = postSessionMessageResponseSchema.safeParse(result);
-  if (!parsed.success) return false;
-  const [turn] = await tx
-    .select({ status: turns.status })
-    .from(turns)
-    .where(
-      and(
-        eq(turns.sessionId, sessionId),
-        eq(turns.sequence, Number(parsed.data.turn_id)),
-      ),
-    );
-  return turn?.status === "cancelled";
-}
 
 type SessionRow = typeof sessions.$inferSelect;
 
@@ -1756,6 +1751,14 @@ export function createPostgresSessionReader(
             ...summary,
             running_runtime: await runningRuntimeOf(tx, row.executionId),
             holds_execution: row.executionId !== null,
+            ending:
+              row.executionId !== null &&
+              (row.admissionState === "closed" ||
+                row.admissionState === "closing"),
+            unconfirmed_work:
+              row.admissionState === "closed"
+                ? await unconfirmedWorkOf(tx, row.id)
+                : [],
             ...(await sessionDetailFlags(tx, row)),
             ...(workspaceLimitMode === undefined
               ? {}
@@ -1789,7 +1792,7 @@ export function createPostgresSessionReader(
                   ? null
                   : (checkpoint?.transcriptBytes ?? null),
               ),
-            start_fresh_available: await startFreshAvailable(tx, sessionId),
+            ...(await availableActions(tx, row, read.pendingCount)),
             // A removal begun before the close (taken while it was paused)
             // may still be running or have run: no keep to promise then.
             workspace_retained_until:

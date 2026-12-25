@@ -48,7 +48,8 @@ export function idempotencyConflict(): never {
 }
 
 // Pausing/paused, resuming and closed each have their own code; stopped
-// requires an explicit resume; recovery_required blocks all input.
+// requires an explicit resume; recovery_required takes only a person's message
+// that starts it over.
 const ADMISSION_REJECTIONS: Record<
   Exclude<AdmissionState, "active">,
   { code: ApiErrorCode; message: string }

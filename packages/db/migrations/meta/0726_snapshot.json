@@ -1,5 +1,5 @@
 {
-  "id": "5570b38c-95cc-4b5b-8c50-a42261ec1a92",
+  "id": "383e2060-cffd-4063-b431-128c9bfbb61a",
   "prevId": "39236fa1-e2c9-4960-a987-beb34929733d",
   "version": "7",
   "dialect": "postgresql",
@@ -28267,6 +28267,237 @@
           "value": "(\"session_cleanups\".\"deferred_at\" IS NULL) = (\"session_cleanups\".\"deferred_reason\" IS NULL)\n        AND (\"session_cleanups\".\"deferred_at\" IS NULL OR \"session_cleanups\".\"state\" = 'restored')\n        AND (\"session_cleanups\".\"deferred_reason\" IS NULL\n          OR \"session_cleanups\".\"deferred_reason\" IN ('push_request_undecided','recovery_required'))"
         }
       },
+      "isRLSEnabled": false
+    },
+    "public.session_ending_notices": {
+      "name": "session_ending_notices",
+      "schema": "",
+      "columns": {
+        "receipt_id": {
+          "name": "receipt_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "asked_as": {
+          "name": "asked_as",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "way": {
+          "name": "way",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "told_at": {
+          "name": "told_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "seen_at": {
+          "name": "seen_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "session_ending_notices_inbox_idx": {
+          "name": "session_ending_notices_inbox_idx",
+          "columns": [
+            {
+              "expression": "user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"session_ending_notices\".\"seen_at\" IS NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "session_ending_notices_receipt_id_session_endings_receipt_id_fk": {
+          "name": "session_ending_notices_receipt_id_session_endings_receipt_id_fk",
+          "tableFrom": "session_ending_notices",
+          "tableTo": "session_endings",
+          "columnsFrom": [
+            "receipt_id"
+          ],
+          "columnsTo": [
+            "receipt_id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "session_ending_notices_receipt_id_user_id_pk": {
+          "name": "session_ending_notices_receipt_id_user_id_pk",
+          "columns": [
+            "receipt_id",
+            "user_id"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "session_ending_notices_check": {
+          "name": "session_ending_notices_check",
+          "value": "\"session_ending_notices\".\"asked_as\" IN ('requester', 'agent_admin') AND \"session_ending_notices\".\"way\" IN ('slack', 'inbox')"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.session_endings": {
+      "name": "session_endings",
+      "schema": "",
+      "columns": {
+        "receipt_id": {
+          "name": "receipt_id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "session_id": {
+          "name": "session_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "turn_id": {
+          "name": "turn_id",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "open_push_ids": {
+          "name": "open_push_ids",
+          "type": "uuid[]",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "work": {
+          "name": "work",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "gone_at": {
+          "name": "gone_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "told_at": {
+          "name": "told_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "next_look_at": {
+          "name": "next_look_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false,
+          "default": "now()"
+        },
+        "read_due_at": {
+          "name": "read_due_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "session_endings_session_idx": {
+          "name": "session_endings_session_idx",
+          "columns": [
+            {
+              "expression": "session_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "session_endings_look_idx": {
+          "name": "session_endings_look_idx",
+          "columns": [
+            {
+              "expression": "next_look_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"session_endings\".\"next_look_at\" IS NOT NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "session_endings_read_idx": {
+          "name": "session_endings_read_idx",
+          "columns": [
+            {
+              "expression": "read_due_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"session_endings\".\"read_due_at\" IS NOT NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "session_endings_session_id_sessions_id_fk": {
+          "name": "session_endings_session_id_sessions_id_fk",
+          "tableFrom": "session_endings",
+          "tableTo": "sessions",
+          "columnsFrom": [
+            "session_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
       "isRLSEnabled": false
     },
     "public.attempts": {

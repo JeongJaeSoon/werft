@@ -119,7 +119,7 @@ const byNewest = (
     : Number(a.at < b.at) - Number(a.at > b.at);
 
 /** The sessions the person sees, by the doors the policy finds open to them. */
-async function viewerOf(
+export async function watchViewerOf(
   authorization: AuthorizationPolicy,
   caller: Caller,
 ): Promise<SessionViewer> {
@@ -150,7 +150,7 @@ export function createStoppedWaitService({
       const waits = await stopped.list({
         workspaceId: caller.ownerId as WorkspaceId,
         askedBy,
-        viewer: await viewerOf(authorization, caller),
+        viewer: await watchViewerOf(authorization, caller),
         limit: ANSWERABLE_PENDING_REQUESTS_MAX,
       });
       return waits.map((wait) => ({
@@ -294,7 +294,7 @@ export function createWatchService(deps: {
           agentId !== null && (await followUps.isInside(caller, agentId))
             ? null
             : person,
-        viewer: await viewerOf(authorization, caller),
+        viewer: await watchViewerOf(authorization, caller),
       };
       const waiting = await waits.page({ ...scope, state, cursor, limit });
       const rows = [

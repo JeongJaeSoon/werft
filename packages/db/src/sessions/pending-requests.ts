@@ -76,10 +76,7 @@ import {
 } from "./answer-refusal.ts";
 import { sessionCleanedUp } from "./cleanup-hidden.ts";
 import { contextCoverage, contextGap } from "./context-gap.ts";
-import {
-  type ControlStageMeasure,
-  earliestUnknownTurn,
-} from "./control-locks.ts";
+import { earliestUnknownTurn } from "./control-locks.ts";
 import {
   type ContinuationSources,
   closeParkedGroup,
@@ -221,7 +218,6 @@ export async function recordLostInputWait(
   input: {
     sessionId: string;
     closed: ClosedRequest[];
-    measure?: ControlStageMeasure;
     now: Date;
   },
 ) {
@@ -232,7 +228,6 @@ export async function recordLostInputWait(
     stage: "lost",
     requestIds: lost.map((request) => request.requestId),
     turnRowId: turnRowIds.size === 1 ? ([...turnRowIds][0] ?? null) : null,
-    ...(input.measure ? { measure: input.measure } : {}),
     now: input.now,
   });
 }
@@ -1116,10 +1111,7 @@ export function createPostgresPendingRequests(
           .limit(1)
           .for("update");
         if (!session) return { outcome: "not_found" };
-        if (
-          session.sourceDeletedAt !== null &&
-          session.admissionState !== "pausing"
-        ) {
+        if (session.sourceDeletedAt !== null) {
           return { outcome: "source_deleted" };
         }
         if (session.takeoverRequiredAt !== null) {
@@ -1200,11 +1192,6 @@ export function createPostgresPendingRequests(
           };
         }
         if (pending.answeredAt !== null) return { outcome: "expired" };
-        // Only the draining turn's own question is still answered: a park
-        // left by an earlier turn would wait for a resume that never comes.
-        if (session.sourceDeletedAt !== null && pending.parkedAt !== null) {
-          return { outcome: "source_deleted" };
-        }
 
         const [last] = await tx
           .select({ sequence: max(pendingRequests.answerSequence) })

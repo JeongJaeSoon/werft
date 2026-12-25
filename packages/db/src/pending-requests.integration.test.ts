@@ -2333,6 +2333,8 @@ integration("pending requests and answers on PostgreSQL", () => {
       `question:${pending.requestId}`,
       "status:needs_input",
       `status:${detail?.status}`,
+      // The record that it closed.
+      "system",
     ]);
   });
 

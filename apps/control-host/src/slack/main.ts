@@ -233,18 +233,25 @@ export async function slackWaitMs(
 /**
  * What one inbox pass runs by: how long a task's reply is waited for, from the
  * console, or null while it cannot be read (nothing is judged on a time nobody
- * chose).
+ * chose), and whether ended work's threads let go of it. While that cannot be
+ * read they are taken to, so a mention there waits and is not turned away.
  */
 export async function slackInboxPassSettings(
   config: Pick<InstallationConfigSource, "get">,
-): Promise<{ taskReplyWaitMs: number | null }> {
+  logger: Pick<StructuredLogger, "warn">,
+): Promise<{ taskReplyWaitMs: number | null; closeLinks: boolean }> {
   const wait = await slackWaitMs(config, "slack_task_reply_wait_sec");
-  return { taskReplyWaitMs: wait.ms };
+  const links = await slackCloseLinks(config, logger);
+  return {
+    taskReplyWaitMs: wait.ms,
+    closeLinks: links.closeLinks || links.unread !== null,
+  };
 }
 
 /**
  * Whether this pass lets closed sessions' threads go, by the console's
- * `slack_close_links`. While it cannot be read no link closes and `unread`
+ * `slack_close_links`; a session a person ended lets go of its thread
+ * whatever it says. While it cannot be read no other link closes and `unread`
  * holds why: the rest of the pass runs, then the pass fails on it, and a
  * later pass closes what this one left.
  */
@@ -440,6 +447,7 @@ export function slackSessionHandler(deps: {
    * setting cannot be read.
    */
   taskReplyWaitMs?: number | null;
+  closeLinks?: boolean;
 }): SlackInboundHandler {
   const { db, environment, logger } = deps;
   const catalog = deps.catalog ?? slackCatalog(db, environment);
@@ -489,6 +497,7 @@ export function slackSessionHandler(deps: {
     ...(deps.taskReplyWaitMs === undefined
       ? {}
       : { taskReplyWaitMs: deps.taskReplyWaitMs }),
+    ...(deps.closeLinks === undefined ? {} : { closeLinks: deps.closeLinks }),
     mentionTurns: createMentionConversationTurns({
       calls: createConversationCalls({
         store: createPostgresConversationCalls(db, {
@@ -825,8 +834,9 @@ export function slackRoutineRuns(deps: {
   const { authorization, controls, sessions, channelMembers } =
     slackSessionServices(deps);
   const store = createPostgresRoutineStore(db);
+  const links = createPostgresSessionLinkStore(db);
   const threads = createThreadSessionRouter({
-    links: createPostgresSessionLinkStore(db),
+    links,
     sessions,
     conversations: createPostgresConversationStore(db),
   });
@@ -911,6 +921,7 @@ export function slackRoutineRuns(deps: {
     sessions,
     endSourceDeletedSession: (sessionId) =>
       endSourceDeletedSession(db, controls, sessionId),
+    links,
     logger,
   };
   return (options: { limit: number; deadline: number }) =>
@@ -1107,7 +1118,7 @@ export async function main(
     // The pass's one read of the console's settings: the inbox's wait now,
     // the outbox's hold and switch from the same.
     const config = installationConfigOf(db, logger);
-    const { taskReplyWaitMs } = await slackInboxPassSettings(config);
+    const inboxSettings = await slackInboxPassSettings(config, logger);
     const catalog = slackCatalog(db, environment);
     await catalog.refresh();
     const outbox = createPostgresSlackOutboxStore(db, {
@@ -1128,7 +1139,7 @@ export async function main(
           notices: createOutboxSlackNoticeSink(outbox),
           catalog,
           audienceCache,
-          taskReplyWaitMs,
+          ...inboxSettings,
         }),
       ),
       logger,

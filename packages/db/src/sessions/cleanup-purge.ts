@@ -83,6 +83,8 @@ export const PURGED_BY = {
   control_intents: "session_id",
   queue_messages: "session_id",
   events: "here",
+  session_ending_notices: "cascade",
+  session_endings: "session_id",
   session_event_archives: "session_id",
   session_title_requests: "session_id",
   session_repository_attachments: "session_id",
