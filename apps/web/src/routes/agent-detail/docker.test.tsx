@@ -109,6 +109,18 @@ test("a repository names the env lines no session can take", async () => {
   await screen.findByText("이 이름은 쓸 수 없음: XDG_CONFIG_HOME, PAGER");
 });
 
+for (const [locale, said] of [
+  ["ko", "그 세션의 도구는 세션 자격을 읽을 수 있습니다."],
+  ["en", "its tools can read its session credentials."],
+  ["ja", "そのセッションのツールはセッションの認証情報を読めます。"],
+] as const) {
+  test(`the choice says what a session with Docker can read in ${locale}`, async () => {
+    renderAt(page, routes().api, locale);
+    await group();
+    expect(document.body.textContent).toContain(said);
+  });
+}
+
 test("a refused save keeps the old choice even when Docker is unavailable", async () => {
   const { api, patches } = routes({ fail: true });
   renderAt(page, api);

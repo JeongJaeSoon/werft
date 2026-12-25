@@ -659,6 +659,9 @@ describe("inbox screen", () => {
       expect(rowLinks()).toEqual([
         `에이전트 ‘${base.name}’가 docker를 씁니다: acme/billing`,
       ]);
+      expect(panel.textContent).toContain(
+        "그 세션의 도구는 세션 자격을 읽을 수 있습니다.",
+      );
     });
 
     test("someone who manages no agent has no setup tab", async () => {

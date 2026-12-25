@@ -63,7 +63,7 @@ export const inboxKo = {
   "inbox.setup.noWait": "기다린 시간 없음",
   "inbox.docker.title": "에이전트 ‘{agent}’가 docker를 씁니다: {repository}",
   "inbox.docker.detail":
-    "{repository} 저장소의 .werft/config.yaml이 docker를 켰습니다. 막으려면 에이전트 설정에서 docker를 막아 주세요. 모든 저장소에 적용됩니다.",
+    "{repository} 저장소의 .werft/config.yaml이 docker를 켰습니다. 막으려면 에이전트 설정에서 docker를 막아 주세요. 모든 저장소에 적용됩니다. 따름을 고르면 저장소 파일이 docker를 켠 세션은 전용 VM에서 뜨고, 그 세션의 도구는 세션 자격을 읽을 수 있습니다. 진짜 키와 비밀의 진짜 값은 세션 밖에 있습니다.",
   "inbox.docker.open": "설정 열기",
   "inbox.list": "답할 요청",
   "inbox.col.request": "요청",
@@ -153,7 +153,7 @@ export const inboxEn: Record<keyof typeof inboxKo, string> = {
   "inbox.setup.noWait": "No wait time",
   "inbox.docker.title": "Agent '{agent}' uses docker: {repository}",
   "inbox.docker.detail":
-    ".werft/config.yaml in {repository} turned docker on. To stop it, block docker in the agent's settings. The block applies to every repository.",
+    ".werft/config.yaml in {repository} turned docker on. To stop it, block docker in the agent's settings. The block applies to every repository. When the agent follows repository settings, a session whose repository file turns Docker on starts in a dedicated VM, and its tools can read its session credentials. Real keys and the real values of secrets stay outside the session.",
   "inbox.docker.open": "Open settings",
   "inbox.list": "Requests to answer",
   "inbox.col.request": "Request",
@@ -246,7 +246,7 @@ export const inboxJa: Record<keyof typeof inboxKo, string> = {
   "inbox.docker.title":
     "エージェント「{agent}」がdockerを使います: {repository}",
   "inbox.docker.detail":
-    "{repository} の .werft/config.yaml がdockerを有効にしました。止めるにはエージェント設定でdockerをブロックしてください。すべてのリポジトリに適用されます。",
+    "{repository} の .werft/config.yaml がdockerを有効にしました。止めるにはエージェント設定でdockerをブロックしてください。すべてのリポジトリに適用されます。リポジトリの設定に従うと、リポジトリのファイルが Docker を有効にしたセッションは専用 VM で起動し、そのセッションのツールはセッションの認証情報を読めます。本物のキーと秘密の本当の値はセッションの外にあります。",
   "inbox.docker.open": "設定を開く",
   "inbox.list": "回答する依頼",
   "inbox.col.request": "リクエスト",

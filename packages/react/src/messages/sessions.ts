@@ -93,6 +93,9 @@ export const sessionsKo = {
   "session.isolation.level.reduced": "가벼움",
   "session.isolation.level.standard": "표준",
   "session.isolation.level.highest": "전용 VM",
+  "session.docker.title": "Docker",
+  "session.docker.note":
+    "docker 세션입니다. 이 세션의 도구는 세션 자격(이 세션에서만 통하는 토큰)을 읽을 수 있습니다. 진짜 키와 비밀의 진짜 값은 세션 밖에 있습니다.",
   "session.launches.title": "실행 기록",
   "session.launches.empty": "아직 실행 기록이 없습니다.",
   "session.launches.decidedBy.agent_setting": "에이전트 설정이 정함",
@@ -565,6 +568,9 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
   "session.isolation.level.reduced": "Light",
   "session.isolation.level.standard": "Standard",
   "session.isolation.level.highest": "Dedicated VM",
+  "session.docker.title": "Docker",
+  "session.docker.note":
+    "This is a Docker session. Tools in this session can read its session credentials (tokens that work only for this session). Real keys and the real values of secrets stay outside the session.",
   "session.launches.title": "Worker launches",
   "session.launches.empty": "No worker launches recorded yet.",
   "session.launches.decidedBy.agent_setting": "Set by the agent",
@@ -1055,6 +1061,9 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
   "session.isolation.level.reduced": "軽量",
   "session.isolation.level.standard": "標準",
   "session.isolation.level.highest": "専用VM",
+  "session.docker.title": "Docker",
+  "session.docker.note":
+    "Docker セッションです。このセッションのツールは、セッションの認証情報(このセッションでだけ使えるトークン)を読めます。本物のキーと秘密の本当の値はセッションの外にあります。",
   "session.launches.title": "起動の記録",
   "session.launches.empty": "起動の記録はまだありません。",
   "session.launches.decidedBy.agent_setting": "エージェントの設定で決定",

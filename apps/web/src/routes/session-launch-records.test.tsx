@@ -106,6 +106,55 @@ describe("the session's isolation level and launch records", () => {
     });
   }
 
+  for (const [locale, said, guide] of [
+    ["ko", sessionsKo["session.docker.note"], "자세히"],
+    ["en", sessionsEn["session.docker.note"], "Learn more"],
+    ["ja", sessionsJa["session.docker.note"], "詳しく"],
+  ] as const) {
+    test(`under the level, a session with Docker says what its tools can read in ${locale}`, async () => {
+      renderAt(
+        `/sessions/${SESSION_ID}?tab=info`,
+        routes(detail({ isolation_level: "highest", docker: true })),
+        locale,
+      );
+      const link = await screen.findByRole("link", {
+        name: new RegExp(`^${guide}`),
+      });
+      expect(link.getAttribute("href")).toBe(
+        `https://jeongjaesoon.github.io/werft/${locale}/run-server/self-hosting/explanation/isolation/#docker-session`,
+      );
+      const items = [
+        ...document.querySelectorAll("[data-slot=session-info] dt"),
+      ].map((term) => term.textContent);
+      expect(items.indexOf("Docker")).toBe(
+        items.indexOf(
+          { ko: sessionsKo, en: sessionsEn, ja: sessionsJa }[locale][
+            "session.isolation.title"
+          ],
+        ) + 1,
+      );
+      expect(link.closest("dd")?.textContent).toContain(said);
+    });
+  }
+
+  for (const [name, over] of [
+    ["without Docker", { docker: false }],
+    ["from an older API", {}],
+  ] as const) {
+    test(`a session ${name} says nothing of it`, async () => {
+      renderAt(
+        `/sessions/${SESSION_ID}?tab=info`,
+        routes(detail({ isolation_level: "highest", ...over })),
+      );
+      await waitFor(() =>
+        expect(
+          document.querySelector("[data-slot=session-info]")?.textContent,
+        ).toContain("전용 VM"),
+      );
+      expect(document.body.textContent).not.toMatch(/docker/i);
+    });
+  }
+
   test("lists the records on the info tab for a reader who may read them", async () => {
     renderAt(`/sessions/${SESSION_ID}?tab=info`, {
       ...routes(detail({ launch_records_readable: true })),
