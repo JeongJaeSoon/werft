@@ -84,7 +84,12 @@ function world(options: {
           if (refused instanceof Error) throw refused;
           if (refused === null) return null;
           asked.push(`${agentId} ${kind}`);
-          return { repo: { owner: "o", name: "r" }, permissions: {}, api };
+          return {
+            repo: { owner: "o", name: "r" },
+            permissions: {},
+            api,
+            unit: async () => "unit-1",
+          };
         },
       },
       logger: { warn: (_message, fields) => warned.push(fields) },

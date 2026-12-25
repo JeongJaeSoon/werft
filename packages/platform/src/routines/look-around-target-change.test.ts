@@ -87,7 +87,12 @@ function reader(options: {
             return { texts: [], whole: true, ...options.edits };
           },
         } as unknown as GitHubApi;
-        return { repo: { owner: "o", name: "r" }, permissions: {}, api };
+        return {
+          repo: { owner: "o", name: "r" },
+          permissions: {},
+          api,
+          unit: async () => "unit-1",
+        };
       },
     },
     apps: async (workspaceId) => (workspaceId === "ws-1" ? APPS : []),
