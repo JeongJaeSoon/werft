@@ -349,7 +349,6 @@ const SEEN = [
   "OTEL_TRACES_EXPORTER",
   "OTEL_TRACES_SAMPLER",
   "OTEL_TRACES_SAMPLER_ARG",
-  "PACKAGES_MIN_RELEASE_AGE_DAYS",
   "PATH",
   "PLATFORM_SECRET_KEY",
   "PLATFORM_SECRET_KEY_FILE",
@@ -377,23 +376,15 @@ const SEEN = [
   "SLACK_OIDC_REDIRECT_URI",
   "SLACK_ROLE_BATCH_SIZE",
   "SLACK_ROLE_HEALTH_STALE_SEC",
-  "SLACK_ROLE_INPUT_HOLD_SEC",
   "SLACK_ROLE_INTERVAL_SEC",
   "SLACK_ROLE_LEASE_SEC",
   "SLACK_ROLE_MAX_CONSECUTIVE_FAILURES",
   "SLACK_ROLE_PASS_TIMEOUT_SEC",
-  "SLACK_ROLE_TASK_REPLY_WAIT_SEC",
-  "SSE_REPLAY_MAX_BYTES",
   "TOKEN",
-  "TRACE_CONTENT_MAX_BYTES",
-  "TRACE_CONTENT_MODE",
   "TRACE_FENCED_GRACE_SEC",
-  "TRACE_INGEST_MAX_BYTES_PER_MIN",
-  "TRACE_INGEST_MAX_REQUEST_BYTES",
   "TRACE_INGEST_PORT",
   "TRACE_INGEST_URL",
   "TRACE_INSTALL_TENANT",
-  "TRACE_MAX_BYTES_PER_TRACE",
   "TRACE_TENANT_HEADER",
   "TRACE_TENANT_HEADERS_FILE",
   "UPGRADE_APPROVED_SESSIONS",
@@ -586,9 +577,6 @@ const NOT_NAMES_PASSED: Readonly<
     docker: 1,
     installedDescriptors: 1,
   },
-  "apps/control-host/src/wiring/installation-config-carry.ts": {
-    createPostgresInstallationConfigStore: 1,
-  },
   "apps/worker/src/config.ts": { egressCredentialUrl: 1, name: 1 },
   "apps/worker/src/conversation/config.ts": { name: 1 },
   "apps/worker/src/workspace.ts": { extra: 1, transport: 1 },
@@ -637,27 +625,6 @@ describe("environment variable names", () => {
       if (Object.keys(identifiers).length > 0) passing[path] = identifiers;
     });
     expect(passing).toEqual(NOT_NAMES_PASSED);
-  }, 60_000);
-
-  test("the Slack waits and the package age are read only where migrate carries them from", () => {
-    const files = Bun.spawnSync(["git", "ls-files", "apps", "packages"], {
-      cwd: root,
-    })
-      .stdout.toString()
-      .split("\n")
-      .filter(isServiceFile);
-    for (const name of [
-      "SLACK_ROLE_INPUT_HOLD_SEC",
-      "SLACK_ROLE_TASK_REPLY_WAIT_SEC",
-      "PACKAGES_MIN_RELEASE_AGE_DAYS",
-    ]) {
-      expect([
-        name,
-        files.filter((path) =>
-          namesRead(readFileSync(join(root, path), "utf8"), path).has(name),
-        ),
-      ]).toEqual([name, [CARRIED_TABLE]]);
-    }
   }, 60_000);
 
   test("each read form gives its name", () => {

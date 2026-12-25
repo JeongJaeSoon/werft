@@ -56,7 +56,7 @@ docker run --rm -i --network none --entrypoint bun <worker-image> \
 
 ## Web で決めるセッションルール [#웹에서-정하는-실행-한도]
 
-下の値は env ではなく管理者が **設定 > システム設定 > セッションルール**で保存します。設置全体に共通で、保存すると応答 API は即時、他の replica やループ役割は `10` 秒以内、保守 job は次回実行から反映されます。カッコ内の旧 env はどの役割も読みません。アップグレード時に migrate が一度だけ移行するのは、イベント再送のまとまり・トレース五つ・Web 入力の Slack 投稿待ち・作業中の返信の判断待ち・新しいパッケージ版の保留の旧 env だけです。それ以外の旧 env は migrate も読まず、値が残っていれば無視したという警告だけを出します。
+下の値は env ではなく管理者が **設定 > システム設定 > セッションルール**で保存します。設置全体に共通で、保存すると応答 API は即時、他の replica やループ役割は `10` 秒以内、保守 job は次回実行から反映されます。カッコ内の旧 env の値はどこでも読みません。値が残っていれば、migrate が無視したという警告だけを出します。
 
 | 設定（キー / 旧 env） | 既定値 | 範囲・単位 | 超過・ブロック時の動作 |
 | --- | --- | --- | --- |
@@ -235,7 +235,7 @@ Helm chart（[Kubernetes 設置](/run-server/self-hosting/kubernetes)）が valu
 | `EXECUTION_K8S_WORKER_EPHEMERAL_STORAGE_MB` | `worker.ephemeralStorageMb` | 既定 `1024` |
 | `SCHEDULER_NODE_CAPACITY_CHECK` | `scheduler.nodeCapacityCheck.enabled` | 既定 `false`、Node 読取 ClusterRole 作成 |
 | `PLATFORM_ALLOW_UNATTENDED_PERMISSIONS` | `api.extraEnv`（`slack.extraEnv` 優先） | api・slack 共通カタログ設定 |
-| 移行済みセッションルールの旧 env | `config.limits`, `*.extraEnv`, `slack.inputHoldSec` | migrate Job が `1` 度移行（大きな `TRACE_*` 数値は文字列引用必須） |
+| 読む箇所のない旧 env: `SSE_REPLAY_MAX_BYTES`, `TRACE_CONTENT_MODE`, `TRACE_CONTENT_MAX_BYTES`, `TRACE_INGEST_MAX_REQUEST_BYTES`, `TRACE_INGEST_MAX_BYTES_PER_MIN`, `TRACE_MAX_BYTES_PER_TRACE`, `SLACK_ROLE_INPUT_HOLD_SEC`, `SLACK_ROLE_TASK_REPLY_WAIT_SEC`, `PACKAGES_MIN_RELEASE_AGE_DAYS` | `config.limits`, `api.extraEnv`, `slack.extraEnv`, `slack.inputHoldSec` | 値が残っていれば migrate Job が無視したという警告だけを出します。消して、値はコンソールのセッションルールに置きます |
 | 読む箇所のない旧 env: `PENDING_REQUEST_TTL_SEC`, `STORAGE_LIMIT_BYTES`, `SESSION_COST_LIMIT_USD`, `SESSION_TOKEN_LIMIT`, `WORKSPACE_ENFORCE`, `MAX_TURN_SECONDS`, `PROVIDER_MAX_RETRIES`, `SESSION_ARCHIVE_AFTER_DAYS`, `SESSION_ARCHIVE_DRY_RUN`, `EXECUTION_WORKSPACE_STOPPED_TTL_SEC`, `EXECUTION_WORKSPACE_PAUSED_TTL_SEC` | `config.limits`, `api.extraEnv`, `scheduler.extraEnv`, `api.workspaceEnforce`, `sessionArchive.afterDays`・`dryRun` | 値が残っていれば migrate Job が無視したという警告だけを出します。消して、値はコンソールのセッションルールに置きます |
 | 読む箇所のない旧 env: `WORKER_IDLE_TIMEOUT_SEC`, `EXECUTION_WORKSPACE_GC_MIN_AGE_SEC`, `CHECKPOINT_GC_DRY_RUN`, `RECONCILER_DRY_RUN`, `SLACK_ROLE_CLOSE_LINKS` | `worker.idleTimeoutSeconds`, `worker.workspace.gcMinAgeSec`, `checkpointGc.dryRun`, `reconciler.extraEnv`, `slack.extraEnv` | 値が残っていれば migrate Job が無視したという警告だけを出します。消して、値はコンソールのセッションルールに置きます |
 

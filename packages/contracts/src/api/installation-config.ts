@@ -94,11 +94,9 @@ export const budgetTimeZoneSchema = z
 
 /**
  * The settings of the whole installation an owner keeps in the console, by
- * key. `env` is the variable they were read from before: migrate carries it
- * in once, while the key has no saved value, and nothing reads it again. A
- * key born in the console has none. `removedEnv` is such a variable a
- * release on carries no more: migrate only says it ignored it, and a row it
- * refused before still names it.
+ * key. `removedEnv` is the variable a key was read from before: nothing takes
+ * its value any more, migrate only says it ignored it, and a row an earlier
+ * migrate refused still names it. A key born in the console has none.
  */
 export const INSTALLATION_CONFIG = {
   /** How long a registered permission or question takes answers. */
@@ -446,7 +444,7 @@ export const INSTALLATION_CONFIG = {
    * event; read when a stream opens.
    */
   event_replay_batch_bytes: {
-    env: "SSE_REPLAY_MAX_BYTES",
+    removedEnv: "SSE_REPLAY_MAX_BYTES",
     schema: z.number().int().min(1).max(EVENT_REPLAY_BATCH_BYTES_MAX),
     default: MIB,
   },
@@ -455,19 +453,19 @@ export const INSTALLATION_CONFIG = {
    * spans. A workspace may only turn them off. Read at each claim and input.
    */
   trace_content_mode: {
-    env: "TRACE_CONTENT_MODE",
+    removedEnv: "TRACE_CONTENT_MODE",
     schema: z.enum(["full", "metadata"]),
     default: "full",
   },
   /** Bytes of one content attribute on a span; read at each claim. */
   trace_content_bytes: {
-    env: "TRACE_CONTENT_MAX_BYTES",
+    removedEnv: "TRACE_CONTENT_MAX_BYTES",
     schema: z.number().int().min(1).max(TRACE_CONTENT_BYTES_MAX),
     default: 32_768,
   },
   /** Bytes of one request the trace ingest takes; read at each request. */
   trace_ingest_request_bytes: {
-    env: "TRACE_INGEST_MAX_REQUEST_BYTES",
+    removedEnv: "TRACE_INGEST_MAX_REQUEST_BYTES",
     schema: z.number().int().min(1).max(TRACE_INGEST_REQUEST_BYTES_MAX),
     default: 4 * MIB,
   },
@@ -476,7 +474,7 @@ export const INSTALLATION_CONFIG = {
    * answers 429 with Retry-After. Read at each request.
    */
   trace_ingest_bytes_per_minute: {
-    env: "TRACE_INGEST_MAX_BYTES_PER_MIN",
+    removedEnv: "TRACE_INGEST_MAX_BYTES_PER_MIN",
     schema: z.number().int().min(1).max(TRACE_INGEST_BYTES_MAX),
     default: 32 * MIB,
   },
@@ -485,7 +483,7 @@ export const INSTALLATION_CONFIG = {
    * them its spans go on without it. Read at each request.
    */
   trace_bytes_per_trace: {
-    env: "TRACE_MAX_BYTES_PER_TRACE",
+    removedEnv: "TRACE_MAX_BYTES_PER_TRACE",
     schema: z.number().int().min(1).max(TRACE_INGEST_BYTES_MAX),
     default: 20 * MIB,
   },
@@ -494,7 +492,7 @@ export const INSTALLATION_CONFIG = {
    * place that post before it closes unsent. Read at each Slack pass.
    */
   slack_input_hold_sec: {
-    env: "SLACK_ROLE_INPUT_HOLD_SEC",
+    removedEnv: "SLACK_ROLE_INPUT_HOLD_SEC",
     schema: z.number().int().min(1).max(SLACK_INPUT_HOLD_SEC_MAX),
     default: 3600,
   },
@@ -504,7 +502,7 @@ export const INSTALLATION_CONFIG = {
    * turn that answers it; 0 waits for none. Read at each Slack pass.
    */
   slack_task_reply_wait_sec: {
-    env: "SLACK_ROLE_TASK_REPLY_WAIT_SEC",
+    removedEnv: "SLACK_ROLE_TASK_REPLY_WAIT_SEC",
     schema: z.number().int().min(0).max(SLACK_TASK_REPLY_WAIT_SEC_MAX),
     default: 30,
   },
@@ -513,7 +511,7 @@ export const INSTALLATION_CONFIG = {
    * 0 takes every release. Read at each package grant.
    */
   packages_min_release_age_days: {
-    env: "PACKAGES_MIN_RELEASE_AGE_DAYS",
+    removedEnv: "PACKAGES_MIN_RELEASE_AGE_DAYS",
     schema: z.number().int().min(0).max(PACKAGES_MIN_RELEASE_AGE_DAYS_MAX),
     default: 7,
   },
@@ -554,14 +552,6 @@ export const INSTALLATION_CONFIG = {
 } as const;
 
 /** The env variable a key was read from before, if it ever was. */
-export function installationConfigEnvOf(
-  key: InstallationConfigKey,
-): string | undefined {
-  const entry = INSTALLATION_CONFIG[key];
-  return "env" in entry ? entry.env : undefined;
-}
-
-/** The env variable a key was carried from once, and is carried from no more. */
 export function installationConfigRemovedEnvOf(
   key: InstallationConfigKey,
 ): string | undefined {

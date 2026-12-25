@@ -3044,8 +3044,8 @@ for (const [label, args, want] of [
   }
 }
 // The workspace TTLs reach migrate, to be named as ignored, as the scheduler
-// read them: its extraEnv over config.limits, never the api's. An explicit ""
-// goes as a blank migrate names nothing for. scheduler.extraEnv still reaches
+// read them: its extraEnv over config.limits, never the api's. Migrate
+// names nothing for an explicit "". scheduler.extraEnv still reaches
 // the scheduler verbatim, where nothing reads it; config.limits no longer
 // does.
 for (const [label, args, want, passedThrough] of [
@@ -3072,7 +3072,7 @@ for (const [label, args, want, passedThrough] of [
       "--set-json",
       'scheduler.extraEnv={"EXECUTION_WORKSPACE_PAUSED_TTL_SEC":""}',
     ],
-    { EXECUTION_WORKSPACE_PAUSED_TTL_SEC: " " },
+    { EXECUTION_WORKSPACE_PAUSED_TTL_SEC: "" },
     ["EXECUTION_WORKSPACE_PAUSED_TTL_SEC"],
   ],
 ] as const) {
@@ -3179,7 +3179,7 @@ for (const [label, args, want, passedThrough] of [
         "--set-json",
         'scheduler.extraEnv={"EXECUTION_WORKSPACE_GC_MIN_AGE_SEC":""}',
       ],
-      { EXECUTION_WORKSPACE_GC_MIN_AGE_SEC: " " },
+      { EXECUTION_WORKSPACE_GC_MIN_AGE_SEC: "" },
       { scheduler: "", checkpoint: undefined },
     ],
   ] as const) {
@@ -3221,11 +3221,9 @@ for (const [label, args, want, passedThrough] of [
     }
   }
 }
-// The event replay size and the trace content and ingest sizes are carried
-// as the API read them: api.extraEnv, then config.limits. An empty replay
-// size stopped the API, so it goes as a blank migrate refuses; an empty
-// trace key was unset and stays "". The API keeps its extraEnv lines for the
-// release before.
+// The event replay size and the trace content and ingest sizes go to migrate
+// from where the API read them: api.extraEnv, then config.limits. The API
+// keeps its own extraEnv lines.
 {
   const TRACE_NAMES = [
     "SSE_REPLAY_MAX_BYTES",
@@ -3261,7 +3259,7 @@ for (const [label, args, want, passedThrough] of [
         "--set-json",
         'api.extraEnv={"SSE_REPLAY_MAX_BYTES":"","TRACE_CONTENT_MODE":""}',
       ],
-      { SSE_REPLAY_MAX_BYTES: " ", TRACE_CONTENT_MODE: "" },
+      { SSE_REPLAY_MAX_BYTES: "", TRACE_CONTENT_MODE: "" },
       "",
     ],
   ] as const) {
@@ -3298,12 +3296,10 @@ for (const [label, args, want, passedThrough] of [
     }
   }
 }
-// The Slack waits are carried as the slack role read them: slack.extraEnv,
-// then config.limits, and for the input hold then slack.inputHoldSec; the
-// package age as the API read it. An empty Slack wait stopped the slack
-// role, so it goes as a blank migrate refuses; an empty package age was
-// unset and stays "". The slack role keeps slack.inputHoldSec for the
-// release before.
+// The Slack waits go to migrate from where the slack role read them:
+// slack.extraEnv, then config.limits, and for the input hold then
+// slack.inputHoldSec; the package age from where the API did. The slack role
+// is handed its own extraEnv alone.
 {
   const NAMES = [
     "SLACK_ROLE_INPUT_HOLD_SEC",
@@ -3316,7 +3312,7 @@ for (const [label, args, want, passedThrough] of [
       "slack.inputHoldSec alone",
       ["--set", "slack.inputHoldSec=7200"],
       { SLACK_ROLE_INPUT_HOLD_SEC: "7200" },
-      "7200",
+      undefined,
     ],
     [
       "config.limits over slack.inputHoldSec",
@@ -3330,7 +3326,7 @@ for (const [label, args, want, passedThrough] of [
         SLACK_ROLE_INPUT_HOLD_SEC: "900",
         PACKAGES_MIN_RELEASE_AGE_DAYS: "3",
       },
-      "7200",
+      undefined,
     ],
     [
       "extraEnv over config.limits",
@@ -3360,8 +3356,8 @@ for (const [label, args, want, passedThrough] of [
         'api.extraEnv={"PACKAGES_MIN_RELEASE_AGE_DAYS":""}',
       ],
       {
-        SLACK_ROLE_INPUT_HOLD_SEC: " ",
-        SLACK_ROLE_TASK_REPLY_WAIT_SEC: " ",
+        SLACK_ROLE_INPUT_HOLD_SEC: "",
+        SLACK_ROLE_TASK_REPLY_WAIT_SEC: "",
         PACKAGES_MIN_RELEASE_AGE_DAYS: "",
       },
       "",
@@ -4334,8 +4330,8 @@ for (const place of ISOLATION_ENV_PLACES) {
 
 // The worker idle time reaches migrate, to be named as ignored, as the
 // scheduler read it: its extraEnv, then config.limits, then
-// worker.idleTimeoutSeconds. The chart does not judge the value, and an
-// empty one goes as a blank migrate names nothing for. The scheduler gets
+// worker.idleTimeoutSeconds. The chart does not judge the value, and
+// migrate names nothing for an empty one. The scheduler gets
 // worker.idleTimeoutSeconds no more; its own extraEnv line is the operator's.
 for (const [label, args, carriedWant, schedulerWant] of [
   ["unset", [], undefined, undefined],
@@ -4367,7 +4363,7 @@ for (const [label, args, carriedWant, schedulerWant] of [
   [
     "an explicit empty value",
     ["--set-json", 'scheduler.extraEnv={"WORKER_IDLE_TIMEOUT_SEC":""}'],
-    " ",
+    "",
     "",
   ],
 ] as const) {

@@ -148,6 +148,14 @@ SDK가 올라가면 이미지의 런타임 버전이 바뀐다. 새 세션은 �
 - **`API_MEMORY_MB`를 직접 정한 설치는 1024를 더한다.** `api`의 `/tmp`가 메모리에 있어 이 한도에 든다. 기본값은 `7168`에서 `8192`로 올랐다.
 - 되돌릴 때 지울 것은 없다. `CONVERSATION_RUNTIME_TOKEN`으로 돌던 앞선 판은 그 값이 설정에 남아 있으면 다시 그 값을 받는다. 되돌릴 수 있는 동안에는 값을 남겨 둔다.
 
+#### 세션 규칙으로 옮긴 아홉 env를 버리는 릴리스
+
+이 릴리스부터 migrate는 `SSE_REPLAY_MAX_BYTES`·`TRACE_CONTENT_MODE`·`TRACE_CONTENT_MAX_BYTES`·`TRACE_INGEST_MAX_REQUEST_BYTES`·`TRACE_INGEST_MAX_BYTES_PER_MIN`·`TRACE_MAX_BYTES_PER_TRACE`·`SLACK_ROLE_INPUT_HOLD_SEC`·`SLACK_ROLE_TASK_REPLY_WAIT_SEC`·`PACKAGES_MIN_RELEASE_AGE_DAYS`를 옮기지 않는다. 아홉 값은 `v0.6.15`부터 콘솔의 세션 규칙이 정한다. migration은 없다.
+
+- **`v0.6.14` 이하에서 올리면 `v0.6.15`부터 `v0.6.18` 사이의 판을 먼저 거친다.** 그 판의 migrate가 옛 값을 옮긴다. 거치지 않고 바로 올리면 아홉 값은 기본값으로 돈다. 특히 `TRACE_CONTENT_MODE=metadata`로 돌던 설치는 프롬프트와 답변이 트레이스 수집기로 나간다.
+- 앞선 migrate가 범위 밖 값이라 옮기지 못해 막아 둔 값은 이 릴리스에서도 막혀 있다. 콘솔에서 값을 저장하면 풀린다.
+- 값이 남아 있으면 migrate 로그에 `Ignored removed settings: <이름>`이 남는다. Compose env와 Helm `config.limits`·`api.extraEnv`·`slack.extraEnv`·`slack.inputHoldSec`에서 지운다. `v0.6.15` 이후의 판으로 되돌려도 저장한 값이 그대로 쓰이므로 다시 넣지 않는다.
+
 ### `v0.6.17` 다음 판으로 올릴 때
 
 #### 사람이 시작하지 않은 "나만 보기" 세션을 찾는 릴리스

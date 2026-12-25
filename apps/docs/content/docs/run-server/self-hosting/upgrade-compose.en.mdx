@@ -151,6 +151,15 @@ Whichever files you use, if you run the response server on `v0.6.15` or earlier,
 - **If you set `API_MEMORY_MB` yourself, add 1024.** The `api`'s `/tmp` is memory and counts toward this limit. The default went from `7168` to `8192`.
 - There is nothing to delete when rolling back. An earlier release that ran on `CONVERSATION_RUNTIME_TOKEN` takes the value again if it is still in the settings, so keep it there while you may roll back.
 
+<a id="세션-규칙으로-옮긴-아홉-env를-버리는-릴리스" />
+#### Release that drops the nine envs moved to Session rules
+
+From this release migrate no longer carries in `SSE_REPLAY_MAX_BYTES`, `TRACE_CONTENT_MODE`, `TRACE_CONTENT_MAX_BYTES`, `TRACE_INGEST_MAX_REQUEST_BYTES`, `TRACE_INGEST_MAX_BYTES_PER_MIN`, `TRACE_MAX_BYTES_PER_TRACE`, `SLACK_ROLE_INPUT_HOLD_SEC`, `SLACK_ROLE_TASK_REPLY_WAIT_SEC` and `PACKAGES_MIN_RELEASE_AGE_DAYS`. The console's Session rules have set the nine values since `v0.6.15`. There is no migration.
+
+- **From `v0.6.14` or earlier, go through a release between `v0.6.15` and `v0.6.18` first.** Its migrate carries the old values in. If you upgrade straight to this release, the nine run on their defaults. In particular, an installation that ran with `TRACE_CONTENT_MODE=metadata` sends prompts and replies to the trace collector.
+- A value an earlier migrate could not carry in because it was out of range is still blocked in this release. Save a value in the console to clear it.
+- If a value is still set, the migrate log has `Ignored removed settings: <name>`. Remove it from the Compose env and from Helm `config.limits`, `api.extraEnv`, `slack.extraEnv` and `slack.inputHoldSec`. Do not put it back to roll back to `v0.6.15` or later: that release uses the saved value.
+
 <a id="v0617-다음-판으로-올릴-때" />
 ### Upgrading past `v0.6.17`
 

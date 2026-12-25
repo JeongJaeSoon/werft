@@ -151,6 +151,15 @@ SDK が上がるとイメージ搭載のランタイムバージョンが変わ�
 - **`API_MEMORY_MB` を自分で決めている場合は 1024 を足します。** `api` の `/tmp` はメモリ上にあり、この上限に含まれます。既定値は `7168` から `8192` に上がりました。
 - 戻すときに消すものはありません。`CONVERSATION_RUNTIME_TOKEN` で動いていた前の版は、その値が設定に残っていれば再び受け付けます。戻す可能性がある間は値を残しておきます。
 
+<a id="세션-규칙으로-옮긴-아홉-env를-버리는-릴리스" />
+#### セッションルールへ移した九つの env を捨てるリリース
+
+このリリースから migrate は `SSE_REPLAY_MAX_BYTES`・`TRACE_CONTENT_MODE`・`TRACE_CONTENT_MAX_BYTES`・`TRACE_INGEST_MAX_REQUEST_BYTES`・`TRACE_INGEST_MAX_BYTES_PER_MIN`・`TRACE_MAX_BYTES_PER_TRACE`・`SLACK_ROLE_INPUT_HOLD_SEC`・`SLACK_ROLE_TASK_REPLY_WAIT_SEC`・`PACKAGES_MIN_RELEASE_AGE_DAYS` を移しません。九つの値は `v0.6.15` からコンソールのセッションルールが決めています。migration はありません。
+
+- **`v0.6.14` 以前から上げる場合は、先に `v0.6.15` から `v0.6.18` までの版を経由します。** その版の migrate が古い値を移します。直接上げると、九つの値は既定値で動きます。特に `TRACE_CONTENT_MODE=metadata` で動かしていたインストールでは、プロンプトと応答がトレースのコレクターに送られます。
+- 前の migrate が範囲外のため移せずに止めた値は、このリリースでも止まったままです。コンソールで値を保存すると解けます。
+- 値が残っていると、migrate のログに `Ignored removed settings: <名前>` が残ります。Compose の env と Helm の `config.limits`・`api.extraEnv`・`slack.extraEnv`・`slack.inputHoldSec` から消します。`v0.6.15` 以降の版へ戻しても保存した値がそのまま使われるため、入れ直しません。
+
 <a id="v0617-다음-판으로-올릴-때" />
 ### `v0.6.17` より後の版へ上げるとき
 

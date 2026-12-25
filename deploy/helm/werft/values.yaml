@@ -315,10 +315,8 @@ slack:
     requests: {cpu: 100m, memory: 256Mi}
     limits: {memory: 1Gi}
   # How long a Slack row waits for its web input's post before it closes is
-  # the owner's, in Settings > System > Session rules. One still set
-  # here goes to the migrate Job, which carries it in while that setting has
-  # nothing saved, and to the slack role for a rollback to the release
-  # before; this release's slack role does not read it.
+  # set in the console now (Settings > System > Session rules). A value set
+  # here goes to the migrate Job only, to be named as ignored. Remove it.
   inputHoldSec: null
   nodeSelector: {}
   tolerations: []

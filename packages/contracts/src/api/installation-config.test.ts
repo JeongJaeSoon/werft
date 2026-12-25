@@ -4,7 +4,6 @@ import {
   INSTALLATION_CONFIG,
   INSTALLATION_CONFIG_KEYS,
   type InstallationConfigKey,
-  installationConfigEnvOf,
   installationConfigRemovedEnvOf,
   updateInstallationConfigRequestSchema,
 } from "./installation-config.ts";
@@ -148,57 +147,6 @@ const accepted: Record<InstallationConfigKey, unknown[]> = {
   slack_channel_kind_check_interval_hours: [1, 168],
 };
 
-test("the Slack waits and the package age keep the defaults their env parsers had", () => {
-  expect(
-    Object.fromEntries(
-      (
-        [
-          "slack_input_hold_sec",
-          "slack_task_reply_wait_sec",
-          "packages_min_release_age_days",
-        ] as const
-      ).map((key) => [
-        key,
-        [installationConfigEnvOf(key), INSTALLATION_CONFIG[key].default],
-      ]),
-    ),
-  ).toEqual({
-    slack_input_hold_sec: ["SLACK_ROLE_INPUT_HOLD_SEC", 3600],
-    slack_task_reply_wait_sec: ["SLACK_ROLE_TASK_REPLY_WAIT_SEC", 30],
-    packages_min_release_age_days: ["PACKAGES_MIN_RELEASE_AGE_DAYS", 7],
-  });
-});
-
-test("the replay and trace keys keep the defaults their env parsers had", () => {
-  expect(
-    Object.fromEntries(
-      (
-        [
-          "event_replay_batch_bytes",
-          "trace_content_mode",
-          "trace_content_bytes",
-          "trace_ingest_request_bytes",
-          "trace_ingest_bytes_per_minute",
-          "trace_bytes_per_trace",
-        ] as const
-      ).map((key) => [
-        key,
-        [installationConfigEnvOf(key), INSTALLATION_CONFIG[key].default],
-      ]),
-    ),
-  ).toEqual({
-    event_replay_batch_bytes: ["SSE_REPLAY_MAX_BYTES", 1_048_576],
-    trace_content_mode: ["TRACE_CONTENT_MODE", "full"],
-    trace_content_bytes: ["TRACE_CONTENT_MAX_BYTES", 32_768],
-    trace_ingest_request_bytes: ["TRACE_INGEST_MAX_REQUEST_BYTES", 4_194_304],
-    trace_ingest_bytes_per_minute: [
-      "TRACE_INGEST_MAX_BYTES_PER_MIN",
-      33_554_432,
-    ],
-    trace_bytes_per_trace: ["TRACE_MAX_BYTES_PER_TRACE", 20_971_520],
-  });
-});
-
 test("each key holds the range its env variable held", () => {
   for (const key of INSTALLATION_CONFIG_KEYS) {
     const { schema } = INSTALLATION_CONFIG[key];
@@ -231,7 +179,6 @@ test("a session whose worker left keeps its workspace 24 hours by default", () =
 
 test("the cleanup of unused sessions is off by default; a change turns it off with 0 or on with 30 to 3650 whole days", () => {
   expect(INSTALLATION_CONFIG.session_cleanup_after_days.default).toBe(0);
-  expect(installationConfigEnvOf("session_cleanup_after_days")).toBeUndefined();
   const change = (days: unknown) =>
     updateInstallationConfigRequestSchema.safeParse({
       session_cleanup_after_days: days,
@@ -275,7 +222,7 @@ test("a change naming the removed long-share or timed-park key is refused, with 
   }
 });
 
-test("the keys carried from no variable any more name the one they once were as removed, and none is carried too", () => {
+test("each key that was once an env variable names it as removed", () => {
   const removed = INSTALLATION_CONFIG_KEYS.flatMap((key) => {
     const name = installationConfigRemovedEnvOf(key);
     return name === undefined ? [] : [[key, name] as const];
@@ -298,16 +245,21 @@ test("the keys carried from no variable any more name the one they once were as 
     ["workspace_gc_min_age_sec", "EXECUTION_WORKSPACE_GC_MIN_AGE_SEC"],
     ["slack_close_links", "SLACK_ROLE_CLOSE_LINKS"],
     ["packages_redirect_hosts", "EGRESS_PACKAGES_REDIRECT_ALLOWLIST"],
+    ["event_replay_batch_bytes", "SSE_REPLAY_MAX_BYTES"],
+    ["trace_content_mode", "TRACE_CONTENT_MODE"],
+    ["trace_content_bytes", "TRACE_CONTENT_MAX_BYTES"],
+    ["trace_ingest_request_bytes", "TRACE_INGEST_MAX_REQUEST_BYTES"],
+    ["trace_ingest_bytes_per_minute", "TRACE_INGEST_MAX_BYTES_PER_MIN"],
+    ["trace_bytes_per_trace", "TRACE_MAX_BYTES_PER_TRACE"],
+    ["slack_input_hold_sec", "SLACK_ROLE_INPUT_HOLD_SEC"],
+    ["slack_task_reply_wait_sec", "SLACK_ROLE_TASK_REPLY_WAIT_SEC"],
+    ["packages_min_release_age_days", "PACKAGES_MIN_RELEASE_AGE_DAYS"],
   ]);
-  for (const [key] of removed) {
-    expect(installationConfigEnvOf(key), key).toBeUndefined();
-  }
 });
 
 test("a carried-in value that failed is a row no rule accepts", () => {
   for (const key of INSTALLATION_CONFIG_KEYS) {
     const { schema } = INSTALLATION_CONFIG[key];
-    const env = installationConfigEnvOf(key) ?? key;
-    expect(schema.safeParse({ refused_env: env }).success, key).toBe(false);
+    expect(schema.safeParse({ refused_env: key }).success, key).toBe(false);
   }
 });
