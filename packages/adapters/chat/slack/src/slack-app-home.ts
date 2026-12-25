@@ -17,7 +17,8 @@ import {
   type SlackPersonDeps,
 } from "./slack-confirmed-person.ts";
 import { agentForSlackEvent } from "./slack-decision.ts";
-import { slackAppHomeView } from "./slack-home-view.ts";
+import type { SlackHome } from "./slack-home.ts";
+import { type HomeViewer, slackAppHomeView } from "./slack-home-view.ts";
 import type { SlackInboundHandler } from "./slack-inbox.ts";
 
 const appHomeOpenedSchema = z.object({
@@ -46,6 +47,8 @@ export function createSlackAppHomeHandler(deps: {
   /** The web page where a person links their accounts; empty with no console. */
   connectUrl: string;
   logger: SlackPersonDeps["logger"];
+  /** What a confirmed person's own part of the tab is read from. */
+  home: Pick<SlackHome, "work" | "accounts">;
   now?: () => Date;
   next: SlackInboundHandler;
 }): SlackInboundHandler {
@@ -95,6 +98,24 @@ export function createSlackAppHomeHandler(deps: {
       slackUserId,
       botToken,
     });
+    let viewer: HomeViewer;
+    if (person.kind === "confirmed") {
+      const at = {
+        workspaceId,
+        agentId,
+        slackAppId: claim.slackAppId,
+        appId: claim.appId,
+        teamId: claim.teamId,
+        slackUserId,
+      };
+      const [work, accounts] = await Promise.all([
+        deps.home.work(person, at),
+        deps.home.accounts(person, at),
+      ]);
+      viewer = { kind: "confirmed", work, accounts };
+    } else {
+      viewer = person;
+    }
     await deps.slack.publishView(botToken, {
       userId: slackUserId,
       view: slackAppHomeView({
@@ -105,7 +126,7 @@ export function createSlackAppHomeHandler(deps: {
         settingsUrl: deps.settingsUrl(agentId),
         connectUrl: deps.connectUrl,
         emoji: slackAppCan(app ?? {}, SLACK_FEATURES.quick_asks),
-        viewer: person.kind === "confirmed" ? { kind: "unconfirmed" } : person,
+        viewer,
         now: now(),
       }),
     });

@@ -166,6 +166,7 @@ export * from "./access-control/api-keys.ts";
 export * from "./access-control/audit-events.ts";
 export * from "./access-control/auth-attempts.ts";
 export * from "./access-control/authz-decisions.ts";
+export { departedMembers } from "./access-control/departed-members.ts";
 export * from "./access-control/identity.ts";
 export * from "./access-control/identity-reader.ts";
 export * from "./access-control/identity-store.ts";
@@ -408,6 +409,7 @@ export { createPostgresLaunchRecordRead } from "./sessions/launch-record-reads.t
 export * from "./sessions/lease-reconcile.ts";
 export * from "./sessions/mcp-egress.ts";
 export * from "./sessions/neutral-fields.ts";
+export { openTurnsSince } from "./sessions/open-turns-since.ts";
 export {
   type PackageHoldOutcome,
   type PackageHoldReport,
@@ -1085,6 +1087,7 @@ export * from "./surface/slack-channel-notices.ts";
 export * from "./surface/slack-config-tokens.ts";
 export * from "./surface/slack-emoji-asks.ts";
 export * from "./surface/slack-finish-tells.ts";
+export { createPostgresSlackHomePlaces } from "./surface/slack-home-places.ts";
 export * from "./surface/slack-inbound-events.ts";
 export * from "./surface/slack-install-states.ts";
 export * from "./surface/slack-installations.ts";

@@ -1,5 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import { slackDateTime, type UserLocale } from "@werft-ai/contracts";
+import {
+  type RoutineLocalTime,
+  slackDateTime,
+  type UserLocale,
+} from "@werft-ai/contracts";
 import {
   type HomeRunning,
   type HomeViewer,
@@ -103,11 +107,10 @@ describe("the Home tab of a confirmed person", () => {
               name: "장애 요약",
               channelId: "C0PAY",
               schedule: {
-                type: "weekly",
-                days: ["fri"],
-                time: "17:00",
-                timezone: "Asia/Seoul",
-              } as never,
+                kind: "weekly",
+                days: [5],
+                time: "17:00" as RoutineLocalTime,
+              },
               paused: false,
               may: { pause: true, resume: true },
             },
@@ -129,7 +132,7 @@ describe("the Home tab of a confirmed person", () => {
             },
           ],
         },
-        accounts: { slack: { name: "정서윤" }, github: "not_linked" },
+        accounts: { slack: { name: "정서윤" }, github: null },
       }),
     ).toEqual({
       type: "home",
@@ -150,7 +153,7 @@ describe("the Home tab of a confirmed person", () => {
         ),
         mrkdwn("*정해진 시간에 하는 일*"),
         mrkdwn(
-          expect.stringMatching(/^장애 요약\n.+ · <#C0PAY>$/) as never,
+          "장애 요약\n매주 금 17:00 · <#C0PAY>",
           pressed("멈추기", "home.routine_pause", JSON.stringify({ t: T1 })),
         ),
         mrkdwn(
@@ -210,7 +213,7 @@ describe("the Home tab of a confirmed person", () => {
     const drawn = view({
       kind: "confirmed",
       work,
-      accounts: { slack: { name: null }, github: "off" },
+      accounts: { slack: { name: null }, github: null },
     });
     expect(words(drawn).filter((text) => text.startsWith("일 "))).toHaveLength(
       3,
@@ -266,7 +269,7 @@ describe("the Home tab of a confirmed person", () => {
           },
         ],
       },
-      accounts: { slack: { name: null }, github: "off" },
+      accounts: { slack: { name: null }, github: null },
     });
     const rows = blocksOf(drawn);
     expect(rows[1]?.accessory).toMatchObject({
@@ -286,7 +289,7 @@ describe("the Home tab of a confirmed person", () => {
         running: [{ ...running, title: "x|y>\n<!here>" }],
         scheduled: [],
       },
-      accounts: { slack: { name: "<!here>" }, github: "off" },
+      accounts: { slack: { name: "<!here>" }, github: null },
     });
     const text = words(drawn);
     expect(text[1]).toStartWith("&lt;!channel&gt; a b &amp; &lt;@U0ELSE&gt;\n");

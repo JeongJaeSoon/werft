@@ -109,6 +109,7 @@ import {
 } from "./chat-slack.ts";
 import { releaseStartableIn } from "./release-startable.ts";
 import { slackDockerBlocker } from "./slack-docker-block.ts";
+import { slackHome } from "./slack-home.ts";
 import { slackListenChanger } from "./slack-listen-change.ts";
 import {
   consoleTaskProposalStart,
@@ -735,7 +736,8 @@ export interface SlackInteractionsStageDeps {
   pending: Param<typeof createSlackInteractionService>["pending"];
   /** The role's session service: a press continues turns and opens tasks. */
   sessions: Param<typeof createSlackInteractionService>["sessions"] &
-    Pick<SessionService, "createSession" | "appendMessage">;
+    Pick<SessionService, "createSession" | "appendMessage" | "listSessions">;
+  channelMembers: Param<typeof slackHome>["channelMembers"];
   catalog: Parameters<typeof slackTaskProposalStarter>[0]["catalog"];
   stops: NonNullable<Param<typeof createSlackInteractionService>["stops"]>;
   tasks: NonNullable<Param<typeof createSlackInteractionService>["tasks"]>;
@@ -753,6 +755,9 @@ export interface SlackInteractionsStageDeps {
 export function wireSlackInteractions(deps: SlackInteractionsStageDeps) {
   const { secrets } = deps;
   const links = createPostgresLinkedAccountStore(deps.db);
+  const inbox = inboxWithRequestTrace(
+    createPostgresSlackInboundEventStore(deps.db),
+  );
   return createSlackInteractionService({
     signingSecrets: deps.signingSecrets,
     gate: deps.gate,
@@ -771,11 +776,10 @@ export function wireSlackInteractions(deps: SlackInteractionsStageDeps) {
     listen: slackListenChanger({ ...deps, links }),
     waits: slackWaitTurner({ ...deps, links }),
     rearm: slackWaitRearmer({ ...deps, links }),
+    home: slackHome({ ...deps, inbox }),
     emoji: {
       asks: createPostgresSlackEmojiStore(deps.db),
-      inbox: inboxWithRequestTrace(
-        createPostgresSlackInboundEventStore(deps.db),
-      ),
+      inbox,
       answer: deps.answerPress,
       slack: deps.botApi,
     },

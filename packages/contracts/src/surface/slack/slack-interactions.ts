@@ -200,6 +200,8 @@ export const slackQuestionViewMetadataSchema = z
     c: slackId,
     m: slackTs,
     t: slackTs,
+    /** Opened from the Home tab, which is drawn again once it is answered. */
+    h: z.literal(true).optional(),
   })
   .strict();
 

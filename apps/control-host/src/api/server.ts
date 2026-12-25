@@ -2086,6 +2086,7 @@ const slackPresses = wireSlackPresses({
   ...slackReads,
   ...proposalStarts,
   sharing: slackChannelKinds,
+  channelMembers: slackChannelMembers,
   signingSecrets: slackSigningSecrets,
   gate: slackEventsGateOf(installationConfig),
   pending: pendingRequests,

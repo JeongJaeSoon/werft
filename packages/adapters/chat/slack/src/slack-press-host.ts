@@ -13,7 +13,13 @@ export type PressPlace = {
   threadTs: string;
 };
 export type Pressed = PressPlace &
-  PressApp & { agentId: string; botToken: string; locale: UserLocale };
+  PressApp & {
+    agentId: string;
+    botToken: string;
+    locale: UserLocale;
+    /** For a press made elsewhere than in the thread: where it is told. */
+    say?: (text: string, linkUrl?: string) => Promise<void>;
+  };
 
 /** What a button handled outside the interaction service borrows from it. */
 export type PressHost = {

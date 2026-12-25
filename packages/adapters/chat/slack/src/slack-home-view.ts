@@ -3,11 +3,19 @@ import {
   SLACK_EMOJI_GUIDE,
   SLACK_INTERACTION_ACTIONS,
   type SlackInteractionValue,
+  type SlackQuestionViewMetadata,
   slackDateTime,
   type UserLocale,
 } from "@werft-ai/contracts";
 import { isSafeLink } from "./slack-presentation.ts";
-import { button, escapeMrkdwn, plain } from "./slack-prompts.ts";
+import {
+  button,
+  escapeMrkdwn,
+  plain,
+  type SlackPrompt,
+  type SlackPromptMessageOptions,
+  slackPromptMessage,
+} from "./slack-prompts.ts";
 import { routineScheduleWords } from "./slack-routine-proposal.ts";
 
 /** Where a piece of work was asked for, as its row says it. */
@@ -67,10 +75,10 @@ export type HomeWork = {
   scheduled: readonly HomeScheduled[];
 };
 
-/** `off`: an admin has not turned the workspace's GitHub accounts on. */
+/** GitHub's is null when it is not linked. */
 export type HomeAccounts = {
   slack: { name: string | null };
-  github: { name: string | null } | "not_linked" | "off";
+  github: { name: string | null } | null;
 };
 
 /**
@@ -107,7 +115,6 @@ type HomeMessages = Readonly<{
   linked: string;
   notLinked: string;
   link: string;
-  githubOff: string;
   slackAccount: string;
   githubAccount: string;
   linkSlack: string;
@@ -121,8 +128,15 @@ type HomeMessages = Readonly<{
   /** The title and the way out of a small window that only says something. */
   notice: string;
   close: string;
-  /** To a presser whose account was not confirmed. */
-  refused: Readonly<Record<"link" | "unconfirmed", string>>;
+  loading: string;
+  /** The window a permission request is answered in. */
+  answerRequest: string;
+  /**
+   * `link` and `unconfirmed`: to a presser whose account was not confirmed.
+   * `move`: what was pressed cannot be done, without saying whether there is
+   * such a thing.
+   */
+  refused: Readonly<Record<"link" | "unconfirmed" | "move", string>>;
 }>;
 
 export const SLACK_HOME_MESSAGES: Readonly<Record<UserLocale, HomeMessages>> = {
@@ -157,7 +171,6 @@ export const SLACK_HOME_MESSAGES: Readonly<Record<UserLocale, HomeMessages>> = {
     linked: "연결됨",
     notLinked: "연결 안 됨",
     link: "연결",
-    githubOff: "워크스페이스 관리자가 GitHub 연동을 켜면 연결할 수 있어요.",
     slackAccount: "Slack 계정",
     githubAccount: "GitHub 계정",
     linkSlack:
@@ -173,7 +186,10 @@ export const SLACK_HOME_MESSAGES: Readonly<Record<UserLocale, HomeMessages>> = {
     add: "채널에 추가",
     notice: "안내",
     close: "닫기",
+    loading: "불러오고 있어요…",
+    answerRequest: "요청에 답하기",
     refused: {
+      move: "권한이 없거나 이미 끝난 일이라 바꿀 수 없어요.",
       link: "Slack 계정을 Werft와 연결한 뒤에 할 수 있어요.",
       unconfirmed:
         "워크스페이스 구성원인지 확인하지 못해서 할 수 없어요. 구성원이라면 잠시 뒤 다시 시도해 주세요.",
@@ -210,7 +226,6 @@ export const SLACK_HOME_MESSAGES: Readonly<Record<UserLocale, HomeMessages>> = {
     linked: "連携済み",
     notLinked: "未連携",
     link: "連携する",
-    githubOff: "ワークスペース管理者がGitHub連携を有効にすると連携できます。",
     slackAccount: "Slackアカウント",
     githubAccount: "GitHubアカウント",
     linkSlack:
@@ -226,7 +241,10 @@ export const SLACK_HOME_MESSAGES: Readonly<Record<UserLocale, HomeMessages>> = {
     add: "チャンネルに追加",
     notice: "お知らせ",
     close: "閉じる",
+    loading: "読み込んでいます…",
+    answerRequest: "リクエストに回答",
     refused: {
+      move: "権限がないか、すでに終了しているため、変更できません。",
       link: "SlackアカウントをWerftと連携すると操作できます。",
       unconfirmed:
         "ワークスペースのメンバーであることを確認できなかったため、操作できません。メンバーの場合は、しばらくしてからもう一度お試しください。",
@@ -235,7 +253,7 @@ export const SLACK_HOME_MESSAGES: Readonly<Record<UserLocale, HomeMessages>> = {
   en: {
     lists: {
       waiting: "Waiting for you",
-      running: "Working on now",
+      running: "In progress",
       scheduled: "Scheduled work",
     },
     showAll: "Show all",
@@ -263,7 +281,6 @@ export const SLACK_HOME_MESSAGES: Readonly<Record<UserLocale, HomeMessages>> = {
     linked: "Linked",
     notLinked: "Not linked",
     link: "Link",
-    githubOff: "You can link it once a workspace admin turns GitHub on.",
     slackAccount: "Slack account",
     githubAccount: "GitHub account",
     linkSlack:
@@ -279,7 +296,10 @@ export const SLACK_HOME_MESSAGES: Readonly<Record<UserLocale, HomeMessages>> = {
     add: "Add to a channel",
     notice: "Notice",
     close: "Close",
+    loading: "Loading…",
+    answerRequest: "Answer the request",
     refused: {
+      move: "This can't be changed: it is over, or you don't have permission.",
       link: "Link your Slack account to Werft first.",
       unconfirmed:
         "We couldn't confirm that you are a member of this workspace, so nothing was done. If you are, try again in a moment.",
@@ -427,7 +447,15 @@ function rowsOf(
   }
 }
 
-const HOME_LISTS: readonly HomeList[] = ["waiting", "running", "scheduled"];
+/** The windows over the tab that a press may come from. */
+export const SLACK_HOME_LIST_CALLBACK = "home.list";
+export const SLACK_HOME_ANSWER_CALLBACK = "home.answer";
+
+export const HOME_LISTS: readonly HomeList[] = [
+  "waiting",
+  "running",
+  "scheduled",
+];
 
 /** The lists of the person's work, each left out when it is empty. */
 function workBlocks(work: HomeWork, locale: UserLocale, now: Date): unknown[] {
@@ -462,6 +490,28 @@ export function slackHomeNoticeView(
   };
 }
 
+/**
+ * A permission request as its card in the thread asks it, answered in a
+ * window: the same words and buttons, but for the raw input a card folds.
+ */
+export function slackHomePermissionView(
+  asked: Extract<SlackPrompt, { kind: "permission" }>,
+  metadata: SlackQuestionViewMetadata,
+  options: SlackPromptMessageOptions,
+): Record<string, unknown> {
+  const m = SLACK_HOME_MESSAGES[options.locale];
+  return {
+    type: "modal",
+    callback_id: SLACK_HOME_ANSWER_CALLBACK,
+    private_metadata: JSON.stringify(metadata),
+    title: plain(m.answerRequest, 24),
+    close: plain(m.close, 24),
+    blocks: slackPromptMessage(asked, options).blocks.filter(
+      (block) => (block as { type: string }).type !== "container",
+    ),
+  };
+}
+
 /** Every row of one list, in a window over the tab. */
 export function slackHomeListView(input: {
   locale: UserLocale;
@@ -490,8 +540,6 @@ export function slackHomeListView(input: {
   };
 }
 
-export const SLACK_HOME_LIST_CALLBACK = "home.list";
-
 const SLACK_HOME_EMPTY: Readonly<Record<UserLocale, string>> = {
   ko: "이제 남은 것이 없어요.",
   ja: "残っているものはありません。",
@@ -513,12 +561,9 @@ function accountBlocks(
       button(m.manage, SLACK_INTERACTION_ACTIONS.homeAccounts, "open"),
     ),
     section(`Slack · ${named(slack.name)}`),
-    typeof github === "object"
-      ? section(`GitHub · ${named(github.name)}`)
-      : section(
-          `GitHub · ${m.notLinked}${github === "off" ? ` · ${m.githubOff}` : ""}`,
-          github === "off" ? undefined : linkTo(m.link, connectUrl),
-        ),
+    github === null
+      ? section(`GitHub · ${m.notLinked}`, linkTo(m.link, connectUrl))
+      : section(`GitHub · ${named(github.name)}`),
   ];
 }
 

@@ -1,0 +1,67 @@
+import type { SlackInteractionValue } from "@werft-ai/contracts";
+import type {
+  AskedRequest,
+  SurfaceConversationScope,
+} from "@werft-ai/platform";
+import type { SlackPerson } from "./slack-confirmed-person.ts";
+import type { HomeAccounts, HomeWork } from "./slack-home-view.ts";
+import type { PressApp, Pressed } from "./slack-press-host.ts";
+
+/** Whose Home tab, and of which agent's app. */
+export type HomeAt = {
+  workspaceId: string;
+  agentId: string;
+  slackAppId: string;
+  appId: string;
+  teamId: string;
+  slackUserId: string;
+};
+
+/** `HomeAt` of one who pressed, and nothing else the press carries. */
+export const homeAtOf = (
+  pressed: Pick<Pressed, "agentId" | "userId" | "teamId" | keyof PressApp>,
+): HomeAt => ({
+  workspaceId: pressed.workspaceId,
+  agentId: pressed.agentId,
+  slackAppId: pressed.slackAppId,
+  appId: pressed.appId,
+  teamId: pressed.teamId,
+  slackUserId: pressed.userId,
+});
+
+export type ConfirmedPerson = Extract<SlackPerson, { kind: "confirmed" }>;
+
+/** What a button of the lists asks of a routine or a look back. */
+export type HomeMove = {
+  act: "routine_pause" | "routine_resume" | "follow_up_stop";
+  id: string;
+};
+
+/**
+ * What the Home tab reads and moves in Werft, each as the console would for
+ * the person, who was confirmed (`confirmSlackPerson`) just before.
+ */
+export type SlackHome = {
+  work(person: ConfirmedPerson, at: HomeAt): Promise<HomeWork>;
+  accounts(person: ConfirmedPerson, at: HomeAt): Promise<HomeAccounts>;
+  /** A request, and the card that asks it in its thread; null with none. */
+  cardOf(
+    agentId: string,
+    request: Pick<SlackInteractionValue, "s" | "r">,
+  ): Promise<{
+    channelId: string;
+    threadTs: string;
+    messageTs: string;
+    asked: AskedRequest;
+    /** Who hears of the session's conversation, as its card is guarded. */
+    conversationScope: SurfaceConversationScope | null;
+  } | null>;
+  /** `refused` says neither why nor whether there is such a thing. */
+  move(
+    person: ConfirmedPerson,
+    at: HomeAt,
+    move: HomeMove,
+  ): Promise<"moved" | "refused">;
+  /** Has the tab drawn again for its person, soon after. */
+  redraw(at: HomeAt): Promise<void>;
+};

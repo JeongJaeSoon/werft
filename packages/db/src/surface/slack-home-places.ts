@@ -1,0 +1,117 @@
+import type { AskedRequest, SurfaceProgressLink } from "@werft-ai/platform";
+import { and, eq, sql } from "drizzle-orm";
+import type { Database } from "../queries.ts";
+import { pendingRequests } from "../schema.ts";
+import { surfacePromptOf } from "../sessions/index.ts";
+import { rowsOf } from "../statement-rows.ts";
+
+/** Where a request's card stands in Slack, for a press made elsewhere. */
+export type SlackCardPlace = {
+  requestId: string;
+  channelId: string;
+  threadTs: string;
+  messageTs: string;
+};
+
+const ids = (values: readonly string[]) => sql`${`{${values.join(",")}}`}`;
+
+/**
+ * What the Home tab reads of where the agent's work stands in Slack. A press
+ * there names no message, so its card or thread is found here and the press is
+ * then judged as one made on it.
+ */
+export function createPostgresSlackHomePlaces(db: Database) {
+  return {
+    /** The card each request was posted on, in its session's open thread. */
+    async cardsOf(
+      agentId: string,
+      requests: readonly { sessionId: string; requestId: string }[],
+    ): Promise<SlackCardPlace[]> {
+      if (requests.length === 0) return [];
+      const rows = rowsOf<{
+        request_id: string;
+        channel_id: string;
+        thread_id: string;
+        slack_ts: string;
+      }>(
+        await db.execute(sql`
+          SELECT asked.request_id, o.channel_id, l.thread_id,
+            o.slack_ts
+          FROM json_to_recordset(${JSON.stringify(
+            requests.map((request) => ({
+              session_id: request.sessionId,
+              request_id: request.requestId,
+            })),
+          )}::json) AS asked(session_id uuid, request_id text)
+          JOIN session_links l ON l.session_id = asked.session_id
+            AND l.agent_id = ${agentId}::uuid AND l.closed_at IS NULL
+            AND l.revoked_at IS NULL
+          JOIN slack_outbox o ON o.session_id = asked.session_id
+            AND o.session_link_id = l.id AND o.kind = 'input_notice'
+            AND o.dedupe_key = 'prompt:' || l.id::text || ':' || asked.request_id
+            AND o.channel_id = l.channel_id AND o.slack_ts IS NOT NULL`),
+      );
+      return rows.map((row) => ({
+        requestId: row.request_id,
+        channelId: row.channel_id,
+        threadTs: row.thread_id,
+        messageTs: row.slack_ts,
+      }));
+    },
+
+    /** What a request asks, as its card does; null for one that is not there. */
+    async askedOf(request: {
+      sessionId: string;
+      requestId: string;
+    }): Promise<AskedRequest | null> {
+      const [row] = await db
+        .select({
+          payload: pendingRequests.payload,
+          expiresAt: pendingRequests.expiresAt,
+        })
+        .from(pendingRequests)
+        .where(
+          and(
+            eq(pendingRequests.requestId, request.requestId),
+            eq(pendingRequests.sessionId, request.sessionId),
+          ),
+        );
+      return row === undefined
+        ? null
+        : surfacePromptOf(db, { ...request, ...row });
+    },
+
+    /** Each session's open thread, where it has one. */
+    async threadsOf(
+      agentId: string,
+      sessionIds: readonly string[],
+    ): Promise<Map<string, SurfaceProgressLink>> {
+      if (sessionIds.length === 0) return new Map();
+      const rows = rowsOf<{
+        session_id: string;
+        id: string;
+        agent_id: string;
+        channel_id: string;
+        thread_id: string;
+      }>(
+        await db.execute(sql`
+          SELECT session_id, id, agent_id, channel_id, thread_id
+          FROM session_links
+          WHERE session_id = ANY(${ids(sessionIds)}::uuid[])
+            AND agent_id = ${agentId}::uuid AND role = 'primary'
+            AND thread_id <> '' AND closed_at IS NULL AND revoked_at IS NULL`),
+      );
+      return new Map(
+        rows.map((row) => [
+          row.session_id,
+          {
+            id: row.id,
+            agentId: row.agent_id,
+            channelId: row.channel_id,
+            threadId: row.thread_id,
+          },
+        ]),
+      );
+    },
+  };
+}

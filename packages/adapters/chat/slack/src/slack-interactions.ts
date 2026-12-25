@@ -88,7 +88,8 @@ import {
   verifySlackRequest,
 } from "./slack-events-service.ts";
 import { tryPlanWindow } from "./slack-fold-trial.ts";
-import { createHomePress } from "./slack-home-press.ts";
+import { homeAtOf, type SlackHome } from "./slack-home.ts";
+import { createHomePress, type PressedCard } from "./slack-home-press.ts";
 import type { SlackInboxLogger } from "./slack-inbox.ts";
 import { createListenPress, type ListenChanger } from "./slack-listen-press.ts";
 import {
@@ -166,6 +167,8 @@ export type SlackInteractionDeps = WorkPressDeps & {
   listen?: ListenChanger;
   /** Hands an emoji's ask, or a menu's, to the agent its person chose. */
   emoji?: SlackEmojiPicker;
+  /** The Home tab's reads and moves; its buttons do nothing without. */
+  home?: SlackHome;
   /** The MCP account questions a turn's requester alone is asked. */
   mcpAsks?: Pick<McpAccountAskStore, "forPress" | "choose">;
   slack: Pick<SlackBotApi, "userInfo"> &
@@ -259,6 +262,7 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
   });
 
   async function tell(pressed: Pressed, text: string, linkUrl?: string) {
+    if (pressed.say !== undefined) return pressed.say(text, linkUrl);
     try {
       // Every answer to a press goes through here: none reaches a channel the
       // bot was removed from, whichever step failed first.
@@ -316,7 +320,18 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
   ]);
   const pressEmojiPick = createEmojiPickPress(pressHost, deps);
   const pressAskMenu = createAskMenuPress(pressHost, { ...deps, now });
-  const pressHome = createHomePress(pressHost, deps);
+  const pressHome = createHomePress(
+    {
+      ...pressHost,
+      fillView,
+      actOn,
+      admitOnCard: (pressed, ts, value) =>
+        admitOnCard(pressed, ts, value, promptKey(value.r), "session.approve", {
+          pendingRequestId: value.r,
+        }),
+    },
+    deps,
+  );
 
   /**
    * Redraws a card from its request as stored, in the language it was
@@ -805,7 +820,7 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
   }
 
   const cardOf =
-    (pressed: Pressed, payload: SlackBlockActionsPayload) =>
+    (pressed: Pressed, payload: PressedCard) =>
     (value: SlackInteractionValue): SettleCard =>
     () =>
       settle(pressed, payload.message.ts, value);
@@ -813,7 +828,7 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
   async function fillView(
     pressed: Pressed,
     viewId: string,
-    payload: SlackBlockActionsPayload,
+    payload: PressedCard,
     value: SlackInteractionValue,
   ): Promise<SlackInteractionOutcome> {
     const copy = SLACK_PROMPT_MESSAGES[pressed.locale];
@@ -823,6 +838,7 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
       c: pressed.channelId,
       m: payload.message.ts,
       t: pressed.threadTs,
+      ...(pressed.say === undefined ? {} : { h: true as const }),
     };
     const show = (text: string) =>
       deps.slack
@@ -1070,7 +1086,7 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
 
   async function actOn(
     pressed: Pressed,
-    payload: SlackBlockActionsPayload,
+    payload: PressedCard,
     actionId: string,
     value: SlackInteractionValue,
   ): Promise<SlackInteractionOutcome> {
@@ -1372,6 +1388,7 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
             settle(pressed, metadata.m, value),
           );
           handled(agentId, ok(result));
+          if (metadata.h) await deps.home?.redraw(homeAtOf(pressed));
         } catch (error) {
           failedQuietly(pressed, error, value);
           await notice(pressed, "failed");

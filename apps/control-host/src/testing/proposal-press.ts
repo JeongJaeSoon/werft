@@ -458,6 +458,7 @@ export function wiredProposalPresses(
         ReturnType<SessionService["createSession"]>
       >;
     },
+    listSessions: async () => ({ items: [], next_cursor: null }),
     appendMessage: async () => {
       throw new Error("a [Start] press appends nothing");
     },
@@ -548,6 +549,10 @@ export function wiredProposalPresses(
       }),
     } as unknown as SlackInteractionsStageDeps["agents"],
     bindings: createPostgresSurfaceBindingStore(db),
+    channelMembers: {
+      answerMembership: async () => "member",
+      cachedMembership: async () => "member",
+    },
     sharing: {
       sharingOf: async (...at) => {
         sharingAsks.push(at);

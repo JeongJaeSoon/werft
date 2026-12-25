@@ -130,7 +130,7 @@ test("each call that writes in Slack is one of these", () => {
     [`${slack}/slack-account-ask.ts`]: 1,
     [`${slack}/slack-app-home.ts`]: 1,
     // Windows over the Home tab, to a presser confirmed at the press.
-    [`${slack}/slack-home-press.ts`]: 2,
+    [`${slack}/slack-home-press.ts`]: 4,
     [`${slack}/slack-emoji-ask.ts`]: 1,
     // `postAgentEphemeral` and the post in it, for the callers listed here.
     [`${slack}/slack-sender-name.ts`]: 2,

@@ -34,6 +34,7 @@ export * from "./slack-events-service.ts";
 export * from "./slack-file-api.ts";
 export * from "./slack-finish-tell.ts";
 export * from "./slack-guard-source.ts";
+export * from "./slack-home.ts";
 export * from "./slack-home-view.ts";
 export * from "./slack-inbox.ts";
 export * from "./slack-install-service.ts";

@@ -8,7 +8,12 @@ import type {
 } from "@werft-ai/platform";
 import { askForHeldSlackFeatures } from "@werft-ai/testkit/slack-features";
 import { createSlackAppHomeHandler } from "./slack-app-home.ts";
-import { type HomeViewer, slackAppHomeView } from "./slack-home-view.ts";
+import {
+  type HomeAccounts,
+  type HomeViewer,
+  type HomeWork,
+  slackAppHomeView,
+} from "./slack-home-view.ts";
 
 askForHeldSlackFeatures("quick_asks");
 
@@ -20,6 +25,23 @@ const SETTINGS = "https://console.example.test/agents/a?tab=slack";
 const CONNECT = "https://console.example.test/settings/linked-accounts";
 const NOW = new Date("2026-12-26T00:00:00Z");
 const OPENED = { type: "app_home_opened", user: "U0OPENER", tab: "home" };
+
+const WORK: HomeWork = {
+  waiting: [],
+  running: [
+    {
+      sessionId: randomUUID(),
+      title: "Release notes for January",
+      place: { kind: "web" },
+      since: NOW,
+      permalink: null,
+      webUrl: null,
+      stopLinkId: null,
+    },
+  ],
+  scheduled: [],
+};
+const ACCOUNTS: HomeAccounts = { slack: { name: "jin" }, github: null };
 
 const linked: LinkedSubject = {
   status: "linked",
@@ -79,6 +101,7 @@ function harness(
   const published: { userId: string; view: Record<string, unknown> }[] = [];
   const passed: string[] = [];
   const asked: unknown[] = [];
+  const read: unknown[] = [];
   const handle = createSlackAppHomeHandler({
     agents: {
       resolveSlackEvent: async () =>
@@ -133,6 +156,16 @@ function harness(
     },
     botToken: async () =>
       options.credential === undefined ? "bot-credential" : options.credential,
+    home: {
+      work: async (person, at) => {
+        read.push([person, at]);
+        return WORK;
+      },
+      accounts: async (person, at) => {
+        read.push([person, at]);
+        return ACCOUNTS;
+      },
+    },
     settingsUrl: () => SETTINGS,
     connectUrl: CONNECT,
     logger: { warn() {} },
@@ -141,7 +174,7 @@ function harness(
       passed.push(claim.eventType);
     },
   });
-  return { handle, published, passed, asked };
+  return { handle, published, passed, asked, read };
 }
 
 const drawnFor = (viewer: HomeViewer, locale: UserLocale = "ja") =>
@@ -193,9 +226,40 @@ describe("opening the Home tab", () => {
       expect(h.published).toEqual([
         { userId: "U0OPENER", view: drawnFor({ kind }) },
       ]);
+      expect(h.read).toEqual([]);
       expect(h.passed).toEqual([]);
     },
   );
+
+  test("draws a confirmed person's own work and accounts, read as them", async () => {
+    const h = harness();
+    const claim = claimOf(OPENED);
+    await h.handle(claim);
+    const person = {
+      kind: "confirmed",
+      userId: (linked as { userId: string }).userId,
+      role: "member",
+    };
+    const at = {
+      workspaceId: WORKSPACE,
+      agentId: AGENT,
+      slackAppId: claim.slackAppId,
+      appId: "A0APP",
+      teamId: "T0TEAM",
+      slackUserId: "U0OPENER",
+    };
+    expect(h.read).toEqual([
+      [person, at],
+      [person, at],
+    ]);
+    expect(h.published).toEqual([
+      {
+        userId: "U0OPENER",
+        view: drawnFor({ kind: "confirmed", work: WORK, accounts: ACCOUNTS }),
+      },
+    ]);
+    expect(JSON.stringify(h.published)).toContain("Release notes for January");
+  });
 
   test("an opener with no Werft language reads the deployment's", async () => {
     const h = harness({ locale: null, link: { status: "unlinked" } });
