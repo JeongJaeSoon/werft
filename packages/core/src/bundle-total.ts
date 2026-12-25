@@ -12,7 +12,7 @@
  */
 export const TOTAL_BYTES: Record<string, number> = {
   ".": 4608,
-  // 87,123 and 50,952 bytes without the schemas' descriptions, once the
+  // 87,242 and 51,091 bytes without the schemas' descriptions, once the
   // session and authorization requests moved to modules of their own, and
   // about 6 kB.
   "./schemas": 91 * 1024,
