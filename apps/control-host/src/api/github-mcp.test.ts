@@ -70,6 +70,7 @@ import {
   SecretKey,
   type SessionCatalog,
   signBuiltinMcpGrant,
+  WERFT_CODE_CHANNEL_TOOL,
   WERFT_MCP_INSTRUCTIONS,
   WERFT_MCP_UPSTREAM_PATH,
   WERFT_PROPOSE_TASK_TOOL,
@@ -1362,7 +1363,9 @@ describe("the built-in werft MCP server on stored rows", () => {
       werftMcpToolNames(werftParts).filter(
         (name) =>
           name !== WERFT_PROPOSE_TASK_TOOL &&
-          name !== "report_repository_commands",
+          name !== "report_repository_commands" &&
+          // This session has no Slack thread to move from.
+          name !== WERFT_CODE_CHANNEL_TOOL,
       ),
     );
     const called = await relay(

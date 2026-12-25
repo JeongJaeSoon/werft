@@ -9120,7 +9120,7 @@ describe.each(ENGINES)("a task's close on %s", (engine) => {
     expect((await taskOf(sessionId))?.admission).toBe("active");
   });
 
-  test("a message carries [Stop] while its work may go on, and no button once it is done", async () => {
+  test("a message carries [Stop] and the move to a code channel while its work may go on, and no button once it is done", async () => {
     const actionsOf = (blocks: unknown) =>
       (typeof blocks === "string" ? JSON.parse(blocks) : blocks) as {
         type: string;
@@ -9137,7 +9137,10 @@ describe.each(ENGINES)("a task's close on %s", (engine) => {
         action_id,
         JSON.parse(value ?? ""),
       ]),
-    ).toEqual([["work.stop", { s: sessionId, r: link?.id }]]);
+    ).toEqual([
+      ["work.stop", { s: sessionId, r: link?.id }],
+      ["code_channel.open", { s: sessionId, r: link?.id }],
+    ]);
     await pullRequest(sessionId, "merged");
     await closes().closeOnPullRequests(10);
     await lastWords();
