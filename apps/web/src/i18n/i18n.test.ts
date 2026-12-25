@@ -473,6 +473,7 @@ describe("i18n", () => {
     "agent.newSession.blocked.connection",
     "settings.connections.empty",
     "settingsTransfer.in.connections",
+    "settingsTransfer.in.asWritten.hint",
     "settingsTransfer.out.secrets.hint",
     "settingsTransfer.kind.connection",
     "home.setup.connection",
