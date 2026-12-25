@@ -21,6 +21,8 @@ import {
   type CatalogRepositoryConfig,
   connectionNetworkOf,
   describeConfigError,
+  GITHUB_API_BASE,
+  isRegisteredGitHubApp,
 } from "../catalog/index.ts";
 import {
   mcpAddressInFile,
@@ -68,6 +70,8 @@ export type TransferList<E> = {
   ): unknown;
   /** Where it points, with nothing a URL could hide a secret in. */
   address(id: string, entry: E): string | null;
+  /** Where else its calls go, as saved; null when `address` says it all. */
+  apiAddress?(entry: E): string | null;
   /** The parts that make it another thing than the one held under its id. */
   differs(file: E, held: E): string[];
   /**
@@ -206,6 +210,14 @@ const repositories: TransferList<CatalogRepositoryConfig> = {
       repositories: Object.fromEntries(held),
     }).repositories,
   address: (_id, { url }) => shownAddress(url),
+  apiAddress({ url, auth }) {
+    if (isRegisteredGitHubApp(auth)) return null;
+    const base = auth.api_base ?? GITHUB_API_BASE;
+    return base === GITHUB_API_BASE &&
+      new URL(url).origin === "https://github.com"
+      ? null
+      : base;
+  },
   differs: (a, b) =>
     differing({
       address: [a.url, b.url],

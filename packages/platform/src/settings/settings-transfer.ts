@@ -8,7 +8,7 @@ import {
   type SettingsTodoItem,
 } from "@werft-ai/contracts";
 import { PRIMARY_OWNER_ACTIONS } from "../access-control/index.ts";
-import { describeConfigError } from "../catalog/index.ts";
+import { connectionNetworkOf, describeConfigError } from "../catalog/index.ts";
 import type { SettingEntryAdd } from "../ports/setting-section.ts";
 import { redirectHostOverlaps } from "../workers/index.ts";
 import type {
@@ -20,7 +20,9 @@ import {
   anyTransferLists,
   type EgressEntry,
   type Leave,
+  shownAddress,
   type TRANSFER_LISTS,
+  type TransferList,
   type TransferListId,
 } from "./settings-transfer-lists.ts";
 
@@ -47,8 +49,36 @@ export type SettingsFile = {
 export type JudgedAddress =
   | { network: "public" | "private" }
   | { leave: "private_address" | "bad_address" };
-/** By `<list>:<id>`; an entry not asked about is absent. */
+/**
+ * By `<list>:<id>`, and by `apiAddressKey` for an entry's API address; one not
+ * asked about is absent.
+ */
 export type JudgedAddresses = ReadonlyMap<string, JudgedAddress>;
+
+export const apiAddressKey = (listId: TransferListId, id: string) =>
+  `${listId}.api:${id}`;
+
+/** An entry's API address, private where asking or its name says so. */
+function apiAddressOf(
+  [listId, list]: readonly [TransferListId, TransferList<unknown>],
+  id: string,
+  entry: unknown,
+  judged: JudgedAddresses,
+): Pick<SettingsTodoItem, "api_address"> {
+  const endpoint = list.apiAddress?.(entry) ?? null;
+  const address = shownAddress(endpoint);
+  if (address === null) return {};
+  const answer = judged.get(apiAddressKey(listId, id));
+  return {
+    api_address: {
+      address,
+      network:
+        answer !== undefined && "network" in answer
+          ? answer.network
+          : connectionNetworkOf({ endpoint }),
+    },
+  };
+}
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === "object" && !Array.isArray(value);
@@ -116,7 +146,10 @@ export function planSettingsTransfer(
   const lists = new Map<string, SettingEntryAdd[]>();
   const may = (action: string) => allows(action) && now.holds(action);
   const leaving = (
-    line: Pick<SettingsPlanLeave, "kind" | "id" | "address" | "value" | "now">,
+    line: Pick<
+      SettingsPlanLeave,
+      "kind" | "id" | "address" | "api_address" | "value" | "now"
+    >,
     { reason, fields = [] }: Leave,
     action?: string,
   ) =>
@@ -148,6 +181,7 @@ export function planSettingsTransfer(
         kind: list.kind,
         id,
         address: list.address(id, entry),
+        ...apiAddressOf([listId, list], id, entry, judged),
         ...(list.value === undefined ? {} : { value: list.value(entry) }),
       };
       const row = byId.get(id);
@@ -308,6 +342,7 @@ export function settingsFileOf(
 /** Every entry in use that waits for a person. */
 export function settingsTodoOf(
   now: SettingsNow,
+  judged: JudgedAddresses,
   definitions: TransferDefinitions,
   allows: (action: string) => boolean,
 ): SettingsTodoItem[] {
@@ -319,9 +354,30 @@ export function settingsTodoOf(
     return (now.lists.get(listId) ?? []).flatMap(
       ({ id, entry, active, need }) =>
         active && entry !== null && need !== null
-          ? [{ kind: list.kind, id, address: list.address(id, entry), need }]
+          ? [
+              {
+                kind: list.kind,
+                id,
+                address: list.address(id, entry),
+                ...apiAddressOf([listId, list], id, entry, judged),
+                need,
+              },
+            ]
           : [],
     );
+  });
+}
+
+/** API addresses to ask the network of, by the key their answer goes under. */
+export function apiAddressesToJudge(
+  entries: Iterable<readonly [TransferListId, string, unknown]>,
+): [string, string][] {
+  const lists = new Map(anyTransferLists);
+  return [...entries].flatMap(([listId, id, entry]) => {
+    const endpoint = lists.get(listId)?.apiAddress?.(entry) ?? null;
+    return endpoint === null
+      ? []
+      : [[apiAddressKey(listId, id), endpoint] as [string, string]];
   });
 }
 

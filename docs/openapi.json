@@ -46368,6 +46368,26 @@
                     "null"
                   ]
                 },
+                "api_address": {
+                  "type": "object",
+                  "properties": {
+                    "address": {
+                      "type": "string"
+                    },
+                    "network": {
+                      "type": "string",
+                      "enum": [
+                        "public",
+                        "private"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "address",
+                    "network"
+                  ],
+                  "additionalProperties": false
+                },
                 "need": {
                   "type": "string",
                   "enum": [
@@ -46499,6 +46519,26 @@
                         "null"
                       ]
                     },
+                    "api_address": {
+                      "type": "object",
+                      "properties": {
+                        "address": {
+                          "type": "string"
+                        },
+                        "network": {
+                          "type": "string",
+                          "enum": [
+                            "public",
+                            "private"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "address",
+                        "network"
+                      ],
+                      "additionalProperties": false
+                    },
                     "value": {},
                     "now": {},
                     "need": {
@@ -46571,6 +46611,26 @@
                         "null"
                       ]
                     },
+                    "api_address": {
+                      "type": "object",
+                      "properties": {
+                        "address": {
+                          "type": "string"
+                        },
+                        "network": {
+                          "type": "string",
+                          "enum": [
+                            "public",
+                            "private"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "address",
+                        "network"
+                      ],
+                      "additionalProperties": false
+                    },
                     "value": {},
                     "now": {},
                     "inactive": {
@@ -46611,6 +46671,26 @@
                         "string",
                         "null"
                       ]
+                    },
+                    "api_address": {
+                      "type": "object",
+                      "properties": {
+                        "address": {
+                          "type": "string"
+                        },
+                        "network": {
+                          "type": "string",
+                          "enum": [
+                            "public",
+                            "private"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "address",
+                        "network"
+                      ],
+                      "additionalProperties": false
                     },
                     "value": {},
                     "now": {},

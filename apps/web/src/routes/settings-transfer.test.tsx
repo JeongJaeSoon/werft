@@ -60,6 +60,10 @@ const ADD: Add[] = [
     kind: "repository",
     id: "helpdesk",
     address: "https://git.example.com/ops/helpdesk",
+    api_address: {
+      address: "https://ghe.example.net/api/v3",
+      network: "private",
+    },
     need: "private_key",
     notes: ["private_address"],
   }),
@@ -105,11 +109,14 @@ const ADD: Add[] = [
     notes: ["widens_access"],
   }),
 ];
+const API_OF_HELPDESK =
+  /GitHub API 주소: https:\/\/ghe\.example\.net\/api\/v3 \(사설 주소\)/;
 const LEAVE: SettingsPlan["leave"] = [
   {
     kind: "repository",
     id: "docs",
     address: "https://git.example.com/ops/docs",
+    api_address: { address: "https://api.example.org", network: "public" },
     reason: "different",
     fields: ["address", "branch"],
     primary_owner: false,
@@ -159,8 +166,8 @@ const answered = (of: SettingsPlan, outcome: "dry_run" | "applied") =>
   });
 
 const todoOf = (of: readonly Add[]) => ({
-  items: of.flatMap(({ kind, id, address, need }) =>
-    need === null ? [] : [{ kind, id, address, need }],
+  items: of.flatMap(({ kind, id, address, api_address, need }) =>
+    need === null ? [] : [{ kind, id, address, api_address, need }],
   ),
 });
 
@@ -245,9 +252,9 @@ describe("exporting the settings", () => {
     // The allowed address and the one changed setting. A list the reader may
     // not see is not in the file, so it is not counted either.
     within(holds).getByText("그 밖의 설정 2개");
-    expect(within(holds).queryByText(/API 연결/)).toBeNull();
+    expect(within(holds).queryByText(/^API 연결 \d/)).toBeNull();
     const stays = screen.getByRole("list", { name: "들어가지 않는 것" });
-    within(stays).getByText("키, 토큰, 로그인 정보");
+    within(stays).getByText("등록한 키, 토큰, 로그인 정보");
     within(stays).getByText(/가져온 설치에서 다시 넣어야 합니다/);
     within(stays).getByText("MCP 서버 주소의 ? 뒤");
 
@@ -328,6 +335,7 @@ describe("[보안] importing a settings file", () => {
     within(gateway).getByText("키 필요");
     within(line(entries, "helpdesk")).getByText("개인 키 필요");
     within(line(entries, "helpdesk")).getByText("사설 주소");
+    within(line(entries, "helpdesk")).getByText(API_OF_HELPDESK);
     const tracker = line(entries, "tracker");
     within(tracker).getByText("기본보다 도구를 더 허용");
     within(tracker).getByText(/허용한 도구: close_issue, delete_issue$/);
@@ -358,6 +366,9 @@ describe("[보안] importing a settings file", () => {
     const left = screen.getByRole("table", { name: "빼는 것" });
     within(line(left, "docs")).getByText(
       "이 설치의 것과 다름: 주소, 기본 브랜치",
+    );
+    within(line(left, "docs")).getByText(
+      /GitHub API 주소: https:\/\/api\.example\.org$/,
     );
     const retention = line(left, "감사 기록 보관 기간");
     within(retention).getByText("프라이머리 오너만 바꿀 수 있음");
@@ -594,6 +605,7 @@ describe("after an import", () => {
     within(todo).getByRole("button", { name: "helpdesk 개인 키 넣기" });
     within(todo).getByRole("button", { name: "exchange-rate 키 넣기" });
     within(todo).getByText(/원래 설치의 키 ••••a9f2/);
+    within(todo).getByText(API_OF_HELPDESK);
     // A private key file ends the same in every installation.
     expect(within(todo).queryByText(/••••----/)).toBeNull();
     const ready = screen.getByRole("table", { name: "바로 쓸 수 있는 것" });
@@ -624,6 +636,8 @@ describe("after an import", () => {
       await screen.findByRole("button", { name: "helpdesk 개인 키 넣기" }),
     );
     const dialog = await screen.findByRole("dialog");
+    // Said where the key is entered, not only on the row behind it.
+    within(dialog).getByText(API_OF_HELPDESK);
     const input =
       within(dialog).getByLabelText<HTMLInputElement>(
         /GitHub App 개인 키 파일/,
@@ -731,6 +745,21 @@ describe("the page's own guards", () => {
       api.calls.filter(({ path }) => path.includes("/installation/settings/")),
     ).toEqual([]);
   });
+
+  for (const [locale, says] of [
+    ["ko", /그 안에 키가 있으면 파일에도 들어갑니다.*가짜 키의 앞부분/],
+    ["en", /A key written in one goes into the file too.*fake key prefix/],
+    ["ja", /その中にキーがあれば、ファイルにも入ります.*偽のキーの先頭部分/],
+  ] as const) {
+    test(`it says what goes into the file as written, in ${locale}`, async () => {
+      renderAt(
+        PAGE,
+        routes(() => json(500, {})),
+        locale,
+      );
+      await screen.findByText(says);
+    });
+  }
 
   for (const [locale, says] of [
     ["ko", /가져온 설치에서 다시 넣어야 합니다/],

@@ -55,12 +55,22 @@ export const SETTINGS_NEED_VALUES = [
 ] as const;
 export type SettingsNeed = (typeof SETTINGS_NEED_VALUES)[number];
 
+/**
+ * A second address an entry's calls go to: the GitHub API a repository's App
+ * signs in at, when the repository's own address does not say it.
+ */
+const apiAddress = z.strictObject({
+  address: z.string(),
+  network: z.enum(["public", "private"]),
+});
+
 const line = {
   kind: z.enum(SETTINGS_TRANSFER_KIND_VALUES),
   /** The entry's id or name; a setting's definition id. */
   id: z.string().min(1),
   /** Where it points, without what a URL could hide a secret in. */
   address: z.string().nullable(),
+  api_address: apiAddress.optional(),
   /** A setting's value in the file, or what an entry lets through. */
   value: z.unknown().optional(),
   /** A setting's value here now. */
@@ -112,6 +122,7 @@ export const settingsTodoSchema = z.strictObject({
       kind: z.enum(SETTINGS_TRANSFER_KIND_VALUES),
       id: z.string().min(1),
       address: z.string().nullable(),
+      api_address: apiAddress.optional(),
       need: z.enum(SETTINGS_NEED_VALUES),
     }),
   ),

@@ -5,6 +5,7 @@ import type {
   GitHubPackagesAllowEntry,
   RepositoryCeiling,
   SettingsPlan,
+  SettingsTodoItem,
   WebSearchDomains,
 } from "@werft-ai/contracts";
 import { type MessageKey, type Translate, useI18n } from "../i18n/i18n.tsx";
@@ -220,10 +221,25 @@ type Rules = {
 /** Every method named reads as all of them. */
 const ALL_METHODS = 7;
 
+/** Where a repository's App signs in, when its own address does not say it. */
+export function useApiAddressText() {
+  const { t } = useI18n();
+  return ({ api_address: api }: Pick<SettingsTodoItem, "api_address">) =>
+    api === undefined
+      ? null
+      : t("settingsTransfer.value.api", {
+          address:
+            api.network === "private"
+              ? `${api.address} (${t("settingsTransfer.note.private_address")})`
+              : api.address,
+        });
+}
+
 /** A line's name, and what the file says of it, in the reader's words. */
 export function useLineText() {
   const { t } = useI18n();
   const valueText = useSettingValueText();
+  const apiText = useApiAddressText();
   const name = (line: PlanLine): string => {
     if (line.kind === "setting") return settingName(t, line.id);
     if (line.kind === "egress")
@@ -254,7 +270,7 @@ export function useLineText() {
   const value = (line: PlanLine): string =>
     line.kind === "setting"
       ? valueText(line.id, line.value)
-      : [line.address ?? "—", opens(line)]
+      : [line.address ?? "—", apiText(line), opens(line)]
           .filter((part) => part !== null)
           .join(" · ");
   /** What is here now; null when the reader may not see it. */

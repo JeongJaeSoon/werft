@@ -18292,6 +18292,11 @@ export interface components {
                 kind: "connection" | "repository" | "mcp_server" | "api_connection" | "egress" | "setting";
                 id: string;
                 address: string | null;
+                api_address?: {
+                    address: string;
+                    /** @enum {string} */
+                    network: "public" | "private";
+                };
                 /** @enum {string} */
                 need: "key" | "private_key" | "sign_in" | "check" | "address";
             }[];
@@ -18320,6 +18325,11 @@ export interface components {
                     kind: "connection" | "repository" | "mcp_server" | "api_connection" | "egress" | "setting";
                     id: string;
                     address: string | null;
+                    api_address?: {
+                        address: string;
+                        /** @enum {string} */
+                        network: "public" | "private";
+                    };
                     value?: unknown;
                     now?: unknown;
                     need: ("key" | "private_key" | "sign_in" | "check" | "address") | null;
@@ -18331,6 +18341,11 @@ export interface components {
                     kind: "connection" | "repository" | "mcp_server" | "api_connection" | "egress" | "setting";
                     id: string;
                     address: string | null;
+                    api_address?: {
+                        address: string;
+                        /** @enum {string} */
+                        network: "public" | "private";
+                    };
                     value?: unknown;
                     now?: unknown;
                     inactive: boolean;
@@ -18340,6 +18355,11 @@ export interface components {
                     kind: "connection" | "repository" | "mcp_server" | "api_connection" | "egress" | "setting";
                     id: string;
                     address: string | null;
+                    api_address?: {
+                        address: string;
+                        /** @enum {string} */
+                        network: "public" | "private";
+                    };
                     value?: unknown;
                     now?: unknown;
                     /** @enum {string} */

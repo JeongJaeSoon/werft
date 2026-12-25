@@ -141,8 +141,8 @@ function Transfer() {
   // The entries just imported, for a list that could not be read again.
   const items =
     plan !== null && todo.isError
-      ? plan.add.flatMap(({ kind, id, address, need }) =>
-          need === null ? [] : [{ kind, id, address, need }],
+      ? plan.add.flatMap(({ kind, id, address, api_address, need }) =>
+          need === null ? [] : [{ kind, id, address, api_address, need }],
         )
       : waiting;
   const todoSection =
@@ -332,6 +332,12 @@ function ExportSection() {
                   hint={t(IN[list].hint)}
                 />
               ))}
+          <Held
+            icon="in"
+            strong
+            title={t("settingsTransfer.in.asWritten")}
+            hint={t("settingsTransfer.in.asWritten.hint")}
+          />
         </Holds>
         <Holds title={t("settingsTransfer.out")}>
           <Held

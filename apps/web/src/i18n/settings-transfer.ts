@@ -15,12 +15,15 @@ export const settingsTransferKo = {
   "settingsTransfer.in.mcp_servers": "MCP 서버 {count}개",
   "settingsTransfer.in.mcp_servers.hint": "주소, 로그인 방식, 도구 권한",
   "settingsTransfer.in.api_connections": "API 연결 {count}개",
-  "settingsTransfer.in.api_connections.hint": "주소, 인증 방식",
+  "settingsTransfer.in.api_connections.hint": "주소, 메서드와 경로, 인증 방식",
   "settingsTransfer.in.settings": "그 밖의 설정 {count}개",
   "settingsTransfer.in.settings.hint":
     "웹 검색, 허용 주소, 보관 기간처럼 기본값에서 바꾼 것",
+  "settingsTransfer.in.asWritten": "주소의 경로와 경로 규칙은 적힌 그대로",
+  "settingsTransfer.in.asWritten.hint":
+    "그 안에 키가 있으면 파일에도 들어갑니다. 파일을 건네기 전에 모델 연결, 저장소(GitHub API 주소 포함), MCP 서버 주소의 경로, API 연결과 허용 주소의 경로 규칙, API 연결에 정한 가짜 키의 앞부분을 확인하세요.",
   "settingsTransfer.out": "들어가지 않는 것",
-  "settingsTransfer.out.secrets": "키, 토큰, 로그인 정보",
+  "settingsTransfer.out.secrets": "등록한 키, 토큰, 로그인 정보",
   "settingsTransfer.out.secrets.hint":
     "가져온 설치에서 다시 넣어야 합니다. 모델 연결의 키만 구분할 수 있게 끝 네 자리를 적습니다.",
   "settingsTransfer.out.query": "MCP 서버 주소의 ? 뒤",
@@ -149,6 +152,8 @@ export const settingsTransferKo = {
   "settingsTransfer.ready": "바로 쓸 수 있는 것",
   "settingsTransfer.notImported": "가져오지 않은 것",
   "settingsTransfer.key.hint": "저장하면 다시 볼 수 없습니다.",
+  "settingsTransfer.key.api":
+    "이 키로 서명한 요청이 가는 곳을 확인하세요. {api}",
   "settingsTransfer.key.saved": "{id} 키를 저장했습니다.",
   "settingsTransfer.key.file": "GitHub App 개인 키 파일(.pem)",
   "settingsTransfer.key.fileHint":
@@ -183,6 +188,7 @@ export const settingsTransferKo = {
   "settingsTransfer.value.count": "{value}개",
   "settingsTransfer.value.installed": "GitHub App이 닿는 모든 저장소",
   "settingsTransfer.value.tools": "허용한 도구: {tools}",
+  "settingsTransfer.value.api": "GitHub API 주소: {address}",
 };
 
 export const settingsTransferEn: Record<
@@ -206,12 +212,16 @@ export const settingsTransferEn: Record<
     "Address, sign-in method and tool permissions",
   "settingsTransfer.in.api_connections": "API connections: {count}",
   "settingsTransfer.in.api_connections.hint":
-    "Address and authentication method",
+    "Address, methods and paths, authentication method",
   "settingsTransfer.in.settings": "Other settings: {count}",
   "settingsTransfer.in.settings.hint":
     "What you changed from the default, such as web search, allowed addresses and retention",
+  "settingsTransfer.in.asWritten":
+    "Paths in addresses and path rules, exactly as written",
+  "settingsTransfer.in.asWritten.hint":
+    "A key written in one goes into the file too. Before you hand the file over, check the paths in the addresses of model connections, repositories (their GitHub API address too) and MCP servers, the path rules of API connections and allowed addresses, and the fake key prefix set on an API connection.",
   "settingsTransfer.out": "Not in the file",
-  "settingsTransfer.out.secrets": "Keys, tokens and sign-ins",
+  "settingsTransfer.out.secrets": "Saved keys, tokens and sign-ins",
   "settingsTransfer.out.secrets.hint":
     "Enter them again on the installation that imports the file. Only a model connection's key keeps its last four characters, to tell it apart.",
   "settingsTransfer.out.query": "What follows the ? in an MCP server's address",
@@ -349,6 +359,8 @@ export const settingsTransferEn: Record<
   "settingsTransfer.ready": "Ready to use",
   "settingsTransfer.notImported": "Not imported",
   "settingsTransfer.key.hint": "Once saved, it cannot be read again.",
+  "settingsTransfer.key.api":
+    "Check where requests signed with this key go. {api}",
   "settingsTransfer.key.saved": "Saved the key for {id}.",
   "settingsTransfer.key.file": "GitHub App private key file (.pem)",
   "settingsTransfer.key.fileHint":
@@ -384,6 +396,7 @@ export const settingsTransferEn: Record<
   "settingsTransfer.value.count": "{value}",
   "settingsTransfer.value.installed": "Every repository the GitHub App reaches",
   "settingsTransfer.value.tools": "Allowed tools: {tools}",
+  "settingsTransfer.value.api": "GitHub API address: {address}",
 };
 
 export const settingsTransferJa: Record<
@@ -406,12 +419,17 @@ export const settingsTransferJa: Record<
   "settingsTransfer.in.mcp_servers.hint":
     "アドレス、ログイン方法、ツールの権限",
   "settingsTransfer.in.api_connections": "API 接続 {count}件",
-  "settingsTransfer.in.api_connections.hint": "アドレス、認証方法",
+  "settingsTransfer.in.api_connections.hint":
+    "アドレス、メソッドとパス、認証方法",
   "settingsTransfer.in.settings": "その他の設定 {count}件",
   "settingsTransfer.in.settings.hint":
     "Web 検索、許可アドレス、保管期間など、既定値から変えたもの",
+  "settingsTransfer.in.asWritten":
+    "アドレスのパスとパスのルールは、書かれたまま",
+  "settingsTransfer.in.asWritten.hint":
+    "その中にキーがあれば、ファイルにも入ります。ファイルを渡す前に、モデル接続、リポジトリ（GitHub API のアドレスを含む）、MCP サーバーのアドレスのパス、API 接続と許可アドレスのパスのルール、API 接続に決めた偽のキーの先頭部分を確認してください。",
   "settingsTransfer.out": "ファイルに入らないもの",
-  "settingsTransfer.out.secrets": "キー、トークン、ログイン情報",
+  "settingsTransfer.out.secrets": "登録したキー、トークン、ログイン情報",
   "settingsTransfer.out.secrets.hint":
     "取り込んだインストール環境で入力し直してください。モデル接続のキーだけは、見分けるための末尾4文字を記載します。",
   "settingsTransfer.out.query": "MCP サーバーのアドレスの ? より後ろ",
@@ -545,6 +563,8 @@ export const settingsTransferJa: Record<
   "settingsTransfer.ready": "すぐに使えるもの",
   "settingsTransfer.notImported": "取り込まなかったもの",
   "settingsTransfer.key.hint": "保存後は再表示できません。",
+  "settingsTransfer.key.api":
+    "このキーで署名したリクエストの送信先を確認してください。{api}",
   "settingsTransfer.key.saved": "{id} のキーを保存しました。",
   "settingsTransfer.key.file": "GitHub App の秘密鍵ファイル（.pem）",
   "settingsTransfer.key.fileHint":
@@ -579,4 +599,5 @@ export const settingsTransferJa: Record<
   "settingsTransfer.value.count": "{value}件",
   "settingsTransfer.value.installed": "GitHub App が届くすべてのリポジトリ",
   "settingsTransfer.value.tools": "許可したツール: {tools}",
+  "settingsTransfer.value.api": "GitHub API のアドレス: {address}",
 };

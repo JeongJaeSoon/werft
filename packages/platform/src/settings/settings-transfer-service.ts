@@ -30,6 +30,7 @@ import {
 } from "./settings-document-service.ts";
 import {
   addressesToJudge,
+  apiAddressesToJudge,
   type JudgedAddress,
   type JudgedAddresses,
   planSettingsTransfer,
@@ -39,6 +40,7 @@ import {
   settingsTodoOf,
   type TransferDefinitions,
 } from "./settings-transfer.ts";
+import type { TransferListId } from "./settings-transfer-lists.ts";
 
 export const SETTINGS_FILE_VERSION = 2;
 
@@ -175,38 +177,67 @@ export function createSettingsTransferService(deps: {
     }
   }
 
+  type Ask = [string, () => Promise<JudgedAddress | null>];
+
+  /** Only told, never refused: null leaves it to what the name says. */
+  const apiAsks = (entries: Parameters<typeof apiAddressesToJudge>[0]): Ask[] =>
+    apiAddressesToJudge(entries).map(([key, endpoint]) => [
+      key,
+      async () => {
+        const judged = await deps.repositoryNetwork(endpoint);
+        if ("network" in judged) return { network: judged.network };
+        return judged.problem === "address_not_allowed" ||
+          judged.problem === "installation_hosts_unavailable"
+          ? { network: "private" }
+          : null;
+      },
+    ]);
+
+  async function answersOf(asks: readonly Ask[]): Promise<JudgedAddresses> {
+    const judged = new Map<string, JudgedAddress>();
+    for (let at = 0; at < asks.length; at += LOOKUPS_AT_ONCE) {
+      await Promise.all(
+        asks.slice(at, at + LOOKUPS_AT_ONCE).map(async ([key, ask]) => {
+          const answer = await ask();
+          if (answer !== null) judged.set(key, answer);
+        }),
+      );
+    }
+    return judged;
+  }
+
   /** Asked before the transaction: a name's lookup may take seconds. */
   async function judge(
     file: SettingsFile,
     now: Parameters<typeof addressesToJudge>[1],
   ): Promise<JudgedAddresses> {
     const { repositories, egress } = addressesToJudge(file, now);
-    const asks: [string, () => Promise<JudgedAddress>][] = [
-      ...repositories.map(([id, { url }]): (typeof asks)[number] => [
-        `repositories:${id}`,
-        async () => {
-          const network = await deps.repositoryNetwork(url);
-          try {
-            return { network: repositoryNetworkOf(id, network) };
-          } catch (error) {
-            throw namingField(error, `repositories.${id}.url`);
-          }
-        },
-      ]),
-      ...egress.map(([id, { host, port }]): (typeof asks)[number] => [
-        `egress:${id}`,
-        () => egressJudgement(host, port),
-      ]),
-    ];
-    const judged = new Map<string, JudgedAddress>();
-    for (let at = 0; at < asks.length; at += LOOKUPS_AT_ONCE) {
-      await Promise.all(
-        asks.slice(at, at + LOOKUPS_AT_ONCE).map(async ([id, ask]) => {
-          judged.set(id, await ask());
-        }),
-      );
-    }
-    return judged;
+    return answersOf([
+      ...repositories.map(
+        ([id, { url }]): Ask => [
+          `repositories:${id}`,
+          async () => {
+            const network = await deps.repositoryNetwork(url);
+            try {
+              return { network: repositoryNetworkOf(id, network) };
+            } catch (error) {
+              throw namingField(error, `repositories.${id}.url`);
+            }
+          },
+        ],
+      ),
+      ...egress.map(
+        ([id, { host, port }]): Ask => [
+          `egress:${id}`,
+          () => egressJudgement(host, port),
+        ],
+      ),
+      ...apiAsks(
+        [...file.lists].flatMap(([listId, entries]) =>
+          [...entries].map(([id, entry]) => [listId, id, entry] as const),
+        ),
+      ),
+    ]);
   }
 
   const answer = (
@@ -257,7 +288,18 @@ export function createSettingsTransferService(deps: {
       const actor = await operator(caller);
       const allows = await allowance(caller);
       const now = await store.read(actor, new Map());
-      return { items: settingsTodoOf(now, definitions, allows) };
+      const judged = await answersOf(
+        apiAsks(
+          [...now.lists].flatMap(([listId, rows]) =>
+            rows.flatMap(({ id, entry, active, need }) =>
+              active && entry !== null && need !== null
+                ? [[listId as TransferListId, id, entry] as const]
+                : [],
+            ),
+          ),
+        ),
+      );
+      return { items: settingsTodoOf(now, judged, definitions, allows) };
     },
 
     async import(

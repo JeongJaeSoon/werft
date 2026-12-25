@@ -1,13 +1,23 @@
 import { describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
-import { defineSettings } from "@werft-ai/contracts";
+import {
+  apiConnectionFileSchema,
+  defineSettings,
+  egressFileSchema,
+  mcpServerFileSchema,
+} from "@werft-ai/contracts";
 import { z } from "zod";
+import {
+  catalogConnectionsSchema,
+  sessionCatalogConfigSchema,
+} from "../catalog/index.ts";
 import type { SettingsNow } from "./ports/settings-transfer-store.ts";
 import {
   type JudgedAddresses,
   planSettingsTransfer,
   readSettingsFile,
   settingsFileOf,
+  settingsTodoOf,
   type TransferDefinitions,
 } from "./settings-transfer.ts";
 import { anyTransferLists } from "./settings-transfer-lists.ts";
@@ -208,6 +218,158 @@ describe("a settings file's plan", () => {
       inside: { notes: ["private_address"], value: undefined },
       outside: { notes: [], value: undefined },
     });
+  });
+
+  test("a repository tells the API address its App signs in at, in every part of the plan and while it waits", () => {
+    const at = (api_base?: string, url = "https://github.com/acme/app") => {
+      const one = repository(url);
+      return api_base === undefined
+        ? one
+        : { ...one, auth: { ...one.auth, api_base } };
+    };
+    const other = "https://api.example.net/api/v3";
+    const inside = "http://10.0.0.5/api/v3";
+    const file = {
+      repositories: {
+        usual: at(),
+        spelled: at("https://api.github.com"),
+        other: at(other),
+        inside: at(inside),
+        resolved: at("https://ghe.example.org/api/v3"),
+        elsewhere: at(undefined, "https://git.example.com/acme/app"),
+        kept: at(other),
+        clash: at(inside),
+      },
+    };
+    const entries = readSettingsFile(
+      { version: 2, ...file },
+      DEFINITIONS,
+    ).lists.get("repositories");
+    const row = (id: string, from = id) => ({
+      id,
+      entry: entries?.get(from),
+      active: true,
+      need: "private_key" as const,
+    });
+    const here = now({
+      lists: new Map([["repositories", [row("kept"), row("clash", "usual")]]]),
+    });
+    const judged: JudgedAddresses = new Map([
+      ["repositories.api:resolved", { network: "private" }],
+    ]);
+    const told = (lines: readonly { id: string; api_address?: unknown }[]) =>
+      Object.fromEntries(lines.map(({ id, api_address }) => [id, api_address]));
+    const outside = { address: other, network: "public" };
+    const within = { address: inside, network: "private" };
+
+    const { plan } = planned(file, here, () => true, judged);
+    expect(told(plan.add)).toEqual({
+      usual: undefined,
+      spelled: undefined,
+      other: outside,
+      inside: within,
+      resolved: {
+        address: "https://ghe.example.org/api/v3",
+        network: "private",
+      },
+      elsewhere: { address: "https://api.github.com", network: "public" },
+    });
+    expect(told(plan.keep)).toEqual({ kept: outside });
+    expect(told(plan.leave)).toEqual({ clash: within });
+    const refused = planned(file, here, () => false, judged).plan;
+    expect(told(refused.leave)).toMatchObject({
+      other: outside,
+      inside: within,
+    });
+    expect(
+      told(
+        settingsTodoOf(
+          now({ lists: new Map([["repositories", [row("inside")]]]) }),
+          new Map(),
+          DEFINITIONS,
+          () => true,
+        ),
+      ),
+    ).toEqual({ inside: within });
+  });
+
+  // A field added to an entry stops here until it is decided whether calls go
+  // where it says, and so whether the plan has to tell it.
+  test("every field of an entry that says where calls go is known", () => {
+    const pathsOf = (schema: unknown, at = ""): string[] => {
+      const node = schema as Record<string, unknown>;
+      const under = (name: string) => (at === "" ? name : `${at}.${name}`);
+      const inner: [string, unknown][] = [
+        ...((node.anyOf ?? node.oneOf ?? []) as unknown[]).map(
+          (one): [string, unknown] => [at, one],
+        ),
+        ...Object.entries((node.properties ?? {}) as object).map(
+          ([name, one]): [string, unknown] => [under(name), one],
+        ),
+      ];
+      if (node.items) inner.push([`${at}[]`, node.items]);
+      if (typeof node.additionalProperties === "object")
+        inner.push([under("*"), node.additionalProperties]);
+      return inner.length === 0
+        ? [at]
+        : inner.flatMap(([path, one]) => pathsOf(one, path));
+    };
+    const known = {
+      connections: {
+        schema: catalogConnectionsSchema,
+        reached: ["*.endpoint"],
+        rest: ["*.auth.kind", "*.auth.stored", "*.billing", "*.kind"],
+      },
+      repositories: {
+        schema: sessionCatalogConfigSchema,
+        reached: ["repositories.*.auth.api_base", "repositories.*.url"],
+        rest: [
+          "repositories.*.auth.app_id",
+          "repositories.*.auth.installation_id",
+          "repositories.*.auth.kind",
+          "repositories.*.auth.stored",
+          "repositories.*.branch",
+        ],
+      },
+      mcp_servers: {
+        schema: mcpServerFileSchema,
+        reached: ["url"],
+        rest: [
+          "accepted_auth_kinds[]",
+          "auth_kind",
+          "connection_layers[]",
+          "default_install",
+          "tool_default",
+          "tools.*",
+        ],
+      },
+      api_connections: {
+        schema: apiConnectionFileSchema,
+        reached: ["hosts[].host", "hosts[].port"],
+        rest: [
+          "fields[].env_name",
+          "fields[].fake_length",
+          "fields[].fake_prefix",
+          "fields[].field_no",
+          "fields[].param_name",
+          "fields[].placement",
+          "methods[]",
+          "path_patterns[]",
+        ],
+      },
+      egress: {
+        schema: egressFileSchema,
+        reached: ["host", "port"],
+        rest: ["kind", "methods[]", "path_patterns[]"],
+      },
+    };
+    expect(Object.keys(known).sort()).toEqual(
+      anyTransferLists.map(([id]) => id as string).sort(),
+    );
+    for (const { schema, reached, rest } of Object.values(known)) {
+      const paths = pathsOf(z.toJSONSchema(schema, { io: "input" }));
+      expect([...new Set(paths)].sort()).toEqual([...reached, ...rest].sort());
+    }
   });
 
   test("an entry of a list the person may not change is left out", () => {

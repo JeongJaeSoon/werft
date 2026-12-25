@@ -499,6 +499,46 @@ describe("an import", () => {
     expect(noted("private_address")).toEqual(["connection:relay"]);
   });
 
+  test("a repository's API address is told with the network it resolves to, before and after the import", async () => {
+    const repository = (name: string, api_base: string) => ({
+      url: `https://github.com/acme/${name}`,
+      branch: "main",
+      auth: {
+        kind: "github_app",
+        app_id: 1,
+        installation_id: 2,
+        stored: true,
+        api_base,
+      },
+    });
+    // No name here says it is private; asking does.
+    const [inside, own, outside] = [
+      "https://ghe.corp/api/v3",
+      "https://ghe.metadata/api/v3",
+      "https://ghe.example.com/api/v3",
+    ] as const;
+    const file = {
+      version: 2,
+      repositories: {
+        inside: repository("inside", inside),
+        own: repository("own", own),
+        outside: repository("outside", outside),
+      },
+    };
+    const told = [
+      { id: "inside", api_address: { address: inside, network: "private" } },
+      { id: "outside", api_address: { address: outside, network: "public" } },
+      { id: "own", api_address: { address: own, network: "private" } },
+    ];
+    expect((await planOf(target, target.owner, file)).add).toMatchObject(told);
+    await imported(target, target.owner, file);
+    expect((await planOf(target, target.owner, file)).keep).toMatchObject(told);
+    const { items } = await target.settings.todo(target.owner);
+    expect([...items].sort((a, b) => (a.id < b.id ? -1 : 1))).toMatchObject(
+      told,
+    );
+  });
+
   test("an MCP server comes unchecked and asked nothing, and waits for a person", async () => {
     await imported(target, target.owner, FILE);
     const { rows } = (await target.db.execute(

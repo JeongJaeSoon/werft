@@ -23,6 +23,7 @@ import { useScreenWrite } from "../components/screen-write.ts";
 import { useNotify } from "../components/toast.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
 import { FormDialog, SecretInput } from "./settings-entries.tsx";
+import { useApiAddressText } from "./settings-transfer-values.ts";
 
 const todoKey = (client: ApiClient) => scopedKey(client, "settings-todo");
 
@@ -61,6 +62,7 @@ export function TodoSection({
   readonly onSaved: () => void;
 }) {
   const { t } = useI18n();
+  const apiText = useApiAddressText();
   const [entering, setEntering] = useState<{
     readonly item: SettingsTodoItem;
     readonly opener: HTMLElement;
@@ -86,6 +88,7 @@ export function TodoSection({
             description={[
               t(`settingsTransfer.kind.${item.kind}`),
               item.address,
+              apiText(item),
               t(`settingsTransfer.need.${item.need}`),
               was === undefined
                 ? null
@@ -106,6 +109,7 @@ export function TodoSection({
       {entering === null ? null : (
         <EntryDialog
           id={entering.item.id}
+          api={apiText(entering.item)}
           opener={entering.opener}
           onClose={close}
           onSaved={() => {
@@ -168,6 +172,8 @@ function Way({
 
 interface KeyDialogProps {
   readonly id: string;
+  /** Where requests signed with the key go, in words. */
+  readonly api: string | null;
   readonly opener: HTMLElement;
   readonly onClose: () => void;
   readonly onSaved: () => void;
@@ -238,7 +244,11 @@ function PrivateKeyDialog(props: KeyDialogProps) {
         id: props.id,
         action: t("settingsTransfer.todo.enterPrivateKey"),
       })}
-      description={t("settingsTransfer.key.hint")}
+      description={
+        props.api === null
+          ? t("settingsTransfer.key.hint")
+          : `${t("settingsTransfer.key.hint")} ${t("settingsTransfer.key.api", { api: props.api })}`
+      }
       error={error}
       submitLabel={t("settingsTransfer.key.save")}
       pendingLabel={t("settingsTransfer.key.saving")}
