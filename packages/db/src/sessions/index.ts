@@ -287,6 +287,7 @@ export type {
   SessionSourceParticipation,
   SourceMessage,
 } from "./source-participation.ts";
+export { takesUpEarlierMessage } from "./standing-refusals.ts";
 export {
   SETTLED_TURN_STATUSES,
   UNSETTLED_TURN_STATUSES,
@@ -296,6 +297,7 @@ export {
   closedUnstarted,
   sessionClosedUnstarted,
   stopKeyedAfter,
+  WAIT_TURNED_OFF_REASON,
 } from "./stop-control.ts";
 export {
   lastTurnOf,
