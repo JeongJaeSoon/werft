@@ -204,6 +204,7 @@ export function createPostgresMentionTurnRetries(
         counted: number | string;
         ended_at: Date | string | null;
         went_out: boolean;
+        called: boolean;
         call_in_flight: boolean;
         waited_on_provider: boolean;
         call_too_large: boolean;
@@ -237,6 +238,8 @@ export function createPostgresMentionTurnRetries(
                   WHERE c.conversation_turn_id = t.id
                     AND c.ended_at > q.ended_at
                       + ${MENTION_TURN_CALL_SETTLE_WAIT_MS} * interval '1 millisecond'))) AS went_out,
+            EXISTS (SELECT 1 FROM conversation_calls c
+              WHERE c.conversation_turn_id = t.id) AS called,
             EXISTS (SELECT 1 FROM conversation_calls c
               WHERE c.conversation_turn_id = t.id
                 AND c.state = 'in_flight') AS call_in_flight,
@@ -294,6 +297,7 @@ export function createPostgresMentionTurnRetries(
         placeHeldMs: Number(row.place_held_ms ?? 0),
         endedAt: row.ended_at === null ? null : new Date(row.ended_at),
         wentOut: row.went_out,
+        called: row.called,
         callInFlight: row.call_in_flight,
         waitedOnProvider: row.waited_on_provider,
         callTooLarge: row.call_too_large,

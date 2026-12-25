@@ -76,6 +76,18 @@ x-inspected-services: &inspected-services postgres,migrate,worker,conversation-r
 # child and the healthcheck too.
 x-pass-loop-bun-options: &pass-loop-bun-options --smol
 
+# What every container of the control-host image runs under, as the chart's
+# securityContext does: a read-only root, no capability and no way to gain
+# one. /tmp is the only path it writes: status files, and what a command an
+# operator runs leaves for `docker compose exec` to read. The api takes a
+# larger /tmp of its own.
+x-app-confinement: &app-confinement
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  tmpfs:
+    - /tmp:uid=1000,gid=1000,size=256m
+
 # What every app connects to postgres with: werft_app, a role with rights on
 # rows alone. The superuser (POSTGRES_USER) is migrate's and the operator's;
 # no app holds its password, so a statement that reaches the database through
@@ -134,6 +146,7 @@ services:
   # `bun install` first. No `image:` here: the local layer builds it, and the
   # test-ops layer names the released one.
   migrate:
+    <<: *app-confinement
     logging: *logging
     command:
       - sh
@@ -344,15 +357,21 @@ services:
     # CHECKPOINT_GIT_MEMORY_MB of address space (fsck runs after them, not
     # beside). The service itself streams the bundle to a spool file and
     # holds none of it, leaving the former per-verification allocation as
-    # headroom. So:
+    # headroom. /tmp is memory, and what is written there counts here: each
+    # verification a bundle (DEFAULT_MAX_WORKSPACE_BUNDLE_BYTES) and git's
+    # copy of it, an approved push the same. So:
     #   2 x (2 x 1536) MiB = 6144 MiB for verification
-    #   + 512 MiB for the API itself     = 6656 MiB, under 7168 MiB
+    #   + 512 MiB for the API itself
+    #   + 3 x (2 x 256) MiB = 1536 MiB, the size of /tmp    = 8192 MiB
     # A crafted delta can drive index-pack to the cap, so the process bounds,
     # not a representative measurement, set the limit.
     # Change the two values together: raising the cap without the limit
     # hands the choice of what dies to the OOM killer, and lowering the limit
     # without the cap does the same. A cap below 512 MiB is refused at startup.
-    mem_limit: ${API_MEMORY_MB:-7168}m
+    mem_limit: ${API_MEMORY_MB:-8192}m
+    <<: *app-confinement
+    tmpfs:
+      - /tmp:uid=1000,gid=1000,size=1536m
     # Like the other long-running services: an api the OOM killer or a crash
     # ended comes back on its own rather than waiting for someone to start it.
     restart: unless-stopped
@@ -444,13 +463,6 @@ services:
       # repository call is refused.
       EGRESS_AUTHORIZER_PORT: *egress-authorizer-port
       EGRESS_AUTHORIZER_TOKEN: *egress-authorizer-token
-      # The conversation runtime's bearer, optional where the runtime can enrol
-      # (compose.conversation-runtime.yml). Set, or with the enrolment socket's
-      # volume mounted, the API serves that runtime's routes and an operator's
-      # conversation-turn command; otherwise neither. _PREVIOUS is a bearer being rotated out, taken beside the current one
-      # until the runtime has restarted on the new value.
-      CONVERSATION_RUNTIME_TOKEN: ${CONVERSATION_RUNTIME_TOKEN:-}
-      CONVERSATION_RUNTIME_TOKEN_PREVIOUS: ${CONVERSATION_RUNTIME_TOKEN_PREVIOUS:-}
       # Where the API sends the call that names a session after its first
       # turn: the proxy's credential listener, which meters it on the
       # session. Empty turns it off and sessions keep their first message.
@@ -530,8 +542,8 @@ services:
   # The conversation runtime: the worker image started on its other entry
   # point, one process for every agent's conversation turns. Off here: the
   # overlay compose.conversation-runtime.yml turns it on, puts the egress
-  # proxy on its network and gives it and the API their shared bearer. That
-  # network is internal and holds the proxy alone, so the runtime asks the
+  # proxy on its network and mounts the socket it enrols for a bearer through.
+  # That network is internal and holds the proxy alone, so the runtime asks the
   # API for turns through the forward proxy and sends each turn's one
   # provider call to the credential route with that turn's token. It holds
   # no provider key and checks out nothing, and nothing connects to it. Its
@@ -545,11 +557,6 @@ services:
     # until its lease (150s) is up: the lease and 15s to cut and report one.
     stop_grace_period: 165s
     environment:
-      # The runtime bearer opens its own routes and the ingest listener for
-      # spans of the turn it holds, up to 300 s after that turn ends.
-      # The runtime enrols for a bearer of its own and runs on this one only
-      # when the API cannot enrol it. Empty, it keeps asking to be enrolled.
-      CONVERSATION_RUNTIME_TOKEN: ${CONVERSATION_RUNTIME_TOKEN:-}
       CONVERSATION_TOPICS_DIR: /conversation
       WORKER_GATEWAY_URL: *worker-gateway-url
       WORKER_EGRESS_CREDENTIAL_URL: http://egress-proxy:3129
@@ -625,8 +632,10 @@ services:
     # holds that socket is root on the daemon host anyway. The socket's
     # group id differs per daemon (Desktop, colima, Linux), so a fixed
     # non-root uid would only work on some of them while buying no
-    # isolation on any.
+    # isolation on any. Root without a capability still opens the socket,
+    # which root owns.
     user: "0:0"
+    <<: *app-confinement
     command: ["bun", "run", "apps/control-host/src/main.ts", "scheduler"]
     restart: unless-stopped
     stop_grace_period: 45s
@@ -724,6 +733,7 @@ services:
   # needs that image first (`docker compose build api`).
   reconciler:
     image: ${API_IMAGE:-werft-control-host:dev}
+    <<: *app-confinement
     logging: *logging
     profiles: ["apps"]
     command: ["bun", "run", "apps/control-host/src/main.ts", "reconciler"]
@@ -772,6 +782,7 @@ services:
   # endpoint and credentials are the layer's, as for api.
   maintenance:
     image: ${API_IMAGE:-werft-control-host:dev}
+    <<: *app-confinement
     logging: *logging
     profiles: ["apps"]
     command:
@@ -798,6 +809,7 @@ services:
 
   slack:
     image: ${API_IMAGE:-werft-control-host:dev}
+    <<: *app-confinement
     logging: *logging
     profiles: ["apps", "slack"]
     command: ["bun", "run", "apps/control-host/src/main.ts", "slack"]

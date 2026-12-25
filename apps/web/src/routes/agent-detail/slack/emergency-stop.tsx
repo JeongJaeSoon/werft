@@ -14,13 +14,15 @@ import {
   FieldDescription,
   FieldError,
   FieldLabel,
+  focusBack,
   formatTableDateTime,
   Text,
   Textarea,
 } from "@werft-ai/ui";
-import { type FormEvent, useState } from "react";
+import { type FormEvent, useEffect, useRef, useState } from "react";
 import { useI18n } from "../../../i18n/i18n.tsx";
 import { slackKey } from "./queries.ts";
+import { saveBinding } from "./save-binding.ts";
 import { type Binding, slackFailure } from "./shared.ts";
 
 /** contracts' emergency-stop reason max; apps/web imports contracts as types only. */
@@ -31,6 +33,8 @@ export type EmergencyStopTarget = {
   readonly kind: "stop" | "resume";
   readonly row: Binding;
   readonly name: string;
+  /** The menu's button, which takes the focus back once the dialog closes. */
+  readonly opener?: HTMLElement | null;
 } | null;
 
 /** Who stopped a channel, when and why: the row's line while it holds. */
@@ -64,6 +68,11 @@ export function EmergencyStopDialog({
   /** Said once the write is in: what was stopped, or that it is on again. */
   readonly onDone: (message: string) => void;
 }) {
+  // Kept past the close, when the target is already gone.
+  const opener = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    if (target) opener.current = target.opener ?? null;
+  }, [target]);
   return (
     <Dialog
       open={target !== null}
@@ -71,7 +80,9 @@ export function EmergencyStopDialog({
         if (!open) onClose();
       }}
     >
-      <DialogContent>
+      <DialogContent
+        onCloseAutoFocus={(event) => focusBack(opener.current)(event)}
+      >
         {target ? (
           <ReasonForm
             key={`${target.kind}:${target.row.id}`}
@@ -123,18 +134,12 @@ function ReasonForm({
           posts: stopped.stopped.posts,
         });
       }
-      await unwrap(
-        client.PUT("/v1/agents/{id}/slack-bindings", {
-          params: { path: { id: agentId } },
-          body: {
-            channel_id: row.external_surface_id,
-            mode: "on",
-            home: row.home,
-            ceiling: row.ceiling,
-            reason: text,
-          },
-        }),
-      );
+      if (row.external_surface_id)
+        await saveBinding(client, agentId, {
+          channel_id: row.external_surface_id,
+          mode: "on",
+          reason: text,
+        });
       return t("slack.emergencyStop.resumed", { channel: name });
     },
     onSuccess: (message) => {

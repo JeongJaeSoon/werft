@@ -2,11 +2,19 @@ import {
   type InterruptReceiptResult,
   type TerminalTurnStatus,
   TURN_INTERRUPTED_BEFORE_INPUT_REASON,
-  TURN_PERMISSION_REVOKED_REASON,
 } from "@werft-ai/contracts";
 import type { StructuredLogger } from "@werft-ai/observability";
 import type { FinalizeInput } from "@werft-ai/platform";
-import { and, asc, eq, inArray, isNull, lte, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  eq,
+  inArray,
+  isNotNull,
+  isNull,
+  lte,
+  sql,
+} from "drizzle-orm";
 import {
   expireOverdueReceipts,
   OPEN_TURN_STATUSES,
@@ -286,10 +294,10 @@ export async function turnStopAccepted(
 
 /**
  * The engine reports a turn it was told to interrupt as an execution error.
- * One interrupted because its asker's right was taken back says that instead;
+ * One the platform interrupted for a reason of its own says that instead;
  * one that never reached the engine keeps saying so, for what reads it.
  */
-export async function revocationEnded(
+export async function platformInterruptEnded(
   tx: Database,
   turnRowId: number,
   terminal: FinalizeInput["terminal"],
@@ -299,21 +307,20 @@ export async function revocationEnded(
     terminal.reason === TURN_INTERRUPTED_BEFORE_INPUT_REASON
   )
     return terminal;
-  const [revoked] = await tx
-    .select({ id: receipts.id })
+  const reason = sql<string>`${receipts.result}->>'reason'`;
+  const [interrupted] = await tx
+    .select({ reason })
     .from(controlIntents)
     .innerJoin(receipts, eq(receipts.id, controlIntents.receiptId))
     .where(
       and(
         eq(controlIntents.targetTurnId, turnRowId),
         isNull(controlIntents.settledAt),
-        sql`${receipts.result}->>'reason' = ${TURN_PERMISSION_REVOKED_REASON}`,
+        isNotNull(reason),
       ),
     )
     .limit(1);
-  return revoked
-    ? { ...terminal, reason: TURN_PERMISSION_REVOKED_REASON }
-    : terminal;
+  return interrupted ? { ...terminal, ...interrupted } : terminal;
 }
 
 /** Whether a turn has an interrupt waiting on it: it takes no new callbacks then. */

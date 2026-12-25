@@ -139,7 +139,6 @@ import {
   createSlackChannelSharingReader,
   drainSlackInbox,
   drainSlackOutbox,
-  SLACK_REACTION_SCOPE,
   type SlackAudienceCache,
   type SlackInboundHandler,
   type SlackInboxDrain,
@@ -823,8 +822,9 @@ export function slackRoutineRuns(deps: {
   const { authorization, controls, sessions, channelMembers } =
     slackSessionServices(deps);
   const store = createPostgresRoutineStore(db);
+  const links = createPostgresSessionLinkStore(db);
   const threads = createThreadSessionRouter({
-    links: createPostgresSessionLinkStore(db),
+    links,
     sessions,
     conversations: createPostgresConversationStore(db),
   });
@@ -909,6 +909,7 @@ export function slackRoutineRuns(deps: {
     sessions,
     endSourceDeletedSession: (sessionId) =>
       endSourceDeletedSession(db, controls, sessionId),
+    links,
     logger,
   };
   return (options: { limit: number; deadline: number }) =>
@@ -1001,7 +1002,6 @@ export function slackMentionTurnEndings(deps: {
     reactions: createPostgresConversationReactions(
       db,
       createPostgresSlackOutboxStore(db),
-      SLACK_REACTION_SCOPE,
     ),
     replies: createPostgresConversationReplies(
       db,

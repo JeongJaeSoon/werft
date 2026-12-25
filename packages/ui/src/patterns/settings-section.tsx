@@ -125,11 +125,9 @@ export function SettingsSection({
           ) : null}
         </div>
         {description ? (
-          // The title row runs to the page's edge; the text keeps to a
-          // reading line.
           <div
             id={descriptionId}
-            className="m-0 max-w-[var(--werft-layout-reading-width)] text-control text-muted-foreground"
+            className="m-0 text-control text-muted-foreground"
           >
             {description}
           </div>

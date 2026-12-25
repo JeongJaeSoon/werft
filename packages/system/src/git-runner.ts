@@ -40,6 +40,8 @@ export type GitCommandOptions = {
    * have passed. Unset means the caller accepts waiting as long as git takes.
    */
   readonly timeoutMs?: number;
+  /** Most of stdout kept; unset is `GIT_OUTPUT_LIMIT_BYTES`. */
+  readonly outputLimitBytes?: number;
 };
 
 export type GitCommandRunner = (
@@ -90,7 +92,7 @@ export function defaultGitRunner(
       },
       stdio: ["ignore", "pipe", "pipe"],
     });
-    const stdout = boundedCollector();
+    const stdout = boundedCollector(options.outputLimitBytes);
     const stderr = boundedCollector();
     child.stdout.on("data", stdout.push);
     child.stderr.on("data", stderr.push);
@@ -143,20 +145,20 @@ export function defaultGitRunner(
   });
 }
 
-function boundedCollector() {
+function boundedCollector(limit = GIT_OUTPUT_LIMIT_BYTES) {
   const chunks: Buffer[] = [];
   let kept = 0;
   const collector = {
     truncated: false,
     push(chunk: Buffer) {
-      if (kept >= GIT_OUTPUT_LIMIT_BYTES) {
+      if (kept >= limit) {
         collector.truncated = true;
         return;
       }
-      const room = GIT_OUTPUT_LIMIT_BYTES - kept;
+      const room = limit - kept;
       if (chunk.byteLength > room) {
         chunks.push(chunk.subarray(0, room));
-        kept = GIT_OUTPUT_LIMIT_BYTES;
+        kept = limit;
         collector.truncated = true;
       } else {
         chunks.push(chunk);

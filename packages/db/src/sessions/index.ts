@@ -182,6 +182,7 @@ export {
   RESTORE_FAILURES_CLEARED,
 } from "./restore-failures.ts";
 export { failResume } from "./resume-control.ts";
+export { attemptAskerStands } from "./revoked-turns.ts";
 export {
   afterRoomReturn,
   recordRoomWait,
@@ -275,6 +276,7 @@ export {
 } from "./slot-room.ts";
 export {
   endSourceDeletedSession,
+  type SourceDeletionParticipation,
   stopSessionsOnDeletedSource,
 } from "./source-deletion.ts";
 export type {
