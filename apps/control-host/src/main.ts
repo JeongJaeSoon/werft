@@ -1,7 +1,7 @@
 // The control host's one executable
 //
 //   bun run src/main.ts <api|metrics>
-//   bun run src/main.ts <scheduler|reconciler|slack> [--once|--health|--serve]
+//   bun run src/main.ts <scheduler|reconciler|slack> [--once|--health|--alive|--serve]
 //   bun run src/main.ts reconciler --once --dry-run
 //   bun run src/main.ts admin bootstrap-owner --email <address> --out <file>
 //   bun run src/main.ts admin set-primary-owner --email <address>
@@ -10,6 +10,8 @@
 // says. `scheduler`, `reconciler` and `slack` are services: a supervised loop
 // running passes in a child (pass-loop/). `--once` is one pass, `--serve` is
 // the loop's child, and `--health` judges the status file the loop writes.
+// `--alive` is for a probe that restarts: as `--health`, but it also passes
+// while the passes wait for the API (PASS_WAITING_EXIT).
 // Each role module is imported only when chosen: a process reads and
 // validates only its own role's settings, and only the scheduler ever loads
 // an execution backend.
@@ -27,12 +29,12 @@ import type { PassWakeListener } from "./pass-loop/wake.ts";
 import { LOG_SERVICES, onStopSignals } from "./role-start.ts";
 
 const ROLES = ["api", "metrics", "scheduler", "reconciler", "slack"] as const;
-const MODES = ["--once", "--health", "--serve"] as const;
+const MODES = ["--once", "--health", "--alive", "--serve"] as const;
 type Role = (typeof ROLES)[number];
 type Mode = (typeof MODES)[number] | undefined;
 
 const USAGE =
-  "usage: bun run src/main.ts <api|metrics> | <scheduler|reconciler|slack> [--once|--health|--serve] | reconciler --once --dry-run";
+  "usage: bun run src/main.ts <api|metrics> | <scheduler|reconciler|slack> [--once|--health|--alive|--serve] | reconciler --once --dry-run";
 
 function parse(
   args: readonly string[],
@@ -89,12 +91,14 @@ if (role === "api") {
 } else if (role === "metrics") {
   const { serveMetrics } = await import("./metrics/server.ts");
   serveMetrics();
-} else if (mode === "--health") {
+} else if (mode === "--health" || mode === "--alive") {
   const { checkHealth } = await import("./pass-loop/health.ts");
   const { PASS_LOOP_ROLES } = await import("./pass-loop/loop.ts");
   const { healthy, reason } = await checkHealth(
     process.env,
     PASS_LOOP_ROLES[role],
+    new Date(),
+    mode === "--alive" ? "alive" : "healthy",
   );
   (healthy ? console.log : console.error)(reason);
   process.exitCode = healthy ? 0 : 1;
@@ -114,15 +118,39 @@ if (role === "api") {
   }
   const { runReported } = await import("./job-database.ts");
   await runReported(async () => {
-    process.exitCode = (await runOnce(role, stop, dryRun)).code;
+    const { code } = await passOrWait(() => runOnce(role, stop, dryRun));
+    process.exitCode = code;
+    const { PASS_WAITING_EXIT, WAITING_REASON } = await import(
+      "./pass-loop/loop.ts"
+    );
+    // The loop says it for its own passes; here nothing else would.
+    if (code === PASS_WAITING_EXIT) {
+      console.error(`nothing was done: ${WAITING_REASON}`);
+    }
   });
 } else if (mode === "--serve") {
   const { servePasses } = await import("./pass-loop/loop.ts");
-  servePasses((stop) => runOnce(role, stop), {
+  servePasses((stop) => passOrWait(() => runOnce(role, stop)), {
     stopsAtSafePoint: role === "scheduler",
   });
 } else {
   process.exitCode = await supervise(role);
+}
+
+/** A pass that did nothing for want of the API's deletions is no failure. */
+async function passOrWait(
+  pass: () => Promise<PassAnswer>,
+): Promise<PassAnswer> {
+  const { DeletionsNotReplayedError } = await import("./job-database.ts");
+  const { PASS_WAITING_EXIT } = await import("./pass-loop/loop.ts");
+  try {
+    return await pass();
+  } catch (error) {
+    if (error instanceof DeletionsNotReplayedError) {
+      return { code: PASS_WAITING_EXIT };
+    }
+    throw error;
+  }
 }
 
 async function runOnce(

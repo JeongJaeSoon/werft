@@ -150,7 +150,7 @@ unset WERFT_RESET_TOKEN WERFT_NEW_PASSWORD
 
 #### When the primary owner is gone [#프라이머리-오너가-사라졌을-때]
 
-If the [primary owner](/run-server/self-hosting/users-and-keys#5-멤버-내보내기와-인수) has left or cannot sign in, the operator names another active admin as primary owner. The previous one stays an admin. If the person is not an admin yet, make them one first. This is not `bootstrap-owner`, which creates the first admin when no active admin exists.
+If the [primary owner](/run-server/self-hosting/users-and-keys#5-멤버-내보내기와-인수) has left or cannot sign in, or cannot transfer the role in the console because [the sign-in service does not confirm signing in again](/run-server/self-hosting/reference/sso-providers#reauth), the operator names another active admin as primary owner. The previous one stays an admin. If the person is not an admin yet, make them one first. This is not `bootstrap-owner`, which creates the first admin when no active admin exists.
 
 ```bash
 docker exec "$API_CONTAINER" bun run apps/control-host/src/main.ts admin set-primary-owner --email next@example.com

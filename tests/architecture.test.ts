@@ -4926,6 +4926,8 @@ describe("architecture", () => {
     ]);
     expect(await callers("requesterSlackKindOf")).toEqual([
       "packages/db/src/sessions/attempt-requesters.ts",
+      // Lends nothing: names an instruction's sender in an audit read.
+      "packages/db/src/sessions/audit-reads.ts",
       // Lends nothing: who reads a line in the thread, for its words.
       "packages/db/src/surface/wait-notices.ts",
     ]);

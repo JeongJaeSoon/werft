@@ -554,7 +554,6 @@ export const baseline: Baseline = {
     "apps/control-host/src/api/egress/exchanges.ts": 3,
     "apps/control-host/src/api/egress/object-store.ts": 2,
     "apps/control-host/src/api/egress/provider.ts": 1,
-    "apps/control-host/src/api/routes/access-control/auth.ts": 1,
     "apps/control-host/src/api/routes/access-control/linked-accounts.ts": 2,
     "apps/control-host/src/api/routes/errors.ts": 4,
     "apps/control-host/src/api/routes/sessions/events.ts": 2,

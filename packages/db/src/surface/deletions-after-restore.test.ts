@@ -2,11 +2,13 @@ import { afterEach, beforeAll, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { PGlite } from "@electric-sql/pglite";
 import { conversationIdSchema } from "@werft-ai/contracts";
+import { deletionRecordKey } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import { applyDeletionRecords } from "../apply-deletion-records.ts";
 import { purgeJudgmentBuffer } from "../conversations/judgment-buffer.ts";
 import { storePendingRecords } from "../deletion-records.ts";
+import { createPostgresSessionCleanup } from "../index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { createPostgresSessionPurge } from "../sessions/cleanup-purge.ts";
@@ -348,6 +350,34 @@ describe("what was deleted since the backup a database is restored from", () => 
     ).toBe(true);
   });
 
+  test("a purge whose record may be stored has begun: the cleanup shows the session to nobody again, so that no start deletes what is shown", async () => {
+    const bucket = deletionBucket();
+    bucket.state.mute = true;
+    const { client, db, texts } = await restored();
+    await unusedSession(db);
+    const failures: unknown[] = [];
+    expect(
+      await purgeSessions(db, bucket, (error) => void failures.push(error)),
+    ).toBe(0);
+    expect(failures).toHaveLength(1);
+    expect(bucket.objects.size).toBe(1);
+
+    // The cleanup did not run for a day: it shows what it had hidden.
+    await client.exec(
+      "INSERT INTO session_cleanup_sweep (id, last_run_at) VALUES (true, now() - interval '2 days')",
+    );
+    await createPostgresSessionCleanup(db).apply(90);
+    expect(await cleanup(client)).toBe("purging");
+    expect(await texts()).toEqual(everything);
+
+    bucket.state.mute = false;
+    await start(db, bucket);
+    await client.exec("UPDATE session_cleanups SET purge_claimed_at = 'epoch'");
+    expect(await purgeSessions(db, bucket)).toBe(1);
+    expect(bucket.objects.size).toBe(1);
+    expect(await start(db, bucket)).toBe(0);
+  });
+
   test("a session a person brought back is neither recorded nor deleted by a restore", async () => {
     const bucket = deletionBucket();
     const { db, texts } = await restored();
@@ -532,7 +562,7 @@ describe("what was deleted since the backup a database is restored from", () => 
     },
   );
 
-  test("with the store away a purge changes neither the state nor the content of its target, and leaves the rest of the pass", async () => {
+  test("with the store away a purge deletes nothing of its target, leaves the rest of the pass, and is done once the store is back", async () => {
     const bucket = deletionBucket();
     bucket.state.down = true;
     const { client, db, texts } = await restored();
@@ -555,8 +585,9 @@ describe("what was deleted since the backup a database is restored from", () => 
     expect(failures).toHaveLength(1);
     expect(bucket.state.writes).toBe(1);
     expect(
-      (await client.query("SELECT DISTINCT state FROM session_cleanups")).rows,
-    ).toEqual([{ state: "deleted" }]);
+      (await client.query("SELECT state FROM session_cleanups ORDER BY state"))
+        .rows,
+    ).toEqual([{ state: "deleted" }, { state: "purging" }]);
 
     const other = { ...KEY, appId: "A0OTHER" };
     await registerSlackInstallation(db, other);
@@ -578,6 +609,9 @@ describe("what was deleted since the backup a database is restored from", () => 
     expect(await texts()).toEqual(before);
 
     bucket.state.down = false;
+    await client.query(
+      "UPDATE session_cleanups SET purge_claimed_at = 'epoch' WHERE state = 'purging'",
+    );
     expect(await purgeSessions(db, bucket)).toBe(2);
     expect(await uninstallPass(db, bucket)).toMatchObject({ finished: 2 });
     expect(await texts()).toEqual([]);
@@ -632,6 +666,64 @@ describe("what was deleted since the backup a database is restored from", () => 
       await one(older.client, "SELECT status AS value FROM agent_identities"),
     ).toBe("revoked");
   });
+
+  test.each([
+    ["before the app was removed", false],
+    ["after its cleanup and before the session purge job", true],
+  ])(
+    "a session a removed app had started is hidden from the start on, restored from a backup made %s",
+    async (_when, afterwards) => {
+      const bucket = deletionBucket();
+      const taken = await backupWith(`
+        UPDATE sessions SET channel = 'slack';
+        INSERT INTO session_links (id, workspace_id, owner_id, session_id, installation_id, surface_binding_id, surface_ref, channel_id, thread_id, opened_by_ts, agent_id, release_id, role, muted, created_by)
+        SELECT gen_random_uuid(), workspace_id, gen_random_uuid(), '${sessionId}', id, gen_random_uuid(), 'slack:T0TEAM:C0ONE:200.2', 'C0ONE', '200.2', '200.2', '${AGENT}', gen_random_uuid(), 'primary', false, gen_random_uuid()
+        FROM slack_installations`);
+      const original = await restored(taken);
+      expect(await removeApp(original.db, bucket)).toMatchObject({
+        finished: 1,
+      });
+      expect(await cleanup(original.client)).toBe("purging");
+
+      const older = await restored(
+        afterwards ? await original.client.dumpDataDir("none") : taken,
+      );
+      await start(older.db, bucket);
+      expect(await cleanup(older.client)).toBe("purging");
+    },
+  );
+
+  test.each([
+    ["a conversation's records", deleteRecords],
+    ["a removed app", removeApp],
+  ])(
+    "a record of %s that names another workspace than its row is told, and deletes nothing",
+    async (_name, remove) => {
+      const bucket = deletionBucket();
+      await remove((await restored()).db, bucket);
+      const [record] = bucket.records();
+      if (!record || !("workspace_id" in record)) throw new Error("no record");
+      const foreign = { ...record, workspace_id: randomUUID() };
+      bucket.objects.set(deletionRecordKey(record), JSON.stringify(foreign));
+
+      const { client, db, texts } = await restored();
+      const told: string[][] = [];
+      const again = async () =>
+        applyDeletionRecords(
+          db,
+          bucket.store,
+          await bucket.store.list(),
+          (...skipped) => void told.push(skipped),
+        );
+      expect(await again()).toBe(0);
+      expect(told).toEqual([[deletionRecordKey(record), "other_workspace"]]);
+      expect(await texts()).toEqual(everything);
+      expect(await installStatus(client)).toBe("verified");
+      // Not marked applied: the next start tells it again.
+      await again();
+      expect(told).toHaveLength(2);
+    },
+  );
 
   test("a backup taken after a reinstall keeps its connection, what the reinstall kept and what came in since", async () => {
     const bucket = deletionBucket();
