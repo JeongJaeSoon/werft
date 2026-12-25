@@ -315,12 +315,11 @@ export function conversationTurnQueueContract(
       });
     });
 
-    test("B6 a first poll ends what its own seat's earlier processes hold, under an earlier token of the seat or the same env token, and no other seat's turn", async () => {
+    test("B6 a first poll ends what its own seat's earlier processes hold, under an earlier token of the seat, and no other seat's turn", async () => {
       const h = harness(subject);
       const seat = seatOf();
       const earlier = await subject.token(seat, "enrolled");
       const elsewhere = await subject.token(seatOf(), "enrolled");
-      const env = await subject.token(seatOf(), "env");
       const expired = { outcome: "failed", reason: "lease_expired" } as const;
       const gone = await h.enqueue();
       const other = await h.enqueue();
@@ -337,25 +336,15 @@ export function conversationTurnQueueContract(
       expect(await h.turns.queue.outcome(other.turn_id, h.at())).toBe(
         "pending",
       );
-
-      // One env token, its process started again.
-      const held = await h.enqueue();
-      const e = await h.take(runtimeA, env);
-      expect(e.turn_id).toBe(held.turn_id);
-      expect(await h.firstPoll(runtimeC, env)).toEqual([runtimeA]);
-      expect(await h.turns.queue.outcome(held.turn_id, h.at())).toEqual(
-        expired,
-      );
-      expect(await h.turns.queue.outcome(other.turn_id, h.at())).toBe(
-        "pending",
-      );
       expect(await h.report(b, done, runtimeB, elsewhere)).toBe("recorded");
     });
 
-    test("B14 a lease that names no token is the env tokens' alone: an enrolled token neither reports it nor ends it on a first poll", async () => {
+    test("B14 a lease that names no token is no token's: none reports it or ends it on a first poll", async () => {
       const h = harness(subject);
-      const env = await subject.token(seatOf(), "env");
-      const enrolled = await subject.token(seatOf(), "enrolled");
+      const tokens = [
+        await subject.token(seatOf(), "enrolled"),
+        await subject.token(seatOf(), "env"),
+      ];
       const first = await h.enqueue();
       const second = await h.enqueue();
       // Taken as an older API takes them: naming no token.
@@ -363,13 +352,14 @@ export function conversationTurnQueueContract(
       const b = await h.take(runtimeB);
       expect([a.turn_id, b.turn_id]).toEqual([first.turn_id, second.turn_id]);
 
-      expect(await h.report(a, done, runtimeA, enrolled)).toBe("not_holder");
-      expect(await h.firstPoll(runtimeC, enrolled)).toEqual([]);
+      for (const token of tokens) {
+        expect(await h.report(a, done, runtimeA, token)).toBe("not_holder");
+        expect(await h.firstPoll(runtimeC, token)).toEqual([]);
+      }
       expect(await h.turns.queue.outcome(first.turn_id, h.at())).toBe(
         "pending",
       );
-      expect(await h.report(a, done, runtimeA, env)).toBe("recorded");
-      expect(await h.firstPoll(runtimeC, env)).toEqual([runtimeB]);
+      expect(await h.report(a, done, runtimeA)).toBe("recorded");
     });
 
     test("a lease that ends closes the turn as failed: the late report is refused and the turn is never handed out again", async () => {

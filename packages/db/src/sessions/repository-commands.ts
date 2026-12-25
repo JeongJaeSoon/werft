@@ -1,6 +1,7 @@
 import {
   BEFORE_INPUT_TURN_REASONS,
   brandedAttemptIdSchema,
+  GITHUB_STAND_IN_NAMES,
   type WorkerScope,
 } from "@werft-ai/contracts";
 import {
@@ -9,6 +10,7 @@ import {
   type CommandSource,
   type EnvironmentRun,
   firstRepositoryStop,
+  githubStandIn,
   mergeWerftConfigs,
   type RepositoryCommandStore,
   repositoryHandover,
@@ -24,7 +26,11 @@ import {
   agentApiConnectionFields,
   envNameUnusable,
 } from "../extensions/index.ts";
-import { causeIsLookAround, causeOfTurn } from "../github/index.ts";
+import {
+  causeIsLookAround,
+  causeOfTurn,
+  sessionLendsGitHub,
+} from "../github/index.ts";
 import type { Database } from "../queries.ts";
 import {
   agentReleases,
@@ -248,6 +254,14 @@ export async function claimRepositoryEnvironment(
       })
       .where(eq(attempts.id, scope.attempt_id));
     if (!acceptsEnvironment) return {};
+    const github =
+      secretKey !== null && (await sessionLendsGitHub(tx, scope.session_id))
+        ? GITHUB_STAND_IN_NAMES.map((name) => ({
+            name,
+            value: githubStandIn(secretKey, scope.session_id),
+            source: "api_connection" as const,
+          }))
+        : [];
     // The turn this worker is about to be handed.
     const [next] = await tx
       .select({ sequence: turns.sequence })
@@ -255,8 +269,9 @@ export async function claimRepositoryEnvironment(
       .where(and(eq(turns.sessionId, scope.session_id), isNull(turns.endedAt)))
       .orderBy(turns.sequence)
       .limit(1);
+    // Its GitHub token only reads, as the run does.
     if (next && (await isLookAroundTurn(tx, scope.session_id, next.sequence)))
-      return {};
+      return github.length ? { session_environment: github } : {};
     const standIns =
       secretKey === null || session.agentId === null
         ? []
@@ -281,6 +296,7 @@ export async function claimRepositoryEnvironment(
         source: "repository_file" as const,
       })),
       ...standIns,
+      ...github,
     ];
     return entries.length ? { session_environment: entries } : {};
   });

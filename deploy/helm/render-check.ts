@@ -781,10 +781,9 @@ function checkSlack(
 const ENROLL_TOKEN_VOLUME = "enroll-token";
 const API_OWN_ACCOUNT_VOLUME = "own-account";
 
-// All the conversation runtime's container is given: its bearer, from the
-// Secret, and where the api and the proxy are.
+// All the conversation runtime's container is given: where the api and the
+// proxy are.
 const CONVERSATION_RUNTIME_ENV = [
-  "CONVERSATION_RUNTIME_TOKEN",
   "CONVERSATION_TOPICS_DIR",
   "WORKER_GATEWAY_URL",
   "WORKER_EGRESS_CREDENTIAL_URL",
@@ -798,8 +797,7 @@ const CONVERSATION_RUNTIME_ENV = [
 /**
  * The conversation runtime, rendered only when it is on: one replica
  * held as a worker Pod is (the egress proxy alone, no resolver, nothing in),
- * with its bearer as its one Secret key, no provider key and no volume that
- * outlives it. The api takes the bearer exactly when the runtime is there.
+ * with no Secret key and no volume that outlives it: it enrols for its bearer.
  */
 function checkConversationRuntime(
   label: string,
@@ -844,18 +842,8 @@ function checkConversationRuntime(
   );
   const apiEnv: EnvVar[] =
     api === undefined ? [] : (podSpecOf(api).containers[0].env ?? []);
-  const bearer = apiEnv.find((v) => v.name === "CONVERSATION_RUNTIME_TOKEN");
-  if ((bearer !== undefined) !== enabled) {
-    errors.push(
-      `${label}: the api ${enabled ? "lacks" : "holds"} the conversation runtime's bearer`,
-    );
-  }
-  // A Secret without it must still start the api: the runtime enrols.
-  if (
-    bearer !== undefined &&
-    bearer.valueFrom?.secretKeyRef?.optional !== true
-  ) {
-    errors.push(`${label}: the api requires the conversation runtime's bearer`);
+  if (apiEnv.some((v) => v.name.startsWith("CONVERSATION_RUNTIME_TOKEN"))) {
+    errors.push(`${label}: the api is handed a shared runtime bearer`);
   }
   // The api reads who it is off its own account token, which its Pod keeps
   // unmounted by default: a volume of the token and the cluster's CA, there
@@ -1014,21 +1002,9 @@ function checkConversationRuntime(
       const secrets = env
         .filter((v) => v.valueFrom !== undefined)
         .map((v) => v.valueFrom?.secretKeyRef?.key);
-      if (
-        JSON.stringify(secrets) !== '["CONVERSATION_RUNTIME_TOKEN"]' ||
-        (c.envFrom ?? []).length > 0
-      ) {
+      if (secrets.length > 0 || (c.envFrom ?? []).length > 0) {
         errors.push(
-          `${where}: container ${c.name} reads ${JSON.stringify(secrets)} from the cluster, not its bearer alone`,
-        );
-      }
-      // Only a fallback for an api that cannot enrol it: a Secret without it starts the Pod.
-      if (
-        env.find((v) => v.name === "CONVERSATION_RUNTIME_TOKEN")?.valueFrom
-          ?.secretKeyRef?.optional !== true
-      ) {
-        errors.push(
-          `${where}: container ${c.name} needs its bearer in the Secret`,
+          `${where}: container ${c.name} reads ${JSON.stringify(secrets)} from the cluster, not nothing`,
         );
       }
       const proxy = env.find((v) => v.name === "HTTP_PROXY")?.value ?? "";

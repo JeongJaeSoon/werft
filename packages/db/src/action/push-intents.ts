@@ -104,6 +104,13 @@ export async function settleTurnPushIntents(
   return rows.length;
 }
 
+const lockSession = (tx: Database, sessionId: string) =>
+  tx
+    .select({ id: sessions.id })
+    .from(sessions)
+    .where(eq(sessions.id, sessionId))
+    .for("update");
+
 export function createPostgresPushIntents(
   db: Database,
   notices: SessionThreadNotices,
@@ -273,6 +280,9 @@ export function createPostgresPushIntents(
 
     async end(job, status, code) {
       return db.transaction(async (tx) => {
+        // Session row first, as `transition` takes it: the notice writes the
+        // session's event.
+        await lockSession(tx, job.sessionId);
         const rows = await tx
           .update(pushIntents)
           .set({
@@ -300,18 +310,9 @@ export function createPostgresPushIntents(
     },
 
     async settleStale() {
-      // Session row first would be the lock order; this is a single
-      // statement over rows no finalize can still pin (their turn is over or
-      // their session closed), so it takes only the intent rows.
-      return db.transaction(async (tx) => {
-        const rows = await tx.execute(sql`
-        UPDATE ${pushIntents} i
-        SET status = 'cancelled',
-            refusal_code = CASE WHEN s.admission_state = 'closed'
-              THEN 'session_closed' ELSE 'turn_finalized_without_pin' END,
-            settled_at = now(), updated_at = now()
-        FROM ${sessions} s, ${turns} t
-        WHERE i.status = 'deferred'
+      // Rows no finalize can still pin: their turn is over or their session
+      // closed. A session at a time, its row first as every writer takes it.
+      const stale = sql`i.status = 'deferred'
           AND s.id = i.session_id AND t.id = i.turn_id
           AND ((t.status NOT IN (${sqlLiterals(UNFINISHED_TURN_STATUSES)})
                 AND NOT EXISTS (
@@ -325,25 +326,41 @@ export function createPostgresPushIntents(
                     AND NOT EXISTS (
                       SELECT 1 FROM ${turnContinuations} c
                       WHERE c.parked_turn_id = t.id)))
-               OR s.admission_state = 'closed')
-        RETURNING i.id`);
-        const ended = rowsOf(rows) as Array<{ id: string }>;
-        await notices.enqueueEndedIntentNotices(
-          tx,
-          ended.map((row) => row.id),
-        );
-        return ended.length;
-      });
+               OR s.admission_state = 'closed')`;
+      const held = rowsOf<{ session_id: string }>(
+        await db.execute(sql`
+        SELECT DISTINCT i.session_id
+        FROM ${pushIntents} i, ${sessions} s, ${turns} t WHERE ${stale}`),
+      );
+      let settled = 0;
+      for (const { session_id: sessionId } of held) {
+        settled += await db.transaction(async (tx) => {
+          await lockSession(tx, sessionId);
+          const ended = rowsOf<{ id: string }>(
+            await tx.execute(sql`
+        UPDATE ${pushIntents} i
+        SET status = 'cancelled',
+            refusal_code = CASE WHEN s.admission_state = 'closed'
+              THEN 'session_closed' ELSE 'turn_finalized_without_pin' END,
+            settled_at = now(), updated_at = now()
+        FROM ${sessions} s, ${turns} t
+        WHERE i.session_id = ${sessionId} AND ${stale}
+        RETURNING i.id`),
+          );
+          await notices.enqueueEndedIntentNotices(
+            tx,
+            ended.map((row) => row.id),
+          );
+          return ended.length;
+        });
+      }
+      return settled;
     },
 
     transition(job, input) {
       return db.transaction(async (tx): Promise<PushIntentTransition> => {
         // Session row, then the intent row: the finalize and creation order.
-        await tx
-          .select({ id: sessions.id })
-          .from(sessions)
-          .where(eq(sessions.id, job.sessionId))
-          .for("update");
+        await lockSession(tx, job.sessionId);
         const [row] = await tx
           .select()
           .from(pushIntents)

@@ -1,20 +1,18 @@
-import {
-  type ConversationRuntimeRevocation,
-  type ConversationRuntimeRevokeReason,
-  type ConversationRuntimeTokenRecord,
-  type ConversationRuntimeTokenStore,
-  ENV_RUNTIME_TOKEN_SEAT,
+import type {
+  ConversationRuntimeRevocation,
+  ConversationRuntimeRevokeReason,
+  ConversationRuntimeTokenRecord,
+  ConversationRuntimeTokenStore,
 } from "./ports/runtime-token-store.ts";
 
 type Mutable<T> = { -readonly [K in keyof T]: T[K] };
-// `revokeReason` is null for a row the environment stopped naming.
 type Row = Mutable<ConversationRuntimeTokenRecord>;
 
 /**
  * The runtime tokens in this process's memory, by hash, under the same rules
- * as the table. For tests, and for an API given bearers by hand. `queue` is
- * the turn queue beside this store: it ends the turns a token taken back
- * holds, and says whether one still holds any.
+ * as the table, for tests. `queue` is the turn queue beside this store: it
+ * ends the turns a token taken back holds, and says whether one still holds
+ * any.
  */
 export function createMemoryConversationRuntimeTokenStore(
   options: {
@@ -54,43 +52,8 @@ export function createMemoryConversationRuntimeTokenStore(
     };
   };
   return {
-    async adoptEnv(hashes, now) {
-      const named = new Set(hashes.map(keyOf));
-      let adopted = 0;
-      let revoked = 0;
-      let restored = 0;
-      let stillRevoked = 0;
-      for (const key of named) {
-        const row = rows.get(key);
-        if (row === undefined) {
-          rows.set(key, {
-            ...fresh(now),
-            seat: ENV_RUNTIME_TOKEN_SEAT,
-            origin: "env",
-            runtimeId: null,
-            enrolledVia: null,
-            podUid: null,
-          });
-          adopted += 1;
-        } else if (
-          row.revokedAt !== null &&
-          row.origin === "env" &&
-          row.revokeReason === null
-        ) {
-          row.revokedAt = null;
-          restored += 1;
-        } else if (row.revokedAt !== null) {
-          stillRevoked += 1;
-        }
-      }
-      for (const [key, row] of rows) {
-        if (row.origin === "env" && row.revokedAt === null && !named.has(key)) {
-          row.revokedAt = now;
-          revoked += 1;
-        }
-      }
-      return { adopted, revoked, restored, stillRevoked };
-    },
+    // Only an older API made env tokens, and none of its is in this memory.
+    async revokeEnv() {},
     async byHash(hash) {
       const row = rows.get(keyOf(hash));
       if (row === undefined || row.revokedAt !== null) return null;

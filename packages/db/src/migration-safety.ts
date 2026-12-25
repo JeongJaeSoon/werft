@@ -11,6 +11,7 @@ export const GROWING_TABLES: readonly string[] = [
   "achievement_judgment_usage",
   "achievement_judgments",
   "agent_activation_events",
+  "agent_pushed_branches",
   "agent_releases",
   "agent_versions",
   "agent_waits",

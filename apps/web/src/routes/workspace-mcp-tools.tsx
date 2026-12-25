@@ -90,13 +90,11 @@ interface Draft {
 /** What the server's tools may do, and an admin's word for each. */
 export function WorkspaceMcpTools({
   server,
-  manages,
   busy,
   actions,
   onSave,
 }: {
   readonly server: WorkspaceMcpServer;
-  readonly manages: boolean;
   readonly busy: boolean;
   /** Beside the section's title: what re-reads the tools. */
   readonly actions: ReactNode;
@@ -154,34 +152,32 @@ export function WorkspaceMcpTools({
         <Text as="p" variant="sub">
           {t(TOOL_DEFAULT_LINE[server.tool_default])}
         </Text>
-        {manages ? (
-          <FieldSet>
-            <FieldLegend id={legendId} variant="label">
-              {t("workspaceMcp.toolRules.defaultLegend")}
-            </FieldLegend>
-            <RadioGroup
-              aria-labelledby={legendId}
-              value={shown.toolDefault}
-              disabled={busy}
-              onValueChange={(value) =>
-                setDraft({
-                  ...shown,
-                  toolDefault: value as WorkspaceMcpToolDefault,
-                })
-              }
-              className="gap-2"
-            >
-              {DEFAULTS.map((value) => (
-                <Field key={value} orientation="horizontal">
-                  <RadioGroupItem value={value} />
-                  <FieldLabel className="font-normal">
-                    {t(TOOL_DEFAULT_OPTION[value])}
-                  </FieldLabel>
-                </Field>
-              ))}
-            </RadioGroup>
-          </FieldSet>
-        ) : null}
+        <FieldSet>
+          <FieldLegend id={legendId} variant="label">
+            {t("workspaceMcp.toolRules.defaultLegend")}
+          </FieldLegend>
+          <RadioGroup
+            aria-labelledby={legendId}
+            value={shown.toolDefault}
+            disabled={busy}
+            onValueChange={(value) =>
+              setDraft({
+                ...shown,
+                toolDefault: value as WorkspaceMcpToolDefault,
+              })
+            }
+            className="gap-2"
+          >
+            {DEFAULTS.map((value) => (
+              <Field key={value} orientation="horizontal">
+                <RadioGroupItem value={value} />
+                <FieldLabel className="font-normal">
+                  {t(TOOL_DEFAULT_OPTION[value])}
+                </FieldLabel>
+              </Field>
+            ))}
+          </RadioGroup>
+        </FieldSet>
         {server.tools.length === 0 ? (
           <EmptyState framed title={t("workspaceMcp.toolRules.empty")} />
         ) : (
@@ -259,34 +255,30 @@ export function WorkspaceMcpTools({
                         className={PHONE_LINE}
                         data-label={t("workspaceMcp.toolRules.column.choice")}
                       >
-                        {manages ? (
-                          <NativeSelect
-                            size="sm"
-                            aria-label={t("workspaceMcp.toolRules.choiceFor", {
-                              name: tool.name,
-                            })}
-                            value={choice}
-                            disabled={busy}
-                            onChange={(event) =>
-                              setDraft({
-                                ...shown,
-                                choices: {
-                                  ...shown.choices,
-                                  [tool.name]: event.currentTarget
-                                    .value as Choice,
-                                },
-                              })
-                            }
-                          >
-                            {CHOICES.map((value) => (
-                              <NativeSelectOption key={value} value={value}>
-                                {t(CHOICE_LABEL[value])}
-                              </NativeSelectOption>
-                            ))}
-                          </NativeSelect>
-                        ) : (
-                          t(CHOICE_LABEL[choice])
-                        )}
+                        <NativeSelect
+                          size="sm"
+                          aria-label={t("workspaceMcp.toolRules.choiceFor", {
+                            name: tool.name,
+                          })}
+                          value={choice}
+                          disabled={busy}
+                          onChange={(event) =>
+                            setDraft({
+                              ...shown,
+                              choices: {
+                                ...shown.choices,
+                                [tool.name]: event.currentTarget
+                                  .value as Choice,
+                              },
+                            })
+                          }
+                        >
+                          {CHOICES.map((value) => (
+                            <NativeSelectOption key={value} value={value}>
+                              {t(CHOICE_LABEL[value])}
+                            </NativeSelectOption>
+                          ))}
+                        </NativeSelect>
                       </TableCell>
                     </TableRow>
                   );
@@ -310,18 +302,16 @@ export function WorkspaceMcpTools({
             />
           </Text>
         )}
-        {manages ? (
-          <Button
-            variant="outline"
-            className="w-fit"
-            disabled={busy}
-            aria-label={t("workspaceMcp.toolRules.saveFor", { name })}
-            once={true}
-            onClick={save}
-          >
-            {t("workspaceMcp.toolRules.save")}
-          </Button>
-        ) : null}
+        <Button
+          variant="outline"
+          className="w-fit"
+          disabled={busy}
+          aria-label={t("workspaceMcp.toolRules.saveFor", { name })}
+          once={true}
+          onClick={save}
+        >
+          {t("workspaceMcp.toolRules.save")}
+        </Button>
       </div>
     </SettingsSection>
   );

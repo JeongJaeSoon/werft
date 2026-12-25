@@ -108,6 +108,8 @@ export const PLATFORM_SYSTEM_SUBTYPE_VALUES = [
   "model_migrated",
   "catalog_mcp_skipped",
   "no_approver",
+  // A push or a pull request the platform makes after a turn did not happen.
+  "github_action_failed",
   // Written by a worker, not the control plane: background work it stopped
   // before an idle exit, by command name (stoppedBackgroundCommands), with
   // `reason: "seat_handover"` when it was stopped early for a waiting person,
@@ -250,6 +252,28 @@ export const noApproverEventDataSchema = z
     subtype: z.literal("no_approver"),
     request_id: requestIdSchema,
     place: approvalPlaceSchema,
+  })
+  .strict();
+export const GITHUB_ACTION_FAILURE_VALUES = [
+  "push_failed",
+  "push_cancelled",
+  "pr_failed",
+  "pr_closed",
+  "pr_uncertain",
+] as const;
+export type GitHubActionFailure = (typeof GITHUB_ACTION_FAILURE_VALUES)[number];
+// Written once per push or pull request that did not happen, in the
+// transaction that ends it. `reason` is a public code (githubFailureWhy says
+// it in words); nothing an agent, a person or GitHub wrote goes in.
+export const githubActionFailedEventDataSchema = z
+  .object({
+    type: z.literal("system"),
+    subtype: z.literal("github_action_failed"),
+    result: z.enum(GITHUB_ACTION_FAILURE_VALUES),
+    // `owner/name`, or the catalog's id when it has none.
+    repository: z.string().min(1),
+    branch: z.string().min(1),
+    reason: z.string().min(1).nullable(),
   })
   .strict();
 // `parked` when a park commits, `expired` when a parked group's last

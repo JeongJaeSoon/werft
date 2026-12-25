@@ -98,6 +98,9 @@ function app(
     itemState: async () => {
       throw new Error("not used");
     },
+    hasBranch: async () => {
+      throw new Error("not used");
+    },
     getBranchHead: async () => {
       throw new Error("not used");
     },
@@ -226,6 +229,7 @@ function app(
         ceilingRevision: 0,
       }),
       findDispatch: async () => null,
+      holdForRun: async () => true,
       ownPullRequest: async () => null,
       recordReceipt: async (receipt) => {
         gateReceipts.push(receipt);
@@ -259,6 +263,7 @@ function app(
       }),
     catalog: CATALOG,
     gate,
+    branches: undefined as never,
     redact: (line) => line,
     attribution: {
       attribution: async () => null,
@@ -278,6 +283,7 @@ function app(
         if (options.schedule === undefined) throw new Error("not used");
         return options.schedule;
       },
+      scheduleTarget: async () => null,
       findSource: async (ownerId, sessionId, pushRequestId) =>
         ownerId === WORKSPACE && sessionId === SESSION && pushRequestId === PUSH
           ? source

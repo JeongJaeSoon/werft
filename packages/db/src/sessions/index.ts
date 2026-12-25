@@ -188,6 +188,7 @@ export {
   RESTORE_FAILURES_CLEARED,
 } from "./restore-failures.ts";
 export { failResume } from "./resume-control.ts";
+export { attemptAskerStands } from "./revoked-turns.ts";
 export {
   afterRoomReturn,
   recordRoomWait,

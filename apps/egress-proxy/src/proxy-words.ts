@@ -47,12 +47,17 @@ export function refusalWords(
     : `egress denied: ${reason}`;
 }
 
-/** A plain-text answer that ends its connection; `head` lines end in CRLF. */
+/**
+ * An answer that ends its connection: plain text, unless `head` names its
+ * type. `head` lines end in CRLF.
+ */
 export function plainReply(status: number, message: string, head = ""): string {
   const body = `${message}\n`;
   return (
     `HTTP/1.1 ${status} ${reasonPhrase(status)}\r\n` +
-    "content-type: text/plain; charset=utf-8\r\n" +
+    (/^content-type:/m.test(head)
+      ? ""
+      : "content-type: text/plain; charset=utf-8\r\n") +
     head +
     `content-length: ${new TextEncoder().encode(body).byteLength}\r\n` +
     "connection: close\r\n\r\n" +
