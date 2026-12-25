@@ -8,6 +8,7 @@ import {
   workspaceMcpServers,
 } from "../../schema.ts";
 import { notDeleted } from "../../soft-delete.ts";
+import { checkedServer } from "./workspace-mcp-records.ts";
 
 /**
  * The agents each server is on for, by its id, that the person may be told
@@ -29,6 +30,7 @@ export async function agentsUsingWorkspaceMcp(
       .where(
         and(
           notDeleted(workspaceMcpServers),
+          checkedServer,
           agentsNamedTo(db, workspaceId, userId),
           notExists(
             db

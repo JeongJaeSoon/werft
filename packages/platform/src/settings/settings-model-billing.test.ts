@@ -69,7 +69,6 @@ function service(rows: SettingsRow[], result?: SettingsConsoleResult) {
     throw new Error("not used");
   };
   const store: SettingsDocumentStore = {
-    exportEntries: unused,
     importEntries: unused,
     decideSeed: unused,
     seedEntries: unused,

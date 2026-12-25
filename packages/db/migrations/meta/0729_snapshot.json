@@ -1,6 +1,6 @@
 {
-  "id": "361df119-e0d4-4a7f-a5c9-1c170aa9f90a",
-  "prevId": "abdc8abc-2efc-4db3-b188-40cc4d5a07a4",
+  "id": "6c93603d-327d-4c6e-b07d-70fe99fc7a8b",
+  "prevId": "3e79a0f9-d94f-4833-831e-e61be804e038",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -13351,11 +13351,11 @@
         },
         "workspace_mcp_servers_network_check": {
           "name": "workspace_mcp_servers_network_check",
-          "value": "\"workspace_mcp_servers\".\"network\" IN ('public', 'private')"
+          "value": "\"workspace_mcp_servers\".\"network\" IN ('public', 'private', 'unchecked')"
         },
         "workspace_mcp_servers_oauth_check": {
           "name": "workspace_mcp_servers_oauth_check",
-          "value": "\"workspace_mcp_servers\".\"deleted_at\" IS NOT NULL OR \"workspace_mcp_servers\".\"oauth\" IS NOT NULL OR (\"workspace_mcp_servers\".\"auth_kind\" <> 'oauth' AND (\"workspace_mcp_servers\".\"accepted_auth_kinds\" IS NULL OR NOT ('oauth' = ANY (\"workspace_mcp_servers\".\"accepted_auth_kinds\"))))"
+          "value": "\"workspace_mcp_servers\".\"deleted_at\" IS NOT NULL OR \"workspace_mcp_servers\".\"oauth\" IS NOT NULL OR \"workspace_mcp_servers\".\"network\" IS NOT DISTINCT FROM 'unchecked' OR (\"workspace_mcp_servers\".\"auth_kind\" <> 'oauth' AND (\"workspace_mcp_servers\".\"accepted_auth_kinds\" IS NULL OR NOT ('oauth' = ANY (\"workspace_mcp_servers\".\"accepted_auth_kinds\"))))"
         },
         "workspace_mcp_servers_accepted_auth_kinds_check": {
           "name": "workspace_mcp_servers_accepted_auth_kinds_check",

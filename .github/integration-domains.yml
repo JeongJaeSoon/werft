@@ -222,6 +222,7 @@ domains:
       - packages/client/
       - packages/storage/
       - docs/api/
+      - docs/architecture/settings.md
       - docs/openapi.json
       - deploy/helm/werft/values-aws.example.yaml
       - infra/compose.core.yml

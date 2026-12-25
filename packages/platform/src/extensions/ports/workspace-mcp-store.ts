@@ -122,6 +122,14 @@ export function savedToolWords(input: {
 }
 
 export type WorkspaceMcpNetwork = "public" | "private";
+/**
+ * A server's stored judgement: null on a row from before it, `unchecked` on
+ * an imported one nothing may use until a manager connects it.
+ */
+export type WorkspaceMcpRecordNetwork =
+  | WorkspaceMcpNetwork
+  | "unchecked"
+  | null;
 /** What a server URL's name resolved to, judged as a model endpoint is. */
 export type WorkspaceMcpServerNetwork =
   | { network: WorkspaceMcpNetwork }
@@ -169,6 +177,11 @@ export type WorkspaceMcpOAuthPin = {
   issParameterSupported: boolean;
   tokenEndpointAuthMethods: string[];
   client: WorkspaceMcpClient | null;
+  /**
+   * Only on an `unchecked` server: how its address was judged when a manager
+   * asked to connect it, until the sign-in finishes.
+   */
+  checked?: { network: WorkspaceMcpNetwork };
 };
 
 export type WorkspaceMcpTool = { name: string; description: string | null };
@@ -186,6 +199,15 @@ export type WorkspaceMcpUnlistableTool = {
  * read passed what a session carries; `unfinished`, it ran out of time.
  */
 export type WorkspaceMcpToolsIncomplete = "too_large" | "unfinished";
+
+/** A tool list as one read found it. */
+export type WorkspaceMcpListedTools = {
+  tools: ListedWorkspaceMcpTool[];
+  skipped: number;
+  unlistable: WorkspaceMcpUnlistableTool | null;
+  incomplete: WorkspaceMcpToolsIncomplete | null;
+  readAt: Date;
+};
 
 export type WorkspaceMcpPerson = { userId: string; displayName: string };
 
@@ -229,7 +251,7 @@ export type WorkspaceMcpServerRecord = {
    * What the URL resolved to at registration; null on a row from before,
    * which is judged as a public one.
    */
-  network: WorkspaceMcpNetwork | null;
+  network: WorkspaceMcpRecordNetwork;
   tools: WorkspaceMcpTool[];
   toolsSkipped: number;
   /** Set when the last read stopped before the list's end: no session carries it. */
@@ -391,19 +413,52 @@ export interface WorkspaceMcpServerStore {
    * one and active (`stale` otherwise).
    */
   saveTools(
-    input: ManagerCheck & {
-      workspaceId: string;
-      serverId: string;
-      generation: number;
-      tools: ListedWorkspaceMcpTool[];
-      skipped: number;
-      unlistable: WorkspaceMcpUnlistableTool | null;
-      incomplete: WorkspaceMcpToolsIncomplete | null;
-      readAt: Date;
-    },
+    input: ManagerCheck &
+      WorkspaceMcpListedTools & {
+        workspaceId: string;
+        serverId: string;
+        generation: number;
+      },
   ): Promise<
     | { outcome: "saved"; record: WorkspaceMcpServerRecord }
     | { outcome: "not_found" | "actor_inactive" | "stale" }
+  >;
+  /**
+   * Keeps the OAuth metadata of an `unchecked` server a manager asked to
+   * connect, with the judgement of its address. The server stays unchecked.
+   */
+  pinCheck(
+    input: ManagerCheck & {
+      workspaceId: string;
+      serverId: string;
+      /** The address asked, whole: an imported one may lack its query. */
+      url: string;
+      oauth: WorkspaceMcpOAuthPin;
+    },
+  ): Promise<
+    | { outcome: "pinned"; record: WorkspaceMcpServerRecord }
+    | { outcome: "not_found" | "actor_inactive" | "already_checked" }
+  >;
+  /**
+   * Ends an `unchecked` server's check without a sign-in, with a receipt:
+   * its network and, when `listed`, the tools read and the workspace's
+   * connection that read them.
+   */
+  finishCheck(
+    input: ManagerCheck & {
+      workspaceId: string;
+      serverId: string;
+      url: string;
+      network: WorkspaceMcpNetwork;
+      oauth: WorkspaceMcpOAuthPin | null;
+      /** The token the tools were read with; null when none goes with calls. */
+      bearerToken: string | null;
+      /** Null when the server takes no workspace connection. */
+      listed: WorkspaceMcpListedTools | null;
+    },
+  ): Promise<
+    | { outcome: "checked"; record: WorkspaceMcpServerRecord }
+    | { outcome: "not_found" | "actor_inactive" | "already_checked" }
   >;
   /**
    * Replaces the server's default and every admin word for a listed tool, as
@@ -563,6 +618,11 @@ export interface WorkspaceMcpOAuthStore {
         flowId: string;
         tokens: WorkspaceMcpTokens;
         now: Date;
+        /** An `unchecked` server's, read with these tokens: ends its check. */
+        checked?: {
+          network: WorkspaceMcpNetwork;
+          listed: WorkspaceMcpListedTools;
+        };
       },
   ): Promise<
     | { outcome: "connected"; record: WorkspaceMcpServerRecord }

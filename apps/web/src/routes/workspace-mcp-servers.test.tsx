@@ -1447,3 +1447,95 @@ describe("OAuth 콜백", () => {
     expect(mcpSignInOf(WIKI)).toBe(null);
   });
 });
+
+describe("imported servers", () => {
+  const imported = () =>
+    oauthServer({
+      auth_kind: "none",
+      accepted_auth_kinds: [],
+      url: "https://mcp.internal.example.com/mcp",
+      unchecked: true,
+      redirect_uri: null,
+      oauth: null,
+      connection: UNCONNECTED,
+      tools: [],
+      tools_skipped: 0,
+      tools_read_at: null,
+    });
+
+  test("the list says what is missing, and Connect asks before a private address", async () => {
+    let asked = 0;
+    const { api } = renderAt(PAGE, {
+      ...routes([imported()]),
+      [`POST ${LIST}/${WIKI}/connect`]: () => {
+        asked += 1;
+        return asked === 1
+          ? apiError(400, "VALIDATION_FAILED", "private", false, {
+              reason_code: "private_address_unacknowledged",
+            })
+          : json(200, { ...imported(), unchecked: undefined });
+      },
+    });
+    const user = await setupUser();
+    const row = await rowOf("wiki");
+    expect(row.textContent).toContain("연결 확인 필요");
+    expect(row.textContent).toContain("도구를 아직 읽지 않음");
+
+    await user.click(within(row).getByRole("button", { name: "wiki 연결" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog.textContent).toContain("mcp.internal.example.com");
+    await user.click(
+      within(dialog).getByRole("button", { name: "사설 주소로 연결" }),
+    );
+    await waitFor(() => expect(writes(api.calls)).toHaveLength(2));
+    expect(writes(api.calls).map((call) => call.body)).toEqual([
+      {},
+      { acknowledge_private: true },
+    ]);
+  });
+
+  test("an address without its query is asked for it, and shown without one", async () => {
+    let asked = 0;
+    const cut = { ...imported(), url: "https://mcp.internal.example.com/mcp?" };
+    const { api } = renderAt(PAGE, {
+      ...routes([cut]),
+      [`POST ${LIST}/${WIKI}/connect`]: () => {
+        asked += 1;
+        return asked === 1
+          ? apiError(400, "VALIDATION_FAILED", "private", false, {
+              reason_code: "private_address_unacknowledged",
+            })
+          : json(200, { ...cut, unchecked: undefined });
+      },
+    });
+    const user = await setupUser();
+    const row = await rowOf("wiki");
+    expect(row.textContent).toContain("주소의 ? 뒤 필요");
+    await user.click(within(row).getByRole("button", { name: "wiki 연결" }));
+    const form = await screen.findByRole("dialog");
+    await user.type(within(form).getByLabelText("주소의 ? 뒤"), "site=eu");
+    await user.click(within(form).getByRole("button", { name: "연결" }));
+    const confirm = await screen.findByRole("button", {
+      name: "사설 주소로 연결",
+    });
+    expect(screen.getByRole("dialog").textContent).not.toContain("mcp?");
+    await user.click(confirm);
+    await waitFor(() => expect(writes(api.calls)).toHaveLength(2));
+    expect(writes(api.calls).map((call) => call.body)).toEqual([
+      { url_query: "site=eu" },
+      { url_query: "site=eu", acknowledge_private: true },
+    ]);
+  });
+
+  test("the server's page offers Connect and no tool list yet", async () => {
+    renderAt(PAGE, routes([imported()]));
+    const page = await pageOf("wiki");
+    expect(page.textContent).toContain("도구를 아직 읽지 않음");
+    expect(
+      within(page).getByRole("button", { name: "wiki 연결" }),
+    ).toBeTruthy();
+    expect(
+      within(page).queryByRole("button", { name: /다시 읽기/ }),
+    ).toBeNull();
+  });
+});
