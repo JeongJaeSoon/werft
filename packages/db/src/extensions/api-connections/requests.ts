@@ -47,7 +47,7 @@ export function createPostgresApiConnectionRequestStore(
   return {
     async caller(tokenHash) {
       const identity = await read.identity({ tokenHash });
-      if (identity === null) return null;
+      if (identity === null || identity.stopped) return null;
       const { workspaceId, agentId, sessionId, attemptId } = identity;
       if (workspaceId === null || agentId === null) return null;
       const [session] = await db
@@ -150,6 +150,7 @@ export function createPostgresApiConnectionRequestStore(
         requesterKind: row.requesterKind,
         requesterId: row.requesterId,
         connectionId: row.connectionId,
+        identity: row.identity,
         keySubject:
           row.key === null
             ? null

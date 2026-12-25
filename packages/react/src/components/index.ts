@@ -207,11 +207,6 @@ export {
   type ReceiptTimestamps,
 } from "./receipt/receipt-summary.tsx";
 export {
-  AgentSessionRow,
-  type AgentSessionRowMessages,
-  type AgentSessionRowProps,
-} from "./session/agent-session-row.tsx";
-export {
   ApprovalCard,
   type ApprovalCardMessages,
   type ApprovalCardProps,

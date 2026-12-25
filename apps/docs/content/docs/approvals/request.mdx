@@ -5,7 +5,7 @@ description: "세션의 커밋을 GitHub 브랜치로 push 요청하고 영수�
 
 HTTP API 개발자가 세션의 체크포인트 커밋을 저장소 브랜치(`agent/<session-id>`)로 push 요청하고, 영수증(`receipt`)으로 push와 제어 명령의 실행 결과를 끝까지 추적하는 방법을 설명한다.
 
-세션은 저장소에 직접 push하지 않는다. 작업 결과는 체크포인트 커밋으로 남고, 이를 원격 저장소로 내보내려면 push 요청을 만든다(`sessions:write` 스코프). push에는 별도 사람 승인 단계가 없으며, 에이전트의 push 정책(GitHub 탭의 **첨부 저장소 push**)이 허용하면 생성 즉시 `approved`가 되어 플랫폼이 push한다. 정책이 허용하지 않으면 요청이 생성되지 않고 `403 FORBIDDEN`(`repository_not_allowed`)으로 거절되며 거절 기록이 영수증에 남는다.
+세션은 저장소에 직접 push하지 않는다. 작업 결과는 체크포인트 커밋으로 남고, 이를 원격 저장소로 내보내려면 push 요청을 만든다(`sessions:write` 스코프). push에는 별도 사람 승인 단계가 없으며, 에이전트의 [push 정책](/integrations/github)이 허용하면 생성 즉시 `approved`가 되어 플랫폼이 push한다. 정책이 허용하지 않으면 요청이 생성되지 않고 `403 FORBIDDEN`(`repository_not_allowed`)으로 거절되며 거절 기록이 영수증에 남는다.
 
 | push 상태 | 뜻 |
 | --- | --- |

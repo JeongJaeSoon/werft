@@ -617,5 +617,10 @@ export function forgettingChannelsOnBindingPut(
       await search.forgetAgent(caller.ownerId, agentId).catch(() => {});
       return set;
     },
+    async patchSlackBinding(caller, agentId, request) {
+      const set = await bindings.patchSlackBinding(caller, agentId, request);
+      await search.forgetAgent(caller.ownerId, agentId).catch(() => {});
+      return set;
+    },
   };
 }

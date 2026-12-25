@@ -20,6 +20,8 @@ import { ClaudeSdkRuntime } from "./runtime.ts";
 
 const BEARER = "platform-mcp-local";
 const TOOL = "mcp__werft__probe";
+/** The text as a request's JSON holds it: with its line breaks escaped. */
+const IN_REQUEST = JSON.stringify(GITHUB_TOOLS_NOT_GH).slice(1, -1);
 
 let isolated: IsolatedWorkspace | undefined;
 let model: FakeAnthropicServer | undefined;
@@ -149,13 +151,13 @@ describe("a platform MCP server against the actual SDK", () => {
     const { requests } = await turn({ bare: true });
     expect(requests).toHaveLength(1);
     expect(requests[0]).toContain(FAKE_PLATFORM_INSTRUCTIONS);
-    expect(requests[0]).not.toContain(GITHUB_TOOLS_NOT_GH);
+    expect(requests[0]).not.toContain(IN_REQUEST);
   }, 90_000);
 
-  test("with the github server, the model is told gh has no login and to use the server's tools", async () => {
+  test("with the github server, the model is told to use the server's tools and not gh", async () => {
     const { requests } = await turn({ bare: true }, "github");
     expect(requests).toHaveLength(1);
     const { system } = JSON.parse(requests[0] ?? "") as { system: unknown };
-    expect(JSON.stringify(system)).toContain(GITHUB_TOOLS_NOT_GH);
+    expect(JSON.stringify(system)).toContain(IN_REQUEST);
   }, 90_000);
 });

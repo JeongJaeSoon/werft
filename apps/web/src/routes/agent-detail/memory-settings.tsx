@@ -16,23 +16,22 @@ import type {
 } from "@werft-ai/contracts";
 import { useWerft } from "@werft-ai/react";
 import {
-  Alert,
-  buttonVariants,
-  FieldDescription,
-  SettingsSection,
+  FieldError,
+  RowList,
+  SegmentedControl,
+  SegmentedControlItem,
+  SettingRow,
   Skeleton,
 } from "@werft-ai/ui";
-import { type FormEvent, useId, useState } from "react";
+import { useId } from "react";
 import { scopedKey } from "../../api/queries.ts";
 import { refusalText, useRole } from "../../auth/guard.tsx";
-import { ReasonButton } from "../../auth/reason-button.tsx";
-import { FormError } from "../../components/auth-page.tsx";
 import { LoadFailure } from "../../components/load-failure.tsx";
 import {
   aboveCeiling,
-  MemoryAccessChoice,
+  MEMORY_ACCESS_VALUES,
   memoryAccessLabel,
-} from "../../components/memory-access-choice.tsx";
+} from "../../components/memory-access.ts";
 import { useI18n } from "../../i18n/i18n.tsx";
 
 // A stored setting is above the ceiling only when the ceiling is below
@@ -61,9 +60,10 @@ function accessQuery(client: ApiClient, agentId: string, enabled: boolean) {
 }
 
 /**
- * The agent's own memory setting under the workspace's ceiling. A setting
- * above the ceiling cannot be picked; one saved before the ceiling came down
- * stays, and the screen says what the agent works by meanwhile.
+ * The agent's own memory setting under the workspace's ceiling, saved as it
+ * is picked. A setting above the ceiling cannot be picked; one saved before
+ * the ceiling came down stays, and the screen says what the agent works by
+ * meanwhile.
  */
 export function MemorySettings({
   agentId,
@@ -78,9 +78,7 @@ export function MemorySettings({
   const role = useRole();
   const query = accessQuery(client, agentId, enabled);
   const read = useQuery(query);
-  const [picked, setPicked] = useState<MemoryAccess | null>(null);
-  const [failure, setFailure] = useState<string | null>(null);
-  const hintId = useId();
+  const whyId = useId();
 
   const save = useMutation<AgentMemoryAccessResponse, ApiError, MemoryAccess>({
     mutationFn: (value) =>
@@ -90,102 +88,94 @@ export function MemorySettings({
           body: { memory_access: value },
         }),
       ),
-    onMutate: () => setFailure(null),
-    onSuccess: (saved, sent) => {
-      queryClient.setQueryData(query.queryKey, saved);
-      setPicked((now) => (now === sent ? null : now));
-    },
-    onError: (error) => {
-      if (error.code === "MEMORY_ACCESS_ABOVE_CEILING") {
-        setFailure(t("memoryAccess.agent.ceilingMoved"));
-        setPicked(null);
-        void read.refetch();
-        return;
-      }
-      setFailure(refusalText(t, error, "agent.manage", role));
-    },
+    onSuccess: (saved) => queryClient.setQueryData(query.queryKey, saved),
+    // The ceiling, or the setting itself, may have moved meanwhile.
+    onError: () => queryClient.invalidateQueries({ queryKey: query.queryKey }),
   });
 
-  // The tab says why for a refusal; an api from before this route has no path.
-  if (
-    isApiError(read.error) &&
-    (read.error.status === 404 || read.error.code === "FORBIDDEN")
-  ) {
-    return null;
+  if (read.isPending) {
+    return <Skeleton lines={2} label={t("memoryAccess.loading")} />;
   }
-  const stored = read.data?.memory_access;
-  const ceiling = read.data?.workspace_ceiling;
-  const value = picked ?? stored;
-  const capped =
-    stored !== undefined &&
-    ceiling !== undefined &&
-    stored !== "off" &&
-    ceiling !== "read_write" &&
-    aboveCeiling(stored, ceiling)
-      ? { now: CAPPED[ceiling], restore: RESTORE[stored] }
-      : undefined;
-
-  const submit = (event: FormEvent) => {
-    event.preventDefault();
-    if (save.isPending || value === undefined) return;
-    save.mutate(value);
-  };
-
+  if (read.data === undefined) {
+    // An api from before this setting has no path for it.
+    return isApiError(read.error) && read.error.status === 404 ? null : (
+      <LoadFailure error={read.error} onRetry={() => void read.refetch()} />
+    );
+  }
+  const { memory_access: stored, workspace_ceiling: ceiling } = read.data;
+  const value = save.isPending ? save.variables : stored;
+  const withheld = MEMORY_ACCESS_VALUES.some((access) =>
+    aboveCeiling(access, ceiling),
+  );
+  const title = t("memoryAccess.agent.title");
   return (
-    <SettingsSection
-      title={t("memoryAccess.agent.title")}
-      description={t("memoryAccess.agent.hint")}
-      descriptionId={hintId}
-      box
-      onSubmit={submit}
-      foot={
-        <ReasonButton
-          type="submit"
-          className={buttonVariants({ size: "sm" })}
-          reason={undefined}
-          aria-disabled={save.isPending || undefined}
-          disabled={
-            value === undefined ||
-            (ceiling !== undefined && aboveCeiling(value, ceiling))
-          }
-        >
-          {t("memoryAccess.save")}
-        </ReasonButton>
-      }
-    >
-      {read.isPending ? (
-        <Skeleton lines={3} label={t("memoryAccess.loading")} />
-      ) : read.error ? (
-        <LoadFailure error={read.error} onRetry={() => void read.refetch()} />
-      ) : (
-        <>
-          {capped === undefined ? null : (
-            <Alert variant="amber" data-status="memory-capped">
-              <output>
-                {t(capped.now)} {t(capped.restore)}
+    <RowList variant="joined" aria-label={title}>
+      <SettingRow
+        stackOnPhone
+        title={title}
+        description={`${t(`memoryAccess.help.${value}`)} ${t("memoryAccess.agent.hint")}`}
+        meta={
+          <>
+            {value === "off" ? (
+              <span>{t("memoryAccess.agent.offIsNotErase")}</span>
+            ) : null}
+            {stored !== "off" &&
+            ceiling !== "read_write" &&
+            aboveCeiling(stored, ceiling) ? (
+              <output data-status="memory-capped">
+                {t(CAPPED[ceiling])} {t(RESTORE[stored])}
               </output>
-            </Alert>
-          )}
-          <MemoryAccessChoice
-            legend={t("memoryAccess.agent.title")}
+            ) : null}
+            {withheld ? (
+              <span id={whyId}>
+                {t("memoryAccess.agent.aboveCeiling", {
+                  ceiling: memoryAccessLabel(t, ceiling),
+                })}
+              </span>
+            ) : null}
+            {save.error ? (
+              <FieldError>
+                {save.error.code === "MEMORY_ACCESS_ABOVE_CEILING"
+                  ? t("memoryAccess.agent.ceilingMoved")
+                  : refusalText(t, save.error, "agent.manage", role)}
+              </FieldError>
+            ) : null}
+          </>
+        }
+        actions={
+          <SegmentedControl
+            aria-label={title}
+            aria-busy={save.isPending || undefined}
             value={value}
-            onChange={setPicked}
-            disabled={false}
-            describedBy={hintId}
-            withheld={(access) =>
-              ceiling !== undefined && aboveCeiling(access, ceiling)
-                ? t("memoryAccess.agent.aboveCeiling", {
-                    ceiling: memoryAccessLabel(t, ceiling),
-                  })
-                : undefined
-            }
-          />
-          <FieldDescription>
-            {t("memoryAccess.agent.offIsNotErase")}
-          </FieldDescription>
-          {failure === null ? null : <FormError>{failure}</FormError>}
-        </>
-      )}
-    </SettingsSection>
+            onValueChange={(next) => {
+              const access = next as MemoryAccess;
+              if (
+                !save.isPending &&
+                access !== stored &&
+                !aboveCeiling(access, ceiling)
+              ) {
+                save.mutate(access);
+              }
+            }}
+          >
+            {MEMORY_ACCESS_VALUES.map((access) => {
+              const above = aboveCeiling(access, ceiling);
+              return (
+                <SegmentedControlItem
+                  key={access}
+                  value={access}
+                  // Still a Tab stop, so that a keyboard reaches the reason.
+                  aria-disabled={above || undefined}
+                  aria-describedby={above ? whyId : undefined}
+                  className="aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+                >
+                  {memoryAccessLabel(t, access)}
+                </SegmentedControlItem>
+              );
+            })}
+          </SegmentedControl>
+        }
+      />
+    </RowList>
   );
 }

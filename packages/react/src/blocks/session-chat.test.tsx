@@ -298,6 +298,7 @@ describe("chatItems for a turn its worker's lost lease cut off", () => {
   test.each([
     ["agent_deleted", "failed", "session.event.agentDeleted"],
     ["permission_revoked", "interrupted", "session.event.permissionRevoked"],
+    ["source_deleted", "interrupted", "session.event.sourceDeleted"],
   ] as const)(
     "a turn ended for %s says so, running or still queued, and offers no way on",
     (terminal_reason, ended, text) => {
@@ -838,6 +839,43 @@ describe("chatItems for a request no one may answer", () => {
         (part) => part.key,
       ),
     ).toEqual([]);
+  });
+});
+
+describe("chatItems for a push or a pull request that did not happen", () => {
+  const failed = (data: Record<string, unknown>) =>
+    chatItems(
+      [
+        frame("5", "1", "1", {
+          event: "system",
+          data: {
+            type: "system",
+            subtype: "github_action_failed",
+            result: "push_failed",
+            repository: "acme/demo",
+            branch: "agent/s-1",
+            reason: "attribution_mismatch",
+            ...data,
+          },
+        }),
+      ],
+      [],
+      (part) => `${part.key} ${JSON.stringify(part.params ?? {})}`,
+    );
+
+  test("is one notice line: what, where and why", () => {
+    expect(failed({})).toMatchObject([
+      {
+        kind: "notice",
+        text: 'session.event.githubFailed.push_failed {"repository":"acme/demo","branch":"agent/s-1"} · session.githubFailure.attribution_mismatch {}',
+      },
+    ]);
+  });
+
+  test("a code this build does not know is a cause not found, never the code", () => {
+    const [item] = failed({ result: "pr_failed", reason: "new_code" });
+    expect(JSON.stringify(item)).toContain("session.githubFailure.unknown");
+    expect(JSON.stringify(item)).not.toContain("new_code");
   });
 });
 

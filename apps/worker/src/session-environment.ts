@@ -1,6 +1,7 @@
 import {
   type BootstrapClaimResponse,
   envNameProblem,
+  GITHUB_STAND_IN_NAMES,
 } from "@werft-ai/contracts";
 
 type Variables = Readonly<Record<string, string>>;
@@ -20,7 +21,9 @@ export function sessionEnvironments(
   );
   const accepted = (entries ?? []).filter(
     ({ name, value, source }) =>
-      envNameProblem(name) === null &&
+      (envNameProblem(name) === null ||
+        (source === "api_connection" &&
+          GITHUB_STAND_IN_NAMES.includes(name))) &&
       !value.includes("\0") &&
       Buffer.byteLength(value) <= 4096 &&
       (source === "api_connection" || !connections.has(name)),

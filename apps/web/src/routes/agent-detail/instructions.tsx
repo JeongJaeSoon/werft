@@ -41,23 +41,13 @@ import { agentRefusal } from "../../components/agent-refusal.ts";
 import { type Outcome, OutcomeLine } from "../../components/outcome.tsx";
 import { RevisionDiff } from "../../components/revision-diff.tsx";
 import { SECTION_BODY } from "../../components/section-body.ts";
-import { type MessageKey, useI18n } from "../../i18n/i18n.tsx";
-import { saveFailureText } from "./effective-behavior.tsx";
+import { useI18n } from "../../i18n/i18n.tsx";
+import { savedOutcome } from "./held-settings.tsx";
 import { TakesFocus } from "./placement.tsx";
 import { releasedConnection } from "./releases.tsx";
 import { draftVersion, shownVersion } from "./versions.tsx";
 
 const utf8 = new TextEncoder();
-
-const SAVED: Record<
-  Exclude<SaveAgentResponse["release"]["status"], "failed">,
-  MessageKey
-> = {
-  applied: "agent.save.applied",
-  saved: "agent.save.savedOnly",
-  unchanged: "agent.savedNoChange",
-  superseded: "agent.save.superseded",
-};
 
 /** The save a card with only its instructions changed sends. */
 function requestBody(
@@ -160,15 +150,7 @@ export function AgentInstructions({
       );
       setText(null);
       setResult({
-        outcome:
-          release.status === "failed"
-            ? {
-                kind: "error",
-                text: t("agent.save.failed", {
-                  reason: saveFailureText(t, release.reason),
-                }),
-              }
-            : { kind: "notice", text: t(SAVED[release.status]) },
+        outcome: savedOutcome(t, release),
         warnings: [
           ...(warnings.includes("agents_md_long")
             ? [
