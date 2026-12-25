@@ -1,9 +1,5 @@
 import { z } from "zod";
 
-import {
-  SLACK_EMOJI_ASK_VALUES,
-  type SlackEmojiAsk,
-} from "../../domain/slack-emoji.ts";
 import { agentIdSchema } from "../../shared/index.ts";
 
 /** Slack sends a modal's whole state on submit; the same bound as events. */
@@ -99,13 +95,10 @@ export const SLACK_INTERACTION_ACTIONS = {
   routineProposalStart: "routine_proposal.start",
   /**
    * An agent's name on the question whoever put an emoji on a message alone
-   * sees, one button each. Its value is a {@link slackEmojiPickValueSchema}.
+   * sees, one button each. Its value is a `slackEmojiPickValueSchema`.
    */
   emojiPick: "emoji.pick",
 } as const;
-/** The `callback_id` of each ask's item in a message's ⋯ menu. */
-export const SLACK_ASK_MENU_CALLBACKS: Readonly<Record<SlackEmojiAsk, string>> =
-  { take: "message.take", look: "message.look", tidy: "message.tidy" };
 export const SLACK_QUESTION_VIEW_CALLBACK = "question.answer";
 /** Retired with its button: a modal still open submits nothing. */
 export const SLACK_NOTE_VIEW_CALLBACK = "permission.allow_note";
@@ -138,19 +131,6 @@ export const slackRoutineValueSchema = z.object({ t: z.uuid() }).strict();
 
 /** A wait's [Turn off] value. */
 export const slackWaitValueSchema = z.object({ w: z.uuid() }).strict();
-
-/**
- * The agent picked for an emoji's ask: the agent, the message's ts, what is
- * asked and when the emoji was put on.
- */
-export const slackEmojiPickValueSchema = z
-  .object({
-    a: z.uuid(),
-    p: slackTs,
-    e: z.enum(SLACK_EMOJI_ASK_VALUES),
-    t: slackTs,
-  })
-  .strict();
 
 export const slackDockerValueSchema = z.object({ a: z.uuid() }).strict();
 
@@ -248,24 +228,6 @@ export const slackViewSubmissionPayloadSchema = z.looseObject({
   }),
 });
 
-/**
- * An item of a message's ⋯ menu, chosen. The message's own text is here too,
- * and is not read off it: only where the message is.
- */
-export const slackMessageActionPayloadSchema = z.looseObject({
-  type: z.literal("message_action"),
-  callback_id: z.string().min(1).max(255),
-  /** Not in every example Slack gives; the signature names the app anyway. */
-  api_app_id: slackId.optional(),
-  /** Names this one choice. */
-  trigger_id: z.string().min(1).max(256),
-  team: z.looseObject({ id: slackId }),
-  user: z.looseObject({ id: slackId }),
-  channel: z.looseObject({ id: slackId }),
-  message: z.looseObject({ ts: slackTs }),
-  response_url: z.string().max(512).optional(),
-});
-
 /** Any other payload type is acknowledged and ignored. */
 export const slackInteractionPayloadSchema = z.union([
   slackBlockActionsPayloadSchema,
@@ -302,13 +264,9 @@ export type SlackInteractionValue = z.infer<typeof slackInteractionValueSchema>;
 export type SlackProposalValue = z.infer<typeof slackProposalValueSchema>;
 export type SlackRoutineValue = z.infer<typeof slackRoutineValueSchema>;
 export type SlackWaitValue = z.infer<typeof slackWaitValueSchema>;
-export type SlackEmojiPickValue = z.infer<typeof slackEmojiPickValueSchema>;
 export type SlackDockerValue = z.infer<typeof slackDockerValueSchema>;
 export type SlackListenUndoValue = z.infer<typeof slackListenUndoValueSchema>;
 export type SlackMcpAskValue = z.infer<typeof slackMcpAskValueSchema>;
-export type SlackMessageActionPayload = z.infer<
-  typeof slackMessageActionPayloadSchema
->;
 export type SlackEphemeralBlockActionsPayload = z.infer<
   typeof slackEphemeralBlockActionsPayloadSchema
 >;

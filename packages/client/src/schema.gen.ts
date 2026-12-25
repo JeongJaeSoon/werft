@@ -11628,17 +11628,17 @@ export interface components {
             egress_denials_readable?: boolean;
             /** @description Whether the caller may read `GET /v1/sessions/{id}/egress-accesses`: an admin of the workspace or of the session's agent. Absent from a server older than the field. */
             egress_accesses_readable?: boolean;
-            /** @description What the agent last said it is doing, as in the progress message of the work's Slack thread. Null when it said nothing, when the message its turn came from was deleted. Absent from a server older than the field. */
+            /** @description What the agent last said it is doing. Null when it said nothing, or when the message its turn came from was deleted. Absent from a server older than the field. */
             progress?: {
                 /** @description The agent's own words, in Markdown. */
                 now: string;
                 /** Format: date-time */
                 updated_at: string;
-                /** @description What the work waits on a person for in its Slack thread: an answer (`question`), an approval (`permission`) or a pull request's review (`pr_review`). Null when it waits on nobody, and for a session with no Slack thread. */
+                /** @description What the work waits on a person for in its Slack thread: an answer, an approval or a pull request's review. Null when it waits on nobody, and for a session with no Slack thread. */
                 waits_for: ("question" | "permission" | "pr_review") | null;
-                /** @description The member waited on. Null when `waits_for` is null, or when more than one person may answer. */
+                /** @description The member waited on. Null when `waits_for` is, or when more than one person may answer. */
                 waits_on_name: string | null;
-                /** @description The progress message in Slack. It opens only for someone who can read it there. Null when there is none. */
+                /** @description The progress message in Slack; it opens only for someone who can read it there. Null when there is none. */
                 slack_url: string | null;
             } | null;
             /** @description The isolation level of the worker running the session now. Null while no worker runs it. Absent from a server older than the field. */
@@ -11800,12 +11800,12 @@ export interface components {
              * @default null
              */
             source_deleted_at: string | null;
-            /** @description The files attached in Slack to the turn's message, or to an answer the turn asked for, that the agent could not read. Absent when there are none, for a deleted source, in an audit read where `audit_slack_text_hidden` leaves `message` empty, and from a server before the field. */
+            /** @description The files attached to the turn's message, or to an answer it asked for, that the agent could not read. Absent when there are none, for a deleted source, in an audit read where `audit_slack_text_hidden` leaves `message` empty, and from a server before the field. */
             unread_files?: {
                 /** @description As its poster named it; null when Slack does not say. */
                 name: string | null;
                 /**
-                 * @description `no_permission`: the agent's Slack app may not read files. `too_large`: over the size a session takes. `unsupported`: neither a picture, a PDF nor text. `external`: kept outside Slack. `deleted`: deleted in Slack. `failed`: Slack or the installation's storage did not answer; it is asked for again.
+                 * @description `no_permission`: the agent's Slack app may read no files. `unsupported`: neither a picture, a PDF nor text. `external`: kept outside Slack. `failed`: it did not arrive, and is asked for again.
                  * @enum {string}
                  */
                 reason: "no_permission" | "too_large" | "unsupported" | "external" | "deleted" | "failed";
@@ -11945,12 +11945,12 @@ export interface components {
              * @default null
              */
             source_deleted_at: string | null;
-            /** @description The files attached in Slack to the turn's message, or to an answer the turn asked for, that the agent could not read. Absent when there are none, for a deleted source, in an audit read where `audit_slack_text_hidden` leaves `message` empty, and from a server before the field. */
+            /** @description The files attached to the turn's message, or to an answer it asked for, that the agent could not read. Absent when there are none, for a deleted source, in an audit read where `audit_slack_text_hidden` leaves `message` empty, and from a server before the field. */
             unread_files?: {
                 /** @description As its poster named it; null when Slack does not say. */
                 name: string | null;
                 /**
-                 * @description `no_permission`: the agent's Slack app may not read files. `too_large`: over the size a session takes. `unsupported`: neither a picture, a PDF nor text. `external`: kept outside Slack. `deleted`: deleted in Slack. `failed`: Slack or the installation's storage did not answer; it is asked for again.
+                 * @description `no_permission`: the agent's Slack app may read no files. `unsupported`: neither a picture, a PDF nor text. `external`: kept outside Slack. `failed`: it did not arrive, and is asked for again.
                  * @enum {string}
                  */
                 reason: "no_permission" | "too_large" | "unsupported" | "external" | "deleted" | "failed";
@@ -12854,12 +12854,12 @@ export interface components {
                      * @default null
                      */
                     source_deleted_at: string | null;
-                    /** @description The files attached in Slack to the turn's message, or to an answer the turn asked for, that the agent could not read. Absent when there are none, for a deleted source, in an audit read where `audit_slack_text_hidden` leaves `message` empty, and from a server before the field. */
+                    /** @description The files attached to the turn's message, or to an answer it asked for, that the agent could not read. Absent when there are none, for a deleted source, in an audit read where `audit_slack_text_hidden` leaves `message` empty, and from a server before the field. */
                     unread_files?: {
                         /** @description As its poster named it; null when Slack does not say. */
                         name: string | null;
                         /**
-                         * @description `no_permission`: the agent's Slack app may not read files. `too_large`: over the size a session takes. `unsupported`: neither a picture, a PDF nor text. `external`: kept outside Slack. `deleted`: deleted in Slack. `failed`: Slack or the installation's storage did not answer; it is asked for again.
+                         * @description `no_permission`: the agent's Slack app may read no files. `unsupported`: neither a picture, a PDF nor text. `external`: kept outside Slack. `failed`: it did not arrive, and is asked for again.
                          * @enum {string}
                          */
                         reason: "no_permission" | "too_large" | "unsupported" | "external" | "deleted" | "failed";

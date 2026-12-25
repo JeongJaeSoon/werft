@@ -14,7 +14,7 @@ import type { SurfaceLinkedTurnTarget } from "../../ports/surface-outbox-store.t
  * `halted` for a session held, and once a message is up and no turn is
  * unfinished `waiting:<last turn>:<what>[:<Slack user>]` or `idle:<last turn>`.
  * `^<count>` follows when the agent could not read that many of the work's
- * files, then `~<revision>` when it wrote a note.
+ * files that its app may read, then `~<revision>` when it wrote a note.
  */
 export type SurfaceProgressDue = SurfaceLinkedTurnTarget & {
   state: string;
@@ -36,6 +36,21 @@ export type SurfaceProgressDue = SurfaceLinkedTurnTarget & {
   since: number | null;
 };
 
+/** What may follow the mark in a `state`, to its end, in the words of a regular expression. */
+export const PROGRESS_STATE_TAIL = "(?:\\^([0-9]+))?(?:~[0-9]+)?$";
+
+/** A `state` as its mark, and how many files went unread. */
+export function readProgressState(state: string): {
+  mark: string;
+  unreadFiles: number;
+} {
+  const tail = new RegExp(PROGRESS_STATE_TAIL).exec(state);
+  return {
+    mark: state.slice(0, tail?.index),
+    unreadFiles: Number(tail?.[1] ?? 0),
+  };
+}
+
 /** What the line under an agent's post says of the work, read as it is drawn. */
 export type SurfacePostFoot = {
   /** The mark of this reading, as `SurfaceCardClaim.rendered` keeps it. */
@@ -46,6 +61,6 @@ export type SurfacePostFoot = {
   questionTs: string | null;
   /** The thread's progress message, once it is up. */
   progressTs: string | null;
-  /** How many files of the work its agent could not read. */
+  /** How many files of the work its agent could not read, though its app may read files. */
   unreadFiles: number;
 };

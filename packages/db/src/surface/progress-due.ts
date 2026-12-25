@@ -6,6 +6,7 @@ import {
 import type { StoredSourceSet, SurfaceProgressDue } from "@werft-ai/platform";
 import {
   CHANNEL_READ_WITHHELD_REASON,
+  readProgressState,
   SURFACE_PROGRESS_STOPPED_CODE,
   SURFACE_PROGRESS_SUPERSEDED_CODE,
 } from "@werft-ai/platform";
@@ -325,8 +326,7 @@ async function toldOf(
     "note" | "sources" | "sourcesTurn" | "personName" | "since"
   >
 > {
-  const state = row.state.replace(/(\^\d+)?(~\d+)?$/, "");
-  const [stage, , , slackUserId] = state.split(":");
+  const [stage, , , slackUserId] = readProgressState(row.state).mark.split(":");
   const [stop] =
     stage === "stopped"
       ? rowsOf<{ at: number | string; by: string | null }>(

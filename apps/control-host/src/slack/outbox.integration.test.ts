@@ -9613,24 +9613,52 @@ describe.each(ENGINES)("a task's time rules on %s", (engine) => {
     },
   );
 
-  test("closed for want of a decision with its progress message gone from Slack: nothing is posted in its place", async () => {
-    const sessionId = await sessionInThread(TASK_CLOSING_DEFAULT);
-    await db
-      .update(sessions)
-      .set({
-        admissionState: "recovery_required",
-        status: "failed",
-        executionId: null,
-      })
-      .where(eq(sessions.id, sessionId));
-    await lastWords();
-    const before = posted().length;
-    await daysPass(sessionId, 14);
-    expect(await closeIdle()).toBe(1);
-    slack.failures.set("chat.update", "message_not_found");
-    await lastWords();
-    expect(posted()).toHaveLength(before);
-  });
+  test.each([
+    ["", { unread: false, note: false }],
+    [", a file unread", { unread: true, note: false }],
+    [", a note written", { unread: false, note: true }],
+    [", a file unread and a note written", { unread: true, note: true }],
+  ])(
+    "closed for want of a decision with its progress message gone from Slack%s: nothing is posted in its place",
+    async (_told, told) => {
+      const sessionId = await sessionInThread(TASK_CLOSING_DEFAULT);
+      if (told.unread) {
+        await db.execute(sql`UPDATE slack_post_authors
+        SET files = '[{"id":"F0UNREAD1","name":"a.txt"}]'::jsonb
+        WHERE ts = ${THREAD}`);
+        await schema
+          .createPostgresSessionFiles(db)
+          .noteUnread(sessionId, "F0UNREAD1", "too_large");
+      }
+      if (told.note) {
+        await db.execute(sql`INSERT INTO session_progress_notes
+          (session_id, turn_sequence, now)
+        VALUES (${sessionId}::uuid, 1, 'Reading the log.')`);
+      }
+      await db
+        .update(sessions)
+        .set({
+          admissionState: "recovery_required",
+          status: "failed",
+          executionId: null,
+        })
+        .where(eq(sessions.id, sessionId));
+      await lastWords();
+      const before = posted().length;
+      await daysPass(sessionId, 14);
+      expect(await closeIdle()).toBe(1);
+      slack.failures.set("chat.update", "message_not_found");
+      await lastWords();
+      expect(posted()).toHaveLength(before);
+      const closing = await db
+        .select({ row: slackOutbox.dedupeKey })
+        .from(slackOutbox)
+        .where(sql`${slackOutbox.dedupeKey} LIKE '%:abandoned%'`);
+      expect(
+        closing.map(({ row }) => row.replace(/^.*:abandoned/, "")),
+      ).toEqual([`${told.unread ? "^1" : ""}${told.note ? "~1" : ""}`]);
+    },
+  );
 
   test("a reply held for M1's judgment in its thread keeps it open, though no turn took it yet", async () => {
     const sessionId = await sessionInThread(TASK_CLOSING_DEFAULT);

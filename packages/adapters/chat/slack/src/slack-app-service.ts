@@ -50,7 +50,7 @@ import {
   SlackRateLimitedError,
   type SlackWorkspaceBot,
 } from "./slack-config-api.ts";
-import { type SlackConfigTokens, slackLacksApp } from "./slack-config-token.ts";
+import { makersAppRead, type SlackConfigTokens } from "./slack-config-token.ts";
 import { slackEventsUrl } from "./slack-events-finalize.ts";
 import {
   agentManifestDrift,
@@ -796,14 +796,20 @@ export function createSlackAppService(deps: {
 
     updateAgentAppManifest,
 
-    /** Sends an agent's app all it needs, with the events address in effect. */
+    /**
+     * Sends an agent's app all it needs, with the events address in effect.
+     * `exported` is the manifest Slack has for it, where it was just read.
+     */
     async sendAgentAppManifest(
       app: Pick<SurfaceAppRecord, "id" | "workspaceId" | "agentId">,
+      exported?: unknown,
     ): Promise<{ permissionsUpdated: boolean }> {
       if (app.agentId === null) throw NOT_FOUND();
       const eventsUrl = await eventsUrlOf(app.agentId);
       if (eventsUrl === null) throw EVENTS_URL_UNSET();
-      return updateAgentAppManifest(app.workspaceId, app.id, eventsUrl);
+      return updateAgentAppManifest(app.workspaceId, app.id, eventsUrl, {
+        exported,
+      });
     },
 
     /**
@@ -1059,10 +1065,12 @@ export function createSlackAppService(deps: {
           // no_permission, which a foreign app gets too: export decides.
           (error.code === "no_permission" &&
             app.maker !== null &&
-            (await slackLacksApp(api, tokens, workspaceId, {
-              appId: app.appId,
-              maker: app.maker,
-            }).catch(() => false))));
+            (
+              await makersAppRead(api, tokens, workspaceId, {
+                appId: app.appId,
+                maker: app.maker,
+              }).catch(() => null)
+            )?.gone === true));
       if (!gone) note("apps.manifest.delete", error);
     }
     if (app.botTokenUnreadable) {
@@ -1097,15 +1105,16 @@ export function createSlackAppService(deps: {
    * Sends the whole manifest for one of the workspace's own apps: the only
    * way one reaches Slack after creation. The app id is read from
    * `slack_apps`, never taken from a caller, so the token cannot be pointed at
-   * an app the platform did not make here. `read` is what the start's check
-   * read and may send with no person's approval; otherwise the app's features
-   * say. What the app sets that this build has no say in goes back as it is.
+   * an app the platform did not make here. `read.permissions` are what may
+   * be sent with no person's approval; otherwise the app's features say. What
+   * the app sets that this build has no say in goes back as it is, out of
+   * `read.exported` where the manifest was just read.
    */
   async function updateAgentAppManifest(
     workspaceId: string,
     slackAppId: string,
     eventsUrl: string,
-    read?: { permissions: SlackAppPermissions; exported: unknown },
+    read?: { permissions?: SlackAppPermissions; exported: unknown },
   ): Promise<{ permissionsUpdated: boolean }> {
     const { apps, tokens } = ready();
     const record = await apps.find(workspaceId, slackAppId);

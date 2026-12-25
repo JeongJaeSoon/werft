@@ -12939,7 +12939,7 @@
             "type": "boolean"
           },
           "progress": {
-            "description": "What the agent last said it is doing, as in the progress message of the work's Slack thread. Null when it said nothing, when the message its turn came from was deleted. Absent from a server older than the field.",
+            "description": "What the agent last said it is doing. Null when it said nothing, or when the message its turn came from was deleted. Absent from a server older than the field.",
             "anyOf": [
               {
                 "type": "object",
@@ -12968,7 +12968,7 @@
                         "type": "null"
                       }
                     ],
-                    "description": "What the work waits on a person for in its Slack thread: an answer (`question`), an approval (`permission`) or a pull request's review (`pr_review`). Null when it waits on nobody, and for a session with no Slack thread."
+                    "description": "What the work waits on a person for in its Slack thread: an answer, an approval or a pull request's review. Null when it waits on nobody, and for a session with no Slack thread."
                   },
                   "waits_on_name": {
                     "anyOf": [
@@ -12980,7 +12980,7 @@
                         "type": "null"
                       }
                     ],
-                    "description": "The member waited on. Null when `waits_for` is null, or when more than one person may answer."
+                    "description": "The member waited on. Null when `waits_for` is, or when more than one person may answer."
                   },
                   "slack_url": {
                     "anyOf": [
@@ -12992,7 +12992,7 @@
                         "type": "null"
                       }
                     ],
-                    "description": "The progress message in Slack. It opens only for someone who can read it there. Null when there is none."
+                    "description": "The progress message in Slack; it opens only for someone who can read it there. Null when there is none."
                   }
                 },
                 "required": [
@@ -13739,7 +13739,7 @@
             ]
           },
           "unread_files": {
-            "description": "The files attached in Slack to the turn's message, or to an answer the turn asked for, that the agent could not read. Absent when there are none, for a deleted source, in an audit read where `audit_slack_text_hidden` leaves `message` empty, and from a server before the field.",
+            "description": "The files attached to the turn's message, or to an answer it asked for, that the agent could not read. Absent when there are none, for a deleted source, in an audit read where `audit_slack_text_hidden` leaves `message` empty, and from a server before the field.",
             "minItems": 1,
             "type": "array",
             "items": {
@@ -13767,7 +13767,7 @@
                     "deleted",
                     "failed"
                   ],
-                  "description": "`no_permission`: the agent's Slack app may not read files. `too_large`: over the size a session takes. `unsupported`: neither a picture, a PDF nor text. `external`: kept outside Slack. `deleted`: deleted in Slack. `failed`: Slack or the installation's storage did not answer; it is asked for again."
+                  "description": "`no_permission`: the agent's Slack app may read no files. `unsupported`: neither a picture, a PDF nor text. `external`: kept outside Slack. `failed`: it did not arrive, and is asked for again."
                 }
               },
               "required": [
@@ -14350,7 +14350,7 @@
             ]
           },
           "unread_files": {
-            "description": "The files attached in Slack to the turn's message, or to an answer the turn asked for, that the agent could not read. Absent when there are none, for a deleted source, in an audit read where `audit_slack_text_hidden` leaves `message` empty, and from a server before the field.",
+            "description": "The files attached to the turn's message, or to an answer it asked for, that the agent could not read. Absent when there are none, for a deleted source, in an audit read where `audit_slack_text_hidden` leaves `message` empty, and from a server before the field.",
             "minItems": 1,
             "type": "array",
             "items": {
@@ -14378,7 +14378,7 @@
                     "deleted",
                     "failed"
                   ],
-                  "description": "`no_permission`: the agent's Slack app may not read files. `too_large`: over the size a session takes. `unsupported`: neither a picture, a PDF nor text. `external`: kept outside Slack. `deleted`: deleted in Slack. `failed`: Slack or the installation's storage did not answer; it is asked for again."
+                  "description": "`no_permission`: the agent's Slack app may read no files. `unsupported`: neither a picture, a PDF nor text. `external`: kept outside Slack. `failed`: it did not arrive, and is asked for again."
                 }
               },
               "required": [
@@ -17661,7 +17661,7 @@
                       ]
                     },
                     "unread_files": {
-                      "description": "The files attached in Slack to the turn's message, or to an answer the turn asked for, that the agent could not read. Absent when there are none, for a deleted source, in an audit read where `audit_slack_text_hidden` leaves `message` empty, and from a server before the field.",
+                      "description": "The files attached to the turn's message, or to an answer it asked for, that the agent could not read. Absent when there are none, for a deleted source, in an audit read where `audit_slack_text_hidden` leaves `message` empty, and from a server before the field.",
                       "minItems": 1,
                       "type": "array",
                       "items": {
@@ -17689,7 +17689,7 @@
                               "deleted",
                               "failed"
                             ],
-                            "description": "`no_permission`: the agent's Slack app may not read files. `too_large`: over the size a session takes. `unsupported`: neither a picture, a PDF nor text. `external`: kept outside Slack. `deleted`: deleted in Slack. `failed`: Slack or the installation's storage did not answer; it is asked for again."
+                            "description": "`no_permission`: the agent's Slack app may read no files. `unsupported`: neither a picture, a PDF nor text. `external`: kept outside Slack. `failed`: it did not arrive, and is asked for again."
                           }
                         },
                         "required": [

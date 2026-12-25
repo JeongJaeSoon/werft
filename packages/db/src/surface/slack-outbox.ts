@@ -33,6 +33,7 @@ import type {
   SurfaceWorkReportDue,
 } from "@werft-ai/platform";
 import {
+  PROGRESS_STATE_TAIL,
   SURFACE_EDIT_RATE_LIMITED_CODE,
   SURFACE_PROGRESS_EDIT_INTERVAL_MS,
   SURFACE_PROGRESS_EDIT_SPACING_MS,
@@ -241,7 +242,7 @@ export class SlackOutboxDmThreadError extends Error {
 // A turn stopped before it had anything to post.
 const STOPPED_TURNS = sqlLiterals(["interrupted", "cancelled"]);
 // The progress message's row for work the server closed, with nobody asking.
-const CLOSED_UNASKED = ":closed:[0-9]+:abandoned(~|$)";
+const CLOSED_UNASKED = `:closed:[0-9]+:abandoned${PROGRESS_STATE_TAIL}`;
 // Whether update `row` of a progress message still waits for the one before
 // it. A person's stop is shown at once: only a Retry-After holds it.
 const waitsAfter = (row: string, earlier: string) =>

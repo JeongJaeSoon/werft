@@ -26,11 +26,6 @@ const fileInfoAnswer = z.object({
 });
 
 const GONE = new Set(["file_not_found", "file_deleted", "not_visible"]);
-const NOT_ALLOWED = new Set([
-  "missing_scope",
-  "no_permission",
-  "access_denied",
-]);
 
 export type SlackFileRead =
   | { outcome: "read"; bytes: Uint8Array; kind: TurnFileKind }
@@ -72,7 +67,7 @@ export function createSlackFileReader(
       } catch (error) {
         if (!(error instanceof SlackApiError) || !error.answered) throw error;
         if (GONE.has(error.code)) return unread("deleted");
-        if (NOT_ALLOWED.has(error.code)) return unread("no_permission");
+        if (error.code === "missing_scope") return unread("no_permission");
         throw error;
       }
       if (file.mode === "tombstone") return unread("deleted");
@@ -100,7 +95,7 @@ export function createSlackFileReader(
         if (response.status === 404 || response.status === 410) {
           return unread("deleted");
         }
-        return unread(response.status < 500 ? "no_permission" : "failed");
+        return unread("failed");
       }
       const bytes = await bodyWithin(response, maxBytes);
       if (bytes === null) return unread("too_large");

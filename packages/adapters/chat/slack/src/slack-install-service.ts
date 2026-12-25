@@ -38,8 +38,8 @@ import {
 } from "./slack-config-api.ts";
 import {
   configTokenInvalid,
+  makersAppRead,
   type SlackConfigTokens,
-  slackLacksApp,
 } from "./slack-config-token.ts";
 import { slackAuthorizeUrl } from "./slack-manifest.ts";
 
@@ -277,20 +277,20 @@ export function createSlackInstallService(deps: {
     if (!teamId) throw configTokenInvalid("not_set");
     // Another Slack user's token may be told an app it cannot manage is
     // not there; GET /slack/app warns of that case instead.
-    if (
+    const read =
       app.createdByTokenUser !== null &&
-      app.createdByTokenUser === issuer?.userId &&
-      // Slack's consent screen answers "Invalid client_id" for an app it
-      // does not have; only Slack saying so stops the link.
-      (await slackLacksApp(api, tokens, workspaceId, {
-        appId,
-        maker: app.createdByTokenUser,
-      }))
-    ) {
-      throw appGone(app);
-    }
+      app.createdByTokenUser === issuer?.userId
+        ? await makersAppRead(api, tokens, workspaceId, {
+            appId,
+            maker: app.createdByTokenUser,
+          })
+        : null;
+    // Slack's consent screen answers "Invalid client_id" for an app it does
+    // not have; only Slack saying so stops the link.
+    if (read?.gone) throw appGone(app);
     return {
       app,
+      exported: read?.exported,
       agentId: agentId.toLowerCase(),
       clientId,
       teamId,
@@ -373,7 +373,7 @@ export function createSlackInstallService(deps: {
       request: StartSlackAppApprovalRequest,
     ): Promise<StartSlackInstallResponse> {
       const target = await installable(caller, agentId);
-      await deps.manifests.sendAgentAppManifest(target.app);
+      await deps.manifests.sendAgentAppManifest(target.app, target.exported);
       const { stateHash, state, issuedAt, response } = linkFor(
         target,
         request.return_to,

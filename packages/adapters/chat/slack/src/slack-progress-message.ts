@@ -5,7 +5,11 @@ import {
   slackWerftWord,
   type UserLocale,
 } from "@werft-ai/contracts";
-import type { SurfaceOutboxBody, SurfaceProgressDue } from "@werft-ai/platform";
+import {
+  readProgressState,
+  type SurfaceOutboxBody,
+  type SurfaceProgressDue,
+} from "@werft-ai/platform";
 import { button, escapeMrkdwn } from "./slack-prompts.ts";
 import { slackTextSections } from "./slack-sections.ts";
 
@@ -55,10 +59,8 @@ export function slackProgressState(state: string): {
   detail: string | undefined;
   unreadFiles: number;
 } {
-  const [, mark = "", unread = 0] =
-    /^(.*?)(?:\^(\d+))?(?:~\d+)?$/s.exec(state) ?? [];
+  const { mark, unreadFiles } = readProgressState(state);
   const [stage = "", , detail] = mark.split(":");
-  const unreadFiles = Number(unread);
   // A last turn that did not complete finished nothing.
   return stage === "idle" && detail === "cut"
     ? { stage: "halted", detail: undefined, unreadFiles }

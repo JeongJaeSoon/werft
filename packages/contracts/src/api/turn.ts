@@ -4,6 +4,7 @@ import {
   slackStartChannelSchema,
   surfaceKindSchema,
 } from "../agents/surfaces.ts";
+import { TURN_FILE_UNREAD_VALUES } from "../domain/turn-file-unread.ts";
 import {
   attemptIdSchema,
   epochSchema,
@@ -16,7 +17,6 @@ import {
   turnIdSchema,
   userIdSchema,
 } from "../shared/index.ts";
-import { TURN_FILE_UNREAD_VALUES } from "../worker-protocol/turn-files.ts";
 import { receiptStatusSchema } from "./receipt.ts";
 import {
   attemptStateSchema,
@@ -129,7 +129,7 @@ export const turnUnreadFileSchema = z.object({
   }),
   reason: z.enum(TURN_FILE_UNREAD_VALUES).meta({
     description:
-      "`no_permission`: the agent's Slack app may not read files. `too_large`: over the size a session takes. `unsupported`: neither a picture, a PDF nor text. `external`: kept outside Slack. `deleted`: deleted in Slack. `failed`: Slack or the installation's storage did not answer; it is asked for again.",
+      "`no_permission`: the agent's Slack app may read no files. `unsupported`: neither a picture, a PDF nor text. `external`: kept outside Slack. `failed`: it did not arrive, and is asked for again.",
   }),
 });
 export type TurnUnreadFile = z.infer<typeof turnUnreadFileSchema>;
@@ -208,7 +208,7 @@ export const turnSummarySchema = z.object({
   }),
   unread_files: z.array(turnUnreadFileSchema).min(1).optional().meta({
     description:
-      "The files attached in Slack to the turn's message, or to an answer the turn asked for, that the agent could not read. Absent when there are none, for a deleted source, in an audit read where `audit_slack_text_hidden` leaves `message` empty, and from a server before the field.",
+      "The files attached to the turn's message, or to an answer it asked for, that the agent could not read. Absent when there are none, for a deleted source, in an audit read where `audit_slack_text_hidden` leaves `message` empty, and from a server before the field.",
   }),
   terminal_reason: z.string().min(1).nullable(),
   prepended_turn_id: turnIdSchema.nullable().default(null).meta({

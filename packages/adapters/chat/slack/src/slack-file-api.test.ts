@@ -104,10 +104,7 @@ describe("the bot's credential", () => {
     const { read, sent } = slack(uploaded(), () =>
       Response.redirect("https://elsewhere.example/a", 302),
     );
-    expect(await read()).toEqual({
-      outcome: "unread",
-      reason: "no_permission",
-    });
+    expect(await read()).toEqual({ outcome: "unread", reason: "failed" });
     expect(sent.map(({ url }) => new URL(url).origin)).toEqual([
       "https://slack.com",
       "https://files.slack.com",

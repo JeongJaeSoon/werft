@@ -8,6 +8,7 @@ import {
   type Caller,
   REPLY_ANSWER_KEY,
   type SurfaceOutboxEntry,
+  type TurnRecord,
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq, sql } from "drizzle-orm";
@@ -26,7 +27,10 @@ import {
 } from "../testing/asking-session.ts";
 import { idOf } from "../testing/people.ts";
 import { releaseAgent } from "../testing/spec-pins.ts";
-import { createPostgresSessionFiles } from "./session-files.ts";
+import {
+  createPostgresSessionFiles,
+  withUnreadFiles,
+} from "./session-files.ts";
 import { sessionProgressOf } from "./session-progress.ts";
 import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
 import { createPostgresSlackSourceMarkStore } from "./slack-source-marks.ts";
@@ -448,6 +452,17 @@ test("the files the work could not read are counted, on the progress message and
   expect(await unread(newest.id)).toEqual({ line: ["^1"], foot: 1 });
   await files.noteUnread(sessionId, LOG.id, null);
   expect(await unread(newest.id)).toEqual({ line: [null], foot: 0 });
+  // An app that may read no file: the thread is not told, the console is.
+  await files.noteUnread(sessionId, LOG.id, "no_permission");
+  expect(await unread(newest.id)).toEqual({ line: [null], foot: 0 });
+  await files.noteUnread(sessionId, "F2", "failed");
+  expect(await unread(newest.id)).toEqual({ line: ["^1"], foot: 1 });
+  const turn = { turn_id: "1", source_deleted_at: null } as TurnRecord;
+  const [shown] = await withUnreadFiles(db, sessionId, [turn]);
+  expect(shown?.unread_files?.map(({ reason }) => reason).sort()).toEqual([
+    "failed",
+    "no_permission",
+  ]);
 });
 
 test.each([

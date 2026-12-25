@@ -57,14 +57,12 @@ An emoji on a message is the same as mentioning the agent in that thread. Permis
 - **Told when it is done (🔔)**: When ✅ goes on the message that asked, a link to the result is sent once by DM; for work already done, right away. The DM says nothing of the result itself, and goes only to people who can see the channel as it is sent. 🔔 alone neither starts work nor goes on with it.
 - **Never by emoji**: Answers to the agent's questions, and approvals of tools, pushes, deployments and merges, are given only by button or in words.
 
-The permission to read emoji and the menu (`commands`) come with approving the app again. Until then there is no menu, the agent does not respond to emoji, and neither the Home tab nor its notices mention them.
-
 ## Attachments [#files]
 
 Work sessions read the files attached to a message that calls the agent, to a DM, and to messages in the thread of open work, answers to the agent's questions included. Files that merely pass by in a channel are not taken. A short chat does not open files; it starts a task when one has to be read.
 
 - **What it reads**: Images (PNG, JPEG, GIF, WebP), text and logs, and PDF, up to 20 MB each.
-- **When it cannot**: For a file of another kind, too large, or that could not be fetched, the task is given its name and the reason, and the agent says so in its answer. The session's screen in the web console always shows both; the "Werft" line in Slack shows only how many files it couldn't read.
+- **When it cannot**: For a file of another kind, too large, or that could not be fetched, the task is given its name and the reason, and the agent says so in its answer. The session's screen in the web console always shows both; the "Werft" line in Slack shows only how many files it couldn't read, and says nothing when the app has no permission to read files.
 - **Permission**: The app needs its permission to read files (`files:read`) approved. Until then only the files go unread, and the answer says so.
 - **Other organizations**: Files posted by people of another organization are not read.
 

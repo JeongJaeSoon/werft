@@ -840,15 +840,15 @@ export const sessionProgressSchema = z.object({
   updated_at: timestampSchema,
   waits_for: z.enum(SESSION_PROGRESS_WAIT_VALUES).nullable().meta({
     description:
-      "What the work waits on a person for in its Slack thread: an answer (`question`), an approval (`permission`) or a pull request's review (`pr_review`). Null when it waits on nobody, and for a session with no Slack thread.",
+      "What the work waits on a person for in its Slack thread: an answer, an approval or a pull request's review. Null when it waits on nobody, and for a session with no Slack thread.",
   }),
   waits_on_name: z.string().min(1).nullable().meta({
     description:
-      "The member waited on. Null when `waits_for` is null, or when more than one person may answer.",
+      "The member waited on. Null when `waits_for` is, or when more than one person may answer.",
   }),
   slack_url: z.url().nullable().meta({
     description:
-      "The progress message in Slack. It opens only for someone who can read it there. Null when there is none.",
+      "The progress message in Slack; it opens only for someone who can read it there. Null when there is none.",
   }),
 });
 export type SessionProgress = z.infer<typeof sessionProgressSchema>;
@@ -944,7 +944,7 @@ export const sessionDetailSchema = sessionSummarySchema.extend({
   }),
   progress: sessionProgressSchema.nullable().optional().meta({
     description:
-      "What the agent last said it is doing, as in the progress message of the work's Slack thread. Null when it said nothing, when the message its turn came from was deleted. Absent from a server older than the field.",
+      "What the agent last said it is doing. Null when it said nothing, or when the message its turn came from was deleted. Absent from a server older than the field.",
   }),
   isolation_level: securityLevelSchema.nullable().optional().meta({
     description:

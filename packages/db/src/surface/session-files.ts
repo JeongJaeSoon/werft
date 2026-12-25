@@ -35,13 +35,17 @@ const filesOf = (sessionId: SQL) => sql`
 
 const idOf = (sessionId: string) => sql`${sessionId}::uuid`;
 
-/** How many files of the session its agent could not read. */
+/**
+ * How many files of the session its agent could not read, though its app may
+ * read files: where it may not, the thread is told nothing and the session
+ * page says why.
+ */
 export const unreadFileCount = (sessionId: SQL) => sql`(
   CASE WHEN EXISTS (SELECT 1 FROM session_unread_files u
-    WHERE u.session_id = ${sessionId})
+    WHERE u.session_id = ${sessionId} AND u.reason <> 'no_permission')
   THEN (SELECT count(DISTINCT f.id)::int FROM (${filesOf(sessionId)}) f
     JOIN session_unread_files u ON u.session_id = ${sessionId}
-      AND u.file_id = f.id)
+      AND u.file_id = f.id AND u.reason <> 'no_permission')
   ELSE 0 END)`;
 
 export function createPostgresSessionFiles(db: Database) {

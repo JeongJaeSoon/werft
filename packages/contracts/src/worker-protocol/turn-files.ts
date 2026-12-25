@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { TURN_FILE_UNREAD_VALUES } from "../domain/turn-file-unread.ts";
 
 // Files a person attached to a message a turn takes. The turn names them; the
 // worker asks for each one it does not have, and reads the bytes from the
@@ -32,20 +33,6 @@ export const TURN_FILE_KIND_VALUES = [
   "txt",
 ] as const;
 export type TurnFileKind = (typeof TURN_FILE_KIND_VALUES)[number];
-
-export const TURN_FILE_UNREAD_VALUES = [
-  // Its poster's service has not let the agent's app read files.
-  "no_permission",
-  "too_large",
-  // Neither a picture, a PDF nor text.
-  "unsupported",
-  // Kept outside the service it was posted in.
-  "external",
-  // Deleted since, or its message was.
-  "deleted",
-  "failed",
-] as const;
-export type TurnFileUnread = (typeof TURN_FILE_UNREAD_VALUES)[number];
 
 export const sessionFileAnswerSchema = z.discriminatedUnion("outcome", [
   z.object({

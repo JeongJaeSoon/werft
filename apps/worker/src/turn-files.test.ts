@@ -77,7 +77,9 @@ describe("the files of a turn's message", () => {
     );
     expect(line).toContain("Say so in your answer");
     expect(line).toContain('- "F1.zip": larger than 20 MB');
-    expect(line).toContain("no permission to read files");
+    expect(line).toContain(
+      `- "F2.zip": this agent's Slack app has no permission to read files`,
+    );
     expect(line).toContain('- "F3.zip": it could not be read just now');
   });
 
