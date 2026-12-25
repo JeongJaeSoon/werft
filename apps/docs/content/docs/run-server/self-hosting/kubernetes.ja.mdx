@@ -434,7 +434,20 @@ chart は次の場合にレンダリングを拒否します。
 
 無効にするか namespace の名前を変えると、離れる namespace は restricted のラベルに下がり、拒否ルールの下に残ります。そこに worker と workspace が残らなくなった後にもう一度アップグレードしても、namespace、拒否ルール、binding は残ります。三つとも `helm.sh/resource-policy: keep` が付いているため、chart が描かなくなっても Helm は削除しません。`helm template` のようにクラスターを読めない設置は以前の名前を知らないため、無効にするか名前を変える前にその namespace を空にして削除します。namespace、拒否ルール、binding は uninstall の後も残ります。すべて消すには、先に namespace を消してからルールを消します。
 
-- **確認範囲**: 拒否ルールは k3s（Kubernetes 1.37）と Kata で、docker セッションの Pod を一か所ずつ変えてサーバーの dry-run で拒否されることを確かめました。デバイスリソースと DRA の行はまだ実測していません。VM の中の root が worker の NetworkPolicy の外へ出られないかは CNI とその設定によって異なり、確かめられるまで docker セッションは開きません。
+#### docker セッションの分離の確認 [#docker-gate]
+
+有効にした設置では、このクラスターが docker セッションを切り離せるかを scheduler が自分で確認します。docker セッションと同じ形で、セッションの資格情報と作業領域を持たない Pod を専用 namespace に一つ起動し、終わると削除します。確認するのは次の四つです。
+
+- `worker.vm.runtimeClassName` の handler が Kata で、docker 枠がノードと別のカーネルで動く。
+- docker 枠の起動スクリプトがホストのデバイスを見ず、VM の中で動いた。
+- 拒否ルールが専用 namespace と worker namespace で privileged の Pod を拒否する（サーバーの dry-run）。
+- Pod が IPv6 アドレスを受け取らない。この確認が扱うのは、Pod が IPv4 だけを使うクラスターだけです。
+
+scheduler の起動時と docker の設定が変わったときに確認し、合格している間は 1 日ごと、そうでなければ 30 分ごとに確認し直します。結果を得られない項目が一つでもあれば合格ではなく、7 日を過ぎた合格も合格とみなしません。最後の結果と理由は、コンソールの**設定 > システム設定 > セッションルール**の「分離の確認」と、`GET /v1/installation-config` の `docker_gate` で見られます。scheduler はこの確認のために、ノードとその RuntimeClass を読む ClusterRole を受け取ります。
+
+VM の中の root がネットワークのどこに届くかを調べる試験は、このバージョンにはまだありません。そのため今は合格する設置がなく、確認の結果にかかわらず docker セッションは起動しません。
+
+- **確認範囲**: 拒否ルールは k3s（Kubernetes 1.37）と Kata で、docker セッションの Pod を一か所ずつ変えてサーバーの dry-run で拒否されることを確かめました。デバイスリソースと DRA の行はまだ実測していません。scheduler の分離の確認は実際のクラスターでまだ実測しておらず、EKS と IPv6 のクラスターでも実測していません。VM の中の root が worker の NetworkPolicy の外へ出られないかは CNI とその設定によって異なり、確かめられるまで docker セッションは開きません。
 
 ## 確認 [#확인]
 
@@ -484,6 +497,10 @@ curl -s -o /dev/null -w '%{http_code} %{content_type}\n' https://<host>/internal
 kubectl -n werft-workers logs job/werft-isolation-check
 kubectl -n werft logs job/werft-isolation-check
 ```
+
+scheduler は終わった Job の結果を読み、データベースに残します。最後の結果と時刻、ノードのポートの警告は、コンソールの**設定 > システム設定 > セッションルール**の「分離の確認」と、`GET /v1/installation-config` の `worker_isolation_check` で見られます。二つの Job の結果は一つにまとめて悪いほうを示し、別のバージョンで得た結果は「未確認」と示します。届いた場所は名前だけを書き、クラスターのアドレスは書きません。
+
+<a id="isolation-verdict" />
 
 | 判定 | 意味 | 対応 |
 | --- | --- | --- |

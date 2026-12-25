@@ -434,7 +434,20 @@ chart는 다음 경우에 렌더를 거절한다.
 
 끄거나 namespace 이름을 바꾸면, 떠나는 namespace는 restricted 라벨로 내려가고 거부 규칙 아래 남는다. 그 안에 worker와 workspace가 남지 않은 뒤 한 번 더 업그레이드해도 namespace, 거부 규칙, binding은 남는다. 셋 다 `helm.sh/resource-policy: keep`이라, chart가 더 그리지 않아도 Helm이 지우지 않는다. `helm template`처럼 클러스터를 읽지 못하는 설치는 옛 이름을 모르므로, 끄거나 이름을 바꾸기 전에 그 namespace를 비우고 지운다. namespace, 거부 규칙, binding은 uninstall 뒤에도 남는다. 모두 지우려면 namespace를 먼저 지우고 규칙을 지운다.
 
-- **실측 범위**: 거부 규칙은 k3s(Kubernetes 1.37)와 Kata에서 docker 세션 Pod를 한 곳씩 바꿔 서버 dry-run으로 거부되는 것을 확인했다. 장치 자원과 DRA 줄은 아직 실측하지 않았다. VM 안 root가 worker NetworkPolicy 밖으로 나가지 못하는지는 CNI와 그 설정에 따라 다르고, 확인되기 전까지 docker 세션은 열리지 않는다.
+#### docker 세션의 격리 확인 [#docker-gate]
+
+켜 둔 설치에서는 scheduler가 이 클러스터가 docker 세션을 떼어 놓는지 스스로 확인한다. docker 세션과 같은 모양이지만 세션의 자격과 작업 공간이 없는 Pod 하나를 전용 namespace에 띄우고, 끝나면 지운다. 확인하는 것은 넷이다.
+
+- `worker.vm.runtimeClassName`의 handler가 Kata이고, docker 칸이 노드와 다른 커널에서 돈다.
+- docker 칸의 시작 스크립트가 호스트 장치를 보지 않았고 VM 안에서 돌았다.
+- 거부 규칙이 전용 namespace와 worker namespace에서 privileged Pod를 거부한다(서버 dry-run).
+- Pod가 IPv6 주소를 받지 않는다. 이 확인은 Pod가 IPv4만 쓰는 클러스터만 다룬다.
+
+scheduler가 시작할 때와 docker 설정이 바뀔 때 확인하고, 통과한 동안에는 하루마다, 그렇지 않으면 30분마다 다시 확인한다. 결과를 얻지 못한 항목이 하나라도 있으면 통과가 아니고, 7일이 지난 통과도 통과로 보지 않는다. 마지막 결과와 까닭은 콘솔의 **설정 > 시스템 설정 > 세션 규칙**의 격리 확인과 `GET /v1/installation-config`의 `docker_gate`에 보인다. scheduler는 이 확인을 위해 노드와 그 RuntimeClass를 읽는 ClusterRole을 받는다.
+
+VM 안 root가 네트워크에서 어디에 닿는지를 재는 시험은 이 버전에 아직 없다. 그래서 지금은 통과하는 설치가 없고, 확인과 관계없이 docker 세션은 뜨지 않는다.
+
+- **실측 범위**: 거부 규칙은 k3s(Kubernetes 1.37)와 Kata에서 docker 세션 Pod를 한 곳씩 바꿔 서버 dry-run으로 거부되는 것을 확인했다. 장치 자원과 DRA 줄은 아직 실측하지 않았다. scheduler의 격리 확인은 실제 클러스터에서 아직 재지 않았고, EKS와 IPv6 클러스터에서도 재지 않았다. VM 안 root가 worker NetworkPolicy 밖으로 나가지 못하는지는 CNI와 그 설정에 따라 다르고, 확인되기 전까지 docker 세션은 열리지 않는다.
 
 ## 확인
 
@@ -484,6 +497,10 @@ curl -s -o /dev/null -w '%{http_code} %{content_type}\n' https://<host>/internal
 kubectl -n werft-workers logs job/werft-isolation-check
 kubectl -n werft logs job/werft-isolation-check
 ```
+
+scheduler는 끝난 Job의 결과를 읽어 데이터베이스에 남긴다. 마지막 결과와 시각, 노드 포트 경고는 콘솔의 **설정 > 시스템 설정 > 세션 규칙**의 격리 확인과 `GET /v1/installation-config`의 `worker_isolation_check`에 보인다. 두 Job의 결과는 하나로 합쳐 나쁜 쪽을 보이고, 다른 버전에서 얻은 결과는 "확인하지 않음"으로 보인다. 닿은 곳은 이름만 적고 클러스터의 주소는 적지 않는다.
+
+<a id="isolation-verdict" />
 
 | 판정 | 뜻 | 할 일 |
 | --- | --- | --- |
