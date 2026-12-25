@@ -22,7 +22,7 @@ export const memoryAccessKo = {
   "memoryAccess.agent.hint":
     "워크스페이스에서 정한 범위를 넘지 않습니다. 담당 팀 밖 사람이 시킨 턴과 회사 밖 사람이 볼 수 있는 채널의 턴은 기억을 읽지도 저장하지도 않습니다.",
   "memoryAccess.agent.offIsNotErase":
-    "끄기는 삭제가 아닙니다.끄면 세션에 기억 폴더를 펴지 않을 뿐, 쌓인 기억은 그대로 남습니다.",
+    "끄기는 삭제가 아닙니다. 끄면 세션에 기억 폴더를 펴지 않을 뿐, 쌓인 기억은 그대로 남습니다.",
   "memoryAccess.agent.aboveCeiling":
     "워크스페이스에서 정한 범위({ceiling})를 넘어 고를 수 없습니다.",
   "memoryAccess.agent.capped.off":
