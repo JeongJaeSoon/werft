@@ -3,7 +3,6 @@ import { randomBytes } from "node:crypto";
 import {
   CHANNEL_READ_TOOL_VALUES,
   CHANNEL_REPORT_DECISIONS,
-  CONVERSATION_PROPOSAL_TEXT_MAX,
   CONVERSATION_TURN_DECISION_VALUES,
   CONVERSATION_TURN_REPOSITORY_READ_TOOLS,
   type ConversationDecision,
@@ -11,12 +10,14 @@ import {
   conversationDecisionSchema,
   conversationTurnIdSchema,
   conversationTurnLeaseIdSchema,
+  TASK_INTERPRETATION_TEXT_MAX,
 } from "@werft-ai/contracts";
 import { conversationRepositoryReadSchema } from "@werft-ai/contracts/repository-reads";
 import {
   CHANNEL_READ_INPUT_SCHEMAS,
   ConversationTools,
   DECISION_INPUT_SCHEMAS,
+  PROPOSAL_BODY_MAX,
   PROPOSAL_FOLDED_FIELDS,
   REPOSITORY_READ_INPUT_SCHEMAS,
   REPOSITORY_READ_TOOL_DESCRIPTIONS,
@@ -153,7 +154,7 @@ describe("ConversationTools", () => {
       findings: [{ text: "The report is late.", posts: ["1766000000.000100"] }],
     };
     // Fields a decision may leave out, each tool's own, and those the runtime
-    // folds into a proposal's body before the contract reads it.
+    // folds into a proposal's goal before the contract reads it.
     const OPTIONAL: Partial<Record<string, string[]>> = {
       spawn_task: ["repository"],
       propose_task: ["repository", "evidence", ...PROPOSAL_FOLDED_FIELDS],
@@ -385,10 +386,10 @@ describe("a proposal's grounds and plan", () => {
     plan: "Plan: read the last two runs, then name the step that fails.",
     evidence: ["1765432100.000100"],
   };
-  const posted = `${proposal.body}\n\n${prepared.grounds}\n\n${prepared.plan}`;
+  const handed = `${proposal.goal}\n\n${prepared.grounds}\n\n${prepared.plan}`;
   const unread = () => ({ outcome: "refused", reason: "not_channel_member" });
 
-  test("after a read, they go below the body in the one decision sent, and the turn posts it once", async () => {
+  test("after a read, they go to the task after its goal and never to the card, in the one decision sent", async () => {
     const { t, decisions } = tools(() => ({ outcome: "read", text: "{}" }));
     t.hold("key-1", turn);
     await callOf(t, "key-1", "read_thread");
@@ -398,7 +399,7 @@ describe("a proposal's grounds and plan", () => {
     const sent = {
       tool: "propose_task",
       ...proposal,
-      body: posted,
+      goal: handed,
       evidence: prepared.evidence,
     };
     expect(decisions).toEqual([{ turn, decision: sent }]);
@@ -417,12 +418,12 @@ describe("a proposal's grounds and plan", () => {
     await callOf(t, "key-1", "propose_task", prepared);
     expect(decisions).toEqual([
       expect.objectContaining({
-        decision: expect.objectContaining({ body: posted }),
+        decision: expect.objectContaining({ goal: handed }),
       }),
     ]);
   });
 
-  test("with nothing read, or every read refused, the proposal is posted alone and no plan is made up", async () => {
+  test("with nothing read, or every read refused, the task gets its goal alone and no plan is made up", async () => {
     for (const reads of [0, 2]) {
       const { t, decisions } = tools(unread as () => Answer);
       t.hold("key-1", turn);
@@ -463,7 +464,7 @@ describe("a proposal's grounds and plan", () => {
       await callOf(t, "key-1", "propose_task", prepared);
       expect(decisions).toEqual([
         expect.objectContaining({
-          decision: expect.objectContaining({ body: proposal.body }),
+          decision: expect.objectContaining({ goal: proposal.goal }),
         }),
       ]);
     }
@@ -480,16 +481,16 @@ describe("a proposal's grounds and plan", () => {
     await callOf(t, "key-1", "propose_task", prepared);
     expect(decisions).toEqual([
       expect.objectContaining({
-        decision: expect.objectContaining({ body: proposal.body }),
+        decision: expect.objectContaining({ goal: proposal.goal }),
       }),
     ]);
   });
 
-  test("past one post's length, nothing is sent and the model is told to shorten grounds and plan", async () => {
+  test("past what a task is given, nothing is sent and the model is told to shorten grounds and plan", async () => {
     const { t, decisions } = tools(() => ({ outcome: "read", text: "{}" }));
     t.hold("key-1", turn);
     await callOf(t, "key-1", "read_thread");
-    const long = "x".repeat(CONVERSATION_PROPOSAL_TEXT_MAX - 10);
+    const long = "x".repeat(TASK_INTERPRETATION_TEXT_MAX - 10);
     const refused = await callOf(t, "key-1", "propose_task", {
       ...prepared,
       plan: long,
@@ -520,7 +521,7 @@ describe("a proposal's grounds and plan", () => {
     expect(decisions).toEqual([]);
   });
 
-  test("a read that threw grounds nothing, so the proposal is posted alone", async () => {
+  test("a read that threw grounds nothing, so the task gets its goal alone", async () => {
     const { t, decisions } = tools(() => {
       throw new Error("503 with a body that quotes a request");
     });
@@ -541,7 +542,7 @@ describe("a proposal's grounds and plan", () => {
     ]);
   });
 
-  test("a read answered turn_not_held grounds nothing, so the proposal is posted alone", async () => {
+  test("a read answered turn_not_held grounds nothing, so the task gets its goal alone", async () => {
     const { t, decisions } = tools(() => ({ outcome: "turn_not_held" }));
     t.hold("key-1", turn);
     expect((await callOf(t, "key-1", "read_thread")).isError).toBe(true);
@@ -573,16 +574,16 @@ describe("a proposal's grounds and plan", () => {
     expect(t.decision("key-1")).toBeUndefined();
   });
 
-  test("a body, grounds and plan of exactly one post's length are sent, and one character more is not", async () => {
+  test("a goal, grounds and plan of exactly what a task is given are sent, and one character more is not", async () => {
     const { t, decisions } = tools(() => ({ outcome: "read", text: "{}" }));
     t.hold("key-1", turn);
     await callOf(t, "key-1", "read_thread");
     // Three parts and the two blank-line joins between them.
-    const room = CONVERSATION_PROPOSAL_TEXT_MAX - (1 + 1 + 4);
+    const room = TASK_INTERPRETATION_TEXT_MAX - (1 + 1 + 4);
     const input = (plan: string) => ({
       ...prepared,
-      body: "b",
-      grounds: "g",
+      goal: "g",
+      grounds: "r",
       plan,
     });
     const over = await callOf(
@@ -593,7 +594,7 @@ describe("a proposal's grounds and plan", () => {
     );
     expect(over.isError).toBe(true);
     expect(over.text).toContain(
-      `${CONVERSATION_PROPOSAL_TEXT_MAX + 1} characters`,
+      `${TASK_INTERPRETATION_TEXT_MAX + 1} characters`,
     );
     expect(decisions).toEqual([]);
     const exact = "x".repeat(room);
@@ -602,12 +603,62 @@ describe("a proposal's grounds and plan", () => {
     ).toBe(false);
     expect(decisions).toEqual([
       expect.objectContaining({
-        decision: expect.objectContaining({
-          body: `b\n\ng\n\n${exact}`,
-        }),
+        decision: expect.objectContaining({ goal: `g\n\nr\n\n${exact}` }),
       }),
     ]);
-    expect(`b\n\ng\n\n${exact}`).toHaveLength(CONVERSATION_PROPOSAL_TEXT_MAX);
+  });
+});
+
+describe("a proposal's words on its card", () => {
+  const proposal = {
+    goal: "find why the nightly build fails",
+    done_when: "the cause is named in this thread",
+    reason: "two people reported the same failure",
+  };
+  const two =
+    "밤 빌드가 이번 주에 두 번 실패해서, 원인을 찾아보면 어떨까 합니다. v1.4.2 이후의 기록부터 보겠습니다.";
+
+  test.each([
+    ["a third sentence", `${two} 끝나면 이 스레드에 적겠습니다.`],
+    ["a plan under them", `${two}\n1. 기록을 읽습니다`],
+    ["more than the card takes", "가".repeat(PROPOSAL_BODY_MAX + 1)],
+  ])(
+    "%s is never posted: the model says it again, in the same turn",
+    async (_, body) => {
+      const { t, decisions } = tools(() => ({ outcome: "read", text: "{}" }));
+      t.hold("key-1", turn);
+      const refused = await callOf(t, "key-1", "propose_task", {
+        ...proposal,
+        body,
+      });
+      expect(refused.isError).toBe(true);
+      expect(refused.text).toStartWith("Not sent: `body`");
+      expect(refused.text).not.toContain(body);
+      expect(decisions).toEqual([]);
+      const said = await callOf(t, "key-1", "propose_task", {
+        ...proposal,
+        body: two,
+      });
+      expect(said.isError).toBe(false);
+      expect(decisions).toEqual([
+        { turn, decision: { tool: "propose_task", ...proposal, body: two } },
+      ]);
+    },
+  );
+
+  test.each([
+    ["en", "The nightly build broke twice this week. Shall I look into why?"],
+    [
+      "ja",
+      "夜間ビルドが今週二度失敗しました。原因を調べてもよろしいでしょうか。",
+    ],
+  ])("two sentences are posted as they are: %s", async (_, body) => {
+    const { t, decisions } = tools(() => ({ outcome: "read", text: "{}" }));
+    t.hold("key-1", turn);
+    await callOf(t, "key-1", "propose_task", { ...proposal, body });
+    expect(decisions).toEqual([
+      { turn, decision: { tool: "propose_task", ...proposal, body } },
+    ]);
   });
 });
 
@@ -1003,7 +1054,7 @@ describe("a session's repository read tools", () => {
     // Sessions given other repository read tools are not the same server.
     expect(new Set([all.binding, some.binding, none.binding]).size).toBe(3);
     expect(none.binding).toBe(
-      "conversation-tools-7:reply,no_reply,propose_task;;",
+      "conversation-tools-8:reply,no_reply,propose_task;;",
     );
   });
 
@@ -1162,9 +1213,9 @@ describe("a session's repository read tools", () => {
       reason: "the CI status shows the same failure twice",
       plan: "Plan: fix the retry wait in src/retry.ts.",
     };
-    for (const [answer, posted] of [
-      [{ outcome: "read", text: "{}" }, `${proposal.body}\n\n${proposal.plan}`],
-      [{ outcome: "refused", reason: "repository_not_allowed" }, proposal.body],
+    for (const [answer, handed] of [
+      [{ outcome: "read", text: "{}" }, `${proposal.goal}\n\n${proposal.plan}`],
+      [{ outcome: "refused", reason: "repository_not_allowed" }, proposal.goal],
     ] as const) {
       const { t, decisions } = tools(() => answer);
       t.hold("key-1", turn);
@@ -1175,7 +1226,7 @@ describe("a session's repository read tools", () => {
       await repositoryCallOf(t, "propose_task", proposal);
       expect(decisions).toEqual([
         expect.objectContaining({
-          decision: expect.objectContaining({ body: posted }),
+          decision: expect.objectContaining({ goal: handed }),
         }),
       ]);
     }
