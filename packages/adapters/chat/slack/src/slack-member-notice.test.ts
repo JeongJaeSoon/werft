@@ -6,6 +6,7 @@ import type {
 } from "@werft-ai/platform";
 import type { SlackBotSender, SlackSendResponse } from "./slack-config-api.ts";
 import {
+  createSlackLastNotice,
   createSlackMemberNotices,
   slackMemberNoticeMessage,
   slackMemberNoticeSettle,
@@ -270,18 +271,88 @@ describe("what Slack's answer leaves a notice as", () => {
     ).toMatchObject({ status: "pending", errorCode: "fatal_error" });
   });
 
+  test.each(["token_revoked", "account_inactive"])(
+    "%s disconnects the app",
+    (error) => {
+      expect(slackMemberNoticeSettle(1, refusal(error))).toEqual({
+        status: "failed",
+        errorCode: error,
+        disconnected: true,
+      });
+    },
+  );
+
+  test.each(["invalid_auth", "token_expired", "not_authed"])(
+    "%s ends at most this one notice",
+    (error) => {
+      for (const attempts of [1, 5]) {
+        const settled = slackMemberNoticeSettle(attempts, refusal(error));
+        expect(settled).toMatchObject({ errorCode: error });
+        expect(["pending", "failed"]).toContain(settled.status);
+        expect("disconnected" in settled && settled.disconnected).toBe(false);
+      }
+    },
+  );
+});
+
+describe("the last notice of an app taken out", () => {
+  const LAST: MemberNoticeClaim = {
+    kind: "app_disconnected",
+    facts: { by_name: "Kim" },
+    id: "last",
+    workspaceId: "workspace-1",
+    workspaceName: "Acme",
+    slackAppId: "app-1",
+    slackUserId: "U0PARK",
+    locale: "en",
+    attempts: 1,
+  };
+
   test.each([
-    "token_revoked",
-    "account_inactive",
-    "invalid_auth",
-    "token_expired",
-  ])("%s disconnects the app", (error) => {
-    expect(slackMemberNoticeSettle(1, refusal(error))).toEqual({
-      status: "failed",
-      errorCode: error,
-      disconnected: true,
-    });
+    ["ko", "Kim 님이 Acme의 Werft 앱을 Slack에서 해제했습니다."],
+    ["en", "Kim disconnected the Werft app of Acme from Slack."],
+    ["ja", "Kim さんがAcmeの Werft アプリを Slack から解除しました。"],
+  ] as const)("says who did it, in %s", (locale, said) => {
+    expect(message(LAST, locale).text).toContain(said);
   });
+
+  test.each([
+    ["is sent", async () => answer({}), "sent"],
+    [
+      "that must wait is not tried again",
+      async () => answer({ httpStatus: 429, retryAfterHeader: "9" }),
+      "failed",
+    ],
+    [
+      "that gets no answer is left uncertain",
+      () => Promise.reject(new Error("socket closed")),
+      "uncertain",
+    ],
+  ] as [string, () => Promise<SlackSendResponse>, string][])(
+    "one %s, and nothing is thrown",
+    async (_label, post, status) => {
+      const settled: string[] = [];
+      let posts = 0;
+      const send = createSlackLastNotice({
+        store: {
+          settle: async (_claim, result) => {
+            settled.push(result.status);
+            throw new Error("the database went away");
+          },
+        },
+        slack: {
+          postMessage: () => {
+            posts += 1;
+            return post();
+          },
+        },
+        consoleOrigin: CONSOLE,
+        logger: { warn: () => {} },
+      });
+      await send(LAST, "bot");
+      expect([posts, settled]).toEqual([1, [status]]);
+    },
+  );
 });
 
 describe("a pass", () => {

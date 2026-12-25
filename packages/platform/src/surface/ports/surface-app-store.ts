@@ -10,6 +10,7 @@ import type {
 } from "@werft-ai/contracts";
 import type { Principal, RoleAction } from "../../access-control/index.ts";
 import type { SecretSummary } from "../../secrets/ports/secret-store.ts";
+import type { MemberNoticeClaim } from "./member-notice-store.ts";
 
 /** What Slack answers to `apps.manifest.create`; the secrets are stored, never shown. */
 export type CreatedSurfaceApp = {
@@ -122,6 +123,8 @@ export type FinishDeleteResult =
        */
       botToken: string | null;
       botTokenUnreadable: boolean;
+      /** Of a workspace's own app that was sending notices: its last one. */
+      lastNotice: MemberNoticeClaim | null;
       receiptId: string;
     };
 

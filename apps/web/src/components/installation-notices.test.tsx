@@ -134,6 +134,87 @@ describe("the banner for keys an admin revoked", () => {
   });
 });
 
+describe("the banners each login closes for itself", () => {
+  const AT = "2026-12-24T06:05:00.000Z";
+  const WHEN = new Intl.DateTimeFormat("ko", {
+    month: "long",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  }).format(new Date(AT));
+  const HERE = "0f8b6a52-3d1e-4c7a-9b2f-5e6d7c8a9b11";
+  const THERE = "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c22";
+  type User = NonNullable<ReturnType<typeof me>["user"]>;
+  const open = (told: Partial<User>, login = HERE) => {
+    const self = me();
+    return renderAt("/", {
+      [ME]: () =>
+        json(200, {
+          ...self,
+          user: self.user && {
+            ...self.user,
+            ...told,
+            login_session_id: login,
+          },
+        }),
+      [NOTICES]: () => json(200, { notices: [] }),
+    });
+  };
+  const given = (password: boolean) => ({
+    primary_owner_given: { at: AT, to_name: "김도현", password },
+  });
+  const ended = (by_name: string | null) => ({
+    slack_notices_ended: { at: AT, by_name },
+  });
+
+  test.each([
+    [
+      "a transfer, with a password",
+      given(true),
+      `${WHEN}에 프라이머리 오너를 김도현 님에게 넘겼습니다. 내가 하지 않았다면 바로 비밀번호를 바꾸고 다른 어드민에게 알리세요.`,
+    ],
+    [
+      "a transfer, with SSO alone",
+      given(false),
+      `${WHEN}에 프라이머리 오너를 김도현 님에게 넘겼습니다. 내가 하지 않았다면 바로 로그인 서비스의 계정을 확인하고 다른 어드민에게 알리세요.`,
+    ],
+    [
+      "the Slack app taken out by a person",
+      ended("김도현"),
+      `${WHEN}에 김도현 님이 Slack에서 Werft 앱을 해제했습니다. 앱이 없는 동안 보안 알림은 콘솔에만 보입니다. Slack 설정 보기`,
+    ],
+    [
+      "the Slack app ended in Slack",
+      ended(null),
+      `${WHEN}에 Slack의 Werft 앱 연결이 끊긴 것을 확인했습니다. 앱이 없는 동안 보안 알림은 콘솔에만 보입니다. Slack 설정 보기`,
+    ],
+  ])("%s", async (_label, told, text) => {
+    open(told as Partial<User>);
+    await waitFor(() =>
+      expect(banner()?.querySelector("p")?.textContent).toBe(text),
+    );
+  });
+
+  test.each([
+    ["a transfer", given(true)],
+    ["the Slack app's end", ended("김도현")],
+  ])("%s closed in one login still shows in another", async (_label, told) => {
+    const user = await setupUser();
+    const here = open(told as Partial<User>);
+    await user.click(await screen.findByRole("button", { name: "닫기" }));
+    expect(banner() === null).toBe(true);
+    here.container.remove();
+
+    const again = open(told as Partial<User>);
+    await shell();
+    expect(banner() === null).toBe(true);
+    again.container.remove();
+
+    open(told as Partial<User>, THERE);
+    expect(await screen.findByRole("button", { name: "닫기" })).toBeDefined();
+  });
+});
+
 describe("the banner for a linked Slack account that could not be checked", () => {
   const TEXTS = {
     unconfirmed:

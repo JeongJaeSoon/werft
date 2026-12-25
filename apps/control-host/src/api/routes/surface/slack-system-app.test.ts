@@ -4,6 +4,7 @@ import {
   completeSlackSystemAppInstallResponseSchema,
   disconnectSlackSystemAppResponseSchema,
   REQUEST_BODY_MAX_BYTES,
+  type ReceiptOperation,
   scopesForRole,
   slackSystemAppSchema,
   startSlackInstallResponseSchema,
@@ -14,20 +15,25 @@ import * as schema from "@werft-ai/db";
 import {
   createDatabaseIdentityReader,
   createPostgresLinkedAccountStore,
+  createPostgresMemberNoticeStore,
   createPostgresSecretStore,
   createPostgresSlackAppStore,
   createPostgresSlackConfigTokenStore,
   createPostgresSlackInstallStore,
   createPostgresSlackSystemAppStore,
+  DatabaseIdentityStore,
   linkedAccounts,
   memberships,
   receipts,
   slackApps,
+  slackInstallations,
   slackInstallStates,
   slackMemberNotices,
   users,
   workspaces,
 } from "@werft-ai/db";
+import { fixtureAgent } from "@werft-ai/db/testing/fixture-agent";
+import { fixtureTeam } from "@werft-ai/db/testing/fixture-team";
 import { MemoryLogSink, StructuredLogger } from "@werft-ai/observability";
 import {
   callerFor,
@@ -48,6 +54,7 @@ import {
   createSlackBotApi,
   createSlackConfigApi,
   createSlackConfigTokens,
+  createSlackLastNotice,
   createSlackLinkAppService,
   slackBotToken,
 } from "../../../wiring/chat-slack.ts";
@@ -107,6 +114,20 @@ async function world(options: { configToken?: boolean } = {}) {
     api,
     consoleOrigin: CONSOLE,
   });
+  const lastNotice = createSlackLastNotice({
+    store: createPostgresMemberNoticeStore(db),
+    slack: createSlackBotApi({ apiUrl: slack.url }),
+    consoleOrigin: CONSOLE,
+    logger,
+  });
+  const slackApps = createSlackAppService({
+    authorization,
+    apps: appStore,
+    tokens,
+    api,
+    consoleOrigin: CONSOLE,
+    lastNotice,
+  });
   const service = startSlackSystemApp({
     db,
     key,
@@ -115,16 +136,7 @@ async function world(options: { configToken?: boolean } = {}) {
     appStore,
     secrets,
     config: { api, tokens },
-    slack: {
-      linkApps,
-      apps: createSlackAppService({
-        authorization,
-        apps: appStore,
-        tokens,
-        api,
-        consoleOrigin: CONSOLE,
-      }),
-    },
+    slack: { linkApps, apps: slackApps, lastNotice },
     logger,
   });
   const app = createApiApp({
@@ -295,7 +307,48 @@ async function world(options: { configToken?: boolean } = {}) {
     send,
     service,
     slack,
+    slackApps,
     start,
+    /** The Slack workspace removes the app: its token is revoked. */
+    async removeInSlack() {
+      const appId = [...slack.apps.values()][0]?.appId ?? "";
+      const removed = await fetch(new URL("/fake/revoked-tokens", slack.url), {
+        method: "POST",
+        body: JSON.stringify({ app_id: appId }),
+      });
+      expect(removed.status).toBe(200);
+      return appId;
+    },
+    /** From now on `of` is no longer an admin here. */
+    demote: (of: Person) =>
+      db
+        .update(memberships)
+        .set({ role: "member" })
+        .where(
+          and(
+            eq(memberships.workspaceId, workspaceId),
+            eq(memberships.userId, of.id),
+          ),
+        ),
+    /** Another admin, who is the primary owner. */
+    async primaryOwner(linked = true) {
+      const owner = await person(workspaceId, "admin", linked);
+      await db
+        .update(workspaces)
+        .set({ primaryOwnerUserId: owner.id })
+        .where(eq(workspaces.id, workspaceId));
+      return owner;
+    },
+    receiptsOf: (operation: ReceiptOperation) =>
+      db
+        .select()
+        .from(receipts)
+        .where(
+          and(
+            eq(receipts.ownerId, workspaceId),
+            eq(receipts.operation, operation),
+          ),
+        ),
     workspaceId,
     async [Symbol.asyncDispose]() {
       await slack.stop();
@@ -472,6 +525,30 @@ describe("installing it", () => {
     expect(await w.links()).toEqual(links);
   });
 
+  test("who installs it again after that is not said to have taken it out", async () => {
+    await using w = await world();
+    const owner = await w.primaryOwner();
+    await w.install();
+    const appId = await w.removeInSlack();
+    w.slack.apps.delete(appId);
+    const ended = () =>
+      new DatabaseIdentityStore(db).noticesEndedByOthers(
+        w.workspaceId,
+        owner.id,
+        new Date(0),
+      );
+    expect(await ended()).toBeNull();
+    // Nobody looked in between: this is what finds it out.
+    await w.install();
+    expect(await ended()).toMatchObject({ byName: null });
+    expect(await w.receiptsOf("disconnect_slack_system_app")).toMatchObject([
+      { actor: null, result: { app_id: appId, via: "slack" } },
+    ]);
+    const [deleted] = await w.receiptsOf("delete_slack_app");
+    expect(deleted?.result).not.toHaveProperty("notices_ended");
+    expect((await w.get()).state).toBe("connected");
+  });
+
   test("without a config token nothing is made", async () => {
     await using w = await world({ configToken: false });
     expect((await w.get()).config_token).toBe("unset");
@@ -536,6 +613,48 @@ describe("who may", () => {
       "signed-in console session",
     );
   });
+
+  test("an install by someone no longer an admin as it ends keeps nothing", async () => {
+    await using w = await world();
+    // A workspace keeps an admin.
+    await w.person(w.workspaceId, "admin");
+    const back = await w.approve();
+    w.slack.holds.set("auth.test", () => w.demote(w.admin));
+    const response = await w.complete(back);
+    w.slack.holds.delete("auth.test");
+    expect(response.status).toBe(403);
+    const [app] = await w.ownApps();
+    expect(app).toMatchObject({ botTokenRef: null, botScopes: null });
+    expect(
+      await slackBotToken(
+        createPostgresSecretStore(db, key),
+        w.workspaceId,
+        app?.id ?? "",
+      ),
+    ).toBeNull();
+    expect(
+      await db
+        .select()
+        .from(slackInstallations)
+        .where(eq(slackInstallations.workspaceId, w.workspaceId)),
+    ).toEqual([]);
+    expect(await w.receiptsOf("install_slack_system_app")).toEqual([]);
+  });
+
+  test("a disconnect by someone no longer an admin as it is written changes nothing", async () => {
+    await using w = await world();
+    await w.install();
+    const other = await w.person(w.workspaceId, "admin");
+    await w.demote(other);
+    expect(
+      await createPostgresSlackSystemAppStore(db, key).disconnect({
+        workspaceId: w.workspaceId,
+        actor: { principal: w.caller(other), action: "workspace.manage" },
+      }),
+    ).toEqual({ outcome: "outranked" });
+    expect((await w.get()).state).toBe("connected");
+    expect(await w.receiptsOf("disconnect_slack_system_app")).toEqual([]);
+  });
 });
 
 describe("what comes back from Slack", () => {
@@ -597,6 +716,43 @@ describe("what comes back from Slack", () => {
     expect(
       await reasonOf(await w.complete({ state, code: "anything" })),
     ).toEqual(["SLACK_INSTALL_STATE_INVALID", "not_found"]);
+
+    const back = await w.approve();
+    const agentId = await fixtureAgent(db, {
+      workspaceId: w.workspaceId,
+      id: randomUUID(),
+      slug: "helper",
+      name: "helper",
+      managingTeamId: await fixtureTeam(db, w.workspaceId),
+    });
+    await db
+      .update(slackInstallStates)
+      .set({ agentId })
+      .where(eq(slackInstallStates.workspaceId, w.workspaceId));
+    expect(await reasonOf(await w.complete(back))).toEqual([
+      "SLACK_INSTALL_STATE_INVALID",
+      "not_found",
+    ]);
+    await notInstalled(w);
+  });
+
+  test("a state of an app that was replaced since does not finish", async () => {
+    await using w = await world();
+    const back = await w.approve();
+    const [app] = await w.ownApps();
+    await w.slackApps.deleteApp(
+      w.caller(w.admin),
+      w.workspaceId,
+      app?.id ?? "",
+    );
+    await w.linkApps.createLinkApp(w.caller(w.admin), {
+      replace_uncertain: false,
+    });
+    expect(await reasonOf(await w.complete(back))).toEqual([
+      "SLACK_INSTALL_STATE_INVALID",
+      "app",
+    ]);
+    await notInstalled(w);
   });
 
   test("the admin declines", async () => {
@@ -653,8 +809,7 @@ describe("an app removed in Slack", () => {
   test("shows as disconnected once Slack says its token is dead", async () => {
     await using w = await world();
     await w.install();
-    const [app] = [...w.slack.apps.values()];
-    app?.botTokens.splice(0);
+    await w.removeInSlack();
     expect(await w.get()).toMatchObject({
       state: "disconnected",
       install: { team_id: TEAM, disconnected_at: expect.any(String) },
@@ -668,8 +823,7 @@ describe("an app removed in Slack", () => {
   test("is found out at the API's start, with nobody looking", async () => {
     await using w = await world();
     await w.install();
-    const [app] = [...w.slack.apps.values()];
-    app?.botTokens.splice(0);
+    await w.removeInSlack();
     await w.service.checkInstalls();
     w.slack.failures.set("auth.test", "internal_error");
     expect((await w.get()).state).toBe("disconnected");
@@ -689,11 +843,108 @@ describe("an app removed in Slack", () => {
   test("a Slack that answers nothing of use changes nothing", async () => {
     await using w = await world();
     await w.install();
-    w.slack.failures.set("auth.test", "internal_error");
-    expect(await w.get()).toMatchObject({
-      state: "connected",
-      install: { team_name: null },
-    });
+    // The last three also come of an IP allow list, a rotation or a lost header.
+    for (const answer of [
+      "internal_error",
+      "invalid_auth",
+      "token_expired",
+      "not_authed",
+    ]) {
+      w.slack.failures.set("auth.test", answer);
+      expect([answer, await w.get()]).toMatchObject([
+        answer,
+        { state: "connected", install: { team_name: null } },
+      ]);
+    }
+    expect(await w.receiptsOf("disconnect_slack_system_app")).toEqual([]);
+  });
+
+  test("leaves one receipt, which names nobody", async () => {
+    await using w = await world();
+    await w.install();
+    const removed = await w.removeInSlack();
+    await w.get();
+    await w.service.checkInstalls();
+    expect(await w.receiptsOf("disconnect_slack_system_app")).toMatchObject([
+      {
+        actor: null,
+        result: { app_id: removed, team_id: TEAM, via: "slack" },
+      },
+    ]);
+  });
+});
+
+describe("the app's last notice", () => {
+  const texts = (w: World, to: Person) =>
+    w.slack.messages
+      .filter((message) => message.channelId === to.slackUserId)
+      .map((message) => message.text);
+  const notices = (w: World) =>
+    db
+      .select({
+        kind: slackMemberNotices.kind,
+        status: slackMemberNotices.status,
+        userId: slackMemberNotices.userId,
+      })
+      .from(slackMemberNotices)
+      .where(eq(slackMemberNotices.workspaceId, w.workspaceId));
+  const remove = async (w: World, how: "disconnect" | "delete", by: Person) => {
+    if (how === "disconnect") {
+      expect((await w.send("DELETE", w.base, by)).status).toBe(200);
+      return;
+    }
+    const [app] = await w.ownApps();
+    await w.slackApps.deleteApp(w.caller(by), w.workspaceId, app?.id ?? "");
+  };
+
+  test.each(["disconnect", "delete"] as const)(
+    "on a %s by another admin goes to the primary owner alone, before the token is given back",
+    async (how) => {
+      await using w = await world();
+      const owner = await w.primaryOwner();
+      await w.install();
+      await remove(w, how, w.admin);
+      const said = texts(w, owner);
+      expect(said).toHaveLength(1);
+      expect(said[0]).toContain("Werft 앱을 Slack에서 해제했습니다");
+      expect(w.slack.messages).toHaveLength(1);
+      const calls = w.slack.calls.map((call) => call.method);
+      expect(calls.indexOf("chat.postMessage")).toBeLessThan(
+        calls.indexOf("auth.revoke"),
+      );
+      expect(await notices(w)).toEqual([
+        { kind: "app_disconnected", status: "sent", userId: owner.id },
+      ]);
+      await w.pass();
+      expect(w.slack.messages).toHaveLength(1);
+      expect(await w.links()).toHaveLength(3);
+    },
+  );
+
+  test.each(["disconnect", "delete"] as const)(
+    "a %s holds when it cannot be sent",
+    async (how) => {
+      await using w = await world();
+      await w.primaryOwner();
+      await w.install();
+      w.slack.failures.set("chat.postMessage", "internal_error");
+      await remove(w, how, w.admin);
+      expect((await w.get()).state).toBe("not_installed");
+      expect(await notices(w)).toMatchObject([{ status: "failed" }]);
+      expect(w.slack.calls.map((call) => call.method)).toContain("auth.revoke");
+    },
+  );
+
+  test("is not sent for what the primary owner did, or to one with no linked account", async () => {
+    await using w = await world();
+    const owner = await w.primaryOwner();
+    await w.install();
+    await remove(w, "disconnect", owner);
+    await w.primaryOwner(false);
+    await w.install();
+    await remove(w, "disconnect", w.admin);
+    expect(w.slack.messages).toEqual([]);
+    expect(await notices(w)).toEqual([]);
   });
 });
 

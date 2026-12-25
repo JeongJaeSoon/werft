@@ -250,6 +250,15 @@ export type ExternalSignInResult =
   | { outcome: "provider_off" }
   | { outcome: "rejected" };
 
+/** `hasPassword`: whether the person who gave it has a password to change. */
+export type PrimaryOwnerGiven = {
+  at: Date;
+  toName: string;
+  hasPassword: boolean;
+};
+/** `byName` is null when nobody here did it: Slack ended the app's token. */
+export type NoticesEnded = { at: Date; byName: string | null };
+
 export interface IdentityStore {
   /** Owners whose account and membership are both enabled. */
   countLiveAdmins(): Promise<number>;
@@ -285,6 +294,21 @@ export interface IdentityStore {
     userId: string,
     since: Date,
   ): Promise<{ name: string | null; revokedAt: Date }[]>;
+  /** Their own last transfer of the role after `since`; null otherwise. */
+  primaryOwnerGivenBy(
+    workspaceId: string,
+    userId: string,
+    since: Date,
+  ): Promise<PrimaryOwnerGiven | null>;
+  /**
+   * When the workspace's own Slack app last stopped sending notices after
+   * `since`, unless this person is who took it out; null otherwise.
+   */
+  noticesEndedByOthers(
+    workspaceId: string,
+    userId: string,
+    since: Date,
+  ): Promise<NoticesEnded | null>;
   /**
    * Null when the token is unknown, used, revoked or expired, or the user's
    * account or membership in the link's workspace is disabled.

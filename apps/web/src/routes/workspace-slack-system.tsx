@@ -404,6 +404,11 @@ const NOTICES = [
     where: "slackSystem.notices.given.where",
   },
   {
+    what: "slackSystem.notices.ended",
+    who: "slackSystem.notices.ended.who",
+    where: "slackSystem.notices.ended.where",
+  },
+  {
     what: "slackSystem.notices.hidden",
     who: "slackSystem.notices.hidden.who",
     where: "slackSystem.notices.hidden.where",

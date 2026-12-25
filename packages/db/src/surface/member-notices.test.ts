@@ -2,7 +2,11 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { randomBytes, randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import type { UserLocale } from "@werft-ai/contracts";
-import type { Caller, MemberNoticeInput } from "@werft-ai/platform";
+import type {
+  Caller,
+  MemberNotice,
+  MemberNoticeInput,
+} from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
@@ -188,6 +192,12 @@ const rows = () =>
     })
     .from(slackMemberNotices);
 
+const endedByReceipt = () =>
+  db
+    .select({ actor: receipts.actor, result: receipts.result })
+    .from(receipts)
+    .where(eq(receipts.operation, "disconnect_slack_system_app"));
+
 const about = (to: Person, sourceKey = "test:1"): MemberNoticeInput => ({
   workspaceId,
   userId: to.id,
@@ -322,6 +332,67 @@ test("an account linked in another Slack team is no way to reach a person", asyn
   const to = await someone({ linkedIn: "T0OTHER" });
   expect(await enqueueMemberNotice(db, about(to))).toBe("skipped");
   expect(await store().claim()).toBeNull();
+});
+
+test("workspaces of one Slack team each tell their own members", async () => {
+  await ownApp();
+  const elsewhere = randomUUID();
+  await db
+    .insert(workspaces)
+    .values({ id: elsewhere, slug: `ws-${elsewhere}`, name: "Globex" });
+  const here = await someone();
+  const memberElsewhere = await someone();
+  const linkedElsewhere = await someone();
+  for (const to of [here, memberElsewhere, linkedElsewhere]) {
+    expect(await enqueueMemberNotice(db, about(to, "bundle:a"))).toBe("queued");
+  }
+  await db
+    .update(memberships)
+    .set({ workspaceId: elsewhere })
+    .where(eq(memberships.userId, memberElsewhere.id));
+  await db
+    .update(linkedAccounts)
+    .set({ workspaceId: elsewhere })
+    .where(eq(linkedAccounts.userId, linkedElsewhere.id));
+
+  expect((await sendAll()).map(([slackUserId]) => slackUserId)).toEqual([
+    here.slackUserId,
+  ]);
+  for (const to of [memberElsewhere, linkedElsewhere]) {
+    expect(await enqueueMemberNotice(db, about(to, "bundle:b"))).toBe(
+      "skipped",
+    );
+  }
+  const codes = async (to: Person) =>
+    (await rows())
+      .filter((row) => row.userId === to.id)
+      .map((row) => row.errorCode);
+  expect(await codes(memberElsewhere)).toEqual([
+    "not_a_member",
+    "not_a_member",
+  ]);
+  expect(await codes(linkedElsewhere)).toEqual(["not_linked", "not_linked"]);
+});
+
+test("a kind this build has no words for waits, and holds nothing up", async () => {
+  await ownApp();
+  const to = await someone();
+  await enqueueMemberNotice(db, about(to, "bundle:newer"));
+  await db
+    .update(slackMemberNotices)
+    .set({ kind: "from_a_newer_build" as MemberNotice["kind"] });
+  await enqueueMemberNotice(db, about(to));
+
+  expect(await sendAll()).toHaveLength(1);
+  const [waiting] = await db
+    .select()
+    .from(slackMemberNotices)
+    .where(eq(slackMemberNotices.sourceKey, "bundle:newer"));
+  expect(waiting).toMatchObject({
+    status: "pending",
+    attempts: 0,
+    facts: { key_name: "deploy script" },
+  });
 });
 
 test.each([
@@ -464,6 +535,12 @@ test("a dead token disconnects the app and closes what still waits", async () =>
       .select({ status: slackInstallations.status })
       .from(slackInstallations),
   ).toEqual([{ status: "revoked" }]);
+  expect(await endedByReceipt()).toEqual([
+    {
+      actor: null,
+      result: { app_id: APP.appId, team_id: TEAM, via: "slack" },
+    },
+  ]);
 
   // Installed again at once, what waited from before is still not sent.
   await connect();
@@ -491,6 +568,7 @@ test("a token that died before a reinstall leaves the new install connected", as
       .select({ status: slackInstallations.status })
       .from(slackInstallations),
   ).toEqual([{ status: "verified" }]);
+  expect(await endedByReceipt()).toEqual([]);
 });
 
 test("the notice speaks the person's own language, else the default", async () => {

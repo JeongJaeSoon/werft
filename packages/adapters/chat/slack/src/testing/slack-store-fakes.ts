@@ -700,6 +700,7 @@ export function createMemorySlackAppStore(input: {
         },
         botToken,
         botTokenUnreadable,
+        lastNotice: null,
         receiptId,
       };
     },

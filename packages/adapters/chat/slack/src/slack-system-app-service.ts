@@ -1,4 +1,3 @@
-import { randomBytes } from "node:crypto";
 import {
   type CompleteSlackSystemAppInstallRequest,
   type CompleteSlackSystemAppInstallResponse,
@@ -28,6 +27,7 @@ import {
   type SurfaceSystemAppStore,
   type SurfaceSystemInstall,
 } from "@werft-ai/platform";
+import { mint } from "@werft-ai/system";
 import type { SlackAppService } from "./slack-app-service.ts";
 import { slackBotToken } from "./slack-bot-token.ts";
 import {
@@ -53,11 +53,12 @@ import {
   slackSystemAuthorizeUrl,
   slackSystemInstallRedirectUrl,
 } from "./slack-manifest.ts";
+import type { SlackLastNotice } from "./slack-member-notice.ts";
 import type {
   SlackBotAccount,
   SlackSystemAppApi,
 } from "./slack-system-app-api.ts";
-import { isTokenGone } from "./slack-token-gone.ts";
+import { isTokenGone, isTokenRevoked } from "./slack-token-gone.ts";
 
 const ACTION = "workspace.manage" as const;
 /** How long the settings screen waits for Slack to say the install works. */
@@ -112,6 +113,7 @@ export function createSlackSystemAppService(deps: {
     Pick<SlackInstallApi, "exchangeInstallCode"> &
     Pick<SlackConfigApi, "updateApp" | "exportApp" | "revokeBotToken">;
   notify: (input: MemberNoticeInput) => Promise<MemberNoticeQueued>;
+  lastNotice: SlackLastNotice;
   /** The app's picture; null leaves Slack's own. */
   icon: () => Promise<Uint8Array<ArrayBuffer> | null>;
   logger: Pick<SlackInboxLogger, "warn">;
@@ -152,7 +154,7 @@ export function createSlackSystemAppService(deps: {
       );
       return token === null ? null : await api.botAccount(token);
     } catch (error) {
-      if (isTokenGone(error)) await store.lost(install);
+      if (isTokenRevoked(error)) await store.lost(install);
       return null;
     }
   }
@@ -202,6 +204,10 @@ export function createSlackSystemAppService(deps: {
         SLACK_APP_GONE_CODES.has(error.code) &&
         (await slackLacksApp(api, tokens, workspaceId, { appId, maker }))
       ) {
+        // Its install ended in Slack, not by this caller, who is replacing it.
+        for (const install of await store.installs(workspaceId)) {
+          if (install.slackAppId === app.id) await store.lost(install);
+        }
         await deps.slackApps.deleteApp(caller, workspaceId, app.id);
         return made();
       }
@@ -277,7 +283,7 @@ export function createSlackSystemAppService(deps: {
         at.getTime() + SLACK_INSTALL_STATE_TTL_SECONDS * 1000,
       );
       const redirectUrl = slackSystemInstallRedirectUrl(app.redirectUrl);
-      const state = randomBytes(32).toString("base64url");
+      const state = mint("connectCheck");
       await store.issueState(
         hashToken(state),
         {
@@ -381,8 +387,8 @@ export function createSlackSystemAppService(deps: {
     },
 
     /**
-     * Notices stop at once, whatever Slack can be reached for; the token is
-     * then given back once.
+     * Notices stop at once, whatever Slack can be reached for. The primary
+     * owner is told, once, that they did, and the token is then given back.
      */
     async disconnect(
       caller: Caller,
@@ -398,7 +404,10 @@ export function createSlackSystemAppService(deps: {
           ? cannotTell("not_connected")
           : refused(ended.outcome);
       }
-      const { receiptId, botToken } = ended;
+      const { receiptId, botToken, lastNotice } = ended;
+      if (lastNotice !== null && botToken !== null) {
+        await deps.lastNotice(lastNotice, botToken);
+      }
       const revoked =
         botToken !== null &&
         (await api.revokeBotToken(botToken).then(

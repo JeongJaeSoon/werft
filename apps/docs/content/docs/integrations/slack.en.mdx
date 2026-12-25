@@ -93,7 +93,8 @@ This app does not read the channel list, channel messages, DMs, email addresses 
 | --- | --- | --- |
 | An admin revoked a personal API key | The key's owner | The bar at the top (14 days), **My account › Personal API keys** |
 | Became the primary owner | The person who received it | The bar at the top (14 days) |
-| Transferred the primary owner role | The person who gave it, or the previous primary owner when the server's operator changed it | **Audit log** |
+| Transferred the primary owner role | The person who gave it, or the previous primary owner when the server's operator changed it | The bar at the top (14 days), or the **Audit log** when the operator changed it |
+| Another admin disconnected this app's notices or deleted the app | The primary owner | The bar at the top (14 days) |
 | An admin [hid a conversation](/integrations/slack-data#대화를-숨기거나-삭제하면) | The primary owner, unless they hid it themselves | **Sessions > Hidden conversations** |
 | An admin hid a conversation you spoke in | Who spoke in it | The screen at the conversation's address |
 | A conversation asked to be hidden was hidden | The person who asked | The screen at the conversation's address |
@@ -108,7 +109,9 @@ This app does not read the channel list, channel messages, DMs, email addresses 
 
 ### When it is disconnected, or no longer wanted
 
-When somebody removes the app or revokes its token in Slack, the state becomes **Disconnected**. Click **Reinstall** to go on using it. Notices from while it was disconnected are not sent again. To stop using it, click **Disconnect notices** in the **Danger zone**. Only the DMs stop; members' linked Slack accounts stay.
+When somebody removes the app or revokes its token in Slack, the state becomes **Disconnected**. Click **Reinstall** to go on using it. Notices from while it was disconnected are not sent again. To stop using it, click **Disconnect notices** in the **Danger zone**. Only the DMs stop; members' linked Slack accounts stay. While the app is out, notices show in the console alone.
+
+When another admin disconnects notices or deletes the app, the primary owner is told: by a last Slack DM, and by a notice in the console for 14 days. When it was disconnected in Slack, only the console says so. The audit log keeps who took the app out and when, as `disconnect_slack_system_app` or `delete_slack_app`.
 
 ### How it differs from an agent app
 

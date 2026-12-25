@@ -28,7 +28,11 @@ import {
 } from "../secrets/index.ts";
 import { insertPrincipalReceipt } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
-import { memberNoticeRecipient } from "./member-notices.ts";
+import {
+  endLostInstall,
+  memberNoticeRecipient,
+  takeLastNotice,
+} from "./member-notices.ts";
 import { actorRefusal, secretSlot, slackAppSecretRef } from "./slack-apps.ts";
 import {
   registerSlackInstallation,
@@ -296,6 +300,20 @@ export function createPostgresSlackSystemAppStore(
           // Sealed under another key: dropped all the same.
           if (!(error instanceof SecretDecryptError)) throw error;
         }
+        const receiptId = await writeReceipt(
+          tx,
+          "disconnect_slack_system_app",
+          workspaceId,
+          actor,
+          { slack_app_id: app.id, app_id: app.appId },
+        );
+        const { notice: lastNotice } = await takeLastNotice(tx, {
+          workspaceId,
+          slackAppId: app.id,
+          actorUserId: actor?.principal.actor?.userId ?? null,
+          receiptId,
+          canSend: botToken !== null,
+        });
         await deleteSecretInTx(tx, slot);
         await tx
           .update(slackApps)
@@ -318,28 +336,16 @@ export function createPostgresSlackSystemAppStore(
         return {
           outcome: "disconnected" as const,
           botToken,
-          receiptId: await writeReceipt(
-            tx,
-            "disconnect_slack_system_app",
-            workspaceId,
-            actor,
-            { slack_app_id: app.id, app_id: app.appId },
-          ),
+          lastNotice,
+          receiptId,
         };
       });
     },
 
-    async lost(install) {
-      await db
-        .update(slackInstallations)
-        .set({ status: "revoked", revokedAt: DB_NOW })
-        .where(
-          and(
-            eq(slackInstallations.id, install.installationId),
-            eq(slackInstallations.status, "verified"),
-            lt(slackInstallations.verifiedAt, install.readAt),
-          ),
-        );
+    lost(install) {
+      return db.transaction((tx) =>
+        endLostInstall(tx, install.installationId, install.readAt),
+      );
     },
   };
 }

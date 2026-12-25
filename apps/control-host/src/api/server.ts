@@ -901,6 +901,7 @@ const {
   install: slackInstall,
   approvals: slackAppApprovals,
   linkApps: slackLinkApps,
+  lastNotice,
 } = wireSlackServices({
   ...slackReads,
   authorization,
@@ -927,7 +928,7 @@ const slackSystemApp = startSlackSystemApp({
   key: secretKey,
   authorization,
   config: { api: slackConfigApi, tokens: slackConfigTokens },
-  slack: { apps: slackApps, linkApps: slackLinkApps },
+  slack: { apps: slackApps, linkApps: slackLinkApps, lastNotice },
 });
 const slackNotices = createConversationRolloutAdmin(authorization, rollouts);
 const slackSettingsAdmin = createSlackSettingsAdmin({
