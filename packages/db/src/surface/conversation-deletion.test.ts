@@ -219,6 +219,8 @@ describe("a deletion carried out", () => {
     await daysPass(1);
     expect(await pass()).toEqual({ finished: 0, waiting: 2, failed: 0 });
     await purgeSessions();
+    // Something may read why it failed until each of them has ended.
+    expect(await failures()).toEqual(failed);
     expect(await pass()).toEqual({ finished: 2, waiting: 0, failed: 0 });
     expect(await rowsHolding(db, word)).toEqual({});
     expect(await rowsHolding(db, kept)).toEqual(before);
