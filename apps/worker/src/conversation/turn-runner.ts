@@ -16,6 +16,7 @@ import {
   type ConversationTurnDecision,
   type ConversationTurnLimit,
   type ConversationTurnResult,
+  FOLLOW_UP_WAKING,
 } from "@werft-ai/contracts";
 import type {
   AgentInputAttachment,
@@ -126,10 +127,47 @@ const startedFor = (turn: ConversationRuntimeTurn) =>
     turnChannelReadTools(turn),
   ]);
 
-/** The platform's word to a turn's engine: with repository reads, how to read. */
+const WAIT_TOOL = "wait_for";
+
+/**
+ * What a turn that can answer is told of a later time while nothing wakes it
+ * at one: to promise no such thing, and what to do instead, naming only the
+ * tools in `tools`. Null once follow-ups are woken, for a turn that only
+ * works or stays quiet, and for one that proposes tasks and drafts no
+ * routine: nobody asked that one for anything.
+ */
+export function laterInstructions(
+  tools: readonly string[],
+  waking: typeof FOLLOW_UP_WAKING = FOLLOW_UP_WAKING,
+): string | null {
+  const has = (tool: string) =>
+    tools.includes(`mcp__${CONVERSATION_TOOL_SERVER}__${tool}`);
+  const drafts = has("propose_routine");
+  if (waking === "on" || !has("reply") || (has("propose_task") && !drafts)) {
+    return null;
+  }
+  return [
+    "You cannot come back here by yourself at a set time, so never promise to: do not say that you will look again tomorrow, or remind someone then.",
+    drafts
+      ? 'When someone asks for something at a set time, even once ("tell me again tomorrow"), draft it with propose_routine.'
+      : 'When someone asks for something at a set time, even once ("tell me again tomorrow"), say in your reply that you cannot do that here.',
+    ...(has(WAIT_TOOL)
+      ? [
+          `${WAIT_TOOL} is not for a set time and stays open to you: with it you wait for a pull request's checks, review or merge, or for a reply in this thread, and once it waits you may say that you will go on here when that happens.`,
+        ]
+      : []),
+  ].join(" ");
+}
+
+/**
+ * The platform's word to a turn's engine: how it ends, what it may promise,
+ * and with repository reads, how to read.
+ */
 export function turnInstructions(turn: ConversationRuntimeTurn) {
+  const later = laterInstructions(turnTools(turn));
   return [
     { text: CONVERSATION_TURN_INSTRUCTIONS },
+    ...(later === null ? [] : [{ text: later }]),
     ...(turnRepositoryReadTools(turn).length === 0
       ? []
       : [{ text: REPOSITORY_READ_INSTRUCTIONS }]),

@@ -14,6 +14,7 @@ import {
   type ConversationRuntimeTurn,
   conversationRuntimeTurnSchema,
   conversationTurnIdSchema,
+  FOLLOW_UP_WAKING,
 } from "@werft-ai/contracts";
 import type {
   AgentRun,
@@ -38,6 +39,8 @@ import {
   CONVERSATION_TURN_INSTRUCTIONS,
   createConversationTurnRunner,
   DECISION_ASKED_AGAIN,
+  laterInstructions,
+  turnInstructions,
   turnTools,
 } from "./turn-runner.ts";
 
@@ -71,6 +74,62 @@ const turn: ConversationRuntimeTurn = conversationRuntimeTurnSchema.parse({
   call: { max_tokens: 2_048 },
   input: { id: crypto.randomUUID(), text: "hello" },
   fresh_input: { id: crypto.randomUUID(), text: "assembled: hello" },
+});
+
+describe("what a turn is told of a later time", () => {
+  const CALLED = ["reply", "route_to_task", "spawn_task", "no_reply"];
+  const names = (tools: readonly string[]) =>
+    tools.map((tool) => `mcp__conversation__${tool}`);
+  const told = (...tools: string[]) =>
+    laterInstructions(names(tools), "record") ?? "";
+
+  test("it is never to promise a look at a set time, and names a tool only when the turn has it", () => {
+    for (const [routine, wait] of [
+      [true, true],
+      [true, false],
+      [false, true],
+      [false, false],
+    ] as const) {
+      const text = told(
+        ...CALLED,
+        ...(routine ? ["propose_routine"] : []),
+        ...(wait ? ["wait_for"] : []),
+      );
+      expect(text).toStartWith("You cannot come back here by yourself");
+      expect(text.includes("draft it with propose_routine")).toBe(routine);
+      expect(text.includes("propose_routine")).toBe(routine);
+      expect(text.includes("say in your reply that you cannot")).toBe(!routine);
+      expect(text.includes("wait_for is not for a set time")).toBe(wait);
+      expect(text.includes("wait_for")).toBe(wait);
+    }
+  });
+
+  test("a turn that cannot answer, or that nobody asked and only proposes tasks, is told nothing of it", () => {
+    expect(told("introduce", "no_reply")).toBe("");
+    expect(told("report_channel", "no_reply")).toBe("");
+    expect(told("reply", "no_reply", "propose_task")).toBe("");
+  });
+
+  test("nothing is said of it once follow-ups are woken; a turn's own words go by the constant and its tools", () => {
+    const tools = [...CALLED, "propose_routine"];
+    expect(laterInstructions(names([...tools, "wait_for"]), "on")).toBeNull();
+    for (const [decision_tools, routine] of [
+      [tools, true],
+      [CALLED, false],
+    ] as const) {
+      const words = turnInstructions({
+        ...turn,
+        decision_tools:
+          decision_tools as unknown as ConversationRuntimeTurn["decision_tools"],
+      }).map(({ text }) => text);
+      expect(words).toEqual([
+        CONVERSATION_TURN_INSTRUCTIONS,
+        ...(FOLLOW_UP_WAKING === "on"
+          ? []
+          : [told(...CALLED, ...(routine ? ["propose_routine"] : []))]),
+      ]);
+    }
+  });
 });
 
 const ended = (
@@ -685,7 +744,7 @@ describe("createConversationTurnRunner", () => {
     // or transcript mirror. The platform's own word to a conversation turn does.
     const { localToolServers, ...bundle } = seen.start?.bundle ?? {};
     expect(bundle).toEqual({
-      instructions: [{ text: CONVERSATION_TURN_INSTRUCTIONS }],
+      instructions: turnInstructions(turn),
       repoInstructions: null,
       mcpServers: [],
     });

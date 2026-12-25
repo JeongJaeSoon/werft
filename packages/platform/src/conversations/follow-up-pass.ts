@@ -1,6 +1,7 @@
 import {
   type AgentRelease,
   type ConversationTurnId,
+  FOLLOW_UP_WAKING,
   SCHEDULED_TURN_GRACE_MS,
   type SlackChannelSharing,
 } from "@werft-ai/contracts";
@@ -19,12 +20,7 @@ import type {
 // from its latest try in its thread's line waits, queues the agent's own
 // turn, ends it woken, or closes it as the server's down time.
 
-/**
- * Whether the pass wakes turns. `record`: it reads and judges each due
- * follow-up as it would and writes nothing, the judgment in its log alone.
- * Until it is `on`, no turn is given the follow-up tool and a set is refused.
- */
-export const FOLLOW_UP_WAKING: "record" | "on" = "record";
+export { FOLLOW_UP_WAKING };
 
 /** The first line of a woken turn's input, before when it was set and its note. */
 export const FOLLOW_UP_TURN_FIRST_LINE =

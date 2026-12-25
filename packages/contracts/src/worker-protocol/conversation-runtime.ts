@@ -679,6 +679,15 @@ export type ConversationHeartbeatResponse = z.infer<
  * that calls them.
  */
 export const CONVERSATION_TOOL_SERVER = "conversation";
+
+/**
+ * Whether a follow-up that is due wakes a turn. `record`: its pass reads and
+ * judges each due one as it would and writes nothing, the judgment in its log
+ * alone. Until it is `on`, no turn is given the follow-up tool, a set is
+ * refused, and a turn's engine is told that it cannot come back at a set time.
+ */
+export const FOLLOW_UP_WAKING: "record" | "on" = "record";
+
 /**
  * The read tools of a conversation turn, a fixed list. None takes an
  * argument: what each reads is the turn's own conversation and topic, as the
