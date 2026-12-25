@@ -133,6 +133,32 @@ describe("unescapeSlackText", () => {
     );
   });
 
+  test.each([
+    "<@U2>",
+    "<@W0AB|kim>",
+    "<!here>",
+    "<!channel|channel>",
+    "<!everyone>",
+    "<!subteam^S1>",
+    "<!subteam^S1|@ops>",
+  ])("a held text marks the typed mention %s", (typed) => {
+    expect(heldSlackText(slackEscape(typed))).toBe(
+      typed.replace("<", "<\u2060"),
+    );
+  });
+
+  test.each([
+    "<!DOCTYPE html>",
+    "<!-- a note -->",
+    "<![CDATA[x]]>",
+    "<!hereby>",
+    "<@media print>",
+    "<@>",
+    "a <b> && c",
+  ])("a held text leaves the pasted %s as it is", (pasted) => {
+    expect(heldSlackText(slackEscape(pasted))).toBe(pasted);
+  });
+
   test("an escaped mention is not the bot's mention", () => {
     const raw = "&lt;@UBOT&gt; deploy &amp;&amp; test";
     expect(withoutBotMention(raw, "UBOT")).toBe(raw);

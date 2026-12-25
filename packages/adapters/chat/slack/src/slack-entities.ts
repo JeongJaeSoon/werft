@@ -13,13 +13,17 @@ export function unescapeSlackText(text: string): string {
 /** An invisible character that keeps `<` and what follows from being read as one. */
 const WORD_JOINER = "\u2060";
 
+/** An escaped `<` that opens the form of a mention, not markup (`<!DOCTYPE`). */
+const TYPED_MENTION =
+  /&lt;(?=@[A-Z0-9]|!(?:here|channel|everyone)[|&>]|!subteam\^)/g;
+
 /**
  * A post's text as it is held to be judged: decoded, with a mention its writer
  * only typed (`&lt;@U1&gt;`) still told from one Slack made, which is read
  * there after the escapes are gone.
  */
 export const heldSlackText = (text: string): string =>
-  unescapeSlackText(text.replace(/&lt;(?=[@!])/g, `&lt;${WORD_JOINER}`));
+  unescapeSlackText(text.replace(TYPED_MENTION, `&lt;${WORD_JOINER}`));
 
 /** A held text (`heldSlackText`) as its writer typed it. */
 export const typedSlackText = (held: string): string =>
