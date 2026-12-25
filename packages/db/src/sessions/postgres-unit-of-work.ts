@@ -21,11 +21,9 @@ import {
   readStoredEvent,
   SESSION_STATUS_VALUES,
   type SessionExtension,
-  type SpecSource,
   SSE_SCHEMA_VERSION,
   type SseEvent,
   type SurfaceKind,
-  specSourceSchema,
   sseEventSchema,
   type TurnDetail,
   taskClosingSchema,
@@ -214,7 +212,7 @@ import {
   sharedToDm,
   toldColumns,
 } from "./session-projections.ts";
-import { newSessionPin, pinRefusesLive } from "./session-spec-pin.ts";
+import { newSessionPin, pinRefusesLive, specOf } from "./session-spec-pin.ts";
 import { sessionWakeups } from "./session-wakeups.ts";
 import {
   refuseWithoutSources,
@@ -1142,12 +1140,6 @@ const byteLength = (value: unknown) =>
   Buffer.byteLength(JSON.stringify(value) ?? "");
 
 export { eventPageQuery } from "./event-page.ts";
-
-/** A stored spec source as the read model shows it; null when it does not parse. */
-function specOf(stored: unknown): SpecSource | null {
-  const parsed = specSourceSchema.safeParse(stored);
-  return parsed.success ? parsed.data : null;
-}
 
 /**
  * The session reads. `sources` is the surface's part in what a deleted

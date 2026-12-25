@@ -31,6 +31,9 @@ export type TaskReplyRoute =
   | { edited: string }
   | { stopped: { stopTs: string; heldInputId: ConversationInputId } };
 
+/** The route of a reply a work's turn takes. */
+export type TakenReplyRoute = Exclude<TaskReplyRoute, { stopped: unknown }>;
+
 /** A reply in a thread whose work is going on, as the receive path read it. */
 export type TaskReply = ChannelConversationKey & {
   /** The inbox claim it came by: a claim lost writes nothing. */

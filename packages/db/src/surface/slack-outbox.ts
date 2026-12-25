@@ -110,7 +110,6 @@ import {
   lastTurnSequence,
   nobodyAsked,
   parentConversationOf,
-  parkedGroupWaits,
   pendingRequestsJoined,
   previousAfterTurnResult,
   questionAskedAgain,
@@ -139,6 +138,7 @@ import {
 import { sqlLiterals } from "../sql-literals.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { aiLabelOf } from "./ai-label.ts";
+import { approvalWaits } from "./approval-wait-notices.ts";
 import {
   budgetNoticeHolds,
   budgetTellableInThread,
@@ -389,24 +389,6 @@ const outboxRow = (alias: OutboxAlias) =>
       : alias === "c"
         ? sql.raw("c")
         : sql.raw('"slack_outbox"');
-
-// An approval wait's row (approvalWaitDedupeKey) goes while its group still
-// waits: a parked request of the turn unanswered, and the session paused by
-// the platform on it, not by a person. The expiry's line is written once the
-// group waits no more, so it goes regardless. A direct message also needs its
-// person still the agent's admin (or, told as the requester, still a member)
-// with the Slack account it goes to still linked. Whether they are in a
-// private channel was read when it was written, from the cached list; one
-// that list could not say carries the channels (`member_of`), and the
-// sender asks Slack before it goes.
-const approvalWaits = (db: Database, row: SQL) => sql`(
-  ${row}.dedupe_key ~ '^approval_wait:[0-9]+:[a-z0-9_]+:[0-9a-f-]{36}(:|$)'
-  AND (split_part(${row}.dedupe_key, ':', 3) = 'expired' OR ${parkedGroupWaits(
-    sql`${row}.session_id`,
-    sql`split_part(${row}.dedupe_key, ':', 2)::bigint`,
-  )})
-  AND (${row}.kind <> 'approval_dm' OR ${approvalDmRecipientHolds(db, row)})
-)`;
 
 // An input notice's request still waits on a person: a card's own request,
 // or, for a turn's notice from before the cards, any of its turn's. The
@@ -1389,10 +1371,7 @@ export function createPostgresSlackOutboxStore(
           .map((row) => row.turnRowId),
       );
       const outside = await outsideRoutinesOf(db, rows);
-      const asked = await askedInOrigin(
-        db,
-        rows.map((row) => ({ ...row, linkId: row.sessionLinkId })),
-      );
+      const asked = await askedInOrigin(db, rows);
       return rows.map(
         ({
           turnRowId,
@@ -1524,7 +1503,7 @@ export function createPostgresSlackOutboxStore(
         db,
         found.map((row) => ({
           turnRowId: row.turn_row_id,
-          linkId: row.session_link_id,
+          sessionLinkId: row.session_link_id,
           threadTs: row.thread_ts,
         })),
       );

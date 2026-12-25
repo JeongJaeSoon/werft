@@ -39,7 +39,11 @@ export const underEarlierLink = (link: SQL, at: SQL) => sql<boolean>`EXISTS (
  */
 export async function askedInOrigin(
   db: Database,
-  turns: readonly { turnRowId: number; linkId: string; threadTs: string }[],
+  turns: readonly {
+    turnRowId: number;
+    sessionLinkId: string;
+    threadTs: string;
+  }[],
 ): Promise<Map<number, { channelId: string; threadTs: string }>> {
   const moved = turns.filter((turn) => isChannelThread(turn.threadTs));
   if (moved.length === 0) return new Map();
@@ -55,7 +59,9 @@ export async function askedInOrigin(
       )} AS place
       ${fromTurns("t")} JOIN session_links l ON l.session_id = t.session_id
       WHERE (t.id, l.id) IN (${sql.join(
-        moved.map((turn) => sql`(${turn.turnRowId}, ${turn.linkId}::uuid)`),
+        moved.map(
+          (turn) => sql`(${turn.turnRowId}, ${turn.sessionLinkId}::uuid)`,
+        ),
         sql`, `,
       )})`),
   );
