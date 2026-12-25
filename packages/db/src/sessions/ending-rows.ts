@@ -269,22 +269,38 @@ export async function unconfirmedWorkOf(
   });
 }
 
-/** The surface's part: whether the direct message to the person never went. */
-export type EndingDmFailed = (receiptId: SQL, userId: SQL) => SQL;
+/** One person's notice of one ending, in SQL. */
+export type EndingNoticeOf = Record<
+  "receiptId" | "userId" | "sessionId" | "turnId",
+  SQL
+>;
+
+/** The surface's part, of the message that told them. */
+export type EndingMessages = {
+  /** It was given up, and never read. */
+  messageFailed(of: EndingNoticeOf): SQL;
+  /** An expired request's line, not given up, that only its place shows. */
+  lineInThread(of: EndingNoticeOf): SQL;
+};
 
 /**
  * The endings a person is told of in the console, a turn's cut off by an
  * expired request included: those with no Slack account to take a message,
- * and those whose message Slack did not take. Only while they are still who
- * it was for, as the message is judged when it goes.
+ * those whose message Slack did not take, and those whose line went to a
+ * thread they cannot see. Only while they are still who it was for, as the
+ * message is judged when it goes.
  */
 export function createPostgresEndingNoticeStore(
   db: Database,
-  parts: Pick<SessionSourceParticipation, "servedTitle"> & {
-    endingDmFailed: EndingDmFailed;
-  },
+  parts: Pick<SessionSourceParticipation, "servedTitle"> & EndingMessages,
 ): EndingNoticeStore {
   const { receiptId, userId, seenAt, way, toldAt } = sessionEndingNotices;
+  const notice: EndingNoticeOf = {
+    receiptId: sql`${receiptId}`,
+    userId: sql`${userId}`,
+    sessionId: sql`${sessionEndings.sessionId}`,
+    turnId: sql`${sessionEndings.turnId}`,
+  };
   return {
     async list(input) {
       const visible = sessionVisibleTo(db, input.viewer);
@@ -313,7 +329,8 @@ export function createPostgresEndingNoticeStore(
             eq(userId, input.userId),
             isNull(seenAt),
             eq(sessions.workspaceId, input.workspaceId),
-            sql`(${way} = 'inbox' OR ${parts.endingDmFailed(sql`${receiptId}`, sql`${userId}`)})`,
+            sql`((${way} = 'inbox' AND NOT (${parts.lineInThread(notice)} AND ${visible} IS TRUE))
+              OR ${parts.messageFailed(notice)})`,
             noticeRecipientHolds(db, {
               workspaceId: sql`${sessions.workspaceId}`,
               agentId: sql`${agentId}`,

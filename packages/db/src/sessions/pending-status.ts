@@ -2,6 +2,7 @@ import {
   PAUSE_REASON_VALUES,
   type SessionStatus,
   type SessionSummary,
+  TURN_INPUT_WAIT_EXPIRED_REASON,
 } from "@werft-ai/contracts";
 import {
   AWAITABLE_STATUSES,
@@ -115,31 +116,65 @@ export function ranOutLive(
 }
 
 /**
- * Whether the outer query's request closed within its own time because one
- * beside it ran out of its own. An answer that came first and was dropped
- * unused with the turn (`cancelled`) closed the same way: nothing acted on
- * it. Until the worker says so, one with no answer is judged at its close,
- * or now.
+ * A request beside one of `turnId` asked at `askedAt` that ran out by `at`.
+ * One that had run out before then did not end the turn: a worker that asks
+ * on after an expiry has taken it for a refusal.
+ */
+export function ranOutBeside(
+  db: Database,
+  request: { turnId: SQL | number; askedAt: SQL | Date },
+  at: Date | SQL,
+) {
+  const beside = alias(pendingRequests, "beside");
+  return db
+    .select({ one: sql`1` })
+    .from(beside)
+    .where(
+      and(
+        eq(beside.turnId, request.turnId),
+        gt(beside.expiresAt, request.askedAt),
+        ranOutLive(beside, at),
+      ),
+    );
+}
+
+/**
+ * Whether the outer query's request closed because one beside it ran out of
+ * its time. An answer dropped unused (`cancelled`) did when its turn ended
+ * on that, whatever its own time; the turn's end is written a moment after
+ * the answer's, and until then the requests beside it say so. One with no
+ * answer did when it closed, or is now, within its own time.
  */
 export function closedWithWait(db: Database) {
-  const beside = alias(pendingRequests, "beside");
-  const closedAt = sql`CASE WHEN ${pendingRequests.answeredAt} IS NULL
-    THEN coalesce(${pendingRequests.resolvedAt}, ${STATEMENT_NOW})
-    WHEN ${pendingRequests.settledOutcome} = 'cancelled'
-    THEN ${pendingRequests.settledAt} END`;
+  const asked = {
+    turnId: sql`${pendingRequests.turnId}`,
+    askedAt: sql`${pendingRequests.createdAt}`,
+  };
+  const closedAt = sql`coalesce(${pendingRequests.resolvedAt}, ${STATEMENT_NOW})`;
+  const ofTurn = eq(turns.id, pendingRequests.turnId);
+  const turnIs = (condition: SQL) =>
+    exists(
+      db.select({ one: sql`1` }).from(turns).where(and(ofTurn, condition)),
+    );
   return sql<boolean>`coalesce(${and(
     isNull(pendingRequests.parkedAt),
-    gt(pendingRequests.expiresAt, closedAt),
-    exists(
-      db
-        .select({ one: sql`1` })
-        .from(beside)
-        .where(
+    or(
+      and(
+        isNull(pendingRequests.answeredAt),
+        gt(pendingRequests.expiresAt, closedAt),
+        exists(ranOutBeside(db, asked, closedAt)),
+      ),
+      and(
+        isNotNull(pendingRequests.answeredAt),
+        eq(pendingRequests.settledOutcome, "cancelled"),
+        or(
+          turnIs(eq(turns.terminalReason, TURN_INPUT_WAIT_EXPIRED_REASON)),
           and(
-            eq(beside.turnId, pendingRequests.turnId),
-            ranOutLive(beside, closedAt),
+            turnIs(inArray(turns.status, IN_FLIGHT_STATUSES)),
+            exists(ranOutBeside(db, asked, sql`${pendingRequests.settledAt}`)),
           ),
         ),
+      ),
     ),
   )}, false)`;
 }

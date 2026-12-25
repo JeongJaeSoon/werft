@@ -883,6 +883,17 @@ function finalizeInterrupted(
   });
 }
 
+/** The request ran out a second ago, all there are asked well before then. */
+async function runsOut(requestId: string) {
+  await db.update(pendingRequests).set({
+    createdAt: sql`${pendingRequests.createdAt} - interval '1 minute'`,
+  });
+  await db
+    .update(pendingRequests)
+    .set({ expiresAt: new Date(Date.now() - 1_000) })
+    .where(eq(pendingRequests.requestId, requestId));
+}
+
 test("a turn ended on a request that expired live leaves the session waiting for a person, and tells its requester once", async () => {
   const turn = await askingTurn();
   const { requestId } = await turn.register({ checkpoint: false });
@@ -916,10 +927,7 @@ test("a turn ended on a request that expired live leaves the session waiting for
     redirectUrl: "https://example.invalid/slack/callback",
     eventsState: "verified",
   });
-  await db
-    .update(pendingRequests)
-    .set({ expiresAt: new Date(Date.now() - 1_000) })
-    .where(eq(pendingRequests.requestId, requestId));
+  await runsOut(requestId);
 
   await finalizeInterrupted(turn, "input_wait_expired");
 
@@ -976,11 +984,6 @@ describe("a request beside one that expires while both are held live", () => {
       idempotencyKey: crypto.randomUUID(),
       body: { request_id: requestId, kind: "permission", decision: "allow" },
     });
-  const runsOut = (requestId: string) =>
-    db
-      .update(pendingRequests)
-      .set({ expiresAt: new Date(Date.now() - 1_000) })
-      .where(eq(pendingRequests.requestId, requestId));
   type Settled = NonNullable<
     Parameters<
       Awaited<ReturnType<typeof askingTurn>>["gateway"]["pendingControl"]
@@ -1083,6 +1086,94 @@ describe("a request beside one that expires while both are held live", () => {
       .from(slackOutbox)
       .where(eq(slackOutbox.id, cardId));
     expect(card).toEqual({ state: "due" });
+  });
+
+  test("still takes one when the other had run out before it was asked", async () => {
+    const turn = await askingTurn();
+    const first = await turn.register({ checkpoint: false });
+    await runsOut(first.requestId);
+    const next = await turn.register({ checkpoint: false });
+
+    await allow(turn, next.requestId);
+    expect((await row(next.requestId)).answeredAt).not.toBeNull();
+  });
+
+  const settledAs = async (
+    turn: Awaited<ReturnType<typeof askingTurn>>,
+    first: string,
+    beside: string,
+    outcome: "answered" | "cancelled",
+  ) => {
+    await settle(turn, [
+      { request_id: first, outcome: "expired" },
+      outcome === "answered"
+        ? { request_id: beside, outcome }
+        : { request_id: beside, outcome, reason: "interrupt" },
+    ]);
+  };
+
+  // Its own time against the other's, which ran out a second ago.
+  test.each([
+    ["the same", 0],
+    ["a little earlier", -500],
+    ["a little later", 500],
+    ["much later", 60_000],
+  ])(
+    "with %s time as its own: an answer dropped with the turn reads as closed with it, one acted on as allowed",
+    async (_, apartMs) => {
+      for (const outcome of ["cancelled", "answered"] as const) {
+        const turn = await askingTurn();
+        const first = await turn.register({ checkpoint: false });
+        const beside = await turn.register({ checkpoint: false });
+        await allow(turn, beside.requestId);
+        await runsOut(first.requestId);
+        const { expiresAt } = await row(first.requestId);
+        await db
+          .update(pendingRequests)
+          .set({ expiresAt: new Date(expiresAt.getTime() + apartMs) })
+          .where(eq(pendingRequests.requestId, beside.requestId));
+        const reads =
+          outcome === "cancelled"
+            ? {
+                state: "closed",
+                decision: null,
+                closedReason: "wait_ended",
+                outcome: { state: "closed", kind: "permission" },
+              }
+            : {
+                state: "answered",
+                decision: "allow",
+                outcome: { state: "answered", decision: "allow" },
+              };
+
+        await settledAs(turn, first.requestId, beside.requestId, outcome);
+        expect(await shown(turn, beside.requestId)).toMatchObject(reads);
+        await finalizeInterrupted(turn, "input_wait_expired");
+        expect(await shown(turn, beside.requestId)).toMatchObject(reads);
+      }
+    },
+  );
+
+  test("an answer dropped with a turn a person stopped still reads as given", async () => {
+    const turn = await askingTurn();
+    const first = await turn.register({ checkpoint: false });
+    const beside = await turn.register({ checkpoint: false });
+    await allow(turn, beside.requestId);
+    await settle(turn, [
+      {
+        request_id: beside.requestId,
+        outcome: "cancelled",
+        reason: "interrupt",
+      },
+    ]);
+    await finalizeInterrupted(turn, "user_interrupt");
+    // Its time comes only once the turn is over.
+    await runsOut(first.requestId);
+
+    expect(await shown(turn, beside.requestId)).toMatchObject({
+      state: "answered",
+      decision: "allow",
+    });
   });
 
   test("answered and acted on, still reads as allowed", async () => {

@@ -91,7 +91,7 @@ import {
   askerIsLive,
   closedWithWait,
   heldAfterExpiry,
-  ranOutLive,
+  ranOutBeside,
 } from "./pending-status.ts";
 import {
   insertAcceptance,
@@ -1229,16 +1229,11 @@ export function createPostgresPendingRequests(
         // One beside it ran out first: its turn ends there, and takes no
         // more answers from then on.
         if (pending.parkedAt === null) {
-          const [ranOut] = await tx
-            .select({ id: pendingRequests.requestId })
-            .from(pendingRequests)
-            .where(
-              and(
-                eq(pendingRequests.turnId, pending.turnId),
-                ranOutLive(pendingRequests, at),
-              ),
-            )
-            .limit(1);
+          const [ranOut] = await ranOutBeside(
+            tx,
+            { turnId: pending.turnId, askedAt: pending.createdAt },
+            at,
+          ).limit(1);
           if (ranOut) return { outcome: "expired" };
         }
         // The session row is locked, so nothing can move the epoch, the

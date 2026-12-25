@@ -41,6 +41,7 @@ import { usageOf } from "../usage/index.ts";
 import {
   type ApprovalWaitSubjects,
   tellParkExpired,
+  type WaitLineReach,
 } from "./approval-reminders.ts";
 import {
   finishClose,
@@ -548,8 +549,9 @@ async function unfinishedCalls(
  * A turn that ended on a request that expired is told of in one line to
  * whoever its park's line goes to (tellParkExpired). When that cut off work
  * outside whose end nobody can confirm the line says so, and whoever the work
- * was for whom no line reached is told as of a closed session's. In the
- * transaction that ends the turn, which holds the session row.
+ * was for is noted as told: by that line, which their inbox stands in for if
+ * it does not reach them, or as of a closed session's. In the transaction
+ * that ends the turn, which holds the session row.
  */
 export async function tellWaitEnded(
   tx: Database,
@@ -574,10 +576,6 @@ export async function tellWaitEnded(
     cut,
   });
   if (!cut || (await hidden(tx, session.id))) return;
-  const missed = (await askersOf(tx, turn.id)).filter(
-    ({ userId }) => !reached.has(userId),
-  );
-  if (missed.length === 0) return;
   const now = await dbNow(tx);
   const [ending] = await tx
     .insert(sessionEndings)
@@ -596,8 +594,9 @@ export async function tellWaitEnded(
 }
 
 /**
- * Tells whoever the work that is left was for (`askersOf`), save those
- * `reached` otherwise: one notice each, however much of it was theirs.
+ * Tells whoever the work that is left was for (`askersOf`): one notice each,
+ * however much of it was theirs. Those `reached` by an expired request's line
+ * have it for their message.
  */
 async function tell(
   tx: Database,
@@ -606,7 +605,7 @@ async function tell(
   ending: EndingRow,
   left: readonly EndingWork[],
   pushes: readonly EndedPush[],
-  reached: ReadonlySet<string> = new Set(),
+  reached: WaitLineReach = new Map(),
 ): Promise<boolean> {
   const turnOfPush = new Map(pushes.map((push) => [push.id, push.turnId]));
   const turnIds = new Set(
@@ -621,7 +620,6 @@ async function tell(
   const people = new Map<UserId, EndingAskedAs>();
   for (const turnId of turnIds) {
     for (const { as, userId } of await askersOf(tx, turnId)) {
-      if (reached.has(userId)) continue;
       if (people.get(userId) !== "requester") people.set(userId, as);
     }
   }
@@ -642,7 +640,22 @@ async function tell(
     "url" in item && item.url !== null ? [item.url] : [],
   );
   const { subjects, members } = parts.people(tx);
+  const note = async (
+    userId: UserId,
+    askedAs: EndingAskedAs,
+    way: "slack" | "inbox",
+  ) => {
+    await tx
+      .insert(sessionEndingNotices)
+      .values({ receiptId: ending.receiptId, userId, askedAs, way })
+      .onConflictDoNothing();
+  };
   for (const [userId, as] of people) {
+    const readable = reached.get(userId);
+    if (readable !== undefined) {
+      await note(userId, as, readable ? "slack" : "inbox");
+      continue;
+    }
     const { sees, memberOf } = await seesSession(tx, members, {
       session,
       workspaceId,
@@ -677,15 +690,7 @@ async function tell(
               }),
             urls: sees ? urls : [],
           });
-    await tx
-      .insert(sessionEndingNotices)
-      .values({
-        receiptId: ending.receiptId,
-        userId,
-        askedAs: as,
-        way: sent === "no_app" ? "inbox" : "slack",
-      })
-      .onConflictDoNothing();
+    await note(userId, as, sent === "no_app" ? "inbox" : "slack");
   }
   return true;
 }

@@ -57,12 +57,14 @@ import {
   receipts,
   sessionEndingNotices,
   sessionEndings,
+  sessionLinks,
   sessionShares,
   sessions,
   slackApps,
   slackChannelMemberCache,
   slackInstallations,
   slackOutbox,
+  surfaceBindings,
   toolCallProgress,
   toolCalls,
   turns,
@@ -282,6 +284,70 @@ async function working(w: World): Promise<Working> {
       });
     },
   };
+}
+
+/**
+ * The session is of a private channel with those in it, or null for a list
+ * nobody has read yet. Returns its conversation.
+ */
+async function inPrivateChannel(s: Working, members: string[] | null) {
+  const id = randomUUID();
+  const channel = {
+    workspaceId: s.workspaceId,
+    teamId: s.team,
+    channelId: "C0PRIVATE",
+  };
+  await db.insert(channelContexts).values({ id: randomUUID(), ...channel });
+  await db
+    .insert(conversations)
+    .values({ id, agentId: s.agentId, kind: "channel", ...channel });
+  await db
+    .update(sessions)
+    .set({ parentConversationId: id })
+    .where(eq(sessions.id, s.sessionId));
+  if (members !== null) {
+    await db.insert(slackChannelMemberCache).values({
+      installationId: s.installationId,
+      channelId: "C0PRIVATE",
+      memberIds: members,
+      fetchedAt: new Date(),
+    });
+  }
+  return id;
+}
+
+/** The session has a thread in that channel, which its notices go to. */
+async function inThread(s: Working) {
+  const bindingId = randomUUID();
+  await db.insert(surfaceBindings).values({
+    id: bindingId,
+    workspaceId: s.workspaceId,
+    agentId: s.agentId,
+    surface: "slack",
+    installationId: s.installationId,
+    externalSurfaceId: "C0PRIVATE",
+    surfaceKind: "private_channel",
+    mode: "on",
+    ceilingActions: [],
+    ceilingDisclosure: "summary",
+  });
+  await db.insert(sessionLinks).values({
+    id: randomUUID(),
+    workspaceId: s.workspaceId,
+    ownerId: s.workspaceId,
+    sessionId: s.sessionId,
+    installationId: s.installationId,
+    surfaceBindingId: bindingId,
+    surfaceRef: `slack:${s.team}:C0PRIVATE:100.1`,
+    channelId: "C0PRIVATE",
+    threadId: "100.1",
+    openedByTs: "100.1",
+    agentId: s.agentId,
+    releaseId: s.releaseId,
+    role: "primary",
+    muted: false,
+    createdBy: null,
+  });
 }
 
 type Way = "terminate" | "close";
@@ -1202,32 +1268,6 @@ describe("who is told", () => {
     expect(await inbox(w, w.requester)).toHaveLength(1);
   });
 
-  /** Puts the session behind a private channel's door. */
-  async function inPrivateChannel(s: Working, members: string[] | null) {
-    const id = randomUUID();
-    const channel = {
-      workspaceId: s.workspaceId,
-      teamId: s.team,
-      channelId: "C0PRIVATE",
-    };
-    await db.insert(channelContexts).values({ id: randomUUID(), ...channel });
-    await db
-      .insert(conversations)
-      .values({ id, agentId: s.agentId, kind: "channel", ...channel });
-    await db
-      .update(sessions)
-      .set({ parentConversationId: id })
-      .where(eq(sessions.id, s.sessionId));
-    if (members !== null) {
-      await db.insert(slackChannelMemberCache).values({
-        installationId: s.installationId,
-        channelId: "C0PRIVATE",
-        memberIds: members,
-        fetchedAt: new Date(),
-      });
-    }
-  }
-
   test("a person who left the private channel gets neither its title nor its link, in Slack or the inbox", async () => {
     const w = await world();
     await linkSlack(w, w.requester);
@@ -1410,7 +1450,7 @@ describe("a turn its worker ended on a request that expired", () => {
           text: cut ? SAID.approvalWaitCut : SAID.approvalWaitEnded,
         },
       ]);
-      expect(await db.select().from(sessionEndings)).toEqual([]);
+      expect(await inbox(w, w.requester)).toEqual([]);
     },
   );
 
@@ -1427,13 +1467,132 @@ describe("a turn its worker ended on a request that expired", () => {
     ]);
   });
 
-  const inbox = (w: World, caller: Caller) =>
+  /** `channels` are the private ones they are in as they open it. */
+  const inbox = (w: World, caller: Caller, channels: string[] = []) =>
     createPostgresEndingNoticeStore(db).list({
       workspaceId: w.workspaceId,
       userId: idOf(caller),
-      viewer: { userId: idOf(caller), apiKeyId: null, agentIds: [w.agentId] },
+      viewer: {
+        userId: idOf(caller),
+        apiKeyId: null,
+        agentIds: [w.agentId],
+        privateChannels: channels,
+      },
       limit: 100,
     });
+
+  /** Slack takes none of the agent's messages of that kind. */
+  const slackRefuses = (w: World, kind: "approval_dm" | "failure_notice") =>
+    db
+      .update(slackOutbox)
+      .set({ status: "failed" })
+      .where(
+        and(eq(slackOutbox.agentId, w.agentId), eq(slackOutbox.kind, kind)),
+      );
+  const inTheThread = async (w: World) =>
+    (
+      await db
+        .select({ body: slackOutbox.body })
+        .from(slackOutbox)
+        .where(
+          and(
+            eq(slackOutbox.agentId, w.agentId),
+            eq(slackOutbox.kind, "failure_notice"),
+          ),
+        )
+    ).map(({ body }) => (body as { text: string }).text);
+
+  test("a direct message Slack did not take is in the inbox instead, when work was cut off", async () => {
+    const w = await world();
+    await linkSlack(w, w.requester);
+    const s = await working(w);
+    await calling(s);
+    await expire(s);
+    expect(await inbox(w, w.requester)).toEqual([]);
+    await slackRefuses(w, "approval_dm");
+    expect(await inbox(w, w.requester)).toMatchObject([
+      { cause: "wait_expired", session: { title: "Fix the build" } },
+    ]);
+  });
+
+  test("a line in the thread its person is in tells them, and is in the inbox instead when Slack did not take it", async () => {
+    const w = await world();
+    await linkSlack(w, w.requester);
+    const s = await working(w);
+    const channel = await inPrivateChannel(s, [slackIdOf(w.requester)]);
+    await inThread(s);
+    await calling(s);
+    await expire(s);
+    expect(await inTheThread(w)).toEqual([SAID.approvalWaitCut]);
+    expect(await lines(w)).toEqual([]);
+    expect(await inbox(w, w.requester, [channel])).toEqual([]);
+    await slackRefuses(w, "failure_notice");
+    expect(await inbox(w, w.requester, [channel])).toMatchObject([
+      { cause: "wait_expired", session: { title: "Fix the build" } },
+    ]);
+  });
+
+  test("a person who left the thread's private channel is told by a direct message, else in the inbox, with neither the title nor the work", async () => {
+    const w = await world();
+    await linkSlack(w, w.requester);
+    const s = await working(w);
+    await inPrivateChannel(s, []);
+    await inThread(s);
+    await calling(s);
+    await expire(s);
+    expect(await lines(w)).toEqual([
+      {
+        to: slackIdOf(w.requester),
+        text: endingNoticeText(DEFAULT_USER_LOCALE, {
+          cause: "wait_expired",
+          as: "requester",
+          agentName: "builder",
+          session: null,
+          sessionId: s.sessionId,
+          endedAt: "",
+          kinds: [],
+        }),
+      },
+    ]);
+    // The others' line in the thread is not theirs to miss.
+    await slackRefuses(w, "failure_notice");
+    expect(await inbox(w, w.requester)).toEqual([]);
+    await slackRefuses(w, "approval_dm");
+    expect(await inbox(w, w.requester)).toMatchObject([
+      { cause: "wait_expired", session: null, workKinds: [] },
+    ]);
+  });
+
+  test("a person who left it and has no Slack account is told in the inbox", async () => {
+    const w = await world();
+    const s = await working(w);
+    await inPrivateChannel(s, []);
+    await inThread(s);
+    await calling(s);
+    await expire(s);
+    expect(await lines(w)).toEqual([]);
+    expect(await inbox(w, w.requester)).toMatchObject([
+      { cause: "wait_expired", session: null, workKinds: [] },
+    ]);
+  });
+
+  test("while nobody can say they are still in the channel, the inbox tells only one who is not", async () => {
+    const w = await world();
+    await linkSlack(w, w.requester);
+    const s = await working(w);
+    const channel = await inPrivateChannel(s, null);
+    await inThread(s);
+    await calling(s);
+    await expire(s);
+    expect(await inTheThread(w)).toEqual([SAID.approvalWaitCut]);
+    expect(await lines(w)).toEqual([]);
+    expect(await inbox(w, w.requester, [channel])).toEqual([]);
+    expect(await inbox(w, w.requester)).toMatchObject([
+      { cause: "wait_expired", session: null, workKinds: [] },
+    ]);
+    await slackRefuses(w, "failure_notice");
+    expect(await inbox(w, w.requester, [channel])).toHaveLength(1);
+  });
 
   test("a person no line reaches is told of work cut off in the console's inbox, and the session has no closed work", async () => {
     const w = await world();

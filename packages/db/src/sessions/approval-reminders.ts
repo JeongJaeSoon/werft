@@ -168,10 +168,18 @@ async function recipientsOf(
 }
 
 /**
+ * Whom a line is written for, by their id: true when they can read it where
+ * it goes, or its sender asks Slack so first; false for a line in the thread
+ * of a private channel nobody could say they are in. One known to have left
+ * the channel is not here.
+ */
+export type WaitLineReach = ReadonlyMap<string, boolean>;
+
+/**
  * Writes each line: the requester's in the session's thread, or else, as
  * everyone else's, a direct message to a person with a linked Slack
  * account. `wrote` when a row went in; `reached` is who has one, now or
- * from before.
+ * from before, whether or not Slack takes it.
  */
 async function tell(
   tx: Database,
@@ -186,9 +194,9 @@ async function tell(
       inThread: boolean,
     ) => string;
   },
-): Promise<{ wrote: boolean; reached: ReadonlySet<string> }> {
+): Promise<{ wrote: boolean; reached: WaitLineReach }> {
   let wrote = false;
-  const reached = new Set<string>();
+  const reached = new Map<string, boolean>();
   for (const { stage, recipient, direct, memberOf, subject } of input.to
     .sends) {
     const row = {
@@ -205,7 +213,7 @@ async function tell(
       });
       if (line === "enqueued") wrote = true;
       if (line !== "no_thread") {
-        reached.add(recipient.userId);
+        if (direct) reached.set(recipient.userId, memberOf === undefined);
         continue;
       }
     }
@@ -218,7 +226,7 @@ async function tell(
       ...(memberOf === undefined ? {} : { memberOf }),
     });
     if (dm === "enqueued") wrote = true;
-    if (dm !== "no_app") reached.add(recipient.userId);
+    if (dm !== "no_app") reached.set(recipient.userId, true);
   }
   return { wrote, reached };
 }
@@ -319,16 +327,16 @@ export async function remindParkedGroups(
  * the session stays paused on it, still answerable; `ended` when it could
  * not park and its turn ended there, `cut` when that cut off work outside
  * nobody could confirm. In the expiry's or the turn's end's transaction,
- * which holds the session row. Returns whom the line reaches.
+ * which holds the session row. Returns whom a line is for.
  */
 export async function tellParkExpired(
   tx: Database,
   deps: WaitDeps,
   input: { sessionId: string; turnRowId: number },
   how: { stage: "expired" } | { stage: "ended"; cut: boolean },
-): Promise<{ reached: ReadonlySet<string> }> {
+): Promise<{ reached: WaitLineReach }> {
   const to = await recipientsOf(tx, deps, input.turnRowId, ["expired"]);
-  if (to === null) return { reached: new Set() };
+  if (to === null) return { reached: new Map() };
   return tell(tx, deps.notices, {
     ...input,
     to,
