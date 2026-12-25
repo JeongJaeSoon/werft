@@ -90,11 +90,11 @@ export async function hastenLinesOfSession(
   );
 }
 
-/** Who reads the channel may have changed. */
+/** Who reads the channel, or with none each of them, may have changed. */
 export async function hastenLinesIn(
   db: Database,
   installationId: string,
-  channelId: string,
+  channelId?: string,
 ): Promise<void> {
   await db
     .update(handoffLines)
@@ -102,7 +102,9 @@ export async function hastenLinesIn(
     .where(
       and(
         eq(handoffLines.installationId, installationId),
-        eq(handoffLines.channelId, channelId),
+        channelId === undefined
+          ? undefined
+          : eq(handoffLines.channelId, channelId),
         sql`cardinality(${handoffLines.shown}) > 0`,
       ),
     );

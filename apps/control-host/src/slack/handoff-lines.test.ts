@@ -573,6 +573,24 @@ describe("[보안] what the line shows of the work", () => {
     tellsNothing(only(await after(SECOND)));
   });
 
+  test("goes from a line of long ago as soon as one who reads it becomes a guest", async () => {
+    await over();
+    expect(await after(2 * HOUR)).toEqual([]);
+    const become = (kind: "member" | "guest") =>
+      schema.createPostgresSlackPeopleKindStore(w.db).applyChange({
+        installationId: w.place.installationId,
+        slackUserId: "U0MATE",
+        kind,
+        seenAt: new Date(Date.now() + MINUTE),
+      });
+    // Word that they are what they were asks nothing again.
+    await become("member");
+    expect(await judged()).toBe(true);
+    await become("guest");
+    expect(await judged()).toBe(false);
+    tellsNothing(only(await after(SECOND)));
+  });
+
   test("goes from Slack when its session is deleted", async () => {
     const { id } = await over();
     const sessionId = await receiverSessionOf(w.db, id);
