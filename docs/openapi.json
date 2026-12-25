@@ -12957,8 +12957,19 @@
             ]
           },
           "docker": {
-            "description": "Whether the worker running the session now was started with Docker. Tools in such a session can read its session credentials. False while no worker runs it. Absent from a server older than the field.",
-            "type": "boolean"
+            "description": "How the worker running the session now was started, of Docker. `on`: with it, so the session's tools can read its session credentials. `unavailable`: without it, though a repository asked for it, because the installation does not provide it. Null when no repository asked, when the agent blocks Docker, and while no worker runs the session. Absent from a server older than the field.",
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "on",
+                  "unavailable"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "launch_records_readable": {
             "description": "Whether the caller may read `GET /v1/sessions/{id}/launch-records`: an admin of the workspace or of the session's agent. Absent from a server older than the field.",

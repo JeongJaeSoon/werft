@@ -1700,7 +1700,7 @@ export function createPostgresSessionReader(
           return {
             ...summary,
             running_runtime: running?.runtime ?? null,
-            docker: running?.docker ?? false,
+            docker: running?.docker ?? null,
             holds_execution: row.executionId !== null,
             ...(await sessionDetailFlags(tx, row)),
             ...(workspaceLimitMode === undefined

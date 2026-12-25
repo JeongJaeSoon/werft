@@ -498,7 +498,7 @@ kubectl -n werft-workers logs job/werft-isolation-check
 kubectl -n werft logs job/werft-isolation-check
 ```
 
-scheduler は終わった Job の結果を読み、データベースに残します。最後の結果と時刻、ノードのポートの警告は、コンソールの**設定 > システム設定 > セッションルール**の「分離の確認」と、`GET /v1/installation-config` の `worker_isolation_check` で見られます。二つの Job の結果は一つにまとめて悪いほうを示し、別のバージョンで得た結果は「未確認」と示します。届いた場所は名前だけを書き、クラスターのアドレスは書きません。
+scheduler は終わった Job の結果を読み、データベースに残します。最後の結果と時刻、ノードのポートの警告は、コンソールの**設定 > システム設定 > セッションルール**の「分離の確認」と、`GET /v1/installation-config` の `worker_isolation_check` で見られます。二つの Job の結果は一つにまとめて悪いほうを示し、別のバージョンで得た結果は「再確認が必要」と示します。一度も確認していなければ「未確認」です。届いた場所は名前だけを書き、クラスターのアドレスは書きません。
 
 <a id="isolation-verdict" />
 

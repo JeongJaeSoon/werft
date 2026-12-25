@@ -364,8 +364,14 @@ export function SessionInfo({
             label: t("session.docker.title"),
             value: (
               <span className="min-w-0 [overflow-wrap:anywhere]">
-                {t("session.docker.note")}
-                {dockerGuide ? <> {dockerGuide}</> : null}
+                {session.docker === "on" ? (
+                  <>
+                    {t("session.docker.note")}
+                    {dockerGuide ? <> {dockerGuide}</> : null}
+                  </>
+                ) : (
+                  t("session.docker.unavailable")
+                )}
               </span>
             ),
           },

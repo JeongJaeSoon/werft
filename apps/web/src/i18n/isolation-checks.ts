@@ -1,3 +1,5 @@
+import { DOCKER_NOT_YET } from "@werft-ai/contracts";
+
 /**
  * Settings > System > Session rules, the isolation checks: `state` names a
  * result, `gate` says why the Docker check did not pass, by its reason code,
@@ -11,6 +13,7 @@ export const ko = {
   "isolationChecks.state.failed": "통과하지 못함",
   "isolationChecks.state.unproven": "확인하지 못함",
   "isolationChecks.state.not_checked": "확인하지 않음",
+  "isolationChecks.state.recheck": "다시 확인 필요",
   "isolationChecks.checkedAt": "마지막 확인: {time}",
   "isolationChecks.warning": "경고",
   "isolationChecks.guide": "자세히",
@@ -23,13 +26,12 @@ export const ko = {
   "isolationChecks.worker.not_checked":
     "지금 버전에서 확인한 결과가 없습니다. helm upgrade를 다시 실행하면 확인합니다.",
   "isolationChecks.worker.nodePorts":
-    "세션이 자기가 도는 노드의 포트 {ports}에 닿습니다. 네트워크 플러그인의 호스트 정책이나 노드의 방화벽으로 막으세요. 이 경고는 설치나 세션을 멈추지 않습니다.",
+    "다만 세션이 도는 노드의 포트 {ports}에는 닿습니다. 네트워크 플러그인의 호스트 정책이나 노드의 방화벽으로 막으세요. 이 경고는 설치나 세션을 멈추지 않습니다.",
   "isolationChecks.docker.title": "Docker 세션의 격리",
   "isolationChecks.docker.passed": "지금 Docker 설정이 확인을 통과했습니다.",
-  "isolationChecks.docker.notYet":
-    "이 버전은 Docker를 쓰는 세션을 아직 시작하지 않습니다. 확인도 아직 모든 항목을 재지 않습니다.",
+  "isolationChecks.docker.notYet": `${DOCKER_NOT_YET.ko} 확인도 아직 모든 항목을 재지 않습니다.`,
   "isolationChecks.docker.credentials":
-    "docker 세션의 도구는 세션 자격(그 세션에서만 통하는 토큰)을 읽을 수 있습니다. 진짜 키와 비밀의 진짜 값은 세션 밖에 있습니다.",
+    "Docker 세션의 도구는 세션 자격(그 세션에서만 통하는 토큰)을 읽을 수 있습니다. 진짜 키와 비밀의 진짜 값은 세션 밖에 있습니다.",
   "isolationChecks.gate.host_devices_visible":
     "세션의 VM에서 노드의 장치가 보입니다. Kata의 privileged_without_host_devices 설정을 켜세요.",
   "isolationChecks.gate.no_virtio_devices":
@@ -74,6 +76,7 @@ export const en: Record<keyof typeof ko, string> = {
   "isolationChecks.state.failed": "Did not pass",
   "isolationChecks.state.unproven": "Could not tell",
   "isolationChecks.state.not_checked": "Not checked",
+  "isolationChecks.state.recheck": "Needs a new check",
   "isolationChecks.checkedAt": "Last checked: {time}",
   "isolationChecks.warning": "Warning",
   "isolationChecks.guide": "Learn more",
@@ -86,12 +89,11 @@ export const en: Record<keyof typeof ko, string> = {
   "isolationChecks.worker.not_checked":
     "There is no result for the version running now. Running helm upgrade again checks it.",
   "isolationChecks.worker.nodePorts":
-    "Sessions reach port {ports} of the node they run on. Close it with the network plugin's host policy or the node's firewall. This warning does not stop the installation or any session.",
+    "However, sessions do reach port {ports} of the node they run on. Close it with the network plugin's host policy or the node's firewall. This warning does not stop the installation or any session.",
   "isolationChecks.docker.title": "Docker session isolation",
   "isolationChecks.docker.passed":
     "The Docker settings in use passed the check.",
-  "isolationChecks.docker.notYet":
-    "This version does not start sessions with Docker yet, and the check does not cover everything yet.",
+  "isolationChecks.docker.notYet": `${DOCKER_NOT_YET.en} The check does not cover everything yet either.`,
   "isolationChecks.docker.credentials":
     "Tools in a Docker session can read its session credentials (tokens that work only for that session). Real keys and the real values of secrets stay outside the session.",
   "isolationChecks.gate.host_devices_visible":
@@ -138,6 +140,7 @@ export const ja: Record<keyof typeof ko, string> = {
   "isolationChecks.state.failed": "不合格",
   "isolationChecks.state.unproven": "確認できず",
   "isolationChecks.state.not_checked": "未確認",
+  "isolationChecks.state.recheck": "再確認が必要",
   "isolationChecks.checkedAt": "最後の確認: {time}",
   "isolationChecks.warning": "警告",
   "isolationChecks.guide": "詳しく",
@@ -150,11 +153,10 @@ export const ja: Record<keyof typeof ko, string> = {
   "isolationChecks.worker.not_checked":
     "今のバージョンで確認した結果がありません。helm upgrade をもう一度実行すると確認します。",
   "isolationChecks.worker.nodePorts":
-    "セッションが、動いているノードのポート {ports} に届きます。ネットワークプラグインのホストポリシーか、ノードのファイアウォールで閉じてください。この警告でインストールやセッションは止まりません。",
+    "ただし、セッションが動いているノードのポート {ports} には届きます。ネットワークプラグインのホストポリシーか、ノードのファイアウォールで閉じてください。この警告でインストールやセッションは止まりません。",
   "isolationChecks.docker.title": "Docker セッションの分離",
   "isolationChecks.docker.passed": "今の Docker の設定は確認に合格しました。",
-  "isolationChecks.docker.notYet":
-    "このバージョンは Docker を使うセッションをまだ開始しません。確認もまだすべての項目を調べていません。",
+  "isolationChecks.docker.notYet": `${DOCKER_NOT_YET.ja}確認もまだすべての項目を調べていません。`,
   "isolationChecks.docker.credentials":
     "Docker セッションのツールは、セッションの認証情報(そのセッションでだけ使えるトークン)を読めます。本物のキーと秘密の本当の値はセッションの外にあります。",
   "isolationChecks.gate.host_devices_visible":

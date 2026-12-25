@@ -114,7 +114,7 @@ describe("the session's isolation level and launch records", () => {
     test(`under the level, a session with Docker says what its tools can read in ${locale}`, async () => {
       renderAt(
         `/sessions/${SESSION_ID}?tab=info`,
-        routes(detail({ isolation_level: "highest", docker: true })),
+        routes(detail({ isolation_level: "highest", docker: "on" })),
         locale,
       );
       const link = await screen.findByRole("link", {
@@ -137,8 +137,29 @@ describe("the session's isolation level and launch records", () => {
     });
   }
 
+  for (const [locale, words, notDocker] of [
+    ["ko", sessionsKo, "Docker 세션입니다"],
+    ["en", sessionsEn, "This is a Docker session"],
+    ["ja", sessionsJa, "Docker セッションです"],
+  ] as const) {
+    test(`a session that asked for Docker and started without it never reads as one with it in ${locale}`, async () => {
+      renderAt(
+        `/sessions/${SESSION_ID}?tab=info`,
+        routes(detail({ isolation_level: "standard", docker: "unavailable" })),
+        locale,
+      );
+      await waitFor(() =>
+        expect(
+          document.querySelector("[data-slot=session-info]")?.textContent,
+        ).toContain(words["session.docker.unavailable"]),
+      );
+      expect(words["session.docker.note"]).toContain(notDocker);
+      expect(document.body.textContent).not.toContain(notDocker);
+    });
+  }
+
   for (const [name, over] of [
-    ["without Docker", { docker: false }],
+    ["that asked for no Docker", { docker: null }],
     ["from an older API", {}],
   ] as const) {
     test(`a session ${name} says nothing of it`, async () => {

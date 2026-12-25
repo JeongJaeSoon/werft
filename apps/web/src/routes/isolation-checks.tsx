@@ -206,11 +206,24 @@ function CheckRow({
   const { t, locale } = useI18n();
   return (
     <SettingRow
+      className="gap-x-0"
       title={title}
+      // The state ends the title's own line, so the text below has the card's
+      // whole width.
       badge={
-        warns ? (
-          <Badge variant="amber">{t("isolationChecks.warning")}</Badge>
-        ) : null
+        <>
+          {warns ? (
+            <Badge variant="amber">{t("isolationChecks.warning")}</Badge>
+          ) : null}
+          <StatusText status={DOT[state]} className="ml-auto">
+            {t(
+              // One that no longer counts says when it ran; no check says none.
+              state === "not_checked" && checkedAt !== null
+                ? "isolationChecks.state.recheck"
+                : STATE_WORDS[state],
+            )}
+          </StatusText>
+        </>
       }
       meta={
         <>
@@ -223,9 +236,6 @@ function CheckRow({
             </Line>
           )}
         </>
-      }
-      actions={
-        <StatusText status={DOT[state]}>{t(STATE_WORDS[state])}</StatusText>
       }
     />
   );

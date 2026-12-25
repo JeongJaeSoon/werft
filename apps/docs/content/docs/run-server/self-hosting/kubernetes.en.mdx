@@ -498,7 +498,7 @@ kubectl -n werft-workers logs job/werft-isolation-check
 kubectl -n werft logs job/werft-isolation-check
 ```
 
-The scheduler reads the result of the finished Jobs and keeps it in the database. The last result, its time and the node port warning are in the console under Isolation checks in **Settings > System settings > Session rules**, and in `worker_isolation_check` of `GET /v1/installation-config`. The two Jobs count as one result, the worse of the two, and a result from another version shows as "Not checked". What was reached is told by name, never by its address in the cluster.
+The scheduler reads the result of the finished Jobs and keeps it in the database. The last result, its time and the node port warning are in the console under Isolation checks in **Settings > System settings > Session rules**, and in `worker_isolation_check` of `GET /v1/installation-config`. The two Jobs count as one result, the worse of the two, and a result from another version shows as "Needs a new check". "Not checked" means no check has run. What was reached is told by name, never by its address in the cluster.
 
 <a id="isolation-verdict" />
 

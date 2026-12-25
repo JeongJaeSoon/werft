@@ -146,7 +146,7 @@ describe("the isolation checks", () => {
     });
     const [first, second] = await rows();
     expect([first, second].map(stateOf)).toEqual([
-      "확인하지 않음",
+      "다시 확인 필요",
       "확인하지 않음",
     ]);
     // The other version's check still says when it ran.
@@ -155,8 +155,8 @@ describe("the isolation checks", () => {
   });
 
   for (const [reason_codes, state] of [
-    [["check_expired"], "확인하지 않음"],
-    [["settings_changed"], "확인하지 않음"],
+    [["check_expired"], "다시 확인 필요"],
+    [["settings_changed"], "다시 확인 필요"],
     [["probe_unreadable", "ipv6_unproven"], "확인하지 못함"],
     [["network_reached", "probe_unreadable"], "통과하지 못함"],
   ] as const) {

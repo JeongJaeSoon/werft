@@ -2,6 +2,7 @@ import {
   isolationDecidedBySchema,
   isolationDeviationSchema,
   launchDiskSchema,
+  type SessionDocker,
   workerRuntimeSchema,
 } from "@werft-ai/contracts";
 import {
@@ -18,6 +19,16 @@ import {
 } from "../schema.ts";
 import { sessionAgentOf } from "./egress-denials.ts";
 
+const dockerOf = (plan: {
+  readonly docker: boolean;
+  readonly dockerDeviation: string | null;
+}): SessionDocker | null =>
+  plan.docker
+    ? "on"
+    : plan.dockerDeviation === "docker_unavailable"
+      ? "unavailable"
+      : null;
+
 /** How the worker that took up the session and still holds its slot was launched. */
 export async function runningLaunchOf(
   db: Database,
@@ -25,7 +36,11 @@ export async function runningLaunchOf(
 ) {
   if (executionId === null) return null;
   const [running] = await db
-    .select({ runtime: launchPlans.runtime, docker: launchPlans.docker })
+    .select({
+      runtime: launchPlans.runtime,
+      docker: launchPlans.docker,
+      dockerDeviation: launchPlans.dockerDeviation,
+    })
     .from(workerLaunches)
     .innerJoin(launchPlans, eq(launchPlans.id, workerLaunches.planId))
     .where(
@@ -38,7 +53,7 @@ export async function runningLaunchOf(
   return running
     ? {
         runtime: workerRuntimeSchema.parse(running.runtime),
-        docker: running.docker,
+        docker: dockerOf(running),
       }
     : null;
 }
