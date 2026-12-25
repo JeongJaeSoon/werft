@@ -206,6 +206,7 @@ async function reply(text: string, scene: Scene = {}) {
       repliedQuestion: () => Promise.resolve(null),
       stoppedWork: async () => null,
       hiddenWork: async () => null,
+      hiddenByAdmin: async () => null,
       heldSince: async () => null,
       holdFrom: async () => undefined,
       deletedPosts: async () => [],
