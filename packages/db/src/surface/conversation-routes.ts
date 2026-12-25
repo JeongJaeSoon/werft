@@ -50,7 +50,7 @@ import {
 import { rowsOf } from "../statement-rows.ts";
 import { TxSignal } from "../tx-abort.ts";
 import { conversationReplyDedupeKey } from "./conversation-replies.ts";
-import { stoppedTaskLine } from "./emergency-stop-hold.ts";
+import { stoppedTaskLine, threadOwedStopLine } from "./emergency-stop-hold.ts";
 import { conversationTurnLocale } from "./notice-locale.ts";
 import { sessionLinkReservationKey } from "./session-links.ts";
 import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
@@ -489,6 +489,15 @@ export function createPostgresConversationRoutes(
         const told = stopped ?? line;
         const { thread } = route;
         if (thread.appId === null) return true;
+        if (
+          stopped !== null &&
+          !(await threadOwedStopLine(tx, route.turnId, {
+            ...thread,
+            agentId: route.agentId,
+          }))
+        ) {
+          return true;
+        }
         let post: {
           text: SlackNoticeMessage;
           dedupeKey: string;

@@ -252,6 +252,9 @@ const SLACK_NOTICE_MESSAGES_KO = {
   taskAgentStopped: "에이전트가 긴급 정지되어 취소됨",
   taskWorkspaceStopped: "워크스페이스가 긴급 정지되어 취소됨",
   taskChannelStopped: "이 채널에서 에이전트가 긴급 정지되어 취소됨",
+  // The same line sent once every one of those stops has ended.
+  taskStopOver:
+    "에이전트가 잠시 멈춰 있어서 이 부탁을 끝내지 못했어요. 지금은 다시 쓸 수 있으니, 필요하면 다시 말해 주세요.",
   routeMirror: "원래 스레드에서 이어서 할게요 ↗",
   // A DM's message handed to its person's standalone session.
   routeStandalone: "작업으로 시작했어요",
@@ -685,6 +688,8 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     taskWorkspaceStopped: "ワークスペースが緊急停止されたため取り消し",
     taskChannelStopped:
       "このチャンネルでエージェントが緊急停止されたため取り消し",
+    taskStopOver:
+      "エージェントが一時停止していたため、このご依頼を完了できませんでした。現在は再び利用できます。必要であれば、もう一度お声がけください。",
     routeMirror: "元のスレッドで続けます ↗",
     routeStandalone: "作業として始めました",
     mentionRetrying: "今はお答えできませんでした。もう一度やってみます",
@@ -1043,6 +1048,8 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     taskWorkspaceStopped: "Cancelled: the workspace was emergency-stopped",
     taskChannelStopped:
       "Cancelled: the agent was emergency-stopped in this channel",
+    taskStopOver:
+      "The agent was stopped for a while, so it didn't finish this request. It's available again now. If you still need this, just ask again.",
     routeMirror: "Continuing in the original thread ↗",
     routeStandalone: "Started this as a task",
     mentionRetrying: "I couldn't answer just now. I'll try again.",

@@ -34,7 +34,7 @@ import {
 } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { conversationReplyDedupeKey } from "./conversation-replies.ts";
-import { stoppedTaskLine } from "./emergency-stop-hold.ts";
+import { stoppedTaskLine, threadOwedStopLine } from "./emergency-stop-hold.ts";
 import { conversationTurnLocale } from "./notice-locale.ts";
 import { releaseReservation } from "./session-link-openers.ts";
 import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
@@ -257,6 +257,15 @@ async function settleIn(
   const stopped = stoppedTaskLine(settled.effect, written.stopped_by);
   const told = stopped === null ? line : { message: stopped };
   if (told === null || task.thread.appId === null) return true;
+  if (
+    stopped !== null &&
+    !(await threadOwedStopLine(tx, task.turnId, {
+      ...task.thread,
+      agentId: task.agentId,
+    }))
+  ) {
+    return true;
+  }
   const { message, count: _count, ...link } = told;
   const locale = await conversationTurnLocale(tx, task.turnId);
   await createPostgresSlackOutboxStore(tx).enqueue({

@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe } from "bun:test";
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import type { RoutineLocalTime, TaskProposalId } from "@werft-ai/contracts";
 import type { SurfaceOutboxClaim, SurfaceOutboxKind } from "@werft-ai/platform";
 import { describeApprovableContract } from "@werft-ai/platform/testing/approvable";
@@ -272,6 +272,29 @@ function overInMemorySender() {
 describe("over the fake Slack Web API", () => {
   describeNotifiableContract(async () => overFakeSlack());
   describeApprovableContract(async () => overFakeSlack());
+});
+
+test("a row whose begin gives other words goes out with those", async () => {
+  overFakeSlack();
+  const delivery = createRowDelivery({
+    slack: createSlackBotApi({ apiUrl: fakeSlack.url }),
+    botToken: async () => TOKEN,
+    consoleOrigin: null,
+  });
+  const row = rowOf("emergency_stop_notice");
+  const outcome = await delivery.direct({
+    row,
+    attempts: row.attempts,
+    begin: async () => ({
+      agentName: "Ops",
+      taskTitle: null,
+      text: "It is available again now.",
+    }),
+  });
+  expect(outcome.kind).toBe("sent");
+  const [message] = fakeSlack.messages;
+  expect(JSON.stringify(message)).toContain("It is available again now.");
+  expect(JSON.stringify(message)).not.toContain(row.body.text);
 });
 
 describe("over an in-memory sender", () => {

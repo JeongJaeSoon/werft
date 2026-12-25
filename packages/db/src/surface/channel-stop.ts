@@ -334,8 +334,9 @@ export async function cancelWorkspacePosts(
 
 /**
  * Cancels every post of `covered` not sent yet, and marks each send under
- * way. In one statement: a row that goes from one to the other meanwhile is
- * found as either.
+ * way. A line that says a stop stopped something is neither: an earlier
+ * stop's still goes out when another follows it. In one statement: a row that
+ * goes from one to the other meanwhile is found as either.
  */
 async function cancelPostsOf(tx: Database, covered: SQL): Promise<number> {
   const cancelled = rowsOf<{ input_id: string | null; status: string }>(
@@ -347,6 +348,7 @@ async function cancelPostsOf(tx: Database, covered: SQL): Promise<number> {
         lease_expires_at =
           CASE status WHEN 'pending' THEN NULL ELSE lease_expires_at END
       WHERE ${covered} AND status IN ('pending', 'sending')
+        AND kind <> 'emergency_stop_notice'
       RETURNING input_id::text AS input_id, status`),
   ).filter((row) => row.status === "failed");
   // A mirror cancelled here never reached Slack: what it held closes too,
@@ -423,8 +425,7 @@ export async function cancelChannelPosts(
     tx,
     sql`agent_id = ${place.agentId}::uuid
         AND installation_id IN (${installsOf(place.installationIds)})
-        AND channel_id = ${place.channelId}
-        AND kind <> 'emergency_stop_notice'`,
+        AND channel_id = ${place.channelId}`,
   );
 }
 

@@ -440,7 +440,7 @@ export function createRowDelivery(deps: RowDeliveryDeps): RowDelivery {
       row.body.blocks === undefined
         ? guard(slackGuardSource(row.body.text, row.body.tail))
         : "";
-    const claim =
+    let claim =
       row.body.blocks !== undefined
         ? row
         : {
@@ -489,6 +489,9 @@ export function createRowDelivery(deps: RowDeliveryDeps): RowDelivery {
     const begun = await input.begin();
     if (begun === false) return { kind: "lease_lost" };
     const postedAs = begun === true ? null : begun;
+    if (postedAs?.text !== undefined) {
+      claim = { ...claim, body: { ...claim.body, text: postedAs.text } };
+    }
     if (claim.kind === "reaction") return react(botToken, claim, attempts);
 
     // A card's text is its own, escaped and linked already.

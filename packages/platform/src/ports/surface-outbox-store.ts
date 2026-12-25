@@ -561,9 +561,11 @@ export type SurfaceAiLabel = {
  * What beginSend read for a row about to go. `progress`, on a `progress`
  * row: the ts of the post its update edits, null when it posts, and whether
  * the message was already put up again once. `aiLabel`: absent while the
- * rollout is `off` or `shadow`.
+ * rollout is `off` or `shadow`. `text`: what goes out in place of the row's
+ * own, whose words no longer hold.
  */
 export type SurfaceOutboxBegun = SurfaceOutboxPostedAs & {
+  text?: string;
   progress?: { ts: string | null; reposted: boolean };
   aiLabel?: SurfaceAiLabel;
 };

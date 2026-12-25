@@ -163,7 +163,11 @@ import {
   stillShared,
   toldPlaceOf,
 } from "./detached-threads.ts";
-import { ofSilencedTurn, stopCovers } from "./emergency-stop-hold.ts";
+import {
+  emergencyStopAtSend,
+  ofSilencedTurn,
+  stopCovers,
+} from "./emergency-stop-hold.ts";
 import {
   AFTER_TURN_CLOSED_LINK_GRACE,
   closingReportMode,
@@ -2284,8 +2288,6 @@ export function createPostgresSlackOutboxStore(
           .select({
             progressKey: t.progressKey,
             installationId: t.installationId,
-            channelId: t.channelId,
-            kind: t.kind,
           })
           .from(t)
           .where(eq(t.id, fence.id));
@@ -2294,40 +2296,25 @@ export function createPostgresSlackOutboxStore(
             sql`SELECT pg_advisory_xact_lock(hashtextextended(${`slack_outbox_progress:${keyed.installationId}:${keyed.progressKey}`}, 0))`,
           );
         }
-        // The channel's bindings before the row, in id order, as an
-        // emergency stop takes them: a stop under way is waited for, and once
-        // it holds the row ends as the stop ended the channel's unsent posts.
-        if (keyed !== undefined && keyed.kind !== "emergency_stop_notice") {
-          const bindings = rowsOf<{ stopped: boolean }>(
-            await tx.execute(sql`
-              SELECT b.emergency_stopped_at IS NOT NULL AS stopped
-              FROM slack_outbox o
-              CROSS JOIN surface_bindings b
-              JOIN slack_installations bi ON bi.id = b.installation_id
-              WHERE o.id = ${fence.id}::uuid AND ${stopCovers(sql.raw("o"))}
-              ORDER BY b.id
-              FOR SHARE OF b`),
-          );
-          if (bindings.some((binding) => binding.stopped)) {
-            const ended = await tx
-              .update(t)
-              .set({
-                status: "failed",
-                errorCode: TURN_EMERGENCY_STOPPED_REASON,
-                ...released,
-              })
-              .where(and(fenced(fence), eq(t.status, "pending")))
-              .returning({ inputId: t.inputId });
-            for (const { inputId } of ended) {
-              if (inputId !== null) {
-                await closeHeldOfFailedMirror(
-                  tx,
-                  inputId as ConversationInputId,
-                );
-              }
+        // The channel's bindings before the row, as an emergency stop takes
+        // them: once it holds, the row ends as the channel's unsent posts did.
+        const stop = await emergencyStopAtSend(tx, fence.id);
+        if (stop.ends) {
+          const ended = await tx
+            .update(t)
+            .set({
+              status: "failed",
+              errorCode: TURN_EMERGENCY_STOPPED_REASON,
+              ...released,
+            })
+            .where(and(fenced(fence), eq(t.status, "pending")))
+            .returning({ inputId: t.inputId });
+          for (const { inputId } of ended) {
+            if (inputId !== null) {
+              await closeHeldOfFailedMirror(tx, inputId as ConversationInputId);
             }
-            return false;
           }
+          return false;
         }
         const [row] = await tx
           .select({
@@ -2607,6 +2594,7 @@ export function createPostgresSlackOutboxStore(
         return {
           ...sender.posted_as,
           ...(progress === undefined ? {} : { progress }),
+          ...(stop.text === undefined ? {} : { text: stop.text }),
           ...(sender.ai_label === null ? {} : { aiLabel: sender.ai_label }),
         };
       });

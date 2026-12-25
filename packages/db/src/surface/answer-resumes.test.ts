@@ -833,12 +833,15 @@ describe.each(Object.keys(STOPS))("an emergency stop of %s", (kind) => {
   let halt: { stop(): Promise<void>; end(): Promise<void> };
 
   /** The stop of `target`, by an admin of its workspace. */
-  async function haltOf(target: StopTarget): Promise<typeof halt> {
+  async function haltOf(
+    target: StopTarget,
+    of: string = kind,
+  ): Promise<typeof halt> {
     await client.query(
       "INSERT INTO workspaces (id, slug, name) VALUES ($1, $2, 'ws') ON CONFLICT DO NOTHING",
       [target.workspaceId, `ws-${target.workspaceId.slice(0, 8)}`],
     );
-    const made = STOPS[kind]?.(
+    const made = STOPS[of]?.(
       await person(db, target.workspaceId, "admin"),
       target,
     );
@@ -1094,6 +1097,131 @@ describe.each(Object.keys(STOPS))("an emergency stop of %s", (kind) => {
       expect(await toSend()).toEqual([]);
     },
   );
+
+  /** Ends what the turn asked for as not done, as the pass after a stop does. */
+  async function settleCancelled(turnId: ConversationTurnId) {
+    const task = await tasks().pending(turnId);
+    if (task !== null) {
+      return tasks().settle(task, { effect: "failed" }, null);
+    }
+    const route = await routes().pending(turnId);
+    if (route === null) throw new Error("nothing to settle");
+    return routes().settle(route, "failed", null, null);
+  }
+
+  /** Sends what waits: where each post went, and the text it went with. */
+  async function sent() {
+    const out: [string, string][] = [];
+    for (const claim of await outbox().claim({ limit: 10, leaseMs: 60_000 })) {
+      const begun = await outbox().beginSend(claim);
+      if (typeof begun === "string" || begun === false) continue;
+      out.push([
+        claim.threadTs,
+        (begun === true ? undefined : begun.text) ?? claim.body.text,
+      ]);
+      await outbox().settle(claim, {
+        status: "sent",
+        slackTs: slackTs(Date.now()),
+      });
+    }
+    return out;
+  }
+  const inThread = (posts: [string, string][]) =>
+    posts.filter(([at]) => at !== "");
+  const cancelledLine = () =>
+    SLACK_NOTICE_MESSAGES.ja[CANCELLED[kind] ?? "taskFailed"];
+
+  test.each(Object.keys(STOPS))(
+    "the line of a task it cancelled, not sent yet, goes out once as written while a later stop of %s holds",
+    async (next) => {
+      const turnId = await asked("spawn_task");
+      await halt.stop();
+      expect(await settleCancelled(turnId)).toBe(true);
+      const following = await haltOf({ workspaceId, agentId, bindingId }, next);
+      // One of the same kind holds until it is turned on again.
+      if (next === kind) await halt.end();
+      await following.stop();
+      if (next !== kind) await halt.end();
+      expect(inThread(await sent())).toEqual([[threadTs, cancelledLine()]]);
+      await following.end();
+      expect(await sent()).toEqual([]);
+    },
+  );
+
+  test("a thread is told once of all its requests it cancelled, and again only by a stop after that line", async () => {
+    const both = [await asked("spawn_task"), await asked("route_to_task")];
+    await halt.stop();
+    for (const turnId of both) {
+      expect(await settleCancelled(turnId)).toBe(true);
+    }
+    expect(inThread(await sent())).toEqual([[threadTs, cancelledLine()]]);
+    await halt.end();
+    const later = [await asked("spawn_task")];
+    await halt.stop();
+    await settleCancelled(later[0] as ConversationTurnId);
+    // Stopped once more before that line went.
+    await halt.end();
+    later.push(await asked("route_to_task"));
+    await halt.stop();
+    await settleCancelled(later[1] as ConversationTurnId);
+    expect(inThread(await sent())).toEqual([[threadTs, cancelledLine()]]);
+  });
+
+  test.each([
+    [
+      "ko",
+      "에이전트가 잠시 멈춰 있어서 이 부탁을 끝내지 못했어요. 지금은 다시 쓸 수 있으니, 필요하면 다시 말해 주세요.",
+    ],
+    [
+      "en",
+      "The agent was stopped for a while, so it didn't finish this request. It's available again now. If you still need this, just ask again.",
+    ],
+    [
+      "ja",
+      "エージェントが一時停止していたため、このご依頼を完了できませんでした。現在は再び利用できます。必要であれば、もう一度お声がけください。",
+    ],
+  ])(
+    "sent after it has ended, the thread's line says in %s that the agent can be asked again, and nothing starts by itself",
+    async (locale, text) => {
+      const turnId = await asked("spawn_task");
+      await client.query(
+        "UPDATE users SET locale = $1 WHERE id = (SELECT requester_id::uuid FROM conversation_turns WHERE id = $2)",
+        [locale, turnId],
+      );
+      const turnsNow = async () =>
+        (await client.query("SELECT id FROM conversation_turns ORDER BY id"))
+          .rows;
+      const before = await turnsNow();
+      await halt.stop();
+      await settleCancelled(turnId);
+      await halt.end();
+      // The channel's own line does not go: nothing is stopped any more.
+      expect(await sent()).toEqual([[threadTs, text]]);
+      expect(await tasks().pending(turnId)).toBeNull();
+      await serverOf().pass();
+      expect(await turnsNow()).toEqual(before);
+      expect(await sent()).toEqual([]);
+    },
+  );
+
+  test("the channel's own line goes out late while it holds, and not once it has ended", async () => {
+    const own =
+      kind === "the channel"
+        ? [["", expect.stringMatching(/멈췄어요|stopped|停止/)]]
+        : [];
+    await halt.stop();
+    await client.query(
+      "UPDATE slack_outbox SET created_at = now() - interval '1 day'",
+    );
+    expect(await sent()).toEqual(own as never);
+    await halt.end();
+    await halt.stop();
+    await halt.end();
+    expect(await sent()).toEqual([]);
+    // Ended for good: a stop that comes later does not bring it back.
+    await halt.stop();
+    expect(await sent()).toEqual(own as never);
+  });
 
   test("a task whose session was made before it is kept as opened, with no line", async () => {
     const turnId = await asked("spawn_task");
