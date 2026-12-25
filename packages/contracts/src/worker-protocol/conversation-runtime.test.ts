@@ -394,6 +394,7 @@ describe("what a runtime says it knows when it asks for a turn", () => {
       "channel_read_tools",
       "instructions_notice",
       "instructions_bytes",
+      "beats_at_once",
       "later_field",
     ]);
     for (const takes of ["reads_first", [""], [7]]) {
@@ -522,6 +523,8 @@ describe("the memory folder a conversation turn carries", () => {
 describe("the earlier reads a conversation turn carries", () => {
   test("every field a runtime may say it takes is one a turn may leave out", () => {
     for (const field of CONVERSATION_TURN_TAKES) {
+      // What a runtime does, and no field.
+      if (field === "beats_at_once") continue;
       expect(
         conversationRuntimeTurnSchema.shape[field].safeParse(undefined),
       ).toEqual({ success: true, data: undefined });
@@ -602,6 +605,7 @@ describe("the repository read tools a conversation turn carries", () => {
       "channel_read_tools",
       "instructions_notice",
       "instructions_bytes",
+      "beats_at_once",
     ]);
   });
 });

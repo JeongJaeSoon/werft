@@ -3841,8 +3841,15 @@
     {
       "idx": 723,
       "version": "7",
-      "when": 1798168412705,
-      "tag": "0723_judgment_unread_replies",
+      "when": 1798167123339,
+      "tag": "0723_slack_app_approvals",
+      "breakpoints": true
+    },
+    {
+      "idx": 724,
+      "version": "7",
+      "when": 1798171221859,
+      "tag": "0724_judgment_unread_replies",
       "breakpoints": true
     }
   ]
