@@ -138,10 +138,62 @@ For releases up through `v0.6.13`, follow the corresponding version sections in 
 <a id="v0618-다음-판으로-올릴-때" />
 ### Upgrading past `v0.6.18`
 
+<a id="세션-안의-git-push가-열리는-릴리스" />
+#### The release that opens `git push` inside sessions
+
+Earlier releases refused every `git push` inside a session. From this release, an agent with GitHub turned on can push to GitHub with `git push` inside a shared session. Only agents whose pushes are blocked are still refused. A push does not ask a person: it passes the server's checks and goes out in the GitHub App's name ([`git push` inside a session](/integrations/github#git-push)).
+
+- **Before you upgrade, put the branches you want to protect in a [GitHub ruleset](/integrations/github#default-branch-protection).** The server refuses the default branch, the branch set for the repository, tags, branch deletions, and pushes that would drop commits of the remote. It does not block branches of any other name, such as `release/*`.
+- To block pushes, turn the repository off in the agent's **GitHub** tab or use GitHub's repository rules.
+- If a firewall narrows where the egress proxy may connect, open `api.github.com:443`. Otherwise `gh` in shared sessions cannot reach GitHub.
+
+<a id="api를-먼저-올리고-migration-여덟-개를-확인하는-릴리스" />
+#### The release that puts api first and has eight migrations
+
+Follow the [order](#2-control-host--egress-proxy--worker-순서) above. In another order, the following does not work in the meantime.
+
+| First | Then | If the second goes first |
+| --- | --- | --- |
+| api | Console | The workspace name and the sign-in rule "Invited people only" cannot be saved, and the Slack app approvals screen does not open |
+| api | Egress proxy | `git push` inside a session is refused, and how a request to an API connection ended is not recorded |
+| api | worker | `git push` inside a session is refused |
+
+The console is in the same image as the api, so they change together. Reload open console tabs once every api runs the new version. If you serve the console separately, upgrade the api first.
+
+- **slack, scheduler and reconciler are unhealthy until the new api is up.** They wait for it to carry out the recorded deletions again, and start on their own once it has. If they stay unhealthy, look at the api log first ([Content deleted after the backup](/run-server/self-hosting/backup-and-restore#백업-뒤에-지운-내용)).
+- After the upgrade, Slack messages that were held up may go out all at once.
+
+The migrations only add tables, columns and indexes and widen checks. Nothing is deleted.
+
+| Migration | What it does |
+| --- | --- |
+| `0717_github_webhook_deliveries` | Two tables for the GitHub webhooks received |
+| `0718_api_connection_refusals` | A column for why a request to an API connection was refused, and an index on `egress_requests` |
+| `0719_model_call_days` | Four tables that add up model calls by day, and an index on `model_calls` |
+| `0720_egress_request_identity` | A column for whose name a request to GitHub went out in |
+| `0721_push_request_pr_ended_at` | A column for when a PR ended |
+| `0722_agent_pushed_branches` | A table for the branches agents pushed |
+| `0723_slack_app_approvals` | Columns for who approved a Slack app and when |
+| `0724_deletion_replay` | A table for the deletions carried out again |
+
+- **`0718` and `0719` can take long on large tables.** They build an index on `egress_requests` and on `model_calls`. Writes are not blocked while they do. How long it takes has not been measured. migrate gives one statement up to 300 seconds, and past that it fails at that migration. The two tables have been filling since `v0.6.17` and `v0.6.18` respectively, so look at their row counts before you upgrade, and if there are many, upgrade when you have time to spare.
+- If it stops partway, run migrate again. Migrations that finished are skipped, and an index left half built is built again from the start.
+
+You can roll back to `v0.6.18`, and there is nothing to delete when you do. `git push` inside a session is then refused again. A PR scheduled with a named base branch that has not been opened yet will not open, so ask the agent for it again. Once an agent has read another channel, do not roll back to an image older than `v0.6.18`.
+
+<a id="턴-시간이-60분으로-고정되는-릴리스" />
+#### Release that fixes the turn time at 60 minutes
+
+From this release a turn lasts up to 60 minutes and this cannot be changed. The turn time row is gone from the session rules. A turn past 60 minutes stops before its next tool, and a new turn carries it on.
+
+- If you had saved a turn time other than 60 minutes, running workers are replaced once after the upgrade. Idle workers go at once, and busy ones go after the turn they are on.
+- The saved value is not deleted. If you roll back to the previous release, it is used again.
+- Upgrade the API before the console. The new console cannot save a workspace name or login rule through the previous release's API.
+
 <a id="서버-컨테이너의-권한을-줄이고-응답-서버의-공용-토큰을-없애는-릴리스" />
 #### The release that narrows the server containers and drops the response server's shared token
 
-With `scripts/test-ops.sh` or the repository's compose files as they are, there is nothing to do. An installation with a compose file of its own changes it as below. There is no migration.
+With `scripts/test-ops.sh` or the repository's compose files as they are, there is nothing to do. An installation with a compose file of its own changes it as below. This change has no migration.
 
 Whichever files you use, if you run the response server on `v0.6.15` or earlier, go through `v0.6.16` or later first. The response server of `v0.6.15` and earlier does not know enrolment, so upgrading straight to this release leaves mentions and direct messages unanswered until the response server is on its new image.
 
@@ -278,15 +330,6 @@ Upgrade in this order.
 2. Back up and upgrade with the [steps](#단계) above. Bring the server, workers and console to the same release.
 3. In **Access by member**, check the results for a few admins and members.
 4. If only the permission document is wrong, follow [Undo a change](/roles-and-permissions#undo). Once you have saved assignments, do not roll back to `v0.6.15` or earlier. Those releases do not know about assignments and would not apply your denials.
-
-<a id="턴-시간이-60분으로-고정되는-릴리스" />
-#### Release that fixes the turn time at 60 minutes
-
-From this release a turn lasts up to 60 minutes and this cannot be changed. The turn time row is gone from the session rules. A turn past 60 minutes stops before its next tool, and a new turn carries it on.
-
-- If you had saved a turn time other than 60 minutes, running workers are replaced once after the upgrade. Idle workers go at once, and busy ones go after the turn they are on.
-- The saved value is not deleted. If you roll back to the previous release, it is used again.
-- Upgrade the API before the console. The new console cannot save a workspace name or login rule through the previous release's API.
 
 <a id="v0615-다음-판으로-올릴-때" />
 ### Upgrading past `v0.6.15`
