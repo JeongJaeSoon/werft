@@ -118,7 +118,11 @@ const LISTENS_TO_EVERY_MESSAGE = sql`b.surface = 'slack' AND b.status = 'ready'
     SELECT 1 FROM conversations c
     WHERE c.agent_id = b.agent_id AND c.kind = 'channel'
       AND c.team_id = i.team_id AND c.channel_id = b.external_surface_id
-      AND c.channel_state <> 'active')`;
+      AND c.channel_state <> 'active')
+  AND NOT EXISTS (
+    SELECT 1 FROM code_channels cc
+    WHERE cc.installation_id = b.installation_id
+      AND cc.channel_id = b.external_surface_id)`;
 
 /**
  * Whether the channel of a `channel_notice` outbox row (alias `row`) is still

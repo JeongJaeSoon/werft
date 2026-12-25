@@ -519,6 +519,11 @@ export function createPostgresCodeChannelStore(db: Database): CodeChannelStore {
             AND o.kind = 'reply' AND NOT starts_with(o.dedupe_key, ${key})
             AND o.status <> 'voided_by_delete' AND o.body ->> 'text' <> ''
           WHERE cc.id = ${id}::uuid AND cc.state = 'ended'
+            -- An answer the thread was given already is not given again.
+            AND NOT EXISTS (SELECT 1 FROM slack_outbox g
+              WHERE g.session_link_id = cc.link_id AND g.kind = 'reply'
+                AND g.channel_id = cc.origin_channel_id AND g.status = 'sent'
+                AND g.seq >= o.seq AND NOT starts_with(g.dedupe_key, ${key}))
           ORDER BY o.seq DESC LIMIT 1
           ON CONFLICT (dedupe_key) DO NOTHING
           RETURNING id`),

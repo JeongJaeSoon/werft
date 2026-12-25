@@ -145,7 +145,7 @@ export interface CodeChannelStore {
   endTold(id: CodeChannelId): Promise<CodeChannelEndTold>;
   /**
    * Queues the last answer for the origin thread, again after one Slack did
-   * not take. False when the work gave none.
+   * not take. False when the work gave none, or its last one went there.
    */
   queueResult(id: CodeChannelId): Promise<boolean>;
   archived(id: CodeChannelId): Promise<void>;

@@ -103,7 +103,11 @@ export function createSlackCodeChannelPass(deps: {
     mrkdwn?: string,
   ) => {
     const { locale } = row;
-    const text = slackNoticeText(locale, notice);
+    // The guard takes a channel out of the text, so the text says it in words.
+    const text = slackNoticeText(locale, notice).replaceAll(
+      `<#${notice.channel}>`,
+      CODE_CHANNEL[locale],
+    );
     const link_url = sessionUrl(deps.consoleOrigin, row.sessionId);
     // Naming a channel or a person that the text guard would take out.
     const block =
@@ -423,6 +427,13 @@ const ORIGIN: Record<UserLocale, string> = {
   ko: "원래 스레드",
   ja: "元のスレッド",
   en: "Original thread",
+};
+
+/** In place of `{channel}` in codeChannelMoved, before that line's own "channel" where it has one. */
+const CODE_CHANNEL: Record<UserLocale, string> = {
+  ko: "코드",
+  ja: "コード",
+  en: "a code channel",
 };
 
 const CONSOLE: Record<UserLocale, string> = {

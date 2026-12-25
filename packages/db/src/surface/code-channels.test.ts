@@ -21,7 +21,9 @@ import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { stopChannelWork } from "./channel-stop.ts";
 import { createPostgresCodeChannelStore } from "./code-channels.ts";
+import { postFootOf } from "./post-foot.ts";
 import { createPostgresSessionLinkStore } from "./session-links.ts";
+import { unnoticedSlackChannels } from "./slack-channel-notices.ts";
 import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
 
 let client: PGlite;
@@ -361,6 +363,25 @@ describe("moving", () => {
     );
   });
 
+  test("the channel it opens is not told that its posts are read, as another the agent listens to is", async () => {
+    await run("UPDATE agents SET conversation_rollout = 'on'");
+    await run(
+      `INSERT INTO agent_identities (id, workspace_id, agent_id, provider,
+         installation_id, external_principal_id, credential_ref)
+       VALUES ($1, $2, $3, 'slack_bot', $4, 'U0BOT', 'slack/code-bot')`,
+      [randomUUID(), WORKSPACE, AGENT, INSTALLATION],
+    );
+    await moved();
+    await run(
+      `UPDATE surface_bindings SET membership = 'joined', listen = 'free'`,
+    );
+    expect(
+      (await unnoticedSlackChannels(db, { limit: 10 })).map(
+        (target) => target.channelId,
+      ),
+    ).toEqual([ORIGIN]);
+  });
+
   test("work that ended while Slack was asked is not moved", async () => {
     const id = await asked();
     await store().opened(id, CODE);
@@ -428,6 +449,28 @@ describe("moving", () => {
       [1, ORIGIN, THREAD],
       [2, CODE, SLACK_CHANNEL_THREAD_TS],
     ]);
+  });
+
+  test("an answer in the thread leads to no post of the channel, one in the channel does", async () => {
+    await moved();
+    const link = String((await openLink())[0]?.id);
+    await queue({
+      kind: "progress",
+      key: `progress:${link}`,
+      link,
+      channel: CODE,
+      thread: SLACK_CHANNEL_THREAD_TS,
+    });
+    await sent();
+    const under = async (channel: string, thread: string) =>
+      (
+        await postFootOf(
+          db,
+          await queue({ kind: "reply", key: channel, link, channel, thread }),
+        )
+      )?.progressTs;
+    expect(await under(CODE, SLACK_CHANNEL_THREAD_TS)).toBe("901.000001");
+    expect(await under(ORIGIN, THREAD)).toBeNull();
   });
 
   test("a turn the thread was answered before the move is not answered again in the channel", async () => {
@@ -539,6 +582,19 @@ describe("the end", () => {
     expect(await store().queueResult(id)).toBe(true);
     expect(await store().endTold(id)).toBe("waiting");
     expect(await stateOf(id)).toBe("ended");
+  });
+
+  test("a last answer the thread was given already is not given again", async () => {
+    const { id, link } = await ended();
+    await queue({
+      kind: "reply",
+      key: `reply:${link}:2`,
+      link,
+      channel: ORIGIN,
+      thread: THREAD,
+    });
+    await run("UPDATE slack_outbox SET status = 'sent', attempts = 1");
+    expect(await store().queueResult(id)).toBe(false);
   });
 
   test("work that gave no answer queues none", async () => {

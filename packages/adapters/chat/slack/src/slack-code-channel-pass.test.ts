@@ -326,6 +326,8 @@ describe("telling what became of it", () => {
     const line = JSON.stringify(thread?.body);
     expect(line).toContain("<#C0CODE>");
     expect(line).toMatch(/<!date\^1798246800/);
+    // The notification's text, which the guard would take the channel out of.
+    expect(thread?.body.text).toStartWith("This work moved to a code channel ");
     expect(did.at(-1)).toEqual(["told", ID]);
   });
 });
