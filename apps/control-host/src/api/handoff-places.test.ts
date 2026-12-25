@@ -179,12 +179,19 @@ describe("who sees the receiver's session", () => {
       const id = await handInPrivateChannel[from]();
       await pass();
       const sessionId = await receiverSessionOf(db, id);
+      const listed = async (caller: Caller) =>
+        (await service().listSessions(caller, { limit: 50 })).items.some(
+          ({ id }) => id === sessionId,
+        );
       const follows = async () => {
         inChannel.delete(idOf(other));
         expect(await seen(sessionId, other)).toBe(false);
+        expect(await listed(other)).toBe(false);
         inChannel.add(idOf(other));
-        expect(await seen(sessionId, other)).toBe(true);
-        expect(await seen(sessionId, world.asker)).toBe(true);
+        for (const one of [other, world.asker]) {
+          expect(await seen(sessionId, one)).toBe(true);
+          expect(await listed(one)).toBe(true);
+        }
       };
       await follows();
       await db.update(surfaceBindings).set({ surfaceKind: "public_channel" });
