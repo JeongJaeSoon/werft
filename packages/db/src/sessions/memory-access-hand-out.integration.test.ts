@@ -11,6 +11,8 @@ import {
 } from "@werft-ai/contracts";
 import {
   createMemoryService,
+  MEMORY_FOLDER_DIRECTORIES,
+  type MemoryFolderKey,
   type SessionCatalog,
   UNKNOWN_AUTHOR,
   type WorkerGateway,
@@ -34,6 +36,7 @@ import {
   createSessionUnitOfWorkWithoutSurface as createPostgresSessionUnitOfWork,
 } from "../index.ts";
 import { createPostgresMemoryAccessStore } from "../memory/access-settings.ts";
+import { memoryFoldersOf } from "../memory/index.ts";
 import { createMemoryStoreWith } from "../memory/memory-store.ts";
 import { createPostgresMemoryRefusalListStore } from "../memory/refusal-list.ts";
 import type { Database } from "../queries.ts";
@@ -52,14 +55,22 @@ import {
   turns,
 } from "../schema.ts";
 import { slackSessionThreadNotices } from "../surface/model-cut-notices.ts";
-import { joinFixtureTeam } from "../testing/fixture-team.ts";
+import {
+  fixtureTeam,
+  holdFixtureTeam,
+  joinFixtureTeam,
+} from "../testing/fixture-team.ts";
 import {
   type TestWorker,
   testWorkerGateway,
   workerOf,
 } from "../testing/gateway.ts";
 import { confirmExecutionGone, launchSession } from "../testing/launches.ts";
-import { linkSlackAccount, withGuestUseOpen } from "../testing/linked-slack.ts";
+import {
+  allowGuests,
+  linkSlackAccount,
+  withGuestUseOpen,
+} from "../testing/linked-slack.ts";
 import { conversationTurnOf } from "../testing/memory-scenes.ts";
 import { idOf, person, teamPerson } from "../testing/people.ts";
 import { claimedSession, sessionClaim } from "../testing/sessions.ts";
@@ -67,6 +78,7 @@ import { testSessionCatalog } from "../testing/spec-pins.ts";
 import { closeAtomic } from "./close-control.ts";
 import { CUT_OFF_INPUT_LINE } from "./cut-off-input.ts";
 import { markCutTurnRetrySince } from "./cut-turn-retry-since.ts";
+import type { MemoryReaders } from "./memory-audience.ts";
 import { closeSessionRow } from "./recovery-control.ts";
 import { createPostgresWorkerUnitOfWork } from "./worker-unit-of-work.ts";
 
@@ -127,7 +139,17 @@ function gatewayAt(
   place?: "internal" | "external" | "unconfirmed" | "stale",
   memory = true,
 ) {
-  const readers = { companyOnly: async () => place === "internal" };
+  // The session's own readers stay as they are: its managing team, on the web.
+  const readers: MemoryReaders = {
+    audiences: async () =>
+      place === "internal"
+        ? []
+        : [
+            place === "external"
+              ? { kind: "shared_channel", slackTeamId: "T1", channelId: "C1" }
+              : { kind: "unknown" },
+          ],
+  };
   const served =
     place === undefined
       ? memoryOf()
@@ -272,9 +294,68 @@ async function handOut(
     "principal" | "scope"
   >,
 ) {
-  const next = await gateway.nextInput(worker.principal, worker.scope);
+  // As a worker does before its first turn: it lays the folders out.
+  const [attempt] = await db
+    .select({ mounted: attempts.memoryMountedAt })
+    .from(attempts)
+    .where(eq(attempts.id, worker.scope.attempt_id));
+  if (!attempt?.mounted) {
+    await gateway.memoryFiles(worker.principal, worker.scope);
+  }
+  let next = await gateway.nextInput(worker.principal, worker.scope);
+  // Asked once to go for a turn with fewer limits, and handed it if it stays.
+  if (next.stop_background_for === "worker_change") {
+    next = await gateway.nextInput(worker.principal, worker.scope);
+  }
   if (!next.input) throw new Error("no input handed out");
   return next.input;
+}
+
+/**
+ * The session's next worker, once the one before it was let go for a turn that
+ * reads other folders than it was handed.
+ */
+async function relieved<W extends Awaited<ReturnType<typeof memberSession>>>(
+  gateway: WorkerGateway,
+  worker: W,
+): Promise<W> {
+  const next = await gateway.nextInput(worker.principal, worker.scope);
+  expect(next).toMatchObject({ input: null, draining: true });
+  await gateway.release(worker.principal, {
+    ...worker.scope,
+    reason: "Another worker takes the next turn",
+  });
+  await confirmExecutionGone(db, worker.executionId);
+  await db
+    .update(sessions)
+    .set({ restoreRetryAt: null })
+    .where(eq(sessions.id, worker.sessionId));
+  const launch = await launchSession(db, { sessionId: worker.sessionId });
+  const claimed = await gateway.bootstrapClaim(
+    { kind: "bootstrap" },
+    {
+      execution_id: launch.executionId,
+      execution_generation: launch.generation,
+      credential: { kind: "launch_nonce", nonce: launch.nonce },
+      capabilities: { agent_memory: true, agent_memory_folders: true },
+    },
+  );
+  return { ...worker, ...workerOf(claimed, launch.executionId) };
+}
+
+/** What a turn's worker names the one folder it writes; null for none. */
+async function writesTo(sessionId: string, turnId: string) {
+  const [turn] = await db
+    .select({ kind: schema.memoryFolders.kind })
+    .from(turns)
+    .innerJoin(
+      schema.memoryFolders,
+      eq(schema.memoryFolders.id, turns.memoryWriteFolderId),
+    )
+    .where(
+      and(eq(turns.sessionId, sessionId), eq(turns.sequence, Number(turnId))),
+    );
+  return turn === undefined ? null : MEMORY_FOLDER_DIRECTORIES[turn.kind];
 }
 
 /** Ends the turn it was handed, so the next one can be. */
@@ -501,39 +582,36 @@ describe(`the memory access a turn is handed out with (${ENGINE})`, () => {
     expect(await judged(fresh.sessionId)).toEqual(["read_write"]);
   });
 
-  test("once a turn of a session was read-only, a later one is too, though the place now allows more", async () => {
+  test("a turn after one the ceiling held to reading writes again once the ceiling is raised: what the session took in is its readers' to read", async () => {
     const gateway = gatewayAt();
     const worker = await memberSession(gateway, "read_write", 2);
     await ceiling(worker.workspaceId, "read_only");
     await finish(gateway, worker, (await handOut(gateway, worker)).turn_id);
     await ceiling(worker.workspaceId, "read_write");
     await handOut(gateway, worker);
-    expect(await judged(worker.sessionId)).toEqual(["read_only", "read_only"]);
-
-    // A session whose turns were all read-write stays so.
-    const open = await memberSession(gateway, "read_write", 2);
-    await finish(gateway, open, (await handOut(gateway, open)).turn_id);
-    await handOut(gateway, open);
-    expect(await judged(open.sessionId)).toEqual(["read_write", "read_write"]);
+    expect(await judged(worker.sessionId)).toEqual(["read_only", "read_write"]);
   });
 
-  test("any earlier turn below read-write closes a later one, not only the turn just before it", async () => {
+  test("any earlier turn handed a folder the readers now may not read closes writing to a later one, not only the turn just before it", async () => {
     const gateway = gatewayAt();
     const worker = await memberSession(gateway, "read_write", 3);
-    await ceiling(worker.workspaceId, "read_only");
     await finish(gateway, worker, (await handOut(gateway, worker)).turn_id);
-    await ceiling(worker.workspaceId, "read_write");
     const second = await handOut(gateway, worker);
     await finish(gateway, worker, second.turn_id);
-    // No hand-out leaves a read-write turn after a read-only one; the row is
-    // set by hand, so that only the first turn says what the third must be.
+    // The first turn was handed what is another person's alone.
+    const [theirs] = await memoryFoldersOf(db, worker, [
+      {
+        kind: "person",
+        userId: idOf(await person(db, worker.workspaceId, "member")),
+      },
+    ]);
     await db
       .update(turns)
-      .set({ memoryAccess: "read_write" })
-      .where(eq(turns.sequence, Number(second.turn_id)));
+      .set({ memoryFolderIds: [theirs?.id ?? ""] })
+      .where(and(eq(turns.sessionId, worker.sessionId), eq(turns.sequence, 1)));
     expect((await handOut(gateway, worker)).memory_access).toBe("read_only");
     expect(await judged(worker.sessionId)).toEqual([
-      "read_only",
+      "read_write",
       "read_write",
       "read_only",
     ]);
@@ -572,7 +650,7 @@ describe(`the memory access a turn is handed out with (${ENGINE})`, () => {
 });
 
 describe(`the memory folder an attempt is handed (${ENGINE})`, () => {
-  const asks = { agent_memory: true } as const;
+  const asks = { agent_memory: true, agent_memory_folders: true } as const;
   const claimWith = (
     gateway: WorkerGateway,
     access: MemoryAccess,
@@ -616,8 +694,10 @@ describe(`the memory folder an attempt is handed (${ENGINE})`, () => {
     const gateway = gatewayAt();
     const worker = await claimWith(gateway, "read_write", asks);
     const { agentId } = await placed(worker.sessionId, "read_write");
-    // Nothing kept yet: an empty folder, still the agent's to write.
+    // Nothing kept yet: empty folders, still the agent's to write.
     expect(await gateway.memoryFiles(worker.principal, worker.scope)).toEqual({
+      folders: ["everyone", "team"],
+      index: expect.stringContaining("## team/"),
       files: [],
     });
     // The attempt's own mark, with no file row: there was no file to name.
@@ -639,25 +719,44 @@ describe(`the memory folder an attempt is handed (${ENGINE})`, () => {
       },
       [
         {
-          path: "MEMORY.md",
+          path: "team/oncall.md",
           baseRevision: null,
-          body: "- [Deploys](project_deploys.md) - when\n",
+          body: "---\ndescription: Who is on call\n---\nops\n",
         },
-        { path: "project_deploys.md", baseRevision: null, body: "Tuesdays.\n" },
+        {
+          path: "team/project_deploys.md",
+          baseRevision: null,
+          body: "Tuesdays.\n",
+        },
       ],
     );
-    const { files } = await gateway.memoryFiles(worker.principal, worker.scope);
+    const { files, index } = await gateway.memoryFiles(
+      worker.principal,
+      worker.scope,
+    );
+    expect(index).toContain("- team/oncall.md: Who is on call\n");
     expect(
       files
-        .map(({ path, revision, body }) => ({ path, revision, body }))
+        .map(({ folder, path, revision, body }) => ({
+          folder,
+          path,
+          revision,
+          body,
+        }))
         .sort((a, b) => (a.path < b.path ? -1 : 1)),
     ).toEqual([
       {
-        path: "MEMORY.md",
+        folder: "team",
+        path: "oncall.md",
         revision: 1,
-        body: "- [Deploys](project_deploys.md) - when\n",
+        body: "---\ndescription: Who is on call\n---\nops\n",
       },
-      { path: "project_deploys.md", revision: 1, body: "Tuesdays.\n" },
+      {
+        folder: "team",
+        path: "project_deploys.md",
+        revision: 1,
+        body: "Tuesdays.\n",
+      },
     ]);
     for (const file of files)
       expect(file.body_sha256).toMatch(/^[0-9a-f]{64}$/);
@@ -666,7 +765,7 @@ describe(`the memory folder an attempt is handed (${ENGINE})`, () => {
       .from(memoryMounts)
       .where(eq(memoryMounts.attemptId, worker.scope.attempt_id));
     expect(mounted.map((row) => row.path).sort()).toEqual([
-      "MEMORY.md",
+      "oncall.md",
       "project_deploys.md",
     ]);
   });
@@ -681,7 +780,9 @@ describe(`the memory folder an attempt is handed (${ENGINE})`, () => {
     await gateway.memoryHarvest(worker.principal, {
       ...worker.scope,
       turn_id,
-      files: [{ path: "note.md", base_revision: null, body: "Tuesdays.\n" }],
+      files: [
+        { path: "team/note.md", base_revision: null, body: "Tuesdays.\n" },
+      ],
       unread: [],
     });
     return at;
@@ -747,6 +848,8 @@ describe(`the memory folder an attempt is handed (${ENGINE})`, () => {
     // Turned off after the claim: nothing is handed over, and no mount kept.
     await placed(worker.sessionId, "off");
     expect(await gateway.memoryFiles(worker.principal, worker.scope)).toEqual({
+      folders: [],
+      index: "",
       files: [],
     });
     expect(
@@ -811,18 +914,37 @@ describe(`what a turn hands in at its end (${ENGINE})`, () => {
     return turn_id;
   }
 
-  const handIn = (
+  /**
+   * Hands files in under the folder the turn was given to write, `team` when
+   * it was given none, and answers with their paths in it.
+   */
+  async function handIn(
     gateway: WorkerGateway,
     worker: Awaited<ReturnType<typeof memberSession>>,
     turnId: string,
     files: MemoryHarvestRequest["files"] = [note()],
-  ) =>
-    gateway.memoryHarvest(worker.principal, {
+  ) {
+    const directory = /^\d+$/.test(turnId)
+      ? ((await writesTo(worker.sessionId, turnId)) ?? "team")
+      : "team";
+    const answer = await gateway.memoryHarvest(worker.principal, {
       ...worker.scope,
       turn_id: turnId,
-      files,
+      files: files.map((file) => ({
+        ...file,
+        path: `${directory}/${file.path}`,
+      })),
       unread: [],
     });
+    return "refused" in answer
+      ? answer
+      : {
+          files: answer.files.map((file) => ({
+            ...file,
+            path: file.path.slice(directory.length + 1),
+          })),
+        };
+  }
 
   /** A member's session whose attempt was handed the agent's folder, as a worker that lays it out is. */
   async function mountedSession(gateway: WorkerGateway, queued: 1 | 2 | 3 = 1) {
@@ -831,13 +953,35 @@ describe(`what a turn hands in at its end (${ENGINE})`, () => {
     return worker;
   }
 
-  const kept = async (worker: Awaited<ReturnType<typeof memberSession>>) =>
-    (
-      await memoryOf().folder(
-        worker.workspaceId as never,
-        worker.agentId as AgentId,
+  /** The agent's files, of every folder. */
+  const files = (worker: { agentId: string }) =>
+    db
+      .select({
+        path: schema.memoryDocuments.path,
+        revision: schema.memoryRevisions.revision,
+        body: schema.memoryRevisions.body,
+      })
+      .from(schema.memoryDocuments)
+      .innerJoin(
+        schema.memoryRevisions,
+        and(
+          eq(schema.memoryRevisions.documentId, schema.memoryDocuments.id),
+          eq(
+            schema.memoryRevisions.revision,
+            schema.memoryDocuments.currentRevision,
+          ),
+        ),
       )
-    ).map((file) => file.path);
+      .where(
+        and(
+          eq(schema.memoryDocuments.agentId, worker.agentId),
+          eq(schema.memoryDocuments.state, "active"),
+        ),
+      )
+      .orderBy(asc(schema.memoryDocuments.path));
+
+  const kept = async (worker: { agentId: string }) =>
+    (await files(worker)).map((file) => file.path as string);
 
   test("a read-write turn's file is kept; lowering the agent's setting after the turn was handed out refuses that turn's harvest, and nothing is written", async () => {
     const gateway = gatewayAt();
@@ -915,11 +1059,11 @@ describe(`what a turn hands in at its end (${ENGINE})`, () => {
     expect(await kept(worker)).toEqual([]);
   });
 
-  test.each(["private", "private_channel"] as const)(
-    "a %s session's harvest is refused whole: no revision is written, and the agent's lists name neither its file nor the session",
+  test.each(["people", "team"] as const)(
+    "a session shared with chosen %s hands nothing in: no revision is written, and the agent's lists name neither its file nor the session",
     async (scope) => {
       const gateway = gatewayAt();
-      const worker = await mountedSession(gateway);
+      const worker = await memberSession(gateway, "read_write");
       await db.insert(sessionShares).values({
         sessionId: worker.sessionId,
         ownerId: OWNER.ownerId,
@@ -948,7 +1092,7 @@ describe(`what a turn hands in at its end (${ENGINE})`, () => {
         agentIds: [worker.agentId],
       };
       expect((await lists.heldPage({ ...of, viewer })).items).toEqual([]);
-      expect((await lists.page(of)).items).toEqual([
+      expect((await lists.page({ ...of, viewer })).items).toEqual([
         {
           path: "(turn)",
           reason: "turn_not_read_write",
@@ -983,12 +1127,9 @@ describe(`what a turn hands in at its end (${ENGINE})`, () => {
     const other = await mountedSession(gateway, 2);
     expect(other.agentId).toBe(worker.agentId);
     const index = async () => {
-      const [file] = (
-        await memoryOf().folder(
-          worker.workspaceId as never,
-          worker.agentId as AgentId,
-        )
-      ).filter((kept) => kept.path === "MEMORY.md");
+      const file = (await files(worker)).find(
+        (kept) => kept.path === "MEMORY.md",
+      );
       return { revision: file?.revision, body: file?.body };
     };
     const line = (name: string) => `- [${name}](${name}.md)\n`;
@@ -1059,11 +1200,7 @@ describe(`what a turn hands in at its end (${ENGINE})`, () => {
         },
       ],
     });
-    const [kept] = await memoryOf().folder(
-      worker.workspaceId as never,
-      worker.agentId as AgentId,
-    );
-    expect(kept?.body).toBe(merged);
+    expect((await files(worker))[0]?.body).toBe(merged);
   });
 
   test("only the last turn the session handed out hands anything in: an earlier turn's name carries nothing, though that turn was read-write", async () => {
@@ -1203,6 +1340,28 @@ describe(`what a turn hands in at its end (${ENGINE})`, () => {
     return { installationId, bindingId, channel };
   }
 
+  /**
+   * Puts the session under its channel's conversation, as one opened there
+   * is; under its person's direct message when none is named.
+   */
+  async function opensUnder(
+    worker: Awaited<ReturnType<typeof memberSession>>,
+    channelId: string | null,
+  ) {
+    const { workspaceId, agentId, userId } = worker;
+    const { id } = await createPostgresConversationStore(
+      db,
+    ).findOrCreateConversation(
+      channelId === null
+        ? { kind: "dm", workspaceId, agentId, personUserId: userId }
+        : { kind: "channel", workspaceId, agentId, teamId: "T1", channelId },
+    );
+    await db
+      .update(sessions)
+      .set({ parentConversationId: id })
+      .where(eq(sessions.id, worker.sessionId));
+  }
+
   /** Links the session to a channel Slack told `told` of, where a member asked. */
   async function inSlackChannel(
     worker: Awaited<ReturnType<typeof memberSession>>,
@@ -1220,6 +1379,7 @@ describe(`what a turn hands in at its end (${ENGINE})`, () => {
       VALUES (${crypto.randomUUID()}, ${worker.workspaceId}, ${session?.ownerId}, ${worker.sessionId},
         ${installationId}, ${bindingId}, ${`${channel}:1000.000100`}, ${channel}, '1000.000100',
         '1000.000100', ${worker.agentId}, ${session?.releaseId})`);
+    await opensUnder(worker, told.surfaceKind === "dm" ? null : channel);
     await slackAsk(worker, "member", installationId);
     return place;
   }
@@ -1230,88 +1390,304 @@ describe(`what a turn hands in at its end (${ENGINE})`, () => {
       .from(schema.memoryRevisions)
       .orderBy(asc(schema.memoryRevisions.createdAt));
 
-  test("through the real Slack place: a turn in each channel is handed what the place table says", async () => {
-    // No place is given: the gateway reads the session's bindings as it does when deployed.
-    const gateway = gatewayAt();
-    const longAgo = new Date(Date.now() - 365 * DAY_MS);
-    const places: [string, Told, MemoryAccess][] = [
-      ["members alone", {}, "read_write"],
-      [
-        "a group message of members",
-        { surfaceKind: "private_channel" },
-        "read_write",
-      ],
-      // Slack is asked nothing of a direct message: it has its one person.
-      [
-        "a direct message",
-        { surfaceKind: "dm", sharingAt: null, peopleAt: null },
-        "read_write",
-      ],
-      ["never told of sharing", { sharingAt: null }, "off"],
-      ["told of sharing long ago", { sharingAt: longAgo }, "off"],
-      ["shared outside", { shared: true }, "off"],
-      ["a guest", { beside: "guest" }, "off"],
-      ["another organization", { beside: "external" }, "off"],
-      [
-        "a guest in a group message",
-        { surfaceKind: "private_channel", beside: "guest" },
-        "off",
-      ],
-      ["somebody of no known kind", { beside: null }, "off"],
-      ["a list read long ago", { listAt: longAgo }, "off"],
-      ["a list voided since", { voided: true }, "off"],
-      ["people never read", { peopleAt: null }, "off"],
-      ["people read long ago", { peopleAt: longAgo }, "off"],
-    ];
-    const first = await mountedSession(gateway);
-    await handIn(gateway, first, await ended(gateway, first));
-    for (const [label, told, expected] of places) {
-      const worker = await memberSession(gateway, "read_write");
-      await inSlackChannel(worker, told);
-      const { files } = await gateway.memoryFiles(
-        worker.principal,
-        worker.scope,
-      );
-      const before = await allRevisions();
-      // A closed place still takes and ends its turn.
-      const turnId = await ended(gateway, worker);
-      // The sessions are one agent's: each hands a file of its own name in.
-      const file = `${label.replaceAll(" ", "-")}.md`;
-      const answer = await handIn(gateway, worker, turnId, [note(file)]);
-      const open = expected === "read_write";
-      expect({
-        label,
-        judged: await judged(worker.sessionId),
-        folder: files.length > 0,
-        said: JSON.stringify(files).includes("- kept"),
-        wrote: "files" in answer,
-      }).toEqual({
-        label,
-        judged: [expected],
-        folder: open,
-        said: open,
-        wrote: open,
+  const LONG_AGO = new Date(Date.now() - 365 * DAY_MS);
+
+  /**
+   * A file in each folder the agent may have, whose name and body say whose
+   * it is: everyone's, both teams', the asker's and another person's, and both
+   * folders of the channel and of another one.
+   */
+  async function everyFolder(
+    worker: Awaited<ReturnType<typeof memberSession>>,
+    channel: string,
+  ) {
+    const { workspaceId, agentId, userId } = worker;
+    const other = idOf(await person(db, workspaceId, "member"));
+    const teamId = await fixtureTeam(db, workspaceId);
+    const at = (channelId: string) => ({ slackTeamId: "T1", channelId });
+    const keys: Record<string, MemoryFolderKey> = {
+      everyone: { kind: "everyone" },
+      team: { kind: "team", teamId },
+      otherteam: { kind: "team", teamId: await otherTeam(workspaceId, other) },
+      asker: { kind: "person", userId },
+      somebody: { kind: "person", userId: other },
+      inside: { kind: "channel", ...at(channel) },
+      outside: { kind: "shared_channel", ...at(channel) },
+      elsewhere: { kind: "channel", ...at("C0ELSEWHERE") },
+      elsewhereoutside: { kind: "shared_channel", ...at("C0ELSEWHERE") },
+    };
+    const folders = await memoryFoldersOf(
+      db,
+      { workspaceId, agentId },
+      Object.values(keys),
+    );
+    for (const [at, whose] of Object.keys(keys).entries()) {
+      const id = crypto.randomUUID();
+      const body = `---\ndescription: about ${whose}\n---\nsaid by ${whose}\n`;
+      await db.insert(schema.memoryDocuments).values({
+        id,
+        workspaceId,
+        scope: "folder",
+        agentId,
+        folderId: folders[at]?.id ?? "",
+        path: `of-${whose}.md`,
+        state: "quarantined",
       });
-      const after = await allRevisions();
-      expect([label, after.length - before.length]).toEqual([
-        label,
-        open ? 1 : 0,
-      ]);
-      expect(after.slice(0, before.length)).toEqual(before);
+      await db.insert(schema.memoryRevisions).values({
+        documentId: id,
+        revision: 1,
+        title: `of-${whose}.md`,
+        body,
+        bodySha256: "0".repeat(64),
+        scanStatus: "clean",
+        authorSystem: true,
+        adoptedAt: new Date(),
+      });
+      await db
+        .update(schema.memoryDocuments)
+        .set({ state: "active", currentRevision: 1 })
+        .where(eq(schema.memoryDocuments.id, id));
     }
+    return Object.keys(keys);
+  }
+
+  const shared =
+    (scope: "private" | "people" | "team" | "workspace") => (w: Worker) =>
+      db.insert(sessionShares).values({
+        sessionId: w.sessionId,
+        ownerId: OWNER.ownerId,
+        workspaceId: w.workspaceId,
+        scope,
+      });
+  /** The session is one a member in no team of the agent's made and asks in. */
+  const besideTheTeam = async (w: Worker) => {
+    w.userId = await outsider(w);
+    await madeBy(w.sessionId, w.userId);
+    await askedBy(w.sessionId, onTheWeb(w.userId));
+  };
+
+  type Place = {
+    where: string;
+    /** What Slack told of the channel the session is in; none on the web. */
+    told?: Told;
+    set?: (worker: Worker) => Promise<unknown>;
+    /** Whose files it is handed, by the directory of each. */
+    reads: Record<string, string>;
+    writes: string | null;
+  };
+  const EVERYONE = { everyone: "everyone" };
+  const CLOSED = { reads: {}, writes: null };
+
+  test.each<Place>([
+    // On the web.
+    {
+      where: "the managing team's session",
+      reads: { ...EVERYONE, team: "team" },
+      writes: "team",
+    },
+    {
+      where: "a team member's session shown to them alone",
+      set: shared("private"),
+      reads: { ...EVERYONE, team: "team", me: "asker" },
+      writes: "me",
+    },
+    {
+      where: "a session another member has alone",
+      set: async (w) => {
+        await besideTheTeam(w);
+        await shared("private")(w);
+      },
+      reads: { ...EVERYONE, me: "asker" },
+      writes: "me",
+    },
+    {
+      where: "a session another member made, which the team sees too",
+      set: besideTheTeam,
+      reads: EVERYONE,
+      writes: null,
+    },
+    {
+      where: "a session shared with chosen people",
+      set: shared("people"),
+      reads: EVERYONE,
+      writes: null,
+    },
+    {
+      where: "a session shared with chosen teams",
+      set: shared("team"),
+      reads: EVERYONE,
+      writes: null,
+    },
+    {
+      where: "a session the whole workspace sees",
+      set: (w) => holdFixtureTeam(db, w.workspaceId),
+      reads: EVERYONE,
+      writes: "everyone",
+    },
+    // In Slack: the asker is always one of the managing team.
+    {
+      where: "a public channel of members",
+      told: {},
+      reads: EVERYONE,
+      writes: "everyone",
+    },
+    {
+      where: "a private channel or group message of members",
+      told: { surfaceKind: "private_channel" },
+      reads: { ...EVERYONE, channel: "inside" },
+      writes: "channel",
+    },
+    {
+      // Slack is asked nothing of a direct message: it has its one person.
+      where: "a direct message",
+      told: { surfaceKind: "dm", sharingAt: null, peopleAt: null },
+      reads: { ...EVERYONE, team: "team", me: "asker" },
+      writes: "me",
+    },
+    ...(
+      [
+        ["a channel shared with another organization", { shared: true }],
+        ["a public channel with a guest", { beside: "guest" }],
+        [
+          "a public channel with someone of another organization",
+          { beside: "external" },
+        ],
+        [
+          "a private channel or group message with a guest",
+          { surfaceKind: "private_channel", beside: "guest" },
+        ],
+        [
+          "a private channel shared with another organization",
+          { surfaceKind: "private_channel", shared: true },
+        ],
+      ] as [string, Told][]
+    ).map(([where, told]) => ({
+      where,
+      told,
+      reads: { channel: "outside" },
+      writes: "channel",
+    })),
+    // Whose readers are not known for certain.
+    ...(
+      [
+        ["never told of sharing", { sharingAt: null }],
+        ["told of sharing long ago", { sharingAt: LONG_AGO }],
+        ["with somebody of no known kind", { beside: null }],
+        ["whose list was read long ago", { listAt: LONG_AGO }],
+        ["whose list was voided since", { voided: true }],
+        ["whose people were never read", { peopleAt: null }],
+        ["whose people were read long ago", { peopleAt: LONG_AGO }],
+      ] as [string, Told][]
+    ).flatMap(([what, told]) =>
+      (["public_channel", "private_channel"] as const).map((surfaceKind) => ({
+        where: `a ${surfaceKind} ${what}`,
+        told: { ...told, surfaceKind },
+        ...CLOSED,
+      })),
+    ),
+  ])("the folders of $where", async ({ told, set, reads, writes }) => {
+    const gateway = gatewayAt();
+    const worker = await memberSession(gateway, "read_write");
+    const channel =
+      told === undefined
+        ? "C0NONE"
+        : (await inSlackChannel(worker, told)).channel;
+    await set?.(worker);
+    const folders = await everyFolder(worker, channel);
+    const answer = await gateway.memoryFiles(worker.principal, worker.scope);
+    expect([...(answer.folders ?? [])].sort()).toEqual(
+      Object.keys(reads).sort(),
+    );
+    expect(
+      Object.fromEntries(
+        answer.files.map((file) => [file.folder, file.path] as const),
+      ),
+    ).toEqual(
+      Object.fromEntries(
+        Object.entries(reads).map(([folder, whose]) => [
+          folder,
+          `of-${whose}.md`,
+        ]),
+      ),
+    );
+    // Nothing the worker is handed, its index too, says anything of another.
+    const said = JSON.stringify(answer);
+    for (const whose of folders) {
+      expect([whose, said.includes(`of-${whose}.md`)]).toEqual([
+        whose,
+        Object.values(reads).includes(whose),
+      ]);
+      expect([whose, said.includes(`by ${whose}\\n`)]).toEqual([
+        whose,
+        Object.values(reads).includes(whose),
+      ]);
+    }
+
+    const { turn_id, memory_access, memory_folder } = await handOut(
+      gateway,
+      worker,
+    );
+    expect(memory_folder ?? null).toBe(writes);
+    expect(memory_access).toBe(
+      writes !== null
+        ? "read_write"
+        : Object.keys(reads).length > 0
+          ? "read_only"
+          : "off",
+    );
+    await finish(gateway, worker, turn_id);
+    const before = await allMemory();
+    // It writes the one folder, whatever other one it names.
+    const directories = ["channel", "everyone", "me", "team"];
+    const handedIn = await gateway.memoryHarvest(worker.principal, {
+      ...worker.scope,
+      turn_id,
+      files: directories.map((directory) => note(`${directory}/new.md`)),
+      unread: [],
+    });
+    if (writes === null) {
+      expect(handedIn).toEqual({ refused: "turn_not_read_write" });
+      expect(await allMemory()).toEqual(before);
+      return;
+    }
+    expect(handedIn).toEqual({
+      files: directories.map((directory) =>
+        directory === writes
+          ? {
+              path: `${directory}/new.md`,
+              outcome: "accepted",
+              revision: 1,
+              body: null,
+            }
+          : { path: `${directory}/new.md`, outcome: "refused", reason: "path" },
+      ),
+    });
+    // Beside the file of the one whose folder it is.
+    const { documents } = await allMemory();
+    const [written, ...more] = documents.filter(
+      ({ path }) => path === "new.md",
+    );
+    expect(more).toEqual([]);
+    expect(
+      documents
+        .filter(({ folderId }) => folderId === written?.folderId)
+        .map(({ path }) => path)
+        .sort(),
+    ).toEqual(["new.md", `of-${reads[writes]}.md`]);
   });
 
   test.each([
-    ["people", { beside: "guest" }],
-    ["sharing", { shared: true }],
-    ["list", { voided: true }],
+    ["people", { beside: "guest" }, "channel"],
+    ["sharing", { shared: true }, "channel"],
+    ["list", { voided: true }, null],
   ] as const)(
-    "a channel's %s changed while a turn runs: the place table is read again for it and for the next",
-    async (_what, told) => {
+    "a channel's %s changed while a turn runs: what it hands in is refused, and the next turn reads by who is there now",
+    async (_what, told, next) => {
       const gateway = gatewayAt();
-      const worker = await memberSession(gateway, "read_write", 2);
+      let worker = await memberSession(gateway, "read_write", 2);
       const place = await inSlackChannel(worker, {});
-      await gateway.memoryFiles(worker.principal, worker.scope);
+      const seeded = await everyFolder(worker, place.channel);
+      const written = await allRevisions();
       const turnId = await ended(gateway, worker);
       await hearPeople(place.installationId, place.channel, told);
       if ("shared" in told) {
@@ -1321,9 +1697,29 @@ describe(`what a turn hands in at its end (${ENGINE})`, () => {
       expect(await handIn(gateway, worker, turnId)).toEqual({
         refused: "turn_not_read_write",
       });
-      await handOut(gateway, worker);
-      expect(await judged(worker.sessionId)).toEqual(["read_write", "off"]);
-      expect(await allRevisions()).toEqual([]);
+      expect(await allRevisions()).toEqual(written);
+      if (next === null) {
+        // Nothing to read: the worker stays, and takes its folders away.
+        expect((await handOut(gateway, worker)).memory_access).toBe("off");
+        return;
+      }
+      // Another worker takes it, handed the channel's folder for such company
+      // and nothing of the one before.
+      worker = await relieved(gateway, worker);
+      const answer = await gateway.memoryFiles(worker.principal, worker.scope);
+      expect(answer.folders).toEqual([next]);
+      for (const whose of seeded) {
+        expect([
+          whose,
+          JSON.stringify(answer).includes(`of-${whose}.`),
+        ]).toEqual([whose, whose === "outside"]);
+      }
+      // Its transcript holds what those from outside were not shown.
+      expect((await handOut(gateway, worker)).memory_access).toBe("read_only");
+      expect(await judged(worker.sessionId)).toEqual([
+        "read_write",
+        "read_only",
+      ]);
     },
   );
 
@@ -1336,6 +1732,7 @@ describe(`what a turn hands in at its end (${ENGINE})`, () => {
         db.execute(sql`UPDATE surface_bindings SET surface_kind = 'private_channel'
           WHERE id IN (SELECT surface_binding_id FROM session_links
             WHERE session_id = ${worker.sessionId})`),
+      { folders: ["everyone", "channel"], writes: "channel" },
     ],
     [
       "it is shown to its starter alone",
@@ -1343,40 +1740,56 @@ describe(`what a turn hands in at its end (${ENGINE})`, () => {
         db.execute(sql`INSERT INTO session_shares (session_id, owner_id, workspace_id, scope)
           SELECT id, owner_id, workspace_id, 'private' FROM sessions
           WHERE id = ${worker.sessionId}`),
+      { folders: ["everyone"], writes: null },
     ],
   ] as const)(
-    "a session of which, while a turn runs, %s: that turn's files are refused and the next is read-only",
-    async (_what, change) => {
+    "a session of which, while a turn runs, %s: that turn's files are refused and the next has the folders of those who read it now",
+    async (_what, change, { folders, writes }) => {
       const gateway = gatewayAt();
-      const worker = await memberSession(gateway, "read_write", 2);
-      const { channel } = await inSlackChannel(worker, {});
-      const conversation = await createPostgresConversationStore(
-        db,
-      ).findOrCreateConversation({
-        kind: "channel",
-        workspaceId: worker.workspaceId,
-        agentId: worker.agentId,
-        teamId: "T1",
-        channelId: channel,
-      });
-      await db
-        .update(sessions)
-        .set({ parentConversationId: conversation.id })
-        .where(eq(sessions.id, worker.sessionId));
-      await gateway.memoryFiles(worker.principal, worker.scope);
+      let worker = await memberSession(gateway, "read_write", 2);
+      await inSlackChannel(worker, {});
       const turnId = await ended(gateway, worker);
       await change(worker);
       expect(await handIn(gateway, worker, turnId)).toEqual({
         refused: "turn_not_read_write",
       });
-      await handOut(gateway, worker);
-      expect(await judged(worker.sessionId)).toEqual([
-        "read_write",
-        "read_only",
-      ]);
       expect(await allRevisions()).toEqual([]);
+      // The folders are the same ones: the same worker takes the next turn.
+      if (writes !== null) worker = await relieved(gateway, worker);
+      const answer = await gateway.memoryFiles(worker.principal, worker.scope);
+      expect(answer.folders).toEqual([...folders]);
+      const { memory_folder } = await handOut(gateway, worker);
+      expect(memory_folder ?? null).toBe(writes);
     },
   );
+
+  test("two turns one after the other whose readers differ: the second has no word of the first one's folder, in what its worker is handed or told", async () => {
+    const gateway = gatewayAt();
+    const first = await memberSession(gateway, "read_write", 2);
+    const seeded = await everyFolder(first, "C0NONE");
+    await shared("private")(first);
+    const mine = await gateway.memoryFiles(first.principal, first.scope);
+    expect(JSON.stringify(mine)).toContain("of-asker.md");
+    await finish(gateway, first, (await handOut(gateway, first)).turn_id);
+    // Its person shares it with somebody.
+    await db
+      .update(sessionShares)
+      .set({ scope: "people" })
+      .where(eq(sessionShares.sessionId, first.sessionId));
+    const second = await relieved(gateway, first);
+    expect(second.scope.attempt_id).not.toBe(first.scope.attempt_id);
+    const told = [
+      await gateway.memoryFiles(second.principal, second.scope),
+      await handOut(gateway, second),
+    ];
+    for (const whose of seeded) {
+      expect([whose, JSON.stringify(told).includes(`of-${whose}.`)]).toEqual([
+        whose,
+        whose === "everyone",
+      ]);
+    }
+    expect(told[1]).toMatchObject({ memory_access: "read_only" });
+  });
 
   test("Slack is asked before a turn is judged, at the folder, the hand-out and the harvest: what it tells then decides", async () => {
     let told: Told = {};
@@ -1392,14 +1805,13 @@ describe(`what a turn hands in at its end (${ENGINE})`, () => {
         },
       }),
     });
-    const seed = await mountedSession(gateway);
-    await handIn(gateway, seed, await ended(gateway, seed));
-
     const worker = await memberSession(gateway, "read_write");
     place = await inSlackChannel(worker, { peopleAt: null });
-    settled.length = 0;
-    const { files } = await gateway.memoryFiles(worker.principal, worker.scope);
-    expect(files.map((file) => file.path)).toEqual(["note.md"]);
+    const { folders } = await gateway.memoryFiles(
+      worker.principal,
+      worker.scope,
+    );
+    expect(folders).toEqual(["everyone"]);
     await hearPeople(place.installationId, place.channel, { peopleAt: null });
     const turnId = await ended(gateway, worker);
     expect(await judged(worker.sessionId)).toEqual(["read_write"]);
@@ -1444,33 +1856,49 @@ describe(`what a turn hands in at its end (${ENGINE})`, () => {
     }
   });
 
-  test("a routine's run is judged by the routine's channel", async () => {
+  test("a routine's run has the folders of the channel it posts in; it writes when a member's, and not when a guest's or nobody's known", async () => {
     const gateway = gatewayAt();
-    for (const [beside, expected] of [
-      ["member", "read_only"],
-      ["guest", "off"],
+    for (const [beside, writer, folder, expected] of [
+      ["member", "member", "everyone", "read_write"],
+      ["member", "guest", "everyone", "read_only"],
+      ["member", null, "everyone", "read_only"],
+      ["guest", "member", "channel", "read_write"],
+      ["guest", "guest", "channel", "read_only"],
     ] as const) {
       const worker = await memberSession(gateway, "read_write");
       const place = await slackChannel(worker, { beside });
+      await opensUnder(worker, place.channel);
       const routineId = crypto.randomUUID();
       await db.execute(sql`
         INSERT INTO routines (id, workspace_id, agent_id, name, instructions, schedule,
           time_zone, installation_id, channel_id, state, created_by_user_id)
         VALUES (${routineId}, ${worker.workspaceId}, ${worker.agentId}, ${beside}, 'i',
           '{"kind":"daily","time":"09:00"}', 'Asia/Seoul', ${place.installationId},
-          ${place.channel}, 'on', ${worker.userId})`);
+          ${place.channel}, 'on', ${writer === null ? null : worker.userId})`);
       await db.execute(sql`
         INSERT INTO routine_runs (id, routine_id, scheduled_at, state, session_id)
         VALUES (${crypto.randomUUID()}, ${routineId}, now(), 'open', ${worker.sessionId})`);
       await askedBy(worker.sessionId, {
         kind: "routine",
         id: routineId,
-        auth: null,
+        auth: {
+          method: "routine",
+          ...(writer === null ? {} : { slack_user_kind: writer }),
+        },
       });
-      await handOut(gateway, worker);
-      expect([beside, await judged(worker.sessionId)]).toEqual([
+      await allowGuests(db, worker.workspaceId, true);
+      const answer = await withGuestUseOpen(async () => {
+        const { folders } = await gateway.memoryFiles(
+          worker.principal,
+          worker.scope,
+        );
+        return { folders, ...(await handOut(gateway, worker)) };
+      });
+      expect([beside, writer, answer.folders, answer.memory_access]).toEqual([
         beside,
-        [expected],
+        writer,
+        [folder],
+        expected,
       ]);
     }
   });
@@ -1572,54 +2000,38 @@ describe(`what a turn hands in at its end (${ENGINE})`, () => {
     if (!wrote) expect(await allMemory()).toEqual(before);
     return {
       judged: (await judged(worker.sessionId))[0],
-      read: JSON.stringify(files).includes("- kept"),
+      read: files.some(({ path }) => path === "note.md"),
       wrote,
     };
   }
   const NOTHING = { judged: "off", read: false, wrote: false } as const;
   const READ = { judged: "read_only", read: true, wrote: false } as const;
-  const WROTE = { judged: "read_write", read: true, wrote: true } as const;
+  /** Everyone's folder alone, without the team's `note.md`. */
+  const OTHERS = { judged: "read_only", read: false, wrote: false } as const;
+  const WROTE = { judged: "read_write", read: false, wrote: true } as const;
 
-  test.each([
-    ["workspace", WROTE],
-    ["private", READ],
-    ["private_channel", READ],
-    ["people", READ],
-  ] as const)(
-    "in a %s session the turn of each asker is handed what the place table says",
-    async (scope, expected) => {
-      const gateway = gatewayAt();
-      await noted(gateway);
-      for (const who of ["team", "beside"] as const) {
-        const worker = await memberSession(gateway, "read_write");
-        const beside = await outsider(worker);
-        await db.insert(sessionShares).values({
-          sessionId: worker.sessionId,
-          ownerId: OWNER.ownerId,
-          workspaceId: worker.workspaceId,
-          scope,
-        });
-        if (scope === "people") {
-          await db.insert(schema.sessionShareTargets).values({
-            id: crypto.randomUUID(),
-            sessionId: worker.sessionId,
-            workspaceId: worker.workspaceId,
-            userId: beside,
-          });
-        }
-        if (who === "beside") {
-          await askedBy(worker.sessionId, onTheWeb(beside));
-          if (scope !== "people") await madeBy(worker.sessionId, beside);
-        }
-        expect({ who, ...(await reached(gateway, worker)) }).toEqual({
-          who,
-          ...(who === "team" ? expected : NOTHING),
-        });
-      }
-    },
-  );
+  test("in a session shared with somebody the turn of each asker is handed the same folder, not the team's to one of the team", async () => {
+    const gateway = gatewayAt();
+    await noted(gateway);
+    for (const who of ["team", "beside"] as const) {
+      const worker = await memberSession(gateway, "read_write");
+      const beside = await outsider(worker);
+      await shared("people")(worker);
+      await db.insert(schema.sessionShareTargets).values({
+        id: crypto.randomUUID(),
+        sessionId: worker.sessionId,
+        workspaceId: worker.workspaceId,
+        userId: beside,
+      });
+      if (who === "beside") await askedBy(worker.sessionId, onTheWeb(beside));
+      expect({ who, ...(await reached(gateway, worker)) }).toEqual({
+        who,
+        ...OTHERS,
+      });
+    }
+  });
 
-  test("a routine's, a key's and a woken turn is judged as its maker's", async () => {
+  test("a key's and a woken turn read what the session's readers may and write nothing, whoever made them; one of nobody known reads nothing", async () => {
     const gateway = gatewayAt();
     await noted(gateway);
     const makers = {
@@ -1628,17 +2040,6 @@ describe(`what a turn hands in at its end (${ENGINE})`, () => {
       nobody: async () => null,
     };
     const asks = {
-      routine: async (worker: Worker, maker: string | null) => {
-        const { installationId, channel } = await slackChannel(worker, {});
-        const id = crypto.randomUUID();
-        await db.execute(sql`
-          INSERT INTO routines (id, workspace_id, agent_id, name, instructions, schedule,
-            time_zone, installation_id, channel_id, state, created_by_user_id)
-          VALUES (${id}, ${worker.workspaceId}, ${worker.agentId}, ${id}, 'i',
-            '{"kind":"daily","time":"09:00"}', 'Asia/Seoul', ${installationId},
-            ${channel}, 'on', ${maker})`);
-        return { kind: "routine", id, auth: null };
-      },
       key: async (worker: Worker, maker: string | null) => {
         const id = crypto.randomUUID();
         await db.insert(schema.apiKeys).values({
@@ -1679,10 +2080,12 @@ describe(`what a turn hands in at its end (${ENGINE})`, () => {
         // A woken turn runs only for one who may still ask in the session.
         if (by !== null) await madeBy(worker.sessionId, by);
         await askedBy(worker.sessionId, await ask(worker, by));
+        // A session of somebody beside the team is not the team's alone.
+        const expected = who === "beside" ? OTHERS : READ;
         expect({ what, who, ...(await reached(gateway, worker)) }).toEqual({
           what,
           who,
-          ...(who === "team" ? READ : NOTHING),
+          ...(what === "woken" && who === "nobody" ? NOTHING : expected),
         });
       }
     }
@@ -1715,9 +2118,15 @@ describe(`what a turn hands in at its end (${ENGINE})`, () => {
       ["team, named by its input alone", known, "no place"],
     ] as [string, string[], string?][]) {
       const worker = await memberSession(gateway, "read_write");
-      const { channel } = await inSlackChannel(worker, {});
+      const { channel, installationId } = await inSlackChannel(worker, {});
       const slackUserId = `U${crypto.randomUUID().slice(0, 8)}`;
       if (who !== "nobody known") {
+        await db.insert(schema.slackPeopleKinds).values({
+          installationId,
+          slackUserId,
+          kind: "member",
+          seenAt: new Date(),
+        });
         await db.insert(schema.linkedAccounts).values({
           id: crypto.randomUUID(),
           workspaceId: worker.workspaceId,
@@ -1811,7 +2220,11 @@ describe(`what a turn hands in at its end (${ENGINE})`, () => {
       }).toEqual({
         who,
         otherwise,
-        ...(who === "team" ? WROTE : NOTHING),
+        // A member, whoever holds the account since.
+        ...(otherwise === "listed" ||
+        ["team", "beside", "team, unlinked since"].includes(who)
+          ? WROTE
+          : NOTHING),
       });
     }
   });
@@ -1917,23 +2330,23 @@ describe(`what a turn hands in at its end (${ENGINE})`, () => {
         },
       );
       const rerun = { ...worker, ...workerOf(next, launch.executionId) };
-      const { files } = await gateway.memoryFiles(rerun.principal, rerun.scope);
+      const { folders } = await gateway.memoryFiles(
+        rerun.principal,
+        rerun.scope,
+      );
       const handed = await handOut(gateway, rerun);
       expect(handed.turn_id).toBe("2");
-      expect({
-        judged: (await judged(sessionId))[1],
-        read: JSON.stringify(files).includes("- kept"),
-      }).toEqual(
-        who === "team"
-          ? { judged: "read_write", read: true }
-          : { judged: "off", read: false },
+      expect({ judged: (await judged(sessionId))[1], folders }).toEqual(
+        who === "another session's"
+          ? { judged: "off", folders: [] }
+          : { judged: "read_write", folders: ["everyone"] },
       );
     },
   );
 
   test("a turn answered while it ran is judged by who answered too", async () => {
     const gateway = gatewayAt();
-    for (const who of ["team", "beside"] as const) {
+    for (const who of ["member", "guest"] as const) {
       const worker = await mountedSession(gateway, 3);
       const turnId = await ended(gateway, worker);
       const [turn] = await db
@@ -1942,10 +2355,11 @@ describe(`what a turn hands in at its end (${ENGINE})`, () => {
         .where(
           and(eq(turns.sessionId, worker.sessionId), eq(turns.sequence, 1)),
         );
-      const answerer = who === "team" ? worker.userId : await outsider(worker);
+      const answerer = await teamPerson(db, worker.workspaceId);
+      await linkSlackAccount(db, { ...worker, userId: answerer, kind: who });
+      await allowGuests(db, worker.workspaceId, true);
       await turnAskedBy(worker.sessionId, 2, onTheWeb(worker.userId));
       await turnAskedBy(worker.sessionId, 3, onTheWeb(answerer));
-      await madeBy(worker.sessionId, answerer);
       await db.execute(sql`
         INSERT INTO pending_requests (request_id, session_id, turn_id, attempt_id, kind,
           payload, input_hash, expires_at, answered_at, resolved_at, answer_sequence,
@@ -1961,15 +2375,16 @@ describe(`what a turn hands in at its end (${ENGINE})`, () => {
       const answer = await handIn(gateway, worker, turnId, [
         note(`${worker.sessionId}.md`),
       ]);
-      expect([who, "files" in answer]).toEqual([who, who === "team"]);
-      // The same worker goes on: the team's own person next, then the answerer.
+      expect([who, "files" in answer]).toEqual([who, who === "member"]);
+      // The same worker goes on: the member who asked first, then the answerer.
       await ended(gateway, worker);
-      await handOut(gateway, worker);
-      expect([who, ...(await judged(worker.sessionId))]).toEqual(
-        who === "team"
-          ? [who, "read_write", "read_write", "read_write"]
-          : [who, "read_write", "read_only", "off"],
-      );
+      await withGuestUseOpen(() => handOut(gateway, worker));
+      expect([who, ...(await judged(worker.sessionId))]).toEqual([
+        who,
+        "read_write",
+        who === "member" ? "read_write" : "read_only",
+        who === "member" ? "read_write" : "off",
+      ]);
     }
   });
 
@@ -1999,106 +2414,75 @@ describe(`what a turn hands in at its end (${ENGINE})`, () => {
       },
     ],
   ] as const)(
-    "%s changed while a turn runs: the place table is read again for it and for the next",
+    "%s changed while a turn runs: what it hands in is refused, and the next turn has everyone's folder alone",
     async (_what, change) => {
       const gateway = gatewayAt();
       const worker = await memberSession(gateway, "read_write", 2);
-      await gateway.memoryFiles(worker.principal, worker.scope);
+      const seeded = await everyFolder(worker, "C0NONE");
+      const written = await allRevisions();
       const turnId = await ended(gateway, worker);
       await change(worker);
       expect(await handIn(gateway, worker, turnId)).toEqual({
         refused: "turn_not_read_write",
       });
-      await handOut(gateway, worker);
-      expect(await judged(worker.sessionId)).toEqual(["read_write", "off"]);
-      expect(await allRevisions()).toEqual([]);
+      const next = await relieved(gateway, worker);
+      const answer = await gateway.memoryFiles(next.principal, next.scope);
+      for (const whose of seeded) {
+        expect([
+          whose,
+          JSON.stringify(answer).includes(`of-${whose}.`),
+        ]).toEqual([whose, whose === "everyone"]);
+      }
+      await handOut(gateway, next);
+      expect(await judged(worker.sessionId)).toEqual([
+        "read_write",
+        "read_only",
+      ]);
+      expect(await allRevisions()).toEqual(written);
     },
   );
 
-  test("in a session two people ask in, each turn is judged by its own asker and those before it", async () => {
+  test("a guest's turn between two of a member's is handed nothing, and none from it on hands anything in", async () => {
     const gateway = gatewayAt();
     await noted(gateway);
-    for (const [order, access] of [
-      [
-        ["team", "beside", "team"],
-        ["read_write", "off", "read_only"],
-      ],
-      [
-        ["beside", "team"],
-        ["off", "read_only"],
-      ],
-    ] as const) {
-      const worker = await memberSession(
-        gateway,
-        "read_write",
-        order.length === 3 ? 3 : 2,
-      );
-      const beside = await outsider(worker);
-      await madeBy(worker.sessionId, beside);
-      for (const [at, who] of order.entries()) {
-        await turnAskedBy(
-          worker.sessionId,
-          at + 1,
-          onTheWeb(who === "team" ? worker.userId : beside),
-        );
-      }
-      const { files } = await gateway.memoryFiles(
-        worker.principal,
-        worker.scope,
-      );
-      expect([order, files.length > 0]).toEqual([order, order[0] === "team"]);
-      for (const who of order) {
-        const handed = await handOut(gateway, worker);
-        await finish(gateway, worker, handed.turn_id);
-        const before = await allMemory();
-        const writes = who === "team" && handed.turn_id === "1";
-        const answer = await handIn(gateway, worker, handed.turn_id, [
-          note(`${worker.sessionId}-${handed.turn_id}.md`),
-          // An empty folder read as its files deleted takes none out.
-          ...(writes ? [] : [{ ...note(), base_revision: 1, body: null }]),
-        ]);
-        expect([order, handed.turn_id, "files" in answer]).toEqual([
-          order,
-          handed.turn_id,
-          writes,
-        ]);
-        if (!writes) expect(await allMemory()).toEqual(before);
-      }
-      expect(await judged(worker.sessionId)).toEqual([...access]);
+    const worker = await mountedSession(gateway, 3);
+    const guest = await teamPerson(db, worker.workspaceId);
+    await linkSlackAccount(db, { ...worker, userId: guest, kind: "guest" });
+    await allowGuests(db, worker.workspaceId, true);
+    await turnAskedBy(worker.sessionId, 2, onTheWeb(guest));
+    for (const access of ["read_write", "off", "read_only"] as const) {
+      const handed = await withGuestUseOpen(() => handOut(gateway, worker));
+      expect(handed.memory_access).toBe(access);
+      await finish(gateway, worker, handed.turn_id);
+      const before = await allMemory();
+      const writes = access === "read_write";
+      const answer = await handIn(gateway, worker, handed.turn_id, [
+        note(`${worker.sessionId}-${handed.turn_id}.md`),
+        // An empty folder read as its files deleted takes none out.
+        ...(writes ? [] : [{ ...note(), base_revision: 1, body: null }]),
+      ]);
+      expect([handed.turn_id, "files" in answer]).toEqual([
+        handed.turn_id,
+        writes,
+      ]);
+      if (!writes) expect(await allMemory()).toEqual(before);
     }
   });
 
-  test("a cut-off turn's input put before the next, and the agent's own turn, count whose they were", async () => {
+  test("a cut-off turn's input put before the next counts whose it was", async () => {
     const gateway = gatewayAt();
     await noted(gateway);
     await markCutTurnRetrySince(db);
-    for (const first of ["team", "beside"] as const) {
-      // The agent's own turn, after somebody's.
-      const own = await memberSession(gateway, "read_write", 2);
-      const who = first === "team" ? own.userId : await outsider(own);
-      await madeBy(own.sessionId, who);
-      await turnAskedBy(own.sessionId, 1, onTheWeb(who));
-      await turnAskedBy(own.sessionId, 2, {
-        kind: "agent",
-        id: own.agentId,
-        auth: null,
-      });
-      await ended(gateway, own);
-      await handOut(gateway, own);
-      expect([first, (await judged(own.sessionId))[1]]).toEqual([
-        first,
-        first === "team" ? "read_only" : "off",
-      ]);
+    for (const first of ["member", "guest"] as const) {
       // A turn cut off before it answered goes in again with the next one that
       // reaches the engine: the second here never did.
       const cut = await memberSession(gateway, "read_write", 3);
-      await turnAskedBy(
-        cut.sessionId,
-        1,
-        onTheWeb(first === "team" ? cut.userId : await outsider(cut)),
-      );
+      const asker = await teamPerson(db, cut.workspaceId);
+      await linkSlackAccount(db, { ...cut, userId: asker, kind: first });
+      await allowGuests(db, cut.workspaceId, true);
+      await turnAskedBy(cut.sessionId, 1, onTheWeb(asker));
       await db.execute(sql`UPDATE turns SET status = 'failed', ended_at = now(),
-          started_at = now(), memory_access = 'read_write',
+          started_at = now(), memory_access = 'off', memory_folder_ids = '{}',
           attempt_id = ${cut.scope.attempt_id},
           terminal_reason = CASE sequence WHEN 1 THEN ${TURN_WORKER_GONE_REASON}
             ELSE ${TURN_INTERRUPTED_BEFORE_INPUT_REASON} END
@@ -2106,7 +2490,7 @@ describe(`what a turn hands in at its end (${ENGINE})`, () => {
       await db.execute(sql`DELETE FROM queue_messages WHERE turn_id IN
         (SELECT id FROM turns WHERE session_id = ${cut.sessionId} AND sequence < 3)`);
       const { files } = await gateway.memoryFiles(cut.principal, cut.scope);
-      const { message } = await handOut(gateway, cut);
+      const { message } = await withGuestUseOpen(() => handOut(gateway, cut));
       expect({
         first,
         again: message.includes(CUT_OFF_INPUT_LINE),
@@ -2115,75 +2499,61 @@ describe(`what a turn hands in at its end (${ENGINE})`, () => {
       }).toEqual({
         first,
         again: true,
-        read: first === "team",
-        judged: first === "team" ? "read_write" : "off",
+        read: first === "member",
+        judged: first === "member" ? "read_write" : "off",
       });
     }
   });
 
-  test("a turn no session answers is judged by its asker, and by whether other posts are answered with it", async () => {
-    const gateway = gatewayAt();
-    const worker = await noted(gateway);
-    const paths = async (userId: string, posts: number) => {
-      const { channel } = await slackChannel(worker, {});
+  test("a turn no session answers reads by its channel whichever member asks, and nothing for one whose account is another organization's", async () => {
+    const worker = await memberSession(gatewayAt(), "read_write");
+    const { channel } = await slackChannel(worker, {});
+    await everyFolder(worker, channel);
+    const paths = async (userId: string) => {
       const { turnId, scope } = await conversationTurnOf(
         db,
         { ...worker, userId },
         { teamId: "T1", channelId: channel },
       );
-      await db
-        .update(schema.conversationTurns)
-        .set({
-          sources: {
-            direct: Array.from({ length: posts }, (_, at) => ({
-              team_id: "T1",
-              channel_id: channel,
-              ts: `100.00000${at}`,
-            })),
-            inherited: [],
-          },
-        })
-        .where(eq(schema.conversationTurns.id, turnId));
-      const files = await memoryOf().conversationFolder(turnId, scope);
-      return files?.map((file) => file.path) ?? null;
+      const handed = await memoryOf().conversationFolders(turnId, scope);
+      return handed?.files.map((file) => file.path) ?? null;
     };
-    expect(await paths(worker.userId, 1)).toEqual(["note.md"]);
-    expect(await paths(await outsider(worker), 1)).toBeNull();
-    expect(await paths(worker.userId, 2)).toBeNull();
+    expect(await paths(worker.userId)).toEqual(["of-everyone.md"]);
+    expect(await paths(await outsider(worker))).toEqual(["of-everyone.md"]);
     // Somebody of the team whose Slack account is another organization's.
     const userId = await teamPerson(db, worker.workspaceId);
     await linkSlackAccount(db, { ...worker, userId, kind: "external" });
-    expect(await paths(userId, 1)).toBeNull();
+    expect(await paths(userId)).toBeNull();
   });
 
-  test("a turn no session answers is judged by its channel", async () => {
-    const gateway = gatewayAt();
-    const worker = await mountedSession(gateway);
-    await handIn(gateway, worker, await ended(gateway, worker));
-    for (const [beside, paths] of [
-      ["member", ["note.md"]],
-      ["guest", null],
-    ] as const) {
+  test.each([
+    ["member", "of-everyone.md"],
+    ["guest", "of-outside.md"],
+  ] as const)(
+    "a turn no session answers is judged by its channel, a %s beside its asker",
+    async (beside, path) => {
+      const worker = await memberSession(gatewayAt(), "read_write");
       const { installationId, channel } = await slackChannel(worker, {
         peopleAt: null,
       });
+      await everyFolder(worker, channel);
       const { turnId, scope } = await conversationTurnOf(db, worker, {
         teamId: "T1",
         channelId: channel,
       });
-      const files = await createMemoryService(
+      const handed = await createMemoryService(
         createPostgresMemoryStore(db, "disabled"),
         // Slack is asked first, and tells who is there.
         { settle: () => hearPeople(installationId, channel, { beside }) },
-      ).conversationFolder(turnId, scope);
-      expect([beside, files?.map((file) => file.path) ?? null]).toEqual([
+      ).conversationFolders(turnId, scope);
+      expect([beside, handed?.files.map((file) => file.path)]).toEqual([
         beside,
-        paths === null ? null : [...paths],
+        [path],
       ]);
-    }
-  });
+    },
+  );
 
-  test("an older worker's attempt, handed no folder, hands nothing in though its turn was judged read-write; an attempt handed the folder does", async () => {
+  test("an older worker's attempt, handed no folder, has its turn told of none and hands nothing in; an attempt handed the folder does", async () => {
     const gateway = gatewayAt();
     const handedAt = async (worker: { scope: { attempt_id: string } }) => {
       const [row] = await db
@@ -2198,8 +2568,10 @@ describe(`what a turn hands in at its end (${ENGINE})`, () => {
 
     // An older worker asks for no folder, and its attempt is handed none.
     const older = await memberSession(gateway, "read_write");
-    const olderTurn = await ended(gateway, older);
-    expect(await judged(older.sessionId)).toEqual(["read_write"]);
+    const { input } = await gateway.nextInput(older.principal, older.scope);
+    const olderTurn = input?.turn_id ?? "";
+    expect(input?.memory_access).toBe("off");
+    await finish(gateway, older, olderTurn);
     expect(await handedAt(older)).toBeNull();
     expect(
       await handIn(gateway, older, olderTurn, [note("from-older.md")]),
@@ -2287,7 +2659,7 @@ describe(`what a turn hands in at its end (${ENGINE})`, () => {
 });
 
 describe(`what an attempt could not tell of its turns' files, for the session's next attempt (${ENGINE})`, () => {
-  const asks = { agent_memory: true } as const;
+  const asks = { agent_memory: true, agent_memory_folders: true } as const;
   const first = (gateway: WorkerGateway, queued: 1 | 2 = 1) =>
     sessionClaim(db, gateway, OWNER, {
       before: async (sessionId) => {

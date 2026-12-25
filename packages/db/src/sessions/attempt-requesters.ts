@@ -240,7 +240,7 @@ type Voice<Turn extends AskedTurn> =
  * Everyone whose words the turns take in: who asked for each, and of a
  * session's turn (`id`) also who wrote what it was given beside its own input
  * and who answered what it asked. What a turn's tools are lent
- * (`anyOutside`) and how the agent's memory reaches it (`askedInsideAgent`)
+ * (`anyOutside`) and how the agent's memory reaches it (`turnVoiceKindOf`)
  * are both judged on this list, and on nobody else.
  */
 async function voicesOf<Turn extends AskedTurn & { id?: number }>(
@@ -542,7 +542,7 @@ const ranBefore = (db: Database, sessionId: string, sequence: number | null) =>
  * Whether anyone whose words a turn the session ran before `sequence` took in
  * is outside (`anyOutside`).
  */
-const outsiderBefore = async (
+export const outsiderBefore = async (
   db: Database,
   sessionId: string,
   sequence: number | null,
@@ -1002,6 +1002,85 @@ export const turnRequestersOf = (
     turn.sessionId,
     sql`own.sequence IN (${turn.sequence}, ${turn.prepended ?? turn.sequence})`,
   );
+
+/** What Slack last told of these people, each kind once, as `storedRequester`. */
+async function slackKindsOf(
+  db: Database,
+  workspaceId: string,
+  ids: readonly string[],
+): Promise<PersonKind[]> {
+  return rowsOf<{ kind: PersonKind }>(
+    await db.execute(sql`
+      SELECT DISTINCT COALESCE(told.kind, 'unknown') AS kind
+      FROM unnest(${sql.param(ids)}::text[]) AS who (id)
+      LEFT JOIN LATERAL (
+        SELECT k.kind FROM slack_people_kinds k
+        JOIN slack_installations i ON i.id = k.installation_id
+        WHERE i.workspace_id = ${workspaceId}::uuid AND k.slack_user_id = who.id
+        ORDER BY k.seen_at DESC, (k.kind = 'member') LIMIT 1) told ON true`),
+  ).map(({ kind }) => kind);
+}
+
+const WIDEST_FIRST = ["unknown", "external", "guest", "member"] as const;
+
+/**
+ * The widest kind among everyone whose words a turn takes in (`voicesOf`), its
+ * asker's and those it counts with (`turnRequestersOf`); null when no one's
+ * is known to Slack. Judged as `anyOutside` does, but a post an older release
+ * kept no writer of is looked for among the session's inputs.
+ */
+export async function turnVoiceKindOf(
+  db: Database,
+  workspaceId: string,
+  turn: Parameters<typeof turnRequestersOf>[1],
+): Promise<TurnRequesterKind> {
+  const kinds: TurnRequesterKind[] = [];
+  const people: { kind: string | null; id: string | null }[] = [];
+  const unrecorded: number[] = [];
+  // Whose kind their own turn says: an old post of theirs asks nothing more.
+  const askers = new Set<string | null>();
+  for (const voice of await voicesOf(db, await turnRequestersOf(db, turn))) {
+    if (voice.by === "asker") {
+      kinds.push(voice.turn.kind);
+      if (voice.turn.requesterKind === "user") {
+        askers.add(voice.turn.requesterId);
+      }
+    } else if (voice.by === "answerer") {
+      // An approval is no input to the turn.
+      if (!voice.question) continue;
+      kinds.push(
+        voice.kind ?? (await userKindNow(db, workspaceId, voice.userId)),
+      );
+    } else if (voice.turnId !== null) unrecorded.push(voice.turnId);
+    else if (voice.author.kind === "user") {
+      people.push({ kind: "user", id: voice.author.id });
+    } else if (voice.author.kind !== "agent") {
+      const { standing } = voice.author;
+      kinds.push(standing === "unrecorded" ? "unknown" : standing);
+    }
+  }
+  const posts = await postsOf(db, unrecorded);
+  const writers: string[] = [];
+  for (const { kind, id } of await authorsOf(db, workspaceId, posts)) {
+    if (kind === "slack_user" && id !== null) writers.push(id);
+    else if (kind !== "user" || !askers.has(id)) people.push({ kind, id });
+  }
+  for (const some of inParts(writers)) {
+    kinds.push(...(await slackKindsOf(db, workspaceId, some)));
+  }
+  for (const { kind, id } of eachOnce(people)) {
+    kinds.push(
+      kind === null || id === null
+        ? "unknown"
+        : await creditedRequesterKindOf(db, workspaceId, {
+            requesterKind: kind,
+            requesterId: id,
+            requesterAuth: null,
+          }),
+    );
+  }
+  return WIDEST_FIRST.find((kind) => kinds.includes(kind)) ?? null;
+}
 
 /**
  * Whether anyone whose words the counted turns take in (`voicesOf`) is outside.

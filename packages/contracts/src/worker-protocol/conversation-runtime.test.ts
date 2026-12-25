@@ -409,6 +409,7 @@ describe("what a runtime says it knows when it asks for a turn", () => {
       "instructions_notice",
       "instructions_bytes",
       "beats_at_once",
+      "memory_folders",
       "later_field",
     ]);
     for (const takes of ["reads_first", [""], [7]]) {
@@ -622,6 +623,7 @@ describe("the repository read tools a conversation turn carries", () => {
       "instructions_notice",
       "instructions_bytes",
       "beats_at_once",
+      "memory_folders",
     ]);
   });
 });

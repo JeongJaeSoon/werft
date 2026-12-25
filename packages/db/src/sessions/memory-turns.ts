@@ -20,7 +20,7 @@ import { memoryFolderKeys, memoryFoldersOf } from "../memory/index.ts";
 import type { Database } from "../queries.ts";
 import { attempts, sessions, turns } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
-import { turnRequestersOf } from "./attempt-requesters.ts";
+import { outsiderBefore, turnVoiceKindOf } from "./attempt-requesters.ts";
 import { type MemoryReaders, sessionAudiences } from "./memory-audience.ts";
 import { nextTurnOf } from "./next-turn.ts";
 
@@ -395,26 +395,25 @@ export async function memoryNow(
     agent,
     readers,
   );
-  const kinds = (
-    await turnRequestersOf(tx, {
-      sessionId: session.id,
-      sequence: turn.sequence,
-      prepended: input.prepended,
-    })
-  ).map((one) => one.kind);
+  // What someone from outside said in the session before is not written down
+  // for members: only a folder that is theirs too takes it.
+  const membersOnly =
+    audiences.some(({ kind }) => kind !== "shared_channel") &&
+    (await outsiderBefore(tx, session.id, turn.sequence));
   const memory = await heldMemoryOf(tx, agent, {
     agentAccess: of.agentAccess,
     ceiling: of.ceiling,
     audiences,
     requesterKind:
       requesterKindSchema.safeParse(turn.requesterKind).data ?? "unknown",
-    askerKind:
-      (["unknown", "external", "guest"] as const).find((kind) =>
-        kinds.includes(kind),
-      ) ?? null,
+    askerKind: await turnVoiceKindOf(tx, of.workspaceId, {
+      sessionId: session.id,
+      sequence: turn.sequence,
+      prepended: input.prepended,
+    }),
     preview: session.preview,
     conversation: false,
-    taken: await takenIn(tx, turn, personUserId),
+    taken: membersOnly ? "unknown" : await takenIn(tx, turn, personUserId),
   });
   return {
     ...memory,

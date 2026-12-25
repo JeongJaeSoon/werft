@@ -378,9 +378,9 @@ describe("writing to an agent in the person's own DM", () => {
         [agentId],
       )
     ).rows;
-    const files = await createMemoryService(
+    const handed = await createMemoryService(
       schema.createPostgresMemoryStore(db, "disabled"),
-    ).conversationFolder(
+    ).conversationFolders(
       conversationTurnIdSchema.parse(turn?.id),
       conversationTurnScopeSchema.parse({
         workspace_id: workspaceId,
@@ -389,7 +389,12 @@ describe("writing to an agent in the person's own DM", () => {
         topic_id: sent.topic_id,
       }),
     );
-    expect(files?.map((file) => file.path) ?? []).toEqual([]);
+    // Everyone's and their own, and not the file that is in no folder yet.
+    expect(handed).toMatchObject({
+      directories: ["everyone", "me"],
+      files: [],
+    });
+    expect(JSON.stringify(handed)).not.toContain("note.md");
   });
 
   test("the same client_message_id twice with the same body answers the same message and one turn; with another body 409 IDEMPOTENCY_CONFLICT, nothing kept", async () => {

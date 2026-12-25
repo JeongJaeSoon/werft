@@ -55,7 +55,8 @@ export async function memoryFoldersOf(
       .insert(memoryFolders)
       .values(
         missing.map(({ key: { kind, ...of }, text }) => ({
-          ...agent,
+          workspaceId: agent.workspaceId,
+          agentId: agent.agentId,
           kind,
           key: text,
           ...of,

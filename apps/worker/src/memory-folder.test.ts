@@ -160,6 +160,121 @@ describe("the agent's memory folder on a worker", () => {
     expect(engineWrite(join(folder.path, "fresh.md"), "x")).toBe(false);
   });
 
+  describe("divided by the server into several folders", () => {
+    const several = () =>
+      new MemoryFolder(
+        home(),
+        [
+          { folder: "everyone", path: "a.md", body: "a\n", revision: 1 },
+          { folder: "team", path: "notes/b.md", body: "b\n", revision: 2 },
+        ],
+        {
+          folders: ["everyone", "team", "me"],
+          index: "- [a](everyone/a.md)\n",
+        },
+      );
+    const ALL = ["MEMORY.md", "everyone/a.md", "team/notes/b.md"];
+    const NEW = ["n.md", "everyone/n.md", "team/n.md", "me/n.md"];
+
+    test("each is a directory beside the server's index, an empty one too, all closed", () => {
+      const folder = several();
+      folder.layOut();
+      expect(readdirSync(folder.path).sort()).toEqual([
+        "MEMORY.md",
+        "everyone",
+        "me",
+        "team",
+      ]);
+      expect(readFileSync(join(folder.path, "MEMORY.md"), "utf8")).toBe(
+        "- [a](everyone/a.md)\n",
+      );
+      expect(readFileSync(join(folder.path, "team/notes/b.md"), "utf8")).toBe(
+        "b\n",
+      );
+      for (const path of [...ALL, ...NEW]) {
+        expect([path, engineWrite(join(folder.path, path), "x")]).toEqual([
+          path,
+          false,
+        ]);
+      }
+    });
+
+    test("a turn writes the one it is given alone, and a turn given none, or one that is not there, writes nothing", () => {
+      const folder = several();
+      folder.layOut();
+      for (const [access, writes] of [
+        ["read_write", "team"],
+        ["read_write", "me"],
+        ["read_write", undefined],
+        ["read_write", "channel"],
+        ["read_write", ""],
+        ["read_only", "team"],
+      ] as const) {
+        folder.turnStarts(access, writes);
+        const open =
+          access === "read_write" && (writes === "team" || writes === "me")
+            ? `${writes}/`
+            : null;
+        for (const path of [...ALL, ...NEW]) {
+          expect([
+            access,
+            writes,
+            path,
+            engineWrite(join(folder.path, path), "x"),
+          ]).toEqual([
+            access,
+            writes,
+            path,
+            open !== null && path.startsWith(open),
+          ]);
+        }
+        folder.turnEnded();
+      }
+    });
+
+    test("only what a turn left in the one it writes is handed in, whatever it opened and wrote elsewhere", () => {
+      const folder = several();
+      folder.layOut();
+      folder.turnStarts("read_write", "me");
+      for (const at of ["", "everyone", "team", "team/notes"]) {
+        chmodSync(join(folder.path, at), 0o700);
+      }
+      for (const path of NEW) writeFileSync(join(folder.path, path), "new\n");
+      rmSync(join(folder.path, "MEMORY.md"));
+      rmSync(join(folder.path, "team/notes/b.md"));
+      expect(folder.changes()).toEqual([
+        { path: "me/n.md", baseRevision: null, body: Buffer.from("new\n") },
+      ]);
+      folder.turnEnded();
+      expect(readdirSync(join(folder.path, "me"))).toEqual([]);
+      expect(readdirSync(join(folder.path, "team"))).toEqual(["notes"]);
+      // The next turn writes another one, and the first is closed again.
+      folder.turnStarts("read_write", "team");
+      expect(engineWrite(join(folder.path, "me/n.md"), "x")).toBe(false);
+      rmSync(join(folder.path, "team/notes/b.md"));
+      expect(folder.changes()).toEqual([
+        { path: "team/notes/b.md", baseRevision: 2, body: null },
+      ]);
+    });
+
+    test("a file of a folder that was not handed over, or a folder of another name, is refused before anything is laid out", () => {
+      for (const folder of ["channel", "..", ""]) {
+        expect(() =>
+          new MemoryFolder(home(), [{ folder, path: "a.md", body: "a\n" }], {
+            folders: ["everyone"],
+            index: "",
+          }).layOut(),
+        ).toThrow();
+      }
+      expect(() =>
+        new MemoryFolder(home(), [], {
+          folders: ["../out"],
+          index: "",
+        }).layOut(),
+      ).toThrow();
+    });
+  });
+
   test.skipIf(process.getuid?.() === 0)(
     "what a turn left of a folder that could not be put back is no later turn's change",
     () => {

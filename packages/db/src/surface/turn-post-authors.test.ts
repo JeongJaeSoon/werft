@@ -176,12 +176,12 @@ const AUTHORS: Record<
   "a member on another team": {
     ...slackUser(TEAMLESS, "member"),
     outside: false,
-    memory: "off",
+    memory: "read_write",
   },
   "a member whose id is linked for another Slack team alone": {
     ...slackUser(ELSEWHERE, "member"),
     outside: false,
-    memory: "off",
+    memory: "read_write",
   },
   // An account linked as a member's, and a guest in Slack since.
   "one Slack now says is a guest": {
@@ -207,7 +207,7 @@ const AUTHORS: Record<
   "a bot of the workspace": {
     ...bot("member"),
     outside: false,
-    memory: "off",
+    memory: "read_write",
   },
   "another organization's bot": {
     ...bot("external"),
@@ -490,7 +490,7 @@ describe("a turn's memory is judged by who reads its session", () => {
     [
       string,
       (s: SlackAcceptanceStage, sessionId: string) => Promise<unknown>,
-      "read_write" | "read_only",
+      "read_write" | "read_only" | "off",
     ]
   >([
     ["a public channel's", (s) => alsoBound(s, "public_channel"), "read_write"],
@@ -499,7 +499,7 @@ describe("a turn's memory is judged by who reads its session", () => {
       (s) => alsoBound(s, "private_channel"),
       "read_only",
     ],
-    ["a channel's of no known kind", kindUnknown, "read_only"],
+    ["a channel's of no known kind", kindUnknown, "off"],
     [
       "one shown to its starter alone",
       (_s, sessionId) => shownTo(sessionId, "private"),
@@ -571,11 +571,7 @@ describe("a turn's memory is judged by who reads its session", () => {
     async (scope, memory) => {
       const source = await started(slackStart(await stage()));
       await shownTo(source.sessionId, scope);
-      const handed = (await judged(source)).memory;
-      await db
-        .update(turns)
-        .set({ startedAt: new Date(), memoryAccess: handed })
-        .where(eq(turns.id, (await rowOf(source)).id));
+      await handOut(source);
       const fork = await readWriteSession();
       await forked(fork, source, 0);
       await shownTo(source.sessionId, "private");
@@ -584,13 +580,30 @@ describe("a turn's memory is judged by who reads its session", () => {
   );
 });
 
+/** Hands the turn out with the memory it is judged to have now. */
+async function handOut(at: Turn) {
+  const { access, read, write } = await memorySince(
+    db,
+    at.sessionId,
+    at.sequence,
+    slackSessionPlaceParticipation,
+  );
+  await db
+    .update(turns)
+    .set({
+      startedAt: new Date(),
+      memoryAccess: access,
+      memoryFolderIds: read.map(({ id }) => id),
+      memoryWriteFolderId: write?.id ?? null,
+    })
+    .where(eq(turns.id, (await rowOf(at)).id));
+  return access;
+}
+
 /** A session whose one turn was handed out read-write. */
 async function readWriteSession(s?: SlackAcceptanceStage) {
   const at = await started(slackStart(s ?? (await stage())));
-  await db
-    .update(turns)
-    .set({ startedAt: new Date(), memoryAccess: "read_write" })
-    .where(eq(turns.id, (await rowOf(at)).id));
+  expect(await handOut(at)).toBe("read_write");
   return at;
 }
 
@@ -612,9 +625,12 @@ test("a fork's memory is no wider than its source's turns up to the copied check
   const source = await session();
   const first = await rowOf(source);
   const { id: _, ...later } = first;
-  await db
-    .insert(turns)
-    .values({ ...later, sequence: 2, memoryAccess: "read_only" });
+  await db.insert(turns).values({
+    ...later,
+    sequence: 2,
+    memoryAccess: "read_only",
+    memoryWriteFolderId: null,
+  });
   const second = await rowOf({ ...source, sequence: 2 });
   await db.insert(schema.checkpoints).values(
     [first.id, second.id, null].map((turnId, revision) => ({
@@ -694,7 +710,10 @@ describe("what a look-around run's channels were read of", () => {
       ts: SECOND_TS,
       deletedAt: new Date(),
     });
-    expect(await readWith(MEMBER)).toEqual({ outside: false, memory: "off" });
+    expect(await readWith(MEMBER)).toEqual({
+      outside: false,
+      memory: "read_write",
+    });
     expect(await readWith(slackUser(WRITER, "guest"))).toEqual({
       outside: true,
       memory: "off",
@@ -809,44 +828,48 @@ describe("a conversation turn that searched Slack's public channels", () => {
 
   for (const from of ["slack", "web"] as const) {
     for (const [what, open] of Object.entries(HANDED)) {
-      test(`[보안] asked in ${from}: ${what} has its tools and no memory, and has both when it found nothing`, async () => {
-        for (const [found, method, memory] of [
-          [{ posts: 2 }, "search", "off"],
-          [{ posts: 0 }, "search", "read_write"],
-          [{ posts: 0, refused: "search_off" }, "search", "read_write"],
+      // It is given only posts Slack said a member wrote.
+      test(`[보안] asked in ${from}: ${what} has its tools and memory, whether it found any`, async () => {
+        for (const [found, method] of [
+          [{ posts: 2 }, "search"],
+          [{ posts: 0 }, "search"],
+          [{ posts: 0, refused: "search_off" }, "search"],
           // One read by name keeps its writers with the posts instead.
-          [{ posts: 2 }, "history", "read_write"],
+          [{ posts: 2 }, "history"],
         ] as const) {
           const s = await stage();
           await asked(s);
           const at = await open(s, await searched(s, from, found, method));
-          expect(await judged(at)).toEqual({ outside: false, memory });
+          expect(await judged(at)).toEqual({
+            outside: false,
+            memory: "read_write",
+          });
         }
       });
     }
   }
 
-  test("[보안] its task's later turns remember nothing new, and one run again has no memory at all", async () => {
+  test("[보안] its task's later turns, and one run again, have what the first had", async () => {
     const s = await stage();
     await asked(s);
     const at = await task(s, await searched(s, "slack", { posts: 1 }), ASKER);
     const first = await rowOf(at);
     const { id: _, ...rest } = first;
+    await handOut(at);
     await db
       .update(turns)
-      .set({ startedAt: new Date(), memoryAccess: "off", status: "completed" })
+      .set({ attemptId: randomUUID(), status: "completed" })
       .where(eq(turns.id, first.id));
     await db.insert(turns).values([
       { ...rest, sequence: 2, textAuthors: [] },
       { ...rest, sequence: 3, textAuthors: textAuthorsAgain(first) as never },
     ]);
-    const next = await judged({ ...at, sequence: 2 });
-    expect(next.outside).toBe(false);
-    expect(next.memory).not.toBe("read_write");
-    expect(await judged({ ...at, sequence: 3 })).toEqual({
-      outside: false,
-      memory: "off",
-    });
+    for (const sequence of [2, 3]) {
+      expect(await judged({ ...at, sequence })).toEqual({
+        outside: false,
+        memory: "read_write",
+      });
+    }
   });
 });
 
@@ -1032,7 +1055,12 @@ test("what an earlier turn was given counts for a later one's memory, and not fo
   );
   await db
     .update(turns)
-    .set({ startedAt: new Date(), memoryAccess: "off", status: "completed" })
+    .set({
+      startedAt: new Date(),
+      attemptId: randomUUID(),
+      memoryAccess: "off",
+      status: "completed",
+    })
     .where(eq(turns.id, (await rowOf(guests)).id));
   await db
     .update(sessions)

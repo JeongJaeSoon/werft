@@ -313,11 +313,32 @@ describe("conversation turns over the memory queue", () => {
     expect(h.at().getTime()).toBe(before);
   });
 
-  test("a turn is handed out with its agent's memory folder as it stands then; with memory off, or a folder that cannot be read, without one", async () => {
+  const HANDED_FOLDERS = {
+    key: "f1",
+    directories: ["everyone" as const],
+    index: "- [note](everyone/note.md)\n",
+    files: [
+      {
+        directory: "everyone" as const,
+        path: "note.md",
+        body: "- kept\n",
+        revision: 3,
+      } as never,
+    ],
+  };
+  const CARRIED_FOLDERS = {
+    key: "f1",
+    folders: ["everyone" as const],
+    index: "- [note](everyone/note.md)\n",
+    files: [{ folder: "everyone" as const, path: "note.md", body: "- kept\n" }],
+  };
+
+  test("a turn is handed out with its agent's memory folders as they stand then; with memory off, or folders that cannot be read, or a runtime that takes none, without them", async () => {
     const taken = async (
       memory: NonNullable<
         Parameters<typeof createConversationRuntimeTurns>[0]["memory"]
       >,
+      takes: readonly string[] = ["memory_folders"],
     ) => {
       const turns = createConversationRuntimeTurns({
         queue: createMemoryConversationTurnQueue(),
@@ -326,32 +347,43 @@ describe("conversation turns over the memory queue", () => {
       });
       const turn = queued();
       await turns.queue.enqueue(turn, entryAt(START));
-      const out = await turns.nextTurn({ runtimeId: runtimeA, waitMs: 0 });
+      const out = await turns.nextTurn({
+        runtimeId: runtimeA,
+        waitMs: 0,
+        takes,
+      });
       if (out === null) throw new Error("not taken");
       return { turn, out };
     };
     const asked: unknown[] = [];
-    const on = await taken(async (...of) => {
+    const read = async (...of: unknown[]) => {
       asked.push(of);
-      return [{ path: "MEMORY.md", body: "- kept\n", revision: 3 } as never];
-    });
-    // The folder for the turn, of its own workspace and agent, path and body only.
+      return HANDED_FOLDERS;
+    };
+    const on = await taken(read);
+    // The folders for the turn, of its own workspace and agent, and of each
+    // file its folder, path and body only.
     expect(asked).toEqual([[on.turn.turn_id, on.turn.scope]]);
-    expect(on.out.memory).toEqual({
-      files: [{ path: "MEMORY.md", body: "- kept\n" }],
-    });
-    expect((await taken(async () => null)).out).not.toHaveProperty("memory");
+    expect(on.out.memory_folders).toEqual(CARRIED_FOLDERS);
+    expect((await taken(async () => null)).out).not.toHaveProperty(
+      "memory_folders",
+    );
     const unread = await taken(async () => {
       throw new Error("the database is away");
     });
     expect(unread.out.turn_id).toBe(unread.turn.turn_id);
-    expect(unread.out).not.toHaveProperty("memory");
+    expect(unread.out).not.toHaveProperty("memory_folders");
+    // A runtime that did not say it takes them is told of no memory at all.
+    const older = await taken(read, ["reads_first"]);
+    expect(asked).toHaveLength(1);
+    expect(older.out).not.toHaveProperty("memory_folders");
+    expect(older.out).not.toHaveProperty("memory");
   });
 
   test("the topic session check sees the memory folder a turn is handed, none when it has none or it cannot be read", async () => {
     const checked: unknown[] = [];
     for (const memory of [
-      async () => [{ path: "MEMORY.md", body: "- kept\n" }],
+      async () => HANDED_FOLDERS,
       async () => null,
       async () => {
         throw new Error("the database is away");
@@ -362,7 +394,7 @@ describe("conversation turns over the memory queue", () => {
         memory,
         topicSessions: {
           async handOut(turn) {
-            checked.push(turn.memory);
+            checked.push(turn.memory_folders);
             return turn;
           },
           ended() {},
@@ -370,14 +402,14 @@ describe("conversation turns over the memory queue", () => {
         now: () => START,
       });
       await turns.queue.enqueue(queued(), entryAt(START));
-      const out = await turns.nextTurn({ runtimeId: runtimeA, waitMs: 0 });
-      expect(out?.memory).toEqual(checked.at(-1) as never);
+      const out = await turns.nextTurn({
+        runtimeId: runtimeA,
+        waitMs: 0,
+        takes: ["memory_folders"],
+      });
+      expect(out?.memory_folders).toEqual(checked.at(-1) as never);
     }
-    expect(checked).toEqual([
-      { files: [{ path: "MEMORY.md", body: "- kept\n" }] },
-      undefined,
-      undefined,
-    ]);
+    expect(checked).toEqual([CARRIED_FOLDERS, undefined, undefined]);
   });
 
   test("a turn carries the read tools an earlier try used only for a runtime that said it takes them; for any other it is looked up by nobody and handed out as it was", async () => {
@@ -651,13 +683,15 @@ describe("a turn whose getting ready takes long, for a runtime that beats at onc
   const FIRST = CONVERSATION_TURN_FIRST_BEAT_LEASE_MS;
   // Off the server's own beats: the last of them is 1.9 s before its end.
   const SLOW = 3 * FIRST + 1_900;
+  // Its folders too, or their read would not be waited for.
+  const BEATS = ["beats_at_once", "memory_folders"];
   const expired = { outcome: "failed", reason: "lease_expired" } as const;
   type Deps = Parameters<typeof createConversationRuntimeTurns>[0];
 
   /** One turn queued and polled for, on a clock and timers the test moves. */
   async function polled(
     slow: (ready: Promise<void>) => Partial<Deps>,
-    takes: string[] = ["beats_at_once"],
+    takes: string[] = BEATS,
   ) {
     let clock = START.getTime();
     let dead = false;
@@ -714,7 +748,7 @@ describe("a turn whose getting ready takes long, for a runtime that beats at onc
     test(`is held while ${name} is waited for, and its runtime has the whole 10 s from the answer to beat`, async () => {
       jest.useFakeTimers();
       try {
-        const h = await polled(slow, ["beats_at_once", "reads_first"]);
+        const h = await polled(slow, [...BEATS, "reads_first"]);
         await h.pass(SLOW);
         expect(await h.outcome()).toBe("pending");
         h.ready();

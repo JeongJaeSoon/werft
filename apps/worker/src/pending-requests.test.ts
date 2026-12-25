@@ -518,6 +518,7 @@ describe("PendingRequestRegistry", () => {
           session_allow_rules: true,
           repository_instructions: true,
           agent_memory: true,
+          agent_memory_folders: true,
           boundary_stop: true,
           egress_start_bind: true,
           egress_trust: true,

@@ -19,14 +19,11 @@ import {
   type Principal,
   type SessionViewer,
 } from "@werft-ai/platform";
+import { createPostgresConversationStore } from "../conversations/conversation-store.ts";
 import { memoryFoldersOf } from "../memory/index.ts";
 import { eraseMemoryRevision } from "../memory/memory-store.ts";
 import type { Database } from "../queries.ts";
-import {
-  channelContexts,
-  conversations,
-  conversationTurns,
-} from "../schema.ts";
+import { conversationTurns } from "../schema.ts";
 import { fixtureTeam } from "./fixture-team.ts";
 import { teamPerson } from "./people.ts";
 import {
@@ -231,25 +228,20 @@ export async function conversationTurnOf(
   channel: { teamId: string; channelId: string } | null = null,
 ) {
   const { workspaceId, agentId, userId } = asked;
-  const scope = conversationTurnScopeSchema.parse({
-    workspace_id: workspaceId,
-    agent_id: agentId,
-    conversation_id: randomUUID(),
-    topic_id: randomUUID(),
-  });
-  const conversationId = scope.conversation_id;
-  if (channel !== null) {
-    await db
-      .insert(channelContexts)
-      .values({ id: randomUUID(), workspaceId, ...channel });
-  }
-  await db.insert(conversations).values({
-    id: conversationId,
+  const { id: conversationId } = await createPostgresConversationStore(
+    db,
+  ).findOrCreateConversation({
     workspaceId,
     agentId,
     ...(channel === null
       ? { kind: "dm", personUserId: userId }
       : { kind: "channel", ...channel }),
+  });
+  const scope = conversationTurnScopeSchema.parse({
+    workspace_id: workspaceId,
+    agent_id: agentId,
+    conversation_id: conversationId,
+    topic_id: randomUUID(),
   });
   const turnId = conversationTurnIdSchema.parse(randomUUID());
   await db.insert(conversationTurns).values({

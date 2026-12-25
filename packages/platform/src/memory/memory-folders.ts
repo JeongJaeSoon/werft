@@ -175,7 +175,8 @@ export type MemoryTurnReach = {
   /**
    * Whose the folders and the direct messages are that the session took in
    * before this turn, which its transcript still holds. `unknown` when a turn
-   * took in what no folder says the readers of.
+   * took in what no folder says the readers of, or someone from outside spoke
+   * in a session members read.
    */
   taken: readonly MemoryFolderKey[] | "unknown";
 };
