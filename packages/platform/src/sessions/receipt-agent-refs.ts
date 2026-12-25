@@ -46,7 +46,11 @@ export type AgentRefs = {
    * the release's) own. A reader who may not use it gets 404.
    */
   target?: "agent" | "agent_release";
-  /** `result` fields naming something of that agent's; null where the agent is hidden. */
+  /**
+   * `result` fields saying what something of that agent's, or the
+   * workspace's own when no agent is named, is called and reaches; null for
+   * who is not told of it.
+   */
   names?: readonly string[];
 };
 
@@ -57,6 +61,52 @@ export function targetRoutineOf({
   return "resource" in target && target.resource.kind === "routine"
     ? target.resource.id
     : null;
+}
+
+/**
+ * Whether a receipt is aimed at a person's own API key and `userId` is not
+ * known to be that person: true for a receipt that names no owner.
+ */
+export function onAnothersKey(
+  { target_ref: target, result, actor }: ReceiptRead,
+  userId: string | null,
+): boolean {
+  if (!("resource" in target) || target.resource.kind !== "api_key") {
+    return false;
+  }
+  const { agent_id: agentId, owner_user_id: owner } = (result ?? {}) as Record<
+    string,
+    unknown
+  >;
+  if (typeof agentId === "string") return false;
+  // An admin's revoke names the owner; every other act on one is its owner's.
+  return userId === null || (owner ?? actor?.actor_user_id) !== userId;
+}
+
+/** Whether the receipt names an API connection of the whole workspace, no agent's. */
+export function namesWorkspaceConnection(receipt: ReceiptRead): boolean {
+  const { target_ref: target } = receipt;
+  const row = agentRefsRowOf(receipt);
+  const result = (receipt.result ?? {}) as Record<string, unknown>;
+  return (
+    row?.names !== undefined &&
+    "resource" in target &&
+    target.resource.kind === "workspace" &&
+    !row.agents?.some((field) => typeof valueAt(result, field) === "string")
+  );
+}
+
+/** The receipt without what its table row's `names` hold. */
+export function withoutNames(receipt: ReceiptRead): ReceiptRead {
+  const { result } = receipt;
+  if (typeof result !== "object" || result === null || Array.isArray(result)) {
+    return receipt;
+  }
+  const shown: Record<string, unknown> = { ...result };
+  for (const name of agentRefsRowOf(receipt)?.names ?? []) {
+    if (name in shown) shown[name] = null;
+  }
+  return { ...receipt, result: shown };
 }
 
 const ON_AGENT = { target: "agent" } as const;
@@ -102,13 +152,13 @@ export const RECEIPT_AGENT_REFS: Partial<Record<ReceiptOperation, AgentRefs>> =
     set_agent_pull_request_settings: { ...ON_AGENT, agents: ["agent_id"] },
     // The target is the workspace; the agent is named in the result.
     set_agent_api_connection: { agents: ["agent_id"] },
-    create_api_connection: { agents: ["agent_id"], names: ["name"] },
+    create_api_connection: { agents: ["agent_id"], names: ["name", "hosts"] },
     // Receipts of earlier releases name the agent under `subject`.
     set_api_connection_key: {
       agents: ["agent_id", "subject.agent_id"],
-      names: ["name"],
+      names: ["name", "hosts"],
     },
-    delete_api_connection: { agents: ["agent_id"], names: ["name"] },
+    delete_api_connection: { agents: ["agent_id"], names: ["name", "hosts"] },
     set_slack_allowed_bots: { target: "agent", agents: ["agent_id"] },
     // The conversation call's agent, null for a session's call.
     resolve_unknown_budget: { agents: ["agent_id"] },

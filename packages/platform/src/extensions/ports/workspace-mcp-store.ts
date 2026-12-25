@@ -71,26 +71,50 @@ export function workspaceMcpAcceptedAuthKinds(
 }
 
 /**
+ * Whether the list last read is the server's whole one, over a connection
+ * that still stands: only then is a tool missing from it gone, and not unread.
+ */
+export const toolListIsWhole = (
+  list: {
+    toolsReadAt: Date | null;
+    toolsIncomplete: WorkspaceMcpToolsIncomplete | null;
+  },
+  connection: { state: WorkspaceMcpConnectionState },
+): boolean =>
+  connection.state === "active" &&
+  list.toolsReadAt !== null &&
+  list.toolsIncomplete === null;
+
+/**
  * What a save of tool words makes of the ones stored. A client is shown the
  * words of listed tools only, so `stale` asks of those and of the ones it
- * says it read, and a stored word for a tool no longer listed is kept.
+ * says it read. Of the stored words for tools not listed, a block stays and,
+ * when the list is `whole`, an allow goes (`dropped`): nobody could see it to
+ * take it back, and it would open the tool if the server listed it again.
  */
 export function savedToolWords(input: {
   listed: ReadonlySet<string>;
+  whole: boolean;
   stored: Readonly<Record<string, string>>;
   expected: Readonly<Record<string, string>>;
   next: Readonly<Record<string, string>>;
-}): { stale: boolean; words: Record<string, string> } {
-  const { listed, stored, expected, next } = input;
+}): { stale: boolean; words: Record<string, string>; dropped: string[] } {
+  const { listed, whole, stored, expected, next } = input;
   const wordOf = (words: Readonly<Record<string, string>>, name: string) =>
     Object.hasOwn(words, name) ? words[name] : undefined;
+  const unlisted = Object.entries(stored).filter(([name]) => !listed.has(name));
+  const goes = ([, word]: [string, string]) => whole && word === "allow";
   return {
+    dropped: unlisted
+      .filter(goes)
+      .map(([name]) => name)
+      .sort(),
     stale: [...listed, ...Object.keys(expected)].some(
       (name) => wordOf(stored, name) !== wordOf(expected, name),
     ),
     words: Object.fromEntries(
       [
-        ...Object.entries(stored).filter(([name]) => !listed.has(name)),
+        ...unlisted.filter((entry) => !goes(entry)),
         ...Object.entries(next),
       ].sort(([a], [b]) => (a < b ? -1 : 1)),
     ),
@@ -382,9 +406,9 @@ export interface WorkspaceMcpServerStore {
     | { outcome: "not_found" | "actor_inactive" | "stale" }
   >;
   /**
-   * Replaces the server's default and every admin word for a listed tool,
-   * with a receipt of both before and after; `receiptId` is null when nothing
-   * changed. `expected` is what the caller last read: `stale`, and nothing
+   * Replaces the server's default and every admin word for a listed tool, as
+   * `savedToolWords` says, with a receipt of both before and after and of the
+   * allows it dropped; `receiptId` is null when nothing changed. `expected` is what the caller last read: `stale`, and nothing
    * changed, when they are others by now.
    */
   setToolRules(

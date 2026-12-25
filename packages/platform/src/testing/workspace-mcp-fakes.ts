@@ -7,6 +7,7 @@ import {
   type OutboundRequest,
   type OutboundResponse,
   savedToolWords,
+  toolListIsWhole,
   type WorkspaceMcpConnectionAuthKind,
   type WorkspaceMcpCredential,
   type WorkspaceMcpFlow,
@@ -639,6 +640,7 @@ export function memoryWorkspaceMcpStore(
       const listed = new Set(stored.record.tools.map((tool) => tool.name));
       const { stale, words } = savedToolWords({
         listed,
+        whole: toolListIsWhole(stored.record, stored.record.connection),
         stored: stored.record.toolChoices,
         expected: input.expected.choices,
         next: input.choices,

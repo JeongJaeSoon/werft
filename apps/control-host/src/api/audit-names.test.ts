@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import {
@@ -53,6 +53,17 @@ const receipt = {
   connection: randomUUID(),
   revoked: randomUUID(),
 };
+const keyReceipts = {
+  "an admin's revoke": receipt.revoked,
+  "the owner's create": randomUUID(),
+  "the owner's revoke": randomUUID(),
+};
+const connectionReceipts = {
+  create_api_connection: randomUUID(),
+  set_api_connection_key: randomUUID(),
+  delete_api_connection: randomUUID(),
+};
+const HOSTS = [{ host: "billing.example.invalid", port: 8443 }];
 
 let client: PGlite;
 let app: ReturnType<typeof createApiApp>;
@@ -165,8 +176,43 @@ beforeAll(async () => {
         connection_id: randomUUID(),
         agent_id: AGENT,
         name: "alpha billing",
+        hosts: HOSTS,
       },
     },
+    ...Object.entries(connectionReceipts).map(([operation, id]) => ({
+      ...onWorkspace,
+      id,
+      operation,
+      result: {
+        connection_id: randomUUID(),
+        name: "shared billing",
+        hosts: HOSTS,
+      },
+    })),
+    ...(["create_api_key", "revoke_api_key"] as const).map((operation) => ({
+      ...onWorkspace,
+      id: keyReceipts[
+        operation === "create_api_key"
+          ? "the owner's create"
+          : "the owner's revoke"
+      ],
+      operation,
+      actor: {
+        principal: { kind: "user" as const, id: people.inside },
+        actor_user_id: people.inside,
+        agent_id: null,
+      },
+      targetRef: {
+        resource: { kind: "api_key", id: key.ofMember },
+        workspace_id: WORKSPACE,
+      },
+      result: {
+        kind: "personal",
+        name: "laptop",
+        agent_id: null,
+        scopes: ["sessions:read"],
+      },
+    })),
     {
       ...onWorkspace,
       id: receipt.revoked,
@@ -311,8 +357,52 @@ test.each([
     );
     expect(result).toMatchObject(
       told
-        ? { agent_id: AGENT, name: "alpha billing" }
-        : { agent_id: null, name: null },
+        ? { agent_id: AGENT, name: "alpha billing", hosts: HOSTS }
+        : { agent_id: null, name: null, hosts: null },
+    );
+  },
+);
+
+describe.each(Object.entries(keyReceipts))(
+  "the receipt of %s of a member's key",
+  (_, id) => {
+    test.each([
+      ["admin", 200],
+      ["inside", 200],
+      ["outside", 404],
+    ] as const)("is there for %s as the log names it", async (who, status) => {
+      const answer = await read(who, `/v1/receipts/${id}`);
+      expect(answer.status).toBe(status);
+      const text = await answer.text();
+      for (const said of ["laptop", key.ofMember, "sessions:read"]) {
+        expect(text.includes(said)).toBe(status === 200);
+      }
+      for (const rows of await logs(who)) {
+        expect(rows.get(id)?.target.id).toBe(
+          status === 200 ? key.ofMember : null,
+        );
+      }
+    });
+  },
+);
+
+test.each(
+  Object.entries(connectionReceipts).flatMap(([operation, id]) =>
+    (["admin", "inside", "outside"] as const).map(
+      (who) => [operation, who, id] as const,
+    ),
+  ),
+)(
+  "a %s receipt of the workspace says to %s what the connection is only if they manage them",
+  async (_operation, who, id) => {
+    const answer = await read(who, `/v1/receipts/${id}`);
+    expect(answer.status).toBe(200);
+    expect(
+      getReceiptResponseSchema.parse(await answer.json()).result,
+    ).toMatchObject(
+      who === "admin"
+        ? { name: "shared billing", hosts: HOSTS }
+        : { name: null, hosts: null },
     );
   },
 );

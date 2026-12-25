@@ -317,7 +317,7 @@ describe("a word for a tool the server no longer lists", () => {
       .where(eq(schema.workspaceMcpServers.id, id));
 
   test.each(SAVES.filter(({ first }) => "tool_choices" in first))(
-    "$what: it stands through a save of the others, and is there when the tool is listed again",
+    "$what: a block stands through a save of the others, and is there when the tool is listed again",
     async ({ path, read, first, second }) => {
       const id = await register();
       await call("ada", path(id), { ...(await read(id)), ...first });
@@ -333,6 +333,82 @@ describe("a word for a tool the server no longer lists", () => {
           ...(second.tool_choices as object),
         },
       });
+    },
+  );
+
+  type Server = Partial<typeof schema.workspaceMcpServers.$inferInsert>;
+  type Connection = Partial<typeof schema.workspaceMcpConnections.$inferInsert>;
+  const toolsPath = (id: string) => `/v1/workspace/mcp-servers/${id}/tools`;
+  const READ_ONLY = { tool_default: "read_only", tool_choices: {} };
+  const setServer = (id: string, server: Server) =>
+    db
+      .update(schema.workspaceMcpServers)
+      .set({ toolDefault: "read_only", ...server })
+      .where(eq(schema.workspaceMcpServers.id, id));
+  const setConnection = (id: string, connection: Connection) =>
+    db
+      .update(schema.workspaceMcpConnections)
+      .set({ state: "active", reauthReason: null, ...connection })
+      .where(eq(schema.workspaceMcpConnections.serverId, id));
+  /** A server with `wipe` allowed, which it then lists no more. */
+  const allowedThenGone = async () => {
+    const id = await register();
+    await setServer(id, { toolChoices: { wipe: "allow", drop: "block" } });
+    await relist(id, ["look"]);
+    return id;
+  };
+  /** Every tool put back to the default, as a person who sees the list does. */
+  const saveDefaults = async (id: string) => {
+    const answer = await call("ada", toolsPath(id), {
+      ...READ_ONLY,
+      expected_tool_default: "read_only",
+      expected_tool_choices: {},
+    });
+    expect(answer.status).toBe(200);
+  };
+  const lastResult = async (id: string) =>
+    (await db.select().from(schema.receipts))
+      .map(({ result }) => result as Record<string, unknown> | null)
+      .filter((result) => result?.server_id === id)
+      .at(-1);
+  const wipeOf = async (id: string) => {
+    await relist(id, ["look", "wipe"]);
+    return (await serverOf(id)).tools.find(({ name }) => name === "wipe");
+  };
+
+  test("an allow goes with the next save, whose receipt names the tool", async () => {
+    const id = await allowedThenGone();
+    await saveDefaults(id);
+    expect(await lastResult(id)).toMatchObject({
+      before: { tool_choices: { drop: "block", wipe: "allow" } },
+      after: { tool_choices: { drop: "block" } },
+      dropped_allows: ["wipe"],
+    });
+    expect(await wipeOf(id)).toMatchObject({ choice: null, allowed: false });
+  });
+
+  test.each<[string, Server, Connection]>([
+    ["the workspace is not connected", {}, { state: "none" }],
+    [
+      "the server asks to sign in again",
+      {},
+      { state: "needs_reauth", reauthReason: "expired" },
+    ],
+    ["the list was never read", { toolsReadAt: null }, {}],
+    ["the list was cut short", { toolsIncomplete: "unfinished" }, {}],
+  ])(
+    "no allow goes while %s, and it goes once the list is read",
+    async (_, server, connection) => {
+      const id = await allowedThenGone();
+      await setServer(id, server);
+      await setConnection(id, connection);
+      await saveDefaults(id);
+      expect(await receiptsOf(id)).toBe(0);
+
+      await setServer(id, { toolsReadAt: new Date(), toolsIncomplete: null });
+      await setConnection(id, { state: "active" });
+      await saveDefaults(id);
+      expect(await lastResult(id)).toMatchObject({ dropped_allows: ["wipe"] });
     },
   );
 });

@@ -485,6 +485,8 @@ export function createPostgresAgentWorkspaceMcpStore(
           Object.fromEntries(names.map((name) => [name, "block"]));
         const { stale, words } = savedToolWords({
           listed,
+          // Only blocks are kept here, and those stay either way.
+          whole: false,
           stored: blocks(before),
           expected: blocks(input.expectedBlocked),
           next: blocks(input.blocked),

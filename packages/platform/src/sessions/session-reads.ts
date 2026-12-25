@@ -65,15 +65,18 @@ import {
   agentRefsOf,
   agentRefsRowOf,
   maskAgentRefs,
+  namesWorkspaceConnection,
+  onAnothersKey,
   settingsAgentOf,
   targetRoutineOf,
   targetsHidden,
+  withoutNames,
 } from "./receipt-agent-refs.ts";
 import { renameAccess } from "./session-rename-access.ts";
 import { attachedRepositoriesOf } from "./session-repository.ts";
 import type { SessionServiceDeps } from "./session-service-deps.ts";
 import { startChannelReads } from "./session-start-channel-reads.ts";
-import { viewerFor } from "./session-viewer.ts";
+import { viewerFor, viewerOf } from "./session-viewer.ts";
 import { turnRecordFields } from "./turn-record-fields.ts";
 
 /**
@@ -740,7 +743,21 @@ export function sessionReads(
         });
         throw NOT_FOUND();
       };
+      const onWorkspace = { kind: "workspace", id: actor.ownerId } as const;
       if (receipt !== null) {
+        // As GET /v1/members/{user_id}/api-keys: a person's key is there for
+        // them and for who manages members.
+        if (
+          onAnothersKey(receipt, viewerOf(actor).userId) &&
+          !(await wouldAllow(
+            authorization,
+            actor,
+            "member.manage",
+            onWorkspace,
+          ))
+        ) {
+          return notThere();
+        }
         // Asked apart from the ids below: the receipt's actor may be another
         // agent, whose being hidden does not hide the routine.
         const routineId = targetRoutineOf(receipt);
@@ -783,7 +800,18 @@ export function sessionReads(
       if (!receipt) {
         throw NOT_FOUND();
       }
-      const shown = hidden === null ? receipt : maskAgentRefs(receipt, hidden);
+      const masked = hidden === null ? receipt : maskAgentRefs(receipt, hidden);
+      // As GET /v1/workspace/api-connections: who manages them lists them.
+      const shown =
+        namesWorkspaceConnection(receipt) &&
+        !(await wouldAllow(
+          authorization,
+          actor,
+          "api_connection.manage",
+          onWorkspace,
+        ))
+          ? withoutNames(masked)
+          : masked;
       return receiptKeepsBudget(receipt) &&
         !(await seesBudgetAmounts(authorization, actor, agentId))
         ? withoutReceiptBudget(shown)
