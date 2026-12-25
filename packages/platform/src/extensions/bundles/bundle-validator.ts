@@ -75,7 +75,12 @@ export type BundleManifest = {
   schema: 1;
   slug: string;
   /** Sorted by name. Only values derived from the content go in. */
-  skills: { name: string; has_scripts: boolean }[];
+  skills: {
+    name: string;
+    has_scripts: boolean;
+    /** Its SKILL.md's own; absent from a manifest made before it was kept. */
+    description?: string;
+  }[];
 };
 
 export type ValidatedBundle = {
@@ -261,7 +266,7 @@ export function validateExtensionBundle(
   const out = new Map<string, CanonicalBundleFile>();
   const skills = new Map<
     string,
-    { hasScripts: boolean; hasSkillFile: boolean }
+    { hasScripts: boolean; hasSkillFile: boolean; description?: string }
   >();
   const instructionCandidates: ValidatedBundle["instructionCandidates"] = [];
   let pluginJson: Record<string, string> = {};
@@ -334,7 +339,8 @@ export function validateExtensionBundle(
       );
       if (canonical) {
         state.hasSkillFile = true;
-        out.set(path, canonicalFile(path, 0o644, canonical));
+        state.description = canonical.description;
+        out.set(path, canonicalFile(path, 0o644, canonical.bytes));
       }
       continue;
     }
@@ -381,7 +387,15 @@ export function validateExtensionBundle(
 
   const files = [...out.values()].sort((a, b) => comparePaths(a.path, b.path));
   const skillList = [...skills.entries()]
-    .map(([name, state]) => ({ name, has_scripts: state.hasScripts }))
+    .map(([name, { hasScripts, description }]) => ({
+      name,
+      has_scripts: hasScripts,
+      // PostgreSQL's JSON takes neither a NUL nor a lone surrogate, and a
+      // quoted value may hold either.
+      ...(description === undefined || /[\0\p{Cs}]/u.test(description)
+        ? {}
+        : { description }),
+    }))
     .sort((a, b) => comparePaths(a.name, b.name));
   return {
     ok: true,
@@ -574,7 +588,7 @@ function canonicalSkillFile(
   report: Report,
   path: string,
   upload: boolean,
-): Uint8Array | null {
+): { bytes: Uint8Array; description: string } | null {
   const parsed = parseSkillFile(bytes, directory, report, path, upload);
   if (parsed === null || !parsed.ok) return null;
   const { values, body } = parsed;
@@ -592,7 +606,10 @@ function canonicalSkillFile(
     }
   }
   head.push("---");
-  return encoder.encode(`${[...head, ...body].join("\n")}`);
+  return {
+    bytes: encoder.encode(`${[...head, ...body].join("\n")}`),
+    description: String(values.get("description")),
+  };
 }
 
 type SkillFileValues = Map<string, string | boolean | Map<string, string>>;

@@ -90,7 +90,6 @@ import {
   requesterAuthOf,
   sessionCostsSeen,
   sessionReach,
-  sessionVisibilityBranches,
   startReach,
   writeStartShare,
 } from "../access-control/index.ts";
@@ -195,6 +194,7 @@ import {
   workspaceStopRefusesInput,
   workspaceStopRefusesStart,
 } from "./runnable-gates.ts";
+import { countVisibleSessions } from "./session-agent-counts.ts";
 import { sessionDetailFlags } from "./session-detail-flags.ts";
 import {
   type ArchivedEventCache,
@@ -205,11 +205,7 @@ import {
   sameChunks,
 } from "./session-event-archives.ts";
 import { recordStatus } from "./session-events.ts";
-import {
-  LAST_TURN_CUT_OFF,
-  sessionFilter,
-  statusCounts,
-} from "./session-fleet.ts";
+import { LAST_TURN_CUT_OFF, sessionFilter } from "./session-fleet.ts";
 import {
   forkLinksOf,
   lockCopiedFork,
@@ -1578,16 +1574,18 @@ export function createPostgresSessionReader(
       query: CountSessionsQuery,
       viewer: SessionViewer,
     ): Promise<CountSessionsResponse> {
-      const counts = await statusCounts(
+      const read = await countVisibleSessions(
         db,
-        sessionFilter(db, sources, ownerId, query, viewer),
-        sessionVisibilityBranches(db, viewer),
+        sources,
+        ownerId,
+        query,
+        viewer,
       );
       const total = SESSION_STATUS_VALUES.reduce(
-        (sum, status) => sum + counts[status],
+        (sum, status) => sum + read.counts[status],
         0,
       );
-      return { counts, total };
+      return { ...read, total };
     },
 
     async listSessions(

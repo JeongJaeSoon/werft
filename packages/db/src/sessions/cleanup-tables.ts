@@ -67,6 +67,9 @@ export const SESSION_TABLES_ON_PURGE = {
   memory_mounts: "purge",
   memory_promotions: "keep",
   memory_revisions: "keep",
+  // How many calls a session made in a day: kept with the calls, or the day's
+  // figures would not add up to them.
+  model_call_day_places: "keep",
   // No text; kept as long as provider_usage, which holds the same calls' cost.
   model_calls: "keep",
   no_approver_notices: "purge",

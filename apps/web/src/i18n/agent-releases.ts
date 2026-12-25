@@ -3,12 +3,9 @@ export const agentReleasesKo = {
   "agent.releases.title": "변경 이력",
   "agent.releases.auto":
     "에이전트가 쓴 설정이 여기에 남습니다. 지금 설정이 아닌 줄은 그 설정으로 되돌릴 수 있습니다.",
-  "agent.releases.colSavedAt": "저장 시각",
-  "agent.releases.colStatus": "상태",
-  "agent.releases.colBy": "만든 사람",
-  "agent.releases.colActivated": "쓴 기간",
-  "agent.releases.activePeriod": "{from} ~ {to}",
-  "agent.releases.noteNone": "—",
+  "agent.releases.colWhen": "언제",
+  "agent.releases.colBy": "누가",
+  "agent.releases.colWhat": "무엇",
   "agent.releases.instructionsTruncated":
     "지침이 4KB를 넘어 앞부분만 대화 판단에 씁니다. 판단에 쓸 규칙은 파일 앞쪽에 두세요.",
   "agent.releases.instructionsLong":
@@ -19,22 +16,18 @@ export const agentReleasesKo = {
     "저장소의 지침 파일을 읽지 못해 대화 판단은 고정 기준만 씁니다. 설정을 바꿔 저장하면 다시 읽습니다.",
   "agent.releases.instructionsRefused":
     "저장소의 지침 파일을 쓸 수 없습니다({size} KiB를 넘는 파일, 저장소 밖을 가리키는 링크 등). 대화 판단은 고정 기준만 쓰고, 파일이 그대로면 세션도 시작하지 않습니다.",
-  "agent.releases.colActions": "동작",
-  "agent.releases.previous": "이전",
+  "agent.releases.colActions": "되돌리기",
   "agent.releases.byMember": "구성원",
   "agent.releases.emptyBody": "저장한 설정을 쓰기 시작하면 여기에 남습니다.",
-  "agent.releases.access": "접근 변경",
-  "agent.releases.accessNoRelease":
-    "저장소와 GitHub 설정 변경입니다. 바로 반영되며, 설정을 되돌려도 바뀌지 않습니다.",
-  "agent.releases.accessNoReleaseMcp":
-    "바로 반영되며, 설정을 되돌려도 바뀌지 않습니다.",
+  "agent.releases.accessKept": "되돌리기에 들지 않음",
   "agent.releases.rollback": "이 설정으로 되돌리기",
   "agent.releases.rollbackFor": "{release}의 설정으로 되돌리기",
   "agent.releases.rollingBack": "되돌리는 중…",
   "agent.rollback.title": "{release}의 설정으로 되돌릴까요?",
   "agent.rollback.content":
     "새 세션은 바로, 끝나지 않은 세션은 다음 턴부터 이 설정의 모델·지시·도구를 씁니다.",
-  "agent.rollback.settingsKept": "저장소와 GitHub 설정은 지금 그대로입니다.",
+  "agent.rollback.settingsKept":
+    "저장소, GitHub, MCP 서버는 지금 그대로입니다.",
   "agent.rollback.mayRefuse":
     "연결이 꺼졌거나 그 모델이 연결에서 빠졌으면 거절되고 지금 설정이 유지됩니다.",
   "agent.rollback.kept": "되돌리지 않았습니다. 지금 설정이 유지됩니다.",
@@ -53,7 +46,7 @@ export const agentReleasesKo = {
   "release.copyId": "설정 ID 복사",
   "newSession.releaseUnreadable":
     "설정 {release}를 이 판이 읽을 수 없어 세션을 시작하지 못했습니다. 이 판보다 새 판으로 올리거나 변경 이력에서 다른 설정을 쓰세요.",
-  "agent.releases.active": "지금 설정",
+  "agent.releases.active": "지금 쓰는 설정",
   "agent.releases.byUnknown": "작성자 정보 없음",
   "agent.releases.changesFirst": "첫 설정",
   "agent.releases.changesNone": "직전 설정과 같음",
@@ -87,7 +80,6 @@ export const agentReleasesKo = {
   "diff.removed": "삭제: ",
   "diff.same": "두 설정의 카드가 같습니다.",
 
-  "agent.rollback.connection": "모델 연결: {connection}",
   "agent.releases.field.connection": "모델 연결",
   "agent.releases.absent.workspaceRepositories":
     "워크스페이스가 허용하는 저장소 전체",
@@ -98,12 +90,9 @@ export const agentReleasesEn: Record<keyof typeof agentReleasesKo, string> = {
   "agent.releases.title": "Change history",
   "agent.releases.auto":
     "Settings the agent has run on are kept here. You can go back to the settings of any row that is not the current one.",
-  "agent.releases.colSavedAt": "Saved at",
-  "agent.releases.colStatus": "Status",
-  "agent.releases.colBy": "Created by",
-  "agent.releases.colActivated": "In use",
-  "agent.releases.activePeriod": "{from} – {to}",
-  "agent.releases.noteNone": "—",
+  "agent.releases.colWhen": "When",
+  "agent.releases.colBy": "Who",
+  "agent.releases.colWhat": "What",
   "agent.releases.instructionsTruncated":
     "The instructions are over 4 KB, so conversation judgments use only their start. Put the rules judgments need near the top of the file.",
   "agent.releases.instructionsLong":
@@ -114,16 +103,11 @@ export const agentReleasesEn: Record<keyof typeof agentReleasesKo, string> = {
     "The repository's instruction file could not be read, so conversation judgments use the fixed criteria only. Saving a change to the settings reads it again.",
   "agent.releases.instructionsRefused":
     "The repository's instruction file cannot be used (a file over {size} KiB, a link out of the repository, and the like). Conversation judgments use the fixed criteria only, and while the file stays so, sessions do not start either.",
-  "agent.releases.colActions": "Actions",
-  "agent.releases.previous": "Previous",
+  "agent.releases.colActions": "Go back",
   "agent.releases.byMember": "A member",
   "agent.releases.emptyBody":
     "Saved settings appear here once the agent starts using them.",
-  "agent.releases.access": "Access change",
-  "agent.releases.accessNoRelease":
-    "A change to repositories and GitHub settings. It applies at once, and going back to other settings does not undo it.",
-  "agent.releases.accessNoReleaseMcp":
-    "It applies at once, and going back to other settings does not undo it.",
+  "agent.releases.accessKept": "Not part of a rollback",
   "agent.releases.rollback": "Go back to these settings",
   "agent.releases.rollbackFor": "Go back to the settings of {release}",
   "agent.releases.rollingBack": "Going back…",
@@ -131,7 +115,7 @@ export const agentReleasesEn: Record<keyof typeof agentReleasesKo, string> = {
   "agent.rollback.content":
     "New sessions use these settings' model, instructions and tools at once, and sessions under way from their next turn.",
   "agent.rollback.settingsKept":
-    "Repository and GitHub settings stay as they are now.",
+    "Repositories, GitHub and MCP servers stay as they are.",
   "agent.rollback.mayRefuse":
     "A disabled connection or a model taken off it refuses the rollback and the current settings stay.",
   "agent.rollback.kept": "Nothing was rolled back. The current settings stay.",
@@ -150,7 +134,7 @@ export const agentReleasesEn: Record<keyof typeof agentReleasesKo, string> = {
   "release.copyId": "Copy settings ID",
   "newSession.releaseUnreadable":
     "The session couldn't start because this version can't read settings {release}. Upgrade to a newer version than this one, or use other settings from the change history.",
-  "agent.releases.active": "Current",
+  "agent.releases.active": "In use now",
   "agent.releases.byUnknown": "Author not recorded",
   "agent.releases.changesFirst": "First settings",
   "agent.releases.changesNone": "Same as the previous settings",
@@ -185,7 +169,6 @@ export const agentReleasesEn: Record<keyof typeof agentReleasesKo, string> = {
   "diff.removed": "Removed: ",
   "diff.same": "Both settings have the same card.",
 
-  "agent.rollback.connection": "Model connection: {connection}",
   "agent.releases.field.connection": "Model connection",
   "agent.releases.absent.workspaceRepositories":
     "Every repository the workspace allows",
@@ -196,12 +179,9 @@ export const agentReleasesJa: Record<keyof typeof agentReleasesKo, string> = {
   "agent.releases.title": "変更履歴",
   "agent.releases.auto":
     "エージェントが使った設定がここに残ります。現在の設定でない行は、その設定に戻せます。",
-  "agent.releases.colSavedAt": "保存日時",
-  "agent.releases.colStatus": "状態",
-  "agent.releases.colBy": "作成者",
-  "agent.releases.colActivated": "使用期間",
-  "agent.releases.activePeriod": "{from}〜{to}",
-  "agent.releases.noteNone": "—",
+  "agent.releases.colWhen": "日時",
+  "agent.releases.colBy": "変更した人",
+  "agent.releases.colWhat": "内容",
   "agent.releases.instructionsTruncated":
     "指示が4KBを超えるため、会話の判断には先頭部分だけを使います。判断に使うルールはファイルの先頭に置いてください。",
   "agent.releases.instructionsLong":
@@ -212,23 +192,19 @@ export const agentReleasesJa: Record<keyof typeof agentReleasesKo, string> = {
     "リポジトリの指示ファイルを読めなかったため、会話の判断は固定の基準だけを使います。設定を変更して保存すると読み直します。",
   "agent.releases.instructionsRefused":
     "リポジトリの指示ファイルを使えません（{size} KiB を超えるファイル、リポジトリ外を指すリンクなど）。会話の判断は固定の基準だけを使い、ファイルがこのままならセッションも始まりません。",
-  "agent.releases.colActions": "操作",
-  "agent.releases.previous": "以前",
+  "agent.releases.colActions": "元に戻す",
   "agent.releases.byMember": "メンバー",
   "agent.releases.emptyBody":
     "保存した設定を使い始めると、ここに表示されます。",
-  "agent.releases.access": "アクセスの変更",
-  "agent.releases.accessNoRelease":
-    "リポジトリと GitHub 設定の変更です。すぐに反映され、設定を戻しても元に戻りません。",
-  "agent.releases.accessNoReleaseMcp":
-    "すぐに反映され、設定を戻しても元に戻りません。",
+  "agent.releases.accessKept": "元に戻す対象外",
   "agent.releases.rollback": "この設定に戻す",
   "agent.releases.rollbackFor": "{release}の設定に戻す",
   "agent.releases.rollingBack": "戻しています…",
   "agent.rollback.title": "{release}の設定に戻しますか？",
   "agent.rollback.content":
     "新しいセッションはすぐに、未完了のセッションは次のターンから、この設定のモデル・指示・ツールを使います。",
-  "agent.rollback.settingsKept": "リポジトリと GitHub の設定は現在のままです。",
+  "agent.rollback.settingsKept":
+    "リポジトリ、GitHub、MCP サーバーは今のままです。",
   "agent.rollback.mayRefuse":
     "接続が無効、またはモデルが接続から外れた場合は拒否され、現在の設定が維持されます。",
   "agent.rollback.kept": "戻していません。現在の設定が維持されます。",
@@ -247,7 +223,7 @@ export const agentReleasesJa: Record<keyof typeof agentReleasesKo, string> = {
   "release.copyId": "設定 ID をコピー",
   "newSession.releaseUnreadable":
     "このバージョンでは設定 {release} を読み取れないため、セッションを開始できませんでした。このバージョンより新しいバージョンに上げるか、変更履歴で別の設定を使ってください。",
-  "agent.releases.active": "現在の設定",
+  "agent.releases.active": "今使っている設定",
   "agent.releases.byUnknown": "作成者の記録なし",
   "agent.releases.changesFirst": "最初の設定",
   "agent.releases.changesNone": "直前の設定と同じ",
@@ -282,7 +258,6 @@ export const agentReleasesJa: Record<keyof typeof agentReleasesKo, string> = {
   "diff.removed": "削除: ",
   "diff.same": "2 つの設定のカードは同じです。",
 
-  "agent.rollback.connection": "モデル接続: {connection}",
   "agent.releases.field.connection": "モデル接続",
   "agent.releases.absent.workspaceRepositories":
     "ワークスペースが許可するすべてのリポジトリ",
