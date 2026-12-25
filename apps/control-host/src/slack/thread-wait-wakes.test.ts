@@ -22,6 +22,7 @@ import {
   followUpPost,
   followUpTurn,
 } from "@werft-ai/db/testing/follow-ups";
+import { teamPerson } from "@werft-ai/db/testing/people";
 import { checksSeen } from "@werft-ai/db/testing/waits";
 import {
   createConversationWaitTool,
@@ -612,6 +613,262 @@ describe("a wait for a reply in its thread", () => {
     await post(other);
     expect(await pass()).toEqual(QUIET);
     expect(await turnCount()).toBe(0);
+  });
+});
+
+describe("an emergency stop", () => {
+  const STOPPED = { state: "held", held_reason: "emergency_stopped" };
+  const FOR_REPLY = {
+    action: "wait",
+    for: "slack_reply",
+    note: "go on with what they answer",
+  } satisfies ConversationWaitToolArgs;
+  const WHAT = ["agent", "channel", "workspace"] as const;
+
+  /** The product's own stop of one of them, made or lifted. */
+  async function emergency(
+    what: (typeof WHAT)[number],
+    turn: "stop" | "lift",
+  ): Promise<void> {
+    const { workspaceId, agentId } = w.world;
+    const by = { principal: w.admin, workspaceId, reason: "a leak suspected" };
+    const stop = turn === "stop";
+    let did: { outcome: string };
+    if (what === "agent") {
+      const store = schema.createPostgresAgentEmergencyStopStore(w.db);
+      const at = { ...by, agentId };
+      did = await (stop ? store.stop(at) : store.reenable(at));
+    } else if (what === "workspace") {
+      const store = schema.createPostgresWorkspaceEmergencyStopStore(w.db);
+      const at = { ...by, actorUserId: w.admin.actor?.userId as string };
+      did = await (stop ? store.stop(at) : store.reenable(at));
+    } else {
+      const store = schema.createPostgresSurfaceBindingStore(w.db);
+      const at = { ...by, agentId, bindingId: w.place.bindingId };
+      did = await (stop ? store.emergencyStop(at) : store.endEmergencyStop(at));
+    }
+    expect(["stopped", "reenabled", "ended"]).toContain(did.outcome);
+  }
+
+  /** `by` calls the agent in the thread, and it answers. */
+  async function called(
+    thread: Thread,
+    by?: Parameters<WokenTurnWorld["askedTurn"]>[1],
+  ) {
+    const { turnId } = await w.askedTurn(thread.topicId, by);
+    await w.answered(turnId);
+  }
+  const replies = (thread: Thread) =>
+    followUpPost(w.db, w.world, { threadTs: thread.threadTs, agoMs: 0 });
+  const mergedSeen: WaitReading = {
+    kind: "happened",
+    seen: { kind: "pr_merged", pullRequestNumber: 412 },
+    facts: { merged: true },
+    baseline: {},
+    ignored: [],
+  };
+
+  test.each([...WHAT])(
+    "of the %s holds the thread's waits past its end, until a person calls the agent there; what finished meanwhile wakes one turn",
+    async (what) => {
+      const thread = await w.newThread();
+      await askedToWait(thread, { ...ARGS, for: "pr_merged" });
+      await emergency(what, "stop");
+      expect(await waits()).toEqual([expect.objectContaining(STOPPED)]);
+      const lines = await said(thread);
+      expect(await reads(mergedSeen)).toBe(0);
+      expect(await pass()).toEqual(QUIET);
+      await emergency(what, "lift");
+      expect(await reads(mergedSeen)).toBe(0);
+      expect(await pass()).toEqual(QUIET);
+      // A post that calls no one lifts nothing.
+      await replies(thread);
+      expect(await pass()).toEqual(QUIET);
+      expect(await waits()).toEqual([expect.objectContaining(STOPPED)]);
+
+      const { turnId } = await w.askedTurn(thread.topicId);
+      // What the person asked for is done first.
+      expect(await pass()).toEqual(QUIET);
+      await w.answered(turnId);
+      expect(await pass()).toEqual({ ...QUIET, waiting: 1 });
+      expect(await waits()).toEqual([
+        expect.objectContaining({ state: "waiting", held_reason: null }),
+      ]);
+      expect(await reads(mergedSeen)).toBe(1);
+      expect(await pass()).toEqual({ ...QUIET, queued: 1 });
+      expect(await pass()).toEqual(QUIET);
+      expect(await turnCount()).toBe(1);
+      expect(await said(thread)).toEqual(lines);
+    },
+  );
+
+  test.each([...WHAT])(
+    "of the %s, its reply waits read none written before the call, and the next one wakes them",
+    async (what) => {
+      const thread = await w.newThread();
+      await askedToWait(thread, FOR_REPLY);
+      await replies(thread);
+      await emergency(what, "stop");
+      await replies(thread);
+      expect(await pass()).toEqual(QUIET);
+      await emergency(what, "lift");
+      await replies(thread);
+      expect(await pass()).toEqual(QUIET);
+      await called(thread);
+      expect(await pass()).toEqual({ ...QUIET, waiting: 1 });
+      expect(await pass()).toEqual(QUIET);
+      expect(await turnCount()).toBe(0);
+      await replies(thread);
+      expect(await pass()).toEqual({ ...QUIET, queued: 1 });
+      expect(await turnCount()).toBe(1);
+    },
+  );
+
+  test.each([...WHAT])(
+    "of the %s and the wake: whichever comes first, no turn runs and one starts after the call",
+    async (what) => {
+      for (const first of ["the stop", "the wake"]) {
+        const thread = await w.newThread();
+        await askedToWait(thread);
+        await reads();
+        if (first === "the wake") {
+          expect(await pass()).toEqual({ ...QUIET, queued: 1 });
+        }
+        await emergency(what, "stop");
+        expect((await waits()).at(-1)).toMatchObject(STOPPED);
+        await emergency(what, "lift");
+        await expect(w.runNext(REPLY)).rejects.toThrow("no turn is in line");
+        await w.endings();
+        expect(await pass()).toEqual(QUIET);
+        await called(thread);
+        expect(await pass()).toEqual({ ...QUIET, waiting: 1 });
+        expect(await reads()).toBe(1);
+        expect(await pass()).toEqual({ ...QUIET, queued: 1 });
+        await w.runNext(REPLY);
+        await w.endings();
+        expect(await pass()).toEqual({ ...QUIET, ended: 1 });
+      }
+    },
+  );
+
+  test("a pass that listed the wait before the stop wakes nothing after it", async () => {
+    await waitingThread();
+    await reads();
+    const [{ id }] = (
+      await w.client.query<{ id: WaitId }>("SELECT id FROM agent_waits")
+    ).rows as [{ id: WaitId }];
+    await emergency("agent", "stop");
+    await emergency("agent", "lift");
+    expect(
+      await schema.createPostgresThreadWaitWakes(w.db).judge({
+        workspaceId: w.world.workspaceId,
+        waitId: id,
+        block: null,
+        asker: "member",
+        sharing: "internal",
+        turn: null,
+        repositoryStands: true,
+      }),
+    ).toEqual({ outcome: "gone" });
+    expect(await waits()).toEqual([expect.objectContaining(STOPPED)]);
+  });
+
+  test("leaves a wait whose woken turn is done to end as done", async () => {
+    await waitingThread();
+    await reads();
+    await pass();
+    await w.runNext(REPLY);
+    await w.endings();
+    await emergency("agent", "stop");
+    await emergency("agent", "lift");
+    expect(await pass()).toEqual({ ...QUIET, ended: 1 });
+    expect((await waits())[0]?.end_reason).toBe("done");
+  });
+
+  test("[보안] whoever calls has to be one who may have the agent do that work now", async () => {
+    const { thread } = await waitingThread();
+    await emergency("agent", "stop");
+    await emergency("agent", "lift");
+    // One with no linked account.
+    await called(thread, { kind: "slack_user", id: "U0NOLINK" });
+    expect(await pass()).toEqual(QUIET);
+    // One since deactivated, who asked for another thing than the wait's.
+    const other = await teamPerson(w.db, w.world.workspaceId);
+    await called(thread, { kind: "user", id: other });
+    await w.client.query(
+      "UPDATE memberships SET disabled_at = now() WHERE user_id = $1",
+      [other],
+    );
+    expect(await pass()).toEqual(QUIET);
+    // One the channel's limits keep out of the repository.
+    await called(thread);
+    await limitTo("acme/web");
+    expect(await pass()).toEqual(QUIET);
+    expect(await waits()).toEqual([expect.objectContaining(STOPPED)]);
+    await w.client.query("DELETE FROM agent_caller_limits");
+    expect(await pass()).toEqual({ ...QUIET, waiting: 1 });
+  });
+
+  test("a call before the last stop is none after it", async () => {
+    const { thread } = await waitingThread();
+    await emergency("agent", "stop");
+    await emergency("agent", "lift");
+    await called(thread);
+    await emergency("channel", "stop");
+    await emergency("channel", "lift");
+    expect(await pass()).toEqual(QUIET);
+    await called(thread);
+    expect(await pass()).toEqual({ ...QUIET, waiting: 1 });
+  });
+
+  test("a call in another thread has only that one's wait go on", async () => {
+    const { thread } = await waitingThread();
+    await waitingThread();
+    await emergency("workspace", "stop");
+    await emergency("workspace", "lift");
+    await called(thread);
+    expect(await pass()).toEqual({ ...QUIET, waiting: 1 });
+    expect((await waits()).map(({ state }) => state)).toEqual([
+      "waiting",
+      "held",
+    ]);
+  });
+
+  test.each(["stopped", "lifted"])(
+    "%s, a wait past its end date ends and the thread is told nothing",
+    async (when) => {
+      const { thread } = await waitingThread();
+      await emergency("agent", "stop");
+      if (when === "lifted") await emergency("agent", "lift");
+      const lines = await said(thread);
+      await w.client.query(
+        "UPDATE agent_waits SET created_at = now() - interval '8 days', expires_at = now() - interval '1 second'",
+      );
+      expect(await pass()).toEqual({ ...QUIET, ended: 1 });
+      expect(await waits()).toEqual([
+        expect.objectContaining({
+          state: "ended",
+          end_reason: "expired",
+          held_reason: "emergency_stopped",
+        }),
+      ]);
+      expect(await said(thread)).toEqual(lines);
+      expect(await pass()).toEqual(QUIET);
+    },
+  );
+
+  test("a wait set once it is lifted, a new one or the same again, goes on by itself", async () => {
+    const { thread } = await waitingThread();
+    await emergency("agent", "stop");
+    await emergency("agent", "lift");
+    await askedToWait(thread);
+    await askedToWait(await w.newThread());
+    expect((await waits()).map(({ state }) => state)).toEqual([
+      "waiting",
+      "waiting",
+    ]);
+    expect(await reads()).toBe(2);
+    expect(await pass()).toEqual({ ...QUIET, queued: 2 });
   });
 });
 

@@ -118,6 +118,8 @@ export const SLACK_WAIT_MESSAGES: Readonly<
         "세션 한도에 닿아 {pr} 일을 멈췄어요. 세션 한도가 오르면 {until}까지 이어서 해요. 워크스페이스 어드민에게 세션 한도를 올려 달라고 해 주세요.",
       work_stopped:
         "작업이 멈춰 있어 {pr} 일을 이어서 하지 못했어요. 작업이 다시 이어지면 {until}까지 이어서 해요.",
+      emergency_stopped:
+        "긴급 정지로 {pr} 일을 멈췄어요. 정지가 풀린 뒤 이 스레드에서 다시 부르면 {until}까지 이어서 해요.",
     },
     refused: {
       budget:
@@ -215,6 +217,8 @@ export const SLACK_WAIT_MESSAGES: Readonly<
         "セッションの上限に達したため、{pr} の対応を止めました。セッションの上限が上がれば、{until} まで続けます。ワークスペースの管理者にセッションの上限を上げてもらってください。",
       work_stopped:
         "タスクが止まっているため、{pr} の対応を続けられませんでした。タスクが再開すれば、{until} まで続けます。",
+      emergency_stopped:
+        "緊急停止により {pr} の対応を止めました。停止が解除されたあと、このスレッドでもう一度呼び出すと、{until} まで続けます。",
     },
     refused: {
       budget:
@@ -317,6 +321,8 @@ export const SLACK_WAIT_MESSAGES: Readonly<
         "The session reached its limit, so work on {pr} has stopped. It carries on if the limit is raised before {until}. Ask a workspace admin to raise the session limit.",
       work_stopped:
         "The task is stopped, so work on {pr} could not carry on. It does once the task goes on again, until {until}.",
+      emergency_stopped:
+        "An emergency stop has stopped work on {pr}. Once the stop is lifted, call me again in this thread and it carries on, until {until}.",
     },
     refused: {
       budget:

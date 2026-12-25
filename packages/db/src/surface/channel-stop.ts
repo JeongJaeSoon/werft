@@ -23,6 +23,7 @@ import {
 } from "../sessions/index.ts";
 import { wakeSlack } from "../slack-wake.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { holdWaitsOfStop } from "../waits/index.ts";
 import { lockChannelKind } from "./channel-scope.ts";
 import { slackSessionThreadNotices } from "./model-cut-notices.ts";
 import { noticeLocale } from "./notice-locale.ts";
@@ -141,6 +142,8 @@ export async function lockStopScope(
  * - Each running conversation turn there ends without a decision: its
  *   permit takes no more provider calls and its lease is ended, so no
  *   decision it reaches is recorded.
+ * - Each open wait of those sessions and threads is held, and goes on only
+ *   when a person asks for more there (holdWaitsOfStop).
  * - Each post to the channel not sent yet is cancelled, and every turn cut
  *   off above is marked told in its threads, so its failure is never posted.
  */
@@ -185,7 +188,15 @@ export async function stopChannelWork(
     slackSessionStopParticipation,
   );
   const counts: EmergencyStopCounts = { ...stopped, posts: 0 };
-  counts.turns += await stopChannelConversationTurns(tx, place, team);
+  counts.turns += await holdWaitsOfStop(
+    tx,
+    sql`w.workspace_id = ${place.workspaceId}::uuid
+      AND w.agent_id = ${place.agentId}::uuid
+      AND (w.session_id = ANY(${`{${held.join(",")}}`}::uuid[])
+        OR w.topic_id IN (SELECT tp.id FROM conversation_topics tp
+          WHERE tp.conversation_id IN (${channelConversationIds(place, team)})))`,
+    () => stopChannelConversationTurns(tx, place, team),
+  );
   counts.posts += await cancelChannelPosts(tx, place);
   return counts;
 }

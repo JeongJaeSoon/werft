@@ -234,6 +234,23 @@ describe("에이전트 대화 탭의 지켜보는 일", () => {
       "12월 21일까지 세션이 다시 움직이면 저절로 이어서 합니다.",
     ],
     [
+      "an emergency stop",
+      { state: "held", held_reason: "emergency_stopped" },
+      "긴급 정지로 멈춤",
+      "정지를 풀어도 저절로 이어지지 않습니다. 풀린 뒤 12월 21일까지",
+    ],
+    [
+      "its time running out in an emergency stop",
+      {
+        state: "ended",
+        held_reason: "emergency_stopped",
+        end_reason: "expired",
+        ended_at: "2026-12-21T03:00:30.000Z",
+      },
+      "12월 21일 · 기한이 지남",
+      "긴급 정지",
+    ],
+    [
       "a woken turn at work",
       { state: "waking" },
       "이어서 하는 중",

@@ -76,6 +76,11 @@ const LINES: [WaitNoticeSubject["kind"], WaitNotice, string][] = [
   ],
   [
     "pr_checks",
+    { is: "held", reason: "emergency_stopped" },
+    `긴급 정지로 PR #412 일을 멈췄어요. 정지가 풀린 뒤 이 스레드에서 다시 부르면 ${UNTIL}까지 이어서 해요.`,
+  ],
+  [
+    "pr_checks",
     { is: "resumed", from: "budget", heldAt, now },
     `${HELD} 예산 부족으로 멈췄다가 ${NOW} 예산이 열려 이어서 해요.`,
   ],

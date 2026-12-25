@@ -17,6 +17,7 @@ import { sqlLiterals } from "../sql-literals.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { writeSucceededReceipt } from "../succeeded-receipt.ts";
 import { cancelAgentPosts, stopAgentSessions } from "../surface/index.ts";
+import { holdWaitsOfStop } from "../waits/index.ts";
 
 type StopInput = Parameters<AgentEmergencyStopStore["stop"]>[0];
 
@@ -83,7 +84,8 @@ async function preview(
  * taken. The row's write then waits for a session start that read the agent
  * active, and the sessions that start made are stopped after it; a start
  * after it reads the agent paused. Its conversation turns after the row, as
- * a turn's start reads the agent before the queue.
+ * a turn's start reads the agent before the queue, and its open waits held
+ * with them.
  */
 async function stop(
   db: Database,
@@ -138,7 +140,12 @@ async function stop(
       turns:
         first.turns +
         late.turns +
-        (await stopAgentConversationTurns(tx, place)),
+        (await holdWaitsOfStop(
+          tx,
+          sql`w.workspace_id = ${input.workspaceId}::uuid
+            AND w.agent_id = ${agentId}::uuid`,
+          () => stopAgentConversationTurns(tx, place),
+        )),
       posts: await cancelAgentPosts(tx, agentId),
     };
     const receiptId = await writeSucceededReceipt(tx, input.principal, {
@@ -158,7 +165,7 @@ async function stop(
 
 /**
  * Ends the stop: the agent is `active` again. What the stop paused stays
- * paused, and what it cancelled stays cancelled.
+ * paused, its waits held, and what it cancelled stays cancelled.
  */
 async function reenable(
   db: Database,

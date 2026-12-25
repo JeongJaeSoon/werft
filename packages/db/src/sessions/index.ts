@@ -27,6 +27,8 @@ export { expireOverdueTerminations } from "./control-unit-of-work.ts";
 export {
   type CutTurnRequesterParticipation,
   requesterStands,
+  type SubmittedTurn,
+  submitterStands,
 } from "./cut-turn-retry.ts";
 export {
   type DepartedTurnsSurface,

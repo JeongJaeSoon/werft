@@ -35589,7 +35589,7 @@
         },
         "agent_waits_held_reason_check": {
           "name": "agent_waits_held_reason_check",
-          "value": "\"agent_waits\".\"held_reason\" IS NULL OR \"agent_waits\".\"held_reason\" IN ('same_failure','budget','session_limit','work_stopped')"
+          "value": "\"agent_waits\".\"held_reason\" IS NULL OR \"agent_waits\".\"held_reason\" IN ('same_failure','budget','session_limit','work_stopped','emergency_stopped')"
         },
         "agent_waits_end_reason_check": {
           "name": "agent_waits_end_reason_check",

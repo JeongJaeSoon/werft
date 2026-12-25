@@ -17,6 +17,7 @@ export const watchedWaitsKo = {
   "waits.held.budget": "월 예산의 80%를 씀",
   "waits.held.session_limit": "세션 한도에 닿음",
   "waits.held.work_stopped": "세션이 멈춰 있음",
+  "waits.held.emergency_stopped": "긴급 정지로 멈춤",
   "waits.stuck.connection": "모델 연결 문제",
   "waits.end.done": "할 일을 마침",
   "waits.end.expired": "기한이 지남",
@@ -96,6 +97,10 @@ export const watchedWaitsKo = {
     "세션 한도에 닿아 이어 가지 못하고 있습니다. {date}까지 세션 한도가 오르면 저절로 이어서 합니다. 워크스페이스 어드민에게 세션 한도를 올려 달라고 해 주세요.",
   "waits.next.work_stopped":
     "세션이 사람의 답을 기다리거나 멈춰 있어 이어 가지 못했습니다. {date}까지 세션이 다시 움직이면 저절로 이어서 합니다.",
+  "waits.next.emergency_stopped":
+    "긴급 정지로 멈췄습니다. 정지를 풀어도 저절로 이어지지 않습니다. 풀린 뒤 {date}까지 스레드에서 에이전트에게 다시 말하거나 세션을 재개하면 이어서 합니다.",
+  "waits.next.expiredStopped":
+    "긴급 정지로 멈춘 채 {date} 기한이 지나 끝냈습니다. 이어 가려면 스레드나 세션에서 에이전트에게 다시 말하세요.",
   "waits.next.expired":
     "{date}까지 기다렸지만 이어서 일할 소식이 없어 끝냈고, 요청한 사람에게 알렸습니다. 더 기다리게 하려면 스레드에서 에이전트에게 말하세요.",
   "waits.next.expiredReview":
@@ -153,6 +158,7 @@ export const watchedWaitsEn: Record<keyof typeof watchedWaitsKo, string> = {
   "waits.held.budget": "80% of the budget used",
   "waits.held.session_limit": "session limit reached",
   "waits.held.work_stopped": "its session is stopped",
+  "waits.held.emergency_stopped": "Paused by an emergency stop",
   "waits.stuck.connection": "model connection problem",
   "waits.end.done": "Work done",
   "waits.end.expired": "Time ran out",
@@ -233,6 +239,10 @@ export const watchedWaitsEn: Record<keyof typeof watchedWaitsKo, string> = {
     "Its session reached its limit, so it cannot go on. If the session limit is raised by {date}, it goes on by itself. Ask a workspace admin to raise the session limit.",
   "waits.next.work_stopped":
     "Its session is stopped or waiting for a person's answer, so it could not go on. If the session moves again by {date}, it goes on by itself.",
+  "waits.next.emergency_stopped":
+    "An emergency stop paused it. It does not go on by itself once the stop is lifted. After that, tell the agent again in the thread or resume the session by {date}, and it goes on.",
+  "waits.next.expiredStopped":
+    "Its time ran out on {date} while an emergency stop had it paused, so it ended. To go on, tell the agent again in the thread or the session.",
   "waits.next.expired":
     "It waited until {date}, but nothing came that it could act on, so it ended and told the person who asked. To have it wait longer, tell the agent in the thread.",
   "waits.next.expiredReview":
@@ -291,6 +301,7 @@ export const watchedWaitsJa: Record<keyof typeof watchedWaitsKo, string> = {
   "waits.held.budget": "月間予算の80%を使用",
   "waits.held.session_limit": "セッションの上限に到達",
   "waits.held.work_stopped": "セッションが停止中",
+  "waits.held.emergency_stopped": "緊急停止により停止",
   "waits.stuck.connection": "モデル接続の問題",
   "waits.end.done": "作業を完了",
   "waits.end.expired": "期限切れ",
@@ -370,6 +381,10 @@ export const watchedWaitsJa: Record<keyof typeof watchedWaitsKo, string> = {
     "セッションの上限に達したため、続けられずにいます。{date}までにセッションの上限が上がれば自動で続けます。ワークスペースの管理者にセッションの上限を上げてもらってください。",
   "waits.next.work_stopped":
     "セッションが停止しているか人の回答を待っているため、続けられませんでした。{date}までにセッションが再び動けば自動で続けます。",
+  "waits.next.emergency_stopped":
+    "緊急停止により止まりました。停止を解除しても自動では続きません。解除後、{date}までにスレッドでエージェントにもう一度伝えるか、セッションを再開すると続けます。",
+  "waits.next.expiredStopped":
+    "緊急停止で止まったまま{date}の期限を過ぎたため終了しました。続けるには、スレッドかセッションでエージェントにもう一度伝えてください。",
   "waits.next.expired":
     "{date}まで待ちましたが、作業を続けられる動きがなかったため終了し、依頼した人に知らせました。さらに待たせるには、スレッドでエージェントに伝えてください。",
   "waits.next.expiredReview":

@@ -56,7 +56,8 @@ export function createPostgresStoppedWaitStore(
           WHERE w.workspace_id = ${workspaceId}::uuid
             AND w.asked_by_id = ${askedBy}
             AND (w.end_reason IN ('expired', 'asker_gone', 'needs_person')
-              OR (w.state = 'held' AND w.held_reason <> 'work_stopped'))
+              OR (w.state = 'held'
+                AND w.held_reason NOT IN ('work_stopped', 'emergency_stopped')))
             AND (w.asker_seen_at IS NULL OR w.asker_seen_at < ${STOPPED_AT})
             AND ${sessionVisibleTo(db, viewer)}
             -- The thread the notice of a stop goes to, muted or closed too.

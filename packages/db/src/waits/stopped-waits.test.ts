@@ -110,7 +110,8 @@ test("the stops are listed with what stopped, longest stopped first; no other ho
     off,
     told,
     over,
-  ] = await Promise.all([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].map(waitOn));
+    stopped,
+  ] = await Promise.all([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map(waitOn));
   await hold(failing as WaitId, "same_failure", 40);
   await hold(short as WaitId, "budget", 30);
   await hold(over as WaitId, "session_limit", 25);
@@ -118,6 +119,7 @@ test("the stops are listed with what stopped, longest stopped first; no other ho
   await end(gone as WaitId, "asker_gone", 10);
   await end(told as WaitId, "needs_person", 5);
   await hold(paused as WaitId, "work_stopped");
+  await hold(stopped as WaitId, "emergency_stopped");
   await end(done as WaitId, "done");
   await end(closed as WaitId, "place_gone");
   await end(off as WaitId, "cancelled_by_person");

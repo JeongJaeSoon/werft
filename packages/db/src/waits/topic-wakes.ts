@@ -41,8 +41,16 @@ import { dbNow } from "../db-clock.ts";
 import { createPostgresInboundEventStore } from "../inbound/index.ts";
 import type { Database } from "../queries.ts";
 import { rowsOf } from "../statement-rows.ts";
+import {
+  calledAfterStopAt,
+  heldByStop,
+  lastWoken,
+  threadCalledSinceStop,
+  waitHeldByStop,
+} from "./stop-holds.ts";
 import { askerReaches } from "./topic-arm.ts";
 import {
+  dropOpenEvent,
   isTopicWait,
   moveWait,
   recordOf,
@@ -83,12 +91,6 @@ const placeTables = sql`agent_waits w
 const turnOpen = (turnId: ReturnType<typeof sql>) => sql`EXISTS (
   SELECT 1 FROM conversation_turns t
   WHERE t.id = ${turnId} AND t.state IN ('received', 'running'))`;
-
-/** The turn wait `w` woke last. */
-const lastWoken = sql`(
-  SELECT e.conversation_turn_id FROM inbound_events e
-  WHERE e.target_id = w.id AND e.conversation_turn_id IS NOT NULL
-  ORDER BY e.settled_at DESC LIMIT 1)`;
 
 type EndedTurn = {
   id: ConversationTurnId;
@@ -143,6 +145,12 @@ const firstReply = sql`LATERAL (
     AND e.from_bot IS NOT TRUE AND e.author_user_id IS NOT NULL
     AND e.received_at > to_timestamp((w.baseline ->> 'since')::float8 / 1000)
   ORDER BY e.received_at, e.id LIMIT 1) e`;
+
+/** Has a wait for a reply take the posts after `at` alone. */
+const readRepliesSince = (tx: Database, id: WaitId, at: Date) =>
+  tx.execute(sql`
+    UPDATE agent_waits SET baseline = ${JSON.stringify(repliesSince(at))}::jsonb
+    WHERE id = ${id}::uuid`);
 
 type JudgeInput = Parameters<ThreadWaitWakeStore["judge"]>[0];
 
@@ -221,6 +229,29 @@ export function createPostgresThreadWaitWakes(
       failureShapes: failed
         ? nextFailureShapes(shapes, { kind: "turn_failed" })
         : shapes,
+    });
+    return settled("waiting");
+  }
+
+  /**
+   * A wait a stop held, once a person called the agent in its thread at
+   * `calledAt`: read anew as things stand now, its failures counted from the
+   * start. Replies up to the call were that turn's to read.
+   */
+  async function goOnAfterStop(
+    tx: Database,
+    { workspaceId, id, target }: TopicWait,
+    calledAt: Date,
+    now: Date,
+  ): Promise<ThreadWaitJudged> {
+    if (target.kind === "slack_reply") {
+      await dropOpenEvent(tx, workspaceId, id, "superseded", now);
+      await readRepliesSince(tx, id, calledAt);
+    }
+    await moveWait(tx, workspaceId, id, {
+      to: "waiting",
+      nextCheckAt: now,
+      failureShapes: [],
     });
     return settled("waiting");
   }
@@ -364,6 +395,16 @@ export function createPostgresThreadWaitWakes(
           return settled("ended");
         }
       }
+      let calledAt: Date | null = null;
+      if (heldByStop(wait)) {
+        // Before its place is judged: nothing is said of it while it is held.
+        if (waitExpired(now, wait.expiresAt)) {
+          await endWait(tx, wait, "expired", parts, now);
+          return settled("ended");
+        }
+        calledAt = await calledAfterStopAt(tx, wait, seen.channel_id ?? "");
+        if (calledAt === null) return gone;
+      }
       const verdict = await placeVerdict(tx, wait, place, seen, input);
       if (verdict !== null) {
         if (!("end" in verdict)) return verdict;
@@ -385,6 +426,7 @@ export function createPostgresThreadWaitWakes(
         return settled("ended");
       }
       if (place.rollout !== "on") return { outcome: "wait", on: "connection" };
+      if (calledAt !== null) return goOnAfterStop(tx, wait, calledAt, now);
       if (wait.state === "held") {
         const takes = input.block !== "budget_refused";
         return resumeHeld(tx, wait, personAt, takes, now);
@@ -527,10 +569,7 @@ export function createPostgresThreadWaitWakes(
           });
         if (!person) {
           await drop("not_a_person");
-          const next = repliesSince(new Date(reply.received_ms));
-          await tx.execute(sql`
-            UPDATE agent_waits SET baseline = ${JSON.stringify(next)}::jsonb
-            WHERE id = ${wait.id}::uuid`);
+          await readRepliesSince(tx, wait.id, new Date(reply.received_ms));
           return "not_a_person";
         }
         if (became === "turn") {
@@ -566,17 +605,21 @@ export function createPostgresThreadWaitWakes(
           LEFT JOIN ${bindingInChannel(sql`w.agent_id`)}
           LEFT JOIN inbound_events ev ON ev.target_id = w.id
             AND ev.state = 'received'
-          WHERE w.state <> 'ended' AND a.status = 'active'
-            AND NOT ${workspaceStoppedOf(sql`w.workspace_id`)}
-            AND CASE w.state
-              WHEN 'waking' THEN NOT ${turnOpen(lastWoken)}
-              ELSE w.expires_at <= ${now} OR CASE
-                WHEN w.state = 'waiting' THEN w.next_check_at IS NULL
-                  AND ct.state NOT IN ('received', 'running')
-                WHEN w.held_reason = 'budget' THEN w.next_check_at <= ${now}
-                ELSE ${personPostedAt(sql`w.agent_id`, sql`w.topic_id`)} > w.held_at
-              END
-            END
+          WHERE w.state <> 'ended'
+            AND ((${waitHeldByStop} AND w.expires_at <= ${now})
+              OR (a.status = 'active'
+                AND NOT ${workspaceStoppedOf(sql`w.workspace_id`)}
+                AND CASE w.state
+                  WHEN 'waking' THEN NOT ${turnOpen(lastWoken)}
+                  ELSE w.expires_at <= ${now} OR CASE
+                    WHEN w.state = 'waiting' THEN w.next_check_at IS NULL
+                      AND ct.state NOT IN ('received', 'running')
+                    WHEN w.held_reason = 'budget' THEN w.next_check_at <= ${now}
+                    WHEN w.held_reason = 'emergency_stopped'
+                      THEN ${threadCalledSinceStop}
+                    ELSE ${personPostedAt(sql`w.agent_id`, sql`w.topic_id`)} > w.held_at
+                  END
+                END))
             ${
               after === undefined
                 ? sql``

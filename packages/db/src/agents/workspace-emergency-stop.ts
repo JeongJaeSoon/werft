@@ -21,6 +21,7 @@ import {
   cancelWorkspacePosts,
   stopWorkspaceSessions,
 } from "../surface/index.ts";
+import { holdWaitsOfStop } from "../waits/index.ts";
 
 type StopInput = Parameters<WorkspaceEmergencyStopStore["stop"]>[0];
 
@@ -51,7 +52,7 @@ async function readStopped(
  * (an input's acceptance reads the workspace with no lock), the row's write,
  * and a second pass for a session that joined the workspace meanwhile. Its
  * conversation turns after the row, as a turn's start reads the workspace
- * before the queue.
+ * before the queue, and its open waits held with them.
  */
 async function stop(
   db: Database,
@@ -97,7 +98,11 @@ async function stop(
       turns:
         first.turns +
         late.turns +
-        (await stopWorkspaceConversationTurns(tx, workspaceId)),
+        (await holdWaitsOfStop(
+          tx,
+          sql`w.workspace_id = ${workspaceId}::uuid`,
+          () => stopWorkspaceConversationTurns(tx, workspaceId),
+        )),
       posts: await cancelWorkspacePosts(tx, workspaceId),
     };
     const receiptId = await writeSucceededReceipt(tx, input.principal, {
@@ -112,7 +117,8 @@ async function stop(
 
 /**
  * Ends the stop: the workspace starts sessions and turns again. What the
- * stop paused stays paused, and what it cancelled stays cancelled.
+ * stop paused stays paused, the waits it held stay held, and what it
+ * cancelled stays cancelled.
  */
 async function reenable(
   db: Database,

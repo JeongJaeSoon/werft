@@ -1,4 +1,5 @@
 export { createPostgresSessionRestartStore } from "./session-restarts.ts";
+export { heldByStop, holdWaitsOfStop, waitHeldByStop } from "./stop-holds.ts";
 export { createPostgresStoppedWaitStore } from "./stopped-waits.ts";
 export {
   createPostgresConversationWaitStore,
