@@ -258,13 +258,12 @@ describe("POST /v1/sessions validation", () => {
       "agent_id",
     ]);
     // A caller that still sends the retired field is told what to send.
-    expect(
-      (await issuesOf({ ...unnamed, agent_release_id: RELEASE })).map(
-        (issue) => issue.message,
-      ),
-    ).toContain(
-      "agent_release_id is no longer taken: send agent_id, or settings_id for a preview",
-    );
+    const messagesOf = async (extra: object) =>
+      (await issuesOf({ ...unnamed, ...extra })).map((issue) => issue.message);
+    const retired =
+      "agent_release_id is no longer taken: send agent_id, or settings_id for a preview";
+    expect(await messagesOf({ agent_release_id: RELEASE })).toContain(retired);
+    expect(await messagesOf({ unknown: 1 })).not.toContain(retired);
     expect(
       (await issuesOf({ ...valid, message: "", title: 7 })).map(
         (issue) => issue.path,
@@ -388,14 +387,16 @@ describe("POST /v1/sessions validation", () => {
         body: JSON.stringify(body),
       });
     const { agent_id: _, ...unnamed } = valid;
-    const byAgent = await request({ ...valid, preview: true });
-    expect(byAgent.status).toBe(400);
-    const { error } = apiErrorResponseSchema.parse(await byAgent.json());
-    expect(
-      requestBodyInvalidDetailsSchema
-        .parse(error.details)
-        .issues.map((issue) => issue.path),
-    ).toEqual(["settings_id"]);
+    for (const byAgent of [valid, { ...valid, settings_id: RELEASE }]) {
+      const refused = await request({ ...byAgent, preview: true });
+      expect(refused.status).toBe(400);
+      const { error } = apiErrorResponseSchema.parse(await refused.json());
+      expect(
+        requestBodyInvalidDetailsSchema
+          .parse(error.details)
+          .issues.map((issue) => issue.path),
+      ).toEqual(["settings_id"]);
+    }
     expect(pinned).toEqual([]);
     for (const named of [
       { settings_id: RELEASE },

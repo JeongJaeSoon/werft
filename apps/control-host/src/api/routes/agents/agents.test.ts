@@ -1464,6 +1464,10 @@ describe("POST /v1/agents/{id}/activate", () => {
   const path = `/v1/agents/${AGENT}/activate`;
   const body = { settings_id: storedRelease().id, expected_revision: -1 };
 
+  test.each([["text"], [null]])("a body of %p is 400", async (junk) => {
+    expect((await send(app(), "POST", path, junk)).status).toBe(400);
+  });
+
   test("takes the former release_id a console tab opened on the last release sends", async () => {
     const response = await send(app(), "POST", path, {
       release_id: body.settings_id,
