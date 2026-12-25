@@ -8,7 +8,8 @@ import {
 /** It outlives every database of a test, as the real one does. */
 export function deletionBucket() {
   const objects = new Map<string, string>();
-  const state = { down: false, refusing: false, writes: 0 };
+  // `mute`: it stores the record, and its answer is lost.
+  const state = { down: false, refusing: false, mute: false, writes: 0 };
   const store: DeletionRecordStore = {
     async write(record) {
       state.writes += 1;
@@ -20,6 +21,7 @@ export function deletionBucket() {
         throw new Error("another object is stored under the record's key");
       }
       objects.set(key, body);
+      if (state.mute) throw new Error("no answer from the bucket");
       return "stored";
     },
     list: async () => [...objects.keys()].sort(),

@@ -27,6 +27,7 @@ import {
 import { eq } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
+import { PASS_WAITING_EXIT } from "../pass-loop/loop.ts";
 
 const integration = testDatabaseUrl() ? describe : describe.skip;
 
@@ -99,6 +100,20 @@ integration("reconciler process on PostgreSQL", () => {
   }
 
   const endedWindows = () => db.$count(schema.authAttemptWindows);
+
+  test("before the API has carried out the recorded deletions a pass writes nothing and says what it waits for; after, it runs", async () => {
+    const waited = await runChild({});
+    expect(waited.exitCode, waited.stderr).toBe(PASS_WAITING_EXIT);
+    expect(waited.stderr).toContain(
+      "nothing was done: waiting for the api to carry out the recorded deletions",
+    );
+    expect(waited.stdout).not.toContain("Expired lease reconciliation");
+    expect(await endedWindows()).toBe(1);
+
+    await schema.markDeletionsReplayed(db, await schema.servedBy(db));
+    const { exitCode, stderr } = await runChild({}, ["--dry-run"]);
+    expect(exitCode, stderr).toBe(0);
+  });
 
   test("--dry-run purges nothing though the console says write, and the old variable no longer decides", async () => {
     const { exitCode, stdout, stderr } = await runChild(

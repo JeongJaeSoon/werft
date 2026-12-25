@@ -11,6 +11,7 @@ import {
 import type { ApiKeyRecord } from "@werft-ai/db";
 import type { StructuredLogger } from "@werft-ai/observability";
 import type { IdentityStore, ResolvedWebSession } from "@werft-ai/platform";
+import { mint } from "@werft-ai/system";
 import type { Context } from "hono";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { type ApiKeyStore, hashApiKey } from "./keys.ts";
@@ -30,10 +31,8 @@ export const WEB_SESSIONS_PER_USER = 10;
 // Tokens and passwords
 // ---------------------------------------------------------------------------
 
-// Same shape as API keys: a prefixed random token whose sha256 is stored.
-export function generateWebSessionToken(): string {
-  return `aps_${randomBytes(32).toString("base64url")}`;
-}
+/** Like every token here, stored by its sha256 alone. */
+export const generateWebSessionToken = () => mint("webLoginToken");
 
 /** The new web session every sign-in path creates for `token`. */
 export function webSessionInput(context: Context, token: string) {
@@ -48,9 +47,7 @@ export function webSessionInput(context: Context, token: string) {
 
 export const hashWebSessionToken = hashApiKey;
 
-export function generatePasswordResetToken(): string {
-  return `apr_${randomBytes(32).toString("base64url")}`;
-}
+export const generatePasswordResetToken = () => mint("passwordResetToken");
 
 export function hashPassword(password: string): Promise<string> {
   return Bun.password.hash(password, { algorithm: "argon2id" });
@@ -98,7 +95,7 @@ export async function issueSetupToken(
   email: string,
 ): Promise<{ id: string; token: string; expiresAt: Date } | null> {
   const id = randomUUID();
-  const token = `apb_${randomBytes(32).toString("base64url")}`;
+  const token = mint("setupToken");
   const issued = await store.issueSetupLink({
     id,
     tokenHash: hashWebSessionToken(token),
