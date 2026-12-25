@@ -4,6 +4,7 @@ import {
   UNFINISHED_TURN_STATUSES,
 } from "@werft-ai/contracts";
 import { type SQL, sql } from "drizzle-orm";
+import { leftItsThread } from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
 import {
   closedReasonMark,
@@ -99,6 +100,35 @@ export const askedSession = (installationId: SQL) => sql`COALESCE(e.session_id,
       AND ol.opened_by_ts = e.ts AND ol.session_id IS NOT NULL
     LIMIT 1))`;
 
+/**
+ * Has the emoji on the messages that asked for the sessions of `linkIds` looked
+ * at again, those that were to change no more too, as their thread is
+ * detached. A try read before then is no longer the mark's: it puts none on,
+ * and what it says of one it had begun is not kept.
+ */
+export async function reopenSlackRequestMarks(
+  tx: Database,
+  linkIds: readonly string[],
+): Promise<void> {
+  await tx.execute(sql`
+    UPDATE slack_request_marks m SET settled_at = NULL, tries = m.tries + 1,
+      -- One under way still has the mark to itself for as long as it took it.
+      next_at = CASE WHEN m.settled_at IS NULL THEN m.next_at ELSE now() END
+    FROM session_links l
+    JOIN slack_installations i ON i.id = l.installation_id
+    WHERE l.id IN (${sql.join(
+      linkIds.map((id) => sql`${id}::uuid`),
+      sql`, `,
+    )})
+      AND m.agent_id = l.agent_id AND m.team_id = i.team_id
+      AND m.channel_id = l.channel_id AND m.installation_id = i.id
+      AND (m.settled_at IS NULL OR m.placed <> '{}')
+      AND EXISTS (SELECT 1 FROM conversation_engagements e
+        WHERE e.agent_id = m.agent_id AND e.team_id = m.team_id
+          AND e.channel_id = m.channel_id AND e.ts = m.ask_ts
+          AND ${askedSession(sql`l.installation_id`)} = l.session_id)`);
+}
+
 // Where a session stands, in the words its progress message is told by.
 const standing = (db: Database) => {
   const id = expression(sql`e.session_id`);
@@ -150,11 +180,12 @@ const GIVEN_UP = sql.raw(
 /**
  * The marks `m` that `which` takes, each with the emoji its work is at now
  * (`wanted`) and whether that changes no more (`final`). A turn with no session
- * shows its answer's way out; one not decided yet shows nothing.
+ * shows its answer's way out; one not decided yet shows nothing. A session that
+ * left the thread it was asked in shows nothing there for good.
  */
 export const marksAsTheyStand = (db: Database, which: SQL) => sql`
   SELECT marks.*, CASE
-      WHEN marks.gone THEN ${NONE}
+      WHEN marks.gone OR marks.left_thread THEN ${NONE}
       WHEN marks.newer THEN CASE marks.asked_turn
         WHEN 'completed' THEN ${DONE}
         WHEN 'interrupted' THEN ${NONE}
@@ -174,7 +205,7 @@ export const marksAsTheyStand = (db: Database, which: SQL) => sql`
         ELSE ${NONE} END
     END AS wanted,
     CASE
-      WHEN marks.gone THEN true
+      WHEN marks.gone OR marks.left_thread THEN true
       WHEN marks.newer THEN marks.asked_turn
         NOT IN (${UNFINISHED})
       -- Asked for and done, or left as it is for long: looked at no more.
@@ -207,6 +238,9 @@ export const marksAsTheyStand = (db: Database, which: SQL) => sql`
         WHERE d.workspace_id = m.workspace_id AND d.team_id = m.team_id
           AND d.channel_id = m.channel_id AND d.ts IN (m.ts, m.ask_ts)
           AND d.reason = 'slack_deleted') AS gone,
+      -- A DM's thread is its person's alone, whoever else sees the session.
+      m.channel_id NOT LIKE 'D%'
+        AND ${leftItsThread(sessionAlias("s"))} AS left_thread,
       CASE WHEN e.session_id IS NOT NULL THEN ${standing(db)} END AS state,
       asked.status AS asked_turn, asked.sequence AS asked_sequence,
       -- Asked for again in the session since, by another message.

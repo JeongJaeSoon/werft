@@ -25,6 +25,7 @@ export type SlackFinishTellDue = {
   /** The message that asked for the work. */
   ts: string;
   slackUserId: string;
+  sessionId: string | null;
   /** False when the work ended with nothing to tell of. */
   done: boolean;
   result: { ts: string; threadTs: string | null };
@@ -101,7 +102,10 @@ export async function sweepSlackFinishTells<
         body: {
           text: words.finished,
           locale,
-          finished: { channel_id: channelId },
+          finished: {
+            channel_id: channelId,
+            ...(tell.sessionId === null ? {} : { session_id: tell.sessionId }),
+          },
           ...(line === null ? {} : { blocks: [line] }),
         },
         dedupeKey: finishDmKey(tell),

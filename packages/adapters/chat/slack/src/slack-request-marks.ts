@@ -1,7 +1,10 @@
 import type { SlackStatusEmoji } from "@werft-ai/contracts";
 import type { SlackBotSender, SlackSendResponse } from "./slack-config-api.ts";
 import { type SlackInboxLogger, slackInboundBackoffMs } from "./slack-inbox.ts";
-import { SLACK_PERMANENT_SEND_ERRORS } from "./slack-send-result.ts";
+import {
+  SLACK_PERMANENT_SEND_ERRORS,
+  SLACK_SEND_MAX_ATTEMPTS,
+} from "./slack-send-result.ts";
 
 /** A message that asked for work whose emoji is not what its work is at. */
 export type SlackRequestMark = {
@@ -88,10 +91,27 @@ export async function sweepSlackRequestMarks<
   if (addReaction === undefined || removeReaction === undefined) {
     return { shown: 0 };
   }
+  // A message to hold none that still holds one is told of when Slack will not
+  // take it off, or has not for as many tries as a send gets; those go on.
+  const leftOn = (mark: Mark, outcome: Outcome, error: string): Outcome => {
+    if (
+      mark.wanted === "none" &&
+      (outcome.kind === "refused" || mark.tries + 1 === SLACK_SEND_MAX_ATTEMPTS)
+    ) {
+      deps.logger.warn("Slack emoji of a request not taken off", {
+        agent_id: mark.agentId,
+        channel_id: mark.channelId,
+        ts: mark.ts,
+        error,
+        gave_up: outcome.kind === "refused",
+      });
+    }
+    return outcome;
+  };
   const attempt = async (mark: Mark): Promise<Outcome> => {
     if (mark.current) return { kind: "shown" };
     const token = await deps.botToken(mark.workspaceId, mark.slackAppId);
-    if (token === null) return { kind: "refused" };
+    if (token === null) return leftOn(mark, { kind: "refused" }, "no_token");
     const at = { channelId: mark.channelId, ts: mark.ts };
     if (mark.wanted !== "none") {
       const refused = outcomeOf(
@@ -103,12 +123,17 @@ export async function sweepSlackRequestMarks<
     }
     for (const name of mark.placed) {
       if (name === mark.wanted) continue;
-      const refused = outcomeOf(
+      const answer = await removeReaction(token, { ...at, name });
+      const refused = outcomeOf(mark, answer, "no_reaction");
+      if (refused === null) continue;
+      const { error } = (answer.body ?? {}) as { error?: unknown };
+      // The emoji went with its message.
+      if (error === "message_not_found") return refused;
+      return leftOn(
         mark,
-        await removeReaction(token, { ...at, name }),
-        "no_reaction",
+        refused,
+        typeof error === "string" ? error : `http_${answer.httpStatus}`,
       );
-      if (refused !== null) return refused;
     }
     return { kind: "shown" };
   };

@@ -8610,6 +8610,42 @@ describe.each(ENGINES)("a progress link's progress message on %s", (engine) => {
       expect(slack.reactions).toContainEqual(theirs);
     });
 
+    test("a session that left its thread has no emoji of the agent's there, and a person's own stays", async () => {
+      const { fixture, sessionId } = await asked();
+      const theirs = {
+        appId: PERSON,
+        channelId: CHANNEL,
+        ts: THREAD,
+        name: "white_check_mark",
+      };
+      slack.reactions.push(theirs);
+      await endTurn(sessionId, 1, "completed");
+      await marksPass();
+      await marksPass();
+      expect(shown()).toEqual(["white_check_mark", "white_check_mark"]);
+      await db.insert(schema.sessionShares).values({
+        sessionId,
+        ownerId: fixture.workspaceId,
+        workspaceId: fixture.workspaceId,
+        scope: "team",
+      });
+      await outboxPass();
+      slack.failures.set("reactions.remove", "internal_error");
+      await marksPass();
+      expect(shown()).toHaveLength(2);
+      slack.failures.clear();
+      await waitOver();
+      await marksPass();
+      expect(slack.reactions).toEqual([theirs]);
+
+      await db.update(schema.sessionShares).set({ scope: "workspace" });
+      await setTurn(sessionId, "running");
+      const calls = reactionCalls().length;
+      await marksPass();
+      expect(reactionCalls()).toHaveLength(calls);
+      expect(slack.reactions).toEqual([theirs]);
+    });
+
     test("a send that failed is made again as the work stands then, and leaves the last emoji alone", async () => {
       const { sessionId } = await asked();
       slack.failures.set("reactions.add", "internal_error");
@@ -8800,6 +8836,28 @@ describe.each(ENGINES)("a progress link's progress message on %s", (engine) => {
       await bell(fixture);
       await pass();
       expect(toldPeople()).toEqual([PERSON]);
+    });
+
+    test("work that left its thread is told of to no one, whenever the bell was put on", async () => {
+      const { fixture, sessionId } = await asked();
+      await bell(fixture);
+      await db.insert(schema.sessionShares).values({
+        sessionId,
+        ownerId: fixture.workspaceId,
+        workspaceId: fixture.workspaceId,
+        scope: "team",
+      });
+      await outboxPass();
+      await finish(sessionId);
+      await pass();
+      await bell(fixture);
+      await bell(fixture, STRANGER);
+      await pass();
+      await db.update(schema.sessionShares).set({ scope: "workspace" });
+      await bell(fixture);
+      await pass();
+      expect(told()).toEqual([]);
+      expect(await wishes()).toEqual([]);
     });
 
     test("work cut short is told of to no one", async () => {

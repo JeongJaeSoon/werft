@@ -252,14 +252,14 @@
 | `slack_inbound_events` | `surface` | Wache |
 | `slack_install_states` | `surface` | Wache |
 | `slack_installations` | `surface` | Wache |
-| `slack_finish_tells` | `surface` | Wache. 부탁한 글에 🔔를 붙여 끝나면 알려 달라고 한 사람. 글의 자리와 Slack id만 둔다. DM을 보낼 줄을 만들었거나 알릴 결과 없이 끝나면 지운다 |
+| `slack_finish_tells` | `surface` | Wache. 부탁한 글에 🔔를 붙여 끝나면 알려 달라고 한 사람. 글의 자리와 Slack id만 둔다. DM을 보낼 줄을 만들었거나, 알릴 결과 없이 끝났거나, 세션이 스레드를 떠났으면 지운다 |
 | `slack_member_notices` | `surface` | Wache. 워크스페이스의 기본 Slack 앱이 구성원에게 보내는 알림 DM. 일 × 알림 종류 × 사람마다 하나이고, 같은 일을 두 번 알리지 않게 지우지 않는다. 글에 넣을 이름은 끝나면 비운다 |
 | `slack_outbox` | `surface` | Wache |
 | `slack_outbox_rate_blocks` | `surface` | Wache |
 | `slack_people_kinds` | `surface` | Wache. 설치의 Slack 사람마다 종류(member, guest, external)와 들은 때. id와 종류만 둔다. 설치를 폐기하면 지우고, 연결된 계정의 guest 줄만 남긴다 |
 | `slack_people_reads` | `surface` | Wache. 설치의 사람 목록을 끝까지 읽은 읽기가 시작된 때 |
 | `slack_post_authors` | `surface` | Wache. Werft가 읽은 Slack 글마다 글쓴이의 종류와 id. 사람 이름과 본문은 두지 않는다. 턴의 입력이 된 글이면 붙어 있던 파일의 Slack id와 파일 이름도 둔다(`files`). 글을 읽을 때 근거와 같은 트랜잭션에서 쓰고, 글을 가리키는 것이 없으면 지운다 |
-| `slack_request_marks` | `surface` | Wache. 부탁한 글에 붙인 상태 이모지 하나. 지금 보이는 것과 Slack에 남아 있을 수 있는 것(`placed`)을 둔다. 일이 끝나 더 바뀌지 않으면 `settled_at`을 적고 다시 보지 않는다 |
+| `slack_request_marks` | `surface` | Wache. 부탁한 글에 붙인 상태 이모지 하나. 지금 보이는 것과 Slack에 남아 있을 수 있는 것(`placed`)을 둔다. 일이 끝나 더 바뀌지 않으면 `settled_at`을 적고 다시 보지 않는다. 세션이 스레드를 떠나면 그것도 다시 보아 이모지를 뗀다 |
 | `slack_settings` | `surface` | Wache |
 | `slack_thread_bot_turns` | `surface` | Wache |
 | `slack_uninstall_purges` | `surface` | Wache. 앱을 지운 설치의 Slack 유래 내용 삭제 예약이자 무엇을 언제 지웠는지의 기록. 지우지 않는다 |

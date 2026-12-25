@@ -2,6 +2,7 @@ import {
   type ProgressNoteText,
   SLACK_INTERACTION_ACTIONS,
   type SlackWerftWord,
+  slackClock,
   slackWerftWord,
   type UserLocale,
 } from "@werft-ai/contracts";
@@ -42,13 +43,6 @@ const WORDS: Readonly<Record<UserLocale, Readonly<Record<NotePart, string>>>> =
       stop: "Stop",
     },
   };
-
-/** A time as each reader's client shows it, in UTC where it cannot. */
-export function slackClock(epochSeconds: number): string {
-  const seconds = Math.floor(epochSeconds);
-  const utc = new Date(seconds * 1000).toISOString().slice(11, 16);
-  return `<!date^${seconds}^{time}|${utc} UTC>`;
-}
 
 /**
  * Where an update's state has the work: its first words, what it names, and

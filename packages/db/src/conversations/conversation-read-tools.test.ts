@@ -1577,12 +1577,13 @@ describe("the read tools' store on PostgreSQL", () => {
     ).toEqual([{ teamId: TEAM, channelId: "C0LIST", ts: "9.0" }]);
   });
 
-  test("open tasks: a turn with no person sees none shared only with people; ended ones are not listed", async () => {
+  test("open tasks: none shown to fewer than the channel is listed, whoever asks; nor is an ended one", async () => {
     const turn = await leased();
     const admitted = await admit(turn);
     if (admitted.outcome !== "admitted") throw new Error(admitted.outcome);
     const ids = {
       workspace: randomUUID(),
+      untold: randomUUID(),
       mine: randomUUID(),
       ended: randomUUID(),
     };
@@ -1613,23 +1614,22 @@ describe("the read tools' store on PostgreSQL", () => {
       (await store().openTasks({ turn: admitted.turn, viewer, limit: 20 }))
         .map((task) => task.sessionId)
         .sort();
-    expect(await listed(null)).toEqual([ids.workspace]);
-    expect(
-      await listed({ userId, apiKeyId: null, agentIds: [agentId] }),
-    ).toEqual([ids.workspace, ids.mine].sort());
+    const member = { userId, apiKeyId: null, agentIds: [agentId] };
+    const shared = [ids.workspace, ids.untold].sort();
+    expect(await listed(null)).toEqual(shared);
+    expect(await listed(member)).toEqual(shared);
     // Told of other channels, it is named to no one who may be a guest.
     await db
       .update(sessions)
       .set({ closedToGuests: true })
       .where(eq(sessions.id, ids.workspace));
-    expect(await listed(null)).toEqual([]);
-    const member = { userId, apiKeyId: null, agentIds: [agentId] };
-    expect(await listed(member)).toEqual([ids.workspace, ids.mine].sort());
+    expect(await listed(null)).toEqual([ids.untold]);
+    expect(await listed(member)).toEqual(shared);
     // A member's turn is given it without its title, which may name them.
     await db
       .update(sessions)
       .set({ title: "deploy the docs", titleSource: "user" })
-      .where(inArray(sessions.id, [ids.workspace, ids.mine]));
+      .where(inArray(sessions.id, shared));
     const named = await store().openTasks({
       turn: admitted.turn,
       viewer: member,
@@ -1637,7 +1637,7 @@ describe("the read tools' store on PostgreSQL", () => {
     });
     expect(
       Object.fromEntries(named.map((task) => [task.sessionId, task.title])),
-    ).toEqual({ [ids.workspace]: null, [ids.mine]: "deploy the docs" });
+    ).toEqual({ [ids.workspace]: null, [ids.untold]: "deploy the docs" });
   });
 
   test("open tasks: one the cleanup of unused sessions hid is not listed until it is restored", async () => {

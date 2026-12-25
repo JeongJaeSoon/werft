@@ -1,5 +1,10 @@
 import { type SQL, sql } from "drizzle-orm";
-import { closedUnstarted, joinSession } from "../sessions/index.ts";
+import {
+  closedUnstarted,
+  joinSession,
+  type SessionAlias,
+  sessionNarrowed,
+} from "../sessions/index.ts";
 
 export { sessionWorkClosed } from "@werft-ai/platform";
 
@@ -26,9 +31,19 @@ const threadWork =
     ${heldAt === undefined ? sql`` : sql`AND (${heldAt} IS NULL OR l.created_at <= ${heldAt})`}
   ORDER BY l.created_at DESC, l.id DESC LIMIT 1)`;
 
-const detached = sql`EXISTS (
+const detachedOf = (session: SQL) => sql`EXISTS (
     SELECT 1 FROM session_links dl
-    WHERE dl.session_id = s.id AND dl.revoked_at IS NOT NULL)`;
+    WHERE dl.session_id = ${session}.id AND dl.revoked_at IS NOT NULL)`;
+// Not `sessionAlias`: `sessions/` may still be loading when this module is.
+const detached = detachedOf(sql.raw("s"));
+
+/**
+ * Whether `session`, asked for in a channel, has left its thread there: a
+ * narrower share detaches it for good. What a conversation of the channel
+ * reads has none, whoever asks: everyone in the thread reads the answer.
+ */
+export const leftItsThread = (session: SessionAlias) =>
+  sql`(${sessionNarrowed(session)} OR ${detachedOf(session)})`;
 
 /**
  * The admission of session row `s` as its Slack thread reads it: work whose

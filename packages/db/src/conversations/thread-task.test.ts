@@ -343,8 +343,9 @@ describe("the thread's task a By The Way turn reads", () => {
     expect(await taskIn(turnIn(ts), null)).toBeNull();
   });
 
-  test("a session shared with its person alone is hidden from a turn with no person, and shown to that person", async () => {
+  test("a session shared with its person alone is read in their DM, and in no channel, whoever asks", async () => {
     const ts = newThread();
+    const dm = { kind: "dm", personUserId: userId } as const;
     const id = await session();
     await link(id, ts);
     await db.insert(sessionShares).values({
@@ -353,17 +354,18 @@ describe("the thread's task a By The Way turn reads", () => {
       workspaceId: ws,
       scope: "private",
     });
+    const viewer = {
+      userId,
+      apiKeyId: null,
+      agentIds: [],
+      privateChannels: [],
+    };
     expect(await taskIn(turnIn(ts), null)).toBeNull();
-    expect(
-      (
-        await taskIn(turnIn(ts), {
-          userId,
-          apiKeyId: null,
-          agentIds: [],
-          privateChannels: [],
-        })
-      )?.sessionId,
-    ).toBe(id);
+    expect(await taskIn(turnIn(ts), viewer)).toBeNull();
+    expect(await taskIn(turnIn(ts, { place: dm }), null)).toBeNull();
+    expect((await taskIn(turnIn(ts, { place: dm }), viewer))?.sessionId).toBe(
+      id,
+    );
   });
 
   test("a session the cleanup of unused sessions hid is no task until it is restored", async () => {

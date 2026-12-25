@@ -11,6 +11,7 @@ import type {
 } from "@werft-ai/platform";
 import { createRowDelivery } from "./outbox-delivery.ts";
 import type { SlackSendResponse } from "./slack-config-api.ts";
+import { slackOutboxPresentation } from "./slack-outbox-render.ts";
 import { slackProgressBody } from "./slack-progress-message.ts";
 import { slackOneLine } from "./slack-sections.ts";
 
@@ -334,6 +335,28 @@ describe("Werft's line of it", () => {
       line(`Werft · ${said}`),
       ...(stoppable ? [stop] : []),
     ]);
+  });
+
+  test("a session that left its thread ends its message as any closed one's with no note", () => {
+    const drawn = (body: SurfaceOutboxClaim["body"]) =>
+      slackOutboxPresentation({ kind: "progress", body });
+    // The row the detach writes.
+    const left = drawn({
+      text: "닫힘",
+      locale: "ko",
+      foot: { text: `닫힘 · ${at(NOW, "05:05")}` },
+      progress: { stage: "ended", note: null },
+    });
+    expect(left).toEqual(
+      drawn(
+        slackProgressBody({
+          row: row({ state: "closed:0:abandoned", note: null }),
+          locale: "ko",
+          nowSeconds: NOW,
+        }),
+      ),
+    );
+    expect(JSON.stringify(left)).not.toContain("button");
   });
 
   test("a person's pause and a decision to make open on the web", async () => {

@@ -30,8 +30,10 @@ const mark = (over: Partial<SlackRequestMark> = {}): SlackRequestMark => ({
 let calls: string[];
 let answers: Map<string, Answer | Error>;
 let settled: Parameters<SlackRequestMarks<SlackRequestMark>["settle"]>[1][];
+let warned: [string, Record<string, unknown> | undefined][];
 
 beforeEach(() => {
+  warned = [];
   calls = [];
   answers = new Map();
   settled = [];
@@ -65,7 +67,7 @@ const sweep = (
     } as never,
     botToken: () =>
       Promise.resolve(over.token === undefined ? "held" : over.token),
-    logger: { warn() {} },
+    logger: { warn: (message, fields) => void warned.push([message, fields]) },
     limit: 10,
     deadline: over.deadline ?? Date.now() + 10_000,
   });
@@ -85,6 +87,44 @@ describe("moving the emoji on a message that asked", () => {
   test("none to show only takes the agent's own off", async () => {
     await sweep([mark({ wanted: "none" })]);
     expect(calls).toEqual(["remove eyes"]);
+  });
+
+  describe("one that is to come off and does not", () => {
+    const off = (over: Partial<SlackRequestMark> = {}) =>
+      sweep([mark({ wanted: "none", ...over })]);
+    const told = (error: string, gave_up: boolean): typeof warned => [
+      [
+        "Slack emoji of a request not taken off",
+        { agent_id: "a", channel_id: "C0", ts: "1.1", error, gave_up },
+      ],
+    ];
+
+    test("is told of when Slack will not take it off", async () => {
+      answers.set("remove eyes", refusal("not_in_channel"));
+      await off();
+      expect(settled).toEqual([{ kind: "refused" }]);
+      expect(warned).toEqual(told("not_in_channel", true));
+    });
+
+    test("is told of when the app has no token left", async () => {
+      await sweep([mark({ wanted: "none" })], { token: null });
+      expect(settled).toEqual([{ kind: "refused" }]);
+      expect(warned).toEqual(told("no_token", true));
+    });
+
+    test("is tried again, and told of once, at the tries a send gets", async () => {
+      answers.set("remove eyes", { httpStatus: 503, body: null });
+      for (let tries = 0; tries < 8; tries += 1) await off({ tries });
+      expect(settled.map(({ kind }) => kind)).toEqual(Array(8).fill("again"));
+      expect(warned).toEqual(told("http_503", false));
+    });
+
+    test("is told of to no one once its message is gone", async () => {
+      answers.set("remove eyes", refusal("message_not_found"));
+      await off();
+      expect(settled).toEqual([{ kind: "refused" }]);
+      expect(warned).toEqual([]);
+    });
   });
 
   test("one Slack holds already, or holds no more, is as asked for", async () => {
