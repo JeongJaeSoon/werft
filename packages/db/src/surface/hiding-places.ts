@@ -129,36 +129,37 @@ async function placeOfMessage(
   const [row] = rowsOf<PlaceRow & { session_id: string | null }>(
     await db.execute(sql`
       SELECT * FROM (
-        SELECT 0 AS near, tp.id::text AS topic_id, tp.slack_team_id AS team_id,
-          tp.slack_channel_id AS channel_id, tp.slack_thread_ts AS thread_ts,
-          NULL::text AS session_id
+        SELECT 0 AS near, tp.created_at AS at, tp.id::text AS topic_id,
+          tp.slack_team_id AS team_id, tp.slack_channel_id AS channel_id,
+          tp.slack_thread_ts AS thread_ts, NULL::text AS session_id
         FROM agents a JOIN conversation_topics tp ON tp.agent_id = a.id
         WHERE a.workspace_id = ${workspaceId}::uuid
           AND tp.slack_channel_id = ${ref.channelId}
           AND tp.slack_thread_ts = ${threadTs}
         UNION ALL
-        SELECT 1, NULL, i.team_id, l.channel_id, l.thread_id,
+        SELECT 1, l.created_at, NULL, i.team_id, l.channel_id, l.thread_id,
           l.session_id::text
         FROM slack_installations i
         JOIN session_links l ON l.installation_id = i.id
         WHERE i.workspace_id = ${workspaceId}::uuid
           AND l.channel_id = ${ref.channelId} AND l.thread_id = ${threadTs}
         UNION ALL
-        SELECT 2, NULL, i.team_id, p.channel_id, p.thread_ts, p.session_id::text
+        SELECT 2, p.created_at, NULL, i.team_id, p.channel_id, p.thread_ts,
+          p.session_id::text
         FROM slack_installations i
         JOIN thread_personal_sessions p ON p.installation_id = i.id
         WHERE i.workspace_id = ${workspaceId}::uuid
           AND p.channel_id = ${ref.channelId} AND p.thread_ts = ${threadTs}
         UNION ALL
-        SELECT 3, tp.id::text, tp.slack_team_id, tp.slack_channel_id,
-          tp.slack_thread_ts, NULL
+        SELECT 3, tp.created_at, tp.id::text, tp.slack_team_id,
+          tp.slack_channel_id, tp.slack_thread_ts, NULL
         FROM conversation_inputs m
         JOIN conversation_topics tp ON tp.id = m.topic_id
         WHERE m.workspace_id = ${workspaceId}::uuid
           AND m.slack_channel_id = ${ref.channelId}
           AND m.slack_ts = ${ref.ts}
       ) found
-      ORDER BY near LIMIT 1`),
+      ORDER BY near, at DESC LIMIT 1`),
   );
   return row === undefined
     ? null
@@ -241,8 +242,8 @@ function sessionsAt(place: HidingPlace): SQL {
 type HeldSession = { id: string; relation: HiddenSessionRelation };
 
 /**
- * Every session of the conversation: a copy is one forked from any of its
- * own, or from a copy.
+ * Every session of the conversation but those deleted with it before: a copy
+ * is one forked from any of its own, or from a copy.
  */
 async function heldAt(
   db: Database,
@@ -263,7 +264,29 @@ async function heldAt(
     last = copies.filter((id) => !held.has(id));
     for (const id of last) held.set(id, { id, relation: "copy" });
   }
+  if (held.size === 0) return [];
+  const deleted = await idsOf(sql`
+    SELECT hs.session_id AS id FROM hidden_sessions hs
+    JOIN hidden_conversations hc ON hc.id = hs.hidden_id
+    WHERE hs.session_id IN ${idsIn([...held.keys()])} AND hc.state = 'deleted'`);
+  for (const id of deleted) held.delete(id);
   return [...held.values()];
+}
+
+/** Whether anything is at the place but what was deleted with it before. */
+export async function holdsAnything(
+  db: Database,
+  place: HidingPlace,
+): Promise<boolean> {
+  const held = await heldAt(db, place);
+  if (held.some((session) => session.relation === "own")) return true;
+  // A deletion leaves no turn of its topics.
+  const turns = rowsOf(
+    await db.execute(sql`
+      SELECT 1 FROM conversation_turns ct
+      WHERE ct.topic_id IN (${topicsAt(place)}) LIMIT 1`),
+  );
+  return turns.length > 0;
 }
 
 /**

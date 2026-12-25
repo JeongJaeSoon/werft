@@ -23,7 +23,10 @@ import {
 } from "../access-control/primary-owner.ts";
 import { applyDeletionRecords } from "../apply-deletion-records.ts";
 import { createPostgresDirectMessageReadStore } from "../conversations/direct-message-reads.ts";
-import { bookedDeletions } from "../conversations/hidden-conversations.ts";
+import {
+  bookedDeletions,
+  threadHidingOf,
+} from "../conversations/hidden-conversations.ts";
 import { createPostgresSessionPurge } from "../index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
@@ -34,6 +37,7 @@ import { deletionBucket } from "../testing/deletion-bucket.ts";
 import {
   actIn,
   copyOf,
+  HIDING_CHANNEL,
   type HidingWorld,
   hidingDm,
   hidingThread,
@@ -41,6 +45,8 @@ import {
   openedSession,
 } from "../testing/hiding.ts";
 import { idOf } from "../testing/people.ts";
+import { fixtureSessionThread } from "../testing/session-thread.ts";
+import { makeFixtureRelease, releaseAgent } from "../testing/spec-pins.ts";
 import {
   EMPTIED_WORDS,
   LEFT_WORDS,
@@ -625,7 +631,239 @@ test.each([
   },
 );
 
+/** Hidden, and deleted for good. */
+async function deleted(id: string, records?: Records) {
+  const hiddenId = await hidden(id, records);
+  await bookDue(hiddenId);
+  await pass(db, records);
+  await purgeSessions(db, records);
+  await pass(db, records);
+  expect(await stateOf(hiddenId)).toBe("deleted");
+  return hiddenId;
+}
+
+describe("what an earlier release, which knows of no hiding, opened in a deleted thread", () => {
+  const rowOf = (hiddenId: string) =>
+    db
+      .execute(sql`
+        SELECT * FROM hidden_conversations WHERE id = ${hiddenId}::uuid`)
+      .then(rowsOf);
+  const receiptsOf = async (hiddenId: string) =>
+    rowsOf<{ operation: string }>(
+      await db.execute(sql`
+        SELECT * FROM receipts WHERE result ->> 'hidden_id' = ${hiddenId}
+        ORDER BY created_at, operation`),
+    );
+
+  test("stays until it is hidden and deleted like any other, and the deletion before keeps its own record", async () => {
+    const [ts, word] = [thread(), randomUUID()];
+    const old = await hidingThread(db, world, ts);
+    const before = await deleted(old.sessionId);
+    const [row, receipts] = [await rowOf(before), await receiptsOf(before)];
+    const later = await hidingThread(db, world, ts);
+    expect(later.topicId).toBe(old.topicId);
+    await putWords(db, world, later, word, {
+      threadTs: ts,
+      besideTs: thread(),
+    });
+
+    const written = await rowsHolding(db, word);
+    await pass();
+    await purgeSessions();
+    expect(await rowsHolding(db, word)).toEqual(written);
+    const at = await hidingOf().preview({
+      ...actIn(world, world.admin),
+      ref: { by: "slack", channelId: HIDING_CHANNEL, ts, threadTs: null },
+    });
+    if (at.outcome !== "found") throw new Error(at.outcome);
+    expect(at.conversation?.sessions.map((session) => session.id)).toEqual([
+      later.sessionId,
+    ]);
+
+    const toldOf = async (id: string) => {
+      const { workspaceId, userId, viewer } = actIn(world, world.member);
+      const told = await createPostgresHideAsks(db).toldOf({
+        workspaceId,
+        userId,
+        viewer,
+        ref: { by: "id", id },
+      });
+      return [told.mayAsk, told.hidden && told.hidden.deletion];
+    };
+    expect(await toldOf(later.sessionId)).toEqual([true, null]);
+    expect(await toldOf(old.sessionId)).toEqual([false, "deleted"]);
+    const inThread = {
+      installationId: world.installationId,
+      channelId: HIDING_CHANNEL,
+      threadTs: ts,
+    };
+    expect(await threadHidingOf(db, inThread)).toBe(before);
+
+    const first = await hidden(later.sessionId);
+    expect(await threadHidingOf(db, inThread)).toBe(first);
+    expect(await toldOf(old.sessionId)).toEqual([false, "deleted"]);
+    expect(
+      await hidingOf().restore({
+        ...actIn(world, world.primaryOwner),
+        hiddenId: first,
+      }),
+    ).toEqual({ outcome: "done" });
+    // The deleted one's session is not brought back with it.
+    expect(await toldOf(later.sessionId)).toEqual([true, null]);
+    expect(await toldOf(old.sessionId)).toEqual([false, "deleted"]);
+
+    const again = await hidden(later.sessionId);
+    expect(await sessionsWith(again)).toBe(1);
+    await bookDue(again);
+    await pass();
+    await purgeSessions();
+    expect(await pass()).toEqual({ finished: 1, waiting: 0, failed: 0 });
+    expect(await rowsHolding(db, word)).toEqual({});
+    expect(await rowOf(before)).toEqual(row);
+    expect(await receiptsOf(before)).toEqual(receipts);
+    expect((await receiptsOf(again)).map((one) => one.operation)).toEqual([
+      "hide_conversation",
+      "schedule_conversation_deletion",
+      "delete_conversation",
+    ]);
+    // Nothing is left there to hide.
+    for (const id of [old.sessionId, later.sessionId])
+      expect(
+        await hidingOf().hide({
+          ...actIn(world, world.primaryOwner),
+          ref: { by: "id", id },
+          reason: "other",
+          keep: [],
+        }),
+      ).toEqual({ outcome: "already_hidden" });
+  });
+
+  test("a deletion that had begun takes the sessions it began with alone", async () => {
+    const ts = thread();
+    const old = await hidingThread(db, world, ts);
+    const id = await hidden(old.sessionId);
+    await bookDue(id);
+    await pass();
+    const later = await hidingThread(db, world, ts);
+    const title = randomUUID();
+    await db.execute(sql`
+      UPDATE sessions SET title = ${title} WHERE id = ${later.sessionId}::uuid`);
+    await purgeSessions();
+    await pass();
+    expect(await stateOf(id)).toBe("deleted");
+    expect(await rowsHolding(db, title)).toEqual({ "sessions.title": 1 });
+    await deleted(later.sessionId);
+    expect(await rowsHolding(db, title)).toEqual({});
+  });
+
+  test("words in a DM's topic that opened no session are hidden and deleted too", async () => {
+    const dm = await hidingDm(db, world);
+    await deleted(dm.topicId);
+    const word = randomUUID();
+    await db.execute(sql`
+      INSERT INTO conversation_turns (id, workspace_id, agent_id,
+        conversation_id, topic_id, origin, state, requester_kind, requester_id,
+        input_text)
+      VALUES (${randomUUID()}::uuid, ${world.workspaceId}::uuid,
+        ${world.agentId}::uuid, ${dm.conversationId}::uuid,
+        ${dm.topicId}::uuid, 'web_input', 'received', 'user',
+        ${idOf(world.member)}, ${word})`);
+    const inDm = async () =>
+      (
+        await createPostgresDirectMessageReadStore(db).messages({
+          workspaceId: world.workspaceId,
+          conversationId: dm.conversationId,
+          cursor: undefined,
+          limit: 50,
+        })
+      ).hiddenTopics.map((topic) => topic.deletion);
+    expect(await inDm()).toEqual(["deleted"]);
+    const id = await hidden(dm.topicId);
+    expect(await sessionsWith(id)).toBe(0);
+    expect(await inDm()).toEqual([null]);
+    await bookDue(id);
+    await pass();
+    expect(await stateOf(id)).toBe("deleted");
+    expect(await rowsHolding(db, word)).toEqual({});
+  });
+
+  test("is found by the thread's link when no topic is kept of it", async () => {
+    const { workspaceId } = world;
+    const linked = async () => {
+      const releaseId = await makeFixtureRelease(db, { workspaceId });
+      await releaseAgent(db, releaseId);
+      const id = await openedSession(db, { releaseId }, world.member, null);
+      await fixtureSessionThread(db, id);
+      return id;
+    };
+    await deleted(await linked());
+    const later = await linked();
+    const at = await hidingOf().preview({
+      ...actIn(world, world.primaryOwner),
+      ref: { by: "slack", channelId: "C1", ts: "100.1", threadTs: null },
+    });
+    expect(at.outcome === "found" && at.conversation?.nameId).toBe(later);
+  });
+});
+
 describe("a database restored from a backup", () => {
+  test.each([
+    ["before either deletion", "deleting", true],
+    ["before either deletion, the first one's record lost", "deleting", false],
+    ["after the first deletion", "deleted", true],
+  ] as const)(
+    "taken %s holds both of a thread deleted twice apart",
+    async (_name, first, stored) => {
+      const bucket = deletionBucket();
+      const ts = thread();
+      const old = await hidingThread(db, world, ts);
+      let backup = await client.dumpDataDir("none");
+      const before = await deleted(old.sessionId, bucket.store);
+      const later = await hidingThread(db, world, ts);
+      if (first === "deleted") backup = await client.dumpDataDir("none");
+      const after = await hidden(later.sessionId, bucket.store);
+      if (!stored)
+        for (const [key, body] of bucket.objects) {
+          const { kind, hidden_id } = JSON.parse(body);
+          if (kind === "conversation_deleted" && hidden_id === before)
+            bucket.objects.delete(key);
+          if (kind === "session_purged") bucket.objects.delete(key);
+        }
+
+      const older = await PGlite.create({ loadDataDir: backup });
+      try {
+        const back = drizzle(older, { schema }) as unknown as Database;
+        const start = async () =>
+          applyDeletionRecords(
+            back,
+            bucket.store,
+            await bucket.store.list(),
+            (key, why) => {
+              throw new Error(`cannot apply ${key}: ${why}`);
+            },
+          );
+        await start();
+        const states = async () => [
+          await stateOf(before, back),
+          await stateOf(after, back),
+        ];
+        expect(await states()).toEqual([first, "hidden"]);
+        await pass(back, bucket.store);
+        await purgeSessions(back, bucket.store);
+        await pass(back, bucket.store);
+        expect(await states()).toEqual(["deleted", "hidden"]);
+
+        await bookDue(after);
+        await pass(db, bucket.store);
+        await start();
+        expect(await states()).toEqual(["deleted", "deleting"]);
+      } finally {
+        await older.close();
+      }
+    },
+    60_000,
+  );
+
   test("[보안] hides and deletes nothing by a record that names another workspace than its row, and tells it", async () => {
     const bucket = deletionBucket();
     const mine = await hidingThread(db, world, thread());

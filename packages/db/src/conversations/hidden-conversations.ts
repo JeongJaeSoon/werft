@@ -219,7 +219,10 @@ type InstalledThread = {
   threadTs: string;
 };
 
-/** The id of the hiding of the thread; null when no admin hid it. */
+/**
+ * The id of the hiding of the thread, one deleted before last; null when no
+ * admin hid it.
+ */
 export async function threadHidingOf(
   db: Database,
   { installationId, channelId, threadTs }: InstalledThread,
@@ -231,7 +234,8 @@ export async function threadHidingOf(
         AND hc.slack_team_id = i.team_id
       WHERE i.id = ${installationId}::uuid
         AND hc.slack_channel_id = ${channelId}
-        AND hc.slack_thread_ts = ${threadTs}`),
+        AND hc.slack_thread_ts = ${threadTs}
+      ORDER BY hc.state = 'deleted', hc.hidden_at DESC LIMIT 1`),
   );
   return row?.id ?? null;
 }

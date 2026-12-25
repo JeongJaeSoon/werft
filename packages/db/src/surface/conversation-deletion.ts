@@ -168,7 +168,7 @@ export function createPostgresConversationDeletion(
       await recordDeletion(
         tx,
         records,
-        withdrawalOf({
+        await withdrawalOf(tx, {
           kind: "conversation_deleted",
           at,
           hiddenId,

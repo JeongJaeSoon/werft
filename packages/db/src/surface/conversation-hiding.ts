@@ -66,7 +66,6 @@ import {
   insertPrincipalReceipt,
   insertRequestReceiptAs,
   receiptExists,
-  sessionHidingOf,
   stopSessionsWork,
   unhideSessions,
 } from "../sessions/index.ts";
@@ -81,6 +80,7 @@ import {
 } from "./hiding-notices.ts";
 import {
   type HidingPlace,
+  holdsAnything,
   leftUnsettled,
   placeOfRef,
   readPlace,
@@ -142,25 +142,49 @@ export const hiddenWith = async (db: Database, hiddenId: string) =>
       WHERE hidden_id = ${hiddenId}::uuid`),
   );
 
-/** The hiding of the place, or of the one session it was found by. */
+/** The hidings of the place, of `hc`: one at most whose deletion has not begun. */
+const ofPlace = ({ workspaceId, thread, topicId, sessionId }: HidingPlace) =>
+  sql`hc.workspace_id = ${workspaceId}::uuid
+    AND (hc.topic_id = ${topicId}::uuid
+      OR (hc.slack_team_id = ${thread?.teamId ?? null}
+        AND hc.slack_channel_id = ${thread?.channelId ?? null}
+        AND hc.slack_thread_ts = ${thread?.threadTs ?? null})
+      OR (hc.session_id = ${sessionId}::uuid
+        AND hc.topic_id IS NULL AND hc.slack_thread_ts IS NULL))`;
+
+/**
+ * The hiding of the place, or of the one session it was found by. A deletion
+ * carried out is the place's until something is there that it did not take,
+ * as where an earlier release, which knows of no hiding, had run since.
+ */
 async function hidingAt(
   db: Database,
-  { workspaceId, thread, topicId, sessionId }: HidingPlace,
+  place: HidingPlace,
 ): Promise<HiddenRow | null> {
-  const [row] = rowsOf<HiddenRow>(
-    await db.execute(sql`${HIDDEN_ROW}
-      WHERE hc.workspace_id = ${workspaceId}::uuid
-        AND (hc.topic_id = ${topicId}::uuid
-          OR (hc.slack_team_id = ${thread?.teamId ?? null}
-            AND hc.slack_channel_id = ${thread?.channelId ?? null}
-            AND hc.slack_thread_ts = ${thread?.threadTs ?? null}))
-      LIMIT 1`),
+  const at = ofPlace(place);
+  const holds = sql`hc.id = ANY(ARRAY(SELECT hs.hidden_id
+    FROM hidden_sessions hs WHERE hs.session_id = ${place.sessionId}::uuid))`;
+  const [row] = rowsOf<HiddenRow & { ended: boolean }>(
+    await db.execute(sql`
+      SELECT * FROM (
+        SELECT hc.*, hc.hidden_at::text AS hidden_at_text,
+          hc.state = 'deleted' AND NOT ${holds} AS ended,
+          CASE WHEN ${at} THEN 0 ELSE 1 END AS far, ${holds} AS held
+        FROM hidden_conversations hc WHERE (${at}) OR ${holds}
+      ) found
+      ORDER BY ended, far, held DESC, hidden_at DESC LIMIT 1`),
   );
-  if (row !== undefined) return row;
-  const hiddenId =
-    sessionId === null ? null : await sessionHidingOf(db, sessionId);
-  return hiddenId === null ? null : hiddenById(db, workspaceId, hiddenId);
+  if (row === undefined) return null;
+  return row.ended && (await holdsAnything(db, place)) ? null : row;
 }
+
+/** The hidings of the place whose deletion was carried out. */
+const deletedAt = async (db: Database, place: HidingPlace) =>
+  rowsOf<{ id: string }>(
+    await db.execute(sql`
+      SELECT hc.id::text AS id FROM hidden_conversations hc
+      WHERE ${ofPlace(place)} AND hc.state = 'deleted' ORDER BY hc.id`),
+  ).map(({ id }) => id);
 
 async function hiddenById(
   db: Database,
@@ -283,15 +307,18 @@ async function withdraw(
 }
 
 /** What the record of a hiding says, or of the start of its deletion. */
-export const withdrawalOf = (hidden: {
-  kind: ConversationWithdrawalRecord["kind"];
-  at: Date;
-  hiddenId: string;
-  place: HidingPlace;
-  reason: HiddenConversationReason;
-  deleteReason: ConversationDeleteReason | null;
-  sessions: readonly { id: string; relation: HiddenSessionRelation }[];
-}): Deletion => ({
+export const withdrawalOf = async (
+  tx: Database,
+  hidden: {
+    kind: ConversationWithdrawalRecord["kind"];
+    at: Date;
+    hiddenId: string;
+    place: HidingPlace;
+    reason: HiddenConversationReason;
+    deleteReason: ConversationDeleteReason | null;
+    sessions: readonly { id: string; relation: HiddenSessionRelation }[];
+  },
+): Promise<Deletion> => ({
   kind: hidden.kind,
   at: hidden.at,
   workspace_id: hidden.place.workspaceId,
@@ -309,6 +336,7 @@ export const withdrawalOf = (hidden: {
     session_id: id,
     relation,
   })),
+  deleted_before: await deletedAt(tx, hidden.place),
 });
 
 /** The requests, of `r`, for the place or a session hidden with it. */
@@ -466,7 +494,7 @@ export function createPostgresConversationHiding(
     const record = await holdDeletionRecord(
       tx,
       records,
-      withdrawalOf({
+      await withdrawalOf(tx, {
         kind: "conversation_hidden",
         at: now,
         hiddenId: id,
@@ -946,28 +974,35 @@ export function hideConversationAgain(
   });
 }
 
-/** What else is hidden at the place the record names, where one at most is. */
+const placeOfRecord = (record: ConversationWithdrawalRecord): HidingPlace => ({
+  workspaceId: record.workspace_id,
+  thread: record.thread && {
+    teamId: record.thread.team_id,
+    channelId: record.thread.channel_id,
+    threadTs: record.thread.thread_ts,
+  },
+  topicId: record.topic_id,
+  sessionId: record.session_id,
+});
+
+/** What else is hidden at the place the record names. */
 const hiddenBefore = async (
   tx: Database,
   record: ConversationWithdrawalRecord,
 ) =>
-  rowsOf<Pick<HiddenRow, "id" | "state">>(
+  rowsOf<HiddenRow & { begun: boolean }>(
     await tx.execute(sql`
-      SELECT hc.id::text AS id, hc.state FROM hidden_conversations hc
-      WHERE hc.workspace_id = ${record.workspace_id}::uuid
-        AND hc.id <> ${record.hidden_id}::uuid
-        AND (hc.topic_id = ${record.topic_id}::uuid
-          OR (hc.slack_team_id = ${record.thread?.team_id ?? null}
-            AND hc.slack_channel_id = ${record.thread?.channel_id ?? null}
-            AND hc.slack_thread_ts = ${record.thread?.thread_ts ?? null})
-          OR (hc.session_id = ${record.session_id}::uuid
-            AND hc.topic_id IS NULL AND hc.slack_thread_ts IS NULL))`),
+      SELECT hc.*, hc.state IN ('deleting', 'deleted') AS begun
+      FROM hidden_conversations hc
+      WHERE ${ofPlace(placeOfRecord(record))}
+        AND hc.id <> ${record.hidden_id}::uuid`),
   );
 
 /**
  * Null for a record that can be carried out. Not when a session or the topic
- * it names is another workspace's, nor when a conversation being deleted has
- * its place: that one stays, and nothing of the record's joins its deletion.
+ * it names is another workspace's, nor when a conversation is being deleted at
+ * its place that the record does not say was deleted before: that one stays,
+ * and nothing of the record's joins its deletion.
  */
 export async function withdrawalUnkept(
   tx: Database,
@@ -975,7 +1010,9 @@ export async function withdrawalUnkept(
 ): Promise<WithdrawalUnkept | null> {
   if (await ofOtherWorkspace(tx, record)) return "other_workspace";
   const before = await hiddenBefore(tx, record);
-  return before.some(({ state }) => state === "deleting" || state === "deleted")
+  return before.some(
+    ({ id, begun }) => begun && !record.deleted_before.includes(id),
+  )
     ? "place_deleted"
     : null;
 }
@@ -1000,7 +1037,8 @@ async function ofOtherWorkspace(
 /**
  * Leaves the conversation of the record hidden, if it is not by now. An
  * earlier hiding of its place had ended by then, so it ends here too, also
- * where no record says that it did.
+ * where no other record says that it did: it was deleted if this one says so,
+ * else brought back.
  */
 export async function withdrawAgain(
   tx: Database,
@@ -1009,20 +1047,24 @@ export async function withdrawAgain(
 ): Promise<void> {
   const workspaceId = record.workspace_id;
   if ((await hiddenById(tx, workspaceId, record.hidden_id)) !== null) return;
-  const place: HidingPlace = {
-    workspaceId,
-    thread: record.thread && {
-      teamId: record.thread.team_id,
-      channelId: record.thread.channel_id,
-      threadTs: record.thread.thread_ts,
-    },
-    topicId: record.topic_id,
-    sessionId: record.session_id,
-  };
+  const place = placeOfRecord(record);
   if (place.thread !== null) {
     await lockThreadHiding(tx, place.thread, "exclusive");
   }
-  for (const { id } of await hiddenBefore(tx, record)) await unhide(tx, id);
+  const now = new Date(record.at);
+  for (const before of await hiddenBefore(tx, record)) {
+    if (before.begun) continue;
+    if (record.deleted_before.includes(before.id)) {
+      await setHiddenDeletion(tx, before.id, {
+        state: "deleting",
+        reason: before.delete_reason ?? "other",
+        userId: before.delete_by_user_id,
+        after: now,
+      });
+    } else {
+      await unhide(tx, before.id);
+    }
+  }
   const relations = new Map(
     record.sessions.map((session) => [session.session_id, session.relation]),
   );
@@ -1032,7 +1074,6 @@ export async function withdrawAgain(
       SELECT ${sessions.id}::text AS id FROM ${sessions}
       WHERE ${sessions.id} = ANY(${`{${[...relations.keys()].join(",")}}`}::uuid[])`),
   ).map(({ id }) => ({ id, relation: relations.get(id) ?? "own" }));
-  const now = new Date(record.at);
   await withdraw(
     tx,
     { id: record.hidden_id, place, now, attempt },

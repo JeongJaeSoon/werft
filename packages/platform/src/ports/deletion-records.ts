@@ -126,6 +126,8 @@ const conversationWithdrawal = z.strictObject({
       relation: z.enum(HIDDEN_SESSION_RELATION_VALUES),
     }),
   ),
+  /** The hidings of the same place whose deletion had been carried out. */
+  deleted_before: z.array(z.guid()),
 });
 export type ConversationWithdrawalRecord = z.infer<
   typeof conversationWithdrawal

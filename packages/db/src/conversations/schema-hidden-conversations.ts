@@ -14,6 +14,7 @@ import {
 } from "@werft-ai/contracts";
 import { sql } from "drizzle-orm";
 import {
+  type AnyPgColumn,
   boolean,
   check,
   index,
@@ -25,12 +26,18 @@ import {
 } from "drizzle-orm/pg-core";
 import { sqlList } from "../schema-shared.ts";
 
+/** A deletion that began, by its id; empty for every other hiding. */
+const deletionBegun = (table: { id: AnyPgColumn; state: AnyPgColumn }) =>
+  sql`(CASE WHEN ${table.state} IN ('deleting', 'deleted') THEN ${table.id}::text ELSE '' END)`;
+
 /**
  * A conversation an admin hid: one Slack thread or DM topic with the sessions
  * opened from it, or one session no thread holds. The row is the hiding:
  * bringing the conversation back deletes it, and a deletion carried out keeps
- * it, so what is written in the thread later stays out as well. No words of
- * the conversation, and no foreign keys: it outlives what it names.
+ * it, so what is written in the thread later stays out as well. An earlier
+ * release writes there all the same, and what it left can be hidden with a
+ * row of its own. No words of the conversation, and no foreign keys: it
+ * outlives what it names.
  *
  * A Slack thread is named by its place, so every agent's topic in it is
  * hidden, one made later too. topic_id is the topic it was hidden from, and
@@ -63,16 +70,18 @@ export const hiddenConversations = pgTable(
     deletedAt: timestamp("deleted_at", { withTimezone: true }),
   },
   (table) => [
+    // A place is hidden once at a time, beside its deletions that began.
     uniqueIndex("hidden_conversations_thread_uniq")
       .on(
         table.workspaceId,
         table.slackTeamId,
         table.slackChannelId,
         table.slackThreadTs,
+        deletionBegun(table),
       )
       .where(sql`${table.slackThreadTs} IS NOT NULL`),
     uniqueIndex("hidden_conversations_topic_uniq")
-      .on(table.topicId)
+      .on(table.topicId, deletionBegun(table))
       .where(sql`${table.topicId} IS NOT NULL`),
     // For the sessions no thread or topic names.
     uniqueIndex("hidden_conversations_session_uniq")

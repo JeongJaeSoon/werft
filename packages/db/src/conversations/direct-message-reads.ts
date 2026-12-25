@@ -547,7 +547,7 @@ async function hiddenTopics(
           CASE WHEN hc.state IN ('deleting', 'deleted') THEN hc.state END
             AS deletion
         FROM hidden_conversations hc WHERE ${hidesTopic}
-        ORDER BY hc.hidden_at LIMIT 1) h
+        ORDER BY hc.state = 'deleted', hc.hidden_at LIMIT 1) h
       WHERE tp.workspace_id = ${input.workspaceId}::uuid
         AND tp.conversation_id = ${input.conversationId}::uuid
       ORDER BY tp.created_at, tp.id`),

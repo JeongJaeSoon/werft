@@ -10731,6 +10731,12 @@
               "isExpression": false,
               "asc": true,
               "nulls": "last"
+            },
+            {
+              "expression": "(CASE WHEN \"state\" IN ('deleting', 'deleted') THEN \"id\"::text ELSE '' END)",
+              "isExpression": true,
+              "asc": true,
+              "nulls": "last"
             }
           ],
           "isUnique": true,
@@ -10745,6 +10751,12 @@
             {
               "expression": "topic_id",
               "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "(CASE WHEN \"state\" IN ('deleting', 'deleted') THEN \"id\"::text ELSE '' END)",
+              "isExpression": true,
               "asc": true,
               "nulls": "last"
             }
