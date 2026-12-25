@@ -457,6 +457,8 @@ export async function unmuteOnRequest(
  * for no command, and for someone from another organization, whose post goes
  * on as their mention, which the decision to submit refuses. So does a
  * guest's, whose command runs once that decision has let them in (`letIn`).
+ * In a DM it runs over an agent's or a workspace's stop too: silence would
+ * tell someone who may not use the agent that it is stopped.
  */
 export async function runThreadCommand(
   deps: ThreadCommandDeps,
@@ -513,7 +515,12 @@ export async function runThreadCommand(
     rollout: place.rollout,
     mode: live.mode,
     listen: live.listen,
-    lifecycleStop: lifecycleStopOf(place, live),
+    lifecycleStop: lifecycleStopOf(
+      post.dm
+        ? { ...place, agentActive: true, workspaceStopped: false }
+        : place,
+      live,
+    ),
   });
   if (handling.kind !== "table" || handling.handling !== "run_command") {
     deps.logger.info("Slack command not run", {

@@ -53,6 +53,30 @@ describe("slackNoticeFor", () => {
     );
   });
 
+  test("a stopped agent's line asks for the message again, promising no later answer", () => {
+    expect(
+      USER_LOCALE_VALUES.map((locale) => [
+        locale,
+        slackNoticeText(locale, { message: "agentInactive" }),
+      ]),
+    ).toEqual(
+      expect.arrayContaining([
+        [
+          "ko",
+          "이 에이전트는 지금 멈춰 있어요. 에이전트 관리자에게 문의하고, 다시 켜진 뒤에 다시 말해 주세요",
+        ],
+        [
+          "ja",
+          "このエージェントは現在停止しています。エージェントの管理者に問い合わせ、再開後にもう一度話しかけてください",
+        ],
+        [
+          "en",
+          "This agent is stopped right now. Contact the agent's admin, and write again once it is back on",
+        ],
+      ]),
+    );
+  });
+
   test("the copy is the wording the design gives", () => {
     expect(SLACK_NOTICE_MESSAGES.ko).toMatchObject({
       connect: "웹에서 Slack 계정을 연결해 주세요",

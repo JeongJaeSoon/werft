@@ -12720,7 +12720,7 @@ describe.each(ENGINES)(
       ...extra,
     });
 
-    test("rollout on: a DM to a paused agent is no turn and gets no line, as before", async () => {
+    test("rollout on: a DM to a paused agent is no turn and gets the line its channel mention does", async () => {
       const fixture = await agentInSlack("main", { rollout: "on" });
       await db
         .update(agents)
@@ -12730,7 +12730,9 @@ describe.each(ENGINES)(
       await deliver(fixture, dmPost("100.000100"));
       await drain(handle);
       expect(await mentionTurnsOf(fixture)).toEqual([]);
-      expect(threadNotices).toEqual([]);
+      expect(linesOf(threadNotices)).toEqual([
+        { threadTs: "100.000100", notice: { message: "agentInactive" } },
+      ]);
       expect(notices).toEqual([]);
     });
     const turnPlacesOf = (fixture: Fixture) =>
