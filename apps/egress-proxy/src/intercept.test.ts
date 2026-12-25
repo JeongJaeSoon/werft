@@ -497,6 +497,15 @@ describe("a tunnel to an API connection's address", () => {
     expect(authority.asked[1]).toMatchObject({ headers: {} });
   });
 
+  test("[보안] a read-only entry on the address refuses a POST before any key is asked for", async () => {
+    authority.rules = { "api.example.com": [READ_ONLY] };
+    expect(
+      await ask(post("/v1/items").replace("\r\n", "\r\nauthorization: x\r\n")),
+    ).toBe(refusal("method POST is not allowed (api.example.com:443)"));
+    expect(authority.asked).toEqual([]);
+    expect(dialled).toEqual([]);
+  });
+
   test("a drain waits for a kept connection's request whose key is still being asked for", async () => {
     const through = await startProxy();
     try {

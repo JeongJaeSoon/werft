@@ -12,6 +12,8 @@ import {
   apiConnections,
   egressRequests,
 } from "../../schema.ts";
+import { findForEntryRules } from "../../sessions/egress-forward.ts";
+import { agentApiConnectionFields } from "./agent-fields.ts";
 import { envNameUnusable } from "./api-connections.ts";
 
 // What the console lists of connections. No query here reads a key value.
@@ -138,13 +140,54 @@ export async function listAgentApiConnections(
         : row.summary.fields.map(({ env_name }) => env_name),
     ),
   );
-  return {
-    connections: rows.map(({ agentId: owner, summary }) => ({
+  const connections: ListAgentApiConnectionsResponse["connections"] = [];
+  for (const { agentId: owner, summary } of rows) {
+    const overridden =
+      owner === null &&
+      summary.fields.some(({ env_name }) => taken.has(env_name));
+    const hosts = [];
+    for (const address of summary.hosts) {
+      hosts.push({
+        ...address,
+        open:
+          !overridden &&
+          (await reaches(db, { workspaceId, agentId, address }, summary)),
+      });
+    }
+    connections.push({
       ...summary,
-      level: owner === null ? ("workspace" as const) : ("agent" as const),
-      overridden:
-        owner === null &&
-        summary.fields.some(({ env_name }) => taken.has(env_name)),
-    })),
-  };
+      hosts,
+      level: owner === null ? "workspace" : "agent",
+      overridden,
+    });
+  }
+  return { connections };
+}
+
+/**
+ * Whether the connection's key would be let out to the address for this
+ * agent, by the two reads the egress proxy's question makes.
+ */
+async function reaches(
+  db: Database,
+  of: {
+    workspaceId: string;
+    agentId: string;
+    address: { host: string; port: number };
+  },
+  connection: { id: string; opens_hosts: boolean },
+): Promise<boolean> {
+  const fields = await agentApiConnectionFields(db, of);
+  const opens =
+    fields.find((field) => field.connectionId === connection.id)
+      ?.opensAddress ?? connection.opens_hosts;
+  const apart = await findForEntryRules(db, {
+    workspaceId: of.workspaceId,
+    agentId: of.agentId,
+    ...of.address,
+    apiConnections: false,
+    publicWebRead: false,
+  });
+  if (apart.outcome === "listed") return true;
+  return opens && !(apart.outcome === "unlisted" && apart.blocked);
 }

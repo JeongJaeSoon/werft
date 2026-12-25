@@ -70,7 +70,7 @@ const publicWebReadOf = (workspaceId: Column, agentId: SQL) =>
  * holding. Whether the name's addresses are public is the proxy's to judge,
  * as for any public row.
  */
-async function findForEntryRules(
+export async function findForEntryRules(
   db: Database,
   where: {
     workspaceId: string;

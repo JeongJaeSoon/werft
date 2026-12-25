@@ -518,6 +518,63 @@ describe("a workspace's and an agent's API connections", () => {
     expect(await blocked({ host: "api.wild.invalid" })).toBe(true);
   });
 
+  test("[보안] the agent's list says which addresses its key can go to, by its own rows alone", async () => {
+    const { agentId, other, workspaceId } = world;
+    const shared = await connection(null, {
+      env: "SHARED_KEY",
+      host: WORKSPACE_HOST,
+    });
+    const replaced = await connection(null, {
+      env: "SERVICE_KEY",
+      host: WORKSPACE_HOST,
+    });
+    const over = await connection(agentId, {
+      env: "SERVICE_KEY",
+      host: WORKSPACE_HOST,
+      opensHosts: false,
+    });
+    const own = await connection(agentId, {
+      env: "MINE_KEY",
+      host: AGENT_HOST,
+      opensHosts: false,
+    });
+    const open = async () => {
+      const listed = await listAgentApiConnections(db, {
+        workspaceId,
+        agentId,
+      });
+      const at = new Map(
+        listed?.connections.map((c) => [c.id, c.hosts.map((h) => h.open)]),
+      );
+      return [shared, replaced, over, own].map((id) => at.get(id));
+    };
+    const place = async (
+      agent: typeof agentId,
+      host: string,
+      kind: "allow" | "block",
+    ) =>
+      insertEgressBundleEntries(db as never, [
+        {
+          id: randomUUID(),
+          bundleId: await placedBundle(db as never, workspaceId, agent),
+          workspaceId,
+          host,
+          port: 443,
+          ...(kind === "block" ? { kind } : { network: "public" as const }),
+        },
+      ]);
+
+    expect(await open()).toEqual([[true], [false], [true], [false]]);
+    // Another agent's rows say nothing here.
+    await place(other, AGENT_HOST, "allow");
+    await place(other, WORKSPACE_HOST, "block");
+    expect(await open()).toEqual([[true], [false], [true], [false]]);
+    await place(agentId, AGENT_HOST, "allow");
+    expect(await open()).toEqual([[true], [false], [true], [true]]);
+    await place(agentId, WORKSPACE_HOST, "block");
+    expect(await open()).toEqual([[false], [false], [false], [true]]);
+  });
+
   test("deleting an agent's connections takes its own and no other", async () => {
     const { agentId, other, workspaceId } = world;
     const host = WORKSPACE_HOST;

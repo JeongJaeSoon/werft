@@ -401,6 +401,25 @@ describe("API connections as stored", () => {
       true,
       false,
     ]);
+    // Who saved a key last decides nothing: the row's own state does.
+    await api.putKey(adminOfAgent, agentId, own.id, request);
+    await api.putKey(admin, agentId, theirs.id, request);
+    expect([await opens(own.id), await opens(theirs.id)]).toEqual([
+      true,
+      false,
+    ]);
+    // The agent's administrator reads what their agent uses, the workspace's
+    // included; nobody else without the right reads any of it.
+    const read = await api.listForAgent(adminOfAgent, agentId);
+    expect(read.connections.map((c) => c.id).sort()).toEqual(
+      [id, own.id, theirs.id].sort(),
+    );
+    for (const denied of [namedAdmin, member, apiKey]) {
+      await expect(api.listForAgent(denied, agentId)).rejects.toMatchObject(
+        refused,
+      );
+    }
+    await expect(api.list(adminOfAgent)).rejects.toMatchObject(refused);
     // A team keeps a lead, so someone else takes over first.
     await joinTeam(
       db,
