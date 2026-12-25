@@ -140,9 +140,9 @@ test.each(["initialize", "notifications/initialized"])(
     expect(await whoami()).toBe(third);
 
     const calls = up.seen.filter((one) => one.session !== null);
-    const accountsOf = Map.groupBy(calls, (one) => one.session);
-    for (const each of accountsOf.values()) {
-      expect(new Set(each.map((one) => one.account)).size).toBe(1);
+    const accountOf = new Map(calls.map((one) => [one.session, one.account]));
+    for (const { session, account } of calls) {
+      expect(account).toBe(accountOf.get(session) ?? null);
     }
     // None began on the second account and went on as the third.
     const onThird = up.seen.filter(

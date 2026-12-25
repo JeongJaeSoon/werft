@@ -920,7 +920,7 @@ test("an audit read of a turn is told of the calls made after it ended, however 
     });
   const read = (of: string) =>
     auditReads(db).auditMcpAccounts(ownerId, sessionId, of);
-  const readBy = (account: string) => [
+  const readBy = (account: "personal" | "shared") => [
     { server: "tracker", tool: "read", account },
   ];
   await db
