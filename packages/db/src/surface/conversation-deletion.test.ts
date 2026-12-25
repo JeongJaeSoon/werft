@@ -309,15 +309,32 @@ describe("a deletion carried out", () => {
     );
   });
 
-  test.each(["", ".en", ".ja"])(
+  test.each([
+    [
+      "",
+      new URL(
+        "../../../../apps/docs/content/docs/run-server/self-hosting/reference/storage.mdx",
+        import.meta.url,
+      ),
+    ],
+    [
+      ".en",
+      new URL(
+        "../../../../apps/docs/content/docs/run-server/self-hosting/reference/storage.en.mdx",
+        import.meta.url,
+      ),
+    ],
+    [
+      ".ja",
+      new URL(
+        "../../../../apps/docs/content/docs/run-server/self-hosting/reference/storage.ja.mdx",
+        import.meta.url,
+      ),
+    ],
+  ])(
     "the docs name every column that may hold words after a deletion (storage%s.mdx)",
-    async (language) => {
-      const page = await Bun.file(
-        new URL(
-          `../../../../apps/docs/content/docs/run-server/self-hosting/reference/storage${language}.mdx`,
-          import.meta.url,
-        ),
-      ).text();
+    async (_, url) => {
+      const page = await Bun.file(url).text();
       expect(
         LEFT_WORDS.filter((column) => !page.includes(`\`${column}\``)),
       ).toEqual([]);

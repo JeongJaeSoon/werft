@@ -183,6 +183,8 @@ export async function topicHiddenNow(
 /**
  * `topicHiddenNow` with the topic's row taken: until the transaction ends no
  * hide of it is made, so work begun here is found by the hide that follows.
+ * The key share alone, which two that then number their input in the topic
+ * (`FOR NO KEY UPDATE`) hold at once without waiting for each other's.
  */
 export async function lockedTopicHidden(
   tx: Database,

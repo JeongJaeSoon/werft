@@ -563,7 +563,7 @@ export function createPostgresBoundReplyStore(db: Database): BoundReplyStore {
             WHERE id = ${reply.topicId}::uuid
               AND workspace_id = ${reply.workspaceId}::uuid
               AND agent_id = ${reply.agentId}::uuid
-            FOR UPDATE`),
+            FOR NO KEY UPDATE`),
         );
         if (topic.length === 0) {
           throw new Error(

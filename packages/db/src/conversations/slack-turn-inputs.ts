@@ -130,7 +130,7 @@ export async function takeSlackTurnInput(
     WHERE id = ${input.topicId}::uuid
       AND workspace_id = ${place.workspaceId}::uuid
       AND agent_id = ${place.agentId}::uuid
-    FOR UPDATE`);
+    FOR NO KEY UPDATE`);
   if (rowsOf(topic).length === 0) {
     throw new Error(`topic ${input.topicId} is no topic of the event's agent`);
   }

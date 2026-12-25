@@ -467,7 +467,7 @@ export function createPostgresConversationInputStore(
             WHERE id = ${request.topicId}::uuid
               AND conversation_id = ${request.conversationId}::uuid
               AND agent_id = ${agentId}::uuid
-            FOR UPDATE`),
+            FOR NO KEY UPDATE`),
         );
         if (topic === undefined || (await topicHiddenNow(tx, topic.id))) {
           return { outcome: "topic_not_found" };

@@ -15,7 +15,6 @@ import { type SQL, sql } from "drizzle-orm";
 import {
   insertOwnTurn,
   insertTurnPermitIn,
-  postInHidden,
   shareAgentRow,
 } from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
@@ -128,18 +127,31 @@ export function createPostgresLookAroundChannels(
                   AND d.team_id = ${run.teamId}
                   AND d.channel_id = c.channel_id
                   AND f.value -> 'posts' ? d.ts)
-                AND NOT EXISTS (
-                  SELECT 1 FROM conversation_turns t,
-                    jsonb_array_elements_text(f.value -> 'posts') post(ts)
-                  WHERE t.id = c.turn_id AND ${postInHidden({
-                    workspaceId: sql`t.workspace_id`,
-                    teamId: sql`${run.teamId}`,
-                    channelId: sql`c.channel_id`,
-                    ts: sql`post.ts`,
-                    agentId: sql`t.agent_id`,
-                  })})
+                AND NOT f.value -> 'posts' ?| hidden.posts
             ), '[]'::jsonb) AS findings
           FROM look_around_channels c
+          -- The posts of the threads an admin hid, read once a channel
+          -- (OFFSET 0) and not again for each finding.
+          CROSS JOIN LATERAL (
+            SELECT ARRAY(
+              SELECT hc.slack_thread_ts FROM hidden_conversations hc
+              WHERE hc.workspace_id = ${run.workspaceId}::uuid
+                AND hc.slack_team_id = ${run.teamId}
+                AND hc.slack_channel_id = c.channel_id
+              UNION ALL
+              SELECT i.slack_ts FROM conversation_turns t
+              JOIN conversation_topics tp ON tp.agent_id = t.agent_id
+                AND tp.slack_team_id = ${run.teamId}
+                AND tp.slack_channel_id = c.channel_id
+              JOIN hidden_conversations hc
+                ON hc.workspace_id = tp.workspace_id
+                AND hc.slack_team_id = tp.slack_team_id
+                AND hc.slack_channel_id = tp.slack_channel_id
+                AND hc.slack_thread_ts = tp.slack_thread_ts
+              JOIN conversation_inputs i ON i.topic_id = tp.id
+              WHERE t.id = c.turn_id AND i.slack_ts IS NOT NULL
+            ) AS posts OFFSET 0
+          ) hidden
           WHERE c.run_id = ${run.id}::uuid`),
       );
       const found = new Map(rows.map((row) => [row.source_id, channelOf(row)]));
