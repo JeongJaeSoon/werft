@@ -83,6 +83,6 @@ export const SLACK_EMOJI_PICK_QUESTION: Readonly<Record<UserLocale, string>> = {
 /** Every emoji a person can call an agent by, and what each does. */
 export const SLACK_EMOJI_GUIDE: Readonly<Record<UserLocale, string>> = {
   ko: `글에 이모지를 붙여도 돼요.\n🤖 이 글을 맡아 줘요\n🔍 이 글의 내용을 찾아봐요(고치지는 않아요)\n📝 이 글을 정리해요\n${SLACK_STOP_SIGN} 하던 일을 멈춰요(진행 글이나 부탁한 글에)\n\n부탁한 글에는 지금 상태가 붙어요: 👀 하는 중, 🙋 답을 기다리는 중, ✅ 마침, ⚠️ 끝내지 못함`,
-  ja: `投稿に絵文字を付けても呼べます。\n🤖 この投稿の件を引き受けます\n🔍 この投稿の件を調べます（修正はしません）\n📝 この投稿の内容を整理します\n${SLACK_STOP_SIGN} 進めている作業を止めます（進行メッセージか依頼した投稿に）\n\n依頼した投稿には今の状態が付きます: 👀 作業中、🙋 回答待ち、✅ 完了、⚠️ 完了できず`,
+  ja: `投稿に絵文字を付けても呼べます。\n🤖 この投稿の件を引き受けます\n🔍 この投稿の件を調べます（修正はしません）\n📝 この投稿の内容を整理します\n${SLACK_STOP_SIGN} 進めている作業を止めます（進行メッセージか依頼した投稿に）\n\n依頼した投稿には今の状態が付きます: 👀 進行中、🙋 回答待ち、✅ 完了、⚠️ 完了できず`,
   en: `You can also put an emoji on a message.\n🤖 take it on\n🔍 look into it, changing nothing\n📝 sum it up\n${SLACK_STOP_SIGN} stop the work (on the progress message or the message that asked)\n\nThe message that asked shows where the work stands: 👀 working, 🙋 waiting for an answer, ✅ done, ⚠️ not finished`,
 };

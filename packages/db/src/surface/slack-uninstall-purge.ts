@@ -177,12 +177,11 @@ async function purgeConversationRecords(
           WHERE a.workspace_id = ${b.workspace_id}::uuid
             AND l.team_id = ${b.team_id} AND l.status = 'verified')`)} others)`);
 
-  for (const table of ["slack_emoji_asks", "slack_request_marks"]) {
-    await tx.execute(sql`
-      DELETE FROM ${sql.raw(table)}
-      WHERE workspace_id = ${b.workspace_id}::uuid AND team_id = ${b.team_id}
-        AND agent_id IN ${agents} ${madeBy("created_at", upTo)}`);
-  }
+  const theirs = sql`
+    workspace_id = ${b.workspace_id}::uuid AND team_id = ${b.team_id}
+    AND agent_id IN ${agents} ${madeBy("created_at", upTo)}`;
+  await tx.execute(sql`DELETE FROM slack_emoji_asks WHERE ${theirs}`);
+  await tx.execute(sql`DELETE FROM slack_request_marks WHERE ${theirs}`);
   const engagements = await deleteInstallEngagements(tx, b, agents, upTo);
   const buffered = await dropBufferedInputs(tx, held);
   const judgments = rowsOf(

@@ -1041,7 +1041,7 @@ describe("a park every request of which expired unanswered", () => {
       admission: "resuming",
       pauseReason: null,
     });
-    expect(await carriedOn(turn.turnRowId)).toEqual([]);
+    expect(await carriedOn(await parkedTurnOf(turn.requestId))).toEqual([]);
     // 2 was kept for the turn the answer would have carried on.
     expect(await line(turn.sessionId)).toEqual([
       [1, "interrupted", "first input"],

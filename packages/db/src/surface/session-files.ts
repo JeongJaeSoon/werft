@@ -1,6 +1,7 @@
 import type { TurnFile } from "@werft-ai/contracts";
 import { sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
+import { collectObjectsAgain } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 
 // The files attached to the Slack posts a session's turns took as their own
@@ -117,13 +118,9 @@ export async function collectAgain(
     ts: string;
   },
 ): Promise<void> {
-  const place = JSON.stringify({
-    direct: [{ team_id: post.teamId, channel_id: post.channelId, ts: post.ts }],
+  await collectObjectsAgain(tx, post.workspaceId, {
+    team_id: post.teamId,
+    channel_id: post.channelId,
+    ts: post.ts,
   });
-  await tx.execute(sql`
-    UPDATE sessions SET checkpoint_collection_settled_at = NULL
-    WHERE workspace_id = ${post.workspaceId}::uuid
-      AND checkpoint_collection_settled_at IS NOT NULL
-      AND id IN (SELECT t.session_id FROM turns t
-        WHERE t.sources @> ${place}::jsonb)`);
 }

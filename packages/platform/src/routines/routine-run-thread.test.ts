@@ -38,7 +38,7 @@ type World = {
   route: Awaited<ReturnType<Deps["threads"]["route"]>>;
   session: Partial<RoutineJoinedSession> | null;
   allowed: boolean;
-  stopped: boolean;
+  stopped: boolean | "by a person";
 };
 
 function threadOf(change: Partial<World> = {}) {
@@ -66,7 +66,9 @@ function threadOf(change: Partial<World> = {}) {
       },
       stoppedWork: async (sessionId) => {
         asked.push(`stopped ${sessionId}`);
-        return world.stopped ? ({ admission: "paused" } as never) : null;
+        return world.stopped
+          ? ({ byPerson: world.stopped === "by a person" } as never)
+          : null;
       },
     },
     sessions: {
@@ -209,6 +211,10 @@ describe("routineRunThreads", () => {
         }).read(),
       ).toBeNull();
     }
+  });
+
+  test("work a person stopped in the thread stops no later run", async () => {
+    expect(await threadOf({ stopped: "by a person" }).read()).toBeNull();
   });
 
   test("a session stopped on a deleted message stops nothing: the run opens another in its thread", async () => {

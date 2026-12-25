@@ -6,10 +6,8 @@ import {
   turnSources,
   withDirectSources,
 } from "@werft-ai/platform";
-import { eq, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
-import { turns } from "../schema.ts";
-import type { SourceMessage } from "../sessions/index.ts";
+import { nameTurnSourcesFrom, type SourceMessage } from "../sessions/index.ts";
 import { lockedDeletedSource } from "./deleted-sources.ts";
 
 /** Whether a post an answer was written in was deleted since. */
@@ -40,24 +38,15 @@ export async function nameAnswerPosts(
   posts: readonly SourceMessage[],
 ): Promise<void> {
   const keys = posts.map(placeSource);
-  const rows = await tx
-    .select({ id: turns.id, sources: turns.sources })
-    .from(turns)
-    .where(
-      sql`${turns.sessionId} = ${asked.sessionId}::uuid AND ${turns.id} >= ${asked.turnRowId}`,
-    );
-  for (const row of rows) {
-    const set = sourceSetOf(row.sources);
-    const named =
-      row.id === asked.turnRowId
+  await nameTurnSourcesFrom(tx, asked, (stored, turnRowId) => {
+    const set = sourceSetOf(stored);
+    return storedSourceSet(
+      turnRowId === asked.turnRowId
         ? withDirectSources(set, keys)
         : turnSources({
             direct: set.direct,
             earlier: [{ ...set, direct: keys }],
-          });
-    await tx
-      .update(turns)
-      .set({ sources: storedSourceSet(named) })
-      .where(eq(turns.id, row.id));
-  }
+          }),
+    );
+  });
 }

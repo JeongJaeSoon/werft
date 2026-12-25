@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readdirSync, rmSync } from "node:fs";
+import { mkdirSync, readdirSync, rmSync } from "node:fs";
 import { rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
@@ -14,6 +14,10 @@ import type {
 
 /** Where the files people attached to the session's messages are laid out. */
 export const turnFilesDirectory = (home: string) => join(home, "attachments");
+
+/** Made before the engine starts: one told to read a folder looks for it then. */
+export const makeTurnFilesDirectory = (home: string) =>
+  mkdirSync(turnFilesDirectory(home), { recursive: true, mode: 0o700 });
 
 const AT_ONCE = 4;
 /** A read the server is slow on goes on there, and is asked for again. */
@@ -46,7 +50,6 @@ export function sessionTurnFiles(options: {
   warn: (message: string, fields: Record<string, unknown>) => void;
 }) {
   const directory = turnFilesDirectory(options.home);
-  mkdirSync(directory, { recursive: true, mode: 0o700 });
   const unread = new Map<string, TurnFileUnread>();
   const pathOf = (id: string) => {
     const name = readdirSync(directory).find((one) => one.startsWith(`${id}.`));
@@ -100,7 +103,7 @@ export function sessionTurnFiles(options: {
       files: readonly TurnFile[] = [],
     ): Promise<string | undefined> {
       // The engine's tools run beside this process: one may have taken it.
-      if (!existsSync(directory)) mkdirSync(directory, { mode: 0o700 });
+      makeTurnFilesDirectory(options.home);
       const named = new Set(files.map(({ id }) => id));
       for (const entry of readdirSync(directory)) {
         if (!named.has(entry.replace(/\..*$/, ""))) {

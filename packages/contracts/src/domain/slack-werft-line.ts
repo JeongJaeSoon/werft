@@ -93,7 +93,7 @@ export const SLACK_WERFT_LINE: Readonly<
   ja: {
     queued: "まもなく開始",
     started: "{at} 開始",
-    running: "作業中",
+    running: "進行中",
     updated: "{at} 更新",
     capacityWait: "サーバーの空きを待っています",
     providerWait: "モデル提供元の上限により少し待っています",

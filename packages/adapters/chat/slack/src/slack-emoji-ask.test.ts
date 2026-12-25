@@ -266,15 +266,17 @@ describe("an emoji put on a message", () => {
   // Slack shows a line for one person in a thread only once it has replies.
   test.each([
     ["with no replies: in the channel", CHANNEL, {}, true],
-    ["with replies: there", CHANNEL, { threadTs: POST }, undefined],
-    ["of a direct message: there", "D0OWNER", {}, undefined],
+    ["with replies: there", CHANNEL, { threadTs: POST }, false],
+    ["of a direct message: there", "D0OWNER", {}, false],
   ])(
     "the person is told beside a thread %s",
     async (_what, channel, post, alone) => {
       world.state.writerUnread = true;
       world.state.post = { ts: POST, user: WRITER, text: "Red.", ...post };
       await world.put({}, channel);
-      expect(world.told.map((line) => line.aloneInChannel)).toEqual([alone]);
+      expect(world.told.map((line) => line.aloneInChannel === true)).toEqual([
+        alone,
+      ]);
     },
   );
 

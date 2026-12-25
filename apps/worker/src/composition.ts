@@ -62,7 +62,11 @@ import {
   createIngestTelemetry,
   type TelemetryFactory,
 } from "./telemetry/session.ts";
-import { sessionTurnFiles, turnFilesDirectory } from "./turn-files.ts";
+import {
+  makeTurnFilesDirectory,
+  sessionTurnFiles,
+  turnFilesDirectory,
+} from "./turn-files.ts";
 import {
   OUTSIDE_TURN_CHECKPOINT,
   type RuntimeLaunch,
@@ -339,7 +343,11 @@ export function workerRuntimeRegistry(
           : { toolCallWaitMs: config.timeouts.toolUseFrameWaitMs }),
       });
       return {
-        start: (launch) => runtime.start(runtimeStart(config, module, launch)),
+        start: (launch) => {
+          const start = runtimeStart(config, module, launch);
+          makeTurnFilesDirectory(config.runtime.home);
+          return runtime.start(start);
+        },
       };
     },
   };

@@ -378,9 +378,11 @@ export {
   workspaceToolsSkippedOfTurn,
 } from "./turn-projections.ts";
 export {
+  collectObjectsAgain,
   inputTurnOfSession,
   latestTurnSources,
   lockSessionForSourceInput,
+  nameTurnSourcesFrom,
   renameTurnSources,
   shareSessionForSources,
   turnsHoldPlace,
