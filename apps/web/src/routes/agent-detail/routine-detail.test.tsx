@@ -1315,7 +1315,7 @@ describe("둘러보기가 보는 채널", () => {
       });
       const user = await setupUser();
       const why =
-        "비공개 채널의 루틴은 그 채널에 있는 사람만 고치거나 실행하거나 다시 켤 수 있습니다. 채널에 있는지 확인되지 않아, 지금은 멈추거나 지우기만 할 수 있습니다.";
+        "비공개 채널의 루틴은 그 채널에 있는 사람만 고치거나, 볼 채널을 바꾸거나, 실행하거나, 다시 켤 수 있습니다. 채널에 있는지 확인되지 않아, 지금은 멈추거나 지우기만 할 수 있습니다.";
       const reasonOf = (element: HTMLElement) =>
         document.getElementById(element.getAttribute("aria-describedby") ?? "")
           ?.textContent;

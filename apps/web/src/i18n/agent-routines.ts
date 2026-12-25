@@ -59,7 +59,7 @@ export const agentRoutinesKo = {
   "agent.routines.deleteConsequence":
     "더는 회차를 열지 않고 목록에서 빠집니다. 회차 기록은 남고, 이미 열린 회차는 이어 갑니다. 되돌릴 수 없습니다.",
   "agent.routines.outsideChannel":
-    "비공개 채널의 루틴은 그 채널에 있는 사람만 고치거나 실행하거나 다시 켤 수 있습니다. 채널에 있는지 확인되지 않아, 지금은 멈추거나 지우기만 할 수 있습니다.",
+    "비공개 채널의 루틴은 그 채널에 있는 사람만 고치거나, 볼 채널을 바꾸거나, 실행하거나, 다시 켤 수 있습니다. 채널에 있는지 확인되지 않아, 지금은 멈추거나 지우기만 할 수 있습니다.",
   "agent.routines.menu": "{name} 메뉴",
   "agent.routines.edit": "고치기",
   "agent.routines.edited": "저장했습니다.",
@@ -331,7 +331,7 @@ export const agentRoutinesEn: Record<keyof typeof agentRoutinesKo, string> = {
   "agent.routines.deleteConsequence":
     "It opens no more runs and leaves the list. Its runs stay on record, and a run already open goes on. This cannot be undone.",
   "agent.routines.outsideChannel":
-    "Only people in a private channel can edit, run or turn on its routines. You are not confirmed to be in this one's channel, so for now you can only pause or delete it.",
+    "Only people in a private channel can edit its routines, change the channels they watch, run them or turn them on. You are not confirmed to be in this one's channel, so for now you can only pause or delete it.",
   "agent.routines.menu": "{name} menu",
   "agent.routines.edit": "Edit",
   "agent.routines.edited": "Saved.",
@@ -608,7 +608,7 @@ export const agentRoutinesJa: Record<keyof typeof agentRoutinesKo, string> = {
   "agent.routines.deleteConsequence":
     "これ以上実行を開かず、一覧から消えます。実行記録は残り、すでに開いている回は続きます。元に戻せません。",
   "agent.routines.outsideChannel":
-    "非公開チャンネルのルーティンを編集、実行、再開できるのは、そのチャンネルに参加している人だけです。参加していることを確認できないため、今できるのは一時停止と削除だけです。",
+    "非公開チャンネルのルーティンの編集、見るチャンネルの変更、実行、再開ができるのは、そのチャンネルに参加している人だけです。参加していることを確認できないため、今できるのは一時停止と削除だけです。",
   "agent.routines.menu": "{name} のメニュー",
   "agent.routines.edit": "編集",
   "agent.routines.edited": "保存しました。",

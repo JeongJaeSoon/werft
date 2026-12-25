@@ -2656,7 +2656,10 @@ describe("runRoutinePass, a look-around routine that watches a channel", () => {
     world.channels = [channelRead()];
     expect(await pass()).toEqual({ ...NOTHING, started: 1 });
     const message = world.created[0]?.[1].body.message ?? "";
-    expect(message).toContain("#support");
+    expect(message).toContain(
+      "- s-support: the Slack channel <#C0SUPPORT>, read for you",
+    );
+    expect(message).not.toContain("#support");
     expect(message).toContain(
       dataBlock(
         "The login page fails. (ts 1766000000.000100: https://slack.com/archives/C0SUPPORT/p1766000000000100)",
@@ -2775,20 +2778,19 @@ describe("runRoutinePass, a look-around routine that watches a channel", () => {
     ).toEqual({ channels: [] });
   });
 
-  test("a channel skipped is named with why, and keeps the rest from nothing", async () => {
+  test("a channel skipped is told by its id with why, and keeps the rest from nothing", async () => {
     const { world, pass } = watching([...SOURCES, CHANNEL_SOURCE]);
     world.watched = marked("abc");
     world.channels = [
       channelRead({
         state: "skipped",
         reason: "external_shared",
-        name: null,
         findings: [],
       }),
     ];
     expect(await pass()).toEqual({ ...NOTHING, opened: 1, started: 1 });
     expect(world.created[0]?.[1].body.message).toContain(
-      "the Slack channel C0SUPPORT, not read this time: another organization shares it",
+      "the Slack channel <#C0SUPPORT>, not read this time: another organization shares it",
     );
   });
 

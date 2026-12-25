@@ -230,12 +230,13 @@ const CHANNEL_SKIP_WORDS = {
   unavailable: "it could not be read in time",
 } as const satisfies Record<LookAroundChannelSkip, string>;
 
+/** By its id alone, as a search's channels are told to a task. */
 function channelWords(
   channelId: string,
   read: LookAroundChannel | undefined,
   leftOut: number,
 ): string {
-  const named = `the Slack channel ${read?.name ? `#${read.name}` : channelId}`;
+  const named = `the Slack channel <#${channelId}>`;
   if (read === undefined || read.state !== "read") {
     const why = CHANNEL_SKIP_WORDS[read?.reason ?? "unavailable"];
     return `${named}, not read this time: ${why}`;
