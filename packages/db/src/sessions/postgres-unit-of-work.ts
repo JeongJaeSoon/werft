@@ -1696,11 +1696,9 @@ export function createPostgresSessionReader(
                     ),
                   )
                   .limit(1);
-          const running = await runningLaunchOf(tx, row.executionId);
           return {
             ...summary,
-            running_runtime: running?.runtime ?? null,
-            docker: running?.docker ?? null,
+            ...(await runningLaunchOf(tx, row.executionId)),
             holds_execution: row.executionId !== null,
             ...(await sessionDetailFlags(tx, row)),
             ...(workspaceLimitMode === undefined

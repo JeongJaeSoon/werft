@@ -3,6 +3,7 @@ import {
   isolationDeviationSchema,
   launchDiskSchema,
   type SessionDocker,
+  type WorkerRuntime,
   workerRuntimeSchema,
 } from "@werft-ai/contracts";
 import {
@@ -33,8 +34,11 @@ const dockerOf = (plan: {
 export async function runningLaunchOf(
   db: Database,
   executionId: string | null,
-) {
-  if (executionId === null) return null;
+): Promise<{
+  running_runtime: WorkerRuntime | null;
+  docker: SessionDocker | null;
+}> {
+  if (executionId === null) return { running_runtime: null, docker: null };
   const [running] = await db
     .select({
       runtime: launchPlans.runtime,
@@ -50,12 +54,12 @@ export async function runningLaunchOf(
         isNotNull(launchPlans.launchedAt),
       ),
     );
-  return running
-    ? {
-        runtime: workerRuntimeSchema.parse(running.runtime),
-        docker: dockerOf(running),
-      }
-    : null;
+  return {
+    running_runtime: running
+      ? workerRuntimeSchema.parse(running.runtime)
+      : null,
+    docker: running ? dockerOf(running) : null,
+  };
 }
 
 /** A cursor is the generation of the last record of the page before. */
