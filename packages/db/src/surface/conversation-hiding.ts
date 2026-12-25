@@ -899,17 +899,37 @@ async function askedAt(
 
 /**
  * Hides again, in a restored database, what an admin had hidden: by no one,
- * as its record names no one. False when it was already.
+ * as its record names no one. False when it was already; "other_workspace",
+ * and nothing done, when what it names is not of the record's.
  */
 export function hideConversationAgain(
   db: Database,
   record: ConversationWithdrawalRecord,
-): Promise<boolean> {
+): Promise<boolean | "other_workspace"> {
   return transactionWithBindingRetry(db, async (tx, attempt) => {
+    if (await ofOtherWorkspace(tx, record)) return "other_workspace";
     if (!(await claimDeletionRecord(tx, record))) return false;
     await withdrawAgain(tx, record, attempt);
     return true;
   });
+}
+
+/** Whether a session or the topic the record names is another workspace's. */
+export async function ofOtherWorkspace(
+  tx: Database,
+  record: ConversationWithdrawalRecord,
+): Promise<boolean> {
+  const ids = record.sessions.map((session) => session.session_id);
+  const found = rowsOf(
+    await tx.execute(sql`
+      SELECT 1 FROM sessions WHERE id = ANY(${`{${ids.join(",")}}`}::uuid[])
+        AND workspace_id <> ${record.workspace_id}::uuid
+      UNION ALL
+      SELECT 1 FROM conversation_topics WHERE id = ${record.topic_id}::uuid
+        AND workspace_id <> ${record.workspace_id}::uuid
+      LIMIT 1`),
+  );
+  return found.length > 0;
 }
 
 /** Leaves the conversation of the record hidden, if it is not by now. */

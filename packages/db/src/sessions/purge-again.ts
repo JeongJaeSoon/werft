@@ -1,8 +1,12 @@
 import { randomUUID } from "node:crypto";
-import type { SessionPurgeRecord } from "@werft-ai/platform";
+import type { DeletionRecords, SessionPurgeRecord } from "@werft-ai/platform";
 import { sql } from "drizzle-orm";
 import { transactionWithBindingRetry } from "../control-shared.ts";
-import { claimDeletionRecord, madeBy } from "../deletion-records.ts";
+import {
+  claimDeletionRecord,
+  madeBy,
+  recordDeletion,
+} from "../deletion-records.ts";
 import type { Database } from "../queries.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { lockSessionForControl } from "./control-locks.ts";
@@ -34,8 +38,8 @@ async function leaveToPurge(tx: Database, sessionId: string): Promise<void> {
 /**
  * Closes the session as an operator's close does and, once nothing runs for
  * it and its workspace is given up, leaves it to the session purge job, which
- * also removes its stored objects and records the deletion. The caller holds
- * the session, and calls again while it answers `waiting`.
+ * also removes its stored objects. The caller holds the session, and calls
+ * again while it answers `waiting`.
  */
 export async function closeToPurge(
   tx: Database,
@@ -58,6 +62,25 @@ export async function closeToPurge(
   if (busy.length > 0) return "waiting";
   await leaveToPurge(tx, session.id);
   return "handed";
+}
+
+/**
+ * Records a session's purge. Only once its state says `purging`, committed:
+ * the next start of the API carries out every record there is, so there is
+ * none of a session that may still be shown again. And before any of its
+ * content goes. Again writes the same record.
+ */
+export function recordSessionPurge(
+  db: Database,
+  records: DeletionRecords,
+  sessionId: string,
+): Promise<void> {
+  return db.transaction((tx) =>
+    recordDeletion(tx, records, {
+      kind: "session_purged",
+      session_id: sessionId,
+    }),
+  );
 }
 
 /**

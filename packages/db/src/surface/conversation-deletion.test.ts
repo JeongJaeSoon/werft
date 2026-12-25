@@ -8,7 +8,11 @@ import {
 } from "bun:test";
 import { randomBytes, randomUUID } from "node:crypto";
 import { PGlite } from "@electric-sql/pglite";
-import type { Caller } from "@werft-ai/platform";
+import {
+  type Caller,
+  type DeletionRecord,
+  deletionRecordKey,
+} from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
@@ -359,6 +363,47 @@ describe("calling a deletion off", () => {
 });
 
 describe("a database restored from a backup", () => {
+  test("[보안] hides and deletes nothing by a record that names another workspace than its row, and tells it", async () => {
+    const bucket = deletionBucket();
+    const mine = await hidingThread(db, world, thread());
+    const backup = await client.dumpDataDir("none");
+    await book(await hidden(mine.sessionId, bucket.store));
+    await pass(8, db, bucket.store);
+    const records = bucket.records();
+    expect(records.map((record) => record.kind).sort()).toEqual([
+      "conversation_deleted",
+      "conversation_hidden",
+    ]);
+    bucket.objects.clear();
+    for (const record of records) {
+      const foreign = { ...record, workspace_id: randomUUID() };
+      bucket.objects.set(
+        deletionRecordKey(foreign as DeletionRecord),
+        JSON.stringify(foreign),
+      );
+    }
+
+    const older = await PGlite.create({ loadDataDir: backup });
+    try {
+      const back = drizzle(older, { schema }) as unknown as Database;
+      const told: string[] = [];
+      expect(
+        await applyDeletionRecords(
+          back,
+          bucket.store,
+          await bucket.store.list(),
+          (_key, why) => void told.push(why),
+        ),
+      ).toBe(0);
+      expect(told).toEqual(["other_workspace", "other_workspace"]);
+      expect(
+        rowsOf(await back.execute(sql`SELECT 1 FROM hidden_conversations`)),
+      ).toEqual([]);
+    } finally {
+      await older.close();
+    }
+  }, 60_000);
+
   test.each([
     ["taken before the conversation was hidden", false],
     ["taken while its deletion was booked", true],

@@ -24,20 +24,22 @@ const READS_AT_ONCE = 16;
 /**
  * Carries out the deletions the bucket has a record of and this database does
  * not, as after a restore from an older backup. For the API's start, before
- * it takes a request. Answers how many it applied; `unread` is told each key
- * this release cannot apply, which stays unapplied.
+ * it takes a request. Answers how many it applied; `skipped` is told each key
+ * that stays unapplied: one this release cannot read, or one that names
+ * another workspace than its row here, whose deletion would be of data the
+ * record is not about.
  */
 export async function applyDeletionRecords(
   db: Database,
   records: Pick<DeletionRecordStore, "read">,
   keys: readonly string[],
-  unread: (key: string) => void,
+  skipped: (key: string, why: "unreadable" | "other_workspace") => void,
 ): Promise<number> {
   const applied = new Set(
     (await db.select().from(appliedDeletionRecords)).map((row) => row.recordId),
   );
   const waiting = keys.filter((key) => !applied.has(appliedRecordId(key)));
-  const found: DeletionRecord[] = [];
+  const found: { key: string; record: DeletionRecord }[] = [];
   for (let start = 0; start < waiting.length; start += READS_AT_ONCE) {
     const read = await Promise.all(
       waiting
@@ -46,19 +48,26 @@ export async function applyDeletionRecords(
     );
     for (const { key, body } of read) {
       const record = parseDeletionRecord(key, body);
-      if (record === null) unread(key);
-      else found.push(record);
+      if (record === null) skipped(key, "unreadable");
+      else found.push({ key, record });
     }
   }
   // Each in its own transaction, so a start cut short leaves the next one the
   // rest. Two starts at once make each deletion once between them.
   let done = 0;
-  for (const record of found) if (await deleteAgain(db, record)) done += 1;
+  for (const { key, record } of found) {
+    const again = await deleteAgain(db, record);
+    if (again === "other_workspace") skipped(key, again);
+    else if (again) done += 1;
+  }
   return done;
 }
 
 /** False when another start carried it out first. */
-function deleteAgain(db: Database, record: DeletionRecord): Promise<boolean> {
+function deleteAgain(
+  db: Database,
+  record: DeletionRecord,
+): Promise<boolean | "other_workspace"> {
   switch (record.kind) {
     case "file_deleted":
     case "file_purged":

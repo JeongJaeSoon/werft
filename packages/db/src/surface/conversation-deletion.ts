@@ -29,6 +29,7 @@ import { clearIntroductions } from "./channel-introductions.ts";
 import {
   hiddenWith,
   lockedHidden,
+  ofOtherWorkspace,
   placeOfHidden,
   withdrawAgain,
   withdrawalOf,
@@ -276,13 +277,15 @@ export function createPostgresConversationDeletion(
 /**
  * Carries on, in a restored database, a deletion that had begun: the
  * conversation is hidden from here, and the reconciler deletes it. False when
- * it was already.
+ * it was already; "other_workspace", and nothing done, when what it names is
+ * not of the record's.
  */
 export function deleteConversationAgain(
   db: Database,
   record: ConversationWithdrawalRecord,
-): Promise<boolean> {
+): Promise<boolean | "other_workspace"> {
   return transactionWithBindingRetry(db, async (tx, attempt) => {
+    if (await ofOtherWorkspace(tx, record)) return "other_workspace";
     if (!(await claimDeletionRecord(tx, record))) return false;
     await withdrawAgain(tx, record, attempt);
     const row = await lockedHidden(tx, record.workspace_id, record.hidden_id);
