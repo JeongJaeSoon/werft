@@ -17,9 +17,9 @@ import {
   type SecretKey,
 } from "@werft-ai/platform";
 import { gitPushGrantKeyOf, routeGitPush } from "../api/egress/git-push.ts";
-import { pushSpaceFromEnv } from "../push-space.ts";
 import { wireGitPusher } from "./github-api.ts";
 import { gitleaksPushScanner, gitleaksTextScanner } from "./gitleaks.ts";
+import { pushSpaceFromEnv } from "./push-space.ts";
 
 /** The check of the text a tool call or the API writes on GitHub. */
 export const wireWrittenTextCheck = (logger: StructuredLogger) =>

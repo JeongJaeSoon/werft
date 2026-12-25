@@ -331,8 +331,7 @@ export const SLACK_PROMPT_MESSAGES: Readonly<Record<UserLocale, PromptCopy>> = {
       closed: "Can no longer be answered",
       stopped: "Cancelled: the agent was emergency-stopped",
       workspaceStopped: "Cancelled: the workspace was emergency-stopped",
-      notPushed:
-        "This request was not pushed because of an update. Ask again and it is pushed",
+      notPushed: "Not pushed because of an update. Ask again to push it",
     },
     settledOnWeb: {
       allowed: "Allowed on the web",

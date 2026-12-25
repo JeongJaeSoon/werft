@@ -1488,13 +1488,9 @@ export function startCredentialProxy(
       whole?.catch((error) => {
         if (error instanceof BodyStalledError) stalled(error);
       });
+      const streamedBody = route.push ? pulledBody : arrivingBody;
       const streamed = streams
-        ? (route.push ? pulledBody : arrivingBody)(
-            request.body,
-            arriving,
-            holdMs,
-            stalled,
-          )
+        ? streamedBody(request.body, arriving, holdMs, stalled)
         : null;
       // Rejects with the stall and otherwise never settles: what a wait
       // that does not end with `ends` is raced with.
