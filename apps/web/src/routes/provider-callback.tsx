@@ -24,6 +24,7 @@ import { errorKey, type MessageKey, useI18n } from "../i18n/i18n.tsx";
 import { INVITE_FLOW_KEY } from "./invite.tsx";
 import { POST_LOGIN_PATH_KEY, safeRedirect } from "./login.tsx";
 import { LINK_FLOW_KEY } from "./login-methods.tsx";
+import { TRANSFER_FLOW_KEY, transferRefusalKey } from "./owner-transfer.ts";
 
 export interface ProviderCallbackSearch {
   readonly code?: string;
@@ -86,6 +87,7 @@ function linkRefusalKey(error: ApiError): MessageKey {
 type Finished =
   | { readonly outcome: "signed_in" }
   | { readonly outcome: "linked" }
+  | { readonly outcome: "reauthenticated" }
   | {
       readonly outcome: "tested";
       readonly provider_id: string;
@@ -211,10 +213,12 @@ export function ProviderCallbackScreen() {
   // Read once and forgotten: the next flow of this tab may be a sign-in.
   const [joining] = useState(() => flowStarted(INVITE_FLOW_KEY, state));
   const [linking] = useState(() => flowStarted(LINK_FLOW_KEY, state));
+  const [transferring] = useState(() => flowStarted(TRANSFER_FLOW_KEY, state));
   useEffect(() => {
     try {
       sessionStorage.removeItem(INVITE_FLOW_KEY);
       sessionStorage.removeItem(LINK_FLOW_KEY);
+      sessionStorage.removeItem(TRANSFER_FLOW_KEY);
     } catch {
       // Nothing to forget where nothing could be kept.
     }
@@ -238,6 +242,20 @@ export function ProviderCallbackScreen() {
       }),
     [navigate, providerId],
   );
+  // The same for handing the primary owner role on.
+  const backToTransfer = useCallback(
+    (refused?: MessageKey) =>
+      navigate({
+        to: "/settings/workspace",
+        hash: "danger",
+        replace: true,
+        state: (previous) => ({
+          ...previous,
+          ownerTransfer: refused ? { refused } : {},
+        }),
+      }),
+    [navigate],
+  );
 
   const finish = useMutation<Finished, ApiError>({
     meta: { public: true },
@@ -260,11 +278,13 @@ export function ProviderCallbackScreen() {
       // read stand, and the answer is shown here.
       if (answer.outcome === "tested") return;
       if (answer.outcome === "linked") return backToLoginMethods();
+      if (answer.outcome === "reauthenticated") return backToTransfer();
       queryClient.clear();
       await navigate({ to: takePostLoginPath(), replace: true });
     },
     onError: async (error) => {
       if (linking) await backToLoginMethods(linkRefusalKey(error));
+      if (transferring) await backToTransfer(transferRefusalKey(error));
     },
   });
   const tested = finish.data?.outcome === "tested" ? finish.data : null;
@@ -280,12 +300,23 @@ export function ProviderCallbackScreen() {
       // The provider sent the browser back with nothing to finish with.
       sent.current = true;
       void backToLoginMethods("loginMethods.callback.cancelled");
+    } else if (transferring) {
+      sent.current = true;
+      void backToTransfer("workspace.transfer.cancelled");
     }
-  }, [code, state, finish, linking, backToLoginMethods]);
+  }, [
+    code,
+    state,
+    finish,
+    linking,
+    backToLoginMethods,
+    transferring,
+    backToTransfer,
+  ]);
 
-  // A link given up says so on the screen it goes back to, not here.
+  // One given up says so on the screen it goes back to, not here.
   const failure =
-    (code && state) || linking
+    (code && state) || linking || transferring
       ? null
       : joining
         ? "invite.provider.cancelled"

@@ -3848,8 +3848,15 @@
     {
       "idx": 724,
       "version": "7",
-      "when": 1798171709117,
-      "tag": "0724_session_endings",
+      "when": 1798169850878,
+      "tag": "0724_deletion_replay",
+      "breakpoints": true
+    },
+    {
+      "idx": 725,
+      "version": "7",
+      "when": 1798173184938,
+      "tag": "0725_session_endings",
       "breakpoints": true
     }
   ]

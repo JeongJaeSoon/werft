@@ -3,7 +3,11 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { PGlite } from "@electric-sql/pglite";
-import { callerFor, type IdentityReader } from "@werft-ai/platform";
+import {
+  callerFor,
+  type IdentityReader,
+  type ReauthProof,
+} from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
@@ -12,6 +16,8 @@ import { MIGRATIONS_FOLDER } from "../migration-journal.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { receipts, setupLinks, workspaces } from "../schema.ts";
+import { deletedBy } from "../soft-delete.ts";
+import { seedLoginProvider } from "../testing/login-provider.ts";
 import { allowFor } from "../testing/member-manage-allow.ts";
 import { acting, idOf, person } from "../testing/people.ts";
 import { createPostgresAuditRetention } from "./authz-decisions.ts";
@@ -30,6 +36,7 @@ import {
   setPrimaryOwnerAsOperator,
   transferPrimaryOwner,
 } from "./primary-owner.ts";
+import { reauthMethod } from "./reauth.ts";
 
 type Person = {
   role?: "admin" | "member";
@@ -461,15 +468,16 @@ describe("transfer", () => {
     await client.close();
   });
 
-  const transfer = (toUserId: string, fromPasswordHash: string = hash) =>
+  const transferWith = (toUserId: string, proof: ReauthProof) =>
     transferPrimaryOwner(db, {
       workspaceId,
       fromUserId: owner,
       toUserId,
-      fromPasswordHash,
-      receiptId: randomUUID(),
+      proof,
       requestId: "req_transfer",
     });
+  const transfer = (toUserId: string, passwordHash: string = hash) =>
+    transferWith(toUserId, { kind: "password", passwordHash });
   const since = () => new Date(Date.now() - 60_000);
 
   test("transfer moves the primary owner and leaves the previous one an admin", async () => {
@@ -528,6 +536,150 @@ describe("transfer", () => {
     expect(
       await primaryOwnerNamedAt(db, workspaceId, owner, since()),
     ).toBeNull();
+  });
+});
+
+describe("proving yourself with a provider", () => {
+  let client: PGlite;
+  let db: Database;
+  let workspaceId: string;
+  let owner: string;
+  let next: string;
+  const issuer = "https://idp.example.com";
+  const elsewhere = "https://other.example.com";
+
+  beforeEach(async () => {
+    client = await migratedPGlite();
+    db = drizzle(client, { schema }) as unknown as Database;
+    workspaceId = await newWorkspace(client);
+    owner = await newPerson(client, workspaceId);
+    next = await newPerson(client, workspaceId);
+    await name(client, workspaceId, owner);
+  });
+
+  afterEach(async () => {
+    await client.close();
+  });
+
+  const linkedTo = async (at: string, subject: string) => {
+    const id = randomUUID();
+    await db
+      .insert(schema.loginMethods)
+      .values({ id, userId: owner, kind: "oidc", issuer: at, subject });
+    return id;
+  };
+  const sessionOf = async (
+    loginMethodId: string | null,
+    values: Partial<typeof schema.webSessions.$inferInsert> = {},
+  ) => {
+    const id = randomUUID();
+    await db.insert(schema.webSessions).values({
+      id,
+      userId: owner,
+      tokenHash: randomBytes(32),
+      expiresAt: new Date(Date.now() + 60_000),
+      loginMethodId,
+      ...values,
+    });
+    return id;
+  };
+  const transfer = async (proof: {
+    sessionId: string;
+    issuer: string;
+    subject: string;
+    confirmationId?: string;
+  }) =>
+    (
+      await transferPrimaryOwner(db, {
+        workspaceId,
+        fromUserId: owner,
+        toUserId: next,
+        proof: { kind: "provider", confirmationId: randomUUID(), ...proof },
+        requestId: "req_transfer",
+      })
+    ).outcome;
+
+  test("one confirmation counts for one transfer, and a refused one is not used up", async () => {
+    const sessionId = await sessionOf(await linkedTo(issuer, "one"));
+    const once = {
+      sessionId,
+      issuer,
+      subject: "one",
+      confirmationId: randomUUID(),
+    };
+    expect(await transfer({ ...once, subject: "two" })).toBe("other_account");
+    expect(await transfer(once)).toBe("transferred");
+    const [receipt] = await db
+      .select({ id: receipts.id })
+      .from(receipts)
+      .where(eq(receipts.operation, "transfer_primary_owner"));
+    expect(receipt?.id).toBe(once.confirmationId);
+    await name(client, workspaceId, owner);
+    expect(await transfer(once)).toBe("already_used");
+    expect(await isPrimaryOwner(db, owner, workspaceId)).toBe(true);
+    // Signing in once more is another confirmation.
+    expect(await transfer({ ...once, confirmationId: randomUUID() })).toBe(
+      "transferred",
+    );
+  });
+
+  test("only the account the live session was signed in with moves the role", async () => {
+    const first = await linkedTo(issuer, "one");
+    await linkedTo(elsewhere, "two");
+    const sessionId = await sessionOf(first);
+    for (const [at, subject] of [
+      [issuer, "someone-else"],
+      // The same person's other way in, and its subject under this issuer.
+      [elsewhere, "two"],
+      [issuer, "two"],
+      [elsewhere, "one"],
+    ] as const) {
+      expect(await transfer({ sessionId, issuer: at, subject })).toBe(
+        "other_account",
+      );
+    }
+    const proof = { issuer, subject: "one" };
+    for (const dead of [
+      randomUUID(),
+      await sessionOf(first, { revokedAt: new Date() }),
+      await sessionOf(first, { expiresAt: new Date(Date.now() - 1000) }),
+      await sessionOf(first, { userId: next }),
+      // Made before sessions recorded how they began.
+      await sessionOf(null),
+    ]) {
+      expect(await transfer({ sessionId: dead, ...proof })).toBe(
+        "sender_changed",
+      );
+    }
+    expect(await isPrimaryOwner(db, owner, workspaceId)).toBe(true);
+    expect(await transfer({ sessionId, ...proof })).toBe("transferred");
+    expect(await isPrimaryOwner(db, next, workspaceId)).toBe(true);
+  });
+
+  test("a way to sign in that was removed proves nothing", async () => {
+    const id = await linkedTo(issuer, "one");
+    const sessionId = await sessionOf(id);
+    await db
+      .update(schema.loginMethods)
+      .set(deletedBy(owner))
+      .where(eq(schema.loginMethods.id, id));
+    expect(await transfer({ sessionId, issuer, subject: "one" })).toBe(
+      "sender_changed",
+    );
+  });
+
+  test("a password is asked of whoever has one, and else the session's own provider", async () => {
+    const sessionId = await sessionOf(await linkedTo(issuer, "one"));
+    const ask = () => reauthMethod(db, { sessionId, userId: owner });
+    // No provider of this installation has the issuer.
+    expect(await ask()).toBeNull();
+    const { id } = await seedLoginProvider(db, { issuer });
+    expect(await ask()).toEqual({ kind: "provider", providerId: id });
+    await client.query("UPDATE users SET password_hash = $2 WHERE id = $1", [
+      owner,
+      randomUUID(),
+    ]);
+    expect(await ask()).toEqual({ kind: "password" });
   });
 });
 

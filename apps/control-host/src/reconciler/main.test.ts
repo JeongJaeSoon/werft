@@ -24,6 +24,7 @@ import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import { drizzle } from "drizzle-orm/pglite";
 import { queueDatabaseUrl as reconcilerDatabaseUrl } from "../database-url.ts";
+import { DeletionsNotReplayedError } from "../job-database.ts";
 import { readStatus } from "../pass-loop/health.ts";
 import { PASS_LOOP_ROLES, runPassLoop } from "../pass-loop/loop.ts";
 import {
@@ -540,9 +541,10 @@ describe("a reconciler pass without its database", () => {
   const passTimeoutMs = PASS_LOOP_ROLES.reconciler.passTimeoutSec * 1_000;
 
   test("one that refuses the connection fails the pass", async () => {
-    await expect(main(refused)).rejects.toThrow(
-      new InstallationConfigUnavailableError(null).message,
-    );
+    const failed = await main(refused).catch((error: unknown) => error);
+    expect(failed).toBeInstanceOf(Error);
+    // It is not known whether there is anything to wait for.
+    expect(failed).not.toBeInstanceOf(DeletionsNotReplayedError);
   });
 
   test("one that never answers fails the pass within the pass's time", async () => {
@@ -558,7 +560,7 @@ describe("a reconciler pass without its database", () => {
         main({
           DATABASE_URL: `postgres://nobody@127.0.0.1:${silent.port}/none`,
         }),
-      ).rejects.toThrow(new InstallationConfigUnavailableError(null).message);
+      ).rejects.toThrow();
       expect(performance.now() - started).toBeLessThan(passTimeoutMs);
     } finally {
       silent.stop(true);
