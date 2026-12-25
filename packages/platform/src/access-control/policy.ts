@@ -940,7 +940,7 @@ export function createAuthorizationPolicy(
       // Ahead of the other refusals, so whoever only views a session is told
       // that for each of these. Slack's threads are their channel's to judge.
       if (
-        VIEW_ONLY_REFUSED_ACTIONS.has(action) &&
+        (VIEW_ONLY_REFUSED_ACTIONS.has(action) || resource.github_write) &&
         surface.kind !== "slack" &&
         !(outOfShare && justified) &&
         sessions.shareAccess !== undefined
@@ -957,7 +957,8 @@ export function createAuthorizationPolicy(
       // writing to GitHub through it.
       const act =
         resource.session_act ??
-        (action === "session.control" || resource.github_write
+        (action === "session.control" ||
+        (action === "session.submit" && resource.github_write)
           ? "control"
           : undefined);
       if (

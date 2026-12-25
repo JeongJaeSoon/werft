@@ -474,8 +474,6 @@ const NOT_FOR_THE_SHARE_TO_REFUSE: Record<string, string> = {
   auditReadSessionToolCalls: "a read, the primary owner's with a reason",
   answerPendingRequest: "the approver table says who answers",
   rejudgeSession: "an admin's, and gives the agent no work",
-  openPullRequest: "whoever approves the session's work may, by that right",
-  commentPullRequest: "whoever approves the session's work may, by that right",
 };
 
 test("a person who only views a session, an admin too, is refused every write but those named", async () => {

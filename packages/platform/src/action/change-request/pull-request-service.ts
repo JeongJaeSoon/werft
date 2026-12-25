@@ -144,6 +144,15 @@ const ABOUT_THE_PERSON = new Set<AuthorizationReason>([
   "slack_account_unreadable",
 ]);
 
+const VIEW_ONLY = new Set<AuthorizationReason>(["share_view_only"]);
+const VIEW_ONLY_REFUSAL = () =>
+  new SessionServiceError(
+    "FORBIDDEN",
+    "You can only view this session, so nothing is written to GitHub from it for you. You can still act on the pull request on GitHub itself",
+    undefined,
+    { reason_code: "share_view_only" },
+  );
+
 const EMPTY_RESULT: PullRequestReceiptResult = {
   push_request_id: null,
   verdict: "refuse",
@@ -251,6 +260,7 @@ export function createPullRequestService(
       kind: "session",
       id: sessionId,
       push_request_id: String(pushRequestId),
+      ...(operation !== null && { github_write: true }),
     } as const;
     const requireSubmit = () =>
       operation === null
@@ -310,6 +320,7 @@ export function createPullRequestService(
         if (!forbidden(error)) throw error;
         // Nor may one refused as no member write what a member alone approves.
         if (operation !== null && refusedFor(error, MEMBERS_ONLY)) throw error;
+        if (refusedFor(error, VIEW_ONLY)) throw VIEW_ONLY_REFUSAL();
         // The share may let this caller submit without approving.
         try {
           await requireSubmit();
@@ -335,6 +346,9 @@ export function createPullRequestService(
     try {
       await requireSubmit();
     } catch (error) {
+      if (operation !== null && refusedFor(error, VIEW_ONLY)) {
+        throw VIEW_ONLY_REFUSAL();
+      }
       const said = operation !== null && refusedFor(error, ABOUT_THE_PERSON);
       if (forbidden(error) && !said) await refuse(scopeRefusal);
       throw error;

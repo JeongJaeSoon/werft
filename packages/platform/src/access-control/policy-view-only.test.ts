@@ -20,7 +20,7 @@ import {
   type IdentityReader,
   type SessionAccess,
 } from "./policy.ts";
-import { requirePermitted } from "./require-permitted.ts";
+import { requirePermitted, wouldDecide } from "./require-permitted.ts";
 
 // Whoever a session's share lets only read it sends it nothing, controls
 // nothing, decides no recovery and renames nothing.
@@ -150,6 +150,26 @@ describe("a session shared to view only", () => {
     const { reason } = policy();
     expect(await reason(onWeb(READER), "session.read")).toBe("ok");
     expect(await reason(onWeb(READER), "session.approve")).toBe("ok");
+  });
+
+  test("writes nothing to GitHub for its reader, whom approving lets write it elsewhere", async () => {
+    const write = (
+      { authorization }: ReturnType<typeof policy>,
+      caller: Caller,
+    ) =>
+      wouldDecide(authorization, caller, "session.approve", {
+        kind: "session",
+        id: SESSION,
+        push_request_id: "p",
+        github_write: true,
+      }).then((decision) => decision?.reason_code);
+    expect(await write(policy(), onWeb(READER, "admin"))).toBe(
+      "share_view_only",
+    );
+    expect(await write(policy(), onWeb(HOLDER))).toBe("ok");
+    expect(await write(policy({ access: "continue" }), onWeb(READER))).toBe(
+      "ok",
+    );
   });
 
   test("tells the caller why", async () => {

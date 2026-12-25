@@ -516,7 +516,10 @@ export const authorizationResourceSchema = z
      * session, the channel's members decide a push whose requester left.
      */
     push_request_id: z.string().min(1).optional(),
-    /** The `session.submit` writes to GitHub, not only to the session. */
+    /**
+     * The `session.submit`, or the `session.approve` asked in its place,
+     * writes to GitHub, not only to the session.
+     */
     github_write: z.literal(true).optional(),
     /**
      * The `session.submit` on a channel's binding changes how the agent works
