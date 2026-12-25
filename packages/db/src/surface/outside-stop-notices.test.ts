@@ -29,6 +29,7 @@ import { slackOutsideStopNotices } from "./outside-stop-notices.ts";
 import { createPostgresSessionLinkStore } from "./session-links.ts";
 import { readByMembersOnly } from "./session-slack-place.ts";
 import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
+import { slackSourceDeletionParticipation } from "./source-deletion-participation.ts";
 
 let client: PGlite;
 let db: Database;
@@ -237,16 +238,20 @@ const dropTranscript = () =>
     transcript: { persisted_at: null, mirror_error: "batch 1 dropped" },
   });
 const deleteSource = () =>
-  stopOnDeletedSource(db, {
-    sessionId,
-    source: {
-      workspaceId: WORKSPACE,
-      teamId: "T1",
-      channelId: "C1",
-      ts: "900.000100",
+  stopOnDeletedSource(
+    db,
+    {
+      sessionId,
+      source: {
+        workspaceId: WORKSPACE,
+        teamId: "T1",
+        channelId: "C1",
+        ts: "900.000100",
+      },
+      now: new Date(),
     },
-    now: new Date(),
-  });
+    slackSourceDeletionParticipation,
+  );
 
 test("a pause that failed between turns and holds the session asks for a look on the web, once, with the session's link", async () => {
   await dropTranscript();
@@ -263,8 +268,9 @@ test("a pause that failed between turns and holds the session asks for a look on
   expect(line?.sessionId).toBe(sessionId);
 });
 
-for (const [why, before] of [
-  ["whose source was deleted", deleteSource],
+for (const [why, before, lines] of [
+  // The deletion says its own line, under the turn it cut.
+  ["whose source was deleted", deleteSource, ["outsideSourceDeleted"]],
   [
     "that left the thread",
     () =>
@@ -272,6 +278,7 @@ for (const [why, before] of [
         .update(schema.sessionLinks)
         .set({ revokedAt: new Date() })
         .where(eq(schema.sessionLinks.id, LINK)),
+    [],
   ],
 ] as const) {
   test(`a pause that failed between turns is not told to the thread of a session ${why}`, async () => {
@@ -285,7 +292,7 @@ for (const [why, before] of [
       .from(sessions)
       .where(eq(sessions.id, sessionId));
     expect(row?.admission).toBe("recovery_required");
-    expect(await told()).toEqual([]);
+    expect(await told()).toEqual(lines.map((line) => said(line)));
   });
 }
 

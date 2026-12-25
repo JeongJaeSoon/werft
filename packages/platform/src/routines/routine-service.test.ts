@@ -1652,6 +1652,7 @@ describe("a routine's runs", () => {
     sessionTokensAtStart: null,
     sessionTokensAtEnd: null,
     sessionTokensNow: null,
+    costUsd: null,
     pausedForTokens: false,
     pausedForInput: false,
     proposals: {

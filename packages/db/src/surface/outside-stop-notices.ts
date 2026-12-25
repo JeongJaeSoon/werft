@@ -27,6 +27,7 @@ const MESSAGES = {
   interruptedNext: ["outsideInterruptedNext", "outsideInterruptedNextBy"],
   stopped: ["outsideStopped", "outsideStopped"],
   unanswered: ["startFresh", "startFresh"],
+  source_deleted: ["outsideSourceDeleted", "outsideSourceDeleted"],
 } as const satisfies Record<
   OutsideStop["kind"] | "interruptedNext",
   readonly [SlackNoticeMessage, SlackNoticeMessage]

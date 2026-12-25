@@ -527,9 +527,8 @@ function Inbox() {
                             </Link>
                           ) : item.proposal ? (
                             <Link
-                              to="/agents/$id"
-                              params={{ id: item.proposal.agent_id }}
-                              search={{ tab: "proposals" }}
+                              to="/inbox"
+                              search={{ tab: "suggestion" } as never}
                               {...linkProps}
                             >
                               {item.title}

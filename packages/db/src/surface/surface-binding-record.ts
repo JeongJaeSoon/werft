@@ -4,7 +4,11 @@ import type {
   SlackSurfaceAction,
   SurfaceMembershipState,
 } from "@werft-ai/contracts";
-import type { Principal, SurfaceBindingRecord } from "@werft-ai/platform";
+import type {
+  Principal,
+  SurfaceBindingAdmin,
+  SurfaceBindingRecord,
+} from "@werft-ai/platform";
 import { receiptActorOf } from "@werft-ai/platform";
 import { and, eq, isNull, ne, sql } from "drizzle-orm";
 import { findPgError } from "../control-shared.ts";
@@ -24,13 +28,49 @@ export const savedOver = {
   agentId: surfaceBindings.agentId,
   status: surfaceBindings.status,
   surfaceKind: surfaceBindings.surfaceKind,
+  mode: surfaceBindings.mode,
   listen: surfaceBindings.listen,
   home: surfaceBindings.home,
+  ceilingActions: surfaceBindings.ceilingActions,
+  ceilingDisclosure: surfaceBindings.ceilingDisclosure,
   emergencyStoppedAt: surfaceBindings.emergencyStoppedAt,
   emergencyStoppedBy: surfaceBindings.emergencyStoppedBy,
   emergencyStopReason: surfaceBindings.emergencyStopReason,
   externalShared: surfaceBindings.externalShared,
 };
+
+type SetInput = Parameters<SurfaceBindingAdmin["set"]>[0];
+type Settings = Pick<SetInput, "mode" | "home" | "ceiling">;
+/** A `set`, or a `change`, which leaves out what it keeps. */
+export type SaveInput = Omit<SetInput, keyof Settings> & Partial<Settings>;
+
+/**
+ * The settings a save writes: what it leaves out is kept from the row as it
+ * is locked now. Null when it leaves something out and there is no row.
+ */
+export function settingsOver(
+  input: Partial<Settings>,
+  current:
+    | {
+        mode: Settings["mode"];
+        home: boolean;
+        ceilingActions: string[];
+        ceilingDisclosure: Settings["ceiling"]["disclosure"];
+      }
+    | undefined,
+) {
+  const mode = input.mode ?? current?.mode;
+  const home = input.home ?? current?.home;
+  const ceiling =
+    input.ceiling ??
+    (current && {
+      actions: current.ceilingActions,
+      disclosure: current.ceilingDisclosure,
+    });
+  return mode === undefined || home === undefined || ceiling === undefined
+    ? null
+    : { mode, home, ceiling };
+}
 
 /** The live binding of an install's channel, or its DM row (`null`). */
 export function channelOf(installationId: string, channelId: string | null) {
@@ -304,3 +344,29 @@ export function recordOf(row: SurfaceBindingRow): SurfaceBindingRecord {
 export type LockedBinding = SurfaceBindingRecord & {
   approvedLifecycleUs: number | null;
 };
+
+// A public channel Slack was thought to have deleted has the bot in it
+// again: in use, as before.
+export async function reopenGone(
+  tx: Database,
+  current: LockedBinding,
+): Promise<void> {
+  await tx
+    .update(surfaceBindings)
+    .set({
+      status: "ready",
+      revision: sql`${surfaceBindings.revision} + 1`,
+      updatedAt: DB_NOW,
+    })
+    .where(eq(surfaceBindings.id, current.id));
+  const [after] = await tx
+    .select(bindingColumns)
+    .from(surfaceBindings)
+    .where(eq(surfaceBindings.id, current.id));
+  if (!after)
+    throw new Error(`surface binding ${current.id} vanished in its tx`);
+  await writeReceipt(tx, null, recordOf(after), "set_surface_binding", {
+    reason: "rejoined_channel",
+    previous_status: current.status,
+  });
+}

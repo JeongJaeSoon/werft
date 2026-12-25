@@ -312,12 +312,12 @@ export function createGitHubGate(deps: {
       // First, and by what the purpose asks GitHub for: every write of a
       // session passes here, one approved before the deletion too.
       if (
-        context.agent?.deleted &&
         Object.values(
           githubPermissionsFor(work.purpose, GITHUB_FEATURES_NONE).permissions,
         ).includes("write")
       ) {
-        return await refuse("agent_deleted");
+        if (context.agent?.deleted) return await refuse("agent_deleted");
+        if (context.sourceDeleted) return await refuse("session_stopped");
       }
       if (named === null) return await refuse("repository_not_allowed");
       if (repositoryId === null) {
