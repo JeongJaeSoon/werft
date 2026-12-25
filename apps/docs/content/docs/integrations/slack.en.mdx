@@ -185,7 +185,7 @@ If judgment or the answer turn fails or exceeds the "Judgment wait for a reply t
 
 ## Stop a task
 
-The **Stop** button on the progress message and the stop button Slack shows interrupt the running turn and cancel queued messages. In an open task thread (channel or DM) of an agent with the conversation switch `on`, so does sending only one of `stop`, `please stop`, `그만`, `그만해`, `멈춰`, `멈춰 줘`, `멈춰 주세요`, `중지`, `止めて`, `止めてください`, `やめて`, `ストップ`, or `停止`.
+The **Stop** button on the progress message, the stop button Slack shows, and the [🛑 emoji](/integrations/slack-use#emoji) interrupt the running turn and cancel queued messages. In an open task thread (channel or DM) of an agent with the conversation switch `on`, so does sending only one of `stop`, `please stop`, `그만`, `그만해`, `멈춰`, `멈춰 줘`, `멈춰 주세요`, `중지`, `止めて`, `止めてください`, `やめて`, `ストップ`, or `停止`.
 
 - **Who can stop**: Anyone who can go on with that session, judged the same as the web's interrupt. Someone who may not is told so alone and the work goes on; their message does not become its input.
 - **What is cancelled**: When someone who can control the session stops it (whoever started it, the responsible team, agent admins, or workspace admins), every queued message is cancelled. When anyone else who can use the agent stops a public channel's session, only the queued messages they sent are cancelled. If other requests remain and the task goes on, the notice in the thread says so.
