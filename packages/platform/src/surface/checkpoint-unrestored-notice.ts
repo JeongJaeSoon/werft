@@ -152,7 +152,11 @@ const REPLACED_COPY: Record<
   UserLocale,
   {
     merged: string;
-    left: Record<keyof ReplacedBase, (count: number) => string>;
+    // The session's page alone names `lost`.
+    left: Record<
+      Exclude<keyof ReplacedBase, "lost">,
+      (count: number) => string
+    >;
   }
 > = {
   ko: {
@@ -165,7 +169,7 @@ const REPLACED_COPY: Record<
       staged: (n) =>
         `staged에만 있던 내용이 든 파일 ${n}개는 옆의 \`.staged\` 파일에 두었어요.`,
       commits: (n) =>
-        `push하지 않았던 커밋 ${n}개는 커밋하지 않은 변경이 됐어요.`,
+        `지금 브랜치에 없는 커밋 ${n}개는 커밋하지 않은 변경이 됐어요.`,
       branches: (n) => `다른 브랜치 ${n}개의 커밋은 옮기지 않았어요.`,
       stashes: (n) => `stash ${n}개는 옮기지 않았어요.`,
     },
@@ -180,7 +184,7 @@ const REPLACED_COPY: Record<
       staged: (n) =>
         `ステージにだけあった内容は、${n} 件のファイルの隣の \`.staged\` ファイルに置きました。`,
       commits: (n) =>
-        `push していなかったコミット ${n} 件は、未コミットの変更になりました。`,
+        `今のブランチにないコミット ${n} 件は、未コミットの変更になりました。`,
       branches: (n) => `他のブランチ ${n} 件のコミットは移していません。`,
       stashes: (n) => `stash ${n} 件は移していません。`,
     },
@@ -194,7 +198,8 @@ const REPLACED_COPY: Record<
         `Files kept as the branch has them: ${n}. Where the session had its own version, it is beside them as \`.recovered\`.`,
       staged: (n) =>
         `Files whose staged content is kept beside them as \`.staged\`: ${n}.`,
-      commits: (n) => `Commits not pushed, now uncommitted changes: ${n}.`,
+      commits: (n) =>
+        `Commits not on the branch now, left as uncommitted changes: ${n}.`,
       branches: (n) => `Other branches whose commits were not carried: ${n}.`,
       stashes: (n) => `Stash entries not carried: ${n}.`,
     },

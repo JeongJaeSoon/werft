@@ -89,13 +89,35 @@ export type ReplacedBase = {
   kept: number;
   /** Files whose staged-only content is beside them. */
   staged: number;
-  /** Commits not pushed, which are uncommitted changes now. */
+  /** Commits of the session's, which are uncommitted changes now. */
   commits: number;
   /** Other local branches whose commits stay in the old checkpoint only. */
   branches: number;
   /** Stash entries that stay in the old checkpoint only. */
   stashes: number;
+  /** Others' branches the session had merged, gone from the remote. */
+  lost?: LostBranches | undefined;
 };
+
+export const MAX_LOST_BRANCHES = 3;
+
+/** `branches` are the names that may be shown, `count` all there were. */
+export type LostBranches = { branches: string[]; count: number };
+
+function lostBranchesOf(value: unknown): LostBranches | undefined {
+  const record = asRecord(value);
+  if (record === null) return undefined;
+  const branches = (Array.isArray(record.branches) ? record.branches : [])
+    .filter(
+      (name): name is string =>
+        typeof name === "string" && UNRESTORED_PATH_PATTERN.test(name),
+    )
+    .slice(0, MAX_LOST_BRANCHES);
+  const count = Number.isSafeInteger(record.count)
+    ? Math.max(record.count as number, branches.length)
+    : branches.length;
+  return count > 0 ? { branches, count } : undefined;
+}
 
 /** What a `workspace_base_missing` event says; null for anything else. */
 export function replacedBaseOf(data: unknown): ReplacedBase | null {
@@ -111,6 +133,7 @@ export function replacedBaseOf(data: unknown): ReplacedBase | null {
     typeof value === "number" && Number.isSafeInteger(value) && value > 0
       ? value
       : 0;
+  const lost = lostBranchesOf(record.lost);
   return {
     conflicts: count(record.conflicts),
     kept: count(record.kept),
@@ -118,6 +141,7 @@ export function replacedBaseOf(data: unknown): ReplacedBase | null {
     commits: count(record.commits),
     branches: count(record.branches),
     stashes: count(record.stashes),
+    ...(lost === undefined ? {} : { lost }),
   };
 }
 

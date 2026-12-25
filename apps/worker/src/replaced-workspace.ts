@@ -3,6 +3,12 @@ import { copyFile, mkdir, open, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { pipeline } from "node:stream/promises";
 import {
+  type LostBranches,
+  MAX_LOST_BRANCHES,
+  UNRESTORED_PATH_PATTERN,
+} from "@werft-ai/contracts";
+import {
+  type CheckpointMergedCommit,
   readGitBundleHeader,
   writeWorkspaceFile,
 } from "@werft-ai/runtime-core";
@@ -30,6 +36,8 @@ export type ReplacedWorkspace = {
   branches: string[];
   /** Stash entries that stay in the old checkpoint only. */
   stashes: number;
+  /** Others' branches the session merged whose commits the remote dropped. */
+  lost?: LostBranches;
 };
 
 type Entry = { mode: string; oid: string };
@@ -178,7 +186,7 @@ export async function mergeOntoClone(input: {
   bundles: readonly string[];
   needs: readonly string[];
   /** The manifest's `remoteBase.merged`: commits that are not the session's. */
-  merged?: readonly string[];
+  merged?: readonly CheckpointMergedCommit[];
   gitCommit: string;
   untracked: ReadonlyArray<{
     path: string;
@@ -223,11 +231,20 @@ export async function mergeOntoClone(input: {
     );
   const same = ({ path, after }: Change) =>
     `${path}\0${after?.mode} ${after?.oid}`;
+  // Without the recovered objects: what the remote gave the clone, no more.
+  const remote = localGit(root, signal, {
+    GIT_DIR: join(root, ".git"),
+    GIT_WORK_TREE: root,
+  });
+  const onRemote = async (commit: string) =>
+    (await remote(["cat-file", "-e", `${commit}^{commit}`])).code === 0;
   // What the merged commits changed. A file the checkpoint has exactly as one
   // of them does is the remote's, not the session's.
   const theirs: string[] = [];
   const remoteChanges = new Set<string>();
-  for (const tip of input.merged ?? []) {
+  const lost = new Set<string>();
+  let unnamed = 0;
+  for (const { commit: tip, branch } of input.merged ?? []) {
     // One that is not in this history is not taken at the manifest's word.
     const held = await opened.git([
       "merge-base",
@@ -237,6 +254,10 @@ export async function mergeOntoClone(input: {
     ]);
     if (held.code !== 0) continue;
     theirs.push(`^${tip}`);
+    if (!(await onRemote(tip))) {
+      if (branch === undefined) unnamed += 1;
+      else lost.add(branch);
+    }
     const fork = await opened.git(["merge-base", base, tip]);
     if (fork.code !== 0) continue;
     for (const change of await diff(fork.stdout.trim(), tip)) {
@@ -269,9 +290,17 @@ export async function mergeOntoClone(input: {
   }
   for (const source of staged.sources) {
     if (`refs/heads/${source.name}` === staged.branch) continue;
-    if ((await log(source.commit, `^${base}`, ...own)).length > 0) {
-      result.branches.push(source.name);
-    }
+    if (await onRemote(source.commit)) continue;
+    const left = await log(source.commit, `^${base}`, `^${staged.head}`);
+    if (left.length > 0) result.branches.push(source.name);
+  }
+  if (lost.size + unnamed > 0) {
+    result.lost = {
+      branches: [...lost]
+        .filter((name) => UNRESTORED_PATH_PATTERN.test(name))
+        .slice(0, MAX_LOST_BRANCHES),
+      count: lost.size + unnamed,
+    };
   }
 
   const written = new Map<string, Entry | null>();

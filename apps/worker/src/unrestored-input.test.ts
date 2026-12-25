@@ -38,6 +38,29 @@ test("names the local branch the session was on", () => {
   expect(line).toContain("You were on the local branch feature,");
 });
 
+test("names the merged branches the remote no longer has", () => {
+  const line = (lost?: { branches: string[]; count: number }) =>
+    replacedBaseInputLine({
+      conflicts: 0,
+      kept: [],
+      staged: [],
+      commits: [],
+      branches: [],
+      stashes: 0,
+      ...(lost && { lost }),
+    });
+  expect(line({ branches: ["a", "b"], count: 2 })).toEndWith(
+    "\nRemote branches you had merged whose commits are gone from the repository, so what they brought is not here: a, b.",
+  );
+  expect(line({ branches: ["a", "b", "c"], count: 5 })).toEndWith(
+    ": a, b, c and 2 more.",
+  );
+  expect(line({ branches: [], count: 1 })).toEndWith(
+    ": 1 with a name that cannot be shown.",
+  );
+  expect(line()).not.toContain("Remote branches");
+});
+
 test("with no name to show, says only how many files", () => {
   expect(unrestoredInputLine({ count: 3, paths: [] })).toBe(
     "This session's workspace was restored from its last checkpoint, which does not keep the paths .gitignore leaves out. These are not on disk now and may need to be made again (for example by installing dependencies or building again): 3 files with a name that cannot be shown.",

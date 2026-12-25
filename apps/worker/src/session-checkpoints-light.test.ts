@@ -30,6 +30,7 @@ import type {
 } from "@werft-ai/contracts";
 import type {
   CheckpointManifest,
+  CheckpointMergedCommit,
   CheckpointPreparation,
   ImageRuntime,
   RuntimeFingerprint,
@@ -46,6 +47,7 @@ import {
   startGitHttpServer,
 } from "@werft-ai/testkit/git-http";
 
+import { IMAGE_GIT_AUTHOR } from "./git-trailers.ts";
 import { captureOntoChain } from "./light-checkpoint.ts";
 import { SessionCheckpoints } from "./session-checkpoints.ts";
 import { FakeWorkerGateway } from "./testing/fake-gateway.ts";
@@ -807,11 +809,30 @@ describe("a sealed volume of a repository session", () => {
       if (light) {
         expect(remoteBase?.merged).toHaveLength(1);
         expect(next.manifest.workspace.remoteBase?.merged).toEqual(
-          remoteBase?.merged as string[],
+          remoteBase?.merged as CheckpointMergedCommit[],
         );
       }
     },
   );
+
+  test("still tells the session's pushed commits from others' once it is taken", async () => {
+    const volume = await sealed("CLAUDE.md", {
+      work: async () => {
+        await commit(workspace, { "pushed.txt": "the session's\n" });
+        await git(workspace, "push", "--quiet", origin, "HEAD:main");
+        await git(workspace, "fetch", "--quiet", "origin");
+      },
+    });
+    // As in a volume whose session was itself restored, and not made there.
+    await git(workspace, "reflog", "expire", "--expire=now", "--all");
+
+    const { gateway, port, logged } = await reopen(volume);
+
+    expect(logged).not.toContainEqual(declinedFor("workspace_changed"));
+    const next = await publish(port, gateway, volume.from.objects, 2);
+    expect(next.manifest.workspace.remoteBase).toBeDefined();
+    expect(next.manifest.workspace.remoteBase).not.toHaveProperty("merged");
+  });
 
   test("is restored over where only the stash of a light one changed", async () => {
     const volume = await sealed("CLAUDE.md", { work: workOfEveryKind });
@@ -1197,8 +1218,182 @@ describe("a light checkpoint whose base commit is gone", () => {
     const published = await publish(next.port, next.gateway, from.objects, 2);
 
     expect(published.manifest.workspace.remoteBase?.merged).toEqual(
-      from.manifest.workspace.remoteBase?.merged as string[],
+      from.manifest.workspace.remoteBase?.merged as CheckpointMergedCommit[],
     );
+  });
+
+  /** Commits on `branch` and pushes them, then goes on with one more. */
+  async function pushedTo(branch: string) {
+    if (branch !== "main") {
+      await git(workspace, "switch", "--quiet", "--create", branch);
+    }
+    await commit(workspace, { "pushed.txt": "the session's, pushed\n" });
+    await git(workspace, "push", "--quiet", origin, `HEAD:${branch}`);
+    await git(workspace, "fetch", "--quiet", "origin");
+    // All of it is in what the session is on, so nothing of it stays behind.
+    await git(workspace, "branch", "early");
+    await commit(workspace, { "later.txt": "not pushed\n" });
+  }
+
+  async function pushedIsBack(
+    plan: Awaited<ReturnType<SessionCheckpoints["restorePlan"]>>,
+  ) {
+    expect(await read("pushed.txt")).toBe("the session's, pushed\n");
+    expect(await read("later.txt")).toBe("not pushed\n");
+    expect(plan.replacedBase?.commits).toEqual([
+      "write later.txt",
+      "write pushed.txt",
+    ]);
+    expect(plan.replacedBase?.branches).toEqual([]);
+    expect(plan.replacedBase?.lost).toBeUndefined();
+  }
+
+  test.each(["main", "fix"])(
+    "brings back what the session pushed to %s, gone from the remote since",
+    async (branch) => {
+      const from = await session(() => pushedTo(branch));
+      expect(from.manifest.workspace.remoteBase).not.toHaveProperty("merged");
+      if (branch !== "main") await git(origin, "branch", "-D", branch);
+      await rewriteRemote(rewritten);
+
+      await pushedIsBack(await (await replacement(from)).restore());
+    },
+  );
+
+  test("still knows its pushed commits after a restore, whose clone has no record of making them", async () => {
+    const from = await session(() => pushedTo("main"));
+    const next = await replacement(from);
+    await next.restore();
+    await git(workspace, "reflog", "expire", "--expire=now", "--all");
+    const second = await publish(next.port, next.gateway, from.objects, 2);
+    await rewriteRemote(rewritten);
+
+    const plan = await (
+      await replacement({ ...second, objects: from.objects })
+    ).restore();
+
+    await pushedIsBack(plan);
+  });
+
+  test("knows a commit by who the session commits as, with nothing else to tell by", async () => {
+    const from = await session(async () => {
+      await writeFile(join(workspace, "pushed.txt"), "the session's\n");
+      await git(workspace, "add", "pushed.txt");
+      await git(
+        workspace,
+        "commit",
+        "--quiet",
+        `--author=agent <${IMAGE_GIT_AUTHOR.email}>`,
+        "-m",
+        "write pushed.txt",
+      );
+      await git(workspace, "push", "--quiet", origin, "HEAD:main");
+      await git(workspace, "fetch", "--quiet", "origin");
+      await git(workspace, "reflog", "expire", "--expire=now", "--all");
+    });
+    await rewriteRemote(rewritten);
+
+    await (await replacement(from)).restore();
+
+    expect(await read("pushed.txt")).toBe("the session's\n");
+  });
+
+  test("brings back a commit someone else built on, theirs with it", async () => {
+    const from = await session(async () => {
+      await commit(workspace, { "pushed.txt": "the session's\n" });
+      await git(workspace, "push", "--quiet", origin, "HEAD:main");
+      await git(other, "pull", "--quiet", "--ff-only", origin, "main");
+      await commit(other, { "theirs.txt": "someone else's\n" });
+      await git(other, "push", "--quiet", origin, "main");
+      await git(workspace, "fetch", "--quiet", "origin");
+      await git(workspace, "merge", "--quiet", "--ff-only", "origin/main");
+    });
+    await rewriteRemote(rewritten, ["pushed.txt", "theirs.txt"]);
+
+    await (await replacement(from)).restore();
+
+    expect(await read("pushed.txt")).toBe("the session's\n");
+    expect(await read("theirs.txt")).toBe("someone else's\n");
+  });
+
+  /** Merges a branch of someone else's for each name, forked from main. */
+  async function mergeBranches(...names: string[]) {
+    for (const name of names) {
+      await git(other, "switch", "--quiet", "--create", name, "main");
+      await commit(other, { [`${name}-first.txt`]: "theirs\n" });
+      await mergeSomeoneElses({ [`${name}.txt`]: "theirs\n" }, [], name);
+    }
+  }
+
+  test.each([
+    [["side"], { branches: ["side"], count: 1 }],
+    [
+      ["side-1", "side-2", "side-3", "side-4"],
+      { branches: ["side-1", "side-2", "side-3"], count: 4 },
+    ],
+  ])(
+    "names the merged branches of others the remote dropped: %p",
+    async (names, lost) => {
+      const from = await session(async () => {
+        await commit(workspace, { "local.txt": "the session's own\n" });
+        await mergeBranches(...names);
+        // Pushed too, which does not make the merged commits the session's.
+        await git(workspace, "push", "--quiet", origin, "HEAD:main");
+        await git(workspace, "fetch", "--quiet", "origin");
+      });
+      // One commit for each branch: the newest, which holds the one before.
+      expect(from.manifest.workspace.remoteBase?.merged).toHaveLength(
+        names.length,
+      );
+      await git(origin, "branch", "-D", ...names);
+      const files = names.flatMap((name) => [
+        `${name}-first.txt`,
+        `${name}.txt`,
+      ]);
+      await rewriteRemote(
+        rewritten,
+        files.filter((path) => existsSync(join(other, path))),
+      );
+
+      const plan = await (await replacement(from)).restore();
+
+      expect(plan.replacedBase?.lost).toEqual(lost);
+      expect(plan.replacedBase?.commits).toEqual(["write local.txt"]);
+      expect(await read("local.txt")).toBe("the session's own\n");
+      for (const path of files) {
+        expect(existsSync(join(workspace, path))).toBe(false);
+      }
+    },
+  );
+
+  test("says nothing of a merged branch the remote still has", async () => {
+    const from = await session(async () => {
+      await commit(workspace, { "local.txt": "the session's own\n" });
+      await git(other, "switch", "--quiet", "--orphan", "kept");
+      await commit(other, { "theirs.txt": "someone else's\n" });
+      await git(other, "push", "--quiet", origin, "kept");
+      await git(workspace, "fetch", "--quiet", "origin");
+      await git(
+        workspace,
+        "merge",
+        "--quiet",
+        "--no-edit",
+        "--allow-unrelated-histories",
+        "origin/kept",
+      );
+      // A local branch at what the remote has, past what was merged.
+      await commit(other, { "theirs-too.txt": "someone else's\n" });
+      await git(other, "push", "--quiet", origin, "kept");
+      await git(workspace, "fetch", "--quiet", "origin");
+      await git(workspace, "branch", "kept", "origin/kept");
+    });
+    expect(from.manifest.workspace.remoteBase?.merged).toHaveLength(1);
+    await rewriteRemote(rewritten);
+
+    const plan = await (await replacement(from)).restore();
+
+    expect(plan.replacedBase?.branches).toEqual([]);
+    expect(plan.replacedBase?.lost).toBeUndefined();
   });
 
   test("lists no merged commit when the session merged none, or too many", async () => {
@@ -1272,7 +1467,7 @@ describe("a light checkpoint whose base commit is gone", () => {
     const from = await session(everyKindOfChange);
     await rewriteRemote(rewritten);
     const next = await replacement(
-      await withRemoteBase(from, { merged: ["0".repeat(40)] }),
+      await withRemoteBase(from, { merged: [{ commit: "0".repeat(40) }] }),
     );
 
     const plan = await next.restore();
@@ -1283,7 +1478,7 @@ describe("a light checkpoint whose base commit is gone", () => {
   test("refuses a listed merged commit that is not a commit id", async () => {
     const from = await session(everyKindOfChange);
     const next = await replacement(
-      await withRemoteBase(from, { merged: ["--all"] }),
+      await withRemoteBase(from, { merged: [{ commit: "--all" }] }),
     );
 
     await expect(next.restore()).rejects.toThrow("merged");

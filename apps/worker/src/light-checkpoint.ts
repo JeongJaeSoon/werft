@@ -2,6 +2,7 @@ import type {
   BootstrapClaimResponse,
   WorkspaceDescriptor,
 } from "@werft-ai/contracts";
+import type { SessionHistory } from "./capture-history.ts";
 import { localGit } from "./checkpoint-restore.ts";
 import type { RepositoryAccess } from "./remote-base.ts";
 import type {
@@ -71,12 +72,12 @@ export async function captureOntoChain(
   ) => Promise<WorkspaceCaptureResult>,
   {
     commits,
-    merged,
+    history,
     previous,
     maxBundleBytes,
   }: {
     commits: readonly string[] | undefined;
-    merged?: readonly string[] | undefined;
+    history?: SessionHistory;
     previous:
       | {
           links: ReadonlyArray<{ bytes: number }>;
@@ -103,7 +104,7 @@ export async function captureOntoChain(
     remoteBase: {
       commits,
       ...(carried === undefined ? {} : { carried }),
-      ...(merged === undefined ? {} : { merged }),
+      ...(history === undefined ? {} : { history }),
     },
     ...(carried === undefined ? {} : chain),
   });

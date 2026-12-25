@@ -93,6 +93,7 @@ describe("a restore onto a replaced base", () => {
         commits: 3,
         branches: 0,
         stashes: 0,
+        lost: { branches: ["side"], count: 2 },
       },
     };
 
@@ -122,6 +123,7 @@ describe("a restore onto a replaced base", () => {
         commits: 3,
         branches: 0,
         stashes: 0,
+        lost: { branches: ["side"], count: 2 },
       },
     ]);
     const [row] = await db

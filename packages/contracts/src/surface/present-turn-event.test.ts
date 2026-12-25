@@ -844,6 +844,42 @@ describe("presentTurnEvent", () => {
     ]);
   });
 
+  test.each([
+    [
+      { branches: ["a", "b"], count: 2 },
+      {
+        key: "session.event.mergedBranchesLost",
+        params: { names: "a, b" },
+      },
+    ],
+    [
+      { branches: ["a", "b", "c", "d"], count: 5 },
+      {
+        key: "session.event.mergedBranchesLost.more",
+        params: { names: "a, b, c", more: 2 },
+      },
+    ],
+    // A name that is not one to show is counted, never written.
+    [
+      { branches: ["a\nb"], count: 1 },
+      {
+        key: "session.event.mergedBranchesLost.unnamed",
+        params: { count: 1 },
+      },
+    ],
+    [{ branches: "a", count: "many" }, undefined],
+    [undefined, undefined],
+  ])(
+    "a restore names the merged branches the remote lost: %p",
+    (lost, said) => {
+      const { summary } = presentTurnEvent({
+        event: "system",
+        data: { type: "system", subtype: "workspace_base_missing", lost },
+      });
+      expect(summary[1]).toEqual(said as (typeof summary)[number]);
+    },
+  );
+
   test("a session moved to the next model of its series names both models", () => {
     expect(
       presentTurnEvent({

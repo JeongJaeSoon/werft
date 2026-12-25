@@ -63,6 +63,7 @@ import {
   InstructionsPins,
   type RefreshInstructions,
 } from "./branch-instructions.ts";
+import { type SessionHistory, sessionAuthors } from "./capture-history.ts";
 import type {
   CheckpointCaptureContext,
   RuntimeResumePlan,
@@ -236,8 +237,7 @@ type Bound = {
   judgedTip?: string | undefined;
   /** Commits this worker fetched from the remote, which a bundle may leave out. */
   remote?: readonly string[];
-  /** The last capture's `remoteBase.merged`. */
-  merged?: readonly string[] | undefined;
+  history?: SessionHistory;
 };
 
 /** A checkpoint's workspace bundles as its manifest names them. */
@@ -811,7 +811,7 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
         runtime,
         store,
         remote: known,
-        ...(light?.merged && { merged: light.merged }),
+        history: { merged: light?.merged, restored: tree?.staged.head },
         committed: {
           revision: restoring.revision,
           // What a light chain holds of the remote's objects is not in its
@@ -1522,7 +1522,7 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
       captured = await timer.time("git", () =>
         captureOntoChain(capture, {
           commits: request.remote_base ? bound.remote : undefined,
-          merged: bound.merged,
+          history: { ...bound.history, authors: sessionAuthors(bound.claim) },
           previous,
           maxBundleBytes,
         }),
@@ -1875,7 +1875,7 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
         `${manifestRef} already holds another manifest`,
       );
     }
-    bound.merged = capture.remoteBase?.merged;
+    bound.history = { ...bound.history, merged: capture.remoteBase?.merged };
     bound.published = {
       revision: request.revision,
       links: [...bases, manifest.workspace.bundle],

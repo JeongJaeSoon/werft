@@ -223,7 +223,18 @@ function manifestSchemaOf(engine: string) {
             .object({
               commits: commitListSchema,
               needs: commitListSchema,
-              merged: commitListSchema.max(MAX_CHECKPOINT_MERGED).optional(),
+              merged: z
+                .array(
+                  z
+                    .object({
+                      commit: z.string().regex(/^[0-9a-f]{40}$/),
+                      branch: z.string().min(1).max(255).optional(),
+                    })
+                    .strict(),
+                )
+                .min(1)
+                .max(MAX_CHECKPOINT_MERGED)
+                .optional(),
             })
             .strict()
             .optional(),

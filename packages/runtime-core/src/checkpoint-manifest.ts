@@ -246,13 +246,19 @@ export type CheckpointRemoteBase = {
    */
   readonly needs: readonly string[];
   /**
-   * The newest commits of HEAD's history that the session had from the
-   * remote beyond `commits`, so a restore onto a replaced base does not take
-   * them for the session's own. The engine can move the refs they are read
-   * from, which only changes its own session's restore; nothing is
-   * authorized by them.
+   * The newest commits of HEAD's history beyond `commits` that others pushed
+   * and the session merged, so a restore onto a replaced base does not take
+   * them for the session's own. One the session may have made is never here,
+   * pushed or not. The engine can move the refs they are read from, which
+   * only changes its own session's restore; nothing is authorized by them.
    */
-  readonly merged?: readonly string[];
+  readonly merged?: readonly CheckpointMergedCommit[];
+};
+
+export type CheckpointMergedCommit = {
+  readonly commit: string;
+  /** The branch of origin it was on, when one was known. */
+  readonly branch?: string;
 };
 
 /**

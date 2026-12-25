@@ -11,6 +11,7 @@ import {
   CHECKPOINT_SOURCE_PREFIX,
   CHECKPOINT_STASH_PREFIX,
   CHECKPOINT_WORKTREE_REF,
+  type CheckpointMergedCommit,
   DEFAULT_MAX_WORKSPACE_BUNDLE_BYTES,
   gitBundleOffersFrom,
   OutsideError,
@@ -27,7 +28,12 @@ import {
   required,
   unrepresentable,
 } from "./capture-checks.ts";
-import { localSources, mergedTips, originUpstream } from "./capture-history.ts";
+import {
+  localSources,
+  mergedTips,
+  originUpstream,
+  type SessionHistory,
+} from "./capture-history.ts";
 import { readStashes } from "./checkpoint-stash.ts";
 import { digestFile, hashParts } from "./file-digests.ts";
 import type { GitExtras } from "./git-environment.ts";
@@ -87,7 +93,7 @@ export type WorkspaceCapture = {
     carried: string[];
     commits: string[];
     needs: string[];
-    merged?: string[];
+    merged?: CheckpointMergedCommit[];
   };
   /** Stash entries left behind: some held ignored files, some did not fit. */
   stashLeftOut?: { ignored: number; overLimit: number };
@@ -384,8 +390,7 @@ type WorkspaceCaptureInput = {
   remoteBase?: {
     carried?: readonly string[];
     commits: readonly string[];
-    /** The last capture's, whose refs a restore may not have brought back. */
-    merged?: readonly string[];
+    history?: SessionHistory;
   };
   /** For tests that need procfs to be missing. */
   fdDirectory?: string;
@@ -404,7 +409,7 @@ export async function workspaceFingerprint(
   // The capture a checkpoint is taken with, where that is another.
   capture: typeof captureWorkspace = captureWorkspace,
 ): Promise<
-  | { status: "captured"; fingerprint: string }
+  | { status: "captured"; fingerprint: string; headCommit: string }
   | { status: "refused"; reason: string }
 > {
   // Never written: nothing is bundled.
@@ -413,9 +418,9 @@ export async function workspaceFingerprint(
     bundlePath: join(input.root, ".git", "werft-unwritten.bundle"),
     fingerprintOnly: true,
   });
-  return result.status === "captured"
-    ? { status: "captured", fingerprint: result.capture.fingerprint }
-    : result;
+  if (result.status !== "captured") return result;
+  const { fingerprint, headCommit } = result.capture;
+  return { status: "captured", fingerprint, headCommit };
 }
 
 export async function captureWorkspace(
@@ -1034,7 +1039,7 @@ async function captureWorkspaceOnce(
             workspace,
             headCommit,
             remote,
-            await stillHere(input.remoteBase?.merged ?? []),
+            input.remoteBase?.history ?? {},
           );
     const fingerprint = createHash("sha256")
       .update(

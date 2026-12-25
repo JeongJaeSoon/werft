@@ -563,6 +563,7 @@ export class WorkerStartup {
       commits: replaced.commits.length,
       branches: replaced.branches.length,
       stashes: replaced.stashes,
+      ...(replaced.lost === undefined ? {} : { lost: replaced.lost }),
     };
     const ready = (paths: typeof unrestored, left: typeof stash) =>
       this.deps.options.gateway.ready({
@@ -598,7 +599,8 @@ export class WorkerStartup {
         }
         // The newest field goes first.
         if (base !== undefined) {
-          base = undefined;
+          const { lost, ...known } = base;
+          base = lost === undefined ? undefined : known;
           return tell(paths, left);
         }
         return left !== undefined && paths !== undefined

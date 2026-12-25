@@ -15,6 +15,7 @@ import {
   eventToolCall,
   eventToolResult,
   eventTurnEnd,
+  type LostBranches,
   replacedBaseOf,
   stashLeftOutOf,
   stoppedBackgroundCommands,
@@ -98,6 +99,9 @@ export type TurnEventMessageKey =
   | "session.event.workspacePathsNotRestoredUnnamed.one"
   | "session.event.workspaceStashNotRestored"
   | "session.event.workspaceBaseMissing"
+  | "session.event.mergedBranchesLost"
+  | "session.event.mergedBranchesLost.more"
+  | "session.event.mergedBranchesLost.unnamed"
   | "session.event.unsavedWorkDropped"
   | "session.event.unsavedWorkDropped.neverSaved"
   | `session.event.approvalCheckpointFailed.${ApprovalCheckpointFailure}`
@@ -242,6 +246,19 @@ function message(
   params?: Record<string, string | number>,
 ): TurnEventMessage {
   return params ? { key, params } : { key };
+}
+
+function lostBranchesMessage({
+  branches,
+  count,
+}: LostBranches): TurnEventMessage {
+  const key = "session.event.mergedBranchesLost";
+  if (branches.length === 0) return message(`${key}.unnamed`, { count });
+  const names = clip(branches.join(", "));
+  const more = count - branches.length;
+  return more > 0
+    ? message(`${key}.more`, { names, more })
+    : message(key, { names });
 }
 
 /** The words for a `background_tasks_stopped` event, by why the work stopped. */
@@ -616,6 +633,9 @@ function system(data: Record<string, unknown>): TurnEventPresentation {
             branches: String(replaced.branches),
             stashes: String(replaced.stashes),
           }),
+          ...(replaced.lost === undefined
+            ? []
+            : [lostBranchesMessage(replaced.lost)]),
         ],
       };
     }

@@ -1,53 +1,139 @@
+import type { BootstrapClaimResponse } from "@werft-ai/contracts";
 import {
   CHECKPOINT_UPSTREAM_PREFIX,
+  type CheckpointMergedCommit,
   MAX_CHECKPOINT_MERGED,
   MAX_CHECKPOINT_SOURCES,
 } from "@werft-ai/runtime-core";
 import { required } from "./capture-checks.ts";
+import { IMAGE_GIT_AUTHOR } from "./git-trailers.ts";
 import type { Git } from "./workspace.ts";
 
+/** What tells the session's commits from those others pushed. */
+export type SessionHistory = {
+  /** The last capture's, whose refs a restore may not have brought back. */
+  merged?: readonly CheckpointMergedCommit[] | undefined;
+  /** HEAD as it was restored: all of it but `merged` is the session's. */
+  restored?: string | undefined;
+  /** The emails the session commits with. */
+  authors?: readonly string[];
+};
+
+export const sessionAuthors = ({
+  git_author,
+}: Pick<BootstrapClaimResponse, "git_author">): string[] => [
+  IMAGE_GIT_AUTHOR.email,
+  ...(git_author ? [git_author.email] : []),
+];
+
+/** The reflog lines of a commit made here, or pushed from here. */
+const MADE_HERE =
+  /^(commit|cherry-pick|revert|am)\b|^update by push|^[^:]*: Merge made|^(rebase|pull)[^:]* \((pick|reword|edit|squash|fixup|continue|merge)\)/;
+
+const MAX_SOURCE_NAME_LENGTH = 200;
+
+/** The branch of origin that holds `commit`, one that is at it first. */
+async function originBranchOf(
+  workspace: Git,
+  commit: string,
+): Promise<string | undefined> {
+  for (const how of ["--points-at", "--contains"]) {
+    const listed = await workspace([
+      "for-each-ref",
+      `${how}=${commit}`,
+      "--format=%(refname:lstrip=3)",
+      "refs/remotes/origin/",
+    ]);
+    const name = listed.stdout
+      .split("\n")
+      .find((line) => line !== "" && line !== "HEAD");
+    if (listed.code === 0 && name !== undefined) {
+      return name.length > MAX_SOURCE_NAME_LENGTH ? undefined : name;
+    }
+  }
+  return undefined;
+}
+
 /**
- * Where HEAD's history meets what origin has (or `known` had), past what
- * `remote` already covers. None when there are too many to list.
+ * The newest commits of HEAD's history, past what `remote` covers, that
+ * others pushed and the session merged. That origin has a commit does not
+ * make it theirs, since a push of the session's moves origin's refs onto its
+ * own: one the session may have made, or that builds on one, is not listed,
+ * and a restore onto a replaced base then carries it. None when there are
+ * too many to list.
  */
 export async function mergedTips(
   workspace: Git,
   head: string,
   remote: readonly string[],
-  known: readonly string[],
-): Promise<string[]> {
-  const listed = await required(
-    workspace([
-      "rev-list",
-      "--boundary",
-      head,
-      "--not",
-      "--remotes=origin",
-      ...known,
-    ]),
-    "rev-list",
-  );
-  const lines = listed.split("\n").filter((line) => line !== "");
-  const met =
-    lines.length === 0
-      ? [head]
-      : lines
-          .filter((line) => line.startsWith("-"))
-          .map((line) => line.slice(1));
-  if (met.length === 0) return [];
-  const beyond = new Set(
+  { merged = [], restored, authors = [] }: SessionHistory,
+): Promise<CheckpointMergedCommit[]> {
+  const known = merged.map(({ commit }) => commit);
+  const listed = async (...range: string[]) =>
     (
       await required(
-        workspace(["rev-list", ...met, "--not", ...remote]),
+        workspace(["rev-list", "--ignore-missing", ...range]),
         "rev-list",
       )
-    ).split("\n"),
+    ).split("\n");
+  const own = new Set(
+    await listed(head, "--not", "--remotes=origin", ...known),
   );
-  const tips = met.filter((oid) => beyond.has(oid));
-  return tips.length > MAX_CHECKPOINT_MERGED ? [] : tips;
+  if (restored !== undefined) {
+    for (const commit of await listed(restored, "--not", ...remote, ...known)) {
+      own.add(commit);
+    }
+  }
+  const moves = await workspace([
+    "reflog",
+    "show",
+    "--all",
+    "--format=%H%x00%gs",
+  ]);
+  for (const line of moves.code === 0 ? moves.stdout.split("\n") : []) {
+    const [commit = "", how = ""] = line.split("\0");
+    if (MADE_HERE.test(how)) own.add(commit);
+  }
+  const history = await required(
+    workspace([
+      "log",
+      "--ignore-missing",
+      "--topo-order",
+      "--reverse",
+      "--format=%H%x00%P%x00%ae",
+      head,
+      "--not",
+      ...remote,
+    ]),
+    "log",
+  );
+  const mine = new Set<string>();
+  const tips = new Set<string>();
+  for (const line of history.split("\n")) {
+    if (line === "") continue;
+    const [commit = "", listedParents = "", author = ""] = line.split("\0");
+    const parents = listedParents.split(" ");
+    if (
+      own.has(commit) ||
+      authors.includes(author) ||
+      parents.some((parent) => mine.has(parent))
+    ) {
+      mine.add(commit);
+      continue;
+    }
+    for (const parent of parents) tips.delete(parent);
+    tips.add(commit);
+  }
+  if (tips.size > MAX_CHECKPOINT_MERGED) return [];
+  const found: CheckpointMergedCommit[] = [];
+  for (const commit of tips) {
+    const branch =
+      merged.find((one) => one.commit === commit)?.branch ??
+      (await originBranchOf(workspace, commit));
+    found.push({ commit, ...(branch !== undefined && { branch }) });
+  }
+  return found;
 }
-
-const MAX_SOURCE_NAME_LENGTH = 200;
 
 /** The local branches kept so a push can name them, newest commit first. */
 export async function localSources(

@@ -360,6 +360,7 @@ describe("WorkerHost ready report", () => {
       commits: ["fix the thing"],
       branches: [],
       stashes: 0,
+      lost: { branches: ["side"], count: 1 },
     };
     class OldGateway extends FakeWorkerGateway {
       override async ready(request: Parameters<FakeWorkerGateway["ready"]>[0]) {
@@ -398,16 +399,19 @@ describe("WorkerHost ready report", () => {
     host.drain("received SIGTERM");
     await loop;
 
+    // One from before `lost` alone still hears the rest.
+    const counts = {
+      revision: 4,
+      conflicts: 1,
+      kept: 1,
+      staged: 1,
+      commits: 1,
+      branches: 0,
+      stashes: 0,
+    };
     expect(gateway.readies.map((ready) => ready.replaced_base)).toEqual([
-      {
-        revision: 4,
-        conflicts: 1,
-        kept: 1,
-        staged: 1,
-        commits: 1,
-        branches: 0,
-        stashes: 0,
-      },
+      { ...counts, lost: { branches: ["side"], count: 1 } },
+      counts,
       undefined,
     ]);
     const first = runtime.inputs[0]?.message;
@@ -415,6 +419,7 @@ describe("WorkerHost ready report", () => {
     expect(first).toContain("image.bin");
     expect(first).toContain("fix the thing");
     expect(first).toContain("beside each as .staged: edited.txt.");
+    expect(first).toContain("so what they brought is not here: side.");
     expect(first).toEndWith("\n\ngo on");
   });
 
