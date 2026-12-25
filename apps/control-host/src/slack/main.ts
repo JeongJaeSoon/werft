@@ -47,6 +47,7 @@ import {
   createPostgresSessionStops,
   createPostgresSessionUnitOfWork,
   createPostgresSlackAppStore,
+  createPostgresSlackConfigTokenStore,
   createPostgresSlackInboundEventStore,
   createPostgresSlackOutboxStore,
   createPostgresSurfaceBindingStore,
@@ -159,6 +160,7 @@ import { releaseStartRefusalIn } from "../wiring/release-startable.ts";
 import {
   slackApiOptions,
   wireSlackChannelMembers,
+  wireSlackConfig,
   wireSlackRoutineThreadFinder,
   wireSlackSessionPlace,
 } from "../wiring/slack-api.ts";
@@ -540,6 +542,11 @@ export function slackSessionHandler(deps: {
     homeReaders: createPostgresSlackOutboxStore(db),
     introductions: createPostgresChannelIntroductionStore(db),
     cards: createPostgresSlackOutboxStore(db).cards,
+    trialConfig: wireSlackConfig({
+      apiUrl: deps.slackApiUrl ?? slackApiUrlFrom(environment),
+      ...(deps.fetch === undefined ? {} : { fetch: deps.fetch }),
+      tokenStore: createPostgresSlackConfigTokenStore(db, secretKey),
+    }),
     logger,
   });
 }
