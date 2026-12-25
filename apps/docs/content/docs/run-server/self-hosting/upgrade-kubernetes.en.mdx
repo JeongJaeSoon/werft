@@ -229,9 +229,9 @@ For shared support-window and restore principles see [Upgrade compatibility in S
 
 The migrate Job of the release after `v0.6.19` drops the tables of the retired user variables and their column on sessions. This cannot be undone. **From `v0.6.18` or earlier, upgrade to `v0.6.19` first, and roll back from this release only to `v0.6.19`.** For the reason and what is dropped, see [the matching section of the single-server upgrade](/run-server/self-hosting/upgrade-compose#사용자-변수의-표와-열을-지우는-릴리스).
 
-- **If you upgrade from `v0.6.17` or earlier without going through `v0.6.19`, the old servers cannot read sessions until they are replaced.** The migrate Job already runs in the first `helm upgrade`, which changes only the egress proxy, so this lasts from then until you [replace the control plane](#1-대상-chart와-제어-영역-우선-교체). No data is lost.
+- **If you upgrade from `v0.6.17` or earlier without going through `v0.6.19`, the old servers cannot read sessions until they are replaced.** The new release's migration runs in the `helm upgrade` that [replaces the control plane](#1-대상-chart와-제어-영역-우선-교체), so this lasts from then until every old Pod has been replaced. No data is lost.
 - You can upgrade directly when no old server is running, but this is not recommended on Kubernetes. Even with replicas scaled to `0`, the first `helm upgrade` can start servers of the old image again.
-- **If you already upgraded directly**, go straight on to the `helm upgrade` that replaces the control plane.
+- **If you already upgraded directly**, check that every old Pod has been replaced. If the `helm upgrade` that replaces the control plane stopped partway, run the same command again.
 
 ### Release that renames agent settings in the API and sizes the api's DB connections [#에이전트-설정의-api-이름과-api의-db-연결-수가-바뀌는-릴리스]
 

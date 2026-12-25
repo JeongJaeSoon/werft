@@ -156,10 +156,10 @@ The migration `drop_user_variable_structure` drops the two empty tables of the r
 
 From this release migrate no longer carries in `SSE_REPLAY_MAX_BYTES`, `TRACE_CONTENT_MAX_BYTES`, `TRACE_INGEST_MAX_REQUEST_BYTES`, `TRACE_INGEST_MAX_BYTES_PER_MIN`, `TRACE_MAX_BYTES_PER_TRACE`, `SLACK_ROLE_INPUT_HOLD_SEC` and `SLACK_ROLE_TASK_REPLY_WAIT_SEC`. The console's Session rules have set the seven values since `v0.6.15`.
 
-- **From `v0.6.14` or earlier, go through a release between `v0.6.15` and `v0.6.19` first.** Its migrate carries the old values in. If you upgrade straight to this release and the installation has a model connection, migrate stops with `Upgrade to v0.6.15 first`. Without a model connection it does not stop, and the seven run on their defaults.
+- **From `v0.6.14` or earlier, upgrade to `v0.6.15` and then to `v0.6.19`.** The migrate of `v0.6.15` carries the old values in. If you upgrade straight to this release and the installation has a model connection, migrate stops with `Upgrade to v0.6.15 first`. Without a model connection it does not stop, and the seven run on their defaults.
 - `TRACE_CONTENT_MODE` and `PACKAGES_MIN_RELEASE_AGE_DAYS` are carried in up to this release: once, when the console has no saved value. From the next release they are not.
 - A value an earlier migrate could not carry in because it was out of range is still blocked in this release. Save a value in the console to clear it.
-- If a value is still set, the migrate log has `Ignored removed settings: <name>`. Remove it from the Compose env and from Helm `config.limits`, `api.extraEnv`, `slack.extraEnv` and `slack.inputHoldSec`. Do not put it back to roll back to `v0.6.15` or later: that release uses the saved value.
+- If a value is still set, the migrate log has `Ignored removed settings: <name>`. Remove it from the Compose env and from Helm `config.limits`, `api.extraEnv`, `slack.extraEnv` and `slack.inputHoldSec`. Do not put it back to roll back to `v0.6.19`: that release uses the saved value.
 
 <a id="에이전트-설정의-api-이름과-api의-db-연결-수가-바뀌는-릴리스" />
 #### Release that renames agent settings in the API and sizes the api's DB connections
@@ -174,7 +174,7 @@ From this release migrate no longer carries in `SSE_REPLAY_MAX_BYTES`, `TRACE_CO
 <a id="외부-접속-추적-번호의-모양이-바뀌는-릴리스" />
 #### The release that changes the shape of the egress trace ID
 
-Upgrading from `v0.6.17` or later needs nothing. Upgrading straight from `v0.6.16` or earlier, an attempt that starts while the api is on the new release and the egress proxy is still on the old one does not get the addresses the workspace allows. They open again from the session's next attempt. To avoid this, upgrade to one of `v0.6.17` through `v0.6.19` first.
+Upgrading from `v0.6.17` or later needs nothing. Upgrading straight from `v0.6.16` or earlier, an attempt that starts while the api is on the new release and the egress proxy is still on the old one does not get the addresses the workspace allows. They open again from the session's next attempt. To avoid this, upgrade to `v0.6.19` first.
 
 <a id="새-api-키가-werft_로-시작하는-릴리스" />
 #### The release whose new API keys start with `werft_`
@@ -182,7 +182,7 @@ Upgrading from `v0.6.17` or later needs nothing. Upgrading straight from `v0.6.1
 A new API key starts with `werft_` instead of `csp_`. Keys issued earlier keep working, so do not issue them again. Upgrading from `v0.6.19` needs nothing, and new keys keep working after a rollback to `v0.6.19`.
 
 - `v0.6.18` and earlier do not recognize a key of the new shape when they write a log, and do not hide it. From one of those, upgrade to `v0.6.19` first. If you upgraded straight, issue keys only after every container of the old release has been replaced.
-- Before rolling back to `v0.6.18` or earlier, revoke the keys that start with `werft_`, and issue new ones after the rollback. Left in place they still work, but one inside a text the log writes is not hidden.
+- Before rolling back to `v0.6.18`, revoke the keys that start with `werft_`, and issue new ones after the rollback. Left in place they still work, but one inside a text the log writes is not hidden.
 - If a log filter or a secret scanner looks for `csp_`, add `werft_`.
 
 <a id="v0618-다음-판으로-올릴-때" />
