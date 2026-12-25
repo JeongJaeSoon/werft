@@ -202,6 +202,10 @@ const tellsNothing = (post: Post) =>
 
 async function handedOn(agents = [receiver], args = {}) {
   const thread = await w.newThread();
+  await sql(
+    "UPDATE conversation_topics SET slack_channel_id = $1 WHERE conversation_kind = 'dm'",
+    DM,
+  );
   const asked = await w.askedTurn(thread.topicId);
   await h.within(asked.turnId, async (held) => {
     for (const agentId of agents) {
@@ -250,6 +254,83 @@ async function over() {
     post: only(posts),
   };
 }
+
+const DM = "D0ASKER";
+
+/** The world's one conversation is the person's DM, not a channel. */
+async function dmNow() {
+  await sql("SET session_replication_role = replica");
+  await sql(
+    `UPDATE conversations SET kind = 'dm', team_id = NULL, channel_id = NULL,
+       person_user_id = $1`,
+    w.person.userId,
+  );
+  await sql("SET session_replication_role = DEFAULT");
+  await sql(
+    "UPDATE surface_bindings SET surface_kind = 'dm', external_surface_id = NULL",
+  );
+}
+
+/** Work that a session the person started handed on, its thread in `channel`. */
+async function handedInSession(channel: string) {
+  const asker = callerFor(
+    {
+      kind: "user",
+      id: w.person.userId,
+      workspace_id: w.world.workspaceId,
+      role: "member",
+      scopes: [...scopesForRole("member")],
+    },
+    { kind: "web" },
+    randomUUID(),
+  );
+  const { session_id } = await h.sessions.createSession(asker, {
+    idempotencyKey: randomUUID(),
+    body: { agent_id: w.world.agentId, message: "Get the numbers." },
+  });
+  const sessionId = session_id as SessionId;
+  await sql(
+    `INSERT INTO session_links (id, workspace_id, owner_id, session_id,
+       installation_id, surface_binding_id, surface_ref, channel_id,
+       thread_id, opened_by_ts, agent_id, release_id)
+     SELECT gen_random_uuid(), $1::uuid, $1::text, s.id, $3, $4, $5 || ':77.1',
+       $5, '77.1', '77.1', $6, s.agent_release_id
+     FROM sessions s WHERE s.id = $2`,
+    w.world.workspaceId,
+    sessionId,
+    w.place.installationId,
+    w.place.bindingId,
+    channel,
+    w.world.agentId,
+  );
+  await sql(
+    `UPDATE sessions SET parent_conversation_id = (SELECT id FROM conversations)
+     WHERE id = $1`,
+    sessionId,
+  );
+  await handIn(
+    w.db,
+    {
+      workspaceId: w.world.workspaceId,
+      giver: { agentId: w.world.agentId, releaseId: "" },
+      receiver: { agentId: receiver, releaseId: "" },
+      asker,
+      giverSessionId: sessionId,
+      sessions: h.sessions,
+    },
+    { title: TITLE },
+  );
+  await h.apiPass();
+  return { asker, sessionId };
+}
+
+/** Whether who may read the one line was settled at its last look. */
+const judged = async () =>
+  (
+    await sql<{ told: boolean }>(
+      "SELECT judged_at IS NOT NULL AS told FROM handoff_lines",
+    )
+  ).rows[0]?.told;
 
 /** Slack says who came or left, which voids the kept list. */
 async function membersNow(ids: string[]) {
@@ -484,6 +565,14 @@ describe("[보안] what the line shows of the work", () => {
     tellsNothing(only(await after(2 * MINUTE)));
   });
 
+  test("goes from a line of long ago as soon as a guest comes in", async () => {
+    await over();
+    expect(await after(2 * HOUR)).toEqual([]);
+    expect(await judged()).toBe(true);
+    await membersNow(["U0ASKER", "U0GUEST", "U0BOT"]);
+    tellsNothing(only(await after(SECOND)));
+  });
+
   test("goes from Slack when its session is deleted", async () => {
     const { id } = await over();
     const sessionId = await receiverSessionOf(w.db, id);
@@ -518,59 +607,29 @@ describe("[보안] what the line shows of the work", () => {
     tellsNothing(only(await after(SECOND)));
   });
 
+  test("is all of it in a DM, which its person alone reads", async () => {
+    await dmNow();
+    // Nobody has to say who reads a DM.
+    slack.up = false;
+    const { post } = await working();
+    expect(holds(post, REQUEST)).toBe(true);
+    expect(post.button).toBe(false);
+    expect(await judged()).toBe(true);
+  });
+
+  test("is all of it in the DM of a session that handed it on", async () => {
+    await dmNow();
+    await handedInSession(DM);
+    expect(holds(only(await pass()), REQUEST)).toBe(true);
+  });
+
   test("goes from Slack when the session that handed it on is made one person's", async () => {
-    const asker = callerFor(
-      {
-        kind: "user",
-        id: w.person.userId,
-        workspace_id: w.world.workspaceId,
-        role: "member",
-        scopes: [...scopesForRole("member")],
-      },
-      { kind: "web" },
-      randomUUID(),
-    );
-    const { session_id } = await h.sessions.createSession(asker, {
-      idempotencyKey: randomUUID(),
-      body: { agent_id: w.world.agentId, message: "Get the numbers." },
-    });
-    await sql(
-      `INSERT INTO session_links (id, workspace_id, owner_id, session_id,
-         installation_id, surface_binding_id, surface_ref, channel_id,
-         thread_id, opened_by_ts, agent_id, release_id)
-       SELECT gen_random_uuid(), $1::uuid, $1::text, s.id, $3, $4, $5 || ':77.1',
-         $5, '77.1', '77.1', $6, s.agent_release_id
-       FROM sessions s WHERE s.id = $2`,
-      w.world.workspaceId,
-      session_id,
-      w.place.installationId,
-      w.place.bindingId,
-      FOLLOW_UP_CHANNEL,
-      w.world.agentId,
-    );
-    await sql(
-      `UPDATE sessions SET parent_conversation_id = (SELECT id
-         FROM conversations WHERE kind = 'channel') WHERE id = $1`,
-      session_id,
-    );
-    await handIn(
-      w.db,
-      {
-        workspaceId: w.world.workspaceId,
-        giver: { agentId: w.world.agentId, releaseId: "" },
-        receiver: { agentId: receiver, releaseId: "" },
-        asker,
-        giverSessionId: session_id as SessionId,
-        sessions: h.sessions,
-      },
-      { title: TITLE },
-    );
-    await h.apiPass();
+    const { asker, sessionId } = await handedInSession(FOLLOW_UP_CHANNEL);
     expect(holds(only(await pass()), REQUEST)).toBe(true);
     await createSessionShareService({
       authorization: databasePolicy(w.db),
       store: schema.createPostgresSessionShareStore(w.db),
-    }).setShare(asker, session_id, { scope: "private" });
+    }).setShare(asker, sessionId, { scope: "private" });
     // The thread's own close goes first, and edits wait for each other.
     const posts = [...(await after(SECOND)), ...(await after(2 * SECOND))];
     const narrowed = only(posts);
@@ -704,6 +763,18 @@ describe("[보안] what the button opens", () => {
   test("is nothing from another channel, or of another agent", async () => {
     await working();
     expect(await view("U0ASKER", { lineId: randomUUID() })).toBeNull();
+    const { rows } = await sql<{ id: string }>("SELECT id FROM handoff_lines");
+    const at = {
+      id: rows[0]?.id as string,
+      workspaceId: w.world.workspaceId,
+      agentId: w.world.agentId,
+      channelId: FOLLOW_UP_CHANNEL,
+    };
+    const { read } = schema.createPostgresHandoffLineReader(w.db);
+    const viewer = { userId: w.person.userId, apiKeyId: null, agentIds: [] };
+    expect(await read(at, viewer)).not.toBeNull();
+    expect(await read({ ...at, workspaceId: randomUUID() }, viewer)).toBeNull();
+    expect(await read({ ...at, agentId: receiver }, viewer)).toBeNull();
     await sql("UPDATE slack_outbox SET channel_id = 'C0ELSE'");
     expect(await view("U0ASKER")).toBeNull();
   });
