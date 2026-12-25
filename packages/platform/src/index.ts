@@ -117,6 +117,7 @@ export * from "./surface/channel-introduction-pass.ts";
 export * from "./surface/proactive.ts";
 export * from "./surface/shadow-day.ts";
 export * from "./surface/ports/channel-introduction-store.ts";
+export * from "./surface/ports/member-notice-store.ts";
 export * from "./surface/ports/publish-dm-store.ts";
 export * from "./surface/ports/publish-notice-store.ts";
 export * from "./surface/ports/welcome-due-store.ts";
@@ -260,6 +261,7 @@ export * from "./access-control/ports/member-store.ts";
 export * from "./sessions/ports/pending-requests.ts";
 export * from "./ports/action-notice.ts";
 export * from "./ports/deletion-records.ts";
+export * from "./ports/setting-section.ts";
 export * from "./action/ports/pull-request-drain.ts";
 export * from "./action/ports/pull-requests.ts";
 export * from "./action/ports/push-follow-ups.ts";
@@ -282,6 +284,7 @@ export * from "./sessions/ports/session-start-channels.ts";
 export * from "./titles/ports/session-title-store.ts";
 export * from "./sessions/ports/session-unit-of-work.ts";
 export * from "./settings/ports/settings-document-store.ts";
+export * from "./settings/ports/settings-transfer-store.ts";
 export * from "./surface/ports/surface-app-approval-store.ts";
 export * from "./surface/ports/surface-app-store.ts";
 export * from "./surface/ports/surface-config-token-store.ts";
@@ -289,6 +292,7 @@ export * from "./surface/ports/bound-reply-store.ts";
 export * from "./surface/ports/bot-talk.ts";
 export * from "./surface/ports/surface-inbound-event-store.ts";
 export * from "./surface/ports/surface-install-store.ts";
+export * from "./surface/ports/surface-system-app-store.ts";
 export * from "./ports/surface-outbox-store.ts";
 export * from "./surface/ports/routine-proposal-card.ts";
 export * from "./surface/ports/told-place.ts";
@@ -414,10 +418,17 @@ export * from "./sessions/receipt-agent-refs.ts";
 export * from "./sessions/session-forks.ts";
 export * from "./sessions/session-service.ts";
 export * from "./sessions/session-viewer.ts";
+export * from "./settings/config-actions.ts";
 export * from "./settings/settings-document.ts";
 export * from "./settings/settings-console-service.ts";
 export * from "./catalog/model-discovery.ts";
 export * from "./settings/settings-document-service.ts";
+export * from "./settings/settings-transfer.ts";
+export {
+  type EgressEntry,
+  egressEntryId,
+} from "./settings/settings-transfer-lists.ts";
+export * from "./settings/settings-transfer-service.ts";
 export * from "./titles/session-title.ts";
 export * from "./titles/session-titler.ts";
 export * from "./sessions/session-work.ts";
@@ -497,6 +508,11 @@ export {
   WorkspaceMcpRemoteError,
 } from "./extensions/mcp/remote.ts";
 export * from "./extensions/mcp/post-mode.ts";
+export {
+  mcpServerNeed,
+  workspaceMcpServerShapeProblem,
+  workspaceMcpServerUrlProblem,
+} from "./extensions/mcp/server-shape.ts";
 export * from "./extensions/mcp/server-view.ts";
 export * from "./extensions/mcp/session-extension-order.ts";
 export * from "./extensions/mcp/service.ts";

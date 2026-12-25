@@ -745,10 +745,13 @@ describe("tellSlackRequester", () => {
             };
           },
         },
+        agentName: async (agentId) =>
+          agentId === "agent-1" ? "Payments Agent" : null,
       },
       {
         turnId: 1 as never,
         workspaceId: "ws-1",
+        agentId: "agent-1",
         subject: { slackUserId: "U0ASKER" } as never,
         thread: {
           appId: "app-1",
@@ -788,6 +791,7 @@ describe("tellSlackRequester", () => {
         threadTs: "",
         text: slackOutboxText(body),
         blocks: notice.blocks,
+        username: "Payments Agent",
       },
     ]);
   });
@@ -809,10 +813,12 @@ describe("tellSlackRequester", () => {
             };
           },
         },
+        agentName: async () => null,
       },
       {
         turnId: 1 as never,
         workspaceId: "ws-1",
+        agentId: "agent-1",
         subject: { slackUserId: "U0ASKER" } as never,
         thread: {
           appId: "app-1",

@@ -36,14 +36,12 @@ import {
   SESSION_LINK_ROLE_VALUES,
   SESSION_LINK_VISIBILITY_VALUES,
   type SessionLinkReportMode,
-  SLACK_APP_APPROVAL_RETURN_VALUES,
   SLACK_APP_KIND_VALUES,
   SLACK_APP_STATE_VALUES,
   SLACK_INBOUND_DROP_REASON_VALUES,
   SLACK_INBOUND_EVENT_STATUS_VALUES,
   SLACK_MANIFEST_SYNC_ERROR_VALUES,
   SLACK_SURFACE_ACTION_VALUES,
-  type SlackAppApprovalReturn,
   type SlackAppKind,
   type SlackAppState,
   type SlackInboundDropFields,
@@ -98,7 +96,7 @@ import {
   users,
   workspaces,
 } from "../schema.ts";
-import { bytea, sqlList, textArrayLiteral } from "../schema-shared.ts";
+import { sqlList, textArrayLiteral } from "../schema-shared.ts";
 import { sqlLiterals } from "../sql-literals.ts";
 
 /**
@@ -142,7 +140,15 @@ export const slackInstallations = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
+    /** The latest check that found it working; moves with each one. */
     verifiedAt: timestamp("verified_at", { withTimezone: true }),
+    /**
+     * When it last became `verified` from anything else. Null on installs
+     * made before it was recorded.
+     */
+    connectedAt: timestamp("connected_at", { withTimezone: true }),
+    /** Who installed the workspace's own app; null on an agent's app. */
+    connectedBy: uuid("connected_by"),
     revokedAt: timestamp("revoked_at", { withTimezone: true }),
   },
   (table) => [
@@ -373,41 +379,6 @@ export const slackApps = pgTable(
     check(
       "slack_apps_created_check",
       sql`${table.state} NOT IN ('created', 'deleting', 'deleted') OR (${table.appId} IS NOT NULL AND ${table.clientId} IS NOT NULL)`,
-    ),
-  ],
-);
-
-/**
- * Install links in flight: the sha256 of each OAuth `state`, never the
- * value, with who may complete it for which agent's app. A row is deleted
- * when the link is completed, whatever the outcome, or once it expired.
- */
-export const slackInstallStates = pgTable(
-  "slack_install_states",
-  {
-    stateHash: bytea("state_hash").primaryKey(),
-    workspaceId: uuid("workspace_id")
-      .notNull()
-      .references(() => workspaces.id),
-    agentId: uuid("agent_id").notNull(),
-    slackAppId: uuid("slack_app_id")
-      .notNull()
-      .references(() => slackApps.id),
-    actorUserId: uuid("actor_user_id").notNull(),
-    teamId: text("team_id").notNull(),
-    redirectUrl: text("redirect_url").notNull(),
-    /** The screen an approval was started from; null for a first install. */
-    returnTo: text("return_to").$type<SlackAppApprovalReturn>(),
-    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
-    createdAt: timestamp("created_at", { withTimezone: true })
-      .notNull()
-      .defaultNow(),
-  },
-  (table) => [
-    index("slack_install_states_expires_idx").on(table.expiresAt),
-    check(
-      "slack_install_states_return_to_check",
-      sql`${table.returnTo} IS NULL OR ${table.returnTo} IN (${sql.raw(sqlList(SLACK_APP_APPROVAL_RETURN_VALUES))})`,
     ),
   ],
 );

@@ -427,7 +427,7 @@ done
 
 if [ "$KIND_MODEL" != none ]; then
   NAMESPACE="$NAMESPACE" RELEASE="$RELEASE" "$root/scripts/k8s-api.sh" \
-    settings import --document - <"$root/tests/fixtures/settings/${KIND_MODEL}-model.json"
+    settings seed --document - <"$root/tests/fixtures/settings/${KIND_MODEL}-model.json"
   kubectl -n "$NAMESPACE" rollout restart "deploy/${fullname}-api"
   kubectl -n "$NAMESPACE" rollout status "deploy/${fullname}-api" --timeout=600s
 fi

@@ -1,0 +1,398 @@
+import { describe, expect, test } from "bun:test";
+import type {
+  MemberNotice,
+  MemberNoticeClaim,
+  MemberNoticeSettle,
+} from "@werft-ai/platform";
+import type { SlackBotSender, SlackSendResponse } from "./slack-config-api.ts";
+import {
+  createSlackLastNotice,
+  createSlackMemberNotices,
+  slackMemberNoticeMessage,
+  slackMemberNoticeSettle,
+} from "./slack-member-notice.ts";
+import { slackSystemSender } from "./slack-sender-name.ts";
+
+const CONSOLE = "https://werft.example.invalid";
+const KEY: MemberNotice = {
+  kind: "api_key_revoked",
+  facts: { key_name: "deploy script" },
+};
+const RECEIVED: MemberNotice = {
+  kind: "primary_owner_received",
+  facts: { from_name: "Park" },
+};
+const GIVEN: MemberNotice = {
+  kind: "primary_owner_given",
+  facts: { to_name: "Kim", by: "self" },
+};
+
+const message = (
+  notice: MemberNotice,
+  locale: "ko" | "en" | "ja" = "en",
+  workspaceName = "Acme",
+) => slackMemberNoticeMessage({ ...notice, locale, workspaceName }, CONSOLE);
+
+const answer = (over: Partial<SlackSendResponse>): SlackSendResponse => ({
+  httpStatus: 200,
+  retryAfterHeader: null,
+  body: { ok: true, ts: "1.0" },
+  ...over,
+});
+const refusal = (error: string) => answer({ body: { ok: false, error } });
+
+describe("what a notice says", () => {
+  test.each([
+    [
+      KEY,
+      "ko",
+      "API 키가 폐기되었습니다\n관리자가 회원님의 API 키(“deploy script”)를 폐기했습니다. 이 키를 쓰던 프로그램은 더 이상 Werft에 접속할 수 없습니다. 까닭은 콘솔에서 볼 수 있습니다.",
+    ],
+    [
+      KEY,
+      "en",
+      "Your API key was revoked\nAn admin revoked your API key “deploy script”. Programs that used it can no longer reach Werft. The reason is in the console.",
+    ],
+    [
+      KEY,
+      "ja",
+      "API キーが失効しました\n管理者があなたの API キー「deploy script」を失効しました。このキーを使っていたプログラムは Werft に接続できません。理由はコンソールで確認できます。",
+    ],
+    [
+      { ...KEY, facts: { key_name: null } },
+      "ko",
+      "API 키가 폐기되었습니다\n관리자가 회원님의 API 키를 폐기했습니다. 이 키를 쓰던 프로그램은 더 이상 Werft에 접속할 수 없습니다. 까닭은 콘솔에서 볼 수 있습니다.",
+    ],
+    [
+      { ...KEY, facts: { key_name: null } },
+      "en",
+      "Your API key was revoked\nAn admin revoked your API key. Programs that used it can no longer reach Werft. The reason is in the console.",
+    ],
+    [
+      { ...KEY, facts: { key_name: null } },
+      "ja",
+      "API キーが失効しました\n管理者があなたの API キーを失効しました。このキーを使っていたプログラムは Werft に接続できません。理由はコンソールで確認できます。",
+    ],
+    [
+      { kind: "test", facts: {} },
+      "ko",
+      "시험 알림입니다\n보안 알림이 이렇게 도착합니다. 하실 일은 없습니다.",
+    ],
+    [
+      { kind: "test", facts: {} },
+      "en",
+      "This is a test notice\nSecurity notices arrive like this. There is nothing to do.",
+    ],
+    [
+      { kind: "test", facts: {} },
+      "ja",
+      "テスト通知です\nセキュリティ通知はこのように届きます。必要な操作はありません。",
+    ],
+    [
+      RECEIVED,
+      "ko",
+      "프라이머리 오너가 되었습니다\nPark 님이 Acme의 프라이머리 오너를 회원님에게 넘겼습니다. 할 수 있는 일은 콘솔에서 볼 수 있습니다.",
+    ],
+    [
+      GIVEN,
+      "en",
+      "You transferred the primary owner role\nYour account transferred the primary owner role of Acme to Kim. If this wasn't you, tell a workspace admin right away.",
+    ],
+    [
+      { ...RECEIVED, facts: { from_name: null } },
+      "en",
+      "You are now the primary owner\nThe server's operator made you the primary owner of Acme. The console shows what you can do.",
+    ],
+    [
+      { ...GIVEN, facts: { to_name: "Kim", by: "operator" } },
+      "ja",
+      "プライマリーオーナーが変わりました\nサーバーの運用者が、AcmeのプライマリーオーナーをあなたからKim さんに変更しました。心当たりがない場合は、ワークスペース管理者に確認してください。",
+    ],
+  ] as [MemberNotice, "ko" | "en" | "ja", string][])(
+    "%o in %s",
+    (notice, locale, text) => {
+      expect(message(notice, locale).text).toBe(text);
+    },
+  );
+
+  test("links to where the person sees it in the console", () => {
+    const trial: MemberNotice = { kind: "test", facts: {} };
+    const links = [KEY, RECEIVED, GIVEN, trial].map(
+      (notice) =>
+        /"url":"([^"]+)"/.exec(JSON.stringify(message(notice).blocks))?.[1],
+    );
+    expect(links).toEqual([
+      `${CONSOLE}/account#api-keys`,
+      `${CONSOLE}/settings/workspace`,
+      `${CONSOLE}/`,
+      `${CONSOLE}/settings/workspace/integrations/slack`,
+    ]);
+  });
+
+  test("a name is shown as it was typed, never read as Slack markup", () => {
+    const name = "<!channel> *a* <@U0ADA> :tada: & `b`";
+    const { text, blocks } = message(
+      { kind: "api_key_revoked", facts: { key_name: name } },
+      "en",
+      "<!here> Labs",
+    );
+    // Rich text parts are literal; nothing in the blocks is mrkdwn.
+    const drawn = JSON.stringify(blocks);
+    expect(drawn).toContain(JSON.stringify(name).slice(1, -1));
+    expect(drawn).not.toContain("mrkdwn");
+    expect(drawn).toContain("<!here> Labs");
+    expect(drawn).not.toContain('"emoji":true');
+    expect(text).not.toMatch(/[<>]/);
+    expect(text).toContain("&lt;!channel&gt;");
+  });
+});
+
+test("posts under the workspace's name, cut to what Slack shows", () => {
+  expect(slackSystemSender("한빛랩")).toBe("Werft · 한빛랩");
+  // "Werft · " takes 8 of the 50.
+  expect(slackSystemSender("n".repeat(42))).toBe(`Werft · ${"n".repeat(42)}`);
+  const long = slackSystemSender("가".repeat(43));
+  expect(long).toBe(`Werft · ${"가".repeat(41)}…`);
+  expect([...long]).toHaveLength(50);
+});
+
+describe("what Slack's answer leaves a notice as", () => {
+  test.each([
+    ["a post", 1, answer({}), { status: "sent", slackTs: "1.0" }],
+    [
+      "a rate limit",
+      1,
+      answer({ httpStatus: 429, retryAfterHeader: "420", body: null }),
+      { status: "pending", errorCode: "rate_limited", retryInMs: 420_000 },
+    ],
+    [
+      "a server error that names its time",
+      1,
+      answer({ httpStatus: 503, retryAfterHeader: "7", body: null }),
+      { status: "pending", errorCode: "http_503", retryInMs: 7_000 },
+    ],
+    [
+      "the fifth rate limit",
+      5,
+      answer({ httpStatus: 429, retryAfterHeader: "1", body: null }),
+      { status: "failed", errorCode: "rate_limited" },
+    ],
+    [
+      "the fifth server error",
+      5,
+      answer({ httpStatus: 500, body: { ok: false, error: "fatal_error" } }),
+      { status: "failed", errorCode: "fatal_error", disconnected: false },
+    ],
+    [
+      "an answer that cannot be read",
+      1,
+      answer({ body: null }),
+      { status: "uncertain", errorCode: "unreadable_answer" },
+    ],
+    [
+      "a server error that says nothing",
+      1,
+      answer({ httpStatus: 502, body: null }),
+      { status: "uncertain", errorCode: "unreadable_answer" },
+    ],
+    [
+      "a refusal of this person alone",
+      1,
+      refusal("channel_not_found"),
+      {
+        status: "failed",
+        errorCode: "channel_not_found",
+        disconnected: false,
+      },
+    ],
+  ] as [string, number, SlackSendResponse, MemberNoticeSettle][])(
+    "%s",
+    (_label, attempts, response, settled) => {
+      expect(slackMemberNoticeSettle(attempts, response)).toEqual(settled);
+    },
+  );
+
+  test("a server error with Slack's word is tried again", () => {
+    expect(
+      slackMemberNoticeSettle(
+        1,
+        answer({ httpStatus: 500, body: { ok: false, error: "fatal_error" } }),
+      ),
+    ).toMatchObject({ status: "pending", errorCode: "fatal_error" });
+  });
+
+  test.each(["token_revoked", "account_inactive"])(
+    "%s disconnects the app",
+    (error) => {
+      expect(slackMemberNoticeSettle(1, refusal(error))).toEqual({
+        status: "failed",
+        errorCode: error,
+        disconnected: true,
+      });
+    },
+  );
+
+  test.each(["invalid_auth", "token_expired", "not_authed"])(
+    "%s ends at most this one notice",
+    (error) => {
+      for (const attempts of [1, 5]) {
+        const settled = slackMemberNoticeSettle(attempts, refusal(error));
+        expect(settled).toMatchObject({ errorCode: error });
+        expect(["pending", "failed"]).toContain(settled.status);
+        expect("disconnected" in settled && settled.disconnected).toBe(false);
+      }
+    },
+  );
+});
+
+describe("the last notice of an app taken out", () => {
+  const LAST: MemberNoticeClaim = {
+    kind: "app_disconnected",
+    facts: { by_name: "Kim" },
+    id: "last",
+    workspaceId: "workspace-1",
+    workspaceName: "Acme",
+    slackAppId: "app-1",
+    slackUserId: "U0PARK",
+    locale: "en",
+    attempts: 1,
+  };
+
+  test.each([
+    ["ko", "Kim 님이 Acme의 Werft 앱을 Slack에서 해제했습니다."],
+    ["en", "Kim disconnected the Werft app of Acme from Slack."],
+    ["ja", "Kim さんがAcmeの Werft アプリを Slack から解除しました。"],
+  ] as const)("says who did it, in %s", (locale, said) => {
+    expect(message(LAST, locale).text).toContain(said);
+  });
+
+  test.each([
+    ["is sent", async () => answer({}), "sent"],
+    [
+      "that must wait is not tried again",
+      async () => answer({ httpStatus: 429, retryAfterHeader: "9" }),
+      "failed",
+    ],
+    [
+      "that gets no answer is left uncertain",
+      () => Promise.reject(new Error("socket closed")),
+      "uncertain",
+    ],
+  ] as [string, () => Promise<SlackSendResponse>, string][])(
+    "one %s, and nothing is thrown",
+    async (_label, post, status) => {
+      const settled: string[] = [];
+      let posts = 0;
+      const send = createSlackLastNotice({
+        store: {
+          settle: async (_claim, result) => {
+            settled.push(result.status);
+            throw new Error("the database went away");
+          },
+        },
+        slack: {
+          postMessage: () => {
+            posts += 1;
+            return post();
+          },
+        },
+        consoleOrigin: CONSOLE,
+        logger: { warn: () => {} },
+      });
+      await send(LAST, "bot");
+      expect([posts, settled]).toEqual([1, [status]]);
+    },
+  );
+});
+
+describe("a pass", () => {
+  const claimOf = (id: string): MemberNoticeClaim => ({
+    ...KEY,
+    id,
+    workspaceId: "workspace-1",
+    workspaceName: "Acme",
+    slackAppId: "app-1",
+    slackUserId: `U0${id.toUpperCase()}`,
+    locale: "en",
+    attempts: 1,
+  });
+
+  async function pass(
+    claims: MemberNoticeClaim[],
+    post: SlackBotSender["postMessage"],
+    options: { token?: string | null; deadline?: number } = {},
+  ) {
+    const settled: [string, MemberNoticeSettle][] = [];
+    const swept = await createSlackMemberNotices({
+      store: {
+        collect: () => Promise.resolve(0),
+        claim: () => Promise.resolve(claims.shift() ?? null),
+        settle: (claim, result) => {
+          settled.push([claim.id, result]);
+          return Promise.resolve();
+        },
+      },
+      slack: { postMessage: post },
+      botToken: () =>
+        Promise.resolve(options.token === undefined ? "bot" : options.token),
+      consoleOrigin: CONSOLE,
+      logger: { warn: () => {} },
+    }).sweep({
+      limit: 10,
+      deadline: options.deadline ?? Number.POSITIVE_INFINITY,
+    });
+    return { swept, settled };
+  }
+
+  test("goes to the person's direct messages, under the workspace's name", async () => {
+    const posts: unknown[] = [];
+    const { swept } = await pass([claimOf("ada")], (_token, input) => {
+      posts.push(input);
+      return Promise.resolve(answer({}));
+    });
+    expect(swept).toEqual({ sent: 1, unsent: 0 });
+    expect(posts).toEqual([
+      expect.objectContaining({
+        channelId: "U0ADA",
+        threadTs: "",
+        username: "Werft · Acme",
+      }),
+    ]);
+  });
+
+  test("a send with no answer is left uncertain, and the next still goes", async () => {
+    let calls = 0;
+    const { settled } = await pass([claimOf("ada"), claimOf("bo")], () => {
+      calls += 1;
+      return calls === 1
+        ? Promise.reject(new Error("socket closed"))
+        : Promise.resolve(answer({}));
+    });
+    expect(settled).toEqual([
+      ["ada", { status: "uncertain", errorCode: "send_threw" }],
+      ["bo", { status: "sent", slackTs: "1.0" }],
+    ]);
+  });
+
+  test("with no readable token nothing is posted, and it waits", async () => {
+    let calls = 0;
+    const { settled } = await pass(
+      [claimOf("ada")],
+      () => {
+        calls += 1;
+        return Promise.resolve(answer({}));
+      },
+      { token: null },
+    );
+    expect(calls).toBe(0);
+    expect(settled).toMatchObject([
+      ["ada", { status: "pending", errorCode: "no_bot_token" }],
+    ]);
+  });
+
+  test("past the pass's deadline nothing more is taken", async () => {
+    const claims = [claimOf("ada")];
+    await pass(claims, () => Promise.resolve(answer({})), { deadline: 0 });
+    expect(claims).toHaveLength(1);
+  });
+});
