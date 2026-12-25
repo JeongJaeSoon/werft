@@ -32,6 +32,7 @@ import {
   slackCallerOf,
 } from "./slack-decision.ts";
 import { unescapeSlackText } from "./slack-entities.ts";
+import { type HideAskDeps, slackHideAsker } from "./slack-hide-ask.ts";
 import type { SlackInboxLogger } from "./slack-inbox.ts";
 import { placeOf, withoutBotMention } from "./slack-mention.ts";
 import type { SlackNoticeSink } from "./slack-notice-sink.ts";
@@ -78,7 +79,7 @@ const ANSWER = (
       ? "commandHelpStop"
       : "commandHelp";
 
-export type ThreadCommandDeps = Parameters<typeof authorizeSlackInput>[0] & {
+export type ThreadCommandDeps = HideAskDeps & {
   buffer: Pick<JudgmentBufferStore, "place">;
   bindings: Pick<
     SurfaceBindingLookup,
@@ -89,7 +90,6 @@ export type ThreadCommandDeps = Parameters<typeof authorizeSlackInput>[0] & {
   sessionLinks: Pick<SessionLinkStore, "statusOf" | "setMuted">;
   threadConversations: ThreadConversationReadable & ThreadConversationMutable;
   logger: SlackInboxLogger;
-  connectUrl: string;
 };
 
 /**
@@ -401,6 +401,21 @@ async function muteOf(
 }
 
 /**
+ * Asked in words that the conversation be hidden: the question its asker
+ * alone sees, whose button sends the request, or why they cannot ask.
+ */
+async function hideOf(
+  deps: ThreadCommandDeps,
+  post: Omit<CommandPost, "work">,
+): Promise<SlackNotice[]> {
+  // The post opens its thread: nothing was said before it.
+  if (post.threadTs === post.ts) return [{ message: "hideNothing" }];
+  const judged = await slackHideAsker(deps, { ...post, event: post.claim });
+  if ("asker" in judged) return [{ message: "hideAsk" }];
+  return judged.told === null ? [] : [judged.told];
+}
+
+/**
  * A person's post that asks the agent something in a muted thread, once
  * the decision let it in, unmutes it as `!unmute` does, and the thread hears
  * so once. A bot's post, a post that is no mention, and a stop word leave it
@@ -539,6 +554,9 @@ export async function runThreadCommand(
     case "mute":
     case "unmute":
       lines = await muteOf(deps, { ...post, work }, name === "mute");
+      break;
+    case "hide":
+      lines = await hideOf(deps, post);
       break;
   }
   const [notice, ...more] = lines;

@@ -86,6 +86,7 @@ export interface SlackInboundDeps {
   threadConversations: Param<
     typeof createSlackSessionHandler
   >["threadConversations"];
+  hides: Param<typeof createSlackSessionHandler>["hides"];
   stops: Param<typeof createSlackSessionHandler>["stops"];
   botTalk: Param<typeof createSlackSessionHandler>["botTalk"];
   agentDetails: Param<typeof createSlackSessionHandler>["agentDetails"];
@@ -141,6 +142,7 @@ export function wireSlackInbound(deps: SlackInboundDeps): SlackInboundHandler {
     sessionLinks: deps.sessionLinks,
     outbox: deps.outbox,
     threadConversations: deps.threadConversations,
+    hides: deps.hides,
     threadSessions: createThreadSessionRouter({
       links: deps.sessionLinks,
       sessions: deps.sessions,

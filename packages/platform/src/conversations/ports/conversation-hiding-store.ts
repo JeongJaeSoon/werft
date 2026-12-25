@@ -187,15 +187,14 @@ export interface ConversationHidingStore {
   refuse(
     input: Omit<HidingAct, "viewer" | "all"> & { requestId: string },
   ): Promise<{ requestedByUserId: string } | null>;
-  /** Of the conversation of a session or topic, by its id. */
   toldOf(
-    input: Omit<HidingReader, "all"> & { conversationId: string },
+    input: Omit<HidingReader, "all"> & { ref: HidingRef },
   ): Promise<HidingTold>;
   /** Null when the caller did not start the conversation, or it is hidden. */
   ask(input: {
     workspaceId: string;
     userId: string;
-    conversationId: string;
+    ref: HidingRef;
     reason: ConversationHideReason | null;
     requestId: string;
   }): Promise<{ id: string; requestedAt: Date } | null>;
@@ -206,3 +205,9 @@ export interface ConversationHidingStore {
     requestId: string;
   }): Promise<boolean>;
 }
+
+/** What someone who started a conversation asks of its hiding. */
+export type ConversationHideAsks = Pick<
+  ConversationHidingStore,
+  "toldOf" | "ask" | "withdraw"
+>;

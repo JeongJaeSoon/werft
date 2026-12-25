@@ -126,30 +126,32 @@ async function placeOfMessage(
   ref: Extract<HidingRef, { by: "slack" }>,
 ): Promise<HidingPlace | null> {
   const threadTs = ref.threadTs ?? ref.ts;
-  const [row] = rowsOf<PlaceRow>(
+  const [row] = rowsOf<PlaceRow & { session_id: string | null }>(
     await db.execute(sql`
       SELECT * FROM (
         SELECT 0 AS near, tp.id::text AS topic_id, tp.slack_team_id AS team_id,
-          tp.slack_channel_id AS channel_id, tp.slack_thread_ts AS thread_ts
+          tp.slack_channel_id AS channel_id, tp.slack_thread_ts AS thread_ts,
+          NULL::text AS session_id
         FROM agents a JOIN conversation_topics tp ON tp.agent_id = a.id
         WHERE a.workspace_id = ${workspaceId}::uuid
           AND tp.slack_channel_id = ${ref.channelId}
           AND tp.slack_thread_ts = ${threadTs}
         UNION ALL
-        SELECT 1, NULL, i.team_id, l.channel_id, l.thread_id
+        SELECT 1, NULL, i.team_id, l.channel_id, l.thread_id,
+          l.session_id::text
         FROM slack_installations i
         JOIN session_links l ON l.installation_id = i.id
         WHERE i.workspace_id = ${workspaceId}::uuid
           AND l.channel_id = ${ref.channelId} AND l.thread_id = ${threadTs}
         UNION ALL
-        SELECT 2, NULL, i.team_id, p.channel_id, p.thread_ts
+        SELECT 2, NULL, i.team_id, p.channel_id, p.thread_ts, p.session_id::text
         FROM slack_installations i
         JOIN thread_personal_sessions p ON p.installation_id = i.id
         WHERE i.workspace_id = ${workspaceId}::uuid
           AND p.channel_id = ${ref.channelId} AND p.thread_ts = ${threadTs}
         UNION ALL
         SELECT 3, tp.id::text, tp.slack_team_id, tp.slack_channel_id,
-          tp.slack_thread_ts
+          tp.slack_thread_ts, NULL
         FROM conversation_inputs m
         JOIN conversation_topics tp ON tp.id = m.topic_id
         WHERE m.workspace_id = ${workspaceId}::uuid
@@ -158,7 +160,9 @@ async function placeOfMessage(
       ) found
       ORDER BY near LIMIT 1`),
   );
-  return row === undefined ? null : placeOfRow(workspaceId, row, null);
+  return row === undefined
+    ? null
+    : placeOfRow(workspaceId, row, row.session_id);
 }
 
 /** The place `ref` names; a session's prefix finds one `shown` lets it find. */

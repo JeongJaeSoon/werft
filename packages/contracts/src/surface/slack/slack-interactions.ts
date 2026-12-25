@@ -88,6 +88,13 @@ export const SLACK_INTERACTION_ACTIONS = {
    * it on. Its value is a {@link slackProposalValueSchema} naming the draft.
    */
   routineProposalStart: "routine_proposal.start",
+  /**
+   * [Ask to hide] on the card its asker alone sees. Its value is a
+   * {@link slackHideRequestValueSchema}; the reason is read off its press,
+   * the select's own presses are ignored.
+   */
+  hideRequest: "hide.request",
+  hideReason: "hide.reason",
 } as const;
 export const SLACK_QUESTION_VIEW_CALLBACK = "question.answer";
 /** Retired with its button: a modal still open submits nothing. */
@@ -126,6 +133,9 @@ export const slackDockerValueSchema = z.object({ a: z.uuid() }).strict();
 
 /** [Undo]'s value: the binding it changes back, the line's own row says more. */
 export const slackListenUndoValueSchema = z.object({ b: z.uuid() }).strict();
+
+/** [Ask to hide]'s value: the thread, in the channel it was pressed in. */
+export const slackHideRequestValueSchema = z.object({ t: slackTs }).strict();
 
 /**
  * `allow`: the requester's account, its result posted to the thread unless

@@ -2,6 +2,8 @@ import {
   MCP_ASK_CHOICES,
   type McpAskChoice,
   SLACK_INTERACTION_ACTIONS,
+  SLACK_NOTICE_MESSAGES,
+  type SlackEphemeralBlockActionsPayload,
   type SlackNoticeMessage,
   slackMcpAskValueSchema,
   type UserLocale,
@@ -11,8 +13,10 @@ import type {
   McpAccountAskStore,
 } from "@werft-ai/platform";
 import type { SlackBotSender } from "./slack-config-api.ts";
+import type { SlackInteractionOutcome } from "./slack-interactions.ts";
 import { slackOutboxGuard } from "./slack-outbox-render.ts";
 import { isSafeLink } from "./slack-presentation.ts";
+import type { PressApp, PressHost } from "./slack-press-host.ts";
 import {
   button,
   escapeMrkdwn,
@@ -332,4 +336,64 @@ export async function judgeMcpAskPress(
   if (taken) return "chosen";
   const now = await deps.asks.forPress(value.data.a);
   return now?.standing === "expired" ? "expired" : "already";
+}
+
+/**
+ * A button of the MCP account question its requester alone sees:
+ * answered at once, then judged against the stored question; the presser
+ * is told only why a press was not taken.
+ */
+export function createMcpAskPress(
+  host: PressHost,
+  deps: {
+    mcpAsks?: Pick<McpAccountAskStore, "forPress" | "choose">;
+    links: Pick<LinkedAccountStore, "resolveLinkedSubject">;
+  },
+) {
+  return async function pressMcpAsk(
+    agentId: string,
+    app: PressApp,
+    payload: SlackEphemeralBlockActionsPayload,
+  ): Promise<SlackInteractionOutcome> {
+    const [action] = payload.actions;
+    if (action === undefined || !MCP_ASK_CHOICE_ACTIONS.has(action.action_id)) {
+      return host.ok("ignored");
+    }
+    const input = {
+      teamId: payload.team.id,
+      userId: payload.user.id,
+      channelId: payload.channel.id,
+      threadTs: payload.container.thread_ts ?? payload.container.message_ts,
+    };
+    const botToken = await host.botToken(app.workspaceId, app.slackAppId);
+    if (botToken === null) return host.ok("refused:no_bot_token");
+    host.defer(async () => {
+      const locale = await host.localeOf(agentId, app, input);
+      const pressed = { agentId, ...app, ...input, botToken, locale };
+      let result: McpAskPressResult;
+      try {
+        result = await judgeMcpAskPress(
+          { asks: deps.mcpAsks, links: deps.links },
+          {
+            agentId,
+            workspaceId: app.workspaceId,
+            teamId: input.teamId,
+            slackUserId: input.userId,
+            channelId: input.channelId,
+            value: action.value,
+            remember: mcpAskRemembered(payload.state),
+          },
+        );
+      } catch (error) {
+        host.failed(pressed, error);
+        result = "unavailable";
+      }
+      const told = MCP_ASK_PRESS_NOTICES[result];
+      if (told !== null) {
+        await host.tell(pressed, SLACK_NOTICE_MESSAGES[locale][told]);
+      }
+      host.handled(agentId, host.ok(`mcp_ask:${result}`));
+    });
+    return host.ok("accepted");
+  };
 }

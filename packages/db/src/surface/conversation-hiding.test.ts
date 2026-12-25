@@ -32,6 +32,8 @@ import {
 } from "../testing/hiding.ts";
 import { idOf } from "../testing/people.ts";
 import { seedSessionCleanup } from "../testing/session-cleanups.ts";
+import { fixtureSessionThread } from "../testing/session-thread.ts";
+import { makeFixtureRelease, releaseAgent } from "../testing/spec-pins.ts";
 import { createPostgresConversationHiding } from "./conversation-hiding.ts";
 
 let client: PGlite;
@@ -363,14 +365,14 @@ describe("who finds what", () => {
 
 describe("a request to hide", () => {
   const ask = (
-    conversationId: string,
+    named: string | HidingRef,
     by: Caller,
     reason: "sensitive" | null = null,
   ) =>
     store.ask({
       workspaceId: world.workspaceId,
       userId: idOf(by),
-      conversationId,
+      ref: typeof named === "string" ? { by: "id", id: named } : named,
       reason,
       requestId: randomUUID(),
     });
@@ -392,6 +394,30 @@ describe("a request to hide", () => {
       await store.withdraw({ ...withdrawal, userId: idOf(world.member) }),
     ).toBe(true);
     expect(await store.requests(world.workspaceId)).toEqual([]);
+  });
+
+  test("it can be asked by the thread, which is the same request, and by one a session's link alone holds", async () => {
+    const ts = thread();
+    const mine = await hidingThread(db, world, ts);
+    const inSlack = (channelId: string, at: string): HidingRef => ({
+      by: "slack",
+      channelId,
+      ts: at,
+      threadTs: at,
+    });
+    expect(await ask(inSlack(HIDING_CHANNEL, ts), world.admin)).toBeNull();
+    const first = await ask(inSlack(HIDING_CHANNEL, ts), world.member);
+    expect(first === null).toBe(false);
+    expect(await ask(mine.sessionId, world.member)).toEqual(first);
+
+    const { workspaceId } = world;
+    const releaseId = await makeFixtureRelease(db, { workspaceId });
+    await releaseAgent(db, releaseId);
+    const linked = await openedSession(db, { releaseId }, world.member, null);
+    await fixtureSessionThread(db, linked);
+    const byLink = await ask(inSlack("C1", "100.1"), world.member);
+    expect(byLink === null).toBe(false);
+    expect(await ask(linked, world.member)).toEqual(byLink);
   });
 
   test("an admin hides what was asked without seeing it, for the reason given; one refused can be asked again", async () => {
@@ -432,7 +458,7 @@ describe("a request to hide", () => {
         workspaceId,
         userId,
         viewer,
-        conversationId: dm.sessionId,
+        ref: { by: "id", id: dm.sessionId },
       });
     };
     expect(await told(world.member)).toEqual({

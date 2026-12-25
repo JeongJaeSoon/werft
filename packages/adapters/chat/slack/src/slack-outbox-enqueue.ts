@@ -35,6 +35,7 @@ import {
   type SlackDirectMessageApi,
   SlackRateLimitedError,
 } from "./slack-config-api.ts";
+import { slackHideAskBlocks } from "./slack-hide-ask.ts";
 import type { SlackInboxLogger } from "./slack-inbox.ts";
 import type {
   SlackNoticeSink,
@@ -344,6 +345,9 @@ export function createOutboxSlackNoticeSink(
             .join(" "),
           locale,
           ...link,
+          ...(notice.notice.message === "hideAsk"
+            ? { blocks: slackHideAskBlocks(locale, notice.threadTs) }
+            : {}),
           ...(notice.threadIfRefused ? { thread_if_refused: true } : {}),
           ...(notice.aloneInChannel ? { alone_in_channel: true } : {}),
         },

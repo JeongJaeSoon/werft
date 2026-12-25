@@ -861,7 +861,10 @@ export {
   type ConversationDeletionRun,
   createPostgresConversationDeletion,
 } from "./surface/conversation-deletion.ts";
-export { createPostgresConversationHiding } from "./surface/conversation-hiding.ts";
+export {
+  createPostgresConversationHiding,
+  createPostgresHideAsks,
+} from "./surface/conversation-hiding.ts";
 export * from "./surface/conversation-proposals.ts";
 export * from "./surface/conversation-reactions.ts";
 export { finishEarlierRecordDeletes } from "./surface/conversation-records.ts";

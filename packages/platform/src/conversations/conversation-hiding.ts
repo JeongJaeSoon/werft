@@ -367,7 +367,8 @@ export function createConversationHidingService(deps: {
       conversationId: string,
     ): Promise<ConversationHidingResponse> {
       const reader = await person(caller, "conversation.hide_request");
-      const told = await store.toldOf({ ...reader, conversationId });
+      const ref = { by: "id", id: conversationId } as const;
+      const told = await store.toldOf({ ...reader, ref });
       return {
         may_request: told.mayAsk,
         request: told.request && {
@@ -391,7 +392,7 @@ export function createConversationHidingService(deps: {
     ): Promise<RequestConversationHidingResponse> {
       const asked = await store.ask({
         ...(await person(caller, "conversation.hide_request")),
-        conversationId,
+        ref: { by: "id", id: conversationId },
         reason,
         requestId: newId(),
       });

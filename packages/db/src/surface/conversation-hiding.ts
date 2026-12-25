@@ -9,6 +9,7 @@ import {
   TURN_CONVERSATION_HIDDEN_REASON,
 } from "@werft-ai/contracts";
 import {
+  type ConversationHideAsks,
   type ConversationHidingStore,
   type ConversationReturnRecord,
   type ConversationWithdrawalRecord,
@@ -743,9 +744,16 @@ export function createPostgresConversationHiding(
       });
     },
 
-    async toldOf({ workspaceId, userId, viewer, conversationId: id }) {
+    ...createPostgresHideAsks(db),
+  };
+}
+
+/** The store's part a conversation's own person uses; it writes no record. */
+export function createPostgresHideAsks(db: Database): ConversationHideAsks {
+  return {
+    async toldOf({ workspaceId, userId, viewer, ref }) {
       const none = { mayAsk: false, request: null, hidden: null };
-      const place = await placeOfRef(db, workspaceId, { by: "id", id });
+      const place = await placeOfRef(db, workspaceId, ref);
       if (place === null) return none;
       const row = await hidingAt(db, place);
       if (row === null) {
@@ -772,8 +780,8 @@ export function createPostgresConversationHiding(
       };
     },
 
-    async ask({ workspaceId, userId, conversationId: id, reason, requestId }) {
-      const own = await placeOfRef(db, workspaceId, { by: "id", id });
+    async ask({ workspaceId, userId, ref, reason, requestId }) {
+      const own = await placeOfRef(db, workspaceId, ref);
       if (
         own === null ||
         !(await startedBy(db, own, userId)) ||
