@@ -36,6 +36,7 @@ import {
 } from "../schema.ts";
 import type { SessionRow } from "./fence.ts";
 import { earlierConfigs, pinnedExtensionsOf } from "./legacy-configs.ts";
+import { START_FRESH_RERUN_REASON } from "./recovery-control.ts";
 import { recordEvent } from "./session-events.ts";
 import { nextMcpTurn, type SessionPlaceNow } from "./session-mcp-audience.ts";
 import {
@@ -184,18 +185,19 @@ async function previewMcpStart(
   return moved ?? null;
 }
 
-/** Of a failed turn: its thread is sent a notice in place of an answer. */
+/** Of a turn cut off: its thread is sent a notice in place of an answer. */
 const NOTICE_ALONE_REASONS = [
   ...LOST_WORKER_TURN_REASONS,
   TURN_STORAGE_UNAVAILABLE_REASON,
+  START_FRESH_RERUN_REASON,
 ];
 
 /**
  * Keeps on the turn about to start the servers its person has to sign in to
  * again before the session has them, for the line under its answer: each once
- * in the session until they do, which makes the connection another. A turn its
- * worker was lost under is told of by a notice alone, with no line under it:
- * what it kept was not said, and is the next one's to say while still due.
+ * in the session until they do, which makes the connection another. A turn cut
+ * off is told of by a notice alone, with no line under it: what it kept was
+ * not said, and is the next one's to say while still due.
  */
 async function sayWhereToSignIn(
   tx: Database,
@@ -211,13 +213,7 @@ async function sayWhereToSignIn(
   await tx
     .update(turns)
     .set({ signInAgain: null })
-    .where(
-      and(
-        kepts,
-        eq(turns.status, "failed"),
-        inArray(turns.terminalReason, NOTICE_ALONE_REASONS),
-      ),
-    );
+    .where(and(kepts, inArray(turns.terminalReason, NOTICE_ALONE_REASONS)));
   const due = start?.sign_in_again ?? [];
   if (due.length === 0) return;
   const before = await tx

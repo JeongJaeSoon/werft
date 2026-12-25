@@ -20,6 +20,7 @@ import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
 import { agentGitHubSettingsOf } from "../github/index.ts";
 import {
   createPostgresEgressForwardBinding,
+  createPostgresSessionControl,
   createPostgresSessionReader,
   createPostgresSessionUnitOfWork,
   createPostgresWorkspaceMcpEgressStore,
@@ -650,6 +651,45 @@ describe("a workspace server only the person's own account was connected to, whi
         expect(await scene.said()).toEqual({ 2: LINE });
       },
     );
+
+    test("is said on the turn that runs it again in a new context", async () => {
+      const scene = await signedOutScene("needs_reauth");
+      const first = await scene.claimed();
+      await poll(first.worker);
+      expect(await scene.said()).toEqual({ 1: LINE });
+      const control = createPostgresSessionControl(db);
+      const asked = async () => {
+        const [session] = await db.select().from(schema.sessions);
+        return {
+          principal: scene.by,
+          sessionId: scene.sessionId,
+          idempotencyKey: randomUUID(),
+          payloadHash: randomUUID(),
+          expectedRevision: session?.revision ?? -1,
+          now: new Date(),
+        };
+      };
+      // Asked to stop, its worker went away with the outcome unknown.
+      expect(
+        await control.terminateAtomic({ ...(await asked()), reason: null }),
+      ).toMatchObject({ outcome: "accepted" });
+      await confirmExecutionGone(db, first.worker.executionId);
+      const { expectedRevision, ...decided } = await asked();
+      expect(
+        await control.decideRecoveryAtomic({
+          ...decided,
+          decision: {
+            decision: "start_fresh",
+            expected_revision: expectedRevision,
+            target_turn_id: "1",
+            reason: "go on",
+          },
+        }),
+      ).toMatchObject({ outcome: "accepted" });
+      const { worker } = await scene.claimed();
+      expect((await poll(worker)).input?.turn_id).toBe("2");
+      expect(await scene.said()).toEqual({ 2: LINE });
+    });
 
     test("is said on neither once they signed in again", async () => {
       const scene = await endedWithNotice();
