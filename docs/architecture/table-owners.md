@@ -152,7 +152,7 @@
 | `look_around_channels` | `routines` | Wache. 둘러보기 회차가 볼 채널마다 한 줄: 읽었는지, 못 읽은 까닭, 글의 개수. 읽은 글은 없다. 에이전트가 자기 말로 정리한 몇 줄은 회차의 세션에 넘기거나 회차가 끝날 때 비운다. 회차가 지워지면 같이 지워진다 |
 | `routine_proposals` | `routines` | Wache. 사람이 Slack 채널에서 청한 routine의 초안 카드. 모델이 읽은 초안만 두고 스레드 글은 없다. 누가 [시작]을 누르면 routine을 만들고 `started`, 기한이 지나면 `expired`. 제안한 turn이 지워지면 같이 지워진다 |
 | `routine_runs` | `routines` | Wache. routine의 정해진 시각마다 한 줄(돈 회차, 또는 건너뜀과 그 까닭). 한 routine에 열린 회차는 하나다. 스레드 모드의 회차들은 같은 세션을 가리킬 수 있다 |
-| `routines` | `routines` | Wache. 정해진 시간 실행. 지워도 행은 남고(`state = 'deleted'`) 회차 기록이 그 아래 남는다 |
+| `routines` | `routines` | Wache. 루틴(정해진 시각마다 실행). 지워도 행은 남고(`state = 'deleted'`) 회차 기록이 그 아래 남는다 |
 | `launch_plans` | `scheduler` | Kiel. 줄에 선 세션에 작업자를 띄울지 멈출지, 띄우면 어느 런타임인지 정한 줄. 지우지 않고, 쓰인 launch와 새 계획이 대신한 때만 한 번씩 채운다(trigger). 세션 정리 뒤에도 남는다 |
 | `secret_values` | `secrets` | Kiel |
 | `achievement_categories` | `sessions` | Kiel |
@@ -169,6 +169,7 @@
 | `audit_export_bundles` | `sessions` | Kiel. 버킷에 올린 감사 줄 묶음 하나(키, version, sha256, 줄 수, 첫·끝 시각). 함수 `audit_export_confirm`만 쓰고 고치지 않는다. 앱 role은 읽기만 한다 |
 | `audit_export_marks` | `sessions` | Kiel. 아직 버킷에 올리지 않은 감사 줄의 표시(표, 줄 id, 판 번호). 내보내기가 시작된 뒤 다섯 감사 표(`receipts`, `authz_decisions`, `tool_call_audits`, `egress_denials`, `egress_accesses`)의 trigger가 그 줄을 쓰는 transaction에서 올리고, 함수 `audit_export_confirm`이 묶음 줄과 함께 내린다. 앱 role은 읽고 더하기만 하고, 고치거나 지우지 못한다 |
 | `audit_export_start` | `sessions` | Kiel. 설치에 한 줄. 내보내기를 처음 켠 때. 이 줄이 없으면 trigger가 아무것도 쓰지 않는다. 함수 `audit_export_start`만 쓰고, 꺼도 지우지 않는다. 앱 role은 읽기만 한다 |
+| `audit_export_status` | `sessions` | Kiel. 설치에 한 줄. 내보내기의 마지막 pass가 어떻게 끝났는지(상태와 그 상태가 시작된 때, 마지막으로 올린 때). reconciler가 쓰고 화면의 상태 줄이 읽는다(`sessions/audit-export-status.ts`). 묶음을 확인하는 데 쓰는 값은 여기가 아니라 앱 role이 볼 수 없는 schema `werft_private`의 `audit_export_key`에 있고, migrate 단계만 쓴다(`sessions/audit-export-key.ts`) |
 | `checkpoint_file_changes` | `sessions` | Kiel |
 | `checkpoint_output_objects` | `sessions` | Kiel. trigger가 쓴다(세션 데이터 집계) |
 | `checkpoint_output_totals` | `sessions` | Kiel. trigger가 쓴다(세션 데이터 집계) |

@@ -55,6 +55,7 @@ helm -n werft uninstall werft
 | --- | --- |
 | worker Pods, nonce Secrets, workspace PVCs | Clean up only after confirming sessions ended or checkpointed (`kubectl -n werft get pods,secrets,pvc -l app.kubernetes.io/part-of=werft,werft.installation=<installationId>`) |
 | `werft-migrate`, `werft-upgrade-check` Jobs | Do not block future installs; remove now with `kubectl -n werft delete job werft-migrate werft-upgrade-check --ignore-not-found` |
+| `werft-audit-export-key` Secret (the export key of the audit log copy) | The next install makes a new one, so it can be deleted (`kubectl -n werft delete secret werft-audit-export-key --ignore-not-found`) |
 | ExternalSecret, synced Secrets (`creationPolicy: Orphan`), user Secrets | Reuse on reinstall or delete manually per org policy |
 
 ## Verify [#확인]

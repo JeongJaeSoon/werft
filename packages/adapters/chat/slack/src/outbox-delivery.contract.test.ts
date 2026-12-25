@@ -62,7 +62,7 @@ const bodies: Record<SurfaceOutboxKind, SurfaceOutboxClaim["body"]> = {
     proposal_id: crypto.randomUUID() as TaskProposalId,
   },
   routine_notice: {
-    text: "Scheduled run · Nightly report · Ada",
+    text: "Routine · Nightly report · Ada",
     locale: "en",
     routine_id: crypto.randomUUID(),
   },

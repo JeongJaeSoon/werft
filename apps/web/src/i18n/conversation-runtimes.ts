@@ -129,7 +129,7 @@ export const conversationRuntimesJa: Record<
   "conversationRuntimes.unanswered.unreadable":
     "応答サーバーの状態を読み取れませんでした。エージェントが返答できるかは分かりません。",
   "conversationRuntimes.description":
-    "応答サーバーは、Slack のチャンネルと 1 対 1 の会話でエージェントの返答を作るプログラムです。知らない応答サーバーがあるときや、サーバーが侵害された疑いがあるときは、ここで接続を切ります。",
+    "応答サーバーは、Slack のチャンネルと1対1の会話でエージェントの返答を作るプログラムです。知らない応答サーバーがあるときや、サーバーが侵害された疑いがあるときは、ここで接続を切ります。",
   "conversationRuntimes.listTitle": "応答サーバーの一覧",
   "conversationRuntimes.empty": "登録された応答サーバーはありません。",
   "conversationRuntimes.emptyHint":

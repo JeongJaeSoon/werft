@@ -20,10 +20,8 @@ import {
   desc,
   eq,
   inArray,
-  isNotNull,
   isNull,
   notInArray,
-  or,
   sql,
 } from "drizzle-orm";
 import {
@@ -49,6 +47,7 @@ import {
   surfaceBindings,
 } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { findBinding } from "./binding-reads.ts";
 import { noteChosenChannel } from "./channel-introductions.ts";
 import {
   bindingStatusAfter,
@@ -68,6 +67,7 @@ import {
 } from "./channel-stop.ts";
 import { heardListen, insertDmBindingRow } from "./dm-rows.ts";
 import { externalSharingRecords } from "./external-sharing.ts";
+import { removeGoneBinding } from "./gone-bindings.ts";
 import {
   noteOf,
   noteUntimedLeave,
@@ -457,30 +457,6 @@ async function emergencyStop(
   });
 }
 
-// Live, or revoked with a stop it still marks: the stop outlives it.
-async function findBinding(
-  db: Database,
-  workspaceId: string,
-  bindingId: string,
-): Promise<SurfaceBindingRecord | null> {
-  if (!UUID.test(workspaceId) || !UUID.test(bindingId)) return null;
-  const [found] = await db
-    .select(columns)
-    .from(surfaceBindings)
-    .where(
-      and(
-        eq(surfaceBindings.id, bindingId.toLowerCase()),
-        eq(surfaceBindings.workspaceId, workspaceId),
-        or(
-          isNull(surfaceBindings.revokedAt),
-          isNotNull(surfaceBindings.emergencyStoppedAt),
-        ),
-      ),
-    )
-    .limit(1);
-  return found ? recordOf(found) : null;
-}
-
 // A member's turn-on writes the one live binding asked for, never its
 // manager's settings: another install's binding keeps its own stop.
 // The right was the channel's, decided before; only membership is re-read.
@@ -588,6 +564,7 @@ export function createPostgresSurfaceBindingStore(
     change: (input) => save(db, input),
     emergencyStop: (input) => emergencyStop(db, input),
     endEmergencyStop: (input) => endEmergencyStop(db, input),
+    removeGone: (input) => removeGoneBinding(db, input),
     findBinding: (workspaceId, bindingId) =>
       findBinding(db, workspaceId, bindingId),
     async list(workspaceId, agentId, limit) {

@@ -7,7 +7,8 @@ import {
   type ToolAuditBasis,
 } from "@werft-ai/contracts";
 import type { ToolAuditOutcome } from "@werft-ai/platform";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, isNotNull } from "drizzle-orm";
+import { requestPlace, turnPlace } from "../access-control/index.ts";
 import type { Database } from "../queries.ts";
 import {
   agentReleases,
@@ -17,6 +18,9 @@ import {
   turns,
 } from "../schema.ts";
 import type { SessionRow } from "./fence.ts";
+import { sessionAllowCovers } from "./request-places.ts";
+import { sessionAllowLasts } from "./session-allow-scope.ts";
+import { rememberedOffer } from "./unspent-grants.ts";
 
 type AuditRow = typeof toolCallAudits.$inferInsert;
 type PendingRow = typeof pendingRequests.$inferSelect;
@@ -106,7 +110,7 @@ export async function insertToolCallAudits(
     if (isApprovalBasis(basis)) {
       const request =
         pendingRequestId === null ? undefined : requests.get(pendingRequestId);
-      const verified =
+      if (
         request !== undefined &&
         verifiesApproval(report, request, {
           attemptId,
@@ -114,10 +118,16 @@ export async function insertToolCallAudits(
           granted: grants.get(request.requestId),
           spent: approvedElsewhere.has(request.requestId),
           at: append.now,
-        });
-      if (verified) {
+        })
+      ) {
         answer = answerCopy(request);
         if (basis === "approval") approvedElsewhere.add(request.requestId);
+      } else if (
+        request !== undefined &&
+        (await sessionAllowVerifies(tx, append, report, request))
+      ) {
+        answer = answerCopy(request);
+        basis = "session_approval";
       } else {
         basis = "approval_unverified";
         decision = "unknown";
@@ -349,6 +359,81 @@ function verifiesApproval(
   return true;
 }
 
+/**
+ * Whether an allow kept for the session covers the call a report names. The
+ * worker says which rules the engine offered for it; that the allow was kept,
+ * still lasts for this run, was given in this turn's place and on those rules
+ * is read from the database, as `/allow-check` read it before the call ran.
+ */
+async function sessionAllowVerifies(
+  tx: Database,
+  { session, attemptId, turn, now }: ToolAuditAppend,
+  report: SanitizedToolDecision,
+  request: PendingRow,
+): Promise<boolean> {
+  const { approvalInputHash: inputHash, approvalRules: rules } = report;
+  const offer = rememberedOffer(request.payload, request.answer);
+  if (
+    request.kind !== "permission" ||
+    report.basis !== "approval" ||
+    !basisMatchesRow(report.basis, request, now) ||
+    inputHash === null ||
+    rules === null ||
+    offer === undefined
+  ) {
+    return false;
+  }
+  // Compared as written, as the worker does (`rulesCover`). A rule may be for
+  // another tool than the one asked about: the engine offers a `Read` rule
+  // for a shell command that reads a file.
+  const covers =
+    [request.tool, ...offer.map((rule) => rule.tool_name)].includes(
+      report.toolName,
+    ) &&
+    rules.every((rule) =>
+      offer.some(
+        (kept) =>
+          kept.tool_name === rule.tool_name &&
+          kept.rule_content === rule.rule_content,
+      ),
+    );
+  if (!covers) return false;
+  const [lasting] = await tx
+    .select({ requestId: pendingRequests.requestId })
+    .from(pendingRequests)
+    .leftJoin(
+      permissionGrants,
+      eq(permissionGrants.requestId, pendingRequests.requestId),
+    )
+    .where(
+      and(
+        eq(pendingRequests.requestId, request.requestId),
+        eq(pendingRequests.sessionId, session.id),
+        isNotNull(pendingRequests.sessionAllowSubject),
+        sessionAllowLasts(tx, { attemptId, inputHash }),
+      ),
+    )
+    .limit(1);
+  if (lasting === undefined) return false;
+  const noChannels = async () => [];
+  return sessionAllowCovers(
+    await requestPlace(
+      tx,
+      noChannels,
+      session.ownerId,
+      session.id,
+      request.requestId,
+    ),
+    await turnPlace(
+      tx,
+      noChannels,
+      session.id,
+      attemptId,
+      String(turn.sequence),
+    ),
+  );
+}
+
 function basisMatchesRow(
   basis: ToolAuditBasis,
   request: PendingRow,
@@ -440,6 +525,7 @@ function isResendOf(
 ): boolean {
   const unverified =
     row.basis === "approval_unverified" && isApprovalBasis(report.basis);
+  const basis = row.basis === "session_approval" ? "approval" : row.basis;
   return (
     row.toolName === report.toolName &&
     row.inputSha256 === report.inputSha256 &&
@@ -447,7 +533,7 @@ function isResendOf(
     row.toolUseId === report.toolUseId &&
     row.parentToolUseId === report.parentToolUseId &&
     (unverified ||
-      (row.basis === report.basis &&
+      (basis === report.basis &&
         row.decision === report.decision &&
         row.pendingRequestId === report.pendingRequestId))
   );

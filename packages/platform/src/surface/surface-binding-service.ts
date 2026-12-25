@@ -8,6 +8,7 @@ import {
   type PutSlackBindingResponse,
   type ReenableSlackBindingRequest,
   type ReenableSlackBindingResponse,
+  type RemoveSlackBindingResponse,
   type ResolveSlackBindingRequest,
   type ResolveSlackBindingResponse,
   type RoutineChannelRefusal,
@@ -25,6 +26,7 @@ import {
   OUTRANKED,
   requirePermitted,
   SessionServiceError,
+  unlessUnseen,
 } from "../access-control/index.ts";
 import type { AgentWelcomable } from "./ports/agent-welcomable.ts";
 import type { ChannelIntroductionStore } from "./ports/channel-introduction-store.ts";
@@ -508,10 +510,14 @@ export function createSurfaceBindingService(deps: {
       bindingId: string,
       request: ReenableSlackBindingRequest,
     ): Promise<ReenableSlackBindingResponse> {
-      await requirePermitted(authorization, caller, "binding.reenable", {
-        kind: "surface_binding",
-        id: bindingId,
-      });
+      // The channel's member need not see the agent; anyone else who does not
+      // is told of neither.
+      await unlessUnseen(authorization, caller, agentId, () =>
+        requirePermitted(authorization, caller, "binding.reenable", {
+          kind: "surface_binding",
+          id: bindingId,
+        }),
+      );
       const result = accepted(
         await store.endEmergencyStop({
           principal: caller,
@@ -528,6 +534,32 @@ export function createSurfaceBindingService(deps: {
       return {
         surface_binding_id: result.bindingId,
         receipt_id: result.outcome === "ended" ? result.receiptId : null,
+      };
+    },
+
+    /** Takes a channel Slack deleted off the agent's list. */
+    async removeSlackBinding(
+      caller: Caller,
+      agentId: string,
+      bindingId: string,
+    ): Promise<RemoveSlackBindingResponse> {
+      await permitted(caller, agentId);
+      const result = accepted(
+        await store.removeGone({
+          principal: caller,
+          workspaceId: caller.ownerId,
+          agentId,
+          bindingId,
+        }),
+        { conflict: () => bindingError("REVISION_CONFLICT", "notGone") },
+      );
+      // An outcome the store does not name is taken as a lost membership.
+      if (result.outcome !== "removed" && result.outcome !== "replayed") {
+        throw ACTOR_INACTIVE();
+      }
+      return {
+        surface_binding_id: result.bindingId,
+        receipt_id: result.outcome === "removed" ? result.receiptId : null,
       };
     },
 
