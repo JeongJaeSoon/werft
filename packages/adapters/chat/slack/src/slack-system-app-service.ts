@@ -1,4 +1,3 @@
-import { randomBytes } from "node:crypto";
 import {
   type CompleteSlackSystemAppInstallRequest,
   type CompleteSlackSystemAppInstallResponse,
@@ -28,6 +27,7 @@ import {
   type SurfaceSystemAppStore,
   type SurfaceSystemInstall,
 } from "@werft-ai/platform";
+import { mint } from "@werft-ai/system";
 import type { SlackAppService } from "./slack-app-service.ts";
 import { slackBotToken } from "./slack-bot-token.ts";
 import {
@@ -204,6 +204,10 @@ export function createSlackSystemAppService(deps: {
         SLACK_APP_GONE_CODES.has(error.code) &&
         (await slackLacksApp(api, tokens, workspaceId, { appId, maker }))
       ) {
+        // Its install ended in Slack, not by this caller, who is replacing it.
+        for (const install of await store.installs(workspaceId)) {
+          if (install.slackAppId === app.id) await store.lost(install);
+        }
         await deps.slackApps.deleteApp(caller, workspaceId, app.id);
         return made();
       }
@@ -279,7 +283,7 @@ export function createSlackSystemAppService(deps: {
         at.getTime() + SLACK_INSTALL_STATE_TTL_SECONDS * 1000,
       );
       const redirectUrl = slackSystemInstallRedirectUrl(app.redirectUrl);
-      const state = randomBytes(32).toString("base64url");
+      const state = mint("connectCheck");
       await store.issueState(
         hashToken(state),
         {

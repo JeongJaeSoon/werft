@@ -21,6 +21,7 @@ import {
   createPostgresSlackConfigTokenStore,
   createPostgresSlackInstallStore,
   createPostgresSlackSystemAppStore,
+  DatabaseIdentityStore,
   linkedAccounts,
   memberships,
   receipts,
@@ -522,6 +523,30 @@ describe("installing it", () => {
     ]);
     expect((await w.get()).state).toBe("connected");
     expect(await w.links()).toEqual(links);
+  });
+
+  test("who installs it again after that is not said to have taken it out", async () => {
+    await using w = await world();
+    const owner = await w.primaryOwner();
+    await w.install();
+    const appId = await w.removeInSlack();
+    w.slack.apps.delete(appId);
+    const ended = () =>
+      new DatabaseIdentityStore(db).noticesEndedByOthers(
+        w.workspaceId,
+        owner.id,
+        new Date(0),
+      );
+    expect(await ended()).toBeNull();
+    // Nobody looked in between: this is what finds it out.
+    await w.install();
+    expect(await ended()).toMatchObject({ byName: null });
+    expect(await w.receiptsOf("disconnect_slack_system_app")).toMatchObject([
+      { actor: null, result: { app_id: appId, via: "slack" } },
+    ]);
+    const [deleted] = await w.receiptsOf("delete_slack_app");
+    expect(deleted?.result).not.toHaveProperty("notices_ended");
+    expect((await w.get()).state).toBe("connected");
   });
 
   test("without a config token nothing is made", async () => {

@@ -62,6 +62,8 @@ describe.skipIf(testDatabaseUrl() === undefined)("member notices", () => {
           INSTALLATION_PROFILE: "test",
           MOCK_SLACK_API_URL: slack.url,
         });
+      // The role waits until the API has carried out the recorded deletions.
+      await schema.markDeletionsReplayed(db, await schema.servedBy(db));
       await pass();
       await pass();
       expect(w.told(w.from)).toHaveLength(1);
