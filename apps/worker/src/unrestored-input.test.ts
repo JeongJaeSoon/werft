@@ -61,6 +61,23 @@ test("names the merged branches the remote no longer has", () => {
   expect(line()).not.toContain("Remote branches");
 });
 
+test("names the merged branches the remote has and this branch does not", () => {
+  const line = replacedBaseInputLine({
+    conflicts: 0,
+    kept: [],
+    staged: [],
+    commits: [],
+    branches: [],
+    stashes: 0,
+    lost: { branches: ["gone"], count: 1 },
+    elsewhere: { branches: ["side"], count: 2 },
+  });
+  expect(line).toContain("is not here: gone.\n");
+  expect(line).toEndWith(
+    "\nRemote branches you had merged or built on that the repository still has but this branch does not, so what they brought is not all here; merge them again if you need it: side and 1 more.",
+  );
+});
+
 test("with no name to show, says only how many files", () => {
   expect(unrestoredInputLine({ count: 3, paths: [] })).toBe(
     "This session's workspace was restored from its last checkpoint, which does not keep the paths .gitignore leaves out. These are not on disk now and may need to be made again (for example by installing dependencies or building again): 3 files with a name that cannot be shown.",

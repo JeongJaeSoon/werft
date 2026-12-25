@@ -38,6 +38,8 @@ export type ReplacedWorkspace = {
   stashes: number;
   /** Others' branches the session merged whose commits the remote dropped. */
   lost?: LostBranches;
+  /** The same, where the remote has the commits and the clone's branch not. */
+  elsewhere?: LostBranches;
 };
 
 type Entry = { mode: string; oid: string };
@@ -49,6 +51,29 @@ const BATCH = 200;
 const SIDE = ".recovered";
 
 const regular = (entry: Entry) => entry.mode.startsWith("100");
+
+/** Branches by name, and how many merged commits came with none. */
+class Branches {
+  readonly #names = new Set<string>();
+  #unnamed = 0;
+
+  add(name: string | undefined) {
+    if (name === undefined) this.#unnamed += 1;
+    else this.#names.add(name);
+  }
+
+  /** The names that may be shown, or nothing when there are no branches. */
+  told(): LostBranches | undefined {
+    const count = this.#names.size + this.#unnamed;
+    if (count === 0) return undefined;
+    return {
+      branches: [...this.#names]
+        .filter((name) => UNRESTORED_PATH_PATTERN.test(name))
+        .slice(0, MAX_LOST_BRANCHES),
+      count,
+    };
+  }
+}
 
 /** `a/b/c` gives `a` and `a/b`. */
 const foldersOf = (path: string) =>
@@ -242,8 +267,9 @@ export async function mergeOntoClone(input: {
   // of them does is the remote's, not the session's.
   const theirs: string[] = [];
   const remoteChanges = new Set<string>();
-  const lost = new Set<string>();
-  let unnamed = 0;
+  const lost = new Branches();
+  const elsewhere = new Branches();
+  const current = await entriesOf(remote);
   for (const { commit: tip, branch } of input.merged ?? []) {
     // One that is not in this history is not taken at the manifest's word.
     const held = await opened.git([
@@ -254,14 +280,21 @@ export async function mergeOntoClone(input: {
     ]);
     if (held.code !== 0) continue;
     theirs.push(`^${tip}`);
-    if (!(await onRemote(tip))) {
-      if (branch === undefined) unnamed += 1;
-      else lost.add(branch);
-    }
+    const kept = await onRemote(tip);
+    if (!kept) lost.add(branch);
     const fork = await opened.git(["merge-base", base, tip]);
+    // Its files are then the session's changes, which are put back.
     if (fork.code !== 0) continue;
-    for (const change of await diff(fork.stdout.trim(), tip)) {
-      remoteChanges.add(same(change));
+    const changes = await diff(fork.stdout.trim(), tip);
+    for (const change of changes) remoteChanges.add(same(change));
+    if (!kept) continue;
+    const inClone = await remote(["merge-base", "--is-ancestor", tip, "HEAD"]);
+    // One the branch took as a new commit is there all the same.
+    if (
+      inClone.code !== 0 &&
+      changes.some(({ path, after }) => current.get(path)?.oid !== after?.oid)
+    ) {
+      elsewhere.add(branch);
     }
   }
   // Without their commits, merging them left nothing to name either.
@@ -273,7 +306,6 @@ export async function mergeOntoClone(input: {
     GIT_ALTERNATE_OBJECT_DIRECTORIES: join(repository, "objects"),
   };
   const git = localGit(root, signal, alternates);
-  const current = await entriesOf(git);
   const result: ReplacedWorkspace = {
     conflicts: 0,
     kept: [],
@@ -294,14 +326,10 @@ export async function mergeOntoClone(input: {
     const left = await log(source.commit, `^${base}`, `^${staged.head}`);
     if (left.length > 0) result.branches.push(source.name);
   }
-  if (lost.size + unnamed > 0) {
-    result.lost = {
-      branches: [...lost]
-        .filter((name) => UNRESTORED_PATH_PATTERN.test(name))
-        .slice(0, MAX_LOST_BRANCHES),
-      count: lost.size + unnamed,
-    };
-  }
+  const gone = lost.told();
+  if (gone !== undefined) result.lost = gone;
+  const away = elsewhere.told();
+  if (away !== undefined) result.elsewhere = away;
 
   const written = new Map<string, Entry | null>();
   const branchFolders = new Set([...current.keys()].flatMap(foldersOf));

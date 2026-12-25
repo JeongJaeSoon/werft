@@ -1366,7 +1366,40 @@ describe("a light checkpoint whose base commit is gone", () => {
     },
   );
 
-  test("says nothing of a merged branch the remote still has", async () => {
+  test.each([
+    ["names", {}, { branches: ["side"], count: 1 }],
+    [
+      "says nothing, where the clone has its files, of",
+      { "side.txt": "theirs\n" },
+      undefined,
+    ],
+  ])(
+    "%s a branch the remote still has and the session was on",
+    async (_, taken, elsewhere) => {
+      await git(other, "switch", "--quiet", "--create", "side");
+      await commit(other, { "side.txt": "theirs\n" });
+      await git(other, "push", "--quiet", origin, "side");
+      await git(other, "switch", "--quiet", "main");
+      await commit(other, { "newer.txt": "after side left main\n" });
+      await git(other, "push", "--quiet", origin, "main");
+      const from = await session(async () => {
+        await git(workspace, "fetch", "--quiet", "origin");
+        await git(workspace, "switch", "--quiet", "side");
+        await commit(workspace, { "local.txt": "the session's own\n" });
+      });
+      await rewriteRemote({ ...rewritten, ...taken });
+
+      const plan = await (await replacement(from)).restore();
+
+      expect(plan.replacedBase?.commits).toEqual(["write local.txt"]);
+      expect(plan.replacedBase?.lost).toBeUndefined();
+      expect(plan.replacedBase?.elsewhere).toEqual(elsewhere);
+      expect(existsSync(join(workspace, "side.txt"))).toBe("side.txt" in taken);
+      expect(await read("local.txt")).toBe("the session's own\n");
+    },
+  );
+
+  test("says nothing of a merged branch of another history, whose files are put back", async () => {
     const from = await session(async () => {
       await commit(workspace, { "local.txt": "the session's own\n" });
       await git(other, "switch", "--quiet", "--orphan", "kept");
@@ -1394,6 +1427,8 @@ describe("a light checkpoint whose base commit is gone", () => {
 
     expect(plan.replacedBase?.branches).toEqual([]);
     expect(plan.replacedBase?.lost).toBeUndefined();
+    expect(plan.replacedBase?.elsewhere).toBeUndefined();
+    expect(await read("theirs.txt")).toBe("someone else's\n");
   });
 
   test("lists no merged commit when the session merged none, or too many", async () => {

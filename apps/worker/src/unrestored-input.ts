@@ -72,17 +72,24 @@ export function replacedBaseInputLine(replaced: ReplacedWorkspace): string {
     ...(replaced.stashes === 0
       ? []
       : [`${replaced.stashes} stash entries were not carried.`]),
-    ...(replaced.lost === undefined ? [] : [lostBranchesLine(replaced.lost)]),
+    ...(replaced.lost === undefined
+      ? []
+      : [
+          `Remote branches you had merged whose commits are gone from the repository, so what they brought is not here: ${namesOf(replaced.lost)}.`,
+        ]),
+    ...(replaced.elsewhere === undefined
+      ? []
+      : [
+          `Remote branches you had merged or built on that the repository still has but this branch does not, so what they brought is not all here; merge them again if you need it: ${namesOf(replaced.elsewhere)}.`,
+        ]),
   ].join("\n");
 }
 
-function lostBranchesLine({ branches, count }: LostBranches): string {
+function namesOf({ branches, count }: LostBranches): string {
   const more = count - branches.length;
-  const named =
-    branches.length === 0
-      ? `${count} with a name that cannot be shown`
-      : `${branches.join(", ")}${more > 0 ? ` and ${more} more` : ""}`;
-  return `Remote branches you had merged whose commits are gone from the repository, so what they brought is not here: ${named}.`;
+  return branches.length === 0
+    ? `${count} with a name that cannot be shown`
+    : `${branches.join(", ")}${more > 0 ? ` and ${more} more` : ""}`;
 }
 
 /**
