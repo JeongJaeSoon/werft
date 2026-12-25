@@ -458,6 +458,7 @@ describe("handing the role on after signing in again", () => {
       [undefined, "login_time_missing"],
       ["2026-12-25T00:00:00Z", "login_time_missing"],
       // The provider sent the browser back on the sign-in it still held.
+      [nowSeconds() - 5, "login_time_stale"],
       [nowSeconds() - 90, "login_time_stale"],
       [nowSeconds() - 8 * 3600, "login_time_stale"],
       // A time that has not come says nothing about now.
@@ -469,15 +470,76 @@ describe("handing the role on after signing in again", () => {
     }
   });
 
-  test("a provider's clock a little behind or ahead still counts", async () => {
-    for (const drift of [-30, 30]) {
+  test("whatever the provider's clock says, a sign-in made since the flow started counts and an earlier one does not", async () => {
+    const TOOK = 240;
+    // How far the provider's clock is from this server's, and when on it the
+    // person signed in, counted from the start of the flow.
+    const returns = async (drift: number, signedInAfter: number) => {
       await nameOwner(SAM);
-      const response = await samReturns({
+      clockAheadMs = 0;
+      const started = nowSeconds();
+      const finish = await answered(await start(sam.session, pat.id), a, {
         ...SAM_AT_A,
-        auth_time: nowSeconds() + drift,
+        auth_time: started + drift + signedInAfter,
+        iat: started + drift + TOOK,
       });
-      expect(response.status).toBe(200);
+      clockAheadMs = TOOK * 1000;
+      return () => finish([sam.session]);
+    };
+    for (const drift of [-300, -61, 0, 55]) {
+      for (const signedInAfter of [0, 1, TOOK]) {
+        const finish = await returns(drift, signedInAfter);
+        expect((await finish()).status, `${drift} ${signedInAfter}`).toBe(200);
+      }
+      const early = await returns(drift, -5);
+      expect(await expectNothingMoved(early), String(drift)).toEqual({
+        status: 403,
+        code: "FORBIDDEN",
+        reason: "login_time_stale",
+      });
     }
+  });
+
+  test("an account outside the provider's domains is told apart from someone who is no longer the primary owner", async () => {
+    const allow = (allowedDomains: string[]) =>
+      db
+        .update(schema.loginProviders)
+        .set({ allowedDomains })
+        .where(eq(schema.loginProviders.id, a.id));
+    const fresh = { ...SAM_AT_A, auth_time: nowSeconds() };
+    await allow(["example.org"]);
+    try {
+      expect(await expectNothingMoved(() => samReturns(fresh))).toEqual({
+        status: 403,
+        code: "FORBIDDEN",
+        reason: "domain_not_allowed",
+      });
+    } finally {
+      await allow([]);
+    }
+    const finish = await answered(await start(sam.session, pat.id), a, fresh);
+    await nameOwner(PAT);
+    const refused = await expectNothingMoved(() => finish([sam.session]));
+    expect(refused).toMatchObject({ status: 403, code: "FORBIDDEN" });
+    expect(refused.reason).not.toBe("domain_not_allowed");
+  });
+
+  test("one flow does what it was started for once, whatever else the provider answers to it", async () => {
+    const fresh = { ...SAM_AT_A, auth_time: nowSeconds() };
+    const started = await start(sam.session, pat.id);
+    const flow = [started.clone(), started.clone()];
+    const [first, second] = await Promise.all(
+      flow.map((response) => answered(response, a, fresh)),
+    );
+    expect((await first?.([sam.session]))?.status).toBe(200);
+    await nameOwner(SAM);
+    expect(
+      await expectNothingMoved(
+        () => second?.([sam.session]) ?? new Response(null),
+      ),
+    ).toEqual({ status: 401, code: "UNAUTHORIZED", reason: undefined });
+    // A new flow of the same person and session goes through.
+    expect((await samReturns(fresh)).status).toBe(200);
   });
 
   test("another account at the same provider moves nothing and signs nobody in", async () => {

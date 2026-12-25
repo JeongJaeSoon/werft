@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import type {
   LoginProviderTestEntry,
   LoginProviderTestResult,
@@ -38,13 +39,16 @@ import {
 import { sameString } from "./same-string.ts";
 
 const FLOW_TTL_MS = LOGIN_FLOW_TTL_MINUTES * 60 * 1000;
-// How far another clock may be from this one: the replica's that sealed the
-// flow cookie, or the provider's that says when the person signed in.
+// How far two clocks that should agree may be apart: this one and the
+// replica's that sealed the flow cookie, or two of one provider's.
 const CLOCK_SKEW_MS = 60 * 1000;
+// A token's times are whole seconds, so two of them are off by less than one.
+const CLAIM_PRECISION_MS = 1000;
 
 /**
  * Why a provider sign-in did not go through. `reason` is for the server
- * log; a response says no more than the kind, but for `unproven`.
+ * log; a response says no more than the kind, but for `unproven` and
+ * `forbidden`.
  */
 export class ProviderLoginError extends Error {
   constructor(
@@ -91,19 +95,25 @@ function entryOf(
  * Refuses a provider's answer that does not show a sign-in made for this
  * flow. Whatever was asked of it, a provider may send the browser straight
  * back on the sign-in it still holds: only `auth_time` tells the two apart.
+ *
+ * The provider wrote both `auth_time` and `iat` on its own clock, so how far
+ * apart they are is held against how long the flow took on this one, and the
+ * two clocks never have to agree. `iat` is no later than `now`, so a sign-in
+ * made after the flow started always passes.
  */
 function requireSignInDuring(
   flow: { startedAt: number },
-  authTime: unknown,
+  claims: Record<string, unknown>,
   now: number,
 ): void {
-  if (typeof authTime !== "number") {
+  const { auth_time: authTime, iat } = claims;
+  if (typeof authTime !== "number" || typeof iat !== "number") {
     throw new ProviderLoginError("unproven", REAUTH_REASONS.loginTimeMissing);
   }
-  const signedInAt = authTime * 1000;
+  const beforeToken = (iat - authTime) * 1000;
   if (
-    signedInAt < flow.startedAt - CLOCK_SKEW_MS ||
-    signedInAt > now + CLOCK_SKEW_MS
+    beforeToken > now - flow.startedAt + CLAIM_PRECISION_MS ||
+    beforeToken < -CLOCK_SKEW_MS
   ) {
     throw new ProviderLoginError("unproven", REAUTH_REASONS.loginTimeStale);
   }
@@ -329,7 +339,10 @@ export function createProviderLogin(deps: ProviderLoginDeps) {
     );
     const admission = admit(provider, identity);
     if (admission === null) {
-      throw new ProviderLoginError("forbidden", "domain_not_allowed");
+      throw new ProviderLoginError(
+        "forbidden",
+        REAUTH_REASONS.domainNotAllowed,
+      );
     }
     return { provider, identity, admission };
   };
@@ -430,6 +443,7 @@ export function createProviderLogin(deps: ProviderLoginDeps) {
           userId: input.userId,
           sessionId: input.sessionId,
           action: input.action,
+          confirmationId: randomUUID(),
         },
       });
     },
@@ -454,8 +468,9 @@ export function createProviderLogin(deps: ProviderLoginDeps) {
         throw new ProviderLoginError("rejected", "reauth_session");
       }
       const answer = await answerOf(input, flow);
-      requireSignInDuring(flow, answer.identity.claims.auth_time, now());
-      return { ...answer, action: flow.reauth.action };
+      requireSignInDuring(flow, answer.identity.claims, now());
+      const { action, confirmationId } = flow.reauth;
+      return { ...answer, action, confirmationId };
     },
 
     /**

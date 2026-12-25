@@ -2146,7 +2146,7 @@ export interface paths {
         put?: never;
         /**
          * Read a session outside its share, with a reason
-         * @description The workspace's primary owner only; other admins get `403`. Returns the session detail and a page of its turns, whatever the share. Nothing on the session changes and no other action is opened by it. A turn whose instruction was deleted in Slack keeps its `message` and `terminal_reason` here, with `source_deleted_at` set; every other read leaves them out. `author_kind` says who sent the instruction in Slack, as the turn kept it: `member`, `guest`, `external`, or `unconfirmed` when it kept none; null when no person sent it there. While the workspace's `audit_slack_text_hidden` setting is on, a turn written in Slack has an empty `message` and `message_hidden: true`, and a title made from a Slack message is null (`title_hidden: true` for the session's own).
+         * @description The workspace's primary owner only; other admins get `403`. Returns the session detail and a page of its turns, whatever the share. Nothing on the session changes and no other action is opened by it. A turn whose instruction was deleted in Slack keeps its `message` and `terminal_reason` here, with `source_deleted_at` set; every other read leaves them out. `author_kind` says who sent the instruction in Slack, as the turn kept it: `member`, `guest`, `external`, or `unconfirmed` when it kept none; null when no person sent it there. A turn that goes on with people's answers is marked with who answered, or `unconfirmed` when more than one person did. While the workspace's `audit_slack_text_hidden` setting is on, a turn written in Slack has an empty `message` and `message_hidden: true`, and a title made from a Slack message is null (`title_hidden: true` for the session's own).
          *
          *     Send `justification_category`, `justification` and `justification_reference` with every request, next pages included. A request whose note or reference is missing or only whitespace, or whose category is missing, reads nothing and answers 403 with `reason_code` `justification_required`. A category outside the five values, an empty or whitespace-only string included, answers 400. Allowed and refused reads are recorded with what was sent.
          *
@@ -12839,7 +12839,7 @@ export interface components {
                      * @default false
                      */
                     message_hidden: boolean;
-                    /** @description Who sent `message` in Slack, as Slack said when it came: a member of the company, a `guest`, someone of another organization (`external`), or `unconfirmed` when that was not kept. Null for a message sent elsewhere and while `message_hidden` is true. Absent from a server before the field. */
+                    /** @description Who sent `message` in Slack, as Slack said when it came: a member of the company, a `guest`, someone of another organization (`external`), or `unconfirmed` when that was not kept. In a turn that goes on with people's answers `message` is those answers, so this is who answered, and `unconfirmed` when more than one person did. Null for a message sent elsewhere and while `message_hidden` is true. Absent from a server before the field. */
                     author_kind?: ("member" | "guest" | "external" | "unconfirmed") | null;
                     /**
                      * @description The text the agent wrote in the turn, without what its subagents wrote. It includes text from failed attempts and text written after the turn ended, so it can differ from the reply people received. It stays when `audit_slack_text_hidden` is on, and when Slack deleted the instruction. Null when there is none, when the events were moved to the archive, and from a server before the field.
@@ -25675,7 +25675,7 @@ export interface operations {
                     };
                 };
             };
-            /** @description - `UNAUTHORIZED`: The submitted credentials were rejected. The flow cookie is missing, does not open, is older than ten minutes or was started for another provider or other settings; or the provider's answer does not prove who is signing in; or no rule admits the account. The response does not say which, but for a flow this browser did not bring back (no flow cookie that opens, or for a test not the session it was started from): that one carries `details.reason_code: "flow_elsewhere"`, usually a flow started on another origin than the redirect URI's. */
+            /** @description - `UNAUTHORIZED`: The submitted credentials were rejected. The flow cookie is missing, does not open, is older than ten minutes or was started for another provider or other settings; or the provider's answer does not prove who is signing in; or no rule admits the account; or a reauthentication was already used. The response does not say which, but for a flow this browser did not bring back (no flow cookie that opens, or for a test not the session it was started from): that one carries `details.reason_code: "flow_elsewhere"`, usually a flow started on another origin than the redirect URI's. */
             401: {
                 headers: {
                     "X-Request-Id": components["headers"]["RequestId"];
@@ -25690,7 +25690,7 @@ export interface operations {
                     };
                 };
             };
-            /** @description - `FORBIDDEN`: The request lacks `X-Requested-With: werft-web` or is cross-site (`Sec-Fetch-Site`, `Origin`); every caller must send the header. The request is not from the console's origin, or the account is outside the provider's allowed domains. In a reauthentication flow, `details.reason_code` is `login_time_missing` when the provider sent no `auth_time`, `login_time_stale` when the sign-in it reports was not made for this flow, and `other_account` when another account signed in than the session's. A caller who may no longer do the action also gets 403. Nothing is changed in any of these cases. */
+            /** @description - `FORBIDDEN`: The request lacks `X-Requested-With: werft-web` or is cross-site (`Sec-Fetch-Site`, `Origin`); every caller must send the header. The request is not from the console's origin, or the account is outside the provider's allowed domains (`details.reason_code` is `domain_not_allowed`, in any flow). In a reauthentication flow, `details.reason_code` is `login_time_missing` when the provider sent no `auth_time`, `login_time_stale` when the sign-in it reports was not made for this flow, and `other_account` when another account signed in than the session's. A caller who may no longer do the action also gets 403. Nothing is changed in any of these cases. */
             403: {
                 headers: {
                     "X-Request-Id": components["headers"]["RequestId"];

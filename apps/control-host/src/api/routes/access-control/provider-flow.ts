@@ -42,10 +42,11 @@ const FLOW_ELSEWHERE_REASONS = new Set(["flow_missing", "test_session"]);
 /**
  * Runs a step of a provider flow. Why it was refused goes to the log only:
  * every other 401 reads the same, so a caller cannot tell which check failed.
- * Two are told apart. A flow this browser did not bring back, so the console
- * can send the person to the address the flow belongs to. And signing in
+ * Three are told apart. A flow this browser did not bring back, so the
+ * console can send the person to the address the flow belongs to. Signing in
  * again that proved nothing: the person is signed in already, and what to do
- * next depends on it.
+ * next depends on it. And a proven account outside the allowed domains, which
+ * the action a flow ends in must not take for its own refusal.
  */
 export async function providerStep<T>(
   logger: StructuredLogger | undefined,
@@ -66,6 +67,8 @@ export async function providerStep<T>(
       throw new SessionServiceError(
         "FORBIDDEN",
         "This account's domain is not allowed here",
+        undefined,
+        { reason_code: error.reason },
       );
     }
     if (error.kind === "unavailable") {

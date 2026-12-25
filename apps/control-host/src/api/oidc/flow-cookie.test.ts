@@ -109,6 +109,7 @@ describe("flow cookie", () => {
       userId: owner.userId,
       sessionId: owner.sessionId,
       action: { kind: "transfer_primary_owner", user_id: flow.providerId },
+      confirmationId: "a4c81d27-6b0f-4e52-9d38-1f7e2c5b9a60",
     },
   } satisfies Partial<LoginFlow>;
 
@@ -137,6 +138,7 @@ describe("flow cookie", () => {
         null,
         { ...reauth, userId: "" },
         { ...reauth, sessionId: undefined },
+        { ...reauth, confirmationId: undefined },
         { ...reauth, action: undefined },
         { ...reauth, action: { kind: "something_else" } },
         { ...reauth, action: { kind: "transfer_primary_owner" } },

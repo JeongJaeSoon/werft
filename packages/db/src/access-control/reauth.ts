@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import type {
   ReauthMethod,
   ReauthProof,
@@ -5,7 +6,13 @@ import type {
 } from "@werft-ai/platform";
 import { and, eq } from "drizzle-orm";
 import type { Database } from "../queries.ts";
-import { loginMethods, loginProviders, users, webSessions } from "../schema.ts";
+import {
+  loginMethods,
+  loginProviders,
+  receipts,
+  users,
+  webSessions,
+} from "../schema.ts";
 import { notDeleted } from "../soft-delete.ts";
 import { liveOf } from "./login-sessions.ts";
 
@@ -75,7 +82,21 @@ export async function reauthRefusal(
     userId,
   });
   if (!account) return "sender_changed";
-  return account.issuer === proof.issuer && account.subject === proof.subject
-    ? null
-    : "other_account";
+  if (account.issuer !== proof.issuer || account.subject !== proof.subject) {
+    return "other_account";
+  }
+  const [used] = await tx
+    .select({ id: receipts.id })
+    .from(receipts)
+    .where(eq(receipts.id, proof.confirmationId));
+  return used ? "already_used" : null;
+}
+
+/**
+ * The id the receipt of an action takes, written in the transaction that
+ * asked `reauthRefusal`: a confirmation at the provider is used up by it, and
+ * the key refuses a second one that did not wait for the lock.
+ */
+export function reauthReceiptId(proof: ReauthProof): string {
+  return proof.kind === "provider" ? proof.confirmationId : randomUUID();
 }

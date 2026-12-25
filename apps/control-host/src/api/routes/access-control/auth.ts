@@ -847,10 +847,10 @@ export function registerPublicAuthRoutes(
    */
   const reauthenticated = async (
     context: Context,
-    answer: Answer & { action: ReauthAction },
+    answer: Answer & { action: ReauthAction; confirmationId: string },
     session: ResolvedWebSession,
   ) => {
-    const { identity, action } = answer;
+    const { identity, action, confirmationId } = answer;
     const requestId = context.get("requestId");
     // Asked again: the power may have gone while they signed in.
     await storageMapped(() =>
@@ -869,6 +869,7 @@ export function registerPublicAuthRoutes(
         sessionId: session.sessionId,
         issuer: identity.issuer,
         subject: identity.subject,
+        confirmationId,
       },
       requestId,
     });

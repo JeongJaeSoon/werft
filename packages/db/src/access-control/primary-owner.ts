@@ -9,7 +9,7 @@ import { receipts, users, workspaces } from "../schema.ts";
 import * as receiptWrites from "../sessions/index.ts";
 import { adminBySignIn } from "./login-settings.ts";
 import { lockPeople, namePrimaryOwner } from "./people-locks.ts";
-import { reauthRefusal } from "./reauth.ts";
+import { reauthReceiptId, reauthRefusal } from "./reauth.ts";
 
 export type OperatorPrimaryOwnerResult =
   | {
@@ -52,7 +52,7 @@ export async function transferPrimaryOwner(
     if (toUserId === fromUserId) return { outcome: "transferred" };
     await namePrimaryOwner(tx, workspaceId, toUserId);
     await receiptWrites.insertRequestReceipt(tx, {
-      id: input.receiptId,
+      id: reauthReceiptId(input.proof),
       ownerId: workspaceId,
       requestId: parseRequestId(input.requestId),
       operation: "transfer_primary_owner",

@@ -200,6 +200,8 @@ export const REAUTH_REASONS = {
   loginTimeStale: "login_time_stale",
   /** Another account than the one the session was signed in with. */
   otherAccount: "other_account",
+  /** An account outside the provider's allowed domains, whatever the flow. */
+  domainNotAllowed: "domain_not_allowed",
 } as const;
 /**
  * What a flow ended in. A sign-in flow and an invite's sign-up end signed

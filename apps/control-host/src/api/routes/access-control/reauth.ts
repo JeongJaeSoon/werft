@@ -1,4 +1,3 @@
-import { randomUUID } from "node:crypto";
 import {
   REAUTH_REASONS,
   type ReauthAction,
@@ -27,6 +26,7 @@ import {
 import type { ProviderLogin } from "../../provider-login.ts";
 import { storageMapped } from "../errors.ts";
 import {
+  PROVIDER_REJECTED,
   providerOff,
   providerStep,
   setLoginFlowCookie,
@@ -47,7 +47,8 @@ export async function requireReauthActionPermitted(
   workspaceId: string,
   action: ReauthAction,
 ): Promise<void> {
-  switch (action.kind) {
+  const { kind } = action;
+  switch (kind) {
     case "transfer_primary_owner":
       if (!authorization) {
         throw new SessionServiceError(
@@ -59,7 +60,15 @@ export async function requireReauthActionPermitted(
         kind: "workspace",
         id: workspaceId,
       });
+      return;
+    default:
+      return unhandled(kind);
   }
+}
+
+/** A case left out fails the typecheck here, and at run time does nothing. */
+function unhandled(left: never): never {
+  throw new Error(`no case for ${String(left)}`);
 }
 
 /** Does what the person proved themselves for; throws when it is not done. */
@@ -73,7 +82,8 @@ export async function runReauthAction(
   },
 ): Promise<void> {
   const { who, action, proof, requestId } = input;
-  switch (action.kind) {
+  const { kind } = action;
+  switch (kind) {
     case "transfer_primary_owner": {
       const { outcome } = await storageMapped(() =>
         deps.identity.transferPrimaryOwner({
@@ -81,7 +91,6 @@ export async function runReauthAction(
           fromUserId: who.userId,
           toUserId: action.user_id,
           proof,
-          receiptId: randomUUID(),
           requestId,
         }),
       );
@@ -96,7 +105,8 @@ export async function runReauthAction(
           );
         case "sender_changed":
         case "other_account":
-          throw reauthRefused(outcome);
+        case "already_used":
+          throw reauthRefused(deps.logger, who, outcome);
         case "not_live_admin":
           throw new SessionServiceError(
             "REVISION_CONFLICT",
@@ -104,25 +114,50 @@ export async function runReauthAction(
             undefined,
             { reason_code: "not_eligible" },
           );
+        default:
+          return unhandled(outcome);
       }
       deps.logger?.info("Primary owner transferred", {
         workspace_id: who.workspaceId,
         user_id: action.user_id,
         previous_user_id: who.userId,
       });
+      return;
     }
+    default:
+      return unhandled(kind);
   }
 }
 
-function reauthRefused(refusal: ReauthRefusal): SessionServiceError {
-  return refusal === "sender_changed"
-    ? new SessionServiceError("UNAUTHORIZED", "Session is no longer valid")
-    : new SessionServiceError(
+function reauthRefused(
+  logger: StructuredLogger | undefined,
+  who: { userId: string; workspaceId: string },
+  refusal: ReauthRefusal,
+): SessionServiceError {
+  logger?.warn("Reauthentication refused", {
+    workspace_id: who.workspaceId,
+    user_id: who.userId,
+    reason: refusal,
+  });
+  switch (refusal) {
+    case "sender_changed":
+      return new SessionServiceError(
+        "UNAUTHORIZED",
+        "Session is no longer valid",
+      );
+    // As any other answer of a provider that ends no live flow.
+    case "already_used":
+      return new SessionServiceError("UNAUTHORIZED", PROVIDER_REJECTED);
+    case "other_account":
+      return new SessionServiceError(
         "FORBIDDEN",
         "Sign in again with the account this session was signed in with",
         undefined,
         { reason_code: REAUTH_REASONS.otherAccount },
       );
+    default:
+      return unhandled(refusal);
+  }
 }
 
 /**
