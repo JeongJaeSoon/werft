@@ -53,6 +53,9 @@ function requesterView(row: {
       carried !== null &&
       typeof carried === "object" &&
       !Array.isArray(carried),
+    ...(Array.isArray(auth?.via) && auth.via.length > 0
+      ? { by_agent: true as const }
+      : {}),
   };
 }
 

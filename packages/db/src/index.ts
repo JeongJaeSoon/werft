@@ -34,6 +34,7 @@ import { createPostgresApiConnectionRequestStore } from "./extensions/api-connec
 import { disconnectWorkspaceMcpOf } from "./extensions/mcp/workspace-mcp.ts";
 import { createPostgresGitHubGateStore as createGitHubGateStoreWith } from "./github/github-settings.ts";
 import {
+  createPostgresHandoffReader as createHandoffReaderWith,
   createPostgresHandoffStore as createHandoffStoreWith,
   handedSessions,
   stopsHandedOn,
@@ -774,6 +775,10 @@ export const createPostgresHandoffStore = (
     placeOf: slackSessionPlaceParticipation.place,
     onError,
   });
+
+/** The work a session was handed and handed on, a deleted source's title withheld. */
+export const createPostgresHandoffReader = (db: Database) =>
+  createHandoffReaderWith(db, sessionSources.servedTitle);
 
 /** The reconciler's pass that wakes the waits armed in sessions. */
 export const runWaitWakes = (

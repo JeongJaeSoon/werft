@@ -15,3 +15,4 @@ export * from "./worker-protocol/conversation-runtime.ts";
 export * from "./worker-protocol/index.ts";
 export * from "./waits/wait-words.ts";
 export * from "./handoffs/handoff-words.ts";
+export * from "./handoffs/session-handoffs.ts";

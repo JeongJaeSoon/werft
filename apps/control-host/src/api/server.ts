@@ -32,6 +32,7 @@ import {
   createPostgresGitHubSettingsStore,
   createPostgresGitHubWebhookDeliveryStore,
   createPostgresGitHubWebhookSettingsStore,
+  createPostgresHandoffReader,
   createPostgresInstallationSettingsStore,
   createPostgresInviteStore,
   createPostgresJudgmentEgress,
@@ -425,6 +426,7 @@ import {
   registerSessionAttributionRoutes,
   registerSessionOutcomeRoutes,
 } from "./routes/github/github-work.ts";
+import { registerSessionHandoffRoutes } from "./routes/handoffs/session-handoffs.ts";
 import { registerConversationRuntimeTokenRoutes } from "./routes/limits/conversation-runtime-tokens.ts";
 import { registerInstallationConfigRoutes } from "./routes/limits/installation-config.ts";
 import { registerInstallationStatusRoutes } from "./routes/limits/installation-status.ts";
@@ -2236,6 +2238,10 @@ const app = createApiApp({
     registerTurnToolCallRoutes(router, {
       authorization,
       reader: sessionReader,
+    });
+    registerSessionHandoffRoutes(router, {
+      authorization,
+      handoffs: createPostgresHandoffReader(db),
     });
     registerSessionShareRoutes(router, shares, sessions);
     registerTimelineRoutes(

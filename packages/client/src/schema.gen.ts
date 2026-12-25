@@ -2447,6 +2447,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/sessions/{id}/handoffs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The work agents handed each other in the session
+         * @description Lists what the session's agent handed to other agents (`given`, oldest first) and the work another agent handed the session (`received`, null when none did). Each handoff names both agents, where it stands (`state`: `opening` before its session starts, `working`, `asking` while the agent waits for the giver's answer, `held` while both wait for a person to write, `ended`, with why in `end_reason`), and what the two wrote to each other in order: the giver writes `request` and `answer`, the other agent `question`, `decline` and `result`. `giver.turn_id` is the turn the work was handed on in; it, `giver.session_id` and `giver.session_title` are null when a conversation handed it on, and the title alone also when the session has none or its source was deleted. `receiver.session` is the session that does the work, null before it starts, and `cost_usd` is null for a caller who is not told that session's cost. What was written goes with that session: for a caller who may not see it now, `readable` is false, `title`, `messages` and `receiver.session` are null, and only `message_count` tells how much was said. A `text` is null once what it was written from is deleted, and so is the title. Whoever may read the session may read this and is refused alike. It changes nothing.
+         *
+         *     **Auth:** console only (cookie session); not for external callers; scope `sessions:read`.
+         */
+        get: operations["listSessionHandoffs"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/sessions/{id}/messages": {
         parameters: {
             query?: never;
@@ -11782,6 +11804,11 @@ export interface components {
                 id: string;
                 auth_method: string | null;
                 carried: boolean;
+                /**
+                 * @description Present when another agent wrote the instruction in the requester's name: work it hands this session, its answer, or what came back of work this session handed on (`GET /v1/sessions/{id}/handoffs`). Absent for every other instruction, and from a server before the field.
+                 * @constant
+                 */
+                by_agent?: true;
                 /** @description The name a `slack_bot` has in Slack now. Absent for every other kind, when Slack did not give it in time, and from a server before the field. */
                 name?: string;
             } | null;
@@ -11917,6 +11944,11 @@ export interface components {
                 id: string;
                 auth_method: string | null;
                 carried: boolean;
+                /**
+                 * @description Present when another agent wrote the instruction in the requester's name: work it hands this session, its answer, or what came back of work this session handed on (`GET /v1/sessions/{id}/handoffs`). Absent for every other instruction, and from a server before the field.
+                 * @constant
+                 */
+                by_agent?: true;
                 /** @description The name a `slack_bot` has in Slack now. Absent for every other kind, when Slack did not give it in time, and from a server before the field. */
                 name?: string;
             } | null;
@@ -12830,6 +12862,11 @@ export interface components {
                         id: string;
                         auth_method: string | null;
                         carried: boolean;
+                        /**
+                         * @description Present when another agent wrote the instruction in the requester's name: work it hands this session, its answer, or what came back of work this session handed on (`GET /v1/sessions/{id}/handoffs`). Absent for every other instruction, and from a server before the field.
+                         * @constant
+                         */
+                        by_agent?: true;
                         /** @description The name a `slack_bot` has in Slack now. Absent for every other kind, when Slack did not give it in time, and from a server before the field. */
                         name?: string;
                     } | null;
@@ -17779,6 +17816,94 @@ export interface components {
                 } | null;
             }[];
             next_cursor: string | null;
+        };
+        ListSessionHandoffsResponse: {
+            /** Format: uuid */
+            session_id: string;
+            received: {
+                /** Format: uuid */
+                id: string;
+                /** @enum {string} */
+                state: "opening" | "working" | "asking" | "held" | "ended";
+                end_reason: ("done" | "declined" | "agent_unavailable" | "agent_paused" | "no_budget" | "asker_gone" | "could_not_start" | "failed" | "stopped" | "giver_stopped" | "source_deleted") | null;
+                readable: boolean;
+                title: string | null;
+                giver: {
+                    /** Format: uuid */
+                    agent_id: string;
+                    name: string | null;
+                    session_id: string | null;
+                    session_title: string | null;
+                    turn_id: string | null;
+                };
+                receiver: {
+                    /** Format: uuid */
+                    agent_id: string;
+                    name: string | null;
+                    session: {
+                        /** Format: uuid */
+                        id: string;
+                        /** @enum {string} */
+                        status: "queued" | "running" | "needs_input" | "idle" | "failed" | "stopped";
+                        cost_usd: string | null;
+                    } | null;
+                };
+                /** Format: date-time */
+                created_at: string;
+                ended_at: string | null;
+                message_count: number;
+                messages: {
+                    /** Format: uuid */
+                    id: string;
+                    /** @enum {string} */
+                    kind: "request" | "question" | "answer" | "decline" | "result";
+                    text: string | null;
+                    /** Format: date-time */
+                    created_at: string;
+                }[] | null;
+            } | null;
+            given: {
+                /** Format: uuid */
+                id: string;
+                /** @enum {string} */
+                state: "opening" | "working" | "asking" | "held" | "ended";
+                end_reason: ("done" | "declined" | "agent_unavailable" | "agent_paused" | "no_budget" | "asker_gone" | "could_not_start" | "failed" | "stopped" | "giver_stopped" | "source_deleted") | null;
+                readable: boolean;
+                title: string | null;
+                giver: {
+                    /** Format: uuid */
+                    agent_id: string;
+                    name: string | null;
+                    session_id: string | null;
+                    session_title: string | null;
+                    turn_id: string | null;
+                };
+                receiver: {
+                    /** Format: uuid */
+                    agent_id: string;
+                    name: string | null;
+                    session: {
+                        /** Format: uuid */
+                        id: string;
+                        /** @enum {string} */
+                        status: "queued" | "running" | "needs_input" | "idle" | "failed" | "stopped";
+                        cost_usd: string | null;
+                    } | null;
+                };
+                /** Format: date-time */
+                created_at: string;
+                ended_at: string | null;
+                message_count: number;
+                messages: {
+                    /** Format: uuid */
+                    id: string;
+                    /** @enum {string} */
+                    kind: "request" | "question" | "answer" | "decline" | "result";
+                    text: string | null;
+                    /** Format: date-time */
+                    created_at: string;
+                }[] | null;
+            }[];
         };
         ListTurnToolCallsResponse: {
             /** Format: uuid */
@@ -41934,6 +42059,140 @@ export interface operations {
                             code?: "BAD_REQUEST";
                         };
                     };
+                };
+            };
+            /** @description - `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie. */
+            401: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "UNAUTHORIZED";
+                        };
+                    };
+                };
+            };
+            /** @description - `FORBIDDEN`: Credential: a signed-in web session is required (`details.reason_code` `web_session_required`). Permission: where the description names who may call it, the signed-in member is not one of them. */
+            403: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "FORBIDDEN";
+                        };
+                    };
+                };
+            };
+            /** @description - `NOT_FOUND`: The resource does not exist, its id is malformed, or it belongs to another owner. All three answer the same, so a response never reveals whether someone else's resource exists. */
+            404: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "NOT_FOUND";
+                        };
+                    };
+                };
+            };
+            500: components["responses"]["InternalError"];
+            /** @description - `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`. */
+            503: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BACKEND_UNAVAILABLE";
+                        };
+                    };
+                };
+            };
+        };
+    };
+    listSessionHandoffs: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The session's id. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The session's handoffs as they stand now. */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "session_id": "0f8b6a52-3d1e-4c7a-9b2f-5e6d7c8a9b01",
+                     *       "received": null,
+                     *       "given": [
+                     *         {
+                     *           "id": "5d1c8e2a-7f40-4b9d-8e63-0a2b4c6d8e1f",
+                     *           "state": "ended",
+                     *           "end_reason": "done",
+                     *           "readable": true,
+                     *           "title": "Release notes for 3.21",
+                     *           "giver": {
+                     *             "agent_id": "8d2c4f1a-6b3e-4a9d-b7c5-2e1f0a9b8c7d",
+                     *             "name": "Release helper",
+                     *             "session_id": "0f8b6a52-3d1e-4c7a-9b2f-5e6d7c8a9b01",
+                     *             "session_title": "Prepare 3.21",
+                     *             "turn_id": "1"
+                     *           },
+                     *           "receiver": {
+                     *             "agent_id": "2b7e9c14-3a5d-4f80-9c21-6d8e0f1a2b3c",
+                     *             "name": "Docs keeper",
+                     *             "session": {
+                     *               "id": "9e3a5c71-0b2d-4f68-8a94-1c3e5d7f9b20",
+                     *               "status": "idle",
+                     *               "cost_usd": "0.580000"
+                     *             }
+                     *           },
+                     *           "created_at": "2026-10-11T08:00:09Z",
+                     *           "ended_at": "2026-10-11T08:14:30Z",
+                     *           "message_count": 2,
+                     *           "messages": [
+                     *             {
+                     *               "id": "71f0a3c5-8d2e-4b6a-9c17-5e4d3f2a1b09",
+                     *               "kind": "request",
+                     *               "text": "Draft the release notes for 3.21. Customer-visible changes only.",
+                     *               "created_at": "2026-10-11T08:00:09Z"
+                     *             },
+                     *             {
+                     *               "id": "82a1b4d6-9e3f-4c7b-8d28-6f5e4a3b2c10",
+                     *               "kind": "result",
+                     *               "text": "The draft is written: 9 changes customers will see.",
+                     *               "created_at": "2026-10-11T08:14:30Z"
+                     *             }
+                     *           ]
+                     *         }
+                     *       ]
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ListSessionHandoffsResponse"];
                 };
             };
             /** @description - `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie. */
