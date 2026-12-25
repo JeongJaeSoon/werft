@@ -23,6 +23,7 @@ import {
   createBeatPool,
   createProbePool,
   HEARTBEAT_CONNECTIONS,
+  sizeApiPool,
 } from "./pool.ts";
 
 const url =
@@ -128,6 +129,61 @@ describe("pool configuration", () => {
       void beat.end();
     }
   });
+
+  test.each([
+    // A stock PostgreSQL under the chart's default two apis and Compose's one.
+    [100, 2, 8, 0],
+    [100, 1, 8, 1],
+    [200, 4, 18, 1],
+    [400, 4, 58, 1],
+    [400, 9, 25, 1],
+  ])(
+    "%d connections among %d apis give each %d, and all of them with every other role fit (%d more in a rollout)",
+    async (maxConnections, apis, expected, surge) => {
+      const pool = createApiPool(url, createLogger());
+      pool.query = (async () => ({
+        rows: [{ max_connections: String(maxConnections) }],
+      })) as never;
+      try {
+        await sizeApiPool(pool, createLogger(), String(apis));
+        expect(pool.options.max).toBe(expected);
+        // 8 more an api outside this pool, 35 for the other roles, 30 for the
+        // one-shot jobs and PostgreSQL's own 3.
+        expect(
+          (expected + 8) * (apis + surge) + 35 + 30 + 3,
+        ).toBeLessThanOrEqual(maxConnections);
+      } finally {
+        void pool.end();
+      }
+    },
+  );
+
+  test.each([
+    ["no replica count", undefined, "200", false],
+    ["a replica count that is no number", "two", "200", false],
+    ["a database that does not answer", "1", null, true],
+    ["a database too small for that many apis", "4", "100", true],
+  ])(
+    "%s leaves the api pool at its default",
+    async (_name, apis, connections, warns) => {
+      const lines: string[] = [];
+      const logger = createLogger();
+      logger.warn = (message: string) => void lines.push(message);
+      const pool = createApiPool(url, logger);
+      const before = pool.options.max;
+      pool.query = (async () => {
+        if (connections === null) throw new Error("connection refused");
+        return { rows: [{ max_connections: connections }] };
+      }) as never;
+      try {
+        await sizeApiPool(pool, logger, apis);
+        expect(pool.options.max).toBe(before);
+        expect(lines).toHaveLength(warns ? 1 : 0);
+      } finally {
+        void pool.end();
+      }
+    },
+  );
 
   test("a heartbeat's worst path through the API lands before the worker gives the lease up", () => {
     // The worker gives its lease up the safety margin before the lease it

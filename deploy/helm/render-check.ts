@@ -6556,10 +6556,21 @@ function checkApiRollout(): string[] {
   const fail = (message: string) => found.push(`api rollout: ${message}`);
   const autoscaled = ["--set", "api.autoscaling.enabled=true"];
   const single = ["--set", "api.replicas=1"];
-  for (const args of [[], autoscaled, single]) {
+  // Each with the most api Pods it may run, which its pool is sized by.
+  for (const [args, most] of [
+    [[], "2"],
+    [[...autoscaled, "--set", "api.autoscaling.maxReplicas=7"], "7"],
+    [single, "1"],
+  ] as const) {
     const api = render(["-f", ciDigests, ...args]).find(
       (m) => m.kind === "Deployment" && m.metadata.name === "ap-werft-api",
     );
+    const told = api?.spec.template.spec.containers[0].env.find(
+      (entry: { name: string }) => entry.name === "API_MAX_REPLICAS",
+    )?.value;
+    if (told !== most) {
+      fail(`${args.join(" ")} tells the api of ${told} replicas, not ${most}`);
+    }
     const strategy = api?.spec.strategy;
     if (
       strategy?.type !== "RollingUpdate" ||
@@ -6933,7 +6944,12 @@ function checkAvailability(): string[] {
       if (m.kind !== "Deployment") return m;
       const copy = structuredClone(m);
       delete podSpecOf(copy).topologySpreadConstraints;
-      if (copy.metadata.name === API) copy.spec.replicas = 2;
+      if (copy.metadata.name === API) {
+        copy.spec.replicas = 2;
+        for (const entry of podSpecOf(copy).containers[0].env) {
+          if (entry.name === "API_MAX_REPLICAS") entry.value = "2";
+        }
+      }
       return copy;
     });
   if (

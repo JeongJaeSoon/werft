@@ -357,7 +357,12 @@ import {
 } from "./packages-config.ts";
 import { PasswordChecks } from "./password-checks.ts";
 import { registerWorkspaceRoutesOn } from "./personal-mcp-review-wiring.ts";
-import { API_POOL_TIMEOUTS, createApiPool, createProbePool } from "./pool.ts";
+import {
+  API_POOL_TIMEOUTS,
+  createApiPool,
+  createProbePool,
+  sizeApiPool,
+} from "./pool.ts";
 import { createProviderAdmin } from "./provider-admin.ts";
 import { createProviderLogin } from "./provider-login.ts";
 import { githubWebhookGateOf, slackEventsGateOf } from "./rate-limit.ts";
@@ -572,6 +577,7 @@ await startupWait(
   () => pool.query("SELECT 1"),
   isStorageUnavailable,
 );
+await sizeApiPool(pool, logger, process.env.API_MAX_REPLICAS);
 const databases = apiDatabases(databaseUrl, logger, pool);
 const { db, heartbeatDb, beats, storagePressure, rollouts } = databases;
 const installationConfigStore = installationConfigStoreOf(db);

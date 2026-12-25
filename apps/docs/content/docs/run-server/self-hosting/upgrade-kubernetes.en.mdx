@@ -270,7 +270,7 @@ When the api stops with notice (an upgrade, a Pod replacement), a turn that make
 
 The api's stop wait grew by those 3 seconds (Compose `stop_grace_period` 50 seconds, Helm `api.terminationGracePeriodSeconds` 55). If you set your own value, do not go below it.
 
-In a Helm install an api rollout takes no Pod down first (`maxUnavailable: 0`, `maxSurge: 1`). An old Pod goes only after its replacement is ready, so during the rollout one more api Pod runs and opens up to 15 more database connections. An install with one api still has none while that Pod restarts outside a rollout or its node is drained. If no node has room for the new Pod (the api requests 250m CPU and 512Mi), the rollout can stall, and the old Pods stay up.
+In a Helm install an api rollout takes no Pod down first (`maxUnavailable: 0`, `maxSurge: 1`). An old Pod goes only after its replacement is ready, so during the rollout one more api Pod runs with database connections of its own ([the size of the api's pool](/run-server/self-hosting/reference/database) counts that Pod). An install with one api still has none while that Pod restarts outside a rollout or its node is drained. If no node has room for the new Pod (the api requests 250m CPU and 512Mi), the rollout can stall, and the old Pods stay up.
 
 ### Release where the response server is on by default [#대화-런타임이-기본으로-켜지는-릴리스]
 

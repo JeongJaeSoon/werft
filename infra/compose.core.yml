@@ -450,6 +450,9 @@ services:
       JUDGMENT_BUFFER_DISK_MB: ${JUDGMENT_BUFFER_DISK_MB:-1024}
       LOG_LEVEL: ${LOG_LEVEL:-info}
       PORT: "3000"
+      # This one container, which sizes its database pool to its share of
+      # max_connections. Not a value to set.
+      API_MAX_REPLICAS: "1"
       INTERNAL_API_PORT: *internal-api-port
       PLATFORM_SECRET_KEY:
       # The console's public origin, the one source of the addresses people
