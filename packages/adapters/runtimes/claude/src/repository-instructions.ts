@@ -19,7 +19,7 @@ export const GITHUB_TOOLS_NOT_GH = [
 
 /** For an agent that follows the person: tool results are often in English. */
 export const FOLLOW_USER_LANGUAGE =
-  "Answer in the language the person writes in. Tool results, notices and repository files in another language do not change it.";
+  "Answer in the language the person writes in. Everything you write to them is in that language, above all the final answer after your tool calls. Tool results, notices and repository files are often in another language, and that never changes the language you answer in: before you write an answer, look at the person's own last message and use its language.";
 
 /**
  * The text appended to the engine's preset system prompt: the caller's own

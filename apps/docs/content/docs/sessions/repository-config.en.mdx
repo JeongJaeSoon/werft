@@ -149,7 +149,7 @@ A session reads only the files of the **repositories attached to it**.
 
 The "earlier" repository is the one chosen when the session was created, followed by the others in the order they were attached.
 
-- If the same tool has different versions, or the same `env` name has different values, the earlier repository's one is used. The later repository's value is passed to the agent to use only with that repository's commands.
+- If the same tool has different versions, or the same `env` name has different values, the earlier repository's one is used. The later repository's value is passed to the agent to use only with that repository's commands. For a repository attached during a session, [Werft sets the `env` values for shell commands](#attaching-a-repository-during-a-session).
 - `docker` is on if any file says `true` (unless an administrator blocks it).
 - `setup` and `start` are not merged. They are handed over separately for each repository.
 
@@ -161,7 +161,7 @@ Say a session is fixing the web tests and the user adds, "Update the payment API
 
 1. The agent attaches the payment repository. Existing repository permissions apply.
 2. Werft reads the payment repository's configuration file.
-3. The reply to the attach call includes the payment repository's `setup` and `start` commands and `env` values. The agent switches the working tree to the payment repository, runs the commands and carries on. The web tools and values do not change.
+3. The reply to the attach call includes the payment repository's `setup` and `start` commands and the names under its `env`. The agent switches the working tree to the payment repository, runs the commands and carries on. While a branch of the payment repository is checked out, Werft sets that repository's `env` values for shell commands. When the agent goes back to a web branch, Werft sets the web values again. The values of the two repositories are never mixed. The web tools do not change.
 4. The user does nothing and the agent does not stop.
 
 This applies when the payment repository needs no tool or docker that the current environment lacks. If it does, the environment is switched as described below.
