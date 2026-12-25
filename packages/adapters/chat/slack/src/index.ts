@@ -27,6 +27,7 @@ export * from "./slack-decision.ts";
 export type { DockerBlocker } from "./slack-docker-block.ts";
 export * from "./slack-emoji-ask.ts";
 export * from "./slack-emoji-pick.ts";
+export { createSlackEnqueueErrors } from "./slack-enqueue-each.ts";
 export * from "./slack-events-finalize.ts";
 export * from "./slack-events-service.ts";
 export * from "./slack-file-api.ts";

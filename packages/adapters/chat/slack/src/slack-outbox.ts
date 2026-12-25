@@ -47,6 +47,12 @@ import type {
   SlackBotSender,
   SlackDirectMessageApi,
 } from "./slack-config-api.ts";
+import {
+  behindHeldPost,
+  createSlackEnqueueErrors,
+  type SlackEnqueueErrors,
+  slackEnqueueEach,
+} from "./slack-enqueue-each.ts";
 import { type SlackInboxLogger, slackInboundBackoffMs } from "./slack-inbox.ts";
 import {
   enqueueSlackAfterTurnReplies,
@@ -61,6 +67,12 @@ import {
 } from "./slack-outbox-enqueue.ts";
 import { SLACK_OUTBOX_MESSAGES, sessionUrl } from "./slack-outbox-render.ts";
 import type { SlackPostFootReader } from "./slack-post-foot.ts";
+import {
+  faultOf,
+  orderedThread,
+  rowErrorWaitMs,
+  SLACK_ROW_ERROR_MAX_MS,
+} from "./slack-row-errors.ts";
 import { SLACK_SEND_MAX_ATTEMPTS } from "./slack-send-result.ts";
 import {
   reconcileSlackThreadStatuses,
@@ -151,16 +163,6 @@ function bodyForMembers(body: SurfaceOutboxBody): SurfaceOutboxBody {
       };
 }
 
-/**
- * How long a row whose work throws each time is tried again before it is given
- * up on: time enough to put back a release that broke it.
- */
-export const SLACK_ROW_ERROR_MAX_MS = 60 * 60_000;
-
-/** The wait before the next try: 30 s, twice that each time, 5 min at most. */
-const rowErrorWaitMs = (threwForMs: number) =>
-  Math.min(5 * 60_000, 30_000 + threwForMs);
-
 /** How long one pass's posts wait, in all, to be told who reads a channel. */
 export const SLACK_MEMBERS_WAIT_MS = 5_000;
 // Past that, long enough for the store to say what it already knows.
@@ -171,30 +173,6 @@ const SLACK_MEMBERS_UNTOLD_HOLD_MS = 60_000;
 
 /** How far a claimed row came: its send begun, or its row settled. */
 type SendStep = "claimed" | "begun" | "settled";
-
-// The thread a row keeps its place in. A post at a channel's top and a
-// reaction stand alone.
-const orderedThread = (row: SurfaceOutboxClaim): string | null =>
-  row.threadTs === "" || row.kind === "reaction"
-    ? null
-    : `${row.installationId}/${row.channelId}/${row.threadTs}`;
-
-// What of an error may be logged. Not its message: a failed statement's
-// carries its parameters, a row's words among them.
-const faultOf = (error: unknown) => {
-  const fault: Record<string, string> = {};
-  for (
-    let depth = 0, at = error;
-    depth < 5 && at instanceof Error;
-    depth += 1, at = at.cause
-  ) {
-    fault.error_name = at.name;
-    const { code, constraint } = at as { code?: unknown; constraint?: unknown };
-    if (typeof code === "string") fault.error = code;
-    if (typeof constraint === "string") fault.constraint = constraint;
-  }
-  return fault;
-};
 
 /**
  * One outbox pass of the `slack` role: rows whose send outlived its lease
@@ -296,6 +274,8 @@ export async function drainSlackOutbox(deps: {
   inputHoldMs?: number | null;
   /** The role's, kept across passes; without it, this pass's alone. */
   dmOpenWait?: SlackDmOpenWait;
+  /** The same, so a post that throws as it is queued is timed over passes. */
+  enqueueErrors?: SlackEnqueueErrors;
   /**
    * Closes the links of closed sessions once their last report is in, so the
    * thread's next mention opens a new link. Off when absent; the slack role
@@ -697,6 +677,16 @@ export async function drainSlackOutbox(deps: {
       channel_id: closed.channelId,
     });
   }
+  const enqueueErrors = deps.enqueueErrors ?? createSlackEnqueueErrors();
+  const each = slackEnqueueEach({
+    outbox: deps.outbox,
+    errors: enqueueErrors,
+    // It has no row whose id could name it: its key does.
+    tell: (ended) => noticeUncertain({ ...ended, id: ended.dedupeKey }),
+    storeDown: deps.storeDown,
+    logger: deps.logger,
+    now,
+  });
   if (!deps.queuedOnly) {
     drain.heldClosed =
       deps.inputHoldMs === null
@@ -730,10 +720,12 @@ export async function drainSlackOutbox(deps: {
     // First, so an answer enqueued below is claimed after what it answers.
     drain.enqueued = await enqueueSlackInstructions({
       outbox: deps.outbox,
+      each,
       limit: deps.batchSize,
     });
     drain.enqueued += await enqueueSlackInputMirrors({
       outbox: deps.outbox,
+      each,
       slack: deps.slack,
       botToken: deps.botToken,
       logger: deps.logger,
@@ -744,42 +736,51 @@ export async function drainSlackOutbox(deps: {
     // Before the answers: a wait that ran out is told before its failure.
     drain.enqueued += await enqueueSlackCapacityWaits({
       outbox: deps.outbox,
+      each,
       consoleOrigin: deps.consoleOrigin,
       limit: deps.batchSize,
     });
     drain.enqueued += await enqueueSlackProgress({
       outbox: deps.outbox,
+      each,
       consoleOrigin: deps.consoleOrigin,
       limit: deps.batchSize,
     });
     // Before the answers: a start line goes ahead of the reply it opens.
     drain.enqueued += await enqueueSlackWorkReports({
       outbox: deps.outbox,
+      each,
       consoleOrigin: deps.consoleOrigin,
       limit: deps.batchSize,
     });
     drain.enqueued += await enqueueSlackTurnAnswers({
       outbox: deps.outbox,
+      each,
+      notes: enqueueErrors.notes,
       consoleOrigin: deps.consoleOrigin,
       limit: deps.batchSize,
     });
     // After the answers: a follow-up waits for its turn's reply to go.
     drain.enqueued += await enqueueSlackAfterTurnReplies({
       outbox: deps.outbox,
+      each,
       consoleOrigin: deps.consoleOrigin,
       limit: deps.batchSize,
     });
     drain.enqueued += await enqueueSlackPrompts({
       outbox: deps.outbox,
+      each,
       consoleOrigin: deps.consoleOrigin,
       limit: deps.batchSize,
     });
     drain.enqueued += await enqueueSlackChannelNotices({
       outbox: deps.outbox,
+      each,
       limit: deps.batchSize,
     });
     drain.enqueued += await enqueueSlackBudgetNotices({
       outbox: deps.outbox,
+      each,
       limit: deps.batchSize,
     });
     // After the enqueues, so a link closes only past its last report's row;
@@ -1019,11 +1020,13 @@ export async function drainSlackOutbox(deps: {
     // The threads of this batch a row of which is to be tried again.
     const waiting = new Set<string>();
     for (const claim of batch) {
-      // Out of time, or behind such a row: this one is still pending and
-      // comes back once its lease runs out.
+      // Out of time, or behind such a row or a post not queued yet: this one
+      // is still pending and comes back once its lease runs out.
       if (now() >= postsUntil) break;
       const thread = orderedThread(claim);
       if (thread !== null && waiting.has(thread)) continue;
+      if (behindHeldPost(enqueueErrors, claim, now(), now() - started))
+        continue;
       drain.claimed += 1;
       const at: { step: SendStep } = { step: "claimed" };
       try {

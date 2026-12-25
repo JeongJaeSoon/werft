@@ -59,6 +59,7 @@ export const claimedForThrows = {
   rowErrorForMs: sql<
     number | null
   >`(extract(epoch FROM now() - ${slackOutbox.rowErrorSince}) * 1000)::float8`,
+  queuedForMs: sql<number>`(extract(epoch FROM now() - ${slackOutbox.createdAt}) * 1000)::float8`,
   personAsked: sql<boolean>`EXISTS (
     SELECT 1 FROM conversation_turns ct
     WHERE ct.id = ${slackOutbox.conversationTurnId}

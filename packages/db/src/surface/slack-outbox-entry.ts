@@ -1,4 +1,9 @@
-import type { StoredSourceSet, SurfaceOutboxEntry } from "@werft-ai/platform";
+import { slackOutboxDmThreadRefused } from "@werft-ai/contracts";
+import {
+  type StoredSourceSet,
+  SURFACE_ROW_ERROR_CODE,
+  type SurfaceOutboxEntry,
+} from "@werft-ai/platform";
 import { sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { slackOutbox as t } from "../schema.ts";
@@ -31,6 +36,14 @@ export async function renameOutboxSources(
  */
 export const ANSWER_LANDS_BY = sql`now() + interval '30 seconds'`;
 
+/**
+ * Whether `row` would stand at a DM's top, where it may not. A row held for a
+ * web input's post takes that post's thread later; one given up on goes
+ * nowhere.
+ */
+export const lacksDmThread = (row: SurfaceOutboxEntry) =>
+  row.heldForInputId == null && !row.givenUp && slackOutboxDmThreadRefused(row);
+
 // The outbox port names its fields for any surface; the table keeps Slack's.
 // `entry` reads a row under the port's names, `rowOf` writes one back.
 export const entry = {
@@ -58,9 +71,14 @@ export const entry = {
 export const rowOf = ({
   appId,
   surfaceUserId,
+  givenUp,
   ...rest
 }: SurfaceOutboxEntry) => ({
   ...rest,
+  ...(givenUp && {
+    status: "failed" as const,
+    errorCode: SURFACE_ROW_ERROR_CODE,
+  }),
   slackAppId: appId,
   slackUserId: surfaceUserId,
 });

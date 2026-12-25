@@ -147,6 +147,7 @@ import {
   createSlackAudienceCache,
   createSlackBotApi,
   createSlackChannelSharingReader,
+  createSlackEnqueueErrors,
   drainSlackInbox,
   drainSlackOutbox,
   type SlackAudienceCache,
@@ -1101,6 +1102,8 @@ const audienceCache = createSlackAudienceCache();
 const dmOpenWait = { until: 0, streak: 0 };
 // So does not being told who reads a channel, for the time it is held.
 const readersUntold = new Map<string, number>();
+// And a post that throws as it is queued is timed from its first throw.
+const enqueueErrors = createSlackEnqueueErrors();
 function nextStatusesFirst(): boolean {
   statusesFirst = !statusesFirst;
   return statusesFirst;
@@ -1359,6 +1362,7 @@ async function slackPass({
         logger,
         consoleOrigin,
         dmOpenWait,
+        enqueueErrors,
         ...by,
       });
     // The answers of the turns that just ended go now, not after every step
