@@ -16,12 +16,17 @@ export const stopCovers = (row: SQL) => sql`(
     SELECT coalesce(ri.team_id, ri.id::text) FROM slack_installations ri
     WHERE ri.id = ${row}.installation_id))`;
 
-// Outbox row `row` is what a conversation turn of a since deleted agent says:
-// its answer, or a line about it. The delete leaves the install as it was.
-export const ofDeletedAgentsTurn = (row: SQL) => sql`(
-  ${row}.conversation_turn_id IS NOT NULL AND EXISTS (
+// Outbox row `row` is what a conversation turn no longer says: its answer, or
+// a line about it, of a since deleted agent (the delete leaves the install as
+// it was), or of a turn an emergency stop gave up. A row written beside the
+// stop, which its cancel could not see, is found here before it is sent.
+export const ofSilencedTurn = (row: SQL) => sql`(
+  ${row}.conversation_turn_id IS NOT NULL AND (EXISTS (
     SELECT 1 FROM agents da
-    WHERE da.id = ${row}.agent_id AND da.deleted_at IS NOT NULL))`;
+    WHERE da.id = ${row}.agent_id AND da.deleted_at IS NOT NULL
+  ) OR EXISTS (
+    SELECT 1 FROM conversation_turns gt
+    WHERE gt.id = ${row}.conversation_turn_id AND gt.given_up_at IS NOT NULL)))`;
 
 // The session's Slack channels (one of its threads', or its parent
 // conversation's) joined to `b`, a binding that holds a stop there.

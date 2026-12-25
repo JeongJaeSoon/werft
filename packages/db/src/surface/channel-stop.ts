@@ -11,6 +11,7 @@ import { type SQL, sql } from "drizzle-orm";
 import { agentIdentityOfInstall } from "../access-control/index.ts";
 import {
   channelConversationIds,
+  dropOverheard,
   stopChannelConversationTurns,
 } from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
@@ -24,7 +25,6 @@ import {
 import { wakeSlack } from "../slack-wake.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { lockChannelKind } from "./channel-scope.ts";
-import { replyKeyOf } from "./conversation-replies.ts";
 import { giveUpAnswers } from "./m1-judgments.ts";
 import { slackSessionThreadNotices } from "./model-cut-notices.ts";
 import { noticeLocale } from "./notice-locale.ts";
@@ -144,7 +144,8 @@ export async function lockStopScope(
  *   permit takes no more provider calls and its lease is ended, so no
  *   decision it reaches is recorded.
  * - Each answer it was about to give there is given up: a reply waiting for
- *   its judgment, one decided on and not started, one not in the outbox yet.
+ *   its judgment, one decided on and not started, one not in the outbox yet;
+ *   an overheard post is not judged.
  * - Each post to the channel not sent yet is cancelled, and every turn cut
  *   off above is marked told in its threads, so its failure is never posted.
  */
@@ -190,15 +191,19 @@ export async function stopChannelWork(
   );
   const counts: EmergencyStopCounts = { ...stopped, posts: 0 };
   counts.turns += await stopChannelConversationTurns(tx, place, team);
+  await dropOverheard(
+    tx,
+    sql`i.agent_id = ${place.agentId}::uuid AND i.slack_team_id = ${team}
+      AND i.slack_channel_id = ${place.channelId}`,
+  );
   await giveUpAnswers(
     tx,
     sql`j.agent_id = ${place.agentId}::uuid AND j.slack_team_id = ${team}
       AND j.slack_channel_id = ${place.channelId}`,
   );
-  await endUnsaidDecisions(
+  await giveUpDecisions(
     tx,
-    sql`t.agent_id = ${place.agentId}::uuid AND tp.slack_team_id = ${team}
-      AND tp.slack_channel_id = ${place.channelId}`,
+    sql`t.conversation_id IN (${channelConversationIds(place, team)})`,
   );
   counts.posts += await cancelChannelPosts(tx, place);
   return counts;
@@ -281,15 +286,17 @@ async function stopOpenSessions(
 /**
  * Every post of the agent not sent yet, in any channel or DM of any of its
  * installs, is cancelled as a channel's stop cancels its own, and every
- * answer it was about to give is given up; a send under way is marked, so a
- * retry of it ends failed. Run once its conversation turns have ended.
+ * answer it was about to give is given up, no overheard post is judged, and a
+ * send under way is marked, so a retry of it ends failed. Run once its
+ * conversation turns have ended, the agent's row held as a stop writes it.
  */
 export async function cancelAgentPosts(
   tx: Database,
   agentId: string,
 ): Promise<number> {
+  await dropOverheard(tx, sql`i.agent_id = ${agentId}::uuid`);
   await giveUpAnswers(tx, sql`j.agent_id = ${agentId}::uuid`);
-  await endUnsaidDecisions(tx, sql`t.agent_id = ${agentId}::uuid`);
+  await giveUpDecisions(tx, sql`t.agent_id = ${agentId}::uuid`);
   return cancelPostsOf(tx, sql`agent_id = ${agentId}::uuid`);
 }
 
@@ -298,36 +305,39 @@ export async function cancelWorkspacePosts(
   tx: Database,
   workspaceId: string,
 ): Promise<number> {
+  await dropOverheard(tx, sql`i.workspace_id = ${workspaceId}::uuid`);
   await giveUpAnswers(tx, sql`j.workspace_id = ${workspaceId}::uuid`);
-  await endUnsaidDecisions(tx, sql`t.workspace_id = ${workspaceId}::uuid`);
+  await giveUpDecisions(tx, sql`t.workspace_id = ${workspaceId}::uuid`);
   return cancelPostsOf(tx, sql`workspace_id = ${workspaceId}::uuid`);
 }
 
 /**
- * What a conversation turn decided to say in Slack that no pass has put in
- * the outbox yet, of the turns `covered` picks (over alias `t`, its topic
- * `tp`), is never said: its answer's row is written ended.
+ * What a conversation turn decided to say in Slack and no pass has seen
+ * through yet, of the turns `covered` picks (over alias `t`), is never said:
+ * its answer, its proposal's card, or its channel's introduction. The mark is
+ * on the turn, so it holds for one with no place in Slack yet and for a row
+ * written beside this stop. Run before `cancelPostsOf`: a proposal's writer
+ * holds its turn, so its row is there to cancel once this has waited for it.
  */
-async function endUnsaidDecisions(tx: Database, covered: SQL): Promise<void> {
+async function giveUpDecisions(tx: Database, covered: SQL): Promise<void> {
   await tx.execute(sql`
-    INSERT INTO slack_outbox (id, workspace_id, agent_id, slack_app_id,
-      installation_id, kind, channel_id, thread_ts, conversation_turn_id,
-      body, dedupe_key, status, error_code)
-    SELECT gen_random_uuid(), t.workspace_id, t.agent_id, a.id, i.id,
-      'conversation_reply', tp.slack_channel_id, tp.slack_thread_ts, t.id,
-      '{"text":""}'::jsonb, ${replyKeyOf(sql`t.id`)}, 'failed',
-      ${EMERGENCY_STOPPED}
-    FROM conversation_turns t
-    JOIN conversation_topics tp ON tp.id = t.topic_id
-    JOIN slack_apps a ON a.agent_id = t.agent_id
-    JOIN slack_installations i ON i.app_id = a.app_id
-      AND i.team_id = tp.slack_team_id
-    WHERE t.slack_status_reset_at IS NULL AND t.origin = 'm2'
-      AND t.state = 'decided' AND t.requester_kind <> 'operator'
-      AND t.decision IN ('reply', 'propose_task', 'propose_routine')
-      AND tp.slack_channel_id IS NOT NULL AND tp.slack_thread_ts <> ''
-      AND ${covered}
-    ON CONFLICT (dedupe_key) DO NOTHING`);
+    UPDATE conversation_turns t SET given_up_at = now()
+    WHERE t.state = 'decided' AND t.given_up_at IS NULL AND ${covered}
+      AND t.id IN (
+        -- Each arm as its index of the turns still due finds them.
+        SELECT d.id FROM conversation_turns d
+        WHERE d.origin = 'm2' AND d.slack_status_reset_at IS NULL
+          AND d.slack_installation_id IS NOT NULL
+          AND d.requester_kind <> 'operator'
+          AND d.decision IN ('reply', 'propose_task', 'propose_routine')
+        UNION ALL
+        SELECT w.id FROM conversation_turns w
+        WHERE w.origin = 'm2' AND w.slack_status_reset_at IS NULL
+          AND w.slack_installation_id IS NULL AND w.requester_kind = 'user'
+          AND w.decision IN ('reply', 'propose_task', 'propose_routine')
+        UNION ALL
+        SELECT ci.turn_id FROM channel_introductions ci
+        WHERE ci.state = 'turn_queued' AND ci.turn_id IS NOT NULL)`);
 }
 
 /**

@@ -103,6 +103,7 @@ export { batchWaitingUntil } from "./judgment-batches.ts";
 export {
   dropBufferedInputs,
   dropBufferedMessage,
+  dropOverheard,
   dropTopicIfEmpty,
   dropUnjudgedInputs,
   dropUnlistenedBuffer,

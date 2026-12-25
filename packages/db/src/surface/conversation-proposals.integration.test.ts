@@ -12,12 +12,19 @@ import {
 import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
+import { createPostgresAgentEmergencyStopStore } from "../agents/agent-emergency-stop.ts";
+import { createPostgresWorkspaceEmergencyStopStore } from "../agents/workspace-emergency-stop.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { withAdminTeam } from "../testing/fixture-agent.ts";
 import { fixtureTeamSql } from "../testing/fixture-team.ts";
+import { backendPid, waitsOn } from "../testing/lock-wait.ts";
+import { idOf, person } from "../testing/people.ts";
 import { createPostgresConversationProposals } from "./conversation-proposals.ts";
+import { createPostgresConversationReplies } from "./conversation-replies.ts";
+import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
+import { createPostgresSurfaceBindingStore } from "./surface-bindings.ts";
 
 const integration = testDatabaseUrl() ? describe : describe.skip;
 
@@ -32,6 +39,7 @@ integration("task proposals of one thread at once on PostgreSQL", () => {
   let agentId: string;
   let installationId: string;
   let conversationId: string;
+  const bindingId = randomUUID();
   const TEAM = "T0PROPOSE";
   const CHANNEL = "C0PROPOSE";
   let count = 0;
@@ -86,7 +94,7 @@ integration("task proposals of one thread at once on PostgreSQL", () => {
            ceiling_actions, ceiling_disclosure, status)
          VALUES ($1, $2, $3, 'slack', $4, $5, 'public_channel', 'on', 'free',
            '{}', 'full', 'ready')`,
-        [randomUUID(), workspaceId, agentId, installationId, CHANNEL],
+        [bindingId, workspaceId, agentId, installationId, CHANNEL],
       );
     });
   }, 60_000);
@@ -273,6 +281,156 @@ integration("task proposals of one thread at once on PostgreSQL", () => {
     }
     expect((await threadNow(thread)).posts).toEqual([]);
   }, 30_000);
+
+  type Stop = { stop(on: Database): Promise<unknown>; end(): Promise<unknown> };
+
+  /** Each emergency stop that covers the thread, by an admin. */
+  async function stopOf(kind: string): Promise<Stop> {
+    const principal = await person(db, workspaceId, "admin");
+    const by = { principal, workspaceId, reason: "a leak" };
+    if (kind === "agent") {
+      const store = createPostgresAgentEmergencyStopStore;
+      return {
+        stop: (on) => store(on).stop({ ...by, agentId }),
+        end: () => store(db).reenable({ ...by, agentId }),
+      };
+    }
+    if (kind === "workspace") {
+      const store = createPostgresWorkspaceEmergencyStopStore;
+      const input = { ...by, actorUserId: idOf(principal) };
+      return {
+        stop: (on) => store(on).stop(input),
+        end: () => store(db).reenable(input),
+      };
+    }
+    const store = createPostgresSurfaceBindingStore;
+    return {
+      stop: (on) => store(on).emergencyStop({ ...by, agentId, bindingId }),
+      end: () => store(db).endEmergencyStop({ ...by, agentId, bindingId }),
+    };
+  }
+
+  /** A turn of a new thread ended on `decision`. */
+  async function decided(decision: string): Promise<ConversationTurnId> {
+    const turnId = (await threadOfTwo()).turns[0] as ConversationTurnId;
+    if (decision === "reply") {
+      await unchecked(async (query) => {
+        await query(
+          "UPDATE conversation_turns SET decision = 'reply', task_draft = NULL WHERE id = $1",
+          [turnId],
+        );
+      });
+    }
+    return turnId;
+  }
+
+  /** Says what the turn decided, over `on`. */
+  const post = (on: Database, turnId: ConversationTurnId) =>
+    createPostgresConversationReplies(
+      on,
+      createPostgresSlackOutboxStore(on),
+      createPostgresConversationProposals(on, {
+        openForMs: async () => TASK_PROPOSAL_OPEN_FOR_MS,
+      }),
+      { propose: () => Promise.reject(new Error("no routine")) },
+    ).post(turnId);
+
+  /** The turns with a post a send takes now. */
+  async function taken() {
+    const claims = await createPostgresSlackOutboxStore(db).claim({
+      limit: 100,
+      leaseMs: 60_000,
+    });
+    const ids = claims.map((claim) => claim.id);
+    const { rows } = await pool.query<{ turn: string }>(
+      "SELECT conversation_turn_id AS turn FROM slack_outbox WHERE id = ANY($1::uuid[]) AND conversation_turn_id IS NOT NULL",
+      [ids],
+    );
+    return rows.map((row) => row.turn);
+  }
+
+  /** Runs `work` in a transaction left open until `release` is called. */
+  async function heldOpen<T>(work: (tx: Database) => Promise<T>) {
+    let release = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let reached = (_pid: number) => {};
+    const written = new Promise<number>((resolve) => {
+      reached = resolve;
+    });
+    const done = db.transaction(async (tx) => {
+      const pid = await backendPid(tx);
+      const result = await work(tx);
+      reached(pid);
+      await held;
+      return result;
+    });
+    // A failure before the write is thrown here, not waited for.
+    const pid = await Promise.race([
+      written,
+      done.then(() => Promise.reject(new Error("ended before it was held"))),
+    ]);
+    return { pid, done, release };
+  }
+
+  describe.each(["agent", "workspace", "channel"])(
+    "a stop of the %s",
+    (kind) => {
+      test.each(["reply", "propose_task"])(
+        "that meets a %s being written keeps it from going out",
+        async (decision) => {
+          const { stop, end } = await stopOf(kind);
+          const turnId = await decided(decision);
+          const writing = await heldOpen((tx) => post(tx, turnId));
+          try {
+            let settled = false;
+            const stopping = stop(db).finally(() => {
+              settled = true;
+            });
+            // A card's writer holds its turn; an answer's holds nothing.
+            await waitsOn(db, writing.pid, () => settled);
+            writing.release();
+            expect(await writing.done).toBe("enqueued");
+            expect(await stopping).toMatchObject({ outcome: "stopped" });
+          } finally {
+            writing.release();
+            await writing.done.catch(() => {});
+          }
+          expect(await taken()).not.toContain(turnId);
+          await end();
+          expect(await taken()).not.toContain(turnId);
+          // What it decides on from then on goes out.
+          const later = await decided(decision);
+          expect(await post(db, later)).toBe("enqueued");
+          expect(await taken()).toEqual([later]);
+        },
+        60_000,
+      );
+
+      test("being written keeps a card that meets it from being made", async () => {
+        const { stop, end } = await stopOf(kind);
+        const turnId = await decided("propose_task");
+        const stopping = await heldOpen((tx) => stop(tx));
+        try {
+          let settled = false;
+          const posting = post(db, turnId).finally(() => {
+            settled = true;
+          });
+          expect(await waitsOn(db, stopping.pid, () => settled)).toBe(true);
+          stopping.release();
+          expect(await stopping.done).toMatchObject({ outcome: "stopped" });
+          expect(await posting).toBe("none");
+        } finally {
+          stopping.release();
+          await stopping.done.catch(() => {});
+        }
+        await end();
+        expect(await post(db, turnId)).toBe("none");
+        expect(await taken()).toEqual([]);
+      }, 60_000);
+    },
+  );
 
   test("left to race with nothing held, each of ten threads still ends with one open proposal and one post", async () => {
     for (let round = 0; round < 10; round += 1) {

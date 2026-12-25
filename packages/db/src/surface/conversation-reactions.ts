@@ -58,7 +58,8 @@ export function createPostgresConversationReactions(
             ON sa.app_id = i.app_id AND sa.agent_id = t.agent_id
           LEFT JOIN conversation_engagements e
             ON e.conversation_turn_id = t.id AND e.kind = 'mention'
-          WHERE t.id = ${turnId}::uuid AND t.origin = 'm2'`),
+          WHERE t.id = ${turnId}::uuid AND t.origin = 'm2'
+            AND t.given_up_at IS NULL`),
       );
       if (
         turn === undefined ||

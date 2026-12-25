@@ -378,7 +378,7 @@ export function createPostgresChannelIntroductionTurns(
               )} AS locale
             FROM conversation_turns t
             WHERE t.id = ${intro.turnId}::uuid AND t.state = 'decided'
-              AND t.decision = 'introduce'`),
+              AND t.decision = 'introduce' AND t.given_up_at IS NULL`),
         );
         if (
           turn?.answer_text == null ||

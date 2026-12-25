@@ -1,8 +1,4 @@
-import {
-  type ConversationTurnId,
-  TURN_EMERGENCY_STOPPED_REASON,
-  type UserLocale,
-} from "@werft-ai/contracts";
+import type { ConversationTurnId, UserLocale } from "@werft-ai/contracts";
 import type {
   ConversationProposalStore,
   ConversationReplyEffect,
@@ -83,9 +79,7 @@ export function createPostgresConversationReplies(
             ${replyAwaitsMirror(sql`t`)} AS awaits_mirror,
             tp.muted_at IS NOT NULL AS muted,
             -- An emergency stop gave up what the turn decided to say.
-            EXISTS (SELECT 1 FROM slack_outbox o
-              WHERE o.dedupe_key = ${replyKeyOf(sql`t.id`)}
-                AND o.error_code = ${TURN_EMERGENCY_STOPPED_REASON}) AS stopped
+            t.given_up_at IS NOT NULL AS stopped
           FROM conversation_turns t
           JOIN conversation_topics tp ON tp.id = t.topic_id
           -- A web turn holds no install: its answer goes where the topic's

@@ -151,6 +151,19 @@ describe("a conversation turn's 👀", () => {
     expect(await rowsAt(ts)).toEqual([]);
   });
 
+  test("a turn an emergency stop gave up puts none", async () => {
+    const { turnId, ts } = await turnOf({
+      state: "decided",
+      decision: "reply",
+    });
+    await client.query(
+      "UPDATE conversation_turns SET given_up_at = now() WHERE id = $1",
+      [turnId],
+    );
+    expect(await reactions().react(turnId)).toBe("none");
+    expect(await rowsAt(ts)).toEqual([]);
+  });
+
   test("the row is one 👀 on the calling message, of no session, once per message", async () => {
     const { turnId, ts } = await turnOf({
       state: "decided",

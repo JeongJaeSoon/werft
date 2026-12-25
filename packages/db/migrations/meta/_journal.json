@@ -3830,6 +3830,13 @@
       "when": 1798151848721,
       "tag": "0721_wait_authors",
       "breakpoints": true
+    },
+    {
+      "idx": 722,
+      "version": "7",
+      "when": 1798155091090,
+      "tag": "0722_turn_given_up",
+      "breakpoints": true
     }
   ]
 }

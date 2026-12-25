@@ -14,7 +14,10 @@ import {
   OVERHEARD_FRESH_MS,
 } from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
-import { workspaceStoppedOf } from "../access-control/index.ts";
+import {
+  workspaceStopHolds,
+  workspaceStoppedOf,
+} from "../access-control/index.ts";
 import type { Database } from "../queries.ts";
 import { rowsOf } from "../statement-rows.ts";
 import {
@@ -108,7 +111,18 @@ async function dropBufferedRows(
   tx: Database,
   where: SQL,
 ): Promise<DroppedRow[]> {
-  const gone = rowsOf<DroppedRow>(
+  const gone = await deleteBufferedRows(tx, where);
+  // In one order, so two removals never wait on each other.
+  const topics = [...new Set(gone.map((row) => row.topic_id))].sort();
+  for (const topicId of topics) await dropTopicIfEmpty(tx, topicId);
+  return gone;
+}
+
+async function deleteBufferedRows(
+  tx: Database,
+  where: SQL,
+): Promise<DroppedRow[]> {
+  return rowsOf<DroppedRow>(
     await tx.execute(sql`
       DELETE FROM conversation_inputs i
       WHERE i.buffer_expires_at IS NOT NULL AND ${where}
@@ -120,10 +134,6 @@ async function dropBufferedRows(
           WHERE b.id = i.judgment_batch_id AND b.state = 'judged'
             AND b.model_called) AS judged`),
   );
-  // In one order, so two removals never wait on each other.
-  const topics = [...new Set(gone.map((row) => row.topic_id))].sort();
-  for (const topicId of topics) await dropTopicIfEmpty(tx, topicId);
-  return gone;
 }
 
 /** Why removed messages went unread, as the tally column that counts them. */
@@ -250,6 +260,33 @@ export async function dropUnlistenedBuffer(
   );
   await tallyUnjudged(tx, gone, false, "unlistened_count");
   return gone.length;
+}
+
+/**
+ * Removes the overheard posts `covered` picks (over alias `i`), in an
+ * emergency stop's transaction: none is judged during the stop or after it.
+ * They stay in Slack, where a turn asked for later reads them. The caller
+ * holds what a hold takes shared, so none is held behind it. A whole
+ * workspace's may be many: their topics go in one statement, with no lock of
+ * their own each, and one emptied by two removals at once may stay.
+ */
+export async function dropOverheard(tx: Database, covered: SQL): Promise<void> {
+  const gone = await deleteBufferedRows(
+    tx,
+    sql`${covered} AND NOT ${heldForReply()}`,
+  );
+  if (gone.length === 0) return;
+  await tx.execute(sql`
+    DELETE FROM conversation_topics
+    WHERE id IN (
+      SELECT t.id FROM conversation_topics t
+      WHERE t.id = ANY(${`{${gone.map((row) => row.topic_id).join(",")}}`}::uuid[])
+        AND NOT EXISTS (
+          SELECT 1 FROM conversation_inputs o WHERE o.topic_id = t.id)
+        AND NOT EXISTS (
+          SELECT 1 FROM conversation_turns ct WHERE ct.topic_id = t.id)
+      FOR UPDATE SKIP LOCKED)`);
+  await tallyUnjudged(tx, gone, false, "unlistened_count");
 }
 
 /** Removes the buffered rows named, with the topics they leave empty. */
@@ -391,6 +428,10 @@ export async function holdBufferedInput(
   // What stops the listening updates one of these rows: shared, they make
   // that change wait for this hold, or this hold see it once committed, so
   // its removal of the channel's buffer never misses the row held here.
+  if (await workspaceStopHolds(tx, row.workspaceId, "share")) {
+    await dropEmptyTopic();
+    return { outcome: "not_held" };
+  }
   await tx.execute(sql`
     SELECT 1 FROM agents WHERE id = ${row.agentId}::uuid FOR SHARE`);
   await tx.execute(sql`

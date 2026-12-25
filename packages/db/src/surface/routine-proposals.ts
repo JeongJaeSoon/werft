@@ -87,7 +87,7 @@ export function createPostgresConversationRoutineProposals(
               ON t.requester_kind = 'user' AND u.id::text = t.requester_id
             WHERE t.id = ${turnId}::uuid AND t.origin = 'm2'
               AND t.state = 'decided' AND t.decision = 'propose_routine'
-              AND t.task_effect IS NULL
+              AND t.task_effect IS NULL AND t.given_up_at IS NULL
             FOR UPDATE OF t
             FOR SHARE OF tp`),
         );

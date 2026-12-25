@@ -771,6 +771,16 @@ export function createPostgresM1JudgmentStore(db: Database): M1JudgmentStore {
           columns.target,
           judged,
         );
+        // Let go of while it was judged, by an emergency stop or a channel no
+        // longer heard: not answered, though the gate is open again.
+        if (owed !== undefined) {
+          const held = rowsOf(
+            await tx.execute(sql`
+              SELECT 1 FROM conversation_inputs
+              WHERE id = ${owed}::uuid AND buffer_expires_at IS NOT NULL`),
+          );
+          if (held.length === 0) return { outcome: "closed" };
+        }
         await tx.execute(sql`
           INSERT INTO conversation_judgments (
             id, workspace_id, agent_id, conversation_id, grade,

@@ -389,6 +389,9 @@ export const conversationTurns = pgTable(
     slackStatusClaimedAt: timestamp("slack_status_claimed_at", {
       withTimezone: true,
     }),
+    // When an emergency stop gave up what the turn decided to say: no pass
+    // posts it in Slack from then on, turned on again or not.
+    givenUpAt: timestamp("given_up_at", { withTimezone: true }),
     // When the turn-ending pass queued this unqueued web try again, once.
     requeuedAt: timestamp("requeued_at", { withTimezone: true }),
     // A mention's turn: the traceparent its Slack event's row carried, handed

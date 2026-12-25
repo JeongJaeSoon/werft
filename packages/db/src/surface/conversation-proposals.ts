@@ -104,7 +104,7 @@ export function createPostgresConversationProposals(
             JOIN conversation_topics tp ON tp.id = t.topic_id
             WHERE t.id = ${turnId}::uuid AND t.origin = 'm2'
               AND t.state = 'decided' AND t.decision = 'propose_task'
-              AND t.task_effect IS NULL
+              AND t.task_effect IS NULL AND t.given_up_at IS NULL
             FOR UPDATE OF t
             FOR SHARE OF tp`),
         );

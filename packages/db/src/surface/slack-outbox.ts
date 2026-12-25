@@ -164,7 +164,7 @@ import {
   stillShared,
   toldPlaceOf,
 } from "./detached-threads.ts";
-import { ofDeletedAgentsTurn, stopCovers } from "./emergency-stop-hold.ts";
+import { ofSilencedTurn, stopCovers } from "./emergency-stop-hold.ts";
 import {
   AFTER_TURN_CLOSED_LINK_GRACE,
   closingReportMode,
@@ -309,7 +309,7 @@ const addressed = (
     JOIN slack_installations bi ON bi.id = b.installation_id
     WHERE ${stopCovers(row)} AND b.emergency_stopped_at IS NOT NULL
   ))
-  AND NOT ${ofDeletedAgentsTurn(row)}
+  AND NOT ${ofSilencedTurn(row)}
   AND (${row}.kind <> 'channel_notice' OR ${channelNoticeCurrent(row, noticeVersions)})
   -- A line to an agent's admin has no session on its row: an image from
   -- before it closes every row with a session and no link in the thread.
@@ -2354,8 +2354,8 @@ export function createPostgresSlackOutboxStore(
               fenced(fence),
               eq(t.status, "pending"),
               sql`${t.leaseExpiresAt} > now()`,
-              // Deleted since the claim: left for closeUnaddressed to end.
-              sql`NOT ${ofDeletedAgentsTurn(outboxRow('"slack_outbox"'))}`,
+              // Silenced since the claim: left for closeUnaddressed to end.
+              sql`NOT ${ofSilencedTurn(outboxRow('"slack_outbox"'))}`,
             ),
           )
           .for("update");

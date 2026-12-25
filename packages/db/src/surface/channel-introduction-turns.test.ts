@@ -20,6 +20,8 @@ import {
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
+import { createPostgresAgentEmergencyStopStore } from "../agents/agent-emergency-stop.ts";
+import { createPostgresWorkspaceEmergencyStopStore } from "../agents/workspace-emergency-stop.ts";
 import { createPostgresConversationReadToolStore } from "../conversations/conversation-read-tools.ts";
 import { createPostgresTaskProposalStore } from "../conversations/task-proposals.ts";
 import type { Database } from "../queries.ts";
@@ -42,6 +44,7 @@ import { rowsOf } from "../statement-rows.ts";
 import { removeAllRecords } from "../testing/conversation-records.ts";
 import { fixtureAgent } from "../testing/fixture-agent.ts";
 import { fixtureTeam } from "../testing/fixture-team.ts";
+import { idOf, person } from "../testing/people.ts";
 import {
   releaseSpecColumns,
   TEST_CONNECTION_ID,
@@ -55,6 +58,7 @@ import { removeConversationRecords } from "./conversation-records.ts";
 import { createPostgresPublishNoticeStore } from "./publish-notices.ts";
 import { unnoticedSlackChannels } from "./slack-channel-notices.ts";
 import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
+import { createPostgresSurfaceBindingStore } from "./surface-bindings.ts";
 
 const NOTICE = "The agent reads this channel.";
 const CHANNEL = "C0INTRO";
@@ -189,6 +193,7 @@ describe("an introduction's turn and post", () => {
       workspaceId,
       agentId,
       installationId,
+      bindingId,
       teamId,
       due,
       row,
@@ -401,6 +406,41 @@ describe("an introduction's turn and post", () => {
       .where(eq(conversationTurns.topicId, placed.topicId));
     expect(turns).toEqual([]);
   });
+
+  test.each(["agent", "workspace", "channel"])(
+    "one decided and not posted as its %s is stopped is withdrawn, once turned on again too",
+    async (kind) => {
+      const w = await world();
+      const { placed, turn } = await woken(w);
+      await decided(turn.turnId, placed.topicId, "introduce");
+      const principal = await person(db, w.workspaceId, "admin");
+      const by = { principal, workspaceId: w.workspaceId, reason: "a leak" };
+      if (kind === "agent") {
+        const stops = createPostgresAgentEmergencyStopStore(db);
+        const input = { ...by, agentId: w.agentId };
+        expect((await stops.stop(input)).outcome).toBe("stopped");
+        expect((await stops.reenable(input)).outcome).toBe("reenabled");
+      } else if (kind === "workspace") {
+        const stops = createPostgresWorkspaceEmergencyStopStore(db);
+        const input = { ...by, actorUserId: idOf(principal) };
+        expect((await stops.stop(input)).outcome).toBe("stopped");
+        expect((await stops.reenable(input)).outcome).toBe("reenabled");
+      } else {
+        const stops = createPostgresSurfaceBindingStore(db);
+        const input = { ...by, agentId: w.agentId, bindingId: w.bindingId };
+        expect((await stops.emergencyStop(input)).outcome).toBe("stopped");
+        expect((await stops.endEmergencyStop(input)).outcome).toBe("ended");
+        // As it was before, whatever the end of the stop leaves it at.
+        await w.setBinding({ mode: "on", listen: "free" });
+      }
+      expect(await store().postAtomic(await w.due())).toBe("withdrawn");
+      expect(
+        (await outboxOf(w.installationId)).filter(
+          (post) => post.kind === "channel_introduction",
+        ),
+      ).toEqual([]);
+    },
+  );
 
   test("the read tools take an introduction's turn as one", async () => {
     const w = await world();
