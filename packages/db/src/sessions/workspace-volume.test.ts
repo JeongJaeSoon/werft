@@ -377,6 +377,41 @@ describe("a session whose last worker ran in a warm seat", () => {
   });
 });
 
+describe("a worker that started", () => {
+  const ready = (worker: TestWorker) =>
+    gateway.ready(worker.principal, { ...worker.scope, restored_revision: 1 });
+
+  test.each([
+    ["asks for input", [polls, polls]],
+    ["says it restored, then asks for input", [ready, ready, polls]],
+  ])(
+    "settles the failures before it, the count of starts and the volume together, once: %s",
+    async (_, reports) => {
+      const session = await ranOnItsOwnVolume();
+      await ranInWarmSeat(session);
+      await send(session);
+      const { worker } = await claimedOnItsOwnVolume(session);
+      await db
+        .update(sessions)
+        .set({ restoreFailureCount: 1, restoreFailureReason: STORE_DOWN })
+        .where(eq(sessions.id, session.id));
+      const before = await rowOf(session);
+      expect(before.workspaceAwayAttemptId).toBe(worker.scope.attempt_id);
+
+      for (const report of reports) {
+        await report(worker);
+        expect(await rowOf(session)).toMatchObject({
+          restoreAttemptId: null,
+          restoreFailureCount: 0,
+          restoreFailureReason: null,
+          restoreSuccessCount: before.restoreSuccessCount + 1,
+          workspaceAwayAttemptId: null,
+        });
+      }
+    },
+  );
+});
+
 describe("start_fresh", () => {
   test.each([
     ["every worker went away", [GONE, GONE, GONE]],
