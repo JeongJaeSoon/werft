@@ -1658,40 +1658,56 @@ describe("a reply whose judgment could not be read", () => {
   });
 
   /**
-   * Judges what waits by a clock each judgment moves by `tookMs`, another
-   * replica letting go of what lapsed meanwhile.
+   * Judges what waits by a clock each judgment moves by `tookMs` and each
+   * write by a second, another replica letting go of what lapsed meanwhile
+   * unless `alone`.
    */
   async function judgeSlowly(
     tookMs: number,
     by: (ts: string) => Pick<M1Judge, "judge"> = () => unread,
+    alone = false,
   ) {
     const store = createPostgresM1JudgmentStore(db);
     const start = Date.now();
     let now = start;
     const judged: string[] = [];
     const spoken: M1Spoken[] = [];
-    await runReplyJudgments({
-      store: {
-        ...store,
-        claimReplies: () => store.claimReplies({ now: new Date(now) }),
-      },
-      judge: {
-        judge: async (subject, options) => {
-          const ts = subject.posts[0]?.ts ?? "";
-          judged.push(ts);
-          now += tookMs;
-          await store.claimReplies({
-            now: new Date(now),
-            skip: [{ agentId: AGENT, teamId: TEAM, channelId: CHANNEL }],
-          });
-          return by(ts).judge(subject, options);
+    const passes = async (ms: number) => {
+      now += ms;
+      if (alone) return;
+      await store.claimReplies({
+        now: new Date(now),
+        skip: [{ agentId: AGENT, teamId: TEAM, channelId: CHANNEL }],
+      });
+    };
+    const run = () =>
+      runReplyJudgments({
+        store: {
+          ...store,
+          claimReplies: () => store.claimReplies({ now: new Date(now) }),
+          finishReply: async (...args) => {
+            const written = await store.finishReply(...args);
+            await passes(1_000);
+            return written;
+          },
         },
-      },
-      speaker: { speak: async (each) => void spoken.push(each) },
-      logger: { warn: () => {}, info: () => {} },
-      clock: () => now,
-      deadline: start + 30 * 60_000,
-    });
+        judge: {
+          judge: async (subject, options) => {
+            const ts = subject.posts[0]?.ts ?? "";
+            judged.push(ts);
+            await passes(tookMs);
+            return by(ts).judge(subject, options);
+          },
+        },
+        speaker: { speak: async (each) => void spoken.push(each) },
+        logger: { warn: () => {}, info: () => {} },
+        clock: () => now,
+        deadline: start + 30 * 60_000,
+      });
+    await run();
+    // The runner's next pass.
+    now += 30_000;
+    await run();
     return { judged, spoken };
   }
   const open = async () =>
@@ -1701,21 +1717,28 @@ describe("a reply whose judgment could not be read", () => {
       )
     ).rows[0]?.n;
 
-  test("more waiting than one claim has time for: each is judged once, and the last is answered once with the rest its context", async () => {
-    const at = await place();
-    await mention(at, MID_THREAD);
-    const all = Array.from({ length: 10 }, (_, n) => `100.0000${10 + n}`);
-    for (const ts of all) await hold(at, ts, ts);
-    const { judged, spoken } = await judgeSlowly(15_000);
-    expect(judged).toEqual(all);
-    expect(
-      spoken.map(({ target, context }) => [
-        target.ts,
-        context.map((post) => post.ts),
-      ]),
-    ).toEqual([["100.000019", all.slice(0, -1)]]);
-    expect(await open()).toBe(0);
-  });
+  test.each([
+    ["more waiting than one claim has time for", 15_000, false],
+    ["the same with one replica", 15_000, true],
+    ["a claim that ends as the last is judged", 11_950, false],
+  ])(
+    "%s: each is judged once, and the last is answered once with the rest its context",
+    async (_name, tookMs, alone) => {
+      const at = await place();
+      await mention(at, MID_THREAD);
+      const all = Array.from({ length: 10 }, (_, n) => `100.0000${10 + n}`);
+      for (const ts of all) await hold(at, ts, ts);
+      const { judged, spoken } = await judgeSlowly(tookMs, undefined, alone);
+      expect(judged).toEqual(all);
+      expect(
+        spoken.map(({ target, context }) => [
+          target.ts,
+          context.map((post) => post.ts),
+        ]),
+      ).toEqual([["100.000019", all.slice(0, -1)]]);
+      expect(await open()).toBe(0);
+    },
+  );
 
   test("a verdict that comes after its claim was let go is written, and its reply is not judged again", async () => {
     const at = await place();
@@ -1745,6 +1768,34 @@ describe("a reply whose judgment could not be read", () => {
     };
     const { judged } = await judgeSlowly(130_000, () => quiet);
     expect(judged).toEqual(["100.000004", REPLY]);
+    expect(await open()).toBe(0);
+  });
+
+  test("one whose judgment waited out the provider is judged again alone, the one before it staying judged", async () => {
+    const at = await place();
+    await mention(at, MID_THREAD);
+    await hold(at, "100.000004", "one");
+    await hold(at, REPLY, "two");
+    let waits = 2;
+    const { judged, spoken } = await judgeSlowly(1_000, (ts) =>
+      ts === REPLY && waits-- > 0
+        ? {
+            judge: async () => ({
+              record: null,
+              left: [],
+              modelCalled: true,
+              waitedOut: true,
+            }),
+          }
+        : unread,
+    );
+    expect(judged).toEqual(["100.000004", REPLY, REPLY, REPLY]);
+    expect(
+      spoken.map(({ target, context }) => [
+        target.ts,
+        context.map((post) => post.ts),
+      ]),
+    ).toEqual([[REPLY, ["100.000004"]]]);
     expect(await open()).toBe(0);
   });
 
