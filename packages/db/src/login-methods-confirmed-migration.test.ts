@@ -73,7 +73,7 @@ async function connected(name: string, link: Record<string, string> | null) {
   return { userId, sessionId };
 }
 
-test("a way to sign in from a release that did not say confirms its person, unless its address alone connected it", async () => {
+test("a way to sign in from a release that did not say confirms its person only when the account was made with it", async () => {
   await client.query(
     "INSERT INTO workspaces (id, slug, name) VALUES ($1, 'acme', 'Acme')",
     [workspaceId],
@@ -83,14 +83,16 @@ test("a way to sign in from a release that did not say confirms its person, unle
   const byAddress = await connected("kim", { via: "verified_email" });
   await migrate(drizzle(client), { migrationsFolder: MIGRATIONS_FOLDER });
   // One an api of that release still writes while the two run side by side.
-  const late = await connected("noa", { via: "verified_email" });
+  const lateByAddress = await connected("noa", { via: "verified_email" });
+  const lateLinked = await connected("ira", { provider_id: "p" });
+  const lateMade = await connected("uma", null);
   await seedLoginProvider(db, { issuer: ISSUER });
   const confirmed = async (who: { userId: string; sessionId: string }) => {
     const method = await reauthMethod(db, who);
     return method?.kind === "provider" ? method.confirmed : null;
   };
   expect(await confirmed(made)).toBe(true);
-  expect(await confirmed(linked)).toBe(true);
-  expect(await confirmed(byAddress)).toBe(false);
-  expect(await confirmed(late)).toBe(false);
+  expect(await confirmed(lateMade)).toBe(true);
+  for (const who of [linked, byAddress, lateLinked, lateByAddress])
+    expect(await confirmed(who)).toBe(false);
 });

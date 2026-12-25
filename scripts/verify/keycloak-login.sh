@@ -209,7 +209,7 @@ row=$(sql "select u.password_hash is not null, (select count(*) from login_metho
 [ "$row" = "t|1|1" ] || fail "bo after the sign-in (password kept|oidc methods|receipts): ${row:-none}"
 confirmed=$(sql "select confirmed from login_methods where user_id = '$bo_id' and kind = 'oidc'")
 [ "$confirmed" = f ] || fail "bo's Keycloak method, joined by address, has confirmed = ${confirmed:-null}"
-echo "  bo: password kept, 1 Keycloak method for signing in only, 1 receipt"
+echo "  bo: password kept, 1 unconfirmed Keycloak method, 1 receipt"
 # The second sign-in takes the link, not the address.
 werft_logout
 sign_in_with_keycloak

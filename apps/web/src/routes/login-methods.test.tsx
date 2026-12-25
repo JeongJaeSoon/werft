@@ -256,7 +256,7 @@ describe("sign-in methods", () => {
     expect(left).toEqual([]);
   });
 
-  test("a way in connected unconfirmed is marked as for signing in only", async () => {
+  test("a way in that is unconfirmed is marked, and says how to confirm it", async () => {
     renderAt(
       PAGE,
       routes(
@@ -273,11 +273,13 @@ describe("sign-in methods", () => {
       ),
     );
     await listed();
-    const mark = text["loginMethods.signInOnly"];
-    expect(row("Google").textContent).toContain(mark);
-    expect(row("Keycloak").textContent).not.toContain(mark);
-    // And how to use it for more.
-    expect(screen.getByText(text["loginMethods.signInOnlyHint"])).toBeDefined();
+    for (const said of [
+      text["loginMethods.state.unconfirmed"],
+      text["loginMethods.unconfirmed"],
+    ]) {
+      expect(row("Google").textContent).toContain(said);
+      expect(row("Keycloak").textContent).not.toContain(said);
+    }
   });
 
   test("a session of an unconfirmed way removes that way alone", async () => {
@@ -311,13 +313,17 @@ describe("sign-in methods", () => {
         selector: "p",
       });
     expect(said()).toHaveLength(1);
+    // Said once: the row is marked and does not repeat it.
+    expect(row("Google").textContent).toContain(
+      text["loginMethods.state.unconfirmed"],
+    );
+    expect(screen.queryByText(text["loginMethods.unconfirmed"])).toBeNull();
     cleanup();
     await signedInWith(true);
     for (const name of [...others, "Google"]) {
       expect(button(unlinkOf(name)).disabled).toBe(false);
     }
     expect(said()).toHaveLength(0);
-    expect(screen.queryByText(text["loginMethods.signInOnlyHint"])).toBeNull();
   });
 
   test("a start the server refuses says why and stays", async () => {
@@ -391,13 +397,16 @@ describe("sign-in methods", () => {
     [0, text["loginMethods.unlinkTitle.password"]],
     [1, text["loginMethods.unlinkTitle"]],
   ])(
-    "the confirmation is titled by what it removes (%#)",
+    "the confirmation is titled by what it removes, and has the rest checked first (%#)",
     async (at, title) => {
       renderAt(PAGE, routes());
       await listed();
       screen.getAllByRole("button", { name: /로그인 연결 해제$/ })[at]?.click();
       const dialog = await screen.findByRole("dialog");
       expect(within(dialog).getByText(title)).toBeTruthy();
+      expect(dialog.textContent).toContain(
+        text["loginMethods.unlinkRemaining"],
+      );
     },
   );
 
@@ -590,7 +599,7 @@ describe("back from the provider", () => {
     expect(sessionStorage.getItem("ap.loginMethodLink")).toBe("s2");
   });
 
-  test("a link nobody confirmed says what it cannot be used for", async () => {
+  test("a link nobody confirmed says that it is unconfirmed", async () => {
     started();
     renderAt(back, {
       ...routes(

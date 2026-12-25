@@ -23,9 +23,9 @@ export const loginMethodsKo = {
   "loginMethods.link": "연결",
   "loginMethods.linkNamed": "{name} 로그인 연결",
   "loginMethods.starting": "이동하는 중…",
-  "loginMethods.signInOnly": "로그인에만 사용",
-  "loginMethods.signInOnlyHint":
-    "'로그인에만 사용'인 수단은 본인 확인을 거치지 않고 연결된 것이라, 프라이머리 오너를 넘길 때의 본인 확인에는 쓸 수 없습니다. 거기에도 쓰려면 원래 쓰던 수단으로 로그인해 그 연결을 해제하고 다시 연결하세요.",
+  "loginMethods.state.unconfirmed": "확인되지 않음",
+  "loginMethods.unconfirmed":
+    "이 로그인 방법은 아직 확인되지 않았습니다. 원래 방법으로 로그인해 연결을 끊고 다시 연결하면 확인됩니다.",
   "loginMethods.confirm.password":
     "본인인지 먼저 확인합니다. 비밀번호를 입력하면 {name} 로그인 화면으로 이동하고, 거기서 로그인하면 연결됩니다.",
   "loginMethods.confirm.passwordAction": "확인하고 계속",
@@ -47,7 +47,7 @@ export const loginMethodsKo = {
   "loginMethods.reason.last":
     "쓸 수 있는 로그인 수단이 이것뿐이라 연결을 해제할 수 없습니다.",
   "loginMethods.reason.unconfirmed":
-    "지금 쓰는 로그인은 본인 확인 없이 연결된 것이라 다른 로그인 수단을 해제할 수 없습니다. 원래 쓰던 수단으로 로그인한 뒤 해제하세요.",
+    "지금 쓰는 로그인 방법은 아직 확인되지 않았습니다. 원래 방법으로 로그인해 연결을 끊고 다시 연결하면 확인됩니다.",
   "loginMethods.reason.emergencyAdmin":
     "비상 관리자의 비밀번호는 해제할 수 없습니다. 먼저 다른 어드민을 비상 관리자로 지정하세요.",
   "loginMethods.none.title": "켜진 회사 로그인이 없습니다",
@@ -58,6 +58,8 @@ export const loginMethodsKo = {
   "loginMethods.unlinkConsequence":
     "해제하면 이 로그인으로는 이 계정에 들어올 수 없습니다. 이 로그인으로 들어온 세션은 모두 로그아웃되고, 지금 세션이 그중 하나면 함께 로그아웃됩니다. 나중에 다시 연결할 수 있습니다.",
   "loginMethods.unlinkPhoto": "Google에서 읽어 온 사진도 지워집니다.",
+  "loginMethods.unlinkRemaining":
+    "이 방법을 끊으면 남은 방법으로만 로그인할 수 있습니다. 남은 방법으로 로그인되는지 먼저 확인하세요.",
   "loginMethods.unlinkConsequence.password":
     "비밀번호가 지워지고, 다시 정할 수 없습니다. 비밀번호로 로그인한 세션은 모두 로그아웃되고, 지금 세션이 그중 하나면 함께 로그아웃됩니다.",
   "loginMethods.done.unlinked":
@@ -65,7 +67,7 @@ export const loginMethodsKo = {
   "loginMethods.done.linked":
     "{name} 로그인을 연결했습니다. 이제 이 로그인으로도 같은 계정에 들어옵니다.",
   "loginMethods.done.linkedUnconfirmed":
-    "{name} 로그인을 연결했습니다. 원래 쓰던 로그인 서비스가 본인 확인을 해 주지 않아 이 로그인은 로그인에만 쓸 수 있습니다. 프라이머리 오너를 넘길 때의 본인 확인에는 쓸 수 없습니다.",
+    "{name} 로그인을 연결했습니다. 이제 이 로그인으로도 같은 계정에 들어옵니다. 이 로그인 방법은 아직 확인되지 않았습니다.",
   "loginMethods.error.gone": "이미 없는 로그인 수단입니다.",
   "loginMethods.error.providerOff": "이 공급자는 지금 쓸 수 없습니다.",
   "loginMethods.callback.taken":
@@ -99,9 +101,9 @@ export const loginMethodsEn: Record<keyof typeof loginMethodsKo, string> = {
   "loginMethods.link": "Connect",
   "loginMethods.linkNamed": "Connect {name} login",
   "loginMethods.starting": "Going there…",
-  "loginMethods.signInOnly": "for signing in only",
-  "loginMethods.signInOnlyHint":
-    "A method marked “for signing in only” was connected without confirming it is you, so it cannot confirm you when you transfer the primary owner role. To use it for that too, sign in the way you did before, disconnect it, then connect it again.",
+  "loginMethods.state.unconfirmed": "not confirmed",
+  "loginMethods.unconfirmed":
+    "This sign-in method is not confirmed yet. Sign in with your original method, disconnect this one, then connect it again to confirm it.",
   "loginMethods.confirm.password":
     "First confirm it is you. Enter your password to go to the {name} sign-in page; signing in there connects it.",
   "loginMethods.confirm.passwordAction": "Confirm and continue",
@@ -123,7 +125,7 @@ export const loginMethodsEn: Record<keyof typeof loginMethodsKo, string> = {
   "loginMethods.reason.last":
     "This is the only way you can sign in, so it cannot be disconnected.",
   "loginMethods.reason.unconfirmed":
-    "The login you are using was connected without confirming it is you, so it cannot disconnect another sign-in method. Sign in the way you did before, then disconnect it.",
+    "The sign-in method you are using is not confirmed yet. Sign in with your original method, disconnect this one, then connect it again to confirm it.",
   "loginMethods.reason.emergencyAdmin":
     "The emergency admin keeps their password. Name another admin as emergency admin first.",
   "loginMethods.none.title": "No company login is turned on",
@@ -134,6 +136,8 @@ export const loginMethodsEn: Record<keyof typeof loginMethodsKo, string> = {
   "loginMethods.unlinkConsequence":
     "You can no longer sign in to this account with this login. Every session signed in with it is logged out, this one included if it is one of them. You can connect it again later.",
   "loginMethods.unlinkPhoto": "The photo read from Google is deleted too.",
+  "loginMethods.unlinkRemaining":
+    "Once you disconnect this method, you can sign in only with the ones that remain. Check first that you can sign in with one of them.",
   "loginMethods.unlinkConsequence.password":
     "Your password is erased and cannot be set again. Every session signed in with the password is logged out, this one included if it is one of them.",
   "loginMethods.done.unlinked":
@@ -141,7 +145,7 @@ export const loginMethodsEn: Record<keyof typeof loginMethodsKo, string> = {
   "loginMethods.done.linked":
     "Connected the {name} login. You now reach the same account with it too.",
   "loginMethods.done.linkedUnconfirmed":
-    "Connected the {name} login. Your earlier sign-in service could not confirm it is you, so this login is for signing in only. It cannot confirm you when you transfer the primary owner role.",
+    "Connected the {name} login. You now reach the same account with it too. This sign-in method is not confirmed yet.",
   "loginMethods.error.gone": "That sign-in method no longer exists.",
   "loginMethods.error.providerOff": "This provider cannot be used right now.",
   "loginMethods.callback.taken":
@@ -176,9 +180,9 @@ export const loginMethodsJa: Record<keyof typeof loginMethodsKo, string> = {
   "loginMethods.link": "連携",
   "loginMethods.linkNamed": "{name} ログインを連携",
   "loginMethods.starting": "移動中…",
-  "loginMethods.signInOnly": "ログインにのみ使用",
-  "loginMethods.signInOnlyHint":
-    "「ログインにのみ使用」の方法は本人確認なしで連携されたため、プライマリーオーナーを移すときの本人確認には使えません。本人確認にも使うには、元の方法でログインしてその連携を解除し、もう一度連携してください。",
+  "loginMethods.state.unconfirmed": "未確認",
+  "loginMethods.unconfirmed":
+    "このログイン方法はまだ確認されていません。元の方法でログインし、連携を解除してからもう一度連携すると確認されます。",
   "loginMethods.confirm.password":
     "先に本人確認をします。パスワードを入力すると {name} のログイン画面に移動し、そこでログインすると連携されます。",
   "loginMethods.confirm.passwordAction": "確認して続ける",
@@ -200,7 +204,7 @@ export const loginMethodsJa: Record<keyof typeof loginMethodsKo, string> = {
   "loginMethods.reason.last":
     "使用できるログイン方法がこれだけのため、連携を解除できません。",
   "loginMethods.reason.unconfirmed":
-    "使用中のログインは本人確認なしで連携されたため、ほかのログイン方法を解除できません。元の方法でログインしてから解除してください。",
+    "使用中のログイン方法はまだ確認されていません。元の方法でログインし、連携を解除してからもう一度連携すると確認されます。",
   "loginMethods.reason.emergencyAdmin":
     "緊急管理者のパスワードは解除できません。先に別の管理者を緊急管理者に指定してください。",
   "loginMethods.none.title": "有効な会社ログインがありません",
@@ -211,6 +215,8 @@ export const loginMethodsJa: Record<keyof typeof loginMethodsKo, string> = {
   "loginMethods.unlinkConsequence":
     "解除すると、このログインではこのアカウントに入れなくなります。このログインで入ったセッションはすべてログアウトされ、現在のセッションもその一つなら同じくログアウトされます。あとでまた連携できます。",
   "loginMethods.unlinkPhoto": "Googleから読み込んだ写真も削除されます。",
+  "loginMethods.unlinkRemaining":
+    "この方法の連携を解除すると、残りの方法でしかログインできません。残りの方法でログインできるか、先に確認してください。",
   "loginMethods.unlinkConsequence.password":
     "パスワードは消去され、設定し直すことはできません。パスワードでログインしたセッションはすべてログアウトされ、現在のセッションがその一つであれば一緒にログアウトされます。",
   "loginMethods.done.unlinked":
@@ -218,7 +224,7 @@ export const loginMethodsJa: Record<keyof typeof loginMethodsKo, string> = {
   "loginMethods.done.linked":
     "{name} ログインを連携しました。このログインでも同じアカウントに入れます。",
   "loginMethods.done.linkedUnconfirmed":
-    "{name} ログインを連携しました。元のログインサービスで本人確認ができなかったため、このログインはログインにのみ使用できます。プライマリーオーナーを移すときの本人確認には使用できません。",
+    "{name} ログインを連携しました。このログインでも同じアカウントに入れます。このログイン方法はまだ確認されていません。",
   "loginMethods.error.gone": "このログイン方法はすでにありません。",
   "loginMethods.error.providerOff": "このプロバイダーは今は使用できません。",
   "loginMethods.callback.taken":

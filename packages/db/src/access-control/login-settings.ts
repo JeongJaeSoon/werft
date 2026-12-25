@@ -278,16 +278,17 @@ export const userWorkspaceReceiptExists = (tx: Database, id: string) =>
 
 /**
  * Whether a way to sign in confirms its person. A row that does not say does,
- * unless it was connected by address alone, as the receipt of its link says.
+ * unless it was connected to an account there was: whoever wrote the receipt
+ * of such a link and no answer here had not asked (no `confirmed_with`).
  */
 export const confirmsPerson = (db: Database) => {
-  const linkedByAddress = receiptsWrittenWith(db, {
+  const linked = receiptsWrittenWith(db, {
     ownerIds: sql`(SELECT w.id::text FROM workspaces w)`,
     createdAt: sql`"login_methods"."created_at"`,
     operation: "link_login_method",
-    result: sql`jsonb_build_object('login_method_id', "login_methods"."id", 'via', 'verified_email')`,
+    result: sql`jsonb_build_object('login_method_id', "login_methods"."id")`,
   });
-  return sql<boolean>`coalesce(${loginMethods.confirmed}, ${notExists(linkedByAddress)})`;
+  return sql<boolean>`coalesce(${loginMethods.confirmed}, ${notExists(linked)})`;
 };
 
 async function recordOf(

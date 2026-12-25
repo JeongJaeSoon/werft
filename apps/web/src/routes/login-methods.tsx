@@ -110,12 +110,14 @@ function MethodRow({
   name,
   state,
   description,
+  todo,
   action,
 }: {
   readonly icon: TileIcon;
   readonly name: string;
   readonly state: { readonly label: string; readonly on: boolean };
   readonly description: ReactNode;
+  readonly todo?: string | undefined;
   readonly action?: ReactNode;
 }) {
   return (
@@ -142,6 +144,11 @@ function MethodRow({
         >
           {description}
         </Text>
+        {todo ? (
+          <Text as="span" className="block">
+            {todo}
+          </Text>
+        ) : null}
       </RowLines>
       {action ? <div className="ml-auto">{action}</div> : null}
     </li>
@@ -296,9 +303,10 @@ export function LoginMethods() {
   });
   const busy = held || unlink.isPending;
   // Signed in with one that is unconfirmed, a person removes that one alone.
-  const signInOnly =
-    list.data?.methods.filter((method) => method.confirmed === false) ?? [];
-  const unconfirmedHere = signInOnly.some((method) => method.current);
+  const unconfirmedHere =
+    list.data?.methods.some(
+      (method) => method.current && method.confirmed === false,
+    ) ?? false;
 
   const rows = () => {
     if (!list.data) return null;
@@ -345,10 +353,16 @@ export function LoginMethods() {
                         at: formatTimestamp(method.created_at, locale),
                       }),
                       method.confirmed === false &&
-                        t("loginMethods.signInOnly"),
+                        t("loginMethods.state.unconfirmed"),
                     ]
                       .filter(Boolean)
                       .join(" · ")
+              }
+              // Of the one in use, said above the list.
+              todo={
+                method.confirmed === false && !method.current
+                  ? t("loginMethods.unconfirmed")
+                  : undefined
               }
               action={
                 <Action
@@ -439,9 +453,6 @@ export function LoginMethods() {
               {t("loginMethods.stale")}
             </Text>
           )}
-          {signInOnly.length > 0 ? (
-            <Text as="p">{t("loginMethods.signInOnlyHint")}</Text>
-          ) : null}
           {/* Said here too: a phone shows no reason on a withheld button. */}
           {unconfirmedHere ? (
             <Text as="p">{t("loginMethods.reason.unconfirmed")}</Text>
@@ -506,6 +517,7 @@ export function LoginMethods() {
               : "loginMethods.unlinkConsequence",
           ),
           ...(removing?.photo_source ? [t("loginMethods.unlinkPhoto")] : []),
+          t("loginMethods.unlinkRemaining"),
         ].join(" ")}
         target={
           removing?.kind === "oidc"

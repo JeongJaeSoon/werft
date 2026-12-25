@@ -5259,7 +5259,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Auth",
     summary: "The signed-in user's own ways to sign in",
     description:
-      "The password and the provider accounts linked to the signed-in user, whether each can be used now (`usable`: a password that is set, or a provider that is on), and the providers that are on and not linked yet (`linkable`). `can_change` is false once the session is older than ten minutes: sign in again to link or remove one. `confirmed` is false for a way that was connected without the user confirming it with one they had: one linked by its address alone, or from a session or a provider that could not confirm them. It signs the user in and confirms nothing else as them. `current` marks the way this session was signed in with. It changes nothing.",
+      "The password and the provider accounts linked to the signed-in user, whether each can be used now (`usable`: a password that is set, or a provider that is on), and the providers that are on and not linked yet (`linkable`). `can_change` is false once the session is older than ten minutes: sign in again to link or remove one. `confirmed` is false for a way that was connected without the user confirming it with one they had: one linked by its address alone, from a session or a provider that could not confirm them, or by a release that did not ask. It signs the user in and confirms nothing else as them. `current` marks the way this session was signed in with. It changes nothing.",
     auth: "session",
     success: {
       status: 200,
