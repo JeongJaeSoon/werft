@@ -164,9 +164,9 @@ export const sessionsKo = {
   "session.blocked.sourceDeleted":
     "원본 Slack 메시지가 지워져 세션이 멈췄습니다.",
   "session.checkpointHeld.tooLarge":
-    "작업 공간이 저장 지점의 크기 상한을 넘어 저장하지 못했습니다. 계속 저장하지 못하면 작업을 멈추고, 저장하지 못한 변경은 사라집니다. 큰 파일을 지우거나 작업 공간 밖으로 옮기면 풀립니다. 커밋은 256 MiB까지만 저장되므로, 큰 파일을 커밋했다면 그 커밋도 되돌려야 합니다.",
+    "작업 공간이 저장 지점의 크기 상한을 넘어 저장하지 못했습니다. 저장할 때까지 이 세션이 작업 자리를 계속 씁니다. 큰 파일을 지우거나 작업 공간 밖으로 옮기면 풀립니다. 커밋은 256 MiB까지만 저장되므로, 큰 파일을 커밋했다면 그 커밋도 되돌려야 합니다.",
   "session.checkpointHeld.failed":
-    "작업 공간의 저장 지점을 남기지 못했습니다. 계속 저장하지 못하면 작업을 멈추고, 저장하지 못한 변경은 사라집니다.",
+    "작업 공간의 저장 지점을 남기지 못했습니다. 저장할 때까지 이 세션이 작업 자리를 계속 씁니다.",
   "session.progress.tools": "도구 호출 {count}",
   "session.progress.toolsAtLeast": "도구 호출 {count}+",
   "session.progress.time": "시간 {duration}",
@@ -644,9 +644,9 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
   "session.blocked.sourceDeleted":
     "The Slack message it came from was deleted, so the session stopped.",
   "session.checkpointHeld.tooLarge":
-    "The workspace is over the checkpoint storage limit, so it could not be saved. If it still cannot be saved, the work stops and the changes that were not saved are lost. Delete large files or move them out of the workspace to free it. Commits are saved only up to 256 MiB, so a commit that added a large file has to be undone too.",
+    "The workspace is over the checkpoint storage limit, so it could not be saved. Until it is, this session keeps holding its place to run. Delete large files or move them out of the workspace to free it. Commits are saved only up to 256 MiB, so a commit that added a large file has to be undone too.",
   "session.checkpointHeld.failed":
-    "The workspace could not be saved to a checkpoint. If it still cannot be saved, the work stops and the changes that were not saved are lost.",
+    "The workspace could not be saved to a checkpoint. Until it is, this session keeps holding its place to run.",
   "session.progress.tools": "Tool calls {count}",
   "session.progress.toolsAtLeast": "Tool calls {count}+",
   "session.progress.time": "Time {duration}",
@@ -1132,9 +1132,9 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
   "session.blocked.sourceDeleted":
     "元の Slack メッセージが削除されたため、セッションは停止しました。",
   "session.checkpointHeld.tooLarge":
-    "作業スペースが保存ポイントの容量上限を超えたため、保存できませんでした。このまま保存できないと作業を止め、保存できなかった変更は失われます。大きなファイルを削除するか作業スペースの外へ移すと解放されます。コミットは 256 MiB までしか保存されないため、大きなファイルをコミットした場合はそのコミットも取り消す必要があります。",
+    "作業スペースが保存ポイントの容量上限を超えたため、保存できませんでした。保存できるまで、このセッションは作業枠を使い続けます。大きなファイルを削除するか作業スペースの外へ移すと解放されます。コミットは 256 MiB までしか保存されないため、大きなファイルをコミットした場合はそのコミットも取り消す必要があります。",
   "session.checkpointHeld.failed":
-    "作業スペースの保存ポイントを残せませんでした。このまま保存できないと作業を止め、保存できなかった変更は失われます。",
+    "作業スペースの保存ポイントを残せませんでした。保存できるまで、このセッションは作業枠を使い続けます。",
   "session.progress.tools": "ツール呼び出し {count}",
   "session.progress.toolsAtLeast": "ツール呼び出し {count}+",
   "session.progress.time": "時間 {duration}",

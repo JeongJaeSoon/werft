@@ -22,6 +22,14 @@ export const UNSAVED_RULES = {
   unwaitedMs: 6 * HOUR_MS,
 } as const;
 
+/**
+ * Whether a worker is told to go without what it cannot save. Off until the
+ * release before this one also reads `sessions.unsaved_turn_sequence`: one
+ * that does not, still running beside this one or gone back to, holds such a
+ * session for a decision, and none of those goes on from its last checkpoint.
+ */
+export const LEAVES_UNSAVED: boolean = false;
+
 /** A stretch of failing saves, which its thread is told of once. */
 export type FailingSaves = {
   /** The pointer, which does not move while every save fails; null for none. */

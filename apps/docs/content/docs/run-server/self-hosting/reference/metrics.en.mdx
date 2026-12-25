@@ -179,8 +179,7 @@ These values are in the logs, not in Prometheus. A log line carries the name in 
 
 | `metric` | Logged by | Value | Fields to split by |
 |---|---|---|---|
-| `worker_stops_total` | worker | `1`, when an attempt ends | `kind`, `cause` (`drain_signal` is a termination signal, `drain_requested` means the server hands out no more input, `budget_exceeded` is the cost or token budget, `unsaved` means it stopped without the save it could not make, anything else repeats `kind`) |
-| `unsaved_releases_total` | control-host | `1`, when the session of a worker that stopped without saving is left to carry on from its last checkpoint | `reason` (the values of `werft_sessions_unsaved`) |
+| `worker_stops_total` | worker | `1`, when an attempt ends | `kind`, `cause` (`drain_signal` is a termination signal, `drain_requested` means the server hands out no more input, `budget_exceeded` is the cost or token budget, anything else repeats `kind`) |
 | `drain_capture_owed_seconds` | worker | Seconds spent on the checkpoint still owed while leaving | `result` (`captured`, `budget_spent`, `failed`), `asked_by` (`signal`, `gateway`), `capture_seconds` |
 | `budget_capture_owed_seconds` | worker | Seconds spent on that checkpoint when a spent budget ends the worker | `result` (`captured`, `failed`) |
 | `workspace_reuse_declined` | worker | `1`, when a worker was offered the work folder left behind and restored over it | `reason` (below) |

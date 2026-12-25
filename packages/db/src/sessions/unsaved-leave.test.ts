@@ -2,7 +2,11 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import type { PGlite } from "@electric-sql/pglite";
 import { type CheckpointBlockReason, unsavedWorkOf } from "@werft-ai/contracts";
 import { createLogger, MemoryLogSink } from "@werft-ai/observability";
-import { type SessionCatalog, UNSAVED_RULES } from "@werft-ai/platform";
+import {
+  LEAVES_UNSAVED,
+  type SessionCatalog,
+  UNSAVED_RULES,
+} from "@werft-ai/platform";
 import { testCaller } from "@werft-ai/testkit/callers";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, eq, isNotNull, sql } from "drizzle-orm";
@@ -35,7 +39,8 @@ import { unsavedAtPoll } from "./unsaved-leave.ts";
 /*
  * An idle worker whose saves keep failing gives its seat back without them:
  * the thread is told first, the worker goes only once told to by its poll,
- * and its session goes on from its last checkpoint with no one asked.
+ * and its session goes on from its last checkpoint with no one asked. This
+ * release takes such a session over but sends no worker away itself.
  */
 
 const CATALOG: SessionCatalog = testSessionCatalog({
@@ -81,15 +86,19 @@ afterEach(async () => {
 const ago = (seconds: number) =>
   sql`clock_timestamp() - ${seconds} * interval '1 second'`;
 
-const work = () =>
+/** `true` is a release that sends workers away; the default is this one. */
+const work = (leavesUnsaved = LEAVES_UNSAVED) =>
   createPostgresWorkerUnitOfWork(db, {
     logger: createLogger({ sinks: [logs] }),
+    leavesUnsaved,
   });
-const gateway = () => testWorkerGateway(db, CATALOG, { work: work() });
-const store = () =>
+const gateway = (leavesUnsaved = LEAVES_UNSAVED) =>
+  testWorkerGateway(db, CATALOG, { work: work(leavesUnsaved) });
+const store = (leavesUnsaved = LEAVES_UNSAVED) =>
   createPostgresSchedulerStore(db, {
     connectForLock: () => Promise.reject(new Error("no pass runs here")),
     sessionBudget: { costUsd: 1_000, tokens: null },
+    leavesUnsaved,
   });
 
 /** A claimed worker whose session's first turn is still running. */
@@ -199,7 +208,7 @@ async function otherSaved(savedS: number): Promise<Worker> {
 }
 
 const poll = (worker: Worker) =>
-  gateway().nextInput(worker.principal, worker.scope);
+  gateway(true).nextInput(worker.principal, worker.scope);
 const leaves = async (worker: Worker) =>
   (await poll(worker)).leave_unsaved === true;
 
@@ -264,26 +273,6 @@ describe("telling the thread that saves fail", () => {
     }
   });
 
-  test("passes on that a workspace is too large, whose own line may have told already", async () => {
-    const seen: boolean[] = [];
-    for (const reason of ["workspace_too_large", "publish_failed"] as const) {
-      const fenced = await acquireFence(
-        db,
-        (await failing({ toldS: null, reason })).fence,
-      );
-      if (fenced.outcome !== "ok") throw new Error(fenced.outcome);
-      const tellSavesFailing = async (
-        _: Database,
-        { tooLarge }: { tooLarge: boolean },
-      ) => {
-        seen.push(tooLarge);
-        return null;
-      };
-      await unsavedAtPoll(db, { tellSavesFailing }, fenced, false);
-    }
-    expect(seen).toEqual([true, false]);
-  });
-
   test("a save that commits, and the next claim, end what was told", async () => {
     const worker = await failing({ idleS: MINUTE });
     await append(worker);
@@ -302,8 +291,24 @@ describe("telling the worker to go", () => {
     ["told of less long ago", LATE, toldS - 30, false],
     ["both past", untilS + 5, toldS + 5, true],
   ] as const)("nobody waits, %s", async (_, idleS, told, goes) => {
-    expect(await leaves(await failing({ idleS, toldS: told }))).toBe(goes);
+    const worker = await failing({ idleS, toldS: told });
+    await otherSaved(MINUTE);
+    expect(await leaves(worker)).toBe(goes);
   });
+
+  test.each([
+    ["none saved at all", null],
+    ["one saved before the thread was told, after the last turn", LATE + 5],
+  ] as const)(
+    "stays however long while no other session is saved: %s",
+    async (_, savedS) => {
+      const worker = await failing({ idleS: LATE * 2, toldS: LATE });
+      if (savedS !== null) await otherSaved(savedS);
+      expect(await leaves(worker)).toBe(false);
+      await otherSaved(MINUTE);
+      expect(await leaves(worker)).toBe(true);
+    },
+  );
 
   test("not while a turn waits: it is handed out instead, and nobody is told", async () => {
     const worker = await failing({ toldS: null });
@@ -337,16 +342,17 @@ describe("telling the worker to go", () => {
     "not a worker that goes for another reason: %s",
     async (why, deps) => {
       const worker = await failing();
+      await otherSaved(MINUTE);
       if (why === "drained") {
         await db
           .update(workerLaunches)
           .set({ drainRequestedAt: new Date() })
           .where(eq(workerLaunches.executionId, worker.executionId));
       }
-      const answer = await testWorkerGateway(db, CATALOG, deps).nextInput(
-        worker.principal,
-        worker.scope,
-      );
+      const answer = await testWorkerGateway(db, CATALOG, {
+        work: work(true),
+        ...deps,
+      }).nextInput(worker.principal, worker.scope);
       expect(answer.draining === true || answer.reason !== undefined).toBe(
         true,
       );
@@ -360,9 +366,9 @@ describe("a person waits for the seat", () => {
 
   /** Whether the scheduler may ask the worker, and what its poll then says. */
   async function askable(worker: Worker) {
-    const { workers } = await store().backgroundWaits(DOCKER);
+    const { workers } = await store(true).backgroundWaits(DOCKER);
     const listed = workers.find((w) => w.executionId === worker.executionId);
-    const outcome = await store().requestSeatHandover(worker.ref, 120);
+    const outcome = await store(true).requestSeatHandover(worker.ref, 120);
     return { listed, outcome };
   }
 
@@ -390,6 +396,7 @@ describe("a person waits for the seat", () => {
 
   test.each([
     ["no session saved since", waitedS + 5, waitedS + 5, waitedS + 60],
+    ["one saved since the turn only", waitedS + 90, waitedS + 5, waitedS + 60],
     ["idle for less than ten minutes", waitedS - 30, waitedS + 5, MINUTE],
     ["told less than ten minutes ago", waitedS + 5, waitedS - 30, MINUTE],
   ] as const)("not asked: %s", async (_, idleS, toldS, savedS) => {
@@ -422,6 +429,82 @@ describe("a person waits for the seat", () => {
   });
 });
 
+describe("this release, which sends no worker away", () => {
+  /** The ways it may tell the thread, and which a poll took. */
+  async function polled(worker: Worker) {
+    const fenced = await acquireFence(db, worker.fence);
+    if (fenced.outcome !== "ok") throw new Error(fenced.outcome);
+    const said: unknown[] = [];
+    const answer = await unsavedAtPoll(
+      db,
+      {
+        tellNotSaved: async (_, input) => void said.push(input),
+        tellSavesFailing: () => Promise.reject(new Error("gives work up")),
+      },
+      fenced,
+      { asked: false, leaves: false },
+    );
+    expect(answer).toBeNull();
+    return said;
+  }
+
+  test.each([["never told", null] as const, ["told by a later one", LATE]])(
+    "keeps a worker past every limit, whoever waits for its seat: %s",
+    async (_, toldS) => {
+      const worker = await failing({ toldS });
+      await otherSaved(MINUTE);
+      const before = await rowOf(worker);
+      const { workers } = await store().backgroundWaits(DOCKER);
+      expect(workers).toEqual([]);
+      expect(await store().requestSeatHandover(worker.ref, 120)).toBe(
+        "not_waiting",
+      );
+      // Nor when a later release's scheduler asked it to.
+      await db
+        .update(workerLaunches)
+        .set({ handoverRequestedAt: ago(1) })
+        .where(eq(workerLaunches.executionId, worker.executionId));
+      const answer = await gateway().nextInput(worker.principal, worker.scope);
+      expect(answer.leave_unsaved).toBeUndefined();
+      // What it says is no warning a later release may count.
+      expect((await rowOf(worker)).unsavedToldAt).toEqual(before.unsavedToldAt);
+    },
+  );
+
+  test("tells the thread that nothing is saved, as late as a later one would warn it", async () => {
+    const afterS = UNSAVED_RULES.tellAfterMs / 1_000;
+    const early = await failing({ idleS: afterS - 30, toldS: null });
+    expect(await polled(early)).toEqual([]);
+
+    const due = await failing({ idleS: afterS + 5, toldS: null });
+    const stretch = {
+      sessionId: due.sessionId,
+      pointerRevision: 0,
+      unsavedTurn: null,
+      repository: true,
+    };
+    expect(await polled(due)).toEqual([{ ...stretch, tooLarge: false }]);
+    await db
+      .update(sessions)
+      .set({
+        checkpointPendingReason: "workspace_too_large",
+        repositoryMode: "none",
+        repositoryId: null,
+        repoUrl: null,
+        branch: null,
+      })
+      .where(eq(sessions.id, due.sessionId));
+    expect(await polled(due)).toEqual([
+      { ...stretch, tooLarge: true, repository: false },
+    ]);
+  });
+
+  test("says nothing more of a session a later one warned", async () => {
+    expect(await polled(await failing())).toEqual([]);
+  });
+});
+
+/* The worker and the warning may be a later release's: this one takes it. */
 describe("the release of a worker that went without its last save", () => {
   test("leaves the session active on its last checkpoint, told once, with no one asked", async () => {
     const worker = await failing();

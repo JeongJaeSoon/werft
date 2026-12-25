@@ -168,8 +168,7 @@ chart는 경보 규칙을 싣지 않는다. Prometheus 규칙 예시는 [지표 
 
 | `metric` | 남기는 곳 | 값 | 나눠 보는 필드 |
 |---|---|---|---|
-| `worker_stops_total` | worker | `1`, attempt가 끝날 때 | `kind`, `cause`(`drain_signal`은 종료 신호, `drain_requested`는 서버가 입력을 더 주지 않음, `budget_exceeded`는 비용·토큰 예산, `unsaved`는 끝내 저장하지 못한 채 내려감, 그 밖은 `kind`와 같음) |
-| `unsaved_releases_total` | control-host | `1`, 저장하지 못한 채 내려간 worker의 세션을 마지막 checkpoint에서 이어 가게 할 때 | `reason`(`werft_sessions_unsaved`와 같은 값) |
+| `worker_stops_total` | worker | `1`, attempt가 끝날 때 | `kind`, `cause`(`drain_signal`은 종료 신호, `drain_requested`는 서버가 입력을 더 주지 않음, `budget_exceeded`는 비용·토큰 예산, 그 밖은 `kind`와 같음) |
 | `drain_capture_owed_seconds` | worker | 내려가며 남은 저장에 쓴 초 | `result`(`captured`, `budget_spent`, `failed`), `asked_by`(`signal`, `gateway`), `capture_seconds` |
 | `budget_capture_owed_seconds` | worker | 예산이 다해 내려가며 저장에 쓴 초 | `result`(`captured`, `failed`) |
 | `workspace_reuse_declined` | worker | `1`, 남은 작업 폴더를 그대로 쓰라고 받았지만 되살렸을 때 | `reason`(아래) |

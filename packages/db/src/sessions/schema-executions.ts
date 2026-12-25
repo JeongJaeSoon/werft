@@ -629,7 +629,7 @@ export const workerLaunches = pgTable(
       .on(table.slotReleasedAt)
       .where(sql`${table.handoverToldAt} IS NOT NULL`),
     // The launches that ended since a given time: whose sessions saved since
-    // then, while another's saves fail (`leavesUnsavedForPerson`).
+    // then, while another's saves fail (`mayLeaveUnsaved`).
     index("worker_launches_released_idx")
       .on(table.slotReleasedAt)
       .where(sql`${table.slotReleasedAt} IS NOT NULL`),

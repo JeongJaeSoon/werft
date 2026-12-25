@@ -27,6 +27,8 @@ import {
   modelCutDedupeKey,
   modelCutEventMessage,
   modelCutNoticeText,
+  notSavedDedupeKey,
+  notSavedNoticeText,
   releaseUnappliedDedupeKey,
   releaseUnappliedNoticeText,
   remoteBaseRefusedDedupeKey,
@@ -413,19 +415,24 @@ export function enqueueRemoteBaseRefusedNotices(
 }
 
 /**
- * The thread hears that its work is not being saved, once a stretch. A
- * workspace over its limit has said so by its own line when it was first
- * refused, unless that was before an earlier worker went without its work.
+ * The thread hears that its work is not being saved while its worker stays,
+ * once a stretch. A workspace over its limit has said so by its own line
+ * when it was first refused, unless that was before an earlier worker went
+ * without its work.
  */
-export async function tellSavesFailing(
+export async function tellNotSaved(
   tx: Database,
-  input: FailingSaves & { sessionId: string; tooLarge: boolean },
-): Promise<Date | null> {
+  input: FailingSaves & {
+    sessionId: string;
+    tooLarge: boolean;
+    repository: boolean;
+  },
+): Promise<void> {
   const { sessionId } = input;
   const link = await sessionNoticeThread(tx, sessionId, "through_mute");
-  if (!link) return dbNow(tx);
+  if (!link) return;
   const dedupeKey = (workspaceId: string, linkId: string) =>
-    savesFailingDedupeKey(workspaceId, sessionId, input, linkId);
+    notSavedDedupeKey(workspaceId, sessionId, input, linkId);
   const keys = [dedupeKey(link.workspaceId, link.id)];
   if (input.tooLarge && input.unsavedTurn === null) {
     keys.push(
@@ -438,9 +445,36 @@ export async function tellSavesFailing(
     );
   }
   const [told] = await tx
-    .select({ status: slackOutbox.status, slackTs: slackOutbox.slackTs })
+    .select({ id: slackOutbox.id })
     .from(slackOutbox)
     .where(inArray(slackOutbox.dedupeKey, keys))
+    .limit(1);
+  if (told !== undefined) return;
+  await enqueueThreadNotice(tx, sessionId, {
+    throughMute: true,
+    text: (locale) => notSavedNoticeText(locale, input.repository),
+    dedupeKey,
+  });
+}
+
+/**
+ * The thread hears that work which still cannot be saved is given up, once a
+ * stretch. Only this line counts as told: the others about a save that
+ * failed do not say that anything is lost.
+ */
+export async function tellSavesFailing(
+  tx: Database,
+  input: FailingSaves & { sessionId: string },
+): Promise<Date | null> {
+  const { sessionId } = input;
+  const link = await sessionNoticeThread(tx, sessionId, "through_mute");
+  if (!link) return dbNow(tx);
+  const dedupeKey = (workspaceId: string, linkId: string) =>
+    savesFailingDedupeKey(workspaceId, sessionId, input, linkId);
+  const [told] = await tx
+    .select({ status: slackOutbox.status, slackTs: slackOutbox.slackTs })
+    .from(slackOutbox)
+    .where(eq(slackOutbox.dedupeKey, dedupeKey(link.workspaceId, link.id)))
     .limit(1);
   if (told === undefined) {
     const written = await enqueueThreadNotice(tx, sessionId, {
@@ -518,6 +552,7 @@ export const slackSessionThreadNotices: SessionThreadNotices = {
   enqueueCheckpointStashNotices,
   enqueueWorkspaceReplacedNotices,
   enqueueRemoteBaseRefusedNotices,
+  tellNotSaved,
   tellSavesFailing,
   enqueueUnsavedWorkNotice,
   enqueueMutedUnsavedDrainNotice,

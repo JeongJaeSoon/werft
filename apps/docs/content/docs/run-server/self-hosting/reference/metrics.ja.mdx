@@ -179,8 +179,7 @@ chart はアラートルールを含みません。Prometheus ルールの例は
 
 | `metric` | 記録する側 | 値 | 分けて見るフィールド |
 |---|---|---|---|
-| `worker_stops_total` | worker | attempt が終わるときに `1` | `kind`、`cause`（`drain_signal` は終了シグナル、`drain_requested` はサーバーがこれ以上入力を渡さない場合、`budget_exceeded` は費用・トークンの予算、`unsaved` は最後まで保存できずに止まった場合、それ以外は `kind` と同じ） |
-| `unsaved_releases_total` | control-host | 保存できずに止まった worker のセッションを、最後の checkpoint から続けさせるときに `1` | `reason`（`werft_sessions_unsaved` と同じ値） |
+| `worker_stops_total` | worker | attempt が終わるときに `1` | `kind`、`cause`（`drain_signal` は終了シグナル、`drain_requested` はサーバーがこれ以上入力を渡さない場合、`budget_exceeded` は費用・トークンの予算、それ以外は `kind` と同じ） |
 | `drain_capture_owed_seconds` | worker | 終了時に残っていた checkpoint の保存にかかった秒数 | `result`（`captured`、`budget_spent`、`failed`）、`asked_by`（`signal`、`gateway`）、`capture_seconds` |
 | `budget_capture_owed_seconds` | worker | 予算を使い切って終了するときの保存にかかった秒数 | `result`（`captured`、`failed`） |
 | `workspace_reuse_declined` | worker | 残った作業フォルダーを使うよう渡されたが復元し直したときに `1` | `reason`（下表） |

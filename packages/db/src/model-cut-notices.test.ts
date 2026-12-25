@@ -46,10 +46,12 @@ import {
   warnNearTranscriptLimit,
 } from "./sessions/worker-unit-of-work.ts";
 import {
+  enqueueCheckpointStorageLimitNotices,
   enqueueDrainHeldNotice,
   enqueueModelCutNotices,
   enqueueUnsavedWorkNotice,
   slackSessionThreadNotices,
+  tellNotSaved,
   tellSavesFailing,
 } from "./surface/model-cut-notices.ts";
 import { createPostgresSlackOutboxStore } from "./surface/slack-outbox.ts";
@@ -1031,7 +1033,7 @@ describe("a workspace over what one checkpoint may pin", () => {
       },
     ]);
     expect(rows[0]?.body.text).toContain(
-      "저장본이 상한(전체 10GB, 커밋 256MB)을 넘어 저장하지 못했어요. 계속 저장하지 못하면 작업을 멈추고, 저장하지 못한 변경은 사라져요. 큰 파일을 지우거나 작업 공간 밖으로 옮기면 풀려요. 큰 파일을 커밋했다면 그 커밋도 되돌려야 해요.",
+      "저장본이 상한(전체 10GB, 커밋 256MB)을 넘어 이 작업은 자리를 계속 쓰고 있어요. 큰 파일을 지우거나 작업 공간 밖으로 옮기면 풀려요. 큰 파일을 커밋했다면 그 커밋도 되돌려야 해요.",
     );
     expect(
       (await db.select().from(sessions).where(eq(sessions.id, w.sessionId)))[0]
@@ -1095,7 +1097,7 @@ describe("a workspace over what one checkpoint may pin", () => {
 
     const rows = await w.outbox();
     expect(rows.map((row) => row.body.text)).toEqual([
-      "추적하지 않는 파일이 12,000개로, 담을 수 있는 10,000개를 넘었어요. 계속 저장하지 못하면 작업을 멈추고, 저장하지 못한 변경은 사라져요. 파일을 지우거나 .gitignore에 넣으면 다음 저장 때 풀려요. 그 파일들은 저장본에 담기지 않아요.",
+      "추적하지 않는 파일이 12,000개로, 담을 수 있는 10,000개를 넘었어요. 그래서 이 작업은 자리를 계속 쓰고 있어요. 파일을 지우거나 .gitignore에 넣으면 다음 저장 때 풀려요. 그 파일들은 저장본에 담기지 않아요.",
     ]);
   });
 
@@ -1119,7 +1121,7 @@ describe("a workspace over what one checkpoint may pin", () => {
     });
 
     expect((await w.outbox()).map((row) => row.body.text)).toEqual([
-      "저장본이 상한(전체 10GB, 커밋 256MB)을 넘어 저장하지 못했어요. 계속 저장하지 못하면 작업을 멈추고, 저장하지 못한 변경은 사라져요. 큰 파일을 지우거나 작업 공간 밖으로 옮기면 풀려요. 큰 파일을 커밋했다면 그 커밋도 되돌려야 해요.",
+      "저장본이 상한(전체 10GB, 커밋 256MB)을 넘어 이 작업은 자리를 계속 쓰고 있어요. 큰 파일을 지우거나 작업 공간 밖으로 옮기면 풀려요. 큰 파일을 커밋했다면 그 커밋도 되돌려야 해요.",
     ]);
   });
 });
@@ -1540,12 +1542,18 @@ describe("a session stopped at a claim because its model left the list", () => {
 });
 
 describe("a session whose saves keep failing", () => {
-  const failing = (sessionId: string, more: { tooLarge?: boolean } = {}) =>
-    tellSavesFailing(db, {
+  const failing = (sessionId: string) =>
+    tellSavesFailing(db, { sessionId, pointerRevision: 1, unsavedTurn: null });
+  const notSaved = (
+    sessionId: string,
+    more: Partial<Parameters<typeof tellNotSaved>[1]> = {},
+  ) =>
+    tellNotSaved(db, {
       sessionId,
       pointerRevision: 1,
       unsavedTurn: null,
       tooLarge: false,
+      repository: true,
       ...more,
     });
   /** Starts sending every queued post, and gives those that may go. */
@@ -1604,7 +1612,77 @@ describe("a session whose saves keep failing", () => {
     expect(await failing(w.sessionId)).toBeInstanceOf(Date);
   });
 
-  test("the notice of a workspace over its limit is the one post, for that reason only", async () => {
+  test.each([
+    [
+      "ko",
+      true,
+      "작업을 저장하지 못하고 있어요. 계속 다시 시도할게요. 그 전에 작업이 끊기면 저장하지 못한 변경은 사라질 수 있으니, 중요한 것은 지금 GitHub에 올리거나 여기에 보내 달라고 말해 주세요.",
+    ],
+    [
+      "ko",
+      false,
+      "작업을 저장하지 못하고 있어요. 계속 다시 시도할게요. 그 전에 작업이 끊기면 저장하지 못한 변경은 사라질 수 있으니, 중요한 것은 지금 여기에 보내 달라고 말해 주세요.",
+    ],
+    [
+      "en",
+      true,
+      "I can't save this work right now. I'll keep trying. If the work is interrupted before then, unsaved changes may be lost, so if anything is important, ask me to push it to GitHub or post it here now.",
+    ],
+    [
+      "en",
+      false,
+      "I can't save this work right now. I'll keep trying. If the work is interrupted before then, unsaved changes may be lost, so if anything is important, ask me to post it here now.",
+    ],
+    [
+      "ja",
+      true,
+      "現在、作業を保存できていません。引き続き再試行します。その前に作業が中断されると、保存されていない変更が失われる可能性があります。大切なものは、今すぐGitHubにプッシュするか、ここに投稿するよう伝えてください。",
+    ],
+    [
+      "ja",
+      false,
+      "現在、作業を保存できていません。引き続き再試行します。その前に作業が中断されると、保存されていない変更が失われる可能性があります。大切なものは、今すぐここに投稿するよう伝えてください。",
+    ],
+  ] as const)(
+    "says once a stretch that nothing is saved, in a muted thread too (%s, repository: %p)",
+    async (locale, repository, text) => {
+      const w = await world();
+      const creator = await w.person("creator", { locale });
+      await w.startSession(creator);
+      await w.thread(creator, { muted: true });
+      await notSaved(w.sessionId, { repository });
+      const post = await sending();
+      expect(post.texts).toEqual([text]);
+      await post.taken("1762650000.000100");
+      await notSaved(w.sessionId, { repository });
+      expect(await w.outbox()).toHaveLength(1);
+
+      // Saved since, and failing again.
+      await notSaved(w.sessionId, { repository, pointerRevision: 2 });
+      expect((await sending()).texts).toEqual([text]);
+    },
+  );
+
+  test("no other line about a failed save counts as the warning that work is given up", async () => {
+    const w = await world();
+    const creator = await w.person("creator", { locale: "en" });
+    await w.startSession(creator);
+    await w.thread(creator);
+    await notSaved(w.sessionId);
+    await enqueueCheckpointStorageLimitNotices(db, {
+      sessionId: w.sessionId,
+      pointerRevision: 1,
+      limitBytes: 10 * 1024 ** 3,
+    });
+    const earlier = await sending();
+    expect(earlier.texts).toHaveLength(2);
+    await earlier.taken("1762650000.000100");
+
+    expect(await failing(w.sessionId)).toBeNull();
+    expect((await sending()).texts).toEqual([savesFailingNoticeText("en")]);
+  });
+
+  test("a workspace over its limit has said so by its own line, for that reason only", async () => {
     const w = await world();
     const creator = await w.person("creator");
     await w.startSession(creator);
@@ -1622,10 +1700,13 @@ describe("a session whose saves keep failing", () => {
     });
     expect(await w.outbox()).toHaveLength(1);
 
-    expect(await failing(w.sessionId, { tooLarge: true })).toBeNull();
+    await notSaved(w.sessionId, { tooLarge: true });
     expect(await w.outbox()).toHaveLength(1);
-    expect(await failing(w.sessionId)).toBeNull();
+    // A worker that went without its work since began another stretch.
+    await notSaved(w.sessionId, { tooLarge: true, unsavedTurn: 2 });
     expect(await w.outbox()).toHaveLength(2);
+    await notSaved(w.sessionId);
+    expect(await w.outbox()).toHaveLength(3);
   });
 
   test("once given up, the thread hears from when it goes on, once for the turn", async () => {

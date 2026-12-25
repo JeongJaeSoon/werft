@@ -33,7 +33,7 @@ test("a transcript past 80% says how far it went and how to move on, in each lan
 test("names the limit as a person reads it, in each language", () => {
   const limit = 10 * 1024 ** 3;
   expect(checkpointStorageLimitNoticeText("ko", limit)).toBe(
-    "저장본이 상한(전체 10GB, 커밋 256MB)을 넘어 저장하지 못했어요. 계속 저장하지 못하면 작업을 멈추고, 저장하지 못한 변경은 사라져요. 큰 파일을 지우거나 작업 공간 밖으로 옮기면 풀려요. 큰 파일을 커밋했다면 그 커밋도 되돌려야 해요.",
+    "저장본이 상한(전체 10GB, 커밋 256MB)을 넘어 이 작업은 자리를 계속 쓰고 있어요. 큰 파일을 지우거나 작업 공간 밖으로 옮기면 풀려요. 큰 파일을 커밋했다면 그 커밋도 되돌려야 해요.",
   );
   expect(checkpointStorageLimitNoticeText("ja", limit)).toContain(
     "全体 10GB、コミット 256MB",
@@ -96,7 +96,7 @@ test.each([
   const text = (locale: "ko" | "ja" | "en") =>
     checkpointStorageLimitNoticeText(locale, 10 * GB, refusal);
   expect(
-    text("ko").startsWith(`${ko} 계속 저장하지 못하면 작업을 멈추고,`),
+    text("ko").startsWith(`${ko} 그래서 이 작업은 자리를 계속 쓰고 있어요.`),
   ).toBe(true);
   expect(text("ja")).toContain(ja);
   expect(text("en")).toContain(en);

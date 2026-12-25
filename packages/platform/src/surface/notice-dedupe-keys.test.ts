@@ -20,7 +20,13 @@ import {
   drainHeldDedupeKey,
   unsavedDrainDedupeKey,
 } from "./unsaved-drain-notice.ts";
+import {
+  notSavedDedupeKey,
+  savesFailingDedupeKey,
+} from "./unsaved-work-notice.ts";
 import { workerImageReplacedDedupeKey } from "./worker-image-replaced-notice.ts";
+
+const STRETCH = { pointerRevision: 3, unsavedTurn: null };
 
 // Outbox rows already written carry these keys; a new spelling would tell
 // every thread a second time.
@@ -42,6 +48,8 @@ test("every notice keeps the dedupe key its outbox rows were written with", () =
     seatStopDedupeKey("w-1", "s-1", "a-1", "l-1"),
     unsavedDrainDedupeKey("w-1", "s-1", 2, "l-1"),
     drainHeldDedupeKey("w-1", "s-1", 4, "l-1"),
+    notSavedDedupeKey("w-1", "s-1", STRETCH, "l-1"),
+    savesFailingDedupeKey("w-1", "s-1", STRETCH, "l-1"),
   ]).toEqual([
     "action:p-1:opened",
     "action:p-1:pushed",
@@ -59,5 +67,7 @@ test("every notice keeps the dedupe key its outbox rows were written with", () =
     "seat-stop:w-1:s-1:a-1:l-1",
     "unsaved-drain:w-1:s-1:2:l-1",
     "drain-held:w-1:s-1:4:l-1",
+    "checkpoint-not-saved:w-1:s-1:3:none:l-1",
+    "checkpoint-failing:w-1:s-1:3:none:l-1",
   ]);
 });

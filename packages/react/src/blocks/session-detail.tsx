@@ -1024,8 +1024,8 @@ function Cost({
 }
 
 /**
- * A session whose worker cannot save what the last turn left: it keeps
- * trying, and goes without it in the end (the Slack thread is told once).
+ * A running session whose workspace the worker could not checkpoint keeps
+ * its worker until a checkpoint lands (the Slack thread is told once).
  */
 function CheckpointHeld({ session }: { readonly session: SessionDetailData }) {
   const { t } = useBlockText();

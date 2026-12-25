@@ -4,15 +4,50 @@ import {
   type UserLocale,
 } from "@werft-ai/contracts";
 
+type Stretch = { pointerRevision: number | null; unsavedTurn: number | null };
+
+const stretchOf = ({ pointerRevision, unsavedTurn }: Stretch) =>
+  `${pointerRevision ?? "none"}:${unsavedTurn ?? "none"}`;
+
+/**
+ * One post per stretch of failing saves (`FailingSaves`) for the line that
+ * does not say work is given up. A key of its own, so a release that gives
+ * work up never takes this line for its warning.
+ */
+export function notSavedDedupeKey(
+  workspaceId: string,
+  sessionId: string,
+  stretch: Stretch,
+  sessionLinkId: string,
+): string {
+  return `checkpoint-not-saved:${workspaceId}:${sessionId}:${stretchOf(stretch)}:${sessionLinkId}`;
+}
+
+const NOT_SAVED_COPY: Record<UserLocale, (repository: boolean) => string> = {
+  ko: (repository) =>
+    `작업을 저장하지 못하고 있어요. 계속 다시 시도할게요. 그 전에 작업이 끊기면 저장하지 못한 변경은 사라질 수 있으니, 중요한 것은 지금 ${repository ? "GitHub에 올리거나 " : ""}여기에 보내 달라고 말해 주세요.`,
+  ja: (repository) =>
+    `現在、作業を保存できていません。引き続き再試行します。その前に作業が中断されると、保存されていない変更が失われる可能性があります。大切なものは、今すぐ${repository ? "GitHubにプッシュするか、" : ""}ここに投稿するよう伝えてください。`,
+  en: (repository) =>
+    `I can't save this work right now. I'll keep trying. If the work is interrupted before then, unsaved changes may be lost, so if anything is important, ask me to ${repository ? "push it to GitHub or " : ""}post it here now.`,
+};
+
+/** What the thread hears while its worker stays and keeps trying to save. */
+export function notSavedNoticeText(
+  locale: UserLocale | null | undefined,
+  repository: boolean,
+): string {
+  return NOT_SAVED_COPY[locale ?? DEFAULT_USER_LOCALE](repository);
+}
+
 /** One post per stretch of failing saves (`FailingSaves`). */
 export function savesFailingDedupeKey(
   workspaceId: string,
   sessionId: string,
-  stretch: { pointerRevision: number | null; unsavedTurn: number | null },
+  stretch: Stretch,
   sessionLinkId: string,
 ): string {
-  const { pointerRevision, unsavedTurn } = stretch;
-  return `checkpoint-failing:${workspaceId}:${sessionId}:${pointerRevision ?? "none"}:${unsavedTurn ?? "none"}:${sessionLinkId}`;
+  return `checkpoint-failing:${workspaceId}:${sessionId}:${stretchOf(stretch)}:${sessionLinkId}`;
 }
 
 const FAILING_COPY: Record<UserLocale, string> = {

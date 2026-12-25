@@ -184,14 +184,26 @@ export type SessionThreadNotices = {
     },
   ): Promise<number>;
   /**
-   * Has the thread told, once a stretch, that its work is not being saved
-   * (`tooLarge`: over what a checkpoint holds, which its own line may have
-   * said already). When that went out, or now where no one can be told
+   * Has the thread told, once a stretch, that its work is not being saved and
+   * its worker keeps trying (`tooLarge`: over what a checkpoint holds, which
+   * its own line may have said already).
+   */
+  tellNotSaved(
+    tx: Database,
+    input: FailingSaves & {
+      sessionId: string;
+      tooLarge: boolean;
+      repository: boolean;
+    },
+  ): Promise<void>;
+  /**
+   * Has the thread told, once a stretch, that work which still cannot be
+   * saved is given up. When that went out, or now where no one can be told
    * there; null while it is still on its way.
    */
   tellSavesFailing(
     tx: Database,
-    input: FailingSaves & { sessionId: string; tooLarge: boolean },
+    input: FailingSaves & { sessionId: string },
   ): Promise<Date | null>;
   /** A worker went without what it could not save after that turn. */
   enqueueUnsavedWorkNotice(

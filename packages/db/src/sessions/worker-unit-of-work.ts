@@ -1638,6 +1638,8 @@ export function createPostgresWorkerUnitOfWork(
     beats?: BeatBatcher;
     /** Makes a claim's API connection stand-ins; none without it. */
     secretKey?: SecretKey | null;
+    /** `LEAVES_UNSAVED` unless a test says otherwise. */
+    leavesUnsaved?: boolean;
   } = {},
 ): WorkerUnitOfWork {
   const writeBeat = (options.beats ?? heartbeatLane(db, options)).beat;
@@ -2216,7 +2218,10 @@ export function createPostgresWorkerUnitOfWork(
         const unsaved =
           head || draining || modelGone || overBudget || unread
             ? null
-            : await unsavedAtPoll(tx, notices, fenced, handover !== null);
+            : await unsavedAtPoll(tx, notices, fenced, {
+                asked: handover !== null,
+                leaves: options.leavesUnsaved,
+              });
         if (handover !== null || !head) {
           return { ...none, ...handover, ...unsaved };
         }

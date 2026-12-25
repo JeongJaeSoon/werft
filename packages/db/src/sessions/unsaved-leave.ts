@@ -4,6 +4,7 @@ import {
 } from "@werft-ai/contracts";
 import type { StructuredLogger } from "@werft-ai/observability";
 import {
+  LEAVES_UNSAVED,
   type ReleaseInput,
   storedPendingReasonHoldsWork,
   UNSAVED_RULES,
@@ -19,7 +20,7 @@ import { hasRestorePoint, restoreBaseRevision } from "./pause-policy.ts";
 import { recordEvent } from "./session-events.ts";
 import {
   idleForSec,
-  leavesUnsavedForPerson,
+  mayLeaveUnsaved,
   stayedSinceLastTurn,
 } from "./slot-room.ts";
 import type { SessionThreadNotices } from "./thread-notices.ts";
@@ -32,8 +33,8 @@ const TOLD_SOON: readonly (string | null)[] = [
 ];
 
 /**
- * `unsavedToldAt` is when the thread was told that its work is not being
- * saved. Cleared once a checkpoint commits and at each claim, and set again
+ * `unsavedToldAt` is when the thread was told that work which cannot be
+ * saved is given up. Cleared once a checkpoint commits and at each claim, and set again
  * only once a poll of a later stretch tells the thread anew.
  */
 export const UNSAVED_TOLD_CLEARED = { unsavedToldAt: null } as const;
@@ -59,16 +60,21 @@ const past = (seconds: number | null | undefined, ms: number): boolean =>
 /**
  * What a poll does about saves that keep failing, with no turn in line and
  * under the session lock its fence holds: the thread is told first, and once
- * that went out `UNSAVED_RULES.toldMs` ago the worker is told to go without
- * them, for a person who waits for its seat (`asked`, a handover its poll
- * reads) or after `UNSAVED_RULES.unwaitedMs`. No sweep does this: a session
- * whose worker does not poll has no worker to send away.
+ * the worker may go without them (`mayLeaveUnsaved`) it is told to, for a
+ * person who waits for its seat (`asked`, a handover its poll reads) or
+ * after `UNSAVED_RULES.unwaitedMs`. No sweep does this: a session
+ * whose worker does not poll has no worker to send away. Unless workers are
+ * sent away at all (`leaves`), the thread hears only that its work is not
+ * being saved, which is no such telling and is not recorded as one.
  */
 export async function unsavedAtPoll(
   tx: Database,
-  notices: Pick<SessionThreadNotices, "tellSavesFailing">,
+  notices: Pick<SessionThreadNotices, "tellNotSaved" | "tellSavesFailing">,
   { session, attempt }: Extract<Fenced, { outcome: "ok" }>,
-  asked: boolean,
+  {
+    asked,
+    leaves = LEAVES_UNSAVED,
+  }: { asked: boolean; leaves: boolean | undefined },
 ): Promise<{ leaveUnsaved: true } | null> {
   if (!failsToSave(session)) return null;
   const pending = session.checkpointPendingReason;
@@ -81,9 +87,8 @@ export async function unsavedAtPoll(
   const [facts] = await tx
     .select({
       idleForSec: idleForSec(),
-      toldForSec: toldForSec(),
       stayed: sql<boolean>`${stayedSinceLastTurn()}`,
-      forPerson: sql<boolean>`${leavesUnsavedForPerson()}`,
+      mayGo: sql<boolean>`${mayLeaveUnsaved()}`,
     })
     .from(workerLaunches)
     .innerJoin(sessions, eq(sessions.executionId, workerLaunches.executionId))
@@ -95,13 +100,21 @@ export async function unsavedAtPoll(
       ? UNSAVED_RULES.tellAfterMs
       : UNSAVED_RULES.tellWaitingAfterMs;
     if (!facts.stayed && !past(facts.idleForSec, tellAfterMs)) return null;
-    const toldAt = await notices.tellSavesFailing(tx, {
+    const stretch = {
       sessionId: session.id,
       pointerRevision: session.checkpointRevision,
       unsavedTurn: session.unsavedTurnSequence,
-      tooLarge:
-        pending === checkpointBlockReasonSchema.enum.workspace_too_large,
-    });
+    };
+    if (!leaves) {
+      await notices.tellNotSaved(tx, {
+        ...stretch,
+        tooLarge:
+          pending === checkpointBlockReasonSchema.enum.workspace_too_large,
+        repository: session.repositoryMode === "repository",
+      });
+      return null;
+    }
+    const toldAt = await notices.tellSavesFailing(tx, stretch);
     if (toldAt !== null) {
       await tx
         .update(sessions)
@@ -110,11 +123,12 @@ export async function unsavedAtPoll(
     }
     return null;
   }
-  const goes = asked
-    ? facts.forPerson
-    : past(facts.idleForSec, UNSAVED_RULES.unwaitedMs) &&
-      past(facts.toldForSec, UNSAVED_RULES.toldMs);
-  return goes ? { leaveUnsaved: true } : null;
+  // Told by a later release, which this one was gone back to from.
+  if (!leaves) return null;
+  return facts.mayGo &&
+    (asked || past(facts.idleForSec, UNSAVED_RULES.unwaitedMs))
+    ? { leaveUnsaved: true }
+    : null;
 }
 
 /**

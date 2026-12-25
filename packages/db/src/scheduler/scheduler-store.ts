@@ -118,6 +118,8 @@ export type PostgresSchedulerStoreOptions = {
    */
   sessionBudget: Setting<SessionBudget>;
   logger?: StructuredLogger;
+  /** `LEAVES_UNSAVED` unless a test says otherwise. */
+  leavesUnsaved?: boolean;
 };
 
 const DESIRED_RUNNING = "running";
@@ -194,7 +196,7 @@ export function createPostgresSchedulerStore(
   });
   return {
     ...turnYieldStore(db),
-    ...seatHandoverStore(db),
+    ...seatHandoverStore(db, options.leavesUnsaved),
     ...launchPlanStore(db, budgetNow),
     acquirePassLock: () => acquireSchedulerPassLock(options.connectForLock),
 
