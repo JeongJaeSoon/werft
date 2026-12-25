@@ -147,6 +147,7 @@ domains:
     localstack: false
     docker: false
     inputs:
+      - docs/architecture/records.md
       - tests/fixtures/golden/db/
     # Sized by .github/scripts/shard-weights.ts --target 480 from median file
     # times of twelve PR runs, so each shard's tests take about eight
