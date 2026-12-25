@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import {
   type ConversationRollout,
   MESSAGE_MAX_BYTES,
+  SLACK_CHANNEL_THREAD_TS,
   type SlackChannelSharing,
   scopesForRole,
 } from "@werft-ai/contracts";
@@ -65,6 +66,8 @@ async function receive(options: {
   slackKind?: string;
   /** A post of the channel itself, which the agent takes unmentioned. */
   topLevel?: true;
+  /** The thread the post is in, when not the usual one. */
+  threadTs?: string;
   type?: "app_mention";
   /** What the post answers of the agent's, a judgment having read it so. */
   answered?: object;
@@ -200,7 +203,9 @@ async function receive(options: {
         type: options.type ?? "message",
         channel: "C1",
         ts: "2.0",
-        ...(options.topLevel === true ? {} : { thread_ts: "1.0" }),
+        ...(options.topLevel === true
+          ? {}
+          : { thread_ts: options.threadTs ?? "1.0" }),
         user: "U1",
         text: options.text ?? "sounds good",
         ...(options.answered === undefined
@@ -492,6 +497,20 @@ describe("once the rollout is on, a bound thread's unmentioned reply is routed b
         waitMs: 30_000,
       }),
     ]);
+  });
+
+  test("in a code channel, the work takes it with no judgment asked, a quiet one or not", async () => {
+    await expect(
+      receive({
+        rollout: "on",
+        linked: true,
+        taken: false,
+        work: "open",
+        taskRoute: "quiet",
+        threadTs: SLACK_CHANNEL_THREAD_TS,
+      }),
+    ).rejects.toThrow(WENT_ON);
+    expect(lastTaskReplies).toEqual([]);
   });
 
   test("work going on, spoken or not judged: the work takes it", async () => {

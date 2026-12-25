@@ -19,6 +19,7 @@ import { drizzle } from "drizzle-orm/pglite";
 import { createPostgresSessionShareStore } from "../index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
+import { stopChannelWork } from "./channel-stop.ts";
 import { createPostgresCodeChannelStore } from "./code-channels.ts";
 import { createPostgresSessionLinkStore } from "./session-links.ts";
 import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
@@ -558,6 +559,42 @@ describe("the end", () => {
     );
     expect(await store().endTold(id)).toBe("told");
   });
+
+  test("[보안] work shown to fewer people on the web says no more in its code channel", async () => {
+    await moved();
+    const link = String((await openLink())[0]?.id);
+    const at = { link, channel: CODE, thread: SLACK_CHANNEL_THREAD_TS };
+    await queue({ ...at, kind: "reply", key: `reply:${link}:1` });
+    await run(
+      `INSERT INTO session_shares (session_id, owner_id, workspace_id, scope)
+       VALUES ($1, $2::text, $2::uuid, 'private')`,
+      [work.session, WORKSPACE],
+    );
+    expect(await sent()).toEqual([]);
+  });
+
+  test.each([ORIGIN, CODE])(
+    "an emergency stop of %s stops the work, which goes on nowhere by itself",
+    async (channelId) => {
+      const id = await moved();
+      const counts = await db.transaction((tx) =>
+        stopChannelWork(
+          tx as unknown as Database,
+          {
+            workspaceId: WORKSPACE,
+            agentId: AGENT,
+            installationId: INSTALLATION,
+            channelId,
+            installationIds: [INSTALLATION],
+          },
+          { now: new Date(), attempt: 0 },
+        ),
+      );
+      expect(counts.sessions).toBe(1);
+      expect(await store().markEnded()).toBe(0);
+      expect(await stateOf(id)).toBe("open");
+    },
+  );
 });
 
 describe("who may read it", () => {

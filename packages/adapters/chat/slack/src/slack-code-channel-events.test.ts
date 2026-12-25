@@ -312,6 +312,15 @@ describe("ahead of the other handlers", () => {
     expect(passed).toEqual([event, joined]);
   });
 
+  test("a new name for the channel stops nothing and says nothing", async () => {
+    const renamed = {
+      type: "channel_rename",
+      channel: { id: "C0CODE", name: "billing-retry" },
+    };
+    await handle(claimOf(renamed));
+    expect([passed, stops, told]).toEqual([[renamed], [], []]);
+  });
+
   test("a code channel a person made is no concern of these", async () => {
     at = null;
     const event = said({ channel: "C0THEIRS" });
