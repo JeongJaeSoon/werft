@@ -359,9 +359,7 @@ describe("reservations of unknown end of an ended turn", () => {
       .set({ admissionState: "closed" })
       .where(inArray(schema.sessions.id, [call.sessionId, running.sessionId]));
     await settle();
-    expect((await reservationOf(call.exchangeId))?.resolution).toBe(
-      "estimated",
-    );
+    expect((await reservationOf(call.exchangeId))?.state).toBe("settled");
     // Terminated, its worker not yet seen gone: the call may still run.
     expect((await reservationOf(running.exchangeId))?.state).toBe("reserved");
   });
