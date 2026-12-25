@@ -8,8 +8,9 @@ import { Alert, AlertDescription, formatTimestamp, Text } from "@werft-ai/ui";
 import { scopedKey } from "../api/queries.ts";
 import { useI18n } from "../i18n/i18n.tsx";
 
-// While the copy is on its numbers move by themselves.
-const STATUS_REFETCH_MS = 15_000;
+// Only until the first copy is reported: each read of the settings writes an
+// audit row, which is one more to copy.
+const FIRST_COPY_REFETCH_MS = 15_000;
 
 /** The whole installation's settings, as its admins read them. */
 export const installationConfigQuery = (client: ApiClient) =>
@@ -20,10 +21,12 @@ export const installationConfigQuery = (client: ApiClient) =>
         client.GET("/v1/installation-config"),
       ) as Promise<InstallationConfig>,
     retry: false,
-    refetchInterval: ({ state }) =>
-      state.data?.audit_export_enabled?.value === true
-        ? STATUS_REFETCH_MS
-        : false,
+    refetchInterval: ({ state }) => {
+      const copy = state.data?.audit_export;
+      return copy?.state === "waiting" && copy.checked_at === null
+        ? FIRST_COPY_REFETCH_MS
+        : false;
+    },
   });
 
 /** How the copy of the audit log stands; nothing while it is off. */

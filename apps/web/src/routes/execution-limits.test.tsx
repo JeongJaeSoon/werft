@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import type { ApiClient } from "@werft-ai/client";
 import {
   INSTALLATION_CONFIG,
   INSTALLATION_CONFIG_KEYS,
@@ -7,6 +8,7 @@ import {
   installationConfigEnvOf,
   installationConfigRemovedEnvOf,
 } from "@werft-ai/contracts";
+import { withQueryScope } from "@werft-ai/core";
 import { formatTimestamp } from "@werft-ai/ui";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
 import {
@@ -21,6 +23,7 @@ import {
   json,
   me,
   memberMe,
+  SCOPE,
 } from "../test-support/fake-api.ts";
 import { appHarness } from "../test-support/render-app.tsx";
 import {
@@ -36,6 +39,7 @@ import {
 } from "./execution-limits-data.ts";
 
 const { renderAt, screen, waitFor, within } = await appHarness();
+const { installationConfigQuery } = await import("./audit-export-status.tsx");
 
 const PAGE = "/settings/workspace/limits";
 const API = "/v1/installation-config";
@@ -933,6 +937,28 @@ describe("the audit log's copy", () => {
     open(standing("waiting"));
     await toggle();
     expect(await row()).toContain("첫 사본을 만들 차례를 기다립니다");
+  });
+
+  // A read writes an audit row, so an open page would keep the copy busy.
+  test("the settings are read again by themselves only until the first copy is reported", () => {
+    const { refetchInterval } = installationConfigQuery(
+      withQueryScope({} as ApiClient, SCOPE),
+    );
+    if (typeof refetchInterval !== "function") throw new Error("no function");
+    const every = (data?: InstallationConfig) =>
+      refetchInterval({ state: { data } } as Parameters<
+        typeof refetchInterval
+      >[0]);
+    const checked_at = "2026-12-25T01:00:00.000Z";
+    expect(every(standing("waiting", { checked_at: null }))).toBe(15_000);
+    for (const data of [
+      undefined,
+      DEFAULTS,
+      standing("waiting", { checked_at }),
+      standing("running", { checked_at }),
+      standing("stopped", { checked_at, reason: "key_missing" }),
+    ])
+      expect(every(data)).toBe(false);
   });
 
   test("an API older than it shows no section for it", async () => {
