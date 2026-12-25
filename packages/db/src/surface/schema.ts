@@ -1104,6 +1104,14 @@ export const sessionLinks = pgTable(
      * more from it, so its pass reads only the turns after.
      */
     answeredThrough: integer("answered_through").notNull().default(0),
+    /**
+     * A thread that hears only of its work's ends takes what the engine says
+     * after a turn from here on: for one older than the column, when that was
+     * added, so no answer from before is posted late.
+     */
+    afterTurnSince: timestamp("after_turn_since", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
     createdBy: uuid("created_by").references(() => users.id),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()

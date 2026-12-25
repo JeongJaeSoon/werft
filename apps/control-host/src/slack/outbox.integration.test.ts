@@ -2880,7 +2880,7 @@ describe.each(ENGINES)("the Slack outbox on %s", (engine) => {
     });
 
     test.each(["progress", "notify_only"] as const)(
-      "is not sent on a %s link: the turn's reply is the task's report",
+      "goes once on a %s link too, after the turn's reply",
       async (reportMode) => {
         const fixture = await agentInSlack();
         await mention(fixture, THREAD);
@@ -2890,17 +2890,15 @@ describe.each(ENGINES)("the Slack outbox on %s", (engine) => {
           [text("Started the build.")],
         ]);
         await sayAfterTurn(sessionId, 1, [text("The build passed.")]);
-        await outboxPass();
-        await outboxPass();
-        expect(await followUps()).toEqual([]);
-        expect(
-          await createPostgresSlackOutboxStore(db).afterTurnReplies(10),
-        ).toEqual([]);
-        expect(
-          posted().some((message) =>
-            message.text.startsWith("Started the build."),
-          ),
-        ).toBe(true);
+        for (let pass = 0; pass < 4; pass += 1) await outboxPass();
+        expect(await followUps()).toHaveLength(1);
+        const said = posted().map((message) => message.text);
+        const at = (words: string) =>
+          said.flatMap((each, index) => (each.includes(words) ? [index] : []));
+        const [reply, ...replies] = at("Started the build.");
+        const [followUp, ...followUpsSent] = at("The build passed.");
+        expect([replies, followUpsSent]).toEqual([[], []]);
+        expect(followUp).toBeGreaterThan(reply ?? Number.NaN);
       },
     );
 
@@ -3137,6 +3135,10 @@ describe.each(ENGINES)("the Slack outbox on %s", (engine) => {
       const sessionId = await sessionOf(fixture);
       await endTurn(sessionId, 1, "completed", [[text("first")]]);
       await sayAfterTurn(sessionId, 1, [text("later")]);
+      // As for an answer from before such threads took them.
+      await db
+        .update(sessionLinks)
+        .set({ afterTurnSince: new Date(Date.now() + 60_000) });
       await db
         .update(sessions)
         .set({ admissionState: "closed" })
