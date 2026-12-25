@@ -11,7 +11,9 @@ import { type SQL, sql } from "drizzle-orm";
 import { agentIdentityOfInstall } from "../access-control/index.ts";
 import {
   channelConversationIds,
+  stopAgentConversationTurns,
   stopChannelConversationTurns,
+  stopWorkspaceConversationTurns,
 } from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
 import {
@@ -274,6 +276,31 @@ async function stopOpenSessions(
   const counts = await stopSessionsWork(tx, ids, input, agentSessionStopParts);
   return { ids, ...counts };
 }
+
+/**
+ * Every conversation turn of the agent ends as `stopAgentConversationTurns`
+ * has it, under the agent's row the caller holds, and its open waits, of its
+ * sessions too, are held for the stop. Answers the turns ended.
+ */
+export const stopAgentTurns = (
+  tx: Database,
+  place: { workspaceId: string; agentId: string },
+): Promise<number> =>
+  holdWaitsOfStop(
+    tx,
+    sql`w.workspace_id = ${place.workspaceId}::uuid
+      AND w.agent_id = ${place.agentId}::uuid`,
+    () => stopAgentConversationTurns(tx, place),
+  );
+
+/** The same for the workspace, whatever the agent, under its row. */
+export const stopWorkspaceTurns = (
+  tx: Database,
+  workspaceId: string,
+): Promise<number> =>
+  holdWaitsOfStop(tx, sql`w.workspace_id = ${workspaceId}::uuid`, () =>
+    stopWorkspaceConversationTurns(tx, workspaceId),
+  );
 
 /**
  * Every post of the agent not sent yet, in any channel or DM of any of its

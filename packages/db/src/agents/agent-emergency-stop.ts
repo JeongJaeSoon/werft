@@ -9,15 +9,17 @@ import {
 import { sql } from "drizzle-orm";
 import { callerHoldsRight } from "../access-control/index.ts";
 import { transactionWithBindingRetry, UUID } from "../control-shared.ts";
-import { stopAgentConversationTurns } from "../conversations/index.ts";
 import { dbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import { cancelWaitingRequests } from "../sessions/index.ts";
 import { sqlLiterals } from "../sql-literals.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { writeSucceededReceipt } from "../succeeded-receipt.ts";
-import { cancelAgentPosts, stopAgentSessions } from "../surface/index.ts";
-import { holdWaitsOfStop } from "../waits/index.ts";
+import {
+  cancelAgentPosts,
+  stopAgentSessions,
+  stopAgentTurns,
+} from "../surface/index.ts";
 
 type StopInput = Parameters<AgentEmergencyStopStore["stop"]>[0];
 
@@ -137,15 +139,7 @@ async function stop(
     });
     const stopped = {
       sessions: first.sessions + late.sessions,
-      turns:
-        first.turns +
-        late.turns +
-        (await holdWaitsOfStop(
-          tx,
-          sql`w.workspace_id = ${input.workspaceId}::uuid
-            AND w.agent_id = ${agentId}::uuid`,
-          () => stopAgentConversationTurns(tx, place),
-        )),
+      turns: first.turns + late.turns + (await stopAgentTurns(tx, place)),
       posts: await cancelAgentPosts(tx, agentId),
     };
     const receiptId = await writeSucceededReceipt(tx, input.principal, {

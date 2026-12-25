@@ -11,7 +11,6 @@ import {
   workspaceStopped,
 } from "../access-control/index.ts";
 import { transactionWithBindingRetry } from "../control-shared.ts";
-import { stopWorkspaceConversationTurns } from "../conversations/index.ts";
 import { dbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import { cancelWaitingRequests } from "../sessions/index.ts";
@@ -20,8 +19,8 @@ import { writeSucceededReceipt } from "../succeeded-receipt.ts";
 import {
   cancelWorkspacePosts,
   stopWorkspaceSessions,
+  stopWorkspaceTurns,
 } from "../surface/index.ts";
-import { holdWaitsOfStop } from "../waits/index.ts";
 
 type StopInput = Parameters<WorkspaceEmergencyStopStore["stop"]>[0];
 
@@ -96,13 +95,7 @@ async function stop(
     const stopped = {
       sessions: first.sessions + late.sessions,
       turns:
-        first.turns +
-        late.turns +
-        (await holdWaitsOfStop(
-          tx,
-          sql`w.workspace_id = ${workspaceId}::uuid`,
-          () => stopWorkspaceConversationTurns(tx, workspaceId),
-        )),
+        first.turns + late.turns + (await stopWorkspaceTurns(tx, workspaceId)),
       posts: await cancelWorkspacePosts(tx, workspaceId),
     };
     const receiptId = await writeSucceededReceipt(tx, input.principal, {

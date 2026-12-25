@@ -7,6 +7,7 @@ import {
 } from "@werft-ai/testkit/postgres";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
+import { createPostgresAgentEmergencyStopStore } from "../agents/agent-emergency-stop.ts";
 import { createPostgresInboundEventStore } from "../inbound/index.ts";
 import { createPostgresWaitReadStore, runWaitWakes } from "../index.ts";
 import type { Database } from "../queries.ts";
@@ -108,6 +109,41 @@ integration("waits read and woken by several servers on PostgreSQL", () => {
         10,
       );
       expect(events.map(({ state }) => state)).toEqual(["delivered"]);
+    }
+  }, 60_000);
+
+  test("an emergency stop and the passes of several servers at once: every wait is held, and no turn is left to run", async () => {
+    const world = await waitWorld(db);
+    const armed: { id: WaitId; at: WaitWorld }[] = [];
+    for (let n = 0; n < 8; n += 1) {
+      const at = { ...world, sessionId: await waitSession(db, world) };
+      armed.push({ id: await armedWait(db, at), at });
+    }
+    const store = createPostgresWaitReadStore(db);
+    for (const due of await store.claimDue({ limit: 10, leaseMs: 120_000 })) {
+      await store.record(due, checksSeen(["lint"]));
+    }
+    const { asker: principal, workspaceId, agentId } = world;
+    const at = { principal, workspaceId, agentId, reason: "a leak suspected" };
+    const stops = createPostgresAgentEmergencyStopStore(db);
+    const errors: unknown[] = [];
+    const wake = () =>
+      runWaitWakes(db, WAIT_SESSION_BUDGET, (_, error) => errors.push(error));
+    const [stopped] = await Promise.all([stops.stop(at), wake(), wake()]);
+    expect(stopped.outcome).toBe("stopped");
+    await stops.reenable(at);
+    expect((await wake()).woken).toBe(0);
+    expect(errors).toEqual([]);
+    for (const { id, at } of armed) {
+      expect(await getWait(db, workspaceId, id)).toMatchObject({
+        state: "held",
+        heldReason: "emergency_stopped",
+      });
+      const left = (await turnsOf(db, at.sessionId)).map(
+        ({ status }) => status,
+      );
+      expect(left).not.toContain("queued");
+      expect(left).not.toContain("running");
     }
   }, 60_000);
 
