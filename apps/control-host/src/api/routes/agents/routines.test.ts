@@ -38,9 +38,10 @@ const ROUTINE_VIEW: Routine = {
   created_at: "2026-12-14T00:00:00.000Z",
 };
 
-const refused = (code: "FORBIDDEN" | "NOT_FOUND") => async () => {
-  throw new SessionServiceError(code, "refused");
-};
+const refused =
+  (code: "FORBIDDEN" | "NOT_FOUND" | "REVISION_CONFLICT") => async () => {
+    throw new SessionServiceError(code, "refused");
+  };
 
 const app = (service: Partial<RoutineService>) =>
   createApiApp({
