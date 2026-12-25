@@ -30,9 +30,14 @@ export type UnconfirmedWorkKind = (typeof UNCONFIRMED_WORK_KIND_VALUES)[number];
 
 /**
  * Whom a session's end is told: who asked for the work, or the agent's admins
- * when it was the agent's own or who asked is no longer a member.
+ * when it was the agent's own or who asked is no longer a member. An agent
+ * with no admin has the workspace's told, in the console alone.
  */
-export const ENDING_ASKED_AS_VALUES = ["requester", "agent_admin"] as const;
+export const ENDING_ASKED_AS_VALUES = [
+  "requester",
+  "agent_admin",
+  "workspace_admin",
+] as const;
 export type EndingAskedAs = (typeof ENDING_ASKED_AS_VALUES)[number];
 
 /**
@@ -48,7 +53,8 @@ type EndingNotice = {
   agentName: string;
   /** Null when its reader cannot see the session now; its title may be none. */
   session: { title: string | null } | null;
-  sessionId: string;
+  /** Null for an admin who cannot see the session; no text of theirs has it. */
+  sessionId: string | null;
   /** When it was cut off, as its reader is shown a time. */
   endedAt: string;
   kinds: readonly UnconfirmedWorkKind[];
@@ -64,10 +70,10 @@ export const CHECK_ON_GITHUB: Record<UserLocale, string> = {
 const COPY: Record<
   UserLocale,
   {
-    closed: Record<EndingAskedAs, string>;
-    closedUnnamed: Record<EndingAskedAs, string>;
-    expired: Record<EndingAskedAs, string>;
-    expiredUnnamed: Record<EndingAskedAs, string>;
+    closed: Record<"requester" | "admin", string>;
+    closedUnnamed: Record<"requester" | "admin", string>;
+    expired: Record<"requester" | "admin", string>;
+    expiredUnnamed: Record<"requester" | "admin", string>;
     unconfirmed: string;
     hidden: string;
     adminHidden: string;
@@ -79,22 +85,22 @@ const COPY: Record<
   ko: {
     closed: {
       requester: "맡기신 세션이 닫혔어요: {title}",
-      agent_admin: "{agent}의 세션이 닫혔어요: {title}",
+      admin: "{agent}의 세션이 닫혔어요: {title}",
     },
     closedUnnamed: {
       requester: "맡기신 세션 하나가 닫혔어요.",
-      agent_admin: "{agent}의 세션 하나가 닫혔어요.",
+      admin: "{agent}의 세션 하나가 닫혔어요.",
     },
     expired: {
       requester:
         "답을 기다리던 요청이 만료되어, 맡기신 세션에서 하던 일이 끊겼어요: {title}",
-      agent_admin:
+      admin:
         "답을 기다리던 요청이 만료되어, {agent}의 세션에서 하던 일이 끊겼어요: {title}",
     },
     expiredUnnamed: {
       requester:
         "답을 기다리던 요청이 만료되어, 맡기신 세션에서 하던 일이 끊겼어요.",
-      agent_admin:
+      admin:
         "답을 기다리던 요청이 만료되어, {agent}의 세션에서 하던 일이 끊겼어요.",
     },
     unconfirmed:
@@ -114,22 +120,22 @@ const COPY: Record<
   en: {
     closed: {
       requester: "A session you asked for was closed: {title}",
-      agent_admin: "A session of {agent} was closed: {title}",
+      admin: "A session of {agent} was closed: {title}",
     },
     closedUnnamed: {
       requester: "A session you asked for was closed.",
-      agent_admin: "A session of {agent} was closed.",
+      admin: "A session of {agent} was closed.",
     },
     expired: {
       requester:
         "A request expired with no answer, which cut off the work in a session you asked for: {title}",
-      agent_admin:
+      admin:
         "A request expired with no answer, which cut off the work in a session of {agent}: {title}",
     },
     expiredUnnamed: {
       requester:
         "A request expired with no answer, which cut off the work in a session you asked for.",
-      agent_admin:
+      admin:
         "A request expired with no answer, which cut off the work in a session of {agent}.",
     },
     unconfirmed:
@@ -149,22 +155,22 @@ const COPY: Record<
   ja: {
     closed: {
       requester: "依頼されたセッションが閉じられました: {title}",
-      agent_admin: "{agent} のセッションが閉じられました: {title}",
+      admin: "{agent} のセッションが閉じられました: {title}",
     },
     closedUnnamed: {
       requester: "依頼されたセッションが1件閉じられました。",
-      agent_admin: "{agent} のセッションが1件閉じられました。",
+      admin: "{agent} のセッションが1件閉じられました。",
     },
     expired: {
       requester:
         "回答を待っていたリクエストの期限が切れたため、依頼されたセッションの作業が途中で止まりました: {title}",
-      agent_admin:
+      admin:
         "回答を待っていたリクエストの期限が切れたため、{agent} のセッションの作業が途中で止まりました: {title}",
     },
     expiredUnnamed: {
       requester:
         "回答を待っていたリクエストの期限が切れたため、依頼されたセッションの作業が途中で止まりました。",
-      agent_admin:
+      admin:
         "回答を待っていたリクエストの期限が切れたため、{agent} のセッションの作業が途中で止まりました。",
     },
     unconfirmed:
@@ -187,13 +193,15 @@ const COPY: Record<
  * What the person whose work was cut off is told, the same in Slack and in
  * the console's inbox: what cut it off, then that nobody knows how it ended. Someone who cannot see the session now
  * gets neither its title nor the work, only its id to have it checked; an
- * admin of its agent gets the time and the kinds of work, and not the id.
+ * admin told in their place gets the time and the kinds of work, and not the
+ * id.
  */
 export function endingNoticeText(
   locale: UserLocale,
   { cause, as, agentName, session, sessionId, endedAt, kinds }: EndingNotice,
 ): string {
   const copy = COPY[locale];
+  const to = as === "requester" ? "requester" : "admin";
   const [titled, unnamed] =
     cause === "closed"
       ? [copy.closed, copy.closedUnnamed]
@@ -202,21 +210,21 @@ export function endingNoticeText(
     line
       .replace("{agent}", () => agentName)
       .replace("{title}", () => session?.title ?? "")
-      .replace("{id}", () => sessionId);
-  if (session === null && as === "agent_admin") {
+      .replace("{id}", () => sessionId ?? "");
+  if (session === null && to === "admin") {
     const named = UNCONFIRMED_WORK_KIND_VALUES.filter((kind) =>
       kinds.includes(kind),
     ).map((kind) => copy.kinds[kind]);
     return [
-      `${said(unnamed[as])} ${copy.unconfirmed}`,
+      `${said(unnamed[to])} ${copy.unconfirmed}`,
       `${copy.time}: ${endedAt}`,
       ...(named.length === 0 ? [] : [`${copy.work}: ${named.join(", ")}`]),
       copy.adminHidden,
     ].join("\n");
   }
   if (session === null) {
-    return `${said(unnamed[as])} ${copy.unconfirmed} ${said(copy.hidden)}`;
+    return `${said(unnamed[to])} ${copy.unconfirmed} ${said(copy.hidden)}`;
   }
   const opening = session.title === null ? unnamed : titled;
-  return `${said(opening[as])}\n${copy.unconfirmed}`;
+  return `${said(opening[to])}\n${copy.unconfirmed}`;
 }

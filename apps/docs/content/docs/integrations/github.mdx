@@ -27,7 +27,7 @@ Werft는 저장소 자격 증명을 worker에 넘기지 않는다. clone은 work
 | **리뷰 승인** | 끔 | 리뷰 승인용 App: `contents: read`, `pull_requests: write` |
 | **자기 PR 머지** | 끔 | 작성용 App: `contents: write`, `pull_requests: read` |
 
-워크스페이스 상한과 에이전트 GitHub 탭 모두 켜져 있어야 기능이 동작한다. 꺼진 기능은 사람 승인으로 넘어가지 않고 이유 코드(`workflows_off`, `actions_off`, `review_off`, `merge_off`, REST 상한 초과 시 `over_workspace_ceiling`)로 거절된다. **자기 PR 머지**는 콘솔의 GitHub 설정에서 바꾸며, 에이전트가 직접 연 PR만 ruleset 우회 없이(`bypass_rules: false`) squash 머지한다.
+워크스페이스 상한과 에이전트 GitHub 탭 모두 켜져 있어야 기능이 동작한다. 꺼진 기능은 사람 승인으로 넘어가지 않고 이유 코드(`workflows_off`, `actions_off`, `review_off`, `merge_off`, REST 상한 초과 시 `over_workspace_ceiling`)로 거절된다. **자기 PR 머지**는 콘솔의 GitHub 설정에서 바꾸며, 에이전트가 직접 연 PR만 ruleset 우회 없이(`bypass_rules: false`) squash 머지한다. [비밀 값 검사](#secret-check)의 설정 파일을 바꾸는 PR은 머지하지 않는다.
 
 ### 기본 브랜치 보호 [#default-branch-protection]
 
@@ -163,6 +163,17 @@ REST와 GraphQL에 붙는 token은 세션이 쓸 수 있는 저장소의 내용�
 - 한 번에 보내는 새 내용은 `32` MiB까지다. 더 크면 내장 도구 `request_push`를 쓴다. 브랜치는 한 번에 `50`개까지 보내고, 더 많으면 나누어 push한다. Git LFS 파일은 올리지 못한다.
 - 브랜치마다 `push` receipt가 남는다. 세션, 턴, 브랜치, 앞뒤 commit과 `identity: github_app`이 실린다.
 
+### 비밀 값 검사 [#secret-check]
+
+서버는 `git push`와 push 요청을 GitHub로 보내기 직전에, 원격에 아직 없는 commit을 모두 [gitleaks](https://github.com/gitleaks/gitleaks)로 검사한다. commit마다 새로 들어온 줄, 파일 이름, commit 메시지와 작성자를 보고, 뒤의 commit에서 지운 값도 찾는다. 비밀 값으로 보이는 것을 찾거나 검사가 끝나지 않으면 보내지 않는다. gitleaks가 모르는 꼴의 값은 찾지 못한다.
+
+- 에이전트가 읽지 못하는 이름의 파일은 내용과 상관없이 막는다. `.env`, `.env.local`, `.npmrc`, `.yarnrc.yml`, `.pypirc`, `.netrc`, `service-account*.json`, `id_rsa*`, `*.pem`, `*.key`, `*.p12` 등이다. `.env.example` 같은 견본은 막지 않는다. 막힌 이름의 파일을 넣어야 하면 사람이 직접 push한다.
+- 에이전트에게는 파일, 줄, 규칙 이름과 고치는 순서만 알린다. 값은 알리지 않고, 파일 이름에서 값을 찾으면 그 이름도 가린다. 에이전트는 commit에서 값을 뺀 뒤 다시 push하고, 뺄 수 없으면 시킨 사람에게 알린다.
+- 검사는 gitleaks의 기본 규칙으로 한다. 저장소의 `.gitleaks.toml`은 기본 브랜치의 것도 쓰지 않는다. push에 든 `gitleaks:allow` 주석과 `.gitleaksignore`도 쓰지 않는다.
+- 비밀 값이 아닌데 걸리면 사람이 GitHub에서 기본 브랜치의 `.gitleaksignore`에 `<경로>:<규칙>:<줄>`을 한 줄 더한다. 다음 push부터 그 줄은 걸리지 않는다. 파일 이름, commit 메시지, 작성자에는 예외를 둘 수 없으니 고쳐서 commit을 다시 만든다.
+- 에이전트는 `.gitleaksignore`, `.gitleaks.toml`, `gitleaks.toml`을 더하거나 고치거나 지우거나 이름을 바꾸는 PR을 머지하지 않는다. 바뀐 파일을 모두 읽지 못한 PR도 같다. 사람이 GitHub에서 머지한다.
+- 원격에 이미 있는 commit은 검사하지 않는다. 이미 올라간 값은 그 서비스에서 새로 발급받아 바꾼다.
+
 ## push가 거절되는 경우
 
 승인된 push 요청은 API가 지정한 commit 하나를 `refs/heads/agent/<session-id>`(또는 `-<suffix>`)로 fast-forward push한다. 실패하면 `push` receipt의 `refusal` 필드에 사유가 남는다.
@@ -172,6 +183,8 @@ REST와 GraphQL에 붙는 token은 세션이 쓸 수 있는 저장소의 내용�
 | `non_fast_forward` | `REVISION_CONFLICT` | 원격 브랜치 commit이 push할 commit의 조상이 아니다 |
 | `target_refused` | `FORBIDDEN` | push 요청의 대상 브랜치가 `agent/<session-id>` 형식이 아니거나, `git push`가 태그를 보내거나 브랜치를 지우려 했거나 한 번에 브랜치를 `50`개 넘게 보냈다 |
 | `default_branch` | `FORBIDDEN` | 카탈로그 브랜치이거나 원격 기본 브랜치다 |
+| `secret_found` | `FORBIDDEN` | 새 commit에 비밀 값으로 보이는 것이나 에이전트가 읽지 못하는 이름의 파일이 있다([비밀 값 검사](#secret-check)) |
+| `secret_check_unfinished` | `BACKEND_UNAVAILABLE` | 비밀 값 검사가 끝나지 않았다. 다시 push한다 |
 | `no_push_credential` | `FORBIDDEN` | 해당 저장소에 push할 자격 증명이 없다 |
 | `catalog_changed` | `CATALOG_MISMATCH` | 요청 뒤 저장소 URL·인증이 바뀌었거나 삭제됐다 |
 | `checkpoint_unavailable` | `CHECKPOINT_UNAVAILABLE` | 고정한 checkpoint를 읽거나 검증하지 못했다 |

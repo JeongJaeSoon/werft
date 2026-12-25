@@ -235,14 +235,15 @@ function Inbox() {
       id: `ending:${ending.id}`,
       kind: "stopped",
       title:
-        ending.session === null && ending.asked_as === "agent_admin"
+        ending.session_id === null
           ? t(
               ending.cause === "closed"
                 ? "inbox.ending.unseen"
                 : "inbox.ending.unseenCut",
             )
           : (ending.session?.title ?? shortSessionId(ending.session_id)),
-      agent: ending.agent_name ?? t("session.agent.none"),
+      agent: ending.agent_name ?? t("session.agent.hidden"),
+      agentHidden: ending.agent_name === null,
       since: ending.told_at,
       ending,
     }),
@@ -551,8 +552,15 @@ function Inbox() {
                             </Link>
                           ) : item.ending ? (
                             <Link
-                              to="/sessions/$id"
-                              params={{ id: item.ending.session_id }}
+                              {...(item.ending.session_id === null
+                                ? {
+                                    to: "/inbox",
+                                    search: { tab: "stopped" } as never,
+                                  }
+                                : {
+                                    to: "/sessions/$id",
+                                    params: { id: item.ending.session_id },
+                                  })}
                               {...linkProps}
                             >
                               {item.title}
@@ -858,14 +866,14 @@ function EndingDetail({ ending }: { readonly ending: EndingNoticeItem }) {
         {endingNoticeText(locale, {
           cause: ending.cause,
           as: ending.asked_as,
-          agentName: ending.agent_name ?? t("session.agent.none"),
+          agentName: ending.agent_name ?? t("session.agent.hidden"),
           session: ending.session,
           sessionId: ending.session_id,
           endedAt: new Date(ending.ended_at).toLocaleString(locale),
           kinds: ending.work_kinds,
         })}
       </p>
-      {ending.session === null ? (
+      {ending.session === null || ending.session_id === null ? (
         <div>
           <Button type="button" size="sm" onClick={() => seen.mutate()}>
             {t("inbox.ending.seen")}

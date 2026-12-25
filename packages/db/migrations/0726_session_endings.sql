@@ -10,7 +10,7 @@ CREATE TABLE "session_ending_notices" (
 	"told_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"seen_at" timestamp with time zone,
 	CONSTRAINT "session_ending_notices_receipt_id_user_id_pk" PRIMARY KEY("receipt_id","user_id"),
-	CONSTRAINT "session_ending_notices_check" CHECK ("session_ending_notices"."asked_as" IN ('requester', 'agent_admin') AND "session_ending_notices"."way" IN ('slack', 'inbox'))
+	CONSTRAINT "session_ending_notices_check" CHECK ("session_ending_notices"."asked_as" IN ('requester', 'agent_admin', 'workspace_admin') AND "session_ending_notices"."way" IN ('slack', 'inbox'))
 );
 --> statement-breakpoint
 CREATE TABLE "session_endings" (

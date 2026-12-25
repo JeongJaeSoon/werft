@@ -258,9 +258,9 @@ const OPERATIONS = {
 } as const;
 
 /**
- * A connection's destination as a receipt keeps it: the endpoint without
- * userinfo, query or fragment, and its host:port as the egress allowlists
- * write it. URL already lowers the host and turns an IDN into punycode; the
+ * A connection's destination as a receipt keeps it: the endpoint's scheme,
+ * host and port, and its host:port as the egress allowlists write it. URL
+ * already lowers the host and turns an IDN into punycode; the
  * scheme's port fills a missing one, and the trailing dot and an IPv6
  * address's brackets go. Both are null for a row whose endpoint is no
  * http(s) URL.
@@ -277,20 +277,12 @@ export function receiptDestinationOf(endpoint: unknown): {
   if (url.protocol !== "http:" && url.protocol !== "https:") {
     return { endpoint: null, host_port: null };
   }
-  // Userinfo cannot be written without an @, so text with none of these is
-  // kept as written; any other is the parser's own spelling, which also
-  // catches what parses as empty (`https://:@host`, a bare `?`).
-  const bare = !/[@?#]/.test(endpoint);
-  url.username = "";
-  url.password = "";
-  url.search = "";
-  url.hash = "";
   const host = url.hostname
     .replace(/^\[|\]$/g, "")
     .replace(/\.$/, "")
     .toLowerCase();
   const port = url.port || (url.protocol === "https:" ? "443" : "80");
-  return { endpoint: bare ? endpoint : url.href, host_port: `${host}:${port}` };
+  return { endpoint: url.origin, host_port: `${host}:${port}` };
 }
 
 function auditOf(add: SettingsImportAdd): Record<string, unknown> {

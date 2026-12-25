@@ -19,21 +19,44 @@ export function repositoryNoticeFallback(
 }
 
 /**
- * SQL: the person a direct message about an approval wait goes to is still an
- * active member of the workspace with that Slack account linked, and, unless
- * told as the requester, still the agent's admin.
+ * SQL: the active member `m` is still what they are told as (`as`): the
+ * requester needs nothing more, a workspace admin that role, and anyone else
+ * to administer the agent.
  */
-export const approvalWaitRecipientHolds = (
+const standsAs = (db: Database, as: SQL, agentId: SQL): SQL => sql`CASE ${as}
+  WHEN 'requester' THEN true
+  WHEN 'workspace_admin' THEN ${inArray(sql`m.role`, WORKSPACE_MANAGER_ROLES)}
+  ELSE ${administers(db, sql`m.workspace_id`, sql`m.user_id`, agentId)} END`;
+
+/**
+ * SQL: a person told of something in the console's inbox may be told of it
+ * now, by the rule a direct message is held to as it goes
+ * (`approvalDmRecipientHolds`), a Slack account aside.
+ */
+export const noticeRecipientHolds = (
   db: Database,
-  to: {
-    workspaceId: SQL;
-    agentId: SQL;
-    userId: SQL;
-    slackUserId: SQL;
-    asRequester: SQL;
-    additionalCheck?: SQL;
-  },
+  to: { workspaceId: SQL; agentId: SQL; userId: SQL; as: SQL },
 ): SQL => sql`EXISTS (
+  SELECT 1 FROM memberships m
+  JOIN users u ON u.id = m.user_id AND u.disabled_at IS NULL
+  WHERE m.workspace_id = ${to.workspaceId}
+    AND m.user_id = ${to.userId}
+    AND m.disabled_at IS NULL
+    AND ${standsAs(db, to.as, to.agentId)}
+)`;
+
+/**
+ * SQL: the person a direct message about an approval wait goes to is still an
+ * active member of the workspace with that Slack account linked, and of the
+ * `standing` it was written for.
+ */
+export const approvalWaitRecipientHolds = (to: {
+  workspaceId: SQL;
+  userId: SQL;
+  slackUserId: SQL;
+  standing: SQL;
+  additionalCheck?: SQL;
+}): SQL => sql`EXISTS (
   SELECT 1 FROM memberships m
   JOIN users u ON u.id = m.user_id AND u.disabled_at IS NULL
   JOIN linked_accounts la ON la.user_id = m.user_id
@@ -45,8 +68,7 @@ export const approvalWaitRecipientHolds = (
     AND m.user_id = ${to.userId}
     AND m.disabled_at IS NULL
     ${to.additionalCheck ?? sql``}
-    AND (${to.asRequester}
-      OR ${administers(db, sql`m.workspace_id`, sql`m.user_id`, to.agentId)})
+    AND ${to.standing}
 )`;
 
 // A session narrowed to its creator, named people or teams is seen by them
@@ -75,14 +97,17 @@ const narrowedShareReaches = (sessionId: SQL, userId: SQL) => sql`EXISTS (
  * need not administer the agent.
  */
 export const approvalDmRecipientHolds = (db: Database, row: SQL): SQL =>
-  approvalWaitRecipientHolds(db, {
+  approvalWaitRecipientHolds({
     additionalCheck: sql`AND (${row}.session_id IS NULL
       OR ${narrowedShareReaches(sql`${row}.session_id`, sql`m.user_id`)})`,
     workspaceId: sql`${row}.workspace_id`,
-    agentId: sql`${row}.agent_id`,
     userId: sql`split_part(${row}.dedupe_key, ':', 4)::uuid`,
     slackUserId: sql`${row}.channel_id`,
-    asRequester: sql`${row}.body->>'approver_as' = 'requester'`,
+    standing: standsAs(
+      db,
+      sql`${row}.body->>'approver_as'`,
+      sql`${row}.agent_id`,
+    ),
   });
 
 /**
@@ -91,9 +116,8 @@ export const approvalDmRecipientHolds = (db: Database, row: SQL): SQL =>
  * and only while no live agent administrator exists.
  */
 export const agentAdminDmHolds = (db: Database, row: SQL): SQL =>
-  approvalWaitRecipientHolds(db, {
+  approvalWaitRecipientHolds({
     workspaceId: sql`${row}.workspace_id`,
-    agentId: sql`${row}.agent_id`,
     userId: sql`split_part(${row}.dedupe_key, ':', 3)::uuid`,
     slackUserId: sql`${row}.channel_id`,
     additionalCheck: sql`AND (
@@ -109,8 +133,9 @@ export const agentAdminDmHolds = (db: Database, row: SQL): SQL =>
             concat('repository-docker:', a.id, ':', m.user_id, ':',
               (extract(epoch from n.notified_at) * 1000)::bigint, ':', n.repository_id)
       ))`,
-    asRequester: sql`(${row}.dedupe_key LIKE 'repository-docker:%'
-      AND ${repositoryNoticeFallback(db, sql`m.workspace_id`, sql`${row}.agent_id`, sql`m.role`)})`,
+    standing: sql`((${row}.dedupe_key LIKE 'repository-docker:%'
+      AND ${repositoryNoticeFallback(db, sql`m.workspace_id`, sql`${row}.agent_id`, sql`m.role`)})
+      OR ${administers(db, sql`m.workspace_id`, sql`m.user_id`, sql`${row}.agent_id`)})`,
   });
 
 /** The language a person reads in, or null when they chose none. */

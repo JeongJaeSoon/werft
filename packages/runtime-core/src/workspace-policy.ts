@@ -250,3 +250,25 @@ export function parseWorkspacePolicy(value: unknown): WorkspacePolicy {
 
 export const WORKSPACE_POLICY: WorkspacePolicy =
   parseWorkspacePolicy(policyFile);
+
+/**
+ * The names a session never reads a file by, in whatever directory; `*` is
+ * any run of characters within one name.
+ */
+export function refusedReadNames(): string[] {
+  const { refused, secretNameParts, secretRead: read } = WORKSPACE_POLICY;
+  return [
+    refused.envFile,
+    ...refused.envSecretNames,
+    ...[
+      ...secretNameParts.filter(
+        (part) =>
+          part !== refused.envFile &&
+          !read.notAReadName.includes(part) &&
+          !read.extensions.includes(part),
+      ),
+      ...read.extraNames,
+    ].map((name) => `${name}*`),
+    ...read.extensions.map((extension) => `*${extension}`),
+  ];
+}

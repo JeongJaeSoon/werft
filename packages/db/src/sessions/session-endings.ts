@@ -48,6 +48,7 @@ import {
   retainedIfUnsaved,
 } from "./close-control.ts";
 import { closedSession } from "./closed-session.ts";
+import { onlyReadTheWeb } from "./egress-accesses.ts";
 import {
   causeOf,
   kindsOf,
@@ -80,7 +81,8 @@ export type EndingNotice = {
   workspaceId: string;
   agentId: string;
   userId: UserId;
-  as: EndingAskedAs;
+  /** A workspace's admins are told in the console alone. */
+  as: Exclude<EndingAskedAs, "workspace_admin">;
   subject: { installationId: string; slackUserId: string };
   /** As `ApprovalWaitNotices.dm` has it. */
   memberOf?: { agentId: string; channelId: string }[];
@@ -358,9 +360,10 @@ type Call = {
 /**
  * The calls the turn the ending cut had sent out and no result came back
  * for, by name: MCP tools, save those their server marks read-only, and
- * `other` for a request of the agent's own to an allowed address. None for
- * a turn that ended by itself. Null while the stream's calls are not all in
- * `tool_calls` yet, unless `late`.
+ * `other` for a request of the agent's own to an allowed address, unless
+ * public web read opened every one. None for a turn that ended by itself.
+ * Null while the stream's calls are not all in `tool_calls` yet, unless
+ * `late`.
  */
 async function cutTurnCalls(
   tx: Database,
@@ -484,7 +487,7 @@ async function unfinishedCalls(
   streamed: SQL,
 ): Promise<EndingWork[]> {
   const other: EndingWork[] =
-    turn.forwardAllowedAt === null
+    turn.forwardAllowedAt === null || (await onlyReadTheWeb(tx, turn))
       ? []
       : [{ kind: "other", outcome: "unknown" }];
   if (!(await calledOut(tx, session, turn))) return other;
@@ -647,11 +650,11 @@ async function tell(
       userId,
     });
     const subject =
-      agentId === null
+      agentId === null || as === "workspace_admin"
         ? null
         : await subjects({ workspaceId, agentId, userId });
     const sent =
-      agentId === null || subject === null
+      agentId === null || as === "workspace_admin" || subject === null
         ? "no_app"
         : await parts.endingDm(tx, {
             receiptId: ending.receiptId,
@@ -691,7 +694,8 @@ type Told = { as: EndingAskedAs; userId: UserId };
 
 /**
  * Who asked for the turn's work while they are a member; else the agent's
- * admins: it was the agent's own, or nobody who asked is left to tell.
+ * admins: it was the agent's own, or nobody who asked is left to tell; else,
+ * for an agent with none, the workspace's.
  */
 async function askersOf(tx: Database, turnId: number): Promise<Told[]> {
   const place = await turnRowPlace(tx, async () => [], turnId);
@@ -701,6 +705,7 @@ async function askersOf(tx: Database, turnId: number): Promise<Told[]> {
       ? null
       : (place.requesterUserId?.toLowerCase() ?? null);
   const admins: Told[] = [];
+  const workspaceAdmins: Told[] = [];
   // The requester comes first, if at all.
   for await (const page of approverCandidatePages(
     tx,
@@ -711,10 +716,12 @@ async function askersOf(tx: Database, turnId: number): Promise<Told[]> {
     for (const candidate of page) {
       const userId = parseUserId(candidate.userId.toLowerCase());
       if (userId === requester) return [{ as: "requester", userId }];
+      // The pages name no one else but the workspace's admins.
       if (candidate.agentAdmin) admins.push({ as: "agent_admin", userId });
+      else workspaceAdmins.push({ as: "workspace_admin", userId });
     }
   }
-  return admins;
+  return admins.length > 0 ? admins : workspaceAdmins;
 }
 
 /**

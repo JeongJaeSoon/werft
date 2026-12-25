@@ -22,9 +22,13 @@ import {
   type SQL,
   sql,
 } from "drizzle-orm";
-import { sessionVisibleTo } from "../access-control/index.ts";
+import {
+  agentsNamedInSessions,
+  noticeRecipientHolds,
+  sessionVisibleTo,
+} from "../access-control/index.ts";
 import { endedPushesOf, openPushIdsOf } from "../action/index.ts";
-import { agentNameOfRelease } from "../agents/index.ts";
+import { agentIdOfRelease, agentNameOfRelease } from "../agents/index.ts";
 import { OPEN_TURN_STATUSES } from "../control-shared.ts";
 import { DB_NOW, fromDbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
@@ -41,8 +45,10 @@ import type { SessionSourceParticipation } from "./source-participation.ts";
 /**
  * Notes that a person ended the session while an execution was still bound
  * to it: what it was doing outside is judged once that execution is gone
- * (settleSessionEndings). In the transaction that ends it, `session` as it
- * was before; nothing for a session with no execution.
+ * (settleSessionEndings). In the transaction that ends it, which holds the
+ * session row, `session` as it was before; nothing for a session with no
+ * execution. Asked again before then, however it is asked, it is the same
+ * ending: its work is told once.
  */
 export async function recordEnding(
   tx: Database,
@@ -62,6 +68,18 @@ export async function recordEnding(
     )
     .orderBy(desc(turns.sequence))
     .limit(1);
+  const noted = await tx
+    .update(sessionEndings)
+    .set({ turnId: turn?.id ?? sql`${sessionEndings.turnId}` })
+    .where(
+      and(
+        eq(sessionEndings.sessionId, session.id),
+        isNull(sessionEndings.toldAt),
+        isNotNull(sessionEndings.nextLookAt),
+      ),
+    )
+    .returning({ id: sessionEndings.receiptId });
+  if (noted.length > 0) return;
   await tx.insert(sessionEndings).values({
     receiptId,
     sessionId: session.id,
@@ -257,7 +275,8 @@ export type EndingDmFailed = (receiptId: SQL, userId: SQL) => SQL;
 /**
  * The endings a person is told of in the console, a turn's cut off by an
  * expired request included: those with no Slack account to take a message,
- * and those whose message Slack did not take.
+ * and those whose message Slack did not take. Only while they are still who
+ * it was for, as the message is judged when it goes.
  */
 export function createPostgresEndingNoticeStore(
   db: Database,
@@ -269,11 +288,13 @@ export function createPostgresEndingNoticeStore(
   return {
     async list(input) {
       const visible = sessionVisibleTo(db, input.viewer);
+      const agentId = agentIdOfRelease(sql`${sessions}.agent_release_id`);
       const rows = await db
         .select({
           id: receiptId,
           sessionId: sessionEndings.sessionId,
           as: sessionEndingNotices.askedAs,
+          agentId,
           agentName: agentNameOfRelease(sql`${sessions}.agent_release_id`),
           visible: sql<boolean>`${visible}`,
           title: sql<
@@ -293,18 +314,36 @@ export function createPostgresEndingNoticeStore(
             isNull(seenAt),
             eq(sessions.workspaceId, input.workspaceId),
             sql`(${way} = 'inbox' OR ${parts.endingDmFailed(sql`${receiptId}`, sql`${userId}`)})`,
+            noticeRecipientHolds(db, {
+              workspaceId: sql`${sessions.workspaceId}`,
+              agentId: sql`${agentId}`,
+              userId: sql`${userId}`,
+              as: sql`${sessionEndingNotices.askedAs}`,
+            }),
           ),
         )
         .orderBy(asc(toldAt), asc(receiptId))
         .limit(input.limit);
-      return rows.map(({ visible: sees, title, work, goneAt, ...row }) => ({
-        ...row,
-        cause: causeOf({ goneAt }),
-        sessionId: parseSessionId(row.sessionId),
-        session: sees ? { title } : null,
-        workKinds:
-          sees || row.as === "requester" ? [] : kindsOf(unconfirmedOf(work)),
-      }));
+      const named = await agentsNamedInSessions(
+        db,
+        input.viewer,
+        rows.map((row) => row.agentId),
+      );
+      return rows.map(
+        ({ visible: sees, title, work, goneAt, agentId: ofAgent, ...row }) => {
+          // Told in the place of whoever asked, who has its id to go by.
+          const unseen = !sees && row.as !== "requester";
+          return {
+            ...row,
+            cause: causeOf({ goneAt }),
+            sessionId: unseen ? null : parseSessionId(row.sessionId),
+            agentName:
+              ofAgent !== null && named.has(ofAgent) ? row.agentName : null,
+            session: sees ? { title } : null,
+            workKinds: unseen ? kindsOf(unconfirmedOf(work)) : [],
+          };
+        },
+      );
     },
 
     async markSeen(input) {

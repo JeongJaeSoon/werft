@@ -1,7 +1,9 @@
 import { describe, expect, spyOn, test } from "bun:test";
+import { randomUUID } from "node:crypto";
 import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import * as schema from "@werft-ai/db";
 import {
   createLogger,
   MemoryLogSink,
@@ -324,6 +326,62 @@ describe("set-primary-owner", () => {
 
 describe("runAdmin set-primary-owner", () => {
   const argv = ["set-primary-owner", "--email", "nobody@example.com"];
+
+  test("moves the role of an owner without a password to the admin it names", async () => {
+    const client = await migratedPGlite();
+    const db = drizzle(client, { schema });
+    const withDatabase: typeof withJobDatabase = (_name, _url, _log, work) =>
+      work({ db: db as never, pool: undefined as never });
+    const [owner, next, workspaceId] = [
+      randomUUID(),
+      randomUUID(),
+      randomUUID(),
+    ];
+    await db.insert(schema.users).values(
+      [owner, next].map((id) => ({
+        id,
+        email: `${id}@example.com`,
+        displayName: "p",
+        passwordHash: null,
+      })),
+    );
+    await db.insert(schema.workspaces).values({
+      id: workspaceId,
+      slug: "acme",
+      name: "Acme",
+    });
+    await db.insert(schema.memberships).values(
+      [owner, next].map((userId) => ({
+        workspaceId,
+        userId,
+        role: "admin" as const,
+      })),
+    );
+    await db.update(schema.workspaces).set({ primaryOwnerUserId: owner });
+    const stdout = spyOn(console, "log").mockImplementation(() => {});
+    const run = () =>
+      runAdmin(
+        ["set-primary-owner", "--email", `${next}@example.com`],
+        { DATABASE_URL: "unused" },
+        withDatabase,
+      );
+    try {
+      expect(await run()).toBe(0);
+      expect(stdout.mock.calls.at(-1)).toEqual([
+        `set user_id=${next} workspace_id=${workspaceId}`,
+      ]);
+      expect(
+        await db
+          .select({ id: schema.workspaces.primaryOwnerUserId })
+          .from(schema.workspaces),
+      ).toEqual([{ id: next }]);
+      expect(await run()).toBe(0);
+      expect(stdout.mock.calls.at(-1)?.[0]).toStartWith("unchanged ");
+    } finally {
+      stdout.mockRestore();
+      await client.close();
+    }
+  });
 
   test("exits 3 when no live admin has the address, and 1 without a database", async () => {
     const client = await migratedPGlite();

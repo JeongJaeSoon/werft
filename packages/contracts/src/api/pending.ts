@@ -179,15 +179,17 @@ export const stoppedWaitItemSchema = z.object({
 });
 export const endingNoticeItemSchema = z.object({
   id: z.guid(),
-  session_id: sessionIdSchema,
+  // Null for an admin who cannot see the session now.
+  session_id: sessionIdSchema.nullable(),
   // Null when the caller cannot see the session now.
   session: z.object({ title: z.string().nullable() }).nullable(),
+  // Null for an agent GET /v1/sessions does not name to the caller.
   agent_name: z.string().nullable(),
   asked_as: z.enum(ENDING_ASKED_AS_VALUES),
   // `wait_expired`: the session is still open; a request in it expired.
   cause: z.enum(ENDING_CAUSE_VALUES),
   ended_at: timestampSchema,
-  // For an admin of the agent who cannot see the session; else empty.
+  // For an admin who cannot see the session; else empty.
   work_kinds: z.array(z.enum(UNCONFIRMED_WORK_KIND_VALUES)),
   told_at: timestampSchema,
 });

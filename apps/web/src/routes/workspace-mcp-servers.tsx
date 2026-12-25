@@ -1,6 +1,11 @@
 import { queryOptions, useMutation, useQuery } from "@tanstack/react-query";
 import { Link, useLocation, useNavigate } from "@tanstack/react-router";
-import { type ApiClient, type ApiError, unwrap } from "@werft-ai/client";
+import {
+  type ApiClient,
+  type ApiError,
+  isApiError,
+  unwrap,
+} from "@werft-ai/client";
 import type {
   DiscoverWorkspaceMcpServerResponse,
   WorkspaceMcpLeftOutReason,
@@ -205,7 +210,7 @@ export function WorkspaceMcpServers() {
   );
 }
 
-/** A write on one server, then the list read again. */
+/** A write on one server, then the list read again: a refusal may be over what someone else saved. */
 export function useServerWrite<V, R>(
   write: (client: ApiClient, variables: V) => Promise<R>,
   handlers: {
@@ -218,7 +223,7 @@ export function useServerWrite<V, R>(
     {
       refusal: workspaceMcpRefusal,
       reread: (client) => [workspaceMcpServersKey(client)],
-      after: "done",
+      after: "settled",
       // Some writes carry a credential; a settled one must not wait in the
       // mutation cache for its five-minute collection.
       gcTime: 0,
@@ -385,6 +390,8 @@ export function TakenBoxes<T extends string>({
   readonly put: (
     client: ApiClient,
     chosen: T[],
+    /** What the server took when the first box changed. */
+    read: T[],
     acknowledge: { acknowledge_disconnects?: true },
   ) => Promise<{ receipt_id: string | null }>;
   readonly onClose: () => void;
@@ -394,20 +401,22 @@ export function TakenBoxes<T extends string>({
   const { t } = useI18n();
   const fieldId = useId();
   const [error, setError] = useState<string | null>(null);
-  const [edited, setEdited] = useState<readonly T[] | null>(null);
+  const [edited, setEdited] = useState<{ chosen: T[]; read: T[] } | null>(null);
   // How many connections the save disconnects, once the API has said so.
   const [disconnects, setDisconnects] = useState<number | null>(null);
-  const chosen = values.filter((value) => (edited ?? taken).includes(value));
+  const now = values.filter((value) => taken.includes(value));
+  const { chosen, read } = edited ?? { chosen: now, read: now };
   const reset = () => {
     setError(null);
     setEdited(null);
     setDisconnects(null);
   };
   const save = useServerWrite(
-    (client, input: { chosen: T[]; acknowledge: boolean }) =>
+    (client, input: { chosen: T[]; read: T[]; acknowledge: boolean }) =>
       put(
         client,
         input.chosen,
+        input.read,
         input.acknowledge ? { acknowledge_disconnects: true } : {},
       ),
     {
@@ -434,6 +443,8 @@ export function TakenBoxes<T extends string>({
           setError(null);
           setDisconnects(count);
         } else {
+          // The boxes go to what is saved now, to be looked at first.
+          if (isApiError(failure, "VERSION_MISMATCH")) reset();
           setError(text);
         }
       },
@@ -461,7 +472,7 @@ export function TakenBoxes<T extends string>({
       blocked={chosen.length === 0}
       onSubmit={() => {
         setError(null);
-        save.mutate({ chosen, acknowledge: disconnects !== null });
+        save.mutate({ chosen, read, acknowledge: disconnects !== null });
       }}
     >
       {values.map((value) => (
@@ -471,11 +482,12 @@ export function TakenBoxes<T extends string>({
             checked={chosen.includes(value)}
             disabled={save.isPending}
             onCheckedChange={(on) => {
-              setEdited(
-                values.filter((other) =>
+              setEdited({
+                chosen: values.filter((other) =>
                   other === value ? on === true : chosen.includes(other),
                 ),
-              );
+                read,
+              });
               // The number was for the boxes as they were.
               setDisconnects(null);
             }}

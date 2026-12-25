@@ -38,7 +38,7 @@ export { holdsRight, lockAgentKeyIssue } from "./api-keys.ts";
 export {
   agentAdminDmHolds,
   approvalDmRecipientHolds,
-  approvalWaitRecipientHolds,
+  noticeRecipientHolds,
   repositoryNoticeFallback,
   userLocale,
 } from "./approval-wait-recipients.ts";
@@ -54,6 +54,7 @@ export {
 } from "./conversation-visibility.ts";
 export { dmTopicLinkedSince } from "./dm-topic-links.ts";
 export { guestsAlone } from "./guest-work.ts";
+export { agentOfRoutine } from "./identity-reader.ts";
 export {
   guestTurnClosed,
   heldRequesterKind,

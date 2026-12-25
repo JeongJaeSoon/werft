@@ -4,6 +4,7 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { GitPushInput, RepoRef } from "@werft-ai/platform";
+import { inProcessPushScanner } from "@werft-ai/platform/testing/push-scan";
 import {
   describePushableContract,
   type PushableSubject,
@@ -104,7 +105,7 @@ async function subject(): Promise<PushableSubject> {
     `${github.origin}/${repo.owner}/${repo.name}.git`;
 
   return {
-    pusher: createGitPusher(),
+    pusher: createGitPusher({ scanner: inProcessPushScanner() }),
     commit: chain.tip.commit,
     input: (ref) => inputFor(urlOf(related), ref, credential),
     inputToUnrelatedRemote: (ref) =>
@@ -163,7 +164,10 @@ describe("a push adding the installation's internal registry address", () => {
       bundles.push(path);
     }
     const ref = "refs/heads/agent/route";
-    const result = await createGitPusher({ internalOrigins: [ORIGIN] }).push({
+    const result = await createGitPusher({
+      internalOrigins: [ORIGIN],
+      scanner: inProcessPushScanner(),
+    }).push({
       directory,
       bundles,
       commit: own.tip.commit,
