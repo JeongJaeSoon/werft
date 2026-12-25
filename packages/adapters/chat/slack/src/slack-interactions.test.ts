@@ -483,7 +483,15 @@ function deps(): SlackInteractionDeps {
     },
     home: {
       work: async () => ({ waiting: [], running: [], scheduled: [] }),
-      accounts: async () => ({ slack: { name: null }, github: null }),
+      accounts: async () => ({
+        slack: null,
+        github: null,
+        githubLinkable: false,
+      }),
+      unlink: async (...args) => {
+        calls.push({ method: "home_unlink", args });
+        return "unlinked";
+      },
       cardOf: async (...args) => {
         calls.push({ method: "home_card", args });
         return homeAsks === null
@@ -1223,6 +1231,27 @@ describe("Slack interactions", () => {
         state: { values },
       },
     });
+
+  test("the window that asks before an account is unlinked closes at once, and unlinks it", async () => {
+    const account = crypto.randomUUID();
+    const result = await send(
+      form({
+        type: "view_submission",
+        api_app_id: APP,
+        team: { id: TEAM },
+        user: { id: LINKED },
+        trigger_id: "trigger-1",
+        view: {
+          callback_id: "home.unlink",
+          private_metadata: JSON.stringify({ p: "slack", a: account }),
+          state: { values: {} },
+        },
+      }),
+    );
+    expect(result).toMatchObject({ body: { response_action: "clear" } });
+    await drain();
+    expect(called("home_unlink")[0]?.args.at(-1)).toBe(account);
+  });
 
   test("a submitted modal answers the question, closes and settles its card", async () => {
     listed = [{ request_id: "q_1", kind: "question", questions: [question] }];

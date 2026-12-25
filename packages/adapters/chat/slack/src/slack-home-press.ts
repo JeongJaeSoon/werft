@@ -4,11 +4,17 @@ import {
   type SlackHomeActionsPayload,
   type SlackInteractionValue,
   type SlackQuestionViewMetadata,
+  type SlackViewSubmissionPayload,
   slackInteractionValueSchema,
   slackQuestionViewMetadataSchema,
   slackRoutineValueSchema,
 } from "@werft-ai/contracts";
-import { messageOf, type SurfaceProgressLink } from "@werft-ai/platform";
+import {
+  FOLLOW_UP_WAKING,
+  messageOf,
+  type SurfaceProgressLink,
+} from "@werft-ai/platform";
+import { z } from "zod";
 import type { SlackBotApi } from "./slack-config-api.ts";
 import {
   confirmSlackPerson,
@@ -26,9 +32,11 @@ import {
   SLACK_HOME_ANSWER_CALLBACK,
   SLACK_HOME_LIST_CALLBACK,
   SLACK_HOME_MESSAGES,
+  slackHomeAccountsView,
   slackHomeListView,
   slackHomeNoticeView,
   slackHomePermissionView,
+  slackHomeUnlinkView,
 } from "./slack-home-view.ts";
 import type { SlackInteractionOutcome } from "./slack-interactions.ts";
 import { sessionUrl, slackOutboxGuard } from "./slack-outbox-render.ts";
@@ -37,7 +45,10 @@ import { SLACK_PROMPT_MESSAGES } from "./slack-prompts.ts";
 
 /** Who pressed on the Home tab, or in a window over it. */
 type HomePressed = Omit<Pressed, "channelId" | "threadTs" | "say"> & {
-  view: SlackHomeActionsPayload["view"];
+  view: Pick<
+    SlackHomeActionsPayload["view"],
+    "id" | "type" | "callback_id" | "private_metadata"
+  >;
   triggerId: string;
   /** The window opened for this press; null for one that needs none. */
   viewId: string | null;
@@ -79,7 +90,14 @@ const A = SLACK_INTERACTION_ACTIONS;
 const OPENS_WINDOW: ReadonlySet<string> = new Set([
   A.homeShowAll,
   A.homeAnswer,
+  A.homeAccounts,
+  A.homeUnlink,
 ]);
+/** The account a window asks about unlinking, as its button names it. */
+const unlinkSchema = z.object({
+  p: z.enum(["slack", "github"]),
+  a: z.uuid(),
+});
 const MOVES: ReadonlyMap<string, HomeMove["act"]> = new Map([
   [A.homeRoutinePause, "routine_pause"],
   [A.homeRoutineResume, "routine_resume"],
@@ -120,6 +138,8 @@ export function createHomePress(
     };
     /** The web page where a person links their accounts; empty with no console. */
     connectUrl: string;
+    /** Whether a look back wakes its agent now; tests alone name another. */
+    followUps?: typeof FOLLOW_UP_WAKING;
     now?: () => Date;
   },
 ) {
@@ -388,6 +408,31 @@ export function createHomePress(
       await show(pressed, view);
       return "view_filled";
     }
+    if (action.action_id === A.homeAccounts) {
+      await show(
+        pressed,
+        slackHomeAccountsView({
+          locale: pressed.locale,
+          accounts: await home.accounts(person, homeAtOf(pressed)),
+          connectUrl: deps.connectUrl,
+        }),
+      );
+      return "view_filled";
+    }
+    if (action.action_id === A.homeUnlink) {
+      const named = parsed(unlinkSchema, action.value);
+      if (named === null) return "ignored";
+      await show(
+        pressed,
+        slackHomeUnlinkView({
+          locale: pressed.locale,
+          provider: named.p,
+          metadata: JSON.stringify(named),
+          looksBack: (deps.followUps ?? FOLLOW_UP_WAKING) === "on",
+        }),
+      );
+      return "view_filled";
+    }
     const value = parsed(slackInteractionValueSchema, action.value);
     if (value === null) return "ignored";
     if (action.action_id === A.homeAnswer && pressed.viewId !== null) {
@@ -412,7 +457,49 @@ export function createHomePress(
     return "ignored";
   }
 
-  return async function pressHome(
+  /**
+   * After Slack has been answered: the presser confirmed, then `run` for them,
+   * or a window that says why not.
+   */
+  const later = (
+    agentId: string,
+    app: PressApp,
+    payload: { team: { id: string }; user: { id: string } },
+    window: Pick<HomePressed, "botToken" | "view" | "triggerId" | "viewId">,
+    run: (pressed: HomePressed, person: ConfirmedPerson) => Promise<string>,
+  ) =>
+    host.defer(async () => {
+      const at = { teamId: payload.team.id, userId: payload.user.id };
+      const pressed: HomePressed = {
+        ...app,
+        ...at,
+        ...window,
+        agentId,
+        locale: await host.localeOf(agentId, app, at),
+      };
+      let result: string;
+      try {
+        const person = await confirmSlackPerson(deps, {
+          workspaceId: app.workspaceId,
+          teamId: at.teamId,
+          slackUserId: at.userId,
+          botToken: window.botToken,
+        });
+        if (person.kind === "confirmed") {
+          result = await run(pressed, person);
+        } else {
+          await refuse(pressed, person.kind);
+          result = `refused:${person.kind}`;
+        }
+      } catch (error) {
+        host.failed({ ...pressed, channelId: "", threadTs: "" }, error);
+        await say(pressed, SLACK_NOTICE_MESSAGES[pressed.locale].failed);
+        result = "failed";
+      }
+      host.handled(agentId, host.ok(`home:${result}`));
+    });
+
+  async function pressHome(
     agentId: string,
     app: PressApp,
     payload: SlackHomeActionsPayload,
@@ -430,7 +517,6 @@ export function createHomePress(
     if (home === undefined || !taken) return host.ok("ignored");
     const botToken = await host.botToken(app.workspaceId, app.slackAppId);
     if (botToken === null) return host.ok("refused:no_bot_token");
-    const at = { teamId: payload.team.id, userId: payload.user.id };
     const { view, trigger_id: triggerId } = payload;
     // The trigger lasts three seconds: a window opens before anyone is judged,
     // saying only that it loads, in the default language.
@@ -442,38 +528,55 @@ export function createHomePress(
           )
         ).viewId
       : null;
-    host.defer(async () => {
-      const pressed: HomePressed = {
-        ...app,
-        ...at,
-        agentId,
-        botToken,
-        locale: await host.localeOf(agentId, app, at),
-        view,
-        triggerId,
-        viewId,
-      };
-      let result: string;
-      try {
-        const person = await confirmSlackPerson(deps, {
-          workspaceId: app.workspaceId,
-          teamId: at.teamId,
-          slackUserId: at.userId,
-          botToken,
-        });
-        if (person.kind === "confirmed") {
-          result = await act(home, pressed, person, action);
-        } else {
-          await refuse(pressed, person.kind);
-          result = `refused:${person.kind}`;
-        }
-      } catch (error) {
-        host.failed({ ...pressed, channelId: "", threadTs: "" }, error);
-        await say(pressed, SLACK_NOTICE_MESSAGES[pressed.locale].failed);
-        result = "failed";
-      }
-      host.handled(agentId, host.ok(`home:${result}`));
-    });
+    later(
+      agentId,
+      app,
+      payload,
+      { botToken, view, triggerId, viewId },
+      (pressed, person) => act(home, pressed, person, action),
+    );
     return host.ok("accepted");
-  };
+  }
+
+  /**
+   * The person has read what stops and unlinks. The windows close at once, so
+   * only a refusal opens one; what was done shows on the tab.
+   */
+  async function submitUnlink(
+    agentId: string,
+    app: PressApp,
+    payload: SlackViewSubmissionPayload,
+  ): Promise<string> {
+    const { home } = deps;
+    const named = parsed(unlinkSchema, payload.view.private_metadata);
+    if (home === undefined || named === null) return "ignored";
+    const botToken = await host.botToken(app.workspaceId, app.slackAppId);
+    if (botToken === null) return "refused:no_bot_token";
+    const view = {
+      id: "",
+      type: "home" as const,
+      callback_id: "",
+      private_metadata: "",
+    };
+    later(
+      agentId,
+      app,
+      payload,
+      { botToken, view, triggerId: payload.trigger_id, viewId: null },
+      async (pressed, person) => {
+        const result = await home.unlink(person, homeAtOf(pressed), named.a);
+        if (result === "refused") {
+          await say(
+            pressed,
+            SLACK_HOME_MESSAGES[pressed.locale].refused.unlink,
+          );
+          await home.redraw(homeAtOf(pressed));
+        }
+        return `unlink:${result}`;
+      },
+    );
+    return "accepted";
+  }
+
+  return { pressHome, submitUnlink };
 }

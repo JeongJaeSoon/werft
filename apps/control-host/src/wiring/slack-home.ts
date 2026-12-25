@@ -1,4 +1,3 @@
-import { randomUUID } from "node:crypto";
 import {
   type ListSessionsResponse,
   listSessionsQuerySchema,
@@ -10,10 +9,12 @@ import {
   createPostgresAgentStore,
   createPostgresAgentWorkspaceMcpStore,
   createPostgresFollowUpStore,
+  createPostgresGitHubOAuthStore,
   createPostgresLinkedAccountStore,
   createPostgresPendingRequests,
   createPostgresRoutineStore,
   createPostgresSlackHomePlaces,
+  createPostgresSlackInboundEventStore,
   createPostgresSlackOutboxStore,
   createPostgresSurfaceBindingStore,
   type Database,
@@ -30,7 +31,8 @@ import {
   createRequestsWaitingOn,
   createRoutineService,
   FOLLOW_UP_WAKING,
-  messageOf,
+  type GitHubOAuthStore,
+  type SecretKey,
   type SessionService,
   SessionServiceError,
   type SurfaceInboundEventStore,
@@ -47,7 +49,9 @@ import {
   type SlackHome,
   sessionUrl,
 } from "./chat-slack.ts";
+import { slackHomeTabs } from "./slack-home-tabs.ts";
 
+type HomeDeps = Parameters<typeof slackHome>[0];
 type StartedSession = ListSessionsResponse["items"][number];
 
 // What a move is refused with, whatever the reason: that the person may not,
@@ -84,6 +88,8 @@ export function slackHome(deps: {
     "answerMembership" | "cachedMembership"
   >;
   inbox: Pick<SurfaceInboundEventStore, "record">;
+  /** Whether the workspace is set up to link GitHub accounts. */
+  githubOAuth: Pick<GitHubOAuthStore, "client">;
   consoleOrigin: string | null;
   logger: Pick<StructuredLogger, "warn">;
   /** Whether a look back wakes its agent now; tests alone name another. */
@@ -116,9 +122,11 @@ export function slackHome(deps: {
     agents: createPostgresAgentStore(db),
     store: createPostgresFollowUpStore(db),
   });
+  const tabs = slackHomeTabs(deps);
   const linkedAccounts = createLinkedAccountService({
     authorization,
     store: createPostgresLinkedAccountStore(db),
+    changed: tabs.redrawAll,
   });
   const webUrl = (sessionId: string) =>
     sessionUrl(deps.consoleOrigin, sessionId) ?? null;
@@ -318,18 +326,34 @@ export function slackHome(deps: {
     },
 
     async accounts(person, at) {
-      const { items } = await linkedAccounts.listLinkedAccounts(
-        consoleCallerOf(person, at.workspaceId),
-      );
+      const [{ items }, github] = await Promise.all([
+        linkedAccounts.listLinkedAccounts(
+          consoleCallerOf(person, at.workspaceId),
+        ),
+        // The console sends the person to GitHub and takes them back.
+        deps.consoleOrigin === null
+          ? null
+          : deps.githubOAuth.client(at.workspaceId),
+      ]);
       const live = items.filter(({ status }) => status === "active");
-      const slack = live.find(
-        (one) => one.provider === "slack" && one.external_tenant === at.teamId,
-      );
-      const github = live.find((one) => one.provider === "github");
+      const accountOf = (found: (typeof live)[number] | undefined) =>
+        found === undefined
+          ? null
+          : {
+              id: found.id,
+              name: found.external_user_name,
+              tenant:
+                found.provider === "slack" ? found.external_tenant_name : null,
+            };
       return {
-        slack: { name: slack?.external_user_name ?? null },
-        github:
-          github === undefined ? null : { name: github.external_user_name },
+        slack: accountOf(
+          live.find(
+            (one) =>
+              one.provider === "slack" && one.external_tenant === at.teamId,
+          ),
+        ),
+        github: accountOf(live.find((one) => one.provider === "github")),
+        githubLinkable: github !== null,
       };
     },
 
@@ -371,38 +395,31 @@ export function slackHome(deps: {
       }
     },
 
-    async redraw(at) {
+    async unlink(person, at, linkedAccountId) {
       try {
-        await deps.inbox.record({
-          workspaceId: at.workspaceId,
-          agentId: at.agentId,
-          slackAppId: at.slackAppId,
-          teamId: at.teamId,
-          appId: at.appId,
-          eventId: `home:${randomUUID()}`,
-          eventType: "app_home_opened",
-          eventSubtype: null,
-          eventTime: null,
-          status: "received",
-          conversationKey: null,
-          payload: {
-            type: "event_callback",
-            team_id: at.teamId,
-            api_app_id: at.appId,
-            event: {
-              type: "app_home_opened",
-              user: at.slackUserId,
-              tab: "home",
-            },
-          },
-        });
+        await linkedAccounts.unlinkAccount(
+          consoleCallerOf(person, at.workspaceId),
+          linkedAccountId,
+        );
+        return "unlinked";
       } catch (error) {
-        // What was pressed is done; the tab is drawn when it is next opened.
-        deps.logger.warn("Slack Home tab not drawn again", {
-          agent_id: at.agentId,
-          error: messageOf(error),
-        });
+        if (refusedBy(error, MOVE_REFUSALS)) return "refused";
+        throw error;
       }
     },
+
+    redraw: tabs.redraw,
   };
 }
+
+/** The Home tab of the slack role, which draws it, over its own stores. */
+export const slackRoleHome = (
+  deps: Omit<HomeDeps, "inbox" | "githubOAuth"> & {
+    secretKey: SecretKey | null;
+  },
+) =>
+  slackHome({
+    ...deps,
+    inbox: createPostgresSlackInboundEventStore(deps.db),
+    githubOAuth: createPostgresGitHubOAuthStore(deps.db, deps.secretKey),
+  });

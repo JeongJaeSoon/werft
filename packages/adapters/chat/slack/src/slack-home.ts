@@ -62,6 +62,15 @@ export type SlackHome = {
     at: HomeAt,
     move: HomeMove,
   ): Promise<"moved" | "refused">;
+  /**
+   * Unlinks an account of the person's own, for every agent. What they asked
+   * for through it stops after, whatever comes of this call.
+   */
+  unlink(
+    person: ConfirmedPerson,
+    at: HomeAt,
+    linkedAccountId: string,
+  ): Promise<"unlinked" | "refused">;
   /** Has the tab drawn again for its person, soon after. */
   redraw(at: HomeAt): Promise<void>;
 };

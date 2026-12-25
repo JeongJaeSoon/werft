@@ -166,7 +166,7 @@ import {
   wireSlackConfig,
   wireSlackRoutineThreadFinder,
 } from "../wiring/slack-api.ts";
-import { slackHome } from "../wiring/slack-home.ts";
+import { slackRoleHome } from "../wiring/slack-home.ts";
 import { createMentionRequesterCheck } from "../wiring/slack-requester-check.ts";
 import { slackRoutineRunCloser } from "../wiring/slack-routine-pause.ts";
 import { slackConnectUrl } from "../wiring/slack-shared.ts";
@@ -561,12 +561,12 @@ export function slackSessionHandler(deps: {
     welcomeOutbox: createPostgresSlackOutboxStore(db),
     homeAgents: createPostgresSlackAppStore(db, secretKey),
     homeReaders: createPostgresSlackOutboxStore(db),
-    home: slackHome({
+    home: slackRoleHome({
       db,
       authorization,
       sessions,
       channelMembers,
-      inbox: createPostgresSlackInboundEventStore(db),
+      secretKey,
       consoleOrigin,
       logger,
     }),

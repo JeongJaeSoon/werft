@@ -553,6 +553,7 @@ export function wiredProposalPresses(
       answerMembership: async () => "member",
       cachedMembership: async () => "member",
     },
+    githubOAuth: { client: async () => null },
     sharing: {
       sharingOf: async (...at) => {
         sharingAsks.push(at);

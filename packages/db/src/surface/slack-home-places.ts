@@ -22,6 +22,40 @@ const ids = (values: readonly string[]) => sql`${`{${values.join(",")}}`}`;
  */
 export function createPostgresSlackHomePlaces(db: Database) {
   return {
+    /**
+     * A person's tab in the app of each agent, under every Slack account they
+     * linked or have unlinked: an account just unlinked has a tab to change.
+     */
+    async tabsOf(workspaceId: string, userId: string) {
+      const rows = rowsOf<{
+        agent_id: string;
+        slack_app_id: string;
+        app_id: string;
+        team_id: string;
+        slack_user_id: string;
+      }>(
+        await db.execute(sql`
+          SELECT DISTINCT a.agent_id, a.id AS slack_app_id, i.app_id,
+            i.team_id, l.external_user_id AS slack_user_id
+          FROM linked_accounts l
+          JOIN slack_installations i ON i.workspace_id = l.workspace_id
+            AND i.team_id = l.external_tenant AND i.status = 'verified'
+          JOIN slack_apps a ON a.workspace_id = l.workspace_id
+            AND a.app_id = i.app_id AND a.agent_id IS NOT NULL
+            AND a.state <> 'deleted'
+          WHERE l.workspace_id = ${workspaceId}::uuid
+            AND l.user_id = ${userId}::uuid AND l.provider = 'slack'`),
+      );
+      return rows.map((row) => ({
+        workspaceId,
+        agentId: row.agent_id,
+        slackAppId: row.slack_app_id,
+        appId: row.app_id,
+        teamId: row.team_id,
+        slackUserId: row.slack_user_id,
+      }));
+    },
+
     /** The card each request was posted on, in its session's open thread. */
     async cardsOf(
       agentId: string,

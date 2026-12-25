@@ -738,6 +738,7 @@ export interface SlackInteractionsStageDeps {
   sessions: Param<typeof createSlackInteractionService>["sessions"] &
     Pick<SessionService, "createSession" | "appendMessage" | "listSessions">;
   channelMembers: Param<typeof slackHome>["channelMembers"];
+  githubOAuth: Param<typeof slackHome>["githubOAuth"];
   catalog: Parameters<typeof slackTaskProposalStarter>[0]["catalog"];
   stops: NonNullable<Param<typeof createSlackInteractionService>["stops"]>;
   tasks: NonNullable<Param<typeof createSlackInteractionService>["tasks"]>;

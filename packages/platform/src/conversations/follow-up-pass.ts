@@ -4,6 +4,7 @@ import {
   SCHEDULED_TURN_GRACE_MS,
   type SlackChannelSharing,
 } from "@werft-ai/contracts";
+import { FOLLOW_UP_WAKING } from "@werft-ai/contracts/follow-ups";
 import type { ChannelMembership } from "../surface/ports/channel-member-checkable.ts";
 import { dataBlock } from "./data-block.ts";
 import { followUpNext } from "./follow-up-rules.ts";
@@ -21,11 +22,7 @@ import type {
 // turn, ends it woken, holds it for a person, or closes it as the server's
 // down time.
 
-/**
- * Whether the pass wakes turns. `record`: it reads and judges each due
- * follow-up as it would and writes nothing, the judgment in its log alone.
- */
-export const FOLLOW_UP_WAKING: "record" | "on" = "record";
+export { FOLLOW_UP_WAKING };
 
 /** The first line of a woken turn's input, before when it was set and its note. */
 export const FOLLOW_UP_TURN_FIRST_LINE =

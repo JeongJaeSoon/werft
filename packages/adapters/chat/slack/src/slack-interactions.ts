@@ -90,6 +90,7 @@ import {
 import { tryPlanWindow } from "./slack-fold-trial.ts";
 import { homeAtOf, type SlackHome } from "./slack-home.ts";
 import { createHomePress, type PressedCard } from "./slack-home-press.ts";
+import { SLACK_HOME_UNLINK_CALLBACK } from "./slack-home-view.ts";
 import type { SlackInboxLogger } from "./slack-inbox.ts";
 import { createListenPress, type ListenChanger } from "./slack-listen-press.ts";
 import {
@@ -320,7 +321,7 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
   ]);
   const pressEmojiPick = createEmojiPickPress(pressHost, deps);
   const pressAskMenu = createAskMenuPress(pressHost, { ...deps, now });
-  const pressHome = createHomePress(
+  const { pressHome, submitUnlink } = createHomePress(
     {
       ...pressHost,
       fillView,
@@ -1292,6 +1293,9 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
   ): Promise<SlackInteractionOutcome> {
     if (payload.view.callback_id === SLACK_NOTE_VIEW_CALLBACK) {
       return ok("note_retired", CLEAR);
+    }
+    if (payload.view.callback_id === SLACK_HOME_UNLINK_CALLBACK) {
+      return ok(await submitUnlink(agentId, app, payload), CLEAR);
     }
     if (payload.view.callback_id !== SLACK_QUESTION_VIEW_CALLBACK) {
       return ok("ignored", CLEAR);

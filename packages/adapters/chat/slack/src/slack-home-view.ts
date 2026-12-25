@@ -75,10 +75,21 @@ export type HomeWork = {
   scheduled: readonly HomeScheduled[];
 };
 
-/** GitHub's is null when it is not linked. */
-export type HomeAccounts = {
-  slack: { name: string | null };
-  github: { name: string | null } | null;
+export type HomeProvider = "slack" | "github";
+
+/** One linked account; `tenant` names the Slack workspace it is of. */
+export type HomeAccount = {
+  id: string;
+  name: string | null;
+  tenant: string | null;
+};
+
+/** Each is null when it is not linked. */
+export type HomeAccounts = Readonly<
+  Record<HomeProvider, HomeAccount | null>
+> & {
+  /** Whether an admin has turned the linking of GitHub accounts on. */
+  githubLinkable: boolean;
 };
 
 /**
@@ -115,8 +126,22 @@ type HomeMessages = Readonly<{
   linked: string;
   notLinked: string;
   link: string;
-  slackAccount: string;
-  githubAccount: string;
+  names: Readonly<Record<HomeProvider, string>>;
+  linkedToWerft: string;
+  githubUse: string;
+  githubOff: string;
+  otherAccounts: string;
+  oneLink: string;
+  unlink: string;
+  cancel: string;
+  /** What a person reads before they unlink; the look back while one wakes. */
+  unlinking: Readonly<{
+    title: string;
+    slack: Readonly<
+      Record<"ask" | "stops" | "routines" | "looksBack" | "again", string>
+    >;
+    github: Readonly<Record<"ask" | "stops" | "again", string>>;
+  }>;
   linkSlack: string;
   linkSlackAgain: string;
   call: string;
@@ -134,9 +159,9 @@ type HomeMessages = Readonly<{
   /**
    * `link` and `unconfirmed`: to a presser whose account was not confirmed.
    * `move`: what was pressed cannot be done, without saying whether there is
-   * such a thing.
+   * such a thing. `unlink`: the account is no longer the one linked.
    */
-  refused: Readonly<Record<"link" | "unconfirmed" | "move", string>>;
+  refused: Readonly<Record<"link" | "unconfirmed" | "move" | "unlink", string>>;
 }>;
 
 export const SLACK_HOME_MESSAGES: Readonly<Record<UserLocale, HomeMessages>> = {
@@ -171,8 +196,32 @@ export const SLACK_HOME_MESSAGES: Readonly<Record<UserLocale, HomeMessages>> = {
     linked: "연결됨",
     notLinked: "연결 안 됨",
     link: "연결",
-    slackAccount: "Slack 계정",
-    githubAccount: "GitHub 계정",
+    names: { slack: "Slack 계정", github: "GitHub 계정" },
+    linkedToWerft: "Werft와 연결됨",
+    githubUse: "연결하면 커밋에 내 이름도 함께 남아요.",
+    githubOff: "어드민이 사용자 연결을 켜야 해요.",
+    otherAccounts: "MCP 서버 같은 다른 계정은 웹에서 연결하고 해제해요.",
+    oneLink:
+      "모든 에이전트가 같은 연결을 써요. 여기서 해제하면 다른 에이전트에서도 해제돼요.",
+    unlink: "연결 해제",
+    cancel: "취소",
+    unlinking: {
+      title: "연결 해제",
+      slack: {
+        ask: "Slack 계정과 Werft의 연결을 해제할까요?",
+        stops:
+          "Slack에서 맡긴 일 가운데 지금 하는 일은 멈추고, 답을 기다리는 요청은 거절돼요.",
+        routines: "내가 만든 루틴은 멈추지 않고 계속돼요.",
+        looksBack:
+          "비공개 채널에서 한 번 다시 보기로 한 일은 그때까지 다시 연결하지 않으면 취소돼요.",
+        again: "모든 에이전트에서 해제돼요. 다시 연결하면 새로 맡길 수 있어요.",
+      },
+      github: {
+        ask: "GitHub 계정과 Werft의 연결을 해제할까요?",
+        stops: "내가 부탁한 일의 커밋에 내 이름이 더는 함께 남지 않아요.",
+        again: "모든 에이전트에서 해제돼요. 다시 연결하면 새 커밋부터 남아요.",
+      },
+    },
     linkSlack:
       "아직 Werft와 연결되지 않았어요. 연결하면 일을 맡기고, 맡긴 일을 여기서 볼 수 있어요.",
     linkSlackAgain:
@@ -190,6 +239,7 @@ export const SLACK_HOME_MESSAGES: Readonly<Record<UserLocale, HomeMessages>> = {
     answerRequest: "요청에 답하기",
     refused: {
       move: "권한이 없거나 이미 끝난 일이라 바꿀 수 없어요.",
+      unlink: "이미 해제됐거나 다른 계정으로 바뀐 연결이라 해제하지 않았어요.",
       link: "Slack 계정을 Werft와 연결한 뒤에 할 수 있어요.",
       unconfirmed:
         "워크스페이스 구성원인지 확인하지 못해서 할 수 없어요. 구성원이라면 잠시 뒤 다시 시도해 주세요.",
@@ -226,8 +276,36 @@ export const SLACK_HOME_MESSAGES: Readonly<Record<UserLocale, HomeMessages>> = {
     linked: "連携済み",
     notLinked: "未連携",
     link: "連携する",
-    slackAccount: "Slackアカウント",
-    githubAccount: "GitHubアカウント",
+    names: { slack: "Slackアカウント", github: "GitHubアカウント" },
+    linkedToWerft: "Werftと連携済み",
+    githubUse: "連携すると、コミットに自分の名前も一緒に残ります。",
+    githubOff: "管理者が有効にすると連携できます。",
+    otherAccounts:
+      "MCPサーバーなどほかのアカウントは、Webで連携と解除ができます。",
+    oneLink:
+      "すべてのエージェントが同じ連携を使います。ここで解除すると、ほかのエージェントでも解除されます。",
+    unlink: "連携を解除",
+    cancel: "キャンセル",
+    unlinking: {
+      title: "連携を解除",
+      slack: {
+        ask: "SlackアカウントとWerftの連携を解除しますか？",
+        stops:
+          "Slackから依頼した作業のうち実行中のものは停止し、回答待ちのリクエストは拒否されます。",
+        routines: "あなたが作成したルーティンは、引き続き実行されます。",
+        looksBack:
+          "非公開チャンネルで一度だけ見直す予定の作業は、その時刻までに連携し直さないと取り消されます。",
+        again:
+          "すべてのエージェントで解除されます。連携し直すと、新しく依頼できます。",
+      },
+      github: {
+        ask: "GitHubアカウントとWerftの連携を解除しますか？",
+        stops:
+          "あなたが依頼した作業のコミットに、あなたの名前が残らなくなります。",
+        again:
+          "すべてのエージェントで解除されます。連携し直すと、新しいコミットから残ります。",
+      },
+    },
     linkSlack:
       "まだWerftと連携していません。連携すると、作業を依頼し、依頼した作業をここで確認できます。",
     linkSlackAgain:
@@ -245,6 +323,8 @@ export const SLACK_HOME_MESSAGES: Readonly<Record<UserLocale, HomeMessages>> = {
     answerRequest: "リクエストに回答",
     refused: {
       move: "権限がないか、すでに終了しているため、変更できません。",
+      unlink:
+        "すでに解除されたか、別のアカウントに変わった連携のため、解除しませんでした。",
       link: "SlackアカウントをWerftと連携すると操作できます。",
       unconfirmed:
         "ワークスペースのメンバーであることを確認できなかったため、操作できません。メンバーの場合は、しばらくしてからもう一度お試しください。",
@@ -281,8 +361,35 @@ export const SLACK_HOME_MESSAGES: Readonly<Record<UserLocale, HomeMessages>> = {
     linked: "Linked",
     notLinked: "Not linked",
     link: "Link",
-    slackAccount: "Slack account",
-    githubAccount: "GitHub account",
+    names: { slack: "Slack account", github: "GitHub account" },
+    linkedToWerft: "Linked to Werft",
+    githubUse: "Link it and your commits carry your name too.",
+    githubOff: "An admin must turn on user linking first.",
+    otherAccounts:
+      "Link and unlink other accounts, such as MCP servers, on the web.",
+    oneLink:
+      "Every agent uses the same link. Unlinking here unlinks it for the other agents too.",
+    unlink: "Unlink",
+    cancel: "Cancel",
+    unlinking: {
+      title: "Unlink account",
+      slack: {
+        ask: "Unlink your Slack account from Werft?",
+        stops:
+          "Work you started from Slack stops, and requests waiting for an answer are declined.",
+        routines: "Routines you created keep running.",
+        looksBack:
+          "One-time follow-ups in private channels are cancelled unless you link your account again before they are due.",
+        again:
+          "It is unlinked for every agent. Link it again to ask for new work.",
+      },
+      github: {
+        ask: "Unlink your GitHub account from Werft?",
+        stops: "Commits of the work you ask for no longer carry your name.",
+        again:
+          "It is unlinked for every agent. Link it again and new commits carry your name.",
+      },
+    },
     linkSlack:
       "Not linked to Werft yet. Link it to ask for work and see that work here.",
     linkSlackAgain:
@@ -300,6 +407,8 @@ export const SLACK_HOME_MESSAGES: Readonly<Record<UserLocale, HomeMessages>> = {
     answerRequest: "Answer the request",
     refused: {
       move: "This can't be changed: it is over, or you don't have permission.",
+      unlink:
+        "Nothing was unlinked: the account was already unlinked, or another one is linked now.",
       link: "Link your Slack account to Werft first.",
       unconfirmed:
         "We couldn't confirm that you are a member of this workspace, so nothing was done. If you are, try again in a moment.",
@@ -450,6 +559,7 @@ function rowsOf(
 /** The windows over the tab that a press may come from. */
 export const SLACK_HOME_LIST_CALLBACK = "home.list";
 export const SLACK_HOME_ANSWER_CALLBACK = "home.answer";
+export const SLACK_HOME_UNLINK_CALLBACK = "home.unlink";
 
 export const HOME_LISTS: readonly HomeList[] = [
   "waiting",
@@ -552,19 +662,108 @@ function accountBlocks(
   connectUrl: string,
 ): unknown[] {
   const m = SLACK_HOME_MESSAGES[locale];
-  const { slack, github } = accounts;
-  const named = (name: string | null) =>
-    `${m.linked}${name === null ? "" : ` · ${words(name)}`}`;
+  const row = (provider: HomeProvider, service: string) => {
+    const account = accounts[provider];
+    if (account !== null) {
+      const name = account.name === null ? "" : ` · ${words(account.name)}`;
+      return section(`${service} · ${m.linked}${name}`);
+    }
+    return provider === "github" && !accounts.githubLinkable
+      ? section(`${service} · ${m.notLinked}. ${m.githubOff}`)
+      : section(`${service} · ${m.notLinked}`, linkTo(m.link, connectUrl));
+  };
   return [
     section(
       `*${m.accounts}*`,
       button(m.manage, SLACK_INTERACTION_ACTIONS.homeAccounts, "open"),
     ),
-    section(`Slack · ${named(slack.name)}`),
-    github === null
-      ? section(`GitHub · ${m.notLinked}`, linkTo(m.link, connectUrl))
-      : section(`GitHub · ${named(github.name)}`),
+    row("slack", "Slack"),
+    row("github", "GitHub"),
   ];
+}
+
+/** The person's accounts in a window, each to link or to unlink. */
+export function slackHomeAccountsView(input: {
+  locale: UserLocale;
+  accounts: HomeAccounts;
+  connectUrl: string;
+}): Record<string, unknown> {
+  const { accounts, connectUrl } = input;
+  const m = SLACK_HOME_MESSAGES[input.locale];
+  const row = (provider: HomeProvider) => {
+    const account = accounts[provider];
+    const name = `*${m.names[provider]}*`;
+    if (account !== null) {
+      const tenant =
+        account.tenant === null ? "" : ` · ${words(account.tenant)}`;
+      return section(
+        [
+          name,
+          ...(account.name === null ? [] : [words(account.name)]),
+          `${m.linkedToWerft}${tenant}`,
+        ].join("\n"),
+        button(
+          m.unlink,
+          SLACK_INTERACTION_ACTIONS.homeUnlink,
+          JSON.stringify({ p: provider, a: account.id }),
+        ),
+      );
+    }
+    if (provider === "slack") {
+      return section(`${name}\n${m.notLinked}`, linkTo(m.link, connectUrl));
+    }
+    return accounts.githubLinkable
+      ? section(
+          `${name}\n${m.notLinked}. ${m.githubUse}`,
+          linkTo(m.link, connectUrl),
+        )
+      : section(`${name}\n${m.notLinked}. ${m.githubOff}`);
+  };
+  return {
+    type: "modal",
+    title: plain(m.accounts, 24),
+    close: plain(m.close, 24),
+    blocks: [
+      row("slack"),
+      row("github"),
+      section(m.otherAccounts, linkTo(m.openWeb, connectUrl)),
+      context(m.oneLink),
+    ],
+  };
+}
+
+/** What stops with the link, read before the person unlinks an account. */
+export function slackHomeUnlinkView(input: {
+  locale: UserLocale;
+  provider: HomeProvider;
+  /** Carried to the press that unlinks it. */
+  metadata: string;
+  /** Whether looks back wake their agent: one that never does is not named. */
+  looksBack: boolean;
+}): Record<string, unknown> {
+  const m = SLACK_HOME_MESSAGES[input.locale];
+  const { slack, github, title } = m.unlinking;
+  const lines =
+    input.provider === "slack"
+      ? [
+          slack.stops,
+          slack.routines,
+          ...(input.looksBack ? [slack.looksBack] : []),
+          slack.again,
+        ]
+      : [github.stops, github.again];
+  return {
+    type: "modal",
+    callback_id: SLACK_HOME_UNLINK_CALLBACK,
+    private_metadata: input.metadata,
+    title: plain(title, 24),
+    close: plain(m.cancel, 24),
+    submit: plain(m.unlink, 24),
+    blocks: [
+      section(`*${m.unlinking[input.provider].ask}*`),
+      ...lines.map((line) => section(line)),
+    ],
+  };
 }
 
 /**
@@ -601,7 +800,7 @@ export function slackAppHomeView(input: {
     ...(viewer.kind === "unlinked" || viewer.kind === "stale"
       ? [
           section(
-            `*${m.slackAccount}*\n${viewer.kind === "stale" ? m.linkSlackAgain : m.linkSlack}`,
+            `*${m.names.slack}*\n${viewer.kind === "stale" ? m.linkSlackAgain : m.linkSlack}`,
             linkTo(m.link, connectUrl),
           ),
         ]

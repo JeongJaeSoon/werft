@@ -5,12 +5,15 @@ import {
   type UserLocale,
 } from "@werft-ai/contracts";
 import {
+  type HomeAccounts,
   type HomeRunning,
   type HomeViewer,
   type HomeWaiting,
   type HomeWork,
   slackAppHomeView,
+  slackHomeAccountsView,
   slackHomeListView,
+  slackHomeUnlinkView,
 } from "./slack-home-view.ts";
 
 const SETTINGS = "https://console.example.test/agents/a?tab=slack";
@@ -24,6 +27,16 @@ const L1 = "019a0000-0000-7000-8000-0000000000c1";
 const LOCALES: UserLocale[] = ["ko", "ja", "en"];
 
 const NO_WORK: HomeWork = { waiting: [], running: [], scheduled: [] };
+
+const accountsOf = (
+  slack: string | null,
+  github?: string,
+  githubLinkable = true,
+): HomeAccounts => ({
+  slack: { id: S1, name: slack, tenant: "한빛랩" },
+  github: github === undefined ? null : { id: T1, name: github, tenant: null },
+  githubLinkable,
+});
 
 const view = (
   viewer: HomeViewer,
@@ -132,7 +145,7 @@ describe("the Home tab of a confirmed person", () => {
             },
           ],
         },
-        accounts: { slack: { name: "정서윤" }, github: null },
+        accounts: accountsOf("정서윤"),
       }),
     ).toEqual({
       type: "home",
@@ -190,7 +203,7 @@ describe("the Home tab of a confirmed person", () => {
         view({
           kind: "confirmed",
           work: NO_WORK,
-          accounts: { slack: { name: null }, github: { name: "seoyun" } },
+          accounts: accountsOf(null, "seoyun"),
         }),
       ),
     ).toEqual([
@@ -213,7 +226,7 @@ describe("the Home tab of a confirmed person", () => {
     const drawn = view({
       kind: "confirmed",
       work,
-      accounts: { slack: { name: null }, github: null },
+      accounts: accountsOf(null),
     });
     expect(words(drawn).filter((text) => text.startsWith("일 "))).toHaveLength(
       3,
@@ -269,7 +282,7 @@ describe("the Home tab of a confirmed person", () => {
           },
         ],
       },
-      accounts: { slack: { name: null }, github: null },
+      accounts: accountsOf(null),
     });
     const rows = blocksOf(drawn);
     expect(rows[1]?.accessory).toMatchObject({
@@ -289,7 +302,7 @@ describe("the Home tab of a confirmed person", () => {
         running: [{ ...running, title: "x|y>\n<!here>" }],
         scheduled: [],
       },
-      accounts: { slack: { name: "<!here>" }, github: null },
+      accounts: accountsOf("<!here>"),
     });
     const text = words(drawn);
     expect(text[1]).toStartWith("&lt;!channel&gt; a b &amp; &lt;@U0ELSE&gt;\n");
@@ -397,5 +410,110 @@ describe("the Home tab of anyone else", () => {
     expect(role?.text?.type).toBe("plain_text");
     expect(role?.text?.text).toStartWith("<!channel> rrr");
     expect([...(role?.text?.text ?? "")].length).toBe(3000);
+  });
+});
+
+describe("the accounts on the Home tab", () => {
+  const window = (accounts: HomeAccounts, locale: UserLocale = "ko") =>
+    slackHomeAccountsView({ locale, accounts, connectUrl: CONNECT });
+  const unlinks = (provider: string, account: string) =>
+    pressed(
+      "연결 해제",
+      "home.unlink",
+      JSON.stringify({ p: provider, a: account }),
+    );
+
+  test("the window names each account, and links or unlinks it", () => {
+    expect(window(accountsOf("정서윤"))).toEqual({
+      type: "modal",
+      title: { type: "plain_text", text: "내 계정 연결", emoji: false },
+      close: { type: "plain_text", text: "닫기", emoji: false },
+      blocks: [
+        mrkdwn(
+          "*Slack 계정*\n정서윤\nWerft와 연결됨 · 한빛랩",
+          unlinks("slack", S1),
+        ),
+        mrkdwn(
+          "*GitHub 계정*\n연결 안 됨. 연결하면 커밋에 내 이름도 함께 남아요.",
+          opens("연결", CONNECT),
+        ),
+        mrkdwn(
+          "MCP 서버 같은 다른 계정은 웹에서 연결하고 해제해요.",
+          opens("웹에서 열기", CONNECT),
+        ),
+        {
+          type: "context",
+          elements: [
+            {
+              type: "mrkdwn",
+              text: "모든 에이전트가 같은 연결을 써요. 여기서 해제하면 다른 에이전트에서도 해제돼요.",
+            },
+          ],
+        },
+      ],
+    });
+    expect(blocksOf(window(accountsOf(null, "seoyun")))[1]).toEqual(
+      mrkdwn("*GitHub 계정*\nseoyun\nWerft와 연결됨", unlinks("github", T1)),
+    );
+  });
+
+  test("GitHub nobody has turned on is said to be so, with nothing to press", () => {
+    const accounts = accountsOf(null, undefined, false);
+    const line = "연결 안 됨. 어드민이 사용자 연결을 켜야 해요.";
+    const tab = view({ kind: "confirmed", work: NO_WORK, accounts });
+    expect(blocksOf(tab)[2]).toEqual(mrkdwn(`GitHub · ${line}`));
+    expect(blocksOf(window(accounts))[1]).toEqual(
+      mrkdwn(`*GitHub 계정*\n${line}`),
+    );
+  });
+
+  test("the way to link is one page, the same for whoever reads it", () => {
+    const urls = [accountsOf("a"), accountsOf("b", undefined, true)].flatMap(
+      (accounts) =>
+        [window(accounts), view({ kind: "unlinked" })].flatMap((drawn) =>
+          blocksOf(drawn).flatMap(({ accessory }) => accessory?.url ?? []),
+        ),
+    );
+    expect(new Set(urls)).toEqual(new Set([CONNECT]));
+  });
+
+  test("what stops with an account is read before it is unlinked", () => {
+    const ask = (
+      provider: "slack" | "github",
+      looksBack: boolean,
+      locale: UserLocale = "ko",
+    ) => slackHomeUnlinkView({ locale, provider, metadata: "{}", looksBack });
+    expect(ask("slack", false)).toMatchObject({
+      type: "modal",
+      callback_id: "home.unlink",
+      private_metadata: "{}",
+      title: { text: "연결 해제" },
+      close: { text: "취소" },
+      submit: { text: "연결 해제" },
+    });
+    const lines = [
+      "*Slack 계정과 Werft의 연결을 해제할까요?*",
+      "Slack에서 맡긴 일 가운데 지금 하는 일은 멈추고, 답을 기다리는 요청은 거절돼요.",
+      "내가 만든 루틴은 멈추지 않고 계속돼요.",
+      "모든 에이전트에서 해제돼요. 다시 연결하면 새로 맡길 수 있어요.",
+    ];
+    expect(words(ask("slack", false))).toEqual(lines);
+    const looksBack =
+      "비공개 채널에서 한 번 다시 보기로 한 일은 그때까지 다시 연결하지 않으면 취소돼요.";
+    expect(words(ask("slack", true))).toEqual([
+      ...lines.slice(0, 3),
+      looksBack,
+      ...lines.slice(3),
+    ]);
+    for (const locale of LOCALES) {
+      const [off, on] = [
+        words(ask("slack", false, locale)),
+        words(ask("slack", true, locale)),
+      ];
+      expect([off.length, on.length]).toEqual([4, 5]);
+      const github = words(ask("github", true, locale));
+      expect(github).toHaveLength(3);
+      expect(github[0]).toContain("GitHub");
+    }
   });
 });

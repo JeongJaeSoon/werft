@@ -1,7 +1,9 @@
 export const linkedKo = {
-  "linked.title": "연동 계정",
+  "linked.title": "내 계정 연결",
   "linked.intro":
     "Slack 계정을 연결하면 Slack에서 에이전트에게 요청할 때 내 권한이 적용됩니다. GitHub 계정을 연결하면 내가 요청한 턴의 commit에 공동 작성자로 이름이 들어갑니다. Slack과 GitHub의 토큰은 저장하지 않습니다.",
+  "linked.signedInAs":
+    "지금 {name}({email}) 님으로 로그인해 있습니다. 여기서 연결하는 계정은 이 사람에게 연결됩니다.",
   "linked.slack": "Slack",
   "linked.connected": "연결됨",
   "linked.notLinked": "연결 안 됨",
@@ -33,20 +35,25 @@ export const linkedKo = {
   "linked.unlinked": "Slack 계정 연결을 해제했습니다.",
   "linked.unlinkTitle": "Slack 계정 연결을 해제할까요?",
   "linked.unlinkHint":
-    "Slack에서 보낸 요청이 더 이상 나와 연결되지 않습니다. 다시 쓰려면 Slack 동의를 거쳐 다시 연결하세요.",
+    "Slack에서 보낸 요청이 더 이상 나와 연결되지 않습니다. Slack에서 맡긴 일 가운데 지금 하는 일은 멈추고, 답을 기다리는 요청은 거절됩니다. 내가 만든 루틴은 멈추지 않고 계속됩니다.",
+  "linked.unlinkLooksBack":
+    "비공개 채널에서 한 번 다시 보기로 한 일은 그때까지 다시 연결하지 않으면 취소됩니다.",
+  "linked.unlinkAgain": "다시 쓰려면 Slack 동의를 거쳐 다시 연결하세요.",
   "linked.github.unlinkTitle": "GitHub 계정 연결을 해제할까요?",
   "linked.github.unlinkHint":
     "내가 요청한 턴의 commit에 더 이상 공동 작성자로 들어가지 않습니다. 다시 쓰려면 GitHub 동의를 거쳐 다시 연결하세요.",
   "linked.unavailable":
     "이 설치에서는 Slack 계정 연결을 쓸 수 없습니다 — 운영자에게 문의하세요.",
   "linked.cancelled": "Slack 계정 연결을 마치지 못했습니다 — 다시 시도하세요.",
-  "linked.back": "연동 계정으로",
+  "linked.back": "내 계정 연결로",
 };
 
 export const linkedEn: Record<keyof typeof linkedKo, string> = {
   "linked.title": "Linked accounts",
   "linked.intro":
     "Link your Slack account so that requests you make to agents in Slack use your permissions. Link your GitHub account so that commits of the turns you request name you as co-author. No Slack or GitHub token is stored.",
+  "linked.signedInAs":
+    "You are signed in as {name} ({email}). Accounts you link here are linked to this person.",
   "linked.slack": "Slack",
   "linked.connected": "Linked",
   "linked.notLinked": "Not linked",
@@ -77,7 +84,11 @@ export const linkedEn: Record<keyof typeof linkedKo, string> = {
   "linked.unlinked": "Unlinked the Slack account.",
   "linked.unlinkTitle": "Unlink the Slack account?",
   "linked.unlinkHint":
-    "Requests you send from Slack are no longer tied to you. To use it again, link it again through Slack's consent screen.",
+    "Requests you send from Slack are no longer tied to you. Work you started from Slack stops, and requests waiting for an answer are declined. Routines you created keep running.",
+  "linked.unlinkLooksBack":
+    "One-time follow-ups in private channels are cancelled unless you link your account again before they are due.",
+  "linked.unlinkAgain":
+    "To use it again, link it again through Slack's consent screen.",
   "linked.github.unlinkTitle": "Unlink the GitHub account?",
   "linked.github.unlinkHint":
     "Commits of the turns you request no longer name you as co-author. To use it again, link it again through GitHub's consent screen.",
@@ -91,6 +102,8 @@ export const linkedJa: Record<keyof typeof linkedKo, string> = {
   "linked.title": "連携アカウント",
   "linked.intro":
     "Slack アカウントを連携すると、Slack でエージェントに依頼したリクエストに自分の権限が使われます。GitHub アカウントを連携すると、自分が依頼したターンのコミットに共同作成者として名前が入ります。Slack と GitHub のトークンは保存しません。",
+  "linked.signedInAs":
+    "現在 {name}（{email}）さんとしてログインしています。ここで連携するアカウントは、このユーザーに連携されます。",
   "linked.slack": "Slack",
   "linked.connected": "連携済み",
   "linked.notLinked": "未連携",
@@ -122,7 +135,11 @@ export const linkedJa: Record<keyof typeof linkedKo, string> = {
   "linked.unlinked": "Slack アカウントの連携を解除しました。",
   "linked.unlinkTitle": "Slack アカウントの連携を解除しますか?",
   "linked.unlinkHint":
-    "Slack から送ったリクエストはあなたに結び付かなくなります。再び使うには、Slack の同意画面から連携し直してください。",
+    "Slack から送ったリクエストはあなたに結び付かなくなります。Slack から依頼した作業のうち実行中のものは停止し、回答待ちのリクエストは拒否されます。あなたが作成したルーティンは、引き続き実行されます。",
+  "linked.unlinkLooksBack":
+    "非公開チャンネルで一度だけ見直す予定の作業は、その時刻までに連携し直さないと取り消されます。",
+  "linked.unlinkAgain":
+    "再び使うには、Slack の同意画面から連携し直してください。",
   "linked.github.unlinkTitle": "GitHub アカウントの連携を解除しますか?",
   "linked.github.unlinkHint":
     "あなたが依頼したターンの commit に共同作成者として入らなくなります。再び使うには、GitHub の同意画面から連携し直してください。",

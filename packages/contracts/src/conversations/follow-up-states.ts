@@ -59,3 +59,10 @@ export const FOLLOW_UP_HOLD_REASON_VALUES = [
   "thread_quiet",
 ] as const;
 export type FollowUpHoldReason = (typeof FOLLOW_UP_HOLD_REASON_VALUES)[number];
+
+/**
+ * Whether the pass wakes turns. `record`: it reads and judges each due
+ * follow-up as it would and writes nothing, the judgment in its log alone, and
+ * no screen names one: a promise nobody keeps is not shown.
+ */
+export const FOLLOW_UP_WAKING: "record" | "on" = "record";

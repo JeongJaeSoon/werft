@@ -65,6 +65,7 @@ import {
   createPostgresSlackAppApprovalStore,
   createPostgresSlackConfigTokenStore,
   createPostgresSlackGuestSetting,
+  createPostgresSlackInboundEventStore,
   createPostgresSlackOutboxStore,
   createPostgresSlackSettingsStore,
   createPostgresSurfaceBindingStore,
@@ -214,6 +215,7 @@ import {
   wireSlackServices,
   wireSlackSessionPlace,
 } from "../wiring/slack-api.ts";
+import { slackHomeTabs } from "../wiring/slack-home-tabs.ts";
 import { startSlackSystemApp } from "../wiring/slack-system-app.ts";
 import { startDueReads, waitWorkerHold, wireInbox } from "../wiring/waits.ts";
 import { startConfigReads } from "../wiring/werft-config-pass.ts";
@@ -850,6 +852,11 @@ const slackInstructionsHead = createInstructionsHeadService({
 const linkedAccounts = createLinkedAccountService({
   authorization,
   store: createPostgresLinkedAccountStore(db),
+  changed: slackHomeTabs({
+    db,
+    inbox: createPostgresSlackInboundEventStore(db),
+    logger,
+  }).redrawAll,
 });
 const slackIssuer = slackIssuerFrom(process.env);
 const { api: slackConfigApi, tokens: slackConfigTokens } = wireSlackConfig({
@@ -2087,6 +2094,7 @@ const slackPresses = wireSlackPresses({
   ...proposalStarts,
   sharing: slackChannelKinds,
   channelMembers: slackChannelMembers,
+  githubOAuth,
   signingSecrets: slackSigningSecrets,
   gate: slackEventsGateOf(installationConfig),
   pending: pendingRequests,

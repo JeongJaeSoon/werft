@@ -663,6 +663,7 @@ export const pathFixed: readonly string[] = [
   "packages/contracts/src/api/admission-sets.ts",
   "packages/contracts/src/api/egress-presets.ts",
   "packages/contracts/src/api/execution-queue.ts",
+  "packages/contracts/src/conversations/follow-up-states.ts",
   "packages/contracts/src/conversations/follow-ups.ts",
   "packages/contracts/src/conversations/follow-ups-api.ts",
   "packages/contracts/src/conversations/repository-reads.ts",

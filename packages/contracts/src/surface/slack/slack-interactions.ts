@@ -272,6 +272,7 @@ export const slackViewSubmissionPayloadSchema = z.looseObject({
   api_app_id: slackId,
   team: z.looseObject({ id: slackId }),
   user: z.looseObject({ id: slackId }),
+  trigger_id: z.string().max(256).default(""),
   view: z.looseObject({
     callback_id: z.string().max(255),
     private_metadata: z.string().max(3000),

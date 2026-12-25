@@ -4,6 +4,7 @@ import {
   SLACK_INTERACTION_ACTIONS,
   slackHomeActionsPayloadSchema,
   slackQuestionViewMetadataSchema,
+  slackViewSubmissionPayloadSchema,
 } from "@werft-ai/contracts";
 import type { AskedRequest, LinkedSubject } from "@werft-ai/platform";
 import type { SlackHome } from "./slack-home.ts";
@@ -23,6 +24,8 @@ const ITEM = randomUUID();
 const VALUE = JSON.stringify({ s: SESSION, r: REQUEST });
 const STOP = JSON.stringify({ s: SESSION, r: LINK });
 const MOVE = JSON.stringify({ t: ITEM });
+const ACCOUNT = randomUUID();
+const UNLINK = JSON.stringify({ p: "slack", a: ACCOUNT });
 const APP = {
   workspaceId: WORKSPACE,
   slackAppId: randomUUID(),
@@ -85,6 +88,8 @@ function harness(
     user?: Record<string, unknown>;
     asked?: AskedRequest | null;
     moved?: "moved" | "refused";
+    unlinked?: "unlinked" | "refused";
+    followUps?: "record" | "on";
     thread?: { channelId: string; threadId: string; agentId?: string } | null;
     act?: HomePressHost["actOn"];
     fill?: HomePressHost["fillView"];
@@ -102,7 +107,18 @@ function harness(
       acted.push(["work", person.kind, at]);
       return EMPTY;
     },
-    accounts: async () => ({ slack: { name: null }, github: null }),
+    accounts: async (_person, at) => {
+      acted.push(["accounts", at]);
+      return {
+        slack: { id: ACCOUNT, name: "정서윤", tenant: "한빛랩" },
+        github: null,
+        githubLinkable: true,
+      };
+    },
+    unlink: async (person, at, linkedAccountId) => {
+      acted.push(["unlink", person.kind, at, linkedAccountId]);
+      return options.unlinked ?? "unlinked";
+    },
     cardOf: async (agentId, request) => {
       acted.push(["card", agentId, request]);
       return asked === null ? null : { ...CARD, asked };
@@ -115,7 +131,7 @@ function harness(
       acted.push(["redraw", at]);
     },
   };
-  const press = createHomePress(
+  const { pressHome, submitUnlink } = createHomePress(
     {
       ok: (result) => ({ kind: "ok", body: { ok: true }, result }),
       defer: (run) => {
@@ -187,6 +203,7 @@ function harness(
       },
       logger: { warn() {} },
       connectUrl: CONNECT,
+      ...(options.followUps ? { followUps: options.followUps } : {}),
     },
   );
   return {
@@ -195,9 +212,29 @@ function harness(
     acted,
     last: () => JSON.stringify(shown.at(-1)?.view),
     press: async (...args: Parameters<typeof pressed>) => {
-      const answered = await press(AGENT, APP, pressed(...args));
+      const answered = await pressHome(AGENT, APP, pressed(...args));
       await Promise.all(work);
       return answered.kind === "ok" ? answered.result : answered.kind;
+    },
+    submit: async (metadata: string) => {
+      const answered = await submitUnlink(
+        AGENT,
+        APP,
+        slackViewSubmissionPayloadSchema.parse({
+          type: "view_submission",
+          api_app_id: APP.appId,
+          team: { id: TEAM },
+          user: { id: PERSON },
+          trigger_id: "trigger-2",
+          view: {
+            callback_id: "home.unlink",
+            private_metadata: metadata,
+            state: { values: {} },
+          },
+        }),
+      );
+      await Promise.all(work);
+      return answered;
     },
   };
 }
@@ -212,26 +249,22 @@ const TAKEN: [string, string][] = [
   [A.homeRoutinePause, MOVE],
   [A.homeRoutineResume, MOVE],
   [A.homeFollowUpStop, MOVE],
+  [A.homeUnlink, UNLINK],
+];
+
+/** Who is not shown or let do what is the person's own, and what they read. */
+const NOT_CONFIRMED: [Parameters<typeof harness>[0], string, string][] = [
+  [{ user: { is_restricted: true } }, "unconfirmed", "구성원인지 확인하지"],
+  [{ link: { ...linked, status: "disabled" } }, "unconfirmed", "구성원인지"],
+  [{ link: { status: "unlinked" } }, "unlinked", CONNECT],
+  [{ link: { ...linked, status: "stale" } }, "stale", CONNECT],
 ];
 
 describe("a press on the Home tab", () => {
   test.each(TAKEN)(
     "%s does nothing for one who is not confirmed, and tells them alone",
     async (action, value) => {
-      for (const [options, kind, text] of [
-        [
-          { user: { is_restricted: true } },
-          "unconfirmed",
-          "구성원인지 확인하지",
-        ],
-        [
-          { link: { ...linked, status: "disabled" } },
-          "unconfirmed",
-          "구성원인지",
-        ],
-        [{ link: { status: "unlinked" } }, "unlinked", CONNECT],
-        [{ link: { ...linked, status: "stale" } }, "stale", CONNECT],
-      ] as [Parameters<typeof harness>[0], string, string][]) {
+      for (const [options, kind, text] of NOT_CONFIRMED) {
         const h = harness(options);
         expect(await h.press(action, value)).toBe("accepted");
         expect(h.results).toEqual([`home:refused:${kind}`]);
@@ -463,5 +496,78 @@ describe("answering from the Home tab", () => {
     await h.press(A.permissionAllow, VALUE, window("req-2"));
     expect(h.acted.filter(([what]) => what === "act")).toEqual([]);
     expect(h.results).toEqual(["home:ignored"]);
+  });
+});
+
+describe("the accounts from the Home tab", () => {
+  test("are shown in a window, read again for the one confirmed", async () => {
+    const h = harness();
+    await h.press(A.homeAccounts, "open");
+    expect(h.acted).toEqual([["accounts", AT]]);
+    expect(h.shown.map(({ how }) => how)).toEqual(["open", "update"]);
+    expect(h.last()).toContain("Werft와 연결됨 · 한빛랩");
+    for (const [options, kind] of NOT_CONFIRMED) {
+      const other = harness(options);
+      await other.press(A.homeAccounts, "open");
+      expect(other.acted).toEqual([]);
+      expect(other.results).toEqual([`home:refused:${kind}`]);
+    }
+  });
+
+  test("[Unlink] asks first, over the window it was pressed in, and unlinks nothing", async () => {
+    const h = harness();
+    await h.press(A.homeUnlink, UNLINK, { type: "modal" });
+    expect(h.acted).toEqual([]);
+    expect(h.shown).toMatchObject([
+      { how: "push" },
+      {
+        how: "update",
+        viewId: "V2",
+        view: { callback_id: "home.unlink", private_metadata: UNLINK },
+      },
+    ]);
+  });
+
+  test("the look back is named only while one wakes its agent", async () => {
+    const line = "비공개 채널에서 한 번 다시 보기로 한 일";
+    for (const [followUps, named] of [
+      ["record", false],
+      ["on", true],
+    ] as const) {
+      const h = harness({ followUps });
+      await h.press(A.homeUnlink, UNLINK);
+      expect(h.last()?.includes(line)).toBe(named);
+    }
+  });
+
+  test("the account asked about is unlinked for the one who submits, and nothing more is said", async () => {
+    const h = harness();
+    expect(await h.submit(UNLINK)).toBe("accepted");
+    expect(h.acted).toEqual([["unlink", "confirmed", AT, ACCOUNT]]);
+    expect(h.shown).toEqual([]);
+    expect(h.results).toEqual(["home:unlink:unlinked"]);
+  });
+
+  test("one who is not confirmed when they submit unlinks nothing", async () => {
+    for (const [options, kind, text] of NOT_CONFIRMED) {
+      const h = harness(options);
+      await h.submit(UNLINK);
+      expect(h.acted).toEqual([]);
+      expect(h.last()).toContain(text);
+      expect(h.results).toEqual([`home:refused:${kind}`]);
+    }
+  });
+
+  test("an account no longer linked is told of, and the tab is drawn as it stands", async () => {
+    const h = harness({ unlinked: "refused" });
+    await h.submit(UNLINK);
+    expect(h.last()).toContain("이미 해제됐거나");
+    expect(h.acted.at(-1)).toEqual(["redraw", AT]);
+  });
+
+  test("a window that names no account unlinks nothing", async () => {
+    const h = harness();
+    expect(await h.submit("{}")).toBe("ignored");
+    expect(h.acted).toEqual([]);
   });
 });

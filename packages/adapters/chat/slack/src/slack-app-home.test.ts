@@ -41,7 +41,11 @@ const WORK: HomeWork = {
   ],
   scheduled: [],
 };
-const ACCOUNTS: HomeAccounts = { slack: { name: "jin" }, github: null };
+const ACCOUNTS: HomeAccounts = {
+  slack: { id: randomUUID(), name: "jin", tenant: null },
+  github: null,
+  githubLinkable: true,
+};
 
 const linked: LinkedSubject = {
   status: "linked",

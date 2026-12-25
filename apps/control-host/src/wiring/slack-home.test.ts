@@ -35,7 +35,7 @@ let other: Person;
 let gone: Person;
 let admin: Person;
 
-const homeWith = (followUps?: "record" | "on") => {
+const homeWith = (followUps?: "record" | "on", github = false) => {
   const services = slackSessionServices({
     db,
     pool: { connect: () => Promise.reject(new Error("no pool")) },
@@ -57,6 +57,7 @@ const homeWith = (followUps?: "record" | "on") => {
     sessions: services.sessions,
     channelMembers: services.channelMembers,
     inbox: schema.createPostgresSlackInboundEventStore(db),
+    githubOAuth: { client: async () => (github ? ({} as never) : null) },
     consoleOrigin: CONSOLE,
     logger,
     ...(followUps === undefined ? {} : { followUps }),
@@ -434,11 +435,84 @@ test("the accounts shown are the person's own", async () => {
   const github = await stage.member({ provider: "github" });
   const read = (person: Person) =>
     homeWith().accounts(confirmed(person), at(person));
-  expect(await read(me)).toEqual({ slack: { name: null }, github: null });
-  expect(await read(github)).toEqual({
-    slack: { name: null },
-    github: { name: null },
+  expect(await read(me)).toEqual({
+    slack: { id: await linkOf(me), name: null, tenant: null },
+    github: null,
+    githubLinkable: false,
   });
+  expect(await read(github)).toEqual({
+    slack: null,
+    github: { id: await linkOf(github), name: null, tenant: null },
+    githubLinkable: false,
+  });
+  expect(
+    await homeWith("record", true).accounts(confirmed(me), at(me)),
+  ).toMatchObject({ githubLinkable: true });
+}, 30_000);
+
+const linkOf = async (person: Person) =>
+  (
+    await client.query<{ id: string }>(
+      "SELECT id FROM linked_accounts WHERE user_id = $1",
+      [person.userId],
+    )
+  ).rows[0]?.id as string;
+
+/** The Home tabs waiting to be drawn, taken off the line. */
+const tabsToDraw = async () =>
+  (
+    await client.query<{ agent_id: string; user: string }>(
+      `DELETE FROM slack_inbound_events WHERE event_type = 'app_home_opened'
+       RETURNING agent_id, payload -> 'event' ->> 'user' AS user`,
+    )
+  ).rows;
+
+test("an account is unlinked for its own person alone, and their tab of every agent is drawn again", async () => {
+  const leaving = await stage.member();
+  const link = await linkOf(leaving);
+  // A second agent's app in the same Slack workspace.
+  const [agent, app] = [randomUUID(), randomUUID()];
+  await client.exec("SET session_replication_role = replica");
+  await client.query(
+    `INSERT INTO agents SELECT (jsonb_populate_record(a, jsonb_build_object(
+       'id', $1::text, 'name', 'second', 'slug', 'second'))).*
+     FROM agents a WHERE id = $2`,
+    [agent, stage.agentId],
+  );
+  await client.query(
+    `INSERT INTO slack_apps SELECT (jsonb_populate_record(a, jsonb_build_object(
+       'id', $1::text, 'agent_id', $2::text, 'app_id', 'A0SECOND'))).*
+     FROM slack_apps a WHERE id = $3`,
+    [app, agent, stage.slackAppId],
+  );
+  await client.query(
+    "UPDATE slack_installations SET status = 'verified', verified_at = now(), bot_user_id = 'U0BOT' WHERE id = $1",
+    [stage.installationId],
+  );
+  await client.query(
+    `INSERT INTO slack_installations SELECT (jsonb_populate_record(i,
+       jsonb_build_object('id', $1::text, 'app_id', 'A0SECOND'))).*
+     FROM slack_installations i WHERE id = $2`,
+    [randomUUID(), stage.installationId],
+  );
+  await client.exec("SET session_replication_role = DEFAULT");
+  await tabsToDraw();
+  const unlink = (person: Person, id: string) =>
+    homeWith().unlink(confirmed(person), at(person), id);
+
+  expect(await unlink(me, link)).toBe("refused");
+  expect(await unlink(admin, link)).toBe("refused");
+  expect(await tabsToDraw()).toEqual([]);
+
+  expect(await unlink(leaving, link)).toBe("unlinked");
+  const drawn = await tabsToDraw();
+  expect(drawn.map(({ agent_id }) => agent_id).sort()).toEqual(
+    [stage.agentId, agent].sort(),
+  );
+  expect(new Set(drawn.map(({ user }) => user))).toEqual(
+    new Set([leaving.slackUserId]),
+  );
+  expect(await unlink(leaving, link)).toBe("refused");
 }, 30_000);
 
 test("a redraw is the tab opened again, in the line of what Slack sends", async () => {
