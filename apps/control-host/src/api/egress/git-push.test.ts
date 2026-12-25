@@ -111,6 +111,8 @@ type Session = {
   room: number | null;
   /** The repository is on github.com, not on an Enterprise Server. */
   githubCom: boolean;
+  /** GitHub has the App installed on the repository. */
+  installed: boolean;
 };
 
 type Push = ReturnType<typeof createSessionPush>;
@@ -199,6 +201,7 @@ async function session(
     scan: {},
     room: null,
     githubCom: true,
+    installed: true,
     ...change,
   };
   const directory = join(root, name);
@@ -387,6 +390,7 @@ async function session(
             }) as never,
         },
         catalog,
+        installations: { installed: async () => settings.installed },
       }),
     records: {
       begin: async ({ command }) => {
@@ -1583,6 +1587,11 @@ describe("a session's own git push", () => {
         { policy: { agentDeleted: true } },
         "agent_deleted",
       ],
+      [
+        "the App is no longer installed on the repository",
+        { installed: false },
+        "GitHub",
+      ],
     ];
     for (const [when, change, said] of rows) {
       test(when, async () => {
@@ -1601,7 +1610,8 @@ describe("a session's own git push", () => {
         expect(own.argv).toEqual([]);
         expect(own.calls).not.toContain("git_push");
         // A refusal of the policy's leaves its receipt, one of who asked its own.
-        const policy = change.policy !== undefined;
+        const policy =
+          change.policy !== undefined || change.installed === false;
         expect(own.records).toHaveLength(policy ? 2 : 0);
       });
     }
