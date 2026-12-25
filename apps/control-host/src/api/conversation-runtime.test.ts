@@ -27,6 +27,7 @@ describe("a mention's conversation turn", () => {
     const on = (kind: string) => {
       const issued: unknown[] = [];
       const mentions = createMentionConversationTurns({
+        slackGrant: async () => null,
         calls: {
           async issueMentionTurn(input) {
             issued.push(input);
@@ -91,6 +92,7 @@ describe("a mention's conversation turn", () => {
   test("a mention queues its turn as called, for the person who mentioned the agent", async () => {
     const queued: unknown[] = [];
     const mentions = createMentionConversationTurns({
+      slackGrant: async () => null,
       calls: {
         issueMentionTurn: async () =>
           ({
@@ -179,6 +181,7 @@ describe("a mention's conversation turn", () => {
         surfaceSubject,
       };
       const mentions = createMentionConversationTurns({
+        slackGrant: async () => null,
         calls: {
           issueMentionTurn: async () =>
             ({
@@ -262,8 +265,12 @@ describe("a mention's conversation turn", () => {
       text: "remind me when the PR is reviewed",
       surfaceSubject: null,
     };
-    const mentionsIn = (place: "channel" | "dm") =>
+    const mentionsIn = (
+      place: "channel" | "dm",
+      botScopes: readonly string[] = [],
+    ) =>
       createMentionConversationTurns({
+        slackGrant: async () => ({ botScopes }),
         calls: {
           issueMentionTurn: async () =>
             ({
@@ -327,7 +334,7 @@ describe("a mention's conversation turn", () => {
       wait,
     ]);
     // One who called may ask of another channel, from a channel or their DM.
-    // The search is not among them while no app asks for its scope.
+    // This agent's app was approved for no search, nor for files.
     expect(queuedTurns.map((turn) => turn.channel_read_tools)).toEqual([
       ["read_channel"],
       ["read_channel"],
@@ -344,6 +351,24 @@ describe("a mention's conversation turn", () => {
     // A person's turn reads no repository, wherever it is.
     for (const turn of queuedTurns) {
       expect(turn).not.toHaveProperty("repository_read_tools");
+      expect(turn).not.toHaveProperty("tasks_read_files");
     }
+
+    queuedTurns.length = 0;
+    for (const scope of ["search:read.public", "files:read"]) {
+      await mentionsIn("channel", [scope]).start(
+        mention as never,
+        async () => {},
+      );
+    }
+    expect(
+      queuedTurns.map((turn) => [
+        turn.channel_read_tools,
+        turn.tasks_read_files,
+      ]),
+    ).toEqual([
+      [["read_channel", "search_channels"], undefined],
+      [["read_channel"], true],
+    ]);
   });
 });

@@ -466,6 +466,8 @@ export function createMemorySlackAppStore(input: {
         workspaceId: begin.workspaceId,
         kind: "agent" as const,
         agentId: begin.agentId,
+        // An agent whose switches nobody touched.
+        featureSettings: ["channel_search"],
         state: "creating" as const,
         appId: null,
         clientId: null,

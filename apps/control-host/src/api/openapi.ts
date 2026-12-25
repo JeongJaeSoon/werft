@@ -11149,7 +11149,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Agents",
     summary: "Read whether the agent may search public Slack channels",
     description:
-      "`channel_search_off` is the agent's own switch; `workspace_channel_search` is its workspace's. The agent searches only while the workspace's is on and the agent's is not off, and only once the Slack apps Werft makes ask for the bot scope `search:read.public` and its own app holds it. They do not ask for it yet, so no agent searches, whatever the two switches say. Whoever reads the agent's settings (`agent.settings_read`); anyone else is 403. An id that is no agent of this workspace, or a deleted one, is 404.",
+      "`channel_search_off` is the agent's own switch; `workspace_channel_search` is its workspace's. The agent searches only while the workspace's is on and the agent's is not off, and only once its Slack app holds the bot scope `search:read.public`. An app is asked for that scope only while both switches let the agent search, so turning one on later may leave its app waiting for one more approval in Slack. Whoever reads the agent's settings (`agent.settings_read`); anyone else is 403. An id that is no agent of this workspace, or a deleted one, is 404.",
     auth: "session",
     success: {
       status: 200,

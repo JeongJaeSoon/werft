@@ -65,6 +65,7 @@ import { notDeleted } from "../soft-delete.ts";
 import { takeLastNotice } from "./member-notices.ts";
 import { noticeLocale } from "./notice-locale.ts";
 import { closeSlackApp } from "./slack-app-close.ts";
+import { slackFeatureSettings } from "./slack-app-features.ts";
 
 type Row = typeof slackApps.$inferSelect;
 
@@ -186,6 +187,7 @@ async function recordOf(db: Database, row: Row): Promise<SurfaceAppRecord> {
   return recordFrom(
     row,
     await describeSecrets(db, row.workspaceId, [appOwner(row)]),
+    await slackFeatureSettings(db, row.agentId === null ? [] : [row.agentId]),
   );
 }
 
@@ -257,6 +259,7 @@ async function standingApp(
 function recordFrom(
   row: Row,
   summaries: ReadonlyMap<string, SecretSummary>,
+  settingsOf: (agentId: string | null) => readonly string[],
 ): SurfaceAppRecord {
   const ownerRef = secretOwnerRef(appOwner(row));
   return {
@@ -288,6 +291,7 @@ function recordFrom(
             checked_at: row.manifestSyncCheckedAt.toISOString(),
           },
     botScopes: row.botScopes,
+    featureSettings: settingsOf(row.agentId),
     secrets: Object.fromEntries(
       SLACK_APP_SECRET_PURPOSE_VALUES.map((purpose) => [
         purpose,
@@ -1059,8 +1063,12 @@ export function createPostgresSlackAppStore(
         workspaceId,
         rows.map((row) => appOwner(row.app)),
       );
+      const settings = await slackFeatureSettings(
+        db,
+        rows.flatMap(({ app }) => (app.agentId === null ? [] : [app.agentId])),
+      );
       return rows.map((row) => ({
-        app: recordFrom(row.app, summaries),
+        app: recordFrom(row.app, summaries, settings),
         agent:
           row.app.agentId === null || row.name === null || row.slug === null
             ? null

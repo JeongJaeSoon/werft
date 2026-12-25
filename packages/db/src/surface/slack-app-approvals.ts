@@ -15,6 +15,7 @@ import {
   users,
 } from "../schema.ts";
 import { notDeleted } from "../soft-delete.ts";
+import { slackFeatureSettings } from "./slack-app-features.ts";
 import {
   actorRefusal,
   botInstalled,
@@ -98,11 +99,16 @@ export function createPostgresSlackAppApprovalStore(
           .limit(1);
         if (!any) return null;
       }
+      const settings = await slackFeatureSettings(
+        db,
+        rows.map((row) => row.agentId),
+      );
       return rows.map(({ app, ...row }) => ({
         slackAppId: app.id,
         agent: { id: row.agentId, name: row.agentName },
         teamName: row.teamName,
         botScopes: app.botScopes,
+        featureSettings: settings(row.agentId),
         lastUsedAt: row.lastUsedAt,
         lastStarted: stepOf(
           app.approvalStartedAt,

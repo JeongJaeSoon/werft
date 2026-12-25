@@ -187,6 +187,7 @@ test("an app comes with its team, its last turn a person called and who approved
     agent: { id: agentId, name: "notes" },
     teamName: "fixture team",
     botScopes: ["chat:write"],
+    featureSettings: ["channel_search"],
     lastUsedAt: null,
     lastStarted: { at, by: { userId: idOf(admin), displayName: "admin" } },
     lastApproved: { at, by: null },

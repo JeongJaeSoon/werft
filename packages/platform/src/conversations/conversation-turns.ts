@@ -1225,6 +1225,10 @@ export function createConversationRuntimeTurns(deps: {
       input.takes?.includes(
         "channel_read_tools" satisfies ConversationTurnTake,
       ) === true;
+    const takesTasksReadFiles =
+      input.takes?.includes(
+        "tasks_read_files" satisfies ConversationTurnTake,
+      ) === true;
     const takesInstructionsNotice =
       input.takes?.includes(
         "instructions_notice" satisfies ConversationTurnTake,
@@ -1257,6 +1261,7 @@ export function createConversationRuntimeTurns(deps: {
       follow_up_tools: followUpTools,
       wait_tools: waitTools,
       channel_read_tools: channelReadTools,
+      tasks_read_files: tasksReadFiles,
       ...checked
     } = deps.topicSessions === undefined
       ? turn
@@ -1279,6 +1284,9 @@ export function createConversationRuntimeTurns(deps: {
         : {}),
       ...(takesChannelReadTools && channelReadTools !== undefined
         ? { channel_read_tools: channelReadTools }
+        : {}),
+      ...(takesTasksReadFiles && tasksReadFiles !== undefined
+        ? { tasks_read_files: tasksReadFiles }
         : {}),
     };
     // Names that cannot be read are left out the same way: the turn

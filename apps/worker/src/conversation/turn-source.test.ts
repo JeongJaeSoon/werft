@@ -127,6 +127,7 @@ describe("HttpConversationTurnSource", () => {
           "repository_read_tools",
           "wait_tools",
           "channel_read_tools",
+          "tasks_read_files",
           "instructions_notice",
           "instructions_bytes",
           "beats_at_once",

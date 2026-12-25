@@ -521,6 +521,7 @@ export function slackSessionHandler(deps: {
       : { taskReplyWaitMs: deps.taskReplyWaitMs }),
     ...(deps.closeLinks === undefined ? {} : { closeLinks: deps.closeLinks }),
     mentionTurns: createMentionConversationTurns({
+      slackGrant: createPostgresSlackAppStore(db, secretKey).findForAgent,
       calls: createConversationCalls({
         store: createPostgresConversationCalls(db, {
           mentionCarried: takeMentionCarried,
@@ -942,7 +943,12 @@ export function slackMentionTurnEndings(deps: {
     deps.consoleOrigin,
   );
   const agents = createPostgresAgentStore(db);
+  const slackGrant = createPostgresSlackAppStore(
+    db,
+    deps.secretKey,
+  ).findForAgent;
   const mentionTurns = createMentionConversationTurns({
+    slackGrant,
     calls,
     queue,
     statuses,
@@ -988,6 +994,7 @@ export function slackMentionTurnEndings(deps: {
   });
   // An unasked turn its topic's place was refused to queues its next try here.
   const unaskedTurns = createUnsolicitedConversationTurns({
+    slackGrant,
     calls,
     queue,
     statuses,

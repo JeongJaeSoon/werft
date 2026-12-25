@@ -5,13 +5,10 @@ import type {
   SurfaceBindingRecord,
   SurfaceInboundClaim,
 } from "@werft-ai/platform";
-import { askForHeldSlackFeatures } from "@werft-ai/testkit/slack-features";
 import {
   createSlackAppHomeHandler,
   slackAppHomeView,
 } from "./slack-app-home.ts";
-
-askForHeldSlackFeatures("quick_asks");
 
 const WORKSPACE = randomUUID();
 const AGENT = randomUUID();

@@ -1,10 +1,17 @@
 import { describe, expect, test } from "bun:test";
-import { BOT_SCOPES, SLACK_AGENT_BOT_EVENTS } from "@werft-ai/contracts";
+import {
+  BOT_SCOPES,
+  SLACK_AGENT_BOT_EVENTS,
+  type SlackAppGrant,
+  type SlackAppPermissions,
+  slackAppPermissions,
+} from "@werft-ai/contracts";
+import { slackAskMenuItems } from "./slack-ask-menu.ts";
 import {
   AGENT_DESCRIPTION_FALLBACK,
-  agentManifestDrift,
   buildAgentAppManifest,
   buildLinkAppManifest,
+  agentManifestDrift as driftOf,
   LINK_APP_COPY,
   slackAppRedirectUrl,
   slackAuthorizeUrl,
@@ -16,6 +23,11 @@ import {
 
 const AGENT = "019a0000-0000-7000-8000-0000000000c1";
 const REDIRECT = `https://console.example.ts.net/agents/${AGENT}/slack/callback`;
+/** What an app is asked to hold with every setting on. */
+const ASKED: SlackAppPermissions = {
+  botScopes: [...BOT_SCOPES],
+  botEvents: [...SLACK_AGENT_BOT_EVENTS],
+};
 
 describe("agent app manifest", () => {
   test("the bot scopes are exactly these: adding one grants Slack authority", () => {
@@ -34,24 +46,35 @@ describe("agent app manifest", () => {
       "groups:write",
       "reactions:write",
       "im:write",
+      "files:read",
+      "reactions:read",
+      "commands",
+      "code_channels:manage",
+      "search:read.public",
     ]);
   });
 
-  test("the app reacts but reads no one's reactions: no reactions:read, no reaction events", () => {
-    const manifest = buildAgentAppManifest({
-      name: "a",
-      botName: "a",
-      description: "a",
-      redirectUrl: REDIRECT,
-      eventsUrl: `https://agents.example.ts.net/v1/slack/events/${AGENT}`,
+  test("the search of public channels is asked for only while the agent has it on", () => {
+    const asked = (featureSettings: string[]) =>
+      slackAppPermissions({ featureSettings }).botScopes;
+    expect(asked([])).not.toContain("search:read.public");
+    expect(asked(["channel_search"])).toEqual([...BOT_SCOPES]);
+  });
+
+  test("Slack's code channels are turned on with their scope, never without it", () => {
+    const features = (botScopes: string[]) =>
+      buildAgentAppManifest({
+        name: "a",
+        botName: "a",
+        description: "a",
+        redirectUrl: REDIRECT,
+        permissions: { botScopes, botEvents: [] },
+      }).features;
+    expect(features([...BOT_SCOPES])).toMatchObject({
+      code_channels: { enabled: true },
     });
-    const bot: readonly string[] = manifest.oauth_config.scopes.bot;
-    expect(bot).toContain("reactions:write");
-    expect(bot).not.toContain("reactions:read");
-    const events: readonly string[] =
-      manifest.settings.event_subscriptions?.bot_events ?? [];
-    expect(events.length).toBeGreaterThan(0);
-    for (const event of events) expect(event).not.toMatch(/^reaction_/);
+    // `assistant:write` alone may bring the scope, and an admin may not let it.
+    expect(features(["assistant:write"])).not.toHaveProperty("code_channels");
   });
 
   test("Finalize subscribes to these events, the bot's join and leave, the channel's archive, rename and delete, its sharing with another organization, the Home tab opening, Slack's stop button and people's kinds changing included", () => {
@@ -80,6 +103,8 @@ describe("agent app manifest", () => {
       "team_join",
       "app_uninstalled",
       "tokens_revoked",
+      "file_deleted",
+      "reaction_added",
     ]);
   });
 
@@ -104,6 +129,8 @@ describe("agent app manifest", () => {
         botName: "release-notes",
         description: "Writes the release notes",
         redirectUrl: REDIRECT,
+        language: "en",
+        permissions: ASKED,
       }),
     ).toEqual({
       display_information: { name: "Release notes" },
@@ -115,6 +142,8 @@ describe("agent app manifest", () => {
         },
         bot_user: { display_name: "release-notes", always_online: true },
         agent_view: { agent_description: "Writes the release notes" },
+        shortcuts: slackAskMenuItems(BOT_SCOPES, "en"),
+        code_channels: { enabled: true },
       },
       oauth_config: {
         redirect_urls: [REDIRECT],
@@ -198,7 +227,11 @@ describe("agent app manifest", () => {
 
   test("the authorize URL asks for the bot scopes and no user scopes", () => {
     const url = new URL(
-      slackAuthorizeUrl({ clientId: "1000.1", redirectUrl: REDIRECT }),
+      slackAuthorizeUrl({
+        clientId: "1000.1",
+        redirectUrl: REDIRECT,
+        app: { featureSettings: ["channel_search"] },
+      }),
     );
     expect(url.origin + url.pathname).toBe(
       "https://slack.com/oauth/v2/authorize",
@@ -300,17 +333,27 @@ describe("link app manifest", () => {
 });
 
 describe("how an exported agent app manifest differs from this build's", () => {
-  const built = () =>
+  const built = (
+    permissions: SlackAppPermissions = ASKED,
+    tasksTab?: boolean | undefined,
+  ) =>
     buildAgentAppManifest({
       name: "Release notes",
       botName: "release-notes",
       description: "Writes the release notes",
       redirectUrl: REDIRECT,
       eventsUrl: `https://events.example.test/v1/slack/events/${AGENT}`,
+      permissions: structuredClone(permissions),
+      tasksTab,
     });
+  const agentManifestDrift = (exported: unknown, app: SlackAppGrant = {}) =>
+    driftOf(exported, { featureSettings: ["channel_search"], ...app }, (sent) =>
+      built(sent, slackTasksTab(exported)),
+    );
   // As Slack exports it: plain strings, which may name what this build does not.
   const loose = () =>
     structuredClone(built()) as {
+      features: Record<string, unknown>;
       oauth_config: { scopes: { bot: string[] } };
       settings: { event_subscriptions: { bot_events: string[] } };
     };
@@ -330,25 +373,54 @@ describe("how an exported agent app manifest differs from this build's", () => {
     more.settings.event_subscriptions.bot_events.push("pin_added");
     for (const manifest of [fewer, more])
       expect(agentManifestDrift(manifest)).toEqual({
-        state: "events",
-        send: {
-          botScopes: [...BOT_SCOPES],
-          botEvents: [...SLACK_AGENT_BOT_EVENTS],
-        },
+        state: "settings",
+        send: ASKED,
       });
+  });
+
+  test("anything this build puts under features is corrected where it is missing or differs, and what Slack adds is not", () => {
+    const changes: ((features: Record<string, unknown>) => void)[] = [
+      (features) => delete features.code_channels,
+      (features) => {
+        features.code_channels = { enabled: false };
+      },
+      (features) => {
+        features.agent_view = { agent_description: "An older one" };
+      },
+      (features) => {
+        features.shortcuts = (features.shortcuts as unknown[]).slice(1);
+      },
+    ];
+    for (const change of changes) {
+      const manifest = loose();
+      change(manifest.features);
+      expect(agentManifestDrift(manifest)).toEqual({
+        state: "settings",
+        send: ASKED,
+      });
+    }
+    const added = loose();
+    added.features.agent_view = {
+      ...(added.features.agent_view as object),
+      slack_default: true,
+    };
+    added.features.unfurl_domains = [];
+    expect(agentManifestDrift(added)).toEqual({ state: "current" });
+  });
+
+  test("an app not approved for code channels is not sent them", () => {
+    const manifest = built({
+      ...ASKED,
+      botScopes: BOT_SCOPES.filter((scope) => scope !== "code_channels:manage"),
+    });
+    expect(manifest.features).not.toHaveProperty("code_channels");
+    expect(agentManifestDrift(manifest)).toEqual({ state: "scopes" });
   });
 
   test.each([undefined, true, false])(
     "Slack's Tasks tab set to %p is no difference, and is read as it is set",
     (tasksTab) => {
-      const manifest = buildAgentAppManifest({
-        name: "Release notes",
-        botName: "release-notes",
-        description: "Writes the release notes",
-        redirectUrl: REDIRECT,
-        eventsUrl: `https://events.example.test/v1/slack/events/${AGENT}`,
-        tasksTab,
-      });
+      const manifest = built(ASKED, tasksTab);
       expect(agentManifestDrift(manifest)).toEqual({ state: "current" });
       expect(slackTasksTab(manifest)).toBe(tasksTab);
       expect("agent_tasks_enabled" in manifest.features.app_home).toBe(
@@ -365,11 +437,11 @@ describe("how an exported agent app manifest differs from this build's", () => {
     // The events of the features it holds go all the same, without the scope.
     fewer.settings.event_subscriptions.bot_events.pop();
     expect(agentManifestDrift(fewer)).toEqual({
-      state: "events",
+      state: "settings",
       send: { botScopes: scopes.bot, botEvents: [...SLACK_AGENT_BOT_EVENTS] },
     });
     const more = loose();
-    more.oauth_config.scopes.bot.push("reactions:read");
+    more.oauth_config.scopes.bot.push("pins:read");
     expect(agentManifestDrift(more)).toEqual({ state: "current" });
   });
 
@@ -378,10 +450,8 @@ describe("how an exported agent app manifest differs from this build's", () => {
     manifest.settings.event_subscriptions.bot_events.pop();
     const drift = (botScopes: readonly string[]) =>
       agentManifestDrift(manifest, { botScopes }).state;
-    expect(drift(BOT_SCOPES)).toBe("events");
-    expect(drift(BOT_SCOPES.filter((s) => s !== "groups:write"))).toBe(
-      "current",
-    );
+    expect(drift(BOT_SCOPES)).toBe("settings");
+    expect(drift(BOT_SCOPES.filter((s) => s !== "commands"))).toBe("current");
   });
 
   test("correcting an app that lacks a basic scope takes away no event it already receives", () => {
@@ -392,7 +462,7 @@ describe("how an exported agent app manifest differs from this build's", () => {
       manifest.settings.event_subscriptions.bot_events.push("pin_added");
       const drift = agentManifestDrift(manifest);
       expect(
-        drift.state === "events" && {
+        drift.state === "settings" && {
           botScopes: drift.send.botScopes,
           botEvents: [...drift.send.botEvents].sort(),
         },
@@ -411,7 +481,7 @@ describe("how an exported agent app manifest differs from this build's", () => {
     withUser.settings.event_subscriptions.bot_events.pop();
     expect(agentManifestDrift(withUser).state).toBe("scopes");
     withUser.oauth_config.scopes.user = [];
-    expect(agentManifestDrift(withUser).state).toBe("events");
+    expect(agentManifestDrift(withUser).state).toBe("settings");
   });
 
   test("an app Finalize has not subscribed, and what is no manifest, are told apart", () => {
