@@ -270,6 +270,7 @@ describe("the proxy's question about a destination off its lists", () => {
         client: "172.18.0.5",
         entryRules: false,
         apiConnections: false,
+        readsOnly: false,
       },
     ]);
     expect(lines.join("\n")).not.toContain(attemptToken);

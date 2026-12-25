@@ -4,8 +4,9 @@ import { messageOf } from "./message-of.ts";
 /**
  * Why a request to an address the workspace allows was refused all the same:
  * by an entry's rules (entry-rules.ts), as an upgrade off HTTP, or because
- * the client did not finish TLS with this proxy's certificate; or why a model
- * call was (`web_search_off`, reported with the call's own token).
+ * the client did not finish TLS with this proxy's certificate, or because a
+ * look-around run only reads (`look_around`); or why a model call was
+ * (`web_search_off`, reported with the call's own token).
  */
 export type EgressDenialReason =
   | "blocked"
@@ -15,6 +16,7 @@ export type EgressDenialReason =
   | "rule_error"
   | "websocket"
   | "tls_handshake_failed"
+  | "look_around"
   | "web_search_off";
 
 /**

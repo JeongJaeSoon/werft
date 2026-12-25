@@ -92,7 +92,8 @@ const questionSchema = z
     // The connection's peer, compared with the address the worker bound.
     client: clientSchema,
     // What the asking proxy keeps to. Without "entry-rules" it holds no
-    // method or path, so an address with an entry naming one stays shut.
+    // method or path, so an address with an entry naming one stays shut;
+    // without "reads-only", every address to an attempt that only reads.
     features: z.array(z.string().min(1).max(64)).max(16).optional(),
   })
   .strict();
@@ -324,6 +325,7 @@ export function createEgressForwardHandler(deps: {
           client,
           entryRules: features?.includes("entry-rules") === true,
           apiConnections: features?.includes("api-connections") === true,
+          readsOnly: features?.includes("reads-only") === true,
         }),
         late,
       ]);

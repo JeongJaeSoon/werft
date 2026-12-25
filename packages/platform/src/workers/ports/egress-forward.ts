@@ -45,6 +45,8 @@ export type EgressForwardFinding =
        * model connection's endpoint.
        */
       connectionOnly?: true;
+      /** The attempt only reads now: a look-around run caused its work. */
+      readsOnly?: true;
       /**
        * What the exact host's allows open on their own, with no wildcard's
        * allow added; present when both kinds of row allow the address.
@@ -80,6 +82,12 @@ export type EgressForwardRead = {
      * address. Only with `entryRules`.
      */
     apiConnections?: boolean;
+    /**
+     * The asking proxy holds an attempt to requests that read. Without it an
+     * attempt that only reads finds every address unlisted. Only with
+     * `entryRules`.
+     */
+    readsOnly?: boolean;
   }): Promise<EgressForwardFinding>;
   /**
    * Whose attempt a live token is, with the turn it runs now and the

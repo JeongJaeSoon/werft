@@ -2,6 +2,7 @@ import { isIP } from "node:net";
 import {
   type EntryRule,
   judgeEntryRequest,
+  READ_ONLY_METHODS,
 } from "@werft-ai/system/entry-rules";
 import type { Socket } from "bun";
 import { withDeadline } from "./deadline.ts";
@@ -126,6 +127,8 @@ export type ReadTarget = {
   port: number;
   /** The attempt's `egress_report` token; without one nothing is reported. */
   token: string | undefined;
+  /** The attempt only reads: `READS` holds beside the address's rules. */
+  readsOnly?: true | undefined;
 };
 
 type ReadDeps = {
@@ -152,11 +155,23 @@ function reportRead(
 }
 
 /**
+ * What only reads: one of these must pass the request alone, since a rule
+ * with a path refuses every path an upstream could read otherwise, and a GET
+ * is not held to that. A git clone or fetch reads by POST; a push goes to
+ * `/git-receive-pack`.
+ */
+const READS: readonly EntryRule[] = [
+  { kind: "allow", methods: READ_ONLY_METHODS, pathPatterns: [] },
+  { kind: "allow", methods: ["POST"], pathPatterns: ["/git-upload-pack$"] },
+];
+
+/**
  * A request this proxy read, plain or inside TLS it ended, judged by its
- * address's entry rules: null when they let it through, else the client's
- * answer, logged and reported already. Never the path, in the line or the
- * report: some carry secrets. A request that asks to leave HTTP is refused
- * whatever the rules say, since nothing after the switch could be read.
+ * address's entry rules and then, for an attempt that only reads, by `READS`:
+ * null when they let it through, else the client's answer, logged and
+ * reported already. Never the path, in the line or the report: some carry
+ * secrets. A request that asks to leave HTTP is refused whatever the rules
+ * say, since nothing after the switch could be read.
  */
 export function refuseRead(
   deps: ReadDeps,
@@ -204,7 +219,20 @@ export function refuseRead(
     );
   }
   const verdict = judgeEntryRequest(rules, { methods, path, rawPath });
-  if (verdict.pass) return null;
+  if (verdict.pass) {
+    const reads = READS.some(
+      (rule) => judgeEntryRequest([rule], { methods, path, rawPath }).pass,
+    );
+    if (!target.readsOnly || reads) return null;
+    const writing = methods.find(
+      (method) => !(READ_ONLY_METHODS as readonly string[]).includes(method),
+    );
+    return refuse(
+      "look_around",
+      `a look-around run only reads, and method ${writing} may write`,
+      writing,
+    );
+  }
   const failing =
     methods.find(
       (method) =>
@@ -357,12 +385,12 @@ export function createInterceptor(deps: InterceptDeps) {
     request: UnlistedRequest & { upgrade?: true },
   ): UnlistedReply | null {
     const { methods = [], path = "", rawPath = "" } = request;
-    return refuseRead(deps, inspect, inspect.rules, {
-      methods,
-      path,
-      rawPath,
-      upgrade: request.upgrade === true,
-    });
+    return refuseRead(
+      deps,
+      { ...inspect, readsOnly: inspect.opened.readsOnly },
+      inspect.rules,
+      { methods, path, rawPath, upgrade: request.upgrade === true },
+    );
   }
 
   async function begin(

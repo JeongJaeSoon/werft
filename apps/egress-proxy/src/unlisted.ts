@@ -45,12 +45,15 @@ export type UnlistedOpen = {
   kind: "open";
   decision: Extract<EgressDecision, { allowed: true }>;
   /**
-   * A tunnel's, when an entry for its address names methods or paths: the
-   * proxy ends its TLS and judges each request read inside by these.
+   * A tunnel's, when an entry for its address names methods or paths or its
+   * attempt only reads: the proxy ends its TLS and judges each request read
+   * inside by these.
    */
   rules?: readonly EntryRule[];
   /** A tunnel's, when API connections have keys for its address. */
   connection?: ForwardGrant["connection"];
+  /** A tunnel's, when its attempt only reads. */
+  readsOnly?: true;
   /**
    * Once the upstream connection stands at `address`, before the client is
    * written anything: a refusal, or null once the exchange is watched. `cut`
@@ -180,6 +183,7 @@ export function createUnlisted(options: {
     request: UnlistedRequest,
     rules: readonly EntryRule[],
     token: string,
+    readsOnly: true | undefined,
   ): UnlistedReply | null {
     const { methods, path, rawPath } = request;
     if (
@@ -193,18 +197,18 @@ export function createUnlisted(options: {
         host: request.host,
         port: request.port,
         method: request.kind,
-        reason: "entry_rules_on_tunnel",
+        reason: readsOnly ? "look_around_on_tunnel" : "entry_rules_on_tunnel",
         list: "workspace",
       });
       return {
         kind: "reply",
         status: 403,
-        message: `egress denied: this address's entries name methods or paths, which a tunnel does not carry (${describe({ host: request.host, port: request.port })})`,
+        message: `egress denied: ${readsOnly ? "a look-around run only reads, and what a tunnel carries cannot be read here" : "this address's entries name methods or paths, which a tunnel does not carry"} (${describe({ host: request.host, port: request.port })})`,
       };
     }
     return refuseRead(
       { logger, report: options.reportDenial },
-      { host: request.host, port: request.port, token },
+      { host: request.host, port: request.port, token, readsOnly },
       rules,
       { methods, path, rawPath },
     );
@@ -237,8 +241,9 @@ export function createUnlisted(options: {
     left: () => number,
   ): Promise<UnlistedReply | UnlistedOpen> {
     // Before anything is looked up or dialled.
-    if (grant.rules !== undefined) {
-      const refusal = ruled(request, grant.rules, question.token);
+    const rules = grant.rules ?? (grant.readsOnly ? EVERY_REQUEST : undefined);
+    if (rules !== undefined) {
+      const refusal = ruled(request, rules, question.token, grant.readsOnly);
       if (refusal !== null) return refusal;
     }
     const destination = { host: request.host, port: request.port };
@@ -309,13 +314,14 @@ export function createUnlisted(options: {
     return {
       kind: "open",
       decision: allowed,
-      ...(request.kind === "connect" && grant.rules !== undefined
-        ? { rules: grant.rules }
+      ...(request.kind === "connect" && rules !== undefined ? { rules } : {}),
+      ...(request.kind === "connect" && grant.readsOnly
+        ? { readsOnly: grant.readsOnly }
         : {}),
       // Its requests are read even when no entry narrows the address.
       ...(request.kind === "connect" && grant.connection !== undefined
         ? {
-            rules: grant.rules ?? EVERY_REQUEST,
+            rules: rules ?? EVERY_REQUEST,
             connection: grant.connection,
           }
         : {}),

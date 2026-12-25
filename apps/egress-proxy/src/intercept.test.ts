@@ -7,8 +7,17 @@ import {
   test,
 } from "bun:test";
 import { createHash, X509Certificate } from "node:crypto";
+import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import net from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import tls from "node:tls";
+import {
+  commitAll,
+  createServedRepository,
+  runTestGit,
+  serveGitHttp,
+} from "@werft-ai/testkit/git-http";
 import type { AccessCounts, AccessKey } from "./access-report.ts";
 import { createConnectionRequests } from "./connection-request.ts";
 import {
@@ -104,6 +113,8 @@ const authority = {
   asked: [] as Array<Record<string, unknown>>,
   /** The features of each question about a destination. */
   features: [] as string[][],
+  /** The asking attempt only reads. */
+  readsOnly: false,
 };
 
 /** The key the fake authorizer hands out; no service's shape. */
@@ -113,6 +124,8 @@ const upstreamHeaders: Headers[] = [];
 let authorizer: ReturnType<typeof Bun.serve>;
 let upstream: ReturnType<typeof Bun.serve>;
 let proxy: EgressProxyServer;
+/** Where the upstream serves real git repositories from, while a test has any. */
+let gitRoot: string | null = null;
 const dialled: string[] = [];
 /** The TLS options the proxy asked its upstream dial for, before the test adds its root. */
 const dialledTls: unknown[] = [];
@@ -241,6 +254,7 @@ beforeAll(async () => {
         deny: ["db.internal"],
         credential_hosts: [],
         ...(rules === undefined ? {} : { rules }),
+        ...(authority.readsOnly ? { reads_only: true } : {}),
         ...(authority.connections[host] !== undefined &&
         body?.features?.includes("api-connections")
           ? { connection: { headers: authority.connections[host] } }
@@ -258,6 +272,9 @@ beforeAll(async () => {
       receivedHosts.push(request.headers.get("host") ?? "");
       upstreamHeaders.push(new Headers(request.headers));
       if (server.upgrade(request, { data: undefined })) return undefined;
+      if (gitRoot !== null && url.pathname.startsWith("/acme/")) {
+        return serveGitHttp(gitRoot, request, url, { remoteUser: "test" });
+      }
       const sent = request.headers.get("authorization") ?? "";
       if (url.pathname === "/echo-header") {
         return new Response("ok", { headers: { "x-you-sent": sent } });
@@ -301,6 +318,7 @@ beforeEach(() => {
     "other.example.com": [READ_ONLY],
   };
   authority.leaf = null;
+  authority.readsOnly = false;
   authority.leafAsked.length = 0;
   authority.connections = {};
   authority.swap = () => ({
@@ -1285,6 +1303,189 @@ describe("a tunnel to an address whose entries name methods or paths", () => {
       served.raw.destroy();
     } finally {
       narrow.stop();
+    }
+  });
+});
+
+describe("a tunnel of an attempt that only reads", () => {
+  const send = (method: string, path = "/v1/items", ...headers: string[]) =>
+    ask(post(path, ...headers).replace("POST", method));
+  const reads = "a look-around run only reads, and method";
+
+  test("[보안] passes a request that reads to an address allowed whole, and refuses each that writes with one report", async () => {
+    delete authority.rules["api.example.com"];
+    authority.readsOnly = true;
+    for (const method of ["GET", "HEAD", "OPTIONS"]) {
+      expect(await send(method)).toStartWith("HTTP/1.1 200 OK\r\n");
+    }
+    // A GET is not held to the shape of a path a git read is.
+    expect(await send("GET", "/@acme%2ftools")).toStartWith("HTTP/1.1 200");
+    expect(received).toHaveLength(4);
+    expect(reported).toEqual([]);
+
+    const writes = ["POST", "PUT", "PATCH", "DELETE", "PROPFIND"];
+    for (const method of writes) {
+      expect(await send(method)).toBe(
+        refusal(`${reads} ${method} may write (api.example.com:443)`),
+      );
+    }
+    expect(received).toHaveLength(4);
+    expect(reported).toEqual(
+      writes.map((method) => ({
+        token,
+        host: "api.example.com",
+        port: 443,
+        reason: "look_around",
+        method,
+      })),
+    );
+
+    // The person's turn that follows is asked about as its own attempt's.
+    authority.readsOnly = false;
+    const { raw } = await tunnel("api.example.com:443");
+    const socket = await secured(raw, "api.example.com", {
+      rejectUnauthorized: false,
+    });
+    expect(await exchange(socket, post("/v1/items"))).toStartWith(
+      "HTTP/1.1 200 OK\r\n",
+    );
+    socket.destroy();
+    expect(received.at(-1)).toBe("POST /v1/items");
+    expect(reported).toHaveLength(writes.length);
+  });
+
+  test("[보안] an override header's method is held to reading too", async () => {
+    delete authority.rules["api.example.com"];
+    authority.readsOnly = true;
+    expect(await send("GET", "/", "x-http-method-override: DELETE")).toBe(
+      refusal(`${reads} DELETE may write (api.example.com:443)`),
+    );
+    expect(
+      await send("POST", "/a/b/git-upload-pack", "x-http-method: PUT"),
+    ).toBe(refusal(`${reads} POST may write (api.example.com:443)`));
+    expect(dialled).toEqual([]);
+  });
+
+  test("[보안] a git read's POST passes only where the address's entries open POST for it", async () => {
+    authority.readsOnly = true;
+    const path = "/acme/tools.git/git-upload-pack";
+    const opens = { kind: "allow", methods: ["GET", "POST"] };
+    const notAllowed = "method POST is not allowed (api.example.com:443)";
+    for (const [rules, answer] of [
+      [undefined, null],
+      [[{ ...opens, path_patterns: [] }], null],
+      [[GIT_FETCH], null],
+      [[READ_ONLY], notAllowed],
+      [
+        [{ ...opens, path_patterns: ["^/other/"] }],
+        "the path is not allowed (api.example.com:443)",
+      ],
+      [
+        [
+          { ...opens, path_patterns: [] },
+          { kind: "block", methods: ["POST"], path_patterns: [] },
+        ],
+        "method POST is blocked on this path (api.example.com:443)",
+      ],
+    ] as const) {
+      if (rules === undefined) delete authority.rules["api.example.com"];
+      else authority.rules["api.example.com"] = [...rules];
+      const text = await send("POST", path);
+      if (answer === null) expect(text).toStartWith("HTTP/1.1 200 OK\r\n");
+      else expect(text).toBe(refusal(answer));
+    }
+    // Only that path: not one that ends otherwise, or could be read so.
+    delete authority.rules["api.example.com"];
+    for (const other of [
+      "/acme/tools.git/git-receive-pack",
+      "/acme/tools.git/git-upload-pack/x",
+      "/acme/git-upload-pack-items",
+      "/acme/items%2fgit-upload-pack",
+      "/acme/items/../git-upload-pack",
+      "/items?next=/git-upload-pack",
+    ]) {
+      expect(await send("POST", other)).toBe(
+        refusal(`${reads} POST may write (api.example.com:443)`),
+      );
+    }
+    expect(received).toEqual([`POST ${path}`, `POST ${path}`, `POST ${path}`]);
+  });
+
+  test("real git clones and fetches, and its push is refused", async () => {
+    delete authority.rules["api.example.com"];
+    authority.readsOnly = true;
+    const dir = await mkdtemp(join(tmpdir(), "reads-only-git-"));
+    try {
+      const served = { root: join(dir, "served") };
+      await mkdir(served.root);
+      const bare = await createServedRepository(served, "acme/tools", {
+        "README.md": "one\n",
+      });
+      gitRoot = served.root;
+      await Bun.write(join(dir, "ca.pem"), egress.pem);
+      const env = {
+        https_proxy: `http://werft:${token}@127.0.0.1:${proxy.port}`,
+        // As the worker runs it: git waits for a 407 otherwise.
+        GIT_HTTP_PROXY_AUTHMETHOD: "basic",
+        GIT_SSL_CAINFO: join(dir, "ca.pem"),
+        GIT_TERMINAL_PROMPT: "0",
+      };
+      const clone = join(dir, "clone");
+      await runTestGit(
+        ["clone", "-q", "https://api.example.com/acme/tools.git", clone],
+        dir,
+        env,
+      );
+      expect(await Bun.file(join(clone, "README.md")).text()).toBe("one\n");
+
+      const other = join(dir, "other");
+      await runTestGit(["clone", "-q", bare, other], dir);
+      await Bun.write(join(other, "README.md"), "two\n");
+      await commitAll(other, "second");
+      await runTestGit(["push", "-q", "origin", "main"], other);
+      await runTestGit(["fetch", "-q", "origin"], clone, env);
+      const head = (at: string, ref: string) =>
+        runTestGit(["rev-parse", ref], at);
+      expect(await head(clone, "origin/main")).toBe(await head(other, "HEAD"));
+      expect(reported).toEqual([]);
+
+      await Bun.write(join(clone, "README.md"), "mine\n");
+      await commitAll(clone, "a write");
+      await expect(
+        runTestGit(["push", "-q", "origin", "HEAD:refs/heads/new"], clone, env),
+      ).rejects.toThrow("403");
+      expect(await runTestGit(["branch", "--list", "new"], bare)).toBe("");
+      expect(reported).toEqual([
+        {
+          token,
+          host: "api.example.com",
+          port: 443,
+          reason: "look_around",
+          method: "POST",
+        },
+      ]);
+    } finally {
+      gitRoot = null;
+      await rm(dir, { force: true, recursive: true });
+    }
+  }, 30_000);
+
+  test("[보안] a connection opened before the attempt only reads is ended", async () => {
+    const watching = await startProxy({}, 30);
+    try {
+      delete authority.rules["api.example.com"];
+      const { raw, closed } = await tunnel("api.example.com:443", watching);
+      const socket = await secured(raw, "api.example.com", {
+        rejectUnauthorized: false,
+      });
+      await exchange(socket, get("/", "connection: keep-alive"));
+      await Bun.sleep(100);
+      expect(closed()).toBe(false);
+      authority.readsOnly = true;
+      await until(closed);
+      expect(closed()).toBe(true);
+    } finally {
+      watching.stop();
     }
   });
 });

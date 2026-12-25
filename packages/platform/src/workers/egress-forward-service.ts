@@ -34,6 +34,8 @@ export type EgressForwardAnswer =
       recheck?: true;
       /** Public web read opened it: the proxy dials no cloud-internal address. */
       web_read?: true;
+      /** The attempt only reads: the proxy lets out no request that writes. */
+      reads_only?: true;
       /**
        * The agent's API connections have keys for this address: each request
        * is asked about, with the values of these headers.
@@ -244,6 +246,8 @@ export function createEgressForwardService(deps: EgressForwardServiceDeps) {
       entryRules: boolean;
       /** The proxy asks about each request to an API connection's address. */
       apiConnections?: boolean;
+      /** The proxy holds an attempt that only reads to such requests. */
+      readsOnly?: boolean;
     }): Promise<EgressForwardOutcome> {
       const { tokenHash, port, client } = question;
       const host = forwardHostOf(question.host);
@@ -257,6 +261,7 @@ export function createEgressForwardService(deps: EgressForwardServiceDeps) {
         port,
         entryRules: question.entryRules,
         apiConnections: question.apiConnections === true,
+        readsOnly: question.readsOnly === true,
       });
       if (found.outcome === "invalid_token" || found.outcome === "stale") {
         return stale;
@@ -358,6 +363,7 @@ export function createEgressForwardService(deps: EgressForwardServiceDeps) {
           ...(judged.allowedBy === ALLOWED_BY_PUBLIC_WEB_READ
             ? { web_read: true as const }
             : {}),
+          ...(found.readsOnly ? { reads_only: true as const } : {}),
           ...(found.connectionHeaders === undefined
             ? {}
             : { connection: { headers: found.connectionHeaders } }),
