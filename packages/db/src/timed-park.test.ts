@@ -887,7 +887,7 @@ test("a turn ended on a request that expired live leaves the session waiting for
   const turn = await askingTurn();
   const { requestId } = await turn.register({ checkpoint: false });
   // Asked beside it, and still within its time.
-  await turn.register({ checkpoint: false });
+  const beside = await turn.register({ checkpoint: false });
   const [asked] = await db
     .select({
       agentId: agentReleases.agentId,
@@ -929,6 +929,16 @@ test("a turn ended on a request that expired live leaves the session waiting for
       .from(sessions)
       .where(eq(sessions.id, turn.sessionId)),
   ).toEqual([{ status: "idle", admission: "active" }]);
+  // Each says why it closed: its own time, or the other's.
+  const shown = createPostgresPendingRequests(db);
+  for (const [id, closedReason] of [
+    [requestId, "expired"],
+    [beside.requestId, "wait_ended"],
+  ] as const) {
+    expect(
+      await shown.displayOf(owner.ownerId, turn.sessionId, id),
+    ).toMatchObject({ state: "closed", closedReason });
+  }
   const stages = await db
     .select({ payload: events.payload })
     .from(events)

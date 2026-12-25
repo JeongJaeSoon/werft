@@ -165,6 +165,7 @@ export const SLACK_PROMPT_MESSAGES: Readonly<Record<UserLocale, PromptCopy>> = {
       approved: "push 승인됨",
       rejected: "push 거절됨",
       expired: "만료됨",
+      waitEnded: "함께 기다리던 요청이 만료되어 취소됨",
       closed: "더 이상 답할 수 없어요",
       stopped: "에이전트가 긴급 정지되어 취소됨",
       workspaceStopped: "워크스페이스가 긴급 정지되어 취소됨",
@@ -192,6 +193,7 @@ export const SLACK_PROMPT_MESSAGES: Readonly<Record<UserLocale, PromptCopy>> = {
       approved: "이미 승인된 push 요청이에요",
       rejected: "이미 거절된 push 요청이에요",
       expired: "만료된 요청이에요",
+      waitEnded: "함께 기다리던 요청이 만료되어 취소된 요청이에요",
       closed: "만료됐거나 더 이상 답할 수 없는 요청이에요",
       stopped: "에이전트가 긴급 정지되어 취소된 요청이에요",
       workspaceStopped: "워크스페이스가 긴급 정지되어 취소된 요청이에요",
@@ -247,6 +249,7 @@ export const SLACK_PROMPT_MESSAGES: Readonly<Record<UserLocale, PromptCopy>> = {
       approved: "push承認済み",
       rejected: "push却下済み",
       expired: "期限切れ",
+      waitEnded: "同時に待っていたリクエストが期限切れになったため取り消し",
       closed: "もう回答できません",
       stopped: "エージェントが緊急停止されたため取り消し",
       workspaceStopped: "ワークスペースが緊急停止されたため取り消し",
@@ -274,6 +277,8 @@ export const SLACK_PROMPT_MESSAGES: Readonly<Record<UserLocale, PromptCopy>> = {
       approved: "すでに承認されたpushリクエストです",
       rejected: "すでに却下されたpushリクエストです",
       expired: "期限切れのリクエストです",
+      waitEnded:
+        "同時に待っていたリクエストが期限切れになったため取り消されたリクエストです",
       closed: "期限切れか、もう回答できないリクエストです",
       stopped: "エージェントが緊急停止されたため取り消されたリクエストです",
       workspaceStopped:
@@ -329,6 +334,7 @@ export const SLACK_PROMPT_MESSAGES: Readonly<Record<UserLocale, PromptCopy>> = {
       approved: "Push approved",
       rejected: "Push rejected",
       expired: "Expired",
+      waitEnded: "Cancelled: another request waiting with it expired",
       closed: "Can no longer be answered",
       stopped: "Cancelled: the agent was emergency-stopped",
       workspaceStopped: "Cancelled: the workspace was emergency-stopped",
@@ -356,6 +362,8 @@ export const SLACK_PROMPT_MESSAGES: Readonly<Record<UserLocale, PromptCopy>> = {
       approved: "This push request was already approved",
       rejected: "This push request was already rejected",
       expired: "This request has expired",
+      waitEnded:
+        "This request was cancelled because another one waiting with it expired",
       closed: "This request expired or can no longer be answered",
       stopped: "This request was cancelled by the agent's emergency stop",
       workspaceStopped:
@@ -1079,6 +1087,7 @@ const SETTLED_MARK: Record<SlackPromptResult, string> = {
   approved: ":white_check_mark:",
   rejected: ":no_entry_sign:",
   expired: ":hourglass:",
+  waitEnded: ":hourglass:",
   closed: ":white_circle:",
   stopped: ":octagonal_sign:",
   workspaceStopped: ":octagonal_sign:",

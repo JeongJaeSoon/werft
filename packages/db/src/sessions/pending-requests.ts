@@ -873,6 +873,15 @@ export function createPostgresPendingRequests(
           createdAt: pendingRequests.createdAt,
           expiresAt: pendingRequests.expiresAt,
           expired: sql<boolean>`${pendingRequests.expiresAt} <= ${DB_NOW}`,
+          // Closed within its own time, by another of its turn's held live
+          // that ran out of its own: that ends the turn (endExpiredWait),
+          // which can come before the worker says this one closed.
+          waitEnded: sql<boolean>`${pendingRequests.parkedAt} IS NULL
+            AND ${pendingRequests.expiresAt} > coalesce(${pendingRequests.resolvedAt}, ${DB_NOW})
+            AND EXISTS (SELECT 1 FROM ${pendingRequests} beside
+              WHERE beside.turn_id = ${pendingRequests.turnId}
+                AND beside.answered_at IS NULL AND beside.parked_at IS NULL
+                AND beside.expires_at <= coalesce(${pendingRequests.resolvedAt}, ${DB_NOW}))`,
           settledReason: pendingRequests.settledReason,
           admissionState: sessions.admissionState,
           open: openNow(db, sessionId, requestId),
@@ -927,11 +936,13 @@ export function createPostgresPendingRequests(
             ? null
             : isRequestStopReason(row.settledReason)
               ? row.settledReason
-              : row.expired
-                ? ("expired" as const)
-                : SESSION_ENDED_STATES.has(row.admissionState)
-                  ? ("session_closed" as const)
-                  : ("stale" as const),
+              : row.waitEnded
+                ? ("wait_ended" as const)
+                : row.expired
+                  ? ("expired" as const)
+                  : SESSION_ENDED_STATES.has(row.admissionState)
+                    ? ("session_closed" as const)
+                    : ("stale" as const),
         createdAt: row.createdAt.toISOString(),
         expiresAt: row.expiresAt.toISOString(),
       };
