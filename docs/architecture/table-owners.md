@@ -134,6 +134,7 @@
 | `provider_refusals` | `limits` | Kiel. 프로바이더가 지금 거절하는 연결의 키(401)나 그 연결의 모델 하나(403)마다 한 줄. 키를 바꾸거나 어드민이 다시 시도하게 하거나 부른 호출에 답이 오면 지운다 |
 | `provider_throttles` | `limits` | Kiel |
 | `applied_deletion_records` | `memory` | Logbuch. 객체 저장소에 적은 삭제 기록 가운데 이 DB가 이미 따른 것의 id. 옛 백업에서 복원한 DB에는 그 뒤의 id가 없어, API가 시작할 때 그 삭제를 다시 한다. 앱 role은 읽고 더하기만 하고, 고치거나 지우지 못한다 |
+| `deletion_replay` | `memory` | Logbuch. API가 삭제 기록을 모두 다시 적용한 때와 그때의 DB를 적은 한 줄. 지금 답하는 DB와 다르면 slack, scheduler, reconciler가 일을 시작하지 않는다. 복원한 백업에 든 줄은 맞지 않는다 |
 | `pending_deletion_records` | `memory` | Logbuch. 객체 저장소를 기다리지 않고 지운 것(Slack에서 지운 글, 삭제한 Slack 앱)의 삭제 기록. 저장소에 쓴 것이 확인되면 줄을 지운다. 여러 폴더가 쓰므로 `packages/db/src/deletion-records.ts`가 쓴다 |
 | `memory_candidate_releases` | `memory` | Logbuch. `packages/db/src`의 제품 코드에는 쓰는 곳이 없다 |
 | `memory_candidates` | `memory` | Logbuch. `packages/db/src`의 제품 코드에는 쓰는 곳이 없다 |

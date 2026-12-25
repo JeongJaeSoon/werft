@@ -1,6 +1,10 @@
 import { CONVERSATION_THREAD_READ_MESSAGE_LIMIT } from "@werft-ai/contracts";
-import type { ConversationThreadReader } from "./ports/conversation-read-tool-store.ts";
 import type {
+  ConversationThreadRead,
+  ConversationThreadReader,
+} from "./ports/conversation-read-tool-store.ts";
+import type {
+  AuditThreadReader,
   ThreadPostText,
   ThreadPostTexts,
 } from "./ports/thread-post-texts.ts";
@@ -29,6 +33,18 @@ export const THREAD_POST_TEXT_TIMING: Readonly<{
  */
 export const THREAD_POST_TEXT_PAGES = 4;
 
+type ReadText = Extract<ThreadPostText, { state: "read" }>;
+
+/** One page of a thread: each post's text, null for one that is no person's. */
+type Page =
+  | {
+      outcome: "read";
+      posts: { ts: string; read: ReadText | null }[];
+      withheld: number;
+      next?: string;
+    }
+  | Exclude<ConversationThreadRead, { outcome: "read" }>;
+
 type Read =
   | {
       kind: "read";
@@ -37,7 +53,7 @@ type Read =
       from: string;
       /** The ts it read up to: a post after it is not in it. */
       to: string;
-      texts: Map<string, string>;
+      texts: Map<string, ReadText>;
       withheld: number;
       /** The newest ts the read reached. */
       reached: string | null;
@@ -77,12 +93,21 @@ function textOf(read: Read, ts: string): ThreadPostText {
     return { state: "unavailable", ...(read.why && { why: read.why }) };
   }
   const text = read.texts.get(ts);
-  if (text !== undefined) return { state: "read", text };
+  if (text !== undefined) return text;
   // A post left out by the audience is not known to be gone.
   if (read.withheld > 0) return { state: "unavailable" };
   const passed = read.reached !== null && tsAfter(read.reached, ts);
   return passed || read.ended ? { state: "deleted" } : { state: "not_loaded" };
 }
+
+type Deps = {
+  logger: {
+    warn(message: string, fields?: Record<string, unknown>): void;
+  };
+  now?: () => number;
+  timing?: typeof THREAD_POST_TEXT_TIMING;
+};
+type PageInput = Parameters<ConversationThreadReader["read"]>[0];
 
 /**
  * Chat posts' texts over one thread read each, held in this process's
@@ -93,14 +118,46 @@ function textOf(read: Read, ts: string): ThreadPostText {
  * thread at once share a read; a read slower than `waitMs` goes on and fills
  * the next ask.
  */
-export function createThreadPostTexts(deps: {
-  threads: ConversationThreadReader;
-  logger: {
-    warn(message: string, fields?: Record<string, unknown>): void;
-  };
-  now?: () => number;
-  timing?: typeof THREAD_POST_TEXT_TIMING;
-}): ThreadPostTexts {
+export const createThreadPostTexts = (
+  deps: Deps & { threads: ConversationThreadReader },
+): ThreadPostTexts =>
+  postTextsOver(deps, async (input) => {
+    const thread = await deps.threads.read(input);
+    if (thread.outcome !== "read") return thread;
+    const { messages, ...rest } = thread;
+    return {
+      ...rest,
+      posts: messages.map(({ ts, author, text }) => ({
+        ts,
+        read: author.kind === "person" ? { state: "read", text } : null,
+      })),
+    };
+  });
+
+/**
+ * The same for an audit read: everyone's posts, with who wrote them. It holds
+ * its own reads, so no other reader is ever answered from them.
+ */
+export const createAuditThreadPostTexts = (
+  deps: Deps & { threads: AuditThreadReader },
+): ThreadPostTexts =>
+  postTextsOver(deps, async ({ dm: _dm, continued: _continued, ...input }) => {
+    const thread = await deps.threads.readEveryone(input);
+    if (thread.outcome !== "read") return thread;
+    return {
+      ...thread,
+      posts: thread.posts.map(({ ts, text, authorKind }) => ({
+        ts,
+        read: authorKind && { state: "read", text, authorKind },
+      })),
+      withheld: 0,
+    };
+  });
+
+function postTextsOver(
+  deps: Deps,
+  readPage: (input: PageInput) => Promise<Page>,
+): ThreadPostTexts {
   const now = deps.now ?? Date.now;
   const timing = deps.timing ?? THREAD_POST_TEXT_TIMING;
   const held = new Map<string, Read>();
@@ -133,12 +190,12 @@ export function createThreadPostTexts(deps: {
     range: { from: string; to: string },
     at: number,
   ): Promise<Read> {
-    const texts = new Map<string, string>();
+    const texts = new Map<string, ReadText>();
     let withheld = 0;
     let reached: string | null = null;
     let cursor: string | undefined;
     for (let page = 0; page < THREAD_POST_TEXT_PAGES; page += 1) {
-      const thread = await deps.threads.read({
+      const thread = await readPage({
         workspaceId: input.workspaceId,
         agentId: input.agentId,
         thread: input.thread,
@@ -166,13 +223,9 @@ export function createThreadPostTexts(deps: {
             thread.noAccess && { why: "no_access" as const }),
         };
       }
-      for (const message of thread.messages) {
-        if (message.author.kind === "person") {
-          texts.set(message.ts, message.text);
-        }
-        if (reached === null || tsAfter(message.ts, reached)) {
-          reached = message.ts;
-        }
+      for (const post of thread.posts) {
+        if (post.read !== null) texts.set(post.ts, post.read);
+        if (reached === null || tsAfter(post.ts, reached)) reached = post.ts;
       }
       withheld += thread.withheld;
       cursor = thread.next;

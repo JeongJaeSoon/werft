@@ -33,6 +33,7 @@ import { eq } from "drizzle-orm";
 import { drizzle as drizzlePostgres } from "drizzle-orm/node-postgres";
 import { drizzle } from "drizzle-orm/pglite";
 import { Pool } from "pg";
+import { DeletionsNotReplayedError } from "../job-database.ts";
 import { main, servedPass } from "./main.ts";
 import {
   type PublishNoticeTurn,
@@ -327,6 +328,10 @@ describe.skipIf(testDatabaseUrl() === undefined)(
           slack.calls.filter((call) => call.method === "conversations.info")
             .length;
         slack.calls.length = 0;
+        // Not before the API has carried out the recorded deletions.
+        await expect(pass()).rejects.toThrow(DeletionsNotReplayedError);
+        expect(slack.calls).toEqual([]);
+        await schema.markDeletionsReplayed(db, await schema.servedBy(db));
         await pass();
         expect(await holdOf(db, w.appRowId)).toBe("invite_needed");
         expect(asked()).toBe(1);
@@ -349,6 +354,7 @@ describe.skipIf(testDatabaseUrl() === undefined)(
       };
       try {
         const db = drizzlePostgres(pool, { schema }) as unknown as Database;
+        await schema.markDeletionsReplayed(db, await schema.servedBy(db));
         const [one, two, three] = slack.seedChannels([
           { name: "served-one", isPrivate: true },
           { name: "served-two", isPrivate: true },

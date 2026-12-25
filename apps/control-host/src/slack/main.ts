@@ -120,6 +120,7 @@ import { extensionDepsFor } from "../api/extension-deps.ts";
 import { eventNeutralizer } from "../api/neutral-fields.ts";
 import { consoleOriginFrom, slackApiUrlFrom } from "../api/slack-config.ts";
 import { queueDatabaseUrl } from "../database-url.ts";
+import { requireDeletionsReplayed } from "../job-database.ts";
 import { PASS_LOOP_ROLES } from "../pass-loop/loop.ts";
 import { roleLogger } from "../role-logger.ts";
 import {
@@ -1165,6 +1166,7 @@ async function slackPass({
   const send = slackSend(otel);
   const passOver = new AbortController();
   try {
+    await requireDeletionsReplayed(db);
     // Inbox and outbox share one pass budget. The inbox stops at half of it,
     // so a steady stream of mentions cannot starve the answers.
     const started = Date.now();
