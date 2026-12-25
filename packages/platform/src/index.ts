@@ -293,6 +293,7 @@ export * from "./surface/ports/bot-talk.ts";
 export * from "./surface/ports/surface-inbound-event-store.ts";
 export * from "./surface/ports/surface-install-store.ts";
 export * from "./surface/ports/surface-system-app-store.ts";
+export * from "./surface/ports/surface-thread-status-store.ts";
 export * from "./ports/surface-outbox-store.ts";
 export * from "./surface/ports/routine-proposal-card.ts";
 export * from "./surface/ports/told-place.ts";

@@ -13,9 +13,8 @@ import {
   budgetZeroNotice,
 } from "./slack-budget-notices.ts";
 import { approvalWaitText, cleanupNoticeText } from "./slack-dated-notices.ts";
+import { listenChangedText, listenUndoneText } from "./slack-filled-notices.ts";
 import {
-  listenChangedText,
-  listenUndoneText,
   SLACK_NOTICE_MESSAGES,
   slackNoticeFor,
   slackNoticeText,
