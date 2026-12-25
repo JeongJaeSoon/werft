@@ -1184,7 +1184,7 @@ describe("GitWorkspace.committedInstructions", () => {
   });
 });
 
-describe("the claim's bound egress report token on git's own calls", () => {
+describe("the claim's bound egress trace ID on git's own calls", () => {
   const PROXY_VARIABLES = [
     "HTTP_PROXY",
     "HTTPS_PROXY",
@@ -1229,11 +1229,35 @@ describe("the claim's bound egress report token on git's own calls", () => {
     return { proxyAuthorization, server };
   }
 
-  const reportToken = () => `wed_${randomBytes(24).toString("base64url")}`;
+  const formerTraceId = () => `wed_${randomBytes(24).toString("base64url")}`;
+  const traceId = () => `egress-trace-${crypto.randomUUID()}`;
   const LISTED = "http://listed.example.test/repo.git";
 
-  test("rides the proxy variables as Basic userinfo from the first request; none once the bind failed", async () => {
-    const token = reportToken();
+  test("a clone's every request names the trace id as the user beside none", async () => {
+    const trace = traceId();
+    const { proxyAuthorization, server } = serveAsProxy();
+    try {
+      await new GitWorkspace(
+        root,
+        ["CLAUDE.md"],
+        null,
+        DEFAULT_ATTACH_LIMITS,
+        () => trace,
+      ).prepare({
+        descriptor: descriptor(LISTED),
+        restore: null,
+        signal: new AbortController().signal,
+      });
+      expect(proxyAuthorization.length).toBeGreaterThan(0);
+      const expected = `Basic ${btoa(`${trace}:none`)}`;
+      expect(proxyAuthorization.every((sent) => sent === expected)).toBe(true);
+    } finally {
+      server.stop(true);
+    }
+  });
+
+  test("one of the former shape rides the proxy variables as the password from the first request; none once the bind failed", async () => {
+    const token = formerTraceId();
     const { proxyAuthorization, server } = serveAsProxy();
     const signal = new AbortController().signal;
     try {
@@ -1263,15 +1287,15 @@ describe("the claim's bound egress report token on git's own calls", () => {
     }
   });
 
-  test("git's output names no token, whatever echoes it", async () => {
-    const token = reportToken();
+  test("git's output names no trace id, whatever echoes it", async () => {
+    const token = traceId();
     const { server } = serveAsProxy();
     try {
       const result = await runGit(
         ["ls-remote", "--", `http://listed.example.test/${token}.git`],
         {
           cwd: root,
-          egressReportToken: token,
+          egressTraceId: token,
           network: splitSecret(LISTED),
           overrides: [],
           redact: (text) => text,
@@ -1287,12 +1311,12 @@ describe("the claim's bound egress report token on git's own calls", () => {
   });
 
   test("a call that stays on this machine carries none: what it runs reads the proxy as the host set it", async () => {
-    const bound = reportToken();
+    const bound = traceId();
     process.env.http_proxy = "http://127.0.0.1:9";
     // A hook in a repository the engine wrote could read the same variables.
     const result = await runGit(["proxy-seen"], {
       cwd: root,
-      egressReportToken: bound,
+      egressTraceId: bound,
       network: null,
       overrides: [["alias.proxy-seen", "!printenv http_proxy"]],
       redact: (text) => text,

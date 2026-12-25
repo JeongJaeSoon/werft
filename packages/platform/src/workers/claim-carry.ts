@@ -46,12 +46,14 @@ export function claimCapabilitiesOf(
   | "workspaceReuse"
   | "remoteBaseRestore"
   | "sessionEnvironment"
+  | "attachedEnvironment"
   | "reportsRepositoryCommands"
 > {
   const on = <K extends string>(key: K, announced: true | undefined) =>
     announced === true ? ({ [key]: true } as { [P in K]: true }) : {};
   return {
     ...on("sessionEnvironment", capabilities?.session_shell_environment),
+    ...on("attachedEnvironment", capabilities?.attached_environment),
     // The report tool is the built-in `werft` server's.
     ...on(
       "reportsRepositoryCommands",

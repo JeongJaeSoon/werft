@@ -173,6 +173,7 @@ import {
 } from "../titles/index.ts";
 import type { SessionTitleStore } from "../titles/ports/session-title-store.ts";
 import { hashToken } from "../token-hash.ts";
+import { answerLanguageOf } from "./answer-language.ts";
 import {
   judgeHeldAllow,
   standingAnswers,
@@ -185,10 +186,7 @@ import {
   workspaceOnlyPlan,
   workspaceRestoreOnWire,
 } from "./context-restart.ts";
-import {
-  generateEgressToken,
-  issueEgressReportToken,
-} from "./egress-tokens.ts";
+import { generateEgressToken, issueEgressTraceId } from "./egress-tokens.ts";
 import {
   type EgressTrustSource,
   egressTrustForClaim,
@@ -1674,7 +1672,7 @@ export function createWorkerGateway(
       const repositoryToken = generateEgressToken("repository");
       const objectStoreToken = generateEgressToken("object_store");
       const mcpToken = generateEgressToken("mcp");
-      const reportToken = issueEgressReportToken(request.capabilities);
+      const egressTraceId = issueEgressTraceId(request.capabilities);
       const packagesToken = generateEgressToken("packages");
       // Read before the claim, so one that cannot read them spends no nonce;
       // the same read is what the engine is told it may spend.
@@ -1712,7 +1710,7 @@ export function createWorkerGateway(
           repositoryHash: hashWorkerToken(repositoryToken),
           objectStoreHash: hashWorkerToken(objectStoreToken),
           mcpHash: hashWorkerToken(mcpToken),
-          ...(reportToken && { reportHash: hashWorkerToken(reportToken) }),
+          ...(egressTraceId && { reportHash: hashWorkerToken(egressTraceId) }),
           packagesHash: hashWorkerToken(packagesToken),
           bindingsOf: (session) =>
             egressBindingsOf(session, request.capabilities?.werft_mcp === true),
@@ -1828,13 +1826,7 @@ export function createWorkerGateway(
                 ...(binding.workspaceMcpLeftOut === undefined
                   ? {}
                   : { workspace_mcp_left_out: binding.workspaceMcpLeftOut }),
-                // Only for a worker that announced `response_language`: an
-                // older one refuses the field, so it runs without the language
-                // rather than not at all. Outside every fingerprint.
-                ...(binding.releaseLanguage != null &&
-                request.capabilities?.response_language === true
-                  ? { response_language: binding.releaseLanguage }
-                  : {}),
+                ...answerLanguageOf(binding, request.capabilities),
                 // An older worker refuses the field; it runs without them.
                 ...(binding.agentsMd != null &&
                 request.capabilities?.agents_md === true
@@ -1929,8 +1921,8 @@ export function createWorkerGateway(
               token: repositoryToken,
             },
             principal: { owner_scope: binding.ownerScope },
-            ...(reportToken !== undefined && {
-              egress_report: { kind: "egress_token", token: reportToken },
+            ...(egressTraceId !== undefined && {
+              egress_report: { kind: "egress_token", token: egressTraceId },
             }),
             ...egressTrust.response,
             ...(await imagePackages.wanted(request)),

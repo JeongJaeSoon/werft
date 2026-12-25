@@ -1,10 +1,7 @@
 import { z } from "zod";
 import { CALLER_LIMIT_DIMENSION_VALUES } from "../access-control/agent-caller-limits.ts";
 import { repositoryAttachFailureSchema } from "../action/github-mcp.ts";
-import {
-  mcpServerIdSchema,
-  RESPONSE_LANGUAGE_VALUES,
-} from "../agents/agents.ts";
+import { mcpServerIdSchema } from "../agents/agents.ts";
 import { workspaceMcpLeftOutSchema } from "../agents/session-extensions.ts";
 import { surfaceKindSchema } from "../agents/surfaces.ts";
 import {
@@ -59,6 +56,7 @@ import {
   turnIdSchema,
 } from "../shared/index.ts";
 import { claimAgentsMdSchema, turnPrefaceSchema } from "./agents-md.ts";
+import { answerLanguageFields } from "./answer-language.ts";
 import { permissionGrantSchema, refusedCallSchema } from "./answered-calls.ts";
 import { egressTrustSchema, workerCapabilitiesSchema } from "./capabilities.ts";
 import { checkpointBlockReasonSchema } from "./checkpoint-block-reason.ts";
@@ -89,6 +87,7 @@ import { workerScopeSchema } from "./worker-scope.ts";
 import { workspaceReuseSchema } from "./workspace-stamp.ts";
 
 export * from "./answered-calls.ts";
+export * from "./attached-environment.ts";
 export * from "./capabilities.ts";
 export * from "./checkpoint-block-reason.ts";
 export * from "./claim-git-identity.ts";
@@ -414,11 +413,7 @@ export const runtimeConfigSchema = z
       .optional(),
     // No longer sent (see `engineSettingsSchema`); a worker ignores it.
     engine_settings: engineSettingsSchema.optional(),
-    // The language the agent's release asks the engine to answer in; absent
-    // for `follow-user` and for a release made before the field. Only sent to
-    // a worker that announced `response_language`, and not part of any
-    // fingerprint: a session must resume whichever worker built it.
-    response_language: z.enum(RESPONSE_LANGUAGE_VALUES).optional(),
+    ...answerLanguageFields,
     agents_md: claimAgentsMdSchema,
     // Present when the workspace turned off the engine's WebFetch host check
     // (`workspace.settings.web_fetch_preflight`). Only sent to a worker that
@@ -704,8 +699,8 @@ export const bootstrapClaimResponseSchema = workerScopeSchema.extend({
   // repository: a repository the agent attaches mid-session is fetched with
   // it. Top-level so an older worker drops it.
   repository_access: egressTokenAuthSchema.optional(),
-  // The attempt's marker for the forward proxy: the engine's proxy variables
-  // carry it as userinfo, so a refusal the proxy reports names its attempt.
+  // The attempt's egress trace ID: the engine's proxy variables carry it as
+  // userinfo, so a refusal the proxy reports names its attempt.
   // No credential route takes it; the proxy reads it off a request no operator
   // list allows, to ask for allowed addresses. Top-level: older workers drop it.
   egress_report: egressTokenAuthSchema.optional(),

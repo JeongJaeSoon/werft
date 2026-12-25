@@ -18,8 +18,10 @@ export type WireValueShape = {
   /** How a new value starts. Empty for one known only by where it is sent. */
   prefix: string;
   /**
-   * How else a value may start. A new prefix is listed here a release before
-   * it is made, so that every running version reads and masks it by then.
+   * How else a value may start: a new prefix from before it is made, so that
+   * every running version reads it by then, and the former one until no
+   * running version makes it. A version masks by shape only what its own
+   * list has; the rest by the value it was handed.
    */
   reads?: readonly string[];
   /** Kept out of logs. One without a prefix is not recognized by its shape. */
@@ -36,8 +38,8 @@ export const WIRE_VALUES = {
 
   egressTraceId: {
     kind: "trace",
-    prefix: "wed_",
-    reads: ["egress-trace-"],
+    prefix: "egress-trace-",
+    reads: ["wed_"],
     masked: true,
   },
 

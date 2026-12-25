@@ -3,6 +3,7 @@ import type {
   ConversationTopicId,
   ConversationTurnId,
   LookAroundSource,
+  LookAroundTargetKey,
   RoutineKind,
   RoutineSchedule,
   RoutineSkipReason,
@@ -300,6 +301,12 @@ export const routineRuns = pgTable(
     // A look-around run only: the mark of change each place it watches had
     // when its time came, which the next time compares with.
     marks: jsonb().$type<{ sourceId: string; mark: string | null }[]>(),
+    // A look-around run only: the targets it left to the next run, as whether
+    // they changed since their last proposal could not be read.
+    unreadTargets: jsonb("unread_targets")
+      .$type<LookAroundTargetKey[]>()
+      .notNull()
+      .default(sql`'[]'::jsonb`),
   },
   (table) => [
     unique("routine_runs_scheduled_uniq").on(

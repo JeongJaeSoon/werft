@@ -151,6 +151,9 @@ export type WorkerBinding = {
   // only ko, en or ja. Null, or absent, for `follow-user`, a release made
   // before the field, and a session without a release.
   releaseLanguage?: "ko" | "en" | "ja" | null;
+  // True when the release says `follow-user`; a release made before the field
+  // and a session without one say nothing.
+  followsUserLanguage?: boolean;
   // True when the session's workspace turned the engine's WebFetch host
   // check off, read at every claim. Absent or false: the check stays on.
   skipWebFetchPreflight?: boolean;
@@ -262,6 +265,9 @@ export type ClaimInput = {
   // The worker announced `session_shell_environment`: its claim may carry the
   // public values of its repositories' configuration files.
   sessionEnvironment?: true;
+  // The worker announced `attached_environment`: it sets the values of a
+  // repository attached later itself, so the model is not told them.
+  attachedEnvironment?: true;
   // It also announced `werft_mcp`, so it can report how their commands went.
   // A worker that cannot is never counted as silent.
   reportsRepositoryCommands?: true;
@@ -279,7 +285,7 @@ export type EgressIssue = {
   objectStoreHash: Uint8Array;
   mcpHash?: Uint8Array;
   packagesHash?: Uint8Array;
-  // The `egress_report` token's: absent from a caller that issues none.
+  // The egress trace ID's: absent from a caller that issues none.
   reportHash?: Uint8Array;
   // `repository` is null for a session that may reach no repository: no
   // repository token is issued, and `repositoryHash` goes unused.

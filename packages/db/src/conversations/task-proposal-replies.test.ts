@@ -453,6 +453,8 @@ describe("a person's post in a proposal's thread", () => {
       "target_state",
       "target_checked_at",
       "pressed_at",
+      // A digest of what others changed on GitHub, never a reply.
+      "undated_changes",
     ]);
     const { rows } = await client.query<{ row: string }>(
       "SELECT row_to_json(p)::text AS row FROM task_proposals p WHERE id = $1",

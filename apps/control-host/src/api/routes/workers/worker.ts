@@ -256,6 +256,9 @@ export function registerWorkerRoutes(
   call("/repository-pins", (principal, body) =>
     gateway.repositoryPins(principal, body),
   );
+  call("/attached-environment", (principal, body) =>
+    gateway.attachedEnvironment(principal, body),
+  );
   call("/image-packages", (principal, body) =>
     gateway.imagePackages(principal, body),
   );

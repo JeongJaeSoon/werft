@@ -10,6 +10,7 @@ import type {
 import { REPOSITORY_PINS_MAX } from "@werft-ai/contracts";
 import {
   type AgentRun,
+  type RuntimeStart,
   type RuntimeStartConfig,
   runtimeRequirementsOf,
   unmetFeatures,
@@ -21,7 +22,10 @@ import type { WorkerLogger } from "./console-logger.ts";
 import { messageOf as describe } from "./message-of.ts";
 import type { PendingRequestRegistry } from "./pending-requests.ts";
 import { goPrivateModules } from "./repository-routes.ts";
-import { sessionEnvironments } from "./session-environment.ts";
+import {
+  attachedEnvironments,
+  sessionEnvironments,
+} from "./session-environment.ts";
 import {
   STARTED_OVER_DAMAGED_INPUT_LINE,
   STARTED_OVER_INPUT_LINE,
@@ -148,7 +152,8 @@ export class WorkerStartup {
 
   /**
    * What the engine is handed from the claim besides its plan: the git
-   * settings and the authorities its tools trust, the latter written first.
+   * settings, the authorities its tools trust, written first, and the
+   * variables, those of a repository attached later through a call.
    */
   async engineEnvironment(
     claim: BootstrapClaimResponse,
@@ -159,12 +164,21 @@ export class WorkerStartup {
       | "egressTrust"
       | "sessionEnvironment"
       | "shellEnvironment"
-    >
+    > &
+      Pick<RuntimeStart, "repositoryEnvironments">
   > {
+    const { gateway } = this.deps.options;
+    const attached = gateway.attachedEnvironment?.bind(gateway);
     const gitEnvironment = this.deps.options.gitEnvironment?.(claim);
     const egressTrust = await this.deps.options.egressTrust?.(claim);
     return {
       ...sessionEnvironments(claim.session_environment),
+      ...(attached === undefined
+        ? {}
+        : {
+            repositoryEnvironments: () =>
+              attachedEnvironments(() => attached({ ...this.deps.scope })),
+          }),
       ...(gitEnvironment === undefined ? {} : { gitEnvironment }),
       ...(egressTrust === undefined ? {} : { egressTrust }),
     };

@@ -10,7 +10,7 @@ export type EgressClientAddress = string & { readonly [clientAddress]: true };
 
 /**
  * What the egress proxy's question about one destination finds: whose
- * attempt its `egress_report` token is, and the row of that attempt's
+ * attempt its egress trace ID is, and the row of that attempt's
  * workspace for the host and port, the agent's own before the workspace's.
  */
 export type EgressForwardFinding =
@@ -45,6 +45,8 @@ export type EgressForwardFinding =
        * model connection's endpoint.
        */
       connectionOnly?: true;
+      /** The attempt only reads now: a look-around run caused its work. */
+      readsOnly?: true;
       /**
        * What the exact host's allows open on their own, with no wildcard's
        * allow added; present when both kinds of row allow the address.
@@ -80,6 +82,12 @@ export type EgressForwardRead = {
      * address. Only with `entryRules`.
      */
     apiConnections?: boolean;
+    /**
+     * The asking proxy holds an attempt to requests that read. Without it an
+     * attempt that only reads finds every address unlisted. Only with
+     * `entryRules`.
+     */
+    readsOnly?: boolean;
   }): Promise<EgressForwardFinding>;
   /**
    * Whose attempt a live token is, with the turn it runs now and the
@@ -90,7 +98,7 @@ export type EgressForwardRead = {
     tokenHash: Uint8Array;
   }): Promise<EgressTokenIdentity | null>;
   /**
-   * The attempts whose live `egress_report` token is bound to `client`, for
+   * The attempts whose live egress trace ID is bound to `client`, for
    * a request that carries no token: only as many as it takes to tell one
    * from several, so at most two. An address handed on to a new worker
    * before the old one's token is revoked has two; none is chosen. No order

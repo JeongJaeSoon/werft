@@ -160,11 +160,11 @@ export function createWorkerHost(
                   ...input,
                   instructionFiles,
                   repositoryTransport: credentialRelay.originFor,
-                  egressReportToken: egressBind.bound(),
+                  egressTraceId: egressBind.bound(),
                 }),
               remoteBase: {
                 repositoryTransport: credentialRelay.originFor,
-                egressReportToken: () => egressBind.bound(),
+                egressTraceId: () => egressBind.bound(),
                 clone: (descriptor, signal) =>
                   workspace.prepare({ descriptor, restore: null, signal }),
               },
@@ -374,6 +374,9 @@ export function runtimeStart(
       ...(launch.runtimeConfig.response_language === undefined
         ? {}
         : { responseLanguage: launch.runtimeConfig.response_language }),
+      ...(launch.runtimeConfig.follow_user_language === true
+        ? { followUserLanguage: true }
+        : {}),
       ...(launch.runtimeConfig.agents_md === undefined
         ? {}
         : { agentInstructions: launch.runtimeConfig.agents_md }),
@@ -401,9 +404,9 @@ export function runtimeStart(
       ...(launch.egressTrust === undefined
         ? {}
         : { egressTrust: launch.egressTrust }),
-      ...(launch.egressReportToken === undefined
+      ...(launch.egressTraceId === undefined
         ? {}
-        : { egressReportToken: launch.egressReportToken }),
+        : { egressTraceId: launch.egressTraceId }),
     },
     bindings: {
       ...profile.bindings,
@@ -415,6 +418,9 @@ export function runtimeStart(
     ...(launch.toolDecisions === undefined
       ? {}
       : { toolDecisions: launch.toolDecisions }),
+    ...(launch.repositoryEnvironments === undefined
+      ? {}
+      : { repositoryEnvironments: launch.repositoryEnvironments }),
   };
 }
 

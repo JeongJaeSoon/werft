@@ -347,6 +347,27 @@ describe("claim lifecycle", () => {
     ).toBeNull();
   });
 
+  test("the binding says the release follows the person's language only for a stored follow-user", async () => {
+    const followsBound = async (agentReleaseId: string | null) => {
+      const backend = new NonceHoldingBackend();
+      await queuedSession("default", agentReleaseId);
+      const [ref] = (await pass(backend)).launched;
+      if (!ref) throw new Error("nothing launched");
+      const bound = await claim(ref, backend.nonceOf(ref));
+      if (bound.outcome !== "claimed") throw new Error(bound.outcome);
+      return bound.binding.followsUserLanguage === true;
+    };
+    expect(
+      await followsBound(
+        await releaseWith({ tools: [], language: "follow-user" }),
+      ),
+    ).toBe(true);
+    expect(await followsBound(null)).toBe(false);
+    for (const card of [{ tools: [] }, { tools: [], language: "ko" }]) {
+      expect(await followsBound(await releaseWith(card))).toBe(false);
+    }
+  });
+
   test("the binding skips the WebFetch host check unless the session's workspace stored true", async () => {
     const skipped = async (settings: Record<string, unknown> | null) => {
       const backend = new NonceHoldingBackend();

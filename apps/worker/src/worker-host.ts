@@ -568,7 +568,7 @@ export class WorkerHost {
             ...environment,
             ...(claim.egress_report === undefined
               ? {}
-              : { egressReportToken: claim.egress_report.token }),
+              : { egressTraceId: claim.egress_report.token }),
             ...(claim.remaining_budget_usd === null
               ? {}
               : { maxBudgetUsd: claim.remaining_budget_usd }),

@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import type { SessionEvent, TurnCompactionReport } from "@werft-ai/contracts";
 import {
   CLAUDE_AGENT_SDK_VERSION,
@@ -14,6 +14,7 @@ import {
 } from "@werft-ai/runtime-core";
 
 import {
+  ClaudeAgentRuntime,
   claudeContractRun,
   claudeRuntimeModule,
   claudeStartConfig,
@@ -26,6 +27,7 @@ import type {
   RuntimeHooks,
 } from "./driver.ts";
 import { frameFromNativeMessage } from "./mapper.ts";
+import { ClaudeSdkRuntime } from "./runtime.ts";
 
 describe("assertCompatible", () => {
   const session = (version: string) => ({
@@ -1236,6 +1238,22 @@ describe("gitEnvironment", () => {
     expect(claudeRuntimeModule.fingerprint(trusting)).toEqual(
       claudeRuntimeModule.fingerprint(start),
     );
+  });
+
+  test("the way to ask for attached repositories' values reaches the engine's driver", () => {
+    const script = scriptedDriver();
+    const started = spyOn(ClaudeSdkRuntime.prototype, "start");
+    started.mockImplementation((_, hooks) => script.start(hooks));
+    try {
+      const repositoryEnvironments = async () => [];
+      new ClaudeAgentRuntime(deps).start({ ...start, repositoryEnvironments });
+      expect(started.mock.calls[0]?.[1].repositoryEnvironments).toBe(
+        repositoryEnvironments,
+      );
+    } finally {
+      started.mockRestore();
+      script.end();
+    }
   });
 });
 

@@ -15,4 +15,11 @@ export const ACCEPTED: readonly {
   problem: string;
   why: string;
   proof: string;
-}[] = [];
+}[] = [
+  ...["runtime_config", "restore_runtime_configs[]"].map((config) => ({
+    problem: `/bootstrap-claim response $.${config}.follow_user_language: the receiver refuses this key (additionalProperties: false)`,
+    why: "sent only to a worker that announces follow_user_language",
+    proof:
+      "packages/platform/src/workers/worker-gateway-response-language.test.ts",
+  })),
+];
