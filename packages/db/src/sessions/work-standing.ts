@@ -6,6 +6,7 @@ import { sql } from "drizzle-orm";
 import { sqlLiterals } from "../sql-literals.ts";
 import type { Expression, SessionAlias } from "./session-fragments.ts";
 import { lastTurnSequence } from "./turn-projections.ts";
+import { contextOfRow, unanswered } from "./unanswered.ts";
 
 // Where a session's work stands beyond its turns' statuses: stopped by a
 // person, held, picking up after a cut, or waiting for something outside.
@@ -64,19 +65,14 @@ export const endedTurnMark = (session: Expression) => sql`(
   ORDER BY et.sequence DESC LIMIT 1)`;
 
 /**
- * Whether `session` waits on a person since a turn before its first answer:
- * nothing of this context was saved, and its last turn gave none. The next
- * message starts it over (stoppedBeforeAnswer), so no decision is waited for.
+ * Whether the next message starts `session` over (messageStartsOver), so no
+ * decision is waited for. What refuses that message only for now is left
+ * out: a worker not gone yet, a workspace being removed.
  */
-const unanswered = (session: SessionAlias, id: Expression) => sql`(
+const startsOver = (session: SessionAlias, id: Expression) => sql`(
   ${session}.admission_state = 'recovery_required'
-  AND (${session}.checkpoint_revision IS NULL
-    OR ${session}.checkpoint_revision <= ${session}.context_reset_checkpoint_revision)
-  AND (SELECT dt.status FROM turns dt
-    WHERE dt.session_id = ${id} AND dt.delivery_started_at IS NOT NULL
-      AND dt.status IN ('completed', 'failed', 'interrupted', 'outcome_unknown')
-      AND dt.sequence > coalesce(${session}.context_reset_turn_sequence, 0)
-    ORDER BY dt.sequence DESC LIMIT 1) IS DISTINCT FROM 'completed')`;
+  AND ${session}.execution_revoked_at IS NULL AND ${session}.admin_stop IS NULL
+  AND ${unanswered(contextOfRow(session, id))})`;
 
 /**
  * What holds `session` whatever its turns say, as a mark with its last turn:
@@ -88,7 +84,7 @@ export const sessionHoldMark = (session: SessionAlias, id: Expression) => sql`(
   SELECT hold.mark || ':' || (${lastTurnSequence(id, "rt")})
   FROM (SELECT CASE
     WHEN ${session}.source_deleted_at IS NOT NULL THEN 'source_deleted'
-    WHEN ${unanswered(session, id)} THEN
+    WHEN ${startsOver(session, id)} THEN
       CASE WHEN NOT EXISTS (${personStop(id)}) THEN 'halted' END
     WHEN ${session}.admission_state = 'recovery_required' THEN 'recovery'
     WHEN ${session}.admission_state IN ('stopping', 'stopped') THEN 'halted'
