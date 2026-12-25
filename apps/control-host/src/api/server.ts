@@ -379,10 +379,7 @@ import { registerSessionShareRoutes } from "./routes/access-control/session-shar
 import { registerTeamRoutes } from "./routes/access-control/teams.ts";
 import { registerAgentPullRequestRoutes } from "./routes/action/agent-pull-request.ts";
 import { registerPullRequestRoutes } from "./routes/action/pull-requests.ts";
-import {
-  refuseDeletedAgents,
-  registerAgentRoutes,
-} from "./routes/agents/agents.ts";
+import { registerAgentRoutes } from "./routes/agents/agents.ts";
 import { werftMcpParts } from "./routes/extensions/builtin/werft-mcp.ts";
 import { registerAgentWorkspaceMcpRoutes } from "./routes/extensions/mcp/agent-mcp.ts";
 import { registerPersonalMcpConnectionRoutes } from "./routes/extensions/mcp/personal-mcp-connections.ts";
@@ -472,6 +469,7 @@ import {
 } from "./storage-counter-check.ts";
 import { installedToolCatalogView } from "./tool-catalogs.ts";
 import { startTelemetryIngest } from "./tracing-startup.ts";
+import { refuseUnseenAgents } from "./unseen-agents.ts";
 import { wireUsageRoutes } from "./usage-wiring.ts";
 import { workerReportRoutes } from "./worker-report-routes.ts";
 
@@ -2141,7 +2139,7 @@ const app = createApiApp({
     registerPublicInviteRoutes(router, { ...auth, invites: inviteStore });
   },
   registerRoutes: (router) => {
-    refuseDeletedAgents(router, (workspaceId, agentId) =>
+    refuseUnseenAgents(router, authorization, (workspaceId, agentId) =>
       agentDeleted(db, workspaceId, agentId),
     );
     registerAuthRoutes(router, auth);

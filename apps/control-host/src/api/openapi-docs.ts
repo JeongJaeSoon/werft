@@ -44,7 +44,7 @@ Each operation names the one scope it requires, in its description and in its \`
 
 - \`sessions:read\`: read sessions, turns, events, pending requests, usage, limits and receipts.
 - \`sessions:write\`: create sessions and send messages.
-- \`sessions:approve\`: answer pending permission and question requests.
+- \`sessions:approve\`: open pull requests and comment on them. Pending permission and question requests need it too, but only a signed-in person answers them: an API key gets \`403 FORBIDDEN\` with \`reason_code: web_session_required\`, whatever its scopes.
 - \`sessions:control\`: interrupt, pause, resume and terminate.
 - \`sessions:recover\`: record recovery decisions.
 

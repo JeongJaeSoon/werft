@@ -234,6 +234,10 @@ From the release after `v0.6.19`, the server no longer refuses the default branc
 - The migration of this change is `20261225140540_session_pushes`, and it only adds or widens checks.
 - You can roll back to `v0.6.19`. What changes when you do is the same as in the [single-server upgrade](/run-server/self-hosting/upgrade-compose#올리는-순서와-되돌리기).
 
+### Release that looks at whether a sign-in method is confirmed [#로그인-방법이-확인됐는지-보는-릴리스]
+
+From the release after `v0.6.19`, every sign-in method that an earlier release connected to an existing account becomes **not confirmed**. **Before you upgrade, the primary owner checks that they can sign in with their original method.** If they cannot, the person who runs the server names another admin with [`admin set-primary-owner`](/run-server/self-hosting/recover#프라이머리-오너가-사라졌을-때). For what changes and how to confirm a method again, see [the matching section of the single-server upgrade](/run-server/self-hosting/upgrade-compose#로그인-방법이-확인됐는지-보는-릴리스).
+
 ### Release that opens `git push` inside sessions [#세션-안의-git-push가-열리는-릴리스]
 
 From the release after `v0.6.18`, an agent with GitHub turned on can push to GitHub with `git push` inside a shared session. Earlier releases refused every such push. **Before you upgrade, put the branches you want to protect in a [GitHub ruleset](/integrations/github#default-branch-protection).** For what the server refuses and how to block pushes, see [the matching section of the single-server upgrade](/run-server/self-hosting/upgrade-compose#세션-안의-git-push가-열리는-릴리스).

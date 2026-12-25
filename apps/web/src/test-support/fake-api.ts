@@ -1,5 +1,6 @@
 import type { ApiClient } from "@werft-ai/client";
 import type {
+  AuditExportStatus,
   AuthMeResponse,
   GitHubOAuth,
   GitHubSettingsInstallation,
@@ -205,6 +206,23 @@ function agentCountsFrom(
     });
   };
 }
+
+/** How the audit log's copy stands, with nothing else to say of it. */
+export const auditExport = (
+  state: AuditExportStatus["state"],
+  over: Partial<AuditExportStatus> = {},
+): AuditExportStatus => ({
+  state,
+  reason: null,
+  stopped_since: null,
+  checked_at: null,
+  waiting_rows: state === "off" || state === "unavailable" ? null : 0,
+  oldest_waiting_at: null,
+  reading_earlier_rows: false,
+  last_uploaded_at: null,
+  object_lock: null,
+  ...over,
+});
 
 export function json(status: number, body: unknown): Response {
   return new Response(JSON.stringify(body), {

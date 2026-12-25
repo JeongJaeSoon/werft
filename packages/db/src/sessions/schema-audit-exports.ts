@@ -14,6 +14,19 @@ import {
 } from "drizzle-orm/pg-core";
 
 /**
+ * "running", or why the export sends nothing: the object store is turned
+ * off, the reconciler has no key file, its key is not the database's, the
+ * object store failed, or some rows could not be read or confirmed.
+ */
+export type AuditExportState =
+  | "running"
+  | "object_store_disabled"
+  | "key_missing"
+  | "key_differs"
+  | "object_store_failed"
+  | "rows_failed";
+
+/**
  * The version an audit row's mark carries: one value per write of the row,
  * larger for a later write, also after its mark came down in between. Writes
  * of one row wait on that row, so they take their values in order.
@@ -97,6 +110,27 @@ export const auditExportBundles = pgTable(
       sql`${table.rowCount} > 0 AND ${table.firstAt} <= ${table.lastAt}`,
     ),
   ],
+);
+
+/**
+ * How the export went when the reconciler last looked: one row, absent until
+ * a first pass with the export on. `state` is "running", or why nothing goes
+ * out, since `state_since`; `locked` is whether the bucket holds each object
+ * against deletion. Read by the console's status line and by nothing that
+ * decides.
+ */
+export const auditExportStatus = pgTable(
+  "audit_export_status",
+  {
+    /** Always true; with the check, what keeps the table to one row. */
+    id: boolean().primaryKey().default(true),
+    state: text().$type<AuditExportState>().notNull(),
+    stateSince: timestamp("state_since", { withTimezone: true }).notNull(),
+    locked: boolean(),
+    checkedAt: timestamp("checked_at", { withTimezone: true }).notNull(),
+    uploadedAt: timestamp("uploaded_at", { withTimezone: true }),
+  },
+  (table) => [check("audit_export_status_single_row_check", sql`${table.id}`)],
 );
 
 /**

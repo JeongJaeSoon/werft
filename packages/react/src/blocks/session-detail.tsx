@@ -49,7 +49,12 @@ import {
   shortSessionId,
   withWaitPlace,
 } from "../components/index.ts";
-import { CHAT_FRAME, useFollowEnd } from "../components/session/follow-end.ts";
+import {
+  CHAT_FRAME,
+  CHAT_LAYOUT,
+  CHAT_PANEL,
+  useFollowEnd,
+} from "../components/session/follow-end.ts";
 import { useMinute } from "../components/session/use-minute.ts";
 import {
   sessionStateName,
@@ -879,17 +884,12 @@ export function SessionDetail({
         <div className="mt-4 flex min-w-0 flex-col gap-2 empty:hidden md:mt-6">
           {notice?.(detail)}
         </div>
-        <DetailLayout
-          beside="chat"
-          // The conversation takes the height left under the head, so only
-          // it scrolls and the composer stays on screen.
-          className="mt-6 min-h-0 flex-1 *:h-full lg:*:grid-rows-[minmax(0,1fr)] [:not(:empty)+&]:mt-4"
-        >
+        <DetailLayout beside="chat" className={CHAT_LAYOUT}>
           {chat}
           <DetailPanel
             label={t("session.panel.label")}
             closeLabel={t("session.panel.close")}
-            className="self-start"
+            className={CHAT_PANEL}
           >
             {panel}
           </DetailPanel>

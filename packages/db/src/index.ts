@@ -288,10 +288,20 @@ export * from "./sessions/achievement-judgments.ts";
 export * from "./sessions/achievement-rules.ts";
 export { attachmentConfigurationDelivery } from "./sessions/attachment-configuration.ts";
 export {
+  AUDIT_EXPORT_KEY_FILE,
+  readAuditExportKey,
+} from "./sessions/audit-export-key.ts";
+export {
+  type AuditExportProgress,
+  noteAuditExportPass,
+  readAuditExportProgress,
+} from "./sessions/audit-export-status.ts";
+export {
   AUDIT_EXPORT_TABLES,
   type AuditExportBundle,
   type AuditExportRow,
   type AuditExportTable,
+  auditExportKeyMatches,
   confirmAuditExportBundle,
   markAuditExportBacklog,
   pickAuditExportBundle,

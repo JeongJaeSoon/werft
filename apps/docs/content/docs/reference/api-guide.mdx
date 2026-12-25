@@ -105,8 +105,8 @@ curl -sS "$API/v1" "${H[@]}"
 | scope | 하는 일 |
 | --- | --- |
 | `sessions:read` | 세션·턴·이벤트·사용량·산출물 읽기 |
-| `sessions:write` | 세션 만들기, 메시지 보내기, PR 열기 |
-| `sessions:approve` | 권한 요청·질문에 답하기(로그인한 사람만, [3절](#3-pending-requests의-승인질문에-답하기)) |
+| `sessions:write` | 세션 만들기, 메시지 보내기, PR 열기·코멘트 |
+| `sessions:approve` | PR 열기·코멘트. 권한 요청·질문에는 이 scope가 있는 키로도 답할 수 없고 로그인한 사람만 답한다([3절](#3-pending-requests의-승인질문에-답하기)) |
 | `sessions:control` | interrupt, pause, resume, terminate, close |
 | `sessions:recover` | 복구 결정 |
 

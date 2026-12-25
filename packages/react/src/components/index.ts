@@ -224,7 +224,12 @@ export {
   type ComposerProps,
   type ComposerQueuedMessage,
 } from "./session/composer.tsx";
-export { CHAT_FRAME, useFollowEnd } from "./session/follow-end.ts";
+export {
+  CHAT_FRAME,
+  CHAT_LAYOUT,
+  CHAT_PANEL,
+  useFollowEnd,
+} from "./session/follow-end.ts";
 export { Markdown, type MarkdownProps } from "./session/markdown.tsx";
 export { markdownPlainText } from "./session/markdown-text.ts";
 export { Message, type MessageProps } from "./session/message.tsx";

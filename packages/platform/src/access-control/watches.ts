@@ -238,10 +238,12 @@ export function createWaitCancel({
 /**
  * What agents watch, in one list: the follow-ups set for a time, as their own
  * list shows them, and the waits set for something to happen. Those inside an
- * agent read all its waits; anyone else those they asked for. A line of a DM
- * is its person's alone, and one of a private channel its members': to anyone
- * else, admins included, no row, count or page tells of it. Turning one off is
- * for those with `routine.manage` on the agent and for the person who asked.
+ * agent read all its waits; anyone else those they asked for. A named
+ * session's are read by whoever reads the session, also without the agent
+ * being theirs to see. A line of a DM is its person's alone, and one of a
+ * private channel its members': to anyone else, admins included, no row, count
+ * or page tells of it. Turning one off is for those with `routine.manage` on
+ * the agent and for the person who asked.
  */
 export function createWatchService(deps: {
   authorization: AuthorizationPolicy;
@@ -277,21 +279,31 @@ export function createWatchService(deps: {
           : await agentOfRead(caller, sessionId);
       // One more than the page, from each, says whether another follows.
       const limit = query.limit + 1;
+      const person = watchReaderOf(caller);
+      const viewer = await watchViewerOf(authorization, caller);
+      const { privateChannels = [], ...who } = viewer;
       const timed = await followUps.rows(
         caller,
-        { agentId, sessionId },
+        {
+          agentId,
+          session: sessionId && {
+            id: sessionId,
+            viewer: { ...who, presentIn: privateChannels },
+          },
+        },
         { state: state === "open" ? "pending" : "ended", cursor, limit },
       );
-      const person = watchReaderOf(caller);
       const scope = {
         workspaceId: caller.ownerId as WorkspaceId,
         agentId,
         sessionId: sessionId ?? null,
+        // Reading the session, asked above, is reading what it waits for.
         askedBy:
-          agentId !== null && (await followUps.isInside(caller, agentId))
+          sessionId !== undefined ||
+          (agentId !== null && (await followUps.isInside(caller, agentId)))
             ? null
             : person,
-        viewer: await watchViewerOf(authorization, caller),
+        viewer,
       };
       const waiting = await waits.page({ ...scope, state, cursor, limit });
       const rows = [

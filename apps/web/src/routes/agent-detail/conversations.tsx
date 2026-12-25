@@ -1,8 +1,4 @@
-import {
-  infiniteQueryOptions,
-  useInfiniteQuery,
-  useQuery,
-} from "@tanstack/react-query";
+import { infiniteQueryOptions, useInfiniteQuery } from "@tanstack/react-query";
 import { Link as RouterLink } from "@tanstack/react-router";
 import { type ApiClient, isApiError, unwrap } from "@werft-ai/client";
 import type {
@@ -10,8 +6,9 @@ import type {
   ConversationTurnRequesterKind,
   Initiator,
   ListConversationTurnsResponse,
+  NamedPerson,
 } from "@werft-ai/contracts";
-import { memberSummariesQuery, readOnceMore } from "@werft-ai/core";
+import { readOnceMore } from "@werft-ai/core";
 import { useWerft } from "@werft-ai/react";
 import { OPERATIONS_MESSAGES } from "@werft-ai/react/components";
 import {
@@ -37,13 +34,13 @@ import {
 import { useRef, useState } from "react";
 import { shownOnly } from "../../api/conversation-lists.ts";
 import { scopedKey } from "../../api/queries.ts";
-import { useMe } from "../../auth/guard.tsx";
 import {
   CursorListFailure,
   ListPagination,
   useCursorPage,
 } from "../../components/list-pages.tsx";
 import { LoadFailure } from "../../components/load-failure.tsx";
+import { usePeopleNames } from "../../components/people-names.ts";
 import {
   PHONE_LINE,
   PHONE_ROW,
@@ -245,7 +242,13 @@ export function ConversationsTab({
                 data-busy={listed.busy}
                 className="flex min-w-0 flex-col gap-4 transition-opacity data-[busy=true]:opacity-60 data-[busy=true]:delay-150"
               >
-                <TurnTable agentId={agentId} rows={listed.items} />
+                <TurnTable
+                  agentId={agentId}
+                  rows={listed.items}
+                  people={
+                    pages.data?.pages.flatMap((one) => one.people ?? []) ?? []
+                  }
+                />
                 <CursorListFailure list={pages} page={listed} />
                 <ListPagination list={listed} />
               </div>
@@ -262,12 +265,13 @@ const short = (id: string) => id.slice(0, 8);
 function TurnTable({
   agentId,
   rows,
+  people,
 }: {
   readonly agentId: string;
   readonly rows: readonly Turn[];
+  readonly people: readonly NamedPerson[];
 }) {
   const { t, locale } = useI18n();
-  const { client } = useWerft();
   const [opened, setOpened] = useState<string | null>(null);
   // The row's own button, which focus goes back to when the detail closes.
   const opener = useRef<HTMLElement | null>(null);
@@ -275,28 +279,7 @@ function TurnTable({
     opener.current = from;
     setOpened(turnId);
   };
-  const userIds = [
-    ...new Set(
-      rows.flatMap((row) =>
-        "user_id" in row.requester ? [row.requester.user_id] : [],
-      ),
-    ),
-  ].sort();
-  // A person no longer in the workspace, or a read refused, shows by id.
-  const people = useQuery({
-    ...memberSummariesQuery(client, userIds),
-    enabled: userIds.length > 0,
-  });
-  const nameOf = new Map(
-    (people.data?.items ?? []).map((member) => [
-      member.user_id,
-      member.display_name,
-    ]),
-  );
-  // A member may not read the member list but knows their own name; nobody
-  // else's name comes from here.
-  const self = useMe()?.user;
-  if (self && !nameOf.has(self.id)) nameOf.set(self.id, self.display_name);
+  const nameOf = usePeopleNames(people);
   const format = OPERATIONS_MESSAGES[locale].format;
   const column = {
     started: t("agent.conversations.column.started"),

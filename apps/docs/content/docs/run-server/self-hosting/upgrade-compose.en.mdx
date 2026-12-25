@@ -178,6 +178,15 @@ You can roll back to `v0.6.19`, and there is nothing to delete when you do. The 
 - A session that finished a turn in this release may go on as a new conversation, without the earlier one. The files of its workspace stay.
 - A session waiting for the CI of a commit with no PR may never be woken. Carry the conversation on to have the agent check again.
 
+<a id="로그인-방법이-확인됐는지-보는-릴리스" />
+#### The release that looks at whether a sign-in method is confirmed
+
+Every sign-in method that an earlier release connected to an existing account becomes **not confirmed**, whether the person connected it or it was linked automatically because the email matched. It still signs the person in as before. A session signed in with it cannot disconnect another method, and a primary owner without a password cannot transfer the role in the console with it.
+
+- **Before you upgrade, the primary owner checks that they can sign in with their original method.** That is the password, or the sign-in service the account was first made with.
+- If they cannot, the person who runs the server names another admin the primary owner with [`admin set-primary-owner`](/run-server/self-hosting/recover#프라이머리-오너가-사라졌을-때).
+- After the upgrade, sign in with the original method, disconnect the other one, then connect it again to confirm it ([linking and unlinking accounts](/run-server/self-hosting/sso#8-계정-연결과-끊기)).
+
 <a id="v0618-다음-판으로-올릴-때" />
 ### Upgrading past `v0.6.18`
 
@@ -247,6 +256,16 @@ Whichever files you use, if you run the response server on `v0.6.15` or earlier,
 - **Put the same limits in your own file.** Give each service of the control-host image `read_only: true`, `cap_drop: [ALL]`, `security_opt: ["no-new-privileges:true"]` and a `/tmp` tmpfs (`uid=1000,gid=1000`), of 1536 MiB for the `api` and 256 MiB for the others. Without them the services still run, but without the limits.
 - **If you set `API_MEMORY_MB` yourself, add 1024.** The `api`'s `/tmp` is memory and counts toward this limit. The default went from `7168` to `8192`.
 - There is nothing to delete when rolling back. An earlier release that ran on `CONVERSATION_RUNTIME_TOKEN` takes the value again if it is still in the settings, so keep it there while you may roll back.
+
+<a id="감사-기록의-사본을-만들-수-있는-릴리스" />
+#### The release that can keep a copy of the audit log
+
+The [copy of the audit log](/run-server/self-hosting/reference/storage#감사-기록의-사본) is off by default, and nothing changes until it is turned on. There is no value to enter. Only an installation with a compose file of its own that wants the copy adds the following. Turned on without it, the copy stays stopped with "The reconciler has no export key", and everything else runs as before.
+
+- Make a volume `audit-export-key` and mount it at `/run/werft/audit-export`, writable in migrate and read-only in the reconciler. Mount it in no other service.
+- End the migrate command with `bun run packages/db/src/sessions/audit-export-key.ts --create`.
+
+Do not back this volume up. If it is lost, migrate makes a new key and aligns the database.
 
 <a id="v0617-다음-판으로-올릴-때" />
 ### Upgrading past `v0.6.17`

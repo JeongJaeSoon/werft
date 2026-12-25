@@ -1,6 +1,7 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import type { Database } from "@werft-ai/db";
 import * as schema from "@werft-ai/db";
+import { seedLoginProvider } from "@werft-ai/db/testing/login-provider";
 import {
   createTempDatabase,
   testDatabaseUrl,
@@ -55,6 +56,12 @@ describe.skipIf(testDatabaseUrl() === undefined)("member notices", () => {
     await withPools(1, async ([db], url) => {
       const w = await world(db);
       await w.transfer();
+      const linked = await w.connectLogin(
+        await seedLoginProvider(db, {
+          issuer: "https://keycloak.example.invalid",
+        }),
+      );
+      expect(linked.outcome).toBe("linked");
       const pass = () =>
         main({
           DATABASE_URL: url,
@@ -67,7 +74,7 @@ describe.skipIf(testDatabaseUrl() === undefined)("member notices", () => {
       await pass();
       await pass();
       expect(w.told(w.from)).toHaveLength(1);
-      expect(w.told(w.to)).toHaveLength(1);
+      expect(w.told(w.to)).toHaveLength(2);
     });
   }, 60_000);
 });
