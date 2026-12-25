@@ -1,4 +1,5 @@
 import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
+import { type ReauthAction, reauthActionSchema } from "@werft-ai/contracts";
 
 const ALGORITHM = "aes-256-gcm";
 const NONCE_BYTES = 12;
@@ -7,10 +8,11 @@ const FORMAT_VERSION = 1;
 
 /**
  * What a flow may end in. `login` signs someone in; the others (an invite
- * sign-up, linking to a signed-in account, an admin's test sign-in) carry
- * more than this and are checked again by the callback that handles them.
+ * sign-up, linking to a signed-in account, an admin's test sign-in, signing
+ * in again to do one thing) carry more than this and are checked again by
+ * the callback that handles them.
  */
-export type FlowPurpose = "login" | "invite" | "link" | "test";
+export type FlowPurpose = "login" | "invite" | "link" | "test" | "reauth";
 
 /** One sign-in flow, from the start request to the callback. */
 export type LoginFlow = {
@@ -40,9 +42,25 @@ export type LoginFlow = {
   invite?: { inviteId: string };
   /** A `link` flow: who links, and the session they started it from. */
   link?: { userId: string; sessionId: string };
+  /**
+   * A `reauth` flow: who signs in again, from which session, to do what, and
+   * the id the database knows this one confirmation by once it is used.
+   */
+  reauth?: {
+    userId: string;
+    sessionId: string;
+    action: ReauthAction;
+    confirmationId: string;
+  };
 };
 
-const PURPOSES: readonly string[] = ["login", "invite", "link", "test"];
+const PURPOSES: readonly string[] = [
+  "login",
+  "invite",
+  "link",
+  "test",
+  "reauth",
+];
 
 function testOf(value: unknown): boolean {
   if (typeof value !== "object" || value === null) return false;
@@ -68,6 +86,13 @@ function textsOf(value: unknown, names: readonly string[]): boolean {
   );
 }
 
+function reauthOf(value: unknown): boolean {
+  return (
+    textsOf(value, ["userId", "sessionId", "confirmationId"]) &&
+    reauthActionSchema.safeParse((value as { action?: unknown }).action).success
+  );
+}
+
 function flowOf(value: unknown): LoginFlow | null {
   if (typeof value !== "object" || value === null) return null;
   const flow = value as Record<string, unknown>;
@@ -82,9 +107,12 @@ function flowOf(value: unknown): LoginFlow | null {
     !text("verifier") ||
     !Number.isInteger(flow.configRevision) ||
     !Number.isFinite(flow.startedAt) ||
-    // A test flow names who runs it; no other flow carries that.
+    // A test and a reauthentication name who runs them; no other flow
+    // carries either.
     (flow.purpose === "test") !== (flow.test !== undefined) ||
     (flow.test !== undefined && !testOf(flow.test)) ||
+    (flow.purpose === "reauth") !== (flow.reauth !== undefined) ||
+    (flow.reauth !== undefined && !reauthOf(flow.reauth)) ||
     // What an invite or a link flow is bound to rides only on that flow.
     // That it is there is for the callback that ends the flow to require.
     (flow.invite !== undefined &&

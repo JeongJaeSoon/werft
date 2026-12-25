@@ -1,11 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { conversationCallIdSchema } from "@werft-ai/contracts";
 import type { MeteredCalls } from "../limits/index.ts";
-import {
-  CONVERSATION_CALL_TOKEN_PREFIX,
-  CONVERSATION_TURN_PERMIT_TOKEN_PREFIX,
-  hashConversationCallToken,
-} from "./conversation-calls.ts";
+import { hashConversationCallToken } from "./conversation-calls.ts";
 import type { ConversationCallStore } from "./ports/conversation-call-store.ts";
 
 /**
@@ -20,7 +16,7 @@ export function conversationCallGates(
   return {
     gates: [
       {
-        prefix: CONVERSATION_CALL_TOKEN_PREFIX,
+        tokenName: "conversationCallToken",
         peek: (token) =>
           store.peekAuthorize({ tokenHash: hashConversationCallToken(token) }),
         authorize: ({ token, exchangeId }) =>
@@ -30,7 +26,7 @@ export function conversationCallGates(
           }),
       },
       {
-        prefix: CONVERSATION_TURN_PERMIT_TOKEN_PREFIX,
+        tokenName: "conversationTurnToken",
         peek: (token) =>
           store.peekTurnCall({ tokenHash: hashConversationCallToken(token) }),
         async authorize({ token, exchangeId, reserveFor }) {

@@ -51,6 +51,19 @@ describe("More", () => {
     ]);
   });
 
+  test("the primary owner's own row says so, not admin", async () => {
+    const who = me();
+    renderAt("/more", {
+      "GET /v1/auth/me": () =>
+        json(200, { ...who, user: { ...who.user, primary_owner: true } }),
+    });
+    await screen.findByRole("heading", { level: 1, name: "더보기" });
+    expect(rows(section("내 계정"))[0]).toEqual([
+      "OWOwnerowner@example.com프라이머리 오너",
+      "/account",
+    ]);
+  });
+
   // The same rows as the sidebar gives them: the overview is the admins',
   // members, the audit log and settings the managers'.
   test("a member sees no admin-only row, and their account in its place", async () => {
