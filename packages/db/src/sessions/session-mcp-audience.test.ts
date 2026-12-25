@@ -868,7 +868,7 @@ describe("what a call's receipt says of the turn", () => {
     await turn(1, { status: "outcome_unknown" });
     const presser = idOf(await person(db, world.workspaceId, "admin"));
     const by = {
-      principal: { kind: "user", id: presser },
+      principal: { kind: "user" as const, id: presser },
       actor_user_id: presser,
       agent_id: null,
     };
