@@ -136,6 +136,7 @@ function wired() {
     store: {
       context: async () => null,
       findDispatch: async () => null,
+      holdForRun: async () => true,
       recordReceipt: async (receipt) => {
         receipts.push(receipt);
         return "receipt-1";

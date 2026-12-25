@@ -156,6 +156,7 @@ export const agentGitHubKo = {
   "agentGitHub.purpose.outcome_refresh": "PR 상태 확인",
   "agentGitHub.purpose.merge": "PR 머지",
   "agentGitHub.purpose.pull_request_read": "PR 읽기",
+  "agentGitHub.purpose.session": "세션의 GitHub 읽기",
   "agentGitHub.refusal.github_disabled": "GitHub 사용 꺼짐",
   "agentGitHub.refusal.repository_not_allowed": "저장소 범위 밖",
   "agentGitHub.refusal.feature_off": "설정에서 꺼진 권한",
@@ -165,6 +166,8 @@ export const agentGitHubKo = {
   "agentGitHub.refusal.app_required": "GitHub App 필요",
   "agentGitHub.refusal.workflow_not_allowed": "허용 목록 밖",
   "agentGitHub.refusal.agent_ref_refused": "agent/ 브랜치 실행 거절",
+  "agentGitHub.refusal.pushed_ref_refused":
+    "에이전트가 push하거나 병합한 브랜치에서는 워크플로를 실행하지 않습니다. 실행이 필요하면 GitHub에서 직접 실행하세요.",
   "agentGitHub.refusal.run_ref_unprovable": "플랫폼이 실행하지 않은 run",
   "agentGitHub.refusal.actions_off":
     "이 에이전트는 workflow 직접 실행이 꺼져 있습니다. 관리자가 에이전트 GitHub 설정에서 켤 수 있습니다.",
@@ -348,6 +351,7 @@ export const agentGitHubEn: Record<keyof typeof agentGitHubKo, string> = {
   "agentGitHub.purpose.outcome_refresh": "pull request check",
   "agentGitHub.purpose.merge": "merge",
   "agentGitHub.purpose.pull_request_read": "pull request read",
+  "agentGitHub.purpose.session": "GitHub read by the session",
   "agentGitHub.refusal.github_disabled": "GitHub off",
   "agentGitHub.refusal.repository_not_allowed": "Repository out of scope",
   "agentGitHub.refusal.feature_off": "Permission off in the settings",
@@ -357,6 +361,8 @@ export const agentGitHubEn: Record<keyof typeof agentGitHubKo, string> = {
   "agentGitHub.refusal.app_required": "Needs a GitHub App",
   "agentGitHub.refusal.workflow_not_allowed": "Not on the allow list",
   "agentGitHub.refusal.agent_ref_refused": "agent/ branch refused",
+  "agentGitHub.refusal.pushed_ref_refused":
+    "Agents run no workflow on a branch an agent has pushed to or merged into. If you need the run, start it on GitHub.",
   "agentGitHub.refusal.run_ref_unprovable": "A run the platform did not start",
   "agentGitHub.refusal.actions_off":
     "Direct workflow runs are off for this agent. An admin can turn them on in the agent's GitHub settings.",
@@ -538,6 +544,7 @@ export const agentGitHubJa: Record<keyof typeof agentGitHubKo, string> = {
   "agentGitHub.purpose.outcome_refresh": "PR の状態確認",
   "agentGitHub.purpose.merge": "PR のマージ",
   "agentGitHub.purpose.pull_request_read": "PR の読み取り",
+  "agentGitHub.purpose.session": "セッションの GitHub 読み取り",
   "agentGitHub.refusal.github_disabled": "GitHub オフ",
   "agentGitHub.refusal.repository_not_allowed": "リポジトリの範囲外",
   "agentGitHub.refusal.feature_off": "設定でオフの権限",
@@ -547,6 +554,8 @@ export const agentGitHubJa: Record<keyof typeof agentGitHubKo, string> = {
   "agentGitHub.refusal.app_required": "GitHub App が必要",
   "agentGitHub.refusal.workflow_not_allowed": "許可リスト外",
   "agentGitHub.refusal.agent_ref_refused": "agent/ ブランチの実行拒否",
+  "agentGitHub.refusal.pushed_ref_refused":
+    "エージェントが push またはマージしたブランチではワークフローを実行しません。必要な場合は GitHub で直接実行してください。",
   "agentGitHub.refusal.run_ref_unprovable":
     "プラットフォームが始めていない run",
   "agentGitHub.refusal.actions_off":

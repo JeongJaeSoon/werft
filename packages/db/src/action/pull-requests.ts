@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import {
   type GitHubPullRequestOutcomeMetadata,
   OPEN_PULL_REQUEST_STAGES,
+  type OpenPullRequestRequest,
   PULL_REQUEST_OUTCOME_TITLE_MAX_LENGTH,
   type PullRequest,
   type PullRequestReceiptResult,
@@ -216,6 +217,20 @@ export async function findPullRequest(
   return row ? publicPullRequest(row) : null;
 }
 
+/**
+ * What to hold once `content` is asked for as well, or null when that changes
+ * nothing: the first content stays, but the last `base` named counts.
+ */
+function heldContent(
+  held: unknown,
+  content: OpenPullRequestRequest,
+): OpenPullRequestRequest | null {
+  if (held === null) return content;
+  const first = held as OpenPullRequestRequest;
+  const { base } = content;
+  return base === undefined || base === first.base ? null : { ...first, base };
+}
+
 type SavePullRequestInput = Parameters<PullRequestStore["savePullRequest"]>[0];
 
 /**
@@ -399,11 +414,11 @@ export function createPostgresPullRequests(db: Database): PullRequestStore {
                 details: { intent_refusal: intent.refusalCode },
               });
             }
-            // The first content stays.
-            if (intent.pullRequest === null) {
+            const next = heldContent(intent.pullRequest, content);
+            if (next !== null) {
               await tx
                 .update(pushIntents)
-                .set({ pullRequest: content, updatedAt: sql`now()` })
+                .set({ pullRequest: next, updatedAt: sql`now()` })
                 .where(eq(pushIntents.id, intent.id));
             }
             return await scheduled(intent.repositoryId, null, intent.id);
@@ -477,19 +492,49 @@ export function createPostgresPullRequests(db: Database): PullRequestStore {
             details: { push_request_id: later.id },
           });
         }
-        const keep = request.pullRequestIntent !== null;
+        const next = heldContent(request.pullRequestIntent, content);
+        // The claim read what was held and may be past the create.
+        if (next !== null && stage === "opening") {
+          return refused("base_differs", {
+            details: { push_request_id: request.id },
+          });
+        }
         const due = request.state === "pushed" && stage === null;
-        if (!keep || due) {
+        if (next !== null || due) {
           await tx
             .update(pushRequests)
             .set({
-              pullRequestIntent: request.pullRequestIntent ?? content,
+              pullRequestIntent: next ?? request.pullRequestIntent,
               ...(due ? { prState: "due", prNextAttemptAt: null } : {}),
             })
             .where(eq(pushRequests.id, request.id));
         }
         return await scheduled(request.repositoryId, request.id, intentId);
       });
+    },
+
+    async scheduleTarget(ownerId, sessionId, ref) {
+      const [table, id] =
+        ref.pushIntentId === undefined
+          ? [pushRequests, ref.pushRequestId]
+          : [pushIntents, ref.pushIntentId];
+      const [row] = await db
+        .select({
+          id: table.id,
+          sessionId: table.sessionId,
+          repositoryId: table.repositoryId,
+          targetBranch: table.targetBranch,
+        })
+        .from(table)
+        .where(
+          and(
+            eq(table.id, id.toLowerCase()),
+            eq(table.sessionId, sessionId),
+            eq(table.ownerId, ownerId),
+          ),
+        )
+        .limit(1);
+      return row ?? null;
     },
 
     async previewAgent(ownerId, sessionId) {

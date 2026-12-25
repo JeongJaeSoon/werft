@@ -31,6 +31,7 @@ import {
 import { writeSystemReceipt } from "../../sessions/index.ts";
 import { deletedBy, notDeleted } from "../../soft-delete.ts";
 import { writeSucceededReceipt } from "../../succeeded-receipt.ts";
+import { mcpAddressInReceipt } from "./receipt-addresses.ts";
 import { agentsUsingWorkspaceMcp } from "./workspace-mcp-agents.ts";
 import {
   acceptedOf,
@@ -361,7 +362,7 @@ export function createPostgresWorkspaceMcpStore(
           {
             server_id: id,
             name: input.name,
-            url: input.url,
+            ...mcpAddressInReceipt(input.url),
             auth_kind: input.authKind,
             ...(accepted === null ? {} : { accepted_auth_kinds: accepted }),
             ...(layers === null ? {} : { connection_layers: layers }),
@@ -432,6 +433,7 @@ export function createPostgresWorkspaceMcpStore(
           {
             server_id: server.id,
             name: server.name,
+            ...mcpAddressInReceipt(server.url),
           },
         );
         return { outcome: "deleted" as const, revocation };
@@ -1201,7 +1203,7 @@ export function createPostgresWorkspaceMcpStore(
           result: {
             server_id: row.id,
             name: row.name,
-            url: row.url,
+            ...mcpAddressInReceipt(row.url),
             auth_kind: row.authKind,
             network: "private",
             by: "env_import",

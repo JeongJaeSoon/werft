@@ -3820,8 +3820,29 @@
     {
       "idx": 720,
       "version": "7",
-      "when": 1798151538122,
-      "tag": "0720_workspace_mcp_unchecked",
+      "when": 1798151654276,
+      "tag": "0720_egress_request_identity",
+      "breakpoints": true
+    },
+    {
+      "idx": 721,
+      "version": "7",
+      "when": 1798151654277,
+      "tag": "0721_push_request_pr_ended_at",
+      "breakpoints": true
+    },
+    {
+      "idx": 722,
+      "version": "7",
+      "when": 1798151654278,
+      "tag": "0722_agent_pushed_branches",
+      "breakpoints": true
+    },
+    {
+      "idx": 723,
+      "version": "7",
+      "when": 1798168858160,
+      "tag": "0723_workspace_mcp_unchecked",
       "breakpoints": true
     }
   ]

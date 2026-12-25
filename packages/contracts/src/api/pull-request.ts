@@ -120,12 +120,15 @@ function checkContent(value: PullRequestContentInput, ctx: z.RefinementCtx) {
   }
 }
 
-export const pullRequestContentSchema = z
-  .object(pullRequestContentShape)
+export const openPullRequestRequestSchema = z
+  .object({
+    ...pullRequestContentShape,
+    // The branch the person said to merge into, by short name. Left out: the
+    // branch registered for the repository, or the open pull request's own.
+    base: z.string().min(1).max(255).optional(),
+  })
   .strict()
   .superRefine(checkContent);
-
-export const openPullRequestRequestSchema = pullRequestContentSchema;
 
 // What the session's agent may change on a pull request it opened: the
 // platform's tail stays in the body either way. Structured fields replace the
@@ -308,6 +311,10 @@ export const PULL_REQUEST_REFUSAL_VALUES = [
   "intent_ended",
   // The branch's open pull request is on another commit than the pushed one.
   "head_moved",
+  // Opening into a branch the caller named: the repository has no such branch.
+  "base_not_found",
+  // The branch's pull request is open, or being opened, into another one.
+  "base_differs",
   // Merging: GitHub will not merge it now (checks, reviews, conflicts, draft).
   "merge_blocked",
   "pull_request_closed",

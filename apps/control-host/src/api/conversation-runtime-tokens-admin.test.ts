@@ -321,20 +321,12 @@ describe("the admins' runtime tokens", () => {
       details: { reason_code: "runtime_token_live" },
     });
 
-    // An env token the environment stopped naming keeps its turn until the
-    // lease runs out.
-    const text = ["runtime", "bearer", crypto.randomUUID()].join("-");
-    await h.tokens.adoptEnv([hashToken(text)], NOW);
-    const env = await h.tokens.byHash(hashToken(text));
-    if (env === null) throw new Error("the env token was not adopted");
-    await h.hold({
-      tokenId: env.id,
-      seat: env.seat,
-      runtimeId: crypto.randomUUID(),
-    });
-    await h.tokens.adoptEnv([], NOW);
+    // One whose turn has not ended with it yet.
+    const holding = await h.enrolled("werft-conversation-runtime-1");
+    await h.admin.revoke(admin, holding.tokenId);
+    await h.hold(holding);
     expect(
-      refusalOf(await h.admin.remove(admin, env.id).catch((e) => e)),
+      refusalOf(await h.admin.remove(admin, holding.tokenId).catch((e) => e)),
     ).toEqual({
       code: "REQUEST_STALE",
       details: { reason_code: "runtime_token_holds_turns" },
@@ -345,11 +337,11 @@ describe("the admins' runtime tokens", () => {
       ),
     ).toEqual({ code: "NOT_FOUND", details: null });
     expect((await h.tokens.list()).map((token) => token.id).sort()).toEqual(
-      [live.tokenId, env.id].sort(),
+      [live.tokenId, holding.tokenId].sort(),
     );
 
-    await h.queue.endHeldByToken({ tokenId: env.id, now: NOW });
-    const removed = await h.admin.remove(admin, env.id);
+    await h.queue.endHeldByToken({ tokenId: holding.tokenId, now: NOW });
+    const removed = await h.admin.remove(admin, holding.tokenId);
     expect(removed).toEqual({ receipt_id: h.audits.at(-1)?.receiptId ?? "" });
     expect(h.audits.at(-1)).toMatchObject({
       userId: admin.actor?.userId as string,

@@ -19,10 +19,7 @@ import {
 } from "../ingest/adapters.ts";
 import { type IngestListener, startIngestListener } from "../ingest/start.ts";
 import type { AmbiguousPathGuard } from "./ambiguous-path.ts";
-import {
-  type ConversationRuntimeConfig,
-  conversationRuntimeTokenOf,
-} from "./conversation-runtime.ts";
+import { conversationRuntimeTokenOf } from "./conversation-runtime.ts";
 
 /**
  * Opens the telemetry ingest listener and the collector sink behind it, and
@@ -41,7 +38,8 @@ export async function startTelemetryIngest(
     readonly db: Database;
     readonly logger: Pick<StructuredLogger, "info" | "warn" | "withContext">;
     readonly guard: AmbiguousPathGuard;
-    readonly conversationRuntime: ConversationRuntimeConfig | null;
+    /** Whether the conversation runtime is on. */
+    readonly conversationRuntime: boolean;
     /** Tells a runtime token's own process from another using it. */
     readonly runtimeEnrollment?: {
       doors: {
@@ -69,9 +67,8 @@ export async function startTelemetryIngest(
     guard: deps.guard,
     logger,
     ...(deps.port === undefined ? {} : { port: deps.port }),
-    ...(conversationRuntime === null
-      ? {}
-      : {
+    ...(conversationRuntime
+      ? {
           conversationRuntime: {
             runtimeTokenOf: conversationRuntimeTokenOf(
               createPostgresConversationRuntimeTokenStore(db),
@@ -81,7 +78,8 @@ export async function startTelemetryIngest(
               ? {}
               : { usedByOwn: deps.runtimeEnrollment.doors.service.usedByOwn }),
           },
-        }),
+        }
+      : {}),
   });
   logger.info("Telemetry ingest listening", { port: listener.port });
   return {

@@ -672,22 +672,14 @@ describe("워크스페이스 MCP 서버", () => {
     expect(said).not.toContain("인가 서버");
   });
 
-  test("a member reads the list and gets no buttons", async () => {
-    renderAt(PAGE, routes([oauthServer()], memberMe()));
-    expect(within(await rowOf("wiki")).queryAllByRole("button")).toEqual([]);
-    expect(screen.queryByRole("button", { name: "서버 등록" }) === null).toBe(
-      true,
-    );
-    const wiki = await pageOf("wiki");
-    expect(within(wiki).queryAllByRole("button")).toEqual([]);
-    expect(
-      within(wiki).queryByRole("region", { name: "위험 구역" }) === null,
-    ).toBe(true);
-    expect(
-      screen.getByText("보기만 할 수 있습니다", { exact: false }),
-    ).toBeDefined();
-    expect(screen.queryByText("설치 카탈로그") === null).toBe(true);
-  });
+  test.each([PAGE, `${PAGE}/${WIKI}`])(
+    "a member who opens %s is told they may not see it, and the list is not asked for",
+    async (address) => {
+      const { api } = renderAt(address, routes([oauthServer()], memberMe()));
+      await screen.findByText("이 화면을 볼 권한이 없습니다");
+      expect(api.calls.filter((call) => call.path === LIST)).toEqual([]);
+    },
+  );
 
   test("a server with no authentication says so and offers only tools and delete", async () => {
     renderAt(PAGE, routes([noneServer()]));
@@ -1142,16 +1134,6 @@ describe("서버가 받는 인증 방식", () => {
   test("an unconnected token server shows no sign-in identity notice", async () => {
     renderAt(PAGE, routes([{ ...bearerServer(), connection: UNCONNECTED }]));
     const row = await pageOf("tracker");
-    expect(row.textContent).toContain("연결 안 됨");
-    expect(row.textContent).not.toContain("이 연결의 신원(계정 권한)으로");
-  });
-
-  test("a member sees no identity notice on an unconnected server", async () => {
-    renderAt(
-      PAGE,
-      routes([oauthServer({ connection: UNCONNECTED })], memberMe()),
-    );
-    const row = await pageOf("wiki");
     expect(row.textContent).toContain("연결 안 됨");
     expect(row.textContent).not.toContain("이 연결의 신원(계정 권한)으로");
   });

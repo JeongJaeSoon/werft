@@ -7,14 +7,14 @@ import type {
   SessionDetail,
 } from "@werft-ai/contracts";
 import { sessionGithubWorkQuery } from "@werft-ai/core";
-import { useWerft } from "@werft-ai/react";
+import { githubFailureKey, useWerft } from "@werft-ai/react";
 import { sessionRepositoriesOf } from "@werft-ai/react/components";
 import { Button, Code, Link, RelativeTime, Text } from "@werft-ai/ui";
 import { GitPullRequest, Upload } from "lucide-react";
 import { Fragment, type ReactNode, useState } from "react";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { withNodes } from "../components/with-nodes.tsx";
-import { isMessageKey, type MessageKey, useI18n } from "../i18n/i18n.tsx";
+import { type MessageKey, useI18n } from "../i18n/i18n.tsx";
 import { OutputRow, OutputRows } from "./session-output-row.tsx";
 
 // The link comes from the forge's answer: only an https address is shown as
@@ -22,10 +22,21 @@ import { OutputRow, OutputRows } from "./session-output-row.tsx";
 const isHttpsUrl = (url: string | null): url is string =>
   typeof url === "string" && url.startsWith("https://");
 
-const prErrorKey = (code: string | null): MessageKey | null =>
-  code !== null && isMessageKey(`session.github.prError.${code}`)
-    ? (`session.github.prError.${code}` as MessageKey)
-    : null;
+/**
+ * Why the request ended without what it asked for, as a key: the push's
+ * reason, or the pull request's when the push went. A pull request still
+ * tried again has not ended.
+ */
+function endedWithout(request: PushRequest): MessageKey | null {
+  if (request.state === "failed" || request.push_error !== null) {
+    return githubFailureKey(request.push_error);
+  }
+  return request.pr_error === null ||
+    request.pr_state === "due" ||
+    request.pr_state === "opening"
+    ? null
+    : githubFailureKey(request.pr_error);
+}
 
 type Row =
   | { kind: "request"; at: string; request: PushRequest }
@@ -220,7 +231,7 @@ function RequestRow({
   readonly names: Names;
 }) {
   const { t } = useI18n();
-  const prError = prErrorKey(request.pr_error);
+  const why = endedWithout(request);
   const opened = request.pr_number !== null && isHttpsUrl(request.pr_url);
   return (
     <OutputRow
@@ -264,12 +275,9 @@ function RequestRow({
         />
       }
       note={
-        <>
-          {request.state === "failed" ? (
-            <Note alert>{t("session.github.pushFailed")}</Note>
-          ) : null}
-          {prError === null ? null : <Note>{t(prError)}</Note>}
-        </>
+        why === null ? null : (
+          <Note alert={request.state === "failed"}>{t(why)}</Note>
+        )
       }
     />
   );
@@ -304,7 +312,7 @@ function IntentRow({
       }
       note={
         intent.refusal_code === null ? null : (
-          <Note>{t(`session.github.reason.${intent.refusal_code}`)}</Note>
+          <Note>{t(githubFailureKey(intent.refusal_code))}</Note>
         )
       }
     />

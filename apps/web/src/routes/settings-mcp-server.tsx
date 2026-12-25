@@ -27,6 +27,7 @@ import { type MouseEvent, type ReactNode, useState } from "react";
 import { useHasPermission, useRole } from "../auth/guard.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { type Outcome, OutcomeLine } from "../components/outcome.tsx";
+import { StatusScreen } from "../components/status-screen.tsx";
 import { losingText, UsingAgentsSection } from "../components/using-agents.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
 import { useLeave } from "../services.tsx";
@@ -53,6 +54,12 @@ import { WorkspaceMcpTools } from "./workspace-mcp-tools.tsx";
 const LIST = "/settings/workspace/mcp-servers";
 
 export function McpServerScreen() {
+  if (!useHasPermission("workspace.manage"))
+    return <StatusScreen kind="forbidden" />;
+  return <ServerPage />;
+}
+
+function ServerPage() {
   const { t } = useI18n();
   const { client } = useWerft();
   const { serverId } = useParams({
@@ -105,7 +112,6 @@ function Server({ server }: { readonly server: ListedMcpServer }) {
   const { client } = useWerft();
   const navigate = useNavigate();
   const role = useRole();
-  const manages = useHasPermission("workspace.manage");
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   const [dialog, setDialog] = useState<Dialog | null>(null);
   const [opener, setOpener] = useState<HTMLElement | null>(null);
@@ -264,7 +270,6 @@ function Server({ server }: { readonly server: ListedMcpServer }) {
 
   return (
     <>
-      {manages ? null : <Text variant="sub">{t("workspaceMcp.readOnly")}</Text>}
       <OutcomeLine outcome={outcome} live />
       <SettingsSection
         title={t("workspaceMcp.connection")}
@@ -290,10 +295,10 @@ function Server({ server }: { readonly server: ListedMcpServer }) {
               description={authName(t, server.auth_kind)}
               actions={
                 unchecked ? (
-                  manages && supported ? (
+                  supported ? (
                     <ConnectImported server={server} onOutcome={setOutcome} />
                   ) : null
-                ) : manages && supported && workspaceOn && !noCredential ? (
+                ) : supported && workspaceOn && !noCredential ? (
                   <>
                     {oauth ? (
                       <RowAction
@@ -388,7 +393,6 @@ function Server({ server }: { readonly server: ListedMcpServer }) {
             workspaceOn={workspaceOn}
             needsClient={needsClient}
             manualClient={manualClient}
-            manages={manages}
           />
         )}
       </SettingsSection>
@@ -460,15 +464,13 @@ function Server({ server }: { readonly server: ListedMcpServer }) {
                     .map((kind) => authName(t, kind))
                     .join(" · ")}
                   actions={
-                    manages ? (
-                      <RowAction
-                        disabled={busy}
-                        aria-label={t("workspaceMcp.acceptedFor", { name })}
-                        onClick={opens("accepted")}
-                      >
-                        {t("workspaceMcp.change")}
-                      </RowAction>
-                    ) : null
+                    <RowAction
+                      disabled={busy}
+                      aria-label={t("workspaceMcp.acceptedFor", { name })}
+                      onClick={opens("accepted")}
+                    >
+                      {t("workspaceMcp.change")}
+                    </RowAction>
                   }
                 />
               )}
@@ -483,15 +485,13 @@ function Server({ server }: { readonly server: ListedMcpServer }) {
                     ) : null
                   }
                   actions={
-                    manages ? (
-                      <RowAction
-                        disabled={busy}
-                        aria-label={t("workspaceMcp.clientFor", { name })}
-                        onClick={opens("client")}
-                      >
-                        {t("workspaceMcp.client")}
-                      </RowAction>
-                    ) : null
+                    <RowAction
+                      disabled={busy}
+                      aria-label={t("workspaceMcp.clientFor", { name })}
+                      onClick={opens("client")}
+                    >
+                      {t("workspaceMcp.client")}
+                    </RowAction>
                   }
                 />
               ) : null}
@@ -500,15 +500,13 @@ function Server({ server }: { readonly server: ListedMcpServer }) {
                   title={t("workspaceMcp.layers")}
                   description={layersText(t, layers)}
                   actions={
-                    manages ? (
-                      <RowAction
-                        disabled={busy}
-                        aria-label={t("workspaceMcp.layersFor", { name })}
-                        onClick={opens("layers")}
-                      >
-                        {t("workspaceMcp.change")}
-                      </RowAction>
-                    ) : null
+                    <RowAction
+                      disabled={busy}
+                      aria-label={t("workspaceMcp.layersFor", { name })}
+                      onClick={opens("layers")}
+                    >
+                      {t("workspaceMcp.change")}
+                    </RowAction>
                   }
                 />
               ) : null}
@@ -519,10 +517,9 @@ function Server({ server }: { readonly server: ListedMcpServer }) {
       {supported && !unchecked ? (
         <WorkspaceMcpTools
           server={server}
-          manages={manages}
           busy={busy}
           actions={
-            manages && connection.state === "active" ? (
+            connection.state === "active" ? (
               <RowAction
                 disabled={busy}
                 aria-label={t("workspaceMcp.refreshFor", { name })}
@@ -541,32 +538,30 @@ function Server({ server }: { readonly server: ListedMcpServer }) {
           }}
         />
       ) : null}
-      {manages ? (
-        <DangerZone title={t("workspace.danger")}>
-          {supported && connected && !noCredential ? (
-            <DangerZoneRow
-              title={t("workspaceMcp.disconnectTitle", { name })}
-              actionName={t("workspaceMcp.disconnectFor", { name })}
-              description={t(
-                oauth
-                  ? "workspaceMcp.disconnectConsequence"
-                  : "workspaceMcp.disconnectTokenConsequence",
-              )}
-              actionLabel={t("workspaceMcp.disconnect")}
-              disabled={busy}
-              onAction={() => setDialog("disconnect")}
-            />
-          ) : null}
+      <DangerZone title={t("workspace.danger")}>
+        {supported && connected && !noCredential ? (
           <DangerZoneRow
-            title={t("workspaceMcp.deleteTitle", { name })}
-            actionName={t("workspaceMcp.deleteFor", { name })}
-            description={t("workspaceMcp.deleteConsequence")}
-            actionLabel={t("workspaceMcp.delete")}
+            title={t("workspaceMcp.disconnectTitle", { name })}
+            actionName={t("workspaceMcp.disconnectFor", { name })}
+            description={t(
+              oauth
+                ? "workspaceMcp.disconnectConsequence"
+                : "workspaceMcp.disconnectTokenConsequence",
+            )}
+            actionLabel={t("workspaceMcp.disconnect")}
             disabled={busy}
-            onAction={() => setDialog("delete")}
+            onAction={() => setDialog("disconnect")}
           />
-        </DangerZone>
-      ) : null}
+        ) : null}
+        <DangerZoneRow
+          title={t("workspaceMcp.deleteTitle", { name })}
+          actionName={t("workspaceMcp.deleteFor", { name })}
+          description={t("workspaceMcp.deleteConsequence")}
+          actionLabel={t("workspaceMcp.delete")}
+          disabled={busy}
+          onAction={() => setDialog("delete")}
+        />
+      </DangerZone>
       <ConfirmDialog
         open={dialog === "disconnect"}
         onOpenChange={(open) => (open ? null : close())}
@@ -672,14 +667,12 @@ function Notices({
   workspaceOn,
   needsClient,
   manualClient,
-  manages,
 }: {
   readonly server: ListedMcpServer;
   readonly supported: boolean;
   readonly workspaceOn: boolean;
   readonly needsClient: boolean;
   readonly manualClient: boolean;
-  readonly manages: boolean;
 }) {
   const { t } = useI18n();
   const { connection } = server;
@@ -712,7 +705,6 @@ function Notices({
       ) : null}
       {workspaceOn &&
       server.auth_kind === "oauth" &&
-      manages &&
       connection.state === "none" ? (
         <ServerAlert tone="blue">
           {t("workspaceMcp.identityNotice")}

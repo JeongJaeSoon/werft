@@ -9,7 +9,7 @@ import {
 
 describe("removedTimerSettingsWarning", () => {
   test("names the removed settings that are set, in one line, never a value", () => {
-    expect(REMOVED_TIMER_SETTINGS).toHaveLength(31);
+    expect(REMOVED_TIMER_SETTINGS).toHaveLength(33);
     expect(removedTimerSettingsWarning({})).toBeUndefined();
     expect(
       removedTimerSettingsWarning({

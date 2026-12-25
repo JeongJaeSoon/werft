@@ -12,10 +12,10 @@ import { bytea } from "../schema-shared.ts";
 
 /**
  * The bearers conversation runtimes ask for turns with, each held by one
- * place (`seat`): a Pod's name, a container's hostname, or `default` for the
- * values in the API's launch environment. Only a token's hash is kept: an
- * enrolled token's text lives in the memory of the process it was given to,
- * an `env` token's in the environment it was read from.
+ * place (`seat`): a Pod's name or a container's hostname. Only a token's hash
+ * is kept: its text lives in the memory of the process it was given to. An
+ * `env` row (seat `default`) is what an API before v0.6.19 made for a bearer
+ * in its launch environment: it opens nothing now.
  */
 export const conversationRuntimeTokens = pgTable(
   "conversation_runtime_tokens",
@@ -36,7 +36,7 @@ export const conversationRuntimeTokens = pgTable(
     turnsAtOnce: integer("turns_at_once"),
     reportedAt: timestamp("reported_at", { withTimezone: true }),
     revokedAt: timestamp("revoked_at", { withTimezone: true }),
-    // Empty for an env token the environment stopped naming.
+    // Empty for an env token no operator took back.
     revokeReason: text("revoke_reason").$type<
       "reenrolled" | "left" | "operator" | "misuse"
     >(),

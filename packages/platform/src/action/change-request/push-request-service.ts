@@ -119,6 +119,20 @@ export function createPushRequestService(deps: {
   }
 
   return {
+    /** What a session's own `git push` is judged on before its commits are. */
+    async judgeSessionPush(
+      actor: PushActor,
+      sessionId: string,
+      repositoryId: string,
+    ) {
+      await requireGitHubWrite(authorization, actor, sessionId);
+      const judged = await judgeTarget(actor.ownerId, sessionId, {
+        repository_id: repositoryId,
+      });
+      if (judged.status === "no_session") throw NOT_FOUND();
+      return judged;
+    },
+
     /**
      * `request_push` inside a running turn: records that the turn's final
      * checkpoint is to be pushed, after the checks that need no checkpoint.

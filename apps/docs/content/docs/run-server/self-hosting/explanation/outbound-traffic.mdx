@@ -16,7 +16,7 @@ outcome: "Werft의 바깥 통신을 갈래별로 설명하고 방화벽 규칙�
 - 메타데이터·loopback·link-local·multicast·예약·미지정 주소, 이 설치 자신의 주소
 - 공개 주소와 사설 주소가 섞여 풀리는 이름(`address_not_allowed`)과 사설 주소로 풀리는 이름(`resolves_to_private`). 사설 목적지는 IP 주소로 적고 확인하면 `private`로 열립니다.
 - trace 수집 주소(`trace_collector_host`)와 세션 규칙의 "패키지 파일을 받아 올 다른 주소"(`packages_redirect_host`)
-- Werft가 키를 붙이거나 전용 길로 여는 주소: 등록한 모델 연결의 주소, 저장소의 Git 호스트, object store, 워크스페이스 MCP 서버, 패키지 레지스트리. 이 주소는 전용 길로만 닿습니다. 모델 연결, 저장소 Git 호스트, MCP 서버 주소는 허용 주소에 더할 수 없습니다. 공개 패키지 레지스트리, GitHub Packages, object store 주소는 허용 주소에 저장되지만 "이미 열려 있음" 안내만 보이고, 요청은 그대로 전용 길로 갑니다.
+- Werft가 키를 붙이거나 전용 길로 여는 주소: 등록한 모델 연결의 주소, 저장소의 Git 호스트, object store, 워크스페이스 MCP 서버, 패키지 레지스트리. 이 주소는 전용 길로만 닿습니다. 허용 주소에 넣어도 막지 않고 "이미 열려 있음" 안내만 보이며, 요청은 그대로 전용 길로 갑니다. 모델 연결 주소만 [예외](/agents/network-access#credential-addresses)입니다.
 
 worker가 Werft 자신에게 보내는 요청(worker gateway, 그리고 설정한 경우 trace 수집 주소)은 등록 없이 열립니다. Kubernetes 설치의 worker Pod에는 DNS가 없습니다. NetworkPolicy(`networkPolicy.enabled`, 기본 `true`)가 켜져 있고 클러스터의 CNI가 이를 적용할 때만 worker가 egress proxy(나가는 문)의 `3128`·`3129` 포트만 만납니다. 단일 서버 설치의 worker는 바깥 길이 없는 전용 네트워크에서 egress proxy만 만납니다. 자세한 경계는 [실행 격리와 보안 경계](/run-server/self-hosting/explanation/isolation)에 있습니다.
 
@@ -44,7 +44,7 @@ worker가 Werft 자신에게 보내는 요청(worker gateway, 그리고 설정�
 
 워크스페이스 admin이 [공개 웹 읽기](/agents/network-access#public-web-read)를 켜면 표에 없는 공개 주소도 이름으로 접속할 때 읽기 전용(`GET`, `HEAD`, `OPTIONS`)으로 열립니다. 이때도 요청의 주소와 헤더에 값을 실어 내보낼 수 있고, 그 길이 모든 공개 주소로 열립니다. 기본은 꺼짐입니다.
 
-허용 주소로 나가는 LLM 서비스 호출은 모델 연결(사내 litellm 등)을 거치지 않으므로 Werft의 사용량과 비용에 잡히지 않습니다. `api.github.com`을 허용하면 세션이 자기 token으로 GitHub API를 직접 부를 수 있고, 이 호출에는 Werft의 push 정책과 브랜치 제한이 적용되지 않습니다.
+허용 주소로 나가는 LLM 서비스 호출은 모델 연결(사내 litellm 등)을 거치지 않으므로 Werft의 사용량과 비용에 잡히지 않습니다. `api.github.com`을 허용하면 개인 세션과 GitHub를 끈 에이전트의 세션이 자기 token으로 GitHub API를 직접 부를 수 있고, 이 호출에는 Werft의 push 정책과 브랜치 제한이 적용되지 않습니다. GitHub를 켠 에이전트의 공유 세션은 허용하지 않아도 [GitHub App의 읽기 전용 token](/integrations/github#session-github)으로 부르고, 자기 token은 떼어 내고 보냅니다.
 
 ## 시스템이 에이전트 대신 통과시키는 통신 [#brokered]
 
@@ -52,7 +52,7 @@ worker가 Werft 자신에게 보내는 요청(worker gateway, 그리고 설정�
 
 | 항목 | GitHub 도구 | MCP 서버 | Slack | 저장소 받기와 checkpoint |
 | --- | --- | --- | --- | --- |
-| 누가 시작하나 | 에이전트의 `mcp__github__` 도구 호출 | 에이전트의 MCP 도구 호출 | 세션의 답과 알림 | worker(clone, fetch, LFS, checkpoint 저장·복원) |
+| 누가 시작하나 | 에이전트의 `mcp__github__` 도구 호출, 공유 세션 안의 `git push` | 에이전트의 MCP 도구 호출 | 세션의 답과 알림 | worker(clone, fetch, LFS, checkpoint 저장·복원) |
 | 어디로 | `api.github.com`, `github.com`(GitHub Enterprise는 등록한 주소) | 워크스페이스에 등록한 서버 URL | `slack.com` | 등록한 저장소의 Git 호스트, object store bucket |
 | 어떤 길 | egress proxy `3129` → Werft 서버 → GitHub | egress proxy `3129` → MCP 서버 | 서버가 직접 보냅니다. | egress proxy `3129` → 대상 |
 | 키는 누가 붙이나 | 서버가 GitHub App의 installation token을 붙이고 App 이름으로 움직입니다. | egress proxy가 등록한 자격 증명을 붙입니다. | 서버가 Slack token을 붙입니다. | 저장소 로그인은 egress proxy가 붙이고, object store 요청은 api가 하나씩 서명합니다. |
@@ -60,7 +60,7 @@ worker가 Werft 자신에게 보내는 요청(worker gateway, 그리고 설정�
 | 기본 켜짐·꺼짐 | 꺼짐. App을 연결하고 에이전트 **GitHub** 탭에서 저장소를 켜야 합니다. | 꺼짐. 등록한 서버가 없습니다. | 꺼짐. Slack 앱을 설치해야 합니다. | 등록한 저장소와 설정한 object store만 |
 | 관리자가 끄는 법 | **GitHub** 탭의 저장소 스위치를 끄거나 push 정책을 `deny`로 둡니다. | 서버를 지우거나 [도구 권한](/agents/permissions)에서 막습니다. | Slack 앱을 설치하지 않거나 제거합니다. | 에이전트에서 저장소를 뺍니다. |
 
-GitHub 도구는 App에 준 권한과 에이전트에 켠 저장소 안에서만 동작합니다. 저장소 스위치를 처음 켜면 push 정책은 `allow`로 저장됩니다([GitHub 연동](/integrations/github)). 등록한 저장소의 Git 호스트로는 세션 안의 `git push`가 닿지 않습니다. 다른 호스트를 허용 주소로 열고 세션이 키를 들고 있으면 push가 닿을 수 있습니다.
+GitHub 도구는 App에 준 권한과 에이전트에 켠 저장소 안에서만 동작합니다. 저장소 스위치를 처음 켜면 push 정책은 `allow`로 저장됩니다([GitHub 연동](/integrations/github)). 공유 세션 안의 `git push`는 Werft 서버가 받아 [검사한 뒤](/integrations/github#git-push) App 이름으로 보냅니다. 세션이 등록한 저장소의 Git 호스트로 직접 push하는 길은 없습니다. 다른 호스트를 허용 주소로 열고 세션이 키를 들고 있으면 push가 닿을 수 있습니다.
 
 워크스페이스 관리자가 [API 연결](/agents/network-access#api-connections)을 등록하면 그 주소가 열립니다. 워크스페이스 연결은 모든 에이전트에, 에이전트의 연결은 그 에이전트에만 적용됩니다. 에이전트 관리자가 등록한 연결은 [주소를 새로 열지 않습니다](/agents/network-access#api-connection-addresses). egress proxy는 HTTPS를 풀어 보는 요청에만 저장한 키를 붙이고, 요청마다 한 줄을 남깁니다.
 
