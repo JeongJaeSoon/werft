@@ -139,15 +139,21 @@ describe("에이전트 상세의 대화 목록", () => {
     const UNKNOWN = crypto.randomUUID();
     const asked = [USER_ID, KIM, LEFT, UNNAMED, UNKNOWN];
 
-    test.each(["member", "admin"] as const)(
-      "a %s sees each requester's name as the list gives it, and the member list is not read",
-      async (role) => {
+    test.each([
+      ["a member", "member", false],
+      ["one of the team the agent belongs to", "member", true],
+      ["an admin", "admin", false],
+    ] as const)(
+      "%s sees each requester's name as the list gives it, and the member list is not read",
+      async (_, role, ofTeam) => {
         const { api } = renderAt(TAB, {
           ...agentServer().routes,
           "GET /v1/auth/me": () => json(200, me(undefined, role)),
           "GET /v1/my-teams": () =>
             json(200, {
-              items: [{ id: TEAM_ID, name: "결제팀", role: "member" }],
+              items: ofTeam
+                ? [{ id: TEAM_ID, name: "결제팀", role: "member" }]
+                : [],
               next_cursor: null,
             }),
           [`GET ${TURNS}`]: () =>
