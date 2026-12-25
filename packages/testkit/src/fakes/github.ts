@@ -1593,6 +1593,7 @@ export async function startFakeGitHub(
   const server = Bun.serve({
     hostname: options.hostname ?? "127.0.0.1",
     port: options.port ?? 0,
+    maxRequestBodySize: Number.MAX_SAFE_INTEGER,
     async fetch(request) {
       const url = new URL(request.url);
       const path = url.pathname.replace(/^\/api\/v3(?=\/)/, "");
