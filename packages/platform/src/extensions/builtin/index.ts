@@ -45,6 +45,7 @@ export {
   WERFT_THREAD_PEOPLE_TOOL,
 } from "./parts/thread-people.ts";
 export {
+  THREAD_POST_REQUEST_TOOL,
   THREAD_POST_TEXT_MAX,
   THREAD_POST_TOOL,
   threadPostPart,

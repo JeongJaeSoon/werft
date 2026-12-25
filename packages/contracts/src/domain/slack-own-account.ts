@@ -151,13 +151,19 @@ export const SLACK_OWN_ACCOUNT_MESSAGES: Readonly<
 export const slackAccountDocsUrl = (locale: UserLocale): string =>
   `https://jeongjaesoon.github.io/werft/${locale}/agents/permissions/#slack-account-card`;
 
-/** One of those lines with its blanks filled; the values are read once, as they are. */
+/**
+ * One of those lines with its blanks filled; the values are read once, as
+ * they are. With no `web` address its link is left as its words.
+ */
 export function slackOwnAccountText(
   locale: UserLocale,
   word: SlackOwnAccountWord,
   values: Partial<Record<"name" | "server" | "web" | "docs", string>> = {},
 ): string {
-  return SLACK_OWN_ACCOUNT_MESSAGES[locale][word].replace(
+  const said = SLACK_OWN_ACCOUNT_MESSAGES[locale][word];
+  return (
+    values.web === undefined ? said.replace(/<\{web\}\|([^>]*)>/g, "$1") : said
+  ).replace(
     /\{(name|server|web|docs)\}/g,
     (whole, key: keyof typeof values) => values[key] ?? whole,
   );

@@ -1,13 +1,14 @@
 import {
   isRecord,
-  MCP_TOOL_PREFIX,
   SLACK_INTERACTION_ACTIONS,
   type SlackOwnAccountWord,
   slackOwnAccountText,
   type UserLocale,
-  WERFT_MCP_SERVER,
 } from "@werft-ai/contracts";
-import { THREAD_POST_TOOL, type ThreadPostHold } from "@werft-ai/platform";
+import {
+  THREAD_POST_REQUEST_TOOL,
+  type ThreadPostHold,
+} from "@werft-ai/platform";
 import {
   type SlackTextGuard,
   slackAnswerBlocks,
@@ -20,9 +21,6 @@ import {
   type SlackPrompt,
   slackPromptValue,
 } from "./slack-prompts.ts";
-
-/** The post tool as a request names it. */
-export const THREAD_POST_REQUEST_TOOL = `${MCP_TOOL_PREFIX}${WERFT_MCP_SERVER}__${THREAD_POST_TOOL}`;
 
 /** The longest answer the card carries whole, as Slack is sent it. */
 export const THREAD_POST_CARD_TEXT_MAX = 12_000;

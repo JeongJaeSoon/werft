@@ -13,6 +13,7 @@ import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
+import { unpostedAttachedTurns } from "./silent-attached-turns.ts";
 import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
 import { createPostgresThreadPersonalSessionStore } from "./thread-personal-sessions.ts";
 import { createPostgresThreadPostStore } from "./thread-posts.ts";
@@ -304,6 +305,128 @@ describe("a post of a session attached to a thread", () => {
     await client.query("UPDATE linked_accounts SET status = 'stale'");
     expect(await post(of, "The summary.")).toBe("not_attached");
     expect(await outboxRows()).toEqual([]);
+  });
+});
+
+describe("a turn that ended with nothing on its way to the thread", () => {
+  /** The attempt's turn, asked with a Slack message, ended. */
+  const ended = (of: { sessionId: string }, set = "status = 'completed'") =>
+    client.query(
+      `UPDATE turns SET ended_at = now(), slack_message = '{"team_id":"T0ACME","channel_id":"C0ROOM","ts":"1700000000.000200"}'::jsonb, ${set} WHERE session_id = $1`,
+      [of.sessionId],
+    );
+  const unposted = () => unpostedAttachedTurns(db, 10);
+
+  test("is told of once to its person, in their language, even where another organization shares the channel now", async () => {
+    const of = await session();
+    expect(await unposted()).toEqual([]);
+    await ended(of);
+    await heard("external");
+    const [turn, ...more] = await unposted();
+    expect(more).toEqual([]);
+    expect(turn).toEqual({
+      sessionId: of.sessionId,
+      turn: 1,
+      workspaceId: WORKSPACE,
+      agentId: AGENT,
+      slackAppId: SLACK_APP,
+      installationId: INSTALL,
+      channelId: "C0ROOM",
+      threadTs: "1700000000.000100",
+      requesterSlackUserId: "U0MINJI",
+      locale: "ko",
+    });
+    const outbox = createPostgresSlackOutboxStore(db);
+    await outbox.enqueue({
+      workspaceId: WORKSPACE,
+      agentId: AGENT,
+      appId: SLACK_APP,
+      installationId: INSTALL,
+      kind: "notice",
+      channelId: "C0ROOM",
+      threadTs: "1700000000.000100",
+      surfaceUserId: "U0MINJI",
+      sessionId: of.sessionId,
+      sessionLinkId: null,
+      body: { text: "Nothing was posted." },
+      dedupeKey: `thread_post_none:${of.sessionId}:1`,
+    });
+    expect(await unposted()).toEqual([]);
+    expect(
+      (await outbox.claim({ limit: 10, leaseMs: 30_000 })).map((row) => [
+        row.kind,
+        row.surfaceUserId,
+      ]),
+    ).toEqual([["notice", "U0MINJI"]]);
+  });
+
+  test("is not one that posted, but is once Slack refused the post for good", async () => {
+    const of = await session();
+    await post(of, "The summary.");
+    await ended(of);
+    expect(await unposted()).toEqual([]);
+    await client.query("UPDATE slack_outbox SET status = 'failed'");
+    expect(await unposted()).toHaveLength(1);
+  });
+
+  test("is not told of twice when its person was told the post was held back", async () => {
+    const of = await session();
+    await posts().listed(of);
+    await reviewAll(true);
+    expect(await post(of, "The summary.")).toBe("unreviewed");
+    await ended(of);
+    expect(await unposted()).toEqual([]);
+  });
+
+  test("is not one whose person refused the post, and is one where they refused something else", async () => {
+    const of = await session();
+    await ended(of);
+    const refused = async (tool: string) => {
+      await client.query("DELETE FROM pending_requests");
+      await client.query(
+        `INSERT INTO pending_requests (request_id, session_id, turn_id, attempt_id, kind, payload, input_hash, expires_at, resolved_at, answered_at, answer)
+         SELECT 'req-1', session_id, id, attempt_id, 'permission', jsonb_build_object('kind', 'permission', 'tool', $2::text), 'h', now(), now(), now(), '{"decision":"deny"}'::jsonb
+         FROM turns WHERE session_id = $1`,
+        [of.sessionId, tool],
+      );
+    };
+    await refused("mcp__werft__post_to_thread");
+    expect(await unposted()).toEqual([]);
+    await refused("Bash");
+    expect(await unposted()).toHaveLength(1);
+    await client.query("DELETE FROM pending_requests");
+  });
+
+  test.each([
+    ["one its person stopped", "status = 'interrupted'"],
+    ["one asked for on the web", "status = 'completed', slack_message = NULL"],
+    ["one that failed just now", "status = 'failed'"],
+    [
+      "one that ended long ago",
+      "status = 'completed', ended_at = now() - interval '2 hours'",
+    ],
+  ])("is not %s", async (_name, set) => {
+    const of = await session();
+    await ended(of);
+    await client.query(`UPDATE turns SET ${set} WHERE session_id = $1`, [
+      of.sessionId,
+    ]);
+    expect(await unposted()).toEqual([]);
+  });
+
+  test("is one that failed and was not taken up again", async () => {
+    const of = await session();
+    await ended(of);
+    await client.query(
+      "UPDATE turns SET status = 'failed', ended_at = now() - interval '2 minutes' WHERE session_id = $1",
+      [of.sessionId],
+    );
+    expect(await unposted()).toHaveLength(1);
+    await client.query(
+      "INSERT INTO turns (session_id, sequence, message, status, prepended_turn) VALUES ($1, 2, 'again', 'queued', 1)",
+      [of.sessionId],
+    );
+    expect(await unposted()).toEqual([]);
   });
 });
 

@@ -177,6 +177,14 @@ export function createWerftMcpServer(deps: {
     switch (method) {
       case "initialize": {
         const asked = params.protocolVersion;
+        let ofSession: (string | null)[];
+        try {
+          ofSession = await Promise.all(
+            deps.parts.map((part) => part.instructions?.(call) ?? null),
+          );
+        } catch (error) {
+          return faulted("instructions", error);
+        }
         return answer({
           protocolVersion:
             typeof asked === "string" && PROTOCOL_VERSIONS.includes(asked)
@@ -188,7 +196,10 @@ export function createWerftMcpServer(deps: {
             title: "Werft",
             version: deps.version,
           },
-          instructions: WERFT_MCP_INSTRUCTIONS,
+          instructions: [
+            WERFT_MCP_INSTRUCTIONS,
+            ...ofSession.filter((text) => text !== null),
+          ].join("\n\n"),
         });
       }
       case "ping":

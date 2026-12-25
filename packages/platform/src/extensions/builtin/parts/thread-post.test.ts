@@ -3,6 +3,7 @@ import type {
   ThreadPostOutcome,
   ThreadPostTarget,
 } from "../../ports/thread-post-store.ts";
+import { WERFT_MCP_INSTRUCTIONS } from "../instructions.ts";
 import { createWerftMcpServer, werftMcpToolNames } from "../server.ts";
 import { guidePart } from "./guide.ts";
 import {
@@ -115,6 +116,27 @@ function posting(
     faults,
   };
 }
+
+describe("what an engine is told as it connects", () => {
+  const told = async (target: ThreadPostTarget | null) => {
+    const { handle } = posting({ target });
+    const answer = (await handle(
+      GRANT,
+      { jsonrpc: "2.0", id: 1, method: "initialize" },
+      "req-1",
+    )) as { result: { instructions: string } };
+    return answer.result.instructions;
+  };
+
+  test("a session attached to a thread is told how its result gets there, any other nothing more", async () => {
+    expect(await told(null)).toBe(WERFT_MCP_INSTRUCTIONS);
+    const attached = await told(TARGET);
+    expect(attached).toStartWith(WERFT_MCP_INSTRUCTIONS);
+    expect(attached).toContain("nothing you answer here is seen there");
+    // The engine cuts a server's instructions here.
+    expect(attached.length).toBeLessThanOrEqual(4_096);
+  });
+});
 
 // [Security] While a session posts after its requester's review, the engine
 // asks them about every call: the tool's entry says so as it is listed.

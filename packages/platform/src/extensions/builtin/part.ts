@@ -113,6 +113,11 @@ export type WerftMcpPart = {
   tools?: readonly WerftMcpTool[];
   resources?: WerftMcpResources;
   prompts?: readonly WerftMcpPrompt[];
+  /**
+   * What the handshake says to this call's session after the server's own
+   * instructions; null for a session it has nothing to say to.
+   */
+  instructions?(call: WerftMcpCall): Promise<string | null>;
 };
 
 /** What every part is made with. */

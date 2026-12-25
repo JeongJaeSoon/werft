@@ -1,15 +1,11 @@
 import {
-  MCP_TOOL_PREFIX,
   type PlatformPrompt,
   permissionModeOf,
   type RuntimeConfig,
   type SpecSource,
-  WERFT_MCP_SERVER,
 } from "@werft-ai/contracts";
 import { withoutDeniedTools } from "../catalog/index.ts";
-import { THREAD_POST_TOOL } from "../extensions/index.ts";
-
-const THREAD_POST_ENGINE_TOOL = `${MCP_TOOL_PREFIX}${WERFT_MCP_SERVER}__${THREAD_POST_TOOL}`;
+import { THREAD_POST_REQUEST_TOOL } from "../extensions/index.ts";
 
 /**
  * The runtime config a spec source means. The engine's permission mode is
@@ -66,7 +62,7 @@ export function sessionRuntimeConfig(
   // only the sessions that post to a thread have it, and always.
   const tools =
     session.threadAttached === true
-      ? [...allowed, THREAD_POST_ENGINE_TOOL]
+      ? [...allowed, THREAD_POST_REQUEST_TOOL]
       : allowed;
   const limited = tools === config.tools ? config : { ...config, tools };
   const prompt = session.platformPrompt;

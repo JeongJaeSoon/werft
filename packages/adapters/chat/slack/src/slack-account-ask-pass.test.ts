@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import type {
   AccountAskDue,
   AccountAskStanding,
+  AttachedTurnUnposted,
   SurfaceOutboxEntry,
 } from "@werft-ai/platform";
 import { createSlackAccountAskPass } from "./slack-account-ask-pass.ts";
@@ -46,6 +47,8 @@ async function pass(
     slackDown?: boolean;
     enqueue?: (entry: SurfaceOutboxEntry) => void;
     asBefore?: boolean;
+    unposted?: AttachedTurnUnposted[];
+    consoleOrigin?: null;
   } = {},
 ) {
   const steps: string[] = [];
@@ -56,6 +59,7 @@ async function pass(
   };
   const result = await createSlackAccountAskPass({
     store: {
+      unposted: async () => given.unposted ?? [],
       due: async () => given.due ?? [need()],
       standing: async () => ({ ...FREE, ...given.now }),
       opened: async (_id, offered) => {
@@ -85,6 +89,10 @@ async function pass(
       steps.push("carryOut");
     },
     connectUrl: "https://app.example/settings/linked-accounts",
+    consoleOrigin:
+      given.consoleOrigin === undefined
+        ? "https://app.example"
+        : given.consoleOrigin,
     logger: { warn: () => {} },
   })({ limit: 10, deadline: Date.now() + 60_000 });
   return { steps, cards, result };
@@ -152,8 +160,47 @@ describe("asking a turn's requester about their own account", () => {
       kind: "notice",
       surfaceUserId: "U0ASKED",
     });
-    expect(cards[0]?.body.blocks).toBeUndefined();
-    expect(cards[0]?.body.text).toContain("쓰지 않기로 했어요");
+    // In a block: a plain line's mention would be shown as it is written.
+    expect(JSON.stringify(cards[0]?.body.blocks)).toContain(
+      "<@U0ASKED> 님의 Linear 계정을 쓰지 않기로 했어요",
+    );
+  });
+
+  test("one whose own session posted nothing is told so alone, with the way to the web", async () => {
+    const turn: AttachedTurnUnposted = {
+      sessionId: crypto.randomUUID(),
+      turn: 2,
+      workspaceId: "workspace-1",
+      agentId: "agent-1",
+      slackAppId: "app-1",
+      installationId: "installation-1",
+      channelId: "C0ROOM",
+      threadTs: "1700.0001",
+      requesterSlackUserId: "U0ASKED",
+      locale: "en",
+    };
+    const { cards, result } = await pass({ due: [], unposted: [turn] });
+    expect(result.toldUnposted).toBe(1);
+    expect(cards).toHaveLength(1);
+    expect(cards[0]).toMatchObject({
+      kind: "notice",
+      surfaceUserId: "U0ASKED",
+      threadTs: "1700.0001",
+      sessionId: turn.sessionId,
+      sessionLinkId: null,
+      dedupeKey: `thread_post_none:${turn.sessionId}:2`,
+    });
+    expect(JSON.stringify(cards[0]?.body.blocks)).toContain(
+      `<https://app.example/sessions/${turn.sessionId}|see what was done on the web>`,
+    );
+    const nowhere = await pass({
+      due: [],
+      unposted: [turn],
+      consoleOrigin: null,
+    });
+    expect(nowhere.cards[0]?.body.text).toEndWith(
+      "You can see what was done on the web.",
+    );
   });
 
   test.each([
@@ -189,6 +236,6 @@ describe("asking a turn's requester about their own account", () => {
       },
     });
     expect(steps).toEqual(["card", "opened:allow,review,decline", "carryOut"]);
-    expect(result).toEqual({ asked: 1, carriedOut: 1 });
+    expect(result).toEqual({ asked: 1, carriedOut: 1, toldUnposted: 0 });
   });
 });

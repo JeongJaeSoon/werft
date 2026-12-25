@@ -40,6 +40,26 @@ describe("settings files", () => {
     }
   });
 
+  // The one check between a personal session's result and a thread others read
+  // when its person chose to post without looking first.
+  test("[보안] both sets hold a personal result that looks sensitive, and say where the post tool posts", () => {
+    for (const rules of [PLATFORM_AUTO_MODE, TRUSTED_PLATFORM_AUTO_MODE]) {
+      const held = rules.soft_deny.filter((entry) =>
+        entry.startsWith("Werft Personal Results: posting to a Slack thread"),
+      );
+      expect(held).toHaveLength(1);
+      expect(rules.allow.join("\n")).not.toContain("post_to_thread");
+      expect(
+        rules.environment.filter((entry) =>
+          entry.includes("`mcp__werft__post_to_thread`"),
+        ),
+      ).toHaveLength(1);
+    }
+    expect(PLATFORM_AUTO_MODE.environment[1]).toBe(
+      TRUSTED_PLATFORM_AUTO_MODE.environment[1] as string,
+    );
+  });
+
   // A rule that only says "Not covered" allows nothing and blocks nothing; what
   // the platform does not want done on its own is stated as a soft_deny.
   test("reviews and workflows are denied, not left as an empty allow", () => {

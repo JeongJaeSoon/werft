@@ -36,6 +36,7 @@ import { rowsOf } from "../statement-rows.ts";
 import { linkDetached } from "./detached-threads.ts";
 import { askedFootDue } from "./post-foot.ts";
 import { channelGuestsNow, sessionSlackPlace } from "./session-slack-place.ts";
+import { unpostedAttachedTurns } from "./silent-attached-turns.ts";
 import { conversationScopeOf } from "./slack-owner-prompts.ts";
 
 const place = sql`a.id, a.workspace_id AS "workspaceId",
@@ -83,6 +84,8 @@ export function createPostgresAccountAskPassStore(
   db: Database,
 ): AccountAskPassStore {
   return {
+    unposted: (limit) => unpostedAttachedTurns(db, limit),
+
     async due(limit) {
       await dropOldAccountNeeds(db);
       // After the turn's answer, which the thread reads first: a turn that

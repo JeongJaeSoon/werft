@@ -72,7 +72,29 @@ export type AccountAskChosen = AskPlace & {
   attached: { sessionId: string; postMode: ThreadPostMode } | null;
 };
 
+/**
+ * A turn of a session attached to a thread that ended with nothing posted
+ * there, for the line that tells its person so.
+ */
+export type AttachedTurnUnposted = Pick<
+  AskPlace,
+  | "workspaceId"
+  | "agentId"
+  | "requesterSlackUserId"
+  | "slackAppId"
+  | "installationId"
+  | "channelId"
+  | "threadTs"
+> & {
+  sessionId: string;
+  turn: number;
+  /** Its one reader's own language. */
+  locale: UserLocale | null;
+};
+
 export type AccountAskPassStore = {
+  /** The turns whose person is still to be told nothing was posted. */
+  unposted(limit: number): Promise<AttachedTurnUnposted[]>;
   due(limit: number): Promise<AccountAskDue[]>;
   standing(due: AccountAskDue): Promise<AccountAskStanding>;
   /** The need becomes a question its card asks; false when it is none now. */

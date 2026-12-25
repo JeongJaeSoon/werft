@@ -1,11 +1,13 @@
 import { describe, expect, test } from "bun:test";
-import type { ThreadPostHold } from "@werft-ai/platform";
+import {
+  THREAD_POST_REQUEST_TOOL,
+  type ThreadPostHold,
+} from "@werft-ai/platform";
 import { slackAnswerBlocks, slackOutboxGuard } from "./slack-outbox-render.ts";
 import type { SlackPrompt } from "./slack-prompts.ts";
 import {
   slackThreadPostCard,
   THREAD_POST_CARD_TEXT_MAX,
-  THREAD_POST_REQUEST_TOOL,
 } from "./slack-thread-post-card.ts";
 
 // An allow of the post tool posts that very input. So the card that carries

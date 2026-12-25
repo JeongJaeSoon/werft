@@ -61,11 +61,12 @@ export async function slackAccountAskStep(
         logger,
       }),
       connectUrl: slackConnectUrl(consoleOrigin),
+      consoleOrigin,
       logger,
     });
-    const { asked, carriedOut } = await pass(by);
-    if (asked + carriedOut > 0) {
-      logger.info("Slack account question pass", { asked, carriedOut });
+    const done = await pass(by);
+    if (Object.values(done).some((count) => count > 0)) {
+      logger.info("Slack account question pass", done);
     }
   } catch (error) {
     logger.warn("Slack account question pass failed", {
