@@ -53,7 +53,7 @@ worker が Werft 自身へ送るリクエスト（worker gateway と、設定し
 | 項目 | GitHub ツール | MCP サーバー | Slack | リポジトリの取得と checkpoint |
 | --- | --- | --- | --- | --- |
 | 誰が始めるか | エージェントの `mcp__github__` ツール呼び出しと、共有セッション内の `git push` です。 | エージェントの MCP ツール呼び出しです。 | セッションの回答と通知です。 | worker です（clone、fetch、LFS、checkpoint の保存と復元）。 |
-| どこへ | `api.github.com`、`github.com`（GitHub Enterprise は登録したアドレス） | ワークスペースに登録したサーバー URL | `slack.com`、`files.slack.com`、`hooks.slack.com` | 登録したリポジトリの Git ホストと object store の bucket |
+| どこへ | `api.github.com`、`github.com`（GitHub Enterprise は登録したアドレス） | ワークスペースに登録したサーバー URL | `slack.com` | 登録したリポジトリの Git ホストと object store の bucket |
 | どの経路 | egress proxy `3129` → Werft サーバー → GitHub | egress proxy `3129` → MCP サーバー | サーバーが直接送ります。 | egress proxy `3129` → 接続先 |
 | キーは誰が付けるか | サーバーが GitHub App の installation token を付け、App の名前で動作します。 | egress proxy が登録した認証情報を付けます。 | サーバーが Slack token を付けます。 | リポジトリのログインは egress proxy が付け、object store のリクエストは api が 1 件ずつ署名します。 |
 | 何が記録されるか（どこで見るか） | receipt、監査ログ、セッションイベントです。 | セッションイベントと、egress proxy ログの `Credential route` の行です。 | Slack スレッドの投稿です。コンソールで見る送信記録は未確認です。 | リポジトリは接続記録（`route: repository`）、object store は egress proxy ログです。 |
@@ -123,8 +123,6 @@ WebFetch の事前確認をオンにしたまま `api.anthropic.com` を許可�
 | 外向き | api | SSO の OIDC issuer（discovery、key、token） | 通常 `443` | SSO を設定したとき |
 | 外向き | サーバー | `github.com`、`api.github.com`（App token の発行、アカウント連携、パッケージ token の確認、GitHub ツールと push） | `443` | GitHub App か GitHub token を登録したとき |
 | 外向き | api、slack | `slack.com` | `443` | Slack アプリをインストールしたとき |
-| 外向き | api | `files.slack.com` | `443` | 作業が Slack に添付されたファイルを読むとき |
-| 外向き | api | `hooks.slack.com` | `443` | 絵文字で依頼するエージェントを選んだあと、その質問を消すとき |
 | 外向き | api | モデル接続のモデル一覧（`GET /v1/models`） | 接続先アドレスのポート | コンソールで一覧を取得するとき |
 | 外向き | api | ワークスペースの MCP サーバー（接続確認とログイン） | サーバー URL のポート | MCP サーバーを登録したとき |
 | 外向き | サーバー | `OTEL_EXPORTER_OTLP_ENDPOINT` | アドレスのポート | trace の書き出しを設定したとき |
