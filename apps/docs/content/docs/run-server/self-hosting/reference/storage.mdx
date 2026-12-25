@@ -117,7 +117,7 @@ Werft는 세션을 지우는 API를 제공하지 않는다. [안 쓰는 세션 �
 | 지운 기록(id·판 번호·Slack 글의 위치·시각) | bucket `deletions/` | 무기한. [백업보다 오래 남아야 한다](/run-server/self-hosting/backup-and-restore#백업-뒤에-지운-내용) | 없음 | 없음 |
 | 아직 bucket에 쓰지 못한 지운 기록(`pending_deletion_records`) | PostgreSQL | bucket에 쓸 때까지 | API·reconciler | 없음 |
 | 작업 공간 volume | Docker volume / PVC | `stopped`·`paused` `24`시간, 자동 닫기 `14`일 | scheduler | 세션 규칙 작업 공간 TTL |
-| 프로세스 stdout 로그 | json-file / 노드 log driver | Compose 컨테이너당 `50` MB × `5`파일 | 로그 회전 | `x-logging`·노드 설정 |
+| 프로세스 stdout 로그 | json-file / 노드 log driver | Docker는 Compose 서비스와 세션 컨테이너마다 `50` MB × `5`파일(시험용 LocalStack은 제한 없음) | 로그 회전. 세션 컨테이너의 로그는 컨테이너와 함께 삭제 | Compose 서비스는 `x-logging`, 세션 컨테이너는 고정, Kubernetes는 노드 설정 |
 | 미정산 provider 사용량 예약 | PostgreSQL | 정산 시 즉시(비과금 해제 `7`일, 미해제는 유지) | API·reconciler·운영자 CLI | 없음 |
 
 - **본문 저장과 마스킹**: 프롬프트·답변·도구 입출력은 `turns.message`, 세션 이벤트, transcript, 보관 이벤트에 남는다. 이벤트·로그 가림 규칙은 [실행 격리](/run-server/self-hosting/explanation/isolation#로그와-이벤트의-가림)에 있으며 `turns.message`와 transcript는 원문 그대로 보존된다.

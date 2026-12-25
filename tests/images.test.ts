@@ -1168,8 +1168,9 @@ describe("compose and workflow agree with the Dockerfiles", () => {
       ComposeService & {
         logging?: { driver?: string; options?: Record<string, string> };
       }
-    >([CORE]);
-    expect(Object.keys(services).length).toBeGreaterThan(8);
+    >([CORE, DATADOG_OVERLAY]);
+    expect(services["datadog-agent"]).toBeDefined();
+    expect(Object.keys(services).length).toBeGreaterThan(9);
     for (const [name, service] of Object.entries(services)) {
       expect({ name, logging: service.logging }).toEqual({
         name,
