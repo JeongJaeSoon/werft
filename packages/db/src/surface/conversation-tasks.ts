@@ -17,6 +17,7 @@ import { sql } from "drizzle-orm";
 import {
   type AskRow,
   askOfTurn,
+  askSubjectOf,
   conversationKindOf,
   countTaskOpenFailure,
   handSpawnTo,
@@ -86,7 +87,7 @@ export function createPostgresConversationTasks(
           FROM conversation_turns t
           JOIN conversation_topics tp ON tp.id = t.topic_id
           -- A person's ask alone opens a task, never unsolicited talk.
-          JOIN LATERAL ${askOfTurn} e ON true
+          JOIN LATERAL ${askOfTurn()} e ON true
           LEFT JOIN LATERAL (
             SELECT sb.id, sb.surface_kind FROM surface_bindings sb
             WHERE sb.installation_id = t.slack_installation_id
@@ -136,7 +137,7 @@ export function createPostgresConversationTasks(
         wokenBy: turn.woken_by,
         requesterUserId: turn.person_id,
         draft: turn.task_draft,
-        subject: turn.slack_subject,
+        subject: askSubjectOf(turn, turn.installation_id),
         sources: turn.sources,
         traceContext: turn.trace_context,
       } as PendingConversationTask;

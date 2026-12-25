@@ -39,7 +39,7 @@ export async function turnClosedToAsker(
         (SELECT to_jsonb(f) FROM conversation_follow_ups f
           WHERE f.woken_turn_id = t.id) AS woken_by
       FROM conversation_turns t
-      LEFT JOIN ${wokenTurns} w ON w.turn_id = t.id AND w.method = 'wait'
+      LEFT JOIN ${wokenTurns} w ON w.turn_id = t.id
       WHERE t.id = ${turnId}::uuid`),
   );
   if (turn === undefined) return false;

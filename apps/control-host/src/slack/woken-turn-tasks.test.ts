@@ -7,12 +7,13 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import {
   type ConversationTurnId,
+  type SessionId,
   scopesForRole,
   type WaitId,
+  type WebSessionId,
 } from "@werft-ai/contracts";
 import * as schema from "@werft-ai/db";
 import {
-  FOLLOW_UP_CHANNEL,
   followUpArm,
   followUpArmInput,
   followUpDueSince,
@@ -21,11 +22,7 @@ import {
 import { testWorkerGateway } from "@werft-ai/db/testing/gateway";
 import { claimLaunch } from "@werft-ai/db/testing/sessions";
 import { checksSeen } from "@werft-ai/db/testing/waits";
-import {
-  callerFor,
-  type DueFollowUp,
-  type FollowUpRecord,
-} from "@werft-ai/platform";
+import { callerFor, type FollowUpRecord } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import {
   MINUTE,
@@ -67,8 +64,8 @@ const onePass = () => ({ limit: 10, deadline: Date.now() + 30_000 });
 
 type Woke = { id: string; askedTs: string };
 
-/** The person's mention, answered, set a follow-up, and its time came. */
-async function followUpWakes(
+/** The person's mention, answered, set a follow-up. */
+async function followUpArmed(
   thread: Thread,
   askedBy: FollowUpRecord["askedBy"] = { kind: "user", id: w.person.userId },
 ): Promise<Woke> {
@@ -79,19 +76,15 @@ async function followUpWakes(
   );
   if (armed.outcome !== "armed") throw new Error(armed.outcome);
   await w.answered(turnId);
-  await followUpDueSince(w.db, armed.followUp.id, MINUTE);
+  return { id: armed.followUp.id, askedTs: ts };
+}
+
+/** The follow-up's time comes, and wakes the agent. */
+async function followUpComes(id: string): Promise<void> {
+  await followUpDueSince(w.db, id, MINUTE);
+  const [due] = await schema.createPostgresFollowUpStore(w.db).due(10);
+  if (due?.followUp.id !== id) throw new Error("the follow-up is not due");
   // The pass itself only records for now, so its wake is called here.
-  const { followUp } = armed;
-  const due = {
-    followUp,
-    channelId: FOLLOW_UP_CHANNEL,
-    binding: {
-      installationId: w.place.installationId,
-      private: false,
-      externalShared: false,
-      sharingObservedAt: null,
-    },
-  } as DueFollowUp;
   const woke = await createFollowUpWakes({
     ...threadWakeDeps(wakeDeps(), schema.createPostgresToldFollowUps(w.db)),
     late: async () => {
@@ -102,19 +95,17 @@ async function followUpWakes(
     late: false,
     dryRun: false,
     place: await slackFollowUpPlaces(w.db, wakeDeps())(due),
-    text: followUp.note ?? "",
+    text: due.followUp.note ?? "",
   });
   expect(woke.outcome).toBe("queued");
-  return { id: followUp.id, askedTs: ts };
 }
 
-/** The person's mention, answered, waited for checks, and they finished. */
-async function waitWakes(thread: Thread): Promise<Woke> {
+/** The person's mention, answered, waits for checks. */
+async function waitArmed(thread: Thread): Promise<Woke> {
   const { turnId, ts } = await w.askedTurn(thread.topicId);
   const { holder, release } = await followUpHeld(w.db, turnId);
-  const id = randomUUID() as WaitId;
   const armed = await schema.createPostgresConversationWaitStore(w.db).arm({
-    id,
+    id: randomUUID() as WaitId,
     workspaceId: w.world.workspaceId,
     armedTurnId: turnId,
     askedBy: { kind: "user", id: w.person.userId },
@@ -133,6 +124,15 @@ async function waitWakes(thread: Thread): Promise<Woke> {
   if (armed.outcome !== "armed") throw new Error(armed.outcome);
   await release();
   await w.answered(turnId);
+  // The thread's open one for the same, when it had one, is armed anew.
+  const { rows } = await w.client.query<{ id: string }>(
+    "SELECT id FROM agent_waits WHERE state <> 'ended'",
+  );
+  return { id: rows[0]?.id ?? "", askedTs: ts };
+}
+
+/** The checks waited for finish, and wake the agent. */
+async function checksFinish(): Promise<void> {
   const reads = schema.createPostgresWaitReadStore(w.db);
   for (const due of await reads.claimDue({ limit: 1, leaseMs: MINUTE })) {
     await reads.record(due, checksSeen());
@@ -143,8 +143,25 @@ async function waitWakes(thread: Thread): Promise<Woke> {
     kinds: { ask: async () => "member" },
   });
   expect(await wakes(onePass())).toMatchObject({ queued: 1 });
-  return { id, askedTs: ts };
 }
+
+/** A member of the workspace, signed in on the web. */
+const onTheWeb = (userId: string) => {
+  const caller = callerFor(
+    {
+      kind: "user",
+      id: userId,
+      workspace_id: w.world.workspaceId,
+      role: "member",
+      scopes: [...scopesForRole("member")],
+    },
+    { kind: "web" },
+    randomUUID(),
+  );
+  if (caller.actor === undefined) throw new Error("no actor");
+  const webSessionId = randomUUID() as WebSessionId;
+  return { ...caller, actor: { ...caller.actor, webSessionId } };
+};
 
 const sessionTurns = async () =>
   (
@@ -173,9 +190,115 @@ const effectOf = async (turnId: ConversationTurnId) =>
   ).rows[0];
 
 describe.each([
-  ["a follow-up", "follow_up", followUpWakes],
-  ["a thread's wait", "wait", waitWakes],
-] as const)("the task of a turn %s woke", (_what, method, wakes) => {
+  ["a follow-up", "follow_up", followUpArmed, followUpComes],
+  ["a thread's wait", "wait", waitArmed, checksFinish],
+] as const)("the task of a turn %s woke", (_what, method, arms, comes) => {
+  const wakes = async (thread: Thread) => {
+    const armed = await arms(thread);
+    await comes(armed.id);
+    return armed;
+  };
+
+  /**
+   * What the person had set in the thread of their task ended with the task
+   * started over, before its first turn or after it, and `by` set it again.
+   */
+  async function armedAgainBy(
+    by: { userId: string },
+    { ran }: { ran: boolean },
+  ): Promise<string> {
+    const thread = await w.newThread();
+    await wakes(thread);
+    await w.runNext(SPAWN);
+    await w.endings();
+    const [task] = await sessionTurns();
+    const sessionId = (task?.session_id ?? "") as SessionId;
+    if (ran) {
+      await w.client.query(
+        "UPDATE turns SET status = 'completed', started_at = now(), ended_at = now()",
+      );
+      await w.client.query("DELETE FROM queue_messages");
+    }
+    const { id } = await arms(thread);
+    const over = await schema.createPostgresSessionStops(w.db).cancelQueued({
+      principal: onTheWeb(w.person.userId),
+      sessionId,
+      idempotencyKey: randomUUID(),
+      restart: true,
+    });
+    expect(over).toMatchObject({ outcome: "cancelled", closed: !ran });
+    // The Slack role's pass, which lets the thread of a closed task go.
+    const outbox = schema.createPostgresSlackOutboxStore(w.db);
+    await outbox.advanceAnswered();
+    expect(await outbox.closeFinishedLinks(10)).toBe(ran ? 0 : 1);
+    const again = await schema.createPostgresSessionRestartStore(w.db).rearm({
+      principal: onTheWeb(by.userId),
+      sessionId,
+      type: method,
+      id,
+      receiptId: randomUUID(),
+    });
+    if (again.outcome !== "armed") throw new Error(again.outcome);
+    await comes(again.id);
+    return again.id;
+  }
+
+  test.each([
+    ["opens as theirs, the task before it closed unstarted", false, "opened"],
+    ["goes to the open task as theirs", true, "routed"],
+  ] as const)(
+    "armed again by another member, it %s",
+    async (_name, ran, effect) => {
+      const other = await w.linkedPerson("U0OTHER");
+      const id = await armedAgainBy(other, { ran });
+      const { turnId } = await w.runNext(SPAWN);
+      await w.endings();
+      expect((await effectOf(turnId))?.task_effect).toBe(effect);
+      const made = await sessionTurns();
+      expect(made).toHaveLength(2);
+      expect(made[1]).toMatchObject({
+        requester_kind: "agent",
+        requester_auth: {
+          method,
+          [`${method}_id`]: id,
+          root: { requester_kind: "user", requester_id: other.userId },
+        },
+      });
+      const auth = JSON.stringify(made[1]?.requester_auth);
+      expect(auth).toContain(other.linkId);
+      expect(auth).not.toContain(w.person.userId);
+      expect(auth).not.toContain(w.person.linkId);
+    },
+  );
+
+  test.each([
+    [
+      "took their Slack account back",
+      "unlinked",
+      "UPDATE linked_accounts SET status = 'revoked', revoked_at = now(), revoked_reason = 'unlinked' WHERE user_id = $1",
+    ],
+    [
+      "is deactivated",
+      "disabled",
+      "UPDATE memberships SET disabled_at = now() WHERE user_id = $1",
+    ],
+  ])(
+    "[보안] armed again by another member who %s, it is refused, whoever asked first",
+    async (_name, reason, change) => {
+      const other = await w.linkedPerson("U0OTHER");
+      await armedAgainBy(other, { ran: false });
+      const { turnId } = await w.runNext(SPAWN);
+      await w.client.query(change, [other.userId]);
+      expect(await w.tasks().spawn(turnId)).toBe("refused");
+      expect(
+        w.sink.records
+          .filter((line) => line.message === "Conversation task refused")
+          .at(-1)?.fields?.reason,
+      ).toBe(reason);
+      expect(await sessionTurns()).toHaveLength(1);
+    },
+  );
+
   test("opens in the thread as the agent's own work, the person who asked its root; run again it makes no other", async () => {
     const thread = await w.newThread();
     const woke = await wakes(thread);
@@ -271,17 +394,7 @@ describe.each([
     await w.endings();
     const [first] = await sessionTurns();
     const narrowed = await schema.createPostgresSessionShareStore(w.db).set({
-      principal: callerFor(
-        {
-          kind: "user",
-          id: w.person.userId,
-          workspace_id: w.world.workspaceId,
-          role: "member",
-          scopes: [...scopesForRole("member")],
-        },
-        { kind: "web" },
-        randomUUID(),
-      ),
+      principal: onTheWeb(w.person.userId),
       ownerId: w.world.workspaceId,
       workspaceId: w.world.workspaceId,
       sessionId: first?.session_id ?? "",
@@ -373,10 +486,11 @@ describe.each([
 });
 
 test("[보안] with no Werft user behind the follow-up, its turn may only answer or keep quiet, and a task it decided anyway opens nothing", async () => {
-  await followUpWakes(await w.newThread(), {
+  const { id } = await followUpArmed(await w.newThread(), {
     kind: "slack_user",
     id: w.person.slackUserId,
   });
+  await followUpComes(id);
   const { turnId, turn } = await w.runNext(SPAWN);
   expect([...(turn.decision_tools ?? [])].sort()).toEqual([
     "no_reply",

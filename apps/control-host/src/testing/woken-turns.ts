@@ -107,24 +107,29 @@ export async function wokenTurnWorld(
   const admin = await newPerson(db, world.workspaceId, "admin");
   // Another of its team: the agent runs on when a test has the person leave.
   await teamPerson(db, world.workspaceId);
-  const userId = await teamPerson(db, world.workspaceId);
-  const person = { userId, slackUserId: "U0ASKER", linkId: randomUUID() };
-  await db.insert(schema.linkedAccounts).values({
-    id: person.linkId,
-    workspaceId: world.workspaceId,
-    userId,
-    provider: "slack",
-    externalTenant: FOLLOW_UP_TEAM,
-    externalUserId: person.slackUserId,
-    verifiedVia: "slack_oidc",
-    verifiedAt: new Date(),
-  });
-  await db.insert(schema.slackPeopleKinds).values({
-    installationId: place.installationId,
-    slackUserId: person.slackUserId,
-    kind: "member",
-    seenAt: new Date(),
-  });
+  const linkedPerson = async (slackUserId: string) => {
+    const userId = await teamPerson(db, world.workspaceId);
+    const linkId = randomUUID();
+    await db.insert(schema.linkedAccounts).values({
+      id: linkId,
+      workspaceId: world.workspaceId,
+      userId,
+      provider: "slack",
+      externalTenant: FOLLOW_UP_TEAM,
+      externalUserId: slackUserId,
+      verifiedVia: "slack_oidc",
+      verifiedAt: new Date(),
+    });
+    await db.insert(schema.slackPeopleKinds).values({
+      installationId: place.installationId,
+      slackUserId,
+      kind: "member",
+      seenAt: new Date(),
+    });
+    return { userId, slackUserId, linkId };
+  };
+  const person = await linkedPerson("U0ASKER");
+  const { userId } = person;
 
   let posts = 0;
   /** The `ts` of a post nobody made before. */
@@ -165,6 +170,8 @@ export async function wokenTurnWorld(
     catalog,
     nextTs,
     tasks,
+    /** Another member of its team who linked their Slack account. */
+    linkedPerson,
 
     async newThread(): Promise<Thread> {
       const threadTs = nextTs();

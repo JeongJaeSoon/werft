@@ -1,9 +1,17 @@
-import type { ConversationTurnId } from "@werft-ai/contracts";
+import {
+  type AgentId,
+  type ConversationTurnId,
+  INSTALLATION_SESSION_SCOPE_VALUES,
+  type SlackUserKind,
+  type SurfaceCeiling,
+  type SurfaceChannelKind,
+} from "@werft-ai/contracts";
 import type {
   ConversationTurnSurfaceSubject,
   WokenBy,
 } from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
+import { slackAccountOf } from "../access-control/index.ts";
 
 // Whose request a turn may open a task for, or hand to one: the person whose
 // mention it answers, or the one something they asked for woke it for. An
@@ -40,38 +48,48 @@ export const wokenForUser = (turnId: SQL) => sql`EXISTS (
   SELECT 1 FROM ${wokenTurns} woke
   WHERE woke.turn_id = ${turnId} AND woke.asked_by_kind = 'user')`;
 
+/** Whom a woken turn is for, and its channel, as both are now. */
+type AskerNow = {
+  account_id: string;
+  revision: number;
+  slack_user_id: string;
+  kind: SlackUserKind | null;
+  /** Null when the agent is out of the channel. */
+  binding: {
+    id: string;
+    channel_kind: SurfaceChannelKind;
+    ceiling: SurfaceCeiling;
+  } | null;
+};
+
 /**
  * The ask behind the turn aliased `t`, to join LATERAL: one row, or none for
- * a turn that hands nothing on. `ts` is the post that asked and
- * `slack_subject` what it was judged on; a woken turn's are those of the
- * mention it rests on, days old as may be: the channel's ceiling
- * is the one it has now, and the person is judged by their linked accounts too.
+ * a turn that hands nothing on. `ts` is the post that asked, for a woken turn
+ * the mention it rests on, which may be another person's than the one the
+ * turn is for: `askSubjectOf` says what the ask is judged on.
  */
-export const askOfTurn = sql`(
+export const askOfTurn = () => sql`(
   SELECT e.team_id, e.channel_id, e.ts, t.requester_id AS person_id,
-    t.slack_subject, NULL::jsonb AS woken_by
+    t.slack_subject, NULL::jsonb AS asker_now, NULL::jsonb AS woken_by
   FROM conversation_engagements e
   WHERE e.conversation_turn_id = t.id AND e.kind = 'mention'
     AND t.requester_kind = 'user'
   UNION ALL
-  SELECT wc.team_id, wc.channel_id, woke.source_ts, woke.asked_by_id,
-    (SELECT jsonb_set(asked.slack_subject, '{subject,surface}',
-        (asked.slack_subject #> '{subject,surface}') || jsonb_build_object(
-          'judged_again', true,
-          'ceiling', coalesce(
-            (SELECT jsonb_build_object('actions', to_jsonb(sb.ceiling_actions),
-                'disclosure', sb.ceiling_disclosure)
-              FROM surface_bindings sb
-              WHERE sb.installation_id = t.slack_installation_id
-                AND sb.agent_id = t.agent_id AND sb.revoked_at IS NULL
-                AND sb.external_surface_id = wc.channel_id),
-            '{"actions": [], "disclosure": "summary"}'::jsonb)))
-      FROM conversation_engagements e
-      JOIN conversation_turns asked ON asked.id = e.conversation_turn_id
-        AND asked.requester_id = woke.asked_by_id
-      WHERE e.workspace_id = woke.workspace_id AND e.team_id = wc.team_id
-        AND e.channel_id = wc.channel_id AND e.ts = woke.source_ts
-        AND e.agent_id = woke.agent_id AND e.kind = 'mention'),
+  SELECT wc.team_id, wc.channel_id, woke.source_ts, woke.asked_by_id, NULL::jsonb,
+    (SELECT to_jsonb(account) || jsonb_build_object('binding',
+        (SELECT jsonb_build_object('id', sb.id, 'channel_kind', sb.surface_kind,
+            'ceiling', jsonb_build_object(
+              'actions', to_jsonb(sb.ceiling_actions),
+              'disclosure', sb.ceiling_disclosure))
+          FROM surface_bindings sb
+          WHERE sb.installation_id = t.slack_installation_id
+            AND sb.agent_id = t.agent_id AND sb.revoked_at IS NULL
+            AND sb.external_surface_id = wc.channel_id))
+      FROM ${slackAccountOf({
+        workspaceId: sql`woke.workspace_id`,
+        teamId: sql`wc.team_id`,
+        userId: sql`woke.asked_by_id`,
+      })} account),
     jsonb_build_object('method', woke.method, woke.method || '_id', woke.id)
   FROM ${wokenTurns} woke
   JOIN conversations wc ON wc.id = woke.conversation_id
@@ -84,8 +102,51 @@ export type AskRow = {
   ts: string;
   person_id: string;
   slack_subject: ConversationTurnSurfaceSubject | null;
+  asker_now: AskerNow | null;
   woken_by: WokenBy | null;
 };
+
+/**
+ * What an ask is judged on: what its post was, or for a woken turn, the Slack
+ * account of the person it is for, never of whoever wrote the post it goes on
+ * from. Null when they have had no account in the team.
+ */
+export function askSubjectOf(
+  turn: AskRow & { workspace_id: string; agent_id: string },
+  installationId: string,
+): ConversationTurnSurfaceSubject | null {
+  if (turn.woken_by === null) return turn.slack_subject;
+  const { asker_now: asker, workspace_id: workspaceId } = turn;
+  if (asker === null) return null;
+  const { binding, kind } = asker;
+  return {
+    slackUserId: asker.slack_user_id,
+    subject: {
+      principal: {
+        kind: "installation",
+        id: installationId,
+        owner_id: workspaceId,
+        workspace_id: workspaceId,
+        scopes: [...INSTALLATION_SESSION_SCOPE_VALUES],
+      },
+      actor_user_id: turn.person_id,
+      linked_account: { id: asker.account_id, revision: asker.revision },
+      surface: {
+        kind: "slack",
+        ...(binding && {
+          binding_id: binding.id,
+          channel_kind: binding.channel_kind,
+        }),
+        // One Slack has not told of is refused.
+        ...(kind && { slack_user_kind: kind }),
+        ceiling: binding?.ceiling ?? { actions: [], disclosure: "summary" },
+        agent_id: turn.agent_id as AgentId,
+        channel_id: turn.channel_id,
+        judged_again: true,
+      },
+    },
+  };
+}
 
 const WOKEN_OPENER = "turn:";
 
