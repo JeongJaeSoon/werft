@@ -308,7 +308,8 @@ function verdictColumns(record: M1Record) {
  * read deleted, is voided. The marks of what it read are locked to the end of
  * `tx` either way, so call it before the gate, as a hold takes a mark's lock
  * before the agent's row. A called judgment that failed is voided alike, so it
- * keeps no deleted message's place; one never called read nothing.
+ * keeps no deleted message's place; one never called read nothing, unless what
+ * it read is its reason (`addressed_to_other_agent`).
  */
 async function voidedBy(
   tx: Database,
@@ -323,7 +324,10 @@ async function voidedBy(
   /** Now, under the marks' locks: when a judgment again reads its input. */
   at: string;
 } | null> {
-  if (record.attempts === 0 || messages.length === 0) return null;
+  const readNothing =
+    record.attempts === 0 &&
+    record.verdict.reason !== "addressed_to_other_agent";
+  if (readNothing || messages.length === 0) return null;
   const changes = await lockedReadChanges(tx, {
     ...place,
     messages,

@@ -18,6 +18,7 @@ import {
 } from "@werft-ai/contracts";
 import {
   conversationCallReserve,
+  createM1Judge,
   derivedSecretKey,
   hashConversationCallToken,
   type M1Judge,
@@ -35,6 +36,7 @@ import { saveBudgetLimit } from "../limits/budget-accounts.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { installationConfig, memberTeams } from "../schema.ts";
+import { createPostgresBoundReplyStore } from "../surface/bound-replies.ts";
 import { createPostgresJudgmentReviewStore } from "../surface/judgment-review.ts";
 import {
   createPostgresJudgmentAnswers,
@@ -1268,6 +1270,180 @@ describe("an unasked turn the budget refused, told in its thread", () => {
       expect(await retries().tell(turnId, line)).toBe("silent");
     }
     expect(await lines()).toEqual([]);
+  });
+});
+
+describe("a reply that calls another agent alone", () => {
+  const REPLY = "100.000005";
+  const BODY = "<@U0NEXT> and on Friday?";
+  // Fails the test when the model is called.
+  const byRule = createM1Judge({
+    gate: async () => true,
+    bots: async () => ({
+      own: ["U0AGENT"],
+      known: ["U0NEXT"],
+      isBot: async () => false,
+    }),
+    release: async () => ({
+      outcome: "ready",
+      releaseId: "release-1",
+      connectionId: "connection-1",
+      model: "model-1",
+      instructions: "",
+    }),
+    context: {
+      assemble: async () => {
+        throw new Error("no context is read");
+      },
+    },
+    executor: {
+      run: async () => {
+        throw new Error("no model is called");
+      },
+    },
+  });
+  const judge = async (by: Pick<M1Judge, "judge"> = byRule) => {
+    const spoken: M1Spoken[] = [];
+    await runReplyJudgments({
+      store: createPostgresM1JudgmentStore(db),
+      judge: by,
+      speaker: { speak: async (each) => void spoken.push(each) },
+      logger: { warn: () => {}, info: () => {} },
+      deadline: Number.POSITIVE_INFINITY,
+    });
+    expect(spoken).toEqual([]);
+    return (
+      await client.query(
+        "SELECT grade, outcome, decision, reason FROM conversation_judgments",
+      )
+    ).rows;
+  };
+  const leftToIt = (grade: string) => [
+    {
+      grade,
+      outcome: "not_called",
+      decision: "quiet",
+      reason: "addressed_to_other_agent",
+    },
+  ];
+  const engagedReply = (at: Place) =>
+    db.transaction((tx) =>
+      holdBufferedInput(
+        tx,
+        { workspaceId: WORKSPACE, agentId: AGENT, teamId: TEAM },
+        {
+          topicId: at.topicId,
+          channelId: CHANNEL,
+          ts: REPLY,
+          buffered: { body: BODY, slackUserId: "U0P" },
+          judgment: "m1_engaged",
+        },
+      ),
+    );
+
+  test("in a thread the agent took part in: no model, no turn, and the reason kept", async () => {
+    await engagedReply(await place());
+    expect(await judge()).toEqual(leftToIt("m1_engaged"));
+  });
+
+  test("edited to ask the agent before its record is written: judged again on the new text", async () => {
+    await engagedReply(await place());
+    let looks = 0;
+    const rows = await judge({
+      judge: async (subject, options) => {
+        looks += 1;
+        if (looks > 1) {
+          expect(subject.posts.map((post) => post.body)).toEqual(["anyone?"]);
+          return {
+            record: {
+              verdict: {
+                outcome: "judged",
+                decision: "quiet",
+                reason: "unclear",
+              },
+              refs: [REPLY],
+              sources: { keys: [], overflow: false },
+              releaseId: "release-1",
+              callKey: conversationCallKeySchema.parse(`${subject.key}:m1`),
+              attempts: 1,
+              summary: null,
+              target: null,
+            },
+            left: [],
+            modelCalled: true,
+          };
+        }
+        const first = await byRule.judge(subject, options);
+        const editedAt = new Date();
+        await client.query(
+          "INSERT INTO edited_sources (workspace_id, team_id, channel_id, ts, edited_at) VALUES ($1, $2, $3, $4, $5)",
+          [WORKSPACE, TEAM, CHANNEL, REPLY, editedAt.toISOString()],
+        );
+        await db.transaction((tx) =>
+          editBufferedMessage(tx, {
+            workspaceId: WORKSPACE,
+            teamId: TEAM,
+            channelId: CHANNEL,
+            ts: REPLY,
+            at: editedAt,
+            body: "anyone?",
+          }),
+        );
+        return first;
+      },
+    });
+    expect(looks).toBe(2);
+    expect(rows).toHaveLength(2);
+    expect(rows).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ reason: "voided_by_edit" }),
+        expect.objectContaining({ outcome: "judged", reason: "unclear" }),
+      ]),
+    );
+  });
+
+  test("in a thread of work going on: the work does not get it", async () => {
+    const at = await place();
+    const fence = { id: randomUUID(), claimToken: randomUUID() };
+    await client.query(
+      `INSERT INTO slack_inbound_events (id, workspace_id, agent_id,
+        slack_app_id, team_id, app_id, event_id, event_type, status, payload,
+        claim_token, lease_expires_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, 'message', 'received', '{}', $8,
+        now() + interval '5 minutes')`,
+      [
+        fence.id,
+        WORKSPACE,
+        AGENT,
+        randomUUID(),
+        TEAM,
+        APP,
+        randomUUID(),
+        fence.claimToken,
+      ],
+    );
+    const look = () =>
+      createPostgresBoundReplyStore(db).taskReply({
+        kind: "channel",
+        workspaceId: WORKSPACE,
+        agentId: AGENT,
+        teamId: TEAM,
+        channelId: CHANNEL,
+        fence,
+        topicId: at.topicId,
+        ts: REPLY,
+        body: BODY,
+        slackUserId: "U0P",
+        rule: { decision: "skip", reason: "addressed_to_other_user" },
+        waitMs: 30_000,
+        sessionId: randomUUID(),
+        stopKeyPrefix: "slack-stop:",
+      });
+    expect(await look()).toBe("waiting");
+    expect(await judge()).toEqual(leftToIt("m1_to_task"));
+    expect(await look()).toBe("quiet");
+    // Its held text gone, the record still answers for it.
+    expect(await look()).toBe("quiet");
   });
 });
 

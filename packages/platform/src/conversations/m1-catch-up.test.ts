@@ -78,6 +78,7 @@ function channel(options: {
 
   const judge = createM1Judge({
     gate: async () => true,
+    bots: async () => ({ own: [], known: [], isBot: async () => false }),
     release: async () => ready,
     context: {
       assemble: async (_ref, input) => ({

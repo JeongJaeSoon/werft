@@ -1169,6 +1169,93 @@ describe("judgment batches", () => {
       ]);
     });
 
+    test.each([
+      ["beside others: only the others are judged", ["anyone?"], 1],
+      ["alone: the model is not called", [], 0],
+    ] as const)(
+      "a post that names another agent alone, %s, and it leaves the buffer with its reason kept",
+      async (_name, others, calls) => {
+        const named = await post(0, "<@U0NEXT> look");
+        const rest: string[] = [];
+        for (const body of others) rest.push(await post(0, body));
+        const contents: string[] = [];
+        const judge = createM1Judge({
+          gate: async () => true,
+          bots: async () => ({
+            own: ["U0BOT"],
+            known: ["U0NEXT"],
+            isBot: async () => false,
+          }),
+          release: async () => ({
+            outcome: "ready",
+            releaseId: RELEASE,
+            connectionId: "connection-1",
+            model: "model-1",
+            instructions: "",
+          }),
+          context: {
+            assemble: async (_ref, input) => ({
+              ...fitContext({ ...input, fragments: [] }),
+              unreadable: 0,
+              summaryVersion: 0,
+            }),
+          },
+          executor: {
+            run: (async (run: { messages: { content: string }[] }) => {
+              contents.push(String(run.messages[0]?.content));
+              return {
+                outcome: "answered",
+                callId: randomUUID(),
+                value: { decision: "quiet", reason: "unclear" },
+              };
+            }) as never,
+          },
+        });
+        await runJudgmentBatches({
+          store: createPostgresJudgmentBatchStore(db),
+          judge: createM1BatchJudge({
+            judge,
+            store: createPostgresM1JudgmentStore(db),
+          }),
+          logger: quiet,
+          deadline: Number.POSITIVE_INFINITY,
+          now: () => at(15 * SEC),
+        });
+        expect(contents).toHaveLength(calls);
+        expect(contents.join()).not.toContain("U0NEXT");
+        const { rows } = await client.query(
+          `SELECT outcome, decision, reason, attempts, refs
+           FROM conversation_judgments ORDER BY refs`,
+        );
+        expect(rows).toEqual([
+          {
+            outcome: "not_called",
+            decision: "quiet",
+            reason: "addressed_to_other_agent",
+            attempts: 0,
+            refs: [named],
+          },
+          ...rest.map((ts) => ({
+            outcome: "judged",
+            decision: "quiet",
+            reason: "unclear",
+            attempts: 1,
+            refs: [ts],
+          })),
+        ]);
+        expect(
+          (
+            await client.query(
+              "SELECT 1 FROM conversation_inputs WHERE buffer_expires_at IS NOT NULL",
+            )
+          ).rows,
+        ).toEqual([]);
+        expect(
+          (await client.query("SELECT state FROM judgment_batches")).rows,
+        ).toEqual([{ state: "judged" }]);
+      },
+    );
+
     describe("a batch's judgment waiting on the provider's limit", () => {
       type Answer = "limit" | { limitFor: number } | "quiet";
 
@@ -1187,6 +1274,7 @@ describe("judgment batches", () => {
         const calls: number[] = [];
         const judge = createM1Judge({
           gate: async () => true,
+          bots: async () => ({ own: [], known: [], isBot: async () => false }),
           release: async () => ({
             outcome: "ready",
             releaseId: RELEASE,
@@ -1423,6 +1511,7 @@ describe("judgment batches", () => {
         let awake = 0;
         const real = createM1Judge({
           gate: async () => true,
+          bots: async () => ({ own: [], known: [], isBot: async () => false }),
           release: async (subject) => ({
             outcome: "ready",
             releaseId: RELEASE,
@@ -1468,6 +1557,7 @@ describe("judgment batches", () => {
             }),
         });
         const judge: typeof real = {
+          ...real,
           judge: async (subject, options) => {
             awake += 1;
             try {

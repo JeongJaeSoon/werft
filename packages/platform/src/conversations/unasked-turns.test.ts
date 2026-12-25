@@ -81,6 +81,7 @@ const judgeWith = (
   target: string | null,
   taskReplyKind?: M1Record["taskReplyKind"],
 ): M1Judge => ({
+  namingBots: async () => null,
   judge: async (subject) => ({
     record: {
       ...recordOf(subject, verdict, target),

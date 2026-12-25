@@ -12,6 +12,7 @@ import {
   createPostgresLinkedAccountStore,
   createPostgresM1JudgmentStore,
   createPostgresMentionTurnStatuses,
+  createPostgresSlackAppStore,
   createPostgresSummaryFoldContexts,
   createPostgresSummaryFoldStore,
 } from "@werft-ai/db";
@@ -31,6 +32,7 @@ import {
 import { installedRuntimeKinds } from "../api/catalog-config.ts";
 import { createUnsolicitedConversationTurns } from "../api/conversation-runtime.ts";
 import { judgmentBufferDiskBytesFromEnv } from "../judgment-buffer-disk.ts";
+import { agentSlackBotToken } from "./chat-slack.ts";
 import { wireConversationCallExecutor } from "./conversation-calls.ts";
 import {
   type SlackProposalStartDeps,
@@ -93,6 +95,9 @@ export function m1ReleaseOf(
     : { outcome: "unavailable", releaseId: release.id };
 }
 
+/** How many accounts' kinds are kept before they are asked anew. */
+const BOT_KINDS_KEPT = 10_000;
+
 /**
  * M1's judge over PostgreSQL: the buffer's batches and the replies of bound or
  * lately engaged threads, judged on the agent's active release and recorded;
@@ -119,9 +124,47 @@ export function wireM1JudgmentRunner(deps: Deps) {
       installedRuntimeKinds,
     );
   }
+  const apps = createPostgresSlackAppStore(deps.db, deps.secretKey);
+  // What Slack told of an account's kind, which never changes; a refusal is
+  // not kept, and is asked again.
+  const botKinds = new Map<string, boolean>();
   const judge = createM1Judge({
     gate,
     release,
+    async bots({ workspaceId, agentId, teamId }) {
+      const facts = await apps.getAllowedBots(workspaceId, agentId);
+      const install = facts?.install;
+      return {
+        own: install?.teamId === teamId ? [install.botUserId] : [],
+        known: facts?.werftBotUserIds ?? [],
+        async isBot(slackUserId) {
+          const key = `${teamId}:${slackUserId}`;
+          const kept = botKinds.get(key);
+          if (kept !== undefined) return kept;
+          try {
+            const token = await agentSlackBotToken(
+              { apps, secrets: deps.proposals.secrets() },
+              workspaceId,
+              agentId,
+            );
+            if (token === null) return false;
+            const user = await deps.proposals.botApi.userInfo(
+              token,
+              slackUserId,
+            );
+            if (botKinds.size >= BOT_KINDS_KEPT) botKinds.clear();
+            botKinds.set(key, user.is_bot === true);
+            return user.is_bot === true;
+          } catch (error) {
+            deps.logger.warn("Slack account named in a post not told apart", {
+              agent_id: agentId,
+              error: error instanceof Error ? error.name : "error",
+            });
+            return false;
+          }
+        },
+      };
+    },
     context: createPostgresJudgmentContexts(deps.db),
     executor,
   });

@@ -102,6 +102,7 @@ const judgeOf = (
     subjects,
     rejudged,
     caughtUpSubjects,
+    namingBots: async () => null,
     judge: async (subject, options) => {
       subjects.push(subject);
       rejudged.push(options.rejudge === true);
@@ -641,6 +642,105 @@ describe("the summary line", () => {
     expect(lines).toHaveLength(2);
     expect(recorded[1]?.record.summary).toBe("written");
   });
+});
+
+describe("a batch's posts that name other agents or bots alone", () => {
+  // Judges the rest quiet, telling apart the posts that start with the name.
+  const judgeTelling = () => ({
+    ...judgeOf(async (subject) => judgedQuiet(subject)),
+    namingBots: async (subject: M1Subject) => {
+      const posts = subject.posts.filter((post) => post.body.startsWith("<@"));
+      return posts.length === 0
+        ? null
+        : {
+            posts,
+            record: recordOf(
+              { ...subject, posts },
+              {
+                outcome: "not_called",
+                decision: "quiet",
+                reason: "addressed_to_other_agent",
+              },
+            ),
+          };
+    },
+  });
+  const named = (batch: JudgmentBatch, at: number) => {
+    const input = batch.inputs[at];
+    if (input === undefined) throw new Error("no such post");
+    input.body = "<@U0NEXT> look";
+    return input;
+  };
+
+  test("are recorded apart, the rest kept, and the rest judged without them", async () => {
+    const batch = batchOf("1.1", "1.2", "1.3");
+    const second = named(batch, 1);
+    const judge = judgeTelling();
+    const { recorded, kept, store } = batchStore();
+    const result = await createM1BatchJudge({ judge, store }).judge(batch);
+    expect(
+      recorded.map(({ record, judged }) => [
+        record.verdict.reason,
+        record.refs,
+        judged.length,
+      ]),
+    ).toEqual([
+      ["addressed_to_other_agent", ["1.2"], 1],
+      ["human_conversation", ["1.1", "1.3"], 2],
+    ]);
+    expect(recorded[0]?.judged).toEqual([second.inputId]);
+    expect(kept[0]).toEqual(
+      batch.inputs.filter((post) => post !== second).map((p) => p.inputId),
+    );
+    expect(judge.subjects.map((s) => s.posts.map((p) => p.ts))).toEqual([
+      ["1.1", "1.3"],
+    ]);
+    expect(result).toEqual({ modelCalled: true, left: [] });
+  });
+
+  test("being all of it, the judge is not asked", async () => {
+    const batch = batchOf("1.1", "1.2");
+    named(batch, 0);
+    named(batch, 1);
+    const judge = judgeTelling();
+    const { recorded, store } = batchStore();
+    const result = await createM1BatchJudge({ judge, store }).judge(batch);
+    expect(judge.subjects).toEqual([]);
+    expect(recorded.map(({ record }) => record.refs)).toEqual([["1.1", "1.2"]]);
+    expect(result).toEqual({ modelCalled: false, left: [] });
+  });
+
+  test.each([
+    ["no longer naming them alone is judged with the rest", "anyone?", 1],
+    ["still naming them alone is left to them", "<@U0NEXT> look here", 2],
+  ])(
+    "one edited before its record is written is read again: %s",
+    async (_name, body, records) => {
+      const batch = batchOf("1.1", "1.2");
+      const first = named(batch, 0);
+      const judge = judgeTelling();
+      const { recorded, store } = batchStore([
+        {
+          outcome: "voided",
+          reason: "voided_by_edit",
+          remaining: [
+            { inputId: first.inputId, ts: "1.1", body, editMark: "m1" },
+          ],
+          readAt: "t1",
+        },
+      ]);
+      await createM1BatchJudge({ judge, store }).judge(batch);
+      expect(
+        recorded.filter(
+          ({ record }) => record.verdict.reason === "addressed_to_other_agent",
+        ),
+      ).toHaveLength(records);
+      expect(recorded.at(-1)?.readAt).toBe("t1");
+      expect(judge.subjects.map((s) => s.posts.map((p) => p.body))).toEqual([
+        records === 1 ? [body, "post 1.2"] : ["post 1.2"],
+      ]);
+    },
+  );
 });
 
 describe("createM1BatchJudge when posts change during judgment", () => {

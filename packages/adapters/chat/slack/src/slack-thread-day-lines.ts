@@ -57,6 +57,12 @@ export function dmOffHandling(input: {
   return input.userKind === "external" ? "silent" : "tell";
 }
 
+/** How a line said once a day is said: see `lineOnceADay`. */
+export type DayLineHow = Pick<
+  Parameters<typeof lineOnceADay>[1],
+  "alone" | "inReaderLocale" | "agentStop"
+>;
+
 /**
  * A line once a UTC day per person and line in the channel, whichever
  * thread they write in. `alone`: said to the writer alone, for `reason`;
