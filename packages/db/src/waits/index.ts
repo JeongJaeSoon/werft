@@ -39,4 +39,4 @@ export {
   type WaitWakeParts,
   type WaitWakesApplied,
 } from "./wait-wakes.ts";
-export { turnEndsWait, wokenTurnAsker } from "./woken-turn.ts";
+export { turnEndsWait, wokenTurnAsker, workWentOn } from "./woken-turn.ts";

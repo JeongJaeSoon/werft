@@ -122,6 +122,11 @@ export const cancelWaitResponseSchema = z.object({
   wait: waitItemSchema,
   /** Null when it had ended already: nothing changed. */
   receipt_id: receiptIdSchema.nullable(),
+  /**
+   * True when a turn the wait had started was at work: it goes on to its end,
+   * and its answer still comes. Left out otherwise.
+   */
+  turn_goes_on: z.literal(true).optional(),
 });
 
 const restartedItemBase = {
@@ -153,6 +158,8 @@ export const sessionRestartSchema = z.object({
     .nullable(),
   /** The last turn before it; null when the session had none. */
   through_turn_id: turnIdSchema.nullable(),
+  /** No turn had started, so the session closed; `items` may still be armed. */
+  closed: z.boolean(),
   stopped_turn: z.boolean(),
   requests_cancelled: countSchema,
   items: z.array(restartedItemSchema),

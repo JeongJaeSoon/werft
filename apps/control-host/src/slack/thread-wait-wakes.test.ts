@@ -368,27 +368,84 @@ describe("a wait armed in a thread", () => {
     expect(await pass()).toEqual(QUIET);
   });
 
+  /** A person turns the only wait off. */
+  async function turnedOff() {
+    const { rows } = await w.client.query<{ id: string }>(
+      "SELECT id FROM agent_waits",
+    );
+    const off = await schema.createPostgresWaitListStore(w.db).cancelAudited(
+      {
+        workspaceId: w.world.workspaceId as never,
+        id: rows[0]?.id as never,
+      },
+      { principal: w.admin, receiptId: randomUUID() },
+    );
+    expect(off?.wait.endReason).toBe("cancelled_by_person");
+    return off;
+  }
+  /** What its armed line is redrawn from. */
+  const armedLine = async () => {
+    const { cards } = schema.createPostgresSlackOutboxStore(w.db);
+    const { rows } = await w.client.query<{ wait_id: WaitId }>(
+      "SELECT id AS wait_id FROM agent_waits",
+    );
+    return cards?.wait({
+      body: { text: "", ...rows[0] },
+      workspaceId: w.world.workspaceId,
+    } as never);
+  };
+
+  test("turned off while its turn is in line, that turn never runs and nothing is said", async () => {
+    const { thread } = await waitingThread();
+    await reads();
+    expect(await pass()).toEqual({ ...QUIET, queued: 1 });
+    expect(await turnedOff()).toMatchObject({ turnGoesOn: false });
+    expect(await armedLine()).toMatchObject({ atWork: false });
+    await expect(w.runNext(REPLY)).rejects.toThrow("no turn is in line");
+    await w.endings();
+    expect(await pass()).toEqual(QUIET);
+    expect(await said(thread)).toHaveLength(1);
+    const { rows } = await w.client.query(
+      "SELECT state, end_reason, decision FROM conversation_turns WHERE requester_kind = 'agent'",
+    );
+    expect(rows).toEqual([
+      { state: "no_decision", end_reason: "interrupted", decision: null },
+    ]);
+  });
+
+  test("turned off once its turn decided, its answer still comes until that turn's end is done", async () => {
+    await waitingThread();
+    await reads();
+    await pass();
+    await w.runNext(REPLY);
+    expect(await turnedOff()).toMatchObject({ turnGoesOn: true });
+    expect(await armedLine()).toMatchObject({ atWork: true });
+  });
+
+  test("turned off after its turn answered, nothing is left to come", async () => {
+    await waitingThread();
+    await reads();
+    await pass();
+    await w.runNext(REPLY);
+    await w.endings();
+    expect(await turnedOff()).toMatchObject({ turnGoesOn: false });
+    expect(await armedLine()).toMatchObject({ atWork: false });
+  });
+
   test("turned off while its turn runs, that turn waits no more and nothing follows", async () => {
     await waitingThread();
     await reads();
     await pass();
     await w.runNext(REPLY, async (held) => {
-      const { rows } = await w.client.query<{ id: string }>(
-        "SELECT id FROM agent_waits",
-      );
-      await schema.createPostgresWaitListStore(w.db).cancelAudited(
-        {
-          workspaceId: w.world.workspaceId as never,
-          id: rows[0]?.id as never,
-        },
-        { principal: w.admin, receiptId: randomUUID() },
-      );
+      expect(await turnedOff()).toMatchObject({ turnGoesOn: true });
       expect(await callTool(held)).toEqual({
         outcome: "refused",
         reason: "cancelled_by_person",
       });
     });
     await w.endings();
+    // The line says the same however late it is drawn.
+    expect(await armedLine()).toMatchObject({ atWork: true });
     expect(await pass()).toEqual(QUIET);
     expect(await waits()).toEqual([
       expect.objectContaining({
@@ -857,6 +914,26 @@ describe("an emergency stop", () => {
     },
   );
 
+  test.each([...WHAT])(
+    "of the %s ends no wait an older server left waiting through it: judged again once it is lifted",
+    async (what) => {
+      const { thread } = await waitingThread();
+      const lines = await said(thread);
+      await reads();
+      await emergency(what, "stop");
+      await w.client.query(
+        "UPDATE agent_waits SET state = 'waiting', held_reason = NULL, held_at = NULL",
+      );
+      expect(await pass()).toEqual(QUIET);
+      expect(await waits()).toEqual([
+        expect.objectContaining({ state: "waiting", end_reason: null }),
+      ]);
+      await emergency(what, "lift");
+      expect(await pass()).toEqual({ ...QUIET, queued: 1 });
+      expect(await said(thread)).toEqual(lines);
+    },
+  );
+
   test("a wait set once it is lifted, a new one or the same again, goes on by itself", async () => {
     const { thread } = await waitingThread();
     await emergency("agent", "stop");
@@ -875,6 +952,21 @@ describe("an emergency stop", () => {
 describe("[보안] as it wakes, the server asks again", () => {
   const sql = (text: string, ...values: unknown[]) =>
     w.client.query(text, values);
+
+  test("the turn in line is handed to no one once the person who asked is a guest, and the wait ends for that", async () => {
+    await waitingThread();
+    await reads();
+    expect(await pass()).toEqual({ ...QUIET, queued: 1 });
+    await sql(
+      "UPDATE slack_people_kinds SET kind = 'guest', seen_at = now() WHERE slack_user_id = $1",
+      w.person.slackUserId,
+    );
+    kindNow = "guest";
+    await expect(w.runNext(REPLY)).rejects.toThrow("no turn is in line");
+    await w.endings();
+    expect(await pass()).toEqual({ ...QUIET, ended: 1 });
+    expect((await waits())[0]?.end_reason).toBe("asker_gone");
+  });
 
   test.each([
     [

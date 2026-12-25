@@ -40,7 +40,7 @@ import {
 import { lockedDeletedSource } from "./deleted-sources.ts";
 import { followUpChain } from "./follow-up-chain.ts";
 import { leftForLaterTurns } from "./input-texts.ts";
-import { threadWorkAdmission, threadWorkSession } from "./session-work.ts";
+import { threadWorkOver, threadWorkSession } from "./session-work.ts";
 import { followUpClosedToAsker } from "./turn-asker.ts";
 import { wokenTurns } from "./turn-asks.ts";
 import { conversationTurnHoldsPlace } from "./turn-sources.ts";
@@ -176,15 +176,37 @@ const forgetKeptNotes = (tx: Database, which: SQL) =>
     UPDATE conversation_follow_ups f SET note = NULL
     WHERE f.state = 'dropped' AND f.note IS NOT NULL AND ${which}`);
 
-/** Whether follow-up `f`, or wait `w`, is of the thread the session is the work of. */
-export const ofSessionThread = (row: "f" | "w", sessionId: string) => sql`(
+/** Whether follow-up `f`, or wait `w`, is of a thread the session was linked to. */
+const ofLinkedThread = (
+  row: "f" | "w",
+  sessionId: string,
+  which: SQL = sql`true`,
+) => sql`(
   (${sql.raw(row)}.agent_id, ${sql.raw(row)}.topic_id) IN (
     SELECT own.agent_id, own.id FROM session_links sl
     JOIN conversation_topics own ON own.agent_id = sl.agent_id
       AND own.slack_channel_id = sl.channel_id
       AND own.slack_thread_ts = sl.thread_id
-    WHERE sl.session_id = ${sessionId}::uuid
-      AND ${threadWorkSession(sql`own.agent_id`, sql`own.id`)} = ${sessionId}::uuid))`;
+    WHERE sl.session_id = ${sessionId}::uuid AND ${which}))`;
+
+/** Whether follow-up `f`, or wait `w`, is of the thread the session is the work of. */
+export const ofSessionThread = (row: "f" | "w", sessionId: string) =>
+  ofLinkedThread(
+    row,
+    sessionId,
+    sql`${threadWorkSession(sql`own.agent_id`, sql`own.id`)} = ${sessionId}::uuid`,
+  );
+
+/**
+ * Whether follow-up `f`, or wait `w` of a thread, ended as the session was
+ * started over, whose time it has then; whatever is the thread's work since.
+ */
+export const endedByRestartOf = (row: "f" | "w", sessionId: string) => sql`(
+  ${sql.raw(row)}.end_reason = 'restarted'
+  AND ${ofLinkedThread(row, sessionId)}
+  AND EXISTS (SELECT 1 FROM session_stops over
+    WHERE over.session_id = ${sessionId}::uuid AND over.kind = 'restart'
+      AND over.created_at = ${sql.raw(row)}.ended_at))`;
 
 /**
  * Ends the open follow-up of the session's own thread as its person starts
@@ -212,7 +234,7 @@ export async function forgetFollowUpNotes(db: Database): Promise<number> {
       UPDATE conversation_follow_ups f SET note = NULL
       WHERE f.state = 'dropped' AND f.note IS NOT NULL
         AND (f.due_at <= now()
-          OR ${threadWorkAdmission(sql`f.agent_id`, sql`f.topic_id`)} = 'closed')
+          OR ${threadWorkOver(sql`f.agent_id`, sql`f.topic_id`)})
       RETURNING f.id`),
   ).length;
 }

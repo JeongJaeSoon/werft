@@ -1701,6 +1701,7 @@ test("a restart's line comes after all its earlier turns said, even later than i
     at,
     through_turn_id: through_turn_id as SessionRestartItem["through_turn_id"],
     by: null,
+    closed: false,
     stopped_turn: true,
     requests_cancelled: 0,
     items: [],

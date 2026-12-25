@@ -188,6 +188,7 @@ describe("what a session watches", () => {
                 at: "2026-12-16T03:00:00.000Z",
                 by: { user_id: USER_ID, name: "Owner" },
                 through_turn_id: "4",
+                closed: false,
                 stopped_turn: false,
                 requests_cancelled: 0,
                 items: [

@@ -13,6 +13,7 @@ import { drizzle } from "drizzle-orm/pglite";
 import { createPostgresConversationStore } from "../conversations/conversation-store.ts";
 import { dbNow } from "../db-clock.ts";
 import { createPostgresInboundEventStore } from "../inbound/index.ts";
+import { createPostgresWaitReadStore, runWaitWakes } from "../index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import {
@@ -23,6 +24,7 @@ import {
   conversations,
   memberships,
   providerRefusals,
+  queueMessages,
   receipts,
   sessionShares,
   sessions,
@@ -36,9 +38,14 @@ import {
   followUpTurn,
 } from "../testing/follow-ups.ts";
 import { idOf, person } from "../testing/people.ts";
+import { sendInput } from "../testing/sessions.ts";
 import { TEST_CONNECTION_ID } from "../testing/spec-pins.ts";
 import {
   armedWait,
+  checksSeen,
+  endTurn,
+  turnsOf,
+  WAIT_SESSION_BUDGET,
   type WaitWorld,
   waitSession,
   waitWorld,
@@ -455,7 +462,11 @@ describe("turning a wait off", () => {
       },
     });
     const again = await cancel(id);
-    expect(again).toEqual({ wait: off?.wait, receiptId: null } as never);
+    expect(again).toEqual({
+      wait: off?.wait,
+      receiptId: null,
+      turnGoesOn: false,
+    } as never);
     expect(await cancelReceipts()).toMatchObject([
       {
         id: off?.receiptId,
@@ -478,5 +489,64 @@ describe("turning a wait off", () => {
         .where(eq(agentWaits.id, id)),
     ).toEqual([{ state: "waiting" }]);
     expect(await cancelReceipts()).toEqual([]);
+  });
+
+  /** The checks of the wait's pull request finish, and it wakes the session. */
+  async function wakes(id: WaitId) {
+    const reads = createPostgresWaitReadStore(db);
+    for (const due of await reads.claimDue({ limit: 10, leaseMs: 60_000 })) {
+      if (due.id === id) await reads.record(due, checksSeen(["unit"]));
+    }
+    const { woken } = await runWaitWakes(
+      db,
+      WAIT_SESSION_BUDGET,
+      (_, error) => {
+        throw error;
+      },
+    );
+    expect(woken).toBe(1);
+  }
+  const statuses = async () =>
+    (await turnsOf(db, world.sessionId)).map(({ status }) => status);
+
+  test("cancels the turn it woke that has not started, and no turn a person asked for", async () => {
+    const id = await armedWait(db, world);
+    await wakes(id);
+    await sendInput(db, world.asker, world.sessionId, "and the docs");
+    expect(await statuses()).toEqual(["completed", "queued", "queued"]);
+    expect(await cancel(id)).toMatchObject({ turnGoesOn: false });
+    const [, woken, asked] = await turnsOf(db, world.sessionId);
+    expect(woken).toMatchObject({
+      status: "cancelled",
+      terminalReason: "wait_turned_off",
+      endedAt: expect.any(Date),
+    });
+    expect(asked?.status).toBe("queued");
+    const left = await db.select().from(queueMessages);
+    expect(left.map(({ turnId }) => turnId)).toContain(asked?.id as number);
+    expect(left.map(({ turnId }) => turnId)).not.toContain(woken?.id as number);
+  });
+
+  test("leaves the turn another wait woke in line", async () => {
+    const other = await armedWait(db, world);
+    const id = await armedWait(db, world, { target: target(7) });
+    await wakes(other);
+    expect(await cancel(id)).toMatchObject({ turnGoesOn: false });
+    expect(await statuses()).toEqual(["completed", "queued"]);
+  });
+
+  test("leaves the turn it woke at work to its end, and says so", async () => {
+    const id = await armedWait(db, world);
+    await wakes(id);
+    await endTurn(db, world.sessionId, 2, "running");
+    expect(await cancel(id)).toMatchObject({
+      wait: { state: "ended", endReason: "cancelled_by_person" },
+      turnGoesOn: true,
+    });
+    expect(await statuses()).toEqual(["completed", "running"]);
+    expect(await cancel(id)).toMatchObject({
+      receiptId: null,
+      turnGoesOn: false,
+    });
   });
 });

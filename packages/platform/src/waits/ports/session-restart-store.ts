@@ -34,6 +34,8 @@ export type SessionRestart = {
   by: { userId: string; name: string | null } | null;
   /** The last turn before it; 0 when the session had none. */
   throughTurn: number;
+  /** Whether it closed the session, no turn of which had started. */
+  closed: boolean;
   /** Whether it stopped a turn that was running. */
   stoppedTurn: boolean;
   requestsCancelled: number;
@@ -43,7 +45,7 @@ export type SessionRestart = {
 export type RearmOutcome =
   | { outcome: "armed"; id: string; receiptId: string }
   | { outcome: "blocked"; block: RearmBlock }
-  /** The session has closed, so nothing carries on in it. */
+  /** The session has closed after it ran, so nothing carries on in it. */
   | { outcome: "closed" }
   | { outcome: "actor_inactive" }
   /** No such item of a restart of the session, or none the person reaches. */

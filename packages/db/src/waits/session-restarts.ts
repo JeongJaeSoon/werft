@@ -10,7 +10,11 @@ import { transactionWithBindingRetry } from "../control-shared.ts";
 import { rearmFollowUp, restartedFollowUps } from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
 import { sessionStops, sessions, users } from "../schema.ts";
-import { lockSessionForControl, requesterRootOf } from "../sessions/index.ts";
+import {
+  lockSessionForControl,
+  requesterRootOf,
+  sessionClosedUnstarted,
+} from "../sessions/index.ts";
 import { writeSucceededReceipt } from "../succeeded-receipt.ts";
 import { rearmWait, restartedWaits } from "./wait-restart.ts";
 import type { WaitNotices } from "./wait-store.ts";
@@ -42,15 +46,17 @@ export function createPostgresSessionRestartStore(
         )
         .orderBy(desc(sessionStops.createdAt));
       if (restarts.length === 0) return [];
-      const [waits, followUps] = await Promise.all([
+      const [waits, followUps, closed] = await Promise.all([
         restartedWaits(db, sessionId),
         restartedFollowUps(db, sessionId),
+        sessionClosedUnstarted(db, sessionId),
       ]);
       return restarts.map(
         ({ at, throughTurn, runningTurnId, byUserId, byName, ...restart }) => ({
           ...restart,
           at,
           throughTurn: throughTurn ?? 0,
+          closed,
           stoppedTurn: runningTurnId !== null,
           by: byUserId === null ? null : { userId: byUserId, name: byName },
           items: [
@@ -106,7 +112,10 @@ export function createPostgresSessionRestartStore(
         if (refused !== null || writer.requester === null || userId === null) {
           return { outcome: refused ?? "actor_inactive" };
         }
-        if (sessionWorkClosed(session.admissionState)) {
+        if (
+          sessionWorkClosed(session.admissionState) &&
+          !(await sessionClosedUnstarted(tx, sessionId))
+        ) {
           return { outcome: "closed" };
         }
         const armed =

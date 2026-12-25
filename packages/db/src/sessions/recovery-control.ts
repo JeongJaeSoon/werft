@@ -278,6 +278,8 @@ export async function cancelQueuedInput(
     requestedBy?: string;
     /** With `requestedBy`: leaves a turn that took another's post in too. */
     alone?: true;
+    /** Only the turns this wait woke. */
+    wokenBy?: string;
   },
 ) {
   const cancelled = await tx
@@ -304,6 +306,10 @@ export async function cancelQueuedInput(
                   WHERE i.turn_id = ${turns.id} AND NOT
                     (i.requester_kind = 'user' AND i.requester_id = ${input.requestedBy}))`,
             ),
+        input.wokenBy === undefined
+          ? undefined
+          : sql`${turns.requesterAuth} ->> 'method' = 'wait'
+              AND ${turns.requesterAuth} ->> 'wait_id' = ${input.wokenBy}`,
       ),
     )
     .returning({ id: turns.id, sequence: turns.sequence });

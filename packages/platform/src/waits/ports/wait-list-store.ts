@@ -129,11 +129,16 @@ export interface WaitListStore {
   find(workspaceId: WorkspaceId, id: WaitId): Promise<WaitListed | null>;
   /**
    * Ends the wait for a person in the console, with its receipt in the same
-   * transaction; a turn it woke already runs on. When it had ended already:
-   * the row as it is and no receipt. Null when the workspace has none.
+   * transaction, and the turn it woke that has not started; one at work goes
+   * on to its end (`turnGoesOn`). When it had ended already: the row as it is
+   * and no receipt. Null when the workspace has none.
    */
   cancelAudited(
     input: { workspaceId: WorkspaceId; id: WaitId },
     audit: { principal: Principal; receiptId: string },
-  ): Promise<{ wait: WaitListed; receiptId: string | null } | null>;
+  ): Promise<{
+    wait: WaitListed;
+    receiptId: string | null;
+    turnGoesOn: boolean;
+  } | null>;
 }

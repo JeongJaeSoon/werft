@@ -1,5 +1,5 @@
 import { type SQL, sql } from "drizzle-orm";
-import { joinSession } from "../sessions/index.ts";
+import { closedUnstarted, joinSession } from "../sessions/index.ts";
 
 export { sessionWorkClosed } from "@werft-ai/platform";
 
@@ -36,5 +36,15 @@ export const workAdmission = sql`(CASE WHEN EXISTS (
   THEN 'closed' ELSE s.admission_state END)`;
 
 export const threadWorkAdmission = threadWork(workAdmission);
+
+/**
+ * Whether the thread's work is over with nothing of it left to arm again; not
+ * so of a task started over before its first turn, which that closed.
+ */
+export const threadWorkOver = (agentId: SQL, topicId: SQL): SQL =>
+  threadWork(sql`(${workAdmission} = 'closed' AND NOT ${closedUnstarted})`)(
+    agentId,
+    topicId,
+  );
 export const threadWorkSession = threadWork(sql`l.session_id`);
 export const threadWorkLinkedAt = threadWork(sql`l.created_at`);

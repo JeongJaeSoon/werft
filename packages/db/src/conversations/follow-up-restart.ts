@@ -3,7 +3,7 @@ import type { RearmBlock } from "@werft-ai/contracts";
 import { sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { rowsOf } from "../statement-rows.ts";
-import { ofSessionThread } from "./follow-up-wake.ts";
+import { endedByRestartOf } from "./follow-up-wake.ts";
 import { lockFollowUpThread } from "./follow-ups.ts";
 
 // The follow-ups that starting a session over ended: listed under it, and
@@ -41,7 +41,7 @@ export async function restartedFollowUps(
     await db.execute(sql`
       SELECT f.id::text AS id, f.ended_at, f.due_at, ${followUpBlock} AS block
       FROM conversation_follow_ups f
-      WHERE f.end_reason = 'restarted' AND ${ofSessionThread("f", sessionId)}
+      WHERE ${endedByRestartOf("f", sessionId)}
       ORDER BY f.due_at, f.id`),
   ).map((row) => ({
     id: row.id,
@@ -63,8 +63,7 @@ export async function rearmFollowUp(
   const [row] = rowsOf<{ topic_id: string }>(
     await tx.execute(sql`
       SELECT f.topic_id::text AS topic_id FROM conversation_follow_ups f
-      WHERE f.id = ${input.id}::uuid AND f.end_reason = 'restarted'
-        AND ${ofSessionThread("f", input.sessionId)}
+      WHERE f.id = ${input.id}::uuid AND ${endedByRestartOf("f", input.sessionId)}
       FOR UPDATE OF f`),
   );
   if (row === undefined) return null;

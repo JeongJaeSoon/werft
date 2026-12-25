@@ -4,7 +4,9 @@ import type { UserId, WaitId } from "@werft-ai/contracts";
 import {
   createPostgresConversationStore,
   createPostgresWaitListStore,
+  createPostgresWaitReadStore,
   type Database,
+  runWaitWakes,
 } from "@werft-ai/db";
 import {
   FOLLOW_UP_CHANNEL,
@@ -15,6 +17,9 @@ import {
 import { fixtureSessionThread } from "@werft-ai/db/testing/session-thread";
 import {
   armedWait,
+  checksSeen,
+  endTurn,
+  WAIT_SESSION_BUDGET,
   type WaitWorld,
   waitWorld,
 } from "@werft-ai/db/testing/waits";
@@ -134,6 +139,19 @@ test("a press from another channel, team, workspace or agent's app does not reac
 test("the person who asked turns it off once, from its own channel", async () => {
   expect(await press()).toBe("turned_off");
   expect(await stateOf()).toBe("ended");
+  expect(await press()).toBe("already_ended");
+});
+
+test("turned off while a turn it woke runs, the press hears that the work goes on", async () => {
+  const reads = createPostgresWaitReadStore(db);
+  const [due] = await reads.claimDue({ limit: 1, leaseMs: 60_000 });
+  if (due === undefined) throw new Error("the wait is not due");
+  await reads.record(due, checksSeen(["unit"]));
+  await runWaitWakes(db, WAIT_SESSION_BUDGET, (_, error) => {
+    throw error;
+  });
+  await endTurn(db, world.sessionId, 2, "running");
+  expect(await press()).toBe("turned_off_at_work");
   expect(await press()).toBe("already_ended");
 });
 

@@ -157,7 +157,7 @@ async function drawChoice(
         }),
       };
     }
-    const text = waitOverText(locale, wait, wait.endReason);
+    const text = waitOverText(locale, wait, wait.endReason, wait.atWork);
     return {
       rendered: "done",
       text,

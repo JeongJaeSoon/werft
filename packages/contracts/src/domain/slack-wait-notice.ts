@@ -58,9 +58,13 @@ export type WaitSeen =
   | "closed"
   | "push_failed";
 
-/** What came of a press of [Turn off]. */
+/**
+ * What came of a press of [Turn off]; `turned_off_at_work`: a turn the wait
+ * had started goes on to its end.
+ */
 export type WaitTurnOffResult =
   | "turned_off"
+  | "turned_off_at_work"
   | "already_ended"
   | "unlinked"
   | "refused"
@@ -96,6 +100,8 @@ export const SLACK_WAIT_MESSAGES: Readonly<
       turnOff: string;
       /** The armed line once its wait is over, in place of its words and [Turn off]. */
       over: Readonly<Record<"ended" | "turned_off", ByTarget>>;
+      /** After `over.turned_off`, when a turn it had started was at work. */
+      workGoesOn: string;
       /** What the presser of [Turn off] alone is told. */
       told: Readonly<Record<WaitTurnOffResult, string>>;
     }
@@ -191,8 +197,11 @@ export const SLACK_WAIT_MESSAGES: Readonly<
         slack_reply: "답글 기다리기를 껐어요.",
       },
     },
+    workGoesOn: " 하던 일은 끝까지 해요.",
     told: {
       turned_off: "껐어요. 이제 기다리지 않아요",
+      turned_off_at_work:
+        "껐어요. 이제 기다리지 않아요. 지금 하던 일은 끝까지 해요",
       already_ended: "이미 끝난 기다리기예요",
       refused:
         "여기서는 요청한 사람만 끌 수 있어요. 에이전트 관리자는 웹 콘솔에서 끌 수 있어요",
@@ -291,8 +300,11 @@ export const SLACK_WAIT_MESSAGES: Readonly<
         slack_reply: "返信待ちをオフにしました。",
       },
     },
+    workGoesOn: "進行中だった作業は最後まで行います。",
     told: {
       turned_off: "オフにしました。もう待ちません",
+      turned_off_at_work:
+        "オフにしました。もう待ちません。進行中の作業は最後まで行います",
       already_ended: "この待機はすでに終わっています",
       refused:
         "ここでオフにできるのは依頼した人だけです。エージェント管理者はWebコンソールでオフにできます",
@@ -396,8 +408,11 @@ export const SLACK_WAIT_MESSAGES: Readonly<
         slack_reply: "The wait for a reply was turned off.",
       },
     },
+    workGoesOn: " Work already under way goes on to its end.",
     told: {
       turned_off: "Turned off. The agent no longer waits for this",
+      turned_off_at_work:
+        "Turned off. The agent no longer waits for this, but finishes the work it is on",
       already_ended: "This wait has already ended",
       refused:
         "Only the person who asked can turn this off here. The agent's admins can in the web console",
@@ -471,19 +486,22 @@ export function namingTarget(
   );
 }
 
-/** What the armed line says once its wait is over, however it ended. */
+/**
+ * What the armed line says once its wait is over, however it ended;
+ * `atWork`: a turn it had started was still at work then.
+ */
 export function waitOverText(
   locale: UserLocale,
   subject: Omit<WaitNoticeSubject, "expiresAt">,
   endReason: WaitEndReason,
+  atWork = false,
 ): string {
-  const over =
-    endReason === "cancelled_by_person" ? "turned_off" : ("ended" as const);
-  return namingTarget(
-    locale,
-    subject,
-    SLACK_WAIT_MESSAGES[locale].over[over][subject.kind],
-  );
+  const { over, workGoesOn } = SLACK_WAIT_MESSAGES[locale];
+  const text =
+    endReason === "cancelled_by_person"
+      ? `${over.turned_off[subject.kind]}${atWork ? workGoesOn : ""}`
+      : over.ended[subject.kind];
+  return namingTarget(locale, subject, text);
 }
 
 /** The line's words in one language. */

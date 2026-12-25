@@ -1,7 +1,12 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
-import type { AgentId, WaitId, WebSessionId } from "@werft-ai/contracts";
+import type {
+  AgentId,
+  RequesterAuth,
+  WaitId,
+  WebSessionId,
+} from "@werft-ai/contracts";
 import type { Caller, WaitReading } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, eq } from "drizzle-orm";
@@ -133,7 +138,8 @@ const waitOf = async (id: WaitId) => {
 
 const wokenTurns = async () =>
   (await turnsOf(db, world.sessionId)).filter(
-    (turn) => turn.requesterAuth?.method === "wait",
+    ({ requesterAuth }) =>
+      (requesterAuth as RequesterAuth | null)?.method === "wait",
   );
 
 async function endLast(...as: [Parameters<typeof endTurn>[3], string?]) {

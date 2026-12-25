@@ -81,6 +81,7 @@ const restart = (over: Partial<SessionRestartItem> = {}): SessionRestartItem =>
     at: "2026-12-16T06:00:00.000Z",
     by: { user_id: USER_ID, name: "정서윤" },
     through_turn_id: "1",
+    closed: false,
     stopped_turn: false,
     requests_cancelled: 0,
     items: [],
@@ -234,6 +235,25 @@ describe("세션을 새로 시작한 자리", () => {
       }),
     );
     expect(within(await line()).queryAllByRole("button")).toHaveLength(0);
+  });
+
+  test("시작하기 전의 작업이면 닫았다고 말하고, 그 스레드에서 기다리던 것은 다시 걸 수 있다", async () => {
+    renderAt(
+      `/sessions/${SESSION_ID}`,
+      routes(
+        () => ({
+          items: [restart({ closed: true, items: [look()] })],
+          can_rearm: true,
+        }),
+        { admission_state: "closed", status: "stopped" },
+      ),
+    );
+    const here = await line();
+    expect(here.textContent).toContain(
+      "아직 시작하지 않은 작업이라 닫았습니다.",
+    );
+    expect(here.textContent).not.toContain("대화를 잊었습니다");
+    expect(within(here).getAllByRole("button")).toHaveLength(1);
   });
 
   test("새로 시작한 때마다 줄이 하나씩 남는다", async () => {

@@ -23,6 +23,26 @@ export const waitOfSession = (sessionId: string) => sql`(
   w.session_id = ${sessionId}::uuid OR ${ofSessionThread("w", sessionId)})`;
 
 /**
+ * Ends the turn the wait woke last in its thread, if it has not started. The
+ * wait's row is the caller's, locked before.
+ */
+export async function stopWokenTry(
+  tx: Database,
+  id: WaitId,
+  topicId: ConversationTopicId,
+): Promise<void> {
+  const [woke] = rowsOf<{ id: string; woken_turn_id: string }>(
+    await tx.execute(sql`
+      SELECT e.id::text AS id, e.conversation_turn_id::text AS woken_turn_id
+      FROM inbound_events e
+      WHERE e.target_id = ${id}::uuid AND e.conversation_turn_id IS NOT NULL
+      ORDER BY e.settled_at DESC LIMIT 1`),
+  );
+  if (woke === undefined) return;
+  await stopUnstartedTry(tx, { ...woke, topic_id: topicId });
+}
+
+/**
  * Ends the open waits that `which` (SQL over `w`) names, with what had come
  * in for each, and the turn one woke in a thread that has not started.
  */
@@ -44,18 +64,7 @@ async function endOpenWaits(
       FOR UPDATE`),
   );
   for (const { id, workspace_id: workspaceId, topic_id: topicId } of open) {
-    if (topicId !== null) {
-      const [woke] = rowsOf<{ id: string; woken_turn_id: string }>(
-        await tx.execute(sql`
-          SELECT e.id::text AS id, e.conversation_turn_id::text AS woken_turn_id
-          FROM inbound_events e
-          WHERE e.target_id = ${id}::uuid AND e.conversation_turn_id IS NOT NULL
-          ORDER BY e.settled_at DESC LIMIT 1`),
-      );
-      if (woke !== undefined) {
-        await stopUnstartedTry(tx, { ...woke, topic_id: topicId });
-      }
-    }
+    if (topicId !== null) await stopWokenTry(tx, id, topicId);
     await moveWait(tx, workspaceId, id, { to: "ended", reason, now });
     await dropOpenEvent(tx, workspaceId, id, "target_ended", now);
   }

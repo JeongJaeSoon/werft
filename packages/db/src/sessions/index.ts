@@ -291,7 +291,12 @@ export {
   SETTLED_TURN_STATUSES,
   UNSETTLED_TURN_STATUSES,
 } from "./status-sets.ts";
-export { stopKeyedAfter } from "./stop-control.ts";
+export {
+  cancelTurnsOfWait,
+  closedUnstarted,
+  sessionClosedUnstarted,
+  stopKeyedAfter,
+} from "./stop-control.ts";
 export {
   lastTurnOf,
   type StoppedWork,

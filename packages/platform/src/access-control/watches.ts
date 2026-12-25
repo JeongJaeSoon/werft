@@ -241,7 +241,11 @@ export function createWaitCancel({
       { principal: caller, receiptId: randomUUID() },
     );
     if (result === null) throw NOT_FOUND();
-    return { wait: waitItem(result.wait), receipt_id: result.receiptId };
+    return {
+      wait: waitItem(result.wait),
+      receipt_id: result.receiptId,
+      ...(result.turnGoesOn && { turn_goes_on: true as const }),
+    };
   };
 }
 

@@ -128,6 +128,7 @@ export const watchedWaitsKo = {
   "waits.off.bodyReply":
     "에이전트가 이 스레드의 답글을 더 기다리지 않습니다. 스레드에서 다시 부탁하면 새로 걸 수 있습니다.",
   "waits.off.done": "기다리기를 껐습니다.",
+  "waits.off.doneAtWork": "기다리기를 껐습니다. 지금 하던 일은 끝까지 합니다.",
   "waits.off.alreadyEnded": "이미 끝난 기다리기입니다.",
   "waits.wentOn.pr": "PR #{number}",
   "waits.wentOn.newPr": "새 PR",
@@ -271,6 +272,8 @@ export const watchedWaitsEn: Record<keyof typeof watchedWaitsKo, string> = {
   "waits.off.bodyReply":
     "The agent stops waiting for a reply in this thread. Ask again in the thread to set a new one.",
   "waits.off.done": "Turned off the wait.",
+  "waits.off.doneAtWork":
+    "Turned off the wait. The agent finishes the work it is on.",
   "waits.off.alreadyEnded": "That wait had already ended.",
   "waits.wentOn.pr": "PR #{number}",
   "waits.wentOn.newPr": "New PR",
@@ -414,6 +417,8 @@ export const watchedWaitsJa: Record<keyof typeof watchedWaitsKo, string> = {
   "waits.off.bodyReply":
     "エージェントはこのスレッドの返信を待たなくなります。スレッドでもう一度頼むと、新しく設定できます。",
   "waits.off.done": "待機をオフにしました。",
+  "waits.off.doneAtWork":
+    "待機をオフにしました。進行中の作業は最後まで行います。",
   "waits.off.alreadyEnded": "その待機はすでに終わっていました。",
   "waits.wentOn.pr": "PR #{number}",
   "waits.wentOn.newPr": "新しいPR",

@@ -76,6 +76,7 @@ export function createSessionRestartService({
           },
           through_turn_id:
             restart.throughTurn === 0 ? null : String(restart.throughTurn),
+          closed: restart.closed,
           stopped_turn: restart.stoppedTurn,
           requests_cancelled: restart.requestsCancelled,
           items: restart.items.map(itemOf),

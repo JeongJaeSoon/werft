@@ -1482,8 +1482,8 @@ export const sessionStops = pgTable(
     cancelled: integer().notNull(),
     // The turn sequence the stop interrupted; null when none was running.
     runningTurnId: text("running_turn_id"),
-    // Of a restart that kept the session: the last turn before it, who asked
-    // (null: an agent's key), and how many open requests went with it.
+    // Of a restart: the last turn before it, who asked (null: an agent's
+    // key), and how many open requests went with it.
     throughTurn: integer("through_turn"),
     byUserId: uuid("by_user_id"),
     requestsCancelled: integer("requests_cancelled").notNull().default(0),

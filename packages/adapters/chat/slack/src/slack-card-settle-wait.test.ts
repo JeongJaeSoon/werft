@@ -38,8 +38,13 @@ async function settleWith(
   edit: () => void = () => {},
   {
     stopped = false,
+    atWork = false,
     rendered = null,
-  }: { stopped?: boolean; rendered?: SurfaceCardClaim["rendered"] } = {},
+  }: {
+    stopped?: boolean;
+    atWork?: boolean;
+    rendered?: SurfaceCardClaim["rendered"];
+  } = {},
 ) {
   const calls: unknown[][] = [];
   const batches = [[{ ...claimOf(), rendered }], []];
@@ -57,6 +62,7 @@ async function settleWith(
       endReason,
       expiresAt: new Date("2026-10-10T03:00:00Z"),
       stopped,
+      atWork,
     }),
     beginSend: async () => new Date(0),
     finish: told("finish"),
@@ -130,6 +136,17 @@ describe("the line of a wait in the card settle pass", () => {
       button: JSON.stringify(edit.blocks).includes("wait.turn_off"),
     };
   };
+
+  test("turned off with a turn it woke at work, the post says that work goes on", async () => {
+    const calls = await settleWith("cancelled_by_person", undefined, {
+      atWork: true,
+    });
+    expect(edited(calls)).toEqual({
+      text: "PR #412의 CI 기다리기를 껐어요. 하던 일은 끝까지 해요.",
+      rendered: "done",
+      button: false,
+    });
+  });
 
   test("while an emergency stop holds the wait the same post says so, over its [Turn off]", async () => {
     const calls = await settleWith(null, undefined, { stopped: true });

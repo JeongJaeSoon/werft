@@ -77,10 +77,13 @@ export function slackWaitTurner(deps: {
       const caller = slackCallerOf(decision, requestId);
       if (caller.actor?.linkedAccount === undefined) return "unlinked";
       try {
-        const { receipt_id } = await cancel(caller, pressed.waitId, {
-          inThread: decision.decision.outcome === "allow",
-        });
-        return receipt_id === null ? "already_ended" : "turned_off";
+        const { receipt_id, turn_goes_on } = await cancel(
+          caller,
+          pressed.waitId,
+          { inThread: decision.decision.outcome === "allow" },
+        );
+        if (receipt_id === null) return "already_ended";
+        return turn_goes_on ? "turned_off_at_work" : "turned_off";
       } catch (error) {
         if (
           error instanceof SessionServiceError &&

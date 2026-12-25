@@ -29,7 +29,10 @@ export function TurnOffWatchDialog({
   const { client } = useWerft();
   const role = useRole();
   const isWait = watch.type === "wait";
-  const turnOff = useMutation<{ receipt_id: string | null }, ApiError>({
+  const turnOff = useMutation<
+    { receipt_id: string | null; turn_goes_on?: true },
+    ApiError
+  >({
     mutationFn: () =>
       watch.type === "wait"
         ? unwrap(
@@ -44,14 +47,16 @@ export function TurnOffWatchDialog({
               },
             }),
           ),
-    onSuccess: async ({ receipt_id }) => {
+    onSuccess: async ({ receipt_id, turn_goes_on }) => {
       const ended = receipt_id === null;
       await onDone(
         t(
           isWait
             ? ended
               ? "waits.off.alreadyEnded"
-              : "waits.off.done"
+              : turn_goes_on
+                ? "waits.off.doneAtWork"
+                : "waits.off.done"
             : ended
               ? "agent.followUps.alreadyEnded"
               : "agent.followUps.cancelled",

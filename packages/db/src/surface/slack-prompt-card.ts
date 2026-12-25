@@ -24,7 +24,12 @@ import {
   sessionIsPrivate,
 } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
-import { getWait, heldByStop, waitHeldByStop } from "../waits/index.ts";
+import {
+  getWait,
+  heldByStop,
+  waitHeldByStop,
+  workWentOn,
+} from "../waits/index.ts";
 import { slackSessionThreadNotices } from "./model-cut-notices.ts";
 
 /**
@@ -190,6 +195,8 @@ export const cardReadsOf = (
       expiresAt,
       endReason,
       stopped: heldByStop(wait),
+      atWork:
+        endReason === "cancelled_by_person" && (await workWentOn(db, wait.id)),
     };
   },
 });

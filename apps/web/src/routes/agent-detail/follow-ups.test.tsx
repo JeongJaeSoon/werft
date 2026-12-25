@@ -710,16 +710,25 @@ describe("에이전트 대화 탭의 지켜보는 일", () => {
       wait(),
       "에이전트가 이 PR을 더 기다리지 않습니다.",
       "기다리기를 껐습니다.",
+      {},
+    ],
+    [
+      "wait with work under way",
+      wait(),
+      "에이전트가 이 PR을 더 기다리지 않습니다.",
+      "기다리기를 껐습니다. 지금 하던 일은 끝까지 합니다.",
+      { turn_goes_on: true },
     ],
     [
       "follow-up",
       followUp(),
       "에이전트가 이 스레드를 다시 확인하지 않습니다.",
       "리마인드를 껐습니다.",
+      {},
     ],
   ] as const)(
     "turning a %s off asks once, posts it, reads the list again and says so",
-    async (_kind, watch, body, said) => {
+    async (_kind, watch, body, said, more) => {
       const path =
         watch.type === "wait"
           ? cancelWait(watch.wait.id)
@@ -734,6 +743,7 @@ describe("에이전트 대화 탭의 지켜보는 일", () => {
               ? { wait: watch.wait }
               : { follow_up: { ...watch.follow_up, withheld: false } }),
             receipt_id: crypto.randomUUID(),
+            ...more,
           });
         },
       });

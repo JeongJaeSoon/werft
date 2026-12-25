@@ -27,17 +27,21 @@ import { dbNow } from "../db-clock.ts";
 import { createPostgresInboundEventStore } from "../inbound/index.ts";
 import type { Database } from "../queries.ts";
 import { sessions } from "../schema.ts";
+import { cancelTurnsOfWait } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { writeSucceededReceipt } from "../succeeded-receipt.ts";
 import { heldCauseOfWait } from "./held-cause.ts";
 import { nextCallRefused } from "./next-call.ts";
-import { waitOfSession } from "./wait-ends.ts";
+import { stopWokenTry, waitOfSession } from "./wait-ends.ts";
 import {
   cancelWait,
   dropOpenEvent,
+  isTopicWait,
   recordOf,
   type WaitRow,
 } from "./wait-store.ts";
+import { lockOpenWait } from "./wait-wakes.ts";
+import { workWentOn } from "./woken-turn.ts";
 
 /** How many of the things that came in a row shows. */
 const EVENTS_SHOWN = 50;
@@ -181,16 +185,31 @@ async function findListed(
   return listed?.row ?? null;
 }
 
-/** Ends the wait a person turned off, and the event it had not carried on. */
+/**
+ * Ends the wait a person turned off, the event it had not carried on from,
+ * and the turn it woke that has not started. One at work is left to finish.
+ * The session before its wait, as whoever arms or judges one locks them.
+ */
 async function cancelOpen(
   tx: Database,
-  workspaceId: WorkspaceId,
-  id: WaitId,
+  { workspaceId, id, place }: WaitListed,
 ): Promise<boolean> {
-  const now = await dbNow(tx);
-  if ((await cancelWait(tx, workspaceId, id, "person", now)) === null) {
-    return false;
+  const sessionId = "sessionId" in place ? place.sessionId : null;
+  if (sessionId !== null) {
+    await tx
+      .select({ id: sessions.id })
+      .from(sessions)
+      .where(eq(sessions.id, sessionId))
+      .for("update");
   }
+  const wait = await lockOpenWait(tx, workspaceId, id);
+  if (wait === null) return false;
+  const now = await dbNow(tx);
+  if (sessionId !== null) {
+    await cancelTurnsOfWait(tx, { sessionId, waitId: id, now });
+  }
+  if (isTopicWait(wait)) await stopWokenTry(tx, id, wait.place.topicId);
+  await cancelWait(tx, workspaceId, id, "person", now);
   await dropOpenEvent(tx, workspaceId, id, "target_ended", now);
   return true;
 }
@@ -248,8 +267,8 @@ export function createPostgresWaitListStore(db: Database): WaitListStore {
       db.transaction(async (tx) => {
         const before = await findListed(tx, workspaceId, id);
         if (before === null) return null;
-        if (!(await cancelOpen(tx, workspaceId, id))) {
-          return { wait: before, receiptId: null };
+        if (!(await cancelOpen(tx, before))) {
+          return { wait: before, receiptId: null, turnGoesOn: false };
         }
         const wait = await findListed(tx, workspaceId, id);
         if (wait === null) throw new Error("the cancelled wait is not there");
@@ -266,7 +285,7 @@ export function createPostgresWaitListStore(db: Database): WaitListStore {
             state_before: before.state,
           },
         });
-        return { wait, receiptId };
+        return { wait, receiptId, turnGoesOn: await workWentOn(tx, id) };
       }),
   };
 }

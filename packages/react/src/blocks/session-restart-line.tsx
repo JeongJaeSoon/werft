@@ -141,7 +141,7 @@ export function RestartLine({
   const who =
     restart.by === null ? t("session.restart.apiKey") : restart.by.name;
   const said = [
-    t("session.restart.forgot"),
+    t(restart.closed ? "session.restart.closed" : "session.restart.forgot"),
     ...(restart.stopped_turn ? [t("session.restart.stoppedTurn")] : []),
     ...(restart.requests_cancelled > 0 ? [t("session.restart.requests")] : []),
     ...(restart.items.length > 0

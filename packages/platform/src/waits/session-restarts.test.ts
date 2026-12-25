@@ -83,6 +83,7 @@ describe("a session's restarts", () => {
       at,
       by: null,
       throughTurn: 0,
+      closed: false,
       stoppedTurn: false,
       requestsCancelled: 0,
       items: [{ type: "follow_up", id: ITEM.id, until: at, block: "past" }],

@@ -1099,6 +1099,8 @@ export type SurfaceCardWait = WaitNoticeSubject & {
   endReason: WaitEndReason | null;
   /** An emergency stop holds it. */
   stopped: boolean;
+  /** Turned off while a turn it had started was at work. */
+  atWork: boolean;
 };
 
 /** One task a channel introduction's card offers, as its redraw reads it. */

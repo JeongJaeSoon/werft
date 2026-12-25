@@ -205,6 +205,7 @@ describe("a session's restarts", () => {
           at: "2026-12-14T00:00:00.000Z",
           by: null,
           through_turn_id: "4",
+          closed: false,
           stopped_turn: true,
           requests_cancelled: 1,
           items: [

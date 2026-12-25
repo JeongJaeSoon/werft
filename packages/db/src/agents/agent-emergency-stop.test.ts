@@ -620,7 +620,7 @@ describe("an admin of the agent stops it", () => {
           .where(eq(memberships.userId, caller.userId));
       }
       await wake();
-      const wait = await getWait(db, s.workspaceId, id);
+      const wait = await getWait(db, s.workspaceId as WorkspaceId, id);
       expect([by, wait?.state]).toEqual([by, state]);
     }
   });

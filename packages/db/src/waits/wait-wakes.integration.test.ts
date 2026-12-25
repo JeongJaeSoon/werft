@@ -9,7 +9,11 @@ import { drizzle } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import { createPostgresAgentEmergencyStopStore } from "../agents/agent-emergency-stop.ts";
 import { createPostgresInboundEventStore } from "../inbound/index.ts";
-import { createPostgresWaitReadStore, runWaitWakes } from "../index.ts";
+import {
+  createPostgresWaitListStore,
+  createPostgresWaitReadStore,
+  runWaitWakes,
+} from "../index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { cleanupKeepOf } from "../sessions/cleanup-keep.ts";
@@ -182,6 +186,44 @@ integration("waits read and woken by several servers on PostgreSQL", () => {
       await cleanupKeepOf(db, world.sessionId, slackSessionCloseParticipation),
     ).toBe("running");
     expect((await getWait(db, world.workspaceId, id))?.state).toBe("waking");
+  }, 60_000);
+
+  test("turning a wait off as the turn it woke starts leaves that turn to run and says so", async () => {
+    const world = await waitWorld(db);
+    const id = await armedWait(db, world);
+    const store = createPostgresWaitReadStore(db);
+    const [due] = await store.claimDue({ limit: 1, leaseMs: 120_000 });
+    if (due === undefined) throw new Error("the wait is not due");
+    await store.record(due, checksSeen(["lint"]));
+    const { woken } = await runWaitWakes(db, WAIT_SESSION_BUDGET, () => {});
+    expect(woken).toBe(1);
+    const starts = await pool.connect();
+    try {
+      await starts.query("BEGIN");
+      await starts.query("SELECT id FROM sessions WHERE id = $1 FOR UPDATE", [
+        world.sessionId,
+      ]);
+      const off = createPostgresWaitListStore(db).cancelAudited(
+        { workspaceId: world.workspaceId, id },
+        { principal: world.asker, receiptId: crypto.randomUUID() },
+      );
+      await untilBlocked();
+      await starts.query(
+        `UPDATE turns SET status = 'running', started_at = now()
+         WHERE session_id = $1 AND sequence = 2`,
+        [world.sessionId],
+      );
+      await starts.query("COMMIT");
+      expect(await off).toMatchObject({
+        wait: { state: "ended", endReason: "cancelled_by_person" },
+        turnGoesOn: true,
+      });
+    } finally {
+      starts.release();
+    }
+    expect(
+      (await turnsOf(db, world.sessionId)).map(({ status }) => status),
+    ).toEqual(["completed", "running"]);
   }, 60_000);
 
   test("ending a wait whose asker is gone waits for the session before it holds the wait, as a wake does", async () => {
