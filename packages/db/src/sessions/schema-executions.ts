@@ -767,8 +767,7 @@ export const workerImagePackages = pgTable("worker_image_packages", {
 // egress trace ID, no credential: the forward proxy reads it to ask what the
 // attempt may reach and to name what it turned away (`egress_denials`), held
 // to the address its worker bound: another is refused. All are issued,
-// extended and revoked together, and a token only ever works for its own
-// purpose.
+// extended and revoked together, and a token works for its own purpose only.
 export const workerCredentials = pgTable(
   "worker_credentials",
   {
