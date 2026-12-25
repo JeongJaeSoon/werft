@@ -392,6 +392,7 @@ async function agentInSlack(
     redirectUrl: "https://console.example/cb",
   });
   await createPostgresSlackAppStore(db, key).storeBotToken({
+    actor: null,
     workspaceId,
     slackAppId,
     scopes: [...BOT_SCOPES],
@@ -8410,7 +8411,6 @@ describe.each(ENGINES)(
           .createPostgresConversationReactions(
             db,
             schema.createPostgresSlackOutboxStore(db),
-            "reactions:write",
           )
           .react(turn.turn_id),
       ).toBe("duplicate");

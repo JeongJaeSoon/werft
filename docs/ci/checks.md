@@ -291,6 +291,25 @@ bun run check:fast
 - PR을 열기 전에는 commit한 뒤 `bun scripts/pre-pr.ts`를 돌린다. `origin/main`을 받고, `test:changed`, lint, baseline ratchet, 바뀐 시험 파일이 도는 integration 잡, main 병합 충돌, migration을 바꿨으면 `db:restack --check`를 차례로 보고, 처음 실패한 단계에서 1로 끝난다. 시험을 CI에 맡겼으면 나머지 검사를 마치고 3으로 끝난다.
 - 로컬의 typecheck, lint, 시험 전체는 `bun run check`다.
 
+### 저절로 도는 검사 (git hook)
+
+`bun install`을 하면 `scripts/git-hooks`의 hook이 켜진다. 따로 할 일은 없다.
+
+| 언제 | 도는 것 | 실패하면 |
+| --- | --- | --- |
+| `git commit` | commit에 넣은 파일의 `biome check` | commit되지 않는다 |
+| `git push` | push로 바뀌는 코드 파일의 `bun run typecheck:changed`와 `bun run test:changed` | push되지 않고, 실패한 검사와 다시 돌릴 명령이 보인다 |
+
+- push에서는 main과도 다르고 원격 브랜치와도 다른 파일만 본다. main을 받기만 한 push, 앞에서 push한 파일, 문서와 그림, 지우는 브랜치에는 검사가 돌지 않는다. main과 브랜치가 같은 파일을 고쳤으면 합쳐진 그 파일은 본다.
+- `test:changed`가 CI에 맡긴 시험은 push를 막지 않는다. 실제 DB와 Docker가 필요한 시험은 돌리지 않고, `.env` 파일도 읽지 않는다.
+- 검사는 지금 폴더에 있는 파일을 읽는다. commit하지 않은 변경이 결과에 섞일 수 있고, checkout하지 않은 브랜치를 push하면 검사하지 않고 그렇게 알린다.
+- `contracts`나 `db`처럼 많은 패키지가 의존하는 곳이나 루트 설정을 바꾸면 거의 모든 패키지의 타입을 검사해 몇 분이 걸린다. 명령에 시간 제한을 두는 도구에서는 넉넉히 준다.
+- 급하면 git의 보통 방법인 `git commit --no-verify`, `git push --no-verify`로 건너뛴다. CI는 그대로 검사한다.
+- 여럿이 한 컴퓨터를 쓰면 검사 앞에 차례를 기다리는 명령을 둘 수 있다. `git config hooks.beforeHeavyChecks '<명령>'`으로 정하면 push에서 검사를 돌리기 직전에 한 번 실행하고, 그 명령이 실패하면 push를 멈춘다. 검사할 것이 없으면 실행하지 않는다.
+- 설정은 `core.hooksPath` 하나이고 그 clone의 worktree가 함께 쓴다. 값은 공용 git 폴더 아래의 `werft-git-hooks`이고, 거기에는 commit이나 push를 하는 worktree의 같은 이름 파일을 부르는 `pre-commit`과 `pre-push`만 있다. 그래서 브랜치가 다른 hook을 더해도 checkout, `git worktree add`, merge, fetch로는 돌지 않는다. `scripts/git-hooks`로 바꾸지 않는다.
+- `scripts/git-hooks`가 없는 옛 브랜치에서는 아무것도 돌지 않는다. `bun install`을 하지 않은 worktree에서는 검사하지 않았다고 알리고 지나간다.
+- `core.hooksPath`나 `.git/hooks`에 이미 정해 둔 hook이 있으면 덮어쓰지 않고 알린다. CI, 이미지 빌드, git 저장소가 아닌 폴더에서는 켜지 않는다.
+
 ### main을 받을 때 생성 파일의 충돌
 
 migration이 있는 브랜치는 다른 migration이 main에 들어올 때마다 migration 번호, `packages/db/migrations/meta/`, `docs/openapi.json`, `packages/client/src/schema.gen.ts`, `tests/fixtures/golden/db/a2-statements.json` 같은 생성 파일에서 충돌한다. 이 파일들은 손으로 풀지 않는다.
