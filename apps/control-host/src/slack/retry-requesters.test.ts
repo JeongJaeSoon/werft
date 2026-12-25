@@ -8,11 +8,13 @@ import {
 } from "bun:test";
 import { randomBytes, randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
+import { slackBatchMessage } from "@werft-ai/chat-slack";
 import {
   CONVERSATION_TURN_LEASE_MS,
   clientMessageIdSchema,
   conversationRuntimeIdSchema,
   parseUserId,
+  SLACK_NOTICE_MESSAGES,
 } from "@werft-ai/contracts";
 import * as schema from "@werft-ai/db";
 import {
@@ -76,8 +78,37 @@ afterAll(async () => {
 type Way = "mention" | "Slack DM" | "web DM";
 const WAYS: Way[] = ["mention", "Slack DM", "web DM"];
 
+/** A member of the workspace, their Slack account linked when `slack`. */
+const member = async (workspaceId: string, slack: boolean) => {
+  const userId = parseUserId(randomUUID());
+  const slackUserId = `U${randomUUID().slice(0, 8).toUpperCase()}`;
+  await client.query(
+    "INSERT INTO users (id, email, display_name) VALUES ($1, $2, 'u')",
+    [userId, `${userId}@example.invalid`],
+  );
+  await client.query(
+    "INSERT INTO memberships (workspace_id, user_id, role) VALUES ($1, $2, 'member')",
+    [workspaceId, userId],
+  );
+  if (slack) {
+    await client.query(
+      `INSERT INTO linked_accounts (id, workspace_id, user_id, provider,
+         external_tenant, external_user_id, status, verified_via, verified_at)
+       VALUES (gen_random_uuid(), $1, $2, 'slack', $3, $4, 'active',
+         'slack_oidc', now())`,
+      [workspaceId, userId, TEAM, slackUserId],
+    );
+  }
+  return { userId, slackUserId };
+};
+
 /** A member's message to an agent, its first try queued, or never when `lost`. */
-async function asked(way: Way, lost = false) {
+async function asked(
+  way: Way,
+  lost = false,
+  /** The posts of other members a mention's turn carries. */
+  carried: ("request" | "context")[] = [],
+) {
   const workspaceId = randomUUID();
   const releaseId = await makeFixtureRelease(db, {
     workspaceId,
@@ -94,26 +125,17 @@ async function asked(way: Way, lost = false) {
     "UPDATE agents SET conversation_rollout = 'on', dm_enabled = true WHERE id = $1",
     [agentId],
   );
-  const userId = parseUserId(randomUUID());
-  await client.query(
-    "INSERT INTO users (id, email, display_name) VALUES ($1, $2, 'u')",
-    [userId, `${userId}@example.invalid`],
+  const { userId, slackUserId } = await member(workspaceId, way !== "web DM");
+  const others = await Promise.all(
+    carried.map(async (role, at) => ({
+      ...(await member(workspaceId, true)),
+      role,
+      ts: `1792800000.00020${at}`,
+    })),
   );
-  await client.query(
-    "INSERT INTO memberships (workspace_id, user_id, role) VALUES ($1, $2, 'member')",
-    [workspaceId, userId],
-  );
-  const slackUserId = `U${randomUUID().slice(0, 8).toUpperCase()}`;
   const installationId = randomUUID();
   const appId = `A${installationId.slice(0, 8).toUpperCase()}`;
   if (way !== "web DM") {
-    await client.query(
-      `INSERT INTO linked_accounts (id, workspace_id, user_id, provider,
-         external_tenant, external_user_id, status, verified_via, verified_at)
-       VALUES (gen_random_uuid(), $1, $2, 'slack', $3, $4, 'active',
-         'slack_oidc', now())`,
-      [workspaceId, userId, TEAM, slackUserId],
-    );
     await client.query(
       `INSERT INTO slack_apps (id, workspace_id, kind, agent_id, state, app_id,
          client_id, redirect_url)
@@ -160,7 +182,9 @@ async function asked(way: Way, lost = false) {
   const queue = schema.createPostgresConversationTurnQueue(db, secretKey);
   const shared = {
     calls: createConversationCalls({
-      store: schema.createPostgresConversationCalls(db),
+      store: schema.createPostgresConversationCalls(db, {
+        mentionCarried: schema.takeMentionCarried,
+      }),
       catalog,
     }),
     queue: lost
@@ -223,9 +247,30 @@ async function asked(way: Way, lost = false) {
         installationId,
         message: { teamId: TEAM, channelId, ts },
         requesterUserId: userId,
-        text,
+        text:
+          others.length === 0
+            ? text
+            : slackBatchMessage(
+                [
+                  { slackUserId, text, role: "request" },
+                  ...others.map((other) => ({ ...other, text: "and mine?" })),
+                ],
+                "mentions",
+              ),
         surfaceSubject: { subject: {} as never, slackUserId },
-        written: [],
+        written: others.map((other) => ({
+          place: { teamId: TEAM, channelId, ts: other.ts },
+          writer: { kind: "slack_user", id: other.slackUserId },
+        })),
+        ...(others.length === 0
+          ? {}
+          : {
+              carried: {
+                posts: others.map((other) => other.ts),
+                mentions: others.map((other) => other.ts),
+                inboundEventIds: [],
+              },
+            }),
       },
       async () => {},
     );
@@ -253,6 +298,8 @@ async function asked(way: Way, lost = false) {
     options: {
       afterMs?: number;
       slackUser?: Record<string, unknown> | "unreachable";
+      /** Whom alone `slackUser` is of; everyone unless said. */
+      of?: string;
       decide?: AuthorizationPolicy["authorize"];
     } = {},
   ) => {
@@ -270,10 +317,14 @@ async function asked(way: Way, lost = false) {
       slack: {
         setStatus: async () => {},
         userInfo: async (_token: string, id: string) => {
-          if (options.slackUser === "unreachable") {
+          const slackUser =
+            options.of === undefined || options.of === id
+              ? options.slackUser
+              : undefined;
+          if (slackUser === "unreachable") {
             throw new OutsideError("slack", "users.info: unreachable");
           }
-          return { id, team_id: TEAM, ...options.slackUser };
+          return { id, team_id: TEAM, ...slackUser };
         },
       } as never,
       botToken: async () => "bot-token-for-tests",
@@ -308,13 +359,23 @@ async function asked(way: Way, lost = false) {
       )
     ).rows[0]?.n,
     sent: (
-      await client.query<{ n: number }>(
-        "SELECT count(*)::int AS n FROM slack_outbox WHERE agent_id = $1",
+      await client.query<{ to: string | null; text: string }>(
+        `SELECT slack_user_id AS "to", body ->> 'text' AS text
+         FROM slack_outbox WHERE agent_id = $1 ORDER BY created_at, id`,
         [agentId],
       )
-    ).rows[0]?.n,
+    ).rows,
   });
-  return { workspaceId, agentId, userId, slackUserId, fails, pass, kept };
+  return {
+    workspaceId,
+    agentId,
+    userId,
+    slackUserId,
+    others,
+    fails,
+    pass,
+    kept,
+  };
 }
 type Asked = Awaited<ReturnType<typeof asked>>;
 
@@ -346,10 +407,14 @@ const CHANGES: [string, (a: Asked) => Promise<unknown>][] = [
   ],
 ];
 
-const notTried = (detail: string) => ({
+const LINES = SLACK_NOTICE_MESSAGES.en;
+const notTried = (
+  detail: string | null,
+  sent: { to: string | null; text: string }[] = [],
+) => ({
   tries: [{ state: "no_decision", end_detail: detail }],
   calls: 0,
-  sent: 0,
+  sent,
 });
 
 describe.each(WAYS)(
@@ -399,13 +464,13 @@ describe.each(WAYS)(
       await a.fails();
       await a.pass(unanswered);
       const waiting = await a.kept();
-      expect(waiting).toMatchObject({ calls: 0, sent: 0 });
+      expect(waiting).toMatchObject({ calls: 0, sent: [] });
       expect(waiting.tries).toHaveLength(1);
       await a.pass({ afterMs: 2_000 });
       expect((await a.kept()).tries).toHaveLength(2);
     });
 
-    test("not told for four minutes, the message ends unanswered with that on its turn", async () => {
+    test("not told for four minutes, the message ends unanswered with that on its turn, and in Slack who asked alone is told once", async () => {
       const a = await asked(way);
       await a.fails();
       await a.pass({ ...unanswered, afterMs: 3.9 * MINUTE_MS });
@@ -413,7 +478,15 @@ describe.each(WAYS)(
         { end_detail: "requester_unconfirmed" },
       ]);
       await a.pass({ ...unanswered, afterMs: 4.1 * MINUTE_MS });
-      expect(await a.kept()).toEqual(notTried("requester_unconfirmed"));
+      const told = {
+        mention: [{ to: a.slackUserId, text: LINES.authorUnconfirmed }],
+        // No one else reads a DM.
+        "Slack DM": [{ to: null, text: LINES.authorUnconfirmed }],
+        "web DM": [],
+      }[way];
+      expect(await a.kept()).toEqual(notTried("requester_unconfirmed", told));
+      await a.pass({ afterMs: 5 * MINUTE_MS });
+      expect(await a.kept()).toEqual(notTried("requester_unconfirmed", told));
     });
   },
 );
@@ -443,6 +516,187 @@ test("the check of a mention reads whom the Slack account is linked to", async (
   );
   await a.pass();
   expect(await a.kept()).toEqual(notTried("requester_not_allowed"));
+});
+
+const denied = (reason_code: string, outcome = "deny") => ({
+  decide: (() =>
+    Promise.resolve({ outcome, reason_code, effective_scopes: [] })) as never,
+});
+
+test("a check the policy could not decide is made again on the next pass", async () => {
+  const a = await asked("mention");
+  await a.fails();
+  await a.pass(denied("error", "error"));
+  expect(await a.kept()).toEqual(notTried(null));
+  await a.pass({ afterMs: 2_000 });
+  expect((await a.kept()).tries).toHaveLength(2);
+});
+
+test("a mention with no Slack account kept of who asked is not tried again", async () => {
+  const a = await asked("mention");
+  await a.fails();
+  await client.query(
+    "UPDATE conversation_turns SET slack_subject = NULL WHERE agent_id = $1",
+    [a.agentId],
+  );
+  await a.pass();
+  expect(await a.kept()).toEqual(notTried("requester_not_allowed"));
+});
+
+const binding = (set: string) => (a: Asked) =>
+  client.query(`UPDATE surface_bindings SET ${set} WHERE agent_id = $1`, [
+    a.agentId,
+  ]);
+test.each<[string, (a: Asked) => Promise<unknown>]>([
+  ["the channel is off", binding("mode = 'off'")],
+  [
+    "the channel is emergency-stopped",
+    binding(
+      "mode = 'off', emergency_stopped_at = now(), emergency_stop_reason = 'x'",
+    ),
+  ],
+  [
+    "the channel waits for its approval",
+    binding("surface_kind = 'private_channel', status = 'pending_approval'"),
+  ],
+  [
+    "the bot left the channel",
+    binding("surface_kind = 'private_channel', status = 'left'"),
+  ],
+  [
+    "the agent has no Slack app",
+    (a) =>
+      client.query("DELETE FROM slack_apps WHERE agent_id = $1", [a.agentId]),
+  ],
+])(
+  "when %s, the mention is let go with nothing said of who asked",
+  async (_name, change) => {
+    const a = await asked("mention");
+    await a.fails();
+    await change(a);
+    await a.pass();
+    expect(await a.kept()).toEqual(notTried(null));
+    await a.pass({ afterMs: 5 * MINUTE_MS });
+    expect(await a.kept()).toEqual(notTried(null));
+  },
+);
+
+test("what the agent itself may not do is no refusal of who asked", async () => {
+  const a = await asked("mention");
+  await a.fails();
+  await a.pass(denied("agent_ceiling"));
+  expect(await a.kept()).toEqual(notTried(null));
+});
+
+test.each(WAYS)(
+  "a %s a paused agent was sent before is not tried again, nor once the agent is back on",
+  async (way) => {
+    const a = await asked(way);
+    await a.fails();
+    const status = (to: string) =>
+      client.query("UPDATE agents SET status = $2 WHERE id = $1", [
+        a.agentId,
+        to,
+      ]);
+    await status("paused");
+    await a.pass();
+    const told = notTried(
+      null,
+      way === "web DM" ? [] : [{ to: null, text: LINES.agentInactive }],
+    );
+    expect(await a.kept()).toEqual(told);
+    await status("active");
+    await a.pass({ afterMs: 5 * MINUTE_MS });
+    expect(await a.kept()).toEqual(told);
+  },
+);
+
+describe("a mention's turn that carries other people's", () => {
+  const leaves = (userId: string) =>
+    client.query(
+      "UPDATE memberships SET disabled_at = now() WHERE user_id = $1",
+      [userId],
+    );
+  type Other = Asked["others"][number];
+  const carrying = async (...roles: ("request" | "context")[]) => {
+    const a = await asked("mention", false, roles);
+    await a.fails();
+    return { a, others: a.others as [Other, Other] };
+  };
+
+  test("is tried again when all who asked in it may", async () => {
+    const { a } = await carrying("request", "request");
+    await a.pass();
+    expect((await a.kept()).tries).toHaveLength(2);
+  });
+
+  test("ends when who leads it may not ask now, and the others alone are asked to say theirs again", async () => {
+    const { a, others } = await carrying("request", "request");
+    await leaves(a.userId);
+    await a.pass();
+    const { sent, ...kept } = await a.kept();
+    expect(kept).toEqual({
+      tries: [{ state: "no_decision", end_detail: "requester_not_allowed" }],
+      calls: 0,
+    });
+    expect(new Map(sent.map(({ to, text }) => [to, text]))).toEqual(
+      new Map(
+        others.map(({ slackUserId }) => [slackUserId, LINES.mentionUnfinished]),
+      ),
+    );
+    expect(sent).toHaveLength(2);
+  });
+
+  test("ends when one it carries may not ask now, and who leads it alone is asked to say theirs again", async () => {
+    const { a, others } = await carrying("request");
+    await leaves(others[0].userId);
+    await a.pass();
+    expect(await a.kept()).toEqual(
+      notTried("requester_not_allowed", [
+        { to: a.slackUserId, text: LINES.mentionUnfinished },
+      ]),
+    );
+  });
+
+  test("waits for one who cannot be told, then tells each their own line", async () => {
+    const { a, others } = await carrying("request");
+    const [{ slackUserId }] = others;
+    const unreachable = { slackUser: "unreachable" as const, of: slackUserId };
+    await a.pass(unreachable);
+    expect(await a.kept()).toEqual(notTried(null));
+    await a.pass({ ...unreachable, afterMs: 4.1 * MINUTE_MS });
+    const { sent, ...kept } = await a.kept();
+    expect(kept.tries).toEqual([
+      { state: "no_decision", end_detail: "requester_unconfirmed" },
+    ]);
+    expect(new Map(sent.map(({ to, text }) => [to, text]))).toEqual(
+      new Map([
+        [a.slackUserId, LINES.mentionUnfinished],
+        [slackUserId, LINES.authorUnconfirmed],
+      ]),
+    );
+  });
+
+  test("one whose post was context alone is not asked about", async () => {
+    const { a, others } = await carrying("context");
+    await leaves(others[0].userId);
+    await a.pass();
+    expect((await a.kept()).tries).toHaveLength(2);
+  });
+
+  test("a later try is checked for them too", async () => {
+    const { a, others } = await carrying("request");
+    await a.pass();
+    await a.fails();
+    await leaves(others[0].userId);
+    await a.pass({ afterMs: MINUTE_MS });
+    const { tries } = await a.kept();
+    expect(tries.at(-1)).toEqual({
+      state: "no_decision",
+      end_detail: "requester_not_allowed",
+    });
+    expect(tries).toHaveLength(2);
+  });
 });
 
 test("a web message whose first try was never queued is queued again after the same check", async () => {

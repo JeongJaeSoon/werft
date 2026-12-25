@@ -28,6 +28,7 @@ import {
   connectionOf,
   type FollowUpTool,
   hashToken,
+  type MentionRequesterRefusal,
   type MentionTurnRequest,
   type MentionTurnRetryRequest,
   type MentionTurnRetryRequests,
@@ -179,7 +180,7 @@ export function createMentionConversationTurns(deps: {
     // `channel_stopped`: its place takes a message from no one now.
     RequesterCheck<
       MentionTurnRetryRequest,
-      RequesterRefusal | "channel_stopped"
+      MentionRequesterRefusal | { outcome: "channel_stopped" }
     >;
   now?: () => Date;
 }) {
@@ -355,7 +356,7 @@ export function createMentionConversationTurns(deps: {
       if (request === "moved") return { outcome: "duplicate" };
       if (request === "off") return { outcome: "rollout_off" };
       const refused = await deps.retries.requesterRefusal(request);
-      if (refused !== null) return { outcome: refused };
+      if (refused !== null) return refused;
       const { inputId, attempt, ...mention } = request;
       return begin(
         mention,

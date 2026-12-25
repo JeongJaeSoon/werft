@@ -847,8 +847,14 @@ describe("runReplyJudgments", () => {
     }[] = [];
     const store: Pick<
       M1JudgmentStore,
-      "claimReplies" | "finishReply" | "heldWorkClosed" | "waiting" | "waited"
+      | "claimReplies"
+      | "finishReply"
+      | "heldWorkClosed"
+      | "keepUnread"
+      | "waiting"
+      | "waited"
     > = {
+      keepUnread: async () => {},
       waiting: async () => {},
       waited: async () => true,
       claimReplies: async () => claims.splice(0, 1),
@@ -865,7 +871,7 @@ describe("runReplyJudgments", () => {
     const inputId = conversationInputIdSchema.parse(randomUUID());
     return {
       id: conversationJudgmentIdSchema.parse(randomUUID()),
-      freshTill: new Date("2026-12-07T00:02:00Z"),
+      freshTill: new Date(Date.now() + 120_000),
       subject: {
         grade: "m1_engaged",
         workspaceId: randomUUID(),
@@ -1046,8 +1052,9 @@ describe("runReplyJudgments", () => {
     expect(judge.rejudged).toEqual([false, true]);
     expect(judge.subjects[1]?.posts[0]?.body).toBe("new text");
     expect(finished.map((write) => write.options)).toEqual([
-      { read: { body: "thanks all", editMark: null } },
+      { letGo: true, read: { body: "thanks all", editMark: null } },
       {
+        letGo: true,
         read: { body: "new text", editMark: "m1" },
         readAt: "t1",
         final: true,

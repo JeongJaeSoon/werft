@@ -127,6 +127,7 @@ function pass(
           callTooLarge: false,
           providerRefused: false,
           waitedOut: false,
+          agentInactive: false,
           ...options.attempt,
         }),
         tell: async (turnId, line) => {

@@ -108,6 +108,7 @@ function pass(options: {
           callTooLarge: false,
           providerRefused: false,
           waitedOut: false,
+          agentInactive: false,
           ...options.attempt(turnId),
         }),
         tell: async (turnId, line) => {
@@ -742,6 +743,7 @@ describe("unasked turns placed again, with the queue's order", () => {
                     callTooLarge: false,
                     providerRefused: false,
                     waitedOut: false,
+                    agentInactive: false,
                   };
                 },
                 tell: async (turnId, line) => {

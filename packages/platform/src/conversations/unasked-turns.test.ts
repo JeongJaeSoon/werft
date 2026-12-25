@@ -310,6 +310,7 @@ describe("a reply that spoke", () => {
         claimReplies: async () => claims.splice(0, 1),
         finishReply: async () => "written",
         heldWorkClosed: async (id) => closed.has(id),
+        keepUnread: async () => {},
         waiting: async () => {},
         waited: async () => true,
       },

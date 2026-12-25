@@ -504,6 +504,7 @@ export function createPostgresConversationCalls(
           if (input.retryOf !== undefined) {
             const [agent] = await tx
               .select({
+                status: agents.status,
                 rollout: agents.conversationRollout,
                 dmOff: dmOffIn(input.conversationId),
               })
@@ -514,6 +515,8 @@ export function createPostgresConversationCalls(
             // a rollout off: let go, nothing said.
             if (agent?.rollout !== "on" || agent.dmOff)
               return { outcome: "rollout_off" as const };
+            if (agent.status !== "active")
+              return { outcome: "agent_inactive" as const };
             // The try it follows must still be ended as its pass read it,
             // read after the binding's lock, so after any stop: one a stop
             // ended (the channel on again since, or the binding above would

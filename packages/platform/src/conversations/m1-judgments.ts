@@ -77,6 +77,11 @@ export type ClaimedReplyJudgment = {
   claim?: string;
   /** Who sent the reply, as Slack names them: a reply held in the buffer. */
   replier?: string;
+  /**
+   * What an earlier claim's judgment of the reply came to, kept by
+   * `keepUnread`: it is not judged again.
+   */
+  unread?: M1Record;
 };
 
 /** A post a judgment read, with the text it read. */
@@ -185,6 +190,17 @@ export interface M1JudgmentStore {
    */
   heldWorkClosed(id: ConversationJudgmentId): Promise<boolean>;
   /**
+   * Keeps a judgment that could not be read on its reply, which waits on till
+   * its thread's others are judged. Whoever holds the claim by then: the next
+   * claim of the reply brings it as `unread`, unless the reply was edited
+   * after `editMark`.
+   */
+  keepUnread(
+    id: ConversationJudgmentId,
+    record: M1Record,
+    editMark: string | null,
+  ): Promise<void>;
+  /**
    * Writes a reply's record, or drops its row when `record` is null or the
    * gate has closed; a held reply's text goes either way, unless it waits
    * for its judgment again. `read`: the text the judgment read. `final`:
@@ -205,6 +221,8 @@ export interface M1JudgmentStore {
       readAt?: string;
       /** The claim's, as claimed: `released`, nothing written, when it is no longer the row's. */
       claim?: string;
+      /** Written all the same when the claim was let go and none has it since. */
+      letGo?: true;
       waitedOut?: Pick<M1Subject, "agentId" | "topicId"> & {
         askAgainAt?: Date;
       };
@@ -775,7 +793,7 @@ export type ReplyJudgmentRun = {
 type ReplyJudgmentDeps = {
   store: Pick<
     M1JudgmentStore,
-    "finishReply" | "heldWorkClosed" | "waiting" | "waited"
+    "finishReply" | "heldWorkClosed" | "keepUnread" | "waiting" | "waited"
   >;
   judge: Pick<M1Judge, "judge">;
   /**
@@ -820,6 +838,7 @@ async function judgeReply(
     claimed.freshTill,
     deps.onWait,
   );
+  let judged: JudgedReply;
   try {
     const judgment = await deps.judge.judge(claimed.subject, {
       rejudge,
@@ -828,7 +847,7 @@ async function judgeReply(
         ? {}
         : { firstAttempt: claimed.lastAttempt + 1 }),
     });
-    return {
+    judged = {
       claimed,
       record: judgment.record,
       unread: answeredUnread(claimed, judgment),
@@ -851,24 +870,32 @@ async function judgeReply(
       waitedOut: false,
     };
   }
+  // Before the thread's others: however its claim ends, this one is judged.
+  if (judged.unread && judged.record !== null) {
+    await deps.store.keepUnread(
+      claimed.id,
+      judged.record,
+      claimed.subject.posts[0]?.editMark ?? null,
+    );
+  }
+  return judged;
 }
 
 /**
  * Writes a judged reply's record, counted in `run`, judging it once more when
- * its text changed since. `earlier`: when its judgment is unread, the unread
- * replies before it that its answer takes along; null leaves it quiet, a later
- * one's answer taking it.
+ * its text changed since. `answers`: whether one whose judgment is unread is
+ * the one to answer; it stays quiet when a later one's answer takes it.
  */
 async function writeReply(
   deps: ReplyJudgmentDeps,
   first: JudgedReply,
   run: ReplyJudgmentRun,
-  earlier: readonly string[] | null,
+  answers = true,
 ): Promise<JudgedReply & { written: boolean }> {
   const recorded = (judged: JudgedReply): JudgedReply => {
     const { record, unread, claimed } = judged;
     const [post] = claimed.subject.posts;
-    if (!unread || earlier === null || record === null || post === undefined) {
+    if (!unread || !answers || record === null || post === undefined) {
       return judged;
     }
     return {
@@ -876,13 +903,22 @@ async function writeReply(
       record: {
         ...record,
         verdict: { outcome: "failed", decision: "speak", reason: "malformed" },
-        refs: [...earlier, post.ts],
         target: post.ts,
       },
     };
   };
-  const optionsOf = ({ claimed, waitedOut, askAgainAt }: JudgedReply) => ({
+  const optionsOf = ({
+    claimed,
+    record,
+    unread,
+    lost,
+    waitedOut,
+    askAgainAt,
+  }: JudgedReply) => ({
     ...(claimed.claim === undefined ? {} : { claim: claimed.claim }),
+    // Not an unread one's: the thread's next claim may hold the others by
+    // then, and would answer them beside this one.
+    ...(record !== null && !unread && !lost ? { letGo: true as const } : {}),
     ...(waitedOut
       ? {
           waitedOut:
@@ -979,28 +1015,58 @@ async function answerReply(
   }
 }
 
+/** What a claim must have left for its unread replies to be answered under it. */
+const ANSWER_UNREAD_MS = 30_000;
+
 /**
- * Judges a thread's claimed replies in order. All of them, past any
- * deadline: a claimed reply left unjudged would wait for its claim to lapse.
- * It ends at a judgment that lost its wait or waited its reply out: the
- * store took the others, those not written yet among them, back unclaimed,
- * for a later claim.
+ * Judges a thread's claimed replies in order, past any deadline but the
+ * claim's own end: those left then, or when a judgment lost its wait or waited
+ * its reply out, are a later claim's. What was judged stays judged: a verdict
+ * is written as it comes, and one that could not be read is kept
+ * (`keepUnread`) till all are judged, when the last is answered.
  */
 async function judgeThread(
-  deps: ReplyJudgmentDeps,
+  deps: ReplyJudgmentDeps & { clock: () => number },
   thread: readonly ClaimedReplyJudgment[],
   run: ReplyJudgmentRun,
 ): Promise<void> {
+  const claimEnds = Math.max(...thread.map((each) => each.freshTill.getTime()));
   const unread: JudgedReply[] = [];
+  let judgedOne = false;
+  let left = false;
   for (const claimed of thread) {
+    if (claimed.unread !== undefined) {
+      unread.push({
+        claimed,
+        record: claimed.unread,
+        unread: true,
+        lost: false,
+        waitedOut: false,
+      });
+      continue;
+    }
+    // A reply of work going on is given up with its claim, not claimed again.
+    if (
+      judgedOne &&
+      claimed.subject.grade !== "m1_to_task" &&
+      deps.clock() >= claimEnds
+    ) {
+      left = true;
+      continue;
+    }
     const judged = await judgeReply(deps, claimed, false);
-    if (judged.unread && !judged.lost) {
+    judgedOne = true;
+    if (judged.unread) {
       unread.push(judged);
       continue;
     }
-    const done = await writeReply(deps, judged, run, []);
+    const done = await writeReply(deps, judged, run);
     if (done.written) await answerReply(deps, done);
     if (done.lost || done.waitedOut) return;
+  }
+  // Judging took most of the claim: the next one has only to answer.
+  if (left || (judgedOne && deps.clock() > claimEnds - ANSWER_UNREAD_MS)) {
+    return;
   }
   await answerUnread(deps, unread, run);
 }
@@ -1022,16 +1088,8 @@ async function answerUnread(
   let last: JudgedReply | undefined;
   const context: M1Spoken["context"] = [];
   try {
-    for (const [at, judged] of [...unread.entries()].reverse()) {
-      const earlier = unread
-        .slice(0, at)
-        .flatMap(({ claimed }) => claimed.subject.posts.map((post) => post.ts));
-      const done = await writeReply(
-        deps,
-        judged,
-        run,
-        last === undefined ? earlier : null,
-      );
+    for (const judged of unread.reverse()) {
+      const done = await writeReply(deps, judged, run, last === undefined);
       if (done.written && !done.unread) await answerReply(deps, done);
       else if (done.written && last === undefined) last = done;
       else if (done.written) {
@@ -1060,7 +1118,7 @@ export async function runReplyJudgments(
   while (clock() < deps.deadline) {
     const thread = await deps.store.claimReplies();
     if (thread.length === 0) break;
-    await judgeThread(deps, thread, run);
+    await judgeThread({ ...deps, clock }, thread, run);
   }
   return run;
 }
@@ -1118,8 +1176,9 @@ export function createM1JudgmentRunner(deps: {
   const onWait: M1WaitBegun = (on) =>
     leaves.get("batch" in on ? on.batch : on.reply)?.();
   const batchJudge = createM1BatchJudge({ ...deps, onWait });
-  const replyDeps: ReplyJudgmentDeps = {
+  const replyDeps: Parameters<typeof judgeThread>[0] = {
     store: deps.store,
+    clock,
     judge: deps.judge,
     ...(deps.speaker === undefined ? {} : { speaker: deps.speaker }),
     ...(deps.proposals === undefined ? {} : { proposals: deps.proposals }),

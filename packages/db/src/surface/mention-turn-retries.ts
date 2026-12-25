@@ -214,6 +214,7 @@ export function createPostgresMentionTurnRetries(
         call_too_large: boolean;
         provider_refused: boolean;
         waited_out: boolean;
+        agent_inactive: boolean;
         outside_tries: number | string;
         first_tried_at: Date | string | null;
         place_held_ms: number | string | null;
@@ -254,7 +255,10 @@ export function createPostgresMentionTurnRetries(
             -- opens, comes before it.
             coalesce(q.outcome ->> 'reason' = 'not_taken'
               AND q.take_ms >= ${PERSON_TURN_TAKE_MS}
-              AND q.ended_at >= q.take_by, false) AS waited_out
+              AND q.ended_at >= q.take_by, false) AS waited_out,
+            EXISTS (SELECT 1 FROM agents a
+              WHERE a.id = t.agent_id AND a.status <> 'active'
+                AND a.deleted_at IS NULL) AS agent_inactive
           FROM conversation_turn_queue q
           JOIN conversation_turns t ON t.id = q.turn_id
           LEFT JOIN conversation_turn_permits cp ON cp.turn_id = t.id
@@ -309,10 +313,11 @@ export function createPostgresMentionTurnRetries(
         callTooLarge: row.call_too_large,
         providerRefused: row.provider_refused,
         waitedOut: row.waited_out,
+        agentInactive: row.agent_inactive,
       };
     },
 
-    async tell(turnId, line: MentionTurnLine) {
+    async tell(turnId, line: MentionTurnLine, slackUserId?: string) {
       // A line a try ends on, with no try again: the turn's one line.
       const keyOfInput = lineKey[line];
       const last = keyOfInput === undefined;
@@ -358,7 +363,18 @@ export function createPostgresMentionTurnRetries(
               JOIN slack_apps sa ON sa.app_id = i.app_id
               WHERE i.id = t.slack_installation_id
                 AND sa.agent_id = t.agent_id) AS slack_app_id,
-            ${turnNoticeLocale(sql`t`, sql`u.locale`)} AS locale,
+            ${turnNoticeLocale(
+              sql`t`,
+              slackUserId === undefined
+                ? sql`u.locale`
+                : sql`(SELECT told.locale FROM linked_accounts la
+                    JOIN users told ON told.id = la.user_id
+                    WHERE la.workspace_id = t.workspace_id
+                      AND la.provider = 'slack' AND la.status = 'active'
+                      AND la.external_tenant = tp.slack_team_id
+                      AND la.external_user_id = ${slackUserId}
+                    LIMIT 1)`,
+            )} AS locale,
             q.input_id,
             CASE WHEN p.refusal = 'budget' THEN p.refused_by END AS refused_by,
             coalesce(p.refusal = 'budget' AND p.unknown_price_too, false)
@@ -458,9 +474,12 @@ export function createPostgresMentionTurnRetries(
       // its caller's alone to see; in a DM no one else is there. A bot reads
       // no such message.
       const toCaller =
-        (line === "expired" || zeroNotice !== null) &&
+        (line === "expired" ||
+          zeroNotice !== null ||
+          slackUserId !== undefined) &&
         !turn.channel_id.startsWith("D");
-      if (toCaller && turn.caller_id === null) return "silent";
+      const readerId = slackUserId ?? turn.caller_id;
+      if (toCaller && readerId === null) return "silent";
       // A model of unknown price, which no budget limit lifts, else the
       // call's reserve alone when only that took the account over its line,
       // else the agent's account, which every call is held on, with the
@@ -493,20 +512,24 @@ export function createPostgresMentionTurnRetries(
                           : "mentionExpired"
                         : line === "unfinished"
                           ? "mentionUnfinished"
-                          : zeroNotice
-                            ? zeroNotice.message
-                            : turn.refused_by === "unknown_price_tokens"
-                              ? "unknownPriceTokens"
-                              : short
-                                ? budgetReserveNotice(
-                                    turn.budget_tellable && !turn.outsider,
-                                    turn.unasked_root,
-                                  )
-                                : !turn.budget_tellable || turn.outsider
-                                  ? "budgetUntold"
-                                  : turn.unknown_price_too
-                                    ? "budgetAccountAgentAndUnknownPrice"
-                                    : "budgetAccountAgent";
+                          : line === "author_unconfirmed"
+                            ? "authorUnconfirmed"
+                            : line === "agent_inactive"
+                              ? "agentInactive"
+                              : zeroNotice
+                                ? zeroNotice.message
+                                : turn.refused_by === "unknown_price_tokens"
+                                  ? "unknownPriceTokens"
+                                  : short
+                                    ? budgetReserveNotice(
+                                        turn.budget_tellable && !turn.outsider,
+                                        turn.unasked_root,
+                                      )
+                                    : !turn.budget_tellable || turn.outsider
+                                      ? "budgetUntold"
+                                      : turn.unknown_price_too
+                                        ? "budgetAccountAgentAndUnknownPrice"
+                                        : "budgetAccountAgent";
       // A used-up budget's line in a DM is its reader's alone too; in a
       // channel thread others read it, so it carries no link.
       const link_url =
@@ -533,7 +556,7 @@ export function createPostgresMentionTurnRetries(
           // A line only its person sees, in a thread nothing is in yet,
           // shows nowhere they look: beside the mention then.
           threadTs: toCaller && turn.top_level ? "" : thread_ts,
-          surfaceUserId: toCaller ? turn.caller_id : null,
+          surfaceUserId: toCaller ? readerId : null,
           sessionLinkId: null,
           sessionId: null,
           body: asWerftNotice({
@@ -555,9 +578,12 @@ export function createPostgresMentionTurnRetries(
             ...(link_url === undefined ? {} : { link_url }),
           }),
           // The last line is the turn's one line, as its answer would be.
+          // Others who asked in it are each told their own.
           dedupeKey:
             turn.input_id === null || keyOfInput === undefined
-              ? conversationReplyDedupeKey(turnId)
+              ? `${conversationReplyDedupeKey(turnId)}${
+                  readerId === turn.caller_id ? "" : `:${readerId}`
+                }`
               : keyOfInput(turn.input_id),
           sources: toCaller ? null : turn.sources,
           // No notice row is a turn's.
@@ -713,10 +739,20 @@ export function createPostgresMentionTurnRetries(
         channel_id: string | null;
         ts: string | null;
         rollout: string;
+        carried_authors: (string | null)[];
       }>(
         await db.execute(sql`
           SELECT t.workspace_id, t.agent_id, t.conversation_id, t.topic_id,
             t.slack_installation_id, t.requester_id, t.slack_subject,
+            -- A mention it carries is engaged by it as a reply.
+            ARRAY(SELECT CASE WHEN post.author_kind = 'slack_user'
+                THEN post.author_id END
+              FROM conversation_engagements c
+              LEFT JOIN slack_post_authors post
+                ON (post.workspace_id, post.team_id, post.channel_id, post.ts)
+                  = (c.workspace_id, c.team_id, c.channel_id, c.ts)
+              WHERE c.conversation_turn_id = t.id AND c.kind = 'reply'
+              ORDER BY c.ts) AS carried_authors,
             q.input_id, q.attempt, e.team_id, e.channel_id, e.ts,
             a.conversation_rollout AS rollout
           FROM conversation_turns t
@@ -759,6 +795,7 @@ export function createPostgresMentionTurnRetries(
         surfaceSubject: turn.slack_subject,
         inputId: turn.input_id,
         attempt: Number(turn.attempt),
+        carriedAuthors: turn.carried_authors,
       } as MentionTurnRetryRequest;
     },
 

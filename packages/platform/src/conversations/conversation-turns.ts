@@ -43,6 +43,7 @@ import {
   MENTION_TURN_RETRY_DELAYS_MS,
   MENTION_TURN_WAIT_LINE_MS,
   type MentionTurnAttempt,
+  type MentionTurnLine,
   type MentionTurnRetryStore,
 } from "./mention-turn-retry-store.ts";
 import type { ConversationRuntimeToken } from "./ports/runtime-token-store.ts";
@@ -106,6 +107,8 @@ export type MentionTurnStart =
   | { outcome: "channel_stopped" }
   // A try again whose agent's rollout went off since its first try.
   | { outcome: "rollout_off" }
+  // A try again whose agent was paused since.
+  | { outcome: "agent_inactive" }
   | { outcome: "no_active_release" }
   | { outcome: "connection_unavailable" }
   // Longer than a turn's input may be.
@@ -456,6 +459,8 @@ export type MentionTurnRetryRequest = MentionTurnRequest & {
   inputId: ConversationInputId;
   /** The attempt of the try it follows. */
   attempt: number;
+  /** The Slack users whose mentions the turn carries; null for one not known. */
+  carriedAuthors: readonly (string | null)[];
 };
 
 /** Where a mention's next try is written from. */
@@ -489,10 +494,23 @@ export type UnaskedTurnRetryStart =
   // Way question's goes to its work instead.
   | { outcome: "input_gone" };
 
+/**
+ * Why a mention's next try was not written, of who asked in it: everyone whose
+ * mention the turn holds, as it goes on whole or not at all. `tell`: who is told
+ * so once it ends there, each alone; no one who may not ask is.
+ */
+export type MentionRequesterRefusal = {
+  outcome: RequesterRefusal;
+  tell: readonly {
+    slackUserId: string;
+    line: Extract<MentionTurnLine, "author_unconfirmed" | "unfinished">;
+  }[];
+};
+
 /** What starting a mention's next try did. */
 export type MentionTurnRetryStart =
   | MentionTurnStart
-  | { outcome: RequesterRefusal }
+  | MentionRequesterRefusal
   // The try kept no input to try again with: past its deadline, say.
   | { outcome: "input_gone" };
 
@@ -644,6 +662,13 @@ export async function endMentionTurns(deps: {
     threads: 0,
     failed: 0,
   };
+  // The line a mention of a paused agent gets.
+  async function tellInactive(turnId: ConversationTurnId) {
+    await deps.retries.tell(turnId, "agent_inactive");
+    await deps.retries.letGo(turnId);
+    return "told" as const;
+  }
+
   // What a mention turn that ended with no decision goes on to: its next try, a
   // line in its thread, or nothing. Run again on a later pass, it does what is
   // left: each line is keyed, and a try is written once.
@@ -702,6 +727,9 @@ export async function endMentionTurns(deps: {
     // whatever key, never turns this into the failure line.
     if (attempt.waitedOut) return giveUp("expired");
     if (attempt.wentOut) return giveUp("failed");
+    // Looked at while the next try is waited for too: on again before its
+    // time, the agent does not take up what it had when it was paused.
+    if (attempt.agentInactive) return tellInactive(turnId);
     // Refused a place, or left waiting on its provider: not tried. Waited
     // for, uncounted, however long.
     const placeRefused =
@@ -773,27 +801,32 @@ export async function endMentionTurns(deps: {
       await deps.retries.letGo(turnId);
       return "retried";
     }
-    // Said nowhere but on its row, written before its input goes: a pass that
-    // fails between writes it again.
+    // Kept on its row, before its input goes: a pass that fails between
+    // writes it again. Who may not ask is told nothing.
     if (
       started.outcome === "requester_not_allowed" ||
       started.outcome === "requester_unconfirmed"
     ) {
       if (asksAgain(started.outcome, at.getTime() - nextAt)) return "wait";
       await deps.retries.requesterRefused(turnId, started.outcome);
+      for (const { slackUserId, line } of "tell" in started
+        ? started.tell
+        : []) {
+        await deps.retries.tell(turnId, line, slackUserId);
+      }
       await deps.retries.letGo(turnId);
       return "none";
     }
-    // Deleted since (its message or its agent), the channel stopped, the
-    // agent paused, its one-to-one conversations off, or the rollout off: as
-    // a first try, nothing said.
+    if (started.outcome === "agent_inactive") return tellInactive(turnId);
+    // Deleted since (its message or its agent), the channel stopped, its
+    // one-to-one conversations off, or the rollout off: as a first try,
+    // nothing said.
     // An input gone with a stop that came after this pass read the try's end
     // (and the channel on again) is said nothing too.
     if (
       started.outcome === "source_deleted" ||
       started.outcome === "unknown_agent" ||
       started.outcome === "channel_stopped" ||
-      started.outcome === "agent_inactive" ||
       started.outcome === "dm_off" ||
       started.outcome === "rollout_off" ||
       (started.outcome === "input_gone" &&
@@ -824,7 +857,9 @@ export async function endMentionTurns(deps: {
       return "none";
     }
     const attempt = await deps.retries.attemptOf(turnId);
-    if (attempt === null || attempt.wentOut) return "none";
+    if (attempt === null || attempt.wentOut || attempt.agentInactive) {
+      return "none";
+    }
     if (
       attempt.endedAt !== null &&
       at.getTime() < attempt.endedAt.getTime() + MENTION_TURN_PLACE_RETRY_MS

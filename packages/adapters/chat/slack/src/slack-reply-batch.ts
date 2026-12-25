@@ -82,8 +82,14 @@ export function slackBatchMessage(
       ? "Replies in this thread, oldest first. Act on the requests; the context is there to read."
       : "Messages in this thread, oldest first. Answer every request in one reply, saying whose request each part answers; the context is there to read.",
     ...posts.map(
-      (post) =>
-        `${post.role === "request" ? "Request" : "Context"} from <@${post.slackUserId}>:\n${post.text}`,
+      (post) => `${headingOf(post.role, post.slackUserId)}\n${post.text}`,
     ),
   ].join("\n\n");
 }
+
+const headingOf = (role: "request" | "context", slackUserId: string) =>
+  `${role === "request" ? "Request" : "Context"} from <@${slackUserId}>:`;
+
+/** Whether a batch's message holds a request of the person. */
+export const batchAsksFor = (message: string, slackUserId: string) =>
+  message.includes(`\n\n${headingOf("request", slackUserId)}\n`);

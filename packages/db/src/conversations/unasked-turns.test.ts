@@ -27,6 +27,7 @@ import {
   runReplyJudgments,
   SecretKey,
   sealWithKey,
+  unaskedTurnText,
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
@@ -41,6 +42,7 @@ import {
   recordProposalStart,
 } from "../surface/m1-judgments.ts";
 import { createPostgresMentionTurnRetries } from "../surface/mention-turn-retries.ts";
+import { createPostgresShadowDayResultStore } from "../surface/shadow-day-results.ts";
 import { endedConversationTurn } from "../testing/conversation-turn-ends.ts";
 import { fixtureAgent } from "../testing/fixture-agent.ts";
 import { newPartitionedSession } from "../testing/sessions.ts";
@@ -1653,6 +1655,179 @@ describe("a reply whose judgment could not be read", () => {
       [last.judgmentId, randomUUID()],
     );
     expect((await takenAlong(at)).filter(([, along]) => along)).toEqual([]);
+  });
+
+  /**
+   * Judges what waits by a clock each judgment moves by `tookMs`, another
+   * replica letting go of what lapsed meanwhile.
+   */
+  async function judgeSlowly(
+    tookMs: number,
+    by: (ts: string) => Pick<M1Judge, "judge"> = () => unread,
+  ) {
+    const store = createPostgresM1JudgmentStore(db);
+    const start = Date.now();
+    let now = start;
+    const judged: string[] = [];
+    const spoken: M1Spoken[] = [];
+    await runReplyJudgments({
+      store: {
+        ...store,
+        claimReplies: () => store.claimReplies({ now: new Date(now) }),
+      },
+      judge: {
+        judge: async (subject, options) => {
+          const ts = subject.posts[0]?.ts ?? "";
+          judged.push(ts);
+          now += tookMs;
+          await store.claimReplies({
+            now: new Date(now),
+            skip: [{ agentId: AGENT, teamId: TEAM, channelId: CHANNEL }],
+          });
+          return by(ts).judge(subject, options);
+        },
+      },
+      speaker: { speak: async (each) => void spoken.push(each) },
+      logger: { warn: () => {}, info: () => {} },
+      clock: () => now,
+      deadline: start + 30 * 60_000,
+    });
+    return { judged, spoken };
+  }
+  const open = async () =>
+    (
+      await client.query<{ n: number }>(
+        "SELECT count(*)::int AS n FROM conversation_judgments WHERE outcome IS NULL",
+      )
+    ).rows[0]?.n;
+
+  test("more waiting than one claim has time for: each is judged once, and the last is answered once with the rest its context", async () => {
+    const at = await place();
+    await mention(at, MID_THREAD);
+    const all = Array.from({ length: 10 }, (_, n) => `100.0000${10 + n}`);
+    for (const ts of all) await hold(at, ts, ts);
+    const { judged, spoken } = await judgeSlowly(15_000);
+    expect(judged).toEqual(all);
+    expect(
+      spoken.map(({ target, context }) => [
+        target.ts,
+        context.map((post) => post.ts),
+      ]),
+    ).toEqual([["100.000019", all.slice(0, -1)]]);
+    expect(await open()).toBe(0);
+  });
+
+  test("a verdict that comes after its claim was let go is written, and its reply is not judged again", async () => {
+    const at = await place();
+    await mention(at, MID_THREAD);
+    await hold(at, "100.000004", "one");
+    await hold(at, REPLY, "two");
+    const quiet: Pick<M1Judge, "judge"> = {
+      judge: async (subject, options) => {
+        const {
+          record,
+          unread: _,
+          ...rest
+        } = await unread.judge(subject, options);
+        if (record === null) throw new Error("a record");
+        return {
+          ...rest,
+          record: {
+            ...record,
+            verdict: {
+              outcome: "judged",
+              decision: "quiet",
+              reason: "human_conversation",
+            },
+          },
+        };
+      },
+    };
+    const { judged } = await judgeSlowly(130_000, () => quiet);
+    expect(judged).toEqual(["100.000004", REPLY]);
+    expect(await open()).toBe(0);
+  });
+
+  test("one edited after it was judged unread is judged again, on its new text", async () => {
+    const at = await place();
+    await mention(at, MID_THREAD);
+    await hold(at, REPLY, "two");
+    const store = createPostgresM1JudgmentStore(db);
+    const [claimed] = await store.claimReplies();
+    if (claimed === undefined) throw new Error("one");
+    const { record } = await unread.judge(claimed.subject);
+    if (record === null) throw new Error("a record");
+    await store.keepUnread(claimed.id, record, null);
+    const later = (ms: number) =>
+      store.claimReplies({ now: new Date(Date.now() + ms) });
+    expect((await later(121_000)).map((each) => each.unread)).toEqual([record]);
+    const editedAt = new Date();
+    await client.query(
+      "INSERT INTO edited_sources (workspace_id, team_id, channel_id, ts, edited_at) VALUES ($1, $2, $3, $4, $5)",
+      [WORKSPACE, TEAM, CHANNEL, REPLY, editedAt.toISOString()],
+    );
+    await db.transaction((tx) =>
+      editBufferedMessage(tx, {
+        workspaceId: WORKSPACE,
+        teamId: TEAM,
+        channelId: CHANNEL,
+        ts: REPLY,
+        at: editedAt,
+        body: "<@U0BEA> and you?",
+      }),
+    );
+    const [again] = await later(242_000);
+    expect(again?.subject.posts[0]?.body).toBe("<@U0BEA> and you?");
+    expect(again?.unread).toBeUndefined();
+  });
+
+  test("each of several answered together counts once among the posts judged", async () => {
+    const at = await place();
+    await mention(at, MID_THREAD);
+    await hold(at, "100.000004", "one");
+    await hold(at, REPLY, "two");
+    await hold(at, "100.000006", "three");
+    expect(await judge()).toHaveLength(1);
+    const { judged } = await createPostgresShadowDayResultStore(db).tally({
+      workspaceId: WORKSPACE,
+      agentId: AGENT,
+      viewer: {
+        userId: randomUUID(),
+        agentIds: [AGENT],
+        presentIn: [at.conversationId],
+      },
+      startedAt: new Date(0),
+      endedAt: new Date(Date.now() + 60_000),
+    });
+    expect(judged).toBe(3);
+  });
+
+  test("one the answer had no room for is not recorded as answered with it", async () => {
+    const at = await place();
+    await mention(at, MID_THREAD);
+    await hold(at, "100.000004", "a".repeat(7_000));
+    await hold(at, REPLY, "b".repeat(7_000));
+    await hold(at, "100.000006", "c".repeat(7_000));
+    const [last] = await judge();
+    if (last === undefined) throw new Error("one");
+    const fitted = unaskedTurnText(last.target, last.context);
+    if (fitted === null) throw new Error("fits");
+    const { turnId, issued } = issue(at, last.judgmentId, {
+      sources: [...fitted.sources],
+    });
+    expect((await issued).outcome).toBe("issued");
+    await endedConversationTurn(db, {
+      turnId,
+      end: { state: "decided", decision: "reply", reason: null, answer: "ok" },
+    });
+    await createPostgresJudgmentAnswers(db).ended(turnId, false);
+    const read = new Set(fitted.sources);
+    expect(read.has("100.000004") && read.has(REPLY)).toBe(false);
+    expect(await takenAlong(at)).toEqual([
+      ["100.000004", read.has("100.000004")],
+      [REPLY, read.has(REPLY)],
+      ["100.000006", false],
+    ]);
   });
 
   test("the last one deleted while the others are judged: the one before it is answered", async () => {
