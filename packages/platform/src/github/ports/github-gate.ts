@@ -198,11 +198,13 @@ export interface GitHubGate {
    */
   additionalRepositories?(sessionId: string): Promise<string[]>;
   /**
-   * The read-only token the session's own requests to api.github.com carry:
-   * for the installation of `wanted` when the session may work on it, else of
-   * the first repository an App reaches, its own first. It covers every
-   * repository of the session under that installation. Null when no
-   * github.com App serves the session's repositories. Unreadable settings are
+   * The read-only token the session's own requests to a GitHub API carry,
+   * api.github.com unless `at` names an Enterprise Server's: for the
+   * installation of `wanted` when the session may work on it, else of the
+   * first repository an App reaches, its own first. It covers every
+   * repository of the session under that installation, and reads issues
+   * where the App may. Null when no App of that API serves the session's
+   * repositories. Unreadable settings are
    * refused with GitHubGateError and no receipt. Choosing and asking an App
    * leave a failed receipt as `grant` does: an ambiguous or removed App is
    * the GitHubGateError of its reason, an App no connection reaches and a
@@ -213,6 +215,7 @@ export interface GitHubGate {
   sessionGrant?(
     sessionId: string,
     wanted: RepoRef | null,
+    at?: { host: string; port: number },
   ): Promise<GitHubSessionGrant | null>;
 }
 

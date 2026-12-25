@@ -18,6 +18,8 @@ import {
   repoRefOf,
 } from "../../action/ports/forge.ts";
 import {
+  GITHUB_API_BASE,
+  githubApiAddress,
   repositoryInCeiling,
   type SessionCatalog,
   usableRepositories,
@@ -44,6 +46,7 @@ import {
   type GitHubGateStore,
   type GitHubGrant,
   GitHubPermissionError,
+  type GitHubPermissions,
   type GitHubReleaseRead,
   type GitHubReleaseReadGate,
   type GitHubSessionContext,
@@ -63,6 +66,11 @@ import {
  * the request itself may take 15 seconds of that.
  */
 const RUN_SENT_WITHIN_MS = 30_000;
+
+const GITHUB_COM_API = { host: new URL(GITHUB_API_BASE).host, port: 443 };
+
+/** How soon an App given the issues permission meanwhile is noticed. */
+const ISSUES_ASKED_AGAIN_MS = 10 * 60_000;
 
 const ANOTHER_REPOSITORY_PURPOSES: ReadonlySet<GitHubPurpose> = new Set([
   "clone",
@@ -108,6 +116,8 @@ export function createGitHubGate(deps: {
   const resolver =
     deps.resolver ??
     createGitHubConnectionResolver({ connections, pins: null });
+  /** Installations that may not read issues, each until it is asked again. */
+  const withoutIssues = new Map<string, number>();
 
   const refuse = (reason: GitHubRefusal): never => {
     throw new GitHubGateError(reason, null);
@@ -470,7 +480,12 @@ export function createGitHubGate(deps: {
         if (!features[needs.feature]) {
           return await refuse("over_workspace_ceiling");
         }
-        if (author !== null && !author.githubCom) {
+        // Reading CI is the same on an Enterprise Server.
+        if (
+          author !== null &&
+          !author.githubCom &&
+          needs.feature !== "workflows"
+        ) {
           return await refuse("github_host_unsupported");
         }
       }
@@ -837,6 +852,7 @@ export function createGitHubGate(deps: {
     async sessionGrant(
       sessionId: string,
       wanted: RepoRef | null,
+      at: { host: string; port: number } = GITHUB_COM_API,
     ): Promise<GitHubSessionGrant | null> {
       const context = await store.context(sessionId);
       if (context === null) {
@@ -848,7 +864,7 @@ export function createGitHubGate(deps: {
       if (context.policy.settings === "invalid") {
         throw new GitHubGateError("github_settings_unsupported", null);
       }
-      const { permissions } = githubPermissionsFor(
+      const needs = githubPermissionsFor(
         "session",
         githubEffectiveFeatures(
           context.policy.settings?.features ?? GITHUB_FEATURES_NONE,
@@ -900,9 +916,20 @@ export function createGitHubGate(deps: {
       ) {
         ids.unshift(own);
       }
+      const atGitHubCom = at.host === GITHUB_COM_API.host;
+      // One server's token is never for another's API.
+      const answersThere = (id: string) => {
+        const auth = catalog.repositories[id]?.auth;
+        const api = githubApiAddress(
+          auth !== undefined && "api_base" in auth
+            ? auth.api_base
+            : GITHUB_API_BASE,
+        );
+        return api?.host === at.host && api.port === at.port;
+      };
       const chosen = (
         await Promise.all(
-          ids.flatMap((id) => {
+          ids.filter(answersThere).flatMap((id) => {
             const repo = repoRefOf(catalog.repositories[id]?.url ?? "");
             return repo === null
               ? []
@@ -916,8 +943,8 @@ export function createGitHubGate(deps: {
       ).filter(
         ({ choice }) =>
           choice.kind !== "none" &&
-          // An Enterprise Server's token is never for api.github.com.
-          (choice.kind !== "connection" || choice.connection.githubCom),
+          (choice.kind !== "connection" ||
+            choice.connection.githubCom === atGitHubCom),
       );
       const target =
         (wanted === null
@@ -982,18 +1009,37 @@ export function createGitHubGate(deps: {
         connection_id: connectionId,
         app_id: connection.appId,
         repository_ids: covered.map(({ id }) => id),
-        permissions,
       };
-      const issued = await connection
-        .sessionCredential(
-          covered.map(({ repo }) => repo) as [RepoRef, ...RepoRef[]],
-          permissions,
-        )
+      const repos = covered.map(({ repo }) => repo) as [RepoRef, ...RepoRef[]];
+      const issue = connection.sessionCredential.bind(connection);
+      const { issues: _, ...least } = needs.permissions;
+      let permissions: GitHubPermissions =
+        unit !== null && (withoutIssues.get(unit) ?? 0) > Date.now()
+          ? least
+          : needs.permissions;
+      const issued = await issue(repos, permissions)
+        .catch((error: unknown) => {
+          if (
+            !(error instanceof GitHubPermissionError) ||
+            permissions === least
+          ) {
+            throw error;
+          }
+          if (unit !== null) {
+            withoutIssues.set(unit, Date.now() + ISSUES_ASKED_AGAIN_MS);
+          }
+          permissions = least;
+          return issue(repos, least);
+        })
         .catch(async (error: unknown) => {
           if (error instanceof GitHubPermissionError) {
             const receiptId = await record(
               "failed",
-              { ...named, reason_code: "app_permission_missing" },
+              {
+                ...named,
+                permissions,
+                reason_code: "app_permission_missing",
+              },
               "app_permission_missing",
             );
             throw new GitHubGateError("app_permission_missing", receiptId);
@@ -1004,6 +1050,7 @@ export function createGitHubGate(deps: {
               "failed",
               {
                 ...named,
+                permissions,
                 ...(connectionId === null
                   ? {}
                   : { pin_state: "pinned_unreachable" }),
@@ -1019,6 +1066,7 @@ export function createGitHubGate(deps: {
           "succeeded",
           {
             ...named,
+            permissions,
             expires_at: issued.credential.expiresAt?.toISOString() ?? null,
           },
           null,

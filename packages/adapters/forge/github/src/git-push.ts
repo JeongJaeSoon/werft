@@ -176,6 +176,8 @@ export function createGitPusher(options: {
     async open(input) {
       const git = await gitIn(input);
       await git.init();
+      // A push that only deletes sends no pack.
+      if (input.objects.length === 0) return true;
       const pack = join(git.repository, "objects", "pack", "pack-pushed.pack");
       await rename(input.pack, pack);
       const indexed = await git.run(["index-pack", "-v", pack]);

@@ -46,6 +46,12 @@ export type EgressForwardFinding =
        */
       connectionOnly?: true;
       /**
+       * An Enterprise Server's API, on the host its repositories' git
+       * credentials go to: open all the same, as each request on it is asked
+       * about and none outside the API goes.
+       */
+      enterpriseApi?: true;
+      /**
        * What the exact host's allows open on their own, with no wildcard's
        * allow added; present when both kinds of row allow the address.
        */

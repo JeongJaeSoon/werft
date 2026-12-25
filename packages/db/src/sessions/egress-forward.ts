@@ -4,11 +4,7 @@ import type {
   EgressForwardFinding,
   EgressForwardRead,
 } from "@werft-ai/platform";
-import {
-  apiConnectionHeaderOf,
-  egressHostsOpening,
-  isGitHubApi,
-} from "@werft-ai/platform";
+import { apiConnectionHeaderOf, egressHostsOpening } from "@werft-ai/platform";
 import { READ_ONLY_METHODS } from "@werft-ai/system/entry-rules";
 import {
   and,
@@ -32,7 +28,7 @@ import {
 import { agentIdOfRelease } from "../agents/index.ts";
 import { DB_NOW } from "../db-clock.ts";
 import { agentApiConnectionFields } from "../extensions/index.ts";
-import { sessionLendsGitHub } from "../github/index.ts";
+import { sessionGitHubApi } from "../github/index.ts";
 import type { Database } from "../queries.ts";
 import {
   agents,
@@ -63,7 +59,7 @@ const publicWebReadOf = (workspaceId: Column, agentId: SQL) =>
  * any entry names methods or paths every entry for it goes along, for the
  * proxy to judge each request by. An API connection a workspace admin
  * registered opens its own address where no entry names it; one an agent's
- * administrator registered opens none. GitHub's API is opened the same way to
+ * administrator registered opens none. A GitHub API is opened the same way to
  * a session that goes there in the App's name. With no allow it is otherwise
  * unlisted, unless public web read is on and the host is a name: then it
  * opens read-only and with no connection's key, its narrowed blocks still
@@ -118,6 +114,35 @@ async function findForEntryRules(
   if (entries.some((entry) => entry.kind === "block" && !narrowed(entry))) {
     return { outcome: "unlisted", blocked: true };
   }
+  const ruleOf = (entry: (typeof entries)[number]) => ({
+    kind: entry.kind,
+    methods: entry.methods,
+    pathPatterns: entry.pathPatterns,
+  });
+  const github = where.apiConnections
+    ? await sessionGitHubApi(db, where.sessionId, where)
+    : null;
+  // No allow opens the host its repositories' git credentials go to, so the
+  // API stands there by itself; what an entry blocks stays shut.
+  if (github !== null && github.enterpriseRoot !== null) {
+    const blocks = entries.filter((entry) => entry.kind === "block");
+    return {
+      outcome: "listed",
+      workspaceId: where.workspaceId,
+      network: github.network,
+      connectionOnly: true,
+      enterpriseApi: true,
+      connectionHeaders: ["authorization"],
+      ...(blocks.length === 0
+        ? {}
+        : {
+            rules: [
+              { kind: "allow", methods: null, pathPatterns: [] },
+              ...blocks.map(ruleOf),
+            ],
+          }),
+    };
+  }
   const fields =
     where.apiConnections && where.agentId !== null
       ? (
@@ -128,13 +153,9 @@ async function findForEntryRules(
           })
         ).filter((field) => apiConnectionHeaderOf(field) !== null)
       : [];
-  const lendsGitHub =
-    where.apiConnections &&
-    isGitHubApi(where) &&
-    (await sessionLendsGitHub(db, where.sessionId));
   const headers = [
     ...fields.flatMap((field) => apiConnectionHeaderOf(field) ?? []),
-    ...(lendsGitHub ? ["authorization"] : []),
+    ...(github === null ? [] : ["authorization"]),
   ];
   const connection =
     headers.length === 0
@@ -142,7 +163,7 @@ async function findForEntryRules(
       : { connectionHeaders: [...new Set(headers)].sort() };
   if (
     entries.length === 0 &&
-    (lendsGitHub || fields.some((field) => field.opensAddress))
+    (github !== null || fields.some((field) => field.opensAddress))
   ) {
     return {
       outcome: "listed",
@@ -152,11 +173,6 @@ async function findForEntryRules(
       ...connection,
     };
   }
-  const ruleOf = (entry: (typeof entries)[number]) => ({
-    kind: entry.kind,
-    methods: entry.methods,
-    pathPatterns: entry.pathPatterns,
-  });
   const rules = entries.map(ruleOf);
   const allows = entries.filter((entry) => entry.kind === "allow");
   const [allow] = allows;

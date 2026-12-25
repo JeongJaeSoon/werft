@@ -302,8 +302,9 @@ export function createEgressForwardService(deps: EgressForwardServiceDeps) {
       const judged = direct
         ? { network: own.network, rules: own.rules, allowedBy: undefined }
         : found;
+      const asCredentialHost = direct || found.enterpriseApi === true;
       if (
-        !direct &&
+        !asCredentialHost &&
         (await deps.credentialRoute(found.workspaceId, host, port))
       ) {
         return refuse(tokenHash, host, port, "credential_route");
@@ -313,7 +314,7 @@ export function createEgressForwardService(deps: EgressForwardServiceDeps) {
         deps.credentialHosts(found.workspaceId, port),
       ]);
       // The proxy refuses a host on this list.
-      const credentialHosts = direct
+      const credentialHosts = asCredentialHost
         ? routedHosts.filter((routed) => routed !== host)
         : routedHosts;
       // Untold, a public row waits too: its name may answer one of them.

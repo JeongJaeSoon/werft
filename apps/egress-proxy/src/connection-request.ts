@@ -89,8 +89,14 @@ const unread: UnlistedReply = {
  * GitHub's clients say why they were refused only from a JSON `message`:
  * `gh --jq` reports a body it cannot parse, and nothing of what it said.
  */
-function readable(host: string, reply: UnlistedReply): UnlistedReply {
-  if (host !== "api.github.com") return reply;
+function readable(
+  { host, path }: ConnectionQuestion["request"],
+  reply: UnlistedReply,
+): UnlistedReply {
+  // An Enterprise Server's API is told by where it stands.
+  if (host !== "api.github.com" && !/^\/api\/(v3\/|graphql$)/.test(path)) {
+    return reply;
+  }
   return {
     ...reply,
     message: JSON.stringify({ message: reply.message }),
@@ -177,7 +183,7 @@ export function createConnectionRequests(options: {
         ...where,
         reason: messageOf(error),
       });
-      return readable(host, unread);
+      return readable(request, unread);
     }
     if (body.decision === "deny" && typeof body.reason === "string") {
       options.logger.warn("Egress denied", {
@@ -185,7 +191,7 @@ export function createConnectionRequests(options: {
         method: methods[0],
         reason: `connection_${body.reason}`,
       });
-      return readable(host, {
+      return readable(request, {
         kind: "reply",
         status: 403,
         message: `egress denied: ${REFUSALS[body.reason] ?? "the connection refused it"}`,
@@ -193,7 +199,7 @@ export function createConnectionRequests(options: {
     }
     const keys =
       body.decision === "allow" ? keyHeadersOf(body.headers, slots) : null;
-    if (keys === null) return readable(host, unread);
+    if (keys === null) return readable(request, unread);
     const lines = [
       line,
       ...fields

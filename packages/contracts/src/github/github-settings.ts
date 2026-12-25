@@ -295,6 +295,8 @@ export function githubPermissionsFor(
         permissions: {
           contents: "read",
           pull_requests: "read",
+          // Left out for an App that has no such permission.
+          issues: "read",
           ...(features.workflows ? { actions: "read", checks: "read" } : {}),
         },
       };
