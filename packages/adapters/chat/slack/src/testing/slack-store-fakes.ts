@@ -26,6 +26,7 @@ import {
   type SecretStore,
   type SecretSummary,
   type SurfaceAppAgent,
+  type SurfaceAppApprovalStore,
   type SurfaceAppRecord,
   type SurfaceAppStore,
   type SurfaceConfigTokenStore,
@@ -278,7 +279,12 @@ export function createMemorySlackAppStore(input: {
   >();
   const allowedBots = new Map<string, string[]>();
   /** `botTokenSealedElsewhere`: a stored bot token does not open, as under another master key. */
-  const faults = { finishCreate: 0, botTokenSealedElsewhere: false };
+  const faults = {
+    finishCreate: 0,
+    botTokenSealedElsewhere: false,
+    /** What reading the actor's right again under lock finds. */
+    actorRefusal: null as "actor_inactive" | "outranked" | null,
+  };
   /** Each delete's receipt, by id: its Slack cleanup once recorded. */
   const deleteReceipts = new Map<string, SlackAppCleanup | null>();
   const LIVE = new Set(["creating", "created", "deleting"]);
@@ -534,12 +540,13 @@ export function createMemorySlackAppStore(input: {
     },
     async storeBotToken({ workspaceId, slackAppId, botToken, scopes }) {
       const row = rows.get(slackAppId);
+      if (faults.actorRefusal) return { outcome: faults.actorRefusal };
       if (!row || row.workspaceId !== workspaceId || row.state !== "created") {
-        return null;
+        return { outcome: "not_created" };
       }
       input.secrets.write(slot(row, "slack_bot_token"), botToken);
       touch(row, { botScopes: [...scopes] });
-      return record(row);
+      return { outcome: "stored", app: record(row) };
     },
     async failCreate(_workspaceId, slackAppId) {
       const row = rows.get(slackAppId);
@@ -732,6 +739,8 @@ export function createFakeSlackConfigApi(options?: {
     next: {} as {
       rotate?: Behaviour<RotatedConfigToken>;
       create?: Behaviour<CreatedSurfaceApp>;
+      /** Runs before the update is kept. */
+      update?: Behaviour<void>;
       delete?: Behaviour<void>;
       export?: Behaviour<void>;
       revoke?: Behaviour<void>;
@@ -796,6 +805,11 @@ export function createFakeSlackConfigApi(options?: {
     async updateApp(token, appId, manifest) {
       state.calls.push({ method: "apps.manifest.update", appId });
       requireAccess("apps.manifest.update", token);
+      const behaviour = state.next.update;
+      if (behaviour) {
+        state.next.update = undefined;
+        await behaviour();
+      }
       const app = state.apps.get(appId);
       if (!app) {
         throw new SlackApiError("apps.manifest.update", "app_not_found", true);
@@ -978,6 +992,25 @@ export function createMemorySlackInstallStore(
     },
   };
   return { store, states, installations };
+}
+
+/** Starts approvals as the Postgres store does; `started` keeps each one. */
+export function createMemorySlackAppApprovalStarts(
+  apps: ReturnType<typeof createMemorySlackAppStore>,
+  installs: ReturnType<typeof createMemorySlackInstallStore>,
+) {
+  type Start = SurfaceAppApprovalStore["startApproval"];
+  const started: Parameters<Start>[0][] = [];
+  const startApproval: Start = async (input) => {
+    if (apps.faults.actorRefusal) return apps.faults.actorRefusal;
+    if (apps.rows.get(input.state.slackAppId)?.state !== "created") {
+      return "not_created";
+    }
+    await installs.store.issueState(input.stateHash, input.state, input.now);
+    started.push(input);
+    return "started";
+  };
+  return { startApproval, started };
 }
 
 /**
