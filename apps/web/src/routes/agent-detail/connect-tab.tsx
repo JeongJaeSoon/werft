@@ -4,6 +4,7 @@ import { AgentPublicWebRead } from "../public-web-read.tsx";
 import { AgentAccountChannels } from "./agent-account-channels.tsx";
 import { AgentAddresses } from "./egress.tsx";
 import { TabSection } from "./placement.tsx";
+import { AgentSecrets, HiddenSecrets } from "./secrets.tsx";
 import { AgentWebSearch } from "./web-search.tsx";
 import { AgentWorkspaceMcp } from "./workspace-mcp.tsx";
 
@@ -18,15 +19,18 @@ export function ConnectTab({ agent }: { readonly agent: Agent }) {
       </TabSection>
       {/* Its admins and the workspace's; the server refuses anyone else. */}
       {manages ? (
-        <>
-          <TabSection anchor="con-addr">
-            <AgentAddresses agentId={agent.id} />
-          </TabSection>
-          <TabSection anchor="con-web">
-            <AgentWebSearch agentId={agent.id} />
-            <AgentPublicWebRead agentId={agent.id} />
-          </TabSection>
-        </>
+        <TabSection anchor="con-addr">
+          <AgentAddresses agentId={agent.id} />
+        </TabSection>
+      ) : null}
+      <TabSection anchor="con-secret">
+        {manages ? <AgentSecrets agent={agent} /> : <HiddenSecrets />}
+      </TabSection>
+      {manages ? (
+        <TabSection anchor="con-web">
+          <AgentWebSearch agentId={agent.id} />
+          <AgentPublicWebRead agentId={agent.id} />
+        </TabSection>
       ) : null}
     </>
   );

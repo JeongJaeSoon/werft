@@ -28,8 +28,7 @@ const MOVED = {
   access: { tab: "connect", section: "con-mcp" },
   "settings#set-mcp": { tab: "connect", section: "con-mcp" },
   "permissions#acc-addr": { tab: "connect", section: "con-addr" },
-  // The tab has no secrets section; the addresses they go to are nearest.
-  "permissions#acc-secret": { tab: "connect", section: "con-addr" },
+  "permissions#acc-secret": { tab: "connect", section: "con-secret" },
   "permissions#acc-web": { tab: "connect", section: "con-web" },
   admins: { tab: "permissions", section: "acc-admins" },
 } as const satisfies Record<

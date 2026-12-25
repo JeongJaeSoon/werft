@@ -275,6 +275,7 @@ describe("에이전트 상세 탭", () => {
       "워크스페이스 MCP 서버",
       "허용 주소",
       "막힌 기록",
+      "비밀 값",
       "웹 검색",
       "공개 웹 읽기",
     ]);
@@ -286,7 +287,7 @@ describe("에이전트 상세 탭", () => {
     ["access", "connect", "연결", "con-mcp"],
     ["admins", "permissions", "권한", "acc-admins"],
     ["permissions#acc-addr", "connect", "연결", "con-addr"],
-    ["permissions#acc-secret", "connect", "연결", "con-addr"],
+    ["permissions#acc-secret", "connect", "연결", "con-secret"],
     ["permissions#acc-web", "connect", "연결", "con-web"],
   ] as const) {
     test(`옛 주소 tab=${old}는 ${label} 탭의 ${section} 구역 주소로 바뀌어 열리고 그 구역으로 스크롤한다`, async () => {

@@ -126,7 +126,7 @@ export function AllowRefused({
   onOutcome,
 }: {
   readonly agentId: string;
-  readonly line: EgressDenialSummary;
+  readonly line: Pick<EgressDenialSummary, "host" | "port" | "methods">;
   readonly request: EgressAllowRequest | undefined;
   readonly onOutcome: (outcome: Outcome | null) => void;
 }) {

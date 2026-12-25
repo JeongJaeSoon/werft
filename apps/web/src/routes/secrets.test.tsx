@@ -1,0 +1,455 @@
+import { describe, expect, test } from "bun:test";
+import { setupUser } from "@werft-ai/ui/test-support/dom";
+import { AGENT_ID } from "../test-support/fake-agents.ts";
+import { apiError, json, me, memberMe } from "../test-support/fake-api.ts";
+import {
+  requestLine,
+  shared,
+  WORKSPACE_LIST,
+  WORKSPACE_LOG,
+} from "../test-support/fake-secrets.ts";
+import { appHarness } from "../test-support/render-app.tsx";
+
+const { renderAt, screen, waitFor, within } = await appHarness();
+
+const PAGE = "/settings/workspace/secrets";
+const ID = crypto.randomUUID();
+// Typed in and never to be seen again, so nothing else may look like it.
+const typed = `mark-${crypto.randomUUID()}`;
+
+type List = readonly ReturnType<typeof shared>[];
+const routes = (connections: List, destinations: readonly unknown[] = []) => ({
+  "GET /v1/auth/me": () => json(200, me()),
+  [`GET ${WORKSPACE_LIST}`]: () => json(200, { connections }),
+  "GET /v1/workspace/egress-destinations": () =>
+    json(200, { items: destinations }),
+});
+const allowed = (host: string) => ({
+  id: crypto.randomUUID(),
+  agent_id: null,
+  host,
+  port: 443,
+  network: "public",
+  created_by: null,
+  created_at: "2026-12-01T09:00:00.000Z",
+});
+
+async function rows() {
+  const table = await screen.findByRole("table", { name: "비밀 값" });
+  return within(table).getAllByRole("row").slice(1);
+}
+
+async function openAdd() {
+  const user = await setupUser();
+  await user.click(await screen.findByRole("button", { name: "비밀 값 추가" }));
+  const dialog = await screen.findByRole("dialog", { name: "비밀 값 추가" });
+  const field = (name: string) => within(dialog).getByLabelText(name);
+  const save = () =>
+    user.click(within(dialog).getByRole("button", { name: "저장" }));
+  return { user, dialog, field, save };
+}
+
+async function openChange(name: string) {
+  const user = await setupUser();
+  await user.click(await screen.findByRole("button", { name: `${name} 변경` }));
+  return { user, dialog: await screen.findByRole("dialog", { name }) };
+}
+
+describe("[보안] the workspace's secrets", () => {
+  test("a member is refused before anything is read", async () => {
+    const { api } = renderAt(PAGE, {
+      ...routes([shared("SENTRY_TOKEN", "sentry.example.com")]),
+      "GET /v1/auth/me": () => json(200, memberMe()),
+    });
+    await screen.findByRole("heading", { name: "비밀 값" });
+    expect(document.body.textContent).not.toContain("SENTRY_TOKEN");
+    expect(api.calls.map(({ path }) => path)).not.toContain(WORKSPACE_LIST);
+  });
+
+  test("a row says the name, the address, the last day of use, when it changed and by whom", async () => {
+    renderAt(
+      PAGE,
+      routes([
+        shared("REPORT_API_KEY", "report.example.com"),
+        shared("SENTRY_TOKEN", "sentry.example.com", {
+          hosts: [{ host: "sentry.example.com", port: 8443 }],
+          last_used_on: "2026-12-09",
+          updated_by: null,
+          updated_by_name: null,
+        }),
+      ]),
+    );
+    const [report, sentry] = await rows();
+    const cells = (row: HTMLElement | undefined) =>
+      within(row as HTMLElement)
+        .getAllByRole("cell")
+        .slice(1, 4)
+        .map((cell) => cell.textContent);
+    expect(cells(report)).toEqual([
+      "report.example.com",
+      "없음",
+      "12월 2일 · 정서윤",
+    ]);
+    expect(cells(sentry)).toEqual([
+      "sentry.example.com:8443",
+      "12월 9일",
+      "12월 2일 · 알 수 없음",
+    ]);
+  });
+
+  for (const [header, sent] of [
+    [null, { placement: "bearer" }],
+    ["X-Api-Key", { placement: "header", param_name: "x-api-key" }],
+  ] as const) {
+    test(`adding one sends the name, the address and the value once (${sent.placement}), and the value is nowhere after`, async () => {
+      let connections: List = [];
+      const { api } = renderAt(PAGE, {
+        ...routes([]),
+        [`GET ${WORKSPACE_LIST}`]: () => json(200, { connections }),
+        [`POST ${WORKSPACE_LIST}`]: () => {
+          connections = [shared("BILLING_API_KEY", "billing.example.com")];
+          return json(201, { id: ID });
+        },
+      });
+      await screen.findByText(
+        "아직 비밀 값이 없습니다. 추가하면 모든 에이전트가 씁니다.",
+      );
+      const { user, dialog, field, save } = await openAdd();
+      await user.type(field("이름"), "BILLING_API_KEY");
+      await user.type(field("값"), typed);
+      await user.type(field("주소"), "https://Billing.example.com/");
+      expect(dialog.textContent).toContain(
+        "저장하면 이 주소가 열립니다. 이 값을 붙인 요청에만 열립니다.",
+      );
+      if (header !== null) {
+        await user.selectOptions(field("붙이는 자리"), "header");
+        await user.type(field("요청 머리 이름"), header);
+      }
+      await save();
+      expect(await rows()).toHaveLength(1);
+      const writes = api.calls.filter(({ method }) => method === "POST");
+      expect(writes.map(({ path, body }) => ({ path, body }))).toEqual([
+        {
+          path: WORKSPACE_LIST,
+          body: {
+            name: "BILLING_API_KEY",
+            hosts: [{ host: "billing.example.com", port: 443 }],
+            fields: [
+              {
+                field_no: 1,
+                env_name: "BILLING_API_KEY",
+                value: typed,
+                ...sent,
+              },
+            ],
+          },
+        },
+      ]);
+      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(document.documentElement.outerHTML).not.toContain(typed);
+    });
+  }
+
+  test("what is wrong is said at its field, the keyboard goes to the first, and nothing is sent", async () => {
+    const { api } = renderAt(
+      PAGE,
+      routes([shared("SENTRY_TOKEN", "sentry.example.com")]),
+    );
+    await rows();
+    const { user, dialog, field, save } = await openAdd();
+    await save();
+    expect(document.activeElement).toBe(field("이름"));
+    for (const text of [
+      "대문자로 시작하고 대문자, 숫자, 밑줄만 쓰세요. 64자까지 됩니다.",
+      "8자에서 4096자까지, 빈칸 없이 영문·숫자·기호로 넣으세요.",
+      "https 주소를 경로 없이 적으세요. 예: api.example.com",
+    ])
+      expect(dialog.textContent).toContain(text);
+
+    const refused = async (name: string, why: string) => {
+      await user.clear(field("이름"));
+      await user.type(field("이름"), name);
+      await save();
+      expect(dialog.textContent).toContain(why);
+    };
+    await refused("SENTRY_TOKEN", "이미 있는 이름입니다.");
+    await user.type(field("주소"), "http://api.example.com");
+    await save();
+    expect(field("주소").getAttribute("aria-invalid")).toBe("true");
+    await user.selectOptions(field("붙이는 자리"), "header");
+    await user.type(field("요청 머리 이름"), "X Api Key");
+    await save();
+    expect(dialog.textContent).toContain(
+      "요청 머리 이름을 적으세요. 예: X-Api-Key",
+    );
+    expect(api.calls.filter(({ method }) => method !== "GET")).toEqual([]);
+  });
+
+  test.each([
+    ["env_name_refused", "Werft가 쓰는 이름입니다. 다른 이름을 쓰세요."],
+    [
+      "unusable_header",
+      "저장하지 못했습니다. 이름, 값, 주소, 붙이는 자리를 확인하세요.",
+    ],
+  ])(
+    "a save refused with %s keeps the dialog and says why, without the value",
+    async (reason_code, why) => {
+      renderAt(PAGE, {
+        ...routes([]),
+        [`POST ${WORKSPACE_LIST}`]: () =>
+          apiError(400, "BAD_REQUEST", "no", false, { reason_code }),
+      });
+      const { user, dialog, field, save } = await openAdd();
+      await user.type(field("이름"), "BILLING_API_KEY");
+      await user.type(field("값"), typed);
+      await user.type(field("주소"), "billing.example.com");
+      await save();
+      const alert = await within(dialog).findByRole("alert");
+      expect(alert.textContent).toBe(why);
+      expect(document.body.textContent).not.toContain(typed);
+    },
+  );
+
+  test("an address allowed on its own is not said to open", async () => {
+    renderAt(PAGE, routes([], [allowed("api.example.com")]));
+    const { user, dialog, field } = await openAdd();
+    await user.type(field("주소"), "api.example.com");
+    expect(dialog.textContent).not.toContain("저장하면 이 주소가 열립니다.");
+  });
+
+  test("a saved one takes a new value only, and tells no part of the old one", async () => {
+    const saved = shared("SENTRY_TOKEN", "sentry.example.com", { id: ID });
+    const { api } = renderAt(PAGE, {
+      ...routes([saved]),
+      [`PUT ${WORKSPACE_LIST}/${ID}/key`]: () => json(200, { version: 2 }),
+    });
+    const { user, dialog } = await openChange("SENTRY_TOKEN");
+    expect(within(dialog).queryAllByRole("textbox")).toEqual([]);
+    const field = within(dialog).getByLabelText("새 값") as HTMLInputElement;
+    expect(field.type).toBe("password");
+    expect(field.value).toBe("");
+    await user.type(field, `${typed}{Enter}`);
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(
+      api.calls
+        .filter(({ method }) => method === "PUT")
+        .map(({ body }) => body),
+    ).toEqual([{ fields: [{ field_no: 1, value: typed }] }]);
+    expect(document.documentElement.outerHTML).not.toContain(typed);
+    // Closed, the dialog hands the keyboard back to the row's button.
+    expect(document.activeElement?.getAttribute("aria-label")).toBe(
+      "SENTRY_TOKEN 변경",
+    );
+  });
+
+  test("deleting says which agents are affected and which are not, and only a confirmation deletes", async () => {
+    const agent = (name: string) => ({ agent_id: crypto.randomUUID(), name });
+    let connections: List = [
+      shared("SENTRY_TOKEN", "sentry.example.com", {
+        id: ID,
+        used_by: [agent("문서 지기"), agent("리뷰 도우미")],
+        replaced_by: [agent("배포 지기")],
+      }),
+    ];
+    const { api } = renderAt(PAGE, {
+      ...routes([]),
+      [`GET ${WORKSPACE_LIST}`]: () => json(200, { connections }),
+      [`DELETE ${WORKSPACE_LIST}/${ID}`]: () => {
+        connections = [];
+        return json(200, { id: ID });
+      },
+    });
+    const { user, dialog } = await openChange("SENTRY_TOKEN");
+    await user.click(within(dialog).getByRole("button", { name: "삭제" }));
+    const confirm = await screen.findByRole("dialog", {
+      name: "SENTRY_TOKEN 비밀 값을 삭제할까요?",
+    });
+    expect(
+      within(confirm)
+        .getAllByRole("listitem")
+        .map((line) => line.textContent),
+    ).toEqual([
+      "모든 에이전트가 다음 요청부터 이 값을 쓰지 못합니다.",
+      "최근 7일에 쓴 에이전트: 문서 지기, 리뷰 도우미",
+      "같은 이름의 자기 값을 쓰는 에이전트는 그대로입니다: 배포 지기",
+      "이 값으로 열린 sentry.example.com도 닫힙니다. 따로 허용한 주소는 그대로입니다.",
+    ]);
+    expect(api.calls.some(({ method }) => method === "DELETE")).toBe(false);
+    await user.click(within(confirm).getByRole("button", { name: "삭제" }));
+    await screen.findByText(
+      "아직 비밀 값이 없습니다. 추가하면 모든 에이전트가 씁니다.",
+    );
+    // The row and its button are gone: the keyboard stays on the page.
+    await waitFor(() =>
+      expect(document.activeElement?.textContent).toBe("비밀 값 추가"),
+    );
+  });
+
+  for (const [locale, title, add] of [
+    ["en", "Secrets", "Add a secret"],
+    ["ja", "シークレット", "シークレットを追加"],
+  ] as const) {
+    test(`the screen reads in ${locale}`, async () => {
+      renderAt(
+        PAGE,
+        routes([
+          shared("SENTRY_TOKEN", "sentry.example.com", {
+            updated_by_name: "Kim",
+          }),
+        ]),
+        locale,
+      );
+      await screen.findByRole("table", { name: title });
+      expect(screen.getByRole("button", { name: add })).toBeDefined();
+      expect(document.querySelector("main")?.textContent).not.toMatch(
+        /[가-힣]/,
+      );
+    });
+  }
+});
+
+describe("[보안] the requests that used the workspace's secrets", () => {
+  const LOG = `${PAGE}?tab=requests`;
+  const seen = requestLine();
+  const cut = requestLine({
+    connection_name: null,
+    agent_name: null,
+    requester_name: null,
+    key_level: "agent",
+    method: "POST",
+    path: "/hook",
+    end_reason: "echo_cut",
+  });
+  const total = {
+    connection_id: seen.connection_id,
+    connection_name: "SENTRY_TOKEN",
+    host: "sentry.example.com",
+    port: 443,
+    requests: 12,
+    failed: 3,
+    unknown_end: 1,
+    last_used_on: "2026-12-11",
+  };
+  const log = (request: Request) => {
+    const query = new URL(request.url).searchParams;
+    return json(200, {
+      items: [seen, cut],
+      next_cursor: null,
+      ...(query.has("requester_id") ? {} : { unseen: [total] }),
+      requesters: [{ requester_id: "user-1", requester_name: "정서윤" }],
+    });
+  };
+
+  test("a line says who, whose value, where to and how it ended, and nothing after the path's ?", async () => {
+    renderAt(LOG, { ...routes([]), [`GET ${WORKSPACE_LOG}`]: log });
+    const table = await screen.findByRole("table", { name: "요청 기록" });
+    const [first, second] = within(table).getAllByRole("row").slice(1);
+    const cells = (row: HTMLElement | undefined) =>
+      within(row as HTMLElement)
+        .getAllByRole("cell")
+        .slice(1)
+        .map((cell) => cell.textContent);
+    expect(cells(first)).toEqual([
+      "결제 담당",
+      "SENTRY_TOKEN워크스페이스",
+      "GET sentry.example.com/api/0/issues/",
+      "200",
+      "정서윤",
+      "세션 열기",
+    ]);
+    expect(cells(second)).toEqual([
+      "삭제한 에이전트",
+      "삭제한 비밀 값에이전트",
+      "POST sentry.example.com/hook",
+      "200 · 응답에 값이 있어 끊음",
+      "알 수 없음",
+      "세션 열기",
+    ]);
+    expect(
+      within(first as HTMLElement)
+        .getByRole("link")
+        .getAttribute("href"),
+    ).toBe(`/sessions/${seen.session_id}`);
+    expect(table.textContent).not.toContain("?");
+    expect(table.textContent).not.toContain("limit");
+  });
+
+  test("sessions the reader may not view are a total by address, gone once a person is picked", async () => {
+    const { api } = renderAt(LOG, {
+      ...routes([]),
+      [`GET ${WORKSPACE_LOG}`]: log,
+    });
+    const totals = await screen.findByRole("table", {
+      name: "볼 수 없는 세션의 요청",
+    });
+    expect(
+      within(totals)
+        .getAllByRole("row")
+        .slice(1)
+        .map((row) =>
+          within(row)
+            .getAllByRole("cell")
+            .slice(1)
+            .map((cell) => cell.textContent),
+        ),
+    ).toEqual([["sentry.example.com", "12월 11일", "3", "1", "12"]]);
+    const user = await setupUser();
+    const pick = (label: string, value: string) =>
+      user.selectOptions(screen.getByLabelText(label), value);
+    await pick("붙은 값의 자리로 거르기", "workspace");
+    await pick("비밀 값으로 거르기", seen.connection_id as string);
+    await screen.findByRole("table", { name: "볼 수 없는 세션의 요청" });
+    await pick("요청한 사람으로 거르기", "user-1");
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("table", { name: "볼 수 없는 세션의 요청" }),
+      ).toBeNull(),
+    );
+    const query = `connection_id=${seen.connection_id}&key_level=workspace&requester_id=user-1`;
+    const asked = api.calls.filter(({ path }) => path === WORKSPACE_LOG);
+    expect(
+      Object.fromEntries(new URLSearchParams(asked.at(-1)?.search)),
+    ).toEqual(Object.fromEntries(new URLSearchParams(query)));
+    // The file is of what the screen shows.
+    const file = new URL(
+      screen
+        .getByRole("link", { name: "CSV 내려받기" })
+        .getAttribute("href") as string,
+      "https://werft.example",
+    );
+    expect(file.pathname).toBe(`${WORKSPACE_LOG}/file`);
+    expect(Object.fromEntries(file.searchParams)).toEqual({
+      ...Object.fromEntries(new URLSearchParams(query)),
+      language: "ko",
+    });
+  });
+
+  test("with no line to view there is no file, and an agent's own secret can still be picked", async () => {
+    renderAt(LOG, {
+      ...routes([shared("REPORT_API_KEY", "report.example.com")]),
+      [`GET ${WORKSPACE_LOG}`]: () =>
+        json(200, {
+          items: [],
+          next_cursor: null,
+          unseen: [
+            {
+              ...total,
+              connection_id: AGENT_ID,
+              connection_name: "DEPLOY_HOOK_KEY",
+            },
+          ],
+          requesters: [],
+        }),
+    });
+    await screen.findByText("볼 수 있는 요청 기록이 없습니다.");
+    expect(screen.queryByRole("link", { name: "CSV 내려받기" })).toBeNull();
+    await waitFor(() =>
+      expect(
+        within(screen.getByLabelText("비밀 값으로 거르기"))
+          .getAllByRole("option")
+          .map((option) => option.textContent)
+          .sort(),
+      ).toEqual(["DEPLOY_HOOK_KEY", "REPORT_API_KEY", "모든 비밀 값"]),
+    );
+  });
+});

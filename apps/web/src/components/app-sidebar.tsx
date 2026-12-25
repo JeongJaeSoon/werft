@@ -120,6 +120,7 @@ type NavPath =
   | "/settings/workspace/permissions"
   | "/settings/workspace/model-connections"
   | "/settings/workspace/mcp-servers"
+  | "/settings/workspace/secrets"
   | "/settings/workspace/network-access"
   | "/settings/workspace/skills"
   | "/settings/workspace/transfer"
@@ -333,6 +334,11 @@ export function useWorkspaceSettingsNavGroups(): readonly NavGroup[] {
           to: "/settings/workspace/mcp-servers",
           label: "settings.mcp.nav",
           icon: Server,
+        },
+        workspaceManage && {
+          to: "/settings/workspace/secrets",
+          label: "secrets.title",
+          icon: KeyIcon,
         },
         workspaceManage && {
           to: "/settings/workspace/skills",

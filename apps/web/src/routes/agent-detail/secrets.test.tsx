@@ -1,0 +1,299 @@
+import { describe, expect, test } from "bun:test";
+import { setupUser } from "@werft-ai/ui/test-support/dom";
+import { AGENT_ID, agentServer } from "../../test-support/fake-agents.ts";
+import { json, me, memberMe } from "../../test-support/fake-api.ts";
+import {
+  AGENT_LIST,
+  AGENT_LOG,
+  listed,
+  requestLine,
+} from "../../test-support/fake-secrets.ts";
+import { appHarness, type Routes } from "../../test-support/render-app.tsx";
+
+const { renderAt, screen, waitFor, within } = await appHarness();
+
+const TAB = `/agents/${AGENT_ID}?tab=connect`;
+const ALLOWED = `/v1/agents/${AGENT_ID}/egress-destinations`;
+const REFUSED = `/v1/agents/${AGENT_ID}/egress-denials`;
+const ASKED = `/v1/agents/${AGENT_ID}/egress-allow-requests`;
+const AT = "2026-12-08T09:00:00.000Z";
+const ID = crypto.randomUUID();
+const typed = `mark-${crypto.randomUUID()}`;
+
+const HOOK = listed("DEPLOY_HOOK_KEY", "hooks.example.com", { id: ID });
+const OWN = listed("SENTRY_TOKEN", "sentry-deploy.example.com");
+const REPLACED = listed("SENTRY_TOKEN", "sentry.example.com", {
+  level: "workspace",
+  overridden: true,
+  open: false,
+});
+const REPORT = listed("REPORT_API_KEY", "report.example.com", {
+  level: "workspace",
+});
+const VENDOR = listed("VENDOR_API_KEY", "api.vendor.example", {
+  opens_hosts: false,
+  open: false,
+});
+
+const refusal = {
+  agent_id: AGENT_ID,
+  host: "api.vendor.example",
+  port: 443,
+  first_denied_at: AT,
+  last_denied_at: AT,
+  denied_turns: 1,
+};
+const destination = (host: string) => ({
+  id: crypto.randomUUID(),
+  agent_id: null,
+  host,
+  port: 443,
+  network: "public",
+  created_by: null,
+  created_at: AT,
+});
+
+function open(
+  connections: readonly ReturnType<typeof listed>[],
+  over: Routes = {},
+  signedIn = memberMe(),
+) {
+  return renderAt(TAB, {
+    ...agentServer().routes,
+    "GET /v1/auth/me": () => json(200, signedIn),
+    [`GET ${AGENT_LIST}`]: () => json(200, { connections }),
+    [`GET ${ALLOWED}`]: () => json(200, { items: [] }),
+    [`GET ${REFUSED}`]: () => json(200, { items: [], next_cursor: null }),
+    [`GET ${ASKED}`]: () => json(200, { items: [], next_cursor: null }),
+    [`GET ${AGENT_LOG}`]: () =>
+      json(200, { items: [], next_cursor: null, unseen: [], requesters: [] }),
+    ...over,
+  });
+}
+
+async function rows() {
+  const table = await screen.findByRole("table", { name: "비밀 값" });
+  return within(table).getAllByRole("row").slice(1);
+}
+const button = (row: HTMLElement | undefined, name: string) =>
+  within(row as HTMLElement).queryByRole("button", { name });
+
+describe("[보안] an agent's secrets", () => {
+  test("someone who does not manage the agent reads who may see them, and nothing is asked for", async () => {
+    const { api } = open([HOOK], {
+      "GET /v1/my-teams": () => json(200, { items: [], next_cursor: null }),
+    });
+    expect(
+      await screen.findByText("에이전트 관리자와 어드민만 볼 수 있습니다."),
+    ).toBeDefined();
+    expect(document.body.textContent).not.toContain("DEPLOY_HOOK_KEY");
+    expect(document.body.textContent).not.toContain("hooks.example.com");
+    const asked = api.calls.map(({ path }) => path);
+    expect(asked).not.toContain(AGENT_LIST);
+    expect(asked).not.toContain(AGENT_LOG);
+  });
+
+  test("its own come first and can be changed; the workspace's are marked and have no button", async () => {
+    open([HOOK, OWN, REPLACED, REPORT]);
+    const shown = await rows();
+    expect(
+      shown.map((row) => [
+        within(row).getAllByRole("cell")[0]?.querySelector("span")?.textContent,
+        within(row).queryAllByRole("button").length,
+      ]),
+    ).toEqual([
+      ["DEPLOY_HOOK_KEY", 1],
+      ["SENTRY_TOKEN덮어씀", 1],
+      ["SENTRY_TOKEN워크스페이스", 0],
+      ["REPORT_API_KEY워크스페이스", 0],
+    ]);
+    expect(within(shown[2] as HTMLElement).getByText("안 씀")).toBeDefined();
+    expect(
+      screen.queryByRole("link", { name: "워크스페이스 비밀 값" }),
+    ).toBeNull();
+  });
+
+  test("a workspace admin finds the way to the workspace's own list", async () => {
+    open([REPORT], {}, me());
+    const link = await screen.findByRole("link", {
+      name: "워크스페이스 비밀 값",
+    });
+    expect(link.getAttribute("href")).toBe("/settings/workspace/secrets");
+  });
+
+  test("adding one says it takes the workspace's place and that its address stays blocked, and goes to this agent", async () => {
+    const { api } = open([REPORT], {
+      [`POST ${AGENT_LIST}`]: () => json(201, { id: ID }),
+    });
+    await rows();
+    const user = await setupUser();
+    await user.click(screen.getByRole("button", { name: "비밀 값 추가" }));
+    const dialog = await screen.findByRole("dialog", { name: "비밀 값 추가" });
+    expect(dialog.textContent).toContain("결제 담당만 씁니다.");
+    const field = (name: string) => within(dialog).getByLabelText(name);
+    await user.type(field("이름"), "REPORT_API_KEY");
+    await user.type(field("주소"), "other.example.com");
+    expect(dialog.textContent).toContain("워크스페이스에도 있는 이름입니다.");
+    expect(dialog.textContent).toContain(
+      "아직 막힌 주소입니다. 저장은 되지만, 어드민이 허용해야 값이 붙습니다.",
+    );
+    // The address the replaced one opens stays open under it.
+    await user.clear(field("주소"));
+    await user.type(field("주소"), "report.example.com");
+    expect(dialog.textContent).not.toContain("아직 막힌 주소입니다.");
+    await user.type(field("값"), typed);
+    await user.click(within(dialog).getByRole("button", { name: "저장" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    const writes = api.calls.filter(({ method }) => method === "POST");
+    expect(writes.map(({ path }) => path)).toEqual([AGENT_LIST]);
+    expect(document.documentElement.outerHTML).not.toContain(typed);
+  });
+
+  test("changing and deleting go to this agent's own, and deleting says the workspace's takes over", async () => {
+    const { api } = open([{ ...OWN, id: ID }, REPLACED], {
+      [`PUT ${AGENT_LIST}/${ID}/key`]: () => json(200, { version: 2 }),
+      [`DELETE ${AGENT_LIST}/${ID}`]: () => json(200, { id: ID }),
+    });
+    const user = await setupUser();
+    const change = async () => {
+      await user.click(
+        await screen.findByRole("button", { name: "SENTRY_TOKEN 변경" }),
+      );
+      return screen.findByRole("dialog", { name: "SENTRY_TOKEN" });
+    };
+    await user.type(
+      within(await change()).getByLabelText("새 값"),
+      `${typed}{Enter}`,
+    );
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await user.click(
+      within(await change()).getByRole("button", { name: "삭제" }),
+    );
+    const confirm = await screen.findByRole("dialog", {
+      name: "SENTRY_TOKEN 비밀 값을 삭제할까요?",
+    });
+    expect(confirm.textContent).toContain(
+      "결제 담당만 이 값을 씁니다. 다른 에이전트는 그대로입니다.",
+    );
+    expect(confirm.textContent).toContain(
+      "그 값은 sentry.example.com 주소로만 갑니다.",
+    );
+    await user.click(within(confirm).getByRole("button", { name: "삭제" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(
+      api.calls
+        .filter(({ method }) => method !== "GET")
+        .map(({ method, path }) => `${method} ${path}`),
+    ).toEqual([`PUT ${AGENT_LIST}/${ID}/key`, `DELETE ${AGENT_LIST}/${ID}`]);
+  });
+
+  test("a blocked address never refused says how to get it allowed, and has no button for that", async () => {
+    open([VENDOR]);
+    await waitFor(async () =>
+      expect((await rows())[0]?.textContent).toContain(
+        "에이전트가 이 주소를 한 번 부르면 여기서 허용을 요청할 수 있습니다. 어드민에게 바로 부탁해도 됩니다.",
+      ),
+    );
+    const [row] = await rows();
+    expect(within(row as HTMLElement).getByText("막힘")).toBeDefined();
+    expect(button(row, "api.vendor.example:443 허용 요청")).toBeNull();
+  });
+
+  test("a blocked address refused before can be asked for, however old the refusal, and then says it was", async () => {
+    let asked: unknown[] = [];
+    open([VENDOR], {
+      [`GET ${REFUSED}`]: (request: Request) =>
+        new URL(request.url).searchParams.get("cursor") === "next"
+          ? json(200, { items: [refusal], next_cursor: null })
+          : json(200, {
+              items: [{ ...refusal, host: "other.example.com" }],
+              next_cursor: "next",
+            }),
+      [`GET ${ASKED}`]: () => json(200, { items: asked, next_cursor: null }),
+      [`POST ${ASKED}`]: () => {
+        const request = {
+          id: crypto.randomUUID(),
+          host: refusal.host,
+          port: 443,
+          state: "open",
+          agents: [],
+          created_at: AT,
+          decided_by: null,
+          decided_at: null,
+          scope: null,
+          reason: null,
+          last_returned: null,
+        };
+        asked = [request];
+        return json(200, { outcome: "created", request });
+      },
+    });
+    const name = "api.vendor.example:443 허용 요청";
+    await waitFor(async () =>
+      expect(button((await rows())[0], name)).not.toBeNull(),
+    );
+    const user = await setupUser();
+    await user.click(button((await rows())[0], name) as HTMLElement);
+    await user.click(
+      within(await screen.findByRole("dialog")).getByRole("button", {
+        name: "요청",
+      }),
+    );
+    await waitFor(async () => {
+      const [row] = await rows();
+      expect(row?.textContent).toContain("요청함");
+      expect(button(row, name)).toBeNull();
+    });
+  });
+
+  test("a workspace admin allows a blocked address on the spot", async () => {
+    open([VENDOR], {}, me());
+    await waitFor(async () =>
+      expect(
+        button((await rows())[0], "api.vendor.example:443 허용하기"),
+      ).not.toBeNull(),
+    );
+  });
+
+  test("the allowed addresses name the secrets that go there, and those a secret alone opened", async () => {
+    open([HOOK, OWN, REPLACED, REPORT, VENDOR], {
+      [`GET ${ALLOWED}`]: () =>
+        json(200, {
+          items: [destination("hooks.example.com"), destination("npm.example")],
+        }),
+    });
+    const list = await screen.findByRole("list", { name: "허용 주소" });
+    await waitFor(() =>
+      expect(within(list).getAllByRole("listitem")).toHaveLength(4),
+    );
+    const lines = within(list)
+      .getAllByRole("listitem")
+      .map((item) => item.textContent ?? "");
+    expect(lines[0]).toContain("붙는 비밀 값: DEPLOY_HOOK_KEY");
+    expect(lines[1]).not.toContain("붙는 비밀 값");
+    expect(lines[2]).toContain("sentry-deploy.example.com:443비밀 값과 함께");
+    expect(lines[2]).toContain("붙는 비밀 값: SENTRY_TOKEN");
+    expect(lines[3]).toContain("report.example.com:443비밀 값과 함께");
+  });
+
+  test("the requests are this agent's, without an agent column", async () => {
+    open([HOOK], {
+      [`GET ${AGENT_LOG}`]: () =>
+        json(200, {
+          items: [requestLine()],
+          next_cursor: null,
+          unseen: [],
+          requesters: [],
+        }),
+    });
+    const table = await screen.findByRole("table", { name: "요청 기록" });
+    expect(
+      within(table)
+        .getAllByRole("columnheader")
+        .map((head) => head.textContent),
+    ).toEqual(["시각", "비밀 값", "요청", "결과", "요청한 사람", "세션"]);
+    expect(
+      screen.getByRole("link", { name: "CSV 내려받기" }).getAttribute("href"),
+    ).toBe(`${AGENT_LOG}/file?language=ko`);
+  });
+});
