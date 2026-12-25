@@ -105,6 +105,12 @@ export interface SessionLinkStore {
     muted: boolean,
   ): Promise<boolean>;
   /**
+   * Closes a DM thread's link to a session shown to more than its person, so
+   * the thread's next message opens another; the session and its work go on.
+   * True when the link is closed now, whoever closed it.
+   */
+  closeUnlessPrivate(link: { id: string; sessionId: string }): Promise<boolean>;
+  /**
    * `held` while what reserved the link may still make its session;
    * `released` when a start that gave out was let go, the link gone; `free`
    * when another message may take the opening.

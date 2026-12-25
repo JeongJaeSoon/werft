@@ -86,8 +86,10 @@ import {
   workspaces,
 } from "@werft-ai/db";
 import { launchSession } from "@werft-ai/db/testing/launches";
+import { redrawParkedCards } from "@werft-ai/db/testing/session-thread";
 import { createLogger, type LogRecord } from "@werft-ai/observability";
 import {
+  actionNoticeText,
   type Caller,
   callerFor,
   createAgentService,
@@ -98,6 +100,7 @@ import {
   type StoredSourceSet,
   SURFACE_PROGRESS_EDIT_INTERVAL_MS,
   SURFACE_REACTION_MAX_ATTEMPTS,
+  searchPasses,
 } from "@werft-ai/platform";
 import {
   slackEventEnvelope,
@@ -1451,8 +1454,20 @@ describe.each(ENGINES)("the Slack outbox on %s", (engine) => {
         at: new Date(),
       });
 
-      expect(await outboxPass()).toMatchObject({ sent: 1, voided: 0 });
+      // Turn 1's reply, and the word that turn 2 was stopped.
+      expect(await outboxPass()).toMatchObject({ sent: 2, voided: 0 });
       expect(await statuses()).toEqual([["sent", null]]);
+      expect(
+        (await rows())
+          .filter((row) => row.kind !== "reply")
+          .map((row) => [
+            row.kind,
+            row.status,
+            Object.values(SLACK_NOTICE_MESSAGES).some(
+              (said) => said.outsideSourceDeleted === row.body.text,
+            ),
+          ]),
+      ).toEqual([["failure_notice", "sent", true]]);
     });
 
     test("an overflowed set is still judged by an earlier turn's message it no longer lists", async () => {
@@ -1654,6 +1669,7 @@ describe.each(ENGINES)("the Slack outbox on %s", (engine) => {
         sourceMarks: schema.createPostgresSlackSourceMarkStore(db),
         mirrorEchoes: createPostgresSlackOutboxStore(db),
         people: schema.createPostgresSlackPeopleKindStore(db),
+        searchPasses: searchPasses(key),
       });
       const rawBody = new TextEncoder().encode(
         JSON.stringify(
@@ -3865,6 +3881,18 @@ describe.each(ENGINES)("the Slack outbox on %s", (engine) => {
     });
     expect(open?.linkUrl).toStartWith(CONSOLE);
     expect(card.text).toContain(open?.linkUrl ?? "missing");
+    // Who sees its session: with no share row, more than its person.
+    expect(await db.select().from(schema.sessionShares)).toEqual([]);
+    expect(open?.sessionShared).toBe(true);
+    await db.insert(schema.sessionShares).values({
+      sessionId,
+      ownerId: fixture.workspaceId,
+      workspaceId: fixture.workspaceId,
+      scope: "private",
+    });
+    expect((await cardOf())?.sessionShared).toBe(false);
+    await db.update(schema.sessionShares).set({ scope: "workspace" });
+    expect((await cardOf())?.sessionShared).toBe(true);
     expect(
       await createPostgresSlackOutboxStore(db).promptCard({
         sessionId,
@@ -4039,7 +4067,8 @@ describe.each(ENGINES)("the Slack outbox on %s", (engine) => {
       {
         method: "chat.postEphemeral",
         channelId: CHANNEL,
-        threadTs: THREAD,
+        // A new mention in the channel: shown there, under no thread.
+        threadTs: null,
         userId: STRANGER,
         // A stranger has no language of their own: English.
         text: `${SLACK_NOTICE_MESSAGES.en.connect}\n\n<${CONSOLE}/settings/linked-accounts|${SLACK_OUTBOX_MESSAGES.en.link}>`,
@@ -5303,6 +5332,78 @@ describe.each(ENGINES)("the Slack card settle on %s", (engine) => {
       })
       .where(eq(pendingRequests.requestId, "toolu:1"));
 
+  const PARKED_UNTIL = new Date(Date.now() + 7 * 86_400_000);
+  const NEW_TIME = `<!date^${Math.floor(PARKED_UNTIL.getTime() / 1000)}^`;
+  /** What a park writes about the card's request. */
+  const park = async () => {
+    const [request] = await db.select().from(pendingRequests);
+    await db
+      .update(pendingRequests)
+      .set({ expiresAt: PARKED_UNTIL, parkedAt: new Date() });
+    await db.transaction((tx) =>
+      redrawParkedCards(tx, {
+        sessionId: request?.sessionId ?? "",
+        requestIds: ["toolu:1"],
+      }),
+    );
+  };
+
+  test("a card parked before it is posted ends with the new expiry", async () => {
+    slack.rateLimit("chat.postMessage", 1);
+    await expect(cardThread()).rejects.toThrow("no card posted");
+    await park();
+    await db.execute(
+      sql`UPDATE slack_outbox SET next_attempt_at = now() - interval '1 second'`,
+    );
+    slack.failures.clear();
+    await Bun.sleep(1200);
+    for (let n = 0; n < 4; n++) await outboxPass();
+    expect(updated()).toHaveLength(1);
+    expect(JSON.stringify(updated()[0]?.blocks)).toContain(NEW_TIME);
+  });
+
+  test("a card parked while it is drawn is edited once, then once more a window later", async () => {
+    await cardThread();
+    await park();
+    let edits = 0;
+    await settler({
+      deadline: Date.now() + 3000,
+      slack: {
+        updateMessage: async () => {
+          edits += 1;
+          if (edits === 1) await park();
+        },
+      },
+    });
+    expect(edits).toBe(1);
+
+    await elapse(W);
+    await settler();
+    await settler();
+    expect(updated()).toHaveLength(1);
+    expect(JSON.stringify(updated()[0]?.blocks)).toContain(NEW_TIME);
+    expect(await cardRow()).toMatchObject({
+      settleState: null,
+      settleUncertainLatestAt: null,
+    });
+  });
+
+  test("a park mark does not bring an ended request's card back", async () => {
+    const { actorId } = await cardThread();
+    await answerOn("web", actorId, { decision: "allow" });
+    await outboxPass();
+    await park();
+    await outboxPass();
+    await outboxPass();
+    expect(JSON.stringify(updated().at(-1)?.blocks)).not.toContain(
+      "permission.allow",
+    );
+    expect(await cardRow()).toMatchObject({
+      settleRendered: "allowed",
+      settleState: "settled",
+    });
+  });
+
   test("a permission allowed on the web: the next pass turns its Slack card into one line, once", async () => {
     const { card, actorId } = await cardThread();
     // An open card is no target, however many passes run.
@@ -5733,6 +5834,72 @@ describe.each(ENGINES)("the Slack card settle on %s", (engine) => {
       (row.settleUncertainLatestAt?.getTime() ?? 0);
     expect(waitMs).toBeGreaterThanOrEqual(W - 1000);
     expect(await settler()).toMatchObject({ claimed: 0 });
+  });
+
+  test("once its session left the thread, a card is answered on the web and ends with no word of it, and nothing else follows", async () => {
+    const { fixture, sessionId, card, actorId } = await cardThread();
+    const before = posted().length;
+    expect(
+      await createPostgresSessionShareStore(db).set({
+        principal: fixture.owner,
+        ownerId: fixture.workspaceId,
+        workspaceId: fixture.workspaceId,
+        sessionId,
+        scope: "private",
+        userIds: [],
+        teamIds: [],
+        updatedBy: actorId,
+        receiptId: randomUUID(),
+      }),
+    ).toMatchObject({ outcome: "changed" });
+    await db.execute(
+      sql`UPDATE slack_thread_status SET next_at = NULL, sent_at = sent_at - interval '1 hour'`,
+    );
+    await outboxPass();
+    // Still answerable, so the card stands as it was posted.
+    expect(updated()).toEqual([]);
+    expect(slack.statuses.at(-1)?.status).toBe("active");
+    const statuses = slack.statuses.length;
+
+    expect(
+      await createPendingRequestService({
+        authorization: createAuthorizationPolicy({
+          identity: createDatabaseIdentityReader(db),
+          sessions: createPostgresSessionShareStore(db),
+        }),
+        store: createPostgresPendingRequests(db),
+      }).answer(fixture.owner, sessionId, {
+        idempotencyKey: randomUUID(),
+        body: {
+          request_id: "toolu:1",
+          kind: "permission",
+          decision: "allow",
+        },
+      }),
+    ).toMatchObject({ receipt_status: "accepted" });
+    // The turn that ran as the session left, and one asked on the web since.
+    await endTurn(sessionId, 1, "completed", [[text("the tests passed")]]);
+    await askFrom(sessionId, 2, "web", "and the numbers?", true);
+    await outboxPass();
+    await endTurn(sessionId, 2, "failed");
+    await outboxPass();
+    await outboxPass();
+
+    expect(updated().map(({ ts, blocks }) => [ts, lines(blocks)])).toEqual([
+      [
+        String(card.ts),
+        [
+          `:white_circle: *처리됐어요* | <${CONSOLE}/sessions/${sessionId}|웹에서 열기>`,
+        ],
+      ],
+    ]);
+    expect(JSON.stringify(slack.updates)).not.toContain("npm test");
+    expect(
+      posted()
+        .slice(before)
+        .map((message) => message.text),
+    ).toEqual([SLACK_NOTICE_MESSAGES.ko.threadEndedHere]);
+    expect(slack.statuses).toHaveLength(statuses);
   });
 });
 
@@ -6295,7 +6462,7 @@ describe.each(ENGINES)("action notices on %s", (engine) => {
     ]);
   });
 
-  test("an unclear end tells once as uncertain, and a stop with a code names the code", async () => {
+  test("an unclear end tells once as uncertain, and a stop with a code says why in words", async () => {
     const drain = createPostgresPullRequestDrain(db);
     const store = createPostgresPushRequests(db);
     const one = await pushing("actions", { intent: { title: "T" } });
@@ -6310,7 +6477,14 @@ describe.each(ENGINES)("action notices on %s", (engine) => {
     const uncertain = (await notices()).find(
       (entry) => entry.dedupeKey === `action:${one.id}:pr_uncertain`,
     );
-    expect(uncertain?.body.text).toContain("lookup_failed");
+    expect(uncertain?.body.text).toBe(
+      actionNoticeText(uncertain?.body.locale, {
+        result: "pr_uncertain",
+        repository: "sandbox",
+        branch: `agent/${one.sessionId}`,
+        reason: "not_confirmed",
+      }),
+    );
     expect(await drain.claimNextDue(60_000)).toBeNull();
 
     const two = await pushing("actions", {
@@ -6328,7 +6502,15 @@ describe.each(ENGINES)("action notices on %s", (engine) => {
     const failed = (await notices()).find(
       (entry) => entry.dedupeKey === `action:${two.id}:pr_failed`,
     );
-    expect(failed?.body.text).toContain("head_moved");
+    expect(failed?.body.text).toBe(
+      actionNoticeText(failed?.body.locale, {
+        result: "pr_failed",
+        repository: "sandbox",
+        branch: `agent/${one.sessionId}`,
+        reason: "head_moved",
+      }),
+    );
+    expect(failed?.body.text).not.toContain("head_moved");
   });
 
   test("the migration lets an action_notice row in (the kind CHECK was widened)", async () => {
@@ -9268,6 +9450,7 @@ describe.each(ENGINES)("a task's time rules on %s", (engine) => {
       sourceMarks: schema.createPostgresSlackSourceMarkStore(db),
       mirrorEchoes: createPostgresSlackOutboxStore(db),
       people: schema.createPostgresSlackPeopleKindStore(db),
+      searchPasses: searchPasses(key),
     });
     const rawBody = new TextEncoder().encode(
       JSON.stringify(

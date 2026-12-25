@@ -6,8 +6,6 @@ import type {
 } from "@werft-ai/contracts";
 import { useWerft } from "@werft-ai/react";
 import {
-  Alert,
-  AlertDescription,
   ConfirmDialog,
   EmptyState,
   formatTimestamp,
@@ -52,6 +50,25 @@ const VIA = {
   kubernetes: "conversationRuntimes.via.kubernetes",
   socket: "conversationRuntimes.via.socket",
 } as const satisfies Record<NonNullable<Token["enrolled_via"]>, MessageKey>;
+
+const STATE = {
+  live: { status: "done", label: "conversationRuntimes.state.live" },
+  silent: { status: "wait", label: "conversationRuntimes.state.silent" },
+  revoked: { status: "idle", label: "conversationRuntimes.state.revoked" },
+} as const;
+
+/**
+ * `revoked` is for what a person, or a caught copy, took back. A server that
+ * left or was replaced under its name only stopped answering.
+ */
+function stateOf(token: Token): keyof typeof STATE {
+  // `=== false`: an api of the release before sends no `responding`.
+  if (token.revoked_at === null)
+    return token.responding === false ? "silent" : "live";
+  return token.revoke_reason === "left" || token.revoke_reason === "reenrolled"
+    ? "silent"
+    : "revoked";
+}
 
 /**
  * The product web only warns on a response value it does not know, so a newer
@@ -186,9 +203,6 @@ function Seats() {
 
   const busy = revoke.isPending || remove.isPending;
   const tokens = list.data?.tokens ?? [];
-  const env = tokens.some(
-    (token) => token.origin === "env" && token.revoked_at === null,
-  );
 
   if (list.isPending) return <StatusScreen kind="loading" />;
   if (list.error) {
@@ -203,13 +217,6 @@ function Seats() {
     <div className="flex flex-col gap-[var(--werft-space-block)]">
       {list.data.unanswered ? (
         <UnansweredAlert unanswered={list.data.unanswered} />
-      ) : null}
-      {env ? (
-        <Alert>
-          <AlertDescription>
-            {t("conversationRuntimes.envNotice")}
-          </AlertDescription>
-        </Alert>
       ) : null}
       {tokens.length === 0 ? (
         <EmptyState
@@ -240,15 +247,9 @@ function Seats() {
                     <bdi>{token.seat}</bdi>
                   </Text>
                   <Text as="span" variant="meta">
-                    {token.revoked_at === null ? (
-                      <StatusText status="done">
-                        {t("conversationRuntimes.state.live")}
-                      </StatusText>
-                    ) : (
-                      <StatusText status="idle">
-                        {t("conversationRuntimes.state.revoked")}
-                      </StatusText>
-                    )}
+                    <StatusText status={STATE[stateOf(token)].status}>
+                      {t(STATE[stateOf(token)].label)}
+                    </StatusText>
                   </Text>
                 </div>
                 <Text
@@ -303,12 +304,9 @@ function Seats() {
         consequence={
           confirming?.kind === "remove"
             ? t("conversationRuntimes.removeConsequence")
-            : t(
-                target?.origin === "env"
-                  ? "conversationRuntimes.revokeEnvConsequence"
-                  : "conversationRuntimes.revokeConsequence",
-                { count: count(target?.held_turns ?? 0) },
-              )
+            : t("conversationRuntimes.revokeConsequence", {
+                count: count(target?.held_turns ?? 0),
+              })
         }
         target={target?.seat ?? null}
         confirmLabel={t(

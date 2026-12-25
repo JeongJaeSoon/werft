@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import type { AgentDetail, SessionSummary } from "@werft-ai/contracts";
-import { agentQuery } from "@werft-ai/core";
+import { agentQuery, ENDED_ADMISSION_STATES } from "@werft-ai/core";
 import { useAdminTerminateSession, useWerft } from "@werft-ai/react";
 import {
   Button,
@@ -10,6 +10,7 @@ import {
   FieldError,
   FieldLabel,
   formatTableDateTime,
+  Text,
   Textarea,
 } from "@werft-ai/ui";
 import { CircleStop } from "lucide-react";
@@ -25,13 +26,6 @@ import { SessionStopBand } from "./session-stop-band.tsx";
 
 /** contracts justificationSchema's max; apps/web imports contracts as types only. */
 const REASON_MAX = 1000;
-/** contracts ENDED_ADMISSION_STATES: a session ended in one of these is not open. */
-const ENDED: ReadonlySet<SessionSummary["admission_state"]> = new Set([
-  "stopping",
-  "stopped",
-  "closing",
-  "closed",
-]);
 
 /**
  * An admin's stop at the end of a session's row: for whoever may list every
@@ -46,7 +40,8 @@ export function AdminStopButton({
   const controls = useCan("sessions:control");
   const permitted = listsAll && controls;
   const open =
-    !ENDED.has(session.admission_state) && !session.admin_termination;
+    !ENDED_ADMISSION_STATES.includes(session.admission_state) &&
+    !session.admin_termination;
   if (!permitted || !open) return null;
   return <AdminStopDialog session={session} />;
 }
@@ -97,9 +92,12 @@ function AdminStopDialog({ session }: { readonly session: SessionSummary }) {
         }}
         title={name}
         consequence={
-          <>
-            {t("session.adminStop.what")} {t("session.adminStop.undo")}
-          </>
+          // Spans, as the description is a paragraph itself.
+          <span className="flex flex-col gap-2">
+            <span>{t("session.adminStop.what")}</span>
+            <span>{t("session.adminStop.undo")}</span>
+            <span>{t("session.adminStop.who")}</span>
+          </span>
         }
         confirmLabel={t(
           stop.isPending
@@ -109,6 +107,9 @@ function AdminStopDialog({ session }: { readonly session: SessionSummary }) {
         cancelLabel={t("session.adminStop.cancel")}
         tone="danger"
         role="alertdialog"
+        // Marked important: the shared dialog's own size is not a utility. The
+        // two buttons stay side by side on a phone, as the design draws them.
+        className="w-full! p-6! sm:max-w-130 [&_[data-slot=dialog-footer]]:flex-row [&_[data-slot=dialog-footer]]:justify-end"
         busy={stop.isPending}
         onConfirm={confirm}
       >
@@ -119,6 +120,7 @@ function AdminStopDialog({ session }: { readonly session: SessionSummary }) {
           <Textarea
             id={fieldId}
             rows={3}
+            className="min-h-21"
             value={reason}
             readOnly={stop.isPending}
             required={true}
@@ -140,6 +142,15 @@ function AdminStopDialog({ session }: { readonly session: SessionSummary }) {
                 : null}
           </FieldError>
         </Field>
+        <div
+          data-slot="admin-stop-preview"
+          className="flex flex-col gap-1 rounded-control border px-3 py-2.5 [overflow-wrap:anywhere]"
+        >
+          <Text variant="meta">{t("session.adminStop.preview")}</Text>
+          <Text>
+            {t("session.adminStop.notice", { reason: reason.trim() || "…" })}
+          </Text>
+        </div>
         {stop.error ? (
           <FormError>{t(errorKey(stop.error.code))}</FormError>
         ) : null}
@@ -166,7 +177,7 @@ export function AdminStopNotice({
       role="status"
       title={t("session.adminStop.notice", { reason: stop.reason })}
       meta={t("session.adminStop.meta", {
-        at: formatTableDateTime(stop.at, locale),
+        at: formatTableDateTime(stop.at, locale, { now: Date.now() }),
       })}
       action={
         session.agent ? <NewSessionWith agentId={session.agent.id} /> : null
@@ -187,6 +198,7 @@ function NewSessionFrom({ detail }: { readonly detail: AgentDetail }) {
     <NewSessionButton
       start={useNewSessionStart(detail)}
       audienceLimited={detail.agent.audience_limited}
+      inBand={true}
     />
   );
 }

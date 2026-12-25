@@ -7,6 +7,7 @@ import type {
 } from "@werft-ai/contracts";
 import { API_ERROR_DEFINITIONS } from "@werft-ai/contracts/errors";
 import { AppError } from "@werft-ai/runtime-core";
+import type { McpEgressDecision } from "./mcp-egress/mcp-egress.ts";
 import type {
   FenceRejection,
   TokenRefusal,
@@ -76,8 +77,9 @@ export function rejected(rejection: FenceRejection): never {
  */
 export function unanswerable(
   message: string,
-  reasonCode: string,
+  reasonCode: string | undefined,
   retryable = false,
+  retryAfterSeconds?: number,
 ): WorkerGatewayError {
   return new WorkerGatewayError(
     503,
@@ -86,6 +88,21 @@ export function unanswerable(
     retryable,
     undefined,
     reasonCode,
+    retryAfterSeconds,
+  );
+}
+
+/** A refused MCP exchange as the egress proxy is told it. */
+export function mcpRefused(
+  decision: Extract<McpEgressDecision, { kind: "refused" }>,
+): WorkerGatewayError {
+  return new WorkerGatewayError(
+    decision.status,
+    decision.code,
+    decision.message,
+    false,
+    decision.receiptId,
+    decision.reasonCode,
   );
 }
 

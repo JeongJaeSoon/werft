@@ -68,7 +68,6 @@ const storedSetSchema = z
 /** The stored shape: a jsonb `sources` column, snake_case like slack_message. */
 export type StoredSourceSet = z.infer<typeof storedSetSchema>;
 
-/** Whether `value` is a source set in its stored shape. */
 export function isStoredSourceSet(value: unknown): value is StoredSourceSet {
   return storedSetSchema.safeParse(value).success;
 }
@@ -86,9 +85,14 @@ function storedKey(key: SourceKey): StoredSourceSet["direct"][number] {
   };
 }
 
-/** Null for a set with nothing in it: the column holds no empty sets. */
+/**
+ * Null for a set with nothing in it. One that names nothing and overflowed,
+ * as a purged turn's does, came from something no longer listed: it stays.
+ */
 export function storedSourceSet(set: SourceSet): StoredSourceSet | null {
-  if (set.direct.length === 0 && set.inherited.length === 0) return null;
+  if (set.direct.length + set.inherited.length === 0 && !set.overflow) {
+    return null;
+  }
   return {
     direct: set.direct.map(storedKey),
     inherited: set.inherited.map(storedKey),

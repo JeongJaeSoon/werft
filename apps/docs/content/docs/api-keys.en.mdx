@@ -3,7 +3,7 @@ title: "API keys"
 description: Issue and revoke personal and agent API keys, and apply scope and approval rules.
 ---
 
-This page shows SDK/HTTP API developers and administrators how to issue, list, verify, and revoke an API key, and how personal keys, agent keys, and scopes work.
+This page shows HTTP API developers and administrators how to issue, list, verify, and revoke an API key, and how personal keys, agent keys, and scopes work.
 
 An API key is a Bearer token (`Authorization: Bearer <key>`) for calling the `/v1` session API. Management endpoints (agents, members, keys) reject API keys with `403` and accept only the web login cookie.
 
@@ -28,7 +28,7 @@ A personal key acts as its issuer and stops with `401` if that user is deactivat
 | `sessions:approve` | Open/comment on PRs (workspace keys cannot answer requests) |
 | `sessions:recover` | Recovery decisions (not included in `write` or `control`) |
 
-A request missing a required scope fails with `403 FORBIDDEN` before the body is read. Both personal and agent keys can include `sessions:approve`, yet workspace keys cannot answer permission requests or questions (`403 FORBIDDEN`, `reason_code: web_session_required`). Only a signed-in person (web console or Slack) answers them. Pull requests can be opened by a key with `sessions:write` (the session creator) or a separate key with `sessions:read` and `sessions:approve` inside the session's share scope ([Permissions](/agents/permissions), [A separate key for approvals](/sdk#separate-approval-key)).
+A request missing a required scope fails with `403 FORBIDDEN` before the body is read. Both personal and agent keys can include `sessions:approve`, yet workspace keys cannot answer permission requests or questions (`403 FORBIDDEN`, `reason_code: web_session_required`). Only a signed-in person (web console or Slack) answers them. Pull requests can be opened by a key with `sessions:write` (the session creator) or a separate key with `sessions:read` and `sessions:approve` inside the session's share scope ([Permissions](/agents/permissions)). A personal key writes only the pull requests its creator could write in the web console. When the creator is now a guest, or can't be confirmed as a member, a pull request of a session that counts as a member's work is refused with `403 FORBIDDEN` (`reason_code: member_approval_only`).
 
 Optional `name` takes 1–64 trimmed characters (otherwise `null`). A key gets its expiry when it is issued: omit `expires_at` and it expires 90 days from now, and a later date is accepted up to the installation's maximum for that kind of key, 365 days unless an admin changed it. A date past the maximum returns `400 BAD_REQUEST` with `details.reason_code: expires_beyond_max` and the maximum in `details.max_days`. The **New agent key** screen prefills 90 days out, and clearing the date gives the same 90 days. A key issued without `expires_at` stays valid until revoked only where an admin set that kind to no maximum ([Maximum lifetime of sign-ins and API keys](/run-server/self-hosting/users-and-keys#로그인과-키의-최대-수명)). A changed maximum applies to keys issued afterwards; a key that exists keeps the expiry it has. A key with no expiry gets one 30 days out only when an admin applies the maximum lifetime to existing keys. **Organization API keys** (for Terraform, CI, SCIM) are not available yet—admins see **Coming soon**—and will require an expiry date once available.
 
@@ -54,28 +54,9 @@ A key revoked with `DELETE /v1/api-keys/{id}` receives `401` from the next reque
 
 A workspace admin can revoke a personal key too ([Revoke a member's personal API key](/members#revoke-a-members-personal-api-key)). Your own list then returns that key with `admin_revocation.reason`, the reason the admin gave.
 
-## 3. Verify a key in the SDK or HTTP API
+## 3. Verify a key with the HTTP API
 
-`new Werft()` reads `WERFT_BASE_URL` and `WERFT_API_KEY`, or accepts `baseUrl` and `apiKey`. The SDK sends the key only in the `Authorization` header and refuses to initialize in a browser or for a non-loopback `http://` URL ([Client options](/sdk#client-options)). `auth.me` and `root.get` take a key that holds `sessions:read`.
-
-<Tabs groupId="client" persist items={["SDK", "HTTP API"]}>
-<Tab>
-
-```ts
-import { Werft } from "@werft-ai/sdk";
-
-const client = new Werft({
-  baseUrl: process.env.WERFT_BASE_URL,
-  apiKey: process.env.WERFT_API_KEY,
-});
-const me = await client.auth.me();
-console.log(me.principal.kind, me.scopes);
-const root = await client.root.get();
-console.log(root.status);
-```
-
-</Tab>
-<Tab>
+Send the key in the `Authorization: Bearer` header. Keep it out of browser code, and send it only to an `https://` address unless the server is a local trial server. The two requests below take a key that holds `sessions:read`.
 
 ```bash
 curl -sS "$API/v1/auth/me" -H "Authorization: Bearer $KEY" | jq -c '{kind: .principal.kind, scopes}'
@@ -84,10 +65,7 @@ curl -sS "$API/v1" -H "Authorization: Bearer $KEY" | jq -c '{status}'
 
 Reference: [`GET /v1/auth/me`](/reference/http-api/auth/getAuthMe), [`GET /v1`](/reference/http-api/auth/getApiRoot)
 
-</Tab>
-</Tabs>
-
 ## Next steps
 
-- [Quickstart](/getting-started/quickstart)
+- [Your first session with the API](/getting-started/quickstart)
 - [Observability (OTel)](/run-server/self-hosting/observability)

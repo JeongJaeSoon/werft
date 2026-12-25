@@ -375,7 +375,11 @@ export type MemberRowRecord = MemberRecord & {
   accountDisabled: boolean;
   primaryOwner: boolean;
   administeredAgents: { id: string; name: string; via: "user" | "team" }[];
+  /** The live teams they are in, by name. */
+  teams: { id: string; name: string }[];
   lastActiveAt: Date | null;
+  /** The version of the member's photo; null when they have none. */
+  photoVersion: string | null;
 };
 
 /**

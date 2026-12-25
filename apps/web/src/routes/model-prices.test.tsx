@@ -146,6 +146,14 @@ describe("model prices table", () => {
         .slice(1)
         .map((cell) => cell.dataset.label),
     ).toEqual(["입력", "출력", "캐시 읽기", "단기 쓰기", "장기 쓰기"]);
+    // It keeps two of them under the model; pressing the row shows the rest.
+    expect(
+      within(opus as HTMLElement)
+        .getAllByRole("cell")
+        .slice(1)
+        .filter((cell) => cell.dataset.keep !== undefined)
+        .map((cell) => cell.dataset.label),
+    ).toEqual(["입력", "출력"]);
     expect(
       within(opus as HTMLElement)
         .getByRole("img")
@@ -170,7 +178,7 @@ describe("model prices table", () => {
     const { user } = await open();
     await user.click(screen.getByRole("button", { name: "다음" }));
     await user.selectOptions(
-      screen.getByRole("combobox", { name: "제공사" }),
+      screen.getByRole("combobox", { name: "제공 회사" }),
       "anthropic",
     );
     expect(models()).toEqual(["claude-opus-5-5", "anthropic.claude-haiku-5-5"]);
@@ -180,7 +188,7 @@ describe("model prices table", () => {
     );
     expect(models()).toEqual(["anthropic.claude-haiku-5-5"]);
     // A changed filter starts again at the first page.
-    for (const name of ["시리즈", "제공사"])
+    for (const name of ["시리즈", "제공 회사"])
       await user.selectOptions(screen.getByRole("combobox", { name }), "");
     expect(screen.getByText("전체 29개 중 1–25")).toBeDefined();
   });

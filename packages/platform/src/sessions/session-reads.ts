@@ -1,12 +1,19 @@
 import {
+  AUDIT_TOOL_CALLS_MAX_CHARS,
   type AuditReadResponse,
+  type AuditToolCallsRequest,
+  type AuditToolCallsResponse,
   type AuthorizationSubject,
   type CountSessionsQuery,
   type CountSessionsResponse,
+  eventToolCall,
+  eventToolResult,
+  INT4_MAX,
   type ListSessionsQuery,
   type ListSessionsResponse,
   type ListTurnsQuery,
   type ListTurnsResponse,
+  PAGE_LIMIT_MAX,
   permissionModeOf,
   type ReceiptRead,
   type SessionDetail,
@@ -43,6 +50,7 @@ import {
 } from "./budget-amounts.ts";
 import { egressAccessesAccess } from "./egress-access-read.ts";
 import { egressDenialsAccess } from "./egress-denial-read.ts";
+import { releasesNamedIn, withoutHiddenReleases } from "./event-agent-refs.ts";
 import { fleetCounts } from "./fleet.ts";
 import { launchRecordsAccess, levelOfRuntime } from "./launch-record-read.ts";
 import type {
@@ -64,7 +72,8 @@ import { renameAccess } from "./session-rename-access.ts";
 import { attachedRepositoriesOf } from "./session-repository.ts";
 import type { SessionServiceDeps } from "./session-service-deps.ts";
 import { startChannelReads } from "./session-start-channel-reads.ts";
-import { pendingField, viewerFor, viewerOf } from "./session-viewer.ts";
+import { viewerFor } from "./session-viewer.ts";
+import { turnRecordFields } from "./turn-record-fields.ts";
 
 /**
  * What the caller may know of the routine that opened a session or a turn;
@@ -88,11 +97,19 @@ async function routineShown(
 async function sessionRoutine(
   startingRoutine: StartingRoutine | null | undefined,
   canReadAgent: (id: string) => Promise<boolean>,
-): Promise<Pick<SessionSummary, "routine_source" | "routine_deleted">> {
+): Promise<
+  Pick<
+    SessionSummary,
+    "routine_source" | "routine_schedule" | "routine_deleted"
+  >
+> {
   const shown = await routineShown(startingRoutine, canReadAgent);
   if (shown !== null && "id" in shown) {
-    const { id, name, scheduleText } = shown;
-    return { routine_source: { id, name, schedule_text: scheduleText } };
+    const { id, name, scheduleText, schedule, timeZone } = shown;
+    return {
+      routine_source: { id, name, schedule_text: scheduleText },
+      routine_schedule: { schedule, time_zone: timeZone },
+    };
   }
   if (shown === null || shown.withheld) return { routine_source: shown };
   // An older web reads no third shape in `routine_source`.
@@ -223,7 +240,7 @@ export function sessionDetails(
     actor: Caller,
     sessionId: string,
   ): Promise<SessionDetail> {
-    const { viewer, pending } = await viewerFor(authorization, actor);
+    const { viewer } = await viewerFor(authorization, actor);
     const record = await reader.getSession(actor.ownerId, sessionId, viewer);
     if (!record) {
       throw NOT_FOUND();
@@ -281,12 +298,15 @@ export function sessionDetails(
           },
         }),
       slack_channel: await startChannelOf(actor, slackPlace),
-      ...pendingField(pending),
       ...(await egressDenialsAccess(authorization, actor, detail)),
       ...(await egressAccessesAccess(authorization, actor, detail)),
       ...(await launchRecordsAccess(authorization, actor, detail)),
       isolation_level: running_runtime ? levelOfRuntime(running_runtime) : null,
       ...(await renameAccess(authorization, actor, sessionId)),
+      controllable: await wouldAllow(authorization, actor, "session.control", {
+        kind: "session",
+        id: sessionId,
+      }),
       ...(attached === undefined ? {} : { attached_repositories: attached }),
       attention:
         detail.attention ??
@@ -346,7 +366,7 @@ export function sessionReads(
   { detailOf, runtimeFor }: ReturnType<typeof sessionDetails>,
 ) {
   const { authorization, reader, catalog } = deps;
-  const { startChannelsOf, startChannelOf, turnsPageOf } = startChannelReads(
+  const { startChannelsOf, shownTurnsOf } = startChannelReads(
     deps.slackChannels,
   );
   async function shownTurns(
@@ -357,9 +377,44 @@ export function sessionReads(
     const items = await Promise.all(
       page.items.map((item) => withRoutine(item, canReadAgent)),
     );
-    return turnsPageOf(actor, { ...page, items });
+    return { ...page, items: await shownTurnsOf(actor, items) };
+  }
+  /**
+   * Those of the ids given, and of the agent `sessionId` runs, that the caller
+   * is not told of: what every answer that names an agent leaves out.
+   */
+  async function hiddenAgentRefs(
+    actor: Caller,
+    refs: {
+      agentIds: readonly string[];
+      releaseIds: readonly string[];
+      sessionId?: string | null;
+    },
+  ) {
+    const { viewer } = await viewerFor(authorization, actor);
+    return reader.hiddenAgentRefs(actor.ownerId, viewer, {
+      sessionId: null,
+      ...refs,
+    });
+  }
+  /** The page without the releases of an agent the caller is not told of. */
+  async function withAgentsShown(
+    actor: Caller,
+    page: EventPage,
+  ): Promise<EventPage> {
+    const releaseIds = releasesNamedIn(page.items);
+    if (releaseIds.length === 0) return page;
+    const hidden = await hiddenAgentRefs(actor, { agentIds: [], releaseIds });
+    return {
+      ...page,
+      items: page.items.map((event) =>
+        withoutHiddenReleases(event, hidden.releaseIds),
+      ),
+    };
   }
   return {
+    hiddenAgentRefs,
+
     async listSessions(
       actor: Caller,
       query: ListSessionsQuery,
@@ -368,7 +423,7 @@ export function sessionReads(
         kind: "session",
         id: null,
       });
-      const { viewer, pending } = await viewerFor(authorization, actor);
+      const { viewer } = await viewerFor(authorization, actor);
       const page = await reader.listSessions(actor.ownerId, query, viewer);
       const channels = await startChannelsOf(
         actor,
@@ -376,7 +431,6 @@ export function sessionReads(
       );
       const canReadAgent = routineAgentReader(authorization, actor);
       return {
-        ...pendingField(pending),
         items: await Promise.all(
           page.items.map(
             async ({ spec, slackPlace, startingRoutine, ...item }, index) => {
@@ -408,7 +462,7 @@ export function sessionReads(
         kind: "session",
         id: null,
       });
-      const { viewer, pending } = await viewerFor(authorization, actor);
+      const { viewer } = await viewerFor(authorization, actor);
       // Not with `q`: a count of unreadable sessions matching it would tell
       // whether their titles hold it.
       const outOfView =
@@ -425,7 +479,6 @@ export function sessionReads(
         ...(outOfView && { out_of_view: outOfView }),
         ...(deps.fleet &&
           (await fleetCounts(authorization, deps.fleet, actor, query, viewer))),
-        ...pendingField(pending),
       };
     },
 
@@ -435,6 +488,67 @@ export function sessionReads(
         id: sessionId,
       });
       return detailOf(actor, sessionId);
+    },
+
+    // Read through the events the session screen is sent, so an audit read
+    // shows no more of a call than that screen does.
+    async auditReadToolCalls(
+      actor: Caller,
+      sessionId: string,
+      turnId: string,
+      reason: AuditToolCallsRequest,
+    ): Promise<AuditToolCallsResponse> {
+      const sequence = Number(turnId);
+      // A decision that cannot name the turn would not be recorded.
+      if (!/^[1-9]\d*$/.test(turnId) || sequence > INT4_MAX) throw NOT_FOUND();
+      await requirePermitted(
+        authorization,
+        { ...actor, subject: { ...actor.subject, ...reason } },
+        "session.audit_read",
+        { kind: "session", id: sessionId, turn_id: sequence },
+      );
+      const calls = new Map<string, AuditToolCallsResponse["calls"][number]>();
+      let chars = 0;
+      let withheld = false;
+      let truncated = false;
+      let after: string | undefined;
+      for (;;) {
+        const page = await reader.readEvents(actor.ownerId, sessionId, {
+          ...(after === undefined ? {} : { after }),
+          limit: PAGE_LIMIT_MAX,
+          maxBytes: AUDIT_TOOL_CALLS_MAX_CHARS,
+          turnId,
+        });
+        if (page === null) throw NOT_FOUND();
+        for (const frame of page.items) {
+          const deleted = frame.data.source_deleted_at !== undefined;
+          if (frame.event === "assistant" || frame.event === "tool_use") {
+            const call = eventToolCall(frame.data.data);
+            if (call === null || calls.has(call.id)) continue;
+            truncated = chars > AUDIT_TOOL_CALLS_MAX_CHARS;
+            if (truncated) break;
+            withheld ||= deleted;
+            chars += deleted ? 0 : (JSON.stringify(call.input)?.length ?? 0);
+            calls.set(call.id, {
+              tool_call_id: call.id,
+              name: call.name,
+              ...(deleted ? {} : { input: call.input }),
+              result: null,
+            });
+          } else if (frame.event === "tool_result" && !deleted) {
+            const result = eventToolResult(frame.data.data);
+            const call = result && calls.get(result.tool_call_id);
+            if (!result || !call) continue;
+            const { tool_call_id: _, ...shown } = result;
+            chars += shown.text.length;
+            call.result = shown;
+          }
+        }
+        const last = page.items.at(-1);
+        if (truncated || !page.more || last === undefined) break;
+        after = last.id;
+      }
+      return { calls: [...calls.values()], withheld, truncated };
     },
 
     // Read-only by construction: it reads through the same reader as
@@ -471,12 +585,15 @@ export function sessionReads(
         ),
       ]);
       // What Slack deleted stays on record, and an audit read shows it.
-      const deleted = await reader.auditDeletedTexts(
+      const stored = await reader.auditStoredTexts(
         actor.ownerId,
         sessionId,
-        page.items.flatMap((turn) =>
-          turn.source_deleted_at === null ? [] : [turn.turn_id],
-        ),
+        page.items.map((turn) => turn.turn_id),
+      );
+      const tools = await reader.auditToolCalls(
+        actor.ownerId,
+        sessionId,
+        page.items.map((turn) => turn.turn_id),
       );
       // A turn that carries answers on holds what was typed where they were
       // given, whatever channel its request came from.
@@ -521,13 +638,18 @@ export function sessionReads(
               hiddenTitles !== null,
               fromSlack ? "slack_instruction" : "web_text",
             );
-            const kept = deleted.get(turn.turn_id);
+            const kept = stored.get(turn.turn_id);
             return {
-              ...turn,
-              ...kept,
-              // The setting wins over what was deleted.
-              message: hidden ? "" : (kept?.message ?? turn.message),
+              // The setting wins over what was deleted. The answer is the
+              // agent's own words, which the setting does not cover.
+              ...(hidden
+                ? turnRecordFields(turn)
+                : { ...turn, message: kept?.message ?? turn.message }),
+              terminal_reason: kept?.terminal_reason ?? turn.terminal_reason,
               message_hidden: hidden,
+              answer: kept?.answer ?? null,
+              answer_archived: kept?.answer_archived ?? false,
+              tools: tools.get(turn.turn_id) ?? [],
             };
           }),
         },
@@ -564,14 +686,11 @@ export function sessionReads(
       if (!turn) {
         throw NOT_FOUND();
       }
-      const { slackPlace, ...detail } = await withRoutine(
-        turn,
-        routineAgentReader(authorization, actor),
-      );
-      return {
-        ...detail,
-        slack_channel: await startChannelOf(actor, slackPlace),
-      };
+      const [shown] = await shownTurnsOf(actor, [
+        await withRoutine(turn, routineAgentReader(authorization, actor)),
+      ]);
+      if (!shown) throw NOT_FOUND();
+      return shown;
     },
 
     async readEvents(
@@ -581,10 +700,11 @@ export function sessionReads(
       again = false,
     ): Promise<EventPage> {
       await requireSessionRead(authorization, actor, sessionId, again);
-      const page = await reader.readEvents(actor.ownerId, sessionId, query);
-      if (!page) {
+      const read = await reader.readEvents(actor.ownerId, sessionId, query);
+      if (!read) {
         throw NOT_FOUND();
       }
+      const page = await withAgentsShown(actor, read);
       if (!page.items.some(keepsBudgetAmounts)) return page;
       const session = await reader.getSession(actor.ownerId, sessionId);
       return (await seesBudgetAmounts(authorization, actor, session?.agent?.id))
@@ -628,11 +748,7 @@ export function sessionReads(
           refs.releaseIds.length > 0 ||
           (sessionId !== null && agentRefsRowOf(receipt) !== undefined)
         ) {
-          hidden = await reader.hiddenAgentRefs(
-            actor.ownerId,
-            viewerOf(actor),
-            { ...refs, sessionId },
-          );
+          hidden = await hiddenAgentRefs(actor, { ...refs, sessionId });
           if (targetsHidden(receipt, hidden)) return notThere();
         }
       }

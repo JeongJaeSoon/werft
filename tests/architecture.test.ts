@@ -832,6 +832,7 @@ const SHARED_PLATFORM_PORTS = [
   "action-notice.ts",
   "context-fragment-source.ts",
   "conversation-turn-queue.ts",
+  "deletion-records.ts",
   "outbound-http.ts",
   "surface-outbox-store.ts",
 ];
@@ -1350,27 +1351,19 @@ export function tsconfigAliases(repo: string): string[] {
 }
 
 /**
- * L1: the layers point one way. Wache (the always-on layer) may use Kiel (the
- * session runtime); a Kiel domain never imports a Wache domain, through its
- * ports/ and index.ts included, in contracts, platform, db or the control
- * host's api/routes. Which folder is which comes from the domain table of
- * docs/architecture/modules.md: Kiel is every folder whose module is Kiel,
- * Wache every folder whose module is Wache. apps/worker, a Kiel package in
- * that map, is Kiel as a whole. Left out of the judgement: the side modules
- * (Kollegium, Musterrolle,
- * Takelage, Logbuch), which are no layer; the folders the map calls 걸침
- * (github, usage), whose files belong to more than one module; and the shared
- * folders (공용). A Kiel file counts against every Wache file it loads by
- * path (relative, in any of those folders, or a package subpath) and
- * every Wache file that declares a module export it names, as TypeScript
- * resolves the name through imports, package entries (`@werft-ai/platform`),
- * re-exports, namespaces and destructuring; a name TypeScript cannot resolve
+ * L1: Kiel cannot import Wache, and side modules cannot import either layer.
+ * The domain table in docs/architecture/modules.md assigns the modules.
+ * Shared and mixed folders have no single layer. The worker is all Kiel.
+ *
+ * Count both the file loaded by path and the files declaring the exports
+ * the importer names, including types and ports. TypeScript resolves names
+ * through imports, package entries (`@werft-ai/platform`), re-exports,
+ * namespaces and destructuring. A name TypeScript cannot resolve
  * (the member of an untyped require(), an import() of a wrapped path) is not
  * seen. An import() or require() whose path is not a literal counts as
- * "(computed specifier)", since nothing here can tell where it goes. Returns "<file> -> <target>" pairs from the
- * repository root, tests excluded.
+ * "(computed specifier)", since nothing here can tell where it goes.
  */
-export async function kielToWacheImports(repo: string): Promise<string[]> {
+export async function layerImports(repo: string) {
   const modules = mapDomainModules(
     await readFile(join(repo, "docs", "architecture", "modules.md"), "utf8"),
   );
@@ -1395,25 +1388,29 @@ export async function kielToWacheImports(repo: string): Promise<string[]> {
     ...layers.map((layer) => `packages/${layer}/src`),
     "apps/control-host/src/api/routes",
   ];
-  const kiel = await productSourcesIn(join(repo, "apps", "worker", "src"));
-  for (const root of domainRoots) {
-    const src = join(repo, root);
-    for (const file of await productSourcesIn(src)) {
-      const [domain, ...rest] = slashed(relative(src, file)).split("/");
-      if (rest.length > 0 && modules.get(domain ?? "") === "Kiel")
-        kiel.push(file);
-    }
-  }
-  const wache = (target: string) => {
-    const path = slashed(relative(repo, target));
+  const workerRoot = "apps/worker/src";
+  const moduleOf = (path: string) => {
+    if (path.startsWith(`${workerRoot}/`)) return "Kiel";
     const root = domainRoots.find((each) => path.startsWith(`${each}/`));
     const [domain, ...rest] = root
       ? path.slice(root.length + 1).split("/")
       : [];
-    return rest.length > 0 && modules.get(domain ?? "") === "Wache"
-      ? path
-      : undefined;
+    return rest.length > 0 ? modules.get(domain ?? "") : undefined;
   };
+  const sideModules = new Set([
+    "Kollegium",
+    "Musterrolle",
+    "Takelage",
+    "Logbuch",
+  ]);
+  const sources = new Map<string, "kiel" | "side">();
+  for (const root of [...domainRoots, workerRoot]) {
+    for (const file of await productSourcesIn(join(repo, root))) {
+      const name = moduleOf(slashed(relative(repo, file)));
+      if (name === "Kiel") sources.set(file, "kiel");
+      else if (name && sideModules.has(name)) sources.set(file, "side");
+    }
+  }
   // The package entries resolve to their sources, so the answer does not
   // depend on node_modules.
   const options: ts.CompilerOptions = {
@@ -1430,7 +1427,7 @@ export async function kielToWacheImports(repo: string): Promise<string[]> {
       [...entries].map(([specifier, file]) => [specifier, [file]]),
     ),
   };
-  const program = ts.createProgram(kiel, options);
+  const program = ts.createProgram([...sources.keys()], options);
   const checker = program.getTypeChecker();
   // A loader is the global require or module.require, not a local or a method.
   const isLoader = (callee: ts.Expression): boolean => {
@@ -1462,8 +1459,9 @@ export async function kielToWacheImports(repo: string): Promise<string[]> {
       ambient(owner)
     );
   };
-  const found = new Set<string>();
-  for (const file of kiel) {
+  const pairs = { kiel: new Set<string>(), side: new Set<string>() };
+  for (const [file, origin] of sources) {
+    const found = pairs[origin];
     const from = slashed(relative(repo, file));
     const source = program.getSourceFile(file);
     if (!source) continue;
@@ -1544,11 +1542,13 @@ export async function kielToWacheImports(repo: string): Promise<string[]> {
       }
     });
     for (const target of targets) {
-      const path = wache(target);
-      if (path) found.add(`${from} -> ${path}`);
+      const path = slashed(relative(repo, target));
+      const layer = moduleOf(path);
+      if (layer === "Wache" || (origin === "side" && layer === "Kiel"))
+        found.add(`${from} -> ${path}`);
     }
   }
-  return [...found].sort();
+  return { kiel: [...pairs.kiel].sort(), side: [...pairs.side].sort() };
 }
 
 function propertyKey(name: ts.Node): string | undefined {
@@ -4516,18 +4516,62 @@ describe("architecture", () => {
     ]);
   });
 
-  test("L1: no Kiel domain or apps/worker imports a Wache domain in contracts, platform, db or api routes, and the pairs only shrink", async () => {
+  test("L1: Kiel to Wache and side module to either layer import pairs only shrink", async () => {
+    const { kiel, side } = await layerImports(root);
     expect(
-      baselineRatchet(
-        "L1",
-        tally(await kielToWacheImports(root)),
-        baselineCounts("kielToWacheImports"),
-      ),
+      baselineRatchet("L1", tally(kiel), baselineCounts("kielToWacheImports")),
+    ).toEqual([]);
+    expect(
+      baselineRatchet("L1", tally(side), baselineCounts("sideToLayerImports")),
     ).toEqual([]);
     // TypeScript resolves every name in a few hundred files.
   }, 60_000);
 
-  test("L1 catches a Kiel domain importing a Wache domain's internals, ports/ or index.ts, in each layer, across packages, through a package entry and by a computed path, and leaves Wache to Kiel, side modules, 걸침, shared folders and tests alone", async () => {
+  test("L1 catches side modules importing Kiel or Wache, including types and ports", async () => {
+    const { side } = await inFixture(
+      {
+        "docs/architecture/modules.md": [
+          "<!-- domains:begin -->",
+          "| `agents` | Kollegium |",
+          "| `access-control` | Musterrolle |",
+          "| `extensions` | Takelage |",
+          "| `memory` | Logbuch |",
+          "| `sessions` | Kiel |",
+          "| `surface` | Wache |",
+          "| `github` | 걸침 |",
+          "| `ports` | 공용 |",
+          "<!-- domains:end -->",
+        ].join("\n"),
+        [platformFile("sessions/ports/store.ts")]: "export type Store = {};",
+        [platformFile("surface/events.ts")]: "export const event = 1;",
+        [platformFile("index.ts")]: 'export * from "./surface/events.ts";',
+        [platformFile("access-control/rules.ts")]:
+          'import type { Store } from "../sessions/ports/store.ts";',
+        [platformFile("agents/agent.ts")]: [
+          'import { event } from "../index.ts";',
+          'import "../memory/read.ts";',
+          'import "../github/settings.ts";',
+          'import "../ports/shared.ts";',
+        ].join("\n"),
+        [platformFile("extensions/load.ts")]: "await import(name);",
+        [platformFile("memory/read.ts")]:
+          'import "../../../../apps/worker/src/main.ts";',
+        [platformFile("memory/read.test.ts")]: 'import "../surface/events.ts";',
+        [platformFile("github/settings.ts")]: 'import "../surface/events.ts";',
+        [platformFile("ports/shared.ts")]: stub,
+        "apps/worker/src/main.ts": stub,
+      },
+      layerImports,
+    );
+    expect(side).toEqual([
+      "packages/platform/src/access-control/rules.ts -> packages/platform/src/sessions/ports/store.ts",
+      "packages/platform/src/agents/agent.ts -> packages/platform/src/surface/events.ts",
+      "packages/platform/src/extensions/load.ts -> (computed specifier)",
+      "packages/platform/src/memory/read.ts -> apps/worker/src/main.ts",
+    ]);
+  });
+
+  test("L1 catches a Kiel domain importing a Wache domain's internals, ports/ or index.ts, in each layer, across packages, through a package entry and by a computed path, and leaves Wache to Kiel, 걸침, shared folders and tests alone", async () => {
     const map = [
       "<!-- domains:begin -->",
       "| 도메인 폴더 | 모듈 | 있는 코드 층 | 비고 |",
@@ -4689,7 +4733,7 @@ describe("architecture", () => {
           "packages/db/src/conversations/typed.ts": stub,
           "packages/db/src/surface/inner.ts": stub,
         },
-        kielToWacheImports,
+        async (repo) => (await layerImports(repo)).kiel,
       ),
     ).toEqual([
       "packages/contracts/src/sessions/session.ts -> packages/contracts/src/surface/binding.ts",
@@ -4805,7 +4849,7 @@ describe("architecture", () => {
           "apps/worker/src/conversation/tools.ts": reach("../../../../"),
           "apps/worker/src/conversation/tools.test.ts": reach("../../../../"),
         },
-        kielToWacheImports,
+        async (repo) => (await layerImports(repo)).kiel,
       ),
     ).toEqual([
       "apps/control-host/src/api/routes/workers/internal.ts -> apps/control-host/src/api/routes/surface/slack.ts",
@@ -4819,7 +4863,7 @@ describe("architecture", () => {
     await expect(
       inFixture(
         { "docs/architecture/modules.md": "# 모듈 지도\n" },
-        kielToWacheImports,
+        layerImports,
       ),
     ).rejects.toThrow("names no Kiel or no Wache folder");
   });
@@ -4846,6 +4890,52 @@ describe("architecture", () => {
     ).toEqual([
       "packages/db/src/gone.ts (listed, gone)",
       "packages/db/src/loose.ts",
+    ]);
+  });
+
+  // A path that lends a credential by who asked calls the one judge. Beside it
+  // a turn's requester is read by the memory folder, which judges a turn as it
+  // is handed out, and for an approval, which judges the whole session. A new
+  // path adds its file to the first list.
+  test("who asked for an attempt's turns is read in one place and judged by one function", async () => {
+    const callers = async (name: string) => {
+      const found: string[] = [];
+      for (const directory of await workspacePackages()) {
+        for (const file of await sourceFiles(join(directory, "src"))) {
+          const text = await readFile(file, "utf8");
+          if (text.includes(`${name}(`)) {
+            found.push(slashed(relative(root, file)));
+          }
+        }
+      }
+      return found.sort();
+    };
+    expect(await callers("attemptRequesterRefusal")).toEqual([
+      "packages/db/src/github/mcp-egress.ts",
+      "packages/db/src/sessions/workspace-stamp.ts",
+      "packages/db/src/waits/wait-arm.ts",
+      "packages/platform/src/extensions/api-connections/request-service.ts",
+      "packages/platform/src/workers/attempt-requesters.ts",
+      "packages/platform/src/workers/mcp-egress/workspace-mcp-egress.ts",
+    ]);
+    expect(await callers("turnRequesterKindOf")).toEqual([
+      "packages/db/src/access-control/guest-work.ts",
+      "packages/db/src/sessions/attempt-requesters.ts",
+      "packages/db/src/sessions/cut-turn-retry.ts",
+    ]);
+    expect(await callers("requesterSlackKindOf")).toEqual([
+      "packages/db/src/sessions/attempt-requesters.ts",
+      // Lends nothing: who reads a line in the thread, for its words.
+      "packages/db/src/surface/wait-notices.ts",
+    ]);
+    // Whether the agent may carry on by itself: the same file's answer.
+    expect(await callers("carryingOnNeedsPerson")).toEqual([
+      "packages/db/src/sessions/attempt-requesters.ts",
+      "packages/db/src/waits/wait-wakes.ts",
+    ]);
+    expect(await callers("creditedRequesterKindOf")).toEqual([
+      "packages/db/src/memory/memory-store.ts",
+      "packages/db/src/sessions/attempt-requesters.ts",
     ]);
   });
 

@@ -57,12 +57,12 @@ scrape ごとに DB を読んで集計します。scrape 間隔を短くする�
 | `werft_scheduler_pass_workspaces_scanned_total` | counter | なし | pass が回収のために一覧した作業領域 volume の数の合計。古さに関係なく一覧に入ったものをすべて数えます |
 | `werft_scheduler_pass_phase_seconds_total` | counter | `phase` | pass が段階ごとに使った秒数。`reconcile`（実行の突き合わせ、持ち主のない資源、ネットワーク）、`make_room`（空き worker の停止、park の前倒し、席の引き渡し依頼、譲り依頼）、`fill`（起動）、`workspaces`（volume の回収） |
 | `werft_scheduler_last_pass_end_timestamp_seconds` | gauge | なし | 最後の pass が終わった時刻。DB の時計の Unix 秒 |
-| `werft_worker_startups_total` | counter | `start_kind` | エンジンの最初の応答まで進んだ worker の起動数を、作業フォルダの見つけ方別に。`restore`（チェックポイントから復元）、`clone`（新しく取得）、`reuse`（volume の checkout をそのまま使用）、`recreate`（このセッションの壊れた checkout を取り直し）、`init`（リポジトリのないセッションの空の git）、`keep`（そのセッション自身の git） |
+| `werft_worker_startups_total` | counter | `start_kind` | エンジンの最初の応答まで進んだ worker の起動数を、作業フォルダの見つけ方別に。`restore`（チェックポイントから復元）、`clone`（新しく取得）、`reuse`（volume の checkout をそのまま使用。印が一致して復元しなかった起動を含む）、`recreate`（このセッションの壊れた checkout を取り直し）、`init`（リポジトリのないセッションの空の git）、`keep`（そのセッション自身の git） |
 | `werft_worker_startup_duration_seconds` | histogram | `phase`、`start_kind`、`le` | 上の起動の段階別の時間。`launch`（スロット確保から worker の claim まで、DB の時計）、`workspace`（作業フォルダの準備から復元と追加リポジトリまで）、`engine`（そこからエンジンの最初の応答まで）。bucket 0.5、1、2.5、5、10、20、30、60、120、300 秒 |
 | `werft_sessions_waiting_for_capacity` | gauge | なし | worker Pod は起動したが入れる node がなく、開始を待っているセッション数。Kubernetes が Pod を `Unschedulable` とした場合です。Docker では、daemon が `EXECUTION_NETWORK_LIMIT` 個の worker ネットワークを抱えていて worker を作れないセッションも含みます |
-| `werft_seat_handover_requested_total` | counter | なし | スロットがすべて埋まっているとき、待っている人にスロットを渡すためにバックグラウンド作業を止めるよう伝えた idle worker の数。launch ごとに 1 回数えます。この値から `werft_seat_handover_duration_seconds_count` を引くと、伝えられてもスロットを保持した worker（checkpoint の保存失敗、または止めない設定で起動した worker）と、まだ停止中の worker の数になります。スロットを保持した worker は、それぞれログに `worker.handover.kept` を 1 行残します（`metric: seat_handover_kept_total`、`reason` は `capture_failed` か `not_stopped`、保存が拒否された理由は `capture_refused`） |
+| `werft_seat_handover_requested_total` | counter | なし | スロットがすべて埋まっているとき、待っているターン（人のものかルーチンのもの）にスロットを渡すためにバックグラウンド作業を止めるよう伝えた idle worker の数。launch ごとに 1 回数えます。この値から `werft_seat_handover_duration_seconds_count` を引くと、伝えられてもスロットを保持した worker（checkpoint の保存失敗、または止めない設定で起動した worker）と、まだ停止中の worker の数になります。スロットを保持した worker は、それぞれログに `worker.handover.kept` を 1 行残します（`metric: seat_handover_kept_total`、`reason` は `capture_failed` か `not_stopped`、保存が拒否された理由は `capture_refused`） |
 | `werft_seat_handover_duration_seconds` | histogram | `le` | 上記 worker のうちスロットを手放したものについて、scheduler の要求からスロットが戻るまでの時間。bucket は 5、15、30、60、120、300 秒 |
-| `werft_seat_handover_late_total` | counter | なし | スロットを手放した上記 worker のうち、伝えられてから 120 秒を過ぎてスロットが戻った数。scheduler は 120 秒を過ぎるとそのスロットを戻ってくるものとして数えず、同じ人のために次の worker に求めます |
+| `werft_seat_handover_late_total` | counter | なし | スロットを手放した上記 worker のうち、伝えられてから 120 秒を過ぎてスロットが戻った数。scheduler は 120 秒を過ぎるとそのスロットを戻ってくるものとして数えず、同じターンのために次の worker に求めます |
 | `werft_held_replies_unanswered` | gauge | なし | 作業の判断を待っていた Slack の返信のうち、M1 が割り込むと判断したのに、10 分たっても依頼されていないターンもセッションのターンも答えていない投稿の数。0 でなければ slack ロールのログの `Slack reply M1 spoke to is left unanswered` を見ます。リンクが先に閉じて閉じたスレッドの道に進んだ投稿はログになく、この値にだけあります |
 | `werft_slack_uninstall_purges_overdue` | gauge | なし | 削除した Slack インストールから来た内容を消す予約のうち、14 営業日を過ぎても終わっていない数。0 より大きければ 14 営業日で消す約束を守れない恐れがあるので、アラートを設定します。reconciler のログの `Removed Slack install purge is overdue` を見て、`session-purge` ジョブが動いているか、そのインストールのセッションが空になっているかを確認します |
 | `werft_input_queue_oldest_age_seconds` | gauge | なし | worker が未取得の入力のうち最も古いものの経過時間。空なら 0 |
@@ -155,6 +155,8 @@ chart はアラートルールを含みません。Prometheus ルールの例は
 |---|---|---|---|
 | `werft_slack_event_responses_total` | counter | `code` | Slack Events API のリクエスト URL（`/v1/slack/events/{agent_id}`）に返した応答の数を HTTP status 別に数えます。記録前の 2.5 秒の上限に達したときの 503 と、リクエスト時間の上限による 503 も数えます |
 | `werft_egress_authorizer_refusals_total` | counter | `code` | egress 判定器のリスナー（`EGRESS_AUTHORIZER_PORT`）が 401・409 で応答した数。401 は proxy の bearer が誤っているか、worker の egress トークンがない、または期限切れ・失効した場合です。409 はすでに受けた報告と異なる報告が再び来た場合です。数えるたびに api ログに `event: egress.authorizer.refused`（`fields.status`）を一行残します。Datadog はこの行で数えます |
+| `werft_model_call_records_dropped_total` | counter | なし | モデル呼び出しがどう終わったかの記録のうち、egress proxy が破棄した数。proxy は api が受け取れない間、記録を 10,000 件までメモリに置き、超えると新しい記録を破棄します。破棄した数は次の記録と一緒に届きます。呼び出しと費用は変わりません |
+| `werft_model_call_days_unlike_total` | counter | なし | モデル呼び出しの30日分の読み取りのうち、日ごとに集計しておいた値が呼び出しと合わなかった数。その場合は呼び出しを直接数えて答えるので、画面の値は正しいままです。一日を集計した直後に遅れて書かれた呼び出しがあると何回か増え、reconciler がその日を集計し直すと止まります。増え続ける場合は、集計しておいた値を信頼できません |
 
 <a id="라벨-규칙" />
 ## label の規則
@@ -178,9 +180,26 @@ chart はアラートルールを含みません。Prometheus ルールの例は
 | `worker_stops_total` | worker | attempt が終わるときに `1` | `kind`、`cause`（`drain_signal` は終了シグナル、`drain_requested` はサーバーがこれ以上入力を渡さない場合、`budget_exceeded` は費用・トークンの予算、それ以外は `kind` と同じ） |
 | `drain_capture_owed_seconds` | worker | 終了時に残っていた checkpoint の保存にかかった秒数 | `result`（`captured`、`budget_spent`、`failed`）、`asked_by`（`signal`、`gateway`）、`capture_seconds` |
 | `budget_capture_owed_seconds` | worker | 予算を使い切って終了するときの保存にかかった秒数 | `result`（`captured`、`failed`） |
+| `workspace_reuse_declined` | worker | 残った作業フォルダーを使うよう渡されたが復元し直したときに `1` | `reason`（下表） |
 | `context_gaps_total` | control-host | `1` | `detected_at`（`claim`、`execution_gone`） |
 | `session_reattach_seconds` | control-host | worker がセッションを返してから次に claim されるまでの秒数 | なし |
 | `storage_unavailable_total` | control-host | オブジェクトストアが原因で API リクエストが 503 になるときに `1` | `route_template` |
+
+`workspace_reuse_declined` の `reason` は次の値だけです。そのまま使った起動はこの行を残さず、`start_kind="reuse"` としてだけ数えます。
+
+| `reason` | 意味 |
+|---|---|
+| `no_seal` | ディスクに印がない |
+| `other_seal` | ディスクの印がサーバーの渡したものと違う |
+| `git_directory` | `.git` がそのまま使えない形になっている |
+| `unfinished_restore` | 終わらなかった復元が残っている |
+| `unsound_objects` | git オブジェクトが `git fsck` を通らなかった |
+| `instructions_unavailable` | 指示の commit を取得する手段がない |
+| `instructions_unfetched` | 指示の commit を取得できなかった |
+| `workspace_changed` | 作業フォルダーが印を付けた時点と違う |
+| `other_checkpoint` | 今回復元するチェックポイントが印のものではない |
+| `attach_failed` | そのまま使ったあと追加リポジトリを取得できず、保存点から復元した |
+| `error` | 確認や整理に失敗した（worker ログの `worker.workspace.reuse_failed`） |
 
 <a id="compose-지표와의-대응" />
 ## compose メトリクスとの対応

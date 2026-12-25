@@ -44,8 +44,8 @@ export const RECEIPT_OPERATION_LABEL: Record<ReceiptOperation, string> = {
   accept_invite: "초대 수락",
   revoke_invite: "초대 회수",
   change_member_role: "역할 변경",
-  disable_member: "멤버 비활성화",
-  enable_member: "멤버 재활성화",
+  disable_member: "구성원 비활성화",
+  enable_member: "구성원 재활성화",
   disable_user: "계정 정지",
   enable_user: "계정 정지 해제",
   create_agent: "에이전트 생성",
@@ -106,19 +106,25 @@ export const RECEIPT_OPERATION_LABEL: Record<ReceiptOperation, string> = {
   set_agent_web_search: "에이전트 웹 검색 변경",
   set_public_web_read: "공개 웹 읽기 변경",
   set_agent_public_web_read: "에이전트 공개 웹 읽기 변경",
+  set_channel_reading: "Slack 채널 읽기 변경",
+  set_agent_channel_search: "에이전트 Slack 채널 검색 변경",
   set_personal_mcp_review_all: "개인 계정 MCP 결과 검토 변경",
+  rename_workspace: "워크스페이스 이름 변경",
   set_workspace_permissions: "워크스페이스 권한 변경",
   set_agent_memory_access: "에이전트 기억 설정 변경",
   set_agent_dm_enabled: "에이전트 개인 대화 설정 변경",
   create_routine: "루틴 만들기",
   pause_routine: "루틴 멈춤",
   resume_routine: "루틴 다시 켜기",
+  save_routine_instructions: "루틴 지시 저장",
   delete_routine: "루틴 삭제",
+  set_routine_channels: "둘러보기가 볼 채널 변경",
   cancel_follow_up: "다시 확인 끄기",
+  cancel_wait: "기다리기 끄기",
   interject_look_around: "둘러보기 세션에 요청이 들어옴",
   set_memory_ceiling: "워크스페이스 기억 상한 변경",
   set_audit_retention: "감사 기록 보존 기간 변경",
-  set_audit_slack_text: "감사 열람의 Slack 원문 가림 변경",
+  set_audit_slack_text: "감사 보기의 Slack 원문 가림 변경",
   rejudge_session: "성과 다시 판정",
   review_achievement: "성과 확인·거절",
   set_env_variable: "변수 저장",
@@ -152,6 +158,7 @@ export const RECEIPT_OPERATION_LABEL: Record<ReceiptOperation, string> = {
   delete_login_provider: "로그인 공급자 삭제",
   link_login_method: "로그인 수단 연결",
   unlink_login_method: "로그인 수단 끊기",
+  rename_self: "자기 이름 변경",
   set_password_login: "비밀번호 로그인 설정",
   set_emergency_admin: "비상 관리자 지정",
   set_credential_lifetimes: "로그인·API 키 최대 수명 변경",
@@ -161,6 +168,8 @@ export const RECEIPT_OPERATION_LABEL: Record<ReceiptOperation, string> = {
   update_installation_config: "실행 설정 변경",
   revoke_conversation_runtime_token: "대화 runtime 토큰 회수",
   delete_conversation_runtime_token: "대화 runtime 토큰 삭제",
+  enroll_conversation_runtime_token: "응답 서버 등록",
+  expire_conversation_runtime_token: "응답 없는 응답 서버 등록 해제",
   set_github_app: "GitHub App 등록",
   delete_github_app: "GitHub App 삭제",
   mint_github_token: "GitHub 토큰 발급",
@@ -204,6 +213,7 @@ export const RECEIPT_OPERATION_LABEL: Record<ReceiptOperation, string> = {
   set_workspace_mcp_credential: "워크스페이스 MCP 서버 인증 정보 변경",
   create_api_connection: "API 연결 만들기",
   set_api_connection_key: "API 연결 키 저장",
+  delete_api_connection: "API 연결 삭제",
   set_agent_api_connection: "에이전트 API 연결 켜기·끄기",
   connect_workspace_mcp_server: "워크스페이스 MCP 서버 연결",
   disconnect_workspace_mcp_server: "워크스페이스 MCP 서버 연결 끊기",
@@ -239,6 +249,7 @@ export const RECEIPT_OPERATION_LABEL: Record<ReceiptOperation, string> = {
   purge_memory_file: "에이전트 기억 파일 영구 삭제",
   release_memory_file: "에이전트 기억 파일 격리 풀기",
   erase_memory_revision: "에이전트 기억 파일 옛 판 내용 지우기",
+  delete_memory_again: "서버 시작 때 에이전트 기억 다시 지우기",
   delete_inactive_session: "안 쓰는 세션 지우기",
   restore_inactive_session: "지운 세션 되살리기",
   purge_inactive_session: "지운 세션 완전히 지우기",
@@ -248,7 +259,11 @@ export const RECEIPT_OPERATION_LABEL: Record<ReceiptOperation, string> = {
   delete_slack_secret: "Slack 비밀값 삭제",
 };
 
-const OPERATION_LABELS: Record<Locale, Record<ReceiptOperation, string>> = {
+/** What each receipt operation is called, in each language. */
+export const RECEIPT_OPERATION_LABELS: Record<
+  Locale,
+  Record<ReceiptOperation, string>
+> = {
   ko: RECEIPT_OPERATION_LABEL,
   en: receiptOperationEn,
   ja: receiptOperationJa,
@@ -287,9 +302,11 @@ export function ReceiptSummary({
 }: ReceiptSummaryProps): JSX.Element {
   const providerLocale = useModuleLocale();
   const shown =
-    locale && Object.hasOwn(OPERATION_LABELS, locale) ? locale : providerLocale;
+    locale && Object.hasOwn(RECEIPT_OPERATION_LABELS, locale)
+      ? locale
+      : providerLocale;
   const messages = useModuleMessages();
-  const operations = OPERATION_LABELS[shown];
+  const operations = RECEIPT_OPERATION_LABELS[shown];
   const guidance = guidanceFor(error?.code, shown);
 
   return (

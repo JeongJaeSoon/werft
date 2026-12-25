@@ -3,10 +3,14 @@ import {
   auditRetentionResponseSchema,
   auditSlackTextRequestSchema,
   auditSlackTextResponseSchema,
+  channelReadingRequestSchema,
+  channelReadingResponseSchema,
   personalMcpReviewRequestSchema,
   personalMcpReviewResponseSchema,
   publicWebReadRequestSchema,
   publicWebReadResponseSchema,
+  renameWorkspaceRequestSchema,
+  renameWorkspaceResponseSchema,
   slackGuestRequestSchema,
   slackGuestResponseSchema,
   webFetchPreflightRequestSchema,
@@ -19,6 +23,8 @@ import {
   type AuditChatTextSettingStore,
   type AuditRetentionStore,
   type AuthorizationPolicy,
+  type ChannelReadingSettingStore,
+  guestUse,
   NOT_FOUND,
   type PersonalMcpReviewSettingStore,
   type PublicWebReadSettingStore,
@@ -26,6 +32,7 @@ import {
   type SlackGuestSettingStore,
   type WebFetchPreflightSettingStore,
   type WebSearchSettingStore,
+  type WorkspaceNameStore,
 } from "@werft-ai/platform";
 import {
   type ApiRouter,
@@ -37,12 +44,14 @@ import { requireParams } from "../errors.ts";
 
 export interface WorkspaceRouteDeps {
   authorization: AuthorizationPolicy;
+  workspaceName: WorkspaceNameStore;
   retention: AuditRetentionStore;
   auditSlackText: AuditChatTextSettingStore;
   slackGuests: SlackGuestSettingStore;
   webFetchPreflight: WebFetchPreflightSettingStore;
   webSearch: WebSearchSettingStore;
   publicWebRead: PublicWebReadSettingStore;
+  channelReading: ChannelReadingSettingStore;
   personalMcpReview: PersonalMcpReviewSettingStore;
 }
 
@@ -50,6 +59,55 @@ export function registerWorkspaceRoutes(
   router: ApiRouter,
   deps: WorkspaceRouteDeps,
 ) {
+  apiRoute(router, "renameWorkspace", async (context) => {
+    const caller = context.get("caller");
+    const principal = context.get("principal");
+    const params = requireParams(context, workspaceParamsSchema);
+    const workspaceId = params.id.toLowerCase();
+    // Asked before the body is read, as for audit retention.
+    const decision = await deps.authorization.authorize({
+      subject: caller.subject,
+      action: "workspace.manage",
+      resource: {
+        kind: "workspace",
+        id: workspaceId,
+        owner_scope: workspaceId,
+      },
+      request_id: caller.requestId,
+    });
+    if (decision.reason_code === "not_found") {
+      throw NOT_FOUND();
+    }
+    if (decision.outcome !== "allow" || principal.kind !== "user") {
+      throw new SessionServiceError(
+        "FORBIDDEN",
+        "Only an admin can rename the workspace",
+        undefined,
+        { reason_code: decision.reason_code },
+      );
+    }
+    const body = await parseJsonBody(context, renameWorkspaceRequestSchema);
+    const renamed = await deps.workspaceName.rename({
+      workspaceId,
+      actorUserId: principal.id,
+      principal: caller,
+      name: body.name,
+      expectedName: body.expected_name,
+    });
+    if (renamed.outcome === "not_found") {
+      throw NOT_FOUND();
+    }
+    if (renamed.outcome === "stale") {
+      throw new SessionServiceError(
+        "VERSION_MISMATCH",
+        "The workspace was renamed since its name was read; read it again",
+      );
+    }
+    return jsonWithSchema(context, renameWorkspaceResponseSchema, {
+      name: body.name,
+      receipt_id: renamed.receiptId,
+    });
+  });
   apiRoute(router, "setAuditRetention", async (context) => {
     const caller = context.get("caller");
     const principal = context.get("principal");
@@ -160,6 +218,12 @@ export function registerWorkspaceRoutes(
       );
     }
     const body = await parseJsonBody(context, slackGuestRequestSchema);
+    if (body.slack_guest_enabled && !guestUse.open) {
+      throw new SessionServiceError(
+        "UNSUPPORTED_CAPABILITY",
+        "Slack guests cannot use agents in this version, so the setting cannot be turned on",
+      );
+    }
     if (
       !(await deps.slackGuests.setSlackGuestEnabled({
         workspaceId,
@@ -295,6 +359,48 @@ export function registerWorkspaceRoutes(
     }
     return jsonWithSchema(context, publicWebReadResponseSchema, {
       ...body,
+      receipt_id: receiptId,
+    });
+  });
+  apiRoute(router, "setChannelReading", async (context) => {
+    const caller = context.get("caller");
+    const principal = context.get("principal");
+    const params = requireParams(context, workspaceParamsSchema);
+    const workspaceId = params.id.toLowerCase();
+    // Asked before the body is read, as for audit retention.
+    const decision = await deps.authorization.authorize({
+      subject: caller.subject,
+      action: "workspace.manage",
+      resource: {
+        kind: "workspace",
+        id: workspaceId,
+        owner_scope: workspaceId,
+      },
+      request_id: caller.requestId,
+    });
+    if (decision.reason_code === "not_found") {
+      throw NOT_FOUND();
+    }
+    if (decision.outcome !== "allow" || principal.kind !== "user") {
+      throw new SessionServiceError(
+        "FORBIDDEN",
+        "Only an admin can change how agents read Slack channels",
+        undefined,
+        { reason_code: decision.reason_code },
+      );
+    }
+    const setting = await parseJsonBody(context, channelReadingRequestSchema);
+    const receiptId = await deps.channelReading.setChannelReading({
+      workspaceId,
+      actorUserId: principal.id,
+      principal: caller,
+      setting,
+    });
+    if (receiptId === null) {
+      throw NOT_FOUND();
+    }
+    return jsonWithSchema(context, channelReadingResponseSchema, {
+      ...setting,
       receipt_id: receiptId,
     });
   });

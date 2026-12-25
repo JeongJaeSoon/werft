@@ -91,14 +91,24 @@ export async function sendInput(
 const firstInput = async (
   db: Database,
   principal: AcceptSessionInput["principal"],
-) => queuedSession(db, { principal, agentReleaseId: await fixtureRelease(db) });
+) =>
+  queuedSession(db, {
+    principal,
+    agentReleaseId: await fixtureRelease(
+      db,
+      principal.actor?.workspaceId ?? undefined,
+    ),
+  });
 
-/** A launch of the session claimed through `gateway`, and its worker. */
+/**
+ * A launch of the session claimed through `gateway`, and its worker, which
+ * announces that it binds its `egress_report` token unless told otherwise.
+ */
 export async function claimLaunch(
   db: Database,
   gateway: WorkerGateway,
   sessionId: string,
-  capabilities?: WorkerCapabilities,
+  capabilities: WorkerCapabilities = { egress_start_bind: true },
 ) {
   const { executionId, generation, nonce } = await launchSession(db, {
     sessionId,
@@ -109,7 +119,7 @@ export async function claimLaunch(
       execution_id: executionId,
       execution_generation: generation,
       credential: { kind: "launch_nonce", nonce },
-      ...(capabilities === undefined ? {} : { capabilities }),
+      capabilities,
     },
   );
   return { claimed, worker: workerOf(claimed, executionId) };

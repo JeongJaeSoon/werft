@@ -148,6 +148,8 @@ test("the explanation distinguishes team rules, inherited rights, missing rights
   expect(byAction["workspace.read"]?.result).toBe("allow");
   expect(byAction["member.manage"]?.result).toBe("unset");
   expect(byAction["binding.approve"]?.result).toBe("conditional");
+  expect(byAction["usage.agent_read"]?.result).toBe("conditional");
+  expect(byAction["usage.people_read"]?.result).toBe("unset");
   expect(byAction["session.read"]?.result).toBe("conditional");
   expect(byAction["memory.read"]?.result).toBe("unavailable");
 });

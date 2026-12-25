@@ -176,6 +176,10 @@ describe("stored shape", () => {
       inherited: [{ team_id: "T1", channel_id: "C1", ts: "1.1" }],
       overflow: true,
     });
+    // One that names nothing but came from something is no empty set.
+    const unlisted = { direct: [], inherited: [], overflow: true };
+    expect(storedSourceSet(unlisted)).toEqual({ ...unlisted, overflow: true });
+    expect(sourceSetOf(unlisted)).toEqual(unlisted);
   });
 
   test("the stored bytes keep their snake_case keys, whatever a key's fields are named", () => {

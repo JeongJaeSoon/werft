@@ -30,6 +30,7 @@ import {
   memberTeamMembers,
   pendingRequests,
   sessionLinks,
+  sessionShares,
   sessions,
   slackApps,
   slackChannelMemberCache,
@@ -555,6 +556,105 @@ describe("a DM session's parked turn, in its thread", () => {
   });
 });
 
+describe("a parked turn of a session kept private", () => {
+  test("every stage tells whoever started the session, not who asked, nor an admin", async () => {
+    const w = await world({ channel: "web", thread: false });
+    // The agent's admin asked for the turn in the starter's session.
+    await db
+      .update(turns)
+      .set({ requesterId: w.admin })
+      .where(eq(turns.id, w.turnRowId));
+    await db.insert(sessionShares).values({
+      sessionId: w.sessionId,
+      ownerId: w.workspaceId,
+      workspaceId: w.workspaceId,
+      scope: "private",
+    });
+    for (const since of [MINUTE, 5 * HOUR, 30 * HOUR, 6 * DAY + 12 * HOUR]) {
+      await w.parkedAgo(since);
+      await remindParkedGroups(db, ON);
+    }
+    expect(
+      (await w.rows()).map((row) => [row.dedupeKey, row.channelId]),
+    ).toEqual(
+      ["parked", "first", "day_1", "last"].map((stage) => [
+        w.keyOf(stage, w.requester),
+        "U0REQ",
+      ]),
+    );
+  });
+
+  test("a DM's session, shared as it opens, goes on in its thread; one from the console, on the web", async () => {
+    for (const [channel, thread, goesOn] of [
+      ["slack", true, TEXT.approvalWaitContinueThread],
+      ["web", false, TEXT.approvalWaitContinueWeb],
+    ] as const) {
+      const w = await world({ channel, thread });
+      await db.insert(sessionShares).values({
+        sessionId: w.sessionId,
+        ownerId: w.workspaceId,
+        workspaceId: w.workspaceId,
+        scope: "private",
+      });
+      await w.parkedAgo(MINUTE);
+      await remindParkedGroups(db, ON);
+      const rows = await w.rows();
+      expect(rows.map((row) => row.dedupeKey)).toEqual([
+        w.keyOf("parked", w.requester, thread),
+      ]);
+      expect(undated((rows[0]?.body as { text: string }).text)).toBe(
+        TEXT.approvalWaitParked.replace("{continue}", goesOn),
+      );
+    }
+  });
+
+  test("where no person started the session, no stage tells anyone", async () => {
+    const w = await world({ channel: "web", thread: false });
+    await db
+      .update(sessions)
+      .set({ createdByUserId: null })
+      .where(eq(sessions.id, w.sessionId));
+    await db.insert(sessionShares).values({
+      sessionId: w.sessionId,
+      ownerId: w.workspaceId,
+      workspaceId: w.workspaceId,
+      scope: "private",
+    });
+    for (const since of [MINUTE, 5 * HOUR, 30 * HOUR, 6 * DAY + 12 * HOUR]) {
+      await w.parkedAgo(since);
+      await remindParkedGroups(db, ON);
+    }
+    expect(await w.rows()).toEqual([]);
+  });
+
+  test("a reminder written before the session was made private is not sent to an admin after", async () => {
+    const w = await world({ channel: "web", thread: false });
+    await w.parkedAgo(5 * HOUR);
+    await remindParkedGroups(db, ON);
+    const states = async () =>
+      Object.fromEntries(
+        (await w.rows()).map((row) => [row.channelId, row.status]),
+      );
+    const written = await states();
+    expect(written).toMatchObject({ U0REQ: "pending", U0ADM: "pending" });
+    await db.insert(sessionShares).values({
+      sessionId: w.sessionId,
+      ownerId: w.workspaceId,
+      workspaceId: w.workspaceId,
+      scope: "private",
+    });
+    await createPostgresSlackOutboxStore(db).closeUnaddressed();
+    const { U0REQ, ...others } = await states();
+    expect(U0REQ).toBe("pending");
+    expect(Object.keys(others).sort()).toEqual(
+      Object.keys(written)
+        .filter((id) => id !== "U0REQ")
+        .sort(),
+    );
+    expect(Object.values(others)).not.toContain("pending");
+  });
+});
+
 describe("the group stops waiting", () => {
   const outbox = () => createPostgresSlackOutboxStore(db);
   const statuses = async (w: Awaited<ReturnType<typeof world>>) =>
@@ -649,6 +749,7 @@ describe("the agent's summary for the admin home", () => {
         await agentSummaries(db, w.workspaceId, [w.agentId], {
           userId: w.admin,
           apiKeyId: null,
+          agentIds: [],
         })
       ).get(w.agentId)?.parked_wait_count;
     await db
@@ -656,6 +757,17 @@ describe("the agent's summary for the admin home", () => {
       .set({ status: "idle" })
       .where(eq(sessions.id, w.sessionId));
     expect(await count()).toBe(1);
+    // Its starter's alone while kept private.
+    await db.insert(sessionShares).values({
+      sessionId: w.sessionId,
+      ownerId: w.workspaceId,
+      workspaceId: w.workspaceId,
+      scope: "private",
+    });
+    expect(await count()).toBe(0);
+    await db
+      .delete(sessionShares)
+      .where(eq(sessionShares.sessionId, w.sessionId));
     await db
       .update(pendingRequests)
       .set({ parkAt: null })
@@ -679,6 +791,7 @@ describe("the agent's summary for the admin home", () => {
         await agentSummaries(db, w.workspaceId, [w.agentId], {
           userId: w.admin,
           apiKeyId: null,
+          agentIds: [],
         })
       ).get(w.agentId)?.parked_wait_count;
     expect(await count()).toBe(1);
@@ -707,6 +820,7 @@ describe("who sees the admin home's parked count", () => {
         await agentSummaries(db, w.workspaceId, [w.agentId], {
           userId,
           apiKeyId: null,
+          agentIds: [],
         })
       ).get(w.agentId)?.parked_wait_count;
     // w.admin is a member and the agent's admin; w.owner a workspace admin
@@ -754,6 +868,7 @@ describe("who sees the admin home's parked count", () => {
           await agentSummaries(db, w.workspaceId, [w.agentId], {
             userId,
             apiKeyId: null,
+            agentIds: [],
             // Each viewer passes the channel's door, as one of its members.
             privateChannels:
               w.conversationId === null ? [] : [w.conversationId],
@@ -940,7 +1055,13 @@ describe("what a parked request's listing says its lapse does (on_expiry)", () =
     const store = createPostgresPendingRequests(db);
     const listed = async () => [
       ((await store.listOpen(owner, w.sessionId)) ?? []).length,
-      (await store.listOpenAcross(owner, 10)).length,
+      (
+        await store.listOpenAcross(
+          owner,
+          { userId: null, apiKeyId: null, agentIds: [] },
+          10,
+        )
+      ).length,
     ];
     expect(await listed()).toEqual([2, 2]);
     expect(await cleanupKeepOf(db, w.sessionId, closeWithoutSurface)).toBe(

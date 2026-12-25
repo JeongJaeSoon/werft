@@ -28,6 +28,8 @@ type AskCopy = {
   failed: string;
   /** The channel's account may not write for this person. */
   write: string;
+  /** After either question in a public channel: who else sees the session. */
+  web: string;
   agent: string;
   personal: string;
   /** "personal" on the card about a write. */
@@ -50,6 +52,7 @@ export const SLACK_MCP_ASK_MESSAGES: Readonly<Record<UserLocale, AskCopy>> = {
       "이 채널에서 쓰는 계정으로는 {server}에서 하지 못했어요. 다른 계정으로 다시 해 볼까요? 답은 {name}님에게만 보내요.",
     write:
       "이 채널에서 {server}에 쓰는 일은 부른 사람의 계정으로 해요. {name}님 계정으로 할까요? 결과는 {name}님에게만 보내요.",
+    web: "Werft 웹에서도 이 에이전트를 쓸 수 있는 사람이 봅니다.",
     agent: "에이전트 계정으로",
     personal: "내 개인 계정으로",
     personalWrite: "내 계정으로 하기",
@@ -67,6 +70,7 @@ export const SLACK_MCP_ASK_MESSAGES: Readonly<Record<UserLocale, AskCopy>> = {
       "このチャンネルで使うアカウントでは{server}で実行できませんでした。別のアカウントでもう一度試しますか？回答は{name}さんだけに送ります。",
     write:
       "このチャンネルでは、{server}への書き込みは依頼した人のアカウントで行います。{name}さんのアカウントで行いますか？結果は{name}さんだけに送ります。",
+    web: "Werft のウェブでも、このエージェントを使える人が見られます。",
     agent: "エージェントのアカウントで",
     personal: "自分の個人アカウントで",
     personalWrite: "自分のアカウントで行う",
@@ -84,6 +88,7 @@ export const SLACK_MCP_ASK_MESSAGES: Readonly<Record<UserLocale, AskCopy>> = {
       "The account this channel uses couldn't do that in {server}. Try again with another account? The answer goes to {name} only.",
     write:
       "In this channel, writing to {server} is done with the account of whoever asked. Do it with {name}'s account? The result goes to {name} only.",
+    web: "People who can use this agent can also see it on the Werft web.",
     agent: "With the agent's account",
     personal: "With my own account",
     personalWrite: "Do it with my account",
@@ -125,6 +130,8 @@ export function slackMcpAskCard(input: {
   locale: UserLocale;
   askId: string;
   channelId: string;
+  /** False in a private channel and a DM, whose sessions no one else sees. */
+  publicChannel: boolean;
   requesterSlackUserId: string;
   serverName: string;
   reason: "failed" | "write";
@@ -133,7 +140,9 @@ export function slackMcpAskCard(input: {
 }): { text: string; blocks: unknown[] } {
   const copy = SLACK_MCP_ASK_MESSAGES[input.locale];
   const name = mention(input.requesterSlackUserId);
-  const said = fill(copy[input.reason], escapeMrkdwn(input.serverName), name);
+  const asked = fill(copy[input.reason], escapeMrkdwn(input.serverName), name);
+  // In the text too, which is what a screen reader reads of the card.
+  const said = input.publicChannel ? `${asked}\n${copy.web}` : asked;
   const label: Record<McpAskChoice, string> = {
     agent: copy.agent,
     personal: input.reason === "write" ? copy.personalWrite : copy.personal,

@@ -9,6 +9,7 @@ import * as schema from "@werft-ai/db";
 import {
   createDatabaseAgentAuthority,
   createDatabaseIdentityReader,
+  createPostgresConversationAccess,
   createPostgresDecisionLog,
   createPostgresJudgmentReviewStore,
   memberships,
@@ -37,7 +38,7 @@ import {
 
 const TEAM = "T0SHADOW";
 
-describe("M1 shadow records over the real policy (a1/S3)", () => {
+describe("M1 shadow records over the real policy", () => {
   let pool: PGlite;
   let db: schema.Database;
   let review: ReturnType<typeof createJudgmentReviewService>;
@@ -48,6 +49,8 @@ describe("M1 shadow records over the real policy (a1/S3)", () => {
     agentAdmin: crypto.randomUUID(),
     member: crypto.randomUUID(),
   };
+  /** Who is in the private channel now. */
+  const inChannel = new Set<string>([ids.agentAdmin]);
 
   function user(who: keyof typeof ids, role: WorkspaceRole): Caller {
     return callerFor(
@@ -110,11 +113,27 @@ describe("M1 shadow records over the real policy (a1/S3)", () => {
   beforeAll(async () => {
     pool = await migratedPGlite();
     db = drizzle(pool, { schema }) as unknown as schema.Database;
+    const membership = async (question: { userId: string }) =>
+      inChannel.has(question.userId)
+        ? ("member" as const)
+        : ("not_member" as const);
+    const channelMembers = {
+      isMember: async (question: { userId: string }) =>
+        inChannel.has(question.userId),
+      membership,
+      cachedMembership: membership,
+      answerMembership: membership,
+    };
     review = createJudgmentReviewService({
       authorization: createAuthorizationPolicy({
         identity: createDatabaseIdentityReader(db),
         agents: createDatabaseAgentAuthority(db),
         decisions: createPostgresDecisionLog(db),
+        channelMembers,
+        conversations: createPostgresConversationAccess(db, {
+          members: { subject: async () => null },
+          channelMembers,
+        }),
       }),
       store: createPostgresJudgmentReviewStore(db),
     });
@@ -253,27 +272,37 @@ describe("M1 shadow records over the real policy (a1/S3)", () => {
     }
   });
 
-  test("a private channel's counts and list reach every reader of the judgments, member or not", async () => {
-    for (const caller of [
-      user("admin", "admin"),
-      user("agentAdmin", "member"),
-    ]) {
+  test("a private channel's counts and list are its members' alone, an admin's of the workspace or not", async () => {
+    const shown = async (caller: Caller) => {
       const read = await review.getSlackJudgments(caller, agentId);
-      expect(read.channels.map((channel) => channel.channel_id).sort()).toEqual(
-        ["C0PUBLIC", "G0PRIVATE"],
-      );
-      const private_ = read.channels.find(
-        (channel) => channel.channel_id === "G0PRIVATE",
-      );
-      expect(private_?.judgments).toBe(2);
-      expect(private_?.speak).toBe(1);
-      expect(
-        read.recent.filter((item) => item.channel_id === "G0PRIVATE"),
-      ).toHaveLength(2);
-      expect(
-        read.channels.reduce((sum, channel) => sum + channel.judgments, 0),
-      ).toBe(5);
-    }
+      return {
+        channels: read.channels
+          .map((channel) => [
+            channel.channel_id,
+            channel.judgments,
+            channel.speak,
+          ])
+          .sort(),
+        listed: [...new Set(read.recent.map((item) => item.channel_id))].sort(),
+      };
+    };
+    const inside = {
+      channels: [
+        ["C0PUBLIC", 3, 1],
+        ["G0PRIVATE", 2, 1],
+      ],
+      listed: ["C0PUBLIC", "G0PRIVATE"],
+    };
+    const outside = { channels: [["C0PUBLIC", 3, 1]], listed: ["C0PUBLIC"] };
+    expect(await shown(user("agentAdmin", "member"))).toEqual(inside);
+    expect(await shown(user("admin", "admin"))).toEqual(outside);
+    // Who is in the channel now decides, not who was.
+    inChannel.delete(ids.agentAdmin);
+    inChannel.add(ids.admin);
+    expect(await shown(user("agentAdmin", "member"))).toEqual(outside);
+    expect(await shown(user("admin", "admin"))).toEqual(inside);
+    inChannel.delete(ids.admin);
+    inChannel.add(ids.agentAdmin);
   });
 
   test("a member without the permission reads none of it, and no response holds a body", async () => {

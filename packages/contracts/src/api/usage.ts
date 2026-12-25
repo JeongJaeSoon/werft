@@ -1,11 +1,10 @@
 import { z } from "zod";
 
-import { AGENT_IDS_MAX } from "../agents/agents.ts";
+import { securityLevelSchema } from "../agents/isolation.ts";
 import { costUsdSchema } from "../domain/cost.ts";
 import {
   agentIdSchema,
   opaqueCursorSchema,
-  privateChannelsPendingSchema,
   sessionIdSchema,
   timestampSchema,
   userIdSchema,
@@ -200,11 +199,6 @@ export const limitsResponseSchema = z.discriminatedUnion("scope", [
   memberLimitsResponseSchema,
 ]);
 
-/** GET /v1/limits. Without `scope` it is the installation's. */
-export const limitsQuerySchema = z.object({
-  scope: z.enum(["installation", "me"]).default("installation"),
-});
-
 /**
  * GET /v1/sessions/{id}/usage. The cost is an estimate, never a
  * bill: every Messages call the egress proxy saw, the engine's and a tool's
@@ -261,147 +255,24 @@ export const sessionUsageResponseSchema = z
 
 export const USAGE_SUMMARY_SCOPE_VALUES = ["installation", "me"] as const;
 
-// A calendar date is that day's 00:00 UTC; a timestamp with an offset is
-// moved to UTC. Either way the period is cut on UTC.
-const periodBoundSchema = z
-  .union([z.iso.date(), z.iso.datetime({ offset: true })])
-  .transform(
-    (value) => new Date(value.length === 10 ? `${value}T00:00:00Z` : value),
-  )
-  // An impossible day such as 2026-02-30 is no date; PostgreSQL has no year 0.
-  .pipe(z.date().min(new Date("0001-01-01T00:00:00Z")));
-
-const usagePeriodQuerySchema = z.object({
-  scope: z.enum(USAGE_SUMMARY_SCOPE_VALUES),
-  since: periodBoundSchema,
-  // Omitted: the moment the database reads the figures.
-  until: periodBoundSchema.optional(),
-});
-
-function checkPeriod(
-  query: { since: Date; until?: Date | undefined },
-  ctx: z.RefinementCtx,
-) {
-  if (query.since < (query.until ?? new Date())) return;
-  ctx.addIssue(
-    query.until === undefined
-      ? {
-          code: "custom",
-          message: "since must be in the past",
-          path: ["since"],
-        }
-      : {
-          code: "custom",
-          message: "until must be after since",
-          path: ["until"],
-        },
-  );
-}
-
-function checkScope(
-  query: {
-    scope: string;
-    agent_id?: string | undefined;
-    group_by?: string | undefined;
-  },
-  ctx: z.RefinementCtx,
-) {
-  if (query.scope === "agent") {
-    if (query.agent_id === undefined) {
-      ctx.addIssue({
-        code: "custom",
-        message: "scope=agent needs agent_id",
-        path: ["agent_id"],
-      });
-    }
-    if (query.group_by !== undefined) {
-      ctx.addIssue({
-        code: "custom",
-        message: "scope=agent takes no group_by",
-        path: ["group_by"],
-      });
-    }
-  }
-}
-
-/**
- * Narrows a read to the caller's workspace's agents: one agent, the agents a
- * team manages now, or both at once. An id the workspace does not have reads
- * nothing.
- */
-const usageNarrowQuerySchema = z.object({
-  // teamIdSchema's own shape; importing it pulls the agents schemas along.
-  team_id: z.uuid().optional(),
-  agent_id: agentIdSchema.optional(),
-});
-
-export const USAGE_SUMMARY_GROUP_BY_VALUES = ["agent", "user"] as const;
-
 /** The summary's scopes: the period scopes and one agent's sessions. */
 export const USAGE_SUMMARY_TOTALS_SCOPE_VALUES = [
   ...USAGE_SUMMARY_SCOPE_VALUES,
   "agent",
 ] as const;
 
-/**
- * GET /v1/usage/summary. `installation` sums every owner's sessions and is
- * the installation owner's alone; `me` sums the sessions the caller started;
- * `agent` sums the workspace's sessions started from any release of
- * `agent_id`, for the workspace's admins and that agent's admins. With the
- * other scopes `agent_id` and `team_id` narrow the sessions.
- */
-export const usageSummaryQuerySchema = usagePeriodQuerySchema
-  .extend(usageNarrowQuerySchema.shape)
-  .extend({
-    scope: z.enum(USAGE_SUMMARY_TOTALS_SCOPE_VALUES),
-    group_by: z.enum(USAGE_SUMMARY_GROUP_BY_VALUES).optional(),
-  })
-  .superRefine((query, ctx) => {
-    checkPeriod(query, ctx);
-    checkScope(query, ctx);
-  });
+// On a row by agent: every agent GET /v1/sessions does not name to the
+// caller, summed, its id and name null. Absent on any other row.
+const agentHiddenSchema = z.literal(true).optional();
 
-/**
- * GET /v1/usage/outcomes: the summary's scopes, period and readers, with
- * the pull requests those sessions opened. `group_by` takes `agent` only.
- */
-export const usageOutcomesQuerySchema = usagePeriodQuerySchema
-  .extend(usageNarrowQuerySchema.shape)
-  .extend({
-    scope: z.enum(USAGE_SUMMARY_TOTALS_SCOPE_VALUES),
-    group_by: z.enum(["agent"]).optional(),
-  })
-  .superRefine((query, ctx) => {
-    checkPeriod(query, ctx);
-    checkScope(query, ctx);
-  });
-
-const DAY_MS = 86_400_000;
 /**
  * The longest period a series or breakdown answers, a leap year of day
  * buckets: each reads every session of the period.
  */
 export const USAGE_PERIOD_MAX_DAYS = 366;
 
-function checkBoundedPeriod(
-  query: { since: Date; until?: Date | undefined },
-  ctx: z.RefinementCtx,
-) {
-  checkPeriod(query, ctx);
-  const until = query.until ?? new Date();
-  if (until.getTime() - query.since.getTime() <= USAGE_PERIOD_MAX_DAYS * DAY_MS)
-    return;
-  ctx.addIssue({
-    code: "custom",
-    message: `a period spans at most ${USAGE_PERIOD_MAX_DAYS} days`,
-    path: ["since"],
-  });
-}
-
 export const USAGE_SERIES_UNIT_VALUES = ["hour", "day", "week"] as const;
 export type UsageSeriesUnit = (typeof USAGE_SERIES_UNIT_VALUES)[number];
-/** An hour bucket reads periods up to 31 days: 744 buckets. */
-export const USAGE_SERIES_HOUR_MAX_DAYS = 31;
 
 export const USAGE_BREAKDOWN_BY_VALUES = [
   "model",
@@ -409,80 +280,19 @@ export const USAGE_BREAKDOWN_BY_VALUES = [
   "user",
   "team",
 ] as const;
-export const USAGE_BREAKDOWN_LIMIT_MAX = 1000;
 export const USAGE_SERIES_TOP_DEFAULT = 4;
 export const USAGE_SERIES_TOP_MAX = 10;
 // What a series top key is: `none` the null key (no agent, no person, no
 // team, or by model the cost from before proxy metering), `deleted` an
-// agent deleted since, `key` any other.
-export const USAGE_SERIES_TOP_KIND_VALUES = ["key", "none", "deleted"] as const;
+// agent deleted since, `hidden` every agent the caller is not named, summed
+// (its key and label null too), `key` any other.
+export const USAGE_SERIES_TOP_KIND_VALUES = [
+  "key",
+  "none",
+  "deleted",
+  "hidden",
+] as const;
 export type UsageSeriesTopKind = (typeof USAGE_SERIES_TOP_KIND_VALUES)[number];
-
-/**
- * GET /v1/usage/series: the summary's sessions, one bucket per UTC hour, day
- * or week; `auto` picks by the period: hour up to a day, day up to 31 days,
- * week past that. `agent_id` and `team_id` narrow the sessions and the
- * conversation calls. `by` splits each bucket's cost into the `top` keys of
- * the whole period and the rest; `top` without `by` is refused.
- */
-export const usageSeriesQuerySchema = usagePeriodQuerySchema
-  .extend(usageNarrowQuerySchema.shape)
-  .extend({
-    bucket: z.enum([...USAGE_SERIES_UNIT_VALUES, "auto"]).default("day"),
-    by: z.enum(USAGE_BREAKDOWN_BY_VALUES).optional(),
-    top: z.coerce.number().int().min(1).max(USAGE_SERIES_TOP_MAX).optional(),
-  })
-  .superRefine((query, ctx) => {
-    checkBoundedPeriod(query, ctx);
-    if (query.top !== undefined && query.by === undefined)
-      ctx.addIssue({
-        code: "custom",
-        message: "top needs by",
-        path: ["top"],
-      });
-    const until = query.until ?? new Date();
-    if (
-      query.bucket === "hour" &&
-      until.getTime() - query.since.getTime() >
-        USAGE_SERIES_HOUR_MAX_DAYS * DAY_MS
-    )
-      ctx.addIssue({
-        code: "custom",
-        message: `bucket=hour spans at most ${USAGE_SERIES_HOUR_MAX_DAYS} days`,
-        path: ["bucket"],
-      });
-  });
-
-/**
- * GET /v1/usage/breakdown: the summary's sessions grouped by model, agent,
- * the person who started them or the agent's managing team now. `agent_id`
- * and `team_id` narrow them and the conversation calls. `q` keeps the rows
- * whose label holds it, case aside; `limit` keeps the first rows of those
- * and sums the others into `rest`. Without either, every row.
- */
-export const usageBreakdownQuerySchema = usagePeriodQuerySchema
-  .extend(usageNarrowQuerySchema.shape)
-  .extend({
-    by: z.enum(USAGE_BREAKDOWN_BY_VALUES),
-    limit: z.coerce
-      .number()
-      .int()
-      .min(1)
-      .max(USAGE_BREAKDOWN_LIMIT_MAX)
-      .optional(),
-    q: z.string().trim().min(1).max(100).optional(),
-  })
-  .superRefine(checkBoundedPeriod);
-
-/**
- * GET /v1/usage/people: the period, and `agent_id` for one agent's share;
- * without it, the whole workspace. `team_id` keeps the calls of the agents
- * the team manages.
- */
-export const usagePeopleQuerySchema = usagePeriodQuerySchema
-  .omit({ scope: true })
-  .extend(usageNarrowQuerySchema.shape)
-  .superRefine(checkBoundedPeriod);
 
 const usagePeopleFiguresSchema = z
   .object({
@@ -521,12 +331,82 @@ export const usagePeopleResponseSchema = z
   .strict();
 
 /**
- * GET /v1/usage/tools: the same scopes and period as the summary, the period
- * cutting on when each tool call's tool_use event was stored.
+ * How long the workspace's workers held an execution seat in the period, one
+ * row per managing team and isolation level, most time first. One seat held
+ * for an hour is 3,600 seconds. A seat taken before the period or still held
+ * at its end counts only its part inside. The launches of a cleaned-up
+ * session are gone, so a period longer than the cleanup keeps reads low.
  */
-export const usageToolsQuerySchema = usagePeriodQuerySchema
-  .extend({ agent_id: agentIdSchema.optional() })
-  .superRefine(checkPeriod);
+export const usageSeatTimeResponseSchema = z
+  .object({
+    period: z
+      .object({ since: timestampSchema, until: timestampSchema })
+      .strict(),
+    refreshed_at: timestampSchema,
+    rows: z.array(
+      z
+        .object({
+          // Null for the sessions of no agent.
+          team: z
+            .object({ id: z.uuid(), name: z.string() })
+            .strict()
+            .nullable(),
+          isolation_level: securityLevelSchema,
+          // The agents whose sessions held these seats.
+          agent_count: countSchema,
+          seat_seconds: countSchema,
+        })
+        .strict(),
+    ),
+  })
+  .strict();
+
+/** The most sessions one GET /v1/usage/sessions response lists. */
+export const USAGE_SESSIONS_LIMIT_MAX = 50;
+
+/**
+ * The sessions of the period that cost the most, largest cost first. Only
+ * sessions the caller may read, and whose cost they may read, are listed. The
+ * others still count in the period's totals.
+ */
+export const usageSessionsResponseSchema = z
+  .object({
+    period: z
+      .object({ since: timestampSchema, until: timestampSchema })
+      .strict(),
+    refreshed_at: timestampSchema,
+    sessions: z
+      .array(
+        z
+          .object({
+            session_id: sessionIdSchema,
+            // Null for a session with no title, or whose title was withheld.
+            title: z.string().nullable(),
+            agent: z
+              .object({ id: agentIdSchema, name: z.string() })
+              .strict()
+              .nullable(),
+            // True when it has an agent GET /v1/sessions does not name to the
+            // caller either; `agent` is then null.
+            agent_hidden: z.boolean(),
+            // Null when no person started it, as a routine's run.
+            created_by: z
+              .object({ user_id: userIdSchema, display_name: z.string() })
+              .strict()
+              .nullable(),
+            created_at: timestampSchema,
+            cost_usd: costUsdSchema,
+            // False while a turn has no reported cost, or when a call used a
+            // model with no price: the session then cost more than cost_usd.
+            cost_complete: z.boolean(),
+            token_count: countSchema,
+            run_seconds: countSchema,
+          })
+          .strict(),
+      )
+      .max(USAGE_SESSIONS_LIMIT_MAX),
+  })
+  .strict();
 
 /** The most tool names one GET /v1/usage/tools response lists. */
 export const USAGE_TOOLS_LIMIT = 200;
@@ -556,9 +436,12 @@ const usageToolFiguresShape = {
  * `per_day` sums every tool called, listed or not, per UTC date the period
  * touches, zeros included; it is left out when the period spans more than
  * USAGE_PERIOD_MAX_DAYS days, and a server older than it sends none.
+ * `per_hour` sums the same calls per UTC hour, for a period of a day at most.
  */
 export const usageToolsResponseSchema = z
   .object({
+    // Absent from a server older than the field.
+    refreshed_at: timestampSchema.optional(),
     tools: z
       .array(
         z
@@ -592,60 +475,34 @@ export const usageToolsResponseSchema = z
           .strict(),
       )
       .optional(),
+    per_hour: z
+      .array(
+        z
+          .object({
+            since: timestampSchema,
+            calls: countSchema,
+            failed: countSchema,
+          })
+          .strict(),
+      )
+      .optional(),
   })
   .strict();
 
-export const USAGE_TOOL_CALLS_SORT_VALUES = ["recent", "slowest"] as const;
-export const USAGE_TOOL_CALLS_LIMIT_DEFAULT = 20;
 export const USAGE_TOOL_CALLS_LIMIT_MAX = 100;
-export const USAGE_TOOL_CALLS_MAX_DAYS = 366;
 export const USAGE_TOOL_CALL_OUTCOME_VALUES = [
   "ok",
   "failed",
   "unknown",
 ] as const;
 
-export const usageToolCallsParamsSchema = z.object({
-  name: z.string().min(1).max(512),
-});
-
 /**
- * GET /v1/usage/tools/{name}/calls: the scopes, period and agent filter of
- * GET /v1/usage/tools, one page of that tool's calls.
- */
-export const usageToolCallsQuerySchema = usagePeriodQuerySchema
-  .extend({
-    agent_id: agentIdSchema.optional(),
-    sort: z.enum(USAGE_TOOL_CALLS_SORT_VALUES).default("recent"),
-    limit: z.coerce
-      .number()
-      .int()
-      .min(1)
-      .max(USAGE_TOOL_CALLS_LIMIT_MAX)
-      .default(USAGE_TOOL_CALLS_LIMIT_DEFAULT),
-    cursor: opaqueCursorSchema.optional(),
-  })
-  .superRefine(checkPeriod)
-  // per_day lists every date, so the period is bounded.
-  .superRefine((query, ctx) => {
-    const until = query.until ?? new Date();
-    if (
-      until.getTime() - query.since.getTime() >
-      USAGE_TOOL_CALLS_MAX_DAYS * 86_400_000
-    ) {
-      ctx.addIssue({
-        code: "custom",
-        message: `the period may span at most ${USAGE_TOOL_CALLS_MAX_DAYS} days`,
-        path: ["since"],
-      });
-    }
-  });
-
-/**
- * `session_id` and `title` are null for a session the caller may not read;
- * the call's time, duration, outcome and agent still show. `agent` is null
- * for a session made without one. `per_day` has every UTC date the period
- * touches, zeros included.
+ * `calls` are those of the sessions the caller may read; `per_day` counts
+ * every session's, on every UTC date the period touches, zeros included, and
+ * is the same whatever `outcome` asks for. `per_hour` is the same per UTC
+ * hour, for a period of a day at most.
+ * `title` is null for an untitled session, `agent` for one made without one
+ * or, with `agent_hidden`, by one not named to the caller.
  */
 export const usageToolCallsResponseSchema = z
   .object({
@@ -653,9 +510,10 @@ export const usageToolCallsResponseSchema = z
       .array(
         z
           .object({
-            session_id: sessionIdSchema.nullable(),
+            session_id: sessionIdSchema,
             title: z.string().nullable(),
             agent: z.string().nullable(),
+            agent_hidden: agentHiddenSchema,
             occurred_at: timestampSchema,
             duration_ms: countSchema.nullable(),
             outcome: z.enum(USAGE_TOOL_CALL_OUTCOME_VALUES),
@@ -667,7 +525,9 @@ export const usageToolCallsResponseSchema = z
     per_day: z.array(
       z.object({ date: z.iso.date(), calls: countSchema }).strict(),
     ),
-    private_channels_pending: privateChannelsPendingSchema,
+    per_hour: z
+      .array(z.object({ since: timestampSchema, calls: countSchema }).strict())
+      .optional(),
   })
   .strict();
 
@@ -727,6 +587,7 @@ export const usageSummaryResponseSchema = z
           .object({
             id: z.string().nullable(),
             name: z.string().nullable(),
+            agent_hidden: agentHiddenSchema,
             session_count: countSchema,
             run_seconds: countSchema,
             cost_usd: costUsdSchema,
@@ -786,91 +647,16 @@ export const usageOutcomesResponseSchema = usageOutcomeFiguresSchema
     groups: z
       .array(
         usageOutcomeFiguresSchema
-          .extend({ id: z.string().nullable(), name: z.string().nullable() })
+          .extend({
+            id: z.string().nullable(),
+            name: z.string().nullable(),
+            agent_hidden: agentHiddenSchema,
+          })
           .strict(),
       )
       .optional(),
   })
   .strict();
-
-/**
- * GET /v1/usage/achievements: the summary's scopes, period and readers.
- * `agent_id` names the agent with `scope=agent`, and narrows the sessions to
- * that agent's with `installation` or `me`. `type_id` and `category_id` narrow
- * the achievements counted, not the sessions or their cost.
- */
-export const usageAchievementsQuerySchema = usagePeriodQuerySchema
-  .extend({
-    scope: z.enum(USAGE_SUMMARY_TOTALS_SCOPE_VALUES),
-    agent_id: agentIdSchema.optional(),
-    type_id: z.uuid().optional(),
-    category_id: z.uuid().optional(),
-  })
-  .superRefine((query, ctx) => {
-    checkPeriod(query, ctx);
-    if (query.scope === "agent" && query.agent_id === undefined) {
-      ctx.addIssue({
-        code: "custom",
-        message: "scope=agent needs agent_id",
-        path: ["agent_id"],
-      });
-    }
-  });
-
-/**
- * What a recent achievement row says whoever may read its session or not.
- * `session_cost_usd` is the session's cost; `session_achievement_count` its
- * achievements in force (`auto` and `confirmed`) under the same filters.
- */
-const recentAchievementShape = {
-  id: z.uuid(),
-  created_at: timestampSchema,
-  rule_id: z.uuid(),
-  rule_title: z.string(),
-  evidence_kind: achievementEvidenceKindSchema,
-  judge: achievementRuleJudgeSchema,
-  review_state: achievementReviewStateSchema,
-  type_key: z.string(),
-  type_name: z.string(),
-  agent_id: agentIdSchema.nullable(),
-  agent_name: z.string().nullable(),
-  session_cost_usd: costUsdSchema,
-  session_achievement_count: countSchema,
-  // A pull request row's merge, as its outcome recorded it; null for any
-  // other row. Counts only, so a hidden row keeps them.
-  file_changes: pullRequestFileChangesSchema.nullable().optional(),
-};
-
-const PULL_REQUEST_PATH =
-  /^\/([A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)\/([A-Za-z0-9._-]+)\/pull\/([1-9][0-9]*)$/;
-
-/**
- * The pull request a link is, as `https://github.com/<owner>/<repo>/pull/<n>`,
- * a review's anchor dropped; null for anything else (another host, an issue,
- * a file, a query), so a link that might name more than the pull request is
- * never shown.
- */
-export function pullRequestAddress(link: string): string | null {
-  let url: URL;
-  try {
-    url = new URL(link);
-  } catch {
-    return null;
-  }
-  if (
-    url.protocol !== "https:" ||
-    url.host !== "github.com" ||
-    url.username !== "" ||
-    url.password !== "" ||
-    url.search !== "" ||
-    (url.hash !== "" && !/^#pullrequestreview-[0-9]+$/.test(url.hash))
-  ) {
-    return null;
-  }
-  const path = PULL_REQUEST_PATH.exec(url.pathname);
-  if (path === null) return null;
-  return `https://github.com/${path[1]}/${path[2]}/pull/${path[3]}`;
-}
 
 /** The most achievements `recent` lists, the newest first. */
 export const USAGE_RECENT_ACHIEVEMENTS_LIMIT = 20;
@@ -898,7 +684,6 @@ export const usageAchievementsResponseSchema = z
       .strict(),
     refreshed_at: timestampSchema,
     session_count: countSchema,
-    private_channels_pending: privateChannelsPendingSchema,
     sessions_with_achievement_count: countSchema,
     cost_usd: costUsdSchema,
     cost_complete: z.boolean(),
@@ -948,12 +733,13 @@ export const usageAchievementsResponseSchema = z
         .strict(),
     ),
     // Every agent with a session in the period; `id` and `name` are null for
-    // the sessions without one.
+    // the sessions without one and on the `agent_hidden` row.
     by_agent: z.array(
       z
         .object({
           id: agentIdSchema.nullable(),
           name: z.string().nullable(),
+          agent_hidden: agentHiddenSchema,
           session_count: countSchema,
           cost_usd: costUsdSchema,
           achievement_count: countSchema,
@@ -961,32 +747,39 @@ export const usageAchievementsResponseSchema = z
         })
         .strict(),
     ),
-    // An achievement of a session the caller may not read is a `hidden` row:
-    // what can name the session (its id and title, the achievement's title)
-    // is absent, and its link only as a pull request's address. It counts
-    // toward the limit as any row. `session_id` stays nullable for older
-    // readers.
+    // The totals above hold every session's achievements and cost; the rows
+    // are those of the sessions the caller may read. `session_cost_usd` is
+    // the session's cost; `session_achievement_count` its achievements in
+    // force (`auto` and `confirmed`) under the same filters.
     recent: z
       .array(
-        z.discriminatedUnion("hidden", [
-          z
-            .object({
-              ...recentAchievementShape,
-              hidden: z.literal(false),
-              session_id: sessionIdSchema.nullable(),
-              session_title: z.string().nullable(),
-              title: z.string().nullable(),
-              link: z.string().nullable(),
-            })
-            .strict(),
-          z
-            .object({
-              ...recentAchievementShape,
-              hidden: z.literal(true),
-              link: z.string().optional(),
-            })
-            .strict(),
-        ]),
+        z
+          .object({
+            id: z.uuid(),
+            created_at: timestampSchema,
+            rule_id: z.uuid(),
+            rule_title: z.string(),
+            evidence_kind: achievementEvidenceKindSchema,
+            judge: achievementRuleJudgeSchema,
+            review_state: achievementReviewStateSchema,
+            type_key: z.string(),
+            type_name: z.string(),
+            agent_id: agentIdSchema.nullable(),
+            agent_name: z.string().nullable(),
+            agent_hidden: agentHiddenSchema,
+            session_cost_usd: costUsdSchema,
+            session_achievement_count: countSchema,
+            // A pull request row's merge, as its outcome recorded it; null
+            // for any other row.
+            file_changes: pullRequestFileChangesSchema.nullable().optional(),
+            // Always false: a web app from before reads it.
+            hidden: z.literal(false),
+            session_id: sessionIdSchema,
+            session_title: z.string().nullable(),
+            title: z.string(),
+            link: z.string(),
+          })
+          .strict(),
       )
       .max(USAGE_RECENT_ACHIEVEMENTS_LIMIT),
   })
@@ -1138,8 +931,9 @@ const usageBreakdownFiguresSchema = z
  * the rows' `session_count` may add up to more than the totals'; a session's
  * cost no metered call explains (sessions from before proxy metering) is the
  * row whose `key` is null. `key` and `label` are null on the row for sessions
- * without an agent or with that unexplained cost. `totals` is the summary of
- * the same period: `session_count`, `token_count` and `cost_usd` equal it.
+ * without an agent or with that unexplained cost, and on the one row that sums
+ * the agents not named to the caller (`agent_hidden`). `totals` is the summary
+ * of the same period: `session_count`, `token_count` and `cost_usd` equal it.
  * `by=user` and `by=team` count each session once as `by=agent` does.
  * Not with `by=model`: each row and the totals carry `conversation`, the
  * key's conversation calls apart from its sessions (`cost_usd` stays the
@@ -1160,6 +954,7 @@ export const usageBreakdownResponseSchema = z
           key: z.string().nullable(),
           // The agent's name; for a model, the model again.
           label: z.string().nullable(),
+          agent_hidden: agentHiddenSchema,
           cost_usd: costUsdSchema.nullable(),
           conversation: usageConversationCostSchema.optional(),
         })
@@ -1184,16 +979,6 @@ export const usageBreakdownResponseSchema = z
   })
   .strict();
 
-/** GET /v1/usage/agent-costs: comma-separated agent ids, a page of the agent list at most. */
-export const usageAgentCostsQuerySchema = z.object({
-  ids: z
-    .string()
-    .min(1)
-    .max(AGENT_IDS_MAX * 37)
-    .transform((value) => value.split(","))
-    .pipe(z.array(agentIdSchema).min(1).max(AGENT_IDS_MAX)),
-});
-
 /**
  * Each agent's spend since `since` (00:00 UTC FLEET_COST_DAYS back) in
  * millionths of a dollar: its sessions created since then and its
@@ -1214,34 +999,25 @@ export const usageAgentCostsResponseSchema = z
   })
   .strict();
 
-export type UsageAgentCostsQuery = z.infer<typeof usageAgentCostsQuerySchema>;
 export type UsageAgentCostsResponse = z.infer<
   typeof usageAgentCostsResponseSchema
 >;
 export type UsageSummaryScope = (typeof USAGE_SUMMARY_SCOPE_VALUES)[number];
 export type UsageBreakdownBy = (typeof USAGE_BREAKDOWN_BY_VALUES)[number];
-export type UsageBreakdownQuery = z.infer<typeof usageBreakdownQuerySchema>;
 export type UsageBreakdownResponse = z.infer<
   typeof usageBreakdownResponseSchema
 >;
 export type UsageConversationCost = z.infer<typeof usageConversationCostSchema>;
-export type UsagePeopleQuery = z.infer<typeof usagePeopleQuerySchema>;
 export type UsagePeopleResponse = z.infer<typeof usagePeopleResponseSchema>;
-export type UsageSeriesQuery = z.infer<typeof usageSeriesQuerySchema>;
+export type UsageSeatTimeResponse = z.infer<typeof usageSeatTimeResponseSchema>;
+export type UsageSessionsResponse = z.infer<typeof usageSessionsResponseSchema>;
 export type UsageSeriesResponse = z.infer<typeof usageSeriesResponseSchema>;
-export type UsageSummaryQuery = z.infer<typeof usageSummaryQuerySchema>;
-export type UsageOutcomesQuery = z.infer<typeof usageOutcomesQuerySchema>;
 export type UsageOutcomesResponse = z.infer<typeof usageOutcomesResponseSchema>;
-export type UsageAchievementsQuery = z.infer<
-  typeof usageAchievementsQuerySchema
->;
 export type UsageAchievementsResponse = z.infer<
   typeof usageAchievementsResponseSchema
 >;
 export type UsageSummaryResponse = z.infer<typeof usageSummaryResponseSchema>;
-export type UsageToolsQuery = z.infer<typeof usageToolsQuerySchema>;
 export type UsageToolsResponse = z.infer<typeof usageToolsResponseSchema>;
-export type UsageToolCallsQuery = z.infer<typeof usageToolCallsQuerySchema>;
 export type UsageToolCallsResponse = z.infer<
   typeof usageToolCallsResponseSchema
 >;

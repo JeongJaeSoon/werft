@@ -1,7 +1,6 @@
 import { Link } from "@tanstack/react-router";
 import { useMinute } from "@werft-ai/react/components";
 import {
-  Avatar,
   Badge,
   Button,
   ItemCount,
@@ -14,12 +13,8 @@ import {
 import { LogOut, Search, Users } from "lucide-react";
 import type { ReactNode } from "react";
 import { useMe, useRole } from "../auth/guard.tsx";
-import { personInitials } from "../components/agent-avatar.tsx";
-import {
-  ACCOUNT_ITEM,
-  type NavItem,
-  useNavGroups,
-} from "../components/app-sidebar.tsx";
+import { MyAvatar } from "../components/agent-avatar.tsx";
+import { type NavItem, useNavGroups } from "../components/app-sidebar.tsx";
 import { openMenuSearch } from "../components/menu-search.tsx";
 import { isMessageKey, type MessageKey, useI18n } from "../i18n/i18n.tsx";
 import { todoCount, useHomeTodos } from "./home-todos.tsx";
@@ -37,7 +32,7 @@ const NOTES: Partial<Record<NavItem["to"], MessageKey>> = {
   "/": "shell.more.note.home",
   "/agents": "shell.more.note.agents",
   "/sessions": "shell.more.note.sessions",
-  "/operations": "shell.more.note.operations",
+  "/operations/usage": "shell.more.note.operations",
   "/achievements": "shell.more.note.achievements",
   "/members": "shell.more.note.members",
   "/audit-log": "shell.more.note.auditLog",
@@ -101,9 +96,6 @@ export function MoreScreen() {
               <MenuLink item={TEAMS_ITEM} />
             </li>
             <li>
-              <MenuLink item={ACCOUNT_ITEM} note="shell.more.note.account" />
-            </li>
-            <li>
               <Logout />
             </li>
           </PhoneMenu>
@@ -152,7 +144,7 @@ export function MenuLink({
   );
 }
 
-/** Who is signed in: name, address and role, as the account menu's head. */
+/** Who is signed in: name, address and role, leading to their account. */
 function Person() {
   const { t } = useI18n();
   const me = useMe();
@@ -161,7 +153,9 @@ function Person() {
   const name = me?.user?.display_name ?? me?.workspace?.name ?? "";
   return (
     <PhoneMenuRow
-      lead={<Avatar tone={2} initials={personInitials(name)} />}
+      asChild={true}
+      chevron={true}
+      lead={<MyAvatar />}
       title={name}
       description={me?.user?.email}
       end={
@@ -171,7 +165,9 @@ function Person() {
           </Badge>
         ) : undefined
       }
-    />
+    >
+      <Link to="/account">{name}</Link>
+    </PhoneMenuRow>
   );
 }
 

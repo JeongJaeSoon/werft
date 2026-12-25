@@ -447,12 +447,12 @@ describe("generated titles (94S-1005)", () => {
     ).toEqual({ outcome: "skipped" });
   });
 
-  test("a task's title, cut from its request or its goal and not its longer first message, is replaced too; a renamed one is not", async () => {
+  test("a task's title, cut from its request and not its longer first message, is replaced too; any other is not", async () => {
     const inputId = conversationInputIdSchema.parse(crypto.randomUUID());
     const limits = { turns: 40, hours: 2 };
     for (const [title, outcome] of [
       ["the build is red", "issued"],
-      ["fix the build", "issued"],
+      ["fix the build", "skipped"],
       ["Renamed early", "skipped"],
     ] as const) {
       const { sessionId, attemptId } = await firstTurnDone({
@@ -659,6 +659,33 @@ describe("generated titles (94S-1005)", () => {
       .set({ authRevision: 1 })
       .where(eq(sessions.id, revoked.sessionId));
     expect(await titles().authorizeAtomic({ tokenHash: hash("i") })).toEqual({
+      outcome: "invalid_token",
+    });
+  });
+
+  test("[보안] a session stopped for good is asked for no title, and a token it has buys none", async () => {
+    const stop = (sessionId: string) =>
+      db
+        .update(sessions)
+        .set({ sourceDeletedAt: new Date() })
+        .where(eq(sessions.id, sessionId));
+    const before = await firstTurnDone({ message: "one" });
+    await stop(before.sessionId);
+    expect(
+      await titles().issueAtomic({
+        ...before,
+        tokenHash: hash("s"),
+        ttlMs: 60_000,
+      }),
+    ).toEqual({ outcome: "skipped" });
+
+    const issued = await firstTurnDone({ message: "two" });
+    const token = { tokenHash: hash("t") };
+    await titles().issueAtomic({ ...issued, ...token, ttlMs: 60_000 });
+    expect(await titles().peekAuthorize(token)).not.toBeNull();
+    await stop(issued.sessionId);
+    expect(await titles().peekAuthorize(token)).toBeNull();
+    expect(await titles().authorizeAtomic(token)).toEqual({
       outcome: "invalid_token",
     });
   });

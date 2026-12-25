@@ -5,11 +5,13 @@ import {
   actionAppliesTo,
 } from "@werft-ai/contracts";
 import { testCaller } from "@werft-ai/testkit/callers";
+import type { AuthorizationPolicy } from "../access-control/index.ts";
 import type {
   TimelineEvent,
   TimelinePosition,
   TimelineStore,
 } from "./ports/timeline-store.ts";
+import { viewerOf } from "./session-viewer.ts";
 import { createTimelineService } from "./timeline-service.ts";
 
 const WORKSPACE = randomUUID();
@@ -36,6 +38,7 @@ function service(
   allow: boolean,
   sessions: TimelineEvent[],
   replies: TimelineEvent[],
+  doors: Partial<AuthorizationPolicy> = {},
 ) {
   const asked: { source: string; window: Record<string, unknown> }[] = [];
   const store: TimelineStore = {
@@ -62,6 +65,7 @@ function service(
               reason_code: "role",
               effective_scopes: [],
             }) as unknown as AuthorizationDecision,
+      ...doors,
     },
     store,
   });
@@ -126,8 +130,50 @@ describe("the timeline service", () => {
     };
     expect(asked.map(({ source, window }) => [source, window])).toEqual([
       ["sessions", { ...shared, viewer: expect.anything() }],
-      ["replies", { ...shared, userId: PERSON, everyAgent: false }],
+      [
+        "replies",
+        {
+          ...shared,
+          viewer: expect.anything(),
+          userId: PERSON,
+          everyAgent: false,
+        },
+      ],
     ]);
+  });
+
+  test("replies are asked for as the conversations their reader sees: a guest's own doors, anyone else's agents", async () => {
+    const agentIds = ["a1"];
+    const asSeen = {
+      userId: PERSON,
+      agentIds,
+      presentIn: [],
+      guest: { publicIn: ["c1"], dms: true },
+    };
+    const viewerWith = async (guest: boolean) => {
+      const { timeline, asked } = service(true, [], [], {
+        privateChannelsOf: async () => ({
+          conversationIds: ["private"],
+          agentIds,
+          pending: false,
+          // Of the channels a session came from: none here.
+          ...(guest && { guest: { publicIn: [], dms: true } }),
+        }),
+        conversationViewerOf: async (_subject, _owner, asked) =>
+          asked === agentIds ? asSeen : { ...asSeen, agentIds: [] },
+      });
+      await timeline.read(testCaller(WORKSPACE), PERSON, {
+        since: "2026-10-05T09:00:00.000Z",
+        limit: 10,
+      });
+      return asked.find(({ source }) => source === "replies")?.window.viewer;
+    };
+    expect(await viewerWith(true)).toEqual(asSeen);
+    expect(await viewerWith(false)).toEqual({
+      userId: viewerOf(testCaller(WORKSPACE)).userId,
+      agentIds,
+      presentIn: [],
+    });
   });
 
   test("every agent's replies only where conversation_turn.read on the workspace is allowed", async () => {

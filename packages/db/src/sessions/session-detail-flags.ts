@@ -1,8 +1,9 @@
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { sessionReadsOnly } from "../github/index.ts";
 import { budgetAccountRefused, sessionLimitRefused } from "../limits/index.ts";
 import type { Database } from "../queries.ts";
 import { agentReleases } from "../schema.ts";
+import { sessionCleanups } from "./schema-cleanups.ts";
 
 /** The session detail's flags that each read on their own, in this order. */
 export async function sessionDetailFlags(
@@ -13,7 +14,26 @@ export async function sessionDetailFlags(
     budget_account_refused: await budgetAccountRefused(tx, session.id),
     session_limit_refused: await sessionLimitRefused(tx, session.id),
     reads_only: await readsOnly(tx, session),
+    deleted_after: await deletedAfter(tx, session.id),
   };
+}
+
+/** When the cleanup, having told the session, deletes it if left unused. */
+async function deletedAfter(
+  tx: Database,
+  sessionId: string,
+): Promise<string | null> {
+  const [told] = await tx
+    .select({ at: sessionCleanups.deleteAfter })
+    .from(sessionCleanups)
+    .where(
+      and(
+        eq(sessionCleanups.sessionId, sessionId),
+        eq(sessionCleanups.state, "notified"),
+      ),
+    )
+    .limit(1);
+  return told?.at?.toISOString() ?? null;
 }
 
 async function readsOnly(

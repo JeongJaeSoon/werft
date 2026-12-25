@@ -20,6 +20,7 @@ import type {
   ListAnswerablePendingRequestsResponse,
   ListApiKeysResponse,
   ListConnectionOptionsResponse,
+  ListDepartedRequesterSessionsResponse,
   ListInvitesResponse,
   ListLaunchRecordsResponse,
   ListLinkedAccountsResponse,
@@ -32,7 +33,6 @@ import type {
   ListSessionEgressDenialsResponse,
   ListSessionOutcomesResponse,
   ListSessionsResponse,
-  ListTakeoversResponse,
   ListTeamsResponse,
   ListTurnsResponse,
   LoginMethodsResponse,
@@ -107,37 +107,19 @@ function infiniteQueryOptions<
 // stream is live, the rest is read again on this beat.
 const LIVE_REFETCH_MS = 5_000;
 
+/** How soon a list that has just opened is read again (`readOnceMore`). */
+export const READ_ONCE_MORE_MS = 3_000;
+
 /**
- * How soon a list answer that says `private_channels_pending` is read again:
- * the server confirms those channels' members in the background meanwhile.
+ * A refetchInterval that reads a list once more soon after it opens, then
+ * keeps to `otherwise`. The server leaves out what it could not yet confirm
+ * the reader may see and does not say so, while it asks Slack in the
+ * background: so always, for everyone.
  */
-export const PRIVATE_CHANNELS_PENDING_REFETCH_MS = 3_000;
-
-/** Whether an answer, or any page of a paged one, waits on private channels. */
-export function privateChannelsPending(data: unknown): boolean {
-  if (typeof data !== "object" || data === null) return false;
-  if ("pages" in data && Array.isArray(data.pages)) {
-    return data.pages.some(privateChannelsPending);
-  }
-  return (
-    "private_channels_pending" in data && data.private_channels_pending === true
-  );
+export function readOnceMore(otherwise: number | false = false) {
+  return (query: { state: { dataUpdateCount: number } }): number | false =>
+    query.state.dataUpdateCount === 1 ? READ_ONCE_MORE_MS : otherwise;
 }
-
-/** A refetchInterval: the pending pace while pending, else `otherwise`. */
-export function refetchWhilePending(otherwise: number | false = false) {
-  return (query: { state: { data: unknown } }): number | false =>
-    !privateChannelsPending(query.state.data)
-      ? otherwise
-      : otherwise === false
-        ? PRIVATE_CHANNELS_PENDING_REFETCH_MS
-        : Math.min(otherwise, PRIVATE_CHANNELS_PENDING_REFETCH_MS);
-}
-
-const pendingOf = (pages: readonly unknown[]) =>
-  pages.some(privateChannelsPending)
-    ? { private_channels_pending: true as const }
-    : {};
 
 /**
  * Who a cached answer belongs to: the principal that read it, in its
@@ -275,18 +257,9 @@ export function queryKeysOf(client: ApiClient) {
     agentSessionLists: [s, "sessions", { list: "agent" }] as const,
     agentSessions: (agentId: string) =>
       [s, "sessions", { list: "agent", agent_id: agentId }] as const,
-    // Under "sessions", so a takeover or any session change refreshes it.
-    takeovers: (filter: TakeoverFilter) =>
-      [
-        s,
-        "sessions",
-        {
-          takeovers: {
-            agent_id: filter.agentId ?? null,
-            session_id: filter.sessionId ?? null,
-          },
-        },
-      ] as const,
+    // Under "sessions", so any session change refreshes them.
+    departedRequesterSessions: (agentId: string) =>
+      [s, "sessions", { list: "departed", agent_id: agentId }] as const,
     session: (id: string) => [s, "sessions", id] as const,
     sessionUsage: (id: string) => [s, "sessions", id, "usage"] as const,
     sessionOutcomes: (id: string) => [s, "sessions", id, "outcomes"] as const,
@@ -509,30 +482,19 @@ export function invitesQuery(client: ApiClient) {
   );
 }
 
-export type TakeoverFilter = {
-  readonly agentId?: string | undefined;
-  readonly sessionId?: string | undefined;
-};
-
-/** Sessions awaiting a takeover: one agent's, or one session, when given. */
-export function takeoversQuery(client: ApiClient, filter: TakeoverFilter = {}) {
+/** An agent's open sessions whose requester left, those the caller may read. */
+export function departedRequesterSessionsQuery(
+  client: ApiClient,
+  agentId: string,
+) {
   return queryOptions(
-    queryKeysOf(client).takeovers(filter),
+    queryKeysOf(client).departedRequesterSessions(agentId),
     () =>
       unwrap(
-        client.GET("/v1/takeovers", {
-          params: {
-            query: {
-              ...(filter.agentId === undefined
-                ? {}
-                : { agent_id: filter.agentId }),
-              ...(filter.sessionId === undefined
-                ? {}
-                : { session_id: filter.sessionId }),
-            },
-          },
+        client.GET("/v1/agents/{id}/departed-requester-sessions", {
+          params: { path: { id: agentId } },
         }),
-      ) as Promise<ListTakeoversResponse>,
+      ) as Promise<ListDepartedRequesterSessionsResponse>,
   );
 }
 
@@ -543,21 +505,17 @@ export function takeoversQuery(client: ApiClient, filter: TakeoverFilter = {}) {
 export function agentsQuery(client: ApiClient) {
   return queryOptions(
     queryKeysOf(client).agents,
-    async (): Promise<ListAgentsResponse> => {
-      const pages: ListAgentsResponse[] = [];
-      const result = await readEveryPage(async (query) => {
-        const page = (await unwrap(
-          client.GET("/v1/agents", {
-            params: { query: { include: "summary", ...query } },
-          }),
-        )) as ListAgentsResponse;
-        pages.push(page);
-        return page;
-      });
-      return { ...result, ...pendingOf(pages) };
-    },
+    (): Promise<ListAgentsResponse> =>
+      readEveryPage(
+        (query) =>
+          unwrap(
+            client.GET("/v1/agents", {
+              params: { query: { include: "summary", ...query } },
+            }),
+          ) as Promise<ListAgentsResponse>,
+      ),
     {
-      refetchInterval: refetchWhilePending(),
+      refetchInterval: readOnceMore(),
     },
   );
 }
@@ -599,7 +557,7 @@ export function agentPagesQuery(
     {
       // As memberPagesQuery: coming back reads the first page, not every page.
       gcTime: 0,
-      refetchInterval: refetchWhilePending(),
+      refetchInterval: readOnceMore(),
     },
   );
 }
@@ -640,11 +598,10 @@ export function agentSlackActionsQuery(client: ApiClient) {
             (agent.summary?.parked_wait_count ?? 0) > 0,
         ),
         more: page.next_cursor !== null,
-        ...pendingOf([page]),
       };
     },
     {
-      refetchInterval: refetchWhilePending(),
+      refetchInterval: readOnceMore(),
     },
   );
 }
@@ -695,11 +652,10 @@ export function agentSummariesQuery(client: ApiClient, ids: readonly string[]) {
       return {
         items: pages.flatMap((page) => page.items),
         next_cursor: null,
-        ...pendingOf(pages),
       };
     },
     {
-      refetchInterval: refetchWhilePending(),
+      refetchInterval: readOnceMore(),
     },
   );
 }
@@ -871,7 +827,7 @@ export function sessionsQuery(client: ApiClient) {
         }),
       ) as Promise<ListSessionsResponse>,
     {
-      refetchInterval: refetchWhilePending(),
+      refetchInterval: readOnceMore(),
     },
   );
 }
@@ -887,7 +843,7 @@ export function waitingSessionsQuery(client: ApiClient) {
         }),
       ) as Promise<ListSessionsResponse>,
     {
-      refetchInterval: refetchWhilePending(30_000),
+      refetchInterval: readOnceMore(30_000),
     },
   );
 }
@@ -906,7 +862,7 @@ export function waitingSessionsByQuery(
         }),
       ) as Promise<ListSessionsResponse>,
     {
-      refetchInterval: refetchWhilePending(),
+      refetchInterval: readOnceMore(),
     },
   );
 }
@@ -940,7 +896,7 @@ export function startedSessionsQuery(
         }),
       ) as Promise<ListSessionsResponse>,
     {
-      refetchInterval: refetchWhilePending(30_000),
+      refetchInterval: readOnceMore(30_000),
     },
   );
 }
@@ -956,7 +912,7 @@ export function startedSessionCountsQuery(client: ApiClient) {
         }),
       ) as Promise<CountSessionsResponse>,
     {
-      refetchInterval: refetchWhilePending(30_000),
+      refetchInterval: readOnceMore(30_000),
     },
   );
 }
@@ -991,7 +947,7 @@ export function agentSessionsQuery(client: ApiClient, agentId: string) {
         }),
       ) as Promise<ListSessionsResponse>,
     {
-      refetchInterval: refetchWhilePending(),
+      refetchInterval: readOnceMore(),
     },
   );
 }

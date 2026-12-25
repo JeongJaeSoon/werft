@@ -1,5 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { WorkspaceMcpRemoteError } from "../../extensions/index.ts";
+import {
+  MCP_TOOL_METHODS,
+  WorkspaceMcpRemoteError,
+} from "../../extensions/index.ts";
 import type { McpRefusalCap } from "../ports/mcp-egress.ts";
 import type {
   WorkspaceMcpCallRecord,
@@ -26,12 +29,16 @@ const state: WorkspaceMcpSessionState = {
   available: true,
   url: "https://docs.example.test/mcp",
   connection: { state: "active", generation: 3 },
+  authKind: "bearer",
+  agentConnection: null,
+  audience: null,
   network: null,
   tools: ["mcp__docs__search"],
   toolBlocks: {},
   turnId: "7",
   place: "internal",
   requesterSlackKind: null,
+  attemptRequesters: "inside",
   actor: null,
   routine: null,
 };
@@ -181,6 +188,8 @@ describe("createWorkspaceMcpEgress", () => {
           server_id: "docs",
           workspace_server_id: SERVER_ID,
           connection_generation: 3,
+          connection_owner: "workspace",
+          connection_auth_kind: "bearer",
           tool: "search",
         },
       },
@@ -430,6 +439,13 @@ describe("createWorkspaceMcpEgress", () => {
         server_id: "docs",
         workspace_server_id: SERVER_ID,
         connection_generation: generation,
+        // The others are refused before a connection is chosen, or with none.
+        ...(reason === "oauth_needs_reauth"
+          ? {
+              connection_owner: "workspace" as const,
+              connection_auth_kind: "bearer" as const,
+            }
+          : {}),
         reason: reason as WorkspaceMcpRefusalRecord["result"]["reason"],
       });
       expect(decision?.kind === "refused" && decision.receiptId).toBe(
@@ -504,6 +520,196 @@ describe("createWorkspaceMcpEgress", () => {
       const { decide, recorded } = egress(current);
       expect((await decide(fenced, call("search")))?.kind).toBe("granted");
       expect(recorded).toEqual([]);
+    }
+  });
+
+  test("an attempt a guest or a person not confirmed asked a turn of: every exchange is refused with a reason of its own, in a member's turn and between turns", async () => {
+    for (const current of [
+      { requesterSlackKind: "member" as const, turnId: "8" },
+      { requesterSlackKind: null, turnId: null },
+    ]) {
+      const { decide, recorded, calls, credentialCalls } = egress({
+        ...current,
+        attemptRequesters: "outside",
+      });
+      for (const request of [
+        call("search"),
+        call(null, "initialize"),
+        call(null, "tools/list"),
+        call(null, null),
+      ]) {
+        expect(await decide(fenced, request)).toMatchObject({
+          kind: "refused",
+          status: 403,
+          code: "CREDENTIAL_UNBOUND",
+          reasonCode: "attempt_outside_requester",
+        });
+      }
+      expect(
+        recorded.map((record) => [record.result.reason, record.turnId]),
+      ).toEqual(Array(4).fill(["attempt_outside_requester", current.turnId]));
+      expect(calls).toEqual([]);
+      expect(credentialCalls).toEqual([]);
+    }
+  });
+
+  test("a turn no person started, in a session such a person took part in: refused with a reason of its own the agent is told", async () => {
+    const { decide, recorded, calls, credentialCalls } = egress({
+      requesterSlackKind: "member",
+      attemptRequesters: "session_outside",
+    });
+    for (const request of [call("search"), call(null, "tools/list")]) {
+      expect(await decide(fenced, request)).toMatchObject({
+        kind: "refused",
+        status: 403,
+        code: "CREDENTIAL_UNBOUND",
+        reasonCode: "session_outside_requester",
+      });
+    }
+    expect(recorded.map((record) => record.result.reason)).toEqual(
+      Array(2).fill("session_outside_requester"),
+    );
+    expect(calls).toEqual([]);
+    expect(credentialCalls).toEqual([]);
+  });
+
+  test("a guest's own turn keeps its own reason, and no other words for the agent", async () => {
+    for (const [requesterSlackKind, reason] of [
+      ["guest", "mcp_place_external"],
+      ["external", "mcp_place_external"],
+      ["unknown", "mcp_place_unconfirmed"],
+    ] as const) {
+      const { decide, recorded } = egress({
+        requesterSlackKind,
+        attemptRequesters: "outside",
+      });
+      const decision = await decide(fenced, call("search"));
+      expect(decision).not.toHaveProperty("reasonCode");
+      expect(recorded.map((record) => record.result.reason)).toEqual([reason]);
+    }
+  });
+
+  test("who the record of a refused call names", async () => {
+    const person = crypto.randomUUID();
+    const actor = {
+      principal: { kind: "user" as const, id: person },
+      actor_user_id: person,
+      agent_id: state.agentId,
+    };
+    const routine = {
+      routine_id: crypto.randomUUID(),
+      routine_run_id: crypto.randomUUID(),
+    };
+    for (const [current, reason, named, forRequester] of [
+      [
+        { attemptRequesters: "outside" },
+        "attempt_outside_requester",
+        false,
+        true,
+      ],
+      [
+        { attemptRequesters: "session_outside" },
+        "session_outside_requester",
+        false,
+        true,
+      ],
+      [
+        { attemptRequesters: "outside", requesterSlackKind: "guest" },
+        "mcp_place_external",
+        true,
+        true,
+      ],
+      [{ place: "external" }, "mcp_place_external", true, false],
+      [{ available: false }, "workspace_server_unavailable", true, false],
+    ] as const) {
+      const { decide, recorded } = egress({ ...current, actor, routine });
+      await decide(fenced, call("search"));
+      expect(recorded).toHaveLength(1);
+      expect(recorded[0]).toMatchObject({
+        turnId: state.turnId,
+        actor: named ? actor : null,
+        result: { agent_id: state.agentId, reason, ...routine },
+      });
+      expect("for_requester" in (recorded[0]?.result ?? {})).toBe(forRequester);
+    }
+  });
+
+  test("before the first turn the engine connects and lists the tools; a tool call and any method not on the list are refused", async () => {
+    const before = { attemptRequesters: "none" as const, turnId: null };
+    // Written out: a method added to the route has to be judged here too.
+    expect(MCP_TOOL_METHODS).toEqual([
+      "initialize",
+      "ping",
+      "tools/list",
+      "tools/call",
+    ]);
+    for (const method of [
+      "initialize",
+      "ping",
+      "tools/list",
+      "notifications/initialized",
+      // A GET or DELETE names no method.
+      null,
+    ]) {
+      const { decide } = egress(before);
+      expect((await decide(fenced, call(null, method)))?.kind).toBe("granted");
+    }
+    const { decide, recorded, calls, credentialCalls } = egress(before);
+    expect(await decide(fenced, call("search"))).toMatchObject({
+      kind: "refused",
+      code: "CREDENTIAL_UNBOUND",
+    });
+    for (const method of [
+      "resources/list",
+      "resources/read",
+      "prompts/get",
+      "completion/complete",
+      "tools/unheard_of",
+      "Tools/Call",
+    ]) {
+      expect(await decide(fenced, call(null, method))).toMatchObject({
+        kind: "refused",
+        code: "FORBIDDEN",
+      });
+    }
+    expect(recorded.map((record) => record.result.reason)).toEqual([
+      "attempt_no_turn",
+      ...Array(6).fill("method_not_routed"),
+    ]);
+    expect(calls).toEqual([]);
+    expect(credentialCalls).toEqual([]);
+  });
+
+  test("the place is judged alike in a turn, between turns and before the first", async () => {
+    for (const when of [
+      { turnId: "7", requesterSlackKind: "member" as const },
+      { turnId: null },
+      { turnId: null, attemptRequesters: "none" as const },
+    ]) {
+      for (const [place, reason] of [
+        ["external", "mcp_place_external"],
+        ["unconfirmed", "mcp_place_unconfirmed"],
+        ["stale", "mcp_place_unconfirmed"],
+      ] as const) {
+        const { decide, recorded } = egress({ ...when, place });
+        for (const method of ["initialize", "tools/list"]) {
+          expect((await decide(fenced, call(null, method)))?.kind).toBe(
+            "refused",
+          );
+        }
+        expect(recorded.map((record) => record.result.reason)).toEqual([
+          reason,
+          reason,
+        ]);
+      }
+    }
+  });
+
+  test("a server the agent has off is refused alike in a turn and between turns", async () => {
+    for (const turnId of ["7", null]) {
+      const { decide, recorded } = egress({ turnId, available: false });
+      expect((await decide(fenced, call("search")))?.kind).toBe("refused");
+      expect(recorded[0]?.result.reason).toBe("workspace_server_unavailable");
     }
   });
 

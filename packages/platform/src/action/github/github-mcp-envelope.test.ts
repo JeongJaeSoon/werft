@@ -71,6 +71,7 @@ const pushRequest: PushRequest = {
   resolution_receipt_id: null,
   finished_at: null,
   push_receipt_id: null,
+  push_error: null,
   origin: "direct",
   flow: "legacy",
   pr_state: null,
@@ -231,6 +232,7 @@ function server(
         ],
         truncated: false,
       }),
+      hasBranch: answer(true),
       readPullRequest: async () => {
         throw new Error("the sample reads by push request");
       },
@@ -276,7 +278,10 @@ function server(
         enabled: true,
         actor: creator,
         readsOnly: false,
+        requesterRefusal: null,
+        turnId: "7",
       }),
+      recordRequesterRefusal: async () => {},
       runningTurn: async () => 7,
       recordToolCall: async (record) => {
         options.seen?.push({ record });

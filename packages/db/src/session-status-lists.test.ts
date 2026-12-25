@@ -132,7 +132,7 @@ async function sessionAt(
       backend: "local_docker",
       generation: 0,
       desiredState: "stopped",
-      observedState: "stopped",
+      observedState: "terminated",
     });
     await db.insert(attempts).values({
       id: attemptId,
@@ -216,6 +216,46 @@ describe("status-filtered session lists (94S-2279)", () => {
       idle: 1,
       stopped: 1,
     });
+  });
+
+  test("a waiting session says which kinds of request it waits on, in the list and the detail", async () => {
+    const both = await sessionAt(OWNER, "idle", 1, "parked");
+    const lapsed = await sessionAt(OWNER, "running", 2, "expired");
+    const plain = await sessionAt(OWNER, "idle", 3);
+    // Terminated with a request left open: its status is no longer waiting.
+    const stopped = await sessionAt(OWNER, "stopped", 4, "parked");
+    const [question] = await db
+      .select()
+      .from(pendingRequests)
+      .where(eq(pendingRequests.sessionId, both));
+    if (!question) throw new Error("request missing");
+    const permission = { ...question, requestId: `perm-${both}` };
+    await db
+      .insert(pendingRequests)
+      .values({ ...permission, kind: "permission" });
+
+    const awaiting = async () => {
+      const page = await service().listSessions(OWNER, { limit: 50 });
+      return new Map(page.items.map((item) => [item.id, item.awaiting]));
+    };
+    const listed = await awaiting();
+    expect(new Set(listed.get(both))).toEqual(
+      new Set(["permission", "question"]),
+    );
+    for (const id of [lapsed, plain, stopped])
+      expect(listed.get(id)).toEqual([]);
+    // One filter holds them all: it does not split approvals from questions.
+    expect(await ids({ status: "needs_input" })).toEqual([both]);
+
+    // The approval is answered: what is left is the question.
+    await db
+      .update(pendingRequests)
+      .set({ resolvedAt: new Date() })
+      .where(eq(pendingRequests.requestId, permission.requestId));
+    expect((await awaiting()).get(both)).toEqual(["question"]);
+    const detail = await service().getSession(OWNER, both);
+    expect(detail.awaiting).toEqual(["question"]);
+    expect(detail.status).toBe("needs_input");
   });
 
   test("lists and counts the same status and admission union across pages", async () => {
@@ -315,7 +355,7 @@ describe("session counts read piled-up sessions up to one past 1,000", () => {
     createPostgresSessionReader(db).countSessions(
       ws,
       {},
-      { userId, apiKeyId: null, privateChannels: [] },
+      { userId, apiKeyId: null, agentIds: [], privateChannels: [] },
     );
 
   test("1,000 idle sessions count 1,000; past it the count stops at 1,001", async () => {
@@ -343,7 +383,7 @@ describe("session counts read piled-up sessions up to one past 1,000", () => {
     await createPostgresSessionReader(logged).countSessions(
       ws,
       {},
-      { userId: member, apiKeyId: null, privateChannels: [] },
+      { userId: member, apiKeyId: null, agentIds: [], privateChannels: [] },
     );
     const piled = statements.find((statement) => /union/i.test(statement.text));
     expect(piled?.text).toMatch(/limit \$\d+/i);
@@ -474,6 +514,7 @@ describe("session counts reach sessions through each share branch", () => {
     const as = {
       userId: viewer,
       apiKeyId: null,
+      agentIds: [],
       privateChannels: [channelConversation],
     };
     const reader = createPostgresSessionReader(db);

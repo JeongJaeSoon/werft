@@ -13,6 +13,8 @@ import {
   createSlackEventResponses,
   EGRESS_AUTHORIZER_REFUSALS_METRIC,
   EGRESS_AUTHORIZER_REFUSED_EVENT,
+  MODEL_CALL_DAYS_UNLIKE_METRIC,
+  MODEL_CALL_RECORDS_DROPPED_METRIC,
   SLACK_EVENT_RESPONSES_METRIC,
   serveApiMetrics,
 } from "./api-metrics.ts";
@@ -181,7 +183,7 @@ describe("the egress authorizer listener's refusals", () => {
     ]);
   });
 
-  test("the guarded listener counts what the handler behind the guard answers, and /metrics serves both counters", async () => {
+  test("the guarded listener counts what the handler behind the guard answers, and /metrics serves every counter", async () => {
     const counters = apiCounters(logger);
     const listener = countingFront(
       ambiguousPathGuard({ warn: () => undefined }),
@@ -190,6 +192,9 @@ describe("the egress authorizer listener's refusals", () => {
     const answer = await listener(new Request("http://authorizer.internal/x"));
     expect(answer.status).toBe(409);
     counters.slackEventResponses.count(429);
+    counters.modelCallRecordsDropped.add(2);
+    counters.modelCallRecordsDropped.add(3);
+    counters.modelCallDaysUnlike.add();
     const server = serveApiMetrics(
       { METRICS_PORT: "0" },
       counters,
@@ -204,6 +209,8 @@ describe("the egress authorizer listener's refusals", () => {
     expect(refusals(text, "409")).toBe("1");
     expect(refusals(text, "401")).toBe("0");
     expect(sample(text, "429")).toBe("1");
+    expect(text).toContain(`\n${MODEL_CALL_RECORDS_DROPPED_METRIC} 5\n`);
+    expect(text).toContain(`\n${MODEL_CALL_DAYS_UNLIKE_METRIC} 1\n`);
   });
 });
 

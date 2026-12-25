@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { ADMISSION_STATE_VALUES } from "@werft-ai/contracts";
 import { sessionWorkClosed } from "./session-work.ts";
 
-describe("sessionWorkClosed (decision 35)", () => {
+describe("sessionWorkClosed", () => {
   test("closing and closed are closed work; every other admission is open", () => {
     expect(
       ADMISSION_STATE_VALUES.filter((state) => sessionWorkClosed(state)),

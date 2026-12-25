@@ -90,7 +90,7 @@ describe("principal and scopes", () => {
   });
 
   test("a signed chat webhook authenticates the installation, not the typist", () => {
-    // 03b §4.1: the webhook carries no bearer key, so the installation is what
+    // The webhook carries no bearer key, so the installation is what
     // authenticated. The human stays the actor and lends it nothing.
     const installation = {
       kind: "installation",
@@ -387,6 +387,15 @@ describe("authorize contract", () => {
     expect(
       authorizationResourceSchema.safeParse({ ...resource, id: "" }).success,
     ).toBe(false);
+  });
+
+  test("only an identified session is told of a write to GitHub", () => {
+    const write = { owner_scope: "owner-a", github_write: true };
+    const valid = (resource: object) =>
+      authorizationResourceSchema.safeParse({ ...write, ...resource }).success;
+    expect(valid({ kind: "session", id: "s-1" })).toBe(true);
+    expect(valid({ kind: "session", id: null })).toBe(false);
+    expect(valid({ kind: "agent", id: "a-1" })).toBe(false);
   });
 
   test("only a resource not yet identified is told its agent", () => {

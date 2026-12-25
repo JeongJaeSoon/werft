@@ -1,25 +1,29 @@
 import { randomUUID } from "node:crypto";
 import { parseRequestId, type ReceiptOperation } from "@werft-ai/contracts";
-import {
-  type ConversationRuntimeRevocation,
-  type ConversationRuntimeRevokeAudit,
-  type ConversationRuntimeToken,
-  type ConversationRuntimeTokenStore,
-  ENV_RUNTIME_TOKEN_SEAT,
+import type {
+  ConversationRuntimeRevocation,
+  ConversationRuntimeRevokeAudit,
+  ConversationRuntimeToken,
+  ConversationRuntimeTokenStore,
 } from "@werft-ai/platform";
 import {
   and,
   desc,
   eq,
   inArray,
-  isNotNull,
   isNull,
-  notInArray,
+  lt,
+  notExists,
+  or,
   type SQL,
   sql,
 } from "drizzle-orm";
+import { workspaces } from "../access-control/index.ts";
 import type { Database } from "../queries.ts";
-import { insertRequestReceipt } from "../sessions/index.ts";
+import {
+  insertRequestReceipt,
+  insertSystemReceipt,
+} from "../sessions/index.ts";
 import { conversationTurnQueue as queue } from "./schema.ts";
 import { conversationRuntimeTokens as tokens } from "./schema-runtime-tokens.ts";
 
@@ -54,8 +58,7 @@ export function leaseHeldUnder(
   token: ConversationRuntimeToken | undefined,
 ): SQL {
   if (token === undefined) return sql`${column} IS NULL`;
-  const own = sql`(${column} IS NOT NULL AND ${column} = ${token.id}::uuid)`;
-  return token.origin === "env" ? sql`(${own} OR ${column} IS NULL)` : own;
+  return sql`(${column} IS NOT NULL AND ${column} = ${token.id}::uuid)`;
 }
 
 /** `succeedsHolder` over a lease's token column, never null. */
@@ -64,8 +67,7 @@ export function leaseSucceededBy(
   token: ConversationRuntimeToken | undefined,
 ): SQL {
   if (token === undefined) return sql`${column} IS NULL`;
-  const seat = sql`(${column} IS NOT NULL AND ${column} IN (SELECT ${tokens.id} FROM ${tokens} WHERE ${tokens.seat} = ${token.seat}))`;
-  return token.origin === "env" ? sql`(${seat} OR ${column} IS NULL)` : seat;
+  return sql`(${column} IS NOT NULL AND ${column} IN (SELECT ${tokens.id} FROM ${tokens} WHERE ${tokens.seat} = ${token.seat}))`;
 }
 
 export function createPostgresConversationRuntimeTokenStore(
@@ -82,76 +84,12 @@ export function createPostgresConversationRuntimeTokenStore(
   const endHeld = async (tx: Database, tokenId: string, now: Date) =>
     (await options.endHeldByTokenIn?.(tx, tokenId, now)) ?? [];
   return {
-    adoptEnv: (hashes, now) =>
-      db.transaction(async (tx) => {
-        // APIs starting at once take turns, so the later one's values stand
-        // whole rather than each revoking the other's.
-        await tx.execute(
-          sql`SELECT pg_advisory_xact_lock(hashtext('conversation_runtime_tokens:env'))`,
-        );
-        const adopted =
-          hashes.length === 0
-            ? []
-            : await tx
-                .insert(tokens)
-                .values(
-                  hashes.map((tokenHash) => ({
-                    id: randomUUID(),
-                    seat: ENV_RUNTIME_TOKEN_SEAT,
-                    tokenHash,
-                    origin: "env" as const,
-                    createdAt: now,
-                  })),
-                )
-                .onConflictDoNothing({ target: tokens.tokenHash })
-                .returning({ id: tokens.id });
-        const restored =
-          hashes.length === 0
-            ? []
-            : await tx
-                .update(tokens)
-                .set({ revokedAt: null })
-                .where(
-                  and(
-                    eq(tokens.origin, "env"),
-                    inArray(tokens.tokenHash, [...hashes]),
-                    isNotNull(tokens.revokedAt),
-                    isNull(tokens.revokeReason),
-                  ),
-                )
-                .returning({ id: tokens.id });
-        const revoked = await tx
-          .update(tokens)
-          .set({ revokedAt: now })
-          .where(
-            and(
-              eq(tokens.origin, "env"),
-              isNull(tokens.revokedAt),
-              hashes.length === 0
-                ? undefined
-                : notInArray(tokens.tokenHash, [...hashes]),
-            ),
-          )
-          .returning({ id: tokens.id });
-        const stillRevoked =
-          hashes.length === 0
-            ? []
-            : await tx
-                .select({ id: tokens.id })
-                .from(tokens)
-                .where(
-                  and(
-                    inArray(tokens.tokenHash, [...hashes]),
-                    isNotNull(tokens.revokedAt),
-                  ),
-                );
-        return {
-          adopted: adopted.length,
-          revoked: revoked.length,
-          restored: restored.length,
-          stillRevoked: stillRevoked.length,
-        };
-      }),
+    async revokeEnv(now) {
+      await db
+        .update(tokens)
+        .set({ revokedAt: now })
+        .where(and(eq(tokens.origin, "env"), isNull(tokens.revokedAt)));
+    },
 
     async byHash(hash) {
       const [row] = await db
@@ -162,7 +100,13 @@ export function createPostgresConversationRuntimeTokenStore(
           runtimeId: tokens.runtimeId,
         })
         .from(tokens)
-        .where(and(eq(tokens.tokenHash, hash), isNull(tokens.revokedAt)));
+        .where(
+          and(
+            eq(tokens.tokenHash, hash),
+            eq(tokens.origin, "enrolled"),
+            isNull(tokens.revokedAt),
+          ),
+        );
       return row ?? null;
     },
 
@@ -222,6 +166,12 @@ export function createPostgresConversationRuntimeTokenStore(
           .returning(record);
         if (token === undefined)
           throw new Error("the runtime token was not kept");
+        await noteForEveryWorkspace(tx, "enroll_conversation_runtime_token", {
+          token_id: token.id,
+          seat: token.seat,
+          enrolled_via: via.kind,
+          replaced_ids: replaced.map((gone) => gone.token.id),
+        });
         return { outcome: "enrolled" as const, token, replaced };
       }),
 
@@ -285,6 +235,61 @@ export function createPostgresConversationRuntimeTokenStore(
         return { outcome: "removed" as const, token };
       }),
 
+    forgetSilent: (before) =>
+      db.transaction(async (tx) => {
+        await lockTurnQueueShared(tx);
+        // Waits for a lease being written under one of these, so the delete
+        // below, a statement of its own, sees it.
+        const silent = await tx
+          .select({ id: tokens.id })
+          .from(tokens)
+          .where(
+            and(
+              eq(tokens.enrolledVia, "kubernetes"),
+              // Not what an operator took back, nor a copy that was caught.
+              or(
+                isNull(tokens.revokeReason),
+                inArray(tokens.revokeReason, ["reenrolled", "left"]),
+              ),
+              lt(
+                sql`coalesce(${tokens.reportedAt}, ${tokens.createdAt})`,
+                before.toISOString(),
+              ),
+            ),
+          )
+          .for("update");
+        if (silent.length === 0) return [];
+        const gone = await tx
+          .delete(tokens)
+          .where(
+            and(
+              inArray(
+                tokens.id,
+                silent.map((row) => row.id),
+              ),
+              notExists(
+                tx
+                  .select({ one: sql`1` })
+                  .from(queue)
+                  .where(
+                    and(
+                      eq(queue.runtimeTokenId, tokens.id),
+                      eq(queue.state, "leased"),
+                    ),
+                  ),
+              ),
+            ),
+          )
+          .returning(record);
+        for (const token of gone) {
+          await noteForEveryWorkspace(tx, "expire_conversation_runtime_token", {
+            token_id: token.id,
+            seat: token.seat,
+          });
+        }
+        return gone;
+      }),
+
     list: () =>
       db
         .select(record)
@@ -311,6 +316,31 @@ const record = {
   revokedAt: tokens.revokedAt,
   revokeReason: tokens.revokeReason,
 };
+
+// A runtime serves the whole installation and no person acted, so every
+// workspace's record says it, with no actor.
+async function noteForEveryWorkspace(
+  tx: Database,
+  operation: ReceiptOperation,
+  result: Record<string, unknown>,
+) {
+  for (const { id } of await tx
+    .select({ id: workspaces.id })
+    .from(workspaces)) {
+    await insertSystemReceipt(tx, {
+      id: randomUUID(),
+      ownerId: id,
+      requestId: null,
+      operation,
+      targetRef: {
+        resource: { kind: "workspace", id },
+        workspace_id: id,
+      },
+      status: "succeeded",
+      result,
+    });
+  }
+}
 
 // An admin's act on a token, kept under the workspace they signed in to, as
 // their other installation settings are. Never the token's text or hash.

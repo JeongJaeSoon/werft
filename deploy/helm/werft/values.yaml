@@ -84,17 +84,6 @@ images:
 #   AWS_ACCESS_KEY_ID,
 #   AWS_SECRET_ACCESS_KEY   api, checkpoint GC, reconciler (the checkpoint
 #                           object store), only while objectStoreKeys is true
-#   CONVERSATION_RUNTIME_TOKEN
-#                           api and the conversation runtime, optional: a
-#                           shared bearer for the runtime's routes on the api
-#                           and nothing else. The runtime enrols for a bearer
-#                           of its own as it starts, with its Pod's service
-#                           account token, so new installations leave this out.
-#                           A Secret that already has it keeps working. To
-#                           rotate it, put the old value in
-#                           CONVERSATION_RUNTIME_TOKEN_PREVIOUS (api only,
-#                           optional) and the new one here, restart both, then
-#                           remove the old one.
 #   PLATFORM_SECRET_KEY     api and slack, required: the master key stored
 #                           credentials are encrypted under
 #                           (`openssl rand -hex 32`)
@@ -336,13 +325,16 @@ slack:
   extraEnv: {}
 
 # Workers reach the proxy only through its in-cluster Service, a ClusterIP
-# the chart fixes. The proxy binds an attempt's token to the source address
-# that first asked with it and revokes it when another address asks: a
-# NodePort or LoadBalancer in front of it for workers is safe only with
+# the chart fixes. The proxy binds an attempt's token to its worker's source
+# address at the start and refuses it from another: a NodePort or
+# LoadBalancer in front of it for workers is safe only with
 # externalTrafficPolicy: Local, since the SNAT of Cluster changes a worker's
-# source address from connection to connection and revokes healthy tokens.
+# source address from connection to connection.
 egressProxy:
   replicas: 2
+  # A stopping proxy lets the calls under way finish, for up to 120s. The
+  # preStop sleep (5s) plus that, and 15s to spare.
+  terminationGracePeriodSeconds: 140
   # The proxy solves its request body rooms from this memory at start,
   # leaving 512 MiB of headroom: the three rooms first, to 512 + 512 + 128
   # MiB; then one eighth of what they leave to the connections and the
@@ -453,13 +445,14 @@ upgrade:
 # After an install or upgrade, a hook writes the time from which a cut-off
 # turn that left no trace is run again by itself, once every control-host
 # Deployment has rolled out and the longest terminationGracePeriodSeconds of
-# them has passed. Until it is written, none is run again by itself. A
+# them has passed; a first install over an empty database has no older Pod
+# and skips that grace. Until it is written, none is run again by itself. A
 # rollout not over within waitSeconds writes nothing and the upgrade still
 # succeeds; run apps/control-host/src/cli/cut-turn-retry-since.ts by hand once
 # it is over. waitSeconds with that grace stays inside helm's --timeout (5m
 # by default), which the hook is waited on for.
 cutTurnRetrySince:
-  waitSeconds: 180
+  waitSeconds: 120
 
 # After an install or upgrade with the scheduler, a hook Job
 # (templates/isolation-check-job.yaml) runs a Pod with the worker labels

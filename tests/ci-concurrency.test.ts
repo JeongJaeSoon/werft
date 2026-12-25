@@ -39,6 +39,7 @@ const RELEASE_BY_NAME = new Set([
   "images.yml",
   "pages.yml",
   "ci-image-mirror.yml",
+  "ci-kind-node.yml",
   "worker-compat.yml",
 ]);
 const isRelease = (file: string, workflow: Workflow) =>
@@ -49,10 +50,12 @@ const isRelease = (file: string, workflow: Workflow) =>
 // newest waiting run of a group, so a name belongs here only when a later run
 // rebuilds the whole desired state and so covers a dropped one.
 // A run off main skips its job but would still replace a pending main run in
-// a plain shared group, so it gets a group of its own.
+// a plain shared group, so it gets a group of its own, or its pull request's.
 const LATEST_WINS: Record<string, string> = {
   "ci-image-mirror-${{ github.ref == 'refs/heads/main' && 'main' || github.run_id }}":
     "every main run mirrors the whole list as of its own commit",
+  "ci-kind-node-${{ github.event.pull_request.number || (github.ref == 'refs/heads/main' && 'main') || github.run_id }}":
+    "every main run builds its own commit's image and pushes only an absent tag",
   "release-latest":
     "every run marks the highest stable of all published releases Latest",
   "pages-${{ (startsWith(github.ref, 'refs/tags/v') || github.ref == 'refs/heads/main') && 'deploy' || github.run_id }}":
@@ -86,9 +89,14 @@ describe("release concurrency groups", () => {
         const literal = !group.group.includes("{{");
         const named = NAMED.includes(group.group);
         if (literal || named) {
-          // A serial group is allowed only when named here, never cancelling.
+          // A serial group is allowed only when named here, never cancelling
+          // but for a pull request's own runs.
           expect(named).toBe(true);
-          expect(group["cancel-in-progress"]).toBe(false);
+          expect(group["cancel-in-progress"]).toBe(
+            group.group.includes("pull_request.number")
+              ? PR_ONLY_CANCEL
+              : false,
+          );
           return;
         }
         // A pull request run is grouped by its PR number so a newer push
@@ -124,7 +132,6 @@ describe("release concurrency groups", () => {
       expect.arrayContaining([
         "images.yml",
         "pages.yml",
-        "sdk-release.yml",
         "ui-release.yml",
         "worker-compat.yml",
       ]),
@@ -388,6 +395,68 @@ function evaluate(source: string, context: Record<string, unknown>): unknown {
     throw new Error(`unread ${tokens.slice(at)} in ${source}`);
   return value;
 }
+
+describe("every workflow a pull request starts", () => {
+  const onPullRequest = workflows.filter(
+    ({ workflow }) => "pull_request" in workflow.on,
+  );
+  /** The group and cancel-in-progress of one run of a workflow. */
+  const run = (
+    { workflow, file }: (typeof workflows)[number],
+    github: Record<string, unknown>,
+  ) => {
+    const context = { github: { workflow: file, ...github } };
+    return {
+      group: interpolate(workflow.concurrency?.group ?? "", context),
+      cancels: interpolate(
+        String(workflow.concurrency?.["cancel-in-progress"]),
+        context,
+      ),
+    };
+  };
+  const pull = (number: number, run_id: string) => ({
+    event_name: "pull_request",
+    ref: `refs/pull/${number}/merge`,
+    sha: `sha-${run_id}`,
+    run_id,
+    event: { pull_request: { number } },
+  });
+
+  test.each(onPullRequest.map((entry) => [entry.file, entry] as const))(
+    "%s: a newer push cancels the same pull request's run and no other",
+    (_, entry) => {
+      const older = run(entry, pull(12, "1"));
+      expect(older).toEqual({
+        group: expect.stringContaining("12"),
+        cancels: "true",
+      });
+      expect(run(entry, pull(12, "2"))).toEqual(older);
+      expect(run(entry, pull(13, "3")).group).not.toBe(older.group);
+      if (!("push" in entry.workflow.on)) return;
+      // A main push stays out of it, and never cancels the push before it.
+      const push = (run_id: string) =>
+        run(entry, {
+          event_name: "push",
+          ref: "refs/heads/main",
+          sha: `sha-${run_id}`,
+          run_id,
+          event: { commits: [{}], head_commit: { message: "fix: a" } },
+        });
+      expect(push("4").group).not.toBe(older.group);
+      expect(
+        push("4").cancels === "false" || push("4").group !== push("5").group,
+      ).toBe(true);
+    },
+  );
+
+  test("no two of them share a pull request's group", () => {
+    const groups = onPullRequest.map(
+      (entry) => run(entry, pull(12, "1")).group,
+    );
+    expect(groups.length).toBeGreaterThan(0);
+    expect(new Set(groups).size).toBe(groups.length);
+  });
+});
 
 describe("ci.yml main push group", () => {
   const ci = workflows.find((w) => w.file === "ci.yml")?.workflow;

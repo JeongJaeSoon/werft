@@ -1,6 +1,9 @@
+import type {
+  DeletionRecords,
+  SurfaceMessageDeletionRecord,
+} from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
 import {
-  conversationSessionSourceParticipation,
   createPostgresTaskProposalStore,
   dropBufferedMessage,
   dropChannelSummaryLinesOf,
@@ -12,6 +15,11 @@ import {
   lockSlackSourceMark,
   sourceSetHoldsMark,
 } from "../conversations/index.ts";
+import {
+  claimDeletionRecord,
+  holdDeletionRecord,
+  storePendingRecord,
+} from "../deletion-records.ts";
 import type { Database } from "../queries.ts";
 import {
   type Expression,
@@ -19,6 +27,8 @@ import {
   stopSessionsOnDeletedSource,
 } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { dropSlackPostAuthors } from "./slack-post-authors.ts";
+import { slackSourceDeletionParticipation } from "./source-deletion-participation.ts";
 
 /**
  * How long a mark of a message nothing points at is kept: the judgment
@@ -72,9 +82,23 @@ export function knownSlackSource(mark: SlackSourceMarkColumns): SQL {
       AND s.ts = ${mark.ts}))`;
 }
 
+/**
+ * Whether the marked message is a post of an agent's. Its delete mark stays as
+ * long as the record of the post, and no reader of what the agent said reads
+ * it again (POST_DELETED). An edit mark does not: the agent edits its own.
+ */
+const ownPost = (mark: SlackSourceMarkColumns): SQL => sql`EXISTS (
+  SELECT 1 FROM slack_outbox own
+  WHERE own.workspace_id = ${mark.workspaceId}
+    AND own.channel_id = ${mark.channelId}
+    AND own.slack_ts = ${mark.ts})`;
+
 export { lockSlackSourceMark };
 
-export function createPostgresSlackSourceMarkStore(db: Database): {
+export function createPostgresSlackSourceMarkStore(
+  db: Database,
+  records: DeletionRecords = "disabled",
+): {
   markDeleted(mark: SlackSourceMark): Promise<"recorded" | "duplicate">;
   markEdited(
     mark: SlackSourceMark,
@@ -93,13 +117,37 @@ export function createPostgresSlackSourceMarkStore(db: Database): {
   ) => sql`
     UPDATE ${sql.raw(table)} SET marked_at = clock_timestamp()
     WHERE (workspace_id, team_id, channel_id, ts) = (${key(mark)})`;
+  /** Under the mark's lock, before the delete takes what it asks for. */
+  const holdRecord = async (tx: Database, mark: SlackSourceMark) => {
+    const columns = {
+      workspaceId: expression(sql`${mark.workspaceId}::uuid`),
+      teamId: expression(sql`${mark.teamId}::text`),
+      channelId: expression(sql`${mark.channelId}::text`),
+      ts: expression(sql`${mark.ts}::text`),
+    };
+    const [held] = rowsOf<{ known: boolean }>(
+      await tx.execute(
+        sql`SELECT ${ownPost(columns)} OR ${knownSlackSource(columns)} AS known`,
+      ),
+    );
+    if (!held?.known) return null;
+    return holdDeletionRecord(tx, records, {
+      workspace_id: mark.workspaceId,
+      kind: "slack_message_deleted",
+      at: mark.at,
+      team_id: mark.teamId,
+      channel_id: mark.channelId,
+      ts: mark.ts,
+    });
+  };
   return {
     // The queue's lock before any outbox or buffer row, as a channel's
     // emergency stop takes them.
     async markDeleted(mark) {
-      const recorded = await db.transaction(async (tx) => {
+      const { recorded, held } = await db.transaction(async (tx) => {
         await tx.execute(lockSlackChannelMarks(mark, "shared"));
         await tx.execute(lockSlackSourceMark(mark));
+        const held = records === "disabled" ? null : await holdRecord(tx, mark);
         const inserted = await tx.execute(sql`
           INSERT INTO deleted_sources (workspace_id, team_id, channel_id, ts, deleted_at)
           VALUES (${key(mark)}, ${mark.at.toISOString()}::timestamptz)
@@ -114,16 +162,24 @@ export function createPostgresSlackSourceMarkStore(db: Database): {
           DELETE FROM edited_sources
           WHERE (workspace_id, team_id, channel_id, ts) = (${key(mark)})`);
         await dropChannelSummaryLinesOf(tx, mark);
+        await dropSlackPostAuthors(tx, mark, [mark.ts]);
         // Ahead of its lifetime: a deleted message leaves no buffered row.
         await dropBufferedMessage(tx, mark);
         // Ahead of its days: a deleted message keeps no unanswered input.
         await dropUnansweredInputsOf(tx, mark);
         // A task proposed from it, still open, is no longer one to start.
         await createPostgresTaskProposalStore(tx).withdrawOfSource(mark);
-        if (rowsOf(inserted).length === 0) return "duplicate";
+        if (rowsOf(inserted).length === 0) {
+          return { recorded: "duplicate" as const, held };
+        }
         await tx.execute(stampedLast("deleted_sources", mark));
-        return "recorded";
+        return { recorded: "recorded" as const, held };
       });
+      // Not waited for: Slack wants its answer within 3 s, whatever the
+      // object store does. The reconciler writes the ones left.
+      if (records !== "disabled" && held !== null) {
+        storePendingRecord(db, records, held).catch(() => {});
+      }
       // After the mark commits, each session in its own transaction under
       // the control lock order (launch, then session), never inside the
       // mark lock. A redelivered delete reaches here as a duplicate and
@@ -131,7 +187,7 @@ export function createPostgresSlackSourceMarkStore(db: Database): {
       await stopSessionsOnDeletedSource(
         db,
         mark,
-        conversationSessionSourceParticipation,
+        slackSourceDeletionParticipation,
       );
       return recorded;
     },
@@ -181,10 +237,41 @@ export function createPostgresSlackSourceMarkStore(db: Database): {
 }
 
 /**
+ * Carries out a recorded Slack delete in a restored database. False when it
+ * was already. Marked applied last, so that a start cut short before the
+ * sessions stopped does it over.
+ */
+export async function deleteSlackMessageAgain(
+  db: Database,
+  record: SurfaceMessageDeletionRecord,
+): Promise<boolean> {
+  const [workspace] = rowsOf(
+    await db.execute(
+      sql`SELECT 1 FROM workspaces WHERE id = ${record.workspace_id}::uuid`,
+    ),
+  );
+  if (workspace !== undefined) {
+    await createPostgresSlackSourceMarkStore(db).markDeleted({
+      workspaceId: record.workspace_id,
+      teamId: record.team_id,
+      channelId: record.channel_id,
+      ts: record.ts,
+      at: new Date(record.at),
+    });
+  }
+  return claimDeletionRecord(db, record);
+}
+
+/**
  * Removes delete and edit marks made more than `retentionMs` ago whose
- * message nothing points at (`known`, knownSlackSource by default), up to
+ * message nothing points at (`known`, knownSlackSource by default), but the
+ * delete marks of an agent's own posts, up to
  * `limit` of each. Returns how many of each it removed; a dry run counts
  * them. The reconciler runs it every pass.
+ *
+ * An admin's delete mark stays whatever points at it: Slack still gives the
+ * message, and the mark is what refuses it. Slack's own delete of it turns
+ * the mark into one that goes.
  */
 export async function purgeUnknownSlackSourceMarks(
   db: Database,
@@ -200,15 +287,21 @@ export async function purgeUnknownSlackSourceMarks(
   const known = options.known ?? knownSlackSource;
   const purge = async (table: "deleted_sources" | "edited_sources") => {
     const name = sql.raw(table);
+    const mark = {
+      workspaceId: expression(sql`m.workspace_id`),
+      teamId: expression(sql`m.team_id`),
+      channelId: expression(sql`m.channel_id`),
+      ts: expression(sql`m.ts`),
+    };
     const expired = sql`
       SELECT m.workspace_id, m.team_id, m.channel_id, m.ts FROM ${name} m
       WHERE m.marked_at < now() - make_interval(secs => ${retentionMs / 1000})
-        AND NOT (${known({
-          workspaceId: expression(sql`m.workspace_id`),
-          teamId: expression(sql`m.team_id`),
-          channelId: expression(sql`m.channel_id`),
-          ts: expression(sql`m.ts`),
-        })})
+        AND NOT (${known(mark)})
+        ${
+          table === "deleted_sources"
+            ? sql`AND m.reason <> 'admin_deleted' AND NOT ${ownPost(mark)}`
+            : sql``
+        }
       ORDER BY m.marked_at
       LIMIT ${options.limit}`;
     const result = await db.execute(

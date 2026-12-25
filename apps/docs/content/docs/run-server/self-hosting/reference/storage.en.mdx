@@ -45,7 +45,7 @@ When a committed checkpoint's transcript first reaches `80`% (`409.6` MiB), Werf
 
 ### Exceeding the limit [#상한을-넘으면]
 
-- `durability.checkpoint_pending_reason` records `transcript_too_large` (or `transcript_part_too_large`) and emits SSE `transcript_limit_reached`. The Slack thread is told the size then, what it may hold and how to go on (a new session, or Continue with a fresh context on the web), once per session.
+- `durability.checkpoint_pending_reason` records `transcript_too_large` (or `transcript_part_too_large`) and emits SSE `transcript_limit_reached`. The Slack thread is told the size then, what it may hold and how to go on (a new session, or Start over on the web), once per session.
 - The exceeding turn finishes `completed` without committing a checkpoint; subsequent messages and normal `close` fail with `409 CHECKPOINT_UNAVAILABLE` (start a new session, or use `start_fresh` / terminate + recovery close).
 - On an interrupted turn, a refused checkpoint ends the turn `outcome_unknown` (`interrupt_checkpoint_unavailable`) and moves the session to `recovery_required`. Only the last committed checkpoint remains restorable (`CONTEXT_GAP`).
 
@@ -79,7 +79,8 @@ Each session mounts a Docker `local` volume `werft-ws-<installationId>-<sessionI
 | Post-checkout | `W`, `I`, `T`, `U` | `2B + T + U` |
 | Fresh fetch (reuse without checkpoint) | Existing `W, I, T, U` + bare mirror `M` + `Δ` | Session usage + `M + Δ` |
 
-- **Reclamation rules and TTLs**: scheduler lists volumes first, then queries PostgreSQL for fail-safe GC. Volumes younger than the session rule "New workspace protection" (default `3600`s) or still mounted (`409`) are skipped. `stopped` sessions (`sessions.updated_at`, legacy `EXECUTION_WORKSPACE_STOPPED_TTL_SEC`) and restorable `paused` sessions (`sessions.paused_at`, legacy `EXECUTION_WORKSPACE_PAUSED_TTL_SEC`) expire after `86400`s (`24`h) by default. An open session whose worker left is the same once the session rule "Idle sessions' workspaces" (`workspace_detached_ttl_sec`, default `86400`s) has passed and its checkpoint covers its last turn. Sessions closed by task rules without recovery decision stay until `sessions.workspace_retained_until` (`14`d).
+- **Reclamation rules and TTLs**: scheduler lists volumes first, then queries PostgreSQL for fail-safe GC. Volumes younger than the session rule "Never clear a workspace younger than" (default `3600`s) or still mounted (`409`) are skipped. `stopped` sessions (`sessions.updated_at`, legacy `EXECUTION_WORKSPACE_STOPPED_TTL_SEC`) and restorable `paused` sessions (`sessions.paused_at`, legacy `EXECUTION_WORKSPACE_PAUSED_TTL_SEC`) expire after `86400`s (`24`h) by default. An open session whose worker left is the same once the session rule "Idle sessions' workspaces" (`workspace_detached_ttl_sec`, default `86400`s) has passed and its checkpoint covers its last turn. Sessions closed by task rules without recovery decision stay until `sessions.workspace_retained_until` (`14`d).
+- **Reuse of the workspace left behind**: a session that starts again before its volume is reclaimed uses it as it is, without emptying it, where it still matches the last checkpoint (`workspace_reuse`, on by default). Files git ignores (`node_modules`, build caches) stay. It is emptied and restored from the checkpoint as before when the worker did not leave cleanly or could not finish the check, the content differs, the worker image changed, a person paused or ended the session, after an emergency stop or a recovery decision, for a session with Docker, when an additional repository cannot be fetched again, and after a worker that started on the volume left behind without restoring a checkpoint. The volume's lifetime and size do not change.
 - **Serialization with resume**: before deletion, scheduler records a DB claim (`workspace_reclaim_id`); resume and parked answers arriving during a claim receive `503 BACKEND_UNAVAILABLE` (`retryable: true`). A mismatched byte-size label aborts replacement with `WorkspaceQuotaError` while keeping the running worker intact ([Migrate workspaces](/run-server/self-hosting/docker-host-maintenance#1-기존-workspace-이전)).
 
 ## Shared object-store protection [#공통-object-store-보호]
@@ -92,27 +93,29 @@ Werft provides no API to delete sessions. Only installations enabling [Unused se
 
 | Data | Location | Retention | Deleted by | Configuration |
 | --- | --- | --- | --- | --- |
-| Sessions, turns, inputs, receipts, tool audits, PRs, usage ledger | PostgreSQL | Indefinite | Unused session cleanup clears content and push requests | Session rule "Unused session cleanup" |
-| Session events | PostgreSQL / `session-archive/` | Indefinite | Moved from DB by archive job; deleted by purge | Session rules "Session archive" / "Unused session cleanup" |
-| Session-copied variable values | PostgreSQL | Until closed or the reconciler removes them (no new ones are made) | On close or reconciler | None |
+| Sessions, turns, inputs, receipts, tool audits, PRs, usage ledger | PostgreSQL | Indefinite | Unused session cleanup clears content and push requests | Session rule "Delete unused sessions" |
+| Result and timing of each model call (`model_calls`) | PostgreSQL | Indefinite. One row per try, with the request ID and message ID the provider returned. The message ID is empty when the provider answered with an error. A session's call also has its attempt and turn numbers, and a conversation's call its conversation ID. A call that got an answer has the same token counts as its usage record: input, output, cache writes, and cache reads. The prompt, the answer, and the provider's error text are not stored. Both times start when the proxy begins to send the request: one ends when the response headers arrive, the other when the response ends | None (kept when sessions are cleaned up) | None |
+| Session events | PostgreSQL / `session-archive/` | Indefinite | Moved from DB by archive job; deleted by purge | Session rules "Move history of sessions idle for" / "Delete unused sessions" |
 | Authorization decisions, tool call audits, blocked destinations | PostgreSQL | Indefinite. The audit log shows only those within the default `90`d (`30`–`3650`d) | None | `POST /v1/workspaces/{id}/audit-retention` (the period shown) |
 | Login sessions | PostgreSQL | `14`d (latest `10` per user) | Re-login or reconciler `30`d past expiry | None |
 | Slack private channel member cache | PostgreSQL | `5`m | Reconciler, membership change, or app uninstall | None |
 | Slack install state | PostgreSQL | `600`s | On use or reissue | None |
 | Slack event inbox raw `payload` | PostgreSQL | Until processed (`7`d if failed) | Slack role immediately; reconciler (`7`d) | None |
 | Conversation input rows (`conversation_inputs`) | PostgreSQL | Indefinite | None | None |
-| Judgment buffer (`conversation_inputs` buffered rows) | PostgreSQL | Until judged/caught up (`3`m/`10`m, or when the disk fills) | Reconciler or [Admin delete](#대화-기록의-관리자-삭제) | `JUDGMENT_BUFFER_DISK_MB` ([Configuration](/run-server/self-hosting/reference/configuration)) |
-| Engagement records (`conversation_engagements`) | PostgreSQL | Indefinite | [Admin delete](#대화-기록의-관리자-삭제) | None |
-| Conversation turns (`conversation_turns`) and permits (`conversation_turn_permits`) | PostgreSQL | Indefinite (permits follow turn lease) | [Admin delete](#대화-기록의-관리자-삭제) (keeps web input rows) | None |
-| Channel summaries (`channel_summaries`, etc.) | PostgreSQL | Current indefinite; old versions `7`d | Reconciler, source delete/edit, [Admin delete](#대화-기록의-관리자-삭제) | None |
+| Judgment buffer (`conversation_inputs` buffered rows) | PostgreSQL | Until judged/caught up (`3`m/`10`m, or when the disk fills) | Reconciler | `JUDGMENT_BUFFER_DISK_MB` ([Configuration](/run-server/self-hosting/reference/configuration)) |
+| Engagement records (`conversation_engagements`) | PostgreSQL | Indefinite | None | None |
+| Writers of Slack messages read (`slack_post_authors`, ids only) | PostgreSQL | While a record uses the message as a source (checked once a day) | Reconciler, source delete, app removal | None |
+| Conversation turns (`conversation_turns`) and permits (`conversation_turn_permits`) | PostgreSQL | Indefinite (permits follow turn lease) | None | None |
+| Channel summaries (`channel_summaries`, etc.) | PostgreSQL | Current indefinite; old versions `7`d | Reconciler, source delete/edit | None |
 | Conversation turn queue (`conversation_turn_queue`) | PostgreSQL | Encrypted while queued (effect wait `<= 60`m, cleared `10`m post-end) | Sweep | None |
 | Slack outbox (`slack_outbox`) | PostgreSQL | Indefinite | Unused session cleanup purge | None |
 | Web DM / turn-detail Slack body cache | API memory | `30`s (max `1,000` threads) | Expiry, LRU, or API restart | None |
-| Source delete/edit markers (`deleted_sources`, `edited_sources`) | PostgreSQL | `70`m (kept while referenced) | Reconciler | None |
+| Source delete/edit markers (`deleted_sources`, `edited_sources`) | PostgreSQL | `70`m (kept while referenced; an admin's `admin_deleted` mark is kept until Slack reports the delete) | Reconciler | None |
 | API keys, users, invites, links, encrypted secrets | PostgreSQL | Indefinite | Secrets deleted with connection/App | None |
 | Transcript and checkpoint objects | Bucket `sessions/<id>/` | Pointer + `3` parents + open push pins | [Checkpoint GC](/run-server/self-hosting/backup-and-restore#3-checkpoint-gc), purge job | `checkpointGc.*`, Session rules |
-| Archived session events | Bucket `session-archive/` | Indefinite | Purge job | Session rule "Unused session cleanup" |
-| Records of deleted agent memory (ids, revision numbers, times) | Bucket `deletions/` | Indefinite; [must outlast every backup](/run-server/self-hosting/backup-and-restore#백업-뒤에-지운-내용) | None | None |
+| Archived session events | Bucket `session-archive/` | Indefinite | Purge job | Session rule "Delete unused sessions" |
+| Records of deletions (ids, revision numbers, Slack message locations, times) | Bucket `deletions/` | Indefinite; [must outlast every backup](/run-server/self-hosting/backup-and-restore#백업-뒤에-지운-내용) | None | None |
+| Records of deletions not yet written to the bucket (`pending_deletion_records`) | PostgreSQL | Until written to the bucket | API, reconciler | None |
 | Workspace volumes | Docker volume / PVC | `24`h `stopped`/`paused`, `14`d auto-closed | Scheduler | Session rules' workspace TTLs |
 | Process stdout logs | json-file / node log driver | Compose `50` MB × `5` files per container | Rotation | `x-logging`, node driver |
 | Unsettled provider usage reservations | PostgreSQL | Until settled (`7`d released unbilled; open kept) | API, reconciler, operator CLI | None |
@@ -122,7 +125,7 @@ Werft provides no API to delete sessions. Only installations enabling [Unused se
 
 ## Unused session cleanup [#안-쓰는-세션-정리]
 
-Enabling `session_cleanup_after_days` (default `0` off, `30`–`3650` days) has reconciler warn in threads/console `7` days before expiry, soft-hide on expiry, and close then purge after a `7`-day restore window. Sessions with new activity, waiting for input, or actively running are skipped.
+Enabling `session_cleanup_after_days` (default `0` off, `30`–`3650` days) has reconciler warn in threads/console `7` days before expiry, soft-hide on expiry, and close then purge after a `7`-day restore window. Sessions with new activity, waiting for input, or actively running are skipped. A session with a wait its agent set is neither warned about nor hidden until that wait ends or reaches its end date.
 
 - **What is purged**: session events, checkpoint rows/objects (`sessions/<id>/`), archived events (`session-archive/`), push requests, and `slack_outbox`. Session and turn rows keep skeleton metadata, while receipts, tool audits, usage, PRs, conversation records, and memory remain (`purge_inactive_session` receipt recorded).
 - **Schedule and manual run**: Helm runs `sessionPurge.schedule` (default `0 6 * * *`); Compose `maintenance` runs weekly. Avoid overlapping backups ([Backup and restore](/run-server/self-hosting/backup-and-restore#kubernetes-설치)).
@@ -131,19 +134,17 @@ Enabling `session_cleanup_after_days` (default `0` off, `30`–`3650` days) has 
 docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/session-purge.ts
 ```
 
+Before it deletes a session's content, the purge job writes a [record of the deletion](/run-server/self-hosting/backup-and-restore#백업-뒤에-지운-내용). If it cannot, that session and the rest wait for the next run, so content stays past its retention while the object store is down. If cleanup has not run for more than a day, sessions that were notified or hidden show again and start over from the notice.
+
 If settings cannot be read, reconciler skips cleanup and the purge job exits `1` without deleting anything. Upgrade all components before enabling.
 
-<a id="대화-기록의-관리자-삭제" />
-## Admin delete of conversation records
+## Conversation records deleted earlier [#대화-기록의-관리자-삭제]
 
-Operator CLI to delete one channel conversation's engagement records, channel summary (all versions), conversation turns, and judgment buffer at an organization admin's request (no API route; DMs return `dm_not_supported`). Preview counts with `--dry-run` first.
+There is no way now to delete the records of one channel conversation alone. For a conversation deleted with an earlier release's server command, the following still holds.
 
-```bash
-docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/conversation-records.ts delete --conversation <conversation-id> --by admin@example.com --dry-run
-docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/conversation-records.ts delete --conversation <conversation-id> --by admin@example.com
-```
-
-Find the conversation ID via `SELECT id FROM conversations WHERE agent_id = '<agent-id>' AND channel_id = '<channel-id>';`. Sessions, input text, checkpoints, receipts, and web-input rows remain; sessions sourced from deleted records stop with `admin_deleted` (`SOURCE_DELETED`). `--by` must name an active workspace admin; completion writes audit receipt `delete_conversation_records` and prints JSON (exit `0` ok, `1` error, `2` usage, `3` not found, `4` refused).
+- A session sourced from the deleted records stops with an `admin_deleted` mark (`SOURCE_DELETED`). The mark is kept for as long as Slack still has the message, so the message is not used as a source or as context again. Once Slack reports the message deleted, the mark is cleaned up like any other delete mark. A mark holds no message text.
+- The reconciler deletes, once per conversation, what the command of `v0.6.16` and earlier left: the outbox rows (`slack_outbox`) of what the deleted turns posted or were to post to Slack, the routine turns that were already over at the delete, and the tasks the channel's introduction offered. A routine turn that was running at the delete stays, and so does anything queued or moved after it.
+- Restoring a backup deletes it again from the [record of the deletion](/run-server/self-hosting/backup-and-restore#백업-뒤에-지운-내용).
 
 ## Resolving unknown-end budget reservations [#끝을-모르는-예산-예약-풀기]
 
@@ -151,18 +152,18 @@ Reservations marked `unknown_at` after missing usage reports past the `5`-minute
 
 ```bash
 docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/budget-unknown.ts list --limit 20
-docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/budget-unknown.ts resolve --account <budget-account-id> --by admin@example.com --dry-run
-docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/budget-unknown.ts resolve --call <call-id> --by admin@example.com
-docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/budget-unknown.ts resolve --call <call-id> --by admin@example.com --refund --reason "provider never billed"
+docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/budget-unknown.ts resolve --account <budget-account-id> --dry-run
+docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/budget-unknown.ts resolve --call <call-id>
+docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/budget-unknown.ts resolve --call <call-id> --refund --reason "provider never billed"
 ```
 
 - `list` prints read-only per-account counts, held cost/tokens, and oldest reservations (default `100`, max `1000`).
-- `resolve` settles up to `100` rows per run as `spent` (default) or `refunded` (`--refund --reason` required) and records audit receipt `resolve_unknown_budget`. `--by` must be an active admin of every affected workspace.
+- `resolve` settles up to `100` rows per run as `spent` (default) or `refunded` (`--refund --reason` required) and records audit receipt `resolve_unknown_budget`. The receipt says it was run on the server (`by: operator_cli`) and names no person.
 - Late usage reports arriving after resolution never reopen the reservation; the difference is applied once via `budget_adjustments` to the original month's account.
 
 ## Session event archive [#세션-이벤트-보관]
 
-Weekly job moving idle session events to checkpoint bucket `session-archive/<session id>/` (`locked` mode only). Controlled by the session rule "Session archive" (default `180`d, `0` off or `30`–`3650`d, default dry-run `true`).
+Weekly job moving idle session events to checkpoint bucket `session-archive/<session id>/` (`locked` mode only). Controlled by the session rule "Move history of sessions idle for" (default `180`d, `0` off or `30`–`3650`d, default dry-run `true`).
 
 - Skips sessions with active turns, pending approvals/questions, or open pushes. Writes create-only JSONL.gz objects every `1000` events or `8` MiB, applies legal hold, and verifies before deleting DB rows.
 - Compose `maintenance` runs weekly (`604800`s; manual `docker compose exec maintenance bun run apps/control-host/src/cli/session-archive.ts`); Helm runs `sessionArchive.schedule` (default `0 5 * * 0`).

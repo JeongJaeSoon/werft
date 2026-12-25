@@ -137,7 +137,8 @@ export function overBudget(input: {
   const jobBudget = (name: string) => {
     if (name.startsWith("check (unit: ")) return budgets.unit_part_minutes;
     if (name.startsWith("e2e (")) return budgets.e2e_shard_minutes;
-    if (name === "k8s-smoke") return budgets.kind_job_minutes;
+    if (name === "k8s-smoke" || name === "k8s-smoke-levels")
+      return budgets.kind_job_minutes;
     return undefined;
   };
   for (const job of input.jobs) {

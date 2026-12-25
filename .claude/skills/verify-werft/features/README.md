@@ -33,20 +33,20 @@
 
 - [웹 로그인](./web-login.md): 첫 owner bootstrap, 로그인 수단 목록(Google 꺼짐 404), 로그인, `me`(`permissions`·`workspace.settings`), 로그아웃, CSRF·잘못된 비밀번호 거절.
 - [웹 콘솔](./web-console.md): 브라우저로 `/bootstrap` → `/login` → `/`(사이드바 shell) → 사용자 메뉴의 로그아웃, 언어(ko·ja·en), SPA fallback과 `/v1` JSON 404, `browser.mjs`로 1280·390 폭·light·dark·오류·로딩 스크린샷.
-- [웹 초대·구성원·에이전트](./web-members-agents.md): `/members`의 초대 대화상자 → `/invite/{token}` 두 단계 수락 → 역할 변경(확인)·비활성, `/agents/new` 네 단계 마법사(member도), 상세 설정 탭의 저장 → 변경 이력 되돌리기와 두 탭 409.
-- [웹 로그인 선택·팀·연동 계정·API key·워크스페이스 설정](./web-settings.md): 비밀번호/로그인 공급자 선택, 팀과 에이전트 관리자 지정, Slack 연결·해제, 내 계정의 개인 API 키·에이전트 키 구역과 만들기 화면, 조직 API 키 자리(준비 중), 감사 보존 29일 거절, Slack 게스트 사용 토글(member는 권한 없음).
+- [웹 초대·구성원·에이전트](./web-members-agents.md): `/members`의 초대 대화상자 → `/invite#token=…` 두 단계 수락 → 역할 변경(확인)·비활성, `/agents/new` 네 단계 마법사(member도), 상세 설정 탭의 저장 → 변경 이력 되돌리기와 두 탭 409.
+- [웹 로그인 선택·팀·연동 계정·API key·워크스페이스 설정](./web-settings.md): 비밀번호/로그인 공급자 선택, 팀과 에이전트 관리자 지정, Slack 연결·해제, 내 계정의 개인 API 키·에이전트 키 구역과 만들기 화면, 조직 API 키 자리(준비 중), 감사 보존 29일 거절, Slack 게스트 사용 켜기 거절.
 - [실제 Keycloak으로 로그인 공급자 몰기](./keycloak-login.md): 별도 run(`scripts/verify/keycloak-up.sh`)에서 화면으로 공급자 추가 → Keycloak의 폼을 거친 테스트 로그인 → 켜기 → 계정 연결 → 첫 가입 → 검증 안 된 주소 거절 → 끄기와 세션 끊김, 틀린 PKCE verifier 거절(`scripts/verify/keycloak-pkce.sh`), 로그에 secret 없음. `scripts/verify/keycloak-login.sh`가 전부 돌고, CI의 `Keycloak login` workflow도 같은 스크립트를 부른다.
 - [API key](./api-keys.md): 개인 key를 내 scope 검사와 폐기 후 401을 확인한다. 역할별 상한과 에이전트 key는 access-control d.
 - [세션](./sessions.md): fake model 대본으로 세션 생성·turn 완료·권한 요청·pause/resume (전체 경로는 `docs/quickstart.md` 3장), 웹 사용자가 개인 key로 만든 세션이 웹 `/sessions`에 보이기.
 - [운영 조회](./ops-endpoints.md): `/readyz`, `/docs`(API reference), `/v1/limits`(owner, `scope=me`는 구성원), `/v1/usage/summary`, 세션 usage.
 - [GitHub sandbox](./github-sandbox.md): 실제 `JeongJaeSoon/werft-sandbox`. 별도 run(`scripts/verify/github-sandbox/overlay.yml`, 버리는 master key)에서 App 등록(키는 파일 경로로만), 상한, 에이전트 릴리스의 GitHub 설정, clone·push(정책이 승인)·PR, 바로 인정 규칙의 PR 성과, workflow dispatch·rerun 거절, 게이트 receipt, 자기 PR 닫기와 volume 유지 정리.
 - [Slack 대화: 부르면 답하기](./slack-conversation.md): rollout `on`에서 채널 멘션·DM의 👀와 스레드 답, 새 작업의 진행 메시지와 완료 답글, 열린 작업으로 넘기기, 멈춤 단어, 결정 없는 턴 세 번, 듣지 않는 채널의 하루 한 번 안내, 닫힌 작업의 스레드, M1 `speak`, rollout 내리기, 스레드 밖 글·상태 되돌리기 집계(P-Z1-*).
-- [멤버·팀·권한](./access-control.md): 시나리오 a–e와 g 전부. a(초대·역할 변경·SELF_PROTECTED·비활성화와 재활성화), b(팀과 팀을 에이전트 관리자로), c(Slack 계정 연결과 멘션·승인 판정, mock IdP overlay), d(권한별 개인 key와 에이전트 key), e(판정 기록·보존 기간·공유 범위·SSE 끊김·감사 열람·관리 목록), g(에이전트의 Slack 앱 연결). DM 기본 "나만"만 경로가 없다.
+- [구성원·팀·권한](./access-control.md): 시나리오 a–e와 g 전부. a(초대·역할 변경·SELF_PROTECTED·비활성화와 재활성화), b(팀과 팀을 에이전트 관리자로), c(Slack 계정 연결과 멘션·승인 판정, mock IdP overlay), d(권한별 개인 key와 에이전트 key), e(판정 기록·보존 기간·공유 범위·SSE 끊김·감사 열람·관리 목록), g(에이전트의 Slack 앱 연결). DM 기본 "나만"만 경로가 없다.
 
 ## 현재 구현과 보류
 
 - 세션 목록: `relation`·`q`·`status` 필터와 `/v1/sessions/counts`. `channel`·`created_by`는 응답 필드이며 query 필터가 아니다. 목록·상세에 `agent`·`created_by`·`channel`·`model`·`repository`가 있다.
-- 사용량: `/operations/usage`의 내 사용량·설치 전체, `/operations/limits`의 한도. 설치 전체와 `/v1/limits`(`scope` 없음 또는 `installation`)는 owner cookie만 허용한다. `/v1/limits?scope=me`는 로그인한 구성원 누구나 세션 한도만 읽는다.
+- 사용량: `/operations/usage`의 내 사용량·설치 전체, `/operations`의 지금 도는 것, `/operations/limits`의 에이전트 예산(admin 전용). 설치 전체와 `/v1/limits`(`scope` 없음 또는 `installation`)는 owner cookie만 허용한다. `/v1/limits?scope=me`는 로그인한 구성원 누구나 세션 한도만 읽는다.
 - Slack: 서명 검증 → inbox 중복 제거 → slack role claim·lease → binding·연결 계정이 맞으면 세션 생성(P-SLACK-MENTION-ONLY) → 세션이 기다리는 요청의 카드 → 카드 버튼의 서명된 interaction(P-SLACK-APPROVAL-CLICK).
-- 조용히 듣기(a1): 스위치 shadow(승인 없음) → 멘션 없는 글의 버퍼·묶음·M1 판단 기록·채널 요약, 운영자 명령의 대화 턴, 끝을 모르는 예약 풀기(mock Slack + 대화 런타임 overlay). M1은 Slack에 채널 안내 한 줄 말고는 올리지 않는다.
+- 조용히 듣기(a1): 스위치 shadow(승인 없음) → 멘션 없는 글의 버퍼·묶음·M1 판단 기록·채널 요약, 끝을 모르는 예약 풀기(mock Slack + 대화 런타임 overlay). M1은 Slack에 채널 안내 한 줄 말고는 올리지 않는다.
 - 데모: `VERIFY_DEMO_ACCOUNTS=1`로 별도 run을 띄운다. 기본 run은 bootstrap을 위해 seed를 끈다.

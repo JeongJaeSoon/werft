@@ -3,9 +3,9 @@ title: "push 요청과 영수증 추적"
 description: "세션의 커밋을 GitHub 브랜치로 push 요청하고 영수증(receipt)으로 비동기 명령 결과를 추적합니다."
 ---
 
-SDK·HTTP API 개발자가 세션의 체크포인트 커밋을 저장소 브랜치(`agent/<session-id>`)로 push 요청하고, 영수증(`receipt`)으로 push와 제어 명령의 실행 결과를 끝까지 추적하는 방법을 설명한다.
+HTTP API 개발자가 세션의 체크포인트 커밋을 저장소 브랜치(`agent/<session-id>`)로 push 요청하고, 영수증(`receipt`)으로 push와 제어 명령의 실행 결과를 끝까지 추적하는 방법을 설명한다.
 
-세션은 저장소에 직접 push하지 않는다. 작업 결과는 체크포인트 커밋으로 남고, 이를 원격 저장소로 내보내려면 push 요청을 만든다(`sessions:write` 스코프). push에는 별도 사람 승인 단계가 없으며, 에이전트의 push 정책(GitHub 탭의 **첨부 저장소 push**)이 허용하면 생성 즉시 `approved`가 되어 플랫폼이 push한다. 정책이 허용하지 않으면 요청이 생성되지 않고 `403 FORBIDDEN`(`repository_not_allowed`)으로 거절되며 거절 기록이 영수증에 남는다.
+세션은 저장소에 직접 push하지 않는다. 작업 결과는 체크포인트 커밋으로 남고, 이를 원격 저장소로 내보내려면 push 요청을 만든다(`sessions:write` 스코프). push에는 별도 사람 승인 단계가 없으며, 에이전트의 [push 정책](/integrations/github)이 허용하면 생성 즉시 `approved`가 되어 플랫폼이 push한다. 정책이 허용하지 않으면 요청이 생성되지 않고 `403 FORBIDDEN`(`repository_not_allowed`)으로 거절되며 거절 기록이 영수증에 남는다.
 
 | push 상태 | 뜻 |
 | --- | --- |
@@ -16,29 +16,9 @@ SDK·HTTP API 개발자가 세션의 체크포인트 커밋을 저장소 브랜�
 
 ## 1. push 요청 만들기
 
-플랫폼이 요청 시점의 최신 체크포인트 커밋과 `agent/<session-id>` 브랜치를 자동으로 고정한다. 기본 대상은 세션을 시작한 저장소이며, 저장소 없이 시작한 세션에서 attach한 저장소를 push하려면 HTTP API 본문에 `repository_id`를 넣는다(SDK `pushRequests.create`는 아직 `repository_id` 인자를 받지 않는다). 요청 하나는 저장소 하나만 처리한다.
+플랫폼이 요청 시점의 최신 체크포인트 커밋과 `agent/<session-id>` 브랜치를 자동으로 고정한다. 기본 대상은 세션을 시작한 저장소이며, 저장소 없이 시작한 세션에서 attach한 저장소를 push하려면 HTTP API 본문에 `repository_id`를 넣는다. 요청 하나는 저장소 하나만 처리한다.
 
-아래 예제는 커밋이 포함된 체크포인트가 있는 세션(`sessionId` 또는 `SID`)과 [SDK 설치부터 첫 세션까지](/getting-started/quickstart#create-a-client)의 `werft` 클라이언트(또는 `API`·`KEY` 변수)를 기준으로 한다.
-
-<Tabs groupId="client" persist items={["SDK", "HTTP API"]}>
-<Tab>
-
-```ts
-import { waitForPushRequest } from "@werft-ai/sdk";
-
-const push = await werft.sessions.pushRequests.create(sessionId);
-const done = await waitForPushRequest(werft, sessionId, push.id, {
-  signal: AbortSignal.timeout(5 * 60_000),
-});
-console.log({
-  state: done.state,
-  repository_id: done.repository_id,
-  target_branch: done.target_branch,
-});
-```
-
-</Tab>
-<Tab>
+아래 예제는 커밋이 포함된 체크포인트가 있는 세션(`SID`)과 [API로 첫 세션까지](/getting-started/quickstart)의 `API`·`KEY` 변수를 기준으로 한다.
 
 ```bash
 push=$(curl -sS "$API/v1/sessions/$SID/push-requests" \
@@ -52,10 +32,7 @@ PUSH_ID=$(echo "$push" | jq -r .id)
 
 레퍼런스: [`POST /v1/sessions/{id}/push-requests`](/reference/http-api/push-requests/createPushRequest)
 
-</Tab>
-</Tabs>
-
-응답은 `201`이다. 세션의 요청 목록은 `pushRequests.list`(`GET /v1/sessions/{id}/push-requests`), 단건 조회는 `pushRequests.get`(`GET /v1/sessions/{id}/push-requests/{push_request_id}`)을 쓴다.
+응답은 `201`이다. 세션의 요청 목록은 `GET /v1/sessions/{id}/push-requests`, 단건 조회는 `GET /v1/sessions/{id}/push-requests/{push_request_id}`를 쓴다.
 
 | 오류 응답 | 뜻 |
 | --- | --- |
@@ -76,30 +53,6 @@ PUSH_ID=$(echo "$push" | jq -r .id)
 
 메시지(`create_session`·`append_message`) 영수증은 turn이 사람 응답을 기다리며 멈춰도 `succeeded`가 되므로 작업 완료 여부는 turn 상태에서 읽는다. 정책으로 자동 승인된 push는 `resolve_push` 영수증(`actor: null`)을 남기며, 거절된 요청도 오류 본문의 `error.details.receipt_id`로 거절 영수증을 조회할 수 있다. 영수증에는 비밀 값이 들어가지 않으며 권한 범위 밖 영수증은 `404`다.
 
-<Tabs groupId="client" persist items={["SDK", "HTTP API"]}>
-<Tab>
-
-```ts
-import { waitForReceipt } from "@werft-ai/sdk";
-
-const pr = await werft.sessions.pushRequests.get(sessionId, push.id);
-for (const id of [pr.request_receipt_id, pr.resolution_receipt_id]) {
-  if (!id) continue;
-  const receipt = await werft.receipts.get(id);
-  const result = receipt.result as { action?: string | null } | null;
-  console.log(receipt.operation, receipt.status, result?.action);
-}
-
-// For asynchronous control commands (e.g. pause or close), wait until settled:
-const settled = await waitForReceipt(werft, receiptId, {
-  signal: AbortSignal.timeout(5 * 60_000),
-});
-console.log(settled.operation, settled.status, settled.result);
-```
-
-</Tab>
-<Tab>
-
 ```bash
 pr=$(curl -sS "$API/v1/sessions/$SID/push-requests/$PUSH_ID" -H "Authorization: Bearer $KEY")
 for id in $(echo "$pr" | jq -r '.request_receipt_id, .resolution_receipt_id // empty'); do
@@ -116,9 +69,6 @@ curl -sS "$API/v1/receipts/$RID" -H "Authorization: Bearer $KEY" | jq '{operatio
 ```
 
 레퍼런스: [`GET /v1/receipts/{id}`](/reference/http-api/limits-and-receipts/getReceipt)
-
-</Tab>
-</Tabs>
 
 ## 다음 단계
 

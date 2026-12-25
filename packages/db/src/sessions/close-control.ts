@@ -29,12 +29,14 @@ import {
   unassignedSessions,
   workerLaunches,
 } from "../schema.ts";
+import { closedSession, closingSession } from "./closed-session.ts";
 import {
   earliestUnknownTurn,
   liveDrainer,
   openControl,
 } from "./control-locks.ts";
 import { CLOSE } from "./drain.ts";
+import type { OutsideStopParticipation } from "./outside-stop.ts";
 import { closeParkedGroup } from "./parked-group.ts";
 import { pauseBlocker } from "./pause-control.ts";
 import { hasRestorePoint, restoreBaseRevision } from "./pause-policy.ts";
@@ -46,8 +48,6 @@ import { recordTaskClosedReason } from "./task-fields.ts";
 
 const SESSION_CLOSED_SUBTYPE = "session_closed";
 
-/** Who closed a session from the API container's operator command. */
-export const OPERATOR_CLI = "operator_cli";
 /** Who closed a task on its pull request merged or closed. */
 export const PULL_REQUEST_EVENT = "pull_request_event";
 /** Who closed a task on its time rules: idle, or quiet past its limits. */
@@ -177,16 +177,14 @@ export async function finishClose(
 export function closeAtomic(
   db: Database,
   input: CloseSessionInput & {
-    by?:
-      | typeof OPERATOR_CLI
-      | typeof PULL_REQUEST_EVENT
-      | typeof IDLE_RULE
-      | typeof INACTIVE_CLEANUP;
+    by?: typeof PULL_REQUEST_EVENT | typeof IDLE_RULE | typeof INACTIVE_CLEANUP;
     /**
      * Judged once the session is locked; throws when what the close was
      * started for no longer holds, and nothing is written.
      */
     stillDue?: (tx: Database, sessionId: string) => Promise<void>;
+    /** Given for a person's close: the thread is told of it. */
+    told?: OutsideStopParticipation;
     /**
      * A task's closed reason, written when the close makes the
      * session `closed`; a drained one, when it is seen gone. A function is
@@ -295,6 +293,7 @@ export function closeAtomic(
       }
     }
     const into = drainer === undefined ? "closed" : "closing";
+    const closer = systemBy === null ? "other" : "rule";
     const undecided =
       session.admissionState === "recovery_required" && systemBy !== null;
     if (undecided) await systemAbandon(tx, sessionId, systemBy, now);
@@ -307,8 +306,7 @@ export function closeAtomic(
         ...(drainer === undefined
           ? { leaseEpoch: sql`${sessions.leaseEpoch} + 1` }
           : {}),
-        admissionState: into,
-        ...(into === "closed" ? { status: "stopped" as const } : {}),
+        ...(into === "closed" ? closedSession(closer) : closingSession(closer)),
         // The unknown turn's files may be only on the volume.
         ...(undecided
           ? {
@@ -325,6 +323,12 @@ export function closeAtomic(
     }
 
     const receiptId = randomUUID();
+    await input.told?.stoppedOutside(tx, {
+      sessionId,
+      kind: "ended",
+      actorUserId: input.principal.actor?.userId ?? null,
+      key: receiptId,
+    });
     // Waiting on an execution, whether drained or killed: the receipt
     // succeeds when confirmExecutionGone sees it gone.
     const pending = session.executionId !== null;
@@ -348,10 +352,7 @@ export function closeAtomic(
         actor:
           input.by === undefined
             ? { owner_id: input.principal.ownerId }
-            : {
-                kind: input.by === OPERATOR_CLI ? "operator" : "system",
-                by: input.by,
-              },
+            : { kind: "system", by: input.by },
       },
       turnRowId: null,
       now,

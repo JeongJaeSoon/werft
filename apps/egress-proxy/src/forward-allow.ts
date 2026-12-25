@@ -30,8 +30,10 @@ export type ForwardQuestion = {
   token: string;
   host: string;
   port: number;
-  /** The connection's peer; the API holds the token to the first that asks. */
+  /** The connection's peer; the API holds the token to its worker's. */
   client: string;
+  /** A tunnel this proxy can read, so it can ask about each request in it. */
+  apiConnections?: true;
 };
 
 export type ForwardGrant = {
@@ -48,6 +50,11 @@ export type ForwardGrant = {
    * open, cannot be.
    */
   rules?: EntryRule[];
+  /**
+   * API connections have keys for the address: each request is asked about,
+   * with the values of these headers (connection-request.ts).
+   */
+  connection?: { headers: string[] };
   /** Public web read opened it, so no one named this destination. */
   webRead?: true;
 };
@@ -84,10 +91,10 @@ export type ForwardRules = {
 export type ForwardBindQuestion = { token: string; client: string };
 
 /**
- * `revoked`: another address had bound it first, and the bind revoked it.
+ * `elsewhere`: it is held to another address, which bound it first.
  * `unread`: no answer that can be acted on, so the worker may ask again.
  */
-export type ForwardBound = "bound" | "refused" | "revoked" | "unread";
+export type ForwardBound = "bound" | "refused" | "elsewhere" | "unread";
 
 /**
  * A destination on the proxy's own lists, asked about for whose request it
@@ -185,6 +192,7 @@ export function forwardAnswerOf(
     recheck,
     reason,
     rules,
+    connection,
     web_read,
   } = body as Record<string, unknown>;
   if (decision === "deny") {
@@ -203,6 +211,14 @@ export function forwardAnswerOf(
   if (credentialHosts === null) return null;
   const entryRules = rules === undefined ? undefined : entryRulesOf(rules);
   if (entryRules === null) return null;
+  const headers = (connection as { headers?: unknown } | null | undefined)
+    ?.headers;
+  if (
+    connection !== undefined &&
+    !(Array.isArray(headers) && headers.every((h) => typeof h === "string"))
+  ) {
+    return null;
+  }
   return {
     kind: "allow",
     grant: {
@@ -211,19 +227,22 @@ export function forwardAnswerOf(
       credentialHosts,
       recheck: network === "private" && recheck === true,
       ...(entryRules === undefined ? {} : { rules: entryRules }),
+      ...(connection === undefined
+        ? {}
+        : { connection: { headers: headers as string[] } }),
       ...(web_read === true ? { webRead: true as const } : {}),
     },
   };
 }
 
-/** The grant's entry rules as one string, to tell whether they changed. */
+/** What judges the grant's requests, as one string, to tell a change. */
 const rulesKey = (grant: ForwardGrant): string =>
-  JSON.stringify(grant.rules ?? null);
+  JSON.stringify([grant.rules ?? null, grant.connection ?? null]);
 
 // The peer is part of the key: a question from another address shares no
 // answer in flight and no recheck, so the API sees every address that asks.
 const keyOf = (question: ForwardQuestion): string =>
-  `${question.token} ${question.host} ${question.port} ${question.client}`;
+  `${question.token} ${question.host} ${question.port} ${question.client} ${question.apiConnections ?? false}`;
 
 export function createForwardAllow(options: {
   authorizerUrl: string;
@@ -309,7 +328,13 @@ export function createForwardAllow(options: {
     let answer: ForwardAnswer;
     let status: number | null = null;
     try {
-      const response = await post({ ...question, features: FORWARD_FEATURES });
+      const { apiConnections, ...asked } = question;
+      const response = await post({
+        ...asked,
+        features: apiConnections
+          ? [...FORWARD_FEATURES, "api-connections"]
+          : FORWARD_FEATURES,
+      });
       status = response.status;
       if (status === 404) {
         await response.body?.cancel();
@@ -611,7 +636,7 @@ export function createForwardAllow(options: {
         const said = body as { bound?: unknown; elsewhere?: unknown } | null;
         if (said?.bound === true) bound = "bound";
         else if (said?.bound === false) {
-          bound = said.elsewhere === true ? "revoked" : "refused";
+          bound = said.elsewhere === true ? "elsewhere" : "refused";
         }
       } else {
         await response.body?.cancel();

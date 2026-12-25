@@ -22,7 +22,7 @@ import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
-import { deleteConversationRecords } from "../surface/conversation-records.ts";
+import { removeAllRecords } from "../testing/conversation-records.ts";
 import { withAdminTeam } from "../testing/fixture-agent.ts";
 import { fixtureTeam } from "../testing/fixture-team.ts";
 import { newPartitionedSession } from "../testing/sessions.ts";
@@ -158,15 +158,6 @@ describe("task proposals", () => {
     await client.query(
       "INSERT INTO workspaces (id, slug, name) VALUES ($1, 'acme', 'acme')",
       [workspaceId],
-    );
-    const adminId = randomUUID();
-    await client.query(
-      "INSERT INTO users (id, email, display_name) VALUES ($1, 'admin@example.invalid', 'admin')",
-      [adminId],
-    );
-    await client.query(
-      "INSERT INTO memberships (workspace_id, user_id, role) VALUES ($1, $2, 'admin')",
-      [workspaceId, adminId],
     );
     const team = await fixtureTeam(db, workspaceId);
     await client.query(
@@ -696,11 +687,9 @@ describe("task proposals", () => {
       sources: { direct: [slackKey("1700000000.000210")], inherited: [] },
     });
     await opened({ turnId });
-    const result = await deleteConversationRecords(db, {
-      conversationId,
-      by: "admin@example.invalid",
+    expect(await removeAllRecords(db, conversationId)).toMatchObject({
+      counts: { turns: 1 },
     });
-    expect(result).toMatchObject({ outcome: "deleted", counts: { turns: 1 } });
     expect(await proposalRows()).toEqual([]);
     expect(
       (await client.query("SELECT 1 FROM task_proposal_sources")).rows,
@@ -846,7 +835,9 @@ describe("task proposals", () => {
       const id = await opened({ turnId });
       const release = randomUUID();
       await client.query(
-        "UPDATE conversation_turns SET release_id = $1 WHERE id = $2",
+        `UPDATE conversation_turns SET release_id = $1, state = 'decided',
+           decision = 'propose_task', answer_text = 'May I fix it?',
+           ended_at = now() WHERE id = $2`,
         [release, turnId],
       );
       expect(await store().startable({ proposalId: id, agentId })).toEqual({
@@ -857,6 +848,7 @@ describe("task proposals", () => {
         topicId,
         turnId,
         draft,
+        offered: "May I fix it?",
         state: "open",
         startedByUserId: null,
         startedSessionId: null,
@@ -1118,6 +1110,22 @@ describe("task proposals", () => {
           { id: second, state: "started" },
           { id: third, state: "open" },
         ]);
+      });
+
+      test("startable reads what each one's part of the post says", async () => {
+        const { turnId, ids } = await introduced();
+        await client.query(
+          `UPDATE conversation_turns SET state = 'decided',
+             decision = 'introduce', answer_text = 'Hello, all.',
+             ended_at = now() WHERE id = $1`,
+          [turnId],
+        );
+        expect(
+          await store().startable({
+            proposalId: ids[0] as TaskProposalId,
+            agentId,
+          }),
+        ).toMatchObject({ offered: draft.goal });
       });
 
       test("startable names the session a sibling was started in, and none before one was recorded", async () => {

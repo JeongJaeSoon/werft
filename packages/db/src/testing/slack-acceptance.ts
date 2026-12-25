@@ -16,6 +16,7 @@ import {
 import {
   type AcceptSessionInput,
   type AppendMessageInput,
+  type AuthorStanding,
   type Caller,
   type MessageIntake,
   messageOrigin,
@@ -183,10 +184,12 @@ export const slackTaskSources: StoredSourceSet = {
 export const slackTaskOrigin = (
   stage: SlackAcceptanceStage,
   sources: StoredSourceSet | null = slackTaskSources,
+  standings: readonly AuthorStanding[] = [],
 ): SessionInputOrigin =>
   slackOriginAt(FIRST_TS, {
     topic: { topicId: stage.topicId, engagement: "mention" },
     sources,
+    standings,
   });
 
 type Task = NonNullable<AcceptSessionInput["task"]>;

@@ -37,6 +37,11 @@ export type GitPushInput = {
    * claim's lease, so no second pusher takes the row while this one writes.
    */
   deadline: number;
+  /**
+   * Asked once everything is checked, right ahead of the send: false, or a
+   * failure to tell, leaves the push unsent.
+   */
+  stillAllowed: () => Promise<boolean>;
   /** Absent, or with no bundle, no commit is checked (a host without a ledger). */
   attribution?: GitPushAttribution;
   /**
@@ -66,6 +71,7 @@ export type GitPushResult =
         | "default_branch"
         | "non_fast_forward"
         | "push_failed"
+        | "remote_rejected"
         | "unrelated_history"
         | "attribution_mismatch"
         | "internal_registry_address";
@@ -84,4 +90,26 @@ export type GitPushResult =
 
 export interface Pushable {
   push(input: GitPushInput): Promise<GitPushResult>;
+}
+
+/** What taking a client's own `git push` needs before {@link Pushable} sends it. */
+export interface PushReceivable {
+  /** The remote's branches, `refs/heads/<name>` → commit; null unread. */
+  branches(
+    input: Pick<
+      GitPushInput,
+      "directory" | "remoteUrl" | "headers" | "deadline"
+    >,
+  ): Promise<ReadonlyArray<readonly [string, string]> | null>;
+  /**
+   * The pack a client sent with its new commits, as a bundle `push` takes,
+   * and the commits it builds on and leaves out. Null for one that cannot be
+   * read. The bundle's objects are the client's: `push` checks them.
+   */
+  open(
+    input: Pick<GitPushInput, "directory" | "deadline"> & {
+      pack: Uint8Array;
+      commits: readonly string[];
+    },
+  ): Promise<{ bundle: string; needs: readonly string[] } | null>;
 }

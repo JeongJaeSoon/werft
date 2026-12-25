@@ -4,7 +4,11 @@ import type {
   SlackSurfaceAction,
   SurfaceMembershipState,
 } from "@werft-ai/contracts";
-import type { Principal, SurfaceBindingRecord } from "@werft-ai/platform";
+import type {
+  Principal,
+  SurfaceBindingAdmin,
+  SurfaceBindingRecord,
+} from "@werft-ai/platform";
 import { receiptActorOf } from "@werft-ai/platform";
 import { and, eq, isNull, ne, sql } from "drizzle-orm";
 import { findPgError } from "../control-shared.ts";
@@ -17,6 +21,56 @@ import { bindingModeRead } from "./dm-rows.ts";
 // The statuses a deletion or a lost channel changes: a binding in use, one
 // waiting, one the bot left. A revoked, gone or legacy row stays.
 export const ACTIVE_OR_LEFT = new Set(["ready", "pending_approval", "left"]);
+
+/** What a save reads of the binding it writes over. */
+export const savedOver = {
+  id: surfaceBindings.id,
+  agentId: surfaceBindings.agentId,
+  status: surfaceBindings.status,
+  surfaceKind: surfaceBindings.surfaceKind,
+  mode: surfaceBindings.mode,
+  listen: surfaceBindings.listen,
+  home: surfaceBindings.home,
+  ceilingActions: surfaceBindings.ceilingActions,
+  ceilingDisclosure: surfaceBindings.ceilingDisclosure,
+  emergencyStoppedAt: surfaceBindings.emergencyStoppedAt,
+  emergencyStoppedBy: surfaceBindings.emergencyStoppedBy,
+  emergencyStopReason: surfaceBindings.emergencyStopReason,
+  externalShared: surfaceBindings.externalShared,
+};
+
+type SetInput = Parameters<SurfaceBindingAdmin["set"]>[0];
+type Settings = Pick<SetInput, "mode" | "home" | "ceiling">;
+/** A `set`, or a `change`, which leaves out what it keeps. */
+export type SaveInput = Omit<SetInput, keyof Settings> & Partial<Settings>;
+
+/**
+ * The settings a save writes: what it leaves out is kept from the row as it
+ * is locked now. Null when it leaves something out and there is no row.
+ */
+export function settingsOver(
+  input: Partial<Settings>,
+  current:
+    | {
+        mode: Settings["mode"];
+        home: boolean;
+        ceilingActions: string[];
+        ceilingDisclosure: Settings["ceiling"]["disclosure"];
+      }
+    | undefined,
+) {
+  const mode = input.mode ?? current?.mode;
+  const home = input.home ?? current?.home;
+  const ceiling =
+    input.ceiling ??
+    (current && {
+      actions: current.ceilingActions,
+      disclosure: current.ceilingDisclosure,
+    });
+  return mode === undefined || home === undefined || ceiling === undefined
+    ? null
+    : { mode, home, ceiling };
+}
 
 /** The live binding of an install's channel, or its DM row (`null`). */
 export function channelOf(installationId: string, channelId: string | null) {
@@ -65,6 +119,41 @@ export function isLiveConflict(error: unknown): boolean {
   return typeof constraint === "string" && LIVE_UNIQUE_INDEXES.has(constraint);
 }
 
+/**
+ * Whether a channel's agent account is on, as SQL over `surface_bindings`: as
+ * an admin set the channel, or, on a public channel no one set, as the agent's
+ * "every public channel" says. Never where Slack last said another
+ * organization shares the channel. A guest's pause is apart from this.
+ */
+export const agentAccountOn = () => sql<boolean>`(
+  NOT ${surfaceBindings.externalShared}
+  AND COALESCE(${surfaceBindings.agentAccount},
+    ${surfaceBindings.surfaceKind} = 'public_channel' AND (
+      SELECT a.agent_account_public_channels FROM agents a
+      WHERE a.id = ${surfaceBindings.agentId}),
+    false))`;
+
+/**
+ * The switch as a save writes it: unsent keeps the channel's (a new row is
+ * set by no one), and it is never turned on where Slack last said
+ * another organization shares the channel. Turning it on is the one thing that
+ * ends a pause a guest caused; any other save leaves the pause as it is.
+ */
+export function agentAccountWrite(
+  sent: boolean | undefined,
+  current: { externalShared: boolean } | undefined,
+):
+  | { agentAccount?: boolean; agentAccountGuestPausedAt?: null }
+  | "external_shared" {
+  if (sent === true && current?.externalShared === true) {
+    return "external_shared";
+  }
+  if (sent === true) {
+    return { agentAccount: true, agentAccountGuestPausedAt: null };
+  }
+  return sent === undefined ? {} : { agentAccount: sent };
+}
+
 type ReceiptOperation =
   | "set_surface_binding"
   | "request_surface_binding"
@@ -109,6 +198,7 @@ export async function writeReceipt(
       m1_judgments_per_hour: binding.m1JudgmentsPerHour,
       report_mode: binding.reportMode,
       home: binding.home,
+      agent_account: binding.agentAccount,
       ceiling: binding.ceiling,
       status: binding.status,
       revision: binding.revision,
@@ -134,6 +224,8 @@ export const bindingColumns = {
   ceilingDisclosure: surfaceBindings.ceilingDisclosure,
   home: surfaceBindings.home,
   memoryWritePolicy: surfaceBindings.memoryWritePolicy,
+  agentAccount: agentAccountOn(),
+  agentAccountGuestPausedAt: surfaceBindings.agentAccountGuestPausedAt,
   status: surfaceBindings.status,
   approvedAt: surfaceBindings.approvedAt,
   membershipState: surfaceBindings.membership,
@@ -252,3 +344,29 @@ export function recordOf(row: SurfaceBindingRow): SurfaceBindingRecord {
 export type LockedBinding = SurfaceBindingRecord & {
   approvedLifecycleUs: number | null;
 };
+
+// A public channel Slack was thought to have deleted has the bot in it
+// again: in use, as before.
+export async function reopenGone(
+  tx: Database,
+  current: LockedBinding,
+): Promise<void> {
+  await tx
+    .update(surfaceBindings)
+    .set({
+      status: "ready",
+      revision: sql`${surfaceBindings.revision} + 1`,
+      updatedAt: DB_NOW,
+    })
+    .where(eq(surfaceBindings.id, current.id));
+  const [after] = await tx
+    .select(bindingColumns)
+    .from(surfaceBindings)
+    .where(eq(surfaceBindings.id, current.id));
+  if (!after)
+    throw new Error(`surface binding ${current.id} vanished in its tx`);
+  await writeReceipt(tx, null, recordOf(after), "set_surface_binding", {
+    reason: "rejoined_channel",
+    previous_status: current.status,
+  });
+}

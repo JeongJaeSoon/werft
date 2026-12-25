@@ -1,10 +1,8 @@
-import {
-  eventToolCall,
-  type PendingRequest,
-  type SessionDetail as SessionDetailData,
-  type SessionEgressDenial,
-  type TurnSummary,
-  wakeupNoticeOf,
+import type {
+  PendingRequest,
+  SessionDetail as SessionDetailData,
+  SessionEgressDenial,
+  TurnSummary,
 } from "@werft-ai/contracts";
 import {
   Badge,
@@ -23,6 +21,7 @@ import {
   groupTools,
   sessionEndedAt,
 } from "./session-chat.tsx";
+import type { SessionWatching } from "./session-watching.ts";
 import { slackChannelWords } from "./slack-message-link.tsx";
 import { type BlockText, useBlockText } from "./text.ts";
 import { toolTarget } from "./tool-line.ts";
@@ -61,6 +60,8 @@ const TOOLS_SKIPPED = {
   shared_channel: "session.record.toolsSkipped.sharedChannel",
   requester: "session.record.toolsSkipped.requester",
   unconfirmed: "session.record.toolsSkipped.unconfirmed",
+  earlier_requester: "session.record.toolsSkipped.earlierRequester",
+  agent_turn: "session.record.toolsSkipped.agentTurn",
 } as const satisfies Record<
   NonNullable<TurnSummary["workspace_tools_skipped"]>,
   string
@@ -94,10 +95,10 @@ function groupLabel(at: string, now: number, t: BlockText, locale: string) {
 /**
  * The session's log in the activity tab, newest first and grouped by day:
  * its start and each message, the agent's replies and runs of tool calls,
- * the system events (a routine's start, a watch, a reminder, a wait for an
- * answer, a failure, the end), and notices such as a refused destination or
- * why a turn left the workspace's tools unused. Drawn from what the chat
- * already holds.
+ * the system events (a routine's start, a watch, what the agent went on from,
+ * a wait for an answer, a failure, the end), and notices such as a refused
+ * destination or why a turn left the workspace's tools unused. Drawn from what
+ * the chat already holds and what the host says is watched.
  */
 export function SessionRecord({
   session,
@@ -105,6 +106,7 @@ export function SessionRecord({
   turns,
   requests,
   egressDenials,
+  watching,
   now,
 }: {
   readonly session: SessionDetailData;
@@ -113,6 +115,8 @@ export function SessionRecord({
   readonly requests: readonly PendingRequest[] | undefined;
   /** Destinations the egress proxy refused, for those who may read them. */
   readonly egressDenials?: readonly SessionEgressDenial[] | undefined;
+  /** What the session watches, as far as this reader may see. */
+  readonly watching?: SessionWatching | undefined;
   readonly now: number;
 }) {
   const { t, formatMessage, locale } = useBlockText();
@@ -154,7 +158,7 @@ export function SessionRecord({
             // A routine the reader may not read is named nothing, deleted or not.
             what:
               routine && "name" in routine
-                ? routine.name
+                ? t("session.record.routineName", { name: routine.name })
                 : routine && "deleted" in routine
                   ? t("session.head.routineDeleted")
                   : undefined,
@@ -164,8 +168,21 @@ export function SessionRecord({
           started = true;
           continue;
         }
-        // The agent's own turn is no person's message.
-        if (kind === "agent") continue;
+        // The agent's own turn is no person's message: it says what it went
+        // on from, when the reader may know.
+        if (kind === "agent") {
+          const from = watching?.continued.get(item.turn.turn_id);
+          if (from !== undefined) {
+            out.push({
+              id: item.id,
+              at: item.at,
+              tag: t("session.record.continued"),
+              what: from,
+              meta: [clock(item.at)],
+            });
+          }
+          continue;
+        }
         const person = item.turn.created_by?.display_name ?? t("sessions.none");
         const from =
           item.turn.channel === "slack"
@@ -182,16 +199,7 @@ export function SessionRecord({
         });
         started = true;
       } else if (item.kind === "reply") {
-        if (item.reminder) {
-          out.push({
-            id: item.id,
-            at: item.at,
-            tag: t("session.record.reminder"),
-            what: brief(item.text),
-            status: { dot: "idle", label: t("session.record.sent") },
-            meta: [clock(item.at)],
-          });
-        } else if (item.error) {
+        if (item.error) {
           out.push({
             id: item.id,
             at: item.at,
@@ -219,9 +227,7 @@ export function SessionRecord({
           what: t("session.chat.tools", { count: item.calls.length }),
           under: `${agent} · ${clock(first.at)}`,
         });
-      } else if (item.kind === "reminder") {
-        // Its watch row is drawn from the notices below.
-      } else {
+      } else if (item.kind !== "reminder" && item.kind !== "reminded") {
         out.push({
           id: item.id,
           at: item.at,
@@ -232,124 +238,14 @@ export function SessionRecord({
       }
     }
 
-    const wakeups = events.flatMap((frame, index) => {
-      const notice =
-        frame.payload.event === "system"
-          ? wakeupNoticeOf(frame.payload.data)
-          : null;
-      return notice ? [{ notice, frame, index }] : [];
-    });
-    const current = session.wakeup;
-    // What the engine asked of its wakeup tool: the events say when a watch is
-    // due, and only these say what it was for and whether the agent stopped it.
-    const asked = events.flatMap(({ payload, attemptId }, index) => {
-      if (payload.event !== "assistant") return [];
-      const call = eventToolCall(payload.data);
-      // A subagent's wakeups are not the session's.
-      const { parent_tool_use_id } = payload.data as {
-        parent_tool_use_id?: unknown;
-      };
-      if (call?.name !== "ScheduleWakeup" || parent_tool_use_id != null)
-        return [];
-      const { stop, prompt } = call.input as {
-        stop?: unknown;
-        prompt?: unknown;
-      };
-      return [{ index, attemptId, stop: stop === true, prompt }];
-    });
-    /** False only when the agent stopped the one and then watched for something else. */
-    const tookItsPlace = (
-      one: (typeof wakeups)[number],
-      other: (typeof wakeups)[number],
-    ) => {
-      const mine = asked.filter(
-        (call) => call.attemptId === one.frame.attemptId,
-      );
-      const stopped = mine.some(
-        (call) =>
-          call.stop && call.index > one.index && call.index < other.index,
-      );
-      if (!stopped) return true;
-      const promptOf = (before: number) =>
-        mine.filter((call) => !call.stop && call.index < before).pop()?.prompt;
-      const prompt = promptOf(one.index);
-      return typeof prompt === "string" && prompt === promptOf(other.index);
-    };
-    const watch = (
-      id: string,
-      at: string,
-      closing?: (typeof wakeups)[number],
-      pending?: SessionDetailData["wakeup"],
-    ) => {
-      const next = !closing && pending?.state === "next";
+    for (const row of watching?.rows ?? []) {
       out.push({
-        id: `watch:${id}`,
-        at,
+        ...row,
+        id: `watch:${row.id}`,
         tag: t("session.record.watch"),
-        status: closing
-          ? {
-              dot: "idle",
-              label: t(
-                closing.notice.kind === "fired"
-                  ? "session.record.ended"
-                  : "session.record.paused",
-              ),
-            }
-          : next
-            ? { dot: "run", label: t("session.record.watching") }
-            : { dot: "idle", label: t("session.record.paused") },
-        meta: closing
-          ? [clock(closing.frame.occurredAt)]
-          : pending
-            ? [
-                next
-                  ? t("session.record.nextCheck", { time: clock(pending.at) })
-                  : clock(pending.at),
-              ]
-            : [],
-        by: closing ? undefined : pending?.asked_by?.display_name,
+        what: brief(row.what),
       });
-    };
-    let currentSeen = false;
-    for (const { notice, frame, index } of wakeups) {
-      if (notice.kind !== "set") continue;
-      // What happens to this one first: it closes, or the same engine, which
-      // holds one wakeup, sets another in its place.
-      const next = wakeups.find(
-        (other) =>
-          other.index > index &&
-          (other.notice.at === notice.at
-            ? other.notice.kind !== "set"
-            : other.notice.kind === "set" &&
-              frame.attemptId !== null &&
-              other.frame.attemptId === frame.attemptId),
-      );
-      if (
-        next?.notice.kind === "set" &&
-        tookItsPlace({ notice, frame, index }, next)
-      )
-        continue;
-      const closing = next?.notice.kind === "set" ? undefined : next;
-      const isCurrent =
-        current !== null &&
-        current !== undefined &&
-        Date.parse(current.at) === Date.parse(notice.at);
-      currentSeen ||= isCurrent;
-      watch(
-        frame.id,
-        frame.occurredAt,
-        closing,
-        isCurrent ? current : undefined,
-      );
     }
-    // A wakeup the session knows that the event window no longer holds.
-    if (current && !currentSeen)
-      watch(
-        "current",
-        current.set_at ?? new Date(now).toISOString(),
-        undefined,
-        current,
-      );
 
     for (const request of requests ?? []) {
       const approval = request.kind === "permission";
@@ -397,6 +293,7 @@ export function SessionRecord({
     egressDenials,
     requests,
     session,
+    watching,
     now,
     agent,
     formatMessage,

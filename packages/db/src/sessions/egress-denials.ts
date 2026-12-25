@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import {
+  EGRESS_CONNECTION_DENIAL_REASONS,
   EGRESS_DENIAL_HINTS,
   EGRESS_DENIAL_REASONS,
   type EgressDenialHint,
@@ -105,6 +106,9 @@ export async function keepEgressDenial(
   },
 ): Promise<"recorded" | "counted"> {
   const stored = storedEgressHost(refusal.host);
+  const ofConnection = EGRESS_CONNECTION_DENIAL_REASONS.find(
+    (one) => one === refusal.reason,
+  );
   // created_at's own default, so a first refusal's three times are one.
   const at = sql<Date>`now()`;
   const [row] = await tx
@@ -117,7 +121,13 @@ export async function keepEgressDenial(
       host: stored.host,
       hostTruncated: stored.truncated,
       port: refusal.port,
-      reason: refusal.reason ?? null,
+      // A turn's first connection reason stands for a destination and method.
+      reason:
+        ofConnection === undefined
+          ? ((refusal.reason as typeof egressDenials.$inferInsert.reason) ??
+            null)
+          : null,
+      connectionReason: ofConnection ?? null,
       method: refusal.method ?? null,
       hint: refusal.hint ?? null,
       credentialRoute: refusal.credentialRoute ?? false,
@@ -292,6 +302,7 @@ export function createPostgresEgressDenialRead(
           host: egressDenials.host,
           port: egressDenials.port,
           reason: egressDenials.reason,
+          connectionReason: egressDenials.connectionReason,
           method: egressDenials.method,
           hint: egressDenials.hint,
           createdAt: egressDenials.createdAt,
@@ -328,7 +339,7 @@ export function createPostgresEgressDenialRead(
           host: row.host,
           port: row.port,
           created_at: row.createdAt.toISOString(),
-          reason: row.reason ?? "not_listed",
+          reason: row.connectionReason ?? row.reason ?? "not_listed",
           ...(row.method === null ? {} : { method: row.method }),
           ...(row.hint === null ? {} : { hint: row.hint }),
         })),
@@ -391,7 +402,7 @@ async function summaries(
           min(r.first_at) AS first_at, max(r.last_at) AS last_at,
           max(r.last_at)::text AS cursor_at,
           count(DISTINCT (r.attempt_id, r.turn_id))::int AS denied_turns,
-          array_agg(DISTINCT coalesce(r.reason, 'not_listed')) AS reasons,
+          array_agg(DISTINCT coalesce(r.connection_reason, r.reason, 'not_listed')) AS reasons,
           array_remove(array_agg(DISTINCT r.method), NULL) AS methods,
           array_remove(array_agg(DISTINCT r.hint), NULL) AS hints
         FROM (
@@ -399,7 +410,7 @@ async function summaries(
             d.host, d.port, d.attempt_id, d.turn_id,
             coalesce(d.first_at, d.created_at) AS first_at,
             coalesce(d.last_at, d.created_at) AS last_at,
-            d.reason, d.method, d.hint
+            d.reason, d.connection_reason, d.method, d.hint
           FROM ${egressDenials} d
           JOIN ${sessions} ON ${sessions.id} = d.session_id
           WHERE ${sessions.workspaceId} = ${workspaceId}::uuid

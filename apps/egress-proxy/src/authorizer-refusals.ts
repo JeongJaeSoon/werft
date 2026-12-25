@@ -1,8 +1,22 @@
 import {
   BUDGET_EXCEEDED,
+  CREDENTIAL_REFUSAL_REASONS,
   PACKAGES_OFF_REASONS,
 } from "./credential-constants.ts";
-import { RECEIPT_ID } from "./provider-line-hold.ts";
+import { hasReasonCode, RECEIPT_ID, receiptOf } from "./provider-line-hold.ts";
+
+/** What a worker is told of a refused credential: its receipt, and why when there are words for it. */
+export function credentialRefused(body: unknown): string {
+  const receiptId = receiptOf(body);
+  const said =
+    receiptId === null
+      ? "egress token refused"
+      : `egress denied: credential_unbound (receipt ${receiptId})`;
+  for (const [code, why] of CREDENTIAL_REFUSAL_REASONS) {
+    if (hasReasonCode(body, code)) return `${said}: ${why}`;
+  }
+  return said;
+}
 
 export type PackagesOff = { agentId: string | null; cause: string | null };
 
@@ -64,6 +78,45 @@ export function budgetRefusalLog(
     `Provider call refused: ${refusedBy} budget`,
     { session_id: sessionId, refused_by: refusedBy, budget_owner: budgetOwner },
   ];
+}
+
+const PROVIDER_REFUSALS = new Set([
+  "authentication_error",
+  "billing_error",
+  "invalid_api_key",
+  "invalid_request_error",
+  "permission_error",
+]);
+
+// As Werkzeug and Django, webpack, and Vite word their check of the header.
+const HOST_REFUSED =
+  /\binvalid host\b|\bhost header\b|\bthis host \([^)]*\) is not allowed\b/i;
+
+/**
+ * What kind of refusal a provider's 401 or 403 is, for the log. Only words
+ * from here go to it: the answer may echo the request or the credential. A
+ * 401 whose answer does not say is a bad key; a 403 may be a right not given.
+ */
+export function refusalKindOf(answer: string | null, status: number): string {
+  const said = answer === null ? "unreadable" : kindSaidBy(answer);
+  return status === 401 && UNSAID.has(said) ? "authentication_error" : said;
+}
+
+const UNSAID = new Set(["unreadable", "empty", "unrecognized"]);
+
+function kindSaidBy(answer: string): string {
+  if (answer === "") return "empty";
+  let error: { code?: unknown; type?: unknown } | undefined;
+  try {
+    error = JSON.parse(answer)?.error;
+  } catch {
+    // Not JSON: a local server's own page or line.
+  }
+  // The code is the narrower of the two.
+  for (const named of [error?.code, error?.type]) {
+    if (typeof named === "string" && PROVIDER_REFUSALS.has(named)) return named;
+  }
+  return HOST_REFUSED.test(answer) ? "host_not_allowed" : "unrecognized";
 }
 
 export function isBudgetRefusal(body: unknown): body is object {

@@ -13,13 +13,16 @@ import type {
   InspectedAuthority,
   ProxyRequest,
 } from "./request.ts";
+import type { Exchange } from "./request-ends.ts";
 import type { ClientHelloCursor } from "./tls.ts";
 import type { UnlistedOpen } from "./unlisted.ts";
 
 /**
  * A CONNECT this proxy ends TLS on, because an entry for its address names
- * methods or paths: every request read inside is judged by `rules` and sent
- * only to an address the CONNECT was judged at (intercept.ts).
+ * methods or paths, or an API connection has a key for it: every request read
+ * inside is judged by `rules` and sent only to an address the CONNECT was
+ * judged at (intercept.ts). With `opened.connection`, each is also asked
+ * about.
  */
 export type Inspected = InspectedAuthority & {
   rules: readonly EntryRule[];
@@ -60,6 +63,13 @@ export type EgressProxyServer = {
    * by line, and the longest any of them stood.
    */
   stood(): Record<Lane, { connections: number; longestMs: number }>;
+  /**
+   * Takes no new connection and reads no further request; resolves once every
+   * client connection has ended.
+   */
+  drain(): Promise<void>;
+  /** Client connections open now. */
+  open(): number;
   stop(): void;
 };
 
@@ -185,6 +195,8 @@ export type ClientState = {
   upstream: Socket<undefined> | null;
   /** Counts the bytes of the exchange in flight; null when it is not counted. */
   access: AccessCounter | null;
+  /** The API connection request in flight, until its end is told. */
+  exchange: Exchange | null;
 };
 
 /** What the connection's two queues hold together, in bytes. */

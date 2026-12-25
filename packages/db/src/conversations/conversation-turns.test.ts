@@ -12,8 +12,8 @@ import { drizzle } from "drizzle-orm/pglite";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { SLACK_WAKE_CHANNEL } from "../slack-wake.ts";
-import { deleteConversationRecords } from "../surface/conversation-records.ts";
 import { purgeUnknownSlackSourceMarks } from "../surface/slack-source-marks.ts";
+import { removeAllRecords } from "../testing/conversation-records.ts";
 import { endedConversationTurn } from "../testing/conversation-turn-ends.ts";
 import { withAdminTeam } from "../testing/fixture-agent.ts";
 import { fixtureTeam } from "../testing/fixture-team.ts";
@@ -38,7 +38,6 @@ describe("conversation turns (0345)", () => {
   let db: Database;
   let workspaceId: string;
   let agentId: string;
-  let adminId: string;
   let conversationId: ConversationId;
   let topicId: ConversationTopicId;
 
@@ -127,18 +126,9 @@ describe("conversation turns (0345)", () => {
     db = drizzle(client, { schema }) as unknown as Database;
     workspaceId = randomUUID();
     agentId = randomUUID();
-    adminId = randomUUID();
     await client.query(
       "INSERT INTO workspaces (id, slug, name) VALUES ($1, 'acme', 'acme')",
       [workspaceId],
-    );
-    await client.query(
-      "INSERT INTO users (id, email, display_name) VALUES ($1, 'admin@example.invalid', 'admin')",
-      [adminId],
-    );
-    await client.query(
-      "INSERT INTO memberships (workspace_id, user_id, role) VALUES ($1, $2, 'admin')",
-      [workspaceId, adminId],
     );
     const team = await fixtureTeam(db, workspaceId);
     await client.query(
@@ -316,12 +306,7 @@ describe("conversation turns (0345)", () => {
     expect(await recordTurnRepositoryRead(db, { turnId, place })).toBe(
       "recorded",
     );
-    const result = await deleteConversationRecords(db, {
-      conversationId,
-      by: "admin@example.invalid",
-    });
-    expect(result).toMatchObject({
-      outcome: "deleted",
+    expect(await removeAllRecords(db, conversationId)).toMatchObject({
       counts: { engagements: 1, turns: 1 },
     });
     expect(await count("SELECT count(*) AS n FROM conversation_turns")).toBe(0);
@@ -345,22 +330,11 @@ describe("conversation turns (0345)", () => {
       await createPostgresContextFragmentSource(db).read(channelKey())
     ).fragments;
     expect(fragments.filter((f) => f.kind === "engagement")).toHaveLength(0);
-    const [receipt] = (
-      await client.query<{ result: { turns: number } }>(
-        "SELECT result FROM receipts WHERE operation = 'delete_conversation_records'",
-      )
-    ).rows;
-    expect(receipt?.result.turns).toBe(1);
   });
 
   test("an admin delete marks a message only a turn read, unless a turn of a session holds it", async () => {
     await begun({ sources: ["1700000000.001100", "1700000000.001200"] });
-    const result = await deleteConversationRecords(db, {
-      conversationId,
-      by: "admin@example.invalid",
-    });
-    expect(result).toMatchObject({
-      outcome: "deleted",
+    expect(await removeAllRecords(db, conversationId)).toMatchObject({
       counts: { turns: 1, marked: 2 },
     });
     const marks = await client.query(
@@ -550,10 +524,7 @@ describe("conversation turns (0345)", () => {
       const taken = await take("key-3", "kept");
       if (taken.outcome !== "taken") throw new Error(taken.outcome);
       await begun();
-      await deleteConversationRecords(db, {
-        conversationId,
-        by: "admin@example.invalid",
-      });
+      await removeAllRecords(db, conversationId);
       expect(
         await count(
           "SELECT count(*) AS n FROM conversation_turns WHERE origin = 'web_input'",

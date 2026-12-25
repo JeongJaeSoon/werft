@@ -1,0 +1,697 @@
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { randomUUID } from "node:crypto";
+import type { PGlite } from "@electric-sql/pglite";
+import type { SessionShareScope } from "@werft-ai/contracts";
+import type { SessionViewer } from "@werft-ai/platform";
+import { migratedPGlite } from "@werft-ai/testkit/pglite";
+import { and, eq } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/pglite";
+import {
+  createPostgresRoutineStore,
+  createPostgresSessionCleanupAdmin,
+  createPostgresSessionReader,
+} from "../index.ts";
+import type { Database } from "../queries.ts";
+import * as schema from "../schema.ts";
+import { fixtureTeam } from "../testing/fixture-team.ts";
+import { routineInput } from "../testing/routines.ts";
+import { seedSessionCleanup } from "../testing/session-cleanups.ts";
+import { makeFixtureRelease, TEST_MODEL } from "../testing/spec-pins.ts";
+import { createDatabaseAgentAuthority } from "./agent-authority.ts";
+import {
+  createPostgresSessionShareStore,
+  sessionAudienceCount,
+  sessionVisibilityBranches,
+  sessionVisibleTo,
+  submittedSessionsInShare,
+} from "./session-shares.ts";
+
+// An agent one team manages and another uses. Every session is the starter's.
+// The named person may not use the agent; only a people share reaches them.
+
+const ws = randomUUID();
+const people = {
+  starter: randomUUID(),
+  inside: randomUUID(),
+  usage: randomUUID(),
+  named: randomUUID(),
+};
+type Who = keyof typeof people;
+const PEOPLE = Object.keys(people) as Who[];
+const conversation = {
+  dm: randomUUID(),
+  private: randomUUID(),
+  public: randomUUID(),
+};
+type Origin = keyof typeof conversation | "console";
+const teams = { usage: randomUUID(), managing: "" };
+const sessionOf = new Map<string, string>();
+
+let client: PGlite;
+let db: Database;
+let agentId: string;
+let routineId: string;
+
+const EVERY_SCOPE: SessionShareScope[] = [
+  "workspace",
+  "people",
+  "team",
+  "private",
+];
+const MADE: [Origin, SessionShareScope[]][] = [
+  ["console", EVERY_SCOPE],
+  ["dm", EVERY_SCOPE],
+  ["public", [...EVERY_SCOPE, "private_channel"]],
+  ["private", [...EVERY_SCOPE, "private_channel"]],
+];
+
+beforeAll(async () => {
+  client = await migratedPGlite();
+  db = drizzle(client, { schema }) as unknown as Database;
+  const releaseId = await makeFixtureRelease(db, {
+    workspaceId: ws,
+    model: TEST_MODEL,
+  });
+  const [release] = await db
+    .select({ agentId: schema.agentReleases.agentId })
+    .from(schema.agentReleases)
+    .where(eq(schema.agentReleases.id, releaseId));
+  agentId = release?.agentId as string;
+  for (const id of Object.values(people)) {
+    await db
+      .insert(schema.users)
+      .values({ id, email: `${id}@example.invalid`, displayName: "person" });
+    await db
+      .insert(schema.memberships)
+      .values({ workspaceId: ws, userId: id, role: "member" });
+  }
+  const managing = await fixtureTeam(db, ws);
+  teams.managing = managing;
+  await db
+    .insert(schema.memberTeams)
+    .values({ id: teams.usage, workspaceId: ws, name: "users" });
+  await db
+    .update(schema.agents)
+    .set({ managingTeamId: managing, activeReleaseId: releaseId })
+    .where(eq(schema.agents.id, agentId));
+  for (const [teamId, userId] of [
+    [managing, people.inside],
+    [teams.usage, people.usage],
+    [teams.usage, people.starter],
+  ] as const) {
+    await db
+      .insert(schema.memberTeamMembers)
+      .values({ id: randomUUID(), workspaceId: ws, teamId, userId });
+  }
+  await db
+    .insert(schema.agentUsage)
+    .values({ agentId, workspaceId: ws, scope: "private" })
+    .onConflictDoUpdate({
+      target: schema.agentUsage.agentId,
+      set: { scope: "private" },
+    });
+  await db
+    .insert(schema.agentUsageTargets)
+    .values({ agentId, workspaceId: ws, teamId: teams.usage });
+  const installationId = randomUUID();
+  await db.insert(schema.slackInstallations).values({
+    id: installationId,
+    workspaceId: ws,
+    appId: "A0DOOR",
+    teamId: "T0DOOR",
+  });
+  for (const kind of ["public", "private"] as const) {
+    const channelId = `C0${kind.toUpperCase()}`;
+    await db.insert(schema.surfaceBindings).values({
+      id: randomUUID(),
+      workspaceId: ws,
+      agentId,
+      surface: "slack",
+      installationId,
+      externalSurfaceId: channelId,
+      surfaceKind: `${kind}_channel`,
+      mode: "on",
+      ceilingActions: [],
+      ceilingDisclosure: "summary",
+    });
+    await db.insert(schema.channelContexts).values({
+      id: randomUUID(),
+      workspaceId: ws,
+      teamId: "T0DOOR",
+      channelId,
+    });
+    await db.insert(schema.conversations).values({
+      id: conversation[kind],
+      workspaceId: ws,
+      agentId,
+      kind: "channel",
+      teamId: "T0DOOR",
+      channelId,
+    });
+  }
+  await db.insert(schema.conversations).values({
+    id: conversation.dm,
+    workspaceId: ws,
+    agentId,
+    kind: "dm",
+    personUserId: people.starter,
+  });
+  const world = { workspaceId: ws, agentId, installationId, sessionId: "" };
+  routineId = (await createPostgresRoutineStore(db).create(routineInput(world)))
+    .id;
+  for (const [origin, scopes] of MADE) {
+    for (const scope of scopes) {
+      const id = randomUUID();
+      sessionOf.set(`${origin}/${scope}`, id);
+      await db.insert(schema.sessions).values({
+        id,
+        ownerId: ws,
+        workspaceId: ws,
+        repoUrl: "https://example.invalid/repo.git",
+        branch: "main",
+        createdByUserId: people.starter,
+        parentConversationId:
+          origin === "console" ? null : conversation[origin],
+        agentReleaseId: releaseId,
+        // A live session needs a spec pin; no decision reads the status.
+        status: "stopped",
+        title: "titled",
+        titleSource: "user",
+      });
+      await seedSessionCleanup(db, {
+        sessionId: id,
+        workspaceId: ws,
+        state: "notified",
+      });
+      const endedAt = new Date(Date.UTC(2026, 0, sessionOf.size));
+      await db.insert(schema.routineRuns).values({
+        id: randomUUID(),
+        routineId,
+        scheduledAt: endedAt,
+        endedAt,
+        state: "ended",
+        sessionId: id,
+      });
+      if (scope === "workspace") continue;
+      await db.insert(schema.sessionShares).values({
+        sessionId: id,
+        ownerId: ws,
+        workspaceId: ws,
+        scope,
+        revision: 1,
+      });
+      if (scope === "people" || scope === "team") {
+        await db.insert(schema.sessionShareTargets).values({
+          id: randomUUID(),
+          workspaceId: ws,
+          sessionId: id,
+          ...(scope === "people"
+            ? { userId: people.named }
+            : { teamId: teams.usage }),
+          addedBy: people.starter,
+        });
+      }
+    }
+  }
+}, 60_000);
+
+afterAll(() => client.close());
+
+// The viewer as the policy judges it, the channel's members given.
+const viewerOf = (who: Who, present: string[]) =>
+  viewerWith(people[who], present);
+async function viewerWith(
+  userId: string,
+  present: string[],
+): Promise<SessionViewer> {
+  return {
+    userId,
+    apiKeyId: null,
+    agentIds:
+      (await createDatabaseAgentAuthority(db).usableAgents?.(ws, {
+        userId,
+        role: "member",
+        keyAgentId: null,
+      })) ?? [],
+    privateChannels: present,
+  };
+}
+
+const named = (ids: Iterable<string>) => {
+  const seen = new Set(ids);
+  return [...sessionOf].flatMap(([name, id]) => (seen.has(id) ? [name] : []));
+};
+
+/** What the viewer lists, page by page; a detail and the count must agree. */
+async function listed(viewer: SessionViewer): Promise<string[]> {
+  const reader = createPostgresSessionReader(db);
+  const shares = createPostgresSessionShareStore(db);
+  const ids: string[] = [];
+  let cursor: string | undefined;
+  do {
+    const page = await reader.listSessions(ws, { limit: 2, cursor }, viewer);
+    // A row left out never makes a short page.
+    if (page.next_cursor !== null) expect(page.items).toHaveLength(2);
+    ids.push(...page.items.map((item) => item.id));
+    cursor = page.next_cursor ?? undefined;
+  } while (cursor !== undefined);
+  const details = [];
+  for (const id of sessionOf.values()) {
+    if (await shares.visibleTo(ws, id, viewer)) details.push(id);
+  }
+  expect(named(details)).toEqual(named(ids));
+  const atOnce = await db
+    .select({ id: schema.sessions.id })
+    .from(schema.sessions)
+    .where(sessionVisibleTo(db, viewer, "view_session", true));
+  expect(named(atOnce.map(({ id }) => id))).toEqual(named(ids));
+  const { counts } = await reader.countSessions(ws, {}, viewer);
+  expect(Object.values(counts).reduce((sum, n) => sum + n, 0)).toBe(ids.length);
+  const byAgent = await reader.countSessions(ws, { by: "agent" }, viewer);
+  expect(byAgent.counts).toEqual(counts);
+  // The candidate sets a count reads miss nothing the list shows.
+  for (const ofThousands of [false, true]) {
+    const candidates = new Set<string>();
+    for (const branch of sessionVisibilityBranches(db, viewer, ofThousands)) {
+      for (const row of await db
+        .select({ id: schema.sessions.id })
+        .from(schema.sessions)
+        .where(branch)) {
+        candidates.add(row.id);
+      }
+    }
+    expect(ids.filter((id) => !candidates.has(id))).toEqual([]);
+  }
+  // Lists that keep an unseen session's row name only the seen ones.
+  const all = sessionOf.size;
+  const cleanups = await createPostgresSessionCleanupAdmin(db).list({
+    workspaceId: ws,
+    viewer,
+    list: "notified",
+    cursor: undefined,
+    limit: all,
+  });
+  expect(cleanups.items).toHaveLength(all);
+  expect(
+    named(
+      cleanups.items.flatMap((item) => (item.title ? [item.sessionId] : [])),
+    ),
+  ).toEqual(named(ids));
+  const { runs } = await createPostgresRoutineStore(db).runPage(routineId, {
+    viewer,
+    size: all,
+  });
+  expect(runs).toHaveLength(all);
+  expect(named(runs.flatMap((run) => run.sessionId ?? []))).toEqual(named(ids));
+  return named(ids);
+}
+
+/** Who sees each session of `origin`, by share scope. */
+async function seenBy(origin: Origin, present: string[]) {
+  const table: Record<string, Who[]> = {};
+  for (const [at, scopes] of MADE) {
+    if (at === origin) for (const scope of scopes) table[scope] = [];
+  }
+  for (const who of PEOPLE) {
+    for (const name of await listed(await viewerOf(who, present))) {
+      const [at, scope] = name.split("/") as [Origin, string];
+      if (at === origin) table[scope]?.push(who);
+    }
+  }
+  return table;
+}
+
+describe("a session passes the door of where it was asked for, then its share", () => {
+  test("a console session has no door: its share alone says", async () => {
+    expect(await seenBy("console", [])).toEqual({
+      workspace: ["starter", "inside"],
+      people: ["starter", "named"],
+      team: ["starter", "usage"],
+      private: ["starter"],
+    });
+  });
+
+  test("a DM's is its person's alone, whatever its share", async () => {
+    const everyChannel = Object.values(conversation);
+    for (const present of [[], everyChannel]) {
+      expect(
+        await seenBy(
+          "dm",
+          present.filter((id) => id !== conversation.dm),
+        ),
+      ).toEqual({
+        workspace: ["starter"],
+        people: ["starter"],
+        team: ["starter"],
+        private: ["starter"],
+      });
+    }
+  });
+
+  test("a public channel's needs the use of its agent, a share naming someone who has none included", async () => {
+    expect(await seenBy("public", [])).toEqual({
+      workspace: ["starter", "inside", "usage"],
+      people: ["starter"],
+      team: ["starter", "usage"],
+      private: ["starter"],
+      // Still held to the channel it was private in.
+      private_channel: [],
+    });
+  });
+
+  test("a private channel's needs being in it now, its starter included", async () => {
+    const none = { workspace: [], people: [], team: [], private: [] };
+    expect(await seenBy("private", [])).toEqual({
+      ...none,
+      private_channel: [],
+    });
+    expect(await seenBy("private", [conversation.private])).toEqual({
+      workspace: ["starter", "inside"],
+      people: ["starter", "named"],
+      team: ["starter", "usage"],
+      private: ["starter"],
+      private_channel: PEOPLE,
+    });
+  });
+
+  test("its starter loses a public channel's when they may no longer use the agent, and keeps the console's and the DM's", async () => {
+    const mine = eq(schema.memberTeamMembers.userId, people.starter);
+    await db
+      .update(schema.memberTeamMembers)
+      .set({ removedAt: new Date() })
+      .where(mine);
+    try {
+      const seen = await listed(await viewerOf("starter", []));
+      expect(new Set(seen.map((name) => name.split("/")[0]))).toEqual(
+        new Set(["console", "dm"]),
+      );
+    } finally {
+      await db
+        .update(schema.memberTeamMembers)
+        .set({ removedAt: null })
+        .where(mine);
+    }
+  });
+
+  test("a key sees a public channel's by the agents it may use, never a private channel's or another's DM", async () => {
+    const seen = await listed({
+      userId: null,
+      apiKeyId: randomUUID(),
+      keyAgentId: agentId,
+      agentIds: [agentId],
+      privateChannels: Object.values(conversation),
+    });
+    expect(seen).toEqual(["console/workspace", "public/workspace"]);
+  });
+
+  test("[보안] one told of other channels is no guest's, their own or in every channel though they are; a member sees it as before", async () => {
+    const marked = sessionOf.get("public/workspace") as string;
+    const starter = await viewerOf("starter", [conversation.private]);
+    const guest: SessionViewer = {
+      ...starter,
+      guest: { publicIn: Object.values(conversation), dms: true },
+    };
+    const before = await listed(starter);
+    expect(await listed(guest)).toEqual(before);
+    const mark = (closedToGuests: boolean) =>
+      db
+        .update(schema.sessions)
+        .set({ closedToGuests })
+        .where(eq(schema.sessions.id, marked));
+    await mark(true);
+    try {
+      expect(await listed(starter)).toEqual(before);
+      expect(await listed(guest)).toEqual(
+        before.filter((name) => name !== "public/workspace"),
+      );
+    } finally {
+      await mark(false);
+    }
+  });
+
+  test("one told of other channels is seen by the use of its agent as any public channel's, and by no guest who has that use", async () => {
+    const marked = sessionOf.get("public/workspace") as string;
+    const user = await viewerOf("usage", []);
+    const before = await listed(user);
+    expect(before).toContain("public/workspace");
+    await db
+      .update(schema.sessions)
+      .set({ closedToGuests: true })
+      .where(eq(schema.sessions.id, marked));
+    try {
+      expect(await listed(user)).toEqual(before);
+      for (const viewer of [
+        {
+          ...user,
+          guest: { publicIn: Object.values(conversation), dms: true },
+        },
+        { ...user, agentIds: [] },
+        await viewerOf("named", []),
+      ]) {
+        expect(await listed(viewer)).not.toContain("public/workspace");
+      }
+    } finally {
+      await db
+        .update(schema.sessions)
+        .set({ closedToGuests: false })
+        .where(eq(schema.sessions.id, marked));
+    }
+  });
+
+  test("a guest keeps only the public channels they are in, their DMs while let in, and the console's", async () => {
+    const origins = async (viewer: SessionViewer) =>
+      new Set((await listed(viewer)).map((name) => name.split("/")[0]));
+    const starter = await viewerOf("starter", [conversation.private]);
+    const guest = (publicIn: string[], dms = true): SessionViewer => ({
+      ...starter,
+      guest: { publicIn, dms },
+    });
+    const all = new Set(["console", "dm", "public", "private"]);
+    expect(await origins(starter)).toEqual(all);
+    expect(await origins(guest([conversation.public]))).toEqual(all);
+    expect(await origins(guest([]))).toEqual(
+      new Set(["console", "dm", "private"]),
+    );
+    expect(await origins({ ...guest([], false), privateChannels: [] })).toEqual(
+      new Set(["console"]),
+    );
+    // Being in it opens nothing they may not use the agent of.
+    expect(
+      await origins({ ...guest([conversation.public]), agentIds: [] }),
+    ).toEqual(new Set(["console", "dm", "private"]));
+    // Nor does using the agent open another's session to them.
+    const user = await viewerOf("usage", []);
+    expect(await listed(user)).toContain("public/workspace");
+    expect(
+      await listed({
+        ...user,
+        guest: { publicIn: [conversation.public], dms: true },
+      }),
+    ).toEqual(["console/team", "public/team"]);
+    // Which public channels there are to ask about, for one session and all.
+    const shares = createPostgresSessionShareStore(db);
+    const place = {
+      conversationId: conversation.public,
+      agentId,
+      channelId: "C0PUBLIC",
+    };
+    expect(await shares.publicChannels(ws, null)).toEqual([place]);
+    const asked = Object.fromEntries(
+      await Promise.all(
+        [
+          "console/workspace",
+          "dm/workspace",
+          "public/workspace",
+          "public/private_channel",
+          "private/workspace",
+        ].map(async (name) => [
+          name,
+          await shares.publicChannels(ws, sessionOf.get(name) as string),
+        ]),
+      ),
+    );
+    expect(asked).toEqual({
+      "console/workspace": [],
+      "dm/workspace": [],
+      "public/workspace": [place],
+      "public/private_channel": [],
+      "private/workspace": [],
+    });
+  });
+
+  test("a person let in by two teams, a share naming them and a private channel at once keeps what each alone still opens", async () => {
+    const userId = randomUUID();
+    const { sessionShareTargets, memberTeamMembers, memberships, users } =
+      schema;
+    await db.insert(users).values({
+      id: userId,
+      email: `${userId}@example.invalid`,
+      displayName: "person",
+    });
+    await db
+      .insert(memberships)
+      .values({ workspaceId: ws, userId, role: "member" });
+    for (const teamId of [teams.managing, teams.usage]) {
+      await db
+        .insert(memberTeamMembers)
+        .values({ id: randomUUID(), workspaceId: ws, teamId, userId });
+    }
+    for (const [origin] of MADE) {
+      await db.insert(sessionShareTargets).values({
+        id: randomUUID(),
+        workspaceId: ws,
+        sessionId: sessionOf.get(`${origin}/people`) as string,
+        userId,
+        addedBy: people.starter,
+      });
+    }
+    const seen = async (present: string[]) =>
+      listed(await viewerWith(userId, present));
+    const leaves = (teamId: string) =>
+      db
+        .update(memberTeamMembers)
+        .set({ removedAt: new Date() })
+        .where(
+          and(
+            eq(memberTeamMembers.userId, userId),
+            eq(memberTeamMembers.teamId, teamId),
+          ),
+        );
+    const by = (origins: string[], scopes: string[]) =>
+      origins.flatMap((origin) => scopes.map((scope) => `${origin}/${scope}`));
+    const three = ["workspace", "people", "team"];
+    try {
+      expect(await seen([conversation.private])).toEqual([
+        ...by(["console", "public", "private"], three),
+        "private/private_channel",
+      ]);
+      expect(await seen([])).toEqual(by(["console", "public"], three));
+      await leaves(teams.managing);
+      expect(await seen([conversation.private])).toEqual([
+        ...by(["console"], ["people", "team"]),
+        // One who may use the agent sees its sessions in a public channel.
+        ...by(["public"], three),
+        ...by(["private"], ["people", "team"]),
+        "private/private_channel",
+      ]);
+      await leaves(teams.usage);
+      expect(await seen([conversation.private])).toEqual([
+        "console/people",
+        "private/people",
+        "private/private_channel",
+      ]);
+      expect(await seen([])).toEqual(["console/people"]);
+    } finally {
+      const theirs = eq(sessionShareTargets.userId, userId);
+      await db.delete(sessionShareTargets).where(theirs);
+      await db
+        .delete(memberTeamMembers)
+        .where(eq(memberTeamMembers.userId, userId));
+      await db.delete(memberships).where(eq(memberships.userId, userId));
+    }
+  });
+
+  test("a viewer the policy judged nothing for is shut out of every conversation's", async () => {
+    const seen = await listed({
+      userId: people.inside,
+      apiKeyId: null,
+      agentIds: [],
+    });
+    expect(seen).toEqual(["console/workspace"]);
+  });
+
+  test("a turn already let in rechecks the share alone, save that a key passes no private channel", async () => {
+    const still = async (apiKeyId: string | null) =>
+      named(
+        await submittedSessionsInShare(db, ws, [...sessionOf.values()], {
+          userId: people.inside,
+          apiKeyId,
+        }),
+      );
+    const open = ["console/workspace", "dm/workspace", "public/workspace"];
+    expect(await still(null)).toEqual([
+      ...open,
+      "public/private_channel",
+      "private/workspace",
+      "private/private_channel",
+    ]);
+    expect(await still(randomUUID())).toEqual(open);
+  });
+
+  test("someone who sees a public channel's by the use of its agent is not told its cost", async () => {
+    const told = [];
+    for (const who of ["starter", "inside", "usage"] as const) {
+      const page = await createPostgresSessionReader(db).listSessions(
+        ws,
+        { limit: 100 },
+        await viewerOf(who, []),
+      );
+      const seen = page.items.find(
+        (item) => item.id === sessionOf.get("public/workspace"),
+      );
+      told.push(seen && "cost_usd" in seen);
+    }
+    expect(told).toEqual([true, true, false]);
+  });
+
+  test("the audience count is of those who pass the door", async () => {
+    const count = (name: string) =>
+      sessionAudienceCount(db, sessionOf.get(name) as string);
+    expect(await count("console/people")).toBe(2);
+    expect(await count("public/people")).toBe(1);
+    expect(await count("public/workspace")).toBe(3);
+    expect(await count("dm/workspace")).toBe(1);
+    expect(await count("private/workspace")).toBeNull();
+  });
+
+  test("the share names whom workspace reaches by where the session was asked for, whatever its scope is now", async () => {
+    const shares = createPostgresSessionShareStore(db);
+    const audience = async (name: string) =>
+      (await shares.get(ws, sessionOf.get(name) as string))?.audience;
+    expect(await audience("public/workspace")).toBe("agent_users");
+    expect(await audience("public/team")).toBe("agent_users");
+    expect(await audience("console/workspace")).toBe("managing_team");
+    expect(await audience("private/private_channel")).toBe("channel_members");
+    // Behind a private channel's door no `workspace` reaches past it.
+    expect(await audience("private/workspace")).toBeUndefined();
+  });
+
+  test("a list, its next page and its count answer the same with and without a session the viewer may not see", async () => {
+    const viewer = await viewerOf("inside", []);
+    const undo = new Error("undo");
+    const answers = async (on: Database) => {
+      const reader = createPostgresSessionReader(on);
+      const first = await reader.listSessions(ws, { limit: 1 }, viewer);
+      const cursor = first.next_cursor ?? undefined;
+      expect(cursor).toBeDefined();
+      return [
+        first,
+        await reader.listSessions(ws, { limit: 100, cursor }, viewer),
+        await reader.countSessions(ws, {}, viewer),
+      ];
+    };
+    await db
+      .transaction(async (tx) => {
+        const before = await answers(tx as unknown as Database);
+        // The newest of all, so a list that let it in would open with it.
+        for (const origin of ["dm", "private"] as const) {
+          await tx.insert(schema.sessions).values({
+            id: randomUUID(),
+            ownerId: ws,
+            workspaceId: ws,
+            repoUrl: "https://example.invalid/repo.git",
+            branch: "main",
+            createdByUserId: people.starter,
+            parentConversationId: conversation[origin],
+            status: "stopped",
+            createdAt: new Date(Date.now() + 60_000),
+          });
+        }
+        expect(await answers(tx as unknown as Database)).toEqual(before);
+        throw undo;
+      })
+      .catch((error) => {
+        if (error !== undo) throw error;
+      });
+  });
+});

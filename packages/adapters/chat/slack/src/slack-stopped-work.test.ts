@@ -8,6 +8,7 @@ import {
   heldOf,
   heldReplyPosts,
   SLACK_HELD_REPLY_MAX,
+  stoppedNotice,
   stoppedWorkHandling,
   stoppedWorkKeptNotice,
   stoppedWorkNotice,
@@ -127,7 +128,7 @@ describe("the replies a turn carries for reference", () => {
         ts: "100.000110",
         body: "<@U0AGENT> again?",
         slackUserId: "U0REVIEW",
-        bot: true,
+        botId: "B1",
       },
     ]);
     // A person's mention still had its own answer.
@@ -257,7 +258,30 @@ describe("what a post in the thread of stopped or paused work comes to, every ca
   });
 });
 
-describe("the line of work paused for heavy token use (T14)", () => {
+// Keeps a stop that leaves another's message waiting from saying the work is over.
+test("a stop's line says when the work goes on with another's request, whatever it stopped", () => {
+  const stopped = (cancelled: number) =>
+    ({ outcome: "stopped", cancelled }) as const;
+  const nothing = { outcome: "nothing_running" } as const;
+  const othersWait = true as const;
+  expect([
+    stoppedNotice(stopped(0)),
+    stoppedNotice(stopped(2)),
+    stoppedNotice(nothing),
+    stoppedNotice({ ...stopped(0), othersWait }),
+    stoppedNotice({ ...stopped(2), othersWait }),
+    stoppedNotice({ ...nothing, othersWait }),
+  ]).toEqual([
+    { message: "sessionStopped" },
+    { message: "sessionStoppedQueued", count: 2 },
+    { message: "nothingToStop" },
+    { message: "sessionStoppedOthersWait" },
+    { message: "sessionStoppedQueuedOthersWait", count: 2 },
+    { message: "nothingToStopOthersWait" },
+  ]);
+});
+
+describe("the line of work paused for heavy token use", () => {
   const paused: StoppedWork = {
     admission: "paused",
     pauseReason: "heavy_token_use",
@@ -319,7 +343,7 @@ describe("the line of work paused for heavy token use (T14)", () => {
         slackNoticeText(locale, { message: "workPausedOverBudget" }),
       ),
     ).toEqual([
-      "관리자가 정한 이 작업의 한도에 닿아 이어 갈 수 없어요. 관리자에게 한도를 올려 달라고 해 주세요.",
+      "어드민이 정한 이 작업의 한도에 닿아 이어 갈 수 없어요. 어드민에게 한도를 올려 달라고 해 주세요.",
       "This work has reached the limit an admin set, so it can't continue. Ask an admin to raise the limit.",
       "管理者が設定したこの作業の上限に達したため、続けられません。管理者に上限を上げるよう依頼してください。",
     ]);

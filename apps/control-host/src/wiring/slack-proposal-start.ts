@@ -22,6 +22,8 @@ import {
   type AgentIdentityStore,
   type AgentStore,
   type AuthorizationPolicy,
+  type ChannelReadAudience,
+  type ChannelReadGate,
   createConsoleTaskProposalStart,
   createThreadSessionRouter,
   type LookAroundTargetReader,
@@ -35,6 +37,7 @@ import {
   type SurfaceBindingStore,
   startTaskProposal,
 } from "@werft-ai/platform";
+import { type SlackAuthorApi, slackCarriedAuthors } from "./carried-authors.ts";
 import {
   authorizeSlackInput,
   budgetZeroNoticeTo,
@@ -43,6 +46,7 @@ import {
   type createSlackInteractionService,
   PROPOSAL_NOTICES,
   readOwnReply,
+  sessionUrl,
   slackBotToken,
   slackWerftNoticeEphemeral,
   type TaskProposalStarter,
@@ -58,8 +62,9 @@ export type SlackProposalStartDeps = {
   secrets: () => SecretStore;
   botApi: Pick<
     ReturnType<typeof createSlackBotApi>,
-    "userInfo" | "postEphemeral" | "threadReplies" | "postMessage"
-  >;
+    "postEphemeral" | "threadReplies" | "postMessage"
+  > &
+    SlackAuthorApi;
   authorization: InteractionDeps["authorization"] & AuthorizationPolicy;
   agents: AgentIdentityStore;
   links: InteractionDeps["links"];
@@ -71,6 +76,10 @@ export type SlackProposalStartDeps = {
   consoleOrigin: string | null;
   /** A look-around proposal's target, read again at each press. */
   lookAroundTargets: LookAroundTargetReader;
+  /** What a thread's proposal was made from, judged again at each press. */
+  channelReads: Pick<ChannelReadGate, "standing">;
+  /** Who is in its channel, asked where its card tells of another. */
+  outsidersIn?: ChannelReadAudience["outsidersIn"];
   logger: StructuredLogger;
 };
 
@@ -113,11 +122,13 @@ export function slackTaskProposalStarter(
     try {
       const botToken = await token(pressed);
       if (botToken === null) return;
+      // The presser's own language, else the card's.
       const locale =
         (await deps.outbox.readerLocale({
           workspaceId: press.workspaceId,
           teamId: press.teamId,
           surfaceUserId: press.slackUserId,
+          agentId: pressed.agentId,
         })) ?? DEFAULT_USER_LOCALE;
       const { message: _message, admins: _admins, ...link } = notice;
       await deps.botApi.postEphemeral(botToken, {
@@ -147,9 +158,17 @@ export function slackTaskProposalStarter(
         },
         authorization: deps.authorization,
         repositoriesOf: agentRepositoriesOn(db, deps.catalog),
+        carriedAuthors: slackCarriedAuthors({
+          db,
+          slack: deps.botApi,
+          botToken: () => token(pressed),
+          logger: deps.logger,
+        }),
         messages: createPostgresTaskProposalMessages(db),
         connectUrl,
         logger: deps.logger,
+        channelReads: deps.channelReads,
+        outsidersIn: deps.outsidersIn,
         async lookAroundTarget(proposal) {
           const of = await lookAroundTargetOf(db, proposal);
           if (of === null) return { kind: "keep" };
@@ -192,6 +211,7 @@ export function slackTaskProposalStarter(
           return {
             rollout: place.rollout,
             shadowListening: place.shadowListening,
+            agentDeleted: place.agentDeleted,
             mode: live.mode,
             listen: live.listen,
             lifecycleStop: lifecycleStopOf(place, live),
@@ -226,11 +246,37 @@ export function slackTaskProposalStarter(
             : { status: "refused", reason: decision.decision.reason_code };
         },
         tellPresser: (press, notice) => tellPresser(pressed, press, notice),
+        async readableWorkUrl(press, link) {
+          if (link.sessionId === null) return undefined;
+          const botToken = await token(pressed);
+          if (botToken === null) return undefined;
+          const decision = await authorizeSlackInput(deps, {
+            event: {
+              appId: pressed.appId,
+              teamId: press.teamId,
+              agentId: press.agentId,
+            },
+            user: await deps.botApi.userInfo(botToken, press.slackUserId),
+            action: "session.read",
+            channel: {
+              id: press.channelId,
+              dm: press.channelId.startsWith("D"),
+            },
+            resource: { kind: "session_link", id: link.id },
+            requestId: crypto.randomUUID(),
+            connectUrl,
+          });
+          return decision.status !== "dropped" &&
+            decision.decision.outcome === "allow"
+            ? sessionUrl(deps.consoleOrigin, link.sessionId)
+            : undefined;
+        },
         budgetZeroLine: ({ workspaceId, agentId, thread }, presser) =>
           budgetZeroNoticeTo(
             {
               bindings: deps.bindings,
               agentDetails: createPostgresAgentStore(db),
+              consoleOrigin: deps.consoleOrigin,
             },
             { workspaceId, agentId, installationId: thread.installationId },
             {

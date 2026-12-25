@@ -13,7 +13,7 @@ Only workspace admins can create invites, and only on the console screen. This a
 
 1. On the **Members** screen of the web console, click **Invite member**.
 2. Enter the email address and role (`admin` or `member`), then click **Create invite link**.
-3. Copy the link shown once immediately after creation and send it to the invitee. The server stores only a hash of the token; if you close the dialog without copying it, revoke the invite and create a new one.
+3. Copy the link shown once immediately after creation and send it to the invitee. The server stores only a hash of the token; if you close the dialog without copying it, withdraw the invite and create a new one.
 
 Invite links follow these rules:
 
@@ -32,7 +32,7 @@ The link is shown only once, right after you create it (the response is `Cache-C
 | --- | --- |
 | `invite_id` | Invite ID used for revocation |
 | `invite_token` | Single-use acceptance token |
-| `accept_path` | Accept screen path (`/invite/<invite_token>`) |
+| `accept_path` | Accept screen path (`/invite#token=<invite_token>`). What follows `#` is in no request address the browser sends |
 | `accept_url` | Full link (`CONSOLE_ORIGIN` + `accept_path`), or `null` when `CONSOLE_ORIGIN` is unset |
 | `expires_at` | Expiry timestamp |
 
@@ -40,7 +40,7 @@ When `CONSOLE_ORIGIN` is unset, append `accept_path` directly to the console's o
 
 ## Revoking an invite
 
-Click **Revoke** beside a pending invite. Revoking writes a `revoke_invite` receipt.
+The **Members > Invites** tab lists the invites still waiting, with who sent them, when they were created and when they expire. Click **Withdraw** on an invite and confirm. The link stops working, and withdrawing writes a `revoke_invite` receipt.
 
 | Situation | Response |
 | --- | --- |
@@ -86,28 +86,28 @@ If the provider side refuses, the invite stays unspent so the person can retry. 
 
 ## Change roles and disable members
 
-Workspace admins change roles and disable or re-enable members on the console **Members** screen only. These actions are not for API keys or scripts.
+Workspace admins change roles and disable or re-enable members on the console **Members** screen only. These actions are not for API keys or scripts. The list shows each person's teams and when they were last seen in the console. You can search by name or email and filter by role.
 
 ### Change a role
 
-1. Open the row menu (`Menu for <name>`) on the **Members** screen and choose **Edit member**.
-2. Pick `admin` or `member`, check the confirmation text (`If you change it, <name>'s role is <role>.`), and click **Change role**.
+1. On the **Members** screen, open **Manage** on the person's row and choose **Make admin** or **Make member**.
+2. Read what changes in the dialog, then click the button with the same name.
 
 The new role takes effect immediately and writes a `change_member_role` receipt (selecting the current role returns `200` with no write).
 
 ### Disable and re-enable
 
-1. Choose **Disable** in the row menu and confirm.
-2. Disabling immediately cuts web logins and personal API keys in this workspace (agent keys stay active), and stops the turns that person asked for. Their private sessions freeze and take nothing more, while sessions shared with others stay open to those people. It also writes a `disable_member` receipt. If the person was the last admin of any agents, the screen lists them so you can add an active member to their responsible teams. The departed member's running turn is asked to stop. When the worker finishes with a checkpoint, its seven credentials are revoked and another person's queued turn continues on a new worker. If the turn has not finished within 10 seconds, credentials are cut off and the existing recovery rules apply to uncertain outcomes. Another person's queued turn then also waits for the recovery decision. A turn already running for another person finishes first.
+1. Open **Manage** on the person's row, choose **Disable** and confirm.
+2. Disabling immediately cuts web logins and personal API keys in this workspace (agent keys stay active), and stops the turns that person asked for. Their private sessions freeze and take nothing more, while sessions shared with others stay open to those people. It also writes a `disable_member` receipt. If the person was the last admin of any agents, the screen lists them. Click **Choose their admins** to name new ones, or add an active member to their responsible teams. The departed member's running turn is asked to stop. When the worker finishes with a checkpoint, its seven credentials are revoked and another person's queued turn continues on a new worker. If the turn has not finished within 10 seconds, credentials are cut off and the existing recovery rules apply to uncertain outcomes. Another person's queued turn then also waits for the recovery decision. A turn already running for another person finishes first.
 3. Click **Re-enable** to restore membership only; previously cut logins and personal keys do not return, so the user must sign in again and issue new keys.
 
-For session takeover and suspending an account across the installation, see [Offboarding members and taking over sessions](/run-server/self-hosting/users-and-keys#5-offboarding-members-and-taking-over-sessions).
+For frozen sessions and suspending an account across the installation, see [Offboarding members](/run-server/self-hosting/users-and-keys#5-멤버-내보내기와-인수).
 
 ### Revoke a member's personal API key
 
 When a member's personal API key has leaked, you can revoke that one key. Their web sign-in and other keys keep working.
 
-1. On the **Members** screen, choose **Personal API keys** in the member's row menu. You see each key's name, when it was created and when it was last used; the key value appears nowhere.
+1. On the **Members** screen, open **Manage** on the member's row and choose **Personal API keys**. You see each key's name, when it was created and when it was last used; the key value appears nowhere.
 2. Choose **Revoke** on the key, enter a reason (1–1,000 characters) and choose **Revoke key**. This cannot be undone, and the key gets `401` from its next request.
 3. The key's owner sees under **My account › Personal API keys** that an admin revoked it, when, and why. Who revoked it is kept in the audit log only.
 
@@ -147,6 +147,16 @@ Deleting a team archives it (`404` thereafter) and immediately removes its team-
 | `409 MEMBER_DISABLED` | Attempted to remove or change the team role of a disabled member |
 | `409 LAST_AGENT_ADMIN` | Attempted to remove the last active member of a live agent's responsible team (`details.agent_ids`) |
 | `409 TEAM_MANAGES_AGENTS` | Attempted to delete a team that is a live agent's responsible team (`details.agent_ids`; reassign first) |
+
+## Your name and photo
+
+Other members see your display name and photo. Find both under **My account › Account**.
+
+- **Name**: Choose **Change** and enter a new name, on one line and up to 64 characters. You can change only your own. The audit log records it as `rename_self`, and earlier audit records and conversations stay as they were.
+- **Photo**: When you sign in with Google, your name and photo are read from Google. The name is filled in only when it is blank, and the photo is matched to Google's at every sign-in. Without a photo, your initials show.
+- **Delete the photo**: Unlink that Google account under **Sign-in methods**, and the stored photo is deleted too. Your name stays.
+
+The Werft server stores the photo and shows it only to signed-in members of the same workspace.
 
 ## Read next
 

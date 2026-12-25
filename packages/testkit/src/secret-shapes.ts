@@ -38,6 +38,9 @@ export function fakeSecrets(): FakeSecret[] {
   const classic = ["gh", "p_"].join("");
   const model = ["s", "k-"].join("");
   const aws = ["AK", "IA"].join("");
+  const awsSession = ["AS", "IA"].join("");
+  const google = ["AI", "za"].join("");
+  const npm = ["np", "m_"].join("");
   return [
     {
       shape: "slack",
@@ -71,6 +74,15 @@ export function fakeSecrets(): FakeSecret[] {
       nearMisses: [`${header.slice(0, 7)}.${claims}.${signature}`],
     },
     {
+      shape: "mcp_grant",
+      value: `v1.${claims}.${signature}`,
+      nearMisses: [
+        `v1.${claims.slice(0, 7)}.${signature}`,
+        `v1.${claims}.${signature.slice(0, 7)}`,
+        `v1.${signature}.${signature}`,
+      ],
+    },
+    {
       shape: "github_classic",
       value: `${classic}${drawn(word, 36)}`,
       nearMisses: [`${classic}${drawn(word, 15)}`],
@@ -96,6 +108,27 @@ export function fakeSecrets(): FakeSecret[] {
       shape: "aws_access_key",
       value: `${aws}${drawn(`${LETTERS.slice(0, 26)}${DIGITS}`, 16)}`,
       nearMisses: [],
+    },
+    {
+      shape: "aws_session_key",
+      value: `${awsSession}${drawn(`${LETTERS.slice(0, 26)}${DIGITS}`, 16)}`,
+      nearMisses: [
+        `${awsSession}${drawn(LETTERS.slice(0, 26), 15)}`,
+        `${awsSession}${drawn(LETTERS.slice(26), 16)}`,
+      ],
+    },
+    {
+      shape: "google_api_key",
+      value: `${google}${drawn(`${word}-_`, 34)}${drawn(word, 1)}`,
+      nearMisses: [`${google}${drawn(word, 34)}`],
+    },
+    {
+      shape: "npm_token",
+      value: `${npm}${drawn(word, 36)}`,
+      nearMisses: [
+        `${npm}${drawn(word, 35)}`,
+        `${npm}config_${drawn(LETTERS.slice(26), 30)}`,
+      ],
     },
   ];
 }

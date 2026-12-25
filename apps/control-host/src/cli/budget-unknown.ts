@@ -1,8 +1,6 @@
 import {
   type BudgetAccountId,
   budgetAccountIdSchema,
-  emailSchema,
-  normalizeEmail,
 } from "@werft-ai/contracts";
 import {
   type Database,
@@ -28,21 +26,15 @@ import {
 
 // An operator's view and resolve of budget reservations whose end is unknown
 // (the reconciler's unknown_at). There is no route: whoever can run a command
-// in the API container runs it, naming the workspace admin it is
-// done for.
+// in the API container runs it, and the receipt says only that.
 
-export const BUDGET_UNKNOWN_EXIT = {
-  ok: 0,
-  unexpected: 1,
-  usage: 2,
-  refused: 4,
-} as const;
+export const BUDGET_UNKNOWN_EXIT = { ok: 0, unexpected: 1, usage: 2 } as const;
 
 const LIST_LIMIT_MAX = 1_000;
 const REASON_MAX = 500;
 
 const USAGE = `Usage: bun run apps/control-host/src/cli/budget-unknown.ts list [--account <budget_account_id>] [--limit <n>]
-       bun run apps/control-host/src/cli/budget-unknown.ts resolve (--account <budget_account_id> | --call <call_id>...) --by <admin's address> [--refund --reason <text>] [--reason <text>] [--limit <n>] [--dry-run]
+       bun run apps/control-host/src/cli/budget-unknown.ts resolve (--account <budget_account_id> | --call <call_id>...) [--refund --reason <text>] [--reason <text>] [--limit <n>] [--dry-run]
   list       the accounts holding the most reservations of unknown end and the total over every
              account, as the reconciler logs them, and the reservations themselves, the oldest mark
              first (of --account when given), at most --limit (default 100, at most ${LIST_LIMIT_MAX})
@@ -50,15 +42,13 @@ const USAGE = `Usage: bun run apps/control-host/src/cli/budget-unknown.ts list [
              --limit of them (default and at most ${UNKNOWN_BUDGET_RESOLVE_MAX}). By default each is charged at what it
              held; --refund charges nothing and needs --reason. Either way its hold comes off the
              account, its call stops counting as in progress, and a resolve_unknown_budget receipt is
-             written. A reservation whose end is not unknown is left as it is. A late report of a
+             written, by operator_cli. A reservation whose end is not unknown is left as it is. A late report of a
              resolved call adds its difference to the same account and month as an adjustment.
-  --by       a live admin of each reservation's workspace, kept as who resolved it
   --reason   why, kept on each receipt (at most ${REASON_MAX} characters)
   --dry-run  says what would be resolved and changes nothing
 Environment: DATABASE_URL (required)
 Output: one line of JSON on stdout.
-Exit codes: 0 done (also when nothing was left to resolve); 1 unexpected error; 2 usage;
-            4 refused: --by is not an admin of a workspace named, or lost the role mid-run`;
+Exit codes: 0 done (also when nothing was left to resolve); 1 unexpected error; 2 usage`;
 
 export type BudgetUnknownCommand =
   | { command: "list"; accountId?: BudgetAccountId; limit: number }
@@ -67,7 +57,6 @@ export type BudgetUnknownCommand =
       target:
         | { kind: "account"; accountId: BudgetAccountId; limit: number }
         | { kind: "calls"; callIds: string[] };
-      by: string;
       refund: boolean;
       reason: string | null;
       dryRun: boolean;
@@ -82,7 +71,6 @@ export function parseBudgetUnknownCommand(
     {
       account: { type: "string" },
       call: { type: "string", multiple: true },
-      by: { type: "string" },
       refund: { type: "boolean" },
       reason: { type: "string" },
       limit: { type: "string" },
@@ -110,7 +98,7 @@ export function parseBudgetUnknownCommand(
     return id.data;
   };
   if (command === "list") {
-    for (const name of ["call", "by", "refund", "reason", "dry-run"] as const) {
+    for (const name of ["call", "refund", "reason", "dry-run"] as const) {
       if (values[name] !== undefined) throw usage(`list takes no --${name}`);
     }
     return {
@@ -134,9 +122,6 @@ export function parseBudgetUnknownCommand(
   if (calls.some((call) => !/^[A-Za-z0-9_.:-]{1,200}$/.test(call))) {
     throw usage("--call must be a call id");
   }
-  if (values.by === undefined) throw usage("--by is required");
-  const address = emailSchema.safeParse(values.by);
-  if (!address.success) throw usage("--by must be an email address");
   const reason = writtenReason(values.reason) ?? null;
   if (reason !== null && (reason.length === 0 || reason.length > REASON_MAX)) {
     throw usage(`--reason must be 1 to ${REASON_MAX} characters`);
@@ -156,7 +141,6 @@ export function parseBudgetUnknownCommand(
             ),
           }
         : { kind: "calls", callIds: calls },
-    by: normalizeEmail(address.data),
     refund,
     reason,
     dryRun: values["dry-run"] === true,
@@ -186,7 +170,7 @@ async function run(
   command: BudgetUnknownCommand,
   db: Database,
 ): Promise<{ exit: number; line: Record<string, unknown> }> {
-  const { ok, refused } = BUDGET_UNKNOWN_EXIT;
+  const { ok } = BUDGET_UNKNOWN_EXIT;
   if (command.command === "list") {
     const [report, lines] = await Promise.all([
       unknownBudgetByAccount(db, command.limit),
@@ -243,11 +227,10 @@ async function run(
         ).map((line) => line.callId);
   const runId = crypto.randomUUID();
   const resolution = command.refund ? "refunded" : "spent";
-  const result = await resolveUnknownBudget(
+  const lines = await resolveUnknownBudget(
     db,
     {
       callIds,
-      by: command.by,
       resolution,
       reason: command.reason,
       dryRun: command.dryRun,
@@ -255,31 +238,19 @@ async function run(
     },
     { unknownEnded: tellPlaceFreed },
   );
-  if (result.outcome === "not_admin") {
-    return {
-      exit: refused,
-      line: { outcome: "not_admin", workspace_ids: result.workspaceIds },
-    };
-  }
-  const resolved = result.lines.filter(
-    (line) => line.outcome === "resolved",
-  ).length;
+  const resolved = lines.filter((line) => line.outcome === "resolved").length;
   return {
-    exit: result.stoppedAt === null ? ok : refused,
+    exit: ok,
     line: {
-      outcome:
-        result.stoppedAt !== null
-          ? "not_admin"
-          : result.outcome === "dry_run"
-            ? "dry_run"
-            : resolved > 0
-              ? "resolved"
-              : "unchanged",
-      run_id: result.outcome === "dry_run" ? null : runId,
+      outcome: command.dryRun
+        ? "dry_run"
+        : resolved > 0
+          ? "resolved"
+          : "unchanged",
+      run_id: command.dryRun ? null : runId,
       resolution,
       resolved,
-      stopped_at: result.stoppedAt,
-      lines: result.lines.map(lineOf),
+      lines: lines.map(lineOf),
     },
   };
 }

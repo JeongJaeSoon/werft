@@ -8,6 +8,7 @@ import {
   conversationTopicIdSchema,
   conversationTurnIdSchema,
   DEFAULT_SURFACE_CEILING,
+  ENDED_ADMISSION_STATES,
   scopesForRole,
   type WorkspaceRole,
 } from "@werft-ai/contracts";
@@ -221,6 +222,7 @@ const stopOfSession = (s: Stage) => () =>
     .getSession(OWNER.ownerId, s.worker.sessionId, {
       userId: s.member.userId,
       apiKeyId: null,
+      agentIds: [],
     })
     .then((detail) => {
       if (!detail) throw new Error("session not read");
@@ -394,21 +396,10 @@ const mentionTurn = (s: Stage, place: Place, ts: string) =>
       requesterUserId: s.member.userId,
       installationId: randomUUID(),
       message: { teamId: TEAM, channelId: CHANNEL, ts },
+      written: [],
     });
     return { turnId: turn.turnId, outcome: issued.outcome };
   });
-
-const operatorTurn = async (s: Stage, place: Place) => {
-  const turn = turnOf(s, place);
-  const issued = await createPostgresConversationCalls(
-    db,
-  ).issueTurnPermitAtomic({
-    ...turn,
-    requester: { kind: "operator", id: "ops@host" },
-    root: { kind: "key", keyKind: "operator", createdByUserId: null },
-  });
-  return { turnId: turn.turnId, outcome: issued.outcome };
-};
 
 const conversationTurnsOf = (agentId: string) =>
   db
@@ -461,6 +452,15 @@ describe("an admin of the agent stops it", () => {
     expect(await sessionOf(s.worker.sessionId)).toMatchObject({
       pauseReason: "emergency_stopped",
     });
+    // A list row says it too, for a list to tell it from one at rest.
+    const listed = await createPostgresSessionReader(db).listSessions(
+      OWNER.ownerId,
+      { limit: 10 },
+      { userId: s.agentAdmin.userId, apiKeyId: null, agentIds: [s.agentId] },
+    );
+    expect(
+      listed.items.map((row) => [row.id, row.pause_reason]),
+    ).toContainEqual([s.worker.sessionId, "emergency_stopped"]);
     expect(await turnsOf(s.worker.sessionId)).toMatchObject([
       { sequence: 1, status: "failed", reason: "emergency_stopped" },
     ]);
@@ -479,6 +479,48 @@ describe("an admin of the agent stops it", () => {
       result: { reason: "a leak suspected", status_before: "active" },
     });
     expect((await stop(s, s.agentAdmin)).outcome).toBe("already_stopped");
+  });
+
+  test("before it, the preview counts the sessions not ended and the turns under way, in sessions and conversations, and nothing of another agent's", async () => {
+    const s = await stage();
+    const preview = (agentId = s.agentId, workspaceId = s.workspaceId) =>
+      store().preview({ workspaceId, agentId });
+    expect(await preview()).toEqual({ openSessions: 1, runningTurns: 1 });
+
+    const other = await anotherSession(s);
+    await mentionTurn(s, await channelTopic(s), "600.000100");
+    expect(await preview()).toEqual({ openSessions: 2, runningTurns: 3 });
+
+    // Ended whatever its status still says, and its turn with it.
+    for (const admissionState of ENDED_ADMISSION_STATES) {
+      await loosely(() =>
+        db
+          .update(sessions)
+          .set({ admissionState })
+          .where(eq(sessions.id, other)),
+      );
+      expect(await preview()).toEqual({ openSessions: 1, runningTurns: 2 });
+    }
+
+    const elsewhere = randomUUID();
+    await fixtureAgent(db, {
+      id: elsewhere,
+      workspaceId: s.workspaceId,
+      managingTeamId: await fixtureTeam(db, s.workspaceId),
+      slug: "another",
+      name: "another",
+    });
+    expect(await preview(elsewhere)).toEqual({
+      openSessions: 0,
+      runningTurns: 0,
+    });
+    expect(await preview(s.agentId, randomUUID())).toBeNull();
+    expect(await preview("not-an-id")).toBeNull();
+    await db
+      .update(agents)
+      .set({ status: "archived" })
+      .where(eq(agents.id, elsewhere));
+    expect(await preview(elsewhere)).toBeNull();
   });
 
   test("while it holds, no new session starts, its session takes no message and no resume", async () => {
@@ -540,6 +582,7 @@ describe("an admin of the agent stops it", () => {
         .getSession(OWNER.ownerId, id, {
           userId: s.member.userId,
           apiKeyId: null,
+          agentIds: [],
         })
         .then((detail) => {
           if (!detail) throw new Error("session not read");
@@ -939,20 +982,6 @@ describe("its conversation turns and posts", () => {
     ]);
   });
 
-  test("an operator's turn is refused while the stop holds, and none is written; on again it is issued", async () => {
-    const s = await stage();
-    const place = await channelTopic(s);
-    expect((await stop(s, s.agentAdmin)).outcome).toBe("stopped");
-    expect((await operatorTurn(s, place)).outcome).toBe("channel_stopped");
-    expect(await conversationTurnsOf(s.agentId)).toEqual([]);
-    expect((await reenable(s, s.agentAdmin)).outcome).toBe("reenabled");
-    const issued = await operatorTurn(s, place);
-    expect(issued.outcome).toBe("issued");
-    expect(await conversationTurnsOf(s.agentId)).toEqual([
-      { id: issued.turnId, state: "running", endReason: null },
-    ]);
-  });
-
   test("a conversation turn running as the stop comes ends with no decision for it, and is counted", async () => {
     const s = await stage();
     const place = await channelTopic(s);
@@ -1066,7 +1095,7 @@ describe("a session that starts as the stop runs", () => {
     const detail = await createPostgresSessionReader(db).getSession(
       OWNER.ownerId,
       late,
-      { userId: s.member.userId, apiKeyId: null },
+      { userId: s.member.userId, apiKeyId: null, agentIds: [] },
     );
     expect(detail?.agent_emergency_stop?.reason).toBe("a leak suspected");
   });
@@ -1148,45 +1177,18 @@ type AnswerInput = Parameters<
   ReturnType<typeof createPostgresPendingRequests>["answerAtomic"]
 >[0];
 
-/**
- * A person's answer to the request, as the session's owner gives it: by
- * default an allow on the owner's key alone, from the web. `by` names the
- * person behind the key, kept as who answered and whom an allow is for.
- */
+/** `by`'s answer to a request of OWNER's session: by default an allow, from the web. */
 const answer = async (
+  by: Caller,
   sessionId: string,
   requestId: string,
   given: {
     answer?: AnswerInput["answer"];
     surface?: AnswerInput["approval"]["surface"];
-    by?: string;
   } = {},
 ) => {
-  const by = given.by;
-  // Read as the channel stop's tests send: the session's owner, no workspace.
-  const [row] = await db
-    .select({ workspaceId: sessions.workspaceId })
-    .from(sessions)
-    .where(eq(sessions.id, sessionId));
-  await db
-    .update(sessions)
-    .set({ workspaceId: null })
-    .where(eq(sessions.id, sessionId));
   const answered = await createPostgresPendingRequests(db).answerAtomic({
-    principal: {
-      ...OWNER,
-      requestId: randomUUID(),
-      ...(by === undefined
-        ? {}
-        : {
-            actor: {
-              principal: { kind: "user" as const, id: by },
-              userId: by,
-              workspaceId: null,
-              apiKeyId: null,
-            },
-          }),
-    },
+    principal: { ...by, ownerId: OWNER.ownerId, requestId: randomUUID() },
     sessionId,
     idempotencyKey: randomUUID(),
     payloadHash: randomUUID(),
@@ -1196,14 +1198,8 @@ const answer = async (
       decision: "allow",
     },
     approval: { surface: given.surface ?? "web", decisionId: randomUUID() },
-    ...(by === undefined
-      ? {}
-      : { answererSubject: { ...OWNER.subject, actor_user_id: by } }),
+    answererSubject: by.subject,
   });
-  await db
-    .update(sessions)
-    .set({ workspaceId: row?.workspaceId ?? null })
-    .where(eq(sessions.id, sessionId));
   return answered.outcome;
 };
 
@@ -1364,15 +1360,13 @@ describe("the approvals and questions it waits on", () => {
     ).toEqual([]);
     expect(await display.listStopCancelled(randomUUID(), parked)).toEqual([]);
 
-    expect(await answer(s.worker.sessionId, approval)).toBe(
-      "emergency_stopped",
-    );
-    expect(await answer(parked, question)).toBe("emergency_stopped");
+    const answers = async () => [
+      await answer(s.workspaceAdmin, s.worker.sessionId, approval),
+      await answer(s.workspaceAdmin, parked, question),
+    ];
+    expect(await answers()).toEqual(["emergency_stopped", "emergency_stopped"]);
     expect((await reenable(s, s.agentAdmin)).outcome).toBe("reenabled");
-    expect(await answer(s.worker.sessionId, approval)).toBe(
-      "emergency_stopped",
-    );
-    expect(await answer(parked, question)).toBe("emergency_stopped");
+    expect(await answers()).toEqual(["emergency_stopped", "emergency_stopped"]);
     for (const requestId of [approval, question]) {
       expect(await requestRow(requestId)).toMatchObject({ answered: false });
       expect(await answerReceiptsOf(requestId)).toHaveLength(1);
@@ -1398,11 +1392,11 @@ describe("the approvals and questions it waits on", () => {
     });
     // Every answer comes from another person and place, and says something
     // else: one written over the first would show.
-    const first = s.member.userId;
-    const second = s.workspaceAdmin.userId;
-    const third = (await person(s.workspaceId, "member")).userId;
+    const answerer = s.workspaceAdmin;
+    const first = answerer.userId;
+    const third = await person(s.workspaceId, "admin");
     expect(
-      await answer(s.worker.sessionId, requestId, {
+      await answer(answerer, s.worker.sessionId, requestId, {
         answer: {
           request_id: requestId,
           kind: "permission",
@@ -1410,7 +1404,6 @@ describe("the approvals and questions it waits on", () => {
           remember: "session",
         },
         surface: "web",
-        by: first,
       }),
     ).toBe("accepted");
     // As the database holds them: the whole request row, answer receipt and
@@ -1506,7 +1499,7 @@ describe("the approvals and questions it waits on", () => {
     ]);
 
     expect(
-      await answer(s.worker.sessionId, requestId, {
+      await answer(s.agentAdmin, s.worker.sessionId, requestId, {
         answer: {
           request_id: requestId,
           kind: "permission",
@@ -1514,21 +1507,19 @@ describe("the approvals and questions it waits on", () => {
           reason: "Not now",
         },
         surface: "api",
-        by: second,
       }),
     ).toBe("emergency_stopped");
     expect(await held()).toEqual(settled);
     expect((await reenable(s, s.agentAdmin)).outcome).toBe("reenabled");
     const reenabled = await held();
     expect(
-      await answer(s.worker.sessionId, requestId, {
+      await answer(third, s.worker.sessionId, requestId, {
         answer: {
           request_id: requestId,
           kind: "permission",
           decision: "allow",
         },
         surface: "slack",
-        by: third,
       }),
     ).toBe("emergency_stopped");
     expect(await held()).toEqual(reenabled);

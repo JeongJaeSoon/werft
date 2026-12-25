@@ -449,15 +449,19 @@ integration("agent_usable on PostgreSQL", () => {
         .map((row) => row.agent.id)
         .sort();
     const both = [w.agentId, w.other.agentId].sort();
-    // Only those inside an agent start it: its managing team, its admins,
-    // and the workspace's owners and admins. A usage grant alone is not in.
-    expect(await list(idOf(w.owner), null)).toEqual(both);
-    expect(await list(idOf(w.wsAdmin), null)).toEqual(both);
-    expect(await list(idOf(w.managingMember), null)).toEqual([w.agentId]);
-    expect(await list(idOf(w.directAdmin), null)).toEqual([w.agentId]);
-    expect(await list(idOf(w.lentMember), null)).toEqual([w.agentId]);
-    expect(await list(idOf(w.insider), null)).toEqual([]);
-    expect(await list(idOf(w.outsider), null)).toEqual([]);
+    // The other agent is open to the workspace; this one to its usage team and
+    // those inside it.
+    for (const caller of [
+      w.owner,
+      w.wsAdmin,
+      w.managingMember,
+      w.directAdmin,
+      w.lentMember,
+      w.insider,
+    ]) {
+      expect(await list(idOf(caller), null)).toEqual(both);
+    }
+    expect(await list(idOf(w.outsider), null)).toEqual([w.other.agentId]);
     expect(await list(null, null)).toEqual([]);
     expect(await list(null, w.agentId)).toEqual([w.agentId]);
 
@@ -570,6 +574,7 @@ integration("agent_usable on PostgreSQL", () => {
       userId: idOf(caller),
       apiKeyId: null,
       keyAgentId: null,
+      agentIds: [],
     });
 
     const seenBy = async (caller: Caller) => {
@@ -596,9 +601,12 @@ integration("agent_usable on PostgreSQL", () => {
     expect(hidden.agent_hidden).toBe(true);
     expect(open.agent?.id).toBe(w.other.agentId);
     expect(open.agent_hidden).toBe(false);
+    // Inside the open one's agent alone, so told that one's cost alone.
+    const { cost_usd: cost, ...rest } = open;
+    expect(cost).toBe("0.000000");
     // Nothing else tells hidden from open: the same fields, the same types.
-    expect(Object.keys(hidden).sort()).toEqual(Object.keys(open).sort());
-    for (const key of Object.keys(open) as (keyof typeof open)[]) {
+    expect(Object.keys(hidden).sort()).toEqual(Object.keys(rest).sort());
+    for (const key of Object.keys(rest) as (keyof typeof rest)[]) {
       if (key === "agent" || key === "agent_hidden") continue;
       expect(typeof hidden[key]).toBe(typeof open[key]);
     }
@@ -610,13 +618,12 @@ integration("agent_usable on PostgreSQL", () => {
     expect(inside.detail?.agent?.id).toBe(w.agentId);
     expect(inside.detail?.agent_hidden).toBe(false);
 
-    // On the usage team but outside both managing teams: the sessions shared
-    // with them show no agent, the open agent's included.
+    // On the usage team but outside both managing teams: they may use both.
     const usageOnly = await seenBy(w.insider);
-    expect(usageOnly.byId.get(privateId)?.agent).toBeNull();
-    expect(usageOnly.byId.get(privateId)?.agent_hidden).toBe(true);
-    expect(usageOnly.byId.get(publicId)?.agent_hidden).toBe(true);
-    expect(usageOnly.detail?.agent_hidden).toBe(true);
+    expect(usageOnly.byId.get(privateId)?.agent?.id).toBe(w.agentId);
+    expect(usageOnly.byId.get(publicId)?.agent?.id).toBe(w.other.agentId);
+    expect(usageOnly.detail?.agent?.id).toBe(w.agentId);
+    expect(usageOnly.detail?.agent_hidden).toBe(false);
 
     // A read with no viewer (internal) shows it.
     expect(
@@ -635,8 +642,10 @@ integration("agent_usable on PostgreSQL", () => {
     expect(await filtered(w.outsider, w.agentId)).toEqual(
       await filtered(w.outsider, randomUUID()),
     );
-    // Someone on the usage team alone filters by it as by nothing.
-    expect((await filtered(w.insider, w.agentId)).items).toEqual([]);
+    // Someone on the usage team alone filters by it.
+    expect(
+      (await filtered(w.insider, w.agentId)).items.map((item) => item.id),
+    ).toEqual([privateId]);
     expect(
       (await filtered(w.outsider, w.other.agentId)).items.map(
         (item) => item.id,
@@ -671,22 +680,12 @@ integration("agent_usable on PostgreSQL", () => {
     const inside = await reader.hiddenAgentRefs(w.ws, viewer(w.owner), asked);
     expect([...inside.agentIds]).toEqual([]);
     expect([...inside.releaseIds]).toEqual([]);
-    // A managing team reaches its own agent only.
-    const managing = await reader.hiddenAgentRefs(
-      w.ws,
-      viewer(w.managingMember),
-      asked,
-    );
-    expect([...managing.agentIds]).toEqual([w.other.agentId]);
-    // A usage team alone does not reach an agent outside its managing team.
-    const usageOnly = await reader.hiddenAgentRefs(
-      w.ws,
-      viewer(w.insider),
-      asked,
-    );
-    expect([...usageOnly.agentIds].sort()).toEqual(
-      [w.agentId, w.other.agentId].sort(),
-    );
+    // Neither is hidden from the managing team, which may use both, nor from
+    // the usage team, outside both managing teams.
+    for (const caller of [w.managingMember, w.insider]) {
+      const usable = await reader.hiddenAgentRefs(w.ws, viewer(caller), asked);
+      expect([...usable.agentIds]).toEqual([]);
+    }
 
     // A session of the private agent hides its agent and release too, with
     // nothing else named.

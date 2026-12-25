@@ -44,18 +44,15 @@ export type ChannelSessionRow = SessionScopeRow;
 const lower = (value: string) => value.toLowerCase();
 
 /**
- * The channels whose linked sessions a scope pass looks at, revoked and
- * closed links and bindings included, narrowed to one workspace or agent.
+ * The channels a scope pass looks at: those with linked sessions, and those
+ * an agent only has a conversation of, revoked and closed links and bindings
+ * included. One Slack deleted is not among them: it stays the kind it was.
  * The one the daily check saw longest ago comes first, one it never saw
  * before any.
  */
 export async function channelSessionPlaces(
   db: Database,
-  filter: { workspaceId?: string; agentId?: string } = {},
 ): Promise<ChannelSessionPlace[]> {
-  for (const id of [filter.workspaceId, filter.agentId]) {
-    if (id !== undefined && !UUID.test(id)) return [];
-  }
   const rows = rowsOf<{
     workspace_id: string;
     agent_id: string;
@@ -64,20 +61,40 @@ export async function channelSessionPlaces(
     channel_id: string;
   }>(
     await db.execute(sql`
-      SELECT DISTINCT l.workspace_id, l.agent_id, l.installation_id,
-        i.team_id, l.channel_id, k.checked_at
-      FROM session_links l
-      JOIN surface_bindings b ON b.id = l.surface_binding_id
-      JOIN slack_installations i ON i.id = l.installation_id
+      SELECT p.workspace_id, p.agent_id, p.installation_id, p.team_id,
+        p.channel_id
+      FROM (
+        SELECT l.workspace_id, l.agent_id, l.installation_id, i.team_id,
+          l.channel_id
+        FROM session_links l
+        JOIN surface_bindings b ON b.id = l.surface_binding_id
+        JOIN slack_installations i ON i.id = l.installation_id
+        WHERE l.session_id IS NOT NULL
+          AND b.surface_kind IN ('public_channel', 'private_channel')
+        UNION
+        SELECT c.workspace_id, c.agent_id, held.installation_id, c.team_id,
+          c.channel_id
+        FROM conversations c
+        JOIN LATERAL (
+          SELECT b.installation_id
+          FROM surface_bindings b
+          JOIN slack_installations i ON i.id = b.installation_id
+          WHERE b.agent_id = c.agent_id AND i.team_id = c.team_id
+            AND b.external_surface_id = c.channel_id
+          ORDER BY b.revoked_at DESC NULLS FIRST, b.id
+          LIMIT 1
+        ) held ON true
+        WHERE c.kind = 'channel'
+      ) p
       LEFT JOIN slack_channel_kind_checks k
-        ON k.installation_id = l.installation_id
-        AND k.agent_id = l.agent_id AND k.channel_id = l.channel_id
-      WHERE l.session_id IS NOT NULL
-        AND b.surface_kind IN ('public_channel', 'private_channel')
-        ${filter.workspaceId === undefined ? sql`` : sql`AND l.workspace_id = ${lower(filter.workspaceId)}::uuid`}
-        ${filter.agentId === undefined ? sql`` : sql`AND l.agent_id = ${lower(filter.agentId)}::uuid`}
+        ON k.installation_id = p.installation_id
+        AND k.agent_id = p.agent_id AND k.channel_id = p.channel_id
+      WHERE NOT EXISTS (
+          SELECT 1 FROM conversations d
+          WHERE d.workspace_id = p.workspace_id AND d.team_id = p.team_id
+            AND d.channel_id = p.channel_id AND d.channel_state = 'deleted')
       ORDER BY k.checked_at NULLS FIRST,
-        l.workspace_id, l.agent_id, l.channel_id, l.installation_id`),
+        p.workspace_id, p.agent_id, p.channel_id, p.installation_id`),
   );
   return rows.map((row) => ({
     workspaceId: row.workspace_id,
@@ -274,21 +291,37 @@ export function planChannelScope(
   return plan;
 }
 
-/** The plan for a place, read without writing anything. */
-export async function readChannelScopePlan(
-  db: Database,
+/** Holds the place's agent, once its sessions are held. */
+export async function lockPlaceAgent(
+  tx: Database,
+  place: ChannelSessionPlace,
+): Promise<void> {
+  if (!UUID.test(place.agentId)) return;
+  await tx.execute(sql`
+    SELECT id FROM agents WHERE id = ${lower(place.agentId)}::uuid FOR SHARE`);
+}
+
+/**
+ * Gives the channel's revoked bindings, whichever agent's, the kind it is now.
+ * Locked in id order: another agent's change of the channel takes them too.
+ */
+export async function moveRevokedBindings(
+  tx: Database,
   place: ChannelSessionPlace,
   kind: ChannelKindNow,
-): Promise<{ rows: ChannelSessionRow[]; plan: ChannelScopePlan }> {
-  const rows = await channelSessions(db, place);
-  const usable = usableChannel(place);
-  const conversationId = usable
-    ? await channelConversationIdOf(db, conversationKey(place))
-    : null;
-  return {
-    rows,
-    plan: planChannelScope(rows, kind, { usable, conversationId }),
-  };
+): Promise<void> {
+  await tx.execute(sql`
+    UPDATE surface_bindings SET surface_kind = ${kind}, updated_at = now()
+    WHERE id IN (
+      SELECT b.id FROM surface_bindings b
+      JOIN slack_installations i ON i.id = b.installation_id
+      WHERE b.workspace_id = ${place.workspaceId}::uuid
+        AND i.team_id = ${place.teamId}
+        AND b.external_surface_id = ${place.channelId}
+        AND b.revoked_at IS NOT NULL
+        AND b.surface_kind IN ('public_channel', 'private_channel')
+        AND b.surface_kind <> ${kind}
+      ORDER BY b.id FOR UPDATE OF b)`);
 }
 
 /**
@@ -301,7 +334,7 @@ export async function readChannelScopePlan(
  * after it is left for the next run (`share_changed`), so no session is
  * locked after what the caller took next. Given a `change`, each session
  * written gets its `share_session` receipt here, so a failed receipt rolls
- * the move back with it; `losing` is its people_losing, read by the caller.
+ * the move back with it.
  */
 export async function moveChannelSessionScope(
   tx: Database,
@@ -309,7 +342,6 @@ export async function moveChannelSessionScope(
   kind: ChannelKindNow,
   locked?: ReadonlySet<string>,
   change?: ChannelScopeChange,
-  losing: ReadonlyMap<string, number> | null = null,
 ): Promise<ChannelScopePlan> {
   const held = locked ?? (await lockChannelSessions(tx, place));
   const linked = await channelSessions(tx, place);
@@ -347,8 +379,7 @@ export async function moveChannelSessionScope(
       move,
       {
         parentConversationId: conversationId,
-        // Ids, scopes and a count only. `by` names who did it, as no person
-        // asked.
+        // Ids and scopes only. `by` names who did it, as no person asked.
         receipt:
           change === undefined
             ? null
@@ -357,13 +388,8 @@ export async function moveChannelSessionScope(
                 previous_scope: move.from,
                 reason: change.reason,
                 no_install: change.noInstall(),
-                // Null where it is not counted; a counted widening loses no one.
-                people_losing:
-                  change.peopleLosing === null
-                    ? null
-                    : move.to === "private_channel"
-                      ? (losing?.get(row.sessionId) ?? null)
-                      : 0,
+                // Members are not read: who loses the sessions is not counted.
+                people_losing: null,
                 ...change.ref,
                 by: change.by,
               }),

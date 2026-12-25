@@ -1,4 +1,5 @@
 import {
+  chmod,
   lstat,
   mkdir,
   mkdtemp,
@@ -794,11 +795,11 @@ export class GitWorkspace implements WorkspacePreparer {
     // The root is the backend's mount point: empty it, keep it.
     for (const { name, path } of await entriesIn(this.root)) {
       if (name === ".git") continue;
-      await rm(path, { force: true, recursive: true });
+      await removeTree(path);
     }
     for (const { name, path } of await entriesIn(gitDirectory)) {
       if (name === CLONE_STAGING) continue;
-      await rm(path, { force: true, recursive: true });
+      await removeTree(path);
     }
     if (!downloaded) await download();
     // Cloned through the proxy's route, origin names the route; the
@@ -878,13 +879,32 @@ export class GitWorkspace implements WorkspacePreparer {
  * moved nor removed. `name` is for comparing with names the worker knows.
  */
 export async function entriesIn(
-  directory: string,
+  directory: string | Buffer,
 ): Promise<{ name: string; path: Buffer }[]> {
-  const base = Buffer.from(`${directory}/`);
+  const base = Buffer.concat([Buffer.from(directory), Buffer.from("/")]);
   return (await readdir(directory, { encoding: "buffer" })).map((raw) => ({
     name: raw.toString(),
     path: Buffer.concat([base, raw]),
   }));
+}
+
+/** Removes `path` and everything under it, whatever modes were left on it. */
+export async function removeTree(path: string | Buffer): Promise<void> {
+  const options = { force: true, recursive: true };
+  // An engine may leave a directory nothing can be unlinked from; what the
+  // failure is called differs by runtime, so any one gets a second try.
+  await rm(path, options).catch(async () => {
+    await openDirectories(path);
+    await rm(path, options);
+  });
+}
+
+/** Gives the owner back every directory under `path`; a link is not entered. */
+async function openDirectories(path: string | Buffer): Promise<void> {
+  const found = await lstat(path);
+  if (!found.isDirectory()) return;
+  await chmod(path, found.mode | 0o700);
+  for (const entry of await entriesIn(path)) await openDirectories(entry.path);
 }
 
 /** Whether `error` is the volume running out, from Node or from git's own words. */
@@ -984,7 +1004,7 @@ export async function workerScratch(
  * volume it outlives the container and keeps counting against the quota.
  * Only a reuse can meet one; a clone and a restore start from an empty root.
  */
-async function sweepWorkerScratch(root: string): Promise<void> {
+export async function sweepWorkerScratch(root: string): Promise<void> {
   const gitDirectory = join(root, ".git");
   const found = await lstat(gitDirectory).catch(() => null);
   if (found?.isDirectory() !== true) return;

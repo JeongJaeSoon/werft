@@ -18,6 +18,7 @@ import {
   type CommittedInstructions,
   check,
   entriesIn,
+  removeTree,
   type Git,
   readCommittedInstructions,
   runGit,
@@ -203,7 +204,7 @@ export async function stagedRefs(
  * so a run that wants the file fails instead of resuming without it.
  */
 export async function stagedInstructions(
-  staged: StagedCheckpoint,
+  staged: Pick<StagedCheckpoint, "repository" | "instructions">,
   files: readonly string[],
   signal: AbortSignal,
 ): Promise<CommittedInstructions> {
@@ -454,7 +455,7 @@ export async function clearWorkspace(
       : batch.map((name) => join(root, name));
     for (const path of paths) {
       signal.throwIfAborted();
-      await rm(path, { force: true, recursive: true });
+      await removeTree(path);
     }
   }
 }

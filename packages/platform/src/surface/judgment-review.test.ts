@@ -20,6 +20,7 @@ const AGENT = "019a0000-0000-7000-8000-000000000012";
 const USER = "019a0000-0000-7000-8000-000000000013";
 const TEAM = "T0REVIEW";
 const NOW = new Date("2026-11-25T00:00:00.000Z");
+const VIEWER = { userId: USER, agentIds: [AGENT], presentIn: ["present"] };
 
 const person: Caller = {
   ...testCaller(WORKSPACE),
@@ -72,7 +73,7 @@ function service(options: {
   dropped?: DroppedTallyRow[];
   speech?: ShadowSpeechTally;
 }) {
-  const listed: string[][] = [];
+  const reads: { viewer: unknown }[] = [];
   const reasons: (string | undefined)[] = [];
   const answers: (string | undefined)[] = [];
   const proposalReads: unknown[] = [];
@@ -86,34 +87,48 @@ function service(options: {
               outcome: "allow",
               reason_code: "ok",
             }) as unknown as AuthorizationDecision,
+      conversationViewerOf: async (_subject, _ownerScope, agentIds) => ({
+        ...VIEWER,
+        agentIds,
+      }),
     },
     store: {
       now: async () => NOW,
-      tallies: async () => options.tallies,
-      droppedTallies: async () => options.dropped ?? [],
+      tallies: async (input) => {
+        reads.push(input);
+        return options.tallies;
+      },
+      droppedTallies: async (input) => {
+        reads.push(input);
+        return options.dropped ?? [];
+      },
       recent: async (input) => {
-        listed.push(input.channels.map((channel) => channel.channelId));
+        reads.push(input);
         reasons.push(input.reason);
         answers.push(input.answer);
-        return input.channels.map((channel, index) => ({
-          ...item(index + 1, channel.channelId),
-          proposal: options.proposal ?? null,
-        }));
+        return [
+          {
+            ...item(1, options.tallies[0]?.channelId ?? "C0PUBLIC"),
+            proposal: options.proposal ?? null,
+          },
+        ];
       },
       proposalTallies: async (input) => {
+        reads.push(input);
         proposalReads.push(input);
         return options.proposals ?? [];
       },
       shadowSpeech: async (input) => {
+        reads.push(input);
         speechReads.push(input);
         return options.speech ?? { speak: 0, speakCalled: 0, quietCalled: 0 };
       },
     },
   });
-  return { review, listed, reasons, answers, proposalReads, speechReads };
+  return { review, reads, reasons, answers, proposalReads, speechReads };
 }
 
-describe("who sees M1's shadow records (a1/S3)", () => {
+describe("who sees M1's shadow records", () => {
   test("counts add up per channel: judgments, speak, and reasons most first", async () => {
     const { review } = service({
       tallies: [
@@ -170,7 +185,7 @@ describe("who sees M1's shadow records (a1/S3)", () => {
   });
 
   test("posts dropped as listening stopped or with no judgment join their channel's row, and a channel with no judgment in the window gets a row of its own", async () => {
-    const { review, listed } = service({
+    const { review } = service({
       tallies: [tally("C0PUBLIC", "public_channel", { count: 2 })],
       dropped: [
         {
@@ -216,7 +231,6 @@ describe("who sees M1's shadow records (a1/S3)", () => {
         unjudged_dropped: 0,
       },
     ]);
-    expect(listed).toEqual([["C0PUBLIC", "C0QUIET"]]);
   });
 
   test("a proposing judgment carries its proposal and result; the window's proposals are counted by result, most first", async () => {
@@ -285,6 +299,7 @@ describe("who sees M1's shadow records (a1/S3)", () => {
       {
         workspaceId: WORKSPACE,
         agentId: AGENT,
+        viewer: VIEWER,
         since: new Date("2026-11-18T00:00:00.000Z"),
       },
     ]);
@@ -345,6 +360,7 @@ describe("who sees M1's shadow records (a1/S3)", () => {
       {
         workspaceId: WORKSPACE,
         agentId: AGENT,
+        viewer: VIEWER,
         since: new Date("2026-11-18T00:00:00.000Z"),
         settledBefore: new Date("2026-11-24T00:00:00.000Z"),
         calledWithinMs: 86_400_000,
@@ -389,8 +405,8 @@ describe("who sees M1's shadow records (a1/S3)", () => {
     expect(all.recent.map((row) => row.answer)).toEqual([null]);
   });
 
-  test("a private channel's counts, list and links are read like a public one's", async () => {
-    const { review, listed } = service({
+  test("every read is narrowed to what the reader may view, and the channels run most judged first", async () => {
+    const { review, reads } = service({
       tallies: [
         tally("C0PUBLIC", "public_channel"),
         tally("G0PRIVATE", "private_channel", { count: 4 }),
@@ -404,20 +420,7 @@ describe("who sees M1's shadow records (a1/S3)", () => {
       "C0PUBLIC",
     ]);
     expect(read.channels[0]?.channel_kind).toBe("private_channel");
-    expect(listed).toEqual([["G0PRIVATE", "C0UNBOUND", "C0PUBLIC"]]);
-    expect(read.recent.map((entry) => entry.url)).toContain(
-      "https://slack.com/archives/G0PRIVATE/p1764000000000001",
-    );
-  });
-
-  test("a caller with no person behind it, but the permission, reads it too", async () => {
-    const { review } = service({
-      tallies: [tally("G0PRIVATE", "private_channel")],
-    });
-    const read = await review.getSlackJudgments(testCaller(WORKSPACE), AGENT);
-    expect(read.channels.map((channel) => channel.channel_id)).toEqual([
-      "G0PRIVATE",
-    ]);
+    expect(reads.map((input) => input.viewer)).toEqual(Array(5).fill(VIEWER));
   });
 
   test("no response field holds a message body", async () => {
@@ -440,7 +443,7 @@ describe("who sees M1's shadow records (a1/S3)", () => {
   });
 
   test("a caller the policy refuses gets FORBIDDEN and nothing is read", async () => {
-    const { review, listed, proposalReads, speechReads } = service({
+    const { review, reads } = service({
       tallies: [tally("C0PUBLIC", "public_channel")],
       allow: false,
       proposals: [
@@ -452,8 +455,6 @@ describe("who sees M1's shadow records (a1/S3)", () => {
       .catch((error: unknown) => error);
     expect(refused).toBeInstanceOf(SessionServiceError);
     expect((refused as SessionServiceError).code).toBe("FORBIDDEN");
-    expect(listed).toEqual([]);
-    expect(proposalReads).toEqual([]);
-    expect(speechReads).toEqual([]);
+    expect(reads).toEqual([]);
   });
 });

@@ -134,8 +134,8 @@ describe("a private agent's usage", () => {
   });
 
   // What turns a routine on, in the console and from a draft card's [Start].
-  test("a person who may use the agent but is not on its managing team starts nothing on a channel binding", async () => {
-    const onBinding: AuthorizationRequest = {
+  test("a person who may use the agent but is not on its managing team starts work on a channel binding, not a routine", async () => {
+    const start: AuthorizationRequest = {
       ...starting(),
       resource: {
         kind: "surface_binding",
@@ -143,12 +143,19 @@ describe("a private agent's usage", () => {
         owner_scope: web.ownerId,
       },
     };
+    const onBinding: AuthorizationRequest = {
+      ...start,
+      resource: { ...start.resource, channel_change: true },
+    };
     const basis: UsageDecision = {
       allowed: true,
       basis: "public",
       teamId: null,
     };
     const outside = authority(basis, { isInside: async () => false });
+    expect(await policyOf(outside.agents).authorize(start)).toMatchObject({
+      outcome: "allow",
+    });
     expect(await policyOf(outside.agents).authorize(onBinding)).toMatchObject({
       outcome: "deny",
       reason_code: "role",
@@ -305,6 +312,35 @@ describe("a private agent's usage", () => {
       role: null,
       keyAgentId: null,
     });
+  });
+
+  test("a key without a workspace is held to it like any other", async () => {
+    const { agents } = authority(CLOSED);
+    const policy = policyOf(agents, {
+      identity: {
+        reread: async (subject) => ({
+          status: "ok",
+          principal: subject.principal as Principal,
+        }),
+      },
+    });
+    const key = callerFor(
+      {
+        kind: "api_key",
+        id: KEY,
+        owner_id: WORKSPACE,
+        workspace_id: null,
+        scopes: [...SESSION_SCOPE_VALUES],
+      },
+      { kind: "api" },
+      "req-5",
+    );
+    expect(await policy.authorize(feeding(key))).toMatchObject({
+      reason_code: "agent_private",
+    });
+    expect(
+      await policy.usageOfRelease?.(key.subject, WORKSPACE, RELEASE),
+    ).toEqual({ agentId: AGENT, relation: "outside" });
   });
 
   test("an approval does not read usage", async () => {

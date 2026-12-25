@@ -16,10 +16,14 @@ import {
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
+import { createPostgresSessionControl } from "../index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
+import { endSourceDeletedSession } from "../sessions/source-deletion.ts";
+import { createPostgresSlackSourceMarkStore } from "../surface/slack-source-marks.ts";
 import {
   type RoutineWorld,
+  RUN_READER,
   routineInput,
   routineWorld,
 } from "../testing/routines.ts";
@@ -964,7 +968,9 @@ describe("routine store", () => {
     await store.finishRun(ended.id, "ended");
     await setTokens(7_000);
     const page = async (routineId: string) =>
-      (await store.runPage(routineId, { size: 10 })).runs.map((r) => [
+      (
+        await store.runPage(routineId, { viewer: RUN_READER, size: 10 })
+      ).runs.map((r) => [
         r.state,
         r.sessionTokensAtStart,
         r.sessionTokensAtEnd,
@@ -984,8 +990,8 @@ describe("routine store", () => {
       Promise.all(
         [open, ended].map(
           async ({ routineId }) =>
-            (await store.runPage(routineId, { size: 10 })).runs[0]
-              ?.pausedForTokens,
+            (await store.runPage(routineId, { viewer: RUN_READER, size: 10 }))
+              .runs[0]?.pausedForTokens,
         ),
       );
     const pauseAs = (admission: string, reason: string | null) =>
@@ -1040,8 +1046,8 @@ describe("routine store", () => {
       Promise.all(
         [open, ended].map(
           async ({ routineId }) =>
-            (await store.runPage(routineId, { size: 10 })).runs[0]
-              ?.pausedForInput,
+            (await store.runPage(routineId, { viewer: RUN_READER, size: 10 }))
+              .runs[0]?.pausedForInput,
         ),
       );
     expect(await paused()).toEqual([false, false]);
@@ -1061,8 +1067,8 @@ describe("routine store", () => {
     await askedAs("user", crypto.randomUUID());
     await pauseSession("paused", "awaiting_input");
     const paused = async () =>
-      (await store.runPage(open.routineId, { size: 10 })).runs[0]
-        ?.pausedForInput;
+      (await store.runPage(open.routineId, { viewer: RUN_READER, size: 10 }))
+        .runs[0]?.pausedForInput;
     expect(await paused()).toBe(false);
     // The same wait, once it is the routine's turn that asked.
     await client.query(
@@ -1124,8 +1130,9 @@ describe("routine store", () => {
           JSON.stringify({ method: "push_decision", root: asker(root) }),
         ],
       );
-      return (await store.runPage(open.routineId, { size: 10 })).runs[0]
-        ?.pausedForInput;
+      return (
+        await store.runPage(open.routineId, { viewer: RUN_READER, size: 10 })
+      ).runs[0]?.pausedForInput;
     };
     expect(await waiting("routine", "user")).toBe(false);
     expect(await waiting("user", "routine")).toBe(true);
@@ -1159,7 +1166,10 @@ describe("routine store", () => {
     const behindInput = await skipAt(3, "previous_run_open");
     const downWhilePaused = await skipAt(4, "server_down");
     await pauseSession("paused", null);
-    const page = await store.runPage(routine.id, { size: 10 });
+    const page = await store.runPage(routine.id, {
+      viewer: RUN_READER,
+      size: 10,
+    });
     const waiting = (id: string) =>
       page.runs.find((run) => run.id === id)?.pausedForInput;
     expect({
@@ -1195,7 +1205,10 @@ describe("routine store", () => {
     );
     const claim = await store.claim(skipDue("thread_work_stopped", 1));
     if (claim?.run == null) throw new Error("no run");
-    const page = await store.runPage(routine.id, { size: 10 });
+    const page = await store.runPage(routine.id, {
+      viewer: RUN_READER,
+      size: 10,
+    });
     expect(page.runs.find((run) => run.id === claim.run?.id)).toMatchObject({
       state: "skipped",
       reason: "thread_work_stopped",
@@ -1224,7 +1237,10 @@ describe("routine store", () => {
       });
       if (claim?.run == null) throw new Error("no run");
       expect(await runCount(routine.id)).toBe(1);
-      const page = await store.runPage(routine.id, { size: 10 });
+      const page = await store.runPage(routine.id, {
+        viewer: RUN_READER,
+        size: 10,
+      });
       return page.runs[0]?.pausedForInput;
     };
     expect(await waiting("routine")).toBe(true);
@@ -1270,7 +1286,10 @@ describe("routine store", () => {
       routineId: routine.id,
     });
     if (claim?.run == null) throw new Error("no run");
-    const page = await store.runPage(routine.id, { size: 10 });
+    const page = await store.runPage(routine.id, {
+      viewer: RUN_READER,
+      size: 10,
+    });
     expect(page.runs[0]?.pausedForInput).toBe(true);
   });
 
@@ -1285,10 +1304,11 @@ describe("routine store", () => {
       );
     }
     const all = (await store.runs(routine.id)).map((r) => r.id);
-    const first = await store.runPage(routine.id, { size: 2 });
+    const page = { viewer: RUN_READER, size: 2 };
+    const first = await store.runPage(routine.id, page);
     if (first.nextCursor === null) throw new Error("no next page");
     const second = await store.runPage(routine.id, {
-      size: 2,
+      ...page,
       cursor: first.nextCursor,
     });
     expect([
@@ -1297,7 +1317,7 @@ describe("routine store", () => {
     ]).toEqual(all);
     expect(second.nextCursor).toBeNull();
     await expect(
-      store.runPage(routine.id, { size: 2, cursor: "x" }),
+      store.runPage(routine.id, { ...page, cursor: "x" }),
     ).rejects.toBeInstanceOf(InvalidCursorError);
   });
 
@@ -1433,6 +1453,46 @@ describe("routine store", () => {
     ]);
   });
 
+  test("the channels a look-around watches are set whole beside its other places, with a receipt of those before and after; the same again writes none", async () => {
+    const past = { id: crypto.randomUUID(), kind: "past_tasks" as const };
+    const watching = await created({ kind: "look_around", sources: [past] });
+    const task = await created();
+    const setTo = (id: string, ...channelIds: string[]) =>
+      store.setChannelsAudited(world.workspaceId, id, channelIds, audit());
+    const first = await setTo(watching.id, "C2", "C3", "C2");
+    const kept = first?.routine.sources?.[1];
+    expect(first?.routine.sources).toEqual([
+      past,
+      { id: expect.any(String), kind: "channel", channelId: "C2" },
+      { id: expect.any(String), kind: "channel", channelId: "C3" },
+    ]);
+    const same = await setTo(watching.id, "C3", "C2");
+    const second = await setTo(watching.id, "C4", "C2");
+    expect(second?.routine.sources).toEqual([
+      past,
+      { id: expect.any(String), kind: "channel", channelId: "C4" },
+      kept as NonNullable<typeof kept>,
+    ]);
+    const none = await setTo(watching.id);
+    expect(none?.routine.sources).toEqual([past]);
+    expect(
+      [first, same, second, none].map((set) => set?.receiptId === null),
+    ).toEqual([false, true, false, false]);
+    expect((await receiptsOf(watching.id)).map((one) => one.operation)).toEqual(
+      Array(3).fill("set_routine_channels"),
+    );
+    const results = (await receiptsOf(watching.id)).map((one) => one.result);
+    expect(results).toContainEqual({
+      channel_ids_before: ["C2", "C3"],
+      channel_ids_after: ["C4", "C2"],
+    });
+    await store.remove(watching.id);
+    expect([
+      await setTo(watching.id, "C2"),
+      await setTo(task.id, "C2"),
+    ]).toEqual([null, null]);
+  });
+
   test("a console move finds no routine of another workspace, and a deleted one does not come back", async () => {
     const routine = await created();
     expect(
@@ -1537,6 +1597,8 @@ describe("routine store", () => {
     expect(await store.joinedSession(world.sessionId)).toEqual({
       lastTurn: first?.status as never,
       awaitsInput: false,
+      sourceDeleted: false,
+      stoppedOnDeletedSource: false,
       providerTokens: 4_200,
     });
 
@@ -1552,6 +1614,8 @@ describe("routine store", () => {
     expect(await store.joinedSession(world.sessionId)).toEqual({
       lastTurn: "queued",
       awaitsInput: true,
+      sourceDeleted: false,
+      stoppedOnDeletedSource: false,
       providerTokens: 4_200,
     });
 
@@ -1567,8 +1631,158 @@ describe("routine store", () => {
     expect(await store.joinedSession(world.sessionId)).toEqual({
       lastTurn: "interrupted",
       awaitsInput: false,
+      sourceDeleted: false,
+      stoppedOnDeletedSource: false,
       providerTokens: 4_200,
     });
+  });
+
+  /** A look-around run in the world's session, its turn as told. */
+  async function lookAroundRun(turn: string) {
+    const routine = await created({
+      kind: "look_around",
+      sources: [{ id: crypto.randomUUID(), kind: "past_tasks" }],
+    });
+    await client.query(
+      "UPDATE routines SET consecutive_misses = 2 WHERE id = $1",
+      [routine.id],
+    );
+    const claim = await store.claim(startDue, { routineId: routine.id });
+    if (claim?.run == null) throw new Error("no run");
+    await store.attachRunSession(claim.run.id, {
+      sessionId: world.sessionId,
+      sessionTokensAtStart: 0,
+      turnSequence: 1,
+      noticeTs: null,
+    });
+    await client.query(
+      `UPDATE turns SET status = $2, sources = $3,
+         ended_at = CASE WHEN $2 = 'outcome_unknown' THEN now() END
+       WHERE session_id = $1`,
+      [world.sessionId, turn, { direct: [RESTS_ON], inherited: [] }],
+    );
+    if (turn === "outcome_unknown") {
+      await client.query(
+        "UPDATE sessions SET admission_state = 'recovery_required' WHERE id = $1",
+        [world.sessionId],
+      );
+    }
+    return { routine, runId: claim.run.id };
+  }
+  const RESTS_ON = { team_id: "T1", channel_id: "C0OTHER", ts: "1.000100" };
+  const restsOnDeleted = async () => {
+    // The fixture's session names no workspace.
+    await client.query("UPDATE sessions SET workspace_id = $2 WHERE id = $1", [
+      world.sessionId,
+      world.workspaceId,
+    ]);
+    await createPostgresSlackSourceMarkStore(db).markDeleted({
+      workspaceId: world.workspaceId,
+      teamId: RESTS_ON.team_id,
+      channelId: RESTS_ON.channel_id,
+      ts: RESTS_ON.ts,
+      at: new Date(),
+    });
+  };
+  const readReason = async (routineId: string) =>
+    (await store.runPage(routineId, { viewer: RUN_READER, size: 10 })).runs.map(
+      ({ state, reason }) => [state, reason],
+    );
+
+  test.each(["queued", "outcome_unknown"])(
+    "a look-around run whose turn is %s when a message it rests on is deleted closes for that, adds no miss, frees the next time, and its session is ended",
+    async (turn) => {
+      const { routine, runId } = await lookAroundRun(turn);
+      expect(await store.joinedSession(world.sessionId)).toMatchObject({
+        stoppedOnDeletedSource: false,
+      });
+      await restsOnDeleted();
+      expect(await store.joinedSession(world.sessionId)).toMatchObject({
+        sourceDeleted: true,
+        stoppedOnDeletedSource: true,
+      });
+      const { stopped } = await store.finishRun(
+        runId,
+        "failed",
+        "source_deleted",
+      );
+      expect(stopped).toBeNull();
+      expect(await store.find(world.workspaceId, routine.id)).toMatchObject({
+        state: "on",
+        consecutiveMisses: 2,
+      });
+      expect(await readReason(routine.id)).toEqual([
+        ["failed", "source_deleted"],
+      ]);
+      // The row itself says none, which an older release reads.
+      expect((await store.runs(routine.id))[0]?.reason).toBeNull();
+
+      const controls = createPostgresSessionControl(db);
+      await endSourceDeletedSession(db, controls, world.sessionId);
+      // Ended already: asked again, nothing is done.
+      await endSourceDeletedSession(db, controls, world.sessionId);
+      const { rows } = await client.query<{ status: string; state: string }>(
+        `SELECT t.status, s.admission_state AS state FROM turns t
+         JOIN sessions s ON s.id = t.session_id WHERE s.id = $1`,
+        [world.sessionId],
+      );
+      expect(["stopped", "closed"]).toContain(rows[0]?.state as string);
+      expect(rows[0]?.status).toBe(
+        turn === "queued" ? "cancelled" : "outcome_unknown",
+      );
+
+      await client.query(
+        "UPDATE routines SET next_run_at = now() - interval '1 minute' WHERE id = $1",
+        [routine.id],
+      );
+      let previousRunOpen: boolean | undefined;
+      await store.claim(
+        (claimed) => {
+          previousRunOpen = claimed.previousRunOpen;
+          return startDue(claimed);
+        },
+        { routineId: routine.id },
+      );
+      expect(previousRunOpen).toBe(false);
+    },
+  );
+
+  test("a session whose turn is running when a message it rests on is deleted is not told as stopped until the turn is over", async () => {
+    await lookAroundRun("running");
+    await restsOnDeleted();
+    expect(await store.joinedSession(world.sessionId)).toMatchObject({
+      sourceDeleted: true,
+      stoppedOnDeletedSource: false,
+    });
+    await client.query(
+      "UPDATE turns SET status = 'interrupted', ended_at = now() WHERE session_id = $1",
+      [world.sessionId],
+    );
+    expect(await store.joinedSession(world.sessionId)).toMatchObject({
+      sourceDeleted: true,
+      stoppedOnDeletedSource: true,
+    });
+  });
+
+  test("a failed run is told as closed on a deleted message only with no reason kept, and with one deleted by its end", async () => {
+    const { routine, runId } = await lookAroundRun("queued");
+    await store.finishRun(runId, "failed", "source_deleted");
+    await restsOnDeleted();
+    // Failed before reasons were kept, and before the message was deleted.
+    expect(await readReason(routine.id)).toEqual([["failed", null]]);
+    await client.query("UPDATE routine_runs SET ended_at = now()");
+    expect(await readReason(routine.id)).toEqual([
+      ["failed", "source_deleted"],
+    ]);
+    await client.query(
+      "UPDATE routines SET kind = 'task', sources = NULL WHERE id = $1",
+      [routine.id],
+    );
+    expect(await readReason(routine.id)).toEqual([
+      ["failed", "source_deleted"],
+    ]);
+    await client.query("UPDATE routine_runs SET reason = 'failed'");
+    expect(await readReason(routine.id)).toEqual([["failed", "failed"]]);
   });
 
   test("claim with a routine named holds that one alone, and none when its time has not come or it is not on", async () => {

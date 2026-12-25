@@ -7,12 +7,16 @@ import type {
   PreviewRoutineRequest,
   Routine,
   RoutineAllowed,
+  RoutineChannelRefusal,
   RoutineCounts,
   RoutineDetail,
   RoutineReceiptResponse,
   RoutineSchedule,
   RoutineScheduleInput,
   RoutineTimeZone,
+  SaveRoutineInstructionsRequest,
+  SetRoutineChannelsRequest,
+  SetRoutineChannelsResponse,
 } from "@werft-ai/contracts";
 import {
   normalizeSessionTitle,
@@ -21,6 +25,7 @@ import {
 import {
   type AuthorizationPolicy,
   type Caller,
+  conversationViewerFor,
   NOT_FOUND,
   requirePermitted,
   SessionServiceError,
@@ -29,13 +34,19 @@ import {
 import type { AgentWorkspaceMcpStore } from "../extensions/ports/agent-workspace-mcp-store.ts";
 import type { AgentGitHubStore } from "../github/ports/agent-github-store.ts";
 import { payloadHash } from "../payload-hash.ts";
-import type { ChannelSharingNow } from "../surface/index.ts";
+import { viewerFor } from "../sessions/index.ts";
+import type { ChannelSharingNow, WatchedChannel } from "../surface/index.ts";
 import type { ChannelMemberCheckable } from "../surface/ports/channel-member-checkable.ts";
 import type {
   SurfaceBindingLookup,
   SurfaceBindingRecord,
 } from "../surface/ports/surface-binding-store.ts";
-import type { RoutineRecord, RoutineStore } from "./ports/routine-store.ts";
+import { watchedChannels } from "./look-around-channels.ts";
+import type {
+  RoutineRecord,
+  RoutineRunRead,
+  RoutineStore,
+} from "./ports/routine-store.ts";
 import {
   nextRunAt,
   readRoutineSchedule,
@@ -102,6 +113,8 @@ const sourceView = (
       return { id: source.id, kind: source.kind, server_id: source.serverId };
     case "past_tasks":
       return { id: source.id, kind: source.kind };
+    case "channel":
+      return { id: source.id, kind: source.kind, channel_id: source.channelId };
   }
 };
 
@@ -122,8 +135,33 @@ export type RoutineThreadFinder = {
   >;
 };
 
-/** `readable`: the caller may read the agent; a start-only caller gets no instructions or places. */
-function routineView(routine: RoutineRecord, readable: boolean): Routine {
+/** A run over before a channel was read left it unread. */
+const runChannels = ({
+  state,
+  channels,
+}: Pick<RoutineRunRead, "state" | "channels">): NonNullable<
+  RoutineDetail["runs"][number]["channels"]
+> =>
+  channels.map((channel) => ({
+    channel_id: channel.channelId,
+    name: channel.name,
+    posts: channel.posts,
+    ...(channel.state === "read"
+      ? { state: channel.state, reason: null }
+      : channel.state === "skipped" || state !== "open"
+        ? { state: "skipped", reason: channel.reason ?? "unavailable" }
+        : { state: "waiting", reason: null }),
+  }));
+
+/**
+ * `readable`: the caller may read the agent; a start-only caller gets no
+ * instructions or places. `guest`: a Slack guest, who is not told of the
+ * channels among its places.
+ */
+function routineView(
+  routine: RoutineRecord,
+  { readable, guest }: { readable: boolean; guest: boolean },
+): Routine {
   if (routine.state === "deleted") throw NOT_FOUND();
   return {
     id: routine.id,
@@ -138,7 +176,9 @@ function routineView(routine: RoutineRecord, readable: boolean): Routine {
     kind: routine.kind,
     sources:
       readable && routine.sources !== null
-        ? routine.sources.map(sourceView)
+        ? routine.sources
+            .filter((source) => !guest || source.kind !== "channel")
+            .map(sourceView)
         : null,
     state: routine.state,
     paused_reason: routine.pausedReason,
@@ -154,11 +194,11 @@ function routineView(routine: RoutineRecord, readable: boolean): Routine {
 }
 
 /**
- * Routines from the console. Making one is judged as a start in its channel;
- * stopping one is also for those with `routine.manage` on its agent and the
- * person who made it, who need no channel; turning one on again is for those
- * with `routine.manage` and for its maker while they may still start work in
- * its channel; deleting it is for those with `routine.manage` and its maker.
+ * Routines from the console. Making one is for those inside its agent who may
+ * start work in its channel; stopping one is also for those with
+ * `routine.manage` on its agent and the person who made it, who need no
+ * channel; turning one on again is for those with `routine.manage` and for its
+ * maker while they may still make one in its channel; deleting it is for those with `routine.manage` and its maker.
  * In a private channel only one who is in it makes one, or turns their own on
  * again. Its runs go on when its maker leaves. Reading,
  * instructions included, is for whoever sees the agent. A look-around
@@ -179,6 +219,11 @@ export function createRoutineService(deps: {
   >;
   /** Asked for a look-around routine alone. */
   sharingOf: ChannelSharingNow;
+  /** Gets the agent into a channel to watch; else why it is not taken. */
+  watchChannel(
+    caller: Caller,
+    channel: WatchedChannel,
+  ): Promise<RoutineChannelRefusal | null>;
   now?: () => number;
 }) {
   const { authorization, store, bindings, github, workspaceMcp } = deps;
@@ -195,7 +240,14 @@ export function createRoutineService(deps: {
       kind: "agent",
       id: agentId,
     });
-    return (routine: RoutineRecord) => routineView(routine, readable);
+    const viewer = await conversationViewerFor(authorization, caller, [
+      agentId,
+    ]);
+    const guest = viewer.guest !== undefined;
+    return Object.assign(
+      (routine: RoutineRecord) => routineView(routine, { readable, guest }),
+      { guest },
+    );
   };
 
   /**
@@ -210,8 +262,8 @@ export function createRoutineService(deps: {
       id: agentId,
     });
     const channels = new Map<string, Promise<SurfaceBindingRecord | null>>();
-    /** The routine's live channel, when the caller may start work there. */
-    const startableIn = (routine: RoutineRecord) => {
+    /** The routine's live channel, when the caller may make routines there. */
+    const routinesIn = (routine: RoutineRecord) => {
       const key = `${routine.installationId} ${routine.channelId}`;
       let known = channels.get(key);
       if (known === undefined) {
@@ -222,6 +274,7 @@ export function createRoutineService(deps: {
             (await wouldAllow(authorization, caller, "session.submit", {
               kind: "surface_binding",
               id: binding.id,
+              channel_change: true,
             }))
               ? binding
               : null,
@@ -233,7 +286,7 @@ export function createRoutineService(deps: {
     const makerMayResume = async (routine: RoutineRecord) => {
       const userId = personOf(caller);
       if (userId === null || userId !== routine.createdByUserId) return false;
-      const binding = await startableIn(routine);
+      const binding = await routinesIn(routine);
       if (binding === null || binding.agentId.toLowerCase() !== agentId) {
         return false;
       }
@@ -247,15 +300,30 @@ export function createRoutineService(deps: {
         })) !== "not_member"
       );
     };
+    const reader = await wouldAllow(authorization, caller, "agent.read", {
+      kind: "agent",
+      id: agentId,
+    });
     return async (routine: RoutineRecord): Promise<RoutineAllowed> => {
       const owner = manager || madeBy(caller, routine);
+      const channels =
+        routine.kind === "look_around" ? { set_channels: manager } : {};
       if (routine.state === "ended") {
-        return { pause: false, resume: false, delete: owner };
+        return {
+          ...channels,
+          pause: false,
+          resume: false,
+          delete: owner,
+          save_instructions: false,
+        };
       }
+      const resume = resumer || (await makerMayResume(routine));
       return {
-        pause: owner || (await startableIn(routine)) !== null,
-        resume: resumer || (await makerMayResume(routine)),
+        ...channels,
+        pause: owner || (await routinesIn(routine)) !== null,
+        resume,
         delete: owner,
+        save_instructions: reader && resume,
       };
     };
   };
@@ -273,7 +341,7 @@ export function createRoutineService(deps: {
     return { on_count: counted.on, runs_within_day: counted.runsWithinDay };
   };
 
-  /** The agent's live channel binding the request names, judged as a start there. */
+  /** The agent's live channel binding the request names, judged as a routine made there. */
   const channelOf = async (
     caller: Caller,
     agentId: string,
@@ -282,6 +350,7 @@ export function createRoutineService(deps: {
     await requirePermitted(authorization, caller, "session.submit", {
       kind: "surface_binding",
       id: bindingId,
+      channel_change: true,
     });
     const binding = await bindings.findBinding(caller.ownerId, bindingId);
     if (
@@ -524,6 +593,7 @@ export function createRoutineService(deps: {
         await requirePermitted(authorization, caller, "session.submit", {
           kind: "surface_binding",
           id: live.id,
+          channel_change: true,
         });
       } else {
         await requirePermitted(authorization, caller, "routine.resume", agent);
@@ -557,6 +627,10 @@ export function createRoutineService(deps: {
     };
   };
 
+  // An ended routine runs no more, whoever saves it.
+  const heldReason = async (routine: RoutineRecord) =>
+    routine.state === "ended" ? null : store.holdOf(routine.id);
+
   const audit = (caller: Caller) => ({
     principal: caller,
     receiptId: crypto.randomUUID(),
@@ -579,6 +653,7 @@ export function createRoutineService(deps: {
         items: await Promise.all(
           routines.map(async (routine) => ({
             ...view(routine),
+            held_reason: await heldReason(routine),
             allowed: await allowed(routine),
           })),
         ),
@@ -696,7 +771,9 @@ export function createRoutineService(deps: {
         kind: "agent",
         id: routine.agentId,
       });
+      const { viewer } = await viewerFor(authorization, caller);
       const page = await store.runPage(routine.id, {
+        viewer,
         ...(query.cursor === undefined ? {} : { cursor: query.cursor }),
         size: query.limit,
       });
@@ -704,7 +781,11 @@ export function createRoutineService(deps: {
       const allowed = await allowedFor(caller, routine.agentId);
       const lookAround = routine.kind === "look_around";
       return {
-        routine: { ...view(routine), allowed: await allowed(routine) },
+        routine: {
+          ...view(routine),
+          held_reason: await heldReason(routine),
+          allowed: await allowed(routine),
+        },
         runs: page.runs.map((run) => ({
           id: run.id,
           scheduled_at: iso(run.scheduledAt),
@@ -718,10 +799,12 @@ export function createRoutineService(deps: {
             endTokens: run.sessionTokensAtEnd,
             nowTokens: run.sessionTokensNow,
           }),
+          cost_usd: run.costUsd,
           paused_for_tokens: run.pausedForTokens,
           paused_for_input: run.pausedForInput,
           ended_at: run.endedAt === null ? null : iso(run.endedAt),
           proposals: lookAround ? run.proposals : null,
+          ...(view.guest ? {} : { channels: runChannels(run) }),
           github_write_blocked_at: null,
         })),
         next_cursor: page.nextCursor,
@@ -730,7 +813,7 @@ export function createRoutineService(deps: {
     },
 
     /**
-     * Anyone who may start work in its channel, who manages it, or who made
+     * Anyone who may make routines in its channel, who manages it, or who made
      * it: a maker who lost the channel can still stop their own routine.
      */
     async pause(
@@ -752,7 +835,11 @@ export function createRoutineService(deps: {
             binding === null ? "routine.manage" : "session.submit",
             binding === null
               ? { kind: "agent", id: routine.agentId }
-              : { kind: "surface_binding", id: binding.id },
+              : {
+                  kind: "surface_binding",
+                  id: binding.id,
+                  channel_change: true,
+                },
           ),
         );
       }
@@ -774,6 +861,93 @@ export function createRoutineService(deps: {
         nextRunAt: next,
         makerChecked,
       });
+    },
+
+    /**
+     * The public channels a look-around routine's runs read, whole. Each new
+     * one is judged and the agent gets into it first; one that is not taken
+     * is told of and left out, the others saved. One already watched stays
+     * whatever became of it: a run skips it and says why.
+     */
+    async setChannels(
+      caller: Caller,
+      routineId: string,
+      { channel_ids: asked }: SetRoutineChannelsRequest,
+    ): Promise<SetRoutineChannelsResponse> {
+      const routine = await liveRoutine(caller, routineId);
+      await unlessUnseen(caller, routine.agentId, () =>
+        requirePermitted(authorization, caller, "routine.manage", {
+          kind: "agent",
+          id: routine.agentId,
+        }),
+      );
+      if (routine.kind !== "look_around") {
+        throw badRequest(
+          "sources_not_look_around",
+          "Only a look-around routine watches places",
+        );
+      }
+      const watched = new Set(
+        watchedChannels(routine.sources).map((source) => source.channelId),
+      );
+      const refused: SetRoutineChannelsResponse["refused"] = [];
+      for (const channelId of new Set(asked)) {
+        if (watched.has(channelId)) continue;
+        const reason = await deps.watchChannel(caller, {
+          agentId: routine.agentId,
+          installationId: routine.installationId,
+          channelId,
+        });
+        if (reason !== null) refused.push({ channel_id: channelId, reason });
+      }
+      const set = await store.setChannelsAudited(
+        caller.ownerId,
+        routine.id,
+        asked.filter((id) => !refused.some((one) => one.channel_id === id)),
+        audit(caller),
+      );
+      if (set === null) throw NOT_FOUND();
+      const view = await viewFor(caller, routine.agentId);
+      return {
+        routine: view(set.routine),
+        receipt_id: set.receiptId,
+        refused,
+      };
+    },
+
+    /**
+     * Keeps its instructions as the caller's word, changed or not: for whoever
+     * reads them and may turn it on again, which is what this can do.
+     */
+    async saveInstructions(
+      caller: Caller,
+      routineId: string,
+      body: SaveRoutineInstructionsRequest,
+    ): Promise<RoutineReceiptResponse> {
+      const routine = await liveRoutine(caller, routineId);
+      await requirePermitted(authorization, caller, "agent.read", {
+        kind: "agent",
+        id: routine.agentId,
+      });
+      await requireToResume(caller, routine);
+      if (routine.state === "ended") {
+        throw badRequest("no_run_left", "The schedule's one run is past");
+      }
+      const saved = await store.saveInstructionsAudited(
+        caller.ownerId,
+        routine.id,
+        body.instructions,
+        audit(caller),
+      );
+      if (saved === null) throw NOT_FOUND();
+      const view = await viewFor(caller, routine.agentId);
+      return {
+        routine: {
+          ...view(saved.routine),
+          held_reason: await heldReason(saved.routine),
+        },
+        receipt_id: saved.receiptId,
+      };
     },
 
     async remove(

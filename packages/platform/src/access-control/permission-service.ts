@@ -5,6 +5,7 @@ import type {
   PermissionPreviewRequest,
   WorkspacePermissions,
 } from "@werft-ai/contracts";
+import { FROZEN_ONLY_ACTIONS } from "./action-rules.ts";
 import { consoleSessionRequired, consoleUserOf } from "./console-session.ts";
 import {
   exportPermissionPolicy,
@@ -106,21 +107,34 @@ export function createPermissionService({
       const user = users.find((u) => u.id === userId);
       if (!user) throw NOT_FOUND();
       const teams = await store.teamIds(caller.ownerId, userId);
-      const sources = permissionSources(
-        policy,
-        userId,
-        teams,
-        user.primary_owner === true,
-      );
+      const primaryOwner = user.primary_owner === true;
+      const sources = permissionSources(policy, userId, teams, primaryOwner);
+      const denials = primaryOwner
+        ? permissionSources(policy, userId, teams, false).filter(
+            ({ effect }) => effect === "deny",
+          )
+        : [];
       return {
         user_id: userId,
         role: user.role,
         revision,
         permissions: permissionMatrix.map(
-          ({ action, check, agent_admin, roles, primary_owner }) => {
+          ({
+            action,
+            check,
+            agent_admin,
+            agent_inside,
+            roles,
+            primary_owner,
+          }) => {
             const permission = permissionFor(action);
             const paths = sources.filter((s) => s.action === permission);
-            const row = { action, sources: paths };
+            const kept = denials.filter((s) => s.action === permission);
+            const row = {
+              action,
+              sources: paths,
+              ...(kept.length ? { not_applied: kept } : {}),
+            };
             if (check === "unavailable")
               return { ...row, result: "unavailable" };
             if (permissionEffect(action, paths) === "deny")
@@ -136,10 +150,16 @@ export function createPermissionService({
               user.primary_owner,
             );
             if (!granted)
-              return { ...row, result: agent_admin ? "conditional" : "unset" };
+              return {
+                ...row,
+                result: agent_admin || agent_inside ? "conditional" : "unset",
+              };
             return {
               ...row,
-              result: primary_owner ? "conditional" : "allow",
+              result:
+                primary_owner || FROZEN_ONLY_ACTIONS.has(action)
+                  ? "conditional"
+                  : "allow",
             };
           },
         ),

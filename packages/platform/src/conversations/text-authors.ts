@@ -1,0 +1,83 @@
+import {
+  SLACK_USER_KIND_VALUES,
+  slackScopeSegmentSchema,
+  slackTsSchema,
+} from "@werft-ai/contracts";
+import { z } from "zod";
+import type { StoredSourceSet } from "./source-sets.ts";
+
+const id = z.string().min(1);
+
+const postWriterSchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("slack_user"), id }).strict(),
+  z
+    .object({
+      kind: z.literal("bot"),
+      id: id.nullable(),
+      userId: id.optional(),
+    })
+    .strict(),
+  z.object({ kind: z.literal("unknown") }).strict(),
+]);
+
+/**
+ * Who wrote a Slack post, as whoever read it from Slack knew: a person by
+ * their Slack user id, a bot by its Slack bot id, or nobody that could be
+ * told. Never the post's text or a name. `userId` is the bot's own user, when
+ * Slack gave it with the post: it says which are Werft's agents.
+ */
+export type PostWriter = z.infer<typeof postWriterSchema>;
+
+export const writtenPostSchema = z
+  .object({
+    place: z
+      .object({
+        teamId: slackScopeSegmentSchema,
+        channelId: slackScopeSegmentSchema,
+        ts: slackTsSchema,
+      })
+      .strict(),
+    writer: postWriterSchema,
+  })
+  .strict();
+
+/** A post read, with who wrote it. */
+export type WrittenPost = z.infer<typeof writtenPostSchema>;
+
+export const authorStandingSchema = z
+  .object({
+    kind: z.enum(["slack_user", "bot"]),
+    teamId: slackScopeSegmentSchema,
+    id: id.nullable(),
+    standing: z.enum([...SLACK_USER_KIND_VALUES, "unknown"]),
+  })
+  .strict();
+
+/** What Slack said an author of a team is, asked just before a turn takes their post. */
+export type AuthorStanding = z.infer<typeof authorStandingSchema>;
+
+/**
+ * What other turns read before an input that was made from it, when the input
+ * itself does not carry it: who wrote it counts for the input's turn.
+ */
+export type ReadBefore = {
+  sources: StoredSourceSet;
+  /** The posts among them the input's words rest on: its turn's sources. */
+  restsOn?: StoredSourceSet;
+  /** As an input's own: asked of Slack just before. */
+  standings: readonly AuthorStanding[];
+};
+
+/** An author Slack is asked about, and the channels their posts are in. */
+export type AskedAuthor = Omit<AuthorStanding, "standing"> & {
+  channelIds: string[];
+};
+
+/**
+ * Asks Slack, before an input is accepted, what each author of the posts it
+ * carries is now. An author missing from the answer is taken as unknown.
+ */
+export type CarriedAuthors = (
+  agent: { workspaceId: string; agentId: string },
+  sources: StoredSourceSet | null,
+) => Promise<AuthorStanding[]>;

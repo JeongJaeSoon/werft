@@ -1,24 +1,32 @@
-import { cn } from "@werft-ai/ui";
+import { cn, Text } from "@werft-ai/ui";
 import { type JSX, type ReactNode, useId } from "react";
 
 /**
  * The first big time chart of a usage tab (cost, tool calls, budget) is the
- * one card that switches between its chart and its table; every other card
- * has one view and no switch.
+ * one card that switches between its chart and its table, and the seats card
+ * switches between its spans; every other card has one view and no switch.
  */
-export type UsageViewCardId = "cost" | "toolCalls" | "budget";
+export type UsageViewCardId = "cost" | "toolCalls" | "budget" | "seats";
 
 export type UsageCardId =
   | UsageViewCardId
   | "totals"
   | "sessions"
   | "runTime"
-  | "tokens"
   | "split"
-  | "tokenMix"
   | "initiator"
   | "outcomes"
-  | "adminZeroed";
+  | "review"
+  | "topSessions"
+  | "sessionLimits"
+  | "budgets"
+  | "seatLevels"
+  | "seatTeams"
+  | "line"
+  | "seatSessions"
+  | "storage"
+  | "agentsNow"
+  | "tools";
 
 type UsageCardViews =
   | { readonly card: UsageViewCardId; readonly views?: ReactNode | undefined }
@@ -33,6 +41,8 @@ export type UsageCardProps = UsageCardViews & {
   readonly description?: ReactNode | undefined;
   /** Laid edge to edge: a table pads its own rows, other content `px-4`. */
   readonly children: ReactNode;
+  /** One meta line under the content. */
+  readonly note?: ReactNode | undefined;
   readonly className?: string | undefined;
 };
 
@@ -49,6 +59,7 @@ export function UsageCard({
   title,
   description,
   children,
+  note,
   className,
 }: UsageCardProps): JSX.Element {
   const titleId = useId();
@@ -60,6 +71,9 @@ export function UsageCard({
       aria-labelledby={titleId}
       className={cn(
         "flex min-w-0 flex-1 flex-col gap-2 rounded-card border bg-card py-4 text-card-foreground",
+        // A table's first column starts under the title. A stacked phone row
+        // has no cell padding, so its table takes the inset.
+        "[--werft-table-padding-x:var(--werft-space-4)] max-md:[&_[data-stack]]:px-4",
         className,
       )}
     >
@@ -89,6 +103,11 @@ export function UsageCard({
         ) : null}
       </div>
       {children}
+      {note ? (
+        <Text as="p" variant="meta" className="m-0 px-4">
+          {note}
+        </Text>
+      ) : null}
     </section>
   );
 }

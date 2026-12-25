@@ -99,6 +99,7 @@ integration("agent access on PostgreSQL", () => {
     userId: idOf(caller),
     apiKeyId: null,
     keyAgentId: null,
+    agentIds: [],
   });
 
   async function team(
@@ -244,13 +245,20 @@ integration("agent access on PostgreSQL", () => {
         slackBotUserId: null,
         routineId: null,
       };
-      return lockSessionReach(tx, requester, {
-        id: row.id,
-        workspaceId: row.workspaceId,
-        createdByUserId: row.createdByUserId,
-        createdByApiKeyId: row.createdByApiKeyId,
-        agentReleaseId: row.agentReleaseId,
-      });
+      return lockSessionReach(
+        tx,
+        requester,
+        {
+          id: row.id,
+          workspaceId: row.workspaceId,
+          createdByUserId: row.createdByUserId,
+          createdByApiKeyId: row.createdByApiKeyId,
+          agentReleaseId: row.agentReleaseId,
+        },
+        // No session here came from a channel, so use of the agent alone
+        // reaches none of them.
+        true,
+      );
     });
   }
 
@@ -383,8 +391,8 @@ integration("agent access on PostgreSQL", () => {
     expect(await reaches(c.ws, c.id, viewer(c.outsider), "member")).toBe(
       "not_found",
     );
-    // Shared to them by name, the session reaches them again, but a managed
-    // agent's name does not.
+    // Shared to them by name, the session reaches them again, and the name of
+    // an agent they may use goes with it.
     expect(
       (
         await shares().set({
@@ -402,10 +410,10 @@ integration("agent access on PostgreSQL", () => {
     ).toBe("changed");
     expect(await agentShown(c.ws, c.id, c.agentId, viewer(c.outsider))).toEqual(
       {
-        listed: null,
-        detail: null,
-        hidden: [true, true],
-        filtered: [],
+        listed: c.agentId,
+        detail: c.agentId,
+        hidden: [false, false],
+        filtered: [c.id],
       },
     );
   });
@@ -553,11 +561,17 @@ integration("agent access on PostgreSQL", () => {
       userId: null,
       apiKeyId,
       keyAgentId,
+      agentIds: [],
     });
     expect(await sees(c.ws, c.id, asKey(own, c.agentId))).toBe(true);
     expect(await sees(c.ws, c.id, asKey(foreign, other.agentId))).toBe(false);
     expect(
-      await sees(c.ws, c.id, { userId: null, apiKeyId: own, keyAgentId: null }),
+      await sees(c.ws, c.id, {
+        userId: null,
+        apiKeyId: own,
+        keyAgentId: null,
+        agentIds: [],
+      }),
     ).toBe(false);
     expect(await reaches(c.ws, c.id, asKey(own, c.agentId), null)).toBe("ok");
     expect(await reaches(c.ws, c.id, asKey(foreign, other.agentId), null)).toBe(
@@ -567,6 +581,7 @@ integration("agent access on PostgreSQL", () => {
       userId: idOf(caller),
       apiKeyId: await key(c.ws, { creator: caller }),
       keyAgentId: null,
+      agentIds: [],
     });
     expect(await sees(c.ws, c.id, await creatorKey(c.member))).toBe(true);
     expect(await sees(c.ws, c.id, await creatorKey(c.outsider))).toBe(false);
@@ -586,7 +601,7 @@ integration("agent access on PostgreSQL", () => {
         message: "hello",
       });
 
-    test("those outside the agent are refused whatever the retired setting says; those inside start", async () => {
+    test("whoever the agent's usage lets in starts it, whatever the retired setting says", async () => {
       const c = await cast();
       await db
         .update(agents)
@@ -598,28 +613,22 @@ integration("agent access on PostgreSQL", () => {
       );
       for (const access of ["use", "view", "none"]) {
         await setAccess(c.ws, access);
-        expect((await create(c.outsider, c.releaseId)).outcome, access).toBe(
-          "agent_use_refused",
-        );
-        for (const name of ["owner", "lead", "member", "admin"] as const) {
+        for (const name of [
+          "owner",
+          "lead",
+          "member",
+          "admin",
+          "outsider",
+        ] as const) {
           expect(
             (await create(c[name], c.releaseId)).outcome,
             `${access} ${name}`,
           ).toBe("accepted");
         }
       }
-      // Four starts under each of the three values, none by the outsider.
       expect(
         await db.$count(sessions, eq(sessions.agentReleaseId, c.releaseId)),
-      ).toBe(before + 12);
-      // An agent whose managing team has no one in it: only the workspace's
-      // owners and admins are inside.
-      const bare = await agent(c.ws);
-      await setAccess(c.ws, "use");
-      expect((await create(c.member, bare.releaseId)).outcome).toBe(
-        "agent_use_refused",
-      );
-      expect((await create(c.owner, bare.releaseId)).outcome).toBe("accepted");
+      ).toBe(before + 15);
     });
   });
 });

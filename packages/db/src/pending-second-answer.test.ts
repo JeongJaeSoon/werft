@@ -6,13 +6,12 @@ import type {
 } from "@werft-ai/contracts";
 import { API_ERROR_DEFINITIONS } from "@werft-ai/contracts/errors";
 import {
-  createAuthorizationPolicy,
+  type Caller,
   createPendingRequestService,
   type SessionCatalog,
   SessionServiceError,
   type WorkerGateway,
 } from "@werft-ai/platform";
-import { testCaller } from "@werft-ai/testkit/callers";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, eq, sql } from "drizzle-orm";
 import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
@@ -23,6 +22,8 @@ import {
 import * as schema from "./schema.ts";
 import { pendingRequests, receipts } from "./schema.ts";
 import { testWorkerGateway } from "./testing/gateway.ts";
+import { newWorkspaceAdmin } from "./testing/people.ts";
+import { databasePolicy } from "./testing/policy.ts";
 import { claimedSession } from "./testing/sessions.ts";
 import { testSessionCatalog } from "./testing/spec-pins.ts";
 
@@ -36,7 +37,6 @@ import { testSessionCatalog } from "./testing/spec-pins.ts";
  * racing on one request record one, ...; the rest are REQUEST_EXPIRED").
  */
 
-const OWNER = testCaller(crypto.randomUUID());
 const CATALOG: SessionCatalog = testSessionCatalog({
   provider: {
     kind: "litellm",
@@ -85,12 +85,14 @@ const REMEMBERED_PERMISSION: RegisterPendingRequest["request"] = {
 let client: PGlite;
 let db: PgliteDatabase<typeof schema>;
 let gateway: WorkerGateway;
+let owner: Caller;
 
 beforeEach(async () => {
   client = await migratedPGlite();
   db = drizzle(client, { schema });
+  owner = await newWorkspaceAdmin(db);
   gateway = testWorkerGateway(db, CATALOG, {
-    authorization: createAuthorizationPolicy(),
+    authorization: databasePolicy(db),
     pending: createPostgresWorkerPendingStore(db),
   });
 });
@@ -104,7 +106,7 @@ async function askingSession(request: RegisterPendingRequest["request"]) {
   const { sessionId, principal, scope } = await claimedSession(
     db,
     gateway,
-    OWNER,
+    owner,
   );
   const next = await gateway.nextInput(principal, scope);
   if (!next.input) throw new Error("no input delivered");
@@ -131,9 +133,9 @@ async function askingSession(request: RegisterPendingRequest["request"]) {
 
 function answer(sessionId: string, body: PostSessionAnswerRequest) {
   return createPendingRequestService({
-    authorization: createAuthorizationPolicy(),
+    authorization: databasePolicy(db),
     store: createPostgresPendingRequests(db),
-  }).answer(OWNER, sessionId, {
+  }).answer(owner, sessionId, {
     idempotencyKey: crypto.randomUUID(),
     body,
   });

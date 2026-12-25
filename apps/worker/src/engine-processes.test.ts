@@ -35,6 +35,70 @@ describe("EngineProcesses", () => {
     }
   });
 
+  test("is alone only with nothing but itself and what started it", async () => {
+    const procRoot = await mkdtemp(join(tmpdir(), "alone-proc-"));
+    const has = async (pid: number, ppid: number) => {
+      await mkdir(join(procRoot, String(pid)), { recursive: true });
+      await writeFile(
+        join(procRoot, String(pid), "stat"),
+        `${pid} (a) b) S ${ppid} 1 1 0\n`,
+      );
+    };
+    try {
+      await has(1, 0);
+      await has(7, 1);
+      await writeFile(join(procRoot, "uptime"), "1\n");
+      const engines = new EngineProcesses(procRoot);
+      expect(await engines.alone(7)).toBe(true);
+
+      // Detached: a child of init, outside the workspace and the engine.
+      await has(9, 1);
+      expect(await engines.alone(7)).toBe(false);
+
+      await rm(join(procRoot, "9"), { recursive: true });
+      await rm(join(procRoot, "1", "stat"));
+      expect(await engines.alone(7)).toBe(false);
+    } finally {
+      await rm(procRoot, { force: true, recursive: true });
+    }
+  });
+
+  test("tells which processes neither write a background task's output nor descend from one that does", async () => {
+    const procRoot = await mkdtemp(join(tmpdir(), "94s-3749-proc-"));
+    const process = async (
+      pid: number,
+      outputs: { stdout?: string; stderr?: string },
+      children = "",
+    ) => {
+      const root = join(procRoot, String(pid));
+      await mkdir(join(root, "task", String(pid)), { recursive: true });
+      await writeFile(join(root, "task", String(pid), "children"), children);
+      await mkdir(join(root, "fd"));
+      const { stdout = "/dev/null", stderr = "/dev/null" } = outputs;
+      await symlink(stdout, join(root, "fd", "1"));
+      await symlink(stderr, join(root, "fd", "2"));
+    };
+    try {
+      const output = "/tmp/claude/session/tasks/b1.output";
+      // The task's shell, its server redirected elsewhere, and a child of that.
+      await process(11, { stdout: output }, "12\n");
+      await process(12, { stdout: "/w/dev.log" }, "13\n");
+      await process(13, {});
+      // Orphaned, but still writing the task's output.
+      await process(14, { stderr: output });
+      // Left by `nohup`, another task's, and one already gone.
+      await process(15, { stdout: "/w/nohup.out" });
+      await process(16, { stdout: "/tmp/claude/session/tasks/b2.output" });
+      const engines = new EngineProcesses(procRoot);
+
+      expect(
+        await engines.outsideTasks([11, 12, 13, 14, 15, 16, 99], ["b1"]),
+      ).toEqual([15, 16, 99]);
+    } finally {
+      await rm(procRoot, { force: true, recursive: true });
+    }
+  });
+
   test("reads a process's CPU time and bytes passed, without the bytes when unreadable", async () => {
     const procRoot = await mkdtemp(join(tmpdir(), "94s-3428-proc-"));
     try {

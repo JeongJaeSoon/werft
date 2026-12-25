@@ -4,7 +4,6 @@
 //   bun run src/main.ts <scheduler|reconciler|slack> [--once|--health|--serve]
 //   bun run src/main.ts reconciler --once --dry-run
 //   bun run src/main.ts admin bootstrap-owner --email <address> --out <file>
-//   bun run src/main.ts admin close-session <session_id> --reason <text>
 //   bun run src/main.ts admin set-primary-owner --email <address>
 //
 // The role is named, never defaulted, so a container runs what its command
@@ -113,7 +112,10 @@ if (role === "api") {
     );
     stop = controller.signal;
   }
-  process.exitCode = (await runOnce(role, stop, dryRun)).code;
+  const { runReported } = await import("./job-database.ts");
+  await runReported(async () => {
+    process.exitCode = (await runOnce(role, stop, dryRun)).code;
+  });
 } else if (mode === "--serve") {
   const { servePasses } = await import("./pass-loop/loop.ts");
   servePasses((stop) => runOnce(role, stop), {

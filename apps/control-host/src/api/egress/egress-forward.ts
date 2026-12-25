@@ -3,33 +3,44 @@ import { isIP } from "node:net";
 import type { ApiErrorCode } from "@werft-ai/contracts";
 import {
   addEgressAccessBatch,
+  createPostgresApiConnectionRequests,
   createPostgresEgressForwardBinding,
   createPostgresEgressForwardMark,
   createPostgresEgressForwardRead,
   type Database,
+  endEgressRequests,
+  githubLendRefusal,
   recordEgressAccess,
   recordEgressDenial,
-  SOURCE_ADDRESS_CHANGED,
+  sessionLendsGitHub,
 } from "@werft-ai/db";
 import type { StructuredLogger } from "@werft-ai/observability";
 import {
+  createApiConnectionRequestService,
   createEgressForwardService,
-  type EgressForwardMove,
   type EgressForwardService,
   type EgressMarkedBy,
   type EgressMarkRefusal,
+  type EgressTokenElsewhere,
   egressClientAddressOf,
+  type GitHubGate,
   hashToken,
   type SecretKey,
+  type SessionPlaceObserver,
   signEgressLeaf,
 } from "@werft-ai/platform";
 import { z } from "zod";
+import { loadSecretKey } from "../catalog-config.ts";
 import { listenerProblem } from "../listener-problem.ts";
 import {
   createEgressAccessHandler,
   EGRESS_ACCESSES_PATH,
 } from "./egress-accesses.ts";
-import { egressCaStoreOf } from "./egress-ca.ts";
+import { egressCaStoreOf, keyReadOnce } from "./egress-ca.ts";
+import {
+  createEgressConnectionRequestHandler,
+  EGRESS_CONNECTION_REQUEST_PATH,
+} from "./egress-connection-request.ts";
 import { egressCredentialRoutesOf } from "./egress-credential-route.ts";
 import {
   createEgressDenialHandler,
@@ -37,6 +48,10 @@ import {
   routeEgressDenials,
 } from "./egress-denials.ts";
 import { createEgressLeafHandler, EGRESS_LEAF_PATH } from "./egress-leaf.ts";
+import {
+  createEgressRequestEndsHandler,
+  EGRESS_REQUEST_ENDS_PATH,
+} from "./egress-request-ends.ts";
 
 /**
  * Where the egress proxy asks about a destination off its lists: does the
@@ -74,7 +89,7 @@ const questionSchema = z
     token: tokenSchema,
     host: z.string().refine((host) => isIP(host) !== 0 || DNS_NAME.test(host)),
     port: z.number().int().min(1).max(65_535),
-    // The connection's peer: the token is held to the first that asks.
+    // The connection's peer, compared with the address the worker bound.
     client: clientSchema,
     // What the asking proxy keeps to. Without "entry-rules" it holds no
     // method or path, so an address with an entry naming one stays shut.
@@ -107,22 +122,18 @@ const whoSchema = z
   .strict();
 
 /**
- * The security audit's line for a revoked token: both addresses, which the
- * owner's receipt leaves out as the installation's own network.
+ * The operator's warning about a token held to another address: both addresses, which the
+ * session's own list leaves out as the installation's own network.
  */
-export function egressTokenRevokedLine(
-  move: EgressForwardMove,
+export function egressTokenElsewhereLine(
+  shown: EgressTokenElsewhere,
 ): [string, Record<string, unknown>] {
   return [
-    "Egress token revoked: its source address changed",
+    "Egress token refused: it is held to another address",
     {
-      attempt_id: move.attemptId,
-      session_id: move.sessionId,
-      first_address: move.firstAddress,
-      other_address: move.otherAddress,
-      via: move.via,
-      ...(move.via === "forward" ? { host: move.host, port: move.port } : {}),
-      reason: SOURCE_ADDRESS_CHANGED,
+      attempt_id: shown.attemptId,
+      bound_address: shown.boundAddress,
+      asking_address: shown.askingAddress,
     },
   ];
 }
@@ -154,7 +165,7 @@ export function createEgressForwardHandler(deps: {
       );
     });
     try {
-      // `elsewhere`: bound from another address first, and revoked now.
+      // `elsewhere`: held to another address, which bound it first.
       const answer = await Promise.race([
         deps.service.start({
           tokenHash: hashToken(question.token),
@@ -312,6 +323,7 @@ export function createEgressForwardHandler(deps: {
           port,
           client,
           entryRules: features?.includes("entry-rules") === true,
+          apiConnections: features?.includes("api-connections") === true,
         }),
         late,
       ]);
@@ -363,6 +375,9 @@ export function routeEgressReports(
     objectStoreUrl: string | null;
     /** Left out, this process's master key (`egressCaStoreOf`). */
     secretKey?: SecretKey | undefined;
+    /** Asks Slack again before a key goes where its word has grown old. */
+    observePlace: SessionPlaceObserver;
+    github: Pick<GitHubGate, "sessionGrant">;
   },
   rest: (request: Request) => Promise<Response>,
 ): (request: Request) => Promise<Response> {
@@ -370,28 +385,50 @@ export function routeEgressReports(
   const record = (report: Parameters<typeof recordEgressDenial>[1]) =>
     recordEgressDenial(db, report);
   const credential = egressCredentialRoutesOf(db, deps.objectStoreUrl);
-  const forward = createEgressForwardHandler({
-    service: createEgressForwardService({
-      read: createPostgresEgressForwardRead(db),
-      binding: createPostgresEgressForwardBinding(db),
-      mark: createPostgresEgressForwardMark(db),
-      recordAccess: (access) =>
-        recordEgressAccess(db, { ...access, route: "forward", routeRef: null }),
-      revoked: (move) => logger.warn(...egressTokenRevokedLine(move)),
-      credentialRoute: credential.route,
-      credentialHosts: credential.hosts,
-      modelEndpoint: credential.modelEndpoint,
-      installationHosts: deps.installationHosts,
-      recordDenial: record,
-      recordFailed: (error) =>
+  const service = createEgressForwardService({
+    read: createPostgresEgressForwardRead(db),
+    binding: createPostgresEgressForwardBinding(db),
+    mark: createPostgresEgressForwardMark(db),
+    recordAccess: (access) =>
+      recordEgressAccess(db, { ...access, route: "forward", routeRef: null }),
+    shownElsewhere: (shown) => logger.warn(...egressTokenElsewhereLine(shown)),
+    credentialRoute: credential.route,
+    credentialHosts: credential.hosts,
+    modelEndpoint: credential.modelEndpoint,
+    installationHosts: deps.installationHosts,
+    recordDenial: record,
+    recordFailed: (error) =>
+      logger.warn("Egress denial not recorded", {
+        error: error instanceof Error ? error.message : String(error),
+      }),
+  });
+  const forward = createEgressForwardHandler({ service, logger, token });
+  const authorities = egressCaStoreOf(db, deps.secretKey);
+  const own = keyReadOnce(() => loadSecretKey(process.env));
+  const masterKey = () => deps.secretKey ?? own();
+  const connectionRequest = createEgressConnectionRequestHandler({
+    answer: createApiConnectionRequestService({
+      store: createPostgresApiConnectionRequests(db, masterKey),
+      secretKey: masterKey,
+      observePlace: deps.observePlace,
+      holds: (question) => service.mark(question),
+      github: {
+        lends: (sessionId) => sessionLendsGitHub(db, sessionId),
+        refusal: (caller) => githubLendRefusal(db, caller),
+        readToken: async (sessionId, wanted) => {
+          const grant = await deps.github.sessionGrant?.(sessionId, wanted);
+          return grant?.credential.password ?? null;
+        },
+      },
+      refusalNotKept: (error) =>
         logger.warn("Egress denial not recorded", {
-          error: error instanceof Error ? error.message : String(error),
+          // The name only: a driver's message can carry a statement's values.
+          error: error instanceof Error ? error.name : "unknown",
         }),
     }),
     logger,
     token,
   });
-  const authorities = egressCaStoreOf(db, deps.secretKey);
   const leaf = createEgressLeafHandler({
     sign: (input) => signEgressLeaf(authorities, input),
     logger,
@@ -402,12 +439,21 @@ export function routeEgressReports(
     logger,
     token,
   });
+  const requestEnds = createEgressRequestEndsHandler({
+    end: (ends) => endEgressRequests(db, ends),
+    logger,
+    token,
+  });
   return routeEgressDenials(
     createEgressDenialHandler({ record, logger, token }),
     (request) => {
       const { pathname } = new URL(request.url);
       if (pathname === EGRESS_FORWARD_PATH) return forward(request);
       if (pathname === EGRESS_ACCESSES_PATH) return accesses(request);
+      if (pathname === EGRESS_REQUEST_ENDS_PATH) return requestEnds(request);
+      if (pathname === EGRESS_CONNECTION_REQUEST_PATH) {
+        return connectionRequest(request);
+      }
       return pathname === EGRESS_LEAF_PATH ? leaf(request) : rest(request);
     },
   );

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import type { PGlite } from "@electric-sql/pglite";
 import type { TaskProposalId } from "@werft-ai/contracts";
-import type { ClaimedRoutine } from "@werft-ai/platform";
+import type { ClaimedRoutine, SessionViewer } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import { createPostgresTaskProposalStore } from "../conversations/task-proposals.ts";
@@ -14,6 +14,7 @@ import {
 } from "../surface/look-around-posts.ts";
 import {
   type RoutineWorld,
+  RUN_READER,
   routineInput,
   routineWorld,
 } from "../testing/routines.ts";
@@ -162,6 +163,7 @@ describe("look-around runs as the console reads them", () => {
        WHERE id = (SELECT id FROM task_proposals WHERE state = 'open' LIMIT 1)`,
     );
     const page = await createPostgresRoutineStore(db).runPage(routine.id, {
+      viewer: RUN_READER,
       size: 10,
     });
     expect(page.runs.map((r) => [r.id, r.proposals])).toMatchObject([
@@ -185,6 +187,7 @@ describe("look-around runs as the console reads them", () => {
       }
       for (const [state, card] of proposals) await propose(runId, state, card);
       const page = await createPostgresRoutineStore(db).runPage(routine.id, {
+        viewer: RUN_READER,
         size: 1,
       });
       // None was held back for who shares the channel.
@@ -251,7 +254,10 @@ describe("look-around runs as the console reads them", () => {
          expires_at = now() - interval '1 minute'`,
     );
     const [last] = (
-      await createPostgresRoutineStore(db).runPage(routine.id, { size: 1 })
+      await createPostgresRoutineStore(db).runPage(routine.id, {
+        viewer: RUN_READER,
+        size: 1,
+      })
     ).runs;
     expect(last?.proposals.unposted).toBe(2);
   });
@@ -266,6 +272,7 @@ describe("look-around runs as the console reads them", () => {
       [refused],
     );
     const page = await createPostgresRoutineStore(db).runPage(routine.id, {
+      viewer: RUN_READER,
       size: 1,
     });
     expect(page.runs[0]?.proposals).toMatchObject({
@@ -291,6 +298,7 @@ describe("look-around runs as the console reads them", () => {
       );
       await client.query("UPDATE slack_outbox SET error_code = $1", [code]);
       const page = await createPostgresRoutineStore(db).runPage(routine.id, {
+        viewer: RUN_READER,
         size: 1,
       });
       expect(page.runs[0]?.proposals).toMatchObject({
@@ -364,6 +372,70 @@ describe("look-around runs as the console reads them", () => {
     );
     const { costUsd } = await store.runSums(routine.id, since);
     expect(Number(costUsd)).toBe(0.42);
+  });
+
+  test("a run page says what a run's own session cost to who is told that session's cost, and nothing for one it shares", async () => {
+    const routine = await lookAround();
+    const [first, second] = [await run(routine.id), await run(routine.id)];
+    await client.query("UPDATE sessions SET cost_usd = 0.42 WHERE id = $1", [
+      world.sessionId,
+    ]);
+    const setRun = (id: string, sessionId: string | null, tokens: number) =>
+      client.query(
+        "UPDATE routine_runs SET session_id = $2, session_tokens_at_start = $3 WHERE id = $1",
+        [id, sessionId, tokens],
+      );
+    // A session of no workspace tells its cost to anyone.
+    await client.query("UPDATE sessions SET workspace_id = $2 WHERE id = $1", [
+      world.sessionId,
+      world.workspaceId,
+    ]);
+    const runsFor = async (viewer: SessionViewer) =>
+      (
+        await createPostgresRoutineStore(db).runPage(routine.id, {
+          viewer,
+          size: 10,
+        })
+      ).runs;
+    const costs = async () => {
+      const runs = await runsFor({ ...RUN_READER, keyAgentId: world.agentId });
+      return [first, second].map((id) => {
+        const cost = runs.find((one) => one.id === id)?.costUsd;
+        return cost == null ? cost : Number(cost);
+      });
+    };
+    await setRun(first, world.sessionId, 0);
+    expect(await costs()).toEqual([0.42, null]);
+    // Work was in the session before the run.
+    await setRun(first, world.sessionId, 100);
+    expect(await costs()).toEqual([null, null]);
+    // Another run went on in the same session.
+    await setRun(first, world.sessionId, 0);
+    await setRun(second, world.sessionId, 500);
+    expect(await costs()).toEqual([null, null]);
+    // Shared with people named alone, the session is not the reader's to see.
+    await setRun(second, null, 0);
+    expect(await costs()).toEqual([0.42, null]);
+    await client.query(
+      "INSERT INTO session_shares (session_id, owner_id, workspace_id, scope) SELECT id, owner_id, workspace_id, 'people' FROM sessions WHERE id = $1",
+      [world.sessionId],
+    );
+    expect(await costs()).toEqual([null, null]);
+    // Someone it is shared with opens it from the run, and is told no cost.
+    const named = { ...RUN_READER, userId: await person() };
+    await client.query(
+      "INSERT INTO memberships (workspace_id, user_id, role) VALUES ($1, $2, 'member')",
+      [world.workspaceId, named.userId],
+    );
+    await client.query(
+      "INSERT INTO session_share_targets (id, workspace_id, session_id, user_id) VALUES ($1, $2, $3, $4)",
+      [crypto.randomUUID(), world.workspaceId, world.sessionId, named.userId],
+    );
+    const shared = await runsFor(named);
+    expect(shared.find((one) => one.id === first)).toMatchObject({
+      sessionId: world.sessionId,
+      costUsd: null,
+    });
   });
 });
 

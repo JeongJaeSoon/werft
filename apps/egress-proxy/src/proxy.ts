@@ -1,11 +1,11 @@
 import type { Socket, TCPSocketListener } from "bun";
-import type { AccessCounts } from "./access-report.ts";
 import { interfaceAddresses, ownAddress } from "./address-report.ts";
-import { createAdmission, createWaitRoom, type WaitRoom } from "./admission.ts";
+import { createAdmission, createWaitRoom } from "./admission.ts";
+import { unchecked } from "./connection-request.ts";
 import { withDeadline } from "./deadline.ts";
-import { type EgressDenial, reportTokenOf } from "./denial-report.ts";
-import { createEgressLines, type EgressWho } from "./egress-identity.ts";
-import type { ForwardAllow } from "./forward-allow.ts";
+import { reportTokenOf } from "./denial-report.ts";
+import { ECHOED_KEY } from "./echo-guard.ts";
+import { createEgressLines } from "./egress-identity.ts";
 import {
   absorbHello,
   createHelloGate,
@@ -13,26 +13,35 @@ import {
   dialVerified,
   INSPECTED_EXTRA_BYTES,
 } from "./intercept.ts";
-import type { LeafCerts } from "./leaf-certs.ts";
 import { createListedMark } from "./listed-mark.ts";
-import type { ProxyLogger } from "./logger.ts";
 import { createProxyLogger } from "./logger.ts";
 import { messageOf } from "./message-of.ts";
 import {
-  type ConnectionsFrom,
   connectionsFor,
   openFileLimitAtStart,
   TUNNEL_BYTES,
 } from "./open-files.ts";
 import {
   decideEgress,
-  type EgressDestination,
-  type EgressPolicy,
-  type EgressResolver,
   NOT_ALLOWLISTED,
   normalizeHost,
   systemResolver,
 } from "./policy.ts";
+import {
+  DEFAULT_CONNECT_TIMEOUT_MS,
+  DEFAULT_DISPATCH_TIMEOUT_MS,
+  DEFAULT_HANDSHAKE_TIMEOUT_MS,
+  DEFAULT_HEAD_TIMEOUT_MS,
+  DEFAULT_MAX_BUFFERED_BYTES,
+  DEFAULT_MAX_CONNECTIONS_PER_CLIENT,
+  DEFAULT_QUEUE_ROOM_BYTES,
+  DEFAULT_STALL_TIMEOUT_MS,
+  MAX_CONNECT_ATTEMPTS,
+  MAX_HEAD_BYTES,
+  MAX_RESEND_BYTES,
+  OPEN,
+} from "./proxy-limits.ts";
+import type { EgressProxyOptions } from "./proxy-options.ts";
 import {
   concat,
   flush,
@@ -91,133 +100,10 @@ import { createUpstreamPool, type UpstreamHandlers } from "./upstream-pool.ts";
  * itself would dial for it, never off anything the client says about it.
  */
 
-export type { EgressProxyServer, Lane };
+export type { EgressProxyOptions, EgressProxyServer, Lane };
 export { systemResolver };
 
 export const DEFAULT_PROXY_PORT = 3128;
-const MAX_HEAD_BYTES = 16 * 1024;
-const DEFAULT_MAX_BUFFERED_BYTES = 4 * 1024 * 1024;
-const DEFAULT_CONNECT_TIMEOUT_MS = 10_000;
-/**
- * The whole of one dispatch: the name lookup plus every connect attempt. It
- * bounds how long a client can hold its slot, which matters because the slot
- * is only returned once the dispatch settles — an OS resolver that never
- * answers would otherwise retire the slot for good.
- */
-const DEFAULT_DISPATCH_TIMEOUT_MS = 20_000;
-const DEFAULT_HEAD_TIMEOUT_MS = 15_000;
-/**
- * How long a CONNECT client has, after `200`, to finish its ClientHello.
- * Past its request head nothing else reaps a connection, so a client that
- * takes the tunnel and never speaks would otherwise hold its slot for good.
- */
-const DEFAULT_HANDSHAKE_TIMEOUT_MS = 15_000;
-/**
- * How long a peer may leave a queue over its cap before the pair is dropped.
- * Pausing the fast side answers a peer that is merely slow; this answers one
- * that has stopped reading altogether, which nothing else reaps once the
- * connection is past its head.
- */
-const DEFAULT_STALL_TIMEOUT_MS = 30_000;
-/**
- * What every connection's queues together may hold when nobody says: the
- * memory the body rooms are solved beside (request-bodies.ts).
- */
-const DEFAULT_QUEUE_ROOM_BYTES = 2048 * 1024 * 1024;
-const DEFAULT_MAX_CONNECTIONS_PER_CLIENT = 32;
-/** A destination resolving to more addresses than this is not tried further. */
-const MAX_CONNECT_ATTEMPTS = 4;
-/** A request read inside TLS this proxy ended, let through: nothing is marked. */
-const OPEN = { kind: "open", mark: undefined } as const;
-/** Past this a request that meets a closed kept connection is answered 502. */
-const MAX_RESEND_BYTES = MAX_HEAD_BYTES;
-
-export type EgressProxyOptions = {
-  connectTimeoutMs?: number;
-  /** The budget for one request's lookup and connect attempts together. */
-  dispatchTimeoutMs?: number;
-  /** How long a client may take to finish its request head. */
-  headTimeoutMs?: number;
-  /** How long a CONNECT client may take to finish its TLS ClientHello. */
-  handshakeTimeoutMs?: number;
-  /**
-   * The control API workers call, the worker gateway. A request forwarded
-   * there stands in the control line: it is given a place whatever other
-   * work holds, counted per client apart from that work. A CONNECT to it is
-   * a tunnel like any other. Unset, every request stands in the one line.
-   */
-  gateway?: EgressDestination;
-  hostname?: string;
-  logger?: ProxyLogger;
-  /** Bytes a slow peer may leave queued before the proxy stops reading. */
-  maxBufferedBytes?: number;
-  /**
-   * Connections worked on at once, calls to the gateway apart. A quarter of
-   * the file descriptors this process may open when unset (open-files.ts).
-   */
-  maxConnections?: number;
-  /** What set `maxConnections`, for the start log; the descriptors when unset. */
-  connectionsFrom?: ConnectionsFrom;
-  /** Bytes they may take together, a tunnel's each, or they wait (open-files.ts); unset, not counted. */
-  connectionRoomBytes?: number;
-  /**
-   * From one client, in each line: one worker cannot take every slot. Those
-   * past it wait, counted in the wait room.
-   */
-  maxConnectionsPerClient?: number;
-  /**
-   * Both lines' wait room, `maxConnections` in size unless given; main gives
-   * the one the credential routes wait in too (open-files.ts).
-   */
-  waitRoom?: WaitRoom;
-  /**
-   * Bytes all connections' queues together may hold. Past it nothing is
-   * refused: a peer's bytes that cannot be written at once are queued and
-   * the proxy stops reading their sender until that queue has drained, as
-   * it does for one queue past `maxBufferedBytes`.
-   */
-  queueRoomBytes?: number;
-  policy: EgressPolicy;
-  port?: number;
-  /**
-   * This proxy's own addresses, read at every dispatch: a destination that
-   * resolves to one is refused whatever the lists say. Every interface by
-   * default, loopback among them: nothing is behind them but this proxy's
-   * own listeners.
-   */
-  selfAddresses?: () => readonly string[];
-  /**
-   * Told of each destination refused as not allowlisted, when the request
-   * carried an `egress_report` token. Called with the refusal's answer; it
-   * must not throw or wait.
-   */
-  reportDenial?: (denial: EgressDenial) => void;
-  /** Asked about such a destination first (unlisted.ts); unset, it is not. */
-  forwardAllow?: ForwardAllow;
-  /**
-   * The certificates a tunnel's TLS is ended with where an entry for its
-   * address names methods or paths (intercept.ts); unset, such a tunnel is
-   * refused.
-   */
-  leaves?: LeafCerts;
-  /** Whose attempt an allowed line names (egress-identity.ts); unset, no one's. */
-  who?: EgressWho;
-  /**
-   * Counts each exchange to an address the workspace allows, for the token
-   * it carried (access-report.ts); unset, none is.
-   */
-  access?: AccessCounts;
-  /** Reported on `/healthz` and at start; see `sourceDigest`. */
-  sourceDigest?: string;
-  /** How long a queue may stay over `maxBufferedBytes` before the drop. */
-  stallTimeoutMs?: number;
-  /** How long an idle upstream connection is kept for reuse. */
-  upstreamIdleMs?: number;
-  /** Injected by tests; production dials with Bun. */
-  connect?: UpstreamDialer;
-  /** Injected by tests; production resolves through the OS. */
-  resolve?: EgressResolver;
-};
 
 export async function startEgressProxy(
   options: EgressProxyOptions,
@@ -295,9 +181,17 @@ export async function startEgressProxy(
   const pool = createUpstreamPool(options.upstreamIdleMs);
   const inspectTunnel = createHelloGate({ logger, drop, releaseEarly });
 
+  /** Open client connections: TLS ended here closes another socket object. */
+  const clients = new Map<ClientState, Socket<ClientState>>();
+  /** Set once the proxy drains; told when the last connection is gone. */
+  let drained: ReturnType<typeof Promise.withResolvers<void>> | null = null;
+
   /** The client is gone, whether or not a close follows an error. */
   const gone = (socket: Socket<ClientState>): void => {
+    clients.delete(socket.data);
+    if (clients.size === 0) drained?.resolve();
     socket.data.wait?.abort();
+    socket.data.exchange?.end("client_closed");
     release(socket);
     socket.data.phase = "closed";
     forget(socket.data);
@@ -345,6 +239,7 @@ export async function startEgressProxy(
       drop,
       heard,
       ready(socket) {
+        clients.set(socket.data, socket);
         socket.data.phase = "head";
         armHeadTimer(socket);
       },
@@ -403,8 +298,10 @@ export async function startEgressProxy(
           inspect: null,
           upstream: null,
           access: null,
+          exchange: null,
           waitingSince: performance.now(),
         };
+        clients.set(socket.data, socket);
         // With all other work, until its head says otherwise.
         stand(socket, "work");
       },
@@ -554,7 +451,7 @@ export async function startEgressProxy(
     const state = socket.data;
     state.reuseWhenDrained = false;
     if (state.phase === "closed") return;
-    if (state.discarding) {
+    if (state.discarding || drained !== null) {
       state.phase = "closed";
       socket.end();
       return;
@@ -587,6 +484,7 @@ export async function startEgressProxy(
   ): boolean {
     const state = socket.data;
     state.access?.sent(bytes.byteLength);
+    state.exchange?.sent(bytes.byteLength);
     if (state.resend !== null) {
       state.resend.bytes += bytes.byteLength;
       if (state.resend.bytes > MAX_RESEND_BYTES) state.resend = null;
@@ -738,6 +636,7 @@ export async function startEgressProxy(
     }
     state.phase = "connecting";
     state.access = null;
+    state.exchange = null;
     if (request.kind === "forward") {
       state.body = createBodyFramer(request.body);
       state.keepAlive = request.keepAlive;
@@ -818,6 +717,7 @@ export async function startEgressProxy(
     // Not a destination: a request sent through this proxy to one of its
     // own listeners would arrive there as the proxy's, not as the client's.
     const refuseOwn = (address: string | null): void => {
+      state.exchange?.end("upstream_failed");
       logger.warn("Egress denied", {
         host: request.host,
         method: request.kind,
@@ -857,6 +757,36 @@ export async function startEgressProxy(
       await intercept?.begin(socket, request, opened, opened.rules, left);
       return;
     }
+    // An API connection's request is asked about before anything is dialled:
+    // what goes upstream then carries the keys the answer names.
+    let head = request.kind === "forward" ? request.head : "";
+    let secrets: readonly string[] = [];
+    const slots = inspect?.opened.connection?.headers;
+    if (slots !== undefined && request.kind === "forward") {
+      const answer = await (options.connectionRequests ?? unchecked)(
+        {
+          token: inspect?.token ?? "",
+          client: state.remote,
+          request,
+          head,
+        },
+        slots,
+      );
+      if (answer.kind === "send" && answer.requestId !== undefined) {
+        // Its row is written, so it gets an end even if nothing is sent.
+        state.exchange = options.ends?.open(answer.requestId) ?? null;
+      }
+      if (closed()) {
+        state.exchange?.end("client_closed");
+        return;
+      }
+      if (answer.kind !== "send") {
+        reply(socket, answer.status, answer.message, answer.head);
+        return;
+      }
+      ({ head, secrets } = answer);
+      expiry = Date.now() + dispatchTimeoutMs;
+    }
     // Every address in the decision passed the same policy, so a dead first
     // answer (dual stack, round robin) is a reason to try the next one, not
     // to fail the request.
@@ -894,8 +824,9 @@ export async function startEgressProxy(
             budget,
             request.kind === "forward"
               ? createResponseRewriter(MAX_HEAD_BYTES, {
-                  headOnly: request.head.startsWith("HEAD "),
+                  headOnly: head.startsWith("HEAD "),
                   keepOpen: () => reusable(socket),
+                  secrets,
                 })
               : null,
             resend,
@@ -920,6 +851,7 @@ export async function startEgressProxy(
         dialled = address;
         return attempt;
       }
+      state.exchange?.end("upstream_failed");
       reply(socket, 502, `upstream connection failed: ${lastError}`);
       return null;
     };
@@ -987,6 +919,7 @@ export async function startEgressProxy(
       if (closed() || refusal !== null) upstream.abandon();
       if (closed()) return;
       if (refusal !== null) {
+        state.exchange?.end("upstream_failed");
         reply(socket, refusal.status, refusal.message, refusal.head);
         return;
       }
@@ -1034,11 +967,11 @@ export async function startEgressProxy(
     }
     state.phase = "piping";
     state.resend =
-      upstream.kept && resendable(request.head, laneOf(request))
+      upstream.kept && resendable(head, laneOf(request))
         ? { bytes: 0, chunks: [] }
         : null;
     upstream.adopt();
-    forward(socket, upstream.socket, new TextEncoder().encode(request.head));
+    forward(socket, upstream.socket, new TextEncoder().encode(head));
     releaseEarly(socket, upstream.socket);
   }
 
@@ -1150,6 +1083,8 @@ export async function startEgressProxy(
     /** The upstream has sent something since this exchange took it. */
     let heard = false;
     let kept = false;
+    /** The upstream connection failed: what it was cut off in is not flushed. */
+    let broken = false;
     /** A kept connection that closed unanswered, its request sent again. */
     const sentAgain = (): boolean => {
       if (!kept || heard || phase !== "adopted" || resend?.() !== true) {
@@ -1159,6 +1094,10 @@ export async function startEgressProxy(
       upstream?.end();
       return true;
     };
+    const tellStatus = (): void => {
+      const status = answer?.status ?? null;
+      if (status !== null) client.data.exchange?.answered(status);
+    };
     /** A forwarded answer the client must not see a torn piece of. */
     const refuseAnswer = (reason: string): void => {
       // The upstream's close after our own 502 comes back through here.
@@ -1167,6 +1106,10 @@ export async function startEgressProxy(
         reason,
       });
       upstream?.end();
+      tellStatus();
+      client.data.exchange?.end(
+        reason === ECHOED_KEY ? "echo_cut" : "upstream_failed",
+      );
       if (answer?.started) drop(client);
       else reply(client, 502, `upstream ${reason}`);
     };
@@ -1174,6 +1117,7 @@ export async function startEgressProxy(
     const deliver = (chunk: Uint8Array): boolean => {
       if (phase === "finished" || client.data.phase === "closed") return true;
       client.data.access?.received(chunk.byteLength);
+      client.data.exchange?.received(chunk.byteLength);
       if (answer === null) {
         return enqueue(client, client.data.toClient, chunk);
       }
@@ -1190,6 +1134,8 @@ export async function startEgressProxy(
       // nothing this upstream does reaches the client, which may already be
       // on its next request.
       phase = "finished";
+      tellStatus();
+      client.data.exchange?.end("done");
       if (
         upstream !== null &&
         answer.upstreamReusable &&
@@ -1230,16 +1176,27 @@ export async function startEgressProxy(
       }
       // The upstream closing is how a close-delimited response ends — but
       // the tail of that response may still be queued for a slow client.
+      const rest = broken ? undefined : answer?.close();
+      if (rest?.byteLength) {
+        enqueue(client, client.data.toClient, rest);
+      }
+      tellStatus();
+      const cut = broken || answer?.cutShort === true;
+      client.data.exchange?.end(cut ? "upstream_failed" : "done");
       endClient();
     };
     const onError = (error: Error): void => {
       if (phase === "finished") return;
       if (sentAgain()) return;
       logger.warn("Upstream connection failed", { error: error.message });
+      broken = true;
+      tellStatus();
+      client.data.exchange?.end("upstream_failed");
       client.end();
     };
     const handlers: UpstreamHandlers = {
-      close() {
+      close(_socket, error) {
+        if (error !== undefined) broken = true;
         if (phase === "abandoned") return;
         if (phase === "pending") {
           closedEarly = true;
@@ -1492,6 +1449,20 @@ export async function startEgressProxy(
     port: listener.port,
     queuedBytes: () => queued,
     stood: () => ({ work: { ...stood.work }, control: { ...stood.control } }),
+    drain(): Promise<void> {
+      drained ??= Promise.withResolvers<void>();
+      listener.stop(false);
+      for (const socket of clients.values()) {
+        const { reused, phase, buffer } = socket.data;
+        // Kept after an answer and nothing asked since.
+        if (reused && phase === "head" && buffer.byteLength === 0) {
+          drop(socket);
+        }
+      }
+      if (clients.size === 0) drained.resolve();
+      return drained.promise;
+    },
+    open: () => clients.size,
     stop(): void {
       listener.stop(true);
       pool.closeAll();

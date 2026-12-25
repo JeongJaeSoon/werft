@@ -1,9 +1,8 @@
 import {
+  type AgentId,
   canonicalJsonOfJson,
   LEGACY_WORKER_MCP_SERVERS,
-  requesterAuthSchema,
   SESSION_WORKSPACE_MCP_SERVERS_MAX,
-  type SlackUserKind,
   type WorkspaceMcpLeftOut,
   type WorkspaceMcpStart,
   workspaceMcpStartSchema,
@@ -24,6 +23,7 @@ import {
   type WorkspaceMcpServerRefusalRecord,
   type WorkspaceMcpSessionState,
   type WorkspaceMcpToolBlocker,
+  workspaceMcpSubjectRef,
 } from "@werft-ai/platform";
 import { and, eq, inArray } from "drizzle-orm";
 import { releaseMcpOf } from "../agents/index.ts";
@@ -41,65 +41,19 @@ import {
 import type { Database } from "../queries.ts";
 import {
   sessions,
-  turns,
   workspaceMcpConnections,
   workspaceMcpServers,
 } from "../schema.ts";
 import { notDeleted } from "../soft-delete.ts";
+import {
+  attemptAskedInside,
+  attemptRequestersOf,
+  attemptTurnsOf,
+} from "./attempt-requesters.ts";
 import { holdAttemptFence } from "./fence.ts";
 import { recordMcpRefusal } from "./mcp-egress.ts";
 import { insertReceipt, unlinkedReceipt } from "./receipt-writes.ts";
-
-/**
- * Who a turn's Slack requester is to the workspace: its own credential's,
- * or for a push decision or a turn a wait woke the requester of the turn it
- * follows: a guest's wait wakes a guest's turn. Null when the requester is
- * no Slack person; `unknown` when the turn did not keep it, and for a push
- * decision that names no turn's requester to follow.
- */
-export function requesterSlackKindOf(
-  value: unknown,
-): SlackUserKind | "unknown" | null {
-  const parsed = requesterAuthSchema.safeParse(value);
-  const method = (value as { method?: unknown } | null)?.method;
-  if (!parsed.success) return method === "slack_link" ? "unknown" : null;
-  if (parsed.data.method === "push_decision" || parsed.data.method === "wait") {
-    const root = parsed.data.root?.requester_auth;
-    return root === undefined || root === null
-      ? "unknown"
-      : requesterSlackKindOf(root);
-  }
-  return parsed.data.method === "slack_link"
-    ? (parsed.data.slack_user_kind ?? "unknown")
-    : null;
-}
-
-/** The turn the attempt is running: its public id and its requester's kind. */
-async function runningTurnOf(
-  db: Database,
-  input: { sessionId: string; attemptId: string },
-): Promise<{
-  turnId: string | null;
-  requesterSlackKind: SlackUserKind | "unknown" | null;
-}> {
-  const [turn] = await db
-    .select({ sequence: turns.sequence, auth: turns.requesterAuth })
-    .from(turns)
-    .where(
-      and(
-        eq(turns.sessionId, input.sessionId),
-        eq(turns.attemptId, input.attemptId),
-        eq(turns.status, "running"),
-      ),
-    )
-    .limit(1);
-  return turn === undefined
-    ? { turnId: null, requesterSlackKind: null }
-    : {
-        turnId: String(turn.sequence),
-        requesterSlackKind: requesterSlackKindOf(turn.auth),
-      };
-}
+import { sessionMcpAudience } from "./session-mcp-audience.ts";
 
 /** A stored snapshot this image cannot read names no server. */
 function snapshotOf(value: unknown): WorkspaceMcpStart["servers"] {
@@ -254,25 +208,41 @@ type SessionPlaceChannelsInput = Omit<SessionPlaceInput, "sessionId"> & {
 export type SessionPlaceChannel = {
   workspaceId: string;
   agentId: string;
+  installationId: string | null;
+  teamId: string | null;
   channelId: string | null;
   surfaceKind: string | null;
   externalShared: boolean;
   externalSharedAt: Date | null;
+  /** The channel's switch: `paused` is on, and stopped for a guest. */
+  agentAccount: "on" | "off" | "paused";
 };
 
 /**
  * Where a session's answers land, read by the Slack side: the threads it is
- * linked to and the channel of its parent conversation.
+ * linked to and the channel of its parent conversation. `channelsEverIn` are
+ * those of every thread it was in, left since or not, whose words it holds;
+ * `channelsAnsweredNow` only those its answers still go to. `companyOnly`
+ * says whether all who read in the former are known, now, to be of the
+ * company.
  */
 export type SessionPlaceParticipation = {
   place: (
     db: Database,
     input: SessionPlaceInput,
   ) => Promise<WorkspaceMcpSessionState["place"]>;
-  channels: (
+  channelsEverIn: (
     db: Database,
     input: SessionPlaceChannelsInput,
   ) => Promise<SessionPlaceChannel[]>;
+  channelsAnsweredNow: (
+    db: Database,
+    input: SessionPlaceInput,
+  ) => Promise<SessionPlaceChannel[]>;
+  companyOnly: (
+    db: Database,
+    input: SessionPlaceChannelsInput,
+  ) => Promise<boolean>;
 };
 
 /**
@@ -281,11 +251,11 @@ export type SessionPlaceParticipation = {
  */
 export async function sessionPlaceChannelsOf(
   db: Database,
-  participation: Pick<SessionPlaceParticipation, "channels">,
+  participation: Pick<SessionPlaceParticipation, "channelsEverIn">,
   of: { sessionId: string } | { agentId: string; parentConversationId: string },
 ): Promise<SessionPlaceChannel[]> {
   if (!("sessionId" in of)) {
-    return participation.channels(db, { sessionId: null, ...of });
+    return participation.channelsEverIn(db, { sessionId: null, ...of });
   }
   const { sessionId } = of;
   const [session] = await db
@@ -299,11 +269,44 @@ export async function sessionPlaceChannelsOf(
   if (session === undefined || session.releaseId === null) return [];
   const release = await releaseDenyOf(db, session.releaseId);
   if (release === null) return [];
-  return participation.channels(db, {
+  return participation.channelsEverIn(db, {
     sessionId,
     agentId: release.agentId,
     parentConversationId: session.parentConversationId,
   });
+}
+
+const agentSubjectOf = (agentId: string) =>
+  workspaceMcpSubjectRef({ kind: "agent", agentId: agentId as AgentId });
+
+/** The agent's own connection to the server; null when it has none. */
+async function agentConnectionOf(
+  db: Database,
+  serverId: string,
+  agentId: string,
+): Promise<WorkspaceMcpSessionState["agentConnection"]> {
+  const [row] = await db
+    .select({
+      state: workspaceMcpConnections.state,
+      generation: workspaceMcpConnections.generation,
+      authKind: workspaceMcpConnections.authKind,
+    })
+    .from(workspaceMcpConnections)
+    .where(
+      and(
+        eq(workspaceMcpConnections.serverId, serverId),
+        eq(workspaceMcpConnections.subject, agentSubjectOf(agentId)),
+      ),
+    )
+    .limit(1);
+  if (row === undefined || row.state === "none" || row.authKind === null) {
+    return null;
+  }
+  return {
+    state: row.state,
+    generation: row.generation,
+    authKind: row.authKind,
+  };
 }
 
 export function createPostgresWorkspaceMcpEgressStore(
@@ -332,6 +335,7 @@ export function createPostgresWorkspaceMcpEgressStore(
       ) {
         return null;
       }
+      const { workspaceId } = session;
       const started = snapshotOf(session.workspaceMcpStart).find(
         (server) => server.name === input.server,
       );
@@ -349,6 +353,7 @@ export function createPostgresWorkspaceMcpEgressStore(
           toolsReadOnly: workspaceMcpServers.toolsReadOnly,
           toolsHintsReadAt: workspaceMcpServers.toolsHintsReadAt,
           toolsReadAt: workspaceMcpServers.toolsReadAt,
+          authKind: workspaceMcpServers.authKind,
           state: workspaceMcpConnections.state,
           generation: workspaceMcpConnections.generation,
         })
@@ -378,7 +383,9 @@ export function createPostgresWorkspaceMcpEgressStore(
       const kept = started.tools.filter((tool) => stored.has(tool));
       // The running turn is read once: the actor and the routine are those of
       // the turn the record names.
-      const { turnId, requesterSlackKind } = await runningTurnOf(db, input);
+      const ran = await attemptTurnsOf(db, input);
+      const { turnId, requesterSlackKind, attemptRequesters } =
+        await attemptRequestersOf(db, input, ran);
       const cause =
         turnId === null
           ? null
@@ -400,15 +407,14 @@ export function createPostgresWorkspaceMcpEgressStore(
               ).get(started.id) ?? [],
             );
       // A look-around run reads only, whatever an admin allowed: a tool the
-      // server did not mark read-only is refused in its turn and between
-      // turns after it.
+      // server did not mark read-only is refused in its turn and for as long
+      // as the attempt that ran it lasts.
       if (
         row !== undefined &&
         (await attemptReadsOnly(db, {
           sessionId: input.sessionId,
           attemptId: input.attemptId,
           agentId: release.agentId,
-          running: turnId === null ? undefined : cause,
         }))
       ) {
         const prefix = `mcp__${started.name}__`;
@@ -429,11 +435,17 @@ export function createPostgresWorkspaceMcpEgressStore(
         agentId: release.agentId,
         cause,
       });
-      const place = await participation.place(db, {
+      const where = {
         sessionId: input.sessionId,
         agentId: release.agentId,
         parentConversationId: session.parentConversationId,
-      });
+      };
+      const place = await participation.place(db, where);
+      const agentConnection = await agentConnectionOf(
+        db,
+        started.id,
+        release.agentId,
+      );
       return {
         ownerId: session.ownerId,
         workspaceId: session.workspaceId,
@@ -454,11 +466,28 @@ export function createPostgresWorkspaceMcpEgressStore(
                 state: row.state ?? "none",
                 generation: row.generation ?? 0,
               },
+        authKind: row?.authKind ?? "none",
+        agentConnection,
+        audience:
+          agentConnection === null
+            ? null
+            : await sessionMcpAudience(db, participation, {
+                ...where,
+                routine: cause?.kind === "routine",
+                askedInside: () =>
+                  attemptAskedInside(
+                    db,
+                    { workspaceId, agentId: release.agentId },
+                    input.sessionId,
+                    ran,
+                  ),
+              }),
         tools,
         toolBlocks: Object.fromEntries(blocked),
         turnId,
         place,
         requesterSlackKind,
+        attemptRequesters,
         actor: await actorOf(
           db,
           { ...session, agentId: release.agentId },
@@ -499,7 +528,12 @@ export function createPostgresWorkspaceMcpEgressStore(
                 workspaceMcpConnections.serverId,
                 record.result.workspace_server_id,
               ),
-              eq(workspaceMcpConnections.subject, SUBJECT),
+              eq(
+                workspaceMcpConnections.subject,
+                record.result.connection_owner === "agent"
+                  ? agentSubjectOf(record.result.agent_id)
+                  : SUBJECT,
+              ),
               eq(workspaceMcpConnections.state, "active"),
               eq(
                 workspaceMcpConnections.generation,

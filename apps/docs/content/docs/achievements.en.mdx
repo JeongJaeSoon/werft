@@ -123,7 +123,11 @@ curl -sS "$API/v1/usage/achievements?scope=me&since=$SINCE" -H "Cookie: $WERFT_C
 {"achievement_count":1,"needs_review_count":0,"cost_usd":"0.000105","cost_per_achievement_usd":"0.000105","judge_cost_usd":"0.000000"}
 ```
 
+## Cost per merged pull request
+
+The **Cost per merged pull request** card on the **Achievements** screen adds the cost of the task sessions started in the period to the cost of the conversations that opened them, and divides the sum by the number of pull requests those sessions merged. It needs no achievement rule. The card is hidden while the screen is narrowed to one category. Read the same figures with `GET /v1/usage/outcomes`.
+
 ## Read next
 
 - API reference: [`GET /v1/sessions/{id}/achievements`](/reference/http-api/sessions/listSessionAchievements), [`GET /v1/usage/achievements`](/reference/http-api/limits-and-receipts/getUsageAchievements), [`GET /v1/achievement-rules`](/reference/http-api/workspace-settings/listAchievementRules)
-- [Usage and limits](/usage-and-limits): cost per outcome and preview session counting
+- [Usage and limits](/usage-and-limits): the cost of a period and preview session counting

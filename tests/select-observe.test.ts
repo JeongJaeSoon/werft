@@ -126,7 +126,6 @@ describe("newList", () => {
       expect(picked.some((file) => file.startsWith(prefix))).toBe(true);
     }
     expect(picked).toEqual([
-      "apps/control-host/src/api/conversation-runtime.test.ts",
       "apps/control-host/src/api/master-key-loader.test.ts",
       "apps/control-host/src/api/openapi-parity.test.ts",
       "apps/control-host/src/api/openapi-schema-binding.test.ts",
@@ -140,6 +139,7 @@ describe("newList", () => {
       "packages/client/src/boundary.test.ts",
       "packages/core/src/boundary.test.ts",
       "packages/core/src/schemas/schemas.test.ts",
+      "packages/db/src/sessions/closed-session.test.ts",
       "packages/platform/src/catalog/small-call.test.ts",
       "packages/platform/src/checkpoints/hold-release-paths.test.ts",
       "packages/platform/src/extensions/builtin/parts/docs.test.ts",
@@ -848,6 +848,8 @@ function unlistedTreeReaders(input: {
 // (a temporary repository, workspace or home), never the checkout: a changed
 // path cannot reach what they list, so `reads_tree` does not name them.
 const NOT_THE_CHECKOUT: Record<string, string> = {
+  "apps/control-host/src/api/egress/git-push.test.ts":
+    "reads what a push left under its own temporary root",
   "apps/control-host/src/api/push-executor.test.ts":
     "reads the credential files a push left under its own temporary root",
   "apps/worker/src/checkpoint-remote-base.test.ts":

@@ -40,6 +40,7 @@ import {
   answerMcpServerRefusal,
   EGRESS_MCP_SERVER_REFUSALS_PATH,
 } from "./mcp-server-refusals.ts";
+import { answerModelCall, EGRESS_MODEL_CALLS_PATH } from "./model-calls.ts";
 import { authorizeObjectStore } from "./object-store.ts";
 import { authorizeProvider, lineFailedFor } from "./provider.ts";
 import { noteRefusal } from "./refusal.ts";
@@ -198,6 +199,8 @@ const authorizeRequestSchema = z.union([
         .string()
         .regex(ADDITIONAL_REPOSITORY_ID_PATTERN)
         .optional(),
+      // repository only: a push, answered with a grant for git-push.ts.
+      push: z.literal(true).optional(),
     })
     .strict(),
   // The judge's own calls: a judgment token, never a session's.
@@ -297,6 +300,8 @@ export function createEgressAuthorizer(
         url.pathname !== EGRESS_USAGE_PATH &&
         (url.pathname !== EGRESS_MCP_SERVER_REFUSALS_PATH ||
           deps.gateway.recordMcpServerRefusal === undefined) &&
+        (url.pathname !== EGRESS_MODEL_CALLS_PATH ||
+          deps.modelCalls === undefined) &&
         (url.pathname !== EGRESS_EXCHANGES_PATH || exchanges === undefined) &&
         (url.pathname !== EGRESS_PRIVATE_DENY_PATH ||
           deps.privateDeny === undefined))
@@ -387,6 +392,9 @@ export function createEgressAuthorizer(
     }
     if (url.pathname === EGRESS_MCP_SERVER_REFUSALS_PATH) {
       return answerMcpServerRefusal(deps, text, answerWithin);
+    }
+    if (url.pathname === EGRESS_MODEL_CALLS_PATH && deps.modelCalls) {
+      return answerModelCall(deps.modelCalls, text, answerWithin);
     }
     if (url.pathname === EGRESS_EXCHANGES_PATH && exchanges !== undefined) {
       let body: z.infer<typeof exchangeRequestSchema>;

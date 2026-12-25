@@ -6,7 +6,7 @@ import type {
   ListSessionsResponse,
   UsageSeriesResponse,
 } from "@werft-ai/contracts";
-import { refetchWhilePending, waitingSessionsQuery } from "@werft-ai/core";
+import { readOnceMore, waitingSessionsQuery } from "@werft-ai/core";
 import { useWerft } from "@werft-ai/react";
 import {
   CostLine,
@@ -28,31 +28,65 @@ import {
 } from "@werft-ai/ui";
 import { cloneElement, type ReactElement, type ReactNode } from "react";
 import { scopedKey } from "../api/queries.ts";
-import { useHasPermission } from "../auth/guard.tsx";
+import { useCan, useHasPermission } from "../auth/guard.tsx";
 import { AgentTile } from "../components/agent-avatar.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
 import { useInstallationLimits } from "./execution-now.tsx";
 import { failedRead, useAgentCosts, useWaits } from "./home-todos.tsx";
+import { SEATS_ID } from "./operations-search.ts";
 import { usagePeriod, usageSummaryQuery } from "./usage.tsx";
 
 const TOP_AGENTS = 4;
 
-/** The sessions running, waiting and idle now, and the slots in use. */
 export function HomeNow({ now }: { readonly now: number }) {
+  const { t } = useI18n();
+  return (
+    <Section className="min-w-0" title={t("home.now.title")}>
+      <NowFigures now={now} />
+    </Section>
+  );
+}
+
+/**
+ * The caller's session counts. `byAgent` reads them split by agent too, in one
+ * answer, so whoever shows both shows figures that add up.
+ */
+export function useNowCounts(byAgent: boolean) {
+  const { client } = useWerft();
+  return useQuery({
+    queryKey: scopedKey(client, "session-counts", { byAgent }),
+    queryFn: () =>
+      unwrap(
+        client.GET("/v1/sessions/counts", {
+          params: { query: byAgent ? { by: "agent" } : {} },
+        }),
+      ) as Promise<CountSessionsResponse>,
+    refetchInterval: readOnceMore(30_000),
+    retry: false,
+  });
+}
+
+/**
+ * The sessions running, waiting and idle now, and the slots in use. With
+ * `line`, the sessions in line for a slot are a figure of their own. A figure
+ * of sessions leads to the list of those it counts, for whoever may read it.
+ */
+export function NowFigures({
+  now,
+  line: apart = false,
+}: {
+  readonly now: number;
+  readonly line?: boolean;
+}) {
   const { t, locale } = useI18n();
   const { client } = useWerft();
   const operator = useHasPermission("usage.installation_read");
   const limits = useInstallationLimits(operator);
-  const counts = useQuery({
-    queryKey: scopedKey(client, "session-counts"),
-    queryFn: () =>
-      unwrap(
-        client.GET("/v1/sessions/counts"),
-      ) as Promise<CountSessionsResponse>,
-    refetchInterval: refetchWhilePending(30_000),
-    retry: false,
-  });
+  const counts = useNowCounts(apart && !operator);
+  const lists = useCan("sessions:read");
+  const listOf = (status: "running" | "needs_input" | "idle") =>
+    lists ? <Link to="/sessions" search={{ status }} /> : undefined;
   const running = useQuery({
     queryKey: scopedKey(client, "home-running"),
     queryFn: () =>
@@ -61,7 +95,7 @@ export function HomeNow({ now }: { readonly now: number }) {
           params: { query: { status: "running" } },
         }),
       ) as Promise<ListSessionsResponse>,
-    refetchInterval: refetchWhilePending(30_000),
+    refetchInterval: readOnceMore(30_000),
     retry: false,
   });
   const waits = useWaits(now);
@@ -71,9 +105,10 @@ export function HomeNow({ now }: { readonly now: number }) {
     counts.data && !counts.isError
       ? viewerSessionCounts(counts.data.counts)
       : undefined;
-  // Every owner's sessions for the installation's operator; anyone else their
-  // own. An older server sends the operator none, and theirs are said to be
-  // theirs. While that read is out or failed, their own would pass for all.
+  // Every owner's sessions for the installation's operator; for anyone else
+  // the ones they may view. An older server sends the operator none, and the
+  // figures are then said to be of what they may view. While that read is out
+  // or failed, those would pass for all.
   const all = limits.isError ? undefined : limits.data?.usage.sessions;
   const olderServer = operator && !limits.isError && !!limits.data && !all;
   const figures = !operator || olderServer ? own : all;
@@ -96,8 +131,14 @@ export function HomeNow({ now }: { readonly now: number }) {
     waiting,
     ...waits.reads.slice(1),
   ].filter(failedRead);
+  const lineNote =
+    line === undefined
+      ? undefined
+      : line === 0
+        ? t("home.now.seatsFree")
+        : t("home.now.seatsLine", { count: line });
   return (
-    <Section className="@container min-w-0" title={t("home.now.title")}>
+    <div className="@container min-w-0">
       <ul className="m-0 grid list-none grid-cols-2 gap-2 p-0 @3xl:grid-cols-[repeat(auto-fit,minmax(--spacing(40),1fr))] @3xl:gap-3">
         <Stat
           label={t("home.now.running")}
@@ -109,7 +150,7 @@ export function HomeNow({ now }: { readonly now: number }) {
                   .join(" · ")
               : undefined
           }
-          link={<Link to="/sessions" search={{ status: "running" }} />}
+          link={listOf("running")}
         />
         <Stat
           label={t("home.now.waiting")}
@@ -123,14 +164,14 @@ export function HomeNow({ now }: { readonly now: number }) {
               </span>
             ) : undefined
           }
-          link={<Link to="/sessions" search={{ status: "needs_input" }} />}
+          link={listOf("needs_input")}
         />
         <Stat
           label={t("home.now.idle")}
           value={figure(figures?.idle)}
           note={t("home.now.idleNote")}
           wrap={true}
-          link={<Link to="/sessions" search={{ status: "idle" }} />}
+          link={listOf("idle")}
         />
         {operator ? (
           <Stat
@@ -141,13 +182,27 @@ export function HomeNow({ now }: { readonly now: number }) {
                 : t("home.overview.unknown")
             }
             note={
-              line === undefined
-                ? undefined
-                : line === 0
-                  ? t("home.now.seatsFree")
-                  : t("home.now.seatsLine", { count: line })
+              !apart
+                ? lineNote
+                : slots &&
+                  t("operations.now.seatsLeft", {
+                    count: Math.max(
+                      0,
+                      slots.limits.execution_slot_limit -
+                        slots.usage.execution_slots_used,
+                    ),
+                  })
             }
-            link={<Link to="/operations" />}
+            link={<Link to="/operations" hash={SEATS_ID} />}
+          />
+        ) : null}
+        {operator && apart ? (
+          <Stat
+            label={t("operations.now.inLine")}
+            value={figure(line)}
+            note={line === 0 ? t("operations.now.lineEmpty") : undefined}
+            wrap={true}
+            link={<Link to="/operations" hash={SEATS_ID} />}
           />
         ) : null}
       </ul>
@@ -164,7 +219,7 @@ export function HomeNow({ now }: { readonly now: number }) {
           }}
         />
       ) : null}
-    </Section>
+    </div>
   );
 }
 
@@ -180,16 +235,21 @@ function Stat({
   readonly note: ReactNode;
   /** A fixed sentence wraps; a session's title is cut. */
   readonly wrap?: boolean;
-  /** The screen that lists what the figure counts. */
-  readonly link: ReactElement<{ className?: string; children?: ReactNode }>;
+  /** The screen that lists what the figure counts; none for whoever may not read it. */
+  readonly link:
+    | ReactElement<{ className?: string; children?: ReactNode }>
+    | undefined;
 }) {
   return (
-    <li className="grid min-w-0">
+    // Two to a row, a last one alone takes the row.
+    <li className="grid min-w-0 @max-3xl:last:odd:col-span-2">
       {cloneElement(
-        link,
+        link ?? <div />,
         {
-          className:
-            "block min-w-0 rounded-[var(--werft-radius-card)] bg-surface-sunken p-3 text-foreground no-underline hover:bg-hover @3xl:p-4",
+          className: cn(
+            "block min-w-0 rounded-[var(--werft-radius-card)] bg-surface-sunken p-3 text-foreground @3xl:p-4",
+            link && "no-underline hover:bg-hover",
+          ),
         },
         <Text key="label" variant="meta" className="block">
           {label}

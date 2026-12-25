@@ -1,0 +1,67 @@
+# A stack whose github.com and api.github.com are the fake GitHub:
+#   up.sh scripts/verify/github-com/overlay.yml
+# front.ts holds both names, over https, on a network of its own with the api
+# and the egress proxy, so sessions take the product's own github.com paths
+# (App identity, read-only api.github.com, git push) and nothing reaches
+# GitHub. The proxy dials public addresses alone for them, hence a subnet out
+# of a public range; it exists inside the Docker VM only. One such stack at a
+# time: a second one's network overlaps. Paths are relative to the project
+# directory (the repo root, where compose.yaml is).
+services:
+  github-com:
+    image: ${API_IMAGE:-werft-control-host:dev}
+    profiles: ["apps"]
+    # Writes the certificates' volume, which root owns.
+    user: "0:0"
+    command: ["bun", "run", "apps/control-host/github-com-front.ts"]
+    volumes:
+      - ./scripts/verify/github-com/front.ts:/app/apps/control-host/github-com-front.ts:ro
+      - github-com-certs:/certs
+    networks:
+      default:
+      github-com:
+        aliases: [api.github.com, github.com]
+    depends_on:
+      fake-git:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "bun", "-e", "await fetch('https://github.com/healthz', { tls: { rejectUnauthorized: false } })"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 5s
+  egress-proxy:
+    networks: &reaches-github
+      default:
+      github-com:
+    environment: &trusts-github
+      NODE_EXTRA_CA_CERTS: /etc/ssl/certs/github-com.pem
+    volumes: &github-certs
+      - github-com-certs:/etc/ssl/certs:ro
+    depends_on:
+      github-com:
+        condition: service_healthy
+  api:
+    networks: *reaches-github
+    environment: *trusts-github
+    volumes: *github-certs
+    depends_on:
+      github-com:
+        condition: service_healthy
+  migrate:
+    volumes:
+      - type: bind
+        source: ./scripts/verify/github-com/settings.json
+        target: /settings/fake-model.json
+        read_only: true
+        bind:
+          create_host_path: false
+
+networks:
+  github-com:
+    ipam:
+      config:
+        - subnet: 11.77.77.0/24
+
+volumes:
+  github-com-certs:

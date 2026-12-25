@@ -1,6 +1,7 @@
 import {
   MESSAGE_MAX_BYTES,
   messageTextSchema,
+  type SlackNotice,
   type SlackNoticeMessage,
   type UserLocale,
 } from "@werft-ai/contracts";
@@ -27,12 +28,12 @@ export function slackTsBefore(a: string, b: string): boolean {
     : x < y;
 }
 
-/** A reply a turn may carry; `bot`: an allowed bot's mention a bot talk held. */
+/** A reply a turn may carry; `botId`: an allowed bot's mention a bot talk held. */
 export type HeldReplyPost = {
   ts: string;
   body: string;
   slackUserId: string;
-  bot?: true;
+  botId?: string;
 };
 
 /**
@@ -78,7 +79,7 @@ export function heldOf(
  * replies were held by a hidden session's days (`hidden`): nothing answered
  * a post then. `bots`: a bot talk that waited for a person held the replies;
  * the agent's allowed bots' mentions of it made no turn then, so they are
- * kept, marked `bot` (their allow is their check, not a person's request),
+ * kept with their `botId` (their allow is their check, not a person's request),
  * and no other post of a bot is.
  */
 export function heldReplyPosts(
@@ -136,7 +137,7 @@ export function heldReplyPosts(
       return [];
     }
     const kept = { ts: post.ts, body, slackUserId: post.user };
-    return [waitedBot ? { ...kept, bot: true as const } : kept];
+    return [post.botId === undefined ? kept : { ...kept, botId: post.botId }];
   });
 }
 
@@ -223,6 +224,30 @@ export function stoppedWorkNotice(
     return "workPausedHeavyTokenUse";
   }
   return "workPaused";
+}
+
+/** A stop that left the session open; `othersWait`: it goes on by itself. */
+export function stoppedNotice(
+  stopped: { othersWait?: true } & (
+    | { outcome: "nothing_running" }
+    | { outcome: "stopped"; cancelled: number }
+  ),
+): SlackNotice {
+  const { othersWait } = stopped;
+  if (stopped.outcome === "nothing_running") {
+    return {
+      message: othersWait ? "nothingToStopOthersWait" : "nothingToStop",
+    };
+  }
+  const count = stopped.cancelled;
+  if (count === 0) {
+    return {
+      message: othersWait ? "sessionStoppedOthersWait" : "sessionStopped",
+    };
+  }
+  return othersWait
+    ? { message: "sessionStoppedQueuedOthersWait", count }
+    : { message: "sessionStoppedQueued", count };
 }
 
 /**

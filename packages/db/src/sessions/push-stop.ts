@@ -1,16 +1,19 @@
+import {
+  FINAL_ADMISSION_STATES,
+  HALTED_ADMISSION_STATES,
+} from "@werft-ai/contracts";
 import { eq, isNotNull, or, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { sessions } from "../schema.ts";
 import type { SessionHoldParticipation } from "./input-participation.ts";
 
 export const pushStopped = sql<boolean>`coalesce(${or(
-  eq(sessions.admissionState, "closed"),
-  eq(sessions.admissionState, "stopping"),
-  eq(sessions.admissionState, "stopped"),
-  eq(sessions.admissionState, "paused"),
-  eq(sessions.admissionState, "pausing"),
+  ...[...FINAL_ADMISSION_STATES, ...HALTED_ADMISSION_STATES].map((state) =>
+    eq(sessions.admissionState, state),
+  ),
   isNotNull(sessions.adminStop),
   isNotNull(sessions.executionRevokedAt),
+  isNotNull(sessions.sourceDeletedAt),
 )}, false)`;
 
 export async function sessionPushStopped(

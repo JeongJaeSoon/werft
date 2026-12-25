@@ -4,21 +4,56 @@ import {
   SESSION_SHARE_SCOPE_VALUES,
   type SessionShareScope,
 } from "@werft-ai/contracts";
-import { turnMemoryAccess } from "@werft-ai/platform";
-import { and, eq, isNull, sql } from "drizzle-orm";
+import { type MemoryTurnPlace, turnMemoryAccess } from "@werft-ai/platform";
+import { and, eq, isNotNull, isNull, lt, type SQL, sql } from "drizzle-orm";
+import { behindPrivateChannel } from "../access-control/index.ts";
 import { agentIdOfRelease, memoryLevelsOf } from "../agents/index.ts";
 import type { Database } from "../queries.ts";
 import { attempts, sessions, turns } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { askedInsideAgent, turnRequestersOf } from "./attempt-requesters.ts";
+import { nextTurnOf } from "./next-turn.ts";
 import type { SessionPlaceParticipation } from "./workspace-mcp-egress.ts";
-import { requesterSlackKindOf } from "./workspace-mcp-egress.ts";
+
+/** `MemoryTurnPlace.turnOrigin` of the session's turn at `sequence`. */
+const turnOriginOf = (sessionId: SQL, sequence: SQL) =>
+  sql<MemoryTurnPlace["turnOrigin"]>`CASE WHEN EXISTS (SELECT 1 FROM turns o
+    WHERE o.session_id = ${sessionId} AND o.sequence <= ${sequence}
+      AND o.slack_message->>'channel_id' LIKE 'D%')
+    THEN 'direct_message' ELSE 'other' END`;
+
+/**
+ * Whether a session the forked `session` came from, or that one from, is
+ * behind a private channel's door now or handed out a turn below read-write
+ * up to the checkpoint that was copied: what such a turn let in is in the
+ * fork's transcript. Every turn of a source whose checkpoint names none
+ * counts.
+ */
+const sourceBelowReadWrite = (sessionId: string) => sql`EXISTS (
+  WITH RECURSIVE source(id, revision) AS (
+    SELECT forked_from_session_id, forked_from_revision FROM sessions
+    WHERE id = ${sessionId}
+    UNION
+    SELECT s.forked_from_session_id, s.forked_from_revision
+    FROM source JOIN sessions s ON s.id = source.id
+  )
+  SELECT 1 FROM source JOIN ${sessions} ON ${sessions.id} = source.id
+  WHERE ${behindPrivateChannel}
+  UNION ALL
+  SELECT 1 FROM source JOIN turns e ON e.session_id = source.id
+  WHERE e.started_at IS NOT NULL
+    AND e.memory_access IS DISTINCT FROM 'read_write'
+    AND e.sequence <= COALESCE((SELECT c.sequence FROM checkpoints cp
+      JOIN turns c ON c.id = cp.turn_id
+      WHERE cp.session_id = source.id AND cp.revision = source.revision),
+      e.sequence))`;
 
 /**
  * What a memory harvest reads of the turn that ends it: how the turn was
- * judged and what it came from, the attempt it was handed to, whether that
- * attempt was handed the folder and whether its session has handed a later
- * turn out, and its session's workspace and agent. Null when the session has
- * no such turn.
+ * judged and its sources, the attempt it was handed to, whether
+ * that attempt was handed the folder and whether its session has handed a
+ * later turn out, and its session's workspace and agent. Null when the
+ * session has no such turn.
  */
 export async function memoryTurnOf(
   db: Database,
@@ -109,18 +144,54 @@ export async function memorySessionOf(db: Database, sessionId: string) {
 
 const SCOPES: readonly string[] = SESSION_SHARE_SCOPE_VALUES;
 
+/** What says, now, who reads where a session's answers land. */
+export type MemoryReaders = Pick<SessionPlaceParticipation, "companyOnly">;
+
 /**
- * How the agent's memory folder reaches a turn handed out now, judged on
- * what the session and the turn say of its place. A session with no agent
- * or workspace has no folder.
+ * `memoryAccessNow` of the turn an attempt takes next, before it is handed
+ * out: the folder an attempt lays out goes ahead of its first turn. Off when
+ * nothing waits.
  */
-export async function memoryAccessAtHandOut(
+export async function memoryAccessOfNext(
+  db: Database,
+  sessionId: string,
+  readers: MemoryReaders,
+): Promise<MemoryAccess> {
+  const next = await nextTurnOf(db, sessionId);
+  return next === null ? "off" : memoryAccessNow(db, next, readers);
+}
+
+/** `memoryAccessNow` of a turn already handed out, as it stands since. */
+export async function memoryAccessSince(
+  db: Database,
+  sessionId: string,
+  sequence: number,
+  readers: MemoryReaders,
+): Promise<MemoryAccess> {
+  const [handed] = await db
+    .select({ session: sessions, turn: turns })
+    .from(turns)
+    .innerJoin(sessions, eq(sessions.id, turns.sessionId))
+    .where(and(eq(turns.sessionId, sessionId), eq(turns.sequence, sequence)));
+  return handed === undefined
+    ? "off"
+    : memoryAccessNow(db, { ...handed, prepended: null }, readers);
+}
+
+/**
+ * How the agent's memory folder reaches a turn now, judged on what the
+ * session and the turn say of its place: when it is handed out, and again
+ * when it hands files in. A session with no agent or workspace has no folder.
+ */
+export async function memoryAccessNow(
   tx: Database,
   input: {
     session: typeof sessions.$inferSelect;
     turn: typeof turns.$inferSelect;
+    /** The cut-off turn whose input it is about to be delivered with. */
+    prepended: number | null;
   },
-  participation: Pick<SessionPlaceParticipation, "place">,
+  readers: MemoryReaders,
 ): Promise<MemoryAccess> {
   const { session, turn } = input;
   if (session.workspaceId === null || session.agentReleaseId === null) {
@@ -131,6 +202,8 @@ export async function memoryAccessAtHandOut(
     agent_access: MemoryAccess | null;
     ceiling: MemoryAccess;
     scope: string | null;
+    behind: boolean;
+    turn_origin: MemoryTurnPlace["turnOrigin"];
     earlier_below: boolean;
   }>(
     await tx.execute(sql`
@@ -138,28 +211,64 @@ export async function memoryAccessAtHandOut(
         ${memoryLevelsOf(sql`handed.agent_id`, session.workspaceId)},
         (SELECT sh.scope FROM session_shares sh
           WHERE sh.session_id = ${session.id}) AS scope,
+        (SELECT ${behindPrivateChannel} FROM ${sessions}
+          WHERE ${sessions.id} = ${session.id}) AS behind,
+        ${turnOriginOf(sql`${session.id}`, sql`${turn.sequence}`)} AS turn_origin,
         EXISTS (SELECT 1 FROM turns e
           WHERE e.session_id = ${session.id} AND e.id <> ${turn.id}
             AND e.started_at IS NOT NULL
-            AND e.memory_access IS DISTINCT FROM 'read_write') AS earlier_below
+            AND e.memory_access IS DISTINCT FROM 'read_write')
+          OR ${sourceBelowReadWrite(session.id)} AS earlier_below
       FROM (SELECT ${agentIdOfRelease(session.agentReleaseId)} AS agent_id) handed`),
   );
   if (!row || row.agent_id === null || row.agent_access === null) return "off";
-  const scope = row.scope ?? "workspace";
+  const shared = row.scope ?? "workspace";
+  // The door the session is read through, as every read of it judges.
+  const scope =
+    shared === "workspace" && row.behind ? "private_channel" : shared;
+  const agent = { workspaceId: session.workspaceId, agentId: row.agent_id };
+  const asked = await turnRequestersOf(tx, {
+    sessionId: session.id,
+    sequence: turn.sequence,
+    prepended: input.prepended,
+  });
+  // Someone may have answered an earlier turn after it was judged.
+  const earlier = await tx
+    .select({
+      id: turns.id,
+      requesterKind: turns.requesterKind,
+      requesterId: turns.requesterId,
+      requesterAuth: turns.requesterAuth,
+    })
+    .from(turns)
+    .where(
+      and(
+        eq(turns.sessionId, session.id),
+        lt(turns.sequence, turn.sequence),
+        isNotNull(turns.startedAt),
+      ),
+    );
   return turnMemoryAccess({
     agentAccess: row.agent_access,
     ceiling: row.ceiling,
     scope: SCOPES.includes(scope) ? (scope as SessionShareScope) : "unknown",
     requesterKind:
       requesterKindSchema.safeParse(turn.requesterKind).data ?? "unknown",
-    slackUserKind: requesterSlackKindOf(turn.requesterAuth),
-    slackPlace: await participation.place(tx, {
+    slackUserKind:
+      asked
+        .map((one) => one.kind)
+        .find((kind) => kind !== null && kind !== "member") ?? null,
+    companyOnly: await readers.companyOnly(tx, {
       sessionId: session.id,
       agentId: row.agent_id,
       parentConversationId: session.parentConversationId,
     }),
+    askedInside: await askedInsideAgent(tx, agent, asked),
+    turnOrigin: row.turn_origin,
     preview: session.preview,
     conversation: false,
-    earlierBelowReadWrite: row.earlier_below,
+    earlierBelowReadWrite:
+      row.earlier_below ||
+      (earlier.length > 0 && !(await askedInsideAgent(tx, agent, earlier))),
   });
 }

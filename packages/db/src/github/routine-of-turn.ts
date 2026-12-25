@@ -1,5 +1,15 @@
 import { ROOTED_REQUESTER_METHODS } from "@werft-ai/contracts";
-import { and, eq, isNull, lt, ne, or, type SQL, sql } from "drizzle-orm";
+import {
+  type AnyColumn,
+  and,
+  eq,
+  isNull,
+  lt,
+  ne,
+  or,
+  type SQL,
+  sql,
+} from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { routineRuns, routines, turns } from "../schema.ts";
 
@@ -112,6 +122,20 @@ export async function causeOfTurn(
 }
 
 /**
+ * Whether `requesterId` names a look-around routine, inside a query. Cast on
+ * that side, so the routine is read by its key; only a routine's requester id
+ * is cast, any other kind's need not be a uuid.
+ */
+export const isLookAroundRoutine = (
+  requesterKind: AnyColumn,
+  requesterId: AnyColumn,
+): SQL => sql`EXISTS (
+  SELECT 1 FROM ${routines}
+  WHERE ${routines.id} = CASE WHEN ${requesterKind} = 'routine'
+      THEN ${requesterId}::uuid END
+    AND ${routines.kind} = 'look_around')`;
+
+/**
  * Whether the input that caused a turn is a run of one of the agent's
  * look-around routines: such a turn only reads. A person's word in the same
  * session is that person's, and reads and writes as their own.
@@ -137,43 +161,39 @@ export async function causeIsLookAround(
 }
 
 /**
- * Whether an attempt's call reads only now. With a turn running, its cause
- * says. Between turns the engine still answers (a background task of a turn
- * ended), which carries on the turn this attempt ended last; an attempt that
- * has ended none carries on the session's last turn that started. A queued
+ * Whether an attempt's call reads only now: a look-around run caused any turn
+ * the attempt has run. What a turn started may outlive it, in the engine or
+ * beside it, so a later turn of the attempt reads only too; a new worker
+ * takes the next turn that may write (`leavesAtBoundary`). An attempt that
+ * has run none carries on the session's last turn that started. A queued
  * turn has not started and says nothing yet.
  */
 export async function attemptReadsOnly(
   db: Database,
-  input: {
-    sessionId: string;
-    attemptId: string;
-    agentId: string;
-    /** The running turn's cause; undefined when no turn is running. */
-    running: TurnCause | null | undefined;
-  },
+  input: { sessionId: string; attemptId: string; agentId: string },
 ): Promise<boolean> {
-  if (input.running !== undefined) {
-    return causeIsLookAround(db, input.running, input.agentId);
-  }
-  const last = (where: SQL | undefined) =>
+  const ran = (where?: SQL) =>
     db
-      .select({ sequence: turns.sequence })
+      .select({ id: turns.id })
       .from(turns)
-      .where(and(eq(turns.sessionId, input.sessionId), where))
-      .orderBy(sql`${turns.sequence} DESC`)
+      .where(
+        and(
+          eq(turns.sessionId, input.sessionId),
+          eq(turns.attemptId, input.attemptId),
+          where,
+        ),
+      )
       .limit(1);
-  const [own] = await last(eq(turns.attemptId, input.attemptId));
-  const turn = own ?? (await last(ne(turns.status, "queued")))[0];
-  if (turn === undefined) return false;
-  return causeIsLookAround(
-    db,
-    await causeOfTurn(db, {
-      sessionId: input.sessionId,
-      turn: { sequence: turn.sequence },
-    }),
-    input.agentId,
+  if ((await ran()).length === 0) return sessionReadsOnly(db, input);
+  const lookedAround = await ran(
+    turnCarriesRoutine(
+      sql`${turns.sessionId}`,
+      sql`${turns.sequence}`,
+      sql`${input.agentId}`,
+      "look_around",
+    ),
   );
+  return lookedAround.length > 0;
 }
 
 /**
@@ -205,7 +225,7 @@ export async function sessionReadsOnly(
 
 /**
  * In SQL: whether the turn at `sequence` of the session is, or carries on,
- * work of one of the agent's routines. The answer `causeOfTurn` gives: a
+ * work of one of the agent's routines, of `kind` alone when given. The answer `causeOfTurn` gives: a
  * follow-up's root, else the last input at or before the turn that was not
  * the agent's own.
  */
@@ -213,9 +233,11 @@ export const turnCarriesRoutine = (
   sessionId: SQL,
   sequence: SQL,
   agentId: SQL,
+  kind?: "look_around",
 ) => sql`EXISTS (
   SELECT 1 FROM ${routines} cause_routine
   WHERE cause_routine.agent_id = ${agentId}
+    ${kind === undefined ? sql`` : sql`AND cause_routine.kind = ${kind}`}
     AND cause_routine.id::text = COALESCE((
       SELECT CASE
         WHEN rooted.requester_auth->>'method' IN (${sql.raw(ROOTED_METHODS_SQL)})

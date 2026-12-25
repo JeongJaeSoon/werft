@@ -1,8 +1,9 @@
 import { type SessionScope, scopesForRole } from "@werft-ai/contracts";
 import { type Principal, roleHolds } from "@werft-ai/platform";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { sessions } from "../schema.ts";
+import { sessionFrozen } from "../sessions/index.ts";
 import { lockWritePermission } from "./permission-store.ts";
 import {
   keyReaches,
@@ -24,6 +25,8 @@ const SCOPES = {
 export type SessionWrite = {
   principal: Principal;
   action: keyof typeof SCOPES;
+  /** As the policy's `session_act`. */
+  act?: "interrupt" | "control";
   /** A manager's, with a reason: the session's share does not limit it. */
   justified?: boolean;
 };
@@ -36,17 +39,25 @@ export type SessionWrite = {
  */
 export async function lockSessionWriter(
   tx: Database,
-  { principal, action, justified = false }: SessionWrite,
+  { principal, action, act, justified = false }: SessionWrite,
 ): Promise<{
   requester: Requester | null;
   refusal(
     session: LockedSession,
   ): Promise<"actor_inactive" | "not_found" | null>;
+  /**
+   * Of an `interrupt` that `refusal` let through: the user it lets stop the
+   * running turn and nothing else, as they may not control the session. Null
+   * for one who may.
+   */
+  turnOnly(): string | null;
 }> {
   const scope = SCOPES[action];
   const requester = await lockRequester(tx, principal, scope);
+  let turnOnly: string | null = null;
   return {
     requester,
+    turnOnly: () => turnOnly,
     async refusal(session) {
       if (requester === null) return "actor_inactive";
       if (!principal.actor?.workspaceId) return null;
@@ -61,7 +72,7 @@ export async function lockSessionWriter(
       }
       // Before the reach below takes any team (see lockAgentUsage).
       const usage =
-        action === "session.submit" &&
+        (action === "session.submit" || act === "interrupt") &&
         session.workspaceId !== null &&
         session.agentReleaseId !== null
           ? await lockAgentUsage(
@@ -71,22 +82,47 @@ export async function lockSessionWriter(
               session.agentReleaseId,
             )
           : null;
-      if (
-        (await lockSessionReach(tx, requester, session)) !== "ok" &&
-        !(justified && !(await behindDoor(tx, session.id)))
-      ) {
-        return "not_found";
+      const reaches = async (as: SessionWrite["act"]) =>
+        (await lockSessionReach(
+          tx,
+          requester,
+          session,
+          usage?.allowed === true,
+          as,
+        )) === "ok";
+      // Control first: it takes the agent and its teams, which come before the
+      // share both take.
+      if (!(await reaches(act === "interrupt" ? "control" : act))) {
+        if (act === "interrupt" && (await reaches(act))) {
+          turnOnly = userId;
+        } else if (!justified || (await behindDoor(tx, session.id, action))) {
+          return "not_found";
+        }
       }
-      return usage === null || usage.allowed ? null : "actor_inactive";
+      // Whoever may no longer use the agent still stops what they started.
+      return action !== "session.submit" || usage === null || usage.allowed
+        ? null
+        : "actor_inactive";
     },
   };
 }
 
-async function behindDoor(tx: Database, sessionId: string): Promise<boolean> {
+// Shut to a reason, except that the admin's end passes it on a frozen
+// session, as the policy does.
+async function behindDoor(
+  tx: Database,
+  sessionId: string,
+  action: SessionWrite["action"],
+): Promise<boolean> {
   const [door] = await tx
-    .select({ behind: behindPrivateChannel })
+    .select({
+      behind: behindPrivateChannel,
+      frozen: sql<boolean>`(${sessionFrozen()})`,
+    })
     .from(sessions)
     .where(eq(sessions.id, sessionId))
     .limit(1);
-  return door?.behind === true;
+  return (
+    door?.behind === true && !(action === "session.control" && door.frozen)
+  );
 }

@@ -3,16 +3,18 @@ import type { ApiClient } from "@werft-ai/client";
 import { setupDom } from "@werft-ai/ui/test-support/dom";
 import type { ReactNode } from "react";
 
-const { render, within } = await setupDom();
+const { fireEvent, render, within } = await setupDom();
 // After setupDom: these load @werft-ai/ui, whose Radix decides at import time
 // whether a DOM exists, for every later file in the run too.
 const { WerftProvider } = await import("../../provider.tsx");
 const { UsageCard } = await import("./usage-card.tsx");
 const { cacheHitRate, UsageTotalsCard } = await import("./usage-totals.tsx");
-const { tokenFigure, UsageTrendCard } = await import("./usage-trend.tsx");
+const { UsageTrendCard } = await import("./usage-trend.tsx");
 const { UsageMeter } = await import("./usage-meter.tsx");
 const { UsageInitiatorSplit } = await import("./usage-initiator-split.tsx");
-const { toolCallBuckets } = await import("./usage-tool-calls.tsx");
+const { toolCallBuckets, UsageToolCallsCard } = await import(
+  "./usage-tool-calls.tsx"
+);
 
 function withPlatform(node: ReactNode, locale: "ko" | "en" | "ja" = "ko") {
   return render(
@@ -55,7 +57,7 @@ const MIX = {
 };
 
 describe("기간 합계 카드", () => {
-  test("캐시 적중률은 읽기 ÷ (읽기 + 입력 + 쓰기)이고, 입력이 하나도 없으면 비율 대신 —다", () => {
+  test("캐시 사용 비율은 읽기 ÷ (읽기 + 입력 + 쓰기)이고, 입력이 하나도 없으면 비율 대신 —다", () => {
     expect(cacheHitRate(MIX)).toBe(0.6);
     const { getByRole, unmount } = withPlatform(
       <UsageTotalsCard buckets={BUCKETS} mix={MIX} />,
@@ -78,8 +80,8 @@ describe("기간 합계 카드", () => {
     );
     const card = empty.getByRole("region", { name: "기간 합계" });
     expect(
-      within(card).getByText("캐시 적중률").parentElement?.textContent,
-    ).toBe("캐시 적중률—캐시에서 읽은 입력");
+      within(card).getByText("캐시 사용 비율").parentElement?.textContent,
+    ).toBe("캐시 사용 비율—캐시에서 읽은 입력");
     empty.unmount();
   });
 
@@ -92,9 +94,9 @@ describe("기간 합계 카드", () => {
       "비용",
       "세션",
       "실행 시간",
-      "토큰",
       "세션당 비용",
-      "캐시 적중률",
+      "토큰",
+      "캐시 사용 비율",
     ];
     for (const label of labels)
       expect(within(card).getByText(label)).toBeTruthy();
@@ -133,6 +135,32 @@ describe("기간 합계 카드", () => {
     );
   });
 
+  test("단가 미상 호출만 있으면 비용과 세션당 비용은 $0.00이 아니라 금액 미상이고, 토큰은 둘로 나눠 적는다", () => {
+    const { getByRole } = withPlatform(
+      <UsageTotalsCard
+        buckets={[day("2026-10-21", 3, "0.000000")]}
+        mix={MIX}
+        unknownPrice={{ call_count: 3, token_count: 20_000 }}
+      />,
+    );
+    const card = getByRole("region", { name: "기간 합계" });
+    expect(within(card).getAllByText("금액 미상")).toHaveLength(2);
+    expect(card.textContent).not.toContain("$0.00");
+    expect(within(card).getByText("비용을 센 호출의 토큰 10K")).toBeTruthy();
+    expect(within(card).getByText("단가 미상 호출의 토큰 20K")).toBeTruthy();
+  });
+
+  test("1센트에 못 미치는 비용은 $0.00이 아니라 <$0.01로 쓴다", () => {
+    const { container } = withPlatform(
+      <UsageTotalsCard
+        buckets={[day("2026-10-21", 1, "0.000063")]}
+        mix={MIX}
+      />,
+    );
+    expect(container.textContent).toContain("<$0.01");
+    expect(container.textContent).not.toContain("$0.00");
+  });
+
   test("칸 글은 시안 그대로이고 토큰은 27.4M 꼴이다", () => {
     const tiles = (locale: "ko" | "en" | "ja") => {
       const { container, unmount } = withPlatform(
@@ -154,16 +182,16 @@ describe("기간 합계 카드", () => {
       ["費用", "$16.00", "推定"],
       ["セッション", "8", "この期間に開始"],
       ["実行時間", "1時間20分", "回答待ちの時間を含む"],
-      ["トークン", "27.4M", "全呼び出しのトークン"],
       ["セッションあたりの費用", "$2.00", "費用 ÷ セッション数"],
-      ["キャッシュヒット率", "60.0%", "キャッシュ済み入力"],
+      ["トークン", "27.4M", "全呼び出しのトークン"],
+      ["キャッシュ利用率", "60.0%", "キャッシュ済み入力"],
     ]);
     expect(tiles("ko").map((tile) => tile[2])).toEqual([
       "추정",
       "이 기간에 시작한 것",
       "답을 기다린 시간 포함",
-      "모든 호출의 토큰",
       "세션 비용 ÷ 세션 수",
+      "모든 호출의 토큰",
       "캐시에서 읽은 입력",
     ]);
     // The mockup's strings.js c.estimated, use.runNote and the rest, in English.
@@ -171,9 +199,9 @@ describe("기간 합계 카드", () => {
       ["Cost", "$16.00", "Est."],
       ["Sessions", "8", "Started in this period"],
       ["Run time", "1h 20m", "Incl. waiting time"],
-      ["Tokens", "27.4M", "Tokens of every call"],
       ["Cost per session", "$2.00", "Session cost ÷ sessions"],
-      ["Cache hit rate", "60.0%", "Input read from cache"],
+      ["Tokens", "27.4M", "Tokens of every call"],
+      ["Cache use", "60.0%", "Input read from cache"],
     ]);
     const en = withPlatform(<UsageTotalsCard buckets={[]} mix={MIX} />, "en");
     expect(
@@ -210,33 +238,46 @@ describe("기간 합계 카드", () => {
     ]);
   });
 
-  test("breakdown을 못 읽으면 캐시 적중률만 —이고, 읽는 동안은 자리표시다", () => {
+  test("breakdown을 못 읽으면 캐시 사용 비율만 —이고, 읽는 동안은 자리표시다", () => {
     const failed = withPlatform(
       <UsageTotalsCard buckets={BUCKETS} mix={null} />,
     );
     const card = failed.getByRole("region", { name: "기간 합계" });
     expect(
-      within(card).getByText("캐시 적중률").parentElement?.textContent,
-    ).toBe("캐시 적중률—캐시에서 읽은 입력");
+      within(card).getByText("캐시 사용 비율").parentElement?.textContent,
+    ).toBe("캐시 사용 비율—캐시에서 읽은 입력");
     failed.unmount();
     const reading = withPlatform(
       <UsageTotalsCard buckets={BUCKETS} mix={undefined} />,
     );
     expect(
       within(reading.getByRole("region", { name: "기간 합계" }))
-        .getByText("캐시 적중률")
+        .getByText("캐시 사용 비율")
         .parentElement?.querySelector("[data-shape]"),
     ).toBeTruthy();
     reading.unmount();
   });
+
+  test("토큰과 캐시 사용 비율만 모델 호출로 가는 링크이고, 이름에 무엇의 수인지가 들어간다", () => {
+    const { getAllByRole } = withPlatform(
+      <UsageTotalsCard
+        buckets={BUCKETS}
+        mix={MIX}
+        callsLink={(children) => <a href="/calls">{children}</a>}
+      />,
+    );
+    expect(getAllByRole("link").map((link) => link.textContent)).toEqual([
+      "토큰 80K",
+      "캐시 사용 비율 60.0%",
+    ]);
+  });
 });
 
-describe("세션 수·실행 시간·토큰 카드", () => {
-  test("셋 다 보기 단추가 없고, 표 이름이 있는 숨긴 표에 날마다 한 줄을 둔다", () => {
+describe("세션 수·실행 시간 카드", () => {
+  test("둘 다 보기 단추가 없고, 표 이름이 있는 숨긴 표에 날마다 한 줄을 둔다", () => {
     for (const [kind, name, cells] of [
       ["sessions", "일자별 세션 수, 3일", ["3", "0", "5"]],
       ["runTime", "일자별 실행 시간, 3일", ["30분", "0분", "50분"]],
-      ["tokens", "일자별 토큰, 3일", ["30K", "0", "50K"]],
     ] as const) {
       const { getByRole, container, unmount } = withPlatform(
         <UsageTrendCard kind={kind} buckets={BUCKETS} unit="day" />,
@@ -331,7 +372,7 @@ describe("세션 수·실행 시간·토큰 카드", () => {
       day(`2026-10-${String(i + 1).padStart(2, "0")}`, i, "1.00"),
     );
     const { container } = withPlatform(
-      <UsageTrendCard kind="tokens" buckets={buckets} unit="day" />,
+      <UsageTrendCard kind="runTime" buckets={buckets} unit="day" />,
     );
     const labels = [
       ...container.querySelectorAll<HTMLElement>("[data-axis=x] > span"),
@@ -351,7 +392,7 @@ describe("세션 수·실행 시간·토큰 카드", () => {
   test("하루 자료는 굵은 점 하나와 한 줄 표, 빈 자료는 그래프·표 없이 안내 한 줄이다", () => {
     const one = withPlatform(
       <UsageTrendCard
-        kind="tokens"
+        kind="runTime"
         buckets={[day("2026-10-23", 2, "1.00")]}
         unit="day"
       />,
@@ -361,7 +402,7 @@ describe("세션 수·실행 시간·토큰 카드", () => {
     expect(path?.getAttribute("stroke-width")).toBe("6");
     expect(
       one
-        .getByRole("table", { name: "일자별 토큰, 1일" })
+        .getByRole("table", { name: "일자별 실행 시간, 1일" })
         .querySelectorAll("tbody tr").length,
     ).toBe(1);
     one.unmount();
@@ -428,17 +469,16 @@ describe("세션 수·실행 시간·토큰 카드", () => {
     process.env.TZ = "Asia/Seoul";
     try {
       const { getByRole, container } = withPlatform(
-        <UsageTrendCard kind="tokens" buckets={hours} unit="hour" />,
+        <UsageTrendCard kind="runTime" buckets={hours} unit="hour" />,
       );
+      const table = getByRole("table", { name: "시간별 실행 시간, 1일" });
       expect(
-        [
-          ...getByRole("table", { name: "시간별 토큰, 1일" }).querySelectorAll(
-            "tbody tr",
-          ),
-        ].map((row) => [...row.children].map((cell) => cell.textContent)),
+        [...table.querySelectorAll("tbody tr")].map((row) =>
+          [...row.children].map((cell) => cell.textContent),
+        ),
       ).toEqual([
-        ["00:00", "10K"],
-        ["01:00", "20K"],
+        ["00:00", "10분"],
+        ["01:00", "20분"],
       ]);
       expect(
         [...container.querySelectorAll("[data-axis=x] > span")].map(
@@ -490,12 +530,6 @@ describe("세션 수·실행 시간·토큰 카드", () => {
     expect(labels(30)).toEqual(["10/1", "10/9", "10/17", "10/30"]);
     expect(labels(7)).toEqual(["10/1", "10/3", "10/5", "10/7"]);
     expect(labels(1)).toEqual(["10/1"]);
-  });
-
-  test("토큰은 시안 꼴로 쓴다: 백만부터 M 한 자리, 천부터 K", () => {
-    expect(
-      [27_362_400, 1_000_000, 999_999, 512_300, 1_000, 999, 0].map(tokenFigure),
-    ).toEqual(["27.4M", "1.0M", "1000K", "512K", "1K", "999", "0"]);
   });
 
   test("세 말로 제목과 표 이름을 쓴다", () => {
@@ -579,6 +613,29 @@ describe("도구 호출 묶음", () => {
       ["2026-11-19", "2026-11-25", 7],
     ]);
     expect(toolCallBuckets([]).buckets).toEqual([]);
+  });
+
+  test("시간별 수가 오면 날 대신 시간마다 막대 하나고, 합과 표도 시간의 것이다", async () => {
+    const hours = Array.from({ length: 24 }, (_, i) => ({
+      since: new Date(Date.UTC(2026, 9, 1, 13 + i)).toISOString(),
+      calls: i,
+      failed: i === 23 ? 2 : 0,
+    }));
+    const { getByRole, container } = withPlatform(
+      <UsageToolCallsCard perDay={perDay("2026-10-01", 2)} perHour={hours} />,
+    );
+    const name = "시간별 도구 호출, 24시간";
+    expect(getByRole("figure", { name })).toBeTruthy();
+    expect(
+      container.querySelector("[data-slot=tool-calls-figure]")?.textContent,
+    ).toBe("276실패 2");
+    fireEvent.click(getByRole("button", { name: "표" }));
+    const table = getByRole("table", { name });
+    const [head, last] = within(table)
+      .getAllByRole("row")
+      .map((row) => row.textContent);
+    expect(head).toBe("시각 (UTC)도구 호출");
+    expect(last).toBe("12:0023");
   });
 });
 
@@ -821,7 +878,7 @@ describe("카드 틀", () => {
           {null}
         </UsageCard>
         {/* @ts-expect-error A one-view card takes no switch. */}
-        <UsageCard card="tokens" title="토큰" views={<span />}>
+        <UsageCard card="sessions" title="세션 수" views={<span />}>
           {null}
         </UsageCard>
       </>,
@@ -831,7 +888,7 @@ describe("카드 틀", () => {
       [...container.querySelectorAll('[data-slot="card"]')].map((card) =>
         card.getAttribute("data-card"),
       ),
-    ).toEqual(["cost", "tokens"]);
+    ).toEqual(["cost", "sessions"]);
     expect(
       container.querySelectorAll('[data-card="cost"] [data-views]').length,
     ).toBe(1);

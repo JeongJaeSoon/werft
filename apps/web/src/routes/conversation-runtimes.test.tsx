@@ -1,4 +1,5 @@
 import { describe, expect, setSystemTime, spyOn, test } from "bun:test";
+import { focusManager } from "@tanstack/react-query";
 import {
   type ConversationRuntimeTokenView,
   conversationRuntimeTokensSchema,
@@ -42,6 +43,7 @@ function tokenOf(fields: Partial<Token> = {}): Token {
     revoked_at: null,
     revoke_reason: null,
     held_turns: 2,
+    responding: true,
     ...fields,
   };
 }
@@ -85,6 +87,7 @@ function tokenServer(
         revoked_at: REVOKED,
         revoke_reason: "operator",
         held_turns: 0,
+        responding: false,
       };
       rows = rows.map((r) => (r.id === token.id ? revoked : r));
       return json(200, {
@@ -182,7 +185,7 @@ describe("답하지 못하는 에이전트", () => {
       "ko",
       "warn",
     );
-    await screen.findByRole("link", { name: "사용량 자세히" });
+    await screen.findByRole("link", { name: /^쉬는 중/ });
     expect(screen.queryByText(TITLE) === null).toBe(true);
     expect(calls(api, "GET", LIST)).toHaveLength(0);
   });
@@ -283,10 +286,6 @@ describe("응답 서버", () => {
     expect(next.getByText("마지막으로 요청한 때: 아직 없음")).toBeDefined();
     expect(next.getByText("동시 턴 수: 아직 알리지 않음")).toBeDefined();
     expect(next.getByText("처리 중인 턴: 0")).toBeDefined();
-    // The env notice is for env tokens only, not for any live server.
-    expect(
-      screen.queryByText(/env 값으로 연결한 응답 서버가 있습니다/) === null,
-    ).toBe(true);
     // Neither the token's text nor its hash is ever on the page.
     expect(document.body.textContent?.includes(pod.id)).toBe(false);
   });
@@ -309,9 +308,14 @@ describe("응답 서버", () => {
     const dropped = envToken({ revoked_at: REVOKED, held_turns: 0 });
     renderAt(PAGE, tokenServer([...revoked, dropped]).routes);
     const found = await rows();
-    reasons.forEach(([, words], index) => {
+    reasons.forEach(([reason, words], index) => {
       const row = within(found[index] as HTMLElement);
-      expect(row.getByText("연결 끊김")).toBeDefined();
+      // A server that left or was replaced was not cut by anyone.
+      const state =
+        reason === "left" || reason === "reenrolled"
+          ? "응답 없음"
+          : "연결 끊김";
+      expect(row.getByText(state)).toBeDefined();
       expect(row.getByText(words)).toBeDefined();
       expect(row.getByText(`끊은 때: ${at(REVOKED)}`)).toBeDefined();
       expect(row.queryByRole("button", { name: /연결 끊기/ }) === null).toBe(
@@ -321,11 +325,30 @@ describe("응답 서버", () => {
     const env = within(found[4] as HTMLElement);
     expect(env.getByText("끊은 까닭: API의 env 값에서 빠짐")).toBeDefined();
     expect(env.getByText("등록 방식: API의 env 값")).toBeDefined();
-    // Only a live env token is worth the notice.
+  });
+
+  test("열어 둔 화면에서 서버가 대답을 멈추면 응답 없음과 마지막 요청 시각이 보인다", async () => {
+    let responding = true;
+    const { routes } = tokenServer([tokenOf()]);
+    renderAt(PAGE, {
+      ...routes,
+      [`GET ${LIST}`]: () => json(200, { tokens: [tokenOf({ responding })] }),
+    });
+    await screen.findByText("연결됨");
+    responding = false;
+    try {
+      // The list is read again the way a returning reader's tab reads it.
+      act(() => {
+        focusManager.setFocused(false);
+        focusManager.setFocused(true);
+      });
+      await screen.findByText("응답 없음");
+    } finally {
+      focusManager.setFocused(undefined);
+    }
     expect(
-      screen.queryByText(/API의 env 값으로 연결한 응답 서버가 있습니다/) ===
-        null,
-    ).toBe(true);
+      screen.getByText(`마지막으로 요청한 때: ${at(REPORTED)}`),
+    ).toBeDefined();
   });
 
   test("이 화면이 모르는 끊은 까닭은 모른다고 보인다", async () => {
@@ -372,26 +395,6 @@ describe("응답 서버", () => {
       ).toBe(false);
     });
     expect(calls(api, "GET", LIST).length).toBeGreaterThanOrEqual(2);
-  });
-
-  test("env 값으로 연결한 서버가 있으면 알림을 보이고, 끊는 확인 창은 다시 살아나지 않는다고 말한다", async () => {
-    const user = await setupUser();
-    const env = envToken({ held_turns: 1 });
-    renderAt(PAGE, tokenServer([env, tokenOf()]).routes);
-    expect(
-      await screen.findByText(
-        "API의 env 값으로 연결한 응답 서버가 있습니다. 응답 서버가 스스로 등록하기 전부터 쓰던 방식입니다. 스스로 등록하는 판으로 올리면 이 연결은 더 쓰이지 않습니다.",
-      ),
-    ).toBeDefined();
-    await user.click(screen.getByRole("button", { name: "default 연결 끊기" }));
-    const dialog = await screen.findByRole("dialog", {
-      name: "이 응답 서버의 연결을 끊을까요?",
-    });
-    expect(
-      within(dialog).getByText(
-        "이 서버는 더 턴을 받지 못하고, 처리 중인 턴 1개는 끝납니다. API를 다시 띄워도 같은 env 값은 살아나지 않아, 이 값을 쓰는 서버는 턴을 받지 못합니다.",
-      ),
-    ).toBeDefined();
   });
 
   test("[지우기]는 끊긴 줄 가운데 처리 중인 턴이 없는 것에만 있고, 확인 뒤 DELETE하고 목록에서 뺀다", async () => {

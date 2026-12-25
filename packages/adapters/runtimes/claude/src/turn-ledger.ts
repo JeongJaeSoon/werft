@@ -7,6 +7,7 @@ import type {
   CheckpointPreparation,
   ParkReadiness,
 } from "@werft-ai/runtime-core";
+import { BackgroundCommands } from "./background-commands.ts";
 import type { NativeSdkMessage } from "./driver.ts";
 
 /**
@@ -45,6 +46,7 @@ import type { NativeSdkMessage } from "./driver.ts";
  */
 export class TurnLedger {
   private backgroundTasks: LiveTask[] = [];
+  private readonly commands = new BackgroundCommands();
   private consumed = false;
   private lease: object | undefined;
   private mirrorError: string | undefined;
@@ -136,6 +138,7 @@ export class TurnLedger {
     if (typeof message.session_id === "string") {
       this.sessionId = message.session_id;
     }
+    this.commands.observe(message);
     if (message.type === "system" && message.subtype === "mirror_error") {
       this.mirrorError ??= mirrorErrorDetail(message);
     }
@@ -204,6 +207,11 @@ export class TurnLedger {
    */
   endedUnprompted(): boolean {
     return this.lastEndedUnprompted;
+  }
+
+  /** Such an answer is running now. */
+  answeringUnprompted(): boolean {
+    return this.unprompted;
   }
 
   /**
@@ -291,10 +299,28 @@ export class TurnLedger {
     return this.backgroundTasks.map((task) => task.description);
   }
 
+  /** Each live background task, with its shell's command; null for none. */
+  liveBackgroundTasks(): { id: string; command: string | null }[] {
+    return this.backgroundTasks.map(({ id, shell }) => ({
+      id,
+      command: shell ? this.commands.of(id) : null,
+    }));
+  }
+
   /** The live background tasks that are shell commands, not subagents. */
-  backgroundShellTaskIds(): string[] {
+  backgroundShellTaskIds(only?: (command: string) => boolean): string[] {
+    return this.backgroundTasks.flatMap((task) => {
+      if (!task.shell) return [];
+      if (only === undefined) return [task.id];
+      const command = this.commands.of(task.id);
+      return command !== null && only(command) ? [task.id] : [];
+    });
+  }
+
+  /** The live background tasks that are no shell command. */
+  backgroundSubagentIds(): string[] {
     return this.backgroundTasks.flatMap((task) =>
-      task.shell ? [task.id] : [],
+      task.shell ? [] : [task.id],
     );
   }
 
@@ -350,7 +376,10 @@ export class TurnLedger {
   permissionSettled(toolUseId: string): void {
     const index = this.asking.indexOf(toolUseId);
     if (index !== -1) this.asking.splice(index, 1);
-    this.askingInSubagent.delete(toolUseId);
+    // Another callback for the same call may still be open.
+    if (!this.asking.includes(toolUseId)) {
+      this.askingInSubagent.delete(toolUseId);
+    }
   }
 
   private waits(toolUseId: string, agentId: string | undefined): void {

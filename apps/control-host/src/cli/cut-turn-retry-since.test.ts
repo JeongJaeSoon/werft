@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import type { PGlite } from "@electric-sql/pglite";
-import type { Database } from "@werft-ai/db";
+import { type Database, noteFreshDatabase } from "@werft-ai/db";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import {
@@ -148,6 +148,7 @@ afterEach(async () => {
 async function run(
   argv: string[],
   read: (namespace: string, name: string) => Promise<DeploymentRead>,
+  refusedOpens = 0,
 ) {
   const out: string[] = [];
   const err: string[] = [];
@@ -161,6 +162,7 @@ async function run(
     err: (line) => err.push(line),
     async openDatabase() {
       opened += 1;
+      if (opened <= refusedOpens) throw new Error("connection refused");
       return { db, close: async () => {} };
     },
     readDeployment: read,
@@ -174,9 +176,10 @@ async function run(
   return { exit, out, err, warned, warnedFields, opened, slept: time.slept };
 }
 
-async function written(): Promise<string | null> {
+async function written(key = "cut_turn_retry_since"): Promise<string | null> {
   const { rows } = await client.query<{ at: string }>(
-    "SELECT value #>> '{}' AS at FROM installation_config WHERE key = 'cut_turn_retry_since'",
+    "SELECT value #>> '{}' AS at FROM installation_config WHERE key = $1",
+    [key],
   );
   return rows[0]?.at ?? null;
 }
@@ -199,12 +202,54 @@ describe("the cut-turn-retry-since command", () => {
     const at = await written();
     expect(ran.exit).toBe(0);
     expect(at).toEqual(expect.any(String));
-    expect(ran.out).toEqual([JSON.stringify({ cut_turn_retry_since: at })]);
+    const authors = await written("post_authors_since");
+    expect(authors).toEqual(expect.any(String));
+    expect(ran.out).toEqual([
+      JSON.stringify({ cut_turn_retry_since: at, post_authors_since: authors }),
+    ]);
+  });
+
+  test("run again, it moves the first time and leaves the second as first written, unless told an older release ran since", async () => {
+    await run([], async () => DONE);
+    const first = {
+      retry: await written(),
+      authors: await written("post_authors_since"),
+    };
+    await run([], async () => DONE);
+    expect(await written()).not.toBe(first.retry);
+    expect(await written("post_authors_since")).toBe(first.authors);
+    const again = await run(["--after-older-release"], async () => DONE);
+    expect(again.exit).toBe(0);
+    expect(await written("post_authors_since")).not.toBe(first.authors);
   });
 
   test("after the rollout and its grace, writes now", async () => {
     const ran = await run(AFTER_ROLLOUT, async () => DONE);
     expect(ran.exit).toBe(0);
+    expect(ran.slept).toEqual([30_000]);
+    expect(await written()).toEqual(expect.any(String));
+  });
+
+  test("the first rollout on a database migrate found empty waits no grace, and only that one", async () => {
+    await noteFreshDatabase(db, true);
+    const first = await run(AFTER_ROLLOUT, async () => DONE);
+    expect(first.slept).toEqual([]);
+    expect(await written()).toEqual(expect.any(String));
+    const next = await run(AFTER_ROLLOUT, async () => DONE);
+    expect(next.slept).toEqual([30_000]);
+  });
+
+  test("a first install tried again, or installed again on the database it left, waits the grace", async () => {
+    await noteFreshDatabase(db, true);
+    // Its migrate runs before the hook and finds the schema already there.
+    await noteFreshDatabase(db, false);
+    const ran = await run(AFTER_ROLLOUT, async () => DONE);
+    expect(ran.slept).toEqual([30_000]);
+  });
+
+  test("a database that does not say whether this is the first rollout is waited for", async () => {
+    await noteFreshDatabase(db, true);
+    const ran = await run(AFTER_ROLLOUT, async () => DONE, 1);
     expect(ran.slept).toEqual([30_000]);
     expect(await written()).toEqual(expect.any(String));
   });
@@ -217,8 +262,13 @@ describe("the cut-turn-retry-since command", () => {
     expect(ran.exit).toBe(0);
     expect(ran.opened).toBe(0);
     expect(await written()).toBeNull();
+    expect(await written("post_authors_since")).toBeNull();
     expect(ran.out).toEqual([
-      JSON.stringify({ cut_turn_retry_since: null, pending: ["werft-api"] }),
+      JSON.stringify({
+        cut_turn_retry_since: null,
+        post_authors_since: null,
+        pending: ["werft-api"],
+      }),
     ]);
     expect(ran.warned).toEqual([
       "Cut-off turns are not run again by themselves yet: the rollout was not over in time, so no time was written; run cut-turn-retry-since once it is",

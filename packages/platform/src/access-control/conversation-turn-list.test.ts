@@ -56,6 +56,7 @@ function service(allow = true, exists = true) {
       conversationPage: async () => null,
       texts: async () => ({ inputs: new Map(), answer: null }),
       repositoryReads: async () => [],
+      channelReads: async () => NO_CHANNEL_READS,
     },
     postTexts: { texts: async () => new Map() },
   });
@@ -88,6 +89,8 @@ describe("who reads an agent's conversation turns", () => {
       {
         workspaceId: WORKSPACE,
         agentId: AGENT,
+        // A policy that answers no viewer lets no conversation be seen.
+        viewer: { userId: null, agentIds: [], presentIn: [] },
         rootKinds: null,
         cursor: "abc",
         limit: 20,
@@ -120,13 +123,15 @@ describe("who reads an agent's conversation turns", () => {
   });
 });
 
-// Who sees what of a turn, under the real policy: the tab is its admins'
-// and the agent's admins'; the text is the conversation's own view.
+// Who sees which turn, under the real policy: the tab is the agent's people's;
+// a turn in it is the conversation's own view.
 const USERS = {
   // A workspace admin in no private channel, and no DM's person.
   admin: randomUUID(),
   // A member who administers the agent, in no private channel.
   agentAdmin: randomUUID(),
+  // A member of the managing team who administers nothing, in no private one.
+  team: randomUUID(),
   // A member who administers the agent and is in the private channel now.
   channelMember: randomUUID(),
   // A workspace admin whose own DM it is.
@@ -138,6 +143,7 @@ type Who = keyof typeof USERS;
 const ROLES: Record<Who, WorkspaceRole> = {
   admin: "admin",
   agentAdmin: "member",
+  team: "member",
   channelMember: "member",
   self: "admin",
   other: "member",
@@ -172,11 +178,9 @@ const caller = (who: Who) =>
 type Turn = { id: ConversationTurnId; conversationId: string };
 function turnRow(conversationId: string): StoredConversationTurnDetail {
   const id = conversationTurnIdSchema.parse(randomUUID());
-  const closed = conversationId !== PUBLIC;
   const channelId = conversationId === DM ? "D0DIRECT" : "C0PUBLIC";
   return {
     conversationId,
-    closed,
     item: {
       id,
       started_at: "2026-12-07T05:00:00.000Z",
@@ -223,14 +227,21 @@ function world() {
   const recorded: { action: string; outcome: string }[] = [];
   const store: ConversationTurnListStore = {
     conversationPage: async () => null,
-    page: async () => ({
-      items: [...rows.values()].map(
-        ({ item, conversationId, closed }): StoredConversationTurn => ({
-          item,
-          conversationId,
-          closed,
-        }),
-      ),
+    page: async ({ viewer }) => ({
+      items: [...rows.values()]
+        .filter(({ conversationId }) => {
+          const place = PLACES[conversationId];
+          if (place?.kind === "dm") return place.personUserId === viewer.userId;
+          return place?.private
+            ? viewer.presentIn.includes(conversationId)
+            : viewer.agentIds.includes(AGENT);
+        })
+        .map(
+          ({ item, conversationId }): StoredConversationTurn => ({
+            item,
+            conversationId,
+          }),
+        ),
       nextCursor: null,
     }),
     turn: async ({ turnId }) =>
@@ -243,6 +254,11 @@ function world() {
       placeReads.push(turnId);
       return [READ_PLACE];
     },
+    // Told of as the same viewer the list is narrowed by.
+    channelReads: async (_turnId, viewer) => ({
+      items: [],
+      hidden: viewer.agentIds.includes(AGENT) ? 1 : 0,
+    }),
   };
   const postTexts: ThreadPostTexts = {
     texts: async (input) => {
@@ -267,8 +283,19 @@ function world() {
         userId !== USERS.other,
       usageOf: async () => ({ allowed: true, basis: "public", teamId: null }),
     },
+    channelMembers: {
+      isMember: async ({ userId }) => userId === USERS.channelMember,
+      membership: async () => "unconfirmed",
+      cachedMembership: async ({ userId }) =>
+        userId === USERS.channelMember ? "member" : "not_member",
+      answerMembership: async () => "unconfirmed",
+    },
     conversations: {
       placeOf: async (_workspaceId, id) => PLACES[id] ?? null,
+      privatePlaces: async () => [
+        { conversationId: PRIVATE, agentId: AGENT, channelId: "G0PRIVATE" },
+      ],
+      publicPlaces: async () => [],
       slackLinked: async () => true,
       isMember: async ({ userId }) => userId === USERS.channelMember,
       archived: async () => false,
@@ -299,6 +326,7 @@ function world() {
   return { list, turn, rows, textReads, slackAsked, placeReads, recorded };
 }
 
+const NO_CHANNEL_READS = { items: [], hidden: 0 };
 const READ_PLACE = {
   kind: "file",
   repository: "web",
@@ -316,38 +344,37 @@ async function code(promise: Promise<unknown>) {
   return error instanceof SessionServiceError ? error.code : error;
 }
 
-describe("a turn's text, by who reads it", () => {
-  const OPEN_LINE = {
-    decision_reason: "배포 절차를 물어 답함",
-    withheld: false,
+describe("which turns are there, by who reads them", () => {
+  // The conversations whose turns each reader of the tab has.
+  const SEES: Record<Exclude<Who, "other">, readonly string[]> = {
+    admin: [PUBLIC],
+    agentAdmin: [PUBLIC],
+    team: [PUBLIC],
+    channelMember: [PUBLIC, PRIVATE],
+    self: [PUBLIC, DM],
   };
-  const SHUT_LINE = { decision_reason: null, withheld: true };
 
-  test("the list: a public channel's reason for every reader of the tab; a private channel's for its members now; a DM's for its person", async () => {
-    const want: Record<Exclude<Who, "other">, unknown[]> = {
-      admin: [OPEN_LINE, SHUT_LINE, SHUT_LINE],
-      agentAdmin: [OPEN_LINE, SHUT_LINE, SHUT_LINE],
-      channelMember: [OPEN_LINE, OPEN_LINE, SHUT_LINE],
-      self: [OPEN_LINE, SHUT_LINE, OPEN_LINE],
-    };
-    for (const [who, lines] of Object.entries(want)) {
-      const { list } = world();
+  test("the list gives a public channel's turns to every reader of the tab, and any other as conversation.view does", async () => {
+    for (const [who, conversations] of Object.entries(SEES)) {
+      const { list, turn } = world();
       const page = await list.listConversationTurns(caller(who as Who), AGENT, {
         limit: 50,
       });
       expect<unknown>({
         who,
-        lines: page.items.map((item) => ({
-          decision_reason: item.decision_reason,
-          withheld: item.withheld,
-        })),
-      }).toEqual({ who, lines });
-      // Metadata stays every tab reader's: the tools a turn used included.
-      expect(page.items.map((item) => item.read_tools)).toEqual([
-        ["read_thread"],
-        ["read_thread"],
-        ["read_thread"],
-      ]);
+        lines: page.items.map((item) => [
+          item.id,
+          item.decision_reason,
+          item.withheld,
+        ]),
+      }).toEqual({
+        who,
+        lines: conversations.map((id) => [
+          turn(id).id,
+          "배포 절차를 물어 답함",
+          false,
+        ]),
+      });
     }
   });
 
@@ -367,85 +394,35 @@ describe("a turn's text, by who reads it", () => {
     expect(slackAsked).toEqual([]);
   });
 
-  test("a turn: who reads its message, answer and reason", async () => {
-    const OPEN = {
-      reason: "배포 절차를 물어 답함",
-      withheld: false,
-      message: { body: "SECRET MESSAGE", body_state: null },
-      answer: { body: "SECRET ANSWER", body_state: null },
-    };
-    const SHUT = {
-      reason: null,
-      withheld: true,
-      message: { body: null, body_state: "withheld" },
-      answer: { body: null, body_state: "withheld" },
-    };
-    const want: Record<
-      Exclude<Who, "other">,
-      Record<"public" | "private" | "dm", unknown>
-    > = {
-      admin: { public: OPEN, private: SHUT, dm: SHUT },
-      agentAdmin: { public: OPEN, private: SHUT, dm: SHUT },
-      channelMember: { public: OPEN, private: OPEN, dm: SHUT },
-      self: { public: OPEN, private: SHUT, dm: OPEN },
-    };
-    for (const [who, places] of Object.entries(want)) {
-      for (const [place, expected] of Object.entries(places)) {
-        const { list, turn } = world();
-        const id =
-          place === "public" ? PUBLIC : place === "private" ? PRIVATE : DM;
-        const read = await list.readConversationTurn(
+  test("a turn by its id is whole to whoever has it in the list, and to anyone else 404 with nothing of it read", async () => {
+    for (const [who, conversations] of Object.entries(SEES)) {
+      for (const id of [PUBLIC, PRIVATE, DM]) {
+        const { list, turn, textReads, slackAsked, placeReads, recorded } =
+          world();
+        const read = list.readConversationTurn(
           caller(who as Who),
           AGENT,
           turn(id).id,
         );
-        expect<unknown>({
+        if (conversations.includes(id)) {
+          expect(await read).toMatchObject({
+            turn: { decision_reason: "배포 절차를 물어 답함", withheld: false },
+            messages: [{ body: "SECRET MESSAGE", body_state: null }],
+            answer: { body: "SECRET ANSWER", body_state: null },
+            repository_reads: [READ_PLACE],
+            channel_reads: { items: [], hidden: 1 },
+          });
+          continue;
+        }
+        expect<unknown>({ who, id, code: await code(read) }).toEqual({
           who,
-          place,
-          got: {
-            reason: read.turn.decision_reason,
-            withheld: read.turn.withheld,
-            message: {
-              body: read.messages[0]?.body,
-              body_state: read.messages[0]?.body_state,
-            },
-            answer: read.answer,
-          },
-        }).toEqual({ who, place, got: expected });
-      }
-    }
-  });
-
-  test("a turn's repository places as its text: another's DM and a private channel the admin is not in withhold them, unread", async () => {
-    const want: Record<
-      Exclude<Who, "other">,
-      Record<"public" | "private" | "dm", "shown" | "withheld">
-    > = {
-      admin: { public: "shown", private: "withheld", dm: "withheld" },
-      agentAdmin: { public: "shown", private: "withheld", dm: "withheld" },
-      channelMember: { public: "shown", private: "shown", dm: "withheld" },
-      self: { public: "shown", private: "withheld", dm: "shown" },
-    };
-    for (const [who, places] of Object.entries(want)) {
-      for (const [place, expected] of Object.entries(places)) {
-        const { list, turn, placeReads } = world();
-        const id =
-          place === "public" ? PUBLIC : place === "private" ? PRIVATE : DM;
-        const read = await list.readConversationTurn(
-          caller(who as Who),
-          AGENT,
-          turn(id).id,
-        );
-        expect<unknown>({
-          who,
-          place,
-          places: read.repository_reads,
-          asked: placeReads,
-        }).toEqual({
-          who,
-          place,
-          places: expected === "shown" ? [READ_PLACE] : null,
-          asked: expected === "shown" ? [turn(id).id] : [],
+          id,
+          code: "NOT_FOUND",
+        });
+        expect([textReads, slackAsked, placeReads]).toEqual([[], [], []]);
+        expect(recorded).toContainEqual({
+          action: "conversation.view",
+          outcome: "deny",
         });
       }
     }
@@ -460,26 +437,6 @@ describe("a turn's text, by who reads it", () => {
       ).toBe("FORBIDDEN");
     }
     expect(placeReads).toEqual([]);
-  });
-
-  test("another's DM: neither Werft's text nor Slack is read, and the refusal is recorded", async () => {
-    const { list, turn, textReads, slackAsked, recorded } = world();
-    const read = await list.readConversationTurn(
-      caller("admin"),
-      AGENT,
-      turn(DM).id,
-    );
-    expect(read.messages[0]?.slack).toEqual({
-      ts: "1764000000.000100",
-      url: "https://slack.com/archives/D0DIRECT/p1764000000000100",
-    });
-    expect(JSON.stringify(read)).not.toContain("SECRET");
-    expect(textReads).toEqual([]);
-    expect(slackAsked).toEqual([]);
-    expect(recorded).toContainEqual({
-      action: "conversation.view",
-      outcome: "deny",
-    });
   });
 
   test("one's own DM: Slack is asked for that one post in the turn's thread, and the view is recorded", async () => {
@@ -514,7 +471,7 @@ describe("a turn's text, by who reads it", () => {
     ]);
   });
 
-  test("a proposing turn: its proposal and result for every reader of the tab, its words as the answer's are", async () => {
+  test("a proposing turn: its proposal and result, its words as the answer's are", async () => {
     const proposing = (row: StoredConversationTurnDetail) => ({
       ...row,
       item: { ...row.item, decision: "propose_task" as const },
@@ -529,48 +486,30 @@ describe("a turn's text, by who reads it", () => {
       state: "started",
       result: "completed",
     };
-    for (const [who, place, answer] of [
-      ["admin", PUBLIC, { body: "SECRET ANSWER", body_state: null }],
-      ["admin", PRIVATE, { body: null, body_state: "withheld" }],
-      ["channelMember", PRIVATE, { body: "SECRET ANSWER", body_state: null }],
-    ] as const) {
-      const { list, turn, rows } = world();
-      const row = rows.get(place);
-      if (!row) throw new Error("no row");
-      rows.set(place, proposing(row));
-      const read = await list.readConversationTurn(
-        caller(who),
-        AGENT,
-        turn(place).id,
-      );
-      expect<unknown>({
-        who,
-        answer: read.answer,
-        proposal: read.proposal,
-      }).toEqual({ who, answer, proposal: PROPOSAL });
-    }
+    const { list, turn, rows } = world();
+    rows.set(PUBLIC, proposing(turnRow(PUBLIC)));
+    const read = await list.readConversationTurn(
+      caller("admin"),
+      AGENT,
+      turn(PUBLIC).id,
+    );
+    expect(read.answer).toEqual({ body: "SECRET ANSWER", body_state: null });
+    expect<unknown>(read.proposal).toEqual(PROPOSAL);
   });
 
-  test("a routine draft's turn: its words are the answer as a reply's are, withheld from whoever may not read the place", async () => {
-    for (const [who, place, answer] of [
-      ["admin", PUBLIC, { body: "SECRET ANSWER", body_state: null }],
-      ["admin", PRIVATE, { body: null, body_state: "withheld" }],
-      ["channelMember", PRIVATE, { body: "SECRET ANSWER", body_state: null }],
-    ] as const) {
-      const { list, turn, rows } = world();
-      const row = rows.get(place);
-      if (!row) throw new Error("no row");
-      rows.set(place, {
-        ...row,
-        item: { ...row.item, decision: "propose_routine" as const },
-      });
-      const read = await list.readConversationTurn(
-        caller(who),
-        AGENT,
-        turn(place).id,
-      );
-      expect<unknown>({ who, answer: read.answer }).toEqual({ who, answer });
-    }
+  test("a routine draft's turn: its words are the answer as a reply's are", async () => {
+    const { list, turn, rows } = world();
+    const row = turnRow(PUBLIC);
+    rows.set(PUBLIC, {
+      ...row,
+      item: { ...row.item, decision: "propose_routine" as const },
+    });
+    const read = await list.readConversationTurn(
+      caller("admin"),
+      AGENT,
+      turn(PUBLIC).id,
+    );
+    expect(read.answer).toEqual({ body: "SECRET ANSWER", body_state: null });
   });
 
   test("a turn with no proposal answers none", async () => {
@@ -626,6 +565,7 @@ describe("a turn's message as Slack or Werft gives it", () => {
           answer: texts.answer ?? null,
         }),
         repositoryReads: async () => [],
+        channelReads: async () => NO_CHANNEL_READS,
       },
       postTexts: { texts: async () => slack },
     }).readConversationTurn(caller("admin"), AGENT, row.item.id);
@@ -699,21 +639,20 @@ describe("a turn's message as Slack or Werft gives it", () => {
       message: null,
       slackOnly: { post: { channelId: "C0PUBLIC", ts: "1764000000.000300" } },
     };
-    const service = (allow: boolean) =>
+    const service = () =>
       createConversationTurnListService({
         authorization: {
-          authorize: async (request) =>
-            (allow || request.action !== "conversation.view"
-              ? { outcome: "allow", reason_code: "ok" }
-              : { outcome: "deny", reason_code: "x" }) as AuthorizationDecision,
+          authorize: async () =>
+            ({ outcome: "allow", reason_code: "ok" }) as AuthorizationDecision,
         },
         agents: { get: async () => ({ id: AGENT }) as unknown as AgentRecord },
         store: {
           page: async () => ({ items: [], nextCursor: null }),
           conversationPage: async () => null,
-          turn: async () => ({ ...row, closed: !allow }),
+          turn: async () => row,
           texts: async () => ({ inputs: new Map(), answer: "답" }),
           repositoryReads: async () => [],
+          channelReads: async () => NO_CHANNEL_READS,
         },
         postTexts: {
           texts: async () => {
@@ -728,18 +667,13 @@ describe("a turn's message as Slack or Werft gives it", () => {
         url: "https://slack.com/archives/C0PUBLIC/p1764000000000300",
       },
     };
-    const open = await service(true);
+    const open = await service();
     expect(open.messages).toEqual([]);
     expect(open.slack_only).toEqual(link);
     expect(open.answer).toEqual({ body: "답", body_state: null });
-    // Withheld, the place is metadata as a message's link is.
-    const shut = await service(false);
-    expect(shut.turn.withheld).toBe(true);
-    expect(shut.messages).toEqual([]);
-    expect(shut.slack_only).toEqual(link);
     expect(asked).toBe(0);
     // Its sources named no place: still Slack's, with no link.
     row.slackOnly = { post: null };
-    expect((await service(true)).slack_only).toEqual({ slack: null });
+    expect((await service()).slack_only).toEqual({ slack: null });
   });
 });

@@ -422,19 +422,20 @@ integration(
           targetRef: { session_id: sessionId },
         });
         const id = randomUUID();
-        await db.insert(pushRequests).values({
-          id,
-          ownerId: "owner",
-          sessionId,
-          repositoryId,
-          checkpointRevision: 1,
-          gitCommit: "a".repeat(40),
-          targetBranch: `agent/${sessionId}`,
-          state: "requested",
-          requestedBy: { kind: "user", id: "u" },
-          requestReceiptId: receiptId,
-          repositoryBinding: binding,
-        });
+        // Raw, as for the session above.
+        await pool.query(
+          `INSERT INTO push_requests (id, owner_id, session_id, repository_id, checkpoint_revision, git_commit, target_branch, state, requested_by, request_receipt_id, repository_binding)
+         VALUES ($1, 'owner', $2, $3, 1, $4, $5, 'requested', '{"kind":"user","id":"u"}', $6, $7)`,
+          [
+            id,
+            sessionId,
+            repositoryId,
+            "a".repeat(40),
+            `agent/${sessionId}`,
+            receiptId,
+            binding,
+          ],
+        );
         return id;
       };
       for (const id of ["ghes", "ghec"] as const) {

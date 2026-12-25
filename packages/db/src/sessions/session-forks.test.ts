@@ -580,6 +580,28 @@ describe("opening a fork's session", () => {
     expect(copied?.remoteBaseCommit).toBe(remoteBase);
   });
 
+  test("[보안] a fork of a session no guest may see is none either, told of the same channels", async () => {
+    await db
+      .update(sessions)
+      .set({ closedToGuests: true, toldChannelIds: ["C0READ"] })
+      .where(eq(sessions.id, source));
+    const fork = await copiedFork();
+    await createPostgresSessionUnitOfWork(db).acceptInputAtomic(
+      await openInput(fork.id),
+    );
+    const [opened] = await db
+      .select({
+        closedToGuests: sessions.closedToGuests,
+        toldChannelIds: sessions.toldChannelIds,
+      })
+      .from(sessions)
+      .where(eq(sessions.id, fork.id));
+    expect(opened).toEqual({
+      closedToGuests: true,
+      toldChannelIds: ["C0READ"],
+    });
+  });
+
   test("opened twice is one session", async () => {
     const fork = await copiedFork();
     const accept = createPostgresSessionUnitOfWork(db);
@@ -1097,6 +1119,7 @@ describe("a session detail's forks", () => {
   const viewerOf = (caller: typeof ASKER): SessionViewer => ({
     userId: caller.actor.userId,
     apiKeyId: null,
+    agentIds: [],
   });
 
   beforeEach(async () => {

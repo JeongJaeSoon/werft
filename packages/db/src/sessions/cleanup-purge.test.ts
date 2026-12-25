@@ -65,7 +65,13 @@ afterEach(async () => {
 
 const purge = (
   surface: SessionPurgeParticipation = slackSessionPurgeParticipation,
-) => createPostgresSessionPurge(db, slackSessionCloseParticipation, surface);
+) =>
+  createPostgresSessionPurge(
+    db,
+    "disabled",
+    slackSessionCloseParticipation,
+    surface,
+  );
 
 type Seeded = {
   sessionId: string;
@@ -102,8 +108,7 @@ async function closedSession(): Promise<Seeded> {
       last_turn_at = now() - interval '44 days',
       updated_at = now() - interval '44 days',
       title = ${words}, claude_session_id = ${words},
-      task_request = ${JSON.stringify({ text: words })}::jsonb,
-      env_start = ${JSON.stringify({ NOTE: words })}::jsonb
+      task_request = ${JSON.stringify({ text: words })}::jsonb
     WHERE id = ${sessionId}::uuid`);
   const [turn] = rowsOf<{ id: number }>(
     await db.execute(sql`
@@ -316,6 +321,13 @@ async function fill(s: Seeded, options = { thread: true }): Promise<void> {
       host, port, network, connections)
     VALUES (gen_random_uuid(), ${id}, ${attemptId}, ${turnId}, 'forward',
       'api.example.invalid', 443, 'public', 3)`);
+  await db.execute(sql`
+    INSERT INTO inbound_events (id, workspace_id, agent_id, source, kind,
+      dedupe_key, target_kind, facts, state, turn_session_id, turn_sequence,
+      settled_at)
+    VALUES (gen_random_uuid(), gen_random_uuid(), gen_random_uuid(),
+      'github_read', 'pr_checks', ${randomUUID()}, 'none', '{}', 'delivered',
+      ${id}, 1, now())`);
   await db.execute(sql`
     INSERT INTO session_title_requests (session_id, attempt_id, token_hash,
       auth_revision, issued_title, expires_at)
@@ -543,13 +555,16 @@ async function keptRowsOf(s: Seeded): Promise<Record<string, number>> {
     "session_cleanups",
     "egress_accesses",
     "launch_plans",
+    "inbound_events",
   ]) {
     const column =
       table === "sessions"
         ? sql`id`
         : table === "conversation_inputs"
           ? sql`turn_id`
-          : sql`session_id`;
+          : table === "inbound_events"
+            ? sql`turn_session_id`
+            : sql`session_id`;
     const of =
       table === "conversation_inputs"
         ? sql`${s.turnId}`
@@ -763,6 +778,7 @@ describe("claiming a deleted session for its purge", () => {
     expect(() =>
       createPostgresSessionPurge(
         db,
+        "disabled",
         slackSessionCloseParticipation,
         undefined as unknown as SessionPurgeParticipation,
       ),
@@ -803,6 +819,7 @@ describe("the rows of a purged session", () => {
       tool_call_audits: 1,
       authz_decisions: 1,
       launch_plans: 1,
+      inbound_events: 1,
     });
     await run();
     expect(await keptRowsOf(s)).toEqual(before);
@@ -982,7 +999,8 @@ describe("the rows of a purged session", () => {
         result_json: { cost_usd: 0.25 },
         slack_message: null,
         trace_context: null,
-        sources: null,
+        // It had sources, which the purge emptied: no set of none.
+        sources: { direct: [], inherited: [], overflow: true },
         requester_auth: null,
         timed: true,
       },
@@ -1020,7 +1038,7 @@ describe("the rows of a purged session", () => {
     expect(
       rowsOf(
         await db.execute(sql`
-          SELECT title, claude_session_id, task_request, env_start,
+          SELECT title, claude_session_id, task_request,
             runtime_spec, spec_source, spec_source_digest, spec_digest,
             platform_prompt, checkpoint_revision, owner_id, model,
             cost_usd::text, admission_state, repository_mode,
@@ -1032,7 +1050,6 @@ describe("the rows of a purged session", () => {
         title: null,
         claude_session_id: null,
         task_request: null,
-        env_start: null,
         runtime_spec: null,
         spec_source: null,
         spec_source_digest: null,

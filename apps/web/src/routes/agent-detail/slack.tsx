@@ -1,15 +1,15 @@
-import { useLocation, useNavigate } from "@tanstack/react-router";
+import { useLocation, useNavigate, useSearch } from "@tanstack/react-router";
 import type { AgentDetail } from "@werft-ai/contracts";
 import { EmptyState, SettingsSection } from "@werft-ai/ui";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useManagesAgent } from "../../components/agent-access.tsx";
 import { useToast } from "../../components/toast.tsx";
 import { useI18n } from "../../i18n/i18n.tsx";
+import { channelSearch } from "../channel-search-open.ts";
 import { SectionNavLayout } from "./section-nav.tsx";
 import { useSlackApp } from "./slack/actions.ts";
 import {
   eventUrl,
-  SlackAddressSection,
   SlackAppSection,
   SlackDangerSection,
   SlackTokenSection,
@@ -17,9 +17,11 @@ import {
 import { SlackAllowedBots } from "./slack/bots.tsx";
 import { SlackChannels } from "./slack/channels.tsx";
 import { SlackSkeleton } from "./slack/connect.tsx";
-import { SlackJudgments } from "./slack/judgments.tsx";
-import { SlackProactiveSection } from "./slack/proactive.tsx";
+import { SlackAllJudgments, SlackJudgments } from "./slack/judgments.tsx";
+import { SlackConversationMode } from "./slack/mode.tsx";
+import { SlackProactive } from "./slack/proactive.tsx";
 import { unverifiedApp, useSlackBindings } from "./slack/queries.ts";
+import { SlackSearchSection } from "./slack/search.tsx";
 import {
   SECTION,
   SECTION_LABEL,
@@ -32,9 +34,9 @@ export { SlackConnect } from "./slack/connect.tsx";
 
 /**
  * An agent's Slack tab, in the GitHub tab's frame: the Slack card, then what
- * this agent does in Slack (its channels and basic settings), then for its
- * managers the sections App integrations > Slack has, under the same names and in
- * the same order, saying what this agent uses, and last the danger zone.
+ * this agent does in Slack (how it converses, its channels, its latest
+ * judgments), then for its managers the token and the agent's one app, and last
+ * the danger zone. `?judge=all` opens every judgment in place of the tab.
  */
 export default function SlackTab({
   agentId,
@@ -90,6 +92,23 @@ export default function SlackTab({
     if (installed) setWasConnected(true);
   }, [installed]);
   const connected = installed || wasConnected;
+  const allJudgments =
+    useSearch({ from: "/authed/agents/$id" }).judge === "all";
+  // The link pressed leaves with its view, so focus goes to what it opened.
+  const shownAll = useRef(allJudgments);
+  useEffect(() => {
+    if (shownAll.current === allJudgments) return;
+    shownAll.current = allJudgments;
+    document.getElementById(SECTION.judgments)?.focus();
+  }, [allJudgments]);
+  if (allJudgments)
+    return (
+      <SlackAllJudgments
+        agentId={agentId}
+        activeRelease={activeRelease}
+        manages={manages}
+      />
+    );
   if (!connected) {
     if (!manages)
       return identities.isPending ? null : (
@@ -97,18 +116,16 @@ export default function SlackTab({
       );
     if (app.isPending || identities.isPending) return <SlackSkeleton />;
   }
+  const searchShown = connected && manages && channelSearch.open;
   // As on the GitHub tab: the card and what this agent does in Slack, then
   // under Manage the danger zone, which exists only while there is an app to
   // revoke or delete. Before the first install there are no channels yet.
   const keys: readonly SectionKey[] = [
     "slack",
-    ...(connected ? (["proactive", "channels"] as const) : []),
+    ...(connected ? (["mode", "channels"] as const) : []),
+    ...(searchShown ? (["search"] as const) : []),
     ...(connected && !homeStep ? (["judgments"] as const) : []),
-    ...(installed && !homeStep ? (["basic"] as const) : []),
-    ...(manages ? (["token"] as const) : []),
-    // Before an app there is no address to put in it.
-    ...(manages && eventUrl(slack) ? (["addresses"] as const) : []),
-    ...(manages ? (["app"] as const) : []),
+    ...(manages ? (["token", "app"] as const) : []),
   ];
   const manageKeys: readonly SectionKey[] =
     manages && app.data?.slack_app ? ["danger"] : [];
@@ -133,7 +150,22 @@ export default function SlackTab({
           dmEnabled={dmEnabled}
         />
         {connected ? (
-          <SlackProactiveSection agentId={agentId} notify={notify} />
+          <SettingsSection
+            id={SECTION.mode}
+            tabIndex={-1}
+            className={SECTION_TARGET}
+            titleAs="h3"
+            title={t("agentSlack.mode.section")}
+            rows={
+              <>
+                <SlackConversationMode agentId={agentId} />
+                <SlackProactive agentId={agentId} notify={notify} />
+                {installed && !homeStep ? (
+                  <SlackAllowedBots agentId={agentId} notify={notify} />
+                ) : null}
+              </>
+            }
+          />
         ) : null}
         {connected ? (
           <SlackChannels
@@ -144,34 +176,29 @@ export default function SlackTab({
             slack={slack}
             // A managing-team member reads the app too and gets the notice.
             lockedApp={unverified}
-            // The address section offers Recheck only for an installed app.
+            // Slack sends the check to an installed app only.
             canRecheck={manages && installed && eventUrl(slack) !== null}
             installed={installed}
           />
         ) : null}
-        {connected && !homeStep ? (
-          <SlackJudgments
+        {searchShown ? (
+          <SlackSearchSection
             agentId={agentId}
-            activeRelease={activeRelease}
-            manages={manages}
+            unapproved={
+              app.data?.reauthorization?.missing_scopes.includes(
+                "search:read.public",
+              ) ?? false
+            }
+            notify={notify}
           />
         ) : null}
-        {installed && !homeStep ? (
-          <SettingsSection
-            id={SECTION.basic}
-            tabIndex={-1}
-            className={SECTION_TARGET}
-            titleAs="h3"
-            title={t("slack.basic")}
-            description={t("slack.basicHint")}
-            rows={<SlackAllowedBots agentId={agentId} notify={notify} />}
-          />
+        {connected && !homeStep ? (
+          <SlackJudgments agentId={agentId} manages={manages} />
         ) : null}
         {/* What the workspace screen also has, then the danger zone. */}
         {manages ? (
           <>
             <SlackTokenSection slack={slack} />
-            <SlackAddressSection slack={slack} />
             <SlackAppSection slack={slack} name={name} active={active} />
             <SlackDangerSection slack={slack} />
           </>

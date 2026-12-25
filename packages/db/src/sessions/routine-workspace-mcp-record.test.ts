@@ -135,6 +135,8 @@ test("reads the opening routine and hides deleted routine details", async () => 
     id: routine.id,
     name: routine.name,
     scheduleText: "Daily at 09:00 (Asia/Seoul)",
+    schedule: { kind: "daily", time: "09:00" },
+    timeZone: "Asia/Seoul",
   });
 
   await db
@@ -224,7 +226,7 @@ test("list and detail withhold a starting routine from another workspace", async
     .where(eq(sessions.id, world.sessionId));
 
   const reader = createPostgresSessionReader(db);
-  const viewer = { userId, apiKeyId: null };
+  const viewer = { userId, apiKeyId: null, agentIds: [] };
   expect(
     await reader.getSession(world.workspaceId, world.sessionId, viewer),
   ).toMatchObject({ id: world.sessionId, startingRoutine: null });
@@ -320,7 +322,7 @@ const asPerson = (id: string) => ({
 const agentTurn = () => ({ kind: "agent", id: world.agentId });
 
 describe("a look-around run's turn", () => {
-  test("may call only the tools the server marked read-only, whatever an admin allowed, in its turn and between turns after it; a person's turn after it may call the rest; an admin's block stays the admin's", async () => {
+  test("may call only the tools the server marked read-only, whatever an admin allowed, for as long as its worker lasts; a person's turn on a new worker may call the rest; an admin's block stays the admin's", async () => {
     const listedAt = new Date();
     await db
       .update(workspaceMcpServers)
@@ -381,7 +383,14 @@ describe("a look-around run's turn", () => {
     expect(await state()).toMatchObject(readsOnly);
     await runs(2, agentTurn());
     expect(await state()).toMatchObject(readsOnly);
+    // A person's turn on the worker that stayed, and between turns after it.
     await runs(3, { kind: "user", id: await person() });
+    expect(await state()).toMatchObject({ turnId: "3", ...readsOnly });
+    await turnsEnd();
+    expect(await state()).toMatchObject(readsOnly);
+
+    attemptId = crypto.randomUUID();
+    await runs(4, { kind: "user", id: await person() });
     const persons = {
       tools: ["mcp__tracker__create", "mcp__tracker__list"],
       toolBlocks: { mcp__tracker__delete: "admin" },
@@ -530,6 +539,8 @@ describe("whom a workspace MCP call is recorded as", () => {
           server_id: "tracker",
           workspace_server_id: serverId,
           connection_generation: 1,
+          connection_owner: "workspace",
+          connection_auth_kind: "bearer",
           tool: "create",
           ...read.routine,
         },

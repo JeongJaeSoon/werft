@@ -105,7 +105,7 @@ describe("booking the delete after an uninstall", () => {
     await uninstall();
     const [booking] = await bookings();
     if (!booking) throw new Error("nothing was booked");
-    const store = createPostgresSlackUninstallPurge(db);
+    const store = createPostgresSlackUninstallPurge(db, "disabled");
     const gauge = async () =>
       (
         await readPlatformMetrics(db, {
@@ -304,7 +304,7 @@ const of = (all: string[], who: string) =>
 
 const failures: unknown[] = [];
 const purge = (now: Date) =>
-  createPostgresSlackUninstallPurge(db).run(now, (error) =>
+  createPostgresSlackUninstallPurge(db, "disabled").run(now, (error) =>
     failures.push(error),
   );
 
@@ -416,6 +416,44 @@ describe("deleting what a removed install's conversations kept", () => {
     const before = await left();
     expect(await purge(due)).toEqual({ finished: 0, waiting: 0, failed: 0 });
     expect(await left()).toEqual(before);
+  });
+
+  test("deletes who wrote the posts of the channels and DMs only it was in", async () => {
+    const dm = randomUUID();
+    await client.query(
+      "INSERT INTO conversations (id, workspace_id, agent_id, kind, person_user_id) VALUES ($1, $2, $3, 'dm', $4)",
+      [dm, WORKSPACE, AGENT, randomUUID()],
+    );
+    await client.query(
+      `INSERT INTO conversation_topics (id, workspace_id, agent_id, conversation_id, conversation_kind, slack_team_id, slack_channel_id, slack_thread_ts)
+       VALUES ($1, $2, $3, $4, 'dm', $5, 'D0ONE', '1700000000.000100')`,
+      [randomUUID(), WORKSPACE, AGENT, dm, TEAM],
+    );
+    await client.exec("DELETE FROM slack_post_authors");
+    for (const [workspace, team, channel] of [
+      [WORKSPACE, TEAM, "C0ONE"],
+      [WORKSPACE, TEAM, "D0ONE"],
+      [WORKSPACE, TEAM, "C0SHARED"],
+      [WORKSPACE, "T0SECOND", "C0ONE"],
+      [OTHER_WORKSPACE, TEAM, "C0ONE"],
+    ]) {
+      await client.query(
+        `INSERT INTO slack_post_authors (workspace_id, team_id, channel_id, ts, author_kind, author_id)
+         VALUES ($1, $2, $3, '1700000000.000100', 'slack_user', 'U0PERSON')`,
+        [workspace, team, channel],
+      );
+    }
+    expect(await purge(due)).toEqual({ finished: 1, waiting: 0, failed: 0 });
+    const { rows } = await client.query<{ at: string }>(
+      `SELECT concat_ws(' ', CASE workspace_id WHEN $1 THEN 'own' ELSE 'other' END,
+         team_id, channel_id) AS at FROM slack_post_authors`,
+      [WORKSPACE],
+    );
+    expect(rows.map(({ at }) => at).sort()).toEqual([
+      `other ${TEAM} C0ONE`,
+      `own ${TEAM} C0SHARED`,
+      "own T0SECOND C0ONE",
+    ]);
   });
 
   test("comes back for a turn still queued", async () => {

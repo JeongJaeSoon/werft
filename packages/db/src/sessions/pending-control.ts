@@ -24,8 +24,18 @@ import type {
   WorkerFence,
   WorkerPendingStore,
 } from "@werft-ai/platform";
-import { publicStatus } from "@werft-ai/platform";
-import { and, asc, eq, gt, inArray, isNotNull, isNull, sql } from "drizzle-orm";
+import { ALLOW_WITHDRAWN, publicStatus } from "@werft-ai/platform";
+import {
+  and,
+  asc,
+  eq,
+  gt,
+  inArray,
+  isNotNull,
+  isNull,
+  notExists,
+  sql,
+} from "drizzle-orm";
 import { requestPlace, turnPlace } from "../access-control/index.ts";
 import { runtimeColumns } from "../checkpoints/index.ts";
 import { OPEN_TURN_STATUSES, parseTurnSequence } from "../control-shared.ts";
@@ -56,6 +66,7 @@ import { openPauseReceipt, openSystemPark } from "./pause-control.ts";
 import { awaitingInputAt } from "./pending-status.ts";
 import { pendingAttachmentWhere } from "./repository-attachments.ts";
 import { sessionAllowCovers } from "./request-places.ts";
+import { allowRunsOwnCall, sessionAllowLasts } from "./session-allow-scope.ts";
 import {
   announceInputWaitEnded,
   inputWaitBefore,
@@ -544,12 +555,18 @@ export function createPostgresWorkerPendingStore(
             subject: grant
               ? pendingRequests.allowSubject
               : pendingRequests.sessionAllowSubject,
-            settled: pendingRequests.settledOutcome,
             settledAt: pendingRequests.settledAt,
+            settledReason: pendingRequests.settledReason,
             inputHash: pendingRequests.inputHash,
-            parkedAt: pendingRequests.parkedAt,
-            parkedGrant: permissionGrants.requestId,
-            grantConsumedAt: permissionGrants.consumedAt,
+            stands: sql<boolean>`COALESCE(${
+              grant
+                ? allowRunsOwnCall(tx)
+                : sessionAllowLasts(tx, {
+                    attemptId: fence.attemptId,
+                    inputHash: input.inputHash,
+                    olderWorker: input.olderWorker === true,
+                  })
+            }, false)`,
           })
           .from(pendingRequests)
           .leftJoin(
@@ -604,10 +621,12 @@ export function createPostgresWorkerPendingStore(
           answer.success &&
           answer.data.kind === "permission" &&
           answer.data.decision === "allow" &&
+          row.stands &&
           (grant
             ? // Left for this very turn, handed to this attempt and not spent,
               // for the very call it was asked for.
               row.settledAt === null &&
+              row.settledReason !== ALLOW_WITHDRAWN &&
               row.inputHash === input.inputHash &&
               (await grantUnspent(
                 tx,
@@ -615,19 +634,7 @@ export function createPostgresWorkerPendingStore(
                 input.grantRequestId,
                 input.turnId,
               ))
-            : // The worker said the run never took it: it allowed nothing.
-              (row.settled === null || row.settled === "answered") &&
-              // A parked allow covers later calls only once its grant's
-              // call is on record as spent.
-              (input.olderWorker === true
-                ? !(
-                    row.parkedGrant !== null &&
-                    row.grantConsumedAt === null &&
-                    row.settledAt !== null
-                  )
-                : (row.parkedAt === null && row.parkedGrant === null) ||
-                  row.grantConsumedAt !== null) &&
-              answer.data.remember === "session") &&
+            : answer.data.remember === "session") &&
           sessionAllowCovers(
             await requestPlace(
               tx,
@@ -655,6 +662,38 @@ export function createPostgresWorkerPendingStore(
           grant: { ownerScope: fenced.session.ownerId, subject: row.subject },
           ...(limited === null ? {} : { callerLimited: limited }),
         };
+      });
+    },
+
+    withdrawAllowAtomic({ fence, requestId }) {
+      return db.transaction(async (tx) => {
+        const fenced = await acquireFence(tx, fence);
+        if (fenced.outcome !== "ok") return fenced;
+        await tx
+          .update(pendingRequests)
+          .set({ settledReason: ALLOW_WITHDRAWN })
+          .where(
+            and(
+              eq(pendingRequests.requestId, requestId),
+              eq(pendingRequests.sessionId, fence.sessionId),
+              isNull(pendingRequests.settledAt),
+              isNull(pendingRequests.settledReason),
+              sql`${pendingRequests.answer} ->> 'decision' = 'allow'`,
+              sql`${pendingRequests.payload} ->> 'classifier' IS NOT NULL`,
+              notExists(
+                tx
+                  .select({ one: sql`1` })
+                  .from(permissionGrants)
+                  .where(
+                    and(
+                      eq(permissionGrants.requestId, pendingRequests.requestId),
+                      isNotNull(permissionGrants.consumedAt),
+                    ),
+                  ),
+              ),
+            ),
+          );
+        return { outcome: "ok" as const };
       });
     },
 
@@ -701,6 +740,9 @@ export function createPostgresWorkerPendingStore(
             inputHash: pendingRequests.inputHash,
             answerSurface: pendingRequests.answerSurface,
             allowSubject: pendingRequests.allowSubject,
+            refusedCall: sql<boolean>`${pendingRequests.payload} ->> 'classifier' IS NOT NULL`,
+            settledReason: pendingRequests.settledReason,
+            stands: sql<boolean>`COALESCE(${allowRunsOwnCall(tx)}, false)`,
           })
           .from(pendingRequests)
           .where(
@@ -753,7 +795,8 @@ export function createPostgresWorkerPendingStore(
             .set({
               settledAt: at,
               settledOutcome: settlement.outcome,
-              settledReason: settlement.reason ?? null,
+              // An allow withdrawn before stays so, whatever its denial met.
+              settledReason: row.settledReason ?? settlement.reason ?? null,
               settledAnswerResult: settlement.answer_result ?? null,
               resolvedAt: row.resolvedAt ?? at,
             })
@@ -852,6 +895,9 @@ export function createPostgresWorkerPendingStore(
             allow: {
               ownerScope: fenced.session.ownerId,
               subject: row.allowSubject,
+              refusedCall: row.refusedCall,
+              withdrawn: row.settledReason === ALLOW_WITHDRAWN,
+              ended: !row.stands,
             },
           })),
         };

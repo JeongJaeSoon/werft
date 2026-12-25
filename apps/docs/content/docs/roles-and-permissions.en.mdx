@@ -25,6 +25,8 @@ An assignment does not change the base role. An action with no assignment follow
 
 An agent admin is not a role but a relation to one agent. It covers the people named as the agent's admins, the members of its admin teams, and the members of its responsible team. See [Agent administrators](/agents/permissions#agent-administrators) for the rules.
 
+A workspace admin who linked another organization's Slack account can use agents, but in their turns the agent does not use GitHub or connected tools. Linking again with their own organization's Slack account lets it use them.
+
 ## Primary owner [#primary-owner]
 
 The primary owner is always an active admin. They differ from other admins as follows.
@@ -32,9 +34,9 @@ The primary owner is always an active admin. They differ from other admins as fo
 | Action | Primary owner | Other admins |
 | --- | --- | --- |
 | audit retention | Yes | — |
-| Audit sessions outside sharing | Yes | — |
-| Find what an audit can read | Yes | — |
-| Hide Slack text in audit reads | Yes | — |
+| Audit view of sessions outside sharing | Yes | — |
+| Find what Audit view can open | Yes | — |
+| Hide Slack text in Audit view | Yes | — |
 | sign-in methods | Yes | — |
 | session cleanup | Yes | — |
 | primary owner transfer | Yes | — |
@@ -42,7 +44,7 @@ The primary owner is always an active admin. They differ from other admins as fo
 
 The last row is the exception to denials. No denial applies to the primary owner, whether it comes from an individual, a team, a role or a group. A stored denial is not deleted, so it applies again to the previous primary owner after a transfer. The exception covers assigned denials only. Sessions not shared with them and private channels they are not in stay hidden from the primary owner too.
 
-Other admins cannot disable the primary owner or change them to a member. See [Offboarding and takeover](/run-server/self-hosting/users-and-keys#5-멤버-내보내기와-인수) for how to transfer the role.
+Other admins cannot disable the primary owner or change them to a member. See [Offboarding members](/run-server/self-hosting/users-and-keys#5-멤버-내보내기와-인수) for how to transfer the role.
 
 ## Assignable actions [#assignable]
 
@@ -52,7 +54,7 @@ You can assign four actions to a member or a team. Every other action is decided
 | --- | --- | --- |
 | List and export audit records | Gives it to a member, or takes it from an admin. | It does not open the contents of sessions outside their share. |
 | agent creation | Narrows who can create agents. | A member must pick a team they are on as the responsible team. |
-| Send session messages | Blocks starting sessions and sending input. Starting a task from a conversation is blocked with it. | Session sharing, the right to use the agent and limits are still checked. |
+| Send session messages | Blocks starting sessions and sending input. Starting a session from a conversation is blocked with it. | Session sharing, the right to use the agent and limits are still checked. |
 | session control | Blocks pausing, resuming and ending sessions. | A session you cannot see cannot be controlled. |
 
 A personal key is also bound by the denials of the person who issued it. Grants do not apply to keys.
@@ -76,9 +78,9 @@ Admins change permissions in **Settings > Organization > Roles and permissions**
 
 1. In **Matrix**, check each action's default access and whether it is assignable.
 2. In **Roles and groups**, create a permission group and allow or deny actions. You can combine several groups in one role.
-3. In **Assignments**, choose a member or team and set roles, groups and individual actions.
+3. In **Assign roles**, choose a member or team and set roles, groups and individual actions. Roles assigned to inactive members and teams stay, and you can find and remove them with **Show only inactive**.
 4. In **Review changes**, check what is added, edited and removed, then save.
-5. In **Access by member**, choose a member to see the result and where it comes from.
+5. In **Access by member**, choose a member to see the result and where it comes from. A denial that reaches the primary owner is marked **Not applied**.
 
 If you leave the screen with unsaved changes, the console asks you to confirm.
 
@@ -87,7 +89,7 @@ If you leave the screen with unsaved changes, the console asks you to confirm.
 | Target | When it takes effect |
 | --- | --- |
 | New requests | From the next request after you save. |
-| Running turns | A turn requested by someone who lost the right usually stops within one or two seconds. If the notification is missed, a check that runs every 10 seconds stops it. |
+| Running turns | A turn requested by someone who lost the right usually stops within one or two seconds. If the notification is missed, a check that runs every 10 seconds stops it. An API key that expires sends no notification. The check runs every 10 seconds, so its turns usually stop within 11 seconds. |
 | Queued input | Checked again right before it runs, and cancelled if the right is gone. |
 | Open consoles | Reloaded right away, or within 60 seconds if the notification is missed. |
 
@@ -112,7 +114,7 @@ A member who can use an agent is listed under its **Who can use it** but is neit
 | View the agent and its settings | Yes | Yes | — | — |
 | Change its settings | Yes | Yes | — | — |
 | View its usage | Yes | Yes | — | — |
-| Start a session | Yes | Yes | — | — |
+| Start a session | Yes | Yes | Yes | — |
 | Send a message to a session shared with them | Yes | Yes | Yes | — |
 
 ## Who can see a session [#session-viewers]
@@ -124,11 +126,13 @@ A member who can use an agent is listed under its **Who can use it** but is neit
 | Only me | Yes | — | — | — | — |
 | Named people | Yes | Yes | — | — | — |
 | Chosen teams | Yes | Yes | — | — | — |
-| Team | Yes | — | Yes | Yes | — |
+| Responsible team | Yes | — | Yes | Yes | — |
 | Private channel | Conditional | Conditional | Conditional | Conditional | Conditional |
-| Public channel | Yes | — | Yes | Yes | — |
+| Public channel | Yes | Yes | Yes | Yes | Yes |
 
-A private channel's session is visible only to people who are in that channel now and can use the agent. The person who started it stops seeing it when they leave the channel. For how a workspace admin handles a session outside its share, see [Sessions outside the share scope](/run-server/self-hosting/users-and-keys#7-공유-범위-밖의-세션).
+The public channel row is for people who can use the agent. **Who can use it** starts as everyone in the workspace, so unless you change it, everyone in the workspace sees the sessions started in public channels, past ones included, along with the agent's name. To narrow that, set [Who can use it](/agents/permissions#who-can-use) to chosen teams only, or narrow that session's own sharing.
+
+For a session that came from Slack, where it came from is checked first, and its share applies only to those who pass. A DM's session is visible only to that person. A public channel's session is visible only to people who can use the agent. A private channel's session is visible only to people who are in that channel now and can use the agent. The person who started it stops seeing it when they leave the channel. A [Slack guest](/integrations/slack#guest-use) cannot see a session that came from Slack. For how a workspace admin handles a session outside its share, see [Sessions outside the share scope](/run-server/self-hosting/users-and-keys#7-공유-범위-밖의-세션).
 
 ## What you can do on a session you see [#session-acts]
 
@@ -143,8 +147,9 @@ The columns for the person who started it and those it is shared with assume the
 | Recover | — | — | — | Yes |
 
 - **Send messages** requires the right to use the session's agent.
+- Someone who sees a public channel's session because they can use the agent can send messages and interrupt the running turn. They cannot pause, resume, end, close, restart or decide a recovery, and the buttons on the screen say why.
 - **Change sharing** is for the person who started the session. For a session no person started, such as one from an agent key, agent admins and workspace admins change it.
-- **Recover** has two decisions that anyone who can send messages to the session can also make: giving up the turn whose outcome is unknown (`abandon`) and starting fresh (`start_fresh`).
+- **Recover** has two decisions that anyone who can both end the session and send messages to it can also make: giving up the turn whose outcome is unknown (`abandon`) and starting fresh (`start_fresh`).
 
 ## Who can answer an approval request [#approvals]
 
@@ -152,6 +157,7 @@ Who can allow a tool or answer a question depends on where the request came up. 
 
 | Where the request came up | Requester | Agent admin or responsible team member | Workspace admin | Other members |
 | --- | --- | --- | --- | --- |
+| "Only me" session | Yes | — | — | — |
 | Web console | Yes | Yes | Yes | — |
 | API | Yes | Yes | Yes | — |
 | Slack public channel | Yes | Yes | Yes | — |
@@ -159,7 +165,7 @@ Who can allow a tool or answer a question depends on where the request came up. 
 | DM | Yes | — | — | — |
 | Routine | — | Yes | — | — |
 
-Only people who are in the private channel now answer its requests. An API key cannot answer.
+Only the person who started an "Only me" session sees and answers its requests, wherever they came up. Changing a session to "Only me" applies to requests that are already open. A session no person started, such as one from an agent key or a routine, cannot be created as or changed to "Only me". One that is already "Only me" stays so, and no one answers its requests. Only people who are in the private channel now answer its requests. An API key cannot answer. A guest can't approve a member's work, even with the right to approve ([details](/agents/permissions#approval-only-a-person-answers)).
 
 ## All actions [#all-actions]
 
@@ -174,13 +180,12 @@ Action names match the console's **Matrix**. The workspace admin and agent admin
 | Stop workspace activity | Yes | — | — | — | |
 | List and export audit records | Yes | — | — | Yes | |
 | audit retention | Primary owner only | — | — | — | |
-| Find what an audit can read | Primary owner only | — | — | — | |
-| Hide Slack text in audit reads | Primary owner only | — | — | — | |
+| Find what Audit view can open | Primary owner only | — | — | — | |
+| Hide Slack text in Audit view | Primary owner only | — | — | — | |
 | session cleanup | Primary owner only | — | — | — | |
 | sign-in methods | Primary owner only | — | — | — | |
 | primary owner transfer | Primary owner only | — | — | — | |
 | installation settings | Yes | — | — | — | |
-| Manage workspace variables | Yes | — | — | — | |
 | Manage API connections | Yes | — | — | — | |
 | achievement rules | Yes | — | — | — | |
 
@@ -202,21 +207,18 @@ Action names match the console's **Matrix**. The workspace admin and agent admin
 | View agent settings | Yes | Yes | — | — | Decided by the [relation to the agent](#agent-relations). |
 | agent management | Yes | Yes | — | — | |
 | Stop an agent in an emergency | Yes | Yes | — | — | |
-| Restore agents | Yes | — | — | — | |
 | agent admin assignment | Yes | Yes | — | — | |
 | naming admins of agents without one | Yes | — | — | — | |
 | Manage who can use an agent | Yes | Yes | — | — | |
 | View agent budgets | Yes | Yes | — | — | |
 | setting agent budgets | Yes | — | — | — | |
 | agent key | Yes | Yes | — | — | |
-| Bind credentials | Yes | Yes | — | — | |
-| Manage agent variables | Yes | Yes | — | — | |
 | Manage channel bindings | Yes | Yes | — | — | |
 | Approve a binding | Conditional | Yes | — | — | A workspace admin only if they are also an admin of that agent. |
 | Re-enable a channel binding | Conditional | Conditional | Conditional | — | Anyone who is in the stopped private channel. |
 | Manage routines | Yes | Yes | — | — | The person who made a routine manages their own. |
 | Turn paused routines back on | Yes | Yes | — | — | The person who made it can too, if they can start a session in its channel. |
-| View outbound destinations | Yes | Yes | — | — | |
+| View website access | Yes | Yes | — | — | |
 | Request outbound access | Yes | Yes | — | — | |
 | Review achievements | Yes | Yes | — | — | |
 
@@ -231,13 +233,14 @@ Action names match the console's **Matrix**. The workspace admin and agent admin
 | Recover sessions | Conditional | — | — | — | Recovers [sessions you can see](#session-acts). One outside its share needs a reason. |
 | Change session sharing | Conditional | Conditional | Conditional | — | The [person who started it](#session-acts) changes it. |
 | Rename sessions | Conditional | Conditional | Conditional | — | It must be a [session you can see](#session-acts), and a member renames only the ones they started. |
-| Audit sessions outside sharing | Primary owner only | — | — | — | Needs a reason, a category and a reference. |
+| Audit view of sessions outside sharing | Primary owner only | — | — | — | Needs a reason, a category and a reference. |
 | List sessions for administration | Yes | — | — | — | Titles and messages are not shown. |
 | Restore a cleaned-up session | Yes | — | — | — | |
-| Revoke session execution | Yes | — | — | — | |
+| Stop a session from running | Yes | — | — | — | |
+| closing a frozen session's pull requests | Conditional | — | — | — | Only for a session frozen because its requester was disabled. |
 | View conversations | Conditional | Conditional | Conditional | — | A public channel is visible to those who can use the agent, a private channel to those of them who are in it, and a DM to its person. |
 | Post to a conversation | Conditional | Conditional | Conditional | — | You must see the conversation, and a channel needs a linked Slack account. |
-| Start a task from a conversation | Conditional | Conditional | — | — | From a conversation you can post to. |
+| Start a session from a conversation | Conditional | Conditional | Conditional | — | From a conversation you can post to. |
 
 ### Usage and records
 
@@ -246,8 +249,8 @@ Action names match the console's **Matrix**. The workspace admin and agent admin
 | View installation usage | Yes | — | — | — | Members see their own usage. |
 | View agent usage | Yes | Yes | — | — | After the responsible team changes, the new team sees past usage too. |
 | View usage by person | Yes | — | — | — | |
-| View judgments | Yes | Yes | — | — | |
-| View conversation turns | Yes | Yes | — | — | |
+| View judgments | Yes | Yes | — | — | Only the records and counts of conversations you can view. |
+| View how conversations were handled | Yes | Yes | — | — | The managing team's members too. Only the turns of conversations you can view. |
 | View blocked connections | Yes | Yes | — | — | |
 | View outbound connections | Yes | Yes | — | — | |
 | View launch records | Yes | Yes | — | — | |

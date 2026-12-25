@@ -1,9 +1,11 @@
-import type {
-  PAUSE_REASON_VALUES,
-  RESPONSE_LANGUAGE_VALUES,
+import {
+  HALTED_ADMISSION_STATES,
+  type PAUSE_REASON_VALUES,
+  type RESPONSE_LANGUAGE_VALUES,
 } from "@werft-ai/contracts";
 import { sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
+import { sqlLiterals } from "../sql-literals.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { sessionResponseLanguage } from "./response-language.ts";
 
@@ -14,7 +16,7 @@ const lastTurn = sql`(
   SELECT coalesce(max(t.sequence), 0) FROM turns t WHERE t.session_id = s.id)`;
 
 export type StoppedWork = {
-  admission: "stopping" | "stopped" | "pausing" | "paused";
+  admission: (typeof HALTED_ADMISSION_STATES)[number];
   /** Why the system paused it; null for a person's pause, and for a stop. */
   pauseReason: PauseReason | null;
   /** What a resume of it is asked against. */
@@ -52,7 +54,7 @@ export async function stoppedWork(
     await db.execute(sql`
       SELECT s.admission_state, s.pause_reason, s.revision,
         ${lastTurn}::int AS turns,
-        CASE WHEN s.admission_state IN ('stopping', 'stopped', 'pausing', 'paused')
+        CASE WHEN s.admission_state IN (${sqlLiterals(HALTED_ADMISSION_STATES)})
           AND s.source_deleted_at IS NULL THEN (
           SELECT coalesce(max(e.id), 0)::text FROM events e
           WHERE e.session_id = s.id AND e.type = 'status'

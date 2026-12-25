@@ -32,9 +32,14 @@ import {
 import { delay } from "../../polling.ts";
 import { pullRequestReadOf } from "../change-request/pull-request-read.ts";
 import { cleanBody } from "../change-request/pull-request-text.ts";
-import { type PushActor, receiptBy } from "../change-request/push-decision.ts";
+import {
+  type PushActor,
+  receiptBy,
+  requireGitHubWrite,
+} from "../change-request/push-decision.ts";
 import type {
   PullRequestReadable,
+  RepositoryReadable,
   Reviewable,
   WorkflowRunnable,
 } from "../ports/capabilities.ts";
@@ -42,7 +47,10 @@ import { ForgeCredentialError } from "../ports/forge.ts";
 
 /** The grant this service holds: workflow runs, and the read and review of one pull request. */
 type WorkGrant = GrantWith<
-  WorkflowRunnable & Reviewable & Pick<PullRequestReadable, "getPullRequest">
+  WorkflowRunnable &
+    Reviewable &
+    Pick<PullRequestReadable, "getPullRequest"> &
+    Pick<RepositoryReadable, "hasBranch">
 >;
 
 export interface GitHubWorkStore
@@ -166,14 +174,18 @@ export function createGitHubWorkService(deps: {
   async function granted(
     actor: PushActor,
     rawSessionId: string,
-    action: "session.read" | "session.submit",
+    asks: "read" | "write",
     work: Omit<GitHubWork, "sessionId" | "actor">,
   ): Promise<WorkGrant> {
     const sessionId = rawSessionId.toLowerCase();
-    await requirePermitted(authorization, actor.caller, action, {
-      kind: "session",
-      id: sessionId,
-    });
+    if (asks === "write") {
+      await requireGitHubWrite(authorization, actor, sessionId);
+    } else {
+      await requirePermitted(authorization, actor.caller, "session.read", {
+        kind: "session",
+        id: sessionId,
+      });
+    }
     let grant: GitHubGrant | null;
     try {
       grant = await gate.grant({
@@ -187,7 +199,14 @@ export function createGitHubWorkService(deps: {
           "GITHUB_REFUSED",
           error.message,
           undefined,
-          { reason_code: error.reasonCode, receipt_id: error.receiptId },
+          {
+            reason_code: error.reasonCode,
+            receipt_id: error.receiptId,
+            // A tool's answer has the details alone.
+            ...(error.reasonCode === "pushed_ref_refused"
+              ? { hint: error.message }
+              : {}),
+          },
         );
       }
       if (error instanceof GitHubUnavailableError) {
@@ -232,9 +251,19 @@ export function createGitHubWorkService(deps: {
         ...result,
         status: error.status,
         github_request_id: error.requestId,
+        ...(error.unsent ? { unsent: true } : {}),
       },
       error: null,
     });
+    if (error.unsent) {
+      const message =
+        "Nothing was started: other writes to GitHub were ahead of this one for too long. Ask for the run again";
+      throw new SessionServiceError("BACKEND_UNAVAILABLE", message, undefined, {
+        receipt_id: receiptId,
+        // A tool's answer has the details alone.
+        hint: message,
+      });
+    }
     throw unavailable(receiptId);
   }
 
@@ -244,7 +273,7 @@ export function createGitHubWorkService(deps: {
       sessionId: string,
       body: DispatchWorkflowRequest,
     ): Promise<DispatchWorkflowResponse> {
-      const grant = await granted(actor, sessionId, "session.submit", {
+      const grant = await granted(actor, sessionId, "write", {
         purpose: "dispatch",
         workflow: { file: body.workflow, ref: body.ref },
       });
@@ -261,6 +290,7 @@ export function createGitHubWorkService(deps: {
           workflow: body.workflow,
           ref: body.ref,
           inputs,
+          sendBefore: grant.sendBefore ?? 0,
         });
       } catch (error) {
         if (error instanceof GitHubCallError) {
@@ -299,7 +329,7 @@ export function createGitHubWorkService(deps: {
       return await readUntil(
         options.waitMs,
         () =>
-          granted(actor, sessionId, "session.read", {
+          granted(actor, sessionId, "read", {
             purpose: "actions_read",
             ...named(options.repository),
           }),
@@ -326,13 +356,13 @@ export function createGitHubWorkService(deps: {
         options.waitMs,
         async () => {
           // CI's own switch is judged before the pull request is read.
-          const grant = await granted(actor, sessionId, "session.read", {
+          const grant = await granted(actor, sessionId, "read", {
             purpose: "actions_read",
             ...named(options.repository),
           });
           if ("commitSha" in target) return { grant, sha: target.commitSha };
           // The repository the CI grant resolved, so both reads are of one.
-          const pullRequests = await granted(actor, sessionId, "session.read", {
+          const pullRequests = await granted(actor, sessionId, "read", {
             purpose: "pull_request_read",
             ...(grant.context.repositoryId === null
               ? {}
@@ -373,7 +403,7 @@ export function createGitHubWorkService(deps: {
     ): Promise<PullRequestRead> {
       let grant: WorkGrant;
       try {
-        grant = await granted(actor, sessionId, "session.read", {
+        grant = await granted(actor, sessionId, "read", {
           purpose: "pull_request_read",
           ...(repositoryId === undefined ? {} : { repositoryId }),
         });
@@ -386,13 +416,42 @@ export function createGitHubWorkService(deps: {
       return pullRequestReadOf(pullRequest, redact);
     },
 
+    /**
+     * Whether an attached repository has `branch`, read with the token a
+     * fetch of it gets; null when GitHub could not be read.
+     */
+    async hasBranch(
+      actor: PushActor,
+      sessionId: string,
+      repositoryId: string,
+      branch: string,
+    ): Promise<boolean | null> {
+      try {
+        const grant = await granted(actor, sessionId, "read", {
+          purpose: "clone",
+          repositoryId,
+        });
+        return await grant.api.hasBranch(branch);
+      } catch (error) {
+        if (
+          error instanceof GitHubCallError ||
+          error instanceof ForgeCredentialError ||
+          (error instanceof SessionServiceError &&
+            error.code === "BACKEND_UNAVAILABLE")
+        ) {
+          return null;
+        }
+        throw error;
+      }
+    },
+
     async rerun(
       actor: PushActor,
       sessionId: string,
       runId: number,
       body: RerunWorkflowRequest,
     ): Promise<RerunWorkflowResponse> {
-      const grant = await granted(actor, sessionId, "session.submit", {
+      const grant = await granted(actor, sessionId, "write", {
         purpose: "rerun",
         runId,
       });
@@ -403,7 +462,7 @@ export function createGitHubWorkService(deps: {
         workflow: grant.allowedBy?.workflow ?? null,
       };
       try {
-        await grant.api.rerunWorkflow(runId, failedOnly);
+        await grant.api.rerunWorkflow(runId, failedOnly, grant.sendBefore ?? 0);
       } catch (error) {
         if (error instanceof GitHubCallError) {
           return await failed(grant, actor, "rerun_workflow", result, error);
@@ -433,7 +492,7 @@ export function createGitHubWorkService(deps: {
       number: number,
       body: SubmitPullRequestReviewRequest,
     ): Promise<SubmitPullRequestReviewResponse> {
-      const grant = await granted(actor, sessionId, "session.submit", {
+      const grant = await granted(actor, sessionId, "write", {
         purpose: "review",
         review: { number, commitId: body.commit_id, event: body.event },
       });
@@ -566,7 +625,9 @@ async function readGitHub<T>(
  * Some run is reported, every one is completed, and none is left out: a
  * truncated list may hide one still running.
  */
-export function ciStatusFinal(view: GitHubCiStatusView): boolean {
+export function ciStatusFinal(
+  view: Pick<GitHubCiStatusView, "check_runs" | "workflow_runs" | "truncated">,
+): boolean {
   const runs = [...view.check_runs, ...view.workflow_runs];
   return (
     !view.truncated &&

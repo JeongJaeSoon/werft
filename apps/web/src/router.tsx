@@ -36,6 +36,7 @@ import {
   type AuditLogSearch,
   auditLogSearch,
 } from "./routes/audit-log.tsx";
+import { AuditViewScreen } from "./routes/audit-view.tsx";
 import { BootstrapScreen } from "./routes/bootstrap.tsx";
 import { ConversationRuntimesScreen } from "./routes/conversation-runtimes.tsx";
 import { DmAgentScreen, type DmSearch, dmSearch } from "./routes/dm.tsx";
@@ -43,6 +44,7 @@ import { ExecutionLimitsScreen } from "./routes/execution-limits.tsx";
 import { HomeScreen } from "./routes/home.tsx";
 import { InboxScreen } from "./routes/inbox.tsx";
 import { InviteScreen } from "./routes/invite.tsx";
+import { InvitesScreen } from "./routes/invites.tsx";
 import { AuthedError, AuthedLayout, RootLayout } from "./routes/layout.tsx";
 import {
   GitHubLinkCallbackScreen,
@@ -60,11 +62,24 @@ import {
   LoginProviderScreen,
   LoginProvidersScreen,
 } from "./routes/login-providers.tsx";
+import { MemberFrozenScreen } from "./routes/member-frozen.tsx";
 import { MemberKeysScreen } from "./routes/member-keys.tsx";
 import { MembersLayout, MembersScreen } from "./routes/members.tsx";
+import {
+  type ModelCallsSearch,
+  modelCallsSearch,
+} from "./routes/model-calls-search.ts";
 import { MoreScreen } from "./routes/more.tsx";
 import { MoreSettingsScreen } from "./routes/more-settings.tsx";
-import { NetworkAccessScreen } from "./routes/network-access.tsx";
+import {
+  MySessionsScreen,
+  type MySessionsSearch,
+  mySessionsSearch,
+} from "./routes/my-sessions.tsx";
+import {
+  NetworkAccessScreen,
+  networkAccessSearch,
+} from "./routes/network-access.tsx";
 import {
   type OperationsSearch,
   type OperationsToolsSearch,
@@ -100,6 +115,7 @@ import {
   sessionsSearch,
 } from "./routes/sessions.tsx";
 import { ConnectionsScreen } from "./routes/settings-connections.tsx";
+import { McpServerScreen } from "./routes/settings-mcp-server.tsx";
 import { McpServersScreen } from "./routes/settings-mcp-servers.tsx";
 import { SkillDetailScreen } from "./routes/settings-skill-detail.tsx";
 import type { SkillsSearch } from "./routes/settings-skill-repositories.tsx";
@@ -173,8 +189,22 @@ const providerCallback = createRoute({
 // Public: whoever opens an invite link may not have an account yet.
 const invite = createRoute({
   getParentRoute: () => root,
-  path: "/invite/$token",
+  path: "/invite",
   component: InviteScreen,
+});
+
+// An invite link sent before the token moved to the fragment. Such a link
+// lives seven days at most: remove this in v0.7.0.
+const inviteByPath = createRoute({
+  getParentRoute: () => root,
+  path: "/invite/$token",
+  beforeLoad: ({ params }) => {
+    throw redirect({
+      to: "/invite",
+      hash: `token=${encodeURIComponent(params.token)}`,
+      replace: true,
+    });
+  },
 });
 
 const authed = createRoute({
@@ -214,7 +244,7 @@ const inbox = createRoute({
   component: InboxScreen,
 });
 
-// 구성원 and 팀 are tabs of one page; a team opens inside the 팀 tab.
+// 구성원, 팀 and 초대 are tabs of one page; a team opens inside the 팀 tab.
 const members = createRoute({
   getParentRoute: () => authed,
   path: "/members",
@@ -233,6 +263,12 @@ const memberKeys = createRoute({
   component: MemberKeysScreen,
 });
 
+const memberFrozen = createRoute({
+  getParentRoute: () => members,
+  path: "$userId/frozen",
+  component: MemberFrozenScreen,
+});
+
 const teams = createRoute({
   getParentRoute: () => members,
   path: "teams",
@@ -245,13 +281,10 @@ const team = createRoute({
   component: TeamDetailScreen,
 });
 
-// Pending invites are rows of the 구성원 tab now; an old 초대 link lands there.
 const invites = createRoute({
   getParentRoute: () => members,
   path: "invites",
-  beforeLoad: () => {
-    throw redirect({ to: "/members", replace: true });
-  },
+  component: InvitesScreen,
 });
 
 // Every team, read by any member; changes stay under 구성원 › 팀.
@@ -278,18 +311,12 @@ const session = createRoute({
   component: SessionDetailScreen,
 });
 
-// The work side's own list of the sessions the person started has no screen
-// yet; until it has, its address shows that list here.
 const mySessions = createRoute({
   getParentRoute: () => authed,
   path: "/my-sessions",
-  beforeLoad: () => {
-    throw redirect({
-      to: "/sessions",
-      search: { relation: "started" },
-      replace: true,
-    });
-  },
+  validateSearch: (search: Record<string, unknown>): MySessionsSearch =>
+    mySessionsSearch(search),
+  component: MySessionsScreen,
 });
 
 const dm = createRoute({
@@ -421,9 +448,16 @@ const mcpServers = createRoute({
   component: McpServersScreen,
 });
 
+const mcpServer = createRoute({
+  getParentRoute: () => authed,
+  path: "/settings/workspace/mcp-servers/$serverId",
+  component: McpServerScreen,
+});
+
 const networkAccess = createRoute({
   getParentRoute: () => authed,
   path: "/settings/workspace/network-access",
+  validateSearch: networkAccessSearch,
   component: NetworkAccessScreen,
 });
 
@@ -507,6 +541,12 @@ const auditLog = createRoute({
   component: AuditLogScreen,
 });
 
+const auditView = createRoute({
+  getParentRoute: () => authed,
+  path: "/audit-log/view",
+  component: AuditViewScreen,
+});
+
 const workspacePermissions = createRoute({
   getParentRoute: () => authed,
   path: "/settings/workspace/permissions",
@@ -576,10 +616,13 @@ const operations = createRoute({
   component: lazyRouteComponent(loadOperations, "OperationsLayout"),
 });
 
-const operationsOverview = createRoute({
+const operationsNow = createRoute({
   getParentRoute: () => operations,
   path: "/",
-  component: lazyRouteComponent(loadOperations, "OperationsOverviewScreen"),
+  component: lazyRouteComponent(
+    () => import("./routes/operations-now.tsx"),
+    "OperationsNowScreen",
+  ),
 });
 
 const operationsUsage = createRoute({
@@ -588,6 +631,17 @@ const operationsUsage = createRoute({
   validateSearch: (search: Record<string, unknown>): OperationsUsageSearch =>
     operationsUsageSearch(search),
   component: lazyRouteComponent(loadOperations, "OperationsUsageScreen"),
+});
+
+const operationsModelCalls = createRoute({
+  getParentRoute: () => operations,
+  path: "model-calls",
+  validateSearch: (search: Record<string, unknown>): ModelCallsSearch =>
+    modelCallsSearch(search),
+  component: lazyRouteComponent(
+    () => import("./routes/model-calls.tsx"),
+    "OperationsModelCallsScreen",
+  ),
 });
 
 const operationsTools = createRoute({
@@ -601,7 +655,10 @@ const operationsTools = createRoute({
 const operationsLimits = createRoute({
   getParentRoute: () => operations,
   path: "limits",
-  component: lazyRouteComponent(loadOperations, "OperationsLimitsScreen"),
+  component: lazyRouteComponent(
+    () => import("./routes/agent-budgets.tsx"),
+    "AgentBudgetsScreen",
+  ),
 });
 
 const achievements = createRoute({
@@ -631,7 +688,10 @@ const agent = createRoute({
     agentSearch(search),
   // `location.search` is the address as written; validation drops old tabs.
   beforeLoad: ({ location, params, search }) => {
-    const moved = movedTab((location.search as { tab?: unknown }).tab);
+    const moved = movedTab(
+      (location.search as { tab?: unknown }).tab,
+      location.hash,
+    );
     if (moved)
       throw redirect({
         to: "/agents/$id",
@@ -658,10 +718,18 @@ const routeTree = root.addChildren([
   providerCallback,
   workspaceMcpCallback,
   invite,
+  inviteByPath,
   authed.addChildren([
     home,
     inbox,
-    members.addChildren([memberList, memberKeys, teams, team, invites]),
+    members.addChildren([
+      memberList,
+      memberKeys,
+      memberFrozen,
+      teams,
+      team,
+      invites,
+    ]),
     teamDirectory,
     agents,
     newAgent,
@@ -688,6 +756,7 @@ const routeTree = root.addChildren([
     orgKeys,
     connections,
     mcpServers,
+    mcpServer,
     networkAccess,
     skills,
     skillRepository,
@@ -699,12 +768,14 @@ const routeTree = root.addChildren([
     conversationRuntimes,
     runtimePackages,
     auditLog,
+    auditView,
     ownerlessAgents,
     workspacePermissions,
     sessionCleanups,
     operations.addChildren([
-      operationsOverview,
       operationsUsage,
+      operationsModelCalls,
+      operationsNow,
       operationsTools,
       operationsLimits,
     ]),

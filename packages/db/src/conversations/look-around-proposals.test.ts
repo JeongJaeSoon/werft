@@ -14,6 +14,7 @@ import {
   lookAroundPart,
   lookAroundRunInput,
   type RoutineCreateInput,
+  type StoredSourceSet,
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, eq, sql } from "drizzle-orm";
@@ -22,7 +23,9 @@ import type { Database } from "../queries.ts";
 import { createPostgresRoutineStore } from "../routines/routine-store.ts";
 import * as schema from "../schema.ts";
 import { sessions, taskProposals, turns, users } from "../schema.ts";
+import { emptiedColumns, TURN_SKELETON } from "../sessions/cleanup-skeleton.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { createPostgresSlackSourceMarkStore } from "../surface/slack-source-marks.ts";
 import { fixtureAgent } from "../testing/fixture-agent.ts";
 import { fixtureTeam } from "../testing/fixture-team.ts";
 import {
@@ -30,6 +33,7 @@ import {
   routineInput,
   routineWorld,
 } from "../testing/routines.ts";
+import { seedSessionCleanup } from "../testing/session-cleanups.ts";
 import { newPartitionedSession } from "../testing/sessions.ts";
 import { createPostgresConversationStore } from "./conversation-store.ts";
 import {
@@ -275,6 +279,205 @@ describe("a look-around run's turn", () => {
       answers.filter((answer) => answer.startsWith("Proposed.")),
     ).toHaveLength(1);
     expect(await rows()).toHaveLength(1);
+  });
+
+  describe("a post of a channel it watches", () => {
+    const POST = "1766500000.000100";
+    const SUPPORT: LookAroundSource = {
+      id: crypto.randomUUID(),
+      kind: "channel",
+      channelId: "C0SUPPORT",
+    };
+    const answerOf = async (
+      attemptId: string,
+      args: Record<string, unknown>,
+    ) => {
+      const { content } = (await proposeTask()?.call(
+        {
+          source_id: SUPPORT.id,
+          item: { kind: "message", ts: POST },
+          changed_at: new Date().toISOString(),
+          offer: "The login page fails; may I look into it?",
+          changes: false,
+          goal: "find why the login page fails",
+          done_when: "the cause is named",
+          ...args,
+        },
+        callOf(attemptId),
+      )) as { content: { text: string }[] };
+      return content[0]?.text ?? "";
+    };
+    const watching = async () => {
+      const { routineId } = await routineRun({ sources: [SUPPORT] });
+      const attemptId = crypto.randomUUID();
+      await turn("running", attemptId, { kind: "routine", id: routineId });
+      const [{ team_id: teamId } = { team_id: "" }] = rowsOf<{
+        team_id: string;
+      }>(await db.execute(sql`SELECT team_id FROM slack_installations`));
+      return { attemptId, teamId };
+    };
+    const slackDeleted = (teamId: string) =>
+      createPostgresSlackSourceMarkStore(db).markDeleted({
+        workspaceId: world.workspaceId,
+        teamId,
+        channelId: SUPPORT.channelId,
+        ts: POST,
+        at: new Date(),
+      });
+    /** The proposal's card as Slack took it, in the routine's channel. */
+    const cardUp = async (id: TaskProposalId, teamId: string) => {
+      await createPostgresConversationStore(db).findOrCreateConversation({
+        kind: "channel",
+        workspaceId: world.workspaceId,
+        agentId: world.agentId,
+        teamId,
+        channelId: "C1",
+      });
+      await db.execute(sql`
+        INSERT INTO slack_outbox (id, workspace_id, agent_id, slack_app_id,
+          installation_id, kind, channel_id, thread_ts, body, dedupe_key,
+          status, slack_ts)
+        SELECT gen_random_uuid(), ${world.workspaceId}::uuid, a.agent_id, a.id,
+          ${world.installationId}::uuid, 'look_around_proposal', 'C1', '',
+          '{"text":"x"}', ${`look_around_proposal:${id}`}, 'sent',
+          '100.000300'
+        FROM slack_apps a WHERE a.agent_id = ${world.agentId}::uuid`);
+    };
+    const states = () =>
+      db
+        .select({
+          state: taskProposals.state,
+          reason: taskProposals.withdrawnReason,
+        })
+        .from(taskProposals);
+
+    test("is proposed by the id and ts its run's words give, kept, and there to be started from its card", async () => {
+      const { attemptId, teamId } = await watching();
+      // Its run's session rests on another post of the channel as well.
+      const post = (ts: string) => ({
+        team_id: teamId,
+        channel_id: SUPPORT.channelId,
+        ts,
+      });
+      const other = post("1766500000.000200");
+      await db
+        .update(turns)
+        .set({ sources: { direct: [other], inherited: [] } })
+        .where(eq(turns.sessionId, world.sessionId as never));
+      const words = lookAroundRunInput(
+        { instructions: "look", sources: [SUPPORT] },
+        [],
+        [
+          {
+            runId: crypto.randomUUID(),
+            sourceId: SUPPORT.id,
+            channelId: SUPPORT.channelId,
+            name: "support",
+            state: "read",
+            reason: null,
+            attempt: 1,
+            turnId: null,
+            posts: 1,
+            findings: [{ text: "The login page fails.", posts: [POST] }],
+            createdAt: Date.now(),
+            changedAt: Date.now(),
+          },
+        ],
+      );
+      const given = {
+        source_id: /^- (\S+): the Slack channel/m.exec(words)?.[1],
+        item: { kind: "message", ts: /\(ts ([\d.]+):/.exec(words)?.[1] },
+      };
+      expect(await answerOf(attemptId, given)).toStartWith("Proposed.");
+      const [kept] = await rows();
+      expect(kept).toMatchObject({
+        sourceKind: "look_around",
+        targetKey: JSON.stringify([SUPPORT.id, "message", POST]),
+        state: "open",
+      });
+      // The same post is one item: it is not proposed twice.
+      expect(await answerOf(attemptId, {})).not.toStartWith("Proposed.");
+      expect(await rows()).toHaveLength(1);
+
+      if (kept === undefined) throw new Error("no proposal");
+      await cardUp(kept.id, teamId);
+      expect(
+        await createPostgresTaskProposalStore(db).startable({
+          proposalId: kept.id,
+          agentId: world.agentId,
+        }),
+      ).toMatchObject({
+        proposalId: kept.id,
+        state: "open",
+        offered: "The login page fails; may I look into it?",
+        draft: { goal: "find why the login page fails" },
+        sources: { direct: [other, post(POST)], inherited: [] },
+        sourcesOverflow: false,
+        lookAround: { withdrawnReason: null },
+      });
+    });
+
+    test("once its run's session is purged, a proposal whose run had sources is read as holding more than it lists, and one whose run had none as before", async () => {
+      const { attemptId, teamId } = await watching();
+      expect(await answerOf(attemptId, {})).toStartWith("Proposed.");
+      const [kept] = await rows();
+      if (kept === undefined) throw new Error("no proposal");
+      await cardUp(kept.id, teamId);
+      const post = { team_id: teamId, channel_id: SUPPORT.channelId, ts: POST };
+      const purgedFrom = async (sources: StoredSourceSet | null) => {
+        await db
+          .update(turns)
+          .set({ sources })
+          .where(eq(turns.sessionId, world.sessionId as never));
+        await db.execute(sql`
+          UPDATE turns SET ${emptiedColumns(TURN_SKELETON)}
+          WHERE session_id = ${world.sessionId}::uuid`);
+        return createPostgresTaskProposalStore(db).startable({
+          proposalId: kept.id,
+          agentId: world.agentId,
+        });
+      };
+      expect(await purgedFrom(null)).toMatchObject({
+        sources: { direct: [post], inherited: [] },
+        sourcesOverflow: false,
+        lookAround: { runPurged: false },
+      });
+      await seedSessionCleanup(db, {
+        sessionId: world.sessionId,
+        workspaceId: world.workspaceId,
+        state: "purged",
+      });
+      expect(await purgedFrom({ direct: [post], inherited: [] })).toMatchObject(
+        {
+          sources: { direct: [post], inherited: [], overflow: true },
+          sourcesOverflow: true,
+          lookAround: { runPurged: true },
+        },
+      );
+    });
+
+    test("is refused once Slack deleted it, and one deleted later takes its proposal back", async () => {
+      const { attemptId, teamId } = await watching();
+      expect(await answerOf(attemptId, {})).toStartWith("Proposed.");
+      await slackDeleted(teamId);
+      await createPostgresTaskProposalStore(db).withdrawOfSource({
+        workspaceId: world.workspaceId,
+        teamId,
+        channelId: SUPPORT.channelId,
+        ts: POST,
+      });
+      expect(await states()).toEqual([
+        { state: "withdrawn", reason: "target_gone" },
+      ]);
+      expect(await answerOf(attemptId, {})).toContain("was deleted since");
+      expect(await states()).toHaveLength(1);
+      // Another post of the channel is there still.
+      expect(
+        await answerOf(attemptId, {
+          item: { kind: "message", ts: "1766500000.000200" },
+        }),
+      ).toStartWith("Proposed.");
+    });
   });
 
   test("a place the routine does not watch, or an item no such place has, is refused and writes nothing", async () => {

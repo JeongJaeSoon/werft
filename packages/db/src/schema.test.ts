@@ -11,6 +11,7 @@ import {
   SESSION_STATUS_VALUES,
 } from "@werft-ai/contracts";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
+import { QueryBuilder } from "drizzle-orm/pg-core";
 import { drizzle } from "drizzle-orm/pglite";
 import { migrate } from "./migrate.ts";
 import {
@@ -55,6 +56,14 @@ describe("database schema", () => {
   test("uses the contract admission and receipt status values", () => {
     expect(admissionState.enumValues).toEqual([...ADMISSION_STATE_VALUES]);
     expect(receiptStatus.enumValues).toEqual([...RECEIPT_STATUS_VALUES]);
+  });
+
+  // The column is dropped by a later release, whose migration runs beside this
+  // one: a statement that still names it would fail there.
+  test("a whole-row read of a session does not name env_start, which is to be dropped", () => {
+    const read = new QueryBuilder().select().from(sessions).toSQL().sql;
+    expect(read).toContain('"workspace_mcp_start"');
+    expect(read).not.toContain("env_start");
   });
 
   test("grants hold only actions the contract defines", () => {
@@ -105,6 +114,7 @@ describe("database schema", () => {
       "agent_github_settings",
       "agent_identities",
       "agent_pull_request_settings",
+      "agent_pushed_branches",
       "agent_releases",
       "agent_usage",
       "agent_usage_targets",
@@ -161,6 +171,7 @@ describe("database schema", () => {
       "conversation_runtime_reports",
       "conversation_runtime_tokens",
       "conversation_topics",
+      "conversation_turn_channel_reads",
       "conversation_turn_permits",
       "conversation_turn_queue",
       "conversation_turn_repository_reads",
@@ -179,6 +190,8 @@ describe("database schema", () => {
       "egress_bundles",
       "egress_cas",
       "egress_denials",
+      "egress_requests",
+      // To be dropped soon (schema-drift.integration.test.ts); not in schema.ts.
       "env_variable_grants",
       "env_variables",
       "events",
@@ -193,11 +206,14 @@ describe("database schema", () => {
       "github_installation_snapshots",
       "github_installation_states",
       "github_packages_settings",
+      "github_webhook_deliveries",
+      "github_webhook_mismatches",
       "github_webhook_settings",
       "github_workflow_dispatches",
       "github_workspace_settings",
       "grants",
       "idempotency_keys",
+      "inbound_events",
       "installation_component_addresses",
       "installation_config",
       "invites",
@@ -209,6 +225,7 @@ describe("database schema", () => {
       "login_methods",
       "login_providers",
       "login_settings",
+      "look_around_channels",
       "lost_checkpoint_notices",
       "mcp_account_asks",
       "member_team_members",
@@ -228,10 +245,16 @@ describe("database schema", () => {
       "memory_tombstones",
       "memory_workspace_settings",
       "mention_thread_statuses",
+      "model_call_added_days",
+      "model_call_day_hours",
+      "model_call_day_places",
+      "model_call_day_sums",
+      "model_calls",
       "neutral_field_progress",
       "no_approver_notices",
       "outcome_refresh_quotas",
       "password_resets",
+      "pending_deletion_records",
       "pending_requests",
       "permission_grants",
       "provider_call_line",
@@ -293,6 +316,7 @@ describe("database schema", () => {
       "slack_outbox_rate_blocks",
       "slack_people_kinds",
       "slack_people_reads",
+      "slack_post_authors",
       "slack_settings",
       "slack_thread_bot_turns",
       "slack_thread_status",
@@ -314,6 +338,7 @@ describe("database schema", () => {
       "turn_settled_totals",
       "turns",
       "unassigned_sessions",
+      "user_photos",
       "users",
       "view_marks",
       "web_sessions",

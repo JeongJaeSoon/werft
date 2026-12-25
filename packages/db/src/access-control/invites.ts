@@ -48,6 +48,7 @@ import {
   memberships,
   memberTeamMembers,
   memberTeams,
+  userPhotos,
   users,
   webSessions,
   workspaces,
@@ -60,6 +61,7 @@ import { decidedTransaction } from "./authz-decisions.ts";
 import { createWebSession } from "./identity.ts";
 import { keepsAdminSignIn, lockLoginSettings } from "./login-settings.ts";
 import { isPrimaryOwner, leftWithoutAdmin } from "./people-locks.ts";
+import { notifyPermissionChange } from "./permission-store.ts";
 import { lockManager } from "./workspace-settings.ts";
 
 // Invites and roles. Lock order, everywhere here: invite, then
@@ -551,6 +553,7 @@ async function changeMemberRole(
       status: "succeeded",
       result: { from: target.role, to: input.role },
     });
+    await notifyPermissionChange(tx, actor.workspaceId);
     return { outcome: "changed", member: { ...member, role: input.role } };
   });
 }
@@ -634,6 +637,41 @@ async function administeredAgents(
   );
 }
 
+async function teamsOf(
+  db: Database,
+  workspaceId: string,
+  userIds: string[],
+): Promise<Map<string, MemberRowRecord["teams"]>> {
+  if (userIds.length === 0) return new Map();
+  const rows = await db
+    .select({
+      userId: memberTeamMembers.userId,
+      id: memberTeams.id,
+      name: memberTeams.name,
+    })
+    .from(memberTeamMembers)
+    .innerJoin(
+      memberTeams,
+      and(
+        eq(memberTeams.workspaceId, memberTeamMembers.workspaceId),
+        eq(memberTeams.id, memberTeamMembers.teamId),
+        isNull(memberTeams.archivedAt),
+      ),
+    )
+    .where(
+      and(
+        eq(memberTeamMembers.workspaceId, workspaceId),
+        inArray(memberTeamMembers.userId, userIds),
+        isNull(memberTeamMembers.removedAt),
+      ),
+    )
+    .orderBy(asc(memberTeams.name), asc(memberTeams.id));
+  const byUser = new Map<string, MemberRowRecord["teams"]>();
+  for (const { userId, ...team } of rows)
+    byUser.set(userId, [...(byUser.get(userId) ?? []), team]);
+  return byUser;
+}
+
 // A login prunes only older rows of the same user, so the newest last touch
 // survives in the table.
 async function lastActivity(
@@ -679,11 +717,13 @@ export function createPostgresInviteStore(db: Database): InviteStore {
           membershipDisabledAt: memberships.disabledAt,
           userDisabledAt: users.disabledAt,
           primaryOwner: sql<boolean>`${workspaces.primaryOwnerUserId} is not distinct from ${users.id}`,
+          photoVersion: userPhotos.version,
           cursorAt: sql<string>`${memberships.createdAt}::text`,
         })
         .from(memberships)
         .innerJoin(users, eq(users.id, memberships.userId))
         .innerJoin(workspaces, eq(workspaces.id, memberships.workspaceId))
+        .leftJoin(userPhotos, eq(userPhotos.userId, memberships.userId))
         .where(
           and(
             eq(memberships.workspaceId, workspaceId),
@@ -718,8 +758,9 @@ export function createPostgresInviteStore(db: Database): InviteStore {
       const page = rows.slice(0, query.limit);
       const last = page[page.length - 1];
       const userIds = page.map((row) => row.userId);
-      const [administered, activity] = await Promise.all([
+      const [administered, teams, activity] = await Promise.all([
         administeredAgents(db, workspaceId, userIds),
+        teamsOf(db, workspaceId, userIds),
         lastActivity(db, userIds),
       ]);
       return {
@@ -729,13 +770,16 @@ export function createPostgresInviteStore(db: Database): InviteStore {
             membershipDisabledAt,
             userDisabledAt,
             primaryOwner,
+            photoVersion,
             ...row
           }) => ({
             ...memberRecord(row),
             primaryOwner,
+            photoVersion,
             membershipDisabled: membershipDisabledAt !== null,
             accountDisabled: userDisabledAt !== null,
             administeredAgents: administered.get(row.userId) ?? [],
+            teams: teams.get(row.userId) ?? [],
             lastActiveAt: activity.get(row.userId) ?? null,
           }),
         ),

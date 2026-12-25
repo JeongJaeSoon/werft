@@ -16,6 +16,7 @@ import {
   repositoryCeilingOf,
 } from "@werft-ai/contracts";
 import type {
+  AgentPushedBranches,
   GitHubGateStore,
   GitHubSettingsStore,
   GitHubWorkStore,
@@ -46,6 +47,7 @@ import {
   sessionPushStopped,
 } from "../sessions/index.ts";
 import { notDeleted } from "../soft-delete.ts";
+import { createPostgresAgentPushedBranches } from "./agent-pushed-branches.ts";
 
 /** A row a later image wrote in another shape reads all false; no row reads as the default. */
 function ceilingOf(stored: unknown): GitHubCeiling {
@@ -290,7 +292,7 @@ export async function captureGitHubPolicyStart(
     revision: 0,
     settings: { ...GITHUB_POLICY_CLOSED, push_approval: false },
   };
-  // The agent row first, then its settings: the order lockAgentUse already
+  // The agent row first, then its settings: the order lockAgentUsage already
   // takes, so a switch change waits for the session to exist, as a save does.
   if (lock) {
     const [agent] = await tx
@@ -361,8 +363,10 @@ const sessionTarget = (sessionId: string) => ({
 export function createPostgresGitHubGateStore(
   db: Database,
   sessionHeld?: SessionHoldParticipation["sessionHeld"],
-): GitHubGateStore & GitHubWorkStore {
+): GitHubGateStore & GitHubWorkStore & AgentPushedBranches {
   return {
+    ...createPostgresAgentPushedBranches(db),
+
     async context(rawSessionId) {
       const sessionId = rawSessionId.toLowerCase();
       const [row] = await db
@@ -370,6 +374,7 @@ export function createPostgresGitHubGateStore(
           ownerId: sessions.ownerId,
           sessionWorkspaceId: sessions.workspaceId,
           stopped: pushStopped,
+          sourceDeletedAt: sessions.sourceDeletedAt,
           repositoryId: sessions.repositoryId,
           repoUrl: sessions.repoUrl,
           branch: sessions.branch,
@@ -417,6 +422,7 @@ export function createPostgresGitHubGateStore(
           row.stopped,
           sessionHeld,
         ),
+        sourceDeleted: row.sourceDeletedAt !== null,
         repositoryId: row.repositoryId,
         attachedRepositoryIds: row.attachedRepositoryIds,
         repository:

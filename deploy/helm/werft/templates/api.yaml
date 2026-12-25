@@ -78,23 +78,6 @@ spec:
                 secretKeyRef:
                   name: {{ .Values.secrets.name }}
                   key: PLATFORM_SECRET_KEY
-            {{- if include "ap.conversationRuntimeOn" . }}
-            # The runtime enrols for its own bearer, so these are only for a
-            # Secret that still carries them.
-            - name: CONVERSATION_RUNTIME_TOKEN
-              valueFrom:
-                secretKeyRef:
-                  name: {{ .Values.secrets.name }}
-                  key: CONVERSATION_RUNTIME_TOKEN
-                  optional: true
-            # A bearer being rotated out, taken beside the current one.
-            - name: CONVERSATION_RUNTIME_TOKEN_PREVIOUS
-              valueFrom:
-                secretKeyRef:
-                  name: {{ .Values.secrets.name }}
-                  key: CONVERSATION_RUNTIME_TOKEN_PREVIOUS
-                  optional: true
-            {{- end }}
             {{- with include "ap.workerRuntimeEnv" . | trim }}{{ . | nindent 12 }}{{ end }}
             {{- with include "ap.workerRuntimeClassEnv" . | trim }}{{ . | nindent 12 }}{{ end }}
             # Read only as the API starts, to keep what it names as private;

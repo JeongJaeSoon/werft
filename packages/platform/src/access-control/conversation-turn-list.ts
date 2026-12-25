@@ -4,6 +4,7 @@ import {
   type ConversationAuditReadResponse,
   type ConversationInputId,
   type ConversationTurnBodyState,
+  type ConversationTurnChannelReads,
   type ConversationTurnId,
   type ConversationTurnItem,
   INITIATOR_ROOT_KINDS,
@@ -19,20 +20,19 @@ import type {
   ThreadPostTexts,
 } from "../conversations/ports/thread-post-texts.ts";
 import { hiddenFromAudit } from "./audit-text.ts";
-import type { AuthorizationPolicy, Caller } from "./policy.ts";
 import {
-  permitted,
-  requirePermitted,
-  wouldAllow,
-} from "./require-permitted.ts";
+  type AuthorizationPolicy,
+  type Caller,
+  conversationViewerFor,
+} from "./policy.ts";
+import type { ConversationViewer } from "./ports/conversation-access.ts";
+import { requirePermitted } from "./require-permitted.ts";
 import { NOT_FOUND } from "./service-errors.ts";
 
-/** A listed turn as stored: its reason as written, whoever reads it. */
+/** A listed turn as stored. */
 export type StoredConversationTurn = {
   item: Omit<ConversationTurnItem, "withheld">;
   conversationId: string;
-  /** A DM, or a channel no binding calls public: its text is not every admin's. */
-  closed: boolean;
 };
 
 /** One turn with what it answered, still without any text. */
@@ -55,20 +55,22 @@ export type StoredConversationTurnDetail = StoredConversationTurn & {
   proposal: TaskProposalView | null;
 };
 
-/** An agent's conversation turns, for its admins. */
+/** An agent's conversation turns, for the people inside it. */
 export interface ConversationTurnListStore {
   /**
-   * Newest first by start, then id; with `rootKinds`, only turns charged to
-   * one. A cursor the store did not mint throws InvalidCursorError.
+   * Newest first by start, then id, of the conversations the viewer may see;
+   * with `rootKinds`, only turns charged to one. A cursor the store did not
+   * mint throws InvalidCursorError.
    */
   page(input: {
     workspaceId: string;
     agentId: string;
+    viewer: ConversationViewer;
     rootKinds: readonly string[] | null;
     cursor: string | undefined;
     limit: number;
   }): Promise<{ items: StoredConversationTurn[]; nextCursor: string | null }>;
-  /** A turn the page would list, by id; null for any other. */
+  /** A turn of the agent's list by id, whoever may see it; null for any other. */
   turn(input: {
     workspaceId: string;
     agentId: string;
@@ -102,16 +104,18 @@ export interface ConversationTurnListStore {
   repositoryReads(
     turnId: ConversationTurnId,
   ): Promise<NonNullable<ReadConversationTurnResponse["repository_reads"]>>;
+  /** Its reads of other channels, those the viewer may not see counted alone. */
+  channelReads(
+    turnId: ConversationTurnId,
+    viewer: ConversationViewer,
+  ): Promise<ConversationTurnChannelReads>;
 }
 
 /**
- * Who reads an agent's conversation turns: owners, admins and the agent's
- * admins, every place's alike, a DM's and a private channel's too (the owner's
- * call), as metadata, the tools a turn used included. What was said (people's
- * messages, the answer, the agent's reason) and the places it read in
- * repositories are the conversation's: a DM's its
- * person's alone, a private channel's its members' now, as conversation.view
- * judges; a refusal there withholds the text and reads none of it.
+ * Who reads an agent's conversation turns: owners, admins and the people
+ * inside the agent, each of them the conversations conversation.view gives
+ * them alone: a DM's its person's, a private channel's its members' now. Any
+ * other turn is not there for them: no line, no count, 404 by id.
  */
 export function createConversationTurnListService(deps: {
   authorization: AuthorizationPolicy;
@@ -133,13 +137,10 @@ export function createConversationTurnListService(deps: {
     }
   }
 
-  const shown = (
-    row: StoredConversationTurn,
-    withheld: boolean,
-  ): ConversationTurnItem => ({
+  // `withheld` stays for a console older than this server.
+  const shown = (row: StoredConversationTurn): ConversationTurnItem => ({
     ...row.item,
-    decision_reason: withheld ? null : row.item.decision_reason,
-    withheld,
+    withheld: false,
   });
 
   return {
@@ -152,6 +153,7 @@ export function createConversationTurnListService(deps: {
       const page = await store.page({
         workspaceId: caller.ownerId,
         agentId,
+        viewer: await conversationViewerFor(authorization, caller, [agentId]),
         rootKinds:
           query.initiator === undefined
             ? null
@@ -159,25 +161,7 @@ export function createConversationTurnListService(deps: {
         cursor: query.cursor,
         limit: query.limit,
       });
-      // Once per closed conversation on the page; a list offers a line, so
-      // the decision is not kept, as the turn's own read keeps it.
-      const viewable = new Map<string, boolean>();
-      const items: ConversationTurnItem[] = [];
-      for (const row of page.items) {
-        let open = !row.closed;
-        if (row.closed) {
-          const known = viewable.get(row.conversationId);
-          open =
-            known ??
-            (await wouldAllow(authorization, caller, "conversation.view", {
-              kind: "conversation",
-              id: row.conversationId,
-            }));
-          viewable.set(row.conversationId, open);
-        }
-        items.push(shown(row, !open));
-      }
-      return { items, next_cursor: page.nextCursor };
+      return { items: page.items.map(shown), next_cursor: page.nextCursor };
     },
 
     async readConversationTurn(
@@ -192,37 +176,11 @@ export function createConversationTurnListService(deps: {
         turnId,
       });
       if (row === null) throw NOT_FOUND();
-      const withheld =
-        row.closed &&
-        !(await permitted(authorization, caller, "conversation.view", {
-          kind: "conversation",
-          id: row.conversationId,
-        }));
-      if (withheld) {
-        const { message } = row;
-        return {
-          turn: shown(row, true),
-          slack_only: slackOnlyOf(row),
-          messages: message
-            ? [
-                {
-                  id: message.id,
-                  source: message.source,
-                  sent_at: message.sentAt,
-                  body: null,
-                  body_state: "withheld",
-                  slack: linkOf(message.post),
-                },
-              ]
-            : [],
-          answer: hasAnswer(row)
-            ? { body: null, body_state: "withheld" }
-            : null,
-          proposal: row.proposal,
-          repository_reads: null,
-        };
-      }
-      return opened(row, async ({ ts, sentAt }) =>
+      await requirePermitted(authorization, caller, "conversation.view", {
+        kind: "conversation",
+        id: row.conversationId,
+      });
+      const view = await opened(row, async ({ ts, sentAt }) =>
         row.thread === null
           ? undefined
           : (
@@ -236,6 +194,13 @@ export function createConversationTurnListService(deps: {
               })
             ).get(ts),
       );
+      return {
+        ...view,
+        channel_reads: await store.channelReads(
+          row.item.id,
+          await conversationViewerFor(authorization, caller, [agentId]),
+        ),
+      };
     },
 
     /**
@@ -391,7 +356,7 @@ export function createConversationTurnListService(deps: {
       );
     }
     return {
-      turn: shown(row, false),
+      turn: shown(row),
       slack_only: slackOnlyOf(row),
       messages: message
         ? [

@@ -131,8 +131,13 @@ export function createLimitsService(deps: {
           execution_slots_used: flow.history.executionSlotsUsed,
           execution_slot_limit: flow.history.executionSlotLimit,
         },
-        agents: flow.agents.map(({ agent, seatLine, modelLine }) => ({
+        agents: flow.agents.map(({ agent, sessions, seatLine, modelLine }) => ({
           agent,
+          sessions: {
+            running: sessions.running,
+            needs_input: sessions.needsInput,
+            idle: sessions.idle,
+          },
           seat_line: lineWait(seatLine),
           model_line: lineWait(modelLine),
         })),

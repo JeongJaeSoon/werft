@@ -45,6 +45,8 @@ export const CARRIED_REASON_VALUES = [
   "continuation",
   // Not a carry of the requester: the turn whose push request this follows.
   "push_follow_up",
+  // Nor is this: the turn that armed the wait this turn was woken by.
+  "wait",
 ] as const;
 
 /**
@@ -115,6 +117,14 @@ export const requesterAuthSchema = z.discriminatedUnion("method", [
     ...carried,
   }),
   z.object({ method: z.literal("unauthenticated"), ...carried }),
+  // Not a credential: whose word a routine's run was given. A run from before
+  // it was kept has none.
+  z.object({
+    method: z.literal("routine"),
+    /** Who wrote them to the workspace; absent when that could not be told. */
+    slack_user_kind: slackUserKindSchema.optional(),
+    ...carried,
+  }),
   // Not a credential: the platform queued the turn after this decision.
   z.object({
     method: z.literal("push_decision"),

@@ -137,7 +137,7 @@ test("a reader sees both choices locked and cannot patch the agent", async () =>
   const { api, patches } = routes({ member: true });
   renderAt(page, api);
   const radios = await group();
-  await screen.findByText(/설정을 볼 수만 있습니다/);
+  await screen.findByText(/보기만 할 수 있습니다/);
   expect(
     radios.getAllByRole("radio").map((el) => el.hasAttribute("disabled")),
   ).toEqual([true, true]);

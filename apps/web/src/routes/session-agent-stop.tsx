@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import type { AgentDetail, SessionDetail } from "@werft-ai/contracts";
+import { ENDED_ADMISSION_STATES } from "@werft-ai/core";
 import { useSession, useSessionControl, useWerft } from "@werft-ai/react";
 import type { SessionActionProps } from "@werft-ai/react/blocks";
 import {
@@ -16,8 +17,6 @@ import { FormError } from "../components/auth-page.tsx";
 import { errorKey, isolatedLine, useI18n } from "../i18n/i18n.tsx";
 import { SessionStopBand } from "./session-stop-band.tsx";
 
-const ENDED = new Set(["stopping", "stopped", "closing", "closed"]);
-
 /**
  * `held`: the session's agent is emergency-stopped, so the session takes no
  * message or resume. `lifted`: the agent is on again and the session is still
@@ -32,7 +31,7 @@ export function agentStopOnSession(
   agent: AgentDetail | undefined,
 ): "held" | "lifted" | null {
   if (!session || !agent || agent.agent.status === "archived") return null;
-  if (ENDED.has(session.admission_state)) return null;
+  if (ENDED_ADMISSION_STATES.includes(session.admission_state)) return null;
   if (agent.agent.emergency_stop) return "held";
   return session.admission_state === "paused" &&
     session.pause_reason === "emergency_stopped" &&
@@ -63,16 +62,26 @@ function stopLine(t: Translate, stop: StopRecord, at: string) {
       });
 }
 
-/** The way on once the agent is on again: resume the session here. */
-function ResumeAction({
-  id,
-  revision,
-}: {
-  readonly id: string;
-  readonly revision: number;
-}) {
+/**
+ * Why the viewer may not control the session. A server that does not say
+ * whether they may leaves it to its answer.
+ */
+export function useControlReason(
+  session: SessionDetail | undefined,
+): string | undefined {
   const { t } = useI18n();
-  const reason = useScopeReason("sessions:control");
+  const scope = useScopeReason("sessions:control");
+  return (
+    scope ??
+    (session?.controllable === false ? t("session.controlWithheld") : undefined)
+  );
+}
+
+/** The way on once the agent is on again: resume the session here. */
+function ResumeAction({ session }: { readonly session: SessionDetail }) {
+  const { id, revision } = session;
+  const { t } = useI18n();
+  const reason = useControlReason(session);
   const control = useSessionControl(id);
   const whyId = `agent-on-why-${id}`;
   return (
@@ -106,8 +115,8 @@ function ResumeAction({
 
 /**
  * The session's band and its withheld actions while its agent's emergency
- * stop holds. The agent is the read the page already makes for its link. One
- * the viewer may not read (404, or none on the session) leaves the session's
+ * stop holds. The agent is the read the session's head makes for its link,
+ * never asked for again here. One the viewer may not read (404, or none on the session) leaves the session's
  * own word on the stop: when, in a band with no way on.
  */
 export function useAgentStopOnSession(id: string): {
@@ -120,7 +129,7 @@ export function useAgentStopOnSession(id: string): {
   const agentId = session?.agent?.id;
   const agentRead = useQuery({
     ...agentQuery(client, agentId ?? ""),
-    enabled: agentId !== undefined,
+    enabled: false,
   });
   const agent = agentRead.data;
   const state = agentStopOnSession(session, agent);
@@ -132,11 +141,18 @@ export function useAgentStopOnSession(id: string): {
   const paused =
     session?.admission_state === "paused" ||
     session?.admission_state === "pausing";
+  // The agent's own stop, which the session names to a reader who may not read
+  // the agent; not a channel's, which has other words for the way on.
+  const told = session?.agent_emergency_stop;
   const off =
-    state === "held"
+    state === "held" || (told && !agent)
       ? t(paused ? "agent.estop.sessionOff" : "agent.estop.sessionOffOpen")
       : why;
-  if (session?.agent?.archived && !ENDED.has(session.admission_state)) {
+  const now = Date.now();
+  if (
+    session?.agent?.archived &&
+    !ENDED_ADMISSION_STATES.includes(session.admission_state)
+  ) {
     const deleted = t("session.agentDeleted");
     return {
       notice: (
@@ -163,7 +179,7 @@ export function useAgentStopOnSession(id: string): {
       ? { send: off, pause: why, restart: why, resume: why }
       : {};
   if (state === "held" && stop && session) {
-    const at = formatTableDateTime(stop.stopped_at, locale);
+    const at = formatTableDateTime(stop.stopped_at, locale, { now });
     const whyId = `agent-stop-why-${id}`;
     return {
       notice: (
@@ -174,13 +190,19 @@ export function useAgentStopOnSession(id: string): {
           // The one way on, shown off until the agent is on again.
           action={
             <>
-              <Text as="span" variant="meta" id={whyId}>
+              <Text
+                as="span"
+                variant="meta"
+                id={whyId}
+                className="text-muted-foreground"
+              >
                 {why}
               </Text>
               <Button
                 type="button"
                 variant="outline"
                 size="sm"
+                className="border-border-strong"
                 disabled={true}
                 aria-describedby={whyId}
               >
@@ -193,8 +215,7 @@ export function useAgentStopOnSession(id: string): {
       unavailable: refused,
     };
   }
-  const lifted = session?.agent_emergency_stop;
-  if (state === "lifted" && lifted && session) {
+  if (state === "lifted" && told && session) {
     return {
       notice: (
         <SessionStopBand
@@ -202,10 +223,10 @@ export function useAgentStopOnSession(id: string): {
           title={t("agent.estop.noticeText")}
           meta={stopLine(
             t,
-            lifted,
-            formatTableDateTime(lifted.stopped_at, locale),
+            told,
+            formatTableDateTime(told.stopped_at, locale, { now }),
           )}
-          action={<ResumeAction id={id} revision={session.revision} />}
+          action={<ResumeAction session={session} />}
         />
       ),
       // Said under the composer it leaves off until the session goes on.
@@ -222,17 +243,27 @@ export function useAgentStopOnSession(id: string): {
       unavailable: {},
     };
   }
-  const told = session?.agent_emergency_stop;
   if (told && (agentId === undefined || agentRead.isError)) {
+    // Read off the session, as the agent is not theirs to read. A server
+    // older than the field says neither, and the band claims neither.
+    const onAgain =
+      session?.admission_state === "paused" &&
+      session.emergency_stopped === false;
     return {
       notice: (
         <SessionStopBand
           data-status="agent-stop-told"
-          title={t("agent.estop.noticeText")}
-          meta={stopLine(t, told, formatTableDateTime(told.stopped_at, locale))}
+          title={t(onAgain ? "agent.estop.onAgain" : "agent.estop.noticeText")}
+          meta={stopLine(
+            t,
+            told,
+            formatTableDateTime(told.stopped_at, locale, { now }),
+          )}
         />
       ),
-      unavailable: refused,
+      unavailable: onAgain
+        ? { send: t("agent.estop.sessionOffTold") }
+        : refused,
     };
   }
   return { notice: null, unavailable: refused };

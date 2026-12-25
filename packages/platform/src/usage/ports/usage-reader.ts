@@ -1,10 +1,15 @@
 import type {
+  SessionStatus,
   UsageBreakdownBy,
   UsageSeriesTopKind,
   UsageSeriesUnit,
+  WorkerRuntime,
 } from "@werft-ai/contracts";
 import type { LimitsReader } from "../../limits/index.ts";
-import type { SessionViewer } from "../../sessions/ports/session-share-store.ts";
+import type {
+  SessionViewer,
+  SessionViewerIdentity,
+} from "../../sessions/ports/session-share-store.ts";
 
 /**
  * One session's spend and the turns behind it, read in one statement so the
@@ -35,6 +40,18 @@ export type SessionUsageRecord = {
   openingTurn: { costUsd: string; incompleteCallCount: number } | null;
 };
 
+/** A session that holds an execution slot now. */
+export type SeatSessionRecord = {
+  sessionId: string;
+  /** Null for none, or withheld. */
+  title: string | null;
+  agent: { id: string; name: string } | null;
+  /** Null when no person started it. */
+  createdBy: { userId: string; displayName: string } | null;
+  status: SessionStatus;
+  heldSince: Date;
+};
+
 /**
  * Keeps only the sessions and conversation calls of the owner's agents that
  * the agent and team name: the team is the agent's managing team now, so an
@@ -53,8 +70,20 @@ export type UsageNarrow = {
  */
 export type UsageSummaryFilter = (
   | { kind: "installation" }
-  | { kind: "user"; ownerId: string; userId: string }
+  | {
+      kind: "user";
+      ownerId: string;
+      userId: string;
+      /**
+       * `UsageReader.agentsHiddenFrom` the person: read by agent, these are
+       * one row under HIDDEN_AGENT_ID with no name.
+       */
+      hiddenAgentIds?: readonly string[];
+    }
 ) & { narrow?: UsageNarrow };
+
+/** The id no agent has, under which a read by agent puts the hidden ones. */
+export const HIDDEN_AGENT_ID = "00000000-0000-0000-0000-000000000000";
 
 export type UsageTotalsFilter =
   | UsageSummaryFilter
@@ -270,16 +299,16 @@ export type UsageAchievementsRecord = UsageAchievementCountsRecord & {
   recent: UsageRecentAchievementRecord[];
 };
 
-/**
- * A recent achievement. A session the viewer may not read gives a `hidden`
- * row without what can name the session, its link kept only as a pull
- * request's address (null otherwise).
- */
+/** A recent achievement of a session the viewer may read. */
 export type UsageRecentAchievementRecord = {
   id: string;
   createdAt: Date;
+  sessionId: string;
+  sessionTitle: string | null;
   ruleId: string;
   ruleTitle: string;
+  title: string;
+  link: string;
   evidenceKind:
     | "github_pull_request"
     | "github_review"
@@ -296,20 +325,10 @@ export type UsageRecentAchievementRecord = {
   sessionAchievementCount: number;
   /**
    * A pull request row's merge, by what it did to the files, as its outcome
-   * recorded it; null for any other row or one not recorded. Counts only, so
-   * a hidden row keeps them.
+   * recorded it; null for any other row or one not recorded.
    */
   fileChanges: { added: number; modified: number; removed: number } | null;
-} & (
-  | {
-      hidden: false;
-      sessionId: string;
-      sessionTitle: string | null;
-      title: string;
-      link: string;
-    }
-  | { hidden: true; link: string | null }
-);
+};
 
 /**
  * Conversation calls created in the period: settled cost alone, by call
@@ -353,6 +372,40 @@ export type UsagePeopleRecord = {
   readAt: Date;
   people: UsagePersonRecord[];
   totals: Omit<UsagePersonRecord, "userId" | "label">;
+};
+
+export type UsageSessionsFilter = {
+  period: { since: Date; until?: Date };
+  limit: number;
+  /** Only this owner's sessions that `viewer` may read, cost included. */
+  ownerId: string;
+  viewer: SessionViewer;
+};
+
+/** One session with what it cost over its whole life. */
+export type UsageSessionRecord = {
+  sessionId: string;
+  /** Null for none, or withheld. */
+  title: string | null;
+  agent: { id: string; name: string } | null;
+  /** It has an agent the session list does not name to the viewer either. */
+  agentHidden: boolean;
+  /** Null when no person started it. */
+  createdBy: { userId: string; displayName: string } | null;
+  createdAt: Date;
+  costUsd: string;
+  /** No turn without a reported cost, and no call without a price. */
+  costComplete: boolean;
+  providerTokens: number;
+  runSeconds: number;
+};
+
+/** The time worker launches of one team's agents held a seat in one runtime. */
+export type UsageSeatTimeRow = {
+  team: { id: string; name: string } | null;
+  runtime: WorkerRuntime;
+  agentCount: number;
+  seatSeconds: number;
 };
 
 export type UsageBreakdownFiguresRecord = {
@@ -420,11 +473,13 @@ export type UsageToolsFilter = {
   agentId?: string;
 };
 
-/** One call of a tool. Session id and title are null when hidden. */
+/** One call of a tool, in a session the viewer may read. */
 export type UsageToolCallRecord = {
-  sessionId: string | null;
+  sessionId: string;
   title: string | null;
   agent: string | null;
+  /** The session runs an agent the viewer is not told of; `agent` is null. */
+  agentHidden: boolean;
   occurredAt: Date;
   durationMs: number | null;
   outcome: "ok" | "failed" | "unknown";
@@ -433,6 +488,8 @@ export type UsageToolCallRecord = {
 export type UsageToolCallsFilter = UsageToolsFilter & {
   name: string;
   sort: "recent" | "slowest";
+  /** Only the calls that ended so; every call without it. */
+  outcome?: UsageToolCallRecord["outcome"];
   limit: number;
   /** Opaque; a malformed one is InvalidCursorError. */
   cursor?: string;
@@ -455,11 +512,21 @@ export interface UsageReader extends LimitsReader {
     agentIds: readonly string[],
     since: Date,
   ): Promise<ReadonlyMap<string, number>>;
+  /** The owner's agents a session list would not name to the viewer. */
+  agentsHiddenFrom(
+    ownerId: string,
+    viewer: SessionViewer,
+  ): Promise<readonly string[]>;
   /** null when the session is not visible to the owner. */
   sessionUsage(
     ownerId: string,
     sessionId: string,
   ): Promise<SessionUsageRecord | null>;
+  /** Whether `viewer`, who may see the session, is told what it cost. */
+  sessionCostSeen(
+    sessionId: string,
+    viewer: SessionViewerIdentity,
+  ): Promise<boolean>;
   usageSummary(
     filter: UsageTotalsFilter,
     period: { since: Date; until?: Date },
@@ -508,6 +575,22 @@ export interface UsageReader extends LimitsReader {
     reach: UsageNarrow,
     period: { since: Date; until?: Date },
   ): Promise<UsagePeopleRecord>;
+  /**
+   * The seats the owner's sessions held within [since, until), each cut at
+   * the period's ends; most time first.
+   */
+  usageSeatTime(
+    reach: UsageNarrow,
+    period: { since: Date; until?: Date },
+  ): Promise<{ until: Date; readAt: Date; rows: UsageSeatTimeRow[] }>;
+  /**
+   * The sessions created within [since, until) that cost the most, largest
+   * cost first, at most `limit` of them. One with no cost is not listed.
+   */
+  usageSessions(
+    filter: UsageSummaryFilter,
+    options: UsageSessionsFilter,
+  ): Promise<{ until: Date; readAt: Date; sessions: UsageSessionRecord[] }>;
   /** The most-called tools first, at most `limit` of them. */
   usageTools(
     filter: UsageSummaryFilter,
@@ -519,6 +602,14 @@ export interface UsageReader extends LimitsReader {
     filter: UsageSummaryFilter,
     tools: UsageToolsFilter,
   ): Promise<UsageToolFindingRecord[]>;
+  /**
+   * The owner's sessions holding an execution slot that `viewer` may read,
+   * the slot held longest first.
+   */
+  seatSessions(
+    ownerId: string,
+    viewer: SessionViewer,
+  ): Promise<SeatSessionRecord[]>;
   usageToolCalls(
     filter: UsageSummaryFilter,
     calls: UsageToolCallsFilter,
@@ -531,4 +622,13 @@ export interface UsageReader extends LimitsReader {
     filter: UsageSummaryFilter,
     tools: UsageToolsFilter & { name?: string },
   ): Promise<{ date: string; calls: number; failed: number }[]>;
+  /** As usageToolDays, per UTC hour of a period of a day at most. */
+  usageToolHours(
+    filter: UsageSummaryFilter,
+    tools: {
+      period: { since: Date; until: Date };
+      agentId?: string;
+      name?: string;
+    },
+  ): Promise<{ since: Date; calls: number; failed: number }[]>;
 }

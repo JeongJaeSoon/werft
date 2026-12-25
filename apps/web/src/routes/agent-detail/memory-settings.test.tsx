@@ -9,118 +9,148 @@ const { renderAt, screen, waitFor, within } = await appHarness();
 const TAB = `/agents/${AGENT_ID}?tab=memory`;
 const ACCESS = `/v1/agents/${AGENT_ID}/memory-access`;
 
-const group = () => screen.findByRole("radiogroup", { name: "기억 설정" });
-const radio = (name: string) =>
-  screen.getByRole("radio", { name }) as HTMLButtonElement;
-const checked = () =>
-  screen
-    .getAllByRole("radio")
-    .filter((one) => one.getAttribute("aria-checked") === "true")
-    .map((one) => one.getAttribute("value"));
-const save = async () =>
-  within(await screen.findByRole("region", { name: "기억 설정" })).getByRole(
-    "button",
-    { name: "저장" },
-  );
+const group = () =>
+  screen.findByRole("group", { name: "기억 설정" }) as Promise<HTMLElement>;
+const option = async (name: string) =>
+  within(await group()).getByRole("button", { name });
+const picked = async () =>
+  within(await group())
+    .getAllByRole("button")
+    .filter((one) => one.getAttribute("aria-pressed") === "true")
+    .map((one) => one.textContent);
+
+/** The tab over a server that keeps `stored` under `ceiling`. */
+function memoryTab(
+  stored: string,
+  ceiling: string,
+  put?: (sent: string) => Response | Promise<Response>,
+) {
+  const server = { stored, ceiling };
+  const { api, ...rest } = renderAt(TAB, {
+    ...agentServer().routes,
+    "GET /v1/auth/me": () => json(200, me()),
+    [`GET ${ACCESS}`]: () =>
+      json(200, {
+        memory_access: server.stored,
+        workspace_ceiling: server.ceiling,
+      }),
+    [`PUT ${ACCESS}`]: async (request: Request) => {
+      const sent = ((await request.json()) as { memory_access: string })
+        .memory_access;
+      if (put) return put(sent);
+      server.stored = sent;
+      return json(200, {
+        memory_access: sent,
+        workspace_ceiling: server.ceiling,
+      });
+    },
+  });
+  const sent = () =>
+    api.calls
+      .filter((call) => call.method === "PUT" && call.path === ACCESS)
+      .map((call) => call.body);
+  return { ...rest, server, sent };
+}
 
 describe("에이전트 기억 탭의 기억 설정", () => {
-  test("a setting above the ceiling is withheld with its reason; saving shows the value read back and no notice", async () => {
-    let stored = "off";
-    const { api } = renderAt(TAB, {
-      ...agentServer().routes,
-      "GET /v1/auth/me": () => json(200, me()),
-      [`GET ${ACCESS}`]: () =>
-        json(200, { memory_access: stored, workspace_ceiling: "read_only" }),
-      [`PUT ${ACCESS}`]: async (request: Request) => {
-        stored = ((await request.json()) as { memory_access: string })
-          .memory_access;
-        return json(200, {
-          memory_access: stored,
-          workspace_ceiling: "read_only",
-        });
-      },
-    });
-    await group();
-    expect(checked()).toEqual(["off"]);
-    expect(radio("끄기").disabled).toBe(false);
-    expect(radio("읽기 전용").disabled).toBe(false);
-    expect(radio("읽고 쓰기").disabled).toBe(true);
-    expect(
-      screen.getByText(
-        "워크스페이스 상한(읽기 전용)보다 높아 고를 수 없습니다.",
-      ),
-    ).toBeTruthy();
-    expect(
-      screen.getByText(
-        "끄기는 지우기가 아닙니다. 끄면 세션에 기억 폴더를 펴지 않을 뿐, 쌓인 기억은 그대로 남습니다.",
-      ),
-    ).toBeTruthy();
-
+  test("a pick is saved at once; one above the workspace's range is not sent, and says why on the button", async () => {
+    const { sent } = memoryTab("off", "read_only");
     const user = await setupUser();
-    await user.click(radio("읽기 전용"));
-    await user.click(await save());
-    await waitFor(() => expect(checked()).toEqual(["read_only"]));
+    const above = await option("읽고 쓰기");
     expect(
-      api.calls
-        .filter((call) => call.method === "PUT")
-        .map((call) => [call.path, call.body]),
-    ).toEqual([[ACCESS, { memory_access: "read_only" }]]);
-    expect(screen.queryByRole("alert")).toBeNull();
+      document.getElementById(above.getAttribute("aria-describedby") ?? "")
+        ?.textContent,
+    ).toBe("워크스페이스에서 정한 범위(읽기 전용)를 넘어 고를 수 없습니다.");
+    expect(above.getAttribute("aria-disabled")).toBe("true");
+    expect(screen.queryAllByText(/끄기는 지우기가 아닙니다/)).toHaveLength(1);
+    await user.click(above);
+    await user.click(await option("읽기 전용"));
+    await waitFor(async () => expect(await picked()).toEqual(["읽기 전용"]));
+    expect(sent()).toEqual([{ memory_access: "read_only" }]);
+    expect(screen.queryAllByText(/끄기는 지우기가 아닙니다/)).toHaveLength(0);
+    // At the range's own edge nothing is held back.
+    expect(
+      document.querySelectorAll('[data-status="memory-capped"]'),
+    ).toHaveLength(0);
   });
 
-  test("a setting saved before the ceiling came down says what the agent works by now and what raising the ceiling brings back", async () => {
-    renderAt(TAB, {
-      ...agentServer().routes,
-      "GET /v1/auth/me": () => json(200, me()),
-      [`GET ${ACCESS}`]: () =>
-        json(200, { memory_access: "read_write", workspace_ceiling: "off" }),
-    });
-    await group();
-    expect(checked()).toEqual(["read_write"]);
-    const capped = document.querySelector('[data-status="memory-capped"]');
-    expect(capped?.textContent).toBe(
-      "워크스페이스 상한 때문에 지금은 끄기로 동작합니다. 상한을 다시 높이면 저장한 설정인 읽고 쓰기로 돌아갑니다.",
+  test("while a pick is being saved, another is not sent", async () => {
+    let answer = (_: Response) => {};
+    const { sent } = memoryTab(
+      "off",
+      "read_write",
+      () =>
+        new Promise((resolve) => {
+          answer = resolve;
+        }),
     );
-    expect(radio("읽기 전용").disabled).toBe(true);
-    expect(radio("읽고 쓰기").disabled).toBe(true);
-  });
-
-  test("a ceiling lowered meanwhile refuses the save, says so, and reads the setting again", async () => {
-    const { api } = renderAt(TAB, {
-      ...agentServer().routes,
-      "GET /v1/auth/me": () => json(200, me()),
-      [`GET ${ACCESS}`]: () =>
-        json(200, { memory_access: "off", workspace_ceiling: "read_write" }),
-      [`PUT ${ACCESS}`]: () =>
-        apiError(
-          400,
-          "MEMORY_ACCESS_ABOVE_CEILING",
-          "The workspace allows its agents' memory no more than read_only",
-        ),
-    });
-    await group();
     const user = await setupUser();
-    await user.click(radio("읽고 쓰기"));
-    await user.click(await save());
-    expect((await screen.findByRole("alert")).textContent).toBe(
-      "그사이 워크스페이스 상한이 낮아져 저장하지 못했습니다. 다시 읽은 상한 안에서 고르세요.",
+    await user.click(await option("읽기 전용"));
+    await user.click(await option("읽고 쓰기"));
+    expect(sent()).toEqual([{ memory_access: "read_only" }]);
+    expect((await group()).getAttribute("aria-busy")).toBe("true");
+    answer(
+      json(200, {
+        memory_access: "read_only",
+        workspace_ceiling: "read_write",
+      }),
     );
-    await waitFor(() =>
-      expect(
-        api.calls.filter(
-          (call) => call.method === "GET" && call.path === ACCESS,
-        ).length,
-      ).toBe(2),
+    await waitFor(async () =>
+      expect((await group()).getAttribute("aria-busy") === null).toBe(true),
     );
-    expect(checked()).toEqual(["off"]);
+    expect(await picked()).toEqual(["읽기 전용"]);
   });
 
-  test("an api without the route shows no setting, and the refusal list still answers", async () => {
+  test("a setting saved before the range was narrowed says what the agent works by now and what widening it brings back", async () => {
+    memoryTab("read_write", "off");
+    expect(await picked()).toEqual(["읽고 쓰기"]);
+    expect(
+      document.querySelector('[data-status="memory-capped"]')?.textContent,
+    ).toBe(
+      "워크스페이스에서 끄기로 정해 지금은 끄기로 동작합니다. 범위를 다시 넓히면 저장해 둔 설정인 읽고 쓰기로 돌아갑니다.",
+    );
+  });
+
+  test.each([
+    [
+      "a range narrowed meanwhile",
+      () => apiError(400, "MEMORY_ACCESS_ABOVE_CEILING", "no more than off"),
+      "그사이 워크스페이스에서 정한 범위가 좁아져 저장하지 못했습니다. 지금 범위 안에서 고르세요.",
+    ],
+    ["a right taken away", () => apiError(403, "FORBIDDEN", "refused"), /권한/],
+  ])(
+    "%s refuses the pick: the reason shows, and the setting is the one the server has now",
+    async (_, answer, text) => {
+      const { server } = memoryTab("off", "read_write", () => {
+        server.stored = "read_only";
+        return answer();
+      });
+      const user = await setupUser();
+      await user.click(await option("읽고 쓰기"));
+      expect((await screen.findByRole("alert")).textContent).toMatch(text);
+      await waitFor(async () => expect(await picked()).toEqual(["읽기 전용"]));
+    },
+  );
+
+  test("an api without the route shows no setting, and the list of what was not written still answers", async () => {
     renderAt(TAB, {
       ...agentServer().routes,
       "GET /v1/auth/me": () => json(200, me()),
     });
     await screen.findByText("아직 이 기록을 볼 수 없습니다");
-    expect(screen.queryByRole("radiogroup", { name: "기억 설정" })).toBeNull();
+    expect(screen.queryByRole("group", { name: "기억 설정" }) === null).toBe(
+      true,
+    );
+    expect(screen.queryAllByRole("alert")).toHaveLength(0);
+  });
+
+  test("a setting that could not be read says so instead of leaving the row out", async () => {
+    renderAt(TAB, {
+      ...agentServer().routes,
+      "GET /v1/auth/me": () => json(200, me()),
+      [`GET ${ACCESS}`]: () => apiError(403, "FORBIDDEN", "refused"),
+    });
+    await screen.findByText("아직 이 기록을 볼 수 없습니다");
+    await waitFor(() => expect(screen.queryAllByRole("alert")).toHaveLength(1));
   });
 });

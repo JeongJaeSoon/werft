@@ -39,7 +39,7 @@ import {
   slackInstallations,
   workspaces,
 } from "../schema.ts";
-import { sqlList } from "../schema-shared.ts";
+import { type PersonKind, sqlList } from "../schema-shared.ts";
 
 type RoutineProposalState = "open" | "started" | "expired";
 
@@ -76,6 +76,8 @@ export const ROUTINE_SKIP_REASON_VALUES = [
   "budget_zero",
   "provider_refused",
   "membership_unconfirmed",
+  "guest_instructions",
+  "writer_unconfirmed",
   "channel_shared",
   "sharing_unconfirmed",
   "unchanged",
@@ -112,6 +114,10 @@ export const routines = pgTable(
     createdByUserId: uuid("created_by_user_id"),
     name: text().notNull(),
     instructions: text().notNull(),
+    // Who wrote them last and what they were to the workspace then. Both null
+    // on a routine from before they were kept, whose maker wrote them.
+    instructionsByUserId: uuid("instructions_by_user_id"),
+    instructionsByKind: text("instructions_by_kind").$type<PersonKind>(),
     schedule: jsonb().$type<RoutineSchedule>().notNull(),
     timeZone: text("time_zone").$type<RoutineTimeZone>().notNull(),
     installationId: uuid("installation_id").notNull(),

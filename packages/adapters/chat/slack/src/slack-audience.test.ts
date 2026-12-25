@@ -149,6 +149,22 @@ describe("createSlackAudience", () => {
     expect(recorded.map(([, shared]) => shared)).toEqual([true, false]);
   });
 
+  test("a fresh question asks what the author is whatever is kept, and keeps the answer", async () => {
+    let user: Partial<SlackUser> = {};
+    const { audience, calls } = audienceWith(
+      async () => "internal",
+      async () => user,
+    );
+    expect(await audience.unheardReason(question)).toBeNull();
+    user = { is_restricted: true };
+    expect(await audience.unheardReason(question)).toBeNull();
+    expect(await audience.unheardReason({ ...question, fresh: true })).toBe(
+      "guest_author",
+    );
+    expect(await audience.unheardReason(question)).toBe("guest_author");
+    expect(calls.filter((call) => call.startsWith("users"))).toHaveLength(2);
+  });
+
   test("Slack not answering, or no bot token, is unconfirmed and keeps nothing", async () => {
     let fail = true;
     const { audience, calls, recorded } = audienceWith(async () => {

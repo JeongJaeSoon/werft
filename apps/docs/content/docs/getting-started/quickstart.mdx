@@ -1,161 +1,246 @@
 ---
-title: "SDK 설치부터 첫 세션까지"
-description: "@werft-ai/sdk를 설치해 클라이언트를 만들고 세션 생성·스트리밍·승인·닫기까지 한 번에 끝냅니다."
+title: "API로 첫 세션까지"
+description: "curl로 세션 생성·답 읽기·승인·닫기까지 한 번에 끝냅니다."
 ---
 
-SDK·HTTP API 개발자가 `@werft-ai/sdk`를 설치해 클라이언트를 만들고, 세션 시작·이벤트 스트리밍·권한 승인·후속 메시지·세션 닫기까지 한 번에 끝내는 과정을 안내한다.
+{/*
+Every ```bash block on this page runs, in order, in one `bash -euo pipefail`,
+in CI (the `quickstart` job, tests/e2e/quickstart.sh). The hidden ones in
+comments answer as the demo owner and check results. Keep illustrative commands
+in `sh`, `json`, or `text` blocks. Code blocks must stay byte-identical in the
+en and ja pages, and no comment may hold a star-slash.*/}
+
+HTTP API 개발자가 `curl`만으로 세션을 만들고, 답을 읽고, 권한 요청을 사람에게 받아 이어 가고, 세션을 닫는 과정을 안내한다. 순서대로 한 터미널에서 실행한다.
 
 ## 준비물
 
-| 항목 | 값 또는 조건 |
-| --- | --- |
-| 서버 주소 | Werft 서버 URL (개발용 서버: `http://127.0.0.1:3000`) |
-| API key | `csp_`로 시작, `sessions:read`·`sessions:write`·`sessions:control` 스코프 |
-| 런타임 | Node 20.3 이상 또는 Bun |
-| 에이전트 ID | `WERFT_AGENT_ID` 환경 변수 |
+`curl`, `jq`, `uuidgen`과 Werft 서버가 필요하다. 서버가 없으면 아래 1절에서 로컬 시험 서버를 띄운다. 이때는 `git`과 Docker도 필요하다([준비물](/run-server/dev-server#준비물)).
 
-서버가 없으면 [로컬 개발 서버](/run-server/dev-server)를 `--fake-model`로 띄우고 [API key](/run-server/dev-server#api-key-받기)를 받는다. 운영 중인 서버는 웹 콘솔에서 key를 발급한다([API 키](/api-keys)). 아직 에이전트가 없으면 웹 콘솔에서 [에이전트 만들기](/agents/create)대로 `fake-messages` 연결을 쓰는 에이전트를 만들고, 월 예산을 정하고, **게시**를 누른다. 게시하지 않은 에이전트로 세션을 만들면 `404 NOT_FOUND`다. [월 예산](/usage-and-limits)이 $0이면 `409 AGENT_NOT_RUNNABLE`(`agent_budget_zero`)이다. 에이전트 ID는 `GET /v1/usable-agents`가 주는 `id`다.
+## 1. 서버와 키 준비하기 [#server-and-key]
 
-## 1. 패키지 설치
-
-작업 디렉터리를 만들고 npm에서 `@werft-ai/sdk` 릴리스(`latest` dist-tag)를 설치한다. SDK 패키지는 Apache License 2.0이고, 서버와 저장소 나머지는 PolyForm Small Business License 1.0.0을 따른다.
+**서버가 없을 때**는 저장소를 받아 로컬 시험 서버를 띄운다. 모델 대신 대본대로 답하는 fake 모델을 쓰므로 모델 계정이 없어도 된다. 첫 실행은 이미지를 빌드하느라 몇 분 걸린다.
 
 ```sh
-mkdir my-werft-app && cd my-werft-app
-npm init -y
-npm pkg set type=module
-npm install @werft-ai/sdk
+git clone https://github.com/JeongJaeSoon/werft.git
+cd werft
 ```
-
-## 2. 클라이언트 만들기와 연결 확인 [#create-a-client]
-
-`new Werft()`에 서버 주소(`baseUrl`)와 API key(`apiKey`)를 넘긴다. `baseUrl`에는 `/v1`을 붙이지 않으며, 옵션을 빼면 `WERFT_BASE_URL`과 `WERFT_API_KEY` 환경 변수를 읽는다(둘 중 하나라도 없으면 `TypeError`). API key 유출을 막기 위해 브라우저 환경과 loopback이 아닌 `http://` 주소는 기본으로 거절한다. 재시도·timeout·오류 클래스는 [TypeScript SDK 레퍼런스](/sdk)에 있다.
-
-1. `werft.ts` 파일을 만든다.
-
-```ts title="werft.ts"
-import { Werft } from "@werft-ai/sdk";
-
-export const werft = new Werft({
-  baseUrl: process.env.WERFT_BASE_URL ?? "http://127.0.0.1:3000",
-  apiKey: process.env.WERFT_API_KEY,
-});
-```
-
-2. `check.ts`로 key의 주인과 스코프를 확인한다.
-
-```ts title="check.ts"
-import { werft } from "./werft.ts";
-
-const me = await werft.auth.me();
-console.log(me.principal.kind, me.scopes);
-```
-
-3. 스크립트를 실행한다. Node 22.18 이상과 Bun은 `.ts`를 바로 실행하며, 이전 Node에서는 `npx tsx check.ts`를 쓴다. key가 틀리면 `APIError`(401), 서버에 닿지 않으면 `ConnectionError`가 난다.
 
 ```bash
-WERFT_API_KEY=csp_… node check.ts
+scripts/local.sh up --fake-model
+API=http://127.0.0.1:3000
+KEY=$(scripts/local.sh demo-key --scopes sessions:read,sessions:write,sessions:control)
 ```
 
-## 3. 세션 만들고 답 읽기
+**운영 중인 서버가 있을 때**는 위 두 블록 대신 서버 주소와 웹 콘솔에서 발급한 키를 넣는다([API 키](/api-keys)). 키에는 `sessions:read`, `sessions:write`, `sessions:control` scope가 필요하다. 주소에 `/v1`은 붙이지 않는다. 키는 서버에서만 쓰고 브라우저 코드, 저장소, 로그에 넣지 않는다.
 
-세션은 에이전트의 지금 설정으로 돌며, 그 설정이 고정한 연결·모델·런타임·권한 모드를 따른다. 지금 설정이 바뀌면 새 세션은 바로, 끝나지 않은 세션은 다음 턴부터 그 설정을 쓴다(미리보기 세션은 제외). 아래 예제는 개발용 서버의 `--fake-model`과 읽기 전용 `sample-app` 저장소를 기준으로 `GATE-SPEC {…}` 대본을 보낸다. 실제 Claude 모델이 연결된 서버에서는 평범한 문장을 보낸다.
-
-1. 세션을 생성하고 첫 turn이 끝날 때까지 기다린 뒤 이벤트 스트림에서 모델 응답을 읽는 `first-session.ts`를 만든다.
-
-```ts title="first-session.ts"
-import { waitForTurn } from "@werft-ai/sdk";
-import { werft } from "./werft.ts";
-
-const created = await werft.sessions.create({
-  agent_id: process.env.WERFT_AGENT_ID ?? "",
-  repository_id: "sample-app",
-  message: 'GATE-SPEC {"id":"hello","steps":[],"final":"hello from Werft"}',
-});
-console.log(created.session_id, created.status);
-
-const turn = await waitForTurn(werft, created.session_id, created.turn_id, {
-  signal: AbortSignal.timeout(5 * 60_000),
-});
-console.log(`turn ${turn.turn_id}: ${turn.status}`);
-
-const stream = werft.sessions.events.stream(created.session_id);
-for await (const event of stream) {
-  if (event.kind === "assistant") {
-    console.log((event.payload as { text?: string }).text);
-  }
-  if (event.kind === "result") break;
-}
-stream.close();
+```sh
+API=https://werft.example.com
+KEY=<api-key>
 ```
 
-2. `WERFT_API_KEY=csp_… WERFT_AGENT_ID=… node first-session.ts`로 실행한다.
+## 2. 키를 확인하고 에이전트 고르기 [#create-a-client]
 
-`sessions.create`는 요청을 접수(`status: "queued"`)할 뿐이며 `Idempotency-Key`를 SDK가 자동 생성해 재시도에도 같은 값을 보낸다. 처음에는 워커 기동과 저장소 clone 때문에 수십 초 걸린다. `waitForTurn`은 2초마다 turn 상태를 확인해 종료 상태(`completed`·`failed`·`interrupted`·`cancelled`·`outcome_unknown`)가 되면 돌아온다. `failed`도 예외가 아니라 상태 값이므로, 작업 완료 여부는 이벤트로 판단하고 스트림은 직접 `stream.close()`로 닫는다.
+모든 요청에 붙일 헤더를 `H`에 넣고 키를 확인한다. `owner_id`가 오면 된다.
 
-## 4. 권한 승인, 후속 메시지, 세션 닫기
-
-작업 공간 규칙은 Write·Edit 도구로 `.kube/` 같은 자격 증명 폴더 아래 파일을 쓸 때 권한 모드와 관계없이 사람에게 묻는다. `auto`에서도 분류기에 넘기지 않으므로 이 예시는 `.kube/hello.txt` 쓰기로 권한 요청을 보여 준다. `.claude/` 아래 쓰기는 `auto`에서 분류기가 본다([권한](/agents/permissions#workspace-rule-groups)). 세션이 권한을 물으면 상태가 `needs_input`이 되며, 개인·에이전트 API key는 답할 수 없다(`403 FORBIDDEN`, `reason_code: web_session_required`). 스크립트가 turn을 기다리는 동안 웹 콘솔이나 Slack에서 로그인한 사람이 허용하면 turn이 끝난다(30분 동안 답이 없으면 거절로 종료).
-
-1. `.kube/hello.txt` 쓰기 승인, 후속 메시지 실행, 세션 닫기까지 이어지는 `approve-and-close.ts`를 만든다.
-
-```ts title="approve-and-close.ts"
-import { closeResult, waitForReceipt, waitForTurn } from "@werft-ai/sdk";
-import { werft } from "./werft.ts";
-
-const signal = AbortSignal.timeout(5 * 60_000);
-
-const created = await werft.sessions.create({
-  agent_id: process.env.WERFT_AGENT_ID ?? "",
-  repository_id: "sample-app",
-  message: `GATE-SPEC ${JSON.stringify({
-    id: "first",
-    steps: [{ tool: "Write", input: { file_path: ".kube/hello.txt", content: "alpha\n" } }],
-    final: "wrote .kube/hello.txt",
-  })}`,
-});
-const sessionId = created.session_id;
-
-let pending = await werft.sessions.requests.list(sessionId, { signal });
-while (pending.length === 0) {
-  await new Promise((resolve) => setTimeout(resolve, 2000));
-  pending = await werft.sessions.requests.list(sessionId, { signal });
-}
-if (pending[0]?.kind === "permission") {
-  console.log("asked:", pending[0].tool, pending[0].input);
-}
-
-// A workspace key cannot answer: allow the request in the web console or Slack.
-const first = await waitForTurn(werft, sessionId, created.turn_id, { signal });
-console.log(`turn ${first.turn_id}: ${first.status}`);
-
-const sent = await werft.sessions.messages.send(sessionId, {
-  message:
-    'GATE-SPEC {"id":"second","steps":[{"tool":"Bash","input":{"command":"cat .kube/hello.txt","description":"read .kube/hello.txt"}}],"final":"read it"}',
-});
-const second = await waitForTurn(werft, sessionId, sent.turn_id, { signal });
-console.log(`turn ${second.turn_id}: ${second.status}`);
-
-const { revision } = await werft.sessions.get(sessionId);
-const accepted = await werft.sessions.close(sessionId, {
-  expected_revision: revision,
-  reason: "first session done",
-});
-const receipt = await waitForReceipt(werft, accepted.receipt_id, { signal });
-console.log(`close: ${receipt.status}`, closeResult(receipt));
+```bash
+H=(-H "Authorization: Bearer $KEY" -H 'Content-Type: application/json')
+curl -sS "$API/v1" "${H[@]}" | jq .
 ```
 
-2. 스크립트를 실행하고 `asked: Write`가 찍히면 웹 콘솔이나 Slack에서 요청을 허용한다.
+이 키로 쓸 수 있는 에이전트를 본다.
 
-같은 세션에 보낸 두 번째 메시지는 같은 작업 트리와 Claude Code 대화에서 이어서 돌며, 읽기 명령은 권한을 묻지 않는다. `sessions.close`는 현재 `revision`을 `expected_revision`으로 넘겨야 하고(`REVISION_CONFLICT`는 자동 재시도하지 않음), 진행 중인 turn을 끝내고 checkpoint를 남긴 뒤 세션을 `closed`로 바꾼다. 닫힌 세션에는 메시지를 더 보낼 수 없다(`409 SESSION_CLOSED`).
+```bash
+curl -sS "$API/v1/usable-agents" "${H[@]}" | jq '.items[] | {slug, id}'
+```
 
-<Callout type="info" title="HTTP API로 같은 흐름 실행하기">
-이 예시에서 `POST /v1/sessions/{id}/answers`를 제외한 모든 요청에 `Authorization: Bearer <key>`를 붙인다. 모든 POST 요청에는 `Idempotency-Key`도 필요하다. 같은 흐름은 [`POST /v1/sessions`](/reference/http-api/sessions/createSession) → [`GET /v1/sessions/{id}/turns/{turn_id}`](/reference/http-api/messages-and-turns/getSessionTurn) → [`GET /v1/sessions/{id}/events`](/reference/http-api/events/streamSessionEvents) → [`GET /v1/sessions/{id}/pending-requests`](/reference/http-api/pending-requests/listPendingRequests) → [`POST /v1/sessions/{id}/answers`](/reference/http-api/pending-requests/answerPendingRequest)(웹 로그인 쿠키 + `X-Requested-With: werft-web`) → [`POST /v1/sessions/{id}/messages`](/reference/http-api/messages-and-turns/appendSessionMessage) → [`POST /v1/sessions/{id}/close`](/reference/http-api/session-control/closeSession) 순이며, 전체 curl 예제는 [API 유즈케이스 가이드](/reference/api-guide)에 있다.
-</Callout>
+일을 맡길 에이전트의 id를 `WERFT_AGENT_ID`에 넣는다. `release-notes`는 로컬 시험 서버의 에이전트다. 운영 중인 서버에서는 위 목록의 `slug`로 바꾼다.
+
+```bash
+AGENT_SLUG=release-notes
+export WERFT_AGENT_ID=$(curl -sS "$API/v1/usable-agents" "${H[@]}" |
+  jq -r --arg slug "$AGENT_SLUG" '.items[] | select(.slug == $slug) | .id')
+echo "$WERFT_AGENT_ID"
+```
+
+{/*
+```bash
+curl -sS "$API/v1" "${H[@]}" | jq -e '.owner_id != null'
+test -n "$WERFT_AGENT_ID"
+```
+*/}
+
+목록이 비어 있으면 웹 콘솔에서 [에이전트를 만들고](/agents/create) 월 예산을 정한 뒤 **게시**를 누른다.
+
+## 3. 세션을 만들고 답 읽기
+
+세션을 만들면 첫 메시지가 1번 턴이 된다. `GATE-SPEC {…}`는 로컬 시험 서버의 fake 모델이 읽는 대본이다. 실제 모델을 쓰는 서버에서는 `MESSAGE`에 평범한 문장을 넣는다.
+
+```bash
+MESSAGE='GATE-SPEC {"id":"hello","steps":[],"final":"hello from Werft"}'
+created=$(curl -sS "$API/v1/sessions" "${H[@]}" -H "Idempotency-Key: $(uuidgen)" \
+  -d "$(jq -nc --arg m "$MESSAGE" '{agent_id: env.WERFT_AGENT_ID, message: $m}')")
+echo "$created" | jq .
+SID=$(echo "$created" | jq -r .session_id)
+```
+
+```json
+{
+  "session_id": "…",
+  "turn_id": "1",
+  "receipt_id": "…",
+  "receipt_status": "accepted",
+  "status": "queued"
+}
+```
+
+{/*
+```bash
+echo "$created" | jq -e '.status == "queued" and .turn_id == "1"'
+```
+*/}
+
+`queued`는 접수했다는 뜻이다. 작업용 컨테이너를 띄우느라 첫 턴은 수십 초 걸릴 수 있다. 턴이 끝날 때까지 기다린다.
+
+```bash
+wait_turn() {
+  until curl -sS "$API/v1/sessions/$SID/turns/$1" "${H[@]}" |
+    jq -e '.status | IN("completed", "failed", "interrupted", "cancelled", "outcome_unknown")' >/dev/null; do
+    sleep 2
+  done
+  curl -sS "$API/v1/sessions/$SID/turns/$1" "${H[@]}" | jq -r .status
+}
+wait_turn 1
+```
+
+`completed`가 나오면 이벤트에서 에이전트의 답을 읽는다. 스트림은 스스로 닫히지 않으므로 5초 뒤에 끊는다. 이때 나오는 `curl: (28) … timed out`은 오류가 아니다.
+
+```bash
+read_answers() {
+  { curl -sSN --max-time 5 "$API/v1/sessions/$SID/events" "${H[@]}" || true; } |
+    awk '/^event: assistant/ { getline; sub(/^data: /, ""); print }' |
+    jq -r '.data.text // empty'
+}
+read_answers
+```
+
+```text
+hello from Werft
+```
+
+{/*
+```bash
+test "$(wait_turn 1)" = completed
+read_answers | grep -qx 'hello from Werft'
+```
+*/}
+
+`completed`는 턴이 정상으로 끝났다는 뜻일 뿐이다. 일을 다 했는지는 답과 도구 결과로 판단한다. `failed`가 나오면 같은 스트림의 `error` 이벤트를 본다.
+
+## 4. 메시지를 더 보내고 승인받기
+
+같은 세션에 메시지를 보내면 같은 작업 공간과 대화에서 이어서 일한다. 이 예시는 `.kube/` 아래에 파일을 쓰는데, 자격 증명 폴더에 쓰는 일은 늘 사람에게 묻는다([권한](/agents/permissions#workspace-rule-groups)). 그래서 턴이 멈추고 권한 요청이 생긴다.
+
+```bash
+MESSAGE='GATE-SPEC {"id":"write","steps":[{"tool":"Write","input":{"file_path":".kube/hello.txt","content":"hello\n"}}],"final":"wrote .kube/hello.txt"}'
+TURN=$(curl -sS "$API/v1/sessions/$SID/messages" "${H[@]}" -H "Idempotency-Key: $(uuidgen)" \
+  -d "$(jq -nc --arg m "$MESSAGE" '{message: $m}')" | jq -r .turn_id)
+```
+
+{/*
+```bash
+test "$TURN" = 2
+```
+*/}
+
+요청이 생길 때까지 기다렸다가 읽는다.
+
+```bash
+until curl -sS "$API/v1/sessions/$SID/pending-requests" "${H[@]}" |
+  jq -e '.items | length > 0' >/dev/null; do
+  sleep 2
+done
+curl -sS "$API/v1/sessions/$SID/pending-requests" "${H[@]}" |
+  jq '.items[] | {request_id, kind, tool, input}'
+```
+
+API 키로는 답할 수 없다(`403 FORBIDDEN`). 웹 콘솔에 로그인해 **수신함**에서 이 요청을 허용한다. 로컬 시험 서버의 콘솔은 `http://127.0.0.1:3000`이고, 로그인할 계정은 [데모 계정](https://github.com/JeongJaeSoon/werft/blob/main/docs/quickstart.md#웹-콘솔-데모-계정)에 있다.
+
+{/*
+```bash
+OWNER_COOKIE=$(curl -sS -o /dev/null -D - "$API/v1/auth/login" -H 'Content-Type: application/json' \
+  -H 'X-Requested-With: werft-web' -d '{"email":"demo-owner@example.test","password":"demo-local-only"}' |
+  sed -n 's#^[Ss]et-[Cc]ookie: \(__Host-werft_session=[^;]*\).*#\1#p')
+test -n "$OWNER_COOKIE"
+WEB=(-H "Cookie: $OWNER_COOKIE" -H 'X-Requested-With: werft-web' -H 'Content-Type: application/json')
+REQ=$(curl -sS "$API/v1/sessions/$SID/pending-requests" "${H[@]}" | jq -r '.items[0].request_id')
+curl -sS "$API/v1/sessions/$SID/answers" "${WEB[@]}" -H "Idempotency-Key: $(uuidgen)" \
+  -d "$(jq -nc --arg r "$REQ" '{request_id: $r, kind: "permission", action: "allow"}')" |
+  jq -e '.receipt_status == "accepted"'
+```
+*/}
+
+허용하면 턴이 이어진다. 끝날 때까지 기다렸다가 답을 읽는다. 스트림은 처음부터 다시 오므로 앞 턴의 답도 함께 나온다.
+
+```bash
+wait_turn "$TURN"
+read_answers
+```
+
+```text
+completed
+hello from Werft
+wrote .kube/hello.txt
+```
+
+{/*
+```bash
+test "$(wait_turn "$TURN")" = completed
+read_answers | grep -qx 'wrote .kube/hello.txt'
+```
+*/}
+
+## 5. 세션 닫기
+
+지금 `revision`을 `expected_revision`으로 넣어 닫는다. 닫기는 접수된 뒤에 진행되므로 receipt가 끝날 때까지 기다린다.
+
+```bash
+REV=$(curl -sS "$API/v1/sessions/$SID" "${H[@]}" | jq .revision)
+RECEIPT=$(curl -sS "$API/v1/sessions/$SID/close" "${H[@]}" -H "Idempotency-Key: $(uuidgen)" \
+  -d "{\"expected_revision\":$REV,\"reason\":\"first session done\"}" | jq -r .receipt_id)
+until curl -sS "$API/v1/receipts/$RECEIPT" "${H[@]}" |
+  jq -e '.status | IN("succeeded", "failed")' >/dev/null; do
+  sleep 2
+done
+curl -sS "$API/v1/sessions/$SID" "${H[@]}" | jq -r .admission_state
+```
+
+{/*
+```bash
+curl -sS "$API/v1/sessions/$SID" "${H[@]}" | jq -e '.admission_state == "closed"'
+```
+*/}
+
+`closed`가 나오면 끝이다. 닫힌 세션에는 메시지를 더 보낼 수 없다(`409 SESSION_CLOSED`).
+
+로컬 시험 서버를 다 썼으면 내린다. 이 명령은 그 서버의 **모든 데이터**를 지운다.
+
+```bash
+scripts/local.sh down
+```
+
+## 막혔을 때
+
+| 응답 | 조치 |
+| --- | --- |
+| `401 UNAUTHORIZED` | 키가 없거나 틀렸거나 폐기됐다. `KEY`를 다시 넣고 `H`를 다시 만든다 |
+| `403 FORBIDDEN` | 키에 필요한 scope가 없다. scope를 넣어 새 키를 발급한다 |
+| `404 NOT_FOUND`(세션 만들기) | 에이전트 id가 틀렸거나 아직 게시하지 않은 에이전트다 |
+| `409 AGENT_NOT_RUNNABLE` | 에이전트가 지금 일할 수 없다. `agent_budget_zero`이면 [월 예산](/usage-and-limits)을 정한다 |
+| `429`·`503` | `Retry-After` 초만큼 기다린 뒤 같은 `Idempotency-Key`와 본문으로 다시 보낸다 |
 
 ## 다음 단계
 
-- [TypeScript SDK 레퍼런스](/sdk): 클라이언트 옵션, 오류 클래스, 재시도, 감싸는 메서드 목록
+- [HTTP API 가이드](/reference/api-guide): 질문에 답하기, 멈추기, push, 산출물 받기까지 일 단위 예제
+- [HTTP API 개요](/reference): 인증, 오류 형식, 재시도, 페이지네이션 규칙
 - [세션 시작](/sessions/start): 세션 생성 필드와 오류
-- [승인 대기와 재개](/sessions/waiting-and-resume): 권한 요청·질문 응답과 세션 재개
-- [스트리밍 받기](/messages/streaming): SSE 이벤트 종류와 재연결
+- [이벤트 스트리밍 받기](/messages/streaming): 이벤트 종류와 재연결

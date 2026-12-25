@@ -40,15 +40,15 @@ Werft サーバーは API（Webコンソール含む）、scheduler、reconciler
 | 2 | モデル接続と既定モデル | `/settings/workspace/model-connections` | [コンソール接続とモデル一覧](/run-server/self-hosting/model-connections#1-콘솔-연결과-모델-목록) |
 | 3 | チーム作成とメンバー招待・ロール | `/members/teams`、`/members` | [メンバー](/members)、[権限](/agents/permissions) |
 | 4 | エージェント作成・カード編集・公開 | `/agents/new`、`/agents/<agent-id>?tab=settings` | [エージェント作成](/agents/create)、[指示と役割](/agents/instructions-and-roles) |
-| 5 | Slack 接続・ホームチャンネル・ゲスト設定 | `/settings/workspace/integrations/slack`、`/agents/<agent-id>?tab=slack` | [Slack](/integrations/slack)、[初回設置](/run-server/self-hosting/first-install) |
+| 5 | Slack 接続・ホームチャンネル | `/settings/workspace/integrations/slack`、`/agents/<agent-id>?tab=slack` | [Slack](/integrations/slack)、[初回設置](/run-server/self-hosting/first-install) |
 | 6 | GitHub App・リポジトリ・アカウント連携 | `/settings/workspace/integrations/github`、`/settings/linked-accounts/github` | [GitHub](/integrations/github) |
-| 7 | ワークスペース MCP サーバーとスキル | `/settings/workspace/mcp-servers`、`/settings/workspace/skills`、`/agents/<agent-id>?tab=settings#set-mcp` | [ワークスペース MCP サーバー](/agents/permissions#workspace-mcp-servers)、[スキル](/agents/skills) |
+| 7 | ワークスペース MCP サーバーとスキル | `/settings/workspace/mcp-servers`、`/settings/workspace/skills`、`/agents/<agent-id>?tab=connect` | [ワークスペース MCP サーバー](/agents/permissions#workspace-mcp-servers)、[スキル](/agents/skills) |
 | 8 | エージェントの月間予算と実行上限 | `/agents/<agent-id>?tab=settings`、`/settings/workspace/limits` | [使用量と上限](/usage-and-limits) |
 | 9 | 記憶（段階の選択を含む、既定は `off`）・使用量・監査ログ | `/agents/<agent-id>?tab=memory`、`/operations/usage`、`/audit-log` | [記憶](/agents/memory)、[監査ログ](/run-server/self-hosting/users-and-keys#6-감사-기록과-보존-기간) |
 
 確認用のチーム・エージェント・接続には日付付きの名前（例：`setup-test-1205`）を使うと本番データと混ざりません。Slack 接続後は `/settings/linked-accounts/slack` で自分のアカウントを連携し、スレッド承認カードとチャンネル緊急停止の動作も確認します（[Slack での利用](/integrations/slack-use)）。
 
-ワークスペース管理者は `POST /v1/workspaces/{id}/emergency-stop` でワークスペース全体の作業をまとめて止め、`POST /v1/workspaces/{id}/reenable` で再開します。この停止と再開をする画面は準備中で、それまでは例外として admin のログインセッションで API を呼びます。どちらも理由が必須で、ログイン済みの管理者だけが呼べ、API キーは拒否されます。現在の値は `GET /v1/auth/me` の `workspace.settings.kill_switch` です。停止中は新しいセッション、セッション入力、外部接続が `reason_code: workspace_stopped` で拒否されます（[セッションのライフサイクル](/sessions/lifecycle)）。停止がすべてを止めるのは、api pod がすべて新しいバージョンになってからです。ロールアウト中は旧バージョンの api pod が、停止中のワークスペースの新しいセッション、セッション入力、外部接続を受け付けることがあるため、アップグレード中に停止した場合は、ロールアウト完了後に停止が効いているか再確認してください。
+ワークスペース管理者は **設定 > 組織設定 > 一般** の **すべてのエージェントを緊急停止**（`POST /v1/workspaces/{id}/emergency-stop`）でワークスペース全体の作業をまとめて止め、同じ場所の **オンにする**（`POST /v1/workspaces/{id}/reenable`）で再開します。どちらも理由が必須で、ログイン済みの管理者だけが呼べ、API キーは拒否されます。現在の値は `GET /v1/auth/me` の `workspace.settings.kill_switch` です。停止中は新しいセッション、セッション入力、外部接続が `reason_code: workspace_stopped` で拒否されます（[セッションのライフサイクル](/sessions/lifecycle)）。停止がすべてを止めるのは、api pod がすべて新しいバージョンになってからです。ロールアウト中は旧バージョンの api pod が、停止中のワークスペースの新しいセッション、セッション入力、外部接続を受け付けることがあるため、アップグレード中に停止した場合は、ロールアウト完了後に停止が効いているか再確認してください。
 
 ### エージェントの月間予算 [#팀-월-예산-한도]
 
@@ -64,7 +64,7 @@ Werft サーバーは API（Webコンソール含む）、scheduler、reconciler
 | --- | --- | --- |
 | モデル接続は社内の LiteLLM 一つだけです。成果判定の接続（`openai_decisions`）は[下](#decisions-connection)を参照します | `bun run settings:k8s export` の結果の `connections` を確認します（[モデル接続](/run-server/self-hosting/model-connections)）。インストールしたバージョンの checkout、Bun、`kubectl` が必要です。結果には保存したキーの末尾 4 文字（`last4`）が含まれるため、チケットやチャットに貼りません | `openai_decisions` を除く接続は、`kind` が `litellm` で `endpoint` が社内の LiteLLM の一つだけです。ほかに有効な接続があれば、使うエージェントがなくても異なります。`openai_decisions` 接続はないか、`endpoint` が社内の LiteLLM です（`endpoint` がなければ `api.openai.com` になるため異なります）。無効化した接続は結果に出ません |
 | LiteLLM を経由した Claude セッションで auto mode の判定が出ます | [下](#auto-mode-check) | `/status` の `Auto mode server` が `Enabled` |
-| 許可アドレスに LLM サービスのアドレスと GitHub API のアドレスがなく、公開 Web の読み取りがオフです | **設定 > システム設定 > 外部サイトへのアクセス** 画面、または `GET /v1/workspace/egress-destinations`（ログインセッションのみで API キーは拒否されます）を確認します（[許可アドレス](/agents/network-access)）。公開 Web の読み取りは、その画面と各エージェントの **権限** タブの **公開 Web の読み取り** を確認します | ワークスペースとエージェントのどの行にも LLM サービスのアドレス（`api.anthropic.com`、`api.openai.com`、組織が使うほかのサービス）と `api.github.com` がなく、それらを含む `*.` の行（例: `*.anthropic.com`）もない。公開 Web の読み取りはすべてオフ |
+| 許可アドレスに LLM サービスのアドレスと GitHub API のアドレスがなく、公開 Web の読み取りがオフです | **設定 > システム設定 > 外部サイトへのアクセス** 画面、または `GET /v1/workspace/egress-destinations`（ログインセッションのみで API キーは拒否されます）を確認します（[許可アドレス](/agents/network-access)）。公開 Web の読み取りは、その画面と各エージェントの **接続** タブの **公開 Web の読み取り** を確認します | ワークスペースとエージェントのどの行にも LLM サービスのアドレス（`api.anthropic.com`、`api.openai.com`、組織が使うほかのサービス）と `api.github.com` がなく、それらを含む `*.` の行（例: `*.anthropic.com`）もない。公開 Web の読み取りはすべてオフ |
 | WebFetch の事前ドメイン確認がオフです | ワークスペースごとに、**設定 > 組織設定 > 一般** の **WebFetch の事前ドメイン確認(Anthropic)**、または `GET /v1/auth/me` の `workspace.settings.web_fetch_preflight` を確認します | オフ（`false`、既定値） |
 | GitHub の個人接続用 App（ロール `personal`）を登録しません | `/settings/workspace/integrations/github` の App 一覧（[GitHub](/integrations/github)） | 個人接続用の App がない。このバージョンの App ロールは `author`（画面では **作成用**）と `reviewer`（**レビュー承認用**）だけ。**メンバーの GitHub アカウント連携** が有効でも、この行には関係ありません |
 | worker 隔離確認 Job の判定 | `kubectl -n werft-workers logs job/werft-isolation-check` を確認します。worker が release namespace にあるインストールは `-n werft` です。`worker.vm.runtimeClassName` を設定したインストールは `job/werft-isolation-check-vm` も確認します（[確認](/run-server/self-hosting/kubernetes#확인)、[ノードのポートの行を読む](/run-server/self-hosting/kubernetes#node-ports)） | 各 Job の最後の行が `isolated` で、`node port` の行に `WARNING` も `UNKNOWN` もない。`isolated` でもそのような行があれば「異なる」と記録し、理由を書きます |
@@ -101,7 +101,7 @@ Werft には Codex ランタイムがないため、点検対象の Codex セッ
 - [バックアップと復元](/run-server/self-hosting/backup-and-restore) · [停止と削除](/run-server/self-hosting/stop-and-remove)
 - [容量計画・変更](/run-server/self-hosting/capacity) · [障害復旧](/run-server/self-hosting/recover) · [セキュリティ事故への対応](/run-server/self-hosting/incident-response) · [Docker ホスト保守](/run-server/self-hosting/docker-host-maintenance)
 - [設定・キー・ポート](/run-server/self-hosting/reference/configuration) · [ストレージと上限](/run-server/self-hosting/reference/storage) · [配布パッケージ契約](/run-server/self-hosting/reference/packages)
-- [観測・ログ・トレース・Datadog](/run-server/self-hosting/observability) · [SDK サンプル](/reference/examples)
+- [観測・ログ・トレース・Datadog](/run-server/self-hosting/observability)
 
 ## 旧 URL 案内 [#이전-주소-안내]
 
@@ -135,6 +135,6 @@ Werft には Codex ランタイムがないため、点検対象の Codex セッ
 <a id="サーバーに接続する" />
 <a id="서버에-붙기" />
 
-[SDK クライアント](/sdk)
+[API で最初のセッションまで](/getting-started/quickstart)
 
 </details>

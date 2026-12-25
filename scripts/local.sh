@@ -39,8 +39,8 @@
 # `up` runs the real Messages API: tests/fixtures/settings/real-model.json,
 # which migrate imports, the caller's ANTHROPIC_API_KEY, stored on the
 # `anthropic` connection by the seed step below when there is one, and a
-# session cost of 3 USD and a turn time of 600 s, which the demo owner saves
-# in the console's execution settings (real_model_settings). The key is
+# session cost of 3 USD, which the demo owner saves in the console's session
+# rules (real_model_settings). The key is
 # optional: it comes from the shell or, failing that, the repository's .env, and
 # without it the stack still starts on this overlay with its connection waiting
 # for a key (no session runs) until the key is entered on the console's model
@@ -453,12 +453,12 @@ demo_accounts() {
   [ "${LOCAL_DEMO_DATA:-1}" = 0 ] || demo_data
 }
 
-# The real model spends money: a session stops at 3 USD and a turn goes on in
-# a new one after 600 s, unless the shell says otherwise. Saved as the demo
-# owner in the console's execution settings and read back. A stack that could
-# not save them would run on the product's defaults, so it is stopped instead.
+# The real model spends money: a session stops at 3 USD unless the shell says
+# otherwise. Saved as the demo owner in the console's session rules and read
+# back. A stack that could not save it would run on the product's default, so
+# it is stopped instead.
 real_model_settings() {
-  local settings="{\"session_cost_limit_usd\":${SESSION_COST_LIMIT_USD:-3},\"max_turn_seconds\":${MAX_TURN_SECONDS:-600}}"
+  local settings="{\"session_cost_limit_usd\":${SESSION_COST_LIMIT_USD:-3}}"
   demo_owner_cookie | compose exec -T -e LOCAL_EXECUTION_SETTINGS="$settings" fake-git bun -e '
     const values = JSON.parse(process.env.LOCAL_EXECUTION_SETTINGS);
     const cookie = (await Bun.stdin.text()).trim();
@@ -474,13 +474,13 @@ real_model_settings() {
     }
   ' >&2 && return
   compose stop >&2 || true
-  die "saving the real model's session cost and turn time failed, so the stack was stopped rather than run on the defaults; run up again"
+  die "saving the real model's session cost failed, so the stack was stopped rather than run on the default; run up again"
 }
 
 # Without a demo owner nothing can save them; the console has to.
 real_model_settings_notice() {
   [ "$overlay" != infra/compose.real-model.yml ] ||
-    echo "local.sh: save the session cost (3 USD) and the turn time (600 s) on the console (설정 > 시스템 설정 > 세션 규칙) before any session runs; until then the defaults apply" >&2
+    echo "local.sh: save the session cost (3 USD) on the console (설정 > 시스템 설정 > 세션 규칙) before any session runs; until then the default applies" >&2
 }
 
 # The demo owner's session cookie, logged in from fake-git (the local image,
@@ -517,8 +517,9 @@ settings_document() {
   [ -n "$migrate" ] || return 0
   docker inspect --format '{{json .}}' "$migrate" | jq -r '
     ([.Config.Env[]? | select(startswith("SETTINGS_DOCUMENT=")) | ltrimstr("SETTINGS_DOCUMENT=")][0] // "") as $doc
-    | first(.Mounts[]? | .Destination as $dir | select($doc | startswith($dir + "/"))
-      | .Source + ($doc | ltrimstr($dir))) // empty' 2>/dev/null || true
+    | first((.Mounts[]? | select(.Destination == $doc) | .Source),
+      (.Mounts[]? | .Destination as $dir | select($doc | startswith($dir + "/"))
+      | .Source + ($doc | ltrimstr($dir)))) // empty' 2>/dev/null || true
 }
 
 # The keys the imported settings leave to `"stored": true`, set as the demo

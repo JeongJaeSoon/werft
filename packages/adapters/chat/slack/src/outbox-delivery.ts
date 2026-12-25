@@ -24,19 +24,19 @@ import {
   SURFACE_PROGRESS_STOPPED_CODE,
   SURFACE_RATE_LIMITED_CODE,
 } from "@werft-ai/platform";
+import { slackAiLabelSuffix } from "./slack-ai-label.ts";
 import {
   SlackApiError,
   type SlackBotSender,
   type SlackSendResponse,
 } from "./slack-config-api.ts";
+import { slackGuardSource } from "./slack-guard-source.ts";
 import { type SlackInboxLogger, slackInboundBackoffMs } from "./slack-inbox.ts";
 import {
   SLACK_OUTBOX_MESSAGES,
   type SlackTextGuard,
   sessionUrl,
   slackAgentSender,
-  slackAiLabelSuffix,
-  slackGuardSource,
   slackInstructionFallbackText,
   slackOutboxAiLabel,
   slackOutboxGuard,
@@ -355,7 +355,8 @@ export function createRowDelivery(deps: RowDeliveryDeps): RowDelivery {
     const target = {
       channelId: claim.channelId,
       userId,
-      threadTs: claim.threadTs,
+      // "" is the channel itself; a post Slack falls back to keeps the thread.
+      threadTs: claim.body.alone_in_channel === true ? "" : claim.threadTs,
       text,
     };
     const presentation = slackOutboxPresentation(claim, guard, label);
@@ -437,7 +438,7 @@ export function createRowDelivery(deps: RowDeliveryDeps): RowDelivery {
     // can be shown, and the guard's time grows with what it reads.
     const kept =
       row.body.blocks === undefined
-        ? guard(slackGuardSource(row.body.text))
+        ? guard(slackGuardSource(row.body.text, row.body.tail))
         : "";
     const claim =
       row.body.blocks !== undefined
@@ -506,12 +507,15 @@ export function createRowDelivery(deps: RowDeliveryDeps): RowDelivery {
       linkedSession !== null
         ? sessionUrl(deps.consoleOrigin, linkedSession)
         : undefined;
-    // [Open settings] on the Docker notice, to the agent the button blocks.
-    const settingsAgent = claim.body.docker_agent_id;
+    // [Open settings] on the Docker notice, to the agent the button blocks; a
+    // guest pause's line opens where the channel is turned on again.
+    const { docker_agent_id: dockerAgent, channels_agent_id: channelsAgent } =
+      claim.body;
+    const settingsAgent = dockerAgent ?? channelsAgent;
     const link =
       settingsAgent !== undefined && deps.consoleOrigin !== null
         ? new URL(
-            `/agents/${settingsAgent}?tab=settings`,
+            `/agents/${settingsAgent}?tab=${dockerAgent === undefined ? "slack" : "settings"}`,
             deps.consoleOrigin,
           ).toString()
         : modelLink;

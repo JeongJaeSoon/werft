@@ -111,6 +111,7 @@ describe("HttpConversationTurnSource", () => {
           "propose_task",
           "propose_routine",
           "introduce",
+          "report_channel",
         ],
         // By name too: a retry's earlier reads, and the repository read
         // tools of the agent's own turn, go only to a runtime that says it
@@ -118,6 +119,7 @@ describe("HttpConversationTurnSource", () => {
         takes: [
           "reads_first",
           "repository_read_tools",
+          "channel_read_tools",
           "instructions_notice",
           "instructions_bytes",
         ],

@@ -65,6 +65,7 @@ import {
   sessionNoticeThread,
 } from "./action-notices.ts";
 import { enqueueIsolationLoweredDms } from "./isolation-lowered-notices.ts";
+import { redrawParkedCards } from "./parked-card-redraws.ts";
 
 /**
  * The stream's `MODEL_NOT_ALLOWED` error event and the notice that goes with
@@ -452,6 +453,7 @@ export const slackSessionThreadNotices: SessionThreadNotices = {
   enqueueRemoteBaseRefusedNotices,
   enqueueMutedUnsavedDrainNotice,
   enqueueDrainHeldNotice,
+  redrawParkedCards,
 };
 
 /** The thread hears that the session waits for a person after repeated drains. */

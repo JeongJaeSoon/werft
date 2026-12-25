@@ -247,6 +247,68 @@ describe("a GitHub App connection", () => {
     ]);
   });
 
+  test("a named installation issues tokens for its own account's repositories only", async () => {
+    const fake = await startFakeGitHub({
+      appId: 101,
+      publicKey,
+      installedOn: ["acme/app", "acme/docs"],
+    });
+    try {
+      for (const [owner, name] of [
+        ["acme", "app"],
+        ["acme", "docs"],
+        ["elsewhere", "docs"],
+      ] as const) {
+        await fake.createRepository(owner, name, { "README.md": owner });
+      }
+      const { connection } = appConnection({ apiBase: fake.origin });
+      const elsewhere = { owner: "elsewhere", name: "docs" };
+      await expect(
+        connection.credential(elsewhere, READ, "session"),
+      ).rejects.toBeInstanceOf(ForgeCredentialError);
+      await expect(
+        connection.sessionCredential?.([repo, elsewhere], READ),
+      ).rejects.toBeInstanceOf(ForgeCredentialError);
+      expect(fake.tokenRequests).toEqual([]);
+
+      // GitHub's logins have no case.
+      await connection.sessionCredential?.(
+        [repo, { owner: "Acme", name: "docs" }],
+        READ,
+      );
+      expect(fake.tokenRequests).toMatchObject([
+        { installationId: 1, body: { repositories: ["app", "docs"] } },
+      ]);
+    } finally {
+      await fake.stop();
+    }
+  });
+
+  test("a repository under another installation than the named one gets no token, and the log says so", async () => {
+    const fake = await startFakeGitHub({
+      appId: 101,
+      installationId: 2,
+      publicKey,
+    });
+    try {
+      await fake.createRepository("acme", "app", { "README.md": "hello\n" });
+      const { connection, warnings } = appConnection({ apiBase: fake.origin });
+      await expect(
+        connection.credential(repo, READ, "session"),
+      ).rejects.toBeInstanceOf(ForgeCredentialError);
+      expect(fake.tokenRequests).toEqual([]);
+      expect(warnings).toEqual([
+        {
+          message:
+            "GitHub token refused: the installation set for the connection does not cover the repository",
+          repository: "acme/app",
+        },
+      ]);
+    } finally {
+      await fake.stop();
+    }
+  });
+
   test("concurrent asks for the same token issue it once", async () => {
     const { connection } = appConnection();
     const before = github.tokenRequests.length;
@@ -661,6 +723,29 @@ describe("a GitHub App connection", () => {
   });
 });
 
+test("a run still waiting its turn behind other writes when its time passes is not sent", async () => {
+  let clock = Date.now();
+  const sent: string[] = [];
+  // Paced as in production: one write a second.
+  const api = createGitHubConnection({
+    apiBase: "https://api.github.test",
+    credentials: { kind: "app", appId: 101, installationId: 1, privateKey },
+    now: () => new Date(clock),
+    fetch: (async (_url: string, init: RequestInit) => {
+      sent.push(JSON.parse(String(init.body)).ref);
+      return new Response(null, { status: 204 });
+    }) as unknown as typeof fetch,
+  }).api(repo, { username: "x-access-token", password: "none" });
+  const run = (ref: string, sendBefore = clock + 30_000) =>
+    api.dispatchWorkflow({ workflow: "ci.yml", ref, inputs: {}, sendBefore });
+  await run("ahead");
+  const waiting = run("waiting").catch((error: unknown) => error);
+  clock += 61_000;
+  expect(await waiting).toMatchObject({ unsent: true });
+  await run("later");
+  expect(sent).toEqual(["refs/heads/ahead", "refs/heads/later"]);
+});
+
 describe("session writes under a stopped installation", () => {
   test.each(["suspend", "deleted"] as const)(
     "installation %s refuses a new push request with a receipt and cuts push and PR grants",
@@ -679,14 +764,14 @@ describe("session writes under a stopped installation", () => {
           pins: null,
         });
         const sessionId = "11111111-1111-4111-8111-111111111111";
-        const ownerId = "owner-a";
+        const ownerId = crypto.randomUUID();
         const caller = testCaller(ownerId);
         const actor = {
           principal: {
             kind: "api_key" as const,
             id: "key",
             owner_id: ownerId,
-            workspace_id: null,
+            workspace_id: ownerId,
             scopes: ["sessions:write" as const],
           },
           ownerId,
@@ -790,6 +875,7 @@ describe("session writes under a stopped installation", () => {
             }),
             recordReceipt: async () => "github-receipt",
             findDispatch: async () => null,
+            holdForRun: async () => true,
             ownPullRequest: async () => null,
           },
         });
@@ -812,6 +898,8 @@ describe("session writes under a stopped installation", () => {
               change.installationId,
               change.action !== "unsuspend",
             ),
+          log: { received: async () => {}, mismatched: async () => {} },
+          logFailed: () => {},
         });
         const changeInstallation = async (action: string) => {
           const result = await fetch(

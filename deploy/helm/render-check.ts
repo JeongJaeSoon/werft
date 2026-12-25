@@ -17,6 +17,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { packageChart } from "../../.github/scripts/chart-package.ts";
+import { DEFAULT_DRAIN_CAP_MS } from "../../apps/egress-proxy/src/drain-limits.ts";
 import {
   REFUSED,
   RUNTIME_CLASS_NAME_CASES,
@@ -34,7 +35,11 @@ import {
 // What the api template and values.yaml say, held here so a change to either
 // shows as a failed check.
 const PRE_STOP_SECONDS = 5;
+/** A stopping proxy's reports, before and after its wait for the calls. */
+const PROXY_REPORT_SECONDS = 12;
+const HELM_DEFAULT_TIMEOUT_SECONDS = 300;
 const API_GRACE_SECONDS = 55;
+const EGRESS_PROXY_GRACE_SECONDS = 140;
 
 const dir = import.meta.dir;
 
@@ -776,10 +781,9 @@ function checkSlack(
 const ENROLL_TOKEN_VOLUME = "enroll-token";
 const API_OWN_ACCOUNT_VOLUME = "own-account";
 
-// All the conversation runtime's container is given: its bearer, from the
-// Secret, and where the api and the proxy are.
+// All the conversation runtime's container is given: where the api and the
+// proxy are.
 const CONVERSATION_RUNTIME_ENV = [
-  "CONVERSATION_RUNTIME_TOKEN",
   "CONVERSATION_TOPICS_DIR",
   "WORKER_GATEWAY_URL",
   "WORKER_EGRESS_CREDENTIAL_URL",
@@ -793,8 +797,7 @@ const CONVERSATION_RUNTIME_ENV = [
 /**
  * The conversation runtime, rendered only when it is on: one replica
  * held as a worker Pod is (the egress proxy alone, no resolver, nothing in),
- * with its bearer as its one Secret key, no provider key and no volume that
- * outlives it. The api takes the bearer exactly when the runtime is there.
+ * with no Secret key and no volume that outlives it: it enrols for its bearer.
  */
 function checkConversationRuntime(
   label: string,
@@ -839,18 +842,8 @@ function checkConversationRuntime(
   );
   const apiEnv: EnvVar[] =
     api === undefined ? [] : (podSpecOf(api).containers[0].env ?? []);
-  const bearer = apiEnv.find((v) => v.name === "CONVERSATION_RUNTIME_TOKEN");
-  if ((bearer !== undefined) !== enabled) {
-    errors.push(
-      `${label}: the api ${enabled ? "lacks" : "holds"} the conversation runtime's bearer`,
-    );
-  }
-  // A Secret without it must still start the api: the runtime enrols.
-  if (
-    bearer !== undefined &&
-    bearer.valueFrom?.secretKeyRef?.optional !== true
-  ) {
-    errors.push(`${label}: the api requires the conversation runtime's bearer`);
+  if (apiEnv.some((v) => v.name.startsWith("CONVERSATION_RUNTIME_TOKEN"))) {
+    errors.push(`${label}: the api is handed a shared runtime bearer`);
   }
   // The api reads who it is off its own account token, which its Pod keeps
   // unmounted by default: a volume of the token and the cluster's CA, there
@@ -1009,21 +1002,9 @@ function checkConversationRuntime(
       const secrets = env
         .filter((v) => v.valueFrom !== undefined)
         .map((v) => v.valueFrom?.secretKeyRef?.key);
-      if (
-        JSON.stringify(secrets) !== '["CONVERSATION_RUNTIME_TOKEN"]' ||
-        (c.envFrom ?? []).length > 0
-      ) {
+      if (secrets.length > 0 || (c.envFrom ?? []).length > 0) {
         errors.push(
-          `${where}: container ${c.name} reads ${JSON.stringify(secrets)} from the cluster, not its bearer alone`,
-        );
-      }
-      // Only a fallback for an api that cannot enrol it: a Secret without it starts the Pod.
-      if (
-        env.find((v) => v.name === "CONVERSATION_RUNTIME_TOKEN")?.valueFrom
-          ?.secretKeyRef?.optional !== true
-      ) {
-        errors.push(
-          `${where}: container ${c.name} needs its bearer in the Secret`,
+          `${where}: container ${c.name} reads ${JSON.stringify(secrets)} from the cluster, not nothing`,
         );
       }
       const proxy = env.find((v) => v.name === "HTTP_PROXY")?.value ?? "";
@@ -2692,7 +2673,7 @@ const errors = [
       "ap-werft-scheduler",
       "ap-werft-slack",
     ],
-    grace: API_GRACE_SECONDS,
+    grace: EGRESS_PROXY_GRACE_SECONDS,
   }),
   ...checkCutTurnRetrySinceHook(
     "scheduler and slack off, metrics on",
@@ -2715,7 +2696,7 @@ const errors = [
         "ap-werft-egress-proxy",
         "ap-werft-metrics",
       ],
-      grace: API_GRACE_SECONDS,
+      grace: EGRESS_PROXY_GRACE_SECONDS,
     },
   ),
   ...check("default", render(["-f", ciDigests]), true),
@@ -7011,6 +6992,45 @@ function checkApiStop(): string[] {
 }
 errors.push(...checkApiStop());
 
+/** A stopping egress proxy is given longer than it waits for its calls. */
+function checkEgressProxyStop(): string[] {
+  const proxy = render(["-f", ciDigests]).find(
+    (m) => m.kind === "Deployment" && componentOf(m) === "egress-proxy",
+  );
+  if (proxy === undefined) return ["egress proxy stop: no Deployment"];
+  const pod = podSpecOf(proxy);
+  const preStop = pod.containers[0].lifecycle?.preStop?.exec?.command;
+  const grace = pod.terminationGracePeriodSeconds;
+  const need =
+    PRE_STOP_SECONDS + DEFAULT_DRAIN_CAP_MS / 1000 + PROXY_REPORT_SECONDS;
+  const found: string[] = [];
+  const job = render(["-f", ciDigests]).find(
+    (m) => m.kind === "Job" && componentOf(m) === CUT_TURN_RETRY_SINCE,
+  );
+  const args: string[] =
+    job === undefined ? [] : podSpecOf(job).containers[0].args;
+  const waited = Number(args[args.indexOf("--grace-seconds") + 1]);
+  const wait = Number(args[args.indexOf("--wait-seconds") + 1]);
+  // Helm waits its --timeout on a hook, five minutes unless one is given.
+  if (waited !== grace || !(wait + waited < HELM_DEFAULT_TIMEOUT_SECONDS)) {
+    found.push(
+      `egress proxy stop: the cut-turn-retry-since hook waits ${wait} s and ${waited} s of grace, not the proxy's ${grace} within ${HELM_DEFAULT_TIMEOUT_SECONDS} s`,
+    );
+  }
+  if (JSON.stringify(preStop) !== `["sleep","${PRE_STOP_SECONDS}"]`) {
+    found.push(
+      `egress proxy stop: the preStop is ${JSON.stringify(preStop)}, not sleep ${PRE_STOP_SECONDS}`,
+    );
+  }
+  if (grace !== EGRESS_PROXY_GRACE_SECONDS || !(need < grace)) {
+    found.push(
+      `egress proxy stop: the grace period is ${grace}s, not ${EGRESS_PROXY_GRACE_SECONDS}s above the ${need}s the stop takes`,
+    );
+  }
+  return found;
+}
+errors.push(...checkEgressProxyStop());
+
 /**
  * The api's grace period is one value: the cut-turn-retry-since hook waits it
  * out and its Job's deadline adds it to the wait, so a value other than the
@@ -7020,7 +7040,7 @@ function checkApiGraceFollowers(): string[] {
   const found: string[] = [];
   const fail = (message: string) => found.push(`api grace: ${message}`);
   // Above every other component's grace, so the hook's longest grace is the api's.
-  const probe = API_GRACE_SECONDS + 20;
+  const probe = EGRESS_PROXY_GRACE_SECONDS + 20;
   const manifests = render([
     "-f",
     ciDigests,

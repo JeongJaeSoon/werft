@@ -2,11 +2,13 @@ import type {
   AdmissionState,
   APPROVAL_PLACE_VALUES,
   ListAuditTargetsResponse,
+  PendingRequestKind,
   SessionShareScope,
+  SessionShareView,
   SessionStatus,
   WorkspaceRole,
 } from "@werft-ai/contracts";
-import type { Principal } from "../../access-control/index.ts";
+import type { Principal, SessionReachAct } from "../../access-control/index.ts";
 
 /**
  * Who is looking at a session. A key no person stands behind (a service
@@ -14,21 +16,47 @@ import type { Principal } from "../../access-control/index.ts";
  * sessions of agents with no managing team (or every one, under axis B
  * `workspace`), and an agent key also its own agent's.
  */
-export type SessionViewer = {
+export type SessionViewerIdentity = {
   userId: string | null;
   apiKeyId: string | null;
   /** The agent an agent key reaches; inside that agent. */
   keyAgentId?: string | null;
-  /**
-   * The conversations of the private channels whose sessions the viewer
-   * may pass the door of: a person of the agent who is a member of the
-   * channel now, as the policy judged it for this request. Absent or empty,
-   * every such session is hidden; a key never has any.
-   */
-  privateChannels?: readonly string[];
 };
 
-/** The private channel a session behind its door came from. */
+/**
+ * The identity with what the policy judged for this request, as
+ * ConversationViewer has it: the door of the conversation a session came
+ * from. What is not named here is hidden.
+ */
+export type SessionViewer = SessionViewerIdentity & {
+  /**
+   * The agents the viewer may use, whose public channels are open to them.
+   * Left empty, no public channel's session is seen: a caller says so.
+   */
+  agentIds: readonly string[];
+  /**
+   * The conversations of the private channels the viewer is in now; a key
+   * never has any.
+   */
+  privateChannels?: readonly string[];
+  guest?: GuestDoor;
+};
+
+/**
+ * Set for a person held to the workspace's Slack guest setting, whose doors
+ * are narrower than their use of the agents: of the public channels, only
+ * those they are in now, and their own DMs only while the setting is on.
+ */
+export type GuestDoor = {
+  /** The conversations of the public channels they are in now. */
+  publicIn: readonly string[];
+  dms: boolean;
+};
+
+/**
+ * The channel a session came from: a private one behind its door, or for
+ * `publicChannels` a public one.
+ */
 export type PrivateChannelPlace = {
   conversationId: string;
   agentId: string;
@@ -51,6 +79,13 @@ export type RequestPlace = {
    * key's turn, else whoever started the session or the key that did.
    */
   requesterUserId: string | null;
+  /**
+   * Whose a private_session request's session is: the person who started it or
+   * took it over, whoever asked for the turn. Null where no person started
+   * it, as for an agent key or a routine: no one answers there. Absent
+   * elsewhere.
+   */
+  holderUserId?: string | null;
   /** The channels a private_channel request's session is in. */
   channels: readonly PrivateChannelPlace[];
 };
@@ -83,6 +118,8 @@ export type SessionShare = {
    * the "Unassigned agents" team of migration 0243 (`holds_unassigned`).
    */
   audienceLimited: boolean;
+  /** As the contract's `audience`. */
+  audience?: SessionShareView["audience"];
 };
 
 export type SetSessionShareInput = {
@@ -117,6 +154,8 @@ export type SetSessionShareResult =
    * by widening this one.
    */
   | { outcome: "private_fixed" }
+  /** Narrowed to `private`, but no person started it to keep it for. */
+  | { outcome: "no_starter" }
   | { outcome: "revision_conflict"; currentRevision: number };
 
 /** A session as a manager lists it: metadata only, never content. */
@@ -133,17 +172,26 @@ export type AdminSessionRow = {
 };
 
 export interface SessionShareStore {
-  /** Read now, never cached: a team's members are its members today. */
+  /**
+   * Whether the viewer sees the session, or with `act` may do that to it.
+   * Read now, never cached: a team's members are its members today.
+   */
   visibleTo(
     ownerId: string,
     sessionId: string,
     viewer: SessionViewer,
+    act?: SessionReachAct,
   ): Promise<boolean>;
   /**
    * When the cleanup of unused sessions hid the session (deleted, being
    * purged or purged); null for one it did not. Read now, never cached.
    */
   cleanedUp(ownerId: string, sessionId: string): Promise<Date | null>;
+  /**
+   * Whether the session's requester was disabled and the frozen list may
+   * show it: false for one the cleanup hid. Read now, never cached.
+   */
+  frozen(ownerId: string, sessionId: string): Promise<boolean>;
   originOf(ownerId: string, sessionId: string): Promise<SessionOrigin | null>;
   /**
    * The private channels of the sessions behind one's door (a
@@ -155,6 +203,14 @@ export interface SessionShareStore {
     ownerId: string,
     sessionId: string | null,
   ): Promise<PrivateChannelPlace[]>;
+  /**
+   * The public channels of the sessions behind no private door, as
+   * privateChannels has it. Asked for a guest alone.
+   */
+  publicChannels(
+    ownerId: string,
+    sessionId: string | null,
+  ): Promise<PrivateChannelPlace[]>;
   /** The request as the approver table reads it; null when not the session's. */
   requestPlace(
     ownerId: string,
@@ -162,7 +218,32 @@ export interface SessionShareStore {
     requestId: string,
   ): Promise<RequestPlace | null>;
   /**
-   * The same for a request the turn is about to register, read by the
+   * Whether every turn of the session was asked for by someone the guest
+   * setting holds. False when one was a member's, a key's or a routine's, when
+   * whose it was is not known, and for a session with no turn. Asked only for
+   * an approval by such a person.
+   */
+  guestsAlone(ownerId: string, sessionId: string): Promise<boolean>;
+  /**
+   * Whether the turn the request was asked in is this one person's work alone,
+   * with every turn whose input it carries: false when anyone else's word is
+   * in it, or whose it is cannot be told. Asked only for an answer by a person
+   * of another organization.
+   */
+  requestAskedOnlyBy(
+    ownerId: string,
+    sessionId: string,
+    requestId: string,
+    userId: string,
+  ): Promise<boolean>;
+  /** What the request asks for; null when not the session's. */
+  requestKind(
+    ownerId: string,
+    sessionId: string,
+    requestId: string,
+  ): Promise<PendingRequestKind | null>;
+  /**
+   * requestPlace for a request the turn is about to register, read by the
    * attempt running it; null when that turn is not the attempt's.
    */
   turnPlace(
@@ -194,7 +275,7 @@ export interface SessionShareStore {
     ownerId: string;
     workspaceId: string;
     userId: string;
-    viewerUserId: string;
+    viewer: SessionViewer;
     cursor?: string;
     limit: number;
   }): Promise<ListAuditTargetsResponse>;

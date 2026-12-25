@@ -19,8 +19,7 @@ export function useSlackApp(agentId: string) {
   const me = useMe();
   const { leave } = useAppServices();
   const { app, identities, key } = useSlackState(agentId);
-  // The last action's outcome, read out in the section of its button: the
-  // Request URL's recheck in the address section, the rest with the app.
+  // The last action's outcome, read out in the section of its button.
   const [outcome, setOutcome] = useState<{
     readonly text: string;
     readonly at: SlackActionSite;
@@ -95,7 +94,7 @@ export function useSlackApp(agentId: string) {
   const recheck = useMutation({
     onMutate: () => setNotice(""),
     // The site is where the button was, so the outcome is read out there.
-    mutationFn: (_site: RecheckSite) =>
+    mutationFn: (_site: SlackActionSite) =>
       unwrap(
         client.POST("/v1/agents/{id}/slack/app/events/recheck", {
           params: { path: { id: agentId } },
@@ -168,10 +167,5 @@ export function useSlackApp(agentId: string) {
 }
 
 export type SlackApp = ReturnType<typeof useSlackApp>;
-/** The tab section whose button an action is. */
-export type SlackActionSite = "address" | "app" | "channels";
-/**
- * Recheck sits in the address section, in the channels' notice and in the
- * app section's update-needed line.
- */
-export type RecheckSite = "address" | "app" | "channels";
+/** The tab section whose button an action is; Recheck sits in both. */
+export type SlackActionSite = "app" | "channels";

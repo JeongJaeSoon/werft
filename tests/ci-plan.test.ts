@@ -281,7 +281,7 @@ const K8S_PATHS = new Set([
 ]);
 /** Whether every conditional job runs for a path (ci-plan.sh is_ci_core_path). */
 const isCore = (path: string) =>
-  /^(\.github\/(workflows|actions)\/|\.github\/scripts\/ci-(plan|reuse)\.sh$|bun\.lock$)/.test(
+  /^(\.github\/workflows\/ci\.yml$|\.github\/actions\/|\.github\/scripts\/ci-(plan|reuse)\.sh$|bun\.lock$)/.test(
     path,
   ) ||
   /(^|\/)package\.json$/.test(path) ||
@@ -1041,9 +1041,10 @@ describe("the docs page tests", () => {
   });
 });
 
-test("both executable guides keep quickstart even in a docs-only PR", () => {
+test("executable guides keep quickstart even in a docs-only PR", () => {
   for (const path of [
     "docs/quickstart.md",
+    "apps/docs/content/docs/getting-started/quickstart.mdx",
     "apps/docs/content/docs/reference/api-guide.mdx",
   ]) {
     const result = plan(fixture(undefined, [path]));
@@ -1113,7 +1114,8 @@ test("a merge checkout keeps multi-commit prose PRs eligible", () => {
  * (actualBase) that changed packages/a.ts, which the PR changes back: the
  * stale event base sees only docs/prose.md.
  */
-function staleBaseMerge(path = "packages/a.ts") {
+function staleBaseMerge() {
+  const path = "packages/a.ts";
   const f = fixture(["README.md", path], [path]);
   const actualBase = git(f.repo, "rev-parse", "HEAD");
   put(f.repo, path, "before\n");
@@ -1174,115 +1176,6 @@ test("a main push diffs its before whatever the checkout's parents are", () => {
   expect(result.base).toBe(f.base);
   expect(result.output.docs_only).toBe("true");
   expect(result.stdout).not.toContain("Merge parents");
-});
-
-test("the SDK consumer check reads the plan's base, not the event's", () => {
-  const workflow = Bun.YAML.parse(
-    readFileSync(join(import.meta.dir, "../.github/workflows/ci.yml"), "utf8"),
-  ) as {
-    jobs: {
-      changes: {
-        steps: { id?: string; env?: Record<string, string>; run?: string }[];
-      };
-    };
-  };
-  const sdk = workflow.jobs.changes.steps.find((step) => step.id === "sdk");
-  expect(sdk?.env?.BASE_SHA).toBe("$" + "{{ steps.plan.outputs.base }}");
-  const sdkRun = (f: ReturnType<typeof fixture>, base: string) => {
-    const output = join(f.temporary, "sdk-output");
-    rmSync(output, { force: true });
-    const result = Bun.spawnSync(["bash", "-e", "-c", sdk?.run ?? "exit 1"], {
-      cwd: f.repo,
-      env: {
-        ...Bun.env,
-        BASE_SHA: base,
-        GITHUB_EVENT_NAME: "pull_request",
-        RUNNER_TEMP: f.temporary,
-        GITHUB_OUTPUT: output,
-      },
-    });
-    expect(result.exitCode).toBe(0);
-    return readFileSync(output, "utf8").trim();
-  };
-  const { f, head } = staleBaseMerge("packages/sdk/src/a.ts");
-  // The event base hides the SDK path main changed and the PR changed back.
-  expect(sdkRun(f, f.base)).toBe("run=false");
-  expect(
-    sdkRun(f, plan(f, "pull_request", f.base, "main", "tagged", head).base),
-  ).toBe("run=true");
-  // Where the plan kept full validation it gives no base, and the check runs.
-  expect(sdkRun(f, plan(f).base)).toBe("run=true");
-});
-
-test("the SDK consumer check also reads the changes of cancelled push runs", () => {
-  const workflow = Bun.YAML.parse(
-    readFileSync(join(import.meta.dir, "../.github/workflows/ci.yml"), "utf8"),
-  ) as {
-    jobs: {
-      changes: {
-        steps: { id?: string; env?: Record<string, string>; run?: string }[];
-      };
-    };
-  };
-  const sdk = workflow.jobs.changes.steps.find((step) => step.id === "sdk");
-  expect(sdk?.env?.DROPPED).toBe("$" + "{{ steps.plan.outputs.dropped }}");
-  const sdkRun = (
-    f: ReturnType<typeof fixture>,
-    base: string,
-    dropped: string,
-  ) => {
-    const output = join(f.temporary, "sdk-output");
-    rmSync(output, { force: true });
-    const result = Bun.spawnSync(["bash", "-e", "-c", sdk?.run ?? "exit 1"], {
-      cwd: f.repo,
-      env: {
-        ...Bun.env,
-        BASE_SHA: base,
-        DROPPED: dropped,
-        GITHUB_EVENT_NAME: "push",
-        RUNNER_TEMP: f.temporary,
-        GITHUB_OUTPUT: output,
-      },
-    });
-    expect(result.exitCode).toBe(0);
-    return readFileSync(output, "utf8").trim();
-  };
-  /** main: base, a commit changing `dropped`, a head changing `head`. */
-  const main = (dropped: [string, string], head: [string, string]) => {
-    const f = fixture(["README.md", "packages/sdk/src/a.ts"]);
-    put(f.repo, ...dropped);
-    const before = commit(f.repo);
-    put(f.repo, ...head);
-    commit(f.repo);
-    return { f, before };
-  };
-
-  // An SDK change whose push run was cancelled, under a docs-only head.
-  const sdkChange = main(
-    ["packages/sdk/src/a.ts", "dropped\n"],
-    ["docs/a.md", "head\n"],
-  );
-  expect(sdkRun(sdkChange.f, sdkChange.before, "")).toBe("run=false");
-  expect(sdkRun(sdkChange.f, sdkChange.before, sdkChange.f.base)).toBe(
-    "run=true",
-  );
-  expect(sdkRun(sdkChange.f, sdkChange.before, "unknown")).toBe("run=true");
-  // A head that changes the SDK back: one diff from base would see nothing.
-  const changedBack = main(
-    ["packages/sdk/src/a.ts", "dropped\n"],
-    ["packages/sdk/src/a.ts", "before\n"],
-  );
-  expect(sdkRun(changedBack.f, changedBack.before, changedBack.f.base)).toBe(
-    "run=true",
-  );
-  // Cancelled runs whose changes the check does not build from.
-  const elsewhere = main(
-    ["apps/web/src/a.ts", "dropped\n"],
-    ["docs/a.md", "head\n"],
-  );
-  expect(sdkRun(elsewhere.f, elsewhere.before, elsewhere.f.base)).toBe(
-    "run=false",
-  );
 });
 
 test("renames and deletions classify the old path as well as the new one", () => {
@@ -1404,6 +1297,127 @@ test.each([
   const reached = reach(entries);
   const ok = accepted(fn, reached);
   expect(reached.filter((path) => !ok.has(path))).toEqual([]);
+});
+
+describe("another workflow's file", () => {
+  test("a pull request of one runs no conditional job and every domain; a main push runs them all", () => {
+    const paths = [".github/workflows/k8s-upgrade.yml"];
+    const result = plan(fixture(undefined, paths));
+    expect(result.output).toEqual(shared);
+    const { composeScenes, otel, webE2e } = result;
+    expect([composeScenes, otel, webE2e]).toEqual(["false", "false", "false"]);
+
+    const push = plan(
+      fixture(undefined, paths),
+      "push",
+      undefined,
+      "main",
+      "tagged",
+      "",
+      { PLAN_DROPPED: "true" },
+    );
+    expect(push.output).toEqual({ ...pushShared, k8s: "true" });
+    expect([push.composeScenes, push.otel, push.webE2e]).toEqual([
+      "true",
+      "true",
+      "true",
+    ]);
+  });
+
+  test.each([
+    ".github/workflows/ci.yml",
+    ".github/actions/image-cache/action.yml",
+    ".github/scripts/ci-plan.sh",
+    ".github/scripts/ci-reuse.sh",
+  ])("beside %s, every conditional job and domain runs", (core) => {
+    const result = plan(
+      fixture(undefined, [".github/workflows/k8s-upgrade.yml", core]),
+    );
+    expect(result.output).toMatchObject({
+      site: "true",
+      helm: "true",
+      ui_pack: "true",
+      domains: full.domains,
+    });
+    const { composeScenes, otel, webE2e } = result;
+    expect([composeScenes, otel, webE2e]).toEqual(["true", "true", "true"]);
+  });
+
+  test("beside integration-domains.yml, every domain runs", () => {
+    const paths = [
+      ".github/workflows/k8s-upgrade.yml",
+      ".github/integration-domains.yml",
+    ];
+    expect(plan(fixture(undefined, paths)).output).toEqual(shared);
+  });
+
+  test("is no job of ci.yml: it calls no reusable workflow", () => {
+    const { jobs } = Bun.YAML.parse(
+      readFileSync(
+        join(import.meta.dir, "../.github/workflows/ci.yml"),
+        "utf8",
+      ),
+    ) as { jobs: Record<string, { uses?: string }> };
+    expect(Object.values(jobs).flatMap(({ uses }) => uses ?? [])).toEqual([]);
+  });
+
+  test("is read by nothing a conditional job runs", () => {
+    const { jobs } = Bun.YAML.parse(
+      readFileSync(
+        join(import.meta.dir, "../.github/workflows/ci.yml"),
+        "utf8",
+      ),
+    ) as { jobs: Record<string, { if?: string }> };
+    // The jobs a pull request plans by path (docs, helm-chart, k8s-smoke, …).
+    const planned = Object.keys(jobs).filter((id) =>
+      /needs\.changes\.outputs\.(site|helm|ui_pack|k8s|compose_scenes|otel|web_e2e) == 'true'/.test(
+        jobs[id]?.if ?? "",
+      ),
+    );
+    expect(planned.sort()).toEqual([
+      "compose-scenes",
+      "docs",
+      "helm-chart",
+      "k8s-smoke",
+      "otel-ingest",
+      "ui-pack",
+      "web-e2e",
+      "web-snapshots",
+    ]);
+    // Shell scripts call one another by paths built from pieces, so the
+    // directories the jobs run from count whole.
+    const own = [
+      "deploy/helm",
+      "deploy/kind",
+      "scripts/verify",
+      "tests/compose-scenes",
+      "tests/e2e",
+      "tests/otel-ingest",
+      "tests/web-e2e",
+      "tests/web-snapshots",
+    ].flatMap(source);
+    const named = stepPaths(...planned).filter((path) => !path.endsWith("/"));
+    const files = new Set([...own, ...reach([...named, ...own])]);
+    const others = filesUnder(".github/workflows").filter(
+      (path) => !path.endsWith("/ci.yml"),
+    );
+    expect(others).toContain(".github/workflows/k8s-upgrade.yml");
+    const reading = [...files].filter((path) => {
+      if (path.endsWith("/")) return false;
+      const code = readFileSync(join(import.meta.dir, "..", path), "utf8")
+        .split("\n")
+        .filter((line) => !/^\s*(#|\/\/|\*)/.test(line))
+        .join("\n");
+      return others.some((workflow) => code.includes(workflow));
+    });
+    expect(reading).toEqual([]);
+    // Nor do the images the compose and kind stacks build hold one.
+    expect(
+      readFileSync(join(import.meta.dir, "../.dockerignore"), "utf8").split(
+        "\n",
+      ),
+    ).toContain(".github");
+  });
 });
 
 test("a pull request of a path no list sorts runs every conditional job", () => {
@@ -1629,7 +1643,7 @@ describe("the declared rules choose a pull request's integration domains when th
     ],
     [
       ["packages/storage/src/a.ts"],
-      '["api","storage","docker","egress","worker","policy"]',
+      '["api","surface","storage","docker","egress","worker","policy"]',
       "true",
       "",
     ],
@@ -1682,8 +1696,8 @@ describe("the declared rules choose a pull request's integration domains when th
       "true",
       "",
     ],
-    // Another suite's test file, examples/ and tests/ outside the stacks'
-    // own files reach neither the images nor the guides.
+    // Another suite's test file and tests/ outside the stacks' own
+    // files reach neither the images nor the guides.
     [["tests/architecture.test.ts"], '["worker","policy"]', "false", ""],
     [
       ["tests/checkpoint-flow.test.ts"],
@@ -1691,7 +1705,6 @@ describe("the declared rules choose a pull request's integration domains when th
       "false",
       "",
     ],
-    [["examples/sdk-push/a.ts"], '["surface","worker","policy"]', "false", ""],
     [
       ["apps/worker/src/a.test.ts"],
       '["api","storage","docker","egress","worker","policy"]',
@@ -2085,7 +2098,6 @@ describe("the declared rules choose a pull request's integration domains when th
       "docs/a.json",
       "deploy/a.yaml",
       "infra/a.yml",
-      "examples/a/a.ts",
     ])("runs for a change to %s", (path) => {
       expect(selectDomains(declaration, [path]).domains).toContain("policy");
     });

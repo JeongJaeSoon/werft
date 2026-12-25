@@ -13,8 +13,9 @@ const SAME_ON_RESEND = new Set([400, 401, 413]);
  * Sends reports in the order they came, `sentAtOnce` at a time. A report that
  * fails stays in line, back in its place, and the line pauses, doubling from
  * a second or longer if the answer's `retry-after` asks, before sending
- * again. Nothing is dropped for being one too many or for the control host
- * being away; the line lives in memory, a report a few hundred bytes.
+ * again. Nothing is dropped for the control host being away, nor for being
+ * one too many unless `maxWaiting` says how many may wait; the line lives in
+ * memory, a report a few hundred bytes.
  */
 export function createReportLine<T>(options: {
   kind: string;
@@ -22,9 +23,23 @@ export function createReportLine<T>(options: {
   fieldsOf: (report: T) => Record<string, unknown>;
   logger: ProxyLogger;
   sentAtOnce?: number | undefined;
+  /** A new report past this many waiting is dropped, and `onDropped` told. */
+  maxWaiting?: number;
+  onDropped?: () => void;
+  /** Further statuses that asking again would not change. */
+  dropOn?: readonly number[];
   /** Ends a pause after `ms`; tests hand in their own so no other timer mixes in. */
   wait?: ((end: () => void, ms: number) => void) | undefined;
-}): ((report: T) => void) & { stop(): void } {
+}): ((report: T) => void) & {
+  /** Resolves once nothing is being sent, whether all went or the line pauses. */
+  settled(): Promise<void>;
+  stop(): void;
+} {
+  const refusedForGood = new Set([
+    ...SAME_ON_RESEND,
+    ...(options.dropOn ?? []),
+  ]);
+  let settling: Array<() => void> = [];
   const sentAtOnce = options.sentAtOnce ?? SENT_AT_ONCE;
   const wait = options.wait ?? ((end, ms) => void setTimeout(end, ms));
   const waiting: Array<{ seq: number; report: T }> = [];
@@ -66,7 +81,7 @@ export function createReportLine<T>(options: {
           failedInARow = 0;
           return;
         }
-        if (SAME_ON_RESEND.has(response.status)) {
+        if (refusedForGood.has(response.status)) {
           removed += 1;
           options.logger.warn("Report refused, removed from line", {
             ...fields,
@@ -95,6 +110,9 @@ export function createReportLine<T>(options: {
       .finally(() => {
         sending -= 1;
         pump();
+        if (sending > 0) return;
+        for (const resolve of settling) resolve();
+        settling = [];
       });
   };
 
@@ -106,7 +124,16 @@ export function createReportLine<T>(options: {
     }
   };
 
+  const settled = (): Promise<void> =>
+    sending === 0
+      ? Promise.resolve()
+      : new Promise((resolve) => settling.push(resolve));
+
   const add = (report: T): void => {
+    if (waiting.length >= (options.maxWaiting ?? Number.POSITIVE_INFINITY)) {
+      options.onDropped?.();
+      return;
+    }
     waiting.push({ seq: nextSeq++, report });
     pump();
   };
@@ -120,5 +147,5 @@ export function createReportLine<T>(options: {
       sending,
     });
   };
-  return Object.assign(add, { stop });
+  return Object.assign(add, { settled, stop });
 }

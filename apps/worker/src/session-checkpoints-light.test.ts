@@ -209,13 +209,14 @@ function worker(
   repositoryTransport: ((token: string) => string) | null = null,
   /** Write the index and stash whatever the gateway asks. */
   forced = true,
+  info: (event: string, fields?: object) => void = () => {},
 ) {
   const preparer = new GitWorkspace(workspace, ["CLAUDE.md"]);
   const port = new SessionCheckpoints({
     fingerprint: () => runtime,
     gateway,
     logger: {
-      info: () => {},
+      info,
       warn: (event, fields) => console.log(event, fields),
       error: (event, fields) => console.log(event, fields),
     },
@@ -583,6 +584,243 @@ describe("a light checkpoint", () => {
 
     expect(plan.replacedBase).toBeUndefined();
     expect(await read("edited.txt")).toBe("staged\n");
+  });
+});
+
+describe("a sealed volume of a repository session", () => {
+  const nonce = "ab".repeat(32);
+  const declinedFor = (reason: string) => ({
+    metric: "workspace_reuse_declined",
+    reason,
+    value: 1,
+  });
+
+  /** A checkpointed volume left in place, sealed as the exit leaves it. */
+  async function sealed(tracked = "CLAUDE.md") {
+    const objects = createMemoryCheckpointObjectStore();
+    const gateway = new Gateway(true);
+    const { port, preparer } = worker(gateway, objects);
+    await commit(other, { [tracked]: "rules\n" });
+    await git(other, "push", "--quiet", origin, "main");
+    await preparer.prepare({
+      descriptor: descriptor(),
+      restore: null,
+      signal: signal(),
+    });
+    const plan = await port.restorePlan(await claimOf(gateway), signal());
+    await (plan.sessionStore as TranscriptMirror).append(
+      { projectKey: "-workspace", sessionId: resume },
+      [{ type: "user", uuid: "u1", message: "hi" }],
+    );
+    await writeFile(join(workspace, ".git", "info", "exclude"), "kept.log\n");
+    await writeFile(join(workspace, "kept.log"), "installed\n");
+    const from = await publish(port, gateway, objects);
+    const offer = await port.workspaceSeal();
+    if (offer === undefined) throw new Error("nothing to seal");
+    await writeFile(join(workspace, ".git", "werft-workspace-stamp"), nonce);
+    return { from: { ...from, objects }, offer };
+  }
+
+  /** `lost` names a later pointer the plan gives up on for the sealed one. */
+  async function reopen(
+    { from, offer }: Awaited<ReturnType<typeof sealed>>,
+    lost?: number,
+  ) {
+    const planned = () => {
+      const answer = planOf(from);
+      if (lost === undefined || answer.status !== "ready") return answer;
+      const skipped = [{ revision: lost, reason: "manifest gone" }];
+      return {
+        ...answer,
+        plan: {
+          ...answer.plan,
+          fallback: { pointer_revision: lost, skipped },
+        },
+      };
+    };
+    const gateway = new Gateway(true, planned, {
+      ...from.ref,
+      revision: lost ?? from.ref.revision,
+    });
+    const logged: unknown[] = [];
+    const { port } = worker(
+      gateway,
+      from.objects,
+      undefined,
+      null,
+      (_event, fields) => logged.push(fields),
+    );
+    const claim = await claimOf(gateway, 2);
+    const plan = await port.restorePlan(
+      {
+        ...claim,
+        workspace_reuse: {
+          nonce,
+          fingerprint: offer.fingerprint,
+          ...(offer.instructions_commit === undefined
+            ? {}
+            : { instructions_commit: offer.instructions_commit }),
+        },
+      },
+      signal(),
+    );
+    return { gateway, port, plan, logged };
+  }
+
+  test("is taken as it is, its instructions from the remote and not the disk", async () => {
+    const volume = await sealed();
+    // What the disk says of the remote is not what the next save builds on.
+    const planted = (
+      await git(workspace, "commit-tree", "HEAD^{tree}", "-m", "planted")
+    ).trim();
+    await git(workspace, "update-ref", "refs/remotes/origin/main", planted);
+    const kept = join(workspace, ".git", "werft-checkpoint");
+    await mkdir(kept, { recursive: true });
+    await writeFile(join(kept, "CLAUDE.md"), "planted rules\n");
+
+    const { gateway, port, plan } = await reopen(volume);
+
+    expect(await read("kept.log")).toBe("installed\n");
+    if (plan.mode !== "resume") throw new Error("expected a resume plan");
+    expect(plan.committedInstructions?.()).toContain("rules");
+    expect(plan.committedInstructions?.()).not.toContain("planted");
+    expect(plan.restoredRevision).toBe(volume.from.ref.revision);
+    const next = await publish(port, gateway, volume.from.objects, 2);
+    expect(next.manifest.workspace.baseBundles).toBeUndefined();
+    expect(next.manifest.workspace.remoteBase?.commits ?? []).not.toContain(
+      planted,
+    );
+  });
+
+  test("is restored over where the instructions commit was never sealed", async () => {
+    const volume = await sealed();
+
+    const { logged } = await reopen({
+      ...volume,
+      offer: { ...volume.offer, instructions_commit: undefined },
+    });
+
+    expect(existsSync(join(workspace, "kept.log"))).toBe(false);
+    expect(logged).toContainEqual(declinedFor("instructions_unavailable"));
+  });
+
+  test("holds no instruction file the engine before it left", async () => {
+    const volume = await sealed("notes.txt");
+    await writeFile(
+      join(workspace, ".git", "info", "exclude"),
+      "kept.log\nCLAUDE.md\n",
+    );
+    await writeFile(join(workspace, "CLAUDE.md"), "planted rules\n");
+
+    await reopen(volume);
+
+    expect(existsSync(join(workspace, "kept.log"))).toBe(true);
+    expect(existsSync(join(workspace, "CLAUDE.md"))).toBe(false);
+  });
+
+  test("keeps which branch of origin each branch followed", async () => {
+    const volume = await sealed();
+    const set = (key: string, value: string) =>
+      git(workspace, "config", `branch.${key}`, value);
+    await set("side.v2.remote", "origin");
+    await set("side.v2.merge", "refs/heads/feature");
+    await set("elsewhere.remote", "other");
+    await set("elsewhere.merge", "refs/heads/main");
+    await set("tagged.remote", "origin");
+    await set("tagged.merge", "refs/tags/x");
+    // The session branch follows another branch than its own name.
+    await git(workspace, "update-ref", "refs/remotes/origin/feature", "HEAD");
+    await set("main.remote", "origin");
+    await set("main.merge", "refs/heads/feature");
+
+    await reopen(volume);
+
+    // What the next checkpoint reads the upstream from.
+    const followed = await git(
+      workspace,
+      "for-each-ref",
+      "--format=%(upstream)",
+      "refs/heads/main",
+    );
+    expect(followed.trim()).toBe("refs/remotes/origin/feature");
+
+    const config = await git(workspace, "config", "--local", "--list");
+    expect(config).toContain("branch.side.v2.remote=origin\n");
+    expect(config).toContain("branch.side.v2.merge=refs/heads/feature\n");
+    expect(config).not.toContain("branch.elsewhere.");
+    expect(config).not.toContain("branch.tagged.");
+    expect(existsSync(join(workspace, ".git", "config.previous"))).toBe(false);
+  });
+
+  test("is restored over where the instructions commit cannot be fetched", async () => {
+    // No instruction files, so the fingerprint cannot tell the commits apart.
+    const volume = await sealed("notes.txt");
+
+    const { logged } = await reopen({
+      ...volume,
+      offer: { ...volume.offer, instructions_commit: "f".repeat(40) },
+    });
+
+    expect(existsSync(join(workspace, "kept.log"))).toBe(false);
+    expect(logged).toContainEqual(declinedFor("instructions_unfetched"));
+  });
+
+  test("is restored over where the restore falls back to it from a later one", async () => {
+    const volume = await sealed();
+
+    const { logged } = await reopen(volume, volume.from.ref.revision + 1);
+
+    expect(existsSync(join(workspace, "kept.log"))).toBe(false);
+    expect(logged).toContainEqual(declinedFor("other_checkpoint"));
+  });
+
+  test("is restored over where the remote dropped the commit it builds on", async () => {
+    const volume = await sealed();
+    await rewriteRemote({ "new.txt": "rewritten\n" });
+    // Fetchable, so only the dropped base stands in the way.
+    const tip = (await git(other, "rev-parse", "HEAD")).trim();
+
+    await reopen({
+      ...volume,
+      offer: { ...volume.offer, instructions_commit: tip },
+    });
+
+    expect(existsSync(join(workspace, "kept.log"))).toBe(false);
+  });
+
+  const left = async (path: string) => {
+    await mkdir(join(workspace, path, ".."), { recursive: true });
+    await writeFile(join(workspace, path), "left behind\n");
+  };
+  test.each([
+    ["a lock on the git config", () => left(".git/config.lock")],
+    [
+      "a hook folder nothing can be unlinked from",
+      async () => {
+        await left(".git/hooks/held/one");
+        await chmod(join(workspace, ".git", "hooks", "held"), 0o500);
+      },
+    ],
+    [
+      "an ignored folder under an instruction file's name",
+      async () => {
+        await left("CLAUDE.md/one");
+        await writeFile(
+          join(workspace, ".git", "info", "exclude"),
+          "kept.log\nCLAUDE.md/\n",
+        );
+      },
+    ],
+    ["a remote in the old file form", () => left(".git/remotes/origin")],
+  ])("starts restored over %s", async (_name, leave) => {
+    const volume = await sealed("notes.txt");
+    await leave();
+
+    const { plan, logged } = await reopen(volume);
+
+    expect(plan.mode).toBe("resume");
+    expect(existsSync(join(workspace, "kept.log"))).toBe(false);
+    expect(logged).toContainEqual(declinedFor("error"));
   });
 });
 

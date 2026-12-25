@@ -4,49 +4,28 @@ import { PGlite } from "@electric-sql/pglite";
 import type { UserId, WorkspaceId } from "@werft-ai/contracts";
 import {
   createMemoryService,
-  type DeletionRecord,
   type DeletionRecordStore,
   deletionRecord,
-  deletionRecordKey,
+  type MemoryDeletionRecord,
   type MemoryHandedFile,
   type Principal,
   SessionServiceError,
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
+import { applyDeletionRecords } from "../apply-deletion-records.ts";
+import { createPostgresMemoryStore } from "../index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
+import { deletionBucket as bucket } from "../testing/deletion-bucket.ts";
 import { agentOf, type MemorySceneHarness } from "../testing/memory-scenes.ts";
-import { applyDeletionRecords } from "./deletion-records.ts";
-import {
-  createPostgresMemoryStore,
-  eraseMemoryRevision,
-} from "./memory-store.ts";
+import { eraseMemoryRevision } from "./memory-store.ts";
 
 const put = (
   path: string,
   body: string | null,
   baseRevision: number | null = null,
 ): MemoryHandedFile => ({ path, body, baseRevision });
-
-/** The bucket: it outlives every database here, as the real one does. */
-function bucket() {
-  const objects = new Map<string, string>();
-  const state = { down: false, refusing: false };
-  const store: DeletionRecordStore = {
-    async write(record) {
-      if (state.down) throw new Error("the bucket is away");
-      if (state.refusing) return "refused";
-      objects.set(deletionRecordKey(record), JSON.stringify(record));
-      return "stored";
-    },
-    list: async () => [...objects.keys()].sort(),
-    read: async (key) => objects.get(key) as string,
-  };
-  const records = () =>
-    [...objects.values()].map((body) => JSON.parse(body) as DeletionRecord);
-  return { store, objects, state, records };
-}
 
 describe("deletions of agent memory and a database restored from an older backup", () => {
   let migrated: Blob | File;
@@ -125,12 +104,20 @@ describe("deletions of agent memory and a database restored from an older backup
           [documentId],
         )
       ).rows;
+    /** The audit log's lines of what a start deleted, whole. */
+    const audited = async () =>
+      (
+        await client.query<{ result: { document_id: string } }>(
+          "SELECT owner_id, request_id, actor, target_ref, status, result FROM receipts WHERE operation = 'delete_memory_again' ORDER BY created_at, id",
+        )
+      ).rows;
     return {
       h,
       memory,
       erase,
       start,
       revisionsOf,
+      audited,
       backup: () => client.dumpDataDir("none"),
       paths: async (agentId: Parameters<typeof erase>[0]) =>
         (await memory.folder(workspaceId, agentId)).map((file) => file.path),
@@ -232,6 +219,118 @@ describe("deletions of agent memory and a database restored from an older backup
     expect(await fromOlder.paths(agent.agentId)).toEqual([]);
   });
 
+  test("each deletion a start makes again leaves one line in the audit log, by nobody, with the file's id, the kind and when it was first made, and no path or text; another start adds none", async () => {
+    const s3 = bucket();
+    const before = await database(migrated, s3.store);
+    const agent = await agentOf(before.h);
+    const session = await agent.session();
+    await before.memory.harvest(await session.turn(), [
+      put("deleted.md", "- one\n"),
+      put("purged.md", "- two\n"),
+      put("erased.md", "- three\n"),
+    ]);
+    await before.memory.harvest(await session.turn(), [
+      put("erased.md", "- four\n", 1),
+    ]);
+    const backup = await before.backup();
+    const [deleted, purged, erased] = [
+      await agent.documentId("deleted.md"),
+      await agent.documentId("purged.md"),
+      await agent.documentId("erased.md"),
+    ];
+    await before.memory.harvest(await session.turn(), [
+      put("deleted.md", null, 1),
+    ]);
+    await before.memory.purgeFile({
+      principal: person,
+      workspaceId,
+      agentId: agent.agentId,
+      documentId: purged,
+    });
+    await before.erase(agent.agentId, erased, 1);
+    // The original's own deletions have their own receipts.
+    expect(await before.audited()).toEqual([]);
+
+    const restored = await database(backup, s3.store);
+    await restored.start();
+    await restored.start();
+    const at = new Map(
+      s3
+        .records()
+        .map((record) => [record.kind, "at" in record && record.at] as const),
+    );
+    const lines = await restored.audited();
+    expect(lines).toHaveLength(3);
+    for (const [kind, document_id] of [
+      ["file_deleted", deleted],
+      ["file_purged", purged],
+      ["revision_erased", erased],
+    ] as const) {
+      expect(
+        lines.filter((line) => line.result.document_id === document_id),
+      ).toEqual([
+        {
+          owner_id: workspaceId,
+          request_id: null,
+          actor: null,
+          target_ref: {
+            resource: { kind: "agent", id: agent.agentId },
+            workspace_id: workspaceId,
+          },
+          status: "succeeded",
+          result: {
+            document_id,
+            up_to_revision: 1,
+            deletion: kind,
+            deleted_at: at.get(kind),
+          },
+        },
+      ] as never);
+    }
+  });
+
+  test("a start that finds nothing left to delete says nothing in the audit log", async () => {
+    const s3 = bucket();
+    const live = await database(migrated, s3.store);
+    const agent = await agentOf(live.h);
+    const session = await agent.session();
+    await live.memory.harvest(await session.turn(), [
+      put("newer.md", "- old\n"),
+      put("out.md", "- out\n"),
+    ]);
+    await live.memory.harvest(await session.turn(), [
+      put("newer.md", "- new\n", 1),
+      put("out.md", null, 1),
+    ]);
+    const [newer, out] = [
+      await agent.documentId("newer.md"),
+      await agent.documentId("out.md"),
+    ];
+    const record = (
+      kind: MemoryDeletionRecord["kind"],
+      document_id: string,
+      up_to_revision = 1,
+    ) =>
+      s3.store.write(
+        deletionRecord({
+          workspace_id: workspaceId,
+          kind,
+          at: new Date(1_000),
+          items: [{ document_id, up_to_revision }],
+        }),
+      );
+    // Written since, out of the folder already, and never there.
+    await record("file_deleted", newer);
+    await record("file_purged", newer);
+    await record("file_deleted", out);
+    await record("revision_erased", newer, 9);
+    await record("file_purged", randomUUID());
+    // Its own deletion of out.md is marked applied.
+    expect((await live.start()).applied).toBe(5);
+    expect(await live.audited()).toEqual([]);
+    expect(await live.paths(agent.agentId)).toEqual(["newer.md"]);
+  });
+
   test("a file written again under a deleted one's path before the backup stays after the restore", async () => {
     const s3 = bucket();
     const before = await database(migrated, s3.store);
@@ -303,7 +402,7 @@ describe("deletions of agent memory and a database restored from an older backup
       await agent.documentId("purged.md"),
     ] as const;
     const record = (
-      kind: DeletionRecord["kind"],
+      kind: MemoryDeletionRecord["kind"],
       ...documents: readonly string[]
     ) =>
       s3.store.write(
@@ -406,7 +505,7 @@ describe("deletions of agent memory and a database restored from an older backup
     expect(s3.objects.size).toBe(1);
   });
 
-  test("two records of one erasure leave what one does", async () => {
+  test("two records of one erasure, stored after it had failed, leave what one does, with one line in the audit log", async () => {
     const s3 = bucket();
     const live = await database(migrated, s3.store);
     const agent = await agentOf(live.h);
@@ -425,6 +524,7 @@ describe("deletions of agent memory and a database restored from an older backup
       );
     }
     expect((await live.start()).applied).toBe(2);
+    expect(await live.audited()).toHaveLength(1);
     expect((await live.revisionsOf(documentId)).map((r) => r.body)).toEqual([
       "",
       "- a2\n",

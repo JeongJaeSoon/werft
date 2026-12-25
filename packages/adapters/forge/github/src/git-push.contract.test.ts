@@ -97,6 +97,7 @@ async function subject(): Promise<PushableSubject> {
       ref,
       headers: [["authorization", basic(login)]],
       deadline: Date.now() + 60_000,
+      stillAllowed: async () => true,
     };
   };
   const urlOf = (repo: RepoRef) =>
@@ -175,6 +176,7 @@ describe("a push adding the installation's internal registry address", () => {
         ],
       ],
       deadline: Date.now() + 60_000,
+      stillAllowed: async () => true,
     });
     const remote = (await github.refs(repo.owner, repo.name))[ref] ?? null;
     return { result, remote, commit: own.tip.commit };

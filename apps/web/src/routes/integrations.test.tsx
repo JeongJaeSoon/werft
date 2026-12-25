@@ -92,7 +92,7 @@ describe("탭의 구역 목차", () => {
     "Slack 앱에 넣을 주소",
     "이벤트 입구 주소",
     "자동으로 만든 Slack 앱",
-    "Slack 게스트",
+    "Slack 채널 읽기",
     "위험 구역",
   ];
   const GITHUB_ALL = [
@@ -100,9 +100,9 @@ describe("탭의 구역 목차", () => {
     "GitHub App",
     "설치",
     "에이전트가 쓰는 저장소",
-    "웹훅 입구 주소",
     "에이전트가 쓸 수 있는 기능",
     "구성원 GitHub 계정 연결",
+    "GitHub 알림을 받는 주소",
     "위험 구역",
   ];
   test.each([
@@ -114,14 +114,14 @@ describe("탭의 구역 목차", () => {
       slack(false),
       ["Slack", "Slack 앱 생성", "이벤트 입구 주소"],
     ],
-    ["Slack, 구성원", SLACK, member, {}, ["Slack 게스트", "Slack"]],
+    ["Slack, 구성원", SLACK, member, {}, ["Slack 채널 읽기", "Slack"]],
     ["GitHub, 어드민, App 있음", GITHUB, admin, github(true), GITHUB_ALL],
     [
       "GitHub, 어드민, App 없음",
       GITHUB,
       admin,
       github(false),
-      ["GitHub", "웹훅 입구 주소"],
+      ["GitHub", "GitHub 알림을 받는 주소"],
     ],
     [
       "GitHub, 구성원",
@@ -130,9 +130,11 @@ describe("탭의 구역 목차", () => {
       github(true),
       GITHUB_ALL.filter(
         (name) =>
-          !["에이전트가 쓰는 저장소", "웹훅 입구 주소", "위험 구역"].includes(
-            name,
-          ),
+          ![
+            "에이전트가 쓰는 저장소",
+            "GitHub 알림을 받는 주소",
+            "위험 구역",
+          ].includes(name),
       ),
     ],
   ])(

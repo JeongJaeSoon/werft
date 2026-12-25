@@ -1,5 +1,5 @@
 import { isPrivateAddress } from "@werft-ai/system/ip-address";
-import { MCP_PATH } from "./credential-route.ts";
+import { GIT_PUSH_PATH, MCP_PATH } from "./credential-route.ts";
 import { type RequestLimits, requestLimitsOf } from "./granted-request.ts";
 import { addressKey, hostKey, nat64Ipv4 } from "./host-key.ts";
 import {
@@ -141,20 +141,26 @@ export function grantedFor(grant: EgressGrant, purpose: string): boolean {
     : grant.purpose === purpose;
 }
 
-/**
- * Whether the route's call is opened in the exchange ledger under the grant:
- * a judgment's call, and a billed provider call; count_tokens is not one.
- */
-export function ledgered(
+/** A judgment's call, or a billed provider call; count_tokens is free. */
+export const isModelCall = (route: { purpose: string; path: string }) =>
+  route.purpose === "judgment" ||
+  (route.purpose === "provider" && route.path === "/v1/messages");
+
+/** Whether the route's call is opened in the exchange ledger under the grant. */
+export const ledgered = (
   grant: EgressGrant,
   route: { purpose: string; path: string },
-): boolean {
-  return (
-    grant.ledger &&
-    (route.purpose === "judgment" ||
-      (route.purpose === "provider" && route.path === "/v1/messages"))
-  );
-}
+): boolean => grant.ledger && isModelCall(route);
+
+/** A billed provider call's entry in the exchange ledger. */
+export type LedgerCall = {
+  /** Null lets the call go upstream; a response answers it instead. */
+  open(body: Uint8Array | null, signal: AbortSignal): Promise<Response | null>;
+  /** Says the provider never billed an opened call; `provider`: its error answer. */
+  release(provider?: Response, kept?: number): void;
+  /** Says an opened call was sent and no answer came: the API settles it now. */
+  cut(): Promise<unknown>;
+};
 
 export type EgressGrant = Billed & {
   upstream: URL;
@@ -164,7 +170,7 @@ export type EgressGrant = Billed & {
    * for the other routes, whose path comes from the route itself.
    */
   target: string | null;
-  /** The upstream was a `/mcp/<name>` path on the authorizer's listener. */
+  /** The upstream was a path on the authorizer's listener: the API itself. */
   builtin: boolean;
   /**
    * The authorizer's mark on what a workspace registered: judge its one
@@ -225,6 +231,8 @@ export type ExchangeSince = {
   again?: () => Promise<boolean>;
   caught?: (provider: Response) => number;
   line?: () => LineWait | Record<string, never>;
+  // True as the request starts to go; false again if none of it was written.
+  sending?: (may: boolean) => void;
 };
 
 /**
@@ -252,8 +260,9 @@ const REQUEST_TARGET = /^\/[!-~]*$/;
 export function parseGrant(
   body: unknown,
   /**
-   * The authorizer asked. An MCP upstream given as a `/mcp/<name>` path is a
-   * server the API serves itself on that listener, which no worker reaches.
+   * The authorizer asked. An upstream given as a `/mcp/<name>` or
+   * `/git-push/<repository>` path is what the API serves itself on that
+   * listener, which no worker reaches.
    */
   authorizer?: URL,
 ): EgressGrant | null {
@@ -306,7 +315,8 @@ export function parseGrant(
   ) {
     return null;
   }
-  const builtin = authorizer !== undefined && MCP_PATH.test(url);
+  const builtin =
+    authorizer !== undefined && (MCP_PATH.test(url) || GIT_PUSH_PATH.test(url));
   let parsed: URL;
   try {
     parsed = builtin ? new URL(url, authorizer) : new URL(url);

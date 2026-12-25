@@ -19,13 +19,27 @@ Memory reaches a turn at one of three levels.
 | `read_only` | Folder is laid out, but changes are discarded and reverted when the turn ends |
 | `read_write` | Folder is laid out and changed files are harvested when the turn ends |
 
-The effective level is the lowest of three values: the **agent setting** (default `off`), the **workspace ceiling** (default `read_write`), and the **per-turn judgment**. A turn is judged `read_write` only when a member sends it directly in a workspace-visible session (and for Slack, in a channel neither shared with an outside organization nor with a pending invitation to one); all other turns and conversation turns are `read_only`. Within a session the level can only go down, and the server re-checks the setting and ceiling at harvest time so lowering them to `read_only` mid-turn refuses that turn's harvest.
+The effective level is the lowest of three values: the **agent setting** (default `off`), the **workspace ceiling** (default `read_write`), and the **per-turn judgment**. Within a session the level can only go down, and the server re-checks all three at harvest time so lowering the setting or ceiling to `read_only` mid-turn refuses that turn's harvest.
+
+### Per-turn judgment
+
+The agent still answers a turn that may not use memory. These turns are judged `off`: they neither read memory nor save to it.
+
+- **Turns from people outside the managing team**: asked by someone who is not a managing team member, an agent admin or a workspace admin, or including such a person's answer, approval or message the turn was given (one answered together with it, a thread reply, or one a conversation read before handing the work on). A turn whose requester or writer is unknown counts too, and so does one given a bot's message. What the agent wrote does not count. Routine and API key turns are judged by the person who created the routine or key.
+- **Turns whose answers people outside the company may see**: channels shared with an outside organization or with a pending invitation to one, channels and group DMs with a guest, and channels Slack could not confirm. A routine is judged by the channel it posts to.
+
+Of the remaining turns, only one a member sends directly in a workspace-visible session is `read_write`; turns from a DM, routine and API key turns, conversation turns and others are `read_only`. Once someone outside the managing team has taken part in a session, or a message of theirs was given to it, nothing new is remembered there and saved memory may go unused, even on a managing team member's turn. Work started after reading other Slack posts is not held back for that when managing team members, agent admins or workspace admins wrote all of them. Work started from posts a conversation found by searching Slack uses no memory, whoever wrote them. A session forked from another can be `read_write` only when every turn up to the checkpoint it took over was and, if its source is a channel's session, that channel is confirmed public now. For a fork of a fork, every source is checked.
+
+The folder is emptied when a blocked turn starts, but what was already read cannot be taken back.
+
+- A session started by someone on the managing team automatically loads the beginning of the memory index (`MEMORY.md`, up to 200 lines), and it can appear in an answer if someone outside the team continues that session and asks. The same applies when someone outside the team continues a thread a managing team member started in an internal public channel, and when the channel is shared with an outside organization or gains a guest after the session started.
+- If someone outside the team answers a question while a managing team member's turn is running, that turn's changes are not saved, but the turn can still read the folder already laid out until it ends.
 
 ### Configure access levels
 
 Workspace admins change the workspace ceiling; workspace admins and the agent's admins change the agent setting. Both require a signed-in web session (API keys are refused).
 
-1. To set the workspace ceiling, open **Settings > Organization > General** and update **Agent memory ceiling** (writes `set_memory_ceiling` receipt; console screen only).
+1. To set the workspace ceiling, open **Settings > Organization > General** and update **Agent memory** (writes `set_memory_ceiling` receipt; console screen only).
 2. To set an agent's level, open the agent's **Memory** tab and choose the level (writes `set_agent_memory_access` receipt; console screen only).
 
 Values above the ceiling cannot be chosen in the UI and return `400 MEMORY_ACCESS_ABOVE_CEILING` in the API. Lowering the ceiling preserves each agent's saved setting (it resumes once the ceiling is raised again). Setting memory to `off` does not delete stored files, and saving an unchanged value writes no receipt.
@@ -69,7 +83,7 @@ When two sessions edit the same file from the same base revision, the server per
 
 Each refused file and whole-turn refusal is recorded as one row without the file body. Only workspace admins and the agent's admins can view them (API keys cannot). Records are not automatically pruned; deleting the agent hides the list (API returns `404`).
 
-- **Console**: **Not taken into memory** table on the agent's **Memory** tab, newest first. Repeated refusals for a file show the first timestamp below the latest. Whole-turn refusals and unreadable-folder turns appear with path `(whole turn)`.
+- **Console**: **Not written down** table on the agent's **Memory** tab, newest first. Repeated refusals for a file show the first timestamp below the latest. Whole-turn refusals and unreadable-folder turns appear with path `(whole turn)`.
 - **API**: `GET /v1/agents/{id}/memory/refusals` (whole-turn refusals use path `(turn)`).
 
 Paths are stored sanitized up to 200 characters (longer paths truncate and drop `.md`, displayed with `…`). Control, format, line-separator, and non-UTF-8 bytes are written as `%XX` (directories end with `/`; `%` in non-UTF-8 names becomes `%25`, while `%` in valid UTF-8 stays as-is), and the UI renders format characters by name such as `⟨U+202E⟩`. File sizes are not stored. Size-refusal rows set API `cause` as below (other reasons have `null`):
@@ -84,7 +98,7 @@ Paths are stored sanitized up to 200 characters (longer paths truncate and drop 
 
 Revisions held apart for line alignment (`held_apart`) and revisions quarantined for instruction-like text or hidden characters (`instructions`) are stored outside `.memory`. Read permissions match refused records, and revisions cannot be promoted into `.memory` from here.
 
-- **Console**: **Held outside the folder** table on the **Memory** tab shows time, reason, path, and the turn link. Click **View body** to read one revision (format characters display as names like `⟨U+202E⟩`).
+- **Console**: Held revisions appear in the same **Not written down** table on the **Memory** tab, with their path, reason, and time. Click **View text** to read one revision and, for a session you can see, follow the link to its turn (format characters display as names like `⟨U+202E⟩`).
 - **API**: `GET /v1/agents/{id}/memory/held` lists held revisions; `GET /v1/agents/{id}/memory/held/{document_id}/{revision}` returns one body.
 
 <a id="옛-판-내용-지우기" />
@@ -92,7 +106,7 @@ Revisions held apart for line alignment (`held_apart`) and revisions quarantined
 
 Workspace admins and the agent's admins (managing team members) can erase the text of any non-current revision. Other members, other teams' admins, and API keys get `403`; attempting to erase the current revision returns `409 MEMORY_REVISION_CURRENT`. Re-erasing an already erased revision returns the original eraser and timestamp.
 
-1. In the **Held outside the folder** table on the agent's **Memory** tab, click **Erase text** (console screen only).
+1. In the **Not written down** table on the agent's **Memory** tab, click **Delete** on the row (console screen only).
 2. Review what remains after erasure and confirm.
 
 Erasing overwrites the body and unmerged content with empty values in the database, writes a receipt, displays who erased it and when, and strips the text from future harvest retries. The following still retain traces:

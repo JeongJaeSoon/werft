@@ -99,6 +99,48 @@ export function createEgressAuthorizerRefusals(
   };
 }
 
+export const MODEL_CALL_RECORDS_DROPPED_METRIC = `${METRIC_PREFIX}_model_call_records_dropped_total`;
+
+/** How many records of a model call's end the egress proxies said they gave up. */
+export function createModelCallRecordsDropped() {
+  let dropped = 0;
+  return {
+    add(count: number) {
+      dropped += count;
+    },
+    render() {
+      const name = MODEL_CALL_RECORDS_DROPPED_METRIC;
+      return [
+        `# HELP ${name} Records of how a model call ended that an egress proxy dropped with its waiting line full, as told to this api process since it started. The calls and their cost are not affected.`,
+        `# TYPE ${name} counter`,
+        `${name} ${dropped}`,
+        "",
+      ].join("\n");
+    },
+  };
+}
+
+export const MODEL_CALL_DAYS_UNLIKE_METRIC = `${METRIC_PREFIX}_model_call_days_unlike_total`;
+
+/** How often a read of a month found its days added up unlike its calls. */
+export function createModelCallDaysUnlike() {
+  let reads = 0;
+  return {
+    add() {
+      reads += 1;
+    },
+    render() {
+      const name = MODEL_CALL_DAYS_UNLIKE_METRIC;
+      return [
+        `# HELP ${name} Reads of the model calls whose days added up did not match the calls, since this api process started. Each was answered from the calls themselves. A few just after a day is added up are of a call written late, and stop with the reconciler's next pass.`,
+        `# TYPE ${name} counter`,
+        `${name} ${reads}`,
+        "",
+      ].join("\n");
+    },
+  };
+}
+
 /** Counts the status of every answer `fetch` gives. */
 export function countingAnswers<Rest extends unknown[]>(
   counter: Pick<SlackEventResponses, "count">,
@@ -124,10 +166,18 @@ export function countingFront(
 export function apiCounters(logger: Pick<StructuredLogger, "info">) {
   const slackEventResponses = createSlackEventResponses();
   const authorizerRefusals = createEgressAuthorizerRefusals(logger);
+  const modelCallRecordsDropped = createModelCallRecordsDropped();
+  const modelCallDaysUnlike = createModelCallDaysUnlike();
   return {
     slackEventResponses,
     authorizerRefusals,
-    render: () => slackEventResponses.render() + authorizerRefusals.render(),
+    modelCallRecordsDropped,
+    modelCallDaysUnlike,
+    render: () =>
+      slackEventResponses.render() +
+      authorizerRefusals.render() +
+      modelCallRecordsDropped.render() +
+      modelCallDaysUnlike.render(),
   };
 }
 
@@ -143,9 +193,11 @@ export function serveApiMetrics(
 ) {
   const port = metricsPortFromEnv(environment);
   if (port === undefined) return undefined;
-  return Bun.serve({
+  const server = Bun.serve({
     port,
     ...(hostname === undefined ? {} : { hostname }),
     fetch: metricsHandler(async () => responses.render(), logger),
   });
+  logger.info("API metrics listening", { port: server.port });
+  return server;
 }

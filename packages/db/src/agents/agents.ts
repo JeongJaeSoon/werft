@@ -436,27 +436,6 @@ export async function lockAgent(
   return agent;
 }
 
-/** A deleted agent's row with this id; any other id answers false. */
-export async function agentDeleted(
-  db: Database,
-  workspaceId: string,
-  agentId: string,
-): Promise<boolean> {
-  if (!UUID.test(agentId) || !UUID.test(workspaceId)) return false;
-  const [row] = await db
-    .select({ id: agents.id })
-    .from(agents)
-    .where(
-      and(
-        eq(agents.id, agentId.toLowerCase()),
-        eq(agents.workspaceId, workspaceId),
-        isNotNull(agents.deletedAt),
-      ),
-    )
-    .limit(1);
-  return row !== undefined;
-}
-
 /**
  * The agent row for a change to its settings, with the acting person's right
  * to make it read again under locks: their membership first, then the agent,
@@ -610,18 +589,8 @@ export function createPostgresAgentStore(db: Database): AgentStore {
             isNotNull(agents.activeReleaseId),
             keyAgentId === null ? undefined : eq(agents.id, keyAgentId),
             agentUsable(db, workspaceId, who, agents.id),
-            // Only those inside an agent start it, as the policy has it. An
-            // agent key is inside its own agent, the only one it lists.
-            keyAgentId !== null
-              ? undefined
-              : who.userId === null
-                ? sql`false`
-                : insideAgent(
-                    db,
-                    workspaceId,
-                    who.userId.toLowerCase(),
-                    agents.id,
-                  ),
+            // A key no person made and no agent holds starts nothing.
+            keyAgentId === null && who.userId === null ? sql`false` : undefined,
             after
               ? sql`(${agents.createdAt}, ${agents.id}) > (${after.created_at}::timestamptz, ${after.id}::uuid)`
               : undefined,
@@ -941,6 +910,26 @@ export function createPostgresAgentStore(db: Database): AgentStore {
             docker = input.dockerPolicy;
           }
         }
+        let account: boolean | null = null;
+        if (input.agentAccountPublicChannels !== undefined) {
+          const flipped = await tx
+            .update(agents)
+            .set({
+              agentAccountPublicChannels: input.agentAccountPublicChannels,
+              updatedAt: DB_NOW,
+            })
+            .where(
+              and(
+                eq(agents.id, agent.id),
+                sql`${agents.agentAccountPublicChannels} IS DISTINCT FROM ${input.agentAccountPublicChannels}`,
+              ),
+            )
+            .returning({ id: agents.id });
+          if (flipped.length > 0) {
+            changed = true;
+            account = input.agentAccountPublicChannels;
+          }
+        }
         if (input.card !== undefined) {
           const [latest] = await tx
             .select({ versionNo: max(agentVersions.versionNo) })
@@ -1023,10 +1012,16 @@ export function createPostgresAgentStore(db: Database): AgentStore {
             operation: "update_agent",
             workspaceId: input.workspaceId,
             agentId: agent.id,
-            ...(packages === null && level === null && docker === null
+            ...(packages === null &&
+            level === null &&
+            docker === null &&
+            account === null
               ? {}
               : {
                   result: {
+                    ...(account === null
+                      ? {}
+                      : { agent_account_public_channels: account }),
                     ...(docker === null
                       ? {}
                       : {

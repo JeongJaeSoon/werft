@@ -12,7 +12,6 @@ import {
   pendingQuestionSchema,
   permissionClassifierSchema,
   presentPendingRequest,
-  questionAnswerMismatch,
   rememberRuleSchema,
   sessionMessageSchema,
 } from "@werft-ai/contracts";
@@ -44,6 +43,8 @@ import {
 } from "drizzle-orm";
 import type { PgSelect } from "drizzle-orm/pg-core";
 import {
+  agentsNamedInSessions,
+  callerKindOf,
   lockApprover,
   lockPreviewFeed,
   lockRequester,
@@ -68,6 +69,11 @@ import {
   turnContinuations,
   turns,
 } from "../schema.ts";
+import {
+  answerMismatch,
+  answerRefusal,
+  NOTE_NOT_ACCEPTED,
+} from "./answer-refusal.ts";
 import { sessionCleanedUp } from "./cleanup-hidden.ts";
 import { contextCoverage, contextGap } from "./context-gap.ts";
 import {
@@ -98,6 +104,7 @@ import {
   inputWaitBefore,
   recordInputWaitStage,
 } from "./session-events.ts";
+import { sessionIsPrivate } from "./session-projections.ts";
 import {
   refuseWithoutSources,
   type SessionSourceParticipation,
@@ -500,46 +507,6 @@ function publicPendingRequest(row: {
   };
 }
 
-const NOTE_NOT_ACCEPTED =
-  "An allow takes no reason: allow without one, or deny with the reason";
-
-function answerMismatch(
-  payload: StoredPayload,
-  answer: AnswerRequestInput["answer"],
-): string | null {
-  if (payload.kind !== answer.kind) {
-    return `A ${answer.kind} answer cannot settle a ${payload.kind} request`;
-  }
-  if (answer.kind === "permission") {
-    // Its allow is for one more call; nothing makes it last the session.
-    if (
-      answer.remember !== undefined &&
-      payload.kind === "permission" &&
-      payload.classifier !== undefined
-    ) {
-      return "A call auto mode refused is allowed once, never for the session";
-    }
-    // Nothing offered, nothing to keep: the worker would drop it, and the
-    // person would believe a rule exists that does not.
-    if (
-      answer.remember !== undefined &&
-      (payload as { remember_offer?: unknown[] }).remember_offer === undefined
-    ) {
-      return "This request offered nothing to allow for the session";
-    }
-    // The model would take an allow's words as an instruction from whoever
-    // answered, so none are carried, whatever the worker says it takes.
-    if (answer.decision === "allow" && answer.reason !== undefined) {
-      return NOTE_NOT_ACCEPTED;
-    }
-    return null;
-  }
-  const questions = pendingQuestionSchema
-    .array()
-    .parse((payload as { questions: unknown }).questions);
-  return questionAnswerMismatch(questions, answer.answers);
-}
-
 // A request closed while its session stood here was closed with it.
 const SESSION_ENDED_STATES: ReadonlySet<string> = new Set(
   ENDED_ADMISSION_STATES,
@@ -626,6 +593,7 @@ function openRows(
         // As the session's own reads serve it: withheld once Slack deleted
         // the message it was made from.
         sessionTitle: sql<string | null>`${sources.servedTitle("sessions")}`,
+        agentId: agentIdOfRelease(sessions.agentReleaseId),
         agentName: agentNameOfRelease(sessions.agentReleaseId),
         requestId: pendingRequests.requestId,
         turnSequence: turns.sequence,
@@ -1054,7 +1022,7 @@ export function createPostgresPendingRequests(
       return listed.sort((a, b) => a.created_at.localeCompare(b.created_at));
     },
 
-    async listOpenAcross(ownerId, limit, requestIds) {
+    async listOpenAcross(ownerId, viewer, limit, requestIds) {
       const rows = await openRows(
         db,
         sources,
@@ -1067,13 +1035,22 @@ export function createPostgresPendingRequests(
         ),
         limit,
       );
+      const named = await agentsNamedInSessions(
+        db,
+        viewer,
+        rows.map((row) => row.agentId),
+      );
       return Promise.all(
-        rows.map(async (row) => ({
-          sessionId: row.sessionId,
-          sessionTitle: row.sessionTitle,
-          agentName: row.agentName,
-          request: await listedRequest(db, row),
-        })),
+        rows.map(async (row) => {
+          const agentHidden = row.agentId !== null && !named.has(row.agentId);
+          return {
+            sessionId: row.sessionId,
+            sessionTitle: row.sessionTitle,
+            agentName: agentHidden ? null : row.agentName,
+            agentHidden,
+            request: await listedRequest(db, row),
+          };
+        }),
       );
     },
 
@@ -1139,10 +1116,7 @@ export function createPostgresPendingRequests(
           .limit(1)
           .for("update");
         if (!session) return { outcome: "not_found" };
-        if (
-          session.sourceDeletedAt !== null &&
-          session.admissionState !== "pausing"
-        ) {
+        if (session.sourceDeletedAt !== null) {
           return { outcome: "source_deleted" };
         }
         if (session.takeoverRequiredAt !== null) {
@@ -1156,7 +1130,8 @@ export function createPostgresPendingRequests(
         ) {
           return { outcome: "role" };
         }
-        // The place and the person of the turn that asked do not change.
+        // Under the session row, which a share change takes first: who may
+        // answer goes by how the session is shared now.
         const asked = await requestPlace(
           tx,
           async () => [],
@@ -1168,7 +1143,25 @@ export function createPostgresPendingRequests(
         if (
           (await lockApprover(tx, input.principal, requester, asked)) !== "ok"
         ) {
-          return { outcome: "role" };
+          // To anyone else a private session's request does not exist.
+          return asked.place === "private_session"
+            ? { outcome: "not_found" }
+            : { outcome: "role" };
+        }
+        // An answer to a question is a message, held to the same rule. The
+        // surface of a decision made in a DM names no channel, so the pressed
+        // one is read, and an unknown one counts as a DM.
+        if (
+          input.answer.kind === "question" &&
+          input.approval.surface === "slack" &&
+          input.channelId?.startsWith("D") !== false &&
+          !(await sessionIsPrivate(tx, sessionId))
+        ) {
+          return {
+            outcome: "invalid",
+            reason: "Others see this session; answer it on the web",
+            reasonCode: "session_shared",
+          };
         }
         const [pending] = await tx
           .select()
@@ -1182,6 +1175,21 @@ export function createPostgresPendingRequests(
           .limit(1)
           .for("update");
         if (!pending) return { outcome: "not_found" };
+        const answererKind = await callerKindOf(tx, input.principal);
+        const refusal = await answerRefusal(
+          tx,
+          { kind: answererKind, userId: input.principal.actor?.userId ?? null },
+          {
+            ownerId: scope.principal,
+            sessionId,
+            requestId: pending.requestId,
+            kind: pending.kind,
+            lasting:
+              input.answer.kind === "permission" &&
+              input.answer.remember !== undefined,
+          },
+        );
+        if (refusal !== null) return { outcome: refusal };
         if (isRequestStopReason(pending.settledReason)) {
           return {
             outcome: "emergency_stopped",
@@ -1189,11 +1197,6 @@ export function createPostgresPendingRequests(
           };
         }
         if (pending.answeredAt !== null) return { outcome: "expired" };
-        // Only the draining turn's own question is still answered: a park
-        // left by an earlier turn would wait for a resume that never comes.
-        if (session.sourceDeletedAt !== null && pending.parkedAt !== null) {
-          return { outcome: "source_deleted" };
-        }
 
         const [last] = await tx
           .select({ sequence: max(pendingRequests.answerSequence) })
@@ -1362,6 +1365,7 @@ export function createPostgresPendingRequests(
             // turn carrying it on reports.
             ...(held ? { settledAt: null, settledOutcome: null } : {}),
             answeredBy: scope.actor,
+            answeredByKind: answererKind,
             answerSurface: input.approval.surface,
             answerDecisionId: input.approval.decisionId,
             sessionAllowSubject:

@@ -14,6 +14,7 @@ import type {
   Conversation,
   ConversationStore,
 } from "./ports/conversation-store.ts";
+import type { ReadBefore } from "./text-authors.ts";
 
 /** Where a thread is: a person's DM, or a channel. */
 export type ThreadPlace = {
@@ -48,10 +49,16 @@ export type ThreadOpening = {
   /** The repository the session works in; absent for the release's own. */
   repositoryId?: string;
   shareScope: "private" | "private_channel" | undefined;
+  /** As `AcceptSessionInput.closedToGuests`. */
+  closedToGuests?: Parameters<
+    SessionService["createSession"]
+  >[1]["closedToGuests"];
   /** The session's parent and the channels its input already asked about. */
   parent: { conversationId: ConversationId; placeObserved?: string[] } | null;
   /** The message behind it; absent when none is, as for a routine's run. */
   origin?: SessionOrigin;
+  /** What other turns read to write the message, which `origin` does not carry. */
+  readBefore?: ReadBefore;
   /** The terms of a session opened as a task. */
   task?: SessionTask;
   /** The traceparent its first turn links back to: the Slack event's. */
@@ -241,6 +248,9 @@ export function createThreadSessionRouter(deps: {
         ...(opening.shareScope === undefined
           ? {}
           : { shareScope: opening.shareScope }),
+        ...(opening.closedToGuests && {
+          closedToGuests: opening.closedToGuests,
+        }),
         ...(opening.parent === null
           ? {}
           : {
@@ -250,6 +260,7 @@ export function createThreadSessionRouter(deps: {
                 : { placeObserved: opening.parent.placeObserved }),
             }),
         ...(opening.origin === undefined ? {} : { origin: opening.origin }),
+        ...(opening.readBefore && { readBefore: opening.readBefore }),
         ...(opening.task === undefined ? {} : { task: opening.task }),
         ...(opening.traceContext === undefined
           ? {}

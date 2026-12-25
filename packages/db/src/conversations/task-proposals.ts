@@ -2,6 +2,7 @@ import type {
   ConversationId,
   ConversationTopicId,
   ConversationTurnId,
+  LookAroundUnpostedReason,
   SurfaceChannelKind,
   TaskProposalId,
   TaskProposalState,
@@ -10,6 +11,8 @@ import type { RepositoryReadLocation } from "@werft-ai/contracts/repository-read
 import {
   type ClosedTaskProposal,
   type ConversationTaskDraft,
+  type ConversationViewer,
+  type OpenTaskProposal,
   type OpenTaskWork,
   type RecordedTaskProposal,
   type StoredSourceSet,
@@ -17,7 +20,11 @@ import {
   type TaskProposalStore,
 } from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
-import { insideAgent, recordDecisionIn } from "../access-control/index.ts";
+import {
+  conversationSeenBy,
+  insideAgent,
+  recordDecisionIn,
+} from "../access-control/index.ts";
 import { UUID } from "../control-shared.ts";
 import {
   decodeCreatedAtCursor,
@@ -25,6 +32,7 @@ import {
   rethrowCursorCastError,
 } from "../cursors.ts";
 import type { Database } from "../queries.ts";
+import { UNPOSTED_REASONS_SQL } from "../schema-shared.ts";
 import { closedTaskReasonOf } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import {
@@ -33,6 +41,7 @@ import {
   withdrawLookAroundForTarget,
 } from "./look-around-proposals.ts";
 import { threadWorkAdmission, threadWorkLinkedAt } from "./session-work.ts";
+import { offeredByTurn, proposalReads } from "./turn-words.ts";
 
 /**
  * The proposal of the turn `turnId` names, as a subquery of one row or none:
@@ -205,22 +214,46 @@ export const proposalStateOfTurn = (turnId: SQL) =>
     ${taskProposalStateOfTurn(turnId)},
     (SELECT rp.state FROM routine_proposals rp WHERE rp.turn_id = ${turnId}))`;
 
-// Every proposal `p` of a live agent `a`, a look-around one's place as `l`.
+// Every proposal `p` of a live agent `a`, a look-around one's place as `l`,
+// in its conversation `c`.
 // A function: the module of `lookAroundPlace` imports this one too, and may
 // still be loading as this one is read.
 const placedProposals = () => sql`
   task_proposals p
   JOIN agents a ON a.id = p.agent_id AND a.deleted_at IS NULL
-  LEFT JOIN LATERAL ${lookAroundPlace} l ON true`;
+  LEFT JOIN LATERAL ${lookAroundPlace} l ON true
+  LEFT JOIN conversations c
+    ON c.id = coalesce(p.conversation_id, l.conversation_id)`;
 
-// One of `placedProposals` open and not past its expiry, of an agent `userId`
-// is inside, and up in Slack, where a press of its [Start] finds it: what a
-// person's list may give.
-const listable = (db: Database, workspaceId: string, userId: string) => sql`
-  p.workspace_id = ${workspaceId}::uuid
-  AND p.state = 'open' AND p.expires_at > now()
+// One of `placedProposals` not past its expiry, of an agent `userId` is
+// inside: what a person's list may give. Open and up in Slack, where a press
+// of its [Start] finds it; or, `unposted`, one that never went up, until its
+// target is proposed again.
+const listable = (
+  db: Database,
+  workspaceId: string,
+  userId: string,
+  unposted = false,
+) => sql`
+  p.workspace_id = ${workspaceId}::uuid AND p.expires_at > now()
+  AND ${
+    unposted
+      ? sql`p.withdrawn_reason IN (${UNPOSTED_REASONS_SQL})
+        AND NOT EXISTS (SELECT 1 FROM task_proposals again
+          WHERE again.workspace_id = p.workspace_id
+            AND again.agent_id = p.agent_id
+            AND again.target_key = p.target_key
+            AND (again.opened_at, again.id) > (p.opened_at, p.id))`
+      : sql`p.state = 'open'`
+  }
   AND (p.source_kind = 'conversation' OR l.conversation_id IS NOT NULL)
   AND ${insideAgent(db, workspaceId, userId, sql`p.agent_id`)}`;
+
+// One of `placedProposals` as `viewer` may see it: its conversation theirs to
+// see, and none of a run that watched other channels for a guest.
+const seenBy = (viewer: ConversationViewer) => sql`(
+  ${conversationSeenBy(viewer, sql`c`)}
+  ${viewer.guest ? sql`AND NOT coalesce(l.closed_to_guests, false)` : sql``})`;
 
 export function createPostgresTaskProposalStore(
   db: Database,
@@ -437,7 +470,8 @@ export function createPostgresTaskProposalStore(
       const rows = rowsOf<ProposalRow>(
         await db.execute(sql`
           UPDATE task_proposals SET state = 'withdrawn', ended_at = now(),
-            withdrawn_reason = 'source_deleted'
+            withdrawn_reason = CASE source_kind
+              WHEN 'look_around' THEN 'target_gone' ELSE 'source_deleted' END
           WHERE state = 'open' AND id IN (
             SELECT proposal_id FROM task_proposal_sources
             WHERE (workspace_id, team_id, channel_id, ts) =
@@ -455,6 +489,7 @@ export function createPostgresTaskProposalStore(
           started_session_id: string | null;
           start_reply_ts: string | null;
           sibling_session_id: string | null;
+          offered: string;
           sources_overflow: boolean;
           sources: StoredSourceSet | null;
           release_id: string | null;
@@ -469,17 +504,12 @@ export function createPostgresTaskProposalStore(
       >(
         await db.execute(sql`
           SELECT p.*, t.sources,
+            ${offeredByTurn} AS offered,
             (SELECT q.started_session_id FROM task_proposals q
               WHERE q.turn_id = p.turn_id AND q.id <> p.id
                 AND q.started_session_id IS NOT NULL
               ORDER BY q.seq LIMIT 1) AS sibling_session_id,
-            (SELECT coalesce(json_agg(json_build_object(
-                'kind', r.kind, 'repository', r.repository, 'path', r.path,
-                'number', r.number, 'commit', r.commit_sha)
-              ORDER BY r.read_at, r.repository, r.kind, r.path, r.number,
-                r.commit_sha), '[]'::json)
-              FROM conversation_turn_repository_reads r
-              WHERE r.turn_id = p.turn_id) AS repository_reads,
+            ${proposalReads} AS repository_reads,
             coalesce(t.release_id, (SELECT a.active_release_id FROM agents a
               WHERE a.id = p.agent_id)) AS release_id,
             t.slack_installation_id AS installation_id,
@@ -516,6 +546,7 @@ export function createPostgresTaskProposalStore(
         turnId: row.turn_id,
         lookAround: null,
         draft: row.draft,
+        offered: row.offered,
         state: row.state,
         startedByUserId: row.started_by_user_id,
         startedSessionId: row.started_session_id,
@@ -543,6 +574,16 @@ export function createPostgresTaskProposalStore(
         UPDATE task_proposals SET pressed_at = now()
         WHERE id = ${input.proposalId}::uuid
           AND agent_id = ${input.agentId}::uuid AND state = 'open'`);
+    },
+
+    async gone(input) {
+      const rows = rowsOf(
+        await db.execute(sql`
+          SELECT 1 FROM task_proposals
+          WHERE id = ${input.proposalId}::uuid
+            AND agent_id = ${input.agentId}::uuid`),
+      );
+      return rows.length === 0;
     },
 
     async expireOnPress(input) {
@@ -628,6 +669,7 @@ export function createPostgresTaskProposalStore(
             SELECT p.id, p.workspace_id FROM ${placedProposals()}
             WHERE p.id = ${input.proposalId}::uuid
               AND ${listable(db, input.workspaceId, userId)}
+              AND ${seenBy(input.viewer)}
           ), skipped AS (
             INSERT INTO task_proposal_skips (proposal_id, workspace_id, user_id)
             SELECT id, workspace_id, ${userId}::uuid FROM listed
@@ -636,6 +678,16 @@ export function createPostgresTaskProposalStore(
           SELECT id FROM listed`),
       );
       return rows.length > 0;
+    },
+
+    async openAgentIds(input) {
+      if (!UUID.test(input.userId) || !UUID.test(input.workspaceId)) return [];
+      const rows = rowsOf<{ agent_id: string }>(
+        await db.execute(sql`
+          SELECT DISTINCT p.agent_id FROM ${placedProposals()}
+          WHERE ${listable(db, input.workspaceId, input.userId.toLowerCase(), input.unposted)}`),
+      );
+      return rows.map((row) => row.agent_id);
     },
 
     async openPage(input) {
@@ -673,6 +725,8 @@ export function createPostgresTaskProposalStore(
           routine_id: string | null;
           routine_name: string;
           routine_run_id: string | null;
+          looked_at: OpenTaskProposal["lookedAt"] | null;
+          withdrawn_reason: LookAroundUnpostedReason | null;
           repository_reads: (Omit<RepositoryReadLocation, "kind"> & {
             kind: string;
             read_at: string;
@@ -683,13 +737,13 @@ export function createPostgresTaskProposalStore(
           .execute(sql`
             SELECT p.*, p.opened_at::text AS cursor_at, a.name AS agent_name,
               t.answer_text, t.decision_reason,
-              coalesce(p.conversation_id, l.conversation_id) AS place_id,
+              c.id AS place_id,
               coalesce(tp.slack_team_id, l.team_id) AS team_id,
               coalesce(tp.slack_channel_id, l.channel_id) AS channel_id,
               coalesce(tp.slack_thread_ts, nullif(l.card_thread_ts, ''),
                 l.card_ts) AS thread_ts,
               CASE WHEN l.routine_state <> 'deleted' THEN l.routine_id END
-                AS routine_id, l.routine_name,
+                AS routine_id, l.routine_name, l.looked_at,
               (SELECT coalesce(json_agg(json_build_object(
                   'kind', r.kind, 'repository', r.repository, 'path', r.path,
                   'number', r.number, 'commit', r.commit_sha,
@@ -701,7 +755,8 @@ export function createPostgresTaskProposalStore(
             FROM ${placedProposals()}
             LEFT JOIN conversation_turns t ON t.id = p.turn_id
             LEFT JOIN conversation_topics tp ON tp.id = p.topic_id
-            WHERE ${listable(db, input.workspaceId, input.userId.toLowerCase())}
+            WHERE ${listable(db, input.workspaceId, input.userId.toLowerCase(), input.unposted)}
+              AND ${seenBy(input.viewer)}
               AND NOT EXISTS (SELECT 1 FROM task_proposal_skips s
                 WHERE s.proposal_id = p.id
                   AND s.user_id = ${input.userId.toLowerCase()}::uuid)
@@ -733,6 +788,8 @@ export function createPostgresTaskProposalStore(
           draft: row.draft,
           words: row.answer_text,
           reason: row.decision_reason,
+          lookedAt: row.looked_at ?? [],
+          unpostedReason: row.withdrawn_reason,
           repositoryReads: row.repository_reads.map((read) => ({
             ...read,
             read_at: new Date(read.read_at).toISOString(),

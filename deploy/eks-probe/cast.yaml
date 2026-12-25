@@ -1,5 +1,5 @@
 # Everyone in the scenes but the two sessions, which measure.sh makes from
-# deploy/kata-check/pod.yaml. measure.sh fills in __NODE_1__ and __NODE_2__ and
+# session.yaml. measure.sh fills in __NODE_1__ and __NODE_2__ and
 # applies this file whole.
 #
 # - proxy: stands in for the egress proxy, labelled so the chart's policies

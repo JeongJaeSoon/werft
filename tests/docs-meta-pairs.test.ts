@@ -98,7 +98,6 @@ const tree: Root = {
     ]),
     folder("UI", [page("/en/ui/package")]),
     folder("Reference", [page("/en/reference/api-guide")]),
-    page("/en/sdk"),
   ],
 };
 

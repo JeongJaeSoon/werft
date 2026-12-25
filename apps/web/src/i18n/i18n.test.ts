@@ -33,6 +33,11 @@ import { agentAccessEn, agentAccessJa, agentAccessKo } from "./agent-access.ts";
 import { agentAdminsEn, agentAdminsJa, agentAdminsKo } from "./agent-admins.ts";
 import { agentBudgetEn, agentBudgetJa, agentBudgetKo } from "./agent-budget.ts";
 import {
+  agentBudgetsEn,
+  agentBudgetsJa,
+  agentBudgetsKo,
+} from "./agent-budgets.ts";
+import {
   agentConversationsEn,
   agentConversationsJa,
   agentConversationsKo,
@@ -88,15 +93,12 @@ import {
   agentSettingsKo,
 } from "./agent-settings.ts";
 import { agentSkillsEn, agentSkillsJa, agentSkillsKo } from "./agent-skills.ts";
+import { agentSlackEn, agentSlackJa, agentSlackKo } from "./agent-slack.ts";
 import { agentUsageEn, agentUsageJa, agentUsageKo } from "./agent-usage.ts";
 import { apiKeysEn, apiKeysJa, apiKeysKo } from "./api-keys.ts";
 import { auditLogEn, auditLogJa, auditLogKo } from "./audit-log.ts";
+import { auditViewEn, auditViewJa, auditViewKo } from "./audit-view.ts";
 import { authEn, authJa, authKo } from "./auth.ts";
-import {
-  budgetTimeZoneEn,
-  budgetTimeZoneJa,
-  budgetTimeZoneKo,
-} from "./budget-time-zone.ts";
 import { budgetZeroEn, budgetZeroJa, budgetZeroKo } from "./budget-zero.ts";
 import { commonEn, commonJa, commonKo } from "./common.ts";
 import {
@@ -113,6 +115,11 @@ import {
   executionLimitsKo,
 } from "./execution-limits.ts";
 import { githubEn, githubJa, githubKo } from "./github.ts";
+import {
+  githubDeliveriesEn,
+  githubDeliveriesJa,
+  githubDeliveriesKo,
+} from "./github-deliveries.ts";
 import {
   githubUserLinkEn,
   githubUserLinkJa,
@@ -207,14 +214,20 @@ import {
   skillRepositoryWaitKo,
 } from "./skill-repository-wait.ts";
 import { skillReviewEn, skillReviewJa, skillReviewKo } from "./skill-review.ts";
-import {
-  slackChannelKindCheckEn,
-  slackChannelKindCheckJa,
-  slackChannelKindCheckKo,
-} from "./slack-channel-kind-check.ts";
 import { teamsEn, teamsJa, teamsKo } from "./teams.ts";
 import { usageEn, usageJa, usageKo } from "./usage.ts";
+import { usingAgentsEn, usingAgentsJa, usingAgentsKo } from "./using-agents.ts";
+import {
+  watchedWaitsEn,
+  watchedWaitsJa,
+  watchedWaitsKo,
+} from "./watched-waits.ts";
 import { workspaceEn, workspaceJa, workspaceKo } from "./workspace.ts";
+import {
+  workspaceGeneralEn,
+  workspaceGeneralJa,
+  workspaceGeneralKo,
+} from "./workspace-general.ts";
 import {
   workspaceMcpEn,
   workspaceMcpJa,
@@ -374,21 +387,14 @@ describe("i18n", () => {
     {
       name: "the webhook-failed hint for a member asks an admin, in every locale",
       key: "github.newApp.webhookFailedHintMember",
-      ko: "GitHub에는 이 App을 만들 때의 webhook URL이 남아 있습니다. 설치는 이어갈 수 있습니다. 어드민에게 설정 > 연결·도구 > 앱 연동 > GitHub의 웹훅 입구 주소를 비웠다가 다시 저장해 달라고 하세요.",
-      en: "GitHub keeps the webhook URL the App was made with. You can still install it. Ask an admin to clear and save again the webhook entrance in Settings > Connections & tools > App integrations > GitHub.",
-      ja: "GitHub には App を作成したときの webhook URL が残っています。インストールは続けられます。管理者に 設定 > 連携・ツール > アプリ連携 > GitHub の Webhook の入口アドレスを空にしてからもう一度保存するよう依頼してください。",
-    },
-    {
-      name: "the workspace memory ceiling hint names admins alone, in every locale",
-      key: "memoryAccess.ceiling.hint",
-      ko: "어느 에이전트의 기억 설정도 이 상한보다 높게 동작하지 않습니다. 어드민이 바꿀 수 있습니다.",
-      en: "No agent's memory works above this ceiling. Admins can change it.",
-      ja: "どのエージェントのメモリ設定も、この上限より高くは動きません。管理者が変更できます。",
+      ko: "GitHub에는 이 App을 만들 때의 webhook URL이 남아 있습니다. 설치는 이어갈 수 있습니다. 어드민에게 설정 > 연결·도구 > 앱 연동 > GitHub의 'GitHub 알림을 받는 주소'를 비웠다가 다시 저장해 달라고 하세요.",
+      en: "GitHub keeps the webhook URL the App was made with. You can still install it. Ask an admin to clear and save again the address that receives GitHub events in Settings > Connections & tools > App integrations > GitHub.",
+      ja: "GitHub には App を作成したときの webhook URL が残っています。インストールは続けられます。管理者に 設定 > 連携・ツール > アプリ連携 > GitHub の「GitHub の通知を受け取るアドレス」を空にしてからもう一度保存するよう依頼してください。",
     },
   ] as const;
 
-  test("the admin-only hints are three rows", () => {
-    expect(ADMIN_ONLY_HINTS).toHaveLength(3);
+  test("the admin-only hints are two rows", () => {
+    expect(ADMIN_ONLY_HINTS).toHaveLength(2);
   });
 
   test.each(ADMIN_ONLY_HINTS)("$name", (hint) => {
@@ -452,8 +458,6 @@ describe("i18n", () => {
     "agent.created",
     "agentCard.connection",
     "agentCard.connectionNone",
-    "agent.effective.connection",
-    "agent.rollback.connection",
     "agent.releases.field.connection",
     "agent.ready.releaseTodo",
     "agent.newSession.blocked.connection",
@@ -465,7 +469,10 @@ describe("i18n", () => {
     "session.event.error.modelConnectionRemoved",
     "dm.notStarted.connection",
     "agent.routines.run.reason.provider_refused",
+    "waits.stuck.connection",
+    "waits.next.connection",
     "agent.followUps.reason.provider_refused",
+    "agent.conversations.detail.providerRefused",
     "workspace.webFetchHint",
     "networkAccess.error.credential_route_host",
     "networkAccess.notice.credentialRoute",
@@ -594,6 +601,9 @@ describe("i18n", () => {
     ["ko", "작업 중"],
     ["en", "Working"],
     ["ja", "作業中"],
+    ["ko", "멤버"],
+    ["ko", "멤버로 바꾸기"],
+    ["ko", "비공개 채널을 끕니다. 워크스페이스 멤버 누구나 봅니다."],
   ] as const)("the old names catch the %s path %p", (locale, old) => {
     const caught = OLD_MENU_NAMES[locale].filter((pattern) =>
       pattern.test(old),
@@ -608,8 +618,9 @@ describe("i18n", () => {
     ).toEqual([]);
   });
 
-  // The old running name is a bare word, so each lookahead exception and each
-  // word boundary has a sentence that must pass and a name that must not.
+  // The old running name and the old member word are bare words, so each
+  // exception and each word boundary has a sentence that must pass and a name
+  // that must not.
   test.each([
     ["ko", "작업 중 답글의 판단 기다림"],
     ["en", "Working through earlier requests."],
@@ -620,6 +631,9 @@ describe("i18n", () => {
     ["ja", "作業中のターンが途切れました。"],
     ["ja", "作業中の返信の判定待ち"],
     ["ja", "作業中のスレッドへの返信"],
+    ["ko", "비공개 채널의 지금 멤버"],
+    ["ko", "비활성 멤버십"],
+    ["ko", "/users-and-keys#5-멤버-내보내기와-인수"],
   ] as const)("the old names skip the %s sentence %p", (locale, text) => {
     expect(
       OLD_MENU_NAMES[locale].filter((pattern) => pattern.test(text)),
@@ -793,6 +807,7 @@ describe("i18n", () => {
         agentOverviewKo,
         agentAdminsKo,
         agentBudgetKo,
+        agentBudgetsKo,
         budgetZeroKo,
         permissionsKo,
         agentUsageKo,
@@ -807,9 +822,8 @@ describe("i18n", () => {
         dmKo,
         rosterKo,
         executionLimitsKo,
-        budgetTimeZoneKo,
-        slackChannelKindCheckKo,
         auditLogKo,
+        auditViewKo,
         outputsKo,
         sessionTaskKo,
         agentEmergencyStopKo,
@@ -817,6 +831,7 @@ describe("i18n", () => {
         runtimePackagesKo,
         apiKeysKo,
         workspaceKo,
+        workspaceGeneralKo,
         workspaceMcpKo,
         networkAccessKo,
         skillLibraryKo,
@@ -825,19 +840,23 @@ describe("i18n", () => {
         skillRepositorySkillsKo,
         skillReviewKo,
         agentSkillsKo,
+        agentSlackKo,
         skillRepositoryWaitKo,
         githubKo,
+        githubDeliveriesKo,
         githubUserLinkKo,
         agentGitHubKo,
         agentInstructionsKo,
         agentAccessKo,
         agentConversationsKo,
         agentFollowUpsKo,
+        watchedWaitsKo,
         agentProposalsKo,
         agentRoutinesKo,
         agentMemoryKo,
         memoryAccessKo,
         usageKo,
+        usingAgentsKo,
         achievementsKo,
         achievementRulesKo,
         preferencesKo,
@@ -865,6 +884,7 @@ describe("i18n", () => {
         agentOverviewJa,
         agentAdminsJa,
         agentBudgetJa,
+        agentBudgetsJa,
         budgetZeroJa,
         permissionsJa,
         agentUsageJa,
@@ -879,9 +899,8 @@ describe("i18n", () => {
         dmJa,
         rosterJa,
         executionLimitsJa,
-        budgetTimeZoneJa,
-        slackChannelKindCheckJa,
         auditLogJa,
+        auditViewJa,
         outputsJa,
         sessionTaskJa,
         agentEmergencyStopJa,
@@ -889,6 +908,7 @@ describe("i18n", () => {
         runtimePackagesJa,
         apiKeysJa,
         workspaceJa,
+        workspaceGeneralJa,
         workspaceMcpJa,
         networkAccessJa,
         skillLibraryJa,
@@ -897,19 +917,23 @@ describe("i18n", () => {
         skillRepositorySkillsJa,
         skillReviewJa,
         agentSkillsJa,
+        agentSlackJa,
         skillRepositoryWaitJa,
         githubJa,
+        githubDeliveriesJa,
         githubUserLinkJa,
         agentGitHubJa,
         agentInstructionsJa,
         agentAccessJa,
         agentConversationsJa,
         agentFollowUpsJa,
+        watchedWaitsJa,
         agentProposalsJa,
         agentRoutinesJa,
         agentMemoryJa,
         memoryAccessJa,
         usageJa,
+        usingAgentsJa,
         achievementsJa,
         achievementRulesJa,
         preferencesJa,
@@ -937,6 +961,7 @@ describe("i18n", () => {
         agentOverviewEn,
         agentAdminsEn,
         agentBudgetEn,
+        agentBudgetsEn,
         budgetZeroEn,
         permissionsEn,
         agentUsageEn,
@@ -951,9 +976,8 @@ describe("i18n", () => {
         dmEn,
         rosterEn,
         executionLimitsEn,
-        budgetTimeZoneEn,
-        slackChannelKindCheckEn,
         auditLogEn,
+        auditViewEn,
         outputsEn,
         sessionTaskEn,
         agentEmergencyStopEn,
@@ -961,6 +985,7 @@ describe("i18n", () => {
         runtimePackagesEn,
         apiKeysEn,
         workspaceEn,
+        workspaceGeneralEn,
         workspaceMcpEn,
         networkAccessEn,
         skillLibraryEn,
@@ -969,19 +994,23 @@ describe("i18n", () => {
         skillRepositorySkillsEn,
         skillReviewEn,
         agentSkillsEn,
+        agentSlackEn,
         skillRepositoryWaitEn,
         githubEn,
+        githubDeliveriesEn,
         githubUserLinkEn,
         agentGitHubEn,
         agentInstructionsEn,
         agentAccessEn,
         agentConversationsEn,
         agentFollowUpsEn,
+        watchedWaitsEn,
         agentProposalsEn,
         agentRoutinesEn,
         agentMemoryEn,
         memoryAccessEn,
         usageEn,
+        usingAgentsEn,
         achievementsEn,
         achievementRulesEn,
         preferencesEn,
@@ -997,6 +1026,8 @@ describe("i18n", () => {
 
   test("keys follow <area>.<element>", () => {
     for (const key of Object.keys(ko)) {
+      // Ends in a package's own name, which holds digits, dots and hyphens.
+      if (key.startsWith("runtimePackages.use.")) continue;
       expect(key).toMatch(/^[a-z][A-Za-z]*(\.[a-zA-Z_][A-Za-z_]*)+$/);
     }
   });
@@ -1108,7 +1139,7 @@ describe("no profile in copy", () => {
   // Merging starts off on the agent and the workspace caps it; the hint must
   // say where the cap is and must not claim there is no merge at all.
   test.each([
-    ["ko", agentGitHubKo, /앱 연동 > GitHub/, /머지.*꺼진 채로 시작하고/],
+    ["ko", agentGitHubKo, /앱 연동 > GitHub/, /병합.*꺼진 채로 시작하고/],
     ["en", agentGitHubEn, /App integrations > GitHub/, /Merging.*start off/],
     ["ja", agentGitHubJa, /アプリ連携 > GitHub/, /マージ.*オフで始まり/],
   ] as const)(

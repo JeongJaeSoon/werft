@@ -46,7 +46,7 @@ async function removedThread(channel: "slack" | "web") {
 // Past every booking's day.
 const DUE = new Date(Date.now() + 40 * 86_400_000);
 const purge = () =>
-  createPostgresSlackUninstallPurge(db).run(DUE, (error) => {
+  createPostgresSlackUninstallPurge(db, "disabled").run(DUE, (error) => {
     throw error;
   });
 
@@ -69,7 +69,7 @@ describe("deleting the sessions a removed install started", () => {
     const [booking] = await db.select().from(schema.slackUninstallPurges);
     expect(booking?.sessionIds).toEqual([id]);
 
-    const job = createPostgresSessionPurge(db);
+    const job = createPostgresSessionPurge(db, "disabled");
     const { claimed } = await job.claim();
     expect(claimed).toEqual([{ sessionId: id, takenOver: true }]);
     const [claim] = claimed;
@@ -115,8 +115,16 @@ describe("deleting the sessions a removed install started", () => {
           SELECT message FROM turns WHERE session_id = ${id}::uuid
           ORDER BY sequence`),
       ).map((turn) => turn.message);
+    const storedBytes = async () => {
+      const [usage] = await db.select().from(schema.storageUsage);
+      if (!usage) throw new Error("missing storage counter");
+      return usage.bytes;
+    };
+    const before = await storedBytes();
 
     expect(await purge()).toEqual({ finished: 0, waiting: 1, failed: 0 });
+    const remaining = before - Buffer.byteLength("from T1 completed");
+    expect(await storedBytes()).toBe(remaining);
     expect(await session(id)).toEqual({ admission: "active", cleanup: null });
     expect(await messages()).toEqual([
       web?.message ?? "",
@@ -130,6 +138,9 @@ describe("deleting the sessions a removed install started", () => {
       WHERE session_id = ${id}::uuid AND sequence = 4`);
     expect(await purge()).toEqual({ finished: 1, waiting: 0, failed: 0 });
     expect((await messages())[3]).toBe("");
+    expect(await storedBytes()).toBe(
+      remaining - Buffer.byteLength("from T1 queued"),
+    );
     const [booking] = await db.select().from(schema.slackUninstallPurges);
     expect(booking?.counts.joined_turns).toBe(2);
   });

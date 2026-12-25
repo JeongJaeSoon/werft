@@ -7,9 +7,9 @@ import type {
   AgentListItem,
   CountAgentsResponse,
 } from "@werft-ai/contracts";
-import { privateChannelsPending, usageAgentCostsQuery } from "@werft-ai/core";
+import { usageAgentCostsQuery } from "@werft-ai/core";
 import { useWerft } from "@werft-ai/react";
-import { ListToolbar, OPERATIONS_MESSAGES } from "@werft-ai/react/components";
+import { OPERATIONS_MESSAGES } from "@werft-ai/react/components";
 import {
   Alert,
   AlertDescription,
@@ -21,6 +21,7 @@ import {
   NativeSelect,
   NativeSelectOption,
   Page,
+  SearchInput,
   SegmentedControl,
   SegmentedControlItem,
   Table,
@@ -60,6 +61,7 @@ import {
   AgentModel,
   AgentNow,
   agentNowText,
+  agentTeamText,
   Dash,
   SlackActionMark,
 } from "../components/agent-columns.tsx";
@@ -78,8 +80,8 @@ import {
   useCursorPage,
 } from "../components/list-pages.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
+import { SummaryDot } from "../components/member-table.tsx";
 import { NewAgentFlow } from "../components/new-agent-flow.tsx";
-import { PrivateChannelsPending } from "../components/private-channels-pending.tsx";
 import { TABLE_ROW_LINK } from "../components/row-link.ts";
 import { ScreenTabs } from "../components/screen-tabs.tsx";
 import { SEARCH_MAX, useSearchTerm } from "../components/search-term.ts";
@@ -327,90 +329,84 @@ function AgentList({
           </AlertDescription>
         </Alert>
       ) : null}
-      <ListToolbar
-        filter={
-          <SegmentedControl
-            aria-label={t("agents.tabs.label")}
-            value={scope}
-            onValueChange={(next) => pickScope(next as typeof scope)}
-          >
-            <SegmentedControlItem value="all" count={counts.all}>
-              {t("agents.tabs.all")}
-            </SegmentedControlItem>
-            <SegmentedControlItem
-              value="administered"
-              count={counts.administered}
-            >
-              {t("agents.tabs.administered")}
-            </SegmentedControlItem>
-            {counts.ownerless > 0 || scope === "ownerless" ? (
-              <SegmentedControlItem value="ownerless" count={counts.ownerless}>
-                {t("agents.tabs.ownerless")}
-              </SegmentedControlItem>
-            ) : null}
-          </SegmentedControl>
-        }
-        filters={
-          <>
-            {teams.data && teams.data.items.length > 0 ? (
-              <NativeSelect
-                aria-label={t("agents.team.label")}
-                className="px-2.5 pr-7"
-                value={teamId}
-                onChange={(event) => {
-                  setTeamId(event.target.value);
-                  toFirstPage();
-                }}
-              >
-                <NativeSelectOption value="">
-                  {t("agents.team.all")}
-                </NativeSelectOption>
-                {teams.data.items.map((team) => (
-                  <NativeSelectOption key={team.id} value={team.id}>
-                    {team.name}
-                  </NativeSelectOption>
-                ))}
-              </NativeSelect>
-            ) : null}
-            {/* An older api neither counts nor filters them. */}
-            {counts.awaiting_budget === undefined ? null : (
-              <NativeSelect
-                aria-label={t("budgetZero.filter")}
-                className="px-2.5 pr-7"
-                value={noBudget ? "0" : ""}
-                onChange={(event) => {
-                  setNoBudget(event.target.value === "0");
-                  toFirstPage();
-                }}
-              >
-                <NativeSelectOption value="">
-                  {t("budgetZero.filterAll")}
-                </NativeSelectOption>
-                <NativeSelectOption value="0">
-                  {t("budgetZero.filterZero", {
-                    count: counts.awaiting_budget,
-                  })}
-                </NativeSelectOption>
-              </NativeSelect>
-            )}
-          </>
-        }
-        searchFirst={true}
-        endClassName="max-sm:flex-col max-sm:items-start"
-        search={{
-          wrapperClassName: "max-sm:w-full sm:w-60",
-          ref: search,
-          type: "search",
-          "aria-label": t("agents.search"),
-          placeholder: t("agents.search"),
-          maxLength: SEARCH_MAX,
-          value: query,
-          onChange: (event) => {
+      {/* The search and the pickers lead from the left; on a phone the search
+          takes the first row and the tabs come last. */}
+      <div data-slot="agents-toolbar" className="flex flex-wrap gap-2">
+        <SearchInput
+          wrapperClassName="max-w-none flex-none max-sm:w-full sm:w-60"
+          ref={search}
+          type="search"
+          aria-label={t("agents.search")}
+          placeholder={t("agents.search")}
+          maxLength={SEARCH_MAX}
+          value={query}
+          onChange={(event) => {
             setQuery(event.target.value);
             toFirstPage();
-          },
-        }}
-      />
+          }}
+        />
+        {teams.data && teams.data.items.length > 0 ? (
+          <NativeSelect
+            aria-label={t("agents.team.label")}
+            className="px-2.5 pr-7"
+            value={teamId}
+            onChange={(event) => {
+              setTeamId(event.target.value);
+              toFirstPage();
+            }}
+          >
+            <NativeSelectOption value="">
+              {t("agents.team.all")}
+            </NativeSelectOption>
+            {teams.data.items.map((team) => (
+              <NativeSelectOption key={team.id} value={team.id}>
+                {team.name}
+              </NativeSelectOption>
+            ))}
+          </NativeSelect>
+        ) : null}
+        {/* An older api neither counts nor filters them. */}
+        {counts.awaiting_budget === undefined ? null : (
+          <NativeSelect
+            aria-label={t("budgetZero.filter")}
+            className="px-2.5 pr-7"
+            value={noBudget ? "0" : ""}
+            onChange={(event) => {
+              setNoBudget(event.target.value === "0");
+              toFirstPage();
+            }}
+          >
+            <NativeSelectOption value="">
+              {t("budgetZero.filterAll")}
+            </NativeSelectOption>
+            <NativeSelectOption value="0">
+              {t("budgetZero.filterZero", {
+                count: counts.awaiting_budget,
+              })}
+            </NativeSelectOption>
+          </NativeSelect>
+        )}
+        <SegmentedControl
+          aria-label={t("agents.tabs.label")}
+          value={scope}
+          onValueChange={(next) => pickScope(next as typeof scope)}
+        >
+          <SegmentedControlItem value="all" count={counts.all}>
+            {t("agents.tabs.all")}
+          </SegmentedControlItem>
+          <SegmentedControlItem
+            value="administered"
+            count={counts.administered}
+          >
+            {t("agents.tabs.administered")}
+          </SegmentedControlItem>
+          {counts.ownerless > 0 || scope === "ownerless" ? (
+            <SegmentedControlItem value="ownerless" count={counts.ownerless}>
+              {t("agents.tabs.ownerless")}
+            </SegmentedControlItem>
+          ) : null}
+        </SegmentedControl>
+      </div>
       {/* Outside the lists, so switching category or state keeps the same
           live region and a screen reader hears each new count. */}
       <output className="sr-only">
@@ -418,9 +414,6 @@ function AgentList({
           ? ""
           : t("agents.shown", { count: shown })}
       </output>
-      <PrivateChannelsPending
-        pending={privateChannelsPending(paged ? pages.data : summaries.data)}
-      />
       {paged ? (
         counts.all === 0 ? (
           <EmptyState title={t("agents.empty")} />
@@ -558,11 +551,6 @@ function AgentsIn({
   return <AgentTable agents={agents} />;
 }
 
-/** The phone line's separator: a 6px gap on each side, as the design draws it. */
-function SummaryDot() {
-  return <span className="mx-1.5">·</span>;
-}
-
 /**
  * The page's agents, their 30-day cost last and its sum under it. A cost the
  * caller may not read is a dash, and the sum adds only the costs shown.
@@ -643,9 +631,12 @@ function AgentTable({ agents }: { readonly agents: readonly AgentListItem[] }) {
                 <TableCell
                   summary={
                     <>
-                      <AgentStateText agent={agent} />
+                      <span className="inline-flex items-center gap-1.5 align-middle">
+                        <AgentStateText agent={agent} />
+                        <SlackActionMark agent={agent} />
+                      </span>
                       <SummaryDot />
-                      <span>{agent.managing_team_name}</span>
+                      <span>{agentTeamText(t, agent)}</span>
                       {now === null ? null : (
                         <>
                           <SummaryDot />
@@ -668,7 +659,6 @@ function AgentTable({ agents }: { readonly agents: readonly AgentListItem[] }) {
                     >
                       {agent.name}
                     </Link>
-                    <SlackActionMark agent={agent} />
                   </span>
                 </TableCell>
                 <TableCell className="text-subtle-foreground">
@@ -677,13 +667,14 @@ function AgentTable({ agents }: { readonly agents: readonly AgentListItem[] }) {
                 <TableCell variant="nowrap">
                   <span className="inline-flex items-center gap-2">
                     <AgentStateText agent={agent} />
+                    <SlackActionMark agent={agent} />
                     <OwnerlessBadge agent={agent} />
                   </span>
                 </TableCell>
                 <TableCell variant="nowrap" className="tabular-nums">
                   <AgentNow agent={agent} />
                 </TableCell>
-                <TableCell>{agent.managing_team_name}</TableCell>
+                <TableCell>{agentTeamText(t, agent)}</TableCell>
                 <TableCell variant="nowrap">
                   <AgentModel agent={agent} />
                 </TableCell>

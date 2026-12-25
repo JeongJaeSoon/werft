@@ -1,4 +1,8 @@
-import { markCutTurnRetrySince } from "@werft-ai/db";
+import {
+  markCutTurnRetrySince,
+  markPostAuthorsSince,
+  takeFreshDatabase,
+} from "@werft-ai/db";
 import { createLogger } from "@werft-ai/observability";
 import { messageOf, UsageError } from "@werft-ai/platform";
 import { readArgs, UNREADABLE_ARGS, withUsage } from "./cli-args.ts";
@@ -13,21 +17,30 @@ import { kubeRequest } from "./kube-request.ts";
  * Writes the time from which a cut-off turn that left no trace is run again
  * by itself: every control-host is then of a release that marks what a turn
  * lets out. Written over whatever was there, so running it again later only
- * narrows what is run again. With `--after-rollout` (the chart's hook) it is
- * written only once each named Deployment has rolled out and the old Pods'
- * grace has passed; a rollout not over in time writes nothing and exits 0,
- * and the command is run by hand once it is.
+ * narrows what is run again. Beside it, and only when none is written yet, the
+ * time from which every Slack post a turn is given has its author kept. With
+ * `--after-rollout` (the chart's hook) they are written only once each named
+ * Deployment has rolled out and the old Pods' grace has passed; a rollout not
+ * over in time writes nothing and exits 0, and the command is run by hand
+ * once it is. The first rollout on a database migrate found empty has no old
+ * Pods, and waits no grace.
  */
 
 const NAME = "cut-turn-retry-since";
 
-export const USAGE = `Usage: bun run apps/control-host/src/cli/cut-turn-retry-since.ts [--after-rollout --namespace <namespace> --deployment <name>... --wait-seconds <n> --grace-seconds <n>]
+export const USAGE = `Usage: bun run apps/control-host/src/cli/cut-turn-retry-since.ts [--after-older-release] [--after-rollout --namespace <namespace> --deployment <name>... --wait-seconds <n> --grace-seconds <n>]
   Writes now as the time from which a cut-off turn that left no trace of reaching outside is run
   again by itself. Run it once every control-host runs this release or later. Running it again
   moves the time to then. Until it is written, no cut-off turn is run again by itself.
+  Also writes the time from which the authors of the Slack posts a turn is given are kept, which
+  stays as first written.
+  --after-older-release
+                    writes that second time again too: for an installation that went back to a
+                    release that kept no authors and was upgraded again.
   --after-rollout   first waits until each --deployment has rolled out (every replica updated and
                     available), checking again for --wait-seconds, then waits --grace-seconds for
-                    the old Pods to end. A rollout not over in time writes nothing and exits 0.
+                    the old Pods to end, unless this is the first rollout on a new database. A
+                    rollout not over in time writes nothing and exits 0.
 Environment: DATABASE_URL (required); with --after-rollout, the Pod's ServiceAccount or KUBECONFIG
 Output: one line of JSON on stdout.
 Exit codes: 0 written, or not written as the rollout was not over in time; 1 unexpected error; 2 usage`;
@@ -42,7 +55,7 @@ type Rollout = {
   graceMs: number;
 };
 
-type Command = { rollout: Rollout | null };
+type Command = { rollout: Rollout | null; afterOlderRelease: boolean };
 
 function seconds(value: string | undefined, option: string): number {
   if (value === undefined || !/^\d+$/.test(value)) {
@@ -55,6 +68,7 @@ export function parseCutTurnRetrySince(argv: string[]): Command {
   const { values } = readArgs(
     argv,
     {
+      "after-older-release": { type: "boolean" },
       "after-rollout": { type: "boolean" },
       namespace: { type: "string" },
       deployment: { type: "string", multiple: true },
@@ -64,6 +78,7 @@ export function parseCutTurnRetrySince(argv: string[]): Command {
     () => new UsageError(withUsage(USAGE, UNREADABLE_ARGS)),
     { positionals: false },
   );
+  const afterOlderRelease = values["after-older-release"] === true;
   const rolloutOptions = [
     values.namespace,
     values.deployment,
@@ -76,7 +91,7 @@ export function parseCutTurnRetrySince(argv: string[]): Command {
         withUsage(USAGE, "those options are for --after-rollout"),
       );
     }
-    return { rollout: null };
+    return { rollout: null, afterOlderRelease };
   }
   const deployments = values.deployment ?? [];
   if (!values.namespace || deployments.length === 0) {
@@ -88,6 +103,7 @@ export function parseCutTurnRetrySince(argv: string[]): Command {
     );
   }
   return {
+    afterOlderRelease,
     rollout: {
       namespace: values.namespace,
       deployments,
@@ -130,11 +146,12 @@ export function rolledOut(deployment: DeploymentRead): boolean {
 
 /**
  * Waits until every Deployment has rolled out, checking again for `waitMs`,
- * then for `graceMs`. Pending: those not rolled out, or not read, at the
- * last check.
+ * then for `graceMs` unless `firstRollout` says no older Pod can be there.
+ * Pending: those not rolled out, or not read, at the last check.
  */
 export async function awaitRollout(deps: {
   rollout: Rollout;
+  firstRollout?: () => Promise<boolean>;
   read: (name: string) => Promise<DeploymentRead | null>;
   sleep: (ms: number) => Promise<void>;
   now: () => number;
@@ -152,8 +169,24 @@ export async function awaitRollout(deps: {
     if (deps.now() >= until) return { done: false, pending };
     await deps.sleep(deps.intervalMs ?? CHECK_INTERVAL_MS);
   }
-  await deps.sleep(rollout.graceMs);
+  if (!(await deps.firstRollout?.())) await deps.sleep(rollout.graceMs);
   return { done: true };
+}
+
+/** Whether no older Pod served this database; one that does not answer says no. */
+async function firstRollout(io: DatabaseCommandIo): Promise<boolean> {
+  const url = io.env.DATABASE_URL;
+  if (!url) return false;
+  try {
+    const { db, close } = await io.openDatabase(url);
+    try {
+      return await takeFreshDatabase(db);
+    } finally {
+      await close();
+    }
+  } catch {
+    return false;
+  }
 }
 
 type Io = DatabaseCommandIo & {
@@ -184,6 +217,7 @@ export async function cutTurnRetrySinceMain(
   if (rollout !== null) {
     const waited = await awaitRollout({
       rollout,
+      firstRollout: () => firstRollout(io),
       read: (name) => io.readDeployment(rollout.namespace, name),
       sleep: io.sleep,
       now: io.now,
@@ -196,6 +230,7 @@ export async function cutTurnRetrySinceMain(
       io.out(
         JSON.stringify({
           cut_turn_retry_since: null,
+          post_authors_since: null,
           pending: waited.pending,
         }),
       );
@@ -208,7 +243,13 @@ export async function cutTurnRetrySinceMain(
     parse: () => null,
     run: async (_command, db) => ({
       exit: 0,
-      line: { cut_turn_retry_since: await markCutTurnRetrySince(db) },
+      line: {
+        cut_turn_retry_since: await markCutTurnRetrySince(db),
+        post_authors_since: await markPostAuthorsSince(
+          db,
+          command.afterOlderRelease,
+        ),
+      },
     }),
   });
 }

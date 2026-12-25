@@ -39,6 +39,7 @@ import {
   Text,
   Textarea,
 } from "@werft-ai/ui";
+import { SquarePen } from "lucide-react";
 import { type FormEvent, type ReactNode, useId, useRef, useState } from "react";
 import { connectionsQuery, queryKeys } from "../../api/queries.ts";
 import { isRestricted, useMe, useScopeReason } from "../../auth/guard.tsx";
@@ -132,7 +133,11 @@ export function useNewSessionStart(detail: AgentDetail): NewSessionStart {
   if (scopeReason !== undefined) return blocked(scopeReason);
   if (stopped !== null) return blocked(t(AGENT_REASONS[stopped]));
   // The agent's page says why in its banner, so no line repeats it.
-  if (budgetZero !== null) return { ...blocked(budgetZero), line: undefined };
+  if (detail.agent.awaiting_budget)
+    return {
+      ...blocked(budgetZero ?? t("budgetZero.state")),
+      line: undefined,
+    };
   if (unreadable !== null) {
     const say = (copy: boolean) =>
       releaseLine(
@@ -327,6 +332,7 @@ export function NewSessionButton({
   start,
   audienceLimited,
   continuing = false,
+  inBand = false,
 }: {
   readonly start: NewSessionStart;
   /** The agent's `audience_limited`; absent from a server before it. */
@@ -336,6 +342,8 @@ export function NewSessionButton({
    * the team's to see unless changed here, and nothing carried over.
    */
   readonly continuing?: boolean;
+  /** Drawn as the way on in a stopped session's band. */
+  readonly inBand?: boolean;
 }) {
   const { releaseId, reason, line } = start;
   const { t, locale } = useI18n();
@@ -460,11 +468,23 @@ export function NewSessionButton({
                   buttonVariants({ variant: "link", size: "sm" }),
                   "h-auto px-0 text-caption",
                 )
-              : buttonVariants()
+              : inBand
+                ? cn(
+                    buttonVariants({ variant: "outline", size: "sm" }),
+                    "border-border-strong",
+                  )
+                : buttonVariants()
           }
           reason={reason}
         >
-          {t(continuing ? "agent.newSession.continue" : "agent.newSession")}
+          {inBand ? <SquarePen aria-hidden="true" /> : null}
+          {t(
+            continuing
+              ? "agent.newSession.continue"
+              : inBand
+                ? "dm.newSession"
+                : "agent.newSession",
+          )}
         </ReasonButton>
       </DialogTrigger>
       <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto">

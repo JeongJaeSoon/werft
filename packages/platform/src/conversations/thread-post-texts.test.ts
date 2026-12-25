@@ -27,7 +27,7 @@ const person = (ts: string, text: string) => ({
 });
 const bot = (ts: string, text: string) => ({
   ts,
-  author: { kind: "bot" as const },
+  author: { kind: "bot" as const, botId: "B1" },
   text,
 });
 const read = (

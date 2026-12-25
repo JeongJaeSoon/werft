@@ -1,10 +1,12 @@
 export const agentConversationsKo = {
-  "agent.tabs.conversations": "대화",
-  "agent.conversations.title": "대화",
+  "agent.tabs.conversations": "대화 기록",
+  "agent.conversations.title": "최근 대화",
   "agent.conversations.hint":
-    "이 에이전트가 받은 대화 턴을 최근 것부터 봅니다. 언제, 누구의 요청으로, 어떻게 끝났고 얼마가 들었는지 보입니다. 줄을 누르면 주고받은 글을 봅니다. 비공개 채널과 DM의 턴도 함께 보이지만, 그 글과 판단 까닭은 대화에 참여한 사람만 봅니다.",
+    "Slack 멘션과 개인 대화에서 이 에이전트가 판단하고 답한 기록입니다. 줄을 누르면 주고받은 글과 까닭, 비용을 봅니다. 개인 대화는 그 본인에게만 보입니다.",
+  "agent.conversations.privateChannels":
+    "비공개 채널의 대화는 그 채널에 있는 사람에게만 보입니다.",
   "agent.conversations.forbidden":
-    "대화 기록은 워크스페이스 어드민과 이 에이전트의 관리자만 봅니다.",
+    "대화 기록은 워크스페이스 어드민, 이 에이전트의 관리자와 담당 팀 구성원만 봅니다.",
   "agent.conversations.dm.title": "개인 대화",
   "agent.conversations.dm.hint":
     "켜면 이 에이전트를 쓸 수 있는 사람이 에이전트와 1:1로 대화할 수 있습니다. 웹 콘솔과 Slack DM에 함께 적용됩니다.",
@@ -22,12 +24,9 @@ export const agentConversationsKo = {
   "agent.conversations.column.started": "시작",
   "agent.conversations.column.requester": "요청자",
   "agent.conversations.column.outcome": "결과",
-  "agent.conversations.column.model": "모델",
-  "agent.conversations.column.tokens": "토큰",
-  "agent.conversations.column.cost": "비용",
-  "agent.conversations.column.links": "링크",
+  "agent.conversations.column.place": "어디서",
+  "agent.conversations.place.channel": "Slack 채널",
   "agent.conversations.endedAt": "종료",
-  "agent.conversations.notEnded": "아직 끝나지 않음",
   "agent.conversations.requester.user": "사용자 {id}",
   "agent.conversations.requester.slack_user": "Slack 사용자",
   "agent.conversations.requester.slack_bot": "Slack 봇",
@@ -40,6 +39,7 @@ export const agentConversationsKo = {
   "agent.conversations.decision.propose_task": "작업 제안",
   "agent.conversations.decision.propose_routine": "정해진 시간 실행 초안",
   "agent.conversations.decision.introduce": "채널 소개",
+  "agent.conversations.decision.report_channel": "둘러볼 채널 읽기",
   "agent.conversations.waiting.retrying": "다시 시도하는 중",
   "agent.conversations.waiting.late": "답이 늦어지는 중",
   "agent.conversations.state.running": "진행 중",
@@ -72,7 +72,6 @@ export const agentConversationsKo = {
   "agent.conversations.detailsOf": "{time}에 시작한 대화 턴 자세히 보기",
   "agent.conversations.withheld":
     "이 대화의 내용은 참여한 사람만 볼 수 있습니다",
-  "agent.conversations.readTools": "읽은 것: {tools}",
   "agent.conversations.tool.read_thread": "Slack 스레드",
   "agent.conversations.tool.read_channel_summary": "채널 요약",
   "agent.conversations.tool.read_turns": "지난 대화",
@@ -84,12 +83,15 @@ export const agentConversationsKo = {
   "agent.conversations.tool.read_pull_request": "풀 리퀘스트",
   "agent.conversations.tool.read_ci_status": "CI 상태",
   "agent.conversations.tool.read_ci_log": "CI 로그",
-  "agent.conversations.detail.title": "대화 턴",
+  "agent.conversations.detail.title": "대화 자세히",
   "agent.conversations.detail.description":
     "에이전트가 받은 글과 판단, 답을 봅니다.",
+  "agent.conversations.detail.usage": "모델과 비용",
   "agent.conversations.detail.loading": "대화 턴을 불러오는 중",
   "agent.conversations.detail.reason": "판단 까닭",
   "agent.conversations.detail.noReason": "남긴 까닭이 없습니다",
+  "agent.conversations.detail.providerRefused":
+    "모델 연결에 문제가 있어 모델을 부르지 못함",
   "agent.conversations.detail.tools": "읽은 것",
   "agent.conversations.detail.noTools": "읽은 것이 없습니다",
   "agent.conversations.detail.toolsUnknown":
@@ -102,6 +104,35 @@ export const agentConversationsKo = {
   "agent.conversations.detail.repositoryRead.pull_request": "풀 리퀘스트",
   "agent.conversations.detail.repositoryRead.ci_status": "CI 상태",
   "agent.conversations.detail.repositoryRead.ci_log": "CI 로그",
+  "agent.conversations.detail.channelReads": "읽은 채널",
+  "agent.conversations.detail.channelRead.search": "검색",
+  "agent.conversations.detail.channelRead.unnamed": "이름을 밝히지 않은 채널",
+  "agent.conversations.detail.channelRead.posts": "글 {count}개",
+  "agent.conversations.detail.channelRead.hidden":
+    "볼 수 없는 채널을 읽은 기록이 {count}건 더 있습니다",
+  "agent.conversations.detail.channelRead.not_found":
+    "부른 사람이 볼 수 있는 채널에서 찾지 못함",
+  "agent.conversations.detail.channelRead.private_elsewhere":
+    "채널에서는 다른 비공개 채널을 읽지 않음",
+  "agent.conversations.detail.channelRead.not_in_channel":
+    "에이전트가 채널에 없어 읽지 못함",
+  "agent.conversations.detail.channelRead.outsiders_here":
+    "답할 곳에 외부인이 있거나 확인하지 못해 읽지 않음",
+  "agent.conversations.detail.channelRead.channel_off":
+    "에이전트가 꺼진 채널이라 읽지 않음",
+  "agent.conversations.detail.channelRead.external_shared":
+    "다른 조직과 공유된 채널이라 읽지 않음",
+  "agent.conversations.detail.channelRead.sharing_unconfirmed":
+    "공유 여부를 확인하지 못해 읽지 않음",
+  "agent.conversations.detail.channelRead.unavailable": "Slack에서 읽지 못함",
+  "agent.conversations.detail.channelRead.search_off":
+    "검색이 꺼져 있거나 이 턴에는 열리지 않아 찾지 않음",
+  "agent.conversations.detail.channelRead.search_call_again":
+    "Slack이 검색을 허락하는 새 부름이 없어 찾지 못함",
+  "agent.conversations.detail.channelRead.search_rate_limited":
+    "Slack이 잠시 기다리라고 해 더 찾지 못함",
+  "agent.conversations.detail.channelRead.withheld":
+    "답을 올리기 전 다시 확인하지 못해 쓰지 않음",
   "agent.conversations.detail.message": "받은 글",
   "agent.conversations.detail.noMessage": "글로 받은 요청이 아닙니다",
   "agent.conversations.detail.slackOnlyMessage":
@@ -158,12 +189,14 @@ export const agentConversationsEn: Record<
   keyof typeof agentConversationsKo,
   string
 > = {
-  "agent.tabs.conversations": "Conversations",
-  "agent.conversations.title": "Conversations",
+  "agent.tabs.conversations": "Conversation log",
+  "agent.conversations.title": "Recent conversations",
   "agent.conversations.hint":
-    "The conversation turns this agent took, newest first: when, at whose request, how each ended and what it cost. Open a row to read what was said. Turns in private channels and DMs are listed too, but their messages and reasons are shown only to the people in that conversation.",
+    "What this agent judged and answered in Slack mentions and one-to-one conversations. Open a row to read what was said, why, and what it cost. A one-to-one conversation is shown only to the person in it.",
+  "agent.conversations.privateChannels":
+    "Conversations in a private channel are shown only to people in that channel.",
   "agent.conversations.forbidden":
-    "Only workspace admins and this agent's admins see its conversations.",
+    "Only workspace admins, this agent's admins and its managing team's members see its conversations.",
   "agent.conversations.dm.title": "One-to-one conversations",
   "agent.conversations.dm.hint":
     "When on, people who can use this agent can talk with it one to one. This applies to the web console and Slack DMs alike.",
@@ -181,12 +214,9 @@ export const agentConversationsEn: Record<
   "agent.conversations.column.started": "Started",
   "agent.conversations.column.requester": "Requester",
   "agent.conversations.column.outcome": "Outcome",
-  "agent.conversations.column.model": "Model",
-  "agent.conversations.column.tokens": "Tokens",
-  "agent.conversations.column.cost": "Cost",
-  "agent.conversations.column.links": "Links",
+  "agent.conversations.column.place": "Where",
+  "agent.conversations.place.channel": "Slack channel",
   "agent.conversations.endedAt": "Ended",
-  "agent.conversations.notEnded": "Not ended yet",
   "agent.conversations.requester.user": "User {id}",
   "agent.conversations.requester.slack_user": "Slack user",
   "agent.conversations.requester.slack_bot": "Slack bot",
@@ -199,6 +229,8 @@ export const agentConversationsEn: Record<
   "agent.conversations.decision.propose_task": "Proposed a task",
   "agent.conversations.decision.propose_routine": "Drafted a scheduled run",
   "agent.conversations.decision.introduce": "Introduced itself",
+  "agent.conversations.decision.report_channel":
+    "Read a channel for a look-around",
   "agent.conversations.waiting.retrying": "Trying again",
   "agent.conversations.waiting.late": "Answer running late",
   "agent.conversations.state.running": "Running",
@@ -231,7 +263,6 @@ export const agentConversationsEn: Record<
   "agent.conversations.detailsOf": "Details of the turn started {time}",
   "agent.conversations.withheld":
     "Only the people in this conversation can see what was said",
-  "agent.conversations.readTools": "Read: {tools}",
   "agent.conversations.tool.read_thread": "Slack thread",
   "agent.conversations.tool.read_channel_summary": "Channel summary",
   "agent.conversations.tool.read_turns": "Earlier turns",
@@ -243,12 +274,15 @@ export const agentConversationsEn: Record<
   "agent.conversations.tool.read_pull_request": "Pull request",
   "agent.conversations.tool.read_ci_status": "CI status",
   "agent.conversations.tool.read_ci_log": "CI log",
-  "agent.conversations.detail.title": "Conversation turn",
+  "agent.conversations.detail.title": "Conversation details",
   "agent.conversations.detail.description":
     "What the agent was sent, how it decided and what it answered.",
+  "agent.conversations.detail.usage": "Model and cost",
   "agent.conversations.detail.loading": "Loading the conversation turn",
   "agent.conversations.detail.reason": "Reason",
   "agent.conversations.detail.noReason": "No reason was left",
+  "agent.conversations.detail.providerRefused":
+    "Could not call the model because of a problem with the model connection",
   "agent.conversations.detail.tools": "Read",
   "agent.conversations.detail.noTools": "Nothing was read",
   "agent.conversations.detail.toolsUnknown":
@@ -261,6 +295,36 @@ export const agentConversationsEn: Record<
   "agent.conversations.detail.repositoryRead.pull_request": "Pull request",
   "agent.conversations.detail.repositoryRead.ci_status": "CI status",
   "agent.conversations.detail.repositoryRead.ci_log": "CI log",
+  "agent.conversations.detail.channelReads": "Channels read",
+  "agent.conversations.detail.channelRead.search": "Search",
+  "agent.conversations.detail.channelRead.unnamed": "A channel not named",
+  "agent.conversations.detail.channelRead.posts": "Messages: {count}",
+  "agent.conversations.detail.channelRead.hidden":
+    "Reads of channels you can't see: {count}",
+  "agent.conversations.detail.channelRead.not_found":
+    "Not found in the channels the requester can see",
+  "agent.conversations.detail.channelRead.private_elsewhere":
+    "In a channel, other private channels are not read",
+  "agent.conversations.detail.channelRead.not_in_channel":
+    "Not read: the agent isn't in the channel",
+  "agent.conversations.detail.channelRead.outsiders_here":
+    "Not read: people from outside are, or may be, where the answer goes",
+  "agent.conversations.detail.channelRead.channel_off":
+    "Not read: the agent is off in the channel",
+  "agent.conversations.detail.channelRead.external_shared":
+    "Not read: the channel is shared with another organization",
+  "agent.conversations.detail.channelRead.sharing_unconfirmed":
+    "Not read: couldn't confirm whether the channel is shared",
+  "agent.conversations.detail.channelRead.unavailable":
+    "Slack couldn't be read",
+  "agent.conversations.detail.channelRead.search_off":
+    "Not searched: search is off, or not open to this turn",
+  "agent.conversations.detail.channelRead.search_call_again":
+    "Not searched: Slack allows it only on a fresh call",
+  "agent.conversations.detail.channelRead.search_rate_limited":
+    "Search stopped: Slack asked to wait",
+  "agent.conversations.detail.channelRead.withheld":
+    "Not used: couldn't be confirmed again before posting",
   "agent.conversations.detail.message": "Message",
   "agent.conversations.detail.noMessage": "This request was not a message",
   "agent.conversations.detail.slackOnlyMessage":
@@ -320,12 +384,14 @@ export const agentConversationsJa: Record<
   keyof typeof agentConversationsKo,
   string
 > = {
-  "agent.tabs.conversations": "会話",
-  "agent.conversations.title": "会話",
+  "agent.tabs.conversations": "会話ログ",
+  "agent.conversations.title": "最近の会話",
   "agent.conversations.hint":
-    "このエージェントが受けた会話ターンを新しい順に表示します。いつ、誰の依頼で、どう終わり、いくらかかったかを表示します。行を開くとやり取りした内容を見られます。プライベートチャンネルとDMのターンも含みますが、その内容と判断の理由は会話の参加者だけが見られます。",
+    "Slack のメンションと1対1の会話で、このエージェントが判断・返信した記録です。行を開くとやり取りした内容と理由、コストを見られます。1対1の会話は本人だけに表示されます。",
+  "agent.conversations.privateChannels":
+    "非公開チャンネルの会話は、そのチャンネルにいる人だけに表示されます。",
   "agent.conversations.forbidden":
-    "会話の記録は、ワークスペースの管理者とこのエージェントの管理者だけが見られます。",
+    "会話の記録は、ワークスペースの管理者、このエージェントの管理者と担当チームのメンバーだけが見られます。",
   "agent.conversations.dm.title": "1対1の会話",
   "agent.conversations.dm.hint":
     "オンにすると、このエージェントを使える人が1対1で会話できます。ウェブコンソールと Slack の DM の両方に適用されます。",
@@ -343,12 +409,9 @@ export const agentConversationsJa: Record<
   "agent.conversations.column.started": "開始",
   "agent.conversations.column.requester": "依頼者",
   "agent.conversations.column.outcome": "結果",
-  "agent.conversations.column.model": "モデル",
-  "agent.conversations.column.tokens": "トークン",
-  "agent.conversations.column.cost": "コスト",
-  "agent.conversations.column.links": "リンク",
+  "agent.conversations.column.place": "場所",
+  "agent.conversations.place.channel": "Slackチャンネル",
   "agent.conversations.endedAt": "終了",
-  "agent.conversations.notEnded": "まだ終わっていません",
   "agent.conversations.requester.user": "ユーザー {id}",
   "agent.conversations.requester.slack_user": "Slackユーザー",
   "agent.conversations.requester.slack_bot": "Slackボット",
@@ -361,6 +424,7 @@ export const agentConversationsJa: Record<
   "agent.conversations.decision.propose_task": "作業を提案",
   "agent.conversations.decision.propose_routine": "定期実行の下書き",
   "agent.conversations.decision.introduce": "チャンネルで自己紹介",
+  "agent.conversations.decision.report_channel": "見回りでチャンネルを確認",
   "agent.conversations.waiting.retrying": "再試行中",
   "agent.conversations.waiting.late": "回答が遅れています",
   "agent.conversations.state.running": "実行中",
@@ -392,7 +456,6 @@ export const agentConversationsJa: Record<
   "agent.conversations.details": "詳細",
   "agent.conversations.detailsOf": "{time}に開始した会話ターンの詳細",
   "agent.conversations.withheld": "この会話の内容は参加者だけが見られます",
-  "agent.conversations.readTools": "読んだもの: {tools}",
   "agent.conversations.tool.read_thread": "Slackスレッド",
   "agent.conversations.tool.read_channel_summary": "チャンネルの要約",
   "agent.conversations.tool.read_turns": "過去の会話",
@@ -404,12 +467,15 @@ export const agentConversationsJa: Record<
   "agent.conversations.tool.read_pull_request": "プルリクエスト",
   "agent.conversations.tool.read_ci_status": "CIの状態",
   "agent.conversations.tool.read_ci_log": "CIのログ",
-  "agent.conversations.detail.title": "会話ターン",
+  "agent.conversations.detail.title": "会話の詳細",
   "agent.conversations.detail.description":
     "エージェントが受け取ったメッセージ、判断、返信を表示します。",
+  "agent.conversations.detail.usage": "モデルとコスト",
   "agent.conversations.detail.loading": "会話ターンを読み込み中",
   "agent.conversations.detail.reason": "判断の理由",
   "agent.conversations.detail.noReason": "理由は残されていません",
+  "agent.conversations.detail.providerRefused":
+    "モデル接続に問題があるため、モデルを呼び出せませんでした",
   "agent.conversations.detail.tools": "読んだもの",
   "agent.conversations.detail.noTools": "読んだものはありません",
   "agent.conversations.detail.toolsUnknown":
@@ -422,6 +488,36 @@ export const agentConversationsJa: Record<
   "agent.conversations.detail.repositoryRead.pull_request": "プルリクエスト",
   "agent.conversations.detail.repositoryRead.ci_status": "CIの状態",
   "agent.conversations.detail.repositoryRead.ci_log": "CIのログ",
+  "agent.conversations.detail.channelReads": "読んだチャンネル",
+  "agent.conversations.detail.channelRead.search": "検索",
+  "agent.conversations.detail.channelRead.unnamed": "名前を示さないチャンネル",
+  "agent.conversations.detail.channelRead.posts": "メッセージ{count}件",
+  "agent.conversations.detail.channelRead.hidden":
+    "表示できないチャンネルを読んだ記録がほかに{count}件あります",
+  "agent.conversations.detail.channelRead.not_found":
+    "呼び出した人が見られるチャンネルに見つかりませんでした",
+  "agent.conversations.detail.channelRead.private_elsewhere":
+    "チャンネルではほかの非公開チャンネルを読みません",
+  "agent.conversations.detail.channelRead.not_in_channel":
+    "エージェントがチャンネルにいないため読めませんでした",
+  "agent.conversations.detail.channelRead.outsiders_here":
+    "返信先に外部の人がいる、または確認できないため読みませんでした",
+  "agent.conversations.detail.channelRead.channel_off":
+    "エージェントがオフのチャンネルのため読みませんでした",
+  "agent.conversations.detail.channelRead.external_shared":
+    "ほかの組織と共有されたチャンネルのため読みませんでした",
+  "agent.conversations.detail.channelRead.sharing_unconfirmed":
+    "共有されているか確認できないため読みませんでした",
+  "agent.conversations.detail.channelRead.unavailable":
+    "Slackから読めませんでした",
+  "agent.conversations.detail.channelRead.search_off":
+    "検索がオフか、このターンでは使えないため探しませんでした",
+  "agent.conversations.detail.channelRead.search_call_again":
+    "Slackが検索を許可する新しい呼び出しがなく探せませんでした",
+  "agent.conversations.detail.channelRead.search_rate_limited":
+    "Slackから待つよう求められ、それ以上探せませんでした",
+  "agent.conversations.detail.channelRead.withheld":
+    "投稿前に再確認できなかったため使いませんでした",
   "agent.conversations.detail.message": "受け取ったメッセージ",
   "agent.conversations.detail.noMessage": "メッセージによる依頼ではありません",
   "agent.conversations.detail.slackOnlyMessage":

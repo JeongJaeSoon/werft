@@ -12,9 +12,9 @@ import { appHarness } from "../test-support/render-app.tsx";
 
 const { renderAt, screen, waitFor, within } = await appHarness();
 
-const AGENT_TAB = `/agents/${AGENT_ID}?tab=permissions`;
+const AGENT_TAB = `/agents/${AGENT_ID}?tab=connect`;
 const AGENT_API = `/v1/agents/${AGENT_ID}/public-web-read`;
-const WORKSPACE_PAGE = "/settings/workspace/network-access";
+const WORKSPACE_PAGE = "/settings/workspace/network-access?tab=web";
 const WORKSPACE_API = `/v1/workspaces/${WORKSPACE_ID}/public-web-read`;
 
 const described = (toggle: HTMLElement) =>
@@ -119,7 +119,7 @@ describe("[보안] public web reading in the console", () => {
     const toggle = await within(box).findByRole("switch");
     expect(toggle.hasAttribute("disabled")).toBe(true);
     expect(described(toggle)).toContain(
-      "워크스페이스 관리자만 바꿀 수 있습니다.",
+      "워크스페이스 어드민만 바꿀 수 있습니다.",
     );
   });
 

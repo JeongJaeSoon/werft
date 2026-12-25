@@ -759,27 +759,31 @@ describe("createInstallationConfigSource", () => {
     });
   });
 
-  test("the worker limits come from one read, and either blocked refuses both", async () => {
-    const memory = memoryStore({ max_turn_seconds: 1200 });
-    const { source, advance } = sourceOver(memory);
-    expect(await source.workerLimits()).toEqual({
-      maxTurnSeconds: 1200,
-      providerMaxRetries: 2,
-    });
-    memory.saved.provider_max_retries = {
-      refused_env: "PROVIDER_MAX_RETRIES",
-    };
-    advance(10_000);
-    const refused = await source.workerLimits().catch((error) => error);
-    expect(refused).toBeInstanceOf(InstallationConfigUnavailableError);
-    expect((refused as InstallationConfigUnavailableError).key).toBe(
-      "provider_max_retries",
-    );
-    // The session limits read nothing of it.
-    expect((await source.sessionLimits()).storageLimitBytes).toBe(
-      1_073_741_824,
-    );
-  });
+  test.each([1200, { refused_env: "MAX_TURN_SECONDS" }])(
+    "a turn runs 3600 seconds whatever is saved for it (%p), and blocked retries refuse the worker limits",
+    async (stored) => {
+      const memory = memoryStore({ max_turn_seconds: stored });
+      const { source, advance } = sourceOver(memory);
+      expect(await source.workerLimits()).toEqual({
+        maxTurnSeconds: 3600,
+        providerMaxRetries: 2,
+      });
+      expect(memory.saved.max_turn_seconds).toEqual(stored);
+      memory.saved.provider_max_retries = {
+        refused_env: "PROVIDER_MAX_RETRIES",
+      };
+      advance(10_000);
+      const refused = await source.workerLimits().catch((error) => error);
+      expect(refused).toBeInstanceOf(InstallationConfigUnavailableError);
+      expect((refused as InstallationConfigUnavailableError).key).toBe(
+        "provider_max_retries",
+      );
+      // The session limits read nothing of it.
+      expect((await source.sessionLimits()).storageLimitBytes).toBe(
+        1_073_741_824,
+      );
+    },
+  );
 
   // Rows are never deleted, so an installation that saved either key keeps
   // its row, a valid value or one migrate could not carry in.

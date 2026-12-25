@@ -618,6 +618,23 @@ describe("이 에이전트로 새 세션", () => {
       );
     });
 
+    test("월 예산이 0이고, 보는 사람이 에이전트 관리자인지 아직 읽지 못했다", async () => {
+      const server = await released();
+      const detail = server.detail();
+      const awaiting_budget = { admins: ["정서윤"], more_admins: 0 };
+      renderAt(DETAIL, {
+        ...meAs(me(undefined, "member")),
+        ...server.routes,
+        "GET /v1/my-teams": () => new Promise<Response>(() => {}),
+        [`GET ${PATH}`]: () =>
+          json(200, { ...detail, agent: { ...detail.agent, awaiting_budget } }),
+      });
+      const start = await button();
+      expect(start.getAttribute("aria-disabled")).toBe("true");
+      await (await setupUser()).click(start);
+      expect(screen.queryByRole("dialog") === null).toBe(true);
+    });
+
     test("sessions:write가 없다", async () => {
       const server = await released();
       renderAt(DETAIL, {
@@ -1174,9 +1191,6 @@ describe("이 판이 읽을 수 없는 릴리스", () => {
           `${DETAIL}?tab=settings#set-release`,
         );
       }
-      expect(document.body.textContent).not.toContain(
-        agentsKo["agent.overview.upToDate"],
-      );
       const link = links[1] as HTMLElement;
       await (await setupUser()).click(link);
       await waitFor(() =>
@@ -1222,9 +1236,6 @@ describe("이 판이 읽을 수 없는 릴리스", () => {
       expect(
         within(section).getByText(agentsKo["agent.ready.todo"]),
       ).toBeTruthy();
-      expect(
-        within(section).queryByText(agentsKo["agent.ready.on"]),
-      ).toBeNull();
       // The reason carries its own link: no second way out beside it.
       expect(
         within(section).getAllByRole("link", { name: TO_RELEASE }),

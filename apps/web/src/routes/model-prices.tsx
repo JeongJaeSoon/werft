@@ -33,12 +33,14 @@ import { scopedKey } from "../api/queries.ts";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { PHONE_LINE, PHONE_ROW } from "../components/stacked-cells.ts";
 import { type MessageKey, type Translate, useI18n } from "../i18n/i18n.tsx";
+import { sectionTarget } from "./integration-sections.tsx";
 import { providerOf, seriesOf } from "./model-price-names.ts";
 
 const PAGE_SIZE = 25;
 
-// A phone lists the rates three across, under the model.
-const RATE = `${PHONE_LINE} max-md:text-left max-md:group-data-[stack]/table:basis-[30%] max-md:data-[label]:before:block`;
+// A phone lists these two under the model; pressing the row shows the rest.
+const PHONE_RATES: readonly string[] = ["input", "output"];
+const RATE = `${PHONE_LINE} max-md:text-left max-md:group-data-[stack]/table:basis-auto`;
 const RATE_COLUMNS = [
   ["input", "settings.prices.input"],
   ["output", "settings.prices.output"],
@@ -132,6 +134,7 @@ export function ModelPrices() {
 
   return (
     <SettingsSection
+      {...sectionTarget("prices")}
       title={t("settings.prices.title")}
       description={t("settings.prices.description")}
     >
@@ -229,7 +232,7 @@ export function ModelPrices() {
                         {RATE_COLUMNS.map(([part, label]) => (
                           <TableCell
                             key={part}
-                            keepOnPhone
+                            keepOnPhone={PHONE_RATES.includes(part)}
                             variant="numeric"
                             className={RATE}
                             data-label={t(label)}

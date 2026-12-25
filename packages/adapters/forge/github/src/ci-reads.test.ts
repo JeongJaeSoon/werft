@@ -289,3 +289,94 @@ describe("a pull request's files and a run's jobs", () => {
     expect(jobs.status).toBe(404);
   });
 });
+
+describe("a pull request's reviews and their authors' permission", () => {
+  const REVIEWS = "GET /repos/{owner}/{repo}/pulls/{pull_number}/reviews";
+  const PERMISSION =
+    "GET /repos/{owner}/{repo}/collaborators/{username}/permission";
+  const review = (id: number, rest: object = {}) => ({
+    id,
+    user: { login: "mina", type: "User" },
+    state: "APPROVED",
+    body: "Ship it.",
+    submitted_at: "2026-12-20T10:00:00Z",
+    ...rest,
+  });
+
+  test("a review comes without its text, one still being written is left out, and a bot or a gone account is told apart", async () => {
+    const { reads, asked } = readsWith(() => new Response(null), {
+      [REVIEWS]: [
+        review(1),
+        review(2, { submitted_at: undefined, state: "PENDING" }),
+        review(3, { user: { login: "acme[bot]", type: "Bot" } }),
+        review(4, { user: null }),
+      ],
+    });
+    const submittedAt = new Date("2026-12-20T10:00:00Z");
+    const state = "APPROVED";
+    expect(await reads.listPullRequestReviews(7, 2)).toEqual({
+      reviews: [
+        { id: 1, author: { login: "mina", isBot: false }, state, submittedAt },
+        {
+          id: 3,
+          author: { login: "acme[bot]", isBot: true },
+          state,
+          submittedAt,
+        },
+        { id: 4, author: null, state, submittedAt },
+      ],
+      more: false,
+    });
+    expect(asked[0]?.parameters).toMatchObject({
+      owner: "acme",
+      repo: "web",
+      pull_number: 7,
+      per_page: 100,
+      page: 2,
+    });
+  });
+
+  test("a full page says there may be more, whatever was left out of it", async () => {
+    const { reads } = readsWith(() => new Response(null), {
+      [REVIEWS]: Array.from({ length: 100 }, (_, id) =>
+        review(id, { submitted_at: undefined }),
+      ),
+    });
+    expect(await reads.listPullRequestReviews(7, 1)).toEqual({
+      reviews: [],
+      more: true,
+    });
+  });
+
+  test("a permission is GitHub's word for it, and none for a word not known", async () => {
+    for (const [permission, expected] of [
+      ["admin", "admin"],
+      ["write", "write"],
+      ["read", "read"],
+      ["none", "none"],
+      ["owner", "none"],
+    ] as const) {
+      const { reads, asked } = readsWith(() => new Response(null), {
+        [PERMISSION]: { permission },
+      });
+      expect(await reads.getRepositoryPermission("mina")).toBe(expected);
+      expect(asked[0]?.parameters).toMatchObject({
+        owner: "acme",
+        repo: "web",
+        username: "mina",
+      });
+    }
+  });
+
+  test("an account GitHub does not know has none; any other failure is the read's", async () => {
+    const failing = (status: number) =>
+      readsWith(() => new Response(null), {
+        [PERMISSION]: Object.assign(new Error("no"), { status }),
+      }).reads;
+    expect(await failing(404).getRepositoryPermission("gone")).toBe("none");
+    const refused = (await failing(403)
+      .getRepositoryPermission("mina")
+      .catch((caught: unknown) => caught)) as GitHubCallError;
+    expect(refused.status).toBe(403);
+  });
+});

@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { AgentDetail, SessionDetail } from "@werft-ai/contracts";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
+import { agentEmergencyStopKo } from "../i18n/agent-emergency-stop.ts";
 import { AGENT_ID, agentServer } from "../test-support/fake-agents.ts";
 import { apiError, json, me, USER_ID } from "../test-support/fake-api.ts";
 import { appHarness } from "../test-support/render-app.tsx";
@@ -8,12 +9,7 @@ import { appHarness } from "../test-support/render-app.tsx";
 const { renderAt, screen, waitFor, within } = await appHarness();
 const { agentStopOnSession } = await import("./session-agent-stop.tsx");
 
-/** [새로 시작] in the ⋯ menu at the end of the details tab's buttons; null with none. */
-async function restartItem() {
-  const user = await setupUser();
-  await user.click(await screen.findByRole("button", { name: "다른 조작" }));
-  return screen.queryByRole("menuitem", { name: "새로 시작" });
-}
+const restartButton = () => screen.findByRole("button", { name: "새로 시작" });
 
 const SESSION_ID = "0a000000-0000-4000-8000-0000000000b4";
 const AT = "2026-12-16T05:20:00.000Z";
@@ -206,7 +202,7 @@ describe("세션 화면의 긴급 정지 띠", () => {
     );
     expect(screen.getByText("정서윤").tagName).toBe("BDI");
     screen.getByText(
-      "에이전트가 긴급 정지되어 이 세션이 일시 정지됐습니다. 관리자가 에이전트를 다시 켠 뒤 [다시 시작]을 누르면 이어서 쓸 수 있습니다. 저절로 이어지지는 않습니다.",
+      "에이전트가 긴급 정지되어 이 세션이 멈췄습니다. 관리자가 에이전트를 다시 켠 뒤 [다시 시작]을 누르면 이어서 쓸 수 있습니다. 저절로 이어지지는 않습니다.",
     );
     const resumes = await screen.findAllByRole("button", { name: /다시 시작/ });
     for (const resume of resumes) {
@@ -252,7 +248,7 @@ describe("세션 화면의 긴급 정지 띠", () => {
     expect(why?.textContent).toBe("에이전트가 긴급 정지됨");
     expect(band.contains(why)).toBe(true);
     const long =
-      "에이전트가 긴급 정지되어 이 세션이 일시 정지됐습니다. 관리자가 에이전트를 다시 켠 뒤 [다시 시작]을 누르면 이어서 쓸 수 있습니다. 저절로 이어지지는 않습니다.";
+      "에이전트가 긴급 정지되어 이 세션이 멈췄습니다. 관리자가 에이전트를 다시 켠 뒤 [다시 시작]을 누르면 이어서 쓸 수 있습니다. 저절로 이어지지는 않습니다.";
     expect(band.textContent).not.toContain(long);
     const field = screen.getByRole("textbox", { name: "다음 지시" });
     expect(field.hasAttribute("disabled")).toBe(true);
@@ -260,6 +256,25 @@ describe("세션 화면의 긴급 정지 띠", () => {
       .split(" ")
       .map((ref) => document.getElementById(ref)?.textContent);
     expect(described).toContain(long);
+  });
+
+  test("머리는 멈춤 하나만 말하고, 멈춘 때는 오늘이면 오늘이라고 적는다", async () => {
+    renderAt(
+      `/sessions/${SESSION_ID}`,
+      routes(
+        agentServer({
+          emergencyStop: { ...STOPPED, stopped_at: new Date().toISOString() },
+        }).routes,
+      ),
+    );
+    const line = await screen.findByText("키 유출 의심");
+    expect(line.parentElement?.textContent).toMatch(
+      /^긴급 정지 · 정서윤 · 오늘 \d{2}:\d{2} · 이유: 키 유출 의심$/,
+    );
+    const head = screen.getByRole("heading", { level: 1 });
+    expect(head.textContent).toContain("멈춤");
+    for (const other of ["쉬는 중", "일시 정지됨", "종료됨"])
+      expect(head.textContent).not.toContain(other);
   });
 
   test("저장본이 없어 일시 정지되지 않은 세션: 다시 켜면 바로 새 글을 받는다고 한다", async () => {
@@ -406,7 +421,7 @@ describe("세션 화면의 긴급 정지 띠", () => {
     );
     const pause = await screen.findByRole("button", { name: "일시 정지" });
     expect(pause.getAttribute("aria-disabled")).toBe("true");
-    expect((await restartItem())?.getAttribute("aria-disabled")).toBe("true");
+    expect((await restartButton()).getAttribute("aria-disabled")).toBe("true");
     expect(
       screen
         .getByRole("button", { name: "세션 끝내기" })
@@ -452,11 +467,11 @@ describe("세션 화면의 긴급 정지 띠", () => {
       expect(control?.getAttribute("aria-disabled")).toBe("true");
       // A pausing session offers no restart; a paused one offers it, off.
       if (admission_state === "paused") {
-        expect((await restartItem())?.getAttribute("aria-disabled")).toBe(
+        expect((await restartButton()).getAttribute("aria-disabled")).toBe(
           "true",
         );
       } else {
-        expect(screen.queryByRole("button", { name: "다른 조작" })).toBeNull();
+        expect(screen.queryByRole("button", { name: "새로 시작" })).toBeNull();
       }
     },
   );
@@ -476,7 +491,11 @@ describe("세션 화면의 긴급 정지 띠", () => {
     });
     const pause = await screen.findByRole("button", { name: "일시 정지" });
     expect(pause.getAttribute("aria-disabled")).toBe("true");
-    expect((await restartItem())?.getAttribute("aria-disabled")).toBe("true");
+    expect((await restartButton()).getAttribute("aria-disabled")).toBe("true");
+    // Nothing says it is the agent's stop: it may be the channel's.
+    expect(
+      screen.queryByText(agentEmergencyStopKo["agent.estop.sessionOffOpen"]),
+    ).toBeNull();
   });
 
   test("멈추지 않은 세션(emergency_stopped false)의 [일시 정지]·[새로 시작]은 켜져 있다", async () => {
@@ -493,7 +512,7 @@ describe("세션 화면의 긴급 정지 띠", () => {
     );
     const pause = await screen.findByRole("button", { name: "일시 정지" });
     expect(pause.getAttribute("aria-disabled")).toBeNull();
-    const restart = await restartItem();
+    const restart = await restartButton();
     expect(restart).toBeTruthy();
     expect(restart?.getAttribute("aria-disabled")).toBeNull();
   });
@@ -559,6 +578,66 @@ describe("세션 화면의 긴급 정지 띠", () => {
       expect(within(band).queryByRole("button")).toBeNull();
       expect(document.body.textContent).not.toContain("정서윤");
       expect(document.body.textContent).not.toContain("키 유출 의심");
+    },
+  );
+
+  test.each([
+    [
+      "켜기 전",
+      true,
+      "관리자가 이 에이전트를 긴급 정지해 세션이 멈췄습니다.",
+      "에이전트가 긴급 정지되어 이 세션이 멈췄습니다. 관리자가 에이전트를 다시 켠 뒤 [다시 시작]을 누르면 이어서 쓸 수 있습니다. 저절로 이어지지는 않습니다.",
+    ],
+    [
+      "켠 뒤",
+      false,
+      "에이전트가 다시 켜졌습니다.",
+      "이 세션은 멈춰 있습니다. 다시 시작할 수 있는 사람이 [다시 시작]을 누르면 이어서 쓸 수 있습니다.",
+    ],
+  ] as const)(
+    "세션만 공유받은 사람(%s): 띠와 입력창 아래 글이 지금을 말하고 누가·왜는 없다",
+    async (_, held, title, under) => {
+      renderAt(`/sessions/${SESSION_ID}`, {
+        ...routes(
+          agentServer().routes,
+          session({
+            agent: null,
+            agent_emergency_stop: {
+              stopped_at: AT,
+              stopped_by: null,
+              reason: null,
+            },
+            emergency_stopped: held,
+          }),
+        ),
+        [`GET /v1/sessions/${SESSION_ID}/pending-requests`]: () =>
+          json(200, {
+            answerable: false,
+            items: [],
+            cancelled: [cancelledQuestion()],
+          }),
+      });
+      const band = await waitFor(() => {
+        const found = document.querySelector<HTMLElement>(
+          "[data-status=agent-stop-told]",
+        );
+        if (!found) throw new Error("no band yet");
+        return found;
+      });
+      expect(band.querySelector("p")?.textContent).toBe(title);
+      expect(within(band).queryByRole("button")).toBeNull();
+      const field = screen.getByRole("textbox", { name: "다음 지시" });
+      expect(field.hasAttribute("disabled")).toBe(true);
+      expect(
+        (field.getAttribute("aria-describedby") ?? "")
+          .split(" ")
+          .map((ref) => document.getElementById(ref)?.textContent),
+      ).toContain(under);
+      expect(document.body.textContent).not.toContain(
+        "끝나지 않은 세션만 메시지를 받습니다.",
+      );
+      // Only a cancelled request is left, so nobody is told who may answer.
+      expect(document.body.textContent).not.toContain("만 답할 수 있습니다");
     },
   );
 

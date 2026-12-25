@@ -15,7 +15,6 @@ import { createPostgresAgentAdminStore } from "./access-control/agent-admins.ts"
 import { createDatabaseAgentAuthority } from "./access-control/agent-authority.ts";
 import { createPostgresTeamStore } from "./access-control/member-teams.ts";
 import {
-  lockAgentUse,
   lockPreviewManager,
   lockRequester,
   lockSessionReach,
@@ -284,10 +283,7 @@ integration("unpublished agents and preview sessions on PostgreSQL", () => {
         who,
         lock: true,
       });
-      return (
-        usageLocked.allowed &&
-        (await lockAgentUse(tx, requester, w.ws, w.releaseId))
-      );
+      return usageLocked.allowed;
     });
     return {
       usage: decision.allowed,
@@ -418,7 +414,12 @@ integration("unpublished agents and preview sessions on PostgreSQL", () => {
 
   // The reader does not judge shares; the policy asks visibleTo first.
   async function sessionPaths(w: World, caller: Caller, sessionId: string) {
-    const viewer = { userId: idOf(caller), apiKeyId: null, keyAgentId: null };
+    const viewer = {
+      userId: idOf(caller),
+      apiKeyId: null,
+      keyAgentId: null,
+      agentIds: [],
+    };
     const visible = await createPostgresSessionShareStore(db).visibleTo(
       w.ws,
       sessionId,
@@ -427,13 +428,18 @@ integration("unpublished agents and preview sessions on PostgreSQL", () => {
     const locked = await db.transaction(async (tx) => {
       const requester = await lockRequester(tx, caller, "sessions:read");
       if (!requester) return "gone";
-      return lockSessionReach(tx, requester, {
-        id: sessionId,
-        workspaceId: w.ws,
-        createdByUserId: idOf(w.owner),
-        createdByApiKeyId: null,
-        agentReleaseId: w.releaseId,
-      });
+      return lockSessionReach(
+        tx,
+        requester,
+        {
+          id: sessionId,
+          workspaceId: w.ws,
+          createdByUserId: idOf(w.owner),
+          createdByApiKeyId: null,
+          agentReleaseId: w.releaseId,
+        },
+        true,
+      );
     });
     return { visible, locked: locked === "ok" };
   }
@@ -657,6 +663,7 @@ integration("unpublished agents and preview sessions on PostgreSQL", () => {
         userId: idOf(who),
         apiKeyId: null,
         keyAgentId: null,
+        agentIds: [],
       });
     expect(await visibleTo(w.owner)).toBe(true);
     expect(await visibleTo(w.lead)).toBe(false);

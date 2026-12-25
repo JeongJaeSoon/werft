@@ -3,6 +3,7 @@ import {
   emergencyStopSlackBindingRequestSchema,
   emergencyStopSlackBindingResponseSchema,
   listSlackBindingsResponseSchema,
+  patchSlackBindingRequestSchema,
   putSlackBindingRequestSchema,
   putSlackBindingResponseSchema,
   reenableSlackBindingRequestSchema,
@@ -45,6 +46,24 @@ export function registerSlackBindingRoutes(
       body,
     );
     logger?.info("Slack binding set", {
+      agent_id: params.id,
+      surface_binding_id: set.slack_binding.id,
+      channel_id: set.slack_binding.external_surface_id,
+      mode: set.slack_binding.mode,
+      home: set.slack_binding.home,
+    });
+    return jsonWithSchema(context, putSlackBindingResponseSchema, set);
+  });
+
+  apiRoute(router, "patchSlackBinding", async (context) => {
+    const params = requireParams(context, agentIdParamsSchema);
+    const body = await parseJsonBody(context, patchSlackBindingRequestSchema);
+    const set = await service.patchSlackBinding(
+      context.get("caller"),
+      params.id,
+      body,
+    );
+    logger?.info("Slack binding changed", {
       agent_id: params.id,
       surface_binding_id: set.slack_binding.id,
       channel_id: set.slack_binding.external_surface_id,

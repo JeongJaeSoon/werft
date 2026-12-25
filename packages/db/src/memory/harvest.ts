@@ -12,10 +12,11 @@ import {
   bodyBytes,
   type CheckedMemoryFile,
   checkMemoryFile,
-  type DeletionRecord,
   type DeletionRecords,
   lineUpMemoryFile,
+  lowestMemoryAccess,
   MEMORY_INDEX_PATH,
+  type MemoryDeletionRecord,
   type MemoryHarvestFileResult,
   type MemoryHarvestResult,
   type MemoryTurnRef,
@@ -38,6 +39,7 @@ import {
 import { and, eq, lt, sql } from "drizzle-orm";
 import { memoryLevelsOf } from "../agents/index.ts";
 import { lockedDeletedSource } from "../conversations/index.ts";
+import { recordDeletion } from "../deletion-records.ts";
 import type { Database } from "../queries.ts";
 import {
   memoryDocuments,
@@ -46,9 +48,12 @@ import {
   memoryIndexLines,
   memoryRevisions,
 } from "../schema.ts";
-import { memoryTurnOf } from "../sessions/index.ts";
+import {
+  type MemoryReaders,
+  memoryAccessSince,
+  memoryTurnOf,
+} from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
-import { recordDeletion } from "./deletion-records.ts";
 import {
   type FolderRow,
   folderRows,
@@ -217,6 +222,7 @@ type HarvestTurn = {
 async function judgedTurn(
   tx: Database,
   ref: MemoryTurnRef,
+  readers: MemoryReaders,
 ): Promise<HarvestTurn | { refused: MemoryHarvestTurnRefusal }> {
   const row = await memoryTurnOf(tx, ref.sessionId, ref.turn);
   if (row === null || row.workspaceId === null) return { refused: "no_turn" };
@@ -248,7 +254,12 @@ async function judgedTurn(
     sessionAgentId: row.agentId as AgentId | null,
     agentAccess: (levels?.agent_access ?? "off") as MemoryAccess,
     ceiling: (levels?.ceiling ?? "read_write") as MemoryAccess,
-    turnAccess: row.memoryAccess as MemoryAccess | null,
+    // Whatever the turn's row says, its place is judged again: who reads it
+    // or asked for it may have changed while it ran.
+    turnAccess: lowestMemoryAccess(
+      (row.memoryAccess ?? "off") as MemoryAccess,
+      await memoryAccessSince(tx, ref.sessionId, ref.turn, readers),
+    ),
     mounted: row.mounted,
   });
   if (refused !== null) return refusedWhole(refused);
@@ -628,8 +639,9 @@ export async function harvestIn(
   unread: readonly MemoryUnreadFile[],
   merge: typeof mergeMemoryLines,
   deletions: DeletionRecords,
+  readers: MemoryReaders,
 ): Promise<MemoryHarvestResult> {
-  const turn = await judgedTurn(tx, ref);
+  const turn = await judgedTurn(tx, ref, readers);
   if ("refused" in turn) return turn;
 
   await lockFolder(tx, ref.agentId);
@@ -644,7 +656,7 @@ export async function harvestIn(
 
   const results: MemoryHarvestFileResult[] = [];
   const answers: StoredMemoryHarvestAnswer[] = [];
-  const deleted: DeletionRecord["items"] = [];
+  const deleted: MemoryDeletionRecord["items"] = [];
   for (const file of sorted) {
     const outcome = await harvestFileAlone(tx, turn, folder, file, merge);
     if (outcome.result.outcome === "deleted" && outcome.row !== undefined) {

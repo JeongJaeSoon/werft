@@ -878,9 +878,12 @@ describe("presentTurnEvent", () => {
       from: "sha256:earlier",
       to: "sha256:active",
     };
-    expect(presentTurnEvent({ event: "system", data: moved }).summary).toEqual([
-      { key: "session.event.agentReleaseChanged" },
-    ]);
+    for (const ids of [{}, { from: null, to: null }]) {
+      const data = { ...moved, ...ids };
+      expect(presentTurnEvent({ event: "system", data }).summary).toEqual([
+        { key: "session.event.agentReleaseChanged" },
+      ]);
+    }
     expect(
       presentTurnEvent({
         event: "system",
@@ -1102,6 +1105,12 @@ describe("presentTurnEvent", () => {
         },
       ],
     });
+    expect(stopped("worker_change")?.summary).toEqual([
+      {
+        key: "session.event.backgroundTasksStopped.workerChange",
+        params: { commands: "npm, tsc" },
+      },
+    ]);
     // A reason it does not know is read as the idle grace's stop.
     expect(stopped("something_new")?.summary).toEqual([
       {

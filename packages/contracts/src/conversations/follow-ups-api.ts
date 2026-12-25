@@ -54,9 +54,9 @@ export const followUpItemSchema = z
       })
       .strict()
       .nullable(),
-    /** Null once it ended, or when `withheld`. */
+    /** Null once it ended. */
     note: z.string().nullable(),
-    /** An open one's note is not this reader's: the channel is its members'. */
+    /** Always false: kept for a console older than the server. */
     withheld: z.boolean(),
   })
   .strict();

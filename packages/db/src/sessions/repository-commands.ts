@@ -1,23 +1,36 @@
 import {
   BEFORE_INPUT_TURN_REASONS,
   brandedAttemptIdSchema,
+  GITHUB_STAND_IN_NAMES,
   type WorkerScope,
 } from "@werft-ai/contracts";
 import {
+  apiConnectionStandIn,
   type ClaimInput,
   type CommandSource,
   type EnvironmentRun,
   firstRepositoryStop,
+  githubStandIn,
   mergeWerftConfigs,
   type RepositoryCommandStore,
   repositoryHandover,
+  type SecretKey,
   type WorkerBinding,
   type WorkerFence,
 } from "@werft-ai/platform";
 import { sanitizeText } from "@werft-ai/system";
-import { and, eq, isNull, lt, sql } from "drizzle-orm";
+import { and, eq, isNull, lt, or, sql } from "drizzle-orm";
+import { agentIdOfRelease } from "../agents/index.ts";
 import { dbNow } from "../db-clock.ts";
-import { causeIsLookAround, causeOfTurn } from "../github/index.ts";
+import {
+  agentApiConnectionFields,
+  envNameUnusable,
+} from "../extensions/index.ts";
+import {
+  causeIsLookAround,
+  causeOfTurn,
+  sessionLendsGitHub,
+} from "../github/index.ts";
 import type { Database } from "../queries.ts";
 import {
   agentReleases,
@@ -27,19 +40,36 @@ import {
   sessions,
   turns,
 } from "../schema.ts";
-import { sessionRepositoryInputs } from "./repository-inputs.ts";
+import {
+  mayHaveRepositories,
+  sessionRepositoryInputs,
+} from "./repository-inputs.ts";
 import { recordEvent } from "./session-events.ts";
 import type { SessionThreadNotices } from "./thread-notices.ts";
 
-/** Include disabled connections too. Nothing here can open a connection's key. */
-export async function connectionEnvironmentNames(
+/**
+ * The workspace's connections' names and the agent's own, disabled ones too.
+ * Nothing here can open a connection's key.
+ */
+async function connectionEnvironmentNames(
   db: Database,
   workspaceId: string,
+  agentId: string | null,
 ) {
   const rows = await db
     .select({ name: apiConnectionFields.envName })
     .from(apiConnectionFields)
-    .where(eq(apiConnectionFields.workspaceId, workspaceId));
+    .where(
+      and(
+        eq(apiConnectionFields.workspaceId, workspaceId),
+        agentId === null
+          ? isNull(apiConnectionFields.agentId)
+          : or(
+              isNull(apiConnectionFields.agentId),
+              eq(apiConnectionFields.agentId, agentId),
+            ),
+      ),
+    );
   return new Set(rows.map((row) => row.name));
 }
 
@@ -58,12 +88,14 @@ export async function withSessionEnvironment(
   tx: Database,
   input: ClaimInput,
   binding: WorkerBinding,
+  secretKey: SecretKey | null,
 ): Promise<WorkerBinding> {
   const repositoryOnWire = await claimRepositoryEnvironment(
     tx,
     fenceScope(binding),
     input.sessionEnvironment === true,
     input.reportsRepositoryCommands === true,
+    secretKey,
   );
   return { ...binding, repositoryOnWire };
 }
@@ -133,6 +165,45 @@ async function sources(db: Database, sessionId: string) {
   );
 }
 
+/** What a worker tells its repositories' servers apart by. */
+export async function sessionStartCommands(db: Database, sessionId: string) {
+  const [repositories] = await db
+    .select({ id: sessions.id })
+    .from(sessions)
+    .where(and(eq(sessions.id, sessionId), mayHaveRepositories));
+  if (!repositories) return [];
+  // Only what a resume runs again is safe to stop without a word.
+  return (await sources(db, sessionId)).flatMap(({ config }) =>
+    config.start.flatMap(({ run, when }) =>
+      when !== "on_request" && when.includes("resume") ? [run] : [],
+    ),
+  );
+}
+
+/**
+ * A stand-in under each variable name of the agent's connections. A name
+ * registered before it was blocked is left out here; the connection list says
+ * which.
+ */
+async function connectionStandIns(
+  db: Database,
+  secretKey: SecretKey,
+  of: { sessionId: string; workspaceId: string; agentId: string },
+) {
+  const fields = await agentApiConnectionFields(db, of);
+  return fields
+    .filter((field) => !envNameUnusable(field.envName))
+    .map((field) => ({
+      name: field.envName,
+      value: apiConnectionStandIn(
+        secretKey,
+        { sessionId: of.sessionId, ...field },
+        field,
+      ),
+      source: "api_connection" as const,
+    }));
+}
+
 /**
  * A look-around run only reads, so it gets neither the repositories' commands
  * nor their values. Both delivery paths ask here.
@@ -152,16 +223,24 @@ async function isLookAroundTurn(
   return causeIsLookAround(db, cause, session.agentId);
 }
 
-/** The gate has already refreshed the branches. Keep only capability flags on the attempt. */
+/**
+ * The gate has already refreshed the branches. Keep only capability flags on
+ * the attempt. An installation with no secret key stores no connection key,
+ * so it has no stand-in to hand out.
+ */
 export async function claimRepositoryEnvironment(
   db: Database,
   scope: AttemptScope,
   acceptsEnvironment: boolean,
   reportsResults: boolean,
+  secretKey: SecretKey | null,
 ) {
   return db.transaction(async (tx) => {
     const [session] = await tx
-      .select({ workspaceId: sessions.workspaceId })
+      .select({
+        workspaceId: sessions.workspaceId,
+        agentId: agentIdOfRelease(sessions.agentReleaseId),
+      })
       .from(sessions)
       .innerJoin(attempts, eq(attempts.sessionId, sessions.id))
       .where(currentAttempt(scope))
@@ -175,6 +254,14 @@ export async function claimRepositoryEnvironment(
       })
       .where(eq(attempts.id, scope.attempt_id));
     if (!acceptsEnvironment) return {};
+    const github =
+      secretKey !== null && (await sessionLendsGitHub(tx, scope.session_id))
+        ? GITHUB_STAND_IN_NAMES.map((name) => ({
+            name,
+            value: githubStandIn(secretKey, scope.session_id),
+            source: "api_connection" as const,
+          }))
+        : [];
     // The turn this worker is about to be handed.
     const [next] = await tx
       .select({ sequence: turns.sequence })
@@ -182,20 +269,35 @@ export async function claimRepositoryEnvironment(
       .where(and(eq(turns.sessionId, scope.session_id), isNull(turns.endedAt)))
       .orderBy(turns.sequence)
       .limit(1);
+    // Its GitHub token only reads, as the run does.
     if (next && (await isLookAroundTurn(tx, scope.session_id, next.sequence)))
-      return {};
+      return github.length ? { session_environment: github } : {};
+    const standIns =
+      secretKey === null || session.agentId === null
+        ? []
+        : await connectionStandIns(tx, secretKey, {
+            sessionId: scope.session_id,
+            workspaceId: session.workspaceId,
+            agentId: session.agentId,
+          });
     const configs = await sources(tx, scope.session_id);
-    if (!configs.length) return {};
-    const connectionNames = await connectionEnvironmentNames(
-      tx,
-      session.workspaceId,
-    );
+    const connectionNames = configs.length
+      ? await connectionEnvironmentNames(
+          tx,
+          session.workspaceId,
+          session.agentId,
+        )
+      : new Set<string>();
     const { env } = mergeWerftConfigs(configs, { connectionNames });
-    const entries = Object.entries(env).map(([name, value]) => ({
-      name,
-      value,
-      source: "repository_file" as const,
-    }));
+    const entries = [
+      ...Object.entries(env).map(([name, value]) => ({
+        name,
+        value,
+        source: "repository_file" as const,
+      })),
+      ...standIns,
+      ...github,
+    ];
     return entries.length ? { session_environment: entries } : {};
   });
 }
@@ -453,6 +555,7 @@ export async function repositoryTurnInstructions(
     const [current] = await tx
       .select({
         workspaceId: sessions.workspaceId,
+        agentId: agentIdOfRelease(sessions.agentReleaseId),
         checkpoint: sessions.checkpointRevision,
         spec: sessions.specSource,
         acceptsEnvironment: attempts.acceptsSessionEnvironment,
@@ -521,6 +624,7 @@ export async function repositoryTurnInstructions(
     const connectionNames = await connectionEnvironmentNames(
       tx,
       current.workspaceId,
+      current.agentId,
     );
     const tools = current.spec?.tools;
     const result = repositoryHandover(inputs, {

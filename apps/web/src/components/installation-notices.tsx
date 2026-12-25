@@ -1,13 +1,14 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError, unwrap } from "@werft-ai/client";
 import type {
+  AuthMeResponse,
   InstallationStatus,
   LostCheckpointNotices,
 } from "@werft-ai/contracts";
-import { scopedKey } from "@werft-ai/core";
+import { meQuery, scopedKey } from "@werft-ai/core";
 import { useWerft } from "@werft-ai/react";
 import { Alert, Button, Link, Text } from "@werft-ai/ui";
-import { useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useHasPermission, useMe } from "../auth/guard.tsx";
 import { docsSiteUrl } from "../docs-site.ts";
 import { errorKey, useI18n } from "../i18n/i18n.tsx";
@@ -34,9 +35,9 @@ const CLOSE_BATCH = 100;
 const NOTICE_HEIGHT = "--werft-shell-notice-h";
 
 /**
- * Worker workspaces without a disk quota, noted on the workspace settings
- * screen for the people who run the installation (admins), for as
- * long as it runs that way.
+ * Worker workspaces without a disk quota, noted on the session rules screen
+ * for the people who run the installation (admins), for as long as it runs
+ * that way.
  */
 export function DiskQuotaNotice() {
   const { t, locale } = useI18n();
@@ -59,15 +60,15 @@ export function DiskQuotaNotice() {
     <Alert variant="amber" data-slot="no-disk-quota">
       <Text className="text-foreground">
         {status.data.profile === "test"
-          ? t("shell.noDiskQuota.test")
-          : t("shell.noDiskQuota")}{" "}
+          ? t("limits.noDiskQuota.test")
+          : t("limits.noDiskQuota")}{" "}
         <Link
           underline="always"
           href={`${docsSiteUrl(locale)}run-server/self-hosting/prepare-xfs/`}
           target="_blank"
           newTabLabel={t("shell.docsNewTab")}
         >
-          {t("shell.noDiskQuota.guide")}
+          {t("limits.noDiskQuota.guide")}
         </Link>
       </Text>
     </Alert>
@@ -98,6 +99,36 @@ function usePrimaryOwnerNotice(): (() => void) | undefined {
       // Storage off: closed for this page only.
     }
   };
+}
+
+/**
+ * How often `me` is read again: as long as the server waits before it asks
+ * Slack again, and only while the account could not be checked.
+ */
+export const slackAccountRefetchMs = (
+  account: AuthMeResponse["slack_account"],
+): number | false => (account === undefined ? false : 30_000);
+
+/**
+ * Why the person's Slack account could not be checked, asked again until it
+ * is; then every screen is read again, since more of it is theirs to see.
+ */
+function useSlackAccountNotice() {
+  const { client } = useWerft();
+  const queryClient = useQueryClient();
+  const unknown = useQuery({
+    ...meQuery(client),
+    refetchInterval: (query) =>
+      slackAccountRefetchMs(query.state.data?.slack_account),
+  }).data?.slack_account;
+  const before = useRef(unknown);
+  useEffect(() => {
+    if (before.current !== undefined && unknown === undefined) {
+      void queryClient.invalidateQueries();
+    }
+    before.current = unknown;
+  }, [unknown, queryClient]);
+  return unknown;
 }
 
 /**
@@ -147,7 +178,9 @@ export function InstallationNotices() {
   const notices = read.data?.notices ?? [];
   const lost = manages && notices.length > 0;
   const closeOwnerNotice = usePrimaryOwnerNotice();
-  const shown = lost || closeOwnerNotice !== undefined;
+  const slackAccount = useSlackAccountNotice();
+  const shown =
+    lost || closeOwnerNotice !== undefined || slackAccount !== undefined;
 
   // The session chat sizes itself to the screen; it has to know how much of
   // that this takes, which changes as the text wraps.
@@ -174,6 +207,18 @@ export function InstallationNotices() {
   const count = notices.reduce((sum, notice) => sum + notice.sessions, 0);
   return (
     <div ref={box} data-slot="installation-notice">
+      {slackAccount ? (
+        <Alert
+          variant="amber"
+          className="items-center rounded-none border-x-0 border-t-0 md:px-[var(--werft-gutter)]"
+        >
+          <Text className="text-foreground">
+            {slackAccount === "unreadable"
+              ? t("shell.slackAccount.unreadable")
+              : t("shell.slackAccount.unconfirmed")}
+          </Text>
+        </Alert>
+      ) : null}
       {closeOwnerNotice ? (
         <Alert
           variant="blue"

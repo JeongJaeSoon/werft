@@ -13,35 +13,30 @@ import {
 import type { MemoryAccess, MemoryCeiling } from "@werft-ai/contracts";
 import { useWerft } from "@werft-ai/react";
 import {
-  buttonVariants,
-  FieldDescription,
+  FieldError,
+  SegmentedControl,
+  SegmentedControlItem,
+  SettingRow,
   SettingsSection,
   Skeleton,
 } from "@werft-ai/ui";
-import { type FormEvent, useId, useState } from "react";
 import { scopedKey } from "../api/queries.ts";
-import {
-  permissionReason,
-  refusalText,
-  useHasPermission,
-  useMe,
-  useRole,
-} from "../auth/guard.tsx";
-import { ReasonButton } from "../auth/reason-button.tsx";
+import { refusalText, useMe, useRole } from "../auth/guard.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
 import {
-  aboveCeiling,
-  MemoryAccessChoice,
-} from "../components/memory-access-choice.tsx";
-import { useI18n } from "../i18n/i18n.tsx";
-import type { OnOutcome } from "./workspace-settings.tsx";
+  MEMORY_ACCESS_VALUES,
+  memoryAccessLabel,
+} from "../components/memory-access.ts";
+import { type MessageKey, useI18n } from "../i18n/i18n.tsx";
+import { sectionTarget } from "./integration-sections.tsx";
 
-const LOWER = {
-  off: "memoryAccess.ceiling.lower.off",
-  read_only: "memoryAccess.ceiling.lower.read_only",
-} as const;
+const DOES = {
+  off: "memoryAccess.ceiling.does.off",
+  read_only: "memoryAccess.ceiling.does.read_only",
+  read_write: "memoryAccess.ceiling.does.read_write",
+} as const satisfies Record<MemoryAccess, MessageKey>;
 
-function ceilingQuery(client: ApiClient, workspaceId: string) {
+export function ceilingQuery(client: ApiClient, workspaceId: string) {
   return queryOptions({
     queryKey: scopedKey(client, "workspace-memory-ceiling", workspaceId),
     queryFn: () =>
@@ -55,18 +50,15 @@ function ceilingQuery(client: ApiClient, workspaceId: string) {
   });
 }
 
-// An api from before the ceiling answers 404 for its path.
-const absent = (error: unknown) => isApiError(error) && error.status === 404;
+/** An api from before the ceiling answers 404 for its path. */
+export const ceilingAbsent = (error: unknown) =>
+  isApiError(error) && error.status === 404;
 
 /**
- * The highest memory setting any agent works by. Saving only shows the value
- * read back: lowering it changes no agent's own setting.
+ * The highest memory setting any agent works by, saved as it is picked.
+ * Lowering it changes no agent's own setting.
  */
-export function MemoryCeilingSetting({
-  onOutcome,
-}: {
-  readonly onOutcome: OnOutcome;
-}) {
+export function MemoryCeilingSetting() {
   const { t } = useI18n();
   const { client } = useWerft();
   const queryClient = useQueryClient();
@@ -74,11 +66,6 @@ export function MemoryCeilingSetting({
   const workspaceId = useMe()?.workspace?.id ?? "";
   const query = ceilingQuery(client, workspaceId);
   const read = useQuery(query);
-  const [picked, setPicked] = useState<MemoryAccess | null>(null);
-  const hintId = useId();
-  const reason = useHasPermission("workspace.manage")
-    ? undefined
-    : permissionReason(t, "workspace.manage", role);
 
   const save = useMutation<MemoryCeiling, ApiError, MemoryAccess>({
     mutationFn: (value) =>
@@ -88,76 +75,60 @@ export function MemoryCeilingSetting({
           body: { access_ceiling: value },
         }),
       ),
-    onMutate: () => onOutcome(null),
-    onSuccess: (saved, sent) => {
-      queryClient.setQueryData(query.queryKey, saved);
-      // Keep a pick made while the save was in flight.
-      setPicked((now) => (now === sent ? null : now));
-    },
-    onError: (error) =>
-      onOutcome({
-        kind: "error",
-        text: refusalText(t, error, "workspace.manage", role),
-      }),
+    onSuccess: (saved) => queryClient.setQueryData(query.queryKey, saved),
+    // Another admin may have moved it, or taken the permission away.
+    onError: () => queryClient.invalidateQueries({ queryKey: query.queryKey }),
   });
 
-  if (absent(read.error)) return null;
+  if (ceilingAbsent(read.error)) return null;
   const current = read.data?.access_ceiling;
-  const value = picked ?? current;
-  const lowered =
-    current !== undefined &&
-    value !== undefined &&
-    value !== "read_write" &&
-    aboveCeiling(current, value)
-      ? LOWER[value]
-      : undefined;
-
-  const submit = (event: FormEvent) => {
-    event.preventDefault();
-    if (save.isPending || value === undefined) return;
-    save.mutate(value);
+  const value = save.isPending ? save.variables : current;
+  const pick = (next: string) => {
+    if (save.isPending || next === current) return;
+    save.mutate(next as MemoryAccess);
   };
 
   return (
     <SettingsSection
+      {...sectionTarget("memory")}
       title={t("memoryAccess.ceiling.title")}
       description={t("memoryAccess.ceiling.hint")}
-      descriptionId={hintId}
-      box
-      onSubmit={submit}
-      foot={
-        <ReasonButton
-          type="submit"
-          className={buttonVariants({ size: "sm" })}
-          reason={reason}
-          // aria-disabled, not disabled: a disabled button drops its focus.
-          aria-disabled={save.isPending || undefined}
-          disabled={value === undefined}
-        >
-          {t("memoryAccess.save")}
-        </ReasonButton>
+      rows={
+        value === undefined ? null : (
+          <SettingRow
+            stackOnPhone
+            title={t("memoryAccess.ceiling.row")}
+            description={t(DOES[value])}
+            meta={
+              save.error ? (
+                <FieldError>
+                  {refusalText(t, save.error, "workspace.manage", role)}
+                </FieldError>
+              ) : null
+            }
+            actions={
+              <SegmentedControl
+                aria-label={t("memoryAccess.ceiling.row")}
+                aria-busy={save.isPending || undefined}
+                value={value}
+                onValueChange={pick}
+              >
+                {MEMORY_ACCESS_VALUES.map((access) => (
+                  <SegmentedControlItem key={access} value={access}>
+                    {memoryAccessLabel(t, access)}
+                  </SegmentedControlItem>
+                ))}
+              </SegmentedControl>
+            }
+          />
+        )
       }
     >
-      {read.isPending && workspaceId !== "" ? (
+      {read.isPending ? (
         <Skeleton lines={3} label={t("memoryAccess.loading")} />
       ) : read.error ? (
         <LoadFailure error={read.error} onRetry={() => void read.refetch()} />
-      ) : (
-        <>
-          <MemoryAccessChoice
-            legend={t("memoryAccess.ceiling.title")}
-            value={value}
-            onChange={setPicked}
-            disabled={reason !== undefined || current === undefined}
-            describedBy={hintId}
-          />
-          {/* What saving does, said before the button that does it. */}
-          <FieldDescription role="status">
-            {lowered === undefined ? null : `${t(lowered)} `}
-            {t("memoryAccess.ceiling.keep")}
-          </FieldDescription>
-        </>
-      )}
+      ) : null}
     </SettingsSection>
   );
 }

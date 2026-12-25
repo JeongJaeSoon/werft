@@ -16,6 +16,7 @@ import {
 import type {
   AgentAdminStore,
   AgentAdminSubject,
+  AgentAdmins,
 } from "./ports/agent-admin-store.ts";
 import type { DecisionLog } from "./ports/decision-log.ts";
 import type {
@@ -44,6 +45,11 @@ const NO_OWNERLESS = {
 const WORKSPACE = "019a0000-0000-7000-8000-0000000000a1";
 const AGENT = "019a0000-0000-7000-8000-00000000a0a1";
 const TEAM = "019a0000-0000-7000-8000-00000000b0a1";
+const NO_ADMINS: AgentAdmins = {
+  users: [],
+  teams: [],
+  managingTeam: { teamId: TEAM, name: "team", memberNames: [] },
+};
 const PAGE = { limit: 50 };
 const USERS = {
   owner: "019a0000-0000-7000-8000-0000000000c1",
@@ -172,6 +178,7 @@ const PEOPLE: TeamMember[] = [
     addedBy: USERS.owner,
     addedAt: new Date("2026-10-12T00:00:00Z"),
     disabledAt: null,
+    photoVersion: "a1",
   },
   {
     userId: USERS.agent_admin,
@@ -181,6 +188,7 @@ const PEOPLE: TeamMember[] = [
     addedBy: USERS.admin,
     addedAt: new Date("2026-10-13T00:00:00Z"),
     disabledAt: new Date("2026-10-14T00:00:00Z"),
+    photoVersion: null,
   },
 ];
 
@@ -312,7 +320,7 @@ const CHANGES = {
     s.teams.getTeamBudgetLimit(c, TEAM),
 };
 
-describe("team.manage by role (design 4.1, D23)", () => {
+describe("team.manage by role", () => {
   for (const [name, run] of Object.entries(CHANGES)) {
     for (const who of ["admin"] as const) {
       test(`${who} may ${name} a team`, async () => {
@@ -486,7 +494,7 @@ test("the agent's last admin's removal is LAST_AGENT_ADMIN", async () => {
     authorization: createAuthorizationPolicy({ agents }),
     store: {
       async list() {
-        return { users: [], teams: [] };
+        return NO_ADMINS;
       },
       async add() {
         return { outcome: "not_found" };
@@ -528,20 +536,20 @@ test("a disabled member's removal from a team is MEMBER_DISABLED", async () => {
   ).toMatchObject({ code: "MEMBER_DISABLED" });
 });
 
-describe("agent.admin.manage by role (design 4.1)", () => {
+describe("agent.admin.manage by role", () => {
   function agentAdmins() {
     const changed: AgentAdminSubject[] = [];
     const store: AgentAdminStore = {
       async list() {
-        return { users: [], teams: [] };
+        return NO_ADMINS;
       },
       async add(input) {
         changed.push(input.subject);
-        return { outcome: "added", admins: { users: [], teams: [] } };
+        return { outcome: "added", admins: NO_ADMINS };
       },
       async remove(input) {
         changed.push(input.subject);
-        return { outcome: "removed", admins: { users: [], teams: [] } };
+        return { outcome: "removed", admins: NO_ADMINS };
       },
       async setManagingTeam() {
         return { outcome: "not_found" };
@@ -596,13 +604,13 @@ describe("agent.admin.manage by role (design 4.1)", () => {
       authorization: createAuthorizationPolicy({ agents }),
       store: {
         async list() {
-          return { users: [], teams: [] };
+          return NO_ADMINS;
         },
         async add() {
           return { outcome: "team_not_allowed" };
         },
         async remove() {
-          return { outcome: "removed", admins: { users: [], teams: [] } };
+          return { outcome: "removed", admins: NO_ADMINS };
         },
         async setManagingTeam() {
           return { outcome: "not_found" };
@@ -662,6 +670,7 @@ describe("every member reads the teams (item 2014)", () => {
     managing_slack_channel_id: null,
   };
   // What main answered an admin and the team's own members, byte for byte.
+  const PHOTO_URL = `/v1/members/${USERS.team_member}/photo?v=a1`;
   const WHOLE = {
     ...TEAM_VIEW,
     members: [
@@ -673,6 +682,7 @@ describe("every member reads the teams (item 2014)", () => {
         added_by: USERS.owner,
         added_at: "2026-10-12T00:00:00.000Z",
         disabled_at: null,
+        photo_url: PHOTO_URL,
       },
       {
         user_id: USERS.agent_admin,
@@ -692,6 +702,7 @@ describe("every member reads the teams (item 2014)", () => {
         user_id: USERS.team_member,
         display_name: "Lead",
         role: "lead" as const,
+        photo_url: PHOTO_URL,
       },
     ],
   };
@@ -842,14 +853,14 @@ describe("agent.ownerless.manage: the workspace's admins only", () => {
     assigned: Awaited<ReturnType<AgentAdminStore["assignOwnerless"]>> = {
       outcome: "assigned",
       agent: {} as never,
-      admins: { users: [], teams: [] },
+      admins: NO_ADMINS,
     },
   ) {
     const calls: AgentAdminSubject[] = [];
     let listed = 0;
     const store: AgentAdminStore = {
       async list() {
-        return { users: [], teams: [] };
+        return NO_ADMINS;
       },
       async add() {
         return { outcome: "not_found" };

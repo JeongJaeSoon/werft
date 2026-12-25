@@ -4,7 +4,10 @@ import {
   DEFAULT_SURFACE_CEILING,
   formatSurfaceRef,
 } from "@werft-ai/contracts";
-import type { RoutineRecord } from "./ports/routine-store.ts";
+import type {
+  RoutineJoinedSession,
+  RoutineRecord,
+} from "./ports/routine-store.ts";
 import type { RoutineRunPlace } from "./routine-pass.ts";
 import { routineRunThreads } from "./routine-run-thread.ts";
 
@@ -33,7 +36,7 @@ const SESSION = crypto.randomUUID();
 type World = {
   hidden: boolean;
   route: Awaited<ReturnType<Deps["threads"]["route"]>>;
-  session: Awaited<ReturnType<Deps["sessions"]["joinedSession"]>>;
+  session: Partial<RoutineJoinedSession> | null;
   allowed: boolean;
   stopped: boolean;
 };
@@ -42,7 +45,7 @@ function threadOf(change: Partial<World> = {}) {
   const world: World = {
     hidden: false,
     route: { link: { id: crypto.randomUUID() } as never, sessionId: SESSION },
-    session: { lastTurn: "completed", awaitsInput: false, providerTokens: 10 },
+    session: {},
     allowed: true,
     stopped: false,
     ...change,
@@ -69,7 +72,16 @@ function threadOf(change: Partial<World> = {}) {
     sessions: {
       joinedSession: async (sessionId) => {
         asked.push(`session ${sessionId}`);
-        return world.session;
+        return (
+          world.session && {
+            lastTurn: "completed",
+            awaitsInput: false,
+            providerTokens: 10,
+            sourceDeleted: false,
+            stoppedOnDeletedSource: false,
+            ...world.session,
+          }
+        );
       },
     },
     authorization: {
@@ -197,6 +209,19 @@ describe("routineRunThreads", () => {
         }).read(),
       ).toBeNull();
     }
+  });
+
+  test("a session stopped on a deleted message stops nothing: the run opens another in its thread", async () => {
+    const session = {
+      lastTurn: "interrupted",
+      awaitsInput: false,
+      sourceDeleted: true,
+      providerTokens: 1,
+    } as const;
+    expect(await threadOf({ session, stopped: true }).read()).toBeNull();
+    expect(await threadOf({ session, allowed: false }).read()).toBe(
+      "place_unreachable",
+    );
   });
 
   test("a thread that cannot be reached is told before work that is stopped, and a session the run does not reach is not read for its work", async () => {

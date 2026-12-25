@@ -231,6 +231,7 @@ describe("데모 픽스처", () => {
       "/operations",
       "/operations/tools",
       "/operations/limits",
+      "/operations/model-calls",
       "/operations/usage",
     ]) {
       cleanup();
@@ -293,10 +294,14 @@ describe("데모 픽스처", () => {
     expect(screen.getByRole("link", { name: /세션에서 보기/ })).toBeDefined();
   });
 
-  test("설정 > 로그인은 녹화한 최대 수명으로 그려지고 불러오지 못했다는 안내가 없다", async () => {
+  test("설정 > 로그인은 녹화한 유효 기간으로 그려지고 불러오지 못했다는 안내가 없다", async () => {
     const routes = demoRoutes();
     const { api } = renderAt("/settings/workspace/login", routes);
-    await screen.findByText("로그인·API 키 최대 수명", {}, { timeout: 10000 });
+    await screen.findByRole(
+      "heading",
+      { name: "로그인·API 키 유효 기간" },
+      { timeout: 10000 },
+    );
     await untilQuiet(api.calls);
     expect(
       screen.queryByText("불러오지 못했습니다", { exact: false }),
@@ -324,13 +329,14 @@ describe("데모 픽스처", () => {
     ] as const) {
       cleanup();
       const { api } = renderAt(`/agents/${agent}?tab=slack`, demoRoutes());
-      const line = await screen.findByRole(
-        "region",
-        { name: "먼저 제안하기" },
-        { timeout: 10000 },
-      );
+      const inRow = { selector: "[data-slot=setting-row] *" };
+      await screen.findByText("먼저 제안하기", inRow, { timeout: 10000 });
       await untilQuiet(api.calls);
-      const text = line.querySelector("[data-slot=setting-row] p")?.textContent;
+      // The row that loads and the row that has loaded are two elements.
+      const text = screen
+        .getByText("먼저 제안하기", inRow)
+        .closest("[data-slot=setting-row]")
+        ?.querySelector("p")?.textContent;
       if (typeof sentence === "string") expect(text).toBe(sentence);
       else expect(text).toMatch(sentence);
       const recorded = new Set(responses.map(([key]) => key.split("?")[0]));

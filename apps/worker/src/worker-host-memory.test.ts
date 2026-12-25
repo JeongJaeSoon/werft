@@ -1,6 +1,8 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
+import * as fs from "node:fs";
 import {
   chmodSync,
+  existsSync,
   mkdtempSync,
   readFileSync,
   realpathSync,
@@ -9,7 +11,11 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { MemoryDropped, MemoryFilesRequest } from "@werft-ai/contracts";
+import type {
+  MemoryAccess,
+  MemoryDropped,
+  MemoryFilesRequest,
+} from "@werft-ai/contracts";
 import {
   type AgentInput,
   type RuntimeEvent,
@@ -20,6 +26,7 @@ import {
   deferredInputLine,
   droppedInputLine,
   indexInputLine,
+  openMemoryFolder,
   sessionMemoryFolder,
 } from "./memory-folder.ts";
 import { FakeWorkerGateway } from "./testing/fake-gateway.ts";
@@ -431,6 +438,263 @@ describe("the agent's memory folder through the worker host", () => {
       warned.filter((event) => event === "worker.memory.not_opened"),
     ).toHaveLength(1);
   });
+
+  test("an off turn has no folder after a read-write turn whose hand-in was refused, on the same worker", async () => {
+    const home = realpathSync(
+      mkdtempSync(join(tmpdir(), "worker-host-memory-")),
+    );
+    try {
+      const folder = join(home, ".memory");
+      const had: boolean[] = [];
+      const { gateway, worker } = setup({
+        agentMemory: true,
+        memory: sessionMemoryFolder(home, {
+          memoryFiles: async () => ({
+            files: [
+              {
+                path: "notes.md",
+                body: "favorite color: teal\n",
+                revision: 1,
+                body_sha256: "0".repeat(64),
+              },
+            ],
+          }),
+          memoryHarvest: async () => ({ refused: "turn_not_read_write" }),
+        }),
+        onInput: (message) => {
+          had.push(existsSync(folder));
+          if (message === "one") writeFileSync(join(folder, "new.md"), "x\n");
+        },
+      });
+      gateway.enqueue("one", { memoryAccess: "read_write" });
+      gateway.enqueue("two", { memoryAccess: "off" });
+      const summary = await worker.runLoop();
+
+      expect(summary.turns.map((turn) => turn.status)).toEqual([
+        "completed",
+        "completed",
+      ]);
+      expect(had).toEqual([true, false]);
+    } finally {
+      rmSync(home, { recursive: true, force: true });
+    }
+  });
+
+  test("an off turn is told none of the memory lines; the next turn that may read is told each, once", async () => {
+    const { gateway, worker, seen } = setup({
+      agentMemory: true,
+      earlier: { paths: ["earlier.md"], more: 2 },
+      ends: (message) => (message.endsWith("two") ? "error" : "done"),
+      dropped: ["a.md"],
+    });
+    gateway.enqueue("one", { memoryAccess: "off" });
+    gateway.enqueue("two", { memoryAccess: "read_write" });
+    gateway.enqueue("three", { memoryAccess: "off" });
+    gateway.enqueue("four", { memoryAccess: "off" });
+    gateway.enqueue("five", { memoryAccess: "read_only" });
+    gateway.enqueue("six", { memoryAccess: "read_only" });
+    await worker.runLoop();
+
+    expect(seen.filter((line) => line.startsWith("input "))).toEqual([
+      "input one",
+      `input ${droppedInputLine(["earlier.md"], 2)}\n\ntwo`,
+      "input three",
+      "input four",
+      `input ${droppedInputLine(["a.md"])}\n\nfive`,
+      "input six",
+    ]);
+    expect(gateway.releases[0]?.memory_dropped).toBeUndefined();
+  });
+
+  test("lines a harvest left wait past an off turn for the next one that may read", async () => {
+    const { gateway, worker, seen } = setup({
+      agentMemory: true,
+      notice: (turnId) =>
+        turnId === "1" ? "b.md: both versions were kept." : undefined,
+    });
+    gateway.enqueue("one", { memoryAccess: "read_write" });
+    gateway.enqueue("two", { memoryAccess: "off" });
+    gateway.enqueue("three", { memoryAccess: "read_only" });
+    gateway.enqueue("four", { memoryAccess: "read_only" });
+    await worker.runLoop();
+
+    expect(seen.filter((line) => line.startsWith("input "))).toEqual([
+      "input one",
+      "input two",
+      "input b.md: both versions were kept.\n\nthree",
+      "input four",
+    ]);
+  });
+
+  test("files no turn that may read was told of go back in the release, for the session's next attempt", async () => {
+    const handed = setup({
+      agentMemory: true,
+      earlier: { paths: ["earlier.md"], more: 2 },
+    });
+    handed.gateway.enqueue("one", { memoryAccess: "off" });
+    await handed.worker.runLoop();
+    expect(handed.seen.at(-2)).toBe("input one");
+    expect(handed.gateway.releases[0]?.memory_dropped).toEqual({
+      paths: ["earlier.md"],
+      more: 2,
+    });
+
+    const own = setup({
+      agentMemory: true,
+      ends: (message) => (message === "one" ? "error" : "done"),
+      dropped: ["a.md"],
+    });
+    own.gateway.enqueue("one", { memoryAccess: "read_write" });
+    own.gateway.enqueue("two", { memoryAccess: "off" });
+    await own.worker.runLoop();
+    expect(own.seen.at(-2)).toBe("input two");
+    expect(own.gateway.releases[0]?.memory_dropped).toEqual({
+      paths: ["a.md"],
+      more: 0,
+    });
+  });
+
+  test("a worker handed no file reads none as deleted: a later turn of it hands nothing in and says nothing", async () => {
+    const home = realpathSync(
+      mkdtempSync(join(tmpdir(), "worker-host-memory-")),
+    );
+    let asked = 0;
+    try {
+      const { gateway, worker, seen } = setup({
+        agentMemory: true,
+        memory: sessionMemoryFolder(home, {
+          memoryFiles: async () => ({ files: [] }),
+          memoryHarvest: async () => {
+            asked += 1;
+            return { files: [] };
+          },
+        }),
+      });
+      gateway.enqueue("one", { memoryAccess: "off" });
+      gateway.enqueue("two", { memoryAccess: "read_only" });
+      gateway.enqueue("three", { memoryAccess: "read_write" });
+      await worker.runLoop();
+
+      expect(asked).toBe(0);
+      expect(seen.filter((line) => line.startsWith("input "))).toEqual([
+        "input one",
+        "input two",
+        "input three",
+      ]);
+      expect(gateway.releases[0]?.memory_dropped).toBeUndefined();
+    } finally {
+      openMemoryFolder(home);
+      rmSync(home, { recursive: true, force: true });
+    }
+  });
+
+  // The disk is full from the first turn's end until the engine has the
+  // second's input: the folder is not laid out whole for the second.
+  test.each(
+    [
+      { after: "a turn that changed nothing", access: "read_write" },
+      { after: "a hand-in taken", access: "read_write", answer: "taken" },
+      { after: "a hand-in refused", access: "read_write", answer: "refused" },
+      { after: "a turn that failed", access: "read_write", ends: "error" },
+      { after: "a read-only turn", access: "read_only" },
+      { after: "an off turn", access: "off" },
+    ].flatMap((scene) =>
+      // The first file fails, or the second, with the first one laid out.
+      ["a.md", "b.md"].map((fails) => ({ ...scene, fails })),
+    ) as {
+      after: string;
+      access: MemoryAccess;
+      answer?: "taken" | "refused";
+      ends?: "error";
+      fails: string;
+    }[],
+  )(
+    "a folder not laid out whole after $after ($fails fails) hands nothing in until it is, and then does",
+    async ({ access, answer, ends, fails }) => {
+      const home = realpathSync(
+        mkdtempSync(join(tmpdir(), "worker-host-memory-")),
+      );
+      const folder = join(home, ".memory");
+      const write = fs.writeFileSync;
+      let full = false;
+      const spy = spyOn(fs, "writeFileSync").mockImplementation(((
+        ...args: Parameters<typeof write>
+      ) => {
+        if (full && String(args[0]) === join(folder, fails)) {
+          throw new Error("ENOSPC: no space left on device");
+        }
+        return write(...args);
+      }) as typeof write);
+      const asked: [string, string | null][] = [];
+      const files = ["a.md", "b.md"];
+      try {
+        const { gateway, worker, warned } = setup({
+          agentMemory: true,
+          memory: sessionMemoryFolder(home, {
+            memoryFiles: async () => ({
+              files: files.map((path) => ({
+                path,
+                body: `${path}\n`,
+                revision: 1,
+                body_sha256: "0".repeat(64),
+              })),
+            }),
+            memoryHarvest: async (request) => {
+              asked.push(
+                ...request.files.map((file): [string, string | null] => [
+                  file.path,
+                  file.body,
+                ]),
+              );
+              return answer === "refused" && request.turn_id === "1"
+                ? { refused: "turn_not_read_write" }
+                : {
+                    files: request.files.map(({ path }) => ({
+                      path,
+                      outcome: "accepted" as const,
+                      revision: 2,
+                      body: null,
+                    })),
+                  };
+            },
+          }),
+          ends: (message) =>
+            message.endsWith("one") ? (ends ?? "done") : "done",
+          onInput: (message) => {
+            if (message.endsWith("one")) {
+              if (answer !== undefined) write(join(folder, "one.md"), "one\n");
+              full = true;
+            } else if (message.endsWith("two")) {
+              expect(existsSync(join(folder, fails))).toBe(false);
+              full = false;
+            } else {
+              expect(fs.readdirSync(folder)).toEqual(
+                expect.arrayContaining(files),
+              );
+              write(join(folder, "three.md"), "three\n");
+            }
+          },
+        });
+        gateway.enqueue("one", { memoryAccess: access });
+        gateway.enqueue("two", { memoryAccess: "read_write" });
+        gateway.enqueue("three", { memoryAccess: "read_write" });
+        const summary = await worker.runLoop();
+
+        expect(summary.turns).toHaveLength(3);
+        expect(warned).toContain("worker.memory.not_opened");
+        expect(asked).toEqual([
+          ...(answer === undefined
+            ? []
+            : [["one.md", "one\n"] as [string, string]]),
+          ["three.md", "three\n"],
+        ]);
+      } finally {
+        spy.mockRestore();
+        openMemoryFolder(home);
+        rmSync(home, { recursive: true, force: true });
+      }
+    },
+  );
 
   test("an off turn whose folder cannot be taken out is not started: the engine never gets its input, and the attempt stops", async () => {
     const home = realpathSync(

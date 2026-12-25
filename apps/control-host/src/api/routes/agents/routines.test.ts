@@ -336,6 +336,7 @@ describe("the other routine routes", () => {
       "unchanged",
       "source_unreadable",
       "awaited_input",
+      "source_deleted",
     ];
     const read = await detailOf(reasons);
     expect(read.status).toBe(200);
@@ -384,6 +385,28 @@ describe("the other routine routes", () => {
       [403, "FORBIDDEN"],
       [404, "NOT_FOUND"],
     ]);
+  });
+
+  test("saving the instructions passes them as they were sent, and answers whether it still waits", async () => {
+    const saves: unknown[] = [];
+    const saved = {
+      routine: { ...ROUTINE_VIEW, held_reason: null },
+      receipt_id: RECEIPT,
+    };
+    const routes = app({
+      saveInstructions: async (_caller, routineId, body) => {
+        saves.push([routineId, body]);
+        return saved;
+      },
+    });
+    const path = `/v1/routines/${ROUTINE}/instructions`;
+    const body = { instructions: "  sum up\nthe week " };
+    const response = await routes.request(path, send("PUT", body));
+    expect([response.status, await response.json()]).toEqual([200, saved]);
+    for (const wrong of [{}, { instructions: "" }, { ...body, name: "x" }]) {
+      expect((await routes.request(path, send("PUT", wrong))).status).toBe(400);
+    }
+    expect(saves).toEqual([[ROUTINE, body]]);
   });
 
   test("turning on a one-time routine whose time is past is 400 with its reason code", async () => {
@@ -476,6 +499,18 @@ describe("the other routine routes", () => {
       ["get", "GET", `/v1/routines/${ROUTINE}`],
       ["pause", "POST", `/v1/routines/${ROUTINE}/pause`],
       ["resume", "POST", `/v1/routines/${ROUTINE}/resume`],
+      [
+        "setChannels",
+        "PUT",
+        `/v1/routines/${ROUTINE}/channels`,
+        { channel_ids: ["C0WATCHED"] },
+      ],
+      [
+        "saveInstructions",
+        "PUT",
+        `/v1/routines/${ROUTINE}/instructions`,
+        { instructions: "sum up" },
+      ],
       ["remove", "DELETE", `/v1/routines/${ROUTINE}`],
     ];
     const seen: string[] = [];
@@ -494,7 +529,7 @@ describe("the other routine routes", () => {
     );
   });
 
-  test("a body that is not a preview, a page size out of range, or a body too large is refused before the service", async () => {
+  test("a body that is not a preview or a choice of channels, a page size out of range, or a body too large is refused before the service", async () => {
     const routes = app({});
     const pad = "x".repeat(REQUEST_BODY_MAX_BYTES);
     const statuses = [
@@ -513,7 +548,16 @@ describe("the other routine routes", () => {
           "Idempotency-Key": crypto.randomUUID(),
         }),
       ),
+      await routes.request(`/v1/routines/${ROUTINE}/channels`, send("PUT", {})),
+      await routes.request(
+        `/v1/routines/${ROUTINE}/channels`,
+        send("PUT", { pad }),
+      ),
+      await routes.request(
+        `/v1/routines/${ROUTINE}/instructions`,
+        send("PUT", { instructions: pad }),
+      ),
     ].map((r) => r.status);
-    expect(statuses).toEqual([400, 400, 413, 413]);
+    expect(statuses).toEqual([400, 400, 413, 413, 400, 413, 413]);
   });
 });

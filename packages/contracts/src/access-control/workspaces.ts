@@ -2,6 +2,12 @@ import { z } from "zod";
 
 import { PAYLOAD_TOO_LARGE_ISSUE } from "../api/session.ts";
 import {
+  CHANNEL_HISTORY_DEFAULT_DAYS,
+  CHANNEL_HISTORY_DEFAULT_POSTS,
+  channelHistoryDaysSchema,
+  channelHistoryPostsSchema,
+} from "../domain/channel-reads.ts";
+import {
   agentIdSchema,
   inviteIdSchema,
   PAGE_LIMIT_MAX,
@@ -45,11 +51,6 @@ export type WebSearchDomains = z.infer<typeof webSearchDomainsSchema>;
 
 export const WORKSPACE_NAME_MAX = 120;
 export const workspaceNameSchema = z.string().min(1).max(WORKSPACE_NAME_MAX);
-export const workspaceNameInputSchema = z
-  .string()
-  .trim()
-  .min(1)
-  .max(WORKSPACE_NAME_MAX);
 export const workspaceSlugSchema = z
   .string()
   .min(1)
@@ -59,21 +60,72 @@ export const emailSchema = z.email().max(254);
 export const DISPLAY_NAME_MAX = 64;
 /** What a stored name reads as; a name written before the trim rule stays readable. */
 export const displayNameSchema = z.string().min(1).max(DISPLAY_NAME_MAX);
-/** A name a client sends: the ends trimmed, whitespace alone refused. */
+const NAME_BREAKS = /[\p{Cc}\p{Zl}\p{Zp}]+/gu;
+// The two joiners stay: emoji and several scripts are written with them.
+const NAME_HIDDEN = /(?![\u200C\u200D])[\p{Cf}\p{Cs}]/gu;
+const NAME_VISIBLE = /[^\p{Default_Ignorable_Code_Point}\p{White_Space}]/u;
+/**
+ * Whether a name reads as it is stored: no control character, line break or
+ * character that reorders or hides text, so it cannot pass for another name
+ * or add a line of its own where it is shown.
+ */
+export const isPlainDisplayName = (name: string): boolean =>
+  name.search(NAME_BREAKS) < 0 &&
+  name.search(NAME_HIDDEN) < 0 &&
+  NAME_VISIBLE.test(name);
+/** A workspace name a client sends: trimmed, and visible text on one line. */
+export const workspaceNameInputSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(WORKSPACE_NAME_MAX)
+  .refine(isPlainDisplayName, "must be visible text on one line");
+/**
+ * A name a client sends: the ends trimmed, then refused unless
+ * `isPlainDisplayName` holds.
+ */
 export const displayNameInputSchema = z
   .string()
   .trim()
   .min(1)
-  .max(DISPLAY_NAME_MAX);
+  .max(DISPLAY_NAME_MAX)
+  .refine(isPlainDisplayName, "must be visible text on one line");
 /**
- * A name derived from a provider's claim or an email address: trimmed and
- * cut to `DISPLAY_NAME_MAX` without splitting a surrogate pair. Empty when
- * nothing but whitespace was given.
+ * A name derived from a provider's claim or an email address, made to fit
+ * what `displayNameInputSchema` takes: hidden characters dropped, line breaks
+ * and control characters turned into spaces, trimmed, and cut to
+ * `DISPLAY_NAME_MAX` without splitting a surrogate pair. Empty when nothing
+ * visible is left.
  */
 export function clampDisplayName(name: string): string {
-  const cut = name.trim().slice(0, DISPLAY_NAME_MAX);
-  return (/[\uD800-\uDBFF]$/.test(cut) ? cut.slice(0, -1) : cut).trimEnd();
+  const cut = name
+    .replace(NAME_BREAKS, " ")
+    .replace(NAME_HIDDEN, "")
+    .trim()
+    .slice(0, DISPLAY_NAME_MAX);
+  const whole = /[\uD800-\uDBFF]$/.test(cut) ? cut.slice(0, -1) : cut;
+  return NAME_VISIBLE.test(whole) ? whole.trimEnd() : "";
 }
+
+export const PHOTO_CONTENT_TYPE_VALUES = [
+  "image/jpeg",
+  "image/png",
+  "image/webp",
+] as const;
+export type PhotoContentType = (typeof PHOTO_CONTENT_TYPE_VALUES)[number];
+/** Where a person's photo is read, on every row that names one. */
+export const photoUrlSchema = z.string().exactOptional().meta({
+  description:
+    "The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none, and from an API older than this field.",
+});
+export const memberPhotoQuerySchema = z
+  .object({
+    v: z.string().max(64).optional().meta({
+      description:
+        "The photo's version, as `photo_url` carries it. It only keeps a browser from showing an older photo; the answer is always the current one.",
+    }),
+  })
+  .strict();
 
 /** Emails are compared lower-cased; store what this returns. */
 export function normalizeEmail(email: string): string {
@@ -135,8 +187,8 @@ const workspaceSettingsFields = (
    */
   audit_slack_text_hidden: z.boolean().default(false),
   /**
-   * Whether a Slack guest may call an agent at all. On, a guest still has
-   * to link their Slack account like anyone else.
+   * Whether a Slack guest may call an agent at all. Reads as off, whatever
+   * is stored, while this version keeps guest use closed.
    */
   slack_guest_enabled: z.boolean().default(false),
   /**
@@ -164,6 +216,21 @@ const workspaceSettingsFields = (
    * offered.
    */
   personal_mcp_review_all: z.boolean().default(false),
+  /**
+   * How far back, and how many posts at a time, a conversation reads a
+   * channel its agent is in. It may go on to earlier posts from there.
+   */
+  channel_history_days: channelHistoryDaysSchema.default(
+    CHANNEL_HISTORY_DEFAULT_DAYS,
+  ),
+  channel_history_posts: channelHistoryPostsSchema.default(
+    CHANNEL_HISTORY_DEFAULT_POSTS,
+  ),
+  /**
+   * Whether an agent someone calls in Slack may search every public channel,
+   * those it is not in too; one agent may be turned off on its own.
+   */
+  channel_search: z.boolean().default(true),
   achievement_judge: judge.prefault({}),
 });
 
@@ -259,6 +326,33 @@ export const publicWebReadResponseSchema = z
   .object({ public_web_read: z.boolean(), receipt_id: receiptIdSchema })
   .strict();
 
+export const channelReadingRequestSchema = z
+  .object({
+    channel_history_days: channelHistoryDaysSchema,
+    channel_history_posts: channelHistoryPostsSchema,
+    channel_search: z.boolean(),
+  })
+  .strict();
+export type ChannelReadingSetting = z.infer<typeof channelReadingRequestSchema>;
+export const channelReadingResponseSchema = channelReadingRequestSchema
+  .extend({ receipt_id: receiptIdSchema })
+  .strict();
+
+/**
+ * Whether one agent may search the public channels it is not in: only while
+ * its workspace has it on, and the agent is not turned off on its own.
+ */
+export const agentChannelSearchRequestSchema = z
+  .object({ channel_search_off: z.boolean() })
+  .strict();
+export const agentChannelSearchSchema = z
+  .object({
+    channel_search_off: z.boolean(),
+    workspace_channel_search: z.boolean(),
+  })
+  .strict();
+export type AgentChannelSearch = z.infer<typeof agentChannelSearchSchema>;
+
 /**
  * Whether one agent's sessions may read unlisted public addresses: they may
  * when the agent or its workspace has it on.
@@ -311,6 +405,20 @@ export const reenableWorkspaceResponseSchema = z
     workspace_id: workspaceIdSchema,
     receipt_id: receiptIdSchema.nullable(),
   })
+  .strict();
+
+export const renameWorkspaceRequestSchema = z
+  .object({
+    name: workspaceNameInputSchema,
+    expected_name: workspaceNameSchema.meta({
+      description:
+        "The name as last read. Nothing changes when it is another by now.",
+    }),
+  })
+  .strict();
+/** `receipt_id` is null when the workspace already had the name. */
+export const renameWorkspaceResponseSchema = z
+  .object({ name: workspaceNameSchema, receipt_id: receiptIdSchema.nullable() })
   .strict();
 
 export const personalMcpReviewRequestSchema = z
@@ -397,11 +505,19 @@ export const memberRowSchema = memberViewSchema
       description:
         "Whether the member is the workspace's primary owner: an admin, and the only one who may audit read others' sessions and conversations. Absent from a server that has no such role.",
     }),
+    photo_url: photoUrlSchema,
     actions: memberActionsSchema,
     administered_agents: z.array(administeredAgentSchema).meta({
       description:
         "The agents the member administers, archived agents left out, by name. A team counts while it is not archived and the member has not left it. A disabled member keeps the grants listed here; they act again once the member is enabled.",
     }),
+    /**
+     * The teams the member is in, by name, archived ones left out. Absent from
+     * a server older than the field.
+     */
+    teams: z
+      .array(z.object({ id: z.uuid(), name: z.string() }).strict())
+      .exactOptional(),
     last_active_at: timestampSchema.nullable().meta({
       description:
         "When the member last used the web console: a web sign-in, or a web request, recorded at most once an hour. API key calls, Slack and session activity do not count. It stays after the web session expires, is signed out or revoked: only the member's next sign-in removes old sessions, and that sign-in is newer. Null when the member has never signed in to the web console.",
@@ -481,8 +597,8 @@ export const createInviteResponseSchema = z
   .object({
     invite_id: inviteIdSchema,
     invite_token: z.string().min(32).max(256),
-    /** The console path that accepts the invite; it carries the token. */
-    accept_path: z.string().startsWith("/invite/").max(512),
+    /** The console path that accepts the invite; its fragment is the token. */
+    accept_path: z.string().startsWith("/invite#token=").max(512),
     /** `accept_path` on CONSOLE_ORIGIN; null when that is unset. */
     accept_url: z.string().url().max(2048).nullable(),
     expires_at: timestampSchema,
@@ -581,6 +697,9 @@ export type WebFetchPreflightResponse = z.infer<
 >;
 export type PersonalMcpReviewResponse = z.infer<
   typeof personalMcpReviewResponseSchema
+>;
+export type RenameWorkspaceResponse = z.infer<
+  typeof renameWorkspaceResponseSchema
 >;
 export type AchievementJudgeSettings = z.infer<
   typeof achievementJudgeSettingsSchema

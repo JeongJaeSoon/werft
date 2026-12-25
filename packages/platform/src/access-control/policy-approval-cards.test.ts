@@ -93,6 +93,9 @@ function policy(options: {
     agentId: AGENT,
     place: options.place ?? "console",
     requesterUserId: PEOPLE.asker,
+    ...(options.place === "private_session" && {
+      holderUserId: PEOPLE.starter,
+    }),
     channels: [],
   };
   return createAuthorizationPolicy({
@@ -149,6 +152,17 @@ describe("a tool permission or question card", () => {
     }
   });
 
+  test("in a private session is its starter's alone; to everyone else it does not exist", async () => {
+    const at = {
+      place: "private_session",
+      sees: (userId: string | null) => userId === PEOPLE.starter,
+    } as const;
+    expect(await answer(person("starter"), at)).toBe("ok");
+    for (const who of ["asker", "owner", "agentAdmin", "member"] as const) {
+      expect(await answer(person(who), at)).toBe("not_found");
+    }
+  });
+
   test("an agent's admin answers without the session shared with them; anyone else unseen learns nothing", async () => {
     const sees = (userId: string | null) => userId === PEOPLE.asker;
     expect(await answer(person("agentAdmin"), { sees })).toBe("ok");
@@ -194,9 +208,40 @@ describe("a tool permission or question card", () => {
     ).toBe("self_approval");
   });
 
-  test("a caller from before workspaces answers as the installation's operator", async () => {
-    const operator = callerFor(keyPrincipal(null), { kind: "api" }, "r");
-    expect(await answer(operator)).toBe("ok");
+  test("a key without a workspace never answers, nor for the session it made", async () => {
+    const { subject } = callerFor(keyPrincipal(null), { kind: "api" }, "r");
+    for (const [keyMadeSession, reason] of [
+      [false, "role"],
+      [true, "self_approval"],
+    ] as const) {
+      const judge = policy({ keyMadeSession });
+      // A card, then an approval that names no request.
+      for (const pending_request_id of [REQUEST, undefined]) {
+        const decided = await judge.authorize({
+          subject,
+          action: "session.approve",
+          resource: {
+            kind: "session",
+            id: SESSION,
+            owner_scope: WORKSPACE,
+            ...(pending_request_id && { pending_request_id }),
+          },
+          request_id: "r",
+        });
+        expect(decided.reason_code).toBe(reason);
+      }
+      expect(
+        await judge.answerableAmong?.(subject, WORKSPACE, [
+          {
+            workspaceId: WORKSPACE,
+            agentId: AGENT,
+            place: "api",
+            requesterUserId: null,
+            channels: [],
+          },
+        ]),
+      ).toEqual([false]);
+    }
   });
 
   test("a request the store cannot place has no approver: everyone hears not_found, an owner too", async () => {

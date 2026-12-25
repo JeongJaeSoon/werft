@@ -2,14 +2,11 @@ export const workspaceKo = {
   "workspace.description": "워크스페이스 전체에 적용되는 설정입니다.",
   "workspace.readOnlyMark": "읽기 전용",
   "workspace.name": "워크스페이스 이름",
-  "workspace.nameHint": "콘솔과 알림에 보이는 이름입니다.",
-  "workspace.nameFoot": "콘솔에서는 아직 바꿀 수 없습니다.",
   "workspace.id": "워크스페이스 ID",
   "workspace.idHint": "API와 CLI에서 이 워크스페이스를 가리킬 때 씁니다.",
   "workspace.idCopied": "워크스페이스 ID를 복사했습니다.",
   "workspace.retention": "감사 기록 보존 기간",
   "workspace.retentionDays": "보여 줄 기간(일)",
-  "workspace.retentionUnit": "일",
   "workspace.retentionHint":
     "감사 기록 화면에 허용·거절한 요청을 이 기간만큼 보여 줍니다. 기록은 지우지 않습니다.",
   "workspace.retentionFoot":
@@ -22,15 +19,26 @@ export const workspaceKo = {
     "보여 줄 기간은 소수 없이 일 단위의 정수로 정하세요.",
   "workspace.retentionSaved": "감사 기록 화면에 {days}일치를 보여 줍니다.",
   "workspace.save": "저장",
-  "workspace.guest": "Slack 게스트",
-  "workspace.guestLabel": "Slack 게스트도 에이전트를 쓸 수 있게 하기",
-  "workspace.guestOn": "켜짐",
-  "workspace.guestOff": "꺼짐",
-  "workspace.guestHint":
-    "켜도 게스트는 먼저 웹에서 자기 Slack 계정을 연결해야 합니다. Slack Connect로 들어온 다른 조직 사람은 켜져 있어도 에이전트를 쓸 수 없습니다. 어드민이 바꿀 수 있습니다.",
-  "workspace.guestSavedOn": "이제 Slack 게스트도 에이전트를 쓸 수 있습니다.",
-  "workspace.guestSavedOff": "이제 Slack 게스트는 에이전트를 쓸 수 없습니다.",
-  "workspace.webFetch": "WebFetch 사전 도메인 확인(Anthropic)",
+  "workspace.channelReading": "Slack 채널 읽기",
+  "workspace.channelReadingHint":
+    "대화에서 부르면 에이전트는 들어가 있는 채널의 지난 글을 읽을 수 있습니다. 읽은 글은 그 글을 볼 수 있는 사람에게만 나가고 저장하지 않습니다. 어드민이 바꿀 수 있습니다.",
+  "workspace.channelReadingDays": "처음 읽는 기간(일)",
+  "workspace.channelReadingDaysHint":
+    "처음에는 이만큼 지난 글까지 읽습니다. 더 필요하면 그 앞의 글을 이어서 읽습니다.",
+  "workspace.channelReadingPosts": "한 번에 읽는 글(개)",
+  "workspace.channelReadingPostsHint":
+    "한 번에 이만큼 읽습니다. 더 필요하면 이어서 읽습니다.",
+  "workspace.channelReadingRange": "1부터 {max}까지의 정수로 정하세요.",
+  "workspace.channelReadingSaved": "Slack 채널 읽기를 저장했습니다.",
+  "workspace.channelSearch": "Slack 채널 검색",
+  "workspace.channelSearchLabel": "모든 공개 채널에서 찾기",
+  "workspace.channelSearchHint":
+    "Slack에서 멘션하거나 DM을 보내면 에이전트가 들어가지 않은 공개 채널의 글도 찾아 답합니다. 끄면 들어가 있는 채널만 읽습니다. 에이전트마다 따로 끌 수도 있습니다.",
+  "workspace.channelSearchApproval":
+    "이 기능 전에 설치한 Slack 앱은 다시 승인해야 검색합니다. 승인하기 전에도 나머지 기능은 그대로 동작합니다.",
+  "workspace.channelSearchSaved": "Slack 채널 검색을 저장했습니다.",
+  "workspace.switchOn": "켜짐",
+  "workspace.switchOff": "꺼짐",
   "workspace.webFetchLabel": "WebFetch 전에 Anthropic에 도메인 확인하기",
   "workspace.webFetchHint":
     "기본은 꺼짐입니다. 켜면 WebFetch가 주소를 읽기 전에 api.anthropic.com에 호스트 이름을 묻고, worker가 그 주소에 닿아야 합니다. 모델 연결이 Anthropic이 아니거나 이 주소를 막은 설치에서는 켜면 WebFetch가 실패합니다.",
@@ -61,6 +69,12 @@ export const workspaceKo = {
     "이 콘솔이 계정 연결 앱과 에이전트마다 쓸 Slack 앱을 만듭니다. 앱을 만들려면 Slack의 App Configuration Token이 있어야 합니다.",
   "workspace.slackCount": "앱 {count}개",
   "workspace.slackNone": "연결 없음",
+  "workspace.slackOverdue.title": "Slack 기록 삭제가 기한을 지났습니다",
+  "workspace.slackOverdue.agent": "{agent} 앱 · Slack 워크스페이스 {team}",
+  "workspace.slackOverdue.team": "Slack 워크스페이스 {team}",
+  "workspace.slackOverdue.note":
+    "{install} · 기한 {date}. Werft가 자동으로 다시 시도합니다. 계속 남아 있으면 서버 운영자에게 알려 주세요.",
+  "workspace.slackOverdue.open": "Slack 연결 보기",
   "workspace.slackEmpty": "아직 등록된 토큰이 없습니다",
   "workspace.slackEmptyHint":
     "Slack에서 App Configuration Token을 만들어 등록하세요. 등록하면 에이전트의 Slack 탭에서 그 에이전트의 앱을 만들고 설치할 수 있습니다.",
@@ -117,7 +131,7 @@ export const workspaceKo = {
   "workspace.danger": "위험 구역",
   "workspace.tokenDelete": "App Configuration Token 삭제",
   "workspace.tokenDeleteHint":
-    "새 Slack 앱을 만들 수 없게 됩니다. 이미 만든 앱과 설치, 게스트 설정은 그대로입니다.",
+    "새 Slack 앱을 만들 수 없게 됩니다. 이미 만든 앱과 설치는 그대로입니다.",
   "workspace.tokenDeleteTitle": "App Configuration Token을 삭제할까요?",
   "workspace.delete": "삭제",
   "workspace.tokenIssuer": "발급자 {id}",
@@ -196,7 +210,7 @@ export const workspaceKo = {
   "workspace.webSearchOffNote":
     "새 워크스페이스에서는 꺼져 있습니다. 켜면 이 워크스페이스의 모든 에이전트가 쓸 수 있고, 에이전트마다 따로 끌 수 있습니다.",
   "workspace.webSearchSavedOn":
-    "이제부터 세션이 웹 검색을 쓸 수 있습니다. 에이전트 권한 탭에서 끈 에이전트는 쓰지 않습니다.",
+    "이제부터 세션이 웹 검색을 쓸 수 있습니다. 에이전트의 연결 탭에서 끈 에이전트는 쓰지 않습니다.",
   "workspace.webSearchSavedOff":
     "이제부터 세션은 웹 검색을 쓰지 않습니다. 진행 중인 세션도 다음 모델 요청부터 막힙니다.",
   "workspace.webSearchDomains": "검색 도메인 목록",
@@ -221,15 +235,12 @@ export const workspaceEn: Record<keyof typeof workspaceKo, string> = {
   "workspace.description": "Settings that apply to the whole workspace.",
   "workspace.readOnlyMark": "Read-only",
   "workspace.name": "Workspace name",
-  "workspace.nameHint": "The name shown in the console and in notifications.",
-  "workspace.nameFoot": "It can't be changed from the console yet.",
   "workspace.id": "Workspace ID",
   "workspace.idHint":
     "Use this ID to identify the workspace in the API and CLI.",
   "workspace.idCopied": "Copied the workspace ID.",
   "workspace.retention": "Audit log retention",
   "workspace.retentionDays": "Show for (days)",
-  "workspace.retentionUnit": "days",
   "workspace.retentionHint":
     "The audit log shows allowed and denied requests for this long. Records are never deleted.",
   "workspace.retentionFoot":
@@ -242,15 +253,26 @@ export const workspaceEn: Record<keyof typeof workspaceKo, string> = {
     "Enter the number of days to show as a whole number.",
   "workspace.retentionSaved": "The audit log shows the last {days} days.",
   "workspace.save": "Save",
-  "workspace.guest": "Slack guests",
-  "workspace.guestLabel": "Let Slack guests use agents",
-  "workspace.guestOn": "On",
-  "workspace.guestOff": "Off",
-  "workspace.guestHint":
-    "Even when this is on, a guest must first link their Slack account on the web. People from other organizations joining through Slack Connect can never use agents. An admin can change this.",
-  "workspace.guestSavedOn": "Slack guests can now use agents.",
-  "workspace.guestSavedOff": "Slack guests can no longer use agents.",
-  "workspace.webFetch": "WebFetch domain pre-check (Anthropic)",
+  "workspace.channelReading": "Slack channel reading",
+  "workspace.channelReadingHint":
+    "Called in a conversation, an agent can read past posts of the channels it is in. What it reads goes only to people who can see those posts, and is not stored. Admins can change this.",
+  "workspace.channelReadingDays": "Days to read first",
+  "workspace.channelReadingDaysHint":
+    "It first reads posts this many days back, and goes on to earlier ones when it needs more.",
+  "workspace.channelReadingPosts": "Posts to read at a time",
+  "workspace.channelReadingPostsHint":
+    "It reads this many at once, and goes on when it needs more.",
+  "workspace.channelReadingRange": "Enter a whole number from 1 to {max}.",
+  "workspace.channelReadingSaved": "Saved Slack channel reading.",
+  "workspace.channelSearch": "Slack channel search",
+  "workspace.channelSearchLabel": "Search every public channel",
+  "workspace.channelSearchHint":
+    "Mentioned or sent a DM in Slack, an agent also finds posts in public channels it is not in. While off, agents read only the channels they are in. It can also be turned off for one agent.",
+  "workspace.channelSearchApproval":
+    "A Slack app installed before this feature searches once it is approved again. Everything else works as before until then.",
+  "workspace.channelSearchSaved": "Saved Slack channel search.",
+  "workspace.switchOn": "On",
+  "workspace.switchOff": "Off",
   "workspace.webFetchLabel": "Check the domain with Anthropic before WebFetch",
   "workspace.webFetchHint":
     "Off by default. While on, WebFetch sends the host name to api.anthropic.com before it reads an address, and the worker must reach that host. Where the model connection is not Anthropic or that host is blocked, WebFetch fails while this is on.",
@@ -281,6 +303,13 @@ export const workspaceEn: Record<keyof typeof workspaceKo, string> = {
     "This console makes the account linking app and a Slack app for each agent. Making them takes a Slack App Configuration Token.",
   "workspace.slackCount": "Apps: {count}",
   "workspace.slackNone": "Not connected",
+  "workspace.slackOverdue.title":
+    "A Slack record deletion is past its deadline",
+  "workspace.slackOverdue.agent": "{agent} app · Slack workspace {team}",
+  "workspace.slackOverdue.team": "Slack workspace {team}",
+  "workspace.slackOverdue.note":
+    "{install} · due {date}. Werft retries on its own. If this stays, tell whoever runs the server.",
+  "workspace.slackOverdue.open": "Open the Slack connection",
   "workspace.slackEmpty": "No token registered yet",
   "workspace.slackEmptyHint":
     "Make an App Configuration Token in Slack and register it here. Then each agent's Slack tab can make and install that agent's app.",
@@ -337,7 +366,7 @@ export const workspaceEn: Record<keyof typeof workspaceKo, string> = {
   "workspace.danger": "Danger zone",
   "workspace.tokenDelete": "Delete App Configuration Token",
   "workspace.tokenDeleteHint":
-    "No new Slack app can be made. Apps already made, their installs and the guest setting stay as they are.",
+    "No new Slack app can be made. Apps already made and their installs stay as they are.",
   "workspace.tokenDeleteTitle": "Delete the App Configuration Token?",
   "workspace.delete": "Delete",
   "workspace.tokenIssuer": "Issuer {id}",
@@ -417,7 +446,7 @@ export const workspaceEn: Record<keyof typeof workspaceKo, string> = {
   "workspace.webSearchOffNote":
     "Off in new workspaces. Turned on, every agent in this workspace can use it, and each agent can be turned off on its own.",
   "workspace.webSearchSavedOn":
-    "Sessions can use web search from now on, except agents turned off in their Permissions tab.",
+    "Sessions can use web search from now on, except agents turned off in their Connections tab.",
   "workspace.webSearchSavedOff":
     "Sessions no longer use web search. Running sessions are refused from their next model call.",
   "workspace.webSearchDomains": "Search domain list",
@@ -443,14 +472,11 @@ export const workspaceJa: Record<keyof typeof workspaceKo, string> = {
   "workspace.description": "ワークスペース全体に適用される設定です。",
   "workspace.readOnlyMark": "読み取り専用",
   "workspace.name": "ワークスペース名",
-  "workspace.nameHint": "コンソールと通知に表示される名前です。",
-  "workspace.nameFoot": "コンソールからはまだ変更できません。",
   "workspace.id": "ワークスペース ID",
   "workspace.idHint": "API や CLI でこのワークスペースを指すときに使います。",
   "workspace.idCopied": "ワークスペース ID をコピーしました。",
   "workspace.retention": "監査ログの保存期間",
   "workspace.retentionDays": "表示日数",
-  "workspace.retentionUnit": "日",
   "workspace.retentionHint":
     "監査ログの画面に、許可・拒否されたリクエストをこの期間だけ表示します。記録は削除しません。",
   "workspace.retentionFoot":
@@ -463,17 +489,26 @@ export const workspaceJa: Record<keyof typeof workspaceKo, string> = {
     "表示期間は小数を使わず、日数の整数で入力してください。",
   "workspace.retentionSaved": "監査ログの画面に {days} 日分を表示します。",
   "workspace.save": "保存",
-  "workspace.guest": "Slack ゲスト",
-  "workspace.guestLabel": "Slack ゲストにエージェントの利用を許可",
-  "workspace.guestOn": "オン",
-  "workspace.guestOff": "オフ",
-  "workspace.guestHint":
-    "オンの場合でも、ゲストは先に Web で Slack アカウントを連携する必要があります。Slack コネクトで参加したほかの組織の人は、エージェントを利用できません。変更できるのは管理者です。",
-  "workspace.guestSavedOn":
-    "Slack ゲストがエージェントを利用できるようになりました。",
-  "workspace.guestSavedOff":
-    "Slack ゲストはエージェントを利用できなくなりました。",
-  "workspace.webFetch": "WebFetch の事前ドメイン確認(Anthropic)",
+  "workspace.channelReading": "Slack チャンネルの読み取り",
+  "workspace.channelReadingHint":
+    "会話で呼ばれたエージェントは、参加しているチャンネルの過去の投稿を読めます。読んだ内容は、その投稿を見られる人にだけ届き、保存されません。管理者が変更できます。",
+  "workspace.channelReadingDays": "最初に読む日数",
+  "workspace.channelReadingDaysHint":
+    "最初はこの日数分の投稿を読みます。さらに必要なら、その前の投稿を続けて読みます。",
+  "workspace.channelReadingPosts": "一度に読む投稿数",
+  "workspace.channelReadingPostsHint":
+    "一度にこの数だけ読みます。さらに必要なら続けて読みます。",
+  "workspace.channelReadingRange": "1から{max}までの整数で入力してください。",
+  "workspace.channelReadingSaved": "Slack チャンネルの読み取りを保存しました。",
+  "workspace.channelSearch": "Slack チャンネルの検索",
+  "workspace.channelSearchLabel": "すべての公開チャンネルから探す",
+  "workspace.channelSearchHint":
+    "Slack でメンションするか DM を送ると、エージェントは参加していない公開チャンネルの投稿も探して答えます。オフにすると、参加しているチャンネルだけを読みます。エージェントごとにオフにすることもできます。",
+  "workspace.channelSearchApproval":
+    "この機能より前にインストールした Slack アプリは、再承認すると検索できます。承認前でも、ほかの機能はそのまま使えます。",
+  "workspace.channelSearchSaved": "Slack チャンネルの検索を保存しました。",
+  "workspace.switchOn": "オン",
+  "workspace.switchOff": "オフ",
   "workspace.webFetchLabel": "WebFetch の前に Anthropic でドメインを確認",
   "workspace.webFetchHint":
     "既定はオフです。オンにすると、WebFetch はアドレスを読む前に api.anthropic.com にホスト名を問い合わせ、worker からそのホストに接続できる必要があります。モデル接続が Anthropic でない環境や、このホストを遮断している環境では、オンのあいだ WebFetch が失敗します。",
@@ -504,6 +539,13 @@ export const workspaceJa: Record<keyof typeof workspaceKo, string> = {
     "このコンソールがアカウント連携アプリとエージェントごとの Slack アプリを作成します。作成には Slack の App Configuration Token が必要です。",
   "workspace.slackCount": "アプリ {count} 件",
   "workspace.slackNone": "未接続",
+  "workspace.slackOverdue.title": "Slack の記録の削除が期限を過ぎています",
+  "workspace.slackOverdue.agent":
+    "{agent} アプリ · Slack ワークスペース {team}",
+  "workspace.slackOverdue.team": "Slack ワークスペース {team}",
+  "workspace.slackOverdue.note":
+    "{install} · 期限 {date}。Werft が自動で再試行します。表示が残り続ける場合は、サーバーの運用担当者に知らせてください。",
+  "workspace.slackOverdue.open": "Slack の接続を開く",
   "workspace.slackEmpty": "登録されたトークンはまだありません",
   "workspace.slackEmptyHint":
     "Slack で App Configuration Token を作成して登録してください。登録すると、各エージェントの Slack タブでそのエージェントのアプリを作成してインストールできます。",
@@ -561,7 +603,7 @@ export const workspaceJa: Record<keyof typeof workspaceKo, string> = {
   "workspace.danger": "危険な操作",
   "workspace.tokenDelete": "App Configuration Token を削除",
   "workspace.tokenDeleteHint":
-    "新しい Slack アプリを作成できなくなります。作成済みのアプリ、インストール、ゲスト設定はそのままです。",
+    "新しい Slack アプリを作成できなくなります。作成済みのアプリとインストールはそのままです。",
   "workspace.tokenDeleteTitle": "App Configuration Token を削除しますか?",
   "workspace.delete": "削除",
   "workspace.tokenIssuer": "発行者 {id}",
@@ -641,7 +683,7 @@ export const workspaceJa: Record<keyof typeof workspaceKo, string> = {
   "workspace.webSearchOffNote":
     "新しいワークスペースではオフです。オンにするとこのワークスペースのすべてのエージェントが使え、エージェントごとにオフにできます。",
   "workspace.webSearchSavedOn":
-    "これからセッションは Web 検索を使えます。権限タブでオフにしたエージェントを除きます。",
+    "これからセッションは Web 検索を使えます。エージェントの接続タブでオフにしたエージェントを除きます。",
   "workspace.webSearchSavedOff":
     "これからセッションは Web 検索を使いません。実行中のセッションも次のモデル呼び出しから拒否されます。",
   "workspace.webSearchDomains": "検索ドメインの一覧",

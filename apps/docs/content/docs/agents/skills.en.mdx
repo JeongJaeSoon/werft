@@ -11,7 +11,7 @@ Skills load only in **task sessions**. Short conversation turns in Slack mention
 
 ## Add and approve skills
 
-Workspace admins bring skills in under **Settings > Connections & tools > Skill library**. The library table shows each skill's name, latest version, pending approvals, and workspace attachment.
+Workspace admins bring skills in under **Settings > Connections & tools > Skill library**. The library table shows each skill's name, latest version, pending approvals, workspace attachment, and the agents that use it.
 
 1. Add skills using one of two sources:
    - **GitHub repository**: open the **Repositories** tab, click **Add repository**, and enter the repository. There is no cap on skills or plugins per repository; see [Skill repositories](/integrations/github#skill-repositories) for reading, responses, and updates.
@@ -25,19 +25,21 @@ Until approved, the previous version remains current, and unapproved versions ca
 Anyone who manages an agent (workspace admins or the agent's admins) attaches or forbids skills for that agent.
 
 1. For a GitHub repository skill, an admin must first switch the skill on in the repository screen. Uploaded skills attached as required at the workspace level apply to every agent.
-2. On the agent's **Settings** tab under **Skills**, click **Attach a skill**.
-3. Pick the skill, version, and mode, then save. A pinned version stays on that version; choosing `follow: true` (in the web UI, "follows the current version") automatically tracks the latest approved version.
+2. On the agent's **Settings** tab under **Skills**, click **Add skill** and pick the skill and its version. An added skill is on right away.
+3. Use the switch on the skill's row to turn it on or off, and pick another version there. A pinned version stays on that version; following the current version (`follow: true`) automatically tracks the latest approved version.
 
-| Mode | Behavior |
-| --- | --- |
-| **Required** | Included in the agent's sessions |
-| **Forbidden** | Excluded from the agent's sessions |
+| Switch | Mode in the API | Behavior |
+| --- | --- | --- |
+| On | `required` | Included in the agent's sessions |
+| Off | `forbidden` | Excluded from the agent's sessions. The row stays, so you can turn it on again |
+
+**Remove** in the row's menu deletes the attachment, and the row goes away. A skill the workspace set cannot be changed on an agent.
 
 Skill attachments apply per agent, so sessions started from the web, Slack, or the API receive the same skills.
 
 ## Configure default install for new agents
 
-Turning **default install** on for a skill automatically attaches it to every agent created afterwards as **Required** with `follow: true`. The default is off, and existing agents are not modified.
+Turning **default install** on for a skill automatically attaches it to every agent created afterwards, turned on (`required`) with `follow: true`. The default is off, and existing agents are not modified.
 
 Even with default install on, a skill is skipped for new agents if any of the following applies:
 
@@ -50,7 +52,7 @@ The screen for turning default install on and off is not ready yet. Until then, 
 1. To change a skill's default install, send `{"default_install": true}` or `{"default_install": false}` to `PUT /v1/workspace/skills/{name}/default-install`. An unregistered name returns `404`. Read current values from `default_install` on each entry of `GET /v1/workspace/skills`.
 2. To change a workspace MCP server's default install, use `PUT /v1/workspace/mcp-servers/{id}/default-install` the same way. Servers start on by default; turning one off starts new agents with that server off. However, servers requiring OAuth or static token authentication start off for new agents unless the workspace connection is `active`, even if default install is on ([Workspace MCP servers](/agents/permissions#workspace-mcp-servers)).
 
-Defaults can be overridden per agent. On the agent's **Settings** tab, click **Remove** under **Skills** or toggle `<server name>` (`Turn on <server name>`) under **Workspace MCP servers**. Later changes to default install do not alter choices on existing agents.
+Defaults can be overridden per agent. On the agent's **Settings** tab under **Skills**, turn the skill's switch off or choose **Remove** in its row menu. On the **Connections** tab under **Workspace MCP servers**, turn off the server's switch (`Turn on <server name>`). Later changes to default install do not alter choices on existing agents.
 
 ## Skills in a session [#skills-in-a-session]
 

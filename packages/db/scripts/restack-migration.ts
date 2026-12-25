@@ -1,268 +1,298 @@
-// Regenerates this branch's migration on top of the base it was rebased onto.
+// Finishes a merge of main into this branch: gives the branch's migrations the
+// numbers after main's, writes the journal and the snapshot for them, runs the
+// generators of the other committed outputs, commits the merge, and prints what
+// scripts/regen-only-check.ts says of it. It pushes nothing.
 //
-// A migration generated on an older main cannot merge as-is once another
-// migration lands first: its snapshot lacks that migration's tables and
-// points at the wrong parent, and its `when` may predate it. The SQL itself is
-// usually still right, so this regenerates the number, snapshot and journal
-// entry on the new base and keeps the SQL when drizzle-kit regenerates exactly
-// the same statements. SQL that differs (hand-written backfills, triggers, a
-// NOT NULL split across statements) may depend on what the other migration
-// changed; it is kept verbatim only with --keep-handwritten, after reading it
-// against the new base.
+//   git fetch origin main && git merge --no-commit --no-ff origin/main
+//   bun run --cwd packages/db db:restack [--sql-fits-main]
 //
-// Usage, after squashing to one commit and `git rebase origin/main` (take the
-// base side for conflicts under migrations/meta with
-// `git checkout origin/main -- packages/db/migrations/meta` and then
-// `git add -A packages/db/migrations/meta`; never drop your .sql):
-//   bun run --cwd packages/db db:restack [--base <ref>] [--keep-handwritten]
+// Every open branch with a migration conflicts with main in the same generated
+// files once another migration lands. Those are rewritten here, so leave them
+// conflicted. Any other conflict is yours: until it is resolved and added, the
+// command changes nothing, names the files and exits 1. Run it again then.
+//
+// The branch's SQL moves as it is, however many files there are; main's files
+// and journal entries are not touched. The command stops when the merged
+// schema.ts does not differ from main the way the branch's own snapshot
+// differed from the main it left: either the schema was changed with no
+// migration, or main changed what the SQL was written for. Once you have read
+// the SQL against main's and corrected it, --sql-fits-main goes on.
+//
 //   bun run --cwd packages/db db:restack --check [--base <ref>]
-// --check changes nothing: exit 0 when the migration already follows the base's
-// head and the folder is sound, exit 1 with the reasons when a restack is due.
-//
-// Handles one migration per branch; a branch with several is asked to squash
-// them. Multi-migration restacking waits for a branch that genuinely needs two.
+// changes nothing: exit 0 when the branch's migrations already follow the
+// base's last and the folder is sound, 1 with the reasons otherwise.
 
 import { spawnSync } from "node:child_process";
-import { readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
+import { parseArgs } from "node:util";
+import { generateDrizzleJson } from "drizzle-kit/api";
 import { migrationFolderProblems } from "../src/migration-folder.ts";
-import { MIGRATIONS_FOLDER, readJournal } from "../src/migration-journal.ts";
-import * as schema from "../src/schema.ts";
+import {
+  type JournalEntry,
+  MIGRATIONS_FOLDER,
+  snapshotFile,
+} from "../src/migration-journal.ts";
+import { movedSnapshotChange, type Snapshot } from "./snapshot-change.ts";
 
-const BREAKPOINT = "--> statement-breakpoint";
-const packageDir = join(import.meta.dir, "..");
+const MIGRATIONS = "packages/db/migrations";
+const META = `${MIGRATIONS}/meta`;
+const STATEMENTS = "tests/fixtures/golden/db/a2-statements.json";
+/** What the generators below write, in the order they run. */
+const GENERATED = [
+  "docs/openapi.json",
+  "docs/api/index.html",
+  "docs/api/scalar.js",
+  "packages/core/src/schemas/responses.gen.ts",
+  "packages/client/src/schema.gen.ts",
+  STATEMENTS,
+];
+const GENERATORS = [
+  ["apps/control-host", "openapi:generate"],
+  ["packages/client", "api:generate"],
+  ["packages/db", "a2:generate"],
+] as const;
 
-function run(args: string[]) {
-  return spawnSync("git", args, { cwd: packageDir, encoding: "utf8" });
-}
-
-// Set once migrations/ is modified. The run starts from a clean tree, so HEAD
-// holds everything it touches; fail() puts migrations/ back from it.
-let touched = false;
+const root = join(import.meta.dir, "../../..");
 
 function fail(message: string): never {
-  if (touched) {
-    touched = false;
-    // `restore`, not `checkout HEAD`: the base's snapshot is usually one HEAD
-    // does not have, and only `restore` takes it out of the index again.
-    const restored = [
-      run(["restore", "--source=HEAD", "--staged", "--worktree", "migrations"]),
-      run(["clean", "-fdq", "--", "migrations"]),
-    ].every((result) => result.status === 0);
-    message += restored
-      ? "\n(packages/db/migrations is back as HEAD has it)"
-      : "\n(could NOT restore packages/db/migrations; your SQL is still in HEAD:" +
-        ' run `cd "$(git rev-parse --show-toplevel)" && git restore --source=HEAD --staged --worktree packages/db/migrations && git clean -fd packages/db/migrations`)';
-  }
   console.error(`db:restack: ${message}`);
   process.exit(1);
 }
 
+const run = (command: string, args: string[]) =>
+  spawnSync(command, args, {
+    cwd: root,
+    encoding: "utf8",
+    maxBuffer: Number.POSITIVE_INFINITY,
+  });
+
 function git(...args: string[]): string {
-  const result = run(args);
+  const result = run("git", args);
   if (result.status !== 0) {
     fail(`git ${args.join(" ")} failed:\n${result.stderr}`);
   }
-  return result.stdout.trim();
+  return result.stdout;
 }
 
-// Statements compared as drizzle-kit writes them; only the edges are trimmed,
-// since whitespace inside a statement can be part of a literal.
-function statements(sql: string): string[] {
-  return sql
-    .split(BREAKPOINT)
-    .map((statement) => statement.trim())
-    .filter((statement) => statement.length > 0);
+/** Runs a command whose output is for the person who ran this one. */
+function show(command: string, ...args: string[]): void {
+  const { status } = spawnSync(command, args, { cwd: root, stdio: "inherit" });
+  if (status !== 0) fail(`${[command, ...args].join(" ")} failed`);
 }
 
-const baseIndex = process.argv.indexOf("--base");
-const base = baseIndex === -1 ? "origin/main" : process.argv[baseIndex + 1];
-if (!base) {
-  fail("--base needs a ref");
-}
-const keepHandwritten = process.argv.includes("--keep-handwritten");
-if (base === "origin/main") {
-  git("fetch", "--quiet", "origin", "main");
-}
+const lines = (text: string) => text.split("\n").filter(Boolean);
+const nameOf = (tag: string) => tag.replace(/^\d{4}_/, "");
+const numbered = (number: number, tag: string) =>
+  `${String(number).padStart(4, "0")}_${nameOf(tag)}`;
 
-// git runs in packages/db: pathspecs below are relative to it, while
-// `<rev>:<path>` and diff output are relative to the repository root.
-const repoRoot = git("rev-parse", "--show-toplevel");
-const migrationsPath = `${git("rev-parse", "--show-prefix")}migrations`;
-if (git("status", "--porcelain")) {
-  fail(
-    "the working tree has uncommitted changes; finish the rebase and commit first",
-  );
-}
-if (run(["merge-base", "--is-ancestor", base, "HEAD"]).status !== 0) {
-  fail(`HEAD does not contain ${base}; rebase onto it first`);
-}
+type Journal = { entries: JournalEntry[] };
+const journalOn = (ref: string) =>
+  JSON.parse(git("show", `${ref}:${META}/_journal.json`)) as Journal;
+const newestOf = ({ entries }: Journal) => entries.at(-1) as JournalEntry;
+const snapshotOn = (ref: string) =>
+  JSON.parse(
+    git("show", `${ref}:${META}/${snapshotFile(newestOf(journalOn(ref)).tag)}`),
+  ) as Snapshot;
 
-const changed = git(
-  "diff",
-  "--name-status",
-  base,
-  "HEAD",
-  "--",
-  "migrations/*.sql",
-)
-  .split("\n")
-  .filter(Boolean)
-  .map((line) => line.split("\t") as [string, string]);
-const edited = changed.filter(([status]) => status !== "A");
-if (edited.length > 0) {
-  fail(
-    `this branch changes migrations already on ${base}: ${edited.map(([, path]) => path).join(", ")}`,
-  );
-}
-const added = changed.map(([, path]) => path);
-if (added.length === 0) {
-  // A branch that edited schema.ts but forgot its migration is not "nothing
-  // to do" for --check: the folder check below catches the drift.
-  const drift = process.argv.includes("--check")
-    ? await migrationFolderProblems(MIGRATIONS_FOLDER, schema)
-    : [];
-  if (drift.length > 0) {
-    console.error(
-      `db:restack --check: the folder is not sound:\n${drift.join("\n")}`,
-    );
-    process.exit(1);
-  }
-  console.log("db:restack: no migration on this branch; nothing to do");
-  process.exit(0);
-}
-const [ownPath, ...others] = added;
-if (!ownPath || others.length > 0) {
-  fail(
-    `found ${added.length} migrations (${added.join(", ")}); squash them into one first`,
+/**
+ * `value` with its keys in the order `like` has them. schema.ts read as a
+ * module lists its tables by name, and the whole snapshot would show as changed.
+ */
+function inOrderOf(like: unknown, value: unknown): unknown {
+  const isTree = (it: unknown): it is Snapshot =>
+    it !== null && typeof it === "object" && !Array.isArray(it);
+  if (!isTree(like) || !isTree(value)) return value;
+  return Object.fromEntries(
+    Object.keys({ ...like, ...value })
+      .filter((key) => key in value)
+      .map((key) => [key, inOrderOf(like[key], value[key])]),
   );
 }
 
-const oldTag = basename(ownPath, ".sql");
-const name = oldTag.replace(/^\d{4}_/, "");
-const keptSql = readFileSync(join(repoRoot, ownPath), "utf8");
-const baseMeta = new Set(
-  git(
-    "ls-tree",
-    "--full-tree",
-    "--name-only",
-    `${base}:${migrationsPath}/meta`,
-  ).split("\n"),
-);
-if (!baseMeta.has("_journal.json")) {
-  fail(`could not list ${migrationsPath}/meta on ${base}`);
-}
-
-// Read-only: says whether this branch still needs a restack, so a lead can skip
-// the squash-and-regenerate round when main took no number since the fork.
-if (process.argv.includes("--check")) {
-  const baseTag = (
-    JSON.parse(git("show", `${base}:${migrationsPath}/meta/_journal.json`)) as {
-      entries: { tag: string }[];
-    }
-  ).entries.at(-1)?.tag;
-  if (!baseTag) {
-    fail(`${base} has an empty migration journal`);
-  }
-  const wanted = String(Number(baseTag.slice(0, 4)) + 1).padStart(4, "0");
-  const reasons = await migrationFolderProblems(MIGRATIONS_FOLDER, schema);
-  if (!oldTag.startsWith(`${wanted}_`)) {
-    reasons.unshift(
-      `${oldTag} should be number ${wanted}, the one after ${baseTag} on ${base}`,
+/** The tags of the migrations in the working tree that `base` lacks, in order. */
+function ownTags(base: string): string[] {
+  const edited = lines(
+    git(
+      ...["diff", "--name-status", "--no-renames", base, "--"],
+      `${MIGRATIONS}/*.sql`,
+    ),
+  ).filter((line) => !line.startsWith("A"));
+  if (edited.length > 0) {
+    fail(
+      `migrations already on main must stay as they are:\n${edited.join("\n")}`,
     );
   }
-  if (reasons.length > 0) {
-    console.error(`db:restack --check: restack needed:\n${reasons.join("\n")}`);
-    process.exit(1);
-  }
-  console.log(
-    `db:restack --check: ${oldTag} follows ${baseTag}; nothing to do`,
+  const theirs = new Set(
+    lines(git("ls-tree", "--name-only", base, `${MIGRATIONS}/`)).map((path) =>
+      basename(path),
+    ),
   );
-  process.exit(0);
+  return readdirSync(MIGRATIONS_FOLDER)
+    .filter((file) => file.endsWith(".sql") && !theirs.has(file))
+    .map((file) => basename(file, ".sql"))
+    .sort();
 }
 
-function generate(custom: boolean): void {
-  const args = ["run", "db:generate", "--name", name];
-  if (custom) {
-    args.push("--custom");
+async function check(base: string): Promise<void> {
+  if (base === "origin/main") git("fetch", "--quiet", "origin", "main");
+  if (git("status", "--porcelain")) {
+    fail("the working tree has uncommitted changes; commit first");
   }
-  // stdin is closed so a rename prompt fails fast instead of waiting forever.
-  const result = spawnSync(process.execPath, args, {
-    cwd: packageDir,
-    encoding: "utf8",
-    stdio: ["ignore", "pipe", "pipe"],
-    timeout: 120_000,
+  if (run("git", ["merge-base", "--is-ancestor", base, "HEAD"]).status !== 0) {
+    fail(`HEAD does not contain ${base}; merge it and run db:restack`);
+  }
+  const last = newestOf(journalOn(base));
+  const reasons = ownTags(base).flatMap((tag, index) => {
+    const wanted = numbered(last.idx + 1 + index, tag);
+    return tag === wanted
+      ? []
+      : [`${tag} should be ${wanted}: ${base} ends at ${last.tag}`];
   });
-  if (result.status !== 0 || result.error) {
-    fail(
-      "drizzle-kit generate failed. If it wanted to ask about a rename, run" +
-        ` \`bun run db:generate --name ${name}\` in a terminal instead:\n${result.stdout}${result.stderr}`,
-    );
-  }
+  const schema = await import("../src/schema.ts");
+  reasons.push(...(await migrationFolderProblems(MIGRATIONS_FOLDER, schema)));
+  if (reasons.length > 0) fail(`--check:\n${reasons.join("\n")}`);
+  console.log(`db:restack --check: the migrations follow ${last.tag}`);
 }
 
-// Unexpected errors from here on go through fail() too, so the tree is
-// restored whatever breaks.
-try {
-  touched = true;
-  // Rebuild migrations/ as the base has it, then let drizzle-kit add ours on top.
-  rmSync(join(repoRoot, ownPath));
-  git("checkout", base, "--", "migrations/meta");
-  for (const file of readdirSync(join(MIGRATIONS_FOLDER, "meta"))) {
-    if (!baseMeta.has(file)) {
-      rmSync(join(MIGRATIONS_FOLDER, "meta", file));
-    }
-  }
-
-  const baseEntries = readJournal(MIGRATIONS_FOLDER).length;
-  generate(false);
-  const custom = readJournal(MIGRATIONS_FOLDER).length === baseEntries;
-  if (custom) {
-    if (!keepHandwritten) {
-      fail(
-        `schema.ts no longer differs from ${base}. Either your migration is now redundant` +
-          " (delete it) or it is hand-written SQL only (rerun with --keep-handwritten).",
-      );
-    }
-    generate(true);
-  }
-  const entries = readJournal(MIGRATIONS_FOLDER);
-  const newEntry = entries.at(-1);
-  if (!newEntry || entries.length !== baseEntries + 1) {
+async function restack(sqlFitsMain: boolean): Promise<void> {
+  const merging = run("git", ["rev-parse", "-q", "--verify", "MERGE_HEAD"]);
+  if (merging.status !== 0) {
     fail(
-      "drizzle-kit did not add exactly one journal entry (it exits 0 on a snapshot collision)",
+      "no merge is in progress; run `git merge --no-commit --no-ff origin/main` first",
     );
   }
-  const newTag = newEntry.tag;
-  const newPath = join(MIGRATIONS_FOLDER, `${newTag}.sql`);
+  const main = merging.stdout.trim();
+  const branch = git("rev-parse", "HEAD").trim();
+  const fork = git("merge-base", branch, main).trim();
 
-  if (!custom) {
-    const regenerated = statements(readFileSync(newPath, "utf8"));
-    const kept = statements(keptSql);
-    const same =
-      regenerated.length === kept.length &&
-      regenerated.every((statement, index) => statement === kept[index]);
-    if (!same && !keepHandwritten) {
+  // Whatever the index does not hold as the working tree has it: a conflict
+  // nobody resolved, or an edit the merge commit would leave out.
+  const open = git(
+    ...["-c", "status.renames=false", "status", "--porcelain", "-z"],
+    "--untracked-files=all",
+  )
+    .split("\0")
+    .filter((line) => line !== "" && line[1] !== " ")
+    .map((line) => line.slice(3))
+    .filter(
+      (path) => !GENERATED.includes(path) && !path.startsWith(`${MIGRATIONS}/`),
+    );
+  if (open.length > 0) {
+    fail(
+      `resolve these, \`git add\` them and run this again; nothing was changed:\n${open.join("\n")}`,
+    );
+  }
+
+  // In the order the branch had them: a run cut off between two renames leaves
+  // one file with its new number beside others with their old ones.
+  const before = new Map(
+    journalOn(branch).entries.map(({ tag }) => [nameOf(tag), tag]),
+  );
+  const numberedBefore = (tag: string) => before.get(nameOf(tag)) ?? tag;
+  const own = ownTags(main).sort((a, b) =>
+    numberedBefore(a) < numberedBefore(b) ? -1 : 1,
+  );
+  const journal = journalOn(main);
+  const last = newestOf(journal);
+  const added = own.map((tag, index) => {
+    const landed = journal.entries.find((it) => nameOf(it.tag) === nameOf(tag));
+    if (landed) {
       fail(
-        `your SQL is not what drizzle-kit generates on ${base}. Read it against the new` +
-          " base; if it still holds, rerun with --keep-handwritten to keep it verbatim.\n" +
-          `Generated on ${base}:\n${regenerated.join("\n")}\n` +
-          `Only in your SQL:\n${kept.filter((statement) => !regenerated.includes(statement)).join("\n")}`,
+        `${tag}.sql: main has a migration of that name, ${landed.tag}. If it is the same one, \`git rm\` yours; if not, rename yours`,
       );
     }
-  }
-  writeFileSync(newPath, keptSql);
+    return {
+      ...last,
+      idx: last.idx + 1 + index,
+      // Drizzle skips an entry that is not newer than the last one applied.
+      when: Math.max(Date.now(), last.when + 1) + index,
+      tag: numbered(last.idx + 1 + index, tag),
+    };
+  });
 
-  const problems = await migrationFolderProblems(MIGRATIONS_FOLDER, schema);
-  if (problems.length > 0) {
-    fail(`the regenerated folder is not sound:\n${problems.join("\n")}`);
-  }
-  console.log(
-    `db:restack: ${oldTag} -> ${newTag}${custom ? " (custom SQL, no schema diff)" : ""}.` +
-      ` Commit ${migrationsPath} and push.`,
+  const schema = await import("../src/schema.ts");
+  const mainSnapshot = snapshotOn(main);
+  const merged = JSON.parse(
+    JSON.stringify(generateDrizzleJson(schema, String(mainSnapshot.id))),
+  ) as Snapshot;
+  const moved = movedSnapshotChange(
+    { from: snapshotOn(fork), to: snapshotOn(branch) },
+    { from: mainSnapshot, to: merged },
   );
-} catch (error) {
-  fail(
-    `unexpected failure: ${error instanceof Error ? error.stack : String(error)}`,
+  if (moved.length > 0 && !sqlFitsMain) {
+    fail(
+      "the branch does not change the schema as its migrations did before the merge." +
+        " Either schema.ts was changed with no migration, or main changed what your SQL was written for." +
+        ` Correct that, then pass --sql-fits-main; nothing was changed:\n${moved.join("\n")}`,
+    );
+  }
+
+  // Names are unique, so no file is written over, and a run cut off here is
+  // finished by the next one.
+  own.forEach((tag, index) => {
+    renameSync(
+      join(MIGRATIONS_FOLDER, `${tag}.sql`),
+      join(MIGRATIONS_FOLDER, `${added[index]?.tag}.sql`),
+    );
+  });
+  const meta = join(MIGRATIONS_FOLDER, "meta");
+  for (const file of readdirSync(meta)) rmSync(join(meta, file));
+  const entries = [...journal.entries, ...added];
+  writeFileSync(
+    join(meta, "_journal.json"),
+    `${JSON.stringify({ ...journal, entries }, null, 2)}\n`,
+  );
+  const newest = snapshotFile(added.at(-1)?.tag ?? last.tag);
+  if (added.length === 0) {
+    writeFileSync(join(meta, newest), git("show", `${main}:${META}/${newest}`));
+  } else {
+    writeFileSync(
+      join(meta, newest),
+      JSON.stringify(inOrderOf(mainSnapshot, merged), null, 2),
+    );
+    show("biome", "format", "--write", META);
+  }
+
+  for (const [folder, script] of GENERATORS) {
+    show(process.execPath, "run", "--cwd", folder, script);
+  }
+  git("add", "--all", "--", MIGRATIONS, ...GENERATED);
+  show("git", "commit", "--no-edit", "--cleanup=strip");
+
+  own.forEach((tag, index) => {
+    console.log(`db:restack: ${tag} -> ${added[index]?.tag}`);
+  });
+  // The words alone, each once: a new column of a wide table changes dozens of
+  // statements of a page each by the same word.
+  const words = new Map<string, number>();
+  for (const line of lines(
+    git("diff", "--word-diff=porcelain", main, "HEAD", "--", STATEMENTS),
+  )) {
+    if (/^[+-](?!\+\+ |-- )/.test(line)) {
+      words.set(line, (words.get(line) ?? 0) + 1);
+    }
+  }
+  if (words.size > 0) {
+    const shown = [...words].map(([word, times]) => `${times}x ${word}`);
+    console.log(
+      `db:restack: this branch changes the statements golden; read it with \`git diff ${main.slice(0, 10)} HEAD -- ${STATEMENTS}\`:\n${shown.join("\n")}`,
+    );
+  }
+  // Its verdict is for whoever reviews the push; the merge is done either way.
+  spawnSync(
+    process.execPath,
+    ["scripts/regen-only-check.ts", branch, "HEAD", "--base", main],
+    { cwd: root, stdio: "inherit" },
   );
 }
+
+const { values: options } = parseArgs({
+  options: {
+    base: { type: "string", default: "origin/main" },
+    check: { type: "boolean", default: false },
+    "sql-fits-main": { type: "boolean", default: false },
+  },
+});
+if (options.check) await check(options.base);
+else await restack(options["sql-fits-main"]);

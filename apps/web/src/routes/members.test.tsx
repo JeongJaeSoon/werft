@@ -1,9 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import {
-  type MemberView,
-  memberViewSchema,
-  WORKSPACE_ROLE_VALUES,
-} from "@werft-ai/contracts";
+import { type MemberView, memberViewSchema } from "@werft-ai/contracts";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
 import {
   apiError,
@@ -69,12 +65,12 @@ const noInvites = { "GET /v1/invites": () => json(200, { items: [] }) };
 
 type User = Awaited<ReturnType<typeof setupUser>>;
 
-const ROLE_NAME = { admin: "어드민", member: "멤버" };
+const CHANGE_TO = { admin: "어드민으로 올리기", member: "구성원으로 내리기" };
 
 /** Opens a row's ⋯ menu and returns it. */
 async function menuOf(user: User, name: string) {
-  await user.click(await screen.findByRole("button", { name: `${name} 메뉴` }));
-  return screen.findByRole("menu", { name: `${name} 메뉴` });
+  await user.click(await screen.findByRole("button", { name: `${name} 관리` }));
+  return screen.findByRole("menu", { name: `${name} 관리` });
 }
 
 /** Opens a row's ⋯ menu and chooses one of its items. */
@@ -114,31 +110,25 @@ async function itemsOf(user: User, name: string) {
   return names;
 }
 
-/** Opens 구성원 편집 for a member and returns the dialog. */
-async function openEdit(user: User, name: string) {
-  await choose(user, name, "구성원 편집");
-  return screen.findByRole("dialog", { name: "구성원 편집" });
-}
-
-/** Picks a role in 구성원 편집, whose one button then confirms the change. */
-async function pickRole(
+/** Chooses the other role in a row's menu; returns the dialog that asks first. */
+async function askRole(
   user: User,
   name: string,
-  role: keyof typeof ROLE_NAME,
-) {
-  const edit = await openEdit(user, name);
-  await user.click(within(edit).getByRole("radio", { name: ROLE_NAME[role] }));
-  return edit;
+  role: keyof typeof CHANGE_TO,
+): Promise<HTMLElement> {
+  await choose(user, name, CHANGE_TO[role]);
+  return screen.findByRole("dialog");
 }
 
-/** Picks a role and confirms it in the same dialog. */
 async function changeRole(
   user: User,
   name: string,
-  role: keyof typeof ROLE_NAME,
+  role: keyof typeof CHANGE_TO,
 ) {
-  const edit = await pickRole(user, name, role);
-  await user.click(within(edit).getByRole("button", { name: "역할 바꾸기" }));
+  const dialog = await askRole(user, name, role);
+  await user.click(
+    within(dialog).getByRole("button", { name: CHANGE_TO[role] }),
+  );
 }
 
 function descriptionOf(element: HTMLElement) {
@@ -150,7 +140,7 @@ function descriptionOf(element: HTMLElement) {
 function rowOf(name: string) {
   // Also while a dialog hides the page from the accessibility tree.
   return screen
-    .getByRole("button", { name: `${name} 메뉴`, hidden: true })
+    .getByRole("button", { name: `${name} 관리`, hidden: true })
     .closest("tr") as HTMLElement;
 }
 
@@ -168,25 +158,9 @@ function cellText(cell: Element | undefined) {
 
 const cellsOf = (row: Element) => [...row.querySelectorAll("td")];
 
-/** The role badge in a member's row: name | email | role | status | ⋯. */
-function roleIn(name: string) {
-  return cellText(cellsOf(rowOf(name))[2]);
-}
-
-/** Whether 구성원 편집 lets the role change, and the reason when not. */
-async function roleRule(user: User, name: string) {
-  const edit = await openEdit(user, name);
-  const radios = within(edit).getAllByRole("radio") as HTMLButtonElement[];
-  const group = within(edit).getByRole("radiogroup");
-  const rule = {
-    disabled: radios.every((radio) => radio.disabled),
-    reason: document.getElementById(
-      group.getAttribute("aria-describedby") ?? "",
-    )?.textContent,
-  };
-  await user.click(within(edit).getByRole("button", { name: "취소" }));
-  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-  return rule;
+/** The badge beside a member's name; a plain member has none. */
+function badgeIn(name: string) {
+  return rowOf(name).querySelector("td [data-slot=badge]")?.textContent ?? null;
 }
 
 const pendingInvite = {
@@ -234,77 +208,97 @@ describe("구성원 화면", () => {
       "warn",
     );
     const user = await setupUser();
-    const edit = await openEdit(user, "Mate");
-    expect(
-      within(edit)
-        .getAllByRole("radio")
-        .map((radio) => (radio as HTMLButtonElement).disabled),
-    ).toEqual([false, false]);
-    await user.click(within(edit).getByRole("button", { name: "취소" }));
+    expect(await itemRule(user, "Mate", CHANGE_TO.admin)).toEqual({
+      refused: false,
+      reason: undefined,
+    });
     expect(screen.queryByText("문제가 생겼습니다")).toBeNull();
+    // It names no teams and no last visit either: those cells stay empty
+    // rather than say "none" or "never".
+    expect(cellsOf(rowOf("Mate")).map(cellText).slice(3, 5)).toEqual(["", ""]);
     expect(await itemRule(user, "Gone", "다시 활성화")).toEqual({
       refused: false,
       reason: undefined,
     });
   });
 
-  test("목록과 상태를 보이고, 역할 선택지는 contracts의 역할 그대로다", async () => {
+  test("이름 옆 배지, 상태, 팀 이름과 콘솔 마지막 접속을 한 줄에 보이고, 들어온 적 없는 사람도 그렇게 말한다", async () => {
     renderAt("/members", {
       "GET /v1/auth/me": () => json(200, me()),
       "GET /v1/members": () =>
         json(
           200,
-          memberPage({ items: [owner, teammate, gone], next_cursor: null }),
+          memberPage({
+            items: [
+              { ...owner, primary_owner: true, teams: [] },
+              {
+                ...teammate,
+                teams: [
+                  { id: crypto.randomUUID(), name: "문서 팀" },
+                  { id: crypto.randomUUID(), name: "플랫폼 팀" },
+                ],
+                last_active_at: "2026-10-20T09:00:00.000Z",
+              },
+              gone,
+              member({
+                user_id: crypto.randomUUID(),
+                email: "adm@example.com",
+                display_name: "Adm",
+              }),
+            ],
+            next_cursor: null,
+          }),
         ),
       ...noInvites,
     });
-    const user = await setupUser();
-    const edit = await openEdit(user, "Mate");
-    expect(
-      within(edit)
-        .getAllByRole("radio")
-        .map((radio) => radio.getAttribute("value")),
-    ).toEqual([...WORKSPACE_ROLE_VALUES]);
-    await user.click(within(edit).getByRole("button", { name: "취소" }));
-    const region = screen.getByRole("table", { name: "구성원 표" });
+    const region = await screen.findByRole("table", { name: "구성원 표" });
+    screen.getByText(
+      "워크스페이스의 사람과 팀입니다. 에이전트는 팀이 맡습니다.",
+    );
     expect(
       within(region)
         .getAllByRole("columnheader")
         .map((head) => head.textContent),
       // The ⋯ column has no visible title, only one a screen reader reads.
-    ).toEqual(["이름", "이메일", "역할", "상태", "관리"]);
+    ).toEqual(["이름", "상태", "이메일", "팀", "콘솔 마지막 접속", "관리"]);
     const headers = within(region).getAllByRole("columnheader");
     expect(headers.at(-1)?.querySelector(".sr-only")?.textContent).toBe("관리");
     const mateRow = rowOf("Mate");
-    expect(cellsOf(mateRow).map(cellText).slice(0, 4)).toEqual([
-      "Mate",
-      "mate@example.com",
-      "멤버",
+    // The time is written twice: a phone shows its shorter form.
+    const seen = "10월 20일 18:0010월 20일";
+    // Without a photo, the person's letters stand before the name.
+    expect(cellsOf(mateRow).map(cellText).slice(0, 5)).toEqual([
+      "MAMate",
       "활성",
+      "mate@example.com",
+      "문서 팀, 플랫폼 팀",
+      seen,
     ]);
+    // In no team, and never signed in to the console.
+    const ownerCells = cellsOf(rowOf("Owner")).map(cellText);
+    expect(ownerCells[3]).toBe("—속한 팀 없음");
+    expect(ownerCells[4]).toBe("들어온 적 없음");
     // On a phone a row is its name, one line for the hidden cells and ⋯.
     expect(region.getAttribute("data-stack")).toBe("true");
-    expect(
-      mateRow.querySelector("[data-slot=table-summary]")?.textContent,
-    ).toBe("멤버·활성·mate@example.com");
+    const line = (name: string) =>
+      rowOf(name).querySelector("[data-slot=table-summary]")?.textContent;
+    expect(line("Mate")).toBe(
+      `활성·문서 팀, 플랫폼 팀·콘솔 마지막 접속 ${seen}`,
+    );
+    expect(line("Owner")).toBe("활성·콘솔 마지막 접속 들어온 적 없음");
     expect(cellsOf(mateRow).map((cell) => cell.dataset.keep)).toEqual([
+      undefined,
       undefined,
       undefined,
       undefined,
       undefined,
       "true",
     ]);
-    // No initials mark beside the name.
-    expect(mateRow.querySelector("[data-slot=avatar]") === null).toBe(true);
-    expect(roleIn("Mate")).toBe("멤버");
-    expect(roleIn("Owner")).toBe("어드민");
-    // Each role has its own tone: admin blue, member grey.
-    expect(
-      rowOf("Owner").querySelector("[data-role=admin]")?.className,
-    ).toContain("tone-progress");
-    expect(mateRow.querySelector("[data-role=member]")?.className).toContain(
-      "tone-neutral",
-    );
+    expect(["Owner", "Mate", "Adm"].map(badgeIn)).toEqual([
+      "프라이머리 오너",
+      null,
+      "어드민",
+    ]);
     const goneRow = rowOf("Gone");
     expect(goneRow.getAttribute("data-disabled")).toBe("true");
     // The grey fill is for the eye; the status names the state in text so
@@ -322,7 +316,7 @@ describe("구성원 화면", () => {
     expect(mateRow.hasAttribute("data-inactive")).toBe(false);
   });
 
-  test("비활성 구성원의 행은 열리지 않고, 남은 동작은 다시 활성화 하나다", async () => {
+  test("비활성 구성원의 행은 열리지 않고, 얼린 세션과 다시 활성화가 남는다", async () => {
     renderAt("/members", {
       "GET /v1/auth/me": () => json(200, me()),
       "GET /v1/members": () =>
@@ -332,33 +326,30 @@ describe("구성원 화면", () => {
         ),
       ...noInvites,
     });
-    await screen.findByRole("button", { name: "Mate 메뉴" });
+    await screen.findByRole("button", { name: "Mate 관리" });
     const goneRow = rowOf("Gone");
     // A click on the row opens nothing; every action is in its ⋯ menu.
     expect(
       within(goneRow)
         .getAllByRole("button")
         .map((button) => button.getAttribute("aria-label")),
-    ).toEqual(["Gone 메뉴"]);
+    ).toEqual(["Gone 관리"]);
     const user = await setupUser();
     await user.click(within(goneRow).getByText("gone@example.com"));
     expect(screen.queryByRole("dialog")).toBeNull();
-    // Editing is refused with why; re-enabling is what is left.
-    expect(await itemsOf(user, "Gone")).toEqual(["구성원 편집", "다시 활성화"]);
-    expect(await itemRule(user, "Gone", "구성원 편집")).toEqual({
-      refused: true,
-      reason: "비활성 구성원의 역할은 다시 활성화한 뒤 바꿀 수 있습니다.",
-    });
+    // A disabled member keeps no keys to look at.
+    expect(await itemsOf(user, "Gone")).toEqual([
+      "얼린 세션",
+      CHANGE_TO.admin,
+      "다시 활성화",
+    ]);
     expect(await itemRule(user, "Gone", "다시 활성화")).toEqual({
       refused: false,
       reason: undefined,
     });
-    // Choosing the refused item does nothing.
-    await choose(user, "Gone", "구성원 편집");
-    expect(screen.queryByRole("dialog")).toBeNull();
     expect(await itemsOf(user, "Mate")).toEqual([
-      "구성원 편집",
       "개인 API 키",
+      CHANGE_TO.admin,
       "비활성화",
     ]);
   });
@@ -371,7 +362,7 @@ describe("구성원 화면", () => {
       ...noInvites,
     });
     const region = await screen.findByRole("table", { name: "구성원 표" });
-    await screen.findByRole("button", { name: "Mate 메뉴" });
+    await screen.findByRole("button", { name: "Mate 관리" });
     expect(within(region).queryByRole("combobox")).toBeNull();
     expect(within(region).queryByRole("button", { name: /삭제/ })).toBeNull();
   });
@@ -397,7 +388,7 @@ describe("구성원 화면", () => {
     await waitFor(() =>
       expect(api.calls.some((c) => c.method === "PATCH")).toBe(true),
     );
-    expect(roleIn("Mate")).toBe("멤버");
+    expect(badgeIn("Mate")).toBeNull();
     expect(screen.queryByText(/지금 역할은 어드민입니다/) === null).toBe(true);
     release();
     expect(
@@ -405,7 +396,7 @@ describe("구성원 화면", () => {
         "Mate의 역할을 바꿨습니다. 지금 역할은 어드민입니다.",
       ),
     ).toBeDefined();
-    await waitFor(() => expect(roleIn("Mate")).toBe("어드민"));
+    await waitFor(() => expect(badgeIn("Mate")).toBe("어드민"));
     const patch = api.calls.find((c) => c.method === "PATCH");
     expect(patch?.body).toEqual({ role: "admin" });
     expect(patch?.headers.get("x-requested-with")).toBe("werft-web");
@@ -437,6 +428,26 @@ describe("구성원 화면", () => {
     );
   });
 
+  test.each([
+    ["거절되면 목록을 다시 읽는다", 403, "FORBIDDEN", true],
+    ["서버가 실패하면 다시 읽지 않는다", 500, "INTERNAL_ERROR", false],
+  ] as const)("역할 변경이 %s", async (_case, status, code, rereads) => {
+    const { api } = renderAt("/members", {
+      "GET /v1/auth/me": () => json(200, me()),
+      "GET /v1/members": () =>
+        json(200, memberPage({ items: [owner, teammate], next_cursor: null })),
+      ...noInvites,
+      [`PATCH /v1/members/${OTHER_ID}`]: () => apiError(status, code, "no"),
+    });
+    const reads = () => api.calls.filter((c) => c.path === "/v1/members");
+    const user = await setupUser();
+    await screen.findByRole("button", { name: "Mate 관리" });
+    const before = reads().length;
+    await changeRole(user, "Mate", "admin");
+    await toastAlert(true);
+    expect(reads().length > before).toBe(rereads);
+  });
+
   test("그 사이 프라이머리 오너가 된 어드민의 변경은 먼저 넘기라는 말로 보인다", async () => {
     const boss = member({
       user_id: GONE_ID,
@@ -459,21 +470,35 @@ describe("구성원 화면", () => {
     expect(await toastAlert(true)).toBe("먼저 프라이머리 오너를 넘기세요.");
   });
 
-  test("어드민에게는 어드민 선택지가 열려 있고 역할 설명이 그대로다", async () => {
+  test("역할을 바꾸기 전에 올리면 무엇이 열리고 내리면 무엇이 닫히는지 말한다", async () => {
     renderAt("/members", {
       "GET /v1/auth/me": () => json(200, me()),
       "GET /v1/members": () =>
-        json(200, memberPage({ items: [owner, teammate], next_cursor: null })),
+        json(
+          200,
+          memberPage({
+            items: [
+              owner,
+              teammate,
+              { ...gone, disabled_at: null, role: "admin" },
+            ],
+            next_cursor: null,
+          }),
+        ),
       ...noInvites,
     });
     const user = await setupUser();
-    const edit = await openEdit(user, "Mate");
-    const adminRadio = within(edit).getByRole("radio", {
-      name: "어드민",
-    }) as HTMLButtonElement;
-    expect(adminRadio.disabled).toBe(false);
-    expect(descriptionOf(adminRadio)).toBe(
-      "워크스페이스 설정과 구성원·팀·초대를 모두 관리합니다.",
+    const up = await askRole(user, "Mate", "admin");
+    expect(up.textContent).toContain("Mate님을 어드민으로 올릴까요?");
+    expect(up.textContent).toContain(
+      "모든 에이전트와 워크스페이스 설정을 바꾸고, 구성원을 초대하거나 비활성화할 수 있게 됩니다. 다른 사람의 비공개 대화는 볼 수 없습니다.",
+    );
+    await user.click(within(up).getByRole("button", { name: "취소" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    const down = await askRole(user, "Gone", "member");
+    expect(down.textContent).toContain("Gone님을 구성원으로 내릴까요?");
+    expect(down.textContent).toContain(
+      "워크스페이스 설정과 구성원을 더는 관리할 수 없습니다. 담당 팀이나 관리자로 정해진 에이전트는 계속 관리합니다.",
     );
   });
 
@@ -496,9 +521,15 @@ describe("구성원 화면", () => {
     const user = await setupUser();
     await choose(user, "Mate", "비활성화");
     const dialog = await screen.findByRole("dialog");
-    expect(dialog.textContent).toContain(
-      "웹 로그인과 개인 API 키가 바로 끊기고",
-    );
+    for (const line of [
+      "웹 로그인과 개인 API 키가 바로 끊기고, 돌던 턴이 멈춥니다.",
+      '"나만 보기" 세션은 얼어서 더 실행되지 않습니다.',
+      "공유한 세션은 다른 구성원이 이어 씁니다.",
+      "다시 활성화하면 얼린 세션이 풀립니다.",
+    ]) {
+      expect(dialog.textContent).toContain(line);
+    }
+    expect(dialog.textContent).not.toMatch(/인수|넘겨받/);
     await user.click(within(dialog).getByRole("button", { name: "비활성화" }));
     expect(
       await screen.findByText("Mate 계정을 비활성화했습니다."),
@@ -508,13 +539,21 @@ describe("구성원 화면", () => {
         rowOf("Mate").querySelector("[data-slot=status-text]")?.textContent,
       ).toBe("정지됨"),
     );
-    expect(await itemsOf(user, "Mate")).toEqual(["구성원 편집", "다시 활성화"]);
+    expect(await itemsOf(user, "Mate")).toEqual([
+      "얼린 세션",
+      CHANGE_TO.admin,
+      "다시 활성화",
+    ]);
+    // It left every agent an admin: nothing to assign.
+    expect(
+      screen.queryByRole("link", { name: "관리자 지정하러 가기" }),
+    ).toBeNull();
     expect(api.calls.find((c) => c.path.endsWith("/disable"))?.body).toEqual(
       {},
     );
   });
 
-  test("비활성화는 거절되지 않고, 관리자가 남지 않은 에이전트를 알림에 남긴다", async () => {
+  test("비활성화는 거절되지 않고, 관리자가 없어진 에이전트와 새 관리자를 정하러 가는 길을 표 위에 남긴다", async () => {
     let current = teammate;
     renderAt("/members", {
       "GET /v1/auth/me": () => json(200, me()),
@@ -537,11 +576,14 @@ describe("구성원 화면", () => {
     await choose(user, "Mate", "비활성화");
     const dialog = await screen.findByRole("dialog");
     await user.click(within(dialog).getByRole("button", { name: "비활성화" }));
-    expect(
-      await screen.findByText(
-        "Mate 계정을 비활성화했습니다. 이제 관리자가 없어 승인 요청을 받을 사람이 없는 에이전트: 재무 분석가, 영업 도우미. 담당 팀에 활성 구성원을 추가하세요.",
-      ),
-    ).toBeDefined();
+    const go = await screen.findByRole("link", {
+      name: "관리자 지정하러 가기",
+    });
+    expect(go.getAttribute("href")).toBe("/agents/ownerless");
+    // Said aloud where it stands.
+    expect(go.closest("output")?.textContent).toBe(
+      "Mate 계정을 비활성화했습니다. 관리자가 없어진 에이전트가 2개 있습니다: 재무 분석가, 영업 도우미. 관리자 지정하러 가기",
+    );
     await waitFor(() =>
       expect(
         rowOf("Mate").querySelector("[data-slot=status-text]")?.textContent,
@@ -597,7 +639,7 @@ describe("구성원 화면", () => {
         json(201, {
           invite_id: "9e8d7c6b-5a49-4382-9170-6f5e4d3c2b1a",
           invite_token: token,
-          accept_path: "/invite/test",
+          accept_path: `/invite#token=${token}`,
           accept_url: null,
           expires_at: "2026-10-18T00:00:00.000Z",
         }),
@@ -627,7 +669,7 @@ describe("구성원 화면", () => {
     const link = (await screen.findByLabelText(
       "초대 링크",
     )) as HTMLInputElement;
-    expect(link.value).toBe(`${window.location.origin}/invite/${token}`);
+    expect(link.value).toBe(`${window.location.origin}/invite#token=${token}`);
     expect(
       api.calls.find((c) => c.path === "/v1/invites" && c.method === "POST")
         ?.body,
@@ -673,59 +715,6 @@ describe("구성원 화면", () => {
     ).toEqual([long.slice(0, 200)]);
   });
 
-  test("대기 중인 초대를 확인받고 회수한다", async () => {
-    const invite = pendingInvite;
-    let revoked = false;
-    const { api } = renderAt("/members", {
-      "GET /v1/auth/me": () => json(200, me()),
-      "GET /v1/members": () =>
-        json(200, memberPage({ items: [owner], next_cursor: null })),
-      "GET /v1/invites": () => json(200, { items: revoked ? [] : [invite] }),
-      [`DELETE /v1/invites/${invite.id}`]: () => {
-        revoked = true;
-        return new Response(null, { status: 204 });
-      },
-    });
-    const user = await setupUser();
-    await choose(user, "late@example.com", "회수");
-    const dialog = await screen.findByRole("dialog");
-    expect(dialog.textContent).toContain("보낸 링크로는 더 가입할 수 없습니다");
-    expect(api.calls.some((c) => c.method === "DELETE")).toBe(false);
-    await user.click(within(dialog).getByRole("button", { name: "회수" }));
-    expect(
-      await screen.findByText("late@example.com 초대를 회수했습니다."),
-    ).toBeDefined();
-    // The invite's row leaves the members table; the members stay.
-    await waitFor(() =>
-      expect(
-        screen.queryByRole("button", { name: "late@example.com 메뉴" }) ===
-          null,
-      ).toBe(true),
-    );
-    expect(screen.getByRole("button", { name: "Owner 메뉴" })).toBeDefined();
-    expect(api.calls.some((c) => c.method === "DELETE")).toBe(true);
-  });
-
-  test("초대 회수를 취소하면 아무것도 보내지 않는다", async () => {
-    const { api } = renderAt("/members", {
-      "GET /v1/auth/me": () => json(200, me()),
-      "GET /v1/members": () =>
-        json(200, memberPage({ items: [owner], next_cursor: null })),
-      "GET /v1/invites": () => json(200, { items: [pendingInvite] }),
-    });
-    const user = await setupUser();
-    await choose(user, "late@example.com", "회수");
-    const dialog = await screen.findByRole("dialog");
-    await user.click(within(dialog).getByRole("button", { name: "취소" }));
-    await waitFor(() =>
-      expect(screen.queryByRole("dialog") === null).toBe(true),
-    );
-    expect(
-      screen.getByRole("button", { name: "late@example.com 메뉴" }),
-    ).toBeDefined();
-    expect(api.calls.some((c) => c.method === "DELETE")).toBe(false);
-  });
-
   for (const [why, clipboard] of [
     [
       "클립보드가 거부하면",
@@ -747,7 +736,7 @@ describe("구성원 화면", () => {
           json(201, {
             invite_id: pendingInvite.id,
             invite_token: "k".repeat(43),
-            accept_path: "/invite/test",
+            accept_path: `/invite#token=${"k".repeat(43)}`,
             accept_url: null,
             expires_at: "2026-10-18T00:00:00.000Z",
           }),
@@ -799,41 +788,21 @@ describe("되돌리기 어려운 동작의 확인", () => {
     },
   });
 
-  test("역할을 골라 넘기기만 해서는 아무것도 보내지 않는다", async () => {
+  test("역할은 확인한 뒤에만 보내고, 취소하면 원래 역할 그대로다", async () => {
     const calls: string[] = [];
     renderAt("/members", routes(calls));
     const user = await setupUser();
-    const edit = await openEdit(user, "Mate");
-    const save = within(edit).getByRole("button", {
-      name: "역할 바꾸기",
-    }) as HTMLButtonElement;
-    // The role it already has is nothing to save.
-    expect(save.disabled).toBe(true);
-    await user.click(within(edit).getByRole("radio", { name: "어드민" }));
+    const dialog = await askRole(user, "Mate", "admin");
+    await user.click(within(dialog).getByRole("button", { name: "취소" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(badgeIn("Mate")).toBeNull();
     expect(calls).toEqual([]);
-    // One dialog: it says the resulting role before its button sends it.
-    expect(screen.getAllByRole("dialog")).toHaveLength(1);
-    expect(edit.textContent).toContain("바꾸면 Mate의 역할은 어드민입니다.");
-    expect(edit.textContent).toContain("바꾸는 즉시 이 사람이 할 수 있는 일이");
-    await Bun.sleep(20);
-    expect(calls).toEqual([]);
-    await user.click(save);
+    await changeRole(user, "Mate", "admin");
     await waitFor(() => expect(calls).toEqual(["PATCH"]));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 
-  test("역할 변경을 취소하면 원래 역할 그대로다", async () => {
-    const calls: string[] = [];
-    renderAt("/members", routes(calls));
-    const user = await setupUser();
-    const dialog = await pickRole(user, "Mate", "admin");
-    await user.click(within(dialog).getByRole("button", { name: "취소" }));
-    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    expect(roleIn("Mate")).toBe("멤버");
-    expect(calls).toEqual([]);
-  });
-
-  test("저장하는 동안에는 편집을 닫을 수 없고, 응답이 오면 닫힌다", async () => {
+  test("저장하는 동안에는 확인 창을 닫을 수 없고, 응답이 오면 닫힌다", async () => {
     let release: () => void = () => {};
     renderAt("/members", {
       "GET /v1/auth/me": () => json(200, me()),
@@ -846,13 +815,13 @@ describe("되돌리기 어려운 동작의 확인", () => {
         }),
     });
     const user = await setupUser();
-    const edit = await pickRole(user, "Mate", "admin");
-    await user.click(within(edit).getByRole("button", { name: "역할 바꾸기" }));
-    const cancel = (await within(edit).findByRole("button", {
-      name: "취소",
-    })) as HTMLButtonElement;
+    const dialog = await askRole(user, "Mate", "admin");
+    const confirm = within(dialog).getByRole("button", {
+      name: CHANGE_TO.admin,
+    }) as HTMLButtonElement;
+    await user.click(confirm);
     try {
-      await waitFor(() => expect(cancel.disabled).toBe(true));
+      await waitFor(() => expect(confirm.disabled).toBe(true));
       await user.keyboard("{Escape}");
       expect(screen.queryByRole("dialog") === null).toBe(false);
     } finally {
@@ -863,17 +832,17 @@ describe("되돌리기 어려운 동작의 확인", () => {
     );
   });
 
-  test("편집을 닫으면 키보드가 그 행의 ⋯ 버튼으로 돌아온다", async () => {
+  test("확인 창을 닫으면 키보드가 그 행의 ⋯ 버튼으로 돌아온다", async () => {
     const calls: string[] = [];
     renderAt("/members", routes(calls));
     const user = await setupUser();
-    const name = await screen.findByRole("button", { name: "Mate 메뉴" });
-    await openEdit(user, "Mate");
+    const name = await screen.findByRole("button", { name: "Mate 관리" });
+    await askRole(user, "Mate", "admin");
     await user.keyboard("{Escape}");
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     await waitFor(() => expect(document.activeElement === name).toBe(true));
-    const edit = await openEdit(user, "Mate");
-    await user.click(within(edit).getByRole("button", { name: "취소" }));
+    const dialog = await askRole(user, "Mate", "admin");
+    await user.click(within(dialog).getByRole("button", { name: "취소" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     await waitFor(() => expect(document.activeElement === name).toBe(true));
   });
@@ -882,7 +851,7 @@ describe("되돌리기 어려운 동작의 확인", () => {
     const calls: string[] = [];
     renderAt("/members", routes(calls));
     const user = await setupUser();
-    const name = await screen.findByRole("button", { name: "Mate 메뉴" });
+    const name = await screen.findByRole("button", { name: "Mate 관리" });
     await changeRole(user, "Mate", "admin");
     await waitFor(() => expect(calls).toEqual(["PATCH"]));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
@@ -931,11 +900,11 @@ describe("되돌리기 어려운 동작의 확인", () => {
     // The arrow keys reach a refused item, so a keyboard hears its reason;
     // the menu opens on the first item that can be chosen.
     const menu = await menuOf(user, "Owner");
-    const edit = within(menu).getByRole("menuitem", { name: "구성원 편집" });
-    await waitFor(() => expect(document.activeElement === edit).toBe(true));
-    await user.keyboard("{ArrowDown}");
     const keys = within(menu).getByRole("menuitem", { name: "개인 API 키" });
-    expect(document.activeElement === keys).toBe(true);
+    await waitFor(() => expect(document.activeElement === keys).toBe(true));
+    await user.keyboard("{ArrowDown}");
+    const role = within(menu).getByRole("menuitem", { name: CHANGE_TO.member });
+    expect(document.activeElement === role).toBe(true);
     await user.keyboard("{ArrowDown}");
     const refused = within(menu).getByRole("menuitem", { name: "비활성화" });
     expect(document.activeElement === refused).toBe(true);
@@ -951,10 +920,10 @@ describe("되돌리기 어려운 동작의 확인", () => {
         json(200, memberPage({ items: [owner, teammate], next_cursor: null })),
       ...noInvites,
     });
-    const button = await screen.findByRole("button", { name: "Owner 메뉴" });
+    const button = await screen.findByRole("button", { name: "Owner 관리" });
     expect(button.getAttribute("aria-haspopup")).toBe("menu");
-    expect(within(rowOf("Owner")).getByText("나")).toBeDefined();
-    expect(within(rowOf("Mate")).queryByText("나")).toBeNull();
+    expect(within(rowOf("Owner")).getByText("(나)")).toBeDefined();
+    expect(within(rowOf("Mate")).queryByText("(나)")).toBeNull();
     // No "›" beside the name: the row itself does not open.
     expect(rowOf("Owner").textContent).not.toContain("›");
     // Only the ⋯ button in the last cell.
@@ -967,7 +936,7 @@ describe("되돌리기 어려운 동작의 확인", () => {
     });
   });
 
-  test("비활성 구성원의 역할은 편집에서 막고, 다시 활성화하라고 한다", async () => {
+  test("비활성 구성원의 역할은 막고, 다시 활성화하라고 한다", async () => {
     renderAt("/members", {
       "GET /v1/auth/me": () => json(200, me(undefined, "admin")),
       "GET /v1/members": () =>
@@ -994,13 +963,13 @@ describe("되돌리기 어려운 동작의 확인", () => {
       ...noInvites,
     });
     const user = await setupUser();
-    expect(await roleRule(user, "Boss")).toEqual({
-      disabled: true,
+    expect(await itemRule(user, "Boss", CHANGE_TO.admin)).toEqual({
+      refused: true,
       reason: "비활성 구성원의 역할은 다시 활성화한 뒤 바꿀 수 있습니다.",
     });
   });
 
-  test("역할도 같은 규칙으로 편집에서 막고, 비활성화 이유는 메뉴 항목 아래에 둔다", async () => {
+  test("역할도 같은 규칙으로 막고, 이유는 메뉴 항목 아래에 둔다", async () => {
     const boss = {
       ...member({
         user_id: GONE_ID,
@@ -1023,16 +992,16 @@ describe("되돌리기 어려운 동작의 확인", () => {
       ...noInvites,
     });
     const user = await setupUser();
-    expect(await roleRule(user, "Owner")).toEqual({
-      disabled: true,
+    expect(await itemRule(user, "Owner", CHANGE_TO.member)).toEqual({
+      refused: true,
       reason: "자기 자신의 역할은 바꿀 수 없습니다.",
     });
-    expect(await roleRule(user, "Boss")).toEqual({
-      disabled: true,
+    expect(await itemRule(user, "Boss", CHANGE_TO.member)).toEqual({
+      refused: true,
       reason:
         "하나뿐인 어드민의 역할은 바꿀 수 없습니다 — 다른 사람을 먼저 어드민으로 정하세요.",
     });
-    expect((await roleRule(user, "Mate")).disabled).toBe(false);
+    expect((await itemRule(user, "Mate", CHANGE_TO.admin)).refused).toBe(false);
 
     // The reason is under the refused item, which keeps its plain name.
     const menu = await menuOf(user, "Boss");
@@ -1050,7 +1019,7 @@ describe("되돌리기 어려운 동작의 확인", () => {
     await waitFor(() =>
       expect(
         document.activeElement ===
-          screen.getByRole("button", { name: "Boss 메뉴" }),
+          screen.getByRole("button", { name: "Boss 관리" }),
       ).toBe(true),
     );
   });
@@ -1098,8 +1067,8 @@ function screenReads(calls: readonly { path: string; search: string }[]) {
 
 function rowNames() {
   return screen
-    .getAllByRole("button", { name: / 메뉴$/ })
-    .map((button) => button.getAttribute("aria-label")?.replace(/ 메뉴$/, ""));
+    .getAllByRole("button", { name: / 관리$/ })
+    .map((button) => button.getAttribute("aria-label")?.replace(/ 관리$/, ""));
 }
 
 const crowd = Array.from({ length: 5 }, (_, index) =>
@@ -1126,7 +1095,7 @@ describe("구성원 페이지와 서버 검색", () => {
       ...noInvites,
     });
     const user = await setupUser();
-    await screen.findByRole("button", { name: "Person 1 메뉴" });
+    await screen.findByRole("button", { name: "Person 1 관리" });
     expect(rowNames()).toEqual(["Person 0", "Person 1"]);
     expect(screenReads(api.calls)).toEqual([""]);
 
@@ -1140,7 +1109,7 @@ describe("구성원 페이지와 서버 검색", () => {
     // A second Enter while the page is on its way asks for nothing more.
     await user.keyboard("{Enter}");
     release();
-    await screen.findByRole("button", { name: "Person 3 메뉴" });
+    await screen.findByRole("button", { name: "Person 3 관리" });
     expect(rowNames()).toEqual([
       "Person 0",
       "Person 1",
@@ -1151,7 +1120,7 @@ describe("구성원 페이지와 서버 검색", () => {
     expect(document.activeElement === more).toBe(true);
 
     await user.keyboard("{Enter}");
-    const first = await screen.findByRole("button", { name: "Person 4 메뉴" });
+    const first = await screen.findByRole("button", { name: "Person 4 관리" });
     expect(screen.queryByRole("button", { name: "더 보기" })).toBeNull();
     // The button went with the last page; the keyboard lands on its row.
     await waitFor(() => expect(document.activeElement === first).toBe(true));
@@ -1208,7 +1177,7 @@ describe("구성원 페이지와 서버 검색", () => {
       expect(rowOf("Person 0").getAttribute("data-disabled")).toBe("true"),
     );
     expect(more.hasAttribute("aria-disabled")).toBe(false);
-    expect(screen.queryByRole("button", { name: "Person 2 메뉴" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Person 2 관리" })).toBeNull();
   });
 
   test("구성원을 바꾼 뒤 다시 읽기가 실패하면 더 보기 대신 다시 시도만 보인다", async () => {
@@ -1266,12 +1235,8 @@ describe("구성원 페이지와 서버 검색", () => {
       ...noInvites,
     });
     const user = await setupUser();
-    await screen.findByRole("button", { name: "Owner 메뉴" });
+    await screen.findByRole("button", { name: "Owner 관리" });
     const box = screen.getByRole("searchbox");
-    // The phone toolbar keeps its one row: only the agents list stacks it.
-    const end = document.querySelector("[data-slot=list-toolbar-end]");
-    expect(end).not.toBeNull();
-    expect(end?.className).not.toContain("flex-col");
     await user.type(box, "Person");
     await waitFor(() => expect(screenReads(api.calls)).toContain("?q=Person"));
     await user.clear(box);
@@ -1311,7 +1276,7 @@ describe("구성원 페이지와 서버 검색", () => {
 
     failing = false;
     await user.click(within(alert).getByRole("button", { name: "다시 시도" }));
-    await screen.findByRole("button", { name: "Person 3 메뉴" });
+    await screen.findByRole("button", { name: "Person 3 관리" });
     expect(screen.queryByRole("alert")).toBeNull();
     expect(screenReads(api.calls)).toEqual(["", "?cursor=2", "?cursor=2"]);
   });
@@ -1336,7 +1301,7 @@ describe("구성원 페이지와 서버 검색", () => {
     await screen.findByRole("alert");
     failing = false;
     await user.keyboard("{Enter}");
-    await screen.findByRole("button", { name: "Person 3 메뉴" });
+    await screen.findByRole("button", { name: "Person 3 관리" });
     await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
     expect(document.activeElement === more).toBe(true);
     expect(screenReads(api.calls)).toEqual(["", "?cursor=2", "?cursor=2"]);
@@ -1349,9 +1314,9 @@ describe("구성원 페이지와 서버 검색", () => {
       ...noInvites,
     });
     const user = await setupUser();
-    await screen.findByRole("button", { name: "Owner 메뉴" });
+    await screen.findByRole("button", { name: "Owner 관리" });
     await user.click(screen.getByRole("button", { name: "더 보기" }));
-    await screen.findByRole("button", { name: "Gone 메뉴" });
+    await screen.findByRole("button", { name: "Gone 관리" });
 
     const box = screen.getByRole("searchbox", {
       name: "이름이나 이메일로 찾기",
@@ -1361,7 +1326,7 @@ describe("구성원 페이지와 서버 검색", () => {
     // The loaded rows are not filtered in the browser: the server answers.
     expect(screenReads(api.calls)).toEqual(["", "?cursor=2", "?q=PERSON"]);
     await user.click(screen.getByRole("button", { name: "더 보기" }));
-    await screen.findByRole("button", { name: "Person 3 메뉴" });
+    await screen.findByRole("button", { name: "Person 3 관리" });
     expect(screenReads(api.calls).at(-1)).toBe("?q=PERSON&cursor=2");
 
     await user.clear(box);
@@ -1409,7 +1374,7 @@ describe("구성원 페이지와 서버 검색", () => {
       reason: undefined,
     });
     await user.click(screen.getByRole("button", { name: "더 보기" }));
-    await screen.findByRole("button", { name: "Owner 메뉴" });
+    await screen.findByRole("button", { name: "Owner 관리" });
     expect(await disableOf(user, "Boss")).toEqual({
       refused: false,
       reason: undefined,
@@ -1423,7 +1388,7 @@ describe("구성원 페이지와 서버 검색", () => {
       ...noInvites,
     });
     const user = await setupUser();
-    await screen.findByRole("button", { name: "Owner 메뉴" });
+    await screen.findByRole("button", { name: "Owner 관리" });
     await user.type(screen.getByRole("searchbox"), "boss");
     await waitFor(() => expect(rowNames()).toEqual(["Boss"]));
     expect(await disableOf(user, "Boss")).toEqual({
@@ -1460,33 +1425,7 @@ describe("구성원 페이지와 서버 검색", () => {
     expect(api.calls.some((call) => call.method !== "GET")).toBe(false);
   });
 
-  test("열린 편집은 다시 받은 행의 허용 동작을 따른다", async () => {
-    let mate: typeof teammate & {
-      actions?: ReturnType<typeof refusedActions>;
-    } = teammate;
-    const { services } = renderAt("/members", {
-      "GET /v1/auth/me": () => json(200, me()),
-      "GET /v1/members": () =>
-        json(200, memberPage({ items: [owner, mate], next_cursor: null })),
-      ...noInvites,
-    });
-    const user = await setupUser();
-    const edit = await openEdit(user, "Mate");
-    await user.click(within(edit).getByRole("radio", { name: "어드민" }));
-    const save = within(edit).getByRole("button", {
-      name: "역할 바꾸기",
-    }) as HTMLButtonElement;
-    expect(save.disabled).toBe(false);
-    // Another admin's change since: the server now refuses this row.
-    mate = { ...teammate, actions: refusedActions("member_disabled") };
-    await act(() => services.queryClient.refetchQueries());
-    await waitFor(() => expect(save.disabled).toBe(true));
-    expect(descriptionOf(within(edit).getByRole("radiogroup"))).toBe(
-      "비활성 구성원의 역할은 다시 활성화한 뒤 바꿀 수 있습니다.",
-    );
-  });
-
-  test("편집을 연 채 대상이 비활성화되면 닫을 때 포커스가 그 행의 ⋯ 버튼으로 가고, 메뉴는 다시 활성화를 준다", async () => {
+  test("확인 창을 연 채 대상이 비활성화되면 닫을 때 포커스가 그 행의 ⋯ 버튼으로 가고, 메뉴는 다시 활성화를 준다", async () => {
     let mate: MemberView = teammate;
     const { services } = renderAt("/members", {
       "GET /v1/auth/me": () => json(200, me()),
@@ -1495,7 +1434,7 @@ describe("구성원 페이지와 서버 검색", () => {
       ...noInvites,
     });
     const user = await setupUser();
-    await openEdit(user, "Mate");
+    await askRole(user, "Mate", "admin");
     mate = { ...teammate, disabled_at: "2026-10-11T00:00:00.000Z" };
     await act(() => services.queryClient.refetchQueries());
     // Behind the open dialog the page is aria-hidden.
@@ -1509,79 +1448,14 @@ describe("구성원 페이지와 서버 검색", () => {
     await waitFor(() =>
       expect(
         document.activeElement ===
-          screen.getByRole("button", { name: "Mate 메뉴" }),
+          screen.getByRole("button", { name: "Mate 관리" }),
       ).toBe(true),
     );
-    expect(await itemsOf(user, "Mate")).toEqual(["구성원 편집", "다시 활성화"]);
-  });
-
-  test("편집을 연 채 계정이 정지되면 닫을 때 포커스가 ⋯ 버튼으로 가고, 메뉴는 다시 활성화를 이유와 함께 막는다", async () => {
-    const suspended = {
-      ...teammate,
-      disabled_at: "2026-10-11T00:00:00.000Z",
-      actions: {
-        change_role: refusedActions("account_disabled").change_role,
-        disable: { allowed: true },
-        enable: { allowed: false, reason: "account_disabled" },
-      },
-    } as const;
-    let mate: MemberView | typeof suspended = teammate;
-    const { services } = renderAt("/members", {
-      "GET /v1/auth/me": () => json(200, me()),
-      "GET /v1/members": () =>
-        json(200, memberPage({ items: [owner, mate], next_cursor: null })),
-      ...noInvites,
-    });
-    const user = await setupUser();
-    await openEdit(user, "Mate");
-    mate = suspended;
-    await act(() => services.queryClient.refetchQueries());
-    await waitFor(() =>
-      expect(
-        rowOf("Mate").querySelector("[data-slot=status-text]")?.textContent,
-      ).toBe("정지됨"),
-    );
-    await user.keyboard("{Escape}");
-    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    await waitFor(() =>
-      expect(
-        document.activeElement ===
-          screen.getByRole("button", { name: "Mate 메뉴" }),
-      ).toBe(true),
-    );
-    expect(await itemRule(user, "Mate", "다시 활성화")).toEqual({
-      refused: true,
-      reason:
-        "계정이 정지된 사람은 여기서 다시 활성화할 수 없습니다 — 계정 정지를 먼저 풀어야 합니다.",
-    });
-  });
-
-  test("고르지 않은 열린 편집은 다시 받은 행의 역할을 따라, 바뀐 역할을 되돌리지 않는다", async () => {
-    let mate: MemberView = teammate;
-    const { api, services } = renderAt("/members", {
-      "GET /v1/auth/me": () => json(200, me()),
-      "GET /v1/members": () =>
-        json(200, memberPage({ items: [owner, mate], next_cursor: null })),
-      ...noInvites,
-    });
-    const user = await setupUser();
-    const edit = await openEdit(user, "Mate");
-    const save = within(edit).getByRole("button", {
-      name: "역할 바꾸기",
-    }) as HTMLButtonElement;
-    expect(save.disabled).toBe(true);
-    // Another owner made Mate an admin since the dialog opened.
-    mate = { ...teammate, role: "admin" };
-    await act(() => services.queryClient.refetchQueries());
-    await waitFor(() =>
-      expect(
-        within(edit)
-          .getByRole("radio", { name: "어드민" })
-          .getAttribute("aria-checked"),
-      ).toBe("true"),
-    );
-    expect(save.disabled).toBe(true);
-    expect(api.calls.some((call) => call.method === "PATCH")).toBe(false);
+    expect(await itemsOf(user, "Mate")).toEqual([
+      "얼린 세션",
+      CHANGE_TO.admin,
+      "다시 활성화",
+    ]);
   });
 
   test("서버가 409로 거절하면 목록을 다시 받는다", async () => {
@@ -1594,7 +1468,7 @@ describe("구성원 페이지와 서버 검색", () => {
         apiError(409, "MEMBER_DISABLED", "The membership is disabled"),
     });
     const user = await setupUser();
-    await screen.findByRole("button", { name: "Mate 메뉴" });
+    await screen.findByRole("button", { name: "Mate 관리" });
     const reads = () =>
       api.calls.filter(
         (call) => call.method === "GET" && call.path === "/v1/members",
@@ -1617,190 +1491,35 @@ describe("구성원 · 팀 탭", () => {
         link.getAttribute("aria-current"),
       ]);
 
-  test("관리하는 사람은 구성원과 팀 두 탭만 보고, 초대 탭은 없다", async () => {
+  test("구성원, 팀, 초대 세 탭이고 기다리는 초대의 건수만 붙는다", async () => {
     renderAt("/members", {
       "GET /v1/auth/me": () => json(200, me()),
       "GET /v1/members": () =>
         json(200, memberPage({ items: [owner, teammate], next_cursor: null })),
-      ...noInvites,
-    });
-    await screen.findByRole("button", { name: "Mate 메뉴" });
-    expect(tabsOf()).toEqual([
-      ["구성원", "/members", "page"],
-      ["팀", "/members/teams", null],
-    ]);
-    expect(screen.queryByRole("link", { name: "초대" }) === null).toBe(true);
-  });
-
-  test("예전 초대 탭 주소는 404 대신 구성원 탭으로 가서 초대 행을 보인다", async () => {
-    const { history } = renderAt("/members/invites", {
-      "GET /v1/auth/me": () => json(200, me()),
-      "GET /v1/members": () =>
-        json(200, memberPage({ items: [owner], next_cursor: null })),
-      "GET /v1/invites": () => json(200, { items: [pendingInvite] }),
-    });
-    expect(
-      await screen.findByRole("button", { name: "late@example.com 메뉴" }),
-    ).toBeDefined();
-    expect(tabsOf()[0]).toEqual(["구성원", "/members", "page"]);
-    expect(history.location.pathname).toBe("/members");
-  });
-
-  test("대기 중인 초대는 구성원 표의 행으로, '초대 중' 상태와 회수 메뉴를 갖는다", async () => {
-    renderAt("/members", {
-      "GET /v1/auth/me": () => json(200, me()),
-      "GET /v1/members": () =>
-        json(200, memberPage({ items: [owner], next_cursor: null })),
-      "GET /v1/invites": () => json(200, { items: [pendingInvite] }),
-    });
-    const user = await setupUser();
-    await screen.findByRole("button", { name: "late@example.com 메뉴" });
-    // One table: the invite is a row under the member's, not a table of its own.
-    expect(screen.getAllByRole("table")).toHaveLength(1);
-    const table = screen.getByRole("table", { name: "구성원 표" });
-    expect(within(table).getAllByRole("row")).toHaveLength(3);
-    const row = rowOf("late@example.com");
-    const cells = cellsOf(row);
-    // No name until it is accepted: the email stands in.
-    expect(cellText(cells[0])).toBe("late@example.com");
-    expect(cellText(cells[1])).toBe("late@example.com");
-    // A phone has no status column, so the line under the email says the expiry.
-    expect(row.querySelector("[data-slot=table-summary]")?.textContent).toBe(
-      "멤버·초대 중·2026년 10월 18일 09:00:00 GMT+9에 만료",
-    );
-    expect(roleIn("late@example.com")).toBe("멤버");
-    const status = row.querySelector("[data-slot=status-text]");
-    expect(status?.textContent).toBe("초대 중");
-    expect(status?.getAttribute("data-status")).toBe("wait");
-    // The status keeps one line; the full expiry is the note of an icon
-    // button beside it.
-    const expiry = within(cells[3] as HTMLElement).getByRole("button", {
-      name: "late@example.com 초대의 만료 시각",
-    });
-    expect(expiry.dataset.slot).toBe("invite-expiry");
-    const note = "2026년 10월 18일 09:00:00 GMT+9에 만료";
-    expect(descriptionOf(expiry)).toBe(note);
-    expect(
-      [...(cells[3]?.children ?? [])]
-        .filter(
-          (child) =>
-            !(child as HTMLElement).hidden &&
-            child.getAttribute("aria-hidden") !== "true",
-        )
-        .map((child) => child.textContent),
-    ).toEqual(["초대 중", ""]);
-    // A keyboard reaches the icon after the member row's ⋯ and opens the note.
-    screen.getByRole("button", { name: "Owner 메뉴" }).focus();
-    await user.tab();
-    expect(document.activeElement === expiry).toBe(true);
-    await waitFor(() =>
-      expect(
-        document.querySelector('[data-slot="popover-content"]')?.textContent,
-      ).toBe(note),
-    );
-    await user.keyboard("{Escape}");
-    await waitFor(() =>
-      expect(
-        document.querySelector('[data-slot="popover-content"]') === null,
-      ).toBe(true),
-    );
-    expect(await itemsOf(user, "late@example.com")).toEqual(["회수"]);
-  });
-
-  test("만료된 초대는 만료 표시와 시각만 두고 회수 버튼이 없다", async () => {
-    const expired = {
-      ...pendingInvite,
-      id: "9e8d7c6b-5a49-4382-9170-6f5e4d3c2b2b",
-      email: "old@example.com",
-      status: "expired",
-    };
-    const revoked = {
-      ...pendingInvite,
-      id: "9e8d7c6b-5a49-4382-9170-6f5e4d3c2b3c",
-      email: "gone@example.com",
-      status: "revoked",
-      revoked_at: "2026-10-12T00:00:00.000Z",
-    };
-    renderAt("/members", {
-      "GET /v1/auth/me": () => json(200, me()),
-      "GET /v1/members": () =>
-        json(200, memberPage({ items: [owner], next_cursor: null })),
-      "GET /v1/invites": () =>
-        json(200, { items: [pendingInvite, expired, revoked] }),
-    });
-    await screen.findByRole("button", { name: "late@example.com 메뉴" });
-    const row = document.querySelector<HTMLElement>(
-      `[data-invite-id="${expired.id}"]`,
-    );
-    if (!row) throw new Error("no row for the expired invite");
-    expect(row.dataset.expired).toBe("true");
-    const status = row.querySelector("[data-slot=status-text]");
-    expect(status?.textContent).toBe("만료");
-    expect(status?.getAttribute("data-status")).toBe("idle");
-    // Its one button is the expiry note's: no ⋯ menu.
-    const buttons = within(row).getAllByRole("button");
-    expect(buttons).toHaveLength(1);
-    expect(buttons[0]?.getAttribute("aria-label")).toBe(
-      "old@example.com 초대의 만료 시각",
-    );
-    expect(descriptionOf(buttons[0] as HTMLElement)).toBe(
-      "2026년 10월 18일 09:00:00 GMT+9에 만료됨",
-    );
-    // Waiting invites keep their ⋯ menu; revoked ones are history.
-    const user = await setupUser();
-    expect(await itemsOf(user, "late@example.com")).toEqual(["회수"]);
-    expect(screen.queryByText("gone@example.com") === null).toBe(true);
-  });
-
-  test("검색어는 초대의 이메일에도 맞춰 거른다", async () => {
-    const { api } = renderAt("/members", {
-      "GET /v1/auth/me": () => json(200, me()),
-      "GET /v1/members": (request) =>
-        json(
-          200,
-          memberPage({
-            items: new URL(request.url).searchParams.has("q")
-              ? []
-              : [owner, teammate],
-            next_cursor: null,
-          }),
-        ),
       "GET /v1/invites": () =>
         json(200, {
           items: [
             pendingInvite,
-            {
-              ...pendingInvite,
-              id: `${pendingInvite.id.slice(0, -1)}0`,
-              email: "zed@example.com",
-            },
+            { ...pendingInvite, id: crypto.randomUUID(), status: "expired" },
           ],
         }),
     });
-    const user = await setupUser();
-    await screen.findByRole("button", { name: "zed@example.com 메뉴" });
-    await user.type(
-      screen.getByRole("searchbox", { name: "이름이나 이메일로 찾기" }),
-      "LATE",
-    );
-    await waitFor(() =>
-      expect(
-        screen.queryByRole("button", { name: "zed@example.com 메뉴" }) === null,
-      ).toBe(true),
-    );
-    expect(
-      await screen.findByRole("button", { name: "late@example.com 메뉴" }),
-    ).toBeDefined();
-    expect(screen.queryByRole("button", { name: "Mate 메뉴" }) === null).toBe(
-      true,
-    );
-    expect(
-      api.calls.some(
-        (c) =>
-          c.path === "/v1/members" &&
-          new URLSearchParams(c.search).get("q") === "LATE",
-      ),
-    ).toBe(true);
+    await screen.findByRole("button", { name: "Mate 관리" });
+    const invites = await screen.findByRole("link", {
+      name: "초대 기다리는 초대 1개",
+    });
+    expect(tabsOf().map(([, ...rest]) => rest)).toEqual([
+      ["/members", "page"],
+      ["/members/teams", null],
+      ["/members/invites", null],
+    ]);
+    expect(tabsOf().map(([text]) => text)).toEqual([
+      "구성원",
+      "팀",
+      invites.textContent,
+    ]);
+    // An invite is a row of its own tab, not of this table.
+    expect(screen.queryByText("late@example.com")).toBeNull();
   });
 
   test("구성원 목록을 못 불러오면 초대 버튼 대신 오류와 다시 시도를 보이고, 다시 시도하면 둘 다 돌아온다", async () => {
@@ -1824,26 +1543,26 @@ describe("구성원 · 팀 탭", () => {
       await screen.findByRole("button", { name: "구성원 초대" }),
     ).toBeDefined();
     expect(
-      await screen.findByRole("button", { name: "late@example.com 메뉴" }),
+      await screen.findByRole("button", { name: "Owner 관리" }),
     ).toBeDefined();
     expect(screen.queryByRole("button", { name: "다시 시도" }) === null).toBe(
       true,
     );
   });
 
-  test("초대만 못 불러오면 구성원은 그대로 보이고, 그 자리에 다시 시도를 둔다", async () => {
-    renderAt("/members", {
+  test("초대만 못 불러오면 구성원은 그대로 보이고 초대 탭에 건수가 없다", async () => {
+    const { api } = renderAt("/members", {
       "GET /v1/auth/me": () => json(200, me()),
       "GET /v1/members": () =>
         json(200, memberPage({ items: [owner, teammate], next_cursor: null })),
       "GET /v1/invites": () => apiError(500, "INTERNAL", "boom"),
     });
-    expect(
-      await screen.findByRole("button", { name: "Mate 메뉴" }),
-    ).toBeDefined();
-    expect(
-      await screen.findByRole("button", { name: "다시 시도" }),
-    ).toBeDefined();
+    await screen.findByRole("button", { name: "Mate 관리" });
+    await waitFor(() =>
+      expect(api.calls.some((c) => c.path === "/v1/invites")).toBe(true),
+    );
+    expect(tabsOf().at(-1)?.[0]).toBe("초대");
+    expect(screen.queryByRole("button", { name: "다시 시도" })).toBeNull();
   });
 
   test("초대 버튼이 읽는 첫 페이지만 실패하면 표는 그대로 두고 다시 시도로 버튼을 되찾는다", async () => {
@@ -1857,7 +1576,7 @@ describe("구성원 · 팀 탭", () => {
           : json(200, memberPage({ items: [owner], next_cursor: null })),
       ...noInvites,
     });
-    await screen.findByRole("button", { name: "Owner 메뉴" });
+    await screen.findByRole("button", { name: "Owner 관리" });
     const retry = await screen.findByRole("button", { name: "다시 시도" });
     expect(screen.queryByRole("button", { name: "구성원 초대" }) === null).toBe(
       true,
@@ -1871,28 +1590,6 @@ describe("구성원 · 팀 탭", () => {
       expect(screen.queryByRole("button", { name: "다시 시도" }) === null).toBe(
         true,
       ),
-    );
-  });
-
-  test("서버가 초대 목록만 거절하면(403) 구성원은 그대로 두고 그 이유를 말한다", async () => {
-    renderAt("/members", {
-      "GET /v1/auth/me": () => json(200, me()),
-      "GET /v1/members": () =>
-        json(200, memberPage({ items: [owner, teammate], next_cursor: null })),
-      "GET /v1/invites": () =>
-        apiError(
-          403,
-          "FORBIDDEN",
-          "This principal does not hold member.manage",
-        ),
-    });
-    await screen.findByRole("button", { name: "Mate 메뉴" });
-    const alert = await screen.findByRole("alert");
-    expect(alert.textContent).toBe(
-      "구성원 관리 권한이 있어야 할 수 있습니다. 지금 역할: 어드민.",
-    );
-    expect(screen.queryByRole("button", { name: "다시 시도" }) === null).toBe(
-      true,
     );
   });
 
@@ -2017,40 +1714,10 @@ describe("역할로 보기", () => {
     display_name: "Adm",
     role: "admin",
   });
-  const adminInvite = {
-    ...pendingInvite,
-    id: "9e8d7c6b-5a49-4382-9170-6f5e4d3c2b4d",
-    email: "boss@example.com",
-    role: "admin",
-  };
-  const group = () => screen.getByRole("group", { name: "역할로 보기" });
-  const segments = () =>
-    within(group())
-      .getAllByRole("button")
-      .map((segment) => segment.textContent);
-  const shownRows = () =>
-    within(screen.getByRole("table", { name: "구성원 표" }))
-      .getAllByRole("button", { name: / 메뉴$/ })
-      .map((button) => button.getAttribute("aria-label"));
+  const pick = async (user: User, role: string) =>
+    user.selectOptions(screen.getByRole("combobox", { name: "역할" }), role);
 
-  test("전체·어드민·멤버마다 개수를 보이고, 초대도 그 역할로 센다", async () => {
-    renderAt("/members", {
-      "GET /v1/auth/me": () => json(200, me()),
-      "GET /v1/members": () =>
-        json(
-          200,
-          memberPage({ items: [owner, admin, teammate], next_cursor: null }),
-        ),
-      "GET /v1/invites": () =>
-        json(200, { items: [pendingInvite, adminInvite] }),
-    });
-    await screen.findByRole("button", { name: "boss@example.com 메뉴" });
-    await waitFor(() =>
-      expect(segments()).toEqual(["전체 5", "어드민 3", "멤버 2"]),
-    );
-  });
-
-  test("역할을 고르면 그 역할의 구성원과 초대만 남고, 검색과 함께 거른다", async () => {
+  test("역할을 고르면 그 역할의 구성원만 남고, 검색과 함께 거른다", async () => {
     renderAt("/members", {
       "GET /v1/auth/me": () => json(200, me()),
       "GET /v1/members": (request) => {
@@ -2060,42 +1727,30 @@ describe("역할로 보기", () => {
         );
         return json(200, memberPage({ items, next_cursor: null }));
       },
-      "GET /v1/invites": () =>
-        json(200, { items: [pendingInvite, adminInvite] }),
+      ...noInvites,
     });
     const user = await setupUser();
-    await screen.findByRole("button", { name: "boss@example.com 메뉴" });
-    await user.click(within(group()).getByRole("button", { name: /^어드민/ }));
-    await waitFor(() =>
-      expect(shownRows()).toEqual([
-        "Owner 메뉴",
-        "Adm 메뉴",
-        "boss@example.com 메뉴",
-      ]),
-    );
+    await screen.findByRole("button", { name: "Adm 관리" });
     expect(
-      within(group())
-        .getByRole("button", { name: /^어드민/ })
-        .getAttribute("aria-pressed"),
-    ).toBe("true");
-    // The search narrows the same rows; the counts follow it.
+      within(screen.getByRole("combobox", { name: "역할" }))
+        .getAllByRole("option")
+        .map((option) => option.textContent),
+    ).toEqual(["모든 역할", "어드민", "구성원"]);
+    await pick(user, "어드민");
+    await waitFor(() => expect(rowNames()).toEqual(["Owner", "Adm"]));
+    // The search narrows the same rows.
     await user.type(
       screen.getByRole("searchbox", { name: "이름이나 이메일로 찾기" }),
-      "boss",
+      "adm",
     );
-    await waitFor(() => expect(shownRows()).toEqual(["boss@example.com 메뉴"]));
-    await waitFor(() =>
-      expect(segments()).toEqual(["전체 1", "어드민 1", "멤버 0"]),
-    );
+    await waitFor(() => expect(rowNames()).toEqual(["Adm"]));
     // With a search, an empty result offers to clear the search.
-    await user.click(within(group()).getByRole("button", { name: /^멤버/ }));
+    await pick(user, "구성원");
     expect(
       await screen.findByText("검색어에 맞는 구성원이 없습니다"),
     ).toBeDefined();
     await user.click(screen.getByRole("button", { name: "검색어 지우기" }));
-    await waitFor(() =>
-      expect(shownRows()).toEqual(["Mate 메뉴", "late@example.com 메뉴"]),
-    );
+    await waitFor(() => expect(rowNames()).toEqual(["Mate"]));
   });
 
   test("검색 없이 고른 역할에 아무도 없으면 그 역할로 말한다", async () => {
@@ -2106,65 +1761,11 @@ describe("역할로 보기", () => {
       ...noInvites,
     });
     const user = await setupUser();
-    await screen.findByRole("button", { name: "Adm 메뉴" });
-    await user.click(within(group()).getByRole("button", { name: /^멤버/ }));
+    await screen.findByRole("button", { name: "Adm 관리" });
+    await pick(user, "구성원");
     expect(
-      await screen.findByText("멤버 역할인 구성원이 없습니다."),
+      await screen.findByText("구성원 역할인 사람이 없습니다."),
     ).toBeDefined();
-  });
-
-  test("다음 페이지가 남아 있으면 개수를 세지 않는다", async () => {
-    renderAt("/members", {
-      "GET /v1/auth/me": () => json(200, me()),
-      "GET /v1/members": () =>
-        json(200, memberPage({ items: [owner], next_cursor: "c2" })),
-      ...noInvites,
-    });
-    await screen.findByRole("button", { name: "Owner 메뉴" });
-    expect(segments()).toEqual(["전체", "어드민", "멤버"]);
-  });
-
-  test("초대를 못 불러오면 개수를 세지 않는다", async () => {
-    renderAt("/members", {
-      "GET /v1/auth/me": () => json(200, me()),
-      "GET /v1/members": () =>
-        json(200, memberPage({ items: [owner, teammate], next_cursor: null })),
-      "GET /v1/invites": () => apiError(500, "INTERNAL", "boom"),
-    });
-    await screen.findByRole("button", { name: "Mate 메뉴" });
-    await screen.findByRole("button", { name: "다시 시도" });
-    expect(segments()).toEqual(["전체", "어드민", "멤버"]);
-  });
-
-  test("초대 목록과 초대 버튼의 첫 페이지가 함께 실패하면 알림 하나의 다시 시도가 둘 다 되찾는다", async () => {
-    const user = await setupUser();
-    let fail = true;
-    renderAt("/members", {
-      "GET /v1/auth/me": () => json(200, me()),
-      "GET /v1/members": (request) =>
-        fail && new URL(request.url).searchParams.has("limit")
-          ? apiError(500, "INTERNAL", "boom")
-          : json(200, memberPage({ items: [owner], next_cursor: null })),
-      "GET /v1/invites": () =>
-        fail ? apiError(500, "INTERNAL", "boom") : json(200, { items: [] }),
-    });
-    await screen.findByRole("button", { name: "Owner 메뉴" });
-    await screen.findByRole("button", { name: "다시 시도" });
-    await waitFor(() => expect(screen.getAllByRole("alert")).toHaveLength(1));
-    expect(screen.getAllByRole("button", { name: "다시 시도" })).toHaveLength(
-      1,
-    );
-    fail = false;
-    await user.click(screen.getByRole("button", { name: "다시 시도" }));
-    expect(
-      await screen.findByRole("button", { name: "구성원 초대" }),
-    ).toBeDefined();
-    await waitFor(() =>
-      expect(segments()).toEqual(["전체 1", "어드민 1", "멤버 0"]),
-    );
-    expect(screen.queryByRole("button", { name: "다시 시도" }) === null).toBe(
-      true,
-    );
   });
 
   test("받은 페이지에 고른 역할이 없어도 더 보기가 남아 다음 페이지에서 찾는다", async () => {
@@ -2183,20 +1784,20 @@ describe("역할로 보기", () => {
       ...noInvites,
     });
     const user = await setupUser();
-    await screen.findByRole("button", { name: "Owner 메뉴" });
-    await user.click(within(group()).getByRole("button", { name: /^멤버/ }));
+    await screen.findByRole("button", { name: "Owner 관리" });
+    await pick(user, "구성원");
     expect(
-      await screen.findByText("멤버 역할인 구성원이 없습니다."),
+      await screen.findByText("구성원 역할인 사람이 없습니다."),
     ).toBeDefined();
     await user.click(screen.getByRole("button", { name: "더 보기" }));
     expect(
-      await screen.findByRole("button", { name: "Mate 메뉴" }),
+      await screen.findByRole("button", { name: "Mate 관리" }),
     ).toBeDefined();
     expect(screen.queryByRole("button", { name: "더 보기" })).toBeNull();
   });
 
   for (const others of [0, 1]) {
-    test(`역할을 바꿔 행이 필터에서 빠지면 키보드가 고른 역할 버튼으로 간다 (남은 멤버 ${others}명)`, async () => {
+    test(`역할을 바꿔 행이 필터에서 빠지면 키보드가 찾기 칸으로 간다 (남은 구성원 ${others}명)`, async () => {
       let current = teammate;
       const pat = member({
         user_id: GONE_ID,
@@ -2221,19 +1822,20 @@ describe("역할로 보기", () => {
         },
       });
       const user = await setupUser();
-      await screen.findByRole("button", { name: "Mate 메뉴" });
-      const pressed = within(group()).getByRole("button", { name: /^멤버/ });
-      await user.click(pressed);
+      await screen.findByRole("button", { name: "Mate 관리" });
+      await pick(user, "구성원");
       await changeRole(user, "Mate", "admin");
       await waitFor(() =>
-        expect(screen.queryByRole("button", { name: "Mate 메뉴" })).toBeNull(),
+        expect(screen.queryByRole("button", { name: "Mate 관리" })).toBeNull(),
       );
       await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
       await waitFor(() =>
-        expect(document.activeElement === pressed).toBe(true),
+        expect(document.activeElement === screen.getByRole("searchbox")).toBe(
+          true,
+        ),
       );
       expect(
-        screen.queryByText("멤버 역할인 구성원이 없습니다.") === null,
+        screen.queryByText("구성원 역할인 사람이 없습니다.") === null,
       ).toBe(others > 0);
     });
   }
@@ -2255,8 +1857,8 @@ describe("역할로 보기", () => {
       ...noInvites,
     });
     const user = await setupUser();
-    await screen.findByRole("button", { name: "Owner 메뉴" });
-    await user.click(within(group()).getByRole("button", { name: /^멤버/ }));
+    await screen.findByRole("button", { name: "Owner 관리" });
+    await pick(user, "구성원");
     const more = screen.getByRole("button", { name: "더 보기" });
     const scope = more.parentElement;
     await act(async () => more.focus());
@@ -2264,7 +1866,7 @@ describe("역할로 보기", () => {
     await waitFor(() =>
       expect(screen.queryByRole("button", { name: "더 보기" })).toBeNull(),
     );
-    expect(screen.getByText("멤버 역할인 구성원이 없습니다.")).toBeDefined();
+    expect(screen.getByText("구성원 역할인 사람이 없습니다.")).toBeDefined();
     expect(scope !== null && document.activeElement === scope).toBe(true);
   });
 });

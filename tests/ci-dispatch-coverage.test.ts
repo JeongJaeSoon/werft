@@ -78,21 +78,13 @@ describe("ci.yml `only` choices", () => {
   const always = ["conformance", "e2e", "quickstart", "workspace-quota"];
   const filtered = Object.entries(ci.jobs ?? {})
     .filter(([, job]) =>
-      /needs\.changes\.outputs\.(site|helm|k8s|ui_pack|sdk_pack)\b/.test(
-        job.if ?? "",
-      ),
+      /needs\.changes\.outputs\.(site|helm|k8s|ui_pack)\b/.test(job.if ?? ""),
     )
     .map(([name]) => name);
 
   test("the path-filtered jobs are found", () => {
     expect(filtered).toEqual(
-      expect.arrayContaining([
-        "docs",
-        "helm-chart",
-        "k8s-smoke",
-        "sdk-pack-smoke",
-        "ui-pack",
-      ]),
+      expect.arrayContaining(["docs", "helm-chart", "k8s-smoke", "ui-pack"]),
     );
   });
 
@@ -100,5 +92,33 @@ describe("ci.yml `only` choices", () => {
     test(`${job} can be chosen`, () => {
       expect(options).toContain(job);
     });
+  }
+});
+
+// tests/package-routes.test.ts fails in CI without `bundle`, which the runner
+// image ships off PATH.
+test("every ci.yml job that can pick tests/package-routes puts Ruby on PATH", () => {
+  const runs = Object.entries(parse("ci.yml").jobs ?? {}).map(
+    ([name, job]) =>
+      [
+        name,
+        ((job.steps ?? []) as { run?: string }[]).map((s) => s.run),
+      ] as const,
+  );
+  const picking = runs.filter(([, steps]) =>
+    steps.some((run) =>
+      /unit-part\.ts (docs|"\$UNIT")|PLAN_FILES/.test(run ?? ""),
+    ),
+  );
+  expect(picking.map(([name]) => name).sort()).toEqual([
+    "check-part",
+    "docs-checks",
+    "integration-domain",
+  ]);
+  for (const [name, steps] of picking) {
+    expect([name, steps.some((run) => run?.includes("/Ruby/3.3."))]).toEqual([
+      name,
+      true,
+    ]);
   }
 });

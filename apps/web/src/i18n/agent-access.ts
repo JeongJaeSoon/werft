@@ -8,14 +8,15 @@ export const agentAccessKo = {
   "agentAccess.activity.first": "처음 저장",
   "agentEgress.allowed.title": "허용 주소",
   "agentEgress.allowed.description":
-    "이 에이전트가 자격 증명 없이 닿을 수 있는 주소입니다. 워크스페이스 관리자가 설정의 외부 사이트 접속에서 바꿉니다.",
+    "이 에이전트가 접속할 수 있는 바깥 주소입니다. 어드민만 허용합니다.",
+  "agentEgress.settings": "외부 사이트 접속 설정",
   "agentEgress.allowed.empty": "이 에이전트에 허용된 주소가 없습니다.",
   "agentEgress.scope.workspace": "워크스페이스 전체",
   "agentEgress.scope.agent": "이 에이전트만",
   "agentEgress.private": "사설 주소",
   "agentEgress.denied.title": "막힌 기록",
   "agentEgress.denied.description":
-    "허용 주소에 없거나 허용한 메서드·경로 밖이라 이 에이전트의 세션에서 막힌 주소입니다. turn 수는 기록된 막힌 turn 수입니다. 같은 실행 시도에서 같은 주소가 5초 안에 다시 막히면 한 번만 기록됩니다. 주소와 포트, 막힌 까닭, 풀어 본 요청의 메서드만 남고 경로는 남지 않습니다. 필요한 주소는 워크스페이스 관리자에게 허용을 요청할 수 있습니다.",
+    "이 에이전트의 세션이 접속하려다 막힌 주소와 그 까닭입니다.",
   "agentEgress.denied.empty": "막힌 기록이 없습니다.",
   "agentEgress.denied.summary":
     "turn {count}개에서 막힘 · 처음 {first} · 마지막 {last}",
@@ -23,13 +24,18 @@ export const agentAccessKo = {
   "agentEgress.state.allowed": "허용됨",
   "agentEgress.state.returned": "돌려보냄",
   "agentEgress.state.returnedReason": "돌려보낸 이유: {reason}",
+  "agentEgress.allow.action": "허용하기",
+  "agentEgress.allow.for": "{address} 허용하기",
+  "agentEgress.allow.body":
+    "외부 사이트 접속 설정에서 주소를 더할 때와 같은 판정을 거칩니다. 열 수 없는 주소는 허용되지 않습니다.",
+  "agentEgress.allow.askers": "요청한 에이전트만",
   "agentEgress.request.action": "허용 요청",
   "agentEgress.request.for": "{address} 허용 요청",
   "agentEgress.request.title": "{address} 허용을 요청할까요?",
   "agentEgress.request.body":
-    "워크스페이스 관리자가 요청을 보고 허용하거나 돌려보냅니다. 다른 에이전트가 같은 주소를 이미 요청했다면 그 요청에 함께 올라갑니다.",
+    "워크스페이스 어드민이 요청을 보고 허용하거나 돌려보냅니다. 다른 에이전트가 같은 주소를 이미 요청했다면 그 요청에 함께 올라갑니다.",
   "agentEgress.request.note": "메모 (선택)",
-  "agentEgress.request.noteHint": "관리자에게 보일 한 줄입니다.",
+  "agentEgress.request.noteHint": "어드민에게 보일 한 줄입니다.",
   "agentEgress.request.submit": "요청",
   "agentEgress.request.pending": "요청하는 중…",
   "agentEgress.request.sent": "{address} 허용을 요청했습니다.",
@@ -48,13 +54,24 @@ export const agentAccessKo = {
   "agentWebSearch.title": "웹 검색",
   "agentWebSearch.label": "이 에이전트의 웹 검색",
   "agentWebSearch.hint":
-    "워크스페이스가 웹 검색을 켜 두었을 때만 이 에이전트에서 끌 수 있습니다. 워크스페이스 관리자만 바꿉니다.",
+    "워크스페이스가 웹 검색을 켜 두었을 때만 이 에이전트에서 끌 수 있습니다. 워크스페이스 어드민만 바꿉니다.",
   "agentWebSearch.workspaceOff":
     "워크스페이스 설정에서 웹 검색이 꺼져 있어 이 에이전트도 쓰지 않습니다.",
-  "agentWebSearch.adminOnly": "워크스페이스 관리자만 바꿀 수 있습니다.",
+  "agentWebSearch.adminOnly": "워크스페이스 어드민만 바꿀 수 있습니다.",
   "agentWebSearch.savedOn":
     "이 에이전트가 다시 워크스페이스의 웹 검색 설정을 따릅니다.",
   "agentWebSearch.savedOff": "이 에이전트는 이제 웹 검색을 쓰지 않습니다.",
+  "agentChannelSearch.label": "이 에이전트의 Slack 채널 검색",
+  "agentChannelSearch.hint":
+    "켜면 Slack에서 부를 때 들어가지 않은 공개 채널의 글도 찾아 답합니다. 끄면 들어가 있는 채널만 읽습니다.",
+  "agentChannelSearch.workspaceOff":
+    "워크스페이스 설정에서 꺼져 있어 이 에이전트에서 켤 수 없습니다.",
+  "agentChannelSearch.unapproved":
+    "Slack 앱을 다시 승인하기 전에는 검색하지 않습니다. 아래 Slack 앱에서 다시 승인할 수 있습니다.",
+  "agentChannelSearch.savedOn":
+    "이 에이전트가 다시 모든 공개 채널에서 찾습니다.",
+  "agentChannelSearch.savedOff":
+    "이 에이전트는 이제 들어가 있는 채널만 읽습니다.",
 } as const;
 
 export const agentAccessEn: Record<keyof typeof agentAccessKo, string> = {
@@ -67,14 +84,15 @@ export const agentAccessEn: Record<keyof typeof agentAccessKo, string> = {
   "agentAccess.activity.first": "First save",
   "agentEgress.allowed.title": "Allowed addresses",
   "agentEgress.allowed.description":
-    "The addresses this agent may reach without a credential. Workspace admins change them under Website access in settings.",
+    "The outside addresses this agent may reach. Only admins allow them.",
+  "agentEgress.settings": "Website access settings",
   "agentEgress.allowed.empty": "No address is allowed for this agent.",
   "agentEgress.scope.workspace": "Whole workspace",
   "agentEgress.scope.agent": "This agent only",
   "agentEgress.private": "Private address",
   "agentEgress.denied.title": "Refusal log",
   "agentEgress.denied.description":
-    "Addresses this agent's sessions were refused because they are not allowed or the request was outside the allowed methods and paths. The turn count is the number of recorded turns. When the same attempt is refused the same address again within 5 seconds, it is recorded once. Only the host and port, why it was refused and the method of a request that was read are kept, never the path. You can ask the workspace admins to allow an address the agent needs.",
+    "The addresses this agent's sessions were refused, and why.",
   "agentEgress.denied.empty": "No refusal is recorded.",
   "agentEgress.denied.summary":
     "Refused in {count} turns · first {first} · last {last}",
@@ -82,6 +100,11 @@ export const agentAccessEn: Record<keyof typeof agentAccessKo, string> = {
   "agentEgress.state.allowed": "Allowed",
   "agentEgress.state.returned": "Returned",
   "agentEgress.state.returnedReason": "Returned because: {reason}",
+  "agentEgress.allow.action": "Allow",
+  "agentEgress.allow.for": "Allow {address}",
+  "agentEgress.allow.body":
+    "The address is judged as it is when you add one under Website access. An address that cannot be opened is not allowed.",
+  "agentEgress.allow.askers": "The agents that asked",
   "agentEgress.request.action": "Ask to allow",
   "agentEgress.request.for": "Ask to allow {address}",
   "agentEgress.request.title": "Ask to allow {address}?",
@@ -114,6 +137,17 @@ export const agentAccessEn: Record<keyof typeof agentAccessKo, string> = {
   "agentWebSearch.savedOn":
     "This agent follows the workspace's web search setting again.",
   "agentWebSearch.savedOff": "This agent no longer uses web search.",
+  "agentChannelSearch.label": "Slack channel search for this agent",
+  "agentChannelSearch.hint":
+    "While on, called in Slack it also finds posts in public channels it is not in. While off, it reads only the channels it is in.",
+  "agentChannelSearch.workspaceOff":
+    "It is off in the workspace settings, so it can't be turned on for this agent.",
+  "agentChannelSearch.unapproved":
+    "It doesn't search until its Slack app is approved again, under Slack app below.",
+  "agentChannelSearch.savedOn":
+    "This agent searches every public channel again.",
+  "agentChannelSearch.savedOff":
+    "This agent now reads only the channels it is in.",
 };
 
 export const agentAccessJa: Record<keyof typeof agentAccessKo, string> = {
@@ -126,7 +160,8 @@ export const agentAccessJa: Record<keyof typeof agentAccessKo, string> = {
   "agentAccess.activity.first": "初回の保存",
   "agentEgress.allowed.title": "許可するアドレス",
   "agentEgress.allowed.description":
-    "このエージェントが認証情報なしで接続できるアドレスです。ワークスペースの管理者が設定の「外部サイトへのアクセス」で変更します。",
+    "このエージェントが接続できる外部のアドレスです。許可できるのは管理者だけです。",
+  "agentEgress.settings": "外部サイトへのアクセスの設定",
   "agentEgress.allowed.empty":
     "このエージェントに許可したアドレスはありません。",
   "agentEgress.scope.workspace": "ワークスペース全体",
@@ -134,7 +169,7 @@ export const agentAccessJa: Record<keyof typeof agentAccessKo, string> = {
   "agentEgress.private": "プライベートアドレス",
   "agentEgress.denied.title": "拒否の記録",
   "agentEgress.denied.description":
-    "許可されていない、または許可したメソッド・パスの外にあるため、このエージェントのセッションで拒否されたアドレスです。ターン数は記録されたターンの数です。同じ実行の試行で同じアドレスが 5 秒以内にもう一度拒否された場合、記録は 1 回だけです。残るのはホストとポート、拒否の理由、検査したリクエストのメソッドだけでパスは残りません。必要なアドレスは、ワークスペースの管理者に許可を申請できます。",
+    "このエージェントのセッションが接続しようとして拒否されたアドレスと、その理由です。",
   "agentEgress.denied.empty": "拒否の記録はありません。",
   "agentEgress.denied.summary":
     "{count} 回のターンで拒否 · 最初 {first} · 最後 {last}",
@@ -142,6 +177,11 @@ export const agentAccessJa: Record<keyof typeof agentAccessKo, string> = {
   "agentEgress.state.allowed": "許可済み",
   "agentEgress.state.returned": "差し戻し",
   "agentEgress.state.returnedReason": "差し戻しの理由: {reason}",
+  "agentEgress.allow.action": "許可する",
+  "agentEgress.allow.for": "{address} を許可する",
+  "agentEgress.allow.body":
+    "「外部サイトへのアクセス」でアドレスを追加するときと同じ判定を行います。開けないアドレスは許可されません。",
+  "agentEgress.allow.askers": "申請したエージェントのみ",
   "agentEgress.request.action": "許可を申請",
   "agentEgress.request.for": "{address} の許可を申請",
   "agentEgress.request.title": "{address} の許可を申請しますか？",
@@ -175,4 +215,15 @@ export const agentAccessJa: Record<keyof typeof agentAccessKo, string> = {
     "このエージェントは再びワークスペースの Web 検索の設定に従います。",
   "agentWebSearch.savedOff":
     "このエージェントは Web 検索を使わなくなりました。",
+  "agentChannelSearch.label": "このエージェントの Slack チャンネル検索",
+  "agentChannelSearch.hint":
+    "オンのとき、Slack で呼ばれると参加していない公開チャンネルの投稿も探して答えます。オフのときは、参加しているチャンネルだけを読みます。",
+  "agentChannelSearch.workspaceOff":
+    "ワークスペースの設定でオフのため、このエージェントではオンにできません。",
+  "agentChannelSearch.unapproved":
+    "Slack アプリを再承認するまで検索しません。下の Slack アプリから再承認できます。",
+  "agentChannelSearch.savedOn":
+    "このエージェントは再びすべての公開チャンネルから探します。",
+  "agentChannelSearch.savedOff":
+    "このエージェントは参加しているチャンネルだけを読むようになりました。",
 };

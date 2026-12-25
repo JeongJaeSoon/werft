@@ -1,5 +1,6 @@
 import type { ApiError } from "@werft-ai/client";
 import type {
+  EgressDenialReason,
   EgressDenialSummary,
   EgressDestination,
   EgressEntryMethod,
@@ -295,8 +296,9 @@ export function blockedOver(
   );
 }
 
-const narrowedRow = (row: Pick<ListedRow, "methods" | "path_patterns">) =>
-  (row.methods ?? null) !== null || (row.path_patterns ?? []).length > 0;
+export const narrowedRow = (
+  row: Pick<ListedRow, "methods" | "path_patterns">,
+) => (row.methods ?? null) !== null || (row.path_patterns ?? []).length > 0;
 
 /**
  * Whether a narrowed row narrows nothing: a request passes when one row
@@ -324,6 +326,26 @@ export function narrowsNothing(
   );
 }
 
+const isReadOnly = (methods: readonly EgressEntryMethod[]) =>
+  methods.length === READ_ONLY.length &&
+  READ_ONLY.every((method) => methods.includes(method));
+
+/** The requests a row lets through, short enough for a table's cell. */
+export function allowedText(
+  t: Translate,
+  row: Pick<EgressDestination, "kind" | "methods" | "path_patterns">,
+): string {
+  if (row.kind === "block") return t("networkAccess.table.none");
+  const methods = row.methods ?? null;
+  const named =
+    methods === null
+      ? t("networkAccess.table.all")
+      : isReadOnly(methods)
+        ? t("networkAccess.table.readOnly")
+        : methods.join(", ");
+  return [named, ...(row.path_patterns ?? [])].join(" · ");
+}
+
 /**
  * What an allowed row is narrowed to, and that Werft reads it; nothing for a
  * row open to every method and path, or one from an api without the fields.
@@ -340,14 +362,10 @@ export function RulesLine({
   const methods = row.methods ?? null;
   const patterns = row.path_patterns ?? [];
   if (methods === null && patterns.length === 0) return null;
-  const readOnly =
-    methods !== null &&
-    methods.length === READ_ONLY.length &&
-    READ_ONLY.every((method) => methods.includes(method));
   const named =
     methods === null
       ? t("networkAccess.rules.line.all")
-      : readOnly
+      : isReadOnly(methods)
         ? t("networkAccess.rules.line.read_only")
         : t("networkAccess.rules.line.methods", {
             methods: methods.join(", "),
@@ -381,7 +399,19 @@ const REASONS = {
   websocket: "networkAccess.denied.reason.websocket",
   tls_handshake_failed: "networkAccess.denied.reason.tls_handshake_failed",
   web_search_off: "networkAccess.denied.reason.web_search_off",
-} as const satisfies Record<string, MessageKey>;
+  not_connected: "networkAccess.denied.reason.not_connected",
+  foreign_key: "networkAccess.denied.reason.foreign_key",
+  keyless: "networkAccess.denied.reason.keyless",
+  look_around: "networkAccess.denied.reason.look_around",
+  two_connections: "networkAccess.denied.reason.two_connections",
+  place: "networkAccess.denied.reason.place",
+  no_key: "networkAccess.denied.reason.no_key",
+  key_unusable: "networkAccess.denied.reason.key_unusable",
+  github_read_only: "networkAccess.denied.reason.github_read_only",
+  github_unavailable: "networkAccess.denied.reason.github_unavailable",
+  access_lost: "networkAccess.denied.reason.access_lost",
+  budget_spent: "networkAccess.denied.reason.budget_spent",
+} as const satisfies Record<EgressDenialReason, MessageKey>;
 
 /** A reason from a newer server shows as sent. */
 const reasonText = (t: Translate, reason: string) =>
@@ -392,10 +422,18 @@ const reasonText = (t: Translate, reason: string) =>
 /** A recorded host written as an IPv4 or IPv6 address. */
 const IP_HOST = /^\d{1,3}(\.\d{1,3}){3}$|:/;
 
+/** Why a line was refused and by which methods, for a table's cell. */
+export function denialText(
+  t: Translate,
+  { reasons = [], methods = [] }: Partial<EgressDenialSummary>,
+): string {
+  const why = reasons.map((reason) => reasonText(t, reason)).join(", ");
+  return methods.length === 0 ? why : `${why} (${methods.join(", ")})`;
+}
+
 /**
- * Why a refused line was refused, by which methods, and the git fetch note.
- * Nothing from an api without them; a hint this console does not know is
- * left out.
+ * Why a refused line was refused, by which methods, and what to do about it.
+ * Nothing from an api without them.
  */
 export function DenialLines({
   line,
@@ -405,7 +443,7 @@ export function DenialLines({
     "host" | "reasons" | "methods" | "hints"
   >;
 }) {
-  const { t, locale } = useI18n();
+  const { t } = useI18n();
   const reasons = line.reasons ?? [];
   const methods = line.methods ?? [];
   return (
@@ -422,7 +460,21 @@ export function DenialLines({
           {t("networkAccess.denied.methods", { methods: methods.join(", ") })}
         </Text>
       )}
-      {reasons.includes("not_listed") && IP_HOST.test(line.host) ? (
+      <DenialHints line={line} />
+    </>
+  );
+}
+
+/** What to do about a refused line; a hint this console does not know is left out. */
+export function DenialHints({
+  line,
+}: {
+  readonly line: Pick<EgressDenialSummary, "host" | "reasons" | "hints">;
+}) {
+  const { t, locale } = useI18n();
+  return (
+    <>
+      {line.reasons?.includes("not_listed") && IP_HOST.test(line.host) ? (
         <Text as="span" variant="meta">
           {t("publicWebRead.ipNote")}
         </Text>

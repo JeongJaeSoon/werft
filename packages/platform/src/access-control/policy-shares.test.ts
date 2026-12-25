@@ -28,7 +28,7 @@ import {
 import type { DecisionLog } from "./ports/decision-log.ts";
 import { SessionServiceError } from "./service-errors.ts";
 
-// Design 4.6 and A.3 step 2: a session outside its share does not exist,
+// A session outside its share does not exist,
 // save for what a manager does with a reason.
 
 const WORKSPACE = "019a0000-0000-7000-8000-0000000000a1";
@@ -55,6 +55,8 @@ const OPEN = "019a0000-0000-7000-8000-00000000e0c1";
 const CREATORS_OPEN = "019a0000-0000-7000-8000-00000000e0d1";
 const CREATORS_TEAM = "019a0000-0000-7000-8000-00000000e0e1";
 const KEYS_OPEN = "019a0000-0000-7000-8000-00000000e0f1";
+// The creator's, from a place whose door they no longer pass.
+const CREATORS_SHUT = crypto.randomUUID();
 const TEAM: readonly string[] = [USERS.member, USERS.agent_admin, USERS.admin];
 
 const AUDIT_REASON = {
@@ -68,13 +70,14 @@ const ORIGIN: Record<string, { creatorUserId: string | null; key: string }> = {
   [OPEN]: { creatorUserId: USERS.member, key: KEY },
   [CREATORS_OPEN]: { creatorUserId: USERS.creator, key: KEY },
   [CREATORS_TEAM]: { creatorUserId: USERS.creator, key: KEY },
+  [CREATORS_SHUT]: { creatorUserId: USERS.creator, key: KEY },
   [KEYS_OPEN]: { creatorUserId: null, key: KEY },
 };
 
 const sessions: SessionAccess = {
   async visibleTo(_ownerId, sessionId, viewer: SessionViewer) {
     const origin = ORIGIN[sessionId];
-    if (!origin) return false;
+    if (!origin || sessionId === CREATORS_SHUT) return false;
     if ([OPEN, CREATORS_OPEN, KEYS_OPEN].includes(sessionId)) return true;
     if (
       sessionId === CREATORS_TEAM &&
@@ -312,11 +315,10 @@ describe("a private session", () => {
 });
 
 describe("a manager outside the share", () => {
-  test("ends, recovers or takes it over only with a reason", async () => {
+  test("ends or recovers it only with a reason", async () => {
     for (const [action, who, without] of [
       ["session.control", "admin", "not_found"],
       ["session.recover", "other_admin", "not_found"],
-      ["member.manage", "admin", "justification_required"],
     ] as const) {
       expect(await reason(who, action, on(PERSONS))).toBe(without);
       expect(
@@ -331,7 +333,11 @@ describe("a manager outside the share", () => {
   });
 
   test("still cannot read or write it with a reason", async () => {
-    for (const action of ["session.read", "session.submit"] as const) {
+    for (const action of [
+      "session.read",
+      "session.submit",
+      "member.manage",
+    ] as const) {
       expect(
         await reason("other_admin", action, on(PERSONS), {
           justification: "x",
@@ -346,7 +352,7 @@ describe("a manager outside the share", () => {
   });
 });
 
-describe("audit read (D22)", () => {
+describe("audit read", () => {
   test("audit read is the primary owner's alone", async () => {
     const with_ = { justification: "security review" };
     for (const id of [PERSONS, OPEN]) {
@@ -401,7 +407,7 @@ describe("audit read (D22)", () => {
   });
 });
 
-describe("session.share (D21)", () => {
+describe("session.share", () => {
   // o allowed, x refused. Columns: other admin, admin, creator, member,
   // agent admin, service key, the creator's personal key.
   const WHO: Who[] = [
@@ -432,6 +438,9 @@ describe("session.share (D21)", () => {
 
   test("someone who cannot see it and may not share it is told it does not exist", async () => {
     expect(await reason("member", "session.share", on(PERSONS))).toBe(
+      "not_found",
+    );
+    expect(await reason("creator", "session.share", on(CREATORS_SHUT))).toBe(
       "not_found",
     );
     expect(await reason("member", "session.share", on(OPEN))).toBe("ok");
@@ -495,66 +504,6 @@ describe("session.approve (94S-798)", () => {
       expect(got.join("")).toBe(cells);
     });
   }
-
-  test("a key from before workspaces still answers what it sees", async () => {
-    const legacy = callerFor(
-      {
-        kind: "api_key",
-        id: "legacy",
-        owner_id: WORKSPACE,
-        workspace_id: null,
-        scopes: [...SESSION_SCOPE_VALUES],
-      },
-      { kind: "api" },
-      "r",
-    );
-    const decision = await createAuthorizationPolicy({
-      identity: {
-        reread: async (s) => ({ status: "ok", principal: s.principal }),
-      },
-      agents,
-      sessions,
-    }).authorize({
-      subject: legacy.subject,
-      action: "session.approve",
-      resource: { kind: "session", id: CREATORS_OPEN, owner_scope: WORKSPACE },
-      request_id: "r",
-    });
-    expect(decision.reason_code).toBe("ok");
-  });
-
-  test("a key from before workspaces still approves a session it started itself, as the quickstart's one key does", async () => {
-    const legacy = callerFor(
-      {
-        kind: "api_key",
-        id: "legacy",
-        owner_id: WORKSPACE,
-        workspace_id: null,
-        scopes: [...SESSION_SCOPE_VALUES],
-      },
-      { kind: "api" },
-      "r",
-    );
-    const decision = await createAuthorizationPolicy({
-      identity: {
-        reread: async (s) => ({ status: "ok", principal: s.principal }),
-      },
-      agents,
-      sessions: {
-        ...sessions,
-        originOf: async () => ({
-          creatorUserId: null,
-          creatorApiKeyId: "legacy",
-        }),
-      },
-    }).authorize({
-      subject: legacy.subject,
-      action: "session.approve",
-      resource: { kind: "session", id: CREATORS_OPEN, owner_scope: WORKSPACE },
-      request_id: "r",
-    });
-    expect(decision.reason_code).toBe("ok");
-  });
 
   test("a session link is not resolved to its session yet, so only a manager answers through one", async () => {
     const link = {

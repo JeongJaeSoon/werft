@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { usingAgentSchema } from "../agents/using-agent.ts";
 import {
   receiptIdSchema,
   sha256HexSchema,
@@ -232,6 +233,10 @@ export const skillVersionSchema = z
     git: skillGitVersionSchema.nullable(),
     size_bytes: z.number().int().positive(),
     has_scripts: z.boolean(),
+    description: z.string().nullable().optional().meta({
+      description:
+        "What the skill does, from the `description` in its `SKILL.md`. Null on a version registered before the server kept it.",
+    }),
     review: skillReviewSchema.meta({
       description:
         "`superseded`: it was still `pending` when a newer version was approved or made current, so it no longer waits for review. A manager can still approve or reject it.",
@@ -288,6 +293,10 @@ export const skillSchema = z
     workspace_attachment: skillWorkspaceAttachmentSchema.nullable(),
     /** An agent created from now on starts with the skill attached. */
     default_install: z.boolean(),
+    agents: z.array(usingAgentSchema).optional().meta({
+      description:
+        "The agents it is attached to that the caller can see, by name. One `required` for the workspace reaches every agent and is not repeated here.",
+    }),
   })
   .strict();
 export type Skill = z.infer<typeof skillSchema>;

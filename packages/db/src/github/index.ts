@@ -14,7 +14,13 @@ export {
   attemptReadsOnly,
   causeIsLookAround,
   causeOfTurn,
+  isLookAroundRoutine,
   routineOfTurn,
   sessionReadsOnly,
   turnCarriesRoutine,
 } from "./routine-of-turn.ts";
+export {
+  githubLendRefusal,
+  sessionLendsGitHub,
+  sessionPushLendRefusal,
+} from "./session-identity.ts";

@@ -29,7 +29,10 @@ export type GitHttpServerOptions = {
   /** Takes pushes too, as an authenticated http-backend user may. */
   push?: boolean;
   /** Sees each request first; a response here is the answer. */
-  intercept?: (request: Request) => Response | undefined;
+  intercept?: (
+    request: Request,
+    listener: { timeout(request: Request, seconds: number): void },
+  ) => Response | undefined | Promise<Response | undefined>;
 };
 
 /**
@@ -45,7 +48,7 @@ export async function startGitHttpServer(
   const server = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
-    async fetch(request) {
+    async fetch(request, listener) {
       const url = new URL(request.url);
       const authorization = request.headers.get("authorization");
       requests.push({
@@ -53,7 +56,7 @@ export async function startGitHttpServer(
         method: request.method,
         path: `${url.pathname}${url.search}`,
       });
-      const intercepted = options.intercept?.(request);
+      const intercepted = await options.intercept?.(request, listener);
       if (intercepted !== undefined) return intercepted;
       if (
         options.authorization !== undefined &&

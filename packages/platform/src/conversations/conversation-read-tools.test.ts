@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import {
   BUDGET_SHORT_EVENT_MESSAGE,
   CONVERSATION_READ_TOOL_RESULT_MAX_BYTES,
+  type ConversationChannelRead,
   type ConversationDecision,
   type ConversationReadTool,
   conversationIdSchema,
@@ -57,6 +58,14 @@ function turnOf(
   };
 }
 
+const openTask = (title: string): ConversationOpenTask => ({
+  sessionId: crypto.randomUUID(),
+  title,
+  titleSources: [],
+  status: "running",
+  createdAt: new Date(0),
+});
+
 /** The service over doubles the test sets as it goes. */
 function setup(turn: ConversationToolTurn = turnOf()) {
   const state = {
@@ -83,6 +92,8 @@ function setup(turn: ConversationToolTurn = turnOf()) {
     records: [] as ConversationTurnRecord[],
     tasks: [] as ConversationOpenTask[],
     threadTask: null as ConversationThreadTask | null,
+    posted: [] as string[],
+    deletedReplyTurns: [] as string[],
     events: [] as SseEvent[],
     // Fewer than asked when a page's bytes cut it short.
     pageSize: Number.POSITIVE_INFINITY,
@@ -98,6 +109,7 @@ function setup(turn: ConversationToolTurn = turnOf()) {
     usable: [] as { id: string; repo: { owner: string; name: string } }[],
     servers: [] as { serverId: string; name: string }[],
     sharing: "unbound" as SlackChannelSharing | null | "unbound",
+    withheld: null as { text: string; locale: "en" } | null,
     channelSharing: "internal" as SlackChannelSharing | null,
   };
   const seen = {
@@ -106,11 +118,13 @@ function setup(turn: ConversationToolTurn = turnOf()) {
     threadDms: [] as (boolean | undefined)[],
     closed: [] as string[],
     added: [] as SourceKey[][],
+    written: [] as unknown[],
     marked: [] as string[],
     doors: [] as unknown[],
     viewers: [] as (SessionViewer | null)[],
     decisions: [] as unknown[],
     taskAsks: [] as unknown[],
+    postedAsks: [] as string[][],
     eventReads: [] as unknown[],
     repositoryReads: [] as unknown[],
   };
@@ -130,8 +144,9 @@ function setup(turn: ConversationToolTurn = turnOf()) {
     async repositoryReadsClosed() {
       return false;
     },
-    async addDirectSources(_turnId, keys) {
+    async addDirectSources(_turnId, keys, written) {
       seen.added.push([...keys]);
+      seen.written.push(written);
       return state.running;
     },
     async markInternalRead(turnId) {
@@ -154,6 +169,13 @@ function setup(turn: ConversationToolTurn = turnOf()) {
     async threadTask(input) {
       seen.taskAsks.push(input);
       return state.threadTask;
+    },
+    async postedReplies({ turnIds }) {
+      seen.postedAsks.push([...turnIds]);
+      return state.posted;
+    },
+    async deletedReplyTurns() {
+      return state.deletedReplyTurns;
     },
     async previousTurn() {
       return null;
@@ -219,6 +241,11 @@ function setup(turn: ConversationToolTurn = turnOf()) {
       },
     },
     sharingOf: async () => state.sharing,
+    channels: {
+      recheck: async () => state.withheld,
+      searchCopied: async () => "look it up",
+      call: async () => ({ outcome: "not_holder" }),
+    },
     now: () => new Date("2026-11-25T00:00:00.000Z"),
   });
   const call = (tool: ConversationReadTool) =>
@@ -241,7 +268,9 @@ function setup(turn: ConversationToolTurn = turnOf()) {
       leaseId: conversationTurnLeaseIdSchema.parse(crypto.randomUUID()),
       decision,
     });
-  const readRepository = (read: ConversationRepositoryRead) =>
+  const readRepository = (
+    read: ConversationRepositoryRead | ConversationChannelRead,
+  ) =>
     tools.call({
       runtimeId: conversationRuntimeIdSchema.parse(crypto.randomUUID()),
       turnId: turn.turnId,
@@ -251,11 +280,99 @@ function setup(turn: ConversationToolTurn = turnOf()) {
   return { state, seen, call, data, decide, turn, readRepository };
 }
 
+describe("a decision whose turn read channels it may no longer tell of", () => {
+  const marker = crypto.randomUUID();
+
+  test("keeps none of its words, whichever tool said them, and answers with what is said instead", async () => {
+    const decisions: ConversationDecision[] = [
+      { tool: "reply", body: marker, reason: marker },
+      {
+        tool: "spawn_task",
+        goal: marker,
+        done_when: marker,
+        reason: marker,
+      },
+      {
+        tool: "propose_routine",
+        body: marker,
+        name: marker,
+        instructions: marker,
+        schedule: { kind: "daily", time: "09:00" },
+        time_zone: "Asia/Seoul",
+        reason: marker,
+      },
+    ];
+    for (const decision of decisions) {
+      const s = setup();
+      s.state.withheld = { text: "not posted", locale: "en" };
+      expect(await s.decide(decision)).toEqual({ outcome: "accepted" });
+      expect(s.seen.decisions).toEqual([
+        expect.objectContaining({
+          decision: {
+            tool: "reply",
+            body: "not posted",
+            reason: "channel_read_withheld",
+          },
+        }),
+      ]);
+      expect(JSON.stringify(s.seen.decisions)).not.toContain(marker);
+    }
+  });
+
+  test("one that says nothing stays silent, without its reason", async () => {
+    const s = setup();
+    s.state.withheld = { text: "not posted", locale: "en" };
+    await s.decide({ tool: "no_reply", reason: marker });
+    expect(s.seen.decisions).toEqual([
+      expect.objectContaining({
+        decision: { tool: "no_reply", reason: "channel_read_withheld" },
+      }),
+    ]);
+  });
+});
+
+describe("a decision that stands in for one that kept copying a found post", () => {
+  const standIn: ConversationDecision = {
+    tool: "reply",
+    body: "search_copied",
+    reason: "search_copied",
+  };
+
+  test("answers with what the control host says for it, and any other reply with its own words", async () => {
+    const s = setup();
+    await s.decide(standIn);
+    await s.decide({ ...standIn, reason: "asked" });
+    expect(s.seen.decisions).toEqual([
+      expect.objectContaining({ decision: { ...standIn, body: "look it up" } }),
+      expect.objectContaining({ decision: { ...standIn, reason: "asked" } }),
+    ]);
+  });
+
+  test("is withheld as any answer is", async () => {
+    const s = setup();
+    s.state.withheld = { text: "not posted", locale: "en" };
+    await s.decide(standIn);
+    expect(s.seen.decisions).toEqual([
+      expect.objectContaining({
+        decision: {
+          tool: "reply",
+          body: "not posted",
+          reason: "channel_read_withheld",
+        },
+      }),
+    ]);
+  });
+});
+
 describe("a repository read through the read tools", () => {
   const read: ConversationRepositoryRead = {
     tool: "read_repository_file",
     args: { repository: "web", path: "src/a.ts" },
   };
+  const channelReads: ConversationChannelRead[] = [
+    { tool: "read_channel", args: { channel: "C2" } },
+    { tool: "search_channels", args: { query: "login" } },
+  ];
 
   test("is admitted and counted as a tool call, then answered by the repository reads with the turn the server holds", async () => {
     const s = setup(turnOf({ requester: { kind: "agent", id: "a" } }));
@@ -315,7 +432,7 @@ describe("a repository read through the read tools", () => {
     expect(s.seen.doors).toEqual([]);
   });
 
-  test("with no repository reads wired is refused as a tool not allowed", async () => {
+  test("with no reads of repositories or channels wired, each is refused as a tool not allowed", async () => {
     const turn = turnOf({ requester: { kind: "agent", id: "a" } });
     const tools = createConversationReadTools({
       store: {
@@ -333,14 +450,24 @@ describe("a repository read through the read tools", () => {
       events: { readEvents: async () => null },
       sharingOf: async () => null,
     });
-    expect(
-      await tools.call({
-        runtimeId: conversationRuntimeIdSchema.parse(crypto.randomUUID()),
-        turnId: turn.turnId,
-        leaseId: conversationTurnLeaseIdSchema.parse(crypto.randomUUID()),
-        ...read,
-      }),
-    ).toEqual({ outcome: "refused", reason: "tool_not_allowed" });
+    for (const asked of [read, ...channelReads]) {
+      expect(
+        await tools.call({
+          runtimeId: conversationRuntimeIdSchema.parse(crypto.randomUUID()),
+          turnId: turn.turnId,
+          leaseId: conversationTurnLeaseIdSchema.parse(crypto.randomUUID()),
+          ...asked,
+        }),
+      ).toEqual({ outcome: "refused", reason: "tool_not_allowed" });
+    }
+  });
+
+  test("of a channel is answered by the channel reads alone", async () => {
+    for (const asked of channelReads) {
+      const s = setup();
+      expect(await s.readRepository(asked)).toEqual({ outcome: "not_holder" });
+      expect(s.seen.repositoryReads).toEqual([]);
+    }
   });
 });
 
@@ -386,7 +513,7 @@ describe("createConversationReadTools", () => {
           author: { kind: "person", slackUserId: "U2" },
           text: "deleted",
         },
-        { ts: "102.0", author: { kind: "bot" }, text: "kept" },
+        { ts: "102.0", author: { kind: "bot", botId: "B1" }, text: "kept" },
       ],
       withheld: 1,
     };
@@ -405,6 +532,15 @@ describe("createConversationReadTools", () => {
     });
     const keys = [placeSource(at("100.0")), placeSource(at("102.0"))];
     expect(s.seen.added).toEqual([keys]);
+    expect(s.seen.written).toEqual([
+      [
+        { place: at("100.0"), writer: { kind: "slack_user", id: "U1" } },
+        {
+          place: at("102.0"),
+          writer: { kind: "bot", id: "B1", userId: undefined },
+        },
+      ],
+    ]);
   });
 
   test("an external-shared channel's thread is refused; a 429 closes the turn's thread reads", async () => {
@@ -555,6 +691,7 @@ describe("createConversationReadTools", () => {
       {
         userId: s.turn.requester.id,
         apiKeyId: null,
+        agentIds: [s.turn.agentId],
         privateChannels: [s.turn.conversationId],
       },
     ]);
@@ -594,6 +731,7 @@ describe("createConversationReadTools", () => {
         decision: "reply",
         reason: "asked",
         answer: "done",
+        posted: false,
         sources: [source],
       },
     ];
@@ -618,7 +756,7 @@ describe("createConversationReadTools", () => {
     [null, "audience_unconfirmed"],
     ["internal", null],
   ] as const)(
-    "in a channel whose sharing is %p the summary answers %p, and turns are listed of the thread alone unless it is internal",
+    "in a channel whose sharing is %p the summary answers %p, and turns are listed of the thread alone, with no reason, unless it is internal",
     async (sharing, reason) => {
       const s = setup();
       s.state.channelSharing = sharing;
@@ -632,6 +770,7 @@ describe("createConversationReadTools", () => {
         decision: "reply" as const,
         reason: "asked",
         answer,
+        posted: true,
         sources: [],
       });
       s.state.records = [
@@ -640,24 +779,77 @@ describe("createConversationReadTools", () => {
           "another thread",
           conversationTopicIdSchema.parse(crypto.randomUUID()),
         ),
+        { ...record("not posted"), posted: false },
       ];
       const summary = await s.call("read_channel_summary");
       if (reason === null) expect(summary.outcome).toBe("read");
       else expect(summary).toEqual({ outcome: "refused", reason });
       const { turns } = await s.data("read_turns");
-      expect((turns as { answer: string }[]).map((t) => t.answer)).toEqual(
+      expect(turns).toMatchObject(
         sharing === "internal"
-          ? ["this thread", "another thread"]
-          : ["this thread"],
+          ? [
+              { answer: "this thread", reason: "asked" },
+              { answer: "another thread", reason: "asked" },
+              { answer: "not posted", reason: "asked" },
+            ]
+          : [
+              { answer: "this thread", reason: null },
+              { answer: null, reason: null },
+            ],
       );
       if (sharing !== "internal") expect(s.seen.marked).toEqual([]);
     },
   );
 
-  test.each(["read_channel_summary", "read_turns"] as const)(
+  test.each(["external", null] as const)(
+    "the open tasks of a channel whose sharing is %p are the turn's own thread's",
+    async (sharing) => {
+      const s = setup();
+      const own = openTask("this thread's task");
+      const other = openTask("another thread's task");
+      s.state.channelSharing = sharing;
+      s.state.tasks = [own, other];
+      const route = (task: ConversationOpenTask) =>
+        s.decide({
+          tool: "route_to_task",
+          task_id: task.sessionId,
+          reason: "its",
+        });
+      expect(await s.data("list_open_tasks")).toMatchObject({ tasks: [] });
+      expect(await route(other)).toEqual({
+        outcome: "refused",
+        reason: "unknown_task",
+      });
+      s.state.threadTask = {
+        ...own,
+        ownerId: "o",
+        told: false,
+        eventsAfter: undefined,
+      };
+      expect(await s.data("list_open_tasks")).toMatchObject({
+        tasks: [{ name: "this thread's task" }],
+      });
+      expect(await route(own)).toEqual({ outcome: "accepted" });
+      s.state.threadTask = { ...s.state.threadTask, status: "stopped" };
+      expect(await s.data("list_open_tasks")).toMatchObject({ tasks: [] });
+    },
+  );
+
+  test.each([
+    "read_channel_summary",
+    "read_turns",
+    "list_open_tasks",
+    "read_task_progress",
+  ] as const)(
     "%s in an internal channel is kept on its turn as an internal read, and hands on nothing when that is not kept",
     async (tool) => {
       const s = setup();
+      s.state.threadTask = {
+        ...openTask("this thread's task"),
+        ownerId: "o",
+        told: false,
+        eventsAfter: undefined,
+      };
       expect((await s.call(tool)).outcome).toBe("read");
       expect(s.seen.marked).toEqual([s.turn.turnId]);
       s.state.marks = false;
@@ -707,6 +899,7 @@ describe("read_task_progress", () => {
     titleSources: [placeSource(at("90.0"))],
     status: "running",
     createdAt: new Date("2026-12-08T01:00:00.000Z"),
+    told: false,
     eventsAfter: "ev_9",
     ...overrides,
   });
@@ -807,6 +1000,87 @@ describe("read_task_progress", () => {
     expect(s.seen.added).toEqual([[placeSource(at("90.0"))]]);
   });
 
+  test.each(["external", null] as const)(
+    "the words of a task's steps in a channel whose sharing is %p are the ones posted in its thread",
+    async (sharing) => {
+      const s = setup(btw());
+      s.state.channelSharing = sharing;
+      s.state.threadTask = taskOf();
+      s.state.posted = ["The docs are up."];
+      s.state.events = [
+        event(11, "assistant", { type: "assistant", text: "Looking." }),
+        event(12, "error", { message: "The build failed." }),
+        event(13, "assistant", { type: "assistant", text: "The docs are up." }),
+        event(14, "tool_use", {
+          type: "assistant",
+          tool_call: { id: "t1", name: "Bash", input: { command: "ls" } },
+        }),
+        event(15, "status", { phase: "running" }),
+      ];
+      const at = (n: number) => `2026-12-08T01:00:${n}.000Z`;
+      expect(await s.data("read_task_progress")).toMatchObject({
+        events: [
+          { at: at(11), kind: "said", withheld: true },
+          { at: at(12), kind: "error", withheld: true },
+          { at: at(13), kind: "said", text: "The docs are up." },
+          // A step with no words of its own is told as it is.
+          { at: at(14), kind: "tool", name: "Bash" },
+          { at: at(15), kind: "status", phase: "running" },
+        ],
+      });
+      s.state.channelSharing = "internal";
+      expect(await s.data("read_task_progress")).toMatchObject({
+        events: [
+          { text: "Looking." },
+          { message: "The build failed." },
+          {},
+          {},
+          {},
+        ],
+      });
+      // One told of other channels says no more there than outside it.
+      s.state.threadTask = taskOf({ told: true });
+      expect(await s.data("read_task_progress")).toMatchObject({
+        events: [
+          { at: at(11), kind: "said", withheld: true },
+          { at: at(12), kind: "error", withheld: true },
+          { at: at(13), kind: "said", text: "The docs are up." },
+          {},
+          {},
+        ],
+      });
+    },
+  );
+
+  test.each(["internal", "external"] as const)(
+    "a task's progress tells the words of the turns whose reply is up, in a channel that is %s",
+    async (sharing) => {
+      const s = setup(btw());
+      s.state.channelSharing = sharing;
+      s.state.threadTask = taskOf();
+      s.state.deletedReplyTurns = ["1"];
+      s.state.posted = ["The docs are up."];
+      const said = { type: "assistant", text: "The docs are up." };
+      s.state.events = [
+        event(11, "assistant", said),
+        event(12, "error", { message: "The docs are up." }),
+        event(13, "status", { phase: "running" }),
+        event(14, "assistant", said, { turn_id: "2" }),
+      ];
+      const at = (n: number) => `2026-12-08T01:00:${n}.000Z`;
+      expect(await s.data("read_task_progress")).toMatchObject({
+        events: [
+          { at: at(11), kind: "said", withheld: true },
+          { at: at(12), kind: "error", withheld: true },
+          { at: at(13), kind: "status", phase: "running" },
+          { at: at(14), kind: "said", text: "The docs are up." },
+        ],
+      });
+      // The replies compared with are of the turns whose own still stand.
+      expect(s.seen.postedAsks).toEqual(sharing === "internal" ? [] : [["2"]]);
+    },
+  );
+
   test("a person's turn asks for the thread's task with that person's view, as list_open_tasks does", async () => {
     const userId = crypto.randomUUID();
     const s = setup(
@@ -826,6 +1100,7 @@ describe("read_task_progress", () => {
     const viewer = {
       userId,
       apiKeyId: null,
+      agentIds: [s.turn.agentId],
       privateChannels: [s.turn.conversationId],
     };
     expect(s.seen.taskAsks).toMatchObject([{ viewer }]);
@@ -1139,6 +1414,66 @@ describe("a channel introduction's turn", () => {
   });
 });
 
+describe("[보안] a turn that reads one channel for a look-around run", () => {
+  const marker = crypto.randomUUID();
+  const report: ConversationDecision = {
+    tool: "report_channel",
+    findings: [{ text: marker, posts: ["100.0"] }],
+    reason: marker,
+  };
+  const reader = () =>
+    setup(
+      turnOf({
+        requester: { kind: "agent", id: crypto.randomUUID() },
+        channelReport: { channelId: "C2", since: new Date() },
+      }),
+    );
+
+  test("reports or stays quiet, neither with the model's own reason", async () => {
+    for (const decision of [
+      report,
+      { tool: "no_reply", reason: marker } as const,
+    ]) {
+      const s = reader();
+      expect(await s.decide(decision)).toEqual({ outcome: "accepted" });
+      expect(s.seen.decisions).toEqual([
+        expect.objectContaining({
+          decision: { ...decision, reason: "channel_report" },
+        }),
+      ]);
+    }
+  });
+
+  test("may say nothing in the channel and read nothing else, and no other turn may report", async () => {
+    const refused = { outcome: "refused", reason: "tool_not_allowed" };
+    const s = reader();
+    expect(
+      await s.decide({ tool: "reply", body: marker, reason: marker }),
+    ).toEqual(refused as never);
+    expect(await s.call("read_thread")).toEqual(refused as never);
+    expect(s.seen.threadReads).toBe(0);
+    for (const requester of [
+      { kind: "agent" as const, id: crypto.randomUUID() },
+      { kind: "user" as const, id: crypto.randomUUID() },
+    ]) {
+      const other = setup(turnOf({ requester }));
+      expect(await other.decide(report)).toEqual(refused as never);
+      expect(other.seen.decisions).toEqual([]);
+    }
+  });
+
+  test("a report that may no longer be told keeps no word of it", async () => {
+    const s = reader();
+    s.state.withheld = { text: "not posted", locale: "en" };
+    await s.decide(report);
+    expect(s.seen.decisions).toEqual([
+      expect.objectContaining({
+        decision: { tool: "no_reply", reason: "channel_read_withheld" },
+      }),
+    ]);
+  });
+});
+
 describe("the decision tools as the control host answers them", () => {
   const taskId = crypto.randomUUID();
   const ALL: ConversationDecision[] = [
@@ -1192,7 +1527,7 @@ describe("the decision tools as the control host answers them", () => {
     });
   });
 
-  test("an agent requester's turn is refused route_to_task and spawn_task by the server, whatever its runtime loaded (G2)", async () => {
+  test("an agent requester's turn is refused route_to_task and spawn_task by the server, whatever its runtime loaded", async () => {
     for (const decision of ALL) {
       const s = setup(turnOf({ requester: { kind: "slack_bot", id: "B1" } }));
       s.state.tasks = [task(taskId)];
@@ -1362,6 +1697,7 @@ describe("the decision tools as the control host answers them", () => {
     expect(shut.seen.viewers.at(-1)).toEqual({
       userId: shut.turn.requester.id,
       apiKeyId: null,
+      agentIds: [shut.turn.agentId],
       privateChannels: [shut.turn.conversationId],
     });
   });

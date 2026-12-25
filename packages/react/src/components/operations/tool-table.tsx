@@ -1,182 +1,153 @@
 import {
-  Card,
-  Code,
-  cn,
-  EmptyState,
-  GridTable,
-  GridTableCell,
-  GridTableColumnHeader,
-  GridTableHeader,
-  GridTableRow,
-  GridTableRowOpener,
-  Skeleton,
-  Text,
+  Badge,
+  Table,
+  TableBody,
+  TableCell,
+  TableContainer,
+  TableHead,
+  TableHeader,
+  TableRow,
 } from "@werft-ai/ui";
-import type { JSX } from "react";
+import type { JSX, ReactNode } from "react";
 
-import type { ToolTableMessages } from "./messages.ts";
+import type { ToolSort, ToolTableMessages } from "./messages.ts";
+import { Rows, Value } from "./placeholders.tsx";
 import type { UsageTool } from "./tools.ts";
-import { UsageMeter } from "./usage-meter.tsx";
+import { UsageCard } from "./usage-card.tsx";
 import { useOperationsMessages } from "./use-messages.ts";
 
-// Name, calls, total, median, failed; at 480px and under the two times go.
-const COLUMNS = "minmax(0,1fr) max-content max-content max-content max-content";
-const NARROW_COLUMNS = "minmax(0,1fr) max-content max-content";
+type Figure = "calls" | "failed" | "failureRate" | "median" | "max" | "total";
+
+const FIGURES: readonly Figure[] = [
+  "calls",
+  "failed",
+  "failureRate",
+  "median",
+  "max",
+  "total",
+];
+
+// A phone's one line under the name begins with what the rows are sorted by.
+const PHONE_FIGURES: Readonly<Record<ToolSort, readonly Figure[]>> = {
+  calls: ["calls", "failureRate", "median"],
+  failed: ["failureRate", "failed", "calls"],
+  time: ["total", "calls", "failureRate"],
+  slow: ["median", "calls", "failureRate"],
+};
 
 export interface ToolTableProps {
-  /** GET /v1/usage/tools `tools`, in the order to show; undefined while read. */
+  /** `GET /v1/usage/tools` `tools`, in the order to show; undefined while it is read. */
   readonly tools: readonly UsageTool[] | undefined;
-  /** Names the table, e.g. "도구와 명령". */
-  readonly label: string;
-  /** The `name` of the row whose tool is shown below the list. */
-  readonly selected?: string | undefined;
-  readonly onSelect?: ((name: string) => void) | undefined;
-  /** The id of the section a row opens, which each opener points at. */
-  readonly controls?: string | undefined;
-  /**
-   * A short note under a name, such as "셸 명령"; not an API field. Loading
-   * rows keep a note line whenever this is given.
-   */
-  readonly describe?: ((name: string) => string | undefined) | undefined;
-  /** Placeholder rows while `tools` is read, e.g. the last count seen. */
-  readonly loadingRows?: number | undefined;
+  /** What `tools` is sorted by. */
+  readonly sort: ToolSort;
+  /** Opens one tool's calls. */
+  readonly onOpen: (name: string) => void;
+  /** What a tool does, such as "셸 명령". It is not an API field. */
+  readonly describe: (name: string) => string | undefined;
+  /** The search, agent and sort above the rows. */
+  readonly filter: ReactNode;
   /** `tools` is a search's matches, so none means no match. */
-  readonly searched?: boolean | undefined;
+  readonly searched: boolean;
+  /** In place of the rows when they could not be read. */
+  readonly error?: ReactNode | undefined;
   readonly messages?: Partial<ToolTableMessages> | undefined;
 }
 
-/**
- * Tools by calls, time and failures. A row opens below the list: its opener is a
- * toggle button, pressed for the row shown, since the table is
- * role="table" and its rows cannot be selected.
- */
+/** Every tool's calls, failures and durations. A tool's name opens its calls. */
 export function ToolTable({
   tools,
-  label,
-  selected,
-  onSelect,
-  controls,
+  sort,
+  onOpen,
   describe,
-  loadingRows = 3,
-  searched = false,
+  filter,
+  searched,
+  error,
   messages: override,
 }: ToolTableProps): JSX.Element {
   const { messages, format } = useOperationsMessages("toolTable", override);
-  if (tools?.length === 0) {
-    return <EmptyState title={searched ? messages.noMatch : messages.empty} />;
-  }
-  const most = Math.max(0, ...(tools ?? []).map((tool) => tool.calls));
+  const figures = (tool: UsageTool): Readonly<Record<Figure, string>> => ({
+    calls: format.count(tool.calls),
+    failed: format.count(tool.failed),
+    failureRate: format.percent(tool.failed, tool.calls),
+    median: format.elapsed(tool.median_ms),
+    max: format.elapsed(tool.max_ms),
+    total: format.elapsed(tool.total_ms),
+  });
   return (
-    <Card flush>
-      <GridTable
-        aria-label={label}
-        aria-busy={tools === undefined || undefined}
-        columns={COLUMNS}
-        narrowAt={480}
-        narrowColumns={NARROW_COLUMNS}
-        align={["start", "end", "end", "end", "end"]}
-      >
-        <GridTableHeader>
-          <GridTableColumnHeader>{messages.name}</GridTableColumnHeader>
-          <GridTableColumnHeader>{messages.calls}</GridTableColumnHeader>
-          <GridTableColumnHeader hideNarrow>
-            {messages.total}
-          </GridTableColumnHeader>
-          <GridTableColumnHeader hideNarrow>
-            {messages.median}
-          </GridTableColumnHeader>
-          <GridTableColumnHeader>{messages.failed}</GridTableColumnHeader>
-        </GridTableHeader>
-        {tools === undefined
-          ? Array.from({ length: loadingRows }, (_, row) => row).map((row) => (
-              <GridTableRow key={row}>
-                {/* A tool row's lines at their heights, so rows do not grow
-                    when the tools come; the table says it once. */}
-                <GridTableCell lines className="gap-1">
-                  <Skeleton
-                    decorative
-                    width="40%"
-                    height="1lh"
-                    className="justify-center"
-                  />
-                  {describe ? (
-                    <Skeleton
-                      decorative
-                      width="25%"
-                      height="1lh"
-                      className="justify-center text-caption"
-                    />
-                  ) : null}
-                  <Skeleton decorative height="var(--werft-space-1-5)" />
-                  {row === 0 ? (
-                    <span className="sr-only">{messages.loading}</span>
-                  ) : null}
-                </GridTableCell>
-                <GridTableCell />
-                <GridTableCell hideNarrow />
-                <GridTableCell hideNarrow />
-                <GridTableCell />
-              </GridTableRow>
-            ))
-          : tools.map((tool) => {
-              const pressed = tool.name === selected;
-              const note = describe?.(tool.name);
-              return (
-                <GridTableRow
-                  key={tool.name}
-                  data-selected={pressed || undefined}
-                  className={cn(pressed && "bg-active hover:bg-active")}
-                >
-                  <GridTableCell lines className="gap-1">
-                    <GridTableRowOpener
-                      aria-label={messages.open(tool.name)}
-                      aria-pressed={pressed}
-                      aria-controls={controls}
-                      // The picked tool's heading sticks to the screen's
-                      // bottom; a row the keyboard reaches stops above it.
-                      className="scroll-mb-18"
-                      onClick={() => onSelect?.(tool.name)}
-                    />
-                    <Text as="span" weight="medium">
-                      <Code size="inherit">{tool.name}</Code>
-                    </Text>
-                    {note ? (
-                      <Text
-                        as="span"
-                        variant="meta"
-                        // subtle-foreground falls under AA on bg-active.
-                        className={cn(pressed && "text-muted-foreground")}
+    <UsageCard
+      card="tools"
+      title={
+        <span className="flex items-center gap-2">
+          {messages.title}
+          {error ? null : (
+            <Badge>
+              <Value loading={tools === undefined} width="1ch">
+                {tools?.length}
+              </Value>
+            </Badge>
+          )}
+        </span>
+      }
+      note={messages.note}
+    >
+      <div className="px-4">{filter}</div>
+      {error ?? (
+        <TableContainer label={messages.title}>
+          <Table compact stackOnPhone aria-busy={tools === undefined}>
+            <TableHeader>
+              <TableRow>
+                <TableHead scope="col">{messages.name}</TableHead>
+                {FIGURES.map((figure) => (
+                  <TableHead key={figure} scope="col" variant="numeric">
+                    {messages[figure]}
+                  </TableHead>
+                ))}
+                <TableHead scope="col" ratio={3}>
+                  {messages.about}
+                </TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              <Rows
+                items={tools}
+                columns={FIGURES.length + 2}
+                empty={searched ? messages.noMatch : messages.empty}
+              >
+                {(tool) => {
+                  const shown = figures(tool);
+                  return (
+                    <TableRow key={tool.name}>
+                      <TableCell
+                        summary={PHONE_FIGURES[sort]
+                          .map(
+                            (figure) => `${messages[figure]} ${shown[figure]}`,
+                          )
+                          .join(" · ")}
                       >
-                        {note}
-                      </Text>
-                    ) : null}
-                    <UsageMeter
-                      value={tool.calls}
-                      max={most}
-                      label={messages.callsMeter(tool.name)}
-                    />
-                  </GridTableCell>
-                  <GridTableCell className="tabular-nums">
-                    {format.count(tool.calls)}
-                  </GridTableCell>
-                  <GridTableCell hideNarrow className="tabular-nums">
-                    {format.elapsed(tool.total_ms)}
-                  </GridTableCell>
-                  <GridTableCell hideNarrow className="tabular-nums">
-                    {format.elapsed(tool.median_ms)}
-                  </GridTableCell>
-                  <GridTableCell
-                    className={cn(
-                      "tabular-nums",
-                      tool.failed > 0 && "text-(color:--werft-tone-danger-fg)",
-                    )}
-                  >
-                    {format.count(tool.failed)}
-                  </GridTableCell>
-                </GridTableRow>
-              );
-            })}
-      </GridTable>
-    </Card>
+                        <button
+                          type="button"
+                          className="max-w-full cursor-pointer rounded-sm text-left font-mono max-md:whitespace-normal max-md:break-all md:truncate text-link hover:underline focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:-outline-offset-2"
+                          onClick={() => onOpen(tool.name)}
+                        >
+                          {tool.name}
+                        </button>
+                      </TableCell>
+                      {FIGURES.map((figure) => (
+                        <TableCell key={figure} variant="numeric">
+                          {shown[figure]}
+                        </TableCell>
+                      ))}
+                      <TableCell className="text-muted-foreground">
+                        {describe(tool.name)}
+                      </TableCell>
+                    </TableRow>
+                  );
+                }}
+              </Rows>
+            </TableBody>
+          </Table>
+        </TableContainer>
+      )}
+    </UsageCard>
   );
 }

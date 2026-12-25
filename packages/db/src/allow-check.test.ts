@@ -3,25 +3,21 @@ import type { PGlite } from "@electric-sql/pglite";
 import type { AllowCheckRequest } from "@werft-ai/contracts";
 import {
   type Caller,
-  createAuthorizationPolicy,
   createPendingRequestService,
   type SessionCatalog,
+  type WorkerFence,
   type WorkerGateway,
 } from "@werft-ai/platform";
 import { testCaller } from "@werft-ai/testkit/callers";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, eq } from "drizzle-orm";
 import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
-import { createDatabaseAgentAuthority } from "./access-control/agent-authority.ts";
-import { createDatabaseIdentityReader } from "./access-control/identity-reader.ts";
-import { createPostgresSessionShareStore } from "./access-control/session-shares.ts";
 import {
   createPostgresPendingRequests,
   createSessionUnitOfWorkWithoutSurface as createPostgresSessionUnitOfWork,
   createPostgresTurnInterrupts,
   createPostgresWorkerPendingStore,
 } from "./index.ts";
-import type { Database } from "./queries.ts";
 import * as schema from "./schema.ts";
 import {
   agentCallerLimits,
@@ -35,11 +31,13 @@ import {
   turnContinuations,
   turns,
 } from "./schema.ts";
-import { carriedRefusals } from "./sessions/unspent-grants.ts";
+import { settleParkedDeliveries } from "./sessions/parked-group.ts";
+import { standingRefusals } from "./sessions/standing-refusals.ts";
 import { joinFixtureTeam } from "./testing/fixture-team.ts";
 import { testWorkerGateway, workerOf } from "./testing/gateway.ts";
 import { launchSession } from "./testing/launches.ts";
-import { person } from "./testing/people.ts";
+import { newWorkspaceAdmin, person } from "./testing/people.ts";
+import { databasePolicy } from "./testing/policy.ts";
 import { claimedSession } from "./testing/sessions.ts";
 import {
   makeFixtureRelease,
@@ -52,7 +50,6 @@ import {
 // before the call it would cover runs: on its giver, and on the caller
 // limits as they stand now.
 
-const OWNER = testCaller("00000000-0000-4000-8000-00000000000b");
 const STRANGER = testCaller("00000000-0000-4000-8000-00000000000c");
 const CATALOG: SessionCatalog = testSessionCatalog({
   provider: {
@@ -78,26 +75,15 @@ const HASH = "a".repeat(64);
 let client: PGlite;
 let db: PgliteDatabase<typeof schema>;
 let gateway: WorkerGateway;
-
-/**
- * The policy as the control host composes it, for a workspace's session.
- * The owner's own session keeps the bare policy: its test key has no row.
- */
-const policy = () => {
-  const store = db as unknown as Database;
-  return createAuthorizationPolicy({
-    identity: createDatabaseIdentityReader(store),
-    agents: createDatabaseAgentAuthority(store),
-    sessions: createPostgresSessionShareStore(store),
-  });
-};
+let owner: Caller;
 
 beforeEach(async () => {
   client = await migratedPGlite();
   db = drizzle(client, { schema });
+  owner = await newWorkspaceAdmin(db);
   gateway = testWorkerGateway(db, CATALOG, {
     pending: createPostgresWorkerPendingStore(db),
-    authorization: createAuthorizationPolicy(),
+    authorization: databasePolicy(db),
   });
 });
 
@@ -164,8 +150,8 @@ async function workspaceSession(channelId?: string) {
 
 /**
  * A session whose first turn has a permission request its starter allowed:
- * the owner's own by default, or, `inWorkspace`, one a workspace admin
- * started with the workspace's agent, which caller limits reach.
+ * the owner's own by default, or, `inWorkspace`, one of a workspace of its
+ * own, whose agent's caller limits the test sets.
  */
 async function allowedRequest(
   remember?: "session",
@@ -196,14 +182,14 @@ async function allowedRequest(
       : null;
   const by: Caller =
     workspace === null
-      ? OWNER
+      ? owner
       : anotherAdminAnswers
         ? await person(db, workspace.workspaceId, "admin")
         : managingMemberAnswers
           ? await managingMember(workspace.workspaceId)
           : workspace.by;
   const { sessionId, principal, scope } =
-    workspace ?? (await claimedSession(db, gateway, OWNER));
+    workspace ?? (await claimedSession(db, gateway, owner));
   const next = await gateway.nextInput(principal, scope);
   if (!next.input) throw new Error("no input delivered");
   const turnId = next.input.turn_id;
@@ -229,7 +215,7 @@ async function allowedRequest(
         : {}),
     },
   });
-  const authorization = workspace ? policy() : createAuthorizationPolicy();
+  const authorization = databasePolicy(db);
   const judging = testWorkerGateway(db, CATALOG, {
     pending: createPostgresWorkerPendingStore(db),
     authorization,
@@ -259,6 +245,31 @@ async function allowedRequest(
   const answered = async () =>
     (await judging.pendingControl(principal, { ...scope, answers_after: 0 }))
       .answers[0]?.answer;
+  // The worker says its run took the answer.
+  const report = () =>
+    judging.pendingControl(principal, {
+      ...scope,
+      answers_after: 0,
+      settled: [
+        {
+          request_id: requestId,
+          outcome: "answered",
+          answer_result: "applied",
+        },
+      ],
+    });
+  const withdraw = (stale: Partial<WorkerFence> = {}, named = requestId) =>
+    createPostgresWorkerPendingStore(db).withdrawAllowAtomic({
+      fence: {
+        sessionId,
+        attemptId: scope.attempt_id,
+        leaseEpoch: scope.lease_epoch,
+        executionGeneration: scope.execution_generation,
+        authRevision: scope.auth_revision,
+        ...stale,
+      },
+      requestId: named,
+    });
   // The same allow kept for the session, as an older worker asks for it.
   const older = () =>
     judging.sessionAllow(principal, {
@@ -311,6 +322,8 @@ async function allowedRequest(
     check,
     older,
     answered,
+    report,
+    withdraw,
     grantIt,
     giverIs,
     limit,
@@ -341,7 +354,7 @@ describe("who allowed a permission request", () => {
       })
       .from(pendingRequests)
       .where(eq(pendingRequests.requestId, requestId));
-    expect(row?.allowSubject).toEqual(subjectOf(OWNER.subject));
+    expect(row?.allowSubject).toEqual(subjectOf(owner.subject));
     expect(row?.sessionAllowSubject).toBeNull();
   });
 
@@ -354,8 +367,8 @@ describe("who allowed a permission request", () => {
       })
       .from(pendingRequests)
       .where(eq(pendingRequests.requestId, requestId));
-    expect(row?.allowSubject).toEqual(subjectOf(OWNER.subject));
-    expect(row?.sessionAllowSubject).toEqual(subjectOf(OWNER.subject));
+    expect(row?.allowSubject).toEqual(subjectOf(owner.subject));
+    expect(row?.sessionAllowSubject).toEqual(subjectOf(owner.subject));
   });
 });
 
@@ -396,7 +409,229 @@ describe("a grant judged again on /allow-check", () => {
     expect(await answered()).toMatchObject({ decision: "allow" });
     await demote(by);
     expect(await check("grant")).toEqual({ allowed: false });
-    expect(await answered()).toMatchObject({ decision: "deny" });
+    // Made again it asks nobody, so the model is not told it would.
+    expect(await answered()).toMatchObject({
+      decision: "deny",
+      reason: expect.stringContaining("the same call again asks nobody"),
+    });
+  });
+
+  describe("the policy's no on such an allow", () => {
+    const stored = async (requestId: string) => {
+      const [row] = await db
+        .select({
+          reason: pendingRequests.settledReason,
+          outcome: pendingRequests.settledOutcome,
+          sessionId: pendingRequests.sessionId,
+          turnId: pendingRequests.turnId,
+        })
+        .from(pendingRequests)
+        .where(eq(pendingRequests.requestId, requestId));
+      if (!row) throw new Error("no request");
+      return row;
+    };
+    const standing = async (requestId: string) => {
+      const { sessionId, turnId } = await stored(requestId);
+      return standingRefusals(db, { id: turnId, sessionId });
+    };
+    const settle = (requestId: string, reason: string | null) =>
+      db
+        .update(pendingRequests)
+        .set({
+          settledAt: new Date(),
+          settledOutcome: "answered",
+          settledReason: reason,
+        })
+        .where(eq(pendingRequests.requestId, requestId));
+    const promote = (caller: Caller) =>
+      db
+        .update(memberships)
+        .set({ role: "admin" })
+        .where(eq(memberships.userId, caller.actor?.userId ?? ""));
+    const withdrawn = [{ input_hash: HASH, outcome: "withdrawn" as const }];
+    const byAnotherAdmin = { anotherAdminAnswers: true, refusedCall: true };
+
+    test.each(["grant", "answer"] as const)(
+      "stands as a refusal though asked again, its giver an admin once more (%s)",
+      async (way) => {
+        const { by, check, grantIt, answered, requestId } =
+          await allowedRequest(undefined, byAnotherAdmin);
+        await grantIt();
+        await demote(by);
+        const no = async () =>
+          way === "grant"
+            ? expect(await check("grant")).toEqual({ allowed: false })
+            : expect(await answered()).toMatchObject({ decision: "deny" });
+        await no();
+        expect(await stored(requestId)).toMatchObject({
+          reason: "allow_refused",
+          outcome: null,
+        });
+        expect(await standing(requestId)).toEqual(withdrawn);
+        await no();
+        await promote(by);
+        await no();
+        expect(await standing(requestId)).toEqual(withdrawn);
+      },
+    );
+
+    test("is not written while the giver may approve, nor for an ordinary card's allow", async () => {
+      const allowed = await allowedRequest(undefined, byAnotherAdmin);
+      await allowed.grantIt();
+      await allowed.check("grant");
+      await allowed.answered();
+      expect((await stored(allowed.requestId)).reason).toBeNull();
+
+      const ordinary = await allowedRequest(undefined, {
+        anotherAdminAnswers: true,
+      });
+      await ordinary.grantIt();
+      await demote(ordinary.by);
+      expect(await ordinary.check("grant")).toEqual({ allowed: false });
+      expect((await stored(ordinary.requestId)).reason).toBeNull();
+      expect(await standing(ordinary.requestId)).toBeUndefined();
+    });
+
+    test.each([
+      ["an allow already spent", null, true],
+      ["a request settled before", null, false],
+      ["a request that ended for another reason", "interrupt", false],
+    ] as const)("leaves %s as it was", async (_, reason, spent) => {
+      const { requestId, withdraw, grantIt } = await allowedRequest(
+        undefined,
+        byAnotherAdmin,
+      );
+      await grantIt();
+      if (spent) {
+        await db
+          .update(permissionGrants)
+          .set({ consumedAt: new Date() })
+          .where(eq(permissionGrants.requestId, requestId));
+      } else {
+        await settle(requestId, reason);
+      }
+      const before = await stored(requestId);
+      expect(await withdraw()).toEqual({ outcome: "ok" });
+      expect(await stored(requestId)).toEqual(before);
+      expect(await standing(requestId)).toBeUndefined();
+    });
+
+    // Each case differs from an allow it is written on in one thing only.
+    test.each([
+      ["an ordinary card's allow", { refusedCall: false }],
+      ["a denial", { decision: "deny" as const }],
+    ])("is not written on %s", async (_, differs) => {
+      const { requestId, withdraw } = await allowedRequest(undefined, {
+        ...byAnotherAdmin,
+        ...differs,
+      });
+      expect(await withdraw()).toEqual({ outcome: "ok" });
+      expect((await stored(requestId)).reason).toBeNull();
+    });
+
+    test("is not written over a reason the request has already", async () => {
+      const { requestId, withdraw } = await allowedRequest(
+        undefined,
+        byAnotherAdmin,
+      );
+      await db
+        .update(pendingRequests)
+        .set({ settledReason: "interrupt" })
+        .where(eq(pendingRequests.requestId, requestId));
+      expect(await withdraw()).toEqual({ outcome: "ok" });
+      expect((await stored(requestId)).reason).toBe("interrupt");
+    });
+
+    test("is not written by another session's worker, nor kept off by another request's spent grant", async () => {
+      const own = await allowedRequest(undefined, byAnotherAdmin);
+      const other = await allowedRequest(undefined, byAnotherAdmin);
+      expect(await own.withdraw({}, other.requestId)).toEqual({
+        outcome: "ok",
+      });
+      expect((await stored(other.requestId)).reason).toBeNull();
+      await own.grantIt();
+      await db.update(permissionGrants).set({ consumedAt: new Date() });
+      await other.withdraw();
+      expect((await stored(other.requestId)).reason).toBe("allow_refused");
+    });
+
+    test("outlives the worker's report of the denial it became", async () => {
+      const { by, answered, requestId, report } = await allowedRequest(
+        undefined,
+        byAnotherAdmin,
+      );
+      await demote(by);
+      await answered();
+      await report();
+      expect(await stored(requestId)).toMatchObject({
+        reason: "allow_refused",
+        outcome: "answered",
+      });
+      expect(await standing(requestId)).toEqual(withdrawn);
+    });
+
+    test("model check: in every order of withdrawing and settling, the first one stands", async () => {
+      const { check, requestId, report, withdraw, grantIt } =
+        await allowedRequest(undefined, byAnotherAdmin);
+      const carried = (outcome: "grant_consumed" | "grant_unused") =>
+        db.transaction(async (tx) =>
+          settleParkedDeliveries(tx, {
+            rows: await tx
+              .select()
+              .from(pendingRequests)
+              .where(eq(pendingRequests.requestId, requestId)),
+            delivered: [{ request_id: requestId, outcome }],
+            at: new Date(),
+          }),
+        );
+      const steps = {
+        withdraw: () => withdraw(),
+        answered: () => report(),
+        consumed: () => carried("grant_consumed"),
+        unused: () => carried("grant_unused"),
+      };
+      const names = Object.keys(steps) as (keyof typeof steps)[];
+      const orders = names.flatMap((a) =>
+        names.flatMap((b) => names.map((c) => [a, b, c] as const)),
+      );
+      for (const order of orders) {
+        await db
+          .delete(permissionGrants)
+          .where(eq(permissionGrants.requestId, requestId));
+        await grantIt();
+        await db
+          .update(pendingRequests)
+          .set({ settledAt: null, settledOutcome: null, settledReason: null })
+          .where(eq(pendingRequests.requestId, requestId));
+        for (const [index, step] of order.entries()) {
+          await steps[step]();
+          const done = order.slice(0, index + 1);
+          const at = `${done.join(" > ")}: `;
+          const gone = done[0] === "withdraw";
+          const settled = done.some((name) => name !== "withdraw");
+          const { reason, outcome } = await stored(requestId);
+          expect(`${at}${reason} ${outcome}`).toBe(
+            `${at}${gone ? "allow_refused" : null} ${settled ? "answered" : null}`,
+          );
+          expect([at, await standing(requestId)]).toEqual([
+            at,
+            gone ? withdrawn : undefined,
+          ]);
+          expect([at, await check("grant")]).toEqual([at, { allowed: false }]);
+        }
+      }
+    }, 30_000);
+
+    test("is refused to an attempt that no longer holds the session", async () => {
+      const { requestId, withdraw } = await allowedRequest(
+        undefined,
+        byAnotherAdmin,
+      );
+      expect(await withdraw({ leaseEpoch: 99 })).toEqual({
+        outcome: "stale_epoch",
+      });
+      expect((await stored(requestId)).reason).toBeNull();
+    });
   });
 
   test("a denial of such a call stays one for the turn that carries it on, whoever gave it", async () => {
@@ -423,8 +658,8 @@ describe("a grant judged again on /allow-check", () => {
       .insert(turnContinuations)
       .values({ turnId: carrying.id, parkedTurnId: parked.id });
     await demote(by);
-    expect(await carriedRefusals(db, { id: carrying.id, sessionId })).toEqual([
-      { input_hash: HASH },
+    expect(await standingRefusals(db, { id: carrying.id, sessionId })).toEqual([
+      { input_hash: HASH, outcome: "denied" },
     ]);
   });
 
@@ -484,7 +719,7 @@ describe("a grant judged again on /allow-check", () => {
   // The turn still runs after the interrupt: the worker has not heard of it.
   const interrupt = async (sessionId: string) => {
     const accepted = await createPostgresTurnInterrupts(db).interruptAtomic({
-      principal: OWNER,
+      principal: owner,
       sessionId,
       idempotencyKey: crypto.randomUUID(),
       payloadHash: crypto.randomUUID(),

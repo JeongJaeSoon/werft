@@ -4,6 +4,7 @@ import type {
   AgentListItem,
   AgentSlackAction,
   AnswerablePendingRequest,
+  StoppedWaitItem,
 } from "@werft-ai/contracts";
 import { answerablePendingRequestsQuery } from "@werft-ai/core";
 import { useWerft } from "@werft-ai/react";
@@ -34,6 +35,8 @@ import {
 import {
   ArrowRight,
   CircleHelp,
+  CirclePause,
+  Lightbulb,
   type LucideIcon,
   ShieldCheck,
   Wrench,
@@ -46,8 +49,11 @@ import {
   useRef,
   useState,
 } from "react";
-import { AgentTile } from "../components/agent-avatar.tsx";
+import { AgentTile, HiddenAgentTile } from "../components/agent-avatar.tsx";
+import { useInboxProposals } from "../components/inbox-proposals.ts";
+import { StoppedWait } from "../components/stopped-wait.tsx";
 import { ToastProvider, useNotify } from "../components/toast.tsx";
+import { isLate, LATE, useWaitText } from "../components/wait-time.ts";
 import {
   useInboxDockerNotices,
   useInboxSetups,
@@ -59,33 +65,46 @@ import {
   useI18n,
 } from "../i18n/i18n.tsx";
 import { objectParticle } from "../i18n/korean-particle.ts";
+import { type InboxProposal, ProposalInboxDetail } from "./inbox-proposal.tsx";
 import { loadError, useUnavailable } from "./sessions.tsx";
 
-const TABS = ["all", "approval", "question", "setup"] as const;
+const TABS = [
+  "all",
+  "approval",
+  "question",
+  "stopped",
+  "suggestion",
+  "setup",
+] as const;
 type InboxTab = (typeof TABS)[number];
 
 const TAB_LABEL = {
   all: "inbox.tab.all",
   approval: "inbox.tab.approval",
   question: "inbox.tab.question",
+  stopped: "inbox.tab.stopped",
+  suggestion: "inbox.tab.suggestion",
   setup: "inbox.tab.setup",
 } as const satisfies Record<InboxTab, MessageKey>;
 
-const MINUTE = 60_000;
-/** Past this wait a request is drawn in the attention colour. */
-const LATE_AFTER = 60 * MINUTE;
+type Kind = Exclude<InboxTab, "all">;
 
-type Kind = "approval" | "question" | "setup";
-
-/** One line of the list: a request to answer, or setup an agent waits on. */
+/**
+ * One line of the list: a request to answer, work of the reader's that
+ * stopped waiting, a proposal, or setup an agent waits on.
+ */
 interface Row {
   readonly id: string;
   readonly kind: Kind;
   readonly title: string;
   readonly agent: string;
-  /** When it began waiting; setup has no start the API tells. */
+  /** `agent` says that there is one and not which. */
+  readonly agentHidden?: boolean;
+  /** When it began waiting; a proposal waits on no one, and setup has no start the API tells. */
   readonly since: string | null;
   readonly request?: AnswerablePendingRequest;
+  readonly stopped?: StoppedWaitItem;
+  readonly proposal?: InboxProposal;
   readonly setup?: {
     readonly agent: AgentListItem;
     readonly action: AgentSlackAction;
@@ -96,6 +115,8 @@ interface Row {
 const KIND_ICON = {
   approval: ShieldCheck,
   question: CircleHelp,
+  stopped: CirclePause,
+  suggestion: Lightbulb,
   setup: Wrench,
 } as const satisfies Record<Kind, LucideIcon>;
 
@@ -150,7 +171,9 @@ function Inbox() {
   const search = useSearch({ strict: false });
   const read = useQuery(answerablePendingRequestsQuery(client));
   const setups = useInboxSetups();
+  const proposals = useInboxProposals();
   const now = useMinute(true);
+  const waitText = useWaitText();
 
   const requestRows: Row[] = [...(read.data?.items ?? [])]
     .sort(
@@ -161,7 +184,10 @@ function Inbox() {
       id: `${item.session_id}:${item.request.request_id}`,
       kind: item.request.kind === "permission" ? "approval" : "question",
       title: item.session_title ?? shortSessionId(item.session_id),
-      agent: item.agent_name ?? t("session.agent.none"),
+      agent:
+        item.agent_name ??
+        t(item.agent_hidden ? "session.agent.hidden" : "session.agent.none"),
+      agentHidden: item.agent_name === null && item.agent_hidden === true,
       since: item.request.created_at,
       request: item,
     }));
@@ -178,6 +204,15 @@ function Inbox() {
     since: null,
     setup,
   }));
+  const stoppedRows: Row[] = (read.data?.stopped_waits ?? []).map((wait) => ({
+    id: `stopped:${wait.wait_id}`,
+    kind: "stopped",
+    title: wait.session_title ?? shortSessionId(wait.session_id),
+    agent: wait.agent_name ?? t("session.agent.hidden"),
+    agentHidden: wait.agent_name === null,
+    since: wait.stopped_at,
+    stopped: wait,
+  }));
   const dockerRows: Row[] = useInboxDockerNotices().map((notice) => ({
     id: `docker:${notice.agent_id}:${notice.repository_id}`,
     kind: "setup",
@@ -189,14 +224,30 @@ function Inbox() {
     since: null,
     docker: { agentId: notice.agent_id, repository: notice.repository_id },
   }));
-  // What waits on a person comes first, longest first; setup waits on no one.
-  const items = [...requestRows, ...setupRows, ...dockerRows];
+  const proposalRows: Row[] = proposals.items.map((proposal) => ({
+    id: `proposal:${proposal.id}`,
+    kind: "suggestion",
+    title: proposal.title ?? "",
+    agent: proposal.agent_name,
+    since: null,
+    proposal,
+  }));
+  // What waits on a person comes first, longest first; the rest waits on no one.
+  const items = [
+    ...requestRows,
+    ...stoppedRows,
+    ...proposalRows,
+    ...setupRows,
+    ...dockerRows,
+  ];
   const count = (kind: Kind) =>
     items.filter((item) => item.kind === kind).length;
   const counts = {
     all: items.length,
     approval: count("approval"),
     question: count("question"),
+    stopped: count("stopped"),
+    suggestion: count("suggestion"),
     setup: count("setup"),
   };
   // A kind with nothing waiting has no tab; "all" always stays.
@@ -229,6 +280,17 @@ function Inbox() {
   const picked = holding
     ? going.item
     : listed.find((item) => item.id === effectiveId);
+
+  // What the panel shows now, for a proposal's answer that comes later: it
+  // moves the pick or the screen only if the person still looks at that
+  // proposal, so not once they have left the inbox.
+  const viewingRef = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    viewingRef.current = effectiveId;
+    return () => {
+      viewingRef.current = undefined;
+    };
+  }, [effectiveId]);
 
   // After an answer, the keyboard goes to the request now picked.
   useEffect(() => {
@@ -283,32 +345,41 @@ function Inbox() {
     setFocusId(after ?? prior ?? ids[0] ?? null);
   });
 
-  const waitText = (since: string) => {
-    const minutes = Math.max(0, Math.floor((now - Date.parse(since)) / MINUTE));
-    const hours = Math.floor(minutes / 60);
-    const rest = minutes % 60;
-    if (hours > 0 && rest > 0)
-      return t("inbox.wait.hoursMinutes", { hours, minutes: rest });
-    if (hours > 0) return t("inbox.wait.hours", { hours });
-    return minutes === 0
-      ? t("inbox.wait.now")
-      : t("inbox.wait.minutes", { minutes });
-  };
-  const isLate = (since: string | null) =>
-    since !== null && now - Date.parse(since) > LATE_AFTER;
   const kindWord = (kind: Kind) => t(TAB_LABEL[kind]);
+  const received = (proposal: InboxProposal) =>
+    t("inbox.received", {
+      time: formatTableDateTime(proposal.opened_at, locale, {
+        now,
+        inSentence: true,
+      }),
+    });
+  // The row after, else before. The last row of a tab takes the tab with it:
+  // "all" shows, and the next row is one of its rows.
+  const nextAfter = (id: string) => {
+    const among = listed.length > 1 ? listed : items;
+    const at = among.findIndex((item) => item.id === id);
+    return (among[at + 1] ?? among[at - 1])?.id;
+  };
+  const leave = (next: string | undefined) => {
+    setGoing(null);
+    setPickedId(next);
+    setSheet(false);
+    setFocusId(next ?? null);
+  };
   const waited = (item: Row) =>
-    item.since === null ? (
+    item.proposal ? (
+      <span>{received(item.proposal)}</span>
+    ) : item.since === null ? (
       <>
         <span aria-hidden="true">—</span>
         <span className="sr-only">{t("inbox.setup.noWait")}</span>
       </>
     ) : (
       <span
-        className={cn(isLate(item.since) && LATE)}
-        data-late={isLate(item.since) || undefined}
+        className={cn(isLate(item.since, now) && LATE)}
+        data-late={isLate(item.since, now) || undefined}
       >
-        {waitText(item.since)}
+        {waitText(item.since, now)}
       </span>
     );
 
@@ -417,6 +488,22 @@ function Inbox() {
                             >
                               {item.title}
                             </Link>
+                          ) : item.stopped ? (
+                            <Link
+                              to="/sessions/$id"
+                              params={{ id: item.stopped.session_id }}
+                              {...linkProps}
+                            >
+                              {item.title}
+                            </Link>
+                          ) : item.proposal ? (
+                            <Link
+                              to="/inbox"
+                              search={{ tab: "suggestion" } as never}
+                              {...linkProps}
+                            >
+                              {item.title}
+                            </Link>
                           ) : item.setup ? (
                             <Link {...setupTarget(item.setup)} {...linkProps}>
                               {item.title}
@@ -433,7 +520,7 @@ function Inbox() {
                       </TableCell>
                       <TableCell>
                         <span className="inline-flex items-center gap-2 align-middle">
-                          <AgentTile name={item.agent} />
+                          <RowAgentTile row={item} />
                           {item.agent}
                         </span>
                       </TableCell>
@@ -449,6 +536,27 @@ function Inbox() {
           <p className="m-0 text-caption text-muted-foreground">
             {t("inbox.more", { count: read.data.items.length })}
           </p>
+        ) : null}
+        {proposals.more ? (
+          <p className="m-0 text-caption text-muted-foreground">
+            {t("inbox.proposal.more", { count: proposals.items.length })}
+          </p>
+        ) : null}
+        {proposals.error ? (
+          <div
+            role="alert"
+            className="flex flex-wrap items-center gap-2 text-caption text-muted-foreground"
+          >
+            {t("inbox.proposal.loadFailed")}
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={proposals.retry}
+            >
+              {t("inbox.proposal.retry")}
+            </Button>
+          </div>
         ) : null}
       </>
     );
@@ -480,17 +588,34 @@ function Inbox() {
                   </div>
                   <p className="m-0 flex flex-wrap items-center gap-x-1.5 text-caption text-subtle-foreground">
                     <span className="inline-flex items-center gap-1.5">
-                      <AgentTile name={picked.agent} />
+                      <RowAgentTile row={picked} />
                       {picked.agent}
                     </span>
                     <span aria-hidden="true">·</span>
-                    {picked.since === null ? (
+                    {picked.proposal ? (
+                      <>
+                        <span>{received(picked.proposal)}</span>
+                        {picked.proposal.routine ? (
+                          <>
+                            <span aria-hidden="true">·</span>
+                            <span>
+                              {t("inbox.proposal.routine", {
+                                routine: picked.proposal.routine.name,
+                              })}
+                            </span>
+                          </>
+                        ) : null}
+                      </>
+                    ) : picked.since === null ? (
                       <span>{t("inbox.setup.role")}</span>
                     ) : (
-                      <span className={cn(isLate(picked.since) && LATE)}>
-                        {t("inbox.waitedSuffix", {
-                          wait: waitText(picked.since),
-                        })}
+                      <span className={cn(isLate(picked.since, now) && LATE)}>
+                        {t(
+                          picked.stopped
+                            ? "inbox.stopped.since"
+                            : "inbox.waitedSuffix",
+                          { wait: waitText(picked.since, now) },
+                        )}
                       </span>
                     )}
                     {picked.request?.request.kind === "permission" ? (
@@ -523,25 +648,17 @@ function Inbox() {
                         showInput: t("inbox.showInput"),
                       }}
                       onSend={() => {
-                        // The last row of a tab takes the tab with it: "all" shows,
-                        // and the next row is one of its rows.
-                        const among = listed.length > 1 ? listed : items;
-                        const at = among.findIndex(
-                          (item) => item.id === picked.id,
-                        );
-                        const next = among[at + 1] ?? among[at - 1];
-                        nextRef.current = next?.id;
+                        nextRef.current = nextAfter(picked.id);
                         setPickedId(picked.id);
                         setGoing({ id: picked.id, item: picked });
                       }}
                       onSettled={(taken) => {
-                        const next = nextRef.current;
-                        setGoing(null);
-                        if (!taken) return;
-                        setPickedId(next);
+                        if (!taken) {
+                          setGoing(null);
+                          return;
+                        }
                         notify(t("inbox.answered"));
-                        setSheet(false);
-                        setFocusId(next ?? null);
+                        leave(nextRef.current);
                       }}
                     />
                     <InboxContext
@@ -558,6 +675,29 @@ function Inbox() {
                       clock={(at) => formatTableDateTime(at, locale, { now })}
                     />
                   </>
+                ) : picked.stopped ? (
+                  <StoppedWait wait={picked.stopped} />
+                ) : picked.proposal ? (
+                  <ProposalInboxDetail
+                    key={picked.id}
+                    proposal={picked.proposal}
+                    onPressed={(sessionId) => {
+                      if (viewingRef.current !== picked.id) return;
+                      if (sessionId !== undefined) {
+                        void navigate({
+                          to: "/sessions/$id",
+                          params: { id: sessionId },
+                        });
+                        return;
+                      }
+                      setPickedId(picked.id);
+                      setGoing({ id: picked.id, item: picked });
+                    }}
+                    onSkipped={() => {
+                      if (viewingRef.current === picked.id)
+                        leave(nextAfter(picked.id));
+                    }}
+                  />
                 ) : picked.setup ? (
                   <SetupDetail setup={picked.setup} />
                 ) : picked.docker ? (
@@ -586,8 +726,6 @@ function Inbox() {
   );
 }
 
-const LATE = "text-(color:--werft-tone-attention-fg)";
-
 const EMPTY = "m-0 py-8 text-description text-muted-foreground";
 
 const dockerTarget = (agentId: string) =>
@@ -596,6 +734,9 @@ const dockerTarget = (agentId: string) =>
     params: { id: agentId },
     search: { tab: "settings" },
   }) as const;
+
+const RowAgentTile = ({ row }: { readonly row: Row }) =>
+  row.agentHidden ? <HiddenAgentTile /> : <AgentTile name={row.agent} />;
 
 /** Where a setup row leads: the agent's Slack tab, or the team that owns the managing channel. */
 function setupTarget({
