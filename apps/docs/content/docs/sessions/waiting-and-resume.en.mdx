@@ -246,7 +246,7 @@ A turn that read [posts in other channels](/integrations/slack-use#other-channel
 - **Connections**: The other agent works with the repositories and MCP servers connected to it.
 - **Approvals**: Only the person who first asked can answer an approval request in handed work. They are told by Slack direct message. If they have no linked Slack account, or the agent has no Slack app, the request is only on the web. What the first agent writes never counts as an approval.
 - **Cost**: It is paid from the [monthly budget](/usage-and-limits) of the agent that does the work. If that budget is 0 or used up, the work does not start and comes straight back.
-- **Who can see it**: Only people who can see the session or conversation that handed the work over, and can use the agent that does it. When the first one's audience narrows, this one narrows with it. The sharing of a session with handed work cannot be changed on its own.
+- **Who can see it**: Only people who can see the session or conversation that handed the work over, and can use the agent that does it. When a session made on the web or through the API hands work over, only the person who asked, workspace admins, and the admins and managing team of the agent that does it are among them. When the first one's audience narrows, this one narrows with it. The sharing of a session with handed work cannot be changed on its own.
 
 ### When it stops
 
@@ -258,7 +258,7 @@ A turn that read [posts in other channels](/integrations/slack-use#other-channel
 | The two agents say the same thing three times, or ask and answer for 30 minutes with no result, not counting the time the other agent works | The agent that handed the work over says what it needs, and the two write nothing more until a person does |
 | The Slack message the request came from is deleted | The handed work ends, and what the two wrote is removed |
 
-The screens of both sessions show who was handed what, how far it is, and what the two wrote. Someone who cannot see the session with the handed work sees only the agents' names and how many messages there were. The screens call [`GET /v1/sessions/{id}/handoffs`](/reference/http-api/sessions/listSessionHandoffs), which takes a web sign-in only and refuses API keys.
+The screens of both sessions show who was handed what, how far it is, and what the two wrote. Someone who cannot see the session with the handed work sees only the agents' names and how many messages there were. The screens call [`GET /v1/sessions/{id}/handoffs`](/reference/http-api/sessions/listSessionHandoffs), which takes a web sign-in only and refuses API keys. For what a Slack thread shows, see [Have it hand work to another agent](/integrations/slack-use#handoffs).
 
 ## Sessions auto-paused for heavy token use
 
