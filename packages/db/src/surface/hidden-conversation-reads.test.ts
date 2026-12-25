@@ -21,6 +21,7 @@ import { createPostgresTaskProposalStore } from "../conversations/task-proposals
 import { timelineReplies } from "../conversations/timeline-replies.ts";
 import { createPostgresAgentGitHubStore } from "../github/agent-github.ts";
 import {
+  createPostgresEndingNoticeStore,
   createPostgresSessionCleanupAdmin,
   createPostgresSessionReader,
   createPostgresStoppedWaitStore,
@@ -110,6 +111,16 @@ async function fill(topic: HidingTopic, word: string, threadTs: string) {
       ${world.agentId}::uuid, ${sessionId}::uuid, 1, 'pr_checks', 'acme/other',
       2, NULL, 'ended', 'expired', now(), 'user', ${idOf(world.member)},
       now() + interval '1 day')`);
+  const endingId = randomUUID();
+  await db.execute(sql`
+    INSERT INTO session_endings (receipt_id, session_id, open_push_ids, work,
+      told_at, gone_at)
+    VALUES (${endingId}::uuid, ${sessionId}::uuid, '{}'::uuid[],
+      '[{"kind": "other", "outcome": "unknown"}]'::jsonb, now(), now())`);
+  await db.execute(sql`
+    INSERT INTO session_ending_notices (receipt_id, user_id, asked_as, way)
+    VALUES (${endingId}::uuid, ${idOf(world.member)}::uuid, 'requester',
+      'inbox')`);
   const [memory] = rowsOf<{ id: string }>(
     await db.execute(sql`
       INSERT INTO memory_documents (id, workspace_id, scope, agent_id, path,
@@ -236,6 +247,13 @@ const READS: Record<string, () => Promise<unknown>> = {
     createPostgresStoppedWaitStore(db).list({
       workspaceId: world.workspaceId as WorkspaceId,
       askedBy: idOf(world.member) as UserId,
+      viewer,
+      limit: 10,
+    }),
+  "what of an ended session a person is told of": () =>
+    createPostgresEndingNoticeStore(db).list({
+      workspaceId: world.workspaceId as WorkspaceId,
+      userId: idOf(world.member) as UserId,
       viewer,
       limit: 10,
     }),
