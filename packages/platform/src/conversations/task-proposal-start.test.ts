@@ -34,6 +34,7 @@ import {
 } from "./source-sets.ts";
 import {
   CARD_DONE_WHEN,
+  CHANGES_LINE,
   PROPOSAL_READS_LABEL,
   PROPOSED_TASK_LINE,
   type ProposalPresserJudgment,
@@ -125,9 +126,12 @@ let standingsNow: (
   sources: StoredSourceSet | null,
 ) => Promise<AuthorStanding[]>;
 
+const spokenIn = (language: string) =>
+  `This was offered to people in ${language}. Write to them in ${language}, unless your settings or your instructions name another language to answer in, or a person writes to you in another.`;
+
 /** What a task opened from the proposal alone is asked. */
 const draftText = () =>
-  `${PROPOSED_TASK_LINE}\n<<<DATA\n| Goal: ${proposal.draft.goal}\n| Done when: ${proposal.draft.doneWhen}\nDATA>>>`;
+  `${PROPOSED_TASK_LINE}\n<<<DATA\n| Goal: ${proposal.draft.goal}\n| Done when: ${proposal.draft.doneWhen}\nDATA>>>\n\n${spokenIn("English")}`;
 
 const presser = () => crypto.randomUUID();
 let PRESSER: string;
@@ -522,6 +526,50 @@ describe("a press of a proposal's [Start]", () => {
     expect(recorded).toEqual([proposal.startedSessionId as string]);
     expect(told).toEqual([]);
   });
+
+  test("one that would change something is asked for a pull request, before the starter's words; one that only reads is not", async () => {
+    proposal.draft.changes = true;
+    const words = { text: "no pull request, please", ts: SOURCE };
+    expect(await run(press(), words)).toBe("started");
+    const [head, changes, language, said, ...rest] = (
+      opened[0]?.opening.message ?? ""
+    ).split("\n\n");
+    expect([head, language].join("\n\n")).toBe(draftText());
+    expect(changes).toBe(CHANGES_LINE);
+    expect([said, rest]).toEqual([`${STARTER_WORDS_LABEL}\n${words.text}`, []]);
+    for (const told of [
+      "do not wait to be asked again",
+      "push it and open the pull request. Never merge it.",
+      "Open none when a person wants none, when you may not push there, or when you have no tool that opens one",
+      "it is only in this session's workspace, which no person can open or push from",
+    ]) {
+      expect(CHANGES_LINE).toContain(told);
+    }
+
+    proposal.state = "open";
+    proposal.draft.changes = false;
+    held = null;
+    expect(await run()).toBe("started");
+    expect(opened[1]?.opening.message).toBe(draftText());
+  });
+
+  test.each([
+    ["야간 빌드가 계속 실패해요. 원인을 찾아볼까요?", "Korean"],
+    ["夜間ビルドが失敗し続けています。原因を調べましょうか？", "Japanese"],
+    ["The nightly build keeps failing; may I look into it?", "English"],
+    ["nightly build #412", null],
+  ])(
+    "its task is told the language its card spoke, whatever the draft is in: %s",
+    async (offered, language) => {
+      proposal.offered = offered;
+      expect(await run()).toBe("started");
+      const message = opened[0]?.opening.message ?? "";
+      const draft = draftText().split("\n\n")[0];
+      expect(message).toBe(
+        language === null ? `${draft}` : `${draft}\n\n${spokenIn(language)}`,
+      );
+    },
+  );
 
   test.each(["sandbox", "acme/werft-sandbox", "werft-sandbox"])(
     "a draft naming a repository the agent may use opens the task on its id: %s",
@@ -1035,7 +1083,7 @@ describe("a press of a proposal's [Start]", () => {
         sessionId: made,
         idempotencyKey: `proposal_start:${proposal.proposalId}`,
         body: {
-          message: `${PROPOSED_TASK_LINE}\n<<<DATA\n| Goal: find why the nightly build fails\n| Done when: the cause is written up in the thread\nDATA>>>`,
+          message: `${PROPOSED_TASK_LINE}\n<<<DATA\n| Goal: find why the nightly build fails\n| Done when: the cause is written up in the thread\nDATA>>>\n\n${spokenIn("English")}`,
           mode: "enqueue",
         },
       });
@@ -1276,6 +1324,8 @@ describe("a reply read as starting the proposal", () => {
         `| Done when: ${proposal.draft.doneWhen}`,
         "DATA>>>",
         "",
+        spokenIn("English"),
+        "",
         STARTER_WORDS_LABEL,
         words.text,
       ].join("\n"),
@@ -1292,6 +1342,22 @@ describe("a reply read as starting the proposal", () => {
     expect(infos.map((i) => i.message)).toContain(
       "Task proposal's done-when left out: too long",
     );
+  });
+
+  test("the notes on its changes and its language stay when only the time it is done is left out, and go before the words do", async () => {
+    const bytes = (text: string) => new TextEncoder().encode(text).length;
+    proposal.draft.changes = true;
+    const goal = `${PROPOSED_TASK_LINE}\n<<<DATA\n| Goal: ${proposal.draft.goal}\nDATA>>>`;
+    const said = `\n\n${STARTER_WORDS_LABEL}\n`;
+    const noted = `${goal}\n\n${CHANGES_LINE}\n\n${spokenIn("English")}${said}`;
+    const fits = "w".repeat(MESSAGE_MAX_BYTES - bytes(noted));
+    expect(await run(press(), { text: fits, ts: REPLY })).toBe("started");
+    expect(opened[0]?.opening.message).toBe(`${noted}${fits}`);
+
+    proposal.state = "open";
+    held = null;
+    expect(await run(press(), { text: `${fits}w`, ts: REPLY })).toBe("started");
+    expect(opened[1]?.opening.message).toBe(`${goal}${said}${fits}w`);
   });
 
   test("its starter's next press after a refusal waiting may clear reads the reply again from Slack, and the task's first turn carries it as it is now", async () => {

@@ -1619,7 +1619,6 @@ const proposalStarts = {
   consoleOrigin,
   lookAroundTargets: wireLookAroundTargetReader(db, github),
   channelReads,
-  outsidersIn: channelReads.outsidersIn,
 };
 const conversationRuntime = runtimeCanEnroll();
 const conversationTurnNotifier = conversationRuntime
@@ -1777,6 +1776,7 @@ const conversationReads = wireConversationReads({
   sharing: slackChannelKinds,
   catalog,
   channels: channelReads,
+  consoleOrigin,
   logger,
 });
 const agentMemory = createMemoryService(

@@ -11,6 +11,7 @@ import {
 } from "@werft-ai/db";
 import {
   type AgentWorkspaceMcpStore,
+  type ChannelReadAudience,
   channelSharingNow,
   conversationAgentText,
   createConversationReadTools,
@@ -65,7 +66,15 @@ export function wireConversationReads(
       | "serversOnOf"
       | "contexts"
       | "sharingOf"
+      | "outsidersIn"
+      | "consoleOrigin"
+      | "channels"
     > & {
+      /** The channel reads, and who is in the turn's channel. */
+      channels: NonNullable<ReadToolDeps["channels"]> &
+        Pick<ChannelReadAudience, "outsidersIn">;
+      /** Named by every caller: without it a task may have no link. */
+      consoleOrigin: string | null;
       db: Parameters<typeof agentRepositoriesOn>[0];
       gate: Parameters<typeof waitReaderOf>[1];
       logger: NonNullable<
@@ -118,7 +127,9 @@ export function wireConversationReads(
       store,
       threads: deps.threads,
       door: deps.door,
-      ...(deps.channels === undefined ? {} : { channels: deps.channels }),
+      channels: deps.channels,
+      outsidersIn: deps.channels?.outsidersIn,
+      consoleOrigin: deps.consoleOrigin,
       contexts,
       events: deps.events,
       repositories: repositories.reads,

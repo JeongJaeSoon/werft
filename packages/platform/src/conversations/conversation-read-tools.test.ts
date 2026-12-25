@@ -13,6 +13,7 @@ import {
   conversationTurnLeaseIdSchema,
   type SlackChannelSharing,
   type SseEvent,
+  slackMessageUrl,
 } from "@werft-ai/contracts";
 import type { ConversationRepositoryRead } from "@werft-ai/contracts/repository-reads";
 import type { SessionViewer } from "../sessions/ports/session-share-store.ts";
@@ -24,7 +25,7 @@ import {
   TASK_PROGRESS_EVENT_COUNT,
 } from "./conversation-read-tools.ts";
 import type {
-  ConversationOpenTask,
+  ConversationListedTask,
   ConversationReadToolStore,
   ConversationThreadRead,
   ConversationThreadTask,
@@ -59,12 +60,15 @@ function turnOf(
   };
 }
 
-const openTask = (title: string): ConversationOpenTask => ({
+const openTask = (title: string): ConversationListedTask => ({
   sessionId: crypto.randomUUID(),
   title,
   titleSources: [],
   status: "running",
   createdAt: new Date(0),
+  threadTs: null,
+  closedToGuests: false,
+  pullRequest: null,
 });
 
 const WITHHELD = {
@@ -74,7 +78,10 @@ const WITHHELD = {
 } as const;
 
 /** The service over doubles the test sets as it goes. */
-function setup(turn: ConversationToolTurn = turnOf()) {
+function setup(
+  turn: ConversationToolTurn = turnOf(),
+  consoleOrigin: string | null = null,
+) {
   const state = {
     admission: { outcome: "admitted", turn } as ConversationToolAdmission,
     thread: {
@@ -97,7 +104,8 @@ function setup(turn: ConversationToolTurn = turnOf()) {
       sources: SourceKey[];
     }[],
     records: [] as ConversationTurnRecord[],
-    tasks: [] as ConversationOpenTask[],
+    tasks: [] as ConversationListedTask[],
+    outsiders: "unknown" as "absent" | "present" | "unknown",
     threadTask: null as ConversationThreadTask | null,
     posted: [] as string[],
     deletedReplyTurns: [] as string[],
@@ -132,6 +140,7 @@ function setup(turn: ConversationToolTurn = turnOf()) {
     marked: [] as string[],
     doors: [] as unknown[],
     viewers: [] as (SessionViewer | null)[],
+    outsiderAsks: [] as unknown[],
     decisions: [] as unknown[],
     taskAsks: [] as unknown[],
     postedAsks: [] as string[][],
@@ -259,6 +268,11 @@ function setup(turn: ConversationToolTurn = turnOf()) {
       searchCopied: async () => "look it up",
       call: async () => ({ outcome: "not_holder" }),
     },
+    async outsidersIn(channel) {
+      seen.outsiderAsks.push(channel);
+      return state.outsiders;
+    },
+    consoleOrigin,
     now: () => new Date("2026-11-25T00:00:00.000Z"),
   });
   const call = (tool: ConversationReadTool) =>
@@ -686,6 +700,9 @@ describe("createConversationReadTools", () => {
         titleSources: [placeSource(at("90.0"))],
         status: "running",
         createdAt: new Date("2026-11-24T00:00:00.000Z"),
+        threadTs: "90.000100",
+        closedToGuests: false,
+        pullRequest: "open",
       },
     ];
     expect(await s.data("list_open_tasks")).toEqual({
@@ -697,9 +714,12 @@ describe("createConversationReadTools", () => {
           name: "deploy",
           status: "running",
           created_at: "2026-11-24T00:00:00.000Z",
+          link: slackMessageUrl("C1", "90.000100"),
+          pull_request: "open",
         },
       ],
     });
+    expect(s.seen.outsiderAsks).toEqual([]);
     expect(s.seen.viewers).toEqual([
       {
         userId: s.turn.requester.id,
@@ -710,6 +730,100 @@ describe("createConversationReadTools", () => {
     ]);
     // The title's message is held by whoever read the title.
     expect(s.seen.added).toEqual([[placeSource(at("90.0"))]]);
+  });
+
+  test("an open task is linked by its thread here, else by its page in the console, and one that opened no pull request says so", async () => {
+    const elsewhere = openTask("elsewhere");
+    const here = { ...openTask("here"), threadTs: "90.000100" };
+    const origin = "https://console.example";
+    const listed = async (turn: ConversationToolTurn, at: string | null) => {
+      const s = setup(turn, at);
+      s.state.tasks = [here, elsewhere];
+      const { tasks } = await s.data("list_open_tasks");
+      return (tasks as Record<string, unknown>[]).map((task) => [
+        task.link,
+        task.pull_request,
+      ]);
+    };
+    const page = `${origin}/sessions/${elsewhere.sessionId}`;
+    expect(await listed(turnOf(), origin)).toEqual([
+      [slackMessageUrl("C1", "90.000100"), "none"],
+      [page, "none"],
+    ]);
+    expect((await listed(turnOf(), null))[1]).toEqual([null, "none"]);
+    // A DM's threads are in the channel of the turn's own.
+    const dm = turnOf({
+      place: { kind: "dm", personUserId: crypto.randomUUID() },
+      thread: { teamId: "T1", channelId: "D1", ts: "1.0" },
+    });
+    expect(await listed(dm, origin)).toEqual([
+      [slackMessageUrl("D1", "90.000100"), "none"],
+      [page, "none"],
+    ]);
+  });
+
+  test.each([
+    ["absent", true],
+    ["present", false],
+    ["unknown", false],
+  ] as const)(
+    "a task a guest does not see, with outsiders %s in the channel, is told of and handed to: %p",
+    async (outsiders, told) => {
+      const s = setup();
+      s.state.outsiders = outsiders;
+      const closed = {
+        ...openTask("closed"),
+        title: null,
+        closedToGuests: true,
+        threadTs: "90.000100",
+      };
+      const open = openTask("open");
+      s.state.tasks = [closed, open];
+      const ids = async () =>
+        ((await s.data("list_open_tasks")).tasks as { task_id: string }[]).map(
+          (task) => task.task_id,
+        );
+      expect(await ids()).toEqual(
+        told ? [closed.sessionId, open.sessionId] : [open.sessionId],
+      );
+      expect(s.seen.outsiderAsks).toEqual([
+        {
+          workspaceId: s.turn.workspaceId,
+          agentId: s.turn.agentId,
+          installationId: "install-1",
+          teamId: "T1",
+          channelId: "C1",
+        },
+      ]);
+      expect(
+        await s.decide({
+          tool: "route_to_task",
+          task_id: closed.sessionId,
+          reason: "its",
+        }),
+      ).toEqual(
+        told
+          ? { outcome: "accepted" }
+          : { outcome: "refused", reason: "unknown_task" },
+      );
+      // Everybody in its own thread knows of it.
+      closed.threadTs = thread.ts;
+      expect(await ids()).toEqual([closed.sessionId, open.sessionId]);
+    },
+  );
+
+  test("in a DM, which is its person's, such a task is told of with nothing asked; with no install, only the others are", async () => {
+    const closed = { ...openTask("closed"), closedToGuests: true };
+    for (const [turn, count] of [
+      [turnOf({ place: { kind: "dm", personUserId: "u1" } }), 1],
+      [turnOf({ installationId: null }), 0],
+    ] as const) {
+      const s = setup(turn);
+      s.state.outsiders = "absent";
+      s.state.tasks = [closed];
+      expect((await s.data("list_open_tasks")).tasks).toHaveLength(count);
+      expect(s.seen.outsiderAsks).toEqual([]);
+    }
   });
 
   test("the summary and turn records add what they came from to the turn's sources", async () => {
@@ -822,7 +936,7 @@ describe("createConversationReadTools", () => {
       const other = openTask("another thread's task");
       s.state.channelSharing = sharing;
       s.state.tasks = [own, other];
-      const route = (task: ConversationOpenTask) =>
+      const route = (task: { sessionId: string }) =>
         s.decide({
           tool: "route_to_task",
           task_id: task.sessionId,
@@ -834,15 +948,25 @@ describe("createConversationReadTools", () => {
         reason: "unknown_task",
       });
       s.state.threadTask = {
-        ...own,
+        sessionId: own.sessionId,
+        title: own.title,
+        titleSources: [],
+        status: own.status,
+        createdAt: own.createdAt,
         ownerId: "o",
         ended: false,
         told: false,
         eventsAfter: undefined,
       };
-      expect(await s.data("list_open_tasks")).toMatchObject({
-        tasks: [{ name: "this thread's task" }],
-      });
+      // No more of it than its thread shows: neither link nor pull request.
+      expect((await s.data("list_open_tasks")).tasks).toEqual([
+        {
+          task_id: own.sessionId,
+          name: "this thread's task",
+          status: "running",
+          created_at: "1970-01-01T00:00:00.000Z",
+        },
+      ]);
       expect(await route(own)).toEqual({ outcome: "accepted" });
       // What it reads as does not say it ended: one that failed takes work.
       s.state.threadTask = { ...s.state.threadTask, status: "failed" };
@@ -1405,15 +1529,7 @@ describe("what a By The Way turn may not do", () => {
   test("it may not put input into the task: route_to_task is refused", async () => {
     const s = setup(btwTurn());
     const taskId = crypto.randomUUID();
-    s.state.tasks = [
-      {
-        sessionId: taskId,
-        title: "deploy",
-        titleSources: [],
-        status: "running",
-        createdAt: new Date("2026-12-08T00:00:00.000Z"),
-      },
-    ];
+    s.state.tasks = [{ ...openTask("deploy"), sessionId: taskId }];
     expect(
       await s.decide({ tool: "route_to_task", task_id: taskId, reason: "its" }),
     ).toEqual({ outcome: "refused", reason: "tool_not_allowed" });
@@ -1547,13 +1663,7 @@ describe("the decision tools as the control host answers them", () => {
     },
     { tool: "no_reply", reason: "not for the agent" },
   ];
-  const task = (sessionId: string): ConversationOpenTask => ({
-    sessionId,
-    title: "deploy",
-    titleSources: [],
-    status: "running",
-    createdAt: new Date("2026-11-24T00:00:00.000Z"),
-  });
+  const task = (sessionId: string) => ({ ...openTask("deploy"), sessionId });
 
   test("a person's turn may make each of the four, counted as a tool call and written as the turn's record", async () => {
     for (const decision of ALL) {

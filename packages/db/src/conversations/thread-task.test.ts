@@ -24,10 +24,13 @@ import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import {
   agentReleases,
+  channelContexts,
+  conversations,
   deletedSources,
   events,
   sessionEventArchives,
   sessionLinks,
+  sessionOutcomes,
   sessionShares,
   sessions,
   slackApps,
@@ -366,6 +369,96 @@ describe("the thread's task a By The Way turn reads", () => {
     expect((await taskIn(turnIn(ts, { place: dm }), viewer))?.sessionId).toBe(
       id,
     );
+  });
+
+  test("an open task comes with its open thread in the turn's channel or DM, whether guests see it, and its newest pull request", async () => {
+    const parent = conversationIdSchema.parse(randomUUID());
+    await db.insert(channelContexts).values({
+      id: randomUUID(),
+      workspaceId: ws,
+      teamId: TEAM,
+      channelId: CHANNEL,
+    });
+    await db.insert(conversations).values({
+      id: parent,
+      workspaceId: ws,
+      agentId,
+      kind: "channel",
+      teamId: TEAM,
+      channelId: CHANNEL,
+    });
+    const child = async () => {
+      const id = await session();
+      await db
+        .update(sessions)
+        .set({ parentConversationId: parent })
+        .where(eq(sessions.id, id));
+      return id;
+    };
+    const pullRequest = (
+      sessionId: string,
+      number: number,
+      state: "open" | "merged" | "closed",
+    ) =>
+      db.insert(sessionOutcomes).values({
+        id: randomUUID(),
+        ownerId: ws,
+        sessionId,
+        type: "github_pull_request",
+        url: `https://github.com/acme/app/pull/${number}`,
+        state,
+        stateChangedAt: new Date(number * 1000),
+        createdAt: new Date(number * 1000),
+      });
+    const here = await child();
+    const elsewhere = await child();
+    const closed = await child();
+    const left = await child();
+    const unlinked = await child();
+    const ts = newThread();
+    await link(here, newThread(), { closed: true });
+    await link(here, ts);
+    await link(elsewhere, newThread(), { channelId: "C0OTHER" });
+    await link(closed, newThread(), { closed: true });
+    await link(left, newThread(), { revoked: true });
+    await pullRequest(here, 2, "open");
+    await pullRequest(here, 1, "closed");
+    await pullRequest(elsewhere, 3, "merged");
+    await db
+      .update(sessions)
+      .set({ closedToGuests: true })
+      .where(eq(sessions.id, elsewhere));
+    const listed = async (turn: ConversationToolTurn) =>
+      Object.fromEntries(
+        (
+          await store().openTasks({
+            turn: { ...turn, conversationId: parent },
+            viewer: {
+              userId,
+              apiKeyId: null,
+              agentIds: [agentId],
+              privateChannels: [],
+            },
+            limit: 20,
+          })
+        ).map((task) => [
+          task.sessionId,
+          [task.threadTs, task.closedToGuests, task.pullRequest],
+        ]),
+      );
+    const { [left]: detached, ...tasks } = await listed(turnIn(newThread()));
+    // Whether it is listed is another rule's: its old thread is never its link.
+    expect(detached?.[0] ?? null).toBeNull();
+    expect(tasks).toEqual({
+      [here]: [ts, false, "open"],
+      [elsewhere]: [null, true, "merged"],
+      [closed]: [null, false, null],
+      [unlinked]: [null, false, null],
+    });
+    // Another install's channel of the same name is not this one.
+    expect(
+      (await listed(turnIn(ts, { installationId: randomUUID() })))[here],
+    ).toEqual([null, false, "open"]);
   });
 
   test("a session the cleanup of unused sessions hid is no task until it is restored", async () => {

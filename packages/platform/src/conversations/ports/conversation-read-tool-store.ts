@@ -8,6 +8,7 @@ import type {
   ConversationTurnDecision,
   ConversationTurnId,
   ConversationTurnLeaseId,
+  GitHubPullRequestOutcomeState,
 } from "@werft-ai/contracts";
 import type { CONVERSATION_WAIT_TOOL } from "@werft-ai/contracts/conversation-waits";
 import type { FOLLOW_UP_TOOL } from "@werft-ai/contracts/follow-ups";
@@ -120,6 +121,16 @@ export type ConversationOpenTask = {
   titleSources: SourceKey[];
   status: string;
   createdAt: Date;
+};
+
+/** An open task as list_open_tasks tells an internal conversation of it. */
+export type ConversationListedTask = ConversationOpenTask & {
+  /** Its open thread in the turn's channel or DM; null for none there. */
+  threadTs: string | null;
+  /** Told of other channels: a guest does not see it. */
+  closedToGuests: boolean;
+  /** How the newest pull request it opened stands; null when it opened none. */
+  pullRequest: GitHubPullRequestOutcomeState | null;
 };
 
 /** The task of a turn's own thread, as read_task_progress reads it. */
@@ -267,7 +278,7 @@ export interface ConversationReadToolStore {
     turn: ConversationToolTurn;
     viewer: SessionViewer | null;
     limit: number;
-  }): Promise<ConversationOpenTask[]>;
+  }): Promise<ConversationListedTask[]>;
   /**
    * The task of the turn's own topic thread, ended or not, that `viewer`
    * sees as openTasks judges it: the session of the thread's link of the
