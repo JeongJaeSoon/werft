@@ -359,6 +359,7 @@ test("only the newest reply says whose answer is waited for, until it comes", as
   const waits = {
     rendered: `foot:wait:question:U${idOf(asker).slice(0, 8).toUpperCase()}@${card.ts}`,
     waits: { for: "question", personName: expect.any(String) },
+    asked: null,
     questionTs: card.ts,
     progressTs: null,
     unreadFiles: 0,
@@ -373,6 +374,7 @@ test("only the newest reply says whose answer is waited for, until it comes", as
   const none = {
     rendered: "foot:none",
     waits: null,
+    asked: null,
     questionTs: null,
     progressTs: null,
     unreadFiles: 0,

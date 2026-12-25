@@ -40,6 +40,7 @@ test("the kind table sends a notice by Notifiable, a decision request by Approva
     "look_around_proposal",
     "budget_notice",
     "finish_dm",
+    "thread_post",
   ]);
 });
 

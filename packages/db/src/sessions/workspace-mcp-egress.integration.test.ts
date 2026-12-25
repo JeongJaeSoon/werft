@@ -740,7 +740,11 @@ integration("workspace MCP servers in the claim and the egress", () => {
             operation: "call_mcp",
             status: "failed" as const,
             error: { code: "CREDENTIAL_UNBOUND", message: record.message },
-            result: record.result,
+            // With no account named, all there is to tell is that it failed.
+            result: {
+              ...record.result,
+              told: { server: "tracker", reason: "unavailable" },
+            },
           }))
           .sort(byStatus),
       );
