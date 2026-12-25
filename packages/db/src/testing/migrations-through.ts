@@ -1,7 +1,12 @@
-import { cpSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { cpSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { MIGRATIONS_FOLDER } from "../migration-journal.ts";
+import {
+  type JournalEntry,
+  MIGRATIONS_FOLDER,
+  readJournal,
+  stampOf,
+} from "../migration-journal.ts";
 
 /**
  * The last migration before the one that dropped the profiles and the rows
@@ -30,26 +35,55 @@ export const CATALOG_MCP_DROP = "0427_drop_catalog_mcp";
  */
 export const BINDING_REPORT_MODE_DEFAULT = "0395_binding_report_mode_default";
 
+/** Adds a migration to a copy of the migrations folder and returns its name. */
+export function addMigration(
+  folder: string,
+  name: string,
+  sql: string,
+  time = "20990101000000",
+): string {
+  const tag = `${time}_${name}`;
+  writeFileSync(join(folder, `${tag}.sql`), sql);
+  return tag;
+}
+
 /**
- * A copy of the migrations folder whose journal ends at `lastTag` (or just
- * before it, with `exclusive`). The caller removes it.
+ * A copy of `source` that holds only the migrations `keep` accepts. The
+ * caller removes it.
+ */
+export function migrationsWhere(
+  keep: (entry: JournalEntry) => boolean,
+  source = MIGRATIONS_FOLDER,
+): string {
+  const folder = mkdtempSync(join(tmpdir(), "migrations-where-"));
+  cpSync(source, folder, { recursive: true });
+  const kept = new Set<JournalEntry>();
+  for (const entry of readJournal(folder)) {
+    if (keep(entry)) kept.add(entry);
+    else rmSync(join(folder, `${entry.tag}.sql`));
+  }
+  writeFileSync(
+    join(folder, "meta/_journal.json"),
+    JSON.stringify({
+      entries: [...kept].filter(({ tag }) => stampOf(tag) === undefined),
+    }),
+  );
+  return folder;
+}
+
+/**
+ * A copy of the migrations folder that ends at `lastTag` (or just before it,
+ * with `exclusive`). The caller removes it.
  */
 export function migrationsThrough(
   lastTag: string,
   options: { exclusive?: boolean } = {},
 ): string {
-  const folder = mkdtempSync(join(tmpdir(), "migrations-through-"));
-  cpSync(MIGRATIONS_FOLDER, folder, { recursive: true });
-  const journalPath = join(folder, "meta/_journal.json");
-  const journal = JSON.parse(readFileSync(journalPath, "utf8")) as {
-    entries: { tag: string }[];
-  };
-  const at = journal.entries.findIndex((entry) => entry.tag === lastTag);
-  if (at === -1) throw new Error(`no migration ${lastTag}`);
-  journal.entries = journal.entries.slice(
-    0,
-    options.exclusive === true ? at : at + 1,
+  const last = readJournal(MIGRATIONS_FOLDER).find(
+    ({ tag }) => tag === lastTag,
   );
-  writeFileSync(journalPath, JSON.stringify(journal));
-  return folder;
+  if (!last) throw new Error(`no migration ${lastTag}`);
+  return migrationsWhere(({ idx }) =>
+    options.exclusive === true ? idx < last.idx : idx <= last.idx,
+  );
 }
