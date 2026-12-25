@@ -24278,6 +24278,8 @@ export interface components {
                     unposted_sharing_unconfirmed: number;
                     /** @description Those of `unposted` Slack did not take: withdrawn, so a later run may propose the same thing again. Absent from a server older than the field. */
                     unposted_refused?: number;
+                    /** @description Not a proposal: the issues and pull requests the run did not propose again because Werft could not read from GitHub whether they changed since their last proposal. The next run looks at them again. Absent from a server older than the field. */
+                    unread?: number;
                 } | null;
                 channels?: {
                     channel_id: string;
