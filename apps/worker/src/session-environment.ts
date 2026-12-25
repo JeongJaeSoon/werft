@@ -59,9 +59,8 @@ export async function attachedEnvironments(
       return { repositories: [] };
     throw error;
   });
-  return repositories.map(({ repository_id, commit, env }) => ({
+  return repositories.map(({ repository_id, env }) => ({
     repositoryId: repository_id,
-    commit,
     values: Object.fromEntries(
       Object.entries(env).filter(
         ([name, value]) => envNameProblem(name) === null && valueFits(value),

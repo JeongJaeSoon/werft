@@ -1,4 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
+import { existsSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 
 import { join } from "node:path";
@@ -122,20 +123,16 @@ test("shell values reach a Bash command, quoted as written, and not a hook or an
  */
 async function attachScene(
   steps: readonly (string | typeof ATTACH_TOOL)[],
-  repositoryEnvironments: (
-    commits: Record<string, string>,
-  ) => Promise<readonly RepositoryEnvironment[]>,
+  repositoryEnvironments: () => Promise<readonly RepositoryEnvironment[]>,
 ) {
   isolated = await createIsolatedWorkspace({ prefix: "94s-3768-" });
   const { home, root, workspace } = isolated;
   const git = isolatedGit(() => home);
-  const commits: Record<string, string> = {};
   for (const id of ["web", "api", "docs", "bare"]) {
     const at = id === "web" ? workspace : join(root, id);
     await mkdir(at, { recursive: true });
     await git(at, "init", "--quiet", "--initial-branch=main");
     await git(at, "commit", "--quiet", "--allow-empty", "-m", id);
-    commits[id] = (await git(at, "rev-parse", "HEAD")).trim();
     if (id !== "web") {
       await git(workspace, "remote", "add", id, at);
       await git(workspace, "fetch", "--quiet", id);
@@ -185,7 +182,7 @@ async function attachScene(
     },
     {
       onPermission: async () => ({ behavior: "allow" }),
-      repositoryEnvironments: () => repositoryEnvironments(commits),
+      repositoryEnvironments,
     },
   );
   const consume = (async () => {
@@ -223,30 +220,22 @@ test("an attached repository's values reach the commands run on its branches, an
       PROBE,
       "git switch --quiet -c api-work api/main",
       PROBE,
-      // A branch that follows no remote, with a commit of its own.
-      "git switch --quiet -c api-next --no-track && git -c user.name=t -c user.email=t@example.test commit --quiet --allow-empty -m next",
-      PROBE,
       "git switch --quiet -c docs-work docs/main",
       PROBE,
-      "git switch --quiet --detach bare/main",
+      "git switch --quiet -c bare-work bare/main",
       PROBE,
       "git switch --quiet main",
       PROBE,
     ],
-    async ({ api = "", docs = "", bare = "" }) => [
-      {
-        repositoryId: "api",
-        commit: api,
-        values: { STAGE: value, API_ONLY: "api" },
-      },
-      { repositoryId: "docs", commit: docs, values: { STAGE: "of-docs" } },
-      { repositoryId: "bare", commit: bare, values: {} },
+    async () => [
+      { repositoryId: "api", values: { STAGE: value, API_ONLY: "api" } },
+      { repositoryId: "docs", values: { STAGE: "of-docs" } },
+      { repositoryId: "bare", values: {} },
     ],
   );
   expect(seenIn(requests.at(-1))).toEqual([
     "of-web,unset,web",
     "of-web,unset,web",
-    `${value},api,unset`,
     `${value},api,unset`,
     "of-docs,unset,unset",
     "unset,unset,unset",
@@ -269,12 +258,10 @@ test("values that could not be fetched leave the start's in place, and the model
       ATTACH_TOOL,
       PROBE,
     ],
-    async ({ api = "" }) => {
+    async () => {
       asked += 1;
       if (asked === 1) throw new Error("no answer");
-      return [
-        { repositoryId: "api", commit: api, values: { STAGE: "of-api" } },
-      ];
+      return [{ repositoryId: "api", values: { STAGE: "of-api" } }];
     },
   );
   expect(requests[1]).toContain("could not set the environment variables");
@@ -283,6 +270,117 @@ test("values that could not be fetched leave the start's in place, and the model
     "of-api,unset,unset",
   ]);
 }, 90_000);
+
+/**
+ * A workspace that started from `origin`, with two repositories attached that
+ * share its history: `fork`, one commit ahead of it, and `next`, one ahead of
+ * `fork`. `seen` is what a command run in a folder of it finds set; it also
+ * fails the test when the shell itself said anything or ran git.
+ */
+async function sharedHistory() {
+  isolated = await createIsolatedWorkspace({ prefix: "94s-3768-" });
+  const { home, root, workspace } = isolated;
+  const git = isolatedGit(() => home);
+  const commit = (at: string, message: string) =>
+    git(at, "commit", "--quiet", "--allow-empty", "-m", message);
+  const source = join(root, "source");
+  await mkdir(source);
+  await git(source, "init", "--quiet", "--initial-branch=main");
+  await commit(source, "first");
+  await git(workspace, "init", "--quiet");
+  for (const id of ["origin", "fork", "next"]) {
+    if (id !== "origin") await commit(source, id);
+    await git(source, "branch", id);
+    await git(workspace, "remote", "add", id, source);
+    await git(workspace, "fetch", "--quiet", id);
+  }
+  await git(workspace, "switch", "--quiet", "-c", "main", "origin/origin");
+
+  const bin = join(root, "bin");
+  const ranGit = join(root, "ran-git");
+  await mkdir(bin);
+  await writeFile(join(bin, "git"), `#!/bin/sh\n: >'${ranGit}'\n`, {
+    mode: 0o755,
+  });
+  const config = {
+    claudeConfigDir: home,
+    cwd: workspace,
+    shellEnvironment: { STAGE: "start" },
+  };
+  const { variables, attach } = startShellEnvironment(config, {});
+  attach([
+    { repositoryId: "fork", values: { STAGE: "fork" } },
+    { repositoryId: "next", values: { STAGE: "next" } },
+  ]);
+  const seen = (at: string) => {
+    const said = ["sh", "bash"].map((shell) => {
+      const { stdout, stderr } = Bun.spawnSync(
+        [
+          Bun.which(shell) ?? shell,
+          "-c",
+          `. '${variables.CLAUDE_ENV_FILE}' && printf %s "$STAGE"`,
+        ],
+        { cwd: at, env: { PATH: bin } },
+      );
+      return `${stdout}${stderr}`;
+    });
+    expect(existsSync(ranGit)).toBe(false);
+    expect(said[1]).toBe(said[0] ?? "");
+    return said[0];
+  };
+  return { commit, git, seen, source, workspace };
+}
+
+test("repositories that share history keep their own values: a branch gets those of the one it follows", async () => {
+  const { commit, git, seen, workspace } = await sharedHistory();
+  expect(seen(workspace)).toBe("start");
+  // The start repository's branches, one that follows none included.
+  await git(workspace, "switch", "--quiet", "-c", "work");
+  await commit(workspace, "work");
+  expect(seen(workspace)).toBe("start");
+  for (const id of ["fork", "next"]) {
+    await git(
+      workspace,
+      "switch",
+      "--quiet",
+      "-c",
+      `${id}/work`,
+      `${id}/${id}`,
+    );
+    await commit(workspace, "work");
+    expect(seen(workspace)).toBe(id);
+  }
+  // Nothing says whose these are, though they hold an attached commit.
+  await git(workspace, "switch", "--quiet", "-c", "loose", "--no-track");
+  expect(seen(workspace)).toBe("start");
+  await git(workspace, "switch", "--quiet", "--detach", "fork/fork");
+  expect(seen(workspace)).toBe("start");
+  await git(workspace, "switch", "--quiet", "fork/work");
+  expect(seen(workspace)).toBe("fork");
+}, 60_000);
+
+test("the shell environment runs no git, whatever folder a command runs in", async () => {
+  const { git, seen, source, workspace } = await sharedHistory();
+  await git(workspace, "switch", "--quiet", "-c", "work", "fork/fork");
+  const [folder = "", bare = "", tree = "", module = ""] = [
+    "a folder/deeper",
+    "bare",
+    "tree",
+    "module",
+  ].map((name) => join(workspace, name));
+  await mkdir(folder, { recursive: true });
+  await git(workspace, "init", "--quiet", "--bare", bare);
+  await git(workspace, "worktree", "add", "--quiet", "-b", "other", tree);
+  await git(
+    workspace,
+    ...["-c", "protocol.file.allow=always"],
+    ...["submodule", "--quiet", "add", source, module],
+  );
+  // Folders of the workspace's own repository, whatever they look like.
+  for (const at of [workspace, folder, bare]) expect(seen(at)).toBe("fork");
+  // Other repositories, or another branch than the workspace's.
+  for (const at of [tree, module, source]) expect(seen(at)).toBe("start");
+}, 60_000);
 
 test("the engine's file tools may not rewrite the shell values", async () => {
   isolated = await createIsolatedWorkspace({ prefix: "94s-3659-" });
@@ -299,6 +397,7 @@ test("a name the engine already has is left to it, whichever repository gives it
   isolated = await createIsolatedWorkspace({ prefix: "94s-3659-" });
   const config = {
     claudeConfigDir: isolated.home,
+    cwd: isolated.workspace,
     shellEnvironment: { PATH: "/elsewhere", STAGE: "test" },
   };
   const { values } = shellEnvironmentPaths(config);
@@ -307,7 +406,6 @@ test("a name the engine already has is left to it, whichever repository gives it
   shell.attach([
     {
       repositoryId: "api",
-      commit: "a".repeat(40),
       values: { PATH: "/elsewhere", STAGE: "api" },
     },
   ]);
@@ -315,6 +413,6 @@ test("a name the engine already has is left to it, whichever repository gives it
   expect(attached).toContain("export STAGE='api'\n");
   expect(attached).not.toContain("/elsewhere");
   // Every start writes both anew: nothing stays of the last one's.
-  startShellEnvironment({ claudeConfigDir: isolated.home }, {});
+  startShellEnvironment({ ...config, shellEnvironment: {} }, {});
   expect(await readFile(values, "utf8")).toBe("");
 });

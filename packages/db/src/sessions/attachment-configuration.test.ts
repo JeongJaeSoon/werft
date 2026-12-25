@@ -243,18 +243,14 @@ test("a worker that sets the values is told their names, and fetches them under 
     async () => "ok",
   );
   expect(answer).toContain("prepare-docs");
-  expect(answer).toContain('while a branch of "docs" is checked out');
+  expect(answer).toContain('in the workspace follows "docs"');
   expect(answer).toContain('["MODE","EXTRA"]');
   for (const text of [unique, "attached", hidden])
     expect(answer).not.toContain(text);
 
   // The claim's own repositories are not listed: their values are set already.
   expect(await attachedRepositoryEnvironment(db, fence)).toEqual([
-    {
-      repository_id: "docs",
-      commit: "c".repeat(40),
-      env: { MODE: unique, EXTRA: "attached" },
-    },
+    { repository_id: "docs", env: { MODE: unique, EXTRA: "attached" } },
   ]);
   for (const stale of [
     { attemptId: "other" },
@@ -300,24 +296,16 @@ test("each attached repository keeps its own value of a name they share, and one
     });
   }
   expect(await attachedRepositoryEnvironment(db, fence)).toEqual([
-    {
-      repository_id: "docs",
-      commit: "c".repeat(40),
-      env: { MODE: unique, EXTRA: "attached" },
-    },
-    {
-      repository_id: "api",
-      commit: "a".repeat(40),
-      env: { MODE: "original" },
-    },
-    { repository_id: "bare", commit: "b".repeat(40), env: {} },
+    { repository_id: "docs", env: { MODE: unique, EXTRA: "attached" } },
+    { repository_id: "api", env: { MODE: "original" } },
+    { repository_id: "bare", env: {} },
   ]);
 });
 
 test("a repository revoked, attached by an earlier attempt, or asked for between turns gives no value", async () => {
   await db.update(schema.agents).set({ githubEnabled: false });
   expect(await attachedRepositoryEnvironment(db, fence)).toEqual([
-    { repository_id: "docs", commit: "c".repeat(40), env: {} },
+    { repository_id: "docs", env: {} },
   ]);
   await db.update(schema.agents).set({ githubEnabled: true });
   await db

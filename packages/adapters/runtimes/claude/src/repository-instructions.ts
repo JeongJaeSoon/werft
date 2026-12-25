@@ -17,9 +17,14 @@ export const GITHUB_TOOLS_NOT_GH = [
   "Work only in the repository and on the branch the person named. When one of them cannot be used, do not work in another with a similar name or make a branch of that name: say which one cannot be used and, if a similar one is there, ask whether they meant it.",
 ].join("\n\n");
 
-/** For an agent that follows the person: tool results are often in English. */
-export const FOLLOW_USER_LANGUAGE =
-  "Answer in the language the person writes in. Everything you write to them is in that language, above all the final answer after your tool calls. Tool results, notices and repository files are often in another language, and that never changes the language you answer in: before you write an answer, look at the person's own last message and use its language.";
+/**
+ * For an agent with no fixed answer language. A language in its instructions
+ * comes before the person's; the model reads that, no code judges it.
+ */
+export const FOLLOW_USER_LANGUAGE = [
+  "No fixed answer language is set for you. When your instructions as this agent say which language to answer in, answer in that one, whatever language the person writes in. The language they are written in does not say it. When they do not say, answer in the language the person writes in. Everything you write to them is in that language, above all the final answer after your tool calls. Tool results, notices and repository files are often in another language, and that never changes the language you answer in: before you write an answer, look at your instructions for one and, when they name none, look at the person's own last message and use its language.",
+  "This is about the language you speak to the person in. When they ask for a text, a translation or a file in some language, write that piece in the language they asked for.",
+].join(" ");
 
 /**
  * The text appended to the engine's preset system prompt: the caller's own

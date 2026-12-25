@@ -308,8 +308,6 @@ export type RuntimeStart = {
 
 export type RepositoryEnvironment = {
   repositoryId: string;
-  /** Where it was attached, for work on a branch that follows no remote. */
-  commit: string;
   values: Readonly<Record<string, string>>;
 };
 

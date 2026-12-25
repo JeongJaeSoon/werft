@@ -1,5 +1,4 @@
 import { z } from "zod";
-import { repositoryPinCommitSchema } from "../shared/ids.ts";
 import { workerScopeSchema } from "./worker-scope.ts";
 
 // Asked after each `attach_repository` call, before the model reads its
@@ -13,7 +12,6 @@ export const attachedEnvironmentResponseSchema = z
       z
         .object({
           repository_id: z.string().min(1),
-          commit: repositoryPinCommitSchema,
           env: z.record(z.string(), z.string()),
         })
         .strict(),

@@ -517,8 +517,7 @@ test.each(["stays", "goes"] as const)(
       ...GITHUB_STAND_IN_NAMES,
     ]);
     // Nor a repository attached during the run.
-    const commit = "a".repeat(40);
-    await attachedAt(worker.scope, commit);
+    await attachedAt(worker.scope, "a".repeat(40));
     const fence = {
       sessionId,
       attemptId: worker.scope.attempt_id,
@@ -537,7 +536,7 @@ test.each(["stays", "goes"] as const)(
       // As text: this worker's engine was started without them.
       expect(next.message).toContain(publicValue);
       expect(await attachedRepositoryEnvironment(db, fence)).toEqual([
-        { repository_id: "sample-app", commit, env: { STAGE: publicValue } },
+        { repository_id: "sample-app", env: { STAGE: publicValue } },
       ]);
     } else {
       expect(next.message).not.toContain(publicValue);

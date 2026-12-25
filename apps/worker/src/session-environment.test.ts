@@ -6,13 +6,11 @@ import {
 } from "./session-environment.ts";
 
 test("an attached repository's values are held to the claim's rules, and one left with none is still named", async () => {
-  const commit = "a".repeat(40);
   expect(
     await attachedEnvironments(async () => ({
       repositories: [
         {
           repository_id: "api",
-          commit,
           env: {
             STAGE: "test",
             PATH: "/elsewhere",
@@ -22,12 +20,12 @@ test("an attached repository's values are held to the claim's rules, and one lef
             LONG: "x".repeat(4097),
           },
         },
-        { repository_id: "docs", commit, env: { NODE_OPTIONS: "x" } },
+        { repository_id: "docs", env: { NODE_OPTIONS: "x" } },
       ],
     })),
   ).toEqual([
-    { repositoryId: "api", commit, values: { STAGE: "test" } },
-    { repositoryId: "docs", commit, values: {} },
+    { repositoryId: "api", values: { STAGE: "test" } },
+    { repositoryId: "docs", values: {} },
   ]);
 });
 

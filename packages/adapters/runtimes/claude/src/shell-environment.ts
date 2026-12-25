@@ -34,33 +34,44 @@ function exportsOf(
 }
 
 /**
- * Attached repositories share one working tree, so the branch checked out says
- * whose values apply: the remote it follows, or, for a branch that follows
- * none, the attached commit it grew from. Anywhere else the start's apply.
+ * Attached repositories share the workspace's one working tree, so the remote
+ * its branch follows says whose values apply. History does not: repositories
+ * may share it. A branch that follows no attached repository gets the start's
+ * values, and so does a folder of another repository, a worktree or a
+ * submodule.
+ *
+ * The shell reads the two files itself. This runs before every command,
+ * unasked and in whatever folder the command runs in, so it starts no program.
  */
 function valuesFile(
+  workspace: string,
   start: string,
-  attached: readonly { repositoryId: string; commit: string; lines: string }[],
+  attached: readonly { repositoryId: string; lines: string }[],
 ): string {
   if (attached.length === 0) return start;
-  const grownFrom = attached.map(
-    ({ repositoryId, commit }) =>
-      `  *${quoted(commit)}*) werft_repository=${quoted(repositoryId)} ;;\n`,
-  );
   const own = attached.map(
-    ({ repositoryId, lines }) => `${quoted(repositoryId)})\n${lines};;\n`,
+    ({ repositoryId, lines }) => `(${quoted(repositoryId)})\n${lines};;\n`,
   );
-  return `werft_repository=$(git config --get "branch.$(git symbolic-ref --quiet --short HEAD 2>/dev/null).remote" 2>/dev/null)
-case "$werft_repository" in ''|.)
-  werft_repository=
-  case "$(git rev-list --max-count=1000 HEAD 2>/dev/null)" in
-${grownFrom.join("")}  esac
-esac
-case "$werft_repository" in
-${own.join("")}*)
+  // Each pattern opens with a parenthesis: bash 3.2 ends `$(` at a bare one.
+  return `case "$(
+  exec 2>/dev/null
+  at=$PWD
+  until [ -z "$at" ] || [ -e "$at/.git" ]; do at=\${at%/*}; done
+  [ "$at" -ef ${quoted(workspace)} ] || exit 0
+  IFS= read -r head <${quoted(join(workspace, ".git/HEAD"))}
+  section= remote=
+  while IFS= read -r line; do
+    case "$line" in
+    ("["*) section=$line ;;
+    ("\tremote = "*)
+      [ "$section" = "[branch \\"\${head#ref: refs/heads/}\\"]" ] && remote=\${line#*= } ;;
+    esac
+  done <${quoted(join(workspace, ".git/config"))}
+  printf %s "$remote"
+)" in
+${own.join("")}(*)
 ${start};;
 esac
-unset werft_repository
 `;
 }
 
@@ -72,7 +83,10 @@ unset werft_repository
  * variables are set, so a name already among them is left out.
  */
 export function startShellEnvironment(
-  config: Pick<ClaudeRuntimeConfig, "claudeConfigDir" | "shellEnvironment">,
+  config: Pick<
+    ClaudeRuntimeConfig,
+    "claudeConfigDir" | "cwd" | "shellEnvironment"
+  >,
   engine: Readonly<Record<string, string | undefined>>,
 ): {
   variables: { CLAUDE_ENV_FILE: string };
@@ -97,10 +111,10 @@ export function startShellEnvironment(
       write(
         values,
         valuesFile(
+          config.cwd,
           start,
-          repositories.map(({ repositoryId, commit, values }) => ({
+          repositories.map(({ repositoryId, values }) => ({
             repositoryId,
-            commit,
             lines: exportsOf(values, engine),
           })),
         ),

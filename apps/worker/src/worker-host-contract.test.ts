@@ -460,7 +460,6 @@ describe("WorkerHost over a run that implements the contract itself", () => {
   test("the engine asks for an attached repository's values under the turn it runs", async () => {
     const run = new ScriptedRun();
     const gateway = new FakeWorkerGateway();
-    const commit = "a".repeat(40);
     const asked: unknown[] = [];
     let ask: RuntimeStart["repositoryEnvironments"];
     let answer: unknown;
@@ -475,9 +474,7 @@ describe("WorkerHost over a run that implements the contract itself", () => {
         attachedEnvironment: async (request: AttachedEnvironmentRequest) => {
           asked.push(request);
           return {
-            repositories: [
-              { repository_id: "api", commit, env: { STAGE: "test" } },
-            ],
+            repositories: [{ repository_id: "api", env: { STAGE: "test" } }],
           };
         },
       }),
@@ -495,7 +492,7 @@ describe("WorkerHost over a run that implements the contract itself", () => {
     const turnId = gateway.enqueue("hello");
     await worker.runLoop();
     expect(answer).toEqual([
-      { repositoryId: "api", commit, values: { STAGE: "test" } },
+      { repositoryId: "api", values: { STAGE: "test" } },
     ]);
     expect(asked).toEqual([expect.objectContaining({ turn_id: turnId })]);
   });

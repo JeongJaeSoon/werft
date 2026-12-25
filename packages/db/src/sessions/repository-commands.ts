@@ -343,10 +343,7 @@ export async function attachedRepositoryEnvironment(
   )
     return [];
   const attached = await db
-    .select({
-      repositoryId: attachments.repositoryId,
-      commit: attachments.gitCommit,
-    })
+    .select({ repositoryId: attachments.repositoryId })
     .from(attachments)
     .where(
       and(
@@ -363,13 +360,12 @@ export async function attachedRepositoryEnvironment(
     current.agentId,
   );
   const configs = await sources(db, sessionId);
-  return attached.flatMap(({ repositoryId, commit }) => {
-    if (commit === null) return [];
+  return attached.map(({ repositoryId }) => {
     const config = configs.find(
       (source) => source.repositoryId === repositoryId,
     )?.config;
     const { env } = usableEnv(config?.env ?? {}, { connectionNames });
-    return [{ repository_id: repositoryId, commit, env }];
+    return { repository_id: repositoryId, env };
   });
 }
 

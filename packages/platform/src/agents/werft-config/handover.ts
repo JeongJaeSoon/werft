@@ -115,7 +115,7 @@ export function repositoryHandover(
     if (env && Object.keys(env).length) {
       instructions.push(
         setByWorker
-          ? `Werft sets these environment variables for your Bash commands while a branch of ${quoted(repositoryId)} is checked out: ${quoted(Object.keys(env))}. Switch to one first, in a Bash call of its own. Then run each command as it is written, without setting the variables yourself.`
+          ? `Werft sets these environment variables for your Bash commands while the branch checked out in the workspace follows ${quoted(repositoryId)}: ${quoted(Object.keys(env))}. A name your session's own environment already has, such as PATH, keeps its value. Switch first, in a Bash call of its own: \`git switch -c <branch> ${repositoryId}/<branch>\` makes a branch that follows it. A branch made in another way may follow no remote, and it gets the values the session started with, as a git worktree does. Then run each command as it is written, without setting the variables yourself.`
           : workerTakesValues
             ? `Use these environment values only for commands in ${quoted(repositoryId)}: ${quoted(env)}`
             : `The environment values for ${quoted(repositoryId)} are not set on this worker. They can be used after the session has moved to a new worker.`,

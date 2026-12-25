@@ -150,8 +150,12 @@ test("a worker that sets an attached repository's values has only their names in
     destination: to,
   }).instructions;
   expect(text).toContain(
-    'while a branch of "api" is checked out: ["MODE"]. Switch to one first, in a Bash call of its own.',
+    'while the branch checked out in the workspace follows "api": ["MODE"].',
   );
+  // What it is not set for, so that the model does not count on it there.
+  expect(text).toContain("such as PATH, keeps its value");
+  expect(text).toContain("`git switch -c <branch> api/<branch>`");
+  expect(text).toContain("it gets the values the session started with");
   expect(text).toContain("install-api");
   expect(text).not.toContain('"MODE":"api"');
   // Its first turn is told of two repositories that disagree as before.
