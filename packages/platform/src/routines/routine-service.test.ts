@@ -24,6 +24,7 @@ import type {
   RoutineRecord,
   RoutineRunRead,
   RoutineStore,
+  RoutineTeam,
 } from "./ports/routine-store.ts";
 import { createRoutineService } from "./routine-service.ts";
 
@@ -189,6 +190,9 @@ function world(
   const summedSince: string[] = [];
   const saves: string[] = [];
   const holds = new Map<string, RoutineHold>();
+  // What a routine is judged under, and the change the store finds as it moves.
+  const teams = new Map<string, RoutineTeam>();
+  const stored = new Map<string, string>();
   const unused = () => {
     throw new Error("not used by the console");
   };
@@ -234,7 +238,12 @@ function world(
       created.push(made);
       return { outcome: "created", routine: made, receiptId: audit.receiptId };
     },
+    teamOf: async (id) =>
+      teams.get(id) ?? { changedAt: null, madeForEarlier: false },
     moveAudited: async (_workspaceId, id, move, audit) => {
+      if (move.to === "on" && move.teamChangedAt !== (stored.get(id) ?? null)) {
+        return "team_changed";
+      }
       moves.push(`${id} ${move.to}`);
       if (move.to === "on") checks.push(move.makerChecked);
       const found = routines.find((r) => r.id === id);
@@ -339,6 +348,8 @@ function world(
     checks,
     saves,
     holds,
+    teams,
+    stored,
     runs,
     runViewers,
     summedSince,
@@ -1163,6 +1174,57 @@ describe("stopping, turning on again and deleting", () => {
       `${made.id} on`,
       `${made.id} deleted`,
     ]);
+  });
+
+  test("[보안] its maker from before the agent's managing team changed stops and deletes it but does not turn it on; those who manage it do", async () => {
+    const made = routine({
+      state: "paused",
+      pausedReason: "managing_team_changed",
+    });
+    const { service, moves, teams, stored } = world(
+      [
+        startIn(BINDING, MAKER),
+        readAgent(MAKER),
+        manageAgent(MANAGER),
+        resumeAgent(MANAGER),
+      ],
+      [made],
+    );
+    const changedAt = "2026-12-14 00:00:00.000001+00";
+    teams.set(made.id, { changedAt, madeForEarlier: true });
+    stored.set(made.id, changedAt);
+    const [shown] = (await service.list(person(MAKER), AGENT)).items;
+    expect(shown?.allowed).toMatchObject({
+      pause: true,
+      resume: false,
+      delete: true,
+    });
+    expect([
+      await outcome(service.resume(person(MAKER), made.id)),
+      await outcome(
+        service.saveInstructions(person(MAKER), made.id, {
+          instructions: "sum up",
+        }),
+      ),
+      await outcome(service.pause(person(MAKER), made.id)),
+      await outcome(service.resume(person(MANAGER), made.id)),
+      await outcome(service.remove(person(MAKER), made.id)),
+    ]).toEqual(["FORBIDDEN role", "FORBIDDEN role", "ok", "ok", "ok"]);
+    expect(moves).toEqual([
+      `${made.id} paused`,
+      `${made.id} on`,
+      `${made.id} deleted`,
+    ]);
+  });
+
+  test("[보안] the managing team changing between the judging and the turning on turns nothing on", async () => {
+    const made = routine({ state: "paused", pausedReason: "person" });
+    const { service, moves, stored } = world([startIn(BINDING, MAKER)], [made]);
+    stored.set(made.id, "2026-12-14 00:00:00.000001+00");
+    expect(await outcome(service.resume(person(MAKER), made.id))).toBe(
+      "REVISION_CONFLICT",
+    );
+    expect(moves).toEqual([]);
   });
 
   test("on Slack the maker is the member the press's linked account names: turned on as a start in the channel; a press naming them with no linked account, or a pause, is not the maker's", async () => {

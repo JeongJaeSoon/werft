@@ -1,4 +1,4 @@
-import type { AgentUsageSpan, SessionViewerIdentity } from "@werft-ai/platform";
+import type { AgentUsageSpan } from "@werft-ai/platform";
 import { type SQL, type SQLWrapper, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import {
@@ -8,7 +8,6 @@ import {
   memberTeamMembers,
   memberTeams,
   sessionShares,
-  sessions,
 } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { insideAgent, liveMember, workspaceManager } from "./administers.ts";
@@ -23,10 +22,10 @@ import { uuidOrNull } from "./conversation-visibility.ts";
  * to "the team": its last change to that share, else when it was made.
  * greatest passes a null over.
  */
-export const openedToTeamAt = sql`greatest(${sessions}.created_at, (SELECT osh.updated_at FROM ${sessionShares} osh WHERE osh.session_id = ${sessions}.id AND osh.scope = 'workspace' AND osh.revision > 0))`;
+export const openedToTeamAt = sql`greatest(sessions.created_at, (SELECT osh.updated_at FROM ${sessionShares} osh WHERE osh.session_id = sessions.id AND osh.scope = 'workspace' AND osh.revision > 0))`;
 
 /** The moment what it cost, and whose work it was, is counted at. */
-export const sessionMadeAt = sql`${sessions}.created_at`;
+export const sessionMadeAt = sql`sessions.created_at`;
 
 /** The period `tp` of the agent `agentId` that holds the moment `at`. */
 export const periodAt = (agentId: SQL, at: SQL): SQL =>
@@ -34,7 +33,7 @@ export const periodAt = (agentId: SQL, at: SQL): SQL =>
 
 // `where` may read the period `tp` and its team `tt`.
 const teamAt = (at: SQL, where: SQL): SQL =>
-  sql`EXISTS (SELECT 1 FROM ${agentReleases} tr JOIN ${agentTeamPeriods} tp ON ${periodAt(sql`tr.agent_id`, at)} JOIN ${memberTeams} tt ON tt.id = tp.team_id WHERE tr.id = ${sessions}.agent_release_id AND ${where})`;
+  sql`EXISTS (SELECT 1 FROM ${agentReleases} tr JOIN ${agentTeamPeriods} tp ON ${periodAt(sql`tr.agent_id`, at)} JOIN ${memberTeams} tt ON tt.id = tp.team_id WHERE tr.id = sessions.agent_release_id AND ${where})`;
 
 /**
  * The team the session was opened to, for a caller that holds the row of its
@@ -48,10 +47,10 @@ export async function openedToTeam(
   const [team] = rowsOf<{ id: string; present: boolean; holds: boolean }>(
     await tx.execute(sql`
       SELECT tt.id, tp.ended_at = 'infinity' AS present, tt.holds_unassigned AS holds
-      FROM ${sessions}
+      FROM sessions
       JOIN ${agentTeamPeriods} tp ON ${periodAt(sql`${agentId}`, openedToTeamAt)}
       JOIN ${memberTeams} tt ON tt.id = tp.team_id
-      WHERE ${sessions}.id = ${sessionId}`),
+      WHERE sessions.id = ${sessionId}`),
   );
   return team === undefined
     ? null
@@ -65,9 +64,9 @@ export async function openedToTeam(
  */
 export function openToWorkspace(ofThousands = false): SQL {
   const held = teamAt(openedToTeamAt, sql`tt.holds_unassigned`);
-  return sql`(${sessions}.agent_release_id IS NULL OR ${
+  return sql`(sessions.agent_release_id IS NULL OR ${
     ofThousands
-      ? sql`(${sessions}.agent_release_id IN (SELECT hr.id FROM ${memberTeams} ht JOIN ${agentTeamPeriods} hp ON hp.team_id = ht.id JOIN ${agentReleases} hr ON hr.agent_id = hp.agent_id WHERE ht.holds_unassigned) AND ${held})`
+      ? sql`(sessions.agent_release_id IN (SELECT hr.id FROM ${memberTeams} ht JOIN ${agentTeamPeriods} hp ON hp.team_id = ht.id JOIN ${agentReleases} hr ON hr.agent_id = hp.agent_id WHERE ht.holds_unassigned) AND ${held})`
       : held
   })`;
 }
@@ -147,7 +146,7 @@ export const personInsideTeamAt = (
 ): SQL =>
   teamAt(
     at,
-    sql`tt.archived_at IS NULL AND ${insidePeriod(db, sql`${sessions}.workspace_id`, userId)}`,
+    sql`tt.archived_at IS NULL AND ${insidePeriod(db, sql`sessions.workspace_id`, userId)}`,
   );
 
 /**
@@ -159,7 +158,7 @@ export const personInsideTeamAt = (
  */
 export function insideTeamAt(
   db: Database,
-  viewer: SessionViewerIdentity,
+  viewer: { userId: string | null; keyAgentId?: string | null },
   at: SQL,
   ofThousands = false,
 ): SQL[] {
@@ -178,8 +177,8 @@ export function insideTeamAt(
       ? []
       : ofThousands
         ? [
-            sql`(${sessions}.agent_release_id, ${sessions}.workspace_id) IN (SELECT iar.id, ia.workspace_id FROM ${agentReleases} iar JOIN ${agents} ia ON ia.id = iar.agent_id JOIN ${agentTeamPeriods} ip ON ip.agent_id = ia.id AND ip.started_at = '-infinity' AND ip.ended_at = 'infinity' JOIN ${memberTeams} it ON it.id = ip.team_id AND it.archived_at IS NULL WHERE ${insideAgent(db, sql`ia.workspace_id`, userId, sql`ia.id`)})`,
-            sql`(${sessions}.agent_release_id IN (SELECT mr.id FROM ${agentTeamPeriods} mp JOIN ${agentReleases} mr ON mr.agent_id = mp.agent_id WHERE mp.started_at > '-infinity') AND ${personInsideTeamAt(db, userId, at)})`,
+            sql`(sessions.agent_release_id, sessions.workspace_id) IN (SELECT iar.id, ia.workspace_id FROM ${agentReleases} iar JOIN ${agents} ia ON ia.id = iar.agent_id JOIN ${agentTeamPeriods} ip ON ip.agent_id = ia.id AND ip.started_at = '-infinity' AND ip.ended_at = 'infinity' JOIN ${memberTeams} it ON it.id = ip.team_id AND it.archived_at IS NULL WHERE ${insideAgent(db, sql`ia.workspace_id`, userId, sql`ia.id`)})`,
+            sql`(sessions.agent_release_id IN (SELECT mr.id FROM ${agentTeamPeriods} mp JOIN ${agentReleases} mr ON mr.agent_id = mp.agent_id WHERE mp.started_at > '-infinity') AND ${personInsideTeamAt(db, userId, at)})`,
           ]
         : [personInsideTeamAt(db, userId, at)]),
   ];

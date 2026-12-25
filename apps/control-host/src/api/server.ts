@@ -41,6 +41,7 @@ import {
   createPostgresLoginProviderAdminStore,
   createPostgresLoginProviderStore,
   createPostgresLoginSettingsStore,
+  createPostgresManagingTeamStore,
   createPostgresMcpEgressStore,
   createPostgresMemberStore,
   createPostgresMemoryStore,
@@ -134,6 +135,7 @@ import {
   createInviteService,
   createJudgmentReviewService,
   createLinkedAccountService,
+  createManagingTeamService,
   createMemberService,
   createMemoryService,
   createOutcomeRefresher,
@@ -1375,6 +1377,10 @@ const agentAdmins = createAgentAdminService({
   authorization,
   store: createPostgresAgentAdminStore(db),
 });
+const managingTeams = createManagingTeamService({
+  authorization,
+  store: createPostgresManagingTeamStore(db),
+});
 const agentUsage = createAgentUsageService({
   authorization,
   store: createPostgresAgentUsageStore(db),
@@ -2300,7 +2306,13 @@ const app = createApiApp({
     registerSlackInstallRoutes(router, { service: slackInstall, logger });
     registerSlackNoticeRoutes(router, slackNotices);
     registerApiKeyRoutes(router, apiKeys);
-    registerTeamRoutes(router, access.teams, agentAdmins, slackChannels);
+    registerTeamRoutes(
+      router,
+      access.teams,
+      agentAdmins,
+      managingTeams,
+      slackChannels,
+    );
     registerPermissionRoutes(router, access.permissions);
     registerAgentUsageRoutes(router, agentUsage);
     registerAgentCallerLimitsRoutes(router, agentCallerLimits);

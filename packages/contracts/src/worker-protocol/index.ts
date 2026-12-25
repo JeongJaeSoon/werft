@@ -1094,6 +1094,13 @@ export const pendingControlResponseSchema = z.object({
   // Repositories the agent attached that no worker has reported fetching
   // yet, handed out again until one does. Absent from an older server.
   attachments: z.array(repositoryAttachOrderSchema).optional(),
+  // Open requests the platform cancelled while their turn runs on: the
+  // worker denies each callback with `message`. Handed out again until the
+  // worker settles it. Absent when there is none and from an older server; a
+  // worker that does not read it holds the callback until it expires.
+  cancelled: z
+    .array(z.object({ request_id: requestIdSchema, message: z.string() }))
+    .optional(),
 });
 
 // The worker will not park after all, and says so before it has cancelled a

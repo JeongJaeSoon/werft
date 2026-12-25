@@ -5,6 +5,7 @@ import type {
   SecretKey,
   SessionReader,
 } from "@werft-ai/platform";
+import { createPostgresManagingTeamStoreWith as createManagingTeamStoreWith } from "./access-control/managing-team-change.ts";
 import { createPostgresMemberStore as createMemberStoreWith } from "./access-control/members.ts";
 import {
   createPostgresSessionShareStore as createSessionShareStore,
@@ -26,8 +27,16 @@ import {
   timelineReplies,
 } from "./conversations/timeline-replies.ts";
 import { withTurnWords } from "./conversations/turn-words.ts";
+import {
+  agentOwnConnections,
+  cutAgentOwnConnections,
+} from "./extensions/api-connections/agent-own-connections.ts";
 import { createPostgresApiConnectionRequestStore } from "./extensions/api-connections/requests.ts";
 import { disconnectWorkspaceMcpOf } from "./extensions/mcp/workspace-mcp.ts";
+import {
+  agentOwnRepositories,
+  cutAgentRepositories,
+} from "./github/agent-github.ts";
 import { createPostgresGitHubGateStore as createGitHubGateStoreWith } from "./github/github-settings.ts";
 import { settleDeadUnknownBudgetWith } from "./limits/budget-unknown.ts";
 import {
@@ -41,6 +50,12 @@ import type { Database } from "./queries.ts";
 import { routineCutTurnRequester } from "./routines/cut-turn-requester.ts";
 import { readStartingRoutines } from "./routines/index.ts";
 import { routineRunTokens } from "./routines/run-token-pause.ts";
+import {
+  countRoutinesOn,
+  countRoutinesStoppedByTeam,
+  lockRoutinesOn,
+  stopRoutinesOfTeam,
+} from "./routines/team-change-routines.ts";
 import { createPostgresSchedulerStore as createSchedulerStoreWith } from "./scheduler/scheduler-store.ts";
 import {
   remindParkedGroups as remindParkedGroupsWith,
@@ -54,6 +69,10 @@ import { createPostgresSessionControl as createSessionControlWith } from "./sess
 import { releaseSharedTakeoverMarks as releaseSharedTakeoverMarksWith } from "./sessions/departed-turns.ts";
 import { egressCaKeyRewrap } from "./sessions/egress-ca.ts";
 import { keepEgressDenial } from "./sessions/egress-denials.ts";
+import {
+  agentOwnAddresses,
+  cutAgentAddresses,
+} from "./sessions/egress-destinations.ts";
 import { settleEstimatedIn } from "./sessions/ended-attempt-exchanges.ts";
 import { createPostgresTurnInterrupts as createTurnInterruptsWith } from "./sessions/interrupt-control.ts";
 import { expireParkedGroups as expireParkedGroupsWith } from "./sessions/parked-group.ts";
@@ -67,6 +86,11 @@ import { interruptRevokedTurns as interruptRevokedTurnsWith } from "./sessions/r
 import { createPostgresSessionFleet as createSessionFleetWith } from "./sessions/session-fleet.ts";
 import { createPostgresSessionStops as createSessionStopsWith } from "./sessions/stop-control.ts";
 import { createPostgresTaskCloses as createTaskClosesWith } from "./sessions/task-close.ts";
+import {
+  cancelRequestsOfTeamChange,
+  countWaitingRequests,
+  lockWaitingSessions,
+} from "./sessions/team-change-requests.ts";
 import { createTimelineStoreWith } from "./sessions/timeline-events.ts";
 import { withStartingRoutines } from "./sessions/usage-record.ts";
 import { createPostgresWorkerUnitOfWork as createWorkerUnitOfWorkWith } from "./sessions/worker-unit-of-work.ts";
@@ -616,6 +640,29 @@ const workerSources = {
   notices: slackSessionThreadNotices,
   ...routineRunTokens,
 };
+
+/**
+ * The change of an agent's managing team, with what each domain cuts and
+ * stops for it.
+ */
+export const createPostgresManagingTeamStore = (db: Database) =>
+  createManagingTeamStoreWith(db, {
+    connections: { own: agentOwnConnections, cut: cutAgentOwnConnections },
+    addresses: { own: agentOwnAddresses, cut: cutAgentAddresses },
+    repositories: { own: agentOwnRepositories, cut: cutAgentRepositories },
+    routines: {
+      countOn: countRoutinesOn,
+      countStopped: countRoutinesStoppedByTeam,
+      lock: lockRoutinesOn,
+      stop: stopRoutinesOfTeam,
+    },
+    requests: {
+      count: countWaitingRequests,
+      lock: lockWaitingSessions,
+      cancel: (tx, input) =>
+        cancelRequestsOfTeamChange(tx, input, continuationSources),
+    },
+  });
 
 /** The session shares: a narrower share detaches the session's channel threads. */
 export const createPostgresSessionShareStore = (db: Database) =>

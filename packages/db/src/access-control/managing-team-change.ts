@@ -1,0 +1,727 @@
+import type {
+  AgentOwnConnections,
+  ManagingTeamKeep,
+  ManagingTeamReview,
+  ManagingTeamReviewPart,
+} from "@werft-ai/contracts";
+import type {
+  AgentTeamChangeRecord,
+  ManagingTeamStore,
+  PreviewManagingTeamResult,
+  Principal,
+  SetManagingTeamResult,
+  TeamActor,
+} from "@werft-ai/platform";
+import { roleHolds } from "@werft-ai/platform";
+import {
+  and,
+  asc,
+  eq,
+  inArray,
+  isNull,
+  notInArray,
+  or,
+  sql,
+} from "drizzle-orm";
+import type { AnyPgColumn } from "drizzle-orm/pg-core";
+import { writeManagingTeam } from "../agents/index.ts";
+import { transactionWithBindingRetry, UUID } from "../control-shared.ts";
+import { DB_NOW, dbNow } from "../db-clock.ts";
+import type { Database } from "../queries.ts";
+import {
+  agentAdmins,
+  agentAdminTeams,
+  agents,
+  agentTeamChanges,
+  agentUsage,
+  agentUsageTargets,
+  apiKeys,
+  memberTeamMembers,
+  memberTeams,
+  memoryDocuments,
+  users,
+} from "../schema.ts";
+import { notDeleted } from "../soft-delete.ts";
+import { writeSucceededReceipt } from "../succeeded-receipt.ts";
+import { liveMember } from "./administers.ts";
+import {
+  actorMayManage,
+  agentRow,
+  managingTeamAllowed,
+} from "./agent-admins.ts";
+import { lockAgentKeyIssue } from "./api-keys.ts";
+import {
+  emptiedByTrigger,
+  lockTeamsForRule,
+  teamKeepsAdmin,
+} from "./managing-team-keep-one.ts";
+import { lockPeople } from "./people-locks.ts";
+import { notifyPermissionChange } from "./permission-store.ts";
+import { userDisplayName } from "./user-names.ts";
+
+// Handing an agent to another managing team. Its settings go over as they
+// are; what lets it, or someone through it, reach further does not, unless the
+// change names it: its own connections, repositories, named admins and API
+// keys. Its routines stop, and what its sessions wait on a person for is
+// cancelled. All of it is one transaction with the change itself.
+
+export type AgentRef = { workspaceId: string; agentId: string };
+type Own<K extends keyof AgentOwnConnections> = Pick<AgentOwnConnections, K>;
+type Kept = ReadonlySet<string>;
+
+/** What other domains cut and stop, each under the locks its own writes take. */
+export type ManagingTeamParts = {
+  connections: {
+    own(db: Database, agent: AgentRef): Promise<Own<"secrets" | "mcp_servers">>;
+    cut(
+      tx: Database,
+      agent: AgentRef,
+      keep: { secretIds: Kept; serverIds: Kept },
+    ): Promise<Own<"secrets" | "mcp_servers">>;
+  };
+  addresses: {
+    own(
+      db: Database,
+      agent: AgentRef,
+    ): Promise<AgentOwnConnections["addresses"]>;
+    cut(
+      tx: Database,
+      agent: AgentRef,
+      keep: Kept,
+    ): Promise<AgentOwnConnections["addresses"]>;
+  };
+  repositories: {
+    own(
+      db: Database,
+      agent: AgentRef,
+    ): Promise<AgentOwnConnections["repositories"]>;
+    cut(
+      tx: Database,
+      by: AgentRef & { principal: Principal; userId: string },
+      keep: Kept,
+    ): Promise<AgentOwnConnections["repositories"]>;
+  };
+  routines: {
+    countOn(db: Database, agentId: string): Promise<number>;
+    /** Those a change stopped that are still off for it. */
+    countStopped(db: Database, agentId: string): Promise<number>;
+    lock(tx: Database, agentId: string): Promise<void>;
+    stop(tx: Database, agentId: string): Promise<string[]>;
+  };
+  requests: {
+    count(db: Database, agentId: string): Promise<number>;
+    /** Locks the sessions that wait on a person and answers which. */
+    lock(tx: Database, agentId: string): Promise<string[]>;
+    cancel(
+      tx: Database,
+      input: {
+        agentId: string;
+        sessionIds: readonly string[];
+        changeId: string;
+        now: Date;
+        principal: Principal;
+      },
+    ): Promise<number>;
+  };
+};
+
+type Move = { actor: TeamActor; agentId: string; teamId: string };
+
+/**
+ * A column of the enclosing query, for a subquery in its select list: drizzle
+ * drops the table's name there, and a subquery's own column would be read.
+ */
+const outer = (column: AnyPgColumn) => sql`${column}`;
+
+/** The agent's keys that no one revoked. */
+const unrevokedKeys = ({ workspaceId, agentId }: AgentRef) =>
+  and(
+    eq(apiKeys.workspaceId, workspaceId),
+    eq(apiKeys.agentId, agentId),
+    isNull(apiKeys.revokedAt),
+  );
+const unexpired = or(
+  isNull(apiKeys.expiresAt),
+  sql`${apiKeys.expiresAt} > ${DB_NOW}`,
+);
+
+async function ownOf(
+  db: Database,
+  parts: ManagingTeamParts,
+  agent: AgentRef,
+): Promise<AgentOwnConnections> {
+  return {
+    ...(await parts.connections.own(db, agent)),
+    addresses: await parts.addresses.own(db, agent),
+    repositories: await parts.repositories.own(db, agent),
+  };
+}
+
+/**
+ * Whether the actor may hand the agent to the team now, with its row and the
+ * team's locked; `unchanged` when the team has it already.
+ */
+async function judgeMove(
+  tx: Database,
+  { actor, agentId, teamId: wanted }: Move,
+  people: Awaited<ReturnType<typeof lockPeople>>,
+) {
+  const { workspaceId, userId } = actor;
+  const may = await actorMayManage(tx, actor, people, agentId);
+  if (may === "no") return { outcome: "actor_inactive" as const };
+  if (may === "no_agent") return { outcome: "not_found" as const };
+  const [before] = await tx
+    .select({ teamId: agents.managingTeamId })
+    .from(agents)
+    .where(eq(agents.id, agentId));
+  if (!before) throw new Error(`agent ${agentId} vanished under its lock`);
+  const teamId = wanted.toLowerCase();
+  // The destination is locked as the rule's trigger locks it, before
+  // managingTeamAllowed share-locks it: taking the stronger lock second
+  // would deadlock two moves to the same team.
+  if (UUID.test(teamId) && teamId !== before.teamId) {
+    await lockTeamsForRule(tx, [teamId]);
+  }
+  const manager = roleHolds(people[0]?.role, "agent.admin.manage");
+  const allowed = await managingTeamAllowed(
+    tx,
+    workspaceId,
+    teamId,
+    { userId, manager },
+    before.teamId,
+  );
+  if (allowed !== "ok") return { outcome: allowed };
+  if (before.teamId === teamId) return { outcome: "unchanged" as const };
+  if (!(await teamKeepsAdmin(tx, teamId))) {
+    return { outcome: "team_empty" as const, agentIds: [agentId] };
+  }
+  return { outcome: "ok" as const, from: before.teamId, to: teamId };
+}
+
+/** Whether the person whose admin row is read is in the live team `teamId`. */
+const inTeam = (tx: Database, teamId: string) =>
+  inArray(
+    agentAdmins.userId,
+    tx
+      .select({ userId: memberTeamMembers.userId })
+      .from(memberTeamMembers)
+      .where(
+        and(
+          eq(memberTeamMembers.teamId, teamId),
+          isNull(memberTeamMembers.removedAt),
+        ),
+      ),
+  );
+
+/**
+ * The agent's admins named one by one, with whether each manages it through
+ * `teamId` anyway once that team has it.
+ */
+async function namedAdmins(db: Database, agent: AgentRef, teamId: string) {
+  const userId = outer(agentAdmins.userId);
+  const users = await db
+    .select({
+      user_id: agentAdmins.userId,
+      name: sql<string>`coalesce(${userDisplayName(userId)}, '')`,
+      team_names: sql<string[]>`ARRAY(
+        SELECT t.name FROM ${memberTeams} t JOIN ${memberTeamMembers} m ON m.team_id = t.id
+        WHERE m.user_id = ${userId} AND m.removed_at IS NULL
+          AND t.workspace_id = ${agent.workspaceId}::uuid AND t.archived_at IS NULL
+        ORDER BY t.name, t.id)`,
+      through: sql<boolean>`${inTeam(db, teamId)}`,
+    })
+    .from(agentAdmins)
+    .where(
+      and(
+        eq(agentAdmins.workspaceId, agent.workspaceId),
+        eq(agentAdmins.agentId, agent.agentId),
+      ),
+    )
+    .orderBy(asc(agentAdmins.createdAt), asc(agentAdmins.userId));
+  const teams = await db
+    .select({
+      team_id: agentAdminTeams.teamId,
+      name: memberTeams.name,
+      member_count: activeMembers(db),
+    })
+    .from(agentAdminTeams)
+    .innerJoin(memberTeams, eq(memberTeams.id, agentAdminTeams.teamId))
+    .where(
+      and(
+        eq(agentAdminTeams.workspaceId, agent.workspaceId),
+        eq(agentAdminTeams.agentId, agent.agentId),
+        isNull(memberTeams.archivedAt),
+      ),
+    )
+    .orderBy(asc(memberTeams.name), asc(memberTeams.id));
+  return { users, teams };
+}
+
+/** The active members of the team the enclosing query reads. */
+const activeMembers = (db: Database) =>
+  sql<number>`(SELECT count(*)::int FROM ${memberTeamMembers} am
+    WHERE am.team_id = ${outer(memberTeams.id)} AND am.removed_at IS NULL
+      AND ${liveMember(db, outer(memberTeams.workspaceId), sql`am.user_id`)})`;
+
+async function teamsNamed(db: Database, teamIds: readonly string[]) {
+  const rows = await db
+    .select({
+      team_id: memberTeams.id,
+      name: memberTeams.name,
+      member_count: activeMembers(db),
+    })
+    .from(memberTeams)
+    .where(inArray(memberTeams.id, [...teamIds]));
+  return (teamId: string) => {
+    const row = rows.find(({ team_id }) => team_id === teamId);
+    if (!row) throw new Error(`team ${teamId} is not readable`);
+    return row;
+  };
+}
+
+async function previewMove(
+  tx: Database,
+  parts: ManagingTeamParts,
+  input: Move,
+): Promise<PreviewManagingTeamResult> {
+  const { workspaceId, userId } = input.actor;
+  const people = await lockPeople(tx, workspaceId, [userId]);
+  const move = await judgeMove(tx, input, people);
+  if (move.outcome !== "ok") return move;
+  const agent = { workspaceId, agentId: input.agentId };
+  const team = await teamsNamed(tx, [move.from, move.to]);
+  const admins = await namedAdmins(tx, agent, move.to);
+  const keys = await tx
+    .select({
+      id: apiKeys.id,
+      name: apiKeys.name,
+      created_by_name: userDisplayName(sql`${apiKeys.createdByUserId}`),
+      lastUsedAt: apiKeys.lastUsedAt,
+    })
+    .from(apiKeys)
+    .where(and(unrevokedKeys(agent), unexpired))
+    .orderBy(asc(apiKeys.createdAt), asc(apiKeys.id));
+  const [usage] = await tx
+    .select({
+      scope: agentUsage.scope,
+      listed: sql<boolean>`EXISTS (SELECT 1 FROM ${agentUsageTargets} ut
+        WHERE ut.agent_id = ${input.agentId}::uuid AND ut.team_id = ${move.from}::uuid)`,
+    })
+    .from(agentUsage)
+    .where(eq(agentUsage.agentId, input.agentId));
+  const memory = await tx.$count(
+    memoryDocuments,
+    and(
+      eq(memoryDocuments.workspaceId, workspaceId),
+      eq(memoryDocuments.agentId, input.agentId),
+      eq(memoryDocuments.scope, "agent"),
+      eq(memoryDocuments.state, "active"),
+    ),
+  );
+  const { member_count: _, ...from } = team(move.from);
+  return {
+    outcome: "preview",
+    preview: {
+      from,
+      to: team(move.to),
+      connections: await ownOf(tx, parts, agent),
+      routines_on: await parts.routines.countOn(tx, input.agentId),
+      waiting_requests: await parts.requests.count(tx, input.agentId),
+      admins: {
+        users: admins.users.flatMap(({ through, ...user }) =>
+          through ? [] : [user],
+        ),
+        teams: admins.teams.filter(({ team_id }) => team_id !== move.to),
+      },
+      api_keys: keys.map(({ lastUsedAt, ...key }) => ({
+        ...key,
+        last_used_at: lastUsedAt?.toISOString() ?? null,
+      })),
+      // No row reads as open to the workspace.
+      from_team_may_use:
+        usage === undefined || usage.scope === "workspace" || usage.listed,
+      memory_file_count: memory,
+    },
+  };
+}
+
+const kept = (ids: readonly string[] | undefined): Kept =>
+  new Set(ids?.map((id) => id.toLowerCase()));
+
+/**
+ * Takes the named admins away but those kept. One of the new team, and that
+ * team itself, manages the agent through it: their rows always go, and are
+ * not among those answered.
+ */
+async function cutAdmins(
+  tx: Database,
+  agent: AgentRef,
+  teamId: string,
+  keep: ManagingTeamKeep,
+) {
+  const users = kept(keep.admin_user_ids);
+  const teams = [...kept(keep.admin_team_ids)];
+  const named = await namedAdmins(tx, agent, teamId);
+  const goneUsers = named.users.filter(
+    ({ user_id, through }) => through || !users.has(user_id),
+  );
+  if (goneUsers.length > 0) {
+    await tx.delete(agentAdmins).where(
+      and(
+        eq(agentAdmins.workspaceId, agent.workspaceId),
+        eq(agentAdmins.agentId, agent.agentId),
+        inArray(
+          agentAdmins.userId,
+          goneUsers.map(({ user_id }) => user_id),
+        ),
+      ),
+    );
+  }
+  const goneTeams = await tx
+    .delete(agentAdminTeams)
+    .where(
+      and(
+        eq(agentAdminTeams.workspaceId, agent.workspaceId),
+        eq(agentAdminTeams.agentId, agent.agentId),
+        notInArray(
+          agentAdminTeams.teamId,
+          teams.filter((id) => id !== teamId),
+        ),
+      ),
+    )
+    .returning({ teamId: agentAdminTeams.teamId });
+  const shown = new Set(named.teams.map(({ team_id }) => team_id));
+  return {
+    user_ids: goneUsers.flatMap(({ user_id, through }) =>
+      through ? [] : [user_id],
+    ),
+    // A deleted team's row goes too, unsaid.
+    team_ids: goneTeams.flatMap((row) =>
+      row.teamId === teamId || !shown.has(row.teamId) ? [] : [row.teamId],
+    ),
+  };
+}
+
+const addressOf = ({ host, port }: { host: string; port: number }) =>
+  `${host}:${port}`;
+
+/** What of `cut` the agent, with `own` now, does not have again. */
+function stillCut(
+  cut: AgentOwnConnections,
+  own: AgentOwnConnections,
+): AgentOwnConnections {
+  const names = new Set(own.secrets.map(({ name }) => name));
+  const addresses = new Set(own.addresses.map(addressOf));
+  const servers = new Set(own.mcp_servers.map(({ server_id }) => server_id));
+  const repositories = new Set(own.repositories.map(({ id }) => id));
+  return {
+    secrets: cut.secrets.filter(({ name }) => !names.has(name)),
+    addresses: cut.addresses.filter((one) => !addresses.has(addressOf(one))),
+    mcp_servers: cut.mcp_servers.filter(
+      ({ server_id }) => !servers.has(server_id),
+    ),
+    repositories: cut.repositories.filter(({ id }) => !repositories.has(id)),
+  };
+}
+
+type ChangeRow = typeof agentTeamChanges.$inferSelect;
+
+/** What an earlier change cut that no one went through yet, still cut. */
+function leftOver(
+  earlier: ChangeRow | undefined,
+  own: AgentOwnConnections,
+): AgentOwnConnections {
+  const nothing = {
+    secrets: [],
+    addresses: [],
+    mcp_servers: [],
+    repositories: [],
+  };
+  if (!earlier?.record) return nothing;
+  const { repositories, ...connections } = stillCut(earlier.record.cut, own);
+  return {
+    ...nothing,
+    ...(earlier.connectionsReviewedAt === null ? connections : {}),
+    ...(earlier.repositoriesReviewedAt === null ? { repositories } : {}),
+  };
+}
+
+async function setTeam(
+  tx: Database,
+  parts: ManagingTeamParts,
+  input: Parameters<ManagingTeamStore["set"]>[0],
+): Promise<SetManagingTeamResult> {
+  const { actor, agentId, keep } = input;
+  const { workspaceId, userId, principal } = actor;
+  const agent = { workspaceId, agentId };
+  // Its keys, its routines and its sessions, then the agent: the order a
+  // session start, a run and an answer take them in (requester-locks.ts).
+  // The issue lock first keeps a new key out of the set locked here.
+  await lockAgentKeyIssue(tx, agentId);
+  const people = await lockPeople(tx, workspaceId, [userId]);
+  await tx
+    .select({ id: apiKeys.id })
+    .from(apiKeys)
+    .where(unrevokedKeys(agent))
+    .orderBy(apiKeys.id)
+    .for("update");
+  await parts.routines.lock(tx, agentId);
+  const sessionIds = await parts.requests.lock(tx, agentId);
+  const move = await judgeMove(tx, input, people);
+  if (move.outcome === "unchanged") {
+    return { outcome: "unchanged", agent: await agentRow(tx, agentId) };
+  }
+  if (move.outcome !== "ok") return move;
+
+  const [earlier] = await tx
+    .select()
+    .from(agentTeamChanges)
+    .where(eq(agentTeamChanges.agentId, agentId));
+  const left = leftOver(earlier, await ownOf(tx, parts, agent));
+  // The table's trigger writes the period and the change's row.
+  await writeManagingTeam(tx, agentId, move.to);
+
+  const connections = await parts.connections.cut(tx, agent, {
+    secretIds: kept(keep.secret_ids),
+    serverIds: kept(keep.mcp_server_ids),
+  });
+  const addresses = await parts.addresses.cut(
+    tx,
+    agent,
+    kept(keep.address_ids),
+  );
+  const repositories = await parts.repositories.cut(
+    tx,
+    { ...agent, principal, userId },
+    new Set(keep.repository_ids),
+  );
+  const removed = await cutAdmins(tx, agent, move.to, keep);
+  const revoked = await tx
+    .update(apiKeys)
+    .set({ revokedAt: DB_NOW })
+    .where(
+      and(
+        unrevokedKeys(agent),
+        notInArray(apiKeys.id, [...kept(keep.api_key_ids)]),
+      ),
+    )
+    .returning({ id: apiKeys.id, live: sql<boolean>`${unexpired}` });
+  const routineIds = await parts.routines.stop(tx, agentId);
+  const cancelled = await parts.requests.cancel(tx, {
+    agentId,
+    sessionIds,
+    changeId: input.receiptId,
+    now: await dbNow(tx),
+    principal,
+  });
+
+  const cut = { ...connections, addresses, repositories };
+  const record: AgentTeamChangeRecord = {
+    cut: {
+      secrets: [...left.secrets, ...cut.secrets],
+      addresses: [...left.addresses, ...cut.addresses],
+      mcp_servers: [...left.mcp_servers, ...cut.mcp_servers],
+      repositories: [...left.repositories, ...cut.repositories],
+    },
+    removed_admins: removed,
+    revoked_api_key_count: revoked.filter(({ live }) => live).length,
+    cancelled_request_count: cancelled,
+  };
+  await tx
+    .update(agentTeamChanges)
+    .set({ record })
+    .where(eq(agentTeamChanges.agentId, agentId));
+  await writeSucceededReceipt(tx, principal, {
+    id: input.receiptId,
+    operation: "set_agent_managing_team",
+    resource: { kind: "agent", id: agentId },
+    workspaceId,
+    result: {
+      from: move.from,
+      to: move.to,
+      cut: {
+        secrets: cut.secrets.map(({ id, name }) => ({ id, name })),
+        addresses: cut.addresses.map(({ id, host, port }) => ({
+          id,
+          host,
+          port,
+        })),
+        mcp_servers: cut.mcp_servers,
+        repositories: cut.repositories,
+      },
+      removed_admins: removed,
+      revoked_api_key_ids: revoked.map(({ id }) => id),
+      paused_routine_ids: routineIds,
+      cancelled_requests: cancelled,
+    },
+  });
+  await notifyPermissionChange(tx, workspaceId);
+  return { outcome: "set", agent: await agentRow(tx, agentId) };
+}
+
+async function reviewOf(
+  db: Database,
+  parts: ManagingTeamParts,
+  agent: AgentRef,
+): Promise<ManagingTeamReview | null> {
+  const [change] = await db
+    .select()
+    .from(agentTeamChanges)
+    .where(
+      and(
+        eq(agentTeamChanges.workspaceId, agent.workspaceId),
+        eq(agentTeamChanges.agentId, agent.agentId),
+      ),
+    );
+  if (!change) return null;
+  const { record } = change;
+  const own = await ownOf(db, parts, agent);
+  const cut = stillCut(
+    record?.cut ?? {
+      secrets: [],
+      addresses: [],
+      mcp_servers: [],
+      repositories: [],
+    },
+    own,
+  );
+  const routines = await parts.routines.countStopped(db, agent.agentId);
+  // A change made before any was cut left the keys of its time as they were.
+  const earlierKeys = record
+    ? 0
+    : await db.$count(
+        apiKeys,
+        and(
+          unrevokedKeys(agent),
+          unexpired,
+          sql`${apiKeys.createdAt} <= (SELECT c.changed_at FROM ${agentTeamChanges} c WHERE c.agent_id = ${agent.agentId}::uuid)`,
+        ),
+      );
+  const { user_ids: userIds, team_ids: teamIds } = record?.removed_admins ?? {
+    user_ids: [],
+    team_ids: [],
+  };
+  const team = await teamsNamed(db, [
+    change.fromTeamId,
+    change.toTeamId,
+    ...teamIds,
+  ]);
+  const people = await db
+    .select({ name: users.displayName })
+    .from(users)
+    .where(inArray(users.id, userIds))
+    .orderBy(asc(users.displayName), asc(users.id));
+  const named = (teamId: string) => ({
+    team_id: teamId,
+    name: team(teamId).name,
+  });
+  const connectionsCut =
+    cut.secrets.length + cut.addresses.length + cut.mcp_servers.length;
+  const waits: Record<ManagingTeamReviewPart, boolean> = {
+    connections: change.connectionsReviewedAt === null && connectionsCut > 0,
+    repositories:
+      change.repositoriesReviewedAt === null && cut.repositories.length > 0,
+    routines: change.routinesReviewedAt === null && routines > 0,
+    api_keys: change.keysReviewedAt === null && earlierKeys > 0,
+  };
+  return {
+    from: named(change.fromTeamId),
+    to: named(change.toTeamId),
+    changed_at: change.changedAt.toISOString(),
+    cut,
+    paused_routine_count: routines,
+    removed_admins: [
+      ...people.flatMap(({ name }) => name ?? []),
+      ...teamIds.map((id) => named(id).name),
+    ],
+    revoked_api_key_count: record?.revoked_api_key_count ?? 0,
+    cancelled_request_count: record?.cancelled_request_count ?? 0,
+    earlier_api_key_count: earlierKeys,
+    to_review: (Object.keys(waits) as ManagingTeamReviewPart[]).filter(
+      (part) => waits[part],
+    ),
+  };
+}
+
+const REVIEWED_COLUMN = {
+  connections: "connectionsReviewedAt",
+  repositories: "repositoriesReviewedAt",
+  routines: "routinesReviewedAt",
+  api_keys: "keysReviewedAt",
+} as const satisfies Record<ManagingTeamReviewPart, keyof ChangeRow>;
+
+export function createPostgresManagingTeamStoreWith(
+  db: Database,
+  parts: ManagingTeamParts,
+): ManagingTeamStore {
+  /** The agent's id as it is stored; null for none of the workspace's. */
+  const known = async (workspaceId: string, agentId: string) => {
+    if (!UUID.test(agentId)) return null;
+    const [agent] = await db
+      .select({ id: agents.id })
+      .from(agents)
+      .where(
+        and(
+          eq(agents.workspaceId, workspaceId),
+          eq(agents.id, agentId.toLowerCase()),
+          notDeleted(agents),
+        ),
+      );
+    return agent?.id ?? null;
+  };
+  return {
+    async set(input) {
+      const agentId = await known(input.actor.workspaceId, input.agentId);
+      if (agentId === null) return { outcome: "not_found" };
+      return transactionWithBindingRetry(db, (tx) =>
+        setTeam(tx, parts, { ...input, agentId }),
+      ).catch((error: unknown) => {
+        // The trigger refuses only what the store's own count missed.
+        const agentIds = emptiedByTrigger(error);
+        if (agentIds) return { outcome: "team_empty" as const, agentIds };
+        throw error;
+      });
+    },
+    async preview(input) {
+      const agentId = await known(input.actor.workspaceId, input.agentId);
+      if (agentId === null) return { outcome: "not_found" };
+      return db.transaction((tx) =>
+        previewMove(tx, parts, { ...input, agentId }),
+      );
+    },
+    async review(workspaceId, rawAgentId) {
+      const agentId = await known(workspaceId, rawAgentId);
+      return agentId === null
+        ? null
+        : reviewOf(db, parts, { workspaceId, agentId });
+    },
+    async markReviewed({ actor, agentId: rawAgentId, part, changedAt }) {
+      const { workspaceId, userId } = actor;
+      const agentId = await known(workspaceId, rawAgentId);
+      if (agentId === null) return { outcome: "not_found" };
+      const refused = await db.transaction(async (tx) => {
+        const people = await lockPeople(tx, workspaceId, [userId]);
+        const may = await actorMayManage(tx, actor, people, agentId);
+        if (may === "no") return { outcome: "actor_inactive" as const };
+        if (may === "no_agent") return { outcome: "not_found" as const };
+        await tx
+          .update(agentTeamChanges)
+          .set({ [REVIEWED_COLUMN[part]]: DB_NOW })
+          .where(
+            and(
+              eq(agentTeamChanges.agentId, agentId),
+              // As it was shown, to the millisecond.
+              sql`date_trunc('milliseconds', ${agentTeamChanges.changedAt}) = ${changedAt}::timestamptz`,
+            ),
+          );
+        return null;
+      });
+      return (
+        refused ?? {
+          outcome: "reviewed",
+          review: await reviewOf(db, parts, { workspaceId, agentId }),
+        }
+      );
+    },
+  };
+}

@@ -243,16 +243,18 @@ async function deleteSecrets(
 
 /**
  * Drops `subject`'s connections, row and secrets, in one workspace or (null)
- * all of them: the agent is deleted, or the person's access ends. Nothing is
+ * all of them: the agent is deleted or changes its managing team, or the
+ * person's access ends. Those to the servers in `except` stay. Nothing is
  * revoked, as on offboarding: there is no outbound call in the transaction.
  */
 export async function dropWorkspaceMcpConnectionsOf(
   tx: Database,
   workspaceId: string | null,
   subject: Exclude<WorkspaceMcpSubject, { kind: "workspace" }>,
+  except: ReadonlySet<string> = new Set(),
 ): Promise<number> {
   const ref = workspaceMcpSubjectRef(subject);
-  const held = await tx
+  const connected = await tx
     .select({
       serverId: workspaceMcpConnections.serverId,
       workspaceId: workspaceMcpServers.workspaceId,
@@ -272,6 +274,7 @@ export async function dropWorkspaceMcpConnectionsOf(
     )
     .orderBy(asc(workspaceMcpConnections.serverId))
     .for("update", { of: workspaceMcpConnections });
+  const held = connected.filter((row) => !except.has(row.serverId));
   for (const row of held) {
     await deleteSecrets(tx, row.workspaceId, row.serverId, ALL_PURPOSES, ref);
     await tx

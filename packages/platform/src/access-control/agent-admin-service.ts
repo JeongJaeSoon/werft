@@ -7,7 +7,6 @@ import {
   type ListAdministeredAgentsResponse,
   type ListOwnerlessAgentsResponse,
   OWNERLESS_AGENTS_LIMIT,
-  type SetAgentManagingTeamResponse,
   TEAM_LIST_LIMIT,
 } from "@werft-ai/contracts";
 import type { AuthorizationPolicy, Caller } from "./policy.ts";
@@ -28,8 +27,8 @@ import {
   TEAM_NOT_FOUND,
 } from "./service-errors.ts";
 
-// What each refusal an agent admin store answers becomes, whichever write
-// answered it.
+// What each refusal a store of an agent's admins or managing team answers
+// becomes, whichever write answered it.
 const REFUSALS = {
   not_found: NOT_FOUND,
   subject_not_found: NOT_FOUND,
@@ -59,7 +58,7 @@ const REFUSALS = {
 type Refusal = keyof typeof REFUSALS;
 
 /** Throws a refusal's error; any other outcome comes back, narrowed. */
-function accepted<R extends { outcome: string }>(
+export function accepted<R extends { outcome: string }>(
   result: R,
   own: Partial<Record<Refusal, () => SessionServiceError>> = {},
 ): Exclude<R, { outcome: Refusal }> {
@@ -190,32 +189,6 @@ export function createAgentAdminService(deps: {
       const admins = await store.list(caller.ownerId, agentId);
       if (!admins) throw NOT_FOUND();
       return adminsView(admins);
-    },
-
-    /**
-     * Replaces the agent's managing team. Admins name any live
-     * team; anyone else who administers the agent only a team they are in.
-     */
-    async setManagingTeam(
-      caller: Caller,
-      agentId: string,
-      teamId: string,
-    ): Promise<SetAgentManagingTeamResponse> {
-      await onAgent(caller, agentId);
-      const { userId, workspaceId } = personOf(caller);
-      const receiptId = newId();
-      const result = accepted(
-        await store.setManagingTeam({
-          actor: { principal: caller, workspaceId, userId },
-          receiptId,
-          agentId,
-          teamId,
-        }),
-      );
-      return {
-        agent: result.agent,
-        receipt_id: result.outcome === "unchanged" ? null : receiptId,
-      };
     },
 
     /**

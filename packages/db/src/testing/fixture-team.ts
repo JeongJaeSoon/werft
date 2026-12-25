@@ -5,6 +5,7 @@ import { and, eq, isNull, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import {
   agents,
+  agentTeamChanges,
   agentTeamPeriods,
   memberTeamMembers,
   memberTeams,
@@ -91,6 +92,9 @@ export async function managedAllAlong(
   await db
     .delete(agentTeamPeriods)
     .where(eq(agentTeamPeriods.agentId, agentId));
+  await db
+    .delete(agentTeamChanges)
+    .where(eq(agentTeamChanges.agentId, agentId));
   await db.execute(
     sql`INSERT INTO agent_team_periods (agent_id, workspace_id, team_id, started_at)
         SELECT id, workspace_id, managing_team_id, '-infinity' FROM agents WHERE id = ${agentId}`,

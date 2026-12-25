@@ -65,6 +65,26 @@ async function periods(agentId: string) {
   ]);
 }
 
+/** Each agent's last change as `[from, to, at, record]`. */
+async function changes() {
+  const { rows } = await client.query<{
+    agent_id: string;
+    from_team_id: string;
+    to_team_id: string;
+    at: string;
+    record: unknown;
+  }>(
+    `SELECT agent_id, from_team_id, to_team_id, changed_at::text AS at, record
+     FROM agent_team_changes`,
+  );
+  return Object.fromEntries(
+    rows.map((row) => [
+      row.agent_id,
+      [nameOf(row.from_team_id), nameOf(row.to_team_id), row.at, row.record],
+    ]),
+  );
+}
+
 const agents: Record<string, string> = {};
 
 beforeAll(async () => {
@@ -153,26 +173,10 @@ describe(MIGRATION, () => {
   });
 
   test("remembers the last change of an agent moved before", async () => {
-    const { rows } = await client.query<{
-      agent_id: string;
-      from_team_id: string;
-      to_team_id: string;
-      at: string;
-      record: unknown;
-    }>(
-      `SELECT agent_id, from_team_id, to_team_id, changed_at::text AS at, record
-       FROM agent_team_changes`,
-    );
-    const byAgent = Object.fromEntries(
-      rows.map((row) => [
-        row.agent_id,
-        [nameOf(row.from_team_id), nameOf(row.to_team_id), row.at, row.record],
-      ]),
-    );
-    expect(byAgent).toEqual({
-      [agents.moved ?? ""]: ["a", "b", S1, {}],
-      [agents.back ?? ""]: ["b", "a", S2, {}],
-      [agents.assigned ?? ""]: ["a", "b", S2, {}],
+    expect(await changes()).toEqual({
+      [agents.moved ?? ""]: ["a", "b", S1, null],
+      [agents.back ?? ""]: ["b", "a", S2, null],
+      [agents.assigned ?? ""]: ["a", "b", S2, null],
     });
   });
 
@@ -187,6 +191,30 @@ describe(MIGRATION, () => {
     expect(first).toEqual(["a", "-infinity", String(second?.[1])]);
     expect(second).toEqual(["b", String(first?.[2]), "infinity"]);
     expect(String(second?.[1])).toStartWith("20");
+    expect((await changes())[id]).toEqual(["a", "b", second?.[1], null]);
+  });
+
+  test("a later change is looked through anew", async () => {
+    const id = agents.back ?? "";
+    await client.query(
+      `UPDATE agent_team_changes SET record = '{}', connections_reviewed_at = now(),
+         repositories_reviewed_at = now(), routines_reviewed_at = now(), keys_reviewed_at = now()
+       WHERE agent_id = $1`,
+      [id],
+    );
+    await client.query(
+      "UPDATE agents SET managing_team_id = $2 WHERE id = $1",
+      [id, team.b],
+    );
+    const start = (await periods(id)).at(-1)?.[1];
+    expect((await changes())[id]).toEqual(["a", "b", start, null]);
+    const { rows } = await client.query(
+      `SELECT connections_reviewed_at AS c, repositories_reviewed_at AS r,
+         routines_reviewed_at AS o, keys_reviewed_at AS k
+       FROM agent_team_changes WHERE agent_id = $1`,
+      [id],
+    );
+    expect(rows).toEqual([{ c: null, r: null, o: null, k: null }]);
   });
 
   test("a write that keeps the team changes no period", async () => {

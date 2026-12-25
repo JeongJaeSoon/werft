@@ -1,0 +1,951 @@
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { randomBytes, randomUUID } from "node:crypto";
+import type { PGlite } from "@electric-sql/pglite";
+import {
+  type AgentOwnConnections,
+  type ManagingTeamKeep,
+  type ManagingTeamReview,
+  parseAgentId,
+  parseWorkspaceId,
+} from "@werft-ai/contracts";
+import { type Caller, workspaceMcpSubjectRef } from "@werft-ai/platform";
+import { migratedPGlite } from "@werft-ai/testkit/pglite";
+import { and, asc, eq, isNull, sql } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/pglite";
+import { createApiConnection } from "../extensions/api-connections/api-connections.ts";
+import { createPostgresManagingTeamStore } from "../index.ts";
+import type { Database } from "../queries.ts";
+import { createPostgresRoutineStore } from "../routines/routine-store.ts";
+import * as schema from "../schema.ts";
+import {
+  agentAdmins,
+  agentAdminTeams,
+  agentGitHubSettings,
+  agents,
+  agentTeamChanges,
+  agentTeamPeriods,
+  agentUsage,
+  agentUsageTargets,
+  apiConnectionHosts,
+  apiConnections,
+  apiKeys,
+  catalogRepositories,
+  egressBundleEntries,
+  pendingRequests,
+  receipts,
+  routines,
+  workspaceMcpConnections,
+  workspaceMcpServers,
+} from "../schema.ts";
+import {
+  type AskingWorld,
+  askingSession,
+  askingWorld,
+  PERMISSION,
+  toldPerson,
+} from "../testing/asking-session.ts";
+import { fixtureEgressEntry } from "../testing/egress-entry.ts";
+import { fixtureTeam } from "../testing/fixture-team.ts";
+import { acting, idOf, joinTeam, newTeam, person } from "../testing/people.ts";
+import { routineInput } from "../testing/routines.ts";
+import { makeFixtureRelease, releaseAgent } from "../testing/spec-pins.ts";
+
+const NOTHING: AgentOwnConnections = {
+  secrets: [],
+  addresses: [],
+  mcp_servers: [],
+  repositories: [],
+};
+const FEATURES = {
+  workflows: false,
+  actions: false,
+  checks: false,
+  issues: false,
+  review: false,
+};
+
+let client: PGlite;
+let db: Database;
+let repositories: [string, string];
+
+beforeEach(async () => {
+  client = await migratedPGlite();
+  db = drizzle(client, { schema }) as unknown as Database;
+  repositories = [`repo-${randomUUID()}`, `repo-${randomUUID()}`];
+  for (const [at, id] of repositories.entries()) {
+    await db.insert(catalogRepositories).values({
+      id,
+      owner: "acme",
+      name: `app-${at}`,
+      url: `https://github.com/acme/app-${at}.git`,
+      branch: "main",
+      source: "seed",
+    });
+  }
+}, 60_000);
+afterEach(() => client.close());
+
+const store = () => createPostgresManagingTeamStore(db);
+
+type World = AskingWorld & {
+  agentId: string;
+  admin: Caller;
+  from: string;
+  to: string;
+  /** In the new team. */
+  newcomer: Caller;
+};
+
+/** An agent of the fixture team, and a team of one to hand it to. */
+async function world(): Promise<World> {
+  const asking = await askingWorld(db);
+  const { agentId } = await releaseAgent(db, asking.releaseId);
+  const admin = await toldPerson(db, asking, "member");
+  const newcomer = await person(db, asking.workspaceId, "member");
+  const to = await newTeam(db, admin);
+  await joinTeam(db, admin, to, newcomer);
+  // The fixture's own admin team, in no test's way.
+  await db.delete(agentAdminTeams).where(eq(agentAdminTeams.agentId, agentId));
+  return {
+    ...asking,
+    agentId,
+    admin,
+    newcomer,
+    from: await fixtureTeam(db, asking.workspaceId),
+    to,
+  };
+}
+
+const move = (
+  w: World,
+  keep: ManagingTeamKeep = {},
+  { by = w.admin, teamId = w.to }: { by?: Caller; teamId?: string } = {},
+) =>
+  store().set({
+    actor: acting(by),
+    receiptId: randomUUID(),
+    agentId: w.agentId,
+    teamId,
+    keep,
+  });
+
+async function moved(...args: Parameters<typeof move>) {
+  const result = await move(...args);
+  if (result.outcome !== "set") throw new Error(result.outcome);
+  return result.agent;
+}
+
+async function reviewed(w: World): Promise<ManagingTeamReview> {
+  const review = await store().review(w.workspaceId, w.agentId);
+  if (review === null) throw new Error("no change to review");
+  return review;
+}
+
+const sorted = (ids: readonly string[]) => [...ids].sort();
+
+async function secret(w: World, agentId: string | null, name: string) {
+  const id = randomUUID();
+  const made = await db.transaction((tx) =>
+    createApiConnection(tx, {
+      id,
+      workspaceId: parseWorkspaceId(w.workspaceId),
+      name,
+      agentId: agentId === null ? null : parseAgentId(agentId),
+      opensHosts: true,
+      methods: null,
+      pathPatterns: [],
+      createdByUserId: null,
+      hosts: [{ host: `${name}.example.com`, port: 443 }],
+      fields: [
+        {
+          fieldNo: 1,
+          envName: `K_${randomBytes(6).toString("hex").toUpperCase()}`,
+          placement: "bearer",
+          paramName: null,
+          fakePrefix: "",
+          fakeLength: null,
+        },
+      ],
+    }),
+  );
+  if (made.outcome !== "created") throw new Error(made.outcome);
+  return id;
+}
+
+const address = (w: World, agentId: string | null, host: string) =>
+  fixtureEgressEntry(db, { workspaceId: w.workspaceId, agentId, host });
+
+/** An MCP server, signed in to as the workspace and as `agentId`. */
+async function mcpServer(w: World, agentId: string | null, name: string) {
+  const serverId = randomUUID();
+  await db.insert(workspaceMcpServers).values({
+    id: serverId,
+    workspaceId: w.workspaceId,
+    name,
+    url: `https://${name}.example.com/mcp`,
+    authKind: "bearer",
+  });
+  if (agentId !== null) {
+    await db.insert(workspaceMcpConnections).values({
+      serverId,
+      subject: workspaceMcpSubjectRef({
+        kind: "agent",
+        agentId: parseAgentId(agentId),
+      }),
+      authKind: "bearer",
+      state: "active",
+      generation: 1,
+      connectedAt: new Date(),
+    });
+  }
+  return serverId;
+}
+
+async function key(
+  w: World,
+  agentId: string | null,
+  values: Partial<typeof apiKeys.$inferInsert> = {},
+) {
+  const id = randomUUID();
+  await db.insert(apiKeys).values({
+    id,
+    keyHash: Buffer.from(randomUUID()),
+    ownerId: w.workspaceId,
+    workspaceId: w.workspaceId,
+    kind: agentId === null ? "personal" : "agent",
+    agentId,
+    createdByUserId: idOf(w.admin),
+    scopes: ["sessions:read"],
+    ...values,
+  });
+  return id;
+}
+
+const routine = (w: World, agentId = w.agentId) =>
+  createPostgresRoutineStore(db).create(
+    routineInput({ ...w, agentId, sessionId: "" }),
+  );
+
+/** Two of everything that is the agent's alone, the first of each to keep. */
+async function connected(w: World) {
+  const { agentId } = w;
+  const named = [
+    await person(db, w.workspaceId, "member"),
+    await person(db, w.workspaceId, "member"),
+  ].map(idOf);
+  const teams = [await newTeam(db, w.admin), await newTeam(db, w.admin)];
+  await db
+    .insert(agentAdmins)
+    .values(
+      named.map((userId) => ({ workspaceId: w.workspaceId, agentId, userId })),
+    );
+  await db
+    .insert(agentAdminTeams)
+    .values(
+      teams.map((teamId) => ({ workspaceId: w.workspaceId, agentId, teamId })),
+    );
+  await db.insert(agentGitHubSettings).values({
+    agentId,
+    workspaceId: w.workspaceId,
+    repositories: [...repositories],
+    pushApproval: false,
+    features: { ...FEATURES, issues: true },
+    actionsAllow: [
+      { repository_id: repositories[0], workflow: "ci.yml" },
+      { repository_id: repositories[1], workflow: "ci.yml" },
+    ],
+    startRepositoryId: repositories[1],
+    pushAttached: "deny",
+  });
+  return {
+    secrets: [await secret(w, agentId, "one"), await secret(w, agentId, "two")],
+    addresses: [
+      await address(w, agentId, "a.internal.example"),
+      await address(w, agentId, "b.internal.example"),
+    ],
+    servers: [
+      await mcpServer(w, agentId, "tracker"),
+      await mcpServer(w, agentId, "wiki"),
+    ],
+    repositories,
+    named,
+    teams,
+    keys: [await key(w, agentId), await key(w, agentId)],
+    routines: [(await routine(w)).id, (await routine(w)).id],
+  } as const;
+}
+type Connected = Awaited<ReturnType<typeof connected>>;
+
+const firstOfEach = (c: Connected): Required<ManagingTeamKeep> => ({
+  secret_ids: [c.secrets[0] as string],
+  address_ids: [c.addresses[0] as string],
+  mcp_server_ids: [c.servers[0] as string],
+  repository_ids: [c.repositories[0]],
+  admin_user_ids: [c.named[0] as string],
+  admin_team_ids: [c.teams[0] as string],
+  api_key_ids: [c.keys[0] as string],
+});
+
+/** What is the agent's alone, as the tables hold it. */
+async function held(w: World, agentId = w.agentId) {
+  const ids = <T extends { id: string }>(rows: T[]) => rows.map((r) => r.id);
+  const [github] = await db
+    .select()
+    .from(agentGitHubSettings)
+    .where(eq(agentGitHubSettings.agentId, agentId));
+  return {
+    secrets: ids(
+      await db
+        .select({ id: apiConnections.id })
+        .from(apiConnections)
+        .where(eq(apiConnections.agentId, agentId))
+        .orderBy(asc(apiConnections.name)),
+    ),
+    addresses: (
+      await client.query<{ id: string }>(
+        `SELECT e.id FROM egress_bundle_entries e
+           JOIN egress_bundle_places p ON p.bundle_id = e.bundle_id
+         WHERE p.agent_id = $1 AND e.kind = 'allow' ORDER BY e.host`,
+        [agentId],
+      )
+    ).rows.map((row) => row.id),
+    servers: (
+      await db
+        .select({ id: workspaceMcpConnections.serverId })
+        .from(workspaceMcpConnections)
+        .innerJoin(
+          workspaceMcpServers,
+          eq(workspaceMcpServers.id, workspaceMcpConnections.serverId),
+        )
+        .where(eq(workspaceMcpConnections.subject, `agent:${agentId}`))
+        .orderBy(asc(workspaceMcpServers.name))
+    ).map((row) => row.id),
+    repositories: github?.repositories ?? [],
+    named: (
+      await db
+        .select({ id: agentAdmins.userId })
+        .from(agentAdmins)
+        .where(eq(agentAdmins.agentId, agentId))
+    ).map((row) => row.id),
+    teams: (
+      await db
+        .select({ id: agentAdminTeams.teamId })
+        .from(agentAdminTeams)
+        .where(eq(agentAdminTeams.agentId, agentId))
+    ).map((row) => row.id),
+    keys: ids(
+      await db
+        .select({ id: apiKeys.id })
+        .from(apiKeys)
+        .where(and(eq(apiKeys.agentId, agentId), isNull(apiKeys.revokedAt)))
+        .orderBy(asc(apiKeys.createdAt)),
+    ),
+  };
+}
+
+const routinesOf = async (agentId: string) =>
+  (
+    await db
+      .select({ state: routines.state, reason: routines.pausedReason })
+      .from(routines)
+      .where(eq(routines.agentId, agentId))
+  ).map((row) => `${row.state} ${row.reason}`);
+
+const teamOf = async (agentId: string) =>
+  (
+    await db
+      .select({ teamId: agents.managingTeamId })
+      .from(agents)
+      .where(eq(agents.id, agentId))
+  )[0]?.teamId;
+
+describe("what a change of managing team takes along", () => {
+  test("[보안] of each kind what the change names goes over, and the rest is cut", async () => {
+    const w = await world();
+    const c = await connected(w);
+    await moved(w, firstOfEach(c));
+    expect(await teamOf(w.agentId)).toBe(w.to);
+    expect(await held(w)).toEqual({
+      secrets: [c.secrets[0]],
+      addresses: [c.addresses[0]],
+      servers: [c.servers[0]],
+      repositories: [c.repositories[0]],
+      named: [c.named[0]],
+      teams: [c.teams[0]],
+      keys: [c.keys[0]],
+    } as never);
+    // A secret goes with the addresses it was sent to.
+    expect(
+      await db.$count(
+        apiConnectionHosts,
+        eq(apiConnectionHosts.connectionId, c.secrets[1] as string),
+      ),
+    ).toBe(0);
+    // The kept repository keeps its settings; the cut one is in none of them.
+    const [github] = await db
+      .select()
+      .from(agentGitHubSettings)
+      .where(eq(agentGitHubSettings.agentId, w.agentId));
+    expect(github).toMatchObject({
+      features: { ...FEATURES, issues: true },
+      actionsAllow: [{ repository_id: c.repositories[0], workflow: "ci.yml" }],
+      startRepositoryId: null,
+      pushAttached: "deny",
+      updatedBy: idOf(w.admin),
+    });
+    expect(await routinesOf(w.agentId)).toEqual([
+      "paused managing_team_changed",
+      "paused managing_team_changed",
+    ]);
+  });
+
+  test("[보안] a change that names nothing cuts all of it", async () => {
+    const w = await world();
+    await connected(w);
+    await moved(w);
+    expect(await held(w)).toEqual({
+      secrets: [],
+      addresses: [],
+      servers: [],
+      repositories: [],
+      named: [],
+      teams: [],
+      keys: [],
+    });
+  });
+
+  test("[보안] what was added after the change was looked at is cut too, and an id no longer there is passed over", async () => {
+    const w = await world();
+    const c = await connected(w);
+    const seen = await store().preview({
+      actor: acting(w.admin),
+      agentId: w.agentId,
+      teamId: w.to,
+    });
+    if (seen.outcome !== "preview") throw new Error(seen.outcome);
+    const { preview } = seen;
+    const late = {
+      secret: await secret(w, w.agentId, "late"),
+      address: await address(w, w.agentId, "late.internal.example"),
+      server: await mcpServer(w, w.agentId, "late"),
+      key: await key(w, w.agentId),
+      routine: (await routine(w)).id,
+    };
+    // Everything the window showed is kept.
+    await moved(w, {
+      secret_ids: [
+        ...preview.connections.secrets.map(({ id }) => id),
+        randomUUID(),
+      ],
+      address_ids: preview.connections.addresses.map(({ id }) => id),
+      mcp_server_ids: preview.connections.mcp_servers.map((s) => s.server_id),
+      repository_ids: preview.connections.repositories.map(({ id }) => id),
+      admin_user_ids: preview.admins.users.map(({ user_id }) => user_id),
+      admin_team_ids: preview.admins.teams.map(({ team_id }) => team_id),
+      api_key_ids: preview.api_keys.map(({ id }) => id),
+    });
+    const now = await held(w);
+    expect({
+      ...now,
+      named: sorted(now.named),
+      teams: sorted(now.teams),
+    }).toEqual({
+      secrets: [...c.secrets],
+      addresses: [...c.addresses],
+      servers: [...c.servers],
+      repositories: [...c.repositories],
+      named: sorted(c.named),
+      teams: sorted(c.teams),
+      keys: [...c.keys],
+    });
+    expect(Object.values(now).flat()).not.toContain(late.secret);
+    expect(await routinesOf(w.agentId)).toEqual(
+      Array(3).fill("paused managing_team_changed"),
+    );
+  });
+
+  test("what the workspace opened to every agent, and another agent's own, stay", async () => {
+    const w = await world();
+    const { agentId: other } = await releaseAgent(
+      db,
+      await makeFixtureRelease(db, { workspaceId: w.workspaceId }),
+    );
+    const shared = {
+      secret: await secret(w, null, "shared"),
+      address: await address(w, null, "shared.example.com"),
+      server: await mcpServer(w, null, "shared"),
+      personal: await key(w, null),
+    };
+    await db.insert(workspaceMcpConnections).values({
+      serverId: shared.server,
+      subject: "workspace",
+      state: "active",
+      generation: 1,
+      connectedAt: new Date(),
+    });
+    const others = {
+      secret: await secret(w, other, "others"),
+      address: await address(w, other, "others.example.com"),
+      server: await mcpServer(w, other, "others"),
+      key: await key(w, other),
+    };
+    await routine(w, other);
+    const blocked = await fixtureEgressEntry(db, {
+      workspaceId: w.workspaceId,
+      agentId: w.agentId,
+      host: "blocked.example.com",
+      kind: "block",
+    });
+    await connected(w);
+    await moved(w);
+    expect(await held(w, other)).toMatchObject({
+      secrets: [others.secret],
+      addresses: [others.address],
+      servers: [others.server],
+      keys: [others.key],
+    });
+    expect(await routinesOf(other)).toEqual(["on null"]);
+    expect([
+      await db.$count(apiConnections, eq(apiConnections.id, shared.secret)),
+      await db.$count(
+        egressBundleEntries,
+        eq(egressBundleEntries.id, shared.address),
+      ),
+      await db.$count(
+        workspaceMcpConnections,
+        eq(workspaceMcpConnections.serverId, shared.server),
+      ),
+      await db.$count(
+        apiKeys,
+        and(eq(apiKeys.id, shared.personal), isNull(apiKeys.revokedAt)),
+      ),
+      // An address blocked for the agent stays blocked.
+      await db.$count(egressBundleEntries, eq(egressBundleEntries.id, blocked)),
+    ]).toEqual([1, 1, 1, 1, 1]);
+  });
+
+  test("someone of the new team, and that team, stop being named and are not among those removed", async () => {
+    const w = await world();
+    await db.insert(agentAdmins).values({
+      workspaceId: w.workspaceId,
+      agentId: w.agentId,
+      userId: idOf(w.newcomer),
+    });
+    await db.insert(agentAdminTeams).values({
+      workspaceId: w.workspaceId,
+      agentId: w.agentId,
+      teamId: w.to,
+    });
+    const seen = await store().preview({
+      actor: acting(w.admin),
+      agentId: w.agentId,
+      teamId: w.to,
+    });
+    if (seen.outcome !== "preview") throw new Error(seen.outcome);
+    expect(seen.preview.admins).toEqual({ users: [], teams: [] });
+    await moved(w, {
+      admin_user_ids: [idOf(w.newcomer)],
+      admin_team_ids: [w.to],
+    });
+    expect(await held(w)).toMatchObject({ named: [], teams: [] });
+    expect((await reviewed(w)).removed_admins).toEqual([]);
+  });
+
+  test("going back to the first team connects nothing again", async () => {
+    const w = await world();
+    await connected(w);
+    await moved(w);
+    await moved(w, {}, { teamId: w.from });
+    expect(await teamOf(w.agentId)).toBe(w.from);
+    expect(await held(w)).toEqual({
+      secrets: [],
+      addresses: [],
+      servers: [],
+      repositories: [],
+      named: [],
+      teams: [],
+      keys: [],
+    });
+    expect(await routinesOf(w.agentId)).toEqual([
+      "paused managing_team_changed",
+      "paused managing_team_changed",
+    ]);
+  });
+
+  test("a failure at the last step leaves the team and every one of them as they were", async () => {
+    const w = await world();
+    const c = await connected(w);
+    const asked = await askingSession(db, w, w.admin, PERMISSION);
+    const before = await held(w);
+    // The receipt is written last.
+    await client.exec(`
+      CREATE FUNCTION refuse_receipt() RETURNS trigger LANGUAGE plpgsql AS $$
+      BEGIN RAISE EXCEPTION 'receipt refused'; END $$;
+      CREATE TRIGGER refuse_receipt BEFORE INSERT ON receipts FOR EACH ROW
+        WHEN (NEW.operation = 'set_agent_managing_team')
+        EXECUTE FUNCTION refuse_receipt();`);
+    try {
+      const failed = await move(w).then(
+        ({ outcome }) => outcome,
+        (error: { cause?: Error }) => error.cause?.message,
+      );
+      expect(failed).toBe("receipt refused");
+    } finally {
+      await client.exec(
+        "DROP TRIGGER refuse_receipt ON receipts; DROP FUNCTION refuse_receipt()",
+      );
+    }
+    expect(await teamOf(w.agentId)).toBe(w.from);
+    expect(await held(w)).toEqual(before);
+    expect(before.keys).toEqual([...c.keys]);
+    expect(await routinesOf(w.agentId)).toEqual(["on null", "on null"]);
+    expect(await store().review(w.workspaceId, w.agentId)).toBeNull();
+    expect(
+      await db.$count(
+        agentTeamPeriods,
+        eq(agentTeamPeriods.agentId, w.agentId),
+      ),
+    ).toBe(1);
+    const [request] = await db
+      .select({ resolvedAt: pendingRequests.resolvedAt })
+      .from(pendingRequests)
+      .where(eq(pendingRequests.requestId, asked.requestId));
+    expect(request).toEqual({ resolvedAt: null });
+  });
+
+  test("the receipt names what was cut by name and address, and no value of it", async () => {
+    const w = await world();
+    const c = await connected(w);
+    await moved(w, { secret_ids: [c.secrets[0] as string] });
+    const [receipt] = await db
+      .select({ result: receipts.result })
+      .from(receipts)
+      .where(
+        and(
+          eq(receipts.ownerId, w.workspaceId),
+          eq(receipts.operation, "set_agent_managing_team"),
+        ),
+      );
+    const result = receipt?.result as Record<string, unknown[]>;
+    expect(result).toEqual({
+      from: w.from,
+      to: w.to,
+      cut: {
+        secrets: [{ id: c.secrets[1], name: "two" }],
+        addresses: [
+          { id: c.addresses[0], host: "a.internal.example", port: 443 },
+          { id: c.addresses[1], host: "b.internal.example", port: 443 },
+        ],
+        mcp_servers: [
+          { server_id: c.servers[0], name: "tracker" },
+          { server_id: c.servers[1], name: "wiki" },
+        ],
+        repositories: [
+          { id: c.repositories[0], name: "acme/app-0" },
+          { id: c.repositories[1], name: "acme/app-1" },
+        ],
+      },
+      removed_admins: {
+        user_ids: expect.any(Array),
+        team_ids: expect.any(Array),
+      },
+      revoked_api_key_ids: expect.any(Array),
+      paused_routine_ids: expect.any(Array),
+      cancelled_requests: 0,
+    } as never);
+    const removed = result.removed_admins as unknown as {
+      user_ids: string[];
+      team_ids: string[];
+    };
+    expect(sorted(removed.user_ids)).toEqual(sorted(c.named));
+    expect(sorted(removed.team_ids)).toEqual(sorted(c.teams));
+    expect(sorted(result.revoked_api_key_ids as string[])).toEqual(
+      sorted(c.keys),
+    );
+    expect(sorted(result.paused_routine_ids as string[])).toEqual(
+      sorted(c.routines),
+    );
+  });
+});
+
+describe("what the change is shown to do, before it", () => {
+  test("it is what the change then does, and nothing is written", async () => {
+    const w = await world();
+    const c = await connected(w);
+    // One that cannot be used any more is not said to be revoked.
+    await key(w, w.agentId, { expiresAt: new Date(Date.now() - 1_000) });
+    await askingSession(db, w, w.admin, PERMISSION);
+    const before = await held(w);
+    const seen = await store().preview({
+      actor: acting(w.admin),
+      agentId: w.agentId,
+      teamId: w.to,
+    });
+    if (seen.outcome !== "preview") throw new Error(seen.outcome);
+    const { preview } = seen;
+    expect(preview).toMatchObject({
+      from: { team_id: w.from, name: "fixture team" },
+      to: { team_id: w.to, member_count: 1 },
+      connections: {
+        secrets: [
+          {
+            id: c.secrets[0],
+            name: "one",
+            hosts: [{ host: "one.example.com", port: 443 }],
+          },
+          { id: c.secrets[1], name: "two" },
+        ],
+        addresses: [
+          { id: c.addresses[0], host: "a.internal.example", network: "public" },
+          { id: c.addresses[1], host: "b.internal.example" },
+        ],
+        mcp_servers: [{ name: "tracker" }, { name: "wiki" }],
+        repositories: [{ name: "acme/app-0" }, { name: "acme/app-1" }],
+      },
+      routines_on: 2,
+      waiting_requests: 1,
+      api_keys: [
+        { id: c.keys[0], created_by_name: "admin", last_used_at: null },
+        { id: c.keys[1] },
+      ],
+      from_team_may_use: true,
+      memory_file_count: 0,
+    });
+    expect(preview.api_keys).toHaveLength(2);
+    expect(await held(w)).toEqual(before);
+    expect(await teamOf(w.agentId)).toBe(w.from);
+
+    await moved(w);
+    const review = await reviewed(w);
+    expect(review.cut).toEqual(preview.connections);
+    expect([
+      review.paused_routine_count,
+      review.cancelled_request_count,
+      review.revoked_api_key_count,
+      review.removed_admins.length,
+    ]).toEqual([
+      preview.routines_on,
+      preview.waiting_requests,
+      preview.api_keys.length,
+      preview.admins.users.length + preview.admins.teams.length,
+    ]);
+  });
+
+  test("the team it leaves may use it no more when the agent is limited to others", async () => {
+    const w = await world();
+    const mayUse = async () => {
+      const seen = await store().preview({
+        actor: acting(w.admin),
+        agentId: w.agentId,
+        teamId: w.to,
+      });
+      return seen.outcome === "preview" && seen.preview.from_team_may_use;
+    };
+    expect(await mayUse()).toBe(true);
+    await db
+      .update(agentUsage)
+      .set({ scope: "private" })
+      .where(eq(agentUsage.agentId, w.agentId));
+    expect(await mayUse()).toBe(false);
+    // Another agent's list names it, and this one's does not.
+    const { agentId: other } = await releaseAgent(
+      db,
+      await makeFixtureRelease(db, { workspaceId: w.workspaceId }),
+    );
+    const list = (agentId: string) =>
+      db
+        .insert(agentUsageTargets)
+        .values({ workspaceId: w.workspaceId, agentId, teamId: w.from });
+    await db
+      .insert(agentUsage)
+      .values({ workspaceId: w.workspaceId, agentId: other });
+    await list(other);
+    expect(await mayUse()).toBe(false);
+    await list(w.agentId);
+    expect(await mayUse()).toBe(true);
+  });
+
+  test("[보안] whoever may not make the change is not shown it either", async () => {
+    const w = await world();
+    await connected(w);
+    const outcomes = async (by: Caller, teamId = w.to) => {
+      const input = { actor: acting(by), agentId: w.agentId, teamId };
+      return [
+        (await store().preview(input)).outcome,
+        (await move(w, {}, { by, teamId })).outcome,
+      ];
+    };
+    // An admin of the agent who is not in the team, and someone who is no
+    // admin of it but is in the team.
+    const inside = await toldPerson(db, w, "member", "member");
+    expect(await outcomes(inside)).toEqual([
+      "team_not_allowed",
+      "team_not_allowed",
+    ]);
+    expect(await outcomes(w.newcomer)).toEqual([
+      "actor_inactive",
+      "actor_inactive",
+    ]);
+    expect(await outcomes(w.admin, randomUUID())).toEqual([
+      "team_not_found",
+      "team_not_found",
+    ]);
+    expect(await outcomes(w.admin, await newTeam(db, w.admin))).toEqual([
+      "team_empty",
+      "team_empty",
+    ]);
+    expect(await outcomes(w.admin, w.from)).toEqual(["unchanged", "unchanged"]);
+    expect(await teamOf(w.agentId)).toBe(w.from);
+    expect((await held(w)).secrets).toHaveLength(2);
+  });
+});
+
+describe("what the new team looks through", () => {
+  test("each part is done once someone marks it; the record of what stopped stays", async () => {
+    const w = await world();
+    await connected(w);
+    expect(await store().review(w.workspaceId, w.agentId)).toBeNull();
+    await moved(w);
+    const first = await reviewed(w);
+    expect(first).toMatchObject({
+      from: { team_id: w.from },
+      to: { team_id: w.to },
+      earlier_api_key_count: 0,
+      to_review: ["connections", "repositories", "routines"],
+    });
+    const mark = (part: "connections" | "repositories" | "routines") =>
+      store().markReviewed({
+        actor: acting(w.newcomer),
+        agentId: w.agentId,
+        part,
+        changedAt: first.changed_at,
+      });
+    await mark("connections");
+    expect((await reviewed(w)).to_review).toEqual(["repositories", "routines"]);
+    await mark("repositories");
+    await mark("routines");
+    expect(await reviewed(w)).toEqual({ ...first, to_review: [] });
+  });
+
+  test("what is connected or turned on again is no longer among what was cut", async () => {
+    const w = await world();
+    const c = await connected(w);
+    await moved(w);
+    await secret(w, w.agentId, "two");
+    await address(w, w.agentId, "a.internal.example");
+    await db
+      .update(agentGitHubSettings)
+      .set({ repositories: [repositories[0]] })
+      .where(eq(agentGitHubSettings.agentId, w.agentId));
+    await db
+      .update(routines)
+      .set({ state: "on", pausedReason: null })
+      .where(eq(routines.id, c.routines[0] as string));
+    const { cut, paused_routine_count } = await reviewed(w);
+    expect({
+      secrets: cut.secrets.map(({ name }) => name),
+      addresses: cut.addresses.map(({ host }) => host),
+      repositories: cut.repositories.map(({ name }) => name),
+      paused_routine_count,
+    }).toEqual({
+      secrets: ["one"],
+      addresses: ["b.internal.example"],
+      repositories: ["acme/app-1"],
+      paused_routine_count: 1,
+    });
+  });
+
+  test("a change no one looked through goes on into the next one's; a part gone through does not", async () => {
+    const w = await world();
+    await connected(w);
+    await moved(w);
+    const first = await reviewed(w);
+    await store().markReviewed({
+      actor: acting(w.newcomer),
+      agentId: w.agentId,
+      part: "repositories",
+      changedAt: first.changed_at,
+    });
+    const third = await newTeam(db, w.admin);
+    await joinTeam(db, w.admin, third, w.newcomer);
+    await moved(w, {}, { teamId: third });
+    const second = await reviewed(w);
+    expect(second.cut).toEqual({ ...first.cut, repositories: [] });
+    expect(second.to_review).toEqual(["connections", "routines"]);
+    // Marking the change that was shown leaves the one after it.
+    await store().markReviewed({
+      actor: acting(w.newcomer),
+      agentId: w.agentId,
+      part: "connections",
+      changedAt: first.changed_at,
+    });
+    expect((await reviewed(w)).to_review).toEqual(["connections", "routines"]);
+  });
+
+  test("[보안] only those who manage the agent now mark a part", async () => {
+    const w = await world();
+    await connected(w);
+    const before = await toldPerson(db, w, "member", "member");
+    await moved(w);
+    const { changed_at: changedAt } = await reviewed(w);
+    const mark = async (by: Caller) =>
+      (
+        await store().markReviewed({
+          actor: acting(by),
+          agentId: w.agentId,
+          part: "routines",
+          changedAt,
+        })
+      ).outcome;
+    expect([await mark(before), await mark(w.newcomer)]).toEqual([
+      "actor_inactive",
+      "reviewed",
+    ]);
+  });
+
+  test("a change from before anything was cut tells the keys made before it, and cuts none", async () => {
+    const w = await world();
+    const old = await key(w, w.agentId, {
+      createdAt: new Date(Date.now() - 86_400_000),
+    });
+    await key(w, w.agentId, {
+      createdAt: new Date(Date.now() - 86_400_000),
+      expiresAt: new Date(Date.now() - 3_600_000),
+    });
+    // As the release before this one changed it.
+    await db
+      .update(agents)
+      .set({ managingTeamId: w.to })
+      .where(eq(agents.id, w.agentId));
+    await key(w, w.agentId, { createdAt: new Date(Date.now() + 60_000) });
+    const review = await reviewed(w);
+    expect(review).toMatchObject({
+      cut: NOTHING,
+      paused_routine_count: 0,
+      removed_admins: [],
+      revoked_api_key_count: 0,
+      earlier_api_key_count: 1,
+      to_review: ["api_keys"],
+    });
+    expect((await held(w)).keys).toContain(old);
+    await db
+      .update(apiKeys)
+      .set({ revokedAt: sql`now()` })
+      .where(eq(apiKeys.id, old));
+    expect((await reviewed(w)).to_review).toEqual([]);
+  });
+
+  test("a deleted agent, or one of another workspace, has none", async () => {
+    const w = await world();
+    await connected(w);
+    await moved(w);
+    expect(await store().review(randomUUID(), w.agentId)).toBeNull();
+    expect(await store().review(w.workspaceId, "not-an-id")).toBeNull();
+    expect(
+      await db.$count(
+        agentTeamChanges,
+        eq(agentTeamChanges.agentId, w.agentId),
+      ),
+    ).toBe(1);
+  });
+});

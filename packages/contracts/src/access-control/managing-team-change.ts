@@ -1,13 +1,12 @@
 import { z } from "zod";
 
-import {
-  egressDestinationNetworkSchema,
-  egressEntryMethodsSchema,
-} from "../api/egress-destinations.ts";
 import { timestampSchema, userIdSchema } from "../shared/index.ts";
 
 // teams.ts's own shape: it takes `managingTeamKeepSchema` from here.
 const teamIdSchema = z.uuid();
+
+/** The HTTP methods as the registration named them; null for reads alone. */
+const methodsSchema = z.array(z.string()).nullable();
 
 // What moving an agent to another managing team cuts, and what the new team
 // looks through afterwards. An agent's own connections, repositories, named
@@ -39,7 +38,7 @@ export const agentOwnSecretSchema = z
         })
         .strict(),
     ),
-    methods: egressEntryMethodsSchema,
+    methods: methodsSchema,
     path_patterns: z.array(z.string()),
     updated_at: timestampSchema,
     updated_by: z.uuid().nullable(),
@@ -52,8 +51,8 @@ export const agentOwnAddressSchema = z
     id: z.uuid(),
     host: z.string(),
     port: z.number().int().positive(),
-    network: egressDestinationNetworkSchema.nullable(),
-    methods: egressEntryMethodsSchema,
+    network: z.enum(["public", "private"]).nullable(),
+    methods: methodsSchema,
     path_patterns: z.array(z.string()),
   })
   .strict();

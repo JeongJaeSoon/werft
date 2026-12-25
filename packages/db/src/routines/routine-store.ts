@@ -68,6 +68,7 @@ import {
 import { rowsOf } from "../statement-rows.ts";
 import { writeSucceededReceipt } from "../succeeded-receipt.ts";
 import { emptyFindings } from "./look-around-channels.ts";
+import { routineTeamOf } from "./team-change-routines.ts";
 
 // The states each move may start from; any other move is refused.
 const ROUTINE_MOVES = {
@@ -294,13 +295,18 @@ export async function insertRoutine(
   principal: Principal | null,
 ): Promise<RoutineRecord> {
   const kind = principal && (await callerKindOf(executor, principal));
+  // A change of the agent's managing team stops every routine made before it
+  // and none made after, which its clock then tells apart.
+  await executor.execute(
+    sql`SELECT 1 FROM agents WHERE id = ${input.agentId}::uuid FOR SHARE`,
+  );
   const [row] = rowsOf<RoutineRow>(
     await executor.execute(sql`
       INSERT INTO routines (id, workspace_id, agent_id, created_by_user_id,
         name, instructions, instructions_by_user_id, instructions_by_kind,
         schedule, time_zone, installation_id,
         channel_id, thread_ts, run_token_max, kind, sources, state,
-        next_run_at, maker_checked)
+        next_run_at, maker_checked, created_at)
       VALUES (${input.id}::uuid, ${input.workspaceId}::uuid,
         ${input.agentId}::uuid, ${input.createdByUserId}::uuid,
         ${input.name}, ${input.instructions},
@@ -309,7 +315,7 @@ export async function insertRoutine(
         ${input.installationId}::uuid, ${input.channelId},
         ${input.threadTs}, ${input.runTokenMax}::bigint, ${input.kind},
         ${input.sources === null ? null : JSON.stringify(input.sources)}::jsonb,
-        'on', ${instant(input.nextRunAt)}::timestamptz, true)
+        'on', ${instant(input.nextRunAt)}::timestamptz, true, clock_timestamp())
       RETURNING *`),
   );
   if (row === undefined) throw new Error("routine store: insert lost");
@@ -335,6 +341,7 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
     create: (input) => insertRoutine(db, input, null),
 
     holdOf: (routineId) => routineHoldOf(db, routineId),
+    teamOf: (routineId) => routineTeamOf(db, routineId),
 
     async find(workspaceId, routineId) {
       const [row] = rowsOf<RoutineRow>(
@@ -920,6 +927,13 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
           (before.state === "ended" && move.to === "paused")
         ) {
           return { routine: before, receiptId: null };
+        }
+        if (move.to === "on") {
+          await tx.execute(
+            sql`SELECT 1 FROM agents WHERE id = ${before.agentId}::uuid FOR SHARE`,
+          );
+          const { changedAt } = await routineTeamOf(tx, routineId);
+          if (changedAt !== move.teamChangedAt) return "team_changed" as const;
         }
         const routine = await moveRoutine(
           tx,

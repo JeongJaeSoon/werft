@@ -32,7 +32,10 @@ import { lockApprover } from "./access-control/requester-locks.ts";
 import { createPostgresAgentStore } from "./agents/agents.ts";
 import { createPostgresAgentGitHubStore } from "./github/agent-github.ts";
 import { createPostgresCatalogRepositoryStore } from "./github/catalog-repositories.ts";
-import { createPostgresMemberStore } from "./index.ts";
+import {
+  createPostgresManagingTeamStore,
+  createPostgresMemberStore,
+} from "./index.ts";
 import { migrate } from "./migrate.ts";
 import { MIGRATIONS_FOLDER } from "./migration-journal.ts";
 import * as schema from "./schema.ts";
@@ -342,11 +345,12 @@ integration("the managing team on PostgreSQL", () => {
     });
 
   const name = (by: Caller, agentId: string, teamId: string) =>
-    admins().setManagingTeam({
+    createPostgresManagingTeamStore(db).set({
       actor: acting(by),
       receiptId: randomUUID(),
       agentId,
       teamId,
+      keep: {},
     });
 
   // An owner, the managing team's lead, a plain member of it, and a member
@@ -857,7 +861,20 @@ integration("the managing team on PostgreSQL", () => {
     ).toEqual([
       {
         operation: "set_agent_managing_team",
-        result: { from: teamId, to: outsiderTeam },
+        result: {
+          from: teamId,
+          to: outsiderTeam,
+          cut: {
+            secrets: [],
+            addresses: [],
+            mcp_servers: [],
+            repositories: [],
+          },
+          removed_admins: { user_ids: [], team_ids: [] },
+          revoked_api_key_ids: [],
+          paused_routine_ids: [],
+          cancelled_requests: 0,
+        },
       },
     ]);
   });
@@ -1042,7 +1059,7 @@ integration("the managing team on PostgreSQL", () => {
         deleter.release();
       }
     }
-    // Naming first: replays setManagingTeam's locks and update; the delete
+    // Naming first: replays the team change's locks and update; the delete
     // waits on the team row, then sees the agent it manages.
     {
       const { owner, agentId } = await cast();

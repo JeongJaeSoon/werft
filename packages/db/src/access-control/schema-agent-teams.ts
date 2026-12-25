@@ -53,9 +53,11 @@ export const agentTeamPeriods = pgTable(
 );
 
 /**
- * The last change of an agent's managing team: what it cut and stopped, for
- * the new team to look through. A row's `*_reviewed_at` is set once someone
- * who manages the agent opened that part; a later change starts over.
+ * The last change of an agent's managing team, for the new team to look
+ * through: a trigger on `agents` writes the row, and the change itself its
+ * `record` of what it cut, null for one made before any was. A `*_reviewed_at`
+ * is set once someone who manages the agent went through that part; a later
+ * change starts over.
  */
 export const agentTeamChanges = pgTable(
   "agent_team_changes",
@@ -65,7 +67,7 @@ export const agentTeamChanges = pgTable(
     fromTeamId: uuid("from_team_id").notNull(),
     toTeamId: uuid("to_team_id").notNull(),
     changedAt: timestamp("changed_at", { withTimezone: true }).notNull(),
-    record: jsonb().$type<AgentTeamChangeRecord>().notNull(),
+    record: jsonb().$type<AgentTeamChangeRecord>(),
     connectionsReviewedAt: timestamp("connections_reviewed_at", {
       withTimezone: true,
     }),

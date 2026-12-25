@@ -13,6 +13,7 @@ import {
   createPostgresAgentStore,
   createPostgresAgentUsageStore,
   createPostgresDecisionLog,
+  createPostgresManagingTeamStore,
   createPostgresTeamStore,
   memberships,
   users,
@@ -22,6 +23,7 @@ import {
   createAgentService,
   createAgentUsageService,
   createAuthorizationPolicy,
+  createManagingTeamService,
   createTeamService,
   type SessionCatalog,
 } from "@werft-ai/platform";
@@ -100,6 +102,10 @@ integration("teams and agent admins refuse every API key over HTTP", () => {
             createAgentAdminService({
               authorization,
               store: createPostgresAgentAdminStore(db),
+            }),
+            createManagingTeamService({
+              authorization,
+              store: createPostgresManagingTeamStore(db),
             }),
             // Nothing here searches Slack.
             {} as SlackChannelSearchService,

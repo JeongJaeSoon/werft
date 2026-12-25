@@ -1,0 +1,75 @@
+import type { RoutineTeam } from "@werft-ai/platform";
+import { sql } from "drizzle-orm";
+import type { Database } from "../queries.ts";
+import { agentTeamChanges } from "../schema.ts";
+import { rowsOf } from "../statement-rows.ts";
+
+// Routines go over to an agent's next managing team, stopped: its people read
+// what each does and where it writes, and turn on the ones they want.
+
+const onOf = (agentId: string) =>
+  sql`FROM routines WHERE agent_id = ${agentId}::uuid AND state = 'on'`;
+
+const count = async (db: Database, from: ReturnType<typeof onOf>) =>
+  Number(
+    rowsOf<{ n: number | string }>(
+      await db.execute(sql`SELECT count(*) AS n ${from}`),
+    )[0]?.n ?? 0,
+  );
+
+/** How many routines of the agent a change of managing team would stop. */
+export const countRoutinesOn = (db: Database, agentId: string) =>
+  count(db, onOf(agentId));
+
+/** Those a change stopped that no one turned on again, or deleted. */
+export const countRoutinesStoppedByTeam = (db: Database, agentId: string) =>
+  count(
+    db,
+    sql`FROM routines WHERE agent_id = ${agentId}::uuid
+      AND state = 'paused' AND paused_reason = 'managing_team_changed'`,
+  );
+
+/**
+ * The agent's routines that are on, held before its sessions and its row, as
+ * a routine's run takes them.
+ */
+export async function lockRoutinesOn(
+  tx: Database,
+  agentId: string,
+): Promise<void> {
+  await tx.execute(sql`SELECT id ${onOf(agentId)} ORDER BY id FOR UPDATE`);
+}
+
+/**
+ * Stops the agent's routines, under its row: one being made waits for that row
+ * (`insertRoutine`), so none is missed. Answers which.
+ */
+export async function stopRoutinesOfTeam(
+  tx: Database,
+  agentId: string,
+): Promise<string[]> {
+  return rowsOf<{ id: string }>(
+    await tx.execute(sql`
+      UPDATE routines SET state = 'paused', paused_reason = 'managing_team_changed'
+      WHERE agent_id = ${agentId}::uuid AND state = 'on'
+      RETURNING id`),
+  ).map((row) => row.id);
+}
+
+/** `RoutineStore.teamOf`. */
+export async function routineTeamOf(
+  db: Database,
+  routineId: string,
+): Promise<RoutineTeam> {
+  const [row] = rowsOf<{ changed_at: string | null; earlier: boolean | null }>(
+    await db.execute(sql`
+      SELECT c.changed_at::text AS changed_at, r.created_at <= c.changed_at AS earlier
+      FROM routines r
+      LEFT JOIN ${agentTeamChanges} c ON c.agent_id = r.agent_id
+      WHERE r.id = ${routineId}::uuid`),
+  );
+  return {
+    changedAt: row?.changed_at ?? null,
+    madeForEarlier: row?.earlier === true,
+  };
+}

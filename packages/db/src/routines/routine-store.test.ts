@@ -86,6 +86,13 @@ describe("routine store", () => {
   const created = (overrides: Parameters<typeof routineInput>[1] = {}) =>
     store.create(routineInput(world, overrides));
 
+  /** A console move under a managing team that did not change meanwhile. */
+  const moved = async (...move: Parameters<RoutineStore["moveAudited"]>) => {
+    const result = await store.moveAudited(...move);
+    if (result === "team_changed") throw new Error("the team changed");
+    return result;
+  };
+
   const runCount = async (routineId: string) =>
     (
       await client.query<{ n: number }>(
@@ -597,7 +604,12 @@ describe("routine store", () => {
       await store.moveAudited(
         world.workspaceId,
         id,
-        { to: "on", nextRunAt: Date.now() + DAY, makerChecked: asked },
+        {
+          to: "on",
+          nextRunAt: Date.now() + DAY,
+          makerChecked: asked,
+          teamChangedAt: null,
+        },
         audit(),
       );
       expect(await makerChecked(id)).toBe(asked);
@@ -800,15 +812,18 @@ describe("routine store", () => {
     if (claim?.run == null) throw new Error("no run");
     await store.finishRun(claim.run.id, "ended");
 
-    const moved = await store.moveAudited(
+    const stopped = await moved(
       world.workspaceId,
       routine.id,
       { to: "paused" },
       audit(),
     );
-    expect([moved?.routine.state, moved?.receiptId]).toEqual(["ended", null]);
+    expect([stopped?.routine.state, stopped?.receiptId]).toEqual([
+      "ended",
+      null,
+    ]);
 
-    const deleted = await store.moveAudited(
+    const deleted = await moved(
       world.workspaceId,
       routine.id,
       { to: "deleted" },
@@ -1392,36 +1407,21 @@ describe("routine store", () => {
     const routine = await created();
     const moves: (RoutineMoveResult | null)[] = [];
     moves.push(
-      await store.moveAudited(
+      await moved(world.workspaceId, routine.id, { to: "paused" }, audit()),
+      await moved(world.workspaceId, routine.id, { to: "paused" }, audit()),
+      await moved(
         world.workspaceId,
         routine.id,
-        { to: "paused" },
+        {
+          to: "on",
+          nextRunAt: 1_900_000_000_000,
+          makerChecked: true,
+          teamChangedAt: null,
+        },
         audit(),
       ),
-      await store.moveAudited(
-        world.workspaceId,
-        routine.id,
-        { to: "paused" },
-        audit(),
-      ),
-      await store.moveAudited(
-        world.workspaceId,
-        routine.id,
-        { to: "on", nextRunAt: 1_900_000_000_000, makerChecked: true },
-        audit(),
-      ),
-      await store.moveAudited(
-        world.workspaceId,
-        routine.id,
-        { to: "deleted" },
-        audit(),
-      ),
-      await store.moveAudited(
-        world.workspaceId,
-        routine.id,
-        { to: "deleted" },
-        audit(),
-      ),
+      await moved(world.workspaceId, routine.id, { to: "deleted" }, audit()),
+      await moved(world.workspaceId, routine.id, { to: "deleted" }, audit()),
     );
     expect(
       moves.map((m) => [
@@ -1509,7 +1509,12 @@ describe("routine store", () => {
         store.moveAudited(
           world.workspaceId,
           routine.id,
-          { to: "on", nextRunAt: null, makerChecked: true },
+          {
+            to: "on",
+            nextRunAt: null,
+            makerChecked: true,
+            teamChangedAt: null,
+          },
           audit(),
         ),
       ),

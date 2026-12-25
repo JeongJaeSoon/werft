@@ -205,6 +205,7 @@ export const sessionsKo = {
   "session.pending.closedWorkspaceEmergencyStop":
     "워크스페이스가 긴급 정지되어 취소됨",
   "session.pending.closedAgentDeleted": "에이전트가 삭제되어 취소됨",
+  "session.pending.closedTeamChanged": "에이전트의 담당 팀이 바뀌어 취소됨",
   "session.pending.parked":
     "답을 기다리며 일시 정지했습니다. 답이 없으면 {at}에 거절로 보고, 작업은 열려 있어 {continue}",
   "session.pending.parkExpired":
@@ -477,6 +478,8 @@ export const sessionsKo = {
     "요청에 답이 없어 만료되었고, 거절로 처리했습니다.",
   "session.event.inputWaitHeld":
     "기한이 지나 일시 정지했습니다. 카드에 답하면 이어 가고, 답하지 않고 메시지를 보내거나 다시 시작하면 그 요청은 거절로 처리합니다.",
+  "session.event.inputWaitTeamChanged":
+    "에이전트의 담당 팀이 바뀌어, 답을 기다리던 요청을 취소했습니다. 아직 필요하면 다시 요청해 주세요.",
   "session.event.heavyTokenUsePaused":
     "토큰을 많이 써서 일시 정지했습니다. 계속하려면 메시지를 남겨 주세요.",
   "session.event.agentDeleted": "에이전트가 삭제되어 이 작업을 멈췄습니다.",
@@ -684,6 +687,8 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
     "Cancelled because the workspace was emergency-stopped",
   "session.pending.closedAgentDeleted":
     "Cancelled because the agent was deleted",
+  "session.pending.closedTeamChanged":
+    "Cancelled because the agent's managing team changed",
   "session.pending.parked":
     "Paused while waiting for an answer. With no answer by {at}, it counts as declined; the task stays open, and {continue}",
   "session.pending.parkExpired":
@@ -964,6 +969,8 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
     "Nobody answered the request before it expired, so it counts as declined.",
   "session.event.inputWaitHeld":
     "The request expired and the work is paused. Answering the card carries it on; sending a message or resuming without answering counts the request as declined.",
+  "session.event.inputWaitTeamChanged":
+    "The agent's managing team changed, so the request waiting for an answer was cancelled. If you still need it, please ask again.",
   "session.event.heavyTokenUsePaused":
     "Paused because this work has used a lot of tokens. Send a message to keep going.",
   "session.event.agentDeleted":
@@ -1166,6 +1173,8 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
   "session.pending.closedWorkspaceEmergencyStop":
     "ワークスペースが緊急停止されたため取り消し",
   "session.pending.closedAgentDeleted": "エージェントが削除されたため取り消し",
+  "session.pending.closedTeamChanged":
+    "エージェントの担当チームが変わったため取り消し",
   "session.pending.parked":
     "回答を待って一時停止しました。{at}までに回答がなければ拒否として扱い、作業は開いたままなので{continue}",
   "session.pending.parkExpired":
@@ -1439,6 +1448,8 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
     "リクエストに回答がないまま期限切れになったため、拒否として扱いました。",
   "session.event.inputWaitHeld":
     "期限が過ぎたため一時停止しました。カードに回答すると再開し、回答せずにメッセージを送るか再開すると、そのリクエストは拒否として扱います。",
+  "session.event.inputWaitTeamChanged":
+    "エージェントの担当チームが変わったため、回答を待っていたリクエストを取り消しました。まだ必要な場合は、もう一度依頼してください。",
   "session.event.heavyTokenUsePaused":
     "トークンを多く使ったため一時停止しました。続けるにはメッセージを残してください。",
   "session.event.agentDeleted":

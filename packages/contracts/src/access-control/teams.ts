@@ -472,6 +472,9 @@ export type TeamMemberRole = z.infer<typeof teamMemberRoleSchema>;
 export type SetTeamMemberRoleRequest = z.infer<
   typeof setTeamMemberRoleRequestSchema
 >;
+export type SetAgentManagingTeamRequest = z.infer<
+  typeof setAgentManagingTeamRequestSchema
+>;
 export type SetAgentManagingTeamResponse = z.infer<
   typeof setAgentManagingTeamResponseSchema
 >;

@@ -4009,7 +4009,7 @@
           "name": "record",
           "type": "jsonb",
           "primaryKey": false,
-          "notNull": true
+          "notNull": false
         },
         "connections_reviewed_at": {
           "name": "connections_reviewed_at",

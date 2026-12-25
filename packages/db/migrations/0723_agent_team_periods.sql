@@ -11,7 +11,7 @@ CREATE TABLE "agent_team_changes" (
 	"from_team_id" uuid NOT NULL,
 	"to_team_id" uuid NOT NULL,
 	"changed_at" timestamp with time zone NOT NULL,
-	"record" jsonb NOT NULL,
+	"record" jsonb,
 	"connections_reviewed_at" timestamp with time zone,
 	"repositories_reviewed_at" timestamp with time zone,
 	"routines_reviewed_at" timestamp with time zone,
@@ -47,6 +47,19 @@ BEGIN
     VALUES (NEW."id", NEW."workspace_id", NEW."managing_team_id", '-infinity');
     RETURN NULL;
   END IF;
+  -- The clock, not the transaction's start: a session made while this waited
+  -- for the agent's row was still made for the team it leaves. Never at or
+  -- before the period it ends, should the clock have gone back.
+  SELECT greatest(clock_timestamp(), "started_at" + interval '1 microsecond') INTO changed_at
+  FROM "public"."agent_team_periods"
+  WHERE "agent_id" = NEW."id" AND "ended_at" = 'infinity';
+  INSERT INTO "public"."agent_team_changes" ("agent_id", "workspace_id", "from_team_id", "to_team_id", "changed_at")
+  VALUES (NEW."id", NEW."workspace_id", OLD."managing_team_id", NEW."managing_team_id", changed_at)
+  ON CONFLICT ("agent_id") DO UPDATE SET
+    "from_team_id" = excluded."from_team_id", "to_team_id" = excluded."to_team_id",
+    "changed_at" = excluded."changed_at", "record" = NULL,
+    "connections_reviewed_at" = NULL, "repositories_reviewed_at" = NULL,
+    "routines_reviewed_at" = NULL, "keys_reviewed_at" = NULL;
   IF EXISTS (
     SELECT 1 FROM "public"."member_teams"
     WHERE "id" = OLD."managing_team_id" AND "holds_unassigned"
@@ -55,12 +68,6 @@ BEGIN
     WHERE "agent_id" = NEW."id" AND "ended_at" = 'infinity';
     RETURN NULL;
   END IF;
-  -- The clock, not the transaction's start: a session made while this waited
-  -- for the agent's row was still made for the team it leaves. Never at or
-  -- before the period it ends, should the clock have gone back.
-  SELECT greatest(clock_timestamp(), "started_at" + interval '1 microsecond') INTO changed_at
-  FROM "public"."agent_team_periods"
-  WHERE "agent_id" = NEW."id" AND "ended_at" = 'infinity';
   UPDATE "public"."agent_team_periods" SET "ended_at" = changed_at
   WHERE "agent_id" = NEW."id" AND "ended_at" = 'infinity';
   INSERT INTO "public"."agent_team_periods" ("agent_id", "workspace_id", "team_id", "started_at")
@@ -117,10 +124,10 @@ SELECT "agent_id", "workspace_id", "team_id", "started_at",
 FROM "turned"
 WHERE "previous" IS DISTINCT FROM "team_id";--> statement-breakpoint
 -- An agent moved before keeps the API keys it had: its managers are shown how
--- many. What such a change cut is not known, as nothing was.
-INSERT INTO "agent_team_changes" ("agent_id", "workspace_id", "from_team_id", "to_team_id", "changed_at", "record")
+-- many.
+INSERT INTO "agent_team_changes" ("agent_id", "workspace_id", "from_team_id", "to_team_id", "changed_at")
 SELECT DISTINCT ON (a."id")
-  a."id", a."workspace_id", f."id", a."managing_team_id", r."created_at", '{}'
+  a."id", a."workspace_id", f."id", a."managing_team_id", r."created_at"
 FROM "receipts" AS r
 JOIN "agents" AS a
   ON a."id"::text = r."target_ref" -> 'resource' ->> 'id' AND a."managing_team_id"::text = r."result" ->> 'to'
