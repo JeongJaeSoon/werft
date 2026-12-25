@@ -502,6 +502,7 @@ describe("wireConversationReads", () => {
             { ...task, sessionId: "closed", closedToGuests: true },
           ],
           markInternalRead: async () => true,
+          readTooMuch: async () => false,
         },
         sharing: { sharingOf: async () => "internal" },
         channels: { outsidersIn: async () => outsiders },

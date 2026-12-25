@@ -6027,7 +6027,8 @@ describe.each(ENGINES)("a link's posting columns on %s", (engine) => {
         "instruction:2",
         "progress:2",
         "progress:2",
-        "progress:2",
+        // Turn 2 waiting on a person: its key ends in what it waits for.
+        "progress:permission",
         "reply:1",
         "reply:2",
       ],
