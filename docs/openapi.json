@@ -24819,6 +24819,8 @@
               "pause_routine",
               "resume_routine",
               "save_routine_instructions",
+              "edit_routine",
+              "run_routine",
               "delete_routine",
               "set_routine_channels",
               "cancel_follow_up",
@@ -74557,8 +74559,14 @@
                   "format": "date-time",
                   "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
                 },
+                "revision": {
+                  "description": "Counts the saves of its name, instructions and schedule: send it back with an edit, which is refused when another was saved since. Absent from a server older than the field.",
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
                 "allowed": {
-                  "description": "What the caller may do to this routine, judged as pausing, turning on again and deleting it are. Present in the list and the detail; absent from the replies to making, pausing and turning on one, and from a server older than the field.",
+                  "description": "What the caller may do to this routine, judged as pausing, turning on again, deleting and editing it are. Present in the list and the detail; absent from the replies to making, pausing and turning on one, and from a server older than the field.",
                   "type": "object",
                   "properties": {
                     "pause": {
@@ -74574,6 +74582,9 @@
                       "type": "boolean"
                     },
                     "save_instructions": {
+                      "type": "boolean"
+                    },
+                    "edit": {
                       "type": "boolean"
                     }
                   },
@@ -75591,8 +75602,14 @@
                 "format": "date-time",
                 "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
               },
+              "revision": {
+                "description": "Counts the saves of its name, instructions and schedule: send it back with an edit, which is refused when another was saved since. Absent from a server older than the field.",
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
               "allowed": {
-                "description": "What the caller may do to this routine, judged as pausing, turning on again and deleting it are. Present in the list and the detail; absent from the replies to making, pausing and turning on one, and from a server older than the field.",
+                "description": "What the caller may do to this routine, judged as pausing, turning on again, deleting and editing it are. Present in the list and the detail; absent from the replies to making, pausing and turning on one, and from a server older than the field.",
                 "type": "object",
                 "properties": {
                   "pause": {
@@ -75608,6 +75625,9 @@
                     "type": "boolean"
                   },
                   "save_instructions": {
+                    "type": "boolean"
+                  },
+                  "edit": {
                     "type": "boolean"
                   }
                 },
@@ -76100,8 +76120,14 @@
                 "format": "date-time",
                 "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
               },
+              "revision": {
+                "description": "Counts the saves of its name, instructions and schedule: send it back with an edit, which is refused when another was saved since. Absent from a server older than the field.",
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
               "allowed": {
-                "description": "What the caller may do to this routine, judged as pausing, turning on again and deleting it are. Present in the list and the detail; absent from the replies to making, pausing and turning on one, and from a server older than the field.",
+                "description": "What the caller may do to this routine, judged as pausing, turning on again, deleting and editing it are. Present in the list and the detail; absent from the replies to making, pausing and turning on one, and from a server older than the field.",
                 "type": "object",
                 "properties": {
                   "pause": {
@@ -76117,6 +76143,9 @@
                     "type": "boolean"
                   },
                   "save_instructions": {
+                    "type": "boolean"
+                  },
+                  "edit": {
                     "type": "boolean"
                   }
                 },
@@ -76620,8 +76649,14 @@
                 "format": "date-time",
                 "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
               },
+              "revision": {
+                "description": "Counts the saves of its name, instructions and schedule: send it back with an edit, which is refused when another was saved since. Absent from a server older than the field.",
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
               "allowed": {
-                "description": "What the caller may do to this routine, judged as pausing, turning on again and deleting it are. Present in the list and the detail; absent from the replies to making, pausing and turning on one, and from a server older than the field.",
+                "description": "What the caller may do to this routine, judged as pausing, turning on again, deleting and editing it are. Present in the list and the detail; absent from the replies to making, pausing and turning on one, and from a server older than the field.",
                 "type": "object",
                 "properties": {
                   "pause": {
@@ -76637,6 +76672,9 @@
                     "type": "boolean"
                   },
                   "save_instructions": {
+                    "type": "boolean"
+                  },
+                  "edit": {
                     "type": "boolean"
                   }
                 },
@@ -76718,10 +76756,211 @@
             "type": "string",
             "minLength": 1,
             "description": "At most 32768 bytes of UTF-8, not whitespace alone"
+          },
+          "revision": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
           }
         },
         "required": [
           "instructions"
+        ],
+        "additionalProperties": false
+      },
+      "EditRoutineRequest": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 1024,
+            "description": "Stored with runs of whitespace and line breaks collapsed to one space and the ends trimmed; at most 80 characters (grapheme clusters) after that."
+          },
+          "instructions": {
+            "type": "string",
+            "minLength": 1,
+            "description": "At most 32768 bytes of UTF-8, not whitespace alone"
+          },
+          "schedule": {
+            "oneOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "const": "once"
+                  },
+                  "date": {
+                    "type": "string",
+                    "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                  },
+                  "time": {
+                    "type": "string",
+                    "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "date",
+                  "time"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "const": "daily"
+                  },
+                  "time": {
+                    "type": "string",
+                    "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "time"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "const": "weekdays"
+                  },
+                  "time": {
+                    "type": "string",
+                    "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "time"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "const": "weekly"
+                  },
+                  "days": {
+                    "minItems": 1,
+                    "type": "array",
+                    "items": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 6
+                    }
+                  },
+                  "time": {
+                    "type": "string",
+                    "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "days",
+                  "time"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "const": "monthly"
+                  },
+                  "day": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 31
+                  },
+                  "time": {
+                    "type": "string",
+                    "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "day",
+                  "time"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "const": "every_hours"
+                  },
+                  "hours": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 9007199254740991
+                  },
+                  "date": {
+                    "type": "string",
+                    "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                  },
+                  "time": {
+                    "type": "string",
+                    "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "hours",
+                  "date",
+                  "time"
+                ],
+                "additionalProperties": false
+              }
+            ]
+          },
+          "time_zone": {
+            "type": "string",
+            "minLength": 1
+          },
+          "revision": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "name",
+          "instructions",
+          "schedule",
+          "time_zone",
+          "revision"
+        ],
+        "additionalProperties": false
+      },
+      "RunRoutineResponse": {
+        "type": "object",
+        "properties": {
+          "run_id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "receipt_id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          }
+        },
+        "required": [
+          "run_id",
+          "receipt_id"
         ],
         "additionalProperties": false
       },
@@ -77178,8 +77417,14 @@
                 "format": "date-time",
                 "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
               },
+              "revision": {
+                "description": "Counts the saves of its name, instructions and schedule: send it back with an edit, which is refused when another was saved since. Absent from a server older than the field.",
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
               "allowed": {
-                "description": "What the caller may do to this routine, judged as pausing, turning on again and deleting it are. Present in the list and the detail; absent from the replies to making, pausing and turning on one, and from a server older than the field.",
+                "description": "What the caller may do to this routine, judged as pausing, turning on again, deleting and editing it are. Present in the list and the detail; absent from the replies to making, pausing and turning on one, and from a server older than the field.",
                 "type": "object",
                 "properties": {
                   "pause": {
@@ -77195,6 +77440,9 @@
                     "type": "boolean"
                   },
                   "save_instructions": {
+                    "type": "boolean"
+                  },
+                  "edit": {
                     "type": "boolean"
                   }
                 },
@@ -77287,6 +77535,10 @@
                   "type": "integer",
                   "minimum": 0,
                   "maximum": 9007199254740991
+                },
+                "manual": {
+                  "description": "True on a run a person started with `POST /v1/routines/{id}/run`, whose `scheduled_at` is when they did. Absent from a server older than the field.",
+                  "type": "boolean"
                 },
                 "session_id": {
                   "anyOf": [
@@ -165685,7 +165937,8 @@
                       "next_run_at": "2026-12-15T00:00:00.000Z",
                       "consecutive_misses": 0,
                       "created_by_user_id": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35",
-                      "created_at": "2026-12-14T02:10:00.000Z"
+                      "created_at": "2026-12-14T02:10:00.000Z",
+                      "revision": 0
                     }
                   ]
                 },
@@ -165943,7 +166196,8 @@
                     "next_run_at": "2026-12-15T00:00:00.000Z",
                     "consecutive_misses": 0,
                     "created_by_user_id": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35",
-                    "created_at": "2026-12-14T02:10:00.000Z"
+                    "created_at": "2026-12-14T02:10:00.000Z",
+                    "revision": 0
                   },
                   "receipt_id": "c4a1e9d2-7b3f-4e8a-a6c5-1d2e3f4a5b6c"
                 },
@@ -166650,7 +166904,8 @@
                     "next_run_at": "2026-12-15T00:00:00.000Z",
                     "consecutive_misses": 0,
                     "created_by_user_id": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35",
-                    "created_at": "2026-12-14T02:10:00.000Z"
+                    "created_at": "2026-12-14T02:10:00.000Z",
+                    "revision": 0
                   },
                   "runs": [
                     {
@@ -166805,6 +167060,404 @@
                               "type": "string",
                               "enum": [
                                 "NOT_FOUND"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "description": "- `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/RetryAfter"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "BACKEND_UNAVAILABLE"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "operationId": "editRoutine",
+        "tags": [
+          "Agents"
+        ],
+        "summary": "Edit a routine",
+        "description": "Saves the routine's `name`, `instructions`, `schedule` and `time_zone`, all four whether changed or not. Its channel, kind, watched places and `run_token_max` stay as they are. For those who read the agent and may turn the routine on again, judged as `resume` is, its 403 `not_channel_member` and 503 included. `revision` is the one the caller read: when another save was made since, nothing is saved and the answer is 409 `routine_changed`. The instructions count as the word of whoever saves them, as with `PUT /v1/routines/{id}/instructions`. A run already open goes on with the instructions it was asked; the next one is asked the new ones. A schedule that changed moves the next run time, and one that cannot run is refused as when a routine is made. A paused routine stays paused; one that ended is 400 `no_run_left`. Writes an `edit_routine` receipt naming what changed, without its text. Signed in; API keys are refused.\n\n**Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** required.",
+        "security": [
+          {
+            "cookieSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "Required, 1–255 characters; a UUID per user intent works. A retry with the same key and the same body returns the original response and runs the command once; the same key with a different body answers `409 IDEMPOTENCY_CONFLICT`. A missing or invalid key answers `400 BAD_REQUEST`, after the body is read.",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 255
+            }
+          },
+          {
+            "name": "X-Requested-With",
+            "in": "header",
+            "required": false,
+            "description": "Required with a cookie session: the literal `werft-web`.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "werft-web"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "example": {
+                "name": "Yesterday's failed deploys",
+                "instructions": "Sum up yesterday's failed deploys and who is looking at each.",
+                "schedule": {
+                  "kind": "weekdays",
+                  "time": "10:00"
+                },
+                "time_zone": "Asia/Seoul",
+                "revision": 0
+              },
+              "schema": {
+                "$ref": "#/components/schemas/EditRoutineRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Saved; the receipt that records it.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "example": {
+                  "routine": {
+                    "id": "2f6c8e1a-4b7d-4c9e-a1f3-6d8b0c2e4a57",
+                    "agent_id": "8d2c4f1a-6b3e-4a9d-b7c5-2e1f0a9b8c7d",
+                    "name": "Yesterday's failed deploys",
+                    "instructions": "Sum up yesterday's failed deploys and who is looking at each.",
+                    "schedule": {
+                      "kind": "weekdays",
+                      "time": "10:00"
+                    },
+                    "time_zone": "Asia/Seoul",
+                    "channel_id": "C0123456789",
+                    "thread_ts": null,
+                    "run_token_max": 200000,
+                    "kind": "task",
+                    "sources": null,
+                    "state": "on",
+                    "paused_reason": null,
+                    "next_run_at": "2026-12-15T01:00:00.000Z",
+                    "consecutive_misses": 0,
+                    "created_by_user_id": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35",
+                    "created_at": "2026-12-14T02:10:00.000Z",
+                    "revision": 1,
+                    "held_reason": null
+                  },
+                  "receipt_id": "c4a1e9d2-7b3f-4e8a-a6c5-1d2e3f4a5b6c"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/RoutineReceiptResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "- `BAD_REQUEST`: The request is malformed: the body is not JSON or does not match the request schema; the `Idempotency-Key` header is missing, empty or longer than 255 characters. Fix the request before retrying.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "BAD_REQUEST"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "- `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "UNAUTHORIZED"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "- `FORBIDDEN`: CSRF: the request lacks `X-Requested-With: werft-web` or is cross-site (`Sec-Fetch-Site`, `Origin`). Credential: a signed-in web session is required (`details.reason_code` `web_session_required`). Permission: where the description names who may call it, the signed-in member is not one of them.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "FORBIDDEN"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "- `NOT_FOUND`: The resource does not exist, its id is malformed, or it belongs to another owner. All three answer the same, so a response never reveals whether someone else's resource exists.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "NOT_FOUND"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "408": {
+            "description": "- `REQUEST_TIMEOUT`: The request body did not arrive in full within 15 seconds. The connection is closed; resend the request (with the same `Idempotency-Key`).",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "REQUEST_TIMEOUT"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "- `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "REVISION_CONFLICT"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "- `PAYLOAD_TOO_LARGE`: The body is larger than 64 KiB.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "PAYLOAD_TOO_LARGE"
                               ]
                             }
                           }
@@ -167166,7 +167819,8 @@
                     "next_run_at": "2026-12-15T00:00:00.000Z",
                     "consecutive_misses": 0,
                     "created_by_user_id": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35",
-                    "created_at": "2026-12-14T02:10:00.000Z"
+                    "created_at": "2026-12-14T02:10:00.000Z",
+                    "revision": 0
                   },
                   "receipt_id": "c4a1e9d2-7b3f-4e8a-a6c5-1d2e3f4a5b6c"
                 },
@@ -167367,7 +168021,7 @@
           "Agents"
         ],
         "summary": "Turn a routine on again",
-        "description": "Turns the routine on from its next scheduled time after now, its misses in a row cleared; times that passed while it was paused are not run. Those with `routine.manage` on the agent may, and so may its maker while they may still make one in its channel (`session.submit` on the agent's live binding there, inside the agent). In a private channel the maker must also be in it now: otherwise 403 `not_channel_member`, or 503 when Slack could not say. A one-time routine whose time is past is 400 `no_run_left`. Writes a `resume_routine` receipt; a routine already on writes none and `receipt_id` is null. Signed in; API keys are refused.\n\n**Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.",
+        "description": "Turns the routine on from its next scheduled time after now, its misses in a row cleared; times that passed while it was paused are not run. Those with `routine.manage` on the agent may, and so may its maker while they may still make one in its channel (`session.submit` on the agent's live binding there, inside the agent). In a private channel only a person in it now does: anyone else is 403 `not_channel_member`, and 503 when Slack could not say. A one-time routine whose time is past is 400 `no_run_left`. Writes a `resume_routine` receipt; a routine already on writes none and `receipt_id` is null. Signed in; API keys are refused.\n\n**Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.",
         "security": [
           {
             "cookieSession": []
@@ -167428,7 +168082,8 @@
                     "next_run_at": "2026-12-15T00:00:00.000Z",
                     "consecutive_misses": 0,
                     "created_by_user_id": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35",
-                    "created_at": "2026-12-14T02:10:00.000Z"
+                    "created_at": "2026-12-14T02:10:00.000Z",
+                    "revision": 0
                   },
                   "receipt_id": "c4a1e9d2-7b3f-4e8a-a6c5-1d2e3f4a5b6c"
                 },
@@ -167758,7 +168413,8 @@
                     "next_run_at": "2026-12-15T00:00:00.000Z",
                     "consecutive_misses": 0,
                     "created_by_user_id": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35",
-                    "created_at": "2026-12-14T02:10:00.000Z"
+                    "created_at": "2026-12-14T02:10:00.000Z",
+                    "revision": 0
                   },
                   "receipt_id": "c4a1e9d2-7b3f-4e8a-a6c5-1d2e3f4a5b6c",
                   "refused": [
@@ -168035,7 +168691,7 @@
           "Agents"
         ],
         "summary": "Save a routine's instructions",
-        "description": "Keeps `instructions`, changed or not, as the word of whoever saves them; runs from then on are asked them. A routine with a `held_reason` opens runs again once a member of the workspace saves it. For those who read the agent and may turn the routine on again, judged as `resume` is, its 403 `not_channel_member` and 503 included. A paused routine stays paused; one that ended is 400 `no_run_left`. Writes a `save_routine_instructions` receipt. Signed in; API keys are refused.\n\n**Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.",
+        "description": "Keeps `instructions`, changed or not, as the word of whoever saves them; runs from then on are asked them. A routine with a `held_reason` opens runs again once a member of the workspace saves it. For those who read the agent and may turn the routine on again, judged as `resume` is, its 403 `not_channel_member` and 503 included. With `revision`, the save is refused as 409 `routine_changed` when another was made since the caller read the routine. A paused routine stays paused; one that ended is 400 `no_run_left`. Writes a `save_routine_instructions` receipt. Signed in; API keys are refused.\n\n**Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.",
         "security": [
           {
             "cookieSession": []
@@ -168110,6 +168766,7 @@
                     "consecutive_misses": 0,
                     "created_by_user_id": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35",
                     "created_at": "2026-12-14T02:10:00.000Z",
+                    "revision": 0,
                     "held_reason": null
                   },
                   "receipt_id": "c4a1e9d2-7b3f-4e8a-a6c5-1d2e3f4a5b6c"
@@ -168295,6 +168952,41 @@
               }
             }
           },
+          "409": {
+            "description": "- `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "REVISION_CONFLICT"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
           "413": {
             "description": "- `PAYLOAD_TOO_LARGE`: The body is larger than 64 KiB.",
             "headers": {
@@ -168319,6 +169011,317 @@
                               "type": "string",
                               "enum": [
                                 "PAYLOAD_TOO_LARGE"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "description": "- `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/RetryAfter"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "BACKEND_UNAVAILABLE"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/routines/{id}/run": {
+      "post": {
+        "operationId": "runRoutine",
+        "tags": [
+          "Agents"
+        ],
+        "summary": "Run a routine now",
+        "description": "Opens one run of the routine now, listed among its runs with `manual` true. Its next scheduled time stays as it is, and a paused routine stays paused. For whoever may edit the routine (`PUT /v1/routines/{id}`). What would stop a scheduled run stops this one too: the answer is 409 `AGENT_NOT_RUNNABLE` with the reason in `details.reason_code`, as a skipped run gives it, and no run is recorded. A run still open is `previous_run_open`, so two calls at once open one run. Only `unchanged` does not apply: a `look_around` routine looks again though nothing it watches changed. How the run ends does not count toward the runs in a row that pause a routine. A one-time routine that ended is 400 `no_run_left`; one still to come keeps its time, and a time that comes while this run is open waits for it to end. Writes a `run_routine` receipt, a failed one when no run opened. Signed in; API keys are refused.\n\n**Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.",
+        "security": [
+          {
+            "cookieSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
+          },
+          {
+            "name": "X-Requested-With",
+            "in": "header",
+            "required": false,
+            "description": "Required with a cookie session: the literal `werft-web`.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "werft-web"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "The run opened; the receipt that records it.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "example": {
+                  "run_id": "7b2e4c90-1d5f-4a83-b6c7-0e9a3f8d2b14",
+                  "receipt_id": "c4a1e9d2-7b3f-4e8a-a6c5-1d2e3f4a5b6c"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/RunRoutineResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "- `BAD_REQUEST`: The request is malformed: . Fix the request before retrying.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "BAD_REQUEST"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "- `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "UNAUTHORIZED"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "- `FORBIDDEN`: CSRF: the request lacks `X-Requested-With: werft-web` or is cross-site (`Sec-Fetch-Site`, `Origin`). Credential: a signed-in web session is required (`details.reason_code` `web_session_required`). Permission: where the description names who may call it, the signed-in member is not one of them.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "FORBIDDEN"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "- `NOT_FOUND`: The resource does not exist, its id is malformed, or it belongs to another owner. All three answer the same, so a response never reveals whether someone else's resource exists.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "NOT_FOUND"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "408": {
+            "description": "- `REQUEST_TIMEOUT`: The request body did not arrive in full within 15 seconds. The connection is closed; resend the request (with the same `Idempotency-Key`).",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "REQUEST_TIMEOUT"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "- `AGENT_NOT_RUNNABLE`: The agent cannot run: `error.details.reason_code` is `agent_inactive` (the agent is paused or archived), `release_unapproved` (`agent_release_id` names settings that never ran as the agent's own) or `agent_budget_zero` (the agent's monthly budget is 0, so it runs for no one until a workspace admin sets one; a session's next message and its resume answer this too). Earlier settings the agent once ran on still start a session while the agent is active. An active agent no one administers (`ownerless`) is not refused for that. Here `details.reason_code` is why no run opened, in the words of a skipped run's `reason`: `previous_run_open`, `budget_zero`, `agent_stopped` and the others. No run is recorded.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "AGENT_NOT_RUNNABLE"
                               ]
                             }
                           }

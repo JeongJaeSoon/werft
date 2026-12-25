@@ -65,6 +65,7 @@ const NAMED_TO_THOSE_TOLD = {
   ],
   "it takes a permission on each agent it names": [
     "createApiKey",
+    "editRoutine",
     "getRoutine",
     "getUsageAgentCosts",
     "getUsagePeople",

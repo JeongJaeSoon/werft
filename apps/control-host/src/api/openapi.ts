@@ -150,6 +150,7 @@ import {
   dispatchWorkflowResponseSchema,
   dmMessageParamsSchema,
   dmTopicParamsSchema,
+  editRoutineRequestSchema,
   effectivePermissionsSchema,
   egressAllowRequestParamsSchema,
   egressAllowRequestSchema,
@@ -467,6 +468,7 @@ import {
   routineDetailSchema,
   routineIdParamsSchema,
   routineReceiptResponseSchema,
+  runRoutineResponseSchema,
   type SessionScope,
   SLACK_INSTALL_STATE_TTL_SECONDS,
   saveAgentResponseSchema,
@@ -1241,6 +1243,8 @@ const responseComponents = {
   SetRoutineChannelsRequest: setRoutineChannelsRequestSchema,
   SetRoutineChannelsResponse: setRoutineChannelsResponseSchema,
   SaveRoutineInstructionsRequest: saveRoutineInstructionsRequestSchema,
+  EditRoutineRequest: editRoutineRequestSchema,
+  RunRoutineResponse: runRoutineResponseSchema,
   GetRoutineQuery: getRoutineQuerySchema,
   RoutineDetail: routineDetailSchema,
   DeleteRoutineResponse: deleteRoutineResponseSchema,
@@ -1586,6 +1590,7 @@ const EXAMPLE_ROUTINE = {
   consecutive_misses: 0,
   created_by_user_id: EXAMPLE_USER_ID,
   created_at: "2026-12-14T02:10:00.000Z",
+  revision: 0,
 };
 const ROUTINE_WHO_SEES =
   "Whoever may read the agent sees its routines, instructions and watched places included; a Slack guest's `sources` leave out the channels. Someone who made the routine but may not read the agent gets `instructions` and `sources` null in the answer to stopping or making one.";
@@ -11101,7 +11106,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Agents",
     summary: "Turn a routine on again",
     description:
-      "Turns the routine on from its next scheduled time after now, its misses in a row cleared; times that passed while it was paused are not run. Those with `routine.manage` on the agent may, and so may its maker while they may still make one in its channel (`session.submit` on the agent's live binding there, inside the agent). In a private channel the maker must also be in it now: otherwise 403 `not_channel_member`, or 503 when Slack could not say. A one-time routine whose time is past is 400 `no_run_left`. Writes a `resume_routine` receipt; a routine already on writes none and `receipt_id` is null. Signed in; API keys are refused.",
+      "Turns the routine on from its next scheduled time after now, its misses in a row cleared; times that passed while it was paused are not run. Those with `routine.manage` on the agent may, and so may its maker while they may still make one in its channel (`session.submit` on the agent's live binding there, inside the agent). In a private channel only a person in it now does: anyone else is 403 `not_channel_member`, and 503 when Slack could not say. A one-time routine whose time is past is 400 `no_run_left`. Writes a `resume_routine` receipt; a routine already on writes none and `receipt_id` is null. Signed in; API keys are refused.",
     auth: "session",
     success: {
       status: 200,
@@ -11152,7 +11157,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Agents",
     summary: "Save a routine's instructions",
     description:
-      "Keeps `instructions`, changed or not, as the word of whoever saves them; runs from then on are asked them. A routine with a `held_reason` opens runs again once a member of the workspace saves it. For those who read the agent and may turn the routine on again, judged as `resume` is, its 403 `not_channel_member` and 503 included. A paused routine stays paused; one that ended is 400 `no_run_left`. Writes a `save_routine_instructions` receipt. Signed in; API keys are refused.",
+      "Keeps `instructions`, changed or not, as the word of whoever saves them; runs from then on are asked them. A routine with a `held_reason` opens runs again once a member of the workspace saves it. For those who read the agent and may turn the routine on again, judged as `resume` is, its 403 `not_channel_member` and 503 included. With `revision`, the save is refused as 409 `routine_changed` when another was made since the caller read the routine. A paused routine stays paused; one that ended is 400 `no_run_left`. Writes a `save_routine_instructions` receipt. Signed in; API keys are refused.",
     auth: "session",
     body: "SaveRoutineInstructionsRequest",
     requestExample: {
@@ -11168,7 +11173,70 @@ export const API_ROUTE_DECLARATIONS = [
         receipt_id: EXAMPLE_RECEIPT_ID,
       },
     },
-    errors: [400, 401, 403, 404, 413, 503],
+    errors: [400, 401, 403, 404, 409, 413, 503],
+    errorCodes: { 409: ["REVISION_CONFLICT"] },
+    idempotent: false,
+  },
+  {
+    method: "put",
+    path: "/v1/routines/{id}",
+    operationId: "editRoutine",
+    tag: "Agents",
+    summary: "Edit a routine",
+    description:
+      "Saves the routine's `name`, `instructions`, `schedule` and `time_zone`, all four whether changed or not. Its channel, kind, watched places and `run_token_max` stay as they are. For those who read the agent and may turn the routine on again, judged as `resume` is, its 403 `not_channel_member` and 503 included. `revision` is the one the caller read: when another save was made since, nothing is saved and the answer is 409 `routine_changed`. The instructions count as the word of whoever saves them, as with `PUT /v1/routines/{id}/instructions`. A run already open goes on with the instructions it was asked; the next one is asked the new ones. A schedule that changed moves the next run time, and one that cannot run is refused as when a routine is made. A paused routine stays paused; one that ended is 400 `no_run_left`. Writes an `edit_routine` receipt naming what changed, without its text. Signed in; API keys are refused.",
+    auth: "session",
+    body: "EditRoutineRequest",
+    requestExample: {
+      name: "Yesterday's failed deploys",
+      instructions:
+        "Sum up yesterday's failed deploys and who is looking at each.",
+      schedule: { kind: "weekdays", time: "10:00" },
+      time_zone: "Asia/Seoul",
+      revision: 0,
+    },
+    success: {
+      status: 200,
+      schema: "RoutineReceiptResponse",
+      description: "Saved; the receipt that records it.",
+      example: {
+        routine: {
+          ...EXAMPLE_ROUTINE,
+          schedule: { kind: "weekdays", time: "10:00" },
+          next_run_at: "2026-12-15T01:00:00.000Z",
+          revision: 1,
+          held_reason: null,
+        },
+        receipt_id: EXAMPLE_RECEIPT_ID,
+      },
+    },
+    errors: [400, 401, 403, 404, 409, 413, 503],
+    errorCodes: { 409: ["REVISION_CONFLICT"] },
+  },
+  {
+    method: "post",
+    path: "/v1/routines/{id}/run",
+    operationId: "runRoutine",
+    tag: "Agents",
+    summary: "Run a routine now",
+    description:
+      "Opens one run of the routine now, listed among its runs with `manual` true. Its next scheduled time stays as it is, and a paused routine stays paused. For whoever may edit the routine (`PUT /v1/routines/{id}`). What would stop a scheduled run stops this one too: the answer is 409 `AGENT_NOT_RUNNABLE` with the reason in `details.reason_code`, as a skipped run gives it, and no run is recorded. A run still open is `previous_run_open`, so two calls at once open one run. Only `unchanged` does not apply: a `look_around` routine looks again though nothing it watches changed. How the run ends does not count toward the runs in a row that pause a routine. A one-time routine that ended is 400 `no_run_left`; one still to come keeps its time, and a time that comes while this run is open waits for it to end. Writes a `run_routine` receipt, a failed one when no run opened. Signed in; API keys are refused.",
+    auth: "session",
+    success: {
+      status: 201,
+      schema: "RunRoutineResponse",
+      description: "The run opened; the receipt that records it.",
+      example: {
+        run_id: "7b2e4c90-1d5f-4a83-b6c7-0e9a3f8d2b14",
+        receipt_id: EXAMPLE_RECEIPT_ID,
+      },
+    },
+    errors: [400, 401, 403, 404, 409, 503],
+    errorCodes: { 409: ["AGENT_NOT_RUNNABLE"] },
+    errorNotes: {
+      AGENT_NOT_RUNNABLE:
+        "Here `details.reason_code` is why no run opened, in the words of a skipped run's `reason`: `previous_run_open`, `budget_zero`, `agent_stopped` and the others. No run is recorded.",
+    },
     idempotent: false,
   },
   {
