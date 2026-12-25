@@ -38,11 +38,8 @@ export const TAKEN_BACK_TURN_STOPS = {
 
 export type CancelledTurnReason = keyof typeof TAKEN_BACK_TURN_STOPS;
 
-/** What a turn is set to as it is cancelled. The one place that says so. */
-export const cancelledTurn = (
-  terminalReason: CancelledTurnReason,
-  endedAt: Date,
-) => ({ status: "cancelled" as const, terminalReason, endedAt });
+/** The reason every write that cancels a turn takes it from: one decided. */
+export const cancelledFor = (reason: CancelledTurnReason) => reason;
 
 const reasonIn = (stops: Stops) =>
   sql`coalesce(t.terminal_reason, '') IN (${sqlLiterals(

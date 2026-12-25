@@ -83,7 +83,7 @@ import {
   recordEvent,
   recordStatus,
 } from "./session-events.ts";
-import { type CancelledTurnReason, cancelledTurn } from "./turn-stops.ts";
+import { type CancelledTurnReason, cancelledFor } from "./turn-stops.ts";
 
 const TERMINATE = "terminate";
 export const REVOKE_EXECUTION = "revoke_execution";
@@ -193,7 +193,11 @@ export async function cancelQueuedInput(
   const cancelled = await measure("cancel_queued_turns_ms", () =>
     tx
       .update(turns)
-      .set(cancelledTurn(CANCELLED_REASONS[by] ?? "terminated", now))
+      .set({
+        status: "cancelled",
+        endedAt: now,
+        terminalReason: cancelledFor(CANCELLED_REASONS[by] ?? "terminated"),
+      })
       .where(
         and(
           eq(turns.sessionId, sessionId),
