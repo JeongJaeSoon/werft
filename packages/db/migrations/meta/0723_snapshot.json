@@ -1,6 +1,6 @@
 {
-  "id": "c770fc47-af89-4d1b-aa2e-76faed2bfb68",
-  "prevId": "cde18bfd-3fef-41ef-938e-a1630292c8df",
+  "id": "ffd4cce0-984b-4fd6-8232-b52788b28766",
+  "prevId": "243efe63-3e69-4912-8d56-3b76a1920294",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -4726,6 +4726,12 @@
         "pr_verified_head_sha": {
           "name": "pr_verified_head_sha",
           "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "pr_ended_at": {
+          "name": "pr_ended_at",
+          "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
         }
@@ -11621,7 +11627,7 @@
           "name": "connection_id",
           "type": "uuid",
           "primaryKey": false,
-          "notNull": true
+          "notNull": false
         },
         "key_subject": {
           "name": "key_subject",
@@ -11699,6 +11705,12 @@
         },
         "end_reason": {
           "name": "end_reason",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "identity": {
+          "name": "identity",
           "type": "text",
           "primaryKey": false,
           "notNull": false
@@ -11845,6 +11857,10 @@
         "egress_requests_value_check": {
           "name": "egress_requests_value_check",
           "value": "(\"egress_requests\".\"key_subject\" IS NULL) = (\"egress_requests\".\"key_version\" IS NULL) AND \"egress_requests\".\"port\" BETWEEN 1 AND 65535 AND char_length(\"egress_requests\".\"host\") <= 253 AND octet_length(\"egress_requests\".\"path\") <= 2048"
+        },
+        "egress_requests_identity_check": {
+          "name": "egress_requests_identity_check",
+          "value": "\"egress_requests\".\"identity\" IS NULL OR (\"egress_requests\".\"identity\" = 'github_app' AND \"egress_requests\".\"connection_id\" IS NULL)"
         }
       },
       "isRLSEnabled": false
@@ -27473,7 +27489,7 @@
         },
         "egress_denials_connection_reason_check": {
           "name": "egress_denials_connection_reason_check",
-          "value": "\"egress_denials\".\"connection_reason\" IS NULL OR (\"egress_denials\".\"reason\" IS NULL AND \"egress_denials\".\"connection_reason\" IN ('not_connected', 'foreign_key', 'keyless', 'look_around', 'two_connections', 'place', 'no_key', 'key_unusable'))"
+          "value": "\"egress_denials\".\"connection_reason\" IS NULL OR (\"egress_denials\".\"reason\" IS NULL AND \"egress_denials\".\"connection_reason\" IN ('not_connected', 'foreign_key', 'keyless', 'look_around', 'two_connections', 'place', 'no_key', 'key_unusable', 'github_read_only', 'github_unavailable', 'access_lost', 'budget_spent'))"
         }
       },
       "isRLSEnabled": false
@@ -37217,6 +37233,58 @@
       },
       "foreignKeys": {},
       "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.agent_pushed_branches": {
+      "name": "agent_pushed_branches",
+      "schema": "",
+      "columns": {
+        "github_repository_id": {
+          "name": "github_repository_id",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "branch": {
+          "name": "branch",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "pushed_at": {
+          "name": "pushed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "merges_open": {
+          "name": "merges_open",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "run_starts_before": {
+          "name": "run_starts_before",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {
+        "agent_pushed_branches_pkey": {
+          "name": "agent_pushed_branches_pkey",
+          "columns": [
+            "github_repository_id",
+            "branch"
+          ]
+        }
+      },
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},

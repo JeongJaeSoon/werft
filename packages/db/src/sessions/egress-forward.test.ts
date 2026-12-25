@@ -15,6 +15,7 @@ import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, eq, sql } from "drizzle-orm";
 import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
 import { agentIdOfRelease } from "../agents/index.ts";
+import { createPostgresTurnInterrupts } from "../index.ts";
 import * as schema from "../schema.ts";
 import {
   agents,
@@ -838,6 +839,58 @@ describe("a destination on the proxy's own lists asked about with a token", () =
   });
 });
 
+describe("an attempt whose turn or session was stopped", () => {
+  const turnOne = (sessionId: string) =>
+    and(eq(turns.sessionId, sessionId), eq(turns.sequence, 1));
+
+  test.each(["running", "completed"])(
+    "[보안] a session stopped for good opens no allowed address, its last turn %s",
+    async (status) => {
+      const asked = await runningTurn();
+      const { sessionId } = asked.worker;
+      await db.update(turns).set({ status }).where(turnOne(sessionId));
+      expect(await asked.answer(WORKER)).toBe("allow");
+      await db
+        .update(sessions)
+        .set({ sourceDeletedAt: new Date() })
+        .where(eq(sessions.id, sessionId));
+      expect(await asked.answer(WORKER)).toBe("stale");
+      // The worker's own way out, for the stopped turn's checkpoint.
+      expect(await asked.listed(WORKER)).toBe("token");
+    },
+  );
+
+  test("[보안] a turn a person stopped opens none and is not marked, and the next one does", async () => {
+    const asked = await runningTurn();
+    const { sessionId } = asked.worker;
+    const stopped = await createPostgresTurnInterrupts(db).interruptAtomic({
+      principal: OWNER,
+      sessionId,
+      idempotencyKey: crypto.randomUUID(),
+      payloadHash: crypto.randomUUID(),
+      targetTurnId: "1",
+    });
+    expect(stopped.outcome).toBe("accepted");
+    // The stop is accepted, the turn not over yet.
+    expect(await asked.answer(WORKER)).toBe("stale");
+    await db
+      .update(turns)
+      .set({ status: "interrupted", endedAt: new Date() })
+      .where(turnOne(sessionId));
+    expect(await asked.answer(WORKER)).toBe("stale");
+    expect(await asked.marks()).toEqual({ attempt: null, turn: null });
+    expect(await asked.listed(WORKER)).toBe("token");
+    await db.insert(turns).values({
+      sessionId,
+      sequence: 2,
+      message: "go on",
+      status: "running",
+      attemptId: asked.attemptId,
+    });
+    expect(await asked.answer(WORKER)).toBe("allow");
+  });
+});
+
 describe("the forward token held to the address its worker bound", () => {
   const HELD = {
     purpose: "egress_report",
@@ -1044,6 +1097,7 @@ describe("the forward token its worker binds at the attempt's start", () => {
       turnSequence: turn.sequence,
       agentId,
       binding: stored?.binding ?? null,
+      stopped: false,
     };
     expect(await read.identity({ tokenHash })).toEqual(named);
     // Between turns the attempt is still named, its turn is not.

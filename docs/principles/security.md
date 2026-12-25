@@ -42,7 +42,7 @@
 ## 막지 않는 위협
 
 - attempt가 살아 있는 동안 worker 안의 코드는 그 attempt의 token으로 허용된 경로(provider, 저장소, 등록한 MCP 서버, 자기 세션의 object)를 부를 수 있습니다.
-- 허용된 주소로는 내용이 나갈 수 있습니다. 읽기 전용이어도 요청의 주소와 header에 값을 실을 수 있습니다. 관리자가 LLM 서비스나 `api.github.com`을 열면 그 호출은 Werft의 사용량 집계와 push 정책 밖입니다.
+- 허용된 주소로는 내용이 나갈 수 있습니다. 읽기 전용이어도 요청의 주소와 header에 값을 실을 수 있습니다. 관리자가 LLM 서비스를 열면 그 호출은 Werft의 사용량 집계 밖입니다. `api.github.com`을 열면 개인 세션과 GitHub를 끈 에이전트의 호출은 push 정책 밖입니다. GitHub를 켠 에이전트의 공유 세션은 줄이 없어도 App의 읽기 전용 token으로만 부릅니다.
 - egress proxy는 요청 본문을 보지 않습니다.
 - Kubernetes에서 CNI가 NetworkPolicy를 적용하지 않으면 worker가 proxy를 거치도록 강제하는 것이 없습니다.
 - Kubernetes에서는 네트워크 플러그인에 따라 worker가 자기 노드의 주소에 닿을 수 있습니다. 설치 뒤의 격리 확인이 이것을 시험합니다.

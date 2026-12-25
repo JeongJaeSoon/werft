@@ -60,6 +60,8 @@ export type AttachRepositoryInput = {
   /** The agent's tool call that asked, which its receipt names. */
   requestId: string;
   repositoryId: string;
+  /** The repository's name as the person wrote it; another is refused. */
+  requestedRepository?: string | undefined;
   /**
    * How long this service may still wait for the fetch to end before
    * answering `pending`. Omitted or 0: answer at once. The caller counts
@@ -67,6 +69,31 @@ export type AttachRepositoryInput = {
    * (`GITHUB_MCP_WAIT_SECONDS_MAX`).
    */
   waitMs?: number;
+};
+
+/**
+ * Whether `requested` (an id, `owner/name`, a bare name or a URL) names the
+ * repository. A name with an owner is held to the owner too.
+ */
+function names(requested: string, id: string, url: string | undefined) {
+  const wanted = (pathNameOf(requested) ?? requested)
+    .trim()
+    .replace(/\.git$/, "")
+    .toLowerCase();
+  const path = (url === undefined ? null : pathNameOf(url))?.toLowerCase();
+  return (
+    wanted === id.toLowerCase() ||
+    (path !== undefined &&
+      (wanted === path || wanted === path.slice(path.lastIndexOf("/") + 1)))
+  );
+}
+
+/** What the agent is to do about a refusal, beside its code. */
+const REFUSAL_HINTS: Partial<Record<RepositoryAttachRefusal, string>> = {
+  repository_not_allowed:
+    "This session cannot use a repository of this id, and this does not say whether there is one. Tell the person that it cannot be used here, and work in another repository only when they say so.",
+  not_the_requested_repository:
+    "This is not the repository the person named, so nothing was attached. Tell them that the one they named cannot be used here, and ask whether they meant this one.",
 };
 
 function answer(
@@ -317,17 +344,6 @@ export function createRepositoryAttachmentService(deps: {
       if (context === null) {
         throw NOT_FOUND();
       }
-      if (repositoryId === context.repositoryId) {
-        return {
-          repository_id: repositoryId,
-          status: "attached",
-          branch: context.repository?.branch ?? null,
-          commit: null,
-          failure: null,
-          already_attached: true,
-          receipt_id: null,
-        };
-      }
       const fields = {
         session_id: sessionId,
         attempt_id: input.attemptId,
@@ -364,11 +380,32 @@ export function createRepositoryAttachmentService(deps: {
           },
           error: { code, message },
         });
+        const hint =
+          reason === "attempt_ended" ? undefined : REFUSAL_HINTS[reason];
         throw new SessionServiceError(code, message, undefined, {
           reason_code: reason,
           receipt_id: receiptId,
+          ...(hint === undefined ? {} : { hint }),
         });
       };
+      const requireNamed = async (url: string | undefined): Promise<void> => {
+        const { requestedRepository: said } = input;
+        if (said !== undefined && !names(said, repositoryId, url)) {
+          await refuse("not_the_requested_repository");
+        }
+      };
+      if (repositoryId === context.repositoryId) {
+        await requireNamed(context.repository?.url);
+        return {
+          repository_id: repositoryId,
+          status: "attached",
+          branch: context.repository?.branch ?? null,
+          commit: null,
+          failure: null,
+          already_attached: true,
+          receipt_id: null,
+        };
+      }
       // The cap alone, the attached list left out: attaching is what adds
       // to that list.
       const allowed = additionalRepositoryAllowed(
@@ -385,6 +422,9 @@ export function createRepositoryAttachmentService(deps: {
           newer.follows,
         );
       }
+      // After the settings: what is not allowed is refused the same, whatever
+      // it is called.
+      await requireNamed(allowed.url);
       const outcome = await store.request({
         ownerId: context.ownerId,
         sessionId,

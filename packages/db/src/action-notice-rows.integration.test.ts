@@ -1,5 +1,9 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import type { ReceiptActor, UserLocale } from "@werft-ai/contracts";
+import {
+  GITHUB_FAILURE_WORDS,
+  type ReceiptActor,
+  type UserLocale,
+} from "@werft-ai/contracts";
 import type {
   PullRequestDrainStore,
   PushRequestStore,
@@ -435,7 +439,7 @@ integration("action_notice rows on PostgreSQL", () => {
       threadTs: "1730000000.000100",
     });
     expect(rows[0]?.body).toMatchObject({
-      text: `push 요청이 진행되지 않고 끝났어요: app agent/${sessionId} (turn_ended_without_checkpoint). 다시 push하려면 다시 요청해 주세요.`,
+      text: `push하지 못했어요: app agent/${sessionId}\n작업이 끝난 때의 상태가 저장되지 않아 보낼 것이 없었어요. 에이전트에게 다시 push해 달라고 요청하세요.`,
       locale: "ko",
     });
   });
@@ -461,7 +465,7 @@ integration("action_notice rows on PostgreSQL", () => {
     const rows = await notices(sessionId);
     expect(rows.map((n) => n.dedupeKey)).toEqual([`intent:${id}:ended`]);
     expect(rows[0]?.body).toMatchObject({
-      text: `The push request ended without a push: app agent/${sessionId} (turn_finalized_without_pin). Ask again to push.`,
+      text: `Could not push app agent/${sessionId}\n${GITHUB_FAILURE_WORDS.en.not_saved}`,
     });
   });
 
@@ -636,9 +640,7 @@ integration("action_notice rows on PostgreSQL", () => {
     );
     expect(uncertain).toHaveLength(1);
     expect(uncertain[0]?.body).toMatchObject({
-      text: "Could not confirm whether a PR was opened (lookup_failed). Check app agent/".concat(
-        `${sessionId} on GitHub.`,
-      ),
+      text: `Could not confirm whether a PR was opened for app agent/${sessionId}\n${GITHUB_FAILURE_WORDS.en.not_confirmed}`,
     });
   });
 });

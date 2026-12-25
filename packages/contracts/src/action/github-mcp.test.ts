@@ -390,11 +390,11 @@ describe("the tool envelope", () => {
       "A new attach is recorded on the session; a repository already attached, or the session's own, is answered as attached with nothing new recorded.",
     );
     expect(attach).toContain(
-      "A failure that comes from the connection (an `upstream connection failed` answer, or HTTP 502 or 503) is transient and says nothing about the repository; `repository_not_allowed` is a refusal by the agent's settings, not a connection failure.",
+      "A failure that comes from the connection (an `upstream connection failed` answer, or HTTP 502 or 503) is transient and says nothing about the repository; `repository_not_allowed` is a refusal by the agent's settings, not a connection failure, and is the same whether or not there is such a repository.",
     );
     // It says nothing it cannot know: whether a remote exists, or what a
     // repeated refusal returns.
-    expect(attach).not.toMatch(/same answer|has been given|exists/i);
+    expect(attach).not.toMatch(/same answer|has been given|remote exists/i);
   });
 
   // The fetch leaves no working tree, so a model that attached a repository and

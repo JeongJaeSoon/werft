@@ -1,4 +1,6 @@
+import { OutsideError } from "@werft-ai/runtime-core";
 import { judgeEntryRequest } from "@werft-ai/system/entry-rules";
+import { GitHubGateError } from "../../github/ports/github-gate.ts";
 import type { SecretKey } from "../../secrets/index.ts";
 import type { SessionPlaceObserver } from "../../sessions/ports/session-place-observer.ts";
 import {
@@ -52,7 +54,10 @@ export type ApiConnectionCaller = {
 };
 
 export type ApiConnectionRequestRecord = ApiConnectionCaller & {
-  connectionId: string;
+  /** Null for a request to GitHub's API that no connection carried. */
+  connectionId: string | null;
+  /** The App's name on such a request; null when it went out with none. */
+  identity: "github_app" | null;
   /** Null when no key goes out. */
   key: { level: ApiConnectionKeyLevel; version: number } | null;
   method: string;
@@ -123,12 +128,68 @@ export type ApiConnectionRefusal =
   | "traversal"
   | "place"
   | "no_key"
-  | "key_unusable";
+  | "key_unusable"
+  | "github_read_only"
+  | "github_unavailable"
+  | "access_lost"
+  | "budget_spent";
+
+/** What lends the App's name to a session's own requests to GitHub. */
+export type SessionGitHubIdentity = {
+  /** Whether the session may go there in the App's name at all. */
+  lends(sessionId: string): Promise<boolean>;
+  /** Why not for what the attempt does now; null when it may. */
+  refusal(
+    caller: ApiConnectionCaller,
+  ): Promise<"access_lost" | "budget_spent" | null>;
+  /** A token that only reads; null when no App serves the session. */
+  readToken(
+    sessionId: string,
+    wanted: { owner: string; name: string } | null,
+  ): Promise<string | null>;
+};
+
+export const isGitHubApi = (of: { host: string; port: number }) =>
+  of.host === "api.github.com" && of.port === 443;
+
+/** The session's `GH_TOKEN`: swapped for the App's on the way out. */
+export const githubStandIn = (key: SecretKey, sessionId: string): string =>
+  apiConnectionStandIn(
+    key,
+    { sessionId, connectionId: "github", fieldNo: 1 },
+    { fakePrefix: "", fakeLength: null },
+  );
+
+const onlyReads = (methods: readonly string[], path: string): boolean =>
+  methods.every((method) => method === "GET" || method === "HEAD") ||
+  // Every GraphQL query is a POST; the token refuses its mutations.
+  (methods.every((method) => method === "POST") && path === "/graphql");
 
 export type ApiConnectionAnswer =
   /** `request_id` names the row the proxy tells the request's end for. */
   | { decision: "allow"; headers: Record<string, string>; request_id: string }
   | { decision: "deny"; reason: ApiConnectionRefusal };
+
+type Question = {
+  tokenHash: Uint8Array;
+  client: EgressClientAddress;
+  host: string;
+  port: number;
+  methods: string[];
+  path: string;
+  rawPath: string;
+  /** The path and query as sent, every query value masked. */
+  recordedPath: string;
+  /** The values of the headers a connection to the address names. */
+  headers: Record<string, string>;
+};
+
+/** Refuses the caller's request, and keeps the refusal on its session's list. */
+type Refuse = (
+  reason: Exclude<ApiConnectionRefusal, "stale">,
+  /** The list's word for it, where the proxy's answer says it otherwise. */
+  kept?: { reason: ApiConnectionDenialReason | undefined },
+) => Promise<ApiConnectionAnswer>;
 
 /**
  * Whether a request may carry a key: not where another organization or a guest
@@ -171,6 +232,8 @@ export function createApiConnectionRequestService(deps: {
     port: number;
     client: EgressClientAddress;
   }) => Promise<string>;
+  /** Absent where the installation has no GitHub gate. */
+  github?: SessionGitHubIdentity;
   /** A refusal that could not be kept; the request is refused all the same. */
   refusalNotKept: (error: unknown) => void;
 }) {
@@ -198,19 +261,65 @@ export function createApiConnectionRequestService(deps: {
     clearTimeout(timer);
   };
 
-  return async function answer(question: {
-    tokenHash: Uint8Array;
-    client: EgressClientAddress;
-    host: string;
-    port: number;
-    methods: string[];
-    path: string;
-    rawPath: string;
-    /** The path and query as sent, every query value masked. */
-    recordedPath: string;
-    /** The values of the headers a connection to the address names. */
-    headers: Record<string, string>;
-  }): Promise<ApiConnectionAnswer> {
+  /**
+   * A request to GitHub's API that names no connection. Its stand-in becomes
+   * the App's read-only token; any other credential is left off, not refused:
+   * what a person pasted never goes to GitHub, and public reads still answer.
+   */
+  async function askGitHub(
+    github: SessionGitHubIdentity,
+    caller: ApiConnectionCaller,
+    { host, port, methods, path, recordedPath, headers }: Question,
+    refuse: Refuse,
+  ): Promise<ApiConnectionAnswer> {
+    const { workspaceId, agentId, sessionId } = caller;
+    if (await deps.store.blocked({ workspaceId, agentId, host, port })) {
+      return refuse("not_connected", { reason: "blocked" });
+    }
+    const standIn = githubStandIn(deps.secretKey(), sessionId);
+    const sent = (headers.authorization ?? "").replace(/^(bearer|token) /i, "");
+    let token: string | null = null;
+    if (sent === standIn) {
+      if (!onlyReads(methods, path)) return refuse("github_read_only");
+      if (attemptRequesterRefusal(caller, { connecting: false }) !== null) {
+        return refuse("place");
+      }
+      const refusal = await github.refusal(caller);
+      if (refusal !== null) return refuse(refusal);
+      const [, owner, name] = /^\/repos\/([^/]+)\/([^/]+)/.exec(path) ?? [];
+      try {
+        token = await github.readToken(
+          sessionId,
+          owner && name ? { owner, name } : null,
+        );
+      } catch (error) {
+        // The gate left the receipt that says why.
+        if (error instanceof GitHubGateError || error instanceof OutsideError) {
+          return refuse("github_unavailable");
+        }
+        throw error;
+      }
+    }
+    const requestId = await deps.store.record({
+      ...caller,
+      connectionId: null,
+      identity: token === null ? null : "github_app",
+      key: null,
+      method: methods[0] ?? "",
+      host,
+      port,
+      path: recordedPath.replaceAll(standIn, "***"),
+    });
+    return {
+      decision: "allow",
+      headers: token === null ? {} : { authorization: `Bearer ${token}` },
+      request_id: requestId,
+    };
+  }
+
+  return async function answer(
+    question: Question,
+  ): Promise<ApiConnectionAnswer> {
     const { tokenHash, host, port, client, methods, path, rawPath } = question;
     if ((await deps.holds({ tokenHash, host, port, client })) !== "token") {
       return deny("stale");
@@ -218,11 +327,7 @@ export function createApiConnectionRequestService(deps: {
     const caller = await deps.store.caller(tokenHash);
     if (caller === null) return deny("stale");
     const { workspaceId, agentId } = caller;
-    const refuse = async (
-      reason: Exclude<ApiConnectionRefusal, "stale">,
-      // The list's word for it, where the proxy's answer says it otherwise.
-      kept: { reason: ApiConnectionDenialReason | undefined } = { reason },
-    ) => {
+    const refuse: Refuse = async (reason, kept = { reason }) => {
       await deps.store
         .refused(caller, { host, port, method: methods[0] ?? "", ...kept })
         .catch(deps.refusalNotKept);
@@ -234,7 +339,15 @@ export function createApiConnectionRequestService(deps: {
       host,
       port,
     });
-    if (fields.length === 0) return refuse("not_connected");
+    const github =
+      deps.github !== undefined &&
+      isGitHubApi(question) &&
+      (await deps.github.lends(caller.sessionId))
+        ? deps.github
+        : undefined;
+    if (fields.length === 0 && github === undefined) {
+      return refuse("not_connected");
+    }
 
     let recordedPath = question.recordedPath;
     const matched = new Map<string, ApiConnectionRequestField>();
@@ -258,6 +371,9 @@ export function createApiConnectionRequestService(deps: {
       ) {
         matched.set(header, field);
       }
+    }
+    if (github !== undefined && matched.size === 0) {
+      return askGitHub(github, caller, { ...question, recordedPath }, refuse);
     }
     for (const header of slots.keys()) {
       if ((question.headers[header] ?? "") !== "" && !matched.has(header)) {
@@ -335,6 +451,7 @@ export function createApiConnectionRequestService(deps: {
     const requestId = await deps.store.record({
       ...caller,
       connectionId: chosen.connectionId,
+      identity: null,
       key,
       method: methods[0] ?? "",
       host,

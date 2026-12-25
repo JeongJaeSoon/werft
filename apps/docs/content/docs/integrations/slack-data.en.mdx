@@ -23,6 +23,15 @@ Werft does not train any AI model on messages it reads in Slack. Agents call mod
 - **The agent's answer**: Stored like any other answer.
 - **Channels a look-around watches**: The messages themselves are not stored. Only the few lines the agent wrote about each channel, with links to the messages, go to the look-around's session, where they are stored like its other input.
 
+### When a message the work rests on is deleted
+
+When the message that asked for a task, or any message the agent read for it, is deleted in Slack, the task stops.
+
+- **What stops**: The turn in progress stops, and approval requests still waiting for an answer and waits already set do not go on. Nothing more is written to GitHub either. The session's model, MCP, web, repository and package calls are refused, including those of background work still running after a turn ended.
+- **Notice**: If work was still under way, its thread is told once that the original message was deleted and the work stopped. The notice never repeats what the message said. To go on, ask again in a new message.
+- **Routines**: That run is closed and does not count toward the misses that pause the routine. The next run opens on time.
+- **What stays**: Answers already posted, saved results, and anything already pushed before the stop stay. Editing a message is not deleting it.
+
 ## What is stored and when it is deleted
 
 | What | What it holds | When it is deleted |

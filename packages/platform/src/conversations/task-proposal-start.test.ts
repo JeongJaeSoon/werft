@@ -1550,11 +1550,21 @@ describe("a press of a look-around proposal's card", () => {
       pastExpiry: false,
       withdrawnReason: null,
       closedToGuests: false,
+      runPurged: false,
       channels: ["C0OTHER"],
       read: null,
     };
     proposal.thread.threadTs = where === "alone" ? CARD : LIST;
   };
+  test("one whose run's records were cleaned up says so, and starts nothing", async () => {
+    card("alone");
+    proposal.sourcesOverflow = true;
+    if (proposal.lookAround) proposal.lookAround.runPurged = true;
+    expect(await run(press({ threadTs: CARD }))).toBe("refused");
+    expect(told).toEqual([{ message: "proposalRecordsGone" }]);
+    expect(starts).toEqual([]);
+  });
+
   const link = (ts: string) => ({
     workspaceId: WORKSPACE,
     installationId: INSTALL,

@@ -84,17 +84,6 @@ images:
 #   AWS_ACCESS_KEY_ID,
 #   AWS_SECRET_ACCESS_KEY   api, checkpoint GC, reconciler (the checkpoint
 #                           object store), only while objectStoreKeys is true
-#   CONVERSATION_RUNTIME_TOKEN
-#                           api and the conversation runtime, optional: a
-#                           shared bearer for the runtime's routes on the api
-#                           and nothing else. The runtime enrols for a bearer
-#                           of its own as it starts, with its Pod's service
-#                           account token, so new installations leave this out.
-#                           A Secret that already has it keeps working. To
-#                           rotate it, put the old value in
-#                           CONVERSATION_RUNTIME_TOKEN_PREVIOUS (api only,
-#                           optional) and the new one here, restart both, then
-#                           remove the old one.
 #   PLATFORM_SECRET_KEY     api and slack, required: the master key stored
 #                           credentials are encrypted under
 #                           (`openssl rand -hex 32`)
@@ -456,7 +445,8 @@ upgrade:
 # After an install or upgrade, a hook writes the time from which a cut-off
 # turn that left no trace is run again by itself, once every control-host
 # Deployment has rolled out and the longest terminationGracePeriodSeconds of
-# them has passed. Until it is written, none is run again by itself. A
+# them has passed; a first install over an empty database has no older Pod
+# and skips that grace. Until it is written, none is run again by itself. A
 # rollout not over within waitSeconds writes nothing and the upgrade still
 # succeeds; run apps/control-host/src/cli/cut-turn-retry-since.ts by hand once
 # it is over. waitSeconds with that grace stays inside helm's --timeout (5m

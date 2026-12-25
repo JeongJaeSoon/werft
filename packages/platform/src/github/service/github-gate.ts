@@ -7,7 +7,6 @@ import {
   githubEffectiveFeatures,
   githubPermissionsFor,
   githubPolicyReceiptFields,
-  githubSessionPermissions,
   newSessionGitHubPolicy,
   pushDecisionOf,
 } from "@werft-ai/contracts";
@@ -34,9 +33,9 @@ import {
   CONVERSATION_READ_PERMISSIONS,
   type GitHubAgentContext,
   type GitHubAgentContextReader,
+  GitHubCallError,
   type GitHubConfigRead,
   type GitHubConfigReadGate,
-  type GitHubConnection,
   type GitHubConnections,
   type GitHubConversationReadGate,
   type GitHubGate,
@@ -58,6 +57,12 @@ import {
   createGitHubConnectionResolver,
   type GitHubConnectionResolver,
 } from "./github-connection-resolver.ts";
+
+/**
+ * How long a run may wait to be sent: its branch is held for a minute, and
+ * the request itself may take 15 seconds of that.
+ */
+const RUN_SENT_WITHIN_MS = 30_000;
 
 const ANOTHER_REPOSITORY_PURPOSES: ReadonlySet<GitHubPurpose> = new Set([
   "clone",
@@ -312,12 +317,12 @@ export function createGitHubGate(deps: {
       // First, and by what the purpose asks GitHub for: every write of a
       // session passes here, one approved before the deletion too.
       if (
-        context.agent?.deleted &&
         Object.values(
           githubPermissionsFor(work.purpose, GITHUB_FEATURES_NONE).permissions,
         ).includes("write")
       ) {
-        return await refuse("agent_deleted");
+        if (context.agent?.deleted) return await refuse("agent_deleted");
+        if (context.sourceDeleted) return await refuse("session_stopped");
       }
       if (named === null) return await refuse("repository_not_allowed");
       if (repositoryId === null) {
@@ -486,6 +491,7 @@ export function createGitHubGate(deps: {
         }
       }
 
+      let branchToRun: string | null = null;
       let allowedBy: GitHubGrant["allowedBy"] = null;
       if (work.purpose === "dispatch" || work.purpose === "rerun") {
         let target = work.workflow;
@@ -524,6 +530,7 @@ export function createGitHubGate(deps: {
           return await refuse("workflow_not_allowed");
         }
         fields.allowed_by = allowedBy;
+        branchToRun = target.ref;
       }
 
       const repo = repoRefOf(entry.url);
@@ -618,13 +625,9 @@ export function createGitHubGate(deps: {
             connection_id: connectionId,
           });
         }
-        // An App registered but not installed on the repository (a reviewer,
-        // or a console connection pinned there): the attempt still leaves
-        // its receipt.
-        if (
-          error instanceof ForgeCredentialError &&
-          (work.purpose === "review" || connectionId !== null)
-        ) {
+        // Not installed there, or GitHub failing: the attempt still leaves
+        // its receipt, whatever kind of connection it is.
+        if (error instanceof ForgeCredentialError) {
           const receiptId = await receipt(
             "failed",
             {
@@ -660,14 +663,38 @@ export function createGitHubGate(deps: {
           "mint_github_token",
         );
       }
+      const api = connection.api(repo, gitCredential);
+      let sendBefore: number | undefined;
+      // Last, with nothing but the request that starts the run after it: a
+      // push after an approval, and one side by side with this, count too.
+      if (branchToRun !== null) {
+        const { id } = await api.getRepository().catch(async (error) => {
+          if (!(error instanceof GitHubCallError)) throw error;
+          throw new GitHubUnavailableError(
+            "GitHub did not say which repository it is",
+            await receipt(
+              "failed",
+              { role: needs.role, status: error.status },
+              null,
+              operation,
+            ),
+          );
+        });
+        // Counted from before the hold is asked for, so it never outlasts it.
+        sendBefore = Date.now() + RUN_SENT_WITHIN_MS;
+        if (!(await store.holdForRun(id, branchToRun))) {
+          return await refuse("pushed_ref_refused");
+        }
+      }
       return {
         role: needs.role,
         repo,
         permissions: needs.permissions,
         gitCredential,
-        api: connection.api(repo, gitCredential),
+        api,
         unit: () => connection.quotaKey(repo),
         allowedBy,
+        ...(sendBefore === undefined ? {} : { sendBefore }),
         ...(work.purpose !== "push" || features.workflows
           ? {}
           : {
@@ -801,31 +828,27 @@ export function createGitHubGate(deps: {
         .map(({ id }) => id);
     },
 
-    async sessionGrant(sessionId: string): Promise<GitHubSessionGrant | null> {
+    async sessionGrant(
+      sessionId: string,
+      wanted: RepoRef | null,
+    ): Promise<GitHubSessionGrant | null> {
       const context = await store.context(sessionId);
       if (context === null) {
         throw new GitHubUnavailableError("The session was not found");
       }
-      // The token holds the session's writes.
       if (context.agent?.deleted) {
         throw new GitHubGateError("agent_deleted", null);
       }
       if (context.policy.settings === "invalid") {
         throw new GitHubGateError("github_settings_unsupported", null);
       }
-      const permissions = githubSessionPermissions(
+      const { permissions } = githubPermissionsFor(
+        "session",
         githubEffectiveFeatures(
           context.policy.settings?.features ?? GITHUB_FEATURES_NONE,
           context.ceiling,
         ),
       );
-      // GitHub Enterprise Server gets neither switch's permissions. That is
-      // narrower than `grant`: a push there still asks for `workflows` when
-      // that switch is on, and a session token does not.
-      const hostPermissions = githubSessionPermissions({
-        workflows: false,
-        actions: false,
-      });
       const record = (
         status: GitHubGateReceipt["status"],
         result: Record<string, unknown>,
@@ -871,133 +894,135 @@ export function createGitHubGate(deps: {
       ) {
         ids.unshift(own);
       }
-      // A token is cut inside one installation: one group each.
-      const groups = new Map<
-        string,
-        {
-          connection: GitHubConnection;
-          connectionId: string | null;
-          repositoryIds: string[];
-          repos: [RepoRef, ...RepoRef[]];
-        }
-      >();
-      for (const id of ids) {
-        const repo = repoRefOf(catalog.repositories[id]?.url ?? "");
-        if (repo === null) continue;
-        const choice = await resolver.resolve(id, "author", repo, {
-          pin: true,
-        });
-        if (choice.kind === "none") continue;
-        // The refusals and receipts of `grant`, which the console reads.
-        if (choice.kind === "refused") {
-          const receiptId = await record(
-            "failed",
-            {
-              repository_id: id,
-              reason_code: choice.reason,
-              ...(choice.reason === "ambiguous_app"
-                ? { candidate_connection_ids: choice.candidateConnectionIds }
-                : {}),
-            },
-            choice.reason,
-          );
-          throw new GitHubGateError(choice.reason, receiptId);
-        }
-        if (choice.kind === "unreachable") {
-          const message =
-            choice.pinState === "lookup_failed"
-              ? "GitHub could not say which App reaches the repository"
-              : "No GitHub App connection reaches the repository";
-          const receiptId = await record(
-            "failed",
-            {
-              repository_id: id,
-              connection_id: choice.connectionId,
-              pin_state: choice.pinState,
-            },
-            null,
-          );
-          throw new ForgeCredentialError(message, receiptId);
-        }
-        const { connection, connectionId } = choice;
-        const unit = await connection.quotaKey(repo);
-        const group = groups.get(unit);
-        if (group === undefined) {
-          groups.set(unit, {
-            connection,
-            connectionId,
-            repositoryIds: [id],
-            repos: [repo],
-          });
-        } else {
-          group.repositoryIds.push(id);
-          group.repos.push(repo);
-        }
+      const chosen = (
+        await Promise.all(
+          ids.flatMap((id) => {
+            const repo = repoRefOf(catalog.repositories[id]?.url ?? "");
+            return repo === null
+              ? []
+              : [
+                  resolver
+                    .resolve(id, "author", repo, { pin: true })
+                    .then((choice) => ({ id, repo, choice })),
+                ];
+          }),
+        )
+      ).filter(
+        ({ choice }) =>
+          choice.kind !== "none" &&
+          // An Enterprise Server's token is never for api.github.com.
+          (choice.kind !== "connection" || choice.connection.githubCom),
+      );
+      const target =
+        (wanted === null
+          ? undefined
+          : chosen.find(({ repo }) => repoKeyOf(repo) === repoKeyOf(wanted))) ??
+        chosen.find(({ choice }) => choice.kind === "connection") ??
+        chosen[0];
+      if (target === undefined || target.choice.kind === "none") return null;
+      const { choice } = target;
+      // The refusals and receipts of `grant`, which the console reads.
+      if (choice.kind === "refused") {
+        const receiptId = await record(
+          "failed",
+          {
+            repository_id: target.id,
+            reason_code: choice.reason,
+            ...(choice.reason === "ambiguous_app"
+              ? { candidate_connection_ids: choice.candidateConnectionIds }
+              : {}),
+          },
+          choice.reason,
+        );
+        throw new GitHubGateError(choice.reason, receiptId);
       }
-      const tokens: GitHubSessionGrant["tokens"][number][] = [];
-      for (const {
-        connection,
-        connectionId,
-        repositoryIds,
-        repos,
-      } of groups.values()) {
-        if (connection.sessionCredential === undefined) {
-          throw new GitHubUnavailableError(
-            "The connection issues no session token",
-          );
-        }
-        const held = connection.githubCom ? permissions : hostPermissions;
-        const named = {
-          connection_id: connectionId,
-          app_id: connection.appId,
-          repository_ids: repositoryIds,
-          permissions: held,
-        };
-        const issued = await connection
-          .sessionCredential(repos, held)
-          .catch(async (error: unknown) => {
-            if (error instanceof GitHubPermissionError) {
-              const receiptId = await record(
-                "failed",
-                { ...named, reason_code: "app_permission_missing" },
-                "app_permission_missing",
-              );
-              throw new GitHubGateError("app_permission_missing", receiptId);
-            }
-            // Not installed there, or GitHub failing: the cause is not named.
-            if (error instanceof ForgeCredentialError) {
-              const receiptId = await record(
-                "failed",
-                {
-                  ...named,
-                  ...(connectionId === null
-                    ? {}
-                    : { pin_state: "pinned_unreachable" }),
-                },
-                null,
-              );
-              throw new ForgeCredentialError(error.message, receiptId);
-            }
-            throw error;
-          });
-        if (issued.fresh) {
-          await record(
-            "succeeded",
-            {
-              ...named,
-              expires_at: issued.credential.expiresAt?.toISOString() ?? null,
-            },
-            null,
-          );
-        }
-        tokens.push({
-          repositoryIds,
-          repos,
-          permissions: held,
-          credential: issued.credential,
-        });
+      if (choice.kind === "unreachable") {
+        const message =
+          choice.pinState === "lookup_failed"
+            ? "GitHub could not say which App reaches the repository"
+            : "No GitHub App connection reaches the repository";
+        const receiptId = await record(
+          "failed",
+          {
+            repository_id: target.id,
+            connection_id: choice.connectionId,
+            pin_state: choice.pinState,
+          },
+          null,
+        );
+        throw new ForgeCredentialError(message, receiptId);
       }
-      return tokens.length === 0 ? null : { tokens };
+      const { connection, connectionId } = choice;
+      if (connection.sessionCredential === undefined) {
+        throw new GitHubUnavailableError(
+          "The connection issues no session token",
+        );
+      }
+      // A token is cut inside one installation. A repository whose own cannot
+      // be looked up is left out, not a refusal of the others.
+      const units = await Promise.all(
+        chosen.map(({ repo, choice }) =>
+          choice.kind === "connection"
+            ? choice.connection.quotaKey(repo).catch(() => null)
+            : null,
+        ),
+      );
+      const unit = units[chosen.indexOf(target)] ?? null;
+      const covered = chosen.filter(
+        (one, index) =>
+          one === target || (unit !== null && units[index] === unit),
+      );
+      const named = {
+        connection_id: connectionId,
+        app_id: connection.appId,
+        repository_ids: covered.map(({ id }) => id),
+        permissions,
+      };
+      const issued = await connection
+        .sessionCredential(
+          covered.map(({ repo }) => repo) as [RepoRef, ...RepoRef[]],
+          permissions,
+        )
+        .catch(async (error: unknown) => {
+          if (error instanceof GitHubPermissionError) {
+            const receiptId = await record(
+              "failed",
+              { ...named, reason_code: "app_permission_missing" },
+              "app_permission_missing",
+            );
+            throw new GitHubGateError("app_permission_missing", receiptId);
+          }
+          // Not installed there, or GitHub failing: the cause is not named.
+          if (error instanceof ForgeCredentialError) {
+            const receiptId = await record(
+              "failed",
+              {
+                ...named,
+                ...(connectionId === null
+                  ? {}
+                  : { pin_state: "pinned_unreachable" }),
+              },
+              null,
+            );
+            throw new ForgeCredentialError(error.message, receiptId);
+          }
+          throw error;
+        });
+      if (issued.fresh) {
+        await record(
+          "succeeded",
+          {
+            ...named,
+            expires_at: issued.credential.expiresAt?.toISOString() ?? null,
+          },
+          null,
+        );
+      }
+      return {
+        repositoryIds: named.repository_ids,
+        permissions,
+        credential: issued.credential,
+      };
     },
   };
 }
