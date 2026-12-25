@@ -505,9 +505,9 @@ const budgetCostOk = (column: AnyPgColumn) =>
 const budgetTokensOk = (column: AnyPgColumn) =>
   sql`${column} BETWEEN 0 AND ${sql.raw(String(Number.MAX_SAFE_INTEGER))}`;
 
-// Budget limits an organization admin sets: one for every person in the
-// workspace, one person's own in its place, one per agent team, one per
-// agent. An absent row is no limit, and so is a row with neither limit.
+// The monthly budget an admin sets on an agent; an agent with no row has 0.
+// The other subjects' rows are left from before agents had budgets, and
+// nothing reads or writes them.
 export const budgetLimits = pgTable(
   "budget_limits",
   {
@@ -519,6 +519,8 @@ export const budgetLimits = pgTable(
     // foreign key: the kinds are different tables.
     subjectId: uuid("subject_id"),
     costUsd: numeric("cost_usd", { precision: 14, scale: 6, mode: "number" }),
+    // contract: no code reads or writes `tokens` since the release after
+    // v0.6.18, its last user. A later release drops it.
     tokens: bigint({ mode: "number" }),
     updatedAt: timestamp("updated_at", { withTimezone: true })
       .notNull()
@@ -539,6 +541,11 @@ export const budgetLimits = pgTable(
     check(
       "budget_limits_nonneg_check",
       sql`${budgetCostOk(table.costUsd)} AND ${budgetTokensOk(table.tokens)}`,
+    ),
+    // Not the whole column: v0.6.18 still writes a team's row without one.
+    check(
+      "budget_limits_agent_cost_check",
+      sql`${table.subject} <> 'agent' OR ${table.costUsd} IS NOT NULL`,
     ),
   ],
 );

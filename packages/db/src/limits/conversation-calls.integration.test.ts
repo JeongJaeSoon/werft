@@ -241,7 +241,7 @@ integration("conversation calls on PostgreSQL", () => {
       db,
       workspaceId,
       { kind: "agent", agentId },
-      { costUsd: 1, tokens: null },
+      { costUsd: 1 },
     );
     // One agent's four calls, on its one account.
     const callers = [0, 1, 2, 3].map(() => ({ agentId, conversationId }));

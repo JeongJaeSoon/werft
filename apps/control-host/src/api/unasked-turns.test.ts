@@ -432,12 +432,6 @@ describe("an agent's own proposal by the channel's listening, through the real s
       status: "active",
       conversationRollout: "on",
     });
-    await schema.saveBudgetLimit(
-      db,
-      workspaceId,
-      { kind: "team", teamId },
-      { costUsd: null, tokens: 1_000_000_000 },
-    );
     await client.query(
       "INSERT INTO slack_installations (id, workspace_id, app_id, team_id) VALUES ($1, $2, $3, $4)",
       [installationId, workspaceId, APP, TEAM],
