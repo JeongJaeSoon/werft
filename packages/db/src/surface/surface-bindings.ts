@@ -20,10 +20,8 @@ import {
   desc,
   eq,
   inArray,
-  isNotNull,
   isNull,
   notInArray,
-  or,
   sql,
 } from "drizzle-orm";
 import {
@@ -49,6 +47,7 @@ import {
   surfaceBindings,
 } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { findBinding } from "./binding-reads.ts";
 import { noteChosenChannel } from "./channel-introductions.ts";
 import {
   bindingStatusAfter,
@@ -456,30 +455,6 @@ async function emergencyStop(
     });
     return { outcome: "stopped", binding, receiptId, stopped };
   });
-}
-
-// Live, or revoked with a stop it still marks: the stop outlives it.
-async function findBinding(
-  db: Database,
-  workspaceId: string,
-  bindingId: string,
-): Promise<SurfaceBindingRecord | null> {
-  if (!UUID.test(workspaceId) || !UUID.test(bindingId)) return null;
-  const [found] = await db
-    .select(columns)
-    .from(surfaceBindings)
-    .where(
-      and(
-        eq(surfaceBindings.id, bindingId.toLowerCase()),
-        eq(surfaceBindings.workspaceId, workspaceId),
-        or(
-          isNull(surfaceBindings.revokedAt),
-          isNotNull(surfaceBindings.emergencyStoppedAt),
-        ),
-      ),
-    )
-    .limit(1);
-  return found ? recordOf(found) : null;
 }
 
 // A member's turn-on writes the one live binding asked for, never its
