@@ -245,6 +245,18 @@ export const INSTALLATION_CONFIG = installationSettings({
     applies: "next_run",
   },
   /**
+   * Whether the audit rows of the whole installation are copied to the object
+   * store, those from before it was first turned on among them; read at each
+   * reconciler pass. Turned off, nothing goes out, and what was written
+   * meanwhile goes once it is on again. Refused while the API has no object
+   * store.
+   */
+  audit_export_enabled: {
+    schema: z.boolean(),
+    default: false,
+    applies: "next_run",
+  },
+  /**
    * True only reports what a checkpoint GC run would delete; read at the
    * start of each run.
    */
@@ -389,7 +401,8 @@ export const INSTALLATION_CONFIG = installationSettings({
   /**
    * Whether a closed session's Slack thread lets go of it once its last
    * report is in, so the thread's next mention starts a new session; off,
-   * the thread keeps the closed session. Read at each Slack pass.
+   * the thread keeps the closed session. A session a person ended lets go
+   * either way. Read at each Slack pass.
    */
   slack_close_links: {
     removedEnv: "SLACK_ROLE_CLOSE_LINKS",

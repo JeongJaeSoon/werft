@@ -266,6 +266,7 @@ export function modelConnectionState(
 }
 
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+const UUID_START = /^[0-9a-f]{8}$/i;
 
 /** What a number may be of, by its shape: the first that names a call is it. */
 function numbersOf(
@@ -283,6 +284,9 @@ function numbersOf(
       { found: "conversation_turn", of: { conversationTurnId: id } },
       { found: "agent", of: { agentId: id } },
     ];
+  }
+  if (UUID_START.test(text)) {
+    return [{ found: "call", of: { exchangeIdStart: text.toLowerCase() } }];
   }
   return [
     { found: "call", of: { exchangeId: text } },

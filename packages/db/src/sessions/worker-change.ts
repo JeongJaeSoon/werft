@@ -16,8 +16,11 @@ import {
   turnAskedFromOutside,
 } from "./attempt-requesters.ts";
 import type { AttemptRow } from "./fence.ts";
-import { type FollowHost, leavesForRelease } from "./release-follow.ts";
-import type { SessionThreadNotices } from "./thread-notices.ts";
+import {
+  type FollowHost,
+  type FollowSources,
+  leavesForRelease,
+} from "./release-follow.ts";
 
 /**
  * Whether the attempt keeps a limit that the turn does not have. A limit
@@ -86,7 +89,7 @@ async function asksWorkerChange(
  */
 export async function leavesAtBoundary(
   tx: Database,
-  notices: SessionThreadNotices,
+  sources: FollowSources,
   input: {
     session: typeof sessions.$inferSelect;
     attempt: AttemptRow;
@@ -100,7 +103,7 @@ export async function leavesAtBoundary(
   const { session, attempt, turn, host, now } = input;
   if (
     session.contextRestartRequestedAt !== null ||
-    (await leavesForRelease(tx, notices, session, attempt, host, now))
+    (await leavesForRelease(tx, sources, session, attempt, host, now))
   ) {
     return { draining: true };
   }

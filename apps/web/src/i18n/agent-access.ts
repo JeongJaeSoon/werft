@@ -19,7 +19,8 @@ export const agentAccessKo = {
     "이 에이전트의 세션이 접속하려다 막힌 주소와 그 까닭입니다.",
   "agentEgress.denied.empty": "막힌 기록이 없습니다.",
   "agentEgress.denied.summary":
-    "turn {count}개에서 막힘 · 처음 {first} · 마지막 {last}",
+    "턴 {count}개에서 막힘 · 처음 {first} · 마지막 {last}",
+  "agentEgress.state.none": "요청 없음",
   "agentEgress.state.open": "요청함",
   "agentEgress.state.allowed": "허용됨",
   "agentEgress.state.returned": "돌려보냄",
@@ -97,6 +98,7 @@ export const agentAccessEn: Record<keyof typeof agentAccessKo, string> = {
   "agentEgress.denied.empty": "No refusal is recorded.",
   "agentEgress.denied.summary":
     "Refused in {count} turns · first {first} · last {last}",
+  "agentEgress.state.none": "Not requested",
   "agentEgress.state.open": "Requested",
   "agentEgress.state.allowed": "Allowed",
   "agentEgress.state.returned": "Returned",
@@ -175,6 +177,7 @@ export const agentAccessJa: Record<keyof typeof agentAccessKo, string> = {
   "agentEgress.denied.empty": "拒否の記録はありません。",
   "agentEgress.denied.summary":
     "{count} 回のターンで拒否 · 最初 {first} · 最後 {last}",
+  "agentEgress.state.none": "申請なし",
   "agentEgress.state.open": "申請済み",
   "agentEgress.state.allowed": "許可済み",
   "agentEgress.state.returned": "差し戻し",

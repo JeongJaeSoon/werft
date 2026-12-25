@@ -43,6 +43,7 @@ import {
   confirmExecutionGone,
   launchSession,
   planLaunchFor,
+  stopSession,
   waitingIds,
 } from "../testing/launches.ts";
 import {
@@ -50,7 +51,7 @@ import {
   TEST_MODEL,
   testSessionCatalog,
 } from "../testing/spec-pins.ts";
-import { NEW_WORKER_LINE } from "./cut-off-input.ts";
+import { revokeExecutionAtomic } from "./execution-revocation.ts";
 
 const integration = testDatabaseUrl() ? describe : describe.skip;
 
@@ -267,19 +268,16 @@ integration("recovery decisions and resume from stopped on PostgreSQL", () => {
     });
   }
 
-  async function terminate(session: Session) {
-    const before = await sessionRow(session.session_id);
-    const result = await controls().terminateAtomic({
-      principal: { ownerId: session.ownerId },
-      sessionId: session.session_id,
-      idempotencyKey: crypto.randomUUID(),
-      payloadHash: crypto.randomUUID(),
-      expectedRevision: before.revision,
-      reason: "operator",
-      now: clock,
-    });
-    if (result.outcome !== "accepted") throw new Error(result.outcome);
-    return result.response;
+  /**
+   * A bound session as an earlier release's terminate leaves it until its
+   * worker is seen gone. This release closes at once, so nothing here writes
+   * the state.
+   */
+  async function stopping(session: Session) {
+    await db
+      .update(sessions)
+      .set({ admissionState: "stopping" })
+      .where(eq(sessions.id, session.session_id));
   }
 
   // The status events a client reads from GET /v1/sessions/{id}/events.
@@ -864,8 +862,7 @@ integration("recovery decisions and resume from stopped on PostgreSQL", () => {
     ).toMatchObject({ status: "blocked", reason: "background_writer" });
     await finalize(second.input.turn_id, null);
 
-    await terminate(session);
-    await confirmExecutionGone(db, l.executionId);
+    await stopSession(db, session.session_id);
     const stopped = await sessionRow(session.session_id);
     expect(stopped).toMatchObject({
       admissionState: "stopped",
@@ -922,8 +919,7 @@ integration("recovery decisions and resume from stopped on PostgreSQL", () => {
         manifest_sha256: "0".repeat(64),
       },
     });
-    await terminate(session);
-    await confirmExecutionGone(db, l.executionId);
+    await stopSession(db, session.session_id);
     const stopped = await sessionRow(session.session_id);
     expect(stopped.admissionState).toBe("stopped");
 
@@ -984,8 +980,7 @@ integration("recovery decisions and resume from stopped on PostgreSQL", () => {
       }),
     ).toMatchObject({ status: "blocked", reason: "background_writer" });
 
-    await terminate(session);
-    await confirmExecutionGone(db, l.executionId);
+    await stopSession(db, session.session_id);
     const stopped = await sessionRow(session.session_id);
     expect(stopped).toMatchObject({
       admissionState: "stopped",
@@ -1104,20 +1099,18 @@ integration("recovery decisions and resume from stopped on PostgreSQL", () => {
     const l = await launch(partition, bound.session_id);
     const claimed = await claim(l);
     await gateway.nextInput(principalOf(claimed), scopeOf(claimed));
-    await terminate(bound);
-    const stopping = await sessionRow(bound.session_id);
-    expect(stopping.admissionState).toBe("stopping");
+    await stopping(bound);
     expect(
       await decide(bound, {
         decision: "abandon",
-        expected_revision: stopping.revision,
+        expected_revision: (await sessionRow(bound.session_id)).revision,
         target_turn_id: "1",
         reason: "too early",
       }),
     ).toEqual({ outcome: "execution_unconfirmed" });
   });
 
-  test("close during a pending terminate: closed, queued cancelled, pending invalidated, kill outbox kept, terminate receipt CONTROL_SUPERSEDED", async () => {
+  test("close during a pending revocation: closed, pending invalidated, kill outbox kept, and the revocation still settles on the exit", async () => {
     const partition = `close-${crypto.randomUUID()}`;
     const session = await queuedSession(partition);
     const l = await launch(partition, session.session_id);
@@ -1137,22 +1130,27 @@ integration("recovery decisions and resume from stopped on PostgreSQL", () => {
       inputHash: "h",
       expiresAt: new Date(clock.getTime() + 60_000),
     });
-    const terminated = await terminate(session);
-    expect(terminated.receipt_status).toBe("accepted");
-    // terminate already cancelled anything queued; close on queued input is
-    // covered by the recovery_required case below.
-    const stopping = await sessionRow(session.session_id);
+    const revoked = await revokeExecutionAtomic(db, {
+      sessionId: session.session_id,
+      reason: "operator",
+      now: clock,
+    });
+    if (revoked.outcome !== "revoked") throw new Error(revoked.outcome);
+    expect(revoked.receiptStatus).toBe("accepted");
+    // The revocation already cancelled anything queued; close on queued input
+    // is covered by the recovery_required case below.
+    const before = await sessionRow(session.session_id);
 
     const result = await decide(session, {
       decision: "close",
-      expected_revision: stopping.revision,
+      expected_revision: before.revision,
       reason: "customer cancelled the engagement",
     });
     if (result.outcome !== "accepted") throw new Error(result.outcome);
     const after = await sessionRow(session.session_id);
     expect(after.admissionState).toBe("closed");
-    expect(after.revision).toBe(stopping.revision + 1);
-    expect(after.leaseEpoch).toBe(stopping.leaseEpoch + 1);
+    expect(after.revision).toBe(before.revision + 1);
+    expect(after.leaseEpoch).toBe(before.leaseEpoch + 1);
     // The stream leaves stopping for closed with the row.
     const closedFrames = await statusFrames(session);
     expect(closedFrames.at(-1)).toEqual({
@@ -1162,10 +1160,7 @@ integration("recovery decisions and resume from stopped on PostgreSQL", () => {
       actor: { owner_id: session.ownerId },
     });
     expect(closedFrames.at(-1)).toMatchObject(await readsAs(session));
-    expect(await receiptRow(terminated.receipt_id)).toMatchObject({
-      status: "failed",
-      error: { code: "CONTROL_SUPERSEDED" },
-    });
+    expect((await receiptRow(revoked.receiptId)).status).toBe("accepted");
     const [pending] = await db
       .select({ resolvedAt: pendingRequests.resolvedAt })
       .from(pendingRequests)
@@ -1182,9 +1177,8 @@ integration("recovery decisions and resume from stopped on PostgreSQL", () => {
       resumable: false,
     });
 
-    // The kill is still observed and settles the binding, but the
-    // superseded terminate receipt is not resurrected and the session
-    // stays closed.
+    // The kill is still observed and settles the binding and the revocation's
+    // receipt, and the session stays closed.
     expect(await confirmExecutionGone(db, l.executionId)).toEqual({
       sessionReleased: true,
       slotReleased: true,
@@ -1192,9 +1186,11 @@ integration("recovery decisions and resume from stopped on PostgreSQL", () => {
     const settled = await sessionRow(session.session_id);
     expect(settled.admissionState).toBe("closed");
     expect(settled.executionId).toBeNull();
-    expect((await receiptRow(terminated.receipt_id)).status).toBe("failed");
-    // The exit behind a close announces nothing further.
-    expect(await statusFrames(session)).toEqual(closedFrames);
+    expect((await receiptRow(revoked.receiptId)).status).toBe("succeeded");
+    // The exit says once more that it is closed, now with nothing running.
+    expect((await statusFrames(session)).slice(closedFrames.length)).toEqual([
+      { phase: "stopped", admission_state: "closed" },
+    ]);
     // The running turn was left unresolved by the exit and is recorded as
     // unknown; close does not answer it.
     expect((await turnRows(session.session_id))[0]?.status).toBe(
@@ -1419,9 +1415,9 @@ integration("recovery decisions and resume from stopped on PostgreSQL", () => {
     const l = await launch(partition, bound.session_id);
     const claimed = await claim(l);
     await gateway.nextInput(principalOf(claimed), scopeOf(claimed));
-    await terminate(bound);
-    const stopping = await sessionRow(bound.session_id);
-    expect(await resume(bound, stopping.revision)).toEqual({
+    await stopping(bound);
+    const { revision } = await sessionRow(bound.session_id);
+    expect(await resume(bound, revision)).toEqual({
       outcome: "recovery_required",
       unconfirmedTurnId: null,
     });
@@ -1508,25 +1504,7 @@ integration("recovery decisions and resume from stopped on PostgreSQL", () => {
     ).toEqual({ outcome: "not_found" });
   });
 
-  describe("start_fresh on a session with no committed checkpoint runs its unknown turn again", () => {
-    // The Slack button: keyed by the turn, so every press is one request.
-    function pressStartFresh(session: Session, turnId: string) {
-      return controls().decideRecoveryAtomic({
-        principal: { ownerId: session.ownerId },
-        sessionId: session.session_id,
-        idempotencyKey: `start_fresh:${turnId}`,
-        payloadHash: `start_fresh_turn:${turnId}`,
-        decision: {
-          decision: "start_fresh",
-          expected_revision: 0,
-          target_turn_id: turnId,
-          reason: "Continued in a new context from the Slack notice",
-        },
-        byTurn: true,
-        now: clock,
-      });
-    }
-
+  describe("start_fresh on a session with no committed checkpoint leaves its unknown turn behind", () => {
     async function startFreshAvailable(session: Session) {
       const detail = await createPostgresSessionReader(db).getSession(
         session.ownerId,
@@ -1535,8 +1513,8 @@ integration("recovery decisions and resume from stopped on PostgreSQL", () => {
       return detail?.start_fresh_available;
     }
 
-    test("a first turn whose worker died runs once more with the same input in an empty context", async () => {
-      const { session, launch: l, row } = await unknownSession("fresh-first");
+    test("a first turn whose worker died is not run again, and the session waits for the next message", async () => {
+      const { session, row } = await unknownSession("fresh-first");
       expect(await startFreshAvailable(session)).toBe(true);
 
       const fresh = await decide(session, {
@@ -1553,20 +1531,7 @@ integration("recovery decisions and resume from stopped on PostgreSQL", () => {
           terminalReason: "operator_start_fresh",
           outcomeUnknown: true,
         },
-        {
-          sequence: 2,
-          status: "queued",
-          terminalReason: null,
-          outcomeUnknown: false,
-        },
       ]);
-      const [rerun] = await db
-        .select({ message: turns.message })
-        .from(turns)
-        .where(
-          and(eq(turns.sessionId, session.session_id), eq(turns.sequence, 2)),
-        );
-      expect(rerun?.message).toBe("first input");
       const [old] = await db
         .select({ resultJson: turns.resultJson })
         .from(turns)
@@ -1574,7 +1539,7 @@ integration("recovery decisions and resume from stopped on PostgreSQL", () => {
           and(eq(turns.sessionId, session.session_id), eq(turns.sequence, 1)),
         );
       expect(old?.resultJson).toMatchObject({
-        operator_decision: { decision: "start_fresh", rerun_turn: 2 },
+        operator_decision: { decision: "start_fresh", outside_unknown: true },
       });
       const input1 = await db
         .select({ status: receipts.status, error: receipts.error })
@@ -1593,79 +1558,17 @@ integration("recovery decisions and resume from stopped on PostgreSQL", () => {
       ]);
       expect(await sessionRow(session.session_id)).toMatchObject({
         admissionState: "active",
-        status: "queued",
+        status: "idle",
         contextResetTurnSequence: 1,
       });
-      expect(await queueRows(session.session_id)).toHaveLength(1);
+      expect(await queueRows(session.session_id)).toHaveLength(0);
       expect(await startFreshAvailable(session)).toBe(false);
       expect(
         (await receiptRow(fresh.response.receipt_id)).targetRef,
       ).toMatchObject({ turn_id: "1" });
-
-      // The next worker restores nothing and is handed the same input once.
-      const again = await launch(l.partition, session.session_id);
-      const claimed = await claim(again);
-      expect(claimed.restore).toBeNull();
-      const next = await gateway.nextInput(
-        principalOf(claimed),
-        scopeOf(claimed),
-      );
-      expect(next.input?.turn_id).toBe("2");
-      expect(next.input?.message).toBe(`${NEW_WORKER_LINE}\n\nfirst input`);
     });
 
-    test("the run again keeps what the first delivery put in front of the input", async () => {
-      const { session } = await unknownSession("fresh-prepended");
-      // As a first delivery records a cut-off turn whose source was deleted.
-      await db
-        .update(turns)
-        .set({ prependedTurn: 1, prependSkipReason: "deleted_source" })
-        .where(
-          and(eq(turns.sessionId, session.session_id), eq(turns.sequence, 1)),
-        );
-      expect((await pressStartFresh(session, "1")).outcome).toBe("accepted");
-      const [rerun] = await db
-        .select({
-          prependedTurn: turns.prependedTurn,
-          prependSkipReason: turns.prependSkipReason,
-        })
-        .from(turns)
-        .where(
-          and(eq(turns.sessionId, session.session_id), eq(turns.sequence, 2)),
-        );
-      expect(rerun).toEqual({
-        prependedTurn: 1,
-        prependSkipReason: "deleted_source",
-      });
-    });
-
-    test("pressed twice, one after the other or at once, it decides once and queues one turn", async () => {
-      const { session } = await unknownSession("fresh-twice");
-      const first = await pressStartFresh(session, "1");
-      expect(first.outcome).toBe("accepted");
-      const second = await pressStartFresh(session, "1");
-      expect(second.outcome).toBe("replayed");
-      if (first.outcome !== "accepted" || second.outcome !== "replayed") return;
-      expect(second.response.receipt_id).toBe(first.response.receipt_id);
-      expect(
-        (await turnRows(session.session_id)).map((turn) => turn.status),
-      ).toEqual(["cancelled", "queued"]);
-
-      const raced = (await unknownSession("fresh-race")).session;
-      const both = await Promise.all([
-        pressStartFresh(raced, "1"),
-        pressStartFresh(raced, "1"),
-      ]);
-      expect(both.map((result) => result.outcome).sort()).toEqual([
-        "accepted",
-        "replayed",
-      ]);
-      expect(
-        (await turnRows(raced.session_id)).map((turn) => turn.status),
-      ).toEqual(["cancelled", "queued"]);
-    });
-
-    test("input queued behind the unknown turn keeps its place: the rerun goes after it", async () => {
+    test("input queued behind the unknown turn runs next, and the unknown one does not", async () => {
       const { session, row } = await unknownSession("fresh-behind", {
         queuedBehind: true,
       });
@@ -1687,9 +1590,8 @@ integration("recovery decisions and resume from stopped on PostgreSQL", () => {
       expect(rows).toEqual([
         { sequence: 1, status: "cancelled", message: "first input" },
         { sequence: 2, status: "queued", message: "second input" },
-        { sequence: 3, status: "queued", message: "first input" },
       ]);
-      expect(await queueRows(session.session_id)).toHaveLength(2);
+      expect(await queueRows(session.session_id)).toHaveLength(1);
     });
 
     test("a target turn that is not the unknown one is stale, and nothing changes", async () => {
@@ -1721,10 +1623,6 @@ integration("recovery decisions and resume from stopped on PostgreSQL", () => {
             reason: "has a save point",
           }),
         ).toEqual({ outcome: "unknown_turn_left", turnId: "1" });
-        expect(await pressStartFresh(session, "1")).toEqual({
-          outcome: "unknown_turn_left",
-          turnId: "1",
-        });
         expect(
           (await turnRows(session.session_id)).map((turn) => turn.status),
         ).toEqual(["outcome_unknown"]);
@@ -1749,16 +1647,12 @@ integration("recovery decisions and resume from stopped on PostgreSQL", () => {
           reason: "lost with its checkpoint",
         }),
       ).toEqual({ outcome: "unknown_turn_left", turnId: "1" });
-      expect(await pressStartFresh(session, "1")).toEqual({
-        outcome: "unknown_turn_left",
-        turnId: "1",
-      });
       expect(
         (await turnRows(session.session_id)).map((turn) => turn.status),
       ).toEqual(["outcome_unknown"]);
     });
 
-    test("expected_revision still holds for a decision sent without byTurn", async () => {
+    test("a stale expected_revision is refused though the turn is the unknown one", async () => {
       const { session, row } = await unknownSession("fresh-revision");
       expect(
         await decide(session, {

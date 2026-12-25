@@ -54,7 +54,7 @@ curl -sS -o /dev/null -w '%{http_code}\n' "$API/v1" -H "Authorization: Bearer $M
 
 에이전트의 담당 팀을 바꾸면 남기기로 고르지 않은 에이전트 키는 폐기된다([담당 팀을 바꾸면](/agents/permissions#change-team)).
 
-개인 키는 워크스페이스 어드민도 폐기할 수 있다([구성원의 개인 API 키 폐기](/members#구성원의-개인-api-키-폐기)). 그렇게 폐기된 키는 본인 목록에 `admin_revocation.reason`(어드민이 적은 까닭)이 함께 온다.
+개인 키는 워크스페이스 어드민도 폐기할 수 있다([구성원의 개인 API 키 폐기](/members#구성원의-개인-api-키-폐기)). 그렇게 폐기된 키는 본인 목록에 `admin_revocation.reason`(어드민이 적은 까닭)이 함께 온다. 키 주인의 콘솔에는 14일 동안 안내 띠가 보이고, [Werft 앱](/integrations/slack#werft-app)을 설치한 워크스페이스에서 Slack 계정을 연결했으면 Slack DM도 한 번 간다.
 
 ## 3. HTTP API로 키 확인하기
 

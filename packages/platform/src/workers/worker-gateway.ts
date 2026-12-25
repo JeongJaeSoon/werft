@@ -114,6 +114,7 @@ import {
 import type { CheckpointPointer } from "../checkpoints/ports/checkpoint-store.ts";
 import type { CheckpointVerifier } from "../checkpoints/ports/checkpoint-verifier.ts";
 import {
+  absentMcpServers,
   attachedMcpServers,
   attachedSkills,
   BundleIntegrityError,
@@ -179,7 +180,7 @@ import {
 } from "./answer-recheck.ts";
 import { forgeUnavailable, moved } from "./catalog-refusals.ts";
 import { claimCapabilitiesOf, UNCARRIED_CLAIMS } from "./claim-carry.ts";
-import { claimGrantsOf, refusedCallConfigOf } from "./claim-grants.ts";
+import { approvalConfigOf, claimGrantsOf } from "./claim-grants.ts";
 import {
   workspaceOnlyPlan,
   workspaceRestoreOnWire,
@@ -1833,10 +1834,7 @@ export function createWorkerGateway(
                   withMcp(run.runtime_config, mcp, mcpToken),
                   extensions,
                 ),
-                // Only for a worker that announced `workspace_mcp_ordered`.
-                ...(binding.workspaceMcpLeftOut === undefined
-                  ? {}
-                  : { workspace_mcp_left_out: binding.workspaceMcpLeftOut }),
+                ...absentMcpServers(binding, request.capabilities),
                 // Only for a worker that announced `response_language`: an
                 // older one refuses the field, so it runs without the language
                 // rather than not at all. Outside every fingerprint.
@@ -1850,7 +1848,7 @@ export function createWorkerGateway(
                   ? { agents_md: binding.agentsMd }
                   : {}),
                 ...webToolsConfigOf(binding, request.capabilities),
-                ...refusedCallConfigOf(request.capabilities),
+                ...approvalConfigOf(request.capabilities),
               },
               neutralSettings,
             ),

@@ -54,7 +54,7 @@ curl -sS -o /dev/null -w '%{http_code}\n' "$API/v1" -H "Authorization: Bearer $M
 
 エージェントの担当チームを変えると、残すと選ばなかったエージェントキーは取り消されます（[担当チームを変えると](/agents/permissions#change-team)）。
 
-個人キーはワークスペースの admin も失効できます（[メンバーの個人 API キーを失効させる](/members#メンバーの個人-api-キーを失効させる)）。その場合、本人の一覧ではそのキーに `admin_revocation.reason`（admin が入力した理由）が付きます。
+個人キーはワークスペースの管理者も失効できます（[メンバーの個人 API キーを失効させる](/members#メンバーの個人-api-キーを失効させる)）。その場合、本人の一覧ではそのキーに `admin_revocation.reason`（管理者が入力した理由）が付きます。キーの所有者のコンソールには 14 日間お知らせが表示されます。[Werft アプリ](/integrations/slack#werft-app)をインストールしたワークスペースで Slack アカウントを連携していれば、Slack の DM も 1 回届きます。
 
 ## 3. HTTP API でキーを確認する
 

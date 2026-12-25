@@ -1,13 +1,19 @@
-import type { AuditAuthorKind } from "@werft-ai/contracts";
-import type { SessionReader } from "@werft-ai/platform";
+import {
+  type AuditAuthorKind,
+  BUILTIN_MCP_SERVER_NAMES,
+} from "@werft-ai/contracts";
+import type { AuditMcpAccounts, SessionReader } from "@werft-ai/platform";
 import { and, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { workspaces } from "../schema.ts";
 import type { PersonKind } from "../schema-shared.ts";
+import { sqlLiterals } from "../sql-literals.ts";
+import { rowsOf } from "../statement-rows.ts";
 import { requesterSlackKindOf } from "./attempt-requesters.ts";
 import {
   events,
   pendingRequests,
+  receipts,
   sessionEventArchives,
   sessions,
   toolCallAudits,
@@ -306,6 +312,82 @@ async function auditToolCalls(
   return calls;
 }
 
+/** From the `call_mcp` receipts of the registered servers' calls. */
+async function auditMcpAccounts(
+  db: Database,
+  ownerId: string,
+  sessionId: string,
+  turnId: string,
+): Promise<AuditMcpAccounts> {
+  // `ran`: the session until a later turn starts, and those its workspace was
+  // copied from, each up to the copy. What runs on after the turn ends is
+  // stored on it until then, and its calls name no turn. receipts has no
+  // index on its session; the owner's, over those times, keeps the read to
+  // those rows. A refused call may name no owner: nothing was asked on
+  // anyone's.
+  const rows = rowsOf<{
+    sequence: string | null;
+    server: string;
+    tool: string;
+    personal: boolean;
+    unrecorded: boolean;
+  }>(
+    await db.execute(sql`
+      WITH RECURSIVE later(sequence, started_at) AS (
+        SELECT n.sequence, n.started_at
+        FROM ${turns} t JOIN ${turns} n ON n.session_id = t.session_id
+          AND n.sequence > t.sequence AND n.started_at > t.started_at
+        WHERE t.session_id = ${sessionId} AND t.sequence = ${Number(turnId)}
+      ), ran(id, source, since, until, own, began) AS (
+        SELECT s.id, s.forked_from_session_id, s.created_at,
+          coalesce((SELECT min(started_at) FROM later), now())
+            + interval '1 minute', true, t.started_at
+        FROM ${turns} t JOIN ${sessions} s ON s.id = t.session_id
+        WHERE s.owner_id = ${ownerId} AND t.session_id = ${sessionId}
+          AND t.sequence = ${Number(turnId)}
+        UNION ALL
+        SELECT s.id, s.forked_from_session_id, s.created_at, ran.since, false,
+          NULL
+        FROM ran JOIN ${sessions} s ON s.id = ran.source
+        WHERE s.owner_id = ${ownerId}
+      )
+      SELECT CASE WHEN ran.own THEN coalesce(r.target_ref ->> 'turn_id',
+          CASE WHEN r.created_at >= ran.began THEN ${turnId}::text END)
+        END AS sequence,
+        r.result ->> 'server_id' AS server, r.result ->> 'tool' AS tool,
+        bool_or(r.result ->> 'connection_owner' = 'user') IS TRUE AS personal,
+        bool_or(r.result ->> 'connection_owner' IS NULL
+          AND r.status = 'accepted') AS unrecorded
+      FROM ran JOIN ${receipts} r ON r.owner_id = ${ownerId}
+        AND r.created_at >= ran.since AND r.created_at <= ran.until
+        AND r.operation = 'call_mcp'
+        AND r.target_ref ->> 'session_id' = ran.id::text
+        AND (ran.own AND r.target_ref ->> 'turn_id' IN (
+          SELECT sequence::text FROM later)) IS NOT TRUE
+      WHERE r.result ->> 'tool' IS NOT NULL
+        AND r.result ->> 'server_id' NOT IN (${sqlLiterals(BUILTIN_MCP_SERVER_NAMES)})
+      GROUP BY 1, 2, 3 ORDER BY 2, 3`),
+  );
+  return {
+    tools: rows.flatMap((row) =>
+      row.sequence === turnId
+        ? [
+            {
+              server: row.server,
+              tool: row.tool,
+              account: row.personal
+                ? ("personal" as const)
+                : row.unrecorded
+                  ? ("unrecorded" as const)
+                  : ("shared" as const),
+            },
+          ]
+        : [],
+    ),
+    beforeOrIn: rows.some((row) => row.personal || row.unrecorded),
+  };
+}
+
 /** The session reader's reads that only an audit read makes. */
 export const auditReads = (
   db: Database,
@@ -314,8 +396,11 @@ export const auditReads = (
   | "auditHiddenTitles"
   | "auditStoredTexts"
   | "auditToolCalls"
+  | "auditMcpAccounts"
   | "auditAnsweredInSlack"
 > => ({
+  auditMcpAccounts: (ownerId, sessionId, turnId) =>
+    auditMcpAccounts(db, ownerId, sessionId, turnId),
   auditToolCalls: (ownerId, sessionId, turnIds) =>
     auditToolCalls(db, ownerId, sessionId, turnIds),
   auditAnsweredInSlack: (ownerId, sessionId, turnIds) =>

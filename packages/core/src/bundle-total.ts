@@ -12,10 +12,11 @@
  */
 export const TOTAL_BYTES: Record<string, number> = {
   ".": 4608,
-  // v0.6.19 grew the response schemas and their descriptions: 118,531 bytes,
-  // 2,307 over 113.5 KiB. To come down once the request schemas move out.
-  "./schemas": 116 * 1024 + 512,
-  "./forms": 105 * 1024 + 512,
+  // 87,242 and 51,091 bytes without the schemas' descriptions, once the
+  // session and authorization requests moved to modules of their own, and
+  // about 6 kB.
+  "./schemas": 91 * 1024,
+  "./forms": 56 * 1024,
 };
 
 /** The entries above their total; an entry with no total counts from zero. */

@@ -68,8 +68,7 @@ import {
   useAgentTabs,
 } from "./agent-detail/navigation.ts";
 import {
-  NewSessionButton,
-  NewSessionReason,
+  NewSessionAction,
   useNewSessionStart,
 } from "./agent-detail/new-session.tsx";
 import { OverviewTab } from "./agent-detail/overview-tab.tsx";
@@ -374,16 +373,13 @@ function AgentView({
       }
       // The way back is the trail above the title alone.
       actions={
-        <NewSessionButton
+        <NewSessionAction
           start={newSession}
           audienceLimited={agent.audience_limited}
+          toRelease={releaseLink}
         />
       }
     >
-      <NewSessionReason
-        reason={newSession.line}
-        action={newSession.fixedOnReleaseTab ? releaseLink : undefined}
-      />
       <OutcomeLine outcome={placed?.at === "page" ? placed.outcome : null} />
       <EmergencyStopBanner
         agent={agent}

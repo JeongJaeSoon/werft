@@ -10,6 +10,7 @@ import type { UnrecordedAllow } from "./ports/decision-log.ts";
 import type { ActingManager } from "./ports/identity-store.ts";
 import {
   AuthorizationUndecidedError,
+  NOT_FOUND,
   SessionServiceError,
 } from "./service-errors.ts";
 
@@ -79,6 +80,33 @@ export const readsPresentTeamOnly = async (
     kind: "workspace",
     id: caller.ownerId,
   }));
+
+/**
+ * Runs a judgement; a refusal of someone who may not see the agent reads as
+ * "not found", as the agent's own page answers them.
+ */
+export async function unlessUnseen(
+  authorization: AuthorizationPolicy,
+  caller: Caller,
+  agentId: string,
+  judge: () => Promise<void>,
+): Promise<void> {
+  try {
+    await judge();
+  } catch (error) {
+    if (
+      error instanceof SessionServiceError &&
+      error.code === "FORBIDDEN" &&
+      !(await wouldAllow(authorization, caller, "agent.read", {
+        kind: "agent",
+        id: agentId,
+      }))
+    ) {
+      throw NOT_FOUND();
+    }
+    throw error;
+  }
+}
 
 /**
  * Whether the policy allows the action, the decision recorded as for

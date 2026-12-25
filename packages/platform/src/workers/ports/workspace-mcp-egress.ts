@@ -1,4 +1,4 @@
-import type { ReceiptActor, SlackUserKind } from "@werft-ai/contracts";
+import type { ReceiptActor, SlackUserKind, UserId } from "@werft-ai/contracts";
 import type { WorkspaceMcpToolBlocker } from "../../catalog/index.ts";
 import type {
   AttemptRequesterRefusal,
@@ -35,8 +35,8 @@ export type WorkspaceMcpRefusalReason =
   // Slack never said whether it is.
   | AttemptRequesterRefusal;
 
-/** Whose connection a call went out on: the workspace's, or the agent's own. */
-export type WorkspaceMcpConnectionOwner = "workspace" | "agent";
+/** Whose connection a call went out on: the workspace's, or the agent's or the person's own. */
+export type WorkspaceMcpConnectionOwner = "workspace" | "agent" | "user";
 
 /**
  * A channel a session's answers land in, and the switch its agent's admins
@@ -55,7 +55,7 @@ export type WorkspaceMcpAudienceChannel = {
  * act on (`McpAccountPlace`).
  */
 export type WorkspaceMcpAudience =
-  | { kind: "personal" }
+  | { kind: "personal"; insideAgent: boolean }
   | { kind: "team_web" }
   | { kind: "wide_web" }
   | {
@@ -65,8 +65,27 @@ export type WorkspaceMcpAudience =
       channels: readonly WorkspaceMcpAudienceChannel[];
     };
 
-/** What a workspace server's route is judged on, read fresh per exchange. */
-export type WorkspaceMcpSessionState = {
+/** The tools one connection to the server may call for the session. */
+export type WorkspaceMcpCallableTools = {
+  /**
+   * The `mcp__<name>__<tool>` names it may call now: the snapshot's, still
+   * listed to the connection, less every deny source as the rows are now.
+   */
+  tools: readonly string[];
+  /**
+   * Of the tools the session started with, the ones the workspace's tool
+   * rules block now, by full name, with who blocks each.
+   */
+  toolBlocks: Readonly<Record<string, WorkspaceMcpToolBlocker>>;
+  /** Of the same, the ones the server does not list to this connection now. */
+  unlisted?: readonly string[] | undefined;
+};
+
+/**
+ * What a workspace server's route is judged on, read fresh per exchange. Its
+ * own tools are the workspace's connection's.
+ */
+export type WorkspaceMcpSessionState = WorkspaceMcpCallableTools & {
   ownerId: string;
   workspaceId: string;
   agentId: string;
@@ -93,23 +112,35 @@ export type WorkspaceMcpSessionState = {
   /** How the workspace's own connection signs in. */
   authKind: "none" | "oauth" | "bearer";
   /** The agent's own connection; null when it has none. */
-  agentConnection: {
-    state: "active" | "needs_reauth";
-    generation: number;
-    authKind: "oauth" | "bearer";
-  } | null;
-  /** Null when the agent has no connection of its own: nothing to choose. */
+  agentConnection:
+    | ({
+        state: "active" | "needs_reauth";
+        generation: number;
+        authKind: "oauth" | "bearer";
+      } & WorkspaceMcpCallableTools)
+    | null;
+  /**
+   * The own connection of the person who holds the session, once the running
+   * attempt's calls may use it; null otherwise, whatever they connected.
+   */
+  personConnection:
+    | ({
+        userId: UserId;
+        generation: number;
+        authKind: "oauth" | "bearer";
+      } & WorkspaceMcpCallableTools)
+    | null;
+  /**
+   * Why that person's own account is not there, where it would have come
+   * first: they are to sign in to it again, or connected none, with the tools
+   * (bare names) that write as the agent's own account is listed them.
+   */
+  ownAccountUnused?:
+    | { reason: "sign_in_again" }
+    | { reason: "not_connected"; writes: readonly string[] }
+    | null;
+  /** Null when neither has a connection of their own: nothing to choose. */
   audience: WorkspaceMcpAudience | null;
-  /**
-   * The `mcp__<name>__<tool>` names it may call now: the snapshot's, still
-   * stored, less every deny source as the rows are now.
-   */
-  tools: readonly string[];
-  /**
-   * Of the tools the session started with, the ones the workspace's tool
-   * rules block now, by full name, with who blocks each.
-   */
-  toolBlocks: Readonly<Record<string, WorkspaceMcpToolBlocker>>;
   /** The turn the attempt is running, by its public id; null between turns. */
   turnId: string | null;
   /**
@@ -130,6 +161,16 @@ export type WorkspaceMcpSessionState = {
   actor: ReceiptActor | null;
   /** The routine whose work the running turn is, for receipts only. */
   routine: McpRoutine | null;
+  /**
+   * Where the running turn's answer goes, for receipts only: the kind of each
+   * Slack channel, `unknown` for one not kept, or `web` or `api` for none.
+   */
+  answersIn: readonly string[];
+  /**
+   * Who had the running turn run again after it ended unknown, null when that
+   * was not kept; absent when nobody had.
+   */
+  recoveredBy?: ReceiptActor | null | undefined;
 };
 
 export type WorkspaceMcpRefusalRecord = RoutineRefusalRecord<{
@@ -189,8 +230,15 @@ export type WorkspaceMcpCallRecord = {
     workspace_server_id: string;
     connection_generation: number;
     connection_owner: WorkspaceMcpConnectionOwner;
+    /** Whose, of a person's own. */
+    connection_user_id?: UserId;
     connection_auth_kind: "none" | "oauth" | "bearer";
+    /** The turn's answer says the person's own account was not used, and why. */
+    own_account_unused?: "sign_in_again" | "not_connected";
     tool: string;
+    /** `answersIn` when the call went out. */
+    place: readonly string[];
+    recovered_by?: ReceiptActor | null;
   } & Partial<McpRoutine>;
 };
 

@@ -80,6 +80,7 @@ export type TurnEventMessageKey =
   | "session.event.modelMigrated"
   | "session.event.agentReleaseChanged"
   | "session.event.agentReleaseChangedModel"
+  | "session.event.mcpToolsChanged"
   | "session.event.workerImageReplaced"
   | "session.event.isolationLowered"
   | "session.event.configPrevious"
@@ -111,11 +112,15 @@ export type TurnEventMessageKey =
   | "session.event.inputWaitParked"
   | "session.event.inputWaitExpired"
   | "session.event.inputWaitHeld"
+  | "session.event.inputWaitEnded"
   | "session.event.inputWaitTeamChanged"
   | "session.event.agentDeleted"
   | "session.event.permissionRevoked"
   | "session.event.sourceDeleted"
+  | "session.event.turnStopped"
+  | "session.event.turnCancelled"
   | "session.event.heavyTokenUsePaused"
+  | "session.event.startedOver"
   | "session.event.init"
   | "session.event.vcsChanged"
   | "session.event.thinkingTokens"
@@ -398,19 +403,20 @@ function toolResult(
  */
 /**
  * The stage of the control plane's record that a turn's requests parked or
- * lapsed unanswered (declined, or held for an answer) or were cancelled as
- * the agent's managing team changed, those a reader of the session is told
- * of; null for anything else, a lost wait included.
+ * lapsed unanswered (declined, held for an answer, or its turn's end) or were
+ * cancelled as the agent's managing team changed, those a reader of the
+ * session is told of; null for anything else, a lost wait included.
  */
 export function inputWaitNoticeStage(
   data: Record<string, unknown>,
-): "parked" | "expired" | "held" | "team_changed" | null {
+): "parked" | "expired" | "held" | "ended" | "team_changed" | null {
   return data.subtype === "input_wait" &&
     eventEngineEvent(data) === null &&
     Array.isArray(data.request_ids) &&
     (data.stage === "parked" ||
       data.stage === "expired" ||
       data.stage === "held" ||
+      data.stage === "ended" ||
       data.stage === "team_changed")
     ? data.stage
     : null;
@@ -499,7 +505,12 @@ function system(data: Record<string, unknown>): TurnEventPresentation {
                 from: clip(data.from_model),
                 to: clip(data.to_model),
               })
-            : message("session.event.agentReleaseChanged"),
+            : message(
+                // No setting need have moved: another account's tools do.
+                data.only === "mcp"
+                  ? "session.event.mcpToolsChanged"
+                  : "session.event.agentReleaseChanged",
+              ),
         ],
       };
     }
@@ -720,13 +731,15 @@ function system(data: Record<string, unknown>): TurnEventPresentation {
         label,
         summary: [
           message(
-            waited === "parked"
-              ? "session.event.inputWaitParked"
-              : waited === "held"
-                ? "session.event.inputWaitHeld"
-                : waited === "team_changed"
-                  ? "session.event.inputWaitTeamChanged"
-                  : "session.event.inputWaitExpired",
+            (
+              {
+                parked: "session.event.inputWaitParked",
+                expired: "session.event.inputWaitExpired",
+                held: "session.event.inputWaitHeld",
+                ended: "session.event.inputWaitEnded",
+                team_changed: "session.event.inputWaitTeamChanged",
+              } as const
+            )[waited],
           ),
         ],
       };

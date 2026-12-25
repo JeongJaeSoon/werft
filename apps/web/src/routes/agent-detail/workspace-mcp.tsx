@@ -294,11 +294,14 @@ function ServerRow({
   const blocked = server.tools.filter((tool) => tool.agent_blocked).length;
   const caveat = server.unchecked
     ? t("workspaceMcp.unchecked.agent")
-    : server.state === "none"
-      ? t("agentWorkspaceMcp.notConnected")
-      : server.state === "needs_reauth"
-        ? t("agentWorkspaceMcp.needsReauth")
-        : null;
+    : // The agent's own account brings its tools without the workspace's.
+      server.agent_connection?.state === "active"
+      ? null
+      : server.state === "none"
+        ? t("agentWorkspaceMcp.notConnected")
+        : server.state === "needs_reauth"
+          ? t("agentWorkspaceMcp.needsReauth")
+          : null;
   return (
     <RowListItem>
       <RowLines>

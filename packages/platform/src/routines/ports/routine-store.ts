@@ -1,5 +1,6 @@
 import type {
   LookAroundSource,
+  NamedPerson,
   RoutineHold,
   RoutineKind,
   RoutineRunReason,
@@ -400,6 +401,10 @@ export interface RoutineStore {
   runs(routineId: string): Promise<RoutineRunRecord[]>;
   /** The agent's routines not deleted, newest first. */
   list(workspaceId: string, agentId: string): Promise<RoutineRecord[]>;
+  /** Who made the routine, by name; none for no member of its workspace. */
+  makerOf(
+    routine: Pick<RoutineRecord, "workspaceId" | "createdByUserId">,
+  ): Promise<NamedPerson[]>;
   /**
    * A page of the routine's runs, `size` at most. A run whose session `viewer`
    * may not see is there, its `sessionId` null.

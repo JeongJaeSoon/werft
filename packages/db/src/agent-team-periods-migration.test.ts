@@ -7,7 +7,7 @@ import { migrate } from "./migrate.ts";
 import { MIGRATIONS_FOLDER } from "./migration-journal.ts";
 import { migrationsThrough } from "./testing/migrations-through.ts";
 
-const MIGRATION = "0728_agent_team_periods";
+const MIGRATION = "20261225150248_agent_team_periods";
 const T1 = "2026-10-01T00:00:00+00:00";
 const T2 = "2026-11-01T00:00:00+00:00";
 

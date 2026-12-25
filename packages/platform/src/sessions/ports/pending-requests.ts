@@ -168,9 +168,14 @@ export type PendingRequestDisplay = (
   /** The allow was also kept for the session; absent or null, it was not. */
   remember?: "session" | null;
   decidedByUserId: string | null;
-  /** Why a request no one answered closed. */
+  /**
+   * Why a request closed with no answer, or with one nothing acted on.
+   * `wait_ended`: another its turn waited on beside it expired, which ended
+   * the turn.
+   */
   closedReason:
     | "expired"
+    | "wait_ended"
     | "session_closed"
     | "stale"
     | RequestStopReason

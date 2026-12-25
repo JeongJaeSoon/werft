@@ -179,6 +179,8 @@ export type ModelCallBusyCount = {
 /** A number a person holds of a call or of what it was part of. */
 export type ModelCallNumber =
   | { exchangeId: string }
+  /** The eight characters a list shows of a call's id. */
+  | { exchangeIdStart: string }
   | { attemptId: string }
   | { executionId: string }
   | { sessionId: string }

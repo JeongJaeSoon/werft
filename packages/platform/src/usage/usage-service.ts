@@ -1,5 +1,6 @@
 import {
   FLEET_COST_DAYS,
+  lastDaysSince,
   type SessionUsageResponse,
   USAGE_PERIOD_MAX_DAYS,
   USAGE_RECENT_ACHIEVEMENTS_LIMIT,
@@ -840,9 +841,7 @@ export function createUsageService(deps: {
       actor: Caller,
       query: UsageAgentCostsQuery,
     ): Promise<UsageAgentCostsResponse> {
-      const today = new Date();
-      today.setUTCHours(0, 0, 0, 0);
-      const since = new Date(today.getTime() - FLEET_COST_DAYS * DAY_MS);
+      const since = lastDaysSince(FLEET_COST_DAYS, new Date());
       const ids = [...new Set(query.ids.map((id) => id.toLowerCase()))];
       const spans = await spansOf(actor);
       const costs = await reader.agentCosts(actor.ownerId, ids, since, spans);

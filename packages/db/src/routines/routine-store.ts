@@ -35,6 +35,7 @@ import {
 import { type SQL, sql } from "drizzle-orm";
 import {
   callerKindOf,
+  namedPeople,
   presentTeamSince,
   routineHoldOf,
   sessionCostSeenBy,
@@ -709,6 +710,9 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
           ORDER BY created_at DESC, id DESC`),
       ).map(routineOf);
     },
+
+    makerOf: ({ workspaceId, createdByUserId }) =>
+      namedPeople(db, workspaceId, [createdByUserId]),
 
     async runPage(routineId, page) {
       const before =

@@ -577,7 +577,7 @@ done
 ap_get "/v1/sessions/$SID"
 ```
 
-기대: admission_state active. 이어 turn 3을 느리게 만들고 terminate·복구·resume을 확인한다. turn 2의 checkpoint가 있으므로 abandon 뒤 복원할 수 있다.
+기대: admission_state active. 이어 turn 3을 느리게 만들고 terminate를 확인한다. 세션은 그 자리에서 닫히고 다시 이어 가지 않는다.
 
 ```sh
 # Actor: owner.
@@ -590,32 +590,19 @@ for i in $(seq 1 90); do
 done
 ap_get "/v1/sessions/$SID/turns/3"
 REV=$(ap_get "/v1/sessions/$SID" | head -1 | jq -r .revision)
-ap_post "/v1/sessions/$SID/terminate" "$(jq -nc --argjson r "$REV" '{expected_revision:$r,reason:"verify terminate"}')"
-for i in $(seq 1 90); do
-  [ "$(ap_get "/v1/sessions/$SID" | head -1 | jq -r .admission_state)" = recovery_required ] && break
-  sleep 2
-done
-ap_get "/v1/sessions/$SID/turns/3"
-REV=$(ap_get "/v1/sessions/$SID" | head -1 | jq -r .revision)
-DECISION=$(ap_post "/v1/sessions/$SID/recovery-decisions" "$(jq -nc --argjson r "$REV" '{expected_revision:$r,decision:"abandon",target_turn_id:"3",reason:"slow fake call had no effect"}')")
-printf '%s\n' "$DECISION"
-DRCPT=$(printf '%s\n' "$DECISION" | head -1 | jq -r .receipt_id)
-printf 'DRCPT=%s\n' "$DRCPT"
-for i in $(seq 1 90); do
-  [ "$(ap_get "/v1/receipts/$DRCPT" | head -1 | jq -r .status)" = succeeded ] && break
-  sleep 2
-done
-ap_get "/v1/receipts/$DRCPT"
-REV=$(ap_get "/v1/sessions/$SID" | head -1 | jq -r .revision)
-ap_post "/v1/sessions/$SID/resume" "$(jq -nc --argjson r "$REV" '{expected_revision:$r}')"
-for i in $(seq 1 90); do
-  [ "$(ap_get "/v1/sessions/$SID" | head -1 | jq -r .admission_state)" = active ] && break
-  sleep 2
-done
+TERMINATE=$(ap_post "/v1/sessions/$SID/terminate" "$(jq -nc --argjson r "$REV" '{expected_revision:$r,reason:"verify terminate"}')")
+printf '%s\n' "$TERMINATE"
 ap_get "/v1/sessions/$SID"
+TRCPT=$(printf '%s\n' "$TERMINATE" | head -1 | jq -r .receipt_id)
+for i in $(seq 1 90); do
+  [ "$(ap_get "/v1/receipts/$TRCPT" | head -1 | jq -r .status)" = succeeded ] && break
+  sleep 2
+done
+ap_get "/v1/receipts/$TRCPT"
+ap_get "/v1/sessions/$SID/turns/3"
 ```
 
-기대: message 202 turn_id 3, 실행 중 turn running. terminate 202 `external_effects_reverted:false`. 종료 관측 뒤 turn outcome_unknown, 세션 recovery_required. abandon 202, receipt succeeded와 result.resumable true, turn cancelled. resume 202 뒤 admission_state active. poll 기한이 끝나면 다음 단계로 넘기지 말고 마지막 출력으로 실패를 보고한다. source: `packages/contracts/src/api/control.ts`, `packages/platform/src/sessions/session-service.ts`, `docs/quickstart.md` 3장 ⑨. 이제 close한다:
+기대: message 202 turn_id 3, 실행 중 turn running. terminate 202 `external_effects_reverted:false`, 바로 읽은 세션은 `admission_state:"closed"`, `ending:true`. 실행이 사라진 뒤 receipt succeeded, turn outcome_unknown. poll 기한이 끝나면 다음 단계로 넘기지 말고 마지막 출력으로 실패를 보고한다. source: `packages/contracts/src/api/control.ts`, `packages/platform/src/sessions/session-service.ts`, `docs/quickstart.md` 3장 ⑨. 이제 새 세션을 만들어 turn 1이 `completed`가 되면 그 `SID`로 close한다:
 
 ```sh
 # Actor: owner.

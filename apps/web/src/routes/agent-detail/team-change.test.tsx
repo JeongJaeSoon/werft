@@ -280,7 +280,7 @@ describe("새 담당 팀이 확인할 것", () => {
     for (const [button, tab, part] of [
       ["연결 보기", "연결", "connections"],
       ["GitHub 보기", "GitHub", "repositories"],
-      ["루틴 보기", "정해진 시간 실행", "routines"],
+      ["루틴 보기", "루틴", "routines"],
     ] as const) {
       await user.click(await screen.findByRole("button", { name: button }));
       const opened = await screen.findByRole("tab", { name: tab });

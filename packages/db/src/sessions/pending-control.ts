@@ -76,6 +76,7 @@ import {
   inputWaitBefore,
   recordEvent,
   recordStatus,
+  takeInputAgain,
 } from "./session-events.ts";
 import type { SessionThreadNotices } from "./thread-notices.ts";
 import {
@@ -845,6 +846,17 @@ export function createPostgresWorkerPendingStore(
               );
           }
         }
+        // Their cards say an answer that nothing acted on.
+        await notices.redrawParkedCards(tx, {
+          sessionId: fence.sessionId,
+          requestIds: input.settled.flatMap((settlement) =>
+            settlement.outcome === "cancelled" &&
+            settledNow.has(settlement.request_id) &&
+            byId.get(settlement.request_id)?.answeredAt
+              ? [settlement.request_id]
+              : [],
+          ),
+        });
         if (settledNow.size > 0) {
           await announceInputWaitEnded(tx, {
             sessionId: fence.sessionId,
@@ -1025,14 +1037,10 @@ export function createPostgresWorkerPendingStore(
         }
         // The worker keeps its epoch and lease, as when a resume cancels a
         // pause still draining; pause_reason clears with the admission.
-        await tx
-          .update(sessions)
-          .set({
-            revision: sql`${sessions.revision} + 1`,
-            admissionState: "active",
-            updatedAt: now,
-          })
-          .where(eq(sessions.id, fence.sessionId));
+        const status = await takeInputAgain(tx, fence.sessionId, {
+          revision: sql`${sessions.revision} + 1`,
+          updatedAt: now,
+        });
         await tx
           .update(receipts)
           .set({
@@ -1053,7 +1061,7 @@ export function createPostgresWorkerPendingStore(
         await recordStatus(tx, {
           sessionId: fence.sessionId,
           phase: publicStatus(
-            session.status,
+            status,
             await awaitingInputAt(tx, fence.sessionId, now),
           ),
           extra: {

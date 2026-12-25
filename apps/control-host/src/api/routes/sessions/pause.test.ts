@@ -54,6 +54,7 @@ function pause(
       auditHiddenTitles: notReached,
       auditStoredTexts: notReached,
       auditToolCalls: notReached,
+      auditMcpAccounts: notReached,
       auditAnsweredInSlack: notReached,
       readEvents: notReached,
     },

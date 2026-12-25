@@ -186,6 +186,17 @@ export const reenableSlackBindingResponseSchema = z
   })
   .strict();
 
+/**
+ * The deleted channel is off the agent's list, or was already: then
+ * `receipt_id` is null and nothing was written.
+ */
+export const removeSlackBindingResponseSchema = z
+  .object({
+    surface_binding_id: surfaceBindingIdSchema,
+    receipt_id: receiptIdSchema.nullable(),
+  })
+  .strict();
+
 export const slackBindingParamsSchema = z
   .object({
     id: agentIdSchema,
@@ -217,6 +228,8 @@ export const SLACK_BINDING_MESSAGES = {
     "승인을 기다리는 비공개 채널은 홈으로 정할 수 없어요. 먼저 승인하세요",
   notPending:
     "이 채널은 승인을 기다리고 있지 않거나, 그 사이에 바뀌었어요. 목록을 새로 읽고 다시 시도하세요",
+  notGone:
+    "Slack에서 없어진 채널만 목록에서 뺄 수 있어요. 목록을 새로 읽고 다시 시도하세요",
   externalShared:
     "다른 조직에 공유했거나 초대 중인 채널은 멘션으로만 들을 수 있어요. 듣기를 mention이나 off로 정하세요",
   notChannel:
@@ -242,6 +255,7 @@ export const SLACK_BINDING_REASON_CODES = {
   slackUnavailable: "slack_unavailable",
   pendingHome: "pending_home",
   notPending: "not_pending",
+  notGone: "not_gone",
   externalShared: "external_shared_channel",
   notChannel: "not_channel",
   alreadyStopped: "already_emergency_stopped",
@@ -266,6 +280,9 @@ export type ResolveSlackBindingRequest = z.infer<
 >;
 export type ResolveSlackBindingResponse = z.infer<
   typeof resolveSlackBindingResponseSchema
+>;
+export type RemoveSlackBindingResponse = z.infer<
+  typeof removeSlackBindingResponseSchema
 >;
 export type EmergencyStopSlackBindingRequest = z.infer<
   typeof emergencyStopSlackBindingRequestSchema

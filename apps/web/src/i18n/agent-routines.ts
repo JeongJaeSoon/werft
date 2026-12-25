@@ -1,13 +1,12 @@
 export const agentRoutinesKo = {
-  "agent.tabs.routines": "정해진 시간 실행",
-  "agent.routines.title": "정해진 시간 실행",
+  "agent.tabs.routines": "루틴",
+  "agent.routines.title": "루틴",
   "agent.routines.hint":
-    "정해진 시각마다 에이전트가 Slack 채널에서 할 일을 받아 새 세션을 엽니다. 만들기는 이 에이전트의 관리자가 합니다. 멈춤은 관리자, 만든 사람, 그 채널에서 일을 시킬 수 있는 사람이, 다시 켜기와 지우기는 관리자와 만든 사람이 합니다.",
-  "agent.routines.counts":
-    "이 에이전트에 켜진 정해진 시간 실행 {on}개, 하루 예상 {runs}번",
+    "정해진 시각마다 에이전트가 Slack 채널에서 할 일을 받아 새 세션을 엽니다. 만들기는 이 에이전트의 관리자가 합니다. 멈춤은 관리자, 만든 사람, 그 채널에서 일을 시킬 수 있는 사람이, 다시 켜기와 삭제는 관리자와 만든 사람이 합니다.",
+  "agent.routines.counts": "이 에이전트에 켜진 루틴 {on}개, 하루 예상 {runs}번",
   "agent.routines.create": "새 루틴",
-  "agent.routines.loading": "정해진 시간 실행을 불러오는 중",
-  "agent.routines.empty": "정해진 시간 실행이 없습니다",
+  "agent.routines.loading": "루틴을 불러오는 중",
+  "agent.routines.empty": "루틴이 없습니다",
   "agent.routines.emptyManager":
     "[새 루틴]으로 에이전트가 정해진 시각마다 Slack 채널에서 할 일을 정하세요.",
   "agent.routines.emptyReader": "이 에이전트의 관리자가 만듭니다.",
@@ -48,16 +47,16 @@ export const agentRoutinesKo = {
   "agent.routines.schedule.zone": "{schedule} ({zone})",
   "agent.routines.pause": "멈춤",
   "agent.routines.resume": "다시 켜기",
-  "agent.routines.delete": "지우기",
-  "agent.routines.deleteRow": "이 루틴 지우기",
+  "agent.routines.delete": "삭제",
+  "agent.routines.deleteRow": "이 루틴 삭제",
   "agent.routines.runs": "회차 기록",
   "agent.routines.paused": "멈췄습니다.",
   "agent.routines.alreadyPaused": "이미 멈춰 있었습니다.",
   "agent.routines.resumed": "다시 켰습니다. 다음 시각부터 돕니다.",
   "agent.routines.alreadyOn": "이미 켜져 있었습니다.",
-  "agent.routines.deleted": "지웠습니다.",
+  "agent.routines.deleted": "삭제했습니다.",
   "agent.routines.created": "만들고 켰습니다.",
-  "agent.routines.deleteTitle": "{name} 지우기",
+  "agent.routines.deleteTitle": "{name} 삭제",
   "agent.routines.deleteConsequence":
     "더는 회차를 열지 않고 목록에서 빠집니다. 회차 기록은 남고, 이미 열린 회차는 이어 갑니다. 되돌릴 수 없습니다.",
   "agent.routines.refused.not_channel_member":
@@ -211,7 +210,7 @@ export const agentRoutinesKo = {
   "agent.routines.unposted.unposted":
     "Slack에 올리지 못했습니다. 다음 실행에서 다시 제안할 수 있습니다.",
   "agent.routines.unposted.setHome": "홈 채널 정하기",
-  "agent.routines.form.title": "정해진 시간 실행 만들기",
+  "agent.routines.form.title": "루틴 만들기",
   "agent.routines.form.hint":
     "회차마다 고른 채널 맨 위에 공지 한 줄을 올리고, 그 스레드에서 새 세션을 엽니다.",
   "agent.routines.form.name": "이름",
@@ -256,15 +255,15 @@ export const agentRoutinesKo = {
 } as const;
 
 export const agentRoutinesEn: Record<keyof typeof agentRoutinesKo, string> = {
-  "agent.tabs.routines": "Scheduled runs",
-  "agent.routines.title": "Scheduled runs",
+  "agent.tabs.routines": "Routines",
+  "agent.routines.title": "Routines",
   "agent.routines.hint":
     "At each scheduled time the agent is given its task in a Slack channel and opens a new session. The agent's managers create them. Managers, the person who created one and anyone who may start work in its channel pause it; managers and the person who created it turn it on again and delete it.",
   "agent.routines.counts":
     "Turned on for this agent: {on}. Expected runs a day: {runs}.",
   "agent.routines.create": "New routine",
-  "agent.routines.loading": "Loading scheduled runs",
-  "agent.routines.empty": "No scheduled runs",
+  "agent.routines.loading": "Loading routines",
+  "agent.routines.empty": "No routines",
   "agent.routines.emptyManager":
     "Use New routine to give the agent a task in a Slack channel at set times.",
   "agent.routines.emptyReader": "The agent's managers create them.",
@@ -475,7 +474,7 @@ export const agentRoutinesEn: Record<keyof typeof agentRoutinesKo, string> = {
   "agent.routines.unposted.unposted":
     "It could not be posted to Slack. The next run may propose it again.",
   "agent.routines.unposted.setHome": "Set a home channel",
-  "agent.routines.form.title": "Create a scheduled run",
+  "agent.routines.form.title": "Create a routine",
   "agent.routines.form.hint":
     "Each run posts one notice at the top of the chosen channel and opens a new session in its thread.",
   "agent.routines.form.name": "Name",
@@ -522,15 +521,15 @@ export const agentRoutinesEn: Record<keyof typeof agentRoutinesKo, string> = {
 };
 
 export const agentRoutinesJa: Record<keyof typeof agentRoutinesKo, string> = {
-  "agent.tabs.routines": "定期実行",
-  "agent.routines.title": "定期実行",
+  "agent.tabs.routines": "ルーティン",
+  "agent.routines.title": "ルーティン",
   "agent.routines.hint":
     "決めた時刻ごとに、エージェントが Slack チャンネルでタスクを受け取り新しいセッションを開きます。作成はこのエージェントの管理者が行います。停止は管理者、作成した人、そのチャンネルで作業を依頼できる人が、再開と削除は管理者と作成した人が行います。",
   "agent.routines.counts":
-    "このエージェントで有効な定期実行 {on}件、1日の予定 {runs}回",
+    "このエージェントで有効なルーティン {on}件、1日の予定 {runs}回",
   "agent.routines.create": "新しいルーティン",
-  "agent.routines.loading": "定期実行を読み込み中",
-  "agent.routines.empty": "定期実行はありません",
+  "agent.routines.loading": "ルーティンを読み込み中",
+  "agent.routines.empty": "ルーティンはありません",
   "agent.routines.emptyManager":
     "[新しいルーティン] で、決めた時刻ごとにエージェントが Slack チャンネルで行うタスクを設定します。",
   "agent.routines.emptyReader": "このエージェントの管理者が作成します。",
@@ -735,7 +734,7 @@ export const agentRoutinesJa: Record<keyof typeof agentRoutinesKo, string> = {
   "agent.routines.unposted.unposted":
     "Slack に投稿できませんでした。次の実行で再び提案できます。",
   "agent.routines.unposted.setHome": "ホームチャンネルを設定",
-  "agent.routines.form.title": "定期実行を作成",
+  "agent.routines.form.title": "ルーティンを作成",
   "agent.routines.form.hint":
     "回ごとに選んだチャンネルの先頭にお知らせを1件投稿し、そのスレッドで新しいセッションを開きます。",
   "agent.routines.form.name": "名前",

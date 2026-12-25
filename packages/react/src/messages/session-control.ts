@@ -16,9 +16,7 @@ export const sessionControlKo = {
   "session.control.terminate": "세션 끝내기",
   "session.control.terminate.title": "이 세션을 끝낼까요?",
   "session.control.terminate.consequence":
-    "에이전트가 하던 일을 멈추고 세션을 닫습니다. 기록은 남습니다. 이미 밖에서 한 일(커밋·푸시 등)은 되돌리지 않습니다.",
-  "session.control.terminate.consequence.recovery":
-    "세션이 닫히고 다시 열 수 없습니다. 기다리는 메시지와 요청이 취소됩니다. 결과를 알 수 없는 턴은 그대로 남고, 이미 밖에서 한 일(커밋·푸시 등)은 되돌리지 않습니다.",
+    "에이전트가 하던 일을 멈추고 세션을 닫습니다. 기록은 남습니다. 이미 밖에서 한 일(커밋·푸시 등)은 되돌리지 않습니다. 닫은 세션은 다시 이어 갈 수 없습니다. 나중에 이어 가려면 일시 정지를 쓰세요.",
   "session.control.terminate.confirm": "세션 끝내기",
   "session.control.restart": "새로 시작",
   "session.control.restart.title": "앞 대화를 잊고 새로 시작할까요?",
@@ -47,9 +45,7 @@ export const sessionControlEn: Record<keyof typeof sessionControlKo, string> = {
   "session.control.terminate": "End session",
   "session.control.terminate.title": "End this session?",
   "session.control.terminate.consequence":
-    "Stops the agent and closes the session. The record stays. Nothing it already did outside (commits, pushes) is undone.",
-  "session.control.terminate.consequence.recovery":
-    "The session is closed and cannot be reopened. Waiting messages and requests are cancelled. A turn whose result is unknown stays as it is, and nothing already done outside (commits, pushes) is undone.",
+    "Stops the agent and closes the session. The record stays. Nothing it already did outside (commits, pushes) is undone. A closed session can't be continued. To go on with it later, pause it instead.",
   "session.control.terminate.confirm": "End session",
   "session.control.restart": "Start over",
   "session.control.restart.title": "Start over and forget the conversation?",
@@ -78,9 +74,7 @@ export const sessionControlJa: Record<keyof typeof sessionControlKo, string> = {
   "session.control.terminate": "セッションを終了",
   "session.control.terminate.title": "このセッションを終了しますか？",
   "session.control.terminate.consequence":
-    "エージェントの作業を止めてセッションを閉じます。記録は残ります。すでに外部で行った操作（コミット・プッシュなど）は元に戻りません。",
-  "session.control.terminate.consequence.recovery":
-    "セッションは閉じられ、再び開くことはできません。待機中のメッセージとリクエストは取り消されます。結果が不明なターンはそのまま残り、すでに外部で行った操作（コミット・プッシュなど）は元に戻りません。",
+    "エージェントの作業を止めてセッションを閉じます。記録は残ります。すでに外部で行った操作（コミット・プッシュなど）は元に戻りません。閉じたセッションは再び続けることができません。後で続けるには一時停止を使ってください。",
   "session.control.terminate.confirm": "セッションを終了",
   "session.control.restart": "最初からやり直す",
   "session.control.restart.title":

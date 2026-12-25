@@ -74,7 +74,11 @@ import {
   buildOpenApiDocument,
 } from "./openapi.ts";
 import type { ReadinessProbe } from "./readiness.ts";
-import { type ApiErrorNote, RequestTracing } from "./request-tracing.ts";
+import {
+  type ApiErrorNote,
+  RequestTracing,
+  routeTemplate,
+} from "./request-tracing.ts";
 import { actionForScope, missingScope } from "./scope-policy.ts";
 import { createWebDistHandler } from "./web-dist.ts";
 
@@ -602,7 +606,7 @@ function useRequestLog(
                     ? "client_error"
                     : "server_error",
               reason_code: status < 400 ? "none" : `http_${status}`,
-              route_template: context.req.routePath,
+              route_template: routeTemplate(context),
               method: context.req.method,
               status,
               duration_ms: Math.round(performance.now() - startedAt),
@@ -662,7 +666,7 @@ function useErrorHandlers(
       method: context.req.method,
       path: context.req.path,
       // What the metric is split by: `path` holds ids.
-      route_template: routePath(context, -1),
+      route_template: routeTemplate(context),
       ...storage,
       metric: "storage_unavailable_total",
       value: 1,

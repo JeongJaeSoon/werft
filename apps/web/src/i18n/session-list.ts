@@ -45,7 +45,7 @@ export const sessionListKo = {
     "에이전트가 일하다가 걸어 둔 일입니다. PR에 소식이 오면 이어서 합니다. 때맞춰 스레드를 다시 보기로 한 일은 지금은 때가 되었는지 기록만 합니다.",
   "mySessions.stopped": "사람이 볼 일",
   "mySessions.count": "{count}개",
-  "mySessions.when": "때",
+  "mySessions.when": "시각",
   "mySessions.empty":
     "아직 세션이 없습니다. 에이전트에게 일을 맡기거나, 대화하다 길어지는 일을 세션으로 이어 갈 수 있습니다.",
   "sessionList.departed": "요청자가 나간 열린 세션만 보는 중입니다.",

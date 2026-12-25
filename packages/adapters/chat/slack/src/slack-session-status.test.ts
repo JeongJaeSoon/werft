@@ -12,9 +12,7 @@ import {
 
 const idle: SlackSessionStatusMaterial = {
   lifecycle: "open",
-  answerableRequest: false,
-  runningTurn: false,
-  queuedTurn: false,
+  status: "idle",
   actionStages: [],
 };
 
@@ -26,39 +24,36 @@ describe("slackSessionStatus", () => {
   ][] = [
     [
       "closed beats everything",
-      {
-        lifecycle: "closed",
-        answerableRequest: true,
-        runningTurn: true,
-      },
+      { lifecycle: "closed", status: "needs_input" },
       "closed",
     ],
     [
       "recovery with only a pending request is active",
-      { lifecycle: "recovery", answerableRequest: true, runningTurn: true },
+      { lifecycle: "recovery", status: "needs_input" },
       "active",
     ],
     [
-      "a pending request on a running turn waits on a person",
-      { answerableRequest: true, runningTurn: true },
+      "a pending request waits on a person",
+      { status: "needs_input" },
       "suspended",
     ],
     [
       "a request parked on a paused session waits on a person",
-      { lifecycle: "paused", answerableRequest: true },
+      { lifecycle: "paused", status: "needs_input" },
       "suspended",
     ],
     [
       "paused with a follow-up turn held is active",
-      { lifecycle: "paused", queuedTurn: true },
+      { lifecycle: "paused", status: "queued" },
       "active",
     ],
-    ["a running turn is processing", { runningTurn: true }, "processing"],
+    ["a running turn is processing", { status: "running" }, "processing"],
     [
       "a queued continuation or follow-up turn is processing",
-      { queuedTurn: true },
+      { status: "queued" },
       "processing",
     ],
+    ["a failed last turn is active", { status: "failed" }, "active"],
     ["nothing is active", {}, "active"],
     [
       "action stages alone do not change the status",
@@ -76,11 +71,9 @@ describe("slackSessionStatus", () => {
 describe("slackStatusMaterial", () => {
   const facts: SurfaceThreadStatusFacts = {
     admissionState: "active",
+    status: "idle",
     executionRevoked: false,
     unknownTurn: false,
-    answerableRequest: false,
-    runningTurn: false,
-    queuedTurn: false,
     actionStages: [
       { kind: "push_intent", id: "i", state: "pinned" },
       { kind: "pull_request", id: "p", state: "opening" },

@@ -214,7 +214,8 @@ import {
   wireSlackServices,
   wireSlackSessionPlace,
 } from "../wiring/slack-api.ts";
-import { startWaitReads, waitWorkerHold, wireInbox } from "../wiring/waits.ts";
+import { startSlackSystemApp } from "../wiring/slack-system-app.ts";
+import { startDueReads, waitWorkerHold, wireInbox } from "../wiring/waits.ts";
 import { startConfigReads } from "../wiring/werft-config-pass.ts";
 import {
   werftMcpStores,
@@ -379,10 +380,7 @@ import { registerTeamRoutes } from "./routes/access-control/teams.ts";
 import { registerAgentPullRequestRoutes } from "./routes/action/agent-pull-request.ts";
 import { registerPullRequestRoutes } from "./routes/action/pull-requests.ts";
 import { registerPushRequestRoutes } from "./routes/action/push-requests.ts";
-import {
-  refuseDeletedAgents,
-  registerAgentRoutes,
-} from "./routes/agents/agents.ts";
+import { registerAgentRoutes } from "./routes/agents/agents.ts";
 import { werftMcpParts } from "./routes/extensions/builtin/werft-mcp.ts";
 import { registerAgentWorkspaceMcpRoutes } from "./routes/extensions/mcp/agent-mcp.ts";
 import { registerPersonalMcpConnectionRoutes } from "./routes/extensions/mcp/personal-mcp-connections.ts";
@@ -451,6 +449,7 @@ import { registerSlackJudgmentRoutes } from "./routes/surface/slack-judgments.ts
 import { registerSlackNoticeRoutes } from "./routes/surface/slack-notice.ts";
 import { registerSlackSecretRoutes } from "./routes/surface/slack-secrets.ts";
 import { registerSlackSettingsRoutes } from "./routes/surface/slack-settings.ts";
+import { registerSlackSystemAppRoutes } from "./routes/surface/slack-system-app.ts";
 import { registerInternalApiRoutes } from "./routes/workers/internal.ts";
 import { sessionCleanupRoutes } from "./session-cleanup-routes.ts";
 import { PostgresSessionNotifier } from "./session-notifier.ts";
@@ -471,6 +470,7 @@ import {
 } from "./storage-counter-check.ts";
 import { installedToolCatalogView } from "./tool-catalogs.ts";
 import { startTelemetryIngest } from "./tracing-startup.ts";
+import { refuseUnseenAgents } from "./unseen-agents.ts";
 import { wireUsageRoutes } from "./usage-wiring.ts";
 import { workerReportRoutes } from "./worker-report-routes.ts";
 
@@ -792,7 +792,7 @@ const usage = createUsageService({
     ...(await installationConfig.workerLimits()),
   }),
 });
-const { pendingRequests, stoppedWaits } = wireInbox(db, authorization);
+const { pendingRequests, ...inboxNotices } = wireInbox(db, authorization);
 const members = createMemberService({
   authorization,
   store: createPostgresMemberStore(db),
@@ -829,7 +829,7 @@ const conversationConsole = conversationConsoleRoutes({
   agents: agentStore,
   catalog,
   postTexts: slackPostTexts,
-  stoppedWaits,
+  ...inboxNotices,
 });
 const agentSettings = agentSettingRoutes({
   db,
@@ -903,6 +903,7 @@ const {
   install: slackInstall,
   approvals: slackAppApprovals,
   linkApps: slackLinkApps,
+  lastNotice,
 } = wireSlackServices({
   ...slackReads,
   authorization,
@@ -924,19 +925,13 @@ const {
   appKind: (ws, appId) => slackAppKind(db, ws, appId),
   activeReleaseWarning: slackActiveReleaseWarning(db, agentStore, catalog),
 });
-// Once per start: an agent app whose manifest lacks only the events this
-// build subscribes to is sent them, so a deploy needs no recheck per agent.
-void slackApps
-  .syncAgentAppManifests()
-  .then((summary) => {
-    if (summary.checked > 0)
-      logger.info("Slack app manifests checked", summary);
-  })
-  .catch((error: unknown) =>
-    logger.warn("The Slack app manifest check failed", {
-      error_name: error instanceof Error ? error.name : typeof error,
-    }),
-  );
+const slackSystemApp = startSlackSystemApp({
+  ...slackReads,
+  key: secretKey,
+  authorization,
+  config: { api: slackConfigApi, tokens: slackConfigTokens },
+  slack: { apps: slackApps, linkApps: slackLinkApps, lastNotice },
+});
 const slackNotices = createConversationRolloutAdmin(authorization, rollouts);
 const slackSettingsAdmin = createSlackSettingsAdmin({
   authorization,
@@ -1336,12 +1331,12 @@ carryOperatorPrivateOnStart({
   },
   mcpServers: {
     rows: () => workspaceMcpStore.unjudged(),
-    carry: (workspaceId, serverId) =>
-      workspaceMcpStore.carryOperatorPrivate(workspaceId, serverId),
+    carry: workspaceMcpStore.carryOperatorPrivate,
   },
   // The same for repositories' git hosts.
   repositories: createRepositoryNetworkCarry(db),
 });
+void workspaceMcp.readUnreadAgentTools();
 const agentUsage = createAgentUsageService({
   authorization,
   store: createPostgresAgentUsageStore(db),
@@ -1580,7 +1575,7 @@ const outcomeRefresher = createOutcomeRefresher({
   resolver: githubResolver,
   logger,
 }).start();
-const waitReads = startWaitReads(db, github, slackChannelMembers, logger);
+const dueReads = startDueReads(db, github, slackChannelMembers, logger);
 // A replica judges sessions with new evidence; only it writes achievements.
 const achievementJudgments = createPostgresAchievementJudgments(db);
 const judgmentEgress = createPostgresJudgmentEgress(db);
@@ -2154,7 +2149,7 @@ const app = createApiApp({
     registerPublicInviteRoutes(router, { ...auth, invites: inviteStore });
   },
   registerRoutes: (router) => {
-    refuseDeletedAgents(router, (workspaceId, agentId) =>
+    refuseUnseenAgents(router, authorization, (workspaceId, agentId) =>
       agentDeleted(db, workspaceId, agentId),
     );
     registerAuthRoutes(router, auth);
@@ -2265,6 +2260,7 @@ const app = createApiApp({
       logger,
     });
     registerSlackInstallRoutes(router, { service: slackInstall, logger });
+    registerSlackSystemAppRoutes(router, { service: slackSystemApp, logger });
     registerSlackAppApprovalRoutes(router, {
       approvals: slackAppApprovals,
       install: slackInstall,
@@ -2394,7 +2390,7 @@ onStopSignals(
       [
         ...pushes.loops,
         { name: "outcome-refresher", close: () => outcomeRefresher.stop() },
-        { name: "wait-reads", close: () => waitReads.stop() },
+        ...dueReads,
         { name: "achievement-judge", close: () => achievementJudge.stop() },
         ...(m1Judgments === undefined
           ? []

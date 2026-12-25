@@ -42,7 +42,6 @@ const STATES = {
   cancelled: "agentEgress.state.cancelled",
 } as const satisfies Record<EgressAllowRequest["state"], MessageKey>;
 
-/** How many of the agent's latest requests the refused lines are matched to. */
 const ASKED_PAGE = 100;
 
 const agentRequestsKey = (
@@ -51,29 +50,39 @@ const agentRequestsKey = (
 ) => scopedKey(client, "agent-egress-allow-requests", agentId);
 
 /**
- * The agent's latest request for each host:port, the newest asked first. A
- * failed read shows no state, and asking still works.
+ * The agent's latest request for each host:port, from every page, so an
+ * address with none here was never asked for. Undefined until they are read:
+ * a failed read shows no state, and asking still works.
  */
 export function useAgentRequests(
   agentId: string,
-): ReadonlyMap<string, EgressAllowRequest> {
+): ReadonlyMap<string, EgressAllowRequest> | undefined {
   const { client } = useWerft();
-  const asked = useQuery({
+  return useQuery({
     queryKey: agentRequestsKey(client, agentId),
-    queryFn: () =>
-      unwrap(
-        client.GET("/v1/agents/{id}/egress-allow-requests", {
-          params: { path: { id: agentId }, query: { limit: ASKED_PAGE } },
-        }),
-      ) as Promise<ListAgentEgressAllowRequestsResponse>,
+    queryFn: async () => {
+      const latest = new Map<string, EgressAllowRequest>();
+      let cursor: string | null = null;
+      do {
+        const page: ListAgentEgressAllowRequestsResponse = (await unwrap(
+          client.GET("/v1/agents/{id}/egress-allow-requests", {
+            params: {
+              path: { id: agentId },
+              query: { limit: ASKED_PAGE, ...(cursor ? { cursor } : {}) },
+            },
+          }),
+        )) as ListAgentEgressAllowRequestsResponse;
+        // The newest asked first.
+        for (const request of page.items) {
+          const key = addressOf(request.host, request.port);
+          if (!latest.has(key)) latest.set(key, request);
+        }
+        cursor = page.next_cursor;
+      } while (cursor !== null);
+      return latest;
+    },
     retry: false,
-  });
-  const latest = new Map<string, EgressAllowRequest>();
-  for (const request of asked.data?.items ?? []) {
-    const key = addressOf(request.host, request.port);
-    if (!latest.has(key)) latest.set(key, request);
-  }
-  return latest;
+  }).data;
 }
 
 /** Where the agent's request for the address stands, beside its line. */
@@ -83,7 +92,8 @@ export function RequestState({
   readonly request: EgressAllowRequest | undefined;
 }) {
   const { t } = useI18n();
-  if (request === undefined) return null;
+  if (request === undefined)
+    return <Badge variant="gray">{t("agentEgress.state.none")}</Badge>;
   return (
     <>
       <Badge

@@ -134,6 +134,10 @@ function dockerSide(manifests: Rendered[]) {
   };
 }
 
+/** A render with the one value each makes anew, the audit export's key, fixed: two are compared by what else they say. */
+export const withFixedExportKey = (out: string) =>
+  out.replace(/^( {2}key: )"[A-Za-z0-9]{64}"$/gm, '$1"made at each render"');
+
 export async function checkWorkerDocker(
   chart: string,
   ciDigests: string,
@@ -157,7 +161,10 @@ export async function checkWorkerDocker(
       { encoding: "utf8" },
     );
     if (result.error) throw result.error;
-    return { ok: result.status === 0, out: result.stdout + result.stderr };
+    return {
+      ok: result.status === 0,
+      out: withFixedExportKey(result.stdout + result.stderr),
+    };
   };
   const workers = ["--set", `worker.namespace.name=${WORKERS}`];
   const vm = ["--set", `worker.vm.runtimeClassName=${VM}`];

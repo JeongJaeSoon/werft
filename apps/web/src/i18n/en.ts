@@ -25,6 +25,7 @@ import { agentSkillsEn } from "./agent-skills.ts";
 import { agentSlackEn } from "./agent-slack.ts";
 import { agentUsageEn } from "./agent-usage.ts";
 import { apiKeysEn } from "./api-keys.ts";
+import { auditExportEn } from "./audit-export.ts";
 import { auditLogEn } from "./audit-log.ts";
 import { auditViewEn } from "./audit-view.ts";
 import { authEn } from "./auth.ts";
@@ -52,6 +53,7 @@ import { modelsEn } from "./models.ts";
 import { networkAccessEn } from "./network-access.ts";
 import { outputsEn } from "./outputs.ts";
 import { permissionsEn } from "./permissions.ts";
+import { personalMcpEn } from "./personal-mcp.ts";
 import { preferencesEn } from "./preferences.ts";
 import { rosterEn } from "./roster.ts";
 import { runtimePackagesEn } from "./runtime-packages.ts";
@@ -75,6 +77,7 @@ import { watchedWaitsEn } from "./watched-waits.ts";
 import { workspaceEn } from "./workspace.ts";
 import { workspaceGeneralEn } from "./workspace-general.ts";
 import { workspaceMcpEn } from "./workspace-mcp.ts";
+import { workspaceSlackSystemEn } from "./workspace-slack-system.ts";
 
 export const slackEn = {
   "slack.error.config":
@@ -225,7 +228,7 @@ export const slackEn = {
   "slack.appMenu": "Slack app menu",
   "slack.proactive": "Propose first",
   "slack.proactive.sentence.mixed":
-    "This agent proposes first in {proposing}, and answers only when called in {calling}.",
+    "Channels where it proposes first: {proposing}. Channels where it answers only when called: {calling}.",
   "slack.proactive.sentence.allProposing":
     "This agent proposes first in every connected channel.",
   "slack.proactive.sentence.allCalling":
@@ -240,7 +243,6 @@ export const slackEn = {
     "This agent proposes first in no channel. When called, it still answers.",
   "slack.proactive.unavailable":
     "This install has no conversation runtime, so Propose first cannot be turned on.",
-  "slack.proactive.more": "{names} and {count} more",
   "slack.proactive.offNote":
     "Off makes every channel the same as 'answer only when called'. Work already started and answers being waited for carry on.",
   "slack.proactive.threadNote":
@@ -519,6 +521,7 @@ export const en: Record<MessageKey, string> = {
   ...sessionListEn,
   ...flowEn,
   ...linkedEn,
+  ...personalMcpEn,
   ...loginMethodsEn,
   ...loginProvidersEn,
   ...loginSessionsEn,
@@ -527,6 +530,7 @@ export const en: Record<MessageKey, string> = {
   ...executionLimitsEn,
   ...budgetZeroEn,
   ...slackApprovalsEn,
+  ...auditExportEn,
   ...auditLogEn,
   ...auditViewEn,
   ...outputsEn,
@@ -538,6 +542,7 @@ export const en: Record<MessageKey, string> = {
   ...workspaceEn,
   ...workspaceGeneralEn,
   ...workspaceMcpEn,
+  ...workspaceSlackSystemEn,
   ...networkAccessEn,
   ...skillLibraryEn,
   ...skillRepositoriesEn,

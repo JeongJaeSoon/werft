@@ -982,7 +982,7 @@ export const usageBreakdownResponseSchema = z
   .strict();
 
 /**
- * Each agent's spend since `since` (00:00 UTC FLEET_COST_DAYS back) in
+ * Each agent's spend since `since` (FLEET_COST_DAYS, today the last) in
  * millionths of a dollar: its sessions created since then and its
  * conversation calls made since then. An agent whose usage the caller may
  * not read, or of no agent in the workspace, has no item.

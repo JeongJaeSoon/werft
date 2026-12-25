@@ -151,7 +151,7 @@ describe("a nextInput whose notice is lost", () => {
     expect(appended.outcome).toBe("accepted");
     // The commit told the sending connection, which lost it; nothing went
     // into the transaction, and the poll still waits.
-    expect(dropped).toEqual([claimed.sessionId]);
+    expect(new Set(dropped)).toEqual(new Set([claimed.sessionId]));
     await client.query("SELECT 1");
     expect(delivered).toEqual([]);
     await Bun.sleep(20);

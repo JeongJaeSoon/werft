@@ -65,9 +65,9 @@ describe("RevisionDiff", () => {
     ]);
   });
 
-  test("같은 카드면 CodeBlock 대신 같다고 말한다", () => {
+  test("같은 글이면 CodeBlock 대신 같다고 말한다", () => {
     const { container } = renderDiff({ a: 1 }, { a: 1 });
     expect(container.querySelector("[data-slot=code-block]")).toBeNull();
-    expect(container.textContent).toContain("두 설정의 카드가 같습니다.");
+    expect(container.textContent).toContain("두 설정의 글이 같습니다.");
   });
 });

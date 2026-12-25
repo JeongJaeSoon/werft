@@ -228,6 +228,10 @@ scheduler는 worker가 내려간 지 24시간이 넘은 열린 세션의 작업 
 
 `v0.6.19` 다음 판부터 에이전트의 담당 팀을 바꾸면 고르지 않은 연결, 따로 지정한 관리자, API 키를 끊고 루틴을 멈춘다. 지난 세션과 지난 사용량은 그때의 팀 것이 된다. 올리면 바로 달라지는 것과 되돌리기 전에 실행할 SQL은 [단일 서버 업그레이드의 해당 릴리스 절](/run-server/self-hosting/upgrade-compose#담당-팀을-바꿀-때-고르지-않은-것을-끊는-릴리스)을 본다.
 
+### 로그인 방법이 확인됐는지 보는 릴리스
+
+`v0.6.19` 다음 판부터, 앞선 판에서 이미 있는 계정에 더 연결한 로그인 방법은 모두 **확인되지 않음**이 된다. **프라이머리 오너는 올리기 전에 원래 방법으로 로그인되는지 확인한다.** 로그인되지 않으면 서버를 관리하는 사람이 [`admin set-primary-owner`](/run-server/self-hosting/recover#프라이머리-오너가-사라졌을-때)로 다른 어드민을 지정한다. 달라지는 것과 다시 확인하는 법은 [단일 서버 업그레이드의 해당 릴리스 절](/run-server/self-hosting/upgrade-compose#로그인-방법이-확인됐는지-보는-릴리스)을 본다.
+
 ### 세션 안의 `git push`가 열리는 릴리스
 
 `v0.6.18` 다음 판부터 GitHub를 켠 에이전트는 공유 세션 안의 `git push`로 GitHub에 push할 수 있다. 앞선 판은 모두 거절했다. **올리기 전에 지킬 브랜치를 [GitHub ruleset](/integrations/github#default-branch-protection)에 넣는다.** 서버가 거절하는 것과 push를 막는 법은 [단일 서버 업그레이드의 해당 릴리스 절](/run-server/self-hosting/upgrade-compose#세션-안의-git-push가-열리는-릴리스)을 본다.
@@ -243,7 +247,7 @@ scheduler는 worker가 내려간 지 24시간이 넘은 열린 세션의 작업 
 
 ### 사람이 시작하지 않은 "나만 보기" 세션을 찾는 릴리스
 
-`v0.6.17` 다음 판부터 "나만 보기" 세션의 요청은 시작한 사람만 답한다. 에이전트 키나 루틴이 시작한 세션에는 답할 사람이 없다. 그런 세션을 찾는 SQL과 끝내는 방법은 [단일 서버 업그레이드의 해당 릴리스 절](/run-server/self-hosting/upgrade-compose#사람이-시작하지-않은-나만-보기-세션을-찾는-릴리스)을 본다.
+`v0.6.17` 다음 판부터 "나만 보기" 세션의 요청은 시작한 사람만 답한다. 에이전트 키나 루틴(정해진 시각마다 실행)이 시작한 세션에는 답할 사람이 없다. 그런 세션을 찾는 SQL과 끝내는 방법은 [단일 서버 업그레이드의 해당 릴리스 절](/run-server/self-hosting/upgrade-compose#사람이-시작하지-않은-나만-보기-세션을-찾는-릴리스)을 본다.
 
 ### 작업에 전해진 글의 글쓴이를 남기는 릴리스
 
@@ -407,6 +411,8 @@ kubectl -n werft exec deploy/werft-api -- bun run apps/control-host/src/cli/cut-
 helm -n werft history werft
 helm -n werft rollback werft <revision> --wait --timeout 10m
 ```
+
+`<revision>`에는 `helm history`에서 `APP VERSION`이 되돌아갈 판(예: `v0.6.18`)이고 `STATUS`가 `superseded`인 revision 가운데 마지막 것을 넣는다. 바로 앞의 revision을 고르지 않는다. 위 단계대로 올리면 egress proxy, 제어 영역, worker를 차례로 바꾸며 새 판의 revision이 셋 생기고, 바로 앞의 것은 제어 영역이 이미 새 판이라 그리로 돌아가도 되돌려지지 않는다. `3`단계의 `upgrade-check.ts`도 이 revision의 값으로 실행한다.
 
 롤백은 migrate hook을 실행하지 않으며 DB는 새 schema에 남는다. [실행 전 게이트](/run-server/self-hosting/upgrade-compose#실행-전-게이트)의 롤백 하한과 `3`단계의 직접 `upgrade-check.ts` 결과를 확인한 뒤에만 되돌린다. 에이전트가 다른 채널을 한 번이라도 읽은 뒤(대화든 둘러보기든)에는 `v0.6.18`보다 앞선 판으로 되돌리지 않는다. 롤포워드가 우선이다.
 

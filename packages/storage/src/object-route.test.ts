@@ -243,6 +243,32 @@ describe("the object store route's signer", () => {
         "/claude-sessions?prefix=session-archive%2Fs1%2F&list-type=2",
       ),
     ],
+    // Audit bundles too, even one filed under the session's own id.
+    [
+      "an audit bundle",
+      request(
+        "GET",
+        "/claude-sessions/audit-log/s1/receipts/2026-12-17/20261217T030405.000006Z-0123456789abcdef.jsonl.gz",
+      ),
+    ],
+    [
+      "a write under the audit prefix",
+      request("PUT", "/claude-sessions/audit-log/s1/x?x-id=PutObject", [
+        ["content-length", "14"],
+        ["content-type", "application/octet-stream"],
+        ["if-none-match", "*"],
+        ["x-amz-sdk-checksum-algorithm", "CRC32"],
+        ["x-amz-checksum-crc32", "AAAAAA=="],
+      ]),
+    ],
+    [
+      "a list of the audit prefix",
+      request("GET", "/claude-sessions?prefix=audit-log%2Fs1%2F&list-type=2"),
+    ],
+    [
+      "an audit bundle reached through its own prefix",
+      request("GET", "/claude-sessions/sessions/s1/../../audit-log/s1/x"),
+    ],
     ["another bucket", request("GET", "/other-bucket/sessions/s1/x")],
     ["a delete", request("DELETE", "/claude-sessions/sessions/s1/x")],
     ["a post", request("POST", "/claude-sessions/sessions/s1/x?uploads")],

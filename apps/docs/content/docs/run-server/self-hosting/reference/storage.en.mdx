@@ -46,7 +46,7 @@ When a committed checkpoint's transcript first reaches `80`% (`409.6` MiB), Werf
 ### Exceeding the limit [#상한을-넘으면]
 
 - `durability.checkpoint_pending_reason` records `transcript_too_large` (or `transcript_part_too_large`) and emits SSE `transcript_limit_reached`. The Slack thread is told the size then, what it may hold and how to go on (a new session, or Start over on the web), once per session.
-- The exceeding turn finishes `completed` without committing a checkpoint; subsequent messages and normal `close` fail with `409 CHECKPOINT_UNAVAILABLE` (start a new session, or use `start_fresh` / terminate + recovery close).
+- The exceeding turn finishes `completed` without committing a checkpoint; subsequent messages and normal `close` fail with `409 CHECKPOINT_UNAVAILABLE` (start a new session, or use `start_fresh` or terminate).
 - On an interrupted turn, a refused checkpoint ends the turn `outcome_unknown` (`interrupt_checkpoint_unavailable`) and moves the session to `recovery_required`. Only the last committed checkpoint remains restorable (`CONTEXT_GAP`).
 
 <a id="결과물out-색인-상한" />
@@ -97,6 +97,7 @@ Werft provides no API to delete sessions. Only installations enabling [Unused se
 | Result and timing of each model call (`model_calls`) | PostgreSQL | Indefinite. One row per try, with the request ID and message ID the provider returned. The message ID is empty when the provider answered with an error. A session's call also has its attempt and turn numbers, and a conversation's call its conversation ID. A call that got an answer has the same token counts as its usage record: input, output, cache writes, and cache reads. The prompt, the answer, and the provider's error text are not stored. Both times start when the proxy begins to send the request: one ends when the response headers arrive, the other when the response ends | None (kept when sessions are cleaned up) | None |
 | Session events | PostgreSQL / `session-archive/` | Indefinite | Moved from DB by archive job; deleted by purge | Session rules "Move history of sessions idle for" / "Delete unused sessions" |
 | Authorization decisions, tool call audits, blocked destinations | PostgreSQL | Indefinite. The audit log shows only those within the default `90`d (`30`–`3650`d) | None | `POST /v1/workspaces/{id}/audit-retention` (the period shown) |
+| [Copy of the audit log](#감사-기록의-사본) | Checkpoint bucket `audit-log/` | Only where it is turned on; indefinite | None. An operator deletes from the bucket | Session rule "Keep a copy of the audit log in file storage" |
 | Login sessions | PostgreSQL | `14`d (latest `10` per user) | Re-login or reconciler `30`d past expiry | None |
 | Slack private channel member cache | PostgreSQL | `5`m | Reconciler, membership change, or app uninstall | None |
 | Slack install state | PostgreSQL | `600`s | On use or reissue | None |
@@ -168,6 +169,54 @@ Weekly job moving idle session events to checkpoint bucket `session-archive/<ses
 - Skips sessions with active turns, pending approvals/questions, or open pushes. Writes create-only JSONL.gz objects every `1000` events or `8` MiB, applies legal hold, and verifies before deleting DB rows.
 - Compose `maintenance` runs weekly (`604800`s; manual `docker compose exec maintenance bun run apps/control-host/src/cli/session-archive.ts`); Helm runs `sessionArchive.schedule` (default `0 5 * * 0`).
 - Restore via `bun run apps/control-host/src/cli/session-archive.ts restore <session id>` (raise or disable the archive age first so it is not re-archived). Archived objects are the sole copy of those events—back up the bucket alongside PostgreSQL ([Backup and restore](/run-server/self-hosting/backup-and-restore#kubernetes-설치)).
+
+## Copy of the audit log [#감사-기록의-사본]
+
+With the session rule "Keep a copy of the audit log in file storage" on (off by default), the reconciler copies the audit rows of every workspace of the installation under `audit-log/` in the checkpoint bucket. Your SIEM reads those objects; Werft does not send to a SIEM itself. An installation with the object store off cannot turn it on.
+
+- **What is copied.** Rows of `receipts`, `authz_decisions`, `tool_call_audits`, `egress_denials`, `egress_accesses` and `launch_plans`, those from before it was turned on too. Rows written while it is off are copied once it is on again. Secret values are hidden. These tables hold no conversation text.
+- **The rows stay in the database.** A copy deletes nothing, so the database and its backups do not get smaller.
+- **Only what was checked counts as copied.** An object is stored, read back and compared first. What fails is sent again on a later pass, so a row may be there twice but is never missing.
+- **Copies are locked.** In the `locked` protection mode each object version gets a legal hold. To delete one, an operator releases that version's legal hold first. Checkpoint GC and session purge do not touch `audit-log/`. Set no expiration lifecycle on it either.
+- **Status.** The session rules screen and the audit log screen show when the last copy was made and how many rows have none yet. When it stops, they show why and since when, and the reconciler logs an error. If they say the export key is missing or differs, run the upgrade command once more with the same version. The installation makes and aligns that key; an operator never enters it.
+- **With LocalStack**, the copy is on the same server and is lost with it.
+
+An object is gzipped JSON Lines. Its key is `audit-log/<workspace id>/<table>/<UTC date of the first row>/<time of the first row>-<first 16 characters of the sha256>.jsonl.gz`, with `_installation` in place of the workspace id for rows of no workspace. Each line is one row.
+
+| Field | Meaning |
+| --- | --- |
+| `table`, `id` | Which row of which table |
+| `version` | The row's version. A row that changes is copied again with a higher one |
+| `row` | The row's columns |
+| `counted` | On `authz_decisions` only: how many reads the row stands for and when the last one was, `null` for a row that stands for one |
+
+When you connect a SIEM:
+
+- **Limit its read access to `audit-log/`.** Read access to the whole bucket exposes checkpoints and full transcripts.
+
+```json
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Effect": "Allow",
+      "Action": "s3:GetObject",
+      "Resource": "arn:aws:s3:::<bucket>/audit-log/*"
+    },
+    {
+      "Effect": "Allow",
+      "Action": "s3:ListBucket",
+      "Resource": "arn:aws:s3:::<bucket>",
+      "Condition": { "StringLike": { "s3:prefix": "audit-log/*" } }
+    }
+  ]
+}
+```
+
+- **Filter object-created notifications** by the prefix `audit-log/`.
+- **Tell duplicates apart by `table` and `id`.** Among several lines of one row, the one with the highest `version` is current. `version` is a 64-bit integer; read it without losing precision.
+
+After restoring the database from a backup, do [what a restore needs](/run-server/self-hosting/backup-and-restore#감사-기록의-사본) first.
 
 ## When a workspace volume is lost [#workspace-volume을-잃었을-때]
 

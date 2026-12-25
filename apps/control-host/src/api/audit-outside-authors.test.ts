@@ -295,6 +295,7 @@ beforeAll(async () => {
         logger,
       }),
       stoppedWaits: {} as never,
+      endingNotices: {} as never,
     }),
   });
 }, 60_000);

@@ -27,6 +27,7 @@ import {
   type ReauthAction,
   scopesForRole,
   setupLinkCheckRequestSchema,
+  startMyLoginMethodLinkRequestSchema,
   startProviderInviteRequestSchema,
   startProviderLoginResponseSchema,
   storedWorkspaceSettingsSchema,
@@ -48,6 +49,7 @@ import {
   guestUse,
   holdsWorkspacePermission,
   type IdentityStore,
+  type LinkProof,
   type LoginMethodStore,
   type LoginSettingsStore,
   MANAGEMENT_ROLES,
@@ -97,6 +99,7 @@ import type { ProviderLogin } from "../../provider-login.ts";
 import { rateLimited, requireParams, storageMapped } from "../errors.ts";
 import { registerLoginSessionRoutes } from "./login-sessions.ts";
 import { registerMemberPhotoRoute } from "./member-photo.ts";
+import { readPersonalNotices } from "./personal-notices.ts";
 import {
   clearLoginFlowCookie,
   PROVIDER_REJECTED,
@@ -105,6 +108,7 @@ import {
   setLoginFlowCookie,
 } from "./provider-flow.ts";
 import {
+  reauthRefused,
   registerReauthRoute,
   requireReauthActionPermitted,
   runReauthAction,
@@ -228,9 +232,6 @@ export function passwordClosedTo(
 ): Promise<boolean> {
   return closedToPassword(loginSettings, userId, storageMapped);
 }
-
-/** How long the console tells a person they were named primary owner. */
-const PRIMARY_OWNER_NOTICE_MS = 14 * 24 * 60 * 60 * 1000;
 
 /** Reads leniently: a settings key this build does not know is left out, not refused. */
 export function workspaceView(row: WorkspaceRow): Workspace {
@@ -797,10 +798,10 @@ export function registerPublicAuthRoutes(
   /** The end of a `link` flow: one more way in for the session's user. */
   const link = async (
     context: Context,
-    answer: Answer,
+    answer: Answer & { proof: LinkProof },
     session: { userId: string; sessionId: string; workspaceId: string },
   ) => {
-    const { provider, identity, admission } = answer;
+    const { provider, identity, admission, proof } = answer;
     const methods = deps.loginMethods;
     if (!methods) throw providerOff();
     const result = await storageMapped(() =>
@@ -811,13 +812,18 @@ export function registerPublicAuthRoutes(
         vouchedEmail: admission.ownsEmail ? identity.email : null,
         userId: session.userId,
         sessionId: session.sessionId,
+        proof,
         workspaceId: session.workspaceId,
         newLoginMethodId: randomUUID(),
-        receiptId: randomUUID(),
         requestId: context.get("requestId"),
       }),
     );
     switch (result.outcome) {
+      case "sender_changed":
+      case "other_account":
+      case "already_used":
+      case "method_unconfirmed":
+        throw reauthRefused(deps.logger, session, result.outcome);
       case "provider_off":
         refusedAfterAnswer(provider.id, "provider_off_at_sign_in");
         throw providerOff();
@@ -833,6 +839,7 @@ export function registerPublicAuthRoutes(
       provider_id: provider.id,
       user_id: session.userId,
       login_method_id: result.loginMethodId,
+      confirmed: result.confirmed,
     });
     context.header("Cache-Control", "no-store");
     return jsonWithSchema(context, providerLoginCallbackResponseSchema, {
@@ -842,15 +849,49 @@ export function registerPublicAuthRoutes(
   };
 
   /**
+   * On from signing in again to the provider being connected. What was proved
+   * goes along in the flow's sealed cookie; `link` asks it again at the end.
+   */
+  const startProvenLink = async (
+    context: Context,
+    providerId: string,
+    proof: LinkProof,
+    session: ResolvedWebSession,
+  ) => {
+    const { providers, loginMethods: methods } = deps;
+    if (!providers || !methods) throw providerOff();
+    const { userId, sessionId } = session;
+    const refusal = await storageMapped(() =>
+      methods.linkProofRefusal({ userId, proof }),
+    );
+    if (refusal) throw reauthRefused(deps.logger, session, refusal);
+    const flow = await providerStep(deps.logger, providerId, () =>
+      providers.startLink({ providerId, userId, sessionId, proof }),
+    );
+    setLoginFlowCookie(context, flow.cookieValue);
+    context.header("Cache-Control", "no-store");
+    return jsonWithSchema(context, providerLoginCallbackResponseSchema, {
+      outcome: "link_started",
+      provider_id: providerId,
+      authorization_url: flow.authorizationUrl,
+    });
+  };
+
+  /**
    * The end of a `reauth` flow: what it was started for is done here, in the
-   * same request, so no proof is kept anywhere to be used later.
+   * same request, so no proof is kept to be used later. Only a link goes on
+   * from here, to its own provider.
    */
   const reauthenticated = async (
     context: Context,
-    answer: Answer & { action: ReauthAction; confirmationId: string },
+    answer: Answer & {
+      action: ReauthAction;
+      confirmationId: string;
+      timed: boolean;
+    },
     session: ResolvedWebSession,
   ) => {
-    const { identity, action, confirmationId } = answer;
+    const { identity, action, confirmationId, timed } = answer;
     const requestId = context.get("requestId");
     // Asked again: the power may have gone while they signed in.
     await storageMapped(() =>
@@ -861,18 +902,22 @@ export function registerPublicAuthRoutes(
         action,
       ),
     );
-    await runReauthAction(deps, {
-      who: session,
-      action,
-      proof: {
-        kind: "provider",
-        sessionId: session.sessionId,
-        issuer: identity.issuer,
-        subject: identity.subject,
-        confirmationId,
-      },
-      requestId,
-    });
+    const proof = {
+      kind: "provider" as const,
+      sessionId: session.sessionId,
+      issuer: identity.issuer,
+      subject: identity.subject,
+      confirmationId,
+    };
+    if (action.kind === "link_login_method") {
+      return startProvenLink(
+        context,
+        action.provider_id,
+        { ...proof, timed },
+        session,
+      );
+    }
+    await runReauthAction(deps, { who: session, action, proof, requestId });
     context.header("Cache-Control", "no-store");
     return jsonWithSchema(context, providerLoginCallbackResponseSchema, {
       outcome: "reauthenticated",
@@ -1038,7 +1083,7 @@ export function registerAuthRoutes(router: ApiRouter, deps: AuthRouteDeps) {
     return session;
   };
   const sessionIsFresh = (
-    methods: LoginMethodStore,
+    methods: Pick<LoginMethodStore, "sessionIsFresh">,
     session: { sessionId: string; userId: string },
   ) =>
     storageMapped(() =>
@@ -1055,10 +1100,9 @@ export function registerAuthRoutes(router: ApiRouter, deps: AuthRouteDeps) {
       undefined,
       { reason_code: "session_too_old" },
     );
-  // Whoever holds a session left open can neither add their own way in to
-  // the account nor take one away: the person signs in again first.
+  // A session left open adds no way in and takes none away: sign in first.
   const requireFreshSession = async (
-    methods: LoginMethodStore,
+    methods: Pick<LoginMethodStore, "sessionIsFresh">,
     session: { sessionId: string; userId: string },
   ) => {
     if (!(await sessionIsFresh(methods, session))) throw sessionTooOld();
@@ -1069,7 +1113,7 @@ export function registerAuthRoutes(router: ApiRouter, deps: AuthRouteDeps) {
     const methods = deps.loginMethods;
     if (!methods) throw providerOff();
     const [mine, fresh] = await Promise.all([
-      storageMapped(() => methods.list(session.userId)),
+      storageMapped(() => methods.list(session.userId, session.sessionId)),
       sessionIsFresh(methods, session),
     ]);
     context.header("Cache-Control", "no-store");
@@ -1087,6 +1131,8 @@ export function registerAuthRoutes(router: ApiRouter, deps: AuthRouteDeps) {
         created_at: method.createdAt.toISOString(),
         last_login_at: method.lastLoginAt?.toISOString() ?? null,
         usable: method.usable,
+        confirmed: method.confirmed,
+        current: method.current,
         photo_source: method.photoSource,
       })),
       linkable: mine.linkable.map((provider) => ({
@@ -1107,11 +1153,26 @@ export function registerAuthRoutes(router: ApiRouter, deps: AuthRouteDeps) {
     const methods = deps.loginMethods;
     if (!providers || !methods) throw providerOff();
     await requireFreshSession(methods, session);
+    const body = await parseJsonBody(
+      context,
+      startMyLoginMethodLinkRequestSchema,
+    );
+    await reauthenticate(
+      {
+        passwords: deps.passwords,
+        identity: deps.identity,
+        logger: deps.logger,
+      },
+      session,
+      body.current_password,
+      deps.passwords.clientOf(context),
+    );
     const flow = await providerStep(deps.logger, id, () =>
       providers.startLink({
         providerId: id,
         userId: session.userId,
         sessionId: session.sessionId,
+        proof: { kind: "password_entered" },
       }),
     );
     setLoginFlowCookie(context, flow.cookieValue);
@@ -1147,6 +1208,14 @@ export function registerAuthRoutes(router: ApiRouter, deps: AuthRouteDeps) {
     if (result.outcome === "session_too_old") throw sessionTooOld();
     if (result.outcome === "not_found") {
       throw new SessionServiceError("NOT_FOUND", "No such way to sign in");
+    }
+    if (result.outcome === "method_unconfirmed") {
+      throw new SessionServiceError(
+        "FORBIDDEN",
+        "You signed in with a way that was connected without being confirmed, which removes no other; sign in with another way first",
+        undefined,
+        { reason_code: "method_unconfirmed" },
+      );
     }
     if (result.outcome === "last_method") {
       throw new SessionServiceError(
@@ -1218,7 +1287,7 @@ export function registerAuthRoutes(router: ApiRouter, deps: AuthRouteDeps) {
     return context.body(null, 204);
   });
 
-  registerReauthRoute(router, deps, ownSession);
+  registerReauthRoute(router, deps, ownSession, requireFreshSession);
 
   apiRoute(router, "issuePasswordReset", async (context) => {
     const principal = context.get("principal");
@@ -1351,21 +1420,11 @@ export function registerAuthRoutes(router: ApiRouter, deps: AuthRouteDeps) {
       const restricted = [...ASSIGNABLE_ACTIONS].filter(
         (action) => permissionEffect(action, sources) === "deny",
       );
-      // For the console's notice alone: a read that fails leaves it out.
-      const namedAt = primaryOwner
-        ? await deps.identity
-            .primaryOwnerNamedAt(
-              session.workspaceId,
-              session.userId,
-              new Date(Date.now() - PRIMARY_OWNER_NOTICE_MS),
-            )
-            .catch((error: unknown) => {
-              deps.logger?.warn("Primary owner notice not read", {
-                error: messageOf(error),
-              });
-              return null;
-            })
-        : null;
+      const { given, ...notices } = await readPersonalNotices(
+        deps,
+        session,
+        primaryOwner,
+      );
       const photoVersion = await storageMapped(
         async () => (await deps.profiles?.photoVersion(session.userId)) ?? null,
       );
@@ -1388,7 +1447,15 @@ export function registerAuthRoutes(router: ApiRouter, deps: AuthRouteDeps) {
           ...photoUrlOf(session.userId, photoVersion),
           locale: session.locale,
           primary_owner: primaryOwner,
-          ...(namedAt && { primary_owner_since: namedAt.toISOString() }),
+          ...notices,
+          ...(given && {
+            primary_owner_given: {
+              at: given.at.toISOString(),
+              to_name: given.toName,
+              password: given.password,
+            },
+          }),
+          login_session_id: session.sessionId as WebSessionId,
         },
         workspace: workspaceView(workspace),
         ...(principal.role === "admin" && {
