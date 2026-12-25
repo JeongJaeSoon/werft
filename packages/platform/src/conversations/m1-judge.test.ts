@@ -37,6 +37,7 @@ import {
 } from "./m1-judge.ts";
 import { MENTION_TURN_RETRY_DELAYS_MS } from "./mention-turn-retry-store.ts";
 import type { TeamBots } from "./named-in-post.ts";
+import type { OpenQuestion } from "./open-question.ts";
 
 const callId = () => conversationCallIdSchema.parse(randomUUID());
 const ready: M1Release = {
@@ -146,6 +147,7 @@ function judgeWith(
           rejudge?: boolean;
           wait?: M1Wait;
           firstAttempt?: number;
+          questionTo?: () => Promise<OpenQuestion | null>;
         } = {},
       ) =>
         judge.judge(subject, {
@@ -1107,6 +1109,115 @@ describe("createM1Judge", () => {
       ]);
       const judged = await judge.judge(subjectOf(post("a", "1.1")));
       expect(judged.unread).toBeUndefined();
+    });
+  });
+
+  describe("a reply whose writer the agent asked back", () => {
+    const question: OpenQuestion = {
+      text: "저장소 이름을 알려 주세요.\n그러면 초안을 냅니다.",
+      answered: async () => {},
+    };
+    const judgedWith = async (
+      value: Record<string, unknown>,
+      options: {
+        grade?: M1Subject["grade"];
+        body?: string;
+        asked?: OpenQuestion | null;
+        release?: M1Release;
+      } = {},
+    ) => {
+      let reads = 0;
+      const { judge, runs } = judgeWith(
+        [{ outcome: "answered", callId: callId(), value }],
+        options.release === undefined ? {} : { release: options.release },
+      );
+      const { record } = await judge.judge(
+        {
+          ...subjectOf(post(options.body ?? "acme/web", "1.1")),
+          grade: options.grade ?? "m1_engaged",
+        },
+        {
+          questionTo: async () => {
+            reads += 1;
+            return options.asked === undefined ? question : options.asked;
+          },
+        },
+      );
+      return { record, run: runs[0], reads };
+    };
+    const answer = { decision: "speak", reason: "needs_agent", kind: "answer" };
+
+    test.each(["m1_engaged", "m1"] as const)(
+      "is shown the question and asked whether it answers; one that does carries it (%s)",
+      async (grade) => {
+        const { record, run } = await judgedWith(answer, { grade });
+        expect(record?.answers).toBe(question);
+        expect(record?.target).toBe("1.1");
+        expect(run?.system).toBe(m1System("", grade, [], true));
+        expect(String(run?.messages[0]?.content)).toContain(
+          `| [now ts=1.1; the agent's last message here, to this writer: "저장소 이름을 알려 주세요. 그러면 초안을 냅니다."] acme/web`,
+        );
+      },
+    );
+
+    test("one that speaks but does not answer, or stays quiet, does not", async () => {
+      for (const value of [
+        { ...answer, kind: "other" },
+        { ...answer, kind: null },
+        { decision: "speak", reason: "needs_agent" },
+        { ...answer, decision: "quiet" },
+      ]) {
+        const { record } = await judgedWith(value);
+        expect(record?.verdict.outcome).toBe("judged");
+        expect(record?.answers).toBeUndefined();
+      }
+    });
+
+    test("one taken as the answer before is still it, whatever word it is given now", async () => {
+      const taken = { ...question, taken: true as const };
+      const again = await judgedWith(
+        { ...answer, kind: "other" },
+        { asked: taken },
+      );
+      expect(again.record?.answers).toBe(taken);
+      const quiet = await judgedWith(
+        { ...answer, decision: "quiet" },
+        { asked: taken },
+      );
+      expect(quiet.record?.answers).toBeUndefined();
+    });
+
+    test("with no question it is judged as before, and no word makes it an answer", async () => {
+      const { record, run } = await judgedWith(answer, { asked: null });
+      expect(run?.system).toBe(m1System("", "m1_engaged"));
+      expect(record?.answers).toBeUndefined();
+    });
+
+    test("a reply that calls another agent alone is quiet by rule, the question not even read", async () => {
+      const { record, run, reads } = await judgedWith(answer, {
+        body: "<@U0NEXT> acme/web",
+      });
+      expect(run).toBeUndefined();
+      expect(reads).toBe(0);
+      expect(record?.verdict.reason).toBe("addressed_to_other_agent");
+    });
+
+    test("the word it may be given joins the grade's own in the schema", async () => {
+      for (const [grade, words] of [
+        ["m1", ["answer", "other"]],
+        ["m1_engaged", ["answer", "start", "other"]],
+      ] as const) {
+        const { run } = await judgedWith(answer, {
+          grade,
+          release: { ...ready, jsonAnswers: true },
+        });
+        const schema = run?.answerSchema as
+          | { properties: Record<string, unknown> }
+          | undefined;
+        expect(schema?.properties.kind).toEqual({
+          anyOf: [{ type: "string", enum: words }, { type: "null" }],
+        });
+      }
     });
   });
 

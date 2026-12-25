@@ -118,6 +118,7 @@ function setup(turn: ConversationToolTurn = turnOf()) {
       | { id: string; repo: { owner: string; name: string } }[]
       | null,
     servers: [] as { serverId: string; name: string }[],
+    timeZone: null as string | null,
     sharing: "unbound" as SlackChannelSharing | null | "unbound",
     withheld: null as typeof WITHHELD | null,
     channelSharing: "internal" as SlackChannelSharing | null,
@@ -137,6 +138,7 @@ function setup(turn: ConversationToolTurn = turnOf()) {
     postedAsks: [] as string[][],
     eventReads: [] as unknown[],
     repositoryReads: [] as unknown[],
+    zoneAsks: 0,
   };
   const store: ConversationReadToolStore = {
     async admit(input) {
@@ -210,6 +212,10 @@ function setup(turn: ConversationToolTurn = turnOf()) {
     store,
     repositoriesOf: async () => state.usable,
     serversOnOf: async () => state.servers,
+    timeZoneOf: async () => {
+      seen.zoneAsks += 1;
+      return state.timeZone;
+    },
     repositories: {
       async call(held, read) {
         seen.repositoryReads.push({ turn: held, read });
@@ -1382,6 +1388,70 @@ describe("a task draft's repository", () => {
     expect(s.seen.decisions).toEqual([
       expect.objectContaining({ decision: spawn() }),
     ]);
+  });
+});
+
+describe("a routine draft with what the person left out", () => {
+  const routine = (
+    over: Partial<Extract<ConversationDecision, { tool: "propose_routine" }>>,
+  ): ConversationDecision => ({
+    tool: "propose_routine",
+    body: "b",
+    name: "n",
+    instructions: "i",
+    schedule: { kind: "daily", time: "10:00" },
+    reason: "r",
+    ...over,
+  });
+  const written = (s: ReturnType<typeof setup>) =>
+    s.seen.decisions.map(
+      (each) => (each as { decision: { time_zone?: string } }).decision,
+    );
+
+  test("no time zone is the one of who asked, asked of only then", async () => {
+    const s = setup();
+    s.state.timeZone = "Asia/Tokyo";
+    expect(await s.decide(routine({}))).toEqual({ outcome: "accepted" });
+    expect(await s.decide(routine({ time_zone: "Europe/Paris" }))).toEqual({
+      outcome: "accepted",
+    });
+    expect(written(s).map((each) => each.time_zone)).toEqual([
+      "Asia/Tokyo",
+      "Europe/Paris",
+    ]);
+    expect(s.seen.zoneAsks).toBe(1);
+  });
+
+  test("one that is not known goes back to be asked for", async () => {
+    const s = setup();
+    expect(await s.decide(routine({}))).toEqual({
+      outcome: "refused",
+      reason: "bad_schedule",
+    });
+    expect(s.seen.decisions).toEqual([]);
+  });
+
+  test("a place with no repository is of the agent's only one; of several it goes back", async () => {
+    const s = setup();
+    s.state.timeZone = "Asia/Seoul";
+    s.state.sharing = "internal";
+    const app = { id: "r1", repo: { owner: "acme", name: "app" } };
+    s.state.usable = [app];
+    const watch = routine({ sources: [{ kind: "ci" }, { kind: "issues" }] });
+    expect(await s.decide(watch)).toEqual({ outcome: "accepted" });
+    expect(s.seen.decisions).toMatchObject([
+      {
+        sources: [
+          { kind: "ci", repositoryId: "r1", name: "acme/app" },
+          { kind: "issues", repositoryId: "r1", name: "acme/app" },
+        ],
+      },
+    ]);
+    s.state.usable = [app, { id: "r2", repo: { owner: "acme", name: "web" } }];
+    expect(await s.decide(watch)).toEqual({
+      outcome: "refused",
+      reason: "unknown_repository",
+    });
   });
 });
 

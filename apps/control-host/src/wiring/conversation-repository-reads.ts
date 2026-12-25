@@ -7,7 +7,9 @@ import {
   createPostgresConversationWaitStore,
   createPostgresToldFollowUps,
   createPostgresTopicTurnContexts,
+  type Database,
   followUpChain,
+  slackAskerOf,
 } from "@werft-ai/db";
 import {
   type AgentWorkspaceMcpStore,
@@ -20,7 +22,9 @@ import {
   createTopicSessionChecks,
   turnChannelSharingNow,
 } from "@werft-ai/platform";
+import { agentSlackBotToken, type SlackTimeZoneApi } from "./chat-slack.ts";
 import { agentRepositoriesOn } from "./github-agent-context.ts";
+import type { SecretStoreSource } from "./slack-api.ts";
 import { waitReaderOf } from "./waits.ts";
 
 type RepositoryReadDeps = Parameters<
@@ -51,6 +55,39 @@ export const agentServersOn =
     );
 
 /**
+ * The time zone in the Slack profile of whoever a turn answers; null for a
+ * turn no Slack message asked for, and when Slack does not say.
+ */
+export function slackTimeZoneOf(deps: {
+  db: Database;
+  appStore: Parameters<typeof agentSlackBotToken>[0]["apps"];
+  secrets: SecretStoreSource;
+  slack: SlackTimeZoneApi;
+  logger: { warn(message: string, fields: Record<string, unknown>): void };
+}): NonNullable<ReadToolDeps["timeZoneOf"]> {
+  return async ({ turnId, workspaceId, agentId }) => {
+    const slackUserId = await slackAskerOf(deps.db, turnId);
+    if (slackUserId === null) return null;
+    try {
+      const token = await agentSlackBotToken(
+        { apps: deps.appStore, secrets: deps.secrets() },
+        workspaceId,
+        agentId,
+      );
+      return token === null
+        ? null
+        : await deps.slack.timeZoneOf(token, slackUserId);
+    } catch (error) {
+      deps.logger.warn("Slack time zone not read for a routine", {
+        turn_id: turnId,
+        error: error instanceof Error ? error.name : "error",
+      });
+      return null;
+    }
+  };
+}
+
+/**
  * A turn's read tools, answered here: the runtime holds no Slack token. The
  * agent's own turns read its repositories through the GitHub gate. Beside
  * them, what a topic's live session read, in this process's memory, and the
@@ -65,12 +102,15 @@ export function wireConversationReads(
       | "serversOnOf"
       | "contexts"
       | "sharingOf"
-    > & {
+      | "timeZoneOf"
+    > &
+    Omit<Parameters<typeof slackTimeZoneOf>[0], "logger"> & {
       db: Parameters<typeof agentRepositoriesOn>[0];
       gate: Parameters<typeof waitReaderOf>[1];
       logger: NonNullable<
         Parameters<typeof createTopicSessionChecks>[0]["logger"]
-      >;
+      > &
+        Parameters<typeof slackTimeZoneOf>[0]["logger"];
     },
 ) {
   const { store } = deps;
@@ -124,6 +164,7 @@ export function wireConversationReads(
       repositories: repositories.reads,
       repositoriesOf: agentRepositoriesOn(deps.db, deps.catalog),
       serversOnOf: agentServersOn(workspaceMcp),
+      timeZoneOf: slackTimeZoneOf(deps),
       sharingOf,
     }),
   };

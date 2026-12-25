@@ -537,6 +537,11 @@ export interface SlackBotUserApi {
   botUserOf(token: string, botId: string): Promise<string | null>;
 }
 
+/** `users.info`, read for the IANA time zone of a profile; null when it gives none. */
+export interface SlackTimeZoneApi {
+  timeZoneOf(token: string, userId: string): Promise<string | null>;
+}
+
 /** `conversations.info`, read for whether another organization shares it. */
 export interface SlackChannelSharingApi {
   channelSharing(
@@ -734,6 +739,10 @@ const userImageAnswer = z.object({
   }),
 });
 
+const userTimeZoneAnswer = z.object({
+  user: z.object({ tz: z.string().min(1).max(128).nullish() }),
+});
+
 const userInfoAnswer = z.object({
   user: z.object({
     id: slackId,
@@ -927,6 +936,7 @@ export function createSlackBotApi(
   SlackPeopleDirectoryApi &
   SlackChannelMemberApi &
   SlackBotUserApi &
+  SlackTimeZoneApi &
   SlackChannelSharingApi &
   SlackThreadApi &
   SlackChannelHistoryApi &
@@ -1006,6 +1016,15 @@ export function createSlackBotApi(
         topic: channel.topic?.value ?? "",
         purpose: channel.purpose?.value ?? "",
       };
+    },
+
+    async timeZoneOf(token, userId) {
+      const { user } = await call(
+        "users.info",
+        { token, body: new URLSearchParams({ user: userId }) },
+        userTimeZoneAnswer,
+      );
+      return user.tz ?? null;
     },
 
     async botUserOf(token, botId) {

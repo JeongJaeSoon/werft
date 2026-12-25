@@ -69,6 +69,11 @@ export type ConversationTaskDraft = {
 export type ConversationTurnSurfaceSubject = {
   subject: AuthorizationSubject;
   slackUserId: string;
+  /**
+   * Of an answer to what the agent asked back about a request: the post that
+   * request was first made in.
+   */
+  firstAskedTs?: string;
 };
 
 /** A mention turn whose spawn_task decision has had no effect yet. */

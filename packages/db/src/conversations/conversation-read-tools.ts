@@ -86,14 +86,20 @@ const taskDraftOf = (
 const routineDraftOf = (
   decision: Extract<ConversationDecision, { tool: "propose_routine" }>,
   sources: ConversationRoutineDraft["sources"],
-): ConversationRoutineDraft => ({
-  name: normalizeSessionTitle(decision.name),
-  instructions: decision.instructions,
-  schedule: decision.schedule,
-  timeZone: decision.time_zone,
-  runTokenMax: decision.run_token_max ?? null,
-  sources,
-});
+): ConversationRoutineDraft => {
+  const { time_zone: timeZone } = decision;
+  if (timeZone === undefined) {
+    throw new Error("A routine's draft is written with no time zone settled");
+  }
+  return {
+    name: normalizeSessionTitle(decision.name),
+    instructions: decision.instructions,
+    schedule: decision.schedule,
+    timeZone,
+    runTokenMax: decision.run_token_max ?? null,
+    sources,
+  };
+};
 
 type AdmitRow = ToolTurnRow & {
   state: string;

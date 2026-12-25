@@ -57,7 +57,6 @@ import {
   slackBatchCallerOf,
   slackCallerOf,
 } from "./slack-decision.ts";
-import { slackReactedMessage } from "./slack-emoji-ask.ts";
 import { typedSlackText } from "./slack-entities.ts";
 import { SLACK_SEARCH_PASS_FIELD } from "./slack-events-service.ts";
 import { tryPlanBlock } from "./slack-fold-trial.ts";
@@ -93,6 +92,7 @@ import {
   type SlackPostFile,
   withoutFileNames,
 } from "./slack-post-files.ts";
+import { slackMessageAbout, slackPostsAbout } from "./slack-question-answer.ts";
 import { answersQuestion } from "./slack-question-reply.ts";
 import {
   type BatchPost,
@@ -1203,6 +1203,8 @@ export function createSlackSessionHandler(
           next.bot_id !== undefined ||
           next.user === agent.botUserId ||
           agent.werftBotUserIds.includes(next.user) ||
+          // One about other posts goes on its own, with them.
+          (next.reacted ?? next.answered) !== undefined ||
           // The kind this one's event said, or Slack said of the channel
           // just now; a post saying another goes on its own.
           (next.channel_type !== undefined &&
@@ -1930,8 +1932,9 @@ export function createSlackSessionHandler(
       !fromBot &&
       event.thread_ts !== undefined &&
       event.thread_ts !== event.ts &&
-      // An emoji asks outright, with no words for M1 to judge.
-      reacted === undefined
+      // An emoji asks outright, with no words for M1 to judge, which judged
+      // an answer already.
+      (reacted ?? event.answered) === undefined
     ) {
       const routed = await boundReplyRoute(sessionId, found.id, mentioned);
       if (routed !== "current_path" && routed !== "session") {
@@ -2387,9 +2390,7 @@ export function createSlackSessionHandler(
     const message =
       batch !== undefined
         ? slackBatchMessage(batch.posts)
-        : reacted === undefined
-          ? words
-          : slackReactedMessage(words, reacted);
+        : slackMessageAbout(words, event);
     if (!messageTextSchema.safeParse(message).success) {
       const on = { ...asked, botToken, notice, decision, requestId, message };
       await continueOnMention(deps, mentioned && !fromBot && route, on);
@@ -2399,17 +2400,10 @@ export function createSlackSessionHandler(
     const files = fromBot
       ? {}
       : filesOfOurs(event.files, slackUserKindOf(user, claim.teamId));
-    // What the emoji is on goes with the ask, as read under its writer.
-    const about =
-      reacted === undefined
-        ? []
-        : [
-            {
-              ts: reacted.ts,
-              slackUserId: reacted.user,
-              ...(reacted.files === undefined ? {} : { files: reacted.files }),
-            },
-          ];
+    // What the emoji is on, or the request an answer goes on, goes with the
+    // ask, as read under its writer.
+    const about = slackPostsAbout(event);
+    const firstAskedTs = event.answered?.posts[0]?.ts;
     const standingsNow = (posts: Parameters<typeof standingsOf>[2]) =>
       standingsOf(
         deps,
@@ -2437,7 +2431,7 @@ export function createSlackSessionHandler(
       // Only where the thread's work closed: the mentions its close let go
       // together are one turn. Elsewhere each is its own.
       const released =
-        reacted === undefined &&
+        about.length === 0 &&
         (
           await deps.sessionLinks.closedSessions(
             agent.installationId,
@@ -2455,11 +2449,11 @@ export function createSlackSessionHandler(
         text: message,
         written: writtenBy(about, await standingsNow(about)),
         // Deleted, it ends the turn as the asking post would.
-        ...(reacted === undefined
+        ...(about.length === 0
           ? {}
           : {
               carried: {
-                posts: [reacted.ts],
+                posts: about.map((post) => post.ts),
                 mentions: [],
                 inboundEventIds: [],
               },
@@ -2470,7 +2464,11 @@ export function createSlackSessionHandler(
         decision.actorUserId,
         text,
         event.user
-          ? { subject: decision.subject, slackUserId: event.user }
+          ? {
+              subject: decision.subject,
+              slackUserId: event.user,
+              ...(firstAskedTs === undefined ? {} : { firstAskedTs }),
+            }
           : null,
         taken,
       );
@@ -2542,7 +2540,7 @@ export function createSlackSessionHandler(
       if (fromBot) {
         if (await botTalkWaits(deps, claim, link, sessionId, event.ts)) return;
       } else if (
-        reacted === undefined &&
+        about.length === 0 &&
         (await answersQuestion(deps, {
           caller,
           sessionId,
@@ -2652,7 +2650,7 @@ export function createSlackSessionHandler(
                 },
           origin: messageOrigin(slackMessage, {
             topic: { topicId, engagement: openedAs },
-            ...(reacted === undefined
+            ...(about.length === 0
               ? { written: authors.written }
               : {
                   ...authors,
@@ -2701,7 +2699,7 @@ export function createSlackSessionHandler(
             },
             ...(batch === undefined &&
             attached.length === 0 &&
-            reacted === undefined
+            about.length === 0
               ? { written: authors.written }
               : {
                   ...authors,

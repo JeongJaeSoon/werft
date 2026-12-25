@@ -1,0 +1,256 @@
+import { describe, expect, test } from "bun:test";
+import { CONVERSATION_TURN_TEXT_MAX } from "@werft-ai/contracts";
+import type { AskedTurn } from "@werft-ai/platform";
+import type { SlackThreadMessage } from "./slack-config-api.ts";
+import {
+  recordQuestionAnswer,
+  slackAnsweredSchema,
+  slackMessageAbout,
+  slackPostsAbout,
+  slackQuestionTo,
+} from "./slack-question-answer.ts";
+
+const BOT = "U0BOT";
+const ASKER = "U0ASKER";
+const says = (
+  ts: string,
+  user: string,
+  text: string,
+  over: Partial<SlackThreadMessage> = {},
+): SlackThreadMessage => ({ ts, user, text, ...over });
+const turn = (askedTs: string, answeredTs: string | null): AskedTurn => ({
+  askedTs,
+  answeredTs,
+  installationId: "inst",
+});
+
+const root = says("1.0", ASKER, `<@${BOT}> every morning at 10`);
+const question = says("1.5", BOT, "Which repository should I look at?");
+const answer = says("2.0", ASKER, "acme/web");
+const TURNS = [turn("1.0", "1.5")];
+
+const read = (
+  messages: SlackThreadMessage[],
+  options: {
+    turns?: AskedTurn[];
+    slackUserId?: string;
+    nextCursor?: string;
+    ts?: string;
+  } = {},
+) =>
+  slackQuestionTo(
+    {
+      threadReplies: async () => ({
+        messages,
+        nextCursor: options.nextCursor ?? null,
+      }),
+    },
+    "bot-token",
+    { channelId: "C1", threadTs: "1.0", ts: options.ts ?? "2.0" },
+    { botUserId: BOT, slackUserId: options.slackUserId ?? ASKER },
+    options.turns ?? TURNS,
+  );
+
+describe("what a reply would answer", () => {
+  test("the agent's question about what its writer asked for, with that request", async () => {
+    expect(await read([root, question, answer])).toEqual({
+      question: "Which repository should I look at?",
+      reply: answer,
+      posts: [
+        { ts: "1.0", own: false, text: root.text },
+        { ts: "1.5", own: true, text: question.text },
+      ],
+    });
+  });
+
+  test("someone else's word in between changes nothing", async () => {
+    const between = says("1.7", "U0OTHER", "acme/web is down, by the way?");
+    const found = await read([root, question, between, answer]);
+    expect(found?.question).toBe(question.text);
+    expect(found?.posts.map((post) => post.ts)).toEqual(["1.0", "1.5"]);
+  });
+
+  test("a question answered with another is followed back to the request", async () => {
+    const found = await read(
+      [
+        root,
+        question,
+        says("1.6", ASKER, "the web one"),
+        says("1.8", BOT, "acme/web or acme/web-old?"),
+        answer,
+      ],
+      { turns: [...TURNS, turn("1.6", "1.8")] },
+    );
+    expect(found?.question).toBe("acme/web or acme/web-old?");
+    expect(found?.posts.map((post) => [post.ts, post.own])).toEqual([
+      ["1.0", false],
+      ["1.5", true],
+      ["1.6", false],
+      ["1.8", true],
+    ]);
+  });
+
+  test("the request goes with its files", async () => {
+    const files = [{ id: "F1", name: "plan.pdf" }];
+    const found = await read([{ ...root, files }, question, answer]);
+    expect(found?.posts[0]?.files).toEqual(files);
+  });
+
+  test.each([
+    [
+      "the agent's last post asks nothing",
+      [root, question, says("1.8", BOT, "I put it up."), answer],
+      {},
+    ],
+    [
+      "the last post is another turn's, of someone else",
+      [root, question, says("1.8", BOT, "And which day?"), answer],
+      {},
+    ],
+    [
+      "the question was someone else's",
+      [root, question, answer],
+      { turns: [] },
+    ],
+    [
+      "the writer is not who asked for the turn",
+      [root, question, says("2.0", "U0OTHER", "acme/web")],
+      { slackUserId: "U0OTHER" },
+    ],
+    [
+      "the request was deleted",
+      [question, answer],
+      { turns: [turn("1.2", "1.5")] },
+    ],
+    ["the reply was deleted", [root, question], {}],
+    [
+      "a bot posted the reply",
+      [root, question, { ...answer, botId: "B0APP" }],
+      {},
+    ],
+    [
+      "the thread goes past one page",
+      [root, question, answer],
+      { nextCursor: "n" },
+    ],
+    ["the agent wrote nothing", [root, answer], {}],
+    ["it starts the thread", [root], { ts: "1.0" }],
+  ])("nothing, when %s", async (_when, messages, options) => {
+    expect(await read(messages as SlackThreadMessage[], options)).toBeNull();
+  });
+});
+
+describe("an answer handed to the inbox", () => {
+  const recorded = async (reply: SlackThreadMessage) => {
+    const events: Record<string, unknown>[] = [];
+    await recordQuestionAnswer(
+      {
+        record: (async (event: Record<string, unknown>) => {
+          events.push(event);
+        }) as never,
+      },
+      {
+        workspaceId: "ws",
+        agentId: "agent",
+        slackAppId: "sa",
+        appId: "A1",
+        teamId: "T1",
+        channelId: "C1",
+        threadTs: "1.0",
+        botUserId: BOT,
+      },
+      {
+        question: question.text,
+        reply,
+        posts: [
+          { ts: "1761300000.000100", own: false, text: root.text },
+          { ts: "1761300001.000100", own: true, text: question.text },
+        ],
+      },
+    );
+    return events;
+  };
+  const reply = { ...answer, ts: "1761300005.123456" };
+
+  test("is its writer's mention of the agent, one of a person for a question", async () => {
+    const [event] = await recorded(reply);
+    expect(event).toMatchObject({
+      eventId: `answer:agent:C1:1761300001.000100:${ASKER}`,
+      eventType: "app_mention",
+      eventTime: new Date(1761300005123),
+      conversationKey: "sa:C1:1.0",
+      payload: {
+        team_id: "T1",
+        api_app_id: "A1",
+        event: {
+          type: "app_mention",
+          channel: "C1",
+          user: ASKER,
+          text: `<@${BOT}> acme/web`,
+          ts: reply.ts,
+          thread_ts: "1.0",
+        },
+      },
+    });
+    const { answered } = (
+      event as { payload: { event: { answered: unknown } } }
+    ).payload.event;
+    expect(slackAnsweredSchema.parse(answered).posts).toHaveLength(2);
+  });
+});
+
+describe("what a turn reads of an answer", () => {
+  const posts = [
+    {
+      ts: "1.0",
+      own: false,
+      text: "every morning at 10\nlook at CI &amp; issues",
+      files: [{ id: "F1", name: null }],
+    },
+    { ts: "1.5", own: true, text: question.text },
+  ];
+
+  test("its words, then the request in its writer's words and the question", () => {
+    const text = slackMessageAbout("acme/web", {
+      user: ASKER,
+      answered: { posts },
+    });
+    expect(text.startsWith("acme/web\n\nThis answers what you asked")).toBe(
+      true,
+    );
+    expect(text).toEndWith(
+      "They wrote:\n> every morning at 10\n> look at CI & issues\n\nYou asked back:\n> Which repository should I look at?",
+    );
+  });
+
+  test("a long exchange is cut to what a turn takes, the answer whole", () => {
+    const text = slackMessageAbout("acme/web", {
+      user: ASKER,
+      answered: {
+        posts: [
+          {
+            ts: "1.0",
+            own: false,
+            text: "\u{1F600}".repeat(CONVERSATION_TURN_TEXT_MAX),
+          },
+          ...posts.slice(1),
+        ],
+      },
+    });
+    expect(text.length).toBeLessThanOrEqual(CONVERSATION_TURN_TEXT_MAX);
+    expect(text).toStartWith("acme/web\n\n");
+    expect(text).toEndWith("\n> …");
+    expect(text).not.toMatch(/[\u{D800}-\u{DFFF}]/u);
+  });
+
+  test("a message about nothing is its words", () => {
+    expect(slackMessageAbout("hi", { user: ASKER })).toBe("hi");
+    expect(slackPostsAbout({ user: ASKER })).toEqual([]);
+  });
+
+  test("the writer's posts of it go with the turn, the agent's own do not", () => {
+    expect(slackPostsAbout({ user: ASKER, answered: { posts } })).toEqual([
+      { ts: "1.0", slackUserId: ASKER, files: [{ id: "F1", name: null }] },
+    ]);
+  });
+});

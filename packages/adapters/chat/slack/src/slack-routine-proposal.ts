@@ -84,6 +84,14 @@ const COPY: Readonly<
       noAskAgain: string;
       counts: string;
       runTokenMax: string;
+      // The lines that speak of runs, where the draft runs once.
+      onlyOnce: {
+        placeChannel: string;
+        placeThread: string;
+        noAskAgain: string;
+        runTokenMax: string;
+        lookAroundPlace: string;
+      };
       started: string;
       once: string;
       daily: string;
@@ -117,6 +125,14 @@ const COPY: Readonly<
     counts:
       "이 에이전트에 켜진 정해진 시간 실행 {on}개, 하루 예상 {runs}번 (이것을 켜면)",
     runTokenMax: "한 회차 최대 토큰 {tokens}. 넘기면 하던 턴을 마치고 멈춰요",
+    onlyOnce: {
+      placeChannel: "이 채널에 새 스레드",
+      placeThread: "이 스레드",
+      noAskAgain: "켜면 정해진 시각에 다시 묻지 않고 한 번만 실행해요",
+      runTokenMax: "최대 토큰 {tokens}. 넘기면 하던 턴을 마치고 멈춰요",
+      lookAroundPlace:
+        "이 스레드가 아니라 이 채널에 새 글로, 할 만한 일을 찾았을 때만",
+    },
     started: "켜짐",
     once: "{date} {time} 한 번",
     daily: "매일 {time}",
@@ -155,6 +171,15 @@ const COPY: Readonly<
       "このエージェントで有効な定期実行 {on}件、1日の予定 {runs}回（これを開始した場合）",
     runTokenMax:
       "1回あたりの最大トークン {tokens}。超えると実行中のターンを終えて停止します",
+    onlyOnce: {
+      placeChannel: "このチャンネルに新しいスレッド",
+      placeThread: "このスレッド",
+      noAskAgain: "開始すると、決めた時刻に確認せず1回だけ実行します",
+      runTokenMax:
+        "最大トークン {tokens}。超えると実行中のターンを終えて停止します",
+      lookAroundPlace:
+        "このスレッドではなくこのチャンネルに新しい投稿で、やる価値のある作業を見つけたときだけ",
+    },
     started: "開始済み",
     once: "{date} {time} に1回",
     daily: "毎日 {time}",
@@ -194,6 +219,16 @@ const COPY: Readonly<
       "This agent would have {on} scheduled runs on, about {runs} runs a day",
     runTokenMax:
       "Up to {tokens} tokens per run. Past that, it finishes its turn and stops",
+    onlyOnce: {
+      placeChannel: "A new thread in this channel",
+      placeThread: "This thread",
+      noAskAgain:
+        "Once started, it runs one time at the set time, without asking again",
+      runTokenMax:
+        "Up to {tokens} tokens. Past that, it finishes its turn and stops",
+      lookAroundPlace:
+        "A new post in this channel, not this thread, only when it finds work worth doing",
+    },
     started: "Started",
     once: "Once on {date} at {time}",
     daily: "Every day at {time}",
@@ -302,18 +337,20 @@ function draftBlocks(
   draft: SlackRoutineDraft,
 ): unknown[] {
   const copy = COPY[locale];
-  const { lookAround } = copy;
+  const { lookAround, onlyOnce } = copy;
+  const once = draft.schedule.kind === "once";
+  const runs = once ? onlyOnce : copy;
   const tokens = new Intl.NumberFormat(locale);
   const lines = [
     ...(draft.sources === undefined ? [] : [lookAround.readsOnly]),
-    copy.noAskAgain,
+    runs.noAskAgain,
     fill(copy.counts, {
       on: tokens.format(draft.counts.on),
       runs: tokens.format(draft.counts.runsWithinDay),
     }),
     ...(draft.runTokenMax === null
       ? []
-      : [fill(copy.runTokenMax, { tokens: tokens.format(draft.runTokenMax) })]),
+      : [fill(runs.runTokenMax, { tokens: tokens.format(draft.runTokenMax) })]),
   ];
   return [
     { type: "section", text: plain(text) },
@@ -329,9 +366,12 @@ function draftBlocks(
         draft.sources === undefined
           ? field(
               copy.place,
-              draft.threadTs === null ? copy.placeChannel : copy.placeThread,
+              draft.threadTs === null ? runs.placeChannel : runs.placeThread,
             )
-          : field(lookAround.place, lookAround.placeChannel),
+          : field(
+              lookAround.place,
+              once ? onlyOnce.lookAroundPlace : lookAround.placeChannel,
+            ),
       ],
     },
     ...(draft.sources === undefined

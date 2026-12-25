@@ -1,0 +1,115 @@
+import {
+  createPostgresSlackInboundEventStore,
+  type Database,
+  findAgentSlackApp,
+  inboundEventTime,
+  turnsAskedBy,
+} from "@werft-ai/db";
+import type { OpenQuestions, SecretStore } from "@werft-ai/platform";
+import {
+  recordQuestionAnswer,
+  type SlackThreadApi,
+  slackAnswerEventId,
+  slackBotToken,
+  slackPostedAt,
+  slackQuestionTo,
+  slackTsBefore,
+} from "./chat-slack.ts";
+
+/**
+ * What the agent asked a reply's writer back, read over PostgreSQL and the
+ * reply's Slack thread. Each question takes one answer of one person: the
+ * first, or their mention of the agent before it. An answer goes to the inbox the
+ * Slack role reads, as its writer's mention.
+ */
+export function slackOpenQuestions(deps: {
+  db: Database;
+  secrets: () => SecretStore;
+  slack: Pick<SlackThreadApi, "threadReplies">;
+}): OpenQuestions {
+  const { db } = deps;
+  const inbox = createPostgresSlackInboundEventStore(db);
+  return {
+    async openTo({ subject, replier, botUserIds }) {
+      const { workspaceId, agentId, teamId, channelId, threadTs, topicId } =
+        subject;
+      const ts = subject.posts[0]?.ts;
+      const botUserId = botUserIds?.[0];
+      if (
+        ts === undefined ||
+        threadTs === undefined ||
+        topicId === null ||
+        replier === undefined ||
+        botUserId === undefined
+      ) {
+        return null;
+      }
+      const turns = await turnsAskedBy(db, {
+        workspaceId,
+        agentId,
+        topicId,
+        slackUserId: replier,
+      });
+      // Most replies are no one's it asked back: Slack is not read for them.
+      const latest = turns
+        .filter(({ answeredTs }) => answeredTs !== null)
+        .at(-1);
+      if (latest === undefined) return null;
+      const { installationId } = latest;
+      const app = await findAgentSlackApp(db, { installationId, agentId });
+      if (app === null) return null;
+      const token = await slackBotToken(
+        deps.secrets(),
+        workspaceId,
+        app.slackAppId,
+      );
+      if (token === null) return null;
+      const exchange = await slackQuestionTo(
+        deps.slack,
+        token,
+        { channelId, threadTs, ts },
+        { botUserId, slackUserId: replier },
+        turns,
+      );
+      const questionTs = exchange?.posts.at(-1)?.ts;
+      if (exchange === null || questionTs === undefined) return null;
+      const answeredAt = await inboundEventTime(
+        db,
+        app.appId,
+        slackAnswerEventId({
+          agentId,
+          channelId,
+          questionTs,
+          slackUserId: replier,
+        }),
+      );
+      const taken = answeredAt?.getTime() === slackPostedAt(ts).getTime();
+      // By where they stand in the thread, so a reply judged late or judged
+      // again reads as it did.
+      const calledSince = turns.some(
+        ({ askedTs }) =>
+          slackTsBefore(questionTs, askedTs) && slackTsBefore(askedTs, ts),
+      );
+      if (!taken && (answeredAt !== null || calledSince)) return null;
+      return {
+        text: exchange.question,
+        ...(taken ? { taken } : {}),
+        async answered() {
+          await recordQuestionAnswer(
+            inbox,
+            {
+              workspaceId,
+              agentId,
+              ...app,
+              teamId,
+              channelId,
+              threadTs,
+              botUserId,
+            },
+            exchange,
+          );
+        },
+      };
+    },
+  };
+}

@@ -37,6 +37,7 @@ import {
   summaryTextFits,
 } from "./m1-judge.ts";
 import { namesOnlyOthers } from "./named-in-post.ts";
+import { type OpenQuestions, openQuestionTo } from "./open-question.ts";
 import type {
   ChannelSummaryWriteResult,
   NewChannelSummaryLine,
@@ -867,6 +868,8 @@ type ReplyJudgmentDeps = {
   speaker?: M1Speaker;
   /** Starts the open proposal of a reply read as `start`, in place of a turn. */
   proposals?: M1ProposalStarter;
+  /** Unset: no reply is read as an answer to what the agent asked back. */
+  questions?: OpenQuestions;
   logger: {
     warn(message: string, fields?: Readonly<Record<string, unknown>>): void;
   } & VoidLogger;
@@ -905,6 +908,7 @@ async function judgeReply(
       ...(claimed.lastAttempt === undefined
         ? {}
         : { firstAttempt: claimed.lastAttempt + 1 }),
+      questionTo: () => openQuestionTo(deps, claimed),
     });
     judged = {
       claimed,
@@ -1043,7 +1047,10 @@ async function answerReply(
   const { subject } = claimed;
   const btw = subject.grade === "m1_to_task" && record.taskReplyKind === "btw";
   await startAnswer(deps, claimed.id, async () => {
-    if (record.taskReplyKind === "start") {
+    if (record.answers !== undefined) {
+      // Its writer called the agent with it: their turn, not the agent's own.
+      await record.answers.answered();
+    } else if (record.taskReplyKind === "start") {
       // Its thread's proposal is started, or not: no conversation turn.
       await startProposal(deps, claimed, record, target);
     } else if (
@@ -1216,6 +1223,7 @@ export function createM1JudgmentRunner(deps: {
   /** Unset: judgments are recorded and nothing more. */
   speaker?: M1Speaker;
   proposals?: M1ProposalStarter;
+  questions?: OpenQuestions;
   logger: {
     info(message: string, fields?: Readonly<Record<string, unknown>>): void;
     warn(message: string, fields?: Readonly<Record<string, unknown>>): void;
@@ -1248,6 +1256,7 @@ export function createM1JudgmentRunner(deps: {
     judge: deps.judge,
     ...(deps.speaker === undefined ? {} : { speaker: deps.speaker }),
     ...(deps.proposals === undefined ? {} : { proposals: deps.proposals }),
+    ...(deps.questions === undefined ? {} : { questions: deps.questions }),
     logger: deps.logger,
     onWait,
   };

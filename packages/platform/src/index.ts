@@ -176,6 +176,7 @@ export * from "./conversations/judgment-batches.ts";
 export * from "./conversations/m1-judge.ts";
 export * from "./conversations/m1-judgments.ts";
 export * from "./conversations/named-in-post.ts";
+export * from "./conversations/open-question.ts";
 export * from "./conversations/summary-folds.ts";
 export * from "./conversations/provider-call-grade.ts";
 export * from "./access-control/conversation-follow-ups.ts";

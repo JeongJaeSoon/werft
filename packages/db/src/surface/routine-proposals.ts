@@ -76,9 +76,10 @@ export function createPostgresConversationRoutineProposals(
                   AND sa.agent_id = t.agent_id) AS slack_app_id,
               tp.slack_channel_id AS channel_id,
               tp.slack_thread_ts AS thread_ts,
-              (SELECT min(e.ts) FROM conversation_engagements e
+              COALESCE(t.slack_subject ->> 'firstAskedTs',
+                (SELECT min(e.ts) FROM conversation_engagements e
                 WHERE e.conversation_turn_id = t.id
-                  AND e.kind = 'mention') AS asked_ts,
+                  AND e.kind = 'mention')) AS asked_ts,
               u.display_name AS requester_name,
               ${turnNoticeLocale(sql`t`, sql`NULL`)} AS fixed_locale,
               u.locale AS person_locale,
@@ -133,11 +134,14 @@ export function createPostgresConversationRoutineProposals(
         });
         if (card === null) return settle("no_run_left");
         // The topic's thread is the mention's own when it was asked at the
-        // top of the channel. A look-around proposes in the channel wherever
-        // it was asked: it is never made for a thread.
-        const { sources } = turn.routine_draft;
+        // top of the channel: runs that repeat each get a thread there, and
+        // one that runs once answers where it was asked. A look-around
+        // proposes in the channel wherever it was asked: it is never made
+        // for a thread.
+        const { sources, schedule } = turn.routine_draft;
         const runThreadTs =
-          sources !== undefined || turn.asked_ts === turn.thread_ts
+          sources !== undefined ||
+          (turn.asked_ts === turn.thread_ts && schedule.kind !== "once")
             ? null
             : turn.thread_ts;
         // The zone by the name it is known by here.

@@ -1022,6 +1022,79 @@ describe("a channel shared with another organization (Slack Connect): unheard un
   });
 });
 
+describe("a reply that answers what the agent asked its writer back", () => {
+  const posts = [
+    { ts: "1.0", own: false, text: "every morning at 10" },
+    { ts: "1.5", own: true, text: "Which repository?" },
+  ];
+  const answerBy = (user: string, ts: string) => ({
+    ...mentionBy(user, ts, "acme/web", "1.0"),
+    answered: { posts },
+  });
+
+  test("is its writer's turn, with the request it goes on and where that was asked", async () => {
+    const thread = sharedChannelHandler({ sharing: "internal" });
+    await thread.receive(answerBy(MEMBER, "2.0"));
+    const wrote = (ts: string) => ({
+      place: { teamId: TEAM, channelId: "C1", ts },
+      writer: { kind: "slack_user", id: MEMBER },
+    });
+    expect(thread.turns).toMatchObject([
+      {
+        message: { ts: "2.0" },
+        surfaceSubject: { slackUserId: MEMBER, firstAskedTs: "1.0" },
+        carried: { posts: ["1.0"], mentions: [], inboundEventIds: [] },
+        written: [wrote("2.0"), wrote("1.0")],
+      },
+    ]);
+    expect(thread.turns[0]?.text).toStartWith("acme/web\n");
+    expect(thread.turns[0]?.text).toContain("> every morning at 10");
+    expect(thread.turns[0]?.text).toContain("> Which repository?");
+  });
+
+  test.each([
+    ["a member", MEMBER, "internal"],
+    ["a member, the channel shared", MEMBER, "external"],
+    ["someone linked to no one", "U0STRANGER", "internal"],
+    ["someone of another organization", PARTNER, "external"],
+  ] as const)(
+    "is decided as a mention by the same person is: %s",
+    async (_who, user, sharing) => {
+      const decided = async (event: Record<string, unknown>) => {
+        const thread = sharedChannelHandler({ sharing });
+        await thread.receive(event);
+        return {
+          turns: thread.turns.length,
+          decisions: thread.decisions.map(({ decision, request }) => ({
+            action: request.action,
+            outcome: decision.outcome,
+            reason: decision.reason_code,
+          })),
+        };
+      };
+      expect(await decided(answerBy(user, "2.0"))).toEqual(
+        await decided(mentionBy(user, "2.0", "acme/web", "1.0")),
+      );
+    },
+  );
+
+  test("behind another's mention in a thread whose work closed, it is its own turn, with its request", async () => {
+    const thread = sharedChannelHandler({
+      sharing: "internal",
+      closedWork: true,
+    });
+    await thread.receive(mentionBy(COLLEAGUE, "1.9", "look again", "1.0"), [
+      answerBy(MEMBER, "2.0"),
+    ]);
+    expect(thread.turns.map((turn) => turn.carried)).toEqual([undefined]);
+    // Nor does it take those behind it into its own.
+    await thread.receive(answerBy(MEMBER, "2.0"), [
+      postBy(COLLEAGUE, "2.1", "and the docs", "1.0"),
+    ]);
+    expect(thread.turns[1]?.carried?.posts).toEqual(["1.0"]);
+  });
+});
+
 describe("what a mention's turn is started with", () => {
   test("the search pass its event was kept with, and none when it had none", async () => {
     const { receive, turns } = sharedChannelHandler({ sharing: "internal" });

@@ -217,6 +217,55 @@ describe("a routine's draft card", () => {
     );
   });
 
+  test.each([
+    [
+      "ko",
+      "이 채널에 새 스레드",
+      "이 스레드",
+      "켜면 정해진 시각에 다시 묻지 않고 한 번만 실행해요",
+      "최대 토큰 5,000. 넘기면 하던 턴을 마치고 멈춰요",
+      "이 스레드가 아니라 이 채널에 새 글로, 할 만한 일을 찾았을 때만",
+    ],
+    [
+      "ja",
+      "このチャンネルに新しいスレッド",
+      "このスレッド",
+      "開始すると、決めた時刻に確認せず1回だけ実行します",
+      "最大トークン 5,000。超えると実行中のターンを終えて停止します",
+      "このスレッドではなくこのチャンネルに新しい投稿で、やる価値のある作業を見つけたときだけ",
+    ],
+    [
+      "en",
+      "A new thread in this channel",
+      "This thread",
+      "Once started, it runs one time at the set time, without asking again",
+      "Up to 5,000 tokens. Past that, it finishes its turn and stops",
+      "A new post in this channel, not this thread, only when it finds work worth doing",
+    ],
+  ] as const)(
+    "one that runs once speaks of one run, and says where that one answers (%s)",
+    (locale, channel, thread, asksNoMore, tokens, lookAround) => {
+      const once: Partial<SlackRoutineDraft> = {
+        schedule: {
+          kind: "once",
+          date: date("2026-12-24"),
+          time: time("10:00"),
+        },
+        runTokenMax: 5000,
+      };
+      const placeOf = (over: Partial<SlackRoutineDraft>) =>
+        fieldsOf(card({ ...once, ...over }, locale))[3]?.split("\n")[1];
+      expect(placeOf({})).toBe(channel);
+      expect(placeOf({ threadTs: "1765000000.000100" })).toBe(thread);
+      expect(placeOf({ sources: [{ kind: "ci", name: "acme/app" }] })).toBe(
+        lookAround,
+      );
+      const lines = contextOf(card(once, locale));
+      expect(lines[0]).toBe(asksNoMore);
+      expect(lines[2]).toBe(tokens);
+    },
+  );
+
   test("a look-around's says which places it reads, that it only proposes in the channel, and never as a task", () => {
     const sources: SlackRoutineDraft["sources"] = [
       { kind: "code", name: "acme/app" },

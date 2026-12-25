@@ -59,6 +59,12 @@ export * from "./slack-prompts.ts";
 export type { TaskProposalStarter } from "./slack-proposal-notice.ts";
 export { PROPOSAL_NOTICES } from "./slack-proposal-notice.ts";
 export * from "./slack-publish-notice.ts";
+export {
+  recordQuestionAnswer,
+  slackAnswerEventId,
+  slackPostedAt,
+  slackQuestionTo,
+} from "./slack-question-answer.ts";
 export * from "./slack-reaction.ts";
 export {
   batchAsksFor,
@@ -83,6 +89,7 @@ export {
   BOT_TALK_HELD_MORE_LINE,
   BOT_TALK_HELD_REFERENCE_LINE,
   HELD_REPLY_REFERENCE_LINE,
+  slackTsBefore,
   withHeldReplies,
 } from "./slack-stopped-work.ts";
 export * from "./slack-system-app-api.ts";
