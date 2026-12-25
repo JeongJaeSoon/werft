@@ -456,6 +456,7 @@ export async function cancelSessionWaits(
   let taken = 0;
   for (const wait of open) {
     if (await cancelWait(tx, wait.workspace_id, wait.id, "person", now)) {
+      await dropOpenEvent(tx, wait.workspace_id, wait.id, "target_ended", now);
       taken += 1;
     }
   }
