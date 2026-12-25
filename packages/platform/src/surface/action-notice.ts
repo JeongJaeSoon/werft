@@ -56,7 +56,7 @@ const WHY_KO: Record<GitHubFailureWhy, string> = {
   internal_registry_address:
     "lock 파일에 이 설치 안에서만 쓰는 패키지 주소가 들어 있어요. 에이전트에게 공개 주소로 되돌린 뒤 다시 push해 달라고 요청하세요.",
   secret_found:
-    "commit에 비밀 값으로 보이는 것이나 에이전트가 읽을 수 없는 파일이 들어 있어 push하지 않았어요. 에이전트에게 commit에서 빼고 다시 push해 달라고 요청하세요.",
+    "commit에 비밀 값으로 보이는 것이나 에이전트가 읽을 수 없는 파일이 들어 있어 push하지 않았어요. 에이전트에게 commit에서 빼고 다시 push해 달라고 요청하세요. 이름 때문에 막은 파일은 저장소에 이미 있던 것을 옮기거나 권한만 바꿨어도 막아요. 필요하면 사람이 직접 push할 수 있어요.",
   secret_check_unfinished:
     "commit에 비밀 값이 있는지 확인을 끝내지 못해 push하지 않았어요. 에이전트에게 다시 push해 달라고 요청하세요.",
   unrelated_history:
@@ -102,6 +102,12 @@ const WHY_KO: Record<GitHubFailureWhy, string> = {
 const WHY: Record<UserLocale, Record<GitHubFailureWhy, string>> = {
   ko: WHY_KO,
   ...GITHUB_FAILURE_WORDS,
+};
+
+const FILES: Record<UserLocale, string> = {
+  ko: "막은 파일",
+  ja: "止めたファイル",
+  en: "Files",
 };
 
 const PUSH_FAILED: Record<UserLocale, (notice: ActionNotice) => string> = {
@@ -170,7 +176,10 @@ export function actionNoticeText(
 ): string {
   const language = locale ?? DEFAULT_USER_LOCALE;
   const text = COPY[language][notice.result](notice);
-  return actionFailureOf(notice) === null
-    ? text
-    : `${text}\n${WHY[language][githubFailureWhy(notice.reason)]}`;
+  if (actionFailureOf(notice) === null) return text;
+  const why = `${text}\n${WHY[language][githubFailureWhy(notice.reason)]}`;
+  if (notice.files === undefined || notice.files.length === 0) return why;
+  // As code, so that no name reads as a link or a style.
+  const names = notice.files.map((file) => `\`${file.replaceAll("`", "?")}\``);
+  return `${why}\n${FILES[language]}: ${names.join(", ")}`;
 }

@@ -108,6 +108,7 @@ export type TurnEventMessageKey =
   | "session.event.noApproverChannel"
   | `session.event.githubFailed.${GitHubActionFailure}`
   | `session.githubFailure.${GitHubFailureWhy}`
+  | "session.githubFailure.files"
   | "session.event.inputWaitParked"
   | "session.event.inputWaitExpired"
   | "session.event.inputWaitHeld"
@@ -446,12 +447,16 @@ export function githubActionFailureOf(
     return null;
   }
   const why = githubFailureWhy(typeof reason === "string" ? reason : null);
+  const files = Array.isArray(data.files) ? data.files.join(", ") : "";
   return [
     message(`session.event.githubFailed.${result as GitHubActionFailure}`, {
       repository: clip(repository),
       branch: clip(branch),
     }),
     message(`session.githubFailure.${why}`),
+    ...(files === ""
+      ? []
+      : [message("session.githubFailure.files", { files })]),
   ];
 }
 

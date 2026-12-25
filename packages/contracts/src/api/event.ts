@@ -262,7 +262,8 @@ export const GITHUB_ACTION_FAILURE_VALUES = [
 export type GitHubActionFailure = (typeof GITHUB_ACTION_FAILURE_VALUES)[number];
 // Written once per push or pull request that did not happen, in the
 // transaction that ends it. `reason` is a public code (githubFailureWhy says
-// it in words); nothing an agent, a person or GitHub wrote goes in.
+// it in words); nothing an agent, a person or GitHub wrote goes in, but for
+// `files`: the paths whose names kept the push back.
 export const githubActionFailedEventDataSchema = z
   .object({
     type: z.literal("system"),
@@ -272,6 +273,7 @@ export const githubActionFailedEventDataSchema = z
     repository: z.string().min(1),
     branch: z.string().min(1),
     reason: z.string().min(1).nullable(),
+    files: z.array(z.string().min(1)).optional(),
   })
   .strict();
 // `parked` when a park commits, `expired` when a parked group's last

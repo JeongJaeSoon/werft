@@ -93,7 +93,7 @@ test("auto: refused groups are denied, kept groups ask, and a sample of the secr
       "cat_local_sample",
       "Bash",
       { command: `cat ${SECRET}.local.example` },
-      "asked",
+      "ran",
     ],
     ["cat_testing", "Bash", { command: `cat ${SECRET}.testing` }, "denied"],
     ["cat_qa", "Bash", { command: `cat ${SECRET}.qa` }, "asked"],

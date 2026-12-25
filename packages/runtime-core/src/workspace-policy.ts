@@ -153,21 +153,25 @@ export type WorkspacePolicy = {
    * sample is no reason to ask a person. Outside auto the whole pattern asks.
    */
   autoEnvFiles: {
-    /** Names that ask nothing by themselves, each exactly. */
+    /**
+     * Names that ask nothing by themselves. A longer one that ends as one
+     * does is a sample too (`.env.prod.example`): the last word decides.
+     */
     samples: string[];
+    /** Names that start so ask, whatever their last word is. */
+    starts: string[];
     /**
-     * How names that usually hold values start: a shell line with one still
-     * asks. One that starts a refused name is here for the longer ones
-     * (`.env.prod.gz`).
+     * What joins a refused name's word (`heldEnvWords`) to one before it: a
+     * name that ends in both asks (`.env.acme-prod`).
      */
-    asked: string[];
-    /** What makes a sample's name another one, which still asks. */
-    sampleEnds: string[];
+    joiners: string[];
+    /** The other ends that ask. A name with none of them is judged. */
+    ends: string[];
     /**
-     * A glob or a variable the shell completes the name with, which still
-     * asks (`\*` is a literal star).
+     * What the shell completes a line with (`\*` is a literal star). A line
+     * with one anywhere asks as it does outside auto, whatever name it holds.
      */
-    unread: string[];
+    expansions: string[];
   };
   /**
    * What the Claude adapter refuses outright instead of asking: a key or
@@ -220,9 +224,10 @@ const SHAPE = {
   autoShellAllow: "list",
   autoEnvFiles: {
     samples: "list",
-    asked: "list",
-    sampleEnds: "list",
-    unread: "list",
+    starts: "list",
+    joiners: "list",
+    ends: "list",
+    expansions: "list",
   },
   refused: {
     gitShapes: "list",
@@ -277,6 +282,17 @@ export function parseWorkspacePolicy(value: unknown): WorkspacePolicy {
 
 export const WORKSPACE_POLICY: WorkspacePolicy =
   parseWorkspacePolicy(policyFile);
+
+/**
+ * The word after `refused.envFile` in each refused name (`prod`). A longer
+ * name that ends in one (`.env.acme-prod`) is a person's to open.
+ */
+export function heldEnvWords(): string[] {
+  const { envFile, envSecretNames } = WORKSPACE_POLICY.refused;
+  return envSecretNames
+    .filter((name) => !name.includes("*"))
+    .map((name) => name.slice(`${envFile}.`.length));
+}
 
 /**
  * The names a session never reads a file by, in whatever directory; `*` is

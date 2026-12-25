@@ -1,5 +1,6 @@
 import { realpathSync } from "node:fs";
 import {
+  heldEnvWords,
   refusedReadNames,
   WORKSPACE_POLICY,
   workspaceAskGroups,
@@ -135,30 +136,62 @@ const ENV_LINES_IN_AUTO = [
   ...[...policy.secretRead.readers, ...policy.fs.askWhenSecretNamed].map(
     (command) => `${command} *`,
   ),
-  ...policy.secretRead.gitReaders.map((verb) => `git *${verb}*`),
-  ...policy.git.askWhenSecretNamed.flatMap((command) => [
-    `${command} *`,
-    `git * ${command.slice("git ".length)} *`,
-  ]),
+  "git *",
 ];
+/** A refused name's word at the end of a longer name, joined to the rest. */
+const heldEnds = (word: string) =>
+  envFiles.joiners.map((joiner) => `${refused.envFile}*${joiner}${word}`);
 /**
- * What auto asks in place of `envFile*`: one rule for a line and a name, not
- * one for each way a name may start, so that the rules stay within the size
- * the engine can hand its classifier (`judged-groups.integration.test.ts`
- * holds it).
+ * What auto asks of a name written out: one rule for a line and a name, not
+ * one for each way a name may start, so that all the rules together stay
+ * within a set size (`judged-groups.integration.test.ts` holds it). A shell
+ * rule minds the case, so a word is here as it is usually written.
  */
 const ENV_NAME_ASKS_IN_AUTO = [
-  ...envFiles.asked,
-  ...envFiles.samples.flatMap((name) =>
-    envFiles.sampleEnds.map((end) => `${name}${end}*`),
-  ),
+  ...envFiles.starts.map((start) => `${start}*`),
+  ...[
+    ...heldEnvWords().flatMap((word) => [
+      ...heldEnds(word),
+      ...heldEnds(`${word.charAt(0).toUpperCase()}${word.slice(1)}`),
+      `${refused.envFile}.*${word.toUpperCase()}`,
+    ]),
+    ...envFiles.ends.map((end) => `${refused.envFile}*${end}`),
+  ].flatMap((name) => [name, ...NAME_ENDS.map((after) => `${name}${after}*`)]),
 ].flatMap((name) => ENV_LINES_IN_AUTO.map((line) => `${line}${name}`));
+
+const GIT_READ = new RegExp(
+  `^git \\*(?:${policy.secretRead.gitReaders.join("|")})\\*+`,
+);
+
+/** A name written onto an option (`-nf.env`). */
+const ON_AN_OPTION = /-\w*f$/;
+
+/**
+ * A pattern that asks outside auto, kept in auto for the lines the shell
+ * completes: with an expansion where any of its stars stands, so whether it
+ * comes before the name or after. The git readers share one rule, and a name
+ * on an option, which no sample is, asks as it stands.
+ */
+function expansionAsks(pattern: string): string[] {
+  const shared = pattern.replace(GIT_READ, "git *");
+  if (ON_AN_OPTION.test(shared.slice(0, -ENV_NAME.length))) return [shared];
+  const parts = shared.split("*");
+  return parts
+    .slice(1)
+    .flatMap((_, i) =>
+      envFiles.expansions.map(
+        (mark) =>
+          `${parts.slice(0, i + 1).join("*")}*${mark}*${parts.slice(i + 1).join("*")}`,
+      ),
+    );
+}
 
 /**
  * A pattern on a secret's name: refused, except that a name that only starts
  * with `envFile` (a sample such as `.env.example`) still asks, since the
- * shell rule syntax cannot leave the samples out of a refusal. In auto only
- * the listed names ask, so a sample and a name nobody listed are judged.
+ * shell rule syntax cannot leave the samples out of a refusal. In auto a line
+ * written out asks by its name's last word, so a sample and a name nobody
+ * listed are judged; one the shell completes asks as outside auto.
  */
 function splitSecretNamed(
   patterns: string[],
@@ -166,18 +199,18 @@ function splitSecretNamed(
   ask: string[],
   auto: boolean,
 ): void {
-  const asked = auto ? envFiles.unread : [ENV_NAME];
-  if (auto) ask.push(...ENV_NAME_ASKS_IN_AUTO);
-  for (const pattern of patterns) {
-    if (!pattern.includes(ENV_NAME)) {
-      deny.push(pattern);
-      continue;
-    }
-    // A function: `$` in a name is not a replacement pattern.
-    const named = (name: string) => pattern.replace(ENV_NAME, () => name);
-    ask.push(...asked.map(named));
-    deny.push(...ENV_REFUSED.map(named));
-  }
+  const named = patterns.filter((pattern) => pattern.includes(ENV_NAME));
+  deny.push(
+    ...patterns.filter((pattern) => !pattern.includes(ENV_NAME)),
+    ...named.flatMap((pattern) =>
+      ENV_REFUSED.map((name) => pattern.replace(ENV_NAME, name)),
+    ),
+  );
+  ask.push(
+    ...(auto
+      ? new Set([...ENV_NAME_ASKS_IN_AUTO, ...named.flatMap(expansionAsks)])
+      : named),
+  );
 }
 
 /**
@@ -187,8 +220,19 @@ function splitSecretNamed(
  */
 const ENV_EDIT_ASKS_IN_AUTO = [
   `Edit(${ENV_EDIT_PATH})`,
-  ...envFiles.samples.map((name) => `Edit(!**/${name})`),
+  ...envFiles.samples.flatMap((name) => [
+    `Edit(!**/${name})`,
+    `Edit(!**/${refused.envFile}.*${name.slice(refused.envFile.length)})`,
+  ]),
 ];
+
+/**
+ * The Read tool on a name that ends as a refused one does. Relative to the
+ * session's directory too, so that no rule repeats its path.
+ */
+const ENV_READ_ASKS = heldEnvWords()
+  .flatMap(heldEnds)
+  .map((name) => `Read(**/${name})`);
 
 /** The secrets the read patterns name, as paths under a root for `Read`. */
 function secretReadPaths(root: string): string[] {
@@ -209,7 +253,9 @@ export function workspaceRules(
   const deny: string[] = [];
   // The engine applies an Edit rule to every file-writing tool.
   const roots = workspaceRoots(cwd);
-  if (mode.auto && roots.length > 0) ask.push(...ENV_EDIT_ASKS_IN_AUTO);
+  if (roots.length > 0) {
+    ask.push(...ENV_READ_ASKS, ...(mode.auto ? ENV_EDIT_ASKS_IN_AUTO : []));
+  }
   for (const root of roots) {
     allow.push(`Edit(/${root}/**)`);
     for (const path of policy.sensitiveEditPaths) {
