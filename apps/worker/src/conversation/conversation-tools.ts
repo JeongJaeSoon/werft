@@ -153,8 +153,10 @@ const REFUSAL_FIXES: Partial<
 export const PROPOSAL_FOLDED_FIELDS = ["grounds", "plan"] as const;
 
 const PROPOSAL_SENTENCES_MAX = 2;
-// Where a sentence ends, never the dot inside a name or a number.
-const SENTENCE_END = /[.!?…]+["'”’)\]]*(?=\s|$)|[。!?]+/g;
+// Where a sentence ends: never the dot inside a name or a number or after a
+// short form, nor an ellipsis, nor the end of words quoted within a sentence.
+const SENTENCE_END =
+  /(?:(?<!\.|\b(?:e\.g|i\.e|vs|cf|No|Inc|Ltd|Corp|Co|Mr|Ms|Dr))\.(?!\.)|[!?])["'”’)\]]*(?=\s|$)|[。！？]+(?![」』])/g;
 
 /** Whether a card's words go past what it may say, by length or by shape. */
 const tooMuchToSay = (body: string) =>

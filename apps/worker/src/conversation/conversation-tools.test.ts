@@ -621,6 +621,8 @@ describe("a proposal's words on its card", () => {
   test.each([
     ["a third sentence", `${two} 끝나면 이 스레드에 적겠습니다.`],
     ["a plan under them", `${two}\n1. 기록을 읽습니다`],
+    ["a second line", "원인을 찾아보겠습니다\n기록부터 봅니다"],
+    ["four questions", "失敗しますか？直しますか？調べますか？見ますか？"],
     ["more than the card takes", "가".repeat(PROPOSAL_BODY_MAX + 1)],
   ])(
     "%s is never posted: the model says it again, in the same turn",
@@ -651,6 +653,23 @@ describe("a proposal's words on its card", () => {
     [
       "ja",
       "夜間ビルドが今週二度失敗しました。原因を調べてもよろしいでしょうか。",
+    ],
+    [
+      "quoted words",
+      "「失敗します。」と報告がありました。原因を調べてもよろしいでしょうか？",
+    ],
+    [
+      "a quoted question",
+      '"왜 실패하나요?"라는 질문이 두 번 있었습니다. 원인을 찾아보겠습니다.',
+    ],
+    ["an ellipsis", "음… 빌드가 또 실패했습니다. 음... 찾아보면 어떨까요?"],
+    [
+      "short forms",
+      "Acme Inc. hit this, e.g. in No. 12 and No. 14. Shall I look into why?",
+    ],
+    [
+      "an address",
+      "https://ci.example/?run=1 과 https://ci.example/?run=2 가 실패했습니다. 원인을 찾아보겠습니다.",
     ],
   ])("two sentences are posted as they are: %s", async (_, body) => {
     const { t, decisions } = tools(() => ({ outcome: "read", text: "{}" }));

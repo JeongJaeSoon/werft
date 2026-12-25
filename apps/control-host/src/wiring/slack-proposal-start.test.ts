@@ -549,6 +549,13 @@ describe("a look-around run's card [Start] through the API role's interactions",
       SET session_replication_role = origin`);
     const stage = await lookAroundCardStage(db, pressed, "listed");
     const { userId, slackUserId } = await stage.member();
+    // Neither the presser's language nor the agent's now is the card's.
+    await client.exec(`SET session_replication_role = replica;
+      UPDATE users SET locale = 'ko' WHERE id = '${userId}';
+      UPDATE agent_releases SET runtime_config_snapshot =
+        runtime_config_snapshot || '{"language": "ko"}'::jsonb
+        WHERE agent_id = '${pressed.agentId}';
+      SET session_replication_role = origin`);
     const wired = wiredProposalPresses(db, stage);
 
     await wired.press(slackUserId);
