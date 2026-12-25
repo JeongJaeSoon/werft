@@ -74,12 +74,17 @@ export type GitPushResult =
         | "remote_rejected"
         | "unrelated_history"
         | "attribution_mismatch"
-        | "internal_registry_address";
+        | "internal_registry_address"
+        | "secret_found"
+        | "secret_check_unfinished";
       /** Safe to log: no header, no remote output. */
       detail: string;
       /** `attribution_mismatch` only: the commits, oldest first. */
       mismatches?: AttributionMismatchDetail[];
-      /** `internal_registry_address` only: the files adding one, as git names them. */
+      /**
+       * `internal_registry_address`: the files adding one, as git names them.
+       * `secret_found`: where each is, never the value.
+       */
       files?: string[];
       /**
        * GitHub refused a change under `.github/workflows/` (no `workflows`).

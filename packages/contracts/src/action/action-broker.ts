@@ -89,6 +89,9 @@ export const ACTION_REFUSAL_CODES = {
   pull_request_merged: byPlatform,
   session_closed: byPlatform,
   session_stopped: byPlatform,
+  // The same commits stay refused until the worker makes them again.
+  secret_found: actionRefusalSpec("platform"),
+  secret_check_unfinished: actionRefusalSpec("platform", true),
   // The push request is not `pushed` yet: waiting for a person or running.
   // Calling again can succeed once it is.
   not_pushed: actionRefusalSpec("platform", true),

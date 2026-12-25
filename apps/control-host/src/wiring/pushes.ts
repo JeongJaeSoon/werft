@@ -16,6 +16,7 @@ import {
 } from "@werft-ai/platform";
 import { gitPushGrantKeyOf, routeGitPush } from "../api/egress/git-push.ts";
 import { wireGitPusher } from "./github-api.ts";
+import { gitleaksPushScanner } from "./gitleaks.ts";
 
 type ExecutorDeps = Parameters<typeof createPushExecutor>[0];
 type RunnerDeps = Parameters<typeof createPushIntentRunner>[0];
@@ -37,11 +38,11 @@ export function wirePushes(
       intents: RunnerDeps["store"];
       createFromIntent: RunnerDeps["createFromIntent"];
       sessions: SessionPushDeps["store"];
-      git: Parameters<typeof wireGitPusher>[0];
+      git: Omit<Parameters<typeof wireGitPusher>[0], "scanner">;
     },
 ) {
   const { db, logger, gate, attributions } = deps;
-  const pusher = wireGitPusher(deps.git);
+  const pusher = wireGitPusher({ ...deps.git, scanner: gitleaksPushScanner() });
   const branches = createPostgresAgentPushedBranches(db);
   const executor = createPushExecutor({ ...deps, pusher, branches }).start();
   // Makes push requests as the stored actor and approves nothing.

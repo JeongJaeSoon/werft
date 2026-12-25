@@ -3,6 +3,7 @@ export { OutsideError, UsageError } from "@werft-ai/runtime-core";
 export * from "./action/ports/capabilities.ts";
 export * from "./action/ports/forge.ts";
 export * from "./action/ports/git-push.ts";
+export * from "./action/ports/push-scan.ts";
 export * from "./action/ports/github-api.ts";
 export * from "./github/service/agent-github-service.ts";
 export * from "./extensions/mcp/agent-workspace-mcp-service.ts";
