@@ -19,10 +19,6 @@ export const workspaceSlackSystemKo = {
   "slackSystem.broken.hint":
     "{at}에 확인했습니다. 그동안의 알림은 콘솔에 남아 있고, 다시 설치해도 지난 알림을 DM으로 다시 보내지는 않습니다.",
   "slackSystem.broken.action": "다시 설치",
-  "slackSystem.uncertain.title": "앱을 새로 만들까요?",
-  "slackSystem.uncertain.hint":
-    "앞서 앱을 만들 때 Slack의 답을 받지 못했습니다. api.slack.com/apps에 이 이름의 앱이 없는지 먼저 확인하세요. 있는데 새로 만들면 같은 이름의 앱이 둘이 됩니다.",
-  "slackSystem.uncertain.action": "새로 만들고 설치",
   "slackSystem.reach": "DM을 받을 수 있는 구성원",
   "slackSystem.reach.hint":
     "Slack 계정을 연결한 활성 구성원에게만 보냅니다. 연결하지 않은 사람은 콘솔에서 봅니다. 이메일이 같다고 짐작해 보내지 않습니다.",
@@ -108,10 +104,6 @@ export const workspaceSlackSystemEn: Record<
   "slackSystem.broken.hint":
     "Found on {at}. Notices since then are in the console. Reinstalling does not send past notices again.",
   "slackSystem.broken.action": "Reinstall",
-  "slackSystem.uncertain.title": "Create the app again?",
-  "slackSystem.uncertain.hint":
-    "Slack did not answer when Werft created the app earlier. First check api.slack.com/apps for an app with this name. If it is there, creating again leaves two apps with the same name.",
-  "slackSystem.uncertain.action": "Create and install",
   "slackSystem.reach": "Members who can get a DM",
   "slackSystem.reach.hint":
     "Only active members who linked their Slack account. Others see notices in the console. Werft never guesses a person from a matching email.",
@@ -201,10 +193,6 @@ export const workspaceSlackSystemJa: Record<
   "slackSystem.broken.hint":
     "{at} に確認しました。その間の通知はコンソールに残っています。再インストールしても、過去の通知は DM で再送しません。",
   "slackSystem.broken.action": "再インストール",
-  "slackSystem.uncertain.title": "アプリを作り直しますか？",
-  "slackSystem.uncertain.hint":
-    "以前アプリを作成したとき、Slack から応答がありませんでした。まず api.slack.com/apps にこの名前のアプリがないか確認してください。残っている場合に作り直すと、同じ名前のアプリが2つになります。",
-  "slackSystem.uncertain.action": "作成してインストール",
   "slackSystem.reach": "DM を受け取れるメンバー",
   "slackSystem.reach.hint":
     "Slack アカウントを連携した有効なメンバーにのみ送ります。連携していない人はコンソールで確認します。メールアドレスの一致から推測して送ることはありません。",

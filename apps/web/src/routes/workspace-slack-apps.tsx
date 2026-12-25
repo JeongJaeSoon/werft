@@ -128,9 +128,10 @@ export function SlackApps() {
   );
 }
 
-const agentOrLinkApp = (item: MadeApp, t: Translate) =>
+/** What Slack lists the app under. */
+const nameInSlack = (item: MadeApp, workspace: string, t: Translate) =>
   item.slack_app.kind === "link"
-    ? t("slackSystem.title")
+    ? `Werft · ${workspace}`
     : (item.agent?.name ?? t("workspace.slackAppsNoAgent"));
 
 /** Apps deleted here that wait for an admin to take them out of Slack. */
@@ -144,7 +145,9 @@ function LeftInSlack({
   const { t } = useI18n();
   const { client } = useWerft();
   const cache = useQueryClient();
-  const workspaceId = useMe()?.workspace?.id ?? "";
+  const workspace = useMe()?.workspace;
+  const workspaceId = workspace?.id ?? "";
+  const nameOf = (item: MadeApp) => nameInSlack(item, workspace?.name ?? "", t);
   const recheck = useMutation({
     onMutate: () => onOutcome(null),
     mutationFn: (item: MadeApp) =>
@@ -154,7 +157,7 @@ function LeftInSlack({
         }),
       ),
     onSuccess: async ({ slack_cleanup }, item) => {
-      const name = agentOrLinkApp(item, t);
+      const name = nameOf(item);
       await cache.invalidateQueries({
         queryKey: scopedKey(client, "workspace", workspaceId, "slack-apps"),
       });
@@ -175,7 +178,7 @@ function LeftInSlack({
       {items.map((item) => (
         <RowListItem key={item.slack_app.id}>
           <SlackAppCheck
-            name={agentOrLinkApp(item, t)}
+            name={nameOf(item)}
             appId={item.slack_app.app_id}
             action={
               <Button
