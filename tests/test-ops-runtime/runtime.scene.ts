@@ -172,24 +172,30 @@ beforeAll(async () => {
     "content-type": "application/json",
     "x-requested-with": "werft-web",
   };
-  const get = <T>(path: string) => json<T>(`${apiUrl}${path}`, { headers });
   const post = <T>(path: string, body: object) =>
     json<T>(`${apiUrl}${path}`, {
       method: "POST",
       headers: { ...headers, "idempotency-key": crypto.randomUUID() },
       body: JSON.stringify(body),
     });
-  // Any key will do for the fake model.
-  for (const id of ["fake-messages", "fake-decisions"])
-    await post(`/v1/installation/settings/connections/${id}/credential`, {
-      value: crypto.randomUUID(),
-    });
-  const me = await get<{ user: { id: string }; workspace: { id: string } }>(
-    "/v1/auth/me",
+  // The model connection, as an admin makes it; any key will do for the fake.
+  const CONNECTIONS = "/v1/installation/settings/connections";
+  const connection = { id: "scene", model: "claude-sonnet-5" };
+  await post(CONNECTIONS, {
+    id: connection.id,
+    kind: "anthropic",
+    endpoint: "http://fake-messages:4010",
+    auth_kind: "api_key",
+    value: crypto.randomUUID(),
+    acknowledge_private: true,
+  });
+  await post(`${CONNECTIONS}/${connection.id}/models`, {
+    models: [connection.model],
+  });
+  const me = await json<{ user: { id: string }; workspace: { id: string } }>(
+    `${apiUrl}/v1/auth/me`,
+    { headers },
   );
-  const { items: connections } = await get<{
-    items: { id: string; models: string[] }[];
-  }>("/v1/connections");
   const makeAgent = async (slug: string) => {
     const { team } = await post<{ team: { id: string } }>("/v1/teams", {
       name: slug,
@@ -207,7 +213,7 @@ beforeAll(async () => {
         role: "scene",
         instructions: "Do what the scripted prompt says.",
         language: "ko",
-        model: connections[0]?.models[0],
+        model: connection.model,
         capabilities: { mcp: null },
         rules: [],
       },
@@ -216,7 +222,7 @@ beforeAll(async () => {
       `/v1/agents/${made.agent.id}/releases`,
       {
         version_id: made.versions[0]?.id,
-        connection_id: connections[0]?.id,
+        connection_id: connection.id,
       },
     );
     await post(`/v1/agents/${made.agent.id}/activate`, {

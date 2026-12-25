@@ -96,7 +96,7 @@ if [ -n "${IMAGE_MIRROR:-}" ]; then
 fi
 
 echo "== scripts/test-ops.sh deploy, with no option"
-cp tests/fixtures/settings/fake-model.json "$work/settings.json"
+echo '{"version":1,"connections":{},"repositories":{}}' >"$work/settings.json"
 chmod 644 "$work/settings.json"
 read -r api_port postgres_port localstack_port < <(bun -e '
   const held = [0, 0, 0].map(() => Bun.listen({ hostname: "127.0.0.1", port: 0, socket: { data() {} } }));
