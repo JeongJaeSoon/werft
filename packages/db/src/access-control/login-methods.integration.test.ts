@@ -166,7 +166,10 @@ integration("a person's ways to sign in", () => {
       newLoginMethodId: randomUUID(),
       requestId,
     });
-  /** Asked from `asking`, or from a session the person has just made. */
+  /**
+   * Asked from `asking`, or from a session the person has just made: with
+   * another account of theirs, when they have one.
+   */
   const unlink = async (
     userId: string,
     loginMethodId: string,
@@ -175,7 +178,15 @@ integration("a person's ways to sign in", () => {
   ) =>
     store.unlink({
       userId,
-      sessionId: asking ?? (await session(userId, null)),
+      sessionId:
+        asking ??
+        (await session(
+          userId,
+          (
+            await methodsOf(userId)
+          ).find((row) => row.kind === "oidc" && row.id !== loginMethodId)
+            ?.id ?? loginMethodId,
+        )),
       maxAgeMs: 10 * 60_000,
       loginMethodId,
       workspaceId,
@@ -274,6 +285,7 @@ integration("a person's ways to sign in", () => {
         subject: "sub-bob",
         // The provider vouched for no address: none is recorded.
         emailAtLink: null,
+        confirmed: true,
       });
       expect((await inviteRow(inviteId))?.acceptedAt).not.toBeNull();
       expect(await liveSessionsOf(method?.id ?? "")).toBe(1);
@@ -368,6 +380,7 @@ integration("a person's ways to sign in", () => {
         issuer: providerA.issuer,
         subject: "sub-dave",
         emailAtLink: "dave@example.com",
+        confirmed: false,
       });
       expect(await db.$count(webSessions)).toBe(sessionsBefore + 1);
     });
@@ -566,6 +579,7 @@ integration("a person's ways to sign in", () => {
         issuer: ISSUER_A,
         subject: "sub-ivy",
         emailAtLink: "sub-ivy@example.com",
+        confirmed: true,
       });
       expect(await db.$count(webSessions, eq(webSessions.userId, ivy.id))).toBe(
         1,
@@ -660,28 +674,38 @@ integration("a person's ways to sign in", () => {
       const mia = await person("mia@example.com");
       await setEnabled(providerB, false);
       try {
-        const mine = await store.list(ivy?.id ?? "");
+        const viaB = (await methodsOf(ivy?.id ?? "")).find(
+          (row) => row.issuer === ISSUER_B,
+        );
+        const mine = await store.list(
+          ivy?.id ?? "",
+          await session(ivy?.id ?? "", viaB?.id ?? ""),
+        );
         expect(
           mine.methods.map((method) => [
             method.kind,
             method.provider?.displayName ?? null,
             method.usable,
+            method.current,
           ]),
         ).toEqual([
-          ["password", null, true],
-          ["oidc", "A", true],
+          ["password", null, true, false],
+          ["oidc", "A", true, false],
           // Linked, but its provider is off.
-          ["oidc", "B", false],
+          ["oidc", "B", false, true],
         ]);
+        expect(mine.methods.every((method) => method.confirmed)).toBe(true);
         expect(mine.linkable).toEqual([]);
-        expect((await store.list(mia.id)).linkable).toEqual([
+        expect((await store.list(mia.id, randomUUID())).linkable).toEqual([
           { id: providerA.id, displayName: "A" },
         ]);
       } finally {
         await setEnabled(providerB, true);
       }
       expect(
-        (await store.list(mia.id)).linkable.map((row) => row.displayName),
+        (await store.list(mia.id, randomUUID())).linkable.map(
+          (row) => row.displayName,
+        ),
       ).toEqual(["A", "B"]);
     });
   });
@@ -736,7 +760,7 @@ integration("a person's ways to sign in", () => {
       expect(kept?.deletedAt).toBeInstanceOf(Date);
       expect(kept?.deletedBy).toBe(ivy?.id ?? "");
       expect(
-        (await store.list(ivy?.id ?? "")).methods.some(
+        (await store.list(ivy?.id ?? "", randomUUID())).methods.some(
           (method) => method.id === viaA?.id,
         ),
       ).toBe(false);

@@ -98,6 +98,8 @@ export type LoginMethodRecord = {
   usable: boolean;
   /** False: it signs the user in, and proves nothing else of them. */
   confirmed: boolean;
+  /** Whether the session that asks was signed in with it. */
+  current: boolean;
   /** Whether the user's photo came from this account. */
   photoSource: boolean;
 };
@@ -130,6 +132,11 @@ export type UnlinkLoginMethodResult =
   /** The asking session is live but grew older than `maxAgeMs` in the wait. */
   | { outcome: "session_too_old" }
   | { outcome: "not_found" }
+  /**
+   * The asking session was signed in with an unconfirmed way to sign in,
+   * which takes away itself alone.
+   */
+  | { outcome: "method_unconfirmed" }
   /** Nothing the user could sign in with would be left. */
   | { outcome: "last_method" }
   /** The emergency admin keeps their password; name another one first. */
@@ -180,6 +187,6 @@ export interface LoginMethodStore {
     proof: LinkProof;
   }): Promise<ReauthRefusal | null>;
   link(input: LinkLoginMethodInput): Promise<LinkLoginMethodResult>;
-  list(userId: string): Promise<LoginMethodsRecord>;
+  list(userId: string, sessionId: string): Promise<LoginMethodsRecord>;
   unlink(input: UnlinkLoginMethodInput): Promise<UnlinkLoginMethodResult>;
 }

@@ -14,6 +14,8 @@ import {
   CSRF_HEADER_VALUE,
   LOGIN_FLOW_COOKIE_NAME,
   LOGIN_FLOW_TTL_MINUTES,
+  listMyLoginMethodsResponseSchema,
+  loginProviderResponseSchema,
   providerLoginCallbackResponseSchema,
   startProviderLoginResponseSchema,
   WEB_SESSION_COOKIE_NAME,
@@ -36,14 +38,18 @@ import { and, eq, isNull } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { liveSetupToken } from "../testing/setup-link.ts";
 import { hashWebSessionToken } from "./auth.ts";
+import { createLoginSettingsAdmin } from "./login-settings.ts";
 import { GOOGLE_ISSUER } from "./oidc/index.ts";
 import { PasswordChecks } from "./password-checks.ts";
+import { createProviderAdmin } from "./provider-admin.ts";
 import { createProviderLogin } from "./provider-login.ts";
 import { recordRouteErrors } from "./route-error-coverage.ts";
 import {
   registerAuthRoutes,
   registerPublicAuthRoutes,
 } from "./routes/access-control/auth.ts";
+import { registerLoginProviderRoutes } from "./routes/access-control/login-providers.ts";
+import { registerLoginSettingsRoutes } from "./routes/access-control/login-settings.ts";
 
 // Signing in again to hand the primary owner role on, over the real stores
 // and policy: a refusal is checked by what the database still says.
@@ -67,7 +73,7 @@ const SAM_AT_A = samAt("sam-at-a");
 const SAM_AT_B = samAt("sam-at-b");
 
 type Provider = { id: string; idp: MockOidcServer };
-type Init = { body?: unknown; cookies?: string[] };
+type Init = { body?: unknown; cookies?: string[]; ifMatch?: number };
 
 let client: PGlite;
 let db: Database;
@@ -92,6 +98,9 @@ const request = (method: string, path: string, init: Init = {}) =>
         ? {}
         : { "Content-Type": "application/json" }),
       ...(init.cookies ? { Cookie: init.cookies.join("; ") } : {}),
+      ...(init.ifMatch === undefined
+        ? {}
+        : { "If-Match": String(init.ifMatch) }),
     },
     ...(init.body === undefined ? {} : { body: JSON.stringify(init.body) }),
   });
@@ -229,26 +238,49 @@ beforeAll(async () => {
   client = await migratedPGlite();
   db = drizzle(client, { schema }) as unknown as Database;
   const identity = new schema.DatabaseIdentityStore(db);
+  const authorization = createAuthorizationPolicy({
+    identity: schema.createDatabaseIdentityReader(db),
+  });
+  const admin = schema.createPostgresLoginProviderAdminStore(db, KEY);
+  // On loopback, so the stand-in providers' plain http is allowed.
+  const consoleOrigin = "http://localhost:5173";
+  const providers = createProviderLogin({
+    providers: schema.createPostgresLoginProviderStore(db, KEY),
+    admin,
+    consoleOrigin,
+    flowKey: derivedSecretKey(KEY, "login-flow-cookie"),
+    now: () => Date.now() + clockAheadMs,
+  });
   const auth = {
     identity,
     passwords: new PasswordChecks(),
     loginMethods: schema.createPostgresLoginMethodStore(db),
-    authorization: createAuthorizationPolicy({
-      identity: schema.createDatabaseIdentityReader(db),
-    }),
-    providers: createProviderLogin({
-      providers: schema.createPostgresLoginProviderStore(db, KEY),
-      // On loopback, so the stand-in providers' plain http is allowed.
-      consoleOrigin: "http://localhost:5173",
-      flowKey: derivedSecretKey(KEY, "login-flow-cookie"),
-      now: () => Date.now() + clockAheadMs,
-    }),
+    authorization,
+    providers,
   };
   app = createApiApp({
     keyStore: { find: async () => null },
     identity,
     registerPublicRoutes: (router) => registerPublicAuthRoutes(router, auth),
-    registerRoutes: (router) => registerAuthRoutes(router, auth),
+    registerRoutes: (router) => {
+      registerAuthRoutes(router, auth);
+      registerLoginProviderRoutes(
+        router,
+        createProviderAdmin({
+          authorization,
+          store: admin,
+          login: providers,
+          consoleOrigin,
+        }),
+      );
+      registerLoginSettingsRoutes(
+        router,
+        createLoginSettingsAdmin({
+          authorization,
+          store: schema.createPostgresLoginSettingsStore(db),
+        }),
+      );
+    },
   });
 
   const created = await request("POST", "/v1/auth/bootstrap", {
@@ -824,6 +856,230 @@ describe("connecting one more way to sign in", () => {
       false,
       false,
     ]);
+  });
+
+  test("a sign-in time still to come, past what clocks may differ by, connects nothing", async () => {
+    const rio = await newcomer("rio");
+    const ahead = async (seconds: number) =>
+      await confirmLink(
+        rio.session,
+        a,
+        { ...rio.at, auth_time: nowSeconds() + seconds },
+        b,
+      );
+    expect(await refusalOf(await ahead(3600))).toEqual({
+      status: 403,
+      code: "FORBIDDEN",
+      reason: "login_time_stale",
+    });
+    expect(await connected(rio.id)).toEqual([]);
+    expect((await ahead(30)).status).toBe(200);
+  });
+
+  describe("an account joined by its address", () => {
+    const unconfirmed = {
+      status: 403,
+      code: "FORBIDDEN",
+      reason: "method_unconfirmed",
+    };
+    const mine = async (session: string) => {
+      const listed = await request("GET", "/v1/auth/me/login-methods", {
+        cookies: [session],
+      });
+      const { methods } = listMyLoginMethodsResponseSchema.parse(
+        await listed.json(),
+      );
+      const own = methods.find((method) => method.current);
+      return { methods, own, others: methods.filter((row) => row !== own) };
+    };
+    const remove = (session: string, id = "") =>
+      request("DELETE", `/v1/auth/me/login-methods/${id}`, {
+        cookies: [session],
+      });
+
+    test("signs its person in, and hands nothing on", async () => {
+      const una = await newcomer("una");
+      const viaB = await signIn(b, una.elsewhere);
+      const { own, others } = await mine(viaB);
+      expect(own).toMatchObject({ kind: "oidc", confirmed: false });
+      expect(others).toMatchObject([{ confirmed: true, current: false }]);
+      await nameOwner(una.at.email);
+      expect(await expectNothingMoved(() => start(viaB, pat.id))).toEqual(
+        unconfirmed,
+      );
+    });
+
+    test("an invite's link that joins an account confirms nobody either", async () => {
+      const vic = await newcomer("vic");
+      const started = await request(
+        "POST",
+        `/v1/auth/providers/${b.id}/invite/start`,
+        { body: { invite_token: await inviteAdmin(vic.at.email) } },
+      );
+      const joined = await (await answered(started, b, vic.elsewhere))([]);
+      expect(joined.status).toBe(200);
+      expect(await connected(vic.id)).toMatchObject([{ confirmed: false }]);
+    });
+
+    test("a provider set up from its session joins unconfirmed as well", async () => {
+      const wes = await newcomer("wes");
+      await nameOwner(wes.at.email);
+      const viaB = await signIn(b, wes.elsewhere);
+      const idp = await startMockOidcServer({
+        clientId: CLIENT_ID,
+        clientSecret: CLIENT_KEY,
+      });
+      try {
+        const admin = async (
+          method: string,
+          path: string,
+          init: Omit<Init, "cookies"> = {},
+        ) => {
+          const response = await request(method, `/v1/login-providers${path}`, {
+            ...init,
+            cookies: [viaB],
+          });
+          expect(response.status, `${method} ${path}`).toBeLessThan(300);
+          return response;
+        };
+        const revisionOf = async (response: Response) =>
+          loginProviderResponseSchema.parse(await response.json()).provider;
+        const made = await revisionOf(
+          await admin("POST", "", {
+            body: { display_name: "New", issuer: idp.issuer },
+          }),
+        );
+        const own: Provider = { id: made.id, idp };
+        await admin("PATCH", `/${own.id}`, {
+          body: {
+            client_id: CLIENT_ID,
+            token_auth_method: "client_secret_post",
+          },
+          ifMatch: made.revision,
+        });
+        await admin("PUT", `/${own.id}/client-secret`, {
+          body: { value: CLIENT_KEY },
+        });
+        const claims = { sub: "wes-at-new", email: wes.at.email };
+        const tested = await answered(
+          await admin("POST", `/${own.id}/test/start`),
+          own,
+          claims,
+        );
+        expect(await (await tested([viaB])).json()).toMatchObject({
+          test: { passed: true },
+        });
+        await admin("POST", `/${own.id}/enable`);
+
+        const viaOwn = await signIn(own, claims);
+        expect(await expectNothingMoved(() => start(viaOwn, pat.id))).toEqual(
+          unconfirmed,
+        );
+        // Nor does it vouch for the next one connected from there.
+        const next = await confirmLink(viaOwn, own, fresh(claims), c);
+        await connect(viaOwn, next, c, wes.elsewhere);
+        const after = await connected(wes.id);
+        expect(after).toHaveLength(3);
+        expect(after.every((row) => row.confirmed === false)).toBe(true);
+      } finally {
+        idp.stop();
+      }
+    });
+
+    test("the password stays when another emergency admin is named from its session", async () => {
+      const xan = { id: randomUUID(), email: "xan@example.com" };
+      await db.insert(schema.users).values({
+        ...xan,
+        passwordHash: "argon2id$placeholder",
+        displayName: "Xan",
+      });
+      await db
+        .insert(schema.memberships)
+        .values({ workspaceId, userId: xan.id, role: "admin" });
+      await db
+        .insert(schema.loginMethods)
+        .values({ id: randomUUID(), userId: xan.id, kind: "password" });
+      await db
+        .update(schema.loginSettings)
+        .set({ emergencyAdminUserId: xan.id });
+      await nameOwner(xan.email);
+      const viaB = await signIn(b, { sub: "xan-at-b", email: xan.email });
+      const { others } = await mine(viaB);
+      expect(others).toMatchObject([{ kind: "password", confirmed: true }]);
+      const changed = await request("PATCH", "/v1/login-settings", {
+        body: { emergency_admin_user_id: pat.id },
+        cookies: [viaB],
+      });
+      expect(changed.status).toBe(200);
+      expect(await refusalOf(await remove(viaB, others[0]?.id))).toEqual(
+        unconfirmed,
+      );
+      expect(await expectNothingMoved(() => start(viaB, pat.id))).toMatchObject(
+        { reason: "password_required" },
+      );
+      // An account without a password: the same way in is still unconfirmed.
+      await db
+        .update(schema.users)
+        .set({ passwordHash: null })
+        .where(eq(schema.users.id, xan.id));
+      expect(await expectNothingMoved(() => start(viaB, pat.id))).toEqual(
+        unconfirmed,
+      );
+    });
+
+    test("its session removes that account alone, and signing in with it again changes nothing", async () => {
+      const yan = await newcomer("yan");
+      await nameOwner(yan.at.email);
+      const viaB = await signIn(b, yan.elsewhere);
+      const { own, others } = await mine(viaB);
+      expect(await refusalOf(await remove(viaB, others[0]?.id))).toEqual(
+        unconfirmed,
+      );
+      expect((await mine(yan.session)).methods).toHaveLength(2);
+      expect((await remove(viaB, own?.id)).status).toBe(200);
+      const again = await signIn(b, yan.elsewhere);
+      expect(await connected(yan.id)).toMatchObject([{ confirmed: false }]);
+      expect(await expectNothingMoved(() => start(again, pat.id))).toEqual(
+        unconfirmed,
+      );
+    });
+
+    test("its session sets no password", async () => {
+      const zoe = await newcomer("zoe");
+      const viaB = await signIn(b, zoe.elsewhere);
+      const reset = await request(
+        "POST",
+        `/v1/workspaces/${workspaceId}/members/${zoe.id}/password-reset`,
+        { body: { current_password: made() }, cookies: [viaB] },
+      );
+      expect(reset.status).toBe(403);
+      const named = await request("PATCH", "/v1/auth/me", {
+        body: { password: made() },
+        cookies: [viaB],
+      });
+      expect(named.status).toBe(400);
+      const [row] = await db
+        .select({ hash: schema.users.passwordHash })
+        .from(schema.users)
+        .where(eq(schema.users.id, zoe.id));
+      expect(row?.hash).toBeNull();
+    });
+
+    test("removed and connected again by someone confirmed, it confirms its person", async () => {
+      const amy = await newcomer("amy");
+      const { own } = await mine(await signIn(b, amy.elsewhere));
+      expect((await remove(amy.session, own?.id)).status).toBe(200);
+      const goesOn = await confirmLink(amy.session, a, fresh(amy.at), b);
+      await connect(amy.session, goesOn, b, amy.elsewhere);
+      expect(await connected(amy.id)).toMatchObject([{ confirmed: true }]);
+      await nameOwner(amy.at.email);
+      const viaB = await signIn(b, amy.elsewhere);
+      const handed = await (
+        await answered(await start(viaB, pat.id), b, fresh(amy.elsewhere))
+      )([viaB]);
+      expect(handed.status).toBe(200);
+      expect(await primaryOwner()).toBe(pat.id);
+    });
   });
 
   test("another account, or a sign-in from before, connects nothing and leads nowhere", async () => {

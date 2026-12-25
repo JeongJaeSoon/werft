@@ -393,8 +393,8 @@ describe("a person's own ways to sign in", () => {
       const asked: unknown[] = [];
       const h = harness({
         methods: {
-          list: async (userId) => {
-            asked.push(userId);
+          list: async (...of) => {
+            asked.push(of);
             return {
               methods: [
                 {
@@ -411,6 +411,7 @@ describe("a person's own ways to sign in", () => {
                   lastLoginAt: null,
                   usable: false,
                   confirmed: false,
+                  current: true,
                   photoSource: true,
                 },
               ],
@@ -440,6 +441,7 @@ describe("a person's own ways to sign in", () => {
             last_login_at: null,
             usable: false,
             confirmed: false,
+            current: true,
             photo_source: true,
           },
         ],
@@ -447,7 +449,7 @@ describe("a person's own ways to sign in", () => {
         can_change: fresh,
       });
       // Both are asked about the person of the session, on the store's clock.
-      expect(asked).toContainEqual(h.session?.userId);
+      expect(asked).toContainEqual([h.session?.userId, h.session?.sessionId]);
       expect(asked).toContainEqual({
         sessionId: h.session?.sessionId,
         userId: h.session?.userId,
@@ -607,6 +609,11 @@ describe("a person's own ways to sign in", () => {
           code: "REVISION_CONFLICT",
           details: { reason_code: "last_login_method" },
         },
+      ],
+      [
+        "method_unconfirmed",
+        403,
+        { code: "FORBIDDEN", details: { reason_code: "method_unconfirmed" } },
       ],
       // The session ended while the request waited behind the user's lock.
       ["session_gone", 401, { code: "UNAUTHORIZED", message: "Sign in again" }],

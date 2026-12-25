@@ -92,6 +92,7 @@ type Linkable = ListMyLoginMethodsResponse["linkable"][number];
 const REFUSALS: Readonly<Record<string, MessageKey>> = {
   session_too_old: "loginMethods.reason.stale",
   last_login_method: "loginMethods.reason.last",
+  method_unconfirmed: "loginMethods.reason.unconfirmed",
   emergency_admin: "loginMethods.reason.emergencyAdmin",
 };
 
@@ -303,6 +304,15 @@ export function LoginMethods() {
     // The server refuses to remove the last way that works; so does this.
     const isLast = (method: MyLoginMethod) =>
       usable.every((other) => other.id === method.id);
+    // Nor another way than the one signed in with, when that is unconfirmed.
+    const unconfirmedHere = methods.some(
+      (method) => method.current === true && method.confirmed === false,
+    );
+    const withheld = (method: MyLoginMethod) => {
+      if (unconfirmedHere && !method.current)
+        return t("loginMethods.reason.unconfirmed");
+      return isLast(method) ? t("loginMethods.reason.last") : undefined;
+    };
     return (
       <RowList variant="joined" aria-label={t("loginMethods.section")}>
         {methods.map((method) => {
@@ -347,10 +357,7 @@ export function LoginMethods() {
                   name={t("loginMethods.unlinkNamed", {
                     name: nameOf(t, method),
                   })}
-                  reason={
-                    stale ??
-                    (isLast(method) ? t("loginMethods.reason.last") : undefined)
-                  }
+                  reason={stale ?? withheld(method)}
                   busy={busy}
                   onClick={() => {
                     acted();
@@ -432,6 +439,9 @@ export function LoginMethods() {
               {t("loginMethods.stale")}
             </Text>
           )}
+          {list.data.methods.some((method) => method.confirmed === false) ? (
+            <Text as="p">{t("loginMethods.signInOnlyHint")}</Text>
+          ) : null}
           {rows()}
         </>
       )}

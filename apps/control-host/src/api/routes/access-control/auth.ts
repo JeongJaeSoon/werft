@@ -1116,7 +1116,7 @@ export function registerAuthRoutes(router: ApiRouter, deps: AuthRouteDeps) {
     const methods = deps.loginMethods;
     if (!methods) throw providerOff();
     const [mine, fresh] = await Promise.all([
-      storageMapped(() => methods.list(session.userId)),
+      storageMapped(() => methods.list(session.userId, session.sessionId)),
       sessionIsFresh(methods, session),
     ]);
     context.header("Cache-Control", "no-store");
@@ -1135,6 +1135,7 @@ export function registerAuthRoutes(router: ApiRouter, deps: AuthRouteDeps) {
         last_login_at: method.lastLoginAt?.toISOString() ?? null,
         usable: method.usable,
         confirmed: method.confirmed,
+        current: method.current,
         photo_source: method.photoSource,
       })),
       linkable: mine.linkable.map((provider) => ({
@@ -1210,6 +1211,14 @@ export function registerAuthRoutes(router: ApiRouter, deps: AuthRouteDeps) {
     if (result.outcome === "session_too_old") throw sessionTooOld();
     if (result.outcome === "not_found") {
       throw new SessionServiceError("NOT_FOUND", "No such way to sign in");
+    }
+    if (result.outcome === "method_unconfirmed") {
+      throw new SessionServiceError(
+        "FORBIDDEN",
+        "You signed in with a way that was connected without being confirmed, which removes no other; sign in with another way first",
+        undefined,
+        { reason_code: "method_unconfirmed" },
+      );
     }
     if (result.outcome === "last_method") {
       throw new SessionServiceError(

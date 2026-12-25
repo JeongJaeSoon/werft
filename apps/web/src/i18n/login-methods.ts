@@ -24,6 +24,8 @@ export const loginMethodsKo = {
   "loginMethods.linkNamed": "{name} 로그인 연결",
   "loginMethods.starting": "이동하는 중…",
   "loginMethods.signInOnly": "로그인에만 사용",
+  "loginMethods.signInOnlyHint":
+    "'로그인에만 사용'인 수단은 본인 확인을 거치지 않고 연결된 것이라, 프라이머리 오너를 넘길 때의 본인 확인에는 쓸 수 없습니다. 거기에도 쓰려면 원래 쓰던 수단으로 로그인해 그 연결을 해제하고 다시 연결하세요.",
   "loginMethods.confirm.password":
     "본인인지 먼저 확인합니다. 비밀번호를 입력하면 {name} 로그인 화면으로 이동하고, 거기서 로그인하면 연결됩니다.",
   "loginMethods.confirm.passwordAction": "확인하고 계속",
@@ -44,6 +46,8 @@ export const loginMethodsKo = {
     "로그인한 지 10분이 지났습니다. 다시 로그인한 뒤 바꾸세요.",
   "loginMethods.reason.last":
     "쓸 수 있는 로그인 수단이 이것뿐이라 연결을 해제할 수 없습니다.",
+  "loginMethods.reason.unconfirmed":
+    "지금 쓰는 로그인은 본인 확인 없이 연결된 것이라 다른 로그인 수단을 해제할 수 없습니다. 원래 쓰던 수단으로 로그인한 뒤 해제하세요.",
   "loginMethods.reason.emergencyAdmin":
     "비상 관리자의 비밀번호는 해제할 수 없습니다. 먼저 다른 어드민을 비상 관리자로 지정하세요.",
   "loginMethods.none.title": "켜진 회사 로그인이 없습니다",
@@ -96,6 +100,8 @@ export const loginMethodsEn: Record<keyof typeof loginMethodsKo, string> = {
   "loginMethods.linkNamed": "Connect {name} login",
   "loginMethods.starting": "Going there…",
   "loginMethods.signInOnly": "for signing in only",
+  "loginMethods.signInOnlyHint":
+    "A method marked “for signing in only” was connected without confirming it is you, so it cannot confirm you when you transfer the primary owner role. To use it for that too, sign in the way you did before, disconnect it, then connect it again.",
   "loginMethods.confirm.password":
     "First confirm it is you. Enter your password to go to the {name} sign-in page; signing in there connects it.",
   "loginMethods.confirm.passwordAction": "Confirm and continue",
@@ -116,6 +122,8 @@ export const loginMethodsEn: Record<keyof typeof loginMethodsKo, string> = {
     "You signed in more than 10 minutes ago. Sign in again, then make the change.",
   "loginMethods.reason.last":
     "This is the only way you can sign in, so it cannot be disconnected.",
+  "loginMethods.reason.unconfirmed":
+    "The login you are using was connected without confirming it is you, so it cannot disconnect another sign-in method. Sign in the way you did before, then disconnect it.",
   "loginMethods.reason.emergencyAdmin":
     "The emergency admin keeps their password. Name another admin as emergency admin first.",
   "loginMethods.none.title": "No company login is turned on",
@@ -169,6 +177,8 @@ export const loginMethodsJa: Record<keyof typeof loginMethodsKo, string> = {
   "loginMethods.linkNamed": "{name} ログインを連携",
   "loginMethods.starting": "移動中…",
   "loginMethods.signInOnly": "ログインにのみ使用",
+  "loginMethods.signInOnlyHint":
+    "「ログインにのみ使用」の方法は本人確認なしで連携されたため、プライマリーオーナーを移すときの本人確認には使えません。本人確認にも使うには、元の方法でログインしてその連携を解除し、もう一度連携してください。",
   "loginMethods.confirm.password":
     "先に本人確認をします。パスワードを入力すると {name} のログイン画面に移動し、そこでログインすると連携されます。",
   "loginMethods.confirm.passwordAction": "確認して続ける",
@@ -189,6 +199,8 @@ export const loginMethodsJa: Record<keyof typeof loginMethodsKo, string> = {
     "ログインしてから 10 分が過ぎました。もう一度ログインしてから変更してください。",
   "loginMethods.reason.last":
     "使用できるログイン方法がこれだけのため、連携を解除できません。",
+  "loginMethods.reason.unconfirmed":
+    "使用中のログインは本人確認なしで連携されたため、ほかのログイン方法を解除できません。元の方法でログインしてから解除してください。",
   "loginMethods.reason.emergencyAdmin":
     "緊急管理者のパスワードは解除できません。先に別の管理者を緊急管理者に指定してください。",
   "loginMethods.none.title": "有効な会社ログインがありません",

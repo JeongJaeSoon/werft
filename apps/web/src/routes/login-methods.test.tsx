@@ -6,7 +6,7 @@ import { workspaceGeneralKo } from "../i18n/workspace-general.ts";
 import { apiError, EMPTY_ACCOUNT, json, me } from "../test-support/fake-api.ts";
 import { appHarness } from "../test-support/render-app.tsx";
 
-const { renderAt, screen, within, waitFor } = await appHarness();
+const { cleanup, renderAt, screen, within, waitFor } = await appHarness();
 
 type Body = ListMyLoginMethodsResponse;
 type Method = Body["methods"][number];
@@ -276,6 +276,42 @@ describe("sign-in methods", () => {
     const mark = text["loginMethods.signInOnly"];
     expect(row("Google").textContent).toContain(mark);
     expect(row("Keycloak").textContent).not.toContain(mark);
+    // And how to use it for more.
+    expect(screen.getByText(text["loginMethods.signInOnlyHint"])).toBeDefined();
+  });
+
+  test("a session of an unconfirmed way removes that way alone", async () => {
+    const google = { ...GOOGLE, enabled: true };
+    const signedInWith = async (confirmed: boolean) => {
+      renderAt(
+        PAGE,
+        routes(
+          listing({
+            methods: [
+              { ...password(), confirmed: true, current: false },
+              method({ confirmed: true, current: false }),
+              method({ confirmed, current: true, provider: google }),
+            ],
+            linkable: [],
+          }),
+        ),
+      );
+      await listed();
+    };
+    const others = [text["loginMethods.password"], "Keycloak"];
+    await signedInWith(false);
+    for (const name of others) {
+      const withheld = button(unlinkOf(name));
+      expect(withheld.disabled).toBe(true);
+      expect(why(withheld)).toBe(text["loginMethods.reason.unconfirmed"]);
+    }
+    expect(button(unlinkOf("Google")).disabled).toBe(false);
+    cleanup();
+    await signedInWith(true);
+    for (const name of [...others, "Google"]) {
+      expect(button(unlinkOf(name)).disabled).toBe(false);
+    }
+    expect(screen.queryByText(text["loginMethods.signInOnlyHint"])).toBeNull();
   });
 
   test("a start the server refuses says why and stays", async () => {
@@ -408,6 +444,12 @@ describe("sign-in methods", () => {
         reason_code: "session_too_old",
       }),
       text["loginMethods.reason.stale"],
+    ],
+    [
+      apiError(403, "FORBIDDEN", "refused", false, {
+        reason_code: "method_unconfirmed",
+      }),
+      text["loginMethods.reason.unconfirmed"],
     ],
     [
       apiError(404, "NOT_FOUND", "Login method not found"),

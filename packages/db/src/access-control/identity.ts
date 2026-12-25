@@ -1023,6 +1023,9 @@ async function linkByVerifiedEmail(
     subject: input.subject,
     emailAtLink: input.vouchedEmail,
     lastLoginAt: DB_NOW,
+    // The provider vouched for an address. Nobody showed they were the
+    // account's person with a way to sign in it already had.
+    confirmed: false,
   });
   // The receipt a link from a session writes, marked as made by address.
   await receiptWrites.insertRequestReceipt(tx, {
@@ -1271,6 +1274,7 @@ export async function signInWithExternalIdentity(
       subject: input.subject,
       emailAtLink: email,
       lastLoginAt: DB_NOW,
+      confirmed: true,
     });
     if (admission.via === "invite" && invite) {
       await tx
@@ -1444,6 +1448,7 @@ export async function signUpWithInvite(
         subject: input.subject,
         emailAtLink: input.vouchedEmail,
         lastLoginAt: DB_NOW,
+        confirmed: true,
       });
       // The invite was live when locked; the waits since can outlast it.
       const spent = await tx

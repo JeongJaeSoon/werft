@@ -2218,8 +2218,7 @@
           "name": "confirmed",
           "type": "boolean",
           "primaryKey": false,
-          "notNull": true,
-          "default": true
+          "notNull": false
         }
       },
       "indexes": {

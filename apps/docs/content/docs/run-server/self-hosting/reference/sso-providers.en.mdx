@@ -56,7 +56,7 @@ A provider that had **Join without an invite** on with no allowed domains before
 
 A primary owner who signs in only with SSO, without a password, signs in again to prove who they are when they [transfer the role](/run-server/self-hosting/users-and-keys#5-멤버-내보내기와-인수). werft asks the IdP to sign the person in again (`max_age=0`, and `prompt=login` except for Google) and checks that `auth_time` in the returned id_token is not older than the request. It holds the gap between `auth_time` and `iat` against the time between the request and the return, so the clocks of the server and the IdP may differ. Both values are whole seconds, so it allows 1 second. Without `auth_time`, or with one from before the request, the role is not transferred. Only this value decides, not the provider's name. Signing in again once counts for one transfer.
 
-A person without a password is confirmed the same way when they [link a sign-in method](/run-server/self-hosting/sso#8-계정-연결과-끊기), with one difference. Without `auth_time` the method is still linked, but it is for signing in only and cannot be used for the confirmation described here. With an `auth_time` from before the request, nothing is linked.
+A person without a password is confirmed the same way when they [link a sign-in method](/run-server/self-hosting/sso#8-계정-연결과-끊기), with one difference. Without `auth_time` the method is still linked, but it is for signing in only and cannot be used for the confirmation described here. With an `auth_time` from before the request, nothing is linked. A method [linked automatically](/run-server/self-hosting/sso#8-계정-연결과-끊기) because the email matched was not confirmed either, so it is for signing in only. A primary owner who has only such methods transfers the role with the [operator command](/run-server/self-hosting/recover#프라이머리-오너가-사라졌을-때).
 
 | Provider | `auth_time` |
 | --- | --- |
@@ -228,7 +228,7 @@ The screen shows the refusals below as sentences. When calling the API directly,
 | `403` | `login_time_stale` | `auth_time` is from before the request to sign in again. The IdP sent the person back on a sign-in it still held |
 | `403` | `other_account` | The person signed in again with another account than the one this session was signed in with |
 | `403` | `domain_not_allowed` | The account signed in at the provider is outside its allowed domains |
-| `403` | `method_unconfirmed` | The method this session was signed in with was linked without confirming the person, so signing in again with it does not confirm them for this action. Sign in with the original method and try again |
+| `403` | `method_unconfirmed` | The method this session was signed in with was linked without confirming the person, so signing in again with it does not confirm them for this action, and the session cannot unlink another method. Sign in with the original method and try again |
 | `409 REVISION_CONFLICT` | `password_required` | An account that has a password tried to prove itself by signing in again. Use the password |
 | `409 LOGIN_LINK_REQUIRED` | | The account with the proven address already has another account of this provider linked, or an invite sign-up proved an address other than the invited one, so the provider account was not attached |
 | `409 ALREADY_EXISTS` | `login_method_linked`, `issuer_linked`, or none | `login_method_linked`: this provider account is already linked to a user (your own account included). `issuer_linked`: the linking user already has another account of the same issuer. None: tried to create another provider with the same issuer |

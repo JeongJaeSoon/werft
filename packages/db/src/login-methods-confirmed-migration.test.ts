@@ -34,29 +34,63 @@ afterAll(async () => {
   if (before) rmSync(before, { recursive: true, force: true });
 });
 
-test("a way to sign in connected before the upgrade confirms its person as it did", async () => {
+const workspaceId = randomUUID();
+
+/**
+ * A person signed in with an account connected the way a release before the
+ * column did: the method and the receipt of its link in one transaction.
+ */
+async function connected(name: string, link: Record<string, string> | null) {
   const [userId, methodId, sessionId] = [
     randomUUID(),
     randomUUID(),
     randomUUID(),
   ];
-  await client.query(
-    "INSERT INTO users (id, email, display_name) VALUES ($1, 'sam@example.com', 'Sam')",
-    [userId],
-  );
-  await client.query(
-    "INSERT INTO login_methods (id, user_id, kind, issuer, subject) VALUES ($1, $2, 'oidc', $3, 'sam')",
-    [methodId, userId, ISSUER],
-  );
-  await client.query(
-    "INSERT INTO web_sessions (id, user_id, token_hash, expires_at, login_method_id) VALUES ($1, $2, $3, now() + interval '1 hour', $4)",
-    [sessionId, userId, randomBytes(32), methodId],
-  );
-  await migrate(drizzle(client), { migrationsFolder: MIGRATIONS_FOLDER });
-  const { id: providerId } = await seedLoginProvider(db, { issuer: ISSUER });
-  expect(await reauthMethod(db, { sessionId, userId })).toEqual({
-    kind: "provider",
-    providerId,
-    confirmed: true,
+  await client.transaction(async (tx) => {
+    await tx.query(
+      "INSERT INTO users (id, email, display_name) VALUES ($1, $2, $3)",
+      [userId, `${name}@example.com`, name],
+    );
+    await tx.query(
+      "INSERT INTO login_methods (id, user_id, kind, issuer, subject) VALUES ($1, $2, 'oidc', $3, $4)",
+      [methodId, userId, ISSUER, name],
+    );
+    if (link) {
+      await tx.query(
+        "INSERT INTO receipts (id, owner_id, operation, target_ref, status, result) VALUES ($1, $2, 'link_login_method', '{}', 'succeeded', $3)",
+        [
+          randomUUID(),
+          workspaceId,
+          JSON.stringify({ login_method_id: methodId, ...link }),
+        ],
+      );
+    }
+    await tx.query(
+      "INSERT INTO web_sessions (id, user_id, token_hash, expires_at, login_method_id) VALUES ($1, $2, $3, now() + interval '1 hour', $4)",
+      [sessionId, userId, randomBytes(32), methodId],
+    );
   });
+  return { userId, sessionId };
+}
+
+test("a way to sign in from a release that did not say confirms its person, unless its address alone connected it", async () => {
+  await client.query(
+    "INSERT INTO workspaces (id, slug, name) VALUES ($1, 'acme', 'Acme')",
+    [workspaceId],
+  );
+  const made = await connected("sam", null);
+  const linked = await connected("lee", { provider_id: "p" });
+  const byAddress = await connected("kim", { via: "verified_email" });
+  await migrate(drizzle(client), { migrationsFolder: MIGRATIONS_FOLDER });
+  // One an api of that release still writes while the two run side by side.
+  const late = await connected("noa", { via: "verified_email" });
+  await seedLoginProvider(db, { issuer: ISSUER });
+  const confirmed = async (who: { userId: string; sessionId: string }) => {
+    const method = await reauthMethod(db, who);
+    return method?.kind === "provider" ? method.confirmed : null;
+  };
+  expect(await confirmed(made)).toBe(true);
+  expect(await confirmed(linked)).toBe(true);
+  expect(await confirmed(byAddress)).toBe(false);
+  expect(await confirmed(late)).toBe(false);
 });

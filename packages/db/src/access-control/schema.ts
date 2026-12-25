@@ -204,8 +204,9 @@ export const loginMethods = pgTable(
     /**
      * False when it was connected without its person confirming it with a way
      * to sign in they had: it signs them in, and proves nothing else of them.
+     * Null on a row of a release that did not say; `confirmsPerson` reads it.
      */
-    confirmed: boolean().notNull().default(true),
+    confirmed: boolean(),
     /** Set when the person unlinked it; the row stays. */
     deletedAt: timestamp("deleted_at", { withTimezone: true }),
     deletedBy: uuid("deleted_by"),
