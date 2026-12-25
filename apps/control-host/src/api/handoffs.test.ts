@@ -178,6 +178,21 @@ describe("handing work on", () => {
     expect(await talkOf(db, id)).toHaveLength(2);
   });
 
+  test("of two replicas that found the same work over, one ends it", async () => {
+    const id = await handIn(db, world);
+    await pass();
+    await endLastTurn(db, await receiverSessionOf(db, id), "completed", {
+      result: "Done.",
+    });
+    const store = storeOf(db);
+    const ended = await Promise.all([
+      store.settleEnded(100),
+      store.settleEnded(100),
+    ]);
+    expect(ended.flat().filter((one) => one === id)).toEqual([id]);
+    expect(await stands(id)).toBe("ended: done");
+  });
+
   test("a replica that died after it made the session loses and repeats nothing", async () => {
     const id = await handIn(db, world);
     const dies = {
