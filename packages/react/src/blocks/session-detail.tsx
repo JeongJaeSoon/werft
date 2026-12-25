@@ -304,30 +304,30 @@ export function SessionDetail({
   );
 
   if (detail === undefined) {
-    const frame = (
+    const words = session.isPending ? (
+      loading
+    ) : isApiError(session.error, "NOT_FOUND") ? (
+      <>
+        <p className="m-0 text-destructive" role="alert">
+          {cleanedUp === undefined
+            ? t("session.notFound")
+            : t("session.cleanedUp", {
+                at: formatTimestamp(cleanedUp, locale),
+              })}
+        </p>
+        {notice?.(undefined)}
+      </>
+    ) : (
+      renderError(session.error, () => void session.refetch())
+    );
+    return (
       <PageFrame>
-        {session.isPending ? (
-          loading
-        ) : isApiError(session.error, "NOT_FOUND") ? (
-          <>
-            <p className="m-0 text-destructive" role="alert">
-              {cleanedUp === undefined
-                ? t("session.notFound")
-                : t("session.cleanedUp", {
-                    at: formatTimestamp(cleanedUp, locale),
-                  })}
-            </p>
-            {notice?.(undefined)}
-          </>
-        ) : (
-          renderError(session.error, () => void session.refetch())
-        )}
+        {hidden &&
+        notFoundDetails(session.error)?.reason_code === "conversation_hidden"
+          ? hidden(words)
+          : words}
       </PageFrame>
     );
-    return hidden &&
-      notFoundDetails(session.error)?.reason_code === "conversation_hidden"
-      ? hidden(frame)
-      : frame;
   }
   const waiting = pending.data ? (
     <PendingAnswers

@@ -24,6 +24,8 @@ import {
   FieldLabel,
   formatTableDateTime,
   Page,
+  PageBreadcrumb,
+  PageBreadcrumbLink,
   RadioGroup,
   RadioGroupItem,
   RowMenu,
@@ -302,6 +304,14 @@ export function HiddenSession({
           ? "hiddenConversations.gone.mineTitle"
           : "hiddenConversations.gone.title",
       )}
+      // The shell's own trail goes with a session it cannot read.
+      breadcrumb={
+        <PageBreadcrumb label={t("shell.breadcrumb")}>
+          <PageBreadcrumbLink asChild>
+            <Link to="/my-sessions">{t("shell.mySessions")}</Link>
+          </PageBreadcrumbLink>
+        </PageBreadcrumb>
+      }
     >
       <div className="flex flex-col items-start gap-4">
         <div className="flex flex-col gap-1">

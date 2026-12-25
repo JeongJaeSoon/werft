@@ -146,7 +146,15 @@ describe("숨긴 세션의 옛 링크", () => {
       requested_at: AT,
       restored_by: "primary_owner",
     });
-    await screen.findByRole("heading", { name: "부탁하신 대화를 숨겼습니다" });
+    const title = await screen.findByRole("heading", {
+      name: "부탁하신 대화를 숨겼습니다",
+    });
+    // The detail screen's place has no margin of its own.
+    const frame = title.closest<HTMLElement>("[data-slot=page-frame]");
+    within(within(frame as HTMLElement).getByRole("navigation")).getByRole(
+      "link",
+      { name: "내 세션" },
+    );
     screen.getByText(/에 부탁하셨고, .*에 어드민이 숨겼습니다/);
     screen.getByText(/Slack에 쓴 글은 남아 있으니.*프라이머리 오너에게/);
     screen.getByText(id.slice(0, 8));
