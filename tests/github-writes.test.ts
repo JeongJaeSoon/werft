@@ -291,6 +291,7 @@ function person(
       visibleTo: async () => true,
       originOf: async () => null,
       cleanedUp: async () => null,
+      hiddenByAdmin: async () => false,
       frozen: async () => true,
       guestsAlone: async () => who.alone,
     },
