@@ -1438,7 +1438,7 @@ export function createPostgresSessionReader(
       const current = mine
         .filter((turn) => turn.status !== "queued")
         .sort((a, b) => b.sequence - a.sequence)[0];
-      const release = releases.find(
+      const saved = releases.find(
         (candidate) => candidate.releaseId === row.agentReleaseId,
       );
       return {
@@ -1446,20 +1446,16 @@ export function createPostgresSessionReader(
         ...startingRoutineOf(row),
         ...withheldTitle(row, firstTurnOf(row)?.sourceDeletedAt ?? null),
         preview: row.preview,
-        agent_hidden:
-          release !== undefined && usable?.has(release.id) === false,
+        agent_hidden: saved !== undefined && usable?.has(saved.id) === false,
         agent:
-          release && usable?.has(release.id) !== false
+          saved && usable?.has(saved.id) !== false
             ? {
-                id: release.id,
-                name: release.name,
-                settings_version_no: release.versionNo,
-                settings_label: releaseLabel(
-                  release.createdAt,
-                  release.earlier,
-                ),
-                ...releaseStanding(row, release),
-                archived: release.status === "archived",
+                id: saved.id,
+                name: saved.name,
+                settings_version_no: saved.versionNo,
+                settings_label: releaseLabel(saved.createdAt, saved.earlier),
+                ...releaseStanding(row, saved),
+                archived: saved.status === "archived",
               }
             : null,
         created_by:
@@ -1469,7 +1465,7 @@ export function createPostgresSessionReader(
         channel: knownSurface(row.channel),
         slack_permalink: firstTurnOf(row)?.slackMessage?.permalink ?? null,
         slack_channel: null,
-        slackPlace: slackPlaceOf(release?.id, firstTurnOf(row)?.slackMessage),
+        slackPlace: slackPlaceOf(saved?.id, firstTurnOf(row)?.slackMessage),
         revision: row.revision,
         admission_state: row.admissionState,
         ...sessionStanding(row, awaiting),

@@ -87,7 +87,7 @@ floor((max_connections - 68) / (API_MAX_REPLICAS + 1)) - 8
 
 - 68 is the 3 superuser connections, 35 for the other roles (metrics 10, scheduler 9, reconciler 6, slack 10) and 30 for one-shot jobs that may overlap. 8 is what the api opens outside its request pool.
 - `API_MAX_REPLICAS` is the most apis there may be. It is not a value to set: the chart fills it in from `api.replicas`, or `maxReplicas` with `api.autoscaling` on. In Compose it is 1. The 1 added is the extra Pod a rollout runs.
-- If the result is below 8 or `max_connections` cannot be read, the pool is 8. If the most apis × 16 + 68 is above `max_connections`, the api logs the warning `The database takes too few connections for this many APIs beside the other roles`.
+- If the result is below 8, the pool is 8. If the most apis × 16 + 68 is above `max_connections`, the api logs the warning `The database takes too few connections for this many APIs beside the other roles`.
 - Connections open up to this size only under load. The formula takes the database server to be Werft's alone. On one shared with another app, that app may run short of connections under load.
 
 <a id="알림-연결" />

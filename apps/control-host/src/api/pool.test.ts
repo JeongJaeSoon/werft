@@ -161,7 +161,6 @@ describe("pool configuration", () => {
   test.each([
     ["no replica count", undefined, "200", false],
     ["a replica count that is no number", "two", "200", false],
-    ["a database that does not answer", "1", null, true],
     ["a database too small for that many apis", "4", "100", true],
   ])(
     "%s leaves the api pool at its default",
@@ -171,14 +170,31 @@ describe("pool configuration", () => {
       logger.warn = (message: string) => void lines.push(message);
       const pool = createApiPool(url, logger);
       const before = pool.options.max;
-      pool.query = (async () => {
-        if (connections === null) throw new Error("connection refused");
-        return { rows: [{ max_connections: connections }] };
-      }) as never;
+      pool.query = (async () => ({
+        rows: [{ max_connections: connections }],
+      })) as never;
       try {
         await sizeApiPool(pool, logger, apis);
         expect(pool.options.max).toBe(before);
         expect(lines).toHaveLength(warns ? 1 : 0);
+      } finally {
+        void pool.end();
+      }
+    },
+  );
+
+  // The start waits for the database on this throw, count or no count.
+  test.each([[undefined], ["1"]])(
+    "sizing the api pool throws when the database does not answer (%s apis)",
+    async (apis) => {
+      const pool = createApiPool(url, createLogger());
+      pool.query = (async () => {
+        throw new Error("connection refused");
+      }) as never;
+      try {
+        await expect(sizeApiPool(pool, createLogger(), apis)).rejects.toThrow(
+          "connection refused",
+        );
       } finally {
         void pool.end();
       }

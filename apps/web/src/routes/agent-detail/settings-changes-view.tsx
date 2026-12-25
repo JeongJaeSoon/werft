@@ -108,7 +108,7 @@ export function SettingsChangesSummary({
           {t("agent.settingsHistory.changesSummary", { areas })}
         </Button>
       </DialogTrigger>
-      <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-[40rem]">
+      <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-[var(--werft-layout-reading-width)]">
         <DialogHeader>
           <DialogTitle>
             {t("agent.settingsHistory.changesTitle", { settings: after })}

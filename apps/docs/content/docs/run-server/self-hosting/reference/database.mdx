@@ -83,7 +83,7 @@ floor((max_connections - 68) / (API_MAX_REPLICAS + 1)) - 8
 
 - 68은 superuser용 3, 다른 역할 35(metrics 10, scheduler 9, reconciler 6, slack 10), 겹칠 수 있는 한 번 도는 일 30이다. 8은 api가 요청 풀 밖에 여는 연결이다.
 - `API_MAX_REPLICAS`는 api 최대 대수다. 운영자가 정하는 값이 아니고 chart가 넘긴다. `api.replicas`이고, `api.autoscaling`을 켜면 `maxReplicas`다. Compose는 1이다. 더하는 1은 rolling 중에 더 뜨는 한 대다.
-- 계산한 값이 8보다 작거나 `max_connections`를 읽지 못하면 8을 쓴다. 최대 대수 × 16 + 68이 `max_connections`보다 크면 경고 `The database takes too few connections for this many APIs beside the other roles`를 남긴다.
+- 계산한 값이 8보다 작으면 8을 쓴다. 최대 대수 × 16 + 68이 `max_connections`보다 크면 경고 `The database takes too few connections for this many APIs beside the other roles`를 남긴다.
 - 연결은 요청이 몰릴 때만 이 크기까지 열린다. 이 식은 DB 서버를 Werft만 쓴다고 본다. 다른 앱과 함께 쓰면 몰릴 때 그 앱이 쓸 연결이 모자랄 수 있다.
 
 ### 알림 연결

@@ -354,12 +354,7 @@ import {
 } from "./packages-config.ts";
 import { PasswordChecks } from "./password-checks.ts";
 import { registerWorkspaceRoutesOn } from "./personal-mcp-review-wiring.ts";
-import {
-  API_POOL_TIMEOUTS,
-  createApiPool,
-  createProbePool,
-  sizeApiPool,
-} from "./pool.ts";
+import { createApiPool, createProbePool, sizeApiPool } from "./pool.ts";
 import { createProviderAdmin } from "./provider-admin.ts";
 import { createProviderLogin } from "./provider-login.ts";
 import { githubWebhookGateOf, slackEventsGateOf } from "./rate-limit.ts";
@@ -567,15 +562,14 @@ const objectStoreUrl =
     : (checkpointStorage.endpoint ??
       `https://${checkpointObjectStoreHost(checkpointStorage)}`);
 
-const pool = createApiPool(databaseUrl, logger, API_POOL_TIMEOUTS, tracer);
+const pool = createApiPool(databaseUrl, logger, undefined, tracer);
 // Before anything below reads it: the passes that run once per start leave
 // what they could not read to the next start.
 await startupWait(
   "database",
-  () => pool.query("SELECT 1"),
+  () => sizeApiPool(pool, logger, process.env.API_MAX_REPLICAS),
   isStorageUnavailable,
 );
-await sizeApiPool(pool, logger, process.env.API_MAX_REPLICAS);
 const databases = apiDatabases(databaseUrl, logger, pool);
 const { db, heartbeatDb, beats, storagePressure, rollouts } = databases;
 const installationConfigStore = installationConfigStoreOf(db);

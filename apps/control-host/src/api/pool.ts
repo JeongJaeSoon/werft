@@ -12,7 +12,6 @@ import {
   type Tracer,
   traceQueries,
 } from "@werft-ai/observability";
-import { messageOf } from "@werft-ai/platform";
 import { Pool } from "pg";
 
 export { HEARTBEAT_CONNECTIONS };
@@ -44,28 +43,21 @@ const API_FIXED_CONNECTIONS = HEARTBEAT_CONNECTIONS + 6;
 const CONNECTIONS_FOR_OTHERS = 3 + 35 + 30;
 
 /**
- * Sizes the request pool to this api's share of what the database takes. The
- * share is by the most apis there may be and the one more a rollout starts,
- * so neither a scale-out nor a rollout needs more than there is. It never
- * goes under the default, which also stands when the deployment did not say
- * how many apis there may be or the database does not answer.
+ * Sizes the request pool to this api's share of what the database takes, and
+ * throws when the database does not answer. The share is by the most apis
+ * there may be and the one more a rollout starts, so neither a scale-out nor
+ * a rollout needs more than there is. It never goes under the default, which
+ * also stands when the deployment did not say how many apis there may be.
  */
 export async function sizeApiPool(
   pool: Pool,
   logger: StructuredLogger,
   apiMaxReplicas: string | undefined,
 ): Promise<void> {
+  const { rows } = await pool.query("SHOW max_connections");
+  const maxConnections = Number(rows[0].max_connections);
   const replicas = Number(apiMaxReplicas);
   if (!(replicas >= 1)) return;
-  const answer = await pool
-    .query("SHOW max_connections")
-    .catch((error: unknown) => {
-      logger.warn("max_connections unread; the API keeps its default pool", {
-        error: messageOf(error),
-      });
-    });
-  if (!answer) return;
-  const maxConnections = Number(answer.rows[0].max_connections);
   const forApis = maxConnections - CONNECTIONS_FOR_OTHERS;
   if (
     forApis <

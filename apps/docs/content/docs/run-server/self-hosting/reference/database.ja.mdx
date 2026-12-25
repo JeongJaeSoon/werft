@@ -87,7 +87,7 @@ floor((max_connections - 68) / (API_MAX_REPLICAS + 1)) - 8
 
 - 68は、superuser用3、ほかの役割35（metrics 10、scheduler 9、reconciler 6、slack 10）、重なり得る1回限りのジョブ30の合計です。8は、apiがリクエスト用プールの外で開く接続です。
 - `API_MAX_REPLICAS` はapiの最大数です。運用者が決める値ではなく、chartが渡します。`api.replicas` で、`api.autoscaling` を有効にすると `maxReplicas` です。Composeでは1です。足す1は、rolling中に多く動く1つです。
-- 計算した値が8より小さい場合や `max_connections` を読めない場合は8を使います。最大数 × 16 + 68が `max_connections` を超えると、警告 `The database takes too few connections for this many APIs beside the other roles` を残します。
+- 計算した値が8より小さい場合は8を使います。最大数 × 16 + 68が `max_connections` を超えると、警告 `The database takes too few connections for this many APIs beside the other roles` を残します。
 - 接続がこの大きさまで開くのは、リクエストが集中したときだけです。この式はDBサーバーをWerftだけが使うものとしています。ほかのアプリと共有すると、集中時にそのアプリの接続が足りなくなることがあります。
 
 <a id="알림-연결" />
