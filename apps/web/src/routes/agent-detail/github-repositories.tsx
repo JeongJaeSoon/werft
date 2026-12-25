@@ -33,6 +33,7 @@ import type {
   RepositoryTarget,
   useRepositoryToggles,
 } from "./github-repository-toggles.ts";
+import { CutBadge, useTeamCut } from "./team-review.tsx";
 
 type GitHubTabData = components["schemas"]["AgentGitHubResponse"];
 type Option = GitHubTabData["options"]["repositories"][number];
@@ -187,6 +188,7 @@ export function RepositoryList({
   const { t } = useI18n();
   const idBase = useId();
   const { client } = useWerft();
+  const cut = useTeamCut(agentId)?.repositories;
   const [installation, setInstallation] = useState<number | undefined>();
   const [page, setPage] = useState(1);
   const list = useQuery({
@@ -322,6 +324,9 @@ export function RepositoryList({
                             <Badge variant="amber">
                               {t("agentGitHub.appNotInstalled")}
                             </Badge>
+                          ) : null}
+                          {!on && cut?.some((one) => one.id === row.key) ? (
+                            <CutBadge />
                           ) : null}
                         </div>
                         {reason === undefined ? null : (

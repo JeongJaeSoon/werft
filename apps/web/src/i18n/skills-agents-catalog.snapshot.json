@@ -686,7 +686,7 @@
     "managingTeam.noActiveMember": "이 담당 팀에는 활성 구성원이 없어 이 에이전트를 관리할 사람이 없습니다. 팀에 구성원을 추가하세요.",
     "managingTeam.pick": "담당 팀으로 정할 팀",
     "managingTeam.pickPlaceholder": "팀 고르기",
-    "managingTeam.change": "바꾸기",
+    "managingTeam.change": "변경",
     "managingTeam.holding": "보관용으로 만들어진 팀이라 담당 팀으로 고를 수 없습니다. 다른 팀을 고르세요.",
     "managingTeam.saving": "저장하는 중…",
     "managingTeam.audience": "담당 팀과 관리자가 아니면 이 에이전트의 설정을 볼 수 없습니다. 쓸 수 있는 사람은 이 에이전트를 부르고, 공개 채널에서 시작한 세션, 지금 들어가 있는 비공개 채널의 세션, 자기 세션과 공유받은 세션을 봅니다.",

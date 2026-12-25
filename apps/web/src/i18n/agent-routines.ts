@@ -28,6 +28,8 @@ export const agentRoutinesKo = {
     "한 번짜리 실행은 끝났습니다. 다시 하려면 새로 만드세요.",
   "agent.routines.state.unknown": "알 수 없음",
   "agent.routines.paused.person": "사람이 멈췄습니다.",
+  "agent.routines.paused.managing_team_changed":
+    "담당 팀이 바뀌어 멈췄습니다. 내용과 보내는 곳을 확인하고 켜세요.",
   "agent.routines.paused.misses": "회차가 이어서 돌지 못해 스스로 멈췄습니다.",
   "agent.routines.paused.ignored":
     "제안을 낸 회차가 세 번 이어서 시작되지 않아 스스로 멈췄습니다.",
@@ -281,6 +283,8 @@ export const agentRoutinesEn: Record<keyof typeof agentRoutinesKo, string> = {
   "agent.routines.detail.ended":
     "This one-time run is over. To run it again, make a new one.",
   "agent.routines.state.unknown": "Unknown",
+  "agent.routines.paused.managing_team_changed":
+    "Paused because the responsible team changed. Check what it does and where it reports, then turn it on.",
   "agent.routines.paused.person": "Paused by a person.",
   "agent.routines.paused.misses":
     "Paused itself after runs in a row could not run.",
@@ -543,6 +547,8 @@ export const agentRoutinesJa: Record<keyof typeof agentRoutinesKo, string> = {
   "agent.routines.detail.ended":
     "1回だけの実行は終わりました。もう一度実行するには、新しく作成してください。",
   "agent.routines.state.unknown": "不明",
+  "agent.routines.paused.managing_team_changed":
+    "担当チームが変わったため停止しました。内容と報告先を確認してからオンにしてください。",
   "agent.routines.paused.person": "人が停止しました。",
   "agent.routines.paused.misses":
     "実行できない回が続いたため自動で停止しました。",

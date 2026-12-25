@@ -1,5 +1,9 @@
 import { beforeEach, describe, expect, test } from "bun:test";
-import type { AgentAdminsView, AuthMeResponse } from "@werft-ai/contracts";
+import type {
+  AgentAdminsView,
+  AuthMeResponse,
+  ManagingTeamChangePreview,
+} from "@werft-ai/contracts";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
 import {
   AGENT_ID,
@@ -51,6 +55,34 @@ const leadOfBoth = () =>
     next_cursor: null,
   });
 
+const PREVIEW = `GET /v1/agents/${AGENT_ID}/managing-team/change`;
+const NOTHING_CUT: ManagingTeamChangePreview = {
+  from: { team_id: TEAM_ID, name: TEAM.name },
+  to: { team_id: OTHER_TEAM.id, name: OTHER_TEAM.name, member_count: 3 },
+  connections: {
+    secrets: [],
+    addresses: [],
+    mcp_servers: [],
+    repositories: [],
+  },
+  routines_on: 0,
+  waiting_requests: 0,
+  admins: { users: [], teams: [] },
+  api_keys: [],
+  from_team_may_use: true,
+  memory_file_count: 0,
+};
+
+/** The window the [변경] button opens, before a team is picked in it. */
+async function opened() {
+  const user = await setupUser();
+  await user.click(await screen.findByRole("button", { name: "변경" }));
+  const select = (await screen.findByLabelText(
+    "담당 팀으로 정할 팀",
+  )) as HTMLSelectElement;
+  return { user, select };
+}
+
 async function managedServer() {
   const server = agentServer();
   await server.routes[`PUT /v1/agents/${AGENT_ID}/managing-team`](
@@ -77,15 +109,11 @@ describe("관리자 탭의 담당 팀", () => {
           next_cursor: null,
         }),
     });
-    const select = (await screen.findByLabelText(
-      "담당 팀으로 정할 팀",
-    )) as HTMLSelectElement;
+    const { select } = await opened();
     expect([...select.options].map((option) => option.textContent)).toEqual([
-      "바꾸기",
+      "새 담당 팀 선택",
       "영업",
     ]);
-    // One control: no second button waits beside the select.
-    expect(screen.queryByRole("button", { name: "바꾸기" })).toBeNull();
   });
 
   test("담당 팀 이름은 팀 상세로 가는 링크다", async () => {
@@ -99,7 +127,7 @@ describe("관리자 탭의 담당 팀", () => {
     ).toBe(`/members/teams/${TEAM_ID}`);
   });
 
-  test("고르면 바로 반영하고, 반영하는 동안 잠그고, 토스트로 알린다", async () => {
+  test("팀을 골라 확인하면 반영하고, 반영하는 동안 잠그고, 토스트로 알린다", async () => {
     const server = await managedServer();
     let release: () => void = () => {};
     const held = new Promise<void>((resolve) => {
@@ -117,6 +145,7 @@ describe("관리자 탭의 담당 팀", () => {
       "GET /v1/my-teams": leadOfBoth,
       [`GET /v1/agents/${AGENT_ID}`]: () =>
         json(200, { ...server.detail(), agent: agentNow() }),
+      [PREVIEW]: () => json(200, NOTHING_CUT),
       [`PUT /v1/agents/${AGENT_ID}/managing-team`]: async () => {
         await held;
         current = OTHER_TEAM;
@@ -126,14 +155,14 @@ describe("관리자 탭의 담당 팀", () => {
         });
       },
     });
-    const user = await setupUser();
-    const select = (await screen.findByLabelText(
-      "담당 팀으로 정할 팀",
-    )) as HTMLSelectElement;
+    const { user, select } = await opened();
     await user.selectOptions(select, OTHER_TEAM.id);
+    await user.click(
+      await screen.findByRole("button", { name: "영업으로 바꾸기" }),
+    );
     // Locked while the request is out, and it says so.
     await waitFor(() => expect(select.disabled).toBe(true));
-    expect(select.options[0]?.textContent).toBe("저장하는 중…");
+    expect(screen.getByRole("button", { name: "저장하는 중…" })).toBeDefined();
     expect(toast()).toBeUndefined();
     act(() => release());
     await waitFor(() =>
@@ -142,19 +171,31 @@ describe("관리자 탭의 담당 팀", () => {
     expect(
       (await screen.findByRole("link", { name: "영업" })).getAttribute("href"),
     ).toBe(`/members/teams/${OTHER_TEAM.id}`);
-    await waitFor(() => expect(select.disabled).toBe(false));
+    expect(screen.queryByRole("dialog")).toBeNull();
     expect(
       api.calls.find((c) => c.method === "PUT" && c.path.endsWith("team"))
         ?.body,
-    ).toEqual({ team_id: OTHER_TEAM.id });
+    ).toEqual({
+      team_id: OTHER_TEAM.id,
+      keep: {
+        secret_ids: [],
+        address_ids: [],
+        mcp_server_ids: [],
+        repository_ids: [],
+        admin_user_ids: [],
+        admin_team_ids: [],
+        api_key_ids: [],
+      },
+    });
   });
 
-  test("거절되면 선택은 되돌아가고 이유는 화면에 남으며 토스트는 뜨지 않는다", async () => {
+  test("거절되면 창에 이유가 남고 토스트는 뜨지 않는다", async () => {
     const server = await managedServer();
     renderAt(ADMINS_TAB, {
       ...meAs(memberMe()),
       ...server.routes,
       "GET /v1/my-teams": leadOfBoth,
+      [PREVIEW]: () => json(200, NOTHING_CUT),
       [`PUT /v1/agents/${AGENT_ID}/managing-team`]: () =>
         json(403, {
           error: {
@@ -166,21 +207,20 @@ describe("관리자 탭의 담당 팀", () => {
           },
         }),
     });
-    const user = await setupUser();
-    const select = (await screen.findByLabelText(
-      "담당 팀으로 정할 팀",
-    )) as HTMLSelectElement;
+    const { user, select } = await opened();
     await user.selectOptions(select, OTHER_TEAM.id);
+    await user.click(
+      await screen.findByRole("button", { name: "영업으로 바꾸기" }),
+    );
     expect(
       await screen.findByText(
         "보관용으로 만들어진 팀이라 담당 팀으로 고를 수 없습니다. 다른 팀을 고르세요.",
       ),
     ).toBeDefined();
-    // Back to the label, not left showing a team that was not applied.
-    expect(select.value).toBe("");
     expect(select.disabled).toBe(false);
     expect(toast()).toBeUndefined();
-    expect(screen.getByRole("link", { name: "재무" })).toBeDefined();
+    await user.click(screen.getByRole("button", { name: "취소" }));
+    expect(await screen.findByRole("link", { name: "재무" })).toBeDefined();
   });
 
   test("관리자는 한 줄에 하나씩 어떻게 관리자인지와 함께 보이고, 담당 팀에서 온 사람은 뺄 수 없다", async () => {
@@ -365,7 +405,7 @@ describe("담당 팀 구성원과 바깥 구성원", () => {
     await user.click(screen.getByRole("tab", { name: "권한" }));
     const team = await screen.findByRole("region", { name: "담당 팀" });
     expect(within(team).getByText("재무")).toBeDefined();
-    expect(screen.queryByLabelText("담당 팀으로 정할 팀")).toBeNull();
+    expect(within(team).queryByRole("button", { name: "변경" })).toBeNull();
     expect(
       screen.queryByRole("combobox", { name: "관리자로 추가할 사람이나 팀" }),
     ).toBeNull();

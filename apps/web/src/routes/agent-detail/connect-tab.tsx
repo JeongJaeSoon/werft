@@ -4,6 +4,7 @@ import { AgentPublicWebRead } from "../public-web-read.tsx";
 import { AgentAccountChannels } from "./agent-account-channels.tsx";
 import { AgentAddresses } from "./egress.tsx";
 import { TabSection } from "./placement.tsx";
+import { CutSecrets } from "./team-review.tsx";
 import { AgentWebSearch } from "./web-search.tsx";
 import { AgentWorkspaceMcp } from "./workspace-mcp.tsx";
 
@@ -20,6 +21,7 @@ export function ConnectTab({ agent }: { readonly agent: Agent }) {
       {manages ? (
         <>
           <TabSection anchor="con-addr">
+            <CutSecrets agentId={agent.id} />
             <AgentAddresses agentId={agent.id} />
           </TabSection>
           <TabSection anchor="con-web">

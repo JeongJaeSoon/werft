@@ -41,6 +41,7 @@ import {
   RequestState,
   useAgentRequests,
 } from "./egress-request.tsx";
+import { CutBadge, useTeamCut } from "./team-review.tsx";
 
 /**
  * What the agent may reach without a credential and what it was refused.
@@ -73,6 +74,7 @@ function AllowedAddresses({ agentId }: { readonly agentId: string }) {
   const { t } = useI18n();
   const managesWorkspace = useHasPermission("workspace.manage");
   const listed = useAgentDestinations(agentId);
+  const cuts = useTeamCut(agentId);
   const title = t("agentEgress.allowed.title");
   if (listed.isPending)
     return (
@@ -90,6 +92,16 @@ function AllowedAddresses({ agentId }: { readonly agentId: string }) {
       </SettingsSection>
     );
   const { items } = listed.data;
+  const cut = (cuts?.addresses ?? []).filter(
+    (row) =>
+      !items.some(
+        (item) =>
+          item.agent_id !== null &&
+          item.kind !== "block" &&
+          item.host === row.host &&
+          item.port === row.port,
+      ),
+  );
   return (
     <SettingsSection
       title={title}
@@ -104,7 +116,7 @@ function AllowedAddresses({ agentId }: { readonly agentId: string }) {
         ) : null
       }
     >
-      {items.length === 0 ? (
+      {items.length + cut.length === 0 ? (
         <EmptyState framed size="sm" title={t("agentEgress.allowed.empty")} />
       ) : (
         <RowList variant="joined" aria-label={title}>
@@ -140,6 +152,17 @@ function AllowedAddresses({ agentId }: { readonly agentId: string }) {
                   unnarrowed={narrowsNothing(row, items, true)}
                 />
               </RowLines>
+            </RowListItem>
+          ))}
+          {cut.map((row) => (
+            <RowListItem key={row.id}>
+              <div className="flex flex-wrap items-center gap-2">
+                <Text as="span" weight="medium" className="wrap-anywhere">
+                  <Code size="inherit">{addressOf(row.host, row.port)}</Code>
+                </Text>
+                <Badge>{t("agentEgress.scope.agent")}</Badge>
+                <CutBadge />
+              </div>
             </RowListItem>
           ))}
         </RowList>

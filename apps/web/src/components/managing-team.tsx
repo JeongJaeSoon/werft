@@ -1,30 +1,21 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { Link as RouterLink } from "@tanstack/react-router";
-import { type ApiError, unwrap } from "@werft-ai/client";
-import type { Agent, SetAgentManagingTeamResponse } from "@werft-ai/contracts";
+import type { Agent } from "@werft-ai/contracts";
 import { useWerft } from "@werft-ai/react";
 import {
   Alert,
   AlertDescription,
-  NativeSelect,
-  NativeSelectOption,
+  RowAction,
   SettingsSection,
   Text,
   Link as TextLink,
 } from "@werft-ai/ui";
-import { useId } from "react";
-import {
-  agentListsFilter,
-  myTeamsQuery,
-  queryKeysOf,
-  teamQuery,
-  teamsQuery,
-} from "../api/queries.ts";
-import { refusalText, useHasPermission, useRole } from "../auth/guard.tsx";
+import { useRef, useState } from "react";
+import { myTeamsQuery, teamQuery, teamsQuery } from "../api/queries.ts";
+import { useHasPermission } from "../auth/guard.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
+import { ChangeManagingTeam } from "./change-managing-team.tsx";
 import { LoadFailure } from "./load-failure.tsx";
-import type { Outcome } from "./outcome.tsx";
-import { reasonCode } from "./refusal.ts";
 import type { Notify } from "./toast.tsx";
 
 export interface TeamChoice {
@@ -52,14 +43,10 @@ export function ManagingTeam({
   agent,
   manages,
   notify,
-  onOutcome,
 }: {
   readonly agent: Agent;
   readonly manages: boolean;
-  /** Said as a toast: a change is applied on the spot and needs no banner. */
   readonly notify: Notify;
-  /** Only a refusal is placed on the page. */
-  readonly onOutcome: (outcome: Outcome | null) => void;
 }) {
   const { t } = useI18n();
   return (
@@ -76,9 +63,7 @@ export function ManagingTeam({
             {agent.managing_team_name}
           </RouterLink>
         </TextLink>
-        {manages ? (
-          <ChangeTeam agent={agent} notify={notify} onOutcome={onOutcome} />
-        ) : null}
+        {manages ? <ChangeTeam agent={agent} notify={notify} /> : null}
       </div>
       <NoActiveMemberNotice teamId={agent.managing_team_id} />
       {manages ? (
@@ -106,65 +91,19 @@ function NoActiveMemberNotice({ teamId }: { readonly teamId: string }) {
   );
 }
 
-/**
- * One control: choosing a team applies it. The select itself never holds the
- * choice (its value stays ""), so a refused change shows the old state again
- * without any undo, and it is locked while the request is out.
- */
+/** Opens the dialog that says what the change does before it is made. */
 function ChangeTeam({
   agent,
   notify,
-  onOutcome,
 }: {
   readonly agent: Agent;
   readonly notify: Notify;
-  readonly onOutcome: (outcome: Outcome | null) => void;
 }) {
   const { t } = useI18n();
-  const { client } = useWerft();
-  const queryClient = useQueryClient();
-  const role = useRole();
   const { choices, error, refetch } = useTeamChoices();
-  const selectId = useId();
+  const [open, setOpen] = useState(false);
+  const button = useRef<HTMLButtonElement>(null);
   const others = choices?.filter((team) => team.id !== agent.managing_team_id);
-
-  const set = useMutation<SetAgentManagingTeamResponse, ApiError, TeamChoice>({
-    mutationFn: (team) =>
-      unwrap(
-        client.PUT("/v1/agents/{id}/managing-team", {
-          params: { path: { id: agent.id } },
-          body: { team_id: team.id },
-        }),
-      ),
-    onMutate: () => onOutcome(null),
-    onSuccess: async (_result, team) => {
-      notify(t("managingTeam.saved", { name: team.name }));
-      await Promise.all([
-        queryClient.invalidateQueries({
-          queryKey: queryKeysOf(client).agent(agent.id),
-        }),
-        queryClient.invalidateQueries({
-          queryKey: queryKeysOf(client).agentAdmins(agent.id),
-        }),
-        queryClient.invalidateQueries({
-          queryKey: queryKeysOf(client).administeredAgents,
-        }),
-        queryClient.invalidateQueries(agentListsFilter(client)),
-      ]);
-    },
-    onError: (failure) => {
-      const reason = reasonCode(failure);
-      onOutcome({
-        kind: "error",
-        text:
-          reason === "team_not_allowed"
-            ? t("managingTeam.notAllowed")
-            : reason === "team_holding"
-              ? t("managingTeam.holding")
-              : refusalText(t, failure, "agent.admin.manage", role),
-      });
-    },
-  });
 
   if (error) return <LoadFailure error={error} onRetry={refetch} />;
   if (others === undefined) return null;
@@ -172,28 +111,17 @@ function ChangeTeam({
     return <Text variant="meta">{t("managingTeam.noChoices")}</Text>;
   return (
     <>
-      <label className="sr-only" htmlFor={selectId}>
-        {t("managingTeam.pick")}
-      </label>
-      <NativeSelect
-        id={selectId}
-        className="w-auto max-w-full"
-        value=""
-        disabled={set.isPending}
-        onChange={(event) => {
-          const team = others.find((row) => row.id === event.target.value);
-          if (team) set.mutate(team);
-        }}
-      >
-        <NativeSelectOption value="" disabled>
-          {set.isPending ? t("managingTeam.saving") : t("managingTeam.change")}
-        </NativeSelectOption>
-        {others.map((team) => (
-          <NativeSelectOption key={team.id} value={team.id}>
-            {team.name}
-          </NativeSelectOption>
-        ))}
-      </NativeSelect>
+      <RowAction ref={button} onClick={() => setOpen(true)}>
+        {t("managingTeam.change")}
+      </RowAction>
+      <ChangeManagingTeam
+        agent={agent}
+        choices={others}
+        open={open}
+        opener={button}
+        onClose={() => setOpen(false)}
+        notify={notify}
+      />
     </>
   );
 }
