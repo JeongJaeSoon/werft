@@ -274,8 +274,10 @@ pass "source ${project} removed: no container, volume or network left"
 
 # --- 3. restore into a new project, verify, start the apps -------------------
 note "== restored project ${restored} (ports ${port_base}..$((port_base + 3)))"
+# The original bucket went with the source, and nothing was deleted since the
+# backup.
 bash scripts/restore.sh "$backup_dir" --into "$restored" --port-base "$port_base" \
-  >"$out/restore.log" 2>&1 || { tail -40 "$out/restore.log" >&2; fail "restore"; }
+  --allow-missing-deletions >"$out/restore.log" 2>&1 || { tail -40 "$out/restore.log" >&2; fail "restore"; }
 bash scripts/verify-restore.sh --project "$restored" >"$out/verify.log" 2>&1 \
   || { tail -40 "$out/verify.log" >&2; fail "verify-restore"; }
 grep -E '^(PASS|FAIL|SKIP|checkpoints=)' "$out/verify.log" | tee -a "$record" >&2 || true
