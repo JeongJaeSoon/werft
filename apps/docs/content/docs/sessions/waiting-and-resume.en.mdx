@@ -194,6 +194,7 @@ Each time it carries on, the server checks again whether another organization sh
 | The agent's budget for this month ran short | It carries on by itself once an admin raises the monthly budget, or the next month starts |
 | The session reached the [session limit](/usage-and-limits) | It carries on by itself once an admin raises the session limit |
 | The session was stopped, or waits for a person's answer | Resume the session, or answer |
+| An emergency stop paused it | Once the stop is lifted, call the agent again in the Slack thread, or resume the session |
 | The provider refuses the model connection's key or model | It carries on by itself once an admin fixes the [model connection](/run-server/self-hosting/model-connections) |
 | The end date passed. It is seven days unless you name another | Ask again |
 | The person who asked can no longer give this agent work | Someone who can asks again |
@@ -207,11 +208,11 @@ Each time it carries on, the server checks again whether another organization sh
 
 A turn stopped by the budget or the session limit does not count as a failure. However often that happens, the wait stays until its end date. If nothing was raised by then, it ends and says why.
 
-Nothing carries on while the workspace is under an emergency stop or the agent is stopped. Once the stop is lifted, the server looks at what happened in the meantime and carries on from there.
+An emergency stop of the agent, the channel, or the workspace pauses the waits set by then. They do not carry on by themselves once the stop is lifted. After that, when someone who may give the agent work calls it again in the thread or resumes the session, the waits of that place alone read how things stand now, once, and carry on. Replies from before or during the stop do not start a turn. The end date keeps running, and a wait that reaches it while paused ends with no word in the thread. Waits set after the stop is lifted work as usual.
 
 ### See and turn off waits
 
-- **Slack thread**: The thread gets a message when a wait is set and when it stops. Only the person who asked can press **Turn off** on it. Once the wait ends or is turned off, that message changes to say so and **Turn off** goes away. A muted thread gets a message only when the work stopped because of repeated failures, the budget, the end date, or lost access, or when it carries on only once a member writes.
+- **Slack thread**: The thread gets a message when a wait is set and when it stops. Only the person who asked can press **Turn off** on it. Once the wait ends or is turned off, that message changes to say so and **Turn off** goes away. While an emergency stop has the wait paused, that message says so, and no new one is posted. A muted thread gets a message only when the work stopped because of repeated failures, the budget, the end date, or lost access, or when it carries on only once a member writes.
 - **Web console**: **Watching** on the agent's **Conversation log** tab shows the status and end date of each wait. Expand a row to see what has come in. The same waits show under the **Watching** tab of **My sessions** (those you asked for) and as a card at the end of the session's conversation. The person who asked and the agent's admins can press **Turn off**. A wait set in a direct message is shown only to that person, and one set in a private channel only to the channel's current members.
 - **Inbox**: When work stops in a session with no Slack thread, the person who asked finds the reason under **Inbox** › **Stopped work**. It leaves the list once they press **Open session**.
 
