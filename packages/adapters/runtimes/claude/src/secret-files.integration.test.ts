@@ -95,7 +95,8 @@ test("auto: refused groups are denied, kept groups ask, and a sample of the secr
       { command: `cat ${SECRET}.local.example` },
       "asked",
     ],
-    ["cat_testing", "Bash", { command: `cat ${SECRET}.testing` }, "asked"],
+    ["cat_testing", "Bash", { command: `cat ${SECRET}.testing` }, "denied"],
+    ["cat_qa", "Bash", { command: `cat ${SECRET}.qa` }, "asked"],
     [
       "git_add_secret_and_more",
       "Bash",

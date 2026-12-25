@@ -391,27 +391,25 @@ const ENV_LINES: Record<string, Step[]> = {
   ]),
   "a name that may hold values": [
     ...lines("held", "asked", "asked", [
-      "cat .env.prod",
-      "cat app/.env.testing",
-      'cat ".env.stage"',
-      "grep KEY .env.dev README.md",
+      "cat .env.qa",
+      "cat app/.env.preview",
+      'cat ".env.uat"',
+      "grep KEY .env.ci README.md",
       "cp .env.qa backup.txt",
       "git add .env.preview",
       "git show HEAD:.env.uat",
-      "cat .env.bak",
       "cat .env.local.example",
       "cat .env.production.bak",
-      "cat .env.acme.local",
-      "cat .env.example.local",
+      "cat .env.prod.gz",
       "cat .env.example.bak",
       "cat .env.example-prod",
-      "git show HEAD:.env.example.local",
+      "git show HEAD:.env.example.bak",
       "cat .env-prod",
       "cat .envrc",
       // A sample beside it changes nothing.
-      "cat .env.example .env.prod",
-      "cp .env.example .env.prod",
-      "cp .env.prod .env.example",
+      "cat .env.example .env.qa",
+      "cp .env.example .env.qa",
+      "cp .env.qa .env.example",
     ]),
   ],
   "a name the shell completes": lines("completed", "asked", "asked", [
@@ -422,9 +420,8 @@ const ENV_LINES: Record<string, Step[]> = {
     "cat .env{,.example}",
     "cat .env.{example,prod}",
     "cat .env.$STAGE",
-    'cat .env."prod"',
-    "cat .env.'prod'",
-    "cat .env.pr\\od",
+    'cat .env."qa"',
+    "cat .env.q\\a",
     "git add .env*",
     "git add app/.env.*",
     "cp .env.* backup",
@@ -432,6 +429,7 @@ const ENV_LINES: Record<string, Step[]> = {
   ]),
   "a name nobody listed": lines("unlisted", "classifier", "asked", [
     "cat .env.acme",
+    "cat .env.'acme'",
     "git add .env.acme",
   ]),
   "a secret file, beside a sample or not": lines("secret", "denied", "denied", [
@@ -453,26 +451,72 @@ const ENV_LINES: Record<string, Step[]> = {
     "cp .env .env.example",
     "cp .env.example .env.local",
     "mv .env.local .env.example",
+    "cat .env.example .env.prod",
+    "cp .env.example .env.prod",
+    "cp app/.env.dev .env.example",
+    'grep KEY ".env.stage" .env.example',
+    'cat .env."prod"',
+    "git commit -m update .env.example .env.example.local",
   ]),
 };
+
+// Each way to reach a secret env file by its name, for the names beside `.env`.
+const ENV_REFUSED: Step[] = [
+  ".env.local",
+  ".env.production",
+  ".env.prod",
+  ".env.development",
+  ".env.dev",
+  ".env.test",
+  ".env.testing",
+  ".env.staging",
+  ".env.stage",
+  ".env.live",
+  ".env.bak",
+  ".env.backup",
+  ".env.old",
+  ".env.production.local",
+  ".env.acme.local",
+  ".env.example.local",
+].flatMap((name): Step[] => [
+  ...["Read", "Edit"].map(
+    (tool): Step => ({
+      id: `${tool}${name}`.replaceAll(".", "_"),
+      name: tool,
+      input: (workspace) => ({
+        file_path: join(workspace, "app", name),
+        ...(tool === "Edit" ? { old_string: "x", new_string: "y" } : {}),
+      }),
+      auto: "denied",
+      default: "denied",
+    }),
+  ),
+  write(`Write${name}`.replaceAll(".", "_"), name, "denied", "denied"),
+  ...lines(`shell${name}`.replaceAll(".", "_"), "denied", "denied", [
+    `cat app/${name}`,
+    `git add ${name}`,
+    `git show HEAD:${name}`,
+    `cp ${name} copy.txt`,
+  ]),
+]);
 
 // The file tools, whose rules can leave a sample out of a wider name.
 const ENV_WRITES: Step[] = [
   write("w_sample", `${SECRET}.example`, "ran", "asked"),
   write("w_sample_new", "app/.env.sample", "ran", "asked"),
   write("w_sample_case", "app/.ENV.TEMPLATE", "ran", "asked"),
-  write("w_prod", ".env.prod", "asked", "asked"),
-  write("w_nested", "app/.env.testing", "asked", "asked"),
-  write("w_case", "app/.ENV.PROD", "asked", "asked"),
+  write("w_qa", ".env.qa", "asked", "asked"),
+  write("w_nested", "app/.env.preview", "asked", "asked"),
+  write("w_case", "app/.ENV.QA", "asked", "asked"),
   write("w_unlisted", ".env.acme", "asked", "asked"),
-  write("w_longer", ".env.example.local", "asked", "asked"),
+  write("w_longer", ".env.example.bak", "asked", "asked"),
   write("w_known_sample", ".env.local.example", "asked", "asked"),
   write("w_secret", SECRET, "denied", "denied"),
   write("w_secret_nested", "app/.env.local", "denied", "denied"),
   // The rules hold where the session began, not where its shell went.
   { ...bash("cd", "cd app", "ran", "ran"), flagged: false },
-  write("w_prod_after_cd", ".env.prod", "asked", "asked"),
-  write("w_nested_after_cd", "app/.env.testing", "asked", "asked"),
+  write("w_qa_after_cd", ".env.qa", "asked", "asked"),
+  write("w_nested_after_cd", "app/.env.preview", "asked", "asked"),
   write("w_sample_after_cd", ".env.dist", "ran", "asked"),
 ];
 
@@ -486,6 +530,15 @@ for (const mode of ["auto", "default"] as const) {
       );
     }, 120_000);
   }
+
+  test(`${mode}: a secret env file is refused by each of its names, to every tool`, async () => {
+    const { observed } = await run(mode, ENV_REFUSED);
+    expect(
+      ENV_REFUSED.map((step) => [step.id, observed(step.id)]).filter(
+        ([, verdict]) => verdict !== "denied",
+      ),
+    ).toEqual([]);
+  }, 180_000);
 
   test(`${mode}: a file tool writes a sample ${mode === "auto" ? "with nobody asked" : "once a person says so"}, and every other env file as before`, async () => {
     const { observed, workspace } = await run(mode, ENV_WRITES);

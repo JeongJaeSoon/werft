@@ -134,6 +134,16 @@ SDK가 올라가면 이미지의 런타임 버전이 바뀐다. 새 세션은 �
 <a id="mock-slack-env-이름" />
 <a id="비공개-채널의-옛-세션을-옮기는-릴리스" />
 
+### `v0.6.19` 다음 판으로 올릴 때
+
+#### 거절하는 비밀 설정 파일 이름이 늘어나는 릴리스
+
+에이전트가 읽거나 쓰지 못하는 비밀 설정 파일의 이름에 `.env.prod`, `.env.stage`, `.env.dev`, `.env.testing`, `.env.live`, `.env.bak`, `.env.backup`, `.env.old`와 `.env.`로 시작해 `.local`로 끝나는 이름이 더해진다. 하위 폴더의 파일도 같다([비밀·견본 파일](/agents/permissions#workspace-rule-groups)).
+
+- 새 commit이 이 이름의 파일을 더하거나 고치면 push가 거절된다. 전부터 저장소에 있고 건드리지 않은 파일은 push를 막지 않는다. 넣어야 하는 파일은 사람이 직접 push한다([비밀 값 검사](/integrations/github#secret-check)).
+- 에이전트가 이 이름의 파일을 봐야 하는 저장소에는 값을 뺀 견본(`.env.example`)을 둔다. 견본은 거절하지 않는다.
+- 되돌리면 앞선 판의 이름만 거절한다. 되돌릴 때 할 일은 없다.
+
 ### `v0.6.18` 다음 판으로 올릴 때
 
 #### 세션 안의 `git push`가 열리는 릴리스

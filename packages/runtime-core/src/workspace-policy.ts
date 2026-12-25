@@ -156,13 +156,18 @@ export type WorkspacePolicy = {
     /** Names that ask nothing by themselves, each exactly. */
     samples: string[];
     /**
-     * Shell patterns that still ask in place of `envFile*`: names that
-     * usually hold values, and a glob, a variable or a quote that hides the
-     * name (`\*` is a literal star).
+     * How names that usually hold values start: a shell line with one still
+     * asks. One that starts a refused name is here for the longer ones
+     * (`.env.prod.gz`).
      */
     asked: string[];
     /** What makes a sample's name another one, which still asks. */
     sampleEnds: string[];
+    /**
+     * A glob or a variable the shell completes the name with, which still
+     * asks (`\*` is a literal star).
+     */
+    unread: string[];
   };
   /**
    * What the Claude adapter refuses outright instead of asking: a key or
@@ -213,7 +218,12 @@ const SHAPE = {
   dev: { commands: "list", ask: "list" },
   shellWrappers: "list",
   autoShellAllow: "list",
-  autoEnvFiles: { samples: "list", asked: "list", sampleEnds: "list" },
+  autoEnvFiles: {
+    samples: "list",
+    asked: "list",
+    sampleEnds: "list",
+    unread: "list",
+  },
   refused: {
     gitShapes: "list",
     editPaths: "list",

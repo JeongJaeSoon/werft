@@ -299,23 +299,21 @@
       ".env.save*",
       ".env.copy*",
       ".env.tmp*",
-      ".env.*.local*",
       ".envrc*",
       ".env-*",
       ".env_*",
       ".env~*",
-      ".env/*",
-      ".env.\"*",
-      ".env.'*",
+      ".env/*"
+    ],
+    "sampleEnds": [".", "-", "_", "~"],
+    "unread": [
       ".env*\\**",
       ".env*?*",
       ".env*[*",
       ".env*{*",
       ".env*$*",
-      ".env*`*",
-      ".env*\\\\*"
-    ],
-    "sampleEnds": [".", "-", "_", "~"]
+      ".env*`*"
+    ]
   },
   "refused": {
     "gitShapes": [
@@ -354,13 +352,18 @@
     "envSecretNames": [
       ".env.local",
       ".env.production",
+      ".env.prod",
       ".env.development",
+      ".env.dev",
       ".env.test",
+      ".env.testing",
       ".env.staging",
-      ".env.development.local",
-      ".env.test.local",
-      ".env.production.local",
-      ".env.staging.local"
+      ".env.stage",
+      ".env.live",
+      ".env.bak",
+      ".env.backup",
+      ".env.old",
+      ".env.*.local"
     ]
   }
 }

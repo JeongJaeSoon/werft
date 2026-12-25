@@ -135,6 +135,18 @@ For releases up through `v0.6.13`, follow the corresponding version sections in 
 <a id="비공개-채널의-옛-세션을-옮기는-릴리스" />
 <a id="the-release-that-moves-old-private-channel-sessions" />
 
+<a id="v0619-다음-판으로-올릴-때" />
+### Upgrading past `v0.6.19`
+
+<a id="거절하는-비밀-설정-파일-이름이-늘어나는-릴리스" />
+#### The release that refuses more secret env file names
+
+The names of secret env files an agent may not read or write now include `.env.prod`, `.env.stage`, `.env.dev`, `.env.testing`, `.env.live`, `.env.bak`, `.env.backup`, `.env.old`, and names that start with `.env.` and end with `.local`. The same holds in subdirectories ([secrets and samples](/agents/permissions#workspace-rule-groups)).
+
+- A push is refused when a new commit adds or changes a file of such a name. A file that was in the repository before and is left alone does not stop a push. When such a file has to go in, a person pushes it ([secret check](/integrations/github#secret-check)).
+- In a repository where an agent needs to see such a file, keep a sample without the values (`.env.example`). Samples are not refused.
+- After a rollback only the earlier release's names are refused. A rollback needs no other step.
+
 <a id="v0618-다음-판으로-올릴-때" />
 ### Upgrading past `v0.6.18`
 

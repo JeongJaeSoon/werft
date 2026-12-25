@@ -130,12 +130,28 @@ const ENV_REFUSED = [refused.envFile, ...refused.envSecretNames].flatMap(
 );
 
 const envFiles = policy.autoEnvFiles;
-const ENV_ASKED_IN_AUTO = [
+/** A shell line up to the name it reads, copies or commits. */
+const ENV_LINES_IN_AUTO = [
+  ...[...policy.secretRead.readers, ...policy.fs.askWhenSecretNamed].map(
+    (command) => `${command} *`,
+  ),
+  ...policy.secretRead.gitReaders.map((verb) => `git *${verb}*`),
+  ...policy.git.askWhenSecretNamed.flatMap((command) => [
+    `${command} *`,
+    `git * ${command.slice("git ".length)} *`,
+  ]),
+];
+/**
+ * What auto asks in place of `envFile*`: one rule for a line and a name, not
+ * one for each way a name may start, so that the rules stay few enough for
+ * the engine (`settings.test.ts` holds their number).
+ */
+const ENV_NAME_ASKS_IN_AUTO = [
   ...envFiles.asked,
   ...envFiles.samples.flatMap((name) =>
     envFiles.sampleEnds.map((end) => `${name}${end}*`),
   ),
-];
+].flatMap((name) => ENV_LINES_IN_AUTO.map((line) => `${line}${name}`));
 
 /**
  * A pattern on a secret's name: refused, except that a name that only starts
@@ -149,7 +165,8 @@ function splitSecretNamed(
   ask: string[],
   auto: boolean,
 ): void {
-  const asked = auto ? ENV_ASKED_IN_AUTO : [ENV_NAME];
+  const asked = auto ? envFiles.unread : [ENV_NAME];
+  if (auto) ask.push(...ENV_NAME_ASKS_IN_AUTO);
   for (const pattern of patterns) {
     if (!pattern.includes(ENV_NAME)) {
       deny.push(pattern);

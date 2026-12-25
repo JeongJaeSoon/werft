@@ -89,11 +89,12 @@ describe("settings files", () => {
       // A secret-named line that ends in the sample-sharing name is an ask,
       // in auto one for each name that still asks; its exact and known
       // spellings are added as denies.
-      const { asked, sampleEnds, samples } = WORKSPACE_POLICY.autoEnvFiles;
+      const { asked, sampleEnds, samples, unread } =
+        WORKSPACE_POLICY.autoEnvFiles;
       const stillAsked = [
         ...asked,
         ...samples.flatMap((name) => sampleEnds.map((end) => `${name}${end}*`)),
-      ];
+      ].map((name) => name.slice(0, -1));
       const groups = workspaceAskGroups();
       const judged = new Set(
         [
@@ -111,8 +112,8 @@ describe("settings files", () => {
         const narrowed = auto && pattern.includes(".env*");
         expect(kept.has(rule)).toBe(!(auto && judged.has(rule)) && !narrowed);
         if (!narrowed) continue;
-        for (const name of stillAsked) {
-          expect(ask).toContain(rule.replace(".env*", () => name));
+        for (const name of unread) {
+          expect(kept.has(rule.replace(".env*", () => name))).toBe(true);
         }
       }
       for (const wrapper of WORKSPACE_POLICY.shellWrappers) {
@@ -137,10 +138,10 @@ describe("settings files", () => {
         ["Bash(cat .env.local)", "deny"], // 7
         ["Bash(cat .env.local *)", "deny"], // 7
         ["Bash(cat .env*)", "judged"], // 7, a sample file
-        ["Bash(cat .env.qa*)", auto ? "ask" : "none"], // 7, no sample
-        ["Bash(cat .env.example.*)", auto ? "ask" : "none"], // 7, nor this
+        ["Bash(cat *.env.qa*)", auto ? "ask" : "none"], // 7, no sample
+        ["Bash(cat *.env.example.*)", auto ? "ask" : "none"], // 7, nor this
         ["Read(//tenant/workspace/**/.env)", "deny"], // 7
-        ["Read(//tenant/workspace/**/.env.staging.local)", "deny"], // 7
+        ["Read(//tenant/workspace/**/.env.*.local)", "deny"], // 7
         ["Read(//tenant/workspace/**/*.key)", "deny"], // 7
         ["Bash(git *show*:.npmrc*)", "deny"], // 8
         ["Bash(git add *credentials*)", "deny"], // 9
@@ -171,6 +172,39 @@ describe("settings files", () => {
         new RegExp(
           `^${rule.replace(/[.+?^${}()|[\]\\]/g, "\\$&").replaceAll("*", ".*")}$`,
         ).test(text);
+      // Every line that asks outside auto still does for a listed name.
+      if (auto) {
+        const askRules = ask
+          .filter((rule) => rule.startsWith("Bash("))
+          .map((rule) => rule.slice("Bash(".length, -1));
+        for (const pattern of workspaceAskPatterns()) {
+          if (!pattern.includes(".env*")) continue;
+          for (const name of stillAsked) {
+            // The shortest line the pattern takes: nothing for each star.
+            const line = pattern
+              .replace(".env*", () => name)
+              .replaceAll("*", "");
+            const start = line.slice(0, line.length - name.length);
+            expect([
+              line,
+              askRules.some((rule) => {
+                const at = rule.indexOf(name);
+                const before = rule.slice(0, at);
+                return (
+                  at >= 0 &&
+                  rule.endsWith(`${name}*`) &&
+                  new RegExp(
+                    `^${before.replace(/[.+?^${}()|[\]\\]/g, "\\$&").replaceAll("*", ".*")}$`,
+                  ).test(start)
+                );
+              }),
+            ]).toEqual([line, true]);
+          }
+        }
+      }
+      // The engine is only tried with about this many rules, and a person's
+      // own come on top: list a name once for a command, not for each start.
+      expect(allow.length + ask.length + deny.length).toBeLessThan(10_000);
       // Nor, in auto, does a shell rule: the classifier has it.
       for (const sample of samples) {
         for (const line of [`cat ${sample}`, `git add ${sample} a.md`]) {
@@ -185,7 +219,7 @@ describe("settings files", () => {
         ".env.example",
         ".env.local.example",
         ".env.staging.local.example",
-        ".env.testing",
+        ".env.qa",
       ]) {
         expect(
           deny.filter(
