@@ -90,6 +90,7 @@ import {
   slackOutboxGuard,
   slackWerftNoticeEphemeral,
 } from "./slack-outbox-render.ts";
+import { answerTrialPress, pressAnswerOf } from "./slack-press-answer-trial.ts";
 import type { Pressed, PressHost } from "./slack-press-host.ts";
 import {
   SLACK_PROMPT_MESSAGES,
@@ -1434,6 +1435,11 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
       );
       if (alone.success) {
         if (alone.data.api_app_id !== app.appId) return ok("app_mismatch");
+        const answer = pressAnswerOf(agentId, alone.data);
+        if (answer !== null) {
+          defer(() => answerTrialPress(alone.data, answer, deps.logger));
+          return ok("accepted");
+        }
         return pressMcpAsk(agentId, target, alone.data);
       }
       const actions = slackBlockActionsPayloadSchema.safeParse(parsed.data);

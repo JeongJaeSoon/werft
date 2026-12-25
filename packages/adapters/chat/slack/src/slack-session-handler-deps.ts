@@ -107,7 +107,10 @@ export type SlackSessionHandlerDeps = BotTalkDeps & {
   /** `threadReplies`: the replies a stop left unheard, read again. */
   slack: SlackBotApi &
     SlackThreadApi &
-    Partial<SlackCodeChannelApi & Pick<SlackBotSender, "postMessage">>;
+    Partial<
+      SlackCodeChannelApi &
+        Pick<SlackBotSender, "postMessage" | "postEphemeral">
+    >;
   /** Whether a channel's posts and a person's may be held at all. */
   audience: Pick<SlackAudience, "unheardReason" | "channelSharing">;
   /** The app's bot token from the secret store; null when it has none. */

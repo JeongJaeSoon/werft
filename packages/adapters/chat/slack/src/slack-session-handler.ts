@@ -77,6 +77,7 @@ import { mentionsBot, placeOf, withoutBotMention } from "./slack-mention.ts";
 import { slackMessageSchema, unreadablePlace } from "./slack-message-place.ts";
 import type { SlackThreadNoticeRecord } from "./slack-notice-sink.ts";
 import { slackThreadNoticeDedupeKey } from "./slack-outbox-enqueue.ts";
+import { tryPressCard } from "./slack-press-answer-trial.ts";
 import {
   type BatchPost,
   type CarriedBatch,
@@ -2461,6 +2462,8 @@ export function createSlackSessionHandler(
       botToken,
     };
     if (await tryTrials(deps, agent, tried)) return;
+    const presser = { agentId: agent.agentId, userId: event.user };
+    if (await tryPressCard(deps, { ...tried, ...presser })) return;
     if (found === null && release === null) {
       deps.logger.warn("Slack agent has no active release; refused", ids);
       await notice("no_active_release", { message: "noActiveRelease" });
