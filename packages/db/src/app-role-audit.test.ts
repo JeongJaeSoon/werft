@@ -447,6 +447,7 @@ describe("the marks of audit rows not yet exported and the role the apps connect
   };
 
   test.each([
+    "INSERT INTO audit_export_marks (table_name, row_id, version) VALUES ('receipts', gen_random_uuid(), nextval('audit_export_version_seq'))",
     "UPDATE audit_export_marks SET version = version + 1",
     "DELETE FROM audit_export_marks",
     "INSERT INTO audit_export_bundles (object_key, version_id, sha256, table_name, row_count, first_at, last_at) VALUES ('k', 'v', 's', 'receipts', 1, now(), now())",
@@ -497,17 +498,25 @@ describe("the marks of audit rows not yet exported and the role the apps connect
     expect(await marks(db)).toEqual([]);
   });
 
-  test("it reads the four tables, adds a mark for a row from before the triggers, and the sequence counts on for it", async () => {
+  test("it reads the four tables, and writes no column of the marks", async () => {
     const db = await prepared();
     for (const statement of [
       "SELECT * FROM audit_export_marks",
       "SELECT * FROM audit_export_bundles",
       "SELECT * FROM audit_export_start",
       "SELECT * FROM audit_export_backfills",
-      "INSERT INTO audit_export_marks (table_name, row_id, version) VALUES ('receipts', gen_random_uuid(), nextval('audit_export_version_seq'))",
     ])
       expect(await refusal(db, statement), statement).toBeNull();
-    expect(await marks(db)).toHaveLength(1);
+    // Given on columns alone, as well as on the table; the next run takes both.
+    await db.query(
+      `GRANT INSERT (table_name, row_id, version), UPDATE (marked_at) ON audit_export_marks TO ${APP_ROLE}`,
+    );
+    await ensureAppRole(db, { role: APP_ROLE, password: APP_PASSWORD });
+    const { rows } = await db.query(
+      "SELECT has_any_column_privilege($1, 'audit_export_marks', 'INSERT') AS insert, has_any_column_privilege($1, 'audit_export_marks', 'UPDATE') AS update, has_table_privilege($1, 'audit_export_marks', 'DELETE') AS delete",
+      [APP_ROLE],
+    );
+    expect(rows).toEqual([{ insert: false, update: false, delete: false }]);
   });
 
   test("an audit row it writes and settles is marked all the same, by the trigger's owner", async () => {

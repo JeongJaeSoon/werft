@@ -20,6 +20,7 @@ import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { agentUsage, pendingRequests, toolCallAudits } from "../schema.ts";
 import {
+  type AskingWorld,
   answerAs,
   askingWorld,
   toldPerson,
@@ -70,13 +71,14 @@ const catalog = testSessionCatalog({
 let client: PGlite;
 let db: Database;
 let gateway: WorkerGateway;
+let world: AskingWorld;
 let member: Caller;
 let releaseId: string;
 
 beforeEach(async () => {
   client = await migratedPGlite();
   db = drizzle(client, { schema }) as unknown as Database;
-  const world = await askingWorld(db);
+  world = await askingWorld(db);
   member = await toldPerson(db, world, "member");
   releaseId = await makeFixtureRelease(db, {
     workspaceId: world.workspaceId,
@@ -132,10 +134,14 @@ const started = async () =>
     }),
   );
 
-/** The next message of the same person, on the worker that is still there. */
-async function nextTurn(run: Run, revision: number): Promise<Run> {
+/** The next message, on the worker that is still there. */
+async function nextTurn(
+  run: Run,
+  revision: number,
+  by: Caller = member,
+): Promise<Run> {
   await finalizeTurn(gateway, run.worker, run.turnId, revision);
-  await sendInput(db, member, run.sessionId, "go on");
+  await sendInput(db, by, run.sessionId, "go on");
   return { ...run, turnId: await deliverTurn(gateway, run.worker) };
 }
 
@@ -225,9 +231,13 @@ async function answer(
 }
 
 /** Asked and allowed for the session, taken by the run, and its own call run. */
-async function allowed(run: Run): Promise<Call> {
+async function allowed(
+  run: Run,
+  offer: PendingRememberRule[] = MERGE_RULE,
+  tool = MERGE,
+): Promise<Call> {
   const asked = call();
-  await ask(run, asked);
+  await ask(run, asked, offer, tool);
   await answer(run, asked, "session");
   // Unreported, the request would settle as lost once the worker goes.
   await gateway.pendingControl(run.worker.principal, {
@@ -238,7 +248,7 @@ async function allowed(run: Run): Promise<Call> {
       { request_id: asked.id, outcome: "answered", answer_result: "applied" },
     ],
   });
-  expect((await serverRuns(run, asked)).kind).toBe("spent");
+  expect((await serverRuns(run, asked, tool)).kind).toBe("spent");
   return asked;
 }
 
@@ -587,6 +597,26 @@ describe("the audit row of a call it covered", () => {
     ]);
     expect(rows).toEqual(rows.map(() => expect.objectContaining(UNVERIFIED)));
     expect(unverified).toBe(2);
+  });
+
+  test.each([
+    ["the same person's later turn names the allow", true],
+    ["another person's later turn stays unverified", false],
+  ])("on the same run, a report in %s", async (_, same) => {
+    const run = await started();
+    const allow = await allowed(run, RULES, "Bash");
+    const by = same ? member : await toldPerson(db, world, "member");
+    const later = await nextTurn(run, 0, by);
+    expect(await audited(later, [reportOf(allow, call())])).toEqual({
+      rows: [
+        expect.objectContaining(
+          same
+            ? { ...(await approvedBy(allow)), basis: "session_approval" }
+            : UNVERIFIED,
+        ),
+      ],
+      unverified: same ? 0 : 1,
+    });
   });
 
   test("a report on another run's request stays unverified", async () => {

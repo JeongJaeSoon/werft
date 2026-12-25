@@ -11,7 +11,7 @@ import { Client } from "pg";
  * tables; this one can read and write rows and nothing more, so a statement
  * that reaches the database through an app cannot read the server's files,
  * make a role, or change the schema. Nor can it delete an audit row, change
- * a receipt past settling it, take down the mark of an audit row not yet
+ * a receipt past settling it, write the mark of an audit row not yet
  * exported, or undo the export's start. Run after every migrate: a table a
  * migration added is granted here. A superuser migrating role (Compose) also makes the
  * role and puts back its password, connection limit and stored settings; any
@@ -160,9 +160,8 @@ const EGRESS_REQUEST_END_COLUMNS = [
  * bundle that holds the row; a bundle is written by that function alone, and
  * it asks for a proof made with the audit export key, kept in the schema
  * werft_private, where the role has nothing (sessions/audit-export-key.ts).
- * Both run by their owner's right. So the role reads the two tables and adds
- * marks (for the rows from before the triggers), and the sequence only
- * counts on for it. The start, without which the triggers mark nothing, is
+ * All run by their owner's right. So the role reads the two tables and writes
+ * neither, and the sequence only counts on for it. The start, without which the triggers mark nothing, is
  * written by audit_export_start alone, and how far the rows from before are
  * marked by audit_export_start and audit_export_backlog alone: the role reads
  * both.
@@ -172,7 +171,11 @@ const AUDIT_EXPORT_REVOKES: readonly {
   name: string;
   rights: string;
 }[] = [
-  { kind: "TABLE", name: "audit_export_marks", rights: "UPDATE, DELETE" },
+  {
+    kind: "TABLE",
+    name: "audit_export_marks",
+    rights: "INSERT, UPDATE, DELETE",
+  },
   {
     kind: "TABLE",
     name: "audit_export_bundles",
