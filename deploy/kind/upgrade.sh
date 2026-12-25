@@ -590,7 +590,7 @@ if [ -n "$FROM_RELEASE" ]; then
   turn_sql() { k exec deploy/postgres -- psql -U postgres -d sessions -Atc "$1" </dev/null; }
   # calls_of <condition>: the model calls of those turns.
   calls_of() {
-    turn_sql "SELECT 'its model call: ' || c.state || ', started ' || coalesce(c.started_at::text, '-') || ', ended ' || coalesce(c.ended_at::text, '-') || ', exchange ' || coalesce(c.exchange_id, '-')
+    turn_sql "SELECT 'its model call: ' || c.state || ', started ' || coalesce(c.started_at::text, '-') || ', ended ' || coalesce(c.ended_at::text, '-') || ', call ' || c.id
       FROM conversation_calls c JOIN conversation_turns t ON t.id = c.conversation_turn_id
       WHERE $1 ORDER BY c.created_at"
   }
@@ -606,9 +606,9 @@ if [ -n "$FROM_RELEASE" ]; then
     if [ "$decision" = none ]; then tried_again=$((tried_again + 1)); else answered_first=$((answered_first + 1)); fi
     echo "failed turn ${turn}: ${at}, runtime ${version}, ${reason}/${detail} after ${took} ms, decision ${decision}"
     calls_of "t.id = '${turn}'" | tee "$work/dm-calls" || true
-    while read -r exchange; do
-      grep -F "$exchange" "$work"/pod-*.log | sed -n 's|.*/pod-||; 1,20p' || true
-    done < <(sed -n 's/.*, exchange \([^-].*\)$/\1/p' "$work/dm-calls")
+    while read -r call; do
+      grep -F "$call" "$work"/pod-*.log | sed -n 's|.*/pod-||; 1,20p' || true
+    done < <(sed -n 's/.*, call //p' "$work/dm-calls")
   done <"$work/dm-failed-turns"
   echo "turns a runtime failed: ${answered_first} after their answer was recorded, ${tried_again} before it"
   # A message no turn answered: whether a model call of it was left open, which
