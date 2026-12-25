@@ -293,6 +293,29 @@
           },
           "type": "modal"
         },
+        "waitEnded": {
+          "blocks": [
+            {
+              "text": {
+                "emoji": false,
+                "text": "This request was cancelled because another one waiting with it expired",
+                "type": "plain_text"
+              },
+              "type": "section"
+            }
+          ],
+          "close": {
+            "emoji": false,
+            "text": "Cancel",
+            "type": "plain_text"
+          },
+          "title": {
+            "emoji": false,
+            "text": "Answer the question",
+            "type": "plain_text"
+          },
+          "type": "modal"
+        },
         "workspaceStopped": {
           "blocks": [
             {
@@ -573,6 +596,29 @@
           },
           "type": "modal"
         },
+        "waitEnded": {
+          "blocks": [
+            {
+              "text": {
+                "emoji": false,
+                "text": "同時に待っていたリクエストが期限切れになったため取り消されたリクエストです",
+                "type": "plain_text"
+              },
+              "type": "section"
+            }
+          ],
+          "close": {
+            "emoji": false,
+            "text": "キャンセル",
+            "type": "plain_text"
+          },
+          "title": {
+            "emoji": false,
+            "text": "質問に回答",
+            "type": "plain_text"
+          },
+          "type": "modal"
+        },
         "workspaceStopped": {
           "blocks": [
             {
@@ -836,6 +882,29 @@
               "text": {
                 "emoji": false,
                 "text": "에이전트가 긴급 정지되어 취소된 요청이에요",
+                "type": "plain_text"
+              },
+              "type": "section"
+            }
+          ],
+          "close": {
+            "emoji": false,
+            "text": "취소",
+            "type": "plain_text"
+          },
+          "title": {
+            "emoji": false,
+            "text": "질문에 답하기",
+            "type": "plain_text"
+          },
+          "type": "modal"
+        },
+        "waitEnded": {
+          "blocks": [
+            {
+              "text": {
+                "emoji": false,
+                "text": "함께 기다리던 요청이 만료되어 취소된 요청이에요",
                 "type": "plain_text"
               },
               "type": "section"

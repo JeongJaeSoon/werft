@@ -36,6 +36,8 @@
 
 코드 채널 시험(`slack-code-channel-trial.ts`)의 에이전트 하나에는 시험에 쓰는 권한도 함께 묻습니다. 기능 목록에 없는 권한이라, 빠져 있어도 승인이 필요한 앱으로 세지 않습니다.
 
+워크스페이스의 Werft 앱(`slack_apps.kind = 'link'`)은 에이전트의 앱이 아니어서 이 목록과 승인 목록에 들지 않습니다. 보안 알림을 쓰는 봇 권한 `chat:write`와 `chat:write.customize`만 묻고, 이 둘은 `packages/contracts/src/surface/slack/slack-system-app.ts`의 `SLACK_SYSTEM_BOT_SCOPES`에 적습니다. 워크스페이스 어드민이 설정에서 설치하거나 다시 설치할 때 승인합니다.
+
 ## 상태
 
 | 상태 | 언제 |

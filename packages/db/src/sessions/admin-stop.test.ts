@@ -22,8 +22,10 @@ import { testSessionCatalog } from "../testing/spec-pins.ts";
 import { startFreshOffered } from "./recovery-control.ts";
 import { RESTORE_FAILURE_LIMIT } from "./restore-failures.ts";
 
-// An admin's stop (POST /v1/admin/sessions/{id}/terminate) against a
-// requester's own: only the admin's keeps resume and start_fresh refused.
+// A terminate closes the session. One an older image ended is still `stopped`
+// or `recovery_required`, and there an admin's stop (POST
+// /v1/admin/sessions/{id}/terminate) differs from a requester's own: only
+// the admin's keeps resume and start_fresh refused.
 
 const CATALOG: SessionCatalog = testSessionCatalog({
   provider: {
@@ -110,11 +112,24 @@ async function stopped(options: {
   adminReason?: string;
 }): Promise<Session> {
   const session = await completedFirstTurn(options);
-  const result = await terminate(session, options.adminReason);
+  await endedByOlderImage(session, "stopped", options.adminReason);
+  return session;
+}
+
+/** Terminated and seen gone, then left where an older image left it. */
+async function endedByOlderImage(
+  session: Session,
+  admissionState: "stopped" | "recovery_required",
+  adminReason?: string,
+) {
+  const result = await terminate(session, adminReason);
   if (result.outcome !== "accepted") throw new Error(result.outcome);
   await confirmExecutionGone(db, session.executionId);
-  expect((await row(session.sessionId)).admissionState).toBe("stopped");
-  return session;
+  expect((await row(session.sessionId)).admissionState).toBe("closed");
+  await db
+    .update(sessions)
+    .set({ admissionState })
+    .where(eq(sessions.id, session.sessionId));
 }
 
 /**
@@ -144,12 +159,7 @@ async function lostMidTurn(options: {
     const next = await gateway.nextInput(session.principal, session.scope);
     if (!next.input) throw new Error("no second input delivered");
   }
-  const result = await terminate(session, options.adminReason);
-  if (result.outcome !== "accepted") throw new Error(result.outcome);
-  await confirmExecutionGone(db, session.executionId);
-  expect((await row(session.sessionId)).admissionState).toBe(
-    "recovery_required",
-  );
+  await endedByOlderImage(session, "recovery_required", options.adminReason);
   return session;
 }
 
@@ -269,16 +279,13 @@ describe("resume after a terminate", () => {
     expect((await row(session.sessionId)).admissionState).toBe("stopped");
   });
 
-  test("an admin's terminate of a session its requester already stopped refuses resume too", async () => {
+  test("an admin's terminate of a session its requester already stopped closes it, and says why", async () => {
     const session = await stopped({ checkpoint: true });
-    const before = await row(session.sessionId);
-    const again = await terminate(session, REASON);
-    expect(again.outcome).toBe("accepted");
+    expect((await terminate(session, REASON)).outcome).toBe("accepted");
     const after = await row(session.sessionId);
-    expect(after.adminStop?.reason).toBe(REASON);
-    // The stop itself changes nothing a client compares.
-    expect(after.revision).toBe(before.revision);
-    expect((await resume(session)).outcome).toBe("admin_terminated");
+    expect(after.admissionState).toBe("closed");
+    expect((await detail(session)).admin_termination?.reason).toBe(REASON);
+    expect((await resume(session)).outcome).not.toBe("accepted");
   });
 });
 

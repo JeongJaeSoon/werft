@@ -1,5 +1,6 @@
 import type {
   AdmissionState,
+  AnswerChannelsRead,
   AuditAuthorKind,
   AuthorizationSubject,
   BudgetOwnerKind,
@@ -164,6 +165,9 @@ export type AcceptSessionInput = {
   // what it says in Slack is held to those channels' readers. A fork takes its
   // source's word for it, whatever is said here.
   closedToGuests?: ToldChannels;
+  // The channels a search found posts in that its message was written from:
+  // its answers in Slack say so. A fork takes its source's here too.
+  foundBySearch?: AnswerChannelsRead;
   // The session's own waits, kept as given: a request takes the lower of
   // them and the installation's when it is raised.
   permissionWait?: PermissionWaitRequest;
@@ -397,6 +401,24 @@ export class InvalidCursorError extends Error {
   }
 }
 
+export type AuditMcpAccounts = {
+  /**
+   * The turn's tools on record, by server and the server's own name for the
+   * tool: `personal` once any call of it used a person's own connection,
+   * `unrecorded` once one that went out does not say whose it used.
+   */
+  tools: readonly {
+    server: string;
+    tool: string;
+    account: "shared" | "personal" | "unrecorded";
+  }[];
+  /**
+   * Whether any turn so far has a tool that is not `shared`, those of the
+   * sessions its workspace was copied from included.
+   */
+  beforeOrIn: boolean;
+};
+
 export interface SessionReader {
   // Only the sessions visible to `viewer`.
   listSessions(
@@ -429,6 +451,13 @@ export interface SessionReader {
     sessionId: string,
     turnIds: readonly string[],
   ): Promise<ReadonlyMap<string, { name: string; count: number }[]>>;
+  // Whose connections the MCP calls of the session went out on, up to the last
+  // one a result stored on the turn named can hold, also after its end.
+  auditMcpAccounts(
+    ownerId: string,
+    sessionId: string,
+    turnId: string,
+  ): Promise<AuditMcpAccounts>;
   // The stored instruction, end reason and answer of the turns named, by turn
   // id, also for a turn every other read shows without them.
   auditStoredTexts(

@@ -7,7 +7,7 @@ import type {
 } from "@werft-ai/contracts";
 import {
   BUDGET_ACCOUNT_EVENT_MESSAGES,
-  ENDED_SESSION_STATUSES,
+  ENDED_ADMISSION_STATES,
   isCutOffTurnReason,
   TURN_WORKER_DRAINED_REASON,
 } from "@werft-ai/contracts";
@@ -72,6 +72,7 @@ import { CheckpointTimeline } from "./checkpoint-timeline.tsx";
 import { LaunchRecords } from "./launch-records.tsx";
 import {
   ContinueTurn,
+  focusLost,
   PendingAnswers,
   RecoveryDecisions,
   type SessionActionProps,
@@ -97,6 +98,11 @@ import {
 } from "./session-progress.tsx";
 import { SessionRecord } from "./session-record.tsx";
 import { readSessionSteps, readsDisagree } from "./session-steps.ts";
+import {
+  ClosedComposer,
+  StoppedBeforeAnswer,
+  startsOver,
+} from "./session-stopped.tsx";
 import type { SessionWatching } from "./session-watching.ts";
 import { useBlockText } from "./text.ts";
 import { instructionOf, SessionBriefs } from "./turn-words.tsx";
@@ -238,6 +244,8 @@ export function SessionDetail({
   const session = useSession(id);
   const [draft, setDraft] = useState("");
   const [draftFor, setDraftFor] = useState(id);
+  // The session whose unanswered request was put in the composer.
+  const [filledFor, setFilledFor] = useState<string | null>(null);
   const [ownTab, setOwnTab] = useState<SessionDetailTab>(tab ?? "outputs");
   // Below the wide layout the panel is a sheet, opened by the head's button.
   const [sheetOpen, setSheetOpen] = useState(false);
@@ -292,6 +300,16 @@ export function SessionDetail({
     id,
     `${events.events.at(-1)?.id ?? ""}/${turns.data?.items.length ?? 0}/${pending.data?.items.length ?? 0}`,
   );
+  // Ending the session from its stopped notice takes the notice away, and the
+  // keyboard with it: the conversation takes it.
+  const list = follow.element;
+  const noticed = detail?.stopped_before_answer != null;
+  useEffect(() => {
+    if (!noticed) return;
+    return () => {
+      if (focusLost(list)) list?.focus({ preventScroll: true });
+    };
+  }, [noticed, list]);
 
   if (detail === undefined) {
     return (
@@ -352,11 +370,21 @@ export function SessionDetail({
   // While the platform opens the work again the stored status still reads as
   // rest, so the head says what the line under it says.
   const reopening = blockedReason(t, detail.attention)?.pending === true;
-  const state = sessionStateName({
-    ...detail,
-    last_turn_cut_off: cutOff && !reopening,
-  });
-  const finished = state === "finished";
+  const stopped = detail.stopped_before_answer ?? null;
+  // Ended, with its worker not yet seen gone: what its last turn came to is
+  // not known, so the head does not say how it ended.
+  const ending = detail.ending === true;
+  // The chat's own notice says why such a session goes no further.
+  const said = stopped ? { ...detail, attention: null } : detail;
+  // Pressed, and still there to be started over.
+  const filled = filledFor === id && startsOver(detail);
+  const state =
+    stopped || ending
+      ? "stopped"
+      : sessionStateName({
+          ...detail,
+          last_turn_cut_off: cutOff && !reopening,
+        });
   // Abandon settles the earliest first, as the server does. Until the turns
   // are read, nobody knows whether one is unknown, so nothing is offered.
   const unknownTurnId =
@@ -420,7 +448,7 @@ export function SessionDetail({
       onSubmit={follow.toEnd}
     >
       <SessionProgress
-        session={detail}
+        session={said}
         steps={steps}
         now={now}
         usage={usage.data ? <UsageFigures usage={usage.data} /> : null}
@@ -441,7 +469,7 @@ export function SessionDetail({
                 role: "group",
                 "aria-label": t("session.events"),
               }
-            : undefined)}
+            : { tabIndex: -1 })}
           // Scroll anchoring would move a list resized at its end away from
           // it, and the scroll that causes reads as the reader's.
           className="relative min-h-0 flex-1 overflow-y-auto py-2 pr-1 [overflow-anchor:none]"
@@ -473,17 +501,36 @@ export function SessionDetail({
             working={working}
             budgetZeroSaid={budgetZeroSaid}
             finishedAt={
-              finished ? sessionEndedAt(detail, events.events) : undefined
+              detail.admission_state === "closed" && !ending
+                ? sessionEndedAt(detail, events.events)
+                : undefined
             }
+            unconfirmed={detail.unconfirmed_work}
             finishedNote={finishedNote?.(detail)}
             watching={watching}
-            ended={ENDED_SESSION_STATUSES.some(
-              (status) => status === detail.status,
-            )}
+            ended={ENDED_ADMISSION_STATES.includes(detail.admission_state)}
             after={
               <>
                 {waiting}
                 <ClosedRequests items={pending.data?.cancelled} />
+                {stopped ? (
+                  <StoppedBeforeAnswer
+                    key={detail.id}
+                    session={detail}
+                    stopped={stopped}
+                    filled={filled}
+                    onStart={() => {
+                      setDraft(
+                        turns.data?.items.find(
+                          (turn) => turn.turn_id === stopped.turn_id,
+                        )?.message ?? "",
+                      );
+                      setFilledFor(id);
+                    }}
+                    unavailable={unavailable}
+                    refusal={refusal}
+                  />
+                ) : null}
               </>
             }
           />
@@ -525,22 +572,30 @@ export function SessionDetail({
       />
       {/* Held at the screen's end while the page scrolls under it, its box
           16px above that end. */}
-      <div className="sticky bottom-0 bg-surface pb-4">
-        <SessionComposer
-          // A stop on its way is this session's; the draft is kept here.
-          key={detail.id}
-          session={detail}
-          unavailable={unavailable}
-          refusal={refusal}
-          draft={draft}
-          onDraftChange={setDraft}
-          waitsAfterDrain={
-            detail.status === "idle" &&
-            last?.status === "interrupted" &&
-            last.terminal_reason === TURN_WORKER_DRAINED_REASON
-          }
-        />
-      </div>
+      {stopped && !filled ? null : (
+        <div className="sticky bottom-0 bg-surface pb-4">
+          {/* Words not sent yet stay in the field, to be copied. */}
+          {detail.admission_state === "closed" && draft === "" ? (
+            <ClosedComposer session={detail} />
+          ) : (
+            <SessionComposer
+              // A stop on its way is this session's; the draft is kept here.
+              key={detail.id}
+              session={detail}
+              unavailable={unavailable}
+              refusal={refusal}
+              draft={draft}
+              onDraftChange={setDraft}
+              startsOver={filled}
+              waitsAfterDrain={
+                detail.status === "idle" &&
+                last?.status === "interrupted" &&
+                last.terminal_reason === TURN_WORKER_DRAINED_REASON
+              }
+            />
+          )}
+        </div>
+      )}
     </div>
   );
 
@@ -621,7 +676,7 @@ export function SessionDetail({
       >
         {steps ? (
           <SessionStepList
-            session={detail}
+            session={said}
             steps={steps}
             continued={watching?.continued}
             cutOffAction={(step) =>
@@ -692,14 +747,17 @@ export function SessionDetail({
         {detail.launch_records_readable && current === "info" ? (
           <LaunchRecords sessionId={id} renderError={renderError} />
         ) : null}
-        {/* Pause, start over and end stand apart at the tab's foot. */}
-        <div className="border-t pt-3">
-          <SessionControls
-            session={detail}
-            unavailable={unavailable}
-            refusal={refusal}
-          />
-        </div>
+        {/* Pause, start over and end stand apart at the tab's foot; a session
+            stopped before its first answer has its two in the chat. */}
+        {stopped ? null : (
+          <div className="border-t pt-3">
+            <SessionControls
+              session={detail}
+              unavailable={unavailable}
+              refusal={refusal}
+            />
+          </div>
+        )}
       </TabsContent>
     </Tabs>
   );
@@ -733,7 +791,9 @@ export function SessionDetail({
                   label={
                     reopening
                       ? t("session.status.reopening")
-                      : t(`sessions.status.${state}`)
+                      : ending
+                        ? t("sessions.admission.stopping")
+                        : t(`sessions.status.${state}`)
                   }
                   wait={detail}
                   waitLabel={(reason) => {
@@ -757,6 +817,7 @@ export function SessionDetail({
                     is closed has a line of its own. */}
                 {detail.admission_state === "active" ||
                 detail.admission_state === "closed" ||
+                stopped !== null ||
                 stateSaysAdmission(detail) ? null : (
                   <StatusLabel
                     axis="admission"

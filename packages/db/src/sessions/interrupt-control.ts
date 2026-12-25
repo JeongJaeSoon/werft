@@ -30,6 +30,7 @@ import {
   turnContinuations,
   turns,
 } from "../schema.ts";
+import { endingReplay } from "./control-locks.ts";
 import {
   type ControlResultEvent,
   logControlResult,
@@ -252,6 +253,12 @@ export function createPostgresTurnInterrupts(
         // lifecycle; nothing there polls for control, so the intent would
         // wait forever.
         if (open && turn.attemptId === null) return { outcome: "unsupported" };
+        // The end already stops the turn: its receipt is the answer, and the
+        // thread hears of the one stop.
+        if (open && session.admissionState === "closed") {
+          const ending = await endingReplay(tx, sessionId);
+          if (ending) return ending;
+        }
         // An ended turn's interrupt closes its parked group, which may resume
         // an answered one onto the workspace GC is removing. Checked before
         // anything is written, so the same request goes through afterwards.
