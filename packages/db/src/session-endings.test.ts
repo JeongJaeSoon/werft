@@ -69,6 +69,7 @@ import {
   toolCalls,
   turns,
   workerCredentials,
+  workspaceMcpConnections,
   workspaceMcpServers,
 } from "./schema.ts";
 import { unconfirmedWorkOf } from "./sessions/ending-rows.ts";
@@ -525,6 +526,7 @@ async function called(
   server: { name: string; id: string | null },
   tool: string,
   requestId: string | null = null,
+  account: Record<string, string> = {},
 ) {
   await db.insert(receipts).values({
     id: randomUUID(),
@@ -537,6 +539,7 @@ async function called(
       attempt_id: s.attemptId,
       server_id: server.name,
       ...(server.id === null ? {} : { workspace_server_id: server.id }),
+      ...account,
       tool,
     },
   });
@@ -703,6 +706,58 @@ for (const way of ["terminate", "close"] as const) {
       const receiptId = await end(s, way);
       expect(await pass()).toBe(0);
       expect((await endingOf(receiptId)).work).toEqual([]);
+    });
+
+    test("a tool is read-only as its server marks it to the account it was called on", async () => {
+      const w = await world();
+      const s = await working(w);
+      const tracker = await trackerServer(w, ["sync", "both"]);
+      const own = idOf(w.requester);
+      const readAt = new Date().toISOString();
+      const listing = (readOnly: string[]) => ({
+        generation: 1,
+        readAt,
+        incomplete: null,
+        tools: ["sync", "list_mine", "both"].map((name) => ({
+          name,
+          readOnly: readOnly.includes(name),
+        })),
+      });
+      const active = {
+        serverId: tracker.id,
+        state: "active" as const,
+        authKind: "bearer" as const,
+        generation: 1,
+        connectedByUserId: own,
+        connectedAt: new Date(),
+      };
+      await db.insert(workspaceMcpConnections).values([
+        {
+          ...active,
+          subject: `user:${own}`,
+          toolList: listing(["list_mine", "both"]),
+        },
+        {
+          ...active,
+          subject: `agent:${w.agentId}`,
+          toolList: listing(["both"]),
+        },
+      ]);
+      const persons = {
+        connection_owner: "user",
+        connection_user_id: own,
+        agent_id: w.agentId,
+      };
+      const agents = { connection_owner: "agent", agent_id: w.agentId };
+      await called(s, tracker, "sync", null, persons);
+      await called(s, tracker, "list_mine", null, persons);
+      for (const account of [persons, agents, {}])
+        await called(s, tracker, "both", null, account);
+      const receiptId = await end(s, way);
+      expect(await pass()).toBe(1);
+      expect((await endingOf(receiptId)).work).toEqual([
+        { kind: "tool", server: "tracker", tool: "sync", outcome: "unknown" },
+      ]);
     });
 
     test("a push GitHub has is recorded and told to no one", async () => {

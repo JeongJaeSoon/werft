@@ -14,6 +14,7 @@ import {
   type AnswerMembershipCheck,
   type EndingWork,
   WORKER_OWNERSHIP_LOST_REASON,
+  WORKSPACE_MCP_WORKSPACE_REF,
 } from "@werft-ai/platform";
 import { and, asc, eq, inArray, lte, min, type SQL, sql } from "drizzle-orm";
 import {
@@ -25,7 +26,7 @@ import {
 import { type EndedPush, endedPushesOf } from "../action/index.ts";
 import { agentNameOfRelease } from "../agents/index.ts";
 import { DB_NOW, dbNow } from "../db-clock.ts";
-import { toolRulesOf } from "../extensions/index.ts";
+import { listedTo, toolRulesOf } from "../extensions/index.ts";
 import type { Database } from "../queries.ts";
 import {
   pendingRequests,
@@ -34,6 +35,7 @@ import {
   sessionEndings,
   sessions,
   turns,
+  workspaceMcpConnections,
   workspaceMcpServers,
 } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
@@ -62,6 +64,7 @@ import type { OutsideStopParticipation } from "./outside-stop.ts";
 import { ranOutLive } from "./pending-status.ts";
 import { recordStatus } from "./session-events.ts";
 import type { SessionSourceParticipation } from "./source-participation.ts";
+import { usedSubjectOf } from "./workspace-mcp-egress.ts";
 
 /**
  * How long an ending waits, from its execution's end, for the platform to
@@ -357,6 +360,11 @@ type Call = {
   server_id: string;
   workspace_server_id: string | null;
   tool: string;
+  /** Whose connection each went out on, as its receipt names it. */
+  accounts: (
+    | { connection_owner: null }
+    | Parameters<typeof usedSubjectOf>[0]
+  )[];
 };
 
 /**
@@ -463,7 +471,11 @@ const callsOf = (session: SessionRow, turn: TurnRow) => sql`
     SELECT r.request_id, r.created_at,
       r.result->>'server_id' AS server_id,
       r.result->>'workspace_server_id' AS workspace_server_id,
-      r.result->>'tool' AS tool
+      r.result->>'tool' AS tool,
+      jsonb_build_object(
+        'connection_owner', r.result->'connection_owner',
+        'agent_id', r.result->'agent_id',
+        'connection_user_id', r.result->'connection_user_id') AS account
     FROM receipts r
     WHERE r.owner_id = ${session.ownerId}
       AND r.created_at >= ${turn.createdAt.toISOString()}::timestamptz
@@ -474,6 +486,59 @@ const callsOf = (session: SessionRow, turn: TurnRow) => sql`
 async function calledOut(tx: Database, session: SessionRow, turn: TurnRow) {
   return (
     rowsOf(await tx.execute(sql`${callsOf(session, turn)} LIMIT 1`)).length > 0
+  );
+}
+
+/**
+ * The calls whose tool the server marks read-only to every account they went
+ * out on: it lists an agent's or a person's own connection tools of its own.
+ * A receipt that names no account is read as the workspace's.
+ */
+async function readOnlyCalls(
+  tx: Database,
+  calls: readonly Call[],
+): Promise<Set<Call>> {
+  const ids = calls.flatMap(({ workspace_server_id: id }) => id ?? []);
+  if (ids.length === 0) return new Set();
+  const servers = await tx
+    .select()
+    .from(workspaceMcpServers)
+    .where(inArray(workspaceMcpServers.id, ids));
+  const subjectOf = (account: Call["accounts"][number]) =>
+    account.connection_owner === null
+      ? WORKSPACE_MCP_WORKSPACE_REF
+      : usedSubjectOf(account);
+  const connections = await tx
+    .select()
+    .from(workspaceMcpConnections)
+    .where(
+      and(
+        inArray(workspaceMcpConnections.serverId, ids),
+        inArray(
+          workspaceMcpConnections.subject,
+          calls.flatMap(({ accounts }) => accounts.map(subjectOf)),
+        ),
+      ),
+    );
+  return new Set(
+    calls.filter(({ workspace_server_id, tool, accounts }) => {
+      const server = servers.find(({ id }) => id === workspace_server_id);
+      return (
+        server !== undefined &&
+        accounts.every((account) => {
+          const subject = subjectOf(account);
+          if (subject === WORKSPACE_MCP_WORKSPACE_REF)
+            return toolRulesOf(server).readOnly.includes(tool);
+          const connection = connections.find(
+            (own) => own.serverId === server.id && own.subject === subject,
+          );
+          return (
+            connection !== undefined &&
+            toolRulesOf(listedTo(server, connection)).readOnly.includes(tool)
+          );
+        })
+      );
+    }),
   );
 }
 
@@ -502,6 +567,7 @@ async function unfinishedCalls(
       streamed AS (${streamed}),
       tools AS (
         SELECT server_id, workspace_server_id, tool, max(created_at) AS last_at,
+          jsonb_agg(DISTINCT account) AS accounts,
           bool_and(request_id IS NOT NULL AND EXISTS (
             SELECT 1 FROM receipts s
             WHERE s.request_id = called.request_id
@@ -509,7 +575,7 @@ async function unfinishedCalls(
               AND s.target_ref->>'session_id' = ${session.id})) AS recorded
         FROM called GROUP BY server_id, workspace_server_id, tool
       )
-      SELECT server_id, workspace_server_id, tool FROM tools
+      SELECT server_id, workspace_server_id, tool, accounts FROM tools
       WHERE NOT recorded AND (
         EXISTS (SELECT 1 FROM streamed c
           WHERE c.in_turn AND c.result_at IS NULL
@@ -519,20 +585,9 @@ async function unfinishedCalls(
             AND right(c.name, length(tools.tool) + 2) = '__' || tools.tool))
       ORDER BY server_id, tool`),
   );
-  const ids = unfinished.flatMap(({ workspace_server_id: id }) => id ?? []);
-  const servers = new Map(
-    ids.length === 0
-      ? []
-      : (
-          await tx
-            .select()
-            .from(workspaceMcpServers)
-            .where(inArray(workspaceMcpServers.id, ids))
-        ).map((server) => [server.id, server]),
-  );
+  const onlyRead = await readOnlyCalls(tx, unfinished);
   const tools = unfinished.flatMap((call): EndingWork[] => {
-    const server = servers.get(call.workspace_server_id ?? "");
-    if (server && toolRulesOf(server).readOnly.includes(call.tool)) return [];
+    if (onlyRead.has(call)) return [];
     return [
       {
         kind: "tool",

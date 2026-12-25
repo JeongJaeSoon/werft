@@ -310,7 +310,12 @@ const agentSubjectOf = (agentId: string) =>
   workspaceMcpSubjectRef({ kind: "agent", agentId: agentId as AgentId });
 
 /** The subject of the connection a call's receipt names. */
-function usedSubjectOf(used: WorkspaceMcpCallRecord["result"]): string {
+export function usedSubjectOf(
+  used: Pick<
+    WorkspaceMcpCallRecord["result"],
+    "connection_owner" | "agent_id" | "connection_user_id"
+  >,
+): string {
   if (used.connection_owner === "workspace") return SUBJECT;
   if (used.connection_owner === "agent") return agentSubjectOf(used.agent_id);
   if (used.connection_user_id === undefined) throw new Error("whose account?");
