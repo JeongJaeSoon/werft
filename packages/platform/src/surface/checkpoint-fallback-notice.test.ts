@@ -23,8 +23,8 @@ test("the Korean notice is in 해요체", () => {
 
 test("the Korean notice calls a checkpoint what the console calls it", () => {
   const text = checkpointFallbackNoticeText("ko", "helper");
-  expect(text).toContain("마지막 체크포인트");
-  expect(text).toContain("그 전 체크포인트");
+  expect(text).toContain("마지막 저장 지점");
+  expect(text).toContain("그 전 저장 지점");
   expect(text).not.toContain("checkpoint");
 });
 

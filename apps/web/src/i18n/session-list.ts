@@ -50,8 +50,8 @@ export const sessionListKo = {
     "아직 세션이 없습니다. 에이전트에게 일을 맡기거나, 대화하다 길어지는 일을 세션으로 이어 갈 수 있습니다.",
   "sessionList.departed": "요청자가 나간 열린 세션만 보는 중입니다.",
   "sessionList.departed.clear": "필터 지우기",
-  "sessionList.adminStop": "관리자 종료",
-  "sessionList.adminStop.label": "관리자 종료: {name}",
+  "sessionList.adminStop": "어드민 종료",
+  "sessionList.adminStop.label": "어드민 종료: {name}",
   "session.adminStop.what":
     "이 세션을 바로 멈춥니다. 하던 일이 있으면 실패로 끝나고, 기다리던 승인과 질문은 취소됩니다. 바깥에 이미 한 일은 되돌리지 않습니다.",
   "session.adminStop.undo":
@@ -65,10 +65,10 @@ export const sessionListKo = {
   "session.adminStop.reasonTooLong": "이유는 {max}자까지 쓸 수 있습니다.",
   "session.adminStop.cancel": "취소",
   "session.adminStop.submitting": "멈추는 중…",
-  "session.adminStop.notice": "관리자가 이 세션을 멈췄습니다. 이유: {reason}",
-  "session.adminStop.meta": "관리자 종료 · {at}",
+  "session.adminStop.notice": "어드민이 이 세션을 멈췄습니다. 이유: {reason}",
+  "session.adminStop.meta": "어드민 종료 · {at}",
   "session.adminStop.refused":
-    "관리자가 종료한 세션이라 이어 갈 수 없습니다. 새 세션을 시작하세요.",
+    "어드민이 종료한 세션이라 이어 갈 수 없습니다. 새 세션을 시작하세요.",
   "session.controlWithheld":
     "세션을 시작한 사람이나 이 에이전트의 담당 팀과 관리자가 할 수 있습니다.",
   "session.shareChange": "변경",

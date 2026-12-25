@@ -1,9 +1,6 @@
 import { useMutation } from "@tanstack/react-query";
 import { type ApiError, unwrap } from "@werft-ai/client";
-import type {
-  GitHubAppRole,
-  GitHubSettingsConnection,
-} from "@werft-ai/contracts";
+import type { GitHubAppRole } from "@werft-ai/contracts";
 import { useWerft } from "@werft-ai/react";
 import {
   Alert,
@@ -34,6 +31,7 @@ import { GITHUB_APP_ID_MAX } from "../auth/limits.ts";
 import { FormError } from "../components/auth-page.tsx";
 import { reasonKey } from "../components/refusal.ts";
 import { type Translate, useI18n } from "../i18n/i18n.tsx";
+import type { NamedConnection } from "./github-permission-table.ts";
 import { NewAppForm } from "./workspace-github-new-app.tsx";
 import type { OnOutcome } from "./workspace-settings.tsx";
 import { storeOff } from "./workspace-slack.tsx";
@@ -418,7 +416,7 @@ export function NewKeyDialog({
   onSaved,
 }: {
   /** Null: closed. */
-  readonly connection: GitHubSettingsConnection | null;
+  readonly connection: NamedConnection | null;
   readonly opener: HTMLElement | null;
   readonly onClose: () => void;
   readonly onOutcome: OnOutcome;

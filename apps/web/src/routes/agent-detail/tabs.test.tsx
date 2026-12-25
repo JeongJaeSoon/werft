@@ -259,6 +259,7 @@ describe("에이전트 상세 탭", () => {
     await within(visiblePanel()).findByRole("heading", { name: "월 예산" });
     expect(await headings()).toEqual([
       "기본",
+      "실행 격리 수준",
       "에이전트 지침",
       "스킬",
       "Docker",

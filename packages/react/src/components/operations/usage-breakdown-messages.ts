@@ -16,6 +16,8 @@ export interface UsageBreakdownMessages {
   /** The row the rows past the first ten are summed in. */
   readonly rest: (count: string) => string;
   readonly showAll: string;
+  /** Under the split by model, which holds no conversation calls. */
+  readonly sessionsOnly: string;
   /** The rest's share of the whole cost. */
   readonly ofAll: (percent: string) => string;
   readonly find: string;
@@ -43,6 +45,8 @@ export const USAGE_BREAKDOWN_MESSAGES: Readonly<
     emptyTeam: "이 기간에 비용을 쓴 팀이 없습니다.",
     rest: (count) => `나머지 ${count}개`,
     showAll: "모두 보기",
+    sessionsOnly:
+      "세션 비용만 모델별로 나눕니다. 대화 비용은 들어 있지 않습니다.",
     ofAll: (percent) => `전체의 ${percent}`,
     find: "이름으로 찾기",
     noMatch: "맞는 이름이 없습니다",
@@ -57,6 +61,8 @@ export const USAGE_BREAKDOWN_MESSAGES: Readonly<
     emptyTeam: "No team spent anything in this period.",
     rest: (count) => `${count} more`,
     showAll: "Show all",
+    sessionsOnly:
+      "Only session costs are split by model. Conversation costs are not included.",
     ofAll: (percent) => `${percent} of all`,
     find: "Find by name",
     noMatch: "No name matches",
@@ -73,6 +79,8 @@ export const USAGE_BREAKDOWN_MESSAGES: Readonly<
     emptyTeam: "この期間に費用を使ったチームはありません。",
     rest: (count) => `残り ${count} 件`,
     showAll: "すべて表示",
+    sessionsOnly:
+      "モデル別に分けるのはセッションのコストだけです。会話のコストは含みません。",
     ofAll: (percent) => `全体の${percent}`,
     find: "名前で検索",
     noMatch: "一致する名前はありません",

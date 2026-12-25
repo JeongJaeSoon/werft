@@ -117,7 +117,9 @@ describe("긴급 정지 대화상자", () => {
     dialog.getByText(
       "되돌리기: [다시 켜기]를 누르면 새 세션을 다시 받습니다. 멈춘 세션은 저절로 이어지지 않고, 세션에 쓸 수 있는 사람이 [다시 시작]으로 재개합니다. 바깥에 이미 한 일(push 등)은 되돌리지 않습니다.",
     );
-    dialog.getByText("관리자가 이 에이전트를 긴급 정지해 세션이 멈췄습니다.");
+    dialog.getByText(
+      "에이전트 관리자나 어드민이 이 에이전트를 긴급 정지해 세션이 멈췄습니다.",
+    );
     const posted = () =>
       api.calls.filter((call) => call.method === "POST" && call.path === STOP);
 
@@ -397,7 +399,7 @@ describe("긴급 정지된 에이전트의 개요 활성화 단계와 설정 카
       await within(container).findByRole("heading", { name: "켜기까지" })
     ).closest("section") as HTMLElement;
     await within(section).findByText(
-      "에이전트가 긴급 정지되어 새 세션이 이 에이전트를 쓰지 않습니다. 관리자가 다시 켜면 쓰입니다.",
+      "에이전트가 긴급 정지되어 새 세션이 이 에이전트를 쓰지 않습니다. 에이전트 관리자나 어드민이 다시 켜면 쓰입니다.",
     );
     expect(section.textContent).not.toContain("일시 정지");
   });

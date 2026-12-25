@@ -544,12 +544,11 @@ integration("teams and teams as agent admins on PostgreSQL", () => {
 
   test("adding a member queues behind a suspension of them instead of deadlocking it", async () => {
     const workspaceId = await workspace();
-    const owner = await person(db, workspaceId, "admin");
     // The suspension below locks the lower user_id first; make that the
     // joiner, the order in which the add used to deadlock.
-    let joiner = await person(db, workspaceId, "member");
-    while (idOf(joiner) > idOf(owner))
-      joiner = await person(db, workspaceId, "member");
+    const [lower, higher] = [randomUUID(), randomUUID()].sort();
+    const owner = await person(db, workspaceId, "admin", higher);
+    const joiner = await person(db, workspaceId, "member", lower);
     const team = await newTeam(owner);
 
     // Replays setAccess's lock order: both users, then memberships in

@@ -104,6 +104,19 @@ const detail: AgentRecord = {
   unreadable_settings: [],
 };
 
+/** What the API answers for it on an installation that prepared no levels. */
+const answered = {
+  ...detail,
+  effective_behavior: { applied: null, draft: null },
+  unavailable_security_levels: [
+    {
+      level: "highest" as const,
+      reason: "isolation_level_unavailable" as const,
+    },
+  ],
+  standard_runtime_available: false,
+};
+
 function storedRelease(): AgentRelease {
   const identity = {
     agent_id: AGENT,
@@ -768,8 +781,7 @@ describe("POST /v1/agents", () => {
     );
     expect(response.status).toBe(201);
     expect(saveAgentResponseSchema.parse(await response.json())).toMatchObject({
-      ...detail,
-      effective_behavior: { applied: null, draft: null },
+      ...answered,
       settings_save: {
         status: "unchanged",
         reason: null,
@@ -1076,10 +1088,9 @@ describe("GET /v1/agents/{id}", () => {
   test("returns versions, the settings history and the active settings", async () => {
     const response = await send(app(), "GET", `/v1/agents/${AGENT}`);
     expect(response.status).toBe(200);
-    expect(agentDetailSchema.parse(await response.json())).toMatchObject({
-      ...detail,
-      effective_behavior: { applied: null, draft: null },
-    });
+    expect(agentDetailSchema.parse(await response.json())).toMatchObject(
+      answered,
+    );
   });
 
   test("a missing agent and a malformed id are both not found", async () => {

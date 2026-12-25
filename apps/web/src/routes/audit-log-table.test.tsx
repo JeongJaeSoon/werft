@@ -357,7 +357,7 @@ describe("감사 기록의 상세", () => {
       receipt({
         action: "revoke_api_key",
         target: { kind: "api_key", id: null, name: null },
-        key_revocation: { name: null, reason: "저장소에 올라감" },
+        key_revocation: { name: null, reason: null },
       }),
     ]);
     expect(lines(grid).map((cells) => cells[3])).toEqual([
@@ -365,6 +365,11 @@ describe("감사 기록의 상세", () => {
       auditLogKo["auditLog.target.api_key"],
     ]);
     expect(facts(beside())["키를 폐기한 까닭"]).toBe("저장소에 올라감");
+    const user = await setupUser();
+    const withheld = within(grid).getAllByRole("row")[2] as HTMLElement;
+    await user.click(within(withheld).getByRole("button"));
+    expect(facts(beside())["기록의 원래 이름"]).toBe("revoke_api_key");
+    expect(Object.keys(facts(beside()))).not.toContain("키를 폐기한 까닭");
   });
 
   test("워크스페이스 이름을 바꾼 줄은 목록과 상세에 앞뒤 이름을 보인다", async () => {

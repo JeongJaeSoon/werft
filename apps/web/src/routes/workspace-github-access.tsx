@@ -19,24 +19,19 @@ import {
   Switch,
   Text,
 } from "@werft-ai/ui";
-import { useId, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { scopedKey } from "../api/queries.ts";
-import {
-  permissionReason,
-  refusalText,
-  useHasPermission,
-  useMe,
-  useRole,
-} from "../auth/guard.tsx";
+import { refusalText, useMe, useRole } from "../auth/guard.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { isMessageKey, type Translate, useI18n } from "../i18n/i18n.tsx";
 import {
   type Feature,
   featureMark,
+  namedConnections,
   OFFERED_FEATURES,
   type OfferedFeature,
 } from "./github-permission-table.ts";
-import { type OnOutcome, ReadOnlyMark } from "./workspace-settings.tsx";
+import type { OnOutcome } from "./workspace-settings.tsx";
 
 export const githubSettingsKey = (client: ApiClient, workspaceId: string) =>
   scopedKey(client, "workspace", workspaceId, "github-settings");
@@ -109,9 +104,7 @@ export function FeatureList({
   const queryClient = useQueryClient();
   const role = useRole();
   const workspaceId = useMe()?.workspace?.id ?? "";
-  const canManage = useHasPermission("workspace.manage");
   const key = githubSettingsKey(client, workspaceId);
-  const readOnlyId = useId();
   // What each switch shows until its saves settle: the server's value after.
   const [shown, setShown] = useState<Partial<Record<OfferedFeature, boolean>>>(
     {},
@@ -207,9 +200,9 @@ export function FeatureList({
       </Badge>
     );
   };
-  const reviewer = data?.connections.find(
-    (connection) => connection.role === "reviewer",
-  );
+  const reviewer =
+    data &&
+    namedConnections(data).find((connection) => connection.role === "reviewer");
 
   // The workspace alone sets merge; no agent's settings hold it, so nothing counts it.
   const agentsUsing = (feature: OfferedFeature) =>
@@ -257,8 +250,7 @@ export function FeatureList({
           <Switch
             checked={on}
             aria-busy={busy || undefined}
-            aria-describedby={canManage ? undefined : readOnlyId}
-            disabled={!canManage || data === undefined || locked}
+            disabled={data === undefined || locked}
             onCheckedChange={(next) => {
               if (busy) return;
               if (next) send(feature, true);
@@ -303,14 +295,6 @@ export function FeatureList({
       <div aria-live="polite" className="sr-only">
         {live}
       </div>
-      {canManage ? null : (
-        <div id={readOnlyId} className="flex flex-wrap items-center gap-2">
-          <ReadOnlyMark />
-          <Text as="div" variant="meta">
-            {permissionReason(t, "workspace.manage", role)}
-          </Text>
-        </div>
-      )}
       <ConfirmDialog
         open={lowering !== null}
         onOpenChange={(open) => {

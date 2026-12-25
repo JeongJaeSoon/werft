@@ -7,8 +7,10 @@ import {
   AlertTitle,
   Button,
   StatusText,
+  Text,
 } from "@werft-ai/ui";
 import type { ReactNode } from "react";
+import { useHasPermission } from "../../auth/guard.tsx";
 import { useI18n } from "../../i18n/i18n.tsx";
 import {
   githubAppState,
@@ -33,6 +35,7 @@ export function MissingConnections({
 }) {
   const { t } = useI18n();
   const { client } = useWerft();
+  const admin = useHasPermission("workspace.manage");
   const identities = useQuery(slackIdentitiesQuery(client, agentId));
   const github = useQuery(agentGitHubQuery(client, agentId));
   const wantsApp = github.data?.enabled === true;
@@ -77,11 +80,17 @@ export function MissingConnections({
           ) : null}
           {noGitHubApp ? (
             <Line status={t("agent.missing.github")}>
-              <Button asChild variant="outline" size="sm">
-                <Link to="/settings/workspace/integrations/github">
-                  {connect("GitHub")}
-                </Link>
-              </Button>
+              {admin ? (
+                <Button asChild variant="outline" size="sm">
+                  <Link to="/settings/workspace/integrations/github">
+                    {connect("GitHub")}
+                  </Link>
+                </Button>
+              ) : (
+                <Text as="span" variant="sub">
+                  {t("agentGitHub.askAdmin")}
+                </Text>
+              )}
             </Line>
           ) : null}
         </ul>

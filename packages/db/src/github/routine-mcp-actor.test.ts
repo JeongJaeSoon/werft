@@ -30,6 +30,9 @@ import { createPostgresGitHubMcpStore } from "./mcp-egress.ts";
 // Who a routine's GitHub MCP calls act as, which turn is a routine's, and
 // what a write a routine's turn may not make leaves behind.
 
+/** No random UUID sorts before it. */
+const LOWEST_ID = "00000000-0000-4000-8000-000000000000";
+
 let client: PGlite;
 let db: Database;
 let world: RoutineWorld;
@@ -256,14 +259,20 @@ describe("the record a call leaves in a session a routine opened", () => {
     // A lookup by sequence alone reads the unique (session_id, sequence)
     // index in session id order, so the other session must sort first for a
     // missing session condition to find its turn before this session's.
-    let other = await newPartitionedSession(db, "other");
-    while (other.sessionId > world.sessionId) {
-      other = await newPartitionedSession(db, "other");
-    }
-    await db
-      .update(turns)
-      .set({ requesterKind: "routine", requesterId: routine.id })
-      .where(and(eq(turns.sessionId, other.sessionId), eq(turns.sequence, 1)));
+    const [session] = await db
+      .select()
+      .from(sessions)
+      .where(eq(sessions.id, world.sessionId));
+    if (session === undefined) throw new Error("no session");
+    await db.insert(sessions).values({ ...session, id: LOWEST_ID });
+    await db.insert(turns).values({
+      sessionId: LOWEST_ID,
+      sequence: 1,
+      message: "the other session's turn",
+      status: "queued",
+      requesterKind: "routine",
+      requesterId: routine.id,
+    });
     const attemptId = crypto.randomUUID();
     await runningTurn(attemptId, { kind: "user", id: await person() });
     expect((await callReceipt(attemptId)).result).toEqual({
