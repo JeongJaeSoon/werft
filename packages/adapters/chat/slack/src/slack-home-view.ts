@@ -121,6 +121,8 @@ type HomeMessages = Readonly<{
     Record<"now" | "minutes" | "hours" | "days", (count: number) => string>
   >;
   moreOnWeb: (count: number) => string;
+  /** A window whose last row was just done with. */
+  empty: string;
   accounts: string;
   manage: string;
   linked: string;
@@ -191,6 +193,7 @@ export const SLACK_HOME_MESSAGES: Readonly<Record<UserLocale, HomeMessages>> = {
       days: (count) => `${count}일째`,
     },
     moreOnWeb: (count) => `${count}개가 더 있어요. 웹에서 모두 볼 수 있어요.`,
+    empty: "이제 남은 것이 없어요.",
     accounts: "내 계정 연결",
     manage: "관리",
     linked: "연결됨",
@@ -271,6 +274,7 @@ export const SLACK_HOME_MESSAGES: Readonly<Record<UserLocale, HomeMessages>> = {
       days: (count) => `${count}日経過`,
     },
     moreOnWeb: (count) => `ほかに${count}件あります。Webですべて表示できます。`,
+    empty: "残っているものはありません。",
     accounts: "連携アカウント",
     manage: "管理",
     linked: "連携済み",
@@ -356,6 +360,7 @@ export const SLACK_HOME_MESSAGES: Readonly<Record<UserLocale, HomeMessages>> = {
       days: (count) => `${count} ${count === 1 ? "day" : "days"} so far`,
     },
     moreOnWeb: (count) => `${count} more. See them all on the web.`,
+    empty: "Nothing left here.",
     accounts: "Linked accounts",
     manage: "Manage",
     linked: "Linked",
@@ -642,19 +647,13 @@ export function slackHomeListView(input: {
     blocks: [
       ...rows.slice(0, WINDOW_ROWS),
       ...(left > 0
-        ? [section(m.moreOnWeb(left), linkTo(m.openWeb, input.webUrl ?? null))]
+        ? [section(m.moreOnWeb(left), linkTo(m.openWeb, input.webUrl))]
         : []),
       // Slack takes no window without a block.
-      ...(rows.length === 0 ? [context(SLACK_HOME_EMPTY[input.locale])] : []),
+      ...(rows.length === 0 ? [context(m.empty)] : []),
     ],
   };
 }
-
-const SLACK_HOME_EMPTY: Readonly<Record<UserLocale, string>> = {
-  ko: "이제 남은 것이 없어요.",
-  ja: "残っているものはありません。",
-  en: "Nothing left here.",
-};
 
 function accountBlocks(
   accounts: HomeAccounts,
