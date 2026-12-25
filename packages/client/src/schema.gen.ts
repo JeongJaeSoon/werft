@@ -23167,8 +23167,7 @@ export interface components {
             items: ({
                 /** @constant */
                 type: "follow_up";
-                /** Format: uuid */
-                agent_id: string;
+                agent_id: string | null;
                 session_id: string | null;
                 follow_up: {
                     /** Format: uuid */
