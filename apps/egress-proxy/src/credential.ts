@@ -58,7 +58,7 @@ import {
 import {
   AUTHORIZER_ADDRESS_MEMORY_MS,
   addressMemory,
-  denyOf,
+  deniedNow,
   EGRESS_FEATURES,
   type EgressGrant,
   type ExchangeSince,
@@ -582,37 +582,6 @@ export function startCredentialProxy(
       return { kind: "refused", status: 503 };
     }
     return { kind: "granted", grant };
-  }
-
-  /**
-   * The installation's own hosts as the authorizer tells them now, or null
-   * when it does not: asked once a connection to a registered private
-   * upstream stands. No token goes with it, so a call whose one grant used
-   * its token up (a session title) is asked about as any other.
-   */
-  async function deniedNow(): Promise<string[] | null> {
-    try {
-      const response = await fetch(privateDenyUrl, {
-        method: "POST",
-        headers: {
-          authorization: `Bearer ${options.authorizer.token}`,
-          "content-type": "application/json",
-        },
-        body: "{}",
-        redirect: "error",
-        signal: AbortSignal.timeout(askMs),
-      });
-      if (response.status !== 200) {
-        await response.body?.cancel();
-        return null;
-      }
-      const body: unknown = await response.json().catch(() => null);
-      const deny = denyOf((body as { deny?: unknown } | null)?.deny);
-      // A list that names nothing is not one: the API always holds itself.
-      return deny === null || deny.length === 0 ? null : deny;
-    } catch {
-      return null;
-    }
   }
 
   // A billed call's open in the exchange ledger: "open" lets it go upstream, a budget's refusal comes back as its body, and
@@ -1804,7 +1773,11 @@ export function startCredentialProxy(
               unsure: () => unsure,
               again: async () => {
                 const renew = async () => {
-                  const now = await deniedNow();
+                  const now = await deniedNow(
+                    privateDenyUrl,
+                    options.authorizer.token,
+                    askMs,
+                  );
                   if (ended || now === null) {
                     return { kind: "undecided" } as const;
                   }
