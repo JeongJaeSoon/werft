@@ -714,8 +714,18 @@ describe("POST /v1/workspace/mcp-servers/{id}/tools/refresh", () => {
 });
 
 describe("PUT /v1/workspace/mcp-servers/{id}/tools", () => {
+  const seen = {
+    expected_tool_default: "read_only",
+    expected_tool_choices: {},
+  };
+
   test("hands the server id and the body to the service and answers the server with the receipt", async () => {
     let asked: unknown;
+    const body = {
+      ...seen,
+      tool_default: "allow_all",
+      tool_choices: { search_issues: "block" },
+    };
     const response = await send(
       {
         putTools: async (_caller, id, body) => {
@@ -725,22 +735,13 @@ describe("PUT /v1/workspace/mcp-servers/{id}/tools", () => {
       },
       "PUT",
       `${one}/tools`,
-      JSON.stringify({
-        tool_default: "allow_all",
-        tool_choices: { search_issues: "block" },
-      }),
+      JSON.stringify(body),
     );
     expect(response.status).toBe(200);
     expect(
       putWorkspaceMcpToolsResponseSchema.parse(await response.json()),
     ).toEqual({ server: SERVER, receipt_id: null });
-    expect(asked).toEqual({
-      id: SERVER_ID,
-      body: {
-        tool_default: "allow_all",
-        tool_choices: { search_issues: "block" },
-      },
-    });
+    expect(asked).toEqual({ id: SERVER_ID, body });
   });
 
   test("a value outside the two defaults or two words, or a huge body, is refused before the service", async () => {
@@ -761,7 +762,7 @@ describe("PUT /v1/workspace/mcp-servers/{id}/tools", () => {
         service,
         "PUT",
         `${one}/tools`,
-        JSON.stringify(bad),
+        JSON.stringify({ ...seen, ...bad }),
       );
       expect(response.status).toBe(400);
     }
@@ -778,12 +779,17 @@ describe("PUT /v1/workspace/mcp-servers/{id}/tools", () => {
           { putTools: failing },
           "PUT",
           `${one}/tools`,
-          JSON.stringify({ tool_default: "read_only", tool_choices: {} }),
+          JSON.stringify({
+            ...seen,
+            tool_default: "read_only",
+            tool_choices: {},
+          }),
         ),
       [
         ["BAD_REQUEST", 400],
         ["FORBIDDEN", 403],
         ["NOT_FOUND", 404],
+        ["VERSION_MISMATCH", 412],
         ["BACKEND_UNAVAILABLE", 503],
       ],
     );
@@ -867,6 +873,7 @@ describe("PUT /v1/workspace/mcp-servers/{id}/default-install", () => {
 
 describe("PUT /v1/workspace/mcp-servers/{id}/connection-layers", () => {
   const path = `${one}/connection-layers`;
+  const seen = { expected_connection_layers: ["workspace", "agent", "user"] };
 
   test("hands the server id, the layers and the acknowledgement to the service; layers that are none, unknown or named twice are refused before it", async () => {
     const asked: unknown[] = [];
@@ -881,6 +888,7 @@ describe("PUT /v1/workspace/mcp-servers/{id}/connection-layers", () => {
       },
     };
     const body = {
+      ...seen,
       connection_layers: ["workspace", "agent"],
       acknowledge_disconnects: true,
     };
@@ -899,7 +907,8 @@ describe("PUT /v1/workspace/mcp-servers/{id}/connection-layers", () => {
       { connection_layers: ["user"], extra: 1 },
     ]) {
       expect(
-        (await send(service, "PUT", path, JSON.stringify(bad))).status,
+        (await send(service, "PUT", path, JSON.stringify({ ...seen, ...bad })))
+          .status,
       ).toBe(400);
     }
     expect(
@@ -915,12 +924,13 @@ describe("PUT /v1/workspace/mcp-servers/{id}/connection-layers", () => {
           { putConnectionLayers: failing },
           "PUT",
           path,
-          JSON.stringify({ connection_layers: ["user"] }),
+          JSON.stringify({ ...seen, connection_layers: ["user"] }),
         ),
       [
         ["BAD_REQUEST", 400],
         ["FORBIDDEN", 403],
         ["NOT_FOUND", 404],
+        ["VERSION_MISMATCH", 412],
         ["BACKEND_UNAVAILABLE", 503],
       ],
     );
@@ -929,6 +939,7 @@ describe("PUT /v1/workspace/mcp-servers/{id}/connection-layers", () => {
 
 describe("PUT /v1/workspace/mcp-servers/{id}/accepted-auth-kinds", () => {
   const path = `${one}/accepted-auth-kinds`;
+  const seen = { expected_accepted_auth_kinds: ["bearer"] };
 
   test("hands the server id, the kinds and the acknowledgement to the service and answers the server, the receipt and the number disconnected", async () => {
     let asked: unknown;
@@ -943,6 +954,7 @@ describe("PUT /v1/workspace/mcp-servers/{id}/accepted-auth-kinds", () => {
       "PUT",
       path,
       JSON.stringify({
+        ...seen,
         accepted_auth_kinds: ["bearer", "oauth"],
         acknowledge_disconnects: true,
       }),
@@ -956,6 +968,7 @@ describe("PUT /v1/workspace/mcp-servers/{id}/accepted-auth-kinds", () => {
     expect(asked).toEqual({
       id: SERVER_ID,
       body: {
+        ...seen,
         accepted_auth_kinds: ["bearer", "oauth"],
         acknowledge_disconnects: true,
       },
@@ -979,7 +992,8 @@ describe("PUT /v1/workspace/mcp-servers/{id}/accepted-auth-kinds", () => {
       { accepted_auth_kinds: ["bearer"], acknowledge_disconnects: "yes" },
       { accepted_auth_kinds: ["bearer"], extra: 1 },
     ]) {
-      const response = await send(service, "PUT", path, JSON.stringify(bad));
+      const body = JSON.stringify({ ...seen, ...bad });
+      const response = await send(service, "PUT", path, body);
       expect({ bad, status: response.status }).toEqual({ bad, status: 400 });
     }
     expect(
@@ -1000,7 +1014,7 @@ describe("PUT /v1/workspace/mcp-servers/{id}/accepted-auth-kinds", () => {
       },
       "PUT",
       path,
-      JSON.stringify({ accepted_auth_kinds: ["bearer"] }),
+      JSON.stringify({ ...seen, accepted_auth_kinds: ["bearer"] }),
     );
     expect(response.status).toBe(400);
     expect((await errorOf(response)).details).toEqual({
@@ -1016,12 +1030,13 @@ describe("PUT /v1/workspace/mcp-servers/{id}/accepted-auth-kinds", () => {
           { putAcceptedAuthKinds: failing },
           "PUT",
           path,
-          JSON.stringify({ accepted_auth_kinds: ["bearer"] }),
+          JSON.stringify({ ...seen, accepted_auth_kinds: ["bearer"] }),
         ),
       [
         ["BAD_REQUEST", 400],
         ["FORBIDDEN", 403],
         ["NOT_FOUND", 404],
+        ["VERSION_MISMATCH", 412],
         ["BACKEND_UNAVAILABLE", 503],
       ],
     );

@@ -28,6 +28,7 @@ import {
   inArray,
   isNotNull,
   isNull,
+  ne,
   or,
   type SQL,
   sql,
@@ -115,6 +116,30 @@ function keyOf(
     scopes: (row.scopes ?? []) as SessionScope[],
     createdByDisplayName,
   };
+}
+
+/** Those of `keyIds` that are no other person's: agents' keys and `userId`'s own. */
+export async function keysOfNoOther(
+  db: Database,
+  userId: string | null,
+  keyIds: readonly string[],
+): Promise<Set<string>> {
+  const rows = await db
+    .select({ id: apiKeys.id })
+    .from(apiKeys)
+    .where(
+      and(
+        inArray(
+          apiKeys.id,
+          keyIds.filter((id) => UUID.test(id)),
+        ),
+        or(
+          ne(apiKeys.kind, "personal"),
+          userId === null ? undefined : eq(apiKeys.createdByUserId, userId),
+        ),
+      ),
+    );
+  return new Set(rows.map(({ id }) => id));
 }
 
 const manageAction = (kind: WorkspaceKey["kind"]) =>

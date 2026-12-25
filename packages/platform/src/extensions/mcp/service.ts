@@ -59,6 +59,7 @@ import {
   notDone,
   refused,
   remoteCall,
+  SAVED_SINCE,
 } from "./refusals.ts";
 import {
   authorizationUrl,
@@ -224,6 +225,7 @@ export function createWorkspaceMcpService(deps: WorkspaceMcpServiceDeps) {
   async function answerTaken(
     saved: Awaited<ReturnType<typeof store.setAcceptedAuthKinds>>,
   ): Promise<PutWorkspaceMcpAcceptedAuthKindsResponse> {
+    if (saved.outcome === "stale") throw SAVED_SINCE();
     if (saved.outcome === "would_disconnect") {
       throw new SessionServiceError(
         "BAD_REQUEST",
@@ -821,7 +823,12 @@ export function createWorkspaceMcpService(deps: WorkspaceMcpServiceDeps) {
         serverId,
         toolDefault: request.tool_default,
         choices: request.tool_choices,
+        expected: {
+          toolDefault: request.expected_tool_default,
+          choices: request.expected_tool_choices,
+        },
       });
+      if (saved.outcome === "stale") throw SAVED_SINCE();
       if (saved.outcome === "tool_unknown") {
         throw new SessionServiceError(
           "BAD_REQUEST",
@@ -875,6 +882,7 @@ export function createWorkspaceMcpService(deps: WorkspaceMcpServiceDeps) {
           workspaceId: caller.ownerId,
           serverId,
           accepted: request.accepted_auth_kinds,
+          expectedAccepted: request.expected_accepted_auth_kinds,
           oauth,
           acknowledgeDisconnects: request.acknowledge_disconnects === true,
         }),
@@ -896,6 +904,7 @@ export function createWorkspaceMcpService(deps: WorkspaceMcpServiceDeps) {
           workspaceId: caller.ownerId,
           serverId,
           layers: request.connection_layers,
+          expectedLayers: request.expected_connection_layers,
           oauth: null,
           acknowledgeDisconnects: request.acknowledge_disconnects === true,
         }),
