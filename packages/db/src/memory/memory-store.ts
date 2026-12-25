@@ -36,10 +36,8 @@ import {
   memoryRevisions,
 } from "../schema.ts";
 import {
-  conversationAudiences,
+  conversationMemory,
   creditedRequesterKindOf,
-  heldMemoryOf,
-  type MemoryReaders,
   markMemoryMounted,
   memoryOfNext,
   memorySessionOf,
@@ -56,6 +54,7 @@ import {
   staysIn,
 } from "./folder.ts";
 import { harvestIn } from "./harvest.ts";
+import type { MemoryReaders } from "./readers.ts";
 
 /** The document, and the files that share its folder's room. */
 async function lockedDocument(tx: Database, input: MemoryFileAction) {
@@ -256,15 +255,9 @@ export function createMemoryStoreWith(
       }>(await db.execute(sql`SELECT ${memoryLevelsOf(agentId, workspaceId)}`));
       if (!row || row.agent_access === null) return [];
       const { requesterKind, requesterId } = turn;
-      const { read } = await heldMemoryOf(db, agent, {
+      const reach = {
         agentAccess: row.agent_access,
         ceiling: row.ceiling,
-        audiences: await conversationAudiences(
-          db,
-          conversationId,
-          agent,
-          readers,
-        ),
         requesterKind:
           requesterKindSchema.safeParse(requesterKind).data ?? "unknown",
         askerKind: await creditedRequesterKindOf(db, workspaceId, {
@@ -272,12 +265,8 @@ export function createMemoryStoreWith(
           requesterId,
           requesterAuth: null,
         }),
-        preview: false,
-        conversation: true,
-        // It writes nothing, so what the topic took in decides nothing.
-        taken: "unknown",
-      });
-      return read;
+      } as const;
+      return conversationMemory(db, agent, conversationId, reach, readers);
     },
 
     async recordMount(attemptId: AttemptId, folderIds, files) {

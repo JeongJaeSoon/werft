@@ -36,7 +36,7 @@ import {
   createSessionUnitOfWorkWithoutSurface as createPostgresSessionUnitOfWork,
 } from "../index.ts";
 import { createPostgresMemoryAccessStore } from "../memory/access-settings.ts";
-import { memoryFoldersOf } from "../memory/index.ts";
+import { type MemoryReaders, memoryFoldersOf } from "../memory/index.ts";
 import { createMemoryStoreWith } from "../memory/memory-store.ts";
 import { createPostgresMemoryRefusalListStore } from "../memory/refusal-list.ts";
 import type { Database } from "../queries.ts";
@@ -78,7 +78,6 @@ import { testSessionCatalog } from "../testing/spec-pins.ts";
 import { closeAtomic } from "./close-control.ts";
 import { CUT_OFF_INPUT_LINE } from "./cut-off-input.ts";
 import { markCutTurnRetrySince } from "./cut-turn-retry-since.ts";
-import type { MemoryReaders } from "./memory-audience.ts";
 import { closeSessionRow } from "./recovery-control.ts";
 import { createPostgresWorkerUnitOfWork } from "./worker-unit-of-work.ts";
 

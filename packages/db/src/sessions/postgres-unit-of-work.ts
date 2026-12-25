@@ -80,7 +80,7 @@ import {
   lockCallerLimit,
   lockPreviewManager,
   lockRequester,
-  lockSessionReach,
+  lockSessionWriting,
   lockStartPermission,
   lockWritePermission,
   NO_REQUESTER,
@@ -88,7 +88,6 @@ import {
   recordCallerLimited,
   sessionCostsSeen,
   sessionReach,
-  sessionsOnlyViewedBy,
   startReach,
   writeStartShare,
 } from "../access-control/index.ts";
@@ -478,14 +477,7 @@ export function createPostgresSessionUnitOfWork(
         if (
           forkSource !== undefined &&
           // A fork runs its source's agent, whose use is held above.
-          ((await lockSessionReach(
-            tx,
-            requester,
-            forkSource,
-            usage?.allowed === true,
-          )) !== "ok" ||
-            (await sessionsOnlyViewedBy(tx, [forkSource.id], requester)).size >
-              0)
+          (await lockSessionWriting(tx, requester, forkSource, usage)) !== "ok"
         ) {
           return { outcome: "fork_not_copied", status: null };
         }
@@ -876,25 +868,12 @@ export function createPostgresSessionUnitOfWork(
               session.workspaceId,
               limitedAgentId,
             )));
-        if (
-          platform === undefined &&
-          (await lockSessionReach(
-            tx,
-            requester,
-            session,
-            usage?.allowed === true,
-          )) !== "ok"
-        ) {
-          return { outcome: "not_found" };
-        }
-        if (
-          platform === undefined &&
-          // A routine reads nothing: its session is its own.
-          requester.routineId === null &&
-          (await sessionsOnlyViewedBy(tx, [sessionId], requester)).size > 0
-        ) {
-          return { outcome: "actor_inactive" };
-        }
+        const sends =
+          platform !== undefined
+            ? "ok"
+            : await lockSessionWriting(tx, requester, session, usage);
+        if (sends === "not_found") return { outcome: sends };
+        if (sends === "actor_inactive") return { outcome: sends };
         if (!previewHeld) {
           return { outcome: "preview_refused" };
         }

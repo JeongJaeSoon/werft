@@ -13,7 +13,6 @@ import {
   deniedMcpTools,
   type McpCallRefusalRecord,
   type McpRefusalCap,
-  type MemoryAudience,
   mcpToolKind,
   type SessionWorkspaceMcp,
   WORKSPACE_MCP_WORKSPACE_REF as SUBJECT,
@@ -43,6 +42,7 @@ import {
   causeOfTurn,
   routineOfTurn,
 } from "../github/index.ts";
+import type { MemoryReaders } from "../memory/index.ts";
 import type { Database } from "../queries.ts";
 import {
   sessions,
@@ -226,14 +226,6 @@ type SessionPlaceInput = {
   parentConversationId: string | null;
 };
 
-/** Who reads a channel or a DM; whose DM it is, the session's side says. */
-export type SlackAudience =
-  | { kind: "dm" }
-  | Extract<
-      MemoryAudience,
-      { kind: "workspace" | "channel" | "shared_channel" | "unknown" }
-    >;
-
 /** A session's, or none yet for one about to be made: no thread to read. */
 type SessionPlaceChannelsInput = Omit<SessionPlaceInput, "sessionId"> & {
   sessionId: string | null;
@@ -262,7 +254,7 @@ export type SessionPlaceChannel = {
  * `readByMembersOnly` whether all who read one channel are known to be of the
  * company, as last heard.
  */
-export type SessionPlaceParticipation = {
+export type SessionPlaceParticipation = MemoryReaders & {
   place: (
     db: Database,
     input: SessionPlaceInput,
@@ -275,10 +267,6 @@ export type SessionPlaceParticipation = {
     db: Database,
     input: SessionPlaceInput,
   ) => Promise<SessionPlaceChannel[]>;
-  audiences: (
-    db: Database,
-    input: SessionPlaceChannelsInput,
-  ) => Promise<SlackAudience[]>;
   readByMembersOnly: (
     db: Database,
     channel: Pick<SessionPlaceChannel, "installationId" | "channelId">,

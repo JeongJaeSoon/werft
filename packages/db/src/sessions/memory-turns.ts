@@ -16,12 +16,16 @@ import {
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { behindPrivateChannel } from "../access-control/index.ts";
 import { agentIdOfRelease, memoryLevelsOf } from "../agents/index.ts";
-import { memoryFolderKeys, memoryFoldersOf } from "../memory/index.ts";
+import {
+  type MemoryReaders,
+  memoryFolderKeys,
+  memoryFoldersOf,
+} from "../memory/index.ts";
 import type { Database } from "../queries.ts";
 import { attempts, sessions, turns } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { outsiderBefore, turnVoiceKindOf } from "./attempt-requesters.ts";
-import { type MemoryReaders, sessionAudiences } from "./memory-audience.ts";
+import { conversationAudiences, sessionAudiences } from "./memory-audience.ts";
 import { nextTurnOf } from "./next-turn.ts";
 
 /** The folders of the agent's memory a turn is handed. */
@@ -37,8 +41,32 @@ export type SessionTurnMemory = TurnMemory & { withdrawn: boolean };
 
 export const NO_MEMORY: TurnMemory = { access: "off", read: [], write: null };
 
+/**
+ * The folders a conversation's turn may read, by who reads what it answers.
+ * It writes none, so what the topic took in decides nothing.
+ */
+export async function conversationMemory(
+  db: Database,
+  agent: { workspaceId: string; agentId: string },
+  conversationId: string,
+  reach: Pick<
+    MemoryTurnReach,
+    "agentAccess" | "ceiling" | "requesterKind" | "askerKind"
+  >,
+  readers: MemoryReaders,
+): Promise<HeldMemoryFolder[]> {
+  const { read } = await heldMemoryOf(db, agent, {
+    ...reach,
+    audiences: await conversationAudiences(db, conversationId, agent, readers),
+    preview: false,
+    conversation: true,
+    taken: "unknown",
+  });
+  return read;
+}
+
 /** The folders a plan names, with their rows. */
-export async function heldMemoryOf(
+async function heldMemoryOf(
   db: Database,
   agent: { workspaceId: string; agentId: string },
   reach: MemoryTurnReach,
@@ -173,8 +201,18 @@ export async function wroteOther(
   return row?.other === true;
 }
 
+/** What a turn's row keeps of its memory; nothing when it was not judged. */
+export const memoryColumns = (memory: TurnMemory | null) =>
+  memory === null
+    ? {}
+    : {
+        memoryAccess: memory.access,
+        memoryFolderIds: memory.read.map(({ id }) => id),
+        memoryWriteFolderId: memory.write?.id ?? null,
+      };
+
 /** A turn's memory as its input says it. */
-export const deliveredMemory = (
+const deliveredMemory = (
   access: MemoryAccess,
   write: MemoryFolderKey | undefined,
 ): Pick<DeliveredInput, "memoryAccess" | "memoryFolder"> => ({
@@ -185,8 +223,9 @@ export const deliveredMemory = (
 });
 
 /**
- * `deliveredMemory` of a turn handed out before, as its row says. A turn an
- * older API handed out was not judged by folders, so it has none.
+ * `deliveredMemory` of a turn, by `memory` as it was just judged; of one
+ * handed out before (null) as its row says. A turn an older API handed out
+ * was not judged by folders, so it has none.
  */
 export async function memoryHandedTo(
   db: Database,
@@ -194,7 +233,9 @@ export async function memoryHandedTo(
     typeof turns.$inferSelect,
     "memoryAccess" | "memoryFolderIds" | "memoryWriteFolderId"
   >,
+  memory: TurnMemory | null,
 ) {
+  if (memory !== null) return deliveredMemory(memory.access, memory.write?.key);
   if (turn.memoryFolderIds === null) return deliveredMemory("off", undefined);
   const written = turn.memoryWriteFolderId;
   const [key] = written === null ? [] : await memoryFolderKeys(db, [written]);

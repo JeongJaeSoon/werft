@@ -2,6 +2,7 @@ import { SLACK_CHANNEL_INTERNAL_FRESH_MS } from "@werft-ai/contracts";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { conversationChannelOf } from "../conversations/index.ts";
+import type { SlackAudience } from "../memory/index.ts";
 import type { Database } from "../queries.ts";
 import {
   routineRuns,
@@ -12,7 +13,6 @@ import {
 } from "../schema.ts";
 import {
   linkedSessionNarrowed,
-  type SlackAudience,
   turnAskedByOutsider,
   turnNoteColumns,
   turnsJoined,

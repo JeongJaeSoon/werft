@@ -216,6 +216,7 @@ import {
   createWorkspaceMcpEgress,
   type WorkspaceMcpEgressDeps,
 } from "./mcp-egress/workspace-mcp-egress.ts";
+import { carriesMemory, memoryOnWire } from "./memory-wire.ts";
 import {
   GITHUB_PACKAGE_REGISTRIES,
   PACKAGES_BINDING,
@@ -1853,11 +1854,8 @@ export function createWorkerGateway(
             ),
           };
           const githubOwners = await githubOwnersOf(binding.ownerScope);
-          // Only for a worker that lays the folders out and keeps a turn from
-          // writing any but its own; any other runs with memory off.
           const agentMemory =
-            request.capabilities?.agent_memory === true &&
-            request.capabilities.agent_memory_folders === true &&
+            carriesMemory(request.capabilities) &&
             (await deps.memory?.sessionMounts(
               binding.sessionId as SessionId,
             )) === true;
@@ -2640,10 +2638,7 @@ export function createWorkerGateway(
                       ...(contentMode === undefined
                         ? {}
                         : { content_mode: contentMode }),
-                      memory_access: result.input.memoryAccess,
-                      ...(result.input.memoryFolder === undefined
-                        ? {}
-                        : { memory_folder: result.input.memoryFolder }),
+                      ...memoryOnWire(result.input),
                       ...(stallAfterSec === undefined
                         ? {}
                         : { stall_after_sec: stallAfterSec }),

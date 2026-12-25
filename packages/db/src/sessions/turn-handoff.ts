@@ -3,6 +3,7 @@ import { eq } from "drizzle-orm";
 import { failedActionsLine } from "../action/index.ts";
 import { notifyAfterCommit } from "../commit-notices.ts";
 import { dbNow } from "../db-clock.ts";
+import type { MemoryReaders } from "../memory/index.ts";
 import type { Database } from "../queries.ts";
 import { agentReleases, turns } from "../schema.ts";
 import { agentsMdAtHandOut } from "./agents-md-turns.ts";
@@ -14,7 +15,6 @@ import {
   requesterStands,
 } from "./cut-turn-retry.ts";
 import { type AttemptRow, leaseHeld, type SessionRow } from "./fence.ts";
-import type { MemoryReaders } from "./memory-audience.ts";
 import {
   handedOther,
   heldByWorker,

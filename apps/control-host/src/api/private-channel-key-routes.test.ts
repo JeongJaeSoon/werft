@@ -22,6 +22,7 @@ import {
   createSessionAttributionService,
   createSessionOutcomeService,
   createSessionOutputService,
+  createSessionRestartService,
   createSessionService,
   createSessionShareService,
   createUsageService,
@@ -56,6 +57,7 @@ import { registerPendingRoutes } from "./routes/sessions/pending.ts";
 import { registerRestartRoutes } from "./routes/sessions/restart.ts";
 import { registerSessionRoutes } from "./routes/sessions/sessions.ts";
 import { registerTurnToolCallRoutes } from "./routes/sessions/turn-tool-calls.ts";
+import { registerWatchRoutes } from "./routes/surface/watches.ts";
 import { registerUsageRoutes } from "./routes/usage/usage.ts";
 
 // Answer 15, first part (94S-2000): a key, a person's or an agent's, reaches
@@ -312,6 +314,16 @@ function app(reached: Record<string, unknown> = {}) {
       } as never);
       registerInterruptRoutes(router, interrupts);
       registerRestartRoutes(router, authorization, store("stops"), interrupts);
+      registerWatchRoutes(
+        router,
+        unreached("watches"),
+        unreached("stoppedWaits"),
+        createSessionRestartService({
+          authorization,
+          restarts: store("restarts"),
+        }),
+        unreached("endingNotices"),
+      );
       registerMemberRoutes(
         router,
         createMemberService({

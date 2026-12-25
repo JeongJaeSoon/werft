@@ -42,7 +42,6 @@ import {
   MEMORY_HARVEST_TURN_REFUSAL_VALUES,
   memoryAccessSchema,
   memoryFolderNameSchema,
-  memoryPathSchema,
 } from "../domain/memory.ts";
 import { AGENT_DESCRIPTION_MAX_LENGTH } from "../shared/agent-card.ts";
 import { workspaceEnforceSchema } from "../shared/execution.ts";
@@ -73,6 +72,7 @@ import {
   imageRuntimeClaimSchema,
   restorableRuntimesSchema,
 } from "./image-runtime.ts";
+import { memoryFoldersMountSchema } from "./memory-files.ts";
 import { nextInputStops } from "./next-input-stops.ts";
 import {
   cancelledRequestSchema,
@@ -108,6 +108,7 @@ export * from "./claim-git-identity.ts";
 export * from "./claim-session.ts";
 export * from "./image-packages.ts";
 export * from "./image-runtime.ts";
+export * from "./memory-files.ts";
 export * from "./pending-control.ts";
 export * from "./ready-left-out.ts";
 export * from "./repository-pins.ts";
@@ -1212,21 +1213,8 @@ export const protectedCommitsResponseSchema = z
   })
   .strict();
 
-// One file of an agent's memory as an attempt mounts it: the folder it is in
-// (one of the answer's `folders`), its path under that, and the revision its
-// body is.
-export const memoryFolderFileSchema = z.object({
-  folder: memoryFolderNameSchema.optional(),
-  path: memoryPathSchema,
-  revision: z.number().int().positive(),
-  body_sha256: sha256HexSchema,
-  body: z.string(),
-});
-// The folders of the agent's memory the attempt's next turn may read, as they
-// stand now, for the attempt to lay out before its engine starts; the server
-// keeps which folders and revisions it handed over. Empty when that turn may
-// read none. Called only by a worker that announced `agent_memory`, on a
-// claim that carried it.
+// Called only by a worker that announced `agent_memory`, on a claim that
+// carried it.
 export const memoryFilesRequestSchema = workerScopeSchema.strict();
 
 /** One file a turn's input named, to be read from the session's objects. */
@@ -1256,13 +1244,7 @@ export const memoryDroppedSchema = z.object({
   paths: z.array(memoryHarvestPathSchema).max(MEMORY_DROPPED_MAX_PATHS),
   more: z.number().int().min(0).max(MEMORY_DROPPED_MORE_MAX),
 });
-// `folders` names every folder handed over, those with no file too, and
-// `index` is the index file the server writes over them. Both absent from a
-// control host that predates them, whose files are one folder's.
-export const memoryFilesResponseSchema = z.object({
-  folders: z.array(memoryFolderNameSchema).optional(),
-  index: z.string().optional(),
-  files: z.array(memoryFolderFileSchema),
+export const memoryFilesResponseSchema = memoryFoldersMountSchema.extend({
   dropped: memoryDroppedSchema.optional(),
 });
 // What a turn that ended changed in the agent's memory folder, handed in by

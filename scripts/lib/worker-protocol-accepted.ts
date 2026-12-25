@@ -38,4 +38,17 @@ export const ACCEPTED: readonly {
     why: "handed only to a runtime that names it in takes",
     proof: TURNS,
   },
+  {
+    problem: `  ${TURN}.memory_folders: the receiver refuses this key (additionalProperties: false)`,
+    why: "handed only to a runtime that names it in takes",
+    proof: TURNS,
+  },
+  // memoryPathSchema's own checks, on the paths in that key.
+  ...["57aaae1646abed70", "f4e480b535cb30bd", "b009782f19137028"].map(
+    (check) => ({
+      problem: `conversation-runtime/next-turn response: code-only check $.turn.memory_folders.files[].path refine ${check} is new or changed; JSON Schema cannot show what it accepts`,
+      why: "in memory_folders, handed only to a runtime that names it in takes",
+      proof: TURNS,
+    }),
+  ),
 ];

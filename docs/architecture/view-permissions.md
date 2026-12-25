@@ -62,7 +62,7 @@ flowchart TD
 
 ## 보기만 하는 사람
 
-세션을 보는 사람이 보기만 하는지는 저장소의 `shareAccess`(`session-share-store.ts`)가 답한다. `view`라고 답하면 `policy.ts`의 `decide`가 입력, 제어(중단 포함), 복구 결정, 이름 바꾸기를 `share_view_only`로 거절하고, 세션 상세의 `view_only`가 참이 된다. 거절하는 동작은 `action-rules.ts`의 `viewOnlyRefused`가 정한다. 지금 `shareAccess`를 구현한 저장소는 없으므로 이 까닭으로 거절되는 사람은 아직 없다.
+세션을 보는 사람이 보기만 하는지는 저장소의 `shareAccess`(`session-share-store.ts`)가 답한다. `view`라고 답하면 `policy.ts`의 `decide`가 입력, 제어(중단 포함), 복구 결정, 이름 바꾸기를 `share_view_only`로 거절하고, 세션 상세의 `view_only`가 참이 된다. 거절하는 동작은 `action-rules.ts`의 `viewOnlyRefused`가 정한다. 지금 `view`라고 답하는 까닭은 하나다. 세션이 에이전트 기억의 담당 팀 폴더나 "나" 폴더를 한 번이라도 받았고, 보는 사람이 그 폴더를 읽을 수 없을 때다(`memory-folder-readers.ts`의 `sessionsOnlyViewedBy`, [기억의 폴더](permissions.md#기억의-폴더)).
 
 - 세션의 주인(시작한 사람, 사람이 없으면 시작한 키)에게는 묻지 않는다.
 - 읽기, 승인과 질문 카드는 그대로다. Slack 스레드는 채널의 규칙을 따른다.

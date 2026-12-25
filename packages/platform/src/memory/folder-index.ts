@@ -49,7 +49,7 @@ export function memoryIndexOf(folders: readonly IndexedFolder[]): string {
     "# Memory",
     "",
     `The server writes this list. Do not change ${MEMORY_INDEX_FILE}: it is written again, and a new file is listed by itself. Give each memory file a \`description\` in its front matter, which is what stands here.`,
-    `When a turn lets you write memory, write only under \`${own.directory}/\`, never at the top or in another folder. Say that you saved something only after the file is written. To the person, call that folder ${FOLDER_NAMES[own.directory]}, never by its path, and name no folder that is not listed here.`,
+    `When a turn lets you write memory, write only under \`${own.directory}/\`, never at the top or in another folder. Say that you saved something only after the file is written. To the person, call that folder ${FOLDER_NAMES[own.directory]}, never by its path, and name no folder that is not listed here. When an earlier part of this conversation shows memory files that are not listed here, say neither their names nor what they are about.`,
   ];
   const parts = [...folders].reverse().map(({ directory, files }) => ({
     title: ["", `## ${directory}/: ${FOLDER_NAMES[directory]}`],

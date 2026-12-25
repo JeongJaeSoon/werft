@@ -11,16 +11,10 @@ import {
   openedToTeam,
   openToWorkspace,
 } from "../access-control/index.ts";
+import type { MemoryReaders, SlackAudience } from "../memory/index.ts";
 import type { Database } from "../queries.ts";
 import { sessions } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
-import type {
-  SessionPlaceParticipation,
-  SlackAudience,
-} from "./workspace-mcp-egress.ts";
-
-/** What says, now, who reads where a session's answers land. */
-export type MemoryReaders = Pick<SessionPlaceParticipation, "audiences">;
 
 type Agent = { workspaceId: string; agentId: string };
 

@@ -5,9 +5,41 @@ description: Configure an agent's .memory access level and limits, and inspect h
 
 This page explains how workspace admins and agent admins configure cross-session memory (`.memory`) access for an agent, understand harvesting and merge rules, and inspect or erase refused and held records.
 
-Each agent has one memory folder laid out at `.memory` under the session engine's HOME directory. When a turn ends, the server harvests changed files as revisions (earlier revisions are kept) and lays them out again for later sessions. When the responsible team changes, the memory goes over with the agent and the new team sees it ([When the responsible team changes](/agents/permissions#change-team)).
+An agent's memory is [divided into folders by who may read it](#folders). A turn is given only the folders that everyone who sees its answer may read, laid out at `.memory` under the session engine's HOME directory. When a turn ends, the server harvests changed files as revisions (earlier revisions are kept) and lays them out again for later sessions.
 
 Each run attempt initializes `.memory` from the server's current revisions, so a long session sees changes from other sessions on its next attempt. Workers read only `.memory`. Files copied or moved elsewhere under HOME are not harvested, and moving the entire `.memory` folder to another name submits its files as deleted (server revisions stay intact).
+
+## Folders [#folders]
+
+Which folders a turn reads, and where it writes, follow from **who can see the answer**, not from who asked. When someone on the managing team asks in a public channel, the team's folder is not read.
+
+| Where it answers | Folders it reads | Folder it writes |
+| --- | --- | --- |
+| A public channel with members only, a session the whole workspace sees | Everyone | Everyone |
+| A session only the managing team sees | Everyone, managing team | Managing team |
+| A 1:1 conversation or "only me" session (someone on the managing team) | Everyone, managing team, me | Me |
+| A 1:1 conversation or "only me" session (another member) | Everyone, me | Me |
+| A private channel or group DM with members only | Everyone, that channel | That channel |
+| A channel or group DM shared with another company or with a guest in it | That channel (its folder for when someone from outside is there) | That channel (its folder for when someone from outside is there) |
+| A session shared with chosen people or teams | Everyone | None |
+| A place whose readers could not be confirmed | None | None |
+
+- **When someone from outside the company joins a channel**, only a separate folder is used while they are there. It starts empty. Once they have all left, the folder used before is used again.
+- **When an answer goes to several places**, only folders that all of them may read are read, and memory is written only when they are all the same place.
+- **Routines** follow the place they post to. A routine a guest created, or whose instructions a guest changed, writes nothing until a member checks and saves it.
+- **When the managing team changes**, the old team's folder is not shown to the new team or used in answers. Everyone's folder stays in use ([When the responsible team changes](/agents/permissions#change-team)).
+
+Inside a session the folders are directories named `everyone`, `team` (managing team), `me` and `channel` (that channel). The server writes the index, `MEMORY.md`, from the names of the files in those folders and the `description` in each file's front matter. Changes the agent makes to the index are not saved.
+
+Once a session has read the managing team's folder or another person's "me" folder, people who may not see that folder can only view the session, even when it was shared for them to continue. Whoever started the session, and those who may see the folder, go on as before.
+
+### Asking it to remember
+
+When you say "remember this" in a short conversation, the agent opens a task that writes it to the folder of that place, and tells you in words which memory it is in once it is saved. If it could not be saved, or memory is off, the agent says so.
+
+### Memory from before folders [#earlier-memory]
+
+No existing memory is deleted or changed. A file confirmed to come from one place is put in that place's folder when the API starts. A file that came from several places or has no record of where, one from a channel that has someone from outside in it now, and the `MEMORY.md` the agent used to write are put in no folder and not used in answers. Files that could not be confirmed are looked at again the next time the API starts.
 
 ## Access levels and the ceiling
 
@@ -19,21 +51,21 @@ Memory reaches a turn at one of three levels.
 | `read_only` | Folder is laid out, but changes are discarded and reverted when the turn ends |
 | `read_write` | Folder is laid out and changed files are harvested when the turn ends |
 
-The effective level is the lowest of three values: the **agent setting** (default `off`), the **workspace ceiling** (default `read_write`), and the **per-turn judgment**. Within a session the level can only go down, and the server re-checks all three at harvest time so lowering the setting or ceiling to `read_only` mid-turn refuses that turn's harvest.
+The effective level is the lowest of three values: the **agent setting** (default `off`), the **workspace ceiling** (default `read_write`), and the **per-turn judgment**. It is decided anew for each turn, and everything is read again at harvest time. If the setting was lowered to `read_only`, or who can see the answer changed, while the turn ran, that turn's harvest is refused.
 
 ### Per-turn judgment
 
-The agent still answers a turn that may not use memory. These turns are judged `off`: they neither read memory nor save to it.
+The agent still answers a turn that may not use memory. A turn with no folder to read is `off`, one that only reads is `read_only`, and one with a folder to write is `read_write`.
 
-- **Turns from people outside the managing team**: asked by someone who is not a managing team member, an agent admin or a workspace admin, or including such a person's answer, approval or message the turn was given (one answered together with it, a thread reply, or one a conversation read before handing the work on). A turn whose requester or writer is unknown counts too, and so does one given a bot's message. What the agent wrote does not count. Routine and API key turns are judged by the person who created the routine or key.
-- **Turns whose answers people outside the company may see**: channels shared with an outside organization or with a pending invitation to one, channels and group DMs with a guest, and channels Slack could not confirm. A routine is judged by the channel it posts to.
+Even where the [folder table](#folders) gives a folder to write, these turns only read.
 
-Of the remaining turns, only one a member sends directly in a workspace-visible session is `read_write`; turns from a DM, routine and API key turns, conversation turns and others are `read_only`. Once someone outside the managing team has taken part in a session, or a message of theirs was given to it, nothing new is remembered there and saved memory may go unused, even on a managing team member's turn. Work started after reading other Slack posts is not held back for that when managing team members, agent admins or workspace admins wrote all of them. Work started from posts a conversation found by searching Slack uses no memory, whoever wrote them. A session forked from another can be `read_write` only when every turn up to the checkpoint it took over was and, if its source is a channel's session, that channel is confirmed public now. For a fork of a fork, every source is checked.
+- **Turns no person asked for directly**: API key turns, turns the agent carries on by itself, turns of a short conversation, and test runs. A member's routine does write.
+- **Turns of a session that already read something not everyone there may see**: one that holds another folder or words from a 1:1 conversation. For a session forked from another, what its source read counts too.
+- **Turns of a session that was ever given a message from someone outside the company**: these do write to a channel's folder for when someone from outside is there.
 
-The folder is emptied when a blocked turn starts, but what was already read cannot be taken back.
+Where only members can see the answer, a turn reads no folder at all when someone from outside the company, or someone who could not be identified, asked for it, or when a message, answer or approval of theirs is part of it.
 
-- A session started by someone on the managing team automatically loads the beginning of the memory index (`MEMORY.md`, up to 200 lines), and it can appear in an answer if someone outside the team continues that session and asks. The same applies when someone outside the team continues a thread a managing team member started in an internal public channel, and when the channel is shared with an outside organization or gains a guest after the session started.
-- If someone outside the team answers a question while a managing team member's turn is running, that turn's changes are not saved, but the turn can still read the folder already laid out until it ends.
+When a turn reads other folders than the one before it, a new worker takes it, and folders that turn may not read are not laid out. What was already read cannot be taken back.
 
 ### Configure access levels
 
@@ -51,12 +83,10 @@ Values above the ceiling cannot be chosen in the UI and return `400 MEMORY_ACCES
 | File format | Markdown (`.md`) files only |
 | Path depth · length | Up to 3 segments from folder (`a/b/c.md`), max 200 characters |
 | Single file size | Max 32 KiB |
-| Whole folder | Max 200 files, total 1 MiB |
-| `MEMORY.md` startup load | First 200 lines or 25,000 characters (trimmed, UTF-16 code units) |
+| Each folder | Max 200 files, total 1 MiB |
+| The index, `MEMORY.md` | 200 lines, 24,000 characters (UTF-16 code units) |
 
-At session startup, the engine loads only the first 200 lines or 25,000 characters of `MEMORY.md` (characters outside the BMP, such as emoji, count as two UTF-16 units). When `MEMORY.md` exceeds 200 lines or 24,000 characters (an early-warning margin), the agent is notified once at turn start with the line and character counts (repeated in the same attempt only if it still exceeds after changing).
-
-Admins can query `GET /v1/agents/{id}/memory/index` for `MEMORY.md`'s `bytes` (UTF-8), `lines`, `length` (UTF-16), and `over` flag (without the body). When `over` is true, a notice also appears above the **Memory** tab lists.
+The server keeps the index within what the engine loads when a session starts. Files that do not fit are given as a count for each folder, and the agent opens the folder to find them. There is no index file to measure, so `index` in `GET /v1/agents/{id}/memory/index` is always `null`.
 
 ## Harvesting and discarding
 
@@ -67,7 +97,7 @@ When a discarded turn was `read_write` (or its harvest was refused or unanswered
 Harvested files are validated individually so refusing one file does not block other files from the same turn.
 
 - **Individual refusals and quarantine**: Files that violate path rules, exceed 32 KiB, or contain secrets are refused. Files with instruction-like text or hidden characters are quarantined outside the folder. Files over 32 KiB do not count toward the turn's folder usage, and files over 1 MiB are never read and do not mark existing files as deleted.
-- **Folder cap handling**: When a turn would exceed 200 files or 1 MiB, the server accepts files in order—**deletions → `MEMORY.md` → unchanged/smaller files → larger files → new files** (by path within each group). Files refused for capacity (`file_count`, `folder_size`) stay in the session folder, trigger a start-of-turn notice (up to 20 paths, repeated only when the list changes), and are harvested on a later turn if space is freed (they disappear when the attempt ends).
+- **Folder cap handling**: When a turn would exceed 200 files or 1 MiB, the server accepts files in order—**deletions → unchanged/smaller files → larger files → new files** (by path within each group). Files refused for capacity (`file_count`, `folder_size`) stay in the session folder, trigger a start-of-turn notice (up to 20 paths, repeated only when the list changes), and are harvested on a later turn if space is freed (they disappear when the attempt ends).
 - **Other refusals and unreadable folders**: Files refused for other reasons are removed from the folder after harvest. If the folder itself cannot be read, no files are submitted as deleted and one turn-level refusal is recorded.
 
 ## Concurrent edits and line merging

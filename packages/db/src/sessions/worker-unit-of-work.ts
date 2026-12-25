@@ -232,7 +232,7 @@ import {
 } from "./legacy-configs.ts";
 import { recordTurnStart } from "./look-around-interjection.ts";
 import { retiredCatalogServerOfSession } from "./mcp-egress.ts";
-import { deliveredMemory, memoryHandedTo } from "./memory-turns.ts";
+import { memoryColumns, memoryHandedTo } from "./memory-turns.ts";
 import { parkAndRedraw, parkSession } from "./park-and-redraw.ts";
 import { endExpiredWait, settleContinuationInputs } from "./parked-group.ts";
 import { hasRestorePoint, restoreBaseRevision } from "./pause-policy.ts";
@@ -2186,13 +2186,7 @@ export function createPostgresWorkerUnitOfWork(
               attemptId: fence.attemptId,
               startedAt: now,
               deliveryStartedAt: DB_NOW,
-              ...(memory === null
-                ? {}
-                : {
-                    memoryAccess: memory.access,
-                    memoryFolderIds: memory.read.map(({ id }) => id),
-                    memoryWriteFolderId: memory.write?.id ?? null,
-                  }),
+              ...memoryColumns(memory),
             })
             .where(and(eq(turns.id, turn.id), eq(turns.status, "queued")))
             .returning({ at: turns.deliveryStartedAt });
@@ -2249,9 +2243,7 @@ export function createPostgresWorkerUnitOfWork(
             actorId: turn.actorId,
             traceContext: turn.traceContext,
             ...(redelivery ? {} : { queuedAt: turn.createdAt }),
-            ...(memory === null
-              ? await memoryHandedTo(tx, turn)
-              : deliveredMemory(memory.access, memory.write?.key)),
+            ...(await memoryHandedTo(tx, turn, memory)),
             ...(preface === undefined ? {} : { preface }),
             refusedCalls: await standingRefusals(tx, turn),
           },

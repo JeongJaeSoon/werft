@@ -27,6 +27,7 @@ import {
   budgetUsageOf,
   saveBudgetLimit,
 } from "../limits/budget-accounts.ts";
+import { memoryFoldersOf } from "../memory/index.ts";
 import type { Database } from "../queries.ts";
 import { createPostgresRoutineStore } from "../routines/routine-store.ts";
 import * as schema from "../schema.ts";
@@ -45,6 +46,8 @@ import {
   budgetAccounts,
   catalogRepositories,
   egressBundleEntries,
+  memoryDocuments,
+  memoryRevisions,
   pendingRequests,
   receipts,
   routines,
@@ -912,6 +915,57 @@ describe("what the change is shown to do, before it", () => {
       preview.api_keys.length,
       preview.admins.users.length + preview.admins.teams.length,
     ]);
+  });
+
+  test("the memories it counts are everyone's and those in no folder, and no other folder's are told of", async () => {
+    const w = await world();
+    const agent = { workspaceId: w.workspaceId, agentId: w.agentId };
+    const at = { slackTeamId: "T1", channelId: "C1" };
+    const folders = await memoryFoldersOf(db, agent, [
+      { kind: "everyone" },
+      { kind: "team", teamId: w.from },
+      { kind: "team", teamId: w.to },
+      { kind: "person", userId: idOf(w.admin) },
+      { kind: "channel", ...at },
+      { kind: "shared_channel", ...at },
+    ]);
+    const counted = async () => {
+      const seen = await store().preview({
+        actor: acting(w.admin),
+        agentId: w.agentId,
+        teamId: w.to,
+      });
+      if (seen.outcome !== "preview") throw new Error(seen.outcome);
+      return seen.preview.memory_file_count;
+    };
+    const counts: number[] = [];
+    for (const folderId of [null, ...folders.map(({ id }) => id)]) {
+      const id = randomUUID();
+      await db.insert(memoryDocuments).values({
+        ...agent,
+        id,
+        scope: folderId === null ? "agent" : "folder",
+        folderId,
+        path: "a.md",
+        state: "quarantined",
+      });
+      await db.insert(memoryRevisions).values({
+        documentId: id,
+        revision: 1,
+        title: "a.md",
+        body: "- one\n",
+        bodySha256: "0".repeat(64),
+        scanStatus: "clean",
+        authorSystem: true,
+        adoptedAt: new Date(),
+      });
+      await db
+        .update(memoryDocuments)
+        .set({ state: "active", currentRevision: 1 })
+        .where(eq(memoryDocuments.id, id));
+      counts.push(await counted());
+    }
+    expect(counts).toEqual([1, 2, 2, 2, 2, 2, 2]);
   });
 
   test("the team it leaves may use it no more when the agent is limited to others", async () => {

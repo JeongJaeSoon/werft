@@ -1353,17 +1353,14 @@ export class WorkerHost {
         noteTurnCoAuthor(claim, input.co_author);
       }
     }
-    // An input that says nothing of it comes from an older control host: the
-    // folder stays closed. A turn without memory whose folder cannot be taken
-    // out is not started, as with the trailer files; any other runs anyway.
+    // An older control host says nothing of it: the folder stays closed. A turn
+    // whose folder has to go and cannot is not started; any other runs anyway.
     if (this.startup.memoryDirectory !== undefined) {
+      const { memory_access: access, memory_folder: writes } = input;
       try {
-        this.options.memory?.turnStarts(
-          input.memory_access,
-          input.memory_folder,
-        );
+        this.options.memory?.turnStarts(access, writes);
       } catch (error) {
-        const off = input.memory_access === "off";
+        const off = access === "off";
         const at = { turn_id: input.turn_id, reason: describe(error) };
         const event = off ? "not_cleared" : "not_opened";
         this.logger.warn(`worker.memory.${event}`, at);

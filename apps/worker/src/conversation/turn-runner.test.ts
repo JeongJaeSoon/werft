@@ -39,6 +39,8 @@ import {
   CONVERSATION_TURN_INSTRUCTIONS,
   createConversationTurnRunner,
   DECISION_ASKED_AGAIN,
+  NO_MEMORY_INSTRUCTIONS,
+  REMEMBER_BY_TASK_INSTRUCTIONS,
   turnInstructions,
   turnTools,
   UNCALLED_TURN_INSTRUCTIONS,
@@ -1130,6 +1132,28 @@ describe("a conversation turn's repository read tools", () => {
     // A person's DM has no routine draft either, and proposes no task.
     expect(told(["reply", "spawn_task", "no_reply"])).toBe(false);
     expect(told(["introduce", "no_reply"])).toBe(false);
+  });
+
+  test("a turn that opens tasks is told how something is remembered: by a task when it reads its memory, not at all when that is off", () => {
+    const told = (
+      decision_tools: ConversationRuntimeTurn["decision_tools"],
+      memory_folders?: ConversationRuntimeTurn["memory_folders"],
+    ) =>
+      turnInstructions({ ...turn, decision_tools, memory_folders })
+        .map(({ text }) => text)
+        .filter((text) =>
+          [REMEMBER_BY_TASK_INSTRUCTIONS, NO_MEMORY_INSTRUCTIONS].includes(
+            text,
+          ),
+        );
+    const folders = { key: "a", folders: ["me"], index: "# Memory", files: [] };
+    expect(told(["reply", "spawn_task", "no_reply"], folders)).toEqual([
+      REMEMBER_BY_TASK_INSTRUCTIONS,
+    ]);
+    expect(told(["reply", "spawn_task", "no_reply"])).toEqual([
+      NO_MEMORY_INSTRUCTIONS,
+    ]);
+    expect(told(["reply", "no_reply", "propose_task"], folders)).toEqual([]);
   });
 
   test("a turn given the wait tool has it, and the topic's next turn without it goes on in no session that has", async () => {

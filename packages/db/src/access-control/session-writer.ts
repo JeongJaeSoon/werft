@@ -114,6 +114,24 @@ export async function lockSessionWriter(
   };
 }
 
+/**
+ * `lockSessionReach` for one about to send to the session, or to begin another
+ * with its transcript: whoever may only view it (`sessionsOnlyViewedBy`) does
+ * neither. A routine reads nothing: its session is its own.
+ */
+export async function lockSessionWriting(
+  tx: Database,
+  requester: Requester,
+  session: LockedSession,
+  usage: { allowed: boolean } | null | undefined,
+): Promise<"ok" | "not_found" | "actor_inactive"> {
+  const uses = usage?.allowed === true;
+  const reach = await lockSessionReach(tx, requester, session, uses);
+  if (reach !== "ok" || requester.routineId !== null) return reach;
+  const viewed = await sessionsOnlyViewedBy(tx, [session.id], requester);
+  return viewed.size > 0 ? "actor_inactive" : "ok";
+}
+
 // Shut to a reason, except that the admin's end passes it on a frozen
 // session, as the policy does.
 async function behindDoor(

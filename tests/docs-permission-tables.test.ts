@@ -41,6 +41,12 @@ import { decideUsage } from "../packages/platform/src/access-control/agent-usage
 import { approves } from "../packages/platform/src/access-control/approvers.ts";
 import { permissionSources } from "../packages/platform/src/access-control/permission-policy.ts";
 import {
+  MEMORY_FOLDER_TABLE,
+  type MemoryAudience,
+  type MemoryFolderKey,
+  memoryFoldersFor,
+} from "../packages/platform/src/memory/memory-folders.ts";
+import {
   AGENT,
   on,
   onAgent,
@@ -389,6 +395,113 @@ test("what a change of managing team does is the same table everywhere", () => {
       widths: rows.ko.map(() => 4),
     });
   }
+});
+
+describe("the folders of an agent's memory", () => {
+  const memory = pageOf("agents/memory");
+  const HEADINGS: Record<Locale, string> = {
+    ko: "폴더 [#folders]",
+    en: "Folders [#folders]",
+    ja: "フォルダ [#folders]",
+  };
+  const at = { slackTeamId: "T1", channelId: "C1" };
+  // In the order of the pages' rows.
+  const PLACES: MemoryAudience[] = [
+    { kind: "workspace" },
+    { kind: "managing_team", teamId: "team" },
+    { kind: "person", userId: "user", teamId: "team" },
+    { kind: "person", userId: "user", teamId: null },
+    { kind: "channel", ...at },
+    { kind: "shared_channel", ...at },
+    { kind: "members" },
+    { kind: "unknown" },
+  ];
+  type Folder = MemoryFolderKey["kind"];
+  const WORDS: Record<Locale, Record<Folder | "none", string>> = {
+    ko: {
+      everyone: "모두",
+      team: "담당 팀",
+      person: "나",
+      channel: "그 채널",
+      shared_channel: "그 채널(회사 밖 사람이 있을 때의 것)",
+      none: "없음",
+    },
+    en: {
+      everyone: "everyone",
+      team: "managing team",
+      person: "me",
+      channel: "that channel",
+      shared_channel:
+        "that channel (its folder for when someone from outside is there)",
+      none: "none",
+    },
+    ja: {
+      everyone: "全員",
+      team: "担当チーム",
+      person: "自分",
+      channel: "そのチャンネル",
+      shared_channel: "そのチャンネル（社外の人がいるときのもの）",
+      none: "なし",
+    },
+  };
+  const cell = (locale: Locale, folders: readonly Folder[]) =>
+    folders.length === 0
+      ? WORDS[locale].none
+      : folders
+          .map((folder) => WORDS[locale][folder])
+          .join(locale === "ja" ? "、" : ", ");
+
+  test("each page's table is the one a turn is judged by", () => {
+    for (const locale of LOCALES) {
+      const rows = tableRows(
+        sectionOf(memory[locale], `## ${HEADINGS[locale]}`, /\n###+ /),
+      );
+      expect({
+        locale,
+        cells: rows.map(([, ...cells]) =>
+          cells.map((text) => text.toLowerCase()),
+        ),
+      }).toEqual({
+        locale,
+        cells: PLACES.map((audience) => {
+          const { read, write } = memoryFoldersFor([audience]);
+          return [
+            cell(
+              locale,
+              read.map(({ kind }) => kind),
+            ),
+            cell(locale, write === null ? [] : [write.kind]),
+          ];
+        }),
+      });
+    }
+  });
+
+  test("so is the architecture page's, by the audience's own name", () => {
+    const rows = tableRows(
+      sectionOf(
+        readFileSync(
+          join(import.meta.dir, "../docs/architecture/permissions.md"),
+          "utf8",
+        ),
+        "## 기억의 폴더",
+        /\n## /,
+      ),
+    );
+    expect(
+      rows.map(([, audience, reads, writes]) => [
+        audience,
+        reads?.replace("(안쪽일 때)", ""),
+        writes,
+      ]),
+    ).toEqual(
+      Object.entries(MEMORY_FOLDER_TABLE).map(([audience, row]) => [
+        `\`${audience}\``,
+        cell("ko", row.reads),
+        cell("ko", row.writes === null ? [] : [row.writes]),
+      ]),
+    );
+  });
 });
 
 describe("who sees a session", () => {

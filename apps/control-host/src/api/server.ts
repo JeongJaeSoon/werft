@@ -42,7 +42,6 @@ import {
   createPostgresLoginSettingsStore,
   createPostgresMcpEgressStore,
   createPostgresMemberStore,
-  createPostgresMemoryStore,
   createPostgresProfileStore,
   createPostgresPullRequests,
   createPostgresPushIntents,
@@ -134,7 +133,6 @@ import {
   createJudgmentReviewService,
   createLinkedAccountService,
   createMemberService,
-  createMemoryService,
   createOutcomeRefresher,
   createPullRequestService,
   createPushRequestService,
@@ -228,6 +226,7 @@ import {
   STOP_UNSAID,
   startAddressReports,
 } from "./address-reports.ts";
+import { startAgentMemory } from "./agent-memory.ts";
 import { agentSettingRoutes } from "./agent-setting-routes.ts";
 import { ambiguousPathGuard } from "./ambiguous-path.ts";
 import { apiCounters, countingFront, serveApiMetrics } from "./api-metrics.ts";
@@ -1773,10 +1772,7 @@ const conversationReads = wireConversationReads({
   channels: channelReads,
   consoleOrigin,
 });
-const agentMemory = createMemoryService(
-  createPostgresMemoryStore(db, deletionRecords),
-  sessionPlace,
-);
+const agentMemory = startAgentMemory(db, deletionRecords, sessionPlace, logger);
 const conversationTurns = createConversationRuntimeTurns({
   queue: conversationTurnQueue,
   beats: turnQueueOn(heartbeatDb),

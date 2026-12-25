@@ -114,7 +114,7 @@ describe("agent memory folder schema", () => {
     await file("notes/deploys.md");
     await file("notes/deploys.md", otherAgentId);
     await expect(file("notes/deploys.md")).rejects.toThrow(
-      /memory_documents_agent_path_uniq/,
+      /memory_documents_agent_file_uniq/,
     );
     for (const path of [
       null,

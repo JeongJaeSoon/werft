@@ -107,6 +107,17 @@ export const CONVERSATION_TURN_INSTRUCTIONS =
 export const UNCALLED_TURN_INSTRUCTIONS =
   "Nobody called you in this turn, so it cannot set up anything that runs at a set time or again and again, and neither can a task you propose. When that is what someone here wants of you, propose no task for it and do not say you will do it or that you cannot: reply in one or two sentences, asking them to mention you and say it again, since you can draft the routine once they do. Promise nothing else that this turn's tools cannot do. Write what you post in the language of the message you answer.";
 
+/**
+ * Added for a turn that opens tasks and reads the agent's memory. It only
+ * reads it: what someone wants remembered is written by a task it opens.
+ */
+export const REMEMBER_BY_TASK_INSTRUCTIONS =
+  "This turn can read your memory and not change it. When someone asks you to remember something, or to change or forget what you remember, do not ask them to confirm it: call spawn_task with exactly what to save, change or remove, and have the task write it to your memory, answer once in plain words which memory it is in, and say so if it could not be saved. Until that task has answered, say that you are saving it, never that it is saved. Name no memory file, and no memory you were shown before that is not in your memory now.";
+
+/** Added for a turn that opens tasks and has no memory to read. */
+export const NO_MEMORY_INSTRUCTIONS =
+  "Your memory is off in this conversation. When someone asks you to remember something for later, say that it is off here and that nothing was saved, and open no task for it.";
+
 /** Sent once, in the same turn, when the engine ended it with no decision. */
 export const DECISION_ASKED_AGAIN =
   "No decision tool was called, so nothing reached the person. Call one decision tool now, and no other tool: to answer, put the answer in reply's body.";
@@ -146,6 +157,16 @@ export function turnInstructions(turn: ConversationRuntimeTurn) {
     ...(decisions.includes("propose_task") &&
     !decisions.includes("propose_routine")
       ? [{ text: UNCALLED_TURN_INSTRUCTIONS }]
+      : []),
+    ...(decisions.includes("spawn_task")
+      ? [
+          {
+            text:
+              turn.memory_folders === undefined
+                ? NO_MEMORY_INSTRUCTIONS
+                : REMEMBER_BY_TASK_INSTRUCTIONS,
+          },
+        ]
       : []),
     ...(turnRepositoryReadTools(turn).length === 0
       ? []

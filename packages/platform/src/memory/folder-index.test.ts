@@ -59,6 +59,9 @@ describe("the index the server writes over a turn's folders", () => {
       ].join("\n"),
     );
     expect(index).not.toMatch(/team|`me\/`|internal|external/);
+    expect(index).toContain(
+      "shows memory files that are not listed here, say neither their names nor what they are about",
+    );
   });
 
   test("a description is one line, and does not start one of its own", () => {

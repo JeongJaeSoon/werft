@@ -15,8 +15,9 @@ import {
   type DecisionLog,
   type IdentityReader,
   type LinkedSubject,
+  memoryAccessOfPlan,
+  memoryPlanOf,
   type SurfaceBindingRecord,
-  turnMemoryAccess,
 } from "@werft-ai/platform";
 import {
   agentForSlackEvent,
@@ -862,20 +863,20 @@ describe("the channel's sharing, told before a session's MCP calls are judged on
     const member = slackCallerOf(await judge(input(slackUser("U0B"))), "req");
     // Every other part of the place as open as it gets.
     const memoryOf = (authors: Parameters<typeof slackBatchCallerOf>[1]) =>
-      turnMemoryAccess({
-        agentAccess: "read_write",
-        ceiling: "read_write",
-        scope: "workspace",
-        requesterKind: "user",
-        slackUserKind:
-          slackBatchCallerOf(member, authors).actor?.slackUserKind ?? "unknown",
-        companyOnly: true,
-        askedInside: true,
-        turnOrigin: "other",
-        preview: false,
-        conversation: false,
-        earlierBelowReadWrite: false,
-      });
+      memoryAccessOfPlan(
+        memoryPlanOf({
+          agentAccess: "read_write",
+          ceiling: "read_write",
+          audiences: [{ kind: "workspace" }],
+          requesterKind: "user",
+          askerKind:
+            slackBatchCallerOf(member, authors).actor?.slackUserKind ??
+            "unknown",
+          preview: false,
+          conversation: false,
+          taken: [],
+        }),
+      );
     expect(memoryOf([])).toBe("read_write");
     expect(memoryOf(["member", "member"])).toBe("read_write");
     expect(memoryOf(["member", "guest"])).toBe("off");

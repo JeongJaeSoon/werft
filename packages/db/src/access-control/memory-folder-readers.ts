@@ -1,18 +1,21 @@
-import type { SessionViewer, SessionViewerIdentity } from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import {
   agents,
-  conversations,
   memberTeamMembers,
   memberTeams,
   memoryFolders,
-  sessions,
-  turns,
 } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { insideAgent, liveMember, workspaceManager } from "./administers.ts";
 import { uuidIn, uuidOrNull } from "./conversation-visibility.ts";
+
+/** Who asks, as a session's viewer is known. */
+type Viewer = {
+  userId: string | null;
+  apiKeyId: string | null;
+  keyAgentId?: string | null;
+};
 
 /**
  * Whether `viewer` is one of those the managing team's or a person's folder
@@ -21,11 +24,7 @@ import { uuidIn, uuidOrNull } from "./conversation-visibility.ts";
  * After that it is locked: nobody of the next team is one of them. No key is,
  * but for the agent's own of the team that manages it.
  */
-const heldFor = (
-  db: Database,
-  viewer: SessionViewerIdentity,
-  folder: SQL,
-): SQL => {
+const heldFor = (db: Database, viewer: Viewer, folder: SQL): SQL => {
   const userId = uuidOrNull(viewer.userId);
   const managing = sql`EXISTS (SELECT 1 FROM ${agents} fa WHERE fa.id = ${folder}.agent_id AND fa.managing_team_id = ${folder}.team_id)`;
   if (userId === null) {
@@ -53,14 +52,14 @@ const heldFor = (
  */
 export const memoryFolderToldTo = (
   db: Database,
-  viewer: SessionViewer,
+  viewer: Viewer & { privateChannels?: readonly string[] },
   folderId: SQL,
 ): SQL => {
   const present =
     viewer.apiKeyId === null ? (viewer.privateChannels ?? []) : [];
   return sql`(${folderId} IS NULL OR EXISTS (SELECT 1 FROM ${memoryFolders} mf
     WHERE mf.id = ${folderId} AND (mf.kind = 'everyone' OR ${heldFor(db, viewer, sql`mf`)}
-      OR (mf.kind IN ('channel', 'shared_channel') AND EXISTS (SELECT 1 FROM ${conversations} mc
+      OR (mf.kind IN ('channel', 'shared_channel') AND EXISTS (SELECT 1 FROM conversations mc
         WHERE ${uuidIn(sql`mc.id`, present)} AND mc.workspace_id = mf.workspace_id
           AND mc.team_id = mf.slack_team_id AND mc.channel_id = mf.channel_id)))))`;
 };
@@ -75,7 +74,7 @@ export const memoryFolderToldTo = (
 export async function sessionsOnlyViewedBy(
   db: Database,
   sessionIds: readonly string[],
-  viewer: SessionViewerIdentity,
+  viewer: Viewer,
 ): Promise<Set<string>> {
   if (sessionIds.length === 0) return new Set();
   const userId = uuidOrNull(viewer.userId);
@@ -89,15 +88,15 @@ export async function sessionsOnlyViewedBy(
   const rows = rowsOf<{ id: string }>(
     await db.execute(sql`
       WITH RECURSIVE source(root, id) AS (
-        SELECT s.id, s.id FROM ${sessions} s
+        SELECT s.id, s.id FROM sessions s
         WHERE ${uuidIn(sql`s.id`, sessionIds)} AND (${holds}) IS NOT TRUE
         UNION
         SELECT source.root, s.forked_from_session_id
-        FROM source JOIN ${sessions} s ON s.id = source.id
+        FROM source JOIN sessions s ON s.id = source.id
         WHERE s.forked_from_session_id IS NOT NULL
       )
       SELECT DISTINCT source.root AS id FROM source
-      JOIN ${turns} ht ON ht.session_id = source.id
+      JOIN turns ht ON ht.session_id = source.id
       JOIN ${memoryFolders} mf ON mf.id = ANY(ht.memory_folder_ids)
       WHERE mf.kind IN ('team', 'person')
         AND (${heldFor(db, viewer, sql`mf`)}) IS NOT TRUE`),

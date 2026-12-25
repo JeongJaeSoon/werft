@@ -135,6 +135,26 @@ For releases up through `v0.6.13`, follow the corresponding version sections in 
 <a id="비공개-채널의-옛-세션을-옮기는-릴리스" />
 <a id="the-release-that-moves-old-private-channel-sessions" />
 
+<a id="v0620-다음-판으로-올릴-때" />
+### Upgrading past `v0.6.20`
+
+<a id="에이전트의-기억을-폴더로-나누는-릴리스" />
+#### The release that divides an agent's memory into folders
+
+From this release on, an agent's memory is divided into folders by who may read it. A turn reads only the folders that everyone who sees its answer may read. The rules are under [Folders](/agents/memory#folders). Nothing changes if no agent has memory on.
+
+- **No existing memory is deleted or changed.** A file confirmed to come from one place is put in that place's folder when the API starts. The rest are put in no folder and not used in answers, so after the upgrade an agent may no longer mention something it knew. Files that could not be confirmed are looked at again the next time the API starts.
+- **The api log has the counts.** In the line `Sorted agents' memory into folders`, `sorted` is the number of files put in a folder this time and `left` the number that remain. The SQL below shows what remains for each agent. It only reads.
+- **A session still run by an earlier release's worker answers without memory until its worker is replaced.**
+- After a rollback, the earlier release reads and writes the memory that was already there as before, and does not read files this release wrote. Those files are kept, and are used again once you upgrade again. There is nothing to delete.
+
+```sql
+SELECT agent_id, count(*) AS left_files
+FROM memory_documents
+WHERE scope = 'agent' AND state = 'active' AND folder_id IS NULL AND path <> 'MEMORY.md'
+GROUP BY agent_id;
+```
+
 <a id="v0619-다음-판으로-올릴-때" />
 ### Upgrading past `v0.6.19`
 

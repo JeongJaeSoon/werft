@@ -26,6 +26,7 @@ import {
 } from "./conversations/follow-up-wake.ts";
 import { rewrapInstallationMasterKeyWith } from "./conversations/master-key-rewrap.ts";
 import { conversationSessionSourceParticipation as sessionSources } from "./conversations/session-source-participation.ts";
+import { sortMemory } from "./conversations/sort-memory.ts";
 import {
   conversationIsDm,
   timelineReplies,
@@ -821,6 +822,12 @@ export const createPostgresMemoryStore = (
   merge?: Parameters<typeof createMemoryStoreWith>[3],
 ) =>
   createMemoryStoreWith(db, slackSessionPlaceParticipation, deletions, merge);
+
+/** `sortMemory`, by the same Slack channels. */
+export const sortAgentMemory = (
+  db: Database,
+  slack: Parameters<typeof sortMemory>[2],
+) => sortMemory(db, slackSessionPlaceParticipation, slack);
 
 /** The Slack channels a session's answers land in, to ask Slack about. */
 export const createPostgresSessionPlaceChannels =

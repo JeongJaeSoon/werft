@@ -1,0 +1,284 @@
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { randomUUID } from "node:crypto";
+import type { PGlite } from "@electric-sql/pglite";
+import type { SessionViewer } from "@werft-ai/platform";
+import { migratedPGlite } from "@werft-ai/testkit/pglite";
+import { eq, sql } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/pglite";
+import { createPostgresConversationStore } from "../conversations/index.ts";
+import { memoryFoldersOf } from "../memory/index.ts";
+import type { Database } from "../queries.ts";
+import * as schema from "../schema.ts";
+import { agents, sessions } from "../schema.ts";
+import { rowsOf } from "../statement-rows.ts";
+import { fixtureTeam, joinFixtureTeam } from "../testing/fixture-team.ts";
+import { idOf, joinTeam, newTeam, person } from "../testing/people.ts";
+import {
+  makeFixtureRelease,
+  SESSION_PIN_SQL_COLUMNS,
+  sessionPinSqlValues,
+} from "../testing/spec-pins.ts";
+import {
+  memoryFolderToldTo,
+  sessionsOnlyViewedBy,
+} from "./memory-folder-readers.ts";
+import { lockSessionWriter, type SessionWrite } from "./session-writer.ts";
+
+const FOLDERS = [
+  "everyone",
+  "team",
+  "nextTeam",
+  "maker",
+  "mate",
+  "channel",
+  "shared",
+] as const;
+type Folder = (typeof FOLDERS)[number];
+
+/** Who is among the readers of each folder that has readers of its own. */
+const READERS = {
+  maker: ["team", "maker"],
+  // Another of the managing team.
+  mate: ["team", "mate"],
+  // In the team the agent goes to, and not in the one that has it.
+  newcomer: ["nextTeam"],
+  admin: ["team", "nextTeam"],
+  outsider: [],
+  agentKey: ["team"],
+  workspaceKey: [],
+} as const satisfies Record<string, readonly Folder[]>;
+type Viewer = keyof typeof READERS;
+const VIEWERS = Object.keys(READERS) as Viewer[];
+
+const OWNED: readonly Folder[] = ["team", "nextTeam", "maker", "mate"];
+
+let client: PGlite;
+let db: Database;
+let agentId: string;
+let releaseId: string;
+let workspaceId: string;
+let next: string;
+let inChannel: string;
+let folders: Record<Folder, string>;
+let viewers: Record<Viewer, SessionViewer>;
+let people: Record<
+  "maker" | "mate" | "newcomer" | "admin" | "outsider",
+  Awaited<ReturnType<typeof person>>
+>;
+
+beforeAll(async () => {
+  client = await migratedPGlite();
+  db = drizzle(client, { schema }) as unknown as Database;
+  workspaceId = randomUUID();
+  releaseId = await makeFixtureRelease(db, { workspaceId });
+  const { rows } = await client.query<{ agent_id: string }>(
+    "SELECT agent_id FROM agent_releases WHERE id = $1",
+    [releaseId],
+  );
+  agentId = rows[0]?.agent_id as string;
+  const [maker, mate, newcomer, outsider] = [
+    await person(db, workspaceId, "member"),
+    await person(db, workspaceId, "member"),
+    await person(db, workspaceId, "member"),
+    await person(db, workspaceId, "member"),
+  ];
+  const admin = await person(db, workspaceId, "admin");
+  people = { maker, mate, newcomer, outsider, admin };
+  await joinFixtureTeam(db, workspaceId, idOf(maker));
+  await joinFixtureTeam(db, workspaceId, idOf(mate));
+  next = await newTeam(db, admin);
+  await joinTeam(db, admin, next, newcomer);
+  const at = { slackTeamId: "T1", channelId: "C1" };
+  inChannel = (
+    await createPostgresConversationStore(db).findOrCreateConversation({
+      kind: "channel",
+      workspaceId,
+      agentId,
+      teamId: "T1",
+      channelId: "C1",
+    })
+  ).id;
+  const made = await memoryFoldersOf(db, { workspaceId, agentId }, [
+    { kind: "everyone" },
+    { kind: "team", teamId: await fixtureTeam(db, workspaceId) },
+    { kind: "team", teamId: next },
+    { kind: "person", userId: idOf(maker) },
+    { kind: "person", userId: idOf(mate) },
+    { kind: "channel", ...at },
+    { kind: "shared_channel", ...at },
+  ]);
+  folders = Object.fromEntries(
+    FOLDERS.map((name, index) => [name, made[index]?.id]),
+  ) as typeof folders;
+  const user = (caller: typeof maker): SessionViewer => ({
+    userId: idOf(caller),
+    apiKeyId: null,
+    agentIds: [agentId],
+  });
+  viewers = {
+    maker: user(maker),
+    mate: user(mate),
+    newcomer: user(newcomer),
+    admin: user(admin),
+    outsider: user(outsider),
+    agentKey: {
+      userId: null,
+      apiKeyId: randomUUID(),
+      keyAgentId: agentId,
+      agentIds: [agentId],
+    },
+    workspaceKey: {
+      userId: null,
+      apiKeyId: randomUUID(),
+      agentIds: [agentId],
+    },
+  };
+}, 60_000);
+afterAll(() => client.close());
+
+/** The maker's session, a turn of which was handed `held`. */
+async function session(held: readonly Folder[], forkedFrom?: string) {
+  const id = randomUUID();
+  await client.query(
+    `INSERT INTO sessions (id, owner_id, workspace_id, agent_release_id, created_by_user_id, repository_mode, ${SESSION_PIN_SQL_COLUMNS}) VALUES ($1, $2::text, $2::uuid, $3, $4, 'none', ${sessionPinSqlValues()})`,
+    [id, workspaceId, releaseId, idOf(people.maker)],
+  );
+  if (forkedFrom !== undefined) {
+    await db
+      .update(sessions)
+      .set({ forkedFromSessionId: forkedFrom, forkedFromRevision: 1 })
+      .where(eq(sessions.id, id));
+  }
+  // The folder was handed to an earlier turn, not the last one.
+  for (const [index, ids] of [held.map((name) => folders[name]), []].entries())
+    await client.query(
+      "INSERT INTO turns (session_id, sequence, message, status, memory_folder_ids) VALUES ($1, $2, 'hi', 'completed', $3)",
+      [id, index + 1, ids],
+    );
+  return id;
+}
+
+const viewsOnly = async (id: string, viewer: Viewer) =>
+  (await sessionsOnlyViewedBy(db, [id], viewers[viewer])).has(id);
+
+describe("a session that was handed a folder of the agent's memory", () => {
+  test.each(FOLDERS)(
+    "%s: whoever is not among its readers only views it, and its maker goes on",
+    async (folder) => {
+      const id = await session([folder]);
+      const fork = await session([], id);
+      for (const viewer of VIEWERS) {
+        const only =
+          viewer !== "maker" &&
+          OWNED.includes(folder) &&
+          !(READERS[viewer] as readonly Folder[]).includes(folder);
+        expect([viewer, await viewsOnly(id, viewer)]).toEqual([viewer, only]);
+        expect([viewer, await viewsOnly(fork, viewer)]).toEqual([viewer, only]);
+      }
+    },
+  );
+
+  test("one handed none, or only what all of them read, is held from nobody", async () => {
+    for (const held of [[], ["everyone"], ["channel", "shared"]] as const) {
+      const id = await session(held);
+      for (const viewer of VIEWERS) {
+        expect([held, viewer, await viewsOnly(id, viewer)]).toEqual([
+          held,
+          viewer,
+          false,
+        ]);
+      }
+    }
+  });
+
+  const ACTS: Pick<SessionWrite, "action" | "act">[] = [
+    { action: "session.submit" },
+    { action: "session.control", act: "interrupt" },
+    { action: "session.control", act: "control" },
+    { action: "session.recover" },
+  ];
+  test.each(ACTS)("%o is refused inside its write too", async (write) => {
+    const judged = async (id: string, caller: typeof people.maker) => {
+      const [row] = await db.select().from(sessions).where(eq(sessions.id, id));
+      if (row === undefined) throw new Error("no session");
+      return db.transaction(async (tx) =>
+        (await lockSessionWriter(tx, { principal: caller, ...write })).refusal(
+          row,
+        ),
+      );
+    };
+    const open = await session([]);
+    for (const who of ["mate", "admin", "maker"] as const) {
+      const without = await judged(open, people[who]);
+      for (const folder of FOLDERS) {
+        const id = await session([folder]);
+        const refused = await viewsOnly(id, who);
+        expect([who, folder, await judged(id, people[who])]).toEqual([
+          who,
+          folder,
+          refused ? (without ?? "actor_inactive") : without,
+        ]);
+      }
+    }
+    // Theirs to do were it not for the folder.
+    expect(await judged(open, people.admin)).toBeNull();
+    expect(await judged(await session(["mate"]), people.admin)).toBe(
+      "actor_inactive",
+    );
+  });
+});
+
+describe("the files the agent's managers are told of", () => {
+  const told = async (viewer: SessionViewer) => {
+    const rows = rowsOf<{ id: string; told: boolean }>(
+      await db.execute(sql`
+        SELECT f.id, ${memoryFolderToldTo(db, viewer, sql`f.id`)} AS told
+        FROM memory_folders f WHERE f.agent_id = ${agentId}::uuid`),
+    );
+    return FOLDERS.filter(
+      (name) => rows.find(({ id }) => id === folders[name])?.told,
+    );
+  };
+
+  test("everyone's, their own, and a channel's only while they are in it", async () => {
+    for (const viewer of VIEWERS) {
+      const theirs = READERS[viewer] as readonly Folder[];
+      expect([viewer, await told(viewers[viewer])]).toEqual([
+        viewer,
+        FOLDERS.filter((name) => name === "everyone" || theirs.includes(name)),
+      ]);
+    }
+    expect(
+      await told({ ...viewers.mate, privateChannels: [inChannel] }),
+    ).toEqual(["everyone", "team", "mate", "channel", "shared"]);
+    // A key is in no channel, whatever it says.
+    expect(
+      await told({ ...viewers.agentKey, privateChannels: [inChannel] }),
+    ).toEqual(["everyone", "team"]);
+    const [none] = rowsOf<{ told: boolean }>(
+      await db.execute(
+        sql`SELECT ${memoryFolderToldTo(db, viewers.newcomer, sql`NULL::uuid`)} AS told`,
+      ),
+    );
+    expect(none?.told).toBe(true);
+  });
+
+  // Last: it hands the agent over.
+  test("with another team managing the agent, the old team's folder is that team's and the workspace's admins' alone", async () => {
+    const id = await session(["team"]);
+    await db
+      .update(agents)
+      .set({ managingTeamId: next })
+      .where(eq(agents.id, agentId));
+    expect(await told(viewers.newcomer)).toEqual(["everyone", "nextTeam"]);
+    expect(await told(viewers.agentKey)).toEqual(["everyone", "nextTeam"]);
+    expect(await told(viewers.mate)).toEqual(["everyone", "team", "mate"]);
+    expect(await told(viewers.admin)).toEqual(["everyone", "team", "nextTeam"]);
+    for (const viewer of VIEWERS) {
+      expect([viewer, await viewsOnly(id, viewer)]).toEqual([
+        viewer,
+        !["maker", "mate", "admin"].includes(viewer),
+      ]);
+    }
+  });
+});

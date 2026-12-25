@@ -39,6 +39,7 @@ import {
   memberTeamMembers,
   memberTeams,
   memoryDocuments,
+  memoryFolders,
   users,
 } from "../schema.ts";
 import { notDeleted } from "../soft-delete.ts";
@@ -317,13 +318,18 @@ async function previewMove(
     })
     .from(agentUsage)
     .where(eq(agentUsage.agentId, input.agentId));
+  // Everyone's folder and the files in none, which the agent's managers see.
+  // That another folder has any is told to nobody here.
   const memory = await tx.$count(
     memoryDocuments,
     and(
       eq(memoryDocuments.workspaceId, workspaceId),
       eq(memoryDocuments.agentId, input.agentId),
-      eq(memoryDocuments.scope, "agent"),
+      inArray(memoryDocuments.scope, ["agent", "folder"]),
       eq(memoryDocuments.state, "active"),
+      sql`(${memoryDocuments.folderId} IS NULL OR ${memoryDocuments.folderId} IN (
+        SELECT mf.id FROM ${memoryFolders} mf
+        WHERE mf.agent_id = ${input.agentId}::uuid AND mf.kind = 'everyone'))`,
     ),
   );
   const { member_count: _, ...from } = team(move.from);

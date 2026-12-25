@@ -49,11 +49,7 @@ import {
   memoryIndexLines,
   memoryRevisions,
 } from "../schema.ts";
-import {
-  type MemoryReaders,
-  memorySince,
-  memoryTurnOf,
-} from "../sessions/index.ts";
+import { memorySince, memoryTurnOf } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import {
   type FolderRow,
@@ -65,6 +61,7 @@ import {
   sha256,
   staysIn,
 } from "./folder.ts";
+import type { MemoryReaders } from "./readers.ts";
 
 /**
  * A file's first answer, for its request sent again. What it hands back of

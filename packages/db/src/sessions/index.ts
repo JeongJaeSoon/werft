@@ -9,6 +9,7 @@ export {
   carryingOnNeedsPerson,
   creditedRequesterKindOf,
   outsideRoutineOfTurn,
+  outsiderBefore,
   requestAskedOnlyBy,
   requesterSlackKindOf,
   turnRequesterKindOf,
@@ -95,12 +96,9 @@ export {
   recordMcpRefusal,
   runningTurnId,
 } from "./mcp-egress.ts";
+export { conversationAudiences, sessionAudiences } from "./memory-audience.ts";
 export {
-  conversationAudiences,
-  type MemoryReaders,
-} from "./memory-audience.ts";
-export {
-  heldMemoryOf,
+  conversationMemory,
   lockSessionUnlessClosed,
   markMemoryMounted,
   memoryOfNext,
@@ -450,7 +448,4 @@ export {
   type WorkerStartupTotals,
 } from "./worker-startup-totals.ts";
 export { confirmExecutionGone } from "./worker-unit-of-work.ts";
-export type {
-  SessionPlaceParticipation,
-  SlackAudience,
-} from "./workspace-mcp-egress.ts";
+export type { SessionPlaceParticipation } from "./workspace-mcp-egress.ts";
