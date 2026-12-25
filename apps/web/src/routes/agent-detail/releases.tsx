@@ -9,7 +9,7 @@ import {
   formatSettingLabel,
   RelativeTime,
   RowAction,
-  Section,
+  SettingsSection,
   Table,
   TableBody,
   TableCell,
@@ -28,17 +28,22 @@ import {
 } from "../../auth/limits.ts";
 import { useManagesAgent } from "../../components/agent-access.tsx";
 import { releaseLine } from "../../components/release-id.tsx";
-import { SECTION_BODY } from "../../components/section-body.ts";
-import { withNodes } from "../../components/with-nodes.tsx";
-import { type Translate, useI18n } from "../../i18n/i18n.tsx";
+import { useI18n } from "../../i18n/i18n.tsx";
 import {
   mcpChange,
   receiptTitle,
   useAgentGitHubActivity,
 } from "./github-activity.ts";
-import { previousRelease, releaseChanges } from "./release-changes.ts";
-import { ReleaseChangesSummary } from "./release-changes-view.tsx";
-import { type RollbackPreview, rollbackPreview } from "./rollback-preview.ts";
+import {
+  previousRelease,
+  type ReleaseChange,
+  releaseChanges,
+  rollbackChanges,
+} from "./release-changes.ts";
+import {
+  ReleaseChangeList,
+  ReleaseChangesSummary,
+} from "./release-changes-view.tsx";
 
 /** The connection the agent runs on now: its active release's, else its newest. */
 export function releasedConnection(detail: AgentDetail): string | undefined {
@@ -184,274 +189,213 @@ export function Releases({
       .map((item): Entry => ({ kind: "access", at: item.created_at, item })),
   ].sort((a, b) => b.at.localeCompare(a.at));
   const cards = new Map(detail.versions.map((v) => [v.id, v.card]));
+  const cardOf = (versionId: string) => cards.get(versionId);
+  const current = detail.releases.find(
+    ({ id }) => id === detail.agent.active_release_id,
+  );
   const at = (iso: string) => <RelativeTime value={iso} locale={locale} />;
 
   return (
-    <Section
+    <SettingsSection
       title={t("agent.releases.title")}
       description={t("agent.releases.auto")}
     >
-      <div className={SECTION_BODY}>
-        {result}
-        {/* `?? []`: an API from before the field omits it mid-rollout. */}
-        {(detail.unreadable_releases ?? []).map((item) => (
-          <Text
-            key={item.id}
-            as="p"
-            variant="sub"
-            className="wrap-anywhere"
-            data-unreadable-release={item.id}
-          >
-            {releaseLine(
-              (vars) =>
-                t(
-                  item.id === detail.agent.active_release_id
-                    ? "agent.releases.unreadableActive"
-                    : "agent.releases.unreadable",
-                  vars,
-                ),
-              item.id,
-            )}
-          </Text>
-        ))}
-        {entries.length === 0 ? (
-          <EmptyState
-            title={t("agent.releases.empty")}
-            description={t("agent.releases.emptyBody")}
-          />
-        ) : (
-          <TableContainer label={t("agent.releases.title")} framed>
-            <Table aria-label={t("agent.releases.title")}>
-              <TableHeader>
-                <TableRow>
-                  <TableHead scope="col" ratio={3}>
-                    {t("agent.releases.colSavedAt")}
-                  </TableHead>
-                  <TableHead scope="col" ratio={0} className="max-md:hidden">
-                    {t("agent.releases.colStatus")}
-                  </TableHead>
-                  <TableHead scope="col" ratio={1} className="max-md:hidden">
-                    {t("agent.releases.colActivated")}
-                  </TableHead>
-                  <TableHead scope="col" ratio={1} className="max-md:hidden">
-                    {t("agent.releases.colBy")}
-                  </TableHead>
-                  <TableHead scope="col" ratio={0} variant="actions">
-                    {t("agent.releases.colActions")}
-                  </TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {entries.map((entry) => {
-                  if (entry.kind === "access") {
-                    return (
-                      <TableRow key={entry.item.id} data-kind="access">
-                        <TableCell className="whitespace-normal py-2">
-                          <div className="flex min-w-0 flex-col gap-[var(--werft-row-line-gap)]">
-                            <Text as="span" weight="medium">
-                              {t("agent.releases.access")}
-                            </Text>
-                            <Text
-                              as="span"
-                              variant="sub"
-                              className="wrap-anywhere"
-                            >
-                              {receiptTitle(entry.item, t)} ·{" "}
-                              {t(
-                                entry.item.operation === "set_agent_mcp"
-                                  ? "agent.releases.accessNoReleaseMcp"
-                                  : "agent.releases.accessNoRelease",
-                              )}
-                            </Text>
-                            {entry.item.operation === "set_agent_mcp" ? (
-                              <McpChangeLines receipt={entry.item} />
-                            ) : null}
-                            <span className="block text-caption tabular-nums md:hidden">
-                              {at(entry.item.created_at)}
-                            </span>
-                          </div>
-                        </TableCell>
-                        <TableCell className="max-md:hidden">{null}</TableCell>
-                        <TableCell className="tabular-nums max-md:hidden">
-                          {at(entry.item.created_at)}
-                        </TableCell>
-                        <TableCell className="max-md:hidden">{null}</TableCell>
-                        <TableCell variant="actions">{null}</TableCell>
-                      </TableRow>
-                    );
-                  }
-                  const item = entry.item;
-                  const active = item.id === detail.agent.active_release_id;
-                  // `??`: an API from before the label omits it mid-rollout.
-                  const name = formatSettingLabel(
-                    item.label ?? item.created_at,
-                    locale,
-                    labels,
-                  );
-                  const label = t("agent.releaseLabel", {
-                    release: name,
-                    connection: item.connection_id,
-                  });
-                  // `== null`: an API from before these fields omits them mid-rollout.
-                  const activated =
-                    item.activated_at == null ? (
-                      <Text as="span" variant="sub">
-                        {t("agent.releases.noteNone")}
-                      </Text>
-                    ) : item.deactivated_at == null ? (
-                      at(item.activated_at)
-                    ) : (
-                      withNodes(
-                        (vars) => t("agent.releases.activePeriod", vars),
-                        {
-                          from: at(item.activated_at),
-                          to: at(item.deactivated_at),
-                        },
-                      )
-                    );
-                  // The narrow list is caption sized; Text sub would make its line taller.
-                  const listedActivated =
-                    item.activated_at == null ? (
-                      <span className="text-muted-foreground">
-                        {t("agent.releases.noteNone")}
-                      </span>
-                    ) : (
-                      activated
-                    );
-                  const by =
-                    (item.created_by
-                      ? names.get(item.created_by)
-                      : undefined) ?? t("agent.releases.byMember");
-                  // Against the settings listed before it, not a hidden save.
-                  const previous = previousRelease(used, item);
-                  const changes = (
-                    <ReleaseChangesSummary
-                      release={item}
-                      previous={previous}
-                      changes={
-                        previous
-                          ? releaseChanges(previous, item, (id) =>
-                              cards.get(id),
-                            )
-                          : []
-                      }
-                      by={item.created_by ? by : t("agent.releases.byUnknown")}
-                    />
-                  );
-                  const status = (
-                    <Badge variant={active ? "green" : "gray"}>
-                      {active
-                        ? t("agent.releases.active")
-                        : t("agent.releases.previous")}
-                    </Badge>
-                  );
+      {result}
+      {/* `?? []`: an API from before the field omits it mid-rollout. */}
+      {(detail.unreadable_releases ?? []).map((item) => (
+        <Text
+          key={item.id}
+          as="p"
+          variant="sub"
+          className="wrap-anywhere"
+          data-unreadable-release={item.id}
+        >
+          {releaseLine(
+            (vars) =>
+              t(
+                item.id === detail.agent.active_release_id
+                  ? "agent.releases.unreadableActive"
+                  : "agent.releases.unreadable",
+                vars,
+              ),
+            item.id,
+          )}
+        </Text>
+      ))}
+      {entries.length === 0 ? (
+        <EmptyState
+          title={t("agent.releases.empty")}
+          description={t("agent.releases.emptyBody")}
+        />
+      ) : (
+        <TableContainer label={t("agent.releases.title")} framed>
+          <Table aria-label={t("agent.releases.title")}>
+            <TableHeader>
+              <TableRow>
+                <TableHead scope="col" ratio={1} className="max-md:hidden">
+                  {t("agent.releases.colWhen")}
+                </TableHead>
+                <TableHead scope="col" ratio={1} className="max-md:hidden">
+                  {t("agent.releases.colBy")}
+                </TableHead>
+                <TableHead scope="col" ratio={3}>
+                  {t("agent.releases.colWhat")}
+                </TableHead>
+                <TableHead scope="col" ratio={0} variant="actions">
+                  {t("agent.releases.colActions")}
+                </TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {entries.map((entry) => {
+                if (entry.kind === "access") {
                   return (
-                    <TableRow key={item.id} data-active={active}>
+                    <TableRow key={entry.item.id} data-kind="access">
+                      <TableCell className="tabular-nums max-md:hidden">
+                        {at(entry.item.created_at)}
+                      </TableCell>
+                      {/* The activity feed names no one. */}
+                      <TableCell className="max-md:hidden">—</TableCell>
                       <TableCell className="whitespace-normal py-2">
                         <div className="flex min-w-0 flex-col gap-[var(--werft-row-line-gap)]">
-                          <Text
-                            as="span"
-                            weight="medium"
-                            className="tabular-nums wrap-anywhere"
-                          >
-                            {name}
+                          <span className="block text-caption tabular-nums md:hidden">
+                            {at(entry.item.created_at)}
+                          </span>
+                          <Text as="span" weight="medium">
+                            {receiptTitle(entry.item, t)}
                           </Text>
-                          {changes}
-                          <InstructionsNote release={item} />
-                          {/* A phone drops the status, period and maker columns. */}
-                          <span className="flex md:hidden">{status}</span>
-                          <dl className="m-0 flex flex-col gap-[var(--werft-row-line-gap)] text-caption md:hidden">
-                            {(
-                              [
-                                [
-                                  "agent.releases.colActivated",
-                                  listedActivated,
-                                ],
-                                ["agent.releases.colBy", by],
-                              ] as const
-                            ).map(([key, value]) => (
-                              <div
-                                key={key}
-                                className="flex min-w-0 flex-wrap gap-x-2"
-                              >
-                                <dt className="text-muted-foreground">
-                                  {t(key)}
-                                </dt>
-                                <dd className="m-0 min-w-0 tabular-nums">
-                                  {value}
-                                </dd>
-                              </div>
-                            ))}
-                          </dl>
+                          {entry.item.operation === "set_agent_mcp" ? (
+                            <McpChangeLines receipt={entry.item} />
+                          ) : null}
+                          <Text as="span" variant="meta">
+                            {t("agent.releases.accessKept")}
+                          </Text>
                         </div>
                       </TableCell>
-                      <TableCell className="max-md:hidden">{status}</TableCell>
-                      <TableCell className="whitespace-normal tabular-nums max-md:hidden">
-                        {activated}
-                      </TableCell>
-                      <TableCell className="whitespace-normal wrap-anywhere max-md:hidden">
-                        {by}
-                      </TableCell>
-                      <TableCell variant="actions">
-                        {active || !manages ? null : (
-                          <RowAction
-                            disabled={activating !== undefined}
-                            aria-label={t("agent.releases.rollbackFor", {
-                              release: label,
-                            })}
-                            onClick={() => setConfirming(item)}
-                          >
-                            {activating === item.id
-                              ? t("agent.releases.rollingBack")
-                              : t("agent.releases.rollback")}
-                          </RowAction>
-                        )}
-                      </TableCell>
+                      <TableCell variant="actions">{null}</TableCell>
                     </TableRow>
                   );
-                })}
-              </TableBody>
-            </Table>
-          </TableContainer>
-        )}
-      </div>
+                }
+                const item = entry.item;
+                const active = item.id === detail.agent.active_release_id;
+                // `??`: an API from before the label omits it mid-rollout.
+                const name = formatSettingLabel(
+                  item.label ?? item.created_at,
+                  locale,
+                  labels,
+                );
+                const label = t("agent.releaseLabel", {
+                  release: name,
+                  connection: item.connection_id,
+                });
+                const by = item.created_by
+                  ? (names.get(item.created_by) ?? t("agent.releases.byMember"))
+                  : t("agent.releases.byUnknown");
+                // Against the settings listed before it, not a hidden save.
+                const previous = previousRelease(used, item);
+                const when = (
+                  <span className="flex flex-wrap items-center gap-2 tabular-nums">
+                    {name}
+                    {active ? (
+                      <Badge variant="green">
+                        {t("agent.releases.active")}
+                      </Badge>
+                    ) : null}
+                  </span>
+                );
+                return (
+                  <TableRow key={item.id} data-active={active}>
+                    <TableCell className="whitespace-normal py-2 max-md:hidden">
+                      {when}
+                    </TableCell>
+                    <TableCell className="max-md:hidden">{by}</TableCell>
+                    <TableCell className="whitespace-normal py-2">
+                      <div className="flex min-w-0 flex-col gap-[var(--werft-row-line-gap)]">
+                        {/* A phone drops the first two columns. */}
+                        <span className="flex flex-col text-caption md:hidden">
+                          {when}
+                          {by}
+                        </span>
+                        <ReleaseChangesSummary
+                          release={item}
+                          previous={previous}
+                          changes={
+                            previous
+                              ? releaseChanges(previous, item, cardOf)
+                              : []
+                          }
+                          by={by}
+                        />
+                        <InstructionsNote release={item} />
+                      </div>
+                    </TableCell>
+                    <TableCell variant="actions">
+                      {active || !manages ? null : (
+                        <RowAction
+                          disabled={activating !== undefined}
+                          aria-label={t("agent.releases.rollbackFor", {
+                            release: label,
+                          })}
+                          onClick={() => setConfirming(item)}
+                        >
+                          {activating === item.id
+                            ? t("agent.releases.rollingBack")
+                            : t("agent.releases.rollback")}
+                        </RowAction>
+                      )}
+                    </TableCell>
+                  </TableRow>
+                );
+              })}
+            </TableBody>
+          </Table>
+        </TableContainer>
+      )}
       <RollbackConfirm
         release={confirming}
+        changes={
+          confirming && current
+            ? rollbackChanges(current, confirming, cardOf)
+            : []
+        }
         labels={labels}
         onClose={() => setConfirming(null)}
         onActivate={onActivate}
       />
-    </Section>
+    </SettingsSection>
   );
 }
 
 /** The question a rollback asks first. Null `release` keeps it closed. */
 function RollbackConfirm({
   release,
+  changes,
   labels,
   onClose,
   onActivate,
 }: {
   readonly release: AgentRelease | null;
+  /** What going back changes against the settings in use. */
+  readonly changes: readonly ReleaseChange[];
   readonly labels: readonly string[];
   readonly onClose: () => void;
   readonly onActivate: (release: AgentRelease) => void;
 }) {
   const { t, locale } = useI18n();
+  const name = formatSettingLabel(release?.label ?? "", locale, labels);
   return (
     <ConfirmDialog
       open={release !== null}
       onOpenChange={(open) => {
         if (!open) onClose();
       }}
-      title={t("agent.rollback.title", {
-        release: formatSettingLabel(release?.label ?? "", locale, labels),
-      })}
+      title={t("agent.rollback.title", { release: name })}
       consequence={
-        <RollbackConsequence
-          t={t}
-          preview={release ? rollbackPreview(release) : null}
-        />
+        <span className="flex flex-col gap-2">
+          <span>{t("agent.rollback.content")}</span>
+          <span>{t("agent.rollback.settingsKept")}</span>
+          <span>{t("agent.rollback.mayRefuse")}</span>
+        </span>
       }
       confirmLabel={t("agent.releases.rollback")}
       cancelLabel={t("common.cancel")}
@@ -459,27 +403,16 @@ function RollbackConfirm({
         if (release) onActivate(release);
         onClose();
       }}
-    />
-  );
-}
-
-function RollbackConsequence({
-  t,
-  preview,
-}: {
-  readonly t: Translate;
-  readonly preview: RollbackPreview | null;
-}) {
-  return (
-    <span className="flex flex-col gap-2">
-      <span>{t("agent.rollback.content")}</span>
-      {preview ? (
-        <span data-slot="rollback-connection">
-          {t("agent.rollback.connection", { connection: preview.connection })}
-        </span>
+    >
+      {changes.length > 0 ? (
+        <div className="max-h-[40vh] overflow-y-auto">
+          <ReleaseChangeList
+            changes={changes}
+            beforeLabel={t("agent.releases.active")}
+            afterLabel={name}
+          />
+        </div>
       ) : null}
-      <span>{t("agent.rollback.settingsKept")}</span>
-      <span>{t("agent.rollback.mayRefuse")}</span>
-    </span>
+    </ConfirmDialog>
   );
 }

@@ -1125,10 +1125,7 @@ export function createPostgresPendingRequests(
           .limit(1)
           .for("update");
         if (!session) return { outcome: "not_found" };
-        if (
-          session.sourceDeletedAt !== null &&
-          session.admissionState !== "pausing"
-        ) {
+        if (session.sourceDeletedAt !== null) {
           return { outcome: "source_deleted" };
         }
         if (session.takeoverRequiredAt !== null) {
@@ -1209,11 +1206,6 @@ export function createPostgresPendingRequests(
           };
         }
         if (pending.answeredAt !== null) return { outcome: "expired" };
-        // Only the draining turn's own question is still answered: a park
-        // left by an earlier turn would wait for a resume that never comes.
-        if (session.sourceDeletedAt !== null && pending.parkedAt !== null) {
-          return { outcome: "source_deleted" };
-        }
 
         const [last] = await tx
           .select({ sequence: max(pendingRequests.answerSequence) })

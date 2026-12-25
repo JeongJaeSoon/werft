@@ -1,6 +1,6 @@
 import type { AgentDetail, AgentVersion } from "@werft-ai/contracts";
 
-export const latestVersion = (detail: AgentDetail) =>
+const latestVersion = (detail: AgentDetail) =>
   detail.versions.reduce<AgentVersion | undefined>(
     (latest, version) =>
       latest && latest.version_no > version.version_no ? latest : version,

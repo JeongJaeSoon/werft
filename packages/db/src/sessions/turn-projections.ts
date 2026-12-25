@@ -621,9 +621,12 @@ export const sessionClosed = (session: SessionAlias) =>
 export const sessionOpen = (session: SessionAlias) =>
   sql`${session}.admission_state <> 'closed'`;
 
-/** Whether `session` waits on a person's recovery decision. */
+/**
+ * Whether `session` waits on a person's recovery decision; one stopped on a
+ * deleted source takes none.
+ */
 export const sessionAwaitsRecovery = (session: SessionAlias) =>
-  sql`${session}.admission_state = 'recovery_required'`;
+  sql`${session}.admission_state = 'recovery_required' AND ${session}.source_deleted_at IS NULL`;
 
 /** Whether `session` is a task: one with closing rules. */
 export const sessionIsTask = (session: SessionAlias) =>

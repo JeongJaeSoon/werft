@@ -688,7 +688,10 @@ const agent = createRoute({
     agentSearch(search),
   // `location.search` is the address as written; validation drops old tabs.
   beforeLoad: ({ location, params, search }) => {
-    const moved = movedTab((location.search as { tab?: unknown }).tab);
+    const moved = movedTab(
+      (location.search as { tab?: unknown }).tab,
+      location.hash,
+    );
     if (moved)
       throw redirect({
         to: "/agents/$id",

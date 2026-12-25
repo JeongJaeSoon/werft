@@ -73,8 +73,7 @@ export type RoutineSkipReason =
 
 /**
  * Why a run did not run through, as its record is read: a stored reason, or
- * `source_deleted`, a look-around run closed because a message it rests on
- * was deleted.
+ * `source_deleted`, a run closed because a message it rests on was deleted.
  */
 export type RoutineRunReason = RoutineSkipReason | "source_deleted";
 

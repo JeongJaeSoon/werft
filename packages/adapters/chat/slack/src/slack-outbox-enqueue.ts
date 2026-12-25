@@ -654,13 +654,13 @@ export async function enqueueSlackCapacityWaits(deps: {
   return waits.length;
 }
 
-// The agent's permissions tab, where its admin sees blocked addresses and
+// The agent's connections tab, where its admin sees blocked addresses and
 // asks for them.
 const agentAccessUrl = (consoleOrigin: string | null, agentId: string) =>
   consoleOrigin === null
     ? undefined
     : new URL(
-        `/agents/${encodeURIComponent(agentId)}?tab=permissions`,
+        `/agents/${encodeURIComponent(agentId)}?tab=connect#con-addr`,
         consoleOrigin,
       ).toString();
 
