@@ -1058,10 +1058,10 @@ describe("Slack events service", () => {
         undefined,
       ],
     ] as const;
-    for (const fields of cases) {
+    for (const [fields, status, reason] of cases) {
       const result = await w.service.receive(w.signed(w.event(fields)));
-      expect(result).toMatchObject({ kind: "ack", status: "received" });
-      expect(result.kind === "ack" ? result.reason : null).toBeUndefined();
+      expect(result).toMatchObject({ kind: "ack", status });
+      expect(result.kind === "ack" ? result.reason : null).toBe(reason);
     }
   });
 

@@ -72,9 +72,12 @@ async function progressSaysIt(
   linkId: string,
   message: keyof typeof MESSAGES,
 ): Promise<boolean> {
-  // The end of the work is its own news, and the message cannot say that only
-  // the turn before the one it now shows was stopped.
-  if (message === "ended" || message === "interruptedNext") return false;
+  // The end of the work is its own news, one on a deleted post says to ask
+  // elsewhere, and the message cannot say that only the turn before the one it
+  // now shows was stopped.
+  if (["ended", "source_deleted", "interruptedNext"].includes(message)) {
+    return false;
+  }
   const [shown] = await tx
     .select({ id: sessionLinks.id })
     .from(sessionLinks)

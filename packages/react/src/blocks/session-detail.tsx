@@ -325,21 +325,6 @@ export function SessionDetail({
       </PageFrame>
     );
   }
-  const waiting = pending.data ? (
-    <PendingAnswers
-      sessionId={id}
-      items={pending.data.items}
-      answerable={pending.data.answerable}
-      status={detail.status}
-      continueIn={detail.channel === "slack" ? "thread" : "session"}
-      showEmpty={false}
-      unavailable={unavailable}
-      refusal={refusal}
-      title={{ id: WAITING_ID, ref: waitingTitle, text: t("session.pending") }}
-    />
-  ) : pending.error ? (
-    renderError(pending.error, () => void pending.refetch())
-  ) : null;
   const working =
     detail.status === "running" ||
     detail.status === "queued" ||
@@ -405,6 +390,22 @@ export function SessionDetail({
       : null;
   if (progress && mine.length > 0 && !answersInReturn) setAnswersInReturn(true);
   const inReturn = Boolean(progress) && answersInReturn;
+  const waiting = pending.data ? (
+    <PendingAnswers
+      sessionId={id}
+      items={pending.data.items}
+      answerable={pending.data.answerable}
+      status={detail.status}
+      continueIn={detail.channel === "slack" ? "thread" : "session"}
+      showEmpty={false}
+      framedQuestions={!inReturn}
+      unavailable={unavailable}
+      refusal={refusal}
+      title={{ id: WAITING_ID, ref: waitingTitle, text: t("session.pending") }}
+    />
+  ) : pending.error ? (
+    renderError(pending.error, () => void pending.refetch())
+  ) : null;
   // The requests sit at the conversation's end, or in the panel over the
   // composer: land on them.
   const showRequests = () => {
@@ -444,7 +445,11 @@ export function SessionDetail({
         usage={usage.data ? <UsageFigures usage={usage.data} /> : null}
         after={<StreamRestMark rest={events.rest} onWake={events.wake} />}
       />
-      <SessionInputNeeded requests={mine} onShow={showRequests} />
+      <SessionInputNeeded
+        // The open panel shows them itself.
+        requests={inReturn && !returnFolded ? [] : mine}
+        onShow={showRequests}
+      />
       {/* Refused: a session open to someone its cost is not told to. */}
       {usage.error && !isApiError(usage.error, "FORBIDDEN")
         ? renderError(usage.error, () => void usage.refetch())

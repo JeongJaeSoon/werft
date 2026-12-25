@@ -500,3 +500,14 @@ test("the end of the work, and a stop another turn follows, are told beside it",
     said("outsideEndedBy", NAME),
   ]);
 });
+
+test("one on a deleted post is told beside it: it says to ask in a new message", async () => {
+  await keepsProgress("sent");
+  await slackOutsideStopNotices.stoppedOutside(db, {
+    sessionId,
+    kind: "source_deleted",
+    actorUserId: null,
+    key: sessionId,
+  });
+  expect(await told()).toEqual([said("outsideSourceDeleted")]);
+});

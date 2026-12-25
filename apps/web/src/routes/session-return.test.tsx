@@ -127,6 +127,7 @@ describe("세션 화면: 오래 비웠다가 열었을 때", () => {
     expect(await box.findByText("모아 두기")).toBeTruthy();
     // Asked once on the page, not in the conversation too.
     expect(screen.getAllByText("모아 두기")).toHaveLength(1);
+    expect(screen.queryByRole("button", { name: "요청 보기" })).toBeNull();
   });
 
   test("접으면 제목만 남고, 요청 보기를 누르면 다시 펼친다", async () => {
