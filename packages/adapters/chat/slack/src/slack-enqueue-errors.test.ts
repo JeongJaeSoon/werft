@@ -330,7 +330,11 @@ describe("a post that throws as it is queued", () => {
       state: "running:1",
       updates: 0,
       startedAt: null,
-      task: false,
+      note: null,
+      sources: null,
+      sourcesTurn: null,
+      personName: null,
+      since: null,
     };
     const KEY = "progress:a:1:running:1";
     throwing.add(KEY).add("reply:a:1");
@@ -497,7 +501,11 @@ describe("a post of every step", () => {
       state: "running:1",
       updates: 0,
       startedAt: null,
-      task: false,
+      note: null,
+      sources: null,
+      sourcesTurn: null,
+      personName: null,
+      since: null,
     }),
     step("workReportsDue", "needs_person:a:needs_input:1:1", {
       ...place("a"),
