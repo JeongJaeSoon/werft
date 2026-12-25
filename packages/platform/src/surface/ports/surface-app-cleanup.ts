@@ -12,6 +12,8 @@ export type SurfaceAppCleanupTry = {
   botToken: string | null;
   /** The stored bot token did not open under this key, and was dropped. */
   botTokenUnreadable: boolean;
+  /** Slack refused an earlier try's delete: only the revoke is tried again. */
+  deleteRefused: boolean;
   /** 1 for the first try. An outcome is kept only while this try is the last. */
   attempt: number;
 };
@@ -21,6 +23,8 @@ export type SurfaceAppCleanupOutcome = {
   cleanup: SlackAppCleanup;
   /** Slack no longer takes the bot token, so it need not be stored. */
   tokenGone: boolean;
+  /** The next try is not to ask for the delete again. */
+  deleteRefused: boolean;
   /**
    * `done`: Slack has neither, and the cleanup is forgotten. `admin`:
    * nothing more is tried until an admin asks. Else the wait before the next

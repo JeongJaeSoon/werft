@@ -288,7 +288,10 @@ export function createMemorySlackAppStore(input: {
   /** Each delete's receipt, by id: its Slack cleanup once recorded. */
   const deleteReceipts = new Map<string, SlackAppCleanup | null>();
   /** What is left to do in Slack, by app; no `nextAt` waits for an admin. */
-  const cleanups = new Map<string, { attempts: number; nextAt: Date | null }>();
+  const cleanups = new Map<
+    string,
+    { attempts: number; nextAt: Date | null; deleteRefused?: boolean }
+  >();
   const LIVE = new Set(["creating", "created", "deleting"]);
   const PURPOSES: SlackAppSecretPurpose[] = [
     "slack_signing_secret",
@@ -695,7 +698,9 @@ export function createMemorySlackAppStore(input: {
     async recheckCleanup({ workspaceId, slackAppId }) {
       const row = rows.get(slackAppId);
       if (row?.workspaceId !== workspaceId) return { outcome: "not_found" };
-      const waits = cleanups.get(row.id)?.nextAt === null;
+      const cleanup = cleanups.get(row.id);
+      const waits = cleanup?.nextAt === null;
+      if (waits) cleanup.deleteRefused = false;
       return waits
         ? { outcome: "begun", app: record(row), tried: beginTry(row) }
         : { outcome: "settled", app: record(row) };
@@ -719,10 +724,11 @@ export function createMemorySlackAppStore(input: {
       const row = due && rows.get(due[0]);
       return row ? beginTry(row) : null;
     },
-    async settleCleanup(tried, { cleanup, tokenGone, next }) {
+    async settleCleanup(tried, { cleanup, tokenGone, deleteRefused, next }) {
       const kept = cleanups.get(tried.slackAppId);
       const row = rows.get(tried.slackAppId);
       if (!row || kept?.attempts !== tried.attempt) return false;
+      kept.deleteRefused = deleteRefused;
       if (next === "done") cleanups.delete(row.id);
       else
         kept.nextAt =
@@ -751,6 +757,7 @@ export function createMemorySlackAppStore(input: {
       faults.botTokenSealedElsewhere && drop(row, "slack_bot_token");
     return {
       botTokenUnreadable,
+      deleteRefused: cleanup.deleteRefused ?? false,
       workspaceId: row.workspaceId,
       slackAppId: row.id,
       appId: row.appId,

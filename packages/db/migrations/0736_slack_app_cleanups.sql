@@ -4,6 +4,7 @@ CREATE TABLE "slack_app_cleanups" (
 	"receipt_id" uuid,
 	"attempts" integer NOT NULL,
 	"next_at" timestamp with time zone,
+	"delete_refused" boolean DEFAULT false NOT NULL,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL
 );
 --> statement-breakpoint

@@ -407,6 +407,7 @@ describe("what is left to do in Slack", () => {
       await store().settleCleanup(first, {
         cleanup: done,
         tokenGone: true,
+        deleteRefused: false,
         next: "done",
       }),
     ).toBe(false);
@@ -418,6 +419,7 @@ describe("what is left to do in Slack", () => {
       await store().settleCleanup(second, {
         cleanup: done,
         tokenGone: true,
+        deleteRefused: false,
         next: "done",
       }),
     ).toBe(true);
@@ -432,6 +434,7 @@ describe("what is left to do in Slack", () => {
     await store().settleCleanup(first, {
       cleanup: failed,
       tokenGone: true,
+      deleteRefused: true,
       next: "admin",
     });
     expect(await left()).toEqual([seeded.slackAppId]);
@@ -439,12 +442,18 @@ describe("what is left to do in Slack", () => {
 
     const begun = await recheck();
     if (begun.outcome !== "begun") throw new Error(begun.outcome);
-    expect(begun.tried).toMatchObject({ appId: seeded.appId, attempt: 2 });
+    // The admin's check asks for the delete again.
+    expect(begun.tried).toMatchObject({
+      appId: seeded.appId,
+      attempt: 2,
+      deleteRefused: false,
+    });
     expect(await left()).toEqual([]);
     expect((await recheck()).outcome).toBe("settled");
     await store().settleCleanup(begun.tried, {
       cleanup: done,
       tokenGone: true,
+      deleteRefused: false,
       next: "done",
     });
     expect(
@@ -461,6 +470,7 @@ describe("what is left to do in Slack", () => {
     await store().settleCleanup(await remove(), {
       cleanup: failed,
       tokenGone: true,
+      deleteRefused: false,
       next: "admin",
     });
     const other = randomUUID();
@@ -640,6 +650,7 @@ describe("deleteApp", () => {
     await store.settleCleanup(finished, {
       cleanup: failed("auth.revoke"),
       tokenGone: false,
+      deleteRefused: true,
       next: { inMs: 0 },
     });
     expect(await secretsLeft()).toEqual([{ purpose: "slack_bot_token" }]);
@@ -648,12 +659,14 @@ describe("deleteApp", () => {
       slackAppId: seeded.slackAppId,
       appId: seeded.appId,
       botToken: bot,
+      deleteRefused: true,
       attempt: 2,
     });
     if (again === null) throw new Error("not claimed");
     await store.settleCleanup(again, {
       cleanup: failed("apps.manifest.delete"),
       tokenGone: true,
+      deleteRefused: false,
       next: "admin",
     });
     const [receipt] = await rows<{

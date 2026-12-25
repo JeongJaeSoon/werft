@@ -55,20 +55,29 @@ export async function bookSlackAppCleanup(
   await tx
     .insert(slackAppCleanups)
     .values({ ...app, attempts: 0, nextAt: DB_NOW });
-  return beginTry(tx, key, { slackAppId: app.slackAppId, attempts: 0 });
+  return beginTry(tx, key, {
+    slackAppId: app.slackAppId,
+    attempts: 0,
+    deleteRefused: false,
+  });
 }
 
 /** The next try of a cleanup row the caller has locked. */
 async function beginTry(
   tx: Database,
   key: SecretKey,
-  row: { slackAppId: string; attempts: number; receiptId?: string },
+  row: {
+    slackAppId: string;
+    attempts: number;
+    deleteRefused: boolean;
+    receiptId?: string;
+  },
 ): Promise<SurfaceAppCleanupTry> {
-  const { slackAppId, attempts, ...receipt } = row;
+  const { slackAppId, attempts, ...rest } = row;
   const attempt = attempts + 1;
   await tx
     .update(slackAppCleanups)
-    .set({ attempts: attempt, nextAt: fromDbNow(TRY_LEASE_MS), ...receipt })
+    .set({ attempts: attempt, nextAt: fromDbNow(TRY_LEASE_MS), ...rest })
     .where(eq(slackAppCleanups.slackAppId, slackAppId));
   const [app] = await tx
     .select({
@@ -86,6 +95,7 @@ async function beginTry(
     appId: app.appId,
     slackAppId,
     attempt,
+    deleteRefused: row.deleteRefused,
     ...(await takeBotToken(tx, key, {
       workspaceId: app.workspaceId,
       slackAppId,
@@ -94,8 +104,8 @@ async function beginTry(
 }
 
 /**
- * An admin's try at a cleanup that waits for one; null when none does. Its
- * outcome goes to `receiptId` from now on.
+ * An admin's try at a cleanup that waits for one, the delete included; null
+ * when none does. Its outcome goes to `receiptId` from now on.
  */
 export async function recheckSlackAppCleanup(
   tx: Database,
@@ -114,7 +124,12 @@ export async function recheckSlackAppCleanup(
     )
     .for("update");
   return waiting
-    ? beginTry(tx, key, { ...waiting, slackAppId, receiptId })
+    ? beginTry(tx, key, {
+        ...waiting,
+        deleteRefused: false,
+        slackAppId,
+        receiptId,
+      })
     : null;
 }
 
@@ -129,6 +144,7 @@ export function slackAppCleanupStore(
           .select({
             slackAppId: slackAppCleanups.slackAppId,
             attempts: slackAppCleanups.attempts,
+            deleteRefused: slackAppCleanups.deleteRefused,
           })
           .from(slackAppCleanups)
           .where(lte(slackAppCleanups.nextAt, DB_NOW))
@@ -139,7 +155,7 @@ export function slackAppCleanupStore(
       });
     },
 
-    settleCleanup(tried, { cleanup, tokenGone, next }) {
+    settleCleanup(tried, { cleanup, tokenGone, deleteRefused, next }) {
       return db.transaction(async (tx) => {
         const mine = and(
           eq(slackAppCleanups.slackAppId, tried.slackAppId),
@@ -151,7 +167,10 @@ export function slackAppCleanupStore(
             ? await tx.delete(slackAppCleanups).where(mine).returning(receiptId)
             : await tx
                 .update(slackAppCleanups)
-                .set({ nextAt: next === "admin" ? null : fromDbNow(next.inMs) })
+                .set({
+                  nextAt: next === "admin" ? null : fromDbNow(next.inMs),
+                  deleteRefused,
+                })
                 .where(mine)
                 .returning(receiptId);
         if (!kept) return false;

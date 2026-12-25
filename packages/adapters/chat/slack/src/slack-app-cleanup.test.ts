@@ -256,6 +256,104 @@ describe("a cleanup Slack does not let finish", () => {
     },
   );
 
+  /** Slack refuses the delete and does not answer the revoke; what was asked. */
+  const refusedDelete = async () => {
+    const it = await setup();
+    const asked: string[] = [];
+    const answers = { revoke: false };
+    it.slack.api.revokeBotToken = async () => {
+      asked.push("revoke");
+      if (!answers.revoke) {
+        throw new SlackApiError("auth.revoke", "timeout", false);
+      }
+    };
+    it.slack.api.deleteApp = async () => {
+      asked.push("delete");
+      throw new SlackApiError("apps.manifest.delete", "no_permission", true);
+    };
+    const first = await it.cleanups.run(await it.remove(await it.make()));
+    return { it, asked, answers, first };
+  };
+
+  test("a refused delete whose revoke got no answer: the revoke alone is tried again, until Slack takes it and the token is dropped", async () => {
+    const { it, asked, answers, first } = await refusedDelete();
+    expect(first).toMatchObject({
+      failed_steps: ["auth.revoke", "apps.manifest.delete"],
+      retrying: true,
+    });
+    it.advance(MINUTE);
+    await it.drain();
+    expect(it.botTokens()).toBe(1);
+    answers.revoke = true;
+    it.advance(5 * MINUTE);
+    await it.drain();
+    expect(asked).toEqual(["revoke", "delete", "revoke", "revoke"]);
+    expect(it.botTokens()).toBe(0);
+    // The app is still there, for an admin to delete.
+    expect(await it.apps.store.listLeftInSlack(WORKSPACE)).toHaveLength(1);
+    expect([...it.apps.deleteReceipts.values()]).toMatchObject([
+      {
+        outcome: "failed",
+        failed_steps: ["apps.manifest.delete"],
+        retrying: false,
+      },
+    ]);
+  });
+
+  test("a revoke never answered is tried as often as a delete is, and then an admin is told the token may still work; their check asks for both again", async () => {
+    const { it, asked, answers } = await refusedDelete();
+    for (const minutes of [1, 5, 30, 120]) {
+      it.advance(minutes * MINUTE - 1);
+      expect(await it.drain()).toBe(0);
+      it.advance(1);
+      expect(await it.drain()).toBe(1);
+    }
+    it.advance(30 * 24 * 60 * MINUTE);
+    expect(await it.drain()).toBe(0);
+    expect(it.botTokens()).toBe(1);
+    const [told] = it.apps.deleteReceipts.values();
+    expect(told).toMatchObject({
+      failed_steps: ["auth.revoke", "apps.manifest.delete"],
+      retrying: false,
+    });
+    expect(told?.message).toContain("token may still work");
+    const [left] = await it.apps.store.listLeftInSlack(WORKSPACE);
+    asked.length = 0;
+    answers.revoke = true;
+    const begun = await it.apps.store.recheckCleanup({
+      workspaceId: WORKSPACE,
+      slackAppId: left?.app.id ?? "",
+      actor: null,
+    });
+    if (begun.outcome !== "begun") throw new Error(begun.outcome);
+    await it.cleanups.run(begun.tried, { asked: true });
+    expect(asked).toEqual(["revoke", "delete"]);
+    expect(it.botTokens()).toBe(0);
+  });
+
+  test("no try logs the bot token", async () => {
+    const it = await setup();
+    const logged: unknown[] = [];
+    const secret = fakeSlackValue("xoxb");
+    const cleanups = createSlackAppCleanups({
+      store: it.apps.store,
+      tokens: {
+        withToken: () =>
+          Promise.reject(new SessionServiceError("CONFIG_TOKEN_INVALID", "no")),
+      } as unknown as Parameters<typeof createSlackAppCleanups>[0]["tokens"],
+      api: {
+        ...it.slack.api,
+        revokeBotToken: () =>
+          Promise.reject(new SlackApiError("auth.revoke", "timeout", false)),
+      },
+      logger: { warn: (...line) => void logged.push(line) },
+    });
+    const tried = await it.remove(await it.make());
+    await cleanups.run({ ...tried, botToken: secret });
+    expect(logged).toHaveLength(2);
+    expect(JSON.stringify(logged)).not.toContain(secret);
+  });
+
   test("a revoke that got no answer keeps the token for the next try, and no longer", async () => {
     const it = await setup();
     it.slack.state.next.revoke = () =>

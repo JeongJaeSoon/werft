@@ -375,6 +375,32 @@ describe("연동 › Slack의 자동으로 만든 Slack 앱", () => {
     },
   );
 
+  test("봇 토큰의 철회를 확인하지 못했으면 아직 살아 있을 수 있다는 것과 Slack에서 앱을 지우는 방법을 알린다", async () => {
+    const { secrets } = LEFT;
+    const kept = {
+      ...left,
+      slack_app: {
+        ...left.slack_app,
+        secrets: {
+          ...secrets,
+          slack_bot_token: { ...secrets.slack_bot_token, configured: true },
+        },
+      },
+    };
+    harness.renderAt(SLACK, {
+      "GET /v1/auth/me": () => json(200, me()),
+      [`GET ${APPS}`]: () => json(200, { items: [], left_in_slack: [kept] }),
+    });
+    const row = (await screen.findByText("A0TRANS01")).closest("li");
+    expect(row?.textContent).toContain("토큰이 아직 살아 있을 수 있습니다");
+    expect(row?.textContent).toContain("Delete App으로 삭제하면");
+    expect(
+      within(row as HTMLElement)
+        .getByRole("link", { name: /Slack 앱 목록 열기/ })
+        .getAttribute("href"),
+    ).toBe("https://api.slack.com/apps");
+  });
+
   test("Slack에 남은 Werft 앱은 Slack에 보이는 이름으로 부른다", async () => {
     const link = {
       slack_app: { ...app("link", "deleting", "A0LINK01"), state: "deleted" },

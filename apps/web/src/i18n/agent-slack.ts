@@ -30,6 +30,8 @@ export const agentSlackKo = {
   "slack.appCheck.recreate": "다시 만들기",
   "slack.appCheck.left":
     "앱을 삭제했지만 Slack에 남아 있습니다. Slack에서 삭제한 뒤 [다시 확인]을 누르세요.",
+  "slack.appCheck.tokenLeft":
+    "봇 토큰이 철회됐는지 확인하지 못해, 토큰이 아직 살아 있을 수 있습니다. [Slack 앱 목록 열기]에서 앱을 고르고 Basic Information 맨 아래의 Delete App으로 삭제하면 토큰도 함께 끝납니다. 삭제한 뒤 [다시 확인]을 누르세요.",
   "slack.appCheck.recheck": "다시 확인",
   "slack.appCheck.openList": "Slack 앱 목록 열기",
   "slack.appCheck.gone": "Slack에 {name} 앱이 남아 있지 않습니다.",
@@ -71,6 +73,8 @@ export const agentSlackEn: Record<keyof typeof agentSlackKo, string> = {
   "slack.appCheck.recreate": "Create again",
   "slack.appCheck.left":
     "The app was deleted here but is still in Slack. Delete it in Slack, then select Check again.",
+  "slack.appCheck.tokenLeft":
+    "Could not confirm that the bot token is revoked, so it may still work. Select Open Slack app list, choose the app, and use Delete App at the bottom of Basic Information: that ends the token too. Then select Check again.",
   "slack.appCheck.recheck": "Check again",
   "slack.appCheck.openList": "Open Slack app list",
   "slack.appCheck.gone": "{name} is no longer in Slack.",
@@ -113,6 +117,8 @@ export const agentSlackJa: Record<keyof typeof agentSlackKo, string> = {
   "slack.appCheck.recreate": "作り直す",
   "slack.appCheck.left":
     "アプリを削除しましたが、Slack に残っています。Slack で削除してから [再確認] を押してください。",
+  "slack.appCheck.tokenLeft":
+    "ボットトークンの失効を確認できなかったため、トークンがまだ有効な可能性があります。[Slack のアプリ一覧を開く] からアプリを選び、Basic Information の一番下にある Delete App で削除すると、トークンも失効します。削除してから [再確認] を押してください。",
   "slack.appCheck.recheck": "再確認",
   "slack.appCheck.openList": "Slack のアプリ一覧を開く",
   "slack.appCheck.gone": "{name} アプリは Slack に残っていません。",

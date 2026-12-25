@@ -32,6 +32,8 @@ const RETRYING_MESSAGE =
   "Werft closed the app, but Slack's side is not cleaned up yet: Werft tries again on its own";
 const ADMIN_MESSAGE =
   "Werft closed the app, but Slack's side could not be cleaned up: delete the app in Slack's app management page (api.slack.com/apps), then check it again";
+const TOKEN_LEFT_MESSAGE =
+  "Werft closed the app, but Slack did not confirm that its bot token is revoked, so the token may still work: delete the app in Slack's app management page (api.slack.com/apps), which ends the token too, then check it again";
 const BOT_TOKEN_UNREADABLE_MESSAGE =
   "Werft closed the app, but its bot token could not be opened on this server (the key differs, or the stored value is damaged), so it was not revoked in Slack: revoke it yourself in the app's settings (api.slack.com/apps, OAuth & Permissions), and delete the app there if it is still listed";
 
@@ -74,6 +76,7 @@ export async function recordCreatedSlackApp(
     slackAppId,
     botToken: null,
     botTokenUnreadable: false,
+    deleteRefused: false,
     attempt: 0,
   };
   const tried = await apps
@@ -146,7 +149,9 @@ export function createSlackAppCleanups(deps: {
     const failures: [SlackAppCleanupStep, unknown][] = [];
     const notRevoked = await revokeToken(tried.botToken);
     if (notRevoked !== null) failures.push(["auth.revoke", notRevoked]);
-    const notDeleted = await deleteApp(tried, options.asked ?? false);
+    const notDeleted = tried.deleteRefused
+      ? null
+      : await deleteApp(tried, options.asked ?? false);
     if (notDeleted !== null)
       failures.push(["apps.manifest.delete", notDeleted]);
     for (const [method, error] of failures) {
@@ -160,10 +165,13 @@ export function createSlackAppCleanups(deps: {
       });
     }
     const waitMs = RETRY_AFTER_MS[tried.attempt - 1];
+    const deleteRefused = tried.deleteRefused || isRefusal(notDeleted);
+    // A deleted app's token dies with it, so a refused revoke alone does not
+    // end the tries; a refused delete leaves the token to be revoked first.
+    const refused =
+      deleteRefused && (notRevoked === null || isRefusal(notRevoked));
     const next: SurfaceAppCleanupOutcome["next"] =
-      // A deleted app's token dies with it, so of the two refusals only the
-      // delete's ends the tries early.
-      tried.botTokenUnreadable || isRefusal(notDeleted)
+      tried.botTokenUnreadable || refused
         ? "admin"
         : failures.length === 0
           ? "done"
@@ -171,6 +179,7 @@ export function createSlackAppCleanups(deps: {
             ? "admin"
             : { inMs: waitMs };
     const steps = failures.map(([step]) => step);
+    if (tried.deleteRefused) steps.push("apps.manifest.delete");
     const retrying = next !== "done" && next !== "admin";
     const cleanup: SlackAppCleanup = tried.botTokenUnreadable
       ? {
@@ -181,14 +190,16 @@ export function createSlackAppCleanups(deps: {
           retrying,
         }
       : {
-          outcome: failures.length === 0 ? "done" : "failed",
+          outcome: steps.length === 0 ? "done" : "failed",
           failed_steps: steps,
           message:
             next === "done"
               ? null
               : retrying
                 ? RETRYING_MESSAGE
-                : ADMIN_MESSAGE,
+                : notRevoked === null
+                  ? ADMIN_MESSAGE
+                  : TOKEN_LEFT_MESSAGE,
           bot_token_unreadable: false,
           retrying,
         };
@@ -196,6 +207,7 @@ export function createSlackAppCleanups(deps: {
       await store.settleCleanup(tried, {
         cleanup,
         tokenGone: notRevoked === null,
+        deleteRefused,
         next,
       });
     } catch (error) {

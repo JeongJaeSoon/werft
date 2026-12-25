@@ -1,4 +1,10 @@
-import { integer, pgTable, timestamp, uuid } from "drizzle-orm/pg-core";
+import {
+  boolean,
+  integer,
+  pgTable,
+  timestamp,
+  uuid,
+} from "drizzle-orm/pg-core";
 import { workspaces } from "../schema.ts";
 import { slackApps } from "./schema.ts";
 
@@ -21,6 +27,8 @@ export const slackAppCleanups = pgTable("slack_app_cleanups", {
   attempts: integer().notNull(),
   /** When the next try may begin; null while it waits for an admin. */
   nextAt: timestamp("next_at", { withTimezone: true }),
+  /** Slack refused the delete: the tries left are for the bot token alone. */
+  deleteRefused: boolean("delete_refused").notNull().default(false),
   createdAt: timestamp("created_at", { withTimezone: true })
     .notNull()
     .defaultNow(),

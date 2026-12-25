@@ -194,7 +194,11 @@ function LeftInSlack({
               </Button>
             }
           >
-            {t("slack.appCheck.left")}
+            {t(
+              item.slack_app.secrets.slack_bot_token.configured
+                ? "slack.appCheck.tokenLeft"
+                : "slack.appCheck.left",
+            )}
           </SlackAppCheck>
         </RowListItem>
       ))}
