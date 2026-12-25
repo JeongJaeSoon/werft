@@ -1,8 +1,6 @@
 import { expect, test } from "bun:test";
-import {
-  DOCKER_ON_NOT_YET,
-  type RepositoryConfigStatus,
-} from "@werft-ai/contracts";
+import type { RepositoryConfigStatus } from "@werft-ai/contracts";
+import { DOCKER_ON_NOT_YET } from "@werft-ai/core";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
 import { AGENT_ID, agentServer } from "../../test-support/fake-agents.ts";
 import { apiError, json, me, memberMe } from "../../test-support/fake-api.ts";

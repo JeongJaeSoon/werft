@@ -7,10 +7,8 @@ import {
   test,
 } from "bun:test";
 import { randomUUID } from "node:crypto";
-import {
-  type AnswerablePendingRequest,
-  DOCKER_ON_NOT_YET,
-} from "@werft-ai/contracts";
+import type { AnswerablePendingRequest } from "@werft-ai/contracts";
+import { DOCKER_ON_NOT_YET } from "@werft-ai/core";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
 import { inTimeZone } from "@werft-ai/ui/test-support/time-zone";
 import { agentServer } from "../test-support/fake-agents.ts";
