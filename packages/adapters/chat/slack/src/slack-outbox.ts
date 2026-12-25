@@ -48,6 +48,7 @@ import type {
   SlackDirectMessageApi,
 } from "./slack-config-api.ts";
 import {
+  behindHeldPost,
   createSlackEnqueueErrors,
   type SlackEnqueueErrors,
   slackEnqueueEach,
@@ -975,11 +976,13 @@ export async function drainSlackOutbox(deps: {
     // The threads of this batch a row of which is to be tried again.
     const waiting = new Set<string>();
     for (const claim of batch) {
-      // Out of time, or behind such a row: this one is still pending and
-      // comes back once its lease runs out.
+      // Out of time, or behind such a row or a post not queued yet: this one
+      // is still pending and comes back once its lease runs out.
       if (now() >= postsUntil) break;
       const thread = orderedThread(claim);
       if (thread !== null && waiting.has(thread)) continue;
+      if (behindHeldPost(enqueueErrors, claim, now(), now() - started))
+        continue;
       drain.claimed += 1;
       const at: { step: SendStep } = { step: "claimed" };
       try {

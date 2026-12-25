@@ -537,6 +537,8 @@ export type SurfaceOutboxClaim = SurfaceOutboxEntry &
     attempts: number;
     /** How long every try has ended on the row's own error; null if the last did not. */
     rowErrorForMs?: number | null;
+    /** How long ago the row was queued. */
+    queuedForMs?: number;
     /** On a `conversation_reply`: whether a person called for it and waits. */
     personAsked?: boolean;
     /**

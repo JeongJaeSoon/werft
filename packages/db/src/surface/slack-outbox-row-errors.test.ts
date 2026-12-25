@@ -100,6 +100,16 @@ const due = (name: string) =>
     [name],
   );
 
+test("a claim says how long ago its row was queued", async () => {
+  await enqueue("row");
+  await client.query(
+    "UPDATE slack_outbox SET created_at = now() - interval '90 seconds'",
+  );
+  const queuedForMs = (await claim())[0]?.queuedForMs;
+  expect(queuedForMs).toBeGreaterThanOrEqual(90_000);
+  expect(queuedForMs).toBeLessThan(120_000);
+});
+
 describe("a row that threw", () => {
   test("holds the later rows of its thread, and no others, until it ends", async () => {
     await enqueue("first");

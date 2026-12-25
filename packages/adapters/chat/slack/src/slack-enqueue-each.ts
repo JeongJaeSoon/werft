@@ -1,4 +1,5 @@
 import type {
+  SurfaceOutboxClaim,
   SurfaceOutboxEntry,
   SurfaceOutboxWriter,
 } from "@werft-ai/platform";
@@ -20,6 +21,8 @@ export type SlackEnqueueErrors = {
     string,
     { step: string; since: number; until: number; thread: string | null }
   >;
+  /** Threads whose held post went in this pass, and since when it had thrown. */
+  wentIn: Map<string, number>;
   /** How many due posts each step passed over last, to read as many more. */
   passedOver: Map<string, number>;
   /** Lines that go beside a turn's answer, which no read finds again. */
@@ -28,9 +31,41 @@ export type SlackEnqueueErrors = {
 
 export const createSlackEnqueueErrors = (): SlackEnqueueErrors => ({
   held: new Map(),
+  wentIn: new Map(),
   passedOver: new Map(),
   notes: new Map(),
 });
+
+/**
+ * Whether a claimed row is to wait for a post of its thread that threw before
+ * the row was queued: while that post is held, an hour at most, and through the
+ * pass it goes in at last, so that it is sent first. Of that pass, `passMs`
+ * old, the rows queued in it go.
+ */
+export function behindHeldPost(
+  errors: Pick<SlackEnqueueErrors, "held" | "wentIn">,
+  claim: SurfaceOutboxClaim,
+  now: number,
+  passMs: number,
+): boolean {
+  const thread = orderedThread(claim);
+  const queuedForMs = claim.queuedForMs;
+  if (thread === null || queuedForMs === undefined) return false;
+  for (const post of errors.held.values()) {
+    const threwForMs = now - post.since;
+    if (
+      post.thread === thread &&
+      queuedForMs < threwForMs &&
+      threwForMs < SLACK_ROW_ERROR_MAX_MS
+    ) {
+      return true;
+    }
+  }
+  const since = errors.wentIn.get(thread);
+  return (
+    since !== undefined && queuedForMs < now - since && queuedForMs > passMs
+  );
+}
 
 // More than these are not read past: were every post to throw, each pass
 // would read them all again.
@@ -89,10 +124,11 @@ export const endedRow = (
 });
 
 /**
- * Each post of a step on its own, as a queued row is sent: one that throws is
- * tried again until it has thrown for `SLACK_ROW_ERROR_MAX_MS`, the later ones
- * of its thread behind it, and then given up on. A step whose read throws puts
- * nothing in this pass. An error of the store as a whole is thrown on.
+ * For one pass: each post of a step on its own, as a queued row is sent. One
+ * that throws is tried again until it has thrown for `SLACK_ROW_ERROR_MAX_MS`,
+ * the later ones of its thread behind it, and then given up on. A step whose
+ * read throws puts nothing in this pass. An error of the store as a whole is
+ * thrown on.
  */
 export function slackEnqueueEach(deps: {
   outbox: Pick<SurfaceOutboxWriter, "enqueue">;
@@ -103,8 +139,9 @@ export function slackEnqueueEach(deps: {
   logger: Pick<SlackInboxLogger, "warn">;
   now: () => number;
 }): SlackEnqueueEach {
-  const { held, passedOver } = deps.errors;
+  const { held, wentIn, passedOver } = deps.errors;
   const { logger, now } = deps;
+  wentIn.clear();
   const orThrow = (error: unknown) => {
     if (deps.storeDown?.(error)) throw error;
     return faultOf(error);
@@ -193,7 +230,11 @@ export function slackEnqueueEach(deps: {
           continue;
         }
         try {
-          if (await step.put(item)) enqueued += 1;
+          if (await step.put(item)) {
+            enqueued += 1;
+            const hold = held.get(row.dedupeKey);
+            if (hold?.thread) wentIn.set(hold.thread, hold.since);
+          }
           held.delete(row.dedupeKey);
         } catch (error) {
           if (await threw(item, row, error)) passed += 1;

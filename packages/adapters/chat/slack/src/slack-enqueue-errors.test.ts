@@ -52,6 +52,8 @@ let now: number;
 let errors: SlackEnqueueErrors;
 /** Every row put in, by its key. */
 let rows: Map<string, SurfaceOutboxEntry>;
+let queuedAt: Map<string, number>;
+let leasedUntil: Map<string, number>;
 let sent: Set<string>;
 let tries: string[];
 let logged: string[];
@@ -63,12 +65,27 @@ beforeEach(() => {
   now = 0;
   errors = createSlackEnqueueErrors();
   rows = new Map();
+  queuedAt = new Map();
+  leasedUntil = new Map();
   sent = new Set();
   tries = [];
   logged = [];
   throwing = new Set();
   error = new Error(`params: ${WORDS}`);
 });
+
+/** A row another flow puts in the thread of `link`, not through a step. */
+function queueDirectly(key: string, link: string) {
+  queuedAt.set(key, now);
+  rows.set(key, {
+    ...place(link),
+    appId: "app-1",
+    kind: "conversation_reply",
+    surfaceUserId: null,
+    body: { text: key },
+    dedupeKey: key,
+  });
+}
 
 /** The due ones of `turns`, as the store reads them. */
 const answersOf =
@@ -94,6 +111,7 @@ async function pass(
   const send = async ({ row, begin }: Parameters<RowDelivery["direct"]>[0]) => {
     await begin();
     posted.push(row.dedupeKey);
+    sent.add(row.dedupeKey);
     return { kind: "sent" as const, ref: "1700000000.000200" };
   };
   const log = (message: string, fields?: Record<string, unknown>) =>
@@ -104,6 +122,7 @@ async function pass(
       if (throwing.has(entry.dedupeKey) && !entry.givenUp) throw error;
       if (rows.has(entry.dedupeKey)) return "duplicate";
       rows.set(entry.dedupeKey, entry);
+      queuedAt.set(entry.dedupeKey, now);
       return "enqueued";
     },
     readerLocale: async () => null,
@@ -126,15 +145,21 @@ async function pass(
     untoldUncertain: async () => [],
     claim: async () => {
       const batch = [...rows.values()].filter(
-        (row) => !row.givenUp && !sent.has(row.dedupeKey),
+        (row) =>
+          !row.givenUp &&
+          !sent.has(row.dedupeKey) &&
+          (leasedUntil.get(row.dedupeKey) ?? 0) <= now,
       );
-      for (const row of batch) sent.add(row.dedupeKey);
+      for (const row of batch) {
+        leasedUntil.set(row.dedupeKey, now + 30 * SECOND);
+      }
       return batch.map(
         (row): SurfaceOutboxClaim => ({
           ...row,
           id: row.dedupeKey,
           claimToken: crypto.randomUUID(),
           attempts: 1,
+          queuedForMs: now - (queuedAt.get(row.dedupeKey) ?? 0),
         }),
       );
     },
@@ -263,6 +288,38 @@ describe("a post that throws as it is queued", () => {
     now += 20 * SECOND;
     expect((await pass(due)).posted).toEqual(["reply:a:1", "reply:a:2"]);
     expect((await pass(due)).posted).toEqual(["capacity_wait:a:exec-1:1"]);
+  });
+
+  test("is sent before what another flow queued in its thread after it threw", async () => {
+    const due = { unansweredTurns: answersOf([turn("a")]) };
+    queueDirectly("before", "a");
+    throwing.add("reply:a:1");
+    now += SECOND;
+    expect((await pass(due)).posted).toEqual(["before"]);
+    now += 9 * SECOND;
+    queueDirectly("after", "a");
+    queueDirectly("elsewhere", "b");
+    now += SECOND;
+    expect((await pass(due)).posted).toEqual(["elsewhere"]);
+    throwing.clear();
+    // Its claim has lapsed, so one claim takes both, the later post first.
+    now += 40 * SECOND;
+    expect((await pass(due)).posted).toEqual(["reply:a:1"]);
+    now += 30 * SECOND;
+    expect((await pass(due)).posted).toEqual(["after"]);
+  });
+
+  test("holds what another flow queued for an hour at most", async () => {
+    const due = { unansweredTurns: answersOf([turn("a")]) };
+    throwing.add("reply:a:1");
+    await pass(due);
+    now += SECOND;
+    queueDirectly("after", "a");
+    now = HOUR - SECOND;
+    expect((await pass(due)).posted).toEqual([]);
+    now += 30 * SECOND;
+    expect((await pass(due)).posted).toEqual(["after"]);
+    expect(errors.held.size).toBe(1);
   });
 
   test("holds nothing as a progress update, which yet waits behind another", async () => {
