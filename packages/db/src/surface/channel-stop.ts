@@ -12,6 +12,7 @@ import { agentIdentityOfInstall } from "../access-control/index.ts";
 import {
   channelConversationIds,
   dropOverheard,
+  giveUpDecisions,
   stopChannelConversationTurns,
 } from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
@@ -309,35 +310,6 @@ export async function cancelWorkspacePosts(
   await giveUpAnswers(tx, sql`j.workspace_id = ${workspaceId}::uuid`);
   await giveUpDecisions(tx, sql`t.workspace_id = ${workspaceId}::uuid`);
   return cancelPostsOf(tx, sql`workspace_id = ${workspaceId}::uuid`);
-}
-
-/**
- * What a conversation turn decided to say in Slack and no pass has seen
- * through yet, of the turns `covered` picks (over alias `t`), is never said:
- * its answer, its proposal's card, or its channel's introduction. The mark is
- * on the turn, so it holds for one with no place in Slack yet and for a row
- * written beside this stop. Run before `cancelPostsOf`: a proposal's writer
- * holds its turn, so its row is there to cancel once this has waited for it.
- */
-async function giveUpDecisions(tx: Database, covered: SQL): Promise<void> {
-  await tx.execute(sql`
-    UPDATE conversation_turns t SET given_up_at = now()
-    WHERE t.state = 'decided' AND t.given_up_at IS NULL AND ${covered}
-      AND t.id IN (
-        -- Each arm as its index of the turns still due finds them.
-        SELECT d.id FROM conversation_turns d
-        WHERE d.origin = 'm2' AND d.slack_status_reset_at IS NULL
-          AND d.slack_installation_id IS NOT NULL
-          AND d.requester_kind <> 'operator'
-          AND d.decision IN ('reply', 'propose_task', 'propose_routine')
-        UNION ALL
-        SELECT w.id FROM conversation_turns w
-        WHERE w.origin = 'm2' AND w.slack_status_reset_at IS NULL
-          AND w.slack_installation_id IS NULL AND w.requester_kind = 'user'
-          AND w.decision IN ('reply', 'propose_task', 'propose_routine')
-        UNION ALL
-        SELECT ci.turn_id FROM channel_introductions ci
-        WHERE ci.state = 'turn_queued' AND ci.turn_id IS NOT NULL)`);
 }
 
 /**

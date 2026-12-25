@@ -12,6 +12,7 @@ export {
   channelConversationIds,
   endUnstartedAgentTurns,
   endWaitingDmTries,
+  giveUpDecisions,
   stopAgentConversationTurns,
   stopChannelConversationTurns,
   stopWorkspaceConversationTurns,
