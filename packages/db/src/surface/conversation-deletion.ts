@@ -61,8 +61,8 @@ export type ConversationDeletionRun = {
 
 /**
  * What the installation holds of the conversation beside what the purge of
- * its sessions takes. A judgment that also covers another thread's messages stays, as it has their
- * ids alone.
+ * its sessions takes. A judgment that also covers another thread's messages
+ * stays, as it has their ids alone.
  */
 async function deleteContents(
   tx: Database,
