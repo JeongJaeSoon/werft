@@ -5,6 +5,7 @@ import {
   isSecretFileName,
   type PushScanFile,
   type PushScanner,
+  type PushScanResult,
 } from "@werft-ai/platform";
 import type { GitCommandResult } from "@werft-ai/system";
 
@@ -21,6 +22,8 @@ const NO_BLOB = /^0+$/;
 type Change = {
   commit: string;
   path: string;
+  /** No parent has a file of this name. */
+  named: boolean;
   /** Null in the place of a parent without the file. */
   before: ReadonlyArray<string | null>;
   blob: string;
@@ -40,9 +43,10 @@ export type PushSecrets =
 
 /**
  * Looks for secrets in what the commits of `tip` that `not` does not hold add:
- * every version of every file, the commit messages, and any file of a name a
- * session may not read. A line a parent already has is not the push's to
- * answer for, also when its file was renamed or merged.
+ * every version of every file, the files' names, the commits themselves as
+ * they are stored (who made them and the message), and any file of a name a
+ * session may not read. A line or a name a parent already has is not the
+ * push's to answer for, also when its file was renamed or merged.
  *
  * `run` is git in a bare repository of the caller's own. The files are written
  * out under names of ours, so no attribute or settings file among them
@@ -68,34 +72,42 @@ export async function pushSecrets(input: {
     );
   const [listed, said] = await Promise.all([
     log("--format=%H", "-c", "--raw", "--root", "-M", "--no-abbrev"),
-    log("--format=%H%n%B"),
+    // Not converted from the encoding a commit names: GitHub gets the bytes.
+    log("--format=raw", "--encoding=none", "--no-mailmap"),
   ]);
   const changes = whole(listed) ? parseChanges(listed.stdout) : null;
-  if (changes === null || !whole(said)) {
+  const commits = whole(said) ? parseCommits(said.stdout) : null;
+  if (changes === null || commits === null) {
     return unfinished("the new commits could not be listed");
   }
 
-  const places: string[] = [];
-  let total = 0;
-  const found = (place: string) => {
-    total += 1;
-    if (places.length < MAX_PUSH_REFUSAL_FILES) places.push(place);
-  };
-  for (const { commit, path } of changes) {
-    if (isSecretFileName(path)) {
-      found(`${shown(path)} (secret file name, commit ${short(commit)})`);
-    }
-  }
+  const places = new Set<string>();
 
   const directory = join(input.directory, "scan");
   await mkdir(directory);
   try {
-    const messages = said.stdout.split("\0").filter((message) => message);
+    const paths = [...new Set(changes.map(({ path }) => path))];
+    const held = await secretNames(paths, { directory, scanner, deadline });
+    if (held.kind === "failed") return failedScan(held);
+    const shown = (path: string) =>
+      held.rules.has(path) ? WITHHELD : oneLine(path).slice(0, 300);
+    for (const { commit, path, named } of changes) {
+      const rule = held.rules.get(path);
+      if (named && rule !== undefined) {
+        places.add(`the name of a file (${rule}, commit ${short(commit)})`);
+      }
+      if (isSecretFileName(path)) {
+        places.add(
+          `${shown(path)} (secret file name, commit ${short(commit)})`,
+        );
+      }
+    }
+
     const written = await Promise.all(
-      messages.map(async (message, at) => {
-        const from = join(directory, `message-${at}`);
-        await writeFile(from, message.slice(message.indexOf("\n") + 1));
-        return { from, path: "message" };
+      commits.map(async ({ text }, at) => {
+        const from = join(directory, `commit-${at}`);
+        await writeFile(from, text);
+        return { from, path: "commit" };
       }),
     );
     for (let at = 0; at < written.length; at += SCAN_FILES) {
@@ -105,8 +117,12 @@ export async function pushSecrets(input: {
       );
       if (scan.kind === "failed") return failedScan(scan);
       for (const { at: index, line, rule } of scan.findings) {
-        const commit = messages[at + index]?.slice(0, 40) ?? "";
-        found(`commit message line ${line} (${rule}, commit ${short(commit)})`);
+        const { commit = "", above = 0 } = commits[at + index] ?? {};
+        const place =
+          line > above
+            ? `commit message line ${line - above}`
+            : "commit author or header";
+        places.add(`${place} (${rule}, commit ${short(commit)})`);
       }
     }
 
@@ -156,16 +172,59 @@ export async function pushSecrets(input: {
           ) {
             continue;
           }
-          found(`${shown(path)}:${line} (${rule}, commit ${short(commit)})`);
+          places.add(
+            `${shown(path)}:${line} (${rule}, commit ${short(commit)})`,
+          );
         }
       }
     }
   } finally {
     await rm(directory, { recursive: true, force: true });
   }
-  return total === 0
+  return places.size === 0
     ? { status: "clean" }
-    : { status: "found", files: places, total };
+    : {
+        status: "found",
+        files: [...places].slice(0, MAX_PUSH_REFUSAL_FILES),
+        total: places.size,
+      };
+}
+
+/** In the place of a file name that holds a secret itself. */
+const WITHHELD = "[a file whose name is withheld]";
+
+/** The names among `paths` that hold a secret, each with its rule. */
+async function secretNames(
+  paths: readonly string[],
+  input: { directory: string; scanner: PushScanner; deadline: number },
+): Promise<
+  | { kind: "scanned"; rules: ReadonlyMap<string, string> }
+  | Extract<PushScanResult, { kind: "failed" }>
+> {
+  const rules = new Map<string, string>();
+  if (paths.length === 0) return { kind: "scanned", rules };
+  const from = join(input.directory, "names");
+  await writeFile(from, paths.map((path) => oneLine(path)).join("\n"));
+  const scan = await input.scanner.scan(
+    [{ from, path: "names" }],
+    input.deadline,
+  );
+  if (scan.kind === "failed") return scan;
+  for (const { line, lastLine, rule } of scan.findings) {
+    for (const path of paths.slice(line - 1, lastLine)) rules.set(path, rule);
+  }
+  return { kind: "scanned", rules };
+}
+
+/** The names as an answer may carry them; null when they were not checked. */
+export async function withheldNames(
+  paths: readonly string[],
+  input: { directory: string; scanner: PushScanner; deadline: number },
+): Promise<string[] | null> {
+  const held = await secretNames(paths, input);
+  return held.kind === "failed"
+    ? null
+    : paths.map((path) => (held.rules.has(path) ? WITHHELD : path));
 }
 
 /**
@@ -304,6 +363,7 @@ export function parseChanges(output: string): Change[] | null {
     changes.push({
       commit,
       path,
+      named: !/[MT]/.test(letters),
       before: fields
         .slice(parents + 1, 2 * parents + 1)
         .map((parent, index) =>
@@ -313,6 +373,32 @@ export function parseChanges(output: string): Change[] | null {
     });
   }
   return changes;
+}
+
+/**
+ * `git log -z --format=raw`: each commit as it is stored, behind its id and
+ * with the message set in by four spaces. `above` is how many lines of `text`
+ * come before the message. Null for anything else.
+ */
+export function parseCommits(
+  output: string,
+): Array<{ commit: string; text: string; above: number }> | null {
+  const commits: Array<{ commit: string; text: string; above: number }> = [];
+  for (const entry of output.split("\0")) {
+    if (entry === "") continue;
+    const [, commit, stored] =
+      /^commit ([0-9a-f]{40})\n(tree [\s\S]*)$/.exec(entry) ?? [];
+    if (commit === undefined || stored === undefined) return null;
+    const end = stored.indexOf("\n\n");
+    const header = end < 0 ? stored : stored.slice(0, end);
+    const message = end < 0 ? "" : stored.slice(end + 2);
+    commits.push({
+      commit,
+      text: `${header}\n\n${message.replace(/^ {4}/gm, "")}`,
+      above: header.split("\n").length + 1,
+    });
+  }
+  return commits;
 }
 
 /** The fingerprints of a `.gitleaksignore`. */
@@ -340,5 +426,5 @@ const failedScan = (scan: { reason: string; detail?: string }) =>
 const short = (commit: string) => commit.slice(0, 12);
 
 /** A name as one line of an answer: a repository may name a file anything. */
-const shown = (path: string) =>
-  path.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, "?").slice(0, 300);
+const oneLine = (path: string) =>
+  path.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, "?");

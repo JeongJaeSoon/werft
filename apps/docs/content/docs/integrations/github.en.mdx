@@ -167,12 +167,12 @@ The server takes the push first, runs the same checks as for a push request, and
 
 ### Secret check [#secret-check]
 
-Right before a `git push` or a push request goes to GitHub, the server checks every commit the remote does not have yet with [gitleaks](https://github.com/gitleaks/gitleaks). A value a later commit removed is found as well. When something looks like a secret, or the check does not finish, nothing is sent.
+Right before a `git push` or a push request goes to GitHub, the server checks every commit the remote does not have yet with [gitleaks](https://github.com/gitleaks/gitleaks). In each commit it looks at the lines that are new, the file names, the commit message and the author, and it finds a value a later commit removed as well. When it finds something that looks like a secret, or does not finish, nothing is sent. It does not find a value of a form gitleaks does not know.
 
 - A file whose name agents may not read is stopped whatever it holds: `.env`, `.env.local`, `.npmrc`, `.yarnrc.yml`, `.pypirc`, `.netrc`, `service-account*.json`, `id_rsa*`, `*.pem`, `*.key`, `*.p12` and the like. Samples such as `.env.example` are not stopped. When a file of a stopped name has to go in, a person pushes it.
-- The agent is told only the file, the line, the name of the rule and the steps to fix it. The value appears in no answer, screen or log. The agent takes the value out of the commits and pushes again, or tells the requester when it cannot.
-- A `gitleaks:allow` comment, `.gitleaks.toml` and `.gitleaksignore` in the push are not used by the check.
-- When something that is not a secret is found, a person adds one line, `<path>:<rule>:<line>`, to `.gitleaksignore` on the default branch on GitHub. That line is not found from the next push on.
+- The agent is told only the file, the line, the name of the rule and the steps to fix it. It is not told the value, and a file name a value is found in is withheld too. The agent takes the value out of the commits and pushes again, or tells the requester when it cannot.
+- The check goes by gitleaks' default rules. It never uses the repository's `.gitleaks.toml`, not even the default branch's, nor a `gitleaks:allow` comment or `.gitleaksignore` in the push.
+- When something that is not a secret is found, a person adds one line, `<path>:<rule>:<line>`, to `.gitleaksignore` on the default branch on GitHub. That line is not found from the next push on. File names, commit messages and authors take no exception: correct them and make the commit again.
 - Agents do not merge a PR that adds, changes, removes or renames `.gitleaksignore`, `.gitleaks.toml` or `gitleaks.toml`, nor one whose changed files could not all be read. A person merges it on GitHub.
 - Commits the remote already has are not checked. Replace a value that is already there with a new one from the service it belongs to.
 
