@@ -18,6 +18,8 @@ import {
   followUpDueSince,
   followUpHeld,
 } from "@werft-ai/db/testing/follow-ups";
+import { testWorkerGateway } from "@werft-ai/db/testing/gateway";
+import { claimLaunch } from "@werft-ai/db/testing/sessions";
 import { checksSeen } from "@werft-ai/db/testing/waits";
 import {
   callerFor,
@@ -339,6 +341,33 @@ describe.each([
           .at(-1)?.fields?.reason,
       ).toBe(reason);
       expect(await sessionTurns()).toEqual([]);
+    },
+  );
+
+  test.each([
+    ["is a guest by then: it ends unrun", "guest", "cancelled"],
+    ["is a member still: it runs", "member", "running"],
+  ] as const)(
+    "[보안] is judged again on who asked as a worker takes it: %s",
+    async (_name, kind, status) => {
+      await wakes(await w.newThread());
+      await w.runNext(SPAWN);
+      await w.endings();
+      const [made] = await sessionTurns();
+      await w.client.query(
+        "UPDATE slack_people_kinds SET kind = $1, seen_at = now() WHERE slack_user_id = $2",
+        [kind, w.person.slackUserId],
+      );
+      const gateway = testWorkerGateway(w.db, w.catalog as never);
+      const { worker } = await claimLaunch(
+        w.db,
+        gateway,
+        made?.session_id ?? "",
+      );
+      const { input } = await gateway.nextInput(worker.principal, worker.scope);
+      expect(input === null).toBe(kind === "guest");
+      const { rows } = await w.client.query("SELECT status FROM turns");
+      expect(rows).toEqual([{ status }]);
     },
   );
 });
