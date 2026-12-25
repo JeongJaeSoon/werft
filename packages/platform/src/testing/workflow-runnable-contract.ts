@@ -2,6 +2,8 @@ import { describe, expect, test } from "bun:test";
 import { GitHubCallError } from "../github/ports/github-gate.ts";
 import type { MakeForgeSubject } from "./forge-contract-subject.ts";
 
+const soon = () => Date.now() + 30_000;
+
 /**
  * What every `WorkflowRunnable` promises: a dispatch names the run it
  * started, and the run reads back by id; a rerun is asked for the whole run
@@ -18,6 +20,7 @@ export function describeWorkflowRunnableContract(make: MakeForgeSubject) {
         workflow: "ci.yml",
         ref: branch,
         inputs: { reason: "check" },
+        sendBefore: soon(),
       });
       expect(started).not.toBeNull();
       const run = await api.getWorkflowRun(started?.id ?? 0);
@@ -35,9 +38,10 @@ export function describeWorkflowRunnableContract(make: MakeForgeSubject) {
         workflow: "ci.yml",
         ref: await newBranch(),
         inputs: {},
+        sendBefore: soon(),
       });
-      await api.rerunWorkflow(started?.id ?? 0, false);
-      await api.rerunWorkflow(started?.id ?? 0, true);
+      await api.rerunWorkflow(started?.id ?? 0, false, soon());
+      await api.rerunWorkflow(started?.id ?? 0, true, soon());
       expect(workflowRunsOnForge()).toEqual([
         {
           id: started?.id ?? 0,
@@ -61,10 +65,15 @@ export function describeWorkflowRunnableContract(make: MakeForgeSubject) {
       const before = subject.requestCount();
       subject.failNext(502, 10);
       const dispatch = await subject.api
-        .dispatchWorkflow({ workflow: "ci.yml", ref: branch, inputs: {} })
+        .dispatchWorkflow({
+          workflow: "ci.yml",
+          ref: branch,
+          inputs: {},
+          sendBefore: soon(),
+        })
         .catch((error: unknown) => error);
       expect(dispatch).toBeInstanceOf(GitHubCallError);
-      expect(dispatch).toMatchObject({ status: 502 });
+      expect(dispatch).toMatchObject({ status: 502, unsent: false });
       expect(subject.requestCount() - before).toBe(1);
       expect(subject.workflowRunsOnForge()).toEqual([]);
       const rerun = await make();
@@ -72,10 +81,34 @@ export function describeWorkflowRunnableContract(make: MakeForgeSubject) {
       const rerunBefore = rerun.requestCount();
       expect(
         await rerun.api
-          .rerunWorkflow(1, false)
+          .rerunWorkflow(1, false, soon())
           .catch((error: unknown) => error),
       ).toBeInstanceOf(GitHubCallError);
       expect(rerun.requestCount() - rerunBefore).toBe(1);
+    });
+
+    test("a dispatch or rerun past the time it had to be sent by is not sent, and says so", async () => {
+      const { api, newBranch, requestCount, workflowRunsOnForge } =
+        await make();
+      const ref = await newBranch();
+      const past = Date.now() - 1;
+      for (const late of [
+        () =>
+          api.dispatchWorkflow({
+            workflow: "ci.yml",
+            ref,
+            inputs: {},
+            sendBefore: past,
+          }),
+        () => api.rerunWorkflow(1, false, past),
+        () => api.rerunWorkflow(1, true, past),
+      ]) {
+        const error = await late().catch((caught: unknown) => caught);
+        expect(error).toBeInstanceOf(GitHubCallError);
+        expect(error).toMatchObject({ status: null, unsent: true });
+      }
+      expect(requestCount()).toBe(0);
+      expect(workflowRunsOnForge()).toEqual([]);
     });
   });
 }

@@ -82,7 +82,7 @@ export function parseLastHandedTurn(value: unknown): LastHandedTurn {
  * a stop lets the call out.
  */
 export function egressTurnStopped(
-  purpose: EgressPurpose,
+  purpose: EgressPurpose | "forward",
   turn: LastHandedTurn,
 ): boolean {
   if (purpose === "object_store" || turn === null) return false;
@@ -106,3 +106,16 @@ export function egressTurnStopped(
       return true;
   }
 }
+
+/**
+ * Whether a call of the attempt is refused: its last turn was stopped, or
+ * the session is, for good, with a source that was deleted. The second holds
+ * with no turn running, for work a turn left behind. `forward` is a call to
+ * an address the workspace allows.
+ */
+export const egressStopped = (
+  purpose: EgressPurpose | "forward",
+  of: { lastTurn: LastHandedTurn; sourceDeletedAt: Date | null },
+): boolean =>
+  (purpose !== "object_store" && of.sourceDeletedAt !== null) ||
+  egressTurnStopped(purpose, of.lastTurn);

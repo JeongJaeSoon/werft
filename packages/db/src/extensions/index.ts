@@ -17,6 +17,10 @@ export {
   type SessionMcpTurn,
   workspaceMcpTurnedOff,
 } from "./mcp/agent-workspace-mcp.ts";
+export {
+  receiptResultShown,
+  receiptRowShown,
+} from "./mcp/receipt-addresses.ts";
 export { isRetiredCatalogServer } from "./mcp/retired-catalog.ts";
 export {
   agentBlockedToolsOf,

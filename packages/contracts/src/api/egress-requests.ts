@@ -17,7 +17,10 @@ export const EGRESS_REQUEST_END_REASONS = [
   "client_closed",
 ] as const;
 
-/** Whose key went out; `none` when the request left without one. */
+/** Whose name a request went out in, when not a connection's. */
+export const EGRESS_REQUEST_IDENTITIES = ["github_app"] as const;
+
+/** Which connection key went out; `none` when the request left without one. */
 export const EGRESS_REQUEST_KEY_LEVELS = [
   "workspace",
   "agent",
@@ -36,6 +39,11 @@ export const egressRequestSchema = z.object({
   connection_id: z.uuid().nullable(),
   /** Null once the connection is deleted. */
   connection_name: z.string().nullable(),
+  /**
+   * `github_app` when a session's own request to GitHub's API went out with
+   * the GitHub App's token; its `key_level` is `none`. Null otherwise.
+   */
+  identity: z.enum(EGRESS_REQUEST_IDENTITIES).nullable(),
   key_level: z.enum(EGRESS_REQUEST_KEY_LEVELS),
   key_version: z.number().int().nullable(),
   method: z.string(),

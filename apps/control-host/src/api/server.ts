@@ -45,7 +45,6 @@ import {
   createPostgresMemberStore,
   createPostgresMemoryStore,
   createPostgresProfileStore,
-  createPostgresPullRequestDrain,
   createPostgresPullRequests,
   createPostgresPushIntents,
   createPostgresPushRequests,
@@ -138,10 +137,7 @@ import {
   createMemberService,
   createMemoryService,
   createOutcomeRefresher,
-  createPullRequestDrain,
   createPullRequestService,
-  createPushExecutor,
-  createPushIntentRunner,
   createPushRequestService,
   createRepositoryAttachmentService,
   createSessionAchievementService,
@@ -200,11 +196,11 @@ import {
   wireGitHubManifestConverter,
   wireGitHubRegistry,
   wireGitHubSkillReader,
-  wireGitPusher,
 } from "../wiring/github-api.ts";
 import { createInstallationConfigSource } from "../wiring/installation-config.ts";
 import { wireM1JudgmentRunner } from "../wiring/m1-judgments.ts";
 import { wireOutbound } from "../wiring/outbound.ts";
+import { wirePushes } from "../wiring/pushes.ts";
 import {
   wireBranchHeads,
   wireReleaseInstructions,
@@ -275,7 +271,7 @@ import {
 } from "./checkpoints.ts";
 import { consoleRoutes } from "./console-notifier.ts";
 import { conversationConsoleRoutes } from "./conversation-console.ts";
-import { conversationRuntimeConfigFromEnv } from "./conversation-runtime.ts";
+import { runtimeCanEnroll } from "./conversation-runtime.ts";
 import { startConversationRuntimeEnrollment } from "./conversation-runtime-enrollment.ts";
 import { startConversationTurnNotifier } from "./conversation-turn-notifier.ts";
 import { apiDatabases } from "./databases.ts";
@@ -1556,6 +1552,7 @@ const pullRequestsFor = (authorization: AuthorizationPolicy) =>
     store: pullRequestStore,
     catalog,
     gate: github,
+    branches: githubGateStore,
     redact: sanitizeText,
     attribution: sessionAttribution,
     consoleOrigin,
@@ -1584,32 +1581,25 @@ const githubMcp = createGitHubMcpServer({
     attachments: repositoryAttachments,
   }),
 });
-const pushExecutor = createPushExecutor({
-  store: pushStore,
+const pushes = wirePushes({
+  db,
+  logger,
+  secretKey,
   catalog,
   gate: github,
+  store: pushStore,
+  intents: pushIntentStore,
+  sessions: githubMcpStore,
   bundles: checkpoints.pushSource,
-  pusher: wireGitPusher({
+  attributions: commitAttributions,
+  createFromIntent: (job) => pushRequests.createFromIntent(job),
+  pushRequests: pushRequestsFor,
+  opener: pullRequests,
+  git: {
     maxGitMemoryBytes: checkpointGitMemoryBytes,
     internalOrigins: internalRouteOrigin === null ? [] : [internalRouteOrigin],
-  }),
-  attributions: commitAttributions,
-  logger,
-}).start();
-// The control-host action-broker's intent runner. It makes push requests as
-// the stored actor and approves nothing.
-const pushIntentRunner = createPushIntentRunner({
-  store: pushIntentStore,
-  createFromIntent: (job) => pushRequests.createFromIntent(job),
-  logger,
-}).start();
-// The pull request drain of the control-host's action-broker: a stage left
-// from before a restart is still finished.
-const pullRequestDrain = createPullRequestDrain({
-  store: createPostgresPullRequestDrain(db),
-  opener: pullRequests,
-  logger,
-}).start();
+  },
+});
 // Each replica reads the state of the pull requests sessions opened; the
 // rate-limit budget is shared through the database.
 const sessionOutcomes = createPostgresSessionOutcomes(db);
@@ -1800,8 +1790,7 @@ const skills =
             }),
       });
 const conversationCallStore = createPostgresConversationCalls(db);
-// Off unless the runtime's bearer is set.
-const conversationRuntime = conversationRuntimeConfigFromEnv(process.env);
+const conversationRuntime = runtimeCanEnroll();
 const turnQueueOn = (on: typeof db) =>
   createPostgresConversationTurnQueue(on, secretKey);
 const conversationTurnQueue = turnQueueOn(db);
@@ -1819,10 +1808,9 @@ const conversationReads = wireConversationReads({
   logger,
 });
 // Wakes the polls on the turn queue; while it hears nothing they poll as before.
-const conversationTurnNotifier =
-  conversationRuntime === null
-    ? undefined
-    : startConversationTurnNotifier(databaseUrl, db, logger);
+const conversationTurnNotifier = conversationRuntime
+  ? startConversationTurnNotifier(databaseUrl, db, logger)
+  : undefined;
 const agentMemory = createMemoryService(
   createPostgresMemoryStore(db, deletionRecords),
   sessionPlace,
@@ -1927,6 +1915,7 @@ const workers = createWorkerGateway({
   ...(githubMcpGrantKey === null
     ? {}
     : { githubMcp: { store: githubMcpStore, grantKey: githubMcpGrantKey } }),
+  gitPushGrantKey: pushes.grantKey,
   ...(werftMcpGrantKey === null
     ? {}
     : {
@@ -1995,73 +1984,76 @@ const authorizerListener =
         port: egressAuthorizer.port,
         fetch: countingFront(ambiguousPaths, counters.authorizerRefusals)(
           "egress-authorizer",
-          routePackageHolds(
-            createPackageHoldHandler({
-              record: (report) => recordPackageHold(db, report),
-              logger,
-              token: egressAuthorizer.token,
-            }),
-            routeEgressReports(
-              {
-                db,
+          pushes.route(
+            routePackageHolds(
+              createPackageHoldHandler({
+                record: (report) => recordPackageHold(db, report),
                 logger,
-                installationHosts: () => installationHosts(),
-                observePlace: sessionPlace,
-                objectStoreUrl,
                 token: egressAuthorizer.token,
-              },
-              routeComponentAddresses(
-                createComponentAddressHandler({
-                  // Always a proxy's row: the bearer is the proxy's alone.
-                  record: (report) =>
-                    reportComponentAddresses(addressDb, {
-                      component: "egress-proxy",
-                      ...report,
-                    }),
+              }),
+              routeEgressReports(
+                {
+                  db,
                   logger,
+                  installationHosts: () => installationHosts(),
+                  observePlace: sessionPlace,
+                  github,
+                  objectStoreUrl,
                   token: egressAuthorizer.token,
-                }),
-                createEgressAuthorizer({
-                  gateway: workers,
-                  logger,
-                  storagePressure,
-                  // Asked before a proxy writes to a private upstream.
-                  privateDeny: () => installationHosts(),
-                  packagesRedirectHosts: () =>
-                    installationConfig.get("packages_redirect_hosts"),
-                  ...wireEgressLedgers(settingsConsole.connectionKeyRefused, {
-                    db,
+                },
+                routeComponentAddresses(
+                  createComponentAddressHandler({
+                    // Always a proxy's row: the bearer is the proxy's alone.
+                    record: (report) =>
+                      reportComponentAddresses(addressDb, {
+                        component: "egress-proxy",
+                        ...report,
+                      }),
                     logger,
-                    sessionBudget: installationConfig.sessionBudget,
-                    counters,
+                    token: egressAuthorizer.token,
                   }),
-                  ...(githubMcpGrantKey === null
-                    ? {}
-                    : {
-                        githubMcp: {
-                          handle: githubMcp,
-                          grantKey: githubMcpGrantKey,
-                        },
-                      }),
-                  ...(werftMcpGrantKey === null
-                    ? {}
-                    : {
-                        werftMcp: {
-                          handle: werftMcp,
-                          grantKey: werftMcpGrantKey,
-                        },
-                      }),
-                  ...(checkpointStorage === "disabled"
-                    ? {}
-                    : {
-                        objectStore:
-                          checkpointObjectRouteSigner(checkpointStorage),
-                        ...(objectStoreAt === undefined
-                          ? {}
-                          : { objectStoreAt }),
-                      }),
-                  token: egressAuthorizer.token,
-                }),
+                  createEgressAuthorizer({
+                    gateway: workers,
+                    logger,
+                    storagePressure,
+                    // Asked before a proxy writes to a private upstream.
+                    privateDeny: () => installationHosts(),
+                    packagesRedirectHosts: () =>
+                      installationConfig.get("packages_redirect_hosts"),
+                    ...wireEgressLedgers(settingsConsole.connectionKeyRefused, {
+                      db,
+                      logger,
+                      sessionBudget: installationConfig.sessionBudget,
+                      counters,
+                    }),
+                    ...(githubMcpGrantKey === null
+                      ? {}
+                      : {
+                          githubMcp: {
+                            handle: githubMcp,
+                            grantKey: githubMcpGrantKey,
+                          },
+                        }),
+                    ...(werftMcpGrantKey === null
+                      ? {}
+                      : {
+                          werftMcp: {
+                            handle: werftMcp,
+                            grantKey: werftMcpGrantKey,
+                          },
+                        }),
+                    ...(checkpointStorage === "disabled"
+                      ? {}
+                      : {
+                          objectStore:
+                            checkpointObjectRouteSigner(checkpointStorage),
+                          ...(objectStoreAt === undefined
+                            ? {}
+                            : { objectStoreAt }),
+                        }),
+                    token: egressAuthorizer.token,
+                  }),
+                ),
               ),
             ),
           ),
@@ -2144,7 +2136,7 @@ const listener = { logger, tracer, storagePressure };
 const runtimeEnrollment = startConversationRuntimeEnrollment({
   db,
   queue: conversationTurnQueue,
-  config: conversationRuntime,
+  open: conversationRuntime,
   authorization,
   guard: ambiguousPaths,
   listener,
@@ -2423,9 +2415,7 @@ onStopSignals(
         ...(metricsServer === undefined ? [] : [metricsServer]),
       ],
       [
-        { name: "push-executor", close: () => pushExecutor.stop() },
-        { name: "push-intent-runner", close: () => pushIntentRunner.stop() },
-        { name: "pull-request-drain", close: () => pullRequestDrain.stop() },
+        ...pushes.loops,
         { name: "outcome-refresher", close: () => outcomeRefresher.stop() },
         { name: "wait-reads", close: () => waitReads.stop() },
         { name: "achievement-judge", close: () => achievementJudge.stop() },

@@ -658,6 +658,7 @@ async function waitsToJudge(db: Database, now: Date) {
       WHERE w.state <> 'ended' AND (
         (w.expires_at <= ${timestamp(now)} AND w.state <> 'waking')
         OR s.admission_state IN ('closing', 'closed')
+        OR s.source_deleted_at IS NOT NULL
         OR (w.state = 'waking' AND NOT ${wokenTurnUnfinished})
         OR (a.status = 'active' AND NOT ${workspaceStoppedOf(sql`w.workspace_id`)}
           AND ((w.state = 'waiting' AND w.next_check_at IS NULL
@@ -1023,6 +1024,11 @@ function judgeWait(
     const wait = await lockOpenWait(tx, candidate.workspace_id, candidate.id);
     if (wait === null) return null;
     const now = await dbNow(tx);
+    // Stopped for good, and its thread told so by the stop itself.
+    if (session.sourceDeletedAt !== null) {
+      await endWait(tx, wait, "place_gone", parts, now);
+      return "ended";
+    }
     if (wait.state !== "waking" && waitExpired(now, wait.expiresAt)) {
       await endWait(tx, wait, "expired", parts, now);
       return "ended";

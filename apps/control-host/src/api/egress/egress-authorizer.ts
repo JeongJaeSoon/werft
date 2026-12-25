@@ -200,6 +200,8 @@ const authorizeRequestSchema = z.union([
         .string()
         .regex(ADDITIONAL_REPOSITORY_ID_PATTERN)
         .optional(),
+      // repository only: a push, answered with a grant for git-push.ts.
+      push: z.literal(true).optional(),
     })
     .strict(),
   // The judge's own calls: a judgment token, never a session's.

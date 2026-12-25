@@ -35,7 +35,6 @@ import {
   requirePermitted,
   SECRET_STORE_OFF,
   SessionServiceError,
-  wouldAllow,
 } from "../../access-control/index.ts";
 import { hashToken } from "../../token-hash.ts";
 import {
@@ -404,29 +403,18 @@ export function createWorkspaceMcpService(deps: WorkspaceMcpServiceDeps) {
     credentialFor,
 
     async list(caller: Caller): Promise<WorkspaceMcpServerList> {
-      const workspace = { kind: "workspace", id: caller.ownerId } as const;
-      await requirePermitted(
-        authorization,
-        caller,
-        "workspace.read",
-        workspace,
-      );
+      await requirePermitted(authorization, caller, "workspace.manage", {
+        kind: "workspace",
+        id: caller.ownerId,
+      });
       const reader = consoleUserOf(caller);
       const [records, using] = await Promise.all([
         store.list(caller.ownerId),
         reader && store.agentsUsing(caller.ownerId, reader.id),
       ]);
-      const manages =
-        records.some((record) => record.agentTools.length > 0) &&
-        (await wouldAllow(
-          authorization,
-          caller,
-          "workspace.manage",
-          workspace,
-        ));
       return {
         items: records.map((record) => ({
-          ...view(manages ? record : { ...record, agentTools: [] }),
+          ...view(record),
           agents: using?.get(record.id) ?? [],
         })),
       };

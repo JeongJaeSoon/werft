@@ -16,6 +16,10 @@ export const PULL_REQUEST_STAGE_ERRORS = [
   "closed_unrecorded",
   // Two pull requests (or a recorded one and a new one) fit the request.
   "duplicate_pull_request",
+  // The branch the person named is gone, or the branch's pull request is open
+  // into another one. Never opened into the registered branch instead.
+  "base_not_found",
+  "base_differs",
   "catalog_changed",
   "target_refused",
   "github_refused",
