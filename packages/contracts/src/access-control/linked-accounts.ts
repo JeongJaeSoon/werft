@@ -68,6 +68,11 @@ export const LINKED_ACCOUNT_LIST_LIMIT = 50;
 export const listLinkedAccountsResponseSchema = z
   .object({
     items: z.array(linkedAccountSchema).max(LINKED_ACCOUNT_LIST_LIMIT),
+    /** Absent from an older server. */
+    linkable_providers: z.array(linkedAccountProviderSchema).optional().meta({
+      description:
+        "The services this workspace is set up to link, whether or not the caller has linked an account there. A service that is missing needs an admin to finish its setup first.",
+    }),
   })
   .strict();
 

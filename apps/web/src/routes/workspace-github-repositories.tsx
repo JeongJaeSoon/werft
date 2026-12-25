@@ -242,7 +242,9 @@ export function RepositorySheet({
       : data?.catalog.find((row) => row.id === catalogId);
   // Repositories agents picked that no installation reaches now.
   const outside = data?.catalog.filter((row) => row.installed === false) ?? [];
-  const unavailable = data ? installedUnavailableKey(data.unavailable) : null;
+  const unavailable = data
+    ? installedUnavailableKey(data.unavailable, true)
+    : null;
   const from = data ? (data.page - 1) * data.per_page + 1 : 0;
   const to = data ? from + data.repositories.length - 1 : 0;
   const current = data?.installations.find(

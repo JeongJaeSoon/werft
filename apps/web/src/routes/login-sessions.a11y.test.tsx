@@ -72,7 +72,7 @@ const BROWSERS: Record<Locale, { here: string; there: string }> = {
 };
 
 const theirButton = () =>
-  screen.findByRole("button", { name: "Linux의 Firefox 로그인 끊기" });
+  screen.findByRole("button", { name: "Linux의 Firefox 로그아웃" });
 
 /** A live region whose whole text is `text`, once the toast has filled it. */
 async function announced(role: "status" | "alert", text: string) {
@@ -91,10 +91,10 @@ describe("로그인 세션 접근성", () => {
     for (const locale of ["ko", "en", "ja"] as const) {
       const { routes } = twoSessions();
       renderAt(PAGE, routes, locale);
-      const list = await screen.findByRole("list", {
+      const list = await screen.findByRole("table", {
         name: say(locale, "loginSessions.listTitle"),
       });
-      expect(within(list).getAllByRole("listitem")).toHaveLength(2);
+      expect(within(list).getAllByRole("row")).toHaveLength(3);
 
       const { here, there } = BROWSERS[locale];
       const current = say(locale, "loginSessions.current");
@@ -147,7 +147,7 @@ describe("로그인 세션 접근성", () => {
     opener.focus();
     await user.keyboard("{Enter}");
     const dialog = await screen.findByRole("dialog", {
-      name: "이 로그인을 끊을까요?",
+      name: "이 브라우저를 로그아웃할까요?",
     });
     await waitFor(() =>
       expect(dialog.contains(document.activeElement)).toBe(true),
@@ -168,15 +168,17 @@ describe("로그인 세션 접근성", () => {
     await waitFor(() => expect(document.activeElement === opener).toBe(true));
   });
 
-  test("다른 곳 모두 끊기 대화상자를 취소로 닫으면 그 버튼으로 초점이 돌아온다", async () => {
+  test("다른 기기 모두 로그아웃 대화상자를 취소로 닫으면 그 버튼으로 초점이 돌아온다", async () => {
     const user = await setupUser();
     renderAt(PAGE, twoSessions().routes);
     await theirButton();
-    const opener = screen.getByRole("button", { name: "다른 곳 모두 끊기" });
+    const opener = screen.getByRole("button", {
+      name: "다른 기기 모두 로그아웃",
+    });
     opener.focus();
     await user.keyboard("{Enter}");
     const dialog = await screen.findByRole("dialog", {
-      name: "이 기기 말고 모든 로그인을 끊을까요?",
+      name: "이 기기 말고 모두 로그아웃할까요?",
     });
     within(dialog).getByRole("button", { name: "취소" }).focus();
     await user.keyboard("{Enter}");
@@ -199,7 +201,7 @@ describe("로그인 세션 접근성", () => {
     }
     await user.keyboard("{Enter}");
     const dialog = await screen.findByRole("dialog");
-    const confirm = within(dialog).getByRole("button", { name: "끊기" });
+    const confirm = within(dialog).getByRole("button", { name: "로그아웃" });
     for (let step = 0; document.activeElement !== confirm; step += 1) {
       expect(step).toBeLessThan(10);
       await user.tab();
@@ -208,8 +210,8 @@ describe("로그인 세션 접근성", () => {
     await waitFor(() =>
       expect(
         screen
-          .getByRole("list", { name: "로그인한 기기 목록" })
-          .querySelectorAll("li"),
+          .getByRole("table", { name: "로그인한 기기 목록" })
+          .querySelectorAll("tbody tr"),
       ).toHaveLength(1),
     );
     expect(
@@ -225,10 +227,10 @@ describe("로그인 세션 접근성", () => {
     await user.click(await theirButton());
     await user.click(
       within(await screen.findByRole("dialog")).getByRole("button", {
-        name: "끊기",
+        name: "로그아웃",
       }),
     );
-    const done = await announced("status", "로그인을 끊었습니다.");
+    const done = await announced("status", "그 브라우저를 로그아웃했습니다.");
     expect(done.getAttribute("aria-live")).toBe("polite");
     cleanup();
 
@@ -240,7 +242,7 @@ describe("로그인 세션 접근성", () => {
     await user.click(await theirButton());
     await user.click(
       within(await screen.findByRole("dialog")).getByRole("button", {
-        name: "끊기",
+        name: "로그아웃",
       }),
     );
     const refused = await waitFor(() => {
@@ -251,6 +253,8 @@ describe("로그인 세션 접근성", () => {
       return found as HTMLElement;
     });
     expect(refused.getAttribute("aria-live")).toBe("assertive");
-    expect(refused.textContent).not.toContain("로그인을 끊었습니다.");
+    expect(refused.textContent).not.toContain(
+      "그 브라우저를 로그아웃했습니다.",
+    );
   });
 });

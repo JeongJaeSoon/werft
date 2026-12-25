@@ -31,7 +31,11 @@ import {
   mcpServerIdSchema,
 } from "./card.ts";
 import { agentGitHubInputSchema } from "./github-policy.ts";
-import { dockerPolicySchema, securityLevelSchema } from "./isolation.ts";
+import {
+  dockerPolicySchema,
+  securityLevelSchema,
+  unavailableSecurityLevelSchema,
+} from "./isolation.ts";
 import {
   agentReleaseSchema,
   releaseLabelSchema,
@@ -312,6 +316,20 @@ export const agentDetailSchema = z
     agent: agentSchema,
     repository_configs: z.array(repositoryConfigStatusSchema).optional(),
     docker_available: z.boolean().optional(),
+    /**
+     * The levels a save of `security_level` is refused, weakest first, each
+     * with the `reason_code` the refusal carries. The agent's own level may be
+     * among them: the agent keeps it. Absent from a server older than the field.
+     */
+    unavailable_security_levels: z
+      .array(unavailableSecurityLevelSchema)
+      .optional(),
+    /**
+     * Whether the installation prepared a gVisor runtime. Without one a
+     * `standard` agent's workers run as `reduced` ones do. Absent from a
+     * server older than the field.
+     */
+    standard_runtime_available: z.boolean().optional(),
     versions: z.array(agentVersionSchema),
     /** The rows this build reads; the rest are in `unreadable_releases`. */
     releases: z.array(agentReleaseSchema),

@@ -12,7 +12,6 @@ import { shortSessionId } from "@werft-ai/react/components";
 import {
   Button,
   cn,
-  formatRelativeTime,
   Heading,
   Skeleton,
   Tabs,
@@ -20,6 +19,7 @@ import {
   TabsList,
   TabsTrigger,
   Text,
+  useTimeFormat,
 } from "@werft-ai/ui";
 import { SquarePen } from "lucide-react";
 import { type ReactNode, useId } from "react";
@@ -280,6 +280,7 @@ function PanelRow({
   readonly children: ReactNode;
 }) {
   const { locale } = useI18n();
+  const formatTime = useTimeFormat();
   return (
     <span className="flex min-w-0 flex-col">
       <span
@@ -294,7 +295,7 @@ function PanelRow({
       {/* Plain text: a focusable time inside the link would nest one control in another. */}
       <Text as="span" variant="meta">
         <time dateTime={at}>
-          {formatRelativeTime(at, locale, undefined, { tableForm: true })}
+          {formatTime(at, locale, undefined, { tableForm: true })}
         </time>
       </Text>
     </span>
