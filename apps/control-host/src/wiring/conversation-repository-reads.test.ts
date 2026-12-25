@@ -697,6 +697,15 @@ describe("wireConversationReads", () => {
       outcome: "refused",
       reason: "unknown_repository",
     });
+    // Its settings still list it.
+    await db
+      .update(schema.agents)
+      .set({ githubEnabled: false })
+      .where(eq(schema.agents.id, stage.agentId));
+    expect(await propose("acme/werft-sandbox")).toEqual({
+      outcome: "refused",
+      reason: "unknown_repository",
+    });
     expect(recorded).toEqual([
       expect.objectContaining({ repository: "sandbox" }),
     ]);

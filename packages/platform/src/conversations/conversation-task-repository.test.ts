@@ -235,6 +235,7 @@ describe("agentRepositoriesOf", () => {
   test("an agent with no settings row lists its release pin's repositories", async () => {
     expect(
       await of({
+        githubEnabled: true,
         settings: null,
         releasePin: {
           repositories: ["sandbox"],
@@ -249,7 +250,30 @@ describe("agentRepositoriesOf", () => {
     ).toMatchObject([sandbox]);
   });
 
-  test("none for no agent", async () => {
+  test("none for no agent, nor for one whose GitHub is off, whatever it still lists", async () => {
     expect(await of(null)).toEqual([]);
+    expect(
+      await of({
+        githubEnabled: false,
+        settings: null,
+        releasePin: {
+          repositories: ["sandbox"],
+          features: { ...GITHUB_FEATURES_NONE },
+          actions_allow: [],
+        },
+        repositoryCeiling: null,
+      }),
+    ).toEqual([]);
+  });
+
+  test("no list at all for an agent with neither settings nor a pin", async () => {
+    expect(
+      await of({
+        githubEnabled: true,
+        settings: null,
+        releasePin: undefined,
+        repositoryCeiling: null,
+      }),
+    ).toBeNull();
   });
 });

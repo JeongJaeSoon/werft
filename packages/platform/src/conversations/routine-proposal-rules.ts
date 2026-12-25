@@ -44,7 +44,7 @@ type NamedPlaces = NonNullable<
 export function routineDraftSources(
   named: NamedPlaces,
   usable: {
-    repositories: Awaited<ReturnType<AgentRepositoriesOf>>;
+    repositories: NonNullable<Awaited<ReturnType<AgentRepositoriesOf>>>;
     servers: readonly { serverId: string; name: string }[];
   },
 ): RoutineDraftSource[] | "unknown_repository" | "unknown_server" {
