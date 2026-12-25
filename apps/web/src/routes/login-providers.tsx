@@ -35,7 +35,6 @@ import {
   Page,
   PageBreadcrumb,
   PageBreadcrumbLink,
-  RelativeTime,
   RowLines,
   SettingRow,
   SettingsSection,
@@ -47,6 +46,7 @@ import {
   TableHead,
   TableHeader,
   TableRow,
+  TableTime,
   Text,
   Link as TextLink,
   Tooltip,
@@ -185,10 +185,8 @@ const isOn = (provider: LoginProviderView) =>
 
 function ProviderTable({
   providers,
-  now,
 }: {
   readonly providers: readonly LoginProviderView[];
-  readonly now: number;
 }) {
   const { t, locale } = useI18n();
   return (
@@ -239,11 +237,7 @@ function ProviderTable({
               <TableCell variant="nowrap" className="max-md:hidden">
                 <Text as="span" variant="meta">
                   {provider.tested_at ? (
-                    <RelativeTime
-                      value={provider.tested_at}
-                      locale={locale}
-                      now={now}
-                    />
+                    <TableTime value={provider.tested_at} locale={locale} />
                   ) : (
                     t("loginProviders.neverTested")
                   )}
@@ -363,12 +357,7 @@ export function LoginProvidersScreen() {
               {list.data.providers.length === 0 ? (
                 <EmptyState framed title={t("loginProviders.empty")} />
               ) : (
-                <ProviderTable
-                  providers={list.data.providers}
-                  // One instant for every "N분 전", so they read the same; it
-                  // moves on with each fetch.
-                  now={list.dataUpdatedAt}
-                />
+                <ProviderTable providers={list.data.providers} />
               )}
             </SettingsSection>
           </>
@@ -841,7 +830,7 @@ function ProviderSettings({
                 // One line: a row's lines stack.
                 <Text as="span" variant="meta">
                   {t("loginProviders.discoveryChecked")}{" "}
-                  <RelativeTime
+                  <TableTime
                     value={provider.discovery_checked_at}
                     locale={locale}
                   />
@@ -1024,10 +1013,7 @@ function ProviderSettings({
                     {provider.tested_at ? (
                       <Text as="span" variant="meta">
                         {t("loginProviders.testedAt")}{" "}
-                        <RelativeTime
-                          value={provider.tested_at}
-                          locale={locale}
-                        />
+                        <TableTime value={provider.tested_at} locale={locale} />
                       </Text>
                     ) : null}
                     {elsewhere ? (

@@ -3,7 +3,7 @@ import { useNavigate, useSearch } from "@tanstack/react-router";
 import { type ApiError, isApiError, unwrap } from "@werft-ai/client";
 import type {
   GitHubApp,
-  GitHubSettingsConnection,
+  GitHubCeiling,
   GitHubSettingsInstallation,
   GitHubSettingsResponse,
 } from "@werft-ai/contracts";
@@ -62,12 +62,15 @@ import { LoadFailure } from "../components/load-failure.tsx";
 import { SummaryDot } from "../components/member-table.tsx";
 import { type Outcome, OutcomeLine } from "../components/outcome.tsx";
 import { reasonCode } from "../components/refusal.ts";
+import { StatusScreen } from "../components/status-screen.tsx";
 import { AgentNames } from "../components/using-agents.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
 import { SECTION_TARGET } from "./agent-detail/slack/shared.ts";
 import { appsKey, gitHubAppsQuery } from "./github-apps-data.ts";
 import {
   appShortfalls,
+  type NamedConnection,
+  namedConnections,
   neededFor,
   permissionsUrl,
   type Shortfall,
@@ -131,7 +134,6 @@ function WorkspaceGitHubScreen() {
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   const settings = useGitHubSettings();
   useSetupReturn(setOutcome);
-  const canManage = useHasPermission("workspace.manage");
   const canSetWebhook = useHasPermission("installation.settings.manage");
   const connected = (settings.data?.connections.length ?? 0) > 0;
   return (
@@ -151,17 +153,17 @@ function WorkspaceGitHubScreen() {
           sections={[
             "github",
             ...(connected
-              ? (["github-apps", "github-installations"] as const)
-              : []),
-            ...(connected && canManage
-              ? (["github-repositories"] as const)
-              : []),
-            ...(connected
-              ? (["github-features", "github-user-link"] as const)
+              ? ([
+                  "github-apps",
+                  "github-installations",
+                  "github-repositories",
+                  "github-features",
+                  "github-user-link",
+                ] as const)
               : []),
             ...(canSetWebhook ? (["github-webhook"] as const) : []),
           ]}
-          danger={connected && canManage ? "github-danger" : null}
+          danger={connected ? "github-danger" : null}
         >
           <GitHubCard
             settings={settings.data}
@@ -185,6 +187,9 @@ function WorkspaceGitHubScreen() {
 }
 
 export function WorkspaceGitHubRoute() {
+  // Admins only; a member's request is not sent.
+  if (!useHasPermission("workspace.manage"))
+    return <StatusScreen kind="forbidden" />;
   return (
     <IntegrationsLayout tab="github">
       <WorkspaceGitHubScreen />
@@ -242,12 +247,12 @@ function useSetupReturn(onOutcome: OnOutcome) {
 }
 
 /** The keys' dates and who saved them; only admins read these. */
-function useKeyLines(enabled: boolean) {
+function useKeyLines() {
   const { client } = useWerft();
   const workspaceId = useMe()?.workspace?.id ?? "";
   return useQuery({
     ...gitHubAppsQuery(client, workspaceId),
-    enabled: enabled && workspaceId !== "",
+    enabled: workspaceId !== "",
   });
 }
 
@@ -265,7 +270,6 @@ function GitHubCard({
   const { client } = useWerft();
   const queryClient = useQueryClient();
   const workspaceId = useMe()?.workspace?.id ?? "";
-  const canManage = useHasPermission("workspace.manage");
   // Apart from the Apps: it decides where every App's webhook enters.
   const canSetWebhook = useHasPermission("installation.settings.manage");
   const [adding, setAdding] = useState<AddAppStep | null>(null);
@@ -276,13 +280,11 @@ function GitHubCard({
     setOpener(from);
     setAdding(step);
   };
-  const [removing, setRemoving] = useState<GitHubSettingsConnection | null>(
-    null,
-  );
+  const [removing, setRemoving] = useState<NamedConnection | null>(null);
   const titleId = useId();
   const headingRef = useRef<HTMLHeadingElement>(null);
   const appsHeadingRef = useRef<HTMLHeadingElement>(null);
-  const connections = settings.connections;
+  const connections = namedConnections(settings);
   const accounts = new Set(
     connections.flatMap((connection) =>
       connection.installations.map((installation) => installation.account),
@@ -329,75 +331,66 @@ function GitHubCard({
             title={t("github.empty.title")}
             description={t("github.empty.hint")}
             action={
-              canManage ? (
-                <Button
-                  type="button"
-                  onClick={(event) => add("new", event.currentTarget)}
-                >
-                  {t("github.empty.create")}
-                </Button>
-              ) : undefined
+              <Button
+                type="button"
+                onClick={(event) => add("new", event.currentTarget)}
+              >
+                {t("github.empty.create")}
+              </Button>
             }
             secondaryAction={
-              canManage ? (
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={(event) => add("existing", event.currentTarget)}
-                >
-                  {t("github.add.existing")}
-                </Button>
-              ) : undefined
+              <Button
+                type="button"
+                variant="outline"
+                onClick={(event) => add("existing", event.currentTarget)}
+              >
+                {t("github.add.existing")}
+              </Button>
             }
           />
         ) : (
           <>
             <AppList
-              settings={settings}
+              connections={connections}
+              ceiling={settings.ceiling}
               headingRef={appsHeadingRef}
               onAdd={(from) => add("choose", from)}
               onOutcome={onOutcome}
               onChanged={refresh}
             />
             <Installations connections={connections} onOutcome={onOutcome} />
-            {canManage ? (
-              <Repositories
-                connections={connections}
-                onOpen={(from) => {
-                  setOpener(from);
-                  setSheet(true);
-                }}
-              />
-            ) : null}
-          </>
-        )}
-        {canManage ? (
-          <>
-            <AddAppDialog
-              step={adding}
-              onStep={setAdding}
-              blocked={settings.oauth.callback_url === null}
-              opener={opener}
-              onOutcome={onOutcome}
-              onAdded={() => {
-                // The first App replaces the empty state and the button with it.
-                setOpener(headingRef.current);
-                void refresh();
+            <Repositories
+              connections={connections}
+              onOpen={(from) => {
+                setOpener(from);
+                setSheet(true);
               }}
             />
-            <RepositorySheet
-              open={sheet}
-              onOpenChange={setSheet}
-              opener={opener}
-              connections={connections}
-              onOutcome={onOutcome}
-            />
           </>
-        ) : null}
+        )}
+        <AddAppDialog
+          step={adding}
+          onStep={setAdding}
+          blocked={settings.oauth.callback_url === null}
+          opener={opener}
+          onOutcome={onOutcome}
+          onAdded={() => {
+            // The first App replaces the empty state and the button with it.
+            setOpener(headingRef.current);
+            void refresh();
+          }}
+        />
+        <RepositorySheet
+          open={sheet}
+          onOpenChange={setSheet}
+          opener={opener}
+          connections={connections}
+          onOutcome={onOutcome}
+        />
       </section>
       {after}
       {canSetWebhook ? <GitHubWebhookSetting onOutcome={onOutcome} /> : null}
-      {canManage && !empty ? (
+      {empty ? null : (
         <DangerZone
           {...sectionTarget("github-danger")}
           title={t("workspace.danger")}
@@ -412,21 +405,19 @@ function GitHubCard({
             />
           ))}
         </DangerZone>
-      ) : null}
-      {canManage ? (
-        <RemoveApp
-          connection={removing}
-          connections={connections}
-          onClose={() => setRemoving(null)}
-          onOutcome={onOutcome}
-          onRemoved={async () => {
-            await refresh();
-            // The row and its button are gone; the App list (or, with the
-            // last App gone, the card) takes the focus.
-            (appsHeadingRef.current ?? headingRef.current)?.focus();
-          }}
-        />
-      ) : null}
+      )}
+      <RemoveApp
+        connection={removing}
+        connections={connections}
+        onClose={() => setRemoving(null)}
+        onOutcome={onOutcome}
+        onRemoved={async () => {
+          await refresh();
+          // The row and its button are gone; the App list (or, with the
+          // last App gone, the card) takes the focus.
+          (appsHeadingRef.current ?? headingRef.current)?.focus();
+        }}
+      />
     </>
   );
 }
@@ -440,7 +431,7 @@ function AddAccount({
   connections,
   onOutcome,
 }: {
-  readonly connections: readonly GitHubSettingsConnection[];
+  readonly connections: readonly NamedConnection[];
   readonly onOutcome: OnOutcome;
 }) {
   const { t } = useI18n();
@@ -510,7 +501,7 @@ function AddAccount({
 type AppState = "rejected" | "short" | "pending" | "unknown" | "ok";
 
 function appState(
-  connection: GitHubSettingsConnection,
+  connection: NamedConnection,
   shortfalls: readonly Shortfall[],
 ): AppState {
   if (connection.key_status === "rejected") return "rejected";
@@ -526,22 +517,23 @@ function appState(
 }
 
 function AppList({
-  settings,
+  connections,
+  ceiling,
   headingRef,
   onAdd,
   onOutcome,
   onChanged,
 }: {
-  readonly settings: GitHubSettingsResponse;
+  readonly connections: readonly NamedConnection[];
+  readonly ceiling: GitHubCeiling;
   readonly headingRef: RefObject<HTMLHeadingElement | null>;
   readonly onAdd: (from: HTMLElement) => void;
   readonly onOutcome: OnOutcome;
   readonly onChanged: () => Promise<unknown>;
 }) {
   const { t } = useI18n();
-  const canManage = useHasPermission("workspace.manage");
-  const keys = useKeyLines(canManage);
-  const [newKey, setNewKey] = useState<GitHubSettingsConnection | null>(null);
+  const keys = useKeyLines();
+  const [newKey, setNewKey] = useState<NamedConnection | null>(null);
   // Kept past the close: the dialog reads it as it closes.
   const [keyOpener, setKeyOpener] = useState<HTMLElement | null>(null);
   return (
@@ -553,17 +545,15 @@ function AppList({
         title={t("github.apps.title")}
         description={t("github.apps.hint")}
         actions={
-          canManage ? (
-            <Button
-              type="button"
-              size="sm"
-              aria-haspopup="dialog"
-              onClick={(event) => onAdd(event.currentTarget)}
-            >
-              <Plus aria-hidden="true" />
-              {t("github.apps.add")}
-            </Button>
-          ) : null
+          <Button
+            type="button"
+            size="sm"
+            aria-haspopup="dialog"
+            onClick={(event) => onAdd(event.currentTarget)}
+          >
+            <Plus aria-hidden="true" />
+            {t("github.apps.add")}
+          </Button>
         }
       >
         <TableContainer label={t("github.apps.label")} framed>
@@ -576,19 +566,17 @@ function AppList({
                 <TableHead scope="col" ratio={0} variant="nowrap">
                   {t("github.table.status")}
                 </TableHead>
-                {canManage ? (
-                  <TableHead scope="col" ratio={0} variant="actions">
-                    <span className="sr-only">{t("github.table.menu")}</span>
-                  </TableHead>
-                ) : null}
+                <TableHead scope="col" ratio={0} variant="actions">
+                  <span className="sr-only">{t("github.table.menu")}</span>
+                </TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
-              {settings.connections.map((connection) => (
+              {connections.map((connection) => (
                 <AppRow
                   key={connection.connection_id}
                   connection={connection}
-                  settings={settings}
+                  ceiling={ceiling}
                   keyLine={keys.data?.github_apps.find(
                     (app) => app.connection_id === connection.connection_id,
                   )}
@@ -615,18 +603,17 @@ function AppList({
 
 function AppRow({
   connection,
-  settings,
+  ceiling,
   keyLine,
   onNewKey,
 }: {
-  readonly connection: GitHubSettingsConnection;
-  readonly settings: GitHubSettingsResponse;
+  readonly connection: NamedConnection;
+  readonly ceiling: GitHubCeiling;
   readonly keyLine: GitHubApp | undefined;
   readonly onNewKey: (opener: HTMLElement | null) => void;
 }) {
   const { t, locale } = useI18n();
-  const canManage = useHasPermission("workspace.manage");
-  const shortfalls = appShortfalls(connection, settings.ceiling);
+  const shortfalls = appShortfalls(connection, ceiling);
   const state = appState(connection, shortfalls);
   const pending = connection.installations.filter(
     (installation) => installation.status === "approval_pending",
@@ -666,25 +653,22 @@ function AppRow({
             state={state}
             shortfalls={shortfalls}
             pending={pending}
-            canManage={canManage}
           />
         </div>
       </TableCell>
       <TableCell variant="nowrap">
         <AppStateBadge state={state} pending={pending.length} />
       </TableCell>
-      {canManage ? (
-        <TableCell variant="actions">
-          {/* Disconnecting lives in the page's danger zone. */}
-          <RowMenu label={t("github.apps.menu", { name: connection.name })}>
-            {(close) => (
-              <RowMenuItem onSelect={() => onNewKey(close())}>
-                {t("github.apps.newKey")}
-              </RowMenuItem>
-            )}
-          </RowMenu>
-        </TableCell>
-      ) : null}
+      <TableCell variant="actions">
+        {/* Disconnecting lives in the page's danger zone. */}
+        <RowMenu label={t("github.apps.menu", { name: connection.name })}>
+          {(close) => (
+            <RowMenuItem onSelect={() => onNewKey(close())}>
+              {t("github.apps.newKey")}
+            </RowMenuItem>
+          )}
+        </RowMenu>
+      </TableCell>
     </TableRow>
   );
 }
@@ -695,13 +679,11 @@ function AppNotes({
   state,
   shortfalls,
   pending,
-  canManage,
 }: {
-  readonly connection: GitHubSettingsConnection;
+  readonly connection: NamedConnection;
   readonly state: AppState;
   readonly shortfalls: readonly Shortfall[];
   readonly pending: readonly GitHubSettingsInstallation[];
-  readonly canManage: boolean;
 }) {
   const { t } = useI18n();
   return (
@@ -713,18 +695,10 @@ function AppNotes({
       ) : (
         <>
           {state === "short" ? (
-            <NeedBlock
-              connection={connection}
-              shortfalls={shortfalls}
-              canManage={canManage}
-            />
+            <NeedBlock connection={connection} shortfalls={shortfalls} />
           ) : null}
           {pending.length > 0 ? (
-            <PendingBlock
-              connection={connection}
-              pending={pending}
-              canManage={canManage}
-            />
+            <PendingBlock connection={connection} pending={pending} />
           ) : null}
         </>
       )}
@@ -759,11 +733,7 @@ function AppStateBadge({
 }
 
 /** Permissions wider than the role's guidance: one badge, the names behind it. */
-function WideBadge({
-  connection,
-}: {
-  readonly connection: GitHubSettingsConnection;
-}) {
+function WideBadge({ connection }: { readonly connection: NamedConnection }) {
   const { t } = useI18n();
   const wide = githubAppWarnings(connection.role, connection.permissions);
   if (wide.length === 0) return null;
@@ -794,11 +764,9 @@ const noteButton = "h-auto min-h-7 whitespace-normal text-link";
 function NeedBlock({
   connection,
   shortfalls,
-  canManage,
 }: {
-  readonly connection: GitHubSettingsConnection;
+  readonly connection: NamedConnection;
   readonly shortfalls: readonly Shortfall[];
-  readonly canManage: boolean;
 }) {
   const { t } = useI18n();
   const need = permissionsText(t, neededFor(shortfalls));
@@ -817,22 +785,20 @@ function NeedBlock({
           permissions: need,
         })}
       </Text>
-      {canManage ? (
-        <div className="flex flex-wrap items-center gap-2">
-          {url ? (
-            <ExternalButton href={url} text={t("github.apps.addPermissions")} />
-          ) : null}
-          <CopyButton
-            value={note}
-            variant="ghost"
-            size="sm"
-            className={noteButton}
-            icon="none"
-            label={t("github.apps.copyOwnerNote")}
-            copiedLabel={t("github.copied")}
-          />
-        </div>
-      ) : null}
+      <div className="flex flex-wrap items-center gap-2">
+        {url ? (
+          <ExternalButton href={url} text={t("github.apps.addPermissions")} />
+        ) : null}
+        <CopyButton
+          value={note}
+          variant="ghost"
+          size="sm"
+          className={noteButton}
+          icon="none"
+          label={t("github.apps.copyOwnerNote")}
+          copiedLabel={t("github.copied")}
+        />
+      </div>
     </div>
   );
 }
@@ -841,11 +807,9 @@ function NeedBlock({
 function PendingBlock({
   connection,
   pending,
-  canManage,
 }: {
-  readonly connection: GitHubSettingsConnection;
+  readonly connection: NamedConnection;
   readonly pending: readonly GitHubSettingsInstallation[];
-  readonly canManage: boolean;
 }) {
   const { t } = useI18n();
   const missing = new Set(
@@ -879,17 +843,15 @@ function PendingBlock({
           permissions,
         })}
       </Text>
-      {canManage ? (
-        <CopyButton
-          value={note}
-          variant="ghost"
-          size="sm"
-          className={cn(noteButton, "w-fit")}
-          icon="none"
-          label={t("github.apps.copyInstallNote")}
-          copiedLabel={t("github.copied")}
-        />
-      ) : null}
+      <CopyButton
+        value={note}
+        variant="ghost"
+        size="sm"
+        className={cn(noteButton, "w-fit")}
+        icon="none"
+        label={t("github.apps.copyInstallNote")}
+        copiedLabel={t("github.copied")}
+      />
     </div>
   );
 }
@@ -919,8 +881,8 @@ function ExternalButton({
 
 /** Disconnecting an App, with what goes with it read first. */
 const otherAuthors = (
-  connections: readonly GitHubSettingsConnection[],
-  connection: GitHubSettingsConnection | null,
+  connections: readonly NamedConnection[],
+  connection: NamedConnection | null,
 ) =>
   connections.filter(
     (held) =>
@@ -935,8 +897,8 @@ function RemoveApp({
   onOutcome,
   onRemoved,
 }: {
-  readonly connection: GitHubSettingsConnection | null;
-  readonly connections: readonly GitHubSettingsConnection[];
+  readonly connection: NamedConnection | null;
+  readonly connections: readonly NamedConnection[];
   readonly onClose: () => void;
   readonly onOutcome: OnOutcome;
   readonly onRemoved: () => Promise<void>;
@@ -1028,7 +990,7 @@ function RemoveApp({
 }
 
 type Row = {
-  readonly connection: GitHubSettingsConnection;
+  readonly connection: NamedConnection;
   readonly installation: GitHubSettingsInstallation;
 };
 
@@ -1037,11 +999,10 @@ function Installations({
   connections,
   onOutcome,
 }: {
-  readonly connections: readonly GitHubSettingsConnection[];
+  readonly connections: readonly NamedConnection[];
   readonly onOutcome: OnOutcome;
 }) {
   const { t, locale } = useI18n();
-  const canManage = useHasPermission("workspace.manage");
   const rows: Row[] = connections
     .flatMap((connection) =>
       connection.installations.map((installation) => ({
@@ -1067,7 +1028,7 @@ function Installations({
       titleAs="h3"
       title={t("github.table.title")}
       description={t("github.table.hint")}
-      actions={canManage && rows.length > 0 ? addAccount : null}
+      actions={rows.length > 0 ? addAccount : null}
     >
       {body}
     </SettingsSection>
@@ -1079,7 +1040,7 @@ function Installations({
         framed
         size="sm"
         title={t("github.table.empty")}
-        action={canManage ? addAccount : undefined}
+        action={addAccount}
       />,
     );
   }
@@ -1127,40 +1088,36 @@ function Installations({
               >
                 {t("github.table.type")}
               </TableHead>
-              {canManage ? (
-                <TableHead
-                  scope="col"
-                  ratio={0}
-                  variant="numeric"
-                  className="max-md:hidden"
-                >
-                  {t("github.table.repositories")}
-                </TableHead>
-              ) : null}
+              <TableHead
+                scope="col"
+                ratio={0}
+                variant="numeric"
+                className="max-md:hidden"
+              >
+                {t("github.table.repositories")}
+              </TableHead>
               <TableHead scope="col" ratio={1} className="max-md:hidden">
                 {t("github.table.app")}
               </TableHead>
-              {canManage ? (
-                <TableHead scope="col" ratio={1.2} className="max-md:hidden">
-                  {t("github.table.connectedBy")}
-                </TableHead>
-              ) : null}
+              <TableHead scope="col" ratio={1.2} className="max-md:hidden">
+                {t("github.table.connectedBy")}
+              </TableHead>
               <TableHead scope="col" ratio={0} variant="nowrap">
                 {t("github.table.status")}
               </TableHead>
-              {canManage ? (
-                <TableHead scope="col" ratio={0} variant="actions">
-                  <span className="sr-only">{t("github.table.menu")}</span>
-                </TableHead>
-              ) : null}
+              <TableHead scope="col" ratio={0} variant="actions">
+                <span className="sr-only">{t("github.table.menu")}</span>
+              </TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
             {rows.map(({ connection, installation }) => {
               const label = `${installation.account} · ${connection.name}`;
-              const moved = canManage
-                ? [type(installation), repos(installation), connection.name]
-                : [type(installation), connection.name];
+              const moved = [
+                type(installation),
+                repos(installation),
+                connection.name,
+              ];
               return (
                 <TableRow
                   key={`${connection.connection_id}:${installation.id}`}
@@ -1176,13 +1133,11 @@ function Installations({
                       <Text as="span" variant="meta" className="md:hidden">
                         {moved.filter(Boolean).join(" · ")}
                       </Text>
-                      {canManage ? (
-                        <Text as="span" variant="meta" className="md:hidden">
-                          {t("github.table.connectedLine", {
-                            by: connectedBy(installation),
-                          })}
-                        </Text>
-                      ) : null}
+                      <Text as="span" variant="meta" className="md:hidden">
+                        {t("github.table.connectedLine", {
+                          by: connectedBy(installation),
+                        })}
+                      </Text>
                     </RowLines>
                   </TableCell>
                   <TableCell variant="nowrap" className="max-md:hidden">
@@ -1190,45 +1145,39 @@ function Installations({
                       {type(installation)}
                     </Text>
                   </TableCell>
-                  {canManage ? (
-                    <TableCell variant="numeric" className="max-md:hidden">
-                      {repos(installation)}
-                    </TableCell>
-                  ) : null}
+                  <TableCell variant="numeric" className="max-md:hidden">
+                    {repos(installation)}
+                  </TableCell>
                   <TableCell className="max-md:hidden">
                     {connection.name}
                   </TableCell>
-                  {canManage ? (
-                    <TableCell className="max-md:hidden">
-                      {connectedBy(installation)}
-                    </TableCell>
-                  ) : null}
+                  <TableCell className="max-md:hidden">
+                    {connectedBy(installation)}
+                  </TableCell>
                   <TableCell variant="nowrap">
                     <InstallationBadge installation={installation} />
                   </TableCell>
-                  {canManage ? (
-                    <TableCell variant="actions">
-                      {installation.detail?.html_url ? (
-                        <RowMenu
-                          label={t("github.table.rowMenu", { name: label })}
-                        >
-                          {(close) => (
-                            <RowMenuLink
-                              href={installation.detail?.html_url ?? GITHUB_WEB}
-                              newTabLabel={t("github.newTab")}
-                              onSelect={close}
-                            >
-                              {t(
-                                installation.status === "approval_pending"
-                                  ? "github.table.approve"
-                                  : "github.table.manage",
-                              )}
-                            </RowMenuLink>
-                          )}
-                        </RowMenu>
-                      ) : null}
-                    </TableCell>
-                  ) : null}
+                  <TableCell variant="actions">
+                    {installation.detail?.html_url ? (
+                      <RowMenu
+                        label={t("github.table.rowMenu", { name: label })}
+                      >
+                        {(close) => (
+                          <RowMenuLink
+                            href={installation.detail?.html_url ?? GITHUB_WEB}
+                            newTabLabel={t("github.newTab")}
+                            onSelect={close}
+                          >
+                            {t(
+                              installation.status === "approval_pending"
+                                ? "github.table.approve"
+                                : "github.table.manage",
+                            )}
+                          </RowMenuLink>
+                        )}
+                      </RowMenu>
+                    ) : null}
+                  </TableCell>
                 </TableRow>
               );
             })}
@@ -1270,7 +1219,7 @@ function Repositories({
   connections,
   onOpen,
 }: {
-  readonly connections: readonly GitHubSettingsConnection[];
+  readonly connections: readonly NamedConnection[];
   readonly onOpen: (from: HTMLElement) => void;
 }) {
   const { t, locale } = useI18n();

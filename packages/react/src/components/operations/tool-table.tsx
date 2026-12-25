@@ -69,9 +69,9 @@ export function ToolTable({
     calls: format.count(tool.calls),
     failed: format.count(tool.failed),
     failureRate: format.percent(tool.failed, tool.calls),
-    median: format.elapsed(tool.median_ms),
-    max: format.elapsed(tool.max_ms),
-    total: format.elapsed(tool.total_ms),
+    median: format.toolTime(tool.median_ms),
+    max: format.toolTime(tool.max_ms),
+    total: format.toolTime(tool.total_ms),
   });
   return (
     <UsageCard

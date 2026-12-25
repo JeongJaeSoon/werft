@@ -7,8 +7,9 @@ export type RowActionProps = Omit<ButtonProps, "size" | "variant"> & {
   /**
    * `outline` for an ordinary action, `danger` for one that deletes, revokes,
    * disconnects or removes access, `default` for the one next step the row
-   * asks for. Dropping an item from an unsaved draft and declining a request
-   * are not `danger`. `destructive`, filled red, is the danger zone's own:
+   * asks for. Dropping an item from an unsaved draft, declining a request and
+   * what a person can redo for themselves, such as signing out or unlinking
+   * their own account, are not `danger`. `destructive`, filled red, is the danger zone's own:
    * a list or table row keeps the quieter `danger`.
    */
   readonly variant?:

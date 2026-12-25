@@ -50,7 +50,7 @@ export KUBECONFIG="$HOME/.kube/werft-try"
 kubectl config current-context
 ```
 
-출력이 `kind-werft-try`이면 같은 셸에서 바로 [3. chart 시험용 DB와 object store](#3-chart-시험용-db와-object-store)로 진행한다. 모델 key는 Secret에 넣지 않고 첫 admin이 콘솔에서 등록한다.
+출력이 `kind-werft-try`이면 같은 셸에서 바로 [3. chart 시험용 DB와 object store](#3-chart-시험용-db와-object-store)로 진행한다. 모델 key는 Secret에 넣지 않고 첫 어드민이 콘솔에서 등록한다.
 
 ### 3. chart 시험용 DB와 object store
 
@@ -193,7 +193,7 @@ else
 fi
 ```
 
-`/readyz` 본문의 database·schema·config가 ok이고 `/readyz`와 `/docs`가 모두 200이면 빈 설치 준비가 끝났다. 첫 admin을 만들 때는 port-forward를 다시 띄운 뒤 [첫 admin 만들기](/run-server/self-hosting/users-and-keys#1-첫-admin-만들기)의 Kubernetes 명령을 실행하고, 끝나면 `kill "$PF"`로 닫는다.
+`/readyz` 본문의 database·schema·config가 ok이고 `/readyz`와 `/docs`가 모두 200이면 빈 설치 준비가 끝났다. 첫 어드민을 만들 때는 port-forward를 다시 띄운 뒤 [첫 어드민 만들기](/run-server/self-hosting/users-and-keys#1-첫-admin-만들기)의 Kubernetes 명령을 실행하고, 끝나면 `kill "$PF"`로 닫는다.
 
 ```bash
 kubectl -n werft port-forward svc/werft-api 13000:3000 &
@@ -203,7 +203,7 @@ until curl --max-time 2 -fsS -o /dev/null http://127.0.0.1:13000/readyz; do slee
 
 ### Compose + LocalStack 확인
 
-`scripts/test-ops.sh status`, `/readyz` 200, `/docs` 200을 확인하고 [첫 admin과 key](/run-server/self-hosting/users-and-keys)로 인증을 점검한다. 두 시험 경로 모두 운영 S3 권한과 데이터가 있는 복원은 증명하지 않는다.
+`scripts/test-ops.sh status`, `/readyz` 200, `/docs` 200을 확인하고 [첫 어드민과 key](/run-server/self-hosting/users-and-keys)로 인증을 점검한다. 두 시험 경로 모두 운영 S3 권한과 데이터가 있는 복원은 증명하지 않는다.
 
 ## 자주 막히는 곳
 

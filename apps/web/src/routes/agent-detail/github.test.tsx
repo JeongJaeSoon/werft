@@ -638,6 +638,122 @@ describe("에이전트 GitHub 탭", () => {
     ).toBe(true);
   });
 
+  test("막힌 까닭 뒤에 어드민에게는 설정 화면 링크가, 어드민이 아닌 에이전트 관리자에게는 요청하라는 말이 온다", async () => {
+    const { server } = await activeAgent();
+    const reason = <R,>(r: R) => ({ available: false, reason: r });
+    const [sandbox] = TAB.options.repositories;
+    if (!sandbox) throw new Error("fixture");
+    const manager = memberMe();
+    const refused: components["schemas"]["Receipt"] = {
+      id: RECEIPT_ID,
+      operation: "review_pull_request",
+      target_ref: {
+        resource: { kind: "agent", id: AGENT_ID },
+        workspace_id: null,
+      },
+      status: "failed",
+      result: { reason_code: "ambiguous_app" },
+      error: null,
+      created_at: "2026-10-30T00:00:00.000Z",
+      updated_at: "2026-10-30T00:00:00.000Z",
+    };
+    const show = (who: ReturnType<typeof me>, unavailable: string) =>
+      renderAt(
+        DETAIL,
+        routesFor(
+          server,
+          {
+            ...TAB,
+            github: { ...SETTINGS, repositories: [] },
+            selected_repositories: [],
+            options: {
+              ...TAB.options,
+              repositories: [],
+              features: {
+                ...TAB.options.features,
+                workflows: reason("app_permission_missing" as const),
+                merge: reason("over_workspace_ceiling" as const),
+                review: reason("no_reviewer_app" as const),
+              },
+            },
+          },
+          {
+            "GET /v1/auth/me": () => json(200, who),
+            [`GET ${PATH}/admins`]: () =>
+              json(200, {
+                users: [
+                  { user_id: manager.user?.id, name: "Kim", email: null },
+                ],
+                teams: [],
+              }),
+            [`GET ${PATH}/github/activity`]: () =>
+              json(200, { items: [refused], receipt_repositories: [] }),
+            [`GET ${PATH}/github/repositories`]: () =>
+              json(200, {
+                installations: [],
+                installation_id: null,
+                page: 1,
+                per_page: 30,
+                total_count: 0,
+                repositories: [],
+                unavailable,
+              }),
+          },
+        ),
+      );
+    const links = () =>
+      screen
+        .queryAllByRole("link")
+        .filter(
+          (link) =>
+            link.getAttribute("href") ===
+            "/settings/workspace/integrations/github",
+        ).length;
+
+    for (const [unavailable, why] of [
+      ["no_author_app", "GitHub가 아직 연결되지 않았습니다."],
+      ["no_installation", "GitHub App이 아직 어디에도 설치되지 않았습니다."],
+      [
+        "installation_suspended",
+        "GitHub App의 설치가 GitHub에서 중지됐습니다.",
+      ],
+    ] as const) {
+      show(manager, unavailable);
+      await screen.findByText(`${why} 어드민에게 요청하세요.`);
+      cleanup();
+    }
+
+    const user = await setupUser();
+    const activity = async () => {
+      await openSection(user, "최근 기록");
+      const table = await screen.findByRole("table", { name: "최근 기록" });
+      return table.textContent;
+    };
+    show(manager, "no_author_app");
+    await screen.findByText(/^GitHub가 아직 연결되지 않았습니다\. /);
+    expect(rowNamed(WORKFLOWS).textContent).toContain(
+      "App에 이 권한이 없습니다. 어드민에게 요청하세요.",
+    );
+    expect(rowNamed("리뷰 승인").textContent).toContain(
+      "어드민에게 요청하세요.",
+    );
+    expect(links()).toBe(0);
+    expect(await activity()).toContain(
+      "App 선택 필요 · 어드민에게 요청하세요.",
+    );
+    cleanup();
+
+    show(me(), "no_author_app");
+    await screen.findByText("작성용 App을 먼저 연결하세요.");
+    expect(rowNamed(WORKFLOWS).textContent).toContain(
+      "설치를 다시 승인하세요. 앱 연동 > GitHub",
+    );
+    expect(document.body.textContent).not.toContain("어드민에게 요청하세요");
+    // The three locked features and the note under them.
+    expect(links()).toBe(4);
+    expect(await activity()).toContain("저장소 관리에서");
+  });
+
   test("작성용 App이 없는 저장소와, 고른 저장소에 리뷰용 App이 없는 리뷰 승인에 App 미설치를 단다", async () => {
     const { server } = await activeAgent();
     const [sandbox, docs] = TAB.options.repositories;

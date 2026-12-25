@@ -118,8 +118,8 @@ describe("the admin sessions table's columns", () => {
     ]);
     // The stop column's heading is there for screen readers only.
     const stopHead = heads[9]?.querySelector(".sr-only");
-    expect(stopHead?.textContent).toBe("관리자 종료");
-    expect(heads[9]?.textContent).toBe("관리자 종료");
+    expect(stopHead?.textContent).toBe("어드민 종료");
+    expect(heads[9]?.textContent).toBe("어드민 종료");
   });
 
   test("each cell's kind; on a phone only the stop button and the cost sum stay beside the title", async () => {
@@ -361,7 +361,7 @@ describe("the admin sessions table's columns", () => {
     const session = summary({ title: "배포 점검" });
     show([session]);
     const button = await screen.findByRole("button", {
-      name: "관리자 종료: 배포 점검",
+      name: "어드민 종료: 배포 점검",
     });
     expect(button.getAttribute("data-size")).toBe("icon-sm");
     for (const token of [
