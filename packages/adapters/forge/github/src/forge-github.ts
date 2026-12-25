@@ -550,7 +550,11 @@ export function createGitHubConnection(
           throw new GitHubCallError(
             "pull request merge",
             sent.status === 409 ? 409 : null,
-            githubReason({ response: sent }).github_reason ?? null,
+            null,
+            null,
+            null,
+            false,
+            githubReason({ response: sent }).github_reason,
           );
         // Answered at once, it was merged before this call did anything.
         if (first.status !== "pending") {

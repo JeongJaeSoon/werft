@@ -54,9 +54,8 @@ function world() {
     >(),
     reviewPages: [[]] as GitHubPullRequestReview[][],
     permissions: {} as Record<string, GitHubRepositoryPermission>,
-    pushes: [] as { branch: string; onItsWay: boolean; replaced: string[] }[],
-    /** How much GitHub had been asked when they were read. */
-    askedBeforePushes: 0,
+    /** Whether some workflow of the repository is on. */
+    activeWorkflow: true,
     share: 1000,
     fail: null as Error | null,
     refuse: null as Error | null,
@@ -99,6 +98,10 @@ function world() {
       called(`permission ${login}`);
       return state.permissions[login] ?? "none";
     },
+    hasActiveWorkflow: async () => {
+      called("workflows");
+      return state.activeWorkflow;
+    },
   };
   const reader = createWaitGitHubReader({
     gate: {
@@ -123,10 +126,6 @@ function world() {
         noted.push(note);
       },
     },
-    branchPushes: async () => {
-      state.askedBeforePushes = asked.length;
-      return state.pushes;
-    },
     now: () => NOW,
   });
   const target = (kind: PullRequestWaitKind) => ({
@@ -135,10 +134,53 @@ function world() {
     pullRequestNumber: 7,
     kind,
   });
-  return { state, reader, target, works, spent, noted, asked };
+  /** A wait on the checks of one commit, as they are armed now. */
+  const onCommit = (commitSha = state.headSha) => ({
+    sessionId: randomUUID() as SessionId,
+    repositoryId: "web",
+    commitSha,
+    kind: "pr_checks" as const,
+  });
+  return { state, reader, target, onCommit, works, spent, noted, asked };
 }
 
-describe("a wait on a pull request's checks", () => {
+describe("a wait on a commit's checks", () => {
+  test("is over when that commit's are, never by those of the commit before it", async () => {
+    const { state, reader, onCommit, asked, works } = world();
+    const before = state.headSha;
+    state.ci.set(before, { checkRuns: [run("lint")] });
+    // Pushed just now: GitHub still answers the pull request's old head.
+    const commit = sha();
+    const waited = onCommit(commit);
+    expect(await reader.read(waited, {})).toEqual({
+      kind: "not_yet",
+      againInMs: MINUTE,
+      baseline: {},
+      ignored: [],
+      noneYet: true,
+    });
+    state.ci.set(commit, { checkRuns: [run("lint", "in_progress", null)] });
+    expect(await reader.read(waited, {})).toEqual({
+      kind: "not_yet",
+      againInMs: MINUTE,
+      baseline: {},
+      ignored: [],
+    });
+    state.ci.set(commit, { checkRuns: [run("lint", "completed", "failure")] });
+    expect(await reader.read(waited, {})).toMatchObject({
+      kind: "happened",
+      seen: { kind: "pr_checks", headSha: commit },
+      facts: { head_sha: commit, failed: ["lint"] },
+    });
+    // No pull request is read for it: there may be none.
+    expect(asked).toEqual(["ci", "ci", "ci"]);
+    expect(works.map(({ purpose }) => purpose)).toEqual(
+      Array(3).fill("actions_read"),
+    );
+  });
+});
+
+describe("a wait on a pull request's checks, armed before checks were waited for by commit", () => {
   test("no check yet, one still running, and a list GitHub cut are not the end", async () => {
     const { state, reader, target } = world();
     for (const ci of [
@@ -153,7 +195,7 @@ describe("a wait on a pull request's checks", () => {
         againInMs: MINUTE,
         baseline: {},
         ignored: [],
-        headBranch: "fix",
+        ...(ci.checkRuns.length === 0 ? { noneYet: true } : {}),
       });
     }
   });
@@ -220,36 +262,6 @@ describe("a wait on a pull request's checks", () => {
     expect(await reader.read(target("pr_checks"), {})).toMatchObject({
       kind: "not_yet",
     });
-  });
-
-  test("the failed checks of a commit the session pushed past are not the end, neither as it arms nor after", async () => {
-    const { state, reader, target, asked } = world();
-    state.ci.set(state.headSha, {
-      checkRuns: [run("unit", "completed", "failure")],
-    });
-    const checks = target("pr_checks");
-    const seen = async () => [
-      (await reader.readToArm({ ...checks, repository: {} })).answer.kind,
-      (await reader.read(checks, {})).kind,
-    ];
-    const push = { branch: "fix", onItsWay: false, replaced: [sha()] };
-    // Asked for in this turn, so GitHub still shows the commit before it.
-    state.pushes = [{ ...push, onItsWay: true }];
-    expect(await seen()).toEqual(["not_yet", "not_yet"]);
-    // Pushed, and GitHub has not moved the pull request's head yet.
-    state.pushes = [{ ...push, replaced: [state.headSha] }];
-    expect(await seen()).toEqual(["not_yet", "not_yet"]);
-    // Its own last commit, or a person's after it.
-    state.pushes = [
-      push,
-      { branch: "another", onItsWay: true, replaced: [state.headSha] },
-    ];
-    expect(await seen()).toEqual(["happened", "happened"]);
-    // Read after the pull request, a push that ends in between goes unseen.
-    asked.length = 0;
-    await reader.read(checks, {});
-    expect(asked).toEqual(["pull", "ci"]);
-    expect(state.askedBeforePushes).toBe(0);
   });
 
   test("many long names leave the facts well under what a row may take, and the count and shape whole", async () => {
@@ -462,10 +474,10 @@ describe("what a read passes and spends", () => {
   });
 
   test("every request is spent before it is sent, and one the share has no room for is sent later, not refused", async () => {
-    for (const [kind, needs] of [
-      ["pr_checks", 3],
-      ["pr_merged", 1],
-      ["pr_review", 2],
+    for (const [kind, needs, sent] of [
+      ["pr_checks", 3, ["pull"]],
+      ["pr_merged", 1, []],
+      ["pr_review", 2, ["reviews 1"]],
     ] as const) {
       const { state, reader, target, spent, asked } = world();
       state.reviewPages = [[review(5, person("mina"))]];
@@ -474,7 +486,7 @@ describe("what a read passes and spends", () => {
         kind: "unread",
         againInMs: 5 * MINUTE,
       });
-      expect(asked).toEqual(kind === "pr_review" ? ["reviews 1"] : []);
+      expect(asked).toEqual([...sent]);
       spent.length = 0;
       state.share = needs;
       expect((await reader.read(target(kind), {})).kind).toBe("not_yet");
@@ -523,11 +535,33 @@ describe("what a read passes and spends", () => {
 });
 
 describe("reading to arm a wait", () => {
+  const COMMIT = sha();
   const arming = (kind: PullRequestWaitKind, repositoryName?: string) => ({
     sessionId: randomUUID() as SessionId,
-    pullRequestNumber: 7,
     kind,
-    repository: repositoryName === undefined ? {} : { repositoryName },
+    repositoryName,
+    ...(kind === "pr_checks"
+      ? { commitSha: COMMIT }
+      : { pullRequestNumber: 7 }),
+  });
+
+  test("a commit with no check is waited on only while some workflow could still make one", async () => {
+    const { state, reader, asked } = world();
+    expect(await reader.readToArm(arming("pr_checks"))).toMatchObject({
+      answer: { kind: "not_yet", noneYet: true },
+    });
+    state.activeWorkflow = false;
+    expect(await reader.readToArm(arming("pr_checks"))).toEqual({
+      repositoryId: "web",
+      answer: { kind: "no_ci" },
+    });
+    // A check of some other kind is CI, whatever the workflows are.
+    state.ci.set(COMMIT, { checkRuns: [run("lint", "queued", null)] });
+    asked.length = 0;
+    expect(await reader.readToArm(arming("pr_checks"))).toMatchObject({
+      answer: { kind: "not_yet" },
+    });
+    expect(asked).toEqual(["ci"]);
   });
 
   test("a review is waited for from the newest there is, whoever left it", async () => {
@@ -562,16 +596,10 @@ describe("reading to arm a wait", () => {
       {
         sessionId,
         repositoryName: "acme/api",
-        purpose: "pull_request_read",
+        purpose: "actions_read",
         actor: null,
       },
       { sessionId, repositoryId: "api", purpose: "actions_read", actor: null },
-      {
-        sessionId,
-        repositoryId: "api",
-        purpose: "pull_request_read",
-        actor: null,
-      },
     ]);
   });
 
@@ -584,32 +612,12 @@ describe("reading to arm a wait", () => {
 
   test("checks already finished are answered as they are, and a refusal is the caller's to say", async () => {
     const { state, reader } = world();
-    state.ci.set(state.headSha, { checkRuns: [run("lint")] });
+    state.ci.set(COMMIT, { checkRuns: [run("lint")] });
     expect(await reader.readToArm(arming("pr_checks"))).toMatchObject({
       answer: { kind: "happened", facts: { failed_count: 0 } },
     });
     const refused = new GitHubGateError("feature_off", null);
     state.refuse = refused;
     await expect(reader.readToArm(arming("pr_checks"))).rejects.toBe(refused);
-  });
-
-  test("with no pull request to read yet, the gate still judges the reads there will be", async () => {
-    const { state, reader, works, asked } = world();
-    const sessionId = randomUUID() as SessionId;
-    const judged = async (kind: PullRequestWaitKind) => {
-      works.length = 0;
-      await reader.judgeReads({ sessionId, repositoryId: "web", kind });
-      return works.map(({ purpose }) => purpose);
-    };
-    expect(await judged("pr_checks")).toEqual([
-      "actions_read",
-      "pull_request_read",
-    ]);
-    expect(await judged("pr_review")).toEqual(["pull_request_read"]);
-    expect(works[0]).toMatchObject({ sessionId, repositoryId: "web" });
-    expect(asked).toEqual([]);
-    const refused = new GitHubGateError("feature_off", null);
-    state.refuse = refused;
-    await expect(judged("pr_checks")).rejects.toBe(refused);
   });
 });

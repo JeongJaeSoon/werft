@@ -29,7 +29,6 @@ import {
   routineRuns,
   routines,
   sessions,
-  turns,
 } from "../schema.ts";
 import {
   attemptRequestersOf,
@@ -273,21 +272,6 @@ export function createPostgresGitHubMcpStore(db: Database): GitHubMcpStore {
 
     spendApproval(input) {
       return spendCallApproval(db, input);
-    },
-
-    async runningTurn(input) {
-      const [turn] = await db
-        .select({ id: turns.id })
-        .from(turns)
-        .where(
-          and(
-            eq(turns.sessionId, input.sessionId),
-            eq(turns.attemptId, input.attemptId),
-            eq(turns.status, "running"),
-          ),
-        )
-        .limit(1);
-      return turn?.id ?? null;
     },
 
     recordToolCall(input): Promise<GitHubToolCallOutcome> {

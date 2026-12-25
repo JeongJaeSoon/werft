@@ -101,14 +101,6 @@ describe("GitHub pull requests", () => {
 
     expect(await forge.findPullRequestForBranch(head)).toEqual(pull);
     expect(await forge.findPullRequestForBranch("agent/none")).toBeNull();
-    expect(await forge.findPullRequestsForBranch("agent/none")).toEqual([]);
-    expect(await forge.findPullRequestsForBranch(head)).toEqual([
-      expect.objectContaining({
-        ...pull,
-        body: "What the session did.",
-        headRepository: "acme/app",
-      }),
-    ]);
     // GitHub answers 422 for the open head; the one it names is answered,
     // as not created by this call.
     expect(
@@ -123,19 +115,17 @@ describe("GitHub pull requests", () => {
     expect(github.tokenRequests.length - tokensBefore).toBe(1);
 
     const seen: string[] = [];
-    await forge.updatePullRequestBody(opened.number, (current) => {
-      seen.push(current);
-      return `${current}\n\ntail`;
+    await forge.updatePullRequest(opened.number, {
+      edit: (current) => {
+        seen.push(current);
+        return `${current}\n\ntail`;
+      },
     });
     expect(seen).toEqual(["What the session did."]);
     expect(github.pullRequests("acme", "app")[0]?.body).toBe(
       "What the session did.\n\ntail",
     );
-    await forge.updatePullRequestBody(
-      opened.number,
-      (current) => current,
-      "Retitled",
-    );
+    await forge.updatePullRequest(opened.number, { title: "Retitled" });
     expect(github.pullRequests("acme", "app")[0]).toMatchObject({
       title: "Retitled",
       body: "What the session did.\n\ntail",
@@ -144,20 +134,20 @@ describe("GitHub pull requests", () => {
       github.apiRequests.filter((request) => request.method === "PATCH").at(-1)
         ?.body,
     ).toEqual({ title: "Retitled" });
-    // An edit that answers null stops the write: no PATCH, not even the title.
+    // What GitHub holds already is not sent again.
     const patches = github.apiRequests.filter(
       (request) => request.method === "PATCH",
     ).length;
-    await forge.updatePullRequestBody(opened.number, () => null, "Stopped");
+    await forge.updatePullRequest(opened.number, {
+      edit: (current) => current,
+      title: "Retitled",
+      state: "open",
+    });
     expect(
       github.apiRequests.filter((request) => request.method === "PATCH"),
     ).toHaveLength(patches);
-    expect(github.pullRequests("acme", "app")[0]?.title).toBe("Retitled");
-    expect((await forge.getPullRequest(opened.number)).pullRequest.body).toBe(
-      "What the session did.\n\ntail",
-    );
     await expect(
-      forge.updatePullRequestBody(999, (current) => current),
+      forge.updatePullRequest(999, { title: "None" }),
     ).rejects.toThrow();
   });
 
@@ -357,13 +347,18 @@ describe("GitHub pull requests", () => {
       const forge = await appForgeAt(stub.port);
       return { forge, seen, stop: () => stub.stop(true) };
     }
-    const merge = (forge: Awaited<ReturnType<typeof scripted>>["forge"]) =>
-      forge.mergePullRequest({ number: 7, sha: SHA });
+    const merge = (
+      forge: Awaited<ReturnType<typeof scripted>>["forge"],
+      method: "squash" | "rebase" = "squash",
+    ) => forge.mergePullRequest({ number: 7, sha: SHA, method });
 
-    test("asks for a squash of that head as a direct merge that bypasses no rule", async () => {
-      const github = await scripted([202, pending()], [merged]);
+    test("asks for that head, merged the way it is told, as a direct merge that bypasses no rule", async () => {
+      const github = await scripted(
+        [202, pending({ merge_method: "rebase" })],
+        [merged],
+      );
       try {
-        expect(await merge(github.forge)).toEqual({
+        expect(await merge(github.forge, "rebase")).toEqual({
           merged: true,
           sha: MERGED,
         });
@@ -372,7 +367,7 @@ describe("GitHub pull requests", () => {
             method: "PUT",
             path: "/repos/acme/app/pulls/7/merge-async",
             body: {
-              merge_method: "squash",
+              merge_method: "rebase",
               merge_action: "direct_merge",
               bypass_rules: false,
               sha: SHA,
@@ -421,7 +416,7 @@ describe("GitHub pull requests", () => {
         try {
           const forge = await appForgeAt(stub.port);
           const error = await forge
-            .mergePullRequest({ number: 7, sha: SHA })
+            .mergePullRequest({ number: 7, sha: SHA, method: "squash" })
             .catch((caught: unknown) => caught);
           expect(error).toBeInstanceOf(Error);
           expect(seen).toEqual(["PUT"]);
@@ -529,15 +524,17 @@ describe("GitHub pull requests", () => {
       }
     });
 
-    test("a refusal reaches the caller as a status, without what GitHub echoed", async () => {
+    test("a refusal reaches the caller as a status and GitHub's reason apart, for the caller to clean", async () => {
       for (const status of [400, 404, 409, 422]) {
-        const github = await scripted([status, { message: "secret echo" }]);
+        const said = "At least 1 approving review is required";
+        const github = await scripted([status, { message: said }]);
         try {
           const error = await merge(github.forge).catch(
             (caught: unknown) => caught,
           );
-          expect(error).toMatchObject({ status });
-          expect(JSON.stringify(error)).not.toContain("secret echo");
+          expect(error).toMatchObject({ status, said });
+          // What a log line takes.
+          expect(String(error)).not.toContain(said);
         } finally {
           await github.stop();
         }
@@ -887,14 +884,16 @@ describe("reading a pull request for the outcome refresher", () => {
     const { forge } = await appForge();
     try {
       const before = github.apiRequests.length;
-      const closed = await forge.setPullRequestState(1, "closed");
+      const closed = await forge.updatePullRequest(1, { state: "closed" });
       expect(closed).toMatchObject({ number: 1, state: "closed", head });
       expect(closed.closedAt).not.toBeNull();
       expect((await forge.getPullRequest(1)).pullRequest.state).toBe("closed");
-      expect(await forge.setPullRequestState(1, "open")).toMatchObject({
-        state: "open",
-        closedAt: null,
-      });
+      expect(await forge.updatePullRequest(1, { state: "open" })).toMatchObject(
+        {
+          state: "open",
+          closedAt: null,
+        },
+      );
       expect(
         github.apiRequests
           .slice(before)
@@ -904,7 +903,9 @@ describe("reading a pull request for the outcome refresher", () => {
 
       github.setPullRequestState("acme", "app", 1, "merged");
       expect(
-        await forge.setPullRequestState(1, "closed").catch((error) => error),
+        await forge
+          .updatePullRequest(1, { state: "open" })
+          .catch((error: unknown) => error),
       ).toBeInstanceOf(ForgeCredentialError);
     } finally {
       github.setPullRequestState("acme", "app", 1, "open");
