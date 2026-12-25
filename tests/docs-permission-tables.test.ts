@@ -596,11 +596,15 @@ describe("who sees a session", () => {
     };
     const firstTeam = await team(first);
     const secondTeam = await team(second);
-    const manage = (managingTeamId: string) =>
-      db
+    const manage = async (managingTeamId: string) => {
+      // PGlite's clock counts milliseconds: a session made in the same one
+      // would be the next team's.
+      await Bun.sleep(2);
+      await db
         .update(schema.agents)
         .set({ managingTeamId })
         .where(eq(schema.agents.id, agentId));
+    };
     const session = async () => {
       const id = randomUUID();
       await db.insert(sessions).values({

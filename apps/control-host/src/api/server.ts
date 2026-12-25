@@ -7,7 +7,6 @@ import {
   createDatabaseAgentAuthority,
   createPostgresAchievementJudgments,
   createPostgresAchievementRuleStore,
-  createPostgresAgentAdminStore,
   createPostgresAgentCallerLimitsStore,
   createPostgresAgentGitHubStore,
   createPostgresAgentIdentityStore,
@@ -41,7 +40,6 @@ import {
   createPostgresLoginProviderAdminStore,
   createPostgresLoginProviderStore,
   createPostgresLoginSettingsStore,
-  createPostgresManagingTeamStore,
   createPostgresMcpEgressStore,
   createPostgresMemberStore,
   createPostgresMemoryStore,
@@ -111,7 +109,6 @@ import {
   conversationCallGates,
   createAchievementJudge,
   createAchievementRuleService,
-  createAgentAdminService,
   createAgentCallerLimitsService,
   createAgentGitHubService,
   createAgentIdentityService,
@@ -136,7 +133,6 @@ import {
   createInviteService,
   createJudgmentReviewService,
   createLinkedAccountService,
-  createManagingTeamService,
   createMemberService,
   createMemoryService,
   createOutcomeRefresher,
@@ -1349,14 +1345,6 @@ carryOperatorPrivateOnStart({
   // The same for repositories' git hosts.
   repositories: createRepositoryNetworkCarry(db),
 });
-const agentAdmins = createAgentAdminService({
-  authorization,
-  store: createPostgresAgentAdminStore(db),
-});
-const managingTeams = createManagingTeamService({
-  authorization,
-  store: createPostgresManagingTeamStore(db),
-});
 const agentUsage = createAgentUsageService({
   authorization,
   store: createPostgresAgentUsageStore(db),
@@ -2289,8 +2277,8 @@ const app = createApiApp({
     registerTeamRoutes(
       router,
       access.teams,
-      agentAdmins,
-      managingTeams,
+      access.agentAdmins,
+      access.managingTeams,
       slackChannels,
     );
     registerPermissionRoutes(router, access.permissions);

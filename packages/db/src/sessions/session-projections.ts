@@ -104,6 +104,24 @@ export const linkedSessionNarrowed = condition(
       AND nsh.scope NOT IN ('workspace', 'private_channel'))`,
 );
 
+/** The columns a new session keeps of the repository it works in, if any. */
+export const repositoryColumns = (
+  repository: NonNullable<AcceptSessionInput["repository"]>,
+) =>
+  repository === "none"
+    ? {
+        repositoryMode: "none" as const,
+        repositoryId: null,
+        repoUrl: null,
+        branch: null,
+      }
+    : {
+        repositoryMode: "repository" as const,
+        repositoryId: repository.id,
+        repoUrl: repository.url,
+        branch: repository.branch,
+      };
+
 /** The columns a new session keeps of the channels it is told of. */
 export const toldColumns = (told: AcceptSessionInput["closedToGuests"]) => ({
   closedToGuests: told !== undefined,

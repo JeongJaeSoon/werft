@@ -73,6 +73,10 @@ import {
 } from "./image-runtime.ts";
 import { nextInputStops } from "./next-input-stops.ts";
 import {
+  cancelledRequestSchema,
+  controlIntentSchema,
+} from "./pending-control.ts";
+import {
   replacedBaseSchema,
   stashLeftOutSchema,
   unrestoredPathsSchema,
@@ -80,7 +84,6 @@ import {
 import { workerReportRoutes } from "./report-routes.ts";
 import { toolDecisionsFieldSchema } from "./tool-call-audit.ts";
 import {
-  BOUNDARY_STOP_REASON_VALUES,
   TURN_BUDGET_EXCEEDED_REASON,
   TURN_INPUT_WAIT_PARKED_REASON,
 } from "./turn-reasons.ts";
@@ -94,6 +97,7 @@ export * from "./claim-git-identity.ts";
 export * from "./claim-session.ts";
 export * from "./image-packages.ts";
 export * from "./image-runtime.ts";
+export * from "./pending-control.ts";
 export * from "./ready-left-out.ts";
 export * from "./startup-report.ts";
 export * from "./tool-call-audit.ts";
@@ -1059,23 +1063,6 @@ export const pendingControlRequestSchema = workerScopeSchema
     boundary_stop_declined: turnIdSchema.optional(),
   })
   .strict();
-// `park` is a pause the platform asked for because the turn's requests went
-// unanswered: unlike `pause` it does not wait for the turn to end. The worker
-// cancels the open callbacks, interrupts the turn, finalizes it interrupted
-// with TURN_INPUT_WAIT_PARKED_REASON and its checkpoint, and releases with
-// `pause_control_id: control_id`; or it declines (parkDeclinedRequest) before
-// it touches the turn. Only a server that parks sends it, and a worker older
-// than the kind refuses the whole response, so workers deploy first.
-// `boundary_stop` asks the turn it names to stop before its next tool, for
-// `reason`: the open model request is finished, never cut, and a turn that
-// ends first is left as it ended. Sent only to a worker that announced it.
-export const controlIntentSchema = z.object({
-  control_id: z.string().min(1),
-  kind: z.enum(["interrupt", "pause", "park", "boundary_stop"]),
-  target_turn_id: turnIdSchema.nullable(),
-  issued_at: timestampSchema,
-  reason: z.enum(BOUNDARY_STOP_REASON_VALUES).optional(),
-});
 // In ascending sequence order.
 export const pendingControlResponseSchema = z.object({
   control: controlIntentSchema.nullable(),
@@ -1094,13 +1081,8 @@ export const pendingControlResponseSchema = z.object({
   // Repositories the agent attached that no worker has reported fetching
   // yet, handed out again until one does. Absent from an older server.
   attachments: z.array(repositoryAttachOrderSchema).optional(),
-  // Open requests the platform cancelled while their turn runs on: the
-  // worker denies each callback with `message`. Handed out again until the
-  // worker settles it. Absent when there is none and from an older server; a
-  // worker that does not read it holds the callback until it expires.
-  cancelled: z
-    .array(z.object({ request_id: requestIdSchema, message: z.string() }))
-    .optional(),
+  // Absent when there is none and from an older server.
+  cancelled: z.array(cancelledRequestSchema).optional(),
 });
 
 // The worker will not park after all, and says so before it has cancelled a

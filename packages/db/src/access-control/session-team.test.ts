@@ -77,11 +77,15 @@ async function world() {
     .set({ activeReleaseId: releaseId })
     .where(eq(agents.id, agentId));
 
-  const moveTo = (team: "a" | "b") =>
-    db
+  const moveTo = async (team: "a" | "b") => {
+    // PGlite's clock counts milliseconds: a session made in the same one would
+    // be the next team's.
+    await Bun.sleep(2);
+    await db
       .update(agents)
       .set({ managingTeamId: teams[team] })
       .where(eq(agents.id, agentId));
+  };
   const session = async () => {
     const [row] = await db
       .insert(sessions)

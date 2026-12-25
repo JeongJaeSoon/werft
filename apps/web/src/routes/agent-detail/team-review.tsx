@@ -127,18 +127,37 @@ export function TeamReview({
   if (!review || review.to_review.length === 0) return null;
 
   const { cut } = review;
-  const counts: Record<ManagingTeamReviewPart, number> = {
-    connections:
-      cut.secrets.length + cut.addresses.length + cut.mcp_servers.length,
-    repositories: cut.repositories.length,
-    routines: review.paused_routine_count,
-    api_keys: review.earlier_api_key_count,
-  };
-  const open: Record<ManagingTeamReviewPart, () => void> = {
-    connections: () => onOpenTab("connect"),
-    repositories: () => onOpenTab("github"),
-    routines: () => onOpenTab("routines"),
-    api_keys: () => void navigate({ to: "/account", hash: "agent-keys" }),
+  const parts: Record<
+    ManagingTeamReviewPart,
+    { title: string; hint: string; label: string; open: () => void }
+  > = {
+    connections: {
+      title: t("teamReview.connections", {
+        count:
+          cut.secrets.length + cut.addresses.length + cut.mcp_servers.length,
+      }),
+      hint: t("teamReview.connectionsHint"),
+      label: t("teamReview.connectionsOpen"),
+      open: () => onOpenTab("connect"),
+    },
+    repositories: {
+      title: t("teamReview.repositories", { count: cut.repositories.length }),
+      hint: t("teamReview.repositoriesHint"),
+      label: t("teamReview.repositoriesOpen"),
+      open: () => onOpenTab("github"),
+    },
+    routines: {
+      title: t("teamReview.routines", { count: review.paused_routine_count }),
+      hint: t("teamReview.routinesHint"),
+      label: t("teamReview.routinesOpen"),
+      open: () => onOpenTab("routines"),
+    },
+    api_keys: {
+      title: t("teamReview.keys", { count: review.earlier_api_key_count }),
+      hint: t("teamReview.keysHint"),
+      label: t("teamReview.keysOpen"),
+      open: () => void navigate({ to: "/account", hash: "agent-keys" }),
+    },
   };
   const done = [
     review.removed_admins.length > 0
@@ -161,20 +180,20 @@ export function TeamReview({
         from: review.from.name,
       })}
       rows={review.to_review.map((part) => {
-        const words = part === "api_keys" ? "keys" : part;
+        const { title, hint, label, open } = parts[part];
         return (
           <SettingRow
             key={part}
-            title={t(`teamReview.${words}`, { count: counts[part] })}
-            description={t(`teamReview.${words}Hint`)}
+            title={title}
+            description={hint}
             actions={
               <RowAction
                 onClick={() => {
                   mark.mutate({ part, changed_at: review.changed_at });
-                  open[part]();
+                  open();
                 }}
               >
-                {t(`teamReview.${words}Open`)}
+                {label}
               </RowAction>
             }
           />
