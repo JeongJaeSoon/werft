@@ -21,7 +21,6 @@ const LINE = {
   port: 443,
   network: "public" as const,
   first_allowed_at: "2026-12-08T00:00:00.000Z",
-  last_at: "2026-12-08T00:05:00.000Z",
   connections: 2,
   bytes_sent: 10,
   bytes_received: 20,
@@ -68,13 +67,20 @@ function setup(options: {
       sessionAgent: async () => options.agentId,
       listOfSession: async (input) => {
         listed.push(input);
-        return { items: [{ ...LINE, turn_id: "1" }], nextCursor: "next" };
+        return {
+          items: [
+            { ...LINE, last_at: "2026-12-08T00:05:00.000Z", turn_id: "1" },
+          ],
+          nextCursor: "next",
+        };
       },
       requests: async () => ({ items: [], nextCursor: null }),
       summaries: async (input) => {
         summarized.push(input);
         return {
-          items: [{ ...LINE, agent_id: AGENT, turns: 1 }],
+          items: [
+            { ...LINE, last_on: "2026-12-08", agent_id: AGENT, turns: 1 },
+          ],
           nextCursor: null,
         };
       },
@@ -101,7 +107,10 @@ describe("a session's reached addresses", () => {
         cursor: "abc",
         limit: 20,
       }),
-    ).toEqual({ items: [{ ...LINE, turn_id: "1" }], next_cursor: "next" });
+    ).toEqual({
+      items: [{ ...LINE, last_at: "2026-12-08T00:05:00.000Z", turn_id: "1" }],
+      next_cursor: "next",
+    });
     expect(asked).toEqual([
       { action: "session.read", kind: "session", id: SESSION },
       { action: "egress_access.read", kind: "agent", id: AGENT },

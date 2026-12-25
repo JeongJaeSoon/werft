@@ -31,8 +31,6 @@ const egressAccessLineSchema = z.object({
   port: z.number().int().min(1).max(65535),
   network: z.enum(["public", "private"]),
   first_allowed_at: timestampSchema,
-  /** When a connection or bytes were last reported. */
-  last_at: timestampSchema,
   /** Tunnels that stood, or requests for plain HTTP, git and packages. 0 until the proxy reports. */
   connections: z.number().int().nonnegative(),
   bytes_sent: z.number().int().nonnegative(),
@@ -49,6 +47,8 @@ export const ALLOWED_BY_PUBLIC_WEB_READ = "public:web_read";
 export const sessionEgressAccessSchema = egressAccessLineSchema.extend({
   /** Null for a way out outside a turn, such as the clone a session starts with. */
   turn_id: turnIdSchema.nullable(),
+  /** When a connection or bytes were last reported. */
+  last_at: timestampSchema,
   /**
    * What opened a `forward` address other than a row for its exact host: the
    * wildcard row's host (`*.example.com`), or `public:web_read` when no row
@@ -70,6 +70,8 @@ export const listSessionEgressAccessesResponseSchema = pageSchema(
 export const egressAccessSummarySchema = egressAccessLineSchema.extend({
   /** Null for sessions that ran without an agent. */
   agent_id: z.uuid().nullable(),
+  /** The UTC date a connection or bytes were last reported. */
+  last_on: z.iso.date(),
   /** The turns that reached it; a way out outside a turn counts none. */
   turns: z.number().int().nonnegative(),
 });

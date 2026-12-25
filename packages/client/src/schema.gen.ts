@@ -3977,7 +3977,7 @@ export interface paths {
         };
         /**
          * List API connections
-         * @description Workspace administrators can list the workspace's connections: their hosts, their fields, who last changed them, the UTC date a key last went out, the agents it went out for in the last 7 days (`used_by`) and the agents that use their own connection in its place (`replaced_by`). No key or part of a key is returned.
+         * @description Workspace administrators can list the workspace's connections: their hosts, their fields, whether a key is saved (`has_key`), who last changed them, the UTC date a key last went out, the agents it went out for in the last 7 days (`used_by`) and the agents that use their own connection in its place (`replaced_by`). `closes_on_delete` says which addresses a delete would close: on a host, for every agent with nothing of its own for it; on an agent of `replaced_by`, where its own key goes only because this connection opens the address. No key or part of a key is returned.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope.
          */
@@ -4049,7 +4049,7 @@ export interface paths {
         };
         /**
          * List an agent's API connections
-         * @description Agent administrators can list the agent's own connections and the workspace's. A workspace connection that shares a variable name with one of the agent's is marked overridden: the agent's sessions do not use it. Each address says in `open` whether the agent's requests can carry the connection's key to it as the settings stand. `last_used_on` is the UTC date the key last went out for this agent. No key or part of a key is returned.
+         * @description Agent administrators can list the agent's own connections and the workspace's. A workspace connection that shares a variable name with one of the agent's is marked overridden: the agent's sessions do not use it. Each address says in `open` whether the agent's requests can carry the connection's key to it as the settings stand, never without a saved key (`has_key`), and in `closes_on_delete` whether deleting the connection would close it to the agent. `last_used_on` is the UTC date the key last went out for this agent. No key or part of a key is returned.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope.
          */
@@ -4171,7 +4171,7 @@ export interface paths {
         };
         /**
          * Network access: the addresses the workspace's sessions reached
-         * @description The addresses the workspace's sessions' engines were allowed to reach, one line per agent, route, route reference, host, port and network: `agent_id` (null for sessions without an agent), `first_allowed_at`, `last_at`, `turns` (the turns that reached it; a way out outside a turn counts none) and the `connections` and byte totals. The latest reached first. `route` is how it went out: `forward` for an address an admin allowed, `repository` for a git clone or fetch (`route_ref` is the repository's catalog id), `packages` for a public package registry (`route_ref` is the registry's name). Pass `route` to read one route alone. `connections` counts the tunnels that stood, or the requests for plain HTTP, git and packages; it and the byte totals are added a few seconds after the access, so a line the proxy has not reported yet reads 0. The host and port are kept, never a path, a query, a header or a body. A host longer than a DNS name may be is kept cut to its first 253 characters. `limit` per page (default 50, at most 100). Pass `next_cursor` back as `cursor` for the next page; it is null on the last one. A cursor that does not decode to a position in that order answers 400. Owners and admins (`egress_access.read` on the workspace); anyone else is 403. API keys are refused. Reading changes nothing.
+         * @description The addresses the workspace's sessions' engines were allowed to reach, one line per agent, route, route reference, host, port and network: `agent_id` (null for sessions without an agent), `first_allowed_at`, `last_on` (the UTC date it was last reached), `turns` (the turns that reached it; a way out outside a turn counts none) and the `connections` and byte totals. The latest date first, then by host and port. `route` is how it went out: `forward` for an address an admin allowed, `repository` for a git clone or fetch (`route_ref` is the repository's catalog id), `packages` for a public package registry (`route_ref` is the registry's name). Pass `route` to read one route alone. `connections` counts the tunnels that stood, or the requests for plain HTTP, git and packages; it and the byte totals are added a few seconds after the access, so a line the proxy has not reported yet reads 0. The host and port are kept, never a path, a query, a header or a body. A host longer than a DNS name may be is kept cut to its first 253 characters. `limit` per page (default 50, at most 100). Pass `next_cursor` back as `cursor` for the next page; it is null on the last one. A cursor that does not decode to a position in that order answers 400. Owners and admins (`egress_access.read` on the workspace); anyone else is 403. API keys are refused. Reading changes nothing.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope.
          */
@@ -13790,12 +13790,12 @@ export interface components {
                 network: "public" | "private";
                 /** Format: date-time */
                 first_allowed_at: string;
-                /** Format: date-time */
-                last_at: string;
                 connections: number;
                 bytes_sent: number;
                 bytes_received: number;
                 turn_id: string | null;
+                /** Format: date-time */
+                last_at: string;
                 allowed_by?: string;
             }[];
             next_cursor: string | null;
@@ -13811,12 +13811,12 @@ export interface components {
                 network: "public" | "private";
                 /** Format: date-time */
                 first_allowed_at: string;
-                /** Format: date-time */
-                last_at: string;
                 connections: number;
                 bytes_sent: number;
                 bytes_received: number;
                 agent_id: string | null;
+                /** Format: date */
+                last_on: string;
                 turns: number;
             }[];
             next_cursor: string | null;
@@ -20183,6 +20183,7 @@ export interface components {
                 hosts: {
                     host: string;
                     port: number;
+                    closes_on_delete: boolean;
                 }[];
                 fields: {
                     field_no?: number;
@@ -20193,6 +20194,7 @@ export interface components {
                     param_name: string | null;
                 }[];
                 opens_hosts: boolean;
+                has_key: boolean;
                 /** Format: date-time */
                 updated_at: string;
                 updated_by: string | null;
@@ -20207,6 +20209,10 @@ export interface components {
                     /** Format: uuid */
                     agent_id: string;
                     name: string;
+                    closes_on_delete: {
+                        host: string;
+                        port: number;
+                    }[];
                 }[];
             }[];
         };
@@ -20218,6 +20224,7 @@ export interface components {
                 hosts: {
                     host: string;
                     port: number;
+                    closes_on_delete: boolean;
                     open: boolean;
                 }[];
                 fields: {
@@ -20229,6 +20236,7 @@ export interface components {
                     param_name: string | null;
                 }[];
                 opens_hosts: boolean;
+                has_key: boolean;
                 /** Format: date-time */
                 updated_at: string;
                 updated_by: string | null;
@@ -45555,11 +45563,11 @@ export interface operations {
                      *           "port": 443,
                      *           "network": "public",
                      *           "first_allowed_at": "2026-12-08T09:12:44.000Z",
-                     *           "last_at": "2026-12-11T02:40:05.000Z",
                      *           "connections": 412,
                      *           "bytes_sent": 183204,
                      *           "bytes_received": 25839117,
-                     *           "turn_id": "2"
+                     *           "turn_id": "2",
+                     *           "last_at": "2026-12-11T02:40:05.000Z"
                      *         }
                      *       ],
                      *       "next_cursor": null
@@ -52268,7 +52276,8 @@ export interface operations {
                      *           "hosts": [
                      *             {
                      *               "host": "metrics.example.com",
-                     *               "port": 443
+                     *               "port": 443,
+                     *               "closes_on_delete": true
                      *             }
                      *           ],
                      *           "fields": [
@@ -52281,6 +52290,7 @@ export interface operations {
                      *             }
                      *           ],
                      *           "opens_hosts": true,
+                     *           "has_key": true,
                      *           "updated_at": "2026-01-01T00:00:00.000Z",
                      *           "updated_by": "019a0000-0000-7000-8000-0000000000a1",
                      *           "updated_by_name": "Kim Minji",
@@ -52794,6 +52804,7 @@ export interface operations {
                      *             {
                      *               "host": "metrics.example.com",
                      *               "port": 443,
+                     *               "closes_on_delete": false,
                      *               "open": false
                      *             }
                      *           ],
@@ -52807,6 +52818,7 @@ export interface operations {
                      *             }
                      *           ],
                      *           "opens_hosts": false,
+                     *           "has_key": true,
                      *           "updated_at": "2026-01-01T00:00:00.000Z",
                      *           "updated_by": "019a0000-0000-7000-8000-0000000000a1",
                      *           "updated_by_name": "Kim Minji",
@@ -53708,11 +53720,11 @@ export interface operations {
                      *           "port": 443,
                      *           "network": "public",
                      *           "first_allowed_at": "2026-12-08T09:12:44.000Z",
-                     *           "last_at": "2026-12-11T02:40:05.000Z",
                      *           "connections": 412,
                      *           "bytes_sent": 183204,
                      *           "bytes_received": 25839117,
                      *           "agent_id": "8d2c4f1a-6b3e-4a9d-b7c5-2e1f0a9b8c7d",
+                     *           "last_on": "2026-12-11",
                      *           "turns": 3
                      *         }
                      *       ],
@@ -53821,11 +53833,11 @@ export interface operations {
                      *           "port": 443,
                      *           "network": "public",
                      *           "first_allowed_at": "2026-12-08T09:12:44.000Z",
-                     *           "last_at": "2026-12-11T02:40:05.000Z",
                      *           "connections": 412,
                      *           "bytes_sent": 183204,
                      *           "bytes_received": 25839117,
                      *           "agent_id": "8d2c4f1a-6b3e-4a9d-b7c5-2e1f0a9b8c7d",
+                     *           "last_on": "2026-12-11",
                      *           "turns": 3
                      *         }
                      *       ],

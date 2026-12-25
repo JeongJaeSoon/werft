@@ -28,17 +28,16 @@ const LINE = {
   port: 443,
   network: "public" as const,
   first_allowed_at: "2026-12-08T09:12:44.000Z",
-  last_at: "2026-12-11T02:40:05.000Z",
   connections: 4,
   bytes_sent: 10,
   bytes_received: 20,
 };
 const SESSION_PAGE = {
-  items: [{ ...LINE, turn_id: "2" }],
+  items: [{ ...LINE, last_at: "2026-12-11T02:40:05.000Z", turn_id: "2" }],
   next_cursor: null,
 };
 const SUMMARY_PAGE = {
-  items: [{ ...LINE, agent_id: AGENT, turns: 3 }],
+  items: [{ ...LINE, last_on: "2026-12-11", agent_id: AGENT, turns: 3 }],
   next_cursor: null,
 };
 

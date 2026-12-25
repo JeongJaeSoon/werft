@@ -89,13 +89,22 @@ export type PutApiConnectionKeyResponse = z.infer<
   typeof putApiConnectionKeyResponseSchema
 >;
 
+const addressShape = { host: z.string(), port: z.number().int().positive() };
+const listedAddressShape = {
+  ...addressShape,
+  /**
+   * Whether requests go to the address now and none will once this connection
+   * is deleted: those of the agent the list is for, or of every agent with
+   * nothing of its own for the address.
+   */
+  closes_on_delete: z.boolean(),
+};
+
 // What a list shows of a connection: never a key or any part of one.
 const connectionSummaryShape = {
   id: z.uuid(),
   name: z.string(),
-  hosts: z.array(
-    z.strictObject({ host: z.string(), port: z.number().int().positive() }),
-  ),
+  hosts: z.array(z.strictObject(listedAddressShape)),
   fields: z.array(
     z.strictObject({
       /** What a key is saved under. An older API leaves it out. */
@@ -112,6 +121,8 @@ const connectionSummaryShape = {
   ),
   /** False: the addresses must be allowed apart before the key goes there. */
   opens_hosts: z.boolean(),
+  /** False: no key is saved yet, so nothing is sent with it. */
+  has_key: z.boolean(),
   /** When the key was last saved, or else when it was registered, and who. */
   updated_at: timestampSchema,
   updated_by: z.uuid().nullable(),
@@ -121,19 +132,25 @@ const connectionSummaryShape = {
   last_used_on: z.iso.date().nullable(),
 };
 
-const namedAgentSchema = z.strictObject({
-  agent_id: z.uuid(),
-  name: z.string(),
-});
+const namedAgentShape = { agent_id: z.uuid(), name: z.string() };
 
 export const listApiConnectionsResponseSchema = z.strictObject({
   connections: z.array(
     z.strictObject({
       ...connectionSummaryShape,
       /** The agents its key went out for in the last 7 days. */
-      used_by: z.array(namedAgentSchema),
+      used_by: z.array(z.strictObject(namedAgentShape)),
       /** The agents that use their own connection in its place. */
-      replaced_by: z.array(namedAgentSchema),
+      replaced_by: z.array(
+        z.strictObject({
+          ...namedAgentShape,
+          /**
+           * Where the agent's own key goes now and will not once this
+           * connection, which opens the address for it, is deleted.
+           */
+          closes_on_delete: z.array(z.strictObject(addressShape)),
+        }),
+      ),
     }),
   ),
 });
@@ -147,13 +164,12 @@ export const listAgentApiConnectionsResponseSchema = z.strictObject({
       ...connectionSummaryShape,
       hosts: z.array(
         z.strictObject({
-          host: z.string(),
-          port: z.number().int().positive(),
+          ...listedAddressShape,
           /**
            * Whether this agent's requests with the connection's key can go to
-           * the address as the settings stand now. False: an administrator of
-           * the workspace has to allow it first, a block covers it, or the
-           * agent's own connection replaces this one.
+           * the address as the settings stand now. False: no key is saved, an
+           * administrator of the workspace has to allow it first, a block
+           * covers it, or the agent's own connection replaces this one.
            */
           open: z.boolean(),
         }),

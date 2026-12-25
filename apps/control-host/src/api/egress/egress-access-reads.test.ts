@@ -844,32 +844,31 @@ describe("the requests to API connections' addresses", () => {
 });
 
 describe("the workspace's reached addresses", () => {
-  test("an admin reads one line per agent, route, address and network, summed, the latest first, none of another workspace", async () => {
+  test("an admin reads one line per agent, route, address and network, summed, by the date last reached and then by name, none of another workspace", async () => {
     const page = await accesses.listWorkspaceEgressAccesses(admin(), {
       limit: 50,
     });
     expect(page.next_cursor).toBeNull();
     const lines = page.items.map(
       (item) =>
-        `${item.agent_id} ${item.route} ${item.route_ref} ${item.host} ${item.last_at}`,
+        `${item.agent_id} ${item.route} ${item.route_ref} ${item.host} ${item.last_on}`,
     );
-    expect(lines.slice(0, 2)).toEqual([
-      `${agentsOf.a1} forward null api.example.com ${at(8)}`,
-      `${agentsOf.a1} packages npm registry.npmjs.org ${at(6)}`,
+    const day = at(0).slice(0, 10);
+    expect(lines).toEqual([
+      `null forward null 10.0.0.5 ${day}`,
+      ...[agentsOf.a1, agentsOf.a2]
+        .sort()
+        .map((agent) => `${agent} forward null api.example.com ${day}`),
+      `${agentsOf.a1} repository sample-app github.com ${day}`,
+      `${agentsOf.a1} packages npm registry.npmjs.org ${day}`,
     ]);
-    // Two lines were last reached at the same minute: either may come first.
-    expect(lines.slice(2, 4).sort()).toEqual(
-      [
-        `null forward null 10.0.0.5 ${at(3)}`,
-        `${agentsOf.a2} forward null api.example.com ${at(3)}`,
-      ].sort(),
-    );
-    expect(lines[4]).toBe(
-      `${agentsOf.a1} repository sample-app github.com ${at(0)}`,
-    );
-    expect(lines).toHaveLength(5);
     // Three turns of two sessions folded into one line.
-    expect(page.items[0]).toEqual({
+    expect(
+      page.items.find(
+        (item) =>
+          item.agent_id === agentsOf.a1 && item.host === "api.example.com",
+      ),
+    ).toEqual({
       agent_id: agentsOf.a1,
       route: "forward",
       route_ref: null,
@@ -877,7 +876,7 @@ describe("the workspace's reached addresses", () => {
       port: 443,
       network: "public",
       first_allowed_at: at(1),
-      last_at: at(8),
+      last_on: day,
       turns: 3,
       connections: 6,
       bytes_sent: 16,
@@ -886,7 +885,34 @@ describe("the workspace's reached addresses", () => {
     const private10 = page.items.find((item) => item.host === "10.0.0.5");
     expect(private10?.network).toBe("private");
     // The clone outside any turn adds a line and counts no turn.
-    expect(page.items[4]?.turns).toBe(0);
+    expect(page.items[3]?.turns).toBe(0);
+  });
+
+  test("a later UTC date comes first, and nothing in a page moves with the hour", async () => {
+    const lastOf = (host: string, last: string) =>
+      pool.query("UPDATE egress_accesses SET last_at = $1 WHERE host = $2", [
+        last,
+        host,
+      ]);
+    const page = () =>
+      accesses.listWorkspaceEgressAccesses(admin(), { limit: 1 });
+    await lastOf("registry.npmjs.org", "2027-01-02T00:00:00.000Z");
+    await lastOf("github.com", "2027-01-01T23:59:59.999Z");
+    const first = await page();
+    expect(first.items.map(({ host, last_on }) => [host, last_on])).toEqual([
+      ["registry.npmjs.org", "2027-01-02"],
+    ]);
+    const next = await accesses.listWorkspaceEgressAccesses(admin(), {
+      limit: 1,
+      cursor: first.next_cursor ?? "",
+    });
+    expect(next.items.map(({ host, last_on }) => [host, last_on])).toEqual([
+      ["github.com", "2027-01-01"],
+    ]);
+    await lastOf("registry.npmjs.org", "2027-01-02T17:20:21.123Z");
+    expect(await page()).toEqual(first);
+    await lastOf("github.com", "2027-01-02T23:00:00.000Z");
+    expect((await page()).items[0]?.host).toBe("github.com");
   });
 
   test("the route filter keeps one route's lines", async () => {
@@ -903,7 +929,7 @@ describe("the workspace's reached addresses", () => {
     }
   });
 
-  test("a page ending between two lines of the same last time still walks every line once, in the same order", async () => {
+  test("a page ending between two lines of the same date still walks every line once, in the same order", async () => {
     const lineOf = (item: {
       agent_id: string | null;
       route: string;
@@ -928,13 +954,22 @@ describe("the workspace's reached addresses", () => {
   });
 
   test("a cursor it did not mint is refused", async () => {
+    const minted = {
+      last_on: "2026-12-08",
+      host: "api.example.com",
+      port: 443,
+      route: "forward",
+      route_ref: "",
+      network: "public",
+      agent: "",
+    };
     for (const forged of [
-      { last_at: "x" },
-      { last_at: "x", key: "k" },
-      { last_at: "2026-12-08 09:00:00+00" },
-      // ::timestamptz takes both, so only the decoder refuses them.
-      { last_at: "infinity", key: "k" },
-      { last_at: "2026-12-08T09:00:00Z", key: "k" },
+      { last_on: "2026-12-08" },
+      { ...minted, last_on: "x" },
+      { ...minted, port: "443" },
+      { ...minted, port: 65_536 },
+      { ...minted, host: "a\0" },
+      { ...minted, agent: null },
     ]) {
       await expect(
         accesses.listWorkspaceEgressAccesses(admin(), {
@@ -974,8 +1009,8 @@ describe("one agent's reached addresses", () => {
     );
     expect(page.items.map((item) => [item.agent_id, item.host])).toEqual([
       [agentsOf.a1, "api.example.com"],
-      [agentsOf.a1, "registry.npmjs.org"],
       [agentsOf.a1, "github.com"],
+      [agentsOf.a1, "registry.npmjs.org"],
     ]);
     const packages = await accesses.listAgentEgressAccesses(
       agentAdmin(),

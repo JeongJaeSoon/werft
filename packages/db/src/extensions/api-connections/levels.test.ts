@@ -227,6 +227,23 @@ describe("a workspace's and an agent's API connections", () => {
   });
   const UNLISTED = { outcome: "unlisted" as const };
 
+  /** Puts an address on the workspace's or an agent's list. */
+  const place = async (
+    agentId: typeof world.agentId | null,
+    host: string,
+    kind: "allow" | "block",
+  ) =>
+    insertEgressBundleEntries(db as never, [
+      {
+        id: randomUUID(),
+        bundleId: await placedBundle(db as never, world.workspaceId, agentId),
+        workspaceId: world.workspaceId,
+        host,
+        port: 443,
+        ...(kind === "block" ? { kind } : { network: "public" as const }),
+      },
+    ]);
+
   test("[보안] an agent uses the workspace's connections and its own, never another agent's", async () => {
     const { agentId, other } = world;
     const host = WORKSPACE_HOST;
@@ -548,22 +565,6 @@ describe("a workspace's and an agent's API connections", () => {
       );
       return [shared, replaced, over, own].map((id) => at.get(id));
     };
-    const place = async (
-      agent: typeof agentId,
-      host: string,
-      kind: "allow" | "block",
-    ) =>
-      insertEgressBundleEntries(db as never, [
-        {
-          id: randomUUID(),
-          bundleId: await placedBundle(db as never, workspaceId, agent),
-          workspaceId,
-          host,
-          port: 443,
-          ...(kind === "block" ? { kind } : { network: "public" as const }),
-        },
-      ]);
-
     expect(await open()).toEqual([[true], [false], [true], [false]]);
     // Another agent's rows say nothing here.
     await place(other, AGENT_HOST, "allow");
@@ -573,6 +574,216 @@ describe("a workspace's and an agent's API connections", () => {
     expect(await open()).toEqual([[true], [false], [true], [true]]);
     await place(agentId, WORKSPACE_HOST, "block");
     expect(await open()).toEqual([[false], [false], [false], [true]]);
+  });
+
+  const listedFor = async () => {
+    const { workspaceId, agentId } = world;
+    const list = await listAgentApiConnections(db, { workspaceId, agentId });
+    return new Map(list?.connections.map((one) => [one.id, one]));
+  };
+
+  test("[보안] a connection without a key is open nowhere, as the proxy answers, and both lists say it has none", async () => {
+    const { agentId, workspaceId } = world;
+    const host = WORKSPACE_HOST;
+    const shared = await connection(null, {
+      env: "SHARED_KEY",
+      host,
+      keyed: false,
+    });
+    const own = await connection(agentId, {
+      env: "MINE_KEY",
+      host: AGENT_HOST,
+      keyed: false,
+    });
+    const told = async () => {
+      const at = await listedFor();
+      return [shared, own].map((id) => {
+        const one = at.get(id);
+        return [one?.has_key, one?.hosts.map(({ open }) => open)];
+      });
+    };
+    expect([await find(host), await find(AGENT_HOST)]).toEqual([
+      UNLISTED,
+      UNLISTED,
+    ]);
+    const none = [
+      [false, [false]],
+      [false, [false]],
+    ];
+    expect(await told()).toEqual(none);
+    // Allowed apart, the address is open and still nothing is sent with it.
+    await place(null, host, "allow");
+    await place(null, AGENT_HOST, "allow");
+    expect(await told()).toEqual(none);
+    const { connections } = await listApiConnections(db, workspaceId);
+    expect(connections.map(({ has_key }) => has_key)).toEqual([false]);
+    await connection(null, { env: "KEYED_KEY", host });
+    const after = await listApiConnections(db, workspaceId);
+    expect(after.connections.map(({ has_key }) => has_key)).toEqual([
+      true,
+      false,
+    ]);
+  });
+
+  const HOST = WORKSPACE_HOST;
+  const env = "SERVICE_KEY";
+  const mine = (given: object = {}) =>
+    connection(world.agentId, { env, host: HOST, ...given });
+  const theirs = (given: object = {}) =>
+    connection(null, { env, host: HOST, ...given });
+  test.each<[string, boolean, () => Promise<string>]>([
+    ["the only one that opens it", true, () => mine()],
+    ["it opened nothing itself", false, () => mine({ opensHosts: false })],
+    ["it has no key", false, () => mine({ keyed: false })],
+    [
+      "the workspace's opens the same address",
+      false,
+      async () => {
+        await theirs();
+        return mine();
+      },
+    ],
+    [
+      "the workspace's opens another address",
+      true,
+      async () => {
+        await theirs({ host: AGENT_HOST });
+        return mine();
+      },
+    ],
+    [
+      "the workspace's opens another port of the host",
+      true,
+      async () => {
+        await theirs({ port: 8443 });
+        return mine();
+      },
+    ],
+    [
+      "the workspace's has no key",
+      true,
+      async () => {
+        await theirs({ keyed: false });
+        return mine();
+      },
+    ],
+    [
+      "one of another name opens it too",
+      false,
+      async () => {
+        await theirs({ env: "OTHER_KEY" });
+        return mine();
+      },
+    ],
+    [
+      "it is allowed apart",
+      false,
+      async () => {
+        await place(world.agentId, HOST, "allow");
+        return mine();
+      },
+    ],
+    [
+      "it is blocked already",
+      false,
+      async () => {
+        await place(null, HOST, "block");
+        return mine();
+      },
+    ],
+    [
+      "public web read keeps it readable",
+      false,
+      async () => {
+        await db
+          .update(agents)
+          .set({ publicWebRead: true })
+          .where(eq(agents.id, world.agentId));
+        return mine();
+      },
+    ],
+  ])(
+    "[보안] an agent's list says whether deleting its connection closes the address, as the proxy answers after: %s",
+    async (_, closes, made) => {
+      const id = await made();
+      const said = (await listedFor()).get(id)?.hosts[0]?.closes_on_delete;
+      const before = await find(HOST);
+      await remove(id);
+      const after = await find(HOST);
+      expect([
+        said,
+        before.outcome === "listed" && after.outcome !== "listed",
+      ]).toEqual([closes, closes]);
+    },
+  );
+
+  test.each<[string, boolean, () => Promise<unknown>]>([
+    [
+      "opened by the workspace's alone",
+      true,
+      () => mine({ opensHosts: false }),
+    ],
+    ["opened by the agent's own", false, () => mine()],
+    ["the agent's own has no key", false, () => mine({ keyed: false })],
+    [
+      "allowed apart for the agent",
+      false,
+      async () => {
+        await place(world.agentId, HOST, "allow");
+        await mine({ opensHosts: false });
+      },
+    ],
+    [
+      "blocked for the agent already",
+      false,
+      async () => {
+        await place(world.agentId, HOST, "block");
+        await mine({ opensHosts: false });
+      },
+    ],
+    [
+      "readable by public web read, which sends no key",
+      true,
+      async () => {
+        await db
+          .update(agents)
+          .set({ publicWebRead: true })
+          .where(eq(agents.id, world.agentId));
+        await mine({ opensHosts: false });
+      },
+    ],
+  ])(
+    "[보안] the workspace's list says where deleting a connection shuts the agent that replaced it, as its own list says after: %s",
+    async (_, shuts, made) => {
+      const id = await theirs();
+      await made();
+      const openTo = async () =>
+        [...(await listedFor()).values()].some(
+          ({ level, hosts }) => level === "agent" && hosts[0]?.open,
+        );
+      const { connections } = await listApiConnections(db, world.workspaceId);
+      const before = await openTo();
+      await remove(id);
+      expect([
+        connections[0]?.replaced_by.map((agent) => agent.closes_on_delete),
+        before && !(await openTo()),
+      ]).toEqual([[shuts ? [{ host: HOST, port: 443 }] : []], shuts]);
+    },
+  );
+
+  test("[보안] the workspace's list says which addresses a delete closes to an agent with nothing of its own", async () => {
+    const id = await theirs();
+    const closes = async () => {
+      const { connections } = await listApiConnections(db, world.workspaceId);
+      return connections.find((one) => one.id === id)?.hosts[0]
+        ?.closes_on_delete;
+    };
+    expect(await closes()).toBe(true);
+    // What one agent has of its own is not everyone's.
+    await place(world.agentId, HOST, "allow");
+    expect(await closes()).toBe(true);
+    await place(null, HOST, "allow");
+    expect(await closes()).toBe(false);
   });
 
   test("deleting an agent's connections takes its own and no other", async () => {
@@ -674,7 +885,7 @@ describe("a workspace's and an agent's API connections", () => {
     expect(workspace.connections).toEqual([
       expect.objectContaining({
         id: shared,
-        hosts: [{ host: WORKSPACE_HOST, port: 443 }],
+        hosts: [{ host: WORKSPACE_HOST, port: 443, closes_on_delete: true }],
         fields: [
           {
             field_no: 1,
@@ -685,9 +896,16 @@ describe("a workspace's and an agent's API connections", () => {
           },
         ],
         opens_hosts: true,
+        has_key: true,
         last_used_on: new Date().toISOString().slice(0, 10),
         used_by: [{ agent_id: other, name: "other" }],
-        replaced_by: [{ agent_id: agentId, name: expect.any(String) }],
+        replaced_by: [
+          {
+            agent_id: agentId,
+            name: expect.any(String),
+            closes_on_delete: [],
+          },
+        ],
         updated_by: world.admin,
         updated_by_name: expect.any(String),
       }),

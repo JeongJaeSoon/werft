@@ -1725,7 +1725,6 @@ const EXAMPLE_EGRESS_ACCESS_LINE = {
   port: 443,
   network: "public",
   first_allowed_at: "2026-12-08T09:12:44.000Z",
-  last_at: "2026-12-11T02:40:05.000Z",
   connections: 412,
   bytes_sent: 183_204,
   bytes_received: 25_839_117,
@@ -1733,6 +1732,7 @@ const EXAMPLE_EGRESS_ACCESS_LINE = {
 const EXAMPLE_EGRESS_ACCESS_SUMMARY = {
   ...EXAMPLE_EGRESS_ACCESS_LINE,
   agent_id: EXAMPLE_AGENT_ID,
+  last_on: "2026-12-11",
   turns: 3,
 };
 const EGRESS_REQUEST_FILE =
@@ -6923,7 +6923,13 @@ export const API_ROUTE_DECLARATIONS = [
       schema: "ListSessionEgressAccessesResponse",
       description: "A page of the addresses the session reached.",
       example: {
-        items: [{ ...EXAMPLE_EGRESS_ACCESS_LINE, turn_id: "2" }],
+        items: [
+          {
+            ...EXAMPLE_EGRESS_ACCESS_LINE,
+            turn_id: "2",
+            last_at: "2026-12-11T02:40:05.000Z",
+          },
+        ],
         next_cursor: null,
       },
     },
@@ -8314,7 +8320,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Workspace settings",
     summary: "List API connections",
     description:
-      "Workspace administrators can list the workspace's connections: their hosts, their fields, who last changed them, the UTC date a key last went out, the agents it went out for in the last 7 days (`used_by`) and the agents that use their own connection in its place (`replaced_by`). No key or part of a key is returned.",
+      "Workspace administrators can list the workspace's connections: their hosts, their fields, whether a key is saved (`has_key`), who last changed them, the UTC date a key last went out, the agents it went out for in the last 7 days (`used_by`) and the agents that use their own connection in its place (`replaced_by`). `closes_on_delete` says which addresses a delete would close: on a host, for every agent with nothing of its own for it; on an agent of `replaced_by`, where its own key goes only because this connection opens the address. No key or part of a key is returned.",
     auth: "session",
     success: {
       status: 200,
@@ -8325,7 +8331,13 @@ export const API_ROUTE_DECLARATIONS = [
           {
             id: "019a0000-0000-7000-8000-0000000000c1",
             name: "METRICS_TOKEN",
-            hosts: [{ host: "metrics.example.com", port: 443 }],
+            hosts: [
+              {
+                host: "metrics.example.com",
+                port: 443,
+                closes_on_delete: true,
+              },
+            ],
             fields: [
               {
                 field_no: 1,
@@ -8336,6 +8348,7 @@ export const API_ROUTE_DECLARATIONS = [
               },
             ],
             opens_hosts: true,
+            has_key: true,
             updated_at: "2026-01-01T00:00:00.000Z",
             updated_by: "019a0000-0000-7000-8000-0000000000a1",
             updated_by_name: "Kim Minji",
@@ -8356,7 +8369,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Agents",
     summary: "List an agent's API connections",
     description:
-      "Agent administrators can list the agent's own connections and the workspace's. A workspace connection that shares a variable name with one of the agent's is marked overridden: the agent's sessions do not use it. Each address says in `open` whether the agent's requests can carry the connection's key to it as the settings stand. `last_used_on` is the UTC date the key last went out for this agent. No key or part of a key is returned.",
+      "Agent administrators can list the agent's own connections and the workspace's. A workspace connection that shares a variable name with one of the agent's is marked overridden: the agent's sessions do not use it. Each address says in `open` whether the agent's requests can carry the connection's key to it as the settings stand, never without a saved key (`has_key`), and in `closes_on_delete` whether deleting the connection would close it to the agent. `last_used_on` is the UTC date the key last went out for this agent. No key or part of a key is returned.",
     auth: "session",
     success: {
       status: 200,
@@ -8367,7 +8380,14 @@ export const API_ROUTE_DECLARATIONS = [
           {
             id: "019a0000-0000-7000-8000-0000000000c2",
             name: "METRICS_TOKEN",
-            hosts: [{ host: "metrics.example.com", port: 443, open: false }],
+            hosts: [
+              {
+                host: "metrics.example.com",
+                port: 443,
+                closes_on_delete: false,
+                open: false,
+              },
+            ],
             fields: [
               {
                 field_no: 1,
@@ -8378,6 +8398,7 @@ export const API_ROUTE_DECLARATIONS = [
               },
             ],
             opens_hosts: false,
+            has_key: true,
             updated_at: "2026-01-01T00:00:00.000Z",
             updated_by: "019a0000-0000-7000-8000-0000000000a1",
             updated_by_name: "Kim Minji",
@@ -8496,7 +8517,7 @@ export const API_ROUTE_DECLARATIONS = [
     operationId: "listWorkspaceEgressAccesses",
     tag: "Workspace settings",
     summary: "Network access: the addresses the workspace's sessions reached",
-    description: `The addresses the workspace's sessions' engines were allowed to reach, one line per agent, route, route reference, host, port and network: \`agent_id\` (null for sessions without an agent), \`first_allowed_at\`, \`last_at\`, \`turns\` (the turns that reached it; a way out outside a turn counts none) and the \`connections\` and byte totals. The latest reached first. ${EGRESS_ACCESS_ROUTES_NOTE} Owners and admins (\`egress_access.read\` on the workspace); anyone else is 403. API keys are refused. Reading changes nothing.`,
+    description: `The addresses the workspace's sessions' engines were allowed to reach, one line per agent, route, route reference, host, port and network: \`agent_id\` (null for sessions without an agent), \`first_allowed_at\`, \`last_on\` (the UTC date it was last reached), \`turns\` (the turns that reached it; a way out outside a turn counts none) and the \`connections\` and byte totals. The latest date first, then by host and port. ${EGRESS_ACCESS_ROUTES_NOTE} Owners and admins (\`egress_access.read\` on the workspace); anyone else is 403. API keys are refused. Reading changes nothing.`,
     auth: "session",
     query: "ListEgressAccessesQuery",
     success: {

@@ -282,14 +282,18 @@ export function createPostgresEgressAccessRead(
         return null;
       }
       const cursor = after ? decodeEgressAccessSummaryCursor(after) : null;
-      const lastAt = sql<Date>`max(${egressAccesses.lastAt})`.mapWith(
-        egressAccesses.lastAt,
-      );
+      const lastOn = sql<string>`to_char(max(${egressAccesses.lastAt}) AT TIME ZONE 'UTC', 'YYYY-MM-DD')`;
       const total = (column: AnyPgColumn) =>
         sql<number>`sum(${column})`.mapWith(Number);
-      // The line's least row id, so a page can end between two lines of the
-      // same last_at.
-      const key = sql<string>`min(${egressAccesses.id}::text)`;
+      // What a line is folded by, so no two lines of one day are the same.
+      const named = [
+        egressAccesses.host,
+        egressAccesses.port,
+        egressAccesses.route,
+        sql`coalesce(${egressAccesses.routeRef}, '')`,
+        egressAccesses.network,
+        sql`coalesce(${egressAccesses.agentId}::text, '')`,
+      ];
       const rows = await db
         .select({
           agentId: egressAccesses.agentId,
@@ -302,9 +306,7 @@ export function createPostgresEgressAccessRead(
             sql<Date>`min(${egressAccesses.firstAllowedAt})`.mapWith(
               egressAccesses.firstAllowedAt,
             ),
-          lastAt,
-          cursorAt: sql<string>`${lastAt}::text`,
-          key,
+          lastOn,
           turns: count(egressAccesses.turnId),
           connections: total(egressAccesses.connections),
           bytesSent: total(egressAccesses.bytesSent),
@@ -330,12 +332,11 @@ export function createPostgresEgressAccessRead(
         )
         .having(
           cursor
-            ? sql`(${lastAt}, ${key}) < (${cursor.last_at}::timestamptz, ${cursor.key})`
+            ? sql`(${lastOn} < ${cursor.last_on} OR (${lastOn} = ${cursor.last_on} AND (${sql.join(named, sql`, `)}) > (${cursor.host}, ${cursor.port}::integer, ${cursor.route}, ${cursor.route_ref}, ${cursor.network}, ${cursor.agent})))`
             : undefined,
         )
-        .orderBy(desc(lastAt), desc(key))
-        .limit(limit + 1)
-        .catch(rethrowCursorCastError);
+        .orderBy(desc(lastOn), ...named.map((name) => asc(name)))
+        .limit(limit + 1);
       const page = rows.slice(0, limit);
       const last = page.at(-1);
       return {
@@ -347,7 +348,7 @@ export function createPostgresEgressAccessRead(
           port: row.port,
           network: row.network,
           first_allowed_at: iso(row.firstAllowedAt),
-          last_at: iso(row.lastAt),
+          last_on: row.lastOn,
           turns: row.turns,
           connections: row.connections,
           bytes_sent: row.bytesSent,
@@ -356,8 +357,13 @@ export function createPostgresEgressAccessRead(
         nextCursor:
           rows.length > limit && last
             ? encodeEgressAccessSummaryCursor({
-                last_at: last.cursorAt,
-                key: last.key,
+                last_on: last.lastOn,
+                host: last.host,
+                port: last.port,
+                route: last.route,
+                route_ref: last.routeRef ?? "",
+                network: last.network,
+                agent: last.agentId ?? "",
               })
             : null,
       };

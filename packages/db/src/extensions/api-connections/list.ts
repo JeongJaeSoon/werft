@@ -15,7 +15,7 @@ import {
   users,
 } from "../../schema.ts";
 import { envNameUnusable } from "./api-connections.ts";
-import { reaches } from "./requests.ts";
+import { closesWithout, reaches } from "./requests.ts";
 
 // What the console lists of connections. No query here reads a key value.
 
@@ -75,6 +75,7 @@ async function summaries(
     );
     return {
       row,
+      hasKey: key !== undefined,
       at: key?.setAt ?? row.createdAt,
       by: key ? key.setByUserId : row.createdByUserId,
     };
@@ -88,7 +89,7 @@ async function summaries(
         changed.flatMap(({ by }) => by ?? []),
       ),
     );
-  return changed.map(({ row, at, by }) => {
+  return changed.map(({ row, hasKey, at, by }) => {
     return {
       agentId: row.agentId,
       summary: {
@@ -107,6 +108,7 @@ async function summaries(
             param_name: paramName,
           })),
         opens_hosts: row.opensHosts,
+        has_key: hasKey,
         updated_at: at.toISOString(),
         updated_by: by,
         updated_by_name: people.find(({ id }) => id === by)?.name ?? null,
@@ -142,7 +144,11 @@ export async function listApiConnections(
     .orderBy(asc(agents.name), asc(agents.id));
   const theirs = alias(apiConnectionFields, "workspace_fields");
   const replaced = await db
-    .selectDistinct({ connectionId: theirs.connectionId, ...named })
+    .selectDistinct({
+      connectionId: theirs.connectionId,
+      own: apiConnectionFields.connectionId,
+      ...named,
+    })
     .from(theirs)
     .innerJoin(
       apiConnectionFields,
@@ -154,17 +160,63 @@ export async function listApiConnections(
     .innerJoin(agents, and(eq(agents.id, apiConnectionFields.agentId), live))
     .where(inArray(theirs.connectionId, ids))
     .orderBy(asc(agents.name), asc(agents.id));
-  const of = (listed: typeof used, id: string) =>
-    listed
-      .filter(({ connectionId }) => connectionId === id)
-      .map(({ agent_id, name }) => ({ agent_id, name }));
-  return {
-    connections: rows.map(({ summary }) => ({
+  const theirHosts = await db
+    .select()
+    .from(apiConnectionHosts)
+    .where(
+      inArray(
+        apiConnectionHosts.connectionId,
+        replaced.map(({ own }) => own),
+      ),
+    )
+    .orderBy(asc(apiConnectionHosts.host), asc(apiConnectionHosts.port));
+  const connections: ListApiConnectionsResponse["connections"] = [];
+  for (const { summary } of rows) {
+    const hosts = [];
+    for (const address of summary.hosts) {
+      hosts.push({
+        ...address,
+        closes_on_delete: await closesWithout(
+          db,
+          { workspaceId, agentId: null, address },
+          summary.id,
+        ),
+      });
+    }
+    // An agent may replace one connection with several of its own.
+    const replacing = new Map<
+      string,
+      (typeof connections)[number]["replaced_by"][number]
+    >();
+    for (const { connectionId, own, agent_id, name } of replaced) {
+      if (connectionId !== summary.id) continue;
+      const agent = replacing.get(agent_id) ?? {
+        agent_id,
+        name,
+        closes_on_delete: [],
+      };
+      replacing.set(agent_id, agent);
+      for (const { connectionId: at, host, port } of theirHosts) {
+        if (at !== own) continue;
+        const of = { workspaceId, agentId: agent_id, address: { host, port } };
+        if (
+          (await reaches(db, of, own)) &&
+          !(await reaches(db, { ...of, without: summary.id }, own))
+        ) {
+          agent.closes_on_delete.push({ host, port });
+        }
+      }
+    }
+    connections.push({
       ...summary,
-      used_by: of(used, summary.id),
-      replaced_by: of(replaced, summary.id),
-    })),
-  };
+      hosts,
+      used_by: used
+        .filter(({ connectionId }) => connectionId === summary.id)
+        .map(({ agent_id, name }) => ({ agent_id, name })),
+      replaced_by: [...replacing.values()],
+    });
+  }
+  return { connections };
 }
 
 /**
@@ -203,9 +255,12 @@ export async function listAgentApiConnections(
     for (const address of summary.hosts) {
       hosts.push({
         ...address,
-        open:
-          !overridden &&
-          (await reaches(db, { workspaceId, agentId, address }, summary)),
+        open: await reaches(db, { workspaceId, agentId, address }, summary.id),
+        closes_on_delete: await closesWithout(
+          db,
+          { workspaceId, agentId, address },
+          summary.id,
+        ),
       });
     }
     connections.push({

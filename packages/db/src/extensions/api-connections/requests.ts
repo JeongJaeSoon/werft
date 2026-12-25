@@ -4,7 +4,11 @@ import {
   brandedAgentIdSchema,
   brandedWorkspaceIdSchema,
 } from "@werft-ai/contracts";
-import type { ApiConnectionRequestStore, SecretKey } from "@werft-ai/platform";
+import {
+  type ApiConnectionRequestStore,
+  apiConnectionHeaderOf,
+  type SecretKey,
+} from "@werft-ai/platform";
 import { egressHostsOpening } from "@werft-ai/system";
 import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import { attemptReadsOnly } from "../../github/index.ts";
@@ -21,6 +25,7 @@ import {
   createPostgresEgressForwardRead,
   findForEntryRules,
   placedFor,
+  publicWebReadFor,
   type SessionPlaceParticipation,
 } from "../../sessions/index.ts";
 import { agentApiConnectionFields } from "./agent-fields.ts";
@@ -199,7 +204,8 @@ export async function endEgressRequests(
 
 /**
  * Whether the connection's key would be let out to the address for this
- * agent, by the two reads the egress proxy's question makes.
+ * agent, by the reads the egress proxy's question makes: never without a key,
+ * nor for public web read. `without` takes that other connection for deleted.
  */
 export async function reaches(
   db: Database,
@@ -207,21 +213,55 @@ export async function reaches(
     workspaceId: string;
     agentId: string;
     address: { host: string; port: number };
+    without?: string;
   },
-  connection: { id: string; opens_hosts: boolean },
+  connectionId: string,
 ): Promise<boolean> {
   const fields = await agentApiConnectionFields(db, of);
-  const opens =
-    fields.find((field) => field.connectionId === connection.id)
-      ?.opensAddress ?? connection.opens_hosts;
-  const apart = await findForEntryRules(db, {
-    workspaceId: of.workspaceId,
-    sessionId: null,
-    agentId: of.agentId,
+  const field = fields.find(
+    (one) =>
+      one.connectionId === connectionId && apiConnectionHeaderOf(one) !== null,
+  );
+  if (field === undefined) return false;
+  const found = await findForEntryRules(db, {
+    ...of,
     ...of.address,
-    apiConnections: false,
+    sessionId: null,
+    apiConnections: field.opensAddress,
     publicWebRead: false,
   });
-  if (apart.outcome === "listed") return true;
-  return opens && !(apart.outcome === "unlisted" && apart.blocked);
+  return found.outcome === "listed";
+}
+
+/** Stands for every agent that has no row and no connection of its own. */
+const ANY_AGENT = "00000000-0000-0000-0000-000000000000";
+
+/**
+ * Whether the egress proxy lets the agent's requests to the address through
+ * now, and would let none through once the connection is deleted.
+ */
+export async function closesWithout(
+  db: Database,
+  of: {
+    workspaceId: string;
+    /** Null for the workspace's agents that have nothing of their own. */
+    agentId: string | null;
+    address: { host: string; port: number };
+  },
+  connectionId: string,
+): Promise<boolean> {
+  const publicWebRead = await publicWebReadFor(db, of);
+  const open = async (without?: string) => {
+    const found = await findForEntryRules(db, {
+      ...of,
+      ...of.address,
+      agentId: of.agentId ?? ANY_AGENT,
+      sessionId: null,
+      apiConnections: true,
+      publicWebRead,
+      without,
+    });
+    return found.outcome === "listed";
+  };
+  return (await open()) && !(await open(connectionId));
 }
