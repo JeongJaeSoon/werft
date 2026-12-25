@@ -225,12 +225,14 @@ describe("a question with no answer", () => {
     expect(await stands(id)).toBe("working");
   });
 
-  test("keeps an answer its session can not take yet", async () => {
-    const { id, sessionId } = await asking();
-    await answer(id);
+  test("does not end once it has one, though its session has not taken it", async () => {
+    const { id } = await asking();
+    const end = () =>
+      storeOf(db).endUnanswered({ limit: 9, afterMs: ANSWER_TTL_MS });
     await askedAgo(id, ANSWER_TTL_MS + 1_000);
-    await admission(sessionId, "paused");
-    await pass();
+    await answer(id);
+    await lookAgain(db);
+    await end();
     expect(await stands(id)).toBe("asking");
   });
 

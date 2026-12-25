@@ -406,12 +406,13 @@ describe("[보안] the giver's own turns and events", () => {
   test("are whole for a read that is nobody's", async () => {
     await told();
     await makeReceiverPrivate(db, world);
-    const { items } = await createPostgresSessionReader(db).listTurns(
+    const page = await createPostgresSessionReader(db).listTurns(
       world.workspaceId,
       world.giverSessionId,
       { limit: 50 },
     );
-    expect(items.at(-1)?.message).toContain(RESULT);
+    if (page === null) throw new Error("the session is not there");
+    expect(page.items.at(-1)?.message).toContain(RESULT);
   });
 });
 
