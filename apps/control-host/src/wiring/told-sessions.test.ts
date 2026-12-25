@@ -26,7 +26,7 @@ import {
   createPostgresPendingRequests,
   createPostgresSlackOutboxStore,
   createPostgresToldFollowUps,
-  tellCancelledThreads,
+  tellTurnThreads,
 } from "@werft-ai/db";
 import { fixtureAgent } from "@werft-ai/db/testing/fixture-agent";
 import { fixtureTeam } from "@werft-ai/db/testing/fixture-team";
@@ -901,7 +901,7 @@ describe("what a turn that searched has posted, kept waiting by Slack", () => {
   }
   async function told(line: "rolloutLowered" | "dmOff") {
     const at = await searched(null);
-    await tellCancelledThreads(db, [at.turn], { line, keyPrefix: "told:" });
+    await tellTurnThreads(db, [at.turn], { line, keyPrefix: "told:" });
     return at;
   }
   async function followUpCancelled(at: Searched) {

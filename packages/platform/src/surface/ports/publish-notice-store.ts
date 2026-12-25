@@ -12,6 +12,8 @@ export type PublishNoticeTarget = {
   agentName: string;
   /** The agent's own one-line description; null when it has none. */
   agentSummary: string | null;
+  /** Its app hears an emoji put on a message. */
+  emoji: boolean;
   /** Who published it, by their Werft name; null when no one is known. */
   publisherName: string | null;
   teamId: string;

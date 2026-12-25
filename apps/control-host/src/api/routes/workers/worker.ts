@@ -272,6 +272,9 @@ export function registerWorkerRoutes(
   call("/memory-harvest", (principal, body) =>
     gateway.memoryHarvest(principal, body),
   );
+  call("/session-file", (principal, body) =>
+    gateway.sessionFile(principal, body),
+  );
   call("/restore-plan", (principal, body) =>
     gateway.restorePlan(principal, body),
   );

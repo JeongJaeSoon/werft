@@ -621,6 +621,14 @@ describe("대화 턴의 판단 까닭과 상세", () => {
 
   test.each([
     ["provider_refused", "모델 연결에 문제가 있어 모델을 부르지 못함"],
+    [
+      "requester_not_allowed",
+      "다시 시도하기 전에 확인했을 때 시킨 사람이 이 에이전트를 쓸 수 없어 답하지 않음",
+    ],
+    [
+      "requester_unconfirmed",
+      "다시 시도하기 전에 시킨 사람을 확인하지 못해 답하지 않음",
+    ],
     ["api_error", "남긴 까닭이 없습니다"],
     [null, "남긴 까닭이 없습니다"],
   ] as const)(

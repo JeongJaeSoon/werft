@@ -63,6 +63,11 @@ import {
   type TelemetryFactory,
 } from "./telemetry/session.ts";
 import {
+  makeTurnFilesDirectory,
+  sessionTurnFiles,
+  turnFilesDirectory,
+} from "./turn-files.ts";
+import {
   OUTSIDE_TURN_CHECKPOINT,
   type RuntimeLaunch,
   type RuntimeLauncher,
@@ -142,6 +147,15 @@ export function createWorkerHost(
   // host for them at each line.
   let host: WorkerHost | undefined;
   const checkpointLogger = scrubbingLogger(logger, () => host?.secrets);
+  const objects =
+    overrides.objectStore ??
+    createWorkerObjectStore(
+      config.objectStore,
+      () => objectToken.current(),
+      () => host?.ownershipUnconfirmed,
+      (message, fields) => checkpointLogger.warn(message, fields),
+      () => objectToken.prefix(),
+    );
   const eventCodecFor = (kind: string) =>
     kind === runtime.descriptor.kind ? runtime.eventCodec : undefined;
   host = new WorkerHost({
@@ -171,15 +185,7 @@ export function createWorkerHost(
           : {}),
         logger: checkpointLogger,
         objectPrefix: () => objectToken.prefix(),
-        objects:
-          overrides.objectStore ??
-          createWorkerObjectStore(
-            config.objectStore,
-            () => objectToken.current(),
-            () => host?.ownershipUnconfirmed,
-            (message, fields) => checkpointLogger.warn(message, fields),
-            () => objectToken.prefix(),
-          ),
+        objects,
         transcriptWrites: {
           answerWithinMs: TRANSCRIPT_ANSWER_WITHIN_MS,
           // Held for as long as a failed publish holds the next input.
@@ -235,6 +241,12 @@ export function createWorkerHost(
         signal,
       }),
     memory: sessionMemoryFolder(config.runtime.home, gateway),
+    turnFiles: sessionTurnFiles({
+      home: config.runtime.home,
+      gateway,
+      objects,
+      warn: (message, fields) => logger.warn(message, fields),
+    }),
     placeInstructions: (claim, signal) =>
       placeInstructionFiles({
         root: config.runtime.cwd,
@@ -331,7 +343,11 @@ export function workerRuntimeRegistry(
           : { toolCallWaitMs: config.timeouts.toolUseFrameWaitMs }),
       });
       return {
-        start: (launch) => runtime.start(runtimeStart(config, module, launch)),
+        start: (launch) => {
+          const start = runtimeStart(config, module, launch);
+          makeTurnFilesDirectory(config.runtime.home);
+          return runtime.start(start);
+        },
       };
     },
   };
@@ -391,6 +407,7 @@ export function runtimeStart(
       ...(launch.memoryDirectory === undefined
         ? {}
         : { memoryDirectory: launch.memoryDirectory }),
+      readableDirectories: [turnFilesDirectory(config.runtime.home)],
       ...(launch.gitEnvironment === undefined
         ? {}
         : { gitEnvironment: launch.gitEnvironment }),

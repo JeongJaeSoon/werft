@@ -271,7 +271,7 @@ describe("deployment welcome", () => {
     });
     // The name goes out escaped: it notifies no one.
     expect(slackOutboxText(first?.body ?? { text: "" })).toBe(
-      slackWelcomeText("재무 분석가 &lt;!here&gt;"),
+      slackWelcomeText("재무 분석가 &lt;!here&gt;", false),
     );
     expect(slackOutboxText(first?.body ?? { text: "" })).not.toContain("<!");
   });

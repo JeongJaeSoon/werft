@@ -110,6 +110,11 @@ export type RuntimeStartConfig = RuntimeMode & {
    */
   memoryDirectory?: string;
   /**
+   * Folders outside the workspace the engine may read without asking. Never
+   * part of a checkpoint's fingerprint.
+   */
+  readableDirectories?: readonly string[];
+  /**
    * The most output tokens one provider request may ask for. A caller whose
    * provider call was reserved with a cap passes it, so the engine never asks
    * for more than was held. Unset leaves the engine's own default. Never part

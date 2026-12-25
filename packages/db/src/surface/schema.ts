@@ -1,4 +1,6 @@
 import {
+  ANSWER_RESUME_VALUES,
+  type AnswerResume,
   BINDING_LISTEN_VALUES,
   BINDING_MODE_VALUES,
   type ConversationCallKey,
@@ -428,6 +430,8 @@ export const slackInboundEvents = pgTable(
      * which the task clock reads as a person's.
      */
     fromBot: boolean("from_bot"),
+    /** The Slack id of its writer; null as `fromBot` is, or if it names none. */
+    authorUserId: text("author_user_id"),
     claimToken: uuid("claim_token"),
     leaseExpiresAt: timestamp("lease_expires_at", { withTimezone: true }),
     /** Claims so far, lease expiries included. */
@@ -877,9 +881,11 @@ export const conversationJudgments = pgTable(
     grade: text().$type<JudgmentGrade>().notNull(),
     slackTeamId: text("slack_team_id").notNull(),
     slackChannelId: text("slack_channel_id").notNull(),
-    /** The ts of each message judged, oldest first; none once voided. */
+    // The ts of each message judged, oldest first; none once voided. The one a
+    // `speak` answers is `target_ts`, never a place in this list.
     refs: text().array().notNull(),
-    /** What the judgment read, set when judged. */
+    // What the judgment read, set when judged. On a reply still waiting: that of
+    // its judgment that could not be read (`keepUnread`).
     sources: jsonb().$type<StoredSourceSet>(),
     // A batch's, emptied when the batch is purged; the record stays.
     judgmentBatchId: uuid("judgment_batch_id"),
@@ -916,6 +922,11 @@ export const conversationJudgments = pgTable(
     claimedAt: timestamp("claimed_at", { withTimezone: true }),
     // Till then its judge waits out a 429, holding no slot and no call place.
     waitingUntil: timestamp("waiting_until", { withTimezone: true }),
+    // While the answer it decided on has not started: when it is taken for
+    // lost, to be judged again. A judgment being made again keeps it.
+    answerDueAt: timestamp("answer_due_at", { withTimezone: true }),
+    // What became of an answer taken for lost; null: none was.
+    answerResume: text("answer_resume").$type<AnswerResume>(),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
@@ -1010,6 +1021,13 @@ export const conversationJudgments = pgTable(
       "conversation_judgments_start_result_check",
       sql`${table.startResult} IS NULL OR (${table.startResult} IN (${sql.raw(sqlList(TASK_PROPOSAL_START_RESULT_VALUES))}) AND ${table.taskReplyKind} IS NOT DISTINCT FROM 'start')`,
     ),
+    check(
+      "conversation_judgments_answer_resume_check",
+      sql`${table.answerResume} IN (${sql.raw(sqlList(ANSWER_RESUME_VALUES))})`,
+    ),
+    index("conversation_judgments_answer_due_idx")
+      .on(table.answerDueAt)
+      .where(sql`${table.answerDueAt} IS NOT NULL`),
     // One unasked turn per judgment.
     uniqueIndex("conversation_judgments_turn_uniq")
       .on(table.turnId)
@@ -1086,6 +1104,14 @@ export const sessionLinks = pgTable(
      * more from it, so its pass reads only the turns after.
      */
     answeredThrough: integer("answered_through").notNull().default(0),
+    /**
+     * A thread that hears only of its work's ends takes what the engine says
+     * after a turn from here on: for one older than the column, when that was
+     * added, so no answer from before is posted late.
+     */
+    afterTurnSince: timestamp("after_turn_since", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
     createdBy: uuid("created_by").references(() => users.id),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
@@ -1271,7 +1297,7 @@ export const slackOutbox = pgTable(
     index("slack_outbox_settle_idx")
       .on(table.settleNextAt)
       .where(
-        sql`${table.kind} IN ('input_notice', 'task_proposal', 'routine_proposal', 'channel_introduction', 'look_around_proposal') AND ${table.status} = 'sent' AND ${table.settleState} IS DISTINCT FROM 'abandoned' AND (${table.settleState} IS DISTINCT FROM 'settled' OR ${table.settleUncertainLatestAt} IS NOT NULL)`,
+        sql`(${table.kind} IN ('input_notice', 'task_proposal', 'routine_proposal', 'channel_introduction', 'look_around_proposal') OR ${table.body} ->> 'wait_id' IS NOT NULL) AND ${table.status} = 'sent' AND ${table.settleState} IS DISTINCT FROM 'abandoned' AND (${table.settleState} IS DISTINCT FROM 'settled' OR ${table.settleUncertainLatestAt} IS NOT NULL)`,
       ),
     foreignKey({
       name: "slack_outbox_session_link_fk",
@@ -1297,6 +1323,12 @@ export const slackOutbox = pgTable(
       "slack_outbox_correlation_check",
       sql`(${table.correlationId} IS NULL OR ${table.kind} = 'input_mirror') AND (${table.heldForInputId} IS NULL OR ${table.kind} <> 'input_mirror')`,
     ),
+    // The replies that name who is waited for, or are owed a redraw.
+    index("slack_outbox_foot_idx")
+      .on(table.settleNextAt)
+      .where(
+        sql`${table.kind} = 'reply' AND ${table.status} = 'sent' AND (${table.settleState} = 'due' OR ${table.settleUncertainLatestAt} IS NOT NULL OR ${table.settleRendered} LIKE 'foot:wait:%')`,
+      ),
     // The rows waiting for an input's post, which its settle releases.
     index("slack_outbox_held_idx")
       .on(table.heldForInputId)
@@ -1341,7 +1373,7 @@ export const slackOutbox = pgTable(
     // message (and a model notice's, which fails at send).
     check(
       "slack_outbox_channel_check",
-      sql`${table.channelId} !~ '^[UW]' OR ${table.kind} IN ('model_notice', 'approval_dm', 'agent_admin_dm', 'publish_dm')`,
+      sql`${table.channelId} !~ '^[UW]' OR ${table.kind} IN ('model_notice', 'approval_dm', 'agent_admin_dm', 'publish_dm', 'finish_dm')`,
     ),
     check(
       "slack_outbox_user_check",
@@ -1372,27 +1404,16 @@ export const slackOutbox = pgTable(
     index("slack_outbox_uncertain_idx")
       .on(table.seq)
       .where(sql`${table.status} = 'uncertain' AND ${table.kind} = 'reply'`),
+    // The conversation answers Slack never confirmed.
+    index("slack_outbox_unsure_idx")
+      .on(table.seq)
+      .where(
+        sql`${table.status} = 'uncertain' AND ${table.kind} = 'conversation_reply'`,
+      ),
     index("slack_outbox_row_error_idx")
       .on(table.status)
       .where(sql`${table.errorCode} = 'row_error'`),
   ],
-);
-
-// Slack's rate limits, as its 429s told them, and the spacing of an install's
-// progress edits: until `blocked_until` the outbox sends nothing an install's
-// `scope` covers, from any replica. `scope` is `channel:<id>` (posts into one
-// channel) or a method (`chat.update`, `reactions.add`), whose limit is
-// the install's.
-export const slackOutboxRateBlocks = pgTable(
-  "slack_outbox_rate_blocks",
-  {
-    installationId: uuid("installation_id")
-      .notNull()
-      .references(() => slackInstallations.id, { onDelete: "cascade" }),
-    scope: text().notNull(),
-    blockedUntil: timestamp("blocked_until", { withTimezone: true }).notNull(),
-  },
-  (table) => [primaryKey({ columns: [table.installationId, table.scope] })],
 );
 
 // The thread status the `slack` role last sent for a session link, and what
@@ -1431,41 +1452,5 @@ export const slackThreadStatus = pgTable(
       sql`(${table.disabledReason} IS NULL) = (${table.disabledAt} IS NULL)`,
     ),
     index("slack_thread_status_reconciled_idx").on(table.reconciledAt),
-  ],
-);
-
-// A Slack thread a conversation turn handed a message from to an open task
-// in another thread: one row a thread, naming the task the thread
-// last handed to. The task's reports go to its own thread alone; this row
-// keeps the pointer line in the mirror thread to one per change of task,
-// which `rev` counts. Slack ids only, never text.
-export const taskThreadMirrors = pgTable(
-  "task_thread_mirrors",
-  {
-    id: uuid().primaryKey().defaultRandom(),
-    workspaceId: uuid("workspace_id").notNull(),
-    agentId: uuid("agent_id").notNull(),
-    installationId: uuid("installation_id").notNull(),
-    channelId: text("channel_id").notNull(),
-    threadTs: text("thread_ts").notNull(),
-    sessionId: uuid("session_id")
-      .notNull()
-      .references(() => sessions.id, { onDelete: "cascade" }),
-    rev: integer().notNull().default(1),
-    createdAt: timestamp("created_at", { withTimezone: true })
-      .notNull()
-      .defaultNow(),
-    updatedAt: timestamp("updated_at", { withTimezone: true })
-      .notNull()
-      .defaultNow(),
-  },
-  (table) => [
-    uniqueIndex("task_thread_mirrors_thread_idx").on(
-      table.installationId,
-      table.channelId,
-      table.threadTs,
-    ),
-    index("task_thread_mirrors_session_idx").on(table.sessionId),
-    check("task_thread_mirrors_rev_check", sql`${table.rev} >= 1`),
   ],
 );

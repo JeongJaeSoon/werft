@@ -62,6 +62,22 @@ describe("routineDraftSources", () => {
     ]);
   });
 
+  test("a place with no repository named is the agent's only one, and refuses the draft where it has none or more", () => {
+    const watched = [{ kind: "ci" as const }, { kind: "issues" as const }];
+    const only = usable.repositories.slice(0, 1);
+    expect(
+      routineDraftSources(watched, { ...usable, repositories: only }),
+    ).toEqual([
+      { kind: "ci", repositoryId: "r1", name: "acme/app" },
+      { kind: "issues", repositoryId: "r1", name: "acme/app" },
+    ]);
+    for (const repositories of [[], usable.repositories]) {
+      expect(routineDraftSources(watched, { ...usable, repositories })).toBe(
+        "unknown_repository",
+      );
+    }
+  });
+
   test("a name that is none of the agent's, or more than one, refuses the draft", () => {
     for (const repository of ["acme/web", "docs"]) {
       expect(

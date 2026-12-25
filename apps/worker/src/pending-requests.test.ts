@@ -11,6 +11,7 @@ import {
   type RegisterPendingRequest,
   type RegisterPendingResponse,
   type SessionEventPayload,
+  type TurnFile,
   type WorkerScope,
 } from "@werft-ai/contracts";
 import {
@@ -44,6 +45,8 @@ async function waitFor(check: () => boolean, what: string) {
     await Bun.sleep(1);
   }
 }
+
+const LOG = { id: "F1", name: "error.log", this_turn: true as const };
 
 function registry(
   options: Partial<PendingRequestsOptions> & { timeoutMs?: number } = {},
@@ -123,9 +126,9 @@ function registry(
       );
     },
     // Answers the callback the engine knows as `request_id`.
-    async answer(answer: PostSessionAnswerRequest) {
+    async answer(answer: PostSessionAnswerRequest, files?: TurnFile[]) {
       const requestId = await idFor(answer.request_id);
-      gateway.answer({ ...answer, request_id: requestId });
+      gateway.answer({ ...answer, request_id: requestId }, undefined, files);
       return requestId;
     },
   };
@@ -591,6 +594,40 @@ describe("PendingRequestRegistry", () => {
         },
       ],
     });
+  });
+
+  test("lays out the files an answer came with, and tells the engine beside its words", async () => {
+    const given: unknown[] = [];
+    for (const [filesOf, told] of [
+      [async () => "Files: F1", "it broke\n\nFiles: F1"],
+      [async () => undefined, "it broke"],
+      [
+        () => Promise.reject(new Error("no room left")),
+        expect.stringMatching(/^it broke\n\nThe files .* could not be read/),
+      ],
+    ] as const) {
+      const harness = registry({
+        filesOf: (files) => {
+          given.push(files);
+          return filesOf();
+        },
+      });
+      const decision = harness.ask(question("req-files"));
+      const words = {
+        question_id: "q0",
+        selected_option_ids: [],
+        free_text: "it broke",
+      };
+      await harness.answer(
+        { request_id: "req-files", kind: "question", answers: [words] },
+        [LOG],
+      );
+      expect(await decision).toEqual({
+        kind: "answered",
+        answers: [{ ...words, free_text: told }],
+      });
+    }
+    expect(given).toEqual([[LOG], [LOG], [LOG]]);
   });
 
   test.each([

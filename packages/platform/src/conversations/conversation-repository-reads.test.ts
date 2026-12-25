@@ -278,6 +278,7 @@ function setup(
             PERMISSIONS[read.kind] ??
             {},
           api: apiFor(read.kind),
+          unit: async () => "unit-1",
         };
       },
       async conversationRepositories(read) {
@@ -475,6 +476,7 @@ describe("the agent's own turn reads a repository it may read", () => {
               rateLimit: null,
             }),
           } as unknown as GitHubApi,
+          unit: async () => "unit-1",
         }),
         conversationRepositories: async () => ({ repositories: [], ci: true }),
       },

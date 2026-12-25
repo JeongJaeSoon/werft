@@ -1,22 +1,28 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, jest, spyOn, test } from "bun:test";
 import { PGlite } from "@electric-sql/pglite";
 import {
   INSTALLATION_CONFIG,
   INSTALLATION_CONFIG_KEYS,
   installationConfigRemovedEnvOf,
 } from "@werft-ai/contracts";
-import type { InstallationConfigStore } from "@werft-ai/db";
+import type { Database, InstallationConfigStore } from "@werft-ai/db";
 import * as schema from "@werft-ai/db";
+import { createPostgresInstallationConfigStore } from "@werft-ai/db";
+import { createEnforcedPool } from "@werft-ai/db/pool";
 import {
+  createLogger,
   createTelemetryPolicy,
   parseTracingSettings,
 } from "@werft-ai/observability";
 import { InstallationConfigUnavailableError } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
+import { drizzle as drizzlePool } from "drizzle-orm/node-postgres";
 import { drizzle } from "drizzle-orm/pglite";
 import {
   carryInstallationConfig,
   createInstallationConfigSource,
+  INSTALLATION_CONFIG_TIMING,
+  installationConfigOf,
 } from "./installation-config.ts";
 import {
   migrateStep,
@@ -651,6 +657,96 @@ describe("createInstallationConfigSource", () => {
     expect((await source.view()).pending_request_ttl_sec.value).toBe(300);
     expect(await source.get("pending_request_ttl_sec")).toBe(300);
   });
+});
+
+describe("installationConfigOf, a pass's own source", () => {
+  test("a read its pool closed on is not tried again, and one nobody asked for never starts", async () => {
+    // Takes connections and answers none, so the first one never opens and
+    // the reads wait in line for it until the pool closes.
+    const silent = Bun.listen({
+      hostname: "127.0.0.1",
+      port: 0,
+      socket: { data() {} },
+    });
+    const pool = createEnforcedPool(
+      `postgres://127.0.0.1:${silent.port}/none`,
+      createLogger({ sinks: [] }),
+      "slack",
+      { connectMs: 50, statementMs: 50, queryMs: 50 },
+      { max: 1 },
+    );
+    const connects = spyOn(pool, "connect");
+    const db = drizzlePool(pool, { schema }) as unknown as Database;
+    const warnings: string[] = [];
+    const warn = (message: string) => void warnings.push(message);
+    const turns = async () => {
+      for (let n = 0; n < 50; n += 1) await Promise.resolve();
+    };
+    jest.useFakeTimers();
+    try {
+      const opening = pool.connect().catch(() => {});
+      const asked = installationConfigOf(db, { warn })
+        .sessionLimits()
+        .catch((error: unknown) => error);
+      // Handed on to a step that did not come to read it.
+      installationConfigOf(db, { warn });
+      await turns();
+      const ended = pool.end();
+      expect(await asked).toBeInstanceOf(InstallationConfigUnavailableError);
+      jest.advanceTimersByTime(50);
+      await opening;
+      await ended;
+      await turns();
+      const told = () => ({
+        reads: connects.mock.calls.length,
+        warnings: warnings.length,
+      });
+      const atClose = told();
+      for (let n = 0; n < 3; n += 1) {
+        jest.advanceTimersByTime(INSTALLATION_CONFIG_TIMING.retryMs);
+        await turns();
+      }
+      expect(told()).toEqual(atClose);
+      expect(warnings).toEqual([
+        "Installation config could not be read; refusing what it sets",
+      ]);
+    } finally {
+      jest.useRealTimers();
+      silent.stop(true);
+    }
+  });
+
+  test("the pass after one that could not read goes by what was saved in between", async () => {
+    const client = await migratedPGlite();
+    try {
+      const db = drizzle(client, { schema }) as unknown as Database;
+      const save = (seconds: number) =>
+        createPostgresInstallationConfigStore(db).importValue(
+          "slack_task_reply_wait_sec",
+          seconds,
+        );
+      const down = new Proxy(db, {
+        get: (target, name) =>
+          name === "select"
+            ? () => {
+                throw new Error("database is down");
+              }
+            : Reflect.get(target, name),
+      });
+      const warn = () => {};
+      await expect(
+        installationConfigOf(down, { warn }).get("slack_task_reply_wait_sec"),
+      ).rejects.toBeInstanceOf(InstallationConfigUnavailableError);
+      await save(45);
+      expect(
+        await installationConfigOf(db, { warn }).get(
+          "slack_task_reply_wait_sec",
+        ),
+      ).toBe(45);
+    } finally {
+      await client.close();
+    }
+  }, 60_000);
 });
 
 describe("requireSnapshotCarry", () => {

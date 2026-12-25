@@ -149,7 +149,6 @@ import {
   createSettingsConsoleService,
   createSkillRepositoryService,
   createSkillService,
-  createTaskClose,
   createTimelineService,
   createUsageService,
   createWerftMcpServer,
@@ -201,6 +200,7 @@ import {
   wireBranchHeads,
   wireReleaseInstructions,
 } from "../wiring/release-instructions.ts";
+import { wireWorkerSessionFiles } from "../wiring/session-files.ts";
 import { rereadOf, wireSettingsTransfer } from "../wiring/settings-transfer.ts";
 import { renderedHostExtractor } from "../wiring/skill-hosts.ts";
 import {
@@ -1613,8 +1613,11 @@ const proposalStarts = {
   consoleOrigin,
   lookAroundTargets: wireLookAroundTargetReader(db, github),
   channelReads,
-  outsidersIn: channelReads.outsidersIn,
 };
+const conversationRuntime = runtimeCanEnroll();
+const conversationTurnNotifier = conversationRuntime
+  ? startConversationTurnNotifier(databaseUrl, db, logger)
+  : undefined;
 // M1 judges unmentioned Slack posts; without it they wait for the disk's floor.
 const m1Judgments =
   judgeEgressUrl === null
@@ -1627,6 +1630,7 @@ const m1Judgments =
         egressUrl: judgeEgressUrl,
         logger,
         proposals: proposalStarts,
+        wakeup: conversationTurnNotifier,
       }).start();
 const interrupts = createInterruptService({
   authorization,
@@ -1752,14 +1756,14 @@ const skills =
             }),
       });
 const conversationCallStore = createPostgresConversationCalls(db);
-const conversationRuntime = runtimeCanEnroll();
 const turnQueueOn = (on: typeof db) =>
   createPostgresConversationTurnQueue(on, secretKey);
 const conversationTurnQueue = turnQueueOn(db);
 const conversationReadToolStore = createPostgresConversationReadToolStore(db);
 const conversationReads = wireConversationReads({
+  ...slackReads,
   store: conversationReadToolStore,
-  db,
+  slack: slackBotApi,
   threads: slackThreads,
   door: slackChannelMembers,
   events: sessionReader,
@@ -1767,12 +1771,8 @@ const conversationReads = wireConversationReads({
   sharing: slackChannelKinds,
   catalog,
   channels: channelReads,
-  logger,
+  consoleOrigin,
 });
-// Wakes the polls on the turn queue; while it hears nothing they poll as before.
-const conversationTurnNotifier = conversationRuntime
-  ? startConversationTurnNotifier(databaseUrl, db, logger)
-  : undefined;
 const agentMemory = createMemoryService(
   createPostgresMemoryStore(db, deletionRecords),
   sessionPlace,
@@ -1825,6 +1825,7 @@ const workers = createWorkerGateway({
   repositoryPins: repositoryPinStore,
   ...workerReportStores(db, logger),
   memory: agentMemory,
+  ...wireWorkerSessionFiles(slackReads, skillObjects),
   attribution: {
     store: sessionAttribution,
     ledger: commitAttributions,
@@ -2080,15 +2081,14 @@ const auth = {
   logger,
 };
 const slackPresses = wireSlackPresses({
+  ...slackReads,
   ...proposalStarts,
   sharing: slackChannelKinds,
   signingSecrets: slackSigningSecrets,
   gate: slackEventsGateOf(installationConfig),
-  db,
   pending: pendingRequests,
   catalog,
-  tasks: createTaskClose({ authorization, closes: taskCloses }),
-  logger,
+  interrupts,
   agentSettings: agents,
 });
 const probePool = createProbePool(databaseUrl, logger);

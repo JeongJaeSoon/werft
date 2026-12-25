@@ -73,6 +73,7 @@ function doubles(
           retries: {
             webRequestOf: async () => options.webRequest ?? null,
             webRequeueOf: async () => options.webRequeue ?? null,
+            requesterRefusal: async () => null,
           },
         }
       : {}),

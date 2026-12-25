@@ -29,8 +29,8 @@ import { rowOf } from "./slack-outbox-entry.ts";
 import { released } from "./slack-shared.ts";
 import { WAIT_TOLD_KEY_PREFIX } from "./wait-notices.ts";
 
-// The follow-up's cancellation line shares the prefix and is no progress line.
-const FOLLOW_UP_CANCELLED_PREFIX = `${MENTION_RETRY_NOTICE_KEY_PREFIX}follow-up-cancelled:`;
+// A follow-up's lines share the prefix (follow-up-notices.ts) and are no progress lines.
+const FOLLOW_UP_LINE_PREFIX = `${MENTION_RETRY_NOTICE_KEY_PREFIX}follow-up-`;
 /** The dedupe key prefix of the edit that ends a muted thread's progress line. */
 const CLOSED_LINE_KEY_PREFIX = `${MENTION_RETRY_NOTICE_KEY_PREFIX}closed:`;
 
@@ -45,7 +45,7 @@ const REMOVED_LINE_KEY_PREFIX = `${MENTION_RETRY_NOTICE_KEY_PREFIX}removed:`;
 const progressLine = (row: SQL) => sql`(
   (${row}.kind = 'conversation_reply'
     AND starts_with(${row}.dedupe_key, ${MENTION_RETRY_NOTICE_KEY_PREFIX})
-    AND NOT starts_with(${row}.dedupe_key, ${FOLLOW_UP_CANCELLED_PREFIX}))
+    AND NOT starts_with(${row}.dedupe_key, ${FOLLOW_UP_LINE_PREFIX}))
   OR (${row}.kind = 'failure_notice' AND ${row}.body ->> 'progress_only' IS NOT NULL))`;
 
 /**

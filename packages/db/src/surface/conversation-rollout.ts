@@ -15,7 +15,10 @@ import {
   shadowDayOver,
 } from "@werft-ai/platform";
 import { and, asc, eq, isNotNull, isNull, sql } from "drizzle-orm";
-import { lockManager } from "../access-control/index.ts";
+import {
+  agentWorkspaceStopHolds,
+  lockManager,
+} from "../access-control/index.ts";
 import { rolloutOf } from "../agents/index.ts";
 import {
   conversationRuntimeReport,
@@ -163,7 +166,8 @@ export const NO_SHADOW_DAY = {
  * Whether the agent still waits for its first invite, its row then locked
  * for `beginShadowDay` before anything takes a share of it, so two
  * channels' passes queue on it rather than deadlock. A wait never comes
- * back once over, so an agent read not waiting needs no lock.
+ * back once over, so an agent read not waiting needs no lock. The
+ * workspace's row before it, as `shareAgentRow` after this takes the two.
  */
 export async function lockForShadowDay(
   tx: Database,
@@ -180,6 +184,7 @@ export async function lockForShadowDay(
         ),
       );
   if ((await waiting()).length === 0) return false;
+  await agentWorkspaceStopHolds(tx, agentId);
   return (await waiting().for("no key update")).length > 0;
 }
 
@@ -330,7 +335,7 @@ export async function changeRollout(
     ? await endUnstartedAgentTurns(tx, input.agentId, ROLLOUT_LOWERED)
     : [];
   const cancelledTurns = cancelled.length;
-  const untoldThreads = await tellCancelledThreads(tx, cancelled, {
+  const untoldThreads = await tellTurnThreads(tx, cancelled, {
     line: "rolloutLowered",
     keyPrefix: ROLLOUT_LOWERED_NOTICE_KEY_PREFIX,
   });
@@ -375,17 +380,21 @@ export async function changeRollout(
 }
 
 /**
- * Says once in each thread of the cancelled turns why (`say.line`): the
- * thread's first turn carries the line, as a mention's failure line does. In
- * the language the thread's notices are written in (`noticeLocale`). A thread with no Slack app or thread ts to say it in is
- * skipped. Each thread's reads and line run in a savepoint of their own: one
- * that fails is counted and leaves the cancellation, and the other lines, as
- * they are. The list of threads is read with the cancellation and fails it.
+ * Says `say.line` once in each thread of the turns, cancelled or refused:
+ * the thread's first turn carries the line, as a mention's failure line does.
+ * In the language the thread's notices are written in (`noticeLocale`). A
+ * thread with no Slack app or thread ts to say it in is skipped. Each
+ * thread's reads and line run in a savepoint of their own: one that fails is
+ * counted and leaves the caller's writes, and the other lines, as they are.
+ * The list of threads is read with the caller's writes and fails them.
  */
-export async function tellCancelledThreads(
+export async function tellTurnThreads(
   tx: Database,
   turnIds: readonly string[],
-  say: { line: "rolloutLowered" | "dmOff"; keyPrefix: string },
+  say: {
+    line: "rolloutLowered" | "dmOff" | "waitNotInDm";
+    keyPrefix: string;
+  },
 ): Promise<number> {
   let untold = 0;
   let wrote = false;

@@ -175,6 +175,8 @@ export type ClaudeRuntimeConfig = DriverConfig & {
    * Unset, the engine's memory is off. Not part of the checkpoint fingerprint.
    */
   memoryDirectory?: string;
+  /** Folders beside `cwd` the engine works in. Not part of the checkpoint fingerprint. */
+  readableDirectories?: readonly string[];
   /** The engine's `TMPDIR`; unset is the host's. Not part of the checkpoint fingerprint. */
   tmpDir?: string;
   /**

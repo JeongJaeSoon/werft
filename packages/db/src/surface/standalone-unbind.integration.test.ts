@@ -135,11 +135,13 @@ async function bound() {
       // A reply in the thread: its own ts.
       messageTs: `${threadTs}1`,
     },
+    wokenBy: null,
     requesterUserId: person,
     subject: null,
     sources: null,
     dm: { personUserId: person, surfaceBindingId: dmBinding },
     traceContext: null,
+    stopped: false,
   };
   // The route_to_task turn the hand-off is for, its effect not yet written.
   await db.insert(conversationTurns).values({

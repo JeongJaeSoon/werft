@@ -548,19 +548,23 @@ describe("a look-around run's card [Start] through the API role's interactions",
     },
   );
 
-  test("in its run's list, a press puts up one post of its own at the top of the channel, in its agent's language when the presser chose none, and its task opens there once", async () => {
-    const stage = await lookAroundCardStage(
-      db,
-      await proposalPressStage(db),
-      "listed",
-    );
+  test("in its run's list, a press puts up one post of its own at the top of the channel, in the language its card was posted in, and its task opens there once", async () => {
+    const pressed = await proposalPressStage(db);
     // Releases are insert-only; the stage makes its own with no language.
     await client.exec(`SET session_replication_role = replica;
       UPDATE agent_releases SET runtime_config_snapshot =
         runtime_config_snapshot || '{"language": "ja"}'::jsonb
-        WHERE agent_id = '${stage.agentId}';
+        WHERE agent_id = '${pressed.agentId}';
       SET session_replication_role = origin`);
+    const stage = await lookAroundCardStage(db, pressed, "listed");
     const { userId, slackUserId } = await stage.member();
+    // Neither the presser's language nor the agent's now is the card's.
+    await client.exec(`SET session_replication_role = replica;
+      UPDATE users SET locale = 'ko' WHERE id = '${userId}';
+      UPDATE agent_releases SET runtime_config_snapshot =
+        runtime_config_snapshot || '{"language": "ko"}'::jsonb
+        WHERE agent_id = '${pressed.agentId}';
+      SET session_replication_role = origin`);
     const wired = wiredProposalPresses(db, stage);
 
     await wired.press(slackUserId);

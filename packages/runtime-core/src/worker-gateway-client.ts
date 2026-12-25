@@ -38,6 +38,8 @@ import type {
   RepositoryPinsResponse,
   RestorePlanRequest,
   RestorePlanResponse,
+  SessionFileAnswer,
+  SessionFileRequest,
   StartupReportRequest,
   StartupReportResponse,
   WorkerReadyRequest,
@@ -153,6 +155,12 @@ export interface WorkerGatewayClient {
    * `protectedCommits`: a worker without it runs the engine's memory off.
    */
   memoryFiles?(request: MemoryFilesRequest): Promise<MemoryFilesResponse>;
+  /**
+   * Has one file a turn's input named put with the session's objects, and
+   * says where, or why it cannot be read. Optional, as `memoryFiles`: a
+   * worker without it reads none.
+   */
+  sessionFile?(request: SessionFileRequest): Promise<SessionFileAnswer>;
   /**
    * Hands in what a turn changed in the agent's memory folder, after that
    * turn's finalize was taken. Optional, as `memoryFiles`: without it a

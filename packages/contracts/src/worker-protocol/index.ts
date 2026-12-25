@@ -82,7 +82,16 @@ import {
   unrestoredPathsSchema,
 } from "./ready-left-out.ts";
 import { workerReportRoutes } from "./report-routes.ts";
+import {
+  repositoryPinsRequestSchema,
+  repositoryPinsResponseSchema,
+} from "./repository-pins.ts";
 import { toolDecisionsFieldSchema } from "./tool-call-audit.ts";
+import {
+  sessionFileAnswerSchema,
+  turnFileIdSchema,
+  turnFileSchema,
+} from "./turn-files.ts";
 import {
   TURN_BUDGET_EXCEEDED_REASON,
   TURN_INPUT_WAIT_PARKED_REASON,
@@ -100,8 +109,10 @@ export * from "./image-packages.ts";
 export * from "./image-runtime.ts";
 export * from "./pending-control.ts";
 export * from "./ready-left-out.ts";
+export * from "./repository-pins.ts";
 export * from "./startup-report.ts";
 export * from "./tool-call-audit.ts";
+export * from "./turn-files.ts";
 export * from "./turn-reasons.ts";
 export * from "./worker-scope.ts";
 export * from "./workspace-stamp.ts";
@@ -767,6 +778,10 @@ export const nextInputResponseSchema = z.object({
       // Calls that stay refused in this turn; none ends every refusal before
       // it. A worker older than the field drops it: auto mode judges them.
       refused_calls: z.array(refusedCallSchema).min(1).optional(),
+      // The files attached to the session's messages so far, this turn's
+      // marked. A worker older than the field drops it, and the turn runs
+      // with the names its message says alone.
+      files: z.array(turnFileSchema).min(1).optional(),
     })
     .nullable(),
   lease_expires_at: timestampSchema,
@@ -1066,6 +1081,9 @@ export const pendingControlResponseSchema = z.object({
       // Where the person answered, for the worker's permission-wait span.
       // Absent from an older server and for an answer with no recorded surface.
       answer_surface: surfaceKindSchema.optional(),
+      // The files attached to the session's messages so far, as a turn's
+      // input lists them: a message that answers a question may bring some.
+      files: z.array(turnFileSchema).min(1).optional(),
     }),
   ),
   // Repositories the agent attached that no worker has reported fetching
@@ -1184,39 +1202,6 @@ export const protectedCommitsResponseSchema = z
   })
   .strict();
 
-// The commits a worker fetched the claim's unpinned additional repositories
-// at, reported before its engine starts. The session keeps the first commit
-// it ever records for a repository; the answer names the kept one for each
-// reported repository, which the worker fetches instead when it differs.
-// `restore_failed` names the pinned ones the worker could not fetch at
-// their pin, for whatever reason: the session stops handing them out until
-// the agent attaches them again. Called only by a worker that announced
-// `repository_pins`.
-export const REPOSITORY_PINS_MAX = 256;
-const repositoryPinSchema = z
-  .object({
-    repository_id: z.string().min(1),
-    commit: repositoryPinCommitSchema,
-  })
-  .strict();
-export const repositoryPinsRequestSchema = workerScopeSchema
-  .extend({
-    pins: z.array(repositoryPinSchema).max(REPOSITORY_PINS_MAX),
-    restore_failed: z
-      .array(repositoryPinSchema)
-      .max(REPOSITORY_PINS_MAX)
-      .optional(),
-  })
-  .strict()
-  .refine(
-    (request) =>
-      request.pins.length + (request.restore_failed?.length ?? 0) > 0,
-    { message: "Report at least one pin or restore failure" },
-  );
-export const repositoryPinsResponseSchema = z
-  .object({ pins: z.array(repositoryPinSchema).max(REPOSITORY_PINS_MAX) })
-  .strict();
-
 // One file of an agent's memory folder as an attempt mounts it: its path
 // under the folder, and the revision its body is.
 export const memoryFolderFileSchema = z.object({
@@ -1230,6 +1215,12 @@ export const memoryFolderFileSchema = z.object({
 // Empty while the agent's memory is off. Called only by a worker that
 // announced `agent_memory`, on a claim that carried it.
 export const memoryFilesRequestSchema = workerScopeSchema.strict();
+
+/** One file a turn's input named, to be read from the session's objects. */
+export const sessionFileRequestSchema = workerScopeSchema
+  .extend({ file_id: turnFileIdSchema })
+  .strict();
+export type SessionFileRequest = z.infer<typeof sessionFileRequestSchema>;
 
 /** How many files a turn hands in without their bodies, at most. */
 export const MEMORY_HARVEST_UNREAD_MAX_FILES = 1_000;
@@ -1688,10 +1679,6 @@ export type ProtectedCommitsRequest = z.infer<
 export type ProtectedCommitsResponse = z.infer<
   typeof protectedCommitsResponseSchema
 >;
-export type RepositoryPinsRequest = z.infer<typeof repositoryPinsRequestSchema>;
-export type RepositoryPinsResponse = z.infer<
-  typeof repositoryPinsResponseSchema
->;
 export type MemoryFilesRequest = z.infer<typeof memoryFilesRequestSchema>;
 export type MemoryFilesResponse = z.infer<typeof memoryFilesResponseSchema>;
 export type MemoryDropped = z.infer<typeof memoryDroppedSchema>;
@@ -1832,6 +1819,10 @@ export const WORKER_PROTOCOL_ROUTES = {
   "/memory-harvest": {
     request: memoryHarvestRequestSchema,
     response: memoryHarvestResponseSchema,
+  },
+  "/session-file": {
+    request: sessionFileRequestSchema,
+    response: sessionFileAnswerSchema,
   },
   "/restore-plan": {
     request: restorePlanRequestSchema,

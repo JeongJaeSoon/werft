@@ -77,7 +77,12 @@ const INSERT: Record<
     "INSERT INTO authz_decisions (id, at, owner_id, workspace_id, surface, action, resource_kind, outcome, reason_code, policy_version, request_id) VALUES (gen_random_uuid(), now() - make_interval(hours => $2::int), 'owner', $1::uuid, '{\"kind\":\"api\"}', 'session.read', 'session', 'deny', 'role', 'v1', 'req') RETURNING id",
   tool_call_audits:
     "INSERT INTO tool_call_audits (at, workspace_id, owner_id, session_id, turn_id, attempt_id, call_key, phase, tool_name, decision, basis, source, record_version) VALUES (now() - make_interval(hours => $2::int), $1::uuid, 'owner', gen_random_uuid(), 9007199254740993, 'att_1', gen_random_uuid()::text, 'decided', 'Bash', 'allow', 'trusted_tool', 'worker_report', 1) RETURNING id",
+  // Its workspace is never null, so it is not one of PLAIN_TABLES.
+  inbound_events:
+    "INSERT INTO inbound_events (id, workspace_id, agent_id, source, kind, dedupe_key, target_kind, facts, received_at) VALUES (gen_random_uuid(), $1::uuid, gen_random_uuid(), 'slack', 'slack_reply', gen_random_uuid()::text, 'none', '{}', now() - make_interval(hours => $2::int)) RETURNING id",
 };
+const SETTLE_INBOUND =
+  "UPDATE inbound_events SET state = 'dropped', reason = 'expired', settled_at = now() WHERE id = $1";
 const PLAIN_TABLES = [
   "receipts",
   "authz_decisions",
@@ -208,6 +213,9 @@ describe("an installation that has not turned the export on", () => {
       [receipt],
     );
     await client.query("DELETE FROM authz_decisions");
+    await client.query(SETTLE_INBOUND, [
+      await row("inbound_events", workspaceId),
+    ]);
     const { id } = await accessed();
     await client.query(
       "UPDATE egress_accesses SET connections = connections + 1 WHERE id = $1",
@@ -377,6 +385,7 @@ describe("a start cut off part way", () => {
           { table_name: "authz_decisions" },
           { table_name: "egress_accesses" },
           { table_name: "egress_denials" },
+          { table_name: "inbound_events" },
           { table_name: "launch_plans" },
           { table_name: "receipts" },
           { table_name: "tool_call_audits" },
@@ -414,6 +423,7 @@ describe("a start cut off part way", () => {
       { table_name: "egress_denials" },
       { table_name: "egress_accesses" },
       { table_name: "launch_plans" },
+      { table_name: "inbound_events" },
     ]);
   });
 });
@@ -450,6 +460,37 @@ describe("the mark of an audit row", () => {
       await client.query("ROLLBACK");
       expect(await marksOf(table)).toEqual([]);
     }
+  });
+
+  test("an inbound event goes out as it came in, and again with how it ended once it settles", async () => {
+    const workspaceId = await workspace();
+    const id = await row("inbound_events", workspaceId, 3);
+    const { at } = await one<{ at: string }>(
+      `SELECT to_char(received_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS at FROM inbound_events WHERE id = $1`,
+      [id],
+    );
+    const received = await pick("inbound_events");
+    if (received === null) throw new Error("nothing picked");
+    expect(received.workspaceId).toBe(workspaceId);
+    expect(received.rows.map((sent) => [sent.id, sent.at])).toEqual([[id, at]]);
+    expect(JSON.parse(received.rows[0]?.line ?? "{}").row.state).toBe(
+      "received",
+    );
+    await client.query(SETTLE_INBOUND, [id]);
+    expect(
+      await confirmAuditExportBundle(db, KEY, {
+        table: "inbound_events",
+        workspaceId,
+        ...stored(),
+        rows: received.rows,
+      }),
+    ).toBe(0);
+    const settled = await pick("inbound_events");
+    expect(settled?.rows.map((sent) => sent.id)).toEqual([id]);
+    expect(JSON.parse(settled?.rows[0]?.line ?? "{}").row).toMatchObject({
+      state: "dropped",
+      reason: "expired",
+    });
   });
 
   test("a receipt settled keeps its one mark, at a larger version, dated when it first went up", async () => {
@@ -1365,6 +1406,31 @@ describe("rows from before the start", () => {
       expect(await marked(table)).toEqual([]);
     },
   );
+
+  test("an installation whose export started before inbound events were audited takes the ones from before with its next start", async () => {
+    const workspaceId = await workspace();
+    const before = await row("inbound_events", workspaceId, 1);
+    await client.query("DELETE FROM audit_export_marks");
+    await client.query(
+      "DELETE FROM audit_export_backfills WHERE table_name = 'inbound_events'",
+    );
+    expect(await backlog("inbound_events", 10)).toEqual({
+      marked: 0,
+      done: false,
+    });
+    expect(await startAuditExport(db)).toBe("started");
+    // Dated past the start's margin, so it is its trigger's to mark alone.
+    await client.query(
+      INSERT.inbound_events.replace("now() -", "now() + interval '1 day' -"),
+      [workspaceId, 0],
+    );
+    await client.query("DELETE FROM audit_export_marks");
+    expect(await backlog("inbound_events", 10)).toEqual({
+      marked: 1,
+      done: true,
+    });
+    expect(await marked("inbound_events")).toEqual([[before, workspaceId]]);
+  });
 
   test("a call that fails part way marks nothing and moves nothing, and the next goes on from the same place", async () => {
     const { asTriggerMarked } = await unmarked("authz_decisions", 4);

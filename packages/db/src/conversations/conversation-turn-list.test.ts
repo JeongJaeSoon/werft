@@ -543,58 +543,69 @@ describe("an agent's conversation turns, for its admins", () => {
     expect((await firstTry(PUBLIC, "channel")).outcome).toBe("issued");
   });
 
-  test("with one-to-one conversations turned off since, a DM mention's next try is let go with nothing written", async () => {
-    const teamId = randomUUID();
-    await db
-      .insert(memberTeams)
-      .values({ id: teamId, workspaceId: WORKSPACE, name: "team" });
-    await fixtureAgent(db, {
-      id: AGENT,
-      workspaceId: WORKSPACE,
-      managingTeamId: teamId,
-      slug: "agent",
-      name: "agent",
-      conversationRollout: "on",
-    });
-    const conversationId = await conversation(AGENT, null);
-    const place = await topic(AGENT, conversationId, "D0DM", "dm");
-    const issue = (turnId: ConversationTurnId, retryOf?: ConversationTurnId) =>
-      createPostgresConversationCalls(db).issueMentionTurnAtomic({
-        turnId,
-        tokenHash: hashConversationCallToken(
-          CONVERSATION_TURN_PERMIT_TOKEN_PREFIX + randomUUID(),
-        ),
+  test.each([
+    [
+      "one-to-one conversations turned off",
+      "dm_enabled = false",
+      "rollout_off",
+    ],
+    ["its agent paused", "status = 'paused'", "agent_inactive"],
+  ])(
+    "with %s since, a DM mention's next try is let go with nothing written",
+    async (_name, change, outcome) => {
+      const teamId = randomUUID();
+      await db
+        .insert(memberTeams)
+        .values({ id: teamId, workspaceId: WORKSPACE, name: "team" });
+      await fixtureAgent(db, {
+        id: AGENT,
         workspaceId: WORKSPACE,
-        agentId: AGENT,
-        conversationId,
-        topicId: place.id,
-        requesterUserId: USER,
-        written: [],
-        installationId: randomUUID(),
-        message: { teamId: TEAM, channelId: "D0DM", ts: place.ts ?? "" },
-        releaseId: null,
-        connectionId: "conn-messages",
-        path: "/v1/messages",
-        ...LIMITS,
-        callKey: conversationCallKeySchema.parse(`turn-${turnId}:m2`),
-        ttlMs: 180_000,
-        ...(retryOf === undefined ? {} : { retryOf }),
+        managingTeamId: teamId,
+        slug: "agent",
+        name: "agent",
+        conversationRollout: "on",
       });
-    const first = conversationTurnIdSchema.parse(randomUUID());
-    expect((await issue(first)).outcome).toBe("issued");
-    await client.query("UPDATE agents SET dm_enabled = false WHERE id = $1", [
-      AGENT,
-    ]);
-    const next = conversationTurnIdSchema.parse(randomUUID());
-    expect((await issue(next, first)).outcome).toBe("rollout_off");
-    expect(
-      (
-        await db
-          .select({ id: schema.conversationTurns.id })
-          .from(schema.conversationTurns)
-      ).map((row) => row.id),
-    ).toEqual([first]);
-  });
+      const conversationId = await conversation(AGENT, null);
+      const place = await topic(AGENT, conversationId, "D0DM", "dm");
+      const issue = (
+        turnId: ConversationTurnId,
+        retryOf?: ConversationTurnId,
+      ) =>
+        createPostgresConversationCalls(db).issueMentionTurnAtomic({
+          turnId,
+          tokenHash: hashConversationCallToken(
+            CONVERSATION_TURN_PERMIT_TOKEN_PREFIX + randomUUID(),
+          ),
+          workspaceId: WORKSPACE,
+          agentId: AGENT,
+          conversationId,
+          topicId: place.id,
+          requesterUserId: USER,
+          written: [],
+          installationId: randomUUID(),
+          message: { teamId: TEAM, channelId: "D0DM", ts: place.ts ?? "" },
+          releaseId: null,
+          connectionId: "conn-messages",
+          path: "/v1/messages",
+          ...LIMITS,
+          callKey: conversationCallKeySchema.parse(`turn-${turnId}:m2`),
+          ttlMs: 180_000,
+          ...(retryOf === undefined ? {} : { retryOf }),
+        });
+      const first = conversationTurnIdSchema.parse(randomUUID());
+      expect((await issue(first)).outcome).toBe("issued");
+      await client.query(`UPDATE agents SET ${change} WHERE id = $1`, [AGENT]);
+      const next = conversationTurnIdSchema.parse(randomUUID());
+      expect((await issue(next, first)).outcome).toBe(outcome as never);
+      expect(
+        (
+          await db
+            .select({ id: schema.conversationTurns.id })
+            .from(schema.conversationTurns)
+        ).map((row) => row.id),
+      ).toEqual([first]);
+    },
+  );
 
   test("a mention cannot be retried after its answer is in the outbox; a retry inherits the trace of the attempt it follows", async () => {
     const teamId = randomUUID();

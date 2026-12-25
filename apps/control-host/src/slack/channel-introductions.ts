@@ -49,7 +49,7 @@ import {
   createSlackChannelGuests,
   readIntroductionChannel,
   type SlackChannelMembers,
-  slackChannelNoticeText,
+  slackChannelNoticeLine,
   slackGreetingText,
 } from "../wiring/chat-slack.ts";
 import { slackApiOptions } from "../wiring/slack-api.ts";
@@ -284,7 +284,7 @@ export function slackChannelIntroductions(deps: {
 }) {
   const { db, catalog } = deps;
   const store = createPostgresChannelIntroductionTurns(db, {
-    noticeText: slackChannelNoticeText(),
+    noticeText: slackChannelNoticeLine,
     openForMs: deps.openForMs,
     greetingText: slackGreetingText,
   });

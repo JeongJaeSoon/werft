@@ -63,6 +63,7 @@ export {
   sessionListsFilter,
   sessionOutcomesQuery,
   sessionQuery,
+  sessionRestartsQuery,
   sessionShareQuery,
   sessionsQuery,
   sessionTurnsQuery,

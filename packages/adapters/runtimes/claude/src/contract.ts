@@ -322,6 +322,9 @@ export function claudeStartConfig(
     ...(config.memoryDirectory === undefined
       ? {}
       : { memoryDirectory: config.memoryDirectory }),
+    ...(config.readableDirectories === undefined
+      ? {}
+      : { readableDirectories: config.readableDirectories }),
     ...(config.maxBudgetUsd === undefined
       ? {}
       : { maxBudgetUsd: config.maxBudgetUsd }),
@@ -359,7 +362,7 @@ export class ClaudeAgentRuntime implements AgentRuntime {
       undefined,
       start.toolDecisions,
     );
-    const { precheckTool } = this.deps;
+    const { precheckTool, endsTurn } = this.deps;
     const { repositoryEnvironments } = start;
     return claudeContractRun(
       (hooks) =>
@@ -369,6 +372,7 @@ export class ClaudeAgentRuntime implements AgentRuntime {
           ...(repositoryEnvironments === undefined
             ? {}
             : { repositoryEnvironments }),
+          ...(endsTurn === undefined ? {} : { endsTurn }),
         }),
       {
         ...(this.deps.toolCallWaitMs === undefined

@@ -18,6 +18,7 @@ import {
 } from "@werft-ai/contracts";
 import {
   conversationCallReserve,
+  createM1Judge,
   derivedSecretKey,
   hashConversationCallToken,
   type M1Judge,
@@ -27,6 +28,7 @@ import {
   runReplyJudgments,
   SecretKey,
   sealWithKey,
+  unaskedTurnText,
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
@@ -34,12 +36,15 @@ import { saveBudgetLimit } from "../limits/budget-accounts.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { installationConfig, memberTeams } from "../schema.ts";
+import { createPostgresBoundReplyStore } from "../surface/bound-replies.ts";
 import {
   createPostgresJudgmentAnswers,
-  createPostgresM1JudgmentStore,
   recordProposalStart,
-} from "../surface/m1-judgments.ts";
+} from "../surface/judgment-answers.ts";
+import { createPostgresJudgmentReviewStore } from "../surface/judgment-review.ts";
+import { createPostgresM1JudgmentStore } from "../surface/m1-judgments.ts";
 import { createPostgresMentionTurnRetries } from "../surface/mention-turn-retries.ts";
+import { createPostgresShadowDayResultStore } from "../surface/shadow-day-results.ts";
 import { endedConversationTurn } from "../testing/conversation-turn-ends.ts";
 import { fixtureAgent } from "../testing/fixture-agent.ts";
 import { newPartitionedSession } from "../testing/sessions.ts";
@@ -51,6 +56,7 @@ import { createPostgresConversationCalls } from "./conversation-call-store.ts";
 import { createPostgresConversationTurnQueue } from "./conversation-turn-queue.ts";
 import { createPostgresJudgmentBatchStore } from "./judgment-batches.ts";
 import {
+  createPostgresJudgmentBufferStore,
   editBufferedMessage,
   holdBufferedInput,
   purgeJudgmentBuffer,
@@ -1267,6 +1273,188 @@ describe("an unasked turn the budget refused, told in its thread", () => {
   });
 });
 
+describe("a reply that calls another agent alone", () => {
+  const REPLY = "100.000005";
+  const BODY = "<@U0NEXT> and on Friday?";
+  // Fails the test when the model is called.
+  const threads: (string | undefined)[] = [];
+  const byRule = createM1Judge({
+    gate: async () => true,
+    bots: async ({ threadTs }) => {
+      threads.push(threadTs);
+      return {
+        own: ["U0AGENT"],
+        known: ["U0NEXT"],
+        accountOf: async () => "bot",
+        questionBefore: async () => null,
+      };
+    },
+    release: async () => ({
+      outcome: "ready",
+      releaseId: "release-1",
+      connectionId: "connection-1",
+      model: "model-1",
+      instructions: "",
+    }),
+    context: {
+      assemble: async () => {
+        throw new Error("no context is read");
+      },
+    },
+    executor: {
+      run: async () => {
+        throw new Error("no model is called");
+      },
+    },
+  });
+  const judge = async (by: Pick<M1Judge, "judge"> = byRule) => {
+    const spoken: M1Spoken[] = [];
+    await runReplyJudgments({
+      store: createPostgresM1JudgmentStore(db),
+      judge: by,
+      speaker: { speak: async (each) => void spoken.push(each) },
+      logger: { warn: () => {}, info: () => {} },
+      deadline: Number.POSITIVE_INFINITY,
+    });
+    expect(spoken).toEqual([]);
+    return (
+      await client.query(
+        "SELECT grade, outcome, decision, reason FROM conversation_judgments",
+      )
+    ).rows;
+  };
+  const leftToIt = (grade: string) => [
+    {
+      grade,
+      outcome: "not_called",
+      decision: "quiet",
+      reason: "addressed_to_other_agent",
+    },
+  ];
+  const engagedReply = (at: Place) =>
+    db.transaction((tx) =>
+      holdBufferedInput(
+        tx,
+        { workspaceId: WORKSPACE, agentId: AGENT, teamId: TEAM },
+        {
+          topicId: at.topicId,
+          channelId: CHANNEL,
+          ts: REPLY,
+          buffered: { body: BODY, slackUserId: "U0P" },
+          judgment: "m1_engaged",
+        },
+      ),
+    );
+
+  test("in a thread the agent took part in: no model, no turn, and the reason kept", async () => {
+    await engagedReply(await place());
+    threads.length = 0;
+    expect(await judge()).toEqual(leftToIt("m1_engaged"));
+    // The thread whose message before it is looked at.
+    expect(threads).toEqual(["100.000001"]);
+  });
+
+  test("edited to ask the agent before its record is written: judged again on the new text", async () => {
+    await engagedReply(await place());
+    let looks = 0;
+    const rows = await judge({
+      judge: async (subject, options) => {
+        looks += 1;
+        if (looks > 1) {
+          expect(subject.posts.map((post) => post.body)).toEqual(["anyone?"]);
+          return {
+            record: {
+              verdict: {
+                outcome: "judged",
+                decision: "quiet",
+                reason: "unclear",
+              },
+              refs: [REPLY],
+              sources: { keys: [], overflow: false },
+              releaseId: "release-1",
+              callKey: conversationCallKeySchema.parse(`${subject.key}:m1`),
+              attempts: 1,
+              summary: null,
+              target: null,
+            },
+            left: [],
+            modelCalled: true,
+          };
+        }
+        const first = await byRule.judge(subject, options);
+        const editedAt = new Date();
+        await client.query(
+          "INSERT INTO edited_sources (workspace_id, team_id, channel_id, ts, edited_at) VALUES ($1, $2, $3, $4, $5)",
+          [WORKSPACE, TEAM, CHANNEL, REPLY, editedAt.toISOString()],
+        );
+        await db.transaction((tx) =>
+          editBufferedMessage(tx, {
+            workspaceId: WORKSPACE,
+            teamId: TEAM,
+            channelId: CHANNEL,
+            ts: REPLY,
+            at: editedAt,
+            body: "anyone?",
+          }),
+        );
+        return first;
+      },
+    });
+    expect(looks).toBe(2);
+    expect(rows).toHaveLength(2);
+    expect(rows).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ reason: "voided_by_edit" }),
+        expect.objectContaining({ outcome: "judged", reason: "unclear" }),
+      ]),
+    );
+  });
+
+  test("in a thread of work going on: the work does not get it", async () => {
+    const at = await place();
+    const fence = { id: randomUUID(), claimToken: randomUUID() };
+    await client.query(
+      `INSERT INTO slack_inbound_events (id, workspace_id, agent_id,
+        slack_app_id, team_id, app_id, event_id, event_type, status, payload,
+        claim_token, lease_expires_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, 'message', 'received', '{}', $8,
+        now() + interval '5 minutes')`,
+      [
+        fence.id,
+        WORKSPACE,
+        AGENT,
+        randomUUID(),
+        TEAM,
+        APP,
+        randomUUID(),
+        fence.claimToken,
+      ],
+    );
+    const look = () =>
+      createPostgresBoundReplyStore(db).taskReply({
+        kind: "channel",
+        workspaceId: WORKSPACE,
+        agentId: AGENT,
+        teamId: TEAM,
+        channelId: CHANNEL,
+        fence,
+        topicId: at.topicId,
+        ts: REPLY,
+        body: BODY,
+        slackUserId: "U0P",
+        rule: { decision: "skip", reason: "addressed_to_other_user" },
+        waitMs: 30_000,
+        sessionId: randomUUID(),
+        stopKeyPrefix: "slack-stop:",
+      });
+    expect(await look()).toBe("waiting");
+    expect(await judge()).toEqual(leftToIt("m1_to_task"));
+    expect(await look()).toBe("quiet");
+    // Its held text gone, the record still answers for it.
+    expect(await look()).toBe("quiet");
+  });
+});
+
 describe("a reply whose judgment could not be read", () => {
   const REPLY = "100.000005";
   const MID_THREAD = "100.000003";
@@ -1341,6 +1529,34 @@ describe("a reply whose judgment could not be read", () => {
     return { conversationId, topicId };
   }
 
+  const hold = (at: Place, ts: string, body: string) =>
+    db.transaction((tx) =>
+      holdBufferedInput(
+        tx,
+        { workspaceId: WORKSPACE, agentId: AGENT, teamId: TEAM },
+        {
+          topicId: at.topicId,
+          channelId: CHANNEL,
+          ts,
+          buffered: { body, slackUserId: "U0P" },
+          judgment: "m1_engaged",
+        },
+      ),
+    );
+
+  /** What the held replies' judgments, as `judge` makes them, spoke. */
+  async function judge(by: Pick<M1Judge, "judge"> = unread) {
+    const spoken: M1Spoken[] = [];
+    await runReplyJudgments({
+      store: createPostgresM1JudgmentStore(db),
+      judge: by,
+      speaker: { speak: async (each) => void spoken.push(each) },
+      logger: { warn: () => {}, info: () => {} },
+      deadline: Number.POSITIVE_INFINITY,
+    });
+    return spoken;
+  }
+
   /** A held reply in the thread at `place()`, called in as `call` writes. */
   async function judged(
     call: (at: Place) => Promise<unknown>,
@@ -1354,19 +1570,7 @@ describe("a reply whose judgment could not be read", () => {
       [randomUUID(), WORKSPACE, AGENT, at.installationId, BOT],
     );
     await call(at);
-    await db.transaction((tx) =>
-      holdBufferedInput(
-        tx,
-        { workspaceId: WORKSPACE, agentId: AGENT, teamId: TEAM },
-        {
-          topicId: at.topicId,
-          channelId: CHANNEL,
-          ts: REPLY,
-          buffered: { body: "and on Friday?", slackUserId: "U0P" },
-          judgment: "m1_engaged",
-        },
-      ),
-    );
+    await hold(at, REPLY, "and on Friday?");
     if (editedTo !== undefined) {
       const editedAt = new Date();
       await client.query(
@@ -1384,15 +1588,7 @@ describe("a reply whose judgment could not be read", () => {
         }),
       );
     }
-    const spoken: M1Spoken[] = [];
-    await runReplyJudgments({
-      store: createPostgresM1JudgmentStore(db),
-      judge: unread,
-      speaker: { speak: async (each) => void spoken.push(each) },
-      logger: { warn: () => {}, info: () => {} },
-      deadline: Number.POSITIVE_INFINITY,
-    });
-    return { at, spoken };
+    return { at, spoken: await judge() };
   }
   const records = async () =>
     (
@@ -1543,6 +1739,419 @@ describe("a reply whose judgment could not be read", () => {
         },
       ]);
     }
+  });
+
+  test("a mention later in a thread makes the thread the agent's from that mention on: not for the posts before it, nor for another thread or person's agent", async () => {
+    const at = await place();
+    const engaged = (ts: string, threadTs = "100.000001", agentId = AGENT) =>
+      createPostgresJudgmentBufferStore(db).engagedThread({
+        kind: "channel",
+        workspaceId: WORKSPACE,
+        agentId,
+        teamId: TEAM,
+        channelId: CHANNEL,
+        threadTs,
+        ts,
+      });
+    expect(await engaged(REPLY)).toBe(false);
+    await mention(at, MID_THREAD);
+    expect(await engaged(REPLY)).toBe(true);
+    expect(await engaged("100.000002")).toBe(false);
+    expect(await engaged(REPLY, "90.000001")).toBe(false);
+    expect(await engaged(REPLY, "100.000001", randomUUID())).toBe(false);
+    await client.query(
+      "UPDATE conversation_engagements SET created_at = now() - interval '15 days'",
+    );
+    expect(await engaged(REPLY)).toBe(false);
+  });
+
+  /** Each reply's ts, and whether its record says a later one's answer took it. */
+  const takenAlong = async (at: Place) =>
+    (
+      await createPostgresJudgmentReviewStore(db).recent({
+        workspaceId: WORKSPACE,
+        agentId: AGENT,
+        viewer: {
+          userId: randomUUID(),
+          agentIds: [AGENT],
+          presentIn: [at.conversationId],
+        },
+        since: new Date(0),
+        limit: 50,
+      })
+    )
+      .map((item) => [item.ts, item.answeredWithLater] as const)
+      .sort(([a], [b]) => a.localeCompare(b));
+
+  test("several waiting in a thread: the last to answer is answered alone, the earlier ones its context and so on their records; one before the call, or naming others alone, is neither", async () => {
+    const at = await place();
+    // Held before the call, as in a thread the agent spoke in.
+    await hold(at, "100.000002", "before the call");
+    await mention(at, MID_THREAD);
+    // Slack can bring a later post first.
+    await hold(at, "100.000006", "three");
+    await hold(at, "100.000004", "one");
+    await hold(at, REPLY, "two");
+    await hold(at, "100.000007", "<@U0BEA> and you?");
+    const spoken = await judge();
+    expect(spoken.map(({ target, context }) => ({ target, context }))).toEqual([
+      {
+        target: expect.objectContaining({ ts: "100.000006", body: "three" }),
+        context: [
+          { ts: "100.000004", body: "one" },
+          { ts: REPLY, body: "two" },
+        ],
+      },
+    ]);
+    const none = [
+      ["100.000002", false],
+      ["100.000004", false],
+      [REPLY, false],
+      ["100.000006", false],
+      ["100.000007", false],
+    ] as const;
+    expect(await takenAlong(at)).toEqual([...none]);
+    const [last] = spoken;
+    if (last === undefined) throw new Error("one");
+    const { turnId, issued } = issue(at, last.judgmentId, {
+      sources: ["100.000006", "100.000004", REPLY],
+    });
+    expect((await issued).outcome).toBe("issued");
+    // Not said before the answer is.
+    expect(await takenAlong(at)).toEqual([...none]);
+    await endedConversationTurn(db, {
+      turnId,
+      end: { state: "decided", decision: "reply", reason: null, answer: "ok" },
+    });
+    await createPostgresJudgmentAnswers(db).ended(turnId, false);
+    expect(await takenAlong(at)).toEqual([
+      ["100.000002", false],
+      ["100.000004", true],
+      [REPLY, true],
+      ["100.000006", false],
+      ["100.000007", false],
+    ]);
+    // Each judged once: none is left to judge or to answer.
+    expect(await judge()).toEqual([]);
+    // Another agent's answer in the same thread takes none of this one's along.
+    await client.query(
+      "UPDATE conversation_judgments SET agent_id = $2 WHERE id = $1",
+      [last.judgmentId, randomUUID()],
+    );
+    expect((await takenAlong(at)).filter(([, along]) => along)).toEqual([]);
+  });
+
+  /**
+   * Judges what waits by a clock each judgment moves by `tookMs` and each
+   * write by a second, another replica letting go of what lapsed meanwhile
+   * unless `alone`.
+   */
+  async function judgeSlowly(
+    tookMs: number,
+    by: (ts: string) => Pick<M1Judge, "judge"> = () => unread,
+    alone = false,
+  ) {
+    const store = createPostgresM1JudgmentStore(db);
+    const start = Date.now();
+    let now = start;
+    const judged: string[] = [];
+    const spoken: M1Spoken[] = [];
+    const passes = async (ms: number) => {
+      now += ms;
+      if (alone) return;
+      await store.claimReplies({
+        now: new Date(now),
+        skip: [{ agentId: AGENT, teamId: TEAM, channelId: CHANNEL }],
+      });
+    };
+    const run = () =>
+      runReplyJudgments({
+        store: {
+          ...store,
+          claimReplies: () => store.claimReplies({ now: new Date(now) }),
+          finishReply: async (...args) => {
+            const written = await store.finishReply(...args);
+            await passes(1_000);
+            return written;
+          },
+        },
+        judge: {
+          judge: async (subject, options) => {
+            const ts = subject.posts[0]?.ts ?? "";
+            judged.push(ts);
+            await passes(tookMs);
+            return by(ts).judge(subject, options);
+          },
+        },
+        speaker: { speak: async (each) => void spoken.push(each) },
+        logger: { warn: () => {}, info: () => {} },
+        clock: () => now,
+        deadline: start + 30 * 60_000,
+      });
+    await run();
+    // The runner's next pass.
+    now += 30_000;
+    await run();
+    return { judged, spoken };
+  }
+  const open = async () =>
+    (
+      await client.query<{ n: number }>(
+        "SELECT count(*)::int AS n FROM conversation_judgments WHERE outcome IS NULL",
+      )
+    ).rows[0]?.n;
+
+  test.each([
+    ["more waiting than one claim has time for", 15_000, false],
+    ["the same with one replica", 15_000, true],
+    ["a claim that ends as the last is judged", 11_950, false],
+  ])(
+    "%s: each is judged once, and the last is answered once with the rest its context",
+    async (_name, tookMs, alone) => {
+      const at = await place();
+      await mention(at, MID_THREAD);
+      const all = Array.from({ length: 10 }, (_, n) => `100.0000${10 + n}`);
+      for (const ts of all) await hold(at, ts, ts);
+      const { judged, spoken } = await judgeSlowly(tookMs, undefined, alone);
+      expect(judged).toEqual(all);
+      expect(
+        spoken.map(({ target, context }) => [
+          target.ts,
+          context.map((post) => post.ts),
+        ]),
+      ).toEqual([["100.000019", all.slice(0, -1)]]);
+      expect(await open()).toBe(0);
+    },
+  );
+
+  test("a verdict that comes after its claim was let go is written, and its reply is not judged again", async () => {
+    const at = await place();
+    await mention(at, MID_THREAD);
+    await hold(at, "100.000004", "one");
+    await hold(at, REPLY, "two");
+    const quiet: Pick<M1Judge, "judge"> = {
+      judge: async (subject, options) => {
+        const {
+          record,
+          unread: _,
+          ...rest
+        } = await unread.judge(subject, options);
+        if (record === null) throw new Error("a record");
+        return {
+          ...rest,
+          record: {
+            ...record,
+            verdict: {
+              outcome: "judged",
+              decision: "quiet",
+              reason: "human_conversation",
+            },
+          },
+        };
+      },
+    };
+    const { judged } = await judgeSlowly(130_000, () => quiet);
+    expect(judged).toEqual(["100.000004", REPLY]);
+    expect(await open()).toBe(0);
+  });
+
+  test("a claim let go before its unread replies are answered answers none of them: the next claim does, once", async () => {
+    const at = await place();
+    await mention(at, MID_THREAD);
+    await hold(at, "100.000004", "one");
+    await hold(at, REPLY, "two");
+    const store = createPostgresM1JudgmentStore(db);
+    const judged: string[] = [];
+    const spoken: [by: string, target: string, context: string[]][] = [];
+    const runAs = (
+      by: string,
+      clock: () => number,
+      finishReply: typeof store.finishReply,
+    ) =>
+      runReplyJudgments({
+        store: {
+          ...store,
+          claimReplies: () => store.claimReplies({ now: new Date(clock()) }),
+          finishReply,
+        },
+        judge: {
+          judge: (subject, options) => {
+            judged.push(subject.posts[0]?.ts ?? "");
+            return unread.judge(subject, options);
+          },
+        },
+        speaker: {
+          speak: async ({ target, context }) =>
+            void spoken.push([by, target.ts, context.map(({ ts }) => ts)]),
+        },
+        logger: { warn: () => {}, info: () => {} },
+        clock,
+        deadline: Number.POSITIVE_INFINITY,
+      });
+    const start = Date.now();
+    const lapsed = start + 121_000;
+    const written: unknown[] = [];
+    await runAs(
+      "late",
+      () => start,
+      async (...args) => {
+        const first = written.length === 0;
+        // Another replica lets the claim go right before the first write, and
+        // claims what is left right after it.
+        if (first) {
+          await store.claimReplies({
+            now: new Date(lapsed),
+            skip: [{ agentId: AGENT, teamId: TEAM, channelId: CHANNEL }],
+          });
+        }
+        const result = await store.finishReply(...args);
+        written.push(result);
+        if (first) await runAs("next", () => lapsed, store.finishReply);
+        return result;
+      },
+    );
+    expect(written).toHaveLength(2);
+    expect(written).not.toContain("written");
+    expect(judged).toEqual(["100.000004", REPLY]);
+    expect(spoken).toEqual([["next", REPLY, ["100.000004"]]]);
+    expect(await open()).toBe(0);
+  });
+
+  test("one whose judgment waited out the provider is judged again alone,the one before it staying judged", async () => {
+    const at = await place();
+    await mention(at, MID_THREAD);
+    await hold(at, "100.000004", "one");
+    await hold(at, REPLY, "two");
+    let waits = 2;
+    const { judged, spoken } = await judgeSlowly(1_000, (ts) =>
+      ts === REPLY && waits-- > 0
+        ? {
+            judge: async () => ({
+              record: null,
+              left: [],
+              modelCalled: true,
+              waitedOut: true,
+            }),
+          }
+        : unread,
+    );
+    expect(judged).toEqual(["100.000004", REPLY, REPLY, REPLY]);
+    expect(
+      spoken.map(({ target, context }) => [
+        target.ts,
+        context.map((post) => post.ts),
+      ]),
+    ).toEqual([[REPLY, ["100.000004"]]]);
+    expect(await open()).toBe(0);
+  });
+
+  test("one edited after it was judged unread is judged again, on its new text", async () => {
+    const at = await place();
+    await mention(at, MID_THREAD);
+    await hold(at, REPLY, "two");
+    const store = createPostgresM1JudgmentStore(db);
+    const [claimed] = await store.claimReplies();
+    if (claimed === undefined) throw new Error("one");
+    const { record } = await unread.judge(claimed.subject, {
+      wait: {} as never,
+    });
+    if (record === null) throw new Error("a record");
+    await store.keepUnread(claimed.id, record, null);
+    const later = (ms: number) =>
+      store.claimReplies({ now: new Date(Date.now() + ms) });
+    expect((await later(121_000)).map((each) => each.unread)).toEqual([record]);
+    const editedAt = new Date();
+    await client.query(
+      "INSERT INTO edited_sources (workspace_id, team_id, channel_id, ts, edited_at) VALUES ($1, $2, $3, $4, $5)",
+      [WORKSPACE, TEAM, CHANNEL, REPLY, editedAt.toISOString()],
+    );
+    await db.transaction((tx) =>
+      editBufferedMessage(tx, {
+        workspaceId: WORKSPACE,
+        teamId: TEAM,
+        channelId: CHANNEL,
+        ts: REPLY,
+        at: editedAt,
+        body: "<@U0BEA> and you?",
+      }),
+    );
+    const [again] = await later(242_000);
+    expect(again?.subject.posts[0]?.body).toBe("<@U0BEA> and you?");
+    expect(again?.unread).toBeUndefined();
+  });
+
+  test("each of several answered together counts once among the posts judged", async () => {
+    const at = await place();
+    await mention(at, MID_THREAD);
+    await hold(at, "100.000004", "one");
+    await hold(at, REPLY, "two");
+    await hold(at, "100.000006", "three");
+    expect(await judge()).toHaveLength(1);
+    const { judged } = await createPostgresShadowDayResultStore(db).tally({
+      workspaceId: WORKSPACE,
+      agentId: AGENT,
+      viewer: {
+        userId: randomUUID(),
+        agentIds: [AGENT],
+        presentIn: [at.conversationId],
+      },
+      startedAt: new Date(0),
+      endedAt: new Date(Date.now() + 60_000),
+    });
+    expect(judged).toBe(3);
+  });
+
+  test("one the answer had no room for is not recorded as answered with it", async () => {
+    const at = await place();
+    await mention(at, MID_THREAD);
+    await hold(at, "100.000004", "a".repeat(7_000));
+    await hold(at, REPLY, "b".repeat(7_000));
+    await hold(at, "100.000006", "c".repeat(7_000));
+    const [last] = await judge();
+    if (last === undefined) throw new Error("one");
+    const fitted = unaskedTurnText(last.target, last.context);
+    if (fitted === null) throw new Error("fits");
+    const { turnId, issued } = issue(at, last.judgmentId, {
+      sources: [...fitted.sources],
+    });
+    expect((await issued).outcome).toBe("issued");
+    await endedConversationTurn(db, {
+      turnId,
+      end: { state: "decided", decision: "reply", reason: null, answer: "ok" },
+    });
+    await createPostgresJudgmentAnswers(db).ended(turnId, false);
+    const read = new Set(fitted.sources);
+    expect(read.has("100.000004") && read.has(REPLY)).toBe(false);
+    expect(await takenAlong(at)).toEqual([
+      ["100.000004", read.has("100.000004")],
+      [REPLY, read.has(REPLY)],
+      ["100.000006", false],
+    ]);
+  });
+
+  test("the last one deleted while the others are judged: the one before it is answered", async () => {
+    const at = await place();
+    await mention(at, MID_THREAD);
+    await hold(at, "100.000004", "one");
+    await hold(at, REPLY, "two");
+    await hold(at, "100.000006", "three");
+    const spoken = await judge({
+      judge: async (subject, options) => {
+        if (subject.posts[0]?.ts === "100.000006") {
+          await client.query(
+            "INSERT INTO deleted_sources (workspace_id, team_id, channel_id, ts, deleted_at) VALUES ($1, $2, $3, $4, now())",
+            [WORKSPACE, TEAM, CHANNEL, "100.000006"],
+          );
+        }
+        return unread.judge(subject, options);
+      },
+    });
+    expect(
+      spoken.map(({ target, context }) => [
+        target.ts,
+        context.map((post) => post.ts),
+      ]),
+    ).toEqual([[REPLY, ["100.000004"]]]);
   });
 
   test("a failure of another reason, or of an overheard batch, cannot be recorded as speaking", async () => {
@@ -1932,24 +2541,28 @@ describe("a batch that spoke keeps its post's topic for the turn", () => {
       ])
     ).rows.length === 1;
 
-  test("rollout on: the post's row goes, its topic stays, and the turn is made in it", async () => {
+  const rowThere = async () =>
+    (
+      await client.query(
+        "SELECT 1 FROM conversation_inputs WHERE slack_ts = $1",
+        [POST],
+      )
+    ).rows.length === 1;
+
+  test("rollout on: the post's row stays till its answer has started, its topic for the turn", async () => {
     const { at, topicId, judgmentId } = await judged("on");
-    const rows = await client.query(
-      "SELECT 1 FROM conversation_inputs WHERE slack_ts = $1",
-      [POST],
-    );
-    expect(rows.rows).toEqual([]);
-    expect(await topicThere(topicId)).toBe(true);
+    expect(await rowThere()).toBe(true);
     const { issued } = issue(at, judgmentId, { topicId, sources: [POST] });
     expect((await issued).outcome).toBe("issued");
-    // The turn holds it now: a let-go removes nothing.
-    await createPostgresJudgmentAnswers(db).topicUnused(topicId);
+    await createPostgresM1JudgmentStore(db).answerStarted(judgmentId);
+    expect(await rowThere()).toBe(false);
     expect(await topicThere(topicId)).toBe(true);
   });
 
-  test("rollout on, no turn made: the let-go removes the empty topic", async () => {
-    const { topicId } = await judged("on");
-    await createPostgresJudgmentAnswers(db).topicUnused(topicId);
+  test("rollout on, no turn made: the empty topic goes with the post's row", async () => {
+    const { topicId, judgmentId } = await judged("on");
+    await createPostgresM1JudgmentStore(db).answerStarted(judgmentId);
+    expect(await rowThere()).toBe(false);
     expect(await topicThere(topicId)).toBe(false);
   });
 

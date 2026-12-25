@@ -217,7 +217,8 @@ describe("a person's propose_routine decision, as its effect runs", () => {
           text: WORDS,
           // The words Werft adds in the asker's language, its AI line
           // naming them.
-          locale: "ko",
+          // As the words read, not as the asker's Werft does.
+          locale: "en",
           requested_by: "Ada Lovelace",
           routine_proposal: {
             id: proposal?.id,
@@ -251,6 +252,38 @@ describe("a person's propose_routine decision, as its effect runs", () => {
     const [card] = await cardsOf(turn);
     expect(card?.thread_ts).toBe(root);
     expect(card?.body.routine_proposal).toMatchObject({ thread_ts: root });
+  });
+
+  test("one that runs once answers in the thread it was asked in, asked at the top of the channel too", async () => {
+    const asked = ts();
+    const turn = await turnOf({
+      topic: await topicOf(asked),
+      askedTs: asked,
+      draft: {
+        ...DRAFT,
+        schedule: { kind: "once", date: "2026-12-18", time: "10:00" },
+      },
+    });
+    expect(await routines().propose(turn)).toBe("proposed");
+    expect((await proposalsOf(turn))[0]?.thread_ts).toBe(asked);
+    expect((await cardsOf(turn))[0]?.body.routine_proposal).toMatchObject({
+      thread_ts: asked,
+    });
+  });
+
+  test("asked at the top of a channel and then answered in its thread, it is asked where the request was", async () => {
+    const root = ts();
+    const answered = ts();
+    const turn = await turnOf({
+      topic: await topicOf(root),
+      askedTs: answered,
+    });
+    await client.query(
+      "UPDATE conversation_turns SET slack_subject = $2::jsonb WHERE id = $1",
+      [turn, JSON.stringify({ slackUserId: "U1", firstAskedTs: root })],
+    );
+    expect(await routines().propose(turn)).toBe("proposed");
+    expect((await proposalsOf(turn))[0]?.thread_ts).toBeNull();
   });
 
   test("a look-around asked inside a thread proposes in the channel, and its card names its places without their ids", async () => {

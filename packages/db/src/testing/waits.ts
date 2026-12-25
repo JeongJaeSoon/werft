@@ -13,6 +13,7 @@ import type {
 import {
   type Caller,
   ciFailureShape,
+  type SessionBudget,
   type WaitReading,
 } from "@werft-ai/platform";
 import { and, asc, eq, sql } from "drizzle-orm";
@@ -20,6 +21,7 @@ import { dbNow } from "../db-clock.ts";
 import { saveBudgetLimit } from "../limits/index.ts";
 import type { Database } from "../queries.ts";
 import { budgetLimits, pushIntents, pushRequests, turns } from "../schema.ts";
+import { createPostgresInstallationConfigStore } from "../sessions/installation-config.ts";
 import { armWait, type WaitArmInput } from "../waits/wait-store.ts";
 import { idOf, person } from "./people.ts";
 import { queuedSession } from "./sessions.ts";
@@ -87,6 +89,25 @@ export async function setWaitBudget(
     { costUsd },
   );
 }
+
+/** What every session is held to where a test says nothing else. */
+export const WAIT_SESSION_BUDGET: SessionBudget = { costUsd: 50, tokens: null };
+
+/** An admin saves the installation's session limit, as the console does. */
+export const saveSessionLimit = (
+  db: Database,
+  world: Pick<WaitWorld, "workspaceId" | "asker">,
+  costUsd: number,
+) =>
+  createPostgresInstallationConfigStore(db).setValues({
+    values: { session_cost_limit_usd: costUsd },
+    audit: {
+      userId: idOf(world.asker),
+      workspaceId: world.workspaceId,
+      receiptId: randomUUID(),
+      requestId: randomUUID(),
+    },
+  });
 
 export async function endTurn(
   db: Database,

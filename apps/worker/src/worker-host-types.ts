@@ -15,13 +15,17 @@ import type {
   TerminalTurnStatus,
   TranscriptReport,
   TurnContextReport,
+  TurnFile,
+  WorkerScope,
   WorkspaceDescriptor,
 } from "@werft-ai/contracts";
 import {
   TURN_BUDGET_EXCEEDED_REASON,
   TURN_INPUT_WAIT_EXPIRED_REASON,
   TURN_INPUT_WAIT_PARKED_REASON,
+  TURN_INTERRUPTED_BEFORE_INPUT_REASON,
   TURN_STORAGE_UNAVAILABLE_REASON,
+  TURN_TIMEOUT_BEFORE_INPUT_REASON,
   WAITS_FOR_SESSION_REASON,
 } from "@werft-ai/contracts";
 import {
@@ -230,6 +234,16 @@ export type WorkerHostOptions = {
     turnEnded(): readonly string[];
     folderNotice(): string | undefined;
     noticeSent(): void;
+  };
+  /**
+   * Lays out the files attached to the session's messages before a turn's
+   * input goes, and answers the line that input says of its own.
+   */
+  turnFiles?: {
+    take(
+      scope: WorkerScope,
+      files: readonly TurnFile[] | undefined,
+    ): Promise<string | undefined>;
   };
   /** The git settings the claim's engine runs every git under. */
   gitEnvironment?: (
@@ -679,6 +693,20 @@ export function unsavedTerminal(
     ...settlement,
     status: "failed",
     reason: TURN_STORAGE_UNAVAILABLE_REASON,
+  };
+}
+
+/** What a turn whose input never went out settles as, once something ends it. */
+export function unsentTerminal(turn: Turn): Settlement | undefined {
+  if (turn.sent || turn.closed || !turn.fresh) return undefined;
+  if (!turn.timedOut && !turn.interrupting) return undefined;
+  return {
+    status: turn.timedOut ? "failed" : "interrupted",
+    reason: turn.timedOut
+      ? TURN_TIMEOUT_BEFORE_INPUT_REASON
+      : TURN_INTERRUPTED_BEFORE_INPUT_REASON,
+    result: null,
+    usage: null,
   };
 }
 

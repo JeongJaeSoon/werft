@@ -318,7 +318,9 @@ function RecentJudgments({
                     ? `${t("agent.conversations.decision.propose_task")} · ${proposalStatus(t, item.proposal)}`
                     : item.answer
                       ? t(ANSWER_LABEL[item.answer])
-                      : t("slack.judgments.answerNone")}
+                      : item.answered_with_later
+                        ? t("slack.judgments.answeredWithLater")
+                        : t("slack.judgments.answerNone")}
                 </TableCell>
               ) : null}
               <TableCell
