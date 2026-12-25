@@ -306,13 +306,5 @@ export function createSlackLinkAppService(deps: {
         null,
       );
     },
-
-    /** The operator's CLI: whoever holds the database holds this right. */
-    createLinkAppAsOperator(
-      workspaceId: string,
-      request: { replace_uncertain: boolean },
-    ): Promise<SlackLinkAppResult> {
-      return create(workspaceId, null, request.replace_uncertain, null);
-    },
   };
 }

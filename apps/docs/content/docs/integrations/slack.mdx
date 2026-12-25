@@ -6,7 +6,7 @@ description: Slack 워크스페이스를 연결하고 콘솔에서 에이전트 
 Slack 연결은 워크스페이스 어드민과 에이전트 관리자가 콘솔에서 한다. Slack 워크스페이스를 연결하고 에이전트 앱·채널·승인·보고·봇 호출 규칙을 설정하는 방법을 설명한다.
 
 <Callout type="info">
-Slack에서 에이전트를 부르고 답과 카드를 받는 구성원 사용법은 [Slack에서 에이전트 쓰기](/integrations/slack-use)를 본다. 계정 연결용 앱을 서버에서 만드는 명령(`slack-app.ts`)은 [Slack 운영자 CLI](/run-server/self-hosting/users-and-keys#9-slack-운영자-cli)를 본다.
+Slack에서 에이전트를 부르고 답과 카드를 받는 구성원 사용법은 [Slack에서 에이전트 쓰기](/integrations/slack-use)를 본다.
 </Callout>
 
 ## 콘솔에서 앱 설치와 채널 연결
@@ -46,7 +46,7 @@ Werft를 올린 뒤 새 기능에 Slack 권한이 더 필요하면, 에이전트
 
 - **이벤트 요청 URL 확인**: **Slack 앱에 넣을 주소** 행에서 확인 상태(`pending`·`verified`·`failed`)를 본다. 설치 후 `pending`이 이어지면 **다시 확인**을 누르거나 Slack 앱 설정의 Event Subscriptions 화면에서 Verify를 누른다.
 - **자동 생성 앱 목록과 조치 알림**: 어드민은 **설정 > 연결·도구 > 앱 연동 > Slack**의 **자동으로 만든 Slack 앱**(`GET /v1/workspaces/{id}/slack/apps`)에서 에이전트 앱의 상태를 본다. 계정을 연결하고 알림을 보내는 앱은 같은 화면의 [Werft 앱](#werft-app)에 따로 있다. 설치 대기·홈 채널 미지정·이벤트 주소 오류처럼 조치가 필요한 에이전트는 **에이전트 > 전체**의 **Slack 조치 필요** 링크(`summary.slack_action`)와 어드민 **현황 > 할 일**에 같은 조치끼리 한 줄로 표시된다.
-- **만들다가 끊긴 앱**: 앱을 만드는 동안 Slack의 답을 받지 못하면 1분 뒤 그 앱이 "확인 필요"가 된다. 워크스페이스 어드민이 `api.slack.com/apps`에서 같은 이름의 앱이 있으면 삭제하고 **다시 만들기**를 누른다. 에이전트 관리자는 이 버튼을 쓸 수 없다. 누가 다시 만들었고 어떻게 끝났는지는 감사 기록에 남는다.
+- **만들다가 끊긴 앱**: 앱을 만드는 동안 Slack의 답을 받지 못하면 1분 뒤 그 앱이 "확인 필요"가 된다. 워크스페이스 어드민이 `api.slack.com/apps`에서 같은 이름의 앱이 있으면 삭제하고 **다시 만들기**를 누른다. 에이전트 관리자는 이 버튼을 쓸 수 없다. [Werft 앱](#werft-app)도 **앱 연동 > Slack**에서 같은 방법으로 다시 만든다. 누가 다시 만들었고 어떻게 끝났는지는 감사 기록에 남는다.
 - **위험 구역**: **Slack 연결 해제**는 에이전트의 Slack 신원과 채널 연결만 회수하며 앱은 남긴다. **Slack 앱 삭제**는 Werft 쪽 설치·연결·대기 메시지·판단 버퍼·secret을 먼저 닫은 뒤 Slack에 `auth.revoke`와 `apps.manifest.delete`를 요청한다. 삭제한 순간부터 에이전트는 이 앱으로 메시지를 받거나 답하지 않는다. Slack이 답하지 않으면 Werft가 1분, 5분, 30분, 2시간 뒤에 저절로 다시 시도하고, 봇 토큰은 그동안만 보관한다. 그래도 끝나지 않거나 Slack이 거절하면 **앱 연동 > Slack**에 그 앱이 "확인 필요"로 나온다. 워크스페이스 어드민이 `api.slack.com/apps`에서 앱을 삭제하고 **다시 확인**을 누른다.
 
 ## Slack 계정 연결
@@ -63,7 +63,7 @@ Werft를 올린 뒤 새 기능에 Slack 권한이 더 필요하면, 에이전트
 | 409 `LINK_TEAM_MISMATCH` | 설치되지 않은 Slack 팀의 계정이다 |
 | 409 `LINK_TAKEN` | 다른 Werft 사용자가 이미 연결한 Slack 계정이다 |
 | 409 `LINK_EXISTS` | 같은 Slack 팀에 이미 연결이 있다 |
-| 409 `SLACK_APP_CREATING` | 계정 연결 앱 생성 응답을 기다리는 중이다(60초 후 `uncertain: true`이면 어드민이 [Werft 앱](#werft-app)의 **Slack에 설치**를 눌러 새로 만들거나 [Slack 운영자 CLI](/run-server/self-hosting/users-and-keys#9-slack-운영자-cli)로 복구) |
+| 409 `SLACK_APP_CREATING` | 계정 연결 앱 생성 응답을 기다리는 중이다(60초 후 `uncertain: true`이면 어드민이 [Werft 앱](#werft-app)의 **다시 만들기**를 누른다) |
 
 ## Werft 앱과 보안 알림 [#werft-app]
 
@@ -266,5 +266,4 @@ Slack 멘션·DM·스레드 답글로 시작한 세션과 턴에는 `chat.getPer
 
 - [Slack에서 에이전트 쓰기](/integrations/slack-use): 구성원용 멘션·DM·승인·멈추기 사용법
 - [Slack 데이터 처리와 저장](/integrations/slack-data): 수집 항목과 보관·삭제 기준
-- [Slack 운영자 CLI](/run-server/self-hosting/users-and-keys#9-slack-운영자-cli): 계정 연결용 앱을 만드는 명령
 - [GitHub 연동](/integrations/github): 저장소·push·PR 연동 설정

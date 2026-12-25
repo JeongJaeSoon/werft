@@ -9,7 +9,7 @@ outcome: "사용자별 인증 수단과 실행 권한을 발급한다"
 
 ## 무엇을 하게 되나
 
-첫 어드민과 workspace를 만들고 사용자별 API key를 발급한다. API key 폐기, 세션 실행 권한 회수, Slack 운영자 CLI 명령을 다룬다.
+첫 어드민과 workspace를 만들고 사용자별 API key를 발급한다. API key 폐기와 세션 실행 권한 회수를 다룬다.
 
 ## 준비물
 
@@ -254,52 +254,6 @@ API_CONTAINER는 이 설치의 status와 Docker project label로 확인한 API �
 - **receipt.** 바꿀 때마다 모든 종류의 앞 값과 뒤 값을 담은 `set_credential_lifetimes` receipt가 남는다.
 - **만료 없는 key에 적용.** 만료 없는 key는 어드민이 적용할 때만 만료를 받는다. 어드민은 먼저 **이미 있는 키에도 적용**에서 옮길 key의 종류별 수와 그중 가장 최근에 쓴 때를 본다. 적용하면 그 워크스페이스에서 폐기되지 않고 만료가 없는 개인·에이전트 key가 그때부터 30일 뒤 만료를 받으므로, 그날 끊기는 key는 없다. 이미 있는 key에 적용하면 종류의 최대 수명과 상관없이 30일 유예를 준다. 새로 발급하는 key는 최대 수명을 따른다. 제한 없음인 종류, 만료가 이미 있는 key(아무리 먼 날짜라도)는 그대로다. 옮긴 key에는 `lifetime_applied_at`이 남고, 그 key를 보는 사람(개인 key는 발급한 사람, 에이전트 key는 그 에이전트의 관리자와 어드민)의 key 목록(`GET /v1/api-keys`)에 실린다. Slack이나 메일 같은 알림은 따로 보내지 않는다. 옮긴 key가 있으면 종류별 수와 그 만료를 담은 `apply_credential_lifetimes` receipt가 남고, 없으면 아무것도 쓰지 않는다. 이 두 화면은 로그인한 어드민만 쓸 수 있다(API key·스크립트는 `403`).
 - **로그인 최대 수명이 막는 것.** 비밀번호 로그인을 닫은 설치(`emergency_only`)에서는 다시 로그인할 때가 사내 SSO에 그 사람의 계정이 아직 있는지 묻는 때다. 비밀번호가 열려 있으면 SSO에서 빠진 사람도 비밀번호로 다시 들어올 수 있으므로 구성원을 비활성화한다([5단계](#5-멤버-내보내기와-인수)).
-
-### 9. Slack 운영자 CLI
-
-Slack 앱을 만들고 설치하는 일과 봇 허용 목록은 콘솔에서 다룬다([Slack 연결과 설정](/integrations/slack)). 계정 연결용 앱도 구성원이 처음 계정을 연결할 때 저절로 만들어진다. 그 생성이 멈췄거나 미리 만들어 둘 때만 운영자 CLI(`slack-app.ts create --kind link`)를 사용한다.
-
-#### API 컨테이너에서 실행
-
-Slack 운영자 CLI는 api 이미지 안에 있으며 호스트의 저장소 checkout이나 Bun 없이 api 컨테이너에서 실행한다.
-
-[단일 서버 설치](/run-server/self-hosting/single-server)(test-ops 번들)에서는 compose project label로 api 컨테이너를 찾는다. `TEST_OPS_PROJECT`를 바꿨으면 `werft-test-ops`를 그 값으로 바꾼다.
-
-```bash
-API_CONTAINER="$(docker ps -q --filter label=com.docker.compose.project=werft-test-ops --filter label=com.docker.compose.service=api)"
-docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/slack-app.ts create --kind link --workspace "$WORKSPACE_ID"
-```
-
-[Kubernetes](/run-server/self-hosting/kubernetes)에서는 [설치의 context·namespace·fullname 확인](/run-server/self-hosting/kubernetes#준비물)을 따른 뒤 api 컨테이너에서 실행한다.
-
-```bash
-kubectl -n werft exec deploy/werft-api -c api -- bun run apps/control-host/src/cli/slack-app.ts create --kind link --workspace "$WORKSPACE_ID"
-```
-
-저장소 checkout의 로컬 스택에서는 다음과 같이 실행한다.
-
-```bash
-docker compose --profile apps exec -T api bun run apps/control-host/src/cli/slack-app.ts create --kind link --workspace "$WORKSPACE_ID"
-```
-
-#### 멈춘 생성을 다시 시작하기
-
-`slack-app.ts`는 `DATABASE_URL`, `PLATFORM_SECRET_KEY`(또는 `PLATFORM_SECRET_KEY_FILE`), `CONSOLE_ORIGIN`을 사용한다. 계정 연결 앱 생성 응답을 잃어 `uncertain: true`가 뜬 뒤 60초가 지나면 `api.slack.com/apps`에서 중복 앱을 지우고 `--replace-uncertain`으로 다시 만든다.
-
-```bash
-bun run apps/control-host/src/cli/slack-app.ts create --kind link --workspace "$WORKSPACE_ID" --replace-uncertain
-```
-
-| 종료 코드 | 뜻 |
-| --- | --- |
-| 0 | 앱을 만들었거나 이미 있다 |
-| 1 | 예기치 않은 오류 |
-| 2 | 인자 사용법 오류 |
-| 3 | App Configuration Token이 없거나 Slack이 거절했다 |
-| 4 | 워크스페이스를 찾지 못했다 |
-| 6 | 앱이 아직 생성 중(60초 전)이거나 삭제 중이다 |
-| 7 | Slack 거절 또는 통신 실패 |
-| 9 | 저장된 비밀값을 열 수 없다(`master_key_mismatch`) |
 
 ## 확인
 

@@ -10,7 +10,6 @@ grants.ts
 login-recovery.ts
 master-key-rewrap.ts
 settings.ts
-slack-app.ts
 
 # Run by the install: migrate, maintenance and chart jobs, scripts/local.sh
 checkpoint-gc.ts
@@ -36,6 +35,7 @@ conversation-records.ts
 conversation-runtime-tokens.ts
 conversation-turn.ts
 private-channel-sessions.ts
+slack-app.ts
 slack-inbound-payloads.ts
 slack-install.ts
 slack-interaction-sign.ts

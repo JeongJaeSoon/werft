@@ -27,29 +27,12 @@ Output: one line of JSON on stdout. reset-password's line carries the token: kee
 Exit codes: 0 done (also when nothing had to change); 1 unexpected error; 2 usage;
             3 no such provider, or no live owner with that address`,
   settings: `Usage: bun run apps/control-host/src/cli/settings.ts seed --document <file|->`,
-  "slack-app": `Usage: bun run apps/control-host/src/cli/slack-app.ts create --kind link --workspace <workspace_id> [--replace-uncertain]
-  Makes the workspace's account-linking app (Sign in with Slack), which a first
-  "Slack 연결" in the console would otherwise make. --replace-uncertain gives up
-  on a creation Slack never answered, which the console cannot do.
-  An agent's own app, its events address and the bots it answers are on the
-  agent's Slack page in the console.
-Environment: DATABASE_URL and PLATFORM_SECRET_KEY, or PLATFORM_SECRET_KEY_FILE naming a file that holds it (required),
-             CONSOLE_ORIGIN (the console's public origin, for the OAuth redirect)
-Test only:   MOCK_SLACK_API_URL (default https://slack.com/api; for the mock Slack stack)
-Exit codes: 0 created, or the workspace already had it; 1 unexpected error; 2 usage;
-            3 the config token is missing or Slack no longer takes it (paste a new one);
-            4 workspace not found;
-            6 the app is still being created or is being deleted (after checking
-              api.slack.com/apps, --replace-uncertain gives up on a lost creation);
-            7 Slack refused or could not be reached;
-            9 master_key_mismatch: a stored secret does not open with this key
-              (not the key the API runs with), or the two settings hold different keys`,
 } as const;
 
 type Command = keyof typeof USAGE;
 
 /** Commands that name themselves before each line they write to stderr. */
-const NAMED = new Set<Command>(["login-recovery", "slack-app"]);
+const NAMED = new Set<Command>(["login-recovery"]);
 
 const UNREADABLE = "unknown option or argument, or an option without its value";
 /** The runtime's own words, which these commands pass on as they are. */
@@ -95,15 +78,6 @@ const CASES: Record<Command, readonly Case[]> = {
     [["export"], 1, null],
     [["import"], 1, null],
     [["nope"], 1, null],
-  ],
-  "slack-app": [
-    [[], 2, null],
-    [["--help"], 2, "unknown option or argument"],
-    [["--nope"], 2, "unknown option or argument"],
-    [["create", "--workspace"], 2, "an option is missing its value"],
-    // The subcommands an agent's Slack page took over: the usage says so.
-    [["finalize", "--agent", "a"], 2, "unknown option or argument"],
-    [["nope"], 2, null],
   ],
 };
 
@@ -180,6 +154,13 @@ describe("a command's refusal of its arguments, as an operator sees it", () => {
       ["apply"],
       2,
       "on its own",
+    ],
+    [
+      "slack-app",
+      [cli("slack-app")],
+      ["create", "--kind", "link", "--replace-uncertain"],
+      2,
+      "> Slack > Werft app",
     ],
     [
       "slack-inbound-payloads",

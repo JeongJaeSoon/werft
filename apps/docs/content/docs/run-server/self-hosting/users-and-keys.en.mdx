@@ -10,7 +10,7 @@ outcome: "Issue per-user authentication and execution permissions"
 <a id="무엇을-하게-되나" />
 ## What you will do
 
-Create the first admin and workspace, then issue an API key for each user. Distinguish API key revocation from revoking a session's execution grant, and run Slack operator CLI commands.
+Create the first admin and workspace, then issue an API key for each user. Distinguish API key revocation from revoking a session's execution grant.
 
 <a id="준비물" />
 ## Before you begin
@@ -266,55 +266,6 @@ The installation has a maximum, in days, for a sign-in and for each kind of API 
 - **Receipt.** Each change leaves a `set_credential_lifetimes` receipt with every kind's days before and after.
 - **Applying to keys with no expiry.** A key with no expiry gets one only when an admin applies the lifetimes. The admin first reads, under **Apply to existing keys**, how many keys of each kind would move, with the latest use among them. Applying then gives every live personal and agent key of the workspace that has no expiry an expiry 30 days from then, so no key ends that day. Applied to existing keys, this gives 30 days of grace whatever the kind's maximum lifetime; a key issued from now on follows the maximum lifetime. A kind set to no maximum, and keys that already have an expiry (however far) stay as they are. A key moved carries `lifetime_applied_at`, which the key list (`GET /v1/api-keys`) shows to whoever sees that key: a personal key's issuer, an agent key's agent admins and workspace admins. No separate notice (Slack, email) is sent. When keys moved, an `apply_credential_lifetimes` receipt holds how many of each kind and their expiry; when none had to, nothing is written. Both screens are for a signed-in admin only (an API key or script gets `403`).
 - **What the sign-in maximum covers.** With password sign-in closed (`emergency_only`), signing in again is when your company's provider is asked whether the person still has an account. With passwords open, a person removed from the provider can still sign in with their password, so disable the member ([step 5](#5-멤버-내보내기와-인수)).
-
-<a id="9-slack-운영자-cli" />
-### 9. Slack operator CLI
-
-Create and install Slack apps and manage bot allowlists in the console ([Connect and configure Slack](/integrations/slack)). The account-linking app is also created on its own when a member first links an account. Use the operator CLI (`slack-app.ts create --kind link`) only when that creation is stuck or you want the app in place beforehand.
-
-<a id="api-컨테이너에서-실행" />
-#### Running inside the API container
-
-The Slack operator CLI is bundled inside the api image and runs inside the api container without a host checkout or Bun.
-
-On a [single-server installation](/run-server/self-hosting/single-server) (test-ops bundle), locate the api container by compose project label. Replace `werft-test-ops` if you changed `TEST_OPS_PROJECT`.
-
-```bash
-API_CONTAINER="$(docker ps -q --filter label=com.docker.compose.project=werft-test-ops --filter label=com.docker.compose.service=api)"
-docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/slack-app.ts create --kind link --workspace "$WORKSPACE_ID"
-```
-
-On [Kubernetes](/run-server/self-hosting/kubernetes), first follow [Check the installation's context, namespace and fullname](/run-server/self-hosting/kubernetes#준비물), then run inside the api container.
-
-```bash
-kubectl -n werft exec deploy/werft-api -c api -- bun run apps/control-host/src/cli/slack-app.ts create --kind link --workspace "$WORKSPACE_ID"
-```
-
-On a local stack from a repository checkout:
-
-```bash
-docker compose --profile apps exec -T api bun run apps/control-host/src/cli/slack-app.ts create --kind link --workspace "$WORKSPACE_ID"
-```
-
-<a id="멈춘-생성을-다시-시작하기" />
-#### Restarting a stuck creation
-
-`slack-app.ts` uses `DATABASE_URL`, `PLATFORM_SECRET_KEY` (or `PLATFORM_SECRET_KEY_FILE`), and `CONSOLE_ORIGIN`. After a lost link-app creation reports `uncertain: true` past 60 seconds, remove any leftover app at `api.slack.com/apps` and recreate with `--replace-uncertain`.
-
-```bash
-bun run apps/control-host/src/cli/slack-app.ts create --kind link --workspace "$WORKSPACE_ID" --replace-uncertain
-```
-
-| Exit code | Meaning |
-| --- | --- |
-| 0 | The app was created or already exists |
-| 1 | Unexpected error |
-| 2 | Usage error |
-| 3 | App Configuration Token missing or refused by Slack |
-| 4 | Workspace not found |
-| 6 | App is still being created (under 60 seconds) or being deleted |
-| 7 | Slack refused or could not be reached |
-| 9 | Stored secret cannot be decrypted (`master_key_mismatch`) |
 
 <a id="확인" />
 ## Verify

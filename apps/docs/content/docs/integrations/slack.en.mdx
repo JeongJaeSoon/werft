@@ -6,8 +6,7 @@ description: Connect a Slack workspace, install agent Slack apps, and configure 
 Workspace admins and agent admins set up the Slack connection in the console: they connect a Slack workspace and configure agent apps, channels, approvals, reporting, and bot rules.
 
 <Callout type="info">
-For day-to-day team usage (mentions, DMs, stopping work, and approval cards), see [Use agents in Slack](/integrations/slack-use). For the server command that creates the account-linking app (`slack-app.ts`), see [Slack operator CLI](/run-server/self-hosting/users-and-keys#9-slack-운영자-cli).
-</Callout>
+For day-to-day team usage (mentions, DMs, stopping work, and approval cards), see [Use agents in Slack](/integrations/slack-use).</Callout>
 
 ## Connect a Slack workspace and install the agent app
 
@@ -46,7 +45,7 @@ Click a feature's name to see what happens until it is approved and which Slack 
 
 - **Verify Events Request URL**: Check `pending`, `verified`, or `failed` under **Addresses for your Slack app**. If it remains `pending`, click **Recheck** or click Verify in Slack's Event Subscriptions screen.
 - **Created apps and action notices**: Workspace admins view the agent apps under **Settings > Connections & tools > App integrations > Slack → Slack apps created automatically** (`GET /v1/workspaces/{id}/slack/apps`). The app that links accounts and sends notices is on the same screen under [Werft app](#werft-app). Agents needing setup show a **Slack action needed** link (`summary.slack_action`) on **Agents > All**, and admin **Overview > To do** lists them, one row for each kind of action.
-- **An app whose creation was cut short**: When Slack's answer to creating an app is lost, the app needs attention after a minute. A workspace admin deletes the app of the same name at `api.slack.com/apps` if it is there, then selects **Create again**. The agent's own admins can't. The audit log keeps who created it again and how it ended.
+- **An app whose creation was cut short**: When Slack's answer to creating an app is lost, the app needs attention after a minute. A workspace admin deletes the app of the same name at `api.slack.com/apps` if it is there, then selects **Create again**. The agent's own admins can't. The [Werft app](#werft-app) is created again the same way, under **App integrations > Slack**. The audit log keeps who created it again and how it ended.
 - **Danger zone**: **Disconnect Slack** revokes the agent's Slack identity and channel bindings while leaving the Slack app installed. **Delete Slack app** closes Werft's installation, bindings, queued messages, judgment buffer, and secrets first, then calls `auth.revoke` and `apps.manifest.delete` on Slack. From that moment the agent neither receives messages nor answers through this app. When Slack doesn't answer, Werft tries again after 1 minute, 5 minutes, 30 minutes and 2 hours, and keeps the bot token only until then. If that isn't enough, or Slack refuses, the app is listed under **App integrations > Slack** as needing attention: a workspace admin deletes it at `api.slack.com/apps` and selects **Check again**.
 
 ## Link a Slack account
@@ -63,7 +62,7 @@ Members must link their Slack account to their Werft web account to request work
 | 409 `LINK_TEAM_MISMATCH` | The Slack account belongs to an uninstalled Slack team |
 | 409 `LINK_TAKEN` | Another Werft user already linked that Slack account |
 | 409 `LINK_EXISTS` | You already have a link for that Slack team |
-| 409 `SLACK_APP_CREATING` | The link app is still being created (after 60s with `uncertain: true`, an admin clicks **Install to Slack** under [Werft app](#werft-app) to create it again, or recovers via [Slack operator CLI](/run-server/self-hosting/users-and-keys#9-slack-운영자-cli)) |
+| 409 `SLACK_APP_CREATING` | The link app is still being created (after 60s with `uncertain: true`, an admin selects **Create again** under [Werft app](#werft-app)) |
 
 ## Werft app and security notices [#werft-app]
 
@@ -266,5 +265,4 @@ API responses for sessions and turns started in a channel carry the channel name
 
 - [Use agents in Slack](/integrations/slack-use): Team guide for mentions, DMs, approvals, and stopping tasks
 - [Slack data handling and storage](/integrations/slack-data): What is collected, kept, and deleted
-- [Slack operator CLI](/run-server/self-hosting/users-and-keys#9-slack-운영자-cli): The command that creates the account-linking app
 - [Connect GitHub](/integrations/github): Repository, push, and PR integration

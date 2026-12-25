@@ -28,13 +28,6 @@ const CASES: readonly Case[] = [
     stderr: required("login-recovery"),
   },
   {
-    command: "slack-app",
-    argv: ["create", "--kind", "link", "--workspace", uuid()],
-    exit: 2,
-    stdout: "",
-    stderr: required("slack-app"),
-  },
-  {
     command: "grants",
     argv: ["restore", uuid(), "--reason", "test"],
     exit: 1,
