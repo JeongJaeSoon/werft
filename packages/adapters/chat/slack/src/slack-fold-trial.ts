@@ -252,6 +252,16 @@ export async function tryTasksTab(
   return true;
 }
 
+/** Both trials of a post; false when it asks for neither. */
+export async function tryTrials(
+  deps: Parameters<typeof tryPlanBlock>[0] & Parameters<typeof tryTasksTab>[0],
+  { agentId, workspaceId }: { agentId: string; workspaceId: string },
+  post: Omit<Parameters<typeof tryTasksTab>[1], "agentId" | "workspaceId">,
+): Promise<boolean> {
+  const asked = { ...post, agentId, workspaceId };
+  return (await tryPlanBlock(deps, asked)) || tryTasksTab(deps, asked);
+}
+
 /** Opens the example's window; false for any other agent or button. */
 export async function tryPlanWindow(
   deps: {
