@@ -3865,6 +3865,13 @@
       "when": 1798181588340,
       "tag": "0726_workspace_mcp_unchecked",
       "breakpoints": true
+    },
+    {
+      "idx": 727,
+      "version": "7",
+      "when": 1798189991894,
+      "tag": "0727_isolation_checks",
+      "breakpoints": true
     }
   ]
 }
