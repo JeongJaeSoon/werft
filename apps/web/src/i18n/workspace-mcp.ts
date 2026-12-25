@@ -261,12 +261,12 @@ export const workspaceMcpKo = {
     "읽기 허용은 서버가 알린 readOnlyHint를 그대로 믿습니다. 서버가 쓰기 도구를 읽기로 알리면 그 도구도 허용됩니다. 믿지 못하는 서버는 도구별로 막거나 서버를 끄세요.",
   "workspaceMcp.toolRules.column.hint": "서버 표시",
   "workspaceMcp.toolRules.column.now": "지금",
-  "workspaceMcp.toolRules.column.choice": "관리자 값",
+  "workspaceMcp.toolRules.column.choice": "어드민 값",
   "workspaceMcp.toolRules.hint.read": "읽기",
   "workspaceMcp.toolRules.hint.write": "쓰기",
   "workspaceMcp.toolRules.allowed": "허용됨",
   "workspaceMcp.toolRules.blocked": "차단됨",
-  "workspaceMcp.toolRules.choiceFor": "{name} 관리자 값",
+  "workspaceMcp.toolRules.choiceFor": "{name} 어드민 값",
   "workspaceMcp.toolRules.choice.follow": "기본값 따름",
   "workspaceMcp.toolRules.choice.allow": "허용",
   "workspaceMcp.toolRules.choice.block": "차단",
@@ -306,7 +306,7 @@ export const workspaceMcpKo = {
   "workspaceMcp.unchecked.notice":
     "가져온 서버입니다. 연결을 확인하기 전에는 어느 에이전트도 쓰지 않습니다.",
   "workspaceMcp.unchecked.agent":
-    "워크스페이스 관리자가 먼저 연결해야 쓸 수 있습니다.",
+    "워크스페이스 어드민이 먼저 연결해야 쓸 수 있습니다.",
   "workspaceMcp.private.title": "사설 주소에 연결할까요?",
   "workspaceMcp.private.body":
     "{address} 주소는 사설 네트워크에 있습니다. 연결하면 모든 에이전트가 이 서버의 도구로 사설 네트워크에 닿을 수 있습니다.",

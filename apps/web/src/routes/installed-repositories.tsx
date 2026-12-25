@@ -25,6 +25,15 @@ const UNAVAILABLE: Record<string, MessageKey> = {
   installation_suspended: "error.INSTALLATION_SUSPENDED",
 };
 
+/** For a reader who cannot fix the connection: why, and to ask an admin. */
+const UNAVAILABLE_ASK: Record<string, MessageKey> = {
+  no_author_app: "agentGitHub.unavailable.noApp",
+  no_installation: "agentGitHub.unavailable.noInstallation",
+  github_unavailable: "agentGitHub.unavailable.github",
+  github_app_auth_failed: "agentGitHub.unavailable.github",
+  installation_suspended: "agentGitHub.unavailable.suspended",
+};
+
 /** A picked installation GitHub no longer has, or has suspended. */
 export const installationUnusable = (error: unknown) =>
   isApiError(error) &&
@@ -37,10 +46,11 @@ export const retryUnlessUnusable = (failures: number, error: unknown) =>
 
 export function installedUnavailableKey(
   unavailable: string | null,
+  admin: boolean,
 ): MessageKey | null {
-  return unavailable === null
-    ? null
-    : (UNAVAILABLE[unavailable] ?? "github.repo.pickNoInstallation");
+  if (unavailable === null) return null;
+  const words = admin ? UNAVAILABLE : UNAVAILABLE_ASK;
+  return words[unavailable] ?? words.no_installation ?? null;
 }
 
 export function InstallationSelect({

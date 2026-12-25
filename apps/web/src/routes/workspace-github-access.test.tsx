@@ -8,7 +8,6 @@ import {
   githubSettings,
   json,
   me,
-  memberMe,
   REVIEWER_CONNECTION,
   WORKSPACE_ID,
 } from "../test-support/fake-api.ts";
@@ -437,20 +436,5 @@ describe("GitHub 연결 › 에이전트가 쓸 수 있는 기능", () => {
       },
       revision: 4,
     });
-  });
-
-  test("구성원은 스위치를 바꿀 수 없고 이유를 본다", async () => {
-    const { api } = renderAt(
-      PATH,
-      routes(
-        () => json(200, settingsOf()),
-        () => refusal(503, "BACKEND_UNAVAILABLE"),
-        memberMe(),
-      ),
-    );
-    const workflows = await featureSwitch("workflow 파일 수정과 CI 결과 보기");
-    expect((workflows as HTMLButtonElement).disabled).toBe(true);
-    expect(workflows.getAttribute("aria-describedby")).toBeTruthy();
-    expect(api.calls.some((call) => call.method === "PUT")).toBe(false);
   });
 });

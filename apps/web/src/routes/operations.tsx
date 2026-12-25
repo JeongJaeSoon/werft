@@ -787,17 +787,6 @@ export function OperationsUsageScreen() {
                 }}
                 all={shown?.splits.all ?? false}
                 onShowAll={() => setAll(true)}
-                judgmentLink={(agentId, children) => (
-                  <Link
-                    to="/agents/$id"
-                    params={{ id: agentId }}
-                    search={{ tab: "slack" }}
-                    hash="slack-judgments"
-                    className={linkVariants()}
-                  >
-                    {children}
-                  </Link>
-                )}
               />
             </UsageCell>
             {/* The models' read is of the cache hits alone: without it they

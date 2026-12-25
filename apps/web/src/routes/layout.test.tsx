@@ -1461,7 +1461,7 @@ describe("focus after a page change", () => {
       }));
       await screen.findByRole("region", { name: "SSO 로그인" });
       expect(
-        screen.getByRole("button", { name: "비상 관리자 로그인" }),
+        screen.getByRole("button", { name: "비상 어드민 로그인" }),
       ).toBeDefined();
       expect(screen.queryByRole("textbox", { name: "이메일" }) === null).toBe(
         true,

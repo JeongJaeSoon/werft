@@ -317,7 +317,7 @@ describe("GitHub settings service", () => {
       },
       oauth: {
         connection_id: AUTHOR_CONNECTION,
-        client_id: "Iv23liClient",
+        client_id: null,
         client_secret_set: false,
         callback_url: CALLBACK,
       },
@@ -469,9 +469,16 @@ describe("GitHub settings service", () => {
         },
       ],
     });
-    const { connections } = await service.get(user("member"), WORKSPACE);
+    const read = await service.get(user("member"), WORKSPACE);
+    const { connections } = read;
     // A member's read writes nothing.
     expect(recorded).toEqual([]);
+    expect(connections[0]).toMatchObject({
+      name: null,
+      app_id: null,
+      html_url: null,
+    });
+    expect(JSON.stringify(read)).not.toMatch(/App 11|app-11|Iv23li/);
     expect(connections[0]?.installations).toEqual([
       {
         id: 1,

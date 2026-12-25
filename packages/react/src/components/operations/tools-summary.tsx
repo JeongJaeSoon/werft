@@ -36,7 +36,7 @@ export function ToolsSummary({
   const parts = messages.sentence({
     period,
     calls: format.count(calls),
-    time: format.elapsed(totalMs),
+    time: format.toolTime(totalMs),
     failed: format.count(failed),
     rate: format.percent(failed, calls),
   });

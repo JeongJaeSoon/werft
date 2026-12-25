@@ -43,9 +43,9 @@ export function Findings({
         const figure =
           tool &&
           {
-            most_time: format.elapsed(tool.total_ms),
+            most_time: format.toolTime(tool.total_ms),
             fails_often: format.percent(tool.failed, tool.calls),
-            slowest: format.elapsed(tool.median_ms),
+            slowest: format.toolTime(tool.median_ms),
           }[kind];
         return (
           <StatCard

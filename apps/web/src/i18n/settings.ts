@@ -192,7 +192,7 @@ export const settingsKo = {
     "모델마다 호출을 토큰당으로 셀지 0원으로 둘지 정합니다. Claude·OpenAI 가격표와 길이 구간 가격표에 없는 모델에는 단가를 넣을 수 있습니다. 바꾼 값은 그 모델의 다음 호출부터 적용됩니다. 이미 받은 세션의 '과금 없음' 표시는 세션을 받을 때의 값을 그대로 씁니다.",
   "settings.billing.per_token": "토큰당 과금",
   "settings.billing.none": "0원",
-  "settings.billing.adminZeroed": "관리자가 0원으로 바꿈",
+  "settings.billing.adminZeroed": "어드민이 0원으로 바꿈",
   "settings.billing.unlisted": "단가 표에 없는 모델",
   "settings.billing.notCarried": "옮기지 않음(길이 구간)",
   "settings.billing.notCarriedHint":
@@ -218,7 +218,7 @@ export const settingsKo = {
     "사설망 연결이라 0원으로 셉니다. 단가를 넣으면 그 단가로 토큰당 셉니다.",
   "settings.billing.basis.unpriced":
     "공개 주소 연결이고 단가를 몰라 세션에서 이 모델을 부르지 않습니다. 단가를 넣으면 그 단가로 셉니다.",
-  "settings.billing.basis.admin": "관리자가 정한 값입니다.",
+  "settings.billing.basis.admin": "어드민이 정한 값입니다.",
   "settings.billing.basis.admin_carried":
     "연결을 만들 때 비용 집계를 하지 않도록 둔 값입니다.",
   "settings.billing.basis.unknown": "이 콘솔이 모르는 근거로 정한 값입니다.",
