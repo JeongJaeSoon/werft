@@ -519,11 +519,19 @@ export type DisconnectPersonalMcpConnectionResponse = z.infer<
   typeof disconnectPersonalMcpConnectionResponseSchema
 >;
 
+const LAST_READ = "as last read. Nothing changes when it is another by now.";
+
 /** Replaces the server's default and every admin word for its tools. */
 export const putWorkspaceMcpToolsRequestSchema = z
   .object({
     tool_default: workspaceMcpToolDefaultSchema,
     tool_choices: toolChoicesSchema,
+    expected_tool_default: workspaceMcpToolDefaultSchema.meta({
+      description: `The server's \`tool_default\` ${LAST_READ}`,
+    }),
+    expected_tool_choices: toolChoicesSchema.meta({
+      description: `The admins' words by tool name ${LAST_READ}`,
+    }),
   })
   .strict();
 export type PutWorkspaceMcpToolsRequest = z.infer<
@@ -568,6 +576,12 @@ export type PutWorkspaceMcpDefaultInstallResponse = z.infer<
 export const putWorkspaceMcpAcceptedAuthKindsRequestSchema = z
   .object({
     accepted_auth_kinds: acceptedAuthKindsSchema,
+    // As read, so none for a server this release knows no kind of.
+    expected_accepted_auth_kinds: z
+      .array(workspaceMcpConnectionAuthKindSchema)
+      .meta({
+        description: `The server's \`accepted_auth_kinds\` ${LAST_READ}`,
+      }),
     acknowledge_disconnects: z.boolean().optional(),
   })
   .strict();
@@ -583,6 +597,9 @@ export type PutWorkspaceMcpAcceptedAuthKindsRequest = z.infer<
 export const putWorkspaceMcpConnectionLayersRequestSchema = z
   .object({
     connection_layers: connectionLayersSchema,
+    expected_connection_layers: connectionLayersSchema.meta({
+      description: `The server's \`connection_layers\` ${LAST_READ}`,
+    }),
     acknowledge_disconnects: z.boolean().optional(),
   })
   .strict();
@@ -725,7 +742,12 @@ export const agentWorkspaceMcpToolsParamsSchema = z
  * `allow` is refused.
  */
 export const putAgentWorkspaceMcpToolsRequestSchema = z
-  .object({ tool_choices: toolChoicesSchema })
+  .object({
+    tool_choices: toolChoicesSchema,
+    expected_tool_choices: toolChoicesSchema.meta({
+      description: `The tools blocked for the agent, each as \`block\`, ${LAST_READ}`,
+    }),
+  })
   .strict();
 export type PutAgentWorkspaceMcpToolsRequest = z.infer<
   typeof putAgentWorkspaceMcpToolsRequestSchema

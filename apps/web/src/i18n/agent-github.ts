@@ -89,7 +89,7 @@ export const agentGitHubKo = {
   "agentGitHub.push.unblock": "막음 풀기",
   "agentGitHub.push.unblockTitle": "push 막음을 풀까요?",
   "agentGitHub.push.unblockBody":
-    "풀면 에이전트가 사람의 승인 없이 agent/<세션> 브랜치로 push합니다. 이 화면에서는 다시 막을 수 없습니다. 막으려면 GitHub의 저장소 규칙이나 이 탭의 저장소 스위치를 쓰세요.",
+    "풀면 에이전트가 사람의 승인 없이 기본 브랜치가 아닌 브랜치로 push합니다. 이 화면에서는 다시 막을 수 없습니다. 막으려면 GitHub의 저장소 규칙이나 이 탭의 저장소 스위치를 쓰세요.",
   "agentGitHub.push.unblocked": "push 막음을 풀었습니다.",
   "agentGitHub.featureReason.app_permission_missing":
     "App에 이 권한이 없습니다. GitHub App 설정에서 더한 뒤 설치를 다시 승인하세요.",
@@ -282,7 +282,7 @@ export const agentGitHubEn: Record<keyof typeof agentGitHubKo, string> = {
   "agentGitHub.push.unblock": "Unblock",
   "agentGitHub.push.unblockTitle": "Unblock pushes?",
   "agentGitHub.push.unblockBody":
-    "The agent then pushes to agent/<session> branches without a person's approval. This screen cannot block it again. To block pushes, use the repository's rules on GitHub or the repository switches on this tab.",
+    "The agent then pushes to branches other than the default branch without a person's approval. This screen cannot block it again. To block pushes, use the repository's rules on GitHub or the repository switches on this tab.",
   "agentGitHub.push.unblocked": "Pushes are unblocked.",
   "agentGitHub.featureReason.app_permission_missing":
     "The App lacks this permission. Add it in the GitHub App's settings, then approve the installation again.",
@@ -477,7 +477,7 @@ export const agentGitHubJa: Record<keyof typeof agentGitHubKo, string> = {
   "agentGitHub.push.unblock": "停止を解除",
   "agentGitHub.push.unblockTitle": "push の停止を解除しますか?",
   "agentGitHub.push.unblockBody":
-    "解除すると、エージェントは人の承認なしで agent/<セッション> ブランチに push します。この画面では再び止められません。止めるには、GitHub のリポジトリルールか、このタブのリポジトリのスイッチを使ってください。",
+    "解除すると、エージェントは人の承認なしで既定ブランチ以外のブランチに push します。この画面では再び止められません。止めるには、GitHub のリポジトリルールか、このタブのリポジトリのスイッチを使ってください。",
   "agentGitHub.push.unblocked": "push の停止を解除しました。",
   "agentGitHub.featureReason.app_permission_missing":
     "App にこの権限がありません。GitHub App の設定で加えてから、インストールを承認し直してください。",

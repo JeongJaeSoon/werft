@@ -92,7 +92,9 @@ export function AgentWorkspaceMcp({ agentId }: { readonly agentId: string }) {
       kind: "error",
       text: isMessageKey(key)
         ? t(key)
-        : refusalText(t, error, "agent.manage", role),
+        : isApiError(error, "VERSION_MISMATCH")
+          ? t("workspaceMcp.error.VERSION_MISMATCH")
+          : refusalText(t, error, "agent.manage", role),
     });
     await cache.invalidateQueries({
       queryKey: agentWorkspaceMcpKey(client, agentId),
@@ -139,20 +141,21 @@ export function AgentWorkspaceMcp({ agentId }: { readonly agentId: string }) {
     }
   >({
     mutationFn: async ({ server, tool, blocked }) => {
-      const now = (await latest()).find(
-        (item) => item.server_id === server.server_id,
-      );
+      const { tools } =
+        (await latest()).find((item) => item.server_id === server.server_id) ??
+        server;
+      const blocks = (names: (of: (typeof tools)[number]) => boolean) =>
+        Object.fromEntries(
+          tools.filter(names).map(({ name }) => [name, "block" as const]),
+        );
       return unwrap(
         client.PUT("/v1/agents/{id}/mcp/workspace-servers/{server_id}/tools", {
           params: { path: { id: agentId, server_id: server.server_id } },
           body: {
-            tool_choices: Object.fromEntries(
-              (now ?? server).tools
-                .filter(({ name, agent_blocked }) =>
-                  name === tool ? blocked : agent_blocked,
-                )
-                .map(({ name }) => [name, "block" as const]),
+            tool_choices: blocks(({ name, agent_blocked }) =>
+              name === tool ? blocked : agent_blocked,
             ),
+            expected_tool_choices: blocks((of) => of.agent_blocked),
           },
         }),
       );

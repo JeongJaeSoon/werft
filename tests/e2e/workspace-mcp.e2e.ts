@@ -925,6 +925,8 @@ describe("tool rules on a workspace MCP server", () => {
       }>("PUT", `/v1/workspace/mcp-servers/${notes.id}/tools`, {
         tool_default: "read_only",
         tool_choices: { other: "allow" },
+        expected_tool_default: "read_only",
+        expected_tool_choices: {},
       });
       expect(allowed.status).toBe(200);
       expect(allowed.body.receipt_id).not.toBeNull();
@@ -949,6 +951,8 @@ describe("tool rules on a workspace MCP server", () => {
             {
               tool_default: "read_only",
               tool_choices: { other: "block" },
+              expected_tool_default: "read_only",
+              expected_tool_choices: { other: "allow" },
             },
           );
           blocked.status = again.status;
