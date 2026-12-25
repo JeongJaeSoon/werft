@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { sanitizeText } from "@werft-ai/system";
+import { randomBytes } from "node:crypto";
+import { sanitizeText, WIRE_VALUES } from "@werft-ai/system";
 import {
   cleanBody,
   cleanTitle,
@@ -85,6 +86,17 @@ describe("pull request text", () => {
     );
     expect(cleanTitle(`Fix ${pat}`, keep)).toBe("Fix [REDACTED]");
     expect(cleanTitle(`Fix ${pem("BEGIN")}`, keep)).toBe("[REDACTED]");
+  });
+
+  test("hides an API key and a trace id in either shape, in a body and a title", () => {
+    const { apiKey, egressTraceId } = WIRE_VALUES;
+    const shown = [apiKey, egressTraceId]
+      .flatMap(({ prefix, reads }) => [prefix, ...reads])
+      .flatMap((start) => {
+        const said = `with ${start}${randomBytes(32).toString("base64url")} now`;
+        return [cleanBody(said, 200, keep), cleanTitle(said, keep)];
+      });
+    expect(shown).toEqual(Array(8).fill("with [REDACTED] now"));
   });
 
   test("a short word that only starts like a classic token stays in a log line, a body and a title", () => {

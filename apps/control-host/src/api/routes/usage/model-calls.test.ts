@@ -70,7 +70,7 @@ const PEOPLE = {
   other: randomUUID(),
 };
 type Person = keyof typeof PEOPLE;
-const COOKIES = Object.fromEntries(
+const COOKIES = Object.fromEntries<string>(
   Object.keys(PEOPLE).map((who) => [who, generateWebSessionToken()]),
 ) as Record<Person, string>;
 const signedOut = new Set<Person>();

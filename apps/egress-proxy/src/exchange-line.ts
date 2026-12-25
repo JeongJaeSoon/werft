@@ -1,3 +1,4 @@
+import { isWireValue } from "@werft-ai/system/wire-values";
 import type { LineGrade } from "./provider-line-hold.ts";
 
 /**
@@ -27,9 +28,6 @@ import type { LineGrade } from "./provider-line-hold.ts";
  * are asked of over and above them.
  */
 
-/** The token of a judgment's or a summary's one call. */
-const CALLER_WAITS_TOKEN_PREFIX = "wec_";
-
 /** How long a model call is held, by what is known of it. */
 export type HoldMs = Readonly<Record<LineGrade | "conversation", number>>;
 
@@ -40,7 +38,7 @@ const GRADE_KEPT_MS = 10 * 60_000;
 
 export type Place = {
   readonly key: string;
-  /** Never in the line: see CALLER_WAITS_TOKEN_PREFIX. */
+  /** A judgment's or a summary's one call, which is never in the line. */
   readonly callerWaits: boolean;
   readonly arrivedAt: number;
   /** When its token began to wait: before `arrivedAt` for a kept place. */
@@ -124,7 +122,7 @@ export function createExchangeLine(options: { slots: number; holdMs: HoldMs }) {
       const arrivedAt = performance.now();
       return {
         key,
-        callerWaits: token.startsWith(CALLER_WAITS_TOKEN_PREFIX),
+        callerWaits: isWireValue("conversationCallToken", token),
         arrivedAt,
         since: kept.get(key)?.since ?? arrivedAt,
         grade: said.get(key)?.grade,
