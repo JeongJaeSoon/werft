@@ -5,6 +5,7 @@
 // runs, the outbox store included: constructing that store only closes over
 // the database handle, so where it is built changes nothing observable.
 import {
+  agentNameOf,
   createPostgresAgentStore,
   createPostgresChannelIntroductionStore,
   createPostgresChannelMemberStore,
@@ -695,6 +696,7 @@ export function wireSlackInteractions(deps: SlackInteractionsStageDeps) {
     botToken: async (workspaceId, slackAppId) =>
       slackBotToken(secrets(), workspaceId, slackAppId),
     outbox: deps.outbox,
+    agentName: (agentId) => agentNameOf(deps.db, agentId),
     connectUrl: slackConnectUrl(deps.consoleOrigin),
     logger: deps.logger,
   });

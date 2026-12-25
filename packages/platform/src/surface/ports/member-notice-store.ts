@@ -1,0 +1,87 @@
+import type { UserLocale } from "@werft-ai/contracts";
+
+/**
+ * What the workspace's own Slack app tells one person in a direct message.
+ * `facts` is all the message says beyond its fixed words: names, never a
+ * secret, a key's prefix, or a reason somebody typed.
+ */
+export type MemberNotice =
+  /** An admin revoked the person's own API key, which may have no name. */
+  | { kind: "api_key_revoked"; facts: { key_name: string | null } }
+  /** Null `from_name`: the server's operator named them, not a person. */
+  | { kind: "primary_owner_received"; facts: { from_name: string | null } }
+  /** `by`: the person themselves, or the server's operator. */
+  | {
+      kind: "primary_owner_given";
+      facts: { to_name: string; by: "self" | "operator" };
+    }
+  /** An admin's own trial, from the settings screen. */
+  | { kind: "test"; facts: Record<string, never> };
+
+/**
+ * One notice to one person. `sourceKey` names what happened: with the kind
+ * and the person it is sent at most once, so it must come from the event
+ * itself (`receipt:<id>`), never from the moment of asking; only a trial is
+ * its own event.
+ */
+export type MemberNoticeInput = MemberNotice & {
+  workspaceId: string;
+  userId: string;
+  sourceKey: string;
+};
+
+/**
+ * - `queued`: goes out on the `slack` role's next pass.
+ * - `skipped`: the person cannot be reached now, and is not told later.
+ * - `duplicate`: this event already has its notice to this person.
+ * - `not_connected`: the workspace's app is not installed; nothing is kept.
+ */
+export type MemberNoticeQueued =
+  | "queued"
+  | "skipped"
+  | "duplicate"
+  | "not_connected";
+
+/** How far back an event is still told, should the `slack` role have been down. */
+export const MEMBER_NOTICE_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
+
+/** Why a notice was not sent, or not known to be. */
+export type MemberNoticeSkip =
+  | "not_a_member"
+  | "not_linked"
+  | "account_changed";
+
+/** A notice taken for sending, its person checked in the same transaction. */
+export type MemberNoticeClaim = MemberNotice & {
+  id: string;
+  workspaceId: string;
+  workspaceName: string;
+  /** The app's row id, which its bot token is kept under. */
+  slackAppId: string;
+  slackUserId: string;
+  locale: UserLocale;
+  /** Tries so far, this one included. */
+  attempts: number;
+};
+
+export type MemberNoticeSettle =
+  | { status: "sent"; slackTs: string }
+  | { status: "pending"; errorCode: string; retryInMs: number }
+  /** `disconnected`: Slack no longer takes the app's token. */
+  | { status: "failed"; errorCode: string; disconnected?: boolean }
+  | { status: "uncertain"; errorCode: string };
+
+export type MemberNoticeStore = {
+  /** Queues what the receipts since each app's install still owe; answers how many. */
+  collect(limit: number): Promise<number>;
+  /**
+   * Takes the next notice that is due, or null. Those whose person no longer
+   * passes the checks are closed on the way, as are those an install that
+   * ended left behind, and one a pass died on mid-send is left `uncertain`.
+   */
+  claim(): Promise<MemberNoticeClaim | null>;
+  settle(
+    claim: Pick<MemberNoticeClaim, "id" | "attempts">,
+    result: MemberNoticeSettle,
+  ): Promise<void>;
+};

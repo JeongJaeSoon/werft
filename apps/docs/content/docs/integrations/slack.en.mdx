@@ -31,7 +31,7 @@ When the bot cannot join a channel, the row shows a tag and retry guidance based
 ### Events URL checks, action notices, and removal
 
 - **Verify Events Request URL**: Check `pending`, `verified`, or `failed` under **Addresses for your Slack app**. If it remains `pending`, click **Recheck** or click Verify in Slack's Event Subscriptions screen.
-- **Created apps and action notices**: Workspace admins view the link app and agent apps under **Settings > Connections & tools > App integrations > Slack → Slack apps created automatically** (`GET /v1/workspaces/{id}/slack/apps`). Agents needing setup show a **Slack action needed** link (`summary.slack_action`) on **Agents > All**, and admin **Overview > To do** lists them, one row for each kind of action.
+- **Created apps and action notices**: Workspace admins view the agent apps under **Settings > Connections & tools > App integrations > Slack → Slack apps created automatically** (`GET /v1/workspaces/{id}/slack/apps`). The app that links accounts and sends notices is on the same screen under [Werft app](#werft-app). Agents needing setup show a **Slack action needed** link (`summary.slack_action`) on **Agents > All**, and admin **Overview > To do** lists them, one row for each kind of action.
 - **Danger zone**: **Disconnect Slack** revokes the agent's Slack identity and channel bindings while leaving the Slack app installed. **Delete Slack app** closes Werft's installation, bindings, queued messages, judgment buffer, and secrets first, then calls `auth.revoke` and `apps.manifest.delete` on Slack (if Slack cleanup fails, remove the app manually at `api.slack.com/apps`).
 
 ## Link a Slack account
@@ -48,7 +48,51 @@ Members must link their Slack account to their Werft web account to request work
 | 409 `LINK_TEAM_MISMATCH` | The Slack account belongs to an uninstalled Slack team |
 | 409 `LINK_TAKEN` | Another Werft user already linked that Slack account |
 | 409 `LINK_EXISTS` | You already have a link for that Slack team |
-| 409 `SLACK_APP_CREATING` | The link app is still being created (after 60s with `uncertain: true`, recover via [Slack operator CLI](/run-server/self-hosting/users-and-keys#9-slack-운영자-cli)) |
+| 409 `SLACK_APP_CREATING` | The link app is still being created (after 60s with `uncertain: true`, an admin clicks **Install to Slack** under [Werft app](#werft-app) to create it again, or recovers via [Slack operator CLI](/run-server/self-hosting/users-and-keys#9-slack-운영자-cli)) |
+
+## Werft app and security notices [#werft-app]
+
+The Werft app is the workspace's one system app. Members link their Slack accounts through it, and once installed it sends security notices to the person concerned by Slack DM. Until then notices show in the console only. Linking an account needs this app or an agent app to be installed.
+
+### Install it
+
+1. An admin registers an App Configuration Token under **Settings > Connections & tools > App integrations > Slack**. A token that is already registered is used as it is.
+2. On the same screen, click **Install to Slack** under **Werft app**. Werft creates the app if there is none, and fills in its name, icon and permissions.
+3. Click **Allow** on Slack's approval screen within 10 minutes. Back in the console the state is **Connected**.
+4. Click **Send me a test**. It goes to the admin who clicked it and nobody else. That admin has to [link their own Slack account](#link-a-slack-account) first.
+
+Only a signed-in admin can install it, disconnect it or send a test, never an API key. **Members who can get a DM** shows counts only, not who has no linked account.
+
+### Permissions
+
+| Slack scope | Used for |
+| --- | --- |
+| `chat:write` | Sends a notice to the person by DM |
+| `chat:write.customize` | Shows the sender as **Werft · workspace name** |
+| `openid`, `profile` | Confirms a member's Slack ID and name when they link their account. Each person who links agrees to it; installing the app does not ask for it |
+
+This app does not read the channel list, channel messages, DMs, email addresses or the member list. It asks for no permission to read and receives no Slack events, and there is no box to write in when you open it in Slack. To see whether the connection works, it checks only its own bot account's ID and the Slack workspace's name.
+
+### Notices it sends
+
+| Notice | Sent to | In the console |
+| --- | --- | --- |
+| An admin revoked a personal API key | The key's owner | The bar at the top (14 days), **My account › Personal API keys** |
+| Became the primary owner | The person who received it | The bar at the top (14 days) |
+| Transferred the primary owner role | The person who gave it, or the previous primary owner when the server's operator changed it | **Audit log** |
+
+- These are security notices, so members cannot turn them off. Revoking your own key sends none.
+- They go only to active members who linked their Slack account. Werft never guesses a person from a matching email. Others see them in the console only, and linking later does not bring past notices by DM.
+- A notice names the key at most. It never contains the key's value or the reason it was revoked.
+- A notice Slack may or may not have received is not sent again, so nobody gets it twice. The same facts stay in the console.
+
+### When it is disconnected, or no longer wanted
+
+When somebody removes the app or revokes its token in Slack, the state becomes **Disconnected**. Click **Reinstall** to go on using it. Notices from while it was disconnected are not sent again. To stop using it, click **Disconnect notices** in the **Danger zone**. Only the DMs stop; members' linked Slack accounts stay.
+
+### How it differs from an agent app
+
+There is one agent app for each agent, and it answers and works when it is mentioned in a channel. There is one Werft app for the workspace, and it only sends notices. Nobody can talk to it or give it work, and no agent or routine can send through it. Installing or disconnecting one does not change the other.
 
 ## Guest use
 
@@ -97,7 +141,7 @@ Pushes are governed by policy, so no push approval cards are posted. Only linked
 
 Once resolved (in Slack or on the web), buttons are replaced with the outcome (`Allowed · @name` or `Allowed on the web · @name`). Free-text answers show `Typed answer` in the thread rather than the text itself. Interactions arrive at `/v1/slack/interactions/{agent_id}` and verify the signing secret and 300-second timestamp window.
 
-- **Sender display name**: Messages in session threads use `chat:write.customize` to show `Agent name [Session title]` (up to 80 characters).
+- **Sender display name**: Messages in session threads use `chat:write.customize` to show `Agent name [Session title]` (up to 50 characters). A longer title is shortened and ends in `…`.
 - **Retries and queueing**: Conversation turns retry on external errors at 10s, 30s, 1m, 2m, and 5m (then every 5m up to 30m), or up to 3 times on model-side endings. Queued mentions post wait notices at 10s and 2m. With no runtime for 2m in a row, whoever called with a mention or a DM is told once that the agent cannot answer right now, and the request ends (in a channel only the caller sees it; a guest, and a channel shared with another organization, get it without the sentence naming the workspace admin). A wait notice posted earlier is deleted. A runtime that comes back later does not answer it. A request that is told nothing (such as a reply without a mention in a thread the agent is in) waits 30m, not 2m.
 - **Slow-response notice on the web**: When sending a message or answering an approval takes more than 3 seconds on the web session screen, it shows "Working through earlier requests." The server has queued the request; it has not failed. This 3-second notice appears only on the web screen.
 

@@ -128,7 +128,7 @@ type ReceiptBy = "operator_cli" | { userId: string; requestId: string | null };
 
 const LIVE_STATES = ["creating", "created", "deleting"] as const;
 
-const secretSlot = (
+export const secretSlot = (
   row: Pick<Row, "workspaceId" | "id">,
   purpose: SlackAppSecretPurpose,
 ): SecretSlot => ({
@@ -138,7 +138,7 @@ const secretSlot = (
 });
 
 /** The name a secret goes by outside the store, e.g. an identity's `credential_ref`. */
-function slackAppSecretRef(
+export function slackAppSecretRef(
   slackAppId: string,
   purpose: SlackAppSecretPurpose,
 ): string {
@@ -248,7 +248,7 @@ function recordFrom(
 
 // The actor's role and agent admin row as they stand under share locks, so
 // a demotion committed after the policy's decision is seen here.
-async function actorRefusal(
+export async function actorRefusal(
   tx: Database,
   workspaceId: string,
   agentId: string | null,
@@ -739,7 +739,7 @@ export function createPostgresSlackAppStore(
         // Starts and the operator's CLI queue here, so two never both find
         // no link app and both begin one.
         const [workspace] = await tx
-          .select({ name: workspaces.name })
+          .select({ name: workspaces.name, slug: workspaces.slug })
           .from(workspaces)
           .where(eq(workspaces.id, workspaceId))
           .for("no key update");
@@ -776,6 +776,7 @@ export function createPostgresSlackAppStore(
           outcome: "begun" as const,
           app: await recordOf(tx, row),
           workspaceName: workspace.name,
+          workspaceSlug: workspace.slug,
         };
       });
     },

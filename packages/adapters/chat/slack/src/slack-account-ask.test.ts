@@ -218,6 +218,7 @@ describe("the card a turn's requester alone sees", () => {
         channelId: "C0ROOM",
         threadTs: "1700.0001",
         requesterSlackUserId: "U0ASKED",
+        agentName: "Payments Agent",
         card,
       }),
     ).toBe(true);
@@ -232,6 +233,7 @@ describe("the card a turn's requester alone sees", () => {
             threadTs: "1700.0001",
             text: card.text,
             blocks: card.blocks,
+            username: "Payments Agent",
           },
         ],
       },

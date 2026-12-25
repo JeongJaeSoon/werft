@@ -1,6 +1,6 @@
 {
-  "id": "fee5e75d-9dd0-42b3-8c23-131357c89caf",
-  "prevId": "243efe63-3e69-4912-8d56-3b76a1920294",
+  "id": "b9ac41d2-3517-4a6e-9a90-734ed48e04bb",
+  "prevId": "964deed7-55a2-4948-bc81-087aa5de1115",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -20825,6 +20825,28 @@
           "concurrently": false,
           "method": "btree",
           "with": {}
+        },
+        "receipts_member_notice_idx": {
+          "name": "receipts_member_notice_idx",
+          "columns": [
+            {
+              "expression": "owner_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"receipts\".\"operation\" IN ('revoke_api_key', 'transfer_primary_owner', 'set_primary_owner')",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
         }
       },
       "foreignKeys": {},
@@ -32337,7 +32359,7 @@
           "name": "agent_id",
           "type": "uuid",
           "primaryKey": false,
-          "notNull": true
+          "notNull": false
         },
         "slack_app_id": {
           "name": "slack_app_id",
@@ -32485,6 +32507,18 @@
         "revoked_at": {
           "name": "revoked_at",
           "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "connected_at": {
+          "name": "connected_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "connected_by": {
+          "name": "connected_by",
+          "type": "uuid",
           "primaryKey": false,
           "notNull": false
         }
@@ -37236,6 +37270,218 @@
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.slack_member_notices": {
+      "name": "slack_member_notices",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "workspace_id": {
+          "name": "workspace_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "slack_app_id": {
+          "name": "slack_app_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "installation_id": {
+          "name": "installation_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "source_key": {
+          "name": "source_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "kind": {
+          "name": "kind",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "slack_user_id": {
+          "name": "slack_user_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "facts": {
+          "name": "facts",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "attempts": {
+          "name": "attempts",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "next_attempt_at": {
+          "name": "next_attempt_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "attempted_at": {
+          "name": "attempted_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "slack_ts": {
+          "name": "slack_ts",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "error_code": {
+          "name": "error_code",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "settled_at": {
+          "name": "settled_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "slack_member_notices_open_idx": {
+          "name": "slack_member_notices_open_idx",
+          "columns": [
+            {
+              "expression": "next_attempt_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"slack_member_notices\".\"status\" IN ('pending', 'sending')",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "slack_member_notices_workspace_id_workspaces_id_fk": {
+          "name": "slack_member_notices_workspace_id_workspaces_id_fk",
+          "tableFrom": "slack_member_notices",
+          "tableTo": "workspaces",
+          "columnsFrom": [
+            "workspace_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "slack_member_notices_slack_app_id_slack_apps_id_fk": {
+          "name": "slack_member_notices_slack_app_id_slack_apps_id_fk",
+          "tableFrom": "slack_member_notices",
+          "tableTo": "slack_apps",
+          "columnsFrom": [
+            "slack_app_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "slack_member_notices_installation_id_slack_installations_id_fk": {
+          "name": "slack_member_notices_installation_id_slack_installations_id_fk",
+          "tableFrom": "slack_member_notices",
+          "tableTo": "slack_installations",
+          "columnsFrom": [
+            "installation_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "slack_member_notices_user_id_users_id_fk": {
+          "name": "slack_member_notices_user_id_users_id_fk",
+          "tableFrom": "slack_member_notices",
+          "tableTo": "users",
+          "columnsFrom": [
+            "user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "slack_member_notices_event_key": {
+          "name": "slack_member_notices_event_key",
+          "nullsNotDistinct": false,
+          "columns": [
+            "workspace_id",
+            "source_key",
+            "kind",
+            "user_id"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "slack_member_notices_status_check": {
+          "name": "slack_member_notices_status_check",
+          "value": "\"slack_member_notices\".\"status\" IN ('pending', 'sending', 'sent', 'skipped', 'failed', 'uncertain')"
+        },
+        "slack_member_notices_recipient_check": {
+          "name": "slack_member_notices_recipient_check",
+          "value": "\"slack_member_notices\".\"slack_user_id\" ~ '^[UW][A-Z0-9]+$' AND (\"slack_member_notices\".\"slack_user_id\" IS NOT NULL OR \"slack_member_notices\".\"status\" = 'skipped')"
+        },
+        "slack_member_notices_settled_check": {
+          "name": "slack_member_notices_settled_check",
+          "value": "(\"slack_member_notices\".\"status\" IN ('pending', 'sending')) = (\"slack_member_notices\".\"settled_at\" IS NULL)"
+        }
+      },
       "isRLSEnabled": false
     },
     "public.agent_pushed_branches": {

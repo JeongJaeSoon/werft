@@ -538,6 +538,7 @@ function deps(): SlackInteractionDeps {
       },
       readerLocale: async () => presserLocale,
     },
+    agentName: async () => "Payments Agent",
     connectUrl: "https://app.example/settings/linked-accounts",
     logger: {
       warn() {},
@@ -976,9 +977,11 @@ describe("Slack interactions", () => {
     const sent = notice?.args[1] as {
       userId: string;
       text: string;
+      username?: string;
       blocks?: unknown[];
     };
     expect(sent.userId).toBe(STRANGER);
+    expect(sent.username).toBe("Payments Agent");
     expect(sent.text).toContain("https://app.example/settings/linked-accounts");
     // The grey line an outbox notice is, its words the same.
     expect(sent.blocks).toEqual([

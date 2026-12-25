@@ -46,6 +46,7 @@ export * from "./sessions/schema-scheduler-totals.ts";
 export * from "./sessions/schema-turn-settled-totals.ts";
 export * from "./surface/schema.ts";
 export * from "./surface/schema-introductions.ts";
+export * from "./surface/schema-member-notices.ts";
 export * from "./surface/schema-slack-people.ts";
 export * from "./surface/schema-slack-post-authors.ts";
 export * from "./surface/schema-thread-personal-sessions.ts";

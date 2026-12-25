@@ -71,6 +71,7 @@ import { watchedWaitsKo } from "./watched-waits.ts";
 import { workspaceKo } from "./workspace.ts";
 import { workspaceGeneralKo } from "./workspace-general.ts";
 import { workspaceMcpKo } from "./workspace-mcp.ts";
+import { workspaceSlackSystemKo } from "./workspace-slack-system.ts";
 
 /**
  * The message catalog's source of truth, spread together from one file per
@@ -535,6 +536,7 @@ export const ko = {
   ...workspaceKo,
   ...workspaceGeneralKo,
   ...workspaceMcpKo,
+  ...workspaceSlackSystemKo,
   ...networkAccessKo,
   ...skillLibraryKo,
   ...skillRepositoriesKo,

@@ -4076,6 +4076,7 @@ describe.each(ENGINES)("the Slack outbox on %s", (engine) => {
         // Werft's own line, grey, its link still a link inside it.
         options: {
           link_names: "false",
+          username: "Notes",
           blocks: JSON.stringify([
             {
               type: "context",
