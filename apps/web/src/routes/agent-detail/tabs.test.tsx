@@ -917,10 +917,89 @@ describe("에이전트 상세 탭", () => {
     });
   }
 
-  test("개요의 사람은 담당 팀의 인원, 관리자의 이름, 쓸 수 있는 사람을 말한다", async () => {
+  // The two settings disagree in each: whom a shared session reaches is not
+  // who may use the agent.
+  test.each([
+    ["workspace", true, "워크스페이스 모두"],
+    ["private", false, "고른 팀만"],
+  ] as const)(
+    "개요의 쓸 수 있는 사람은 공유의 범위가 달라도 권한 탭에서 고른 것과 같다: %s",
+    async (scope, audienceLimited, text) => {
+      const server = agentServer();
+      const live = server.detail();
+      renderAt(DETAIL, {
+        ...meOk,
+        ...server.routes,
+        [`GET ${PATH}`]: () =>
+          json(200, {
+            ...live,
+            agent: { ...live.agent, audience_limited: audienceLimited },
+          }),
+        [`GET ${PATH}/usage`]: () =>
+          json(200, {
+            scope,
+            teams: scope === "private" ? [{ id: TEAM_ID, name: "재무" }] : [],
+            revision: 1,
+          }),
+        [`GET ${PATH}/admins`]: () =>
+          json(200, {
+            managing_team: {
+              team_id: TEAM_ID,
+              name: "재무",
+              member_names: ["이민호", null, "정서윤"],
+            },
+            users: [],
+            teams: [],
+          }),
+      });
+      const people = await overviewSection("사람");
+      await waitFor(() =>
+        expect(termsOf(people)).toEqual([
+          ["담당 팀", "재무 (3명)"],
+          ["에이전트 관리자", "이민호, 정서윤 외 1명"],
+          ["쓸 수 있는 사람", text],
+        ]),
+      );
+      const user = await setupUser();
+      await user.click(screen.getByRole("tab", { name: "권한" }));
+      expect(
+        (await screen.findByRole("radio", { name: text })).getAttribute(
+          "aria-checked",
+        ),
+      ).toBe("true");
+    },
+  );
+
+  test("관리하지 않는 사람의 개요에는 권한 탭처럼 쓸 수 있는 사람이 없고 읽지도 않는다", async () => {
     const server = agentServer();
     const live = server.detail();
-    renderAt(DETAIL, {
+    const { api } = renderAt(DETAIL, {
+      ...server.routes,
+      "GET /v1/auth/me": () => json(200, memberMe()),
+      "GET /v1/my-teams": () => json(200, { items: [], next_cursor: null }),
+      [`GET ${PATH}`]: () =>
+        json(200, {
+          ...live,
+          agent: { ...live.agent, audience_limited: true },
+        }),
+    });
+    expect(termsOf(await overviewSection("사람"))).toEqual([
+      ["담당 팀", "재무"],
+    ]);
+    await waitFor(() =>
+      expect(api.calls.some((call) => call.path === `${PATH}/admins`)).toBe(
+        true,
+      ),
+    );
+    expect(api.calls.filter((call) => call.path === `${PATH}/usage`)).toEqual(
+      [],
+    );
+  });
+
+  test("옛 API가 인원과 쓸 수 있는 사람을 말하지 않으면 개요의 사람은 담당 팀의 이름만 둔다", async () => {
+    const server = agentServer();
+    const live = server.detail();
+    const { api } = renderAt(DETAIL, {
       ...meOk,
       ...server.routes,
       [`GET ${PATH}`]: () =>
@@ -928,39 +1007,15 @@ describe("에이전트 상세 탭", () => {
           ...live,
           agent: { ...live.agent, audience_limited: true },
         }),
-      [`GET ${PATH}/admins`]: () =>
-        json(200, {
-          managing_team: {
-            team_id: TEAM_ID,
-            name: "재무",
-            member_names: ["이민호", null, "정서윤"],
-          },
-          users: [],
-          teams: [],
-        }),
+      [`GET ${PATH}/usage`]: () => apiError(404, "NOT_FOUND", "no route"),
     });
     const people = await overviewSection("사람");
     await waitFor(() =>
-      expect(termsOf(people)).toEqual([
-        ["담당 팀", "재무 (3명)"],
-        ["에이전트 관리자", "이민호, 정서윤 외 1명"],
-        ["쓸 수 있는 사람", "고른 팀만"],
-      ]),
+      expect(api.calls.some((call) => call.path === `${PATH}/usage`)).toBe(
+        true,
+      ),
     );
-  });
-
-  test("옛 API가 인원과 쓸 수 있는 사람을 말하지 않으면 개요의 사람은 담당 팀의 이름만 둔다", async () => {
-    const server = agentServer();
-    const live = server.detail();
-    const { audience_limited: _, ...agent } = live.agent;
-    renderAt(DETAIL, {
-      ...meOk,
-      ...server.routes,
-      [`GET ${PATH}`]: () => json(200, { ...live, agent }),
-    });
-    expect(termsOf(await overviewSection("사람"))).toEqual([
-      ["담당 팀", "재무"],
-    ]);
+    expect(termsOf(people)).toEqual([["담당 팀", "재무"]]);
   });
 
   const binding = (
