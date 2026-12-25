@@ -555,7 +555,8 @@ export function SessionDetail({
                 canRearm={
                   restarts.data?.can_rearm === true &&
                   unavailable?.send === undefined &&
-                  !CLOSING_ADMISSION_STATES.includes(detail.admission_state)
+                  (restart.closed ||
+                    !CLOSING_ADMISSION_STATES.includes(detail.admission_state))
                 }
                 landed={restart.at === landedOn}
                 refusal={refusal}

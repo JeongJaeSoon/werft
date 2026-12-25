@@ -7,6 +7,7 @@ import type {
   WaitId,
   WebSessionId,
 } from "@werft-ai/contracts";
+import { TASK_CLOSING_DEFAULT } from "@werft-ai/contracts";
 import type { Caller, RearmOutcome } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, eq, sql } from "drizzle-orm";
@@ -221,6 +222,80 @@ describe("a restart", () => {
         ],
       },
     ]);
+  });
+
+  describe("of a task that had not begun", () => {
+    /** The task, one input waiting, its thread waiting for two things. */
+    async function unbegun() {
+      const followUp = await threadFollowUp();
+      const place = {
+        topicId: followUp.topicId,
+        armedTurnId: followUp.turnId,
+        sourceTs: THREAD.threadTs,
+      };
+      const waiting = await armedWait(db, world, { place });
+      await db
+        .update(sessions)
+        .set({ taskClosing: TASK_CLOSING_DEFAULT })
+        .where(eq(sessions.id, world.sessionId));
+      await sendInput(db, world.asker, world.sessionId, "do it");
+      return { followUp: followUp.id, waiting, place };
+    }
+
+    test("closes it and ends what its thread waited for, each to arm again; one armed after stays", async () => {
+      const { followUp, waiting, place } = await unbegun();
+      expect(await restart(presser)).toMatchObject({
+        outcome: "cancelled",
+        closed: true,
+      });
+      expect(await waitRow(waiting)).toMatchObject({
+        state: "ended",
+        endReason: "restarted",
+      });
+      expect(await followUpRow(followUp)).toMatchObject({
+        state: "dropped",
+        endReason: "restarted",
+      });
+      expect(await forgetRestartedNotes(db)).toBe(0);
+      const after = await armedWait(db, world, {
+        place,
+        target: {
+          kind: "pr_review",
+          repositoryId: "acme/api",
+          pullRequestNumber: 413,
+        },
+      });
+      expect(await restarts()).toMatchObject([
+        {
+          closed: true,
+          items: [
+            { type: "wait", id: waiting, block: null },
+            { type: "follow_up", id: followUp, block: null },
+          ],
+        },
+      ]);
+      const again = armedId(await rearm(waiting));
+      expect(await waitRow(again)).toMatchObject({
+        state: "waiting",
+        askedById: idOf(presser),
+      });
+      armedId(await rearm(followUp, presser, "follow_up"));
+      expect((await waitRow(after)).state).toBe("waiting");
+    });
+
+    test("one a turn had run in is closed for good: nothing of it is armed again", async () => {
+      const { waiting } = await unbegun();
+      await restart(presser);
+      await db
+        .update(turns)
+        .set({ startedAt: new Date() })
+        .where(
+          and(eq(turns.sessionId, world.sessionId), eq(turns.sequence, 1)),
+        );
+      expect(await restarts()).toMatchObject([{ closed: false }]);
+      expect(await rearm(waiting)).toEqual({ outcome: "closed" });
+      expect(await forgetRestartedNotes(db)).toBe(2);
+    });
   });
 
   test("that fails partway leaves the context and all it waited for as they were", async () => {

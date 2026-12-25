@@ -542,6 +542,8 @@ describe("the moves a wait's state makes", () => {
     ["waking", "held"],
     ["waking", "ended"],
     ["held", "waiting"],
+    // An emergency stop takes over whatever held it.
+    ["held", "held"],
     ["held", "ended"],
   ];
   const pairs = WAIT_STATE_VALUES.flatMap((from) =>

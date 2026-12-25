@@ -7,6 +7,7 @@ export const sessionRestartsKo = {
   "session.restart.apiKey": "API 키",
   "session.restart.forgot":
     "에이전트는 이 위의 대화를 잊었습니다. 파일과 PR은 그대로입니다.",
+  "session.restart.closed": "아직 시작하지 않은 작업이라 닫았습니다.",
   "session.restart.stoppedTurn": "하던 일을 멈췄습니다.",
   "session.restart.requests": "기다리던 승인과 질문을 취소했습니다.",
   "session.restart.ended": "기다리던 일 {count}개도 끝냈습니다.",
@@ -38,6 +39,7 @@ export const sessionRestartsEn: Record<keyof typeof sessionRestartsKo, string> =
     "session.restart.apiKey": "API key",
     "session.restart.forgot":
       "The agent has forgotten the conversation above. Files and pull requests stay as they are.",
+    "session.restart.closed": "The task had not started, so it was closed.",
     "session.restart.stoppedTurn": "It stopped the work in progress.",
     "session.restart.requests":
       "Pending approvals and questions were cancelled.",
@@ -70,6 +72,7 @@ export const sessionRestartsJa: Record<keyof typeof sessionRestartsKo, string> =
     "session.restart.apiKey": "APIキー",
     "session.restart.forgot":
       "エージェントはこれより上の会話を忘れました。ファイルとPRはそのままです。",
+    "session.restart.closed": "まだ始まっていない作業だったため終了しました。",
     "session.restart.stoppedTurn": "進行中の作業を止めました。",
     "session.restart.requests": "待っていた承認と質問を取り消しました。",
     "session.restart.ended": "待っていたこと {count}件も終了しました。",

@@ -46,8 +46,21 @@ export const workspaceGeneralKo = {
     "활성 어드민 가운데서 고릅니다. 구성원에게 넘기려면 먼저 어드민으로 올립니다.",
   "workspace.transfer.noAdmin": "맞는 활성 어드민이 없습니다.",
   "workspace.transfer.password": "본인 확인: 내 비밀번호",
-  "workspace.transfer.noPassword":
-    "로그인 서비스로만 로그인해 비밀번호가 없다면, 서버를 관리하는 사람에게 운영자 명령으로 넘겨 달라고 요청하세요.",
+  "workspace.transfer.onServer":
+    "내 계정에 비밀번호가 없어 여기서 넘길 수 없습니다. 서버를 관리하는 사람에게 서버에서 admin set-primary-owner 명령으로 넘겨 달라고 요청하세요.",
+  "workspace.transfer.refusedTitle": "넘기지 못했습니다",
+  "workspace.transfer.unproven":
+    "로그인 서비스가 방금 다시 로그인했는지 확인해 주지 않아 여기서 넘길 수 없습니다. 서버를 관리하는 사람에게 운영자 명령으로 넘겨 달라고 요청하세요.",
+  "workspace.transfer.otherAccount":
+    "지금 로그인한 계정과 다른 계정으로 다시 로그인했습니다. 같은 계정으로 다시 해 보세요.",
+  "workspace.transfer.domain":
+    "다시 로그인한 계정의 도메인을 워크스페이스가 허용하지 않아 넘기지 않았습니다. 다른 계정으로 로그인했다면 지금 쓰는 계정으로 다시 해 보세요.",
+  "workspace.transfer.passwordNow":
+    "이 계정에는 비밀번호가 있습니다. 비밀번호로 본인을 확인하세요.",
+  "workspace.transfer.notOwner": "이제 프라이머리 오너가 아닙니다.",
+  "workspace.transfer.unconfirmed":
+    "다시 로그인한 것을 확인하지 못했습니다. 시간이 지났거나 다른 창에서 끝났을 수 있습니다. 다시 해 보세요.",
+  "workspace.transfer.cancelled": "다시 로그인하기를 마치지 않았습니다.",
   "workspace.transfer.docs": "운영자 명령 문서",
   "workspace.transfer.type": "받는 사람의 이름 입력",
   "workspace.transfer.typeFirst": "먼저 받는 어드민을 고르세요.",
@@ -112,8 +125,21 @@ export const workspaceGeneralEn: Record<
     "Choose among active admins. To give it to a member, make them an admin first.",
   "workspace.transfer.noAdmin": "No active admin matches.",
   "workspace.transfer.password": "Confirm it is you: your password",
-  "workspace.transfer.noPassword":
-    "If you only sign in with a sign-in service and have no password, ask the person who runs the server to transfer it with the operator command.",
+  "workspace.transfer.onServer":
+    "Your account has no password, so the role cannot be transferred here. Ask the person who runs the server to transfer it there with the admin set-primary-owner command.",
+  "workspace.transfer.refusedTitle": "The role was not transferred",
+  "workspace.transfer.unproven":
+    "Your sign-in service does not confirm that you just signed in again, so the role cannot be transferred here. Ask the person who runs the server to transfer it with the operator command.",
+  "workspace.transfer.otherAccount":
+    "You signed in again with another account than the one you are using. Try again with the same account.",
+  "workspace.transfer.domain":
+    "This workspace does not allow the domain of the account you signed in again with, so the role was not transferred. If it was a different account, try again with the one you are using.",
+  "workspace.transfer.passwordNow":
+    "This account has a password. Confirm it is you with the password.",
+  "workspace.transfer.notOwner": "You are no longer the primary owner.",
+  "workspace.transfer.unconfirmed":
+    "Signing in again could not be confirmed. It may have taken too long or ended in another window. Try again.",
+  "workspace.transfer.cancelled": "You did not finish signing in again.",
   "workspace.transfer.docs": "Operator command docs",
   "workspace.transfer.type": "Type the new owner's name",
   "workspace.transfer.typeFirst": "Choose the new primary owner first.",
@@ -177,8 +203,21 @@ export const workspaceGeneralJa: Record<
     "有効な管理者から選びます。メンバーに移すには、先に管理者にします。",
   "workspace.transfer.noAdmin": "該当する有効な管理者がいません。",
   "workspace.transfer.password": "本人確認: あなたのパスワード",
-  "workspace.transfer.noPassword":
-    "ログインサービスだけでログインしていてパスワードがない場合は、サーバーを管理する人に、運用者コマンドで移すよう依頼してください。",
+  "workspace.transfer.onServer":
+    "あなたのアカウントにはパスワードがないため、ここでは移せません。サーバーを管理する人に、サーバーで admin set-primary-owner コマンドを使って移すよう依頼してください。",
+  "workspace.transfer.refusedTitle": "移せませんでした",
+  "workspace.transfer.unproven":
+    "再ログインした直後かどうかをログインサービスが知らせないため、ここでは移せません。サーバーを管理する人に、運用者コマンドで移すよう依頼してください。",
+  "workspace.transfer.otherAccount":
+    "使用中のアカウントとは別のアカウントで再ログインしました。同じアカウントでやり直してください。",
+  "workspace.transfer.domain":
+    "再ログインしたアカウントのドメインはワークスペースで許可されていないため、移しませんでした。別のアカウントでログインした場合は、使用中のアカウントでやり直してください。",
+  "workspace.transfer.passwordNow":
+    "このアカウントにはパスワードがあります。パスワードで本人確認をしてください。",
+  "workspace.transfer.notOwner": "すでにプライマリーオーナーではありません。",
+  "workspace.transfer.unconfirmed":
+    "再ログインを確認できませんでした。時間が過ぎたか、別のウィンドウで終わった可能性があります。もう一度お試しください。",
+  "workspace.transfer.cancelled": "再ログインが完了しませんでした。",
   "workspace.transfer.docs": "運用者コマンドのドキュメント",
   "workspace.transfer.type": "受け取る人の名前を入力",
   "workspace.transfer.typeFirst": "先に受け取る管理者を選んでください。",

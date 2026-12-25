@@ -22,8 +22,8 @@ const STATUSES = ["running", "needs_input", "idle"] as const;
 /**
  * The counts of the sessions `viewer` may see and, asked `by=agent`, the same
  * sessions by agent, both read from one snapshot so that the rows add up to
- * the counts. Those by agent are counted to the end, so the viewer's agents
- * are looked up once for all of them.
+ * the counts. A count reads up to every session there is, so the viewer's
+ * agents are looked up once for all of them.
  */
 export function countVisibleSessions(
   db: Database,
@@ -32,11 +32,11 @@ export function countVisibleSessions(
   query: CountSessionsQuery,
   viewer: SessionViewer,
 ): Promise<Pick<CountSessionsResponse, "counts" | "agents">> {
-  const byAgent = query.by === "agent";
-  const listed = sessionFilter(db, sources, ownerId, query, viewer, byAgent);
+  const listed = sessionFilter(db, sources, ownerId, query, viewer, true);
   const counts = (on: Database) =>
-    statusCounts(on, listed, sessionVisibilityBranches(on, viewer, byAgent));
-  if (!byAgent) return counts(db).then((read) => ({ counts: read }));
+    statusCounts(on, listed, sessionVisibilityBranches(on, viewer, true));
+  if (query.by !== "agent")
+    return counts(db).then((read) => ({ counts: read }));
   return db.transaction(
     async (tx) => ({
       counts: await counts(tx),

@@ -17,6 +17,7 @@ import {
   type TaskReplyKind,
 } from "@werft-ai/contracts";
 import { z } from "zod";
+import type { SmallCallAnswerSchema } from "../catalog/index.ts";
 import { DATA_CLOSE, DATA_LINE, DATA_OPEN, dataBlock } from "../data-block.ts";
 import {
   type CurrentPost,
@@ -28,14 +29,28 @@ import {
   type ConversationCallExecutor,
   type ConversationCallResult,
   providerLimited,
+  worthAskingAgain,
 } from "./conversation-call-executor.ts";
+import {
+  answerObject,
+  NULLABLE_STRING,
+  nullableOneOf,
+  readJsonAnswer,
+} from "./json-answers.ts";
 import { MENTION_TURN_RETRY_DELAYS_MS } from "./mention-turn-retry-store.ts";
 import type { ChannelSummarySourceKey } from "./ports/channel-summary-store.ts";
 import { SOURCE_SET_LIMIT, type SourceKey } from "./source-sets.ts";
 
-/** The answer is one small JSON object, with at most one summary sentence. */
-export const M1_MAX_TOKENS = 400;
-/** A call that failed in a way worth trying again is tried once more. */
+/**
+ * The answer is one small JSON object, with at most one summary sentence; the
+ * rest is room for a model that thinks before it, which counts in the same
+ * limit and cuts the object off when it takes it all.
+ */
+export const M1_MAX_TOKENS = 1_000;
+/**
+ * A call that failed in a way worth trying again, an answer that could not be
+ * read included, is tried once more.
+ */
 export const M1_ATTEMPTS = 2;
 /** How long a place with nothing to take waits to look again. */
 export const M1_RECHECK_MS = 1_000;
@@ -159,14 +174,24 @@ export const taskReplyKindOf = (
 
 /** The model's answer in its one shape, or null for anything else. */
 export function parseM1Answer(text: string): M1Answer | null {
-  let value: unknown;
-  try {
-    value = JSON.parse(text.trim());
-  } catch {
-    return null;
-  }
-  const parsed = answerSchema.safeParse(value);
-  return parsed.success ? parsed.data : null;
+  return readJsonAnswer(text, answerSchema);
+}
+
+const KIND_WORDS: Partial<Record<JudgmentGrade, readonly string[]>> = {
+  m1_to_task: ["btw", "tell"],
+  m1_engaged: ["start", "other"],
+};
+
+/** The answer `m1System` asks for at `grade`, for a provider that holds to it. */
+export function m1AnswerSchema(grade: JudgmentGrade): SmallCallAnswerSchema {
+  const kinds = KIND_WORDS[grade];
+  return answerObject({
+    decision: { type: "string", enum: [...M1_DECISION_VALUES] },
+    reason: { type: "string", enum: [...M1_MODEL_REASON_VALUES] },
+    reply_to: NULLABLE_STRING,
+    ...(kinds === undefined ? {} : { kind: nullableOneOf(kinds) }),
+    summary: NULLABLE_STRING,
+  });
 }
 
 /**
@@ -203,6 +228,8 @@ export type M1Release =
       releaseId: string;
       connectionId: string;
       model: string;
+      /** Its provider can hold an answer to a JSON schema; unset: not asked. */
+      jsonAnswers?: boolean;
       instructions: string;
     }
   | { outcome: "no_active_release" }
@@ -261,6 +288,11 @@ export type M1Judgment = {
   /** Posts the context had no room for: to a later judgment. */
   left: readonly M1Post[];
   modelCalled: boolean;
+  /**
+   * The model answered and no call of it could be read, every try used: what
+   * it judged is neither spoken to nor left alone by anyone's choice.
+   */
+  unread?: true;
   /** The line an answered judgment gave for the summary; null: none. */
   summary?: M1SummaryDraft | null;
   /**
@@ -446,6 +478,7 @@ export function createM1Judge(deps: Deps) {
       // Calls the provider's limit refused, and calls that failed otherwise.
       let limited = 0;
       let faults = 0;
+      let malformed = false;
       // The end of the provider's last asked wait.
       let askAgainAt: Date | undefined;
       const first = options.firstAttempt ?? 1;
@@ -477,6 +510,9 @@ export function createM1Judge(deps: Deps) {
             maxTokens: M1_MAX_TOKENS,
             system,
             messages,
+            ...(release.jsonAnswers === true
+              ? { answerSchema: m1AnswerSchema(subject.grade) }
+              : {}),
             parse: parseM1Answer,
           });
         if ("callId" in result) {
@@ -509,7 +545,10 @@ export function createM1Judge(deps: Deps) {
             break;
           }
           case "malformed":
+            malformed = true;
             failed = "malformed";
+            faults += 1;
+            if (faults < M1_ATTEMPTS) continue;
             break;
           case "timed_out":
           case "unreachable":
@@ -560,9 +599,13 @@ export function createM1Judge(deps: Deps) {
               }
               break;
             }
-            failed = RETRYABLE_FAILED[result.outcome] ?? "unreachable";
-            if (!result.retryable) break;
+            // An answer that could not be read is the failure told, whatever
+            // the try after it came to.
+            if (!malformed) {
+              failed = RETRYABLE_FAILED[result.outcome] ?? "unreachable";
+            }
             faults += 1;
+            if (!result.retryable) break;
             if (faults < M1_ATTEMPTS) continue;
             break;
           case "refused":
@@ -614,6 +657,11 @@ export function createM1Judge(deps: Deps) {
         },
         left,
         modelCalled,
+        // Not one whose next try was stopped (its budget, a limit, a turn of
+        // its thread): what stopped it stands.
+        ...(verdict === null && malformed && faults >= M1_ATTEMPTS
+          ? { unread: true as const }
+          : {}),
         summary: verdict === null ? null : summaryDraft(fitted, byInput, line),
       };
     },
@@ -622,9 +670,10 @@ export function createM1Judge(deps: Deps) {
      * A catch-up of posts past the time an answer to them is worth saying:
      * one summary call over them all, with no judgment whether to step in, so
      * a channel that fell behind is read in as few calls as it can be. Its
-     * call is a summary call. It does not wait on the provider: any outcome
-     * but an answer is `not_caught_up`, and its posts wait for the next
-     * catch-up. Throws when a reservation could not be written.
+     * call is a summary call. It does not wait on the provider: an answer that
+     * could not be read is asked for once more, any other outcome but an
+     * answer is `not_caught_up`, and its posts wait for the next catch-up.
+     * Throws when a reservation could not be written.
      */
     async catchUp(subject: M1Subject): Promise<M1CatchUp> {
       if (!(await deps.gate(subject))) return { outcome: "closed" };
@@ -651,23 +700,36 @@ export function createM1Judge(deps: Deps) {
       const callKey = conversationCallKeySchema.parse(
         `${subject.key}-catchup:summary`,
       );
-      const result = await deps.executor.run({
-        workspaceId: subject.workspaceId,
-        agentId: subject.agentId,
-        conversationId: subject.conversationId,
-        topicId: null,
-        callClass: "summary",
-        releaseId: release.releaseId,
-        callKey,
-        attempt: 1,
-        root: { kind: "none" },
-        connectionId: release.connectionId,
-        model: release.model,
-        maxTokens: M1_MAX_TOKENS,
-        system,
-        messages: [{ role: "user", content: m1Data(fitted) }],
-        parse: parseCatchUpAnswer,
-      });
+      const ask = (attempt: number) =>
+        deps.executor.run({
+          workspaceId: subject.workspaceId,
+          agentId: subject.agentId,
+          conversationId: subject.conversationId,
+          topicId: null,
+          callClass: "summary",
+          releaseId: release.releaseId,
+          callKey,
+          attempt,
+          root: { kind: "none" },
+          connectionId: release.connectionId,
+          model: release.model,
+          maxTokens: M1_MAX_TOKENS,
+          system,
+          messages: [{ role: "user", content: m1Data(fitted) }],
+          ...(release.jsonAnswers === true
+            ? { answerSchema: CATCH_UP_ANSWER }
+            : {}),
+          parse: parseCatchUpAnswer,
+        });
+      let result = await ask(1);
+      for (
+        let attempt = 2;
+        attempt <= M1_ATTEMPTS && worthAskingAgain(result);
+        attempt += 1
+      ) {
+        if (!(await deps.gate(subject))) return { outcome: "closed" };
+        result = await ask(attempt);
+      }
       if (
         result.outcome === "already_issued" ||
         result.outcome === "issue_failed"
@@ -727,18 +789,13 @@ const catchUpAnswerSchema = z
   .object({ summary: z.string().nullable() })
   .strict();
 
+const CATCH_UP_ANSWER = answerObject({ summary: NULLABLE_STRING });
+
 /** A catch-up's answer in its one shape, or null for anything else. */
 export function parseCatchUpAnswer(
   text: string,
 ): { summary: string | null } | null {
-  let value: unknown;
-  try {
-    value = JSON.parse(text.trim());
-  } catch {
-    return null;
-  }
-  const parsed = catchUpAnswerSchema.safeParse(value);
-  return parsed.success ? parsed.data : null;
+  return readJsonAnswer(text, catchUpAnswerSchema);
 }
 
 const postsByInput = (subject: Pick<M1Subject, "posts">) =>

@@ -57,6 +57,7 @@ const HELD_LABEL = {
   budget: "waits.held.budget",
   session_limit: "waits.held.session_limit",
   work_stopped: "waits.held.work_stopped",
+  emergency_stopped: "waits.held.emergency_stopped",
 } as const satisfies Record<WaitHeldReason, MessageKey>;
 
 /** Instead of `same_failure`, where its turns were refused the model. */
@@ -114,6 +115,7 @@ const NEXT_LABEL = {
   budget: "waits.next.budget",
   session_limit: "waits.next.session_limit",
   work_stopped: "waits.next.work_stopped",
+  emergency_stopped: "waits.next.emergency_stopped",
   done: "waits.next.done",
   push_cancelled: "waits.next.push_cancelled",
   place_gone: "waits.next.place_gone",
@@ -234,9 +236,11 @@ export function waitState(
   const held =
     wait.state === "held" || wait.connection_refused ? stuckOn(wait) : null;
   const state = t(labelOf(STATE_LABEL, wait.state) ?? "waits.unknown");
+  const both = held === null ? state : `${state} · ${t(held)}`;
   return {
     dot: wait.state === "waiting" || wait.state === "waking" ? "run" : "idle",
-    label: held ? `${state} · ${t(held)}` : state,
+    // The label of an emergency stop says that it is stopped as well.
+    label: held === HELD_LABEL.emergency_stopped ? t(held) : both,
   };
 }
 
@@ -349,6 +353,9 @@ function resultOf(t: Translate, wait: Wait, event: WaitEvent): string {
 }
 
 function expiredKey(wait: Wait): MessageKey {
+  // One that waited again after the stop no longer names it.
+  if (wait.held_reason === "emergency_stopped")
+    return "waits.next.expiredStopped";
   if (onReply(wait)) return "waits.next.expiredReply";
   if (wait.target.pull_request_number === null && onPullRequest(wait))
     return "waits.next.notOpened";

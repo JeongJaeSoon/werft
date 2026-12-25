@@ -3,13 +3,16 @@ import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import {
   type Agent,
+  type AgentId,
   conversationCallKeySchema,
   conversationIdSchema,
   conversationTopicIdSchema,
   conversationTurnIdSchema,
   DEFAULT_SURFACE_CEILING,
   ENDED_ADMISSION_STATES,
+  type SessionId,
   scopesForRole,
+  type WorkspaceId,
   type WorkspaceRole,
 } from "@werft-ai/contracts";
 import {
@@ -33,6 +36,7 @@ import {
   createPostgresSessionReader,
   createPostgresSessionStops,
   createPostgresSessionUnitOfWork,
+  runWaitWakes,
 } from "../index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
@@ -67,6 +71,8 @@ import { fixtureTeam } from "../testing/fixture-team.ts";
 import { testWorkerGateway } from "../testing/gateway.ts";
 import { claimedSession } from "../testing/sessions.ts";
 import { TEST_MODEL, testSessionCatalog } from "../testing/spec-pins.ts";
+import { armedWait, WAIT_SESSION_BUDGET } from "../testing/waits.ts";
+import { getWait } from "../waits/wait-store.ts";
 import { createPostgresAgentEmergencyStopStore } from "./agent-emergency-stop.ts";
 import { createPostgresAgentStore } from "./agents.ts";
 import { createPostgresWorkspaceEmergencyStopStore } from "./workspace-emergency-stop.ts";
@@ -312,11 +318,11 @@ const send = async (s: Stage) => {
   return sent;
 };
 
-const resume = async (sessionId: string) =>
+const resume = async (sessionId: string, by: Caller = OWNER) =>
   resumeWith(
     db,
     {
-      principal: { ...OWNER, requestId: randomUUID() },
+      principal: { ...by, requestId: randomUUID() },
       sessionId,
       idempotencyKey: randomUUID(),
       payloadHash: randomUUID(),
@@ -572,6 +578,51 @@ describe("an admin of the agent stops it", () => {
       outcome: "reenabled",
       receiptId: null,
     });
+  });
+
+  test("the wait of a session it paused goes on once a person who may work there resumes it, and not for a key's resume", async () => {
+    for (const [by, state] of [
+      ["key", "held"],
+      ["departed", "held"],
+      ["person", "waiting"],
+    ] as const) {
+      const s = await stage();
+      const sessionId = s.worker.sessionId as SessionId;
+      const world = { ...s, agentId: s.agentId as AgentId, sessionId };
+      const id = await armedWait(db, {
+        ...world,
+        workspaceId: s.workspaceId as WorkspaceId,
+        asker: s.workspaceAdmin,
+      });
+      await stop(s, s.agentAdmin);
+      await reenable(s, s.agentAdmin);
+      const now = (set: Partial<typeof sessions.$inferInsert>) =>
+        db.update(sessions).set(set).where(eq(sessions.id, sessionId));
+      // Its worker is gone: the session is paused.
+      await now({ admissionState: "paused", executionId: null, podId: null });
+      const wake = () =>
+        runWaitWakes(db, WAIT_SESSION_BUDGET, (_, error) => {
+          throw error;
+        });
+      await wake();
+      const caller = await person(s.workspaceId, "admin");
+      const { ownerId } = OWNER;
+      const resumed = await resume(
+        sessionId,
+        by === "key" ? OWNER : { ...caller, ownerId },
+      );
+      expect([by, resumed.outcome]).toEqual([by, "accepted"]);
+      // The next worker is up.
+      await now({ admissionState: "active" });
+      if (by === "departed") {
+        await db
+          .delete(memberships)
+          .where(eq(memberships.userId, caller.userId));
+      }
+      await wake();
+      const wait = await getWait(db, s.workspaceId as WorkspaceId, id);
+      expect([by, wait?.state]).toEqual([by, state]);
+    }
   });
 
   test("the session it paused says who stopped it, when and why, after the agent is on again, until it is resumed", async () => {

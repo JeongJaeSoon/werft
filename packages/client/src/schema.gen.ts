@@ -233,7 +233,7 @@ export interface paths {
         put?: never;
         /**
          * Finish sign-in with a provider; sets the session cookie
-         * @description Posts what the provider returned to the redirect URI: `code`, `state`, `iss` when it sent one, and the `provider_id` from the redirect path. The flow cookie must open, match `state` and `provider_id`, be no older than ten minutes, and the provider must still be on with the settings the flow started under. The first matching rule then decides: an account already linked to the provider's (issuer, subject) signs in as its user; an address the provider vouches for (`email_verified` true) that already has an account is linked to that account, which signs in and gets a `link_login_method` receipt, the emergency admin included, unless the account is turned off or in no workspace (401), or already has another account of this issuer (409 LOGIN_LINK_REQUIRED, nothing joined); otherwise a live invite for that address, or the provider's JIT setting, creates the account. Anything else answers 401 without saying why or whether an account exists; only a flow the browser did not bring back is told apart (see 401). In a sign-in, invite or link flow a provider that reports `email_verified` false answers 401, and so does one that reports no address or no `email_verified` true while the provider requires a verified email (`require_verified_email`); a provider test answers `outcome: "tested"` with `test.passed: false` and `test.reason` instead. An account outside the provider's allowed domains answers 403. Calls to providers share a concurrency limit, past which this answers 429. A flow started for an invite ends differently: the invite it was started with, if still live, makes the account with the invite's address and role whatever address the provider reports; an (issuer, subject) some user already has answers 409 ALREADY_EXISTS, an account that already has the invite's address is linked and signs in by the same rule as above only when the provider vouches for that same address, and otherwise answers 409 LOGIN_LINK_REQUIRED; none of these spends the invite, and only the link makes a session. A flow started from POST /v1/auth/me/login-methods/{provider_id}/link/start ends only in the session it was started from: it adds the (issuer, subject) to that session's user, makes no new session, and answers `outcome: "linked"`; an (issuer, subject) a user already has, or a second account of the same issuer for this user, answers 409 ALREADY_EXISTS.
+         * @description Posts what the provider returned to the redirect URI: `code`, `state`, `iss` when it sent one, and the `provider_id` from the redirect path. The flow cookie must open, match `state` and `provider_id`, be no older than ten minutes, and the provider must still be on with the settings the flow started under. The first matching rule then decides: an account already linked to the provider's (issuer, subject) signs in as its user; an address the provider vouches for (`email_verified` true) that already has an account is linked to that account, which signs in and gets a `link_login_method` receipt, the emergency admin included, unless the account is turned off or in no workspace (401), or already has another account of this issuer (409 LOGIN_LINK_REQUIRED, nothing joined); otherwise a live invite for that address, or the provider's JIT setting, creates the account. Anything else answers 401 without saying why or whether an account exists; only a flow the browser did not bring back is told apart (see 401). In a sign-in, invite or link flow a provider that reports `email_verified` false answers 401, and so does one that reports no address or no `email_verified` true while the provider requires a verified email (`require_verified_email`); a provider test answers `outcome: "tested"` with `test.passed: false` and `test.reason` instead. An account outside the provider's allowed domains answers 403. Calls to providers share a concurrency limit, past which this answers 429. A flow started for an invite ends differently: the invite it was started with, if still live, makes the account with the invite's address and role whatever address the provider reports; an (issuer, subject) some user already has answers 409 ALREADY_EXISTS, an account that already has the invite's address is linked and signs in by the same rule as above only when the provider vouches for that same address, and otherwise answers 409 LOGIN_LINK_REQUIRED; none of these spends the invite, and only the link makes a session. A flow started from POST /v1/auth/me/login-methods/{provider_id}/link/start ends only in the session it was started from: it adds the (issuer, subject) to that session's user, makes no new session, and answers `outcome: "linked"`; an (issuer, subject) a user already has, or a second account of the same issuer for this user, answers 409 ALREADY_EXISTS. A flow started from POST /v1/auth/me/reauth/start also ends only in its own session. The id_token must carry an `auth_time` no earlier than the start of the flow (60 seconds of clock difference are allowed), and the account must be the one the session was signed in with. The action the flow was started for is then done in this request, and the answer is `outcome: "reauthenticated"` with that action. No new session is made.
          *
          *     **Auth:** public; no credential. **Idempotency-Key:** ignored.
          */
@@ -299,7 +299,7 @@ export interface paths {
         put?: never;
         /**
          * Hand the primary owner role to another admin (primary owner only)
-         * @description Moves the role at once. The other person does not have to accept it, and you stay an admin. Send your current password, which counts against your login failure window. An account that signs in only with a provider has no password to send: the operator moves the role with `admin set-primary-owner`. The change is in the audit log as a `transfer_primary_owner` receipt that names both people. Naming yourself changes nothing.
+         * @description Moves the role at once. The other person does not have to accept it, and you stay an admin. Send your current password, which counts against your login failure window. An account that signs in only with a provider has no password to send: the operator moves its role on the server with `admin set-primary-owner`. The change is in the audit log as a `transfer_primary_owner` receipt that names both people. Naming yourself changes nothing.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
@@ -1016,6 +1016,28 @@ export interface paths {
          *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
         put: operations["putGitHubPullRequestSettings"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/workspaces/{id}/slack/app-approvals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List which agent apps need a new approval in Slack
+         * @description The installed agent apps the caller can approve, 12 per page: all of them for a workspace admin, and for anyone else those of the agents they administer. `state` is `needs_approval` when a feature lacks a scope, `unfinished` when someone went to Slack for it after the last approval and has not come back approved, and `approved` otherwise. They come in that order, and within a state the agent people talked to last comes first. `q` searches agent and managing team names, `state` takes one state or `left` for the first two, and `feature` keeps the apps that lack a scope of that feature. `total` counts what the filters match; `counts`, `missing_features`, `next` and `last_approved` cover every app the caller can approve. An approval starts at `POST /v1/agents/{id}/slack/app/approval/start`, and only while `config_token` is `active`. Someone who administers no agent is refused with 403, and so are API keys.
+         *
+         *     **Auth:** console only (cookie session); not for external callers; no scope.
+         */
+        get: operations["listSlackAppApprovals"];
+        put?: never;
         post?: never;
         delete?: never;
         options?: never;
@@ -1806,7 +1828,7 @@ export interface paths {
         };
         /**
          * The authenticated principal, user and workspace
-         * @description Returns the authenticated principal and workspace. The principal retains its credential scopes. Top-level `scopes` excludes `sessions:write` or `sessions:control` when the person cannot submit or control a session. For a cookie session, `permissions` lists management actions after workspace assignments and primary ownership checks. Each request still checks its target. For an API key, `user` is null and `permissions` is empty. A legacy key may have no workspace. `slack_account` is there only while the linked Slack account could not be checked and the Slack guest setting holds the person for it: `unconfirmed` when the check may pass later, `unreadable` when Slack refused every app of the workspace.
+         * @description Returns the authenticated principal and workspace. The principal retains its credential scopes. Top-level `scopes` excludes `sessions:write` or `sessions:control` when the person cannot submit or control a session. For a cookie session, `permissions` lists management actions after workspace assignments and primary ownership checks. Each request still checks its target. For an API key, `user` is null and `permissions` is empty. A legacy key may have no workspace. `workspace_primary_owner` names the workspace's primary owner to its admins, null while there is none. `slack_account` is there only while the linked Slack account could not be checked and the Slack guest setting holds the person for it: `unconfirmed` when the check may pass later, `unreadable` when Slack refused every app of the workspace.
          *
          *     **Scope:** `sessions:read` (API key or cookie session).
          */
@@ -1863,6 +1885,28 @@ export interface paths {
          *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
         post: operations["startMyLoginMethodLink"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/auth/me/reauth/start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Begin signing in again to confirm one action; answers the provider's URL to open
+         * @description For an account without a password, to do something a session alone may not. `transfer_primary_owner`, the only action so far, is always refused here and starts nothing: the operator moves the role of an owner without a password on the server with `admin set-primary-owner`. For an action that is open, sets the flow cookie, bound to this user, this session and this action. The provider is the one the session was signed in with, and it is asked to sign the person in again (`prompt=login`, `max_age=0`; Google is sent `max_age=0` alone). The browser comes back to the redirect URI, and POST /v1/auth/oidc/callback checks the sign-in, does the action and answers `outcome: "reauthenticated"`. Starting again replaces the earlier flow of the same browser.
+         *
+         *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
+         */
+        post: operations["startReauth"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2124,7 +2168,7 @@ export interface paths {
         put?: never;
         /**
          * Read a session outside its share, with a reason
-         * @description The workspace's primary owner only; other admins get `403`. Returns the session detail and a page of its turns, whatever the share. Nothing on the session changes and no other action is opened by it. A turn whose instruction was deleted in Slack keeps its `message` and `terminal_reason` here, with `source_deleted_at` set; every other read leaves them out. While the workspace's `audit_slack_text_hidden` setting is on, a turn written in Slack has an empty `message` and `message_hidden: true`, and a title made from a Slack message is null (`title_hidden: true` for the session's own).
+         * @description The workspace's primary owner only; other admins get `403`. Returns the session detail and a page of its turns, whatever the share. Nothing on the session changes and no other action is opened by it. A turn whose instruction was deleted in Slack keeps its `message` and `terminal_reason` here, with `source_deleted_at` set; every other read leaves them out. `author_kind` says who sent the instruction in Slack, as the turn kept it: `member`, `guest`, `external`, or `unconfirmed` when it kept none; null when no person sent it there. A turn that goes on with people's answers is marked with who answered, or `unconfirmed` when more than one person did. While the workspace's `audit_slack_text_hidden` setting is on, a turn written in Slack has an empty `message` and `message_hidden: true`, and a title made from a Slack message is null (`title_hidden: true` for the session's own).
          *
          *     Send `justification_category`, `justification` and `justification_reference` with every request, next pages included. A request whose note or reference is missing or only whitespace, or whose category is missing, reads nothing and answers 403 with `reason_code` `justification_required`. A category outside the five values, an empty or whitespace-only string included, answers 400. Allowed and refused reads are recorded with what was sent.
          *
@@ -2762,13 +2806,13 @@ export interface paths {
         put?: never;
         /**
          * Open a pull request from a pushed request
-         * @description Opens a pull request on the request's repository's forge (GitHub or GHES) from the request's branch (`agent/<session-id>` or `agent/<session-id>-<branch>`) into that catalog entry's `branch`. Only a `pushed` request opens one (without `?schedule=true`; a request that is not pushed yet is refused with `PUSH_NOT_PUSHED`, as before; with `?schedule=true` the call is held until the push finishes for a push request made with the agent action flows on, and refused with `PUSH_NOT_PUSHED` for one made with them off (the legacy flow), and `PUSH_REQUEST_RESOLVED` answers a request a later one superseded), and only while the catalog entry is still the one the request pinned. The platform calls GitHub with its own credential: an installation token of the catalog's GitHub App, scoped to this repository with `contents: read` and `pull_requests: write`.
+         * @description Opens a pull request on the request's repository's forge (GitHub or GHES) from the request's branch (`agent/<session-id>` or `agent/<session-id>-<branch>`) into `base`, or into that catalog entry's `branch` when the call names none. A `base` the repository does not have is refused with `NOT_FOUND` and `refusal: base_not_found`; the pull request is not opened into another branch in its place. Only a `pushed` request opens one (without `?schedule=true`; a request that is not pushed yet is refused with `PUSH_NOT_PUSHED`, as before; with `?schedule=true` the call is held until the push finishes for a push request made with the agent action flows on, and refused with `PUSH_NOT_PUSHED` for one made with them off (the legacy flow), and `PUSH_REQUEST_RESOLVED` answers a request a later one superseded), and only while the catalog entry is still the one the request pinned. The platform calls GitHub with its own credential: an installation token of the catalog's GitHub App, scoped to this repository with `contents: read` and `pull_requests: write`.
          *
          *     The content is the structured fields `summary`, `changes`, `rationale`, `testing`, `notes` and `related`, or the legacy `body` text, never both. The platform lays the fields out on the repository's pull request template when its default branch has one (`.github/`, the repository root or `docs/`, a `pull_request_template.md` or the one file of a `PULL_REQUEST_TEMPLATE/` directory; read at the default branch's commit as it is when the request is handled, never from the pull request's own branch), under the template's headings or at its `<!-- werft:slot summary -->` lines, keeping the template's own text, comments and checkboxes; otherwise on its default template, a heading per field that has content, in English. A template that is over 16 KiB, not a plain UTF-8 file, ambiguous (several in a directory), unreadable, or written with HTML, tables, reference definitions or comments that share a row with text is passed over for the default template, and the pull request still opens; `body_source.kind` is `repository` with the template's `path`, or `platform` with `skipped` saying why, and the receipt's `template` records the commit, path and blob read. The template's own mentions, closing keywords and references are broken like the fields', a secret-shaped value is replaced like theirs, and it cannot pass for the platform's tail. On either layout, `related` items become `Closes #N` (an issue of the pull request's own repository, when `closes` is true) or `Refs owner/repo#N`, written by the platform from the catalog, and an item whose `repository_id` the session's catalog does not have is left out (`body_source.related_dropped` counts them). A legacy `body` is used as written. `body_source` says which one the platform wrote, and is null when the pull request was already open and its body was left alone.
          *
          *     `title` (default `Agent session <session-id>`) and the text are cleaned before GitHub sees them: `@` mentions, cross-repository references (`owner/repo#N`), closing keywords (`Closes #N` and the like) and HTML comments are broken with a zero-width space, a secret-shaped value (a private key block whole) is replaced by `[REDACTED]`, an engine's own signature line (Claude Code's `Generated with` link) is removed, and the body is cut to GitHub's limit, the last fields first. The body ends with a line naming the session and the commit. This call never approves, merges or asks for reviews. A session's agent merges the pull request of its own push request with the built-in `github` MCP server's `merge_pull_request`, only while the workspace allows it.
          *
-         *     Safe to retry: a request opens at most one pull request. When one is already recorded, or GitHub already has an open one for the branch on the pushed commit, it is answered with `created: false` (200). An open one on another commit is not adopted: `PUSH_REQUEST_RESOLVED` with `refusal: head_moved` (`expected_sha`, `actual_sha`), or `BACKEND_UNAVAILABLE` when GitHub only lags behind the push. A pull request this call created on a moved head ends the stage for good: later calls answer the same `head_moved` without asking GitHub. Every attempt, refused ones included, leaves an `open_pull_request` receipt; `receipt_id` names this one, and a refusal's `error.details.receipt_id` names it.
+         *     Safe to retry: a request opens at most one pull request. When one is already recorded, or GitHub already has an open one for the branch on the pushed commit, it is answered with `created: false` (200). An open one into another branch than the `base` of the call is left as it is: `REVISION_CONFLICT` with `refusal: base_differs` and its `number`, `url` and `base`. An open one on another commit is not adopted: `PUSH_REQUEST_RESOLVED` with `refusal: head_moved` (`expected_sha`, `actual_sha`), or `BACKEND_UNAVAILABLE` when GitHub only lags behind the push. A pull request this call created on a moved head ends the stage for good: later calls answer the same `head_moved` without asking GitHub. Every attempt, refused ones included, leaves an `open_pull_request` receipt; `receipt_id` names this one, and a refusal's `error.details.receipt_id` names it.
          *
          *     A verified credential that holds `sessions:approve` opens one, as for a push decision. One that may only submit to the session (an agent's key without `sessions:approve`, or the key that started the session) opens one too, since the request was already pushed. The token is issued through the agent's GitHub settings: with GitHub off for the agent, or the repository outside its agent settings, the call is refused with `GITHUB_REFUSED`. Worker credentials are not accepted on `/v1` (401).
          *
@@ -2816,7 +2860,7 @@ export interface paths {
         put?: never;
         /**
          * Start a workflow the agent's settings allow
-         * @description Starts a GitHub Actions run of `workflow` (a file under `.github/workflows/`) on `ref` in the session's repository. The agent's settings must turn on `actions` under the workspace ceiling and list the pair in its allowlist: `ref` matches an entry's `ref` glob (`*` does not cross `/`), or is the catalog entry's `branch` when the entry has no `ref`. A ref under `agent/` is refused (`agent_ref_refused`) whatever the allowlist says. With `actions` off for the agent the call is refused `actions_off` (403), never passed to a person to approve. A call the session's GitHub policy refuses never reaches GitHub and leaves a `dispatch_workflow` receipt with the `reason_code`; GitHub refusing the `actions: write` token is `app_permission_missing` (409).
+         * @description Starts a GitHub Actions run of `workflow` (a file under `.github/workflows/`) on `ref` in the session's repository. The agent's settings must turn on `actions` under the workspace ceiling and list the pair in its allowlist: `ref` matches an entry's `ref` glob (`*` does not cross `/`), or is the catalog entry's `branch` when the entry has no `ref`. A ref under `agent/` is refused (`agent_ref_refused`) whatever the allowlist says, and so is a branch an agent has ever pushed to or, the default branch aside, merged into (`pushed_ref_refused`); a person can start that run on GitHub. With `actions` off for the agent the call is refused `actions_off` (403), never passed to a person to approve. A call the session's GitHub policy refuses never reaches GitHub and leaves a `dispatch_workflow` receipt with the `reason_code`; GitHub refusing the `actions: write` token is `app_permission_missing` (409).
          *
          *     `inputs` go to GitHub as given and are never stored: the receipt keeps the workflow, the ref and the input names only. A run GitHub reports back is recorded with the session, so a later rerun can prove the platform started it; `run` is null when GitHub did not name it.
          *
@@ -2862,7 +2906,7 @@ export interface paths {
         put?: never;
         /**
          * Rerun a workflow run the platform started
-         * @description Reruns a run this platform dispatched, all jobs or only the failed ones (`failed_only`). A run the platform has no dispatch record of is refused (`run_ref_unprovable`), and so is one whose workflow and ref the settings' current allowlist no longer names (`workflow_not_allowed`). Leaves a `rerun_workflow` receipt either way.
+         * @description Reruns a run this platform dispatched, all jobs or only the failed ones (`failed_only`). A run the platform has no dispatch record of is refused (`run_ref_unprovable`), and so is one whose workflow and ref the settings' current allowlist no longer names (`workflow_not_allowed`) or whose branch an agent has pushed to or merged into since (`pushed_ref_refused`). Leaves a `rerun_workflow` receipt either way.
          *
          *     **Auth:** console only (cookie session); not for external callers; scope `sessions:write`. **Idempotency-Key:** ignored.
          */
@@ -3227,7 +3271,7 @@ export interface paths {
         };
         /**
          * Where the session was started over, and what each restart ended
-         * @description The session's restarts, newest first. `at` is when, `by` who asked (null for an API key), and `through_turn_id` the last turn before it: the agent remembers nothing up to there. `stopped_turn` is whether a turn was running, and `requests_cancelled` how many open questions and approvals were cancelled. `items` is what it ended that a signed-in person may arm again with POST /v1/sessions/{id}/rearm: a `wait` for a pull request, or a `follow_up`, a time the agent set to look at the session's Slack thread. `until` is the wait's end or that time. `block` is null while it may be armed, else why not: `rearmed` (someone did already), `past` (`until` has come), `pull_request_closed`, `taken` (the same thing is waited for already) or `note_deleted` (what the agent wrote down for it was deleted); take any other as unknown. `can_rearm` is whether there is something to arm and the caller may write in the session. Whoever may read the session may read this. Signed in; API keys are refused. It changes nothing.
+         * @description The session's restarts, newest first. `at` is when, `by` who asked (null for an API key), and `through_turn_id` the last turn before it: the agent remembers nothing up to there. `closed` is whether it closed the session, as no turn had started; its `items` may be armed again all the same. `stopped_turn` is whether a turn was running, and `requests_cancelled` how many open questions and approvals were cancelled. `items` is what it ended that a signed-in person may arm again with POST /v1/sessions/{id}/rearm: a `wait` for a pull request, or a `follow_up`, a time the agent set to look at the session's Slack thread. `until` is the wait's end or that time. `block` is null while it may be armed, else why not: `rearmed` (someone did already), `past` (`until` has come), `pull_request_closed`, `taken` (the same thing is waited for already) or `note_deleted` (what the agent wrote down for it was deleted); take any other as unknown. `can_rearm` is whether there is something to arm and the caller may write in the session. Whoever may read the session may read this. Signed in; API keys are refused. It changes nothing.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope.
          */
@@ -3927,7 +3971,7 @@ export interface paths {
         };
         /**
          * The workspace's own remote MCP servers
-         * @description Any member signed in to the console; never an API key. Each server's agents call it under one external account: `connection.connected_by` is the console user who connected it, and the remote service records the calls under the account they signed in with (or the token they put in). No token or client secret is ever returned; `bearer.last4` is the end of a static token.
+         * @description Admins signed in to the console; never an API key. Each server's agents call it under one external account: `connection.connected_by` is the console user who connected it, and the remote service records the calls under the account they signed in with (or the token they put in). No token or client secret is ever returned; `bearer.last4` is the end of a static token.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope.
          */
@@ -4237,7 +4281,7 @@ export interface paths {
         };
         /**
          * Network access: the requests sent to API connections' addresses
-         * @description One line per request the egress proxy sent to an API connection's address, the latest first: who asked for the turn, whose key went out (`key_level`), the method, host and path (every query value masked), and, once the proxy tells it, the status, byte counts and `end_reason`. No line holds a key, a header or a body. A line is listed only to someone who may view its session; the requests of the other sessions are told on the first page as `unseen`, one total per connection and address (`requests`, `failed`, and `last_used_on`, a UTC date). Filter by `connection_id`, `key_level` or `requester_id`; with `requester_id` there is no `unseen`. Owners and admins (`egress_access.read` on the workspace); anyone else is 403. API keys are refused. Reading changes nothing.
+         * @description One line per request the egress proxy sent to an API connection's address, the latest first: who asked for the turn, whose key went out (`key_level`), the method, host and path (every query value masked), and, once the proxy tells it, the status, byte counts and `end_reason`. A session's own requests to GitHub's API are listed too, with no connection and, where the GitHub App's token went out, `identity` `github_app`. No line holds a key, a header or a body. A line is listed only to someone who may view its session; the requests of the other sessions are told on the first page as `unseen`, one total per connection and address (`requests`, `failed`, and `last_used_on`, a UTC date). Filter by `connection_id`, `key_level` or `requester_id`; with `requester_id` there is no `unseen`. Owners and admins (`egress_access.read` on the workspace); anyone else is 403. API keys are refused. Reading changes nothing.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope.
          */
@@ -4281,7 +4325,7 @@ export interface paths {
         };
         /**
          * Network access: the destinations the egress proxy refused
-         * @description The host and port the egress proxy refused the workspace's sessions because they are not allowed, one line per agent, host and port: `agent_id` (null for sessions without an agent), `first_denied_at`, `last_denied_at` and `denied_turns`, the recorded turns it was refused in (each turn and destination counts once, however often within it; the same attempt refused the same destination again within 5 seconds of the proxy's earlier answer is recorded once, so `denied_turns` and `last_denied_at` go by what was recorded). The latest refused first (ties by agent, host and port, descending), `limit` per page (default 50, at most 100). Pass `next_cursor` back as `cursor` for the next page; it is null on the last one. A cursor that does not decode to a position in that order answers 400. The host and port are kept, never a path, with why: `reasons`, `methods` and `hints` each say once what is among the line's refusals. `not_listed` is an address no allowed address covers; the other reasons are of an allowed address the proxy read a request to and refused (`method`, `path`, `blocked`, `traversal`, `rule_error`, `websocket`), or whose certificate the tool did not finish TLS with (`tls_handshake_failed`), or a model call that carried the web search tool while web search is off for the agent (`web_search_off`, on the model connection's host). Of a request to an API connection's address: `not_connected` (no connection is on for it), `foreign_key` (a key slot held another value), `keyless` (it opens only to the given key), `look_around`, `two_connections`, `place` (guests or other organizations may take part), `no_key` and `key_unusable`; `method`, `path`, `traversal` and `blocked` are used there too. A host longer than a DNS name may be is refused before any connection and kept cut to its first 253 characters. The hint `git_fetch` says a git clone or fetch was among them. A line stays after the workspace's audit retention (`audit_retention_days`) passes its last refusal. Owners and admins (`egress_denial.read` on the workspace); anyone else is 403. API keys are refused. Reading changes nothing.
+         * @description The host and port the egress proxy refused the workspace's sessions because they are not allowed, one line per agent, host and port: `agent_id` (null for sessions without an agent), `first_denied_at`, `last_denied_at` and `denied_turns`, the recorded turns it was refused in (each turn and destination counts once, however often within it; the same attempt refused the same destination again within 5 seconds of the proxy's earlier answer is recorded once, so `denied_turns` and `last_denied_at` go by what was recorded). The latest refused first (ties by agent, host and port, descending), `limit` per page (default 50, at most 100). Pass `next_cursor` back as `cursor` for the next page; it is null on the last one. A cursor that does not decode to a position in that order answers 400. The host and port are kept, never a path, with why: `reasons`, `methods` and `hints` each say once what is among the line's refusals. `not_listed` is an address no allowed address covers; the other reasons are of an allowed address the proxy read a request to and refused (`method`, `path`, `blocked`, `traversal`, `rule_error`, `websocket`), or whose certificate the tool did not finish TLS with (`tls_handshake_failed`), or a model call that carried the web search tool while web search is off for the agent (`web_search_off`, on the model connection's host). Of a request to an API connection's address: `not_connected` (no connection is on for it), `foreign_key` (a key slot held another value), `keyless` (it opens only to the given key), `look_around`, `two_connections`, `place` (guests or other organizations may take part), `no_key` and `key_unusable`; `method`, `path`, `traversal` and `blocked` are used there too. Of a session's own request to GitHub's API: `github_read_only` (a request that writes carried its token, which only reads), `github_unavailable` (no GitHub App token could be issued), `access_lost` (whoever asked can no longer use the session) and `budget_spent` (the agent's monthly budget is 0 or spent). A host longer than a DNS name may be is refused before any connection and kept cut to its first 253 characters. The hint `git_fetch` says a git clone or fetch was among them. A line stays after the workspace's audit retention (`audit_retention_days`) passes its last refusal. Owners and admins (`egress_denial.read` on the workspace); anyone else is 403. API keys are refused. Reading changes nothing.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope.
          */
@@ -4303,7 +4347,7 @@ export interface paths {
         };
         /**
          * Network access: the destinations the egress proxy refused the agent
-         * @description The host and port the egress proxy refused the agent's sessions because they are not allowed, one line per host and port, as GET /v1/workspace/egress-denials lists them for this agent. The latest refused first (ties by agent, host and port, descending), `limit` per page (default 50, at most 100). Pass `next_cursor` back as `cursor` for the next page; it is null on the last one. A cursor that does not decode to a position in that order answers 400. The host and port are kept, never a path, with why: `reasons`, `methods` and `hints` each say once what is among the line's refusals. `not_listed` is an address no allowed address covers; the other reasons are of an allowed address the proxy read a request to and refused (`method`, `path`, `blocked`, `traversal`, `rule_error`, `websocket`), or whose certificate the tool did not finish TLS with (`tls_handshake_failed`), or a model call that carried the web search tool while web search is off for the agent (`web_search_off`, on the model connection's host). Of a request to an API connection's address: `not_connected` (no connection is on for it), `foreign_key` (a key slot held another value), `keyless` (it opens only to the given key), `look_around`, `two_connections`, `place` (guests or other organizations may take part), `no_key` and `key_unusable`; `method`, `path`, `traversal` and `blocked` are used there too. A host longer than a DNS name may be is refused before any connection and kept cut to its first 253 characters. The hint `git_fetch` says a git clone or fetch was among them. A line stays after the workspace's audit retention (`audit_retention_days`) passes its last refusal. Owners, admins and the agent's admins (`egress_denial.read` on the agent); anyone else is 403. API keys are refused. An id that is no agent of this workspace, or a deleted one, is 404. Reading changes nothing.
+         * @description The host and port the egress proxy refused the agent's sessions because they are not allowed, one line per host and port, as GET /v1/workspace/egress-denials lists them for this agent. The latest refused first (ties by agent, host and port, descending), `limit` per page (default 50, at most 100). Pass `next_cursor` back as `cursor` for the next page; it is null on the last one. A cursor that does not decode to a position in that order answers 400. The host and port are kept, never a path, with why: `reasons`, `methods` and `hints` each say once what is among the line's refusals. `not_listed` is an address no allowed address covers; the other reasons are of an allowed address the proxy read a request to and refused (`method`, `path`, `blocked`, `traversal`, `rule_error`, `websocket`), or whose certificate the tool did not finish TLS with (`tls_handshake_failed`), or a model call that carried the web search tool while web search is off for the agent (`web_search_off`, on the model connection's host). Of a request to an API connection's address: `not_connected` (no connection is on for it), `foreign_key` (a key slot held another value), `keyless` (it opens only to the given key), `look_around`, `two_connections`, `place` (guests or other organizations may take part), `no_key` and `key_unusable`; `method`, `path`, `traversal` and `blocked` are used there too. Of a session's own request to GitHub's API: `github_read_only` (a request that writes carried its token, which only reads), `github_unavailable` (no GitHub App token could be issued), `access_lost` (whoever asked can no longer use the session) and `budget_spent` (the agent's monthly budget is 0 or spent). A host longer than a DNS name may be is refused before any connection and kept cut to its first 253 characters. The hint `git_fetch` says a git clone or fetch was among them. A line stays after the workspace's audit retention (`audit_retention_days`) passes its last refusal. Owners, admins and the agent's admins (`egress_denial.read` on the agent); anyone else is 403. API keys are refused. An id that is no agent of this workspace, or a deleted one, is 404. Reading changes nothing.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope.
          */
@@ -5371,7 +5415,7 @@ export interface paths {
         put?: never;
         /**
          * Read a DM or private channel conversation, with a reason
-         * @description The workspace's primary owner only, signed in; other admins, members and API keys get `403`. Returns one conversation's turns, newest first, `limit` per page (default 50). Each turn reads as `GET /v1/agents/{id}/conversation-turns/{turn_id}` gives it, with nothing withheld, and adds `session_ids`: the sessions its thread opened or handed the message to, which a session audit read opens. A web message's text is Werft's own. A Slack message's text is not stored, so it is read from Slack on each request, and `body_state` says why when it cannot be read: `deleted` in Slack; `no_access` when the agent's app was removed from the channel or uninstalled; `loading`, `not_loaded` or `unavailable` otherwise. Text by a guest or another organization is left out as `unavailable`. `slack_only` is a Slack message whose record Werft has let go, read the same way. Only the message a turn answered is shown, not other posts it read as context. While the workspace's `audit_slack_text_hidden` setting is on, a Slack message is not read at all: its `body_state` is `hidden` and `slack` still links to it.
+         * @description The workspace's primary owner only, signed in; other admins, members and API keys get `403`. Returns one conversation's turns, newest first, `limit` per page (default 50). Each turn reads as `GET /v1/agents/{id}/conversation-turns/{turn_id}` gives it, with nothing withheld, and adds `session_ids`: the sessions its thread opened or handed the message to, which a session audit read opens. A web message's text is Werft's own. A Slack message's text is not stored, so it is read from Slack on each request, and `body_state` says why when it cannot be read: `deleted` in Slack; `no_access` when the agent's app was removed from the channel or uninstalled; `loading`, `not_loaded` or `unavailable` otherwise. What guests, people of another organization and people of a channel shared with one wrote is shown here too, unlike in every other read, and `author_kind` says who wrote each Slack message: `member`, `guest`, `external`, or `unconfirmed` when Slack did not say. None of it is stored or given to an agent. `slack_only` is a Slack message whose record Werft has let go, read the same way. Only the message a turn answered is shown, not other posts it read as context. While the workspace's `audit_slack_text_hidden` setting is on, a Slack message is not read at all: its `body_state` is `hidden` and `slack` still links to it.
          *
          *     Send `justification_category`, `justification` and `justification_reference` with every request, next pages included, as for `POST /v1/sessions/{id}/audit-read`. A refused request reads nothing, from Slack included. Allowed and refused reads are each recorded. It only reads: there is no search by text and no way to read several conversations at once.
          *
@@ -5459,7 +5503,7 @@ export interface paths {
         };
         /**
          * What agents are watching, newest first
-         * @description Two kinds of row in one list, told apart by `type`. A `follow_up` is a time an agent set to look at a Slack thread again, with the fields of GET /v1/agents/{id}/follow-ups except `withheld`. A `wait` is something the agent waits for (`target`): on GitHub, the checks of a pull request, a review of it, or its merge; or, with `target.kind` `slack_reply`, a member's reply in the Slack thread it was set in, where `repository`, `pull_request_number`, `branch` and `url` are null. When it happens, the server starts the next turn of the session it was set in. One set in a Slack thread by an agent called there has a null `session_id`: the agent goes on in that thread (`slack_thread`), with no session. A wait can be on a push of the session that is still on its way: `target.branch` names its branch, and `target.pull_request_number` is null until the pull request it opens has a number. A wait in `state` `held` stopped for its `held_reason`. It goes on once someone writes in the session or the thread (`same_failure`), once the agent has monthly budget again (`budget`), once the session limit is raised (`session_limit`), or once the session itself runs again after it was stopped or waited for a person's answer (`work_stopped`). For `same_failure`, `held_cause` is there when its turns were refused the model: `budget` (the agent's monthly budget), `session_limit`, `unknown_price`, `limits` (more than one of them) or `mixed` (some were refused and some failed). An `ended` one has its `end_reason`: `done` (the turn it started did not wait again), `expired`, `cancelled_by_person`, `cancelled_by_agent`, `push_cancelled` (the turn that asked for the push did not complete), `place_gone` (its session closed, or in a thread the post that asked was deleted or the agent left the channel), `channel_shared` (another organization shares the thread's channel now), `repository_gone` (the agent may no longer read the repository for the thread), `asker_gone` (the person who asked may no longer give the agent work), `needs_person` or `restarted` (a person started the session over; GET /v1/sessions/{id}/restarts lists it to be armed again). Take any other reason or cause as unknown. A wait that ended with `needs_person` told the person who asked that its thing happened: someone not known to be a member took part in the session, so the agent goes on only once a member writes. `connection_refused` is true on a `waiting` one whose thing happened while the model provider refuses the connection the session would call: it goes on by itself once the connection works again. Newest `created_at` first (ties by `id`, descending), `limit` per page (default 50, at most 100); pass `next_cursor` back as `cursor`, null on the last page, and a cursor that does not decode answers 400. `state` is `open` (the default) or `ended`. With `agent_id`, the list is that agent's: the workspace's admins, the agent's admins and its managing team's members see what anyone asked for, and anyone else who may see the agent sees the follow-ups of the conversations they may view and the waits they asked for. Rows set in a direct message are listed only to its person, and rows set in a private channel only to its current members, whatever the caller's role. Any other row the caller may not see is left out the same way: it is not in the page, in the counts or behind a cursor. A channel's members are confirmed with Slack in the background, so a member's first read may leave its rows out and one a few seconds later list them. An agent the caller may not see answers 404. With `session_id`, it is that session's by the same rule: the waits armed in it, and the follow-ups of the Slack thread it is the newest session of. A session the caller may not read is refused as GET /v1/sessions/{id} refuses it, and one of an agent they may not see answers 404. `agent_id` and `session_id` together answer 400. With neither, the list is what the caller asked for, whichever the agent; follow-ups of an agent or a conversation they may no longer see, and waits of a session they may no longer read, are left out. A wait's `agent_id` is null for an agent the caller is not told of. Cancel a follow-up with POST /v1/agents/{id}/follow-ups/{follow_up_id}/cancel and a wait with POST /v1/waits/{wait_id}/cancel. A wait ends at `expires_at` if nothing happens. Its `note` is what the agent wrote it does next, kept only while open. Its `events` are the last 50 things that came in for it, oldest first, and what became of each: `delivered` started the turn `turn_id` of the session (null where the agent went on in a thread), `dropped` woke no one for its `drop_reason`, and `received` is kept until the wait goes on. A `drop_reason` is `not_repository_writer` (a review by someone who may not write to the repository), `not_a_person` (a bot's review, or a reply by a guest or someone of another organization), `already_a_turn` (the reply started a turn of its own, and the wait ended with it), `superseded` (the agent set the same wait again before going on from it), `target_ended` or `expired` (the wait ended first), `asker_gone` (the person who asked lost their access), or `needs_person` (the person who asked was told instead); take any other value as unknown. An event carries `checks` (how many failed, and the names of the first 20), `review` (its author and its state as GitHub names it) or `merged` (false when the pull request was closed unmerged), by its `kind`, or `push_failure` when the push the wait was on did not go through. `open_count` and `ended_count` count the rows the caller sees in each state, whatever the page holds. Signed in; API keys are refused. It changes nothing.
+         * @description Two kinds of row in one list, told apart by `type`. A `follow_up` is a time an agent set to look at a Slack thread again, with the fields of GET /v1/agents/{id}/follow-ups except `withheld`. A `wait` is something the agent waits for (`target`): on GitHub, the checks of a pull request, a review of it, or its merge; or, with `target.kind` `slack_reply`, a member's reply in the Slack thread it was set in, where `repository`, `pull_request_number`, `branch` and `url` are null. When it happens, the server starts the next turn of the session it was set in. One set in a Slack thread by an agent called there has a null `session_id`: the agent goes on in that thread (`slack_thread`), with no session. A wait can be on a push of the session that is still on its way: `target.branch` names its branch, and `target.pull_request_number` is null until the pull request it opens has a number. A wait in `state` `held` stopped for its `held_reason`. It goes on once someone writes in the session or the thread (`same_failure`), once the agent has monthly budget again (`budget`), once the session limit is raised (`session_limit`), or once the session itself runs again after it was stopped or waited for a person's answer (`work_stopped`). One an emergency stop of the agent, the channel or the workspace holds (`emergency_stopped`) does not go on when the stop is lifted: it does once a person who may give the agent that work calls it in the thread, or writes in the session or resumes it, and it then reads how things stand once. Its `expires_at` runs on meanwhile; past it the wait ends as `expired`, still with that `held_reason`, and no one is told. For `same_failure`, `held_cause` is there when its turns were refused the model: `budget` (the agent's monthly budget), `session_limit`, `unknown_price`, `limits` (more than one of them) or `mixed` (some were refused and some failed). An `ended` one has its `end_reason`: `done` (the turn it started did not wait again), `expired`, `cancelled_by_person`, `cancelled_by_agent`, `push_cancelled` (the turn that asked for the push did not complete), `place_gone` (its session closed, or in a thread the post that asked was deleted or the agent left the channel), `channel_shared` (another organization shares the thread's channel now), `repository_gone` (the agent may no longer read the repository for the thread), `asker_gone` (the person who asked may no longer give the agent work), `needs_person` or `restarted` (a person started the session over; GET /v1/sessions/{id}/restarts lists it to be armed again). Take any other reason or cause as unknown. A wait that ended with `needs_person` told the person who asked that its thing happened: someone not known to be a member took part in the session, so the agent goes on only once a member writes. `connection_refused` is true on a `waiting` one whose thing happened while the model provider refuses the connection the session would call: it goes on by itself once the connection works again. Newest `created_at` first (ties by `id`, descending), `limit` per page (default 50, at most 100); pass `next_cursor` back as `cursor`, null on the last page, and a cursor that does not decode answers 400. `state` is `open` (the default) or `ended`. With `agent_id`, the list is that agent's: the workspace's admins, the agent's admins and its managing team's members see what anyone asked for, and anyone else who may see the agent sees the follow-ups of the conversations they may view and the waits they asked for. Rows set in a direct message are listed only to its person, and rows set in a private channel only to its current members, whatever the caller's role. Any other row the caller may not see is left out the same way: it is not in the page, in the counts or behind a cursor. A channel's members are confirmed with Slack in the background, so a member's first read may leave its rows out and one a few seconds later list them. An agent the caller may not see answers 404. With `session_id`, it is that session's by the same rule: the waits armed in it, and the follow-ups of the Slack thread it is the newest session of. A session the caller may not read is refused as GET /v1/sessions/{id} refuses it, and one of an agent they may not see answers 404. `agent_id` and `session_id` together answer 400. With neither, the list is what the caller asked for, whichever the agent; follow-ups of an agent or a conversation they may no longer see, and waits of a session they may no longer read, are left out. A wait's `agent_id` is null for an agent the caller is not told of. Cancel a follow-up with POST /v1/agents/{id}/follow-ups/{follow_up_id}/cancel and a wait with POST /v1/waits/{wait_id}/cancel. A wait ends at `expires_at` if nothing happens. Its `note` is what the agent wrote it does next, kept only while open. Its `events` are the last 50 things that came in for it, oldest first, and what became of each: `delivered` started the turn `turn_id` of the session (null where the agent went on in a thread), `dropped` woke no one for its `drop_reason`, and `received` is kept until the wait goes on. A `drop_reason` is `not_repository_writer` (a review by someone who may not write to the repository), `not_a_person` (a bot's review, or a reply by a guest or someone of another organization), `already_a_turn` (the reply started a turn of its own, and the wait ended with it), `superseded` (the agent set the same wait again before going on from it, or a reply came before a person had it go on after an emergency stop), `target_ended` or `expired` (the wait ended first), `asker_gone` (the person who asked lost their access), or `needs_person` (the person who asked was told instead); take any other value as unknown. An event carries `checks` (how many failed, and the names of the first 20), `review` (its author and its state as GitHub names it) or `merged` (false when the pull request was closed unmerged), by its `kind`, or `push_failure` when the push the wait was on did not go through. `open_count` and `ended_count` count the rows the caller sees in each state, whatever the page holds. Signed in; API keys are refused. It changes nothing.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope.
          */
@@ -5483,7 +5527,7 @@ export interface paths {
         put?: never;
         /**
          * Turn off a wait
-         * @description Ends the wait with `end_reason` `cancelled_by_person` and clears its note, so nothing starts a turn for it any more. A turn it already started runs on. Those with `routine.manage` on the agent may turn off any of its waits, and the person who asked (`asked_by.user_id`) their own. A wait the caller would not see in GET /v1/watches, or none, answers 404. Writes a `cancel_wait` receipt on the agent. A wait that had ended already is returned as it is with `receipt_id` null and nothing written, so two calls at once end it once. Signed in; API keys are refused.
+         * @description Ends the wait with `end_reason` `cancelled_by_person` and clears its note, so nothing starts a turn for it any more. The turn it woke that has not started is cancelled with it; one at work goes on to its end, and `turn_goes_on` is then true. Turns people asked for, or another wait woke, are not touched. Those with `routine.manage` on the agent may turn off any of its waits, and the person who asked (`asked_by.user_id`) their own. A wait the caller would not see in GET /v1/watches, or none, answers 404. Writes a `cancel_wait` receipt on the agent. A wait that had ended already is returned as it is with `receipt_id` null and nothing written, so two calls at once end it once. Signed in; API keys are refused.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
@@ -6869,7 +6913,7 @@ export interface paths {
         };
         /**
          * The agent's Slack app, if the platform made one
-         * @description The agent's live Slack app (`creating`, `created` or `deleting`), or null when it has none. Secrets appear only as whether each is stored; `secrets.slack_bot_token.configured` says whether Slack handed over a bot token; an install refused after the code exchange keeps it, so the agent's `slack_bot` identity is what says the app is installed. The install link comes from `POST /v1/agents/{id}/slack/install/start`. `warnings` says why every Slack mention and DM would be refused with a notice in the thread: `no_active_release` before an activation, `release_unavailable` (with the `release_id`) while the active settings' connection is disabled or gone, or its model left the connection's list, and `repository_required` (with the `release_id`) while a session cannot start: the settings name a repository the catalog or the workspace's repository ceiling does not allow, or the agent's GitHub settings cannot be read. Connecting is not blocked. `config_token_issuer_changed` (with the app's maker as `previous_user_id` and the token's issuer as `user_id`) says the App Configuration Token now belongs to another Slack user than the one who made this app, who may not be able to manage it or install it. `config_token` is the workspace's App Configuration Token state (`unset`, `active`, `needs_reentry`), readable here by the agent's admins too: only `active` can create the app, and only an admin can set it. `events.last_received_at` is when a request signed by the app last reached the events route (kept to within a minute), absent before any; `events.state` stays `verified` when Slack stops sending, so an old `last_received_at` on an app that should be busy says events are being lost before they arrive. `manifest_sync` is the last check of the app's manifest against this server's build, null before any: each start of the API reads every agent app's manifest from Slack (`apps.manifest.export`) and, when only its bot events differ, sends the whole manifest again, which Slack takes without a new install; an app whose bot scopes differ is left for an admin. A recheck and an install's Finalize record their send too. `manifest_sync.error` null: nothing is left for the server to send on its own (the manifest was current or was sent, or it waits for an install: no event subscription yet, or bot scopes that changed). Otherwise the app needs an update: `config_token_inactive` (no active App Configuration Token, nothing was read or sent), `events_url_unset`, `slack_refused` or `no_answer`; the next start or a recheck tries again. `reauthorization` lists the bot scopes this build asks for that the installed app's bot token was not granted (`missing_scopes`), null when it holds them all or before the grant is known (the install records it, each start of the API reads it again from Slack with `auth.test`): Slack needs the manifest and a new install (OAuth) before they apply, so an admin sends the manifest (`POST /v1/agents/{id}/slack/app/events/recheck`) and then installs again (`POST /v1/agents/{id}/slack/install/start`); until then only what needs a missing scope is off. Admins, the agent's admins and the live members of its managing team; API keys are refused.
+         * @description The agent's live Slack app (`creating`, `created` or `deleting`), or null when it has none. Secrets appear only as whether each is stored; `secrets.slack_bot_token.configured` says whether Slack handed over a bot token; an install refused after the code exchange keeps it, so the agent's `slack_bot` identity is what says the app is installed. The install link comes from `POST /v1/agents/{id}/slack/install/start`. `warnings` says why every Slack mention and DM would be refused with a notice in the thread: `no_active_release` before an activation, `release_unavailable` (with the `release_id`) while the active settings' connection is disabled or gone, or its model left the connection's list, and `repository_required` (with the `release_id`) while a session cannot start: the settings name a repository the catalog or the workspace's repository ceiling does not allow, or the agent's GitHub settings cannot be read. Connecting is not blocked. `config_token_issuer_changed` (with the app's maker as `previous_user_id` and the token's issuer as `user_id`) says the App Configuration Token now belongs to another Slack user than the one who made this app, who may not be able to manage it or install it. `config_token` is the workspace's App Configuration Token state (`unset`, `active`, `needs_reentry`), readable here by the agent's admins too: only `active` can create the app, and only an admin can set it. `events.last_received_at` is when a request signed by the app last reached the events route (kept to within a minute), absent before any; `events.state` stays `verified` when Slack stops sending, so an old `last_received_at` on an app that should be busy says events are being lost before they arrive. `manifest_sync` is the last check of the app's manifest against this server's build, null before any: each start of the API reads every agent app's manifest from Slack (`apps.manifest.export`) and, when only its bot events differ, sends the whole manifest again, which Slack takes without a new install; an app whose bot scopes differ is left for an admin. A recheck and an install's Finalize record their send too. `manifest_sync.error` null: nothing is left for the server to send on its own (the manifest was current or was sent, or it waits for an install: no event subscription yet, or bot scopes that changed). Otherwise the app needs an update: `config_token_inactive` (no active App Configuration Token, nothing was read or sent), `events_url_unset`, `slack_refused` or `no_answer`; the next start or a recheck tries again. `reauthorization` lists the bot scopes this build asks for that the installed app's bot token was not granted (`missing_scopes`), null when it holds them all or before the grant is known (the install records it, each start of the API reads it again from Slack with `auth.test`): Slack needs the manifest and a new install (OAuth) before they apply, which `POST /v1/agents/{id}/slack/app/approval/start` does in one step. `missing_features` names the features those scopes belong to, which stay off until then. Admins, the agent's admins and the live members of its managing team; API keys are refused.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope.
          */
@@ -6882,6 +6926,28 @@ export interface paths {
          *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
         post: operations["createSlackApp"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/agents/{id}/slack/app/approval/start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Get a single-use link that approves the agent's Slack app again
+         * @description For an installed app that needs scopes it was not granted. Sends Slack the app's manifest with everything this build needs, and once Slack took it returns the same consent URL as `POST /v1/agents/{id}/slack/install/start`, under the same rules. When Slack refuses the manifest or does not answer, there is no link and nothing is recorded, so the request can be made again. `return_to` names the console page the person goes back to, `approvals` or `agent`; `POST /v1/slack/install/complete` answers it, also in `error.details` when the approval failed. Writes a `start_slack_app_approval` receipt. Admins and the agent's admins from a signed-in console; API keys are refused.
+         *
+         *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
+         */
+        post: operations["startSlackAppApproval"];
         delete?: never;
         options?: never;
         head?: never;
@@ -6943,7 +7009,7 @@ export interface paths {
         put?: never;
         /**
          * Finish installing an agent's Slack app with what Slack returned
-         * @description The console's callback page sends the `state` and the `code` (or Slack's `error`) from Slack's redirect, with the agent it is for. The state is spent first, whatever happens next: unknown, spent, expired, or issued to another caller, workspace, agent or app answers 409 SLACK_INSTALL_STATE_INVALID with `error.details.reason_code`. An `error` from Slack (e.g. `access_denied`) answers 409 SLACK_INSTALL_DENIED. The code is exchanged with `oauth.v2.access`; unless the answer names the agent's app, the workspace's Slack team, no enterprise install and every bot scope, nothing is stored (409 SLACK_INSTALL_REJECTED). Then the bot token is sealed under the app (never returned), the install is verified with the token itself (`auth.test` and `bots.info`), the agent's identity is linked, and the steps after an install run; `finalized: false` says those failed and the install stands. Installing again with a new link replaces the bot token and keeps the one install. Every answer carries `Referrer-Policy: no-referrer`. Admins and the agent's admins from a signed-in console; API keys are refused. A new identity writes a `link_agent_identity` receipt.
+         * @description The console's callback page sends the `state` and the `code` (or Slack's `error`) from Slack's redirect, with the agent it is for. The state is spent first, whatever happens next: unknown, spent, expired, or issued to another caller, workspace, agent or app answers 409 SLACK_INSTALL_STATE_INVALID with `error.details.reason_code`. An `error` from Slack (e.g. `access_denied`) answers 409 SLACK_INSTALL_DENIED. The code is exchanged with `oauth.v2.access`; unless the answer names the agent's app, the workspace's Slack team, no enterprise install and every bot scope, nothing is stored (409 SLACK_INSTALL_REJECTED). Then the bot token is sealed under the app (never returned), the install is verified with the token itself (`auth.test` and `bots.info`), the agent's identity is linked, and the steps after an install run; `finalized: false` says those failed and the install stands. Installing again with a new link replaces the bot token and keeps the one install. Every answer carries `Referrer-Policy: no-referrer`. Admins and the agent's admins from a signed-in console; API keys are refused. Storing the token writes an `approve_slack_app` receipt, and a new identity a `link_agent_identity` one. `return_to` is what the approval was started with, null for `POST /v1/agents/{id}/slack/install/start`.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
@@ -8587,6 +8653,7 @@ export interface paths {
          *     - `approve_slack_notice`, `revoke_slack_notice`: no longer written, since the Slack notice approval is retired; ones written before still read, with `{agent_id, approval_id, slack_team_id, notice_version, notice_locale}` and `{agent_id, approval_ids, slack_team_ids, notice_versions}`.
          *     - `set_conversation_rollout`: `{agent_id, before, after, by, reason, buffered_dropped, cancelled_turns, report_modes_kept, untold_threads}`; `by` is `web` (a workspace admin, the receipt's `actor`), `operator_cli` (made on the server by an earlier release) or `shadow_day` (no `actor`: a new agent's switch moving by itself, from `off` to `shadow` when a person first invites it to a channel with no guest or person of another organization, and from `shadow` to `on` a day after that invite, unless a person chose the switch meanwhile), and `reason` is `rollout_lowered` for a change from `on`, null otherwise. `cancelled_turns` counts the Slack conversation turns not taken yet that a change from `on` cancelled, `untold_threads` the Slack threads of those turns (ones with a thread ts) with no Slack app to say the agent is off or whose line saying it could not be queued, and `report_modes_kept` the open threads given the report mode they had; a receipt written before a count was added lacks that count. Receipts written while the approval stood may also say `reason` `notice_revoked` (`by` `web`: a revoke lowered the switch) or `not_approved`, `not_installed` or `no_notice` (`by` `reconciler`: the switch lowered to `off` by itself); no new receipt does. `buffered_dropped` counts the held messages a change to `off` removed.
          *     - `set_agent_proactive`: `{agent_id, before, after, by, buffered_dropped}`; `before` and `after` are the states `off`, `waiting`, `listening` and `on` of the agent's speaking first, `by` is `web` (the receipt's `actor`), and `buffered_dropped` counts the held messages a turn off removed. A turn on that also raised the conversation switch writes a `set_conversation_rollout` receipt too.
+         *     - `start_slack_app_approval`, `approve_slack_app`: `{slack_app_id, app_id, agent_id, scopes}`: someone went to Slack to approve the agent's app, and Slack's approval was stored; `scopes` are the bot scopes asked for, then the ones granted.
          *     - `delete_slack_app`: `{slack_app_id, app_id, kind, agent_id, closed, bot_token_unreadable, slack_cleanup}`: a Slack app deleted through the API, by the receipt's `actor`. `closed` counts what the delete closed in Werft (`installations`, `identities`, `bindings`, `outbox` messages cancelled as `app_deleted`, `buffered` messages dropped); `bot_token_unreadable` is true when the stored bot token did not open on this server (another master key, or a damaged stored value), so it was dropped without being revoked in Slack (a receipt written before this field lacks it, and so does the `slack_cleanup` object inside such a receipt); `slack_cleanup` is null until Slack's side was tried, then `{outcome, failed_steps, message, bot_token_unreadable}` as the delete answered. No token is in it.
          *     - `resolve_unknown_budget`: `{call_id, call_kind, session_id, agent_id, conversation_turn_id, account_id, owner_kind, owner_id, period_start, resolution, reason, held_cost_usd, held_tokens, charged_cost_usd, charged_tokens, unknown_at, run_id, by}`, written by the `budget-unknown.ts` server command (`by` `operator_cli`, no `actor`; one an earlier release wrote names the admin the command was given) for each budget reservation of unknown end it resolves, or by the reconciler (`by` `reconciler`, no `actor`) for one whose turn ended and whose call can no longer run; `resolution` is `spent` (charged at what it held), `refunded` (charged nothing, with its `reason`) or `estimated` (the reconciler's: charged at what it held), and `target_ref` is the account's owner (a person, or a team) or, with no account, the workspace.
          *
@@ -9762,6 +9829,7 @@ export interface components {
                 closes?: boolean;
             }[];
             body?: string;
+            base?: string;
         };
         OpenPullRequestQuery: {
             /** @constant */
@@ -12966,6 +13034,8 @@ export interface components {
                      * @default false
                      */
                     message_hidden: boolean;
+                    /** @description Who sent `message` in Slack, as Slack said when it came: a member of the company, a `guest`, someone of another organization (`external`), or `unconfirmed` when that was not kept. In a turn that goes on with people's answers `message` is those answers, so this is who answered, and `unconfirmed` when more than one person did. Null for a message sent elsewhere and while `message_hidden` is true. Absent from a server before the field. */
+                    author_kind?: ("member" | "guest" | "external" | "unconfirmed") | null;
                     /**
                      * @description The text the agent wrote in the turn, without what its subagents wrote. It includes text from failed attempts and text written after the turn ended, so it can differ from the reply people received. It stays when `audit_slack_text_hidden` is on, and when Slack deleted the instruction. Null when there is none, when the events were moved to the archive, and from a server before the field.
                      * @default null
@@ -13408,6 +13478,8 @@ export interface components {
              */
             flow: "legacy" | "actions";
             /** @default null */
+            push_error: string | null;
+            /** @default null */
             pr_state: ("due" | "opening" | "opened" | "closed_unrecorded" | "uncertain" | "failed" | "cancelled") | null;
             /** @default null */
             pr_error: string | null;
@@ -13748,9 +13820,9 @@ export interface components {
                 /** @enum {string} */
                 operation: "mint_github_token" | "dispatch_workflow" | "rerun_workflow" | "review_pull_request" | "merge_pull_request";
                 /** @enum {string} */
-                purpose: "clone" | "push" | "pull_request" | "actions_read" | "dispatch" | "rerun" | "review" | "outcome_refresh" | "merge" | "pull_request_read";
+                purpose: "clone" | "push" | "pull_request" | "actions_read" | "dispatch" | "rerun" | "review" | "outcome_refresh" | "merge" | "pull_request_read" | "session";
                 /** @enum {string} */
-                reason_code: "session_stopped" | "github_disabled" | "repository_not_allowed" | "feature_off" | "over_workspace_ceiling" | "app_permission_missing" | "no_reviewer_app" | "app_required" | "workflow_not_allowed" | "agent_ref_refused" | "run_ref_unprovable" | "actions_off" | "github_settings_unsupported" | "github_host_unsupported" | "repository_none" | "workflow_review_need_session_repository" | "ambiguous_app" | "pinned_app_removed" | "merge_off" | "review_off" | "not_own_pull_request" | "agent_deleted";
+                reason_code: "session_stopped" | "github_disabled" | "repository_not_allowed" | "feature_off" | "over_workspace_ceiling" | "app_permission_missing" | "no_reviewer_app" | "app_required" | "workflow_not_allowed" | "agent_ref_refused" | "pushed_ref_refused" | "run_ref_unprovable" | "actions_off" | "github_settings_unsupported" | "github_host_unsupported" | "repository_none" | "workflow_review_need_session_repository" | "ambiguous_app" | "pinned_app_removed" | "merge_off" | "review_off" | "not_own_pull_request" | "agent_deleted";
                 /** Format: date-time */
                 created_at: string;
             }[];
@@ -13810,6 +13882,7 @@ export interface components {
                 requester_id: string | null;
                 connection_id: string | null;
                 connection_name: string | null;
+                identity: "github_app" | null;
                 /** @enum {string} */
                 key_level: "workspace" | "agent" | "none";
                 key_version: number | null;
@@ -13847,7 +13920,7 @@ export interface components {
                 /** Format: date-time */
                 created_at: string;
                 /** @enum {string} */
-                reason?: "not_listed" | "blocked" | "method" | "path" | "traversal" | "rule_error" | "websocket" | "tls_handshake_failed" | "web_search_off" | "not_connected" | "foreign_key" | "keyless" | "look_around" | "two_connections" | "place" | "no_key" | "key_unusable";
+                reason?: "not_listed" | "blocked" | "method" | "path" | "traversal" | "rule_error" | "websocket" | "tls_handshake_failed" | "web_search_off" | "not_connected" | "foreign_key" | "keyless" | "look_around" | "two_connections" | "place" | "no_key" | "key_unusable" | "github_read_only" | "github_unavailable" | "access_lost" | "budget_spent";
                 method?: string;
                 /** @enum {string} */
                 hint?: "git_fetch";
@@ -13864,7 +13937,7 @@ export interface components {
                 /** Format: date-time */
                 last_denied_at: string;
                 denied_turns: number;
-                reasons?: ("not_listed" | "blocked" | "method" | "path" | "traversal" | "rule_error" | "websocket" | "tls_handshake_failed" | "web_search_off" | "not_connected" | "foreign_key" | "keyless" | "look_around" | "two_connections" | "place" | "no_key" | "key_unusable")[];
+                reasons?: ("not_listed" | "blocked" | "method" | "path" | "traversal" | "rule_error" | "websocket" | "tls_handshake_failed" | "web_search_off" | "not_connected" | "foreign_key" | "keyless" | "look_around" | "two_connections" | "place" | "no_key" | "key_unusable" | "github_read_only" | "github_unavailable" | "access_lost" | "budget_spent")[];
                 methods?: string[];
                 hints?: "git_fetch"[];
             }[];
@@ -14228,7 +14301,7 @@ export interface components {
             /** Format: uuid */
             id: string;
             /** @enum {string} */
-            operation: "create_session" | "append_message" | "answer" | "interrupt" | "pause" | "close" | "terminate" | "resume" | "recovery_decision" | "revoke_execution" | "issue_password_reset" | "reset_password" | "recover_admin" | "bootstrap_admin" | "recover_owner" | "bootstrap_owner" | "set_primary_owner" | "transfer_primary_owner" | "lock_login" | "takeover" | "link_account" | "unlink_account" | "invite_member" | "accept_invite" | "revoke_invite" | "change_member_role" | "disable_member" | "enable_member" | "disable_user" | "enable_user" | "create_agent" | "update_agent" | "create_agent_release" | "activate_agent" | "delete_agent" | "create_api_key" | "revoke_api_key" | "create_team" | "rename_team" | "set_team_managing_channel" | "delete_team" | "add_team_member" | "remove_team_member" | "set_team_member_role" | "set_agent_managing_team" | "set_team_budget_limit" | "set_agent_budget_limit" | "set_agent_usage" | "set_agent_caller_limits" | "set_agent_access_settings" | "add_agent_admin" | "remove_agent_admin" | "assign_ownerless_agent_admin" | "bind_credential" | "unbind_credential" | "link_agent_identity" | "revoke_agent_identity" | "set_surface_binding" | "request_surface_binding" | "resolve_surface_binding" | "share_session" | "request_push" | "resolve_push" | "decide_push" | "push" | "open_pull_request" | "update_pull_request" | "comment_pull_request" | "close_pull_request" | "reopen_pull_request" | "merge_pull_request" | "call_mcp" | "set_slack_secret" | "delete_slack_secret" | "delete_slack_app" | "set_github_app" | "delete_github_app" | "mint_github_token" | "set_github_ceiling" | "set_github_pull_request_settings" | "set_agent_pull_request_settings" | "add_repository" | "set_repository_branch" | "remove_repository" | "import_repository" | "import_connection" | "import_mcp_server" | "create_connection" | "create_mcp_server" | "set_settings_credential" | "set_connection_auto_mode" | "set_connection_models" | "set_connection_model_billing" | "disable_connection" | "enable_connection" | "retry_connection" | "disable_mcp_server" | "set_mcp_server_workspaces" | "resolve_repository" | "set_agent_github" | "set_agent_mcp" | "set_agent_workspace_mcp" | "set_agent_workspace_mcp_tools" | "set_repository_github_app" | "review_pull_request" | "dispatch_workflow" | "rerun_workflow" | "attach_repository" | "set_github_packages_token" | "delete_github_packages_token" | "set_github_packages_allowlist" | "fetch_github_package" | "fetch_package" | "create_achievement_category" | "update_achievement_category" | "archive_achievement_category" | "create_achievement_type" | "update_achievement_type" | "archive_achievement_type" | "create_achievement_rule" | "update_achievement_rule" | "disable_achievement_rule" | "enable_achievement_rule" | "set_achievement_judge" | "set_web_fetch_preflight" | "set_web_search" | "set_agent_web_search" | "set_public_web_read" | "set_agent_public_web_read" | "set_channel_reading" | "set_agent_channel_search" | "set_personal_mcp_review_all" | "rename_workspace" | "set_workspace_permissions" | "set_agent_memory_access" | "set_memory_ceiling" | "set_agent_dm_enabled" | "set_audit_retention" | "set_audit_slack_text" | "rejudge_session" | "review_achievement" | "set_env_variable" | "delete_env_variable" | "set_env_variable_grants" | "resolve_session_env" | "reject_session_env" | "resolve_session_engine_settings" | "set_workspace_engine_settings" | "set_agent_engine_settings" | "register_extension" | "approve_extension" | "attach_extension" | "detach_extension" | "archive_extension" | "revert_extension" | "update_extension_sync" | "register_skill_repository" | "remove_skill_repository" | "update_skill_repository_ref" | "update_skill_repository_access" | "set_skill_repository_switch" | "acknowledge_skill_repository_notice" | "create_login_provider" | "update_login_provider" | "refresh_login_provider_discovery" | "set_login_provider_secret" | "test_login_provider" | "enable_login_provider" | "disable_login_provider" | "delete_login_provider" | "link_login_method" | "unlink_login_method" | "rename_self" | "set_password_login" | "set_emergency_admin" | "set_credential_lifetimes" | "apply_credential_lifetimes" | "update_slack_settings" | "update_github_webhook_settings" | "update_installation_config" | "revoke_conversation_runtime_token" | "delete_conversation_runtime_token" | "enroll_conversation_runtime_token" | "expire_conversation_runtime_token" | "create_workspace_mcp_server" | "delete_workspace_mcp_server" | "set_workspace_mcp_credential" | "create_api_connection" | "set_api_connection_key" | "set_agent_api_connection" | "delete_api_connection" | "connect_workspace_mcp_server" | "disconnect_workspace_mcp_server" | "set_workspace_mcp_tools" | "set_workspace_mcp_default_install" | "set_skill_default_install" | "set_workspace_mcp_accepted_auth_kinds" | "set_workspace_mcp_connection_layers" | "allow_egress_destination" | "remove_egress_destination" | "request_egress_destination" | "decide_egress_request" | "revoke_egress_token" | "create_egress_ca" | "rotate_egress_ca" | "delete_conversation_records" | "set_slack_allowed_bots" | "approve_slack_notice" | "revoke_slack_notice" | "resolve_unknown_budget" | "set_conversation_rollout" | "set_agent_proactive" | "emergency_stop_surface_binding" | "emergency_stop_agent" | "reenable_agent" | "emergency_stop_workspace" | "reenable_workspace" | "refuse_egress" | "revert_memory_file" | "purge_memory_file" | "release_memory_file" | "erase_memory_revision" | "delete_memory_again" | "delete_inactive_session" | "restore_inactive_session" | "purge_inactive_session" | "defer_inactive_session" | "create_routine" | "pause_routine" | "resume_routine" | "save_routine_instructions" | "delete_routine" | "set_routine_channels" | "cancel_follow_up" | "cancel_wait" | "rearm_wait" | "interject_look_around";
+            operation: "create_session" | "append_message" | "answer" | "interrupt" | "pause" | "close" | "terminate" | "resume" | "recovery_decision" | "revoke_execution" | "issue_password_reset" | "reset_password" | "recover_admin" | "bootstrap_admin" | "recover_owner" | "bootstrap_owner" | "set_primary_owner" | "transfer_primary_owner" | "lock_login" | "takeover" | "link_account" | "unlink_account" | "invite_member" | "accept_invite" | "revoke_invite" | "change_member_role" | "disable_member" | "enable_member" | "disable_user" | "enable_user" | "create_agent" | "update_agent" | "create_agent_release" | "activate_agent" | "delete_agent" | "create_api_key" | "revoke_api_key" | "create_team" | "rename_team" | "set_team_managing_channel" | "delete_team" | "add_team_member" | "remove_team_member" | "set_team_member_role" | "set_agent_managing_team" | "set_team_budget_limit" | "set_agent_budget_limit" | "set_agent_usage" | "set_agent_caller_limits" | "set_agent_access_settings" | "add_agent_admin" | "remove_agent_admin" | "assign_ownerless_agent_admin" | "bind_credential" | "unbind_credential" | "link_agent_identity" | "revoke_agent_identity" | "set_surface_binding" | "request_surface_binding" | "resolve_surface_binding" | "share_session" | "request_push" | "resolve_push" | "decide_push" | "push" | "open_pull_request" | "update_pull_request" | "comment_pull_request" | "close_pull_request" | "reopen_pull_request" | "merge_pull_request" | "call_mcp" | "set_slack_secret" | "delete_slack_secret" | "delete_slack_app" | "start_slack_app_approval" | "approve_slack_app" | "set_github_app" | "delete_github_app" | "mint_github_token" | "set_github_ceiling" | "set_github_pull_request_settings" | "set_agent_pull_request_settings" | "add_repository" | "set_repository_branch" | "remove_repository" | "import_repository" | "import_connection" | "import_mcp_server" | "create_connection" | "create_mcp_server" | "set_settings_credential" | "set_connection_auto_mode" | "set_connection_models" | "set_connection_model_billing" | "disable_connection" | "enable_connection" | "retry_connection" | "disable_mcp_server" | "set_mcp_server_workspaces" | "resolve_repository" | "set_agent_github" | "set_agent_mcp" | "set_agent_workspace_mcp" | "set_agent_workspace_mcp_tools" | "set_repository_github_app" | "review_pull_request" | "dispatch_workflow" | "rerun_workflow" | "attach_repository" | "set_github_packages_token" | "delete_github_packages_token" | "set_github_packages_allowlist" | "fetch_github_package" | "fetch_package" | "create_achievement_category" | "update_achievement_category" | "archive_achievement_category" | "create_achievement_type" | "update_achievement_type" | "archive_achievement_type" | "create_achievement_rule" | "update_achievement_rule" | "disable_achievement_rule" | "enable_achievement_rule" | "set_achievement_judge" | "set_web_fetch_preflight" | "set_web_search" | "set_agent_web_search" | "set_public_web_read" | "set_agent_public_web_read" | "set_channel_reading" | "set_agent_channel_search" | "set_personal_mcp_review_all" | "rename_workspace" | "set_workspace_permissions" | "set_agent_memory_access" | "set_memory_ceiling" | "set_agent_dm_enabled" | "set_audit_retention" | "set_audit_slack_text" | "rejudge_session" | "review_achievement" | "set_env_variable" | "delete_env_variable" | "set_env_variable_grants" | "resolve_session_env" | "reject_session_env" | "resolve_session_engine_settings" | "set_workspace_engine_settings" | "set_agent_engine_settings" | "register_extension" | "approve_extension" | "attach_extension" | "detach_extension" | "archive_extension" | "revert_extension" | "update_extension_sync" | "register_skill_repository" | "remove_skill_repository" | "update_skill_repository_ref" | "update_skill_repository_access" | "set_skill_repository_switch" | "acknowledge_skill_repository_notice" | "create_login_provider" | "update_login_provider" | "refresh_login_provider_discovery" | "set_login_provider_secret" | "test_login_provider" | "enable_login_provider" | "disable_login_provider" | "delete_login_provider" | "link_login_method" | "unlink_login_method" | "rename_self" | "set_password_login" | "set_emergency_admin" | "set_credential_lifetimes" | "apply_credential_lifetimes" | "update_slack_settings" | "update_github_webhook_settings" | "update_installation_config" | "revoke_conversation_runtime_token" | "delete_conversation_runtime_token" | "enroll_conversation_runtime_token" | "expire_conversation_runtime_token" | "create_workspace_mcp_server" | "delete_workspace_mcp_server" | "set_workspace_mcp_credential" | "create_api_connection" | "set_api_connection_key" | "set_agent_api_connection" | "delete_api_connection" | "connect_workspace_mcp_server" | "disconnect_workspace_mcp_server" | "set_workspace_mcp_tools" | "set_workspace_mcp_default_install" | "set_skill_default_install" | "set_workspace_mcp_accepted_auth_kinds" | "set_workspace_mcp_connection_layers" | "allow_egress_destination" | "remove_egress_destination" | "request_egress_destination" | "decide_egress_request" | "revoke_egress_token" | "create_egress_ca" | "rotate_egress_ca" | "delete_conversation_records" | "set_slack_allowed_bots" | "approve_slack_notice" | "revoke_slack_notice" | "resolve_unknown_budget" | "set_conversation_rollout" | "set_agent_proactive" | "emergency_stop_surface_binding" | "emergency_stop_agent" | "reenable_agent" | "emergency_stop_workspace" | "reenable_workspace" | "refuse_egress" | "revert_memory_file" | "purge_memory_file" | "release_memory_file" | "erase_memory_revision" | "delete_memory_again" | "delete_inactive_session" | "restore_inactive_session" | "purge_inactive_session" | "defer_inactive_session" | "create_routine" | "pause_routine" | "resume_routine" | "save_routine_instructions" | "delete_routine" | "set_routine_channels" | "cancel_follow_up" | "cancel_wait" | "rearm_wait" | "interject_look_around";
             target_ref: {
                 /** Format: uuid */
                 session_id: string;
@@ -14448,6 +14521,15 @@ export interface components {
             outcome: "linked";
             /** Format: uuid */
             provider_id: string;
+        } | {
+            /** @constant */
+            outcome: "reauthenticated";
+            action: {
+                /** @constant */
+                kind: "transfer_primary_owner";
+                /** Format: uuid */
+                user_id: string;
+            };
         };
         ListLoginProvidersResponse: {
             providers: {
@@ -14753,6 +14835,14 @@ export interface components {
             current_password: string;
             /** Format: uuid */
             user_id: string;
+        };
+        StartReauthRequest: {
+            action: {
+                /** @constant */
+                kind: "transfer_primary_owner";
+                /** Format: uuid */
+                user_id: string;
+            };
         };
         IssuePasswordResetResponse: {
             /** Format: uuid */
@@ -16393,6 +16483,11 @@ export interface components {
             reauthorization: {
                 missing_scopes: string[];
             } | null;
+            missing_features: {
+                /** @enum {string} */
+                feature: "base" | "reactions" | "direct_messages";
+                scopes: string[];
+            }[];
             warnings: ({
                 /** @constant */
                 code: "config_token_issuer_changed";
@@ -16455,6 +16550,11 @@ export interface components {
             reauthorization: {
                 missing_scopes: string[];
             } | null;
+            missing_features: {
+                /** @enum {string} */
+                feature: "base" | "reactions" | "direct_messages";
+                scopes: string[];
+            }[];
             warnings: ({
                 /** @constant */
                 code: "config_token_issuer_changed";
@@ -16645,6 +16745,114 @@ export interface components {
                 } | null;
             }[];
         };
+        ListSlackAppApprovalsQuery: {
+            q?: string;
+            /** @enum {string} */
+            state?: "left" | "needs_approval" | "unfinished" | "approved";
+            /** @enum {string} */
+            feature?: "base" | "reactions" | "direct_messages";
+            /** @default 1 */
+            page: number;
+        };
+        ListSlackAppApprovalsResponse: {
+            items: {
+                /** Format: uuid */
+                slack_app_id: string;
+                agent: {
+                    /** Format: uuid */
+                    id: string;
+                    name: string;
+                };
+                team_name: string | null;
+                /** @enum {string} */
+                state: "needs_approval" | "unfinished" | "approved";
+                missing_features: {
+                    /** @enum {string} */
+                    feature: "base" | "reactions" | "direct_messages";
+                    scopes: string[];
+                }[];
+                last_started: {
+                    /** Format: date-time */
+                    at: string;
+                    by: {
+                        /** Format: uuid */
+                        user_id: string;
+                        display_name: string;
+                    } | null;
+                } | null;
+                last_approved: {
+                    /** Format: date-time */
+                    at: string;
+                    by: {
+                        /** Format: uuid */
+                        user_id: string;
+                        display_name: string;
+                    } | null;
+                } | null;
+            }[];
+            total: number;
+            counts: {
+                needs_approval: number;
+                unfinished: number;
+                approved: number;
+            };
+            missing_features: {
+                /** @enum {string} */
+                feature: "base" | "reactions" | "direct_messages";
+                scopes: string[];
+                apps: number;
+            }[];
+            next: {
+                /** Format: uuid */
+                slack_app_id: string;
+                agent: {
+                    /** Format: uuid */
+                    id: string;
+                    name: string;
+                };
+                team_name: string | null;
+                /** @enum {string} */
+                state: "needs_approval" | "unfinished" | "approved";
+                missing_features: {
+                    /** @enum {string} */
+                    feature: "base" | "reactions" | "direct_messages";
+                    scopes: string[];
+                }[];
+                last_started: {
+                    /** Format: date-time */
+                    at: string;
+                    by: {
+                        /** Format: uuid */
+                        user_id: string;
+                        display_name: string;
+                    } | null;
+                } | null;
+                last_approved: {
+                    /** Format: date-time */
+                    at: string;
+                    by: {
+                        /** Format: uuid */
+                        user_id: string;
+                        display_name: string;
+                    } | null;
+                } | null;
+            } | null;
+            last_approved: {
+                /** Format: date-time */
+                at: string;
+                by: {
+                    /** Format: uuid */
+                    user_id: string;
+                    display_name: string;
+                } | null;
+            } | null;
+            /** @enum {string} */
+            config_token: "unset" | "active" | "needs_reentry";
+        };
+        StartSlackAppApprovalRequest: {
+            /** @enum {string} */
+            return_to: "approvals" | "agent";
+        };
         StartSlackInstallResponse: {
             /** Format: uri */
             authorize_url: string;
@@ -16711,6 +16919,7 @@ export interface components {
                 channel_id?: string;
                 error?: string;
             }[];
+            return_to: ("approvals" | "agent") | null;
         };
         SlackEventsResponse: {
             challenge: string;
@@ -16842,6 +17051,12 @@ export interface components {
                 };
                 /** Format: date-time */
                 created_at: string;
+            } | null;
+            /** @description The workspace's primary owner, for its admins; null while nobody is. Absent for anyone else, and from a server before the field. */
+            workspace_primary_owner?: {
+                /** Format: uuid */
+                user_id: string;
+                display_name: string;
             } | null;
             scopes: ("sessions:read" | "sessions:write" | "sessions:approve" | "sessions:control" | "sessions:recover")[];
             permissions: ("workspace.read" | "workspace.manage" | "workspace.emergency_stop" | "audit_retention.manage" | "audit_log.read" | "member.manage" | "team.manage" | "api_key.manage" | "api_key.manage_own" | "account.link" | "agent.create" | "agent.read" | "agent.settings_read" | "agent.manage" | "agent.emergency_stop" | "agent.admin.manage" | "agent.ownerless.manage" | "agent.usage.manage" | "agent.budget_read" | "agent.budget.manage" | "api_connection.manage" | "binding.manage" | "binding.approve" | "binding.reenable" | "routine.manage" | "routine.resume" | "session.read" | "session.submit" | "session.approve" | "session.control" | "session.recover" | "session.share" | "session.rename" | "session.audit_read" | "session.admin_list" | "audit_target.list" | "audit_slack_text.manage" | "session.cleanup_restore" | "session.execution_revoke" | "session.admin_close_pull_requests" | "conversation.view" | "conversation.post" | "task.spawn" | "usage.installation_read" | "usage.agent_read" | "usage.people_read" | "judgment.read" | "conversation_turn.read" | "egress_denial.read" | "egress_access.read" | "launch_record.read" | "egress_destination.read" | "egress_request.create" | "installation.settings.manage" | "login_method.manage" | "session_cleanup.manage" | "primary_owner.transfer" | "achievement_rule.manage" | "achievement.review" | "memory.read" | "memory.write" | "artifact.read" | "delivery.send" | "mcp.use")[];
@@ -23004,6 +23219,8 @@ export interface components {
                         /** Format: uri */
                         url: string;
                     } | null;
+                    /** @description Who wrote the text in Slack: a member of the company, a `guest`, someone of another organization (`external`), or `unconfirmed` when Slack did not say. Null for a text written in the console and while `body` is null. Absent from a server before the field. */
+                    author_kind?: ("member" | "guest" | "external" | "unconfirmed") | null;
                 }[];
                 answer: {
                     body: string | null;
@@ -23049,6 +23266,8 @@ export interface components {
                     } | null;
                     body: string | null;
                     body_state: ("withheld" | "loading" | "not_loaded" | "unavailable" | "deleted" | "hidden" | "no_access") | null;
+                    /** @description Who wrote the text in Slack: a member of the company, a `guest`, someone of another organization (`external`), or `unconfirmed` when Slack did not say. Null for a text written in the console and while `body` is null. Absent from a server before the field. */
+                    author_kind?: ("member" | "guest" | "external" | "unconfirmed") | null;
                 } | null;
                 /** @description Sessions this turn's thread opened or messaged. */
                 session_ids: string[];
@@ -23314,6 +23533,8 @@ export interface components {
                 }[];
             };
             receipt_id: string | null;
+            /** @constant */
+            turn_goes_on?: true;
         };
         ListSessionRestartsResponse: {
             items: {
@@ -23325,6 +23546,7 @@ export interface components {
                     name: string | null;
                 } | null;
                 through_turn_id: string | null;
+                closed: boolean;
                 stopped_turn: boolean;
                 requests_cancelled: number;
                 items: ({
@@ -25892,7 +26114,7 @@ export interface operations {
                     };
                 };
             };
-            /** @description - `UNAUTHORIZED`: The submitted credentials were rejected. The flow cookie is missing, does not open, is older than ten minutes or was started for another provider or other settings; or the provider's answer does not prove who is signing in; or no rule admits the account. The response does not say which, but for a flow this browser did not bring back (no flow cookie that opens, or for a test not the session it was started from): that one carries `details.reason_code: "flow_elsewhere"`, usually a flow started on another origin than the redirect URI's. */
+            /** @description - `UNAUTHORIZED`: The submitted credentials were rejected. The flow cookie is missing, does not open, is older than ten minutes or was started for another provider or other settings; or the provider's answer does not prove who is signing in; or no rule admits the account; or a reauthentication was already used. The response does not say which, but for a flow this browser did not bring back (no flow cookie that opens, or for a test not the session it was started from): that one carries `details.reason_code: "flow_elsewhere"`, usually a flow started on another origin than the redirect URI's. */
             401: {
                 headers: {
                     "X-Request-Id": components["headers"]["RequestId"];
@@ -25907,7 +26129,7 @@ export interface operations {
                     };
                 };
             };
-            /** @description - `FORBIDDEN`: The request lacks `X-Requested-With: werft-web` or is cross-site (`Sec-Fetch-Site`, `Origin`); every caller must send the header. The request is not from the console's origin, or the account is outside the provider's allowed domains. */
+            /** @description - `FORBIDDEN`: The request lacks `X-Requested-With: werft-web` or is cross-site (`Sec-Fetch-Site`, `Origin`); every caller must send the header. The request is not from the console's origin, or the account is outside the provider's allowed domains (`details.reason_code` is `domain_not_allowed`, in any flow). In a reauthentication flow, `details.reason_code` is `login_time_missing` when the provider sent no `auth_time`, `login_time_stale` when the sign-in it reports was not made for this flow, and `other_account` when another account signed in than the session's. A caller who may no longer do the action also gets 403. Nothing is changed in any of these cases. */
             403: {
                 headers: {
                     "X-Request-Id": components["headers"]["RequestId"];
@@ -25955,6 +26177,7 @@ export interface operations {
             /**
              * @description - `LOGIN_LINK_REQUIRED`: The verified address has an account this external login cannot be joined to: it already has another account of this issuer, or, for an invite, the provider vouches for another address. Nothing is joined; sign in with the existing account, or ask an owner.
              *     - `ALREADY_EXISTS`: A resource with the same identity already exists; the operation names which field must be unique. An invite or a link flow only. `details.reason_code` is `login_method_linked` when a user already has this (issuer, subject), `issuer_linked` when the user linking already has another account of this issuer.
+             *     - `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision. A reauthentication flow only: the action no longer applies. For `transfer_primary_owner`, the other person is not an active admin of the workspace (`details.reason_code: not_eligible`).
              */
             409: {
                 headers: {
@@ -25965,7 +26188,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorResponse"] & {
                         error?: {
                             /** @enum {string} */
-                            code?: "LOGIN_LINK_REQUIRED" | "ALREADY_EXISTS";
+                            code?: "LOGIN_LINK_REQUIRED" | "ALREADY_EXISTS" | "REVISION_CONFLICT";
                         };
                     };
                 };
@@ -31971,6 +32194,192 @@ export interface operations {
                         error?: {
                             /** @enum {string} */
                             code?: "PAYLOAD_TOO_LARGE";
+                        };
+                    };
+                };
+            };
+            500: components["responses"]["InternalError"];
+            /** @description - `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`. */
+            503: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BACKEND_UNAVAILABLE";
+                        };
+                    };
+                };
+            };
+        };
+    };
+    listSlackAppApprovals: {
+        parameters: {
+            query: {
+                q?: string;
+                state?: "left" | "needs_approval" | "unfinished" | "approved";
+                feature?: "base" | "reactions" | "direct_messages";
+                /** @description The page of GitHub's listing, from 1. */
+                page: number;
+            };
+            header?: never;
+            path: {
+                /** @description The workspace's id. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of apps, and what is left over all of them. */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "items": [
+                     *         {
+                     *           "slack_app_id": "6a1d3e5f-2b4c-4d8e-9f0a-1b2c3d4e5f60",
+                     *           "agent": {
+                     *             "id": "8d2c4f1a-6b3e-4a9d-b7c5-2e1f0a9b8c7d",
+                     *             "name": "Release notes"
+                     *           },
+                     *           "team_name": "Platform",
+                     *           "state": "needs_approval",
+                     *           "missing_features": [
+                     *             {
+                     *               "feature": "reactions",
+                     *               "scopes": [
+                     *                 "reactions:write"
+                     *               ]
+                     *             }
+                     *           ],
+                     *           "last_started": null,
+                     *           "last_approved": {
+                     *             "at": "2026-10-24T09:05:00Z",
+                     *             "by": {
+                     *               "user_id": "7a9c1e3b-5d6f-4c8d-9e0f-6a8b0c2d4e5f",
+                     *               "display_name": "Mina Park"
+                     *             }
+                     *           }
+                     *         }
+                     *       ],
+                     *       "total": 1,
+                     *       "counts": {
+                     *         "needs_approval": 1,
+                     *         "unfinished": 0,
+                     *         "approved": 4
+                     *       },
+                     *       "missing_features": [
+                     *         {
+                     *           "feature": "reactions",
+                     *           "scopes": [
+                     *             "reactions:write"
+                     *           ],
+                     *           "apps": 1
+                     *         }
+                     *       ],
+                     *       "next": {
+                     *         "slack_app_id": "6a1d3e5f-2b4c-4d8e-9f0a-1b2c3d4e5f60",
+                     *         "agent": {
+                     *           "id": "8d2c4f1a-6b3e-4a9d-b7c5-2e1f0a9b8c7d",
+                     *           "name": "Release notes"
+                     *         },
+                     *         "team_name": "Platform",
+                     *         "state": "needs_approval",
+                     *         "missing_features": [
+                     *           {
+                     *             "feature": "reactions",
+                     *             "scopes": [
+                     *               "reactions:write"
+                     *             ]
+                     *           }
+                     *         ],
+                     *         "last_started": null,
+                     *         "last_approved": {
+                     *           "at": "2026-10-24T09:05:00Z",
+                     *           "by": {
+                     *             "user_id": "7a9c1e3b-5d6f-4c8d-9e0f-6a8b0c2d4e5f",
+                     *             "display_name": "Mina Park"
+                     *           }
+                     *         }
+                     *       },
+                     *       "last_approved": {
+                     *         "at": "2026-10-24T09:05:00Z",
+                     *         "by": {
+                     *           "user_id": "7a9c1e3b-5d6f-4c8d-9e0f-6a8b0c2d4e5f",
+                     *           "display_name": "Mina Park"
+                     *         }
+                     *       },
+                     *       "config_token": "active"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ListSlackAppApprovalsResponse"];
+                };
+            };
+            /** @description - `BAD_REQUEST`: The request is malformed: a query parameter or the page cursor is invalid. Fix the request before retrying. */
+            400: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BAD_REQUEST";
+                        };
+                    };
+                };
+            };
+            /** @description - `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie. */
+            401: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "UNAUTHORIZED";
+                        };
+                    };
+                };
+            };
+            /** @description - `FORBIDDEN`: Credential: a signed-in web session is required (`details.reason_code` `web_session_required`). Permission: where the description names who may call it, the signed-in member is not one of them. */
+            403: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "FORBIDDEN";
+                        };
+                    };
+                };
+            };
+            /** @description - `NOT_FOUND`: The resource does not exist, its id is malformed, or it belongs to another owner. All three answer the same, so a response never reveals whether someone else's resource exists. */
+            404: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "NOT_FOUND";
                         };
                     };
                 };
@@ -38277,6 +38686,169 @@ export interface operations {
             };
         };
     };
+    startReauth: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Required with a cookie session: the literal `werft-web`. */
+                "X-Requested-With"?: "werft-web";
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "action": {
+                 *         "kind": "transfer_primary_owner",
+                 *         "user_id": "7b0c3f1a-2d4e-4f8a-9c1b-5e6d7a8b9c0d"
+                 *       }
+                 *     }
+                 */
+                "application/json": components["schemas"]["StartReauthRequest"];
+            };
+        };
+        responses: {
+            /** @description The flow has started; the response sets the flow cookie. Send the browser to `authorization_url`. */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "authorization_url": "https://idp.example.com/oauth2/authorize?response_type=code&client_id=werft-console&state=example&prompt=login&max_age=0"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["StartProviderLoginResponse"];
+                };
+            };
+            /** @description - `BAD_REQUEST`: The request is malformed: the body is not JSON or does not match the request schema. Fix the request before retrying. */
+            400: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BAD_REQUEST";
+                        };
+                    };
+                };
+            };
+            /** @description - `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie. */
+            401: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "UNAUTHORIZED";
+                        };
+                    };
+                };
+            };
+            /** @description - `FORBIDDEN`: CSRF: the request lacks `X-Requested-With: werft-web` or is cross-site (`Sec-Fetch-Site`, `Origin`). Credential: a signed-in web session is required (`details.reason_code` `web_session_required`). Permission: where the description names who may call it, the signed-in member is not one of them. The caller is not a cookie session, or may not do this action, or the action is `transfer_primary_owner`, which the operator does on the server. */
+            403: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "FORBIDDEN";
+                        };
+                    };
+                };
+            };
+            /** @description - `NOT_FOUND`: The resource does not exist, its id is malformed, or it belongs to another owner. All three answer the same, so a response never reveals whether someone else's resource exists. The provider the session was signed in with is gone or turned off. */
+            404: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "NOT_FOUND";
+                        };
+                    };
+                };
+            };
+            /** @description - `REQUEST_TIMEOUT`: The request body did not arrive in full within 15 seconds. The connection is closed; resend the request (with the same `Idempotency-Key`). */
+            408: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "REQUEST_TIMEOUT";
+                        };
+                    };
+                };
+            };
+            /** @description - `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision. The account has a password, which confirms the action instead (`details.reason_code: password_required`). */
+            409: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "REVISION_CONFLICT";
+                        };
+                    };
+                };
+            };
+            /** @description - `PAYLOAD_TOO_LARGE`: The body is larger than 64 KiB. */
+            413: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "PAYLOAD_TOO_LARGE";
+                        };
+                    };
+                };
+            };
+            500: components["responses"]["InternalError"];
+            /** @description - `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`. `CONSOLE_ORIGIN` is not set, the provider has no client ID or client secret, or its authorization endpoint is plain http outside a local stack. */
+            503: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BACKEND_UNAVAILABLE";
+                        };
+                    };
+                };
+            };
+        };
+    };
     unlinkMyLoginMethod: {
         parameters: {
             query?: never;
@@ -39145,7 +39717,7 @@ export interface operations {
             };
             /**
              * @description - `FORBIDDEN`: CSRF: a cookie-authenticated request lacks `X-Requested-With: werft-web` or is cross-site (`Sec-Fetch-Site`, `Origin`); API-key requests never need the header. Scope: the credential does not hold `sessions:write`, checked before the body or the resource is read.
-             *     - `GITHUB_REFUSED`: The platform refused the GitHub work before asking GitHub, or GitHub refused the token it asked for. `error.details.reason_code` says why and `error.details.receipt_id` names the receipt of the refusal. A refusal the workspace or the agent's settings decided (`github_disabled`, `repository_not_allowed`, `feature_off`, `actions_off` (running workflows directly is off), `review_off` (approving reviews is off for the agent), `workflow_not_allowed`, `agent_ref_refused`, `run_ref_unprovable`) is 403, and so is `agent_deleted` (the session's agent was deleted, so nothing is written to GitHub from it); one an owner fixes outside the agent's settings (`over_workspace_ceiling`, `app_required`, `app_permission_missing`, `github_host_unsupported`, `no_reviewer_app`, `github_settings_unsupported`) is 409. `merge_off` (merging is off in the agent's GitHub settings, the workspace ceiling or both; `error.details.off_in` says which) is 409 too, and is answered before GitHub is called. `repository_not_allowed`: the agent's GitHub settings cannot be read, they do not list `repository_id`, the workspace ceiling does not allow the session's repository (one named, or the agent settings' one when the agent has no GitHub settings), or one of `attached_repository_ids` is the session's own repository, not listed there, or outside the workspace ceiling, or the list was sent for an agent with no GitHub settings. No receipt is written: `details.receipt_id` is null.
+             *     - `GITHUB_REFUSED`: The platform refused the GitHub work before asking GitHub, or GitHub refused the token it asked for. `error.details.reason_code` says why and `error.details.receipt_id` names the receipt of the refusal. A refusal the workspace or the agent's settings decided (`github_disabled`, `repository_not_allowed`, `feature_off`, `actions_off` (running workflows directly is off), `review_off` (approving reviews is off for the agent), `workflow_not_allowed`, `agent_ref_refused`, `pushed_ref_refused` (an agent has pushed to the branch or merged into it), `run_ref_unprovable`) is 403, and so is `agent_deleted` (the session's agent was deleted, so nothing is written to GitHub from it); one an owner fixes outside the agent's settings (`over_workspace_ceiling`, `app_required`, `app_permission_missing`, `github_host_unsupported`, `no_reviewer_app`, `github_settings_unsupported`) is 409. `merge_off` (merging is off in the agent's GitHub settings, the workspace ceiling or both; `error.details.off_in` says which) is 409 too, and is answered before GitHub is called. `repository_not_allowed`: the agent's GitHub settings cannot be read, they do not list `repository_id`, the workspace ceiling does not allow the session's repository (one named, or the agent settings' one when the agent has no GitHub settings), or one of `attached_repository_ids` is the session's own repository, not listed there, or outside the workspace ceiling, or the list was sent for an agent with no GitHub settings. No receipt is written: `details.receipt_id` is null.
              */
             403: {
                 headers: {
@@ -44106,7 +44678,7 @@ export interface operations {
                     "application/json": components["schemas"]["OpenPullRequestResponse"];
                 };
             };
-            /** @description Only with `?schedule=true` and a push that is not finished: `status: "scheduled"`. The platform keeps the content of the first call and opens the pull request once the push is done (a repeated call answers `scheduled` again and changes nothing). */
+            /** @description Only with `?schedule=true` and a push that is not finished: `status: "scheduled"`. The platform keeps the content of the first call and opens the pull request once the push is done. A repeated call answers `scheduled` again and changes nothing but the branch it names in `base`. */
             202: {
                 headers: {
                     "X-Request-Id": components["headers"]["RequestId"];
@@ -44148,7 +44720,7 @@ export interface operations {
             };
             /**
              * @description - `FORBIDDEN`: CSRF: a cookie-authenticated request lacks `X-Requested-With: werft-web` or is cross-site (`Sec-Fetch-Site`, `Origin`); API-key requests never need the header. Scope: the credential does not hold `sessions:approve`, judged once the request is read. Also when the principal holds neither `sessions:approve` nor `sessions:write`, or the repository has no GitHub credential (a GitHub App).
-             *     - `GITHUB_REFUSED`: The platform refused the GitHub work before asking GitHub, or GitHub refused the token it asked for. `error.details.reason_code` says why and `error.details.receipt_id` names the receipt of the refusal. A refusal the workspace or the agent's settings decided (`github_disabled`, `repository_not_allowed`, `feature_off`, `actions_off` (running workflows directly is off), `review_off` (approving reviews is off for the agent), `workflow_not_allowed`, `agent_ref_refused`, `run_ref_unprovable`) is 403, and so is `agent_deleted` (the session's agent was deleted, so nothing is written to GitHub from it); one an owner fixes outside the agent's settings (`over_workspace_ceiling`, `app_required`, `app_permission_missing`, `github_host_unsupported`, `no_reviewer_app`, `github_settings_unsupported`) is 409. `merge_off` (merging is off in the agent's GitHub settings, the workspace ceiling or both; `error.details.off_in` says which) is 409 too, and is answered before GitHub is called.
+             *     - `GITHUB_REFUSED`: The platform refused the GitHub work before asking GitHub, or GitHub refused the token it asked for. `error.details.reason_code` says why and `error.details.receipt_id` names the receipt of the refusal. A refusal the workspace or the agent's settings decided (`github_disabled`, `repository_not_allowed`, `feature_off`, `actions_off` (running workflows directly is off), `review_off` (approving reviews is off for the agent), `workflow_not_allowed`, `agent_ref_refused`, `pushed_ref_refused` (an agent has pushed to the branch or merged into it), `run_ref_unprovable`) is 403, and so is `agent_deleted` (the session's agent was deleted, so nothing is written to GitHub from it); one an owner fixes outside the agent's settings (`over_workspace_ceiling`, `app_required`, `app_permission_missing`, `github_host_unsupported`, `no_reviewer_app`, `github_settings_unsupported`) is 409. `merge_off` (merging is off in the agent's GitHub settings, the workspace ceiling or both; `error.details.off_in` says which) is 409 too, and is answered before GitHub is called.
              */
             403: {
                 headers: {
@@ -44197,8 +44769,9 @@ export interface operations {
             /**
              * @description - `PUSH_NOT_PUSHED`: The push request has not been pushed (`state` is not `pushed`); a pull request opens only from a pushed branch.
              *     - `PUSH_REQUEST_RESOLVED`: The push request has already ended or been replaced, so the call has nothing left to act on. `error.details.refusal` says which: `already_resolved`, `superseded` (a later push request to the same target exists), `intent_ended` (the push intent ended before it became a request) or `head_moved` (the branch's open pull request holds another commit).
+             *     - `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision. Here: a pull request is already open into another branch than `base`.
              *     - `CATALOG_MISMATCH`: The catalog no longer allows what the request depends on: the session's connection, model or repository, or the repository entry a push request pinned. Here: the catalog entry for the repository changed after the push request pinned it.
-             *     - `GITHUB_REFUSED`: The platform refused the GitHub work before asking GitHub, or GitHub refused the token it asked for. `error.details.reason_code` says why and `error.details.receipt_id` names the receipt of the refusal. A refusal the workspace or the agent's settings decided (`github_disabled`, `repository_not_allowed`, `feature_off`, `actions_off` (running workflows directly is off), `review_off` (approving reviews is off for the agent), `workflow_not_allowed`, `agent_ref_refused`, `run_ref_unprovable`) is 403, and so is `agent_deleted` (the session's agent was deleted, so nothing is written to GitHub from it); one an owner fixes outside the agent's settings (`over_workspace_ceiling`, `app_required`, `app_permission_missing`, `github_host_unsupported`, `no_reviewer_app`, `github_settings_unsupported`) is 409. `merge_off` (merging is off in the agent's GitHub settings, the workspace ceiling or both; `error.details.off_in` says which) is 409 too, and is answered before GitHub is called.
+             *     - `GITHUB_REFUSED`: The platform refused the GitHub work before asking GitHub, or GitHub refused the token it asked for. `error.details.reason_code` says why and `error.details.receipt_id` names the receipt of the refusal. A refusal the workspace or the agent's settings decided (`github_disabled`, `repository_not_allowed`, `feature_off`, `actions_off` (running workflows directly is off), `review_off` (approving reviews is off for the agent), `workflow_not_allowed`, `agent_ref_refused`, `pushed_ref_refused` (an agent has pushed to the branch or merged into it), `run_ref_unprovable`) is 403, and so is `agent_deleted` (the session's agent was deleted, so nothing is written to GitHub from it); one an owner fixes outside the agent's settings (`over_workspace_ceiling`, `app_required`, `app_permission_missing`, `github_host_unsupported`, `no_reviewer_app`, `github_settings_unsupported`) is 409. `merge_off` (merging is off in the agent's GitHub settings, the workspace ceiling or both; `error.details.off_in` says which) is 409 too, and is answered before GitHub is called.
              */
             409: {
                 headers: {
@@ -44209,7 +44782,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorResponse"] & {
                         error?: {
                             /** @enum {string} */
-                            code?: "PUSH_NOT_PUSHED" | "PUSH_REQUEST_RESOLVED" | "CATALOG_MISMATCH" | "GITHUB_REFUSED";
+                            code?: "PUSH_NOT_PUSHED" | "PUSH_REQUEST_RESOLVED" | "REVISION_CONFLICT" | "CATALOG_MISMATCH" | "GITHUB_REFUSED";
                         };
                     };
                 };
@@ -44339,7 +44912,7 @@ export interface operations {
             };
             /**
              * @description - `FORBIDDEN`: CSRF: a cookie-authenticated request lacks `X-Requested-With: werft-web` or is cross-site (`Sec-Fetch-Site`, `Origin`); API-key requests never need the header. Scope: the credential does not hold `sessions:approve`, judged once the request is read. Also when the principal holds neither `sessions:approve` nor `sessions:write`, the deployment does not authenticate callers, or the repository has no GitHub credential.
-             *     - `GITHUB_REFUSED`: The platform refused the GitHub work before asking GitHub, or GitHub refused the token it asked for. `error.details.reason_code` says why and `error.details.receipt_id` names the receipt of the refusal. A refusal the workspace or the agent's settings decided (`github_disabled`, `repository_not_allowed`, `feature_off`, `actions_off` (running workflows directly is off), `review_off` (approving reviews is off for the agent), `workflow_not_allowed`, `agent_ref_refused`, `run_ref_unprovable`) is 403, and so is `agent_deleted` (the session's agent was deleted, so nothing is written to GitHub from it); one an owner fixes outside the agent's settings (`over_workspace_ceiling`, `app_required`, `app_permission_missing`, `github_host_unsupported`, `no_reviewer_app`, `github_settings_unsupported`) is 409. `merge_off` (merging is off in the agent's GitHub settings, the workspace ceiling or both; `error.details.off_in` says which) is 409 too, and is answered before GitHub is called.
+             *     - `GITHUB_REFUSED`: The platform refused the GitHub work before asking GitHub, or GitHub refused the token it asked for. `error.details.reason_code` says why and `error.details.receipt_id` names the receipt of the refusal. A refusal the workspace or the agent's settings decided (`github_disabled`, `repository_not_allowed`, `feature_off`, `actions_off` (running workflows directly is off), `review_off` (approving reviews is off for the agent), `workflow_not_allowed`, `agent_ref_refused`, `pushed_ref_refused` (an agent has pushed to the branch or merged into it), `run_ref_unprovable`) is 403, and so is `agent_deleted` (the session's agent was deleted, so nothing is written to GitHub from it); one an owner fixes outside the agent's settings (`over_workspace_ceiling`, `app_required`, `app_permission_missing`, `github_host_unsupported`, `no_reviewer_app`, `github_settings_unsupported`) is 409. `merge_off` (merging is off in the agent's GitHub settings, the workspace ceiling or both; `error.details.off_in` says which) is 409 too, and is answered before GitHub is called.
              */
             403: {
                 headers: {
@@ -44388,7 +44961,7 @@ export interface operations {
             /**
              * @description - `PULL_REQUEST_MISSING`: No pull request was opened from this push request yet; open it first.
              *     - `CATALOG_MISMATCH`: The catalog no longer allows what the request depends on: the session's connection, model or repository, or the repository entry a push request pinned. Here: the catalog entry for the repository changed after the push request pinned it.
-             *     - `GITHUB_REFUSED`: The platform refused the GitHub work before asking GitHub, or GitHub refused the token it asked for. `error.details.reason_code` says why and `error.details.receipt_id` names the receipt of the refusal. A refusal the workspace or the agent's settings decided (`github_disabled`, `repository_not_allowed`, `feature_off`, `actions_off` (running workflows directly is off), `review_off` (approving reviews is off for the agent), `workflow_not_allowed`, `agent_ref_refused`, `run_ref_unprovable`) is 403, and so is `agent_deleted` (the session's agent was deleted, so nothing is written to GitHub from it); one an owner fixes outside the agent's settings (`over_workspace_ceiling`, `app_required`, `app_permission_missing`, `github_host_unsupported`, `no_reviewer_app`, `github_settings_unsupported`) is 409. `merge_off` (merging is off in the agent's GitHub settings, the workspace ceiling or both; `error.details.off_in` says which) is 409 too, and is answered before GitHub is called.
+             *     - `GITHUB_REFUSED`: The platform refused the GitHub work before asking GitHub, or GitHub refused the token it asked for. `error.details.reason_code` says why and `error.details.receipt_id` names the receipt of the refusal. A refusal the workspace or the agent's settings decided (`github_disabled`, `repository_not_allowed`, `feature_off`, `actions_off` (running workflows directly is off), `review_off` (approving reviews is off for the agent), `workflow_not_allowed`, `agent_ref_refused`, `pushed_ref_refused` (an agent has pushed to the branch or merged into it), `run_ref_unprovable`) is 403, and so is `agent_deleted` (the session's agent was deleted, so nothing is written to GitHub from it); one an owner fixes outside the agent's settings (`over_workspace_ceiling`, `app_required`, `app_permission_missing`, `github_host_unsupported`, `no_reviewer_app`, `github_settings_unsupported`) is 409. `merge_off` (merging is off in the agent's GitHub settings, the workspace ceiling or both; `error.details.off_in` says which) is 409 too, and is answered before GitHub is called.
              */
             409: {
                 headers: {
@@ -44517,7 +45090,7 @@ export interface operations {
             };
             /**
              * @description - `FORBIDDEN`: CSRF: the request lacks `X-Requested-With: werft-web` or is cross-site (`Sec-Fetch-Site`, `Origin`). Credential: a signed-in web session is required (`details.reason_code` `web_session_required`). Permission: where the description names who may call it, the signed-in member is not one of them. With `reason_code: member_approval_only` when a guest, or someone who can't be confirmed as a member, asks for it in a session that counts as a member's work, signed in or with a personal key.
-             *     - `GITHUB_REFUSED`: The platform refused the GitHub work before asking GitHub, or GitHub refused the token it asked for. `error.details.reason_code` says why and `error.details.receipt_id` names the receipt of the refusal. A refusal the workspace or the agent's settings decided (`github_disabled`, `repository_not_allowed`, `feature_off`, `actions_off` (running workflows directly is off), `review_off` (approving reviews is off for the agent), `workflow_not_allowed`, `agent_ref_refused`, `run_ref_unprovable`) is 403, and so is `agent_deleted` (the session's agent was deleted, so nothing is written to GitHub from it); one an owner fixes outside the agent's settings (`over_workspace_ceiling`, `app_required`, `app_permission_missing`, `github_host_unsupported`, `no_reviewer_app`, `github_settings_unsupported`) is 409. `merge_off` (merging is off in the agent's GitHub settings, the workspace ceiling or both; `error.details.off_in` says which) is 409 too, and is answered before GitHub is called.
+             *     - `GITHUB_REFUSED`: The platform refused the GitHub work before asking GitHub, or GitHub refused the token it asked for. `error.details.reason_code` says why and `error.details.receipt_id` names the receipt of the refusal. A refusal the workspace or the agent's settings decided (`github_disabled`, `repository_not_allowed`, `feature_off`, `actions_off` (running workflows directly is off), `review_off` (approving reviews is off for the agent), `workflow_not_allowed`, `agent_ref_refused`, `pushed_ref_refused` (an agent has pushed to the branch or merged into it), `run_ref_unprovable`) is 403, and so is `agent_deleted` (the session's agent was deleted, so nothing is written to GitHub from it); one an owner fixes outside the agent's settings (`over_workspace_ceiling`, `app_required`, `app_permission_missing`, `github_host_unsupported`, `no_reviewer_app`, `github_settings_unsupported`) is 409. `merge_off` (merging is off in the agent's GitHub settings, the workspace ceiling or both; `error.details.off_in` says which) is 409 too, and is answered before GitHub is called.
              */
             403: {
                 headers: {
@@ -44563,7 +45136,7 @@ export interface operations {
                     };
                 };
             };
-            /** @description - `GITHUB_REFUSED`: The platform refused the GitHub work before asking GitHub, or GitHub refused the token it asked for. `error.details.reason_code` says why and `error.details.receipt_id` names the receipt of the refusal. A refusal the workspace or the agent's settings decided (`github_disabled`, `repository_not_allowed`, `feature_off`, `actions_off` (running workflows directly is off), `review_off` (approving reviews is off for the agent), `workflow_not_allowed`, `agent_ref_refused`, `run_ref_unprovable`) is 403, and so is `agent_deleted` (the session's agent was deleted, so nothing is written to GitHub from it); one an owner fixes outside the agent's settings (`over_workspace_ceiling`, `app_required`, `app_permission_missing`, `github_host_unsupported`, `no_reviewer_app`, `github_settings_unsupported`) is 409. `merge_off` (merging is off in the agent's GitHub settings, the workspace ceiling or both; `error.details.off_in` says which) is 409 too, and is answered before GitHub is called. */
+            /** @description - `GITHUB_REFUSED`: The platform refused the GitHub work before asking GitHub, or GitHub refused the token it asked for. `error.details.reason_code` says why and `error.details.receipt_id` names the receipt of the refusal. A refusal the workspace or the agent's settings decided (`github_disabled`, `repository_not_allowed`, `feature_off`, `actions_off` (running workflows directly is off), `review_off` (approving reviews is off for the agent), `workflow_not_allowed`, `agent_ref_refused`, `pushed_ref_refused` (an agent has pushed to the branch or merged into it), `run_ref_unprovable`) is 403, and so is `agent_deleted` (the session's agent was deleted, so nothing is written to GitHub from it); one an owner fixes outside the agent's settings (`over_workspace_ceiling`, `app_required`, `app_permission_missing`, `github_host_unsupported`, `no_reviewer_app`, `github_settings_unsupported`) is 409. `merge_off` (merging is off in the agent's GitHub settings, the workspace ceiling or both; `error.details.off_in` says which) is 409 too, and is answered before GitHub is called. */
             409: {
                 headers: {
                     "X-Request-Id": components["headers"]["RequestId"];
@@ -44663,7 +45236,7 @@ export interface operations {
             };
             /**
              * @description - `FORBIDDEN`: Credential: a signed-in web session is required (`details.reason_code` `web_session_required`). Permission: where the description names who may call it, the signed-in member is not one of them.
-             *     - `GITHUB_REFUSED`: The platform refused the GitHub work before asking GitHub, or GitHub refused the token it asked for. `error.details.reason_code` says why and `error.details.receipt_id` names the receipt of the refusal. A refusal the workspace or the agent's settings decided (`github_disabled`, `repository_not_allowed`, `feature_off`, `actions_off` (running workflows directly is off), `review_off` (approving reviews is off for the agent), `workflow_not_allowed`, `agent_ref_refused`, `run_ref_unprovable`) is 403, and so is `agent_deleted` (the session's agent was deleted, so nothing is written to GitHub from it); one an owner fixes outside the agent's settings (`over_workspace_ceiling`, `app_required`, `app_permission_missing`, `github_host_unsupported`, `no_reviewer_app`, `github_settings_unsupported`) is 409. `merge_off` (merging is off in the agent's GitHub settings, the workspace ceiling or both; `error.details.off_in` says which) is 409 too, and is answered before GitHub is called.
+             *     - `GITHUB_REFUSED`: The platform refused the GitHub work before asking GitHub, or GitHub refused the token it asked for. `error.details.reason_code` says why and `error.details.receipt_id` names the receipt of the refusal. A refusal the workspace or the agent's settings decided (`github_disabled`, `repository_not_allowed`, `feature_off`, `actions_off` (running workflows directly is off), `review_off` (approving reviews is off for the agent), `workflow_not_allowed`, `agent_ref_refused`, `pushed_ref_refused` (an agent has pushed to the branch or merged into it), `run_ref_unprovable`) is 403, and so is `agent_deleted` (the session's agent was deleted, so nothing is written to GitHub from it); one an owner fixes outside the agent's settings (`over_workspace_ceiling`, `app_required`, `app_permission_missing`, `github_host_unsupported`, `no_reviewer_app`, `github_settings_unsupported`) is 409. `merge_off` (merging is off in the agent's GitHub settings, the workspace ceiling or both; `error.details.off_in` says which) is 409 too, and is answered before GitHub is called.
              */
             403: {
                 headers: {
@@ -44694,7 +45267,7 @@ export interface operations {
                     };
                 };
             };
-            /** @description - `GITHUB_REFUSED`: The platform refused the GitHub work before asking GitHub, or GitHub refused the token it asked for. `error.details.reason_code` says why and `error.details.receipt_id` names the receipt of the refusal. A refusal the workspace or the agent's settings decided (`github_disabled`, `repository_not_allowed`, `feature_off`, `actions_off` (running workflows directly is off), `review_off` (approving reviews is off for the agent), `workflow_not_allowed`, `agent_ref_refused`, `run_ref_unprovable`) is 403, and so is `agent_deleted` (the session's agent was deleted, so nothing is written to GitHub from it); one an owner fixes outside the agent's settings (`over_workspace_ceiling`, `app_required`, `app_permission_missing`, `github_host_unsupported`, `no_reviewer_app`, `github_settings_unsupported`) is 409. `merge_off` (merging is off in the agent's GitHub settings, the workspace ceiling or both; `error.details.off_in` says which) is 409 too, and is answered before GitHub is called. */
+            /** @description - `GITHUB_REFUSED`: The platform refused the GitHub work before asking GitHub, or GitHub refused the token it asked for. `error.details.reason_code` says why and `error.details.receipt_id` names the receipt of the refusal. A refusal the workspace or the agent's settings decided (`github_disabled`, `repository_not_allowed`, `feature_off`, `actions_off` (running workflows directly is off), `review_off` (approving reviews is off for the agent), `workflow_not_allowed`, `agent_ref_refused`, `pushed_ref_refused` (an agent has pushed to the branch or merged into it), `run_ref_unprovable`) is 403, and so is `agent_deleted` (the session's agent was deleted, so nothing is written to GitHub from it); one an owner fixes outside the agent's settings (`over_workspace_ceiling`, `app_required`, `app_permission_missing`, `github_host_unsupported`, `no_reviewer_app`, `github_settings_unsupported`) is 409. `merge_off` (merging is off in the agent's GitHub settings, the workspace ceiling or both; `error.details.off_in` says which) is 409 too, and is answered before GitHub is called. */
             409: {
                 headers: {
                     "X-Request-Id": components["headers"]["RequestId"];
@@ -44801,7 +45374,7 @@ export interface operations {
             };
             /**
              * @description - `FORBIDDEN`: CSRF: the request lacks `X-Requested-With: werft-web` or is cross-site (`Sec-Fetch-Site`, `Origin`). Credential: a signed-in web session is required (`details.reason_code` `web_session_required`). Permission: where the description names who may call it, the signed-in member is not one of them. With `reason_code: member_approval_only` when a guest, or someone who can't be confirmed as a member, asks for it in a session that counts as a member's work, signed in or with a personal key.
-             *     - `GITHUB_REFUSED`: The platform refused the GitHub work before asking GitHub, or GitHub refused the token it asked for. `error.details.reason_code` says why and `error.details.receipt_id` names the receipt of the refusal. A refusal the workspace or the agent's settings decided (`github_disabled`, `repository_not_allowed`, `feature_off`, `actions_off` (running workflows directly is off), `review_off` (approving reviews is off for the agent), `workflow_not_allowed`, `agent_ref_refused`, `run_ref_unprovable`) is 403, and so is `agent_deleted` (the session's agent was deleted, so nothing is written to GitHub from it); one an owner fixes outside the agent's settings (`over_workspace_ceiling`, `app_required`, `app_permission_missing`, `github_host_unsupported`, `no_reviewer_app`, `github_settings_unsupported`) is 409. `merge_off` (merging is off in the agent's GitHub settings, the workspace ceiling or both; `error.details.off_in` says which) is 409 too, and is answered before GitHub is called.
+             *     - `GITHUB_REFUSED`: The platform refused the GitHub work before asking GitHub, or GitHub refused the token it asked for. `error.details.reason_code` says why and `error.details.receipt_id` names the receipt of the refusal. A refusal the workspace or the agent's settings decided (`github_disabled`, `repository_not_allowed`, `feature_off`, `actions_off` (running workflows directly is off), `review_off` (approving reviews is off for the agent), `workflow_not_allowed`, `agent_ref_refused`, `pushed_ref_refused` (an agent has pushed to the branch or merged into it), `run_ref_unprovable`) is 403, and so is `agent_deleted` (the session's agent was deleted, so nothing is written to GitHub from it); one an owner fixes outside the agent's settings (`over_workspace_ceiling`, `app_required`, `app_permission_missing`, `github_host_unsupported`, `no_reviewer_app`, `github_settings_unsupported`) is 409. `merge_off` (merging is off in the agent's GitHub settings, the workspace ceiling or both; `error.details.off_in` says which) is 409 too, and is answered before GitHub is called.
              */
             403: {
                 headers: {
@@ -44847,7 +45420,7 @@ export interface operations {
                     };
                 };
             };
-            /** @description - `GITHUB_REFUSED`: The platform refused the GitHub work before asking GitHub, or GitHub refused the token it asked for. `error.details.reason_code` says why and `error.details.receipt_id` names the receipt of the refusal. A refusal the workspace or the agent's settings decided (`github_disabled`, `repository_not_allowed`, `feature_off`, `actions_off` (running workflows directly is off), `review_off` (approving reviews is off for the agent), `workflow_not_allowed`, `agent_ref_refused`, `run_ref_unprovable`) is 403, and so is `agent_deleted` (the session's agent was deleted, so nothing is written to GitHub from it); one an owner fixes outside the agent's settings (`over_workspace_ceiling`, `app_required`, `app_permission_missing`, `github_host_unsupported`, `no_reviewer_app`, `github_settings_unsupported`) is 409. `merge_off` (merging is off in the agent's GitHub settings, the workspace ceiling or both; `error.details.off_in` says which) is 409 too, and is answered before GitHub is called. */
+            /** @description - `GITHUB_REFUSED`: The platform refused the GitHub work before asking GitHub, or GitHub refused the token it asked for. `error.details.reason_code` says why and `error.details.receipt_id` names the receipt of the refusal. A refusal the workspace or the agent's settings decided (`github_disabled`, `repository_not_allowed`, `feature_off`, `actions_off` (running workflows directly is off), `review_off` (approving reviews is off for the agent), `workflow_not_allowed`, `agent_ref_refused`, `pushed_ref_refused` (an agent has pushed to the branch or merged into it), `run_ref_unprovable`) is 403, and so is `agent_deleted` (the session's agent was deleted, so nothing is written to GitHub from it); one an owner fixes outside the agent's settings (`over_workspace_ceiling`, `app_required`, `app_permission_missing`, `github_host_unsupported`, `no_reviewer_app`, `github_settings_unsupported`) is 409. `merge_off` (merging is off in the agent's GitHub settings, the workspace ceiling or both; `error.details.off_in` says which) is 409 too, and is answered before GitHub is called. */
             409: {
                 headers: {
                     "X-Request-Id": components["headers"]["RequestId"];
@@ -46148,7 +46721,7 @@ export interface operations {
             };
             /**
              * @description - `FORBIDDEN`: CSRF: the request lacks `X-Requested-With: werft-web` or is cross-site (`Sec-Fetch-Site`, `Origin`). Credential: a signed-in web session is required (`details.reason_code` `web_session_required`). Permission: where the description names who may call it, the signed-in member is not one of them. With `reason_code: member_approval_only` when a guest, or someone who can't be confirmed as a member, asks for it in a session that counts as a member's work, signed in or with a personal key.
-             *     - `GITHUB_REFUSED`: The platform refused the GitHub work before asking GitHub, or GitHub refused the token it asked for. `error.details.reason_code` says why and `error.details.receipt_id` names the receipt of the refusal. A refusal the workspace or the agent's settings decided (`github_disabled`, `repository_not_allowed`, `feature_off`, `actions_off` (running workflows directly is off), `review_off` (approving reviews is off for the agent), `workflow_not_allowed`, `agent_ref_refused`, `run_ref_unprovable`) is 403, and so is `agent_deleted` (the session's agent was deleted, so nothing is written to GitHub from it); one an owner fixes outside the agent's settings (`over_workspace_ceiling`, `app_required`, `app_permission_missing`, `github_host_unsupported`, `no_reviewer_app`, `github_settings_unsupported`) is 409. `merge_off` (merging is off in the agent's GitHub settings, the workspace ceiling or both; `error.details.off_in` says which) is 409 too, and is answered before GitHub is called.
+             *     - `GITHUB_REFUSED`: The platform refused the GitHub work before asking GitHub, or GitHub refused the token it asked for. `error.details.reason_code` says why and `error.details.receipt_id` names the receipt of the refusal. A refusal the workspace or the agent's settings decided (`github_disabled`, `repository_not_allowed`, `feature_off`, `actions_off` (running workflows directly is off), `review_off` (approving reviews is off for the agent), `workflow_not_allowed`, `agent_ref_refused`, `pushed_ref_refused` (an agent has pushed to the branch or merged into it), `run_ref_unprovable`) is 403, and so is `agent_deleted` (the session's agent was deleted, so nothing is written to GitHub from it); one an owner fixes outside the agent's settings (`over_workspace_ceiling`, `app_required`, `app_permission_missing`, `github_host_unsupported`, `no_reviewer_app`, `github_settings_unsupported`) is 409. `merge_off` (merging is off in the agent's GitHub settings, the workspace ceiling or both; `error.details.off_in` says which) is 409 too, and is answered before GitHub is called.
              */
             403: {
                 headers: {
@@ -46194,7 +46767,7 @@ export interface operations {
                     };
                 };
             };
-            /** @description - `GITHUB_REFUSED`: The platform refused the GitHub work before asking GitHub, or GitHub refused the token it asked for. `error.details.reason_code` says why and `error.details.receipt_id` names the receipt of the refusal. A refusal the workspace or the agent's settings decided (`github_disabled`, `repository_not_allowed`, `feature_off`, `actions_off` (running workflows directly is off), `review_off` (approving reviews is off for the agent), `workflow_not_allowed`, `agent_ref_refused`, `run_ref_unprovable`) is 403, and so is `agent_deleted` (the session's agent was deleted, so nothing is written to GitHub from it); one an owner fixes outside the agent's settings (`over_workspace_ceiling`, `app_required`, `app_permission_missing`, `github_host_unsupported`, `no_reviewer_app`, `github_settings_unsupported`) is 409. `merge_off` (merging is off in the agent's GitHub settings, the workspace ceiling or both; `error.details.off_in` says which) is 409 too, and is answered before GitHub is called. */
+            /** @description - `GITHUB_REFUSED`: The platform refused the GitHub work before asking GitHub, or GitHub refused the token it asked for. `error.details.reason_code` says why and `error.details.receipt_id` names the receipt of the refusal. A refusal the workspace or the agent's settings decided (`github_disabled`, `repository_not_allowed`, `feature_off`, `actions_off` (running workflows directly is off), `review_off` (approving reviews is off for the agent), `workflow_not_allowed`, `agent_ref_refused`, `pushed_ref_refused` (an agent has pushed to the branch or merged into it), `run_ref_unprovable`) is 403, and so is `agent_deleted` (the session's agent was deleted, so nothing is written to GitHub from it); one an owner fixes outside the agent's settings (`over_workspace_ceiling`, `app_required`, `app_permission_missing`, `github_host_unsupported`, `no_reviewer_app`, `github_settings_unsupported`) is 409. `merge_off` (merging is off in the agent's GitHub settings, the workspace ceiling or both; `error.details.off_in` says which) is 409 too, and is answered before GitHub is called. */
             409: {
                 headers: {
                     "X-Request-Id": components["headers"]["RequestId"];
@@ -47179,6 +47752,7 @@ export interface operations {
                      *             "name": "Ada"
                      *           },
                      *           "through_turn_id": "4",
+                     *           "closed": false,
                      *           "stopped_turn": true,
                      *           "requests_cancelled": 0,
                      *           "items": [
@@ -53787,6 +54361,7 @@ export interface operations {
                      *           "requester_id": "9a4c7e21-5b3d-4f68-a1c9-2d8e6f0b7a53",
                      *           "connection_id": "c2e5a8b1-7d4f-4c36-9a20-8f1b3d6e9c47",
                      *           "connection_name": "Metrics",
+                     *           "identity": null,
                      *           "key_level": "workspace",
                      *           "key_version": 1,
                      *           "method": "GET",
@@ -53911,6 +54486,7 @@ export interface operations {
                      *           "requester_id": "9a4c7e21-5b3d-4f68-a1c9-2d8e6f0b7a53",
                      *           "connection_id": "c2e5a8b1-7d4f-4c36-9a20-8f1b3d6e9c47",
                      *           "connection_name": "Metrics",
+                     *           "identity": null,
                      *           "key_level": "workspace",
                      *           "key_version": 1,
                      *           "method": "GET",
@@ -73509,6 +74085,7 @@ export interface operations {
                      *         "error": null,
                      *         "checked_at": "2026-11-25T00:00:00.000Z"
                      *       },
+                     *       "missing_features": [],
                      *       "reauthorization": null,
                      *       "warnings": [],
                      *       "config_token": "active"
@@ -73782,6 +74359,175 @@ export interface operations {
             };
         };
     };
+    startSlackAppApproval: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Required with a cookie session: the literal `werft-web`. */
+                "X-Requested-With"?: "werft-web";
+            };
+            path: {
+                /** @description The agent's id. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "return_to": "approvals"
+                 *     }
+                 */
+                "application/json": components["schemas"]["StartSlackAppApprovalRequest"];
+            };
+        };
+        responses: {
+            /** @description Where the browser goes next, and when the link expires. */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "authorize_url": "https://slack.com/oauth/v2/authorize?client_id=1234567890.9876543210&scope=assistant%3Awrite%2Capp_mentions%3Aread%2Cchat%3Awrite%2Cchat%3Awrite.customize%2Cim%3Ahistory%2Cchannels%3Ahistory%2Cgroups%3Ahistory%2Cchannels%3Aread%2Cgroups%3Aread%2Cusers%3Aread%2Cchannels%3Ajoin%2Cgroups%3Awrite%2Creactions%3Awrite%2Cim%3Awrite&redirect_uri=https%3A%2F%2Fconsole.example.ts.net%2Fagents%2F8d2c4f1a-6b3e-4a9d-b7c5-2e1f0a9b8c7d%2Fslack%2Fcallback&state=<single-use>",
+                     *       "expires_at": "2026-10-24T09:10:00Z"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["StartSlackInstallResponse"];
+                };
+            };
+            /** @description - `BAD_REQUEST`: The request is malformed: the body is not JSON or does not match the request schema. Fix the request before retrying. */
+            400: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BAD_REQUEST";
+                        };
+                    };
+                };
+            };
+            /** @description - `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie. */
+            401: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "UNAUTHORIZED";
+                        };
+                    };
+                };
+            };
+            /** @description - `FORBIDDEN`: CSRF: the request lacks `X-Requested-With: werft-web` or is cross-site (`Sec-Fetch-Site`, `Origin`). Credential: a signed-in web session is required (`details.reason_code` `web_session_required`). Permission: where the description names who may call it, the signed-in member is not one of them. */
+            403: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "FORBIDDEN";
+                        };
+                    };
+                };
+            };
+            /** @description - `NOT_FOUND`: The resource does not exist, its id is malformed, or it belongs to another owner. All three answer the same, so a response never reveals whether someone else's resource exists. */
+            404: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "NOT_FOUND";
+                        };
+                    };
+                };
+            };
+            /** @description - `REQUEST_TIMEOUT`: The request body did not arrive in full within 15 seconds. The connection is closed; resend the request (with the same `Idempotency-Key`). */
+            408: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "REQUEST_TIMEOUT";
+                        };
+                    };
+                };
+            };
+            /**
+             * @description - `SLACK_APP_CREATING`: The Slack app (the agent's, or the workspace's link app) is still being created. `error.details.uncertain: true` means Slack's answer was lost: check api.slack.com/apps for an app made at that time, delete it, then retry with `replace_uncertain: true`.
+             *     - `SLACK_APP_GONE`: Slack no longer has the agent's app: asked with the App Configuration Token of the Slack user who made the app, `apps.manifest.export` answered that it does not exist (e.g. it was deleted in Slack). `error.details` names the `slack_app_id` and Slack's `app_id`. Delete the app with `DELETE /v1/workspaces/{id}/slack/apps/{app_id}` and create it again.
+             *     - `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision. Here: the agent's app is being deleted, or was deleted while Slack was asked.
+             *     - `CONFIG_TOKEN_INVALID`: The workspace's Slack App Configuration Token cannot be used. `error.details.reason_code` is `not_set` (none stored), `rejected` (Slack refused it; paste another) or `needs_reentry` (Slack no longer takes the stored token, or a rotation's answer was lost; an admin pastes a new one).
+             */
+            409: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "SLACK_APP_CREATING" | "SLACK_APP_GONE" | "REVISION_CONFLICT" | "CONFIG_TOKEN_INVALID";
+                        };
+                    };
+                };
+            };
+            /** @description - `PAYLOAD_TOO_LARGE`: The body is larger than 64 KiB. */
+            413: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "PAYLOAD_TOO_LARGE";
+                        };
+                    };
+                };
+            };
+            500: components["responses"]["InternalError"];
+            /** @description - `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`. Also without an https events address, or when Slack refuses or loses the manifest update. */
+            503: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BACKEND_UNAVAILABLE";
+                        };
+                    };
+                };
+            };
+        };
+    };
     recheckSlackAppEvents: {
         parameters: {
             query?: never;
@@ -73849,6 +74595,7 @@ export interface operations {
                      *         "error": null,
                      *         "checked_at": "2026-11-25T00:00:00.000Z"
                      *       },
+                     *       "missing_features": [],
                      *       "reauthorization": null,
                      *       "warnings": [],
                      *       "config_token": "active"
@@ -74168,7 +74915,8 @@ export interface operations {
                      *       },
                      *       "receipt_id": "9c1e3a5b-7d8f-4e0a-8b1c-8b0c2d4e6f7a",
                      *       "finalized": true,
-                     *       "warnings": []
+                     *       "warnings": [],
+                     *       "return_to": "approvals"
                      *     }
                      */
                     "application/json": components["schemas"]["CompleteSlackInstallResponse"];

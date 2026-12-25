@@ -1,0 +1,63 @@
+import { expect, test } from "bun:test";
+import { docker, serviceContainer } from "../conformance/docker.ts";
+
+/**
+ * What the running control-host containers of the stack
+ * tests/e2e/run.sh --compose-scenes started are held to, read from the daemon
+ * and tried from inside: tests/images.test.ts checks only that the compose
+ * file asks for it.
+ */
+const ROLES = ["api", "scheduler", "reconciler", "maintenance", "slack"];
+
+type HostConfig = {
+  CapAdd: string[] | null;
+  CapDrop: string[] | null;
+  Privileged: boolean;
+  ReadonlyRootfs: boolean;
+  SecurityOpt: string[] | null;
+  Tmpfs: Record<string, string> | null;
+};
+
+test.each(ROLES)(
+  "%s runs with the restrictions compose asks for",
+  async (role) => {
+    const host = JSON.parse(
+      await docker([
+        "inspect",
+        "--format",
+        "{{json .HostConfig}}",
+        await serviceContainer(role),
+      ]),
+    ) as HostConfig;
+    expect({
+      capAdd: host.CapAdd ?? [],
+      capDrop: host.CapDrop,
+      privileged: host.Privileged,
+      readOnly: host.ReadonlyRootfs,
+      securityOpt: host.SecurityOpt,
+      tmpfs: Object.keys(host.Tmpfs ?? {}),
+    }).toEqual({
+      capAdd: [],
+      capDrop: ["ALL"],
+      privileged: false,
+      readOnly: true,
+      securityOpt: ["no-new-privileges:true"],
+      tmpfs: ["/tmp"],
+    });
+  },
+);
+
+test.each(ROLES)("%s can write /tmp and nothing of the app", async (role) => {
+  const out = await docker([
+    "exec",
+    await serviceContainer(role),
+    "sh",
+    "-c",
+    'for d in /app /app/apps/control-host/src /app/node_modules /home/bun /tmp; do if (: >"$d/.probe") 2>/dev/null; then rm "$d/.probe"; echo "$d"; fi; done; grep -E "^(CapEff|NoNewPrivs):" /proc/self/status',
+  ]);
+  expect(out.trim().split("\n")).toEqual([
+    "/tmp",
+    "CapEff:\t0000000000000000",
+    "NoNewPrivs:\t1",
+  ]);
+});

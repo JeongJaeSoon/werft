@@ -12,10 +12,7 @@ import { type SQL, sql } from "drizzle-orm";
 import { purgeSessionPushes } from "../action/index.ts";
 import { purgeSessionCheckpoints } from "../checkpoints/index.ts";
 import { transactionWithBindingRetry } from "../control-shared.ts";
-import {
-  deletionRecordNotWritten,
-  recordDeletion,
-} from "../deletion-records.ts";
+import { deletionRecordNotWritten } from "../deletion-records.ts";
 import { forgetMountsOf } from "../memory/index.ts";
 import type { Database } from "../queries.ts";
 import { sessions } from "../schema.ts";
@@ -36,6 +33,7 @@ import {
 } from "./close-participation.ts";
 import { lockSessionForControl } from "./control-locks.ts";
 import { INSTALLATION_STORAGE_SCOPE } from "./input-limits.ts";
+import { recordSessionPurge } from "./purge-again.ts";
 import { insertSystemReceipt } from "./receipt-writes.ts";
 
 /** The receipt of a deleted session purged. */
@@ -160,8 +158,7 @@ export function createPostgresSessionPurge(
    * Takes a session for this run, judged under its lock. A deleted one must
    * be closed, with nothing keeping it and its workspace given up; one
    * already being purged is taken over once its claim is old, whatever
-   * else, as there is no way back from there. Recorded either way: one an
-   * uninstall left here, or an older release began, has no record yet.
+   * else, as there is no way back from there.
    */
   function claimOne(sessionId: string) {
     return transactionWithBindingRetry(db, async (tx, attempt) => {
@@ -200,10 +197,6 @@ export function createPostgresSessionPurge(
           RETURNING session_id`),
       );
       if (claimed.length === 0) return null;
-      await recordDeletion(tx, records, {
-        kind: "session_purged",
-        session_id: sessionId,
-      });
       return { sessionId, takenOver };
     });
   }
@@ -226,7 +219,13 @@ export function createPostgresSessionPurge(
         try {
           const taken = await claimOne(id);
           if (taken === "waiting") waiting += 1;
-          else if (taken !== null) claimed.push(taken);
+          else if (taken !== null) {
+            // Taken over too: one whose record failed, or that an older
+            // release began, may have none. Without it nothing is deleted,
+            // and a later run takes the session over.
+            await recordSessionPurge(db, records, id);
+            claimed.push(taken);
+          }
         } catch (error) {
           onFailure?.(error);
           // The store would keep each of the rest waiting as long.

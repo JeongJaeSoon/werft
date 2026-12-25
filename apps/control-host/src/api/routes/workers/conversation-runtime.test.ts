@@ -3,6 +3,7 @@ import {
   apiErrorResponseSchema,
   CONVERSATION_RUNTIME_ROUTES,
   CONVERSATION_TURN_BEAT_LEASE_MS,
+  CONVERSATION_TURN_FIRST_BEAT_LEASE_MS,
   CONVERSATION_TURN_LEASE_MS,
   type ConversationRuntimeTurn,
   type ConversationTurnId,
@@ -24,19 +25,22 @@ import {
   type WorkerGateway,
   WorkerGatewayError,
 } from "@werft-ai/platform";
-import { envRuntimeTokenOf } from "../../../testing/runtime-tokens.ts";
+import { serveThroughCuttingProxy } from "@werft-ai/testkit/fakes/cutting-proxy";
+import { enrolledRuntimeTokenOf } from "../../../testing/runtime-tokens.ts";
 import { createApiApp } from "../../app.ts";
 import { registerConversationRuntimeRoutes } from "./conversation-runtime.ts";
 import { registerWorkerRoutes } from "./worker.ts";
 
 const CURRENT = ["runtime", "bearer", "current", "0123456789abcdef"].join("-");
-const PREVIOUS = ["runtime", "bearer", "previous", "0123456789abcdef"].join(
-  "-",
-);
+const OTHER = ["runtime", "bearer", "other", "0123456789abcdef"].join("-");
 const WORKER = ["a", "session", "worker", "token"].join("-");
 const runtimeId = crypto.randomUUID();
-// The env token a call under CURRENT is, as the route hands it on.
-const ENV_TOKEN = { id: expect.any(String), seat: "default", origin: "env" };
+// The token a call under CURRENT is, as the route hands it on.
+const CURRENT_TOKEN = {
+  id: expect.any(String),
+  seat: "runtime-0",
+  origin: "enrolled",
+};
 
 function harness(options: { settingTools?: false } = {}) {
   const handoffCalls: unknown[] = [];
@@ -126,7 +130,7 @@ function harness(options: { settingTools?: false } = {}) {
               waitTool: waits,
               handoffTools: handoffs,
             }),
-        runtimeTokenOf: envRuntimeTokenOf([CURRENT, PREVIOUS]),
+        runtimeTokenOf: enrolledRuntimeTokenOf([CURRENT, OTHER]),
       });
       registerWorkerRoutes(router, gateway);
     },
@@ -192,6 +196,7 @@ function harness(options: { settingTools?: false } = {}) {
       ...overrides,
     });
   return {
+    app,
     turns,
     authenticated,
     post,
@@ -397,12 +402,6 @@ describe("the conversation runtime's routes", () => {
     }
   });
 
-  test("the bearer being rotated out is taken beside the current one", async () => {
-    const h = harness();
-    const turnId = await h.enqueue();
-    expect((await h.next(PREVIOUS))?.turn_id).toBe(turnId);
-  });
-
   test("a report from another runtime or under another lease is refused; one after the lease ended finds the turn closed", async () => {
     const h = harness();
     const turnId = await h.enqueue();
@@ -447,10 +446,10 @@ describe("the conversation runtime's routes", () => {
 
     expect(
       await errorOf(
-        await h.post("/conversation-runtime/turn-result", PREVIOUS, body),
+        await h.post("/conversation-runtime/turn-result", OTHER, body),
       ),
     ).toEqual({ status: 403, code: "FORBIDDEN" });
-    const beat = await h.post("/conversation-runtime/heartbeat", PREVIOUS, {
+    const beat = await h.post("/conversation-runtime/heartbeat", OTHER, {
       runtime_id: runtimeId,
       leases: [{ turn_id: turn.turn_id, lease_id: turn.lease_id }],
     });
@@ -573,7 +572,7 @@ describe("the conversation runtime's routes", () => {
     expect(h.followUpCalls).toEqual([
       {
         runtimeId: call.runtime_id,
-        token: ENV_TOKEN,
+        token: CURRENT_TOKEN,
         turnId: call.turn_id,
         leaseId: call.lease_id,
         args: call.args,
@@ -656,7 +655,7 @@ describe("the conversation runtime's routes", () => {
     expect(h.waitCalls).toHaveLength(3);
     expect(h.waitCalls[0]).toEqual({
       runtimeId: call.runtime_id,
-      token: ENV_TOKEN,
+      token: CURRENT_TOKEN,
       turnId: call.turn_id,
       leaseId: call.lease_id,
       args: call.args,
@@ -707,7 +706,7 @@ describe("the conversation runtime's routes", () => {
     expect(h.handoffCalls).toHaveLength(3);
     expect(h.handoffCalls[0]).toEqual({
       runtimeId: call.runtime_id,
-      token: ENV_TOKEN,
+      token: CURRENT_TOKEN,
       turnId: call.turn_id,
       leaseId: call.lease_id,
       tool: call.tool,
@@ -768,7 +767,7 @@ describe("the conversation runtime's routes", () => {
     expect(h.decideCalls).toEqual([
       {
         runtimeId: call.runtime_id,
-        token: ENV_TOKEN,
+        token: CURRENT_TOKEN,
         turnId: call.turn_id,
         leaseId: call.lease_id,
         decision: call.decision,
@@ -833,7 +832,7 @@ describe("the conversation runtime's routes", () => {
     expect(h.readCalls).toEqual([
       {
         runtimeId: call.runtime_id,
-        token: ENV_TOKEN,
+        token: CURRENT_TOKEN,
         turnId: call.turn_id,
         leaseId: call.lease_id,
         tool: "read_thread",
@@ -933,7 +932,7 @@ describe("the conversation runtime's routes", () => {
     expect(h.readCalls).toEqual([
       {
         runtimeId: call.runtime_id,
-        token: ENV_TOKEN,
+        token: CURRENT_TOKEN,
         turnId: call.turn_id,
         leaseId: call.lease_id,
         tool: "read_repository_file",
@@ -1107,7 +1106,7 @@ describe("the conversation runtime's routes", () => {
   test("the runtime's bearer is 403 on every session worker route and on any other internal path, before any credential lookup", async () => {
     const h = harness();
     for (const path of Object.keys(WORKER_PROTOCOL_ROUTES)) {
-      for (const token of [CURRENT, PREVIOUS]) {
+      for (const token of [CURRENT, OTHER]) {
         expect({
           path,
           ...(await errorOf(await h.post(`/worker${path}`, token, {}))),
@@ -1139,6 +1138,60 @@ describe("the conversation runtime's routes", () => {
     expect(h.authenticated).toEqual([WORKER]);
   });
 
+  describe("a turn whose answer never reached the runtime, its connection cut", () => {
+    const FIRST = CONVERSATION_TURN_FIRST_BEAT_LEASE_MS;
+    const expired = { outcome: "failed", reason: "lease_expired" } as const;
+
+    /** A poll through a proxy that goes while the answer passes it. */
+    async function cutPoll(h: ReturnType<typeof harness>, takes?: string[]) {
+      const proxy = serveThroughCuttingProxy(h.app.fetch);
+      try {
+        const url = `${proxy.url}/internal/conversation-runtime/next-turn`;
+        const read = await fetch(url, {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            authorization: `Bearer ${CURRENT}`,
+          },
+          body: JSON.stringify({
+            runtime_id: runtimeId,
+            ...(takes === undefined ? {} : { takes }),
+          }),
+        })
+          .then((response) => response.json())
+          .catch(() => "cut");
+        expect(read).toBe("cut");
+      } finally {
+        await proxy.stop();
+      }
+    }
+
+    test("ends in 10 s for a runtime that beats for a turn as it takes it: and is handed out no more", async () => {
+      expect(FIRST).toBe(10_000);
+      const h = harness();
+      const lost = await h.enqueue();
+      await cutPoll(h, ["beats_at_once"]);
+      expect(await h.outcome(lost)).toBe("pending");
+      expect(await h.next()).toBeNull();
+
+      h.advance(FIRST - 1);
+      expect(await h.outcome(lost)).toBe("pending");
+      h.advance(1);
+      expect(await h.outcome(lost)).toEqual(expired);
+      expect(await h.next()).toBeNull();
+    });
+
+    test("holds its whole lease for a runtime that does not say it beats at once, as before", async () => {
+      const h = harness();
+      const lost = await h.enqueue();
+      await cutPoll(h);
+      h.advance(CONVERSATION_TURN_LEASE_MS - 1);
+      expect(await h.outcome(lost)).toBe("pending");
+      h.advance(1);
+      expect(await h.outcome(lost)).toEqual(expired);
+    });
+  });
+
   test("a waiting poll is stopped when its caller leaves, as when the API stops", async () => {
     for (const by of ["caller", "api"] as const) {
       const stops: AbortSignal[] = [];
@@ -1162,7 +1215,7 @@ describe("the conversation runtime's routes", () => {
               call: async () => ({ outcome: "read", text: "{}" }),
               decide: async () => ({ outcome: "accepted" }),
             },
-            runtimeTokenOf: envRuntimeTokenOf([CURRENT]),
+            runtimeTokenOf: enrolledRuntimeTokenOf([CURRENT]),
             stop: api.signal,
           }),
       });

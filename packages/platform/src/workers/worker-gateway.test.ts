@@ -4311,6 +4311,7 @@ describe("a conversation call's usage report", () => {
       releaseExpired: unused,
       markUnknown: unused,
       giveUpAtomic: unused,
+      countMalformed: unused,
       timeOutStale: unused,
       unknownByAgent: unused,
       settleAtomic: async (input) => ({
@@ -4760,6 +4761,7 @@ describe("egress and claim through the real GitHub gate", () => {
           ceilingRevision: 0,
         }),
         findDispatch: async () => null,
+        holdForRun: async () => true,
         ownPullRequest: async () => null,
         recordReceipt: async (receipt) => {
           receipts.push(receipt);

@@ -49,6 +49,29 @@ export const STOP_BEFORE_START = "stop_before_start";
  */
 export const OWN_INPUT_STOPPED_REASON = "own_input_stopped";
 
+/** How a turn a wait woke ends when the wait is turned off before it ran. */
+export const WAIT_TURNED_OFF_REASON = "wait_turned_off";
+
+/**
+ * Cancels the turns the wait woke in the session that have not started; no
+ * other's. Under the session's lock, which a turn is handed out under: one is
+ * cancelled here or runs, never both.
+ */
+export const cancelTurnsOfWait = (
+  tx: Database,
+  { waitId, ...at }: { sessionId: string; waitId: string; now: Date },
+) =>
+  cancelQueuedInput(tx, {
+    ...at,
+    terminalReason: WAIT_TURNED_OFF_REASON,
+    error: {
+      code: "CONTROL_SUPERSEDED",
+      message: "the wait that woke it was turned off before it ran",
+    },
+    inputOnly: true,
+    wokenBy: waitId,
+  });
+
 /**
  * Of the session's stops whose key is `keyPrefix` and then a Slack ts, the
  * latest ts after `after` that reached what `writer` had waiting; null for
@@ -246,7 +269,7 @@ export function createPostgresSessionStops(
           askedBy: ownInputOf,
         });
         let restarted: Partial<typeof sessionStops.$inferInsert> = {};
-        if (input.restart && !closed) {
+        if (input.restart) {
           restarted = {
             throughTurn: await lastTurnOf(tx, sessionId),
             byUserId: writer.requester?.userId ?? null,
@@ -260,18 +283,20 @@ export function createPostgresSessionStops(
             // The time what it ended has too, which is how each finds the other.
             createdAt: now,
           };
-          // A turn carrying on a parked one would carry it into the new
-          // context: it goes as well, though it is no input to count.
-          await cancelQueuedInput(tx, {
-            sessionId,
-            terminalReason: "stop_requested",
-            error: {
-              code: "CONTROL_SUPERSEDED",
-              message: "turn cancelled by a restart of the session's context",
-            },
-            now,
-          });
-          await requestContextRestart(tx, session, now);
+          if (!closed) {
+            // A turn carrying on a parked one would carry it into the new
+            // context: it goes as well, though it is no input to count.
+            await cancelQueuedInput(tx, {
+              sessionId,
+              terminalReason: "stop_requested",
+              error: {
+                code: "CONTROL_SUPERSEDED",
+                message: "turn cancelled by a restart of the session's context",
+              },
+              now,
+            });
+            await requestContextRestart(tx, session, now);
+          }
           await participation.contextRestarted(tx, { sessionId, now });
         }
         const result = {
@@ -333,6 +358,26 @@ async function anyTurnStarted(
     .limit(1);
   return started !== undefined;
 }
+
+/**
+ * Whether session `s` is one `closeUnstartedTask` closed, in SQL: a person
+ * may still arm again what its thread waited for when they started it over.
+ */
+export const closedUnstarted = sql`(s.admission_state = 'closed'
+  AND s.task_closed_reason = 'cancelled' AND NOT EXISTS (
+    SELECT 1 FROM turns ran
+    WHERE ran.session_id = s.id AND ran.started_at IS NOT NULL))`;
+
+/** The same of one session. */
+export const sessionClosedUnstarted = async (
+  db: Database,
+  sessionId: string,
+): Promise<boolean> =>
+  rowsOf(
+    await db.execute(sql`
+      SELECT 1 FROM sessions s
+      WHERE s.id = ${sessionId}::uuid AND ${closedUnstarted}`),
+  ).length > 0;
 
 /**
  * A task stopped before its first turn started: nothing ran, so nothing is

@@ -1,4 +1,4 @@
-import { randomBytes, timingSafeEqual } from "node:crypto";
+import { timingSafeEqual } from "node:crypto";
 import {
   type AgentId,
   type CompleteWorkspaceMcpOAuthRequest,
@@ -25,6 +25,7 @@ import {
   type WorkspaceMcpServer,
   type WorkspaceMcpServerList,
 } from "@werft-ai/contracts";
+import { mint } from "@werft-ai/system";
 import {
   ACTOR_INACTIVE,
   type AuthorizationPolicy,
@@ -402,7 +403,7 @@ export function createWorkspaceMcpService(deps: WorkspaceMcpServiceDeps) {
     credentialFor,
 
     async list(caller: Caller): Promise<WorkspaceMcpServerList> {
-      await requirePermitted(authorization, caller, "workspace.read", {
+      await requirePermitted(authorization, caller, "workspace.manage", {
         kind: "workspace",
         id: caller.ownerId,
       });
@@ -646,7 +647,7 @@ export function createWorkspaceMcpService(deps: WorkspaceMcpServiceDeps) {
         );
         client = registered.client;
       }
-      const state = randomBytes(32).toString("base64url");
+      const state = mint("connectCheck");
       const { verifier, challenge } = pkcePair();
       const expiresAt = new Date(
         now().getTime() + WORKSPACE_MCP_OAUTH_FLOW_TTL_SECONDS * 1000,

@@ -1192,35 +1192,42 @@ describe("provider line outs", () => {
   });
 });
 
-describe("overheard posts dropped as listening stopped", () => {
-  test("every channel's unlistened tally summed, other tallies left out; none reads 0", async () => {
+describe("overheard posts dropped as listening stopped, and answers not in their shape", () => {
+  test("every channel's tally of each summed, other tallies left out; none reads 0", async () => {
     await client.query("DELETE FROM judgment_channel_tallies");
-    expect((await read()).overheardUnlistenedDropped).toBe(0);
+    expect(await read()).toMatchObject({
+      overheardUnlistenedDropped: 0,
+      malformedAnswers: 0,
+    });
     await client.exec("SET session_replication_role = replica");
     try {
-      for (const [channel, unlistened, unjudged] of [
-        ["C0ONE", 3, 5],
-        ["C0TWO", 4, 0],
-        ["C0THREE", 0, 9],
+      for (const [channel, unlistened, unjudged, malformed] of [
+        ["C0ONE", 3, 5, 1],
+        ["C0TWO", 4, 0, 0],
+        ["C0THREE", 0, 9, 10],
       ] as const) {
         await client.query(
           `INSERT INTO judgment_channel_tallies (workspace_id, agent_id,
              slack_team_id, slack_channel_id, unlistened_count, unjudged_count,
-             updated_at)
-           VALUES ($1, $2, 'T0METRIC', $3, $4, $5, now())`,
+             malformed_count, updated_at)
+           VALUES ($1, $2, 'T0METRIC', $3, $4, $5, $6, now())`,
           [
             crypto.randomUUID(),
             crypto.randomUUID(),
             channel,
             unlistened,
             unjudged,
+            malformed,
           ],
         );
       }
     } finally {
       await client.exec("SET session_replication_role = origin");
     }
-    expect((await read()).overheardUnlistenedDropped).toBe(7);
+    expect(await read()).toMatchObject({
+      overheardUnlistenedDropped: 7,
+      malformedAnswers: 11,
+    });
     await client.query("DELETE FROM judgment_channel_tallies");
   });
 });

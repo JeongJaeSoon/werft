@@ -1908,6 +1908,11 @@ describe("the [Turn off] button on a wait's line", () => {
 
   test.each([
     ["turned_off", "Turned off. The agent no longer waits for this", null],
+    [
+      "turned_off_at_work",
+      "The agent no longer waits for this, but finishes the work it is on",
+      null,
+    ],
     ["already_ended", "This wait has already ended", null],
     [
       "unlinked",

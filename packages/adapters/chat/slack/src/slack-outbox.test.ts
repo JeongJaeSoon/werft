@@ -197,7 +197,12 @@ describe("createOutboxSlackNoticeSink", () => {
       ] as const) {
         const { row, asked } = await stopLine(locale, message, "U0A");
         expect(asked).toEqual([
-          { workspaceId: "ws-1", teamId: "T0ACME", surfaceUserId: "U0A" },
+          {
+            workspaceId: "ws-1",
+            teamId: "T0ACME",
+            surfaceUserId: "U0A",
+            agentId: "agent-1",
+          },
         ]);
         expect(row).toMatchObject({
           kind: "failure_notice",
@@ -247,7 +252,7 @@ describe("finalReplyText", () => {
 
   test("is empty when the turn ended on a tool call or said nothing", () => {
     expect(finalReplyText([text("Looking."), tool])).toBe("");
-    expect(finalReplyText([{ type: "assistant", payload: null }])).toBe("");
+    expect(finalReplyText([{ payload: null }])).toBe("");
   });
 });
 

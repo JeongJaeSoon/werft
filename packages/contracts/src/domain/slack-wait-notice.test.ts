@@ -76,6 +76,11 @@ const LINES: [WaitNoticeSubject["kind"], WaitNotice, string][] = [
   ],
   [
     "pr_checks",
+    { is: "held", reason: "emergency_stopped" },
+    `긴급 정지로 PR #412 일을 멈췄어요. 정지가 풀린 뒤 이 스레드에서 다시 부르면 ${UNTIL}까지 이어서 해요.`,
+  ],
+  [
+    "pr_checks",
     { is: "resumed", from: "budget", heldAt, now },
     `${HELD} 예산 부족으로 멈췄다가 ${NOW} 예산이 열려 이어서 해요.`,
   ],
@@ -206,6 +211,29 @@ test.each([
   },
 );
 
+test.each([
+  ["ko", "PR #412의 CI 기다리기를 껐어요. 하던 일은 끝까지 해요."],
+  [
+    "ja",
+    "PR #412 の CI 待ちをオフにしました。進行中だった作業は最後まで行います。",
+  ],
+  [
+    "en",
+    "The wait for CI on PR #412 was turned off. Work already under way goes on to its end.",
+  ],
+] as const)(
+  "turned off with its work under way, the line says that goes on; one over by itself does not: %s",
+  (locale, said) => {
+    const subject = { kind: "pr_checks", pullRequestNumber: 412 } as const;
+    expect(waitOverText(locale, subject, "cancelled_by_person", true)).toBe(
+      said,
+    );
+    expect(waitOverText(locale, subject, "done", true)).toBe(
+      waitOverText(locale, subject, "done"),
+    );
+  },
+);
+
 test.each([...USER_LOCALE_VALUES])(
   "where the reason is withheld, it is the line any refusal of the budget gets there: %s",
   (locale) => {
@@ -245,7 +273,7 @@ test("a wait for a reply is told as one, naming no pull request, in every langua
       waitNoticeText(locale, subject, { is: "expired", while: "waiting" }),
       waitNoticeText(locale, subject, { is: "asker_gone" }),
       waitOverText(locale, subject, "done"),
-      waitOverText(locale, subject, "cancelled_by_person"),
+      waitOverText(locale, subject, "cancelled_by_person", true),
     ]) {
       expect(said).not.toMatch(/PR|pull request|\{(pr|until)\}/);
     }

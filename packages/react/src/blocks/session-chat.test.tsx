@@ -879,6 +879,43 @@ describe("chatItems for a request no one may answer", () => {
   });
 });
 
+describe("chatItems for a push or a pull request that did not happen", () => {
+  const failed = (data: Record<string, unknown>) =>
+    chatItems(
+      [
+        frame("5", "1", "1", {
+          event: "system",
+          data: {
+            type: "system",
+            subtype: "github_action_failed",
+            result: "push_failed",
+            repository: "acme/demo",
+            branch: "agent/s-1",
+            reason: "attribution_mismatch",
+            ...data,
+          },
+        }),
+      ],
+      [],
+      (part) => `${part.key} ${JSON.stringify(part.params ?? {})}`,
+    );
+
+  test("is one notice line: what, where and why", () => {
+    expect(failed({})).toMatchObject([
+      {
+        kind: "notice",
+        text: 'session.event.githubFailed.push_failed {"repository":"acme/demo","branch":"agent/s-1"} · session.githubFailure.attribution_mismatch {}',
+      },
+    ]);
+  });
+
+  test("a code this build does not know is a cause not found, never the code", () => {
+    const [item] = failed({ result: "pr_failed", reason: "new_code" });
+    expect(JSON.stringify(item)).toContain("session.githubFailure.unknown");
+    expect(JSON.stringify(item)).not.toContain("new_code");
+  });
+});
+
 describe("chatItems for a repository's commands", () => {
   const system = (id: string, data: Record<string, unknown>) =>
     frame(id, "1", "1", { event: "system", data: { type: "system", ...data } });
@@ -1700,6 +1737,7 @@ test("a restart's line comes after all its earlier turns said, even later than i
     at,
     through_turn_id: through_turn_id as SessionRestartItem["through_turn_id"],
     by: null,
+    closed: false,
     stopped_turn: true,
     requests_cancelled: 0,
     items: [],

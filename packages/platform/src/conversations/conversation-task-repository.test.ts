@@ -239,7 +239,7 @@ describe("a spawn_task's task", () => {
         "it passes",
         "fix the build",
         [],
-        { elsewhere: true, open: false },
+        { elsewhere: true, open: false, channels: ["C0READ"] },
         "failed",
         FOLLOW_UP,
       ),

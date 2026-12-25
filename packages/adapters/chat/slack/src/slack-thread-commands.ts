@@ -489,10 +489,6 @@ async function restartOf(
       return { lines: [{ message: "needsPersonRecovery" }] };
   }
   await stopHandedOn(null);
-  if (went.closed) {
-    await sayInThread(deps, post, { notice: closedNotice(went.cancelled) });
-    return { lines: [] };
-  }
   const [last] = await deps.restarts.list(
     post.workspaceId as WorkspaceId,
     work.sessionId as SessionId,
@@ -503,14 +499,17 @@ async function restartOf(
   }));
   const more: SlackNotice[] = [];
   if (went.interrupted) more.push({ message: "restartStoppedTurn" });
-  if (went.cancelled > 0) {
+  // The line of a task it closed says so of them itself.
+  if (went.cancelled > 0 && !went.closed) {
     more.push({ message: "restartCancelled", count: went.cancelled });
   }
   if (items.length > 0) {
     more.push({ message: "restartEnded", count: items.length });
   }
   await sayInThread(deps, post, {
-    notice: { message: "restarted" },
+    notice: went.closed
+      ? closedNotice(went.cancelled)
+      : { message: "restarted" },
     more,
     restarted: { sessionId: work.sessionId, items },
   });

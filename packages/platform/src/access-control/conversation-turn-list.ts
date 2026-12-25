@@ -122,8 +122,10 @@ export function createConversationTurnListService(deps: {
   agents: Pick<AgentStore, "get">;
   store: ConversationTurnListStore;
   postTexts: ThreadPostTexts;
+  /** Leaves no author out, and no shared channel: for the audit read alone. */
+  auditPostTexts: ThreadPostTexts;
 }) {
-  const { authorization, agents, store, postTexts } = deps;
+  const { authorization, agents, store, postTexts, auditPostTexts } = deps;
 
   async function readAgent(caller: Caller, agentId: string) {
     await requirePermitted(authorization, caller, "conversation_turn.read", {
@@ -235,7 +237,11 @@ export function createConversationTurnListService(deps: {
         agentId,
         hidden ? [] : page.items,
       );
-      const hiddenBody = { body: null, body_state: "hidden" as const };
+      const hiddenBody = {
+        body: null,
+        body_state: "hidden" as const,
+        author_kind: null,
+      };
       const items: AuditedConversationTurn[] = [];
       for (const row of page.items) {
         const read = textsOf(row);
@@ -250,7 +256,9 @@ export function createConversationTurnListService(deps: {
         items.push({
           ...view,
           messages: view.messages.map((message) => {
-            if (message.source !== "slack") return message;
+            if (message.source !== "slack") {
+              return { ...message, author_kind: null };
+            }
             if (hidden) return { ...message, ...hiddenBody };
             return saying(message, said);
           }),
@@ -271,7 +279,7 @@ export function createConversationTurnListService(deps: {
     },
   };
 
-  // One chat read per thread of the page, not one per turn.
+  // An audited page's texts. One chat read per thread of it, not one per turn.
   async function slackTexts(
     workspaceId: string,
     agentId: string,
@@ -311,7 +319,7 @@ export function createConversationTurnListService(deps: {
           .map(async ([key, { thread, dm, posts }]) => {
             read.set(
               key,
-              await postTexts.texts({
+              await auditPostTexts.texts({
                 workspaceId,
                 agentId,
                 thread,
@@ -403,11 +411,12 @@ const bodyOf = (
     ? { body: read.text, body_state: null }
     : { body: null, body_state: read?.state ?? "unavailable" };
 
-// An audit read also says why a text will not come.
-const saying = <T>(shown: T, read: ThreadPostText | null | undefined) =>
-  read && read.state !== "read" && read.why
-    ? { ...shown, body_state: read.why }
-    : shown;
+// An audit read also says who wrote a text, or why it will not come.
+const saying = <T>(shown: T, read: ThreadPostText | null | undefined) => ({
+  ...shown,
+  author_kind: read?.state === "read" ? (read.authorKind ?? null) : null,
+  ...(read && read.state !== "read" && read.why && { body_state: read.why }),
+});
 
 export type ConversationTurnListService = ReturnType<
   typeof createConversationTurnListService

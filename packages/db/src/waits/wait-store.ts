@@ -238,6 +238,15 @@ export type WaitArmInput = {
 };
 
 /**
+ * A wait that waits again is under no emergency stop's hold, and does not say
+ * it was: one that says so and is over ended there.
+ */
+const LEAVES_STOP = sql`
+  held_at = CASE WHEN agent_waits.held_reason = 'emergency_stopped'
+    THEN NULL ELSE agent_waits.held_at END,
+  held_reason = NULLIF(agent_waits.held_reason, 'emergency_stopped')`;
+
+/**
  * Arms a wait. One open row stands for a place and a target, so a second
  * arming of the same two changes that row and puts it back to `waiting`:
  * the unique index decides it, not a read before the write, so two callers
@@ -293,7 +302,7 @@ export async function armWait(
         push_branch = EXCLUDED.push_branch,
         baseline = EXCLUDED.baseline,
         note = EXCLUDED.note,
-        state = 'waiting',
+        state = 'waiting', ${LEAVES_STOP},
         asked_by_kind = CASE WHEN ${input.byWokenTurn} THEN agent_waits.asked_by_kind ELSE EXCLUDED.asked_by_kind END,
         asked_by_id = CASE WHEN ${input.byWokenTurn} THEN agent_waits.asked_by_id ELSE EXCLUDED.asked_by_id END,
         expires_at = CASE WHEN ${input.byWokenTurn} THEN agent_waits.expires_at ELSE EXCLUDED.expires_at END,
@@ -361,7 +370,8 @@ function moveColumns(move: WaitMove): SQL {
       return sql`state = 'waking', wake_count = wake_count + 1,
         woken_at = ${timestamp(move.now)}, next_check_at = NULL`;
     case "waiting":
-      return sql`state = 'waiting', next_check_at = ${timestampOrNull(move.nextCheckAt)}`;
+      return sql`state = 'waiting', ${LEAVES_STOP},
+        next_check_at = ${timestampOrNull(move.nextCheckAt)}`;
     case "held":
       return sql`state = 'held', held_reason = ${move.reason},
         held_at = ${timestamp(move.now)},

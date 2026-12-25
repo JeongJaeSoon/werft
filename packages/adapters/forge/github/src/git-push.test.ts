@@ -3,6 +3,7 @@ import { mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { GitPushInput } from "@werft-ai/platform";
+import { inProcessPushScanner } from "@werft-ai/platform/testing/push-scan";
 import {
   type GitHttpServer,
   startGitHttpServer,
@@ -139,6 +140,7 @@ describe("a push of a light checkpoint", () => {
       bundles: [path],
       commit,
       deadline: Date.now() + 60_000,
+      stillAllowed: async () => true,
       headers: [],
       ref: `refs/heads/agent/${name}`,
       remoteUrl: `${server.origin}/${name}.git`,
@@ -205,7 +207,9 @@ describe("a push of a light checkpoint", () => {
     const remote = join(server.root, `${name}.git`);
     // Keeps what the push sends as a pack of its own, to be listed below.
     await git(remote, "config", "receive.unpackLimit", "1");
-    expect(await createGitPusher().push(input)).toEqual({
+    expect(
+      await createGitPusher({ scanner: inProcessPushScanner() }).push(input),
+    ).toEqual({
       status: "pushed",
       previousCommit: null,
     });
@@ -232,7 +236,9 @@ describe("a push of a light checkpoint", () => {
       otherTip,
       { commits: [base], fetch: false, needs: [base] },
     );
-    expect(await createGitPusher().push(input)).toEqual({
+    expect(
+      await createGitPusher({ scanner: inProcessPushScanner() }).push(input),
+    ).toEqual({
       status: "pushed",
       previousCommit: null,
     });
@@ -245,7 +251,9 @@ describe("a push of a light checkpoint", () => {
     // `head` is a commit the remote never held, first or after one it has.
     for (const commits of [[head], [base, head]]) {
       const name = await serve(base);
-      const result = await createGitPusher().push(
+      const result = await createGitPusher({
+        scanner: inProcessPushScanner(),
+      }).push(
         await inputFor(
           name,
           await lightBundle(carried, ["refs/heads/main", head]),
@@ -266,7 +274,9 @@ describe("a push of a light checkpoint", () => {
 
   test("fetches a base only by its commit id", async () => {
     const name = await serve(base);
-    const result = await createGitPusher().push(
+    const result = await createGitPusher({
+      scanner: inProcessPushScanner(),
+    }).push(
       await inputFor(
         name,
         await lightBundle(carried, ["refs/heads/main", head]),
@@ -285,7 +295,9 @@ describe("a push of a light checkpoint", () => {
   test("refuses with push_failed a bundle that lacks an object of its own", async () => {
     const name = await serve(await git(work, "rev-parse", "other~1"));
     const changed = await git(work, "rev-parse", `${otherTip}:o.txt`);
-    const result = await createGitPusher().push(
+    const result = await createGitPusher({
+      scanner: inProcessPushScanner(),
+    }).push(
       await inputFor(
         name,
         await lightBundle(

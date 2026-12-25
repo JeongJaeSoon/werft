@@ -594,7 +594,6 @@ describe("agent waits", () => {
         "waking to waking",
         // A held wait is judged again before it wakes.
         "held to waking",
-        "held to held",
         "ended to waiting",
         "ended to waking",
         "ended to held",

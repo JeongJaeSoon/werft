@@ -9,14 +9,17 @@ import {
 import { sql } from "drizzle-orm";
 import { callerHoldsRight } from "../access-control/index.ts";
 import { transactionWithBindingRetry, UUID } from "../control-shared.ts";
-import { stopAgentConversationTurns } from "../conversations/index.ts";
 import { dbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import { cancelWaitingRequests } from "../sessions/index.ts";
 import { sqlLiterals } from "../sql-literals.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { writeSucceededReceipt } from "../succeeded-receipt.ts";
-import { cancelAgentPosts, stopAgentSessions } from "../surface/index.ts";
+import {
+  cancelAgentPosts,
+  stopAgentSessions,
+  stopAgentTurns,
+} from "../surface/index.ts";
 
 type StopInput = Parameters<AgentEmergencyStopStore["stop"]>[0];
 
@@ -83,7 +86,8 @@ async function preview(
  * taken. The row's write then waits for a session start that read the agent
  * active, and the sessions that start made are stopped after it; a start
  * after it reads the agent paused. Its conversation turns after the row, as
- * a turn's start reads the agent before the queue.
+ * a turn's start reads the agent before the queue, and its open waits held
+ * with them.
  */
 async function stop(
   db: Database,
@@ -135,10 +139,7 @@ async function stop(
     });
     const stopped = {
       sessions: first.sessions + late.sessions,
-      turns:
-        first.turns +
-        late.turns +
-        (await stopAgentConversationTurns(tx, place)),
+      turns: first.turns + late.turns + (await stopAgentTurns(tx, place)),
       posts: await cancelAgentPosts(tx, agentId),
     };
     const receiptId = await writeSucceededReceipt(tx, input.principal, {
@@ -158,7 +159,7 @@ async function stop(
 
 /**
  * Ends the stop: the agent is `active` again. What the stop paused stays
- * paused, and what it cancelled stays cancelled.
+ * paused, its waits held, and what it cancelled stays cancelled.
  */
 async function reenable(
   db: Database,

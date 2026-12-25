@@ -739,7 +739,7 @@ test("a try that set a follow-up and cancelled it, leaving only the cancel line,
   expect((await retries.attemptOf(turn))?.wentOut).toBe(false);
 });
 
-test("a call reported past the call wait after its try ended is something of the try, but not of a try its lease's end closed: what the model reports of that one later is cost alone, and the try is tried again", async () => {
+test("a call reported past the call wait after its try ended is something of the try, but not of a try whose lease ended or whose engine failed: what the model reports of that one later is cost alone, and the try is tried again", async () => {
   const retries = createPostgresMentionTurnRetries(
     db,
     SecretKey.fromHex(randomBytes(32).toString("hex"), "TEST_KEY"),
@@ -772,23 +772,21 @@ test("a call reported past the call wait after its try ended is something of the
       ],
     );
   };
-  const failed = await tryOf({ ageMs, state: "ended" });
-  const leaseEnded = await tryOf({
-    ageMs,
-    state: "ended",
-    reason: "lease_expired",
-  });
-  await reportedLate(failed.turn);
-  await reportedLate(leaseEnded.turn);
-
-  expect(await retries.attemptOf(failed.turn)).toMatchObject({
-    wentOut: true,
-    callInFlight: false,
-  });
-  expect(await retries.attemptOf(leaseEnded.turn)).toMatchObject({
-    wentOut: false,
-    callInFlight: false,
-  });
+  for (const [reason, wentOut] of [
+    ["time_limit", true],
+    ["runtime_failed", true],
+    ["lease_expired", false],
+    ["engine_failed", false],
+  ] as const) {
+    const { turn } = await tryOf({ ageMs, state: "ended", reason });
+    // Before a call of it: it never got that far.
+    expect((await retries.attemptOf(turn))?.called).toBe(false);
+    await reportedLate(turn);
+    expect([reason, await retries.attemptOf(turn)]).toEqual([
+      reason,
+      expect.objectContaining({ wentOut, called: true, callInFlight: false }),
+    ]);
+  }
 });
 
 const TAKE_BY = new Date("2026-12-07T03:30:00.000Z");

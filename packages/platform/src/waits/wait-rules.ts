@@ -16,14 +16,16 @@ import { REPEAT_RUN_STOP_TIMES, repeatRunTimes } from "../repeat-run.ts";
  * `waiting` when the woken turn arms again or fails, to `held` when that turn
  * is stopped, or refused by the budget or the session's limit, and to `ended`
  * when it did its work and arms nothing more. A held wait
- * is never woken straight: it goes back to `waiting` and is judged again.
+ * is never woken straight: it goes back to `waiting` and is judged again. An
+ * emergency stop holds every open wait, one held already too, so nothing but
+ * what lifts the stop's own hold lets it go on.
  */
 export const WAIT_TRANSITIONS: Readonly<
   Record<WaitState, readonly WaitState[]>
 > = {
   waiting: ["waking", "held", "ended"],
   waking: ["waiting", "held", "ended"],
-  held: ["waiting", "ended"],
+  held: ["waiting", "held", "ended"],
   ended: [],
 };
 
@@ -158,6 +160,13 @@ export function nextFailureShapes(
 ): string[] {
   switch (seen.kind) {
     case "failed":
+      // The turn woken for it did nothing about it: the one failure, read again.
+      if (
+        shapes.at(-1) === WOKEN_TURN_FAILED_SHAPE &&
+        shapes.includes(seen.shape)
+      ) {
+        return [...shapes];
+      }
       return [...shapes, seen.shape].slice(-WAIT_FAILURE_SHAPES_KEPT);
     case "turn_failed":
       return [...shapes, WOKEN_TURN_FAILED_SHAPE].slice(

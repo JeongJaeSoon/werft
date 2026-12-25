@@ -159,6 +159,7 @@ type Timed = Awaited<ReturnType<ConversationFollowUpService["rows"]>>;
 function service(
   waits: PageRow<WaitListed>[],
   timed: Timed = { rows: [], open: 0, ended: 0 },
+  goesOn = false,
 ) {
   const asked: WaitListScope[] = [];
   const timedPages: unknown[] = [];
@@ -187,6 +188,7 @@ function service(
               note: null,
             },
             receiptId: RECEIPT,
+            turnGoesOn: goesOn,
           };
     },
   };
@@ -481,6 +483,15 @@ describe("who turns a wait off", () => {
       wait: { id: row.id, state: "ended", end_reason: "cancelled_by_person" },
     });
     expect(cancelled).toEqual([row.id]);
+  });
+
+  test("the answer says so when a turn the wait had started goes on, and only then", async () => {
+    const row = wait();
+    for (const goesOn of [true, false]) {
+      const { watches } = service([at("1", row)], undefined, goesOn);
+      const { turn_goes_on } = await watches.cancel(person(ASKER), row.id);
+      expect(turn_goes_on).toBe(goesOn || undefined);
+    }
   });
 
   /** `id` as a press in Slack hands them on; without a link, whoever pressed. */

@@ -83,6 +83,11 @@ import {
 } from "./held-cause.ts";
 import { nextCallRefused } from "./next-call.ts";
 import {
+  heldByStop,
+  mayGoOnAfterStop,
+  sessionGoneOnSinceStop,
+} from "./stop-holds.ts";
+import {
   cancelWait,
   dropOpenEvent,
   isSessionWait,
@@ -319,8 +324,9 @@ async function expiredNotice(
 /**
  * Ends the wait, and with it the event it had not carried on from. One done
  * is told by its last turn's reply, one whose push was cancelled by the line
- * the push has of its own, and one whose session closed, or that rests on a
- * deleted post or in a channel the agent is out of, by no one.
+ * the push has of its own, and one whose session closed, that rests on a
+ * deleted post or in a channel the agent is out of, or whose end date passed
+ * while an emergency stop held it, by no one.
  */
 export async function endWait(
   tx: Database,
@@ -330,7 +336,7 @@ export async function endWait(
   now: Date,
 ): Promise<void> {
   await moveWait(tx, wait.workspaceId, wait.id, { to: "ended", reason, now });
-  if (reason === "expired") {
+  if (reason === "expired" && !heldByStop(wait)) {
     await tellStopped(tx, wait, await expiredNotice(tx, wait), parts, now);
   }
   if (
@@ -714,7 +720,9 @@ const wokenTurnUnfinished = sql`EXISTS (
  * person has to act on it first, or its last turn was cut off. A person's
  * input taken back before it ran says nothing: the turn before it does. A
  * woken turn taken back, or a line a stop emptied, is a stop. What a restart
- * stopped is not: a person asked for the session to go on without it.
+ * stopped is not: a person asked for the session to go on without it. Nor is
+ * a woken turn that went with its execution (`terminated`), as in an
+ * emergency stop: the session is active again only once a person resumed it.
  */
 const workStopped = sql<boolean>`(s.admission_state <> 'active'
   OR s.takeover_required_at IS NOT NULL OR s.source_deleted_at IS NOT NULL
@@ -725,7 +733,8 @@ const workStopped = sql<boolean>`(s.admission_state <> 'active'
       AND (s.context_restart_requested_at IS NULL
         OR t.created_at > s.context_restart_requested_at)
       AND (t.status <> 'cancelled' OR t.terminal_reason = 'stop_requested'
-        OR t.requester_auth ->> 'method' = 'wait')
+        OR (t.requester_auth ->> 'method' = 'wait'
+          AND t.terminal_reason IS DISTINCT FROM 'terminated'))
     ORDER BY t.sequence DESC LIMIT 1), false))`;
 
 // Read when asked: `surface` may load this module before `sessions` is.
@@ -789,6 +798,8 @@ async function waitsToJudge(
               WHEN 'budget' THEN w.next_check_at <= ${timestamp(now)}
               WHEN 'session_limit' THEN ${sessionLimitLifted(sessionBudget)}
               WHEN 'work_stopped' THEN ${sessionIdle(sql`s.id`)} AND NOT ${workStopped}
+              WHEN 'emergency_stopped' THEN ${sessionIdle(sql`s.id`)}
+                AND NOT ${workStopped} AND ${sessionGoneOnSinceStop()}
               ELSE ${sessionIdle(sql`s.id`)} AND ${personWroteSinceHeld()} END))))
       ORDER BY w.created_at, w.id`),
   );
@@ -1081,6 +1092,17 @@ async function resumeHeld(
   now: Date,
 ): Promise<WaitStep> {
   const { heldReason } = wait;
+  if (heldReason === "emergency_stopped") {
+    const { idle, stopped } = await workOf(tx, wait.place.sessionId);
+    if (!idle || stopped || !(await mayGoOnAfterStop(tx, wait))) return null;
+    // Read anew as things stand now, its failures counted from the start.
+    await moveWait(tx, wait.workspaceId, wait.id, {
+      to: "waiting",
+      nextCheckAt: now,
+      failureShapes: [],
+    });
+    return "waiting";
+  }
   if (heldReason === "budget") {
     const takes = budgetTakesAgentWork(
       await parts.budgetOf(tx, wait.workspaceId, wait.agentId),
@@ -1310,7 +1332,7 @@ export async function runWaitWakes(
 /**
  * Has the agent's waits held for its budget judged now, not when the next
  * budget month starts: in the transaction that set a budget which takes the
- * agent's work again.
+ * agent's work again. In id order, as an emergency stop locks them.
  */
 export async function recheckBudgetHeldWaits(
   tx: Database,
@@ -1318,9 +1340,12 @@ export async function recheckBudgetHeldWaits(
   agentId: string,
 ): Promise<void> {
   await tx.execute(sql`
-    UPDATE agent_waits SET next_check_at = clock_timestamp()
-    WHERE workspace_id = ${workspaceId}::uuid AND agent_id = ${agentId}::uuid
-      AND state = 'held' AND held_reason = 'budget'`);
+    UPDATE agent_waits w SET next_check_at = clock_timestamp()
+    FROM (SELECT id FROM agent_waits
+      WHERE workspace_id = ${workspaceId}::uuid AND agent_id = ${agentId}::uuid
+        AND state = 'held' AND held_reason = 'budget'
+      ORDER BY id FOR UPDATE) held
+    WHERE w.id = held.id`);
 }
 
 /**

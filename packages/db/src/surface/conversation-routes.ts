@@ -20,6 +20,7 @@ import {
   type AskRow,
   adoptSessionParent,
   askOfTurn,
+  askSubjectOf,
   handOffClosing,
   keptTurnRequest,
   lockedDeletedSource,
@@ -271,7 +272,7 @@ export function createPostgresConversationRoutes(
           JOIN conversations c ON c.id = t.conversation_id
           JOIN conversation_topics tp ON tp.id = t.topic_id
           -- A person's ask alone hands work on.
-          JOIN LATERAL ${askOfTurn} e ON true
+          JOIN LATERAL ${askOfTurn()} e ON true
           WHERE t.id = ${turnId}::uuid AND t.origin = 'm2'
             AND t.state = 'decided' AND t.decision = 'route_to_task'
             AND t.task_effect IS NULL`),
@@ -302,7 +303,7 @@ export function createPostgresConversationRoutes(
         },
         wokenBy: turn.woken_by,
         requesterUserId: turn.person_id,
-        subject: turn.slack_subject,
+        subject: askSubjectOf(turn, turn.installation_id),
         sources: turn.sources,
         dm:
           turn.conversation_kind === "dm" && turn.person_user_id !== null

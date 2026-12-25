@@ -884,6 +884,9 @@ describe("a wait armed", () => {
         kind: "pr_checks",
         pullRequestNumber: 412,
         endReason: reason,
+        expiresAt: expect.any(Date),
+        stopped: false,
+        atWork: false,
       });
       await cards.beginSend(card, 0);
       await cards.finish(card, {
@@ -902,6 +905,47 @@ describe("a wait armed", () => {
     expect(await cards.markDue()).toBe(0);
     await move({ to: "held", reason: "budget", now, nextCheckAt: null });
     expect(await cards.markDue()).toBe(0);
+  });
+
+  test("owes its line one redraw when an emergency stop holds the wait, and one when it goes on", async () => {
+    const cards = await postedLine();
+    const now = new Date();
+    const redrawn = async (rendered: "waitStopped" | "open" | "done") => {
+      expect(await cards.markDue()).toBe(1);
+      const [card] = await cards.claim({
+        limit: 5,
+        leaseMs: 60_000,
+        graceMs: 0,
+      });
+      if (card === undefined) throw new Error("no line to redraw");
+      const wait = await cards.wait(card);
+      await cards.beginSend(card, 0);
+      await cards.finish(card, {
+        rendered,
+        uncertainRev: card.uncertainRev,
+        windowMs: 0,
+      });
+      expect(await cards.markDue()).toBe(0);
+      return { was: card.rendered, wait };
+    };
+    await move({
+      to: "held",
+      reason: "emergency_stopped",
+      now,
+      nextCheckAt: null,
+    });
+    expect(await redrawn("waitStopped")).toMatchObject({
+      wait: { endReason: null, stopped: true },
+    });
+    await move({ to: "waiting", nextCheckAt: now });
+    expect(await redrawn("open")).toMatchObject({
+      was: "waitStopped",
+      wait: { endReason: null, stopped: false },
+    });
+    await move({ to: "ended", reason: "done", now });
+    expect(await redrawn("done")).toMatchObject({
+      wait: { endReason: "done" },
+    });
   });
 
   test("a line not posted before its wait ended is not posted", async () => {

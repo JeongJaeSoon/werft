@@ -1,6 +1,7 @@
 import { type SQL, type SQLWrapper, sql } from "drizzle-orm";
 import { authzDecisionsAuditSource } from "../access-control/index.ts";
 import { findPgError } from "../control-shared.ts";
+import { receiptRowShown } from "../extensions/index.ts";
 import type { Database } from "../queries.ts";
 import {
   auditExportMarks,
@@ -46,6 +47,8 @@ type AuditSource = {
   readonly at: string;
   /** More keys of a line, before `row`, read off the row `t`. */
   readonly beside?: SQL;
+  /** The row `t` as jsonb, where not all of it goes out as stored. */
+  readonly row?: SQL;
 };
 
 // Read when called: access-control's index may still be loading when this
@@ -53,7 +56,7 @@ type AuditSource = {
 function sourceOf(table: AuditExportTable): AuditSource {
   switch (table) {
     case "receipts":
-      return { table: receipts, at: "created_at" };
+      return { table: receipts, at: "created_at", row: receiptRowShown() };
     case "authz_decisions":
       return authzDecisionsAuditSource();
     case "tool_call_audits":
@@ -156,7 +159,7 @@ export async function pickAuditExportBundle(
           to_char(${at} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS at,
           json_build_object('table', ${table}::text, 'id', m.row_id,
             'version', m.version,${source.beside === undefined ? sql`` : sql` ${source.beside},`}
-            'row', to_jsonb(t))::text AS line
+            'row', ${source.row ?? sql`to_jsonb(t)`})::text AS line
         FROM head
         JOIN ${auditExportMarks} m ON ${due}
           AND m.workspace_id IS NOT DISTINCT FROM head.workspace_id

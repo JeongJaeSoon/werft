@@ -7,6 +7,7 @@ import type {
   WaitHeldCause,
   WaitHeldReason,
   WaitId,
+  WaitNoticeSubject,
   WaitState,
   WaitStopReason,
   WaitTargetKind,
@@ -54,6 +55,16 @@ export type WaitListed = {
   note: string | null;
   /** The last ones, oldest first. */
   events: InboundEvent[];
+};
+
+/** The wait an armed line tells of, as its redraw reads it. */
+export type SurfaceCardWait = WaitNoticeSubject & {
+  /** Null while it is open. */
+  endReason: WaitEndReason | null;
+  /** An emergency stop holds it. */
+  stopped: boolean;
+  /** Turned off while a turn it had started was at work. */
+  atWork: boolean;
 };
 
 export type WaitListScope = {
@@ -129,11 +140,16 @@ export interface WaitListStore {
   find(workspaceId: WorkspaceId, id: WaitId): Promise<WaitListed | null>;
   /**
    * Ends the wait for a person in the console, with its receipt in the same
-   * transaction; a turn it woke already runs on. When it had ended already:
-   * the row as it is and no receipt. Null when the workspace has none.
+   * transaction, and the turn it woke that has not started; one at work goes
+   * on to its end (`turnGoesOn`). When it had ended already: the row as it is
+   * and no receipt. Null when the workspace has none.
    */
   cancelAudited(
     input: { workspaceId: WorkspaceId; id: WaitId },
     audit: { principal: Principal; receiptId: string },
-  ): Promise<{ wait: WaitListed; receiptId: string | null } | null>;
+  ): Promise<{
+    wait: WaitListed;
+    receiptId: string | null;
+    turnGoesOn: boolean;
+  } | null>;
 }

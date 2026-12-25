@@ -12,8 +12,10 @@ import {
   type ConversationCallExecutor,
   type ConversationCallResult,
   providerLimited,
+  worthAskingAgain,
 } from "./conversation-call-executor.ts";
-import { askAgainAfter, type M1Release } from "./m1-judge.ts";
+import { answerObject, readJsonAnswer } from "./json-answers.ts";
+import { askAgainAfter, M1_ATTEMPTS, type M1Release } from "./m1-judge.ts";
 import type { M1Place } from "./m1-judgments.ts";
 import type {
   ChannelSummaryLine,
@@ -40,8 +42,8 @@ export const CHANNEL_SUMMARY_FOLD_LEASE_MS = 2 * 60_000;
 const FOLD_LAST_CALL_ROOM_MS = CONVERSATION_CALL_TIMEOUT_MS + 5_000;
 /** A fold's write tries at most this many times on a lost version compare. */
 export const CHANNEL_SUMMARY_FOLD_WRITE_ATTEMPTS = 3;
-/** One JSON object holding the folded line. */
-export const CHANNEL_SUMMARY_FOLD_MAX_TOKENS = 600;
+/** One JSON object holding the folded line, and room to think before it. */
+export const CHANNEL_SUMMARY_FOLD_MAX_TOKENS = 1_200;
 /** What the prompt asks the folded line to stay within. */
 const FOLDED_LINE_CHARS = 350;
 
@@ -85,16 +87,11 @@ export function foldData(lines: readonly Pick<ChannelSummaryLine, "text">[]) {
 // Only the line: who said it and where it came from are the server's.
 const answerSchema = z.object({ summary: z.string() }).strict();
 
+const FOLD_ANSWER = answerObject({ summary: { type: "string" } });
+
 /** The folded line, or null for an answer in any other shape. */
 export function parseFoldAnswer(text: string): string | null {
-  let value: unknown;
-  try {
-    value = JSON.parse(text.trim());
-  } catch {
-    return null;
-  }
-  const parsed = answerSchema.safeParse(value);
-  return parsed.success ? parsed.data.summary : null;
+  return readJsonAnswer(text, answerSchema)?.summary ?? null;
 }
 
 /** The channel whose summary is folded, and the agent folding it. */
@@ -156,7 +153,8 @@ export type SummaryFold =
  * the channel's summary held so one fold runs at a time and none more often
  * than CHANNEL_SUMMARY_FOLD_INTERVAL_MS. The gate is asked before the call and
  * again where the result is written. The provider's limit (providerLimited)
- * is waited out and the call made again while the hold has room for it. A failed or refused call leaves the
+ * is waited out and the call made again while the hold has room for it, and an
+ * answer that could not be read is asked for once more. A failed or refused call leaves the
  * summary as it is, which the context assembler keeps within its cap meanwhile.
  */
 export function createSummaryFolder(deps: {
@@ -204,6 +202,7 @@ export function createSummaryFolder(deps: {
           `fold-${randomUUID()}:summary`,
         );
         let result: ConversationCallResult<string>;
+        let unread = 0;
         for (let attempt = 1; ; attempt += 1) {
           result = await deps.executor.run({
             workspaceId: subject.workspaceId,
@@ -220,8 +219,17 @@ export function createSummaryFolder(deps: {
             maxTokens: CHANNEL_SUMMARY_FOLD_MAX_TOKENS,
             system: foldSystem(),
             messages: [{ role: "user", content: foldData(lines) }],
+            ...(release.jsonAnswers === true
+              ? { answerSchema: FOLD_ANSWER }
+              : {}),
             parse: parseFoldAnswer,
           });
+          if (worthAskingAgain(result)) {
+            unread += 1;
+            if (unread >= M1_ATTEMPTS || clock() > callsTill) break;
+            if (!(await deps.gate(subject))) return "gate_closed";
+            continue;
+          }
           if (!providerLimited(result)) break;
           // Waited as a judgment waits, while its hold leaves room for one
           // more call and the writes.

@@ -362,15 +362,22 @@ describe("`!restart`", () => {
   });
 
   test("a task that had not begun is told closed, not started over", async () => {
-    const { seen, done } = asked({
-      outcome: "restarted",
-      interrupted: false,
-      cancelled: 1,
-      closed: true,
-    });
+    const { seen, done } = asked(
+      {
+        outcome: "restarted",
+        interrupted: false,
+        cancelled: 1,
+        closed: true,
+      },
+      { items: [WAIT] },
+    );
     await done;
     expect(seen.thread).toMatchObject([
-      { notice: { message: "taskStoppedBeforeStart" } },
+      {
+        notice: { message: "taskStoppedBeforeStart" },
+        more: [{ message: "restartEnded", count: 1 }],
+        restarted: { items: [WAIT] },
+      },
     ]);
   });
 

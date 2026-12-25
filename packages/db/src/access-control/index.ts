@@ -60,6 +60,7 @@ export {
   heldRequesterKind,
   linkSpeaks,
   personalKeyOwner,
+  slackAccountOf,
   storedRequester,
 } from "./linked-slack-accounts.ts";
 export {

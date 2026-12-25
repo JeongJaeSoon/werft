@@ -52,14 +52,6 @@ spec:
           imagePullPolicy: {{ .Values.images.pullPolicy }}
           args: ["bun", "run", "apps/worker/src/conversation/main.ts"]
           env:
-            # Only for an api from before enrolment, which the runtime then
-            # takes it from; one that enrols it ignores it.
-            - name: CONVERSATION_RUNTIME_TOKEN
-              valueFrom:
-                secretKeyRef:
-                  name: {{ .Values.secrets.name }}
-                  key: CONVERSATION_RUNTIME_TOKEN
-                  optional: true
             - name: CONVERSATION_TOPICS_DIR
               value: /conversation
             - name: WORKER_GATEWAY_URL

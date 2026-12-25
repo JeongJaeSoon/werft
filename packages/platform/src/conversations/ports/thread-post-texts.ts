@@ -1,4 +1,9 @@
+import type { AuditAuthorKind } from "@werft-ai/contracts";
 import type { SourcePlace } from "../source-sets.ts";
+import type {
+  ConversationThreadRead,
+  ConversationThreadReader,
+} from "./conversation-read-tool-store.ts";
 
 /**
  * A chat post's text as the chat holds it now: `loading` while a slow read
@@ -8,7 +13,12 @@ import type { SourcePlace } from "../source-sets.ts";
  * before the post: asking of fewer posts at once reads it.
  */
 export type ThreadPostText =
-  | { state: "read"; text: string }
+  | {
+      state: "read";
+      text: string;
+      /** Set by an audit read alone, which leaves no author out. */
+      authorKind?: AuditAuthorKind;
+    }
   | {
       state: "loading" | "unavailable" | "deleted" | "not_loaded";
       /** Set on `unavailable` when the app can no longer read the channel. */
@@ -31,4 +41,31 @@ export interface ThreadPostTexts {
     /** `sentAt`: when Werft took it, an ISO timestamp. */
     posts: { ts: string; sentAt: string }[];
   }): Promise<Map<string, ThreadPostText>>;
+}
+
+export type AuditThreadPost = {
+  ts: string;
+  text: string;
+  /** Null for a post of a bot's own. */
+  authorKind: AuditAuthorKind | null;
+};
+
+/**
+ * Reads a chat thread whoever wrote in it and whoever shares its channel, for
+ * an audit read alone. It is no `ConversationThreadReader`, so what it reads
+ * cannot be handed to a turn's tools.
+ */
+export interface AuditThreadReader {
+  readEveryone(
+    input: Omit<
+      Parameters<ConversationThreadReader["read"]>[0],
+      "dm" | "continued"
+    >,
+  ): Promise<
+    | { outcome: "read"; posts: AuditThreadPost[]; next?: string }
+    | Extract<
+        ConversationThreadRead,
+        { outcome: "rate_limited" | "unavailable" }
+      >
+  >;
 }

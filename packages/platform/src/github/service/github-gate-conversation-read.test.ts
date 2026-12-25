@@ -216,6 +216,7 @@ function harness(
               ceilingRevision: state.ceilingRevision,
             },
       findDispatch: async () => null,
+      holdForRun: async () => true,
       recordReceipt: async (receipt) => {
         receipts.push(receipt);
         return `receipt-${receipts.length}`;
@@ -486,6 +487,7 @@ describe("conversationRead: refused, each door alone", () => {
       store: {
         context: async () => null,
         findDispatch: async () => null,
+        holdForRun: async () => true,
         recordReceipt: async () => "receipt",
         ownPullRequest: async () => null,
       },
@@ -702,6 +704,7 @@ describe("conversationRead: properties", () => {
       "api",
       "permissions",
       "repo",
+      "unit",
     ]);
     const clone = await gate.grant({ sessionId: SESSION, purpose: "clone" });
     expect(

@@ -234,6 +234,23 @@ describe("에이전트 대화 탭의 지켜보는 일", () => {
       "12월 21일까지 세션이 다시 움직이면 저절로 이어서 합니다.",
     ],
     [
+      "an emergency stop",
+      { state: "held", held_reason: "emergency_stopped" },
+      "긴급 정지로 멈춤",
+      "정지를 풀어도 저절로 이어지지 않습니다. 풀린 뒤 12월 21일까지",
+    ],
+    [
+      "its time running out in an emergency stop",
+      {
+        state: "ended",
+        held_reason: "emergency_stopped",
+        end_reason: "expired",
+        ended_at: "2026-12-21T03:00:30.000Z",
+      },
+      "12월 21일 · 기한이 지남",
+      "긴급 정지",
+    ],
+    [
       "a woken turn at work",
       { state: "waking" },
       "이어서 하는 중",
@@ -693,16 +710,25 @@ describe("에이전트 대화 탭의 지켜보는 일", () => {
       wait(),
       "에이전트가 이 PR을 더 기다리지 않습니다.",
       "기다리기를 껐습니다.",
+      {},
+    ],
+    [
+      "wait with work under way",
+      wait(),
+      "에이전트가 이 PR을 더 기다리지 않습니다.",
+      "기다리기를 껐습니다. 지금 하던 일은 끝까지 합니다.",
+      { turn_goes_on: true },
     ],
     [
       "follow-up",
       followUp(),
       "에이전트가 이 스레드를 다시 확인하지 않습니다.",
       "리마인드를 껐습니다.",
+      {},
     ],
   ] as const)(
     "turning a %s off asks once, posts it, reads the list again and says so",
-    async (_kind, watch, body, said) => {
+    async (_kind, watch, body, said, more) => {
       const path =
         watch.type === "wait"
           ? cancelWait(watch.wait.id)
@@ -717,6 +743,7 @@ describe("에이전트 대화 탭의 지켜보는 일", () => {
               ? { wait: watch.wait }
               : { follow_up: { ...watch.follow_up, withheld: false } }),
             receipt_id: crypto.randomUUID(),
+            ...more,
           });
         },
       });

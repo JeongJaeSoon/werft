@@ -183,6 +183,8 @@ export type StoppedWaitService = ReturnType<typeof createStoppedWaitService>;
  * Turns a wait off as `caller`: a signed-in person, or the one linked to the
  * Slack account that pressed [Turn off]. For the person who asked, and for
  * those with `routine.manage` on the agent, which no one has in Slack.
+ * `inThread`: they pressed it in the wait's own thread and may write there.
+ * No one views a conversation as Slack's caller, so that says they see it.
  */
 export function createWaitCancel({
   authorization,
@@ -191,7 +193,11 @@ export function createWaitCancel({
   authorization: AuthorizationPolicy;
   waits: Pick<WaitListStore, "find" | "cancelAudited">;
 }) {
-  return async (caller: Caller, id: WaitId): Promise<CancelWaitResponse> => {
+  return async (
+    caller: Caller,
+    id: WaitId,
+    { inThread = false } = {},
+  ): Promise<CancelWaitResponse> => {
     const person =
       (caller.actor?.linkedAccount && caller.actor.userId) ||
       watchReaderOf(caller);
@@ -206,10 +212,11 @@ export function createWaitCancel({
             kind: "session",
             id: place.sessionId,
           })
-        : await wouldAllow(authorization, caller, "conversation.view", {
+        : inThread ||
+          (await wouldAllow(authorization, caller, "conversation.view", {
             kind: "conversation",
             id: place.conversationId,
-          });
+          }));
     if (!seen) throw NOT_FOUND();
     const asker =
       wait.askedBy.kind === "user" &&
@@ -234,7 +241,11 @@ export function createWaitCancel({
       { principal: caller, receiptId: randomUUID() },
     );
     if (result === null) throw NOT_FOUND();
-    return { wait: waitItem(result.wait), receipt_id: result.receiptId };
+    return {
+      wait: waitItem(result.wait),
+      receipt_id: result.receiptId,
+      ...(result.turnGoesOn && { turn_goes_on: true as const }),
+    };
   };
 }
 

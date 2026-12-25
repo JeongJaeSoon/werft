@@ -443,18 +443,20 @@ describe("a woken turn a budget or limit refused, though the read said it would 
     },
   );
 
-  test("one that armed the wait again is held once for it, and goes on once raised", async () => {
+  test("one that armed the wait again is held once for it, and goes on once raised, each time", async () => {
     const id = await armedWait(db, world);
     await readPassed(id);
     await wake();
-    await rearm();
-    await refused({ session_limit: "spend" });
-    await readPassed(id);
-    expect(await wake()).toMatchObject({ held: 1 });
-    await raiseLimit(51);
-    expect(await wake()).toMatchObject({ waiting: 1 });
-    await readPassed(id);
-    expect(await wake()).toMatchObject({ woken: 1 });
+    for (const costUsd of [51, 52]) {
+      await rearm();
+      await refused({ session_limit: "spend" });
+      await readPassed(id);
+      expect(await wake()).toMatchObject({ held: 1 });
+      await raiseLimit(costUsd);
+      expect(await wake()).toMatchObject({ waiting: 1 });
+      await readPassed(id);
+      expect(await wake()).toMatchObject({ woken: 1 });
+    }
   });
 });
 

@@ -40,6 +40,14 @@ export const EGRESS_CONNECTION_DENIAL_REASONS = [
   "place",
   "no_key",
   "key_unusable",
+  /** A request that writes carried the session's GitHub token, which reads. */
+  "github_read_only",
+  /** No GitHub App token could be issued for the session's repositories. */
+  "github_unavailable",
+  /** Whoever asked for the work can no longer use the session. */
+  "access_lost",
+  /** The agent's monthly budget is 0 or spent. */
+  "budget_spent",
 ] as const;
 export type EgressConnectionDenialReason =
   (typeof EGRESS_CONNECTION_DENIAL_REASONS)[number];

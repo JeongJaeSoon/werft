@@ -212,7 +212,9 @@ const within = (inner: readonly string[], outer: readonly string[]) => {
 /**
  * Carries out a recorded delete in a restored database: the rows made by its
  * time, and the channel's summary whole. Names nobody and writes no receipt,
- * as the record does not say who. False when it was already.
+ * as the record does not say who. False when it was already;
+ * "other_workspace", and nothing done, when the conversation is not of the
+ * record's.
  *
  * Marked applied last, so that a start cut short before the sessions stopped
  * does it over.
@@ -220,7 +222,15 @@ const within = (inner: readonly string[], outer: readonly string[]) => {
 export async function deleteConversationRecordsAgain(
   db: Database,
   record: ConversationRecordsDeletionRecord,
-): Promise<boolean> {
+): Promise<boolean | "other_workspace"> {
+  const [conversation] = rowsOf<{ workspace_id: string }>(
+    await db.execute(sql`
+      SELECT workspace_id FROM conversations
+      WHERE id = ${record.conversation_id}::uuid`),
+  );
+  if (conversation && conversation.workspace_id !== record.workspace_id) {
+    return "other_workspace";
+  }
   await removeConversationRecords(db, {
     conversationId: record.conversation_id,
     upTo: record.at,

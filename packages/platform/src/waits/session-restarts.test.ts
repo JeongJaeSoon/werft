@@ -41,8 +41,11 @@ const person = (id: string) =>
 const authorization: AuthorizationPolicy = {
   authorize: async ({ action, subject }: AuthorizationRequest) => {
     const id = subject.principal?.id;
+    // A key of the workspace's too, by the workspace's id.
     const allowed =
-      id === WRITER || (id === READER && action === "session.read");
+      id === WRITER ||
+      id === WORKSPACE ||
+      (id === READER && action === "session.read");
     return {
       outcome: allowed ? "allow" : "deny",
       reason_code: "role",
@@ -80,6 +83,7 @@ describe("a session's restarts", () => {
       at,
       by: null,
       throughTurn: 0,
+      closed: false,
       stoppedTurn: false,
       requestsCancelled: 0,
       items: [{ type: "follow_up", id: ITEM.id, until: at, block: "past" }],
@@ -102,20 +106,42 @@ describe("a session's restarts", () => {
     expect(await codeOf(restarts.list(stranger, SESSION))).not.toBe("ok");
   });
 
-  test("arming again is for a signed-in person who may write in the session", async () => {
+  /** Whoever pressed in Slack, as their linked person or as no one. */
+  const inSlack = (linked: boolean) => {
+    const caller = person(WRITER);
+    const principal = { kind: "installation", id: WRITER } as never;
+    return {
+      ...caller,
+      subject: { ...caller.subject, principal },
+      actor: {
+        ...(caller.actor as NonNullable<typeof caller.actor>),
+        principal,
+        ...(linked && {
+          linkedAccount: { id: crypto.randomUUID(), revision: 1 },
+        }),
+      },
+    };
+  };
+
+  test("[보안] arming again is for a person signed in or linked in Slack who may write in the session, and for no key", async () => {
     const { restarts, pressed } = service({});
     for (const caller of [
       person(READER),
       person(crypto.randomUUID()),
       testCaller(WORKSPACE),
+      inSlack(false),
     ]) {
       expect(await codeOf(restarts.rearm(caller, SESSION, ITEM))).toBe(
         "FORBIDDEN",
       );
     }
     expect(pressed).toEqual([]);
-    await codeOf(restarts.rearm(person(WRITER), SESSION, ITEM));
-    expect(pressed).toMatchObject([{ sessionId: SESSION, ...ITEM }]);
+    for (const caller of [person(WRITER), inSlack(true)]) {
+      await codeOf(restarts.rearm(caller, SESSION, ITEM));
+      expect(pressed.splice(0)).toMatchObject([
+        { sessionId: SESSION, ...ITEM },
+      ]);
+    }
   });
 
   test("a press that armed answers its receipt, and one that did not the reason", async () => {

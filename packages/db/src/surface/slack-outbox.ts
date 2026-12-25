@@ -35,7 +35,6 @@ import type {
 } from "@werft-ai/platform";
 import {
   SURFACE_EDIT_RATE_LIMITED_CODE,
-  SURFACE_OUTBOX_KIND_VALUES,
   SURFACE_PROGRESS_EDIT_INTERVAL_MS,
   SURFACE_PROGRESS_EDIT_SPACING_MS,
   SURFACE_PROGRESS_STOPPED_CODE,
@@ -199,12 +198,18 @@ import {
   heldRowPlace,
   mirrorPosted,
 } from "./slack-input-holds.ts";
-import { entry, rateBlocks, rowOf } from "./slack-outbox-entry.ts";
+import {
+  outboxRowDue,
+  rateBlocks,
+  rowsBehindInThread,
+} from "./slack-outbox-due.ts";
+import { entry, rowOf } from "./slack-outbox-entry.ts";
 import {
   cardReadsOf,
+  noWaitEnded,
   pressedCardOf,
   promptCardOf,
-  waitOpen,
+  stopUntold,
 } from "./slack-prompt-card.ts";
 import { ms, type Raw, released, SENT_CARD } from "./slack-shared.ts";
 import {
@@ -417,14 +422,13 @@ const requestWaits = (db: Database, alias: Exclude<OutboxAlias, "st">) => {
   WHEN ${row}.kind IN ('task_proposal', 'routine_proposal') THEN ${proposalStateOfTurn(
     sql`${row}.conversation_turn_id`,
   )} IS DISTINCT FROM 'expired'
-  WHEN ${row}.body ->> 'wait_id' IS NOT NULL THEN ${waitOpen(sql`${row}.body ->> 'wait_id'`)}
-  ELSE true END
+  ELSE ${noWaitEnded(row)} END
 )`;
 };
 
-// Every CardChoice: the card still waits on its request.
+// Every CardChoice, and `waitStopped`: the card still waits on its request.
 const CHOICES = sql.raw(
-  "('open', 'reject_only', 'open_requester_left', 'reject_only_requester_left')",
+  "('open', 'reject_only', 'open_requester_left', 'reject_only_requester_left', 'waitStopped')",
 );
 
 const SHOWS_CHOICE = sql`coalesce(o.settle_rendered, 'open') IN ${CHOICES}`;
@@ -482,7 +486,7 @@ function createPostgresSlackCardSettleStore(
     markDue() {
       return markDueWhere(
         sql`o.settle_state IS NULL AND ${SHOWS_CHOICE}
-          AND NOT ${requestWaits(db, "o")}`,
+          AND (NOT ${requestWaits(db, "o")} OR ${stopUntold})`,
       );
     },
 
@@ -2176,26 +2180,27 @@ export function createPostgresSlackOutboxStore(
         })
         .where(
           sql`${t.id} IN (
-            SELECT c.id FROM slack_outbox c
-            -- A kind a later release added waits for an image that sends it.
-            WHERE c.status = 'pending' AND c.kind IN (${sqlLiterals(SURFACE_OUTBOX_KIND_VALUES)})
-              AND (c.claim_token IS NULL OR c.lease_expires_at <= now())
-              AND (c.next_attempt_at IS NULL OR c.next_attempt_at <= now())
-              AND c.held_for_input_id IS NULL
-              AND NOT EXISTS (${rateBlocks(sql.raw("c"))})
+            WITH behind AS MATERIALIZED (${rowsBehindInThread})
+            SELECT c.id
+            -- The rows due, in order before the rest is asked of them, so it
+            -- is asked of the first until enough are found, not of every row
+            -- that waits: OFFSET 0 keeps the planner from merging the two,
+            -- and CASE from joining what it asks.
+            FROM (
+              SELECT due.id, due.seq FROM slack_outbox due
+              WHERE ${outboxRowDue(sql.raw("due"))}
+              ORDER BY due.seq OFFSET 0
+            ) o
+            JOIN slack_outbox c ON c.id = o.id
+            -- Whether it is due is asked again of the row once it is locked.
+            WHERE CASE WHEN ${outboxRowDue(sql.raw("c"))} THEN
+              NOT EXISTS (${rateBlocks(sql.raw("c"))})
               -- What a session told of other channels says waits for what it
               -- said before in the thread: each is asked about on its own. The
               -- threads' waiting rows are read once, and only for such a row.
               AND (NOT EXISTS (
                   SELECT 1 ${fromToldSession("c")})
-                OR c.id NOT IN (SELECT w.id FROM (
-                  SELECT o.id, o.seq > min(o.seq) FILTER (WHERE o.kind <> 'progress')
-                    OVER (PARTITION BY o.session_link_id) AS behind
-                  FROM slack_outbox o
-                  WHERE o.status IN ('pending', 'sending')
-                    AND o.session_link_id IS NOT NULL
-                    AND o.held_for_input_id IS NULL) w
-                  WHERE w.behind))
+                OR c.id NOT IN (SELECT id FROM behind))
               -- An emergency stop's line goes after every send of its agent
               -- to the channel already under way through an install it covers,
               -- a send's own retries included, is done or its lease is.
@@ -2227,7 +2232,8 @@ export function createPostgresSlackOutboxStore(
                       AND p.lease_expires_at > now())
                     OR p.next_attempt_at > now())
               ))
-            ORDER BY c.seq
+              ELSE false END
+            ORDER BY o.seq
             LIMIT ${limit}
             FOR UPDATE OF c SKIP LOCKED
           )`,

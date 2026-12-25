@@ -409,6 +409,7 @@ function close(
         },
       }),
     } as never,
+    branches: unused,
     catalog: CATALOG as never,
     redact: (line: string) => line,
     attribution: unused,

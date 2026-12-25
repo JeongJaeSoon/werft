@@ -141,12 +141,15 @@ export interface ConversationTurnQueue {
    * take none of it. A runtime may hold turns of several topics at once.
    * The turn's permit lasts from here to the lease's end, however long it
    * waited. The lease records the caller's token.
+   * With `firstBeatMs` it runs out that soon unless a beat comes for it first;
+   * the turn is told, and its beats keep to, its whole length all the same.
    */
   lease(
     input: {
       runtimeId: ConversationRuntimeId;
       now: Date;
       leaseMs: number;
+      firstBeatMs?: number;
     } & ConversationRuntimeTokenCaller,
   ): Promise<ConversationRuntimeTurn | null>;
   /**

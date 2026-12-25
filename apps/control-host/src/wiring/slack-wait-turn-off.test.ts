@@ -4,7 +4,9 @@ import type { UserId, WaitId } from "@werft-ai/contracts";
 import {
   createPostgresConversationStore,
   createPostgresWaitListStore,
+  createPostgresWaitReadStore,
   type Database,
+  runWaitWakes,
 } from "@werft-ai/db";
 import {
   FOLLOW_UP_CHANNEL,
@@ -15,6 +17,9 @@ import {
 import { fixtureSessionThread } from "@werft-ai/db/testing/session-thread";
 import {
   armedWait,
+  checksSeen,
+  endTurn,
+  WAIT_SESSION_BUDGET,
   type WaitWorld,
   waitWorld,
 } from "@werft-ai/db/testing/waits";
@@ -137,7 +142,20 @@ test("the person who asked turns it off once, from its own channel", async () =>
   expect(await press()).toBe("already_ended");
 });
 
-test("one armed in a thread is turned off there by the person who asked, while they may see its conversation", async () => {
+test("turned off while a turn it woke runs, the press hears that the work goes on", async () => {
+  const reads = createPostgresWaitReadStore(db);
+  const [due] = await reads.claimDue({ limit: 1, leaseMs: 60_000 });
+  if (due === undefined) throw new Error("the wait is not due");
+  await reads.record(due, checksSeen(["unit"]));
+  await runWaitWakes(db, WAIT_SESSION_BUDGET, (_, error) => {
+    throw error;
+  });
+  await endTurn(db, world.sessionId, 2, "running");
+  expect(await press()).toBe("turned_off_at_work");
+  expect(await press()).toBe("already_ended");
+});
+
+test("one armed in a thread is turned off there by the person who asked, while they may write there: no one views a conversation from Slack", async () => {
   const { id: conversationId } = await createPostgresConversationStore(
     db,
   ).findOrCreateConversation({
@@ -156,9 +174,10 @@ test("one armed in a thread is turned off there by the person who asked, while t
   });
   const there = { teamId: FOLLOW_UP_TEAM, channelId: FOLLOW_UP_CHANNEL };
   expect(await press()).toBe("unavailable");
+  allowed = [];
   expect(await press(there)).toBe("refused");
   expect(await stateOf()).toBe("waiting");
-  allowed.push("conversation.view");
+  allowed = ["session.submit"];
   const asker = presser;
   presser = linked(crypto.randomUUID());
   expect(await press(there)).toBe("refused");

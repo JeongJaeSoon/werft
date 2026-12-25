@@ -19,6 +19,7 @@ import {
 } from "./conversation-turns.ts";
 import {
   MENTION_TURN_ATTEMPTS,
+  MENTION_TURN_CALL_SETTLE_WAIT_MS,
   MENTION_TURN_OUTSIDE_RETRY,
   MENTION_TURN_PLACE_RETRY_MS,
   type MentionTurnAttempt,
@@ -101,6 +102,7 @@ function pass(options: {
           placeHeldMs: 0,
           endedAt: new Date(T0),
           wentOut: false,
+          called: true,
           callInFlight: false,
           waitedOnProvider: false,
           callTooLarge: false,
@@ -112,6 +114,7 @@ function pass(options: {
           calls.push(`tell ${line} ${short(turnId)}`);
           return "enqueued";
         },
+        closeCalls: log("closeCalls"),
         letGo: log("letGo"),
         keepUnanswered: log("keepUnanswered"),
         forgetUnanswered: async () => 0,
@@ -260,6 +263,79 @@ describe("a mention's tries that end outside the model", () => {
         9,
         28 * MIN + 40_000,
       ]);
+    }
+  });
+
+  test("a turn lost before it made a model call is tried again at once, its lease's end alone and the first such try alone", async () => {
+    const retriedAt = async (
+      reason: "lease_expired" | "engine_failed" | "not_taken",
+      attempt: Partial<MentionTurnAttempt>,
+    ) => {
+      for (let at = T0; ; at += 1_000) {
+        const { run } = pass({
+          due: [dueOf()],
+          at,
+          queued: { outcome: "failed", reason },
+          attempt: () => ({ counted: 0, outsideTries: 1, ...attempt }),
+        });
+        if ((await run()).retried === 1) return at - T0;
+      }
+    };
+    expect(await retriedAt("lease_expired", { called: false })).toBe(0);
+    expect(await retriedAt("lease_expired", { called: true })).toBe(10_000);
+    expect(
+      await retriedAt("lease_expired", { called: false, outsideTries: 2 }),
+    ).toBe(30_000);
+    for (const reason of ["engine_failed", "not_taken"] as const) {
+      expect(await retriedAt(reason, { called: false })).toBe(10_000);
+    }
+  });
+
+  test("a try with a call still out is waited for 30 s; then one whose engine failed has the call closed and is tried again at its gap, its own second call refused beside the first or not, and any other end gives up", async () => {
+    const wait = MENTION_TURN_CALL_SETTLE_WAIT_MS;
+    const passAt = async (
+      ms: number,
+      queued: ConversationTurnOutcome,
+      more: { outsideTries?: number; refusal?: "concurrency" } = {},
+    ) => {
+      const { run, calls } = pass({
+        due: [dueOf()],
+        at: T0 + ms,
+        queued,
+        ...(more.refusal === undefined ? {} : { refusal: more.refusal }),
+        attempt: () => ({
+          counted: 0,
+          outsideTries: more.outsideTries ?? 1,
+          callInFlight: true,
+        }),
+      });
+      const { retried, gaveUp } = await run();
+      const closed = calls.findIndex((call) => call.startsWith("closeCalls"));
+      const next = calls.findIndex((call) => call.startsWith("retry "));
+      return {
+        retried,
+        gaveUp,
+        closed: closed >= 0 && (next < 0 || closed < next),
+      };
+    };
+    const waits = { retried: 0, gaveUp: 0, closed: false };
+    const goes = { retried: 1, gaveUp: 0, closed: true };
+
+    expect(await passAt(wait - 1, engineFailed)).toEqual(waits);
+    expect(await passAt(wait, engineFailed)).toEqual(goes);
+    const refused = { refusal: "concurrency" } as const;
+    expect(await passAt(wait - 1, engineFailed, refused)).toEqual(waits);
+    expect(await passAt(wait, engineFailed, refused)).toEqual(goes);
+    // The third such try's gap, a minute, is longer than the wait.
+    expect(await passAt(wait, engineFailed, { outsideTries: 3 })).toEqual({
+      ...waits,
+      closed: true,
+    });
+    expect(await passAt(MIN, engineFailed, { outsideTries: 3 })).toEqual(goes);
+    for (const reason of ["time_limit", "runtime_failed"] as const) {
+      const ended = { outcome: "failed", reason } as const;
+      expect(await passAt(wait - 1, ended)).toEqual(waits);
+      expect(await passAt(wait, ended)).toEqual({ ...waits, gaveUp: 1 });
     }
   });
 
@@ -659,6 +735,7 @@ describe("unasked turns placed again, with the queue's order", () => {
                     placeHeldMs: 0,
                     endedAt: new Date(clock - MENTION_TURN_PLACE_RETRY_MS),
                     wentOut: false,
+                    called: true,
                     callInFlight: false,
                     waitedOnProvider: false,
                     callTooLarge: false,
@@ -670,6 +747,7 @@ describe("unasked turns placed again, with the queue's order", () => {
                   said.push(`${line} ${turnId}`);
                   return "enqueued";
                 },
+                closeCalls: async () => {},
                 letGo: async () => {},
                 keepUnanswered: async () => {},
                 forgetUnanswered: async () => 0,

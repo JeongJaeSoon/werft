@@ -21,7 +21,10 @@ import {
   INCOMPATIBLE_CHECKPOINT_REASON,
   RUNTIME_RETIRED_REASON,
 } from "./restore-failures.ts";
-import { OWN_INPUT_STOPPED_REASON } from "./stop-control.ts";
+import {
+  OWN_INPUT_STOPPED_REASON,
+  WAIT_TURNED_OFF_REASON,
+} from "./stop-control.ts";
 import { START_FRESH_REASON } from "./stopped-before-answer.ts";
 
 /**
@@ -65,6 +68,7 @@ const TURN_REASON_CODES: readonly string[] = [
   "terminated",
   "stop_requested",
   OWN_INPUT_STOPPED_REASON,
+  WAIT_TURNED_OFF_REASON,
   "execution_gone",
   "operator_abandoned",
   "operator_confirmed",

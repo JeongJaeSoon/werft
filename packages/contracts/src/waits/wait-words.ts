@@ -38,6 +38,9 @@ export const WAIT_HELD_REASON_VALUES = [
   "session_limit",
   // Its session waits on a person, stopped, or has a turn cut off.
   "work_stopped",
+  // An emergency stop of its agent, channel or workspace. Turning that on
+  // again does not lift it: a person who asks for more there does.
+  "emergency_stopped",
 ] as const;
 export type WaitHeldReason = (typeof WAIT_HELD_REASON_VALUES)[number];
 
@@ -105,7 +108,7 @@ export type RearmBlock = (typeof REARM_BLOCK_VALUES)[number];
 
 /** The holds and ends the person who asked must hear of: they may have to act. */
 export type WaitStopReason =
-  | Exclude<WaitHeldReason, "work_stopped">
+  | Exclude<WaitHeldReason, "work_stopped" | "emergency_stopped">
   | Extract<WaitEndReason, "expired" | "asker_gone" | "needs_person">;
 
 // The inbound event box: one row for each thing from outside on its way to

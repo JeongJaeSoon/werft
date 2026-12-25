@@ -24,7 +24,12 @@ import {
   sessionIsPrivate,
 } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
-import { getWait } from "../waits/index.ts";
+import {
+  getWait,
+  heldByStop,
+  waitHeldByStop,
+  workWentOn,
+} from "../waits/index.ts";
 import { slackSessionThreadNotices } from "./model-cut-notices.ts";
 
 /**
@@ -152,14 +157,23 @@ const introductionCardOf = (db: Database, outboxId: string) =>
   proposalsOfCard(db, outboxId, sql`o.kind = 'channel_introduction'`);
 
 /**
- * Whether the wait an outbox row's line tells of, by its id, is still open:
- * the line keeps its [Turn off] until then, and one not posted by then is
- * not posted at all.
+ * Whether the wait the line in outbox row `row` tells of is still open, and
+ * true of any other row: the line keeps its [Turn off] until then, and one
+ * not posted by then is not posted at all.
  */
-export const waitOpen = (waitId: SQL): SQL => sql`EXISTS (
+export const noWaitEnded = (row: SQL): SQL => sql`(
+  ${row}.body ->> 'wait_id' IS NULL OR EXISTS (
     SELECT 1 FROM agent_waits w
-    WHERE w.id = (${waitId})::uuid AND w.state <> 'ended'
-  )`;
+    WHERE w.id = (${row}.body ->> 'wait_id')::uuid AND w.state <> 'ended'))`;
+
+/**
+ * Whether the line in outbox row `o` says that an emergency stop holds its
+ * wait when none does, or the other way round.
+ */
+export const stopUntold = sql`(o.body ->> 'wait_id' IS NOT NULL
+  AND EXISTS (SELECT 1 FROM agent_waits w
+    WHERE w.id = (o.body ->> 'wait_id')::uuid AND ${waitHeldByStop})
+    <> (coalesce(o.settle_rendered, 'open') = 'waitStopped'))`;
 
 /** What the redraw of a card that no prompt asks for reads. */
 export const cardReadsOf = (
@@ -173,12 +187,16 @@ export const cardReadsOf = (
         ? null
         : await getWait(db, workspaceId as WorkspaceId, body.wait_id);
     if (wait === null) return null;
-    const { target, endReason } = wait;
+    const { target, endReason, expiresAt } = wait;
     return {
       kind: target.kind,
       pullRequestNumber:
         target.kind === "slack_reply" ? null : target.pullRequestNumber,
+      expiresAt,
       endReason,
+      stopped: heldByStop(wait),
+      atWork:
+        endReason === "cancelled_by_person" && (await workWentOn(db, wait.id)),
     };
   },
 });

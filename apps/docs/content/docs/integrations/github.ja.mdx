@@ -27,11 +27,11 @@ Werft はリポジトリの資格情報を worker に渡さない。clone は wo
 | **レビュー承認** | オフ | レビュー承認用 App: `contents: read`、`pull_requests: write` |
 | **自分の PR をマージ** | オフ | 作成用 App: `contents: write`、`pull_requests: read` |
 
-各機能はワークスペース上限とエージェントの GitHub タブの両方がオンのときだけ動く。オフの機能は人への承認に回らず、理由コード（`workflows_off`、`actions_off`、`review_off`、`merge_off`、REST で上限超過時は `over_workspace_ceiling`）で拒否される。**自分の PR をマージ** はコンソールの GitHub 設定で切り替え、そのセッションが開いた PR だけを ruleset バイパスなし（`bypass_rules: false`）で squash マージする。
+各機能はワークスペース上限とエージェントの GitHub タブの両方がオンのときだけ動く。オフの機能は人への承認に回らず、理由コード（`workflows_off`、`actions_off`、`review_off`、`merge_off`、REST で上限超過時は `over_workspace_ceiling`）で拒否される。**自分の PR をマージ** はコンソールの GitHub 設定で切り替え、そのセッションが開いた PR だけを ruleset バイパスなし（`bypass_rules: false`）で squash マージする。[シークレットの検査](#secret-check)の設定ファイルを変える PR はマージしない。
 
-### 既定ブランチの保護
+### 既定ブランチの保護 [#default-branch-protection]
 
-プラットフォームはセッション専用ブランチ（`agent/<session-id>` または `agent/<session-id>-<suffix>`）にだけ push し、既定ブランチは拒否する。GitHub 側でも ruleset で保護しておく。
+push リクエストはセッション専用ブランチ（`agent/<session-id>` または `agent/<session-id>-<suffix>`）にだけ push します。[セッション内の `git push`](#git-push) は、ほかの名前のブランチにも push します。どちらも既定ブランチと、リポジトリに指定したブランチは拒否します。GitHub 側でも ruleset で保護し、エージェントが変更してはいけないほかのブランチ（例: `release/*`）も同じ ruleset に入れてください。
 
 1. リポジトリの **Settings → Rules → Rulesets → New branch ruleset** で Target を `Include default branch` にする。
 2. **Restrict updates**、**Restrict deletions**、**Block force pushes**、必要に応じて **Require a pull request before merging** をオンにする。
@@ -49,7 +49,7 @@ clone・push・PR でインストールトークンの発行に失敗すると�
 | `404` | 対象リポジトリがその App インストールに含まれているか |
 | `422` | リポジトリ名の形式 |
 
-API コンテナから `api.github.com:443`、egress プロキシから `github.com:443` への通信を許可する。`github.com` はワークスペースの[許可するアドレス](/agents/network-access)に入れない。
+API コンテナと egress プロキシの両方から、`api.github.com:443` と `github.com:443` への通信を許可する。`github.com` はワークスペースの[許可するアドレス](/agents/network-access)に入れない。
 
 ### GitHub Enterprise Server
 
@@ -115,7 +115,12 @@ curl -sS "$API/v1/sessions/$SID/push-requests/$PUSH_ID/pull-request/comments" \
 <a id="approved-tool-calls" />
 ### 人が承認したツール呼び出し
 
-マージ、レビュー承認、workflow 実行のように人の承認が要るツールは、ワーカーがエンジンの承認段階を飛ばしてサーバーを直接呼んでも、サーバーが実行直前に承認記録を確かめ直す。承認した人がその時点でもそのセッションで承認できなければならない。エージェント管理者から外れた、ワークスペースを去った、非公開チャンネルを抜けた人はもう承認できない。Slack で押したチャンネルはこの判定の代わりにならない。拒否されるとエージェントはツール結果として `forbidden` と理由コードを受け取る。
+マージ、レビュー承認、workflow 実行を誰が判定するかは、セッションの[権限モード](/agents/permissions)によって異なる。
+
+- **`auto`**（Claude モデル）: エンジンの分類器が判定する。ユーザーがその会話で頼んだマージなら、人にもう一度確認せずに実行されることがあり、サーバーも承認記録を確認しない。サーバーが確認するのは、機能スイッチ、このセッションが開いた PR かどうか、GitHub の check と ruleset だけである。人が必ず確認すべきリポジトリでは、**自分の PR をマージ**をオフにするか、GitHub の ruleset でレビューを必須にする。
+- **`default`**（そのほかのモデル）: 人が承認しなければ実行されず、サーバーが次のとおり承認記録を確かめ直す。
+
+`default` モードでこれらのツールは、ワーカーがエンジンの承認段階を飛ばしてサーバーを直接呼んでも、サーバーが実行直前に承認記録を確かめ直す。承認した人がその時点でもそのセッションで承認できなければならない。エージェント管理者から外れた、ワークスペースを去った、非公開チャンネルを抜けた人はもう承認できない。Slack で押したチャンネルはこの判定の代わりにならない。拒否されるとエージェントはツール結果として `forbidden` と理由コードを受け取る。
 
 | 理由コード | 意味 | すること |
 | --- | --- | --- |
@@ -125,6 +130,52 @@ curl -sS "$API/v1/sessions/$SID/push-requests/$PUSH_ID/pull-request/comments" \
 すでに実行された呼び出しは取り消さない。権限の判定がエラーで終わっても承認できないものとみなして拒否する。運用者がストレージ障害と見分けられるよう、サーバーログに警告が 1 行残る（セッション id、リクエスト id、エラー名を載せ、エラーメッセージは載せない）。
 
 <a id="push가-거절되는-경우" />
+## セッション内の `gh` と `git push` [#session-github]
+
+共有セッションでは、エージェントは `gh`、スクリプト、`git` でも GitHub を使います。このとき GitHub に見える名前は作成用の GitHub App で、本物の token はセッションの中に入りません。エージェントの GitHub がオンで、リポジトリが `github.com` にある場合です。
+
+| 操作 | GitHub に見える名前 | キーが付く場所 | 記録 | 止めるもの |
+| --- | --- | --- | --- | --- |
+| clone・fetch | App | egress プロキシ | 接続記録 | エージェントでオンにしていないリポジトリ |
+| `git push` | App | サーバー | `push` receipt | [下記](#git-push) |
+| PR の作成・編集・コメント・レビュー・マージ | App | サーバー（内蔵 `github` ツール） | receipt | 機能スイッチ、ツール権限、人の承認 |
+| REST の読み取り（`gh api`、`gh pr view`） | App、読み取り専用 token | egress プロキシ | リクエストごとに 1 行 | `GET`・`HEAD` 以外のメソッド |
+| GraphQL（`POST /graphql`） | App、読み取り専用 token | egress プロキシ | リクエストごとに 1 行 | 書き込み権限のない token だけが付きます |
+| Actions の実行・再実行 | App | サーバー（内蔵 `github` ツール） | receipt | **workflow の直接実行** スイッチ、許可した workflow、[エージェントが push またはマージしたブランチ](#git-push) |
+
+ほかの種類のセッションは次のとおりです。
+
+| セッション | clone | push | PR | REST・GraphQL | Actions |
+| --- | --- | --- | --- | --- | --- |
+| 個人セッション（DM、自分だけ） | App | App、push リクエストのみ | App、内蔵ツールのみ | App の token は付かず、[許可するアドレス](/agents/network-access)の規則だけに従います | App、内蔵ツールのみ |
+| 個人セッション、本人の名前で | 次の段階（検証範囲外） | 次の段階（検証範囲外） | 次の段階（検証範囲外） | 次の段階（検証範囲外） | 次の段階（検証範囲外） |
+| 共有セッション、「自分の個人アカウントで」 | 次の段階（検証範囲外） | 次の段階（検証範囲外） | 次の段階（検証範囲外） | 次の段階（検証範囲外） | 次の段階（検証範囲外） |
+
+REST と GraphQL に付く token は、セッションが使えるリポジトリの内容と PR を読み取ります。**workflow ファイルの編集と CI 結果の閲覧** がオンなら CI の結果も読み取ります。会話に貼り付けた token のように、Werft が渡した値ではない認証情報は `api.github.com` へ送りません。そのリクエストはログインしていないリクエストとして送られ、公開されているものだけを読み取ります。ゲストや確認できない人が頼んだターン、頼んだ人がそのセッションをもう使えないターン、月の予算が `0` か使い切ったエージェントには token を付けず、理由とともに拒否します。
+
+### セッション内の `git push` [#git-push]
+
+サーバーが先に push を受け取り、push リクエストと同じ検査をして、通った commit だけを App の名前で GitHub に送ります。検査できなかった push は送りません。拒否した理由は `git push` の出力に 1 行で表示されます。
+
+- push するのはブランチだけです。既定ブランチ、リポジトリに指定したブランチ、タグ、ブランチの削除は拒否します。そのほかのブランチ名は止めないため、守りたいブランチは [ruleset](#default-branch-protection) で保護してください。
+- 強制的に上書きすることはありません。リモートブランチの commit が消える push は、`--force`、`--force-with-lease`、`+` refspec のどれを使っても、どのブランチでも拒否します。リモートブランチを取り込み、その上でもう一度 push してください。
+- **push ルール** が `allow` のときだけ送られます。
+- workflow ファイルを変更した push は、**workflow ファイルの編集と CI 結果の閲覧** がオンのときだけ、その権限を持つ token で送られます。
+- エージェントが一度でも push したか、PR をマージしたブランチでは、どのエージェントも workflow を実行・再実行しません（`pushed_ref_refused`）。既定ブランチへのマージは数えません。実行が必要な場合は、人が GitHub で直接実行します。エージェントが workflow を実行したブランチには `1` 分間 push もマージもできないため、少し待ってからもう一度行ってください。GitHub への書き込みが混み合い、時間内に送れなかった実行は開始しないため、もう一度実行してください。
+- 1 回に送れる新しい内容は `32` MiB までです。それより大きい場合は内蔵ツール `request_push` を使います。ブランチは 1 回に `50` 個まで送れます。それより多い場合は分けて push してください。Git LFS のファイルはアップロードできません。
+- ブランチごとに `push` receipt が残ります。セッション、ターン、ブランチ、前後の commit と `identity: github_app` が記録されます。
+
+### シークレットの検査 [#secret-check]
+
+サーバーは `git push` と push リクエストを GitHub へ送る直前に、リモートにまだない commit をすべて [gitleaks](https://github.com/gitleaks/gitleaks) で検査します。commit ごとに新しく入った行、ファイル名、commit メッセージと作成者を見て、後の commit で消した値も見つけます。シークレットと思われるものを見つけるか、検査が終わらない場合は送りません。gitleaks が知らない形の値は見つけられません。
+
+- エージェントが読めない名前のファイルは、内容に関係なく止めます。`.env`、`.env.local`、`.npmrc`、`.yarnrc.yml`、`.pypirc`、`.netrc`、`service-account*.json`、`id_rsa*`、`*.pem`、`*.key`、`*.p12` などです。`.env.example` のような見本は止めません。止まる名前のファイルを入れる必要がある場合は、人が直接 push します。
+- エージェントに伝えるのは、ファイル、行、ルール名と直す手順だけです。値は伝えず、ファイル名に値が見つかった場合はその名前も伏せます。エージェントは commit から値を取り除いてもう一度 push し、取り除けない場合は頼んだ人に知らせます。
+- 検査には gitleaks の既定のルールを使います。リポジトリの `.gitleaks.toml` は、既定ブランチのものも使いません。push に含まれる `gitleaks:allow` コメントと `.gitleaksignore` も使いません。
+- シークレットではないのに止まる場合は、人が GitHub で既定ブランチの `.gitleaksignore` に `<パス>:<ルール>:<行>` を 1 行追加します。次の push からその行は止まりません。ファイル名、commit メッセージ、作成者には例外を置けないため、直して commit を作り直します。
+- エージェントは `.gitleaksignore`、`.gitleaks.toml`、`gitleaks.toml` を追加、変更、削除、名前変更する PR をマージしません。変更されたファイルをすべて読めなかった PR も同じです。人が GitHub でマージします。
+- リモートにすでにある commit は検査しません。すでに上がった値は、そのサービスで発行し直して入れ替えてください。
+
 ## push が拒否される場合
 
 承認済み push リクエストは、API が固定された 1 つの commit を `refs/heads/agent/<session-id>`（または `-<suffix>`）へ fast-forward push する。失敗すると `push` receipt の `refusal` に理由が残る。
@@ -132,13 +183,18 @@ curl -sS "$API/v1/sessions/$SID/push-requests/$PUSH_ID/pull-request/comments" \
 | `refusal` | エラーコード | 意味 |
 | --- | --- | --- |
 | `non_fast_forward` | `REVISION_CONFLICT` | リモートブランチの commit が push 対象の祖先ではない |
-| `target_refused` | `FORBIDDEN` | ブランチが `agent/<session-id>` 形式ではない |
+| `target_refused` | `FORBIDDEN` | push リクエストの対象ブランチが `agent/<session-id>` 形式ではない、または `git push` がタグを送ったか、ブランチを削除しようとしたか、1 回に `50` 個を超えるブランチを送った |
 | `default_branch` | `FORBIDDEN` | カタログのブランチまたはリモート既定ブランチである |
+| `secret_found` | `FORBIDDEN` | 新しい commit に、シークレットと思われる値か、エージェントが読めない名前のファイルがある（[シークレットの検査](#secret-check)） |
+| `secret_check_unfinished` | `BACKEND_UNAVAILABLE` | シークレットの検査が終わらなかった。もう一度 push する |
 | `no_push_credential` | `FORBIDDEN` | そのリポジトリに push する資格情報がない |
 | `catalog_changed` | `CATALOG_MISMATCH` | リクエスト後にリポジトリ URL・認証が変更または削除された |
 | `checkpoint_unavailable` | `CHECKPOINT_UNAVAILABLE` | 固定した checkpoint を読めない、または検証できない |
 | `lease_expired` | `LEASE_EXPIRED` | push が終わらないまま lease が切れた |
-| `push_failed` | `BACKEND_UNAVAILABLE` | トークン発行失敗、リモート拒否、通信障害、または `Workflows` 権限なしの workflow 変更 |
+| `remote_rejected` | `BACKEND_UNAVAILABLE` | GitHub が push を受け付けなかった（アーカイブされたリポジトリ、ブランチのルール、App の書き込み権限） |
+| `push_failed` | `BACKEND_UNAVAILABLE` | トークン発行失敗、通信障害、または `Workflows` 権限なしの workflow 変更 |
+
+ターンが終わった後に push や PR が失敗すると、頼んだ場所で理由とできることを一度だけ知らせる。セッションの会話に 1 行が残り、Slack で頼んだ場合はそのスレッドにも投稿する。セッションの成果物でも同じ理由を確認でき、次のターンのエージェントもその失敗を知って始める。
 
 詳細は API ログの `Push refused`・`Push failed` 行を `push_request_id` で確認する。
 
@@ -156,11 +212,19 @@ push リクエストに PR 作成を予約すると（`POST …/pull-request?sch
 | `failed` | PR 作成に失敗した（`pr_error` を確認） |
 | `cancelled` | push が失敗したため PR を開かなかった |
 
+PR は、リポジトリに指定したブランチに向けて開く。マージ先のブランチを人が指定したときだけそのブランチに向けて開き（`base`）、指定がなければエージェントは聞き返さない。
+
+- 指定したブランチがリポジトリになければ、PR を作らず、ないと答える（`base_not_found`）。代わりに別のブランチに向けて開くことはない。PR を開く時点でブランチがなくなっていた場合も同じである。
+- すでに別のブランチに向けて開いた PR があれば、その PR は変えず、番号、URL、今のマージ先ブランチを答える（`base_differs`）。
+- まだ予約だけの間は、最後に指定したブランチに向けて開く。タイトルと本文は最初の予約のものを使う。
+
 ## セッションの途中でリポジトリを付ける
 
 GitHub 設定があるエージェントのセッションは既定でリポジトリなしで始まり、必要なリポジトリだけを組み込み MCP ツール `list_repositories` と `attach_repository({ repository_id })` で添付する。エージェント許可リストとワークスペース上限に含まれるリポジトリだけを人承認なしで添付できる。
 
 - 添付したリポジトリは作業スペースに `<repository_id>` リモートとして追加され、既定ブランチが `<repository_id>/<branch>` として取得される。変更時は `git switch -c <ブランチ> <repository_id>/<branch>` でブランチを作って commit する。
+- 人が指定したリポジトリを使えなければ、エージェントは使えないと答えて止まる。別のリポジトリを添付しようとすると、サーバーが `not_the_requested_repository` で拒否する。一覧にないリポジトリが実際にあるかどうかは伝えない。
+- 人が指定したブランチがあるかどうかは、リポジトリを添付した後に GitHub で確認して答える（`requested_branch`）。なければ、同じ名前で新しく作らず、ないと答える。
 - 取得の上限は **300 秒**・**2 GiB** である。超過すると `fetch_timeout` または `fetch_too_large` で失敗する。取得中は `pending`（`final: false`）を返し、`wait_seconds`（0〜7 秒）で完了を待てる。
 - 添付ごとに `attach_repository` [receipt](/approvals/request#receipts) が残ります。一時的な接続失敗（502・503）は再試行できます。`repository_not_allowed` は設定の変更が必要です。`allowed_in_newer_release` は、エージェントの変更後の設定がそのリポジトリをすでに許可していることを表します。セッションは次のターンから変更後の設定を使うため、次のメッセージを送った後に添付できます。新しいセッションが必要なのは、プレビューのセッションと、変更後の設定を適用できなかったセッションだけです。
 - 別 worker でセッションが復元（restore）されると、最初に取得した commit で再添付される。リモートからその commit が消えていれば `repository_restore_failed` イベントが残り、`failed`（`restore_failed`）状態になる。

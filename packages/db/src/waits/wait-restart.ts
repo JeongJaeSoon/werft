@@ -6,11 +6,10 @@ import type {
   WaitId,
 } from "@werft-ai/contracts";
 import { sql } from "drizzle-orm";
-import { threadWorkAdmission } from "../conversations/index.ts";
+import { endedByRestartOf, threadWorkOver } from "../conversations/index.ts";
 import { dbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import { rowsOf } from "../statement-rows.ts";
-import { waitOfSession } from "./wait-ends.ts";
 import {
   armWait,
   isSessionWait,
@@ -54,6 +53,11 @@ const waitBlock = sql<RearmBlock | null>`CASE
             OR open.push_branch = w.push_branch)))) THEN 'taken'
 END`;
 
+/** Whether wait `w` is one a restart of the session ended. */
+const endedByItsRestart = (sessionId: SessionId) => sql`(
+  (w.session_id = ${sessionId}::uuid AND w.end_reason = 'restarted')
+  OR ${endedByRestartOf("w", sessionId)})`;
+
 export type RestartedWait = {
   wait: SessionWait | TopicWait;
   /** Null for a wait for a reply. */
@@ -74,7 +78,7 @@ export async function restartedWaits(
         ${waitBlock} AS block
       FROM agent_waits w
       LEFT JOIN catalog_repositories r ON r.id = w.repository_id
-      WHERE w.end_reason = 'restarted' AND ${waitOfSession(sessionId)}
+      WHERE ${endedByItsRestart(sessionId)}
       ORDER BY w.created_at, w.id`),
   );
   return rows.flatMap(({ repository, block, ...row }) => {
@@ -106,7 +110,7 @@ export async function rearmWait(
     await tx.execute(sql`
       SELECT w.*, ${waitBlock} AS block FROM agent_waits w
       WHERE w.id = ${input.id}::uuid
-        AND w.end_reason = 'restarted' AND ${waitOfSession(input.sessionId)}`),
+        AND ${endedByItsRestart(input.sessionId)}`),
   );
   if (row === undefined) return null;
   if (row.block !== null) return { block: row.block };
@@ -149,7 +153,7 @@ export async function forgetWaitNotes(db: Database): Promise<number> {
         AND (w.expires_at <= now() OR EXISTS (
           SELECT 1 FROM sessions s WHERE s.id = w.session_id
             AND s.admission_state IN ('closing', 'closed'))
-          OR ${threadWorkAdmission(sql`w.agent_id`, sql`w.topic_id`)} = 'closed')
+          OR ${threadWorkOver(sql`w.agent_id`, sql`w.topic_id`)})
       RETURNING w.id`),
   ).length;
 }

@@ -40,7 +40,6 @@ export async function turnClosedToAsker(
           WHERE f.woken_turn_id = t.id) AS woken_by
       FROM conversation_turns t
       LEFT JOIN ${wokenTurns} w ON w.turn_id = t.id
-        AND w.method IN ('wait', 'handoff_turn')
       WHERE t.id = ${turnId}::uuid`),
   );
   if (turn === undefined) return false;

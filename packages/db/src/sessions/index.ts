@@ -27,6 +27,8 @@ export { expireOverdueTerminations } from "./control-unit-of-work.ts";
 export {
   type CutTurnRequesterParticipation,
   requesterStands,
+  type SubmittedTurn,
+  submitterStands,
 } from "./cut-turn-retry.ts";
 export {
   type DepartedTurnsSurface,
@@ -142,6 +144,7 @@ export {
   emptyJoinedSlackTurns,
   leaveToPurge,
   purgeSessionAgain,
+  recordSessionPurge,
 } from "./purge-again.ts";
 export { pushStopped, sessionPushStopped } from "./push-stop.ts";
 export {
@@ -164,6 +167,7 @@ export {
   insertSystemReceiptsFrom,
   insertUnlinkedReceipt,
   principalReceipt,
+  receiptExists,
   requestIdOf,
   systemReceipt,
   unlinkedReceipt,
@@ -192,6 +196,7 @@ export {
   RESTORE_FAILURES_CLEARED,
 } from "./restore-failures.ts";
 export { failResume } from "./resume-control.ts";
+export { attemptAskerStands } from "./revoked-turns.ts";
 export {
   afterRoomReturn,
   recordRoomWait,
@@ -298,7 +303,12 @@ export {
   SETTLED_TURN_STATUSES,
   UNSETTLED_TURN_STATUSES,
 } from "./status-sets.ts";
-export { stopKeyedAfter } from "./stop-control.ts";
+export {
+  cancelTurnsOfWait,
+  closedUnstarted,
+  sessionClosedUnstarted,
+  stopKeyedAfter,
+} from "./stop-control.ts";
 export { startedOverOfTurn } from "./stopped-before-answer.ts";
 export {
   lastTurnOf,

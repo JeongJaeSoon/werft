@@ -97,9 +97,11 @@ export {
   type BoundRow,
   bindingInChannel,
   boundOf,
+  CANCELLED_TRY,
   dropFollowUpsOfAgent,
   dropFollowUpsOfRestart,
   dropFollowUpsOfSource,
+  endedByRestartOf,
   forgetFollowUpNotes,
   lockWokenPlace,
   ofSessionThread,
@@ -143,6 +145,7 @@ export { conversationSessionSourceParticipation } from "./session-source-partici
 export {
   sessionWorkClosed,
   threadWorkAdmission,
+  threadWorkOver,
   threadWorkSession,
   workAdmission,
 } from "./session-work.ts";
@@ -174,6 +177,7 @@ export { turnClosedToAsker } from "./turn-asker.ts";
 export {
   type AskRow,
   askOfTurn,
+  askSubjectOf,
   taskOpenerOf,
   turnOfTaskOpener,
   wokenTurnSource,
