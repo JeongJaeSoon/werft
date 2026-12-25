@@ -28,6 +28,7 @@ import {
   createPostgresTurnInterrupts,
   createSessionUnitOfWorkWithoutSurface,
 } from "../index.ts";
+import { memoryFoldersOf } from "../memory/index.ts";
 import type { Database } from "../queries.ts";
 import {
   modelRemovedCause,
@@ -870,7 +871,8 @@ test("an agent's key controls no other agent's session", async () => {
   expect(await CONTROLS.stop[1](key)).toEqual({ outcome: "actor_inactive" });
 });
 
-test("a fork opens nothing once its asker no longer sees the source session", async () => {
+/** A fork of the session `member` asked for; opens it at each call. */
+async function forkOfMembers() {
   const forkId = randomUUID();
   await joinFixtureTeam(db, workspaceId, idOf(member));
   await db.insert(schema.sessionForks).values({
@@ -885,7 +887,7 @@ test("a fork opens nothing once its asker no longer sees the source session", as
     firstInput: "go on",
     requestedBy: idOf(member),
   });
-  const open = () =>
+  return () =>
     createSessionUnitOfWorkWithoutSurface(db).acceptInputAtomic({
       limits: { storageLimitBytes: 1e15 },
       principal: member,
@@ -897,6 +899,31 @@ test("a fork opens nothing once its asker no longer sees the source session", as
       message: "go on",
       fork: { id: forkId },
     });
+}
+
+test("a session handed a folder of someone's memory takes a message or a fork only of those who read it", async () => {
+  const open = await forkOfMembers();
+  await sendInput(db, member, sessionId, "before");
+  expect(await open()).toMatchObject({ status: "requested" });
+  const agent = { workspaceId, agentId: await agentOf(releaseId) };
+  const [folder] = await memoryFoldersOf(db, agent, [
+    { kind: "person", userId: idOf(starter) },
+  ]);
+  await db
+    .update(schema.turns)
+    .set({ memoryFolderIds: [folder?.id as string] })
+    .where(
+      and(eq(schema.turns.sessionId, sessionId), eq(schema.turns.sequence, 1)),
+    );
+  await expect(sendInput(db, member, sessionId, "after")).rejects.toThrow(
+    "actor_inactive",
+  );
+  expect(await open()).toEqual({ outcome: "fork_not_copied", status: null });
+  await sendInput(db, starter, sessionId, "its own");
+});
+
+test("a fork opens nothing once its asker no longer sees the source session", async () => {
+  const open = await forkOfMembers();
   // Still being copied, which only someone who sees the source is told.
   expect(await open()).toEqual({
     outcome: "fork_not_copied",

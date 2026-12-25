@@ -1762,6 +1762,25 @@ describe(`what a turn hands in at its end (${ENGINE})`, () => {
     },
   );
 
+  test("someone who left the managing team while their own turn ran: it was handed the team's folder, so nothing it wrote is taken into theirs", async () => {
+    const gateway = gatewayAt();
+    const worker = await memberSession(gateway, "read_write");
+    await shared("private")(worker);
+    await gateway.memoryFiles(worker.principal, worker.scope);
+    const turnId = await ended(gateway, worker);
+    expect(await writesTo(worker.sessionId, turnId)).toBe("me");
+    // A managing team keeps somebody.
+    await teamPerson(db, worker.workspaceId);
+    await db
+      .update(schema.memberTeamMembers)
+      .set({ removedAt: new Date() })
+      .where(eq(schema.memberTeamMembers.userId, worker.userId));
+    expect(await handIn(gateway, worker, turnId)).toEqual({
+      refused: "turn_not_read_write",
+    });
+    expect(await allRevisions()).toEqual([]);
+  });
+
   test("two turns one after the other whose readers differ: the second has no word of the first one's folder, in what its worker is handed or told", async () => {
     const gateway = gatewayAt();
     const first = await memberSession(gateway, "read_write", 2);
