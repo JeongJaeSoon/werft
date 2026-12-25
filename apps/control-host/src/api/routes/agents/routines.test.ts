@@ -385,6 +385,15 @@ describe("the other routine routes", () => {
       [403, "FORBIDDEN"],
       [404, "NOT_FOUND"],
     ]);
+    // The agent's managing team changed as it was turned on.
+    expect(
+      await errorOf(
+        await app({ resume: refused("REVISION_CONFLICT") }).request(
+          `/v1/routines/${ROUTINE}/resume`,
+          send("POST"),
+        ),
+      ),
+    ).toEqual([409, "REVISION_CONFLICT"]);
   });
 
   test("saving the instructions passes them as they were sent, and answers whether it still waits", async () => {
