@@ -32,6 +32,9 @@ CREATE TABLE "code_channels" (
           AND "code_channels"."link_id" IS NOT NULL AND "code_channels"."opened_at" IS NOT NULL))
 );
 --> statement-breakpoint
+ALTER TABLE "conversation_turns" ADD COLUMN "found_by_search" jsonb;--> statement-breakpoint
+ALTER TABLE "routine_proposals" ADD COLUMN "found_by_search" jsonb;--> statement-breakpoint
+ALTER TABLE "routines" ADD COLUMN "found_by_search" jsonb;--> statement-breakpoint
 ALTER TABLE "code_channels" ADD CONSTRAINT "code_channels_workspace_id_workspaces_id_fk" FOREIGN KEY ("workspace_id") REFERENCES "public"."workspaces"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "code_channels" ADD CONSTRAINT "code_channels_agent_id_agents_id_fk" FOREIGN KEY ("agent_id") REFERENCES "public"."agents"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "code_channels" ADD CONSTRAINT "code_channels_session_id_sessions_id_fk" FOREIGN KEY ("session_id") REFERENCES "public"."sessions"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
