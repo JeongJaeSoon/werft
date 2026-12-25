@@ -11,12 +11,15 @@ import type { PGlite } from "@electric-sql/pglite";
 import type { SessionId } from "@werft-ai/contracts";
 import * as schema from "@werft-ai/db";
 import {
+  agentHandoffs,
   createPostgresHandoffReader,
   createPostgresSessionShareStore,
   createPostgresSlackSourceMarkStore,
   type Database,
+  events,
   handoffMessages,
   sessions,
+  turns,
 } from "@werft-ai/db";
 import { joinFixtureTeam } from "@werft-ai/db/testing/fixture-team";
 import { idOf, person } from "@werft-ai/db/testing/people";
@@ -25,12 +28,15 @@ import {
   type Caller,
   createSessionHandoffService,
   createSessionShareService,
+  HAND_OFF_TOOL,
+  READ_HANDOFFS_TOOL,
   SessionServiceError,
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
-import { eq } from "drizzle-orm";
+import { desc, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import {
+  callTool,
   endLastTurn,
   type HandoffWorld,
   handIn,
@@ -202,6 +208,159 @@ describe("the session that handed work on", () => {
       message_count: 1,
       messages: [{ kind: "request", text: null }],
     });
+  });
+});
+
+describe("[보안] the giver's own turns and events", () => {
+  const RESULT = "Sales are 950.";
+  const PLAN = "Look at the books of the north first.";
+  const PAGE = { limit: 100, maxBytes: 1_000_000 };
+
+  /** Handed on by a call, done, and its result taken by a turn of the giver's. */
+  async function told() {
+    const { giverSessionId } = world;
+    const call = await callTool(db, world, giverSessionId, HAND_OFF_TOOL, {
+      agent_id: world.receiver.agentId,
+      title: "The numbers",
+      request: PLAN,
+    });
+    expect(call.isError).toBe(false);
+    await callEvents("hand", HAND_OFF_TOOL, { request: PLAN }, call.text);
+    await endLastTurn(db, giverSessionId, "completed", { result: "I asked." });
+    await pass();
+    const [row] = await db
+      .select({ id: agentHandoffs.id })
+      .from(agentHandoffs)
+      .where(eq(agentHandoffs.giverSessionId, giverSessionId));
+    if (row === undefined) throw new Error("nothing was handed on");
+    const receiverSessionId = await receiverSessionOf(db, row.id);
+    await endLastTurn(db, receiverSessionId, "completed", { result: RESULT });
+    await pass();
+    await callEvents("read", READ_HANDOFFS_TOOL, {}, RESULT);
+    await callEvents("other", "Read", { file_path: "a.md" }, "the notes");
+  }
+
+  /** The events of one tool call of the giver's last turn, as a worker sends them. */
+  async function callEvents(
+    id: string,
+    name: string,
+    input: Record<string, unknown>,
+    content: string,
+  ) {
+    const [turn] = await db
+      .select({ id: turns.id })
+      .from(turns)
+      .where(eq(turns.sessionId, world.giverSessionId))
+      .orderBy(desc(turns.sequence))
+      .limit(1);
+    const event = {
+      sessionId: world.giverSessionId,
+      turnId: turn?.id ?? null,
+      attemptId: `attempt-${randomUUID()}`,
+    };
+    const tool = `mcp__werft__${name}`;
+    await db.insert(events).values([
+      {
+        ...event,
+        type: "tool_use",
+        sourceSequence: 1,
+        payload: {
+          type: "assistant",
+          tool_call: { id, name: name === "Read" ? name : tool, input },
+        },
+      },
+      {
+        ...event,
+        type: "tool_result",
+        sourceSequence: 2,
+        payload: {
+          tool_result: { tool_call_id: id, text: content, is_error: false },
+        },
+      },
+    ]);
+  }
+
+  const readBy = async (caller: Caller) => {
+    const { giverSessionId, sessions: service } = world;
+    const { items } = await service.listTurns(caller, giverSessionId, {
+      limit: 50,
+    });
+    const one = await service.getTurn(caller, giverSessionId, "2");
+    const page = await service.readEvents(caller, giverSessionId, PAGE);
+    return { items, one, page: JSON.stringify(page.items) };
+  };
+
+  test("hold the words of the work for whoever sees the session that did it", async () => {
+    await share("workspace");
+    await told();
+    const { items, one, page } = await readBy(await colleague());
+    expect(items.at(-1)?.message).toContain(RESULT);
+    expect(items.at(-1)).not.toHaveProperty("message_withheld");
+    expect(one.message).toContain(RESULT);
+    expect(page).toContain(RESULT);
+    expect(page).toContain(PLAN);
+  });
+
+  test("hold none of them for one who does not, and all else", async () => {
+    await share("workspace");
+    await told();
+    await makeReceiverPrivate(db, world);
+    for (const caller of [await colleague(), world.asker]) {
+      const { items, one, page } = await readBy(caller);
+      expect(JSON.stringify(items)).not.toContain(RESULT);
+      expect(items.at(-1)).toMatchObject({
+        message: "",
+        message_withheld: true,
+      });
+      expect(one).toMatchObject({ message: "", message_withheld: true });
+      expect(items.at(0)?.message).toBe("Get the numbers and a plan.");
+      expect(page).not.toContain(RESULT);
+      expect(page).not.toContain(PLAN);
+      // What it did apart from the work is there, and that it called at all.
+      expect(page).toContain("the notes");
+      expect(page).toContain(READ_HANDOFFS_TOOL);
+    }
+  });
+
+  test("hold none of them in a turn that runs that one again either", async () => {
+    await share("workspace");
+    await told();
+    await makeReceiverPrivate(db, world);
+    const [last] = await db
+      .select()
+      .from(turns)
+      .where(eq(turns.sessionId, world.giverSessionId))
+      .orderBy(desc(turns.sequence))
+      .limit(1);
+    if (last === undefined) throw new Error("the giver has no turn");
+    const { id: _id, ...row } = last;
+    const { via: _via, ...own } = last.requesterAuth as Record<string, unknown>;
+    await db
+      .insert(turns)
+      .values({ ...row, sequence: last.sequence + 1, requesterAuth: own });
+    const { items } = await readBy(await colleague());
+    expect(items).toHaveLength(3);
+    expect(JSON.stringify(items)).not.toContain(RESULT);
+  });
+
+  test("withhold a result whose call the page does not have", async () => {
+    await share("workspace");
+    await told();
+    await makeReceiverPrivate(db, world);
+    const { giverSessionId, sessions: service } = world;
+    const caller = await colleague();
+    const all = await service.readEvents(caller, giverSessionId, PAGE);
+    const read = all.items.find((item) =>
+      JSON.stringify(item).includes(READ_HANDOFFS_TOOL),
+    );
+    if (read === undefined) throw new Error("the call is not on the page");
+    const rest = await service.readEvents(caller, giverSessionId, {
+      ...PAGE,
+      after: read.id,
+    });
+    expect(rest.items[0]?.event).toBe("tool_result");
+    expect(JSON.stringify(rest.items)).not.toContain(RESULT);
+    expect(JSON.stringify(rest.items)).toContain("the notes");
   });
 });
 

@@ -713,6 +713,84 @@ describe("a session passes the door of where it was asked for, then its share", 
     expect(await still(randomUUID())).toEqual(open);
   });
 
+  describe("[보안] work handed on from another session", () => {
+    const undo = new Error("undo");
+    const child = () => sessionOf.get("console/workspace") as string;
+
+    /** The console's session as one that `giver` handed its work, undone after. */
+    const handedFrom = (giver: string, use: (tx: Database) => Promise<void>) =>
+      db
+        .transaction(async (tx) => {
+          await tx
+            .update(schema.sessions)
+            .set({
+              handedByAgentId: agentId,
+              handedFromSessionId: sessionOf.get(giver) as string,
+            })
+            .where(eq(schema.sessions.id, child()));
+          await use(tx as unknown as Database);
+          throw undo;
+        })
+        .catch((error) => {
+          if (error !== undo) throw error;
+        });
+
+    const goesOn = async (tx: Database, userId: string) =>
+      (
+        await submittedSessionsInShare(tx, ws, [child()], {
+          userId,
+          apiKeyId: null,
+        })
+      ).has(child());
+    const sees = async (tx: Database, viewer: SessionViewer) =>
+      (
+        await tx
+          .select({ id: schema.sessions.id })
+          .from(schema.sessions)
+          .where(
+            and(
+              eq(schema.sessions.id, child()),
+              sessionVisibleTo(tx, viewer, "view_session"),
+            ),
+          )
+      ).length === 1;
+
+    test("a turn already let in goes on for one who sees that session, and for no other", async () => {
+      await handedFrom("console/private", async (tx) => {
+        expect(await goesOn(tx, people.starter)).toBe(true);
+        expect(await goesOn(tx, people.inside)).toBe(false);
+      });
+      await handedFrom("dm/workspace", async (tx) => {
+        expect(await goesOn(tx, people.inside)).toBe(true);
+      });
+    });
+
+    test("is nobody's once that session's content is cleaned up", async () => {
+      const inside = await viewerOf("inside", []);
+      const starter = await viewerOf("starter", []);
+      await handedFrom("dm/workspace", async (tx) => {
+        expect(await sees(tx, starter)).toBe(true);
+        await seedSessionCleanup(tx, {
+          sessionId: sessionOf.get("dm/workspace") as string,
+          workspaceId: ws,
+          state: "deleted",
+        });
+        for (const viewer of [inside, starter]) {
+          expect(await sees(tx, viewer)).toBe(false);
+          expect(await goesOn(tx, viewer.userId as string)).toBe(false);
+        }
+      });
+    });
+
+    test("is not seen by one who may not use the agent that does it, though they asked for it", async () => {
+      const starter = await viewerOf("starter", []);
+      await handedFrom("dm/workspace", async (tx) => {
+        expect(await sees(tx, starter)).toBe(true);
+        expect(await sees(tx, { ...starter, agentIds: [] })).toBe(false);
+      });
+    });
+  });
+
   test("someone who sees a public channel's by the use of its agent is not told its cost", async () => {
     const told = [];
     for (const who of ["starter", "inside", "usage"] as const) {

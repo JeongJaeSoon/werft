@@ -90,6 +90,21 @@ describe("withHandoffs", () => {
     expect(withHandoffs(items, { received: null, given: [] })).toEqual(items);
   });
 
+  test("draws no line for a turn whose words the reader is not given, whatever else is read", () => {
+    const kept = user("1", 0);
+    const withheld = {
+      ...user("2", 5),
+      turn: { message_withheld: true },
+    } as ChatItem;
+    for (const handoffs of [undefined, { received: null, given: [] }]) {
+      expect(withHandoffs([kept, withheld], handoffs)).toEqual([kept]);
+    }
+    const given = [handoff({ created_at: at(1) })];
+    expect(
+      ids(withHandoffs([kept, withheld], { received: null, given })),
+    ).toEqual(["turn:1", "handed:h-1"]);
+  });
+
   test("draws one line for all a turn handed on, where it did, and drops the turn that brought it back", () => {
     const lines = withHandoffs(
       [

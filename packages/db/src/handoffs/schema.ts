@@ -88,6 +88,9 @@ export const agentHandoffs = pgTable(
       .references(() => sessions.id, { onDelete: "cascade" }),
     openTries: integer("open_tries").notNull().default(0),
     nextOpenAt: timestamp("next_open_at", { withTimezone: true }),
+    // Set each time the pass takes it up, so that one it can do nothing for
+    // yet lets the others by; null once it moves on, to be looked at at once.
+    lookAgainAt: timestamp("look_again_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
@@ -217,6 +220,9 @@ export const handoffMessages = pgTable(
       .defaultNow(),
     // When a turn of the agent it was written to took it.
     deliveredAt: timestamp("delivered_at", { withTimezone: true }),
+    // Of a question, when the giver was told, once, that only the person who
+    // asked for the work may answer it.
+    askerAwaitedAt: timestamp("asker_awaited_at", { withTimezone: true }),
   },
   (table) => [
     // Which messages a delete mark's place is in.

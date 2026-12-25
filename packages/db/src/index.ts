@@ -2,8 +2,10 @@ import { egressDenialMethodSchema } from "@werft-ai/contracts";
 import type {
   ApiConnectionRequestStore,
   DeletionRecords,
+  ReadBy,
   SecretKey,
   SessionReader,
+  TurnRecord,
 } from "@werft-ai/platform";
 import { createPostgresMemberStore as createMemberStoreWith } from "./access-control/members.ts";
 import {
@@ -24,6 +26,7 @@ import {
   forgetFollowUpNotes,
 } from "./conversations/follow-up-wake.ts";
 import { conversationTurnRuns } from "./conversations/handoff-turns.ts";
+import { createPostgresTopicHandoffWakes as createTopicHandoffWakesWith } from "./conversations/handoff-wakes.ts";
 import { rewrapInstallationMasterKeyWith } from "./conversations/master-key-rewrap.ts";
 import { conversationSessionSourceParticipation as sessionSources } from "./conversations/session-source-participation.ts";
 import {
@@ -39,6 +42,8 @@ import {
   createPostgresHandoffStore as createHandoffStoreWith,
   handedSessions,
   stopsHandedOn,
+  withoutUnseenCalls,
+  withoutUnseenWords,
 } from "./handoffs/index.ts";
 import { settleDeadUnknownBudgetWith } from "./limits/budget-unknown.ts";
 import {
@@ -194,10 +199,9 @@ export * from "./conversations/engagements.ts";
 export { followUpChain } from "./conversations/follow-up-chain.ts";
 export { createPostgresFollowUpStore } from "./conversations/follow-ups.ts";
 export { createPostgresConversationHandingStore } from "./conversations/handoff-turns.ts";
-export {
-  createPostgresTopicHandoffWakes,
-  type DueTopicReturns,
-  type TopicReturnsJudged,
+export type {
+  DueTopicReturns,
+  TopicReturnsJudged,
 } from "./conversations/handoff-wakes.ts";
 export { createPostgresJudgmentBatchStore } from "./conversations/judgment-batches.ts";
 export {
@@ -550,32 +554,47 @@ export const createPostgresSessionReader = (
     options,
     slackSessionCloseParticipation,
   );
+  const turnsAsRead = async <T extends TurnRecord>(
+    ownerId: string,
+    sessionId: string,
+    turns: T[],
+    readBy: ReadBy | undefined,
+  ): Promise<T[]> =>
+    withStartingRoutines(
+      db,
+      ownerId,
+      await withoutUnseenWords(
+        db,
+        sessionId,
+        await withTurnWords(db, sessionId, turns),
+        readBy,
+      ),
+      sources,
+    );
   return {
     ...reader,
-    async listTurns(ownerId, sessionId, query) {
+    async listTurns(ownerId, sessionId, query, readBy) {
       const page = await reader.listTurns(ownerId, sessionId, query);
       if (!page) return page;
-      const { items } = page;
       return {
         ...page,
-        items: await withStartingRoutines(
-          db,
-          ownerId,
-          await withTurnWords(db, sessionId, items),
-          sources,
-        ),
+        items: await turnsAsRead(ownerId, sessionId, page.items, readBy),
       };
     },
-    async getTurn(ownerId, sessionId, turnId) {
+    async getTurn(ownerId, sessionId, turnId, readBy) {
       const turn = await reader.getTurn(ownerId, sessionId, turnId);
       if (!turn) return turn;
-      const [asked] = await withStartingRoutines(
-        db,
-        ownerId,
-        await withTurnWords(db, sessionId, [turn]),
-        sources,
+      const [shown] = await turnsAsRead(ownerId, sessionId, [turn], readBy);
+      return shown ?? null;
+    },
+    async readEvents(ownerId, sessionId, query, readBy) {
+      const page = await reader.readEvents(ownerId, sessionId, query);
+      return (
+        page && {
+          ...page,
+          items: await withoutUnseenCalls(db, sessionId, page.items, readBy),
+        }
       );
-      return asked ?? turn;
     },
     async getSession(ownerId, sessionId, viewer) {
       const session = await reader.getSession(ownerId, sessionId, viewer);
@@ -791,6 +810,10 @@ export const createPostgresHandoffStore = (
     conversationTurnRuns,
     onError,
   });
+
+/** What came back to threads, for the person who asked as Slack knows them now. */
+export const createPostgresTopicHandoffWakes = (db: Database) =>
+  createTopicHandoffWakesWith(db, slackAskerKind);
 
 /** The work a session was handed and handed on, a deleted source's title withheld. */
 export const createPostgresHandoffReader = (db: Database) =>

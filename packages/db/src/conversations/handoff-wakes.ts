@@ -28,6 +28,7 @@ import {
   untoldReturns,
 } from "../handoffs/index.ts";
 import type { Database } from "../queries.ts";
+import { type AskerKindParticipation, askerNow } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { usageOf } from "../usage/index.ts";
 import {
@@ -87,7 +88,10 @@ function endOf({ state, end_reason: endReason }: EndedWake) {
   return wokenConversationTurn({ decided: state === "decided", endReason });
 }
 
-export function createPostgresTopicHandoffWakes(db: Database) {
+export function createPostgresTopicHandoffWakes(
+  db: Database,
+  parts: AskerKindParticipation,
+) {
   async function dueInThread(returns: TopicReturns): Promise<DueTopicReturns> {
     const { workspaceId, giverAgentId, conversationId, topicId } = returns;
     const [row] = rowsOf<BoundRow>(
@@ -200,12 +204,26 @@ export function createPostgresTopicHandoffWakes(db: Database) {
               : waitFor("asker");
           }
         }
+        // What Slack says the person is now: they may ask no more of the agent
+        // than they could by calling it themselves.
+        const { judged, known } = await askerNow(
+          tx,
+          workspaceId,
+          {
+            requester_kind: "user",
+            requester_id: asker.userId,
+            requester_auth: asker.auth,
+            via: [],
+          },
+          parts,
+        );
+        if (!known) return waitFor("asker");
         const who = await turnSubmitter(
           tx,
           workspaceId,
           asker.userId,
           null,
-          asker.auth,
+          judged.requester_auth,
         );
         if (who === null) return giveUp("asker_gone");
         const usage = await usageOf(tx, {

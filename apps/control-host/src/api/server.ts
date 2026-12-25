@@ -1599,6 +1599,8 @@ const handoffs = wireHandoffs(db, {
   controls: sessionControls,
   agents,
   place: sessionPlace,
+  // As long as a request of a session's own waits once it is parked.
+  answerTtlMs: async () => (await installationConfig.timedPark()).parkedTtlMs,
   logger,
 });
 const handoffPass = handoffs.pass.start();

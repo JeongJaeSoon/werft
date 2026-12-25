@@ -8,13 +8,79 @@ import {
   type SlackBlockActionsPayload,
   USER_LOCALE_VALUES,
 } from "@werft-ai/contracts";
-import type { HandoffLine, HandoffLineWork } from "@werft-ai/platform";
+import {
+  type HandoffLine,
+  type HandoffLineWork,
+  SURFACE_PROGRESS_STOPPED_CODE,
+} from "@werft-ai/platform";
+import { createRowDelivery } from "./outbox-delivery.ts";
 import {
   createHandoffPress,
   type HandoffPress,
   slackHandoffLineBlocks,
   slackHandoffWindow,
 } from "./slack-handoff-line.ts";
+
+/** The calls an edit of a post that is gone from Slack comes to. */
+async function editOfLost(
+  kind: "handoff_line" | "progress",
+  error = "message_not_found",
+) {
+  const calls: string[] = [];
+  const answer = (method: string, body: object) => async () => {
+    calls.push(method);
+    return { httpStatus: 200, retryAfterHeader: null, body };
+  };
+  const ts = "1700000000.000150";
+  const outcome = await createRowDelivery({
+    slack: {
+      postMessage: answer("chat.postMessage", { ok: true, ts }),
+      postEphemeral: answer("chat.postEphemeral", { ok: true, ts }),
+      editMessage: answer("chat.update", { ok: false, error }),
+      userImage: async () => null,
+    },
+    botToken: async () => crypto.randomUUID(),
+    consoleOrigin: null,
+  }).direct({
+    row: {
+      id: "row",
+      claimToken: crypto.randomUUID(),
+      attempts: 1,
+      workspaceId: "ws",
+      agentId: "agent",
+      appId: "app",
+      installationId: "installation",
+      kind,
+      channelId: "C0ROOM1",
+      threadTs: "1700000000.000100",
+      surfaceUserId: null,
+      sessionId: null,
+      sessionLinkId: null,
+      body: { text: "Numbers is at it", locale: "en" },
+      dedupeKey: `${kind}:1`,
+      progressKey: "one",
+    },
+    attempts: 1,
+    begin: async () =>
+      ({
+        agentName: "Planner",
+        taskTitle: null,
+        progress: { ts, reposted: false },
+      }) as never,
+  });
+  return { calls, outcome };
+}
+
+test("[보안] a line gone from Slack is not put up again, as another message that is edited is", async () => {
+  expect(await editOfLost("handoff_line")).toEqual({
+    calls: ["chat.update"],
+    outcome: { kind: "failed", code: SURFACE_PROGRESS_STOPPED_CODE },
+  });
+  expect((await editOfLost("progress")).calls).toEqual([
+    "chat.update",
+    "chat.postMessage",
+  ]);
+});
 
 const LINE = crypto.randomUUID();
 const SESSION = crypto.randomUUID() as SessionId;

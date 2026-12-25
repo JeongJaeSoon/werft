@@ -120,18 +120,19 @@ export type HandoffReturn = {
 
 /**
  * Which of the handoffs one turn made wake their giver now: a question and
- * an end with no result at once, results together once none is open. One that
- * is held wakes it once too, to ask the person it waits for.
+ * an end with no result at once, results together once none is worked on. One
+ * that waits for an answer holds no result back: a person may never give it.
  */
 export function returnsDue(made: readonly HandoffReturn[]): HandoffId[] {
-  const allEnded = made.every(({ state }) => state === "ended");
+  const atWork = ({ state }: HandoffReturn) =>
+    state === "opening" || state === "working";
+  const noneAtWork = !made.some(atWork);
   return made
     .filter(
-      ({ told, state, endReason }) =>
-        !told &&
-        (state === "asking" ||
-          state === "held" ||
-          (state === "ended" && (allEnded || endReason !== "done"))),
+      (one) =>
+        !one.told &&
+        !atWork(one) &&
+        (noneAtWork || one.state !== "ended" || one.endReason !== "done"),
     )
     .map(({ id }) => id);
 }

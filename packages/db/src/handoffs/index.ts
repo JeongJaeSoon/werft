@@ -35,6 +35,7 @@ export {
   toldToTurn,
   topicReturnsDue,
 } from "./handoff-wakes.ts";
+export { withoutUnseenCalls, withoutUnseenWords } from "./handoff-withheld.ts";
 export {
   emptyHandoffWordsOfSession,
   emptyHandoffWordsOfSource,

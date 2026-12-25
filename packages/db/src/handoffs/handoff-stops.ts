@@ -1,16 +1,26 @@
-import {
-  CLOSING_ADMISSION_STATES,
-  type HandoffEndReason,
-  type SessionId,
+import type {
+  HandoffEndReason,
+  HandoffId,
+  SessionId,
 } from "@werft-ai/contracts";
 import type { StoppedHandoff } from "@werft-ai/platform";
-import { and, asc, eq, isNull, ne, or, type SQL, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  eq,
+  inArray,
+  isNull,
+  ne,
+  or,
+  type SQL,
+  sql,
+} from "drizzle-orm";
 import { uuidIn } from "../access-control/index.ts";
 import type { Database } from "../queries.ts";
 import { agentHandoffs } from "../schema.ts";
 import type { HandingSessionParticipation } from "../sessions/index.ts";
-import { sqlLiterals } from "../sql-literals.ts";
-import { rowsOf } from "../statement-rows.ts";
+import { SESSION_OVER } from "./handoff-ends.ts";
+import { takeUp } from "./handoff-looks.ts";
 import { endTold, moveHandoff } from "./handoff-rows.ts";
 
 // How a stop reaches the work handed on: the handoff ends in the stop's own
@@ -112,26 +122,34 @@ export const stopWorkspaceHandoffs = (
     "giver_stopped",
   );
 
-/** Ends what sessions that are over handed on, whatever ended them. */
-export async function stopWorkOfEndedGivers(
+/** What sessions that are over handed on, whatever ended them. */
+export const ofEndedGivers = (
   db: Database,
   limit: number,
-): Promise<void> {
-  const over = rowsOf<{ id: string }>(
-    await db.execute(sql`
-      SELECT DISTINCT s.id::text AS id FROM agent_handoffs h
-      JOIN sessions s ON s.id = h.giver_session_id
-      WHERE (h.state <> 'ended'
-          OR (h.end_told_at IS NULL AND h.end_reason <> 'giver_stopped'))
-        AND (s.admission_state IN (${sqlLiterals(CLOSING_ADMISSION_STATES)})
-          OR s.source_deleted_at IS NOT NULL)
-      LIMIT ${limit}`),
+): Promise<HandoffId[]> =>
+  takeUp(
+    db,
+    {
+      joins: sql`JOIN sessions s ON s.id = u.giver_session_id`,
+      which: sql`(u.state <> 'ended'
+          OR (u.end_told_at IS NULL AND u.end_reason <> 'giver_stopped'))
+        AND ${SESSION_OVER}`,
+    },
+    limit,
   );
-  for (const { id } of over) {
-    await db.transaction((tx) =>
-      stopsHandedOn.handingSessionStopped(tx, { sessionId: id, askedBy: null }),
-    );
-  }
+
+/** Ends all that the session of the handoff's giver, which is over, handed on. */
+export async function stopWorkOfEndedGiver(
+  tx: Database,
+  id: HandoffId,
+): Promise<void> {
+  const [handoff] = await tx
+    .select({ sessionId: agentHandoffs.giverSessionId })
+    .from(agentHandoffs)
+    .where(eq(agentHandoffs.id, id));
+  const sessionId = handoff?.sessionId ?? null;
+  if (sessionId === null) return;
+  await stopsHandedOn.handingSessionStopped(tx, { sessionId, askedBy: null });
 }
 
 /** The stopped handoffs whose session is still to be ended. */
@@ -139,20 +157,14 @@ export async function stoppedToEnd(
   db: Database,
   limit: number,
 ): Promise<StoppedHandoff[]> {
-  const rows = await db
+  const which = sql`u.state = 'ended' AND u.end_told_at IS NULL
+    AND u.end_reason = 'giver_stopped'`;
+  const due = await takeUp(db, { which }, limit);
+  return db
     .select({
       id: agentHandoffs.id,
       sessionId: sql<SessionId>`${agentHandoffs.receiverSessionId}`,
     })
     .from(agentHandoffs)
-    .where(
-      and(
-        eq(agentHandoffs.state, "ended"),
-        isNull(agentHandoffs.endToldAt),
-        eq(agentHandoffs.endReason, "giver_stopped"),
-      ),
-    )
-    .orderBy(asc(agentHandoffs.endedAt))
-    .limit(limit);
-  return rows;
+    .where(inArray(agentHandoffs.id, due));
 }

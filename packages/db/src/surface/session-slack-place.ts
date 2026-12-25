@@ -7,6 +7,7 @@ import {
   routineRuns,
   routines,
   sessionLinks,
+  sessions,
   surfaceBindings,
   turns,
 } from "../schema.ts";
@@ -293,17 +294,67 @@ type PlaceInput = {
   parentConversationId: string | null;
 };
 
+/**
+ * Whose place a session's is: its own, or, of one doing work another agent
+ * handed it, the place of who handed it on, where what it writes goes back
+ * to. Work handed on is never handed on again, so one step says it.
+ */
+async function placedAs(
+  db: Database,
+  input: Omit<PlaceInput, "sessionId"> & { sessionId: string | null },
+): Promise<typeof input> {
+  if (input.sessionId === null) return input;
+  const giver = alias(sessions, "giver");
+  const [handed] = await db
+    .select({
+      agentId: sessions.handedByAgentId,
+      sessionId: sessions.handedFromSessionId,
+      parentConversationId: giver.parentConversationId,
+    })
+    .from(sessions)
+    .leftJoin(giver, eq(giver.id, sessions.handedFromSessionId))
+    .where(eq(sessions.id, input.sessionId));
+  if (!handed?.agentId) return input;
+  return {
+    agentId: handed.agentId,
+    sessionId: handed.sessionId ?? input.sessionId,
+    parentConversationId:
+      handed.sessionId === null
+        ? input.parentConversationId
+        : handed.parentConversationId,
+  };
+}
+
 const channelInput = async <S extends string | null>(
   db: Database,
   input: Omit<PlaceInput, "sessionId"> & { sessionId: S },
-) => ({
-  sessionId: input.sessionId,
-  agentId: input.agentId,
-  channelId:
-    input.parentConversationId === null
-      ? null
-      : await conversationChannelOf(db, input.parentConversationId),
-});
+) => {
+  const placed = await placedAs(db, input);
+  return {
+    sessionId: placed.sessionId as S,
+    agentId: placed.agentId,
+    channelId:
+      placed.parentConversationId === null
+        ? null
+        : await conversationChannelOf(db, placed.parentConversationId),
+  };
+};
+
+/**
+ * The channel with the agent's own switch there: one another agent was
+ * handed work in has only that agent's, and none where it is not in it.
+ */
+async function switchedFor(
+  db: Database,
+  agentId: string,
+  channel: SessionSlackChannel,
+): Promise<SessionSlackChannel> {
+  if (channel.agentId === agentId || channel.channelId === null) return channel;
+  const own = await bindingOf(db, agentId, channel.channelId);
+  return own === undefined || own.teamId !== channel.teamId
+    ? channel
+    : { ...channel, agentId, agentAccount: own.agentAccount };
+}
 
 /**
  * The Slack side of a session's place, for the workspace MCP egress and the
@@ -321,10 +372,19 @@ export const slackSessionPlaceParticipation = {
   channelsAnsweredNow: async (
     db: Database,
     input: PlaceInput,
-  ): Promise<SessionSlackChannel[]> => [
-    ...(await channelsNotLeft(db, await channelInput(db, input))),
-    ...known(await routineChannels(db, input)),
-  ],
+  ): Promise<SessionSlackChannel[]> => {
+    const placed = await channelInput(db, input);
+    const channels = [
+      ...(await channelsNotLeft(db, placed)),
+      ...known(await routineChannels(db, placed)),
+    ];
+    if (placed.agentId === input.agentId) return channels;
+    const own: SessionSlackChannel[] = [];
+    for (const channel of channels) {
+      own.push(await switchedFor(db, input.agentId, channel));
+    }
+    return own;
+  },
   async companyOnly(
     db: Database,
     input: Omit<PlaceInput, "sessionId"> & { sessionId: string | null },

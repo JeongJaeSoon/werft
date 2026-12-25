@@ -24,9 +24,10 @@ export type HandoffSources = InputSources &
   AskerKindParticipation;
 
 /**
- * A woken turn with the person it carries on as they are now, not as they
- * were when it was queued: `turn` keeps it, for all that reads their kind
- * while it runs, and `judged` is what they are judged on.
+ * A turn that a wait or another agent's words began, with the person it
+ * carries on as they are now, not as they were when they asked: `turn` keeps
+ * it, for all that reads their kind while it runs, and `judged` is what they
+ * are judged on.
  */
 async function wokenTurnNow(
   tx: Database,
@@ -35,6 +36,25 @@ async function wokenTurnNow(
   turn: typeof turns.$inferSelect,
 ) {
   const auth = requesterAuthSchema.safeParse(turn.requesterAuth).data;
+  if (auth?.method === "slack_link" && auth.via !== undefined) {
+    const { root, known } = await askerNow(
+      tx,
+      workspaceId,
+      {
+        requester_kind: turn.requesterKind,
+        requester_id: turn.requesterId,
+        requester_auth: auth,
+        via: [],
+      },
+      sources,
+    );
+    // Unknown, they are judged as in a message of their own.
+    if (!known || root.requester_auth === auth) return { turn, judged: turn };
+    const requesterAuth = root.requester_auth;
+    await tx.update(turns).set({ requesterAuth }).where(eq(turns.id, turn.id));
+    const now = { ...turn, requesterAuth };
+    return { turn: now, judged: now };
+  }
   if (auth?.method !== "wait" && auth?.method !== "follow_up") {
     return { turn, judged: turn };
   }

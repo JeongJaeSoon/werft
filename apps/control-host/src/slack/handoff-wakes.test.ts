@@ -610,6 +610,17 @@ describe("[보안] as it comes back, the server asks again", () => {
         );
       },
     ],
+    ...(["guest", "external"] as const).map(
+      (kind): [string, () => Promise<unknown>] => [
+        `the person who asked is ${kind} to the workspace now`,
+        () =>
+          sql(
+            `UPDATE slack_people_kinds SET kind = $1, seen_at = now()
+             WHERE slack_user_id = 'U0ASKER'`,
+            kind,
+          ),
+      ],
+    ),
     [
       "the agent is out of the channel",
       () =>
@@ -638,6 +649,22 @@ describe("[보안] as it comes back, the server asks again", () => {
       async () => {
         h.now.sharing = "internal";
       },
+    ],
+    [
+      "what the person who asked is to the workspace is not known",
+      async () => {
+        await sql("DELETE FROM slack_people_kinds");
+        await sql(
+          "UPDATE agent_handoffs SET asked_auth = asked_auth - 'slack_user_kind'",
+        );
+      },
+      () =>
+        sql(
+          `INSERT INTO slack_people_kinds
+             (installation_id, slack_user_id, kind, seen_at)
+           VALUES ($1, 'U0ASKER', 'member', now())`,
+          w.place.installationId,
+        ),
     ],
     [
       "the agent answers no one in Slack for now",

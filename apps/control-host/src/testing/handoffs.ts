@@ -141,6 +141,13 @@ export const storeOf = (db: Database) =>
     throw error;
   });
 
+/** How long a question waits for its answer here. */
+export const ANSWER_TTL_MS = 60 * 60_000;
+
+/** Has the pass look at once at what it could do nothing for just now. */
+export const lookAgain = (db: Database) =>
+  db.update(agentHandoffs).set({ lookAgainAt: null });
+
 export const passOf = (
   db: Database,
   sessions: Pick<SessionService, "createSession" | "appendMessage">,
@@ -162,6 +169,7 @@ const wired = (
       runtimes: TEST_RUNTIMES,
     }),
     place: { observe: async () => {} },
+    answerTtlMs: async () => ANSWER_TTL_MS,
     logger: {
       info: () => {},
       warn: (message, fields) => warnings.push({ message, ...fields }),

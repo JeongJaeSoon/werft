@@ -323,7 +323,15 @@ export function createRowDelivery(deps: RowDeliveryDeps): RowDelivery {
     }
     const refused = editRefusal(edited);
     if (refused === null) return edited;
-    if (refused === "frozen" || progress.reposted) return "stopped";
+    // A line of handed-on work may show words, which go into a post known to
+    // stand alone: one that Slack lost is not put up again.
+    if (
+      refused === "frozen" ||
+      progress.reposted ||
+      claim.kind === "handoff_line"
+    ) {
+      return "stopped";
+    }
     reposting();
     return postMessage(botToken, claim, text, null, guard, postedAs, label);
   };

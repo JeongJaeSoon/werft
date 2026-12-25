@@ -225,7 +225,7 @@ The worker of a session that waits for CI stays up to 30 minutes past its usual 
 
 Ask, for example, "get the third-quarter numbers from the finance agent and write them up", and the agent hands part of the work to another agent in the same workspace and ends its turn. The other agent works in a new session and returns an answer. When the answer is back, the agent that handed the work over starts a new turn in the same session or Slack thread and goes on from there. There is nothing to turn on.
 
-- When it handed work to several agents, it carries on once, after all of them are done.
+- When it handed work to several agents, it carries on once, after all of them are done. One that asked something back and waits for an answer does not hold up the results of the rest.
 - When an agent asks something back or says it cannot do the work, the one that handed it over carries on at once, without waiting for the rest.
 - The other agent gets only the request the first agent wrote. The earlier conversation, files, connections, secret values and memory are not passed on. It does not use its own memory for this work either.
 
@@ -245,6 +245,7 @@ A turn that read [posts in other channels](/integrations/slack-use#other-channel
 - **Permissions**: Handed work runs with the permissions of the person who first asked. It cannot go to an agent that person cannot use, and the agent does not see such agents in its list. The server checks again before every turn and ends the work if the person has lost access.
 - **Connections**: The other agent works with the repositories and MCP servers connected to it.
 - **Approvals**: Only the person who first asked can answer an approval request in handed work. They are told by Slack direct message. If they have no linked Slack account, or the agent has no Slack app, the request is only on the web. What the first agent writes never counts as an approval.
+- **Questions asked back**: Only the person who first asked can answer what the other agent asks back, too. When someone else answers for them, the agent says once for each question that it waits for that person, and does not pass the answer on.
 - **Cost**: It is paid from the [monthly budget](/usage-and-limits) of the agent that does the work. If that budget is 0 or used up, the work does not start and comes straight back.
 - **Who can see it**: Only people who can see the session or conversation that handed the work over, and can use the agent that does it. When a session made on the web or through the API hands work over, only the person who asked, workspace admins, and the admins and managing team of the agent that does it are among them. When the first one's audience narrows, this one narrows with it. The sharing of a session with handed work cannot be changed on its own.
 
@@ -255,11 +256,12 @@ A turn that read [posts in other channels](/integrations/slack-use#other-channel
 | The session that handed the work over is stopped, started over or closed, or someone who can stop the work writes "stop" or `!restart` in the Slack thread | The handed work ends too |
 | Only the session with the handed work is stopped or closed | The agent that handed it over is told and carries on |
 | The session with the handed work waits for an approval or an answer | The handed work waits too. If the approval is denied, what the agent answers after that is the result. If nobody answers before the request [expires](#parking-and-expiry-rules), the handed work ends, and the agent that handed it over is told why and carries on. An answer after that carries on only the session that had the handed work |
+| The person who first asked does not answer what the other agent asked back | Once the question is as old as an approval request may get before it expires, the handed work ends, and the agent that handed it over is told why and carries on |
 | The agent, the channel or the workspace is under an emergency stop | The handed work ends. Lifting the stop does not carry it on. Ask again in the same place, and the agent reads the answers that had come back and goes on |
-| The two agents say the same thing three times, or ask and answer for 30 minutes with no result, not counting the time the other agent works | The agent that handed the work over says what it needs, and the two write nothing more until a person does |
+| The two agents say the same thing three times, or ask and answer for 30 minutes with no result, not counting the time the other agent works | The agent that handed the work over says what it needs, and the two write nothing more until the person who first asked does |
 | The Slack message the request came from is deleted | The handed work ends, and what the two wrote is removed |
 
-The screens of both sessions show who was handed what, how far it is, and what the two wrote. Someone who cannot see the session with the handed work sees only the agents' names and how many messages there were. The screens call [`GET /v1/sessions/{id}/handoffs`](/reference/http-api/sessions/listSessionHandoffs), which takes a web sign-in only and refuses API keys. For what a Slack thread shows, see [Have it hand work to another agent](/integrations/slack-use#handoffs).
+The screens of both sessions show who was handed what, how far it is, and what the two wrote. Someone who cannot see the session with the handed work sees only the agents' names and how many messages there were. In the conversation of the session that handed the work over, the text that came back and the contents of the tool calls that hold it are withheld from them too. The screens call [`GET /v1/sessions/{id}/handoffs`](/reference/http-api/sessions/listSessionHandoffs), which takes a web sign-in only and refuses API keys. For what a Slack thread shows, see [Have it hand work to another agent](/integrations/slack-use#handoffs).
 
 ## Sessions auto-paused for heavy token use
 

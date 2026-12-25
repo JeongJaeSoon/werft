@@ -68,6 +68,8 @@ let receiver: string;
 /** Slack as it stands: who is in the channel, and whether it answers. */
 let slack: { in: string[]; up: boolean; shared: boolean | null };
 let sent: number;
+/** What went to Slack and did not come back as sent. */
+let unsure: Post[];
 
 beforeEach(async () => {
   w = await wokenTurnWorld(await migratedPGlite());
@@ -75,6 +77,7 @@ beforeEach(async () => {
   receiver = await h.receiver();
   slack = { in: ["U0ASKER", "U0MATE", "U0BOT"], up: true, shared: false };
   sent = 0;
+  unsure = [];
   await sql(
     "UPDATE surface_bindings SET external_shared = false, external_shared_at = now()",
   );
@@ -95,7 +98,7 @@ const PEOPLE = [
 ];
 
 /** One pass of the Slack role over the outbox; what it posted, in order. */
-async function pass(outcome?: "uncertain"): Promise<Post[]> {
+async function pass(outcome?: "uncertain" | "failed"): Promise<Post[]> {
   const posts: Post[] = [];
   const deps = {
     db: w.db,
@@ -116,13 +119,17 @@ async function pass(outcome?: "uncertain"): Promise<Post[]> {
     const began = await begin();
     if (began === false) return { kind: "lease_lost" as const };
     const edits = (began !== true && began?.progress?.ts) || null;
-    if (outcome === "uncertain") return { kind: "uncertain" as const };
-    sent += 1;
-    posts.push({
+    const post = {
       edits,
       text: row.body.text,
       blocks: (row.body.blocks ?? []) as unknown[],
-    });
+    };
+    if (outcome !== undefined) {
+      unsure.push(post);
+      return { kind: outcome, code: "refused_here" };
+    }
+    sent += 1;
+    posts.push(post);
     return { kind: "sent" as const, ref: edits ?? `950.${100_000 + sent}` };
   };
   const over = new AbortController();
@@ -234,11 +241,22 @@ async function handedOn(agents = [receiver], args = {}) {
   return { thread, asked, id, ids };
 }
 
+/** The line's post goes up without words, which an edit of it then puts in. */
+async function posted(first = after(SECOND)) {
+  const post = only(await first);
+  expect(post.edits).toBeNull();
+  tellsNothing(post);
+  const line = only(await soon());
+  expect(line.edits).not.toBeNull();
+  expect(line.id).toBe(post.id);
+  return line;
+}
+
 /** Handed on, its session at work, and its line posted. */
 async function working() {
   const made = await handedOn();
   await h.apiPass();
-  return { ...made, post: only(await pass()) };
+  return { ...made, post: await posted() };
 }
 
 async function finished(id: HandoffId, result = RESULT) {
@@ -369,8 +387,8 @@ describe("the line of handed-on work", () => {
     expect(await pass()).toEqual([]);
 
     await h.apiPass();
-    const opened = only(await soon());
-    expect(opened).toMatchObject({ edits: null, button: false });
+    const opened = await posted(soon());
+    expect(opened.button).toBe(false);
     expect(opened.title).toContain("1");
     expect(opened.tasks.map(({ status }) => status)).toEqual(["complete"]);
     expect(holds(opened, REQUEST)).toBe(true);
@@ -408,7 +426,7 @@ describe("the line of handed-on work", () => {
   test("is one for all the agents a turn handed work, edited once for each that answers", async () => {
     const { ids } = await handedOn([receiver, await h.receiver()]);
     await h.apiPass();
-    const both = only(await pass());
+    const both = await posted();
     expect(both.tasks).toHaveLength(2);
     await finished(ids[0] as HandoffId, "The north sold 200.");
     const half = only(await soon());
@@ -427,7 +445,8 @@ describe("the line of handed-on work", () => {
     }
     expect(holds(all, "The north sold 200.")).toBe(true);
     expect(holds(all, "The south sold 212.")).toBe(true);
-    expect(await lines()).toMatchObject([{ version: 3 }]);
+    // The post, its words, and one edit for each that answered.
+    expect(await lines()).toMatchObject([{ version: 4 }]);
   });
 
   test("waits for the session of an agent the same turn hands work later, and is edited once", async () => {
@@ -439,7 +458,7 @@ describe("the line of handed-on work", () => {
         });
       await handsTo(receiver);
       await h.apiPass();
-      const one = only(await pass());
+      const one = await posted();
       expect(one.tasks).toHaveLength(1);
       await handsTo(await h.receiver());
       expect(await soon()).toEqual([]);
@@ -462,9 +481,21 @@ describe("the line of handed-on work", () => {
     const first = only(await soon());
     expect(first).toMatchObject({ edits: null, button: true });
     tellsNothing(first);
+    expect(only(await soon()).edits).not.toBeNull();
     // Its session opens, which is none of what the line is edited for.
     await h.apiPass();
     expect(await soon()).toEqual([]);
+  });
+
+  test("has its words once its post stands, also when the work is over by then", async () => {
+    const { id } = await handedOn();
+    await h.apiPass();
+    await finished(id);
+    await answered();
+    expect(holds(await posted(), RESULT)).toBe(true);
+    // Once is enough.
+    expect(await soon()).toEqual([]);
+    expect(await lines()).toMatchObject([{ live: false }]);
   });
 
   test("is edited when a question comes, and for nothing till the answer is back", async () => {
@@ -591,10 +622,23 @@ describe("the line of handed-on work", () => {
       "SELECT id FROM slack_outbox WHERE kind = 'handoff_line' AND status = 'uncertain'",
     );
     expect(rows).toHaveLength(1);
-    // It may be in Slack, where nothing says which post it is.
+    // It may be in Slack, where nothing says which post it is, and so could
+    // take no word out of it again: there is none in it.
     expect(await soon()).toEqual([]);
     expect(await soon()).toEqual([]);
-    expect(await lines()).toMatchObject([{ live: false }]);
+    expect(await lines()).toMatchObject([{ live: false, shown: [] }]);
+    expect(unsure).toHaveLength(1);
+    for (const post of unsure) tellsNothing(post);
+  });
+
+  test("goes up again without words after a post that Slack refused", async () => {
+    await handedOn();
+    await h.apiPass();
+    expect(await pass("failed")).toEqual([]);
+    expect(await after(2 * MINUTE)).toEqual([]);
+    expect(holds(await posted(after(2 * HOUR)), REQUEST)).toBe(true);
+    expect(unsure).toHaveLength(1);
+    for (const post of unsure) tellsNothing(post);
   });
 
   test("is not written in a channel that holds an emergency stop, and is once it is lifted", async () => {
@@ -762,12 +806,12 @@ describe("[보안] what the line shows of the work", () => {
   test("is all of it in the DM of a session that handed it on", async () => {
     await dmNow();
     await handedInSession(DM);
-    expect(holds(only(await pass()), REQUEST)).toBe(true);
+    expect(holds(await posted(), REQUEST)).toBe(true);
   });
 
   test("goes from Slack when the session that handed it on is made one person's", async () => {
     const { asker, sessionId } = await handedInSession(FOLLOW_UP_CHANNEL);
-    expect(holds(only(await pass()), REQUEST)).toBe(true);
+    expect(holds(await posted(), REQUEST)).toBe(true);
     await createSessionShareService({
       authorization: databasePolicy(w.db),
       store: schema.createPostgresSessionShareStore(w.db),
@@ -938,8 +982,6 @@ describe("the line beside an image that does not know it", () => {
     // An hour of the older image later, the newer one sends it as it is then.
     const [given] = await h.given();
     await finished(given?.id as HandoffId);
-    const line = only(await after(HOUR));
-    expect(line.edits).toBeNull();
-    expect(holds(line, RESULT)).toBe(true);
+    expect(holds(await posted(after(HOUR)), RESULT)).toBe(true);
   });
 });

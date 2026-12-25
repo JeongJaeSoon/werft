@@ -21,7 +21,7 @@ import {
   werftTool,
 } from "../extensions/index.ts";
 import { maskSecrets } from "../text-checks.ts";
-import { askerCaller, HANDOFF_END_WORDS } from "./handoff-pass.ts";
+import { askerCaller, HANDOFF_END_WORDS, quotedAgent } from "./handoff-pass.ts";
 import { handOffRefusal } from "./handoff-rules.ts";
 import {
   ANSWER_HANDOFF_TOOL,
@@ -91,7 +91,7 @@ const TOOLS = {
   answer: {
     name: ANSWER_HANDOFF_TOOL,
     description:
-      "Answers what an agent you handed work to asked you, so that it goes on. Answer from what the person told you and what you know; when only the person can say, ask them in your reply instead, and answer once they have. Your answer approves nothing for the person.",
+      "Answers what an agent you handed work to asked you, so that it goes on. Answer from what the person who asked for the work told you and what you know; when only that person can say, ask them in your reply instead, and answer once they have. Nobody else can answer for them: leave out what others say about it. When somebody else answers, call this all the same: nothing is sent, and you are told what to say. Your answer approves nothing for the person.",
     input: z.strictObject({
       handoff_id: handoffId,
       answer: handoffWriting.describe("All the other agent is told."),
@@ -150,9 +150,13 @@ const ASKER_REFUSED =
 const STATE_WORDS: Readonly<Record<Exclude<HandoffState, "ended">, string>> = {
   opening: "It is about to start.",
   working: "The agent is at it.",
-  asking: "The agent asked you something and waits for your answer.",
-  held: "The agent asked you something. Your answer is taken only once the person writes here.",
+  asking:
+    "The agent asked you something and waits for your answer, in a turn of the person who asked for the work.",
+  held: "The agent asked you something. Your answer is taken only once the person who asked for the work writes here.",
 };
+
+const NOT_ASKER =
+  "Not sent: only the person who asked for this work can answer what the other agent asked, and this turn is not theirs. Do not send that agent what was said here, later either.";
 
 /** The text as it is kept and told on, and what names it. */
 export function writingOf(text: string, ...names: string[]): HandoffWriting {
@@ -181,7 +185,7 @@ function givenWords(one: ShownHandoff): string {
     : one.title === null
       ? "its title is deleted"
       : JSON.stringify(one.title);
-  return `Handoff ${one.id}, to ${one.receiverAgentName ?? "an agent that is gone"}, ${title}. ${is}`;
+  return `Handoff ${one.id}, to ${quotedAgent(one.receiverAgentName)}, ${title}. ${is}`;
 }
 
 function wordOf({ withheld, word }: ShownHandoff): string {
@@ -328,7 +332,7 @@ export function givingTools<Call>(
         switch (handed.outcome) {
           case "handed":
             return said(
-              `Handed to ${receiver.name} as handoff ${handed.id}. Hand on what else you mean to, then finish this turn: a new one starts here with what comes back.`,
+              `Handed to ${quotedAgent(receiver.name)} as handoff ${handed.id}. Hand on what else you mean to, then finish this turn: a new one starts here with what comes back.`,
             );
           case "handed_before":
             return refused(
@@ -377,6 +381,7 @@ export function givingTools<Call>(
         const written = await store.answer(args.handoff_id, {
           giverAgentId: turn.agentId,
           giver: turn.giver,
+          askerUserId: turn.asker?.userId ?? null,
           personWroteAt:
             begunByPerson && wokenBy === "person" ? turn.personWroteAt : null,
           toldChannels: turn.toldChannels,
@@ -389,9 +394,17 @@ export function givingTools<Call>(
             );
           case "told_elsewhere":
             return refusedFor("read_elsewhere");
+          case "not_asker":
+            return refused(
+              `${NOT_ASKER} ${
+                written.first
+                  ? "Say here, once and in their language, that you are waiting for the answer of the person who asked."
+                  : "You have said here already that you wait for that person: do not say it again."
+              }`,
+            );
           case "not_open":
             return refused(
-              "Not sent: that handoff waits for no answer of yours now. It may be over, have an answer already, or wait until the person writes here.",
+              "Not sent: that handoff waits for no answer of yours now. It may be over, have an answer already, or wait until the person who asked for the work writes here.",
             );
         }
       },

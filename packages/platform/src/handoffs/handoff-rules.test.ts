@@ -151,7 +151,7 @@ describe("returnsDue", () => {
     told,
   });
 
-  test("results wait until every handoff of the turn has ended, then come together", () => {
+  test("results wait until none of the turn's handoffs is worked on, then come together", () => {
     const one = back("ended", "done");
     const two = back("working");
     expect(returnsDue([one, two])).toEqual([]);
@@ -181,12 +181,17 @@ describe("returnsDue", () => {
     expect(returnsDue([{ ...asked, told: true }, back("working")])).toEqual([]);
   });
 
-  test("what is held comes once, and keeps the results back", () => {
-    const held = back("held");
-    const done = back("ended", "done");
-    expect(returnsDue([held, done])).toEqual([held.id]);
-    expect(returnsDue([{ ...held, told: true }, done])).toEqual([]);
-  });
+  test.each(["asking", "held"] as const)(
+    "one that is %s comes once, and keeps no result back",
+    (state) => {
+      const waits = back(state);
+      const done = back("ended", "done");
+      expect(returnsDue([waits, done])).toEqual([waits.id, done.id]);
+      const told = { ...waits, told: true };
+      expect(returnsDue([told, done])).toEqual([done.id]);
+      expect(returnsDue([told, done, back("opening")])).toEqual([]);
+    },
+  );
 
   test("an end already told does not hold the others back", () => {
     const done = back("ended", "done");

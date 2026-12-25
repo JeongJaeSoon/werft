@@ -1,4 +1,5 @@
 import {
+  CLOSING_ADMISSION_STATES,
   finalReplyText,
   type HandoffEndReason,
   type HandoffId,
@@ -9,15 +10,19 @@ import {
 } from "@werft-ai/contracts";
 import { maskSecrets } from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
+import { fromDbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import {
   answersSaid,
   budgetRefusedOnTurn,
   parkStanding,
+  sessionCleanedUp,
 } from "../sessions/index.ts";
 import { sqlLiterals } from "../sql-literals.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { takeUp } from "./handoff-looks.ts";
 import {
+  type HandoffRow,
   lockHandoff,
   moveHandoff,
   readInSession,
@@ -27,21 +32,37 @@ import {
 /** The condition other domains hold a session's end back by: a wait is open. */
 export type SessionGoesOn = (session: "s") => SQL<boolean>;
 
-/** The turn a handoff's session ran last, joined to `h` and `s`. */
+/** The turn the session `s` ran last. */
 const LAST_TURN = sql`LEFT JOIN LATERAL (
   SELECT t.id, t.sequence, t.status, t.terminal_reason
   FROM turns t WHERE t.session_id = s.id
   ORDER BY t.sequence DESC LIMIT 1) last ON true`;
 
+/** Whether the handoff `u` waits for a word of its giver's. */
+const WAITS = sql<boolean>`u.state IN ('asking', 'held')`;
+
+/** Whether it does, and the word is there to be brought to its session. */
+export const ANSWERED = sql<boolean>`(${WAITS} AND EXISTS (
+  SELECT 1 FROM handoff_messages a WHERE a.handoff_id = u.id
+    AND a.kind = 'answer' AND a.delivered_at IS NULL))`;
+
+/** Whether the session `s` is over, whatever ended it. */
+export const SESSION_OVER = sql<boolean>`(
+  s.admission_state IN (${sqlLiterals(CLOSING_ADMISSION_STATES)})
+  OR s.source_deleted_at IS NOT NULL)`;
+
+/** Whether the session `s` that asked its giver can take no answer any more. */
+const askingOver = () => sql<boolean>`(${SESSION_OVER}
+  OR ${sessionCleanedUp(sql`s.id`)})`;
+
 /**
- * Whether the work of `h`'s session is over: it runs no turn, none is in
+ * Whether the work of the session `s` is over: it runs no turn, none is in
  * line or parked till a person answers, and nothing it waits for will wake
  * it. A turn that is run again, or one an answer queues, is written with the
  * end of the one before it, so it is never missed in between.
  */
 const workOver = (goesOn: SessionGoesOn) => sql<boolean>`(
-  s.admission_state IN ('closing', 'closed')
-  OR s.source_deleted_at IS NOT NULL
+  ${SESSION_OVER}
   OR (NOT ${goesOn("s")} AND NOT EXISTS (
     SELECT 1 FROM turns t WHERE t.session_id = s.id
       AND t.status IN (${sqlLiterals(UNFINISHED_TURN_STATUSES)}))
@@ -91,34 +112,83 @@ function endOf(work: EndedWork, answer: string): HandoffEndReason {
   }
 }
 
-export async function endedWork(
+export const endedWork = (
   db: Database,
   goesOn: SessionGoesOn,
   limit: number,
-): Promise<HandoffId[]> {
-  const rows = rowsOf<{ id: HandoffId }>(
-    await db.execute(sql`
-      SELECT h.id FROM agent_handoffs h
-      JOIN sessions s ON s.id = h.receiver_session_id
-      WHERE h.state = 'working' AND ${workOver(goesOn)}
-      ORDER BY h.opened_at LIMIT ${limit}`),
+): Promise<HandoffId[]> =>
+  takeUp(
+    db,
+    {
+      joins: sql`JOIN sessions s ON s.id = u.receiver_session_id`,
+      which: sql`((u.state = 'working' AND ${workOver(goesOn)})
+        OR (${WAITS} AND ${askingOver()}))`,
+    },
+    limit,
   );
-  return rows.map(({ id }) => id);
-}
 
 /**
- * Ends the handoff with what its session's last turn came to. False when it
- * has moved on meanwhile: judged again under the lock.
+ * Ends the handoff, `u` in the lists above, with what its session came to. One
+ * that has moved on meanwhile is left: it is judged again under the lock.
  */
 export async function settleHandoff(
   tx: Database,
   goesOn: SessionGoesOn,
   id: HandoffId,
-): Promise<boolean> {
+): Promise<void> {
   const handoff = await lockHandoff(tx, { id });
-  if (handoff?.state !== "working" || handoff.receiverSessionId === null) {
-    return false;
-  }
+  if (handoff === null || handoff.receiverSessionId === null) return;
+  const { state } = handoff;
+  if (state === "working") await settleWork(tx, goesOn, handoff);
+  if (state !== "asking" && state !== "held") return;
+  // The turn that asked is no result, however it ended.
+  const [over] = rowsOf<{ source_deleted: boolean }>(
+    await tx.execute(sql`
+      SELECT s.source_deleted_at IS NOT NULL AS source_deleted
+      FROM sessions s
+      WHERE s.id = ${handoff.receiverSessionId}::uuid AND ${askingOver()}`),
+  );
+  if (over === undefined) return;
+  await moveHandoff(tx, handoff, {
+    state: "ended",
+    reason: over.source_deleted ? "source_deleted" : "stopped",
+  });
+}
+
+const unansweredFor = (afterMs: number) => sql`(${WAITS} AND NOT ${ANSWERED}
+  AND (SELECT max(q.created_at) FROM handoff_messages q
+    WHERE q.handoff_id = u.id AND q.kind = 'question')
+    <= ${fromDbNow(-afterMs)})`;
+
+export const unanswered = (
+  db: Database,
+  limit: number,
+  afterMs: number,
+): Promise<HandoffId[]> => takeUp(db, { which: unansweredFor(afterMs) }, limit);
+
+/** Ends the handoff if its question still has no answer. */
+export async function endUnanswered(
+  tx: Database,
+  id: HandoffId,
+  afterMs: number,
+): Promise<void> {
+  const handoff = await lockHandoff(tx, { id });
+  if (handoff === null) return;
+  const still = rowsOf(
+    await tx.execute(sql`SELECT 1 FROM agent_handoffs u
+      WHERE u.id = ${id}::uuid AND ${unansweredFor(afterMs)}`),
+  );
+  if (still.length === 0) return;
+  await moveHandoff(tx, handoff, { state: "ended", reason: "not_answered" });
+}
+
+async function settleWork(
+  tx: Database,
+  goesOn: SessionGoesOn,
+  handoff: HandoffRow,
+): Promise<void> {
+  const { id, receiverSessionId } = handoff;
+  if (receiverSessionId === null) return;
   const [work] = rowsOf<EndedWork>(
     await tx.execute(sql`
       SELECT s.source_deleted_at IS NOT NULL AS source_deleted,
@@ -127,9 +197,9 @@ export async function settleHandoff(
         last.terminal_reason,
         ${budgetRefusedOnTurn(sql`s.id`, sql`last.id`)} AS budget_refused
       FROM sessions s ${LAST_TURN}
-      WHERE s.id = ${handoff.receiverSessionId}::uuid AND ${workOver(goesOn)}`),
+      WHERE s.id = ${receiverSessionId}::uuid AND ${workOver(goesOn)}`),
   );
-  if (work === undefined) return false;
+  if (work === undefined) return;
   const answer =
     work.status === "completed" ? await answerOf(tx, work.turn_id) : "";
   const reason = endOf(work, answer);
@@ -138,9 +208,8 @@ export async function settleHandoff(
       kind: "result",
       writtenKey: `turn:${work.sequence}`,
       text: maskSecrets(answer),
-      read: await readInSession(tx, handoff.receiverSessionId, work.sequence),
+      read: await readInSession(tx, receiverSessionId, work.sequence),
     });
   }
   await moveHandoff(tx, handoff, { state: "ended", reason });
-  return true;
 }

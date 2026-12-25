@@ -89,9 +89,21 @@ import { outsideKindOfUser } from "./linked-slack-accounts.ts";
 import { lockPeople } from "./people-locks.ts";
 import { notifyPermissionChange } from "./permission-store.ts";
 
+/**
+ * The stored share `scope` of `session` (a sessions row or alias) as it is
+ * read. Work handed on is stored `private`, or `private_channel`, whoever
+ * reads it: a release from before handed work knows nothing of the session it
+ * came from and shows such a share to its starter alone. Here it is the
+ * workspace's, and who sees the session it came from narrows it
+ * (`sessionVisibleTo`). One of a direct message is its person's anyway.
+ */
+export function readScope(scope: SQL, session: SQL): SQL {
+  return sql`CASE WHEN ${scope} = 'private' AND ${session}.handed_by_agent_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM ${conversations} hdm WHERE hdm.id = ${session}.parent_conversation_id AND hdm.kind = 'dm') THEN 'workspace' ELSE ${scope} END`;
+}
+
 // The share of the session the enclosing query reads from `sessions`; no row
 // is the workspace default.
-const shareScope = sql`coalesce((SELECT ${sessionShares.scope} FROM ${sessionShares} WHERE ${sessionShares.sessionId} = ${sessions.id}), 'workspace')`;
+export const shareScope = sql`coalesce((SELECT ${readScope(sql`${sessionShares}.scope`, sql`${sessions}`)} FROM ${sessionShares} WHERE ${sessionShares.sessionId} = ${sessions.id}), 'workspace')`;
 
 /**
  * The session the enclosing query reads from `sessions` sits behind a private
@@ -254,13 +266,13 @@ export function sessionVisibleTo(
   const door = sql`${viewer.guest ? sql`NOT ${sessions}.closed_to_guests AND ` : sql``}(CASE WHEN ${shareScope} = 'private_channel' THEN ${uuidIn(at, presentIn(viewer))}
       WHEN ${at} IS NULL THEN true
       ELSE ${conversationVisibleTo(viewer, at)} END)`;
-  // The conversation is its giver's agent's; who reads the work in a public
-  // channel may use the agent that does it too.
+  // The conversation is its giver's agent's: who reads the work may use the
+  // agent that does it too, whichever way they come to it.
   const uses = sql`(${sessions}.handed_by_agent_id IS NULL OR EXISTS (SELECT 1 FROM ${agentReleases} har WHERE har.id = ${sessions}.agent_release_id AND ${uuidIn(sql`har.agent_id`, viewer.agentIds)}))`;
-  return andOfGiver(
-    withinShare(db, viewer, act, door, uses, ofThousands),
-    withinShare(db, viewer, "view_session", door, uses, ofThousands),
-  );
+  return sql`(${uses} AND ${andOfGiver(
+    withinShare(db, viewer, act, door, ofThousands),
+    withinShare(db, viewer, "view_session", door, ofThousands),
+  )})`;
 }
 
 /**
@@ -346,7 +358,6 @@ export async function submittedSessionsInShare(
     viewer,
     "view_session",
     person ? sql`true` : sql`NOT ${behindPrivateChannel}`,
-    sql`true`,
   );
   const rows = await db
     .select({ id: sessions.id, closedToGuests: sessions.closedToGuests })
@@ -372,14 +383,12 @@ export const usageReachesPublicly = (act: SessionReachAct): boolean =>
 
 // Past `door`, the share's own rule; a channel's share has no other. The door
 // of a public channel has asked whether the viewer may use the agent. A guest
-// let into the channel is given no more than before. `uses`: the viewer may
-// use the session's own agent where that is not the channel's.
+// let into the channel is given no more than before.
 const withinShare = (
   db: Database,
   viewer: SessionViewerIdentity & Pick<SessionViewer, "guest">,
   act: SessionReachAct,
   door: SQL,
-  uses: SQL,
   ofThousands = false,
 ): SQL =>
   sql`(${door} AND ${anyOf([
@@ -387,7 +396,7 @@ const withinShare = (
     ...(viewer.userId !== null &&
     viewer.guest === undefined &&
     usageReachesPublicly(act)
-      ? [sql`(${shareScope} = 'workspace' AND ${inPublicChannel} AND ${uses})`]
+      ? [sql`(${shareScope} = 'workspace' AND ${inPublicChannel})`]
       : []),
     sql`(${shareScope} = 'workspace' AND ${workspaceWide(db, viewer, ofThousands)})`,
     ...ownedBy(viewer),
@@ -515,7 +524,7 @@ async function readShare(
   const [row] = await db
     .select({
       sessionId: sessions.id,
-      scope: sessionShares.scope,
+      scope: sql<string>`${shareScope}`,
       revision: sessionShares.revision,
       updatedBy: sessionShares.updatedBy,
       updatedAt: sessionShares.updatedAt,
@@ -1001,7 +1010,7 @@ export function createPostgresSessionShareStore(
           agentReleaseId: sessions.agentReleaseId,
           status: sessions.status,
           admissionState: sessions.admissionState,
-          scope: sessionShares.scope,
+          scope: sql<string>`${shareScope}`,
           revision: sessionShares.revision,
           createdAt: sessions.createdAt,
           takeoverRequiredAt: sessions.takeoverRequiredAt,
@@ -1077,7 +1086,7 @@ async function auditTargetsPage(
             (SELECT ${agentReleases.agentId} FROM ${agentReleases}
               WHERE ${agentReleases.id} = ${sessions.agentReleaseId}),
             NULL, 0, ${sessions.status}::text,
-            coalesce((SELECT ${sessionShares.scope} FROM ${sessionShares}
+            coalesce((SELECT ${readScope(sql`${sessionShares}.scope`, sql`${sessions}`)} FROM ${sessionShares}
               WHERE ${sessionShares.sessionId} = ${sessions.id}
                 AND ${sessionShares.revision} > 0), 'workspace'),
             ${sessions.takeoverRequiredAt} IS NOT NULL

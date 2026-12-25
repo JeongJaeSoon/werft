@@ -25,6 +25,10 @@ import type { HandoffRow } from "./handoff-rows.ts";
 
 type ReceiverSession = NonNullable<HandoffView["receiver"]["session"]>;
 
+/** Whether the viewer sees the session that does the work, and so its words. */
+export const receiverSeenBy = (db: Database, viewer: SessionViewer) =>
+  and(sessionVisibleTo(db, viewer), not(sessionCleanedUp(sessions.id)));
+
 /** Those of the sessions the viewer sees, each as the work's own. */
 async function receiversSeen(
   db: Database,
@@ -41,13 +45,7 @@ async function receiversSeen(
       costSeen: sql<boolean>`${sessionCostSeenBy(db, viewer)}`,
     })
     .from(sessions)
-    .where(
-      and(
-        inArray(sessions.id, ids),
-        sessionVisibleTo(db, viewer),
-        not(sessionCleanedUp(sessions.id)),
-      ),
-    );
+    .where(and(inArray(sessions.id, ids), receiverSeenBy(db, viewer)));
   return new Map(
     rows.map((row) => [
       row.id,

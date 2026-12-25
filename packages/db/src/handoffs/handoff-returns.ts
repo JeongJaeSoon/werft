@@ -12,9 +12,11 @@ import {
   returnsDue,
 } from "@werft-ai/platform";
 import { and, asc, desc, eq, inArray, type SQL, sql } from "drizzle-orm";
+import { uuidIn } from "../access-control/index.ts";
 import type { Database } from "../queries.ts";
 import { agentHandoffs, handoffMessages } from "../schema.ts";
 import { sqlLiterals } from "../sql-literals.ts";
+import { takeUp } from "./handoff-looks.ts";
 import {
   askerOf,
   endTold,
@@ -49,15 +51,15 @@ export const UNTOLD = sql`((u.state = 'ended' AND u.end_told_at IS NULL
     SELECT 1 FROM handoff_messages q WHERE q.handoff_id = u.id
       AND q.kind = 'question' AND q.delivered_at IS NULL)))`;
 
-/** The session's turns that handed work on, over by now, with word of it to take. */
-const DUE_TURNS = sql`(
-  SELECT u.giver_session_id, u.giver_turn_sequence FROM agent_handoffs u
-  JOIN sessions s ON s.id = u.giver_session_id
-  JOIN turns t ON t.session_id = u.giver_session_id
-    AND t.sequence = u.giver_turn_sequence
-  WHERE ${UNTOLD} AND s.admission_state = 'active'
+/** Those of a session's turn that is over by now, with word of them to take. */
+const DUE = {
+  joins: sql`JOIN sessions s ON s.id = u.giver_session_id
+    JOIN turns t ON t.session_id = u.giver_session_id
+      AND t.sequence = u.giver_turn_sequence`,
+  which: sql`${UNTOLD} AND s.admission_state = 'active'
     AND s.source_deleted_at IS NULL
-    AND t.status NOT IN (${sqlLiterals(UNFINISHED_TURN_STATUSES)}))`;
+    AND t.status NOT IN (${sqlLiterals(UNFINISHED_TURN_STATUSES)})`,
+};
 
 type Made = {
   handoff: HandoffRow;
@@ -188,16 +190,28 @@ export async function returnsToTell(
   db: Database,
   { limit, lateAfterMs }: { limit: number; lateAfterMs: number },
 ): Promise<HandoffReturns[]> {
-  const due = await returnsOfTurns(
-    db,
-    sql`(${agentHandoffs.giverSessionId}, ${agentHandoffs.giverTurnSequence}) IN ${DUE_TURNS}`,
-    lateAfterMs,
-  );
-  return due
-    .flatMap(({ handoff: { giverSessionId: sessionId }, ...returns }) =>
-      sessionId === null ? [] : [{ ...returns, sessionId }],
-    )
-    .slice(0, limit);
+  while (true) {
+    const taken = await takeUp(db, DUE, limit);
+    if (taken.length === 0) return [];
+    const theirTurns = sql`(SELECT o.giver_session_id, o.giver_turn_sequence
+      FROM agent_handoffs o WHERE ${uuidIn(sql`o.id`, taken)})`;
+    const due = await returnsOfTurns(
+      db,
+      sql`(${agentHandoffs.giverSessionId}, ${agentHandoffs.giverTurnSequence}) IN ${theirTurns}`,
+      lateAfterMs,
+    );
+    // The rest of a turn's go with it, and are not taken up on their own.
+    const rest = sql`${UNTOLD}
+      AND (u.giver_session_id, u.giver_turn_sequence) IN ${theirTurns}`;
+    await takeUp(db, { which: rest }, null);
+    const told = due.flatMap(
+      ({ handoff: { giverSessionId: sessionId }, ...returns }) =>
+        sessionId === null ? [] : [{ ...returns, sessionId }],
+    );
+    // An empty list says that none is left: a result that waits for the
+    // others of its turn is not that.
+    if (told.length > 0) return told;
+  }
 }
 
 export type UntoldReturn = {

@@ -97,12 +97,12 @@ export function wireConversationHandoffs({
  */
 export function wireHandoffs(
   db: Database,
-  deps: Pick<PassDeps, "sessions" | "logger"> &
+  deps: Pick<PassDeps, "sessions" | "answerTtlMs" | "logger"> &
     Omit<Parameters<typeof handoffPart>[0], "store"> & {
       controls: Parameters<typeof endHandedSession>[1];
     },
 ) {
-  const { agents, controls, logger, place, sessions } = deps;
+  const { agents, answerTtlMs, controls, logger, place, sessions } = deps;
   const store = handoffStore(db, logger);
   return {
     tools: handoffPart({ store, agents, place }),
@@ -111,6 +111,7 @@ export function wireHandoffs(
       sessions,
       endSession: (sessionId) => endHandedSession(db, controls, sessionId),
       readBefore,
+      answerTtlMs,
       logger,
     }),
   };

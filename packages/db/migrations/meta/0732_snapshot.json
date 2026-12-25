@@ -16136,6 +16136,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "look_again_at": {
+          "name": "look_again_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -16685,6 +16691,12 @@
         },
         "delivered_at": {
           "name": "delivered_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "asker_awaited_at": {
+          "name": "asker_awaited_at",
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false

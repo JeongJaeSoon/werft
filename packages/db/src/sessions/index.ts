@@ -411,6 +411,7 @@ export {
   routineTurnStatuses,
   turnAwaitsInput,
 } from "./usage-record.ts";
+export { withheldEventPayload } from "./withheld-events.ts";
 export {
   readWorkerStartupTotals,
   type WorkerStartupTotals,

@@ -1,5 +1,6 @@
 import type { AcceptSessionInput } from "@werft-ai/platform";
 import { type Column, type GetColumnData, type SQL, sql } from "drizzle-orm";
+import { readScope } from "../access-control/index.ts";
 import type { Database } from "../queries.ts";
 import { sessions, type turns } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
@@ -84,7 +85,7 @@ export const leftJoinSession = (session: "e.session_id") =>
  * has no share row.
  */
 export const shareScopeOf = (session: "sessions") =>
-  sql`coalesce((SELECT ss.scope FROM session_shares ss WHERE ss.session_id = ${sql.raw(session)}.id), 'workspace')`;
+  sql`coalesce((SELECT ${readScope(sql.raw("ss.scope"), sql.raw(session))} FROM session_shares ss WHERE ss.session_id = ${sql.raw(session)}.id), 'workspace')`;
 
 /**
  * Whether `session` is shown to its person alone, the one kind a direct
@@ -92,7 +93,8 @@ export const shareScopeOf = (session: "sessions") =>
  */
 export const privateSession = (session: SessionAlias) =>
   condition(sql`EXISTS (SELECT 1 FROM session_shares psh
-    WHERE psh.session_id = ${session}.id AND psh.scope = 'private')`);
+    WHERE psh.session_id = ${session}.id
+      AND ${readScope(sql.raw("psh.scope"), session)} = 'private')`);
 
 /**
  * Whether the session link `l` names is shown to fewer people than a channel

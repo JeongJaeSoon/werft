@@ -16,7 +16,7 @@ import {
   SURFACE_PROGRESS_STOPPED_CODE,
   type SurfaceOutboxStatus,
 } from "@werft-ai/platform";
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import {
   agentUsable,
   liveMember,
@@ -94,7 +94,28 @@ type LastLook = LinePlace & {
   errorCode: string | null;
   locale: UserLocale;
   createdAt: Date;
+  /** The post it edited; null for one that was itself the post. */
+  progressTs: string | null;
 };
+
+const progressKeyOf = (id: string) => `handoff:${id}`;
+
+/** Whether Slack said where the line's post stands, so it can be edited. */
+async function postStands(tx: Database, id: string): Promise<boolean> {
+  const t = slackOutbox;
+  const [post] = await tx
+    .select({ id: t.id })
+    .from(t)
+    .where(
+      and(
+        eq(t.progressKey, progressKeyOf(id)),
+        eq(t.status, "sent"),
+        isNotNull(t.slackTs),
+      ),
+    )
+    .limit(1);
+  return post !== undefined;
+}
 
 async function lastLook(
   tx: Database,
@@ -113,6 +134,7 @@ async function lastLook(
       errorCode: t.errorCode,
       body: t.body,
       createdAt: t.createdAt,
+      progressTs: t.progressTs,
     })
     .from(t)
     .where(eq(t.dedupeKey, lineKey(line.id, line.version)));
@@ -365,7 +387,7 @@ async function queueLook(
       locale,
     },
     dedupeKey: lineKey(line.id, version),
-    progressKey: `handoff:${line.id}`,
+    progressKey: progressKeyOf(line.id),
   });
   await setLine(tx, line.id, {
     installationId: at.installationId,
@@ -439,6 +461,9 @@ export function createPostgresHandoffLineStore(db: Database): HandoffLineStore {
               ? queue()
               : same({ lookAt: fromDbNow(HOUR_MS) });
           case "sent":
+            // The post itself went up without the words: they go in with an
+            // edit of it, whether or not anything changed since.
+            if (last.progressTs === null) return queue();
             break;
         }
 
@@ -491,6 +516,10 @@ export function createPostgresHandoffLineStore(db: Database): HandoffLineStore {
         const last = await lastLook(tx, line);
         if (last === null) return null;
         const content = await lineContent(tx, line);
+        // Words go only where they can be taken out again.
+        if (!(await postStands(tx, id))) {
+          return handoffLineKept(lineShown(content, new Set()));
+        }
         const seen = await seenByAll(tx, line, last, content, readers);
         const told = last.channelId.startsWith("D") || readers === "members";
         await setLine(tx, id, {

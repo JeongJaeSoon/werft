@@ -67,17 +67,21 @@ const says = (item: ChatItem, text: string | null): boolean =>
  * a turn handed on, where it did, and in the session that was handed work,
  * each message of the two. The turns an agent wrote go out: these say it
  * without the words the platform puts around them. So does the reply that a
- * result repeats. Without the handoffs, read or not, the lines stay.
+ * result repeats. Without the handoffs, read or not, the lines stay, but for
+ * a turn whose words the reader is not given.
  */
 export function withHandoffs(
-  items: readonly ChatItem[],
+  all: readonly ChatItem[],
   handoffs: SessionHandoffs | undefined,
 ): ChatLine[] {
+  const items = all.filter(
+    (item) => item.kind !== "user" || item.turn.message_withheld !== true,
+  );
   if (
     handoffs === undefined ||
     (handoffs.received === null && handoffs.given.length === 0)
   ) {
-    return [...items];
+    return items;
   }
   const messages = handoffs.received?.messages ?? [];
   const latestFirst = [...items].reverse();

@@ -104,6 +104,7 @@ export {
   inPublicChannel,
   ownerPrivateChannels,
   placeMostlySeen,
+  readScope,
   requestPlace,
   sessionAudienceCount,
   sessionCostSeenBy,

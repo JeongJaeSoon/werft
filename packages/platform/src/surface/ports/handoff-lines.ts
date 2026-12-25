@@ -29,7 +29,9 @@ export interface HandoffLineStore {
   /**
    * What the claimed row's line shows now, and to whom: the words of a
    * handoff only if everyone who reads the channel sees the session that does
-   * it. Kept as shown before the send, so a send that is lost is looked at.
+   * it, and only in an edit of a post known to stand: the post itself goes up
+   * without them. Kept as shown before the send, so a send that is lost is
+   * looked at.
    */
   toSend(
     row: Pick<SurfaceOutboxClaim, "dedupeKey" | keyof HandoffLineChannel>,

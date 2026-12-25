@@ -42,15 +42,20 @@ import {
   turnStopped,
 } from "./handoff-calls.ts";
 import {
+  ANSWERED,
   endedWork,
+  endUnanswered,
   type SessionGoesOn,
   settleHandoff,
+  unanswered,
 } from "./handoff-ends.ts";
 import { startLine } from "./handoff-lines.ts";
+import { takeUp } from "./handoff-looks.ts";
 import { giveUpReturn, returnsToTell } from "./handoff-returns.ts";
 import {
   alreadyWritten,
   askerOf,
+  awaitAsker,
   endTold,
   type HandoffRow,
   lockHandoff,
@@ -60,7 +65,11 @@ import {
   untakenMessage,
   writeMessage,
 } from "./handoff-rows.ts";
-import { stoppedToEnd, stopWorkOfEndedGivers } from "./handoff-stops.ts";
+import {
+  ofEndedGivers,
+  stoppedToEnd,
+  stopWorkOfEndedGiver,
+} from "./handoff-stops.ts";
 import { talkVerdict } from "./handoff-talk.ts";
 import { emptyHandoffWords } from "./handoff-words.ts";
 
@@ -172,6 +181,21 @@ export function createPostgresHandoffStore(
       read: await readInSession(tx, sessionId, last?.sequence ?? 0),
     });
     return { handoff, again: false };
+  }
+
+  /** Each in a transaction of its own: one that fails keeps no other back. */
+  async function eachOf(
+    ids: HandoffId[],
+    step: (tx: Database, id: HandoffId) => Promise<void>,
+  ): Promise<HandoffId[]> {
+    for (const id of ids) {
+      try {
+        await db.transaction((tx) => step(tx, id));
+      } catch (error) {
+        parts.onError(id, error);
+      }
+    }
+    return ids;
   }
 
   return {
@@ -316,10 +340,14 @@ export function createPostgresHandoffStore(
           asker: askerOf(handoff),
           title: handoff.title,
           // Work of a session answers where that session was asked for. Any
-          // other share of the giver's is asked at each read.
+          // other share is stored as its asker's alone, for a release that
+          // cannot read the giver's, and asked of the giver at each read
+          // (`readScope`).
           conversationId: handoff.conversationId ?? giverConversationId,
           shareScope:
-            giverScope === "private_channel" ? giverScope : handoff.shareScope,
+            giverScope === "private_channel"
+              ? giverScope
+              : (handoff.shareScope ?? "private"),
           toldChannels: handoff.toldChannels,
         }),
       );
@@ -359,6 +387,8 @@ export function createPostgresHandoffStore(
       }),
 
     async answersToTake({ limit, lateAfterMs }) {
+      const due = await takeUp(db, { which: ANSWERED }, limit);
+      if (due.length === 0) return [];
       const rows = await db
         .select({
           handoff: agentHandoffs,
@@ -375,13 +405,13 @@ export function createPostgresHandoffStore(
         )
         .where(
           and(
+            inArray(agentHandoffs.id, due),
             inArray(agentHandoffs.state, ["asking", "held"]),
             eq(handoffMessages.kind, "answer"),
             isNull(handoffMessages.deliveredAt),
           ),
         )
-        .orderBy(asc(handoffMessages.createdAt))
-        .limit(limit);
+        .orderBy(asc(handoffMessages.createdAt));
       return rows.flatMap(({ handoff, ...rest }): HandoffAnswer[] =>
         handoff.receiverSessionId === null
           ? []
@@ -397,23 +427,18 @@ export function createPostgresHandoffStore(
       );
     },
 
-    async settleEnded(limit) {
-      const settled: HandoffId[] = [];
-      for (const id of await endedWork(db, parts.goesOn, limit)) {
-        try {
-          if (
-            await db.transaction((tx) => settleHandoff(tx, parts.goesOn, id))
-          ) {
-            settled.push(id);
-          }
-        } catch (error) {
-          parts.onError(id, error);
-        }
-      }
-      return settled;
-    },
+    settleEnded: async (limit) =>
+      eachOf(await endedWork(db, parts.goesOn, limit), (tx, id) =>
+        settleHandoff(tx, parts.goesOn, id),
+      ),
 
-    stopWorkOfEndedGivers: (limit) => stopWorkOfEndedGivers(db, limit),
+    endUnanswered: async ({ limit, afterMs }) =>
+      eachOf(await unanswered(db, limit, afterMs), (tx, id) =>
+        endUnanswered(tx, id, afterMs),
+      ),
+
+    stopWorkOfEndedGivers: async (limit) =>
+      eachOf(await ofEndedGivers(db, limit), stopWorkOfEndedGiver),
 
     stoppedToEnd: (limit) => stoppedToEnd(db, limit),
 
@@ -453,7 +478,7 @@ export function createPostgresHandoffStore(
 
     answer: (
       id,
-      { giverAgentId, giver, personWroteAt, toldChannels, writing },
+      { giverAgentId, giver, askerUserId, personWroteAt, ...rest },
     ) =>
       db.transaction(async (tx) => {
         const handoff = await lockHandoff(tx, { id });
@@ -464,16 +489,20 @@ export function createPostgresHandoffStore(
             ? handoff.giverSessionId === giver.sessionId
             : handoff.giverTopicId === giver.topicId);
         if (!same) return NOT_OPEN;
+        const { toldChannels, writing } = rest;
         const writtenKey = `answer:${writing.key}`;
-        if (await alreadyWritten(tx, id, writtenKey)) {
+        const ofAsker = askerUserId === handoff.askedByUserId;
+        if (ofAsker && (await alreadyWritten(tx, id, writtenKey))) {
           return { outcome: "written", state: handoff.state };
         }
-        const waits =
-          handoff.state === "asking" ||
-          (handoff.state === "held" && personWroteAt !== null);
+        const waits = handoff.state === "asking" || handoff.state === "held";
         if (!waits || (await untakenMessage(tx, id, "answer")) !== null) {
           return NOT_OPEN;
         }
+        if (!ofAsker) {
+          return { outcome: "not_asker", first: await awaitAsker(tx, id) };
+        }
+        if (handoff.state === "held" && personWroteAt === null) return NOT_OPEN;
         if (!toldCovers(handoff.toldChannels, toldChannels)) {
           return { outcome: "told_elsewhere" };
         }
@@ -483,12 +512,13 @@ export function createPostgresHandoffStore(
           text: writing.text,
           read: await readByGiver(tx, giver),
         });
-        if (personWroteAt !== null) {
-          await tx
-            .update(agentHandoffs)
-            .set({ personWroteAt })
-            .where(eq(agentHandoffs.id, id));
-        }
+        await tx
+          .update(agentHandoffs)
+          .set({
+            lookAgainAt: null,
+            ...(personWroteAt === null ? {} : { personWroteAt }),
+          })
+          .where(eq(agentHandoffs.id, id));
         return { outcome: "written", state: handoff.state };
       }),
   };

@@ -15,6 +15,7 @@ import { and, asc, desc, eq, isNull, lte, max } from "drizzle-orm";
 import { DB_NOW } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import { agentHandoffs, handoffMessages, turns } from "../schema.ts";
+import { askersOf } from "./handoff-askers.ts";
 
 // The rows of a handoff, as every write of them goes: locked by whoever
 // moves it, along the moves the rules allow.
@@ -77,6 +78,7 @@ export async function moveHandoff(
     .set({
       state: to.state,
       nextOpenAt: null,
+      lookAgainAt: null,
       ...(to.state === "ended"
         ? {
             endedAt: DB_NOW,
@@ -123,7 +125,8 @@ export function onceEachAuthor(authors: readonly TextAuthor[]): TextAuthor[] {
 
 /**
  * What a session had read by a turn of it: that turn's posts, which hold
- * those of the turns before, and everyone whose words any of them was given.
+ * those of the turns before, and everyone whose words any of them was given,
+ * those who asked for them too.
  */
 export async function readInSession(
   tx: Database,
@@ -131,7 +134,13 @@ export async function readInSession(
   throughTurn: number,
 ): Promise<HandoffRead> {
   const rows = await tx
-    .select({ sources: turns.sources, textAuthors: turns.textAuthors })
+    .select({
+      sources: turns.sources,
+      textAuthors: turns.textAuthors,
+      requesterKind: turns.requesterKind,
+      requesterId: turns.requesterId,
+      requesterAuth: turns.requesterAuth,
+    })
     .from(turns)
     .where(
       and(eq(turns.sessionId, sessionId), lte(turns.sequence, throughTurn)),
@@ -139,9 +148,10 @@ export async function readInSession(
     .orderBy(desc(turns.sequence));
   return {
     sources: rows[0]?.sources ?? null,
-    textAuthors: onceEachAuthor(
-      rows.flatMap(({ textAuthors }) => textAuthorsOf(textAuthors ?? null)),
-    ),
+    textAuthors: onceEachAuthor([
+      ...rows.flatMap(({ textAuthors }) => textAuthorsOf(textAuthors ?? null)),
+      ...(await askersOf(tx, rows)),
+    ]),
   };
 }
 
@@ -230,6 +240,36 @@ export async function untakenMessage(
       ),
     );
   return row ?? null;
+}
+
+/**
+ * Notes that somebody other than the asker was told that the question waits
+ * for the asker; true the first time of each question.
+ */
+export async function awaitAsker(
+  tx: Database,
+  handoffId: HandoffId,
+): Promise<boolean> {
+  const [question] = await tx
+    .select({
+      id: handoffMessages.id,
+      awaitedAt: handoffMessages.askerAwaitedAt,
+    })
+    .from(handoffMessages)
+    .where(
+      and(
+        eq(handoffMessages.handoffId, handoffId),
+        eq(handoffMessages.kind, "question"),
+      ),
+    )
+    .orderBy(desc(handoffMessages.sequence))
+    .limit(1);
+  if (question === undefined || question.awaitedAt !== null) return false;
+  await tx
+    .update(handoffMessages)
+    .set({ askerAwaitedAt: DB_NOW })
+    .where(eq(handoffMessages.id, question.id));
+  return true;
 }
 
 export async function markTaken(

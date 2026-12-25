@@ -80,7 +80,7 @@ export type HandoffToOpen = {
   request: string | null;
   sources: unknown;
   conversationId: string | null;
-  shareScope: "private" | "private_channel" | null;
+  shareScope: "private" | "private_channel";
   toldChannels: ToldChannels | null;
 };
 
@@ -141,11 +141,21 @@ export type HandoffWritten =
 
 /**
  * The same of the giver's answer. `told_elsewhere`: its turn was told of
- * channels that some who may see the work may not read.
+ * channels that some who may see the work may not read. `not_asker`: the turn
+ * is not one of the person whose request began the work; `first` the first
+ * time that is found of the question.
  */
-export type HandoffAnswered = HandoffWritten | { outcome: "told_elsewhere" };
+export type HandoffAnswered =
+  | HandoffWritten
+  | { outcome: "told_elsewhere" }
+  | { outcome: "not_asker"; first: boolean };
 
-/** Work handed from one agent to another, and what the two write about it. */
+/**
+ * Work handed from one agent to another, and what the two write about it.
+ * What the pass takes up in batches it asks for until a batch is empty: each
+ * one it is given waits a while before it is given again, so one that nothing
+ * can be done for yet keeps no other back.
+ */
 export interface HandoffStore {
   /**
    * Records the handoff once for its turn and key; again, the one there is.
@@ -174,14 +184,24 @@ export interface HandoffStore {
   }): Promise<HandoffAnswer[]>;
   /**
    * Writes back what the receivers' ended turns came to, once for each: the
-   * work's result, or why there is none.
+   * work's result, or why there is none. Work that waits for an answer ends
+   * once its session is over. Those it looked at.
    */
   settleEnded(limit: number): Promise<HandoffId[]>;
   /**
+   * Ends work whose question has had no answer for `afterMs`: `not_answered`.
+   * Those it looked at.
+   */
+  endUnanswered(input: {
+    limit: number;
+    afterMs: number;
+  }): Promise<HandoffId[]>;
+  /**
    * Ends what sessions handed on that have closed since, or lost the message
    * they rest on: `giver_stopped`, as a stop of the giver itself ends it.
+   * Those it looked at.
    */
-  stopWorkOfEndedGivers(limit: number): Promise<void>;
+  stopWorkOfEndedGivers(limit: number): Promise<HandoffId[]>;
   /** The handoffs a giver's stop ended whose session has yet to end too. */
   stoppedToEnd(limit: number): Promise<StoppedHandoff[]>;
   /** The session of a handoff its giver's stop ended is over as well. */
@@ -211,14 +231,17 @@ export interface HandoffStore {
     writing: HandoffWriting,
   ): Promise<HandoffWritten>;
   /**
-   * The giver answers what the receiver asked. `personWroteAt` is set for an
-   * answer of a person's turn, the only one a held handoff takes.
+   * The giver answers what the receiver asked, in a turn of the person whose
+   * request began the work. `personWroteAt` is set for a turn that person's
+   * own message began, the only one a held handoff takes an answer of.
    */
   answer(
     id: HandoffId,
     input: {
       giverAgentId: string;
       giver: HandoffGiver;
+      /** Whose request the turn carries out; null where no person is known. */
+      askerUserId: string | null;
       personWroteAt: Date | null;
       /** As `NewHandoff.toldChannels`, now. */
       toldChannels: ToldChannels | null;

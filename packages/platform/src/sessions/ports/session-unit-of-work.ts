@@ -506,6 +506,7 @@ export interface SessionReader {
     ownerId: string,
     sessionId: string,
     query: ListTurnsQuery,
+    readBy?: ReadBy,
   ): Promise<{
     items: TurnRecord[];
     next_cursor: string | null;
@@ -515,6 +516,7 @@ export interface SessionReader {
     ownerId: string,
     sessionId: string,
     turnId: string,
+    readBy?: ReadBy,
   ): Promise<TurnRecord<TurnDetail> | null>;
   // null when the receipt does not exist or belongs to another owner.
   getReceipt(ownerId: string, receiptId: string): Promise<ReceiptRead | null>;
@@ -546,8 +548,16 @@ export interface SessionReader {
     ownerId: string,
     sessionId: string,
     query: ReadEventsQuery,
+    readBy?: ReadBy,
   ): Promise<EventPage | null>;
 }
+
+/**
+ * Whoever a session's turns or events are read for: what an agent wrote in a
+ * session they cannot see is left out of them. Asked only where there is any.
+ * Without it the read is internal, or an audit's, and shows them whole.
+ */
+export type ReadBy = () => Promise<SessionViewer>;
 
 export type ReadEventsQuery = {
   after?: string;

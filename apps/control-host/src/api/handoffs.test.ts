@@ -40,6 +40,7 @@ import {
   handoffRow,
   handoffSessions,
   handoffWorld,
+  lookAgain,
   makeReceiverPrivate,
   passOf,
   receiverSessionOf,
@@ -70,12 +71,17 @@ beforeEach(async () => {
   world = await handoffWorld(db);
 }, 60_000);
 
-const pass = (warnings?: unknown[]) =>
-  passOf(db, world.sessions, warnings).runOnce();
+/** A pass late enough to look again at what the one before could not do. */
+const pass = async (warnings?: unknown[]) => {
+  await lookAgain(db);
+  await passOf(db, world.sessions, warnings).runOnce();
+};
 
 /** A pass while the installation has no room for another message. */
-const fullPass = () =>
-  passOf(db, handoffSessions(db, { storageLimitBytes: 0 })).runOnce();
+const fullPass = async () => {
+  await lookAgain(db);
+  await passOf(db, handoffSessions(db, { storageLimitBytes: 0 })).runOnce();
+};
 
 const stands = async (id: HandoffId) => {
   const { state, endReason } = await handoffRow(db, id);
@@ -185,11 +191,12 @@ describe("handing work on", () => {
       result: "Done.",
     });
     const store = storeOf(db);
-    const ended = await Promise.all([
+    await lookAgain(db);
+    const lookedAt = await Promise.all([
       store.settleEnded(100),
       store.settleEnded(100),
     ]);
-    expect(ended.flat().filter((one) => one === id)).toEqual([id]);
+    expect(lookedAt.flat().filter((one) => one === id)).toEqual([id]);
     expect(await stands(id)).toBe("ended: done");
   });
 
@@ -462,9 +469,11 @@ describe("a question and its answer", () => {
     id: HandoffId,
     key = "answer-1",
     personWroteAt: Date | null = null,
+    askerUserId: string | null = idOf(world.asker),
   ) =>
     storeOf(db).answer(id, {
       giverAgentId: world.giver.agentId,
+      askerUserId,
       giver: {
         at: "session",
         sessionId: world.giverSessionId,
@@ -548,6 +557,7 @@ describe("a question and its answer", () => {
       await store.answer(id, {
         giverAgentId: agentId,
         giver,
+        askerUserId: idOf(world.asker),
         personWroteAt: null,
         toldChannels: null,
         writing,
@@ -558,6 +568,7 @@ describe("a question and its answer", () => {
       await store.answer(id, {
         giverAgentId: world.giver.agentId,
         giver: { ...giver, sessionId: elsewhere.giverSessionId },
+        askerUserId: idOf(world.asker),
         personWroteAt: null,
         toldChannels: null,
         writing,
@@ -724,7 +735,7 @@ describe("telling the giver what came back", () => {
     const [, , declined, ...rest] = await giverTurns();
     expect(rest).toEqual([]);
     expect(declined?.message).toContain("| I cannot open the books.");
-    expect(declined?.message).toContain("still at it (1)");
+    expect(declined?.message).toContain("or wait for an answer (1)");
     expect(declined?.message).not.toContain("Gross or net?");
   });
 
@@ -745,6 +756,7 @@ describe("telling the giver what came back", () => {
           sessionId: world.giverSessionId,
           turnSequence: n + 1,
         },
+        askerUserId: idOf(world.asker),
         personWroteAt: null,
         toldChannels: null,
         writing: { text: "Net.", key: `answer-${n}` },
@@ -755,7 +767,9 @@ describe("telling the giver what came back", () => {
     await pass();
     const turnsNow = await giverTurns();
     expect(turnsNow).toHaveLength(5);
-    expect(turnsNow.at(-1)?.message).toContain("only once the person writes");
+    expect(turnsNow.at(-1)?.message).toContain(
+      "only once the person who asked for the work writes",
+    );
   });
 
   test("a replica that died after the giver took it repeats nothing", async () => {
