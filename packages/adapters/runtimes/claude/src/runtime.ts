@@ -495,14 +495,6 @@ export function buildSdkOptions(
     if (grants.dropReserved(input.tool_use_id)) return {};
     const tool = input.tool_name;
     const toolInput = recordOf(input.tool_input);
-    const key = grants.keyOf(tool, toolInput, input.agent_id);
-    if (
-      key === null ||
-      grants.refusalOf(key) !== undefined ||
-      !permittedTools.has(tool)
-    ) {
-      return {};
-    }
     // A judged refusal goes back to the model with its reason, and the
     // engine asks a person itself once they keep coming (`refusedAtLimit`).
     // One its check gave no verdict on, the engine never asks about.
@@ -515,6 +507,14 @@ export function buildSdkOptions(
         decision: "deny",
         basis: "hook_deny",
       });
+      return {};
+    }
+    const key = grants.keyOf(tool, toolInput, input.agent_id);
+    if (
+      key === null ||
+      grants.refusalOf(key) !== undefined ||
+      !permittedTools.has(tool)
+    ) {
       return {};
     }
     // The engine holds the refusal until this returns, and the model hears
