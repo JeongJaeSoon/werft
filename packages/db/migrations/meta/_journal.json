@@ -3869,8 +3869,15 @@
     {
       "idx": 727,
       "version": "7",
-      "when": 1798189991894,
-      "tag": "0727_isolation_checks",
+      "when": 1798186748000,
+      "tag": "0727_slack_outbox_row_errors",
+      "breakpoints": true
+    },
+    {
+      "idx": 728,
+      "version": "7",
+      "when": 1798193892222,
+      "tag": "0728_isolation_checks",
       "breakpoints": true
     }
   ]

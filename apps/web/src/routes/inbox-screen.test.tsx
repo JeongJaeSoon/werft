@@ -1012,8 +1012,8 @@ describe("the wait", () => {
   for (const [locale, today, tomorrow] of [
     [
       "en",
-      "today 8:30 PM is the deadline to answer",
-      "Dec 8, 10:00 AM is the deadline to answer",
+      "today 20:30 is the deadline to answer",
+      "Dec 8, 10:00 is the deadline to answer",
     ],
     ["ja", "今日 20:30まで回答できます", "12月8日 10:00まで回答できます"],
   ] as const) {

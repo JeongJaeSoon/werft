@@ -38,7 +38,7 @@
   {
     "id": "P06",
     "path": "prepare-storage",
-    "title": "저장소 준비 (XFS · 체크포인트 버킷)",
+    "title": "저장소 준비 (XFS · 저장 지점 버킷)",
     "type": "작업",
     "audience": "저장소 담당자",
     "outcome": "작업 공간용 XFS project quota와 보호 계약에 맞는 checkpoint bucket을 준비한다",
@@ -56,7 +56,7 @@
   {
     "id": "P09",
     "path": "users-and-keys",
-    "title": "첫 admin과 사용자 key 발급",
+    "title": "첫 어드민과 사용자 key 발급",
     "type": "작업",
     "audience": "설치 관리자",
     "outcome": "사용자별 인증 수단과 실행 권한을 발급한다",

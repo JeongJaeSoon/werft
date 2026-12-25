@@ -169,7 +169,7 @@ describe("화면별 거절 문구", () => {
         "admin",
       ),
     ).toBe(
-      "비밀 저장소를 사용할 수 없습니다. 관리자에게 저장소 설정을 확인해 달라고 요청하세요.",
+      "비밀 저장소를 사용할 수 없습니다. 운영자에게 저장소 설정을 확인해 달라고 요청하세요.",
     );
     expect(
       keyRefusal(t, because(409, "REVISION_CONFLICT", "constructor"), "admin"),

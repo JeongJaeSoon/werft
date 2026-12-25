@@ -155,7 +155,7 @@ api:
     CONSOLE_ORIGIN: https://werft.example.com
 ```
 
-이 값이 없어도 설치와 로그인은 되지만, Slack 앱 생성, Slack·GitHub 계정 연결, 콘솔의 GitHub App 생성, [SSO 로그인](/run-server/self-hosting/sso) 공급자 생성, MCP OAuth 연결·재인증을 시작할 수 없다. Slack 이벤트 주소는 이 값에서 계산되므로 이벤트가 콘솔 주소로 들어오면 https origin을 넣고, 다른 공개 입구로 들어오면 admin이 **설정 > 연결·도구 > 앱 연동 > Slack**의 "이벤트 입구 주소"에 그 https 주소를 저장한다. 설치 뒤 이 값을 추가·변경하려면 같은 `VERSION`으로 4단계 명령을 다시 실행한다.
+이 값이 없어도 설치와 로그인은 되지만, Slack 앱 생성, Slack·GitHub 계정 연결, 콘솔의 GitHub App 생성, [SSO 로그인](/run-server/self-hosting/sso) 공급자 생성, MCP OAuth 연결·재인증을 시작할 수 없다. Slack 이벤트 주소는 이 값에서 계산되므로 이벤트가 콘솔 주소로 들어오면 https origin을 넣고, 다른 공개 입구로 들어오면 어드민이 **설정 > 연결·도구 > 앱 연동 > Slack**의 "이벤트 입구 주소"에 그 https 주소를 저장한다. 설치 뒤 이 값을 추가·변경하려면 같은 `VERSION`으로 4단계 명령을 다시 실행한다.
 
 #### 가용성 설정(선택)
 
@@ -541,7 +541,7 @@ Job이나 그 Pod가 지워져 로그를 읽을 수 없으면 4단계의 `helm u
 
 ## 다음에 읽을 곳
 
-[접속 경로](/run-server/self-hosting/access) → [첫 admin과 key](/run-server/self-hosting/users-and-keys) → [모델 연결](/run-server/self-hosting/model-connections). 버전 변경은 [Kubernetes 업그레이드](/run-server/self-hosting/upgrade-kubernetes)를 따른다.
+[접속 경로](/run-server/self-hosting/access) → [첫 어드민과 key](/run-server/self-hosting/users-and-keys) → [모델 연결](/run-server/self-hosting/model-connections). 버전 변경은 [Kubernetes 업그레이드](/run-server/self-hosting/upgrade-kubernetes)를 따른다.
 
 ## 이전 주소 안내
 
@@ -581,7 +581,7 @@ Job이나 그 Pod가 지워져 로그를 읽을 수 없으면 4단계의 `helm u
 <a id="6-最初の-owner-と-api-key" />
 <a id="6-첫-owner와-api-key" />
 
-[첫 admin과 사용자 key 발급](/run-server/self-hosting/users-and-keys#무엇을-하게-되나)
+[첫 어드민과 사용자 key 발급](/run-server/self-hosting/users-and-keys#무엇을-하게-되나)
 
 <a id="try-it-on-kind-first" />
 <a id="まず-kind-で試す" />

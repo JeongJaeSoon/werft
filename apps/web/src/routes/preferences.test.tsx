@@ -1,8 +1,14 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, setSystemTime, test } from "bun:test";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
 import { THEME_STORAGE_KEY } from "../components/theme.ts";
 import { LOCALE_STORAGE_KEY } from "../i18n/i18n.tsx";
-import { json, me } from "../test-support/fake-api.ts";
+import {
+  EMPTY_ACCOUNT,
+  json,
+  me,
+  USER_ID,
+  WORKSPACE_ID,
+} from "../test-support/fake-api.ts";
 import { appHarness } from "../test-support/render-app.tsx";
 
 const { renderAt, screen, cleanup, within, waitFor } = await appHarness();
@@ -19,38 +25,116 @@ afterEach(() => {
   localStorage.clear();
 });
 
+/** Each choice in a segmented control, and whether it is the picked one. */
+const choices = (group: HTMLElement) =>
+  within(group)
+    .getAllByRole("button")
+    .map((item) => [item.textContent, item.getAttribute("aria-pressed")]);
+
 describe("preferences", () => {
-  test("language and theme are labelled radio groups, each language in its own words", async () => {
+  test("language and theme are segmented and apply at once", async () => {
     renderAt("/account", signedIn);
+    const user = await setupUser();
     expect(
       await screen.findByRole("heading", { level: 1, name: "내 계정" }),
     ).toBeDefined();
-    const language = screen.getByRole("radiogroup", { name: "언어" });
+    const language = screen.getByRole("group", { name: "언어" });
     expect(
       document.getElementById(language.getAttribute("aria-describedby") ?? "")
         ?.textContent,
-    ).toContain("저장하지 않으면 영어");
-    const radios = within(language).getAllByRole("radio");
-    expect(radios.map((radio) => radio.getAttribute("value"))).toEqual([
-      "ko",
-      "ja",
-      "en",
+    ).toContain("나에게 오는 Slack 알림");
+    expect(choices(language)).toEqual([
+      ["한국어", "true"],
+      ["English", "false"],
+      ["日本語", "false"],
     ]);
-    expect(radios[0]?.getAttribute("aria-checked")).toBe("true");
-    expect(
-      within(language).getByRole("radio", { name: /日本語/ }) === radios[1],
-    ).toBe(true);
     expect(within(language).getByText("日本語").getAttribute("lang")).toBe(
       "ja",
     );
-    expect(
-      within(screen.getByRole("radiogroup", { name: "테마" }))
-        .getAllByRole("radio")
-        .map((radio) => radio.getAttribute("aria-checked")),
-    ).toEqual(["false", "false", "true"]);
+    const theme = screen.getByRole("group", { name: "테마" });
+    expect(choices(theme)).toEqual([
+      ["시스템 설정", "true"],
+      ["밝게", "false"],
+      ["어둡게", "false"],
+    ]);
+    await user.click(within(theme).getByRole("button", { name: "어둡게" }));
+    expect(document.documentElement.dataset.theme).toBe("dark");
+    await user.click(within(language).getByRole("button", { name: "English" }));
+    expect(choices(screen.getByRole("group", { name: "Theme" }))).toEqual([
+      ["System", "false"],
+      ["Light", "false"],
+      ["Dark", "true"],
+    ]);
     expect(document.getElementById("profile")?.textContent).toContain(
       "owner@example.com",
     );
+  });
+
+  test("the time display choice switches last use between relative and absolute, and never a sign-in's times", async () => {
+    setSystemTime(new Date("2026-12-16T05:32:00.000Z"));
+    try {
+      const at = "2026-12-16T05:20:00.000Z";
+      const routes = {
+        ...EMPTY_ACCOUNT,
+        ...signedIn,
+        "GET /v1/api-keys": () =>
+          json(200, {
+            items: [
+              {
+                id: crypto.randomUUID(),
+                kind: "personal",
+                name: "laptop",
+                workspace_id: WORKSPACE_ID,
+                created_by: USER_ID,
+                created_by_user: null,
+                agent_id: null,
+                scopes: ["sessions:read"],
+                created_at: at,
+                expires_at: null,
+                revoked_at: null,
+                last_used_at: at,
+                lifetime_applied_at: null,
+              },
+            ],
+            next_cursor: null,
+          }),
+        "GET /v1/auth/me/login-sessions": () =>
+          json(200, {
+            sessions: [
+              {
+                id: crypto.randomUUID(),
+                current: true,
+                user_agent: null,
+                login_method: null,
+                created_at: at,
+                last_seen_at: at,
+                expires_at: at,
+              },
+            ],
+          }),
+      };
+      const cell = async (table: string) =>
+        within(await screen.findByRole("table", { name: table }))
+          .getAllByRole("cell")[3]
+          ?.querySelector("time")?.textContent;
+      const shown = async () => [
+        await cell("개인 API 키 목록"),
+        await cell("로그인한 기기 목록"),
+      ];
+      const today = "오늘 14:20";
+
+      renderAt("/account", routes);
+      const user = await setupUser();
+      expect(await shown()).toEqual(["12분 전", today]);
+      await user.click(screen.getByRole("button", { name: "12월 16일 14:20" }));
+      expect(await shown()).toEqual([today, today]);
+
+      cleanup();
+      renderAt("/account", routes);
+      expect(await shown()).toEqual([today, today]);
+    } finally {
+      setSystemTime();
+    }
   });
 
   test("a language chosen here applies at once and is still chosen on the next visit", async () => {
@@ -60,7 +144,7 @@ describe("preferences", () => {
       .textContent;
     expect(start).not.toBe("アカウント");
 
-    await user.click(screen.getByRole("radio", { name: /日本語/ }));
+    await user.click(screen.getByRole("button", { name: "日本語" }));
     expect(
       await screen.findByRole("heading", { level: 1, name: "アカウント" }),
     ).toBeDefined();
@@ -74,11 +158,11 @@ describe("preferences", () => {
     ).toBeDefined();
     expect(
       screen
-        .getByRole("radio", { name: /日本語/ })
-        .getAttribute("aria-checked"),
+        .getByRole("button", { name: "日本語" })
+        .getAttribute("aria-pressed"),
     ).toBe("true");
 
-    await user.click(screen.getByRole("radio", { name: /English/ }));
+    await user.click(screen.getByRole("button", { name: "English" }));
     expect(
       await screen.findByRole("heading", {
         level: 1,
@@ -112,7 +196,7 @@ describe("preferences", () => {
       );
     expect(saves()).toEqual([]);
 
-    await user.click(screen.getByRole("radio", { name: /English/ }));
+    await user.click(screen.getByRole("button", { name: "English" }));
     expect(
       await screen.findByRole("heading", {
         level: 1,
@@ -151,7 +235,7 @@ describe("preferences", () => {
         .filter((call) => call.method === "PATCH")
         .map((call) => call.body);
     expect(saves()).toEqual([]);
-    await user.click(screen.getByRole("radio", { name: /日本語/ }));
+    await user.click(screen.getByRole("button", { name: "日本語" }));
     await waitFor(() => expect(saves()).toEqual([{ locale: "ja" }]));
   });
 
@@ -203,9 +287,9 @@ describe("preferences", () => {
     await screen.findByRole("heading", { level: 1, name: "My account" });
     const patches = () =>
       api.calls.filter((call) => call.method === "PATCH").length;
-    await user.click(screen.getByRole("radio", { name: /日本語/ }));
+    await user.click(screen.getByRole("button", { name: "日本語" }));
     await waitFor(() => expect(patches()).toBe(1));
-    await user.click(screen.getByRole("radio", { name: /English/ }));
+    await user.click(screen.getByRole("button", { name: "English" }));
     // The second save waits for the first instead of overtaking it.
     expect(patches()).toBe(1);
     releaseFirst();
@@ -222,14 +306,14 @@ describe("preferences", () => {
   test("theme and language chosen here show in the account menu at once, and the other way round", async () => {
     renderAt("/account", signedIn);
     const user = await setupUser();
-    const themes = await screen.findByRole("radiogroup", { name: "테마" });
+    const themes = await screen.findByRole("group", { name: "테마" });
     const openMenu = async () => {
       const region = screen.getByRole("region", { name: /メニュー|메뉴/ });
       await user.click(within(region).getByRole("button", { name: /Owner/ }));
       return screen.getByRole("menu", { name: /Owner/ });
     };
 
-    await user.click(within(themes).getByRole("radio", { name: /어둡게/ }));
+    await user.click(within(themes).getByRole("button", { name: "어둡게" }));
     expect(document.documentElement.dataset.theme).toBe("dark");
     expect(localStorage.getItem(THEME_STORAGE_KEY)).toBe("dark");
     let menu = await openMenu();
@@ -246,16 +330,11 @@ describe("preferences", () => {
     );
     expect(
       within(themes)
-        .getByRole("radio", { name: /밝게/ })
-        .getAttribute("aria-checked"),
+        .getByRole("button", { name: "밝게" })
+        .getAttribute("aria-pressed"),
     ).toBe("true");
 
-    await user.click(
-      within(screen.getByRole("radiogroup", { name: "언어" })).getByRole(
-        "radio",
-        { name: /日本語/ },
-      ),
-    );
+    await user.click(screen.getByRole("button", { name: "日本語" }));
     menu = await openMenu();
     await user.click(within(menu).getByRole("menuitem", { name: /^言語/ }));
     const languages = screen.getByRole("menu", { name: /^言語/ });
@@ -269,8 +348,8 @@ describe("preferences", () => {
     );
     expect(
       screen
-        .getByRole("radio", { name: /English/ })
-        .getAttribute("aria-checked"),
+        .getByRole("button", { name: "English" })
+        .getAttribute("aria-pressed"),
     ).toBe("true");
   });
 });
