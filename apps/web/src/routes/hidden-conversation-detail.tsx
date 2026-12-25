@@ -169,6 +169,8 @@ function Detail({ row, conversation, names }: Shown) {
   const { t, locale } = useI18n();
   const navigate = useNavigate();
   const [restoring, setRestoring] = useState(false);
+  // The audit view lists it until its deletion begins.
+  const readable = row.state !== "deleting" && row.state !== "deleted";
   const at = (iso: string) =>
     formatTableDateTime(iso, locale, { now: Date.now() });
   const opened = conversation.sessions.filter(
@@ -187,13 +189,13 @@ function Detail({ row, conversation, names }: Shown) {
       }
       actions={
         <>
-          {row.state === "deleted" ? null : (
+          {readable ? (
             <Button asChild variant="outline">
               <Link to="/audit-log/view" search={auditSearch(conversation)}>
                 {t("hiddenConversations.audit")}
               </Link>
             </Button>
-          )}
+          ) : null}
           {row.restorable ? (
             <Button
               type="button"
@@ -268,9 +270,9 @@ function Detail({ row, conversation, names }: Shown) {
               },
             ]}
           />
-          {row.state === "deleted" ? null : (
+          {readable ? (
             <Text variant="meta">{t("hiddenConversations.oneHint")}</Text>
-          )}
+          ) : null}
         </div>
         {conversation.sessions.length > 0 ? (
           <Section title={t("hiddenConversations.together")}>
