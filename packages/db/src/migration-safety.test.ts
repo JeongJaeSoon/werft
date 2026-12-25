@@ -41,7 +41,7 @@ const problemsOf = (...statements: string[]) =>
 const RELEASED = [
   "0203_worker_credentials_packages.sql: a new constraint on worker_credentials",
   "0240_push_intent_superseded_reason.sql: a new constraint on push_intents",
-  "0270_remove_profiles.sql: INSERT INTO",
+  "0270_remove_profiles.sql: the INSERT of slack_outbox rows",
   "0270_remove_profiles.sql: a NOT NULL column without a DEFAULT fails on a non-empty agent_releases",
   "0270_remove_profiles.sql: SET NOT NULL scans agent_releases",
   "0270_remove_profiles.sql: SET NOT NULL scans agent_releases",
@@ -117,7 +117,7 @@ describe("migration safety", () => {
         `INSERT INTO teams DEFAULT VALUES;`,
       ],
       Array(4).fill(
-        "under_test.sql: INSERT INTO teams goes by the order of the columns, which can differ between databases; name them",
+        "under_test.sql: the INSERT of teams rows goes by the order of the columns, which can differ between databases; name them",
       ),
     ],
     [

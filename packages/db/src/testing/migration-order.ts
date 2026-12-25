@@ -1,5 +1,5 @@
-import { restamp } from "./migration-folder.ts";
-import { GROWING_TABLES, SMALL_TABLES } from "./migration-safety.ts";
+import { restamp } from "../migration-folder.ts";
+import { GROWING_TABLES, SMALL_TABLES } from "../migration-safety.ts";
 
 // Two branches may each add a migration without a conflict in git, so a
 // database that followed main can run them in another order than an empty one,

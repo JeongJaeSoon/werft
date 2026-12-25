@@ -586,7 +586,6 @@ export const baseline: Baseline = {
     // Migration tooling under src that only packages/db/scripts and tests
     // load. drizzle-kit is a devDependency; as a dependency every image that
     // installs db would carry it.
-    "packages/db/src/migration-folder.ts -> drizzle-kit/api",
     "packages/db/src/schema-drift.ts -> drizzle-kit/api",
     // The `bun test` preload, a test-only file whose path is fixed (below).
     "packages/db/src/testing/pglite-release.ts -> @electric-sql/pglite",

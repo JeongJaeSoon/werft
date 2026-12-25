@@ -16,8 +16,8 @@ import { Pool } from "pg";
 import { migrateDatabase } from "./migrate.ts";
 import { migrationFolderProblems } from "./migration-folder.ts";
 import { MIGRATIONS_FOLDER, readJournal } from "./migration-journal.ts";
-import { rowOrderProblems } from "./migration-order.ts";
 import { diffCatalogs, readCatalog } from "./schema-drift.ts";
+import { rowOrderProblems } from "./testing/migration-order.ts";
 import { addMigration, migrationsWhere } from "./testing/migrations-through.ts";
 
 /**

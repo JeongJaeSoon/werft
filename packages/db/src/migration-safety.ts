@@ -312,7 +312,7 @@ function statementsOf(sql: string): string[] {
 const name = `"?([a-z_0-9]+)"?`;
 const qualified = String.raw`(?:"?public"?\.)?${name}`;
 const INSERT_WITHOUT_COLUMNS = new RegExp(
-  String.raw`\bINSERT INTO ${qualified}(?: AS "?\w+"?)? ?(?:OVERRIDING \w+ VALUE )?\(? ?(?:SELECT|VALUES|WITH|TABLE)\b`,
+  String.raw`\b(?:INSERT INTO) ${qualified}(?: AS "?\w+"?)? ?(?:OVERRIDING \w+ VALUE )?\(? ?(?:SELECT|VALUES|WITH|TABLE)\b`,
   "i",
 );
 
@@ -468,7 +468,7 @@ export function migrationSafetyProblems(
       const byPosition = bare.match(INSERT_WITHOUT_COLUMNS);
       if (byPosition?.[1]) {
         problems.push(
-          `${file}: INSERT INTO ${byPosition[1]} goes by the order of the columns, which can differ between databases; name them`,
+          `${file}: the INSERT of ${byPosition[1]} rows goes by the order of the columns, which can differ between databases; name them`,
         );
       }
       const createTable = statement.match(

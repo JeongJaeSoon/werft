@@ -1,5 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { type OrderedMigration, rowOrderProblems } from "./migration-order.ts";
+import {
+  type OrderedMigration,
+  rowOrderProblems,
+} from "./testing/migration-order.ts";
 
 const migration = (
   when: number,

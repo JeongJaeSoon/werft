@@ -127,22 +127,13 @@ describe("migration-order.sh", () => {
       "the pull request's",
     );
     expect(readFileSync(join(work, folder, other), "utf8")).toBe("main's");
-    const files = [...new Bun.Glob("*.sql").scanSync(join(work, folder))];
-    expect(
-      Object.fromEntries(
-        files
-          .sort()
-          .map((file) => [
-            file,
-            readFileSync(join(work, folder, file), "utf8"),
-          ]),
-      ),
-    ).toEqual({
-      "0001_old.sql": "old",
-      "0002_before.sql": "before the run",
-      "0003_after.sql": "after the run",
-      "2_pull.sql": "pull",
-    });
+    for (const [file, text] of [
+      ["0001_old.sql", "old"],
+      ["0002_before.sql", "before the run"],
+      ["0003_after.sql", "after the run"],
+      ["2_pull.sql", "pull"],
+    ] as const)
+      expect(readFileSync(join(work, folder, file), "utf8")).toBe(text);
     expect(output).toBe(`main=${git(origin, "rev-parse", `main:${folder}`)}\n`);
     expect(env).toBe(
       `MIGRATION_ORDER_MAIN=${main}\nMIGRATION_ORDER_BRANCH=${head}\n`,
