@@ -146,6 +146,7 @@ export function checkpointRestore(core: CheckpointCore) {
         // worker hashes them again as it downloads them. Re-reading the whole
         // transcript here would only add a round trip between the two.
         verified: await verifiedRefs(input.sessionId),
+        workspaceOnly: input.workspaceOnly,
       });
       if (verdict.status === "verified") {
         // A no-op for a checkpoint a locked finalize committed. Any other was
@@ -163,16 +164,18 @@ export function checkpointRestore(core: CheckpointCore) {
           input.workspaceOnly,
         );
       }
-      const unavailable = (reason: string): RestorePlanResult => ({
-        status: "unavailable",
-        code: "CHECKPOINT_UNAVAILABLE",
+      const unavailable = (reason: string) => ({
+        status: "unavailable" as const,
+        code: "CHECKPOINT_UNAVAILABLE" as const,
         reason,
       });
-      if (
-        !("damaged" in verdict) ||
-        maxRestoreFallbacks === 0 ||
-        input.workspaceOnly
-      ) {
+      if (input.workspaceOnly) {
+        return {
+          ...unavailable(verdict.reason),
+          ...("damaged" in verdict ? { damaged: true } : {}),
+        };
+      }
+      if (!("damaged" in verdict) || maxRestoreFallbacks === 0) {
         return unavailable(verdict.reason);
       }
       const skipped: RestoreFallbackSkip[] = [

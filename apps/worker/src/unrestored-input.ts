@@ -20,7 +20,11 @@ export function unrestoredInputLine(unrestored: {
 
 /** The line of a session that starts on a new workspace, its last one gone. */
 export const STARTED_OVER_INPUT_LINE =
-  "This session's last workspace is gone and no checkpoint of it could be brought back, so it starts on a new one. Files that were only in the old workspace are not on disk now.";
+  "This session's last workspace is gone and there is no checkpoint to bring it back from, so it starts on a new one. Files that were only in the old workspace are not on disk now.";
+
+/** The same, where a checkpoint is kept and its workspace is damaged. */
+export const STARTED_OVER_DAMAGED_INPUT_LINE =
+  "This session's last workspace is gone and its last checkpoint is damaged and could not be brought back, so it starts on a new one. Files that were only in the old workspace are not on disk now.";
 
 /**
  * The line that tells the engine its workspace is a fresh clone with its

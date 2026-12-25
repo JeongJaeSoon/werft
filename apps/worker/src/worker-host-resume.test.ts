@@ -13,7 +13,10 @@ import { noWorkspace } from "./testing/no-workspace.ts";
 import { scriptedRuntime, startScripted } from "./testing/scripted-engine.ts";
 import { committedOn, resultMessage } from "./testing/sdk-messages.ts";
 import { waitFor } from "./testing/wait-for.ts";
-import { STARTED_OVER_INPUT_LINE } from "./unrestored-input.ts";
+import {
+  STARTED_OVER_DAMAGED_INPUT_LINE,
+  STARTED_OVER_INPUT_LINE,
+} from "./unrestored-input.ts";
 import {
   type RuntimeRegistry,
   WorkerHost,
@@ -260,50 +263,65 @@ describe("WorkerHost ready report", () => {
     expect(second).toBe("again");
   });
 
-  test("a stale volume with nothing to write over it is cleared before the workspace is prepared, and the first input only says it is a new one", async () => {
-    const gateway = new FakeWorkerGateway();
-    const order: string[] = [];
-    const { host, runtime } = harness(
-      [
-        { type: "await-input" },
-        { type: "emit", message: resultMessage(SESSION_ID, 1) },
-        { type: "await-input" },
-        { type: "emit", message: resultMessage(SESSION_ID, 2) },
-        { type: "await-input" },
-      ],
-      {
-        checkpoints: {
-          ...committedOn(gateway),
-          clearStale: async () => {
-            order.push("clear");
-            return true;
+  test.each([
+    ["there is no checkpoint", {}, STARTED_OVER_INPUT_LINE],
+    [
+      "its checkpoint is damaged",
+      { workspace_damaged: true as const },
+      STARTED_OVER_DAMAGED_INPUT_LINE,
+    ],
+  ])(
+    "a stale volume with nothing to write over it is cleared before the workspace is prepared, and the first input only says it is a new one and that %s",
+    async (_, said, line) => {
+      const gateway = new FakeWorkerGateway();
+      const bootstrapClaim = gateway.bootstrapClaim.bind(gateway);
+      gateway.bootstrapClaim = async (request) => ({
+        ...(await bootstrapClaim(request)),
+        ...said,
+      });
+      const order: string[] = [];
+      const { host, runtime } = harness(
+        [
+          { type: "await-input" },
+          { type: "emit", message: resultMessage(SESSION_ID, 1) },
+          { type: "await-input" },
+          { type: "emit", message: resultMessage(SESSION_ID, 2) },
+          { type: "await-input" },
+        ],
+        {
+          checkpoints: {
+            ...committedOn(gateway),
+            clearStale: async () => {
+              order.push("clear");
+              return true;
+            },
+            restorePlan: async () => ({ mode: "new" }),
           },
-          restorePlan: async () => ({ mode: "new" }),
-        },
-        gateway,
-        workspace: {
-          ...noWorkspace,
-          prepare: (input) => {
-            order.push("prepare");
-            return noWorkspace.prepare(input);
+          gateway,
+          workspace: {
+            ...noWorkspace,
+            prepare: (input) => {
+              order.push("prepare");
+              return noWorkspace.prepare(input);
+            },
           },
         },
-      },
-    );
-    gateway.enqueue("build it");
-    gateway.enqueue("and test it");
+      );
+      gateway.enqueue("build it");
+      gateway.enqueue("and test it");
 
-    const loop = host.runLoop();
-    await waitFor(() => gateway.finalized.length === 2, "both turns");
-    host.drain("received SIGTERM");
-    await loop;
+      const loop = host.runLoop();
+      await waitFor(() => gateway.finalized.length === 2, "both turns");
+      host.drain("received SIGTERM");
+      await loop;
 
-    expect(order).toEqual(["clear", "prepare"]);
-    expect(runtime.inputs.map((input) => input.message)).toEqual([
-      `${STARTED_OVER_INPUT_LINE}\n\nbuild it`,
-      "and test it",
-    ]);
-  });
+      expect(order).toEqual(["clear", "prepare"]);
+      expect(runtime.inputs.map((input) => input.message)).toEqual([
+        `${line}\n\nbuild it`,
+        "and test it",
+      ]);
+    },
+  );
 
   test("a claim with nothing to restore still names the one server left out", async () => {
     const gateway = new FakeWorkerGateway({

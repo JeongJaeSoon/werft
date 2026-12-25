@@ -578,13 +578,19 @@ test.each([
     "workspace_started_over",
     "session.event.workspaceStartedOver",
   ],
-])("a session %s says so as a notice line", (_, subtype, text) => {
+  [
+    "started on a new workspace, its checkpoint damaged,",
+    "workspace_started_over",
+    "session.event.workspaceStartedOver.damaged",
+    { checkpoint_damaged: true },
+  ],
+])("a session %s says so as a notice line", (_, subtype, text, said = {}) => {
   expect(
     chatItems(
       [
         frame("5", "1", "1", {
           event: "system",
-          data: { type: "system", subtype },
+          data: { type: "system", subtype, ...said },
         }),
       ],
       [],

@@ -93,7 +93,11 @@ import {
   callerLimitedRefusal,
   carriedTurnRefusal,
 } from "./turn-caller-limit.ts";
-import { pointerWorkspace, volumeIsStale } from "./workspace-volume.ts";
+import {
+  pointerWorkspace,
+  volumeIsStale,
+  workspaceDamaged,
+} from "./workspace-volume.ts";
 
 const RECOVERY_DECISION = "recovery_decision";
 // The terminal reason of an unknown turn a start_fresh runs again as a new turn.
@@ -877,26 +881,6 @@ async function rerunUnknownTurn(
   return next;
 }
 
-/**
- * Whether the startups that stopped the session say its checkpoint's
- * workspace cannot be brought back either: named again, it would stop the
- * session the same way after each start_fresh. Not when only the conversation
- * or the engine was refused, unless the workspace was already being brought
- * back alone.
- */
-function workspaceRestoreFailed(session: SessionRow): boolean {
-  const reason = session.restoreFailureReason;
-  return (
-    session.restoreFailureCount > 0 &&
-    (session.workspaceRestoreRevision !== null ||
-      !(
-        reason === INCOMPATIBLE_CHECKPOINT_REASON ||
-        reason === RUNTIME_RETIRED_REASON ||
-        isUnsupportedFeaturesReason(reason ?? "")
-      ))
-  );
-}
-
 async function startFresh(
   tx: Database,
   notices: ContinuationSources["notices"],
@@ -936,7 +920,7 @@ async function startFresh(
   };
   const queued = await queuedTurnCount(tx, session.id);
   const staleRevision =
-    !workspaceRestoreFailed(session) && (await volumeIsStale(tx, session))
+    (await volumeIsStale(tx, session)) && !(await workspaceDamaged(tx, session))
       ? await pointerWorkspace(tx, session)
       : null;
   const retired = await retireContext(tx, session, reset.turnSequence, now);

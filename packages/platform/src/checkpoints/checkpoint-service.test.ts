@@ -3685,7 +3685,44 @@ describe("getRestorePlan falls back to an earlier revision", () => {
         sessionId,
         workspaceOnly: true,
       }),
-    ).toMatchObject({ status: "unavailable" });
+    ).toMatchObject({ status: "unavailable", damaged: true });
+  });
+
+  test("for a workspace alone, a setting that refuses the checkpoint does not make it damaged", async () => {
+    await commitRevisions(1);
+    const stricter = createCheckpointService({
+      codecs: { [runtime.engine]: codec },
+      maxManifestBytes: 10,
+      objectProtection: "unversioned",
+      objects,
+      store: checkpoints.store,
+      workspaceBundles: structuralBundleVerifier,
+    });
+
+    const result = await stricter.getRestorePlan({
+      runtime,
+      sessionId,
+      workspaceOnly: true,
+    });
+    expect(result).toMatchObject({ status: "unavailable" });
+    expect(result).not.toHaveProperty("damaged");
+  });
+
+  test("for a workspace alone, what is gone of the conversation is no reason to refuse it", async () => {
+    await commitRevisions(1);
+    objects.remove(ROOT_PART);
+    objects.remove(LATER_PART);
+
+    expect(await service.getRestorePlan({ runtime, sessionId })).toMatchObject({
+      status: "unavailable",
+    });
+    expect(
+      await service.getRestorePlan({
+        runtime,
+        sessionId,
+        workspaceOnly: true,
+      }),
+    ).toMatchObject({ status: "ready", plan: { revision: 1 } });
   });
 
   test("an object store that throws is an outage, not a reason to restore something older", async () => {

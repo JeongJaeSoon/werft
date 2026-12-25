@@ -638,6 +638,8 @@ export const bootstrapClaimResponseSchema = workerScopeSchema.extend({
   workspace_restore: checkpointRefSchema.optional(),
   // Of the `workspace_stale` capability.
   workspace_stale: z.literal(true).optional(),
+  // With it and nothing to restore: a checkpoint is kept, and is damaged.
+  workspace_damaged: z.literal(true).optional(),
   // Of the `workspace_reuse` capability, handed to one claim only.
   workspace_reuse: workspaceReuseSchema.optional(),
   // Present when the session's checkpoints up to `restore` were committed
@@ -1511,6 +1513,9 @@ export const restorePlanResponseSchema = z.discriminatedUnion("status", [
     status: z.literal("unavailable"),
     code: z.literal("CHECKPOINT_UNAVAILABLE"),
     reason: z.string().min(1),
+    // The checkpoint itself is why: what the workspace needs is gone from the
+    // store, is no longer the bytes it named, or cannot be laid out on a disk.
+    damaged: z.literal(true).optional(),
   }),
   z.object({
     status: z.literal("incompatible"),

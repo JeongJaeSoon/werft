@@ -109,6 +109,7 @@ import {
   sleepUnlessAborted,
   storeWait,
   transcriptsWith,
+  unavailableAs,
   versionsOf,
 } from "./restore-plan-parts.ts";
 import { StageTimer } from "./stage-timer.ts";
@@ -414,7 +415,7 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
           const error =
             caught instanceof ObjectIntegrityError ||
             caught instanceof CheckpointBundleRefused
-              ? new RestoreRefused("CHECKPOINT_UNAVAILABLE", caught.message)
+              ? damaged(caught.message)
               : caught instanceof RemoteBaseRefused
                 ? new RestoreRefused("REMOTE_BASE_REFUSED", caught.message)
                 : caught;
@@ -547,8 +548,7 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
       manifestBytes === undefined ||
       sha256Hex(manifestBytes) !== restoring.manifest_sha256
     ) {
-      throw new RestoreRefused(
-        "CHECKPOINT_UNAVAILABLE",
+      throw damaged(
         `manifest ${restoring.manifest_ref} is not the one ${restoring === pointer ? "the claim" : "the fallback plan"} pinned`,
       );
     }
@@ -663,13 +663,13 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
     ];
     let restored = false;
     try {
-      await downloadAll(objects, artifacts, spool, signal, unavailable);
+      await downloadAll(objects, artifacts, spool, signal, damaged);
       signal.throwIfAborted();
       const { repository } = claim.workspace;
       const baseFiles = bases.map((_, index) =>
         join(spool, `workspace-base-${index}.bundle`),
       );
-      const files = restoredFiles(manifest.workspace.untracked, unavailable);
+      const files = restoredFiles(manifest.workspace.untracked, damaged);
       let replacedBase: ReplacedWorkspace | undefined;
       let tree: Awaited<ReturnType<typeof restoreCheckpointTree>> | undefined;
       if (replaced && light !== undefined) {
@@ -732,9 +732,7 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
             path: file.path,
             workspaceRoot,
           });
-          if (refusal !== undefined) {
-            throw new RestoreRefused("CHECKPOINT_UNAVAILABLE", refusal.reason);
-          }
+          if (refusal !== undefined) throw unavailableAs(refusal);
           for (const part of file.parts) {
             const left = (uses.get(part.key) ?? 1) - 1;
             uses.set(part.key, left);
@@ -930,9 +928,9 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
     const cwd = restoreCwdRefusal(manifest.cwd, this.#options.workspaceRoot);
     if (cwd !== undefined) throw refuse(cwd.reason);
     const files = untrackedFiles(manifest.workspace.untracked);
-    if ("problem" in files) throw refuse(`untracked files: ${files.problem}`);
+    if ("problem" in files) throw damaged(`untracked files: ${files.problem}`);
     const paths = workspacePathsProblem(files.files.map(({ path }) => path));
-    if (paths !== undefined) throw refuse(`untracked files: ${paths}`);
+    if (paths !== undefined) throw damaged(`untracked files: ${paths}`);
     // Before a single part is fetched: an engine resuming a transcript this
     // size is what would take the worker down.
     const oversized = workspaceOnly
@@ -1944,8 +1942,8 @@ function retryAfterMs(error: unknown, draw: () => number) {
   return Math.min(Number(value) * 1000 + spread, LONGEST_RETRY_WAIT_MS);
 }
 
-const unavailable = (reason: string) =>
-  new RestoreRefused("CHECKPOINT_UNAVAILABLE", reason);
+const damaged = (reason: string) =>
+  new RestoreRefused("CHECKPOINT_DAMAGED", reason);
 
 /** What the captured untracked files store, one part's digest counted once. */
 function distinctUntrackedBytes(files: readonly UntrackedCapture[]): number {

@@ -243,6 +243,7 @@ describe("writeWorkspaceFile", () => {
         code: "CHECKPOINT_UNAVAILABLE",
         reason:
           "cannot restore out/file: out is not a directory inside the workspace (a symlink or a file)",
+        damaged: true,
       });
       expect(restorePlanResponseSchema.parse(refusal)).toEqual(
         refusal as NonNullable<typeof refusal>,
@@ -305,6 +306,7 @@ describe("writeWorkspaceFile", () => {
       });
       expect(await write("tracked")).toMatchObject({
         code: "CHECKPOINT_UNAVAILABLE",
+        damaged: true,
       });
       expect(await readFile(join(outside, "shared"), "utf8")).toBe("outside\n");
       expect(await readFile(join(root, "tracked"), "utf8")).toBe("tracked\n");

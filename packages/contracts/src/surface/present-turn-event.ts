@@ -99,6 +99,7 @@ export type TurnEventMessageKey =
   | "session.event.workspaceStashNotRestored"
   | "session.event.workspaceBaseMissing"
   | "session.event.workspaceStartedOver"
+  | "session.event.workspaceStartedOver.damaged"
   | `session.event.approvalCheckpointFailed.${ApprovalCheckpointFailure}`
   | "session.event.repositoryRestoreFailed"
   | "session.event.backgroundTasksStopped"
@@ -484,7 +485,13 @@ function system(data: Record<string, unknown>): TurnEventPresentation {
     if (data.subtype === WORKSPACE_STARTED_OVER_SUBTYPE) {
       return {
         label,
-        summary: [message("session.event.workspaceStartedOver")],
+        summary: [
+          message(
+            data.checkpoint_damaged === true
+              ? "session.event.workspaceStartedOver.damaged"
+              : "session.event.workspaceStartedOver",
+          ),
+        ],
       };
     }
     // The release ids it carries name nothing to a reader, and are null to one

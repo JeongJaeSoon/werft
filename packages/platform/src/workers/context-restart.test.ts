@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test";
+import { restorePlanResponseSchema } from "@werft-ai/contracts";
 import { workspaceRestoreOnWire } from "./context-restart.ts";
+import { restorePlanOnWire } from "./restore-plan-wire.ts";
 
 const reuse = { nonce: "n", fingerprint: "f".repeat(64) };
 const onWire = (held: string[], handed: string[]) =>
@@ -13,6 +15,28 @@ test("a claim says its volume is stale only where it is", () => {
     workspace_stale: true,
   });
   expect(workspaceRestoreOnWire({}, [])).toEqual({});
+});
+
+test("a claim says the checkpoint it leaves out is damaged", () => {
+  expect(
+    workspaceRestoreOnWire(
+      { workspaceStale: true, workspaceDamaged: true },
+      [],
+    ),
+  ).toEqual({ workspace_stale: true, workspace_damaged: true });
+});
+
+test("a restore plan refused as damaged says so on the wire", () => {
+  const refused = {
+    status: "unavailable",
+    code: "CHECKPOINT_UNAVAILABLE",
+    reason: "the bundle is gone",
+  } as const;
+  for (const result of [refused, { ...refused, damaged: true as const }]) {
+    const wire = restorePlanOnWire(result);
+    expect(wire).toEqual(result);
+    expect(restorePlanResponseSchema.parse(wire)).toEqual(result);
+  }
 });
 
 describe("a claim's workspace_reuse and its repositories", () => {

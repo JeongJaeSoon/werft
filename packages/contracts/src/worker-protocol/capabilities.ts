@@ -163,7 +163,8 @@ export const workerCapabilitiesSchema = z
      * A claim may carry `workspace_stale`: the volume is behind the session's
      * workspace, and the worker keeps nothing it finds there. It writes the
      * claim's `restore` or `workspace_restore` over it, or with neither clears
-     * it and prepares a new one. A worker without the key is handed such a
+     * it and prepares a new one, and `workspace_damaged` then says that a
+     * checkpoint is there but is damaged. A worker without the key is handed such a
      * session only with a `restore`, which replaces the volume anyway.
      */
     workspace_stale: z.literal(true).optional(),

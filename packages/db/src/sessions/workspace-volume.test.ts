@@ -2,7 +2,10 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import type { PGlite } from "@electric-sql/pglite";
 import { WORKSPACE_STARTED_OVER_SUBTYPE } from "@werft-ai/contracts";
 import { WARM_BOOT_GENERATION, type WorkerGateway } from "@werft-ai/platform";
-import { unsupportedFeaturesReason } from "@werft-ai/runtime-core";
+import {
+  restoreRefusedReason,
+  unsupportedFeaturesReason,
+} from "@werft-ai/runtime-core";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, asc, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
@@ -37,10 +40,7 @@ import {
   sendInput,
 } from "../testing/sessions.ts";
 import { TEST_MODEL } from "../testing/spec-pins.ts";
-import {
-  INCOMPATIBLE_CHECKPOINT_REASON,
-  RUNTIME_RETIRED_REASON,
-} from "./restore-failures.ts";
+import { RUNTIME_RETIRED_REASON } from "./restore-failures.ts";
 
 // A turn in a warm seat runs on a volume that goes with its Pod, so the
 // session's own volume is behind its workspace from then on. Nothing may take
@@ -195,11 +195,41 @@ const told = (claim: {
   restore: { revision: number } | null;
   workspace_restore?: { revision: number } | undefined;
   workspace_stale?: true | undefined;
+  workspace_damaged?: true | undefined;
 }) => ({
   restore: claim.restore?.revision ?? null,
   workspace: claim.workspace_restore?.revision ?? null,
   stale: claim.workspace_stale === true,
+  ...(claim.workspace_damaged === undefined ? {} : { damaged: true }),
 });
+
+const DAMAGED = restoreRefusedReason(
+  "CHECKPOINT_DAMAGED",
+  "workspace.bundle is missing",
+);
+const REFUSED = restoreRefusedReason(
+  "CHECKPOINT_UNAVAILABLE",
+  "manifest names 9 objects, over the 3-object limit",
+);
+const STORE_DOWN = "connect ECONNREFUSED";
+/** Its container went away before it said anything. */
+const GONE = null;
+
+/** The session's next workers end before they ask for input, each its way. */
+async function startupsEnd(session: Session, ends: readonly (string | null)[]) {
+  for (const reason of ends) {
+    const { worker } = await claimedOnItsOwnVolume(session);
+    if (reason !== null) {
+      await gateway.release(worker.principal, { ...worker.scope, reason });
+    }
+    await gone(worker.executionId);
+    await db
+      .update(sessions)
+      .set({ restoreRetryAt: null })
+      .where(eq(sessions.id, session.id));
+  }
+  return (await rowOf(session)).admissionState;
+}
 
 const restart = (session: Session, key = "first") =>
   createPostgresSessionStops(db).cancelQueued({
@@ -349,28 +379,116 @@ describe("a session whose last worker ran in a warm seat", () => {
 
 describe("start_fresh", () => {
   test.each([
-    ["the conversation could not be read", INCOMPATIBLE_CHECKPOINT_REASON],
-    ["the runtime was retired", RUNTIME_RETIRED_REASON],
+    ["every worker went away", [GONE, GONE, GONE]],
+    ["the store was down", [STORE_DOWN, STORE_DOWN, STORE_DOWN]],
+    ["a setting refused it", [REFUSED, REFUSED, REFUSED]],
+    [
+      "the conversation could not be read",
+      [restoreRefusedReason("INCOMPATIBLE_CHECKPOINT", "sdkVersion")],
+    ],
     [
       "the engine lacks a feature",
-      unsupportedFeaturesReason({ kind: "claude", version: "1" }, []),
+      [unsupportedFeaturesReason({ kind: "claude", version: "1" }, ["mcp"])],
     ],
+    // Of a restore with its conversation: the workspace alone is not tried yet.
+    ["the whole of it was damaged", [DAMAGED, DAMAGED, DAMAGED]],
   ])(
-    "brings back the last checkpoint's workspace over a volume behind it, where %s",
-    async (_, restoreFailureReason) => {
+    "writes the last checkpoint over a volume behind it, where %s",
+    async (_, ends) => {
       const session = await ranOnItsOwnVolume();
       await ranInWarmSeat(session);
-      await startFresh(session, {
-        restoreFailureCount: 1,
-        restoreFailureReason,
-      });
       await send(session);
+      expect(await startupsEnd(session, ends)).toBe("recovery_required");
+      await startFresh(session);
 
       const { claim } = await claimedOnItsOwnVolume(session);
 
       expect(told(claim)).toEqual({ restore: null, workspace: 1, stale: true });
     },
   );
+
+  test("writes the last checkpoint over a volume behind it, where the runtime was retired before a launch", async () => {
+    const session = await ranOnItsOwnVolume();
+    await ranInWarmSeat(session);
+    await startFresh(session, {
+      restoreFailureCount: 1,
+      restoreFailureReason: RUNTIME_RETIRED_REASON,
+    });
+    await send(session);
+
+    const { claim } = await claimedOnItsOwnVolume(session);
+
+    expect(told(claim)).toEqual({ restore: null, workspace: 1, stale: true });
+  });
+
+  // Restarted, so that the workspace is what is being brought back, alone.
+  test.each([
+    ["every worker went away", [GONE, GONE, GONE]],
+    ["the store was down", [STORE_DOWN, STORE_DOWN, STORE_DOWN]],
+    ["a setting refused it", [REFUSED, REFUSED, REFUSED]],
+    ["the last worker went away", [DAMAGED, DAMAGED, GONE]],
+    ["one between them went away", [DAMAGED, GONE, DAMAGED]],
+    ["the first of them went away", [GONE, DAMAGED, DAMAGED]],
+  ])(
+    "after a restart, names that checkpoint again, where %s",
+    async (_, ends) => {
+      const session = await ranOnItsOwnVolume();
+      await ranInWarmSeat(session);
+      await restart(session);
+      await send(session);
+      expect(await startupsEnd(session, ends)).toBe("recovery_required");
+      await startFresh(session);
+
+      const { claim } = await claimedOnItsOwnVolume(session);
+
+      expect(told(claim)).toEqual({ restore: null, workspace: 1, stale: true });
+    },
+  );
+
+  test("after a restart, names that checkpoint again where the session stopped for something else after fewer damaged starts than stop it", async () => {
+    const session = await ranOnItsOwnVolume();
+    await ranInWarmSeat(session);
+    await restart(session);
+    await send(session);
+    // The third was counted before the count started over.
+    await startupsEnd(session, [DAMAGED, DAMAGED, DAMAGED]);
+    await startFresh(session, { restoreFailureCount: 2 });
+
+    const { claim } = await claimedOnItsOwnVolume(session);
+
+    expect(told(claim)).toEqual({ restore: null, workspace: 1, stale: true });
+  });
+
+  test("leaves a checkpoint each of the last workers found damaged, and says that it is damaged, not that there is none", async () => {
+    const session = await ranOnItsOwnVolume();
+    await ranInWarmSeat(session);
+    await send(session);
+    const damaged = [DAMAGED, DAMAGED, DAMAGED];
+    await startupsEnd(session, damaged);
+    await startFresh(session);
+    expect(await startupsEnd(session, damaged)).toBe("recovery_required");
+    await startFresh(session);
+
+    const { claim, worker } = await claimedOnItsOwnVolume(session);
+    expect(told(claim)).toEqual({
+      restore: null,
+      workspace: null,
+      stale: true,
+      damaged: true,
+    });
+
+    await polls(worker);
+    expect(await startedOver(session)).toEqual([
+      {
+        payload: {
+          type: "system",
+          subtype: WORKSPACE_STARTED_OVER_SUBTYPE,
+          attempt_id: claim.attempt_id,
+          checkpoint_damaged: true,
+        },
+      },
+    ]);
+  });
 
   test("leaves the session's own volume as it is where the last worker ran on it", async () => {
     const session = await ranOnItsOwnVolume();
@@ -386,61 +504,36 @@ describe("start_fresh", () => {
     });
   });
 
-  test.each([
-    [
-      "its checkpoints were lost",
-      async () => {
-        await forgetLostCheckpoints(db, new Date());
-      },
-      {},
-    ],
-    [
-      "the workspace itself could not be restored",
-      async () => {},
-      { restoreFailureCount: 3, restoreFailureReason: "bundle_damaged" },
-    ],
-    [
-      "nothing was ever saved but a workspace already being brought back alone, which failed",
-      async () => {},
+  test("starts a new workspace and says so once, not on the old files, where its checkpoints were lost", async () => {
+    const session = await ranOnItsOwnVolume();
+    await ranInWarmSeat(session);
+    await forgetLostCheckpoints(db, new Date());
+    await startFresh(session);
+    await send(session);
+
+    const { claim, worker } = await claimedOnItsOwnVolume(session);
+    expect(told(claim)).toEqual({
+      restore: null,
+      workspace: null,
+      stale: true,
+    });
+    expect(await startedOver(session)).toEqual([]);
+
+    await polls(worker);
+    await polls(worker);
+    expect(await startedOver(session)).toEqual([
       {
-        restoreFailureCount: 3,
-        restoreFailureReason: INCOMPATIBLE_CHECKPOINT_REASON,
-        workspaceRestoreRevision: 1,
-      },
-    ],
-  ])(
-    "starts a new workspace and says so once, not on the old files, where %s",
-    async (_, lose, stopped) => {
-      const session = await ranOnItsOwnVolume();
-      await ranInWarmSeat(session);
-      await lose();
-      await startFresh(session, stopped);
-      await send(session);
-
-      const { claim, worker } = await claimedOnItsOwnVolume(session);
-      expect(told(claim)).toEqual({
-        restore: null,
-        workspace: null,
-        stale: true,
-      });
-      expect(await startedOver(session)).toEqual([]);
-
-      await polls(worker);
-      await polls(worker);
-      expect(await startedOver(session)).toEqual([
-        {
-          payload: {
-            type: "system",
-            subtype: WORKSPACE_STARTED_OVER_SUBTYPE,
-            attempt_id: claim.attempt_id,
-          },
+        payload: {
+          type: "system",
+          subtype: WORKSPACE_STARTED_OVER_SUBTYPE,
+          attempt_id: claim.attempt_id,
         },
-      ]);
-      expect(await rowOf(session)).toMatchObject({
-        workspaceAwayAttemptId: null,
-      });
-    },
-  );
+      },
+    ]);
+    expect(await rowOf(session)).toMatchObject({
+      workspaceAwayAttemptId: null,
+    });
+  });
 
   test("then a restart names no checkpoint whose objects are gone", async () => {
     const session = await ranOnItsOwnVolume();

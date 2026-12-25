@@ -291,7 +291,7 @@ import {
   sessionWorkspaceMcpOf,
   workspaceMcpUncarried,
 } from "./workspace-mcp-egress.ts";
-import { startSucceeded, volumeIsStale } from "./workspace-volume.ts";
+import { startSucceeded, volumeIsStale, volumeOf } from "./workspace-volume.ts";
 
 // finalize never reports `cancelled`: that terminal comes from an operator
 // recovery decision, not from the worker.
@@ -1354,7 +1354,7 @@ async function bindingOf(
       restore === undefined ? await restoreRef(tx, session) : restore,
     )),
     ...(await workspaceRestoreOf(tx, session)),
-    ...((await volumeIsStale(tx, session)) ? { workspaceStale: true } : {}),
+    ...(await volumeOf(tx, session)),
     costUsd: session.costUsd,
     providerTokens: session.providerTokens,
     workspaceMcp: await sessionWorkspaceMcpOf(tx, session),

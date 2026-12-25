@@ -119,6 +119,8 @@ export type WorkerBinding = {
   // The session's volume is behind its workspace: the worker keeps nothing it
   // finds there.
   workspaceStale?: true;
+  // And no checkpoint is named to bring back, since the one kept is damaged.
+  workspaceDamaged?: true;
   // The volume's seal for `restore`, handed to this claim alone.
   workspaceReuse?: {
     // Every additional repository the session ever had.

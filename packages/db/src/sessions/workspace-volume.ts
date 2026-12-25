@@ -1,10 +1,14 @@
 import { WORKSPACE_STARTED_OVER_SUBTYPE } from "@werft-ai/contracts";
+import { isRestoreRefusedReason } from "@werft-ai/runtime-core";
 import { and, desc, eq, isNull, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { attempts, checkpoints, sessions, workerLaunches } from "../schema.ts";
 import type { AttemptRow, SessionRow } from "./fence.ts";
 import { hasRestorePoint } from "./pause-policy.ts";
-import { RESTORE_FAILURES_CLEARED } from "./restore-failures.ts";
+import {
+  RESTORE_FAILURE_LIMIT,
+  RESTORE_FAILURES_CLEARED,
+} from "./restore-failures.ts";
 import { recordEvent } from "./session-events.ts";
 
 /**
@@ -53,6 +57,62 @@ export async function pointerWorkspace(
 }
 
 /**
+ * Whether the pointer's workspace is known to be past bringing back: it was
+ * being brought back alone, and each of the workers that stopped the session
+ * ended saying the checkpoint is damaged. A count of failures says no such
+ * thing. A worker that went away, a setting that refuses it and a store that
+ * is down fail the same way over a sound checkpoint, so anything but this
+ * leaves the checkpoint to be tried again.
+ */
+export async function workspaceDamaged(
+  tx: Database,
+  session: Pick<
+    SessionRow,
+    "id" | "restoreFailureCount" | "workspaceRestoreRevision"
+  >,
+): Promise<boolean> {
+  if (
+    session.workspaceRestoreRevision === null ||
+    session.restoreFailureCount < RESTORE_FAILURE_LIMIT
+  ) {
+    return false;
+  }
+  const last = await tx
+    .select({ endReason: attempts.endReason })
+    .from(attempts)
+    .where(eq(attempts.sessionId, session.id))
+    .orderBy(desc(attempts.leaseEpoch))
+    .limit(RESTORE_FAILURE_LIMIT);
+  return (
+    last.length === RESTORE_FAILURE_LIMIT &&
+    last.every(({ endReason }) =>
+      isRestoreRefusedReason("CHECKPOINT_DAMAGED", endReason ?? ""),
+    )
+  );
+}
+
+const namesWorkspace = (session: SessionRow) =>
+  hasRestorePoint(session) || session.workspaceRestoreRevision !== null;
+
+/**
+ * What a claim says of the session's volume. With nothing named to write over
+ * a stale one, a checkpoint that is still there was left out as damaged.
+ */
+export async function volumeOf(
+  tx: Database,
+  session: SessionRow,
+): Promise<{ workspaceStale?: true; workspaceDamaged?: true }> {
+  if (!(await volumeIsStale(tx, session))) return {};
+  return {
+    workspaceStale: true,
+    ...(!namesWorkspace(session) &&
+    (await pointerWorkspace(tx, session)) !== null
+      ? { workspaceDamaged: true }
+      : {}),
+  };
+}
+
+/**
  * The attempt's worker has started up, under the session lock its fence
  * holds: the startups that failed before it no longer count, and the
  * workspace is on the volume it runs on. One that took the place of a stale
@@ -74,11 +134,11 @@ export async function startSucceeded(
     .where(eq(sessions.id, session.id));
   if (
     session.workspaceAwayAttemptId !== attempt.id ||
-    hasRestorePoint(session) ||
-    session.workspaceRestoreRevision !== null
+    namesWorkspace(session)
   ) {
     return;
   }
+  const kept = await pointerWorkspace(tx, session);
   await recordEvent(tx, {
     sessionId: session.id,
     type: "system",
@@ -86,6 +146,7 @@ export async function startSucceeded(
       type: "system",
       subtype: WORKSPACE_STARTED_OVER_SUBTYPE,
       attempt_id: attempt.id,
+      ...(kept === null ? {} : { checkpoint_damaged: true }),
     },
     turnRowId: null,
     now,

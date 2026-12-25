@@ -22,7 +22,10 @@ import { messageOf as describe } from "./message-of.ts";
 import type { PendingRequestRegistry } from "./pending-requests.ts";
 import { goPrivateModules } from "./repository-routes.ts";
 import { sessionEnvironments } from "./session-environment.ts";
-import { STARTED_OVER_INPUT_LINE } from "./unrestored-input.ts";
+import {
+  STARTED_OVER_DAMAGED_INPUT_LINE,
+  STARTED_OVER_INPUT_LINE,
+} from "./unrestored-input.ts";
 import type { Stop, WorkerHostOptions } from "./worker-host-types.ts";
 import { AttachLimitError } from "./workspace.ts";
 import { firstInputLine, leftOutInputLine } from "./workspace-mcp-left-out.ts";
@@ -554,7 +557,12 @@ export class WorkerStartup {
     this.reportStartup();
     this.unrestoredLine = leftOutInputLine(claim.runtime_config);
     if (this.startedOver) {
-      this.unrestoredLine = [this.unrestoredLine, STARTED_OVER_INPUT_LINE]
+      this.unrestoredLine = [
+        this.unrestoredLine,
+        claim.workspace_damaged
+          ? STARTED_OVER_DAMAGED_INPUT_LINE
+          : STARTED_OVER_INPUT_LINE,
+      ]
         .filter((line) => line !== undefined)
         .join("\n\n");
     }
