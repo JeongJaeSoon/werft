@@ -300,7 +300,7 @@ integration("worker lease on the monotonic clock end to end", () => {
     const logger: WorkerLogger = {
       // The claim's ids are the logger's from here on, not one line's fields.
       identify: (ids) => {
-        attemptId = ids.attempt_id ?? attemptId;
+        if (ids.attempt_id !== undefined) attemptId = ids.attempt_id;
       },
       info: (event, fields) => {
         if (event === "worker.stopping" && fields?.kind === "lost") {
@@ -422,7 +422,7 @@ integration("worker lease on the monotonic clock end to end", () => {
       production: true,
       logger: {
         identify: (ids) => {
-          seen.attemptId = ids.attempt_id ?? seen.attemptId;
+          if (ids.attempt_id !== undefined) seen.attemptId = ids.attempt_id;
         },
         info: (event, fields) => {
           if (event === "worker.stopping" && fields?.kind === "lost") {
