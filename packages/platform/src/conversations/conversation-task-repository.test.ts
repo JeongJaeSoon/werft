@@ -149,7 +149,7 @@ describe("a spawn_task's task", () => {
     expect(opening?.titleFrom).toBe("the build is red");
   });
 
-  test("where a search was part of the reading, it is told when and in which channels, and keeps that; asked in the person's words alone, neither", async () => {
+  test("where a search was part of the reading, it is told when and in which channels, by id and never by name, and keeps that; asked in the person's words alone, neither", async () => {
     const found = {
       history: [],
       search: [
@@ -167,7 +167,7 @@ describe("a spawn_task's task", () => {
       });
     const opening = await openedWith(true);
     expect(opening?.message).toEndWith(
-      "\nDATA>>>\n\nPart of the reading above was found by Slack search in #product, #C0NEWS at 2026-12-03 04:12 UTC. The original posts may have been changed or deleted since.",
+      "\nDATA>>>\n\nPart of the reading above was found by Slack search in <#C0PRODUCT>, <#C0NEWS> at 2026-12-03 04:12 UTC. The original posts may have been changed or deleted since.",
     );
     expect(opening?.foundBySearch).toEqual(found);
     const alone = await openedWith(false);

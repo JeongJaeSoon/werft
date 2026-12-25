@@ -535,9 +535,13 @@ function withReading(
   return requestText;
 }
 
-/** The server's word to a session on what of its reading a search found. */
+/**
+ * The server's word to a session on what of its reading a search found. The
+ * channels are links by id: the text is kept, and a name in it would be read
+ * later by those a channel made private is not named to.
+ */
 function foundNote({ search, found_at }: AnswerChannelsRead): string {
-  const channels = search.map(({ id, name }) => `#${name ?? id}`).join(", ");
+  const channels = search.map(({ id }) => `<#${id}>`).join(", ");
   const at = found_at?.slice(0, 16).replace("T", " ");
   return `Part of the reading above was found by Slack search in ${channels} at ${at} UTC. The original posts may have been changed or deleted since.`;
 }
