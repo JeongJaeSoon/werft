@@ -86,6 +86,8 @@ let failingAsk = 0;
 let granted = Number.POSITIVE_INFINITY;
 /** Which request for the refs, counted from now, meets a full volume. */
 let fullOnAsk = 0;
+/** How many requests in a row meet it. */
+let fullAsks = 1;
 /** Which request for the refs, counted from now, is turned away as too many. */
 let limitedOnAsk = 0;
 /** The repository the claim names, when not the served one as it is. */
@@ -106,7 +108,7 @@ const served = () =>
           });
         }
         // git repeats a plain-text error body, as it would its own ENOSPC.
-        if (--fullOnAsk === 0) {
+        if (--fullOnAsk <= 0 && fullOnAsk > -fullAsks) {
           return new Response("No space left on device", {
             status: 500,
             headers: { "content-type": "text/plain" },
@@ -139,6 +141,7 @@ beforeEach(async () => {
   failingAsk = 0;
   granted = Number.POSITIVE_INFINITY;
   fullOnAsk = 0;
+  fullAsks = 1;
   limitedOnAsk = 0;
   claimed = undefined;
   await git(
@@ -1041,6 +1044,25 @@ describe("a light checkpoint whose base commit is gone", () => {
     expect(plan.replacedBase).toBeDefined();
     expect(await read("edited.txt")).toBe("staged\n");
     expect(existsSync(join(workspace, "left-behind.txt"))).toBe(false);
+  });
+
+  test("says the volume is full when the emptied workspace cannot hold the clone either", async () => {
+    const from = await session(everyKindOfChange);
+    await rewriteRemote(rewritten);
+    let waits = 0;
+    const next = await replacement(from, {
+      sleep: async () => {
+        waits += 1;
+      },
+    });
+    fullOnAsk = 3;
+    fullAsks = 2;
+
+    const failed = await next.restore().catch((error) => error);
+
+    expect(waits).toBe(0);
+    expect(String(failed)).toContain("No space left on device");
+    expect(String(failed)).not.toContain("did not answer");
   });
 
   test("restores onto the default branch when the session's branch is gone", async () => {
