@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import type { PGlite } from "@electric-sql/pglite";
 import { WORKSPACE_STARTED_OVER_SUBTYPE } from "@werft-ai/contracts";
 import { WARM_BOOT_GENERATION, type WorkerGateway } from "@werft-ai/platform";
+import { unsupportedFeaturesReason } from "@werft-ai/runtime-core";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, asc, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
@@ -36,7 +37,10 @@ import {
   sendInput,
 } from "../testing/sessions.ts";
 import { TEST_MODEL } from "../testing/spec-pins.ts";
-import { INCOMPATIBLE_CHECKPOINT_REASON } from "./restore-failures.ts";
+import {
+  INCOMPATIBLE_CHECKPOINT_REASON,
+  RUNTIME_RETIRED_REASON,
+} from "./restore-failures.ts";
 
 // A turn in a warm seat runs on a volume that goes with its Pod, so the
 // session's own volume is behind its workspace from then on. Nothing may take
@@ -344,19 +348,29 @@ describe("a session whose last worker ran in a warm seat", () => {
 });
 
 describe("start_fresh", () => {
-  test("brings back the last checkpoint's workspace over a volume behind it", async () => {
-    const session = await ranOnItsOwnVolume();
-    await ranInWarmSeat(session);
-    await startFresh(session, {
-      restoreFailureCount: 1,
-      restoreFailureReason: INCOMPATIBLE_CHECKPOINT_REASON,
-    });
-    await send(session);
+  test.each([
+    ["the conversation could not be read", INCOMPATIBLE_CHECKPOINT_REASON],
+    ["the runtime was retired", RUNTIME_RETIRED_REASON],
+    [
+      "the engine lacks a feature",
+      unsupportedFeaturesReason({ kind: "claude", version: "1" }, []),
+    ],
+  ])(
+    "brings back the last checkpoint's workspace over a volume behind it, where %s",
+    async (_, restoreFailureReason) => {
+      const session = await ranOnItsOwnVolume();
+      await ranInWarmSeat(session);
+      await startFresh(session, {
+        restoreFailureCount: 1,
+        restoreFailureReason,
+      });
+      await send(session);
 
-    const { claim } = await claimedOnItsOwnVolume(session);
+      const { claim } = await claimedOnItsOwnVolume(session);
 
-    expect(told(claim)).toEqual({ restore: null, workspace: 1, stale: true });
-  });
+      expect(told(claim)).toEqual({ restore: null, workspace: 1, stale: true });
+    },
+  );
 
   test("leaves the session's own volume as it is where the last worker ran on it", async () => {
     const session = await ranOnItsOwnVolume();

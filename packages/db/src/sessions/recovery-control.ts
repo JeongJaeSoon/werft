@@ -892,7 +892,7 @@ function workspaceRestoreFailed(session: SessionRow): boolean {
       !(
         reason === INCOMPATIBLE_CHECKPOINT_REASON ||
         reason === RUNTIME_RETIRED_REASON ||
-        (reason !== null && isUnsupportedFeaturesReason(reason))
+        isUnsupportedFeaturesReason(reason ?? "")
       ))
   );
 }

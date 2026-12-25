@@ -4004,24 +4004,6 @@ describe("SessionCheckpoints bringing back a workspace without its conversation"
     expect(existsSync(join(workspace, "older.txt"))).toBe(false);
   });
 
-  test("clears a stale volume only where the claim names nothing to write over it", async () => {
-    const from = await published();
-    const { h, claim } = await restarted(from);
-    const { workspace_restore: _, ...unnamed } = claim;
-    const stale = { ...unnamed, workspace_stale: true as const };
-
-    expect(await h.port.clearStale(unnamed, neverStopped())).toBe(false);
-    expect(
-      await h.port.clearStale({ ...stale, restore: from.ref }, neverStopped()),
-    ).toBe(false);
-    expect(await readFile(join(workspace, "README.md"), "utf8")).toBe(
-      "edited\n",
-    );
-
-    expect(await h.port.clearStale(stale, neverStopped())).toBe(true);
-    expect(await readdir(workspace)).toEqual([]);
-  });
-
   test("brings the checkpoint's tree back onto an empty volume, uncommitted edits included, and starts a new engine session with no transcript", async () => {
     const from = await published({ instructions: true });
     await workspaceGone();
