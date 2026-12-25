@@ -463,6 +463,10 @@ async function harvestBody(
   if (turn.whole !== null)
     return refuseFile(db, turn, path, file.body, turn.whole);
   const doc = folder.get(path);
+  // Handed to the session and gone since: a person deleted it for good or
+  // took it out of the folder, and what the session made of it stays out too.
+  if (doc === undefined && file.baseRevision !== null)
+    return refuseFile(db, turn, path, file.body, "source_deleted");
   const state = doc?.state ?? "absent";
   let body = file.body;
   let verdict = file.verdict ?? checkMemoryFile({ path, body });

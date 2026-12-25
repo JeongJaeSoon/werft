@@ -78,6 +78,10 @@ export {
   sessionsOnlyViewedBy,
 } from "./memory-folder-readers.ts";
 export {
+  oldMemoryOfChannel,
+  oldMemoryToldTo,
+} from "./memory-source-readers.ts";
+export {
   actorStillMember,
   holdWorkspaceSettings,
   lockActorAccount,

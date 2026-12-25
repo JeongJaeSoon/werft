@@ -1658,6 +1658,30 @@ describe("an agent's memory folder in the database", () => {
     ).toEqual({ outcome: "not_found" });
   });
 
+  test("a session that was handed a file before it was purged does not write it back; a file it began itself is kept", async () => {
+    const { agentId, turn } = await agentWithSession();
+    await memory.harvest(await turn(), [put("gone.md", "- one\n")]);
+    const doc = await documentOf(agentId, "gone.md");
+    await memory.purgeFile({
+      principal: person,
+      workspaceId,
+      agentId,
+      documentId: doc?.id as MemoryDocumentId,
+    });
+    expect(
+      await memory.harvest(await turn(), [
+        put("gone.md", "- one\n- two\n", 1),
+        put("begun.md", "- mine\n"),
+      ]),
+    ).toMatchObject({
+      files: [
+        { path: "begun.md", outcome: "accepted" },
+        { path: "gone.md", outcome: "refused", reason: "source_deleted" },
+      ],
+    });
+    expect(await documentOf(agentId, "gone.md")).toBeUndefined();
+  });
+
   test("an erased revision keeps its place and changes no more: its text goes once, with who and when, and nothing else of it moves", async () => {
     const { agentId, turn } = await agentWithSession();
     await memory.harvest(await turn(), [put("erase.md", "- first\n")]);

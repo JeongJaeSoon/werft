@@ -320,6 +320,7 @@ export * from "./memory/access-settings.ts";
 export * from "./memory/deletion-replay.ts";
 export * from "./memory/memory-store.ts";
 export * from "./memory/refusal-list.ts";
+export { createPostgresMemoryUnplacedStore } from "./memory/unplaced-files.ts";
 export * from "./migration-head.ts";
 export {
   type AppliedMigration,

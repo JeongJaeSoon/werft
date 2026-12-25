@@ -211,6 +211,8 @@ export const RECEIPT_AGENT_REFS: Partial<Record<ReceiptOperation, AgentRefs>> =
     revert_memory_file: { target: "agent" },
     purge_memory_file: { target: "agent" },
     release_memory_file: { target: "agent" },
+    move_memory_file: { target: "agent" },
+    move_memory_file_back: { target: "agent" },
     erase_memory_revision: { target: "agent" },
     delete_memory_again: { target: "agent" },
     // A workspace MCP server's connection: the workspace's, a person's, or

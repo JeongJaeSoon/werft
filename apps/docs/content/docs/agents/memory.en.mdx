@@ -41,6 +41,18 @@ When you say "remember this" in a short conversation, the agent opens a task tha
 
 No existing memory is deleted or changed. A file confirmed to come from one place is put in that place's folder when the API starts. The rest, and the `MEMORY.md` the agent used to write, are put in no folder and not used in answers. Files that could not be confirmed are looked at again the next time the API starts.
 
+The files that remain are under **Needs a folder**, at the top of the **Memory** tab of the agent's page. Workspace admins and the agent's admins place them, signed in on the web; an API key cannot read, move or delete them. Nothing is moved by itself, and the place is not there once no file remains.
+
+1. Press the line to unfold it and pick a file to read it. For several, press **Pick all** and take out the ones you do not want.
+2. Press **Move to a folder** (**Move** for several) and choose the managing team or everyone. You see who newly hears it, and you can open each text in that window. New sessions read it from that folder.
+3. **Undo**, right after, puts it back as it was. A file whose text changed after the move is not moved back. Answers already given cannot be taken back.
+4. Delete a file you do not want to use. Every revision goes, this cannot be undone, and neither a running session nor a restored backup brings it back.
+
+- A file that came from a private channel, a direct conversation or an only-me session is shown only to an admin who can see that place now. With several sources, all of them must be visible to that admin. When it cannot be confirmed who may see a source, the file is not shown.
+- A file from a private channel, and the `MEMORY.md` the agent used to write, cannot be moved yet: they can only be read and deleted.
+- When the chosen folder has a file of the same name or no room, only that file is left as it was, with the reason.
+- Moving, undoing and deleting are kept in the audit log as `move_memory_file`, `move_memory_file_back` and `purge_memory_file`, without the file's name or text.
+
 ## Access levels and the ceiling
 
 Memory reaches a turn at one of three levels.

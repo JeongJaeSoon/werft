@@ -94,38 +94,58 @@ export interface MemoryRefusalListStore {
   }): Promise<MemoryRevisionErasure>;
 }
 
+type ManagerDeps = {
+  authorization: AuthorizationPolicy;
+  agents: Pick<AgentStore, "get">;
+};
+
+/** Refuses whoever does not manage the agent, and a key. */
+async function manages(
+  { authorization, agents }: ManagerDeps,
+  caller: Caller,
+  agentId: string,
+) {
+  await requirePermitted(authorization, caller, "agent.manage", {
+    kind: "agent",
+    id: agentId,
+  });
+  // A manager is allowed whatever the id names; a deleted agent's rows
+  // are not listed either.
+  if ((await agents.get(caller.ownerId, agentId)) === null) {
+    throw NOT_FOUND();
+  }
+}
+
+/** Who reads an agent's memory in the console, once they may. */
+export async function memoryManager(
+  deps: ManagerDeps,
+  caller: Caller,
+  agentId: string,
+): Promise<MemoryHeldReader> {
+  await manages(deps, caller, agentId);
+  return {
+    workspaceId: caller.ownerId,
+    agentId,
+    ...(await viewerFor(deps.authorization, caller)),
+  };
+}
+
 /**
  * Who reads what a harvest left out of an agent's memory folder: whoever
  * manages the agent (admins and the agent's own admins), never a key.
  */
-export function createMemoryRefusalListService(deps: {
-  authorization: AuthorizationPolicy;
-  agents: Pick<AgentStore, "get">;
-  store: MemoryRefusalListStore;
-}) {
-  const { authorization, agents, store } = deps;
-  const manages = async (caller: Caller, agentId: string) => {
-    await requirePermitted(authorization, caller, "agent.manage", {
-      kind: "agent",
-      id: agentId,
-    });
-    // A manager is allowed whatever the id names; a deleted agent's rows
-    // are not listed either.
-    if ((await agents.get(caller.ownerId, agentId)) === null) {
-      throw NOT_FOUND();
-    }
-  };
+export function createMemoryRefusalListService(
+  deps: ManagerDeps & { store: MemoryRefusalListStore },
+) {
+  const { store } = deps;
   return {
     async listMemoryHarvestRefusals(
       caller: Caller,
       agentId: string,
       query: ListMemoryHarvestRefusalsQuery,
     ): Promise<ListMemoryHarvestRefusalsResponse> {
-      await manages(caller, agentId);
       const page = await store.page({
-        workspaceId: caller.ownerId,
-        agentId,
-        ...(await viewerFor(authorization, caller)),
+        ...(await memoryManager(deps, caller, agentId)),
         cursor: query.cursor,
         limit: query.limit,
       });
@@ -137,11 +157,8 @@ export function createMemoryRefusalListService(deps: {
       agentId: string,
       query: ListMemoryHeldRevisionsQuery,
     ): Promise<ListMemoryHeldRevisionsResponse> {
-      await manages(caller, agentId);
       const page = await store.heldPage({
-        workspaceId: caller.ownerId,
-        agentId,
-        ...(await viewerFor(authorization, caller)),
+        ...(await memoryManager(deps, caller, agentId)),
         cursor: query.cursor,
         limit: query.limit,
       });
@@ -154,11 +171,8 @@ export function createMemoryRefusalListService(deps: {
       documentId: string,
       revision: number,
     ): Promise<MemoryHeldRevisionResponse> {
-      await manages(caller, agentId);
       const held = await store.held({
-        workspaceId: caller.ownerId,
-        agentId,
-        ...(await viewerFor(authorization, caller)),
+        ...(await memoryManager(deps, caller, agentId)),
         documentId,
         revision,
       });
@@ -176,7 +190,7 @@ export function createMemoryRefusalListService(deps: {
       documentId: string,
       revision: number,
     ): Promise<EraseMemoryRevisionResponse> {
-      await manages(caller, agentId);
+      const { viewer } = await memoryManager(deps, caller, agentId);
       const userId = caller.actor?.userId ?? null;
       // The policy refuses a key already; the erasure names a person.
       if (userId === null || (caller.actor?.apiKeyId ?? null) !== null) {
@@ -187,7 +201,7 @@ export function createMemoryRefusalListService(deps: {
       }
       const erased = await store.erase({
         principal: caller,
-        ...(await viewerFor(authorization, caller)),
+        viewer,
         workspaceId: caller.ownerId as WorkspaceId,
         agentId: agentId as AgentId,
         documentId: documentId as MemoryDocumentId,
@@ -213,7 +227,7 @@ export function createMemoryRefusalListService(deps: {
       caller: Caller,
       agentId: string,
     ): Promise<MemoryIndexResponse> {
-      await manages(caller, agentId);
+      await manages(deps, caller, agentId);
       return {
         index: await store.index({ workspaceId: caller.ownerId, agentId }),
       };

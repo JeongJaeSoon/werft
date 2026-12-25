@@ -11,6 +11,7 @@ import {
   createPostgresDmSettingsStore,
   createPostgresMemoryAccessStore,
   createPostgresMemoryRefusalListStore,
+  createPostgresMemoryUnplacedStore,
   createPostgresRoutineStore,
   createPostgresShadowDayResultStore,
   createPostgresSurfaceBindingStore,
@@ -34,6 +35,7 @@ import {
   createDmSettingsService,
   createMemoryAccessService,
   createMemoryRefusalListService,
+  createMemoryUnplacedService,
   createRoutineService,
   createShadowDayResultService,
   createWorkspaceEmergencyStopService,
@@ -54,6 +56,7 @@ import { registerRoutineRoutes } from "./routes/agents/routines.ts";
 import { registerAgentWebSearchRoutes } from "./routes/agents/web-search.ts";
 import { registerMemoryAccessRoutes } from "./routes/memory/memory-access.ts";
 import { registerMemoryRefusalRoutes } from "./routes/memory/memory-refusals.ts";
+import { registerMemoryUnplacedRoutes } from "./routes/memory/memory-unplaced.ts";
 import { registerAgentProactiveRoutes } from "./routes/surface/agent-proactive.ts";
 import { registerShadowDayResultRoutes } from "./routes/surface/shadow-day-results.ts";
 
@@ -82,6 +85,11 @@ export function agentSettingRoutes(deps: {
     authorization,
     agents,
     store: createPostgresMemoryRefusalListStore(db, deps.deletionRecords),
+  });
+  const unplaced = createMemoryUnplacedService({
+    authorization,
+    agents,
+    store: createPostgresMemoryUnplacedStore(db, deps.deletionRecords),
   });
   const access = createMemoryAccessService({
     authorization,
@@ -146,6 +154,7 @@ export function agentSettingRoutes(deps: {
       logger,
     });
     registerMemoryRefusalRoutes(router, refusals);
+    registerMemoryUnplacedRoutes(router, unplaced);
     registerMemoryAccessRoutes(router, access);
     registerDmSettingsRoutes(router, dm);
     registerAgentWebSearchRoutes(router, webSearch);

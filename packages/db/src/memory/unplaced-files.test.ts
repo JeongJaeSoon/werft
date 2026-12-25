@@ -1,0 +1,532 @@
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { randomUUID } from "node:crypto";
+import type { PGlite } from "@electric-sql/pglite";
+import type { AgentId, UserId, WorkspaceId } from "@werft-ai/contracts";
+import type {
+  Caller,
+  DeletionRecords,
+  MemoryDeletionRecord,
+  MemoryMover,
+} from "@werft-ai/platform";
+import { migratedPGlite } from "@werft-ai/testkit/pglite";
+import { eq } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/pglite";
+import type { Database } from "../queries.ts";
+import * as schema from "../schema.ts";
+import { memoryDocuments, sessions } from "../schema.ts";
+import { holdFixtureTeam } from "../testing/fixture-team.ts";
+import {
+  type OldRevision,
+  oldMemoryScene,
+  said,
+} from "../testing/old-memory.ts";
+import { idOf, person } from "../testing/people.ts";
+import { deleteMemoryAgain } from "./index.ts";
+import { createPostgresMemoryRefusalListStore } from "./refusal-list.ts";
+import { createPostgresMemoryUnplacedStore } from "./unplaced-files.ts";
+
+const at = (channelId: string) => ({ slackTeamId: "T1", channelId });
+
+describe("the memory files that no folder could be chosen for", () => {
+  let client: PGlite;
+  let db: Database;
+  let records: MemoryDeletionRecord[];
+  let storeDown: boolean;
+
+  beforeEach(async () => {
+    client = await migratedPGlite();
+    db = drizzle(client, { schema }) as unknown as Database;
+    records = [];
+    storeDown = false;
+  });
+  afterEach(() => client.close());
+
+  const deletions: DeletionRecords = {
+    write: async (record) => {
+      if (storeDown) return "refused";
+      records.push(record as MemoryDeletionRecord);
+      return "stored";
+    },
+    list: async () => [],
+    read: async () => "",
+  };
+
+  async function scene() {
+    const s = await oldMemoryScene(client, db);
+    const store = createPostgresMemoryUnplacedStore(db, deletions);
+    const admin = await person(db, s.workspaceId, "admin");
+    /** `who` managing the agent, in those of its private channels now. */
+    const as = (who: Caller, ...privateChannels: string[]): MemoryMover => ({
+      principal: who,
+      userId: idOf(who) as UserId,
+      workspaceId: s.workspaceId as WorkspaceId,
+      agentId: s.agentId as AgentId,
+      viewer: {
+        userId: idOf(who),
+        apiKeyId: null,
+        agentIds: [s.agentId],
+        privateChannels,
+      },
+    });
+    const paths = async (reader: MemoryMover) =>
+      (await store.list(reader)).map(({ path }) => path).sort();
+    const shown = async (reader: MemoryMover) =>
+      (await store.list(reader)).map(({ document_id, revision }) => ({
+        document_id,
+        revision,
+      }));
+    const team = { kind: "team" as const, team_id: s.team };
+    return { ...s, store, admin, as, paths, shown, team };
+  }
+  type Scene = Awaited<ReturnType<typeof scene>>;
+
+  /** Two places everyone who manages the agent may see: in no one folder. */
+  const anywhere = async (s: Scene): Promise<OldRevision[]> => [
+    { by: await s.session() },
+    {
+      by: await s.session({
+        under: await s.channel("C0OPEN", { kind: "workspace" }),
+      }),
+      from: [said("C0OPEN")],
+    },
+  ];
+
+  const receipts = async () =>
+    (
+      await client.query<{ operation: string; result: object }>(
+        "SELECT operation, result FROM receipts ORDER BY created_at, id",
+      )
+    ).rows;
+
+  test("a file is told of to those alone who may see every place it is from now", async () => {
+    const s = await scene();
+    const open = await s.channel("C0OPEN", { kind: "workspace" });
+    const first = await s.channel("C0FIRST", {
+      kind: "channel",
+      ...at("C0FIRST"),
+    });
+    const second = await s.channel("C0SECOND", {
+      kind: "channel",
+      ...at("C0SECOND"),
+    });
+    // Public now, with a session of when it was private.
+    const opened = await s.channel("C0OPENED", { kind: "workspace" });
+    await s.session({ under: opened, scope: "private_channel" });
+    const other = await person(db, s.workspaceId, "admin");
+    const dm = await s.conversation({ personUserId: idOf(s.admin) });
+    const inOpen = await s.session({ under: open });
+    const inDm = await s.session({ under: dm, by: idOf(s.admin) });
+    const asked = await s.attempt(inDm, "exited");
+    await client.query(
+      "INSERT INTO turns (session_id, sequence, message, status, attempt_id, requester_kind, requester_id, slack_message) VALUES ($1, 1, 'hi', 'completed', $2, 'user', $3, $4)",
+      [
+        inDm,
+        asked,
+        idOf(s.admin),
+        JSON.stringify({
+          ...said("D0ADMIN"),
+          thread_ts: null,
+          permalink: null,
+        }),
+      ],
+    );
+    const fork = await s.session({ by: idOf(other) });
+    await db
+      .update(sessions)
+      .set({
+        forkedFromSessionId: await s.session({
+          under: first,
+          scope: "private_channel",
+        }),
+        forkedFromRevision: 1,
+      })
+      .where(eq(sessions.id, fork));
+    const files: Record<string, OldRevision[]> = {
+      // Nothing says where these are from.
+      "no-record.md": [{}],
+      "werft-alone.md": [{ system: true }],
+      "open.md": [{ by: await s.session() }, { by: inOpen }],
+      "MEMORY.md": [{ by: inOpen }],
+      "one-channel.md": [
+        { by: inOpen, from: [said("C0OPEN"), said("C0FIRST")] },
+      ],
+      "both-channels.md": [
+        { by: inOpen, before: [said("C0FIRST")], from: [said("C0SECOND")] },
+      ],
+      // Written over since: the earlier revision goes with the file.
+      "an-earlier-revision.md": [
+        { by: inOpen, from: [said("C0FIRST")] },
+        { by: inOpen, from: [said("C0OPEN")] },
+      ],
+      "a-fork-of-the-channel.md": [{ by: fork }],
+      "from-when-it-was-private.md": [{ by: inOpen, from: [said("C0OPENED")] }],
+      "a-dm.md": [{ by: inOpen }, { by: inDm, from: [said("D0ADMIN")] }],
+      "a-dm-and-a-channel.md": [
+        { by: inDm, from: [said("D0ADMIN"), said("C0FIRST")] },
+      ],
+      "alone.md": [
+        { by: inOpen },
+        { by: await s.session({ by: idOf(other), scope: "private" }) },
+      ],
+      // Recorded, and who may see it now cannot be told.
+      "a-channel-not-known.md": [{ by: inOpen, from: [said("C0NOWHERE")] }],
+      "somebodys-dm.md": [{ by: inOpen, from: [said("D0SOMEBODY")] }],
+      "an-input-not-known.md": [
+        { by: inOpen, from: [{ input_id: randomUUID() }] },
+      ],
+      "a-session-gone.md": [{ by: randomUUID() }],
+      "too-many-sources.md": [{ by: inOpen, from: [], overflow: true }],
+    };
+    for (const [path, revisions] of Object.entries(files)) {
+      await s.file(path, ...revisions);
+    }
+    const toAll = ["MEMORY.md", "no-record.md", "open.md", "werft-alone.md"];
+    const seen = async (reader: MemoryMover) =>
+      (await s.paths(reader)).filter((path) => !toAll.includes(path));
+    expect(await s.paths(s.as(other))).toEqual([...toAll, "alone.md"].sort());
+    expect(await seen(s.as(s.admin))).toEqual(["a-dm.md"]);
+    expect(await seen(s.as(s.admin, first))).toEqual([
+      "a-dm-and-a-channel.md",
+      "a-dm.md",
+      "a-fork-of-the-channel.md",
+      "an-earlier-revision.md",
+      "one-channel.md",
+    ]);
+    expect(await seen(s.as(other, first, second))).toEqual([
+      "a-fork-of-the-channel.md",
+      "alone.md",
+      "an-earlier-revision.md",
+      "both-channels.md",
+      "one-channel.md",
+    ]);
+    expect(await seen(s.as(other, opened))).toEqual([
+      "alone.md",
+      "from-when-it-was-private.md",
+    ]);
+    // A key manages nothing, whatever channels it is said to be in.
+    const key = s.as(s.admin, first, second);
+    expect(
+      await s.paths({
+        ...key,
+        viewer: { ...key.viewer, apiKeyId: randomUUID() },
+      }),
+    ).toEqual([]);
+
+    // What is of a private channel, and the old index, is not to be moved.
+    const all = await s.store.list(s.as(s.admin, first));
+    expect(
+      all.flatMap(({ path, movable }) => (movable ? [path] : [])).sort(),
+    ).toEqual(["a-dm.md", "no-record.md", "open.md", "werft-alone.md"]);
+
+    // One not told of is not there by its id either.
+    const hidden = all.find(({ path }) => path === "one-channel.md");
+    const stranger = s.as(other);
+    const id = hidden?.document_id as never;
+    expect(await s.store.read(stranger, id)).toBeNull();
+    const one = [{ document_id: id, revision: 1 }];
+    expect(await s.store.delete(stranger, one)).toEqual([
+      { document_id: id, refused: "not_found" },
+    ]);
+    expect(await s.store.move(stranger, s.team, one)).toEqual([
+      { document_id: id, receipt_id: null, refused: "not_found" },
+    ]);
+    expect(await s.store.move(s.as(other, first), s.team, one)).toEqual([
+      { document_id: id, receipt_id: null, refused: "not_movable" },
+    ]);
+    expect(await receipts()).toEqual([]);
+  });
+
+  test("the lists of what was not kept name no file its reader is not told of", async () => {
+    const s = await scene();
+    const first = await s.channel("C0FIRST", {
+      kind: "channel",
+      ...at("C0FIRST"),
+    });
+    const by = await s.session();
+    const hidden = await s.file("a.md", { by, from: [said("C0FIRST")] });
+    const open = await s.file("b.md", { by });
+    for (const [documentId, path] of [
+      [hidden, "a.md"],
+      [open, "b.md"],
+    ]) {
+      await client.query(
+        "INSERT INTO memory_revisions (document_id, revision, title, body, body_sha256, scan_status, author_session_id) VALUES ($1, 2, $2, 'held', $3, 'quarantined', $4)",
+        [documentId, path, "e".repeat(64), by],
+      );
+      await client.query(
+        "INSERT INTO memory_harvest_refusals (workspace_id, agent_id, path, body_sha256, reason, session_id) VALUES ($1, $2, $3, $4, 'secret', $5)",
+        [s.workspaceId, s.agentId, path, "f".repeat(64), by],
+      );
+    }
+    const lists = createPostgresMemoryRefusalListStore(db, "disabled");
+    const named = async (reader: MemoryMover) => {
+      const page = { ...reader, cursor: undefined, limit: 50 };
+      return {
+        held: (await lists.heldPage(page)).items.map(({ path }) => path).sort(),
+        refused: (await lists.page(page)).items.map(({ path }) => path).sort(),
+      };
+    };
+    expect(await named(s.as(s.admin))).toEqual({
+      held: ["b.md"],
+      refused: ["b.md"],
+    });
+    expect(await named(s.as(s.admin, first))).toEqual({
+      held: ["a.md", "b.md"],
+      refused: ["a.md", "b.md"],
+    });
+    expect(
+      await lists.erase({
+        ...s.as(s.admin),
+        documentId: hidden as never,
+        revision: 2,
+        erasedBy: s.as(s.admin).userId,
+      }),
+    ).toEqual({ outcome: "not_found" });
+  });
+
+  test("a file is read whole, with the name and description it gives itself", async () => {
+    const s = await scene();
+    const body =
+      '---\nname: "How notices are written"\ndescription: Short\n---\n- one thing\n';
+    await s.file("tone.md", { body });
+    await s.file("plain.md", { body: "- no front matter\n" });
+    const reader = s.as(s.admin);
+    const files = await s.store.list(reader);
+    expect(
+      files
+        .map(({ document_id: _, ...file }) => file)
+        .sort((a, b) => (a.path < b.path ? -1 : 1)),
+    ).toEqual([
+      {
+        path: "plain.md",
+        revision: 1,
+        name: null,
+        description: null,
+        movable: true,
+      },
+      {
+        path: "tone.md",
+        revision: 1,
+        name: "How notices are written",
+        description: "Short",
+        movable: true,
+      },
+    ]);
+    const tone = files.find(({ path }) => path === "tone.md");
+    expect(
+      await s.store.read(reader, tone?.document_id as never),
+    ).toMatchObject({ path: "tone.md", body });
+  });
+
+  test("moving puts files in the folder that was chosen and nowhere else, and moving back takes them out", async () => {
+    const s = await scene();
+    const places = await anywhere(s);
+    await s.file("a.md", ...places);
+    await s.file("b.md", ...places);
+    const mover = s.as(s.admin);
+    const files = await s.shown(mover);
+    const moved = await s.store.move(mover, s.team, files);
+    expect(moved?.map(({ refused }) => refused)).toEqual([null, null]);
+    expect(await s.folders()).toEqual({
+      "a.md": `team:${s.team.team_id}`,
+      "b.md": `team:${s.team.team_id}`,
+    });
+    expect(await s.paths(mover)).toEqual([]);
+    // Each is there once: what is in a folder is not here to be moved.
+    expect(
+      (await s.store.move(mover, { kind: "everyone" }, files))?.map(
+        ({ refused }) => refused,
+      ),
+    ).toEqual(["not_found", "not_found"]);
+    const receiptIds = moved?.map(({ receipt_id }) => receipt_id as string);
+    expect(await s.store.moveBack(mover, receiptIds ?? [])).toEqual(
+      (receiptIds ?? []).map((receipt_id) => ({ receipt_id, refused: null })),
+    );
+    expect(await s.folders()).toEqual({ "a.md": null, "b.md": null });
+    expect(await s.shown(mover)).toEqual(files);
+    expect((await receipts()).map(({ operation }) => operation).sort()).toEqual(
+      [
+        "move_memory_file",
+        "move_memory_file",
+        "move_memory_file_back",
+        "move_memory_file_back",
+      ],
+    );
+    expect(JSON.stringify(await receipts()).includes("a.md")).toBe(false);
+
+    await s.store.move(mover, { kind: "everyone" }, files);
+    expect(await s.folders()).toEqual({
+      "a.md": "everyone",
+      "b.md": "everyone",
+    });
+  });
+
+  test("a file that cannot be moved is left with its reason, and the others are moved", async () => {
+    const s = await scene();
+    const places = await anywhere(s);
+    const old = await s.file("taken.md", ...places);
+    const later = await s.file("later.md", ...places);
+    await s.file("goes.md", ...places);
+    const mover = s.as(s.admin);
+    const files = await s.shown(mover);
+    // The team's folder gets a file of the same path meanwhile, and another
+    // of the files a new revision.
+    await s.file("own.md", { by: await s.session() });
+    await s.sort();
+    const [own] = await db
+      .select()
+      .from(memoryDocuments)
+      .where(eq(memoryDocuments.path, "own.md"));
+    await db
+      .update(memoryDocuments)
+      .set({ scope: "folder", sortedRevision: null, path: "taken.md" })
+      .where(eq(memoryDocuments.id, own?.id ?? ""));
+    await s.revise(later, 3, { by: await s.session() });
+    const moved = await s.store.move(mover, s.team, files);
+    const byId = new Map(
+      moved?.map(({ document_id, refused }) => [
+        document_id as string,
+        refused,
+      ]),
+    );
+    expect([byId.get(old), byId.get(later)]).toEqual(["name_taken", "changed"]);
+    expect(
+      [...byId.values()].filter((refused) => refused === null),
+    ).toHaveLength(1);
+    expect(await s.paths(mover)).toEqual(["later.md", "taken.md"]);
+    expect((await receipts()).map(({ operation }) => operation)).toEqual([
+      "move_memory_file",
+    ]);
+  });
+
+  test("a move is not undone once the file was written, or for another agent's move", async () => {
+    const s = await scene();
+    const id = await s.file("a.md", ...(await anywhere(s)));
+    const mover = s.as(s.admin);
+    const [moved] =
+      (await s.store.move(mover, s.team, await s.shown(mover))) ?? [];
+    const receiptId = moved?.receipt_id as string;
+    expect(
+      await s.store.moveBack({ ...mover, agentId: randomUUID() as AgentId }, [
+        receiptId,
+      ]),
+    ).toEqual([{ receipt_id: receiptId, refused: "not_found" }]);
+    // A session of the team's wrote it: it is the folder's own from then on.
+    await s.revise(id, 3, { by: await s.session() });
+    await db
+      .update(memoryDocuments)
+      .set({ scope: "folder", sortedRevision: null })
+      .where(eq(memoryDocuments.id, id));
+    expect(await s.store.moveBack(mover, [receiptId])).toEqual([
+      { receipt_id: receiptId, refused: "changed" },
+    ]);
+    expect(await s.folders()).toEqual({ "a.md": `team:${s.team.team_id}` });
+  });
+
+  test("the preview names who hears each folder and counts the running sessions that have a file; the team's folder is there only while a team manages the agent", async () => {
+    const s = await scene();
+    const places = await anywhere(s);
+    const a = await s.file("a.md", ...places);
+    const b = await s.file("b.md", ...places);
+    const running = await s.session();
+    await s.attempt(running, "running", [a, b]);
+    await s.attempt(await s.session(), "running", [b]);
+    await s.attempt(await s.session(), "exited", [a]);
+    await person(db, s.workspaceId, "member");
+    const mover = s.as(s.admin);
+    const both = await s.store.preview(mover, [a, b] as never);
+    expect(both.running_sessions).toBe(2);
+    expect(
+      both.destinations.map(({ kind, people_count }) => [kind, people_count]),
+    ).toEqual([
+      ["everyone", 3],
+      ["team", 2],
+    ]);
+    // The team's own and the workspace's admin, never the other member.
+    expect(
+      both.destinations
+        .find(({ kind }) => kind === "team")
+        ?.people.map(({ id }) => id as string)
+        .sort(),
+    ).toEqual([s.maker, mover.userId as string].sort());
+    expect((await s.store.preview(mover, [a] as never)).running_sessions).toBe(
+      1,
+    );
+    expect(
+      await s.store.move(mover, { kind: "team", team_id: randomUUID() }, [
+        { document_id: a as never, revision: 2 },
+      ]),
+    ).toBeNull();
+    await holdFixtureTeam(db, s.workspaceId);
+    expect(
+      (await s.store.preview(mover, [a] as never)).destinations.map(
+        ({ kind }) => kind,
+      ),
+    ).toEqual(["everyone"]);
+    expect(
+      await s.store.move(mover, s.team, [
+        { document_id: a as never, revision: 2 },
+      ]),
+    ).toBeNull();
+  });
+
+  test("deleting takes every revision, is recorded once for all, and is made again after a restore; with no record nothing is deleted", async () => {
+    const s = await scene();
+    const places = await anywhere(s);
+    const a = await s.file("a.md", ...places);
+    const b = await s.file("b.md", ...places);
+    const stays = await s.file("stays.md", ...places);
+    const mover = s.as(s.admin);
+    const files = [a, b].map((id) => ({
+      document_id: id as never,
+      revision: 2,
+    }));
+    storeDown = true;
+    await expect(s.store.delete(mover, files)).rejects.toMatchObject({
+      code: "BACKEND_UNAVAILABLE",
+      details: { reason_code: "deletion_record_not_written" },
+    });
+    expect(await s.paths(mover)).toEqual(["a.md", "b.md", "stays.md"]);
+    expect(await receipts()).toEqual([]);
+    storeDown = false;
+    expect(
+      await s.store.delete(mover, [
+        ...files,
+        { document_id: stays as never, revision: 1 },
+      ]),
+    ).toEqual([
+      { document_id: a as never, refused: null },
+      { document_id: b as never, refused: null },
+      { document_id: stays as never, refused: "changed" },
+    ]);
+    expect(await s.paths(mover)).toEqual(["stays.md"]);
+    expect((await receipts()).map(({ operation }) => operation)).toEqual([
+      "purge_memory_file",
+      "purge_memory_file",
+    ]);
+    expect(records).toHaveLength(1);
+    const [record] = records as [MemoryDeletionRecord];
+    expect(record).toMatchObject({
+      kind: "file_purged",
+      items: [
+        { document_id: a, up_to_revision: 2 },
+        { document_id: b, up_to_revision: 2 },
+      ],
+    });
+    // The database as an older backup has it: the file is back, and the
+    // record not carried out in it.
+    await db.insert(memoryDocuments).values({
+      id: a,
+      workspaceId: s.workspaceId,
+      scope: "agent",
+      agentId: s.agentId,
+      path: "a.md",
+      state: "quarantined",
+    });
+    await s.revise(a, 1, places[0] as OldRevision);
+    expect(await s.paths(mover)).toEqual(["a.md", "stays.md"]);
+    await client.query("DELETE FROM applied_deletion_records");
+    expect(await deleteMemoryAgain(db, record)).toBe(true);
+    expect(await s.paths(mover)).toEqual(["stays.md"]);
+  });
+});

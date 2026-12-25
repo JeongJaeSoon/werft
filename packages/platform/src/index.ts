@@ -188,6 +188,7 @@ export * from "./access-control/conversation-turn-list.ts";
 export * from "./access-control/task-proposal-list.ts";
 export * from "./access-control/watches.ts";
 export * from "./memory/memory-refusal-list.ts";
+export * from "./memory/unplaced-files.ts";
 export * from "./surface/judgment-review.ts";
 export * from "./conversations/source-sets.ts";
 export * from "./conversations/text-authors.ts";

@@ -22,10 +22,7 @@ import {
   mergeMemoryLines,
 } from "@werft-ai/platform";
 import { and, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
-import {
-  memoryFolderToldTo,
-  userDisplayName,
-} from "../access-control/index.ts";
+import { userDisplayName } from "../access-control/index.ts";
 import { memoryLevelsOf } from "../agents/index.ts";
 import { recordDeletion } from "../deletion-records.ts";
 import type { Database } from "../queries.ts";
@@ -51,6 +48,7 @@ import {
   folderOfDocument,
   folderRows,
   lockFolder,
+  memoryFileToldTo,
   staysIn,
 } from "./folder.ts";
 import { harvestIn } from "./harvest.ts";
@@ -100,11 +98,7 @@ export function eraseMemoryRevision(
       .where(
         and(
           agentFiles(input.workspaceId, input.agentId),
-          memoryFolderToldTo(
-            tx,
-            input.viewer,
-            sql`${memoryDocuments.folderId}`,
-          ),
+          memoryFileToldTo(tx, input.viewer, sql`${memoryDocuments}`),
           eq(memoryDocuments.id, input.documentId),
           eq(memoryRevisions.revision, input.revision),
         ),
@@ -154,10 +148,29 @@ export function eraseMemoryRevision(
   });
 }
 
-const receiptTarget = (input: MemoryFileAction) => ({
+export const receiptTarget = (
+  input: Pick<MemoryFileAction, "agentId" | "workspaceId">,
+) => ({
   resource: { kind: "agent", id: input.agentId },
   workspaceId: input.workspaceId,
 });
+
+/**
+ * Deletes a file with every revision, by a person's word. Its caller holds the
+ * folder's lock and records the deletion.
+ */
+export async function purgeDocument(
+  tx: Database,
+  input: Pick<MemoryFileAction, "principal" | "agentId" | "workspaceId">,
+  doc: { id: string; bodySha256: string | null },
+): Promise<string> {
+  await tx.delete(memoryDocuments).where(eq(memoryDocuments.id, doc.id));
+  return writeSucceededReceipt(tx, input.principal, {
+    operation: "purge_memory_file",
+    ...receiptTarget(input),
+    result: { document_id: doc.id, body_sha256: doc.bodySha256 },
+  });
+}
 
 /** `merge` is how two sessions' versions of one file become one. */
 export function createMemoryStoreWith(
@@ -436,14 +449,9 @@ export function createMemoryStoreWith(
         const { doc } = await lockedDocument(tx, input);
         if (doc === null) return { outcome: "not_found" };
         const last = await revisionRow(tx, doc.id, doc.lastRevision);
-        await tx.delete(memoryDocuments).where(eq(memoryDocuments.id, doc.id));
-        const receiptId = await writeSucceededReceipt(tx, input.principal, {
-          operation: "purge_memory_file",
-          ...receiptTarget(input),
-          result: {
-            document_id: doc.id,
-            body_sha256: doc.bodySha256 ?? last?.bodySha256 ?? null,
-          },
+        const receiptId = await purgeDocument(tx, input, {
+          id: doc.id,
+          bodySha256: doc.bodySha256 ?? last?.bodySha256 ?? null,
         });
         await recordDeletion(tx, deletions, {
           workspace_id: input.workspaceId,

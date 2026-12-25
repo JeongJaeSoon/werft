@@ -19,16 +19,24 @@ const FOLDER_NAMES: Record<MemoryFolderDirectory, string> = {
   channel: "this channel's memory",
 };
 
-const DESCRIPTION_MAX_LENGTH = 150;
+const FIELD_MAX_LENGTH = 150;
 
-/** The `description` of a file's front matter, on one line; null for none. */
-function descriptionOf(body: string): string | null {
+const FRONT_MATTER_FIELDS = {
+  name: /^name:[ \t]*(.+?)[ \t]*$/m,
+  description: /^description:[ \t]*(.+?)[ \t]*$/m,
+};
+
+/** A field of a memory file's front matter, on one line; null for none. */
+export function memoryFrontMatter(
+  body: string,
+  field: keyof typeof FRONT_MATTER_FIELDS,
+): string | null {
   const front = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/.exec(body)?.[1];
-  const found = front && /^description:[ \t]*(.+?)[ \t]*$/m.exec(front)?.[1];
+  const found = front && FRONT_MATTER_FIELDS[field].exec(front)?.[1];
   if (!found) return null;
   const points = [...memoryShownPath(found.replace(/^(["'])(.*)\1$/, "$2"))];
-  return points.length > DESCRIPTION_MAX_LENGTH
-    ? `${points.slice(0, DESCRIPTION_MAX_LENGTH).join("")}...`
+  return points.length > FIELD_MAX_LENGTH
+    ? `${points.slice(0, FIELD_MAX_LENGTH).join("")}...`
     : points.join("");
 }
 
@@ -56,7 +64,7 @@ export function memoryIndexOf(folders: readonly IndexedFolder[]): string {
     more: (count: number) =>
       `- and ${count} more: list \`${directory}/\` to see them`,
     entries: files.map(({ path, body }) => {
-      const description = descriptionOf(body);
+      const description = memoryFrontMatter(body, "description");
       const shown = `- ${directory}/${memoryShownPath(path)}`;
       return description === null ? shown : `${shown}: ${description}`;
     }),

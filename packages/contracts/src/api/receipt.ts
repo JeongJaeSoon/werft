@@ -444,6 +444,10 @@ export const RECEIPT_OPERATION_VALUES = [
   "revert_memory_file",
   "purge_memory_file",
   "release_memory_file",
+  // A memory file from before the folders put in one by a person, and taken
+  // out of it again: the file's id, its last revision and the folder.
+  "move_memory_file",
+  "move_memory_file_back",
   // An earlier revision's text erased by a person: the file's id and the
   // revision, nothing of what it said.
   "erase_memory_revision",

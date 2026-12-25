@@ -23,7 +23,7 @@ import {
 import type { Database } from "../queries.ts";
 import { sessions } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
-import { refusalKeySql } from "./folder.ts";
+import { memoryFileToldTo, refusalKeySql } from "./folder.ts";
 import { eraseMemoryRevision } from "./memory-store.ts";
 
 type PageRow = {
@@ -84,7 +84,7 @@ const heldRows = (
   WHERE d.workspace_id = ${workspaceId}::uuid
     AND d.scope IN ('agent', 'folder')
     AND d.agent_id = ${agentId}::uuid
-    AND ${memoryFolderToldTo(db, viewer, sql`d.folder_id`)}
+    AND ${memoryFileToldTo(db, viewer, sql`d`)}
     AND v.scan_status = 'quarantined'
     ${where}`;
 
@@ -122,6 +122,12 @@ export function createPostgresMemoryRefusalListStore(
             WHERE r.workspace_id = ${input.workspaceId}::uuid
               AND r.agent_id = ${input.agentId}::uuid
               AND ${memoryFolderToldTo(db, input.viewer, sql`r.folder_id`)}
+              AND NOT (r.folder_id IS NULL AND EXISTS (
+                SELECT 1 FROM memory_documents d
+                WHERE d.workspace_id = r.workspace_id
+                  AND d.agent_id = r.agent_id AND d.path = r.path
+                  AND d.scope = 'agent'
+                  AND NOT ${memoryFileToldTo(db, input.viewer, sql`d`)}))
               ${
                 cursor === null
                   ? sql``

@@ -3,7 +3,7 @@ import {
   MEMORY_INDEX_LOADED_MAX_LENGTH,
   MEMORY_INDEX_LOADED_MAX_LINES,
 } from "@werft-ai/contracts";
-import { memoryIndexOf } from "./folder-index.ts";
+import { memoryFrontMatter, memoryIndexOf } from "./folder-index.ts";
 
 const file = (path: string, description?: string) => ({
   path,
@@ -15,6 +15,15 @@ const file = (path: string, description?: string) => ({
 
 /** The index after its lines on how to write. */
 const listed = (index: string) => index.slice(index.indexOf("\n## ") + 1);
+
+test("a file's name and description are its front matter's alone", () => {
+  const body = "---\nname: 'Tone'\ndescription: How we write\n---\nname: no\n";
+  expect(memoryFrontMatter(body, "name")).toBe("Tone");
+  expect(memoryFrontMatter(body, "description")).toBe("How we write");
+  for (const without of ["name: no\n", "---\ntype: x\n---\nname: no\n", ""]) {
+    expect(memoryFrontMatter(without, "name")).toBeNull();
+  }
+});
 
 describe("the index the server writes over a turn's folders", () => {
   test("no folder has no index", () => {

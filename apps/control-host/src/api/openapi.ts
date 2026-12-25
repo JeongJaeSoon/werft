@@ -135,6 +135,8 @@ import {
   deleteConversationRuntimeTokenResponseSchema,
   deleteEgressDestinationResponseSchema,
   deleteGitHubAppResponseSchema,
+  deleteMemoryUnplacedFilesRequestSchema,
+  deleteMemoryUnplacedFilesResponseSchema,
   deleteRoutineResponseSchema,
   deleteSlackAppResponseSchema,
   deleteSlackSecretResponseSchema,
@@ -272,6 +274,7 @@ import {
   listMemoryHarvestRefusalsResponseSchema,
   listMemoryHeldRevisionsQuerySchema,
   listMemoryHeldRevisionsResponseSchema,
+  listMemoryUnplacedFilesResponseSchema,
   listMyLoginMethodsResponseSchema,
   listMyTeamsQuerySchema,
   listMyTeamsResponseSchema,
@@ -328,7 +331,13 @@ import {
   memoryHeldRevisionParamsSchema,
   memoryHeldRevisionResponseSchema,
   memoryIndexResponseSchema,
+  memoryUnplacedFileParamsSchema,
+  memoryUnplacedFileResponseSchema,
   modelCallIdParamsSchema,
+  moveMemoryFilesBackRequestSchema,
+  moveMemoryFilesBackResponseSchema,
+  moveMemoryUnplacedFilesRequestSchema,
+  moveMemoryUnplacedFilesResponseSchema,
   myLoginMethodParamsSchema,
   openPullRequestQuerySchema,
   openPullRequestRequestSchema,
@@ -359,6 +368,8 @@ import {
   postSessionMessageRequestSchema,
   postSessionMessageResponseSchema,
   previewManagingTeamChangeQuerySchema,
+  previewMemoryUnplacedFilesRequestSchema,
+  previewMemoryUnplacedFilesResponseSchema,
   previewRoutineRequestSchema,
   providerLoginCallbackRequestSchema,
   providerLoginCallbackResponseSchema,
@@ -1263,6 +1274,12 @@ const responseComponents = {
   ListMemoryHeldRevisionsResponse: listMemoryHeldRevisionsResponseSchema,
   MemoryHeldRevisionResponse: memoryHeldRevisionResponseSchema,
   MemoryIndexResponse: memoryIndexResponseSchema,
+  ListMemoryUnplacedFilesResponse: listMemoryUnplacedFilesResponseSchema,
+  MemoryUnplacedFileResponse: memoryUnplacedFileResponseSchema,
+  PreviewMemoryUnplacedFilesResponse: previewMemoryUnplacedFilesResponseSchema,
+  MoveMemoryUnplacedFilesResponse: moveMemoryUnplacedFilesResponseSchema,
+  MoveMemoryFilesBackResponse: moveMemoryFilesBackResponseSchema,
+  DeleteMemoryUnplacedFilesResponse: deleteMemoryUnplacedFilesResponseSchema,
   AgentMemoryAccessResponse: agentMemoryAccessResponseSchema,
   AgentDmSettings: agentDmSettingsSchema,
   AgentWebSearch: agentWebSearchSchema,
@@ -1289,6 +1306,10 @@ const responseComponents = {
   RoutineDetail: routineDetailSchema,
   DeleteRoutineResponse: deleteRoutineResponseSchema,
   PutAgentMemoryAccessRequest: putAgentMemoryAccessRequestSchema,
+  PreviewMemoryUnplacedFilesRequest: previewMemoryUnplacedFilesRequestSchema,
+  MoveMemoryUnplacedFilesRequest: moveMemoryUnplacedFilesRequestSchema,
+  MoveMemoryFilesBackRequest: moveMemoryFilesBackRequestSchema,
+  DeleteMemoryUnplacedFilesRequest: deleteMemoryUnplacedFilesRequestSchema,
   MemoryCeiling: memoryCeilingSchema,
   EraseMemoryRevisionResponse: eraseMemoryRevisionResponseSchema,
   GetSlackInstructionsHeadResponse: getSlackInstructionsHeadResponseSchema,
@@ -11049,6 +11070,195 @@ export const API_ROUTE_DECLARATIONS = [
   },
   {
     method: "get",
+    path: "/v1/agents/{id}/memory/unplaced",
+    operationId: "listMemoryUnplacedFiles",
+    tag: "Agents",
+    summary: "The agent's memory files that no folder could be chosen for",
+    description:
+      "The files of the agent's memory from before it had folders that are in none of them, newest first, all in one answer (an agent had one folder of at most 200 files). No session reads them until someone who manages the agent moves them to a folder. `revision` is the file's current one, which moving and deleting name. `name` and `description` are those of the file's front matter, null for none. `movable` is false for a file that can only be read and deleted for now. A file the caller may not be told of is not in the list and is not counted. No body: read one file at a time with `GET /v1/agents/{id}/memory/unplaced/{document_id}`. Admins and the agent's admins; API keys are refused. It changes nothing.",
+    auth: "session",
+    success: {
+      status: 200,
+      schema: "ListMemoryUnplacedFilesResponse",
+      description: "The files in no folder.",
+      example: {
+        files: [
+          {
+            document_id: "019a0000-0000-7000-8000-0000000000d1",
+            path: "notice-tone.md",
+            revision: 3,
+            name: "How notices are written",
+            description: "Short, never an apology first",
+            movable: true,
+          },
+        ],
+      },
+    },
+    errors: [401, 403, 404, 503],
+  },
+  {
+    method: "get",
+    path: "/v1/agents/{id}/memory/unplaced/{document_id}",
+    operationId: "getMemoryUnplacedFile",
+    tag: "Agents",
+    summary: "One memory file that is in no folder, with its body",
+    description:
+      "A file `GET /v1/agents/{id}/memory/unplaced` lists, with its `body` as it stands, front matter included. 404 when it is in a folder by now, is gone, or is not the caller's to see. Admins and the agent's admins; API keys are refused. It changes nothing.",
+    auth: "session",
+    success: {
+      status: 200,
+      schema: "MemoryUnplacedFileResponse",
+      description: "The file and its body.",
+      example: {
+        document_id: "019a0000-0000-7000-8000-0000000000d1",
+        path: "notice-tone.md",
+        revision: 3,
+        name: "How notices are written",
+        description: "Short, never an apology first",
+        movable: true,
+        body: "---\nname: How notices are written\ndescription: Short, never an apology first\n---\n- One thing in each sentence\n",
+      },
+    },
+    errors: [401, 403, 404, 503],
+  },
+  {
+    method: "post",
+    path: "/v1/agents/{id}/memory/unplaced/preview",
+    operationId: "previewMemoryUnplacedFiles",
+    tag: "Agents",
+    summary: "Who would hear memory files, and which sessions have them",
+    description:
+      "What to know before moving or deleting the files of `document_ids`. `destinations` are the folders they can be moved to: `everyone`'s, used when the agent answers any member, and the managing `team`'s, used only when it answers those inside the agent; the team's is left out while no team manages the agent. `people_count` counts those who would hear the files there, and `people` names the first 20 of them. `running_sessions` counts the sessions running now that were handed one of the files: each knows it until it ends. An id that is not the caller's to see counts for nothing. Admins and the agent's admins; API keys are refused. It changes nothing.",
+    auth: "session",
+    idempotent: false,
+    body: "PreviewMemoryUnplacedFilesRequest",
+    requestExample: {
+      document_ids: ["019a0000-0000-7000-8000-0000000000d1"],
+    },
+    success: {
+      status: 200,
+      schema: "PreviewMemoryUnplacedFilesResponse",
+      description: "The folders, who hears them, and the running sessions.",
+      example: {
+        destinations: [
+          {
+            kind: "team",
+            team_id: "019a0000-0000-7000-8000-0000000000c1",
+            team_name: "Payments",
+            people_count: 1,
+            people: [
+              {
+                id: "019a0000-0000-7000-8000-0000000000a1",
+                name: "Dana Kim",
+              },
+            ],
+          },
+        ],
+        running_sessions: 0,
+      },
+    },
+    errors: [400, 401, 403, 404, 503],
+  },
+  {
+    method: "post",
+    path: "/v1/agents/{id}/memory/unplaced/move",
+    operationId: "moveMemoryUnplacedFiles",
+    tag: "Agents",
+    summary: "Move memory files that are in no folder to one",
+    description:
+      "Puts files in the folder of `everyone` or of the managing `team`, which sessions that start from then on read there. Each file is judged on its own and answered in the order given: one that was moved has the `receipt_id` of its `move_memory_file` receipt, which `POST /v1/agents/{id}/memory/unplaced/move-back` takes; one that was left as it was says why in `refused`: `changed` (it has another current revision than the `revision` given), `not_found` (in a folder by now, gone, or not the caller's to see), `not_movable`, `name_taken` (the folder has a file of its path) or `no_room`. The file's text and revisions are not touched. A `team_id` that is not the team managing the agent now is 409 `REVISION_CONFLICT` with `details.reason_code` `team_changed`, and nothing is moved. Admins and the agent's admins; API keys are refused.",
+    auth: "session",
+    idempotent: false,
+    body: "MoveMemoryUnplacedFilesRequest",
+    requestExample: {
+      to: { kind: "team", team_id: "019a0000-0000-7000-8000-0000000000c1" },
+      files: [
+        { document_id: "019a0000-0000-7000-8000-0000000000d1", revision: 3 },
+      ],
+    },
+    success: {
+      status: 200,
+      schema: "MoveMemoryUnplacedFilesResponse",
+      description: "What became of each file.",
+      example: {
+        files: [
+          {
+            document_id: "019a0000-0000-7000-8000-0000000000d1",
+            receipt_id: "019a0000-0000-7000-8000-0000000000f1",
+            refused: null,
+          },
+        ],
+      },
+    },
+    errors: [400, 401, 403, 404, 409, 503],
+    errorCodes: { 409: ["REVISION_CONFLICT"] },
+    errorNotes: {
+      REVISION_CONFLICT:
+        "Here another team manages the agent now (`details.reason_code: team_changed`).",
+    },
+  },
+  {
+    method: "post",
+    path: "/v1/agents/{id}/memory/unplaced/move-back",
+    operationId: "moveMemoryFilesBack",
+    tag: "Agents",
+    summary: "Take moved memory files out of the folder again",
+    description:
+      "Undoes moves by their `receipt_ids`: each file is in no folder again, and a `move_memory_file_back` receipt records it. A file written since it was moved, or moved again, stays where it is and is answered `changed`; one that is gone, or not the caller's to see, `not_found`. Answers already given are not taken back, and a session running now knows the file until it ends. Admins and the agent's admins; API keys are refused.",
+    auth: "session",
+    idempotent: false,
+    body: "MoveMemoryFilesBackRequest",
+    requestExample: {
+      receipt_ids: ["019a0000-0000-7000-8000-0000000000f1"],
+    },
+    success: {
+      status: 200,
+      schema: "MoveMemoryFilesBackResponse",
+      description: "What became of each move.",
+      example: {
+        files: [
+          {
+            receipt_id: "019a0000-0000-7000-8000-0000000000f1",
+            refused: null,
+          },
+        ],
+      },
+    },
+    errors: [400, 401, 403, 404, 503],
+  },
+  {
+    method: "post",
+    path: "/v1/agents/{id}/memory/unplaced/delete",
+    operationId: "deleteMemoryUnplacedFiles",
+    tag: "Agents",
+    summary: "Delete memory files that are in no folder, for good",
+    description:
+      "Deletes the files with every revision; there is no way back. Each is answered in the order given: null in `refused` for one that is deleted, `changed` for one with another current revision than the `revision` given, `not_found` for one in a folder by now, gone, or not the caller's to see. A `purge_memory_file` receipt records each, with its id and a hash of its body, never its text or path. A session running now that was handed the file knows it until it ends, and what it makes of the file is not taken. The deletion is first recorded in the object store, so that it is made again when a database backup from before it is restored; when that record cannot be written, nothing is deleted and the answer is 503 `BACKEND_UNAVAILABLE` with `details.reason_code` `deletion_record_not_written`, or `deletion_record_unconfirmed` when it is not known whether the store has it. Admins and the agent's admins; API keys are refused.",
+    auth: "session",
+    idempotent: false,
+    body: "DeleteMemoryUnplacedFilesRequest",
+    requestExample: {
+      files: [
+        { document_id: "019a0000-0000-7000-8000-0000000000d1", revision: 3 },
+      ],
+    },
+    success: {
+      status: 200,
+      schema: "DeleteMemoryUnplacedFilesResponse",
+      description: "What became of each file.",
+      example: {
+        files: [
+          {
+            document_id: "019a0000-0000-7000-8000-0000000000d1",
+            refused: null,
+          },
+        ],
+      },
+    },
+    errors: [400, 401, 403, 404, 503],
+  },
+  {
+    method: "get",
     path: "/v1/agents/{id}/memory-access",
     operationId: "getAgentMemoryAccess",
     tag: "Agents",
@@ -15681,6 +15891,8 @@ function paramsSchemaFor(path: string): z.ZodObject {
     path === "/v1/agents/{id}/memory/revisions/{document_id}/{revision}/erase"
   )
     return eraseMemoryRevisionParamsSchema;
+  if (path === "/v1/agents/{id}/memory/unplaced/{document_id}")
+    return memoryUnplacedFileParamsSchema;
   if (path === "/v1/agents/{id}/dm/topics/{topic_id}") {
     return dmTopicParamsSchema;
   }

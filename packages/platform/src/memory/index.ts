@@ -14,7 +14,7 @@ export {
   memoryFileMove,
   memoryHarvestRefusal,
 } from "./document-machine.ts";
-export { memoryIndexOf } from "./folder-index.ts";
+export { memoryFrontMatter, memoryIndexOf } from "./folder-index.ts";
 export {
   bodyBytes,
   checkMemoryFile,
