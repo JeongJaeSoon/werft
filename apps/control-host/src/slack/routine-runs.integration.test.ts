@@ -3151,6 +3151,23 @@ describe.each(ENGINES)("a routine's runs (%s)", (engine) => {
       expect((await sessionsOf(fixture)).length).toBe(2);
     });
 
+    test("once its session was stopped on a deleted message, the next run opens a new session there", async () => {
+      const fixture = await agentInSlack();
+      const routine = await inThread(fixture);
+      const sessionId = await firstRunOver(fixture);
+      await db
+        .update(schema.sessions)
+        .set({ admissionState: "stopped", sourceDeletedAt: new Date() })
+        .where(eq(schema.sessions.id, sessionId));
+
+      await dueAgain(routine.id);
+      expect(await pass()).toEqual({ ...NOTHING, opened: 1 });
+      await sendOutbox();
+      expect(await pass()).toEqual({ ...NOTHING, started: 1 });
+      expect((await turnsOf(sessionId)).length).toBe(1);
+      expect((await sessionsOf(fixture)).length).toBe(2);
+    });
+
     test("in a private channel the routine's run passes its own channel's door: its next run adds its turn to the session behind it", async () => {
       const fixture = await agentInSlack({ privateChannel: true });
       const routine = await inThread(fixture);

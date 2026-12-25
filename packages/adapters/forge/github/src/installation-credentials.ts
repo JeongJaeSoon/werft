@@ -61,6 +61,16 @@ export function createInstallationCredentials(deps: {
     use: GitHubTokenUse,
   ): Promise<{ credential: GitCredential; fresh: boolean }> {
     const [repo] = repos;
+    // GitHub takes the repositories of a token by name alone, inside the one
+    // account the installation belongs to.
+    const stray = repos.find(
+      ({ owner }) => owner.toLowerCase() !== repo.owner.toLowerCase(),
+    );
+    if (stray !== undefined) {
+      throw new ForgeCredentialError(
+        `${stray.owner}/${stray.name} is not in the installation's account`,
+      );
+    }
     const repositoryKey = repoKeyOf(repo);
     const installation = await installationOf(repo)
       .then((found) => {

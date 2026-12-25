@@ -1,4 +1,5 @@
 // Test fixtures only.
+import { randomUUID } from "node:crypto";
 import {
   createMemoryConversationRuntimeTokenStore,
   hashToken,
@@ -6,27 +7,34 @@ import {
 import { conversationRuntimeTokenOf } from "../api/conversation-runtime.ts";
 
 /**
- * The runtime routes' bearer check for an API started with these bearers in
- * its environment, over the memory store, as the API wires the table's.
- * `lookups` counts what the table was asked.
+ * The runtime routes' bearer check with a runtime enrolled under each of
+ * these bearers (seat `runtime-<index>`), over the memory store, as the API
+ * wires the table's. `lookups` counts what the table was asked.
  */
-export function envRuntimeTokens(values: readonly string[]) {
+export function enrolledRuntimeTokens(values: readonly string[]) {
   const store = createMemoryConversationRuntimeTokenStore();
-  const adopted = store.adoptEnv(
-    values.map((value) => hashToken(value)),
-    new Date(),
+  const enrolled = Promise.all(
+    values.map((value, index) =>
+      store.enroll({
+        tokenHash: hashToken(value),
+        seat: `runtime-${index}`,
+        runtimeId: randomUUID(),
+        via: { kind: "socket" },
+        now: new Date(),
+      }),
+    ),
   );
   const counted = { lookups: 0 };
   const tokenOf = conversationRuntimeTokenOf({
     byHash: async (hash) => {
       counted.lookups += 1;
-      await adopted;
+      await enrolled;
       return store.byHash(hash);
     },
   });
   return { tokenOf, counted, store };
 }
 
-/** `envRuntimeTokens(values).tokenOf`, for a test that counts nothing. */
-export const envRuntimeTokenOf = (values: readonly string[]) =>
-  envRuntimeTokens(values).tokenOf;
+/** `enrolledRuntimeTokens(values).tokenOf`, for a test that counts nothing. */
+export const enrolledRuntimeTokenOf = (values: readonly string[]) =>
+  enrolledRuntimeTokens(values).tokenOf;

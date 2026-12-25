@@ -41,8 +41,10 @@ import {
   repoKeyOf,
   type SessionCatalog,
 } from "@werft-ai/platform";
+import { branchReadsOf } from "./branch-reads.ts";
 import { ciReadsOf } from "./ci-reads.ts";
 import { createInstallationCredentials } from "./installation-credentials.ts";
+import { mergeAsyncOf, mergedOf } from "./merge-async.ts";
 import { onceFailure, statusOf } from "./once-failure.ts";
 import { pullRequestOf } from "./pull-request-of.ts";
 import { githubRetryAt, rateLimitOf } from "./retry-at.ts";
@@ -101,6 +103,15 @@ function clientsByBase(
   };
 }
 
+/** One request, given `REQUEST_TIMEOUT_MS` from when it is sent. */
+const sendTimed =
+  (send: typeof fetch | undefined) => (url: string, init: RequestInit) =>
+    (send ?? fetch)(url, {
+      ...init,
+      redirect: "error",
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    });
+
 function clientOf(
   apiBase: string,
   logger: Logger | undefined,
@@ -140,14 +151,7 @@ function clientOf(
     userAgent: "Werft",
     // Octokit's own log would print request errors with their headers.
     log: { debug() {}, info() {}, warn() {}, error() {} },
-    request: {
-      fetch: (url: string, init: RequestInit) =>
-        (pacing.fetch ?? fetch)(url, {
-          ...init,
-          redirect: "error",
-          signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-        }),
-    },
+    request: { fetch: sendTimed(pacing.fetch) },
     // 429 is left to throttling, which waits the time GitHub names; this
     // plugin's own backoff would not.
     retry: {
@@ -311,6 +315,37 @@ export function createGitHubConnection(
       route: string,
       parameters: Record<string, unknown>,
     ) => Promise<{ status: number; data: unknown }>;
+    /**
+     * A write waits its turn in the client's queue before `fetch` is called,
+     * so the time is read there, with the request next.
+     */
+    async function sentBefore(
+      time: number,
+      what: string,
+      route: string,
+      parameters: Record<string, unknown>,
+    ) {
+      let unsent = false;
+      const send = async (url: string, init: RequestInit) => {
+        unsent = now().getTime() >= time;
+        if (unsent) throw new Error("not sent");
+        return await sendTimed(options.fetch)(url, init);
+      };
+      try {
+        return await request(route, {
+          ...target,
+          ...parameters,
+          headers,
+          // A run GitHub started and answered 5xx would start twice.
+          request: { retries: 0, fetch: send },
+        });
+      } catch (error) {
+        if (unsent) {
+          throw new GitHubCallError(what, null, null, null, null, true);
+        }
+        throw onceFailure(logger, what, error);
+      }
+    }
 
     return {
       maxBodyLength: GITHUB_MAX_BODY_LENGTH,
@@ -324,23 +359,7 @@ export function createGitHubConnection(
           private: data.private,
         };
       },
-      async getBranchHead(branch) {
-        const { data } = await quiet("branch read", () =>
-          client.request("GET /repos/{owner}/{repo}/branches/{branch}", {
-            ...target,
-            branch,
-            headers,
-          }),
-        );
-        const treeSha = data.commit.commit.tree.sha;
-        if (
-          typeof data.commit.sha !== "string" ||
-          typeof treeSha !== "string"
-        ) {
-          throw new GitHubCallError("branch read", null, null);
-        }
-        return { commitSha: data.commit.sha, treeSha };
-      },
+      ...branchReadsOf(client, target, headers, quiet),
       async readTree(treeSha) {
         const { data } = await quiet("tree read", () =>
           client.request("GET /repos/{owner}/{repo}/git/trees/{tree_sha}", {
@@ -541,8 +560,13 @@ export function createGitHubConnection(
           }),
         );
         const first = mergeAsyncOf(sent.data);
+        // A 409 that names no request is a refusal: the head has moved.
         if (first === null)
-          throw new GitHubCallError("pull request merge", null, null);
+          throw new GitHubCallError(
+            "pull request merge",
+            sent.status === 409 ? 409 : null,
+            null,
+          );
         // Answered at once, it was merged before this call did anything.
         if (first.status !== "pending") {
           return first.status === "merged"
@@ -666,21 +690,17 @@ export function createGitHubConnection(
         );
       },
       async dispatchWorkflow(input) {
-        const { status, data } = await quiet("workflow dispatch", () =>
-          request(
-            "POST /repos/{owner}/{repo}/actions/workflows/{workflow_id}/dispatches",
-            {
-              ...target,
-              workflow_id: input.workflow,
-              // A branch, never a tag of the same name.
-              ref: `refs/heads/${input.ref}`,
-              inputs: input.inputs,
-              return_run_details: true,
-              headers,
-              // A dispatch GitHub took and answered 5xx would run twice.
-              request: { retries: 0 },
-            },
-          ),
+        const { status, data } = await sentBefore(
+          input.sendBefore,
+          "workflow dispatch",
+          "POST /repos/{owner}/{repo}/actions/workflows/{workflow_id}/dispatches",
+          {
+            workflow_id: input.workflow,
+            // A branch, never a tag of the same name.
+            ref: `refs/heads/${input.ref}`,
+            inputs: input.inputs,
+            return_run_details: true,
+          },
         );
         const run = data as { workflow_run_id?: unknown; html_url?: unknown };
         return status === 200 &&
@@ -700,14 +720,14 @@ export function createGitHubConnection(
         headers,
         timeoutMs: REQUEST_TIMEOUT_MS,
       }),
-      async rerunWorkflow(runId, failedOnly) {
-        await quiet("workflow rerun", () =>
-          request(
-            failedOnly
-              ? "POST /repos/{owner}/{repo}/actions/runs/{run_id}/rerun-failed-jobs"
-              : "POST /repos/{owner}/{repo}/actions/runs/{run_id}/rerun",
-            { ...target, run_id: runId, headers, request: { retries: 0 } },
-          ),
+      async rerunWorkflow(runId, failedOnly, sendBefore) {
+        await sentBefore(
+          sendBefore,
+          "workflow rerun",
+          failedOnly
+            ? "POST /repos/{owner}/{repo}/actions/runs/{run_id}/rerun-failed-jobs"
+            : "POST /repos/{owner}/{repo}/actions/runs/{run_id}/rerun",
+          { run_id: runId },
         );
       },
       async submitReview(input) {
@@ -830,56 +850,6 @@ function installedOnCheck(
 const MERGE_POLLS = 20;
 const MERGE_POLL_MS = 500;
 
-type MergeAsync =
-  | { status: "merged"; sha: string | null }
-  | { status: "enqueued" | "failed" }
-  | {
-      status: "pending";
-      uuid: string;
-      /** Whether the pending request is the one this call would have made. */
-      ours: (sha: string) => boolean;
-    };
-
-/** A merge-async answer, or null when it is not one of the four shapes. */
-function mergeAsyncOf(data: unknown): MergeAsync | null {
-  const body = data as {
-    status?: unknown;
-    details?: Record<string, unknown> | null;
-  } | null;
-  const details = body?.details ?? {};
-  switch (body?.status) {
-    case "merged":
-      return {
-        status: "merged",
-        sha: typeof details.sha === "string" ? details.sha : null,
-      };
-    case "enqueued":
-    case "failed":
-      return { status: body.status };
-    case "pending":
-      return typeof details.uuid === "string"
-        ? {
-            status: "pending",
-            uuid: details.uuid,
-            ours: (sha) =>
-              details.merge_method === "squash" &&
-              details.merge_action === "direct_merge" &&
-              details.expected_head_sha === sha &&
-              details.bypass_rules !== true,
-          }
-        : null;
-    default:
-      return null;
-  }
-}
-
-/** A direct merge that did not merge (failed, or queued) is not a merge. */
-function mergedOf(result: Exclude<MergeAsync, { status: "pending" }>) {
-  return result.status === "merged"
-    ? { merged: true, sha: result.sha }
-    : { merged: false, sha: null };
-}
-
 const countOf = (value: unknown): number | null =>
   typeof value === "number" && Number.isInteger(value) && value >= 0
     ? value
@@ -907,9 +877,14 @@ function issuer(
   const fixed = credentials.installationId;
   const findInstallation = async (repo: RepoRef) => {
     const found = await installationFor(client, auth, repo);
-    return found === null || (fixed !== undefined && found.id !== fixed)
-      ? null
-      : found;
+    if (found !== null && fixed !== undefined && found.id !== fixed) {
+      logger?.warn(
+        "GitHub token refused: the installation set for the connection does not cover the repository",
+        { repository: `${repo.owner}/${repo.name}` },
+      );
+      return null;
+    }
+    return found;
   };
   const issue = async (
     installationId: number,

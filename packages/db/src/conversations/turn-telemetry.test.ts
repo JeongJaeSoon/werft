@@ -224,7 +224,7 @@ describe("a conversation turn's hold, as the ingest listener reads it", () => {
     expect(await store.holdOf(b)).toMatchObject({ held: true });
   }, 60_000);
 
-  test("B5 a span under another runtime token than the lease's, or under none, is not the holder's; a lease that names no token is the env tokens' alone", async () => {
+  test("B5 a span under another runtime token than the lease's, or under none, is not the holder's; a lease that names no token is no token's", async () => {
     const { store, leased, token } = await scene();
     const tokenOf = (origin: ConversationRuntimeToken["origin"]) => ({
       id: randomUUID(),
@@ -242,12 +242,10 @@ describe("a conversation turn's hold, as the ingest listener reads it", () => {
     expect(await store.holdOf(lease, mine)).toMatchObject({ held: true });
 
     const untokened = await leased(new Date());
-    expect(await store.holdOf(untokened, tokenOf("enrolled"))).toBe(
-      "not_holder",
-    );
-    expect(await store.holdOf(untokened, tokenOf("env"))).toMatchObject({
-      held: true,
-    });
+    for (const origin of ["enrolled", "env"] as const) {
+      expect(await store.holdOf(untokened, tokenOf(origin))).toBe("not_holder");
+    }
+    expect(await store.holdOf(untokened)).toMatchObject({ held: true });
   }, 60_000);
 
   test("the right runtime under another lease id is not the holder, held or ended 400 s ago", async () => {

@@ -43,6 +43,12 @@ const REFUSALS: Record<string, string> = {
   place: "no key is used where guests or other organizations take part",
   no_key: "no key is stored for this connection",
   key_unusable: "the stored key cannot be used",
+  github_read_only:
+    "this session's GitHub token only reads; push with git, and use the github tools for pull requests, reviews, merges and workflow runs",
+  github_unavailable:
+    "no GitHub App token could be issued for this session's repositories; an agent administrator can check the GitHub App and its installation",
+  access_lost: "whoever asked for this work can no longer use this session",
+  budget_spent: "this agent's monthly budget is 0 or spent",
 };
 
 export type ConnectionQuestion = {
@@ -78,6 +84,19 @@ const unread: UnlistedReply = {
   message: "egress denied: the connection could not be checked",
   head: "retry-after: 1\r\n",
 };
+
+/**
+ * GitHub's clients say why they were refused only from a JSON `message`:
+ * `gh --jq` reports a body it cannot parse, and nothing of what it said.
+ */
+function readable(host: string, reply: UnlistedReply): UnlistedReply {
+  if (host !== "api.github.com") return reply;
+  return {
+    ...reply,
+    message: JSON.stringify({ message: reply.message }),
+    head: `${reply.head ?? ""}content-type: application/json; charset=utf-8\r\n`,
+  };
+}
 
 /** For a proxy with no authorizer to ask. */
 export const unchecked: ConnectionRequests = async () => ({
@@ -158,7 +177,7 @@ export function createConnectionRequests(options: {
         ...where,
         reason: messageOf(error),
       });
-      return unread;
+      return readable(host, unread);
     }
     if (body.decision === "deny" && typeof body.reason === "string") {
       options.logger.warn("Egress denied", {
@@ -166,15 +185,15 @@ export function createConnectionRequests(options: {
         method: methods[0],
         reason: `connection_${body.reason}`,
       });
-      return {
+      return readable(host, {
         kind: "reply",
         status: 403,
         message: `egress denied: ${REFUSALS[body.reason] ?? "the connection refused it"}`,
-      };
+      });
     }
     const keys =
       body.decision === "allow" ? keyHeadersOf(body.headers, slots) : null;
-    if (keys === null) return unread;
+    if (keys === null) return readable(host, unread);
     const lines = [
       line,
       ...fields

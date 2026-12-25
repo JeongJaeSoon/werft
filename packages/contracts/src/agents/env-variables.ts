@@ -132,6 +132,15 @@ export function envNameProblem(name: string): EnvNameProblem | null {
 }
 
 /**
+ * What `gh` and most scripts read a GitHub token from. Reserved, so no one
+ * registers them: the platform alone sets them, to a stand-in.
+ */
+export const GITHUB_STAND_IN_NAMES: readonly string[] = [
+  "GH_TOKEN",
+  "GITHUB_TOKEN",
+];
+
+/**
  * The names a card said it took, `capabilities.env`. Read and stored, since a
  * saved card's content hash covers it, but nothing acts on the names.
  */

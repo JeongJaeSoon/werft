@@ -5,6 +5,7 @@ import {
   receiptReadSchema,
   receiptSchema,
 } from "@werft-ai/contracts";
+import { receiptResultShown } from "../extensions/index.ts";
 import type { receipts } from "../schema.ts";
 
 function receiptFields(row: typeof receipts.$inferSelect) {
@@ -25,7 +26,7 @@ function receiptFields(row: typeof receipts.$inferSelect) {
     target_ref: target,
     ...(row.actor === null ? {} : { actor: row.actor }),
     status: row.status,
-    result: row.result ?? null,
+    result: receiptResultShown(row) ?? null,
     error: row.error ?? null,
     created_at: row.createdAt.toISOString(),
     updated_at: row.updatedAt.toISOString(),
