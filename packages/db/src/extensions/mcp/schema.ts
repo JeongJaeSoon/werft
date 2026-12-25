@@ -3,6 +3,7 @@ import {
   type McpAskChoice,
 } from "@werft-ai/contracts";
 import type {
+  WorkspaceMcpHeldToolList,
   WorkspaceMcpOAuthPin,
   WorkspaceMcpTool,
   WorkspaceMcpToolsIncomplete,
@@ -308,6 +309,13 @@ export const workspaceMcpConnections = pgTable(
     accessExpiresAt: timestamp("access_expires_at", { withTimezone: true }),
     grantedScope: text("granted_scope"),
     refreshFailedAt: timestamp("refresh_failed_at", { withTimezone: true }),
+    /**
+     * The tools the server listed to this connection's own credential, for an
+     * agent's or a person's: the workspace's list is on the server's row. It
+     * says nothing once the connection's generation is another. A person's
+     * list is for that person alone.
+     */
+    toolList: jsonb("tool_list").$type<WorkspaceMcpHeldToolList>(),
   },
   (table) => [
     primaryKey({

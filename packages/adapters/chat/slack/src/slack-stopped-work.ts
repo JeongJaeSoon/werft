@@ -1,6 +1,7 @@
 import {
   MESSAGE_MAX_BYTES,
   messageTextSchema,
+  type SessionDetail,
   type SlackNotice,
   type SlackNoticeMessage,
   type UserLocale,
@@ -224,6 +225,33 @@ export function stoppedWorkNotice(
     return "workPausedHeavyTokenUse";
   }
   return "workPaused";
+}
+
+/** What a press on an earlier release's start-over button is told, by where the
+ * session stands now. */
+export function startFreshPressNotice(
+  now: Pick<
+    SessionDetail,
+    "admission_state" | "pause_reason" | "stopped_before_answer"
+  >,
+): SlackNoticeMessage {
+  switch (now.admission_state) {
+    case "closing":
+    case "closed":
+      return "startFreshEnded";
+    case "active":
+    case "resuming":
+      return "startFreshGoneOn";
+    case "recovery_required":
+      return now.stopped_before_answer
+        ? "startFreshPressed"
+        : "needsPersonRecovery";
+    default:
+      return stoppedWorkNotice({
+        admission: now.admission_state,
+        pauseReason: now.pause_reason ?? null,
+      });
+  }
 }
 
 /** A stop that left the session open; `othersWait`: it goes on by itself. */

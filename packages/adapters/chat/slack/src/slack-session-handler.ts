@@ -60,6 +60,7 @@ import {
 } from "./slack-decision.ts";
 import { requestTextOf, unescapeSlackText } from "./slack-entities.ts";
 import { SLACK_SEARCH_PASS_FIELD } from "./slack-events-service.ts";
+import { tryPlanBlock } from "./slack-fold-trial.ts";
 import { tellHiddenWork } from "./slack-hidden-work.ts";
 import {
   CHANNEL_KIND_OF,
@@ -926,7 +927,7 @@ export function createSlackSessionHandler(
         return null;
       }
       const closed = await deps.boundReplies.closedWork(heldWork);
-      if (closed?.admission === "closing") {
+      if (closed?.state === "settling") {
         throw new SlackInboundDeferred(SLACK_CLOSED_WORK_MENTION_RECHECK_MS);
       }
       // A mention of work closed or rebound since: one in that thread now.
@@ -1019,14 +1020,11 @@ export function createSlackSessionHandler(
     };
 
     /**
-     * A mention in a thread bound to work that is closed with its link still
-     * open, once the rollout is on: it waits out the work's drain (closing) and
-     * its link's close, to be the conversation turn a closed thread's mention
-     * is, or the work's turn again should the close fail. Whoever mentioned is
-     * told once a closing. Returns when the work is open, or the rollout is not
-     * on.
-     */
-    /**
+     * A mention, or any DM message, bound to closed work whose link is still
+     * open waits until nothing of the work runs and the link is closed, or
+     * the close failed; the thread is told once meanwhile. True when the
+     * thread keeps the ended work and its writer is told so.
+     *
      * `refused`: the session just refused this mention as closing or
      * closed; work read open again since (a close that failed back) is
      * waited out too, so the next look appends to it, not a failed line.
@@ -1037,23 +1035,25 @@ export function createSlackSessionHandler(
       refused = false,
       // A reply its hold sent to the work waits unsaid: nobody asked.
       say = true,
-    ): Promise<void> => {
-      const place = await channelPlace();
-      if (place.rollout !== "on") return;
+    ): Promise<boolean> => {
       const closed = await deps.boundReplies.closedWork(sessionId);
       if (closed === null) {
-        if (!refused) return;
+        if (!refused) return false;
         deps.logger.info(
           "Slack input refused by work open again; looked at again",
-          {
-            ...ids,
-            session_id: sessionId,
-            mentioned: say,
-          },
+          { ...ids, session_id: sessionId, mentioned: say },
         );
         throw new SlackInboundDeferred(SLACK_CLOSED_WORK_MENTION_RECHECK_MS);
       }
-      if (closed.admission === "closing" && !fromBot && say) {
+      if (
+        closed.state === "done" &&
+        !closed.endedByPerson &&
+        deps.closeLinks === false
+      ) {
+        if (say) await notice("work_ended", { message: "workEnded" });
+        return true;
+      }
+      if (closed.state === "settling" && !fromBot && say) {
         await deps.notices.recordInThread({
           workspaceId: agent.workspaceId,
           agentId: agent.agentId,
@@ -1065,11 +1065,10 @@ export function createSlackSessionHandler(
           sessionId,
           sessionLinkId: link.id,
           notice: { message: "taskClosingWait" },
-          // A close found by its receipt; a closing with none found (a row
-          // from before close receipts) is keyed by the session, so a later
-          // closing of it says nothing.
+          // An end found by its receipt; one with none found (a rule's close)
+          // is keyed by the session, so a later one of it says nothing.
           onceKey: `${agent.installationId}:${surfaceRef}:closing_wait:${
-            closed.closeReceiptId ?? sessionId
+            closed.endReceiptId ?? sessionId
           }`,
           readerSlackUserId: event.user,
         });
@@ -1078,7 +1077,7 @@ export function createSlackSessionHandler(
         ...ids,
         session_id: sessionId,
         mentioned: say,
-        admission: closed.admission,
+        state: closed.state,
       });
       throw new SlackInboundDeferred(SLACK_CLOSED_WORK_MENTION_RECHECK_MS);
     };
@@ -2451,6 +2450,17 @@ export function createSlackSessionHandler(
       return;
     }
     if (await runThreadCommand(deps, command, asked, true)) return;
+    const tried = {
+      agentId: agent.agentId,
+      channelId: event.channel,
+      threadTs,
+      eventType: event.type,
+      mentioned,
+      fromBot,
+      text: withoutBotMention(event.text, agent.botUserId),
+      botToken,
+    };
+    if (await tryPlanBlock(deps, tried)) return;
     if (found === null && release === null) {
       deps.logger.warn("Slack agent has no active release; refused", ids);
       await notice("no_active_release", { message: "noActiveRelease" });
@@ -2545,7 +2555,9 @@ export function createSlackSessionHandler(
     }
     if (found !== null && sessionId !== null && found.openedByTs !== event.ts) {
       if (dm) await leaveShared(deps, writer, found.id, sessionId);
-      else if (mentioned) await waitOutClosedWork(found, sessionId);
+      if ((dm || mentioned) && (await waitOutClosedWork(found, sessionId))) {
+        return;
+      }
     }
     // Work stopped or paused: no turn and a line, unless this mention resumes
     // it for its turn. A bot's mention waits where the bot talk goes nowhere.
@@ -2726,12 +2738,12 @@ export function createSlackSessionHandler(
       // Closed since the look above: the mention waits as it would have.
       if (
         (error.code === "SESSION_CLOSING" || error.code === "SESSION_CLOSED") &&
-        (mentioned || heldReply) &&
-        !dm &&
+        (mentioned || heldReply || dm) &&
         link.sessionId !== null &&
-        link.openedByTs !== event.ts
+        link.openedByTs !== event.ts &&
+        (await waitOutClosedWork(link, link.sessionId, true, mentioned || dm))
       ) {
-        await waitOutClosedWork(link, link.sessionId, true, mentioned);
+        return;
       }
       // Shown to more people since the look above.
       if (dm && error.code === "NOT_FOUND" && joined !== null) {

@@ -22,7 +22,7 @@ import {
   closeSessionRow,
   resumableFromStopped,
 } from "./recovery-control.ts";
-import { recordEvent, recordStatus } from "./session-events.ts";
+import { recordEvent, recordStatus, settleStatus } from "./session-events.ts";
 import { recordTaskClosedReason } from "./task-fields.ts";
 
 /** Who closed it, on the session_closed event and the status event. */
@@ -222,6 +222,7 @@ export function createPostgresSessionStops(
           });
           await requestContextRestart(tx, session, now);
         }
+        await settleStatus(tx, { sessionId, now });
         const result = {
           cancelled: cancelled.length,
           runningTurnId:

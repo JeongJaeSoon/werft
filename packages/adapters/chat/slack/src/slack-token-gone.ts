@@ -18,7 +18,10 @@ const TOKEN_GONE = new Set([
 // comes from an IP allow list or a bad secret read, `not_authed` from a
 // missing token and `token_expired` from rotation, so those answer 409 and
 // leave the state alone.
-const TOKEN_REVOKED = new Set(["token_revoked", "account_inactive"]);
+export const SLACK_TOKEN_REVOKED_CODES: ReadonlySet<string> = new Set([
+  "token_revoked",
+  "account_inactive",
+]);
 
 const answeredWith = (error: unknown, codes: ReadonlySet<string>) =>
   error instanceof SlackApiError && error.answered && codes.has(error.code);
@@ -28,7 +31,7 @@ export const isTokenGone = (error: unknown) => answeredWith(error, TOKEN_GONE);
 
 /** Slack answered that the bot token was revoked: the app is uninstalled. */
 export const isTokenRevoked = (error: unknown) =>
-  answeredWith(error, TOKEN_REVOKED);
+  answeredWith(error, SLACK_TOKEN_REVOKED_CODES);
 
 /**
  * For an uninstall that ended without an event: a Slack call made with the

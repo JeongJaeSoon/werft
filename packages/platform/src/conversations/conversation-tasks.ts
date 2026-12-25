@@ -1,4 +1,5 @@
 import {
+  type AnswerChannelsRead,
   type AuthorizationReason,
   type AuthorizationSubject,
   type ConversationId,
@@ -409,7 +410,7 @@ async function openPendingTask(
   const caller = callerOf(subject.subject, task, requestId);
   const opened = await openThreadTask(deps, caller, link, {
     message: reads.open
-      ? withReading(requestText, draft, () =>
+      ? withReading(requestText, draft, reads.found, () =>
           deps.logger.info(
             "Conversation task's reading left out: too long",
             ids,
@@ -431,6 +432,7 @@ async function openPendingTask(
     ...(reads.elsewhere && {
       closedToGuests: { channels: reads.open ? reads.channels : [] },
     }),
+    ...(reads.open && reads.found && { foundBySearch: reads.found }),
     parent: { conversationId: task.conversationId },
     origin: messageOrigin(
       {
@@ -517,18 +519,27 @@ export function draftBlock(draft: { goal: string; doneWhen?: string }) {
 
 /**
  * The task's first message: the person's words, then how the conversation
- * read them. The reading is left out when it would take the message past a
+ * read them and, where a search was part of it, when that was and in which
+ * channels. The reading is left out when it would take the message past a
  * session message's size, so the task still opens.
  */
 function withReading(
   requestText: string,
   draft: ConversationTaskDraft,
+  found: AnswerChannelsRead | null,
   leftOut: () => void,
 ) {
-  const message = `${requestText}\n\nHow the conversation read the request above. The person's own words win wherever this differs from them:\n${draftBlock(draft)}`;
+  const message = `${requestText}\n\nHow the conversation read the request above. The person's own words win wherever this differs from them:\n${draftBlock(draft)}${found === null ? "" : `\n\n${foundNote(found)}`}`;
   if (fitsSessionMessage(message)) return message;
   leftOut();
   return requestText;
+}
+
+/** The server's word to a session on what of its reading a search found. */
+function foundNote({ search, found_at }: AnswerChannelsRead): string {
+  const channels = search.map(({ id, name }) => `#${name ?? id}`).join(", ");
+  const at = found_at?.slice(0, 16).replace("T", " ");
+  return `Part of the reading above was found by Slack search in ${channels} at ${at} UTC. The original posts may have been changed or deleted since.`;
 }
 
 /** When a task given its request alone is done. */

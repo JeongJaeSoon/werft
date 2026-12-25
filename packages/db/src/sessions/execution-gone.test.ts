@@ -409,7 +409,7 @@ describe("confirmExecutionGoneAtomic: one transaction", () => {
         executionId: worker.executionId,
         leaseEpoch: 1,
         admissionState: "active",
-        status: "idle",
+        status: "queued",
       },
       turns: [
         { sequence: 1, status: "completed" },

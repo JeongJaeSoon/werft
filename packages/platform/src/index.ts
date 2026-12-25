@@ -117,6 +117,7 @@ export * from "./surface/channel-introduction-pass.ts";
 export * from "./surface/proactive.ts";
 export * from "./surface/shadow-day.ts";
 export * from "./surface/ports/channel-introduction-store.ts";
+export * from "./surface/ports/member-notice-store.ts";
 export * from "./surface/ports/publish-dm-store.ts";
 export * from "./surface/ports/publish-notice-store.ts";
 export * from "./surface/ports/welcome-due-store.ts";
@@ -274,6 +275,7 @@ export * from "./action/ports/session-attribution.ts";
 export * from "./sessions/ports/session-control.ts";
 export * from "./sessions/ports/session-fleet.ts";
 export * from "./sessions/ports/origin-wording.ts";
+export * from "./sessions/ports/session-endings.ts";
 export * from "./sessions/ports/session-outcomes.ts";
 export * from "./sessions/ports/session-place-observer.ts";
 export * from "./sessions/ports/session-place-readers.ts";
@@ -290,6 +292,8 @@ export * from "./surface/ports/bound-reply-store.ts";
 export * from "./surface/ports/bot-talk.ts";
 export * from "./surface/ports/surface-inbound-event-store.ts";
 export * from "./surface/ports/surface-install-store.ts";
+export * from "./surface/ports/surface-system-app-store.ts";
+export * from "./surface/ports/surface-thread-status-store.ts";
 export * from "./ports/surface-outbox-store.ts";
 export * from "./surface/ports/routine-proposal-card.ts";
 export * from "./surface/ports/told-place.ts";
@@ -383,6 +387,7 @@ export * from "./sessions/timeline-service.ts";
 export * from "./sessions/approval-reminders.ts";
 export * from "./sessions/task-close.ts";
 export * from "./sessions/outcome-refresher.ts";
+export * from "./sessions/session-ending-reads.ts";
 export * from "./sessions/output-service.ts";
 export * from "./sessions/turn-tool-calls.ts";
 export * from "./sessions/pending-service.ts";
@@ -499,6 +504,8 @@ export {
   type SkillListing,
 } from "./extensions/skills/skill-repository-listing.ts";
 export * from "./extensions/ports/workspace-mcp-store.ts";
+export * from "./extensions/mcp/account-choice.ts";
+export { mcpAccountPlaceOf } from "./workers/mcp-egress/mcp-connection.ts";
 export {
   type WorkspaceMcpRemoteDeps,
   WorkspaceMcpRemoteError,

@@ -373,6 +373,7 @@ export function memberMe(): AuthMeResponse {
 export const EMPTY_ACCOUNT = {
   "GET /v1/linked-accounts": () =>
     json(200, { items: [], linkable_providers: ["slack", "github"] }),
+  "GET /v1/linked-accounts/mcp-servers": () => json(200, { items: [] }),
   "GET /v1/auth/me/login-methods": () =>
     json(200, { methods: [], linkable: [], can_change: true }),
   "GET /v1/auth/me/login-sessions": () => json(200, { sessions: [] }),

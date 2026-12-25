@@ -64,7 +64,8 @@ export function createPostgresSlackInstallStore(
         .delete(slackInstallStates)
         .where(eq(slackInstallStates.stateHash, stateHash))
         .returning();
-      if (!row) return null;
+      // One with no agent is the workspace's own app's, and spent all the same.
+      if (!row?.agentId) return null;
       return {
         workspaceId: row.workspaceId,
         agentId: row.agentId,

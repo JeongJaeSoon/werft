@@ -151,6 +151,7 @@ integration("push intents at finalize and in the keep set", () => {
       .update(sessions)
       .set({
         admissionState: "closed",
+        executionId: null,
         updatedAt: sql`now() - interval '2 days'`,
       })
       .where(eq(sessions.id, t.sessionId));

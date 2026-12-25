@@ -75,6 +75,7 @@ const BUILT = [
   "loginProviders.stateHint.*",
   "memoryAccess.help.*",
   "permission.*",
+  "personalMcp.error.*",
   "preferences.time.*",
   "role.*",
   "runtimePackages.task.*",

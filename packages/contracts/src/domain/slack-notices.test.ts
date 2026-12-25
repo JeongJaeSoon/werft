@@ -1,11 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import { USER_LOCALE_VALUES } from "../access-control/auth.ts";
+import { slackUserKindOf } from "../access-control/authorization.ts";
 import {
   AUTHORIZATION_REASON_VALUES,
   type AuthorizationReason,
   authorizationSurfaceSchema,
-  slackUserKindOf,
-} from "../access-control/authorization.ts";
+} from "../access-control/authorization-requests.ts";
 import { APPROVAL_PLACE_VALUES } from "../api/event.ts";
 import {
   agentBudgetUrl,
@@ -13,9 +13,8 @@ import {
   budgetZeroNotice,
 } from "./slack-budget-notices.ts";
 import { approvalWaitText, cleanupNoticeText } from "./slack-dated-notices.ts";
+import { listenChangedText, listenUndoneText } from "./slack-filled-notices.ts";
 import {
-  listenChangedText,
-  listenUndoneText,
   SLACK_NOTICE_MESSAGES,
   slackNoticeFor,
   slackNoticeText,
@@ -400,6 +399,13 @@ describe("approvalWaitText", () => {
         expect(expired).toBe(m.approvalWaitExpired.replace("{continue}", go));
         expect(expired).not.toContain(other);
         expect(expired).not.toMatch(/\{(time|continue)\}|<!date/);
+        // It takes no answer any more, and going on declines nothing.
+        expect(approvalWaitText(locale, { stage: "ended", place })).toBe(
+          m.approvalWaitEnded,
+        );
+        expect(
+          approvalWaitText(locale, { stage: "ended", cut: true, place }),
+        ).toBe(m.approvalWaitCut);
         for (const stage of ["parked", "reminder", "last"] as const) {
           expect(said(stage)).toContain(date);
           expect(said(stage)).not.toContain(other);
