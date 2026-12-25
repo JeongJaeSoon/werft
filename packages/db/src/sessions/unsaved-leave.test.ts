@@ -468,6 +468,8 @@ describe("the release of a worker that went without its last save", () => {
     expect(next.input?.message).toStartWith(
       `${unsavedWorkLine(false)} ${UNSAVED_REQUEST_LINE}\n\nfirst input\n\n`,
     );
+    // A volume that is still there is taken as it is (GitWorkspace.prepare).
+    expect(unsavedWorkLine(false)).toContain("check what is there first");
   });
 
   test("the metrics count it by its reason until it goes", async () => {

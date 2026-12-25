@@ -47,10 +47,11 @@ const DROPPED_COPY: Record<UserLocale, (savedAt: string) => string> = {
     `This work was stopped because it kept failing to save. Send a message and it goes on from the last save (${savedAt}). The agent no longer has the files and commits changed or the conversation held after that. What was already pushed to GitHub is still there.`,
 };
 
+/** The files "may": the next worker takes a folder that is still there as is. */
 const NEVER_SAVED_COPY: Record<UserLocale, string> = {
-  ko: "저장이 계속 실패해서 이 작업을 멈춰 두었어요. 저장된 것이 없어서, 다시 말을 걸면 처음부터 시작해요. 바꾼 파일과 커밋, 나눈 이야기는 에이전트에게 남아 있지 않아요. 이미 GitHub에 올린 것은 그대로 있어요.",
-  ja: "保存に失敗し続けたため、この作業を止めました。保存されたものがないため、もう一度話しかけると最初から始めます。変更したファイルとコミット、やり取りした内容はエージェントに残っていません。すでに GitHub に push したものはそのまま残っています。",
-  en: "This work was stopped because it kept failing to save. Nothing was saved, so your next message starts it from the beginning. The agent no longer has the files and commits it changed or the conversation. What was already pushed to GitHub is still there.",
+  ko: "저장이 계속 실패해서 이 작업을 멈춰 두었어요. 저장된 것이 없어서, 다시 말을 걸면 새로 시작해요. 하던 작업은 기억하지 못하고, 바꾼 파일은 남아 있지 않을 수 있어요. 이미 GitHub에 올린 것은 그대로 있어요.",
+  ja: "保存に失敗し続けたため、この作業を止めました。保存されたものがないため、もう一度話しかけると新しく始めます。これまでの作業は覚えておらず、変更したファイルは残っていないことがあります。すでに GitHub に push したものはそのまま残っています。",
+  en: "This work was stopped because it kept failing to save. Nothing was saved, so your next message makes a new start. The agent won't remember what it was doing, and the files it changed may be gone. What was already pushed to GitHub is still there.",
 };
 
 /** What the thread hears once a worker went without what it could not save. */
