@@ -89,17 +89,11 @@ const ROUTES: readonly RouteDeclaration[] = API_ROUTE_DECLARATIONS;
 const SCREEN_PENDING_AUTH =
   "console screen in preparation; until then call it from the sign-in session of a person with the admin right it needs (an exception); not for external callers";
 const SCREEN_PENDING_OPERATIONS = [
-  "delete /v1/agents/{id}/api-connections/{connection_id}",
-  "delete /v1/workspace/api-connections/{id}",
   "get /v1/admin/sessions",
-  "get /v1/agents/{id}/api-connections",
   "get /v1/agents/{id}/caller-limits",
-  "post /v1/agents/{id}/api-connections",
   "post /v1/admin/sessions/{id}/execution-restore",
   "post /v1/admin/sessions/{id}/execution-revocation",
   "post /v1/admin/sessions/{id}/recovery-decisions",
-  "post /v1/workspace/api-connections",
-  "put /v1/agents/{id}/api-connections/{connection_id}/key",
   "put /v1/agents/{id}/caller-limits",
   "put /v1/workspace/mcp-servers/{id}/default-install",
   "put /v1/workspace/skills/{name}/default-install",
@@ -754,6 +748,8 @@ describe("OpenAPI document", () => {
         "/v1/agents/{id}/egress-accesses",
         "/v1/workspace/egress-requests",
         "/v1/agents/{id}/egress-requests",
+        "/v1/workspace/egress-requests/file",
+        "/v1/agents/{id}/egress-requests/file",
         "/v1/workspace/egress-denials",
         "/v1/agents/{id}/egress-denials",
         "/v1/agents/{id}/egress-allow-requests",

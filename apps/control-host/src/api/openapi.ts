@@ -158,6 +158,7 @@ import {
   egressDestinationListSchema,
   egressDestinationParamsSchema,
   egressDestinationSchema,
+  egressRequestFileQuerySchema,
   emergencyStopSlackBindingRequestSchema,
   emergencyStopSlackBindingResponseSchema,
   eraseMemoryRevisionParamsSchema,
@@ -689,6 +690,7 @@ const requestComponents = {
   ListWatchesQuery: listWatchesQuerySchema,
   ListTaskProposalsQuery: listTaskProposalsQuerySchema,
   ListEgressAccessesQuery: listEgressAccessesQuerySchema,
+  EgressRequestFileQuery: egressRequestFileQuerySchema,
   ListEgressRequestsQuery: listEgressRequestsQuerySchema,
   ListLaunchRecordsQuery: listLaunchRecordsQuerySchema,
   ListLaunchRecordsResponse: listLaunchRecordsResponseSchema,
@@ -1733,13 +1735,17 @@ const EXAMPLE_EGRESS_ACCESS_SUMMARY = {
   agent_id: EXAMPLE_AGENT_ID,
   turns: 3,
 };
+const EGRESS_REQUEST_FILE =
+  "It is UTF-8 CSV with a byte order mark and its headings in `language`. Times are UTC. A path is cut at its `?`. The requests of sessions the caller may not view are not in it, not even as a total. A text that begins as a spreadsheet's formula does (`=`, `+`, `-` or `@`, wide ones too and after any spaces, a tab or a line break) has `'` put before it. It is written as it is read, and what the caller may see is asked again all along: a file that breaks off, the caller having signed out or a read having failed, ends in an error and not as a whole one.";
 const EXAMPLE_EGRESS_REQUEST = {
   id: "0b8a2f4e-6c1d-4f9a-9d3b-5e7a1c2b4d6f",
   agent_id: EXAMPLE_AGENT_ID,
+  agent_name: "Release helper",
   session_id: "6f1d9c3a-2b7e-4a85-8c40-1e9d5f7a3b21",
   turn_id: "3",
   requester_kind: "user",
   requester_id: "9a4c7e21-5b3d-4f68-a1c9-2d8e6f0b7a53",
+  requester_name: "Kim Minji",
   connection_id: "c2e5a8b1-7d4f-4c36-9a20-8f1b3d6e9c47",
   connection_name: "Metrics",
   identity: null,
@@ -8243,9 +8249,8 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Workspace settings",
     summary: "Register an API connection",
     description:
-      "Workspace administrators can register exact HTTPS hosts and a port for each host. The port defaults to 443. Register each field as a Bearer credential or a named request header. Any specified stand-in length must leave at least 14 characters after its prefix. Every agent uses the connection once it has a key, and its hosts are open to requests that carry that key. This writes a create_api_connection receipt.",
+      "Workspace administrators can register exact HTTPS hosts and a port for each host. The port defaults to 443. Register each field as a Bearer credential or a named request header. Any specified stand-in length must leave at least 14 characters after its prefix. Every agent uses the connection once it has a key, and its hosts are open to requests that carry that key. With a `value` for every field the key is saved along with it, or nothing is. This writes a create_api_connection receipt, and a set_api_connection_key one with a key.",
     auth: "session",
-    screenPending: true,
     body: "CreateApiConnectionRequest",
     requestExample: {
       name: "Metrics API",
@@ -8293,7 +8298,6 @@ export const API_ROUTE_DECLARATIONS = [
     description:
       "Workspace administrators can delete a workspace connection with its key. No agent's session gets it from its next request, and its hosts close unless they are allowed apart. This writes a delete_api_connection receipt.",
     auth: "session",
-    screenPending: true,
     success: {
       status: 200,
       schema: "DeleteApiConnectionResponse",
@@ -8310,7 +8314,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Workspace settings",
     summary: "List API connections",
     description:
-      "Workspace administrators can list the workspace's connections: their hosts, their fields, who last changed them and when a key last went out. No key or part of a key is returned.",
+      "Workspace administrators can list the workspace's connections: their hosts, their fields, who last changed them, the UTC date a key last went out, the agents it went out for in the last 7 days (`used_by`) and the agents that use their own connection in its place (`replaced_by`). No key or part of a key is returned.",
     auth: "session",
     success: {
       status: 200,
@@ -8334,7 +8338,10 @@ export const API_ROUTE_DECLARATIONS = [
             opens_hosts: true,
             updated_at: "2026-01-01T00:00:00.000Z",
             updated_by: "019a0000-0000-7000-8000-0000000000a1",
-            last_used_at: null,
+            updated_by_name: "Kim Minji",
+            last_used_on: "2026-12-20",
+            used_by: [{ agent_id: EXAMPLE_AGENT_ID, name: "Release helper" }],
+            replaced_by: [],
           },
         ],
       },
@@ -8349,9 +8356,8 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Agents",
     summary: "List an agent's API connections",
     description:
-      "Agent administrators can list the agent's own connections and the workspace's. A workspace connection that shares a variable name with one of the agent's is marked overridden: the agent's sessions do not use it. Each address says in `open` whether the agent's requests can carry the connection's key to it as the settings stand. No key or part of a key is returned.",
+      "Agent administrators can list the agent's own connections and the workspace's. A workspace connection that shares a variable name with one of the agent's is marked overridden: the agent's sessions do not use it. Each address says in `open` whether the agent's requests can carry the connection's key to it as the settings stand. `last_used_on` is the UTC date the key last went out for this agent. No key or part of a key is returned.",
     auth: "session",
-    screenPending: true,
     success: {
       status: 200,
       schema: "ListAgentApiConnectionsResponse",
@@ -8374,6 +8380,8 @@ export const API_ROUTE_DECLARATIONS = [
             opens_hosts: false,
             updated_at: "2026-01-01T00:00:00.000Z",
             updated_by: "019a0000-0000-7000-8000-0000000000a1",
+            updated_by_name: "Kim Minji",
+            last_used_on: null,
             level: "agent",
             overridden: false,
           },
@@ -8390,9 +8398,8 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Agents",
     summary: "Register an API connection for an agent",
     description:
-      "Agent administrators can register a connection only this agent uses. It replaces a workspace connection of the same variable name, with its own key, hosts and placement. When an agent administrator registers it, it opens no address: the key goes only where the address is already allowed. This writes a create_api_connection receipt.",
+      "Agent administrators can register a connection only this agent uses. It replaces a workspace connection of the same variable name, with its own key, hosts and placement. When an agent administrator registers it, it opens no address: the key goes only where the address is already allowed. With a `value` for every field the key is saved along with it, or nothing is. This writes a create_api_connection receipt, and a set_api_connection_key one with a key.",
     auth: "session",
-    screenPending: true,
     body: "CreateApiConnectionRequest",
     requestExample: {
       name: "METRICS_TOKEN",
@@ -8418,7 +8425,6 @@ export const API_ROUTE_DECLARATIONS = [
     description:
       "Agent administrators can set the key of the agent's own connection. The connection's hosts stay as they were registered. This writes a set_api_connection_key receipt.",
     auth: "session",
-    screenPending: true,
     body: "PutApiConnectionKeyRequest",
     requestExample: {
       fields: [{ field_no: 1, value: "example-value-0000" }],
@@ -8441,7 +8447,6 @@ export const API_ROUTE_DECLARATIONS = [
     description:
       "Agent administrators can delete the agent's own connection with its key. A workspace connection of the same variable name applies again from the next request. This writes a delete_api_connection receipt.",
     auth: "session",
-    screenPending: true,
     success: {
       status: 200,
       schema: "DeleteApiConnectionResponse",
@@ -8525,7 +8530,7 @@ export const API_ROUTE_DECLARATIONS = [
     operationId: "listWorkspaceEgressRequests",
     tag: "Workspace settings",
     summary: "Network access: the requests sent to API connections' addresses",
-    description: `One line per request the egress proxy sent to an API connection's address, the latest first: who asked for the turn, whose key went out (\`key_level\`), the method, host and path (every query value masked), and, once the proxy tells it, the status, byte counts and \`end_reason\`. A session's own requests to GitHub's API are listed too, with no connection and, where the GitHub App's token went out, \`identity\` \`github_app\`. No line holds a key, a header or a body. A line is listed only to someone who may view its session; the requests of the other sessions are told on the first page as \`unseen\`, one total per connection and address (\`requests\`, \`failed\`, and \`last_used_on\`, a UTC date). Filter by \`connection_id\`, \`key_level\` or \`requester_id\`; with \`requester_id\` there is no \`unseen\`. Owners and admins (\`egress_access.read\` on the workspace); anyone else is 403. API keys are refused. Reading changes nothing.`,
+    description: `One line per request the egress proxy sent to an API connection's address, the latest first: who asked for the turn, whose key went out (\`key_level\`), the method, host and path (every query value masked), and, once the proxy tells it, the status, byte counts and \`end_reason\`. A session's own requests to GitHub's API are listed too, with no connection and, where the GitHub App's token went out, \`identity\` \`github_app\`. No line holds a key, a header or a body. A line is listed only to someone who may view its session; the requests of the other sessions are told on the first page as \`unseen\`, one total per connection and address (\`requests\`, \`failed\`, and \`last_used_on\`, a UTC date). Filter by \`connection_id\`, \`key_level\` or \`requester_id\`; with \`requester_id\` there is no \`unseen\`. The first page also names in \`requesters\` the people behind the lines the caller may view. Owners and admins (\`egress_access.read\` on the workspace); anyone else is 403. API keys are refused. Reading changes nothing.`,
     auth: "session",
     query: "ListEgressRequestsQuery",
     success: {
@@ -8552,6 +8557,31 @@ export const API_ROUTE_DECLARATIONS = [
       description: "A page of the agent's requests.",
       example: { items: [EXAMPLE_EGRESS_REQUEST], next_cursor: null },
     },
+    errors: [400, 401, 403, 404, 503],
+  },
+  {
+    method: "get",
+    path: "/v1/workspace/egress-requests/file",
+    operationId: "downloadWorkspaceEgressRequests",
+    tag: "Workspace settings",
+    summary: "Network access: download the requests to API connections as CSV",
+    description: `Every line \`GET /v1/workspace/egress-requests\` lists for the same filters, the latest first. ${EGRESS_REQUEST_FILE} Owners and admins (\`egress_access.read\` on the workspace); anyone else is 403. API keys are refused. It changes nothing.`,
+    auth: "session",
+    query: "EgressRequestFileQuery",
+    success: { status: 200, download: "text/csv", description: "The file." },
+    errors: [400, 401, 403, 503],
+  },
+  {
+    method: "get",
+    path: "/v1/agents/{id}/egress-requests/file",
+    operationId: "downloadAgentEgressRequests",
+    tag: "Agents",
+    summary:
+      "Network access: download the agent's requests to API connections as CSV",
+    description: `Every line \`GET /v1/agents/{id}/egress-requests\` lists for the same filters, the latest first. ${EGRESS_REQUEST_FILE} Owners, admins and the agent's admins (\`egress_access.read\` on the agent); anyone else is 403. API keys are refused. An id that is no agent of this workspace, or a deleted one, is 404. It changes nothing.`,
+    auth: "session",
+    query: "EgressRequestFileQuery",
+    success: { status: 200, download: "text/csv", description: "The file." },
     errors: [400, 401, 403, 404, 503],
   },
   {

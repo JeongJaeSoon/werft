@@ -722,6 +722,99 @@ describe("the requests to API connections' addresses", () => {
     ).toEqual([{ ...total, requests: 7, unknown_end: 2 }]);
   });
 
+  const exported = async (
+    reader: Caller,
+    agentId: string | null,
+    query: object = {},
+  ) => {
+    const chunks = accesses.exportEgressRequests(reader, agentId, query);
+    const lines: string[] = [];
+    for await (const chunk of chunks)
+      lines.push(...chunk.map((item) => item.allowed_at));
+    return lines;
+  };
+
+  test("[보안] a file holds the lines the list shows the same reader for the same filters, and refuses whom it refuses", async () => {
+    await sharedAs(sessionsOf.a1First, "private");
+    for (const query of [
+      {},
+      { connection_id: connection },
+      { key_level: "agent" },
+      { requester_id: "person-1" },
+    ] as const) {
+      const list = await accesses.listWorkspaceEgressRequests(admin(), {
+        limit: 50,
+        ...query,
+      });
+      expect(await exported(admin(), null, query)).toEqual(
+        list.items.map((item) => item.allowed_at),
+      );
+      expect(await exported(agentAdmin(), agentsOf.a1, query)).toEqual(
+        (await listed(agentAdmin(), query)).lines,
+      );
+    }
+    expect(await exported(admin(), null)).toEqual([at(3), at(2)]);
+    for (const [reader, agentId] of [
+      [agentAdmin(), null],
+      [member(), null],
+      [adminKey(), null],
+      [agentAdmin(), agentsOf.a2],
+      [member(), agentsOf.a1],
+      [adminKey(), agentsOf.a1],
+    ] as const) {
+      expect(await refusal(exported(reader, agentId))).toBe("FORBIDDEN");
+    }
+    expect(await refusal(exported(adminB(), agentsOf.a1))).toBe("NOT_FOUND");
+  });
+
+  test("[보안] a file longer than one read holds every line once, and stops where the reader's right does", async () => {
+    await pool.query(
+      `INSERT INTO egress_requests (id, workspace_id, agent_id, session_id, attempt_id, connection_id, method, host, port, path, allowed_at)
+       SELECT gen_random_uuid(), workspace_id, agent_id, session_id, attempt_id, connection_id, 'GET', host, port, path,
+              timestamptz '2026-12-09 00:00:00+00' + n * interval '1 second'
+       FROM egress_requests, generate_series(1, 600) AS n WHERE session_id = $1`,
+      [sessionsOf.a1First],
+    );
+    const lines = await exported(agentAdmin(), agentsOf.a1);
+    expect(lines).toHaveLength(602);
+    expect(new Set(lines).size).toBe(602);
+
+    const chunks = accesses.exportEgressRequests(agentAdmin(), agentsOf.a1, {});
+    expect((await chunks.next()).value).toHaveLength(500);
+    await db.delete(schema.agentAdmins);
+    expect(await refusal(chunks.next())).toBe("FORBIDDEN");
+  });
+
+  test("[보안] the first page names the people of the lines the reader views, whatever the filters, and no one else's", async () => {
+    await pool.query(
+      "UPDATE egress_requests SET requester_id = $1 WHERE session_id = $2",
+      [people.member, sessionsOf.a1First],
+    );
+    await pool.query(
+      "UPDATE egress_requests SET requester_id = $1 WHERE session_id = $2",
+      [people.admin, sessionsOf.a1Second],
+    );
+    const page = (query: object = {}) =>
+      accesses.listAgentEgressRequests(agentAdmin(), agentsOf.a1, {
+        limit: 50,
+        ...query,
+      });
+    const ids = async (query: object = {}) =>
+      (await page(query)).requesters?.map((one) => one.requester_id).sort();
+    const both = [people.admin, people.member].sort();
+    expect(await ids()).toEqual(both);
+    expect(await ids({ requester_id: people.admin })).toEqual(both);
+    for (const item of (await page()).items) {
+      expect(item.requester_name).toEqual(expect.any(String));
+      expect(item.agent_name).toEqual(expect.any(String));
+    }
+    const first = await page({ limit: 1 });
+    const next = await page({ cursor: first.next_cursor ?? "" });
+    expect(next.requesters).toBeUndefined();
+    await sharedAs(sessionsOf.a1First, "private");
+    expect(await ids()).toEqual([people.admin]);
+  });
+
   test("[보안] pages hold the reader's lines alone: hidden ones neither shorten a page nor leave a next one", async () => {
     // Newer than every line the reader may view, and older than them.
     for (const [minute, session] of [

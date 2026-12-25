@@ -55,6 +55,9 @@ function app(more: Partial<EgressAccessReadService>) {
         listAgentEgressAccesses: unused,
         listWorkspaceEgressRequests: unused,
         listAgentEgressRequests: unused,
+        exportEgressRequests: () => {
+          throw new Error("not this route");
+        },
         ...more,
       }),
   });
@@ -170,6 +173,95 @@ describe("the egress-accesses routes", () => {
       });
       for (const at of paths) {
         const response = await server.request(at, { headers: owner });
+        expect(response.status).toBe(status);
+      }
+    }
+  });
+
+  test("[보안] a file holds the lines in the asked language, no part of a path's query and no text a spreadsheet runs", async () => {
+    const asked: unknown[] = [];
+    const LINE = {
+      id: crypto.randomUUID(),
+      agent_id: AGENT,
+      agent_name: "=HYPERLINK(1)",
+      session_id: SESSION,
+      turn_id: "1",
+      requester_kind: "user",
+      requester_id: "person",
+      requester_name: "Kim, Minji",
+      connection_id: crypto.randomUUID(),
+      connection_name: "METRICS_TOKEN",
+      identity: null,
+      key_level: "agent" as const,
+      key_version: 1,
+      method: "GET",
+      host: "metrics.example.com",
+      port: 443,
+      path: "/v1/query?marker-name=***",
+      path_truncated: false,
+      allowed_at: "2026-12-11T02:40:05.000Z",
+      ended_at: "2026-12-11T02:40:06.000Z",
+      status: 200,
+      bytes_sent: 4,
+      bytes_received: 9,
+      end_reason: "done" as const,
+    };
+    const server = app({
+      exportEgressRequests: async function* (_caller, agentId, query) {
+        asked.push([agentId, query]);
+        yield [LINE];
+        yield [{ ...LINE, agent_name: null, status: null, end_reason: null }];
+      },
+    });
+    for (const base of ["/v1/workspace", `/v1/agents/${AGENT}`]) {
+      const response = await server.request(
+        `${base}/egress-requests/file?key_level=agent&language=ko`,
+        { headers: owner },
+      );
+      expect(response.status).toBe(200);
+      expect(response.headers.get("Content-Type")).toBe(
+        "text/csv; charset=utf-8",
+      );
+      expect(response.headers.get("Cache-Control")).toBe("private, no-store");
+      const [heading, first, second, ...rest] = new TextDecoder("utf-8", {
+        ignoreBOM: true,
+      })
+        .decode(await response.arrayBuffer())
+        .split("\r\n");
+      expect(heading).toStartWith("\u{feff}보낸 시각 (UTC),에이전트,비밀 값");
+      expect(first).toBe(
+        `2026-12-11 02:40:05,'=HYPERLINK(1),METRICS_TOKEN,에이전트,GET,metrics.example.com:443,/v1/query,200,끝남,4,9,"Kim, Minji",${SESSION}`,
+      );
+      expect(second).toContain(`,${AGENT},`);
+      expect(rest).toEqual([""]);
+      for (const query of ["?limit=5", "?cursor=abc", "?key_level=person"]) {
+        const bad = await server.request(
+          `${base}/egress-requests/file${query}`,
+          { headers: owner },
+        );
+        expect(bad.status).toBe(400);
+      }
+    }
+    expect(asked).toEqual([
+      [null, { key_level: "agent" }],
+      [AGENT, { key_level: "agent" }],
+    ]);
+    for (const [code, status, bases] of [
+      ["FORBIDDEN", 403, ["/v1/workspace", `/v1/agents/${AGENT}`]],
+      ["NOT_FOUND", 404, [`/v1/agents/${AGENT}`]],
+      ["BACKEND_UNAVAILABLE", 503, ["/v1/workspace", `/v1/agents/${AGENT}`]],
+    ] as const) {
+      const refusing = app({
+        // biome-ignore lint/correctness/useYield: it refuses before its first chunk.
+        exportEgressRequests: async function* () {
+          throw new SessionServiceError(code, "refused");
+        },
+      });
+      for (const base of bases) {
+        const response = await refusing.request(
+          `${base}/egress-requests/file`,
+          { headers: owner },
+        );
         expect(response.status).toBe(status);
       }
     }

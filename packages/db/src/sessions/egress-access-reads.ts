@@ -14,11 +14,13 @@ import {
 } from "../cursors.ts";
 import type { Database } from "../queries.ts";
 import {
+  agents,
   apiConnections,
   egressAccesses,
   egressRequests,
   sessions,
   turns,
+  users,
 } from "../schema.ts";
 import { sessionCleanedUp } from "./cleanup-hidden.ts";
 import { sessionAgentOf } from "./egress-denials.ts";
@@ -46,6 +48,7 @@ export function createPostgresEgressAccessRead(
       connection_id,
       key_level,
       requester_id,
+      linesOnly,
       cursor: after,
       limit,
     }) {
@@ -60,9 +63,16 @@ export function createPostgresEgressAccessRead(
         eq(apiConnections.workspaceId, egressRequests.workspaceId),
         eq(apiConnections.id, egressRequests.connectionId),
       );
-      const asked = and(
+      const requester = and(
+        eq(egressRequests.requesterKind, "user"),
+        eq(sql`${users.id}::text`, egressRequests.requesterId),
+      );
+      const within = and(
         eq(egressRequests.workspaceId, workspaceId),
         agentId === undefined ? undefined : eq(egressRequests.agentId, agentId),
+      );
+      const asked = and(
+        within,
         connection_id
           ? eq(egressRequests.connectionId, connection_id)
           : undefined,
@@ -82,12 +92,19 @@ export function createPostgresEgressAccessRead(
           row: egressRequests,
           sequence: turns.sequence,
           connectionName: apiConnections.name,
+          agentName: agents.name,
+          requesterName: users.displayName,
           cursorAt: sql<string>`${egressRequests.allowedAt}::text`,
         })
         .from(egressRequests)
         .innerJoin(sessions, eq(sessions.id, egressRequests.sessionId))
         .leftJoin(turns, eq(turns.id, egressRequests.turnId))
         .leftJoin(apiConnections, named)
+        .leftJoin(
+          agents,
+          and(eq(agents.id, egressRequests.agentId), isNull(agents.deletedAt)),
+        )
+        .leftJoin(users, requester)
         .where(
           and(
             asked,
@@ -103,8 +120,22 @@ export function createPostgresEgressAccessRead(
         .orderBy(desc(egressRequests.allowedAt), desc(egressRequests.id))
         .limit(limit + 1)
         .catch(rethrowCursorCastError);
+      // Whatever the filters, so picking one person leaves the others to pick.
+      const requesters =
+        after || linesOnly
+          ? undefined
+          : await db
+              .selectDistinct({
+                requester_id: users.id,
+                requester_name: users.displayName,
+              })
+              .from(egressRequests)
+              .innerJoin(sessions, eq(sessions.id, egressRequests.sessionId))
+              .innerJoin(users, requester)
+              .where(and(within, viewable))
+              .orderBy(asc(users.displayName), asc(users.id));
       const unseen =
-        after || requester_id
+        after || linesOnly || requester_id
           ? undefined
           : await db
               .select({
@@ -141,35 +172,39 @@ export function createPostgresEgressAccessRead(
       const page = rows.slice(0, limit);
       const last = page.at(-1);
       return {
-        items: page.map(({ row, sequence, connectionName }) => ({
-          id: row.id,
-          agent_id: row.agentId,
-          session_id: row.sessionId,
-          turn_id: sequence === null ? null : String(sequence),
-          requester_kind: row.requesterKind,
-          requester_id: row.requesterId,
-          connection_id: row.connectionId,
-          connection_name: connectionName,
-          identity: row.identity as EgressRequestLine["identity"],
-          key_level:
-            row.keySubject === null
-              ? "none"
-              : row.keySubject === "workspace"
-                ? "workspace"
-                : "agent",
-          key_version: row.keyVersion,
-          method: row.method,
-          host: row.host,
-          port: row.port,
-          path: maskedRecordedPath(row.path),
-          path_truncated: row.pathTruncated,
-          allowed_at: iso(row.allowedAt),
-          ended_at: row.endedAt === null ? null : iso(row.endedAt),
-          status: row.status,
-          bytes_sent: row.bytesSent,
-          bytes_received: row.bytesReceived,
-          end_reason: row.endReason as EgressRequestLine["end_reason"],
-        })),
+        items: page.map(
+          ({ row, sequence, connectionName, agentName, requesterName }) => ({
+            id: row.id,
+            agent_id: row.agentId,
+            agent_name: agentName,
+            session_id: row.sessionId,
+            turn_id: sequence === null ? null : String(sequence),
+            requester_kind: row.requesterKind,
+            requester_id: row.requesterId,
+            requester_name: requesterName,
+            connection_id: row.connectionId,
+            connection_name: connectionName,
+            identity: row.identity as EgressRequestLine["identity"],
+            key_level:
+              row.keySubject === null
+                ? "none"
+                : row.keySubject === "workspace"
+                  ? "workspace"
+                  : "agent",
+            key_version: row.keyVersion,
+            method: row.method,
+            host: row.host,
+            port: row.port,
+            path: maskedRecordedPath(row.path),
+            path_truncated: row.pathTruncated,
+            allowed_at: iso(row.allowedAt),
+            ended_at: row.endedAt === null ? null : iso(row.endedAt),
+            status: row.status,
+            bytes_sent: row.bytesSent,
+            bytes_received: row.bytesReceived,
+            end_reason: row.endReason as EgressRequestLine["end_reason"],
+          }),
+        ),
         nextCursor:
           rows.length > limit && last
             ? encodeCreatedAtCursor({
@@ -178,6 +213,7 @@ export function createPostgresEgressAccessRead(
               })
             : null,
         ...(unseen && { unseen }),
+        ...(requesters && { requesters }),
       };
     },
 

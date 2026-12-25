@@ -1,5 +1,7 @@
 import type {
   EgressAccessSummary,
+  EgressRequester,
+  EgressRequestFileQuery,
   EgressRequestLine,
   EgressRequestUnseen,
   ListEgressAccessesQuery,
@@ -24,7 +26,11 @@ type Page<T> = { items: T[]; nextCursor: string | null };
 
 type RequestPage = Page<EgressRequestLine> & {
   unseen?: EgressRequestUnseen[];
+  requesters?: EgressRequester[];
 };
+
+/** Lines read at once for a file. */
+const FILE_CHUNK = 500;
 
 export interface EgressAccessReadStore {
   /** The agent of the session's release; null for a session without one. */
@@ -51,7 +57,8 @@ export interface EgressAccessReadStore {
   /**
    * The workspace's requests to API connections' addresses, the latest first:
    * the lines of the sessions `viewer` may view, and without a cursor or a
-   * `requester_id` the totals of the others. With `agentId`, that agent's
+   * `requester_id` the totals of the others; `linesOnly` leaves out all but the
+   * lines. With `agentId`, that agent's
    * alone, and null when it is no live agent of the workspace. Whatever shows
    * or exports these requests reads them here.
    */
@@ -60,6 +67,7 @@ export interface EgressAccessReadStore {
       workspaceId: string;
       agentId?: string;
       viewer: SessionViewer;
+      linesOnly?: boolean;
     } & ListEgressRequestsQuery,
   ): Promise<RequestPage | null>;
 }
@@ -85,10 +93,20 @@ export function createEgressAccessReadService(deps: {
     if (page === null) throw NOT_FOUND();
     return { items: page.items, next_cursor: page.nextCursor };
   };
+  const mayRead = (caller: Caller, agentId?: string) =>
+    requirePermitted(
+      authorization,
+      caller,
+      "egress_access.read",
+      agentId === undefined
+        ? { kind: "workspace", id: caller.ownerId }
+        : { kind: "agent", id: agentId },
+    );
   const requestPage = async (
     caller: Caller,
-    of: ListEgressRequestsQuery & { agentId?: string },
+    of: ListEgressRequestsQuery & { agentId?: string; linesOnly?: boolean },
   ): Promise<ListEgressRequestsResponse> => {
+    await mayRead(caller, of.agentId);
     const { viewer } = await viewerFor(authorization, caller);
     const page = await store.requests({
       ...of,
@@ -100,6 +118,7 @@ export function createEgressAccessReadService(deps: {
       items: page.items,
       next_cursor: page.nextCursor,
       ...(page.unseen && { unseen: page.unseen }),
+      ...(page.requesters && { requesters: page.requesters }),
     };
   };
   return {
@@ -108,10 +127,6 @@ export function createEgressAccessReadService(deps: {
       caller: Caller,
       query: ListEgressRequestsQuery,
     ): Promise<ListEgressRequestsResponse> {
-      await requirePermitted(authorization, caller, "egress_access.read", {
-        kind: "workspace",
-        id: caller.ownerId,
-      });
       return requestPage(caller, query);
     },
 
@@ -121,12 +136,33 @@ export function createEgressAccessReadService(deps: {
       rawAgentId: string,
       query: ListEgressRequestsQuery,
     ): Promise<ListEgressRequestsResponse> {
-      const agentId = rawAgentId.toLowerCase();
-      await requirePermitted(authorization, caller, "egress_access.read", {
-        kind: "agent",
-        id: agentId,
+      return requestPage(caller, {
+        ...query,
+        agentId: rawAgentId.toLowerCase(),
       });
-      return requestPage(caller, { ...query, agentId });
+    },
+
+    /**
+     * Every line the list would show for the filters, a chunk at a time, the
+     * latest first. What the caller may read is asked again for each chunk.
+     */
+    async *exportEgressRequests(
+      caller: Caller,
+      rawAgentId: string | null,
+      query: Omit<EgressRequestFileQuery, "language">,
+    ): AsyncGenerator<EgressRequestLine[]> {
+      let cursor: string | null = null;
+      do {
+        const page: ListEgressRequestsResponse = await requestPage(caller, {
+          ...query,
+          ...(rawAgentId === null ? {} : { agentId: rawAgentId.toLowerCase() }),
+          ...(cursor === null ? {} : { cursor }),
+          limit: FILE_CHUNK,
+          linesOnly: true,
+        });
+        yield page.items;
+        cursor = page.next_cursor;
+      } while (cursor !== null);
     },
 
     async listSessionEgressAccesses(
