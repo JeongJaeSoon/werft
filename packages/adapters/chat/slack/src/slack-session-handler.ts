@@ -49,6 +49,7 @@ import { botTalkWaits } from "./slack-bot-talk.ts";
 import { standingsOf, writtenPosts } from "./slack-carried-authors.ts";
 import { messageKindFollower } from "./slack-channel-conversion.ts";
 import { SlackApiError, type SlackThreadApi } from "./slack-config-api.ts";
+import { tryConnectionSetting } from "./slack-connection-trial.ts";
 import {
   agentForSlackEvent,
   authorizeSlackInput,
@@ -2372,6 +2373,7 @@ export function createSlackSessionHandler(
       botToken,
     };
     if (await tryTrials(deps, agent, tried)) return;
+    if (await tryConnectionSetting(deps, agent, tried)) return;
     if (found === null && release === null) {
       deps.logger.warn("Slack agent has no active release; refused", ids);
       await notice("no_active_release", { message: "noActiveRelease" });

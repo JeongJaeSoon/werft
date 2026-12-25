@@ -14,6 +14,7 @@ import type {
 } from "@werft-ai/platform";
 import { z } from "zod";
 import type { SlackBotApi } from "./slack-config-api.ts";
+import { tryConnectionHome } from "./slack-connection-trial.ts";
 import { agentForSlackEvent } from "./slack-decision.ts";
 import type { SlackInboundHandler } from "./slack-inbox.ts";
 
@@ -94,7 +95,7 @@ export function slackAppHomeView(input: {
   settingsUrl: string | null;
   /** The agent's app hears an emoji put on a message. */
   emoji: boolean;
-}): Record<string, unknown> {
+}): { type: "home"; blocks: unknown[] } {
   const m = SLACK_APP_HOME_MESSAGES[input.locale];
   const heading = (text: string) => ({
     type: "section",
@@ -221,7 +222,8 @@ export function createSlackAppHomeHandler(deps: {
         surfaceUserId: parsed.data.user,
         agentId,
       })) ?? DEFAULT_USER_LOCALE;
-    await deps.slack.publishView(botToken, {
+    const settingsUrl = deps.settingsUrl(agentId);
+    const shown = {
       userId: parsed.data.user,
       view: slackAppHomeView({
         locale,
@@ -229,9 +231,16 @@ export function createSlackAppHomeHandler(deps: {
         role: agent.role,
         botUserId: resolved.botUserId,
         channelIds,
-        settingsUrl: deps.settingsUrl(agentId),
+        settingsUrl,
         emoji: slackAppCan(app ?? {}, SLACK_FEATURES.quick_asks),
       }),
-    });
+    };
+    const tried =
+      settingsUrl !== null &&
+      (await tryConnectionHome(deps, agentId, botToken, {
+        ...shown,
+        connectUrl: new URL("/settings/linked-accounts", settingsUrl).href,
+      }));
+    if (!tried) await deps.slack.publishView(botToken, shown);
   };
 }

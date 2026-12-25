@@ -606,6 +606,12 @@ export function createSlackEventsService(deps: {
   people: Pick<SurfacePeopleKindStore, "applyChange">;
   /** Seals what a call lets the app search with, before anything is stored. */
   searchPasses: Pick<SearchPasses, "seal">;
+  /** The account connection events, which only one trial agent's app gets. */
+  connection?(
+    agentId: string,
+    app: SlackEventsAppRef,
+    event: SlackEventCallback["event"],
+  ): Promise<void>;
   ackDeadlineMs?: number;
   now?: () => Date;
 }) {
@@ -686,6 +692,7 @@ export function createSlackEventsService(deps: {
       return { status: "dropped", dropReason: "app_mismatch" };
     }
     if (!ACCEPTED_TYPES.has(event.type)) {
+      await deps.connection?.(agentId, app, event);
       return { status: "dropped", dropReason: "unsupported_event" };
     }
     if (idleEmoji(event)) return { status: "ignored" };

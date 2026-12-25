@@ -23,6 +23,7 @@ export * from "./slack-channel-search.ts";
 export * from "./slack-channel-sharing.ts";
 export * from "./slack-config-api.ts";
 export * from "./slack-config-token.ts";
+export { tryConnectionEvent } from "./slack-connection-trial.ts";
 export * from "./slack-decision.ts";
 export type { DockerBlocker } from "./slack-docker-block.ts";
 export * from "./slack-emoji-ask.ts";

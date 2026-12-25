@@ -621,6 +621,15 @@ export interface SlackBotApi {
     botToken: string,
     input: { userId: string; view: Record<string, unknown> },
   ): Promise<void>;
+  /**
+   * `apps.user.connection.*`: opens Slack's window to connect an account, or
+   * reports whether a person's is.
+   */
+  userConnection?(
+    botToken: string,
+    method: "requestAuth" | "update",
+    body: Record<string, unknown>,
+  ): Promise<void>;
   /** `views.update` of a modal this app opened. */
   updateView?(
     botToken: string,
@@ -1338,6 +1347,14 @@ export function createSlackBotApi(
       await call(
         "views.publish",
         { token: botToken, body: { user_id: input.userId, view: input.view } },
+        z.object({}),
+      );
+    },
+
+    async userConnection(botToken, method, body) {
+      await call(
+        `apps.user.connection.${method}`,
+        { token: botToken, body },
         z.object({}),
       );
     },

@@ -106,6 +106,7 @@ import {
   type SlackLastNotice,
   slackBotToken,
   slackPublicUrlsOf,
+  tryConnectionEvent,
 } from "./chat-slack.ts";
 import { releaseStartableIn } from "./release-startable.ts";
 import { slackDockerBlocker } from "./slack-docker-block.ts";
@@ -677,6 +678,19 @@ export function wireSlackServices(
     identities: deps.identities,
     installs: deps.installs,
     bindings: deps.bindings,
+    connection: (agentId, app, event) =>
+      tryConnectionEvent(
+        {
+          slack: deps.botApi,
+          botToken: (workspaceId, slackAppId) =>
+            slackBotToken(secrets(), workspaceId, slackAppId),
+          connectUrl: slackConnectUrl(deps.consoleOrigin),
+          logger: deps.logger,
+        },
+        agentId,
+        app,
+        event,
+      ),
   });
   const install = createSlackInstallService({
     authorization,

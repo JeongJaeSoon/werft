@@ -134,6 +134,7 @@ export {
   sweepSlackFinishTells,
   sweepSlackRequestMarks,
   type TaskProposalStarter,
+  tryConnectionEvent,
   type WaitRearmer,
   type WaitTurner,
 } from "@werft-ai/chat-slack";

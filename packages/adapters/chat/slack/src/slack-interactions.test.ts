@@ -33,6 +33,10 @@ import {
   type SurfacePromptCard,
 } from "@werft-ai/platform";
 import { slackAiLabelBlock } from "./slack-ai-label.ts";
+import {
+  connectionTrial,
+  connectionTrialDigest,
+} from "./slack-connection-trial.ts";
 import type { DockerBlocker } from "./slack-docker-block.ts";
 import {
   createSlackInteractionService,
@@ -639,6 +643,27 @@ describe("Slack interactions", () => {
   test("a signed body that is not a form payload is a bad request", async () => {
     const body = "payload=not-json";
     expect(await send(body)).toEqual({ kind: "bad_request" });
+  });
+
+  test("a Home tab press is taken for the connection trial's agent alone", async () => {
+    const named = connectionTrial.agent;
+    const body = new URLSearchParams({
+      payload: JSON.stringify({
+        type: "block_actions",
+        api_app_id: APP,
+        trigger_id: "1.2.3",
+        user: { id: LINKED },
+        view: { type: "home" },
+        actions: [{ action_id: "auth_provider_connect", value: "slack" }],
+      }),
+    }).toString();
+    expect(await send(body)).toEqual({ kind: "bad_request" });
+    try {
+      connectionTrial.agent = connectionTrialDigest(AGENT);
+      expect(await send(body)).toMatchObject({ kind: "ok", result: "ignored" });
+    } finally {
+      connectionTrial.agent = named;
+    }
   });
 
   test("allow answers the request once and settles the card with who pressed", async () => {

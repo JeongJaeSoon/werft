@@ -64,6 +64,7 @@ import {
   settleSlackCards,
 } from "./slack-card-settle.ts";
 import type { SlackBotApi, SlackBotSender } from "./slack-config-api.ts";
+import { tryConnectionPress } from "./slack-connection-trial.ts";
 import {
   agentForSlackEvent,
   approvalRefusedFor,
@@ -1450,6 +1451,9 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
         return (chosen.data.api_app_id ?? app.appId) === app.appId
           ? pressAskMenu(agentId, target, chosen.data)
           : ok("app_mismatch");
+      }
+      if (await tryConnectionPress(deps, agentId, target, parsed.data)) {
+        return ok("ignored");
       }
       if (
         parsed.data.type === "block_actions" ||
