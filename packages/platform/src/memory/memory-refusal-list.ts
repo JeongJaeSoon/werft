@@ -43,19 +43,18 @@ export type MemoryHeldReader = {
 
 /**
  * An agent's harvest refusals and held revisions, for its admins: a refusal
- * never with its body or hash, a held revision's body one at a time.
+ * never with its body or hash, a held revision's body one at a time. Managing
+ * the agent does not open a folder: what is in a person's, a team's or a
+ * private channel's is there for those it is for alone.
  */
 export interface MemoryRefusalListStore {
   /**
    * Newest `last_at` first. A cursor the store did not mint throws
    * InvalidCursorError.
    */
-  page(input: {
-    workspaceId: string;
-    agentId: string;
-    cursor: string | undefined;
-    limit: number;
-  }): Promise<{
+  page(
+    input: MemoryHeldReader & { cursor: string | undefined; limit: number },
+  ): Promise<{
     items: ListMemoryHarvestRefusalsResponse["items"];
     nextCursor: string | null;
   }>;
@@ -73,7 +72,7 @@ export interface MemoryRefusalListStore {
   held(
     input: MemoryHeldReader & { documentId: string; revision: number },
   ): Promise<MemoryHeldRevisionResponse | null>;
-  /** The folder's index file as it stands; null when there is none. */
+  /** The size of the agent's own index file; null when there is none. */
   index(input: {
     workspaceId: string;
     agentId: string;
@@ -86,6 +85,7 @@ export interface MemoryRefusalListStore {
    */
   erase(input: {
     principal: Principal;
+    viewer: SessionViewer;
     workspaceId: WorkspaceId;
     agentId: AgentId;
     documentId: MemoryDocumentId;
@@ -125,6 +125,7 @@ export function createMemoryRefusalListService(deps: {
       const page = await store.page({
         workspaceId: caller.ownerId,
         agentId,
+        ...(await viewerFor(authorization, caller)),
         cursor: query.cursor,
         limit: query.limit,
       });
@@ -186,6 +187,7 @@ export function createMemoryRefusalListService(deps: {
       }
       const erased = await store.erase({
         principal: caller,
+        ...(await viewerFor(authorization, caller)),
         workspaceId: caller.ownerId as WorkspaceId,
         agentId: agentId as AgentId,
         documentId: documentId as MemoryDocumentId,

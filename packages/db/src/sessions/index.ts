@@ -94,13 +94,18 @@ export {
   runningTurnId,
 } from "./mcp-egress.ts";
 export {
-  lockSessionUnlessClosed,
+  conversationAudiences,
   type MemoryReaders,
+} from "./memory-audience.ts";
+export {
+  heldMemoryOf,
+  lockSessionUnlessClosed,
   markMemoryMounted,
-  memoryAccessOfNext,
-  memoryAccessSince,
+  memoryOfNext,
   memorySessionOf,
+  memorySince,
   memoryTurnOf,
+  wroteOther,
 } from "./memory-turns.ts";
 export type {
   OutsideStop,
@@ -416,4 +421,7 @@ export {
   type WorkerStartupTotals,
 } from "./worker-startup-totals.ts";
 export { confirmExecutionGone } from "./worker-unit-of-work.ts";
-export type { SessionPlaceParticipation } from "./workspace-mcp-egress.ts";
+export type {
+  SessionPlaceParticipation,
+  SlackAudience,
+} from "./workspace-mcp-egress.ts";

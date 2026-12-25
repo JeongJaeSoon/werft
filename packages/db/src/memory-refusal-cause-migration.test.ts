@@ -129,7 +129,13 @@ describe("0448 memory harvest refusal cause", () => {
       "disabled",
     );
     await expect(
-      store.page({ workspaceId, agentId, cursor: undefined, limit: 50 }),
+      store.page({
+        workspaceId,
+        agentId,
+        cursor: undefined,
+        limit: 50,
+        viewer: { userId: null, apiKeyId: null, agentIds: [] },
+      }),
     ).rejects.toThrow();
   });
 });

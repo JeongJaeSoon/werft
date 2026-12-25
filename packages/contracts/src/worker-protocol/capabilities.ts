@@ -149,6 +149,14 @@ export const workerCapabilitiesSchema = z
      */
     agent_memory: z.literal(true).optional(),
     /**
+     * With `agent_memory`: `/memory-files` answers the folders of the agent's
+     * memory a turn may read (`folders`, `index`, and each file's `folder`),
+     * the worker lays each out as a directory, and opens only the one a turn's
+     * `memory_folder` names. A worker without the key is handed no memory: it
+     * would open every folder to a turn that may write one.
+     */
+    agent_memory_folders: z.literal(true).optional(),
+    /**
      * A pending-control answer may carry a `boundary_stop`: the worker stops
      * the turn before its next tool, or says on a later poll that it will
      * not (`boundary_stop_declined`). A worker without the key is sent none.

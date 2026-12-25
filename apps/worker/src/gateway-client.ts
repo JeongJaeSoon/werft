@@ -104,6 +104,7 @@ const REFUSABLE_CAPABILITIES = [
   "classifier_park",
   "repository_instructions",
   "agent_memory",
+  "agent_memory_folders",
   "boundary_stop",
   "egress_start_bind",
   "workspace_restore",

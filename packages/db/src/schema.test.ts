@@ -241,6 +241,7 @@ describe("database schema", () => {
       "memory_derivations",
       "memory_documents",
       "memory_dropped_paths",
+      "memory_folders",
       "memory_harvest_answers",
       "memory_harvest_refusals",
       "memory_index_lines",

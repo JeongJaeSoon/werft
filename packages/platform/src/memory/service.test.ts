@@ -10,11 +10,13 @@ import {
   type WorkspaceId,
 } from "@werft-ai/contracts";
 import { MASKED } from "../text-checks.ts";
+import type { HeldMemoryFolder } from "./memory-folders.ts";
 import type {
   CheckedMemoryFile,
   MemoryFileAction,
   MemoryRevisionRead,
   MemoryStore,
+  MemoryUnreadFile,
 } from "./ports/memory-store.ts";
 import { createMemoryService } from "./service.ts";
 
@@ -45,30 +47,41 @@ const revisions: Record<number, MemoryRevisionRead> = {
 const sessionId = "44444444-4444-4444-8444-444444444444" as SessionId;
 const attemptId = "att_1" as AttemptId;
 
+const FOLDERS: HeldMemoryFolder[] = [
+  { id: "everyone-folder", key: { kind: "everyone" } },
+  { id: "team-folder", key: { kind: "team", teamId: "team" } },
+];
+
 /** A store whose one agent's memory is at `access`, under the ceiling. */
 function fakeStore(access: MemoryAccess = "read_write") {
   const asked: string[] = [];
   let handed: readonly CheckedMemoryFile[] = [];
+  let handedUnread: readonly MemoryUnreadFile[] = [];
   const store: MemoryStore = {
     sessionAgent: async (asked) =>
       asked === sessionId ? { workspaceId, agentId, access } : null,
-    nextAccess: async () => access,
-    conversationAccess: async () => (access === "off" ? "off" : "read_only"),
-    folder: async () => [
-      {
-        documentId,
-        path: "notes/a.md",
-        revision: 2,
-        bodySha256: "0".repeat(64),
-        body: `the key is ${token}\n`,
-      },
-    ],
-    harvest: async (_turn, files) => {
+    nextFolders: async () => (access === "off" ? [] : FOLDERS),
+    conversationFolders: async () => (access === "off" ? [] : FOLDERS),
+    files: async (folderIds) =>
+      [
+        {
+          documentId,
+          folderId: "team-folder",
+          path: "notes/a.md",
+          revision: 2,
+          bodySha256: "0".repeat(64),
+          body: `---\ndescription: the key is ${token}\n---\n`,
+        },
+      ].filter((file) => folderIds.includes(file.folderId)),
+    harvest: async (_turn, files, unread) => {
       handed = files;
+      handedUnread = unread;
       return { files: [] };
     },
-    recordMount: async (attempt, files) => {
-      asked.push(`mount ${attempt} ${files.map((f) => f.revision)}`);
+    recordMount: async (attempt, folderIds, files) => {
+      asked.push(
+        `mount ${attempt} [${folderIds}] ${files.map((f) => f.revision)}`,
+      );
     },
     recordDropped: async (session, dropped) => {
       asked.push(`dropped ${session} ${dropped.paths} ${dropped.more}`);
@@ -89,8 +102,15 @@ function fakeStore(access: MemoryAccess = "read_write") {
       return done;
     },
   };
-  return { service: createMemoryService(store), asked, handed: () => handed };
+  return {
+    service: createMemoryService(store),
+    asked,
+    handed: () => handed,
+    handedUnread: () => handedUnread,
+  };
 }
+
+const NOTHING = { directories: [], index: "", files: [] };
 
 const action = (revision: number) => ({
   principal,
@@ -101,30 +121,35 @@ const action = (revision: number) => ({
 });
 
 describe("the memory service", () => {
-  test("a body read out of the folder has its secret shapes masked", async () => {
-    const [file] = await fakeStore().service.folder(workspaceId, agentId);
-    expect(file?.body).not.toContain(token);
-    expect(file?.body).toContain(MASKED);
-  });
-
-  test("the paths its earlier attempts could not tell are handed out while the agent's memory is on, and none while it is off", async () => {
-    expect(
-      await fakeStore("read_write").service.handDropped(sessionId, attemptId),
-    ).toEqual({ paths: ["kept.md"], more: 2 });
-    expect(
-      await fakeStore("off").service.handDropped(sessionId, attemptId),
-    ).toEqual({ paths: [], more: 0 });
-  });
-
   test("each handed file is checked, and a deletion goes through unchecked", async () => {
     const { service, handed } = fakeStore();
     await service.harvest({ agentId, sessionId, attemptId, turn: 1 }, [
-      { path: "notes/a.md", baseRevision: null, body: "" },
-      { path: "notes/b.md", baseRevision: 1, body: null },
+      { path: "team/notes/a.md", baseRevision: null, body: "" },
+      { path: "team/notes/b.md", baseRevision: 1, body: null },
     ]);
     expect(handed().map((file) => file.verdict)).toEqual([
       { kind: "refused", reason: "size" },
       null,
+    ]);
+  });
+
+  test("a handed file is checked by its path in its folder; one named under no folder says so", async () => {
+    const { service, handed } = fakeStore();
+    const body = "- a note\n";
+    await service.harvest({ agentId, sessionId, attemptId, turn: 1 }, [
+      // Three deep in the folder, as deep as a path may be.
+      { path: "team/a/b/c.md", baseRevision: null, body },
+      { path: "a.md", baseRevision: null, body },
+    ]);
+    expect(
+      handed().map(({ directory, path, verdict }) => [
+        directory,
+        path,
+        verdict?.kind,
+      ]),
+    ).toEqual([
+      ["team", "a/b/c.md", "clean"],
+      [null, "a.md", "clean"],
     ]);
   });
 
@@ -145,48 +170,60 @@ describe("the memory service", () => {
     expect(asked).toEqual(["release 3", "revert 1"]);
   });
 
-  test("an attempt mounts the masked folder and its mount is kept; with memory off, or for a session with no agent, it mounts nothing", async () => {
+  test("an attempt mounts the masked folders with their index, and its mount is kept, of no folder too; a session with no agent mounts nothing", async () => {
     const attempt = "att_1" as AttemptId;
     const on = fakeStore("read_only");
     expect(await on.service.sessionMounts(sessionId)).toBe(true);
-    const [file] = await on.service.mountFolder(sessionId, attempt);
-    expect(file?.body).toContain(MASKED);
-    expect(on.asked).toEqual(["mount att_1 2"]);
+    const mounted = await on.service.mountFolders(sessionId, attempt);
+    expect(mounted.directories).toEqual(["everyone", "team"]);
+    expect(mounted.files.map((f) => `${f.directory}/${f.path}`)).toEqual([
+      "team/notes/a.md",
+    ]);
+    expect(mounted.index).toContain(`team/notes/a.md: the key is ${MASKED}`);
+    for (const text of [mounted.index, mounted.files[0]?.body]) {
+      expect(text).toContain(MASKED);
+      expect(text).not.toContain(token);
+    }
+    const kept = "mount att_1 [everyone-folder,team-folder] 2";
+    expect(on.asked).toEqual([kept]);
 
     const off = fakeStore("off");
     expect(await off.service.sessionMounts(sessionId)).toBe(false);
-    expect(await off.service.mountFolder(sessionId, attempt)).toEqual([]);
+    expect(await off.service.mountFolders(sessionId, attempt)).toEqual(NOTHING);
+    expect(off.asked).toEqual(["mount att_1 [] "]);
     const other = "55555555-5555-4555-8555-555555555555" as SessionId;
     expect(await on.service.sessionMounts(other)).toBe(false);
-    expect(await on.service.mountFolder(other, attempt)).toEqual([]);
-    expect([...off.asked, ...on.asked]).toEqual(["mount att_1 2"]);
+    expect(await on.service.mountFolders(other, attempt)).toEqual(NOTHING);
+    expect(on.asked).toEqual([kept]);
   });
 
   test("what an attempt hands in goes to the store under its session's agent, checked, with the files it could not read; a session with no agent hands nothing in", async () => {
-    const { service, handed } = fakeStore();
+    const { service, handed, handedUnread } = fakeStore();
     const turn = { sessionId, attemptId, turn: 3 };
-    const unread = [
-      {
-        path: "big.md",
-        bytes: 9,
-        bodySha256: "0".repeat(64),
-        reason: "size" as const,
-      },
-    ];
+    const big = {
+      bytes: 9,
+      bodySha256: "0".repeat(64),
+      reason: "size" as const,
+    };
+    const unread = [{ path: "team/big.md", ...big }];
     expect(
       await service.harvestTurn(
         turn,
-        [{ path: "a.md", baseRevision: 2, body: "- a note\n" }],
+        [{ path: "team/a.md", baseRevision: 2, body: "- a note\n" }],
         unread,
       ),
     ).toEqual({ files: [] });
     expect(handed()).toEqual([
       {
+        directory: "team",
         path: "a.md",
         baseRevision: 2,
         body: "- a note\n",
         verdict: { kind: "clean" },
       },
+    ]);
+    expect(handedUnread()).toEqual([
+      { directory: "team", path: "big.md", ...big },
     ]);
     const other = "55555555-5555-4555-8555-555555555555" as SessionId;
     expect(
@@ -202,10 +239,13 @@ describe("the memory service", () => {
       conversation_id: sessionId,
       topic_id: sessionId,
     });
-    const files = await fakeStore().service.conversationFolder(turnId, scope);
-    expect(files?.[0]?.body).toContain(MASKED);
+    const read = await fakeStore().service.conversationFolders(turnId, scope);
+    expect(read?.files[0]?.body).toContain(MASKED);
+    expect(read?.directories).toEqual(["everyone", "team"]);
+    // What tells a runtime that the next turn's folders are the same ones.
+    expect(read?.key).toBe("everyone-folder,team-folder");
     expect(
-      await fakeStore("off").service.conversationFolder(turnId, scope),
+      await fakeStore("off").service.conversationFolders(turnId, scope),
     ).toBeNull();
   });
 });

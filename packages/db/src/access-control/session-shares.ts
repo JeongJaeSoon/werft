@@ -81,6 +81,7 @@ import {
 } from "./conversation-visibility.ts";
 import { guestsAlone } from "./guest-work.ts";
 import { outsideKindOfUser } from "./linked-slack-accounts.ts";
+import { sessionsOnlyViewedBy } from "./memory-folder-readers.ts";
 import { lockPeople } from "./people-locks.ts";
 import { notifyPermissionChange } from "./permission-store.ts";
 import {
@@ -284,7 +285,8 @@ const presentIn = (viewer: SessionViewer): readonly string[] =>
  * cannot be queried under the session lock, so a person's door is the
  * policy's call, and whether they may use the agent the caller's. A key never
  * passes a private channel's, including when the channel became private later.
- * One told of other channels goes on for no one known to be a guest by now.
+ * One told of other channels goes on for no one known to be a guest by now, and
+ * one its memory lets them only view (`sessionsOnlyViewedBy`) not at all.
  */
 export async function submittedSessionsInShare(
   db: Database,
@@ -311,8 +313,15 @@ export async function submittedSessionsInShare(
     ? await outsideKindOfUser(db, workspaceId, viewer.userId)
     : null;
   const outside = kind === "guest" || kind === "external";
+  const viewed = await sessionsOnlyViewedBy(
+    db,
+    rows.map(({ id }) => id),
+    viewer,
+  );
   return new Set(
-    rows.flatMap((row) => (row.closedToGuests && outside ? [] : [row.id])),
+    rows.flatMap((row) =>
+      (row.closedToGuests && outside) || viewed.has(row.id) ? [] : [row.id],
+    ),
   );
 }
 
@@ -869,6 +878,11 @@ export function createPostgresSessionShareStore(
         )
         .limit(1);
       return row !== undefined;
+    },
+
+    async shareAccess(_ownerId, sessionId, viewer) {
+      const only = await sessionsOnlyViewedBy(db, [sessionId], viewer);
+      return only.size > 0 ? "view" : "continue";
     },
 
     privateChannels: (ownerId, sessionId) =>

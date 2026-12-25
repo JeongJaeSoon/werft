@@ -1,8 +1,6 @@
-import {
-  MEMORY_INDEX_FILE,
-  type MemoryHarvestRefusalItem,
-  type MemoryHeldRevisionItem,
-  memoryIndexSize,
+import type {
+  MemoryHarvestRefusalItem,
+  MemoryHeldRevisionItem,
 } from "@werft-ai/contracts";
 import type {
   DeletionRecords,
@@ -10,7 +8,11 @@ import type {
   MemoryRefusalListStore,
 } from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
-import { sessionVisibleTo, userDisplayName } from "../access-control/index.ts";
+import {
+  memoryFolderToldTo,
+  sessionVisibleTo,
+  userDisplayName,
+} from "../access-control/index.ts";
 import {
   decodeMemoryHeldCursor,
   decodeMemoryRefusalCursor,
@@ -21,6 +23,7 @@ import {
 import type { Database } from "../queries.ts";
 import { sessions } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { refusalKeySql } from "./folder.ts";
 import { eraseMemoryRevision } from "./memory-store.ts";
 
 type PageRow = {
@@ -49,10 +52,11 @@ type HeldRow = {
 
 const iso = (value: Date | string) => new Date(value).toISOString();
 
-// A revision outside the agent's folder, with why: a size refusal under its
-// path and body hash is the one harvest records for a revision it held
-// apart; any other was held for what its text looked like. The session and
-// turn that wrote it are named to a viewer who may see the session.
+// A revision outside its folder, with why: a size refusal under its path and
+// body hash is the one harvest records for a revision it held apart; any other
+// was held for what its text looked like. Of a folder the viewer is told of
+// alone. The session and turn that wrote it are named to a viewer who may see
+// the session.
 const heldRows = (
   db: Database,
   { workspaceId, agentId, viewer }: MemoryHeldReader,
@@ -63,7 +67,9 @@ const heldRows = (
     CASE WHEN EXISTS (
       SELECT 1 FROM memory_harvest_refusals r
       WHERE r.agent_id = d.agent_id AND r.path = d.path
-        AND r.body_sha256 = v.body_sha256 AND r.reason = 'size'
+        AND r.reason = 'size'
+        AND r.body_sha256 = CASE WHEN r.folder_id IS NULL THEN v.body_sha256
+          WHEN r.folder_id = d.folder_id THEN ${refusalKeySql(sql`d.folder_id`, sql`v.body_sha256`)} END
     ) THEN 'held_apart' ELSE 'instructions' END AS cause,
     ${sessions.id} AS author_session_id,
     CASE WHEN ${sessions.id} IS NOT NULL THEN v.author_turn_id END AS author_turn_id,
@@ -76,8 +82,9 @@ const heldRows = (
   LEFT JOIN ${sessions} ON ${sessions.id} = v.author_session_id
     AND ${sessionVisibleTo(db, viewer)}
   WHERE d.workspace_id = ${workspaceId}::uuid
-    AND d.scope = 'agent'
+    AND d.scope IN ('agent', 'folder')
     AND d.agent_id = ${agentId}::uuid
+    AND ${memoryFolderToldTo(db, viewer, sql`d.folder_id`)}
     AND v.scan_status = 'quarantined'
     ${where}`;
 
@@ -114,6 +121,7 @@ export function createPostgresMemoryRefusalListStore(
             FROM memory_harvest_refusals r
             WHERE r.workspace_id = ${input.workspaceId}::uuid
               AND r.agent_id = ${input.agentId}::uuid
+              AND ${memoryFolderToldTo(db, input.viewer, sql`r.folder_id`)}
               ${
                 cursor === null
                   ? sql``
@@ -191,21 +199,9 @@ export function createPostgresMemoryRefusalListStore(
       return row === undefined ? null : { ...heldItem(row), body: row.body };
     },
 
-    async index(input) {
-      const [row] = rowsOf<{ body: string }>(
-        await db.execute(sql`
-          SELECT v.body
-          FROM memory_documents d
-          JOIN memory_revisions v
-            ON v.document_id = d.id AND v.revision = d.current_revision
-          WHERE d.workspace_id = ${input.workspaceId}::uuid
-            AND d.scope = 'agent'
-            AND d.agent_id = ${input.agentId}::uuid
-            AND d.path = ${MEMORY_INDEX_FILE}
-            AND d.state = 'active'`),
-      );
-      return row === undefined ? null : memoryIndexSize(row.body);
-    },
+    // The server writes each session's index within what the engine loads
+    // (`memoryIndexOf`), so there is no index file to measure.
+    index: async () => null,
 
     erase: (input) => eraseMemoryRevision(db, deletions, input),
   };

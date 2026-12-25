@@ -1780,7 +1780,7 @@ const agentMemory = createMemoryService(
 const conversationTurns = createConversationRuntimeTurns({
   queue: conversationTurnQueue,
   beats: turnQueueOn(heartbeatDb),
-  memory: agentMemory.conversationFolder,
+  memory: agentMemory.conversationFolders,
   earlierReads: conversationReadToolStore.earlierReads,
   wakeup: conversationTurnNotifier,
   leased: (turn) =>

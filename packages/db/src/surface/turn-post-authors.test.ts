@@ -30,7 +30,7 @@ import {
   turns,
 } from "../schema.ts";
 import * as requesters from "../sessions/attempt-requesters.ts";
-import { memoryAccessSince } from "../sessions/memory-turns.ts";
+import { memorySince } from "../sessions/memory-turns.ts";
 import {
   markPostAuthorsSince,
   textAuthorsAgain,
@@ -443,12 +443,14 @@ async function judged(at: Turn) {
   const turn = await rowOf(at);
   return {
     outside: await requesters.turnAskedFromOutside(db, turn),
-    memory: await memoryAccessSince(
-      db,
-      at.sessionId,
-      at.sequence,
-      slackSessionPlaceParticipation,
-    ),
+    memory: (
+      await memorySince(
+        db,
+        at.sessionId,
+        at.sequence,
+        slackSessionPlaceParticipation,
+      )
+    ).access,
   };
 }
 

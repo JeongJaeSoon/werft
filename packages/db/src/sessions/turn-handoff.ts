@@ -14,13 +14,20 @@ import {
   requesterStands,
 } from "./cut-turn-retry.ts";
 import { type AttemptRow, leaseHeld, type SessionRow } from "./fence.ts";
-import { memoryAccessNow } from "./memory-turns.ts";
+import type { MemoryReaders } from "./memory-audience.ts";
+import {
+  handedOther,
+  heldByWorker,
+  memoryNow,
+  NO_MEMORY,
+} from "./memory-turns.ts";
 import { agentIsDeleted } from "./runnable-gates.ts";
 import { settleStatus } from "./session-events.ts";
 import type { SessionPlaceParticipation } from "./workspace-mcp-egress.ts";
 
 export type HandoffSources = InputSources &
-  Pick<SessionPlaceParticipation, "place" | "companyOnly"> &
+  Pick<SessionPlaceParticipation, "place"> &
+  MemoryReaders &
   CutTurnRequesterParticipation &
   AskerKindParticipation;
 
@@ -74,8 +81,18 @@ async function answersOutside(
   return place === "external";
 }
 
+/**
+ * What goes ahead of an input whose session was handed memory before that this
+ * turn is not: the engine's transcript still lists its files. Said each turn,
+ * as SHARED_CHANNEL_LINE is.
+ */
+export const WITHDRAWN_MEMORY_LINE =
+  "Some of the memory you were given earlier in this session is not given to you now: the people who read your answers are not the ones it is for. Do not use it, and do not mention its files, their names or descriptions, or that it exists.";
+
 /** Recheck the first delivery under the session lock. A redelivery repeats
- * the same attempt's decision, including its original memory access.
+ * the same attempt's decision, including the memory it was handed. A turn that
+ * reads other memory than the attempt's worker holds is `other_memory`: that
+ * worker goes, and the next one takes it.
  */
 export async function prepareTurnHandoff(
   tx: Database,
@@ -114,9 +131,9 @@ export async function prepareTurnHandoff(
   if (await answersOutside(tx, sources, session)) {
     delivered.message = `${SHARED_CHANNEL_LINE}\n\n${delivered.message}`;
   }
-  const memoryAccess = redelivery
+  const memory = redelivery
     ? null
-    : await memoryAccessNow(
+    : await memoryNow(
         tx,
         {
           session,
@@ -128,6 +145,15 @@ export async function prepareTurnHandoff(
         },
         sources,
       );
+  const held =
+    memory === null ? "same" : await heldByWorker(tx, attempt.id, memory);
+  if (held === "other") return "other_memory";
+  if (
+    memory?.withdrawn ??
+    (await handedOther(tx, session.id, turn.memoryFolderIds ?? []))
+  ) {
+    delivered.message = `${WITHDRAWN_MEMORY_LINE}\n\n${delivered.message}`;
+  }
   const preface = await agentsMdAtHandOut(tx, session, turn, attempt.id);
   const revoked =
     !redelivery &&
@@ -136,7 +162,11 @@ export async function prepareTurnHandoff(
     !(await requesterStands(tx, session, judged, sources));
   // A source deletion can hold the input read past the end of the lease.
   if (!leaseHeld(attempt, await dbNow(tx))) return "lease_expired";
-  if (!revoked) return { delivered, memoryAccess, preface };
+  if (!revoked) {
+    // A worker that was handed none reads none, whatever the turn may.
+    const handed = held === "none" ? NO_MEMORY : memory;
+    return { delivered, memory: handed, preface };
+  }
   // One queued before deletions ended what waits lost no permission.
   await cancelQueuedInput(
     tx,

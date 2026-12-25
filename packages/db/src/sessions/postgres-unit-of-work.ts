@@ -88,6 +88,7 @@ import {
   requesterAuthOf,
   sessionCostsSeen,
   sessionReach,
+  sessionsOnlyViewedBy,
   startReach,
   writeStartShare,
 } from "../access-control/index.ts";
@@ -482,12 +483,14 @@ export function createPostgresSessionUnitOfWork(
         if (
           forkSource !== undefined &&
           // A fork runs its source's agent, whose use is held above.
-          (await lockSessionReach(
+          ((await lockSessionReach(
             tx,
             requester,
             forkSource,
             usage?.allowed === true,
-          )) !== "ok"
+          )) !== "ok" ||
+            (await sessionsOnlyViewedBy(tx, [forkSource.id], requester)).size >
+              0)
         ) {
           return { outcome: "fork_not_copied", status: null };
         }
@@ -886,6 +889,14 @@ export function createPostgresSessionUnitOfWork(
           )) !== "ok"
         ) {
           return { outcome: "not_found" };
+        }
+        if (
+          platform === undefined &&
+          // A routine reads nothing: its session is its own.
+          requester.routineId === null &&
+          (await sessionsOnlyViewedBy(tx, [sessionId], requester)).size > 0
+        ) {
+          return { outcome: "actor_inactive" };
         }
         if (!previewHeld) {
           return { outcome: "preview_refused" };

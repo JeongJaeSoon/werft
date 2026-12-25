@@ -4,7 +4,10 @@ import type {
 } from "@werft-ai/platform";
 import { publicStatus } from "@werft-ai/platform";
 import { eq } from "drizzle-orm";
-import { actorStillMember } from "../access-control/index.ts";
+import {
+  actorStillMember,
+  sessionsOnlyViewedBy,
+} from "../access-control/index.ts";
 import { transactionWithBindingRetry } from "../control-shared.ts";
 import { dbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
@@ -30,6 +33,19 @@ export function renameAtomic(
       attempt,
     });
     if (!session) return { outcome: "not_found" };
+    const { actor } = input.principal;
+    if (
+      actor?.workspaceId &&
+      (
+        await sessionsOnlyViewedBy(tx, [sessionId], {
+          userId: actor.userId ?? null,
+          apiKeyId: actor.apiKeyId ?? null,
+          keyAgentId: actor.agentId ?? null,
+        })
+      ).size > 0
+    ) {
+      return { outcome: "actor_inactive" };
+    }
     const now = controlClock(input.now, startedAt);
     // Kept as the user's even when it matches: a generated title arriving
     // after this must not replace a title the user confirmed.

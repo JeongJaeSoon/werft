@@ -10,12 +10,16 @@ import {
   type UserId,
   type WorkspaceId,
 } from "@werft-ai/contracts";
-import type {
-  MemoryHandedFile,
-  MemoryService,
-  MemoryTurnRef,
-  Principal,
+import {
+  createMemoryService,
+  type MemoryHandedFile,
+  type MemoryService,
+  type MemoryStore,
+  type MemoryTurnRef,
+  type Principal,
+  type SessionViewer,
 } from "@werft-ai/platform";
+import { memoryFoldersOf } from "../memory/index.ts";
 import { eraseMemoryRevision } from "../memory/memory-store.ts";
 import type { Database } from "../queries.ts";
 import {
@@ -23,6 +27,7 @@ import {
   conversations,
   conversationTurns,
 } from "../schema.ts";
+import { fixtureTeam } from "./fixture-team.ts";
 import { teamPerson } from "./people.ts";
 import {
   makeFixtureRelease,
@@ -31,11 +36,79 @@ import {
 } from "./spec-pins.ts";
 
 /**
+ * The folders of the agent for a session its managing team alone sees, as
+ * `teamSession` makes them: it reads both, and writes the team's.
+ */
+export async function teamFolders(
+  db: Database,
+  agent: { workspaceId: string; agentId: string },
+) {
+  const [everyone, team] = await memoryFoldersOf(db, agent, [
+    { kind: "everyone" },
+    { kind: "team", teamId: await fixtureTeam(db, agent.workspaceId) },
+  ]);
+  if (everyone === undefined || team === undefined) {
+    throw new Error("the agent has no such folders");
+  }
+  return { read: [everyone.id, team.id], write: team.id };
+}
+
+const inTeam = <T extends { path: string }>(file: T): T => ({
+  ...file,
+  path: `team/${file.path}`,
+});
+
+/**
+ * The memory service as the turns of a team's session use it: every file is
+ * of the team's folder, and is named by its path there alone.
+ */
+export function teamMemory(db: Database, store: MemoryStore) {
+  const service = createMemoryService(store);
+  return {
+    ...service,
+    async harvest(
+      ...[turn, files, unread = []]: Parameters<MemoryService["harvest"]>
+    ): ReturnType<MemoryService["harvest"]> {
+      const result = await service.harvest(
+        turn,
+        files.map(inTeam),
+        // A folder that could not be listed is of no folder.
+        unread.map((file) => (file.path === "(turn)" ? file : inTeam(file))),
+      );
+      return "refused" in result
+        ? result
+        : {
+            files: result.files.map((file) => ({
+              ...file,
+              path: file.path.replace(/^team\//, ""),
+            })),
+          };
+    },
+    /** The files of the team's folder. */
+    async folder(workspaceId: WorkspaceId, agentId: AgentId) {
+      const { write } = await teamFolders(db, { workspaceId, agentId });
+      return store.files([write]);
+    },
+    /** Marks the attempt handed the team's folders, with these files. */
+    async mount(
+      agent: { workspaceId: string; agentId: string },
+      attemptId: AttemptId,
+      files: Parameters<MemoryStore["recordMount"]>[2] = [],
+    ) {
+      const { read } = await teamFolders(db, agent);
+      await store.recordMount(attemptId, read, files);
+    },
+  };
+}
+
+export type TeamMemory = ReturnType<typeof teamMemory>;
+
+/**
  * Where a scene runs: the memory service over a database, and that
  * database's own query, so that one scene runs on PGlite and on PostgreSQL.
  */
 export type MemorySceneHarness = {
-  memory: MemoryService;
+  memory: TeamMemory;
   db: Database;
   workspaceId: WorkspaceId;
   query(
@@ -68,24 +141,26 @@ export async function agentOf(h: MemorySceneHarness) {
     [agentId],
   );
   const asker = await teamPerson(h.db, h.workspaceId);
+  const agent = { workspaceId: h.workspaceId, agentId };
+  const folders = await teamFolders(h.db, agent);
   const session = async () => {
     const sessionId = randomUUID() as SessionId;
     await h.query(
-      `INSERT INTO sessions (id, owner_id, workspace_id, agent_release_id, repository_mode, ${SESSION_PIN_SQL_COLUMNS}) VALUES ($1, $2::text, $2::uuid, $3, 'none', ${sessionPinSqlValues()})`,
-      [sessionId, h.workspaceId, releaseId],
+      `INSERT INTO sessions (id, owner_id, workspace_id, agent_release_id, created_by_user_id, repository_mode, ${SESSION_PIN_SQL_COLUMNS}) VALUES ($1, $2::text, $2::uuid, $3, $4, 'none', ${sessionPinSqlValues()})`,
+      [sessionId, h.workspaceId, releaseId, asker],
     );
     const attemptId = `att_${randomUUID()}` as AttemptId;
     await h.query(
       "INSERT INTO attempts (id, session_id, execution_id, lease_epoch, execution_generation, auth_revision, state, lease_expires_at) VALUES ($1, $2, 'exe', 1, 1, 0, 'running', now())",
       [attemptId, sessionId],
     );
-    await h.memory.recordMount(attemptId, []);
+    await h.memory.mount(agent, attemptId);
     let sequence = 0;
     const turn = async (): Promise<MemoryTurnRef> => {
       sequence += 1;
       await h.query(
-        "INSERT INTO turns (session_id, sequence, message, status, memory_access, attempt_id, requester_kind, requester_id) VALUES ($1, $2, 'hi', 'completed', 'read_write', $3, 'user', $4)",
-        [sessionId, sequence, attemptId, asker],
+        "INSERT INTO turns (session_id, sequence, message, status, memory_access, memory_folder_ids, memory_write_folder_id, attempt_id, requester_kind, requester_id) VALUES ($1, $2, 'hi', 'completed', 'read_write', $5, $6, $3, 'user', $4)",
+        [sessionId, sequence, attemptId, asker, folders.read, folders.write],
       );
       return { agentId, sessionId, attemptId, turn: sequence };
     };
@@ -128,7 +203,22 @@ export async function agentOf(h: MemorySceneHarness) {
         [agentId],
       )
     ).rows.map((row) => `${row.path} ${row.reason}`);
-  return { agentId, session, fileNow, documentId, revisions, refusals };
+  /** One of the managing team: who is told of the team's files. */
+  const viewer: SessionViewer = {
+    userId: asker,
+    apiKeyId: null,
+    agentIds: [agentId],
+  };
+  return {
+    agentId,
+    asker,
+    viewer,
+    session,
+    fileNow,
+    documentId,
+    revisions,
+    refusals,
+  };
 }
 
 /**
@@ -655,6 +745,7 @@ function eraseScene(person: () => Principal): MemoryScene {
           documentId: await agent.documentId(path),
           revision,
           erasedBy: person().actor?.userId as UserId,
+          viewer: agent.viewer,
         });
         erased.push(done.outcome);
       }
@@ -730,6 +821,7 @@ function erasedBaseScene(person: () => Principal): MemoryScene {
         documentId: await agent.documentId("plan.md"),
         revision: 1,
         erasedBy: person().actor?.userId as UserId,
+        viewer: agent.viewer,
       });
       const answered = await h.memory.harvest(await a.turn(), [
         put("plan.md", "# Plan\n- a\n", 1),

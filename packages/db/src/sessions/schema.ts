@@ -626,6 +626,11 @@ export const turns = pgTable(
     // judged once when the turn is handed out; harvesting reads this, never
     // the worker's word. Null when nothing judged it.
     memoryAccess: text("memory_access"),
+    // The memory folders it was handed (`memory_folders`), and the one of them
+    // it may write; a record, not keys. Null `memory_folder_ids` beside an
+    // access other than `off`: handed the agent's one folder of before.
+    memoryFolderIds: uuid("memory_folder_ids").array(),
+    memoryWriteFolderId: uuid("memory_write_folder_id"),
     // sha256 of the agent instructions it was handed out under; null: none.
     agentsMdDigest: text("agents_md_digest"),
     // The turn right before, which its worker's lost lease cut off, as the

@@ -41,6 +41,7 @@ import {
   MEMORY_HARVEST_REFUSAL_REASON_VALUES,
   MEMORY_HARVEST_TURN_REFUSAL_VALUES,
   memoryAccessSchema,
+  memoryFolderNameSchema,
   memoryPathSchema,
 } from "../domain/memory.ts";
 import { AGENT_DESCRIPTION_MAX_LENGTH } from "../shared/agent-card.ts";
@@ -760,6 +761,10 @@ export const nextInputResponseSchema = z.object({
       // an older API handed out, whose place nobody judged. Absent from a
       // control host that predates it; the worker then keeps the folder closed.
       memory_access: memoryAccessSchema.optional(),
+      // The one folder of `/memory-files`' `folders` a `read_write` turn
+      // writes: the worker opens no other. Absent for any other turn, and
+      // from a control host that predates it, whose folder is one whole.
+      memory_folder: memoryFolderNameSchema.optional(),
       // How long this turn may go with no model request and no tool output
       // before the worker ends it `turn_stalled`, read again every turn so a
       // saved change needs no new launch. Absent from a control host that
@@ -1222,18 +1227,21 @@ export const repositoryPinsResponseSchema = z
   .object({ pins: z.array(repositoryPinSchema).max(REPOSITORY_PINS_MAX) })
   .strict();
 
-// One file of an agent's memory folder as an attempt mounts it: its path
-// under the folder, and the revision its body is.
+// One file of an agent's memory as an attempt mounts it: the folder it is in
+// (one of the answer's `folders`), its path under that, and the revision its
+// body is.
 export const memoryFolderFileSchema = z.object({
+  folder: memoryFolderNameSchema.optional(),
   path: memoryPathSchema,
   revision: z.number().int().positive(),
   body_sha256: sha256HexSchema,
   body: z.string(),
 });
-// The agent's memory folder as it stands now, for the attempt to lay out
-// before its engine starts; the server keeps which revisions it handed over.
-// Empty while the agent's memory is off. Called only by a worker that
-// announced `agent_memory`, on a claim that carried it.
+// The folders of the agent's memory the attempt's next turn may read, as they
+// stand now, for the attempt to lay out before its engine starts; the server
+// keeps which folders and revisions it handed over. Empty when that turn may
+// read none. Called only by a worker that announced `agent_memory`, on a
+// claim that carried it.
 export const memoryFilesRequestSchema = workerScopeSchema.strict();
 
 /** How many files a turn hands in without their bodies, at most. */
@@ -1257,7 +1265,12 @@ export const memoryDroppedSchema = z.object({
   paths: z.array(memoryHarvestPathSchema).max(MEMORY_DROPPED_MAX_PATHS),
   more: z.number().int().min(0).max(MEMORY_DROPPED_MORE_MAX),
 });
+// `folders` names every folder handed over, those with no file too, and
+// `index` is the index file the server writes over them. Both absent from a
+// control host that predates them, whose files are one folder's.
 export const memoryFilesResponseSchema = z.object({
+  folders: z.array(memoryFolderNameSchema).optional(),
+  index: z.string().optional(),
   files: z.array(memoryFolderFileSchema),
   dropped: memoryDroppedSchema.optional(),
 });

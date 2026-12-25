@@ -14,9 +14,10 @@ import {
   checkMemoryFile,
   type DeletionRecords,
   lineUpMemoryFile,
-  lowestMemoryAccess,
+  MEMORY_FOLDER_DIRECTORIES,
   MEMORY_INDEX_PATH,
   type MemoryDeletionRecord,
+  type MemoryFolderDirectory,
   type MemoryHarvestFileResult,
   type MemoryHarvestResult,
   type MemoryTurnRef,
@@ -50,17 +51,19 @@ import {
 } from "../schema.ts";
 import {
   type MemoryReaders,
-  memoryAccessSince,
+  memorySince,
   memoryTurnOf,
 } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import {
   type FolderRow,
-  folderRows,
+  folderForWriting,
   lockFolder,
+  refusalKey,
   revisionBody,
   revisionText,
   sha256,
+  staysIn,
 } from "./folder.ts";
 
 /**
@@ -159,6 +162,8 @@ async function recordRefusal(
     path: string;
     bodySha256: string;
     reason: MemoryHarvestRefusalReason | MemoryHarvestTurnRefusal;
+    /** The folder the file is for; null for a turn refused whole. */
+    folderId: string | null;
     /** How a body over the size limit came, when it was not handed in so. */
     way?: "merged" | "held_apart";
   },
@@ -176,8 +181,12 @@ async function recordRefusal(
       ...values,
       workspaceId: input.workspaceId,
       agentId: input.turn.agentId,
+      folderId: input.folderId,
       path: refusalPath(input.path),
-      bodySha256: input.bodySha256,
+      bodySha256:
+        input.folderId === null
+          ? input.bodySha256
+          : refusalKey(input.folderId, input.bodySha256),
     })
     .onConflictDoUpdate({
       target: [
@@ -208,6 +217,9 @@ type HarvestTurn = {
   ref: MemoryTurnRef;
   row: HarvestTurnRow;
   workspaceId: string;
+  /** The one folder it writes, and what its worker names it. */
+  folderId: string;
+  directory: MemoryFolderDirectory;
   sources: SourceSet;
   /** Why every body it hands in is refused, whatever the body holds. */
   whole: MemoryHarvestRefusalReason | null;
@@ -235,6 +247,7 @@ async function judgedTurn(
       await recordRefusalAlone(tx, {
         workspaceId,
         turn: { ...ref, agentId: row.agentId as AgentId },
+        folderId: null,
         path: MEMORY_HARVEST_WHOLE_TURN_PATH,
         bodySha256: sha256(`${ref.sessionId}:${ref.turn}`),
         reason: refused,
@@ -249,20 +262,29 @@ async function judgedTurn(
     agent_access: string | null;
     ceiling: string | null;
   }>(await tx.execute(sql`SELECT ${memoryLevelsOf(ref.agentId, workspaceId)}`));
+  // Whatever the turn's row says, its place is judged again: who reads it or
+  // asked for it may have changed while it ran. It still writes only the
+  // folder it was handed to write, and only while all it was handed is still
+  // for the people who read that folder.
+  const now = await memorySince(tx, ref.sessionId, ref.turn, readers);
+  const write =
+    now.write !== null &&
+    now.write.id === row.writeFolderId &&
+    row.folderIds?.every((id) => now.read.some((one) => one.id === id)) === true
+      ? now.write
+      : null;
   const refused = memoryHarvestRefusal({
     agentId: ref.agentId,
     sessionAgentId: row.agentId as AgentId | null,
     agentAccess: (levels?.agent_access ?? "off") as MemoryAccess,
     ceiling: (levels?.ceiling ?? "read_write") as MemoryAccess,
-    // Whatever the turn's row says, its place is judged again: who reads it
-    // or asked for it may have changed while it ran.
-    turnAccess: lowestMemoryAccess(
-      (row.memoryAccess ?? "off") as MemoryAccess,
-      await memoryAccessSince(tx, ref.sessionId, ref.turn, readers),
-    ),
+    turnAccess:
+      write === null ? "off" : ((row.memoryAccess ?? "off") as MemoryAccess),
     mounted: row.mounted,
   });
-  if (refused !== null) return refusedWhole(refused);
+  if (refused !== null || write === null) {
+    return refusedWhole(refused ?? "turn_not_read_write");
+  }
 
   const sources = sourceSetOf(row.sources);
   const whole: MemoryHarvestRefusalReason | null = sources.overflow
@@ -275,8 +297,25 @@ async function judgedTurn(
         })) !== null
       ? "source_deleted"
       : null;
-  return { ref, row, workspaceId, sources, whole };
+  return {
+    ref,
+    row,
+    workspaceId,
+    folderId: write.id,
+    directory: MEMORY_FOLDER_DIRECTORIES[write.key.kind],
+    sources,
+    whole,
+  };
 }
+
+/** A file as its worker named it, which its answer is given under. */
+const named = (file: { directory: string | null; path: string }) =>
+  file.directory === null ? file.path : `${file.directory}/${file.path}`;
+
+const answerTo = (
+  file: { directory: string | null; path: string },
+  result: MemoryHarvestFileResult,
+): MemoryHarvestFileResult => ({ ...result, path: named(file) });
 
 /**
  * The same request of the same turn is that request sent again, its answer
@@ -296,9 +335,9 @@ function harvestRequest(
     turnId: ref.turn,
     requestSha256: sha256(
       JSON.stringify([
-        sorted.map((file) => [file.path, file.baseRevision, file.body]),
+        sorted.map((file) => [named(file), file.baseRevision, file.body]),
         unread.map((file) => [
-          file.path,
+          named(file),
           file.bytes,
           file.bodySha256,
           file.reason,
@@ -331,13 +370,15 @@ async function answerAgain(
   const again: MemoryHarvestFileResult[] = [];
   for (const [at, file] of sorted.entries()) {
     const kept = answered.answer[at];
-    if (kept !== undefined) again.push(await answeredAgain(tx, file, kept));
+    if (kept !== undefined) {
+      again.push(answerTo(file, await answeredAgain(tx, file, kept)));
+    }
   }
   return {
     files: [
       ...again,
       ...unread.map((file) => ({
-        path: file.path,
+        path: named(file),
         outcome: "refused" as const,
         reason: file.reason,
       })),
@@ -362,6 +403,7 @@ async function refuseFile(
   await recordRefusal(db, {
     workspaceId: turn.workspaceId,
     turn: turn.ref,
+    folderId: turn.folderId,
     path,
     bodySha256: sha256(body),
     reason,
@@ -499,8 +541,9 @@ async function harvestBody(
     await db.insert(memoryDocuments).values({
       id: documentId,
       workspaceId: turn.workspaceId,
-      scope: "agent",
+      scope: "folder",
       agentId: turn.ref.agentId,
+      folderId: turn.folderId,
       path,
       state: "quarantined",
     });
@@ -522,6 +565,7 @@ async function harvestBody(
   await db
     .update(memoryDocuments)
     .set({
+      ...staysIn(doc),
       state: write.to,
       ...(write.written ? { currentRevision: revision } : {}),
     })
@@ -551,6 +595,7 @@ async function harvestBody(
   }
   const kept: FolderRow = {
     id: documentId,
+    folderId: turn.folderId,
     path,
     state: write.to,
     currentRevision: write.written ? revision : (doc?.currentRevision ?? null),
@@ -603,6 +648,9 @@ async function harvestFileAlone(
 ): Promise<FileOutcome> {
   const body = file.body;
   try {
+    if (file.directory !== turn.directory) {
+      return await refuseFile(tx, turn, named(file), body ?? "", "path");
+    }
     return await tx.transaction((savepoint) =>
       body === null
         ? harvestDeletion(
@@ -617,6 +665,7 @@ async function harvestFileAlone(
     await recordRefusalAlone(tx, {
       workspaceId: turn.workspaceId,
       turn: turn.ref,
+      folderId: turn.folderId,
       path: file.path,
       bodySha256: sha256(body ?? ""),
       reason: "check_failed",
@@ -645,10 +694,15 @@ export async function harvestIn(
   if ("refused" in turn) return turn;
 
   await lockFolder(tx, ref.agentId);
-  const rows = await folderRows(tx, turn.workspaceId, ref.agentId);
+  const rows = await folderForWriting(
+    tx,
+    turn.workspaceId,
+    ref.agentId,
+    turn.folderId,
+  );
   const folder = new Map(rows.map((one) => [one.path, one]));
   const sorted = [...files].sort((a, b) =>
-    a.path < b.path ? -1 : a.path > b.path ? 1 : 0,
+    named(a) < named(b) ? -1 : named(a) > named(b) ? 1 : 0,
   );
   const request = harvestRequest(ref, sorted, unread);
   const again = await answerAgain(tx, request, sorted, unread);
@@ -666,7 +720,7 @@ export async function harvestIn(
       });
     }
     if (outcome.row !== undefined) folder.set(file.path, outcome.row);
-    results.push(outcome.result);
+    results.push(answerTo(file, outcome.result));
     answers.push(storedMemoryHarvestAnswer(outcome.result, outcome.documentId));
   }
   // A file handed in without its body is recorded as not taken, under the
@@ -675,11 +729,17 @@ export async function harvestIn(
     await recordRefusalAlone(tx, {
       workspaceId: turn.workspaceId,
       turn: ref,
-      path: file.path,
+      // A folder that could not be listed is the turn's one line.
+      folderId: file.directory === null ? null : turn.folderId,
+      path: file.directory === turn.directory ? file.path : named(file),
       bodySha256: file.bodySha256,
       reason: file.reason,
     });
-    results.push({ path: file.path, outcome: "refused", reason: file.reason });
+    results.push({
+      path: named(file),
+      outcome: "refused",
+      reason: file.reason,
+    });
   }
   // Only a session's last turn hands in: its earlier turns' answers go.
   await tx

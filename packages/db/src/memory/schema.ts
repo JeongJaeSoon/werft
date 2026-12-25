@@ -1,6 +1,7 @@
 import {
   MEMORY_ACCESS_VALUES,
   MEMORY_BODY_MAX_BYTES,
+  MEMORY_FOLDER_KIND_VALUES,
   MEMORY_HARVEST_REFUSAL_CAUSE_VALUES,
   MEMORY_HARVEST_REFUSAL_REASON_VALUES,
   MEMORY_HARVEST_TURN_REFUSAL_VALUES,
@@ -10,6 +11,7 @@ import {
   MEMORY_STATE_VALUES,
   MEMORY_TITLE_MAX_LENGTH,
   MEMORY_TOMBSTONE_KIND_VALUES,
+  type MemoryFolderKind,
   type MemoryHarvestRefusalCause,
 } from "@werft-ai/contracts";
 import type {
@@ -34,15 +36,64 @@ import {
   uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
-import { agents, attempts, sessions, users, workspaces } from "../schema.ts";
+import {
+  agents,
+  attempts,
+  memberTeams,
+  sessions,
+  users,
+  workspaces,
+} from "../schema.ts";
 import { oneDimensional } from "../schema-shared.ts";
 import { sqlLiterals } from "../sql-literals.ts";
 
 const SHA256_HEX_SQL = sql.raw(`'^[0-9a-f]{64}$'`);
 
-// Agent memory: a document is one file of an agent's memory folder
-// (`scope = 'agent'`, `path`), its revisions the file's history. The other
-// scopes, the lineage columns and the candidate tables below are from an
+// The folders of an agent's memory, each made when a turn first needs it.
+// `key` is `memoryFolderKeyText` of the columns beside it. The people, team
+// and channel are kept when they go: the folder stays, read by nobody.
+export const memoryFolders = pgTable(
+  "memory_folders",
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    workspaceId: uuid("workspace_id").notNull(),
+    agentId: uuid("agent_id").notNull(),
+    kind: text().$type<MemoryFolderKind>().notNull(),
+    key: text().notNull(),
+    teamId: uuid("team_id").references(() => memberTeams.id),
+    userId: uuid("user_id").references(() => users.id),
+    slackTeamId: text("slack_team_id"),
+    channelId: text("channel_id"),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    unique("memory_folders_agent_key").on(table.agentId, table.key),
+    foreignKey({
+      name: "memory_folders_agent_fk",
+      columns: [table.workspaceId, table.agentId],
+      foreignColumns: [agents.workspaceId, agents.id],
+    }),
+    check(
+      "memory_folders_kind_check",
+      sql`${table.kind} IN (${sqlLiterals(MEMORY_FOLDER_KIND_VALUES)})`,
+    ),
+    check(
+      "memory_folders_key_check",
+      sql`(${table.teamId} IS NOT NULL) = (${table.kind} = 'team') AND (${table.userId} IS NOT NULL) = (${table.kind} = 'person') AND (${table.slackTeamId} IS NOT NULL) = (${table.kind} IN ('channel', 'shared_channel')) AND (${table.channelId} IS NOT NULL) = (${table.kind} IN ('channel', 'shared_channel')) AND ${table.key} = CASE ${table.kind}
+        WHEN 'everyone' THEN 'everyone'
+        WHEN 'team' THEN 'team:' || ${table.teamId}
+        WHEN 'person' THEN 'person:' || ${table.userId}
+        ELSE ${table.kind} || ':' || ${table.slackTeamId} || ':' || ${table.channelId} END`,
+    ),
+  ],
+);
+
+// Agent memory: a document is one file of one of an agent's folders
+// (`scope = 'folder'`, `folder_id`, `path`), its revisions the file's
+// history. One of scope `agent` is from when an agent had one folder. The
+// other scopes, the lineage columns and the candidate tables below are from an
 // earlier design and are not written.
 export const memoryDocuments = pgTable(
   "memory_documents",
@@ -58,7 +109,14 @@ export const memoryDocuments = pgTable(
     sessionOwnerId: text("session_owner_id"),
     subjectUserId: uuid("subject_user_id").references(() => users.id),
     agentId: uuid("agent_id"),
-    // Relative to the agent's memory folder (`memoryPathSchema`).
+    // Which of the agent's folders the file is in. Null for one from before
+    // there were several whose one place is not known: no session reads it.
+    folderId: uuid("folder_id").references((): AnyPgColumn => memoryFolders.id),
+    // Of an `agent` file put in a folder since: its last revision then. A
+    // later one was written by a release that knows no folders, from anywhere,
+    // so the file is not the folder's any more (`inFolder`).
+    sortedRevision: integer("sorted_revision"),
+    // Relative to that folder (`memoryPathSchema`).
     path: text(),
     state: text().notNull(),
     currentRevision: integer("current_revision"),
@@ -116,7 +174,15 @@ export const memoryDocuments = pgTable(
         WHEN 'personal' THEN ${table.sessionId} IS NULL AND ${table.subjectUserId} IS NOT NULL AND ${table.agentId} IS NULL
         WHEN 'agent' THEN ${table.sessionId} IS NULL AND ${table.subjectUserId} IS NULL AND ${table.agentId} IS NOT NULL
         WHEN 'workspace' THEN ${table.sessionId} IS NULL AND ${table.subjectUserId} IS NULL AND ${table.agentId} IS NULL
+        WHEN 'folder' THEN ${table.sessionId} IS NULL AND ${table.subjectUserId} IS NULL AND ${table.agentId} IS NOT NULL
         ELSE false END`,
+    ),
+    check(
+      "memory_documents_folder_check",
+      sql`CASE ${table.scope}
+        WHEN 'folder' THEN ${table.folderId} IS NOT NULL AND ${table.sortedRevision} IS NULL
+        WHEN 'agent' THEN (${table.folderId} IS NULL) = (${table.sortedRevision} IS NULL)
+        ELSE ${table.folderId} IS NULL AND ${table.sortedRevision} IS NULL END`,
     ),
     check(
       "memory_documents_active_revision_check",
@@ -124,11 +190,14 @@ export const memoryDocuments = pgTable(
     ),
     check(
       "memory_documents_path_check",
-      sql`(${table.path} IS NULL) = (${table.scope} <> 'agent') AND (${table.path} IS NULL OR (char_length(${table.path}) <= ${sql.raw(String(MEMORY_TITLE_MAX_LENGTH))} AND ${table.path} ~ ${sql.raw(`'^[^/\\\\]+(/[^/\\\\]+){0,${MEMORY_PATH_MAX_DEPTH - 1}}$'`)} AND ${table.path} ~ '\\.md$' AND ${table.path} !~ '(^|/)\\.\\.?(/|$)'))`,
+      sql`(${table.path} IS NULL) = (${table.scope} NOT IN ('agent', 'folder')) AND (${table.path} IS NULL OR (char_length(${table.path}) <= ${sql.raw(String(MEMORY_TITLE_MAX_LENGTH))} AND ${table.path} ~ ${sql.raw(`'^[^/\\\\]+(/[^/\\\\]+){0,${MEMORY_PATH_MAX_DEPTH - 1}}$'`)} AND ${table.path} ~ '\\.md$' AND ${table.path} !~ '(^|/)\\.\\.?(/|$)'))`,
     ),
-    uniqueIndex("memory_documents_agent_path_uniq")
+    uniqueIndex("memory_documents_agent_file_uniq")
       .on(table.workspaceId, table.agentId, table.path)
-      .where(sql`${table.path} IS NOT NULL`),
+      .where(sql`${table.scope} = 'agent'`),
+    uniqueIndex("memory_documents_folder_path_uniq")
+      .on(table.folderId, table.path)
+      .where(sql`${table.folderId} IS NOT NULL`),
     check(
       "memory_documents_arrays_check",
       sql`${oneDimensional(table.ancestorIds)} AND ${oneDimensional(table.personalSubjects)} AND NOT (${table.id} = ANY(${table.ancestorIds}))`,
@@ -419,7 +488,7 @@ export const memoryPromotions = pgTable(
     }).onDelete("cascade"),
     check(
       "memory_promotions_target_scope_check",
-      sql`${table.targetScope} IN (${sqlLiterals(MEMORY_SCOPE_VALUES.filter((scope) => scope !== "session"))})`,
+      sql`${table.targetScope} IN (${sqlLiterals(MEMORY_SCOPE_VALUES.filter((scope) => scope !== "session" && scope !== "folder"))})`,
     ),
     check(
       "memory_promotions_source_check",
@@ -558,6 +627,10 @@ export const memoryHarvestRefusals = pgTable(
     cause: text().$type<MemoryHarvestRefusalCause>(),
     sessionId: uuid("session_id"),
     turnId: bigint("turn_id", { mode: "number" }),
+    // The folder the file was for, which `path` is relative to and
+    // `body_sha256` then takes in: the same file refused for two folders is
+    // two rows. Null for a turn refused whole and from before the folders.
+    folderId: uuid("folder_id").references(() => memoryFolders.id),
     firstAt: timestamp("first_at", { withTimezone: true })
       .notNull()
       .defaultNow(),

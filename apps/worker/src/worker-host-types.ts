@@ -215,7 +215,7 @@ export type WorkerHostOptions = {
   memory?: {
     mount(scope: MemoryFilesRequest): Promise<string>;
     earlierDropped(): MemoryDropped | undefined;
-    turnStarts(access: MemoryAccess | undefined): void;
+    turnStarts(access: MemoryAccess | undefined, writes?: string): void;
     harvest(
       scope: Omit<MemoryHarvestRequest, "files" | "unread">,
     ): Promise<MemoryHarvested>;

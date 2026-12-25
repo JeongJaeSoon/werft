@@ -72,6 +72,10 @@ export {
   teamKeepsAdmin,
 } from "./managing-team-keep-one.ts";
 export {
+  memoryFolderToldTo,
+  sessionsOnlyViewedBy,
+} from "./memory-folder-readers.ts";
+export {
   actorStillMember,
   holdWorkspaceSettings,
   lockActorAccount,
@@ -129,6 +133,8 @@ export {
 } from "./session-shares.ts";
 export {
   agentSpans,
+  openedToTeam,
+  openToWorkspace,
   partOf,
   periodAt,
   presentTeamSince,

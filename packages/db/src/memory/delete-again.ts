@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { AgentId } from "@werft-ai/contracts";
 import { type MemoryDeletionRecord, memoryFileMove } from "@werft-ai/platform";
-import { and, eq, isNull, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import { claimDeletionRecord } from "../deletion-records.ts";
 import type { Database } from "../queries.ts";
 import { memoryDocuments, memoryRevisions } from "../schema.ts";
@@ -38,7 +38,7 @@ async function deleteItem(
       and(
         eq(memoryDocuments.workspaceId, record.workspace_id),
         eq(memoryDocuments.id, item.document_id),
-        eq(memoryDocuments.scope, "agent"),
+        inArray(memoryDocuments.scope, ["agent", "folder"]),
       ),
     );
   if (owner?.agentId == null) return;

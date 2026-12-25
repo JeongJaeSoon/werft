@@ -12,7 +12,7 @@ import {
   conversationTopicIdSchema,
   slackTsSchema,
 } from "../domain/conversation.ts";
-import { memoryPathSchema } from "../domain/memory.ts";
+import { memoryFolderNameSchema, memoryPathSchema } from "../domain/memory.ts";
 import { routineScheduleSchema } from "../domain/routine-schedule.ts";
 import { TASK_INTERPRETATION_TEXT_MAX } from "../domain/task.ts";
 import {
@@ -443,14 +443,38 @@ export const conversationRuntimeTurnSchema = z
       .max(CONVERSATION_TURN_DECISION_VALUES.length)
       .optional(),
     /**
-     * The agent's memory folder as it stands when the turn is taken, for a
-     * new session of the topic to read; a conversation turn never writes it.
-     * Absent while the agent's memory is off.
+     * From a control host older than `memory_folders`: the agent's one memory
+     * folder. Parsed so that its turn is not refused, and laid out no more.
      */
     memory: z
       .object({
         files: z.array(
           z.object({ path: memoryPathSchema, body: z.string() }).strict(),
+        ),
+      })
+      .strict()
+      .optional(),
+    /**
+     * The folders of the agent's memory the turn may read, as they stand when
+     * it is taken, for a new session of the topic; a conversation turn never
+     * writes them. `key` stands for those folders: a session started with
+     * another goes on for no turn of it. Only in a turn handed to a runtime
+     * that said it takes the field (`takes`); absent while the agent's memory
+     * is off, and when the turn may read none.
+     */
+    memory_folders: z
+      .object({
+        key: z.string().min(1).max(256),
+        folders: z.array(memoryFolderNameSchema).min(1),
+        index: z.string(),
+        files: z.array(
+          z
+            .object({
+              folder: memoryFolderNameSchema,
+              path: memoryPathSchema,
+              body: z.string(),
+            })
+            .strict(),
         ),
       })
       .strict()
@@ -539,6 +563,7 @@ export const CONVERSATION_TURN_TAKES = [
   "instructions_notice",
   "instructions_bytes",
   "beats_at_once",
+  "memory_folders",
 ] as const;
 export type ConversationTurnTake = (typeof CONVERSATION_TURN_TAKES)[number];
 

@@ -1,4 +1,3 @@
-import { existsSync } from "node:fs";
 import {
   CHANNEL_READ_TOOL_VALUES,
   type ChannelReadTool,
@@ -22,7 +21,7 @@ import type {
   RuntimeModule,
   RuntimeProcessObserver,
 } from "@werft-ai/runtime-core";
-import { MemoryFolder, memoryFolderPath } from "../memory-folder.ts";
+import { MemoryFolder } from "../memory-folder.ts";
 import {
   type ConversationTools,
   REPOSITORY_READ_INSTRUCTIONS,
@@ -124,6 +123,8 @@ const startedFor = (turn: ConversationRuntimeTurn) =>
     turnDecisionTools(turn),
     turnRepositoryReadTools(turn),
     turnChannelReadTools(turn),
+    // Its folders are laid out as it starts, and its engine keeps their index.
+    turn.memory_folders?.key,
   ]);
 
 /** The platform's word to a turn's engine: with repository reads, how to read. */
@@ -161,29 +162,27 @@ function goesOn(
     session.startedFor === startedFor(turn) &&
     // No check, or one that could not be made, drops it.
     turn.topic_session === "keep" &&
-    // One started with the memory folder is not for a turn that has none.
-    (turn.memory !== undefined ||
-      !existsSync(memoryFolderPath(session.directory.home))) &&
     session.bytes + bytesOf(continuedText(turn)) + TURN_OVERHEAD_BYTES <=
       maxBytes
   );
 }
 
 /**
- * The agent's memory folder for a new session of the topic: laid out closed,
- * as the turn carries it, and never opened, since a conversation turn only
- * reads it. A folder that cannot be laid out is left out, and the session
- * runs without it. A session the topic keeps goes on with the folder as it
- * was first laid out: laying it out again for each turn belongs with a
- * conversation turn that can write it.
+ * The folders of the agent's memory for a new session of the topic: laid out
+ * closed, as the turn carries them, and never opened, since a conversation
+ * turn only reads them. What cannot be laid out is left out, and the session
+ * runs without it. A session the topic keeps goes on with them as they were
+ * first laid out: laying them out again for each turn belongs with a
+ * conversation turn that can write them.
  */
 function memoryOf(
   directory: TopicSession["directory"],
   turn: ConversationRuntimeTurn,
 ): { memoryDirectory?: string } {
-  if (turn.memory === undefined) return {};
+  if (turn.memory_folders === undefined) return {};
+  const { files, folders, index } = turn.memory_folders;
   try {
-    const folder = new MemoryFolder(directory.home, turn.memory.files);
+    const folder = new MemoryFolder(directory.home, files, { folders, index });
     folder.layOut();
     return { memoryDirectory: folder.path };
   } catch {

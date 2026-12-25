@@ -1,15 +1,19 @@
 import type {
-  AgentId,
   AttemptId,
   ConversationTurnId,
   ConversationTurnScope,
   MemoryDropped,
   SessionId,
-  WorkspaceId,
 } from "@werft-ai/contracts";
 import type { SessionPlaceReaders } from "../sessions/ports/session-place-readers.ts";
 import { maskSecrets } from "../text-checks.ts";
+import { memoryIndexOf } from "./folder-index.ts";
 import { checkMemoryFile } from "./harvest-checks.ts";
+import {
+  type HeldMemoryFolder,
+  MEMORY_FOLDER_DIRECTORIES,
+  type MemoryFolderDirectory,
+} from "./memory-folders.ts";
 import type {
   CheckedMemoryFile,
   MemoryActionResult,
@@ -21,11 +25,34 @@ import type {
   MemoryUnreadFile,
 } from "./ports/memory-store.ts";
 
-export type MemoryHandedFile = Omit<CheckedMemoryFile, "verdict">;
+/** A file or its record as a worker names it: its directory and path in one. */
+export type MemoryHandedFile = Omit<CheckedMemoryFile, "verdict" | "directory">;
+export type MemoryHandedUnread = Omit<MemoryUnreadFile, "directory">;
+
+/** The folders handed to a session's worker or a conversation turn. */
+export type MemoryHandedFolders = {
+  directories: MemoryFolderDirectory[];
+  /** The index file over them, as the server writes it. */
+  index: string;
+  files: (MemoryFile & { directory: MemoryFolderDirectory })[];
+};
+
+const NO_FOLDERS: MemoryHandedFolders = {
+  directories: [],
+  index: "",
+  files: [],
+};
+
+const placed = (named: string) => {
+  const at = named.indexOf("/");
+  return at === -1
+    ? { directory: null, path: named }
+    : { directory: named.slice(0, at), path: named.slice(at + 1) };
+};
 
 /**
  * `readers` asks Slack who reads a turn's answers before the store judges it;
- * without it a Slack channel stays as last kept, and closes the folder once
+ * without it a Slack channel stays as last kept, and closes the folders once
  * that is old.
  */
 export function createMemoryService(
@@ -66,30 +93,58 @@ export function createMemoryService(
     return null;
   }
 
-  async function folder(
-    workspaceId: WorkspaceId,
-    agentId: AgentId,
-  ): Promise<MemoryFile[]> {
-    const files = await store.folder(workspaceId, agentId);
-    // Secret shapes found after a body was taken are masked on the way out.
-    return files.map((file) => ({ ...file, body: maskSecrets(file.body) }));
+  async function handed(
+    folders: readonly HeldMemoryFolder[],
+  ): Promise<MemoryHandedFolders> {
+    if (folders.length === 0) return NO_FOLDERS;
+    const directories = folders.map(
+      ({ key }) => MEMORY_FOLDER_DIRECTORIES[key.kind],
+    );
+    const stored = await store.files(folders.map(({ id }) => id));
+    const files = folders.flatMap(({ id }, at) =>
+      stored
+        .filter((file) => file.folderId === id)
+        .map((file) => ({
+          ...file,
+          directory: directories[at] as MemoryFolderDirectory,
+          // Secret shapes found after a body was taken are masked on the way
+          // out.
+          body: maskSecrets(file.body),
+        })),
+    );
+    return {
+      directories,
+      index: memoryIndexOf(
+        directories.map((directory) => ({
+          directory,
+          files: files.filter((file) => file.directory === directory),
+        })),
+      ),
+      files,
+    };
   }
 
   async function harvest(
     turn: MemoryTurnRef,
     files: readonly MemoryHandedFile[],
-    unread: readonly MemoryUnreadFile[] = [],
+    unread: readonly MemoryHandedUnread[] = [],
   ): Promise<MemoryHarvestResult> {
-    const checked = files.map(
-      (file): CheckedMemoryFile => ({
+    const checked = files.map((file): CheckedMemoryFile => {
+      const at = placed(file.path);
+      return {
         ...file,
+        ...at,
         verdict:
           file.body === null
             ? null
-            : checkMemoryFile({ path: file.path, body: file.body }),
-      }),
+            : checkMemoryFile({ path: at.path, body: file.body }),
+      };
+    });
+    const result = await store.harvest(
+      turn,
+      checked,
+      unread.map((file) => ({ ...file, ...placed(file.path) })),
     );
-    const result = await store.harvest(turn, checked, unread);
     if ("refused" in result) return result;
     // A file handed back holds other sessions' lines: masked as a mounted
     // one is.
@@ -111,9 +166,7 @@ export function createMemoryService(
   }
 
   return {
-    folder,
-
-    /** Whether an attempt of the session lays a folder out: its agent's memory is on. */
+    /** Whether an attempt of the session lays folders out: its agent's memory is on. */
     async sessionMounts(sessionId: SessionId): Promise<boolean> {
       const agent = await store.sessionAgent(sessionId);
       return agent !== null && agent.access !== "off";
@@ -123,52 +176,55 @@ export function createMemoryService(
     settleReaders,
 
     /**
-     * The folder an attempt of the session lays out, with the revisions
-     * handed over kept as its mount; empty when the turn it takes next may
-     * not read it.
+     * The folders an attempt of the session lays out: those the turn it takes
+     * next may read, kept as its mount with the revisions handed over. That
+     * it was handed none is kept too: a later turn that may read some is
+     * then another worker's.
      */
-    async mountFolder(
+    async mountFolders(
       sessionId: SessionId,
       attemptId: AttemptId,
-    ): Promise<MemoryFile[]> {
-      const agent = await settleReaders(sessionId);
-      if (agent === null || (await store.nextAccess(sessionId)) === "off") {
-        return [];
-      }
-      const files = await folder(agent.workspaceId, agent.agentId);
-      await store.recordMount(attemptId, files);
-      return files;
+    ): Promise<MemoryHandedFolders> {
+      if ((await settleReaders(sessionId)) === null) return NO_FOLDERS;
+      const folders = await store.nextFolders(sessionId);
+      const mount = await handed(folders);
+      await store.recordMount(
+        attemptId,
+        folders.map(({ id }) => id),
+        mount.files,
+      );
+      return mount;
     },
 
     /**
      * What the session keeps of files its earlier attempts could not tell,
-     * for the attempt mounting its folder; nothing when the turn it takes
-     * next may not read it.
+     * for the attempt mounting its folder.
      */
-    async handDropped(
+    handDropped: (
       sessionId: SessionId,
       attemptId: AttemptId,
-    ): Promise<MemoryDropped> {
-      return (await store.nextAccess(sessionId)) === "off"
-        ? { paths: [], more: 0 }
-        : store.handDropped(sessionId, attemptId);
-    },
+    ): Promise<MemoryDropped> => store.handDropped(sessionId, attemptId),
 
     recordDropped: store.recordDropped,
 
-    /** The folder a conversation turn of the agent reads; null when it may not. */
-    async conversationFolder(
+    /** The folders a conversation turn reads; null when it may read none. */
+    async conversationFolders(
       turnId: ConversationTurnId,
       scope: ConversationTurnScope,
-    ): Promise<MemoryFile[] | null> {
+    ): Promise<(MemoryHandedFolders & { key: string }) | null> {
       await readers?.settle({
         agentId: scope.agent_id,
         parentConversationId: scope.conversation_id,
       });
-      const access = await store.conversationAccess(turnId);
-      return access === "off"
-        ? null
-        : folder(scope.workspace_id as WorkspaceId, scope.agent_id as AgentId);
+      const folders = await store.conversationFolders(turnId);
+      if (folders.length === 0) return null;
+      return {
+        ...(await handed(folders)),
+        key: folders
+          .map(({ id }) => id)
+          .sort()
+          .join(","),
+      };
     },
 
     /**
@@ -178,7 +234,7 @@ export function createMemoryService(
     async harvestTurn(
       turn: Omit<MemoryTurnRef, "agentId">,
       files: readonly MemoryHandedFile[],
-      unread: readonly MemoryUnreadFile[],
+      unread: readonly MemoryHandedUnread[],
     ): Promise<MemoryHarvestResult> {
       const agent = await settleReaders(turn.sessionId);
       if (agent === null) return { refused: "no_turn" };
@@ -186,8 +242,6 @@ export function createMemoryService(
     },
 
     harvest,
-
-    recordMount: store.recordMount,
 
     async revertFile(input: MemoryFileAction & { revision: number }) {
       return (await recheck(input, false)) ?? store.revertFile(input);
@@ -208,7 +262,7 @@ export type WorkerMemory = Pick<
   MemoryService,
   | "sessionMounts"
   | "settleReaders"
-  | "mountFolder"
+  | "mountFolders"
   | "harvestTurn"
   | "handDropped"
   | "recordDropped"

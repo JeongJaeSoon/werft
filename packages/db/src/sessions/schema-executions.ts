@@ -388,6 +388,9 @@ export const attempts = pgTable(
     // empty one too. Null for an attempt handed none: its turns hand nothing
     // in.
     memoryMountedAt: timestamp("memory_mounted_at", { withTimezone: true }),
+    // The memory folders (`memory_folders`) it was handed then, as a record.
+    // A turn that reads others is never handed to its worker.
+    memoryFolderIds: uuid("memory_folder_ids").array(),
     // The package list digest this attempt's claim announced: the only list
     // its worker may hand in. Null when the image announced none.
     imagePackagesDigest: text("image_packages_digest"),

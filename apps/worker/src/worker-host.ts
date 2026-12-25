@@ -1356,7 +1356,10 @@ export class WorkerHost {
     // out is not started, as with the trailer files; any other runs anyway.
     if (this.startup.memoryDirectory !== undefined) {
       try {
-        this.options.memory?.turnStarts(input.memory_access);
+        this.options.memory?.turnStarts(
+          input.memory_access,
+          input.memory_folder,
+        );
       } catch (error) {
         const off = input.memory_access === "off";
         const at = { turn_id: input.turn_id, reason: describe(error) };

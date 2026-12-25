@@ -4,6 +4,7 @@ import { eq, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { sessions } from "../schema.ts";
 import { sessionFrozen } from "../sessions/index.ts";
+import { sessionsOnlyViewedBy } from "./memory-folder-readers.ts";
 import { lockWritePermission } from "./permission-store.ts";
 import {
   keyReaches,
@@ -98,6 +99,12 @@ export async function lockSessionWriter(
         } else if (!justified || (await behindDoor(tx, session.id, action))) {
           return "not_found";
         }
+      }
+      if (
+        !justified &&
+        (await sessionsOnlyViewedBy(tx, [session.id], requester)).size > 0
+      ) {
+        return "actor_inactive";
       }
       // Whoever may no longer use the agent still stops what they started.
       return action !== "session.submit" || usage === null || usage.allowed

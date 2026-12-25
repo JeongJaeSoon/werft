@@ -7,4 +7,5 @@ export {
   handDroppedPaths,
   recordDroppedPaths,
 } from "./dropped-paths.ts";
+export { memoryFolderKeys, memoryFoldersOf } from "./folder-rows.ts";
 export { forgetMountsOf } from "./session-purge.ts";

@@ -1,57 +1,213 @@
 import {
   type MemoryAccess,
+  memoryAccessSchema,
   requesterKindSchema,
-  SESSION_SHARE_SCOPE_VALUES,
-  type SessionShareScope,
 } from "@werft-ai/contracts";
-import { type MemoryTurnPlace, turnMemoryAccess } from "@werft-ai/platform";
-import { and, eq, isNotNull, isNull, lt, type SQL, sql } from "drizzle-orm";
+import {
+  type DeliveredInput,
+  type HeldMemoryFolder,
+  MEMORY_FOLDER_DIRECTORIES,
+  type MemoryFolderKey,
+  type MemoryTurnReach,
+  memoryAccessOfPlan,
+  memoryPlanOf,
+  sameMemoryFolder,
+} from "@werft-ai/platform";
+import { and, eq, isNull, sql } from "drizzle-orm";
 import { behindPrivateChannel } from "../access-control/index.ts";
 import { agentIdOfRelease, memoryLevelsOf } from "../agents/index.ts";
+import { memoryFolderKeys, memoryFoldersOf } from "../memory/index.ts";
 import type { Database } from "../queries.ts";
 import { attempts, sessions, turns } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
-import { askedInsideAgent, turnRequestersOf } from "./attempt-requesters.ts";
+import { turnRequestersOf } from "./attempt-requesters.ts";
+import { type MemoryReaders, sessionAudiences } from "./memory-audience.ts";
 import { nextTurnOf } from "./next-turn.ts";
-import type { SessionPlaceParticipation } from "./workspace-mcp-egress.ts";
 
-/** `MemoryTurnPlace.turnOrigin` of the session's turn at `sequence`. */
-const turnOriginOf = (sessionId: SQL, sequence: SQL) =>
-  sql<MemoryTurnPlace["turnOrigin"]>`CASE WHEN EXISTS (SELECT 1 FROM turns o
-    WHERE o.session_id = ${sessionId} AND o.sequence <= ${sequence}
-      AND o.slack_message->>'channel_id' LIKE 'D%')
-    THEN 'direct_message' ELSE 'other' END`;
+/** The folders of the agent's memory a turn is handed. */
+export type TurnMemory = {
+  access: MemoryAccess;
+  read: HeldMemoryFolder[];
+  /** The one of `read` it writes. */
+  write: HeldMemoryFolder | null;
+};
+
+/** With whether its session was handed some before that this turn is not. */
+export type SessionTurnMemory = TurnMemory & { withdrawn: boolean };
+
+export const NO_MEMORY: TurnMemory = { access: "off", read: [], write: null };
+
+/** The folders a plan names, with their rows. */
+export async function heldMemoryOf(
+  db: Database,
+  agent: { workspaceId: string; agentId: string },
+  reach: MemoryTurnReach,
+): Promise<TurnMemory> {
+  const plan = memoryPlanOf(reach);
+  const read = await memoryFoldersOf(db, agent, plan.read);
+  const { write } = plan;
+  return {
+    access: memoryAccessOfPlan(plan),
+    read,
+    write:
+      write === null
+        ? null
+        : (read.find(({ key }) => sameMemoryFolder(key, write)) ?? null),
+  };
+}
 
 /**
- * Whether a session the forked `session` came from, or that one from, is
- * behind a private channel's door now or handed out a turn below read-write
- * up to the checkpoint that was copied: what such a turn let in is in the
- * fork's transcript. Every turn of a source whose checkpoint names none
- * counts.
+ * Whose the memory and the direct messages are that the session's transcript
+ * holds before `turn`: the folders its turns were handed, and of a session it
+ * was forked from those its turns wrote, up to the checkpoint that was copied
+ * (every turn, of a checkpoint that names none). `unknown` when a turn was
+ * handed the agent's one folder of before, or was never judged, or a source's
+ * turn was read by people no one folder stands for.
  */
-const sourceBelowReadWrite = (sessionId: string) => sql`EXISTS (
-  WITH RECURSIVE source(id, revision) AS (
-    SELECT forked_from_session_id, forked_from_revision FROM sessions
-    WHERE id = ${sessionId}
-    UNION
-    SELECT s.forked_from_session_id, s.forked_from_revision
-    FROM source JOIN sessions s ON s.id = source.id
-  )
-  SELECT 1 FROM source JOIN ${sessions} ON ${sessions.id} = source.id
-  WHERE ${behindPrivateChannel}
-  UNION ALL
-  SELECT 1 FROM source JOIN turns e ON e.session_id = source.id
-  WHERE e.started_at IS NOT NULL
-    AND e.memory_access IS DISTINCT FROM 'read_write'
-    AND e.sequence <= COALESCE((SELECT c.sequence FROM checkpoints cp
-      JOIN turns c ON c.id = cp.turn_id
-      WHERE cp.session_id = source.id AND cp.revision = source.revision),
-      e.sequence))`;
+async function takenIn(
+  db: Database,
+  turn: { sessionId: string; id: number; sequence: number },
+  personUserId: string | null,
+): Promise<readonly MemoryFolderKey[] | "unknown"> {
+  const [row] = rowsOf<{
+    unknown: boolean | null;
+    folder_ids: string[] | null;
+    said_in_dm: boolean;
+    behind: { team: string | null; channel: string | null }[] | null;
+  }>(
+    await db.execute(sql`
+      WITH RECURSIVE source(id, revision) AS (
+        SELECT forked_from_session_id, forked_from_revision FROM sessions
+        WHERE id = ${turn.sessionId}
+        UNION
+        SELECT s.forked_from_session_id, s.forked_from_revision
+        FROM source JOIN sessions s ON s.id = source.id
+      ), took AS (
+        SELECT e.memory_access AS access, e.memory_folder_ids AS folder_ids,
+          e.memory_write_folder_id AS written, false AS forked
+        FROM turns e
+        WHERE e.session_id = ${turn.sessionId} AND e.id <> ${turn.id}
+          AND e.started_at IS NOT NULL
+        UNION ALL
+        SELECT e.memory_access, e.memory_folder_ids, e.memory_write_folder_id,
+          true
+        FROM source JOIN turns e ON e.session_id = source.id
+        WHERE e.started_at IS NOT NULL
+          AND e.sequence <= COALESCE((SELECT c.sequence FROM checkpoints cp
+            JOIN turns c ON c.id = cp.turn_id
+            WHERE cp.session_id = source.id AND cp.revision = source.revision),
+            e.sequence)
+      )
+      SELECT bool_or(took.access IS NULL
+          OR (took.access <> 'off' AND took.folder_ids IS NULL)
+          OR (took.forked AND took.written IS NULL)) AS unknown,
+        (SELECT json_agg(DISTINCT held.id) FROM took t
+          CROSS JOIN LATERAL unnest(t.folder_ids) AS held(id)) AS folder_ids,
+        EXISTS (SELECT 1 FROM turns o
+          WHERE o.session_id = ${turn.sessionId}
+            AND o.sequence <= ${turn.sequence}
+            AND o.slack_message->>'channel_id' LIKE 'D%') AS said_in_dm,
+        (SELECT json_agg(json_build_object('team', c.team_id, 'channel', c.channel_id))
+          FROM source JOIN ${sessions} ON ${sessions.id} = source.id
+          LEFT JOIN conversations c ON c.id = ${sessions.parentConversationId}
+          WHERE ${behindPrivateChannel}) AS behind
+      FROM took`),
+  );
+  if (row === undefined || row.unknown === true) return "unknown";
+  const ids = row.folder_ids ?? [];
+  const taken = await memoryFolderKeys(db, ids);
+  if (taken.length < ids.length) return "unknown";
+  if (row.said_in_dm) {
+    if (personUserId === null) return "unknown";
+    taken.push({ kind: "person", userId: personUserId });
+  }
+  for (const { team, channel } of row.behind ?? []) {
+    if (team === null || channel === null) return "unknown";
+    taken.push({ kind: "channel", slackTeamId: team, channelId: channel });
+  }
+  return taken;
+}
+
+/**
+ * Whether a turn of the session, or of one it was forked from, was handed
+ * memory other than the folders of `read`: its transcript still lists the files.
+ */
+export async function handedOther(
+  db: Database,
+  sessionId: string,
+  read: readonly string[],
+): Promise<boolean> {
+  const ids = JSON.stringify(read);
+  const [row] = rowsOf<{ other: boolean }>(
+    await db.execute(sql`
+      WITH RECURSIVE source(id) AS (
+        SELECT ${sessionId}::uuid
+        UNION
+        SELECT s.forked_from_session_id
+        FROM source JOIN sessions s ON s.id = source.id
+      )
+      SELECT EXISTS (SELECT 1 FROM source JOIN turns e ON e.session_id = source.id
+        WHERE e.started_at IS NOT NULL AND e.memory_access <> 'off'
+          AND (e.memory_folder_ids IS NULL OR EXISTS (
+            SELECT 1 FROM unnest(e.memory_folder_ids) AS held(id)
+            WHERE NOT ${ids}::jsonb ? held.id::text))) AS other`),
+  );
+  return row?.other === true;
+}
+
+/**
+ * Whether a turn of the session may have written memory other than the folder
+ * of `folderId`: the files it left untold are then not named to one that does.
+ */
+export async function wroteOther(
+  db: Database,
+  sessionId: string,
+  folderId: string,
+): Promise<boolean> {
+  const [row] = rowsOf<{ other: boolean }>(
+    await db.execute(sql`
+      SELECT EXISTS (SELECT 1 FROM turns e
+        WHERE e.session_id = ${sessionId} AND e.memory_access = 'read_write'
+          AND e.memory_write_folder_id IS DISTINCT FROM ${folderId}::uuid) AS other`),
+  );
+  return row?.other === true;
+}
+
+/** A turn's memory as its input says it. */
+export const deliveredMemory = (
+  access: MemoryAccess,
+  write: MemoryFolderKey | undefined,
+): Pick<DeliveredInput, "memoryAccess" | "memoryFolder"> => ({
+  memoryAccess: access,
+  ...(write === undefined
+    ? {}
+    : { memoryFolder: MEMORY_FOLDER_DIRECTORIES[write.kind] }),
+});
+
+/**
+ * `deliveredMemory` of a turn handed out before, as its row says. A turn an
+ * older API handed out was not judged by folders, so it has none.
+ */
+export async function memoryHandedTo(
+  db: Database,
+  turn: Pick<
+    typeof turns.$inferSelect,
+    "memoryAccess" | "memoryFolderIds" | "memoryWriteFolderId"
+  >,
+) {
+  if (turn.memoryFolderIds === null) return deliveredMemory("off", undefined);
+  const written = turn.memoryWriteFolderId;
+  const [key] = written === null ? [] : await memoryFolderKeys(db, [written]);
+  return deliveredMemory(
+    memoryAccessSchema.nullable().parse(turn.memoryAccess) ?? "off",
+    key,
+  );
+}
 
 /**
  * What a memory harvest reads of the turn that ends it: how the turn was
  * judged and its sources, the attempt it was handed to, whether
- * that attempt was handed the folder and whether its session has handed a
+ * that attempt was handed memory and whether its session has handed a
  * later turn out, and its session's workspace and agent. Null when the
  * session has no such turn.
  */
@@ -65,6 +221,8 @@ export async function memoryTurnOf(
       workspaceId: sessions.workspaceId,
       agentId: agentIdOfRelease(sessions.agentReleaseId),
       memoryAccess: turns.memoryAccess,
+      folderIds: turns.memoryFolderIds,
+      writeFolderId: turns.memoryWriteFolderId,
       attemptId: turns.attemptId,
       mounted: sql<boolean>`${attempts.memoryMountedAt} IS NOT NULL`,
       later: sql<boolean>`EXISTS (SELECT 1 FROM turns later
@@ -83,7 +241,6 @@ export async function memoryTurnOf(
   return row ?? null;
 }
 
-/** Records that the attempt was handed its agent's memory folder; the first time stays. */
 /**
  * Locks the session's row, as a close does, and answers whether it is still
  * open: a closed session keeps nothing for a later attempt.
@@ -100,15 +257,53 @@ export async function lockSessionUnlessClosed(
   return row !== undefined && row.admissionState !== "closed";
 }
 
-export async function markMemoryMounted(db: Database, attemptId: string) {
+/**
+ * Records that the attempt was handed these folders of its agent's memory; the
+ * first time stays.
+ */
+export async function markMemoryMounted(
+  db: Database,
+  attemptId: string,
+  folderIds: readonly string[],
+) {
   await db
     .update(attempts)
-    .set({ memoryMountedAt: sql`now()` })
+    .set({ memoryMountedAt: sql`now()`, memoryFolderIds: [...folderIds] })
     .where(and(eq(attempts.id, attemptId), isNull(attempts.memoryMountedAt)));
 }
 
 /**
- * Whose memory folder a session's attempts mount, and the agent's setting
+ * What a turn's worker holds of the memory it is to read. The worker laid out
+ * the folders it was handed as it started, and its engine keeps the index it
+ * read then, so a turn that reads `other` ones is another worker's. One that
+ * reads none stays with it: the worker takes the folders away. `none`: this
+ * worker was never handed any.
+ */
+export async function heldByWorker(
+  db: Database,
+  attemptId: string,
+  memory: TurnMemory,
+): Promise<"same" | "other" | "none"> {
+  const [attempt] = await db
+    .select({
+      mountedAt: attempts.memoryMountedAt,
+      folderIds: attempts.memoryFolderIds,
+    })
+    .from(attempts)
+    .where(eq(attempts.id, attemptId));
+  if (attempt === undefined || attempt.mountedAt === null) return "none";
+  if (memory.read.length === 0) return "same";
+  // Null: handed the one folder of before, by a release that knew no others.
+  if (attempt.folderIds === null) return "other";
+  const held = new Set(attempt.folderIds);
+  return held.size === memory.read.length &&
+    memory.read.every(({ id }) => held.has(id))
+    ? "same"
+    : "other";
+}
+
+/**
+ * Whose memory a session's attempts are handed, and the agent's setting
  * beside the workspace ceiling. Null when the session, its workspace or its
  * agent is not there.
  */
@@ -142,48 +337,43 @@ export async function memorySessionOf(db: Database, sessionId: string) {
   };
 }
 
-const SCOPES: readonly string[] = SESSION_SHARE_SCOPE_VALUES;
-
-/** What says, now, who reads where a session's answers land. */
-export type MemoryReaders = Pick<SessionPlaceParticipation, "companyOnly">;
-
 /**
- * `memoryAccessNow` of the turn an attempt takes next, before it is handed
- * out: the folder an attempt lays out goes ahead of its first turn. Off when
- * nothing waits.
+ * `memoryNow` of the turn an attempt takes next, before it is handed out: what
+ * an attempt lays out goes ahead of its first turn. Nothing when nothing
+ * waits.
  */
-export async function memoryAccessOfNext(
+export async function memoryOfNext(
   db: Database,
   sessionId: string,
   readers: MemoryReaders,
-): Promise<MemoryAccess> {
+): Promise<TurnMemory> {
   const next = await nextTurnOf(db, sessionId);
-  return next === null ? "off" : memoryAccessNow(db, next, readers);
+  return next === null ? NO_MEMORY : memoryNow(db, next, readers);
 }
 
-/** `memoryAccessNow` of a turn already handed out, as it stands since. */
-export async function memoryAccessSince(
+/** `memoryNow` of a turn already handed out, as it stands since. */
+export async function memorySince(
   db: Database,
   sessionId: string,
   sequence: number,
   readers: MemoryReaders,
-): Promise<MemoryAccess> {
+): Promise<TurnMemory> {
   const [handed] = await db
     .select({ session: sessions, turn: turns })
     .from(turns)
     .innerJoin(sessions, eq(sessions.id, turns.sessionId))
     .where(and(eq(turns.sessionId, sessionId), eq(turns.sequence, sequence)));
   return handed === undefined
-    ? "off"
-    : memoryAccessNow(db, { ...handed, prepended: null }, readers);
+    ? NO_MEMORY
+    : memoryNow(db, { ...handed, prepended: null }, readers);
 }
 
 /**
- * How the agent's memory folder reaches a turn now, judged on what the
- * session and the turn say of its place: when it is handed out, and again
- * when it hands files in. A session with no agent or workspace has no folder.
+ * The folders of the agent's memory for a turn now, by who reads what it
+ * answers: when it is handed out, and again when it hands files in. A session
+ * with no agent or workspace has none.
  */
-export async function memoryAccessNow(
+export async function memoryNow(
   tx: Database,
   input: {
     session: typeof sessions.$inferSelect;
@@ -192,83 +382,46 @@ export async function memoryAccessNow(
     prepended: number | null;
   },
   readers: MemoryReaders,
-): Promise<MemoryAccess> {
+): Promise<SessionTurnMemory> {
   const { session, turn } = input;
-  if (session.workspaceId === null || session.agentReleaseId === null) {
-    return "off";
+  const of = await memorySessionOf(tx, session.id);
+  if (of === null || of.agentAccess === "off" || of.ceiling === "off") {
+    return { ...NO_MEMORY, withdrawn: await handedOther(tx, session.id, []) };
   }
-  const [row] = rowsOf<{
-    agent_id: string | null;
-    agent_access: MemoryAccess | null;
-    ceiling: MemoryAccess;
-    scope: string | null;
-    behind: boolean;
-    turn_origin: MemoryTurnPlace["turnOrigin"];
-    earlier_below: boolean;
-  }>(
-    await tx.execute(sql`
-      SELECT handed.agent_id,
-        ${memoryLevelsOf(sql`handed.agent_id`, session.workspaceId)},
-        (SELECT sh.scope FROM session_shares sh
-          WHERE sh.session_id = ${session.id}) AS scope,
-        (SELECT ${behindPrivateChannel} FROM ${sessions}
-          WHERE ${sessions.id} = ${session.id}) AS behind,
-        ${turnOriginOf(sql`${session.id}`, sql`${turn.sequence}`)} AS turn_origin,
-        EXISTS (SELECT 1 FROM turns e
-          WHERE e.session_id = ${session.id} AND e.id <> ${turn.id}
-            AND e.started_at IS NOT NULL
-            AND e.memory_access IS DISTINCT FROM 'read_write')
-          OR ${sourceBelowReadWrite(session.id)} AS earlier_below
-      FROM (SELECT ${agentIdOfRelease(session.agentReleaseId)} AS agent_id) handed`),
+  const agent = { workspaceId: of.workspaceId, agentId: of.agentId };
+  const { audiences, personUserId } = await sessionAudiences(
+    tx,
+    session,
+    agent,
+    readers,
   );
-  if (!row || row.agent_id === null || row.agent_access === null) return "off";
-  const shared = row.scope ?? "workspace";
-  // The door the session is read through, as every read of it judges.
-  const scope =
-    shared === "workspace" && row.behind ? "private_channel" : shared;
-  const agent = { workspaceId: session.workspaceId, agentId: row.agent_id };
-  const asked = await turnRequestersOf(tx, {
-    sessionId: session.id,
-    sequence: turn.sequence,
-    prepended: input.prepended,
-  });
-  // Someone may have answered an earlier turn after it was judged.
-  const earlier = await tx
-    .select({
-      id: turns.id,
-      requesterKind: turns.requesterKind,
-      requesterId: turns.requesterId,
-      requesterAuth: turns.requesterAuth,
+  const kinds = (
+    await turnRequestersOf(tx, {
+      sessionId: session.id,
+      sequence: turn.sequence,
+      prepended: input.prepended,
     })
-    .from(turns)
-    .where(
-      and(
-        eq(turns.sessionId, session.id),
-        lt(turns.sequence, turn.sequence),
-        isNotNull(turns.startedAt),
-      ),
-    );
-  return turnMemoryAccess({
-    agentAccess: row.agent_access,
-    ceiling: row.ceiling,
-    scope: SCOPES.includes(scope) ? (scope as SessionShareScope) : "unknown",
+  ).map((one) => one.kind);
+  const memory = await heldMemoryOf(tx, agent, {
+    agentAccess: of.agentAccess,
+    ceiling: of.ceiling,
+    audiences,
     requesterKind:
       requesterKindSchema.safeParse(turn.requesterKind).data ?? "unknown",
-    slackUserKind:
-      asked
-        .map((one) => one.kind)
-        .find((kind) => kind !== null && kind !== "member") ?? null,
-    companyOnly: await readers.companyOnly(tx, {
-      sessionId: session.id,
-      agentId: row.agent_id,
-      parentConversationId: session.parentConversationId,
-    }),
-    askedInside: await askedInsideAgent(tx, agent, asked),
-    turnOrigin: row.turn_origin,
+    askerKind:
+      (["unknown", "external", "guest"] as const).find((kind) =>
+        kinds.includes(kind),
+      ) ?? null,
     preview: session.preview,
     conversation: false,
-    earlierBelowReadWrite:
-      row.earlier_below ||
-      (earlier.length > 0 && !(await askedInsideAgent(tx, agent, earlier))),
+    taken: await takenIn(tx, turn, personUserId),
   });
+  return {
+    ...memory,
+    withdrawn: await handedOther(
+      tx,
+      session.id,
+      memory.read.map(({ id }) => id),
+    ),
+  };
 }

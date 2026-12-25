@@ -1854,10 +1854,11 @@ export function createWorkerGateway(
             ),
           };
           const githubOwners = await githubOwnersOf(binding.ownerScope);
-          // Only for a worker that lays the folder out and keeps a turn that
-          // may not write it from doing so; any other runs with memory off.
+          // Only for a worker that lays the folders out and keeps a turn from
+          // writing any but its own; any other runs with memory off.
           const agentMemory =
             request.capabilities?.agent_memory === true &&
+            request.capabilities.agent_memory_folders === true &&
             (await deps.memory?.sessionMounts(
               binding.sessionId as SessionId,
             )) === true;
@@ -1968,7 +1969,7 @@ export function createWorkerGateway(
       }
     },
 
-    // The agent's memory folder for the attempt to lay out. Fenced like
+    // The folders of the agent's memory for the attempt to lay out. Fenced like
     // every post-claim call: an attempt that no longer owns the session is
     // told so, and no mount is kept for it.
     async memoryFiles(
@@ -1979,7 +1980,7 @@ export function createWorkerGateway(
       if (deps.memory === undefined) return { files: [] };
       const state = await work.extensionsStateAtomic({ fence, now: now() });
       if (state.outcome !== "ok") rejected(state);
-      const files = await deps.memory.mountFolder(
+      const { directories, index, files } = await deps.memory.mountFolders(
         fence.sessionId as SessionId,
         fence.attemptId as AttemptId,
       );
@@ -1988,7 +1989,10 @@ export function createWorkerGateway(
         fence.attemptId as AttemptId,
       );
       return {
+        folders: directories,
+        index,
         files: files.map((file) => ({
+          folder: file.directory,
           path: file.path,
           revision: file.revision,
           body_sha256: file.bodySha256,
@@ -2691,6 +2695,9 @@ export function createWorkerGateway(
                         ? {}
                         : { content_mode: contentMode }),
                       memory_access: result.input.memoryAccess,
+                      ...(result.input.memoryFolder === undefined
+                        ? {}
+                        : { memory_folder: result.input.memoryFolder }),
                       ...(stallAfterSec === undefined
                         ? {}
                         : { stall_after_sec: stallAfterSec }),

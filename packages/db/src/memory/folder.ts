@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import type { MemoryFileState } from "@werft-ai/platform";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, inArray, type SQL, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { memoryDocuments, memoryRevisions } from "../schema.ts";
 
@@ -8,7 +8,18 @@ export const sha256 = (text: string) =>
   createHash("sha256").update(text).digest("hex");
 
 /**
- * One agent's folder changes one at a time: a harvest, and a person's revert,
+ * What a file refused for a folder is kept under: its body's hash takes the
+ * folder in, so that the same file refused for two folders is two refusals.
+ */
+export const refusalKey = (folderId: string, bodySha256: string) =>
+  sha256(`${folderId}:${bodySha256}`);
+
+/** `refusalKey` of the columns of a query. */
+export const refusalKeySql = (folderId: SQL, bodySha256: SQL) =>
+  sql`encode(sha256(convert_to(${folderId}::text || ':' || ${bodySha256}, 'UTF8')), 'hex')`;
+
+/**
+ * One agent's folders change one at a time: a harvest, and a person's revert,
  * release or purge. A harvest takes its sources' mark locks before this one.
  */
 export async function lockFolder(tx: Database, agentId: string): Promise<void> {
@@ -17,8 +28,26 @@ export async function lockFolder(tx: Database, agentId: string): Promise<void> {
   );
 }
 
+/**
+ * The folder a file is in; null for none. A file from before the folders is in
+ * the one it was put in only as it was then: a release that knows no folders
+ * may have written or held a revision of it since, from any session.
+ */
+export const folderOfDocument = sql<
+  string | null
+>`CASE WHEN ${memoryDocuments.scope} = 'folder' OR NOT EXISTS (SELECT 1 FROM memory_revisions since WHERE since.document_id = ${memoryDocuments.id} AND since.revision > ${memoryDocuments.sortedRevision}) THEN ${memoryDocuments.folderId} END`;
+
+/** The files of an agent's memory, in a folder or in none. */
+export const agentFiles = (workspaceId: string, agentId: string) =>
+  and(
+    eq(memoryDocuments.workspaceId, workspaceId),
+    eq(memoryDocuments.agentId, agentId),
+    inArray(memoryDocuments.scope, ["agent", "folder"]),
+  );
+
 export type FolderRow = {
   id: string;
+  folderId: string | null;
   path: string;
   state: MemoryFileState;
   currentRevision: number | null;
@@ -28,14 +57,17 @@ export type FolderRow = {
   lastRevision: number;
 };
 
+/** The agent's files, of `where` when given. */
 export async function folderRows(
   tx: Database,
   workspaceId: string,
   agentId: string,
+  where?: SQL,
 ): Promise<FolderRow[]> {
   const rows = await tx
     .select({
       id: memoryDocuments.id,
+      folderId: folderOfDocument,
       path: memoryDocuments.path,
       state: memoryDocuments.state,
       currentRevision: memoryDocuments.currentRevision,
@@ -52,13 +84,7 @@ export async function folderRows(
         eq(memoryRevisions.revision, memoryDocuments.currentRevision),
       ),
     )
-    .where(
-      and(
-        eq(memoryDocuments.workspaceId, workspaceId),
-        eq(memoryDocuments.agentId, agentId),
-        eq(memoryDocuments.scope, "agent"),
-      ),
-    );
+    .where(and(agentFiles(workspaceId, agentId), where));
   return rows.map((row) => ({
     ...row,
     path: row.path as string,
@@ -67,6 +93,43 @@ export async function folderRows(
     bytes: row.bytes === null ? null : Number(row.bytes),
   }));
 }
+
+/**
+ * The files of one folder, for a harvest to write. A file that was put in it
+ * and written since by a release that knows no folders is let go of first: it
+ * would hold its path in a folder it is not in.
+ */
+export async function folderForWriting(
+  tx: Database,
+  workspaceId: string,
+  agentId: string,
+  folderId: string,
+): Promise<FolderRow[]> {
+  await tx
+    .update(memoryDocuments)
+    .set({ folderId: null, sortedRevision: null })
+    .where(
+      and(
+        eq(memoryDocuments.folderId, folderId),
+        sql`${folderOfDocument} IS NULL`,
+      ),
+    );
+  return folderRows(
+    tx,
+    workspaceId,
+    agentId,
+    eq(memoryDocuments.folderId, folderId),
+  );
+}
+
+/**
+ * What keeps a file in its folder when a release that knows folders gives it
+ * a revision: one from before them is a folder's own file from then on.
+ */
+export const staysIn = (doc: Pick<FolderRow, "folderId"> | undefined) =>
+  doc === undefined || doc.folderId === null
+    ? {}
+    : { scope: "folder" as const, sortedRevision: null };
 
 export async function revisionText(
   tx: Database,
