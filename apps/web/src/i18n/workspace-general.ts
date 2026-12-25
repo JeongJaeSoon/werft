@@ -38,7 +38,7 @@ export const workspaceGeneralKo = {
   "workspace.transfer.now":
     "바로 넘어갑니다. 받는 사람의 수락을 기다리지 않고, 받는 사람에게 알립니다.",
   "workspace.transfer.after":
-    "넘긴 뒤 나는 어드민으로 남습니다. 감사 보기, 기록 설정, 로그인 방법은 새 프라이머리 오너만 다룹니다.",
+    "넘긴 뒤 나는 어드민으로 남습니다. 감사 보기, 기록 설정, 로그인 수단은 새 프라이머리 오너만 다룹니다.",
   "workspace.transfer.undo":
     "되돌리려면 새 프라이머리 오너가 다시 넘겨야 합니다. 넘긴 일은 감사 기록에 남습니다.",
   "workspace.transfer.to": "받는 어드민",
@@ -60,7 +60,7 @@ export const workspaceGeneralKo = {
   "workspace.transfer.passwordNow":
     "이 계정에는 비밀번호가 있습니다. 비밀번호로 본인을 확인하세요.",
   "workspace.transfer.methodUnconfirmed":
-    "지금 쓰는 로그인 방법은 아직 확인되지 않았습니다. 원래 방법으로 로그인해 연결을 끊고 다시 연결하면 확인됩니다. 원래 방법을 쓸 수 없으면 서버를 관리하는 사람에게 서버에서 admin set-primary-owner 명령으로 넘겨 달라고 요청하세요.",
+    "지금 쓰는 로그인 수단은 아직 확인되지 않았습니다. 원래 수단으로 로그인해 연결을 끊고 다시 연결하면 확인됩니다. 다만 원래 로그인 서비스가 방금 로그인했는지 알려 주지 않으면 다시 연결해도 확인되지 않습니다. 그때나 원래 수단을 쓸 수 없을 때는 서버를 관리하는 사람에게 서버에서 admin set-primary-owner 명령으로 넘겨 달라고 요청하세요.",
   "workspace.transfer.notOwner": "이제 프라이머리 오너가 아닙니다.",
   "workspace.transfer.unconfirmed":
     "다시 로그인한 것을 확인하지 못했습니다. 시간이 지났거나 다른 창에서 끝났을 수 있습니다. 다시 해 보세요.",
@@ -143,7 +143,7 @@ export const workspaceGeneralEn: Record<
   "workspace.transfer.passwordNow":
     "This account has a password. Confirm it is you with the password.",
   "workspace.transfer.methodUnconfirmed":
-    "The sign-in method you are using is not confirmed yet. Sign in with your original method, disconnect this one, then connect it again to confirm it. If you cannot use your original method, ask the person who runs the server to transfer it there with the admin set-primary-owner command.",
+    "The sign-in method you are using is not confirmed yet. Sign in with your original method, disconnect this one, then connect it again to confirm it. If your original sign-in service does not say that you just signed in, connecting again does not confirm it. In that case, or if you cannot use your original method, ask the person who runs the server to transfer it there with the admin set-primary-owner command.",
   "workspace.transfer.notOwner": "You are no longer the primary owner.",
   "workspace.transfer.unconfirmed":
     "Signing in again could not be confirmed. It may have taken too long or ended in another window. Try again.",
@@ -225,7 +225,7 @@ export const workspaceGeneralJa: Record<
   "workspace.transfer.passwordNow":
     "このアカウントにはパスワードがあります。パスワードで本人確認をしてください。",
   "workspace.transfer.methodUnconfirmed":
-    "使用中のログイン方法はまだ確認されていません。元の方法でログインし、連携を解除してからもう一度連携すると確認されます。元の方法が使えない場合は、サーバーを管理する人に、サーバーで admin set-primary-owner コマンドを使って移すよう依頼してください。",
+    "使用中のログイン方法はまだ確認されていません。元の方法でログインし、連携を解除してからもう一度連携すると確認されます。ただし、ログインした直後かどうかを元のログインサービスが知らせない場合は、もう一度連携しても確認されません。その場合や元の方法が使えない場合は、サーバーを管理する人に、サーバーで admin set-primary-owner コマンドを使って移すよう依頼してください。",
   "workspace.transfer.notOwner": "すでにプライマリーオーナーではありません。",
   "workspace.transfer.unconfirmed":
     "再ログインを確認できませんでした。時間が過ぎたか、別のウィンドウで終わった可能性があります。もう一度お試しください。",
