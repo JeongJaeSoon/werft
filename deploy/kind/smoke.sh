@@ -320,6 +320,24 @@ echo "$usage" | jq -e '.token_count > 0 and .cost.reported_turn_count >= 1' >/de
   fail "no usage recorded"
 pass
 
+# The scheduler read the install's isolation-check Pod, and the console's
+# settings answer with what it found. The installation's settings are the
+# owner's, so their session cookie reads them.
+step isolation-result
+found=""
+for _ in $(seq 1 90); do
+  settings="$(curl -sS --fail-with-body "$API/v1/installation-config" -H @"${auth}.approve")"
+  found="$(jq -c '{worker_isolation_check, docker_gate}' <<<"$settings")"
+  jq -e '.worker_isolation_check.state == "passed"' <<<"$found" >/dev/null && break
+  sleep 1
+done
+echo "$found"
+jq -e '.worker_isolation_check | .state == "passed" and .checked_at != null and .reached == []' \
+  <<<"$found" >/dev/null || fail "the settings do not say the worker check passed"
+# Docker is off in this release, so there is no gate to speak of.
+jq -e '.docker_gate == null' <<<"$found" >/dev/null || fail "a release without Docker answers a Docker gate"
+pass
+
 # After terminate, the session's worker Pod, nonce Secret and workspace PVC
 # are gone.
 step reclaim
