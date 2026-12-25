@@ -202,6 +202,16 @@ function reauthRefused(
   }
 }
 
+/** Without a password the role moves on the server, not by signing in again. */
+function refuseOperatorAction({ kind }: ReauthAction): void {
+  if (kind === "transfer_primary_owner") {
+    throw new SessionServiceError(
+      "FORBIDDEN",
+      "This account has no password; the operator moves the role on the server with admin set-primary-owner",
+    );
+  }
+}
+
 /**
  * Starts proving oneself with the provider. The callback ends it and does the
  * action. Mounted inside the auth middleware.
@@ -237,6 +247,7 @@ export function registerReauthRoute(
       );
     }
     if (!method) throw providerOff();
+    refuseOperatorAction(action);
     const { providerId } = method;
     const flow = await providerStep(deps.logger, providerId, () =>
       providers.startReauth({

@@ -175,12 +175,13 @@ describe("워크스페이스 MCP 서버 쓰기", () => {
     expect(await keptAfterLeaving(done)).toBe(0);
   });
 
-  test("거절되면 다시 읽지 않고, 거절은 화면 문구로 말한다", async () => {
+  test("거절돼도 다시 읽고, 거절은 화면 문구로 말한다", async () => {
     const { events } = await write((h) =>
       useServerWrite(refuse(refused(400, "BAD_REQUEST", "url_invalid")), h),
     );
     expect(events).toEqual([
       "refused URL이 올바르지 않습니다. URL 형식이어야 하고, 계정 정보(user@)나 #이 없어야 하며, https 주소는 IP 주소가 아닌 호스트 이름이어야 합니다.",
+      `reread ${JSON.stringify([S, "workspace-mcp-servers"])}`,
     ]);
   });
 

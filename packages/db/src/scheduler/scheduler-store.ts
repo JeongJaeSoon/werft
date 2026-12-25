@@ -22,7 +22,6 @@ import type {
 } from "@werft-ai/platform";
 import {
   DEFAULT_NONCE_TTL_MS,
-  generateLaunchNonce,
   hashWorkerToken,
   imageIdentity,
   launchNonceFingerprint,
@@ -30,6 +29,7 @@ import {
   readSetting,
   WORKER_LEASE_LOST_END_REASON,
 } from "@werft-ai/platform";
+import { mint, WIRE_VALUES } from "@werft-ai/system";
 import {
   and,
   asc,
@@ -322,7 +322,7 @@ export function createPostgresSchedulerStore(
             ? (previous?.image ?? null)
             : null;
         const intent: StoredLaunchIntent = {
-          executionId: `exec-${randomUUID()}`,
+          executionId: `${WIRE_VALUES.executionId.prefix}${randomUUID()}`,
           generation:
             Math.max(latest?.generation ?? 0, session.executionGeneration) + 1,
           image: input.image,
@@ -442,7 +442,7 @@ export function createPostgresSchedulerStore(
       ref: ExecutionRef,
       attempt?: number,
     ): Promise<string> {
-      const nonce = generateLaunchNonce();
+      const nonce = mint("launchToken");
       const rotated = await db
         .update(workerLaunches)
         .set({

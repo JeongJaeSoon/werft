@@ -74,6 +74,8 @@ type Init = { body?: unknown; cookies?: string[] };
 let client: PGlite;
 let db: Database;
 let app: ReturnType<typeof createApiApp>;
+let providers: ReturnType<typeof createProviderLogin>;
+let loginMethods: ReturnType<typeof schema.createPostgresLoginMethodStore>;
 let a: Provider;
 let b: Provider;
 let workspaceId = "";
@@ -135,8 +137,41 @@ async function answered(
 const transferTo = (userId: string) => ({
   action: { kind: "transfer_primary_owner", user_id: userId },
 });
-const start = (session: string, userId: string) =>
+const ask = (session: string, userId: string) =>
   request("POST", START, { body: transferTo(userId), cookies: [session] });
+
+/**
+ * A flow of this session, opened past the route, which refuses the transfer:
+ * what the callback does with one stays under test.
+ */
+async function start(session: string, userId: string) {
+  const tokenHash = hashWebSessionToken(
+    session.slice(session.indexOf("=") + 1),
+  );
+  const [row] = await db
+    .select({
+      sessionId: schema.webSessions.id,
+      userId: schema.webSessions.userId,
+    })
+    .from(schema.webSessions)
+    .where(eq(schema.webSessions.tokenHash, tokenHash));
+  if (!row) throw new Error("no such session");
+  const method = await loginMethods.reauthMethod(row);
+  if (method?.kind !== "provider") throw new Error("no provider to ask");
+  const flow = await providers.startReauth({
+    ...row,
+    providerId: method.providerId,
+    action: { kind: "transfer_primary_owner", user_id: userId },
+  });
+  return Response.json(
+    { authorization_url: flow.authorizationUrl },
+    {
+      headers: {
+        "Set-Cookie": `${LOGIN_FLOW_COOKIE_NAME}=${flow.cookieValue}`,
+      },
+    },
+  );
+}
 
 /** Sam asks to hand the role to Pat and comes back as `claims`. */
 const samReturns = async (claims: MockOidcClaims, provider = a) =>
@@ -200,6 +235,14 @@ beforeAll(async () => {
   const authorization = createAuthorizationPolicy({
     identity: schema.createDatabaseIdentityReader(db),
   });
+  loginMethods = schema.createPostgresLoginMethodStore(db);
+  providers = createProviderLogin({
+    providers: schema.createPostgresLoginProviderStore(db, KEY),
+    // On loopback, so the stand-in providers' plain http is allowed.
+    consoleOrigin: "http://localhost:5173",
+    flowKey: derivedSecretKey(KEY, "login-flow-cookie"),
+    now: () => Date.now() + clockAheadMs,
+  });
   const auth = {
     identity,
     scheduleDeletion: createConversationHidingService({
@@ -207,15 +250,9 @@ beforeAll(async () => {
       store: schema.createPostgresConversationHiding(db, "disabled"),
     }).scheduleDeletion,
     passwords: new PasswordChecks(),
-    loginMethods: schema.createPostgresLoginMethodStore(db),
+    loginMethods,
     authorization,
-    providers: createProviderLogin({
-      providers: schema.createPostgresLoginProviderStore(db, KEY),
-      // On loopback, so the stand-in providers' plain http is allowed.
-      consoleOrigin: "http://localhost:5173",
-      flowKey: derivedSecretKey(KEY, "login-flow-cookie"),
-      now: () => Date.now() + clockAheadMs,
-    }),
+    providers,
   };
   app = createApiApp({
     keyStore: { find: async () => null },
@@ -301,9 +338,22 @@ beforeEach(async () => {
 });
 
 describe("starting to sign in again", () => {
+  test("a primary owner without a password is refused and starts nothing", async () => {
+    for (const session of [sam.session, await signIn(b, SAM_AT_B)]) {
+      const refused = await ask(session, pat.id);
+      expect(refused.headers.getSetCookie()).toEqual([]);
+      const { status, code, message } = {
+        status: refused.status,
+        ...(await refused.json()).error,
+      };
+      expect({ status, code }).toEqual({ status: 403, code: "FORBIDDEN" });
+      expect(message).toContain("admin set-primary-owner");
+      expect(await primaryOwner()).toBe(sam.id);
+    }
+  });
+
   test("the session's provider is asked for a fresh sign-in and its time", async () => {
     const response = await start(sam.session, pat.id);
-    expect(response.headers.get("Cache-Control")).toBe("no-store");
     const { authorization_url } = startProviderLoginResponseSchema.parse(
       await response.json(),
     );
@@ -355,7 +405,7 @@ describe("starting to sign in again", () => {
 
   test("an account with a password is told to use it", async () => {
     await nameOwner(PAT);
-    expect(await refusalOf(await start(pat.session, sam.id))).toEqual({
+    expect(await refusalOf(await ask(pat.session, sam.id))).toEqual({
       status: 409,
       code: "REVISION_CONFLICT",
       reason: "password_required",
@@ -364,7 +414,7 @@ describe("starting to sign in again", () => {
 
   test("only the primary owner starts a transfer, from their own session", async () => {
     await nameOwner(PAT);
-    const refused = await start(sam.session, sam.id);
+    const refused = await ask(sam.session, sam.id);
     expect(refused.status).toBe(403);
     expect(cookieOf(refused, LOGIN_FLOW_COOKIE_NAME)).toBe("");
     const nobody = await request("POST", START, { body: transferTo(pat.id) });
@@ -392,7 +442,7 @@ describe("starting to sign in again", () => {
     expect(oversized.status).toBe(413);
   });
 
-  test("a provider that is off or not set up cannot confirm anyone", async () => {
+  test("a provider that is gone, off or not set up cannot confirm anyone", async () => {
     const setProvider = (
       values: Partial<typeof schema.loginProviders.$inferInsert>,
     ) =>
@@ -400,17 +450,26 @@ describe("starting to sign in again", () => {
         .update(schema.loginProviders)
         .set(values)
         .where(eq(schema.loginProviders.id, a.id));
+    const kind = () =>
+      start(sam.session, pat.id).then(
+        () => "started",
+        (error) => error.kind,
+      );
+    await setProvider({ deletedAt: new Date(), deletedBy: pat.id });
+    try {
+      expect((await ask(sam.session, pat.id)).status).toBe(404);
+    } finally {
+      await setProvider({ deletedAt: null, deletedBy: null });
+    }
     await setProvider({ enabled: false });
     try {
-      expect((await start(sam.session, pat.id)).status).toBe(404);
+      expect(await kind()).toBe("not_found");
     } finally {
       await setProvider({ enabled: true });
     }
     await setProvider({ authorizationEndpoint: "http://idp.example.com/a" });
     try {
-      const unavailable = await start(sam.session, pat.id);
-      expect(unavailable.status).toBe(503);
-      expect((await unavailable.json()).error.retryable).toBe(true);
+      expect(await kind()).toBe("unavailable");
     } finally {
       await setProvider({ authorizationEndpoint: `${a.idp.issuer}/authorize` });
     }

@@ -46,6 +46,12 @@ import {
 } from "./pull-request-tail.ts";
 import type { PushActor } from "./push-decision.ts";
 
+type ChangedFile = {
+  filename: string;
+  previousFilename?: string;
+  status?: string;
+};
+
 const WORKSPACE = crypto.randomUUID();
 const SESSION = "11111111-1111-4111-8111-111111111111";
 const PUSH = "22222222-2222-4222-8222-222222222222";
@@ -253,6 +259,9 @@ function harness(
   let declined: { headMoves: boolean } | null = null;
   let raced: { headMoves: boolean } | null = null;
   let enqueued = false;
+  let changed: ChangedFile[] = [{ filename: "src/a.ts" }];
+  let counted: number | null | undefined;
+  let movedWhileListed: Partial<ForgePullRequest> | null = null;
   let record: "up" | "down" | "run starting" | "down at the end" = "up";
   const merges: string[] = [];
   /** Open pull requests of other sessions, by their head branch. */
@@ -326,7 +335,22 @@ function harness(
     listPullRequestFileStatuses: async () => {
       throw new Error("not used");
     },
-    listPullRequestFiles: unused,
+    listPullRequestFiles: async (number, page) => {
+      calls.push(`files ${number} ${page}`);
+      if (movedWhileListed !== null && open !== null) {
+        open = { ...open, ...movedWhileListed };
+      }
+      return {
+        files: changed.slice((page - 1) * 100, page * 100).map((file) => ({
+          status: "modified",
+          previousFilename: null,
+          additions: 1,
+          deletions: 0,
+          patch: null,
+          ...file,
+        })),
+      };
+    },
     listPullRequestReviews: unused,
     getRepositoryPermission: unused,
     listWorkflowRunJobs: unused,
@@ -350,7 +374,7 @@ function harness(
           draft: mergeable === "draft",
           additions: null,
           deletions: null,
-          changedFiles: null,
+          changedFiles: counted === undefined ? changed.length : counted,
           commits: null,
         },
         rateLimit: {
@@ -500,6 +524,15 @@ function harness(
     merges,
     setRecord: (state: typeof record) => {
       record = state;
+    },
+    /** The files GitHub lists, and how many it says there are when not as many. */
+    setFiles: (files: ChangedFile[], count?: number | null) => {
+      changed = files;
+      counted = count;
+    },
+    /** The pull request changes while its files are listed. */
+    moveWhileListed: (to: Partial<ForgePullRequest>) => {
+      movedWhileListed = to;
     },
     /** GitHub took the merge into its queue. */
     queueMerge: () => {
@@ -3022,7 +3055,13 @@ describe("merging the pull request", () => {
       merge_commit_sha: "c".repeat(40),
       method: "squash",
     });
-    expect(h.calls).toEqual(["read 7", "find develop", `merge 7 a`]);
+    expect(h.calls).toEqual([
+      "read 7",
+      "find develop",
+      "files 7 1",
+      "read 7",
+      "merge 7 a",
+    ]);
     expect(h.works.map((work) => work.purpose)).toEqual(["merge"]);
     expect(h.receipts.at(-1)).toMatchObject({
       operation: "merge_pull_request",
@@ -3207,6 +3246,8 @@ describe("merging the pull request", () => {
     expect(blocked.calls).toEqual([
       "read 7",
       "find develop",
+      "files 7 1",
+      "read 7",
       "merge 7 a",
       "read 7",
     ]);
@@ -3224,6 +3265,70 @@ describe("merging the pull request", () => {
       refusal: "merge_blocked",
     });
     expect(h.calls).toEqual(["read 7", "find develop"]);
+  });
+
+  test.each<[string, ChangedFile]>([
+    ["adds", { filename: ".gitleaksignore", status: "added" }],
+    ["changes", { filename: ".gitleaks.toml", status: "modified" }],
+    ["deletes", { filename: "tools/.gitleaksignore", status: "removed" }],
+    [
+      "renames away",
+      {
+        filename: "old.txt",
+        previousFilename: "gitleaks.toml",
+        status: "renamed",
+      },
+    ],
+  ])(
+    "one that %s the secret check's settings is a person's to merge",
+    async (_how, file) => {
+      const h = withPullRequest();
+      // Past the first page of what GitHub lists.
+      const others = Array.from({ length: 120 }, (_, at) => ({
+        filename: `src/${at}.ts`,
+      }));
+      h.setFiles([...others, file]);
+      const { code, details } = await refusal(merge(h));
+      expect(code).toBe("PULL_REQUEST_MERGE_BLOCKED");
+      expect(details).toMatchObject({
+        refusal: "merge_blocked",
+        reason: `The pull request changes the settings of the secret check (\`${file.previousFilename ?? file.filename}\`). Only a person merges such a change, on GitHub.`,
+      });
+      expect(h.merges).toEqual([]);
+      h.setFiles(others);
+      expect(await merge(h)).toMatchObject({ merged: true, changed: true });
+    },
+  );
+
+  test("one whose files were not all read, or that changed while they were, is not merged", async () => {
+    const own = [{ filename: "src/a.ts" }];
+    const full = Array.from({ length: 100 }, (_, at) => ({
+      filename: `src/${at}.ts`,
+    }));
+    for (const [files, count] of [
+      [own, null],
+      [own, 2],
+      [own, 3001],
+      [[], 1],
+      [full, 101],
+    ] as const) {
+      const h = withPullRequest();
+      h.setFiles([...files], count);
+      expect((await refusal(merge(h))).details).toMatchObject({
+        refusal: "merge_blocked",
+        reason: expect.stringContaining("Not every file"),
+      });
+      expect(h.merges).toEqual([]);
+    }
+    for (const to of [{ headSha: "f".repeat(40) }, { base: "main" }]) {
+      const h = withPullRequest();
+      h.moveWhileListed(to);
+      expect((await refusal(merge(h))).details).toMatchObject({
+        refusal: "merge_blocked",
+        reason: expect.stringContaining("changed while its files were read"),
+      });
+      expect(h.merges).toEqual([]);
+    }
   });
 
   test("a merge still queued when the wait ends is forge_failed unless it has merged by then, and the retry finds it merged", async () => {
