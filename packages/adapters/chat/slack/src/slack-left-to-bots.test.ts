@@ -199,6 +199,7 @@ async function reply(text: string, scene: Scene = {}) {
       permalink: async () => "https://slack.example/p",
     },
     boundReplies: {
+      repliedQuestion: () => Promise.resolve(null),
       stoppedWork: async () => null,
       hiddenWork: async () => null,
       heldSince: async () => null,

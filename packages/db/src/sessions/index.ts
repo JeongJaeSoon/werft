@@ -109,10 +109,7 @@ export type {
 } from "./outside-stop.ts";
 export { parkedGroupWaits } from "./parked-group-waits.ts";
 export { hasRestorePoint } from "./pause-policy.ts";
-export {
-  createPostgresPendingRequests,
-  surfacePromptOf,
-} from "./pending-requests.ts";
+export { createPostgresPendingRequests } from "./pending-requests.ts";
 export {
   actionableKindsBySession,
   actionableNow,
@@ -320,6 +317,7 @@ export {
   type StoppedWork,
   stoppedWork,
 } from "./stopped-work.ts";
+export { surfacePromptOf } from "./surface-prompt.ts";
 export { writeSystemReceipt } from "./system-receipts.ts";
 export {
   markAwaitingTakeover,

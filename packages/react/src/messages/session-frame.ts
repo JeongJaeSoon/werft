@@ -1,6 +1,7 @@
 /**
  * The session screen's frame: the head's line under the title, the side
- * panel and its tabs, and the details tab's values.
+ * panel and its tabs, the panel a long absence opens, and the details tab's
+ * values.
  */
 export const sessionFrameKo = {
   "session.head.agent": "에이전트",
@@ -30,6 +31,9 @@ export const sessionFrameKo = {
   "session.panel.label": "세션 정보",
   "session.panel.open": "옆 칸 열기",
   "session.panel.close": "닫기",
+  "session.return.title": "진행 상황",
+  "session.return.fold": "접기",
+  "session.return.open": "펼치기",
   "session.tabs.label": "세션 정보",
   "session.tabs.outputs": "결과물",
   "session.tabs.outputs.count": "{count}개",
@@ -77,6 +81,9 @@ export const sessionFrameEn: Record<keyof typeof sessionFrameKo, string> = {
   "session.panel.label": "Session info",
   "session.panel.open": "Open side panel",
   "session.panel.close": "Close",
+  "session.return.title": "Progress",
+  "session.return.fold": "Fold",
+  "session.return.open": "Open",
   "session.tabs.label": "Session info",
   "session.tabs.outputs": "Outputs",
   "session.tabs.outputs.count": "{count}",
@@ -124,6 +131,9 @@ export const sessionFrameJa: Record<keyof typeof sessionFrameKo, string> = {
   "session.panel.label": "セッション情報",
   "session.panel.open": "サイドパネルを開く",
   "session.panel.close": "閉じる",
+  "session.return.title": "進行状況",
+  "session.return.fold": "閉じる",
+  "session.return.open": "開く",
   "session.tabs.label": "セッション情報",
   "session.tabs.outputs": "成果物",
   "session.tabs.outputs.count": "{count}件",

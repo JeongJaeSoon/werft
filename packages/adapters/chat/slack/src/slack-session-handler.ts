@@ -553,7 +553,9 @@ export function createSlackSessionHandler(
         if (route === "answering") break;
         if (typeof route === "object" && "stopped" in route) break;
         if (route === "waiting" && !pull) return "waiting" as const;
-        const sent = pull ? route : await theirs.route(reply, route);
+        // Read as held: `text` is decoded, and a typed mention looks like one.
+        const held = { ts: reply.ts, text: reply.body };
+        const sent = pull ? route : await theirs.route(held, route);
         taken.push({ ...reply, route: sent });
       }
       return taken;
