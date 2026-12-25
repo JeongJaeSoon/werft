@@ -3,10 +3,12 @@ import type {
   CloseBlockedReason,
   SessionAttention,
 } from "@werft-ai/contracts";
+import type { ReleaseResult } from "@werft-ai/platform";
 import { and, eq, inArray, lte, sql } from "drizzle-orm";
-import { fromDbNow } from "../db-clock.ts";
+import { dbNow, fromDbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import { receipts, type sessions } from "../schema.ts";
+import { type Fenced, leaseHeld } from "./fence.ts";
 import { pauseBlocker } from "./pause-control.ts";
 
 export const PAUSE = "pause";
@@ -74,6 +76,41 @@ export function drainBlocker(tx: Database, session: BlockerSession) {
   return pauseBlocker(tx, session, {
     closing: session.admissionState === "closing",
   });
+}
+
+/**
+ * Why a release that answers the pause `pauseId` may not commit it, or null
+ * when it may. Committing a pause is a decision taken under the lease, not
+ * the giving up of one; an attempt refused here keeps both.
+ */
+export async function pauseRefusal(
+  tx: Database,
+  fenced: Fenced,
+  pauseId: string,
+): Promise<Extract<ReleaseResult, { refused: unknown }> | null> {
+  if (fenced.outcome !== "ok") {
+    return { released: false, refused: "lease_expired" };
+  }
+  // A close drains through the same control, so the receipt it names may be
+  // either.
+  const [open] =
+    drainOf(fenced.session.admissionState) !== undefined
+      ? await tx
+          .select({ id: receipts.id })
+          .from(receipts)
+          .where(openDrainReceipt(fenced.session.id))
+          .limit(1)
+      : [];
+  if (open?.id !== pauseId) {
+    return { released: false, refused: "pause_stale" };
+  }
+  const reason = await drainBlocker(tx, fenced.session);
+  if (reason !== null) {
+    return { released: false, refused: "pause_blocked", reason };
+  }
+  return leaseHeld(fenced.attempt, await dbNow(tx))
+    ? null
+    : { released: false, refused: "lease_expired" };
 }
 
 /**

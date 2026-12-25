@@ -384,6 +384,19 @@ export function createInstallationConfigSource(options: {
       };
     },
 
+    /** What the gateway hands a worker about its workspace, each its own read. */
+    checkpointSettings() {
+      const read =
+        <K extends InstallationConfigKey>(key: K) =>
+        async () =>
+          readOf(await saved()).get(key);
+      return {
+        workspaceEnforce: read("workspace_enforce"),
+        checkpointWorkspaceLimitBytes: read("checkpoint_workspace_limit_bytes"),
+        checkpointLightWrite: read("checkpoint_light_write_enabled"),
+      };
+    },
+
     /**
      * What the gateway reads when a worker asks for its next turn. How the
      * slots are shared is one read; how many there are is the scheduler's.

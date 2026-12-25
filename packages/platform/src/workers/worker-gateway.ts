@@ -56,8 +56,6 @@ import type {
   WorkerScope,
 } from "@werft-ai/contracts";
 import {
-  CHECKPOINT_WORKSPACE_LIMIT_BYTES_DEFAULT,
-  DEFAULT_WORKSPACE_ENFORCE,
   EGRESS_PACKAGES_OFF_REASON,
   EGRESS_TURN_STOPPED_REASON,
   ENGINE_COAUTHOR_EMAILS,
@@ -179,6 +177,10 @@ import {
   withdrawAllow,
 } from "./answer-recheck.ts";
 import { forgeUnavailable, moved } from "./catalog-refusals.ts";
+import {
+  type CheckpointSettingOptions,
+  checkpointSettingsOf,
+} from "./checkpoint-settings.ts";
 import { claimCapabilitiesOf, UNCARRIED_CLAIMS } from "./claim-carry.ts";
 import { claimGrantsOf, refusedCallConfigOf } from "./claim-grants.ts";
 import {
@@ -365,17 +367,8 @@ export interface ClaimTelemetrySource {
 }
 
 export type WorkerGatewayOptions = TurnSettingOptions &
+  CheckpointSettingOptions &
   LeaseOptions & {
-    /** Read at each claim; a claim that cannot read it is a retryable 503. */
-    workspaceEnforce?: Setting<"warn" | "fail" | "off">;
-    /** What one checkpoint may pin of the workspace; read as `workspaceEnforce`. */
-    checkpointWorkspaceLimitBytes?: Setting<number>;
-    /**
-     * Whether a capture leaves the remote's history out and carries the index
-     * and stash. Read at each capture request; off when absent. A build from
-     * before these may not open what was saved while it was on.
-     */
-    checkpointLightWrite?: Setting<boolean>;
     /**
      * Past it a session is dispatched nothing new. Read at each claim,
      * exchange, input and finalize, so a saved change applies to the next
@@ -963,32 +956,7 @@ export function createWorkerGateway(
       throw unreadable("The session's cost and token limits", error);
     }
   };
-  const workspaceEnforceNow = async (): Promise<"warn" | "fail" | "off"> => {
-    try {
-      return await readSetting(
-        deps.options.workspaceEnforce ?? DEFAULT_WORKSPACE_ENFORCE,
-      );
-    } catch (error) {
-      throw unreadable("What a worker does past its workspace quota", error);
-    }
-  };
-  const checkpointWorkspaceLimitNow = async (): Promise<number> => {
-    try {
-      return await readSetting(
-        deps.options.checkpointWorkspaceLimitBytes ??
-          CHECKPOINT_WORKSPACE_LIMIT_BYTES_DEFAULT,
-      );
-    } catch (error) {
-      throw unreadable("What one checkpoint may hold of the workspace", error);
-    }
-  };
-  const checkpointLightWriteNow = async (): Promise<boolean> => {
-    try {
-      return await readSetting(deps.options.checkpointLightWrite ?? false);
-    } catch (error) {
-      throw unreadable("Whether a checkpoint leaves the remote out", error);
-    }
-  };
+  const saving = checkpointSettingsOf(deps.options, unreadable);
   const turnSettings = turnSettingsOf(deps.options, unreadable);
   const pendingTtl = deps.options.pendingTtlMs ?? DEFAULT_PENDING_TTL_MS;
   const pendingTtlMs = async (): Promise<number> => {
@@ -1719,8 +1687,8 @@ export function createWorkerGateway(
       // Read before the claim, so one that cannot read them spends no nonce;
       // the same read is what the engine is told it may spend.
       const budget = await budgetNow();
-      const workspaceEnforce = await workspaceEnforceNow();
-      const checkpointWorkspaceLimit = await checkpointWorkspaceLimitNow();
+      const workspaceEnforce = await saving.workspaceEnforce();
+      const checkpointWorkspaceLimit = await saving.workspaceLimitBytes();
       const claimable = claimCatalog();
       const egressTrust = await egressTrustForClaim(deps.egressTrust, request);
       const result = await work.claimAtomic({
@@ -3234,7 +3202,9 @@ export function createWorkerGateway(
         preparation,
         ...(durable === null ? {} : { pendingReason: durable }),
         ...(durable === "workspace_too_large"
-          ? { workspaceLimitBytes: await checkpointWorkspaceLimitNow() }
+          ? {
+              workspaceLimitBytes: await saving.workspaceLimitBytes(),
+            }
           : {}),
       });
       if (state.outcome !== "ok") rejected(state);
@@ -3264,8 +3234,8 @@ export function createWorkerGateway(
         status: "ready",
         revision: decision.request.revision,
         manifest_ref: decision.request.manifestRef,
-        checkpoint_workspace_limit_bytes: await checkpointWorkspaceLimitNow(),
-        ...((await checkpointLightWriteNow()) && {
+        checkpoint_workspace_limit_bytes: await saving.workspaceLimitBytes(),
+        ...((await saving.lightWrite()) && {
           remote_base: true as const,
         }),
       };

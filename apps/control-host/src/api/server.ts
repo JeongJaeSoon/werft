@@ -1937,11 +1937,7 @@ const workers = createWorkerGateway({
       }),
   options: {
     sessionBudget: installationConfig.sessionBudget,
-    workspaceEnforce: () => installationConfig.get("workspace_enforce"),
-    checkpointWorkspaceLimitBytes: () =>
-      installationConfig.get("checkpoint_workspace_limit_bytes"),
-    checkpointLightWrite: () =>
-      installationConfig.get("checkpoint_light_write_enabled"),
+    ...installationConfig.checkpointSettings(),
     ...installationConfig.turnSettings(executionSeats),
     // The worker waits this long for an answer to a registered request.
     pendingTtlMs: async () =>

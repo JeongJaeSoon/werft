@@ -71,7 +71,7 @@ import {
   imageRuntimeClaimSchema,
   restorableRuntimesSchema,
 } from "./image-runtime.ts";
-import { nextInputStops } from "./next-input-stops.ts";
+import { nextInputStops, unsavedTurnSchema } from "./next-input-stops.ts";
 import {
   replacedBaseSchema,
   stashLeftOutSchema,
@@ -1640,26 +1640,16 @@ export const finalizeResponseSchema = z.object({
 // keeps its lease. Without it the release is unconditional.
 // `stop_kind: "drain"` says the worker was asked to stop (SIGTERM), not that
 // it failed: a startup it ends is not counted against the session.
-// A gateway older than `stop_kind` refuses it with BAD_REQUEST.
 // `memory_dropped`: what the attempt's turns could not hand in and no turn
-// of it was told, kept for the session's next attempt; the worker resends
-// the release once without it when a gateway older than it refuses it.
-// `unsaved`: the last turn that ran, which no checkpoint covers, and why.
-// Only from a worker told to go so (`leave_unsaved`): the session then goes
-// on from its last checkpoint instead of waiting for a recovery decision.
+// of it was told, for the next one. A gateway older than a field refuses it
+// with BAD_REQUEST; the worker then resends without the last two.
 export const releaseRequestSchema = workerScopeSchema
   .extend({
     reason: z.string().min(1),
     pause_control_id: z.string().min(1).optional(),
     stop_kind: z.literal("drain").optional(),
     memory_dropped: memoryDroppedSchema.optional(),
-    unsaved: z
-      .object({
-        turn_id: turnIdSchema,
-        reason: checkpointBlockReasonSchema,
-      })
-      .strict()
-      .optional(),
+    unsaved: unsavedTurnSchema.optional(),
   })
   .strict();
 export const releaseResponseSchema = z.object({ released: z.boolean() });

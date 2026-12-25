@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { WORKER_CHANGE_REASON } from "../api/neutral-event.ts";
-import { timestampSchema } from "../shared/ids.ts";
+import { timestampSchema, turnIdSchema } from "../shared/ids.ts";
+import { checkpointBlockReasonSchema } from "./checkpoint-block-reason.ts";
 
 /** What an answer to a poll for input asks its worker to stop, and when to. */
 export const nextInputStops = {
@@ -22,3 +23,12 @@ export const nextInputStops = {
   // Idle, it may stay till then: the session waits for something soon.
   hold_until: timestampSchema.optional(),
 };
+
+/**
+ * In the release of a worker told to `leave_unsaved`: the last turn that
+ * ran, which no checkpoint covers, and why. The session then goes on from
+ * its last checkpoint instead of waiting for a recovery decision.
+ */
+export const unsavedTurnSchema = z
+  .object({ turn_id: turnIdSchema, reason: checkpointBlockReasonSchema })
+  .strict();

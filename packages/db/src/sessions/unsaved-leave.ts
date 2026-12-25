@@ -1,9 +1,10 @@
 import {
-  type CheckpointBlockReason,
   checkpointBlockReasonSchema,
   UNSAVED_WORK_DROPPED_SUBTYPE,
 } from "@werft-ai/contracts";
+import type { StructuredLogger } from "@werft-ai/observability";
 import {
+  type ReleaseInput,
   storedPendingReasonHoldsWork,
   UNSAVED_RULES,
 } from "@werft-ai/platform";
@@ -13,7 +14,7 @@ import { DB_NOW } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import { checkpoints, sessions, turns, workerLaunches } from "../schema.ts";
 import { contextCoverage, contextGap } from "./context-gap.ts";
-import type { AttemptRow, SessionRow } from "./fence.ts";
+import type { Fenced, SessionRow } from "./fence.ts";
 import { hasRestorePoint, restoreBaseRevision } from "./pause-policy.ts";
 import { recordEvent } from "./session-events.ts";
 import {
@@ -31,7 +32,11 @@ const TOLD_SOON: readonly (string | null)[] = [
   checkpointBlockReasonSchema.enum.workspace_too_large,
 ];
 
-/** Set again only once a poll of a later stretch tells the thread anew. */
+/**
+ * `unsavedToldAt` is when the thread was told that its work is not being
+ * saved. Cleared once a checkpoint commits and at each claim, and set again
+ * only once a poll of a later stretch tells the thread anew.
+ */
 export const UNSAVED_TOLD_CLEARED = { unsavedToldAt: null } as const;
 
 /**
@@ -63,13 +68,9 @@ const past = (seconds: number | null | undefined, ms: number): boolean =>
 export async function unsavedAtPoll(
   tx: Database,
   notices: Pick<SessionThreadNotices, "tellSavesFailing">,
-  input: {
-    session: SessionRow;
-    attempt: Pick<AttemptRow, "executionId">;
-    asked: boolean;
-  },
+  { session, attempt }: Extract<Fenced, { outcome: "ok" }>,
+  asked: boolean,
 ): Promise<{ leaveUnsaved: true } | null> {
-  const { session } = input;
   if (!failsToSave(session)) return null;
   const pending = session.checkpointPendingReason;
   if (
@@ -88,7 +89,7 @@ export async function unsavedAtPoll(
     })
     .from(workerLaunches)
     .innerJoin(sessions, eq(sessions.executionId, workerLaunches.executionId))
-    .where(eq(workerLaunches.executionId, input.attempt.executionId))
+    .where(eq(workerLaunches.executionId, attempt.executionId))
     .limit(1);
   if (facts === undefined || facts.busy) return null;
   if (session.unsavedToldAt === null) {
@@ -111,7 +112,7 @@ export async function unsavedAtPoll(
     }
     return null;
   }
-  const goes = input.asked
+  const goes = asked
     ? facts.forPerson
     : past(facts.idleForSec, UNSAVED_RULES.unwaitedMs) &&
       past(facts.toldForSec, UNSAVED_RULES.toldMs);
@@ -123,21 +124,19 @@ export async function unsavedAtPoll(
  * the session goes on from its last checkpoint: the session row's part, for
  * the caller to write with the rest. The stream and the thread are told
  * here. Null, and nothing written, unless the worker names the last turn
- * that ran, none is open or of unknown outcome, and the thread was told
- * `UNSAVED_RULES.toldMs` ago: the release then leaves the turn uncovered,
- * and a person decides.
+ * that ran under a lease it still holds, none is open or of unknown outcome,
+ * and the thread was told `UNSAVED_RULES.toldMs` ago: the release then
+ * leaves the turn uncovered, and a person decides.
  */
 export async function leaveUnsaved(
   tx: Database,
   notices: Pick<SessionThreadNotices, "enqueueUnsavedWorkNotice">,
-  input: {
-    session: SessionRow;
-    attemptId: string;
-    unsaved: { turnId: string; reason: CheckpointBlockReason };
-    now: Date;
-  },
+  fenced: Fenced,
+  { fence, unsaved, pauseControlId, now }: ReleaseInput,
 ): Promise<Partial<typeof sessions.$inferInsert> | null> {
-  const { session, unsaved, now } = input;
+  if (unsaved === undefined || pauseControlId !== undefined) return null;
+  if (fenced.outcome !== "ok") return null;
+  const { session } = fenced;
   if (!failsToSave(session) || session.unsavedToldAt === null) return null;
   const { lastRanTurn } = await contextCoverage(tx, session);
   if (lastRanTurn === null || String(lastRanTurn) !== unsaved.turnId) {
@@ -170,7 +169,7 @@ export async function leaveUnsaved(
       reason: unsaved.reason,
     },
     turnRowId: null,
-    attemptId: input.attemptId,
+    attemptId: fence.attemptId,
     now,
   });
   await notices.enqueueUnsavedWorkNotice(tx, {
@@ -184,6 +183,20 @@ export async function leaveUnsaved(
     checkpointPendingAttemptId: null,
     ...UNSAVED_TOLD_CLEARED,
   };
+}
+
+/** Once `leaveUnsaved`'s transaction has committed. */
+export function logLeftUnsaved(
+  logger: StructuredLogger | undefined,
+  { fence, unsaved }: ReleaseInput,
+): void {
+  logger?.warn("Idle worker went without what it could not save", {
+    session_id: fence.sessionId,
+    attempt_id: fence.attemptId,
+    reason: unsaved?.reason,
+    metric: "unsaved_releases_total",
+    value: 1,
+  });
 }
 
 /** When the checkpoint the session goes on from was saved; null for none. */

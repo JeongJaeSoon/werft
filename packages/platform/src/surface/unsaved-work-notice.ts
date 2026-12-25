@@ -4,23 +4,14 @@ import {
   type UserLocale,
 } from "@werft-ai/contracts";
 
-/** A stretch of failing saves, as its one post is keyed. */
-export type FailingSaves = {
-  /** The pointer, which does not move while every save fails; null for none. */
-  pointerRevision: number | null;
-  /**
-   * The last turn left unsaved before; null for none. A worker that failed
-   * to save again after that is another stretch.
-   */
-  unsavedTurn: number | null;
-};
-
+/** One post per stretch of failing saves (`FailingSaves`). */
 export function savesFailingDedupeKey(
   workspaceId: string,
   sessionId: string,
-  { pointerRevision, unsavedTurn }: FailingSaves,
+  stretch: { pointerRevision: number | null; unsavedTurn: number | null },
   sessionLinkId: string,
 ): string {
+  const { pointerRevision, unsavedTurn } = stretch;
   return `checkpoint-failing:${workspaceId}:${sessionId}:${pointerRevision ?? "none"}:${unsavedTurn ?? "none"}:${sessionLinkId}`;
 }
 

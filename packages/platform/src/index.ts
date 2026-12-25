@@ -446,7 +446,7 @@ export * from "./workers/worker-gateway.ts";
 export * from "./workers/worker-gateway-lease.ts";
 export type { WorkspaceSeal } from "./workers/worker-report-calls.ts";
 export { restorePlanOnWire } from "./workers/restore-plan-wire.ts";
-export { UNSAVED_RULES } from "./workers/unsaved-rules.ts";
+export * from "./workers/unsaved-rules.ts";
 export type {
   EgressAccess,
   EgressGrant,

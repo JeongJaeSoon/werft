@@ -187,12 +187,8 @@ export const sessions = pgTable(
     contextResetCheckpointRevision: integer(
       "context_reset_checkpoint_revision",
     ),
-    // The last turn an idle worker left without a checkpoint of, its saves
-    // failing for good (unsaved-leave.ts). Turns up to it are no context gap,
-    // and the pointer stays: the next worker goes on from it.
+    // The last turn given up unsaved; the pointer stays (unsaved-leave.ts).
     unsavedTurnSequence: integer("unsaved_turn_sequence"),
-    // When the session's thread was told that its work is not being saved;
-    // null while it is, once a checkpoint commits, and at each claim.
     unsavedToldAt: timestamp("unsaved_told_at", { withTimezone: true }),
     // A person asked for a new context on a session that takes work (a
     // restart): the worker bound then is sent away at its next poll for

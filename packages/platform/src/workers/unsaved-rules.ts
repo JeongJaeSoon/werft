@@ -21,3 +21,14 @@ export const UNSAVED_RULES = {
   /** From the last turn's end while nobody does. */
   unwaitedMs: 6 * HOUR_MS,
 } as const;
+
+/** A stretch of failing saves, which its thread is told of once. */
+export type FailingSaves = {
+  /** The pointer, which does not move while every save fails; null for none. */
+  pointerRevision: number | null;
+  /**
+   * The last turn left unsaved before; null for none. A worker that failed
+   * to save again after that is another stretch.
+   */
+  unsavedTurn: number | null;
+};

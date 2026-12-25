@@ -73,7 +73,7 @@ Admins configure these under **Settings > System > Session rules**. Values apply
 | Space for received messages (`STORAGE_LIMIT_BYTES`) | `1073741824` (`1` GiB) | `1`–`9007199254740991` bytes | `413 STORAGE_LIMIT_EXCEEDED` (`retryable:false`) |
 | When a workspace is over its size (`WORKSPACE_ENFORCE`) | `warn` | `warn`, `fail`, `off` | `warn` logs, `fail` stops turn, `off` skips checks |
 | Largest saved copy of a workspace (`checkpoint_workspace_limit_bytes`) | `10737418240` (`10` GiB) | `268435456`–`1099511627776` bytes | Skips checkpoint save and warns in Slack thread |
-| Light checkpoints (`checkpoint_light_write_enabled`, API only) | `false` | `true`, `false` | When on, a checkpoint leaves out the history the remote repository has and also saves what was staged and stashed. Rolling back is limited, see below the table |
+| Light checkpoints (`checkpoint_light_write_enabled`, API only) | `false` | `true`, `false` | When on, a checkpoint leaves out the history the remote repository has and also saves what was staged with `git add` and what was stashed. Rolling back is limited, see below the table |
 | Move history of sessions idle for (`SESSION_ARCHIVE_AFTER_DAYS`) | `180` | `0` (off) or `30`–`3650` days | Moves idle session events to bucket ([Session event archive](/run-server/self-hosting/reference/storage#세션-이벤트-보관)) |
 | What the move job does (`SESSION_ARCHIVE_DRY_RUN`) | `true` (count only) | `true`, `false` | `true` logs counts without moving rows |
 | Saved copy cleanup: count without deleting (`CHECKPOINT_GC_DRY_RUN`) | `false` | `true`, `false` | `true` counts without deleting ([Checkpoint GC](/run-server/self-hosting/backup-and-restore#3-checkpoint-gc)) |
