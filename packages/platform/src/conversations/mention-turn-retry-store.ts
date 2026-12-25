@@ -26,6 +26,8 @@ export const MENTION_TURN_OUTSIDE_REASONS = [
  * (the last one over and over), by the tries of its input that so ended, and
  * given up once the next would be queued `giveUpAfterMs` past the input's
  * first counted try. What tries refused a place held is left out of that time.
+ * The first of them goes at once after a lease that ran out with no model call
+ * made: the turn was lost on its way to a runtime, and nothing need recover.
  */
 export const MENTION_TURN_OUTSIDE_RETRY = {
   retryGaps: [10_000, 30_000, 60_000, 120_000, 300_000],
@@ -129,6 +131,8 @@ export type MentionTurnAttempt = {
    * line). Provider calls do not count: each try reserves its own.
    */
   wentOut: boolean;
+  /** Whether it made a model call at all, or its runtime never got that far. */
+  called: boolean;
   /** Whether a call of it is still out, its report not in. */
   callInFlight: boolean;
   /**
