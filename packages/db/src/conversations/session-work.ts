@@ -26,7 +26,8 @@ const threadWork =
     ${heldAt === undefined ? sql`` : sql`AND (${heldAt} IS NULL OR l.created_at <= ${heldAt})`}
   ORDER BY l.created_at DESC, l.id DESC LIMIT 1)`;
 
-const detached = sql`EXISTS (SELECT 1 FROM session_links dl
+const detached = sql`EXISTS (
+    SELECT 1 FROM session_links dl
     WHERE dl.session_id = s.id AND dl.revoked_at IS NOT NULL)`;
 
 /**

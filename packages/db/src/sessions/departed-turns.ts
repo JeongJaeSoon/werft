@@ -1,4 +1,7 @@
-import { ENDED_ATTEMPT_STATES } from "@werft-ai/contracts";
+import {
+  ENDED_ATTEMPT_STATES,
+  TURN_REQUESTER_DISABLED_REASON,
+} from "@werft-ai/contracts";
 import type { receiptActorOf } from "@werft-ai/platform";
 import {
   and,
@@ -118,7 +121,7 @@ export async function stopRequesterTurns(
     const at = await dbNow(tx);
     const cancelled = await cancelQueuedInput(tx, {
       sessionId: session.id,
-      terminalReason: "requester_disabled",
+      terminalReason: TURN_REQUESTER_DISABLED_REASON,
       error: {
         code: "CONTROL_SUPERSEDED",
         message: "cancelled because the person who asked for it was disabled",
@@ -156,6 +159,7 @@ export async function stopRequesterTurns(
           ownerId: session.ownerId,
           actor: input.actor,
           at,
+          reason: TURN_REQUESTER_DISABLED_REASON,
         },
         surface,
       );

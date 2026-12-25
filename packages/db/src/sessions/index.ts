@@ -297,7 +297,6 @@ export {
   closedUnstarted,
   sessionClosedUnstarted,
   stopKeyedAfter,
-  WAIT_TURNED_OFF_REASON,
 } from "./stop-control.ts";
 export {
   lastTurnOf,
@@ -394,6 +393,7 @@ export {
   shareSessionForSources,
   turnsHoldPlace,
 } from "./turn-source-commands.ts";
+export { turnStopsWait } from "./turn-stops.ts";
 export {
   lastTurnStatus,
   routineTurnStatuses,

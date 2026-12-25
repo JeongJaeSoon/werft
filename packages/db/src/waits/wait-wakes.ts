@@ -72,7 +72,7 @@ import {
   sessionCleanedUpAt,
   turnAwaitsInput,
   turnCallerRefusal,
-  WAIT_TURNED_OFF_REASON,
+  turnStopsWait,
   withinBudget,
 } from "../sessions/index.ts";
 import { sqlLiterals } from "../sql-literals.ts";
@@ -717,17 +717,14 @@ const wokenTurnUnfinished = sql`EXISTS (
     AND t.status IN (${sqlLiterals(UNFINISHED_TURN_STATUSES)}))`;
 
 /**
- * Whether the session (`s`) cannot take the turn now: it is not active, a
- * person has to act on it first, or its last turn was cut off. A person's
- * input taken back before it ran says nothing: the turn before it does. A
- * woken turn taken back, or a line a stop emptied, is a stop. What a restart
- * stopped is not: a person asked for the session to go on without it. Nor is
- * a woken turn that went with its execution (`terminated`), as in an
- * emergency stop: the session is active again only once a person resumed it.
- * Nor is one whose wait was turned off: that ends the one wait, no other's.
- * Read when asked, as what follows.
+ * Whether the session (`s`) cannot take the turn of the wait now: it is not
+ * active, a person has to act on it first, or its last turn was cut off or
+ * taken back in a way that stops the wait (`turnStopsWait`). One that does
+ * not says nothing: the turn before it does. What a restart stopped is no
+ * stop: a person asked for the session to go on without it. Read when asked,
+ * as what follows.
  */
-const workStopped = () => sql<boolean>`(s.admission_state <> 'active'
+const workStopped = (waitId: SQL) => sql<boolean>`(s.admission_state <> 'active'
   OR s.takeover_required_at IS NOT NULL OR s.source_deleted_at IS NOT NULL
   OR ${turnAwaitsInput(sql`s.id`)}
   OR coalesce((
@@ -735,10 +732,7 @@ const workStopped = () => sql<boolean>`(s.admission_state <> 'active'
     FROM turns t WHERE t.session_id = s.id
       AND (s.context_restart_requested_at IS NULL
         OR t.created_at > s.context_restart_requested_at)
-      AND (t.status <> 'cancelled' OR t.terminal_reason = 'stop_requested'
-        OR (t.requester_auth ->> 'method' = 'wait'
-          AND coalesce(t.terminal_reason, '')
-            NOT IN ('terminated', ${WAIT_TURNED_OFF_REASON})))
+      AND ${turnStopsWait(waitId)}
     ORDER BY t.sequence DESC LIMIT 1), false))`;
 
 // Read when asked: `surface` may load this module before `sessions` is.
@@ -796,14 +790,14 @@ async function waitsToJudge(
         OR (w.state = 'waking' AND NOT ${wokenTurnUnfinished})
         OR (a.status = 'active' AND NOT ${workspaceStoppedOf(sql`w.workspace_id`)}
           AND ((w.state = 'waiting' AND w.next_check_at IS NULL
-              AND (${sessionIdle(sql`s.id`)} OR ${workStopped()}
+              AND (${sessionIdle(sql`s.id`)} OR ${workStopped(sql`w.id`)}
                 OR NOT ${sessionWithinLimit(sessionBudget)}))
             OR (w.state = 'held' AND CASE w.held_reason
               WHEN 'budget' THEN w.next_check_at <= ${timestamp(now)}
               WHEN 'session_limit' THEN ${sessionLimitLifted(sessionBudget)}
-              WHEN 'work_stopped' THEN ${sessionIdle(sql`s.id`)} AND NOT ${workStopped()}
+              WHEN 'work_stopped' THEN ${sessionIdle(sql`s.id`)} AND NOT ${workStopped(sql`w.id`)}
               WHEN 'emergency_stopped' THEN ${sessionIdle(sql`s.id`)}
-                AND NOT ${workStopped()} AND ${sessionGoneOnSinceStop()}
+                AND NOT ${workStopped(sql`w.id`)} AND ${sessionGoneOnSinceStop()}
               ELSE ${sessionIdle(sql`s.id`)} AND ${personWroteSinceHeld()} END))))
       ORDER BY w.created_at, w.id`),
   );
@@ -977,11 +971,12 @@ export async function holdWait(
   return "held";
 }
 
-/** Whether the session has work left to end, and whether it was stopped. */
-async function workOf(tx: Database, sessionId: string) {
+/** Whether its session has work left to end, and was stopped for the wait. */
+async function workOf(tx: Database, { id, place }: SessionWait) {
+  const { sessionId } = place;
   const [work] = rowsOf<{ idle: boolean; stopped: boolean }>(
     await tx.execute(sql`
-      SELECT ${sessionIdle(sql`s.id`)} AS idle, ${workStopped()} AS stopped
+      SELECT ${sessionIdle(sql`s.id`)} AS idle, ${workStopped(sql`${id}`)} AS stopped
       FROM sessions s WHERE s.id = ${sessionId}::uuid`),
   );
   if (work === undefined) throw new Error(`session ${sessionId} is not there`);
@@ -1030,7 +1025,7 @@ async function afterWokenTurn(
       }
       // Work still in line goes on after the stop: how that ends says whether
       // the session stopped.
-      const { idle, stopped } = await workOf(tx, session.id);
+      const { idle, stopped } = await workOf(tx, wait);
       if (!stopped) {
         if (!idle) return null;
         await moveWait(tx, wait.workspaceId, wait.id, {
@@ -1097,7 +1092,7 @@ async function resumeHeld(
 ): Promise<WaitStep> {
   const { heldReason } = wait;
   if (heldReason === "emergency_stopped") {
-    const { idle, stopped } = await workOf(tx, wait.place.sessionId);
+    const { idle, stopped } = await workOf(tx, wait);
     if (!idle || stopped || !(await mayGoOnAfterStop(tx, wait))) return null;
     // Read anew as things stand now, its failures counted from the start.
     await moveWait(tx, wait.workspaceId, wait.id, {
@@ -1156,7 +1151,7 @@ async function judgeHappened(
   const events = createPostgresInboundEventStore(tx);
   const { open: event } = await events.ofWait(workspaceId, id);
   if (event === null) throw new Error(`wait ${id} has no event to judge`);
-  const facts = await workOf(tx, session.id);
+  const facts = await workOf(tx, wait);
   // Past its limit nothing of the session is launched, what is in line included.
   const overLimit = budgetExceeded(session, sessionBudget);
   // The turn before it may do this one's work too: judged once it ended.
