@@ -86,10 +86,10 @@ function inScope(db: Database, scope: WaitListScope): SQL {
     [
       sql`w.workspace_id = ${scope.workspaceId}::uuid`,
       sql`(EXISTS (SELECT 1 FROM ${sessions} WHERE ${sessions.id} = w.session_id AND ${sessionVisibleTo(db, scope.viewer)})
-        OR ${conversationVisibleTo(
-          scope.viewer,
-          sql`(SELECT st.conversation_id FROM conversation_topics st WHERE st.id = w.topic_id)`,
-        )})`,
+        OR w.topic_id IN (SELECT st.id FROM conversation_topics st
+          WHERE st.conversation_id IN (SELECT place.id FROM conversations place
+            WHERE place.workspace_id = ${scope.workspaceId}::uuid
+              AND ${conversationVisibleTo(scope.viewer, sql`place.id`)})))`,
       ...(scope.agentId === null
         ? []
         : [sql`w.agent_id = ${scope.agentId}::uuid`]),

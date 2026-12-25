@@ -179,12 +179,12 @@ const forgetKeptNotes = (tx: Database, which: SQL) =>
 /** Whether follow-up `f`, or wait `w`, is of the thread the session is the work of. */
 export const ofSessionThread = (row: "f" | "w", sessionId: string) => sql`(
   (${sql.raw(row)}.agent_id, ${sql.raw(row)}.topic_id) IN (
-    SELECT tp.agent_id, tp.id FROM session_links l
-    JOIN conversation_topics tp ON tp.agent_id = l.agent_id
-      AND tp.slack_channel_id = l.channel_id
-      AND tp.slack_thread_ts = l.thread_id
-    WHERE l.session_id = ${sessionId}::uuid)
-  AND ${threadWorkSession(sql.raw(`${row}.agent_id`), sql.raw(`${row}.topic_id`))} = ${sessionId}::uuid)`;
+    SELECT own.agent_id, own.id FROM session_links sl
+    JOIN conversation_topics own ON own.agent_id = sl.agent_id
+      AND own.slack_channel_id = sl.channel_id
+      AND own.slack_thread_ts = sl.thread_id
+    WHERE sl.session_id = ${sessionId}::uuid
+      AND ${threadWorkSession(sql`own.agent_id`, sql`own.id`)} = ${sessionId}::uuid))`;
 
 /**
  * Ends the open follow-up of the session's own thread as its person starts
