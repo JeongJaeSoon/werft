@@ -199,7 +199,7 @@ scheduler・reconciler・slack ループの周期と期限はコード固定で�
 | `EXECUTION_K8S_WORKER_RUNTIME_CLASS` | なし | 標準レベルの worker Pod の `runtimeClassName`（values `worker.runtimeClassName`、[より強い隔離](/run-server/self-hosting/kubernetes#6-더-강한-격리gvisor-선택)） |
 | `EXECUTION_K8S_WORKER_VM_RUNTIME_CLASS` | なし | 専用VMレベルの worker Pod の `runtimeClassName`（values `worker.vm.runtimeClassName`）。空のときはこのレベルの worker を起動せず、より低いレベルで代わりに動かすこともしない |
 | `EXECUTION_K8S_DOCKER_NAMESPACE` | なし | docker セッションの Pod の namespace（values `worker.vm.docker`、[docker セッションの場所](/run-server/self-hosting/kubernetes#8-docker-세션-자리선택)）。空のときは下の docker の値を読まない。設定するときは `EXECUTION_K8S_WORKER_VM_RUNTIME_CLASS` も必要。api はこの値があるときだけ[docker セッションの分離の確認](/run-server/self-hosting/kubernetes#docker-gate)の結果を示す |
-| `EXECUTION_K8S_ISOLATION_CHECK_JOB` | なし | chart が描く隔離確認 Job の名前（values `isolationCheck.enabled`）。scheduler がこの Job と `-vm` Job の結果を読んで保存し、api はこの値があるときだけその結果を示す。chart だけが設定する |
+| `EXECUTION_K8S_ISOLATION_CHECK_JOB` | なし | chart が描く隔離確認 Job の名前（values `isolationCheck.enabled`）。この値があるときだけ、scheduler が隔離確認 Job の結果を読んで保存し、api が示す。どの Job を待つかは、設置とアップグレードのたびに migrate Job がデータベースに書く。chart だけが設定する |
 | `EXECUTION_K8S_PREVIOUS_DOCKER_NAMESPACE` | なし | docker を止めたか名前を変えた後に残った namespace。その中の worker と workspace を読み続けて回収する |
 | `EXECUTION_K8S_DOCKER_IMAGE` | なし | docker 枠のイメージ、`<image>@sha256:<digest>`（values `worker.vm.docker.image`） |
 | `EXECUTION_K8S_DOCKER_START_CONFIGMAP` | なし | docker 枠の起動スクリプトの ConfigMap 名。chart が内容の hash を入れて名付ける。変わると動いている docker Pod を置き換える |
