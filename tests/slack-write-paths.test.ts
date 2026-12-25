@@ -140,9 +140,6 @@ test("each call that writes in Slack is one of these", () => {
     // Posts already up: a card once its request ended, a pressed button's.
     [`${slack}/slack-card-settle.ts`]: 1,
     [`${slack}/slack-interactions.ts`]: 7,
-    // Example posts of one trial agent, and one value of its app's settings;
-    // nothing of a session is in them.
-    [`${slack}/slack-fold-trial.ts`]: 4,
     [`${slack}/slack-thread-commands.ts`]: 1,
     // A thread's status, claimed as the outbox claims, and that of a message
     // just taken into its session.
