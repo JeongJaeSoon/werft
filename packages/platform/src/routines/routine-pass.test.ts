@@ -1171,6 +1171,24 @@ describe("runRoutinePass", () => {
     },
   );
 
+  test("a repeating routine's time that comes while a run a person started is open is skipped, and the next one runs", async () => {
+    const { world, pass } = stage();
+    world.runs.push(manualRun(world.routine.id, DUE - 60_000));
+    world.turns = ["running"];
+    expect(await pass()).toEqual({ ...NOTHING, skipped: 1, started: 1 });
+    expect(
+      world.runs.map((run) => [run.manual, run.state, run.reason]),
+    ).toEqual([
+      [true, "open", null],
+      [false, "skipped", "previous_run_open"],
+    ]);
+    world.turns = ["completed"];
+    expect(await pass()).toEqual({ ...NOTHING, ended: 1 });
+    world.nowMs = DUE + DAY;
+    world.notice = { ts: "1792972800.000100" };
+    expect(await pass()).toEqual({ ...NOTHING, opened: 1, started: 1 });
+  });
+
   test("while its run is open the next time is skipped, and runs again once the run's work is over though its session stays", async () => {
     const { world, pass } = stage();
     await pass();

@@ -314,7 +314,7 @@ describe("audit log reader: one agent's rows and MCP calls", () => {
   });
 
   test("a call or a push request of a routine's run names the routine, by its name now; a deleted routine, or one of another workspace, leaves the id alone; no other row names one", async () => {
-    const routines =createPostgresRoutineStore(db);
+    const routines = createPostgresRoutineStore(db);
     const kept = await routines.create(routineInput(world, { name: "weekly" }));
     const gone = await routines.create(routineInput(world));
     await routines.remove(gone.id);
@@ -633,7 +633,7 @@ describe("audit log reader: one agent's rows and MCP calls", () => {
   });
 
   test("an edit of a routine and a run started now, opened or not, say who and when, and never what the routine says", async () => {
-    const store =createPostgresRoutineStore(db);
+    const store = createPostgresRoutineStore(db);
     const routine = await store.create(routineInput(world));
     const userId = randomUUID();
     await db
