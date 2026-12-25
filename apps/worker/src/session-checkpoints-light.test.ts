@@ -1,4 +1,11 @@
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  setDefaultTimeout,
+  test,
+} from "bun:test";
 import { existsSync } from "node:fs";
 import {
   chmod,
@@ -48,6 +55,9 @@ import {
   captureWorkspace,
   type WorkspaceCaptureResult,
 } from "./workspace-capture.ts";
+
+// Each test starts dozens of git processes, slow on a busy machine.
+setDefaultTimeout(30_000);
 
 const claude = realRuntimeFor("claude_agent_sdk");
 const {
