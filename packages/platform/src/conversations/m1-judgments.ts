@@ -1007,14 +1007,18 @@ async function judgeThread(
 
 /**
  * Of a thread's replies whose judgment could not be read, answers the last
- * alone, the earlier ones its context. Written from the last back, so when
- * that one turns out deleted, or read once edited, the one before it is last.
+ * alone, the earlier ones its context: as they were posted, which is not always
+ * as they came. Written from the last back, so when that one turns out deleted,
+ * or read once edited, the one before it is last.
  */
 async function answerUnread(
   deps: ReplyJudgmentDeps,
-  unread: readonly JudgedReply[],
+  replies: readonly JudgedReply[],
   run: ReplyJudgmentRun,
 ): Promise<void> {
+  const postedAt = ({ claimed }: JudgedReply) =>
+    Number(claimed.subject.posts[0]?.ts);
+  const unread = [...replies].sort((a, b) => postedAt(a) - postedAt(b));
   let last: JudgedReply | undefined;
   const context: M1Spoken["context"] = [];
   try {

@@ -1602,9 +1602,10 @@ describe("a reply whose judgment could not be read", () => {
     // Held before the call, as in a thread the agent spoke in.
     await hold(at, "100.000002", "before the call");
     await mention(at, MID_THREAD);
+    // Slack can bring a later post first.
+    await hold(at, "100.000006", "three");
     await hold(at, "100.000004", "one");
     await hold(at, REPLY, "two");
-    await hold(at, "100.000006", "three");
     await hold(at, "100.000007", "<@U0BEA> and you?");
     const spoken = await judge();
     expect(spoken.map(({ target, context }) => ({ target, context }))).toEqual([
