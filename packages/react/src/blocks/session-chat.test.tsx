@@ -354,6 +354,33 @@ describe("chatItems for a turn its worker's lost lease cut off", () => {
     },
   );
 
+  // An open session reads as idle after a stop: its turn is what tells of it.
+  test.each([
+    ["interrupted", "error_during_execution", ["session.event.turnStopped"]],
+    ["cancelled", "stop_requested", ["session.event.turnCancelled"]],
+    ["interrupted", "input_wait_parked", []],
+    ["interrupted", "input_wait_expired", []],
+    ["interrupted", "slot_yielded", []],
+    ["interrupted", "ran_long", []],
+    ["interrupted", "worker_drained", []],
+  ] as const)("a turn %s for %s adds the lines %j", (status, reason, lines) => {
+    const items = chatItems(
+      [],
+      [
+        {
+          ...turn("1", "Run the ten steps", null),
+          status,
+          terminal_reason: reason,
+          ended_at: "2026-11-23T01:01:30.000Z",
+        },
+      ],
+      ({ key }) => key,
+    );
+    expect(
+      items.flatMap((item) => (item.kind === "notice" ? [item.text] : [])),
+    ).toEqual([...lines]);
+  });
+
   test("each cut-off reason is marked apart: the lost lease, the gone worker, the emergency stop", () => {
     const marks = (terminal_reason: string) => {
       const [, cut] = chatItems(
