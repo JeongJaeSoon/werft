@@ -21,7 +21,6 @@ import {
   authzDecisions,
   memberships,
   receipts,
-  routines,
   sessions,
   users,
   workspaces,
@@ -160,7 +159,7 @@ const receiptAgentId = sql<string | null>`coalesce(
 // The routine a call's or a push request's receipt names (the turn that asked
 // was a routine run's), as the uuid it was written as.
 const routineIdOf = sql<string | null>`CASE
-  WHEN ${inArray(receipts.operation, ["call_mcp", "request_push"])}
+  WHEN ${inArray(receipts.operation, ["call_mcp", "request_push", "push"])}
     AND ${receipts.result} ->> 'routine_id' ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
   THEN ${receipts.result} ->> 'routine_id' END`;
 
@@ -325,15 +324,6 @@ export function createPostgresAuditLogReader(db: Database): AuditLogReader {
                   THEN ${receipts.result} ->> 'server_id' END`,
                 mcpTool: sql<string | null>`${receipts.result} ->> 'tool'`,
                 routineId: routineIdOf,
-                // Read now, so a renamed routine shows its new name; a routine
-                // that was deleted leaves the id alone.
-                routineName: sql<
-                  string | null
-                >`CASE WHEN ${routineIdOf} IS NOT NULL THEN (
-                  SELECT r.name FROM ${routines} r
-                  WHERE r.id = ${routineIdOf}::uuid
-                    AND r.deleted_at IS NULL
-                    AND r.workspace_id::text = ${receipts.ownerId}) END`,
                 operation: receipts.operation,
                 targetRef: receipts.targetRef,
                 status: receipts.status,
@@ -427,7 +417,7 @@ export function createPostgresAuditLogReader(db: Database): AuditLogReader {
                 ? null
                 : { server: row.mcpServer, tool: row.mcpTool },
             ...(row.routineId !== null && {
-              routine: { id: row.routineId, name: row.routineName },
+              routine: { id: row.routineId, name: null },
             }),
             ...(row.adminReason !== null && {
               key_revocation: { name: row.keyName, reason: row.adminReason },

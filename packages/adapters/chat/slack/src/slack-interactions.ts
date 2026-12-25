@@ -81,6 +81,7 @@ import {
   type SlackSigningSecrets,
   verifySlackRequest,
 } from "./slack-events-service.ts";
+import { tryPlanWindow } from "./slack-fold-trial.ts";
 import type { SlackInboxLogger } from "./slack-inbox.ts";
 import { createListenPress, type ListenChanger } from "./slack-listen-press.ts";
 import {
@@ -98,7 +99,6 @@ import {
   slackQuestionAnswers,
   slackQuestionView,
   slackSettledCard,
-  slackStartFreshNotice,
 } from "./slack-prompts.ts";
 import {
   PROPOSAL_NOTICES,
@@ -111,7 +111,9 @@ import {
   type RoutinePauser,
   type RoutinePress,
 } from "./slack-routine-notice.ts";
+import { postAgentEphemeral } from "./slack-sender-name.ts";
 import type { SlackPromptResult } from "./slack-settled-result.ts";
+import { startFreshPressNotice } from "./slack-stopped-work.ts";
 import { createWaitPress, type WaitTurner } from "./slack-wait-notice.ts";
 
 /** Redraws the card; `via` is "slack" when this press settled it. */
@@ -140,7 +142,7 @@ export type SlackInteractionDeps = {
     PendingRequestService,
     "answer" | "listPendingRequests" | "outcome"
   >;
-  sessions: Pick<SessionService, "continueTurn" | "startFreshTurn">;
+  sessions: Pick<SessionService, "continueTurn" | "getSession">;
   /** Closes a task from its progress message's buttons. */
   tasks?: Pick<TaskClose, "close">;
   /** Starts a proposed task for whoever pressed its [Start]. */
@@ -160,6 +162,8 @@ export type SlackInteractionDeps = {
     Pick<SlackBotSender, "postEphemeral">;
   botToken(workspaceId: string, slackAppId: string): Promise<string | null>;
   outbox: SurfaceOutboxCards & Pick<SurfaceOutboxWriter, "readerLocale">;
+  /** The name an agent's posts go out under. */
+  agentName(agentId: string): Promise<string | null>;
   /** The web page where a person links their Slack account. */
   connectUrl: string;
   logger: SlackInboxLogger;
@@ -243,7 +247,7 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
       // Every answer to a press goes through here: none reaches a channel the
       // bot was removed from, whichever step failed first.
       if (await channelLeftFor(pressed.agentId, pressed, pressed)) return;
-      await deps.slack.postEphemeral(pressed.botToken, {
+      await postAgentEphemeral(deps, pressed, {
         channelId: pressed.channelId,
         userId: pressed.userId,
         threadTs: pressed.threadTs,
@@ -682,6 +686,8 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
     payload: SlackBlockActionsPayload,
   ): Promise<SlackInteractionOutcome> {
     const [action] = payload.actions;
+    const tried = await tryPlanWindow(deps, agentId, app, payload);
+    if (tried) return ok("view_opened");
     if (action?.action_id === SLACK_INTERACTION_ACTIONS.proposalStart) {
       return pressProposalStart(
         agentId,
@@ -1053,7 +1059,7 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
         return ok(await continueTurn(pressed, payload.message.ts, value));
       }
       if (actionId === SLACK_INTERACTION_ACTIONS.turnStartFresh) {
-        return ok(await startFreshTurn(pressed, payload.message.ts, value));
+        return ok(await tellStartFresh(pressed, payload.message.ts, value));
       }
       if (actionId === SLACK_INTERACTION_ACTIONS.taskComplete) {
         return ok(await closeTask(pressed, value, "completed"));
@@ -1207,13 +1213,11 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
   }
 
   /**
-   * [Continue in a new context] on the notice of a turn whose outcome is
-   * unknown on a session with no committed checkpoint: a start_fresh
-   * decision that runs the turn again, for the person who pressed if they may
-   * control the session. One decision per turn, whoever presses and however
-   * often.
+   * The button an earlier release put on the notice of a session that
+   * stopped before it answered. It starts nothing: whoever pressed is told,
+   * alone, how the session goes on from where it stands now.
    */
-  async function startFreshTurn(
+  async function tellStartFresh(
     pressed: Pressed,
     ts: string,
     value: SlackInteractionValue,
@@ -1229,51 +1233,10 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
       { sessionAct: "control" },
     );
     if ("refused" in admitted) return `refused:${admitted.refused}`;
-    // The session moved on another way (a decision elsewhere, a close): the
-    // decision no longer applies and nothing is run.
-    const stale = await deps.sessions
-      .startFreshTurn(admitted.caller, value.s, { turnId })
-      .then(
-        () => false,
-        (error: unknown) => {
-          if (
-            error instanceof SessionServiceError &&
-            error.code === "REQUEST_STALE"
-          ) {
-            return true;
-          }
-          throw error;
-        },
-      );
-    if (stale) return "stale";
-    try {
-      const linkUrl = sessionUrl(new URL(deps.connectUrl).origin, value.s);
-      const redrawn = slackStartFreshNotice({
-        locale: pressed.locale,
-        sessionId: value.s,
-        turnId,
-        continued: true,
-        ...(linkUrl === undefined ? {} : { linkUrl }),
-      });
-      const label =
-        (await deps.outbox.aiLabelFor({
-          agentId: pressed.agentId,
-          sessionId: value.s,
-          turnId,
-        })) ?? undefined;
-      await deps.slack.updateMessage(pressed.botToken, {
-        channelId: pressed.channelId,
-        ts,
-        text: redrawn.text + slackAiLabelSuffix(pressed.locale, label),
-        blocks: withSlackAiLabel(redrawn.blocks, pressed.locale, label),
-      });
-    } catch (error) {
-      deps.logger.warn("Slack notice update failed", {
-        agent_id: pressed.agentId,
-        error: messageOf(error),
-      });
-    }
-    return "started_fresh";
+    const now = await deps.sessions.getSession(admitted.caller, value.s);
+    const message = startFreshPressNotice(now);
+    await notice(pressed, message);
+    return `told:${message}`;
   }
 
   /**

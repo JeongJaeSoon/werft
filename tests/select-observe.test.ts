@@ -848,6 +848,8 @@ function unlistedTreeReaders(input: {
 // (a temporary repository, workspace or home), never the checkout: a changed
 // path cannot reach what they list, so `reads_tree` does not name them.
 const NOT_THE_CHECKOUT: Record<string, string> = {
+  "apps/control-host/src/api/egress/git-push.test.ts":
+    "reads what a push left under its own temporary root",
   "apps/control-host/src/api/push-executor.test.ts":
     "reads the credential files a push left under its own temporary root",
   "apps/worker/src/checkpoint-remote-base.test.ts":
@@ -856,6 +858,8 @@ const NOT_THE_CHECKOUT: Record<string, string> = {
     "git ls-files in the repositories it restores into",
   "apps/worker/src/conversation/topic-sessions.test.ts":
     "readdir of its own topic root; isDirectory is about what the code made",
+  "apps/worker/src/conversation/turn-runner.integration.test.ts":
+    "walks the temporary folders its engine writes under",
   "apps/worker/src/extension-bundles.test.ts":
     "lists the temporary workspace and home it installs bundles into",
   "apps/worker/src/instruction-files.test.ts":
@@ -864,6 +868,8 @@ const NOT_THE_CHECKOUT: Record<string, string> = {
     "readdir of its own temporary workspace",
   "apps/worker/src/workspace-capture.test.ts":
     "git ls-files in the temporary repository it captures",
+  "packages/adapters/forge/github/src/push-secrets.test.ts":
+    "names git ls-files to fail it, in the temporary repository it pushes from",
   "packages/adapters/runtimes/claude/src/engine-memory.integration.test.ts":
     "lists the transcript directory of its own temporary engine home",
   "tests/checkpoint-pins.test.ts":

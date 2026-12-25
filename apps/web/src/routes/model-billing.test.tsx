@@ -116,7 +116,7 @@ describe("모델별 비용", () => {
     );
   });
 
-  test("단가표가 아는 모델을 0원으로 고르면 저장 전에 경고하고, 저장 뒤 관리자가 0원으로 바꿈이 보인다", async () => {
+  test("단가표가 아는 모델을 0원으로 고르면 저장 전에 경고하고, 저장 뒤 어드민이 0원으로 바꿈이 보인다", async () => {
     let saved = false;
     const { api } = renderAt(PAGE, {
       "GET /v1/auth/me": () => json(200, me()),
@@ -167,17 +167,17 @@ describe("모델별 비용", () => {
     const field = select(reopened, "claude-sonnet-5").closest(
       '[data-slot="field"]',
     );
-    expect(field?.textContent).toContain("관리자가 0원으로 바꿈");
+    expect(field?.textContent).toContain("어드민이 0원으로 바꿈");
     expect(select(reopened, "claude-sonnet-5").value).toBe("none");
     // The unlisted model costs nothing by the rules, not by an admin.
     expect(
       select(reopened, "qwen3-coder")
         .closest('[data-slot="field"]')
-        ?.textContent?.includes("관리자가 0원으로 바꿈"),
+        ?.textContent?.includes("어드민이 0원으로 바꿈"),
     ).toBe(false);
   });
 
-  test("옛 정의의 billing: none은 관리자가 0원으로 바꾼 값으로 보인다", async () => {
+  test("옛 정의의 billing: none은 어드민이 0원으로 바꾼 값으로 보인다", async () => {
     renderAt(PAGE, {
       "GET /v1/auth/me": () => json(200, me()),
       [`GET ${CONNECTIONS}`]: () =>
@@ -193,7 +193,7 @@ describe("모델별 비용", () => {
     expect(
       select(dialog, "claude-sonnet-5").closest('[data-slot="field"]')
         ?.textContent,
-    ).toContain("관리자가 0원으로 바꿈");
+    ).toContain("어드민이 0원으로 바꿈");
   });
 
   test("관리자가 토큰당으로 둔 모델은 관리자가 바꾼 값으로 표시하지 않는다", async () => {
@@ -209,7 +209,7 @@ describe("모델별 비용", () => {
     });
     const { costs, dialog } = await openCharges();
     expect(costs).not.toContain("정가 대신 $0");
-    expect(dialog.textContent?.includes("관리자가 0원으로 바꿈")).toBe(false);
+    expect(dialog.textContent?.includes("어드민이 0원으로 바꿈")).toBe(false);
   });
 
   test("서버가 거절하면 대화상자에 까닭을 보이고 닫지 않는다", async () => {
@@ -268,13 +268,13 @@ describe("모델별 비용", () => {
       expect(
         select(dialog, "claude-sonnet-5").closest('[data-slot="field"]')
           ?.textContent,
-      ).toContain("관리자가 0원으로 바꿈"),
+      ).toContain("어드민이 0원으로 바꿈"),
     );
     expect(dialog.isConnected).toBe(true);
     expect(
       select(dialog, "claude-opus-5")
         .closest('[data-slot="field"]')
-        ?.textContent?.includes("관리자가 0원으로 바꿈"),
+        ?.textContent?.includes("어드민이 0원으로 바꿈"),
     ).toBe(false);
     expect(select(dialog, "claude-opus-5").value).toBe("none");
     expect(within(dialog).getByRole("status").textContent).toStartWith(

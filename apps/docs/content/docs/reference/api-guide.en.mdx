@@ -148,7 +148,7 @@ SID=$(echo "$created" | jq -r .session_id)
 - With `model`, the session uses that model instead of the one on the agent's card.
 - When no worker is free, the session waits as `queued` instead of being refused.
 - An agent in another workspace, a private agent you may not use, and an agent not yet published all answer `404 NOT_FOUND`, the same as an agent that does not exist.
-- The old `agent_release_id` is still accepted for one release. A session created with it gets a `Deprecation: true` header on the `201` response, and the field goes away in the next release, so move to `agent_id`. Sending both fields, or neither, is `400 BAD_REQUEST`. Only a preview before publishing (`preview: true`) still names the settings to try with `agent_release_id`.
+- The old `agent_release_id` is still accepted. A session created with it gets a `Deprecation: true` header on the `201` response. The field will go away, so move to `agent_id`. Sending both fields, or neither, is `400 BAD_REQUEST`. Only a preview before publishing (`preview: true`) still names the settings to try with `agent_release_id`.
 
 Common errors:
 
@@ -304,7 +304,7 @@ Use these to cut off a turn going the wrong way, or to hold a session for a whil
 | `interrupt` | Cuts off one running turn | `target_turn_id` |
 | `pause` | Holds the session; it takes no messages | `expected_revision` |
 | `resume` | Runs a paused session again | `expected_revision` |
-| `terminate` | Takes the execution down at once | `expected_revision` |
+| `terminate` | Takes the execution down at once and closes the session for good | `expected_revision` |
 
 For `expected_revision`, send the `revision` from `GET /v1/sessions/{id}`.
 
@@ -336,16 +336,20 @@ resume=$(curl -sS "$API/v1/sessions/$SID/resume" "${AUTH[@]}" \
   --data "$(jq -nc --argjson revision "$(revision)" '{expected_revision:$revision}')")
 wait_for "/v1/receipts/$(echo "$resume" | jq -r .receipt_id)" .status succeeded
 wait_for "/v1/sessions/$SID" .admission_state active
-doomed=$(curl -sS "$API/v1/sessions/$SID/messages" "${AUTH[@]}" \
+doomed=$(curl -sS "$API/v1/sessions" "${AUTH[@]}" \
   -H "Idempotency-Key: $(uuidgen)" \
-  --data "$(jq -nc --arg message 'GATE-SPEC {"id":"guide-terminate","steps":[],"final":"never","finalDelayMs":300000}' '{message:$message}')")
-DOOMED_TURN=$(echo "$doomed" | jq -r .turn_id)
-wait_for "/v1/sessions/$SID/turns/$DOOMED_TURN" .status running
-terminate=$(curl -sS "$API/v1/sessions/$SID/terminate" "${AUTH[@]}" \
+  --data "$(jq -nc --arg agent "$AGENT" --arg message 'GATE-SPEC {"id":"guide-terminate","steps":[],"final":"never","finalDelayMs":300000}' \
+    '{agent_id:$agent, repository_id:"sample-app", message:$message}')")
+DOOMED=$(echo "$doomed" | jq -r .session_id)
+wait_for "/v1/sessions/$DOOMED/turns/1" .status running
+terminate=$(curl -sS "$API/v1/sessions/$DOOMED/terminate" "${AUTH[@]}" \
   -H "Idempotency-Key: $(uuidgen)" \
-  --data "$(jq -nc --argjson revision "$(revision)" '{expected_revision:$revision, reason:"api guide"}')")
+  --data "$(jq -nc --argjson revision "$(curl -sS "$API/v1/sessions/$DOOMED" "${AUTH[@]}" | jq .revision)" \
+    '{expected_revision:$revision, reason:"api guide"}')")
 echo "$terminate" | jq -e '.receipt_status == "accepted" and .external_effects_reverted == false'
+curl -sS "$API/v1/sessions/$DOOMED" "${AUTH[@]}" | jq -e '.admission_state == "closed"'
 wait_for "/v1/receipts/$(echo "$terminate" | jq -r .receipt_id)" .status succeeded
+curl -sS "$API/v1/sessions/$DOOMED/turns/1" "${AUTH[@]}" | jq -e '.status == "outcome_unknown"'
 ```
 */}
 
@@ -372,7 +376,7 @@ There are three ways to end a session. `close` is the usual one.
 | When | The work is done | A run must stop now | A session cannot be recovered |
 | scope | `sessions:control` | `sessions:control` | `sessions:recover` |
 | Running turn | Runs to its end and is saved | Ends at once (may become `outcome_unknown`) | For a session that has already stopped |
-| Resulting state | `closing` → `closed` | `stopping` → `stopped` | `closed` |
+| Resulting state | `closing` → `closed` | `closed` at once | `closed` |
 
 ```sh
 curl -sS "$API/v1/sessions/$SID/close" "${H[@]}" -H "Idempotency-Key: $(uuidgen)" \
@@ -422,7 +426,7 @@ When a turn is cut off and no one knows what it did outside, the session becomes
 | --- | --- |
 | `abandon` | Drop that turn and go on |
 | `confirm_completed` | You checked that the turn finished (needs `evidence_ref`) |
-| `start_fresh` | Drop the earlier context and start over |
+| `start_fresh` | Drop the earlier context and start over. The request that stopped does not run again; send it as a new message |
 | `retry_restore` | Load the saved state again |
 | `close` | End the session |
 
@@ -430,26 +434,6 @@ When a turn is cut off and no one knows what it did outside, the session becomes
 curl -sS "$API/v1/sessions/$SID/recovery-decisions" "${H[@]}" -H "Idempotency-Key: $(uuidgen)" \
   -d '{"decision":"abandon","target_turn_id":"6","expected_revision":15,"reason":"no external effect"}'
 ```
-
-{/*
-```bash
-wait_for "/v1/sessions/$SID" .admission_state recovery_required
-curl -sS "$API/v1/sessions/$SID/turns/$DOOMED_TURN" "${AUTH[@]}" \
-  | jq -e '.status == "outcome_unknown"'
-decision=$(curl -sS "$API/v1/sessions/$SID/recovery-decisions" "${AUTH[@]}" \
-  -H "Idempotency-Key: $(uuidgen)" \
-  --data "$(jq -nc --arg turn "$DOOMED_TURN" --argjson revision "$(revision)" \
-    '{decision:"abandon", expected_revision:$revision, reason:"fake call had no external effect", target_turn_id:$turn}')")
-wait_for "/v1/receipts/$(echo "$decision" | jq -r .receipt_id)" .status succeeded
-curl -sS "$API/v1/receipts/$(echo "$decision" | jq -r .receipt_id)" "${AUTH[@]}" \
-  | jq -e '.result.resumable == true'
-recovery_resume=$(curl -sS "$API/v1/sessions/$SID/resume" "${AUTH[@]}" \
-  -H "Idempotency-Key: $(uuidgen)" \
-  --data "$(jq -nc --argjson revision "$(revision)" '{expected_revision:$revision}')")
-wait_for "/v1/receipts/$(echo "$recovery_resume" | jq -r .receipt_id)" .status succeeded
-wait_for "/v1/sessions/$SID" .admission_state active
-```
-*/}
 
 When the receipt's `result.resumable` is `true`, `resume` the session to run it again.
 

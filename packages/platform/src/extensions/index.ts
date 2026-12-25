@@ -5,6 +5,7 @@
 export { WERFT_MCP_METHODS } from "./builtin/index.ts";
 export { BundleIntegrityError } from "./bundles/bundle-service.ts";
 export type { ExtensionRefusal } from "./bundles/resolve.ts";
+export type { SecretScanFailure } from "./bundles/secret-scan.ts";
 export {
   type AttachedSkill,
   attachedSkills,
@@ -19,6 +20,7 @@ export {
   chooseMcpAccount,
   type McpAccountPlace,
   type McpChannelGuests,
+  ownAccountMode,
 } from "./mcp/account-choice.ts";
 export {
   decideMcpCall,
@@ -27,6 +29,12 @@ export {
 } from "./mcp/call-decision.ts";
 export { WorkspaceMcpRemoteError } from "./mcp/remote.ts";
 export {
+  mcpAddressInFile,
+  mcpServerNeed,
+  workspaceMcpServerShapeProblem,
+} from "./mcp/server-shape.ts";
+export {
+  absentMcpServers,
   attachedMcpServers,
   type SessionAttachment,
   sessionAttachments,
@@ -39,4 +47,5 @@ export {
 export {
   WORKSPACE_MCP_WORKSPACE,
   type WorkspaceMcpSubject,
+  workspaceMcpSubjectRef,
 } from "./ports/workspace-mcp-store.ts";

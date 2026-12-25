@@ -74,7 +74,7 @@ A leading `*.` opens every name under the rest. `*.docs.example.com` opens `cdn1
 
 ### Addresses that carry credentials [#credential-addresses]
 
-A model connection, a repository's Git host, a workspace MCP server, the public package registries, GitHub Packages and the object store are saved too. The entry shows "This address is already open and Werft handles it" (the API returns `notice: "credential_route"`). Requests keep the credential route with or without the entry: the public registries through the packages route, GET and HEAD only; GitHub Packages with the workspace token and its allowlist; Git hosts, MCP servers and the object store through their own routes and checks.
+A model connection, a repository's Git host, a workspace MCP server, the public package registries, GitHub Packages and the object store are not refused either: they are saved with a notice only. The entry shows "This address is already open and Werft handles it" (the API returns `notice: "credential_route"`). Requests keep the credential route with or without the entry: the public registries through the packages route, GET and HEAD only; GitHub Packages with the workspace token and its allowlist; Git hosts, MCP servers and the object store through their own routes and checks.
 
 A model connection address is the one exception. When you list the `host:port` of a model connection that no other route shares **by that exact name**, a session's code can call it directly **with its own key**. The installation's credential is not attached, and such direct calls are not counted in the session's usage or cost. Such an entry says "A session can call this address directly" (the API returns `direct_calls: true`). Wildcard entries and public web read do not open it. One entry for that exact name, on the workspace or the agent, opens it even beside a wildcard entry, and only for the port, methods and paths the exact-name entries allow. A model connection whose name resolves to a private address cannot be opened directly: that name is refused as `resolves_to_private`.
 
@@ -173,6 +173,10 @@ Each row's `reasons`, `methods`, and `hints` carry each value from the refusals 
 | `place` | No key is used where guests or other organizations may take part |
 | `no_key` | No key is stored for the connection |
 | `key_unusable` | The stored key cannot be used |
+| `github_read_only` | A request that writes carried the session's GitHub token, which only reads |
+| `github_unavailable` | No GitHub App token could be issued for the session's repositories |
+| `access_lost` | Whoever asked for the work can no longer use the session |
+| `budget_spent` | The agent's monthly budget is 0 or spent |
 
 A `git_fetch` in `hints` means a POST whose path ends in `/git-upload-pack`, that is a git clone or fetch, was refused. Only this kind of hint is kept, not the path. The console shows "A git fetch was refused. Switch to all methods, or use the fetch-only example in the docs." with a link to [Open git fetch only](#git-fetch-only).
 
@@ -313,7 +317,7 @@ In the same section a workspace admin can pick an **Allow list** or a **Block li
 
 ## HTTPS inspection (installation CA) [#https-inspection]
 
-This is the installation's certificate authority (CA) used when the egress proxy opens and inspects HTTPS traffic. Workspace owners and admins manage it in the console under **Settings > System > Website access** (`/settings/workspace/network-access`), in the **Certificate for inspecting HTTPS** section, from a signed-in web session (API keys are refused).
+This is the installation's certificate authority (CA) used when the egress proxy opens and inspects HTTPS traffic. Workspace admins manage it in the console under **Settings > System > Website access** (`/settings/workspace/network-access`), in the **Certificate for inspecting HTTPS** section, from a signed-in web session (API keys are refused).
 
 There is one CA for the whole installation, and it is created automatically when first needed. Only public certificates and SHA-256 fingerprints appear in the console and API; the private key is never shown.
 

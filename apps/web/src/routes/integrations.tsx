@@ -1,6 +1,7 @@
 import { Link } from "@tanstack/react-router";
 import { LinkTab, LinkTabs, Page } from "@werft-ai/ui";
 import type { ReactNode } from "react";
+import { useHasPermission } from "../auth/guard.tsx";
 import { type MessageKey, useI18n } from "../i18n/i18n.tsx";
 import { SECTIONS } from "./workspace-settings.tsx";
 
@@ -35,6 +36,9 @@ export function IntegrationsLayout({
   readonly children: ReactNode;
 }) {
   const { t } = useI18n();
+  // The GitHub tab is the admins' alone.
+  const canManage = useHasPermission("workspace.manage");
+  const tabs = TABS.filter((entry) => entry.id === "slack" || canManage);
   return (
     <Page
       title={t("integrations.title")}
@@ -43,7 +47,7 @@ export function IntegrationsLayout({
       )}
     >
       <LinkTabs aria-label={t("integrations.tabs")}>
-        {TABS.map((entry) => (
+        {tabs.map((entry) => (
           <LinkTab key={entry.id} asChild current={entry.id === tab}>
             {/* TanStack marks a parent path active; exact keeps one tab current. */}
             <Link to={entry.to} activeOptions={{ exact: true }}>

@@ -18,6 +18,7 @@ export {
 
 export {
   agentBudgetIsZero,
+  agentBudgetSpent,
   budgetDaysOf,
   budgetLimitRowOf,
   budgetUsageOf,
@@ -33,7 +34,7 @@ export {
 } from "./budget-alerts.ts";
 export {
   callOfExchangeIn,
-  closeLeaseEndedTurnCalls,
+  closeTurnCalls,
   conversationCallOfKeyIn,
   conversationCallTurn,
   createPostgresCallLedger,

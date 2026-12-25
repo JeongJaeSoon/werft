@@ -63,6 +63,7 @@ const appResponse = (
   event_url: app ? `https://events.test/v1/slack/events/${AGENT_ID}` : null,
   events: { state: "pending", checked_at: null, url: null },
   manifest_sync: null,
+  missing_features: [],
   reauthorization: null,
   warnings,
   config_token: configToken,
@@ -2727,93 +2728,57 @@ describe("Slack management", () => {
     expect(within(app).queryByText("갱신 필요")).toBeNull();
   });
 
-  test("asks for a Slack reapproval in the app section, sends the manifest and leaves for Slack's consent screen", async () => {
-    const events = { state: "verified", checked_at: AT, url: SENT } as const;
-    const reauthorization = { missing_scopes: ["reactions:write"] };
-    const posts: string[] = [];
-    const { left } = renderAt(DETAIL, {
-      ...routes(APP, true),
-      [`GET ${PATH}/slack/app`]: () =>
-        json(200, {
-          ...appResponse(APP),
-          event_url: SENT,
-          events,
-          reauthorization,
-        }),
-      [`POST ${PATH}/slack/app/events/recheck`]: () => {
-        posts.push("recheck");
-        return json(200, {
-          ...appResponse(APP),
-          event_url: SENT,
-          events,
-          reauthorization,
-          reinstall_required: true,
-        });
-      },
-      [`POST ${PATH}/slack/install/start`]: () => {
-        posts.push("install");
-        return json(200, {
-          authorize_url: "https://slack.com/oauth/v2/authorize",
-          expires_at: AT,
-        });
-      },
-    });
-    const user = await setupUser();
-    const app = await screen.findByRole("region", {
-      name: "Slack 앱",
-    });
-    await within(app).findByText("Slack 재승인 필요");
-    within(app).getByText(/새 권한\(reactions:write\)/);
-    await user.click(within(app).getByRole("button", { name: "다시 승인" }));
-    await waitFor(() =>
-      expect(left).toEqual(["https://slack.com/oauth/v2/authorize"]),
-    );
-    expect(posts).toEqual(["recheck", "install"]);
-  });
+  const REACTIONS_OFF: components["schemas"]["GetSlackAppResponse"]["missing_features"] =
+    [{ feature: "reactions", scopes: ["reactions:write"] }];
 
-  test("the row's reinstall sends the manifest first while a reapproval is needed", async () => {
-    const posts: string[] = [];
-    const { left } = renderAt(DETAIL, {
-      ...routes(APP, true),
-      [`GET ${PATH}/slack/app`]: () =>
-        json(200, {
-          ...appResponse(APP),
-          reauthorization: { missing_scopes: ["reactions:write"] },
-        }),
-      [`POST ${PATH}/slack/app/events/recheck`]: () => {
-        posts.push("recheck");
-        return json(200, { ...appResponse(APP), reinstall_required: true });
-      },
-      [`POST ${PATH}/slack/install/start`]: () => {
-        posts.push("install");
-        return json(200, {
-          authorize_url: "https://slack.com/oauth/v2/authorize",
-          expires_at: AT,
-        });
-      },
+  for (const action of ["Slack에서 승인", "다시 설치"])
+    test(`while a feature waits for a new approval, "${action}" starts the approval and comes back to this tab`, async () => {
+      const { api, left } = renderAt(DETAIL, {
+        ...routes(APP, true),
+        [`GET ${PATH}/slack/app`]: () =>
+          json(200, { ...appResponse(APP), missing_features: REACTIONS_OFF }),
+        [`POST ${PATH}/slack/app/approval/start`]: () =>
+          json(200, {
+            authorize_url: "https://slack.com/oauth/v2/authorize",
+            expires_at: AT,
+          }),
+      });
+      const user = await setupUser();
+      await screen.findByText(
+        "승인하기 전에는 이 기능만 꺼져 있습니다: 답할 글에 👀 달기.",
+      );
+      expect(
+        screen.getByRole("link", { name: "모든 앱 보기" }).getAttribute("href"),
+      ).toBe("/agents/slack-approvals");
+      await user.click(await screen.findByRole("button", { name: action }));
+      await waitFor(() =>
+        expect(left).toEqual(["https://slack.com/oauth/v2/authorize"]),
+      );
+      expect(
+        api.calls.flatMap((call) =>
+          call.method === "POST" ? [[call.path, call.body]] : [],
+        ),
+      ).toEqual([[`${PATH}/slack/app/approval/start`, { return_to: "agent" }]]);
     });
-    const user = await setupUser();
-    const app = await screen.findByRole("region", {
-      name: "Slack 앱",
-    });
-    await within(app).findByText("Slack 재승인 필요");
-    await user.click(within(app).getByRole("button", { name: "다시 설치" }));
-    await waitFor(() =>
-      expect(left).toEqual(["https://slack.com/oauth/v2/authorize"]),
-    );
-    expect(posts).toEqual(["recheck", "install"]);
-  });
 
-  test("says nothing about a reapproval once the install holds every scope", async () => {
-    renderAt(DETAIL, { ...routes(APP, true) });
-    const app = await screen.findByRole("region", {
-      name: "Slack 앱",
+  for (const [when, installed, missing_features] of [
+    ["once the install holds every scope", true, []],
+    ["before the app is installed", false, REACTIONS_OFF],
+  ] as const)
+    test(`says nothing about an approval ${when}`, async () => {
+      renderAt(DETAIL, {
+        ...routes(APP, installed),
+        [`GET ${PATH}/slack/app`]: () =>
+          json(200, { ...appResponse(APP), missing_features }),
+      });
+      const app = await screen.findByRole("region", {
+        name: "Slack 앱",
+      });
+      await within(app).findByText("A123");
+      expect(screen.queryAllByText("승인 필요")).toHaveLength(0);
     });
-    await within(app).findByText("A123");
-    expect(within(app).queryByText("Slack 재승인 필요")).toBeNull();
-  });
 
-  test("shows no reapproval or its button to someone who does not manage the agent", async () => {
+  test("shows no approval or its button to someone who does not manage the agent", async () => {
     renderAt(DETAIL, {
       ...routes(APP, true),
       "GET /v1/auth/me": () => json(200, memberMe()),
@@ -2821,12 +2786,12 @@ describe("Slack management", () => {
       [`GET ${PATH}/slack/app`]: () =>
         json(200, {
           ...appResponse(APP),
-          reauthorization: { missing_scopes: ["reactions:write"] },
+          missing_features: REACTIONS_OFF,
         }),
     });
     await screen.findByRole("list", { name: "연결된 채널" });
-    expect(screen.queryByText("Slack 재승인 필요")).toBeNull();
-    expect(screen.queryByRole("button", { name: "다시 승인" })).toBeNull();
+    expect(screen.queryByText("승인 필요")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Slack에서 승인" })).toBeNull();
   });
 
   describe("[보안] the agent's search of public channels", () => {
@@ -3586,7 +3551,9 @@ describe("Slack management", () => {
     );
     expect(
       api.calls.filter((call) =>
-        /\/slack\/(app|notice|proactive|judgments)/.test(call.path),
+        /^\/v1\/agents\/[^/]+\/slack\/(app|notice|proactive|judgments)/.test(
+          call.path,
+        ),
       ),
     ).toEqual([]);
   });
@@ -3722,7 +3689,7 @@ describe("Slack management", () => {
     {
       name: "names the missing secret store as the workspace Slack screen does",
       error: [503, "BACKEND_UNAVAILABLE", "secret store off", false, STORE_OFF],
-      text: "비밀 저장소를 사용할 수 없습니다. 관리자에게 저장소 설정을 확인해 달라고 요청하세요.",
+      text: "비밀 저장소를 사용할 수 없습니다. 운영자에게 저장소 설정을 확인해 달라고 요청하세요.",
       absent: ["서버가 응답하지 않습니다"],
     },
     {
@@ -3741,7 +3708,7 @@ describe("Slack management", () => {
         false,
         { reason_code: "slack_refused", slack_error: "invalid_manifest" },
       ],
-      text: "Slack이 요청을 거절했습니다(코드: invalid_manifest). 코드를 관리자에게 알려 주세요.",
+      text: "Slack이 요청을 거절했습니다(코드: invalid_manifest). 코드를 어드민에게 알려 주세요.",
       absent: ["비밀 저장소"],
     },
     {
@@ -3766,7 +3733,7 @@ describe("Slack management", () => {
         false,
         { reason_code: "events_url_unset" },
       ],
-      text: "Slack이 이벤트를 보낼 https 주소를 알 수 없습니다. 관리자에게 CONSOLE_ORIGIN 설정을 요청하거나, 이벤트를 콘솔과 따로 받으면 어드민이 설정 > 연결·도구 > 앱 연동 > Slack의 이벤트 입구 주소를 적으세요.",
+      text: "Slack이 이벤트를 보낼 https 주소를 알 수 없습니다. 운영자에게 CONSOLE_ORIGIN 설정을 요청하거나, 이벤트를 콘솔과 따로 받으면 어드민이 설정 > 연결·도구 > 앱 연동 > Slack의 이벤트 입구 주소를 적으세요.",
       absent: [],
     },
     {
@@ -3778,7 +3745,7 @@ describe("Slack management", () => {
         false,
         { reason_code: "something_new" },
       ],
-      text: "요청을 처리하지 못했습니다. 다시 시도해도 같을 수 있습니다(코드: something_new). 코드를 관리자에게 알려 주세요.",
+      text: "요청을 처리하지 못했습니다. 다시 시도해도 같을 수 있습니다(코드: something_new). 코드를 어드민에게 알려 주세요.",
       absent: ["비밀 저장소", "잠시 뒤 다시 시도"],
     },
     {
@@ -3812,7 +3779,7 @@ describe("Slack management", () => {
     {
       name: "shows the error code when a non-retryable 503 names no reason",
       error: [503, "BACKEND_UNAVAILABLE", "unavailable"],
-      text: "요청을 처리하지 못했습니다. 다시 시도해도 같을 수 있습니다(코드: BACKEND_UNAVAILABLE). 코드를 관리자에게 알려 주세요.",
+      text: "요청을 처리하지 못했습니다. 다시 시도해도 같을 수 있습니다(코드: BACKEND_UNAVAILABLE). 코드를 어드민에게 알려 주세요.",
       absent: ["비밀 저장소"],
     },
     {

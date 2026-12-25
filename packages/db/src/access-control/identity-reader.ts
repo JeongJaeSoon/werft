@@ -127,6 +127,13 @@ export async function routineOnFor(
   return row ?? null;
 }
 
+/** The agent a routine runs, a deleted routine's too, as a subquery. */
+export const agentOfRoutine = (db: Database, routineId: string) =>
+  db
+    .select({ id: routines.agentId })
+    .from(routines)
+    .where(eq(routines.id, routineId));
+
 type LinkReading =
   | { status: "ok"; userId: string; role: WorkspaceRole }
   | { status: "unlinked" | "disabled" | "stale_link" };

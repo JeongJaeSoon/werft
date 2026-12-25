@@ -16,6 +16,7 @@ import {
   repositoryCeilingOf,
 } from "@werft-ai/contracts";
 import type {
+  AgentPushedBranches,
   GitHubGateStore,
   GitHubSettingsStore,
   GitHubWorkStore,
@@ -46,6 +47,7 @@ import {
   sessionPushStopped,
 } from "../sessions/index.ts";
 import { notDeleted } from "../soft-delete.ts";
+import { createPostgresAgentPushedBranches } from "./agent-pushed-branches.ts";
 
 /** A row a later image wrote in another shape reads all false; no row reads as the default. */
 function ceilingOf(stored: unknown): GitHubCeiling {
@@ -361,8 +363,10 @@ const sessionTarget = (sessionId: string) => ({
 export function createPostgresGitHubGateStore(
   db: Database,
   sessionHeld?: SessionHoldParticipation["sessionHeld"],
-): GitHubGateStore & GitHubWorkStore {
+): GitHubGateStore & GitHubWorkStore & AgentPushedBranches {
   return {
+    ...createPostgresAgentPushedBranches(db),
+
     async context(rawSessionId) {
       const sessionId = rawSessionId.toLowerCase();
       const [row] = await db
@@ -713,6 +717,7 @@ export function createPostgresGitHubSettingsStore(
         const [held] = await tx
           .select({
             ceiling: githubWorkspaceSettings.ceiling,
+            repositoryCeiling: githubWorkspaceSettings.repositoryCeiling,
             revision: githubWorkspaceSettings.revision,
           })
           .from(githubWorkspaceSettings)
@@ -723,6 +728,9 @@ export function createPostgresGitHubSettingsStore(
           return { outcome: "revision_conflict" as const };
         }
         const revision = input.revision + 1;
+        const { repositoryCeiling } = input;
+        const reaches =
+          repositoryCeiling === undefined ? {} : { repositoryCeiling };
         if (held === undefined) {
           // Two first writes both read no row; the second finds the key.
           const [inserted] = await tx
@@ -730,6 +738,7 @@ export function createPostgresGitHubSettingsStore(
             .values({
               workspaceId: input.workspaceId,
               ceiling: input.ceiling,
+              ...reaches,
               revision,
               updatedBy: input.updatedBy,
             })
@@ -743,6 +752,7 @@ export function createPostgresGitHubSettingsStore(
             .update(githubWorkspaceSettings)
             .set({
               ceiling: input.ceiling,
+              ...reaches,
               revision,
               updatedBy: input.updatedBy,
               updatedAt: sql`now()`,
@@ -750,7 +760,7 @@ export function createPostgresGitHubSettingsStore(
             .where(eq(githubWorkspaceSettings.workspaceId, input.workspaceId));
         }
         await insertRequestReceipt(tx, {
-          id: randomUUID(),
+          id: input.receiptId ?? randomUUID(),
           ownerId: input.workspaceId,
           actor: input.actor,
           requestId: parseRequestId(input.requestId),
@@ -763,6 +773,14 @@ export function createPostgresGitHubSettingsStore(
           result: {
             before: held === undefined ? null : ceilingOf(held.ceiling),
             after: input.ceiling,
+            ...(repositoryCeiling === undefined
+              ? {}
+              : {
+                  repository_ceiling_before: repositoryCeilingOf(
+                    held?.repositoryCeiling,
+                  ),
+                  repository_ceiling_after: repositoryCeiling,
+                }),
             revision,
           },
         });

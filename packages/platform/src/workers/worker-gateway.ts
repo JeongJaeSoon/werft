@@ -1,4 +1,4 @@
-import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import type {
   AdditionalWorkspaceRepository,
   AllowCheckRequest,
@@ -70,6 +70,7 @@ import {
   WORKSPACE_STOPPED_MESSAGE,
   WORKSPACE_STOPPED_REASON,
 } from "@werft-ai/contracts";
+import { isWireValue, mint, WIRE_VALUES } from "@werft-ai/system";
 import {
   type AuthorizationPolicy,
   type CallerLimitDimension,
@@ -77,7 +78,6 @@ import {
 } from "../access-control/index.ts";
 import {
   hashJudgmentToken,
-  JUDGMENT_TOKEN_PREFIX,
   type JudgeConnections,
   type JudgmentEgressStore,
 } from "../achievements/index.ts";
@@ -114,6 +114,7 @@ import {
 import type { CheckpointPointer } from "../checkpoints/ports/checkpoint-store.ts";
 import type { CheckpointVerifier } from "../checkpoints/ports/checkpoint-verifier.ts";
 import {
+  absentMcpServers,
   attachedMcpServers,
   attachedSkills,
   BundleIntegrityError,
@@ -167,7 +168,6 @@ import type {
 import {
   hashTitleToken,
   type SessionTitler,
-  TITLE_TOKEN_PREFIX,
   titleRequestLimits,
   titleRun,
 } from "../titles/index.ts";
@@ -275,6 +275,9 @@ import {
   type EgressAccessWriter,
   type EgressGrant,
   egressAccessRecorder,
+  type JudgmentEgressGrant,
+  type MeteredCallEgressGrant,
+  pushUpstream,
   webToolsConfigOf,
   withWebSearch,
 } from "./worker-gateway-egress-record.ts";
@@ -426,40 +429,6 @@ export function launchNonceFingerprint(nonceHash: Uint8Array): string {
   return createHash("sha256").update(nonceHash).digest("hex");
 }
 
-export function generateLaunchNonce(): string {
-  return `wln_${randomBytes(32).toString("base64url")}`;
-}
-
-function generateSessionToken(): string {
-  return `wsc_${randomBytes(32).toString("base64url")}`;
-}
-
-/**
- * The judgment route's grant: no session or attempt, so a proxy from before
- * judgment grants, which requires both, refuses it rather than charging a
- * session.
- */
-export type JudgmentEgressGrant = {
-  judgment_id: string;
-  upstream: EgressUpstream;
-};
-
-/**
- * A metered call's grant: no session or attempt either, so a proxy from
- * before it refuses it. Its one request's limits, the request's bytes among
- * them, are what the call's reservation was priced at.
- */
-export type MeteredCallEgressGrant = {
-  call_id: string;
-  upstream: EgressUpstream;
-  request_limits: {
-    path: string;
-    model: string;
-    max_tokens: number;
-    max_request_bytes: number;
-  };
-};
-
 /**
  * The checkpoint service answers a bad checkpoint with a verdict and throws
  * only when it could not reach a verdict: S3, git or the manifest read
@@ -567,6 +536,9 @@ export function createWorkerGateway(
     // a claim names it with no tools; a worker that announced `werft_mcp` is
     // given it either way.
     werftMcp?: { grantKey: Uint8Array; tools: readonly string[] };
+    // What the grants of a session's own `git push` are signed with. Absent,
+    // a push is refused.
+    gitPushGrantKey?: Uint8Array;
     // Absent, no attachment reaches a worker and its reports are dropped.
     attachments?: Pick<RepositoryAttachmentStore, "pending" | "settle">;
     // Absent, a worker fetches every attached repository at its branch tip,
@@ -1361,7 +1333,7 @@ export function createWorkerGateway(
     token: string,
     proxy: ProxyReads,
   ): Promise<EgressGrant | null> {
-    if (deps.titles === undefined || !token.startsWith(TITLE_TOKEN_PREFIX)) {
+    if (deps.titles === undefined || !isWireValue("titleToken", token)) {
       return null;
     }
     const tokenHash = hashTitleToken(token);
@@ -1448,8 +1420,8 @@ export function createWorkerGateway(
     if (deps.meteredCalls === undefined || exchangeId === undefined) {
       return null;
     }
-    const gate = deps.meteredCalls.gates.find(({ prefix }) =>
-      token.startsWith(prefix),
+    const gate = deps.meteredCalls.gates.find((one) =>
+      isWireValue(one.tokenName, token),
     );
     if (gate === undefined) return null;
     // Before the token is bound or anything reserved on it.
@@ -1713,7 +1685,7 @@ export function createWorkerGateway(
         );
       }
       const at = now();
-      const sessionToken = generateSessionToken();
+      const sessionToken = mint("runToken");
       const providerToken = generateEgressToken("provider");
       const repositoryToken = generateEgressToken("repository");
       const objectStoreToken = generateEgressToken("object_store");
@@ -1748,7 +1720,7 @@ export function createWorkerGateway(
             }),
         ...(deps.engines === undefined ? {} : { engines: deps.engines }),
         ...(deps.skillCalling && { skillCalling: deps.skillCalling }),
-        attemptId: `att_${randomUUID()}`,
+        attemptId: `${WIRE_VALUES.attemptId.prefix}${randomUUID()}`,
         credentialHash: hashWorkerToken(sessionToken),
         credentialTtlMs: sessionTokenTtlMs,
         egress: {
@@ -1862,10 +1834,7 @@ export function createWorkerGateway(
                   withMcp(run.runtime_config, mcp, mcpToken),
                   extensions,
                 ),
-                // Only for a worker that announced `workspace_mcp_ordered`.
-                ...(binding.workspaceMcpLeftOut === undefined
-                  ? {}
-                  : { workspace_mcp_left_out: binding.workspaceMcpLeftOut }),
+                ...absentMcpServers(binding, request.capabilities),
                 // Only for a worker that announced `response_language`: an
                 // older one refuses the field, so it runs without the language
                 // rather than not at all. Outside every fingerprint.
@@ -2297,6 +2266,8 @@ export function createWorkerGateway(
         purpose: "provider" | "repository";
         /** repository only: another repository than the session's own. */
         repository_id?: string | undefined;
+        /** repository only: a push, which the API takes and checks itself. */
+        push?: true | undefined;
       } & ProxyAsks,
     ): Promise<EgressGrant> {
       if (request.purpose === "provider") {
@@ -2385,6 +2356,21 @@ export function createWorkerGateway(
         );
       };
       const other = request.repository_id;
+      if (request.push === true) {
+        const pushed = other ?? result.repository?.id;
+        if (deps.gitPushGrantKey === undefined || pushed == null) {
+          moved("session's repository");
+        }
+        const { sessionId, attemptId } = result;
+        return grant(
+          pushUpstream(
+            deps.gitPushGrantKey,
+            { sessionId, attemptId },
+            pushed,
+            now(),
+          ),
+        );
+      }
       // A session started without a repository reaches only the ones it
       // attached.
       if (result.repository === null) {
@@ -2453,7 +2439,7 @@ export function createWorkerGateway(
         );
       if (
         deps.judgments === undefined ||
-        !request.token.startsWith(JUDGMENT_TOKEN_PREFIX)
+        !isWireValue("judgmentToken", request.token)
       ) {
         throw invalid();
       }

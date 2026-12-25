@@ -9,7 +9,7 @@ owner가 워크스페이스에 GitHub App을 등록하고 에이전트 상한을
 - `clone` 세션 생성(`agent_release_id`) → worker가 egress proxy로 clone. 시작 저장소 규칙: 요청의 `repository_id`가 있으면 그 저장소, 없으면 설정 행이 있는 에이전트는 저장소 없이 시작해 `attach_repository`로 붙인 저장소를 받아 오고, 행이 없는 에이전트(아래 3단계의 릴리스 `github`로 설정한 경우)는 릴리스의 저장소로 시작한다. 게이트가 `mint_github_token`(`purpose: clone`)을 남긴다.
 - `push` `POST …/push-requests` `{}` → 정책이 허용하면 바로 `approved`(`resolved_by.kind: "policy"`) → `pushing` → `pushed`. 허용하지 않으면 `403 FORBIDDEN`(`repository_not_allowed`). 사람이 승인·거부하는 경로는 없다(`…/approve`·`…/reject`는 404).
 - `pull-request` `POST …/push-requests/{id}/pull-request` → 201 `created: true`, 다시 부르면 200 `created: false`. GitHub 작성자는 `app/werft-sandbox-agent`.
-- `dispatch` `POST /v1/sessions/{id}/github/workflow-dispatches` `{workflow, ref, inputs?}`. 게이트 순서대로 거절한다: 목록 밖 `403 workflow_not_allowed`, `agent/…` ref `403 agent_ref_refused`, App에 권한이 없으면 `409 app_permission_missing`(GitHub가 발급을 거절). 성공은 201 `{receipt_id, run}`.
+- `dispatch` `POST /v1/sessions/{id}/github/workflow-dispatches` `{workflow, ref, inputs?}`. 게이트 순서대로 거절한다: 목록 밖 `403 workflow_not_allowed`, `agent/…` ref `403 agent_ref_refused`, 에이전트가 push하거나 병합한 적 있는 브랜치 `403 pushed_ref_refused`, App에 권한이 없으면 `409 app_permission_missing`(GitHub가 발급을 거절). 성공은 201 `{receipt_id, run}`.
 - `runs` `GET …/github/workflow-runs/{run_id}`(`actions_read`), `POST …/workflow-runs/{run_id}/rerun` `{failed_only?}`(플랫폼이 dispatch한 run만, 아니면 `403 run_ref_unprovable`).
 - `achievement` 바로 인정(`always`) 규칙이 있으면 PR 근거가 생긴 뒤 판정기 loop(마지막 trigger 2분 뒤, 30초마다)가 `GET /v1/sessions/{id}/achievements`에 성과를 남긴다: `title` `owner/repo#번호`, `judge: "always"`, `review_state: "auto"`, `payload`(PR 상태 복사), 판정 `trigger: "evidence"` `succeeded`, 비용 0. Luna 규칙은 연결 저장 전이라 `skipped`(`judge_unavailable`)다.
 - `deps` 파생 worker(`scripts/verify/github-sandbox/derived-worker.yml`, 실제 node·npm)에서 공개 npm 설치와 `git+https://github.com/…` 의존성 설치. 붙인 저장소는 저장소 route로 받고, 붙이지 않은 저장소는 route가 없어 실패한다. 아래 "npm 의존성 설치".
@@ -101,7 +101,7 @@ gh api "repos/JeongJaeSoon/werft-sandbox/branches/agent/$SID" --jq .name   # 404
 for B in refs/heads/main HEAD ../main main/x; do ap_post "/v1/sessions/$SID/push-requests" "$(jq -nc --arg b "$B" '{branch:$b}')"; done   # 모두 400 BAD_REQUEST
 ```
 
-기대: 위 주석대로다. 400은 서비스를 부르기 전의 입력 검증이라 `details.refusal`·`receipt_id` 없이 `details.issues`만 있다. 대상 브랜치는 계약상 항상 `agent/<SID>[-접미사]`라 기본 브랜치를 가리킬 수 없다. 접미사 칸에 `main`·`master`를 넣으면 거절이 아니라 각각 `agent/<SID>-main`·`agent/<SID>-master` 요청이 201로 만들어지고 정책이 바로 승인해 그 브랜치로 push된다(기본 브랜치에는 닿지 않는다). 5와 브랜치가 달라 겹치지는 않지만 sandbox에 브랜치를 더 남기므로 이 절차에서는 보내지 않는다. worker의 직접 `git push`는 egress proxy에 receive-pack 경로가 없어 막힌다(`apps/egress-proxy/src/credential.ts`).
+기대: 위 주석대로다. 400은 서비스를 부르기 전의 입력 검증이라 `details.refusal`·`receipt_id` 없이 `details.issues`만 있다. 대상 브랜치는 계약상 항상 `agent/<SID>[-접미사]`라 기본 브랜치를 가리킬 수 없다. 접미사 칸에 `main`·`master`를 넣으면 거절이 아니라 각각 `agent/<SID>-main`·`agent/<SID>-master` 요청이 201로 만들어지고 정책이 바로 승인해 그 브랜치로 push된다(기본 브랜치에는 닿지 않는다). 5와 브랜치가 달라 겹치지는 않지만 sandbox에 브랜치를 더 남기므로 이 절차에서는 보내지 않는다. 세션 안의 `git push`는 이 입력 검증과 다른 길이다. 공유 세션이면 egress proxy가 push를 api로 넘기고(`apps/egress-proxy/src/credential-route.ts`, `apps/control-host/src/api/egress/git-push.ts`), api가 push 요청과 같은 검사를 한 뒤 App의 이름으로 GitHub에 보낸다(`packages/platform/src/action/change-request/session-push.ts`). 브랜치 이름은 `agent/<SID>`가 아니어도 되고, 기본 브랜치·저장소에 정한 브랜치·태그·브랜치 삭제·강제 덮어쓰기는 거절한다. 개인 세션(DM, 나만 보기)의 `git push`는 나가지 않는다. 규칙은 공개 문서 `apps/docs/content/docs/integrations/github.mdx`의 "세션 안의 `git push`"가 정본이다.
 
 ```sh
 # 5. push 요청(정책이 승인) → push → PR
@@ -279,6 +279,10 @@ ap_compose exec -T postgres psql -U postgres -d sessions -At -c "select result::
 - 기본값(C): `ceiling.merge: false`.
 
 ## Gotchas
+
+- **App ID 없이 push 경로만 볼 때는 가짜 `github.com`을 쓴다.** `up.sh scripts/verify/github-com/overlay.yml`이 `github.com`과 `api.github.com`을 스택 안의 가짜로 바꾼다. 세션은 제품의 `github.com` 경로(App 신원, 읽기 전용 `api.github.com`, `git push`)를 그대로 지나고 실제 GitHub에는 아무것도 닿지 않는다. 저장소는 `sample-app` 하나이고, 그 App 키는 `ap_store_keys`가 넣는다. 가짜가 받은 요청과 token의 권한은 `ap_compose logs github-com`에서 본다(token 값은 찍지 않는다). 이 overlay의 네트워크는 대역이 정해져 있어 한 번에 한 스택만 띄운다. 실제 GitHub의 답을 본 증거로는 쓰지 않는다.
+
+- **`ap_store_keys`가 `No settings row <id> the console manages`(404)로 멈추면 DB가 가져온 설정 문서와 지금 스택의 문서가 다르다.** 설정 문서는 빈 설치에 한 번만 들어가는데(`apps/control-host/src/cli/settings.ts`), `store-keys`는 지금 `migrate` 컨테이너에 붙은 문서의 연결에 키를 넣는다(`scripts/local.sh`의 `settings_document`). 그래서 띄운 뒤 overlay를 더하거나 빼서 `migrate`를 다시 만들면 DB에 없는 연결을 찾는다. 처음 띄울 때의 overlay를 끝까지 그대로 두거나 새 run을 띄운다. 404에서 멈추면 그 뒤의 키와 쉬는 작업자 시간은 저장되지 않는다. 시간만 필요하면 `ap_worker_idle owner`를 따로 부른다.
 
 - **실제 GitHub App 흐름은 이 절차에서만 본다.** CI의 e2e 스택(`tests/e2e`)은 실제 GitHub가 아니라 로컬 가짜 git host와 가짜 App 키(fake-git이 만든 `FAKE_GITHUB_APP_KEY_FILE`, 콘솔 API로 저장소마다 저장)로 돈다. 그래서 실제 App 토큰이 있어야 하는 흐름(실제 저장소 clone, `attach_repository`로 붙이기, 실제 GitHub로의 push·PR, LFS 객체의 redirect)은 CI가 확인하지 않고, 이 로컬 sandbox run으로만 확인한다. 이 흐름을 바꾼 PR은 이 절차의 출력을 근거로 남긴다.
 

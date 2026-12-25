@@ -68,5 +68,7 @@ export interface AuditRetentionStore {
     adminUserId: string;
     principal: Principal;
     days: number;
+    /** The receipt's id, for a caller that names it. */
+    receiptId?: string;
   }): Promise<boolean>;
 }

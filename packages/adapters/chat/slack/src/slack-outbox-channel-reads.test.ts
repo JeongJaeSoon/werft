@@ -17,7 +17,8 @@ import { SLACK_SEND_MAX_ATTEMPTS } from "./slack-send-result.ts";
 // to be posted: whatever then may not be shown is not posted.
 
 const TURN = conversationTurnIdSchema.parse(crypto.randomUUID());
-const WITHHELD = { text: "Not posted. Ask again.", locale: "en" } as const;
+const SAID = { text: "Not posted. Ask again.", locale: "en" } as const;
+const WITHHELD = { ...SAID, reason: "channel_read_withheld" };
 
 const row = (over: Partial<SurfaceOutboxClaim> = {}): SurfaceOutboxClaim => ({
   id: "row-1",
@@ -135,11 +136,11 @@ describe("a turn's words, judged again before they are posted", () => {
       ]);
       expect(sent.enqueued).toEqual([
         expect.objectContaining({
-          kind: "notice",
+          kind: "failure_notice",
           channelId: "C0ROOM",
           threadTs: "1700000000.000100",
           surfaceUserId: null,
-          body: WITHHELD,
+          body: SAID,
           dedupeKey: `channel_read_withheld:${TURN}`,
         }),
       ]);

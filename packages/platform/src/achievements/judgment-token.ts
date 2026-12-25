@@ -1,11 +1,11 @@
-import { randomBytes } from "node:crypto";
+import { mint, WIRE_VALUES } from "@werft-ai/system";
 import { hashToken } from "../token-hash.ts";
 import type {
   ClaimedJudgment,
   JudgmentEgressStore,
 } from "./achievement-judgment-store.ts";
 
-export const JUDGMENT_TOKEN_PREFIX = "wej_";
+export const JUDGMENT_TOKEN_PREFIX = WIRE_VALUES.judgmentToken.prefix;
 
 export const hashJudgmentToken = hashToken;
 
@@ -17,7 +17,7 @@ export async function issueJudgmentToken(
   store: Pick<JudgmentEgressStore, "issueToken">,
   judgment: ClaimedJudgment,
 ): Promise<string | null> {
-  const token = `${JUDGMENT_TOKEN_PREFIX}${randomBytes(32).toString("base64url")}`;
+  const token = mint("judgmentToken");
   return (await store.issueToken(judgment, hashJudgmentToken(token)))
     ? token
     : null;

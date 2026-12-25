@@ -3,6 +3,7 @@ export { OutsideError, UsageError } from "@werft-ai/runtime-core";
 export * from "./action/ports/capabilities.ts";
 export * from "./action/ports/forge.ts";
 export * from "./action/ports/git-push.ts";
+export * from "./action/ports/push-scan.ts";
 export * from "./action/ports/github-api.ts";
 export * from "./github/service/agent-github-service.ts";
 export * from "./extensions/mcp/agent-workspace-mcp-service.ts";
@@ -116,6 +117,7 @@ export * from "./surface/channel-introduction-pass.ts";
 export * from "./surface/proactive.ts";
 export * from "./surface/shadow-day.ts";
 export * from "./surface/ports/channel-introduction-store.ts";
+export * from "./surface/ports/member-notice-store.ts";
 export * from "./surface/ports/publish-dm-store.ts";
 export * from "./surface/ports/publish-notice-store.ts";
 export * from "./surface/ports/welcome-due-store.ts";
@@ -239,6 +241,7 @@ export * from "./extensions/ports/skill-git-source-store.ts";
 export * from "./extensions/ports/skill-repository-store.ts";
 export * from "./access-control/ports/decision-log.ts";
 export * from "./scheduler/ports/execution-backend.ts";
+export * from "./github/ports/agent-pushed-branches.ts";
 export * from "./github/ports/github-app-store.ts";
 export * from "./github/ports/github-gate.ts";
 export * from "./github/ports/github-mcp.ts";
@@ -248,6 +251,7 @@ export * from "./access-control/ports/identity-store.ts";
 export * from "./settings/ports/installation-settings-store.ts";
 export * from "./access-control/ports/linked-account-store.ts";
 export * from "./access-control/ports/login-method-store.ts";
+export * from "./access-control/ports/reauth-proof.ts";
 export * from "./access-control/ports/login-provider-store.ts";
 export * from "./access-control/ports/login-settings-store.ts";
 export * from "./access-control/ports/profile-store.ts";
@@ -257,6 +261,7 @@ export * from "./access-control/ports/member-store.ts";
 export * from "./sessions/ports/pending-requests.ts";
 export * from "./ports/action-notice.ts";
 export * from "./ports/deletion-records.ts";
+export * from "./ports/setting-section.ts";
 export * from "./action/ports/pull-request-drain.ts";
 export * from "./action/ports/pull-requests.ts";
 export * from "./action/ports/push-follow-ups.ts";
@@ -270,6 +275,7 @@ export * from "./action/ports/session-attribution.ts";
 export * from "./sessions/ports/session-control.ts";
 export * from "./sessions/ports/session-fleet.ts";
 export * from "./sessions/ports/origin-wording.ts";
+export * from "./sessions/ports/session-endings.ts";
 export * from "./sessions/ports/session-outcomes.ts";
 export * from "./sessions/ports/session-place-observer.ts";
 export * from "./sessions/ports/session-place-readers.ts";
@@ -279,12 +285,16 @@ export * from "./titles/ports/session-title-store.ts";
 export * from "./sessions/ports/session-unit-of-work.ts";
 export * from "./settings/ports/settings-document-store.ts";
 export * from "./surface/ports/surface-app-cleanup.ts";
+export * from "./settings/ports/settings-transfer-store.ts";
+export * from "./surface/ports/surface-app-approval-store.ts";
 export * from "./surface/ports/surface-app-store.ts";
 export * from "./surface/ports/surface-config-token-store.ts";
 export * from "./surface/ports/bound-reply-store.ts";
 export * from "./surface/ports/bot-talk.ts";
 export * from "./surface/ports/surface-inbound-event-store.ts";
 export * from "./surface/ports/surface-install-store.ts";
+export * from "./surface/ports/surface-system-app-store.ts";
+export * from "./surface/ports/surface-thread-status-store.ts";
 export * from "./ports/surface-outbox-store.ts";
 export * from "./surface/ports/routine-proposal-card.ts";
 export * from "./surface/ports/told-place.ts";
@@ -378,6 +388,7 @@ export * from "./sessions/timeline-service.ts";
 export * from "./sessions/approval-reminders.ts";
 export * from "./sessions/task-close.ts";
 export * from "./sessions/outcome-refresher.ts";
+export * from "./sessions/session-ending-reads.ts";
 export * from "./sessions/output-service.ts";
 export * from "./sessions/turn-tool-calls.ts";
 export * from "./sessions/pending-service.ts";
@@ -394,6 +405,13 @@ export {
   pushReceiptActor,
 } from "./action/change-request/push-decision.ts";
 export * from "./action/change-request/push-request-service.ts";
+export { createPushSender } from "./action/change-request/push-sender.ts";
+export {
+  createSessionPush,
+  PUSH_NOT_LENT,
+  type SessionGitPush,
+  type SessionPushRecord,
+} from "./action/change-request/session-push.ts";
 export * from "./sessions/session-outcome-service.ts";
 export * from "./sessions/session-repository.ts";
 export * from "./sessions/admission-machine.ts";
@@ -402,10 +420,17 @@ export * from "./sessions/receipt-agent-refs.ts";
 export * from "./sessions/session-forks.ts";
 export * from "./sessions/session-service.ts";
 export * from "./sessions/session-viewer.ts";
+export * from "./settings/config-actions.ts";
 export * from "./settings/settings-document.ts";
 export * from "./settings/settings-console-service.ts";
 export * from "./catalog/model-discovery.ts";
 export * from "./settings/settings-document-service.ts";
+export * from "./settings/settings-transfer.ts";
+export {
+  type EgressEntry,
+  egressEntryId,
+} from "./settings/settings-transfer-lists.ts";
+export * from "./settings/settings-transfer-service.ts";
 export * from "./titles/session-title.ts";
 export * from "./titles/session-titler.ts";
 export * from "./sessions/session-work.ts";
@@ -480,11 +505,18 @@ export {
   type SkillListing,
 } from "./extensions/skills/skill-repository-listing.ts";
 export * from "./extensions/ports/workspace-mcp-store.ts";
+export * from "./extensions/mcp/account-choice.ts";
+export { mcpAccountPlaceOf } from "./workers/mcp-egress/mcp-connection.ts";
 export {
   type WorkspaceMcpRemoteDeps,
   WorkspaceMcpRemoteError,
 } from "./extensions/mcp/remote.ts";
 export * from "./extensions/mcp/post-mode.ts";
+export {
+  mcpServerNeed,
+  workspaceMcpServerShapeProblem,
+  workspaceMcpServerUrlProblem,
+} from "./extensions/mcp/server-shape.ts";
 export * from "./extensions/mcp/server-view.ts";
 export * from "./extensions/mcp/session-extension-order.ts";
 export * from "./extensions/mcp/service.ts";

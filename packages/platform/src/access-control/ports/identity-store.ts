@@ -8,6 +8,7 @@ import type {
 } from "@werft-ai/contracts";
 import type { Principal } from "../index.ts";
 import { refusals, type UnrecordedAllow } from "./decision-log.ts";
+import type { ReauthProof, ReauthRefusal } from "./reauth-proof.ts";
 
 export type IdentityUser = {
   id: string;
@@ -19,13 +20,18 @@ export type IdentityUser = {
   disabledAt: Date | null;
 };
 
-export type IdentityWorkspace = {
+export type WorkspaceRow = {
   id: string;
   slug: string;
   name: string;
   settings: unknown;
   createdAt: Date;
+};
+
+export type IdentityWorkspace = WorkspaceRow & {
   primaryOwnerUserId: string | null;
+  /** Null exactly when nobody is named. */
+  primaryOwnerName: string | null;
 };
 
 export type MembershipRole = WorkspaceRole;
@@ -57,7 +63,7 @@ export type BootstrapInput = {
  */
 export type BootstrapResult = {
   user: IdentityUser;
-  workspace: Omit<IdentityWorkspace, "primaryOwnerUserId">;
+  workspace: WorkspaceRow;
   recovered: boolean;
 };
 
@@ -108,22 +114,20 @@ export type TransferPrimaryOwnerInput = {
   workspaceId: string;
   fromUserId: string;
   toUserId: string;
-  /** The hash the sender's current password was just checked against. */
-  fromPasswordHash: string;
-  receiptId: string;
+  /** What showed that the sender is there now. */
+  proof: ReauthProof;
   requestId: string;
 };
 
 /**
- * `not_primary_owner`: the sender no longer is one. `sender_changed`: their
- * password changed after it was checked. `not_live_admin`: the recipient is
- * not a live admin of this workspace.
+ * `not_primary_owner`: the sender no longer is one. `not_live_admin`: the
+ * recipient is not a live admin of this workspace.
  */
 export type TransferPrimaryOwnerResult = {
   outcome:
     | "transferred"
     | "not_primary_owner"
-    | "sender_changed"
+    | ReauthRefusal
     | "not_live_admin";
 };
 
@@ -246,6 +250,15 @@ export type ExternalSignInResult =
   | { outcome: "provider_off" }
   | { outcome: "rejected" };
 
+/** `hasPassword`: whether the person who gave it has a password to change. */
+export type PrimaryOwnerGiven = {
+  at: Date;
+  toName: string;
+  hasPassword: boolean;
+};
+/** `byName` is null when nobody here did it: Slack ended the app's token. */
+export type NoticesEnded = { at: Date; byName: string | null };
+
 export interface IdentityStore {
   /** Owners whose account and membership are both enabled. */
   countLiveAdmins(): Promise<number>;
@@ -272,6 +285,30 @@ export interface IdentityStore {
     userId: string,
     since: Date,
   ): Promise<Date | null>;
+  /**
+   * This person's personal keys that another admin revoked after `since`,
+   * newest first. A key they revoked themselves is not among them.
+   */
+  keysRevokedByAdmin(
+    workspaceId: string,
+    userId: string,
+    since: Date,
+  ): Promise<{ name: string | null; revokedAt: Date }[]>;
+  /** Their own last transfer of the role after `since`; null otherwise. */
+  primaryOwnerGivenBy(
+    workspaceId: string,
+    userId: string,
+    since: Date,
+  ): Promise<PrimaryOwnerGiven | null>;
+  /**
+   * When the workspace's own Slack app last stopped sending notices after
+   * `since`, unless this person is who took it out; null otherwise.
+   */
+  noticesEndedByOthers(
+    workspaceId: string,
+    userId: string,
+    since: Date,
+  ): Promise<NoticesEnded | null>;
   /**
    * Null when the token is unknown, used, revoked or expired, or the user's
    * account or membership in the link's workspace is disabled.

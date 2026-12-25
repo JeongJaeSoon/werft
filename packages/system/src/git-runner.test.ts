@@ -67,6 +67,16 @@ describe("defaultGitRunner", () => {
     expect(result.truncated).toBe(true);
   });
 
+  test("keeps as much of stdout as the caller asks for", async () => {
+    const env = await fakeGit(
+      `/usr/bin/head -c ${GIT_OUTPUT_LIMIT_BYTES * 2} /dev/zero | /usr/bin/tr '\\0' o`,
+    );
+    const outputLimitBytes = GIT_OUTPUT_LIMIT_BYTES * 2;
+    const whole = await defaultGitRunner(["spew"], { env, outputLimitBytes });
+    expect(whole.stdout).toHaveLength(outputLimitBytes);
+    expect(whole.truncated).toBeUndefined();
+  });
+
   test("reports output under the limit whole, without a truncation mark", async () => {
     const env = await fakeGit("echo hello; echo oops >&2");
     const result = await defaultGitRunner(["x"], { env });

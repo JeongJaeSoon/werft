@@ -74,7 +74,8 @@ function world(options: { offline?: boolean } = {}) {
       name: `dev-${String(i).padStart(2, "0")}`,
     })),
     { name: "general" },
-    { name: "dev-hidden", isPrivate: true },  ]);
+    { name: "dev-hidden", isPrivate: true },
+  ]);
   const secrets = createMemorySecretStore();
   const apps = createMemorySlackAppStore({ secrets, agents: new Map() });
   const now = new Date();

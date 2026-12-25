@@ -26,7 +26,7 @@ type Copy = (model: string, connection: string | null) => string;
 const COPY: Record<UserLocale, Record<ModelCutCause, Copy>> = {
   ko: {
     model_removed: (model, connection) =>
-      `이 세션이 쓰던 모델 ${model}이(가) ${connection === null ? "연결" : `연결 ${connection}`}의 사용할 모델에서 빠져 멈췄어요. 보낸 메시지는 지워지지 않고 기다려요. 관리자가 설정 > 시스템 설정 > AI 모델에서 그 모델을 다시 켠 뒤, 메시지를 한 번 더 보내야 기다리던 메시지부터 이어서 돌아요. 에이전트의 모델을 다른 모델로 바꿔 저장했을 때도 메시지를 한 번 더 보내면 새 모델로 이어서 돌아요.`,
+      `이 세션이 쓰던 모델 ${model}이(가) ${connection === null ? "연결" : `연결 ${connection}`}의 사용할 모델에서 빠져 멈췄어요. 보낸 메시지는 지워지지 않고 기다려요. 어드민이 설정 > 시스템 설정 > AI 모델에서 그 모델을 다시 켠 뒤, 메시지를 한 번 더 보내야 기다리던 메시지부터 이어서 돌아요. 에이전트의 모델을 다른 모델로 바꿔 저장했을 때도 메시지를 한 번 더 보내면 새 모델로 이어서 돌아요.`,
     connection_removed: (model) =>
       `세션이 멈췄어요. 모델 ${model}을(를) 쓰던 모델 연결이 꺼지거나 없어져 모델 요청이 막혔어요. 연결을 되살리거나, 에이전트 설정에서 다른 연결을 골라 저장한 뒤 새 세션을 시작해 주세요.`,
   },

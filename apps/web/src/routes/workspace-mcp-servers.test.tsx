@@ -672,22 +672,14 @@ describe("워크스페이스 MCP 서버", () => {
     expect(said).not.toContain("인가 서버");
   });
 
-  test("a member reads the list and gets no buttons", async () => {
-    renderAt(PAGE, routes([oauthServer()], memberMe()));
-    expect(within(await rowOf("wiki")).queryAllByRole("button")).toEqual([]);
-    expect(screen.queryByRole("button", { name: "서버 등록" }) === null).toBe(
-      true,
-    );
-    const wiki = await pageOf("wiki");
-    expect(within(wiki).queryAllByRole("button")).toEqual([]);
-    expect(
-      within(wiki).queryByRole("region", { name: "위험 구역" }) === null,
-    ).toBe(true);
-    expect(
-      screen.getByText("보기만 할 수 있습니다", { exact: false }),
-    ).toBeDefined();
-    expect(screen.queryByText("설치 카탈로그") === null).toBe(true);
-  });
+  test.each([PAGE, `${PAGE}/${WIKI}`])(
+    "a member who opens %s is told they may not see it, and the list is not asked for",
+    async (address) => {
+      const { api } = renderAt(address, routes([oauthServer()], memberMe()));
+      await screen.findByText("이 화면을 볼 권한이 없습니다");
+      expect(api.calls.filter((call) => call.path === LIST)).toEqual([]);
+    },
+  );
 
   test("a server with no authentication says so and offers only tools and delete", async () => {
     renderAt(PAGE, routes([noneServer()]));
@@ -1077,11 +1069,83 @@ describe("서버가 받는 인증 방식", () => {
     expect(
       await screen.findByText("tracker의 연결 단위를 바꿨습니다."),
     ).toBeDefined();
+    const body = {
+      connection_layers: ["agent", "user"],
+      expected_connection_layers: ["workspace", "agent", "user"],
+    };
     expect(writes(api.calls).map((call) => call.body)).toEqual([
-      { connection_layers: ["agent", "user"] },
-      { connection_layers: ["agent", "user"], acknowledge_disconnects: true },
+      body,
+      { ...body, acknowledge_disconnects: true },
     ]);
   });
+
+  const overtaken: {
+    route: string;
+    button: string;
+    box: string;
+    now: Partial<WorkspaceMcpServer>;
+    expected: string;
+    seen: string[];
+    left: string[];
+  }[] = [
+    {
+      route: "accepted-auth-kinds",
+      button: "tracker이(가) 받는 방식 변경",
+      box: "OAuth",
+      now: { accepted_auth_kinds: ["bearer"] },
+      expected: "expected_accepted_auth_kinds",
+      seen: ["bearer", "oauth"],
+      left: ["true", "false"],
+    },
+    {
+      route: "connection-layers",
+      button: "tracker의 연결 단위 변경",
+      box: "워크스페이스",
+      now: { connection_layers: ["workspace", "agent"] },
+      expected: "expected_connection_layers",
+      seen: ["workspace", "agent", "user"],
+      left: ["true", "true", "false"],
+    },
+  ];
+  test.each(overtaken)(
+    "$route: a save over what someone else saved says so and the boxes show what is saved now",
+    async ({ route, button, box, now, expected, seen, left }) => {
+      const open: WorkspaceMcpServer = {
+        ...tokenAndOauth(),
+        connection_layers: ["workspace", "agent", "user"],
+      };
+      let current = open;
+      const { api } = renderAt(PAGE, {
+        ...routes([]),
+        [`GET ${LIST}`]: () => json(200, { items: [current] }),
+        [`PUT ${LIST}/${TRACKER}/${route}`]: () =>
+          apiError(412, "VERSION_MISMATCH", "changed since"),
+      });
+      const user = await setupUser();
+      await user.click(
+        within(await pageOf("tracker")).getByRole("button", { name: button }),
+      );
+      const dialog = await screen.findByRole("dialog");
+      await user.click(within(dialog).getByRole("checkbox", { name: box }));
+      current = { ...open, ...now };
+      await user.click(within(dialog).getByRole("button", { name: "저장" }));
+      expect(
+        await within(dialog).findByText(
+          "그사이 다른 사람이 이 설정을 바꿔서 저장하지 않았습니다. 저장된 값을 다시 읽었으니 확인한 뒤 고치세요.",
+        ),
+      ).toBeDefined();
+      await waitFor(() =>
+        expect(
+          within(dialog)
+            .getAllByRole("checkbox")
+            .map((one) => one.getAttribute("aria-checked")),
+        ).toEqual(left),
+      );
+      expect(writes(api.calls).map((call) => call.body)).toEqual([
+        expect.objectContaining({ [expected]: seen }),
+      ]);
+    },
+  );
 
   test("a server with the workspace level off offers the workspace no token and no sign-in", async () => {
     renderAt(
@@ -1142,16 +1206,6 @@ describe("서버가 받는 인증 방식", () => {
   test("an unconnected token server shows no sign-in identity notice", async () => {
     renderAt(PAGE, routes([{ ...bearerServer(), connection: UNCONNECTED }]));
     const row = await pageOf("tracker");
-    expect(row.textContent).toContain("연결 안 됨");
-    expect(row.textContent).not.toContain("이 연결의 신원(계정 권한)으로");
-  });
-
-  test("a member sees no identity notice on an unconnected server", async () => {
-    renderAt(
-      PAGE,
-      routes([oauthServer({ connection: UNCONNECTED })], memberMe()),
-    );
-    const row = await pageOf("wiki");
     expect(row.textContent).toContain("연결 안 됨");
     expect(row.textContent).not.toContain("이 연결의 신원(계정 권한)으로");
   });
@@ -1228,9 +1282,13 @@ describe("서버가 받는 인증 방식", () => {
     expect(
       await screen.findByText("tracker이(가) 받는 방식을 바꿨습니다."),
     ).toBeDefined();
+    const body = {
+      accepted_auth_kinds: ["bearer"],
+      expected_accepted_auth_kinds: ["bearer", "oauth"],
+    };
     expect(writes(api.calls).map((call) => call.body)).toEqual([
-      { accepted_auth_kinds: ["bearer"] },
-      { accepted_auth_kinds: ["bearer"], acknowledge_disconnects: true },
+      body,
+      { ...body, acknowledge_disconnects: true },
     ]);
     await waitFor(() => expect(document.activeElement === opener).toBe(true));
   });
@@ -1261,9 +1319,10 @@ describe("서버가 받는 인증 방식", () => {
     await user.click(token);
     await user.click(within(dialog).getByRole("button", { name: "저장" }));
     await within(dialog).findByRole("button", { name: "끊고 저장" });
+    const read = { expected_accepted_auth_kinds: ["bearer", "oauth"] };
     expect(writes(api.calls).map((call) => call.body)).toEqual([
-      { accepted_auth_kinds: ["bearer"] },
-      { accepted_auth_kinds: ["oauth"] },
+      { accepted_auth_kinds: ["bearer"], ...read },
+      { accepted_auth_kinds: ["oauth"], ...read },
     ]);
   });
 });
@@ -1386,5 +1445,97 @@ describe("OAuth 콜백", () => {
       [`${AGENT_SERVERS}/${WIKI}/oauth/complete`, { code: "c1", state: "s1" }],
     ]);
     expect(mcpSignInOf(WIKI)).toBe(null);
+  });
+});
+
+describe("imported servers", () => {
+  const imported = () =>
+    oauthServer({
+      auth_kind: "none",
+      accepted_auth_kinds: [],
+      url: "https://mcp.internal.example.com/mcp",
+      unchecked: true,
+      redirect_uri: null,
+      oauth: null,
+      connection: UNCONNECTED,
+      tools: [],
+      tools_skipped: 0,
+      tools_read_at: null,
+    });
+
+  test("the list says what is missing, and Connect asks before a private address", async () => {
+    let asked = 0;
+    const { api } = renderAt(PAGE, {
+      ...routes([imported()]),
+      [`POST ${LIST}/${WIKI}/connect`]: () => {
+        asked += 1;
+        return asked === 1
+          ? apiError(400, "VALIDATION_FAILED", "private", false, {
+              reason_code: "private_address_unacknowledged",
+            })
+          : json(200, { ...imported(), unchecked: undefined });
+      },
+    });
+    const user = await setupUser();
+    const row = await rowOf("wiki");
+    expect(row.textContent).toContain("연결 확인 필요");
+    expect(row.textContent).toContain("도구를 아직 읽지 않음");
+
+    await user.click(within(row).getByRole("button", { name: "wiki 연결" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog.textContent).toContain("mcp.internal.example.com");
+    await user.click(
+      within(dialog).getByRole("button", { name: "사설 주소로 연결" }),
+    );
+    await waitFor(() => expect(writes(api.calls)).toHaveLength(2));
+    expect(writes(api.calls).map((call) => call.body)).toEqual([
+      {},
+      { acknowledge_private: true },
+    ]);
+  });
+
+  test("an address without its query is asked for it, and shown without one", async () => {
+    let asked = 0;
+    const cut = { ...imported(), url: "https://mcp.internal.example.com/mcp?" };
+    const { api } = renderAt(PAGE, {
+      ...routes([cut]),
+      [`POST ${LIST}/${WIKI}/connect`]: () => {
+        asked += 1;
+        return asked === 1
+          ? apiError(400, "VALIDATION_FAILED", "private", false, {
+              reason_code: "private_address_unacknowledged",
+            })
+          : json(200, { ...cut, unchecked: undefined });
+      },
+    });
+    const user = await setupUser();
+    const row = await rowOf("wiki");
+    expect(row.textContent).toContain("주소의 ? 뒤 필요");
+    await user.click(within(row).getByRole("button", { name: "wiki 연결" }));
+    const form = await screen.findByRole("dialog");
+    await user.type(within(form).getByLabelText("주소의 ? 뒤"), "site=eu");
+    await user.click(within(form).getByRole("button", { name: "연결" }));
+    const confirm = await screen.findByRole("button", {
+      name: "사설 주소로 연결",
+    });
+    expect(screen.getByRole("dialog").textContent).not.toContain("mcp?");
+    await user.click(confirm);
+    await waitFor(() => expect(writes(api.calls)).toHaveLength(2));
+    expect(writes(api.calls).map((call) => call.body)).toEqual([
+      { url_query: "site=eu" },
+      { url_query: "site=eu", acknowledge_private: true },
+    ]);
+  });
+
+  test("the server's page offers Connect and no tool list yet", async () => {
+    renderAt(PAGE, routes([imported()]));
+    const page = await pageOf("wiki");
+    expect(page.textContent).toContain("도구를 아직 읽지 않음");
+    expect(
+      within(page).getByRole("button", { name: "wiki 연결" }),
+    ).toBeTruthy();
+    expect(
+      within(page).queryByRole("button", { name: /다시 읽기/ }),
+    ).toBeNull();
   });
 });

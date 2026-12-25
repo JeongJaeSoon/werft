@@ -1,10 +1,19 @@
-import type { SessionReader } from "@werft-ai/platform";
+import {
+  type AuditAuthorKind,
+  BUILTIN_MCP_SERVER_NAMES,
+} from "@werft-ai/contracts";
+import type { AuditMcpAccounts, SessionReader } from "@werft-ai/platform";
 import { and, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { workspaces } from "../schema.ts";
+import type { PersonKind } from "../schema-shared.ts";
+import { sqlLiterals } from "../sql-literals.ts";
+import { rowsOf } from "../statement-rows.ts";
+import { requesterSlackKindOf } from "./attempt-requesters.ts";
 import {
   events,
   pendingRequests,
+  receipts,
   sessionEventArchives,
   sessions,
   toolCallAudits,
@@ -82,6 +91,7 @@ async function auditStoredTexts(
     .select({
       sequence: turns.sequence,
       message: turns.message,
+      requesterAuth: turns.requesterAuth,
       terminalReason: turns.terminalReason,
       // Archiving moves a session's events up to a point in time, so a turn
       // that ran before it has events there.
@@ -120,17 +130,106 @@ async function auditStoredTexts(
     )
     .groupBy(turns.sequence);
   const answers = new Map(written.map((row) => [row.sequence, row.answer]));
+  const carried = await carriedAuthorKinds(db, sessionId, turnIds);
   return new Map(
-    rows.map(({ sequence, message, terminalReason, answerArchived }) => [
-      String(sequence),
+    rows.map((row) => [
+      String(row.sequence),
       {
-        message,
-        terminal_reason: terminalReason,
-        answer: answers.get(sequence) ?? null,
-        answer_archived: answerArchived,
+        message: row.message,
+        author_kind: carried.has(row.sequence)
+          ? (carried.get(row.sequence) ?? null)
+          : slackAuthorKindOf(row.requesterAuth),
+        terminal_reason: row.terminalReason,
+        answer: answers.get(row.sequence) ?? null,
+        answer_archived: row.answerArchived,
       },
     ]),
   );
+}
+
+/** Who sent a turn's instruction in Slack; null when no person did, there. */
+function slackAuthorKindOf(requesterAuth: unknown): AuditAuthorKind | null {
+  const auth = requesterAuth as { method?: unknown } | null;
+  if (auth?.method !== "slack_link") return null;
+  const kind = requesterSlackKindOf(auth);
+  return kind === "unknown" ? "unconfirmed" : kind;
+}
+
+type CarriedAnswer = {
+  by: unknown;
+  kind: PersonKind | null;
+  surface: string | null;
+};
+
+/**
+ * Who wrote the text of each turn that carries a parked one on, by turn
+ * sequence. Such a turn keeps the parked turn's requester, and its text is
+ * what people answered.
+ */
+async function carriedAuthorKinds(
+  db: Database,
+  sessionId: string,
+  turnIds: readonly string[],
+): Promise<Map<number, AuditAuthorKind | null>> {
+  const rows = await db
+    .select({
+      sequence: turns.sequence,
+      answered: isNotNull(pendingRequests.answer).mapWith(Boolean),
+      by: pendingRequests.answeredBy,
+      kind: pendingRequests.answeredByKind,
+      surface: pendingRequests.answerSurface,
+    })
+    .from(turns)
+    .innerJoin(turnContinuations, eq(turnContinuations.turnId, turns.id))
+    .leftJoin(
+      pendingRequests,
+      eq(pendingRequests.turnId, turnContinuations.parkedTurnId),
+    )
+    .where(
+      and(
+        eq(turns.sessionId, sessionId),
+        inArray(turns.sequence, turnIds.map(Number)),
+      ),
+    );
+  const answers = new Map<number, CarriedAnswer[]>();
+  for (const { sequence, answered, ...answer } of rows) {
+    const given = answers.get(sequence) ?? [];
+    answers.set(sequence, answered ? [...given, answer] : given);
+  }
+  return new Map(
+    [...answers].map(([sequence, given]) => [sequence, answererKindOf(given)]),
+  );
+}
+
+/**
+ * What the one person who answered was to the workspace then; null when
+ * nobody answered in Slack, and `unconfirmed` when the answers are not known
+ * to be one person's.
+ */
+function answererKindOf(
+  answers: readonly CarriedAnswer[],
+): AuditAuthorKind | null {
+  const [first] = answers;
+  if (
+    !first ||
+    answers.every(({ surface }) => surface !== null && surface !== "slack")
+  ) {
+    return null;
+  }
+  // Slack people without an account here share the installation's principal,
+  // so two answers are one person's only when both name the same account.
+  const accountOf = ({ by }: CarriedAnswer) =>
+    (by as { actor_user_id?: unknown } | null)?.actor_user_id ?? null;
+  const onePerson =
+    answers.length === 1 ||
+    (accountOf(first) !== null &&
+      answers.every(
+        (answer) =>
+          accountOf(answer) === accountOf(first) && answer.kind === first.kind,
+      ));
+  return !onePerson || first.kind === null || first.kind === "unknown"
+    ? "unconfirmed"
+    : first.kind;
 }
 
 /**
@@ -213,6 +312,82 @@ async function auditToolCalls(
   return calls;
 }
 
+/** From the `call_mcp` receipts of the registered servers' calls. */
+async function auditMcpAccounts(
+  db: Database,
+  ownerId: string,
+  sessionId: string,
+  turnId: string,
+): Promise<AuditMcpAccounts> {
+  // `ran`: the session until a later turn starts, and those its workspace was
+  // copied from, each up to the copy. What runs on after the turn ends is
+  // stored on it until then, and its calls name no turn. receipts has no
+  // index on its session; the owner's, over those times, keeps the read to
+  // those rows. A refused call may name no owner: nothing was asked on
+  // anyone's.
+  const rows = rowsOf<{
+    sequence: string | null;
+    server: string;
+    tool: string;
+    personal: boolean;
+    unrecorded: boolean;
+  }>(
+    await db.execute(sql`
+      WITH RECURSIVE later(sequence, started_at) AS (
+        SELECT n.sequence, n.started_at
+        FROM ${turns} t JOIN ${turns} n ON n.session_id = t.session_id
+          AND n.sequence > t.sequence AND n.started_at > t.started_at
+        WHERE t.session_id = ${sessionId} AND t.sequence = ${Number(turnId)}
+      ), ran(id, source, since, until, own, began) AS (
+        SELECT s.id, s.forked_from_session_id, s.created_at,
+          coalesce((SELECT min(started_at) FROM later), now())
+            + interval '1 minute', true, t.started_at
+        FROM ${turns} t JOIN ${sessions} s ON s.id = t.session_id
+        WHERE s.owner_id = ${ownerId} AND t.session_id = ${sessionId}
+          AND t.sequence = ${Number(turnId)}
+        UNION ALL
+        SELECT s.id, s.forked_from_session_id, s.created_at, ran.since, false,
+          NULL
+        FROM ran JOIN ${sessions} s ON s.id = ran.source
+        WHERE s.owner_id = ${ownerId}
+      )
+      SELECT CASE WHEN ran.own THEN coalesce(r.target_ref ->> 'turn_id',
+          CASE WHEN r.created_at >= ran.began THEN ${turnId}::text END)
+        END AS sequence,
+        r.result ->> 'server_id' AS server, r.result ->> 'tool' AS tool,
+        bool_or(r.result ->> 'connection_owner' = 'user') IS TRUE AS personal,
+        bool_or(r.result ->> 'connection_owner' IS NULL
+          AND r.status = 'accepted') AS unrecorded
+      FROM ran JOIN ${receipts} r ON r.owner_id = ${ownerId}
+        AND r.created_at >= ran.since AND r.created_at <= ran.until
+        AND r.operation = 'call_mcp'
+        AND r.target_ref ->> 'session_id' = ran.id::text
+        AND (ran.own AND r.target_ref ->> 'turn_id' IN (
+          SELECT sequence::text FROM later)) IS NOT TRUE
+      WHERE r.result ->> 'tool' IS NOT NULL
+        AND r.result ->> 'server_id' NOT IN (${sqlLiterals(BUILTIN_MCP_SERVER_NAMES)})
+      GROUP BY 1, 2, 3 ORDER BY 2, 3`),
+  );
+  return {
+    tools: rows.flatMap((row) =>
+      row.sequence === turnId
+        ? [
+            {
+              server: row.server,
+              tool: row.tool,
+              account: row.personal
+                ? ("personal" as const)
+                : row.unrecorded
+                  ? ("unrecorded" as const)
+                  : ("shared" as const),
+            },
+          ]
+        : [],
+    ),
+    beforeOrIn: rows.some((row) => row.personal || row.unrecorded),
+  };
+}
+
 /** The session reader's reads that only an audit read makes. */
 export const auditReads = (
   db: Database,
@@ -221,8 +396,11 @@ export const auditReads = (
   | "auditHiddenTitles"
   | "auditStoredTexts"
   | "auditToolCalls"
+  | "auditMcpAccounts"
   | "auditAnsweredInSlack"
 > => ({
+  auditMcpAccounts: (ownerId, sessionId, turnId) =>
+    auditMcpAccounts(db, ownerId, sessionId, turnId),
   auditToolCalls: (ownerId, sessionId, turnIds) =>
     auditToolCalls(db, ownerId, sessionId, turnIds),
   auditAnsweredInSlack: (ownerId, sessionId, turnIds) =>

@@ -1,9 +1,17 @@
-import { BOT_SCOPES, SLACK_AGENT_BOT_EVENTS } from "@werft-ai/contracts";
+import {
+  SLACK_SYSTEM_BOT_SCOPES,
+  type SlackAppGrant,
+  type SlackAppPermissions,
+  slackAppCan,
+  slackAppPermissions,
+  slackPermissionsOf,
+} from "@werft-ai/contracts";
 import { z } from "zod";
 import {
   CODE_CHANNEL_SCOPE,
   isCodeChannelTrial,
 } from "./slack-code-channel-trial.ts";
+import { slackNameWithin } from "./slack-sender-name.ts";
 
 // Slack's limits on what a manifest may say about an app.
 const APP_NAME_MAX = 35;
@@ -32,7 +40,9 @@ export type AgentAppManifestInput = {
    * URL with a challenge signed by a secret the app does not have yet, so
    * Finalize adds it once the route can answer.
    */
-  eventsUrl?: string;
+  eventsUrl?: string | undefined;
+  /** What the app is asked to hold; absent, what a new app is. */
+  permissions?: SlackAppPermissions;
 };
 
 export function slackInteractionsUrlOf(eventsUrl: string): string {
@@ -53,6 +63,8 @@ const clip = (value: string, max: number) =>
  */
 export function buildAgentAppManifest(input: AgentAppManifestInput) {
   const name = clip(input.name.trim(), APP_NAME_MAX);
+  const { botScopes, botEvents } =
+    input.permissions ?? askedOfSlackApp({ agentId: input.agentId });
   return {
     display_information: { name },
     features: {
@@ -71,13 +83,15 @@ export function buildAgentAppManifest(input: AgentAppManifestInput) {
           AGENT_DESCRIPTION_MAX,
         ),
       },
-      ...(isCodeChannelTrial(input.agentId)
+      // Only beside its scope, which a send no person approved does not add.
+      ...(isCodeChannelTrial(input.agentId) &&
+      botScopes.includes(CODE_CHANNEL_SCOPE)
         ? { code_channels: { enabled: true } }
         : {}),
     },
     oauth_config: {
       redirect_urls: [input.redirectUrl],
-      scopes: { bot: askedBotScopes(input.agentId) },
+      scopes: { bot: botScopes },
     },
     settings: {
       org_deploy_enabled: false,
@@ -88,7 +102,7 @@ export function buildAgentAppManifest(input: AgentAppManifestInput) {
         : {
             event_subscriptions: {
               request_url: input.eventsUrl,
-              bot_events: [...SLACK_AGENT_BOT_EVENTS],
+              bot_events: botEvents,
             },
             interactivity: {
               is_enabled: true,
@@ -121,66 +135,74 @@ const exportedManifestSchema = z.object({
 });
 
 /**
- * How an exported agent app manifest differs from what this build sends.
- * `events`: only the bot events differ, which Slack takes without a new
- * install. `scopes`: the bot scopes differ, or the app has user scopes an
- * agent app never asks for; either needs an install, so nothing is sent on
- * its own. `unsubscribed`: no event subscription yet, which
- * Finalize adds. `unreadable`: not a manifest this code can read.
+ * How an exported agent app manifest differs from what the app may be sent
+ * without a person. `events`: an event of a feature the app already holds is
+ * missing, or one no feature listens to is left over; `send` corrects the
+ * events and keeps the scopes as Slack has them, so no new install is needed.
+ * `scopes`: a scope the app needs is not in the manifest, which only a
+ * person's approval sends, or the app has user scopes an agent app never asks
+ * for. `unsubscribed`: no event subscription yet, which Finalize adds.
+ * `unreadable`: not a manifest this code can read.
  */
 export type AgentManifestDrift =
-  | "current"
-  | "events"
-  | "scopes"
-  | "unsubscribed"
-  | "unreadable";
+  | { state: "current" | "scopes" | "unsubscribed" | "unreadable" }
+  | { state: "events"; send: SlackAppPermissions };
 
-const sameSet = (a: readonly string[], b: readonly string[]) => {
-  const left = new Set(a);
-  const right = new Set(b);
-  return left.size === right.size && [...left].every((x) => right.has(x));
-};
-
-export function agentManifestDrift(exported: unknown): AgentManifestDrift {
+export function agentManifestDrift(
+  exported: unknown,
+  app: SlackAppGrant = {},
+): AgentManifestDrift {
   const parsed = exportedManifestSchema.safeParse(exported);
-  if (!parsed.success) return "unreadable";
+  if (!parsed.success) return { state: "unreadable" };
   const subscription = parsed.data.settings?.event_subscriptions;
-  if (subscription === undefined) return "unsubscribed";
+  if (subscription === undefined) return { state: "unsubscribed" };
   const scopes = parsed.data.oauth_config?.scopes;
-  if (!sameSet(scopes?.bot ?? [], BOT_SCOPES) || (scopes?.user ?? []).length)
-    return "scopes";
-  return sameSet(subscription.bot_events ?? [], SLACK_AGENT_BOT_EVENTS)
-    ? "current"
-    : "events";
+  if (scopes?.user?.length) return { state: "scopes" };
+  const botScopes = scopes?.bot ?? [];
+  const subscribed = subscription.bot_events ?? [];
+  const known = new Set(slackPermissionsOf(() => true).botEvents);
+  // In the manifest and granted: Slack takes the feature's events as they are.
+  const held = botScopes.filter(
+    (scope) => app.botScopes?.includes(scope) ?? true,
+  );
+  const wanted = slackPermissionsOf((feature) =>
+    slackAppCan({ botScopes: held }, feature),
+  ).botEvents;
+  if (
+    wanted.some((event) => !subscribed.includes(event)) ||
+    subscribed.some((event) => !known.has(event))
+  ) {
+    const kept = subscribed.filter((event) => known.has(event));
+    return {
+      state: "events",
+      send: { botScopes, botEvents: [...new Set([...wanted, ...kept])] },
+    };
+  }
+  return {
+    state: slackAppPermissions(app).botScopes.every((scope) =>
+      botScopes.includes(scope),
+    )
+      ? "current"
+      : "scopes",
+  };
 }
 
 /**
- * The bot scopes this build asks for that an install's grant lacks; null
- * when the grant is not known.
+ * What Slack is asked to let the app hold: what its features need, and for the
+ * code channel trial's one agent that scope too. No feature needs the trial's
+ * scope, so an app without it waits for no approval.
  */
-export function slackMissingScopes(
-  granted: readonly string[] | null | undefined,
-): string[] | null {
-  if (granted === null || granted === undefined) return null;
-  return BOT_SCOPES.filter((scope) => !granted.includes(scope));
+export function askedOfSlackApp(
+  app: SlackAppGrant & { readonly agentId?: string | null | undefined },
+): SlackAppPermissions {
+  const { botScopes, botEvents } = slackAppPermissions(app);
+  return {
+    botScopes: isCodeChannelTrial(app.agentId)
+      ? [...botScopes, CODE_CHANNEL_SCOPE]
+      : botScopes,
+    botEvents,
+  };
 }
-
-/**
- * Whether what needs `scope` may run on this app: only once its install is
- * known to hold it, so a scope added after the install stays off until an
- * admin approves the install again.
- */
-export function slackAppGrants(
-  app: { readonly botScopes?: readonly string[] | null },
-  scope: string,
-): boolean {
-  return app.botScopes?.includes(scope) ?? false;
-}
-
-const askedBotScopes = (agentId: string | null | undefined): string[] => [
-  ...BOT_SCOPES,
-  ...(isCodeChannelTrial(agentId) ? [CODE_CHANNEL_SCOPE] : []),
-];
 
 /** The console page Slack sends the installer back to. */
 export function slackAppRedirectUrl(
@@ -201,11 +223,12 @@ export function slackAuthorizeUrl(input: {
   clientId: string;
   redirectUrl: string;
   state?: string;
-  agentId?: string;
+  /** The app to approve, for what it is asked to hold; absent, a new one. */
+  app?: Parameters<typeof askedOfSlackApp>[0];
 }): string {
   const params = new URLSearchParams({
     client_id: input.clientId,
-    scope: askedBotScopes(input.agentId).join(","),
+    scope: askedOfSlackApp(input.app ?? {}).botScopes.join(","),
     redirect_uri: input.redirectUrl,
   });
   if (input.state !== undefined) params.set("state", input.state);
@@ -217,26 +240,49 @@ export const SLACK_LINK_USER_SCOPES = ["openid", "profile"] as const;
 
 /** The link app's words in Slack, kept together for copy review. */
 export const LINK_APP_COPY = {
-  nameSuffix: " 계정 연결",
-  description: "Werft 콘솔에서 Slack 계정을 연결합니다.",
+  namePrefix: "Werft · ",
+  description: "Werft의 보안 알림을 보내고 Slack 계정을 연결합니다.",
 } as const;
 
 /**
- * The workspace's account-linking app: Sign in with Slack only, so no bot,
- * no bot scopes and no events. The workspace's name is cut, not the
- * suffix, to fit Slack's limit.
+ * The workspace's own app: people link their accounts through it, and once an
+ * admin installs it, it sends them notices. It writes and reads nothing, so
+ * it has no events and its message box in Slack is closed. The workspace's
+ * name is cut to fit Slack's limit; the bot's name, which takes no other
+ * letters, has the workspace's address instead.
  */
 export function buildLinkAppManifest(input: {
   workspaceName: string;
+  workspaceSlug: string;
   redirectUrl: string;
 }) {
-  const suffix = LINK_APP_COPY.nameSuffix;
-  const name = `${clip(input.workspaceName.trim(), APP_NAME_MAX - [...suffix].length).trim()}${suffix}`;
+  const prefix = LINK_APP_COPY.namePrefix;
   return {
-    display_information: { name, description: LINK_APP_COPY.description },
+    display_information: {
+      name: `${prefix}${slackNameWithin(input.workspaceName, APP_NAME_MAX - [...prefix].length)}`,
+      description: LINK_APP_COPY.description,
+    },
+    features: {
+      app_home: {
+        home_tab_enabled: false,
+        // The tab shows the notices; read-only closes its message box.
+        messages_tab_enabled: true,
+        messages_tab_read_only_enabled: true,
+      },
+      bot_user: {
+        display_name: clip(`Werft (${input.workspaceSlug})`, BOT_NAME_MAX),
+        always_online: false,
+      },
+    },
     oauth_config: {
-      redirect_urls: [input.redirectUrl],
-      scopes: { user: [...SLACK_LINK_USER_SCOPES] },
+      redirect_urls: [
+        input.redirectUrl,
+        slackSystemInstallRedirectUrl(input.redirectUrl),
+      ],
+      scopes: {
+        user: [...SLACK_LINK_USER_SCOPES],
+        bot: [...SLACK_SYSTEM_BOT_SCOPES],
+      },
     },
     settings: {
       org_deploy_enabled: false,
@@ -249,4 +295,30 @@ export function buildLinkAppManifest(input: {
 /** The console page Sign in with Slack returns to. */
 export function slackLinkRedirectUrl(consoleOrigin: string): string {
   return new URL("/settings/linked-accounts/slack", consoleOrigin).toString();
+}
+
+/**
+ * The console page Slack returns to once an admin approved installing the
+ * workspace's own app, on the origin its accounts link at.
+ */
+export function slackSystemInstallRedirectUrl(linkRedirectUrl: string): string {
+  return new URL(
+    "/settings/workspace/integrations/slack/callback",
+    linkRedirectUrl,
+  ).toString();
+}
+
+/** Where a workspace admin approves installing the workspace's own app. */
+export function slackSystemAuthorizeUrl(input: {
+  clientId: string;
+  redirectUrl: string;
+  state: string;
+}): string {
+  const params = new URLSearchParams({
+    client_id: input.clientId,
+    scope: SLACK_SYSTEM_BOT_SCOPES.join(","),
+    redirect_uri: input.redirectUrl,
+    state: input.state,
+  });
+  return `${SLACK_AUTHORIZE_URL}?${params.toString()}`;
 }

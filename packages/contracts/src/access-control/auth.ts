@@ -1,12 +1,12 @@
 import { z } from "zod";
 
-import { newSessionShareScopeSchema } from "../api/session.ts";
 import {
   receiptIdSchema,
   timestampSchema,
   userIdSchema,
   workspaceIdSchema,
 } from "../shared/index.ts";
+import { newSessionShareScopeSchema } from "../shared/session-share-scope.ts";
 import {
   authorizationActionSchema,
   principalSchema,
@@ -172,9 +172,42 @@ export const startProviderInviteRequestSchema = z
   })
   .strict();
 /**
+ * What a person without a password signs in again at their provider to do.
+ * The flow carries it, sealed, so what the callback does is what was asked.
+ */
+export const reauthActionSchema = z.discriminatedUnion("kind", [
+  z
+    .object({
+      kind: z.literal("transfer_primary_owner"),
+      /** Who becomes the primary owner. */
+      user_id: userIdSchema,
+    })
+    .strict(),
+]);
+export const startReauthRequestSchema = z
+  .object({ action: reauthActionSchema })
+  .strict();
+/**
+ * `details.reason_code` of a refused reauthentication. The first is the
+ * start's, the others the callback's.
+ */
+export const REAUTH_REASONS = {
+  /** The account has a password, which is what proves it. */
+  passwordRequired: "password_required",
+  /** The provider did not say when the person signed in (no `auth_time`). */
+  loginTimeMissing: "login_time_missing",
+  /** The provider sent back a sign-in made before this was asked. */
+  loginTimeStale: "login_time_stale",
+  /** Another account than the one the session was signed in with. */
+  otherAccount: "other_account",
+  /** An account outside the provider's allowed domains, whatever the flow. */
+  domainNotAllowed: "domain_not_allowed",
+} as const;
+/**
  * What a flow ended in. A sign-in flow and an invite's sign-up end signed
- * in; an owner's test of a provider ends in what the provider answered, and
- * a link in one more way to sign in: neither signs anybody in.
+ * in; an owner's test of a provider ends in what the provider answered, a
+ * link in one more way to sign in, and a reauthentication in the action it
+ * was started for, done: none of these signs anybody in.
  */
 export const providerLoginCallbackResponseSchema = z.discriminatedUnion(
   "outcome",
@@ -190,6 +223,12 @@ export const providerLoginCallbackResponseSchema = z.discriminatedUnion(
       })
       .strict(),
     z.object({ outcome: z.literal("linked"), provider_id: z.uuid() }).strict(),
+    z
+      .object({
+        outcome: z.literal("reauthenticated"),
+        action: reauthActionSchema,
+      })
+      .strict(),
   ],
 );
 
@@ -291,10 +330,64 @@ export const authMeResponseSchema = z
          * 14 days after it. The console shows a notice from it.
          */
         primary_owner_since: z.iso.datetime().exactOptional(),
+        /**
+         * The personal keys of theirs another admin revoked in the last 14
+         * days, newest first. The console shows a notice from it.
+         */
+        api_keys_revoked: z
+          .array(
+            z
+              .object({
+                name: z.string().nullable(),
+                revoked_at: z.iso.datetime(),
+              })
+              .strict(),
+          )
+          .exactOptional(),
+        /**
+         * Their own transfer of the primary owner role in the last 14 days,
+         * the latest. The console shows a notice from it, so that they learn
+         * of one they did not make.
+         */
+        primary_owner_given: z
+          .object({
+            at: z.iso.datetime(),
+            to_name: displayNameSchema,
+            /** Whether they sign in with a password, which they could change. */
+            password: z.boolean(),
+          })
+          .strict()
+          .exactOptional(),
+        /**
+         * For the primary owner: when the workspace's Slack app last stopped
+         * sending notices in the last 14 days, unless they took it out.
+         * `by_name` is null when Slack ended the app's token.
+         */
+        slack_notices_ended: z
+          .object({
+            at: z.iso.datetime(),
+            by_name: displayNameSchema.nullable(),
+          })
+          .strict()
+          .exactOptional(),
+        /**
+         * The login that sent this request. A notice of what was done with
+         * the person's account is closed for one login alone.
+         */
+        login_session_id: webSessionIdSchema.exactOptional(),
       })
       .strict()
       .nullable(),
     workspace: workspaceSchema.nullable(),
+    workspace_primary_owner: z
+      .object({ user_id: userIdSchema, display_name: displayNameSchema })
+      .strict()
+      .nullable()
+      .exactOptional()
+      .meta({
+        description:
+          "The workspace's primary owner, for its admins; null while nobody is. Absent for anyone else, and from a server before the field.",
+      }),
     /** The effective ceiling; it can narrow the principal's, never widen it. */
     scopes: z.array(sessionScopeSchema),
     /**
@@ -468,6 +561,7 @@ export const passwordResetResponseSchema = z
 
 export type AuthMeResponse = z.infer<typeof authMeResponseSchema>;
 export type UserLocale = z.infer<typeof userLocaleSchema>;
+export type ReauthAction = z.infer<typeof reauthActionSchema>;
 export type LoginMethodsResponse = z.infer<typeof loginMethodsResponseSchema>;
 export type ListLoginSessionsResponse = z.infer<
   typeof listLoginSessionsResponseSchema

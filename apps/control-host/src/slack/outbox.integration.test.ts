@@ -39,7 +39,6 @@ import {
   DEFAULT_SURFACE_CEILING,
   inBudgetTimeZone,
   SESSION_SCOPE_VALUES,
-  SLACK_INTERACTION_ACTIONS,
   SLACK_NOTICE_MESSAGES,
   slackMirrorCorrelationIdSchema,
   TASK_CLOSING_DEFAULT,
@@ -87,8 +86,10 @@ import {
 } from "@werft-ai/db";
 import { launchSession } from "@werft-ai/db/testing/launches";
 import { redrawParkedCards } from "@werft-ai/db/testing/session-thread";
+import { settleSession } from "@werft-ai/db/testing/sessions";
 import { createLogger, type LogRecord } from "@werft-ai/observability";
 import {
+  actionNoticeText,
   type Caller,
   callerFor,
   createAgentService,
@@ -298,6 +299,7 @@ async function agentInSlack({
     redirectUrl: `${CONSOLE}/cb`,
   });
   await createPostgresSlackAppStore(db, key).storeBotToken({
+    actor: null,
     workspaceId,
     slackAppId,
     scopes: [...BOT_SCOPES],
@@ -449,6 +451,7 @@ async function endTurn(
       payload: { type: "assistant", parent_tool_use_id: null, ...block },
     });
   }
+  await settleSession(db, sessionId);
 }
 
 function outboxPass(
@@ -492,6 +495,7 @@ async function addTurn(sessionId: string, sequence: number) {
       SELECT ${sequence}, 'running', ${copied.map((column) => `t.${column}`).join(", ")}
       FROM turns t WHERE t.session_id = '${sessionId}' AND t.sequence = 1`),
   );
+  await settleSession(db, sessionId);
 }
 
 async function answeredThrough() {
@@ -524,6 +528,7 @@ async function askFrom(
       actorId: byPerson ? (first?.actorId ?? null) : null,
     })
     .where(and(eq(turns.sessionId, sessionId), eq(turns.sequence, sequence)));
+  await settleSession(db, sessionId);
 }
 
 const rows = () => db.select().from(slackOutbox).orderBy(asc(slackOutbox.seq));
@@ -821,14 +826,14 @@ describe.each(ENGINES)("the Slack outbox on %s", (engine) => {
     // An operator's confirm_completed.
     await endTurn(sessionId, 1, "completed", [[text("answer 1")]]);
     expect(await outboxPass()).toMatchObject({ sent: 1 });
-    // No checkpoint yet, so the unknown turn's notice offers start_fresh.
+    // No checkpoint yet, so the unknown turn's notice says how to start over.
     expect(posted().map((message) => message.text.split("\n")[0])).toEqual([
       SLACK_NOTICE_MESSAGES.ko.startFresh,
       "answer 1",
     ]);
   });
 
-  test("an unknown outcome reported after its session closed offers no start_fresh", async () => {
+  test("an unknown outcome reported after its session closed says nothing of its own", async () => {
     const fixture = await agentInSlack();
     await mention(fixture, THREAD);
     const sessionId = await sessionOf(fixture);
@@ -840,12 +845,8 @@ describe.each(ENGINES)("the Slack outbox on %s", (engine) => {
       .update(sessions)
       .set({ admissionState: "closed", status: "stopped" })
       .where(eq(sessions.id, sessionId));
-    expect(await outboxPass()).toMatchObject({ sent: 1 });
-    const [notice] = posted();
-    expect(notice?.text).not.toContain(SLACK_NOTICE_MESSAGES.ko.startFresh);
-    expect(JSON.stringify(notice?.options ?? {})).not.toContain(
-      SLACK_INTERACTION_ACTIONS.turnStartFresh,
-    );
+    expect(await outboxPass()).toMatchObject({ sent: 0 });
+    expect(posted()).toEqual([]);
   });
 
   test("cancelled, interrupted and pre-link turns move the mark past them", async () => {
@@ -4075,6 +4076,7 @@ describe.each(ENGINES)("the Slack outbox on %s", (engine) => {
         // Werft's own line, grey, its link still a link inside it.
         options: {
           link_names: "false",
+          username: "Notes",
           blocks: JSON.stringify([
             {
               type: "context",
@@ -4586,6 +4588,7 @@ describe.each(ENGINES)("the Slack thread status on %s", (engine) => {
       expiresAt: new Date(Date.now() + 60_000),
       parkedAt: new Date(),
     });
+    await settleSession(db, sessionId);
   }
 
   async function idleThread() {
@@ -4646,6 +4649,7 @@ describe.each(ENGINES)("the Slack thread status on %s", (engine) => {
         .update(turns)
         .set({ ...end, endedAt: new Date() })
         .where(eq(turns.sessionId, sessionId));
+      await settleSession(db, sessionId);
       await outboxPass();
       await outboxPass();
       expect(shown()).toEqual(["processing", "active"]);
@@ -5299,6 +5303,7 @@ describe.each(ENGINES)("the Slack card settle on %s", (engine) => {
       inputHash: "h",
       expiresAt: new Date(Date.now() + 60_000),
     });
+    await settleSession(db, sessionId);
     await outboxPass();
     await outboxPass();
     const [card] = posted();
@@ -5643,6 +5648,7 @@ describe.each(ENGINES)("the Slack card settle on %s", (engine) => {
       .update(turns)
       .set({ status: "completed" })
       .where(eq(turns.sessionId, sessionId));
+    await settleSession(db, sessionId);
     await outboxPass();
     const old = updated().find((update) => update.ts === "200.000200");
     expect(lines(old?.blocks ?? [])).toEqual([
@@ -5938,6 +5944,7 @@ describe.each(ENGINES)("a link's posting columns on %s", (engine) => {
       inputHash: "h",
       expiresAt: new Date(Date.now() + 60_000),
     });
+    await settleSession(db, sessionId);
   }
 
   const kinds = async () =>
@@ -6229,7 +6236,8 @@ describe.each(ENGINES)("a link's posting columns on %s", (engine) => {
       );
     const told = () =>
       posted().filter((message) =>
-        message.text.includes(SLACK_NOTICE_MESSAGES.ko.needsPersonRecovery),
+        // Its only turn never answered, so the next message starts over.
+        message.text.includes(SLACK_NOTICE_MESSAGES.ko.startFresh),
       );
     expect(await said()).toEqual(["recovery:1"]);
     expect(told()).toHaveLength(1);
@@ -6461,7 +6469,7 @@ describe.each(ENGINES)("action notices on %s", (engine) => {
     ]);
   });
 
-  test("an unclear end tells once as uncertain, and a stop with a code names the code", async () => {
+  test("an unclear end tells once as uncertain, and a stop with a code says why in words", async () => {
     const drain = createPostgresPullRequestDrain(db);
     const store = createPostgresPushRequests(db);
     const one = await pushing("actions", { intent: { title: "T" } });
@@ -6476,7 +6484,14 @@ describe.each(ENGINES)("action notices on %s", (engine) => {
     const uncertain = (await notices()).find(
       (entry) => entry.dedupeKey === `action:${one.id}:pr_uncertain`,
     );
-    expect(uncertain?.body.text).toContain("lookup_failed");
+    expect(uncertain?.body.text).toBe(
+      actionNoticeText(uncertain?.body.locale, {
+        result: "pr_uncertain",
+        repository: "sandbox",
+        branch: `agent/${one.sessionId}`,
+        reason: "not_confirmed",
+      }),
+    );
     expect(await drain.claimNextDue(60_000)).toBeNull();
 
     const two = await pushing("actions", {
@@ -6494,7 +6509,15 @@ describe.each(ENGINES)("action notices on %s", (engine) => {
     const failed = (await notices()).find(
       (entry) => entry.dedupeKey === `action:${two.id}:pr_failed`,
     );
-    expect(failed?.body.text).toContain("head_moved");
+    expect(failed?.body.text).toBe(
+      actionNoticeText(failed?.body.locale, {
+        result: "pr_failed",
+        repository: "sandbox",
+        branch: `agent/${one.sessionId}`,
+        reason: "head_moved",
+      }),
+    );
+    expect(failed?.body.text).not.toContain("head_moved");
   });
 
   test("the migration lets an action_notice row in (the kind CHECK was widened)", async () => {
@@ -6666,7 +6689,7 @@ describe.each(ENGINES)("closing a closed session's link on %s", (engine) => {
     });
   }
 
-  test("off by default: a closed session's link stays open and its thread's next mention goes as before", async () => {
+  test("off by default: the link of a session that ended by itself stays open", async () => {
     const fixture = await agentInSlack();
     await mention(fixture, THREAD);
     const sessionId = await sessionOf(fixture);
@@ -6674,10 +6697,6 @@ describe.each(ENGINES)("closing a closed session's link on %s", (engine) => {
     await closeSession(sessionId, true);
     expect(await outboxPass()).toMatchObject({ sent: 1, linksClosed: 0 });
     expect(await outboxPass()).toMatchObject({ linksClosed: 0 });
-    const before = await rows();
-
-    await mention(fixture, "100.000300");
-    await outboxPass();
     expect(await links()).toEqual([
       expect.objectContaining({
         sessionId,
@@ -6685,18 +6704,6 @@ describe.each(ENGINES)("closing a closed session's link on %s", (engine) => {
         closedReason: null,
       }),
     ]);
-    expect(
-      await db
-        .select({ id: sessions.id })
-        .from(sessions)
-        .where(eq(sessions.workspaceId, fixture.workspaceId)),
-    ).toEqual([{ id: sessionId }]);
-    // As before: the person who asked hears the session takes no more.
-    const added = (await rows()).slice(before.length);
-    expect(
-      added.map((row) => [row.kind, row.threadTs, row.slackUserId]),
-    ).toEqual([["notice", THREAD, PERSON]]);
-    expect(added[0]?.body.text).toBe(SLACK_NOTICE_MESSAGES.ko.failed);
   });
 
   test("on: the link closes only once the last reply is enqueued, and that reply goes to its thread", async () => {
@@ -6871,7 +6878,7 @@ describe.each(ENGINES)("closing a closed session's link on %s", (engine) => {
     });
   });
 
-  test("on: a session closed by recovery with its turn still outcome_unknown closes its link once the failure row is in", async () => {
+  test("on: a session closed by recovery with its turn still outcome_unknown closes its link, and says nothing of that turn", async () => {
     const fixture = await agentInSlack();
     await mention(fixture, THREAD);
     const sessionId = await sessionOf(fixture);
@@ -6882,12 +6889,9 @@ describe.each(ENGINES)("closing a closed session's link on %s", (engine) => {
     await closeSession(sessionId, false);
     expect(
       await outboxPass({ botToken: null, closeLinks: true }),
-    ).toMatchObject({ enqueued: 1, linksClosed: 1 });
-    const [link] = await links();
-    expect(link?.closedReason).toBe("abandoned");
-    expect((await rows()).map((row) => row.dedupeKey)).toEqual([
-      `failure:${link?.id}:1`,
-    ]);
+    ).toMatchObject({ enqueued: 0, linksClosed: 1 });
+    expect((await links())[0]?.closedReason).toBe("abandoned");
+    expect(await rows()).toEqual([]);
   });
 
   test("on: a link that reports no turns closes with its session, and turning reports on afterwards sends nothing", async () => {
@@ -7587,11 +7591,13 @@ describe.each(ENGINES)("a progress link's progress message on %s", (engine) => {
       .where(eq(slackOutbox.kind, "progress"))
       .orderBy(asc(slackOutbox.seq));
 
-  const setTurn = (sessionId: string, status: "queued" | "running") =>
-    db
+  const setTurn = async (sessionId: string, status: "queued" | "running") => {
+    await db
       .update(turns)
       .set({ status })
       .where(and(eq(turns.sessionId, sessionId), eq(turns.sequence, 1)));
+    await settleSession(db, sessionId);
+  };
 
   // The first line of each post: the stage, ahead of the link.
   const postedLines = () =>
@@ -8719,11 +8725,13 @@ describe.each(ENGINES)("a DM's thread on %s", (engine) => {
       .select({ threadTs: slackOutbox.threadTs })
       .from(slackOutbox)
       .where(eq(slackOutbox.kind, "progress"));
-  const setTurn = (sessionId: string, status: "queued" | "running") =>
-    db
+  const setTurn = async (sessionId: string, status: "queued" | "running") => {
+    await db
       .update(turns)
       .set({ status })
       .where(and(eq(turns.sessionId, sessionId), eq(turns.sequence, 1)));
+    await settleSession(db, sessionId);
+  };
   const intervalOver = async () => {
     await db
       .update(slackOutbox)
@@ -8944,6 +8952,7 @@ describe.each(ENGINES)("a DM's thread on %s", (engine) => {
         .update(turns)
         .set({ ...end, endedAt: new Date() })
         .where(eq(turns.sessionId, sessionId));
+      await settleSession(db, sessionId);
       await outboxPass();
       await outboxPass();
       expect(slack.statuses).toEqual([

@@ -9,14 +9,16 @@ import type {
   RoleAction,
 } from "@werft-ai/platform";
 import { receiptActorOf } from "@werft-ai/platform";
-import { and, asc, desc, eq, isNull, sql } from "drizzle-orm";
+import { and, asc, desc, eq, isNull, type SQL, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
+import { turnOffAccountIfRelinked } from "../agents/index.ts";
 import { UUID } from "../control-shared.ts";
 import { DB_NOW } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import {
   agentIdentities,
   agents,
+  slackApps,
   slackInstallations,
   surfaceBindings,
 } from "../schema.ts";
@@ -49,6 +51,15 @@ const columns = {
   revokedAt: agentIdentities.revokedAt,
 };
 
+/**
+ * SQL: the Slack app `appId` is the workspace's own, which signs people in and
+ * sends notices. No agent may speak through it; the
+ * `agent_identities_refuse_system_app` trigger holds the same line.
+ */
+export const isSystemSlackApp = (appId: SQL) => sql<boolean>`EXISTS (
+  SELECT 1 FROM ${slackApps} own
+  WHERE own.app_id = ${appId} AND own.kind = 'link')`;
+
 async function findIdentity(
   tx: Database,
   where: ReturnType<typeof and>,
@@ -74,6 +85,7 @@ async function writeReceipt(
   principal: Principal,
   operation: "link_agent_identity" | "revoke_agent_identity",
   identity: AgentIdentityRecord,
+  changed: { agent_account_public_channels?: false } = {},
 ): Promise<string> {
   const id = randomUUID();
   await insertPrincipalReceipt(tx, principal, {
@@ -95,6 +107,7 @@ async function writeReceipt(
       bot_user_id: identity.externalPrincipalId,
       credential_ref: identity.credentialRef,
       revision: identity.revision,
+      ...changed,
     },
   });
   return id;
@@ -144,7 +157,7 @@ async function link(
       .from(agents)
       .where(and(eq(agents.id, agentId), eq(agents.workspaceId, workspaceId)))
       .limit(1)
-      .for("key share");
+      .for("no key update");
     if (!agent || agent.status === "archived") {
       return { outcome: "agent_not_found" };
     }
@@ -155,6 +168,7 @@ async function link(
         id: slackInstallations.id,
         status: slackInstallations.status,
         botUserId: slackInstallations.botUserId,
+        systemApp: isSystemSlackApp(sql`${input.key.appId}`),
       })
       .from(slackInstallations)
       .where(
@@ -168,7 +182,8 @@ async function link(
     if (
       !installation ||
       installation.status !== "verified" ||
-      installation.botUserId === null
+      installation.botUserId === null ||
+      installation.systemApp
     ) {
       return { outcome: "not_installed" };
     }
@@ -197,6 +212,7 @@ async function link(
     if (bound === "ref_in_use") {
       return { outcome: "credential_ref_in_use" };
     }
+    const turnedOff = await turnOffAccountIfRelinked(tx, agentId);
     await tx.insert(agentIdentities).values({
       id,
       workspaceId,
@@ -215,6 +231,7 @@ async function link(
       input.principal,
       "link_agent_identity",
       identity,
+      turnedOff ? { agent_account_public_channels: false } : {},
     );
     return { outcome: "linked", identity, receiptId };
   });

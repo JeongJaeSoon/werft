@@ -413,6 +413,27 @@ integration("workspace MCP servers on PostgreSQL", () => {
     expect(await store.get(ws, record.id)).toBeNull();
   });
 
+  test("the receipts of a registration and a deletion say the server and its host:port, no more of the address", async () => {
+    const { ws, admin } = await team();
+    const { id } = await created(ws, admin, {
+      url: "https://MCP.example.com/v1/mcp?team=kept-out",
+    });
+    await store.delete({ ...asUser(ws, admin), workspaceId: ws, serverId: id });
+    const said = (await receiptsOf(ws)).filter((row) =>
+      ["create_workspace_mcp_server", "delete_workspace_mcp_server"].includes(
+        row.operation,
+      ),
+    );
+    expect(said).toHaveLength(2);
+    for (const { result } of said) {
+      expect(result).toMatchObject({
+        server_id: id,
+        url: "https://mcp.example.com",
+        host_port: "mcp.example.com:443",
+      });
+    }
+  });
+
   describe("a server's network", () => {
     const createdReceipts = async (ws: string) =>
       (
@@ -443,7 +464,12 @@ integration("workspace MCP servers on PostgreSQL", () => {
       expect(audit).toHaveLength(1);
       expect(audit[0]).toMatchObject({
         actor: "person",
-        result: { network: "private", acknowledged_private: true },
+        result: {
+          network: "private",
+          acknowledged_private: true,
+          url: "http://mcp.lan:8080",
+          host_port: "mcp.lan:8080",
+        },
       });
       const publicOne = await created(ws, admin);
       expect(publicOne.network).toBe("public");
@@ -490,7 +516,8 @@ integration("workspace MCP servers on PostgreSQL", () => {
           result: {
             server_id: old.id,
             name: old.name,
-            url: old.url,
+            url: "http://mcp.lan:8080",
+            host_port: "mcp.lan:8080",
             auth_kind: "none",
             network: "private",
             by: "env_import",
@@ -767,7 +794,8 @@ integration("workspace MCP servers on PostgreSQL", () => {
     }));
     const save = (incomplete: "too_large" | "unfinished" | null) =>
       store.saveTools({
-        ...asUser(ws, admin),
+        check: asUser(ws, admin),
+        subject: WORKSPACE_SUBJECT,
         workspaceId: ws,
         serverId: server.id,
         generation: server.connection.generation,
@@ -798,7 +826,8 @@ integration("workspace MCP servers on PostgreSQL", () => {
     const server = await connectedOAuth(ws, admin);
     const save = (actor: string, generation: number) =>
       store.saveTools({
-        ...asUser(ws, actor),
+        check: asUser(ws, actor),
+        subject: WORKSPACE_SUBJECT,
         workspaceId: ws,
         serverId: server.id,
         generation,
@@ -839,7 +868,8 @@ integration("workspace MCP servers on PostgreSQL", () => {
     expect(
       (
         await store.saveTools({
-          ...asUser(ws, owner),
+          check: asUser(ws, owner),
+          subject: WORKSPACE_SUBJECT,
           workspaceId: ws,
           serverId: randomUUID(),
           generation: 1,
@@ -860,7 +890,8 @@ integration("workspace MCP servers on PostgreSQL", () => {
       unlistable: { tool: string; hint: string; value: string } | null,
     ) =>
       store.saveTools({
-        ...asUser(ws, admin),
+        check: asUser(ws, admin),
+        subject: WORKSPACE_SUBJECT,
         workspaceId: ws,
         serverId: server.id,
         generation: server.connection.generation,
@@ -903,7 +934,8 @@ integration("workspace MCP servers on PostgreSQL", () => {
     const server = await connectedOAuth(ws, admin);
     const note = { tool: "bad name!", hint: "readOnlyHint", value: '"true"' };
     const saved = await store.saveTools({
-      ...asUser(ws, admin),
+      check: asUser(ws, admin),
+      subject: WORKSPACE_SUBJECT,
       workspaceId: ws,
       serverId: server.id,
       generation: server.connection.generation,

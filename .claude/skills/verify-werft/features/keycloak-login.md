@@ -12,6 +12,7 @@
 - `kc-enable` "켜기" 뒤 `GET /v1/auth/login-methods`에 그 공급자가 나온다. 가입 규칙은 허용 도메인 `acme.example`, "member로 가입"이다.
 - `kc-auto-link` owner가 `bo@acme.example`을 초대하고 bo가 비밀번호로 가입한 뒤, bo가 버튼으로 들어오면 Keycloak이 검증한 같은 주소라 그 계정에 자동으로 연결된다(`me`가 bo, 비밀번호는 남고 Keycloak 수단 1개, `via: verified_email`인 `link_login_method` receipt 1개). 두 번째 로그인은 연결로 들어오고 수단과 receipt가 늘지 않는다.
 - `kc-first-signup` 계정이 없는 ana가 버튼으로 들어오면 비밀번호 없는 `member` 계정이 생긴다.
+- `kc-owner-transfer` owner가 ana를 admin으로 올리고 비밀번호로 프라이머리 오너를 넘긴다. 비밀번호가 없는 ana의 화면에는 넘기는 버튼 대신 서버 명령 안내가 나오고, `POST /v1/auth/me/reauth/start`는 `403`이며 ana가 그대로 프라이머리 오너다. api 컨테이너에서 `admin set-primary-owner`를 돌리면 owner에게 넘어간다. receipt는 `transfer_primary_owner`와 `set_primary_owner` 하나씩이다.
 - `kc-unverified-refused` Keycloak이 주소를 검증하지 않은 uma는 거절되고("이 계정으로 로그인하지 못했습니다") 계정이 생기지 않는다.
 - `kc-disable-ends-sessions` owner가 공급자를 끄면 그 공급자로 만든 세션이 끊긴다(응답의 `sessions_revoked` 1 이상, ana의 `me`가 `401`). owner의 비밀번호 세션은 남고, `login-methods`의 공급자 목록은 빈다.
 - `kc-pkce` werft가 만든 인가 요청의 code에 틀린 `code_verifier`를 내면 Keycloak이 `400 invalid_grant`로 거절한다(`keycloak-pkce.sh`).

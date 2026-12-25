@@ -1,6 +1,12 @@
 import { checkpointsEn, checkpointsJa, checkpointsKo } from "./checkpoints.ts";
 import { flowEn, flowJa, flowKo } from "./flow.ts";
 import { formsEn, formsJa, formsKo } from "./forms.ts";
+import {
+  githubFailureKey,
+  githubFailuresEn,
+  githubFailuresJa,
+  githubFailuresKo,
+} from "./github-failures.ts";
 import { receiptEn, receiptJa, receiptKo } from "./receipt.ts";
 import {
   sessionForksEn,
@@ -12,6 +18,11 @@ import {
   sessionRecordJa,
   sessionRecordKo,
 } from "./session-record.ts";
+import {
+  sessionStoppedEn,
+  sessionStoppedJa,
+  sessionStoppedKo,
+} from "./session-stopped.ts";
 import { sessionsEn, sessionsJa, sessionsKo } from "./sessions.ts";
 import { statusEn, statusJa, statusKo } from "./status.ts";
 
@@ -22,6 +33,10 @@ export {
   formsEn,
   formsJa,
   formsKo,
+  githubFailureKey,
+  githubFailuresEn,
+  githubFailuresJa,
+  githubFailuresKo,
   receiptEn,
   receiptJa,
   receiptKo,
@@ -41,8 +56,10 @@ export type ModuleMessageKey =
   | keyof typeof checkpointsKo
   | keyof typeof sessionForksKo
   | keyof typeof sessionRecordKo
+  | keyof typeof sessionStoppedKo
   | keyof typeof flowKo
   | keyof typeof formsKo
+  | keyof typeof githubFailuresKo
   | keyof typeof receiptKo
   | keyof typeof statusKo;
 export type ModuleMessages = Readonly<Record<ModuleMessageKey, string>>;
@@ -53,8 +70,10 @@ export const defaultMessages: Readonly<Record<Locale, ModuleMessages>> = {
     ...checkpointsKo,
     ...sessionForksKo,
     ...sessionRecordKo,
+    ...sessionStoppedKo,
     ...flowKo,
     ...formsKo,
+    ...githubFailuresKo,
     ...receiptKo,
     ...statusKo,
   },
@@ -63,8 +82,10 @@ export const defaultMessages: Readonly<Record<Locale, ModuleMessages>> = {
     ...checkpointsJa,
     ...sessionForksJa,
     ...sessionRecordJa,
+    ...sessionStoppedJa,
     ...flowJa,
     ...formsJa,
+    ...githubFailuresJa,
     ...receiptJa,
     ...statusJa,
   },
@@ -73,8 +94,10 @@ export const defaultMessages: Readonly<Record<Locale, ModuleMessages>> = {
     ...checkpointsEn,
     ...sessionForksEn,
     ...sessionRecordEn,
+    ...sessionStoppedEn,
     ...flowEn,
     ...formsEn,
+    ...githubFailuresEn,
     ...receiptEn,
     ...statusEn,
   },

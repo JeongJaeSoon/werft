@@ -73,7 +73,7 @@ const agent = (installed: boolean, name = "Release Notes") => ({
 });
 
 describe("연동 › Slack의 자동으로 만든 Slack 앱", () => {
-  test("소유자는 계정 연결 앱과 에이전트 앱을 상태와 함께 본다", async () => {
+  test("소유자는 에이전트 앱만 상태와 함께 본다", async () => {
     harness.renderAt(SLACK, {
       "GET /v1/auth/me": () => json(200, me()),
       [`GET ${APPS}`]: () =>
@@ -99,9 +99,11 @@ describe("연동 › Slack의 자동으로 만든 Slack 앱", () => {
         }),
     });
 
-    const table = await screen.findByRole("table");
+    const table = await screen.findByRole("table", { name: "앱 목록" });
     const rows = within(table).getAllByRole("row").slice(1);
-    expect(rows).toHaveLength(4);
+    // The workspace's own app has a section of its own, not a row here.
+    expect(rows).toHaveLength(3);
+    expect(within(table).queryByText("A07LINK000")).toBeNull();
     const section = screen
       .getByRole("heading", { level: 3, name: "자동으로 만든 Slack 앱" })
       .closest("section");
@@ -111,14 +113,7 @@ describe("연동 › Slack의 자동으로 만든 Slack 앱", () => {
       screen.getByRole("heading", { level: 1, name: "앱 연동" }),
     ).toBeTruthy();
 
-    const link = within(rows[0] as HTMLElement);
-    expect(link.getByText("계정 연결 앱")).toBeTruthy();
-    expect(link.getByText("A07LINK000")).toBeTruthy();
-    expect(link.getByText("연결됨")).toBeTruthy();
-    expect(link.getByText("Sign in with Slack")).toBeTruthy();
-    expect(link.queryByRole("link")).toBeNull();
-
-    const installed = within(rows[1] as HTMLElement);
+    const installed = within(rows[0] as HTMLElement);
     expect(installed.getByText("Release Notes 앱")).toBeTruthy();
     expect(installed.getByText("연결됨")).toBeTruthy();
     expect(installed.getByText("@release-notes")).toBeTruthy();
@@ -147,33 +142,26 @@ describe("연동 › Slack의 자동으로 만든 Slack 앱", () => {
       "2026-10-23T12:48:00.000Z",
     );
 
-    expect(within(rows[2] as HTMLElement).getByText("설치 전")).toBeTruthy();
-    const creating = within(rows[3] as HTMLElement);
+    expect(within(rows[1] as HTMLElement).getByText("설치 전")).toBeTruthy();
+    const creating = within(rows[2] as HTMLElement);
     expect(creating.getByText("만드는 중")).toBeTruthy();
     expect(creating.getByText("앱 ID 없음")).toBeTruthy();
   });
 
-  test("연결 앱은 client secret이 있어야, 에이전트 앱은 kind로 연결됨을 판단한다", async () => {
+  test("에이전트가 없어진 앱도 남아 있고 설치 전으로 본다", async () => {
     harness.renderAt(SLACK, {
       "GET /v1/auth/me": () => json(200, me()),
       [`GET ${APPS}`]: () =>
         json(200, {
           items: [
-            { slack_app: app("link", "created", "A07LINK000"), agent: null },
             { slack_app: app("agent", "created", "A07ORPHAN1"), agent: null },
           ],
         }),
     });
 
-    const table = await screen.findByRole("table");
-    const [link, orphan] = within(table).getAllByRole("row").slice(1);
-    const linkRow = within(link as HTMLElement);
-    expect(linkRow.getByText("계정 연결 앱")).toBeTruthy();
-    expect(linkRow.getByText("비밀값 없음")).toBeTruthy();
-    expect(linkRow.queryByText("연결됨")).toBeNull();
-    const orphanRow = within(orphan as HTMLElement);
-    expect(orphanRow.queryByText("계정 연결 앱")).toBeNull();
-    expect(orphanRow.getByText("설치 전")).toBeTruthy();
+    const table = await screen.findByRole("table", { name: "앱 목록" });
+    const [orphan] = within(table).getAllByRole("row").slice(1);
+    expect(within(orphan as HTMLElement).getByText("설치 전")).toBeTruthy();
   });
 
   test("만든 앱이 없으면 빈 상태를 보인다", async () => {

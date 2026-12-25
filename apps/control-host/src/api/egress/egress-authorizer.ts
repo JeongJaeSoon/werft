@@ -29,6 +29,7 @@ import {
 } from "./exchanges.ts";
 import {
   EGRESS_EXCHANGE_CALL_HEADER,
+  EGRESS_MCP_SESSION_ACCOUNT_HEADER,
   EGRESS_PROVIDER_STATUS_HEADER,
   firstHeaderMsOf,
   proxyKeepsTo,
@@ -199,6 +200,8 @@ const authorizeRequestSchema = z.union([
         .string()
         .regex(ADDITIONAL_REPOSITORY_ID_PATTERN)
         .optional(),
+      // repository only: a push, answered with a grant for git-push.ts.
+      push: z.literal(true).optional(),
     })
     .strict(),
   // The judge's own calls: a judgment token, never a session's.
@@ -448,6 +451,9 @@ export function createEgressAuthorizer(
         "Expected {token, purpose} and, for the object store, {request}",
       );
     }
+    const sessionAccount = request.headers.get(
+      EGRESS_MCP_SESSION_ACCOUNT_HEADER,
+    );
     return answerWithin(
       () => {
         switch (body.purpose) {
@@ -461,6 +467,7 @@ export function createEgressAuthorizer(
           case "mcp":
             return deps.gateway.authorizeMcpEgress({
               ...body,
+              ...(sessionAccount === null ? {} : { sessionAccount }),
               registeredUpstream: proxyKeepsTo(request, "registered-upstream"),
               registeredPrivateUpstream: proxyKeepsTo(
                 request,

@@ -1,4 +1,3 @@
-import { randomBytes } from "node:crypto";
 import {
   type ApiKeyRecord,
   type Database,
@@ -6,6 +5,7 @@ import {
   touchApiKey,
 } from "@werft-ai/db";
 import { hashToken } from "@werft-ai/platform";
+import { mint } from "@werft-ai/system";
 
 export interface ApiKeyStore {
   /** `touchDue`: the key's last use is older than the touch interval. */
@@ -18,9 +18,7 @@ export interface ApiKeyStore {
 
 export const hashApiKey = hashToken;
 
-export function generateApiKey(): string {
-  return `csp_${randomBytes(32).toString("base64url")}`;
-}
+export const generateApiKey = () => mint("apiKey");
 
 export class DatabaseApiKeyStore implements ApiKeyStore {
   constructor(private readonly db: Database) {}

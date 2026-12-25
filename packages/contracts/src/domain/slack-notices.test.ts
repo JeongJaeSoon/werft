@@ -1,11 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import { USER_LOCALE_VALUES } from "../access-control/auth.ts";
+import { slackUserKindOf } from "../access-control/authorization.ts";
 import {
   AUTHORIZATION_REASON_VALUES,
   type AuthorizationReason,
   authorizationSurfaceSchema,
-  slackUserKindOf,
-} from "../access-control/authorization.ts";
+} from "../access-control/authorization-requests.ts";
 import { APPROVAL_PLACE_VALUES } from "../api/event.ts";
 import {
   agentBudgetUrl,
@@ -13,9 +13,8 @@ import {
   budgetZeroNotice,
 } from "./slack-budget-notices.ts";
 import { approvalWaitText, cleanupNoticeText } from "./slack-dated-notices.ts";
+import { listenChangedText, listenUndoneText } from "./slack-filled-notices.ts";
 import {
-  listenChangedText,
-  listenUndoneText,
   SLACK_NOTICE_MESSAGES,
   slackNoticeFor,
   slackNoticeText,
@@ -400,6 +399,13 @@ describe("approvalWaitText", () => {
         expect(expired).toBe(m.approvalWaitExpired.replace("{continue}", go));
         expect(expired).not.toContain(other);
         expect(expired).not.toMatch(/\{(time|continue)\}|<!date/);
+        // It takes no answer any more, and going on declines nothing.
+        expect(approvalWaitText(locale, { stage: "ended", place })).toBe(
+          m.approvalWaitEnded,
+        );
+        expect(
+          approvalWaitText(locale, { stage: "ended", cut: true, place }),
+        ).toBe(m.approvalWaitCut);
         for (const stage of ["parked", "reminder", "last"] as const) {
           expect(said(stage)).toContain(date);
           expect(said(stage)).not.toContain(other);
@@ -493,12 +499,12 @@ describe("the line in a hidden session's thread", () => {
         slackNoticeText(locale, { message, time: purgeAfter }),
       );
     expect(said("cleanupHiddenTask")).toEqual([
-      `이 작업 세션은 오래 쓰지 않아 지워졌어요. ${date}까지는 관리자가 되살릴 수 있어요.`,
+      `이 작업 세션은 오래 쓰지 않아 지워졌어요. ${date}까지는 어드민이 되살릴 수 있어요.`,
       `この作業セッションは長く使われなかったため削除されました。${date}まで管理者が復元できます。`,
       `This task session was deleted after going unused. An admin can restore it until ${date}.`,
     ]);
     expect(said("cleanupHiddenSession")).toEqual([
-      `이 세션은 오래 쓰지 않아 지워졌어요. ${date}까지는 관리자가 되살릴 수 있어요.`,
+      `이 세션은 오래 쓰지 않아 지워졌어요. ${date}까지는 어드민이 되살릴 수 있어요.`,
       `このセッションは長く使われなかったため削除されました。${date}まで管理者が復元できます。`,
       `This session was deleted after going unused. An admin can restore it until ${date}.`,
     ]);

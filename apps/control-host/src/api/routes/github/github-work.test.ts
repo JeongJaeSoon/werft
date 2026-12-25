@@ -234,6 +234,7 @@ function app(
         dispatches.find(
           (row) => row.repositoryId === repositoryId && row.runId === runId,
         ) ?? null,
+      holdForRun: async (_repository, branch) => branch !== "feature/pushed",
       ownPullRequest: async () => null,
       recordReceipt: async (receipt) => {
         receipts.push(receipt);
@@ -453,6 +454,25 @@ describe("GitHub work routes", () => {
       result: { reason_code: "agent_ref_refused" },
       error: { code: "GITHUB_REFUSED" },
     });
+  });
+
+  test("a branch an agent has pushed to starts no run, and the answer says who can start it", async () => {
+    const target = app();
+    const before = github.workflowRuns("acme", "app").length;
+    const response = await target.dispatch({
+      workflow: "ci.yml",
+      ref: "feature/pushed",
+    });
+    expect(response.status).toBe(403);
+    expect(errorOf(response.json)).toMatchObject({
+      code: "GITHUB_REFUSED",
+      message: expect.stringContaining("ask a person to start it on GitHub"),
+      details: {
+        reason_code: "pushed_ref_refused",
+        receipt_id: expect.any(String),
+      },
+    });
+    expect(github.workflowRuns("acme", "app")).toHaveLength(before);
   });
 
   test("GitHub refusing a dispatch is a 503 that repeats none of the inputs, in the answer, the logs or the receipts", async () => {

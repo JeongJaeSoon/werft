@@ -18,6 +18,7 @@ import {
 } from "@werft-ai/contracts";
 import * as schema from "@werft-ai/db";
 import {
+  agentIdentities,
   authzDecisions,
   createDatabaseAgentAuthority,
   createDatabaseIdentityReader,
@@ -30,6 +31,8 @@ import {
   memberships,
   receipts,
   registerSlackInstallation,
+  slackApps,
+  slackInstallations,
   surfaceBindings,
   users,
   verifySlackInstallation,
@@ -366,6 +369,57 @@ integration("agent identities over HTTP on PostgreSQL", () => {
       LINK,
     );
     expect(noAgent.status).toBe(404);
+  });
+
+  test("the workspace's own Slack app is refused as an agent's, with nothing stored", async () => {
+    const OWN = { appId: "A0OWN", teamId: APP.teamId };
+    await registerSlackInstallation(db, { ...OWN, workspaceId });
+    await verifySlackInstallation(db, { ...OWN, botUserId: "B0OWN" });
+    const appRowId = crypto.randomUUID();
+    await db.insert(slackApps).values({
+      id: appRowId,
+      workspaceId,
+      kind: "link",
+      state: "created",
+      appId: OWN.appId,
+      clientId: "1.own",
+      redirectUrl: "https://example.invalid/slack/callback",
+    });
+    const agentId = await newAgent("own-app");
+
+    const refused = await send(
+      "POST",
+      `/v1/agents/${agentId}/identities`,
+      ownerCookie,
+      { ...LINK, app_id: OWN.appId },
+    );
+    expect(refused.status).toBe(409);
+    expect((await errorOf(refused)).code).toBe("SLACK_NOT_INSTALLED");
+    expect(
+      await db
+        .select({ id: agentIdentities.id })
+        .from(agentIdentities)
+        .where(eq(agentIdentities.agentId, agentId)),
+    ).toEqual([]);
+
+    // Past the service, the database holds the same line.
+    const [install] = await db
+      .select({ id: slackInstallations.id })
+      .from(slackInstallations)
+      .where(eq(slackInstallations.appId, OWN.appId));
+    const direct = db.insert(agentIdentities).values({
+      id: crypto.randomUUID(),
+      workspaceId,
+      agentId,
+      provider: "slack_bot",
+      installationId: install?.id ?? "",
+      externalPrincipalId: "B0OWN",
+      credentialRef: LINK.credential_ref,
+    });
+    await expect(direct.then(() => "stored")).rejects.toMatchObject({
+      cause: { code: "23514" },
+    });
+    await db.delete(slackApps).where(eq(slackApps.id, appRowId));
   });
 
   test("slack bindings: an agent's admin sets a channel, and a mention there is allowed", async () => {

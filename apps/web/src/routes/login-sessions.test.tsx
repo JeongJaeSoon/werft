@@ -4,7 +4,7 @@ import {
   listLoginSessionsResponseSchema,
   revokeOtherLoginSessionsResponseSchema,
 } from "@werft-ai/contracts";
-import { formatTimestamp } from "@werft-ai/ui";
+import { formatTableDateTime } from "@werft-ai/ui";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
 import {
   loginSessionsEn,
@@ -103,13 +103,27 @@ function sessionServer(
   };
 }
 
-const list = () => screen.findByRole("list", { name: "로그인한 기기 목록" });
+const list = () => screen.findByRole("table", { name: "로그인한 기기 목록" });
+/** The rows under the header row. */
 const rows = async () =>
-  within(await list()).getAllByRole("listitem") as HTMLElement[];
-const at = (iso: string) => formatTimestamp(iso, "ko");
-// The name sits in its own <bdi>, so the line is read whole.
-const methodLine = (row: HTMLElement) =>
-  row.querySelector<HTMLElement>('[data-field="login-method"]') as HTMLElement;
+  (within(await list()).getAllByRole("row") as HTMLElement[]).slice(1);
+const cells = (row: HTMLElement | undefined) =>
+  within(row as HTMLElement).getAllByRole("cell") as HTMLElement[];
+/** The line under the browser that stands for the other cells on a phone. */
+const phoneLine = (row: HTMLElement | undefined) =>
+  row?.querySelector("[data-slot=table-summary]") ?? null;
+/** Each cell's words: a time's without its Tooltip's, the first without the phone's line. */
+const texts = (row: HTMLElement | undefined) =>
+  cells(row).map(
+    (cell, index) =>
+      (index === 0
+        ? cell.firstElementChild
+        : (cell.querySelector("time") ?? cell)
+      )?.textContent ?? "",
+  );
+const day = (iso: string) =>
+  formatTableDateTime(iso, "ko", { dateAlone: true });
+const at = (iso: string) => formatTableDateTime(iso, "ko");
 const calls = (
   api: { calls: { method: string; path: string }[] },
   method: string,
@@ -180,38 +194,46 @@ describe("로그인 세션", () => {
     // The API orders by last use, so this browser comes second here.
     renderAt(PAGE, sessionServer([there, here]).routes);
     const [first, second] = await rows();
-    const top = within(first as HTMLElement);
-    expect(top.getByText("iOS의 Safari")).toBeDefined();
-    expect(top.getByText("지금 이 기기")).toBeDefined();
-    expect(methodLine(first as HTMLElement).textContent).toBe(
-      "로그인 방법: 비밀번호",
+    expect(texts(first)).toEqual([
+      "iOS의 Safari이 기기",
+      "비밀번호",
+      day(CREATED),
+      at(SEEN),
+      day(EXPIRES),
+      "로그아웃",
+    ]);
+    expect(texts(second)).toEqual([
+      "Windows의 Edge",
+      "Okta",
+      day("2026-11-20T01:00:00.000Z"),
+      at("2026-12-06T01:00:00.000Z"),
+      day(EXPIRES),
+      "로그아웃",
+    ]);
+    expect(phoneLine(second)?.textContent).toStartWith(
+      `로그인 방법 Okta·만료 ${day(EXPIRES)}`,
     );
-    expect(top.getByText(`로그인: ${at(CREATED)}`)).toBeDefined();
-    expect(top.getByText(`마지막 사용: ${at(SEEN)}`)).toBeDefined();
-    expect(top.getByText(`만료: ${at(EXPIRES)}`)).toBeDefined();
-    const next = within(second as HTMLElement);
-    expect(next.getByText("Windows의 Edge")).toBeDefined();
-    expect(next.queryByText("지금 이 기기") === null).toBe(true);
-    expect(methodLine(second as HTMLElement).textContent).toBe(
-      "로그인 방법: Okta",
-    );
-    expect(
-      next.getByText(`로그인: ${at("2026-11-20T01:00:00.000Z")}`),
-    ).toBeDefined();
-    expect(
-      next.getByText(`마지막 사용: ${at("2026-12-06T01:00:00.000Z")}`),
-    ).toBeDefined();
     expect(
       screen.getByText("마지막 사용 시각은 한 시간에 한 번까지만 바뀝니다."),
     ).toBeDefined();
   });
 
-  test("지금 이 기기 표시는 Badge가 아니라 상태 글로 보인다", async () => {
+  test("login sessions have no location column and keep the not-stored note", async () => {
     renderAt(PAGE, sessionServer([sessionOf({ current: true })]).routes);
-    const [row] = await rows();
-    const mark = within(row as HTMLElement).getByText("지금 이 기기");
-    expect(mark.closest('[data-slot="badge"]') === null).toBe(true);
-    expect(mark.closest('[data-slot="status-text"]') === null).toBe(false);
+    const headers = within(await list()).getAllByRole(
+      "columnheader",
+    ) as HTMLElement[];
+    expect(headers.map((header) => header.textContent)).toEqual([
+      "브라우저",
+      "로그인 방법",
+      "로그인",
+      "마지막 사용",
+      "만료",
+      "관리",
+    ]);
+    expect(
+      screen.getByText(/접속 주소와 위치는 저장하지 않습니다\.$/),
+    ).toBeDefined();
   });
 
   test("이름 없는 공급자, 기록 없는 방법과 마지막 사용, 읽을 수 없는 브라우저는 그렇다고 보인다", async () => {
@@ -226,15 +248,13 @@ describe("로그인 세션", () => {
       ]).routes,
     );
     const [first, second] = await rows();
-    expect(methodLine(first as HTMLElement).textContent).toBe(
-      "로그인 방법: OIDC 공급자",
-    );
-    const old = within(second as HTMLElement);
-    expect(old.getByText("알 수 없는 브라우저")).toBeDefined();
-    expect(methodLine(second as HTMLElement).textContent).toBe(
-      "로그인 방법: 기록 없음",
-    );
-    expect(old.getByText("마지막 사용: 기록 없음")).toBeDefined();
+    expect(texts(first)[1]).toBe("OIDC 공급자");
+    const old = texts(second);
+    expect([old[0], old[1], old[3]]).toEqual([
+      "알 수 없는 브라우저",
+      "기록 없음",
+      "기록 없음",
+    ]);
   });
 
   test("다른 세션을 끊으면 확인 뒤 그 세션만 DELETE하고 목록을 다시 읽으며 화면에 머문다", async () => {
@@ -245,14 +265,14 @@ describe("로그인 세션", () => {
     const { api, history } = renderAt(PAGE, server.routes);
     await list();
     await user.click(
-      screen.getByRole("button", { name: "Linux의 Firefox 로그인 끊기" }),
+      screen.getByRole("button", { name: "Linux의 Firefox 로그아웃" }),
     );
     const dialog = await screen.findByRole("dialog", {
-      name: "이 로그인을 끊을까요?",
+      name: "이 브라우저를 로그아웃할까요?",
     });
     expect(calls(api, "DELETE", `${LIST}/${there.id}`)).toHaveLength(0);
-    await user.click(within(dialog).getByRole("button", { name: "끊기" }));
-    expect(await toastSaid()).toBe("로그인을 끊었습니다.");
+    await user.click(within(dialog).getByRole("button", { name: "로그아웃" }));
+    expect(await toastSaid()).toBe("그 브라우저를 로그아웃했습니다.");
     expect(calls(api, "DELETE", `${LIST}/${there.id}`)).toHaveLength(1);
     expect(calls(api, "DELETE", `${LIST}/${here.id}`)).toHaveLength(0);
     await waitFor(async () => expect(await rows()).toHaveLength(1));
@@ -268,7 +288,7 @@ describe("로그인 세션", () => {
     await list();
     await user.click(
       screen.getByRole("button", {
-        name: "macOS의 Chrome (지금 이 기기) 로그인 끊기",
+        name: "macOS의 Chrome (이 기기) 로그아웃",
       }),
     );
     const dialog = await screen.findByRole("dialog", {
@@ -276,10 +296,10 @@ describe("로그인 세션", () => {
     });
     expect(
       within(dialog).getByText(
-        "지금 쓰는 이 브라우저의 로그인을 끊습니다. 끊으면 로그인 화면으로 갑니다.",
+        "지금 쓰는 이 브라우저에서 로그아웃하고 로그인 화면으로 갑니다.",
       ),
     ).toBeDefined();
-    await user.click(within(dialog).getByRole("button", { name: "끊기" }));
+    await user.click(within(dialog).getByRole("button", { name: "로그아웃" }));
     await screen.findByText("로그아웃했습니다.");
     expect(history.location.pathname).toBe("/login");
     expect(calls(api, "DELETE", `${LIST}/${here.id}`)).toHaveLength(1);
@@ -290,7 +310,7 @@ describe("로그인 세션", () => {
     expect(cached.some((key) => key.includes("login-sessions"))).toBe(false);
   });
 
-  test("다른 곳 모두 끊기는 확인 뒤 한 번 보내고 끊은 수를 알리며, 남은 다른 세션이 없으면 버튼이 사라진다", async () => {
+  test("다른 기기 모두 로그아웃은 확인 뒤 한 번 보내고 끊은 수를 알리며, 남은 다른 세션이 없으면 버튼이 사라진다", async () => {
     const user = await setupUser();
     const server = sessionServer([
       sessionOf({ current: true }),
@@ -299,18 +319,21 @@ describe("로그인 세션", () => {
     ]);
     const { api } = renderAt(PAGE, server.routes);
     await list();
-    await user.click(screen.getByRole("button", { name: "다른 곳 모두 끊기" }));
+    await user.click(
+      screen.getByRole("button", { name: "다른 기기 모두 로그아웃" }),
+    );
     const dialog = await screen.findByRole("dialog", {
-      name: "이 기기 말고 모든 로그인을 끊을까요?",
+      name: "이 기기 말고 모두 로그아웃할까요?",
     });
     await user.click(
-      within(dialog).getByRole("button", { name: "다른 곳 모두 끊기" }),
+      within(dialog).getByRole("button", { name: "다른 기기 모두 로그아웃" }),
     );
-    expect(await toastSaid()).toBe("다른 로그인 2개를 끊었습니다.");
+    expect(await toastSaid()).toBe("다른 로그인 2개를 로그아웃했습니다.");
     expect(calls(api, "POST", OTHERS)).toHaveLength(1);
     await waitFor(async () => expect(await rows()).toHaveLength(1));
     expect(
-      screen.queryByRole("button", { name: "다른 곳 모두 끊기" }) === null,
+      screen.queryByRole("button", { name: "다른 기기 모두 로그아웃" }) ===
+        null,
     ).toBe(true);
   });
 
@@ -323,10 +346,10 @@ describe("로그인 세션", () => {
     const { api } = renderAt(PAGE, server.routes);
     await list();
     await user.click(
-      screen.getByRole("button", { name: "Linux의 Firefox 로그인 끊기" }),
+      screen.getByRole("button", { name: "Linux의 Firefox 로그아웃" }),
     );
     const dialog = await screen.findByRole("dialog");
-    await user.click(within(dialog).getByRole("button", { name: "끊기" }));
+    await user.click(within(dialog).getByRole("button", { name: "로그아웃" }));
     expect(await toastSaid()).toBe(
       "이미 끝난 로그인입니다. 목록을 다시 읽었습니다.",
     );
@@ -354,11 +377,11 @@ describe("로그인 세션", () => {
     const { api } = renderAt(PAGE, server.routes);
     await list();
     await user.click(
-      screen.getByRole("button", { name: "Linux의 Firefox 로그인 끊기" }),
+      screen.getByRole("button", { name: "Linux의 Firefox 로그아웃" }),
     );
     await user.click(
       within(await screen.findByRole("dialog")).getByRole("button", {
-        name: "끊기",
+        name: "로그아웃",
       }),
     );
     await waitFor(() => expect(calls(api, "GET", LIST)).toHaveLength(2));
@@ -374,21 +397,23 @@ describe("로그인 세션", () => {
     );
   });
 
-  test("다른 곳 모두 끊기가 0개를 끊으면 끊을 것이 없었다고 알린다", async () => {
+  test("다른 기기 모두 로그아웃이 0개를 끊으면 끊을 것이 없었다고 알린다", async () => {
     const user = await setupUser();
     const server = sessionServer([sessionOf({ current: true }), sessionOf()]);
     // The other ended elsewhere after this page read the list.
     server.routes[`POST ${OTHERS}`] = () => json(200, { sessions_revoked: 0 });
     renderAt(PAGE, server.routes);
     await list();
-    await user.click(screen.getByRole("button", { name: "다른 곳 모두 끊기" }));
+    await user.click(
+      screen.getByRole("button", { name: "다른 기기 모두 로그아웃" }),
+    );
     await user.click(
       within(await screen.findByRole("dialog")).getByRole("button", {
-        name: "다른 곳 모두 끊기",
+        name: "다른 기기 모두 로그아웃",
       }),
     );
     expect(await toastSaid()).toBe(
-      "끊을 다른 로그인이 없었습니다. 목록을 다시 읽었습니다.",
+      "로그아웃할 다른 기기가 없었습니다. 목록을 다시 읽었습니다.",
     );
   });
 
@@ -406,11 +431,9 @@ describe("로그인 세션", () => {
       ]).routes,
     );
     const [row] = await rows();
-    const wide = methodLine(row as HTMLElement);
-    expect(wide.textContent).toBe(`로그인 방법: ${long}`);
-    expect(wide.className.split(/\s+/)).toEqual(
-      expect.arrayContaining(["min-w-0", "[overflow-wrap:anywhere]"]),
-    );
+    const wide = cells(row)[1];
+    expect(wide?.textContent).toBe(long);
+    expect(wide?.className.split(/\s+/)).toContain("wrap-anywhere");
   });
 
   test("방향 문자가 든 공급자 이름은 그 줄의 방향을 바꾸지 못하게 따로 둔다", async () => {
@@ -425,12 +448,7 @@ describe("로그인 세션", () => {
       ]).routes,
     );
     const [row] = await rows();
-    const turned = methodLine(row as HTMLElement);
-    expect(turned.querySelector("bdi")?.textContent).toBe(reversed);
-    // The label stays outside the isolate.
-    expect(turned.firstChild?.textContent?.startsWith("로그인 방법")).toBe(
-      true,
-    );
+    expect(cells(row)[1]?.querySelector("bdi")?.textContent).toBe(reversed);
   });
 
   test("끊기가 다른 까닭으로 거절되면 오류로 알리고 목록은 그대로다", async () => {
@@ -444,15 +462,15 @@ describe("로그인 세션", () => {
     );
     await list();
     await user.click(
-      screen.getByRole("button", { name: "Linux의 Firefox 로그인 끊기" }),
+      screen.getByRole("button", { name: "Linux의 Firefox 로그아웃" }),
     );
     await user.click(
       within(await screen.findByRole("dialog")).getByRole("button", {
-        name: "끊기",
+        name: "로그아웃",
       }),
     );
     const said = await toastSaid();
-    expect(said).not.toBe("로그인을 끊었습니다.");
+    expect(said).not.toBe("그 브라우저를 로그아웃했습니다.");
     expect(said.length).toBeGreaterThan(0);
     expect(await rows()).toHaveLength(2);
   });
@@ -466,15 +484,15 @@ describe("로그인 세션", () => {
     );
     await list();
     const button = screen.getByRole("button", {
-      name: "Linux의 Firefox 로그인 끊기",
+      name: "Linux의 Firefox 로그아웃",
     });
     button.focus();
     await user.keyboard("{Enter}");
     const dialog = await screen.findByRole("dialog");
-    const confirm = within(dialog).getByRole("button", { name: "끊기" });
+    const confirm = within(dialog).getByRole("button", { name: "로그아웃" });
     while (document.activeElement !== confirm) await user.tab();
     await user.keyboard("{Enter}");
-    expect(await toastSaid()).toBe("로그인을 끊었습니다.");
+    expect(await toastSaid()).toBe("그 브라우저를 로그아웃했습니다.");
     expect(calls(api, "DELETE", `${LIST}/${there.id}`)).toHaveLength(1);
   });
 
@@ -492,10 +510,11 @@ describe("로그인 세션", () => {
       "불러오는 중입니다",
     );
     expect(
-      screen.queryByRole("list", { name: "로그인한 기기 목록" }) === null,
+      screen.queryByRole("table", { name: "로그인한 기기 목록" }) === null,
     ).toBe(true);
     expect(
-      screen.queryByRole("button", { name: "다른 곳 모두 끊기" }) === null,
+      screen.queryByRole("button", { name: "다른 기기 모두 로그아웃" }) ===
+        null,
     ).toBe(true);
   });
 
@@ -535,17 +554,17 @@ describe("로그인 세션", () => {
   test("영어와 일본어로도 같은 칸을 보인다", async () => {
     for (const [locale, copy, current] of [
       ["en", loginSessionsEn, "This device"],
-      ["ja", loginSessionsJa, "このデバイス"],
+      ["ja", loginSessionsJa, "この端末"],
     ] as const) {
       renderAt(
         PAGE,
         sessionServer([sessionOf({ current: true }), sessionOf()]).routes,
         locale,
       );
-      const listed = await screen.findByRole("list", {
+      const listed = await screen.findByRole("table", {
         name: copy["loginSessions.listTitle"],
       });
-      expect(within(listed).getAllByRole("listitem")).toHaveLength(2);
+      expect(within(listed).getAllByRole("row")).toHaveLength(3);
       expect(within(listed).getByText(current)).toBeDefined();
       expect(
         screen.getByRole("button", {

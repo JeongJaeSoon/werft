@@ -14,7 +14,6 @@ import {
   Switch,
   Text,
 } from "@werft-ai/ui";
-import { Lock } from "lucide-react";
 import { useId, useRef, useState } from "react";
 import { queryKeys } from "../api/queries.ts";
 import {
@@ -42,7 +41,6 @@ import { WorkspaceNameRow } from "./workspace-name.tsx";
 // labels above their fields and help under them.
 export const SECTIONS =
   "flex flex-col gap-[var(--werft-space-section)] [--werft-stack-gap:var(--werft-space-section)] md:gap-[var(--werft-space-settings-section)] md:[--werft-stack-gap:var(--werft-space-settings-section)]";
-const ICON = "size-3.5 shrink-0";
 export const SETTINGS_CARD = "flex flex-col gap-4";
 
 export type OnOutcome = (outcome: Outcome | null) => void;
@@ -89,20 +87,6 @@ export function WorkspaceSettingsScreen() {
         </ToastProvider>
       </SectionNavLayout>
     </Page>
-  );
-}
-
-export function ReadOnlyMark() {
-  const { t } = useI18n();
-  return (
-    <Text
-      as="div"
-      variant="meta"
-      className="inline-flex shrink-0 items-center gap-1"
-    >
-      <Lock aria-hidden="true" className={ICON} strokeWidth={1.5} />
-      {t("workspace.readOnlyMark")}
-    </Text>
   );
 }
 

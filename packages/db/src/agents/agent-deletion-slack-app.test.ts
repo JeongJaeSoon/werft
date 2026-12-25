@@ -73,6 +73,7 @@ beforeEach(async () => {
     slackAppId,
     botToken: randomUUID(),
     scopes: ["chat:write"],
+    actor: null,
   });
 });
 

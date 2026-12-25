@@ -24,6 +24,7 @@ import {
   Heading,
   KeyValueList,
   Page,
+  RelativeTime,
   StatusText,
   Table,
   TableBody,
@@ -472,7 +473,13 @@ function MySessionRow({
               </>
             ) : null}
             <span aria-hidden="true">·</span>
-            <TableTime value={at} locale={locale} tabIndex={-1} />
+            <RelativeTime
+              value={at}
+              locale={locale}
+              now={now}
+              tableForm
+              tabIndex={-1}
+            />
           </span>
         }
       >
@@ -500,7 +507,13 @@ function MySessionRow({
         <MarkWords session={session} marks={marks} />
       </TableCell>
       <TableCell variant="nowrap" className="text-subtle-foreground">
-        <TableTime value={at} locale={locale} tabIndex={-1} />
+        <RelativeTime
+          value={at}
+          locale={locale}
+          now={now}
+          tableForm
+          tabIndex={-1}
+        />
       </TableCell>
       <TableCell variant="numeric" tabIndex={-1}>
         {session.cost_usd === undefined

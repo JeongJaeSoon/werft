@@ -54,6 +54,9 @@ export const auditViewKo = {
   "auditView.title": "제목",
   "auditView.untitled": "제목 없음",
   "auditView.instruction": "지시",
+  "auditView.author.guest": "게스트",
+  "auditView.author.external": "다른 회사",
+  "auditView.author.unconfirmed": "소속을 확인하지 못함",
   "auditView.answer": "에이전트 답",
   "auditView.answerNote":
     "답에는 실패한 시도와 턴이 끝난 뒤에 쓴 글도 들어 있어, 사용자에게 나간 답과 다를 수 있습니다.",
@@ -75,6 +78,11 @@ export const auditViewKo = {
   "auditView.toolResult": "결과",
   "auditView.toolFailed": "결과 (오류)",
   "auditView.toolNotRun": "실행하지 않음",
+  "auditView.toolPersonal": "개인 연결로 받은 결과라 보이지 않습니다.",
+  "auditView.toolMayHold":
+    "개인 연결로 받은 자료가 들어 있을 수 있어 가렸습니다.",
+  "auditView.toolUnrecorded":
+    "어느 연결로 받은 결과인지 기록이 없어 보이지 않습니다.",
   "auditView.toolWithheld":
     "Slack에서 지운 지시의 턴이라 도구 이름만 보입니다.",
   "auditView.toolTruncated": "내용이 많아 뒤의 호출은 보이지 않습니다.",
@@ -147,6 +155,9 @@ export const auditViewEn = {
   "auditView.title": "Title",
   "auditView.untitled": "Untitled",
   "auditView.instruction": "Instruction",
+  "auditView.author.guest": "Guest",
+  "auditView.author.external": "Another company",
+  "auditView.author.unconfirmed": "Company could not be checked",
   "auditView.answer": "Agent answer",
   "auditView.answerNote":
     "Answers include text from failed attempts and text written after a turn ended, so they can differ from the reply people received.",
@@ -168,6 +179,12 @@ export const auditViewEn = {
   "auditView.toolResult": "Result",
   "auditView.toolFailed": "Result (error)",
   "auditView.toolNotRun": "Did not run",
+  "auditView.toolPersonal":
+    "Not shown, because it came through a person's own connection.",
+  "auditView.toolMayHold":
+    "Hidden, because it may hold what came through a person's own connection.",
+  "auditView.toolUnrecorded":
+    "Not shown, because there is no record of which connection it came through.",
   "auditView.toolWithheld":
     "The instruction of this turn was deleted in Slack, so only tool names show.",
   "auditView.toolTruncated":
@@ -241,6 +258,9 @@ export const auditViewJa = {
   "auditView.title": "タイトル",
   "auditView.untitled": "無題",
   "auditView.instruction": "指示",
+  "auditView.author.guest": "ゲスト",
+  "auditView.author.external": "他社",
+  "auditView.author.unconfirmed": "所属を確認できませんでした",
   "auditView.answer": "エージェントの回答",
   "auditView.answerNote":
     "回答には失敗した試行の文章やターン終了後に書かれた文章も含まれるため、利用者に届いた回答と異なることがあります。",
@@ -263,6 +283,11 @@ export const auditViewJa = {
   "auditView.toolResult": "結果",
   "auditView.toolFailed": "結果（エラー）",
   "auditView.toolNotRun": "実行されていません",
+  "auditView.toolPersonal": "個人の接続で受け取った結果のため表示されません。",
+  "auditView.toolMayHold":
+    "個人の接続で受け取った内容が含まれている可能性があるため、隠しています。",
+  "auditView.toolUnrecorded":
+    "どの接続で受け取った結果か記録がないため表示されません。",
   "auditView.toolWithheld":
     "Slack で指示が削除されたターンのため、ツール名だけを表示します。",
   "auditView.toolTruncated": "内容が多いため、後の呼び出しは表示されません。",

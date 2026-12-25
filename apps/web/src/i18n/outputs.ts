@@ -1,9 +1,16 @@
+import {
+  githubFailuresEn,
+  githubFailuresJa,
+  githubFailuresKo,
+} from "@werft-ai/react";
+
 export const outputsKo = {
+  ...githubFailuresKo,
   "session.outputs.changedFiles": "바뀐 파일",
   "session.outputs.binary": "바이너리",
   "session.outputs.untracked": "새 파일 · 줄 수 안 셈",
   "session.outputs.changedFilesPartial":
-    "바뀐 파일이 많아 일부만 보입니다. 체크포인트마다 바뀐 파일은 활동 탭에서 봅니다.",
+    "바뀐 파일이 많아 일부만 보입니다. 저장 지점마다 바뀐 파일은 활동 탭에서 봅니다.",
   "session.outputs.download": "{name} 내려받기",
   "session.outputs.tooLarge": "너무 커서 보관하지 않음",
   "session.outputs.lines": "{count}줄",
@@ -67,7 +74,7 @@ export const outputsKo = {
   "session.outputs.stale":
     "아래는 앞서 받은 목록입니다. 지금과 다를 수 있습니다.",
   "session.outputs.noRecord":
-    "이 세션은 마지막 체크포인트의 기록이 남아 있지 않아 out/ 파일을 보일 수 없습니다.",
+    "이 세션은 마지막 저장 지점의 기록이 남아 있지 않아 out/ 파일을 보일 수 없습니다.",
   "session.outcomes.checkError.not_found":
     "마지막 확인에서 GitHub가 이 PR을 찾지 못했습니다. 상태는 그 전에 확인한 값입니다.",
   "session.outcomes.checkError.forge_failed":
@@ -87,8 +94,6 @@ export const outputsKo = {
   "session.github.at.rejected": "거절 {at}",
   "session.github.at.pushed": "push {at}",
   "session.github.at.failed": "push 실패 {at}",
-  "session.github.pushFailed":
-    "원격 저장소가 push를 받지 않았습니다. 저장소가 보관(archived) 상태이거나 쓰기 권한이 없는지 확인하세요.",
   "session.github.showEarlier": "같은 브랜치의 이전 push {count}건 보기",
   "session.github.hideEarlier": "이전 push 접기",
   "session.github.intent.deferred": "작업이 끝나기를 기다리는 중",
@@ -103,59 +108,14 @@ export const outputsKo = {
   "session.github.prState.uncertain": "PR 확인 필요",
   "session.github.prState.failed": "PR 실패",
   "session.github.prState.cancelled": "PR 취소됨",
-  "session.github.prError.head_moved":
-    "브랜치가 push한 commit이 아닌 곳을 가리켜 PR을 기록하지 않았습니다.",
-  "session.github.prError.closed_unrecorded":
-    "이 push의 PR이 기록되기 전에 닫혔거나 머지됐습니다.",
-  "session.github.prError.duplicate_pull_request":
-    "맞는 PR이 둘 이상이라 고르지 않았습니다. GitHub에서 확인해 주세요.",
-  "session.github.prError.catalog_changed":
-    "저장소 설정이 요청 때와 달라졌습니다.",
-  "session.github.prError.target_refused": "이 브랜치로는 PR을 열 수 없습니다.",
-  "session.github.prError.github_refused":
-    "GitHub 설정이 PR 열기를 막았습니다.",
-  "session.github.prError.agent_deleted":
-    "에이전트가 삭제돼 PR을 열지 않았습니다.",
-  "session.github.prError.no_forge": "GitHub에 연결할 수 없습니다.",
-  "session.github.prError.forge_failed": "GitHub 호출이 실패했습니다.",
-  "session.github.prError.lookup_failed":
-    "PR이 이미 있는지 확인하지 못했습니다.",
-  "session.github.prError.lease_expired": "PR 열기가 제때 끝나지 않았습니다.",
-  "session.github.prError.intent_invalid":
-    "저장된 PR 요청 내용을 읽을 수 없습니다.",
   "session.github.prNumber": "PR #{number}",
-  "session.github.reason.turn_ended_without_checkpoint":
-    "턴이 체크포인트 없이 끝났습니다.",
-  "session.github.reason.turn_finalized_without_pin":
-    "턴이 끝났지만 push할 체크포인트를 고정하지 못했습니다.",
-  "session.github.reason.superseded_by_turn":
-    "답변을 기다리는 사이 다른 턴이 실행됐거나 실행을 기다리고 있어 push를 취소했습니다. 그 턴의 변경이 섞이지 않게 하려는 것입니다. push가 필요하면 다시 요청하세요.",
-  "session.github.reason.session_closed": "세션이 닫혔습니다.",
-  "session.github.reason.rejected_before":
-    "이 커밋을 같은 브랜치로 보내는 push는 이미 거절돼 다시 요청하지 않았습니다. 다른 브랜치로 요청하거나 커밋을 바꿔 다시 요청하세요.",
-  "session.github.reason.request_open":
-    "같은 대상의 앞선 요청이 아직 열려 있습니다.",
-  "session.github.reason.github_disabled":
-    "에이전트의 GitHub 설정이 꺼져 있습니다.",
-  "session.github.reason.over_workspace_ceiling":
-    "워크스페이스 상한을 넘는 요청입니다.",
-  "session.github.reason.repository_not_allowed":
-    "이 저장소는 에이전트 설정이 허용하지 않습니다.",
-  "session.github.reason.checkpoint_unavailable":
-    "고정한 체크포인트를 읽을 수 없습니다.",
-  "session.github.reason.source_missing": "push할 소스가 없습니다.",
-  "session.github.reason.attribution_mismatch":
-    "commit 작성자 표기가 세션과 맞지 않습니다.",
-  "session.github.reason.uncommitted_changes":
-    "commit되지 않은 변경이 남아 있습니다.",
-  "session.github.reason.pinned_source_invalid":
-    "고정한 체크포인트를 더는 확인할 수 없습니다.",
   "session.attribution.coAuthor": "commit 공동 작성자: {login}",
   "session.attribution.appOnly":
     "마지막 요청에 사람이 없어 commit은 App 이름으로만 남습니다.",
 };
 
 export const outputsJa: Record<keyof typeof outputsKo, string> = {
+  ...githubFailuresJa,
   "session.outputs.changedFiles": "変更したファイル",
   "session.outputs.binary": "バイナリ",
   "session.outputs.untracked": "新規ファイル · 行数は数えない",
@@ -249,8 +209,6 @@ export const outputsJa: Record<keyof typeof outputsKo, string> = {
   "session.github.at.rejected": "却下 {at}",
   "session.github.at.pushed": "push {at}",
   "session.github.at.failed": "push 失敗 {at}",
-  "session.github.pushFailed":
-    "リモートリポジトリが push を受け付けませんでした。リポジトリがアーカイブ済みか、書き込み権限がないか確認してください。",
   "session.github.showEarlier": "同じブランチの以前の push を {count} 件表示",
   "session.github.hideEarlier": "以前の push を閉じる",
   "session.github.intent.deferred": "作業の終了を待っています",
@@ -265,61 +223,14 @@ export const outputsJa: Record<keyof typeof outputsKo, string> = {
   "session.github.prState.uncertain": "PR 要確認",
   "session.github.prState.failed": "PR 失敗",
   "session.github.prState.cancelled": "PR キャンセル",
-  "session.github.prError.head_moved":
-    "ブランチが push した commit を指していないため、PR を記録しませんでした。",
-  "session.github.prError.closed_unrecorded":
-    "この push の PR は、記録される前にクローズまたはマージされました。",
-  "session.github.prError.duplicate_pull_request":
-    "当てはまる PR が複数あるため選びませんでした。GitHub で確認してください。",
-  "session.github.prError.catalog_changed":
-    "リポジトリの設定がリクエスト時と変わりました。",
-  "session.github.prError.target_refused":
-    "このブランチでは PR を作成できません。",
-  "session.github.prError.github_refused":
-    "GitHub の設定により PR の作成が拒否されました。",
-  "session.github.prError.agent_deleted":
-    "エージェントが削除されたため、PR は作成されませんでした。",
-  "session.github.prError.no_forge": "GitHub に接続できません。",
-  "session.github.prError.forge_failed": "GitHub の呼び出しに失敗しました。",
-  "session.github.prError.lookup_failed":
-    "PR がすでにあるか確認できませんでした。",
-  "session.github.prError.lease_expired":
-    "PR の作成が時間内に終わりませんでした。",
-  "session.github.prError.intent_invalid":
-    "保存された PR のリクエスト内容を読み取れません。",
   "session.github.prNumber": "PR #{number}",
-  "session.github.reason.turn_ended_without_checkpoint":
-    "ターンがチェックポイントなしで終了しました。",
-  "session.github.reason.turn_finalized_without_pin":
-    "ターンは終了しましたが、push するチェックポイントを固定できませんでした。",
-  "session.github.reason.superseded_by_turn":
-    "回答待ちの間に別のターンが実行された、または実行を待っているため、push を取り消しました。そのターンの変更が混ざらないようにするためです。push が必要ならもう一度依頼してください。",
-  "session.github.reason.session_closed": "セッションが閉じられました。",
-  "session.github.reason.rejected_before":
-    "このコミットを同じブランチへ送る push はすでに却下されているため、再依頼しませんでした。別のブランチで依頼するか、コミットを変えて依頼し直してください。",
-  "session.github.reason.request_open":
-    "同じ対象の前のリクエストがまだ開いています。",
-  "session.github.reason.github_disabled":
-    "エージェントの GitHub 設定が無効です。",
-  "session.github.reason.over_workspace_ceiling":
-    "ワークスペースの上限を超えるリクエストです。",
-  "session.github.reason.repository_not_allowed":
-    "このリポジトリはエージェントの設定で許可されていません。",
-  "session.github.reason.checkpoint_unavailable":
-    "固定したチェックポイントを読み取れません。",
-  "session.github.reason.source_missing": "push するソースがありません。",
-  "session.github.reason.attribution_mismatch":
-    "コミットの作成者表記がセッションと一致しません。",
-  "session.github.reason.uncommitted_changes":
-    "コミットされていない変更が残っています。",
-  "session.github.reason.pinned_source_invalid":
-    "固定したチェックポイントをもう確認できません。",
   "session.attribution.coAuthor": "コミットの共同作成者: {login}",
   "session.attribution.appOnly":
     "最後の依頼に人がいないため、コミットは App の名前だけで残ります。",
 };
 
 export const outputsEn: Record<keyof typeof outputsKo, string> = {
+  ...githubFailuresEn,
   "session.outputs.changedFiles": "Changed files",
   "session.outputs.binary": "Binary",
   "session.outputs.untracked": "New file · lines not counted",
@@ -414,8 +325,6 @@ export const outputsEn: Record<keyof typeof outputsKo, string> = {
   "session.github.at.rejected": "Rejected {at}",
   "session.github.at.pushed": "Pushed {at}",
   "session.github.at.failed": "Push failed {at}",
-  "session.github.pushFailed":
-    "The remote repository did not accept the push. Check whether the repository is archived or the app lacks write access.",
   "session.github.showEarlier": "Show {count} earlier pushes to this branch",
   "session.github.hideEarlier": "Hide earlier pushes",
   "session.github.intent.deferred": "Waiting for the work to end",
@@ -430,53 +339,7 @@ export const outputsEn: Record<keyof typeof outputsKo, string> = {
   "session.github.prState.uncertain": "PR needs a check",
   "session.github.prState.failed": "PR failed",
   "session.github.prState.cancelled": "PR cancelled",
-  "session.github.prError.head_moved":
-    "The branch no longer points at the pushed commit, so the PR was not recorded.",
-  "session.github.prError.closed_unrecorded":
-    "This push's PR was closed or merged before it was recorded.",
-  "session.github.prError.duplicate_pull_request":
-    "More than one PR fits, so none was chosen. Check GitHub.",
-  "session.github.prError.catalog_changed":
-    "The repository settings changed since the request.",
-  "session.github.prError.target_refused":
-    "A PR cannot be opened from this branch.",
-  "session.github.prError.github_refused":
-    "The GitHub settings refused opening a PR.",
-  "session.github.prError.agent_deleted":
-    "The agent was deleted, so no PR was opened.",
-  "session.github.prError.no_forge": "GitHub could not be reached.",
-  "session.github.prError.forge_failed": "The GitHub call failed.",
-  "session.github.prError.lookup_failed":
-    "Could not check whether a PR already exists.",
-  "session.github.prError.lease_expired":
-    "Opening the PR did not finish in time.",
-  "session.github.prError.intent_invalid":
-    "The stored PR request could not be read.",
   "session.github.prNumber": "PR #{number}",
-  "session.github.reason.turn_ended_without_checkpoint":
-    "The turn ended without a checkpoint.",
-  "session.github.reason.turn_finalized_without_pin":
-    "The turn ended but no checkpoint could be pinned to push.",
-  "session.github.reason.superseded_by_turn":
-    "Another turn ran or was queued while the answer was pending, so the push was cancelled to keep that turn's changes out of it. Ask again to push.",
-  "session.github.reason.session_closed": "The session was closed.",
-  "session.github.reason.rejected_before":
-    "A push of this commit to this branch was already rejected, so it was not asked again. Ask for another branch, or change the commit and ask again.",
-  "session.github.reason.request_open":
-    "An earlier request for the same target is still open.",
-  "session.github.reason.github_disabled": "The agent's GitHub setting is off.",
-  "session.github.reason.over_workspace_ceiling":
-    "The request exceeds the workspace ceiling.",
-  "session.github.reason.repository_not_allowed":
-    "The agent's settings do not allow this repository.",
-  "session.github.reason.checkpoint_unavailable":
-    "The pinned checkpoint cannot be read.",
-  "session.github.reason.source_missing": "There is no source to push.",
-  "session.github.reason.attribution_mismatch":
-    "A commit's author does not match the session.",
-  "session.github.reason.uncommitted_changes": "Uncommitted changes remain.",
-  "session.github.reason.pinned_source_invalid":
-    "The pinned checkpoint can no longer be verified.",
   "session.attribution.coAuthor": "Commit co-author: {login}",
   "session.attribution.appOnly":
     "The latest request came from no person, so commits carry only the App's name.",

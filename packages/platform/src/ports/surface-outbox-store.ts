@@ -1,5 +1,4 @@
 import type {
-  AdmissionState,
   AgentBudgetAlertLine,
   AnswerChannelsRead,
   BudgetOwnerKind,
@@ -7,6 +6,7 @@ import type {
   ConversationInputId,
   ConversationKind,
   ConversationTurnId,
+  OwnAccountUnused,
   PendingQuestion,
   PermissionClassifier,
   SessionRefusedLimit,
@@ -24,6 +24,7 @@ import type {
   ToolSummaryContext,
 } from "../sessions/ports/pending-requests.ts";
 import type { SurfaceRoutineProposalCard } from "../surface/ports/routine-proposal-card.ts";
+import type { SurfaceThreadStatusStore } from "../surface/ports/surface-thread-status-store.ts";
 import type { SurfaceToldPlace } from "../surface/ports/told-place.ts";
 
 /**
@@ -296,6 +297,11 @@ export const SURFACE_RATE_LIMITED_CODE = "ratelimited";
  * the install's progress messages rather than one channel's posts.
  */
 export const SURFACE_EDIT_RATE_LIMITED_CODE = "ratelimited_edit";
+/**
+ * What is done for a row before its send begins threw. While the row waits to
+ * be tried again, the later rows of its thread wait behind it.
+ */
+export const SURFACE_ROW_ERROR_CODE = "row_error";
 
 /**
  * `uncertain`: the send was under way when its lease ran out or its answer
@@ -413,6 +419,8 @@ export type SurfaceOutboxBody = {
   binding_id?: string;
   /** On the `failure_notice` line of a wait just armed: the wait its [Turn off] names. */
   wait_id?: WaitId;
+  /** The line ends in a link to its row's session. */
+  opens_session?: true;
   /**
    * On an `agent_admin_dm` that a repository file turned Docker on: the agent
    * its [Block] names and its link opens.
@@ -528,6 +536,10 @@ export type SurfaceOutboxClaim = SurfaceOutboxEntry &
      * beginSend or settle does not count.
      */
     attempts: number;
+    /** How long every try has ended on the row's own error; null if the last did not. */
+    rowErrorForMs?: number | null;
+    /** On a `conversation_reply`: whether a person called for it and waits. */
+    personAsked?: boolean;
     /**
      * The parent conversation of the row's session, read at claim: the only
      * Slack channel the text may link to or name. Null or absent for a row
@@ -604,11 +616,10 @@ export type SurfaceUnansweredTurn = SurfaceLinkedTurnTarget & {
   terminalReason?: string | null;
   /** The session is paused: a resume that found no room went back to it. */
   sessionPaused?: boolean;
-  /**
-   * The turn's outcome is unknown and its session has no committed
-   * checkpoint: its notice offers start_fresh, which runs the turn again.
-   */
+  /** Outcome unknown, no checkpoint: the thread's next message starts over. */
   startFreshOffered?: boolean;
+  /** Of the first answer after a session started over; else null or absent. */
+  startedOver?: { outsideUnknown: boolean } | null;
   /**
    * Of a turn whose worker went away: `again`, its input runs again by
    * itself, so its notice says that in place of [Continue]; `gave_up`, the
@@ -683,6 +694,11 @@ export type SurfaceUnansweredTurn = SurfaceLinkedTurnTarget & {
    * could not be confirmed, took part in its work; said under its answer.
    */
   githubRefused?: true | null;
+  /**
+   * The MCP servers the turn called on another account than the person's own,
+   * said under its answer; absent or null when none.
+   */
+  ownAccountsUnused?: readonly OwnAccountUnused[] | null;
   /**
    * The addresses off the lists that the egress refused in the turn, in any
    * of its attempts, each once, by first refusal; absent or null when none
@@ -800,7 +816,8 @@ export type SurfaceProgressDue = SurfaceLinkedTurnTarget & {
  * decision, numbered by its last turn. Each is said once.
  */
 export type SurfaceWorkReportDue = SurfaceLinkedTurnTarget & {
-  report: "started" | "needs_input" | "recovery";
+  /** `unanswered`: the thread's next message starts the session over. */
+  report: "started" | "needs_input" | "recovery" | "unanswered";
   /** Null for `started`. */
   turnId: number | null;
   /** For `needs_input`, the requests that turn has asked; else null. */
@@ -930,129 +947,6 @@ export type SurfaceOutboxSettle =
   | { status: "uncertain"; errorCode: string }
   | { status: "pending"; retryInMs: number; errorCode: string };
 
-/** One session's state as stored, read for its thread status. */
-export type SurfaceThreadStatusFacts = {
-  admissionState: AdmissionState;
-  executionRevoked: boolean;
-  /** A turn whose outcome is unknown: the session waits on recovery. */
-  unknownTurn: boolean;
-  /** Pending under the answer path's own rule, parked ones included. */
-  answerableRequest: boolean;
-  runningTurn: boolean;
-  queuedTurn: boolean;
-  /** Push intents still waiting and pull request stages still open. */
-  actionStages: {
-    kind: "push_intent" | "pull_request";
-    id: string;
-    state: string;
-  }[];
-};
-
-export type SurfaceThreadStatusTarget = {
-  sessionLinkId: string;
-  sessionId: string;
-  workspaceId: string;
-  slackAppId: string;
-  channelId: string;
-  threadTs: string;
-};
-
-export type SurfaceThreadStatusFence = {
-  sessionLinkId: string;
-  claimToken: string;
-};
-
-export type SurfaceThreadStatusClaim = SurfaceThreadStatusTarget &
-  SurfaceThreadStatusFence & {
-    /** dirty_rev when claimed: what a send or a skip settles, no further. */
-    dirtyRev: number;
-    uncertainRev: number;
-    uncertain: boolean;
-    /** Taken over from a writer whose lease ran out: it sends regardless. */
-    inherited: boolean;
-    sentStatus: string | null;
-    sentAt: Date | null;
-    /** The thread is its session's no longer: it is set idle once. */
-    detached?: boolean;
-  };
-
-export type SurfaceThreadStatusReconcile = SurfaceThreadStatusTarget & {
-  sentStatus: string | null;
-  sentAt: Date | null;
-  facts: SurfaceThreadStatusFacts;
-};
-
-/**
- * The `slack` role's thread status rows. Every write after
- * `claim` is fenced by its token except `uncertain`, which must land even
- * when the lease is lost.
- */
-export interface SurfaceThreadStatusStore {
-  /**
-   * Rows whose send outlived the lease and its grace become uncertain from
-   * the send's start, so they wait out the window first.
-   */
-  expireInflight(input: { graceMs: number; windowMs: number }): Promise<number>;
-  /**
-   * Live links' rows that changed since their last send, or whose uncertain
-   * window passed, with no lease left (after its grace) and no `next_at`
-   * ahead and not disabled.
-   */
-  claim(input: {
-    limit: number;
-    leaseMs: number;
-    graceMs: number;
-  }): Promise<SurfaceThreadStatusClaim[]>;
-  /** Null when the session is gone. */
-  facts(sessionId: string): Promise<SurfaceThreadStatusFacts | null>;
-  /**
-   * The send's start, or null when the token is no longer this writer's or
-   * less than `minLeaseLeftMs` of the lease is left.
-   */
-  beginSend(
-    fence: SurfaceThreadStatusFence,
-    minLeaseLeftMs: number,
-  ): Promise<Date | null>;
-  /**
-   * A send that succeeded. The uncertainty clears only when this send began
-   * a window after the latest uncertain one and none was recorded since.
-   */
-  finish(
-    fence: SurfaceThreadStatusFence,
-    sent: {
-      dirtyRev: number;
-      status: string;
-      startedAt: Date;
-      uncertainRev: number;
-      windowMs: number;
-    },
-  ): Promise<boolean>;
-  /** The computed status is the one Slack shows: nothing to send. */
-  skip(fence: SurfaceThreadStatusFence, dirtyRev: number): Promise<boolean>;
-  /** A send whose outcome is unknown; lands without the lease. */
-  uncertain(
-    fence: SurfaceThreadStatusFence,
-    startedAt: Date,
-    windowMs: number,
-  ): Promise<void>;
-  /** Try again no sooner than `retryInMs` from now, nor any boundary set. */
-  defer(fence: SurfaceThreadStatusFence, retryInMs: number): Promise<boolean>;
-  /** Slack will not show a status there; skipped until re-enabled. */
-  disable(fence: SurfaceThreadStatusFence, reason: string): Promise<boolean>;
-  /**
-   * Re-enables rows disabled `disabledForMs` ago or before their
-   * installation was verified again, then up to `limit` live links whose
-   * row is missing or not yet closed and not disabled, longest unreconciled
-   * first.
-   */
-  reconcileBatch(input: {
-    limit: number;
-    disabledForMs: number;
-  }): Promise<SurfaceThreadStatusReconcile[]>;
-  /** Stamps the links reconciled, raising dirty_rev where marked dirty. */
-  reconciled(rows: { sessionLinkId: string; dirty: boolean }[]): Promise<void>;
-}
-
 /**
  * What a posted card shows: its buttons (`open`), only Reject for a push
  * that can no longer be approved (`reject_only`), either one with a
@@ -1069,6 +963,7 @@ export type SurfaceCardRendered =
   | "approved"
   | "rejected"
   | "expired"
+  | "waitEnded"
   | "closed"
   | "stopped"
   | "workspaceStopped"
@@ -1264,9 +1159,12 @@ export interface SurfaceOutboxStore {
    * Closes, oldest first and at most `limit`, the open links of closed
    * sessions that are owed nothing more (their last report is in), revoked
    * ones aside: `completed` after the owner's close, else `abandoned`.
-   * Returns links closed.
+   * `ended_by_person`: only of those a person ended. Returns links closed.
    */
-  closeFinishedLinks(limit: number): Promise<number>;
+  closeFinishedLinks(
+    limit: number,
+    which?: "all" | "ended_by_person",
+  ): Promise<number>;
   /**
    * Linked turns past the link's mark, asked from the web or the API after
    * the link, with no `instruction` row yet; neither cancelled nor

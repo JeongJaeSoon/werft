@@ -70,6 +70,12 @@ describe("에이전트 삭제", () => {
     const zone = await page.findByRole("region", { name: "위험 구역" });
     expectStackGap(zone, "var(--werft-space-section)");
     expectPaneGap(zone);
+    // Nothing between them turns an agent off.
+    expect(
+      within(zone)
+        .getAllByRole("button")
+        .map((button) => button.textContent),
+    ).toEqual(["긴급 정지", "삭제"]);
     const row = within(zone).getByRole("button", { name: "에이전트 삭제" });
     await user.click(row);
     const deleted = () => api.calls.filter((call) => call.method === "DELETE");

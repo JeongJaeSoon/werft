@@ -2,14 +2,15 @@ import type { ApiClient } from "@werft-ai/client";
 import type {
   AuthMeResponse,
   GitHubOAuth,
-  GitHubSettingsConnection,
   GitHubSettingsInstallation,
   GitHubSettingsResponse,
   githubInstallationDetailSchema,
+  ListSlackAppApprovalsResponse,
   MemberActions,
   MemberRefusal,
   MemberRow,
   MemberView,
+  SlackAppApproval,
   WorkspaceRole,
 } from "@werft-ai/contracts";
 import { agentActivationOf } from "@werft-ai/contracts";
@@ -20,6 +21,7 @@ import {
   withQueryScope,
 } from "@werft-ai/core";
 import type { z } from "zod";
+import type { NamedConnection } from "../routes/github-permission-table.ts";
 
 export interface Recorded {
   readonly method: string;
@@ -369,13 +371,66 @@ export function memberMe(): AuthMeResponse {
  * one answers the rest, or their failures show beside its own.
  */
 export const EMPTY_ACCOUNT = {
-  "GET /v1/linked-accounts": () => json(200, { items: [] }),
+  "GET /v1/linked-accounts": () =>
+    json(200, { items: [], linkable_providers: ["slack", "github"] }),
+  "GET /v1/linked-accounts/mcp-servers": () => json(200, { items: [] }),
   "GET /v1/auth/me/login-methods": () =>
     json(200, { methods: [], linkable: [], can_change: true }),
   "GET /v1/auth/me/login-sessions": () => json(200, { sessions: [] }),
   "GET /v1/api-keys": () => json(200, { items: [], next_cursor: null }),
   "GET /v1/administered-agents": () => json(200, { items: [] }),
 };
+
+export const SLACK_APPROVALS = `/v1/workspaces/${WORKSPACE_ID}/slack/app-approvals`;
+
+/**
+ * The approvals as the server answers them for `apps`, given in the order they
+ * are to be approved: the filters narrow the rows, never the counts.
+ */
+export function slackApprovals(
+  apps: readonly SlackAppApproval[],
+  query = new URLSearchParams(),
+  config_token: ListSlackAppApprovalsResponse["config_token"] = "active",
+): ListSlackAppApprovalsResponse {
+  const isLeft = (app: SlackAppApproval) => app.state !== "approved";
+  const count = (state: SlackAppApproval["state"]) =>
+    apps.filter((app) => app.state === state).length;
+  const missing = new Map<
+    string,
+    ListSlackAppApprovalsResponse["missing_features"][number]
+  >();
+  for (const { feature, scopes } of apps.flatMap((app) => app.missing_features))
+    missing.set(feature, {
+      feature,
+      scopes,
+      apps: (missing.get(feature)?.apps ?? 0) + 1,
+    });
+  const state = query.get("state");
+  const feature = query.get("feature");
+  const q = query.get("q")?.toLowerCase() ?? "";
+  const matched = apps.filter(
+    (app) =>
+      (!state || (state === "left" ? isLeft(app) : app.state === state)) &&
+      (!feature ||
+        app.missing_features.some((one) => one.feature === feature)) &&
+      `${app.agent.name} ${app.team_name}`.toLowerCase().includes(q),
+  );
+  const from = (Number(query.get("page") ?? 1) - 1) * 12;
+  const approved = apps.flatMap((app) => app.last_approved ?? []);
+  return {
+    items: matched.slice(from, from + 12),
+    total: matched.length,
+    counts: {
+      needs_approval: count("needs_approval"),
+      unfinished: count("unfinished"),
+      approved: count("approved"),
+    },
+    missing_features: [...missing.values()],
+    next: apps.find(isLeft) ?? null,
+    last_approved: approved.sort((a, b) => b.at.localeCompare(a.at))[0] ?? null,
+    config_token,
+  };
+}
 
 export const GITHUB_SETTINGS = `/v1/workspaces/${WORKSPACE_ID}/github-settings`;
 
@@ -430,8 +485,8 @@ export const REVIEWER_CONNECTION = "1a2b3c4d-0000-4000-8000-00000000000b";
 
 /** An author App read from GitHub with its key taken, installed nowhere. */
 export function githubConnection(
-  over: Partial<GitHubSettingsConnection> = {},
-): GitHubSettingsConnection {
+  over: Partial<NamedConnection> = {},
+): NamedConnection {
   return {
     connection_id: AUTHOR_CONNECTION,
     role: "author",

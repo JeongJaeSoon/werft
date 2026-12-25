@@ -25,6 +25,7 @@ import {
   uninstalledImageEngines,
 } from "@werft-ai/platform";
 import { installedDescriptors } from "@werft-ai/runtime-codecs";
+import { DEFAULT_MAX_WORKSPACE_BUNDLE_BYTES } from "@werft-ai/runtime-core";
 import { DEFAULT_MAX_GIT_MEMORY_BYTES } from "@werft-ai/storage";
 import {
   bakeValues,
@@ -144,14 +145,23 @@ describe("app Dockerfiles", () => {
       expect(source).toMatch(
         /^FROM deps AS pruned\nRUN --mount=type=bind,source=scripts\/image-prune\.sh,target=\/tmp\/image-prune\.sh \\\n {2}sh \/tmp\/image-prune\.sh --delete \/app$/m,
       );
-      expect(source).toContain(
-        "COPY --from=pruned --chown=1000:1000 /app /app",
+      expect(source).toMatch(
+        /^COPY --from=pruned (--chown=1000:1000 )?\/app \/app$/m,
       );
-      expect(source).not.toContain(
-        "COPY --from=deps --chown=1000:1000 /app /app",
-      );
+      expect(source).not.toMatch(/^COPY --from=deps .*\/app \/app$/m);
     },
   );
+
+  // Its tree is root's: the user the apps run as cannot change it. The image
+  // smoke lists every path that user can write.
+  test("the control-host image gives its app user no file of its own", () => {
+    expect(
+      basePins["control-host"].source.match(/^.*(--chown|\bchown\b).*$/gm),
+    ).toBeNull();
+    expect(read(".github/scripts/image-smoke.sh")).toContain(
+      'assert_writable_paths "$image"',
+    );
+  });
 
   test("the control-host local target adds back only testkit and the demo tools", () => {
     const source = basePins["control-host"].source;
@@ -160,8 +170,8 @@ describe("app Dockerfiles", () => {
       source.indexOf("FROM runtime AS release"),
     );
     expect(local.match(/^(COPY|RUN) .*$/gm)).toEqual([
-      "COPY --from=deps --chown=1000:1000 /app/packages/testkit /app/packages/testkit",
-      "COPY --from=deps --chown=1000:1000 /app/apps/control-host/src/cli/demo-accounts.ts /app/apps/control-host/src/cli/demo-data.ts /app/apps/control-host/src/cli/",
+      "COPY --from=deps /app/packages/testkit /app/packages/testkit",
+      "COPY --from=deps /app/apps/control-host/src/cli/demo-accounts.ts /app/apps/control-host/src/cli/demo-data.ts /app/apps/control-host/src/cli/",
       // fake-git's App key file, on a volume or emptyDir mounted over it.
       "RUN install -d -o 1000 -g 1000 -m 0700 /var/lib/fake-github",
     ]);
@@ -225,6 +235,15 @@ describe("app Dockerfiles", () => {
     expect(dockerignore).toContain("!docs/api/scalar.js");
   });
 
+  test("the control-host image carries the picture its API sends to Slack", () => {
+    expect(basePins["control-host"].source).toContain(
+      "COPY assets/branding/werft-face-512.png ./assets/branding/",
+    );
+    expect(read("apps/control-host/src/wiring/slack-system-app.ts")).toContain(
+      '"../../../../assets/branding/werft-face-512.png"',
+    );
+  });
+
   test("the egress proxy image copies its own code and the system files it imports, which needs no install", () => {
     // The Dockerfile has no `bun install`; a dependency added to the proxy
     // must add one (and the deps stage the other apps have) with it.
@@ -239,13 +258,17 @@ describe("app Dockerfiles", () => {
         ...read(`${proxy}/${file}`).matchAll(/"@werft-ai\/system([^"]*)"/g),
       ])
       .map((match) => `packages/system/src${match[1]}.ts`);
-    const system = [...new Set(imported)].sort();
-    // What a copied file imports is not copied with it.
-    for (const file of system) {
-      for (const [, from] of read(file).matchAll(/from "([^"]+)"/g)) {
-        expect(from).toStartWith("node:");
+    // What a copied file imports beside it is copied too. A Set visits what is
+    // added to it on the way.
+    const files = new Set(imported);
+    for (const file of files) {
+      for (const [, from = ""] of read(file).matchAll(/from "([^"]+)"/g)) {
+        if (from.startsWith("./"))
+          files.add(`packages/system/src/${from.slice(2)}`);
+        else expect(from).toStartWith("node:");
       }
     }
+    const system = [...files].sort();
     const source = basePins["egress-proxy"].source;
     expect(source.match(/^RUN .*$/gm)).toEqual([
       "RUN apt-get update --error-on=any \\",
@@ -951,15 +974,17 @@ describe("compose and workflow agree with the Dockerfiles", () => {
   );
 
   test("the API's memory limit and git cap are set side by side", () => {
-    expect(apiBlock).toContain("mem_limit: $" + "{API_MEMORY_MB:-7168}m");
+    expect(apiBlock).toContain("mem_limit: $" + "{API_MEMORY_MB:-8192}m");
+    expect(apiBlock).toContain("- /tmp:uid=1000,gid=1000,size=1536m");
     expect(apiBlock).toContain(
       "CHECKPOINT_GIT_MEMORY_MB: $" + "{CHECKPOINT_GIT_MEMORY_MB:-1536}",
     );
-    // The budget comment in compose is arithmetic over these two defaults.
+    // The budget comment in compose is arithmetic over these defaults.
     expect(DEFAULT_MAX_GIT_MEMORY_BYTES).toBe(1536 * 1024 * 1024);
     expect(DEFAULT_MAX_CONCURRENT_BUNDLE_VERIFICATIONS).toBe(2);
+    expect(DEFAULT_MAX_WORKSPACE_BUNDLE_BYTES).toBe(256 * 1024 * 1024);
     const example = read(EXAMPLE_ENV_PATH);
-    expect(example).toContain("API_MEMORY_MB=7168");
+    expect(example).toContain("API_MEMORY_MB=8192");
     expect(example).toContain("CHECKPOINT_GIT_MEMORY_MB=1536");
   });
 
@@ -3933,6 +3958,8 @@ type ComposeService = {
   read_only?: boolean;
   cap_drop?: string[];
   security_opt?: string[];
+  tmpfs?: string[];
+  user?: string;
   mem_limit?: string;
   ulimits?: { nofile?: { soft?: number; hard?: number } };
 };
@@ -3975,21 +4002,10 @@ describe("the conversation runtime in compose", () => {
   const layers = [...LOCAL_LAYERS, FAKE_MODEL];
   const on = layeredServices<RuntimeService>([...layers, CONVERSATION_RUNTIME]);
 
-  test("is off unless the overlay is laid over the stack, which sets no bearer of its own", () => {
+  test("is off unless the overlay is laid over the stack", () => {
     expect(runtime?.profiles).toEqual(["conversation-runtime"]);
-    const off = layeredServices<RuntimeService>(layers);
-    expect(off.api?.environment?.CONVERSATION_RUNTIME_TOKEN).toBe(
-      "$" + "{CONVERSATION_RUNTIME_TOKEN:-}",
-    );
     // The overlay resets the profile away.
     expect(on["conversation-runtime"]?.profiles).toEqual([]);
-    // No default both sides would share: the runtime enrols for its own.
-    expect(on.api?.environment?.CONVERSATION_RUNTIME_TOKEN).toBe(
-      "$" + "{CONVERSATION_RUNTIME_TOKEN:-}",
-    );
-    expect(
-      on["conversation-runtime"]?.environment?.CONVERSATION_RUNTIME_TOKEN,
-    ).toBe(on.api?.environment?.CONVERSATION_RUNTIME_TOKEN);
   });
 
   test("runs one container unless CONVERSATION_RUNTIME_REPLICAS asks for more", () => {
@@ -3997,25 +4013,13 @@ describe("the conversation runtime in compose", () => {
     expect(deploy?.replicas).toBe("$" + "{CONVERSATION_RUNTIME_REPLICAS:-1}");
   });
 
-  test("the single-server env example names the settings the runtime reads, and no bearer line", () => {
+  test("the single-server env example has no runtime bearer line", () => {
     const example = readFileSync(
       join(root, "infra/test-ops.env.example"),
       "utf8",
     );
-    const read = JSON.stringify(on["conversation-runtime"]?.environment);
-    const names = [...read.matchAll(/\$\{(CONVERSATION_[A-Z_]+)/g)].map(
-      (match) => match[1],
-    );
     // A boolean, so a failure does not print the file.
-    const has = (name: string) =>
-      new RegExp(`^#? ?${name}=`, "m").test(example);
-    // The bearer is optional and a new installation needs none: not offered.
-    const bearer = "CONVERSATION_RUNTIME_TOKEN";
-    expect(names).toContain(bearer);
-    expect(names.filter((name) => name !== bearer && !has(name ?? ""))).toEqual(
-      [],
-    );
-    expect(has(bearer)).toBe(false);
+    expect(/^#? ?CONVERSATION_RUNTIME_TOKEN/m.test(example)).toBe(false);
   });
 
   test("runs the worker image on its conversation entry point, locked down, with no volume, port or key", () => {
@@ -4050,11 +4054,10 @@ describe("the conversation runtime in compose", () => {
         ?.split(","),
     ).toContain("ro");
     expect(runtime?.ports).toBeUndefined();
-    // Its bearer and where the API and the proxy are; no provider, repository,
+    // Where the API and the proxy are; no bearer, provider, repository,
     // database or master key in any layer.
     for (const service of [runtime, on["conversation-runtime"]]) {
       expect(Object.keys(service?.environment ?? {}).sort()).toEqual([
-        "CONVERSATION_RUNTIME_TOKEN",
         "CONVERSATION_TOPICS_DIR",
         "HTTPS_PROXY",
         "HTTP_PROXY",
@@ -4241,6 +4244,36 @@ describe("compose publishes nothing beyond loopback and runs pinned images", () 
       "$" + "{EGRESS_PROXY_IMAGE:-werft-egress-proxy:dev}",
     );
     expect(proxy?.volumes).toBeUndefined();
+  });
+
+  // Read off the running containers too: tests/compose-scenes/confinement.scene.ts.
+  test("every control-host role runs on a read-only root, with no capability and /tmp alone to write", () => {
+    for (const [name, tmp] of Object.entries({
+      migrate: "256m",
+      api: "1536m",
+      scheduler: "256m",
+      reconciler: "256m",
+      maintenance: "256m",
+      slack: "256m",
+    })) {
+      const service = services[name];
+      expect({
+        name,
+        read_only: service?.read_only,
+        cap_drop: service?.cap_drop,
+        security_opt: service?.security_opt,
+        tmpfs: service?.tmpfs,
+        // The scheduler alone is root: it holds the Docker socket.
+        user: service?.user,
+      }).toEqual({
+        name,
+        read_only: true,
+        cap_drop: ["ALL"],
+        security_opt: ["no-new-privileges:true"],
+        tmpfs: [`/tmp:uid=1000,gid=1000,size=${tmp}`],
+        user: name === "scheduler" ? "0:0" : undefined,
+      });
+    }
   });
 
   test("the egress proxy is held to what a worker is, and its memory is bounded", () => {

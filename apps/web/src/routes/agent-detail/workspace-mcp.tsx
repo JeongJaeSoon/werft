@@ -92,7 +92,9 @@ export function AgentWorkspaceMcp({ agentId }: { readonly agentId: string }) {
       kind: "error",
       text: isMessageKey(key)
         ? t(key)
-        : refusalText(t, error, "agent.manage", role),
+        : isApiError(error, "VERSION_MISMATCH")
+          ? t("workspaceMcp.error.VERSION_MISMATCH")
+          : refusalText(t, error, "agent.manage", role),
     });
     await cache.invalidateQueries({
       queryKey: agentWorkspaceMcpKey(client, agentId),
@@ -139,20 +141,21 @@ export function AgentWorkspaceMcp({ agentId }: { readonly agentId: string }) {
     }
   >({
     mutationFn: async ({ server, tool, blocked }) => {
-      const now = (await latest()).find(
-        (item) => item.server_id === server.server_id,
-      );
+      const { tools } =
+        (await latest()).find((item) => item.server_id === server.server_id) ??
+        server;
+      const blocks = (names: (of: (typeof tools)[number]) => boolean) =>
+        Object.fromEntries(
+          tools.filter(names).map(({ name }) => [name, "block" as const]),
+        );
       return unwrap(
         client.PUT("/v1/agents/{id}/mcp/workspace-servers/{server_id}/tools", {
           params: { path: { id: agentId, server_id: server.server_id } },
           body: {
-            tool_choices: Object.fromEntries(
-              (now ?? server).tools
-                .filter(({ name, agent_blocked }) =>
-                  name === tool ? blocked : agent_blocked,
-                )
-                .map(({ name }) => [name, "block" as const]),
+            tool_choices: blocks(({ name, agent_blocked }) =>
+              name === tool ? blocked : agent_blocked,
             ),
+            expected_tool_choices: blocks((of) => of.agent_blocked),
           },
         }),
       );
@@ -278,12 +281,16 @@ function ServerRow({
 }) {
   const { t } = useI18n();
   const blocked = server.tools.filter((tool) => tool.agent_blocked).length;
-  const caveat =
-    server.state === "none"
-      ? t("agentWorkspaceMcp.notConnected")
-      : server.state === "needs_reauth"
-        ? t("agentWorkspaceMcp.needsReauth")
-        : null;
+  const caveat = server.unchecked
+    ? t("workspaceMcp.unchecked.agent")
+    : // The agent's own account brings its tools without the workspace's.
+      server.agent_connection?.state === "active"
+      ? null
+      : server.state === "none"
+        ? t("agentWorkspaceMcp.notConnected")
+        : server.state === "needs_reauth"
+          ? t("agentWorkspaceMcp.needsReauth")
+          : null;
   return (
     <RowListItem>
       <RowLines>
@@ -291,12 +298,20 @@ function ServerRow({
           <Text as="span" weight="medium" className="wrap-anywhere">
             <Code size="inherit">{server.name}</Code>
           </Text>
-          <StatusText status={STATE_DOT[server.state]}>
-            {t(`workspaceMcp.state.${server.state}`)}
-          </StatusText>
+          {server.unchecked ? (
+            <StatusText status="wait">
+              {t("workspaceMcp.unchecked.check")}
+            </StatusText>
+          ) : (
+            <StatusText status={STATE_DOT[server.state]}>
+              {t(`workspaceMcp.state.${server.state}`)}
+            </StatusText>
+          )}
         </div>
         <Text as="span" variant="meta" className="wrap-anywhere">
-          {t("workspaceMcp.tools", { count: String(server.tool_count) })}
+          {server.unchecked
+            ? t("workspaceMcp.unchecked.toolsUnread")
+            : t("workspaceMcp.tools", { count: String(server.tool_count) })}
           {blocked > 0
             ? ` · ${t("agentWorkspaceMcp.tools.blockedCount", { count: blocked })}`
             : ""}
@@ -317,12 +332,14 @@ function ServerRow({
           </Text>
         ) : null}
         {connection}
-        <AgentWorkspaceMcpTools
-          server={server}
-          locked={locked}
-          busy={busy}
-          onBlock={onBlock}
-        />
+        {server.unchecked ? null : (
+          <AgentWorkspaceMcpTools
+            server={server}
+            locked={locked}
+            busy={busy}
+            onBlock={onBlock}
+          />
+        )}
       </RowLines>
       <Switch
         aria-label={t("agentWorkspaceMcp.toggle", { name: server.name })}

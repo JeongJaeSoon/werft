@@ -43,17 +43,17 @@ export {
   sessionNoticeLocale,
 } from "./notice-locale.ts";
 export { threadLinkSession } from "./session-links.ts";
+export { slackAppCanSql } from "./slack-app-features.ts";
 export { destroyAgentSlackAppSecrets } from "./slack-apps.ts";
 export { endCarriedEvent } from "./slack-inbound-events.ts";
 export { closeHeldOfFailedMirror } from "./slack-input-holds.ts";
 export {
-  agentAppDmOpenGranted,
   agentAppInstallJoin,
   agentInstalledIn,
   requeueInputMirror,
-  SLACK_DM_OPEN_SCOPE,
   slackDmTurnedOff,
 } from "./slack-input-mirrors.ts";
+export { readSlackOutboxState } from "./slack-outbox-due.ts";
 export { renameOutboxSources } from "./slack-outbox-entry.ts";
 export {
   dropSlackPostAuthors,

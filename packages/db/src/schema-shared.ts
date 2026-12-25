@@ -86,6 +86,14 @@ export const GRANT_ACTION_RESOURCE_KINDS: Record<
   "artifact.read": ["artifact", "session"],
   "delivery.send": ["session", "session_link", "surface_binding"],
 };
+/** The receipts a person is told of, in Slack or by a notice in the console. */
+export const MEMBER_NOTICE_RECEIPT_OPERATIONS = [
+  "revoke_api_key",
+  "transfer_primary_owner",
+  "set_primary_owner",
+  "disconnect_slack_system_app",
+  "delete_slack_app",
+] as const;
 export const sqlList = (values: readonly string[]) =>
   values.map((value) => `'${value}'`).join(",");
 export const textArrayLiteral = (values: readonly string[]) =>

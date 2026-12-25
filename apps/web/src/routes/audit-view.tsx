@@ -50,6 +50,7 @@ import { type ReactNode, useRef, useState } from "react";
 import { agentsQuery, queryKeys, scopedKey } from "../api/queries.ts";
 import { useMe } from "../auth/guard.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
+import { NoPrimaryOwner } from "../components/no-primary-owner.tsx";
 import { PHONE_LINE, PHONE_ROW } from "../components/stacked-cells.ts";
 import { StatusScreen } from "../components/status-screen.tsx";
 import { errorKey, type MessageKey, useI18n } from "../i18n/i18n.tsx";
@@ -126,25 +127,16 @@ export function AuditViewScreen() {
 
 function NotPrimaryOwner() {
   const { t } = useI18n();
-  const { client } = useWerft();
-  const members = useQuery({
-    queryKey: scopedKey(client, "audit-view", "primary-owner"),
-    queryFn: () =>
-      unwrap(
-        client.GET("/v1/members", { params: { query: { limit: 100 } } }),
-      ) as Promise<ListMembersResponse>,
-    retry: false,
-  });
-  if (members.isPending) return <StatusScreen kind="loading" />;
-  const name = members.data?.items.find(
-    (member) => member.primary_owner,
-  )?.display_name;
+  const name = useMe()?.workspace_primary_owner?.display_name;
   return (
-    <Text>
-      {name
-        ? t("auditView.onlyPrimaryNamed", { name })
-        : t("auditView.onlyPrimary")}
-    </Text>
+    <>
+      <Text>
+        {name
+          ? t("auditView.onlyPrimaryNamed", { name })
+          : t("auditView.onlyPrimary")}
+      </Text>
+      <NoPrimaryOwner />
+    </>
   );
 }
 
@@ -632,16 +624,36 @@ function SlackLink({ url }: { readonly url: string }) {
   );
 }
 
+type AuthorKind = AuditReadResponse["turns"]["items"][number]["author_kind"];
+
+const AUTHOR = {
+  guest: "auditView.author.guest",
+  external: "auditView.author.external",
+  unconfirmed: "auditView.author.unconfirmed",
+} as const satisfies Record<
+  Exclude<NonNullable<AuthorKind>, "member">,
+  MessageKey
+>;
+
 function Block({
   label,
+  author,
   children,
 }: {
   readonly label: string;
+  /** Who wrote it in Slack. A member of the company gets no badge. */
+  readonly author?: AuthorKind;
   readonly children: ReactNode;
 }) {
+  const { t } = useI18n();
   return (
     <div className="flex min-w-0 flex-col gap-1">
-      <Text variant="meta">{label}</Text>
+      <div className="flex flex-wrap items-center gap-2">
+        <Text variant="meta">{label}</Text>
+        {author && author !== "member" ? (
+          <Badge>{t(AUTHOR[author])}</Badge>
+        ) : null}
+      </div>
       <div className="whitespace-pre-wrap [overflow-wrap:anywhere]">
         {children}
       </div>
@@ -651,6 +663,17 @@ function Block({
 
 const CARD =
   "flex min-w-0 flex-col gap-3 rounded-card border border-border bg-card p-4";
+
+const RESULT_WITHHELD = {
+  personal_connection: "auditView.toolPersonal",
+  connection_not_recorded: "auditView.toolUnrecorded",
+  may_hold_personal: "auditView.toolMayHold",
+} as const satisfies Record<
+  NonNullable<
+    AuditToolCallsResponse["calls"][number]["result_withheld"]
+  >["reason"],
+  MessageKey
+>;
 
 /**
  * One turn's tool inputs and results, read the first time it is unfolded.
@@ -663,7 +686,7 @@ function ToolBodies({
   readonly opened: Opened;
   readonly turnId: string;
 }) {
-  const { t } = useI18n();
+  const { locale, t } = useI18n();
   const { client } = useWerft();
   const [asked, setAsked] = useState(false);
   const read = useQuery({
@@ -734,6 +757,20 @@ function ToolBodies({
                 </CodeBlock>
               </>
             ) : null}
+            {call.result_withheld ? (
+              <>
+                <Text variant="meta">
+                  {t(
+                    call.result_withheld.is_error
+                      ? "auditView.toolFailed"
+                      : "auditView.toolResult",
+                  )}
+                  {" · "}
+                  {formatTimestamp(call.result_withheld.at, locale)}
+                </Text>
+                <Text>{t(RESULT_WITHHELD[call.result_withheld.reason])}</Text>
+              </>
+            ) : null}
           </div>
         ))}
         {read.data?.truncated ? (
@@ -770,7 +807,7 @@ function SessionPage({
         // An api before this field sends no `tools`.
         <article key={turn.turn_id} className={CARD}>
           <Text variant="meta">{formatTimestamp(turn.created_at, locale)}</Text>
-          <Block label={t("auditView.instruction")}>
+          <Block label={t("auditView.instruction")} author={turn.author_kind}>
             {turn.message_hidden ? t("auditView.hidden") : turn.message}
           </Block>
           {turn.source_deleted_at && !turn.message_hidden ? (
@@ -861,7 +898,11 @@ function ConversationPage({
         {formatTimestamp(item.turn.started_at, locale)}
       </Text>
       {item.messages.map((message) => (
-        <Block key={message.id} label={t("auditView.instruction")}>
+        <Block
+          key={message.id}
+          label={t("auditView.instruction")}
+          author={message.author_kind}
+        >
           <Body
             body={message.body}
             state={message.body_state}
@@ -875,7 +916,10 @@ function ConversationPage({
         </Block>
       ))}
       {item.slack_only ? (
-        <Block label={t("auditView.instruction")}>
+        <Block
+          label={t("auditView.instruction")}
+          author={item.slack_only.author_kind}
+        >
           <Body
             body={item.slack_only.body}
             state={item.slack_only.body_state}

@@ -97,7 +97,10 @@ function harness(
       settings: {},
       createdAt: new Date(),
       primaryOwnerUserId: null,
+      primaryOwnerName: null,
     }),
+    keysRevokedByAdmin: async () => [],
+    primaryOwnerGivenBy: async () => null,
   } as unknown as IdentityStore;
   const provider: LoginProvider = {
     id: PROVIDER_ID,

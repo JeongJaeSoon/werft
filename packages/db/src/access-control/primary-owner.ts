@@ -1,14 +1,26 @@
 import { parseRequestId } from "@werft-ai/contracts";
 import type {
+  NoticesEnded,
+  PrimaryOwnerGiven,
   TransferPrimaryOwnerInput,
   TransferPrimaryOwnerResult,
 } from "@werft-ai/platform";
-import { and, desc, eq, gt, inArray, isNull } from "drizzle-orm";
+import {
+  and,
+  desc,
+  eq,
+  gt,
+  inArray,
+  isNotNull,
+  isNull,
+  sql,
+} from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { receipts, users, workspaces } from "../schema.ts";
 import * as receiptWrites from "../sessions/index.ts";
 import { adminBySignIn } from "./login-settings.ts";
 import { lockPeople, namePrimaryOwner } from "./people-locks.ts";
+import { reauthReceiptId, reauthRefusal } from "./reauth.ts";
 
 export type OperatorPrimaryOwnerResult =
   | {
@@ -44,19 +56,19 @@ export async function transferPrimaryOwner(
     if ((await lockOwnerName(tx, workspaceId)) !== fromUserId) {
       return { outcome: "not_primary_owner" };
     }
-    const [sender] = await tx
-      .select({ passwordHash: users.passwordHash })
-      .from(users)
-      .where(eq(users.id, fromUserId));
-    if (sender?.passwordHash !== input.fromPasswordHash) {
-      return { outcome: "sender_changed" };
-    }
+    const refusal = await reauthRefusal(
+      tx,
+      fromUserId,
+      input.proof,
+      receiptWrites.receiptExists,
+    );
+    if (refusal) return { outcome: refusal };
     const to = people.find((person) => person.userId === toUserId);
     if (!to?.live || to.role !== "admin") return { outcome: "not_live_admin" };
     if (toUserId === fromUserId) return { outcome: "transferred" };
     await namePrimaryOwner(tx, workspaceId, toUserId);
     await receiptWrites.insertRequestReceipt(tx, {
-      id: input.receiptId,
+      id: reauthReceiptId(input.proof),
       ownerId: workspaceId,
       requestId: parseRequestId(input.requestId),
       operation: "transfer_primary_owner",
@@ -105,6 +117,65 @@ export async function primaryOwnerNamedAt(
   return latest && result?.user_id === userId && result.via !== "upgrade"
     ? latest.at
     : null;
+}
+
+// What the console tells one person of, read from the receipts. Each operation
+// is written out for the partial index over these receipts.
+
+/** The person's own last transfer of the role; the operator's is not theirs. */
+export async function primaryOwnerGivenBy(
+  db: Database,
+  workspaceId: string,
+  userId: string,
+  since: Date,
+): Promise<PrimaryOwnerGiven | null> {
+  const [given] = await db
+    .select({
+      at: receipts.createdAt,
+      toName: users.displayName,
+      hasPassword: sql<boolean>`(SELECT ${isNotNull(sql`f.password_hash`)}
+        FROM users f WHERE f.id = ${userId}::uuid)`,
+    })
+    .from(receipts)
+    .innerJoin(users, sql`${users.id}::text = ${receipts.result} ->> 'user_id'`)
+    .where(
+      and(
+        eq(receipts.ownerId, workspaceId),
+        gt(receipts.createdAt, since),
+        sql`${receipts.operation} = 'transfer_primary_owner'`,
+        sql`${receipts.result} ->> 'previous_user_id' = ${userId}`,
+      ),
+    )
+    .orderBy(desc(receipts.createdAt), desc(receipts.id))
+    .limit(1);
+  return given ?? null;
+}
+
+/** By a disconnect, by deleting the app, or by Slack ending its token. */
+export async function noticesEndedByOthers(
+  db: Database,
+  workspaceId: string,
+  userId: string,
+  since: Date,
+): Promise<NoticesEnded | null> {
+  const actor = sql`${receipts.actor} ->> 'actor_user_id'`;
+  const [ended] = await db
+    .select({ at: receipts.createdAt, byName: users.displayName })
+    .from(receipts)
+    .leftJoin(users, sql`${users.id}::text = ${actor}`)
+    .where(
+      and(
+        eq(receipts.ownerId, workspaceId),
+        gt(receipts.createdAt, since),
+        sql`(${receipts.operation} = 'disconnect_slack_system_app'
+          OR (${receipts.operation} = 'delete_slack_app'
+            AND ${receipts.result} ->> 'notices_ended' = 'true'))`,
+        sql`${actor} IS DISTINCT FROM ${userId}`,
+      ),
+    )
+    .orderBy(desc(receipts.createdAt), desc(receipts.id))
+    .limit(1);
+  return ended ?? null;
 }
 
 /**

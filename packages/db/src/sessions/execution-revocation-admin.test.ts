@@ -4,10 +4,11 @@ import {
   createTempDatabase,
   testDatabaseUrl,
 } from "@werft-ai/testkit/postgres";
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, eq, inArray } from "drizzle-orm";
 import { drizzle as drizzlePostgres } from "drizzle-orm/node-postgres";
 import { drizzle } from "drizzle-orm/pglite";
 import { Pool } from "pg";
+import { createPostgresSessionControl } from "../index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import {
@@ -20,6 +21,7 @@ import {
   workspaces,
 } from "../schema.ts";
 import { testWorkerGateway } from "../testing/gateway.ts";
+import { confirmExecutionGone } from "../testing/launches.ts";
 import { newPartitionedSession, sessionClaim } from "../testing/sessions.ts";
 import { testSessionCatalog } from "../testing/spec-pins.ts";
 import {
@@ -393,5 +395,83 @@ for (const engine of ENGINES) {
         await store.restore({ workspaceId, sessionId, reason: "r", now }),
       ).toEqual({ outcome: "execution_unconfirmed", executionId });
     });
+
+    for (const [end, state] of [
+      ["terminateAtomic", "closed"],
+      ["closeAtomic", "closing"],
+    ] as const) {
+      test(`a ${state} session is covered while an execution is bound to it, and not after`, async () => {
+        const ownerId = crypto.randomUUID();
+        const { sessionId, claimed, executionId } = await sessionClaim(
+          db,
+          testWorkerGateway(db, CATALOG),
+          { ownerId },
+        );
+        const admission = async () => {
+          const [row] = await db
+            .select()
+            .from(sessions)
+            .where(eq(sessions.id, sessionId));
+          return { state: row?.admissionState, revision: row?.revision ?? -1 };
+        };
+        const ended = await createPostgresSessionControl(db)[end]({
+          principal: { ownerId },
+          sessionId,
+          idempotencyKey: crypto.randomUUID(),
+          payloadHash: "end",
+          expectedRevision: (await admission()).revision,
+          reason: null,
+          now: new Date(),
+        });
+        if (ended.outcome !== "accepted") throw new Error(ended.outcome);
+        expect((await admission()).state).toBe(state);
+
+        const revoke = () =>
+          revokeExecutionAtomic(db, {
+            sessionId,
+            reason: "r",
+            now: new Date(),
+          });
+        expect(await revoke()).toMatchObject({
+          outcome: "revoked",
+          receiptStatus: "accepted",
+        });
+        const tokens = await db
+          .select({ revokedAt: workerCredentials.revokedAt })
+          .from(workerCredentials)
+          .where(eq(workerCredentials.attemptId, claimed.attempt_id));
+        expect(tokens.length).toBeGreaterThan(0);
+        expect(tokens.filter(({ revokedAt }) => revokedAt === null)).toEqual(
+          [],
+        );
+        // It still ends as it was asked to.
+        expect((await admission()).state).toBe(state);
+        await confirmExecutionGone(db, executionId);
+        expect((await admission()).state).toBe("closed");
+        const settled = await db
+          .select({ operation: receipts.operation, status: receipts.status })
+          .from(receipts)
+          .where(
+            inArray(receipts.operation, [
+              "terminate",
+              "close",
+              "revoke_execution",
+            ]),
+          );
+        expect(settled.map(({ status }) => status)).toEqual([
+          "succeeded",
+          "succeeded",
+        ]);
+        await db
+          .update(sessions)
+          .set({
+            executionRevokedAt: null,
+            executionRevokedReason: null,
+            executionRevokedBy: null,
+          })
+          .where(eq(sessions.id, sessionId));
+        expect((await revoke()).outcome).toBe("closed");
+      });
+    }
   });
 }

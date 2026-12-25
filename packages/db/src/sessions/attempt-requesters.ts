@@ -1,5 +1,6 @@
 import {
   type PushRoot,
+  type ReceiptActor,
   ROOTED_REQUESTER_METHODS,
   requesterAuthSchema,
   type SlackUserKind,
@@ -86,6 +87,27 @@ function askerOf(turn: AskedTurn): Asker {
         requesterId: root.requester_id,
         requesterAuth: root.requester_auth ?? null,
       });
+}
+
+/** A turn of the agent's own that names no `root` whose request it carries. */
+const isAgentsOwn = ({ requesterKind, requesterAuth }: AskedTurn) =>
+  requesterKind === "agent" &&
+  !ROOTED_REQUESTER_METHODS.has(
+    (requesterAuth as { method?: unknown } | null)?.method,
+  );
+
+/**
+ * Who had a turn that ended unknown run again as this one, or as its `root`:
+ * null when that was not kept, undefined when nobody had.
+ */
+export function recovererOf(
+  turn: Pick<AskedTurn, "requesterAuth"> | undefined,
+): ReceiptActor | null | undefined {
+  const { data } = requesterAuthSchema.safeParse(turn?.requesterAuth);
+  if (data?.recovered_by !== undefined) return data.recovered_by;
+  return data?.method === "push_decision" || data?.method === "wait"
+    ? recovererOf({ requesterAuth: data.root?.requester_auth ?? null })
+    : undefined;
 }
 
 /**
@@ -227,17 +249,22 @@ async function voicesOf<Turn extends AskedTurn & { id?: number }>(
   const askers = asked.map((turn) => ({ by: "asker" as const, turn }));
   const ids = asked.flatMap((turn) => turn.id ?? []);
   if (ids.length === 0) return askers;
-  const written = rowsOf<{ author: unknown; turn_id: string | null }>(
-    await db.execute(sql`
-      SELECT DISTINCT author,
-        CASE WHEN author->>'standing' = 'unrecorded' THEN t.id END AS turn_id
-      FROM turns t CROSS JOIN LATERAL jsonb_array_elements(COALESCE(
-        t.text_authors,
-        CASE WHEN ${beforePostAuthors(sql`t.created_at`)}
-          THEN ${JSON.stringify([UNRECORDED_AUTHOR])}::jsonb
-          ELSE ${JSON.stringify([UNKNOWN_AUTHOR])}::jsonb END)) author
-      WHERE t.id = ANY(${sql.param(ids)}::bigint[])`),
-  );
+  const written: { author: unknown; turn_id: string | null }[] = [];
+  for (const some of inParts(ids, TURNS_AT_ONCE)) {
+    written.push(
+      ...rowsOf<(typeof written)[number]>(
+        await db.execute(sql`
+          SELECT DISTINCT author,
+            CASE WHEN author->>'standing' = 'unrecorded' THEN t.id END AS turn_id
+          FROM turns t CROSS JOIN LATERAL jsonb_array_elements(COALESCE(
+            t.text_authors,
+            CASE WHEN ${beforePostAuthors(sql`t.created_at`)}
+              THEN ${JSON.stringify([UNRECORDED_AUTHOR])}::jsonb
+              ELSE ${JSON.stringify([UNKNOWN_AUTHOR])}::jsonb END)) author
+          WHERE t.id = ANY(${sql.param(some)}::bigint[])`),
+      ),
+    );
+  }
   const answered = rowsOf<{
     user_id: string | null;
     kind: PersonKind | null;
@@ -253,7 +280,7 @@ async function voicesOf<Turn extends AskedTurn & { id?: number }>(
   );
   return [
     ...askers,
-    ...written.flatMap(({ author, turn_id }) =>
+    ...eachOnce(written).flatMap(({ author, turn_id }) =>
       textAuthorsOf([author]).map((one) => ({
         by: "writer" as const,
         author: one,
@@ -303,10 +330,12 @@ type Who = { kind: string | null; id: string | null; team: string | null };
  * counts an array given to it, and judging a person is guessed at some 200.
  */
 const AT_ONCE = 200;
+/** The same of turns whose writers are read, each guessed at some 15. */
+const TURNS_AT_ONCE = 5_000;
 
-function* inParts<T>(rows: readonly T[]) {
-  for (let at = 0; at < rows.length; at += AT_ONCE) {
-    yield rows.slice(at, at + AT_ONCE);
+function* inParts<T>(rows: readonly T[], size = AT_ONCE) {
+  for (let at = 0; at < rows.length; at += size) {
+    yield rows.slice(at, at + size);
   }
 }
 
@@ -369,13 +398,7 @@ export async function askedInsideAgent(
     ) {
       byRoutine = true;
     } else if (voice.by === "asker") {
-      const { requesterKind, requesterAuth } = voice.turn;
-      if (
-        requesterKind !== "agent" ||
-        ROOTED_REQUESTER_METHODS.has(
-          (requesterAuth as { method?: unknown } | null)?.method,
-        )
-      ) {
+      if (!isAgentsOwn(voice.turn)) {
         named.push({ ...askerOf(voice.turn), team: null });
       }
     } else if (voice.by === "answerer") {
@@ -551,6 +574,15 @@ export async function carryingOnNeedsPerson(
 }
 
 /**
+ * The number of the turn `t` goes on from, null when what it names is not a
+ * number as a turn's is written. A number, so that turn is looked up: compared
+ * as text, every turn before `t` is read for it.
+ */
+const CARRIED_FROM = sql`CASE
+  WHEN t.requester_auth #>> '{carried_from,turn}' ~ '^(0|[1-9][0-9]{0,17})$'
+  THEN (t.requester_auth #>> '{carried_from,turn}')::bigint END`;
+
+/**
  * The turns of the session `named` picks out, as rows of `own`, and the turns
  * whose input they carry. Three of them count a turn before: the agent's own
  * counts the last input before it that was not the agent's (`causeOfTurn`), one
@@ -582,10 +614,9 @@ function countedSequences(sessionId: string, named: SQL, again: boolean): SQL {
             AND t.prepend_skip_reason IN ('continuation', 'retry')))
         UNION ALL
         SELECT source.sequence, true FROM turns source
-        WHERE t.requester_auth #>> '{carried_from,turn}' IS NOT NULL
-          AND source.session_id = t.session_id
+        WHERE source.session_id = t.session_id
           AND source.sequence < t.sequence
-          AND source.sequence::text = t.requester_auth #>> '{carried_from,turn}'
+          AND source.sequence = ${CARRIED_FROM}
           AND lower(COALESCE(
             t.requester_auth #>> '{carried_from,session_id}',
             t.session_id::text)) = t.session_id::text
@@ -698,7 +729,7 @@ export async function attemptRequestersOf(
 
 type CountedTurn = Awaited<ReturnType<typeof countedTurns>>[number];
 
-type AttemptTurns = {
+export type AttemptTurns = {
   own: readonly CountedTurn[];
   counted: readonly CountedTurn[];
 };
@@ -720,43 +751,155 @@ export async function attemptTurnsOf(
 }
 
 /**
- * Whether everyone whose words an attempt's calls act on is inside the agent
- * now (`askedInsideAgent`): of the turns `attemptRequestersOf` counts, the
- * session's earlier ones too while the attempt is on a turn that came to it by
- * itself or that a routine asked for, no person having written it. Before its
- * first turn, of the one it takes next. A routine's run is the agent's own.
- * False when that cannot be told.
+ * An attempt's turns as they will be once it takes the session's next one:
+ * what its calls are then judged on. Null when no turn waits.
+ */
+export async function turnsWithNext(
+  db: Database,
+  sessionId: string,
+  { own, counted }: AttemptTurns,
+): Promise<AttemptTurns | null> {
+  const next = await nextTurnOf(db, sessionId);
+  if (next === null) return null;
+  const { sequence } = next.turn;
+  const asked = await turnRequestersOf(db, {
+    sessionId,
+    sequence,
+    prepended: next.prepended,
+  });
+  const taken = asked.filter((turn) => turn.sequence === sequence);
+  if (taken.length === 0) return null;
+  const known = new Set(counted.map((turn) => turn.id));
+  return {
+    own: [...own, ...taken],
+    counted: [...counted, ...asked.filter((turn) => !known.has(turn.id))],
+  };
+}
+
+/**
+ * The turns whose words an attempt's calls act on: those
+ * `attemptRequestersOf` counts, the session's earlier ones too while the
+ * attempt is on a turn that came to it by itself or that a routine asked for,
+ * no person having written it. Before its first turn, those of the one it
+ * takes next. Null when that cannot be told.
+ */
+async function judgedTurns(
+  db: Database,
+  sessionId: string,
+  { own, counted }: AttemptTurns,
+): Promise<readonly CountedTurn[] | null> {
+  const latest = own.at(-1);
+  if (latest === undefined) {
+    const next = await turnsWithNext(db, sessionId, { own, counted });
+    return next === null ? null : judgedTurns(db, sessionId, next);
+  }
+  return wentOnByItself(latest, own) || askerOf(latest).kind === "routine"
+    ? [...counted, ...(await ranBefore(db, sessionId, latest.sequence))]
+    : counted;
+}
+
+/**
+ * Whether everyone whose words an attempt's calls act on (`judgedTurns`) is
+ * inside the agent now (`askedInsideAgent`). A routine's run is the agent's
+ * own. False when that cannot be told.
  */
 export async function attemptAskedInside(
   db: Database,
   agent: { workspaceId: string; agentId: string },
   sessionId: string,
-  { own, counted }: AttemptTurns,
+  ran: AttemptTurns,
 ): Promise<boolean> {
-  const latest = own.at(-1);
-  if (latest === undefined) {
-    const next = await nextTurnOf(db, sessionId);
-    if (next === null) return false;
-    const { sequence } = next.turn;
-    const { prepended } = next;
-    const asked = await turnRequestersOf(db, {
-      sessionId,
-      sequence,
-      prepended,
-    });
-    const first = asked.filter((turn) => turn.sequence === sequence);
+  const judged = await judgedTurns(db, sessionId, ran);
+  return (
+    judged !== null &&
+    askedInsideAgent(db, agent, judged, { routinesAsAgent: true })
+  );
+}
+
+/**
+ * Whether every word an attempt's calls act on (`judgedTurns`) is this one
+ * person's: each turn asked for by them in the console or in Slack, not with a
+ * key or through another agent, and whatever else it was given written, answered
+ * or recovered by them. The agent's own turns and words are nobody's. A Slack
+ * person is the member they were then, by the account linked to them now.
+ * False when any of that cannot be told, or nobody is known to have asked.
+ */
+export async function attemptAskedOnlyBy(
+  db: Database,
+  person: { workspaceId: string; userId: string },
+  sessionId: string,
+  ran: AttemptTurns,
+): Promise<boolean> {
+  const userId = person.userId.toLowerCase();
+  const isTheirs = (id: string | null) => id?.toLowerCase() === userId;
+  const judged = await judgedTurns(db, sessionId, ran);
+  if (judged === null) return false;
+  let asked = false;
+  const slack: { id: string; team: string }[] = [];
+  for (const voice of await voicesOf(db, judged)) {
+    if (voice.by === "asker") {
+      if (isAgentsOwn(voice.turn)) continue;
+      if (!askedInPersonBy(voice.turn, userId)) return false;
+      asked = true;
+    } else if (voice.by === "answerer") {
+      if (!isTheirs(voice.userId)) return false;
+    } else if (voice.turnId !== null) {
+      return false;
+    } else if (voice.author.kind === "user") {
+      if (!isTheirs(voice.author.id)) return false;
+    } else if (voice.author.kind !== "agent") {
+      const { author } = voice;
+      if (author.kind !== "slack_user" || author.standing !== "member") {
+        return false;
+      }
+      slack.push({ id: author.id, team: author.team_id });
+    }
+  }
+  if (!asked || slack.length === 0) return asked;
+  const [linked] = rowsOf<{ theirs: boolean | null }>(
+    await db.execute(sql`
+      SELECT bool_and(EXISTS (SELECT 1 FROM linked_accounts la
+        WHERE la.workspace_id = ${person.workspaceId}::uuid
+          AND la.provider = 'slack' AND la.status <> 'revoked'
+          AND la.external_user_id = who.id AND la.external_tenant = who.team
+          AND la.user_id = ${userId}::uuid)) AS theirs
+      FROM unnest(${sql.param(slack.map(({ id }) => id))}::text[],
+        ${sql.param(slack.map(({ team }) => team))}::text[]) AS who (id, team)`),
+  );
+  return linked?.theirs === true;
+}
+
+/** That a turn, or its `root`, is what this person asked for themselves. */
+function askedInPersonBy(turn: AskedTurn, userId: string): boolean {
+  const { data } = requesterAuthSchema.safeParse(turn.requesterAuth);
+  if (data === undefined || (data.via ?? []).length > 0) return false;
+  const by = data.recovered_by;
+  if (
+    by !== undefined &&
+    (by?.principal.kind !== "user" || by.principal.id.toLowerCase() !== userId)
+  ) {
+    return false;
+  }
+  if (data.method === "push_decision" || data.method === "wait") {
+    const { root } = data;
     return (
-      first.length > 0 &&
-      attemptAskedInside(db, agent, sessionId, { own: first, counted: asked })
+      root !== undefined &&
+      root.via.length === 0 &&
+      askedInPersonBy(
+        {
+          requesterKind: root.requester_kind,
+          requesterId: root.requester_id,
+          requesterAuth: root.requester_auth ?? null,
+        },
+        userId,
+      )
     );
   }
-  const earlier =
-    wentOnByItself(latest, own) || askerOf(latest).kind === "routine"
-      ? await ranBefore(db, sessionId, latest.sequence)
-      : [];
-  return askedInsideAgent(db, agent, [...counted, ...earlier], {
-    routinesAsAgent: true,
-  });
+  return (
+    turn.requesterKind === "user" &&
+    turn.requesterId?.toLowerCase() === userId &&
+    (data.method === "web_session" || data.method === "slack_link")
+  );
 }
 
 /** Who asked for `own`, an attempt's turns in order, and what they carry. */

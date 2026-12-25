@@ -7,6 +7,7 @@ import {
 } from "@werft-ai/contracts";
 import * as schema from "@werft-ai/db";
 import {
+  agentNameOf,
   CommitNoticeSender,
   createPostgresAgentIdentityStore,
   createPostgresAgentStore,
@@ -113,6 +114,7 @@ import { extensionDepsFor } from "../api/extension-deps.ts";
 import { eventNeutralizer } from "../api/neutral-fields.ts";
 import { consoleOriginFrom, slackApiUrlFrom } from "../api/slack-config.ts";
 import { queueDatabaseUrl } from "../database-url.ts";
+import { requireDeletionsReplayed } from "../job-database.ts";
 import { PASS_LOOP_ROLES } from "../pass-loop/loop.ts";
 import { roleLogger } from "../role-logger.ts";
 import {
@@ -135,7 +137,7 @@ import {
   createSlackChannelSharingReader,
   drainSlackInbox,
   drainSlackOutbox,
-  SLACK_REACTION_SCOPE,
+  postAgentEphemeral,
   type SlackAudienceCache,
   type SlackInboundHandler,
   type SlackInboxDrain,
@@ -185,6 +187,8 @@ import {
 import { slackFollowUpStep, slackFollowUpWakes } from "./follow-up-wakes.ts";
 import { slackLinkedKindFill } from "./linked-kinds.ts";
 import { slackLookAroundChannels } from "./look-around-channels.ts";
+import { slackMemberNoticeStep } from "./member-notices.ts";
+import { outboxStoreDown } from "./outbox-store-down.ts";
 import {
   slackPublishDms,
   slackPublishNoticeStep,
@@ -230,18 +234,25 @@ export async function slackWaitMs(
 /**
  * What one inbox pass runs by: how long a task's reply is waited for, from the
  * console, or null while it cannot be read (nothing is judged on a time nobody
- * chose).
+ * chose), and whether ended work's threads let go of it. While that cannot be
+ * read they are taken to, so a mention there waits and is not turned away.
  */
 export async function slackInboxPassSettings(
   config: Pick<InstallationConfigSource, "get">,
-): Promise<{ taskReplyWaitMs: number | null }> {
+  logger: Pick<StructuredLogger, "warn">,
+): Promise<{ taskReplyWaitMs: number | null; closeLinks: boolean }> {
   const wait = await slackWaitMs(config, "slack_task_reply_wait_sec");
-  return { taskReplyWaitMs: wait.ms };
+  const links = await slackCloseLinks(config, logger);
+  return {
+    taskReplyWaitMs: wait.ms,
+    closeLinks: links.closeLinks || links.unread !== null,
+  };
 }
 
 /**
  * Whether this pass lets closed sessions' threads go, by the console's
- * `slack_close_links`. While it cannot be read no link closes and `unread`
+ * `slack_close_links`; a session a person ended lets go of its thread
+ * whatever it says. While it cannot be read no other link closes and `unread`
  * holds why: the rest of the pass runs, then the pass fails on it, and a
  * later pass closes what this one left.
  */
@@ -437,6 +448,7 @@ export function slackSessionHandler(deps: {
    * setting cannot be read.
    */
   taskReplyWaitMs?: number | null;
+  closeLinks?: boolean;
 }): SlackInboundHandler {
   const { db, environment, logger } = deps;
   const catalog = deps.catalog ?? slackCatalog(db, environment);
@@ -486,6 +498,7 @@ export function slackSessionHandler(deps: {
     ...(deps.taskReplyWaitMs === undefined
       ? {}
       : { taskReplyWaitMs: deps.taskReplyWaitMs }),
+    ...(deps.closeLinks === undefined ? {} : { closeLinks: deps.closeLinks }),
     mentionTurns: createMentionConversationTurns({
       calls: createConversationCalls({
         store: createPostgresConversationCalls(db, {
@@ -607,7 +620,7 @@ function slackSessionServices(deps: {
  */
 type TaskRequester = Pick<
   PendingConversationTask,
-  "turnId" | "workspaceId" | "subject"
+  "turnId" | "workspaceId" | "agentId" | "subject"
 > & {
   thread: Pick<
     PendingConversationTask["thread"],
@@ -625,6 +638,7 @@ export async function tellSlackRequester(
     slack: Pick<SlackOutbound["api"], "postEphemeral">;
     botToken: SlackOutbound["botToken"];
     outbox: Pick<SurfaceOutboxWriter, "readerLocale">;
+    agentName(agentId: string): Promise<string | null>;
   },
   task: TaskRequester,
   notice: SlackNotice,
@@ -646,7 +660,8 @@ export async function tellSlackRequester(
         surfaceUserId: slackUserId,
       })) ?? DEFAULT_USER_LOCALE;
     const { message, ...link } = notice;
-    const sent = await deps.slack.postEphemeral(token, {
+    const from = { botToken: token, agentId: task.agentId };
+    const sent = await postAgentEphemeral(deps, from, {
       channelId: task.thread.channelId,
       userId: slackUserId,
       // Asked in the channel itself: nobody has opened its thread yet.
@@ -710,7 +725,11 @@ export function slackConversationTasks(deps: {
     connectUrl: slackConnectUrl(consoleOriginFrom(deps.environment)),
     logger,
     tellRequester: (task: TaskRequester, notice: SlackNotice) =>
-      tellSlackRequester(deps, task, notice),
+      tellSlackRequester(
+        { ...deps, agentName: (agentId) => agentNameOf(db, agentId) },
+        task,
+        notice,
+      ),
   };
   const notices = createOutboxSlackNoticeSink(deps.outbox);
   const tasks = {
@@ -989,7 +1008,6 @@ export function slackMentionTurnEndings(deps: {
     reactions: createPostgresConversationReactions(
       db,
       createPostgresSlackOutboxStore(db),
-      SLACK_REACTION_SCOPE,
     ),
     replies: createPostgresConversationReplies(
       db,
@@ -1085,6 +1103,7 @@ export async function main(
   const passOver = new AbortController();
   try {
     const db = sendNoticesAfterCommit(drizzle(pool, { schema }), notices);
+    await requireDeletionsReplayed(db);
     // Inbox and outbox share one pass budget. The inbox stops at half of it,
     // so a steady stream of mentions cannot starve the answers.
     const started = Date.now();
@@ -1093,7 +1112,7 @@ export async function main(
     // The pass's one read of the console's settings: the inbox's wait now,
     // the outbox's hold and switch from the same.
     const config = installationConfigOf(db, logger);
-    const { taskReplyWaitMs } = await slackInboxPassSettings(config);
+    const inboxSettings = await slackInboxPassSettings(config, logger);
     const catalog = slackCatalog(db, environment);
     await catalog.refresh();
     const outbox = createPostgresSlackOutboxStore(db, {
@@ -1114,7 +1133,7 @@ export async function main(
           notices: createOutboxSlackNoticeSink(outbox),
           catalog,
           audienceCache,
-          taskReplyWaitMs,
+          ...inboxSettings,
         }),
       ),
       logger,
@@ -1237,6 +1256,10 @@ export async function main(
       logger,
       "DMs",
     );
+    await slackMemberNoticeStep(
+      { db, slack: slackApi, botToken, consoleOrigin, logger },
+      { limit: settings.batchSize, deadline },
+    );
     // After the publish notices, before the outbox: a welcome it enqueues
     // goes out in this pass, so no welcome waits longer than one pass.
     await slackWelcomeSweepStep(
@@ -1314,6 +1337,7 @@ export async function main(
             passOver.signal,
           ),
           readersUntold,
+          storeDown: outboxStoreDown,
           logger,
           consoleOrigin,
           deadline,

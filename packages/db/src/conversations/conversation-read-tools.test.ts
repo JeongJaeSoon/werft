@@ -15,7 +15,6 @@ import {
   conversationTopicIdSchema,
   conversationTurnIdSchema,
   conversationTurnLeaseIdSchema,
-  ENDED_SESSION_STATUSES,
 } from "@werft-ai/contracts";
 import type { ConversationRepositoryReadTool } from "@werft-ai/contracts/repository-reads";
 import {
@@ -900,7 +899,7 @@ describe("the read tools' store on PostgreSQL", () => {
     expect((await permitOf(turn.turnId))?.toolCalls).toBe(0);
   });
 
-  test("B2 a tool call under another runtime token than the lease's, or under none, is not admitted and not counted; a lease that names no token is the env tokens' alone", async () => {
+  test("B2 a tool call under another runtime token than the lease's, or under none, is not admitted and not counted; a lease that names no token is no token's", async () => {
     const mine = tokenOf("enrolled");
     const turn = await leased(open, { tokenId: mine.id });
     expect([
@@ -916,12 +915,12 @@ describe("the read tools' store on PostgreSQL", () => {
     expect((await admit(turn, "read_turns", mine)).outcome).toBe("admitted");
 
     const untokened = await leased();
-    expect(await admit(untokened, "read_turns", tokenOf("enrolled"))).toEqual({
-      outcome: "not_holder",
-    });
-    expect((await admit(untokened, "read_turns", tokenOf("env"))).outcome).toBe(
-      "admitted",
-    );
+    for (const origin of ["enrolled", "env"] as const) {
+      expect(await admit(untokened, "read_turns", tokenOf(origin))).toEqual({
+        outcome: "not_holder",
+      });
+    }
+    expect((await admit(untokened, "read_turns")).outcome).toBe("admitted");
     expect((await permitOf(untokened.turnId))?.toolCalls).toBe(1);
   });
 
@@ -1598,7 +1597,7 @@ describe("the read tools' store on PostgreSQL", () => {
     }
     await db
       .update(sessions)
-      .set({ status: ENDED_SESSION_STATUSES[0] })
+      .set({ admissionState: "closed" })
       .where(eq(sessions.id, ids.ended));
     await db.insert(sessionShares).values({
       sessionId: ids.mine,

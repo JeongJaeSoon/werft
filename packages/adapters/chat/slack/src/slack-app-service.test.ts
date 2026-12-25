@@ -2,8 +2,10 @@ import { describe, expect, test } from "bun:test";
 import {
   BOT_SCOPES,
   SLACK_AGENT_BOT_EVENTS,
+  SLACK_FEATURES,
   type SlackAgentWarning,
   scopesForRole,
+  slackAppCan,
   type WorkspaceRole,
 } from "@werft-ai/contracts";
 import {
@@ -24,7 +26,6 @@ import {
   SlackRateLimitedError,
 } from "./slack-config-api.ts";
 import { createSlackConfigTokens } from "./slack-config-token.ts";
-import { slackAppGrants } from "./slack-manifest.ts";
 import {
   createFakeSlackConfigApi,
   createMemoryConfigTokenStore,
@@ -48,33 +49,27 @@ test("event registration results persist across reads and expose only a safe err
   const created = await service.createAgentApp(caller, AGENT, {
     replace_uncertain: false,
   });
-  const input = {
-    name: "Release notes",
-    botName: "release-notes",
-    description: "Writes the release notes",
-    eventsUrl: `https://events.example.test/v1/slack/events/${AGENT}`,
-  };
+  const send = () =>
+    service.updateAgentAppManifest(WORKSPACE, created.slack_app.id, SAME_URL);
   expect((await service.getAgentApp(caller, AGENT)).events).toEqual({
     state: "pending",
     checked_at: null,
     url: null,
   });
-  await service.updateAgentAppManifest(WORKSPACE, created.slack_app.id, input);
+  await send();
   expect((await service.getAgentApp(caller, AGENT)).events).toEqual({
     state: "pending",
     checked_at: "2026-10-23T00:00:00.000Z",
-    url: input.eventsUrl,
+    url: SAME_URL,
   });
   slack.api.updateApp = async () => {
     throw new SlackApiError("apps.manifest.update", "invalid_manifest", true);
   };
-  await expect(
-    service.updateAgentAppManifest(WORKSPACE, created.slack_app.id, input),
-  ).rejects.toThrow();
+  await expect(send()).rejects.toThrow();
   expect((await service.getAgentApp(caller, AGENT)).events).toEqual({
     state: "failed",
     checked_at: "2026-10-23T00:00:00.000Z",
-    url: input.eventsUrl,
+    url: SAME_URL,
     error: "events_registration_failed",
   });
 });
@@ -186,16 +181,10 @@ describe("the Request URL state after a manifest update, every case (94S-2931)",
             const created = await service.createAgentApp(user("admin"), AGENT, {
               replace_uncertain: false,
             });
-            const input = {
-              name: "Release notes",
-              botName: "release-notes",
-              description: "Writes the release notes",
-              eventsUrl: SAME_URL,
-            };
             await service.updateAgentAppManifest(
               WORKSPACE,
               created.slack_app.id,
-              input,
+              SAME_URL,
             );
             await apps.store.setEvents(WORKSPACE, created.slack_app.id, events);
             const update = slack.api.updateApp;
@@ -213,10 +202,7 @@ describe("the Request URL state after a manifest update, every case (94S-2931)",
               return update(...args);
             };
             calls[cell] = await service
-              .updateAgentAppManifest(WORKSPACE, created.slack_app.id, {
-                ...input,
-                eventsUrl: url,
-              })
+              .updateAgentAppManifest(WORKSPACE, created.slack_app.id, url)
               .then(
                 () => "resolves",
                 () => "rejects",
@@ -345,12 +331,7 @@ test.each([
     const updating = service.updateAgentAppManifest(
       WORKSPACE,
       created.slack_app.id,
-      {
-        name: "Release notes",
-        botName: "release-notes",
-        description: "Writes the release notes",
-        eventsUrl: `https://events.example.test/v1/slack/events/${AGENT}`,
-      },
+      SAME_URL,
     );
     if (lost) await expect(updating).rejects.toThrow();
     else await updating;
@@ -431,6 +412,7 @@ async function installedApp(
     ctx.slack.install.botTokens.set(token, ctx.appId);
     ctx.slack.install.tokenScopes.set(token, [...scopes]);
     await ctx.apps.store.storeBotToken({
+      actor: null,
       workspaceId: WORKSPACE,
       slackAppId: (await record()).id,
       botToken: token,
@@ -724,8 +706,27 @@ describe("manifest check at a start of the API", () => {
     expect((await service.syncAgentAppManifests()).checked).toBe(1);
   });
 
-  test("an install that lacks a scope this build asks for is not sent the manifest, and only that scope is off", async () => {
-    const { service, slack, appId, calls, installBot } = await installedApp([
+  test("an install that lacks one feature's scope is sent the events of what it holds, and never the scope", async () => {
+    const { service, slack, appId, installBot } = await installedApp([
+      "im:write",
+    ]);
+    dropEvent(slack, appId);
+    const { scopes } = manifestOf(slack, appId).oauth_config;
+    scopes.bot = scopes.bot.filter((scope) => scope !== "im:write");
+    const held = [...scopes.bot];
+    expect((await service.syncAgentAppManifests()).sent).toBe(1);
+    const sent = manifestOf(slack, appId);
+    expect(sent.oauth_config.scopes.bot).toEqual(held);
+    expect(sent.settings.event_subscriptions?.bot_events).toContain(
+      "channel_shared",
+    );
+    const record = await installBot.record();
+    expect(slackAppCan(record, SLACK_FEATURES.direct_messages)).toBe(false);
+    expect(slackAppCan(record, SLACK_FEATURES.reactions)).toBe(true);
+  });
+
+  test("an install that lacks a scope the app does nothing without is not sent the manifest", async () => {
+    const { service, slack, appId, calls } = await installedApp([
       "groups:write",
     ]);
     // Slack holds the manifest the install was made under.
@@ -739,9 +740,6 @@ describe("manifest check at a start of the API", () => {
     expect(calls("apps.manifest.update")).toBe(updates);
     const read = await service.getAgentApp(user("admin"), AGENT);
     expect(read.reauthorization).toEqual({ missing_scopes: ["groups:write"] });
-    const record = await installBot.record();
-    expect(slackAppGrants(record, "groups:write")).toBe(false);
-    expect(slackAppGrants(record, "chat:write")).toBe(true);
   });
 
   test("an install approved before im:write asks for a reapproval of it alone, and opens no DM until a new install holds it", async () => {
@@ -749,12 +747,14 @@ describe("manifest check at a start of the API", () => {
     expect(
       (await service.getAgentApp(user("admin"), AGENT)).reauthorization,
     ).toEqual({ missing_scopes: ["im:write"] });
-    expect(slackAppGrants(await installBot.record(), "im:write")).toBe(false);
+    const canOpenDm = async () =>
+      slackAppCan(await installBot.record(), SLACK_FEATURES.direct_messages);
+    expect(await canOpenDm()).toBe(false);
     await installBot.reinstall([...BOT_SCOPES]);
     expect(
       (await service.getAgentApp(user("admin"), AGENT)).reauthorization,
     ).toBeNull();
-    expect(slackAppGrants(await installBot.record(), "im:write")).toBe(true);
+    expect(await canOpenDm()).toBe(true);
   });
 
   test("a start reads the token's scopes again, so a grant Slack narrowed asks for a reapproval", async () => {
@@ -1789,26 +1789,20 @@ describe("Slack app service", () => {
     const made = await service.createAgentApp(user("admin"), AGENT, {
       replace_uncertain: false,
     });
-    const input = { name: "Renamed", botName: "renamed", description: "x" };
-    expect(
-      (
+    for (const [workspaceId, slackAppId] of [
+      [WORKSPACE, crypto.randomUUID()],
+      ["019a0000-0000-7000-8000-0000000000f9", made.slack_app.id],
+    ] as const)
+      expect(
         await refusal(
-          service.updateAgentAppManifest(WORKSPACE, crypto.randomUUID(), input),
-        )
-      ).code,
-    ).toBe("NOT_FOUND");
-    expect(
-      (
-        await refusal(
-          service.updateAgentAppManifest(
-            "019a0000-0000-7000-8000-0000000000f9",
-            made.slack_app.id,
-            input,
-          ),
-        )
-      ).code,
-    ).toBe("NOT_FOUND");
-    await service.updateAgentAppManifest(WORKSPACE, made.slack_app.id, input);
+          service.updateAgentAppManifest(workspaceId, slackAppId, SAME_URL),
+        ),
+      ).toMatchObject({ code: "NOT_FOUND" });
+    await service.updateAgentAppManifest(
+      WORKSPACE,
+      made.slack_app.id,
+      SAME_URL,
+    );
     expect(
       slack.state.calls.filter((c) => c.method === "apps.manifest.update"),
     ).toEqual([{ method: "apps.manifest.update", appId: "A0FAKE1" }]);
@@ -1998,6 +1992,7 @@ describe("sending the events address after it changed", () => {
       },
     ]);
     expect(Date.now() - started).toBeLessThan(1_000);
+    apps.store.manifestAgent = manifestAgent;
     answer();
     await new Promise((resolve) => setTimeout(resolve, 5));
     expect(requestUrl()).toBe(`${NEW}/v1/slack/events/${AGENT}`);

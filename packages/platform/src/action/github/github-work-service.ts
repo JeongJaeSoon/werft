@@ -39,6 +39,7 @@ import {
 } from "../change-request/push-decision.ts";
 import type {
   PullRequestReadable,
+  RepositoryReadable,
   Reviewable,
   WorkflowRunnable,
 } from "../ports/capabilities.ts";
@@ -46,7 +47,10 @@ import { ForgeCredentialError } from "../ports/forge.ts";
 
 /** The grant this service holds: workflow runs, and the read and review of one pull request. */
 type WorkGrant = GrantWith<
-  WorkflowRunnable & Reviewable & Pick<PullRequestReadable, "getPullRequest">
+  WorkflowRunnable &
+    Reviewable &
+    Pick<PullRequestReadable, "getPullRequest"> &
+    Pick<RepositoryReadable, "hasBranch">
 >;
 
 export interface GitHubWorkStore
@@ -195,7 +199,14 @@ export function createGitHubWorkService(deps: {
           "GITHUB_REFUSED",
           error.message,
           undefined,
-          { reason_code: error.reasonCode, receipt_id: error.receiptId },
+          {
+            reason_code: error.reasonCode,
+            receipt_id: error.receiptId,
+            // A tool's answer has the details alone.
+            ...(error.reasonCode === "pushed_ref_refused"
+              ? { hint: error.message }
+              : {}),
+          },
         );
       }
       if (error instanceof GitHubUnavailableError) {
@@ -240,9 +251,19 @@ export function createGitHubWorkService(deps: {
         ...result,
         status: error.status,
         github_request_id: error.requestId,
+        ...(error.unsent ? { unsent: true } : {}),
       },
       error: null,
     });
+    if (error.unsent) {
+      const message =
+        "Nothing was started: other writes to GitHub were ahead of this one for too long. Ask for the run again";
+      throw new SessionServiceError("BACKEND_UNAVAILABLE", message, undefined, {
+        receipt_id: receiptId,
+        // A tool's answer has the details alone.
+        hint: message,
+      });
+    }
     throw unavailable(receiptId);
   }
 
@@ -269,6 +290,7 @@ export function createGitHubWorkService(deps: {
           workflow: body.workflow,
           ref: body.ref,
           inputs,
+          sendBefore: grant.sendBefore ?? 0,
         });
       } catch (error) {
         if (error instanceof GitHubCallError) {
@@ -394,6 +416,35 @@ export function createGitHubWorkService(deps: {
       return pullRequestReadOf(pullRequest, redact);
     },
 
+    /**
+     * Whether an attached repository has `branch`, read with the token a
+     * fetch of it gets; null when GitHub could not be read.
+     */
+    async hasBranch(
+      actor: PushActor,
+      sessionId: string,
+      repositoryId: string,
+      branch: string,
+    ): Promise<boolean | null> {
+      try {
+        const grant = await granted(actor, sessionId, "read", {
+          purpose: "clone",
+          repositoryId,
+        });
+        return await grant.api.hasBranch(branch);
+      } catch (error) {
+        if (
+          error instanceof GitHubCallError ||
+          error instanceof ForgeCredentialError ||
+          (error instanceof SessionServiceError &&
+            error.code === "BACKEND_UNAVAILABLE")
+        ) {
+          return null;
+        }
+        throw error;
+      }
+    },
+
     async rerun(
       actor: PushActor,
       sessionId: string,
@@ -411,7 +462,7 @@ export function createGitHubWorkService(deps: {
         workflow: grant.allowedBy?.workflow ?? null,
       };
       try {
-        await grant.api.rerunWorkflow(runId, failedOnly);
+        await grant.api.rerunWorkflow(runId, failedOnly, grant.sendBefore ?? 0);
       } catch (error) {
         if (error instanceof GitHubCallError) {
           return await failed(grant, actor, "rerun_workflow", result, error);

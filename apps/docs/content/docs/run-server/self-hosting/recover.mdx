@@ -9,12 +9,12 @@ outcome: "멈춘 세션을 복구하거나 SSO·로그인 장애에서 관리 �
 
 ## 무엇을 하게 되나
 
-장애 대응 운영자가 복원 실패·시작 실패·결과 불명 등으로 멈춘 세션을 진단해 명시적 복구 결정을 적용하거나, IdP·SSO 장애로 아무도 콘솔에 들어가지 못할 때 비상 관리자·복구 CLI로 로그인 접근을 되찾는다.
+장애 대응 운영자가 복원 실패·시작 실패·결과 불명 등으로 멈춘 세션을 진단해 명시적 복구 결정을 적용하거나, IdP·SSO 장애로 아무도 콘솔에 들어가지 못할 때 비상 어드민·복구 CLI로 로그인 접근을 되찾는다.
 
 ## 준비물
 
 - **세션 복구**: 세션 상세, worker·scheduler·reconciler 로그, `sessions:recover` 스코프 API key(`abandon`·`start_fresh`는 `sessions:write` 권한 사용자도 가능), 마지막 checkpoint와 외부 도구 효과 확인. 저장소가 회복돼도 `outcome_unknown` turn은 자동 재실행하지 않는다.
-- **로그인 복구**: API 컨테이너 실행 권한(컨테이너의 `DATABASE_URL`만 쓰며 `PLATFORM_SECRET_KEY`나 IdP 설정은 불필요), 대상 admin 이메일(재설정 token 발급 시).
+- **로그인 복구**: API 컨테이너 실행 권한(컨테이너의 `DATABASE_URL`만 쓰며 `PLATFORM_SECRET_KEY`나 IdP 설정은 불필요), 대상 어드민 이메일(재설정 token 발급 시).
 - **마스터 키 바꾸기**: 백업해 둔 지금 키, api와 slack을 멈출 수 있는 점검 시간, `maintenance` 컨테이너(Compose)나 reconciler Pod(Kubernetes) 실행 권한.
 
 ## 단계
@@ -93,22 +93,22 @@ curl -X POST "$API/v1/sessions/$SESSION/recovery-decisions" \
 
 #### API key 없이 세션 내리기
 
-쉬는 worker가 노드 자리를 잡고 있는 등 API key 없이 세션을 내려야 하면, `werft.session-id` label로 세션 id를 찾은 뒤 workspace admin이 로그인해서 내린다. 서버에서 세션을 내리는 명령은 없다.
+쉬는 worker가 노드 자리를 잡고 있는 등 API key 없이 세션을 내려야 하면, `werft.session-id` label로 세션 id를 찾은 뒤 워크스페이스 어드민이 로그인해서 내린다. 서버에서 세션을 내리는 명령은 없다.
 
 ```bash
 docker ps --filter label=werft.session-id --format '{{.Names}} {{.Label "werft.session-id"}}'
 kubectl get pods -A -l app.kubernetes.io/component=worker -L werft.session-id
 ```
 
-- **콘솔 세션 목록에 보이는 열린 세션**: 줄 끝의 **관리자 종료**를 누르고 이유를 적는다. 돌던 턴은 실패로 끝나고, 요청자는 그 세션을 다시 이어 갈 수 없다.
+- **콘솔 세션 목록에 보이는 열린 세션**: 줄 끝의 **어드민 종료**를 누르고 이유를 적는다. 돌던 턴은 실패로 끝나고, 요청자는 그 세션을 다시 이어 갈 수 없다.
 - **목록에 보이지 않는 세션**(공유 범위 밖이거나 비공개 채널의 세션): 세션 id로 [실행 권한을 회수](/run-server/self-hosting/users-and-keys#3-폐기-연락과-실행-권한)한다.
 - **`recovery_required` 세션**: 위 복구 결정 `close`를 쓴다.
 
-admin이 로그인하지 못하면 아래 2의 로그인 복구부터 한다.
+어드민이 로그인하지 못하면 아래 2의 로그인 복구부터 한다.
 
 ### 2. 로그인 복구 (SSO 장애)
 
-비상 관리자가 [프라이머리 오너](/run-server/self-hosting/users-and-keys#5-멤버-내보내기와-인수)이고 비밀번호를 안다면 콘솔 `/login`의 **비상 관리자 로그인**으로 바로 들어가 **설정 > 조직 설정 > 로그인**에서 망가진 공급자를 끄거나 고친다. 로그인 방법은 프라이머리 오너만 바꿀 수 있으므로, 그 밖의 경우에는 API 컨테이너에서 `login-recovery.ts`를 실행한다.
+비상 어드민이 [프라이머리 오너](/run-server/self-hosting/users-and-keys#5-멤버-내보내기와-인수)이고 비밀번호를 안다면 콘솔 `/login`의 **비상 어드민 로그인**으로 바로 들어가 **설정 > 조직 설정 > 로그인**에서 망가진 공급자를 끄거나 고친다. 로그인 방법은 프라이머리 오너만 바꿀 수 있으므로, 그 밖의 경우에는 API 컨테이너에서 `login-recovery.ts`를 실행한다.
 
 1. 현재 로그인 상태(`password_login`, `emergency_admin.eligible`, `providers`)를 조회한다.
 
@@ -130,13 +130,13 @@ docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/login-recovery.ts
 docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/login-recovery.ts enable-password
 ```
 
-3. 비밀번호를 아는 admin이 없으면 활성 admin에게 60분짜리 1회 재설정 token을 발급한다(가장 오래된 활성 멤버십이 admin인 계정 대상, token은 로그·티켓에 남기지 않음).
+3. 비밀번호를 아는 어드민이 없으면 활성 어드민에게 60분짜리 1회 재설정 token을 발급한다(가장 오래된 활성 멤버십이 어드민인 계정 대상, token은 로그·티켓에 남기지 않음).
 
 ```bash
 docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/login-recovery.ts reset-password --email owner@example.com
 ```
 
-4. 해당 admin이 API로 12자 이상 새 비밀번호를 설정한다. 성공하면 기존 세션이 모두 끊기고 그 admin이 비상 관리자가 된다.
+4. 해당 어드민이 API로 12자 이상 새 비밀번호를 설정한다. 성공하면 기존 세션이 모두 끊기고 그 어드민이 비상 어드민이 된다.
 
 ```bash
 read -rs WERFT_RESET_TOKEN
@@ -146,11 +146,11 @@ jq -n --arg token "$WERFT_RESET_TOKEN" --arg password "$WERFT_NEW_PASSWORD" '{to
 unset WERFT_RESET_TOKEN WERFT_NEW_PASSWORD
 ```
 
-5. 로그인 뒤 IdP 설정을 고치고 테스트 로그인이 통과하면 공급자를 다시 켠다. 고치고 다시 켜는 것은 프라이머리 오너만 할 수 있다. 프라이머리 오너가 로그인할 수 없으면 아래 명령으로 다른 admin을 지정한다. 비밀번호 로그인을 다시 닫으려면 [SSO 로그인 구성](/run-server/self-hosting/sso#10-비밀번호-로그인-닫기와-비상-관리자)을 따른다.
+5. 로그인 뒤 IdP 설정을 고치고 테스트 로그인이 통과하면 공급자를 다시 켠다. 고치고 다시 켜는 것은 프라이머리 오너만 할 수 있다. 프라이머리 오너가 로그인할 수 없으면 아래 명령으로 다른 어드민을 지정한다. 비밀번호 로그인을 다시 닫으려면 [SSO 로그인 구성](/run-server/self-hosting/sso#10-비밀번호-로그인-닫기와-비상-관리자)을 따른다.
 
 #### 프라이머리 오너가 사라졌을 때
 
-[프라이머리 오너](/run-server/self-hosting/users-and-keys#5-멤버-내보내기와-인수)가 퇴사했거나 로그인할 수 없으면, 운영자가 살아 있는 다른 admin을 프라이머리 오너로 지정한다. 앞 사람은 admin으로 남는다. 대상이 아직 admin이 아니면 먼저 admin으로 만든다. (`bootstrap-owner`는 살아 있는 admin이 없을 때 첫 admin을 만드는 명령이고, 이 명령과 다르다.)
+[프라이머리 오너](/run-server/self-hosting/users-and-keys#5-멤버-내보내기와-인수)가 퇴사했거나 로그인할 수 없으면, 또는 비밀번호 없이 SSO로만 로그인하는 프라이머리 오너가 역할을 넘기려면, 운영자가 살아 있는 다른 어드민을 프라이머리 오너로 지정한다. 앞 사람은 어드민으로 남는다. 대상이 아직 어드민이 아니면 먼저 어드민으로 만든다. (`bootstrap-owner`는 살아 있는 어드민이 없을 때 첫 어드민을 만드는 명령이고, 이 명령과 다르다.)
 
 ```bash
 docker exec "$API_CONTAINER" bun run apps/control-host/src/main.ts admin set-primary-owner --email next@example.com
@@ -161,7 +161,7 @@ kubectl -n werft exec deploy/werft-api -c api -- \
   bun run apps/control-host/src/main.ts admin set-primary-owner --email next@example.com
 ```
 
-`set`이면 지정됐고, `unchanged`면 이미 그 사람이다. 그 주소의 살아 있는 admin이 없으면(없는 주소, member, 비활성) 아무것도 바꾸지 않고 종료 코드 `3`으로 끝난다. 지정은 감사 기록에 `set_primary_owner`(`via: operator_cli`)로 남고, 컨테이너 로그에 `primary_owner_set` 한 줄이 남는다.
+`set`이면 지정됐고, `unchanged`면 이미 그 사람이다. 그 주소의 살아 있는 어드민이 없으면(없는 주소, member, 비활성) 아무것도 바꾸지 않고 종료 코드 `3`으로 끝난다. 지정은 감사 기록에 `set_primary_owner`(`via: operator_cli`)로 남고, 컨테이너 로그에 `primary_owner_set` 한 줄이 남는다.
 
 ### 3. 마스터 키 바꾸기
 
@@ -222,7 +222,7 @@ stdout에 JSON 한 줄이 나온다. `at`(끝난 시각), 표마다 `rewrapped`(
      - 저장한 연동 비밀이면 다시 넣거나 지운다.
      - CA 키면 콘솔 **암호화된 연결 검사 인증서** 칸([허용 주소](/agents/network-access))의 **지금 바로 교체**로 다시 발급한다. 고장 난 행이 `next`이면 이 교체는 그 `next`를 `current`로 올리기만 하므로 고장 키가 `current`가 된다. **지금 바로 교체**를 한 번 더 해야 그 키가 지워진다. 고장 난 행이 `current`이면 한 번으로 지워진다.
      - Slack 앱 비밀은 [Slack 운영자 CLI](/run-server/self-hosting/users-and-keys#9-slack-운영자-cli)(`slack-app.ts`)로 넣을 수 없다. 이 CLI에는 비밀을 넣는 명령이 없고, 앱이 이미 있으면 `create`는 아무것도 쓰지 않는다. 앱 종류에 따라 이렇게 고친다.
-       - 직접 만든(`manual`) 앱: 비밀을 다시 넣는 화면은 준비 중이다. 그때까지는 예외로 admin 로그인 세션으로 `PUT /v1/workspaces/{id}/slack/apps/{app_id}/secrets/{purpose}`를 부른다.
+       - 직접 만든(`manual`) 앱: 비밀을 다시 넣는 화면은 준비 중이다. 그때까지는 예외로 어드민 로그인 세션으로 `PUT /v1/workspaces/{id}/slack/apps/{app_id}/secrets/{purpose}`를 부른다.
        - 플랫폼이 만든 앱: API는 비밀 쓰기를 `403 server_managed_secret`으로 거부한다. 봇 토큰이 고장 났으면 에이전트의 Slack 화면에서 앱을 다시 설치한다(설치가 봇 토큰을 새로 쓴다). 서명 비밀이나 클라이언트 비밀이 고장 났으면 콘솔에서 앱을 지우고 다시 만든 뒤 다시 설치한다.
        - 플랫폼 앱의 봇 토큰과 서명 비밀 또는 클라이언트 비밀이 함께 고장 나도 지우기는 끝난다. 지우기는 열지 못한 봇 토큰을 다른 비밀과 함께 열지 않은 채 버리므로 앱이 `deleting`에 남지 않는다. 그 봇 토큰은 Slack에서 철회되지 않았으니 Slack 앱 설정(api.slack.com/apps의 OAuth & Permissions)에서 직접 철회한 뒤, 콘솔에서 앱을 다시 만들고 다시 설치한다.
   4. api와 slack을 다시 멈춘다(바깥 목록 1단계, "api와 slack이 멈췄는지 확인한다"처럼 떠 있지 않은지 본다).
@@ -262,22 +262,22 @@ kubectl -n werft scale deploy/werft-slack --replicas=<slack-replicas>
 | 0 | 완료(변경 없음 포함) |
 | 1 | 예상치 못한 오류(DB 연결 등) |
 | 2 | 사용법 오류 또는 `DATABASE_URL` 누락 |
-| 3 | 해당 공급자 또는 조건에 맞는 활성 admin 없음 |
+| 3 | 해당 공급자 또는 조건에 맞는 활성 어드민 없음 |
 
 ## 자주 막히는 곳
 
 | 증상 | 원인과 조치 |
 | --- | --- |
 | `incompatible_checkpoint` 재시도 실패 | runtime·설정을 되돌리지 않고 재시도함. 호환 runtime 복원 후 `retry_restore` 또는 `start_fresh` |
-| `reset-password` 종료 코드 3 | 해당 이메일의 활성 admin(가장 오래된 활성 멤버십 기준)이 없음. **구성원** 화면에서 확인 |
+| `reset-password` 종료 코드 3 | 해당 이메일의 활성 어드민(가장 오래된 활성 멤버십 기준)이 없음. **구성원** 화면에서 확인 |
 | 공급자를 껐는데 비밀번호 로그인 불가 | 다른 공급자가 켜져 있어 닫힌 상태 유지됨. `enable-password` 실행 |
-| 재설정 링크 `409` 또는 `403`(`reset_link_withdrawn`) | 비밀번호 로그인 닫힘 또는 발급자·수신자의 admin 권한 변경으로 링크 철회됨. `login-recovery.ts reset-password` 사용 |
+| 재설정 링크 `409` 또는 `403`(`reset_link_withdrawn`) | 비밀번호 로그인 닫힘 또는 발급자·수신자의 어드민 권한 변경으로 링크 철회됨. `login-recovery.ts reset-password` 사용 |
 | 로그인 거듭 실패 후 `429` | 비밀번호 로그인 실패 속도 제한에 걸림. 잠시 뒤 재시도 |
 
 ## 되돌리기
 
 - **세션 복구**: 외부 파일 쓰기·push·호출은 복구 결정으로 되돌아가지 않고 `close`도 되돌릴 수 없다. 원인을 고치기 전에 반복 결정으로 덮지 않는다.
-- **로그인 복구**: 설정을 바꾸지 않고 끈 공급자는 콘솔에서 바로 다시 켤 수 있으며, 설정을 바꿨다면 테스트 로그인 통과 후 켠다. 쓰지 않은 재설정 token은 60분 뒤 자동 만료되며 같은 admin 앞으로 재발급하면 이전 token은 무효화된다.
+- **로그인 복구**: 설정을 바꾸지 않고 끈 공급자는 콘솔에서 바로 다시 켤 수 있으며, 설정을 바꿨다면 테스트 로그인 통과 후 켠다. 쓰지 않은 재설정 token은 60분 뒤 자동 만료되며 같은 어드민 앞으로 재발급하면 이전 token은 무효화된다.
 - **마스터 키 바꾸기**: `PLATFORM_SECRET_KEY`를 바꾸기 전에는 api와 slack을 옛 키로 다시 띄우지 않는다. 이미 다시 싼 행은 새 키로만 열린다. 되돌리기를 끝낸 뒤에는 옛 키로 띄워도 된다. 옛 키로 되돌리려면 `--old-key-file`에 새 키, `--new-key-file`에 옛 키를 주어 같은 명령을 돌린다. 두 키 어느 것으로도 열리지 않는 행이 있으면 되돌리기도 같은 행에서 종료 코드 1로 멈춘다.
 
 ## 다음에 읽을 곳

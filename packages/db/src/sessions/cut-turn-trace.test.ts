@@ -155,6 +155,7 @@ async function workspaceCall(session: Running, turnId: string | null = "1") {
       connection_owner: "workspace",
       connection_auth_kind: "bearer",
       tool: "create",
+      place: ["web"],
     },
   });
   expect(recorded).toBe("recorded");

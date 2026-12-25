@@ -1,18 +1,22 @@
 import { randomUUID } from "node:crypto";
 import {
   DEFAULT_USER_LOCALE,
+  githubActionFailedEventDataSchema,
   type SlackNoticeMessage,
   slackNoticeText,
   type UserLocale,
 } from "@werft-ai/contracts";
 import {
   type ActionNotice,
+  actionFailureOf,
   actionNoticeDedupeKey,
   actionNoticeText,
   type CallerLimitDimension,
   intentNoticeDedupeKey,
 } from "@werft-ai/platform";
 import { and, asc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
+import { repositoryName } from "../action/index.ts";
+import { dbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import {
   linkedAccounts,
@@ -23,17 +27,23 @@ import {
   slackOutbox,
   users,
 } from "../schema.ts";
-import { expression } from "../sessions/index.ts";
+import {
+  expression,
+  recordEvent,
+  sessionAdmission,
+} from "../sessions/index.ts";
 import { wakeSlack } from "../slack-wake.ts";
 import { reportsTurns } from "./link-posting.ts";
 import { sessionNoticeLocale } from "./notice-locale.ts";
 
 /**
- * Writes the `action_notice` row of a push or pull request result in the
- * caller's transaction, so the state change and its notice commit together
- * or not at all. The thread is the session's primary live Slack link; a
- * session with none (started from the web or the API) gets no row. The
- * dedupe key `action:<push request id>:<result>` makes a repeat a no-op.
+ * Tells a push or pull request result in the caller's transaction, which
+ * holds the session row FOR UPDATE, so the state change and its notice commit
+ * together or not at all. The thread is the session's primary live Slack
+ * link; a session with none (started from the web or the API) gets no
+ * `action_notice` row. A failure is an event of the session as well, which
+ * its conversation in the console shows. The dedupe key
+ * `action:<push request id>:<result>` makes a repeat in the thread a no-op.
  *
  * The language is the one of whoever started the session, the thread's own
  * rule. The text is built from platform-made values only (see
@@ -196,10 +206,48 @@ export async function sessionNoticeThread(
   return link;
 }
 
+/**
+ * One result, told where people read the session: its Slack thread, and for a
+ * failure its conversation in the console as well. A thread told before is
+ * not told again; with no thread, that a result ends once is its writer's.
+ */
 async function enqueueNotice(
   tx: Database,
   input: { sessionId: string; notice: ActionNotice; dedupeKey: string },
 ): Promise<"enqueued" | "duplicate" | "no_thread"> {
+  const notice = {
+    ...input.notice,
+    repository: await repositoryName(tx, input.notice.repository),
+  };
+  const told = await enqueueInThread(tx, { ...input, notice });
+  const result = actionFailureOf(notice);
+  if (told === "duplicate" || result === null) return told;
+  await recordEvent(tx, {
+    sessionId: input.sessionId,
+    type: "system",
+    payload: githubActionFailedEventDataSchema.parse({
+      type: "system",
+      subtype: "github_action_failed",
+      result,
+      repository: notice.repository,
+      branch: notice.branch,
+      reason: notice.reason ?? null,
+    }),
+    turnRowId: null,
+    now: await dbNow(tx),
+  });
+  return told;
+}
+
+async function enqueueInThread(
+  tx: Database,
+  input: { sessionId: string; notice: ActionNotice; dedupeKey: string },
+): Promise<"enqueued" | "duplicate" | "no_thread"> {
+  // The thread heard that the session ended: how its last work came out is
+  // on the closed session's screen.
+  if ((await sessionAdmission(tx, input.sessionId)) === "closed") {
+    return "no_thread";
+  }
   const link = await sessionNoticeThread(tx, input.sessionId);
   if (!link) return "no_thread";
   const [row] = await tx

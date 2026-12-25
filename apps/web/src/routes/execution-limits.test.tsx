@@ -235,6 +235,18 @@ describe("the page", () => {
     }
   });
 
+  test("the installation's lowest isolation level is read out with nothing to change it", async () => {
+    open({ ...DEFAULTS, lowest_isolation_level: "standard" });
+    const nav = await screen.findByRole("navigation", {
+      name: "이 쪽의 구역",
+    });
+    within(nav).getByRole("link", { name: "실행 격리 수준" });
+    const section = document.getElementById("isolation") as HTMLElement;
+    within(section).getByText("표준");
+    expect(within(section).queryAllByRole("button")).toEqual([]);
+    expect(within(section).queryAllByRole("combobox")).toEqual([]);
+  });
+
   test("times and sizes read in the unit a person says them in", async () => {
     open(config({ queue_owner_share_percent: { value: 25 } }));
     for (const [name, text] of [
@@ -469,6 +481,14 @@ describe("changing one value", () => {
 describe("a switch", () => {
   const toggle = () =>
     screen.findByRole("switch", { name: title("closeLinks") });
+
+  test("the thread link switch says a session a person ended is outside it", async () => {
+    open();
+    await toggle();
+    within(await rowOf("closeLinks")).getByText(
+      /사람이 종료한 세션의 연결은 이 설정과 상관없이 끊깁니다/,
+    );
+  });
 
   test("saves at once, only its own key", async () => {
     const { patches } = open();

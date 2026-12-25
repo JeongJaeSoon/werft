@@ -14,14 +14,21 @@ export {
 } from "./bundles/extension-bundles.ts";
 export {
   captureWorkspaceMcpStart,
+  type SessionMcpTurn,
   workspaceMcpTurnedOff,
 } from "./mcp/agent-workspace-mcp.ts";
+export {
+  receiptResultShown,
+  receiptRowShown,
+} from "./mcp/receipt-addresses.ts";
 export { isRetiredCatalogServer } from "./mcp/retired-catalog.ts";
 export {
   agentBlockedToolsOf,
+  listedTo,
   toolRulesOf,
 } from "./mcp/tool-rules.ts";
 export {
   disconnectWorkspaceMcpOf,
   dropWorkspaceMcpConnectionsOf,
 } from "./mcp/workspace-mcp.ts";
+export { checkedServer } from "./mcp/workspace-mcp-records.ts";

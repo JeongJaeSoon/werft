@@ -10,11 +10,7 @@ import {
 } from "@werft-ai/contracts";
 import { isRetryable, WorkerGatewayRequestError } from "@werft-ai/runtime-core";
 import { PERMANENT_POLL_EXIT_DELAY_MS } from "./conversation-host.ts";
-import {
-  leaveRuntimeBearer,
-  obtainRuntimeBearer,
-  type RuntimeBearer,
-} from "./enrollment.ts";
+import { leaveRuntimeBearer, obtainRuntimeBearer } from "./enrollment.ts";
 import { type FetchLike, HttpConversationTurnSource } from "./turn-source.ts";
 
 const newRuntimeId = (): ConversationRuntimeId =>
@@ -140,13 +136,12 @@ function obtain(
     log,
     seen,
     // However it ends, no line it logged, fields included, holds the bearer
-    // it got, the environment's, or the Pod's service account token.
+    // it got or the Pod's service account token.
     run: async () => {
       const options = {
         gatewayUrl: "http://api:3200/",
         runtimeId: newRuntimeId(),
         seat: "runtime-pod-1",
-        envToken: undefined,
         requestTimeoutMs: 5_000,
         logger: log.logger,
         tokenFile: join(dir, "absent-token"),
@@ -160,8 +155,7 @@ function obtain(
         delete (options as { retryMs?: number }).retryMs;
         delete (options as { refusedExitDelayMs?: number }).refusedExitDelayMs;
       }
-      const held: Array<string | undefined> = [
-        options.envToken,
+      const held = [
         await readFile(options.tokenFile, "utf8").then(
           (text) => text.trim(),
           () => undefined,
@@ -169,7 +163,7 @@ function obtain(
       ];
       try {
         const got = await obtainRuntimeBearer(options);
-        held.push(got.token);
+        held.push(got);
         return got;
       } finally {
         for (const value of held) {
@@ -188,7 +182,7 @@ describe("obtainRuntimeBearer: the Kubernetes door", () => {
     await writeFile(tokenFile, `${serviceAccount}\n`);
     const runtimeId = newRuntimeId();
     const t = obtain({ tokenFile, runtimeId, answers: [enrolledBody(minted)] });
-    expect(await t.run()).toEqual({ token: minted, enrolled: true });
+    expect(await t.run()).toBe(minted);
     expect(t.seen).toHaveLength(1);
     expect(t.seen[0]?.url).toBe(
       "http://api:3200/internal/conversation-runtime/enroll",
@@ -202,7 +196,6 @@ describe("obtainRuntimeBearer: the Kubernetes door", () => {
       runtime_id: runtimeId,
       seat: "runtime-pod-1",
     });
-    expect(JSON.stringify(t.log.events)).not.toContain(minted);
   });
 
   test("goes by the service account token when the socket is mounted too", async () => {
@@ -244,17 +237,16 @@ describe("obtainRuntimeBearer: the socket door", () => {
     try {
       const log = logs();
       const runtimeId = newRuntimeId();
-      const bearer = await obtainRuntimeBearer({
+      const got = await obtainRuntimeBearer({
         gatewayUrl: "http://unreachable.invalid:3200",
         runtimeId,
         seat: "3f2a9c1d7b44",
-        envToken: undefined,
         requestTimeoutMs: 5_000,
         logger: log.logger,
         tokenFile: join(dir, "absent-token"),
         socketPath,
       });
-      expect(bearer).toEqual({ token: minted, enrolled: true });
+      expect(got).toBe(minted);
       expect(received).toEqual([
         {
           path: "/internal/conversation-runtime/enroll",
@@ -262,7 +254,7 @@ describe("obtainRuntimeBearer: the socket door", () => {
           body: { runtime_id: runtimeId, seat: "3f2a9c1d7b44" },
         },
       ]);
-      expect(log.written()).not.toContain(bearer.token);
+      expect(log.written()).not.toContain(minted);
     } finally {
       await server.stop(true);
     }
@@ -276,10 +268,9 @@ describe("obtainRuntimeBearer: what the control host answers", () => {
     return tokenFile;
   };
 
-  test("an enrolment judged and refused ends the process after the delay, whatever bearer the environment holds", async () => {
+  test("an enrolment judged and refused ends the process after the delay", async () => {
     const t = obtain({
       tokenFile: await door(),
-      envToken: secret(),
       answers: [refusedBody()],
     });
     const failure = await t.run().catch((error: unknown) => error);
@@ -292,53 +283,20 @@ describe("obtainRuntimeBearer: what the control host answers", () => {
     ]);
   });
 
-  test("a refusal that is not the control host's judgment falls back to the environment's bearer, once, with a warning", async () => {
-    const fromEnvironment = secret();
-    const t = obtain({
-      tokenFile: await door(),
-      envToken: fromEnvironment,
-      answers: [errorBody(404, "NOT_FOUND")],
-    });
-    expect(await t.run()).toEqual({ token: fromEnvironment, enrolled: false });
-    expect(t.seen).toHaveLength(1);
-    expect(t.log.events).toEqual([
-      { level: "warn", event: "conversation_runtime.enrollment_not_offered" },
-    ]);
-  });
-
-  test("an old control host's bare 401 is no judgment either", async () => {
-    const fromEnvironment = secret();
-    const t = obtain({
-      tokenFile: await door(),
-      envToken: fromEnvironment,
-      answers: [errorBody(401, "UNAUTHORIZED")],
-    });
-    expect(await t.run()).toEqual({ token: fromEnvironment, enrolled: false });
-  });
-
-  test("with no bearer in the environment it keeps asking an old control host until one enrols it", async () => {
-    const bearer = secret();
-    const t = obtain({
-      tokenFile: await door(),
-      answers: [errorBody(404, "NOT_FOUND"), enrolledBody(bearer)],
-    });
-    expect(await t.run()).toEqual({ token: bearer, enrolled: true });
-    expect(t.seen).toHaveLength(2);
-  });
-
-  test("an outage or a control host not ready is asked again until it answers", async () => {
+  test("anything but the control host's judgment is asked again until it enrols: a 404, a bare 401, an outage, one not ready", async () => {
     const minted = secret();
     const t = obtain({
       tokenFile: await door(),
-      envToken: secret(),
       answers: [
+        errorBody(404, "NOT_FOUND"),
+        errorBody(401, "UNAUTHORIZED"),
         new Error("connection refused"),
         errorBody(503, "NOT_READY", null, true),
         enrolledBody(minted),
       ],
     });
-    expect(await t.run()).toEqual({ token: minted, enrolled: true });
-    expect(t.seen).toHaveLength(3);
+    expect(await t.run()).toBe(minted);
+    expect(t.seen).toHaveLength(5);
   });
 
   describe("the waits it keeps when none is given", () => {
@@ -380,48 +338,32 @@ describe("obtainRuntimeBearer: what the control host answers", () => {
 });
 
 describe("obtainRuntimeBearer: no door mounted", () => {
-  test("the environment's bearer is the one, and nothing is asked", async () => {
-    const fromEnvironment = secret();
-    const t = obtain({ envToken: fromEnvironment });
-    expect(await t.run()).toEqual({ token: fromEnvironment, enrolled: false });
+  test("the process ends naming both places, and nothing is asked", async () => {
+    const t = obtain();
+    const failure = await t.run().catch((error: unknown) => error);
+    expect((failure as Error).message).toContain(join(dir, "absent-token"));
+    expect((failure as Error).message).toContain(join(dir, "absent.sock"));
     expect(t.seen).toEqual([]);
-  });
-
-  test("with none either, the process ends naming the variable", async () => {
-    await expect(obtain().run()).rejects.toThrow("CONVERSATION_RUNTIME_TOKEN");
   });
 });
 
 describe("leaveRuntimeBearer", () => {
-  const source = () => {
+  test("gives the bearer back", async () => {
     const calls: string[] = [];
-    return {
-      calls,
-      leave: async () => {
-        calls.push("leave");
+    await leaveRuntimeBearer(
+      {
+        leave: async () => {
+          calls.push("leave");
+        },
       },
-    };
-  };
-
-  test("gives an enrolled bearer back", async () => {
-    const s = source();
-    const bearer: RuntimeBearer = { token: secret(), enrolled: true };
-    await leaveRuntimeBearer(bearer, s, logs().logger);
-    expect(s.calls).toEqual(["leave"]);
-  });
-
-  test("leaves the operator's bearer alone", async () => {
-    const s = source();
-    const bearer: RuntimeBearer = { token: secret(), enrolled: false };
-    await leaveRuntimeBearer(bearer, s, logs().logger);
-    expect(s.calls).toEqual([]);
+      logs().logger,
+    );
+    expect(calls).toEqual(["leave"]);
   });
 
   test("a leave that failed is logged and does not end the stop with an error", async () => {
     const log = logs();
-    const held = secret();
     await leaveRuntimeBearer(
-      { token: held, enrolled: true },
       {
         leave: async () => {
           throw new Error("no route");
@@ -432,18 +374,17 @@ describe("leaveRuntimeBearer", () => {
     expect(log.events).toEqual([
       { level: "warn", event: "conversation_runtime.leave_failed" },
     ]);
-    expect(log.written()).not.toContain(held);
   });
 });
 
 describe("HttpConversationTurnSource.leave", () => {
   test("posts the runtime's id to /leave under its bearer", async () => {
     const seen: Seen[] = [];
-    const bearer = secret();
+    const minted = secret();
     const runtimeId = newRuntimeId();
     const source = new HttpConversationTurnSource({
       baseUrl: "http://api:3200",
-      token: bearer,
+      token: minted,
       runtimeId,
       waitMs: 0,
       requestTimeoutMs: 5_000,
@@ -458,7 +399,7 @@ describe("HttpConversationTurnSource.leave", () => {
     );
     expect(
       (seen[0]?.init.headers as Record<string, string>).authorization,
-    ).toBe(`Bearer ${bearer}`);
+    ).toBe(`Bearer ${minted}`);
     expect(JSON.parse(seen[0]?.init.body as string)).toEqual({
       runtime_id: runtimeId,
     });

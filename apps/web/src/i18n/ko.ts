@@ -11,6 +11,7 @@ import { agentEmergencyStopKo } from "./agent-emergency-stop.ts";
 import { agentFollowUpsKo } from "./agent-follow-ups.ts";
 import { agentGitHubKo } from "./agent-github.ts";
 import { agentInstructionsKo } from "./agent-instructions.ts";
+import { agentIsolationKo } from "./agent-isolation.ts";
 import { agentListKo } from "./agent-list.ts";
 import { agentMemoryKo } from "./agent-memory.ts";
 import { agentNewKo } from "./agent-new.ts";
@@ -49,6 +50,7 @@ import { modelsKo } from "./models.ts";
 import { networkAccessKo } from "./network-access.ts";
 import { outputsKo } from "./outputs.ts";
 import { permissionsKo } from "./permissions.ts";
+import { personalMcpKo } from "./personal-mcp.ts";
 import { preferencesKo } from "./preferences.ts";
 import { rosterKo } from "./roster.ts";
 import { runtimePackagesKo } from "./runtime-packages.ts";
@@ -56,6 +58,7 @@ import { sessionCleanupsKo } from "./session-cleanups.ts";
 import { sessionListKo } from "./session-list.ts";
 import { sessionTaskKo } from "./session-task.ts";
 import { settingsKo } from "./settings.ts";
+import { settingsTransferKo } from "./settings-transfer.ts";
 import { shellKo } from "./shell.ts";
 import { skillLibraryKo } from "./skill-library.ts";
 import { skillRepositoriesKo } from "./skill-repositories.ts";
@@ -63,6 +66,7 @@ import { skillRepositoryKo } from "./skill-repository.ts";
 import { skillRepositorySkillsKo } from "./skill-repository-skills.ts";
 import { skillRepositoryWaitKo } from "./skill-repository-wait.ts";
 import { skillReviewKo } from "./skill-review.ts";
+import { slackApprovalsKo } from "./slack-approvals.ts";
 import { teamsKo } from "./teams.ts";
 import { usageKo } from "./usage.ts";
 import { usingAgentsKo } from "./using-agents.ts";
@@ -70,6 +74,7 @@ import { watchedWaitsKo } from "./watched-waits.ts";
 import { workspaceKo } from "./workspace.ts";
 import { workspaceGeneralKo } from "./workspace-general.ts";
 import { workspaceMcpKo } from "./workspace-mcp.ts";
+import { workspaceSlackSystemKo } from "./workspace-slack-system.ts";
 
 /**
  * The message catalog's source of truth, spread together from one file per
@@ -84,15 +89,15 @@ export const slackKo = {
   "slack.error.config":
     "워크스페이스의 Slack 앱 생성 설정이 필요합니다. 어드민에게 설정을 요청하세요.",
   "slack.error.refused":
-    "Slack이 요청을 거절했습니다(코드: {code}). 코드를 관리자에게 알려 주세요.",
+    "Slack이 요청을 거절했습니다(코드: {code}). 코드를 어드민에게 알려 주세요.",
   "slack.error.noAnswer":
     "Slack이 응답하지 않아 설치를 끝내지 못했습니다. Slack 탭에서 설치를 처음부터 다시 시작하세요.",
   "slack.error.unknown":
-    "요청을 처리하지 못했습니다. 다시 시도해도 같을 수 있습니다(코드: {code}). 코드를 관리자에게 알려 주세요.",
+    "요청을 처리하지 못했습니다. 다시 시도해도 같을 수 있습니다(코드: {code}). 코드를 어드민에게 알려 주세요.",
   "slack.error.consoleOrigin":
-    "콘솔의 공개 주소(CONSOLE_ORIGIN)가 설정되지 않아 Slack 앱을 만들 수 없습니다. 관리자에게 설정을 요청하세요.",
+    "콘솔의 공개 주소(CONSOLE_ORIGIN)가 설정되지 않아 Slack 앱을 만들 수 없습니다. 운영자에게 설정을 요청하세요.",
   "slack.error.eventsUrl":
-    "Slack이 이벤트를 보낼 https 주소를 알 수 없습니다. 관리자에게 CONSOLE_ORIGIN 설정을 요청하거나, 이벤트를 콘솔과 따로 받으면 어드민이 설정 > 연결·도구 > 앱 연동 > Slack의 이벤트 입구 주소를 적으세요.",
+    "Slack이 이벤트를 보낼 https 주소를 알 수 없습니다. 운영자에게 CONSOLE_ORIGIN 설정을 요청하거나, 이벤트를 콘솔과 따로 받으면 어드민이 설정 > 연결·도구 > 앱 연동 > Slack의 이벤트 입구 주소를 적으세요.",
   "slack.error.creating":
     "앱을 만드는 중입니다. 잠시 뒤 새로고침하면 결과가 보입니다.",
   "slack.error.notInstalled": "Slack 앱을 설치한 뒤 채널을 연결하세요.",
@@ -151,10 +156,6 @@ export const slackKo = {
     "manifest를 Slack에 다시 보냈습니다. 앱에 새 권한이 더해져, 앱을 다시 설치해야 적용됩니다.",
   "slack.eventsUrl.sent":
     "Request URL을 Slack에 다시 보냈습니다. 주소가 그대로면 Slack은 다시 확인하지 않을 수 있습니다. 확인 대기가 이어지면 앱 설정의 Event Subscriptions에서 Retry를 누르세요.",
-  "slack.reauthorize.needed": "Slack 재승인 필요",
-  "slack.reauthorize.body":
-    "이 앱에 새 권한({scopes})이 더해졌지만 지금 설치는 아직 승인하지 않았습니다. 다시 승인할 때까지 이 권한이 필요한 기능만 꺼져 있고, 나머지는 그대로 동작합니다. 다시 승인을 누르면 앱 설정을 Slack에 보낸 뒤 Slack의 승인 화면으로 이동합니다.",
-  "slack.reauthorize.action": "다시 승인",
   "slack.manifestSync.needed": "갱신 필요",
   "slack.manifestSync.config_token_inactive":
     "App Configuration Token이 활성 상태가 아니어서 Werft가 이 앱의 Slack 설정을 확인하거나 갱신하지 못했습니다. 새로 더해진 이벤트를 받지 못할 수 있습니다. 토큰을 다시 넣은 뒤 다시 확인을 누르세요.",
@@ -426,7 +427,7 @@ export const slackKo = {
   "slack.emergencyStop.byUnknown": "{at}에 멈췄습니다. 이유: {reason}",
   "slack.emergencyStop.title": "{channel}에서 긴급 정지",
   "slack.emergencyStop.description":
-    "이 채널에서 에이전트가 하던 일을 바로 멈추고 채널 사용을 끕니다. 진행 중인 작업은 끊기고, 아직 보내지 않은 글은 취소됩니다. 채널에는 관리자가 에이전트를 멈췄다고 알립니다. 관리자가 꺼 둔 연결은 정지를 풀어도 꺼진 채로 남습니다.",
+    "이 채널에서 에이전트가 하던 일을 바로 멈추고 채널 사용을 끕니다. 진행 중인 작업은 끊기고, 아직 보내지 않은 글은 취소됩니다. 채널에는 에이전트 관리자나 어드민이 에이전트를 멈췄다고 알립니다. 따로 꺼 둔 연결은 정지를 풀어도 꺼진 채로 남습니다.",
   "slack.emergencyStop.reason": "이유",
   "slack.emergencyStop.reasonHint": "감사 기록에 남습니다.",
   "slack.emergencyStop.reasonRequired": "이유를 입력하세요.",
@@ -485,7 +486,9 @@ export const ko = {
   ...agentSettingsKo,
   ...agentReleasesKo,
   ...agentDockerKo,
+  ...agentIsolationKo,
   ...agentPackagesKo,
+  ...settingsTransferKo,
   ...agentOverviewKo,
   ...agentAdminsKo,
   ...agentBudgetKo,
@@ -498,6 +501,7 @@ export const ko = {
   ...sessionListKo,
   ...flowKo,
   ...linkedKo,
+  ...personalMcpKo,
   ...loginSessionsKo,
   ...dmKo,
   ...rosterKo,
@@ -505,6 +509,7 @@ export const ko = {
   ...loginProvidersKo,
   ...executionLimitsKo,
   ...budgetZeroKo,
+  ...slackApprovalsKo,
   ...auditLogKo,
   ...auditViewKo,
   ...outputsKo,
@@ -516,6 +521,7 @@ export const ko = {
   ...workspaceKo,
   ...workspaceGeneralKo,
   ...workspaceMcpKo,
+  ...workspaceSlackSystemKo,
   ...networkAccessKo,
   ...skillLibraryKo,
   ...skillRepositoriesKo,

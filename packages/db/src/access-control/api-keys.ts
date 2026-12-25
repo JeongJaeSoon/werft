@@ -28,6 +28,7 @@ import {
   inArray,
   isNotNull,
   isNull,
+  ne,
   or,
   type SQL,
   sql,
@@ -117,6 +118,30 @@ function keyOf(
   };
 }
 
+/** Those of `keyIds` that are no other person's: agents' keys and `userId`'s own. */
+export async function keysOfNoOther(
+  db: Database,
+  userId: string | null,
+  keyIds: readonly string[],
+): Promise<Set<string>> {
+  const rows = await db
+    .select({ id: apiKeys.id })
+    .from(apiKeys)
+    .where(
+      and(
+        inArray(
+          apiKeys.id,
+          keyIds.filter((id) => UUID.test(id)),
+        ),
+        or(
+          ne(apiKeys.kind, "personal"),
+          userId === null ? undefined : eq(apiKeys.createdByUserId, userId),
+        ),
+      ),
+    );
+  return new Set(rows.map(({ id }) => id));
+}
+
 const manageAction = (kind: WorkspaceKey["kind"]) =>
   kind === "agent" ? "api_key.manage" : "api_key.manage_own";
 
@@ -186,6 +211,34 @@ const adminRevocationReason = sql<
     AND r.result ->> 'by_admin' = 'true'
     AND r.target_ref -> 'resource' ->> 'id' = ${apiKeys.id}::text
   LIMIT 1) END`;
+
+/** Read from the receipts, which alone say who revoked a key. */
+export async function keysRevokedByAdmin(
+  db: Database,
+  workspaceId: string,
+  userId: string,
+  since: Date,
+): Promise<{ name: string | null; revokedAt: Date }[]> {
+  // The operation is written out for the partial index over these receipts.
+  return db
+    .select({
+      name: sql<string | null>`${receipts.result} ->> 'name'`,
+      revokedAt: receipts.createdAt,
+    })
+    .from(receipts)
+    .where(
+      and(
+        eq(receipts.ownerId, workspaceId),
+        gt(receipts.createdAt, since),
+        sql`${receipts.operation} = 'revoke_api_key'`,
+        sql`${receipts.result} ->> 'by_admin' = 'true'`,
+        sql`${receipts.result} ->> 'owner_user_id' = ${userId}`,
+        sql`${receipts.actor} ->> 'actor_user_id' IS DISTINCT FROM ${userId}`,
+      ),
+    )
+    .orderBy(desc(receipts.createdAt), desc(receipts.id))
+    .limit(20);
+}
 
 export function createPostgresWorkspaceKeyStore(
   db: Database,

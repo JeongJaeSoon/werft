@@ -7,12 +7,12 @@ import type {
   ListSessionsResponse,
   SessionSummary,
 } from "@werft-ai/contracts";
+import { ENDED_ADMISSION_STATES } from "@werft-ai/core";
 import { useWerft } from "@werft-ai/react";
 import { shortSessionId } from "@werft-ai/react/components";
 import {
   Button,
   cn,
-  formatRelativeTime,
   Heading,
   Skeleton,
   Tabs,
@@ -20,6 +20,7 @@ import {
   TabsList,
   TabsTrigger,
   Text,
+  useTimeFormat,
 } from "@werft-ai/ui";
 import { SquarePen } from "lucide-react";
 import { type ReactNode, useId } from "react";
@@ -27,10 +28,7 @@ import { queryKeysOf, scopedKey } from "../api/queries.ts";
 import { useScopeReason } from "../auth/guard.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { NewConversation, startable } from "../components/new-conversation.tsx";
-import {
-  SessionStateText,
-  sessionEnded,
-} from "../components/session-state.tsx";
+import { SessionStateText } from "../components/session-state.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
 import { dmOn, topicTitle } from "./dm-state.ts";
 
@@ -38,6 +36,9 @@ export type DmPanelTab = "sessions" | "topics";
 
 /** The newest sessions the panel lists; the rest are under My sessions. */
 const SESSION_ROWS = 50;
+
+const sessionEnded = (session: SessionSummary) =>
+  ENDED_ADMISSION_STATES.includes(session.admission_state);
 
 /** Beside a conversation: the sessions the person started with the agent, and the topics. */
 export function DmPanel({
@@ -280,6 +281,7 @@ function PanelRow({
   readonly children: ReactNode;
 }) {
   const { locale } = useI18n();
+  const formatTime = useTimeFormat();
   return (
     <span className="flex min-w-0 flex-col">
       <span
@@ -294,7 +296,7 @@ function PanelRow({
       {/* Plain text: a focusable time inside the link would nest one control in another. */}
       <Text as="span" variant="meta">
         <time dateTime={at}>
-          {formatRelativeTime(at, locale, undefined, { tableForm: true })}
+          {formatTime(at, locale, undefined, { tableForm: true })}
         </time>
       </Text>
     </span>

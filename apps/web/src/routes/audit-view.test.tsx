@@ -1,5 +1,6 @@
-import { expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
+import { translate } from "../i18n/i18n.tsx";
 import { AGENT_ID, agentServer } from "../test-support/fake-agents.ts";
 import {
   apiError,
@@ -182,23 +183,38 @@ async function giveReason(user: Awaited<ReturnType<typeof setupUser>>) {
   await user.click(confirm);
 }
 
-test("another admin is told who may read, and no one is listed", async () => {
+/** An admin who is not the primary owner, told who is (null: no one). */
+function anotherAdmin(workspace_primary_owner: object | null) {
   const who = me();
-  const signedIn = {
+  return {
     ...who,
     principal: { ...who.principal, id: MATE },
     user: { ...who.user, id: MATE },
-  };
-  const { api } = open(signedIn as never);
+    workspace_primary_owner,
+  } as never;
+}
+
+test("another admin is told who may read, and no one is listed", async () => {
+  // Someone the first page of the member list would not hold.
+  const { api } = open(
+    anotherAdmin({ user_id: crypto.randomUUID(), display_name: "Far" }),
+  );
   expect(
-    await screen.findByText(/프라이머리 오너는 Owner 님입니다/),
+    await screen.findByText(/프라이머리 오너는 Far 님입니다/),
   ).toBeTruthy();
+  expect(document.body.textContent).not.toContain("운영자 명령");
   expect(screen.queryByRole("button", { name: "대상 보기" })).toBeNull();
   expect(screen.queryByRole("switch")).toBeNull();
   expect(screen.queryByRole("link", { name: "감사 보기" })).toBeNull();
   expect(api.calls.some((c) => c.path === "/v1/admin/audit-targets")).toBe(
     false,
   );
+});
+
+test("with no primary owner, an admin is told how to name one", async () => {
+  open(anotherAdmin(null));
+  await screen.findByText("프라이머리 오너만 볼 수 있습니다.");
+  await screen.findByText(/운영자 명령으로 프라이머리 오너를 정하세요/);
 });
 
 test("a read needs all three parts of the reason, sends them, and asks again after it ends", async () => {
@@ -342,6 +358,110 @@ test("a conversation says why text is missing and asks a reason for its session"
   await user.click(screen.getByRole("button", { name: "세션 열람 1" }));
   expect(await screen.findByRole("dialog")).toBeTruthy();
   expect(reads(api.calls)).toHaveLength(1);
+});
+
+const AUTHORS = {
+  ko: ["게스트", "다른 회사", "소속을 확인하지 못함"],
+  en: ["Guest", "Another company", "Company could not be checked"],
+  ja: ["ゲスト", "他社", "所属を確認できませんでした"],
+} as const;
+const badges = () =>
+  [...document.querySelectorAll("article")].map((article) => [
+    article.querySelector("[data-slot=badge]")?.textContent ?? null,
+    article.textContent?.includes("쓴 글") ?? false,
+  ]);
+
+/** Opens the reading of the nth target, with all three parts of a reason. */
+async function openTarget(row: number, spoken: "ko" | "en" | "ja") {
+  const t = (key: Parameters<typeof translate>[1]) => translate(spoken, key);
+  const user = await setupUser();
+  await user.click(
+    await screen.findByRole("button", { name: t("auditView.pick") }),
+  );
+  const read = await screen.findAllByText(t("auditView.read"), {
+    selector: "button",
+  });
+  await user.click(read[row] as HTMLElement);
+  const dialog = within(await screen.findByRole("dialog"));
+  await user.selectOptions(dialog.getByRole("combobox"), "other");
+  for (const name of [
+    "auditView.reason.text",
+    "auditView.reason.reference",
+  ] as const) {
+    await user.type(dialog.getByRole("textbox", { name: t(name) }), "SEC-1");
+  }
+  await user.click(dialog.getByRole("button", { name: t("auditView.read") }));
+}
+
+describe.each(["ko", "en", "ja"] as const)("in %s", (spoken) => {
+  const kinds = ["guest", "external", "unconfirmed", "member", null];
+  const marked = [...AUTHORS[spoken], null, null].map((name) => [name, true]);
+
+  test("a conversation marks who of another company, or a guest, wrote each text", async () => {
+    const said = (author_kind: string | null) => ({
+      body: "쓴 글",
+      body_state: null,
+      slack: null,
+      author_kind,
+    });
+    // One kept message each, then the same of ones whose record is gone.
+    const items = [false, true].flatMap((gone) =>
+      kinds.map((kind, index) => ({
+        turn: { id: `${gone}${index}`, started_at: AT },
+        messages: gone ? [] : [{ id: "m", source: "slack", ...said(kind) }],
+        slack_only: gone ? said(kind) : null,
+        answer: null,
+        session_ids: [],
+      })),
+    );
+    const read = () =>
+      json(200, {
+        conversation: { id: CONVERSATION, kind: "dm", agent_id: AGENT_ID },
+        items,
+        next_cursor: null,
+      });
+    renderAt(
+      "/audit-log/view",
+      {
+        ...routes(),
+        [`POST /v1/conversations/${CONVERSATION}/audit-read`]: read,
+      },
+      spoken,
+      "warn",
+    );
+    await openTarget(0, spoken);
+    await waitFor(() => expect(badges()).toEqual([...marked, ...marked]));
+  });
+
+  test("a session marks who sent each instruction", async () => {
+    const read = () =>
+      json(200, {
+        session: { id: SESSION, title: null },
+        turns: {
+          items: kinds.map((author_kind, index) => ({
+            turn_id: String(index),
+            session_id: SESSION,
+            created_at: AT,
+            message: "쓴 글",
+            message_hidden: false,
+            source_deleted_at: null,
+            slack_permalink: null,
+            answer: null,
+            author_kind,
+          })),
+          next_cursor: null,
+        },
+        title_hidden: false,
+      });
+    renderAt(
+      "/audit-log/view",
+      { ...routes(), [SESSION_READ]: read },
+      spoken,
+      "warn",
+    );
+    await openTarget(1, spoken);
+    await waitFor(() => expect(badges()).toEqual(marked));
+  });
 });
 
 test("hiding Slack originals is confirmed first", async () => {
@@ -497,6 +617,23 @@ test("a turn's tool calls are read when first unfolded, with the reason, and not
               input: { command: "ls" },
               result: { is_error: true, text: "no such file" },
             },
+            ...(
+              [
+                "personal_connection",
+                "connection_not_recorded",
+                "may_hold_personal",
+              ] as const
+            ).map((reason) => ({
+              tool_call_id: reason,
+              name: `mcp__docs__${reason}`,
+              input: { query: reason },
+              result: null,
+              result_withheld: {
+                reason,
+                is_error: false,
+                at: "2026-12-24T05:00:00.000Z",
+              },
+            })),
           ],
           withheld: false,
           truncated: false,
@@ -519,6 +656,14 @@ test("a turn's tool calls are read when first unfolded, with the reason, and not
   await user.click(summary);
   expect(await screen.findByText("no such file")).toBeTruthy();
   expect(screen.getByText("결과 (오류)")).toBeTruthy();
+  for (const why of [
+    "개인 연결로 받은 결과라 보이지 않습니다.",
+    "어느 연결로 받은 결과인지 기록이 없어 보이지 않습니다.",
+    "개인 연결로 받은 자료가 들어 있을 수 있어 가렸습니다.",
+  ]) {
+    expect(screen.getByText(why)).toBeTruthy();
+  }
+  expect(screen.getAllByText(/^결과 · 2026/)).toHaveLength(3);
   await user.click(summary);
   await user.click(summary);
   expect(toolReads().map((call) => call.body)).toEqual([

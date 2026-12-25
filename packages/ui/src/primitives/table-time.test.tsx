@@ -48,12 +48,10 @@ describe("TableTime", () => {
 
   test("영어와 일본어도 같은 형식 규칙을 따른다", () => {
     const en = render(<TableTime value={AT} locale="en" now={NOW} />);
-    expect(en.container.querySelector("time")?.textContent).toBe(
-      "Today 9:42 AM",
-    );
+    expect(en.container.querySelector("time")?.textContent).toBe("Today 09:42");
     const enOlder = render(<TableTime value={OLDER} locale="en" now={NOW} />);
     expect(enOlder.container.querySelector("time")?.textContent).toBe(
-      "Nov 9, 9:42 AM",
+      "Nov 9, 09:42",
     );
     const ja = render(<TableTime value={AT} locale="ja" now={NOW} />);
     expect(ja.container.querySelector("time")?.textContent).toBe("今日 9:42");
@@ -77,20 +75,20 @@ describe("TableTime", () => {
     );
   });
 
-  test("어제 행의 설명도 칸과 같은 12시간제다(en)", () => {
+  test("어제 행의 설명도 칸과 같은 말투다(en)", () => {
     const yesterday = "2026-11-10T17:31:00+09:00";
     const en = render(<TableTime value={yesterday} locale="en" now={NOW} />);
     const time = en.container.querySelector("time");
-    expect(time?.textContent).toBe("Yesterday 5:31 PM");
+    expect(time?.textContent).toBe("Yesterday 17:31");
     expect(
       document.getElementById(time?.getAttribute("aria-describedby") ?? "")
         ?.textContent,
-    ).toBe("Yesterday 5:31 PM");
+    ).toBe("Yesterday 17:31");
   });
 
   test.each([
     ["ko", "오늘 09:42", "11월 9일", "11월 9일 09:42"],
-    ["en", "Today 9:42 AM", "Nov 9", "Nov 9, 9:42 AM"],
+    ["en", "Today 09:42", "Nov 9", "Nov 9, 09:42"],
     ["ja", "今日 9:42", "11月9日", "11月9日 9:42"],
   ] as const)(
     "dateAlone drops the clock from an older day and keeps it in the hover (%s)",
@@ -131,7 +129,7 @@ describe("TableTime", () => {
       );
       const [first, second] = view.container.querySelectorAll("time");
       expect(first?.textContent).toBe("오늘 23:00");
-      expect(second?.textContent).toBe("Yesterday 11:00 PM");
+      expect(second?.textContent).toBe("Yesterday 23:00");
       const midnight = timers.filter((timer) => timer.ms === 60_000);
       expect(midnight.length).toBe(1);
 
@@ -140,7 +138,7 @@ describe("TableTime", () => {
         midnight[0]?.wake();
       });
       expect(first?.textContent).toBe("어제 23:00");
-      expect(second?.textContent).toBe("Dec 16, 11:00 PM");
+      expect(second?.textContent).toBe("Dec 16, 23:00");
       expect(timers.at(-1)?.ms).toBe(3_600_000);
     } finally {
       schedule.mockRestore();

@@ -2,6 +2,7 @@ import { parseRequestId, type RequestId } from "@werft-ai/contracts";
 import { eq, type SQL, sql } from "drizzle-orm";
 import type { PgInsertValue } from "drizzle-orm/pg-core";
 import { DB_NOW } from "../db-clock.ts";
+import { receiptResultShown } from "../extensions/index.ts";
 import type { Database } from "../queries.ts";
 import { idempotencyKeys, receipts } from "../schema.ts";
 
@@ -80,9 +81,25 @@ export function principalReceipt(
     : requestReceipt({ ...values, requestId });
 }
 
-/** The insert of one receipt row, left open for onConflictDoNothing or returning. */
+/** Whether a receipt was written under an id its writer did not make up. */
+export async function receiptExists(
+  tx: Database,
+  id: string,
+): Promise<boolean> {
+  const [row] = await tx
+    .select({ id: receipts.id })
+    .from(receipts)
+    .where(eq(receipts.id, id));
+  return row !== undefined;
+}
+
+/**
+ * The insert of one receipt row, left open for onConflictDoNothing or
+ * returning. An address in its result is cut as readers are shown it.
+ */
 export function insertReceipt(tx: Database, receipt: AnyReceipt) {
-  return tx.insert(receipts).values(receipt);
+  const result = receiptResultShown(receipt);
+  return tx.insert(receipts).values({ ...receipt, result });
 }
 
 export function insertRequestReceipt(tx: Database, values: RequestValues) {

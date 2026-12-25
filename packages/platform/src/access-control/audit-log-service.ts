@@ -72,8 +72,9 @@ export function createAuditLogService(deps: {
       kind: "workspace",
       id: caller.ownerId,
     });
-  // `audit_log.read` opens the rows, not the names in them: each target is
-  // named only to a caller who sees that name elsewhere.
+  // `audit_log.read` opens the rows, not the names in them: each target, and
+  // the routine a call's row names beside it, is named only to a caller who
+  // sees that name elsewhere. Why a key was revoked goes with its name.
   const pageFor = async (
     caller: Caller,
     filter: AuditLogFilter,
@@ -81,19 +82,30 @@ export function createAuditLogService(deps: {
     limit: number,
   ): Promise<AuditLogPage> => {
     const page = await reader.page(caller.ownerId, filter, cursor, limit);
-    const names = await targetNames(
-      caller,
-      page.items.map((item) => item.target),
-    );
+    const { items } = page;
+    const names = await targetNames(caller, [
+      ...items.map((item) => item.target),
+      ...items.map(({ routine }) => ({
+        kind: "routine",
+        id: routine?.id ?? null,
+      })),
+    ]);
+    const shown = (id: string | null, at: number) => ({
+      id: names[at]?.hidden ? null : id,
+      name: maskSecretShapes(names[at]?.name ?? "") || null,
+    });
     return masked({
       ...page,
-      items: page.items.map((item, at) => ({
+      items: items.map((item, at) => ({
         ...item,
-        target: {
-          ...item.target,
-          id: names[at]?.hidden ? null : item.target.id,
-          name: maskSecretShapes(names[at]?.name ?? "") || null,
-        },
+        target: { ...item.target, ...shown(item.target.id, at) },
+        ...(item.routine && {
+          routine: shown(item.routine.id, items.length + at),
+        }),
+        ...(item.key_revocation &&
+          names[at]?.hidden && {
+            key_revocation: { name: null, reason: null },
+          }),
       })),
     });
   };

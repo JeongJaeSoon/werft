@@ -58,6 +58,7 @@ describe("m1ReleaseOf", () => {
       releaseId: "sha256:release",
       connectionId: "conn-anthropic",
       model: MODEL,
+      jsonAnswers: true,
       instructions: "Answer only billing questions.",
     });
   });

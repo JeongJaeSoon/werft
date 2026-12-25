@@ -44,18 +44,21 @@ function user(id: string, role: WorkspaceRole): Caller {
 const owner = user(OWNER, "admin");
 const admin = user(ADMIN, "admin");
 const member = user(MEMBER, "member");
-const ownerKey = callerFor(
-  {
-    kind: "api_key",
-    id: KEY,
-    owner_id: WORKSPACE,
-    workspace_id: WORKSPACE,
-    scopes: [...scopesForRole("admin")],
-  },
-  { kind: "api" },
-  crypto.randomUUID(),
-  { creatorId: OWNER },
-);
+const keyOf = (creatorId: string, role: WorkspaceRole) =>
+  callerFor(
+    {
+      kind: "api_key",
+      id: KEY,
+      owner_id: WORKSPACE,
+      workspace_id: WORKSPACE,
+      scopes: [...scopesForRole(role)],
+    },
+    { kind: "api" },
+    crypto.randomUUID(),
+    { creatorId },
+  );
+const ownerKey = keyOf(OWNER, "admin");
+const memberKey = keyOf(MEMBER, "member");
 
 function setup(
   options: {
@@ -171,9 +174,14 @@ async function connected(context: ReturnType<typeof setup>, caller = admin) {
 }
 
 describe("who may change workspace MCP servers", () => {
-  test("a member reads but does not register; a key never does", async () => {
+  test("a member and a member's key neither list nor register; a key never registers", async () => {
     const { service } = setup();
-    expect((await service.list(member)).items).toEqual([]);
+    expect((await service.list(admin)).items).toEqual([]);
+    for (const caller of [member, memberKey]) {
+      expect(await refusal(service.list(caller))).toMatchObject({
+        code: "FORBIDDEN",
+      });
+    }
     expect(await refusal(service.discover(member, FAKE_MCP_URL))).toMatchObject(
       {
         code: "FORBIDDEN",
@@ -1184,7 +1192,7 @@ describe("the address check before a server is stored", () => {
     stored.access = "x".repeat(12);
 
     const listed = workspaceMcpServerListSchema.parse(
-      await context.service.list(member),
+      await context.service.list(admin),
     );
     expect(listed.items).toMatchObject([
       {
@@ -1887,6 +1895,12 @@ describe("tool rules", () => {
     },
   };
 
+  /** What a client reads of a server no admin set rules for. */
+  const asRegistered = {
+    expected_tool_default: "read_only" as const,
+    expected_tool_choices: {},
+  };
+
   test("a new server lets its read tools only; an admin's word wins and is saved with a receipt", async () => {
     const context = setup(listing);
     const { server } = await connected(context);
@@ -1900,6 +1914,7 @@ describe("tool rules", () => {
     const saved = await context.service.putTools(admin, server.id, {
       tool_default: "read_only",
       tool_choices: { close_issue: "allow", search_issues: "block" },
+      ...asRegistered,
     });
     expect(saved.receipt_id).toEqual(expect.any(String));
     expect(
@@ -1911,6 +1926,8 @@ describe("tool rules", () => {
     const again = await context.service.putTools(admin, server.id, {
       tool_default: "read_only",
       tool_choices: { close_issue: "allow", search_issues: "block" },
+      expected_tool_default: "read_only",
+      expected_tool_choices: { close_issue: "allow", search_issues: "block" },
     });
     expect(again.receipt_id).toBe(null);
   });
@@ -1921,6 +1938,7 @@ describe("tool rules", () => {
     const saved = await context.service.putTools(admin, server.id, {
       tool_default: "allow_all",
       tool_choices: {},
+      ...asRegistered,
     });
     expect(saved.server.tool_default).toBe("allow_all");
     expect(saved.server.tools.map((tool) => tool.allowed)).toEqual([
@@ -1937,6 +1955,7 @@ describe("tool rules", () => {
         context.service.putTools(admin, server.id, {
           tool_default: "read_only",
           tool_choices: { not_listed: "allow" },
+          ...asRegistered,
         }),
       ),
     ).toEqual({ code: "BAD_REQUEST", reason: "tool_unknown" });
@@ -1945,6 +1964,7 @@ describe("tool rules", () => {
         context.service.putTools(member, server.id, {
           tool_default: "allow_all",
           tool_choices: {},
+          ...asRegistered,
         }),
       ),
     ).toMatchObject({ code: "FORBIDDEN" });
@@ -1953,6 +1973,7 @@ describe("tool rules", () => {
         context.service.putTools(ownerKey, server.id, {
           tool_default: "allow_all",
           tool_choices: {},
+          ...asRegistered,
         }),
       ),
     ).toMatchObject({ code: "FORBIDDEN" });

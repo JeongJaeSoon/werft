@@ -1,5 +1,6 @@
 import type {
   ApiErrorCode,
+  OpenPullRequestRequest,
   PullRequest,
   PullRequestReceiptResult,
   PullRequestRefusal,
@@ -86,6 +87,16 @@ export const PULL_REQUEST_REFUSAL_ERRORS: Record<
     code: "PUSH_REQUEST_RESOLVED",
     message:
       "The branch's open pull request holds another commit than this push request; it was not adopted",
+  },
+  base_not_found: {
+    code: "NOT_FOUND",
+    message:
+      "The repository has no branch named `base`; no pull request was opened or changed",
+  },
+  base_differs: {
+    code: "REVISION_CONFLICT",
+    message:
+      "The branch's pull request is open, or being opened, into another branch than `base`; it was not changed",
   },
   body_changed: {
     code: "REVISION_CONFLICT",
@@ -178,9 +189,10 @@ export interface PullRequestStore {
    * first too. `claimNextApproved` and the drain's claim lock a request row
    * alone; the claim takes the session after it only to fail an invalid
    * intent, and then with SKIP LOCKED, never waiting. A new writer must not
-   * wait for a session lock while holding a request row. The first content stays: a second
-   * call answers `scheduled` and changes nothing, and no call moves a
-   * finished stage back. An already `pushed` request with no stage becomes
+   * wait for a session lock while holding a request row. The first content
+   * stays, except its `base`: the last one named counts, and one named while
+   * the drain is opening the pull request is refused `base_differs`. A call
+   * without `base` changes nothing, and no call moves a finished stage back. An already `pushed` request with no stage becomes
    * `due` here. A later request to the same repository and target refuses
    * `superseded`, judged by `created_at` under the session lock. The
    * `scheduled` receipt is written in the same transaction; a refusal or
@@ -193,10 +205,19 @@ export interface PullRequestStore {
     ownerId: string;
     sessionId: string;
     ref: ScheduleRef;
-    content: unknown;
+    content: OpenPullRequestRequest;
     actor: ReceiptActor | null;
     principal?: Principal;
   }): Promise<ScheduleOutcome>;
+  /** What the ref pushes and where to; null when the session has no such one. */
+  scheduleTarget(
+    ownerId: string,
+    sessionId: string,
+    ref: ScheduleRef,
+  ): Promise<Pick<
+    PullRequestSource,
+    "id" | "sessionId" | "repositoryId" | "targetBranch"
+  > | null>;
   /** The agent of a preview session; null for any other session. */
   previewAgent(ownerId: string, sessionId: string): Promise<string | null>;
   /** Whether the owner's session is frozen: its requester was disabled. */

@@ -5,10 +5,12 @@
 // runs, the outbox store included: constructing that store only closes over
 // the database handle, so where it is built changes nothing observable.
 import {
+  agentNameOf,
   createPostgresAgentStore,
   createPostgresChannelIntroductionStore,
   createPostgresChannelMemberStore,
   createPostgresLinkedAccountStore,
+  createPostgresMemberNoticeStore,
   createPostgresSessionPlaceChannels,
   createPostgresSlackAppStore,
   createPostgresSlackInboundEventStore,
@@ -27,6 +29,8 @@ import {
 } from "@werft-ai/observability";
 import {
   type AgentIdentityStore,
+  type AgentStore,
+  type AuditThreadReader,
   type ChannelGuestsReadable,
   type ChannelMemberStore,
   type ChannelReadAudience,
@@ -37,27 +41,37 @@ import {
   type DeletionRecords,
   messageOf,
   type RoutineThreadFinder,
+  resolveAgentRelease,
   type SecretKey,
   type SecretStore,
+  type SessionCatalogView,
   type SessionPlaceObserver,
   type SessionPlaceReaders,
   type SessionService,
+  SessionServiceError,
   type SessionStartChannels,
+  type SurfaceAppApprovalStore,
   type SurfaceAppStore,
   type SurfaceBindingStore,
   type SurfaceGuestPauseStore,
   type SurfaceInstallStore,
 } from "@werft-ai/platform";
 import type { ApiRouter } from "../api/app.ts";
+import {
+  type ConsolePostTexts,
+  consolePostTexts,
+} from "../api/conversation-console.ts";
 import { registerTaskProposalStartRoutes } from "../api/routes/surface/task-proposal-start.ts";
 import type { wireAuthorization } from "./authorization.ts";
 import {
   agentSlackBotToken,
   type ChannelGuests,
   composeSlackFinalize,
+  createSlackAppApprovalService,
   createSlackAppService,
   createSlackAudience,
   createSlackAudienceCache,
+  createSlackAuditThreadReader,
   createSlackBotApi,
   createSlackBotNames,
   createSlackChannelGuests,
@@ -72,6 +86,7 @@ import {
   createSlackEventsService,
   createSlackInstallService,
   createSlackInteractionService,
+  createSlackLastNotice,
   createSlackLinkAppService,
   createSlackRoutineThreadFinder,
   createSlackSecretService,
@@ -83,9 +98,11 @@ import {
   createSlackWelcome,
   type SlackChannelMembers,
   type SlackGuestQuestion,
+  type SlackLastNotice,
   slackBotToken,
   slackPublicUrlsOf,
 } from "./chat-slack.ts";
+import { releaseStartableIn } from "./release-startable.ts";
 import { slackDockerBlocker } from "./slack-docker-block.ts";
 import { slackListenChanger } from "./slack-listen-change.ts";
 import {
@@ -136,6 +153,8 @@ export interface SlackBotStage {
    * a routine made in a thread asks it whether the thread is there.
    */
   threads: ConversationThreadReader & RoutineThreadFinder;
+  /** The console's reads of Slack posts; only its audit half reads everyone's. */
+  postTexts: ConsolePostTexts;
 }
 
 export function wireSlackBot(deps: SlackBotStageDeps): SlackBotStage {
@@ -160,6 +179,10 @@ export function wireSlackBot(deps: SlackBotStageDeps): SlackBotStage {
     guests: null,
     logger: deps.logger,
   });
+  const threads = {
+    ...wireSlackThreadReader(deps),
+    ...wireSlackRoutineThreads({ api, appStore, secrets }),
+  };
   return {
     api,
     join,
@@ -179,10 +202,12 @@ export function wireSlackBot(deps: SlackBotStageDeps): SlackBotStage {
         logger: deps.logger,
       }),
     },
-    threads: {
-      ...wireSlackThreadReader(deps),
-      ...wireSlackRoutineThreads({ api, appStore, secrets }),
-    },
+    threads,
+    postTexts: consolePostTexts({
+      threads,
+      auditThreads: wireSlackAuditThreadReader(deps),
+      logger: deps.logger,
+    }),
   };
 }
 
@@ -298,21 +323,35 @@ export function wireSlackSessionPlace(
   });
 }
 
-/**
- * A conversation turn's thread reads, with their own bot API and audience:
- * whether the channel is shared, and who may be heard, as the slack role
- * judges it for the judgment buffer.
- */
-export function wireSlackThreadReader(deps: {
+type ThreadReaderDeps = {
   apiUrl: string;
   fetch?: typeof fetch;
   appStore: SurfaceAppStore;
   secrets: SecretStoreSource;
   bindings: Pick<SurfaceBindingStore, "recordExternalShared">;
   logger: StructuredLogger;
-}): ConversationThreadReader {
+};
+
+/**
+ * A conversation turn's thread reads, with their own bot API and audience:
+ * whether the channel is shared, and who may be heard, as the slack role
+ * judges it for the judgment buffer.
+ */
+export const wireSlackThreadReader = (
+  deps: ThreadReaderDeps,
+): ConversationThreadReader => createSlackThreadReader(threadReads(deps));
+
+/** An audit read's thread reads, which share nothing with a turn's. */
+export const wireSlackAuditThreadReader = (
+  deps: ThreadReaderDeps,
+): AuditThreadReader => createSlackAuditThreadReader(threadReads(deps));
+
+function threadReads(
+  deps: ThreadReaderDeps,
+): Param<typeof createSlackThreadReader> &
+  Param<typeof createSlackAuditThreadReader> {
   const slack = createSlackBotApi(slackApiOptions(deps));
-  return createSlackThreadReader({
+  return {
     slack,
     audience: createSlackAudience({
       slack,
@@ -327,7 +366,7 @@ export function wireSlackThreadReader(deps: {
         agentId,
       ),
     logger: deps.logger,
-  });
+  };
 }
 
 /** Whether the thread a routine is made in is one of its channel, asked of Slack. */
@@ -448,11 +487,13 @@ export interface SlackServicesStageDeps {
   mirrorEchoes: Param<typeof createSlackEventsService>["mirrorEchoes"];
   people: Param<typeof createSlackEventsService>["people"];
   searchPasses: Param<typeof createSlackEventsService>["searchPasses"];
+  memberNotices: Param<typeof createSlackLastNotice>["store"];
   eventsGate: Param<typeof createSlackEventsService>["gate"];
   identities: AgentIdentityStore;
   installs: SurfaceInstallStore;
   bindings: SurfaceBindingStore;
   installStates: NonNullable<Param<typeof createSlackInstallService>["states"]>;
+  approvals: SurfaceAppApprovalStore;
   consoleOrigin: string | null;
   /** The events base, read on each use. */
   eventsPublicUrl: () => Promise<string | null>;
@@ -473,21 +514,53 @@ export const slackRemovalStores = (
   installs: createPostgresSlackInstallStore(db, deletionRecords),
 });
 
-/** The events service's stores that only close over what they are given. */
+/** The services' stores that only close over what they are given. */
 export function slackEventsStores(
   db: Database,
   deletionRecords: DeletionRecords,
 ): Pick<
   SlackServicesStageDeps,
-  "inbox" | "sourceMarks" | "mirrorEchoes" | "people"
+  "inbox" | "sourceMarks" | "mirrorEchoes" | "people" | "memberNotices"
 > {
   return {
+    memberNotices: createPostgresMemberNoticeStore(db),
     inbox: createPostgresSlackInboundEventStore(db),
     sourceMarks: createPostgresSlackSourceMarkStore(db, deletionRecords),
     mirrorEchoes: createPostgresSlackOutboxStore(db),
     people: createPostgresSlackPeopleKindStore(db),
   };
 }
+
+/** What stops an agent's active release from answering in Slack, if anything. */
+export const slackActiveReleaseWarning =
+  (
+    db: Database,
+    agents: AgentStore,
+    catalog: SessionCatalogView,
+  ): SlackServicesStageDeps["activeReleaseWarning"] =>
+  async (workspaceId, agentId) => {
+    const release = (await agents.get(workspaceId, agentId))?.active_release;
+    if (!release) return { code: "no_active_release" };
+    try {
+      await resolveAgentRelease(
+        { store: agents, catalog },
+        workspaceId,
+        release.id,
+      );
+    } catch (error) {
+      if (
+        error instanceof SessionServiceError &&
+        error.code === "RELEASE_SPEC_UNAVAILABLE"
+      ) {
+        return { code: "release_unavailable", release_id: release.id };
+      }
+      throw error;
+    }
+    // Missing and dropped from the catalog take the same fix: a new release.
+    return (await releaseStartableIn(db, catalog, workspaceId, release))
+      ? null
+      : { code: "repository_required", release_id: release.id };
+  };
 
 /** The binding service, with the introductions store that only closes over `db`. */
 export function wireSlackBindings(
@@ -510,7 +583,9 @@ export interface SlackServicesStage {
   apps: ReturnType<typeof createSlackAppService>;
   events: ReturnType<typeof createSlackEventsService>;
   install: ReturnType<typeof createSlackInstallService>;
+  approvals: ReturnType<typeof createSlackAppApprovalService>;
   linkApps: ReturnType<typeof createSlackLinkAppService>;
+  lastNotice: SlackLastNotice;
 }
 
 /**
@@ -559,7 +634,14 @@ export function wireSlackServices(
     members: channelMembers,
     tokenRevoked: deps.tokenRevoked,
   });
+  const lastNotice = createSlackLastNotice({
+    store: deps.memberNotices,
+    slack: deps.botApi,
+    consoleOrigin: deps.consoleOrigin,
+    logger: deps.logger,
+  });
   const apps = createSlackAppService({
+    lastNotice,
     authorization,
     apps: appStore,
     tokens: config.tokens,
@@ -588,15 +670,15 @@ export function wireSlackServices(
     authorization,
     apps: appStore,
     states: deps.installStates,
+    approvals: deps.approvals,
+    manifests: apps,
     secrets: secrets(),
     tokens: config.tokens,
     identities: deps.identities,
     api: config.api,
-    manifests: apps,
     finalize: composeSlackFinalize(
       createSlackEventsFinalize({
         apps,
-        agents: appStore,
         publicUrl: deps.eventsPublicUrl,
       }),
       deps.welcome.finalize,
@@ -616,7 +698,13 @@ export function wireSlackServices(
     apps,
     events,
     install,
+    approvals: createSlackAppApprovalService({
+      authorization,
+      approvals: deps.approvals,
+      tokens: config.tokens,
+    }),
     linkApps,
+    lastNotice,
   };
 }
 
@@ -671,6 +759,7 @@ export function wireSlackInteractions(deps: SlackInteractionsStageDeps) {
     botToken: async (workspaceId, slackAppId) =>
       slackBotToken(secrets(), workspaceId, slackAppId),
     outbox: deps.outbox,
+    agentName: (agentId) => agentNameOf(deps.db, agentId),
     connectUrl: slackConnectUrl(deps.consoleOrigin),
     logger: deps.logger,
   });

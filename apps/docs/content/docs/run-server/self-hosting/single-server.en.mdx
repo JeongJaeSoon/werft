@@ -115,14 +115,14 @@ Output must start with `init-config: wrote /etc/werft/test-ops.env`. If refused,
 | Flag | Variable and rule |
 | --- | --- |
 | `--console-origin` | Required. `CONSOLE_ORIGIN` (`https://host[:port]`, no path or trailing `/`) |
-| `--aws-region`, `--s3-bucket` | Required for S3. Sets `AWS_REGION`, `S3_BUCKET`, and S3 allowlist automatically |
+| `--aws-region`, `--s3-bucket` | Required for S3. `AWS_REGION`, `S3_BUCKET` |
 | `--installation-id` | Optional (default `test-ops`, `local` disallowed, immutable after deploy) |
 | `--settings-document` | Optional (default `/etc/werft/settings.json`) |
 | `--api-port`, `--postgres-port` | Optional (`TEST_OPS_API_PORT`, `TEST_OPS_POSTGRES_PORT`) |
 
 `--console-origin` is the origin browsers use to open the console. When opening the console through an SSH tunnel, use `http://127.0.0.1:<tunnel-port>`; `http` is accepted only on `127.0.0.1`, `localhost`, and `[::1]`. Without it, the "Create on GitHub" button is disabled, Slack account linking and event URLs cannot be computed, and [SSO sign-in](/run-server/self-hosting/sso) providers cannot be created.
 
-`init-config` generates random values for `POSTGRES_PASSWORD` and `POSTGRES_APP_PASSWORD` (32 hex chars each), `EGRESS_AUTHORIZER_TOKEN` (48 hex chars), and `PLATFORM_SECRET_KEY` (64 hex chars), while keeping `EXECUTION_WORKSPACE_QUOTA=on` and the default provider and Git host allowlist. Passing `--aws-region` and `--s3-bucket` adds `<bucket>.s3.<region>.amazonaws.com:443` (or `s3.<region>.amazonaws.com:443` when the bucket name contains a dot) to the allowlist and clears the private allowlist.
+`init-config` generates random values for `POSTGRES_PASSWORD` and `POSTGRES_APP_PASSWORD` (32 hex chars each), `EGRESS_AUTHORIZER_TOKEN` (48 hex chars), and `PLATFORM_SECRET_KEY` (64 hex chars), and leaves `EXECUTION_WORKSPACE_QUOTA=on` as it is. With `--aws-region` and `--s3-bucket` it writes `AWS_REGION`, `S3_BUCKET`, and the AWS key from the environment. The API opens the way to S3 from these values, so you do not add the S3 address to the allowed addresses.
 
 Set `CONSOLE_ORIGIN` and ports before the first `deploy`. To change them later, edit the env file and run `scripts/test-ops.sh start` to reapply the same release (works for both bundle and checkout; no `upgrade` needed). `start` recreates only the containers for api, scheduler, reconciler, slack, maintenance, and their dependencies that consume changed values, leaving volumes and the recorded release intact; `start: done` confirms it succeeded.
 

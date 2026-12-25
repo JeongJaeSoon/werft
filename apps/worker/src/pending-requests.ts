@@ -28,6 +28,7 @@ import {
   type WorkerGatewayClient,
   WorkerGatewayRequestError,
 } from "@werft-ai/runtime-core";
+import { WIRE_VALUES } from "@werft-ai/system";
 
 import { WORKER_CAPABILITIES } from "./capabilities.ts";
 import { messageOf } from "./message-of.ts";
@@ -65,6 +66,8 @@ export type PendingRequestsOptions = {
   onAttachments?: (orders: RepositoryAttachOrder[]) => void;
   // Observation only: the registry never waits on it.
   onDecided?: (decided: PendingDecided) => void;
+  /** A request expired unanswered, and its call was told so. */
+  onExpired?: () => void;
   /**
    * An allow for the session, held by the host instead of the engine: the
    * engine gets the plain allow, and later calls are asked again unless
@@ -172,8 +175,9 @@ const MAX_REGISTER_BACKOFF_MS = 30_000;
  * slot, because one assistant message can ask several things at once and
  * answers come back in any order.
  *
- * Nothing here decides on the caller's behalf: an answer that never comes is
- * denied when it expires, and so is one that does not fit the request. How
+ * Nothing here decides on the caller's behalf: a request whose answer never
+ * comes is denied when it expires, for the host to end the turn there, and so
+ * is one whose answer does not fit it. How
  * each request ended goes back to the gateway, so the answer's receipt says
  * whether it reached the engine.
  */
@@ -243,7 +247,7 @@ export class PendingRequestRegistry {
       });
       return;
     }
-    const requestId = `req_${randomUUID()}`;
+    const requestId = `${WIRE_VALUES.approvalRequestId.prefix}${randomUUID()}`;
     this.bind(request.localId, requestId);
     this.pending.set(requestId, {
       kind: request.kind,
@@ -482,6 +486,7 @@ export class PendingRequestRegistry {
           reason: "expired",
           message: `No answer arrived within ${Math.round((entry.deadline - entry.openedAt) / 1000)}s`,
         });
+        this.options.onExpired?.();
       },
       Math.max(0, entry.deadline - performance.now()),
     );

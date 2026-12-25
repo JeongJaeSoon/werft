@@ -1,11 +1,13 @@
 import { expect, test } from "bun:test";
 import type {
+  SlackAppApprovalService,
   SlackAppService,
   SlackChannelSearchService,
   SlackEventsService,
   SlackInstallService,
   SlackInteractionService,
   SlackSecretService,
+  SlackSystemAppService,
 } from "@werft-ai/chat-slack";
 import type {
   AchievementRuleService,
@@ -39,6 +41,7 @@ import type {
   EgressCaService,
   EgressDenialReadService,
   EgressDestinationService,
+  EndingNoticeService,
   ExecutionRevocationAdminService,
   GitHubAppService,
   GitHubRepositoryService,
@@ -71,7 +74,7 @@ import type {
   SessionShareService,
   SessionStops,
   SettingsConsoleService,
-  SettingsDocumentService,
+  SettingsTransferService,
   ShadowDayResultService,
   SkillRepositoryService,
   SkillService,
@@ -191,6 +194,7 @@ import { registerConversationTurnRoutes } from "./routes/surface/conversation-tu
 import { registerDirectMessageWriteRoutes } from "./routes/surface/direct-message-writes.ts";
 import { registerDirectMessageRoutes } from "./routes/surface/direct-messages.ts";
 import { registerShadowDayResultRoutes } from "./routes/surface/shadow-day-results.ts";
+import { registerSlackAppApprovalRoutes } from "./routes/surface/slack-app-approvals.ts";
 import { registerSlackAppRoutes } from "./routes/surface/slack-apps.ts";
 import { registerSlackBindingRoutes } from "./routes/surface/slack-bindings.ts";
 import { registerSlackChannelRoutes } from "./routes/surface/slack-channels.ts";
@@ -206,6 +210,7 @@ import {
 } from "./routes/surface/slack-overdue-purges.ts";
 import { registerSlackSecretRoutes } from "./routes/surface/slack-secrets.ts";
 import { registerSlackSettingsRoutes } from "./routes/surface/slack-settings.ts";
+import { registerSlackSystemAppRoutes } from "./routes/surface/slack-system-app.ts";
 import { registerTaskProposalStartRoutes } from "./routes/surface/task-proposal-start.ts";
 import { registerWatchRoutes } from "./routes/surface/watches.ts";
 import { registerModelCallRoutes } from "./routes/usage/model-calls.ts";
@@ -296,7 +301,12 @@ function apiApp() {
         router,
         {} as ConversationFollowUpService,
       );
-      registerWatchRoutes(router, {} as WatchService, {} as StoppedWaitService);
+      registerWatchRoutes(
+        router,
+        {} as WatchService,
+        {} as StoppedWaitService,
+        {} as EndingNoticeService,
+      );
       registerTaskProposalStartRoutes(
         router,
         {} as ConsoleTaskProposalStart,
@@ -361,7 +371,7 @@ function apiApp() {
       registerSessionOutputRoutes(router, {} as SessionOutputService);
       registerTurnToolCallRoutes(router, {} as never);
       registerTimelineRoutes(router, {} as TimelineService);
-      registerInstallationSettingsRoutes(router, {} as SettingsDocumentService);
+      registerInstallationSettingsRoutes(router, {} as SettingsTransferService);
       registerSettingsConsoleRoutes(router, {} as SettingsConsoleService);
       registerLoginProviderRoutes(router, {} as ProviderAdmin);
       registerLoginSettingsRoutes(router, {} as LoginSettingsAdmin);
@@ -414,6 +424,13 @@ function apiApp() {
       });
       registerSlackInstallRoutes(router, {
         service: {} as SlackInstallService,
+      });
+      registerSlackSystemAppRoutes(router, {
+        service: {} as SlackSystemAppService,
+      });
+      registerSlackAppApprovalRoutes(router, {
+        approvals: {} as SlackAppApprovalService,
+        install: {} as SlackInstallService,
       });
       registerEventRoutes(router, {} as SessionService, {
         wakeup: { wait: async () => {} },

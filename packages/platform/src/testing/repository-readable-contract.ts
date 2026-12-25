@@ -24,6 +24,7 @@ export function describeRepositoryReadableContract(make: MakeForgeSubject) {
       const { api, repository } = await make();
       const [path = "", text = ""] = Object.entries(repository.files)[0] ?? [];
       const head = await api.getBranchHead(repository.defaultBranch);
+      expect(await api.hasBranch(repository.defaultBranch)).toBe(true);
       expect(head.commitSha).toMatch(/^[0-9a-f]{40}$/);
       const tree = await api.readTree(head.treeSha);
       expect(tree.truncated).toBe(false);
@@ -41,6 +42,7 @@ export function describeRepositoryReadableContract(make: MakeForgeSubject) {
         .catch((error: unknown) => error);
       expect(missing).toBeInstanceOf(GitHubCallError);
       expect(missing).toMatchObject({ status: 404 });
+      expect(await api.hasBranch("no-such-branch")).toBe(false);
       const absent = await api
         .readBlob("9".repeat(40))
         .catch((error: unknown) => error);
@@ -53,6 +55,8 @@ export function describeRepositoryReadableContract(make: MakeForgeSubject) {
         (s: ForgeContractSubject) => s.api.getRepository(),
         (s: ForgeContractSubject) =>
           s.api.getBranchHead(s.repository.defaultBranch),
+        (s: ForgeContractSubject) =>
+          s.api.hasBranch(s.repository.defaultBranch),
         (s: ForgeContractSubject) => s.api.readTree("1".repeat(40)),
         (s: ForgeContractSubject) => s.api.readBlob("1".repeat(40)),
       ]) {

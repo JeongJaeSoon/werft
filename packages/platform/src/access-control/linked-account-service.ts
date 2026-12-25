@@ -181,16 +181,23 @@ export function createLinkedAccountService(deps: {
       };
     },
 
-    async listLinkedAccounts(
-      caller: Caller,
-    ): Promise<ListLinkedAccountsResponse> {
+    /** The caller's links, and whether Slack is installed to link with. */
+    async listLinkedAccounts(caller: Caller): Promise<
+      Pick<ListLinkedAccountsResponse, "items" | "notice_team"> & {
+        slackInstalled: boolean;
+      }
+    > {
       const userId = await permittedPerson(caller);
-      const rows = await store.list(
-        caller.ownerId,
-        userId,
-        LINKED_ACCOUNT_LIST_LIMIT,
-      );
-      return { items: rows.map(linkedAccountView) };
+      const [rows, teams, noticeTeam] = await Promise.all([
+        store.list(caller.ownerId, userId, LINKED_ACCOUNT_LIST_LIMIT),
+        store.installedSlackTeams(caller.ownerId),
+        store.noticeSlackTeam(caller.ownerId),
+      ]);
+      return {
+        items: rows.map(linkedAccountView),
+        slackInstalled: teams.length > 0,
+        ...(noticeTeam === null ? {} : { notice_team: noticeTeam }),
+      };
     },
 
     async unlinkAccount(

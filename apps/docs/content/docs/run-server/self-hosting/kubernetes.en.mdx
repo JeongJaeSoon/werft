@@ -21,7 +21,7 @@ Cluster installation operators install a production Werft server on Kubernetes u
 | S3-compatible object store | One bucket with versioning, Object Lock, and SSE-S3 (`AES256`) enabled |
 | External network | Anonymous pull of chart and images from `ghcr.io` |
 
-A CNI that does not enforce NetworkPolicy provides no worker isolation. The default `locked` protection mode requires the bucket settings above, or api refuses to start. For non-AWS endpoints, align `config.aws.endpointUrl` with the credential allowlist and verify [Prepare a checkpoint bucket](/run-server/self-hosting/prepare-storage#2-checkpoint-bucket-준비) and [Storage and limits](/run-server/self-hosting/reference/storage). See [Deployment package contract](/run-server/self-hosting/reference/packages) for selecting chart and image versions.
+A CNI that does not enforce NetworkPolicy provides no worker isolation. The default `locked` protection mode requires the bucket settings above, or api refuses to start. For non-AWS endpoints, set `config.aws.endpointUrl` and verify [Prepare a checkpoint bucket](/run-server/self-hosting/prepare-storage#2-checkpoint-bucket-준비) and [Storage and limits](/run-server/self-hosting/reference/storage). See [Deployment package contract](/run-server/self-hosting/reference/packages) for selecting chart and image versions.
 
 The chart does not create PostgreSQL, the object store, the Secret, or a Git server, and it does not pre-create worker Pods (the scheduler creates them per session). Published images are multi-architecture indexes for `linux/amd64` and `linux/arm64`, and repository URLs in the settings document must be reachable by workers through the egress proxy (the kind trial Git server is not for production). On a trial cluster with no production data, you can set up a test database and object store with [Trial database and object store for the chart](/run-server/self-hosting/try-locally#3-chart-시험용-db와-object-store).
 
@@ -143,7 +143,7 @@ config:
     bucket: <bucket>
 ```
 
-The API opens provider, repository, and bucket hosts by the connection, repository, and object store settings, so there is no list to hand the proxy. `config.aws.region` defaults to `ap-northeast-1`; override it for another region. Add connections, repositories, MCP servers, and limits in the web console after install (the `bun run settings:k8s import` alternative requires a matching repository checkout, host Bun, and kubectl). Check `helm show values` for all defaults.
+The API opens provider, repository, and bucket hosts by the connection, repository, and object store settings, so there is no list to hand the proxy. `config.aws.region` defaults to `ap-northeast-1`; override it for another region. Add connections, repositories, MCP servers, and limits in the web console after install. Bring those of another installation over with **Settings > System > Export & import**. Check `helm show values` for all defaults.
 
 Each worker Pod reserves `worker.memoryMb` (default 4608MiB), so concurrent sessions are roughly node allocatable / `worker.memoryMb` (about two on a single 16GiB allocatable node). For smaller nodes or trials, see [Small nodes and trial installations](/run-server/self-hosting/capacity#작은-노드와-시험-설치); `helm` also prints this calculation in NOTES after install.
 

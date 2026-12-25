@@ -275,10 +275,6 @@ export function SlackAppSection({
   // An older API sends no check; say nothing rather than guess.
   const unsynced =
     record.state === "created" ? (app.data.manifest_sync?.error ?? null) : null;
-  const reauthorization =
-    record.state === "created" && identity
-      ? (app.data.reauthorization ?? null)
-      : null;
   const updated = (
     <RelativeTime
       value={record.updated_at}
@@ -330,10 +326,12 @@ export function SlackAppSection({
               aria-describedby={`${SECTION.app}-install-hint`}
               // Slack's consent screen cannot grant a scope its manifest lacks.
               onClick={() =>
-                reauthorization ? slack.reauthorize.mutate() : connect.mutate()
+                slack.missingFeatures.length > 0
+                  ? slack.approve()
+                  : connect.mutate()
               }
             >
-              {connect.isPending || slack.reauthorize.isPending
+              {connect.isPending
                 ? t("slack.working")
                 : t(identity ? "slack.reinstall" : "slack.install")}
             </RowAction>
@@ -370,28 +368,6 @@ export function SlackAppSection({
     ),
     foot: (
       <div className="flex flex-col gap-2">
-        {reauthorization ? (
-          <div className="flex flex-col items-start gap-1">
-            <div className="flex flex-wrap items-center gap-2">
-              <Badge variant="amber">{t("slack.reauthorize.needed")}</Badge>
-              <RowAction
-                disabled={busy || pending}
-                aria-describedby={`${SECTION.app}-reauthorize`}
-                onClick={() => slack.reauthorize.mutate()}
-              >
-                {slack.reauthorize.isPending
-                  ? t("slack.working")
-                  : t("slack.reauthorize.action")}
-              </RowAction>
-            </div>
-            <Text id={`${SECTION.app}-reauthorize`} variant="sub">
-              {t("slack.reauthorize.body", {
-                scopes: reauthorization.missing_scopes.join(", "),
-              })}
-            </Text>
-            <SaveError error={slack.reauthorize.error} />
-          </div>
-        ) : null}
         {/* One recheck sends the manifest and the address both. */}
         {unsynced || unchecked ? (
           <div className="flex flex-col items-start gap-1">
@@ -425,7 +401,7 @@ export function SlackAppSection({
         <Text id={`${SECTION.app}-install-hint`} variant="meta">
           {t(identity ? "slack.reinstallHint" : "slack.installHint")}
         </Text>
-        <SaveError error={connect.error} />
+        <SaveError error={connect.error ?? slack.approveError} />
         <Outcome slack={slack} at="app" />
       </div>
     ),

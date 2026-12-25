@@ -1,6 +1,6 @@
 {
-  "release": "v0.6.17",
-  "commit": "a1a90f105633b2d64122907052880e692d88fe1a",
+  "release": "v0.6.19",
+  "commit": "d5ee7d6ba88457238fcf3bf5ec6131d5a71b1afb",
   "routes": {
     "/bootstrap-claim": {
       "request": {
@@ -2042,6 +2042,11 @@
             "stop_background_for": {
               "type": "string",
               "const": "worker_change"
+            },
+            "hold_until": {
+              "type": "string",
+              "format": "date-time",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
             },
             "start_commands": {
               "type": "array",
@@ -6298,7 +6303,7 @@
                       "enum": ["keep", "drop"]
                     },
                     "decision_tools": {
-                      "maxItems": 7,
+                      "maxItems": 8,
                       "type": "array",
                       "items": {
                         "type": "string",
@@ -6309,7 +6314,8 @@
                           "no_reply",
                           "propose_task",
                           "propose_routine",
-                          "introduce"
+                          "introduce",
+                          "report_channel"
                         ]
                       }
                     },
@@ -6366,6 +6372,16 @@
                       }
                     },
                     "follow_up_tools": {
+                      "minItems": 1,
+                      "maxItems": 32,
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 64
+                      }
+                    },
+                    "channel_read_tools": {
                       "minItems": 1,
                       "maxItems": 32,
                       "type": "array",
@@ -6891,6 +6907,48 @@
                           },
                           "required": ["tool", "body", "proposals", "reason"],
                           "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "tool": {
+                              "type": "string",
+                              "const": "report_channel"
+                            },
+                            "findings": {
+                              "minItems": 1,
+                              "maxItems": 10,
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "text": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 300
+                                  },
+                                  "posts": {
+                                    "minItems": 1,
+                                    "maxItems": 5,
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string",
+                                      "pattern": "^[0-9]{1,20}\\.[0-9]{1,20}$"
+                                    }
+                                  }
+                                },
+                                "required": ["text", "posts"],
+                                "additionalProperties": false
+                              }
+                            },
+                            "reason": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 1000
+                            }
+                          },
+                          "required": ["tool", "findings", "reason"],
+                          "additionalProperties": false
                         }
                       ]
                     }
@@ -7066,7 +7124,9 @@
                     "read_pull_request",
                     "read_pull_request_files",
                     "read_ci_status",
-                    "read_ci_log"
+                    "read_ci_log",
+                    "read_channel",
+                    "search_channels"
                   ]
                 },
                 "args": {
@@ -7124,7 +7184,15 @@
                     "repository_not_allowed",
                     "github_disabled",
                     "ci_read_disabled",
-                    "not_found"
+                    "not_found",
+                    "private_elsewhere",
+                    "not_in_channel",
+                    "outsiders_here",
+                    "channel_off",
+                    "sharing_unconfirmed",
+                    "search_off",
+                    "search_call_again",
+                    "search_rate_limited"
                   ]
                 }
               },
@@ -7593,6 +7661,48 @@
                   },
                   "required": ["tool", "body", "proposals", "reason"],
                   "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "tool": {
+                      "type": "string",
+                      "const": "report_channel"
+                    },
+                    "findings": {
+                      "minItems": 1,
+                      "maxItems": 10,
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "text": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 300
+                          },
+                          "posts": {
+                            "minItems": 1,
+                            "maxItems": 5,
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "pattern": "^[0-9]{1,20}\\.[0-9]{1,20}$"
+                            }
+                          }
+                        },
+                        "required": ["text", "posts"],
+                        "additionalProperties": false
+                      }
+                    },
+                    "reason": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 1000
+                    }
+                  },
+                  "required": ["tool", "findings", "reason"],
+                  "additionalProperties": false
                 }
               ]
             }
@@ -7879,7 +7989,6 @@
                 "NO_CAPACITY",
                 "WORKER_OWNERSHIP_LOST",
                 "CATALOG_MISMATCH",
-                "TAKEOVER_REQUIRED",
                 "SOURCE_DELETED",
                 "SLACK_NOT_INSTALLED",
                 "LINK_TEAM_MISMATCH",

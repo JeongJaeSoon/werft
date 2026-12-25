@@ -44,6 +44,10 @@ type MadeApp = ListWorkspaceSlackAppsResponse["items"][number];
 
 const SLACK_APPS_ANCHOR = "slack-apps";
 
+/** The workspace's own app is no agent's: it has a section of its own. */
+export const agentSlackApps = (items: readonly MadeApp[]) =>
+  items.filter((item) => item.slack_app.kind === "agent");
+
 /** The apps the console made; only admins may read them. */
 export function useWorkspaceSlackApps() {
   const { client } = useWerft();
@@ -72,7 +76,7 @@ export function SlackApps() {
   const canManage = useHasPermission("workspace.manage");
   const apps = useWorkspaceSlackApps();
   const [outcome, setOutcome] = useState<Outcome | null>(null);
-  const items = apps.data?.items ?? [];
+  const items = agentSlackApps(apps.data?.items ?? []);
   // An older API does not say.
   const left = apps.data?.left_in_slack ?? [];
   const none = items.length === 0 && left.length === 0;
@@ -126,7 +130,7 @@ export function SlackApps() {
 
 const agentOrLinkApp = (item: MadeApp, t: Translate) =>
   item.slack_app.kind === "link"
-    ? t("workspace.slackAppsLinkApp")
+    ? t("slackSystem.title")
     : (item.agent?.name ?? t("workspace.slackAppsNoAgent"));
 
 /** Apps deleted here that wait for an admin to take them out of Slack. */
@@ -226,12 +230,9 @@ function AppTable({ items }: { readonly items: readonly MadeApp[] }) {
         </TableHeader>
         <TableBody>
           {items.map((item) => {
-            const name =
-              item.slack_app.kind === "link"
-                ? t("workspace.slackAppsLinkApp")
-                : t("workspace.slackAppsAgentApp", {
-                    name: item.agent?.name ?? t("workspace.slackAppsNoAgent"),
-                  });
+            const name = t("workspace.slackAppsAgentApp", {
+              name: item.agent?.name ?? t("workspace.slackAppsNoAgent"),
+            });
             const updated = (
               <RelativeTime
                 value={item.slack_app.updated_at}
@@ -308,12 +309,8 @@ function AppTable({ items }: { readonly items: readonly MadeApp[] }) {
 
 function AppState({ item }: { readonly item: MadeApp }) {
   const { t } = useI18n();
-  const { state, kind, secrets } = item.slack_app;
-  const link = kind === "link";
-  // Sign in with Slack needs the client secret; an agent app needs its bot installed.
-  const connected =
-    state === "created" &&
-    (link ? secrets.slack_client_secret.configured : !!item.agent?.installed);
+  const { state } = item.slack_app;
+  const connected = state === "created" && !!item.agent?.installed;
   return (
     <RowLines>
       {item.slack_app.uncertain ? (
@@ -324,14 +321,12 @@ function AppState({ item }: { readonly item: MadeApp }) {
         <Badge variant="red">{t("workspace.slackAppsDeleting")}</Badge>
       ) : connected ? (
         <Badge variant="green">{t("workspace.slackAppsConnected")}</Badge>
-      ) : link ? (
-        <Badge>{t("workspace.slackAppsNoSecret")}</Badge>
       ) : (
         <Badge>{t("workspace.slackAppsNotInstalled")}</Badge>
       )}
       {connected ? (
         <Text as="span" variant="meta" truncate className="max-w-full">
-          {link ? t("workspace.slackAppsSignIn") : `@${item.agent?.slug}`}
+          @{item.agent?.slug}
         </Text>
       ) : null}
     </RowLines>

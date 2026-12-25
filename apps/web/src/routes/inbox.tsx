@@ -4,11 +4,16 @@ import type {
   AgentListItem,
   AgentSlackAction,
   AnswerablePendingRequest,
+  EndingNoticeItem,
   StoppedWaitItem,
 } from "@werft-ai/contracts";
 import { answerablePendingRequestsQuery } from "@werft-ai/core";
 import { useWerft } from "@werft-ai/react";
-import { InboxContext, InboxRequest } from "@werft-ai/react/blocks";
+import {
+  endingNoticeText,
+  InboxContext,
+  InboxRequest,
+} from "@werft-ai/react/blocks";
 import { shortSessionId, useMinute } from "@werft-ai/react/components";
 import {
   Badge,
@@ -51,7 +56,16 @@ import {
 } from "react";
 import { AgentTile, HiddenAgentTile } from "../components/agent-avatar.tsx";
 import { useInboxProposals } from "../components/inbox-proposals.ts";
-import { StoppedWait } from "../components/stopped-wait.tsx";
+import {
+  SLACK_APPROVALS_PATH,
+  slackApprovalsTodo,
+  useSlackApprovals,
+} from "../components/slack-approvals.tsx";
+import {
+  OpenSession,
+  StoppedWait,
+  useSeen,
+} from "../components/stopped-wait.tsx";
 import { ToastProvider, useNotify } from "../components/toast.tsx";
 import { isLate, LATE, useWaitText } from "../components/wait-time.ts";
 import {
@@ -104,12 +118,15 @@ interface Row {
   readonly since: string | null;
   readonly request?: AnswerablePendingRequest;
   readonly stopped?: StoppedWaitItem;
+  readonly ending?: EndingNoticeItem;
   readonly proposal?: InboxProposal;
   readonly setup?: {
     readonly agent: AgentListItem;
     readonly action: AgentSlackAction;
   };
   readonly docker?: { readonly agentId: string; readonly repository: string };
+  /** What the apps waiting for approval in Slack hold back, in words. */
+  readonly approvals?: string;
 }
 
 const KIND_ICON = {
@@ -213,6 +230,24 @@ function Inbox() {
     since: wait.stopped_at,
     stopped: wait,
   }));
+  const endingRows: Row[] = (read.data?.session_endings ?? []).map(
+    (ending) => ({
+      id: `ending:${ending.id}`,
+      kind: "stopped",
+      title:
+        ending.session_id === null
+          ? t(
+              ending.cause === "closed"
+                ? "inbox.ending.unseen"
+                : "inbox.ending.unseenCut",
+            )
+          : (ending.session?.title ?? shortSessionId(ending.session_id)),
+      agent: ending.agent_name ?? t("session.agent.hidden"),
+      agentHidden: ending.agent_name === null,
+      since: ending.told_at,
+      ending,
+    }),
+  );
   const dockerRows: Row[] = useInboxDockerNotices().map((notice) => ({
     id: `docker:${notice.agent_id}:${notice.repository_id}`,
     kind: "setup",
@@ -224,6 +259,23 @@ function Inbox() {
     since: null,
     docker: { agentId: notice.agent_id, repository: notice.repository_id },
   }));
+  const { approvals, left } = useSlackApprovals();
+  const approvalRows: Row[] = [];
+  if (approvals?.next) {
+    const { title, note } = slackApprovalsTodo(t, approvals);
+    const first = approvals.next.agent.name;
+    approvalRows.push({
+      id: "slack-approvals",
+      kind: "setup",
+      title,
+      agent:
+        left > 1
+          ? t("slackApprovals.andMore", { names: first, count: left - 1 })
+          : first,
+      since: null,
+      approvals: note,
+    });
+  }
   const proposalRows: Row[] = proposals.items.map((proposal) => ({
     id: `proposal:${proposal.id}`,
     kind: "suggestion",
@@ -236,7 +288,9 @@ function Inbox() {
   const items = [
     ...requestRows,
     ...stoppedRows,
+    ...endingRows,
     ...proposalRows,
+    ...approvalRows,
     ...setupRows,
     ...dockerRows,
   ];
@@ -496,6 +550,21 @@ function Inbox() {
                             >
                               {item.title}
                             </Link>
+                          ) : item.ending ? (
+                            <Link
+                              {...(item.ending.session_id === null
+                                ? {
+                                    to: "/inbox",
+                                    search: { tab: "stopped" } as never,
+                                  }
+                                : {
+                                    to: "/sessions/$id",
+                                    params: { id: item.ending.session_id },
+                                  })}
+                              {...linkProps}
+                            >
+                              {item.title}
+                            </Link>
                           ) : item.proposal ? (
                             <Link
                               to="/inbox"
@@ -513,6 +582,10 @@ function Inbox() {
                               {...dockerTarget(item.docker.agentId)}
                               {...linkProps}
                             >
+                              {item.title}
+                            </Link>
+                          ) : item.approvals ? (
+                            <Link to={SLACK_APPROVALS_PATH} {...linkProps}>
                               {item.title}
                             </Link>
                           ) : null}
@@ -611,7 +684,7 @@ function Inbox() {
                     ) : (
                       <span className={cn(isLate(picked.since, now) && LATE)}>
                         {t(
-                          picked.stopped
+                          picked.kind === "stopped"
                             ? "inbox.stopped.since"
                             : "inbox.waitedSuffix",
                           { wait: waitText(picked.since, now) },
@@ -677,6 +750,8 @@ function Inbox() {
                   </>
                 ) : picked.stopped ? (
                   <StoppedWait wait={picked.stopped} />
+                ) : picked.ending ? (
+                  <EndingDetail ending={picked.ending} />
                 ) : picked.proposal ? (
                   <ProposalInboxDetail
                     key={picked.id}
@@ -711,6 +786,20 @@ function Inbox() {
                       <Button asChild size="sm">
                         <Link {...dockerTarget(picked.docker.agentId)}>
                           {t("inbox.docker.open")}
+                          <ArrowRight aria-hidden="true" />
+                        </Link>
+                      </Button>
+                    </div>
+                  </>
+                ) : picked.approvals ? (
+                  <>
+                    <p className="m-0 [overflow-wrap:anywhere]">
+                      {picked.approvals} {t("slackApprovals.todoOnePerson")}
+                    </p>
+                    <div>
+                      <Button asChild size="sm">
+                        <Link to={SLACK_APPROVALS_PATH}>
+                          {t("slackApprovals.go")}
                           <ArrowRight aria-hidden="true" />
                         </Link>
                       </Button>
@@ -756,6 +845,48 @@ function setupTarget({
         params: { id: agent.id },
         search: { tab: "slack" },
       } as const);
+}
+
+/**
+ * That a session the reader asked for was closed, or cut off by an expired
+ * request, on work outside nobody could confirm, in the words its Slack
+ * notice has. Someone who cannot see the
+ * session now has nothing to open.
+ */
+function EndingDetail({ ending }: { readonly ending: EndingNoticeItem }) {
+  const { t, locale } = useI18n();
+  const seen = useSeen((client) =>
+    client.POST("/v1/session-endings/{id}/seen", {
+      params: { path: { id: ending.id } },
+    }),
+  );
+  return (
+    <>
+      <p className="m-0 whitespace-pre-line [overflow-wrap:anywhere]">
+        {endingNoticeText(locale, {
+          cause: ending.cause,
+          as: ending.asked_as,
+          agentName: ending.agent_name ?? t("session.agent.hidden"),
+          session: ending.session,
+          sessionId: ending.session_id,
+          endedAt: new Date(ending.ended_at).toLocaleString(locale),
+          kinds: ending.work_kinds,
+        })}
+      </p>
+      {ending.session === null || ending.session_id === null ? (
+        <div>
+          <Button type="button" size="sm" onClick={() => seen.mutate()}>
+            {t("inbox.ending.seen")}
+          </Button>
+        </div>
+      ) : (
+        <OpenSession
+          sessionId={ending.session_id}
+          onOpen={() => seen.mutate()}
+        />
+      )}
+    </>
+  );
 }
 
 function SetupDetail({

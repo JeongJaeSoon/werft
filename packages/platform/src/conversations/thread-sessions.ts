@@ -1,4 +1,5 @@
 import type {
+  AnswerChannelsRead,
   ConversationId,
   ConversationTopicId,
   SurfaceChannelKind,
@@ -53,6 +54,8 @@ export type ThreadOpening = {
   closedToGuests?: Parameters<
     SessionService["createSession"]
   >[1]["closedToGuests"];
+  /** As `AcceptSessionInput.foundBySearch`. */
+  foundBySearch?: AnswerChannelsRead;
   /** The session's parent and the channels its input already asked about. */
   parent: { conversationId: ConversationId; placeObserved?: string[] } | null;
   /** The message behind it; absent when none is, as for a routine's run. */
@@ -256,6 +259,9 @@ export function createThreadSessionRouter(deps: {
           : { shareScope: opening.shareScope }),
         ...(opening.closedToGuests && {
           closedToGuests: opening.closedToGuests,
+        }),
+        ...(opening.foundBySearch && {
+          foundBySearch: opening.foundBySearch,
         }),
         ...(opening.parent === null
           ? {}

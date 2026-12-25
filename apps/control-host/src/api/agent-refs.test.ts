@@ -13,8 +13,8 @@ import { type ApiOperationId, buildOpenApiDocument } from "./openapi.ts";
 
 /**
  * Every operation under `/v1/agents` takes a permission on the agent or gives
- * back the caller's own. The others that name one, by why nobody reads an
- * agent there that they are not told of.
+ * back the caller's own. The others that name one, by why `AGENT_REF_PATHS`
+ * does not hold them.
  */
 const NAMED_TO_THOSE_TOLD = {
   "the workspace's admins alone may call it": [
@@ -41,7 +41,6 @@ const NAMED_TO_THOSE_TOLD = {
     "getSlackOverduePurges",
     "listAdminSessions",
     "listAgentBudgets",
-    "listAuditEvents",
     "listAuditTargets",
     "listConversationRuntimeTokens",
     "listEgressAllowRequests",
@@ -63,6 +62,9 @@ const NAMED_TO_THOSE_TOLD = {
     "retrySlackEventsUpdates",
     "updateSlackSettings",
   ],
+  "it takes audit_log.read, a right over the workspace's whole log": [
+    "listAuditEvents",
+  ],
   "it takes a permission on each agent it names": [
     "createApiKey",
     "editRoutine",
@@ -73,6 +75,7 @@ const NAMED_TO_THOSE_TOLD = {
     "listAgentBudgetAlerts",
     "listApiKeys",
     "listRepositoryDockerNotices",
+    "listSlackAppApprovals",
     "listTaskProposals",
     "listUsableAgents",
     "listWatches items.*.agent_id",

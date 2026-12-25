@@ -138,9 +138,14 @@ function harness(
   };
   const forgeFor = (repository: string): GitHubApi => ({
     maxBodyLength: 65_536,
-    getRepository: unused,
+    getRepository: async () => ({
+      id: 1,
+      defaultBranch: "main",
+      private: true,
+    }),
     itemState: unused,
     getBranchHead: unused,
+    hasBranch: unused,
     readTree: unused,
     readBlob: unused,
     findPullRequestForBranch: async () => null,
@@ -150,7 +155,18 @@ function harness(
     listPullRequestFileStatuses: async () => {
       throw new Error("not used");
     },
-    listPullRequestFiles: unused,
+    listPullRequestFiles: async () => ({
+      files: [
+        {
+          filename: "src/a.ts",
+          previousFilename: null,
+          status: "modified",
+          additions: 1,
+          deletions: 0,
+          patch: null,
+        },
+      ],
+    }),
     listPullRequestReviews: unused,
     getRepositoryPermission: unused,
     listWorkflowRunJobs: unused,
@@ -183,7 +199,7 @@ function harness(
           draft: false,
           additions: null,
           deletions: null,
-          changedFiles: null,
+          changedFiles: 1,
           commits: null,
         },
         rateLimit: {
@@ -269,6 +285,7 @@ function harness(
         ceilingRevision: 1,
       }),
       findDispatch: async () => null,
+      holdForRun: async () => true,
       recordReceipt: async (receipt) => {
         gateReceipts.push(receipt);
         return `gate-receipt-${gateReceipts.length}`;
@@ -302,6 +319,7 @@ function harness(
     }),
     catalog: CATALOG,
     gate,
+    branches: { startMerge: unused, endMerge: unused },
     redact: (line) => line,
     attribution: {
       attribution: async () => null,
@@ -317,6 +335,7 @@ function harness(
       listPullRequestSources: async () => [],
       failHeadMoved: async () => {},
       schedule: unused,
+      scheduleTarget: unused,
       findSource: async (_owner, sessionId, pushRequestId) =>
         sources.find(
           (entry) =>
@@ -367,7 +386,11 @@ describe("merging in a repository the session attached (94S-2556)", () => {
       method: "squash",
       pull_request: { number: 7, repository_id: "sandbox" },
     });
-    expect(h.calls).toEqual(["read sandbox#7", `merge sandbox#7 ${PUSHED}`]);
+    expect(h.calls).toEqual([
+      "read sandbox#7",
+      "read sandbox#7",
+      `merge sandbox#7 ${PUSHED}`,
+    ]);
     expect(h.minted).toEqual([
       'sandbox {"contents":"write","pull_requests":"read"}',
     ]);

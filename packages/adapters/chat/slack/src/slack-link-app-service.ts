@@ -194,6 +194,7 @@ export function createSlackLinkAppService(deps: {
               token,
               buildLinkAppManifest({
                 workspaceName: begun.workspaceName,
+                workspaceSlug: begun.workspaceSlug,
                 redirectUrl: begun.app.redirectUrl,
               }),
             ),

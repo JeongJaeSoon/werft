@@ -39,7 +39,7 @@ export const githubRepositoryParamsSchema = workspaceParamsSchema
 const REPOSITORY_REF_PREFIX = "r1.";
 
 /**
- * The opaque token a response gives for a catalog repository. A client hands
+ * The opaque ref a response gives for a catalog repository. A client hands
  * it back and never reads it; it proves nothing, so whoever receives one
  * checks the selection, the caller's right and the ceiling again. The prefix
  * versions the encoding.

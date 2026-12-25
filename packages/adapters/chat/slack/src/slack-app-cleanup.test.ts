@@ -89,6 +89,7 @@ async function setup() {
       slackAppId,
       botToken: fakeSlackValue("xoxb"),
       scopes: [],
+      actor: null,
     });
     return slackAppId;
   };

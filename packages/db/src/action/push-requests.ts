@@ -51,6 +51,7 @@ import {
   githubPolicyOfRow,
   routineOfTurn,
 } from "../github/index.ts";
+import { agentBudgetSpent } from "../limits/index.ts";
 import type { Database } from "../queries.ts";
 import {
   agentGitHubSettings,
@@ -64,6 +65,7 @@ import {
   sessions,
 } from "../schema.ts";
 import {
+  attemptAskerStands,
   insertAcceptance,
   insertPrincipalReceipt,
   insertSystemReceipt,
@@ -72,6 +74,7 @@ import {
   type SessionHoldParticipation,
   type SessionThreadNotices,
   sessionPushStopped,
+  submitterStands,
 } from "../sessions/index.ts";
 
 type Row = typeof pushRequests.$inferSelect;
@@ -84,7 +87,27 @@ export const catalogName = (repositoryId: SQL) => sql<string | null>`(
   WHERE c.id = ${repositoryId}
 )`;
 
-async function repositoryName(
+/** The gate's and the remote's reasons a person is told by name. */
+const PERSON_REASONS = [
+  ...WORKFLOWS_PUSH_REASON_VALUES,
+  "agent_deleted",
+  "github_disabled",
+  "over_workspace_ceiling",
+  "repository_not_allowed",
+] as const;
+
+/** `push_error` of the public row: the reason, or an older row's refusal. */
+function publicPushError(stored: unknown): string | null {
+  const { reason, refusal } = (stored ?? {}) as Record<string, unknown>;
+  return typeof reason === "string"
+    ? reason
+    : typeof refusal === "string"
+      ? refusal
+      : null;
+}
+
+/** `owner/name` of a catalog repository; its id when the catalog has no row. */
+export async function repositoryName(
   db: Database,
   repositoryId: string,
 ): Promise<string> {
@@ -253,6 +276,7 @@ function publicPushRequest(
     resolution_receipt_id: row.decisionReceiptId,
     finished_at: row.finishedAt?.toISOString() ?? null,
     push_receipt_id: row.pushReceiptId,
+    push_error: publicPushError(row.pushError),
     origin: row.origin as PushRequestOrigin,
     flow: row.flow as PushRequestFlow,
     pr_state: (row.prState as PullRequestStage | null) ?? null,
@@ -368,6 +392,7 @@ async function closeUnpushed(
       decidedBy: row.decidedBy ?? policy.decider,
       decisionReason: refusal,
       decisionReceiptId: receiptId,
+      pushError: { ...pushRefusalError(refusal), refusal },
       pushStartedAt: null,
       leaseExpiresAt: null,
       ...(row.flow === "actions" &&
@@ -958,14 +983,14 @@ export function createPostgresPushRequests(
                 ? null
                 : "repository_not_allowed";
           if (refusal !== null) {
-            // Closing writes rows that reference the session, which every
-            // writer takes before the request (see finish). Holding the
+            // Closing writes the session's event and rows that reference it;
+            // every writer takes it before the request (see finish). Holding the
             // request, this waits for no one.
             const [free] = await tx
               .select({ id: sessions.id })
               .from(sessions)
               .where(eq(sessions.id, candidate.sessionId))
-              .for("key share", { skipLocked: true });
+              .for("update", { skipLocked: true });
             if (free === undefined) {
               skipped.push(candidate.id);
               continue;
@@ -997,6 +1022,49 @@ export function createPostgresPushRequests(
           };
         }
       });
+    },
+
+    async stillAllowed(job) {
+      const [asked] = await db
+        .select({
+          request: pushRequests,
+          agentId: agents.id,
+          workspaceId: agents.workspaceId,
+          attemptId: pushIntents.attemptId,
+          turnId: pushIntents.turnId,
+        })
+        .from(pushRequests)
+        .innerJoin(sessions, eq(sessions.id, pushRequests.sessionId))
+        .leftJoin(agentReleases, eq(agentReleases.id, sessions.agentReleaseId))
+        .leftJoin(agents, eq(agents.id, agentReleases.agentId))
+        .leftJoin(pushIntents, eq(pushIntents.pushRequestId, pushRequests.id))
+        .where(eq(pushRequests.id, job.id));
+      if (asked === undefined) return false;
+      const { request, agentId, workspaceId, attemptId, turnId } = asked;
+      if (!(await sessionPushPolicy(db, request)).allows) return false;
+      // A session with no agent has no budget, and no one to judge by it.
+      if (agentId === null || workspaceId === null) return true;
+      const { sessionId } = request;
+      const { principal, actor_user_id } = request.requestedBy as ReceiptActor;
+      const [spent, stands] = await Promise.all([
+        agentBudgetSpent(db, workspaceId, agentId),
+        attemptId !== null && turnId !== null
+          ? attemptAskerStands(db, {
+              sessionId,
+              attemptId,
+              workspaceId,
+              agentId,
+              turnId,
+            })
+          : // Asked for over the API, outside any turn.
+            submitterStands(db, { id: sessionId, workspaceId }, agentId, {
+              actorId: actor_user_id,
+              requesterKind: principal.kind,
+              requesterId: principal.id,
+              requesterAuth: null,
+            }),
+      ]);
+      return stands && !spent;
     },
 
     finish(job, outcome) {
@@ -1038,6 +1106,12 @@ export function createPostgresPushRequests(
         const error = pushed
           ? null
           : pushRefusalError(outcome.refusal, outcome.reasonCode);
+        // What a person is told: a refusal with words of its own over the
+        // wider one it came under.
+        const reason = pushed
+          ? null
+          : (PERSON_REASONS.find((code) => code === outcome.reasonCode) ??
+            outcome.refusal);
         const receiptId = randomUUID();
         await insertSystemReceipt(tx, {
           id: receiptId,
@@ -1085,6 +1159,7 @@ export function createPostgresPushRequests(
                 ? {
                     ...error,
                     refusal: outcome.refusal,
+                    reason,
                     ...(outcome.files === undefined
                       ? {}
                       : { files: outcome.files }),
@@ -1120,15 +1195,7 @@ export function createPostgresPushRequests(
               repository: row.repositoryId,
               branch: row.targetBranch,
               commit: row.gitCommit,
-              // A workflow refusal has words of its own for the thread.
-              ...(pushed
-                ? {}
-                : {
-                    reason:
-                      WORKFLOWS_PUSH_REASON_VALUES.find(
-                        (reason) => reason === outcome.reasonCode,
-                      ) ?? outcome.refusal,
-                  }),
+              ...(reason === null ? {} : { reason }),
             },
           });
         }

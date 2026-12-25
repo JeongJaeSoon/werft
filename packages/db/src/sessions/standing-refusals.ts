@@ -20,8 +20,8 @@ import type { Database } from "../queries.ts";
 import { pendingRequests, turnContinuations, turns } from "../schema.ts";
 import { personWaitsOnTurn } from "./queue-keys.ts";
 
-// The turn a start_fresh decision runs an old one's message again as, which
-// the old one names.
+// The turn an earlier release's start_fresh ran an old one's message again
+// as, which the old one names.
 const runAgain = (tx: Database) => {
   const old = alias(turns, "run_again_old");
   return tx

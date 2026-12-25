@@ -102,7 +102,12 @@ describe("에이전트의 워크스페이스 MCP 도구", () => {
       api.calls
         .filter((call) => call.method === "PUT" && call.path === TOOLS)
         .map((call) => call.body),
-    ).toEqual([{ tool_choices: { search: "block", edit_page: "block" } }]);
+    ).toEqual([
+      {
+        tool_choices: { search: "block", edit_page: "block" },
+        expected_tool_choices: { search: "block" },
+      },
+    ]);
     expect(
       within(mcp)
         .getByRole("checkbox", { name: "edit_page 이 에이전트에서 막기" })
@@ -147,7 +152,9 @@ describe("에이전트의 워크스페이스 MCP 도구", () => {
         api.calls
           .filter((call) => call.method === "PUT" && call.path === TOOLS)
           .map((call) => call.body),
-      ).toEqual([{ tool_choices: { edit_page: "block" } }]),
+      ).toEqual([
+        { tool_choices: { edit_page: "block" }, expected_tool_choices: {} },
+      ]),
     );
   });
 
@@ -237,34 +244,42 @@ describe("에이전트의 워크스페이스 MCP 도구", () => {
     expect(api.calls.filter((call) => call.method === "PUT")).toEqual([]);
   });
 
-  test("a refused block says why and reads the list again", async () => {
-    const { api } = renderAt(ACCESS, {
-      ...agentServer().routes,
-      "GET /v1/auth/me": () => json(200, me()),
-      [`GET ${SERVERS}`]: () => json(200, { items: [server()] }),
-      [`PUT ${TOOLS}`]: () =>
+  test.each([
+    {
+      answer: () =>
         apiError(400, "BAD_REQUEST", "refused", false, {
           field: "tool_choices.edit_page",
           reason_code: "agent_cannot_allow",
         }),
-    });
-    const { mcp, user } = await opened();
-    await user.click(
-      within(mcp).getByRole("checkbox", {
-        name: "edit_page 이 에이전트에서 막기",
-      }),
-    );
-    expect(
-      await within(mcp).findByText(
-        "에이전트에서는 도구를 허용으로 넓힐 수 없습니다. 막기만 더할 수 있습니다.",
-      ),
-    ).toBeDefined();
-    await waitFor(() =>
-      expect(
-        api.calls.filter((c) => c.method === "GET" && c.path === SERVERS)
-          .length,
-        // On opening, before the save and after its refusal.
-      ).toBe(3),
-    );
-  });
+      says: "에이전트에서는 도구를 허용으로 넓힐 수 없습니다. 막기만 더할 수 있습니다.",
+    },
+    {
+      answer: () => apiError(412, "VERSION_MISMATCH", "changed since"),
+      says: "그사이 다른 사람이 이 설정을 바꿔서 저장하지 않았습니다. 저장된 값을 다시 읽었으니 확인한 뒤 고치세요.",
+    },
+  ])(
+    "a refused block says why and reads the list again: $says",
+    async ({ answer, says }) => {
+      const { api } = renderAt(ACCESS, {
+        ...agentServer().routes,
+        "GET /v1/auth/me": () => json(200, me()),
+        [`GET ${SERVERS}`]: () => json(200, { items: [server()] }),
+        [`PUT ${TOOLS}`]: answer,
+      });
+      const { mcp, user } = await opened();
+      await user.click(
+        within(mcp).getByRole("checkbox", {
+          name: "edit_page 이 에이전트에서 막기",
+        }),
+      );
+      expect(await within(mcp).findByText(says)).toBeDefined();
+      await waitFor(() =>
+        expect(
+          api.calls.filter((c) => c.method === "GET" && c.path === SERVERS)
+            .length,
+          // On opening, before the save and after its refusal.
+        ).toBe(3),
+      );
+    },
+  );
 });

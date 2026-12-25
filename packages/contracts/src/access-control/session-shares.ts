@@ -22,7 +22,10 @@ import {
   userIdSchema,
 } from "../shared/index.ts";
 import { apiKeyIdSchema } from "./api-keys.ts";
-import { AUDIT_READ_CATEGORY_VALUES } from "./authorization.ts";
+import {
+  AUDIT_READ_CATEGORY_VALUES,
+  auditAuthorKindSchema,
+} from "./authorization.ts";
 import { teamIdSchema } from "./teams.ts";
 
 // Who sees a session: its creator alone, the people or teams it
@@ -170,6 +173,10 @@ export const auditReadResponseSchema = z
         message_hidden: z.boolean().default(false).meta({
           description: "True when `audit_slack_text_hidden` emptied `message`.",
         }),
+        author_kind: auditAuthorKindSchema.nullable().optional().meta({
+          description:
+            "Who sent `message` in Slack, as Slack said when it came: a member of the company, a `guest`, someone of another organization (`external`), or `unconfirmed` when that was not kept. In a turn that goes on with people's answers `message` is those answers, so this is who answered, and `unconfirmed` when more than one person did. Null for a message sent elsewhere and while `message_hidden` is true. Absent from a server before the field.",
+        }),
         answer: z.string().nullable().default(null).meta({
           description:
             "The text the agent wrote in the turn, without what its subagents wrote. It includes text from failed attempts and text written after the turn ended, so it can differ from the reply people received. It stays when `audit_slack_text_hidden` is on, and when Slack deleted the instruction. Null when there is none, when the events were moved to the archive, and from a server before the field.",
@@ -221,6 +228,21 @@ export const auditToolCallsResponseSchema = z
           description:
             "Null when the turn's events hold no result for the call, and when `withheld` is true.",
         }),
+        result_withheld: z
+          .strictObject({
+            reason: z.enum([
+              "personal_connection",
+              "connection_not_recorded",
+              "may_hold_personal",
+            ]),
+            is_error: z.boolean().nullable(),
+            at: timestampSchema,
+          })
+          .optional()
+          .meta({
+            description:
+              "Set when `result` is null because a person's own MCP connection brought it (`personal_connection`), whose did was not recorded (`connection_not_recorded`), or it was read in the workspace or printed by a command after such a call and may hold what that brought (`may_hold_personal`).",
+          }),
       }),
     ),
     withheld: z.boolean().meta({

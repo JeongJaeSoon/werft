@@ -40,6 +40,7 @@ function services(authorization: AuthorizationPolicy) {
       authorization,
       store: past,
       gate: past,
+      branches: past,
       catalog: past,
       redact: (line: string) => line,
       attribution: past,
@@ -132,6 +133,9 @@ const METHODS: {
     readPullRequest: {
       read: ({ work }, actor) => work.readPullRequest(actor, SESSION, 7),
     },
+    hasBranch: {
+      read: ({ work }, actor) => work.hasBranch(actor, SESSION, "app", "main"),
+    },
     rerun: { write: ({ work }, actor) => work.rerun(actor, SESSION, 42, {}) },
     review: {
       write: ({ work }, actor) =>
@@ -142,6 +146,10 @@ const METHODS: {
     },
   },
   pushes: {
+    judgeSessionPush: {
+      write: ({ pushes }, actor) =>
+        pushes.judgeSessionPush(actor, SESSION, "app"),
+    },
     requestIntent: {
       write: ({ pushes }, actor) =>
         pushes.requestIntent(actor, SESSION, {
@@ -169,6 +177,7 @@ const FORGE: Record<keyof GitHubApi, "read" | "write"> = {
   maxBodyLength: "read",
   getRepository: "read",
   getBranchHead: "read",
+  hasBranch: "read",
   readTree: "read",
   readBlob: "read",
   findPullRequestForBranch: "read",
@@ -444,6 +453,11 @@ describe("what a caller writes to GitHub", () => {
       [`${ACTION}/change-request/pull-request-admin-close.ts`]: [
         "setPullRequestState",
       ],
+      // Opens what `schedule` judged and wrote down.
+      [`${ACTION}/change-request/pull-request-scheduled.ts`]: [
+        "createPullRequest",
+        "updatePullRequestBody",
+      ],
       [`${ACTION}/change-request/pull-request-service.ts`]: [
         "createPullRequest",
         "mergePullRequest",
@@ -458,12 +472,16 @@ describe("what a caller writes to GitHub", () => {
       ],
     });
     expect(granted.sort()).toEqual([
+      `${ACTION}/change-request/pull-request-scheduled.ts`,
       `${ACTION}/change-request/pull-request-service.ts`,
-      // Pushes what a push request, judged when it was made, holds.
-      `${ACTION}/change-request/push-executor.ts`,
+      // Pushes what a push request or a session's own git push holds, each
+      // judged before it is sent.
+      `${ACTION}/change-request/push-sender.ts`,
       `${ACTION}/github/github-work-service.ts`,
       // Reads what became of a pull request, and clones.
       "packages/platform/src/sessions/outcome-refresher.ts",
+      // Reads what became of the work a session's end cut.
+      "packages/platform/src/sessions/session-ending-reads.ts",
       // Reads what a wait on a pull request waits for.
       "packages/platform/src/waits/wait-github-read.ts",
       "packages/platform/src/workers/worker-gateway.ts",

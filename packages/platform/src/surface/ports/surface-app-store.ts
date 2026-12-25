@@ -9,6 +9,7 @@ import type {
 } from "@werft-ai/contracts";
 import type { Principal, RoleAction } from "../../access-control/index.ts";
 import type { SecretSummary } from "../../secrets/ports/secret-store.ts";
+import type { MemberNoticeClaim } from "./member-notice-store.ts";
 import type {
   SurfaceAppCleanupStore,
   SurfaceAppCleanupTry,
@@ -93,7 +94,12 @@ export type BeginAgentAppResult =
 
 /** As for an agent's app; the name is what the link app is called after. */
 export type BeginLinkAppResult =
-  | { outcome: "begun"; app: SurfaceAppRecord; workspaceName: string }
+  | {
+      outcome: "begun";
+      app: SurfaceAppRecord;
+      workspaceName: string;
+      workspaceSlug: string;
+    }
   | { outcome: "exists"; app: SurfaceAppRecord }
   | { outcome: "creating"; app: SurfaceAppRecord; uncertain: boolean }
   | { outcome: "workspace_not_found" | "actor_inactive" | "outranked" };
@@ -117,6 +123,8 @@ export type DeleteAppResult =
       outcome: "deleted";
       app: SurfaceAppRecord;
       closed: SurfaceAppClosed;
+      /** Of a workspace's own app that was sending notices: its last one. */
+      lastNotice: MemberNoticeClaim | null;
     })
   | { outcome: "settled" | "creating"; app: SurfaceAppRecord }
   | { outcome: "not_found" | "actor_inactive" | "outranked" };
@@ -252,17 +260,23 @@ export interface SurfaceAppStore extends SurfaceAppCleanupStore {
     tokenUserId: string;
   }): Promise<SurfaceAppRecord>;
   /**
-   * Seals the bot token an install returned under the app, replacing an
-   * earlier one, and sets `bot_token_ref`. Null when the app is no longer
-   * `created`.
+   * In one transaction: reads the actor's right again under lock, seals the
+   * bot token an install returned under the app, replacing an earlier one,
+   * sets `bot_token_ref`, marks the app approved and writes its
+   * `approve_slack_app` receipt. Any other outcome stores nothing;
+   * `not_created`: the app is no longer one Slack has made.
    */
   storeBotToken(input: {
+    actor: SurfaceAppActor;
     workspaceId: string;
     slackAppId: string;
     botToken: string;
     /** What Slack granted the token. */
     scopes: readonly string[];
-  }): Promise<SurfaceAppRecord | null>;
+  }): Promise<
+    | { outcome: "stored"; app: SurfaceAppRecord }
+    | { outcome: "not_created" | "actor_inactive" | "outranked" }
+  >;
   /**
    * Records the scopes Slack says the stored bot token holds now, unless a
    * new token replaced the one read: `tokenVersion` is the secret version

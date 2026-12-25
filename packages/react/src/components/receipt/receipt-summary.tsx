@@ -34,8 +34,8 @@ export const RECEIPT_OPERATION_LABEL: Record<ReceiptOperation, string> = {
   // Rows written before owner and admin became one role.
   recover_owner: "admin 복구",
   bootstrap_owner: "첫 admin 생성",
-  set_primary_owner: "Primary Owner 지정",
-  transfer_primary_owner: "Primary Owner 넘기기",
+  set_primary_owner: "프라이머리 오너 지정",
+  transfer_primary_owner: "프라이머리 오너 넘기기",
   lock_login: "로그인 잠금",
   takeover: "세션 인수",
   link_account: "Slack 계정 연결",
@@ -162,7 +162,7 @@ export const RECEIPT_OPERATION_LABEL: Record<ReceiptOperation, string> = {
   unlink_login_method: "로그인 수단 끊기",
   rename_self: "자기 이름 변경",
   set_password_login: "비밀번호 로그인 설정",
-  set_emergency_admin: "비상 관리자 지정",
+  set_emergency_admin: "비상 어드민 지정",
   set_credential_lifetimes: "로그인·API 키 최대 수명 변경",
   apply_credential_lifetimes: "만료 없는 API 키에 최대 수명 적용",
   update_slack_settings: "Slack 이벤트 주소 변경",
@@ -261,6 +261,10 @@ export const RECEIPT_OPERATION_LABEL: Record<ReceiptOperation, string> = {
   delete_slack_app: "Slack 앱 삭제",
   recheck_slack_app_delete: "Slack 앱 삭제 다시 확인",
   recreate_slack_app: "Slack 앱 다시 만들기",
+  install_slack_system_app: "Slack에 Werft 앱 설치",
+  disconnect_slack_system_app: "Werft 앱의 Slack 알림 연결 해제",
+  start_slack_app_approval: "Slack 앱 승인 시작",
+  approve_slack_app: "Slack 앱 승인",
   delete_slack_secret: "Slack 비밀값 삭제",
 };
 

@@ -77,7 +77,7 @@ docker run --rm -i --network none --entrypoint bun <worker-image> \
 | 移動処理の動作（`SESSION_ARCHIVE_DRY_RUN`） | `true`（件数のみ） | `true`・`false` | `true` は移動せず件数のみ記録 |
 | 保存データの整理: 削除せず数えるだけ（`CHECKPOINT_GC_DRY_RUN`） | `false` | `true`・`false` | `true` は削除せず対象のみ集計（[checkpoint GC](/run-server/self-hosting/backup-and-restore#3-checkpoint-gc)） |
 | 状態の修復: 直さず記録だけする（`RECONCILER_DRY_RUN`） | `false` | `true`・`false` | `true` は DB 更新せずログのみ（[セッション復旧](/run-server/self-hosting/recover#1-멈춘-세션-복구)） |
-| 終了したセッションの Slack スレッドの接続を切る（`SLACK_ROLE_CLOSE_LINKS`） | `true` | `true`・`false` | `true` は閉じたセッションのスレッド紐付けを解除 |
+| 終了したセッションの Slack スレッドの接続を切る（`SLACK_ROLE_CLOSE_LINKS`） | `true` | `true`・`false` | `true` は自然に終わったセッションのスレッドの接続を切る。人が終了したセッションの接続は、この設定に関係なく切れる |
 | 使っていないセッションの削除（`session_cleanup_after_days`） | `0`（オフ） | `0`（オフ）または `30`–`3650` 日 | `7` 日前通知 → 非表示 → `7` 日後 purge（[未使用セッション整理](/run-server/self-hosting/reference/storage#안-쓰는-세션-정리)） |
 | 停止したセッションの作業領域の保持（`EXECUTION_WORKSPACE_STOPPED_TTL_SEC`） | `86400`（`1` 日） | `0`–`315360000` 秒 | 経過後に scheduler が workspace 回収（[ストレージ](/run-server/self-hosting/reference/storage)） |
 | 一時停止したセッションの作業領域の保持（`EXECUTION_WORKSPACE_PAUSED_TTL_SEC`） | `86400`（`1` 日） | `0`–`315360000` 秒 | 復元可能な `paused` セッションの workspace 回収 |
@@ -129,7 +129,7 @@ scheduler が worker コンテナ起動時に読む値です。user、HOME・wor
 | `DOCKER_HOST` | `unix:///var/run/docker.sock` | Docker daemon アドレス |
 | `DOCKER_API_VERSION` | `v1.44` | Docker Engine API バージョン |
 | `EXECUTION_EGRESS_CREDENTIAL_PORT` | `3129` | proxy credential ポート（`EGRESS_CREDENTIAL_PORT` と一致） |
-| `API_MEMORY_MB` | `7168` | Compose `api` コンテナ `mem_limit`（MiB） |
+| `API_MEMORY_MB` | `8192` | Compose `api` コンテナ `mem_limit`（MiB） |
 | `CHECKPOINT_GIT_MEMORY_MB` | `1536` | bundle 検証 git プロセス一つのアドレス空間 MiB（最小 `512`） |
 | `JUDGMENT_BUFFER_DISK_MB` | `1024` | 判断バッファ本文の合計がこの MiB を超えると古い投稿から削除（API・reconciler 同一値、最小 `1`） |
 
@@ -244,12 +244,14 @@ Helm chart（[Kubernetes 設置](/run-server/self-hosting/kubernetes)）が valu
 | コンポーネント | readiness | liveness | startup |
 | --- | --- | --- | --- |
 | api | `GET /readyz` | `GET /healthz` | `GET /healthz`（`5` 秒 × `24`） |
-| scheduler | `bun run apps/control-host/src/main.ts scheduler --health` | 同一 | `10` 秒 × `22` |
-| reconciler | `bun run apps/control-host/src/main.ts reconciler --health` | 同一 | `10` 秒 × `10` |
-| slack | `bun run apps/control-host/src/main.ts slack --health` | 同一 | `10` 秒 × `10` |
+| scheduler | `bun run apps/control-host/src/main.ts scheduler --health` | `--health`、失敗したら `--alive` | `10` 秒 × `22` |
+| reconciler | `bun run apps/control-host/src/main.ts reconciler --health` | `--health`、失敗したら `--alive` | `10` 秒 × `10` |
+| slack | `bun run apps/control-host/src/main.ts slack --health` | `--health`、失敗したら `--alive` | `10` 秒 × `10` |
 | egress-proxy | `bun run /app/src/healthcheck.ts` | 同一 | なし |
 
 `/healthz` は HTTP 応答のみ確認し `/readyz` は DB・schema・設定を確認するため、DB の一時障害では `api` Pod を再起動せずトラフィックからのみ外します。
+
+`--alive` は `--health` と同じですが、API が[記録された削除を適用し直す](/run-server/self-hosting/backup-and-restore#백업-뒤에-지운-내용)のを待っている間も通ります。startup も liveness と同じコマンドを使います。そのため、待っている Pod は `Ready` にならないだけで、再起動しません。
 
 ## chart リソース [#chart-리소스]
 
@@ -353,13 +355,11 @@ TRACE_INGEST_URL=http://api:4319
 
 | 変数 | 参照元 | 既定値 | 説明 |
 | --- | --- | --- | --- |
-| `CONVERSATION_RUNTIME_TOKEN` | api, 応答サーバー | なし | 任意。最小 `32` 文字の bearer（`/internal/conversation-runtime/*` 専用）。値がなくてもランタイムが登録できる設置（Kubernetes、登録ソケットを付けた Compose）では api がランタイム用ルートを開き、登録で受け取った bearer だけが通る。ランタイムは登録を知らない古い api に対してだけこの値を使う |
-| `CONVERSATION_RUNTIME_TOKEN_PREVIOUS` | api | なし | トークン切替用の旧 bearer（切替完了後削除）。api を再起動すると両変数から外した値は拒否され、戻して再起動すると受け付ける |
 | `CONVERSATION_RUNTIME_REPLICAS` | Compose | `1` | 応答サーバーのコンテナ数。コンテナごとにメモリ `2560m` を使う。`scripts/test-ops.sh` の `upgrade` と `start` は、変わったコンテナを 1 つずつ入れ替える |
 | `CONVERSATION_TOPICS_DIR` | 応答サーバー | `/conversation` | トピック別一時ディレクトリ tmpfs パス（必須） |
 | `CONVERSATION_STATUS_FILE` | 応答サーバー | `/tmp/conversation-runtime-status.json` | healthcheck 状態ファイル（`200` 秒超で unhealthy） |
 
-- **登録**: ランタイムは起動時に api へ登録して自分用の bearer を受け取り、プロセスのメモリにだけ置く。Kubernetes では chart が Pod に付けるサービスアカウントトークン（audience `werft-conversation-runtime`、`/var/run/secrets/werft/conversation-runtime/token`）で登録する。Compose では api とランタイムだけが付けるメモリボリューム上の登録ソケット（`/run/werft-conversation-runtime/enroll.sock`、ランタイム側は読み取り専用）で登録する。api が判断して拒否すると（`details.reason_code` が `conversation_runtime_enrollment_refused`）、ランタイムは `30` 秒後に終了し、再起動したプロセスが新しい `runtime_id` で登録し直す。運用者が取り上げた席や、別の `runtime_id` で使われた bearer の席もこうして終わる。api の判断を示すコードがなく、一時的な障害でもない答え（登録を知らない古い api の答えや、途中の装置の `403` を含む）が返ったときは、`CONVERSATION_RUNTIME_TOKEN` があればその値で動いて警告を一行残し、なければ登録を試し続ける。正常停止は実行中のターンをすべて報告してから bearer を返す。
+- **登録**: ランタイムは起動時に api へ登録して自分用の bearer を受け取り、プロセスのメモリにだけ置く。Kubernetes では chart が Pod に付けるサービスアカウントトークン（audience `werft-conversation-runtime`、`/var/run/secrets/werft/conversation-runtime/token`）で登録する。Compose では api とランタイムだけが付けるメモリボリューム上の登録ソケット（`/run/werft-conversation-runtime/enroll.sock`、ランタイム側は読み取り専用）で登録する。api が判断して拒否すると（`details.reason_code` が `conversation_runtime_enrollment_refused`）、ランタイムは `30` 秒後に終了し、再起動したプロセスが新しい `runtime_id` で登録し直す。運用者が取り上げた席や、別の `runtime_id` で使われた bearer の席もこうして終わる。それ以外の答え（一時的な障害、登録を知らない古い api の答え、途中の装置の `403`）には、登録されるまで試し続ける。ランタイムが登録できない設置では、api はランタイム用ルートを開かず、ランタイムは登録する場所がないというエラーで終了する。正常停止は実行中のターンをすべて報告してから bearer を返す。
 - **一覧と取り上げ**: おかしなランタイムは、管理者がコンソールの応答サーバー画面（`/conversation-runtimes`）で取り上げる。同じことをする API（`GET /v1/conversation-runtime-tokens`、`POST /v1/conversation-runtime-tokens/{token_id}/revoke`）はサインインした管理者のセッションだけを受け付け、API キーは 403 になる。
   1. ランタイムの一覧を見る。API の応答の `seat` は Pod 名（Kubernetes）またはコンテナの hostname（Compose）、`held_turns` は処理中のターン数で、`revoked_at` が `null` の行はまだ取り上げていないものである。異常終了したランタイムの行も `null` のまま残るので、`reported_at`（最後に api を呼んだ時刻）も合わせて確認する。
   2. 取り上げる行で **接続を切る** を押す。その bearer はすぐ拒否され、処理中のターンは中断する。まだ返信もタスク作成もしていないメンションと個人の会話は、もう一度試す。誰が切ったかは監査記録に残る。
@@ -371,8 +371,12 @@ TRACE_INGEST_URL=http://api:4319
 
 ## 設定ドキュメントのインポート・エクスポート [#설정-문서-가져오기내보내기]
 
-モデル接続とリポジトリは DB 行で管理し、コンソールまたは設定ドキュメント（`{"version": 1, "connections": {…}, "repositories": {…}}`）で一括操作できます。インポートは追加専用（`add`・`unchanged`・`inactive`・`needs_value`）で、衝突時は `409 REVISION_CONFLICT`（形式誤りは `400 BAD_REQUEST`）となり何も書き込みません。
+コンソールの**設定 > システム設定 > 設定の書き出し・取り込み**で、ワークスペースの設定を 1 つのファイルで別の設置へ移します。設置の設定を変更できる管理者がログインして使います。同名の Web 経路は管理者 Web セッションのみ受け付け、API key・スクリプトは `403` です。
 
-- **Compose / Kubernetes CLI**: `bun run settings export > settings.json`、`bun run settings import --document - --dry-run < settings.json`（Kubernetes は `bun run settings:k8s …`）。
-- **運用者 CLI 専用**: 設定ドキュメントのエクスポート・インポートは上の `bun run settings export|import` で行います。コンソールにはこれを呼ぶ画面がありません（同名の Web 経路は管理者 Web セッションのみ受け付け、API key・スクリプトは `403`）。取り込みで加わるリポジトリは、git host が今解決されるアドレスで network（プライベート・公開）が決まります。loopback やインストール自身のアドレスなら `400 address_not_allowed`、名前が解決されなければ `503` で、何も書き込みません。
-- **廃止された旧設定**: `PLATFORM_CONFIG_DIR`・`PLATFORM_LEGACY_CONFIG_DIR`・`SESSION_CATALOG_JSON`・`SLACK_API_URL`・`SLACK_EVENTS_PUBLIC_URL` およびドキュメントの `mcp_servers`・`profiles` は使用しません（Slack イベント入口 URL とワークスペース MCP サーバーはコンソールから登録）。`auth_kind: "github_app_explicit"` 行を含む DB は非対応の旧イメージへ戻さないでください。
+ファイルには、モデル接続、リポジトリ、MCP サーバー、ワークスペース全体の HTTP API 接続と許可・遮断アドレス、そして単独の設定のうち既定値から変えたものが入ります。登録したキー、トークン、ログイン情報は入らず、モデル接続のキーだけは見分けるための末尾 4 文字を記載します。MCP サーバーのアドレスは `?` の前までが入り、省いた部分には `?` だけが残ります。`?` より後ろにはキーが含まれることがあるためです。アドレスのパスとパスのルールは書かれたまま入るため、その中にキーがあればファイルにも入ります。ファイルを渡す前に、モデル接続、リポジトリ（`api_base` を含む）、MCP サーバーのアドレスのパス、API 接続と許可アドレスの `path_patterns`、API 接続の `fake_prefix` を確認してください。オフにした接続、外したリポジトリ、エージェント、チーム、メンバー、スキル、エージェント 1 つに置いた API 接続とアドレス、この設置のアドレスとアプリ連携（GitHub App、Slack アプリ、ログイン方法）も入りません。
+
+- **取り込み**: 適用する前に、追加するものと除くものを表示します。追加するものには、MCP サーバーで個別に許可したツール、API 接続のメソッドとパス、リポジトリの GitHub API のアドレス（`api_base`）が別にあればそのアドレス、プライベートアドレスかどうかも表示します。既存の設定は上書きしません。この設置のものと違う項目、変更する権限のない設定、プライベートアドレスの許可アドレスは除き、残りを追加します。監査ログの保管期間のようにプライマリーオーナーが決める設定は、プライマリーオーナーが取り込むときだけ入ります。
+- **取り込んだあと**: キーとトークンを入れ直し、MCP サーバーを 1 つずつ接続します。完了するまでエージェントは使えません。アドレスの `?` より後ろを省いたサーバーは、接続するときにその部分を入力します。
+- **リポジトリのアドレス**: 取り込みで加わるリポジトリは、git host が今解決されるアドレスで network（プライベート・公開）が決まります。loopback や設置自身のアドレスの場合、または名前が解決されない場合は、何も取り込みません。
+- **空の設置の最初のデプロイ**: `SETTINGS_DOCUMENT` の設定ドキュメント（`{"version": 1, "connections": {…}, "repositories": {…}}`）を一度だけ適用します。その後はコンソールで変更します。
+- **廃止された旧設定**: `PLATFORM_CONFIG_DIR`・`PLATFORM_LEGACY_CONFIG_DIR`・`SESSION_CATALOG_JSON`・`SLACK_API_URL`・`SLACK_EVENTS_PUBLIC_URL` およびバージョン 1 ドキュメントの `mcp_servers`・`profiles` は使用しません（Slack イベント入口 URL とワークスペース MCP サーバーはコンソールから登録）。`auth_kind: "github_app_explicit"` 行を含む DB は非対応の旧イメージへ戻さないでください。

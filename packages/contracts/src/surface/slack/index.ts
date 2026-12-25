@@ -1,8 +1,10 @@
+export * from "./slack-app-approvals.ts";
 export * from "./slack-apps.ts";
 export * from "./slack-audience.ts";
 export * from "./slack-bindings.ts";
 export * from "./slack-channels.ts";
 export * from "./slack-events.ts";
+export * from "./slack-features.ts";
 export * from "./slack-install.ts";
 export * from "./slack-interactions.ts";
 export * from "./slack-judgments.ts";
@@ -10,3 +12,4 @@ export * from "./slack-notice-approval.ts";
 export * from "./slack-outbox-channel.ts";
 export * from "./slack-proactive.ts";
 export * from "./slack-shadow-day-results.ts";
+export * from "./slack-system-app.ts";

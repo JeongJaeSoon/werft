@@ -249,6 +249,10 @@ export const receiptOperationEn: Record<ReceiptOperation, string> = {
   delete_slack_app: "Delete Slack app",
   recheck_slack_app_delete: "Check a Slack app's deletion again",
   recreate_slack_app: "Make a Slack app again",
+  install_slack_system_app: "Install the Werft app in Slack",
+  disconnect_slack_system_app: "Disconnect the Werft app's Slack notices",
+  start_slack_app_approval: "Start Slack app approval",
+  approve_slack_app: "Approve Slack app",
   delete_slack_secret: "Delete Slack secret",
 };
 
@@ -269,8 +273,8 @@ export const receiptOperationJa: Record<ReceiptOperation, string> = {
   bootstrap_admin: "最初の管理者の作成",
   recover_owner: "管理者の復旧",
   bootstrap_owner: "最初の管理者の作成",
-  set_primary_owner: "Primary Owner の指定",
-  transfer_primary_owner: "Primary Owner の引き継ぎ",
+  set_primary_owner: "プライマリーオーナーの指定",
+  transfer_primary_owner: "プライマリーオーナーの引き継ぎ",
   lock_login: "ログインのロック",
   takeover: "セッションの引き継ぎ",
   link_account: "Slack アカウントの連携",
@@ -499,5 +503,9 @@ export const receiptOperationJa: Record<ReceiptOperation, string> = {
   delete_slack_app: "Slack アプリの削除",
   recheck_slack_app_delete: "Slack アプリの削除の再確認",
   recreate_slack_app: "Slack アプリの再作成",
+  install_slack_system_app: "Slack への Werft アプリのインストール",
+  disconnect_slack_system_app: "Werft アプリの Slack 通知の連携解除",
+  start_slack_app_approval: "Slack アプリの承認の開始",
+  approve_slack_app: "Slack アプリの承認",
   delete_slack_secret: "Slack シークレットの削除",
 };

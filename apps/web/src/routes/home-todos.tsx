@@ -10,6 +10,7 @@ import type {
 } from "@werft-ai/contracts";
 import {
   apiKeysQuery,
+  linkedAccountsQuery,
   pendingRequestsQuery,
   queryKeysOf,
   waitingSessionsQuery,
@@ -34,6 +35,11 @@ import {
 } from "../api/queries.ts";
 import { useHasPermission, useRole } from "../auth/guard.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
+import {
+  SLACK_APPROVALS_PATH,
+  slackApprovalsTodo,
+  useSlackApprovals,
+} from "../components/slack-approvals.tsx";
 import { useSlackOverduePurges } from "../components/slack-overdue-purges.tsx";
 import { useInboxCount } from "../components/work-nav.tsx";
 import { knownCodeLabel, useI18n } from "../i18n/i18n.tsx";
@@ -52,6 +58,10 @@ import { usagePeriod } from "./usage.tsx";
 // no contracts values.
 const NAMED_AGENTS_MAX = 100;
 const STALE_WAIT_MS = 30 * 60 * 1000;
+const LINK_SERVICE = {
+  slack: { name: "Slack", use: "linked.use.slack" },
+  github: { name: "GitHub", use: "linked.use.github" },
+} as const;
 
 export interface Todo {
   readonly id: string;
@@ -184,6 +194,7 @@ export function useHomeTodos(now: number, live = true) {
     ...agentSlackActionsQuery(client),
     enabled: managesAgents || (administered.data?.items.length ?? 0) > 0,
   });
+  const slackApprovals = useSlackApprovals();
   const pendingSkills = usePendingSkillCount();
   const egress = useOpenEgressRequestCount();
   // The same reads as the two counts, for whether they answered.
@@ -199,6 +210,7 @@ export function useHomeTodos(now: number, live = true) {
     ),
   );
   const waits = useWaits(now, live);
+  const linked = useQuery(linkedAccountsQuery(client));
   const keys = useQuery(apiKeysQuery(client));
   // A key an admin gave an expiry shows from then, not only in its last week.
   const expiring = (keys.data?.items ?? []).filter((key) => {
@@ -365,6 +377,13 @@ export function useHomeTodos(now: number, live = true) {
     });
   }
 
+  if (slackApprovals.approvals && slackApprovals.left > 0)
+    todos.push({
+      id: "slack-approvals",
+      ...slackApprovalsTodo(t, slackApprovals.approvals),
+      link: <Link to={SLACK_APPROVALS_PATH}>{t("slackApprovals.go")}</Link>,
+    });
+
   const parked = slack.filter(
     (agent) => (agent.summary?.parked_wait_count ?? 0) > 0,
   );
@@ -503,6 +522,31 @@ export function useHomeTodos(now: number, live = true) {
     });
   }
 
+  // An older API does not say which can be linked, and offers none here.
+  const unlinked = (linked.data?.linkable_providers ?? []).filter((provider) =>
+    linked.data?.items.every(
+      (account) =>
+        account.provider !== provider || account.status === "revoked",
+    ),
+  );
+  if (unlinked.length > 0)
+    todos.push({
+      id: "unlinked",
+      title: t("home.todo.unlinked", {
+        services: unlinked
+          .map((provider) => LINK_SERVICE[provider].name)
+          .join(", "),
+      }),
+      note: unlinked
+        .map((provider) => t(LINK_SERVICE[provider].use))
+        .join(" · "),
+      link: (
+        <Link to="/account" hash="linked-accounts">
+          {t("home.todo.toLink")}
+        </Link>
+      ),
+    });
+
   const mentions = limits.isError
     ? undefined
     : limits.data?.usage.mentions_waiting;
@@ -530,10 +574,12 @@ export function useHomeTodos(now: number, live = true) {
     ...waits.reads,
     administered,
     slackActions,
+    slackApprovals.read,
     skills,
     egressRead,
     limits,
     keys,
+    linked,
     overdue.read,
     connections,
     costs,

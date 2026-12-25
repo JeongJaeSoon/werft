@@ -123,10 +123,10 @@ test("each place that names a post read beside a turn's own keeps who wrote it",
   });
 });
 
-test("both judgments read the writers from the one list", () => {
+test("all three judgments read the writers from the one list", () => {
   const file = `${db}/sessions/attempt-requesters.ts`;
   const text = sources.find(({ path }) => path === file)?.text ?? "";
-  expect(text.match(/of await voicesOf\(/g)).toHaveLength(2);
+  expect(text.match(/of await voicesOf\(/g)).toHaveLength(3);
   expect(text.match(/\btext_authors\b/g)).toHaveLength(1);
   expect(
     sources

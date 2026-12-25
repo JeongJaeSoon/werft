@@ -150,6 +150,42 @@ export async function agentBudgetIsZero(
 }
 
 /**
+ * Whether an agent's budget is 0 or this month's charges reached it, so not
+ * even a person's work goes on. What calls in flight hold is not counted:
+ * they are the very turn that asks.
+ */
+export async function agentBudgetSpent(
+  db: Database,
+  workspaceId: string,
+  agentId: string,
+): Promise<boolean> {
+  const owner = { kind: "agent" as const, agentId };
+  const limit = await budgetLimitOf(db, workspaceId, owner);
+  const columns = ownerColumns(owner);
+  const [spent] = await db
+    .select({
+      costUsd: budgetAccounts.spentCostUsd,
+      tokens: budgetAccounts.spentTokens,
+    })
+    .from(budgetAccounts)
+    .where(
+      and(
+        eq(budgetAccounts.workspaceId, workspaceId),
+        eq(budgetAccounts.ownerKind, columns.ownerKind),
+        eq(budgetAccounts.ownerId, columns.ownerId),
+        sql`${budgetAccounts.periodStart} = ${periodStartNow}::date`,
+      ),
+    );
+  const none = { costUsd: 0, tokens: 0 };
+  return !admitsBudgetReserve({
+    rootKind: "user",
+    limit,
+    held: { spent: spent ?? none, reserved: none },
+    reserve: none,
+  });
+}
+
+/**
  * The limit an owner's account is held to; null is none, which an agent's
  * never is.
  */

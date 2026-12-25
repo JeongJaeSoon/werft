@@ -102,7 +102,7 @@ Werft는 제품 전체의 이름이고, 바깥에 내놓는 유일한 이름입�
 | `scheduler` | Kiel | platform · db |  |
 | `secrets` | Kiel | platform · db |  |
 | `sessions` | Kiel | platform · db · route |  |
-| `settings` | Kiel | platform | 설치 설정 문서(연결·저장소·판정 모델)를 읽고 콘솔에서 바꾼다. db·route 몫은 아직 `sessions`에 있음 |
+| `settings` | Kiel | platform · db | 설치 설정 문서(연결·저장소·판정 모델)를 읽고 콘솔에서 바꾸고, 워크스페이스 설정을 파일로 내보내고 가져온다. 설정 목록은 [settings.md](settings.md), 연결·저장소를 쓰는 db 몫과 route 몫은 아직 `sessions`에 있음 |
 | `titles` | Kiel | platform | 첫 메시지로 정하는 제목과, 작은 모델 호출로 다시 짓는 제목. db 몫은 아직 `sessions`에 있음 |
 | `worker-protocol` | Kiel | contracts | worker gateway 계약면 |
 | `workers` | Kiel | platform · route | `workers/mcp-egress`는 실행 중 MCP 호출 중계 |
@@ -125,6 +125,8 @@ Werft는 제품 전체의 이름이고, 바깥에 내놓는 유일한 이름입�
 <!-- domains:end -->
 
 `packages/db/src/schema.ts`의 표마다 주인 도메인 폴더가 하나 있습니다: [표 주인](table-owners.md).
+
+에이전트의 Slack 앱이 무슨 권한을 묻고, 누가 다시 승인하는지는 따로 적습니다: [Slack 앱의 권한과 재승인](slack-app-permissions.md).
 
 ## 세션 접수와 출처
 

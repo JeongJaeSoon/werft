@@ -65,9 +65,16 @@ const names = (table: HTMLElement) =>
   within(table)
     .getAllByRole("row")
     .slice(1)
-    .map((row) => row.querySelector('[role="cell"] span')?.textContent);
+    .map((row) => row.querySelector("td")?.firstChild?.textContent);
 
-const card = (answer: UsageBreakdownResponse, by = "agent" as const) =>
+/** The one line a phone shows under a row's name. */
+const phoneLine = (row: HTMLElement) =>
+  row.querySelector("[data-slot=table-summary]")?.textContent;
+
+const card = (
+  answer: UsageBreakdownResponse,
+  by: "agent" | "model" = "agent",
+) =>
   withPlatform(
     <UsageBreakdown
       by={by}
@@ -110,10 +117,8 @@ describe("나눠 보기 카드", () => {
     });
     const rest = within(table)
       .getByText("나머지 2개")
-      .closest('[role="row"]') as HTMLElement;
-    expect(
-      within(rest).getByText("비용 $179.00 · 전체의 17.9% · 세션 2 · 토큰 2K"),
-    ).toBeTruthy();
+      .closest("tr") as HTMLElement;
+    expect(phoneLine(rest)).toContain("· 세션 2 · 토큰 2K · 전체의 17.9%");
     expect(
       within(rest).getByRole("button", { name: "모두 보기" }),
     ).toBeTruthy();
@@ -164,13 +169,63 @@ describe("나눠 보기 카드", () => {
     const table = getByRole("table", { name: "에이전트 나눠 보기" });
     const rest = within(table)
       .getByText("나머지 2개")
-      .closest('[role="row"]') as HTMLElement;
+      .closest("tr") as HTMLElement;
     // ($179 + $11) of ($1,000 + $100).
+    expect(phoneLine(rest)).toContain("· 전체의 17.3%");
+    // The figure stands in the column and in the phone line, both opening its
+    // parts.
+    expect(within(rest).getAllByText("$190.00")).toHaveLength(2);
     expect(
-      within(rest).getByText("비용 $190.00 · 전체의 17.3% · 세션 2 · 토큰 2K"),
-    ).toBeTruthy();
-    expect(within(rest).getByText("그 가운데 대화 $11.00")).toBeTruthy();
+      within(rest).getAllByText("세션 $179.00 · 대화 $11.00"),
+    ).toHaveLength(2);
     expect(within(rest).getByText("$11.00")).toBeTruthy();
+  });
+
+  test("줄마다의 비용을 더하면 전체 합계다: 접은 표의 나머지 줄까지", () => {
+    const talk = (usd: string) => ({
+      call_count: 1,
+      cost_usd: usd,
+      cost_complete: true,
+      by_class: {
+        judgment_usd: "0",
+        turn_usd: usd,
+        summary_usd: "0",
+        other_usd: "0",
+      },
+      by_requester: { person_usd: usd, agent_usd: "0" },
+    });
+    const all = rows(12).map((row, i) => ({
+      ...row,
+      conversation: talk(`${i}.25`),
+    }));
+    const sessions = all.reduce((sum, row) => sum + Number(row.cost_usd), 0);
+    const talks = all.reduce(
+      (sum, row) => sum + Number(row.conversation.cost_usd),
+      0,
+    );
+    const { getByRole } = card({
+      rows: all,
+      totals: {
+        ...figures(12, sessions.toFixed(2)),
+        conversation: talk(talks.toFixed(2)),
+      },
+    });
+    const shown = within(getByRole("table", { name: "에이전트 나눠 보기" }))
+      .getAllByRole("row")
+      .slice(1)
+      .map((row) =>
+        Number(
+          [...row.querySelectorAll("td")]
+            .at(-2)
+            ?.querySelector("[tabindex='0']")
+            ?.textContent?.replace(/[$,]/g, ""),
+        ),
+      );
+    expect(shown).toHaveLength(11);
+    expect(shown.reduce((sum, usd) => sum + usd, 0)).toBeCloseTo(
+      sessions + talks,
+      2,
+    );
   });
 
   test("휴대폰 줄에도 가격 모르는 호출 수가 남는다", () => {
@@ -189,15 +244,8 @@ describe("나눠 보기 카드", () => {
     const row = within(
       getByRole("table", { name: "에이전트 나눠 보기" }),
     ).getAllByRole("row")[1] as HTMLElement;
-    const lines = [...row.querySelectorAll('[title="+ 단가 미상 3건"]')];
-    expect(lines).toHaveLength(2);
-    expect(
-      lines.map(
-        (line) =>
-          line.parentElement?.className ===
-          "hidden [@container(width<460px)]:block",
-      ),
-    ).toEqual([true, false]);
+    expect(phoneLine(row)).toContain("$2.00 이상");
+    expect(phoneLine(row)).toContain("단가 미상 3건");
   });
 
   test("모두 보기로 나머지 줄이 사라지면 초점은 표로 가고, 찾은 결과는 알림 칸에 읽힌다", () => {
@@ -223,7 +271,7 @@ describe("나눠 보기 카드", () => {
         {view(true)}
       </WerftProvider>,
     );
-    expect(document.activeElement?.getAttribute("role")).toBe("table");
+    expect(document.activeElement?.tagName).toBe("TABLE");
     expect(document.activeElement?.getAttribute("aria-label")).toBe(
       "에이전트 나눠 보기",
     );
@@ -278,12 +326,19 @@ describe("나눠 보기 카드", () => {
   });
 
   test("휴대폰 줄 꼴: 이름 아래 비용, 세션, 토큰 한 줄", () => {
-    const { getByRole } = card(limited(3));
-    const table = getByRole("table", { name: "에이전트 나눠 보기" });
+    const { getByRole } = card(limited(3), "model");
+    const table = getByRole("table", { name: "모델 나눠 보기" });
     const first = within(table).getAllByRole("row")[1] as HTMLElement;
-    const line = within(first).getByText("비용 $100.00 · 세션 1 · 토큰 1K");
-    expect(line.className).toContain("hidden");
-    expect(line.className).toContain("[@container(width<460px)]:block");
+    expect(phoneLine(first)).toBe("비용 $100.00 · 세션 1 · 토큰 1K");
+  });
+
+  test("모델 나눔에만 세션 비용이라는 안내가 붙는다", () => {
+    const note =
+      "세션 비용만 모델별로 나눕니다. 대화 비용은 들어 있지 않습니다.";
+    const models = card(limited(3), "model");
+    expect(models.getByText(note)).toBeTruthy();
+    models.unmount();
+    expect(card(limited(3)).queryByText(note)).toBeNull();
   });
 
   test("사람·팀 나눔은 제목·첫 열·빈 줄 이름을 그 나눔으로 쓴다", () => {

@@ -214,6 +214,7 @@ domains:
       - packages/client/
       - packages/storage/
       - docs/api/
+      - docs/architecture/settings.md
       - docs/openapi.json
       - deploy/helm/werft/values-aws.example.yaml
       - infra/compose.core.yml
@@ -447,6 +448,7 @@ domains:
       - packages/adapters/execution/local-docker/src/egress.
       - tests/credential-routes.
       - tests/package-routes.
+      - tests/mcp-session-renewal.
       - tests/sdk-egress-proxy.
       - tests/address-report-retries.
       - tests/egress-denial-memory.
@@ -768,6 +770,7 @@ domains:
       - tests/slack-data-page.
       - tests/slack-event-judgement.
       - tests/slack-notice-setting-labels.
+      - tests/slack-reapproval-notice.
       - tests/slack-write-paths.
       - tests/third-party-notices.
       - tests/turn-end-sites.
@@ -775,3 +778,4 @@ domains:
       - tests/turn-post-ways.
       - tests/turn-words-readers.
       - tests/viewing-decisions.
+      - tests/wire-values.

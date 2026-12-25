@@ -8,7 +8,6 @@ import {
   issuePasswordResetRequestSchema,
   issuePasswordResetResponseSchema,
   LOGIN_FLOW_COOKIE_NAME,
-  LOGIN_FLOW_TTL_MINUTES,
   LOGIN_LINK_SESSION_MAX_AGE_MINUTES,
   linkMyLoginMethodParamsSchema,
   listMyLoginMethodsResponseSchema,
@@ -21,11 +20,11 @@ import {
   normalizeEmail,
   PASSWORD_RESET_TTL_MINUTES,
   type PermissionSource,
-  PROVIDER_FLOW_ELSEWHERE,
   passwordResetRequestSchema,
   passwordResetResponseSchema,
   providerLoginCallbackRequestSchema,
   providerLoginCallbackResponseSchema,
+  type ReauthAction,
   scopesForRole,
   setupLinkCheckRequestSchema,
   startProviderInviteRequestSchema,
@@ -49,7 +48,6 @@ import {
   guestUse,
   holdsWorkspacePermission,
   type IdentityStore,
-  type IdentityWorkspace,
   type LoginMethodStore,
   type LoginSettingsStore,
   MANAGEMENT_ROLES,
@@ -66,12 +64,12 @@ import {
   type ResolvedWebSession,
   requirePermitted,
   SessionServiceError,
+  type WorkspaceRow,
 } from "@werft-ai/platform";
 import type { Context } from "hono";
-import { deleteCookie, getCookie, setCookie } from "hono/cookie";
+import { getCookie } from "hono/cookie";
 import { z } from "zod";
 import {
-  ApiHttpError,
   type ApiRouter,
   apiRoute,
   ingestThenStopClock,
@@ -95,29 +93,24 @@ import type { ClientNetwork } from "../../client-address.ts";
 import type { createGooglePhotoSync } from "../../google-photo.ts";
 import { GOOGLE_ISSUER, type OidcIdentity } from "../../oidc/index.ts";
 import type { PasswordChecks } from "../../password-checks.ts";
-import {
-  type ProviderLogin,
-  ProviderLoginError,
-} from "../../provider-login.ts";
+import type { ProviderLogin } from "../../provider-login.ts";
 import { rateLimited, requireParams, storageMapped } from "../errors.ts";
 import { registerLoginSessionRoutes } from "./login-sessions.ts";
 import { registerMemberPhotoRoute } from "./member-photo.ts";
+import { readPersonalNotices } from "./personal-notices.ts";
+import {
+  clearLoginFlowCookie,
+  PROVIDER_REJECTED,
+  providerOff,
+  providerStep,
+  setLoginFlowCookie,
+} from "./provider-flow.ts";
+import {
+  registerReauthRoute,
+  requireReauthActionPermitted,
+  runReauthAction,
+} from "./reauth.ts";
 import { registerViewMarkRoutes } from "./view-marks.ts";
-
-const flowCookie = {
-  httpOnly: true,
-  secure: true,
-  sameSite: "Lax",
-  path: "/",
-} as const;
-
-/** Binds the browser to the flow it just started, for as long as a flow lives. */
-export function setLoginFlowCookie(context: Context, value: string): void {
-  setCookie(context, LOGIN_FLOW_COOKIE_NAME, value, {
-    ...flowCookie,
-    maxAge: LOGIN_FLOW_TTL_MINUTES * 60,
-  });
-}
 
 export interface AuthRouteDeps {
   permissionReader?: PermissionReader;
@@ -141,17 +134,9 @@ export interface AuthRouteDeps {
   syncPhoto?: ReturnType<typeof createGooglePhotoSync>;
 }
 
-/**
- * Whether the policy lets this web session change how people sign in now.
- * The decision is recorded like any other.
- */
-async function sessionManagesSignIn(
-  authorization: AuthorizationPolicy | undefined,
-  session: ResolvedWebSession,
-  requestId: string,
-): Promise<boolean> {
-  if (!authorization) return false;
-  const caller = callerFor(
+/** The caller a web session is, on a route outside the auth middleware. */
+function callerOf(session: ResolvedWebSession, requestId: string) {
+  return callerFor(
     {
       kind: "user",
       id: session.userId,
@@ -164,6 +149,19 @@ async function sessionManagesSignIn(
     undefined,
     session.sessionId as WebSessionId,
   );
+}
+
+/**
+ * Whether the policy lets this web session change how people sign in now.
+ * The decision is recorded like any other.
+ */
+async function sessionManagesSignIn(
+  authorization: AuthorizationPolicy | undefined,
+  session: ResolvedWebSession,
+  requestId: string,
+): Promise<boolean> {
+  if (!authorization) return false;
+  const caller = callerOf(session, requestId);
   const decision = await authorization.authorize({
     subject: caller.subject,
     action: "login_method.manage",
@@ -232,13 +230,8 @@ export function passwordClosedTo(
   return closedToPassword(loginSettings, userId, storageMapped);
 }
 
-/** How long the console tells a person they were named primary owner. */
-const PRIMARY_OWNER_NOTICE_MS = 14 * 24 * 60 * 60 * 1000;
-
 /** Reads leniently: a settings key this build does not know is left out, not refused. */
-export function workspaceView(
-  row: Omit<IdentityWorkspace, "primaryOwnerUserId">,
-): Workspace {
+export function workspaceView(row: WorkspaceRow): Workspace {
   const settings = storedWorkspaceSettingsSchema.parse(row.settings);
   return {
     id: row.id,
@@ -547,7 +540,7 @@ export function registerPublicAuthRoutes(
     // One try per flow, whatever it ends in: the provider takes a code
     // once. Ahead of the body, so a refusal of the body clears it too.
     (context, next) => {
-      deleteCookie(context, LOGIN_FLOW_COOKIE_NAME, flowCookie);
+      clearLoginFlowCookie(context);
       return ingestThenStopClock(context, next);
     },
     async (context) => {
@@ -571,10 +564,10 @@ export function registerPublicAuthRoutes(
         responseIssuer: body.iss,
       };
       const purpose = providers.purposeOf(cookieValue);
-      // A test and a link end only in the session they were started from.
-      // Read ahead of the work slot: a storage outage here holds none.
+      // These end only in the session they were started from. Read ahead of
+      // the work slot: a storage outage here holds none.
       const sessionCookie =
-        purpose === "test" || purpose === "link"
+        purpose === "test" || purpose === "link" || purpose === "reauth"
           ? webSessionCookie(context)
           : undefined;
       const session = sessionCookie
@@ -655,6 +648,13 @@ export function registerPublicAuthRoutes(
           // finishLink refused a request with no session.
           if (!session) throw new Error("a link ended without its session");
           end = () => link(context, answer, session);
+        } else if (purpose === "reauth") {
+          const answer = await providerMapped(body.provider_id, () =>
+            providers.finishReauth({ ...callback, session }),
+          );
+          // finishReauth refused a request with no session.
+          if (!session) throw new Error("a reauth ended without its session");
+          end = () => reauthenticated(context, answer, session);
         } else {
           const answer = await providerMapped(body.provider_id, () =>
             providers.finish(callback),
@@ -839,6 +839,45 @@ export function registerPublicAuthRoutes(
     });
   };
 
+  /**
+   * The end of a `reauth` flow: what it was started for is done here, in the
+   * same request, so no proof is kept anywhere to be used later.
+   */
+  const reauthenticated = async (
+    context: Context,
+    answer: Answer & { action: ReauthAction; confirmationId: string },
+    session: ResolvedWebSession,
+  ) => {
+    const { identity, action, confirmationId } = answer;
+    const requestId = context.get("requestId");
+    // Asked again: the power may have gone while they signed in.
+    await storageMapped(() =>
+      requireReauthActionPermitted(
+        deps.authorization,
+        callerOf(session, requestId),
+        session.workspaceId,
+        action,
+      ),
+    );
+    await runReauthAction(deps, {
+      who: session,
+      action,
+      proof: {
+        kind: "provider",
+        sessionId: session.sessionId,
+        issuer: identity.issuer,
+        subject: identity.subject,
+        confirmationId,
+      },
+      requestId,
+    });
+    context.header("Cache-Control", "no-store");
+    return jsonWithSchema(context, providerLoginCallbackResponseSchema, {
+      outcome: "reauthenticated",
+      action,
+    });
+  };
+
   /** The end of a `login` flow: the first-entry rules decide. */
   const signIn = async (context: Context, answer: Answer) => {
     const { provider, identity, admission } = answer;
@@ -906,62 +945,6 @@ export function registerPublicAuthRoutes(
       expires_at: result.expiresAt.toISOString(),
     });
   };
-}
-
-const PROVIDER_REJECTED = "Sign-in was not accepted";
-
-const providerOff = () =>
-  new SessionServiceError("NOT_FOUND", "No such sign-in provider");
-
-// A flow the browser did not bring back: no flow cookie that opens, or not
-// the session a test was started from. Both are what a flow started on
-// another origin than the redirect URI's ends in.
-const FLOW_ELSEWHERE_REASONS = new Set(["flow_missing", "test_session"]);
-
-/**
- * Runs a step of a provider flow. Why it was refused goes to the log only:
- * every other 401 reads the same, so a caller cannot tell which check failed.
- * A flow this browser did not bring back is said apart, so the console can
- * send the person to the address the flow belongs to.
- */
-async function providerStep<T>(
-  logger: StructuredLogger | undefined,
-  providerId: string,
-  work: () => Promise<T>,
-): Promise<T> {
-  try {
-    return await storageMapped(work);
-  } catch (error) {
-    if (!(error instanceof ProviderLoginError)) throw error;
-    logger?.warn("Provider sign-in refused", {
-      provider_id: providerId,
-      kind: error.kind,
-      reason: error.reason,
-    });
-    if (error.kind === "not_found") throw providerOff();
-    if (error.kind === "forbidden") {
-      throw new SessionServiceError(
-        "FORBIDDEN",
-        "This account's domain is not allowed here",
-      );
-    }
-    if (error.kind === "unavailable") {
-      throw new ApiHttpError(
-        503,
-        "BACKEND_UNAVAILABLE",
-        "Sign-in with this provider is unavailable, try again later",
-        true,
-      );
-    }
-    throw new SessionServiceError(
-      "UNAUTHORIZED",
-      PROVIDER_REJECTED,
-      undefined,
-      FLOW_ELSEWHERE_REASONS.has(error.reason)
-        ? { reason_code: PROVIDER_FLOW_ELSEWHERE }
-        : null,
-    );
-  }
 }
 
 function displayNameFor(identity: {
@@ -1037,7 +1020,10 @@ export function registerAuthRoutes(router: ApiRouter, deps: AuthRouteDeps) {
     return context.body(null, 204);
   });
 
-  /** A person's ways to sign in are theirs to see and change, signed in. */
+  /**
+   * A person's ways to sign in are theirs to see and change, signed in, and
+   * so is proving themselves with one.
+   */
   const ownSession = (context: Context) => {
     const principal = context.get("principal");
     const session = context.get("webSession");
@@ -1211,7 +1197,7 @@ export function registerAuthRoutes(router: ApiRouter, deps: AuthRouteDeps) {
       context,
       transferPrimaryOwnerRequestSchema,
     );
-    const fromPasswordHash = await reauthenticate(
+    const passwordHash = await reauthenticate(
       {
         passwords: deps.passwords,
         identity: deps.identity,
@@ -1221,45 +1207,16 @@ export function registerAuthRoutes(router: ApiRouter, deps: AuthRouteDeps) {
       body.current_password,
       deps.passwords.clientOf(context),
     );
-    const { outcome } = await storageMapped(() =>
-      deps.identity.transferPrimaryOwner({
-        workspaceId: params.id,
-        fromUserId: principal.id,
-        toUserId: body.user_id,
-        fromPasswordHash,
-        receiptId: randomUUID(),
-        requestId: context.get("requestId"),
-      }),
-    );
-    switch (outcome) {
-      case "transferred":
-        break;
-      case "not_primary_owner":
-        // Another transfer, or the operator, moved the name since the check.
-        throw new SessionServiceError(
-          "FORBIDDEN",
-          "Only the primary owner can transfer the role",
-        );
-      case "sender_changed":
-        throw new SessionServiceError(
-          "UNAUTHORIZED",
-          "Session is no longer valid",
-        );
-      case "not_live_admin":
-        throw new SessionServiceError(
-          "REVISION_CONFLICT",
-          "Only an active admin of this workspace can become the primary owner",
-          undefined,
-          { reason_code: "not_eligible" },
-        );
-    }
-    deps.logger?.info("Primary owner transferred", {
-      workspace_id: params.id,
-      user_id: body.user_id,
-      previous_user_id: principal.id,
+    await runReauthAction(deps, {
+      who: { userId: principal.id, workspaceId: params.id },
+      action: { kind: "transfer_primary_owner", user_id: body.user_id },
+      proof: { kind: "password", passwordHash },
+      requestId: context.get("requestId"),
     });
     return context.body(null, 204);
   });
+
+  registerReauthRoute(router, deps, ownSession);
 
   apiRoute(router, "issuePasswordReset", async (context) => {
     const principal = context.get("principal");
@@ -1392,21 +1349,8 @@ export function registerAuthRoutes(router: ApiRouter, deps: AuthRouteDeps) {
       const restricted = [...ASSIGNABLE_ACTIONS].filter(
         (action) => permissionEffect(action, sources) === "deny",
       );
-      // For the console's notice alone: a read that fails leaves it out.
-      const namedAt = primaryOwner
-        ? await deps.identity
-            .primaryOwnerNamedAt(
-              session.workspaceId,
-              session.userId,
-              new Date(Date.now() - PRIMARY_OWNER_NOTICE_MS),
-            )
-            .catch((error: unknown) => {
-              deps.logger?.warn("Primary owner notice not read", {
-                error: messageOf(error),
-              });
-              return null;
-            })
-        : null;
+      const { namedAt, revokedKeys, given, slackEnded } =
+        await readPersonalNotices(deps, session, primaryOwner);
       const photoVersion = await storageMapped(
         async () => (await deps.profiles?.photoVersion(session.userId)) ?? null,
       );
@@ -1430,8 +1374,37 @@ export function registerAuthRoutes(router: ApiRouter, deps: AuthRouteDeps) {
           locale: session.locale,
           primary_owner: primaryOwner,
           ...(namedAt && { primary_owner_since: namedAt.toISOString() }),
+          ...(revokedKeys.length > 0 && {
+            api_keys_revoked: revokedKeys.map((key) => ({
+              name: key.name,
+              revoked_at: key.revokedAt.toISOString(),
+            })),
+          }),
+          ...(given && {
+            primary_owner_given: {
+              at: given.at.toISOString(),
+              to_name: given.toName,
+              password: given.password,
+            },
+          }),
+          ...(slackEnded && {
+            slack_notices_ended: {
+              at: slackEnded.at.toISOString(),
+              by_name: slackEnded.byName,
+            },
+          }),
+          login_session_id: session.sessionId as WebSessionId,
         },
         workspace: workspaceView(workspace),
+        ...(principal.role === "admin" && {
+          workspace_primary_owner:
+            workspace.primaryOwnerUserId && workspace.primaryOwnerName
+              ? {
+                  user_id: workspace.primaryOwnerUserId,
+                  display_name: workspace.primaryOwnerName,
+                }
+              : null,
+        }),
         scopes,
         permissions: permissionsOf(principal.role, primaryOwner, sources),
         ...(restricted.length > 0 ? { restricted } : {}),

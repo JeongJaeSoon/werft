@@ -1,7 +1,8 @@
 import { isPrivateAddress } from "@werft-ai/system/ip-address";
-import { MCP_PATH } from "./credential-route.ts";
+import { GIT_PUSH_PATH, MCP_PATH } from "./credential-route.ts";
 import { type RequestLimits, requestLimitsOf } from "./granted-request.ts";
 import { addressKey, hostKey, nat64Ipv4 } from "./host-key.ts";
+import { isMcpAccount } from "./mcp-session-account.ts";
 import {
   classifyAddress,
   type EgressDestination,
@@ -170,8 +171,10 @@ export type EgressGrant = Billed & {
    * for the other routes, whose path comes from the route itself.
    */
   target: string | null;
-  /** The upstream was a `/mcp/<name>` path on the authorizer's listener. */
+  /** The upstream was a path on the authorizer's listener: the API itself. */
   builtin: boolean;
+  /** The account an MCP call goes out on (mcp-session-account.ts). */
+  account?: string;
   /**
    * The authorizer's mark on what a workspace registered: judge its one
    * host:port by the address rules of its kind, not by the operator's list.
@@ -260,8 +263,9 @@ const REQUEST_TARGET = /^\/[!-~]*$/;
 export function parseGrant(
   body: unknown,
   /**
-   * The authorizer asked. An MCP upstream given as a `/mcp/<name>` path is a
-   * server the API serves itself on that listener, which no worker reaches.
+   * The authorizer asked. An upstream given as a `/mcp/<name>` or
+   * `/git-push/<repository>` path is what the API serves itself on that
+   * listener, which no worker reaches.
    */
   authorizer?: URL,
 ): EgressGrant | null {
@@ -297,11 +301,11 @@ export function parseGrant(
   );
   if (billed === null) return null;
   if (typeof upstream !== "object" || upstream === null) return null;
-  const { url, headers, target, allow, deny, recheck } = upstream as Record<
-    string,
-    unknown
-  >;
+  const { url, headers, target, allow, deny, recheck, account } =
+    upstream as Record<string, unknown>;
   if (typeof url !== "string" || !Array.isArray(headers)) return null;
+  // Passed over, an account's session would go on under another.
+  if (account !== undefined && !isMcpAccount(account)) return null;
   // A private mark without a deny list it can read is a grant it cannot
   // keep to, and so is any other grant with a list it cannot read. A list
   // only ever holds off more: it opens nothing.
@@ -314,7 +318,8 @@ export function parseGrant(
   ) {
     return null;
   }
-  const builtin = authorizer !== undefined && MCP_PATH.test(url);
+  const builtin =
+    authorizer !== undefined && (MCP_PATH.test(url) || GIT_PUSH_PATH.test(url));
   let parsed: URL;
   try {
     parsed = builtin ? new URL(url, authorizer) : new URL(url);
@@ -350,6 +355,7 @@ export function parseGrant(
     headers: pairs,
     target: target ?? null,
     builtin,
+    ...(account === undefined ? {} : { account }),
     ...(allow === "public_https" || allow === "private" ? { allow } : {}),
     ...(denied === undefined ? {} : { deny: denied }),
     ...(allow === "private" && recheck === true

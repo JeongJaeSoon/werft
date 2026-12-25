@@ -148,6 +148,9 @@ export const GITHUB_REFUSAL_VALUES = [
   "app_required",
   "workflow_not_allowed",
   "agent_ref_refused",
+  // An agent has pushed to the branch or merged into it: no agent starts a
+  // workflow on it.
+  "pushed_ref_refused",
   "run_ref_unprovable",
   "actions_off",
   // The session's release carries GitHub settings this server cannot apply.
@@ -181,6 +184,7 @@ const GITHUB_POLICY_REFUSALS: ReadonlySet<GitHubRefusal> = new Set([
   "review_off",
   "workflow_not_allowed",
   "agent_ref_refused",
+  "pushed_ref_refused",
   "run_ref_unprovable",
   "not_own_pull_request",
   "agent_deleted",
@@ -204,6 +208,8 @@ export const GITHUB_PURPOSE_VALUES = [
   "merge",
   // The agent reading the pull request of its own push request.
   "pull_request_read",
+  // The session's own `gh` and scripts reading api.github.com. Never a write.
+  "session",
 ] as const;
 export const githubPurposeSchema = z.enum(GITHUB_PURPOSE_VALUES);
 
@@ -282,32 +288,17 @@ export function githubPermissionsFor(
         ceilingFeature: "merge",
         permissions: { contents: "write", pull_requests: "read" },
       };
+    case "session":
+      return {
+        role: "author",
+        feature: null,
+        permissions: {
+          contents: "read",
+          pull_requests: "read",
+          ...(features.workflows ? { actions: "read", checks: "read" } : {}),
+        },
+      };
   }
-}
-
-/**
- * What one author App token holds for a whole session: every author purpose
- * whose switch is on, merged at the highest level asked. Review is the
- * reviewer App's and never part of it.
- */
-export function githubSessionPermissions(
-  features: Pick<GitHubFeatures, "workflows" | "actions">,
-): Record<string, GitHubPermissionLevel> {
-  const merged: Record<string, GitHubPermissionLevel> = {};
-  for (const purpose of GITHUB_PURPOSE_VALUES) {
-    const { role, feature, permissions } = githubPermissionsFor(
-      purpose,
-      features,
-    );
-    if (role !== "author") continue;
-    if (feature !== null && !features[feature as "workflows" | "actions"]) {
-      continue;
-    }
-    for (const [name, level] of Object.entries(permissions)) {
-      if (merged[name] !== "write") merged[name] = level;
-    }
-  }
-  return merged;
 }
 
 /**
@@ -377,7 +368,10 @@ export const githubOAuthSchema = z.object({
    * chosen. Absent from servers before several Apps a role.
    */
   connection_id: z.uuid().nullable().optional(),
-  /** That connection's, as GitHub last gave it; null without one or a read. */
+  /**
+   * That connection's, as GitHub last gave it; null without one or a read, and
+   * for a member who does not manage the workspace.
+   */
   client_id: z.string().nullable(),
   client_secret_set: z.boolean(),
   /** What the App's Callback URL must be; null when the console has no origin. */
@@ -480,10 +474,11 @@ export const githubSettingsConnectionSchema = z
   .object({
     connection_id: z.string().min(1),
     role: githubAppRoleSchema,
-    name: z.string().min(1),
-    app_id: z.number().int().positive(),
+    /** Null, like `app_id` and `html_url`, for a member who does not manage the workspace. */
+    name: z.string().min(1).nullable(),
+    app_id: z.number().int().positive().nullable(),
     /** The App's page on GitHub; its `/installations/new` installs it. */
-    html_url: z.string().url(),
+    html_url: z.string().url().nullable(),
     /**
      * The account that owns the App, as GitHub gave it on this read; null
      * when GitHub did not answer. Its permissions are set under that account.

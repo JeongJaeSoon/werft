@@ -9,6 +9,8 @@ import {
   slackAppRedirectUrl,
   slackAuthorizeUrl,
   slackLinkRedirectUrl,
+  slackSystemAuthorizeUrl,
+  slackSystemInstallRedirectUrl,
 } from "./slack-manifest.ts";
 
 const AGENT = "019a0000-0000-7000-8000-0000000000c1";
@@ -217,46 +219,81 @@ describe("link app manifest", () => {
     );
   });
 
-  test("the whole manifest: user scopes openid and profile only, no bot, no events", () => {
-    const manifest = buildLinkAppManifest({
-      workspaceName: "Acme",
-      redirectUrl: LINK_REDIRECT,
-    });
-    expect(manifest).toEqual({
+  const INSTALL_REDIRECT =
+    "https://console.example.ts.net/settings/workspace/integrations/slack/callback";
+
+  test("the whole manifest: it writes under a name, reads nothing, and its message box is closed", () => {
+    expect(
+      buildLinkAppManifest({
+        workspaceName: "한빛랩",
+        workspaceSlug: "hanbit-lab",
+        redirectUrl: LINK_REDIRECT,
+      }),
+    ).toEqual({
       display_information: {
-        name: `Acme${LINK_APP_COPY.nameSuffix}`,
+        name: "Werft · 한빛랩",
         description: LINK_APP_COPY.description,
       },
-      oauth_config: {
-        redirect_urls: [LINK_REDIRECT],
-        scopes: { user: ["openid", "profile"] },
+      features: {
+        app_home: {
+          home_tab_enabled: false,
+          messages_tab_enabled: true,
+          messages_tab_read_only_enabled: true,
+        },
+        // Slack takes no Korean in a bot's name.
+        bot_user: { display_name: "Werft (hanbit-lab)", always_online: false },
       },
+      oauth_config: {
+        redirect_urls: [LINK_REDIRECT, INSTALL_REDIRECT],
+        scopes: {
+          user: ["openid", "profile"],
+          bot: ["chat:write", "chat:write.customize"],
+        },
+      },
+      // No event subscription and no interactivity.
       settings: {
         org_deploy_enabled: false,
         socket_mode_enabled: false,
         token_rotation_enabled: false,
       },
     });
-    expect(manifest.oauth_config.scopes).not.toHaveProperty("bot");
-    expect(manifest).not.toHaveProperty("features");
   });
 
   test("the words are these, under review as one constant", () => {
     expect(LINK_APP_COPY).toEqual({
-      nameSuffix: " 계정 연결",
-      description: "Werft 콘솔에서 Slack 계정을 연결합니다.",
+      namePrefix: "Werft · ",
+      description: "Werft의 보안 알림을 보내고 Slack 계정을 연결합니다.",
     });
   });
 
-  test("a long workspace name is cut to Slack's 35, keeping the suffix", () => {
+  test("a long workspace name is cut to Slack's 35 with the cut shown, and the longest address fits the bot's name", () => {
+    const slug = "a".repeat(64);
     const manifest = buildLinkAppManifest({
       workspaceName: "Department of Very Long Workspace Names 한국어",
+      workspaceSlug: slug,
       redirectUrl: LINK_REDIRECT,
     });
-    expect(manifest.display_information.name).toMatchInlineSnapshot(
-      `"Department of Very Long Works 계정 연결"`,
+    expect(manifest.display_information.name).toBe(
+      "Werft · Department of Very Long Wo…",
     );
     expect([...manifest.display_information.name]).toHaveLength(35);
+    expect(manifest.features.bot_user.display_name).toBe(`Werft (${slug})`);
+  });
+
+  test("the install asks for the bot scopes alone, back at its own callback", () => {
+    const url = new URL(
+      slackSystemAuthorizeUrl({
+        clientId: "1.own",
+        redirectUrl: slackSystemInstallRedirectUrl(LINK_REDIRECT),
+        state: "one-time",
+      }),
+    );
+    expect(Object.fromEntries(url.searchParams)).toEqual({
+      client_id: "1.own",
+      scope: "chat:write,chat:write.customize",
+      redirect_uri: INSTALL_REDIRECT,
+      state: "one-time",
+    });
   });
 });
 
@@ -278,29 +315,71 @@ describe("how an exported agent app manifest differs from this build's", () => {
 
   test("the manifest this build sends is current, in any order", () => {
     const manifest = built();
-    expect(agentManifestDrift(manifest)).toBe("current");
+    expect(agentManifestDrift(manifest)).toEqual({ state: "current" });
     manifest.settings.event_subscriptions?.bot_events.reverse();
     manifest.oauth_config.scopes.bot.reverse();
-    expect(agentManifestDrift(manifest)).toBe("current");
+    expect(agentManifestDrift(manifest)).toEqual({ state: "current" });
   });
 
-  test("an event more or fewer is an events-only change", () => {
+  test("an event more or fewer is corrected with the scopes as they are", () => {
     const fewer = built();
     fewer.settings.event_subscriptions?.bot_events.pop();
-    expect(agentManifestDrift(fewer)).toBe("events");
     const more = loose();
     more.settings.event_subscriptions.bot_events.push("reaction_added");
-    expect(agentManifestDrift(more)).toBe("events");
+    for (const manifest of [fewer, more])
+      expect(agentManifestDrift(manifest)).toEqual({
+        state: "events",
+        send: {
+          botScopes: [...BOT_SCOPES],
+          botEvents: [...SLACK_AGENT_BOT_EVENTS],
+        },
+      });
   });
 
-  test("a scope more or fewer is never sent on its own, events changed or not", () => {
-    const fewer = built();
-    fewer.oauth_config.scopes.bot.pop();
-    fewer.settings.event_subscriptions?.bot_events.pop();
-    expect(agentManifestDrift(fewer)).toBe("scopes");
+  test("a scope fewer waits for a person, and one more is not taken back", () => {
+    const fewer = loose();
+    const { scopes } = fewer.oauth_config;
+    scopes.bot = scopes.bot.filter((scope) => scope !== "im:write");
+    expect(agentManifestDrift(fewer)).toEqual({ state: "scopes" });
+    // The events of the features it holds go all the same, without the scope.
+    fewer.settings.event_subscriptions.bot_events.pop();
+    expect(agentManifestDrift(fewer)).toEqual({
+      state: "events",
+      send: { botScopes: scopes.bot, botEvents: [...SLACK_AGENT_BOT_EVENTS] },
+    });
     const more = loose();
     more.oauth_config.scopes.bot.push("reactions:read");
-    expect(agentManifestDrift(more)).toBe("scopes");
+    expect(agentManifestDrift(more)).toEqual({ state: "current" });
+  });
+
+  test("a scope in the manifest that was never granted brings no events", () => {
+    const manifest = loose();
+    manifest.settings.event_subscriptions.bot_events.pop();
+    const drift = (botScopes: readonly string[]) =>
+      agentManifestDrift(manifest, { botScopes }).state;
+    expect(drift(BOT_SCOPES)).toBe("events");
+    expect(drift(BOT_SCOPES.filter((s) => s !== "groups:write"))).toBe(
+      "current",
+    );
+  });
+
+  test("correcting an app that lacks a basic scope takes away no event it already receives", () => {
+    for (const lacking of ["groups:write", "im:write", "channels:history"]) {
+      const manifest = loose();
+      const { scopes } = manifest.oauth_config;
+      scopes.bot = scopes.bot.filter((scope) => scope !== lacking);
+      manifest.settings.event_subscriptions.bot_events.push("reaction_added");
+      const drift = agentManifestDrift(manifest);
+      expect(
+        drift.state === "events" && {
+          botScopes: drift.send.botScopes,
+          botEvents: [...drift.send.botEvents].sort(),
+        },
+      ).toEqual({
+        botScopes: scopes.bot,
+        botEvents: [...SLACK_AGENT_BOT_EVENTS].sort(),
+      });
+    }
   });
 
   test("user scopes an admin added are a scope change, events changed or not", () => {
@@ -309,19 +388,21 @@ describe("how an exported agent app manifest differs from this build's", () => {
     };
     withUser.oauth_config.scopes.user = ["search:read"];
     withUser.settings.event_subscriptions.bot_events.pop();
-    expect(agentManifestDrift(withUser)).toBe("scopes");
+    expect(agentManifestDrift(withUser).state).toBe("scopes");
     withUser.oauth_config.scopes.user = [];
-    expect(agentManifestDrift(withUser)).toBe("events");
+    expect(agentManifestDrift(withUser).state).toBe("events");
   });
 
   test("an app Finalize has not subscribed, and what is no manifest, are told apart", () => {
     const { event_subscriptions: _, ...settings } = built().settings;
-    expect(agentManifestDrift({ ...built(), settings })).toBe("unsubscribed");
-    expect(agentManifestDrift(null)).toBe("unreadable");
+    expect(agentManifestDrift({ ...built(), settings }).state).toBe(
+      "unsubscribed",
+    );
+    expect(agentManifestDrift(null).state).toBe("unreadable");
     expect(
       agentManifestDrift({
         settings: { event_subscriptions: { bot_events: 1 } },
-      }),
+      }).state,
     ).toBe("unreadable");
   });
 });

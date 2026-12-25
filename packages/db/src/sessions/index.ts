@@ -26,6 +26,7 @@ export { expireOverdueTerminations } from "./control-unit-of-work.ts";
 export {
   type CutTurnRequesterParticipation,
   requesterStands,
+  submitterStands,
 } from "./cut-turn-retry.ts";
 export {
   type DepartedTurnsSurface,
@@ -37,7 +38,7 @@ export {
   keptWithoutClaim,
   setAsideReclaimable,
 } from "./dormant.ts";
-export { CLOSE, openDrainReceipt } from "./drain.ts";
+export { CLOSE, openDrainReceipt, TERMINATE } from "./drain.ts";
 export { placedFor } from "./egress-bundle-match.ts";
 export { keepEgressDenial } from "./egress-denials.ts";
 export { createPostgresEgressForwardRead } from "./egress-forward.ts";
@@ -51,6 +52,7 @@ export {
   stoppableSessions,
   stopSessionsWork,
 } from "./emergency-stop.ts";
+export type { EndingMessages, EndingNoticeOf } from "./ending-rows.ts";
 export { enqueueWithin } from "./enqueue.ts";
 export { eventWithNeutralFields } from "./event-payload.ts";
 export { executionQueueFlow, seatSessions } from "./execution-queue.ts";
@@ -70,6 +72,7 @@ export type {
   SessionHoldParticipation,
   SessionInputParticipation,
 } from "./input-participation.ts";
+export { lockInstallationConfig } from "./installation-config-lock.ts";
 export {
   lockSettingsGeneration,
   repositoryNetworkOf,
@@ -136,6 +139,7 @@ export {
   emptyJoinedSlackTurns,
   leaveToPurge,
   purgeSessionAgain,
+  recordSessionPurge,
 } from "./purge-again.ts";
 export { pushStopped, sessionPushStopped } from "./push-stop.ts";
 export {
@@ -159,12 +163,18 @@ export {
   insertUnlinkedReceipt,
   mergeReceiptResult,
   principalReceipt,
+  receiptExists,
   requestIdOf,
   systemReceipt,
   unlinkedReceipt,
 } from "./receipt-writes.ts";
 export { lastWorkspaceMcpCalls } from "./recent-mcp-calls.ts";
-export { closeSessionRow, startFreshOffered } from "./recovery-control.ts";
+export {
+  closeSessionRow,
+  messageStartsOver,
+  startFreshOffered,
+  startFreshWaits,
+} from "./recovery-control.ts";
 export {
   CONFIG_WAIT_MS,
   mayHaveRepositories,
@@ -182,6 +192,7 @@ export {
   RESTORE_FAILURES_CLEARED,
 } from "./restore-failures.ts";
 export { failResume } from "./resume-control.ts";
+export { attemptAskerStands } from "./revoked-turns.ts";
 export {
   afterRoomReturn,
   recordRoomWait,
@@ -193,11 +204,13 @@ export {
   recordSchedulerPass,
   type SchedulerPassTotals,
 } from "./scheduler-pass-totals.ts";
+export { sealedLast4 } from "./sealed-last4.ts";
 export {
   sessionCallTarget,
   sessionCallTargetOf,
   sessionConnectionId,
 } from "./session-connection.ts";
+export type { EndingNotice, SessionEndingParts } from "./session-endings.ts";
 export type {
   ArchiveChunkRow,
   ArchivedEventCache,
@@ -243,6 +256,7 @@ export {
 } from "./session-parent-commands.ts";
 export {
   closedTaskReasonOf,
+  endedByPerson,
   fromSessions,
   fromToldSession,
   joinSession,
@@ -287,6 +301,7 @@ export {
   UNSETTLED_TURN_STATUSES,
 } from "./status-sets.ts";
 export { stopKeyedAfter } from "./stop-control.ts";
+export { startedOverOfTurn } from "./stopped-before-answer.ts";
 export {
   lastTurnOf,
   type StoppedWork,
@@ -387,12 +402,10 @@ export {
   routineTurnStatuses,
   turnAwaitsInput,
 } from "./usage-record.ts";
+export type { WorkerSources } from "./worker-sources.ts";
 export {
   readWorkerStartupTotals,
   type WorkerStartupTotals,
 } from "./worker-startup-totals.ts";
-export {
-  confirmExecutionGone,
-  type WorkerSources,
-} from "./worker-unit-of-work.ts";
+export { confirmExecutionGone } from "./worker-unit-of-work.ts";
 export type { SessionPlaceParticipation } from "./workspace-mcp-egress.ts";
