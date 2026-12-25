@@ -197,6 +197,8 @@ export function createEndingNoticeService({
         session: row.session,
         agent_name: row.agentName,
         asked_as: row.as,
+        ended_at: row.endedAt.toISOString(),
+        work_kinds: row.workKinds,
         told_at: row.toldAt.toISOString(),
       }));
     },

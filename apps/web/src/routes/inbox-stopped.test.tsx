@@ -183,6 +183,8 @@ const endingAt = (over: Record<string, unknown> = {}) => {
     session: { title: "배포 스크립트 정리" },
     agent_name: "배포 지기",
     asked_as: "requester",
+    ended_at: "2026-12-07T08:10:00.000Z",
+    work_kinds: [],
     told_at: "2026-12-07T08:25:30.000Z",
     ...over,
   };
@@ -240,6 +242,25 @@ test("someone who cannot see that session now reads its id and no title, and put
   await user.click(within(panel).getByRole("button", { name: "확인함" }));
   await waitFor(() => expect(seen()).toBe(1));
   await waitFor(() => expect(screen.queryAllByRole("table")).toHaveLength(0));
+});
+
+test("an admin of the agent who cannot see that session reads the agent, the time and the kinds of work alone", async () => {
+  const user = await setupUser();
+  const { seen } = endingAt({
+    session: null,
+    asked_as: "agent_admin",
+    work_kinds: ["push", "tool"],
+  });
+  const panel = await detail();
+  const text = panel.textContent ?? "";
+  expect(text).toContain("배포 지기의 세션 하나가 닫혔어요.");
+  expect(text).toContain(
+    `시각: ${new Date("2026-12-07T08:10:00.000Z").toLocaleString("ko")}`,
+  );
+  expect(text).toContain("하던 일: GitHub에 올리기, 바깥 도구 호출");
+  expect(document.body.textContent).not.toContain(SESSION.slice(0, 8));
+  await user.click(within(panel).getByRole("button", { name: "확인함" }));
+  await waitFor(() => expect(seen()).toBe(1));
 });
 
 test("it stays while it is only looked at, and leaves once its session is opened from it", async () => {

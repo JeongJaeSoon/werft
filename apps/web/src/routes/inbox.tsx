@@ -234,7 +234,10 @@ function Inbox() {
     (ending) => ({
       id: `ending:${ending.id}`,
       kind: "stopped",
-      title: ending.session?.title ?? shortSessionId(ending.session_id),
+      title:
+        ending.session === null && ending.asked_as === "agent_admin"
+          ? t("inbox.ending.unseen")
+          : (ending.session?.title ?? shortSessionId(ending.session_id)),
       agent: ending.agent_name ?? t("session.agent.none"),
       since: ending.told_at,
       ending,
@@ -852,6 +855,8 @@ function EndingDetail({ ending }: { readonly ending: EndingNoticeItem }) {
           agentName: ending.agent_name ?? t("session.agent.none"),
           session: ending.session,
           sessionId: ending.session_id,
+          endedAt: new Date(ending.ended_at).toLocaleString(locale),
+          kinds: ending.work_kinds,
         })}
       </p>
       {ending.session === null ? (

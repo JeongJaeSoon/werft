@@ -1,5 +1,8 @@
 import { z } from "zod";
-import { ENDING_ASKED_AS_VALUES } from "../domain/unconfirmed-work.ts";
+import {
+  ENDING_ASKED_AS_VALUES,
+  UNCONFIRMED_WORK_KIND_VALUES,
+} from "../domain/unconfirmed-work.ts";
 import {
   agentIdSchema,
   attemptIdSchema,
@@ -180,6 +183,9 @@ export const endingNoticeItemSchema = z.object({
   session: z.object({ title: z.string().nullable() }).nullable(),
   agent_name: z.string().nullable(),
   asked_as: z.enum(ENDING_ASKED_AS_VALUES),
+  ended_at: timestampSchema,
+  // For an admin of the agent who cannot see the session; else empty.
+  work_kinds: z.array(z.enum(UNCONFIRMED_WORK_KIND_VALUES)),
   told_at: timestampSchema,
 });
 export const endingNoticeParamsSchema = z.object({ id: z.guid() });

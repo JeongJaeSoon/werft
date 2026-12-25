@@ -162,6 +162,57 @@ test("a session left stopped, its interrupted turn never saved, says so and wait
     expect(stopped.available_actions).not.toContain("message");
   }));
 
+test.each(["failed", "interrupted"] as const)(
+  "a session with a saved answer keeps that context when its last turn %s: no message is offered, and one sent is refused",
+  (status) =>
+    inScene(
+      [
+        ...RUNS,
+        "turn_ended",
+        "input",
+        "input_taken",
+        "turn_failed",
+        "worker_gone",
+      ],
+      async (tx, session) => {
+        // Set by hand: what interrupts a turn saves it as well.
+        await tx
+          .update(turns)
+          .set({ status })
+          .where(
+            and(eq(turns.sessionId, session.sessionId), eq(turns.sequence, 2)),
+          );
+        const context = async () => {
+          const row = await lifecycle.rowOf(tx, session.sessionId);
+          return {
+            saved: row.checkpointRevision,
+            resetTurn: row.contextResetTurnSequence,
+            resetCheckpoint: row.contextResetCheckpointRevision,
+          };
+        };
+        const before = await stateOf(tx, session);
+        expect(before).toMatchObject({
+          admission: "recovery_required",
+          stopped_before_answer: null,
+        });
+        expect(before.available_actions).not.toContain("message");
+        expect(await context()).toEqual({
+          saved: 0,
+          resetTurn: null,
+          resetCheckpoint: null,
+        });
+        const sent = await lifecycle.fire(tx, "input", session);
+        expect(sent.observed?.refused).not.toBeNull();
+        expect(await stateOf(tx, session)).toEqual(before);
+        expect(await context()).toEqual({
+          saved: 0,
+          resetTurn: null,
+          resetCheckpoint: null,
+        });
+      },
+    ),
+);
+
 describe.each([
   ["failed", ["turn_failed", "worker_gone"]],
   ["outcome unknown", ["turn_unknown", "worker_gone"]],
