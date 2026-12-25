@@ -324,6 +324,14 @@ const GITHUB_WORK_REFUSALS = [
   "backend_unavailable",
 ] as const satisfies readonly ActionRefusalCode[];
 
+/** Of the tools that write text on GitHub, and what they say of it. */
+const TEXT_REFUSALS = [
+  "secret_found",
+  "secret_check_unfinished",
+] as const satisfies readonly ActionRefusalCode[];
+const TEXT_CHECKED =
+  "The text is checked for secrets before it goes to GitHub. Text that holds one is refused with `secret_found`, and `details.places` names the field, the line and the kind, never the value; a check that did not end is `secret_check_unfinished`. Either way nothing was written on GitHub, and the same call with the value taken out goes through.";
+
 /** What a tool on one pull request takes, and the session API reads from the path. */
 const pullRequestNumber = { number: pullRequestNumberSchema };
 
@@ -384,6 +392,7 @@ export const GITHUB_MCP_TOOLS = {
       "Open a pull request from a branch this session pushed with `git push`, or return the one already open for that branch (`created` false, its content unchanged). `head` is the branch, by its short name, and `repository_id` the repository, by the id `list_repositories` gives; without it, the session's own. It opens only while GitHub holds the branch at a commit this session pushed to it: a branch this session has not pushed is refused with `not_pushed`, and one that has moved to another commit since with `head_moved`. `base` is the branch to merge into, given only when the person said which one. Without it the pull request goes into the branch registered for the repository, or stays on the one it is open into. A `base` the repository does not have is refused with `base_not_found`, and one other than the branch an open pull request is into with `base_differs`, its `number`, `url` and `base` in `details`; neither opens or changes a pull request. Content fields: `title`; `summary` (what changed and why, a few sentences); `changes` (one change per item); `rationale` (the reason for the change); `testing` (how it was checked); `notes` (what a reviewer needs to know); `related` (issues: `number`, optional `repository_id`, `closes` to close it on merge). `body` is the whole body as one text and cannot be combined with the fields above.",
     refusals: [
       ...PULL_REQUEST_REFUSALS,
+      ...TEXT_REFUSALS,
       "not_pushed",
       "head_moved",
       "base_not_found",
@@ -400,6 +409,7 @@ export const GITHUB_MCP_TOOLS = {
       "Change a pull request this session opened or took over: its title, its content, or whether it is open. `number` is the pull request's, and `repository_id` its repository; without it, the session's own. Given any of `summary`, `changes`, `rationale`, `testing`, `notes` or `related`, the body is written again from those fields (a field left out is empty); `body` replaces the body as one text; `title` or `state` alone leaves the body. The platform's closing lines stay. `state` `closed` closes it without merging and leaves the branch, `open` opens it again; `changed` is false when it already was so. A merged one is refused with `pull_request_merged`.",
     refusals: [
       ...PULL_REQUEST_REFUSALS,
+      ...TEXT_REFUSALS,
       "no_pull_request",
       "pull_request_merged",
     ],
@@ -415,7 +425,7 @@ export const GITHUB_MCP_TOOLS = {
     writesAtOnce: true,
     description:
       "Comment on a pull request this session opened or took over. `number` is the pull request's, and `repository_id` its repository; without it, the session's own. Every call posts a new comment; with `marker`, the comment this session posted with the same `marker` is edited instead.",
-    refusals: [...PULL_REQUEST_REFUSALS, "no_pull_request"],
+    refusals: [...PULL_REQUEST_REFUSALS, ...TEXT_REFUSALS, "no_pull_request"],
   },
   merge_pull_request: {
     arguments: mergePullRequestRequestSchema.extend(pullRequestNumber),
@@ -465,7 +475,7 @@ export const GITHUB_MCP_TOOLS = {
     writesAtOnce: true,
     description:
       'Submit a review of a pull request as the reviewer App, on the commit named by `commit_id`. With "Approve reviews" off it is refused with `feature_off` and `reason_code` `review_off`, and `details` say where it is off and who turns it on; a call that passed that check but whose policy, as the GitHub gate reads it, has the switch off is refused with `github_refused` instead, with `reason_code` `review_off` (off for the agent) or `over_workspace_ceiling` (off in the ceiling only).',
-    refusals: [...GITHUB_WORK_REFUSALS, "stale_commit"],
+    refusals: [...GITHUB_WORK_REFUSALS, ...TEXT_REFUSALS, "stale_commit"],
   },
   list_repositories: {
     arguments: z
@@ -555,9 +565,21 @@ export const GITHUB_MCP_TOOL_FOR_ANY_REQUESTER = Object.fromEntries(
   }),
 ) as Record<GitHubMcpTool, boolean>;
 
-/** What each tool does, in terms of its fields, effects and purpose. */
-export const GITHUB_MCP_TOOL_DESCRIPTIONS: Record<GitHubMcpTool, string> =
-  column("description");
+/**
+ * What each tool does, in terms of its fields, effects and purpose, and the
+ * check of its text in the same words for every tool that writes one.
+ */
+export const GITHUB_MCP_TOOL_DESCRIPTIONS = Object.fromEntries(
+  (Object.keys(GITHUB_MCP_TOOLS) as GitHubMcpTool[]).map((name) => {
+    const tool: GitHubMcpToolDefinition = GITHUB_MCP_TOOLS[name];
+    return [
+      name,
+      tool.refusals.includes("secret_found")
+        ? `${tool.description} ${TEXT_CHECKED}`
+        : tool.description,
+    ];
+  }),
+) as Record<GitHubMcpTool, string>;
 
 /** The envelope each tool answers with, as `outputSchema` states it. */
 export const GITHUB_MCP_TOOL_OUTPUTS = column("output");

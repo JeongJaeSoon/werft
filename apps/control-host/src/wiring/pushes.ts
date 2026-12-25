@@ -13,11 +13,16 @@ import {
   createRetiredPushes,
   createSessionPush,
   createSessionPushPolicy,
+  createWrittenTextCheck,
   type SecretKey,
 } from "@werft-ai/platform";
 import { gitPushGrantKeyOf, routeGitPush } from "../api/egress/git-push.ts";
 import { wireGitPusher } from "./github-api.ts";
-import { gitleaksPushScanner } from "./gitleaks.ts";
+import { gitleaksPushScanner, gitleaksTextScanner } from "./gitleaks.ts";
+
+/** The check of the text a tool call or the API writes on GitHub. */
+export const wireWrittenTextCheck = (logger: StructuredLogger) =>
+  createWrittenTextCheck({ scanner: gitleaksTextScanner(), logger });
 
 type SenderDeps = Parameters<typeof createPushSender>[0];
 type PolicyDeps = Parameters<typeof createSessionPushPolicy>[0];

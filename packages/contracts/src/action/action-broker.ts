@@ -87,6 +87,9 @@ export const ACTION_REFUSAL_CODES = {
   // into another one already. Neither opens nor changes a pull request.
   base_not_found: byServer,
   base_differs: byServer,
+  // The text a call writes on GitHub, checked as a push is; none of it went.
+  secret_found: byServer,
+  secret_check_unfinished: byServerForNow,
   merge_off: byPolicy,
   // GitHub will not merge it yet (checks, reviews, conversations, conflicts);
   // call again once that changes.

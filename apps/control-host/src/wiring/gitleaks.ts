@@ -73,6 +73,13 @@ export type GitleaksScannerOptions = {
 
 type Settings = Required<Omit<GitleaksScannerOptions, "maxConcurrent">>;
 
+const settingsOf = (options: GitleaksScannerOptions): Settings => ({
+  executable: options.executable ?? GITLEAKS_EXECUTABLE,
+  timeoutMs: options.timeoutMs ?? GITLEAKS_TIMEOUT_MS,
+  reportLimitBytes: options.reportLimitBytes ?? GITLEAKS_REPORT_LIMIT_BYTES,
+  scratchRoot: options.scratchRoot ?? tmpdir(),
+});
+
 type Found = PushScanFinding & { readonly path: string };
 type Failed = Extract<SecretScanResult, { kind: "failed" }>;
 type Scan = { kind: "scanned"; found: Found[] } | Failed;
@@ -89,12 +96,7 @@ type Copy = Copied & { readonly bytes: Uint8Array };
 export function gitleaksScanner(
   options: GitleaksScannerOptions = {},
 ): SecretScanner {
-  const settings: Settings = {
-    executable: options.executable ?? GITLEAKS_EXECUTABLE,
-    timeoutMs: options.timeoutMs ?? GITLEAKS_TIMEOUT_MS,
-    reportLimitBytes: options.reportLimitBytes ?? GITLEAKS_REPORT_LIMIT_BYTES,
-    scratchRoot: options.scratchRoot ?? tmpdir(),
-  };
+  const settings = settingsOf(options);
   const inTurn = boundedTurns(options.maxConcurrent ?? GITLEAKS_MAX_CONCURRENT);
   return {
     scan(files, scheduled) {
@@ -125,23 +127,35 @@ const PUSH_REPORT_LIMIT_BYTES = 16 * 1024 * 1024;
 export function gitleaksPushScanner(
   options: Omit<GitleaksScannerOptions, "maxConcurrent"> = {},
 ): PushScanner {
-  const settings: Settings = {
-    executable: options.executable ?? GITLEAKS_EXECUTABLE,
-    timeoutMs: options.timeoutMs ?? PUSH_SCAN_TIMEOUT_MS,
-    reportLimitBytes: options.reportLimitBytes ?? PUSH_REPORT_LIMIT_BYTES,
-    scratchRoot: options.scratchRoot ?? tmpdir(),
-  };
+  const settings = settingsOf({
+    timeoutMs: PUSH_SCAN_TIMEOUT_MS,
+    reportLimitBytes: PUSH_REPORT_LIMIT_BYTES,
+    ...options,
+  });
   return {
     scan: (files) => scanFiles(files, settings),
   };
 }
 
-/** A file to read: where its bytes are, or the bytes. */
-type Source = PushScanFile | SecretScanFile;
+/** The same scan over a text for GitHub, which a tool call waits for. */
+export function gitleaksTextScanner(
+  options: GitleaksScannerOptions = {},
+): PushScanner {
+  const settings = settingsOf(options);
+  const inTurn = boundedTurns(options.maxConcurrent ?? GITLEAKS_MAX_CONCURRENT);
+  return {
+    scan: (files) =>
+      inTurn(
+        undefined,
+        () => failed("timeout", "the deadline passed while the scan waited"),
+        (limitMs) => scanFiles(files, settings, limitMs),
+      ),
+  };
+}
 
 /** Runs the scan over files of any type and size, each read to its end. */
 async function scanFiles(
-  files: readonly Source[],
+  files: readonly PushScanFile[],
   settings: Settings,
   limitMs = settings.timeoutMs,
 ): Promise<{ kind: "scanned"; findings: PushScanFinding[] } | Failed> {
@@ -173,7 +187,7 @@ const PIECE_BYTES = 64 * 1024;
 const PIECE_OVERLAP_BYTES = 8 * 1024;
 
 /** The files behind the prefix, whatever they hold, in pieces one read takes. */
-async function* piecesOf(files: readonly Source[]): AsyncGenerator<Copy> {
+async function* piecesOf(files: readonly PushScanFile[]): AsyncGenerator<Copy> {
   for (const [at, source] of files.entries()) {
     const { path } = source;
     const { pieceAt, close } = await readerOf(source);
@@ -208,7 +222,7 @@ async function* piecesOf(files: readonly Source[]): AsyncGenerator<Copy> {
 }
 
 /** Reads a file by pieces, each good until the next is asked for. */
-async function readerOf(source: Source): Promise<{
+async function readerOf(source: PushScanFile): Promise<{
   pieceAt(start: number): Promise<Uint8Array>;
   close(): Promise<void>;
 }> {

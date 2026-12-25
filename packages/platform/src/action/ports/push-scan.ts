@@ -1,13 +1,17 @@
 import { refusedReadNames } from "@werft-ai/runtime-core";
 import type { SecretScanFailure } from "../../extensions/index.ts";
 
-/** One file a push adds, written out for the scan. */
+/** One file a push adds, written out for the scan, or a text in memory. */
 export type PushScanFile = {
-  /** Where its bytes are. */
-  readonly from: string;
   /** Its name in the repository, which some rules go by. */
   readonly path: string;
-};
+} & (
+  | {
+      /** Where its bytes are. */
+      readonly from: string;
+    }
+  | { readonly bytes: Uint8Array }
+);
 
 /** A rule that matched and the lines it matched on. Never the value. */
 export type PushScanFinding = {
@@ -28,8 +32,8 @@ export type PushScanResult =
     };
 
 /**
- * Looks for secrets in the files a push adds. `scanned` means every file was
- * read whole, whatever its type, and no comment or settings file in them was
+ * Looks for secrets in what goes to GitHub: the files a push adds and the
+ * texts written there. `scanned` means every file was read whole, whatever its type, and no comment or settings file in them was
  * heeded.
  */
 export interface PushScanner {

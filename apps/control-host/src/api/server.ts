@@ -196,7 +196,7 @@ import {
 import { createInstallationConfigSource } from "../wiring/installation-config.ts";
 import { wireM1JudgmentRunner } from "../wiring/m1-judgments.ts";
 import { wireOutbound } from "../wiring/outbound.ts";
-import { wirePushes } from "../wiring/pushes.ts";
+import { wirePushes, wireWrittenTextCheck } from "../wiring/pushes.ts";
 import {
   wireBranchHeads,
   wireReleaseInstructions,
@@ -1457,12 +1457,14 @@ const { github, githubGateStore, githubConnections, githubResolver } =
 const installed = installedAgentDeps(process.env).installedIsolation();
 const repositoryConfigDeps = { db, catalog, gate: github, logger, installed };
 startConfigReads(repositoryConfigDeps);
+const checkText = wireWrittenTextCheck(logger);
 const githubWorkFor = (authorization: AuthorizationPolicy) =>
   createGitHubWorkService({
     authorization,
     gate: github,
     store: githubGateStore,
     redact: sanitizeText,
+    checkText,
   });
 const githubWork = githubWorkFor(authorization);
 const githubOAuth = createPostgresGitHubOAuthStore(db, secretKey);
@@ -1515,6 +1517,7 @@ const pullRequestsFor = (authorization: AuthorizationPolicy) =>
     gate: github,
     branches: githubGateStore,
     redact: sanitizeText,
+    checkText,
     attribution: sessionAttribution,
     consoleOrigin,
     logger,

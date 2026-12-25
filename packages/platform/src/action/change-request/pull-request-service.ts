@@ -67,6 +67,7 @@ import {
   receiptBy,
   requireGitHubWrite,
 } from "./push-decision.ts";
+import type { WrittenTextCheck } from "./written-text.ts";
 
 const isForgeFailure = (error: unknown): boolean =>
   error instanceof ForgeCredentialError || error instanceof GitHubCallError;
@@ -171,11 +172,23 @@ export function createPullRequestService(
     store: PullRequestStore;
     gate: GitHubGate;
     branches: Pick<AgentPushedBranches, "startMerge" | "endMerge">;
+    checkText: WrittenTextCheck;
   },
 ) {
   const { authorization, store, catalog, gate, branches, redact, logger } =
     deps;
   const { bodyFor, tailFor } = createPullRequestBodyBuilder(deps);
+
+  /** Refuses a call whose text may not go, before GitHub hears of it. */
+  async function requireClean(
+    body: Parameters<WrittenTextCheck>[0],
+    refuse: Refuse,
+  ): Promise<void> {
+    const held = await deps.checkText(body);
+    if (held === null) return;
+    const { refusal, ...details } = held;
+    await refuse(refusal, {}, details);
+  }
 
   async function begin(
     actor: PushActor,
@@ -342,7 +355,9 @@ export function createPullRequestService(
    * record of it, and GitHub's own of it now.
    */
   async function recordedCall<
-    Body extends { repository_id?: string | undefined },
+    Body extends Parameters<WrittenTextCheck>[0] & {
+      repository_id?: string | undefined;
+    },
   >(
     actor: PushActor,
     rawSessionId: string,
@@ -353,6 +368,7 @@ export function createPullRequestService(
     const call = await begin(actor, rawSessionId, operation);
     const { sessionId } = call;
     const body = await readBody();
+    await requireClean(body, call.refuse);
     const repositoryId = await repositoryFor(
       actor,
       sessionId,
@@ -427,6 +443,7 @@ export function createPullRequestService(
       const call = await begin(actor, rawSessionId, "open_pull_request");
       const { sessionId, receipt, recheck } = call;
       const body = await input.readBody();
+      await requireClean(body, call.refuse);
       const { head } = body;
       const repositoryId = await repositoryFor(
         actor,

@@ -91,6 +91,16 @@ export const PULL_REQUEST_REFUSAL_ERRORS: Record<
     message:
       "The branch's pull request is open into another branch than `base`; it was not changed",
   },
+  secret_found: {
+    code: "BAD_REQUEST",
+    message:
+      "The text holds what looks like a secret (`places` says where, never the value), so nothing was written on GitHub; take it out and call again",
+  },
+  secret_check_unfinished: {
+    code: "BACKEND_UNAVAILABLE",
+    message:
+      "The text could not be checked for secrets to the end, so nothing was written on GitHub; call again",
+  },
 };
 
 export type PullRequestOperation =

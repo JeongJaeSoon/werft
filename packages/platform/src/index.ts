@@ -397,6 +397,7 @@ export {
   type SessionGitPush,
 } from "./action/change-request/session-push.ts";
 export * from "./action/change-request/session-push-list.ts";
+export * from "./action/change-request/written-text.ts";
 export * from "./sessions/session-outcome-service.ts";
 export * from "./sessions/session-repository.ts";
 export * from "./sessions/admission-machine.ts";

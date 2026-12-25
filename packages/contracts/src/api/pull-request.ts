@@ -349,6 +349,9 @@ export const PULL_REQUEST_REFUSAL_VALUES = [
   // Merging: GitHub will not merge it now (checks, reviews, conflicts, draft).
   "merge_blocked",
   "pull_request_closed",
+  // The text holds what looks like a secret; `places` says where.
+  "secret_found",
+  "secret_check_unfinished",
 ] as const;
 export const pullRequestRefusalSchema = z.enum(PULL_REQUEST_REFUSAL_VALUES);
 

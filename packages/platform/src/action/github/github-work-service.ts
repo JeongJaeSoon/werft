@@ -32,6 +32,7 @@ import {
   receiptBy,
   requireGitHubWrite,
 } from "../change-request/push-decision.ts";
+import type { WrittenTextCheck } from "../change-request/written-text.ts";
 import type {
   PullRequestReadable,
   RepositoryReadable,
@@ -39,6 +40,7 @@ import type {
   WorkflowRunnable,
 } from "../ports/capabilities.ts";
 import { ForgeCredentialError } from "../ports/forge.ts";
+import { PULL_REQUEST_REFUSAL_ERRORS } from "../ports/pull-requests.ts";
 
 /** The grant this service holds: workflow runs, and the read and review of one pull request. */
 type WorkGrant = GrantWith<
@@ -99,8 +101,9 @@ export function createGitHubWorkService(deps: {
   store: GitHubWorkStore;
   /** Redacts one line of a review body, as for a pull request body. */
   redact: (line: string) => string;
+  checkText: WrittenTextCheck;
 }) {
-  const { authorization, gate, store, redact } = deps;
+  const { authorization, gate, store, redact, checkText } = deps;
 
   async function granted(
     actor: PushActor,
@@ -356,6 +359,25 @@ export function createGitHubWorkService(deps: {
         opened_by_session_id: opener?.sessionId ?? null,
         opened_by_agent_id: opener?.agentId ?? null,
       };
+      const held = await checkText({ body: body.body });
+      if (held !== null) {
+        const { refusal, ...details } = held;
+        const receiptId = await store.recordReceipt({
+          ownerId: grant.context.ownerId,
+          sessionId: grant.context.sessionId,
+          ...receiptBy(actor),
+          operation: "review_pull_request",
+          status: "failed",
+          result: { ...result, reason_code: refusal },
+          error: null,
+        });
+        const { code, message } = PULL_REQUEST_REFUSAL_ERRORS[refusal];
+        throw new SessionServiceError(code, message, undefined, {
+          ...details,
+          refusal,
+          receipt_id: receiptId,
+        });
+      }
       let review: { id: number; html_url: string };
       try {
         const { pullRequest } = await grant.api.getPullRequest(number);
