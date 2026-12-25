@@ -597,23 +597,45 @@ if [ -n "$FROM_RELEASE" ]; then
     echo "DM turns sent in the ${phase} phase: $(tally_of "$phase")"
   done
   echo "DM turns in all: $(tally_of "")"
-  # Every message that took anything but one turn, and each turn a runtime failed.
+  # Every message that took anything but one turn.
   jq -c 'select((.turns | length) != 1 or .turns[0].decision != "reply")' "$work/dm-turns.jsonl"
-  grep -h 'conversation_turn\.ended.*"failed"\|conversation_turn\.report_failed\|serve_failed\|runner_failed\|Proxy stopping cut' "$work"/pod-*.log || true
+  grep -h 'conversation_turn\.report_failed\|serve_failed\|runner_failed\|Proxy stopping cut' "$work"/pod-*.log || true
+  turn_sql() { k exec deploy/postgres -- psql -U postgres -d sessions -Atc "$1" </dev/null; }
+  # calls_of <condition>: the model calls of those turns.
+  calls_of() {
+    turn_sql "SELECT 'its model call: ' || c.state || ', started ' || coalesce(c.started_at::text, '-') || ', ended ' || coalesce(c.ended_at::text, '-') || ', exchange ' || coalesce(c.exchange_id, '-')
+      FROM conversation_calls c JOIN conversation_turns t ON t.id = c.conversation_turn_id
+      WHERE $1 ORDER BY c.created_at"
+  }
+  # Each turn a runtime failed, beside what the server kept of it. The server
+  # keeps a decision as the reply tool is called, so a turn whose last model
+  # call failed after that was answered, and the tallies count it as decided.
+  grep -h 'conversation_turn\.ended.*"failed"' "$work"/pod-*.log |
+    jq -r '"\(.turn_id) \(.timestamp) \(.version) \(.fields.reason) \(.fields.detail // "-") \(.fields.duration_ms)"' >"$work/dm-failed-turns" || true
+  answered_first=0
+  tried_again=0
+  while read -r turn at version reason detail took; do
+    decision="$(turn_sql "SELECT coalesce(decision, 'none') FROM conversation_turns WHERE id = '${turn}'")" || decision=unknown
+    if [ "$decision" = none ]; then tried_again=$((tried_again + 1)); else answered_first=$((answered_first + 1)); fi
+    echo "failed turn ${turn}: ${at}, runtime ${version}, ${reason}/${detail} after ${took} ms, decision ${decision}"
+    calls_of "t.id = '${turn}'" | tee "$work/dm-calls" || true
+    while read -r exchange; do
+      grep -F "$exchange" "$work"/pod-*.log | sed 's|.*/pod-||' | head -n 20 || true
+    done < <(sed -n 's/.*, exchange \([^-].*\)$/\1/p' "$work/dm-calls")
+  done <"$work/dm-failed-turns"
+  echo "turns a runtime failed: ${answered_first} after their answer was recorded, ${tried_again} before it"
   # A message no turn answered: whether a model call of it was left open, which
-  # is not tried again, and what the api and the proxies warned of. The run may
-  # still pass, so the workflow is told to keep the logs all the same.
+  # is not tried again.
   jq -r 'select(all(.turns[]; .decision != "reply")) | "\(.id) \(.topic_id) \(.phase)"' "$work/dm-turns.jsonl" >"$work/dm-unanswered"
-  if [ -s "$work/dm-unanswered" ]; then
-    while read -r message topic phase; do
-      echo "::warning::DM ${message}, sent in the ${phase} phase, was not answered"
-      k exec deploy/postgres -- psql -U postgres -d sessions -Atc \
-        "SELECT 'its model call: ' || c.state || ', started ' || coalesce(c.started_at::text, '-') || ', ended ' || coalesce(c.ended_at::text, '-')
-         FROM conversation_calls c JOIN conversation_turns t ON t.id = c.conversation_turn_id
-         WHERE t.topic_id = '${topic}' ORDER BY c.started_at" </dev/null || true
-    done <"$work/dm-unanswered"
+  while read -r message topic phase; do
+    echo "::warning::DM ${message}, sent in the ${phase} phase, was not answered"
+    calls_of "t.topic_id = '${topic}'" || true
+  done <"$work/dm-unanswered"
+  # What the api and the proxies warned of. The run may still pass, so the
+  # workflow is told to keep the logs all the same.
+  if [ -s "$work/dm-unanswered" ] || [ -s "$work/dm-failed-turns" ]; then
     grep -H '"level":"\(warn\|error\)"' "$work"/pod-*-api-*.log "$work"/pod-*-egress-proxy-*.log | sed 's|.*/pod-||' | tail -n 150 || true
-    [ -z "${GITHUB_OUTPUT:-}" ] || echo "unanswered=true" >>"$GITHUB_OUTPUT"
+    [ -z "${GITHUB_OUTPUT:-}" ] || echo "failed_turns=true" >>"$GITHUB_OUTPUT"
   fi
   # The worker phase replaces the runtimes and nothing else. The release's egress
   # proxy may cut the model calls under way, so the counts of the first two
