@@ -250,24 +250,32 @@ export async function sessionsOfPlace(
 ): Promise<
   { id: string; relation: HiddenSessionRelation; visible: boolean }[]
 > {
-  return rowsOf(
+  const idsOf = async (query: SQL) =>
+    rowsOf<{ id: string }>(await db.execute(query)).map((row) => row.id);
+  const own = new Set(await idsOf(sessionsAt(place)));
+  if (own.size === 0) return [];
+  const held = new Set(own);
+  // A generation of copies at a time: PostgreSQL guesses a recursive read of
+  // them at far above what it starts compiling a statement at.
+  for (let last = [...own]; last.length > 0; ) {
+    const copies = await idsOf(
+      sql`SELECT id FROM sessions WHERE forked_from_session_id IN ${idsIn(last)}`,
+    );
+    last = copies.filter((id) => !held.has(id));
+    for (const id of last) held.add(id);
+  }
+  const rows = rowsOf<{ id: string; visible: boolean }>(
     await db.execute(sql`
-      WITH RECURSIVE own AS (${sessionsAt(place)}),
-      copy AS (
-        SELECT s.id FROM own JOIN sessions s ON s.forked_from_session_id = own.id
-        UNION
-        SELECT s.id FROM copy
-        JOIN sessions s ON s.forked_from_session_id = copy.id)
-      SELECT ${sessions.id}::text AS id, held.relation,
+      SELECT ${sessions.id}::text AS id,
         ${sessionVisibleTo(db, viewer)} IS TRUE AS visible
-      FROM (
-        SELECT id, 'own' AS relation FROM own
-        UNION ALL
-        SELECT id, 'copy' FROM copy WHERE id NOT IN (SELECT id FROM own)
-      ) held
-      JOIN ${sessions} ON ${sessions.id} = held.id
-      ORDER BY held.relation = 'copy', ${sessions.createdAt}, ${sessions.id}`),
+      FROM ${sessions} WHERE ${sessions.id} IN ${idsIn([...held])}
+      ORDER BY ${sessions.createdAt}, ${sessions.id}`),
   );
+  const ofRelation = (relation: HiddenSessionRelation) =>
+    rows
+      .filter((row) => own.has(row.id) === (relation === "own"))
+      .map((row) => ({ ...row, relation }));
+  return [...ofRelation("own"), ...ofRelation("copy")];
 }
 
 type Topic = {

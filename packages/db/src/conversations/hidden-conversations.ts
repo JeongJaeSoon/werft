@@ -127,22 +127,6 @@ export const judgmentHidden = (
               AND tp.slack_thread_ts = hc.slack_thread_ts))))`;
 };
 
-/**
- * The ids of the topics the `hidden_conversations` row `hidden` hides: its
- * own and, in its Slack thread, each agent's.
- */
-export const topicsOf = (hidden: "hc"): SQL => {
-  const hc = sql.raw(hidden);
-  // By agent, as the thread's index is.
-  return sql`SELECT ${hc}.topic_id WHERE ${hc}.topic_id IS NOT NULL
-    UNION SELECT tp.id FROM agents a
-    JOIN conversation_topics tp ON tp.agent_id = a.id
-      AND tp.slack_team_id = ${hc}.slack_team_id
-      AND tp.slack_channel_id = ${hc}.slack_channel_id
-      AND tp.slack_thread_ts = ${hc}.slack_thread_ts
-    WHERE a.workspace_id = ${hc}.workspace_id`;
-};
-
 /** When an admin hid the topic with this id; null while it is not hidden. */
 export const topicHiddenAt = (topicId: SQL): SQL =>
   sql`(SELECT min(hc.hidden_at) FROM conversation_topics tp
@@ -158,10 +142,22 @@ export const sessionHiddenAt = (sessionId: SQL): SQL =>
     JOIN hidden_conversations hc ON hc.id = hs.hidden_id
     WHERE hs.session_id = ${sessionId})`;
 
-/** The model exchanges of the turns of the workspace's hidden topics. */
+/**
+ * The model exchanges of the turns of the workspace's hidden topics: a hidden
+ * conversation's own and, in its Slack thread, each agent's.
+ */
 export const hiddenExchanges = (workspaceId: string): SQL =>
+  // The topics first, each by an index: the calls are very many.
   sql`SELECT cc.exchange_id FROM hidden_conversations hc
-    JOIN conversation_calls cc ON cc.topic_id IN (${topicsOf("hc")})
+    CROSS JOIN LATERAL (
+      SELECT hc.topic_id AS id WHERE hc.topic_id IS NOT NULL
+      UNION SELECT tp.id FROM agents a
+      JOIN conversation_topics tp ON tp.agent_id = a.id
+        AND tp.slack_team_id = hc.slack_team_id
+        AND tp.slack_channel_id = hc.slack_channel_id
+        AND tp.slack_thread_ts = hc.slack_thread_ts
+      WHERE a.workspace_id = hc.workspace_id) ht
+    JOIN conversation_calls cc ON cc.topic_id = ht.id
     WHERE hc.workspace_id = ${workspaceId}::uuid
       AND cc.exchange_id IS NOT NULL`;
 
