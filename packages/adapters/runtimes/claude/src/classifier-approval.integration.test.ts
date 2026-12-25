@@ -221,11 +221,29 @@ const ALLOWED: PermissionDecision = {
   approval: { localId: "local-1", inputHash: "a".repeat(64) },
 };
 
-test("a call auto mode blocks goes to a person; their allow lets the same call through once, and nothing runs before it", async () => {
-  const { asked, results, errored, notes, allowed, effects } = await runAuto(
+test("a call auto mode blocks goes back to the model with the reason and nobody asked, and does not run", async () => {
+  const { asked, results, errored, notes, effects } = await runAuto(
     [
       [{ id: "blocked", name: "Bash", input: EFFECT, verdict: "flagged" }],
-      // Flagged again: only the person's allow lets it run.
+      [{ id: "other", name: "Bash", input: { command: "hostname" } }],
+    ],
+    () => ALLOWED,
+  );
+
+  expect(asked).toEqual([]);
+  expect(errored.has("toolu_blocked")).toBe(true);
+  expect(results.get("toolu_blocked")).toMatch(/classifier/);
+  expect(notes.get("toolu_blocked") ?? []).not.toContain(RETRY_NOTE);
+  // The turn goes on.
+  expect(errored.has("toolu_other")).toBe(false);
+  expect(effects).toBe(0);
+}, 120_000);
+
+test("a call auto mode gave no verdict on goes to a person; their allow lets the same call through once, and nothing runs before it", async () => {
+  const { asked, errored, notes, allowed, effects } = await runAuto(
+    [
+      [{ id: "blocked", name: "Bash", input: EFFECT, verdict: "unavailable" }],
+      // Flagged now: only the person's allow lets it run.
       [
         {
           id: "again",
@@ -235,7 +253,7 @@ test("a call auto mode blocks goes to a person; their allow lets the same call t
           retryOf: "blocked",
         },
       ],
-      [{ id: "third", name: "Bash", input: EFFECT, verdict: "flagged" }],
+      [{ id: "third", name: "Bash", input: EFFECT, verdict: "unavailable" }],
     ],
     (request) =>
       request.toolUseId === "toolu_blocked"
@@ -250,8 +268,8 @@ test("a call auto mode blocks goes to a person; their allow lets the same call t
     "toolu_third",
   ]);
   expect(asked[0]?.classifier).toEqual({
-    verdict: "blocked",
-    reason: expect.stringMatching(/\S/),
+    verdict: "unavailable",
+    reason: "Classifier unavailable",
   });
   expect(asked[0]?.input).toEqual(EFFECT);
   // The refusal stands for the blocked call; the model is told it may retry.
@@ -265,14 +283,13 @@ test("a call auto mode blocks goes to a person; their allow lets the same call t
   expect(errored.has("toolu_third")).toBe(true);
   expect(notes.get("toolu_third") ?? []).not.toContain(RETRY_NOTE);
   expect(allowed("toolu_third")).toBe(false);
-  expect(results.get("toolu_third")).toMatch(/classifier/);
   expect(effects).toBe(1);
 }, 120_000);
 
 test("a call a person denied is refused without asking the check or the person again, and the model is told so each time", async () => {
   const { asked, results, errored, told, effects } = await runAuto(
     [
-      [{ id: "blocked", name: "Bash", input: EFFECT, verdict: "flagged" }],
+      [{ id: "blocked", name: "Bash", input: EFFECT, verdict: "unavailable" }],
       // Not flagged: were the check asked, it would run.
       [{ id: "again", name: "Bash", input: EFFECT }],
       [{ id: "other", name: "Bash", input: { command: "hostname" } }],
@@ -292,38 +309,10 @@ test("a call a person denied is refused without asking the check or the person a
   expect(effects).toBe(0);
 }, 120_000);
 
-test("a call the check gave no verdict for goes to a person as well, and its allow lets it through once", async () => {
-  const { asked, errored, notes, effects } = await runAuto(
-    [
-      [{ id: "nothing", name: "Bash", input: EFFECT, verdict: "unavailable" }],
-      [
-        {
-          id: "again",
-          name: "Bash",
-          input: EFFECT,
-          verdict: "unavailable",
-          retryOf: "nothing",
-        },
-      ],
-    ],
-    () => ALLOWED,
-  );
-
-  expect(asked.map((request) => request.toolUseId)).toEqual(["toolu_nothing"]);
-  expect(asked[0]?.classifier).toEqual({
-    verdict: "unavailable",
-    reason: "Classifier unavailable",
-  });
-  expect(errored.has("toolu_nothing")).toBe(true);
-  expect(notes.get("toolu_nothing")).toContain(RETRY_NOTE);
-  expect(errored.has("toolu_again")).toBe(false);
-  expect(effects).toBe(1);
-}, 120_000);
-
 test("an allow goes to the first of two same calls in one reply; the other is judged as any call", async () => {
   const { asked, errored, effects } = await runAuto(
     [
-      [{ id: "blocked", name: "Bash", input: EFFECT, verdict: "flagged" }],
+      [{ id: "blocked", name: "Bash", input: EFFECT, verdict: "unavailable" }],
       [
         {
           id: "first",
@@ -332,7 +321,7 @@ test("an allow goes to the first of two same calls in one reply; the other is ju
           verdict: "flagged",
           retryOf: "blocked",
         },
-        { id: "second", name: "Bash", input: EFFECT, verdict: "flagged" },
+        { id: "second", name: "Bash", input: EFFECT, verdict: "unavailable" },
       ],
     ],
     (request) =>
@@ -350,7 +339,7 @@ test("an allow goes to the first of two same calls in one reply; the other is ju
   expect(effects).toBe(1);
 }, 120_000);
 
-test("the third refusal in a row reaches canUseTool as the denial limit's ask, which no grant or session allow may answer, marked refused like the two before; denied, the same call is refused with nobody asked", async () => {
+test("only the third refusal in a row goes to a person: as the denial limit's ask, which no grant or session allow may answer, marked refused; denied, the same call is refused with nobody asked", async () => {
   const { asked } = await runAuto(
     [
       [
@@ -388,11 +377,7 @@ test("the third refusal in a row reaches canUseTool as the denial limit's ask, w
       request.classifier?.verdict ?? null,
       request.held ?? false,
     ]),
-  ).toEqual([
-    ["toolu_one", "blocked", false],
-    ["toolu_two", "blocked", false],
-    ["toolu_three", "blocked", true],
-  ]);
+  ).toEqual([["toolu_three", "blocked", true]]);
 }, 120_000);
 
 /**
@@ -557,7 +542,7 @@ const BLOCKED: Call = {
   id: "blocked",
   name: "Bash",
   input: EFFECT,
-  verdict: "flagged",
+  verdict: "unavailable",
 };
 
 /**
@@ -783,7 +768,7 @@ test("a new engine started with the allow carried for a refused call asks the ho
     ]),
   ).toEqual([
     ["toolu_again", true, null, false, []],
-    ["toolu_third", false, "blocked", false, []],
+    ["toolu_third", false, "unavailable", false, []],
   ]);
   expect(parked.errored.has("toolu_again")).toBe(false);
   expect(parked.errored.has("toolu_third")).toBe(true);

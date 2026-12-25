@@ -507,7 +507,16 @@ export function buildSdkOptions(
     // engine asks a person itself once they keep coming (`refusedAtLimit`).
     // One its check gave no verdict on, the engine never asks about.
     const classifier = classifierOf(input.reason);
-    if (classifier.verdict === "blocked") return {};
+    if (classifier.verdict === "blocked") {
+      decisions.decide({
+        toolUseId: input.tool_use_id,
+        tool,
+        input: toolInput,
+        decision: "deny",
+        basis: "hook_deny",
+      });
+      return {};
+    }
     // The engine holds the refusal until this returns, and the model hears
     // of it only then: until then the call waits on a person.
     ledger.refusalWaiting(input.tool_use_id, input.agent_id);

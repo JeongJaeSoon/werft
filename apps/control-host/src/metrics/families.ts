@@ -682,7 +682,7 @@ export function metricFamilies(snapshot: PlatformMetricsSnapshot): Family[] {
     {
       name: "tool_denials_last_10m",
       type: "gauge",
-      help: "Tool calls refused in the last ten minutes, by the audit record's basis: not_permitted (the agent's tool policy), hook_deny, approval_denied, approval_expired or approval_cancelled.",
+      help: "Tool calls refused in the last ten minutes, by the audit record's basis: not_permitted (the agent's tool policy), hook_deny (the platform's own checks, and calls auto mode blocked without asking a person), approval_denied, approval_expired or approval_cancelled.",
       samples: snapshot.recentToolDenials.map((row) => ({
         labels: { basis: row.basis },
         value: row.count,

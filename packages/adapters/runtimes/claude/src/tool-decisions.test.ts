@@ -67,6 +67,7 @@ function rig(
         tool_name: tool,
         tool_input: input,
         tool_use_id: id,
+        ...(event === "PermissionDenied" ? { reason: "Looks risky" } : {}),
       } as never,
       id,
       { signal: new AbortController().signal },
@@ -144,6 +145,26 @@ describe("tool decisions the adapter reports", () => {
     await hook("PostToolUse", "Bash", { command: "ls" }, "toolu_1");
     expect(summary(observed)).toEqual([
       ["toolu_1", "Bash", "allow", "permission_mode"],
+    ]);
+  });
+
+  test("a call auto mode blocks is recorded as refused with nobody asked, and the same call made again as allowed once it ran", async () => {
+    const { observed, hook } = rig(
+      { ...configOf({ permissionMode: "auto" }), classifierApproval: true },
+      {
+        onPermission: async () => {
+          throw new Error("nobody is to be asked");
+        },
+      },
+    );
+    const call = ["Bash", { command: "npm publish" }] as const;
+    await hook("PreToolUse", ...call, "toolu_1");
+    expect(await hook("PermissionDenied", ...call, "toolu_1")).toEqual({});
+    expect(await hook("PreToolUse", ...call, "toolu_2")).toEqual({});
+    await hook("PostToolUse", ...call, "toolu_2");
+    expect(summary(observed)).toEqual([
+      ["toolu_1", "Bash", "deny", "hook_deny"],
+      ["toolu_2", "Bash", "allow", "permission_mode"],
     ]);
   });
 

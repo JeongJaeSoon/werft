@@ -58,7 +58,7 @@ function gates(
         tool_name: "Bash",
         tool_input: INPUT,
         tool_use_id: id,
-        reason: "Looks risky",
+        reason: "Classifier unavailable",
         ...extra,
       } as never,
       id,
