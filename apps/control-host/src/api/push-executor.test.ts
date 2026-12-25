@@ -153,6 +153,7 @@ async function run(
     /** Absent: a session with no agent or release, as before the gate. */
     release?: GitHubSessionContext["release"];
     agent?: GitHubSessionContext["agent"];
+    sourceDeleted?: boolean;
     policy?: GitHubSessionContext["policy"];
     /** Absent: a workspace that never saved one. */
     ceiling?: GitHubCeiling;
@@ -187,6 +188,7 @@ async function run(
             }
           : null,
         startedBy: null,
+        sourceDeleted: options.sourceDeleted === true,
         agent: options.agent ?? null,
         release: options.release ?? null,
         policy: options.policy ?? releasePolicy(null),
@@ -578,6 +580,21 @@ describe("the platform's push", () => {
       state: "failed",
       refusal: "github_refused",
       reasonCode: "agent_deleted",
+    });
+    expect(result.argv).toEqual([]);
+    expect(github.gitRequests.length).toBe(gitBefore);
+  });
+
+  test("a GitHub write of a session whose source was deleted is refused when it runs", async () => {
+    const catalog = catalogOf({ app: appRepository() });
+    const gitBefore = github.gitRequests.length;
+    const result = await run(catalog, jobFor(catalog, "app"), {
+      sourceDeleted: true,
+    });
+    expect(result.outcome).toMatchObject({
+      state: "failed",
+      refusal: "github_refused",
+      reasonCode: "session_stopped",
     });
     expect(result.argv).toEqual([]);
     expect(github.gitRequests.length).toBe(gitBefore);

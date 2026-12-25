@@ -439,6 +439,32 @@ describe("a workspace's and an agent's API connections", () => {
     expect(await readOnly()).toBe(true);
   });
 
+  test.each(["running", "completed"])(
+    "[보안] a session stopped for good, or its turn, asks for no key, its last turn %s",
+    async (status) => {
+      const { attemptId, sessionId } = world;
+      const store = createPostgresApiConnectionRequestStore(db, {
+        secretKey: () => secret,
+        participation: { place: async () => "internal" },
+      });
+      const first = and(eq(turns.sessionId, sessionId), eq(turns.sequence, 1));
+      await db.update(turns).set({ status, attemptId }).where(first);
+      const caller = async () =>
+        (await store.caller(world.reportHash))?.attemptId ?? null;
+      expect(await caller()).toBe(attemptId);
+      const stopped = (at: Date | null) =>
+        db
+          .update(sessions)
+          .set({ sourceDeletedAt: at })
+          .where(eq(sessions.id, sessionId));
+      await stopped(new Date());
+      expect(await caller()).toBeNull();
+      await stopped(null);
+      await db.update(turns).set({ status: "interrupted" }).where(first);
+      expect(await caller()).toBeNull();
+    },
+  );
+
   test("[보안] a block row shuts an address a connection opens", async () => {
     const { agentId, workspaceId } = world;
     await connection(null, { env: "SERVICE_KEY", host: WORKSPACE_HOST });

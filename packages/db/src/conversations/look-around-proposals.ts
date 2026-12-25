@@ -596,6 +596,7 @@ export async function lookAroundStartable(
     card_thread_ts: string;
     conversation_id: ConversationId;
     closed_to_guests: boolean;
+    run_purged: boolean;
     looked_at: { id: string }[];
     binding_id: string | null;
     surface_kind: SurfaceChannelKind | null;
@@ -604,7 +605,12 @@ export async function lookAroundStartable(
       SELECT p.id, p.workspace_id, p.agent_id, p.draft, p.state,
         p.routine_run_id, p.started_by_user_id, p.started_session_id, p.start_post_ts,
         p.expires_at <= now() AS past_expiry, p.withdrawn_reason,
-        a.active_release_id AS release_id, l.*, b.id AS binding_id,
+        a.active_release_id AS release_id, l.*,
+        EXISTS (SELECT 1 FROM routine_runs rr
+          JOIN session_cleanups k ON k.session_id = rr.session_id
+          WHERE rr.id = p.routine_run_id
+            AND k.state IN ('purging', 'purged')) AS run_purged,
+        b.id AS binding_id,
         b.surface_kind
       FROM task_proposals p
       JOIN LATERAL ${lookAroundPlace} l ON true
@@ -633,6 +639,7 @@ export async function lookAroundStartable(
       pastExpiry: row.past_expiry,
       withdrawnReason: row.withdrawn_reason,
       closedToGuests: row.closed_to_guests,
+      runPurged: row.run_purged,
       channels: row.looked_at.map(({ id }) => id),
       read: await lookAroundRead(db, row.routine_run_id),
     },

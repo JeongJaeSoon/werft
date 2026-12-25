@@ -45,6 +45,7 @@ import {
   workspaces,
 } from "../schema.ts";
 import { placedFor, plainAllow } from "./egress-bundle-match.ts";
+import { egressStopped, lastHandedTurn } from "./egress-turn.ts";
 import { attemptHoldsConditions } from "./fence.ts";
 
 const narrowed = (entry: {
@@ -352,6 +353,8 @@ export function createPostgresEgressForwardRead(
           attemptId: attempts.id,
           agentId: agentIdOfRelease(sessions.agentReleaseId),
           binding: workerCredentials.binding,
+          lastTurn: lastHandedTurn(sessions.id, attempts.id),
+          sourceDeletedAt: sessions.sourceDeletedAt,
         })
         .from(workerCredentials)
         .innerJoin(attempts, eq(attempts.id, workerCredentials.attemptId))
@@ -379,7 +382,12 @@ export function createPostgresEgressForwardRead(
         )
         .orderBy(desc(turns.id))
         .limit(1);
-      return { ...token, turnSequence: turn?.sequence ?? null };
+      const { lastTurn, sourceDeletedAt, ...whose } = token;
+      return {
+        ...whose,
+        turnSequence: turn?.sequence ?? null,
+        stopped: egressStopped("forward", { lastTurn, sourceDeletedAt }),
+      };
     },
 
     async boundAt({ client }) {

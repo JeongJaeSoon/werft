@@ -379,6 +379,35 @@ assert_published_tree() {
 }
 assert_published_tree "$image"
 
+# Every path the control host's own user can write, by name: none of /app, so
+# the running app cannot change its own code. Under the chart's and compose's
+# restrictions /tmp alone is left.
+assert_writable_paths() {
+  local image="$1" found
+  # find also exits non-zero on the root-only directories it cannot enter.
+  found="$(docker run --rm --entrypoint sh "$image" -c \
+    'find / -xdev ! -type l -writable -print 2>/dev/null; :' | LC_ALL=C sort)"
+  diff - <(printf '%s\n' "$found") <<'PATHS' || {
+/home/bun
+/home/bun/.bash_logout
+/home/bun/.bashrc
+/home/bun/.profile
+/run/lock
+/tmp
+/var/tmp
+PATHS
+    echo "the image's user can write other paths (>) than the listed ones (<)" >&2; exit 1
+  }
+  found="$(docker run --rm --read-only --cap-drop ALL --security-opt no-new-privileges \
+    --tmpfs /tmp:uid=1000,gid=1000 --entrypoint sh "$image" -c \
+    'find / -path /proc -prune -o -path /dev -prune -o ! -type l -writable -print 2>/dev/null; :')"
+  [ "$found" = /tmp ] || {
+    printf '%s\n' "$found" >&2
+    echo "expected /tmp alone to be writable on a read-only root" >&2; exit 1
+  }
+  echo "paths the image's user can write: as listed, none of /app"
+}
+
 case "$app" in
   worker)
     # The bundled executable resolves and is the version
@@ -441,6 +470,7 @@ case "$app" in
     rm -rf "$disk"
     ;;
   control-host)
+    assert_writable_paths "$image"
     # git: the checkpoint bundle verifier spawns it.
     docker run --rm "$image" sh -c 'test "$(id -u)" = 1000 && test ! -e node_modules/@anthropic-ai && git --version && bun --version'
     # gitleaks: the pinned build and its licenses (THIRD_PARTY_NOTICES.md).

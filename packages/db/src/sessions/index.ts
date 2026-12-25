@@ -276,6 +276,7 @@ export {
 } from "./slot-room.ts";
 export {
   endSourceDeletedSession,
+  type SourceDeletionParticipation,
   stopSessionsOnDeletedSource,
 } from "./source-deletion.ts";
 export type {

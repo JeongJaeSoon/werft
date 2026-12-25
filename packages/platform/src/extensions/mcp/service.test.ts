@@ -44,18 +44,21 @@ function user(id: string, role: WorkspaceRole): Caller {
 const owner = user(OWNER, "admin");
 const admin = user(ADMIN, "admin");
 const member = user(MEMBER, "member");
-const ownerKey = callerFor(
-  {
-    kind: "api_key",
-    id: KEY,
-    owner_id: WORKSPACE,
-    workspace_id: WORKSPACE,
-    scopes: [...scopesForRole("admin")],
-  },
-  { kind: "api" },
-  crypto.randomUUID(),
-  { creatorId: OWNER },
-);
+const keyOf = (creatorId: string, role: WorkspaceRole) =>
+  callerFor(
+    {
+      kind: "api_key",
+      id: KEY,
+      owner_id: WORKSPACE,
+      workspace_id: WORKSPACE,
+      scopes: [...scopesForRole(role)],
+    },
+    { kind: "api" },
+    crypto.randomUUID(),
+    { creatorId },
+  );
+const ownerKey = keyOf(OWNER, "admin");
+const memberKey = keyOf(MEMBER, "member");
 
 function setup(
   options: {
@@ -171,9 +174,14 @@ async function connected(context: ReturnType<typeof setup>, caller = admin) {
 }
 
 describe("who may change workspace MCP servers", () => {
-  test("a member reads but does not register; a key never does", async () => {
+  test("a member and a member's key neither list nor register; a key never registers", async () => {
     const { service } = setup();
-    expect((await service.list(member)).items).toEqual([]);
+    expect((await service.list(admin)).items).toEqual([]);
+    for (const caller of [member, memberKey]) {
+      expect(await refusal(service.list(caller))).toMatchObject({
+        code: "FORBIDDEN",
+      });
+    }
     expect(await refusal(service.discover(member, FAKE_MCP_URL))).toMatchObject(
       {
         code: "FORBIDDEN",
@@ -1184,7 +1192,7 @@ describe("the address check before a server is stored", () => {
     stored.access = "x".repeat(12);
 
     const listed = workspaceMcpServerListSchema.parse(
-      await context.service.list(member),
+      await context.service.list(admin),
     );
     expect(listed.items).toMatchObject([
       {

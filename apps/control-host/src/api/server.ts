@@ -271,7 +271,7 @@ import {
 } from "./checkpoints.ts";
 import { consoleRoutes } from "./console-notifier.ts";
 import { conversationConsoleRoutes } from "./conversation-console.ts";
-import { conversationRuntimeConfigFromEnv } from "./conversation-runtime.ts";
+import { runtimeCanEnroll } from "./conversation-runtime.ts";
 import { startConversationRuntimeEnrollment } from "./conversation-runtime-enrollment.ts";
 import { startConversationTurnNotifier } from "./conversation-turn-notifier.ts";
 import { apiDatabases } from "./databases.ts";
@@ -1790,8 +1790,7 @@ const skills =
             }),
       });
 const conversationCallStore = createPostgresConversationCalls(db);
-// Off unless the runtime's bearer is set.
-const conversationRuntime = conversationRuntimeConfigFromEnv(process.env);
+const conversationRuntime = runtimeCanEnroll();
 const turnQueueOn = (on: typeof db) =>
   createPostgresConversationTurnQueue(on, secretKey);
 const conversationTurnQueue = turnQueueOn(db);
@@ -1809,10 +1808,9 @@ const conversationReads = wireConversationReads({
   logger,
 });
 // Wakes the polls on the turn queue; while it hears nothing they poll as before.
-const conversationTurnNotifier =
-  conversationRuntime === null
-    ? undefined
-    : startConversationTurnNotifier(databaseUrl, db, logger);
+const conversationTurnNotifier = conversationRuntime
+  ? startConversationTurnNotifier(databaseUrl, db, logger)
+  : undefined;
 const agentMemory = createMemoryService(
   createPostgresMemoryStore(db, deletionRecords),
   sessionPlace,
@@ -2138,7 +2136,7 @@ const listener = { logger, tracer, storagePressure };
 const runtimeEnrollment = startConversationRuntimeEnrollment({
   db,
   queue: conversationTurnQueue,
-  config: conversationRuntime,
+  open: conversationRuntime,
   authorization,
   guard: ambiguousPaths,
   listener,
