@@ -179,13 +179,13 @@ describe("워크스페이스 MCP 도구 권한", () => {
     });
     const { row, user } = await opened();
     const search = () =>
-      (within(row).getByLabelText("search 관리자 값") as HTMLSelectElement)
+      (within(row).getByLabelText("search 어드민 값") as HTMLSelectElement)
         .value;
     const button = () =>
       within(row).getByRole("button", { name: "wiki 도구 권한 저장" });
     const save = () => user.click(button());
     await user.selectOptions(
-      within(row).getByLabelText("search 관리자 값"),
+      within(row).getByLabelText("search 어드민 값"),
       "allow",
     );
     current = server({
