@@ -1,0 +1,208 @@
+// Test fixtures only: two agents of one workspace, a person who may use both,
+// and the pass that carries work from one to the other as the api runs it.
+import { randomUUID } from "node:crypto";
+import type {
+  HandoffId,
+  RequesterAuth,
+  SessionId,
+  TurnStatus,
+  WebSessionId,
+} from "@werft-ai/contracts";
+import {
+  agentHandoffs,
+  agentReleases,
+  createPostgresHandoffStore,
+  createPostgresSessionControl,
+  createPostgresSessionReader,
+  createPostgresSessionUnitOfWork,
+  type Database,
+  handoffMessages,
+  turns,
+} from "@werft-ai/db";
+import { joinFixtureTeam } from "@werft-ai/db/testing/fixture-team";
+import { idOf, person } from "@werft-ai/db/testing/people";
+import { databasePolicy } from "@werft-ai/db/testing/policy";
+import {
+  type Caller,
+  createSessionService,
+  type NewHandoff,
+  type SessionService,
+} from "@werft-ai/platform";
+import { and, asc, desc, eq } from "drizzle-orm";
+import { wireHandoffs } from "../wiring/handoffs.ts";
+import { testCatalog } from "./catalog.ts";
+import { sessionReleases, workspaceRelease } from "./releases.ts";
+
+const catalog = testCatalog();
+
+export type HandoffWorld = {
+  workspaceId: string;
+  giver: { agentId: string; releaseId: string };
+  receiver: { agentId: string; releaseId: string };
+  asker: Caller;
+  /** The asker's session with the giver, its first turn running. */
+  giverSessionId: SessionId;
+  sessions: SessionService;
+};
+
+async function agentIn(db: Database, workspaceId: string) {
+  const { releaseId } = await workspaceRelease(db, { workspaceId });
+  const [release] = await db
+    .select({ agentId: agentReleases.agentId })
+    .from(agentReleases)
+    .where(eq(agentReleases.id, releaseId));
+  if (release === undefined) throw new Error("the release is not there");
+  return { agentId: release.agentId, releaseId };
+}
+
+export function handoffSessions(
+  db: Database,
+  authorization = databasePolicy(db),
+): SessionService {
+  return createSessionService({
+    place: { observe: async () => {} },
+    limits: {
+      storageLimitBytes: 1e15,
+      sessionCostLimitUsd: 1_000,
+      sessionTokenLimit: null,
+    },
+    authorization,
+    inputs: createPostgresSessionUnitOfWork(db),
+    controls: createPostgresSessionControl(db),
+    reader: createPostgresSessionReader(db),
+    catalog,
+    releases: sessionReleases(db, catalog),
+  });
+}
+
+export async function handoffWorld(db: Database): Promise<HandoffWorld> {
+  const workspaceId = randomUUID();
+  const giver = await agentIn(db, workspaceId);
+  const receiver = await agentIn(db, workspaceId);
+  const caller = await person(db, workspaceId, "member");
+  if (caller.actor === undefined) throw new Error("the asker has no actor");
+  // Signed in on the web, so what they ask is a person's own.
+  const webSessionId = randomUUID() as WebSessionId;
+  const asker = { ...caller, actor: { ...caller.actor, webSessionId } };
+  await joinFixtureTeam(db, workspaceId, idOf(asker));
+  const sessions = handoffSessions(db);
+  const { session_id } = await sessions.createSession(asker, {
+    idempotencyKey: randomUUID(),
+    body: { agent_id: giver.agentId, message: "Get the numbers and a plan." },
+  });
+  return {
+    workspaceId,
+    giver,
+    receiver,
+    asker,
+    giverSessionId: session_id as SessionId,
+    sessions,
+  };
+}
+
+export const storeOf = (db: Database) =>
+  createPostgresHandoffStore(db, (_, error) => {
+    throw error;
+  });
+
+export const passOf = (
+  db: Database,
+  sessions: Pick<SessionService, "createSession" | "appendMessage">,
+  warnings: unknown[] = [],
+) =>
+  wireHandoffs(db, sessions, {
+    info: () => {},
+    warn: (message, fields) => warnings.push({ message, ...fields }),
+  });
+
+/** The credential the giver's turn is stored with. */
+export async function authOfTurn(
+  db: Database,
+  sessionId: SessionId,
+): Promise<RequesterAuth | null> {
+  const [turn] = await db
+    .select({ auth: turns.requesterAuth })
+    .from(turns)
+    .where(and(eq(turns.sessionId, sessionId), eq(turns.sequence, 1)));
+  return (turn?.auth ?? null) as RequesterAuth | null;
+}
+
+/** Work the giver's first turn hands the receiver. */
+export async function handIn(
+  db: Database,
+  world: HandoffWorld,
+  overrides: Partial<NewHandoff> = {},
+): Promise<HandoffId> {
+  const handed = await storeOf(db).hand({
+    workspaceId: world.workspaceId,
+    giverAgentId: world.giver.agentId,
+    receiverAgentId: world.receiver.agentId,
+    giver: {
+      at: "session",
+      sessionId: world.giverSessionId,
+      turnSequence: 1,
+    },
+    asker: {
+      userId: idOf(world.asker),
+      auth: await authOfTurn(db, world.giverSessionId),
+    },
+    personWroteAt: new Date(0),
+    toldChannels: null,
+    title: "The numbers of the third quarter",
+    request: { text: "Add up the third quarter's sales.", key: randomUUID() },
+    ...overrides,
+  });
+  if (handed.outcome !== "handed") throw new Error(handed.outcome);
+  return handed.id;
+}
+
+export async function handoffRow(db: Database, id: HandoffId) {
+  const [row] = await db
+    .select()
+    .from(agentHandoffs)
+    .where(eq(agentHandoffs.id, id));
+  if (row === undefined) throw new Error("the handoff is not there");
+  return row;
+}
+
+/** What the two wrote each other, in order. */
+export const talkOf = (db: Database, id: HandoffId) =>
+  db
+    .select()
+    .from(handoffMessages)
+    .where(eq(handoffMessages.handoffId, id))
+    .orderBy(asc(handoffMessages.sequence));
+
+export async function receiverSessionOf(
+  db: Database,
+  id: HandoffId,
+): Promise<SessionId> {
+  const { receiverSessionId } = await handoffRow(db, id);
+  if (receiverSessionId === null) throw new Error("no session was opened");
+  return receiverSessionId;
+}
+
+/** Ends the session's last turn as its worker leaves it. */
+export async function endLastTurn(
+  db: Database,
+  sessionId: SessionId,
+  status: TurnStatus,
+  { result = null as string | null, reason = null as string | null } = {},
+) {
+  const [last] = await db
+    .select({ id: turns.id })
+    .from(turns)
+    .where(eq(turns.sessionId, sessionId))
+    .orderBy(desc(turns.sequence))
+    .limit(1);
+  if (last === undefined) throw new Error("the session has no turn");
+  await db
+    .update(turns)
+    .set({
+      status,
+      terminalReason: reason,
+      resultJson: result === null ? null : { result },
+      endedAt: new Date(),
+    })
+    .where(eq(turns.id, last.id));
+}

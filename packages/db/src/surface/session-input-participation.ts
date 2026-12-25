@@ -175,14 +175,17 @@ export const slackSessionInputParticipation: SessionInputParticipation<MessageIn
     // continuation included, until the channel is on again.
     sessionHeld: emergencyStopHolds,
 
-    async inputSources(tx, { workspaceId, sessionId, from }) {
+    async inputSources(tx, { workspaceId, sessionId, from, readBefore }) {
       // The turn would carry a source Slack deleted: its own message, one an
       // earlier turn of the session came from, or one the conversation turn
       // that handed it on read.
       const sources = await newTurnSources(tx, {
         sessionId,
         slackMessage: from?.origin?.place ?? null,
-        carried: from?.origin?.part.sources ?? null,
+        carried:
+          from?.origin?.part.sources ??
+          (readBefore as ReadBefore | undefined)?.restsOn ??
+          null,
       });
       if (
         workspaceId !== null &&

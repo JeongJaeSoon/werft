@@ -202,6 +202,7 @@ import {
   wireGitHubSkillReader,
   wireGitPusher,
 } from "../wiring/github-api.ts";
+import { wireHandoffs } from "../wiring/handoffs.ts";
 import { createInstallationConfigSource } from "../wiring/installation-config.ts";
 import { wireM1JudgmentRunner } from "../wiring/m1-judgments.ts";
 import { wireOutbound } from "../wiring/outbound.ts";
@@ -1624,6 +1625,7 @@ const outcomeRefresher = createOutcomeRefresher({
   logger,
 }).start();
 const waitReads = startWaitReads(db, github, slackChannelMembers, logger);
+const handoffs = wireHandoffs(db, sessions, logger).start();
 // A replica judges sessions with new evidence; only it writes achievements.
 const achievementJudgments = createPostgresAchievementJudgments(db);
 const judgmentEgress = createPostgresJudgmentEgress(db);
@@ -2429,6 +2431,7 @@ onStopSignals(
         { name: "pull-request-drain", close: () => pullRequestDrain.stop() },
         { name: "outcome-refresher", close: () => outcomeRefresher.stop() },
         { name: "wait-reads", close: () => waitReads.stop() },
+        { name: "handoffs", close: () => handoffs.stop() },
         { name: "achievement-judge", close: () => achievementJudge.stop() },
         ...(m1Judgments === undefined
           ? []

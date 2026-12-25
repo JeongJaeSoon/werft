@@ -1,0 +1,281 @@
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  test,
+} from "bun:test";
+import { randomUUID } from "node:crypto";
+import type { PGlite } from "@electric-sql/pglite";
+import type { HandoffId } from "@werft-ai/contracts";
+import * as schema from "@werft-ai/db";
+import {
+  channelContexts,
+  conversations,
+  createPostgresSessionShareStore,
+  createPostgresSlackSourceMarkStore,
+  type Database,
+  slackInstallations,
+  surfaceBindings,
+  turns,
+} from "@werft-ai/db";
+import { joinFixtureTeam } from "@werft-ai/db/testing/fixture-team";
+import { idOf, person } from "@werft-ai/db/testing/people";
+import { databasePolicy } from "@werft-ai/db/testing/policy";
+import {
+  type Caller,
+  createSessionShareService,
+  SessionServiceError,
+} from "@werft-ai/platform";
+import { migratedPGlite } from "@werft-ai/testkit/pglite";
+import { eq } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/pglite";
+import {
+  endLastTurn,
+  type HandoffWorld,
+  handIn,
+  handoffRow,
+  handoffSessions,
+  handoffWorld,
+  passOf,
+  receiverSessionOf,
+  talkOf,
+} from "../testing/handoffs.ts";
+
+/**
+ * Who sees work one agent handed another, by where it was handed on, and what
+ * is left of it when what it came from is deleted.
+ */
+
+const TEAM = "T0HANDS";
+const POST = { team_id: TEAM, channel_id: "C0HANDS", ts: "1792800000.000100" };
+
+let client: PGlite;
+let db: Database;
+let world: HandoffWorld;
+/** Who Slack says is in the private channel now. */
+let inChannel: Set<string>;
+
+beforeAll(async () => {
+  client = await migratedPGlite();
+  db = drizzle(client, { schema }) as unknown as Database;
+}, 60_000);
+
+afterAll(async () => {
+  await client?.close();
+});
+
+beforeEach(async () => {
+  world = await handoffWorld(db);
+  inChannel = new Set();
+}, 60_000);
+
+const membership = async ({ userId }: { userId: string }) =>
+  inChannel.has(userId) ? ("member" as const) : ("not_member" as const);
+
+const policy = () =>
+  databasePolicy(db, {
+    channelMembers: {
+      isMember: async ({ userId }) => inChannel.has(userId),
+      membership,
+      cachedMembership: membership,
+      answerMembership: membership,
+    },
+  });
+
+const service = () => handoffSessions(db, policy());
+const pass = () => passOf(db, service()).runOnce();
+const shares = () =>
+  createSessionShareService({
+    authorization: policy(),
+    store: createPostgresSessionShareStore(db),
+  });
+
+const seen = async (sessionId: string, caller: Caller) => {
+  try {
+    await service().getSession(caller, sessionId);
+    return true;
+  } catch (error) {
+    if (error instanceof SessionServiceError && error.code === "NOT_FOUND") {
+      return false;
+    }
+    throw error;
+  }
+};
+
+/** A member who may use both agents. */
+async function colleague(): Promise<Caller> {
+  const one = await person(db, world.workspaceId, "member");
+  await joinFixtureTeam(db, world.workspaceId, idOf(one));
+  return one;
+}
+
+async function placeOf(kind: "public_channel" | "private_channel" | "dm") {
+  const conversationId = randomUUID();
+  const channelId = `C${randomUUID().slice(0, 8).toUpperCase()}`;
+  const { workspaceId } = world;
+  const { agentId } = world.giver;
+  if (kind === "dm") {
+    await db.insert(conversations).values({
+      id: conversationId,
+      workspaceId,
+      agentId,
+      kind: "dm",
+      personUserId: idOf(world.asker),
+    });
+    return conversationId;
+  }
+  const installationId = randomUUID();
+  await db.insert(slackInstallations).values({
+    id: installationId,
+    workspaceId,
+    appId: `A${randomUUID().slice(0, 8)}`,
+    teamId: TEAM,
+  });
+  await db.insert(surfaceBindings).values({
+    id: randomUUID(),
+    workspaceId,
+    agentId,
+    surface: "slack",
+    installationId,
+    externalSurfaceId: channelId,
+    surfaceKind: kind,
+    mode: "on",
+    ceilingActions: ["session.read", "session.submit"],
+    ceilingDisclosure: "full",
+  });
+  await db
+    .insert(channelContexts)
+    .values({ id: randomUUID(), workspaceId, teamId: TEAM, channelId });
+  await db.insert(conversations).values({
+    id: conversationId,
+    workspaceId,
+    agentId,
+    kind: "channel",
+    teamId: TEAM,
+    channelId,
+  });
+  return conversationId;
+}
+
+const handInConversation = (
+  conversationId: string,
+  shareScope: "private" | "private_channel" | null,
+  sources: unknown = null,
+): Promise<HandoffId> =>
+  handIn(db, world, {
+    giver: {
+      at: "conversation",
+      conversationId,
+      topicId: randomUUID(),
+      turnId: randomUUID(),
+      shareScope,
+      sources,
+      textAuthors: [],
+    },
+  });
+
+describe("who sees the receiver's session", () => {
+  test("one handed on in a DM is its person's alone", async () => {
+    const id = await handInConversation(await placeOf("dm"), "private");
+    await pass();
+    const sessionId = await receiverSessionOf(db, id);
+    expect(await seen(sessionId, world.asker)).toBe(true);
+    expect(await seen(sessionId, await colleague())).toBe(false);
+  });
+
+  test("one handed on in a private channel is its members' of now", async () => {
+    const other = await colleague();
+    inChannel = new Set([idOf(world.asker), idOf(other)]);
+    const id = await handInConversation(
+      await placeOf("private_channel"),
+      "private_channel",
+    );
+    await pass();
+    const sessionId = await receiverSessionOf(db, id);
+    expect(await seen(sessionId, world.asker)).toBe(true);
+    expect(await seen(sessionId, other)).toBe(true);
+    inChannel.delete(idOf(other));
+    expect(await seen(sessionId, other)).toBe(false);
+  });
+
+  test("one handed on in a session follows that session's share, wider or narrower", async () => {
+    const other = await colleague();
+    const id = await handIn(db, world);
+    await pass();
+    const sessionId = await receiverSessionOf(db, id);
+    const share = (scope: "workspace" | "private") =>
+      shares().setShare(world.asker, world.giverSessionId, { scope });
+    await share("workspace");
+    expect(await seen(world.giverSessionId, other)).toBe(true);
+    expect(await seen(sessionId, other)).toBe(true);
+    await share("private");
+    expect(await seen(world.giverSessionId, other)).toBe(false);
+    expect(await seen(sessionId, other)).toBe(false);
+    expect(await seen(sessionId, world.asker)).toBe(true);
+  });
+});
+
+describe("what it came from is deleted", () => {
+  const sources = { direct: [POST], inherited: [] };
+  const deletePost = () =>
+    createPostgresSlackSourceMarkStore(db).markDeleted({
+      workspaceId: world.workspaceId,
+      teamId: POST.team_id,
+      channelId: POST.channel_id,
+      ts: POST.ts,
+      at: new Date(),
+    });
+  const bodies = async (id: HandoffId) =>
+    (await talkOf(db, id)).map(({ body }) => body);
+
+  test("before the session opened: nothing starts", async () => {
+    const id = await handInConversation(
+      await placeOf("dm"),
+      "private",
+      sources,
+    );
+    await deletePost();
+    expect(await bodies(id)).toEqual([null]);
+    expect((await handoffRow(db, id)).title).toBeNull();
+    await pass();
+    expect((await handoffRow(db, id)).endReason).toBe("source_deleted");
+  });
+
+  test("after: the session's turn carries the post, and every word written since is emptied", async () => {
+    const id = await handInConversation(
+      await placeOf("dm"),
+      "private",
+      sources,
+    );
+    await pass();
+    const sessionId = await receiverSessionOf(db, id);
+    const [turn] = await db
+      .select({ sources: turns.sources })
+      .from(turns)
+      .where(eq(turns.sessionId, sessionId));
+    expect(turn?.sources).toEqual(sources);
+    await endLastTurn(db, sessionId, "completed", { result: "1,204." });
+    await pass();
+    expect(await bodies(id)).toEqual([
+      "Add up the third quarter's sales.",
+      "1,204.",
+    ]);
+    await deletePost();
+    expect(await bodies(id)).toEqual([null, null]);
+    // What else was handed on in the place keeps its words.
+    const apart = await handIn(db, world);
+    await deletePost();
+    expect(await bodies(apart)).toEqual(["Add up the third quarter's sales."]);
+  });
+});
+
+test("nobody changes who sees handed work by its own share", async () => {
+  const id = await handIn(db, world);
+  await pass();
+  const sessionId = await receiverSessionOf(db, id);
+  await expect(
+    shares().setShare(world.asker, sessionId, { scope: "workspace" }),
+  ).rejects.toMatchObject({ details: { reason_code: "handed_work" } });
+});

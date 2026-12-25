@@ -29,6 +29,10 @@ import { withTurnWords } from "./conversations/turn-words.ts";
 import { createPostgresApiConnectionRequestStore } from "./extensions/api-connections/requests.ts";
 import { disconnectWorkspaceMcpOf } from "./extensions/mcp/workspace-mcp.ts";
 import { createPostgresGitHubGateStore as createGitHubGateStoreWith } from "./github/github-settings.ts";
+import {
+  createPostgresHandoffStore as createHandoffStoreWith,
+  handedSessions,
+} from "./handoffs/index.ts";
 import { settleDeadUnknownBudgetWith } from "./limits/budget-unknown.ts";
 import {
   budgetChoiceOfCall,
@@ -102,6 +106,7 @@ import {
   createPostgresWaitReadStore as createWaitReadStoreWith,
   recheckBudgetHeldWaits,
   runWaitWakes as runWaitWakesWith,
+  sessionHasOpenWait,
   type WaitWakeParts,
 } from "./waits/index.ts";
 
@@ -416,6 +421,7 @@ export const createPostgresSessionUnitOfWork = (db: Database) =>
     db,
     slackSessionInputParticipation,
     continuationSources,
+    handedSessions,
   );
 /**
  * The acceptance alone, for an installation no surface takes part in. A
@@ -693,6 +699,12 @@ export const createPostgresWaitReadStore = (
     throw error;
   },
 ) => createWaitReadStoreWith(db, waitWakeParts, onError);
+
+/** The work agents hand each other: a session with a wait open goes on. */
+export const createPostgresHandoffStore = (
+  db: Database,
+  onError: Parameters<typeof createHandoffStoreWith>[1]["onError"],
+) => createHandoffStoreWith(db, { goesOn: sessionHasOpenWait, onError });
 
 /** The reconciler's pass that wakes the waits armed in sessions. */
 export const runWaitWakes = (

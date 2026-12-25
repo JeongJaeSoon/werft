@@ -21,6 +21,7 @@ import {
   madeBy,
   unappliedOf,
 } from "../deletion-records.ts";
+import { forgetHandoffsOfTurns } from "../handoffs/index.ts";
 import type { Database } from "../queries.ts";
 import {
   stopSessionsOnDeletedSource,
@@ -476,6 +477,7 @@ export async function removeConversationRecords(
         // its row gone and writes no result; its calls stay, unlinked.
         // A turn begun since names messages under the locks it took, which
         // need not be these: one not seen starts again.
+        await forgetHandoffsOfTurns(tx, turnIdsOf(conversation, upTo));
         const gone = await deleteRuntimeTurns(tx, conversation.id, upTo);
         const turns = gone.length;
         const turnTs = gone.flatMap(({ sources }) =>

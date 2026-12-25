@@ -21,6 +21,7 @@ import {
   holdDeletionRecord,
   storePendingRecord,
 } from "../deletion-records.ts";
+import { emptyHandoffWordsOfSource } from "../handoffs/index.ts";
 import type { Database } from "../queries.ts";
 import {
   type Expression,
@@ -167,6 +168,7 @@ export function createPostgresSlackSourceMarkStore(
         await dropBufferedMessage(tx, mark);
         // Ahead of its days: a deleted message keeps no unanswered input.
         await dropUnansweredInputsOf(tx, mark);
+        await emptyHandoffWordsOfSource(tx, mark);
         // A task proposed from it, still open, is no longer one to start.
         await createPostgresTaskProposalStore(tx).withdrawOfSource(mark);
         if (rowsOf(inserted).length === 0) {

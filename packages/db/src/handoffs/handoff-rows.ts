@@ -1,0 +1,216 @@
+import {
+  HANDOFF_TEXT_MAX,
+  type HandoffEndReason,
+  type HandoffId,
+  type HandoffMessageKind,
+} from "@werft-ai/contracts";
+import {
+  type HandoffGiver,
+  handoffMoveAllowed,
+  type TextAuthor,
+  textAuthorsOf,
+} from "@werft-ai/platform";
+import { and, asc, desc, eq, isNull, lte, max } from "drizzle-orm";
+import { DB_NOW } from "../db-clock.ts";
+import type { Database } from "../queries.ts";
+import { agentHandoffs, handoffMessages, turns } from "../schema.ts";
+
+// The rows of a handoff, as every write of them goes: locked by whoever
+// moves it, along the moves the rules allow.
+
+export type HandoffRow = typeof agentHandoffs.$inferSelect;
+export type HandoffMessageRow = typeof handoffMessages.$inferSelect;
+
+type HandoffKey =
+  | { id: HandoffId }
+  | { receiverSessionId: NonNullable<HandoffRow["receiverSessionId"]> };
+
+/** The handoff, held to the end of the transaction; null for none. */
+export async function lockHandoff(
+  tx: Database,
+  key: HandoffKey,
+): Promise<HandoffRow | null> {
+  const [row] = await tx
+    .select()
+    .from(agentHandoffs)
+    .where(
+      "id" in key
+        ? eq(agentHandoffs.id, key.id)
+        : eq(agentHandoffs.receiverSessionId, key.receiverSessionId),
+    )
+    .for("update");
+  return row ?? null;
+}
+
+/** Moves a held handoff; a move the rules do not allow is a mistake. */
+export async function moveHandoff(
+  tx: Database,
+  handoff: Pick<HandoffRow, "id" | "state">,
+  to:
+    | {
+        state: "working";
+        receiverSessionId?: NonNullable<HandoffRow["receiverSessionId"]>;
+      }
+    | { state: "asking" | "held" }
+    | { state: "ended"; reason: HandoffEndReason },
+): Promise<void> {
+  if (!handoffMoveAllowed(handoff.state, to.state)) {
+    throw new Error(
+      `handoff ${handoff.id} cannot go from ${handoff.state} to ${to.state}`,
+    );
+  }
+  await tx
+    .update(agentHandoffs)
+    .set({
+      state: to.state,
+      nextOpenAt: null,
+      ...(to.state === "ended"
+        ? { endedAt: DB_NOW, endReason: to.reason }
+        : {}),
+      ...(to.state === "working" && to.receiverSessionId !== undefined
+        ? { receiverSessionId: to.receiverSessionId, openedAt: DB_NOW }
+        : {}),
+    })
+    .where(eq(agentHandoffs.id, handoff.id));
+}
+
+const CUT = "\n\n[The rest is left out: it was too long.]";
+
+/** Text as it is kept: whole, or cut with a line that says so. */
+export function keptText(text: string): string {
+  if (text.length <= HANDOFF_TEXT_MAX) return text;
+  return `${text.slice(0, HANDOFF_TEXT_MAX - CUT.length).replace(/[\uD800-\uDBFF]$/, "")}${CUT}`;
+}
+
+/** What the turn that wrote to the other agent had read. */
+export type HandoffRead = {
+  sources: HandoffMessageRow["sources"];
+  textAuthors: TextAuthor[];
+};
+
+export function onceEachAuthor(authors: readonly TextAuthor[]): TextAuthor[] {
+  return [
+    ...new Map(authors.map((one) => [JSON.stringify(one), one])).values(),
+  ];
+}
+
+/**
+ * What a session had read by a turn of it: that turn's posts, which hold
+ * those of the turns before, and everyone whose words any of them was given.
+ */
+export async function readInSession(
+  tx: Database,
+  sessionId: string,
+  throughTurn: number,
+): Promise<HandoffRead> {
+  const rows = await tx
+    .select({ sources: turns.sources, textAuthors: turns.textAuthors })
+    .from(turns)
+    .where(
+      and(eq(turns.sessionId, sessionId), lte(turns.sequence, throughTurn)),
+    )
+    .orderBy(desc(turns.sequence));
+  return {
+    sources: rows[0]?.sources ?? null,
+    textAuthors: onceEachAuthor(
+      rows.flatMap(({ textAuthors }) => textAuthorsOf(textAuthors ?? null)),
+    ),
+  };
+}
+
+export async function readByGiver(
+  tx: Database,
+  giver: HandoffGiver,
+): Promise<HandoffRead> {
+  return giver.at === "session"
+    ? readInSession(tx, giver.sessionId, giver.turnSequence)
+    : {
+        sources: giver.sources as HandoffMessageRow["sources"],
+        textAuthors: onceEachAuthor(giver.textAuthors),
+      };
+}
+
+export async function messagesOf(
+  tx: Database,
+  handoffId: HandoffId,
+): Promise<HandoffMessageRow[]> {
+  return tx
+    .select()
+    .from(handoffMessages)
+    .where(eq(handoffMessages.handoffId, handoffId))
+    .orderBy(asc(handoffMessages.sequence));
+}
+
+/** Whether the writing is there already: its turn ran again. */
+export async function alreadyWritten(
+  tx: Database,
+  handoffId: HandoffId,
+  writtenKey: string,
+): Promise<boolean> {
+  const [row] = await tx
+    .select({ id: handoffMessages.id })
+    .from(handoffMessages)
+    .where(
+      and(
+        eq(handoffMessages.handoffId, handoffId),
+        eq(handoffMessages.writtenKey, writtenKey),
+      ),
+    );
+  return row !== undefined;
+}
+
+/** Writes the next message of a held handoff. */
+export async function writeMessage(
+  tx: Database,
+  handoffId: HandoffId,
+  input: {
+    kind: HandoffMessageKind;
+    writtenKey: string;
+    text: string;
+    read: HandoffRead;
+  },
+): Promise<void> {
+  const [last] = await tx
+    .select({ sequence: max(handoffMessages.sequence) })
+    .from(handoffMessages)
+    .where(eq(handoffMessages.handoffId, handoffId));
+  await tx.insert(handoffMessages).values({
+    handoffId,
+    sequence: (last?.sequence ?? 0) + 1,
+    kind: input.kind,
+    writtenKey: input.writtenKey,
+    body: keptText(input.text),
+    sources: input.read.sources,
+    textAuthors: input.read.textAuthors,
+    createdAt: DB_NOW,
+  });
+}
+
+/** The giver's message of that kind no session has taken yet, or null. */
+export async function untakenMessage(
+  tx: Database,
+  handoffId: HandoffId,
+  kind: Extract<HandoffMessageKind, "request" | "answer">,
+): Promise<HandoffMessageRow | null> {
+  const [row] = await tx
+    .select()
+    .from(handoffMessages)
+    .where(
+      and(
+        eq(handoffMessages.handoffId, handoffId),
+        eq(handoffMessages.kind, kind),
+        isNull(handoffMessages.deliveredAt),
+      ),
+    );
+  return row ?? null;
+}
+
+export async function markTaken(
+  tx: Database,
+  message: Pick<HandoffMessageRow, "id">,
+): Promise<void> {
+  await tx
+    .update(handoffMessages)
+    .set({ deliveredAt: DB_NOW })
+    .where(eq(handoffMessages.id, message.id));
+}

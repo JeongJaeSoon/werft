@@ -1,0 +1,122 @@
+import {
+  type HandoffEndReason,
+  type HandoffId,
+  TURN_AGENT_DELETED_REASON,
+  type TurnStatus,
+  UNFINISHED_TURN_STATUSES,
+} from "@werft-ai/contracts";
+import { type SQL, sql } from "drizzle-orm";
+import type { Database } from "../queries.ts";
+import { budgetRefusedOnTurn, resultTextOf } from "../sessions/index.ts";
+import { sqlLiterals } from "../sql-literals.ts";
+import { rowsOf } from "../statement-rows.ts";
+import {
+  lockHandoff,
+  moveHandoff,
+  readInSession,
+  writeMessage,
+} from "./handoff-rows.ts";
+
+/** The condition other domains hold a session's end back by: a wait is open. */
+export type SessionGoesOn = (session: "s") => SQL<boolean>;
+
+/** The turn a handoff's session ran last, joined to `h` and `s`. */
+const LAST_TURN = sql`LEFT JOIN LATERAL (
+  SELECT t.id, t.sequence, t.status, t.terminal_reason, t.result_json
+  FROM turns t WHERE t.session_id = s.id
+  ORDER BY t.sequence DESC LIMIT 1) last ON true`;
+
+/**
+ * Whether the work of `h`'s session is over: it runs no turn, none is in
+ * line or waits on a person, and nothing it waits for will wake it. A turn
+ * that is run again, or one an answer queues, is written with the end of the
+ * one before it, so it is never missed in between.
+ */
+const workOver = (goesOn: SessionGoesOn) => sql<boolean>`(
+  s.admission_state IN ('closing', 'closed')
+  OR s.source_deleted_at IS NOT NULL
+  OR (NOT ${goesOn("s")} AND NOT EXISTS (
+    SELECT 1 FROM turns t WHERE t.session_id = s.id
+      AND t.status IN (${sqlLiterals(UNFINISHED_TURN_STATUSES)}))))`;
+
+type EndedWork = {
+  source_deleted: boolean;
+  sequence: number;
+  status: TurnStatus;
+  terminal_reason: string | null;
+  result_json: unknown;
+  budget_refused: boolean;
+};
+
+function endOf(work: EndedWork): HandoffEndReason {
+  if (work.source_deleted) return "source_deleted";
+  switch (work.status) {
+    case "completed":
+      return resultTextOf(work.result_json)?.trim() ? "done" : "failed";
+    case "interrupted":
+    case "cancelled":
+      if (work.terminal_reason === "requester_disabled") return "asker_gone";
+      return work.terminal_reason === TURN_AGENT_DELETED_REASON
+        ? "agent_unavailable"
+        : "stopped";
+    case "failed":
+      return work.budget_refused ? "no_budget" : "failed";
+    // Its session closed under it.
+    case "queued":
+    case "running":
+    case "needs_input":
+      return "stopped";
+    case "outcome_unknown":
+      return "failed";
+  }
+}
+
+export async function endedWork(
+  db: Database,
+  goesOn: SessionGoesOn,
+  limit: number,
+): Promise<HandoffId[]> {
+  const rows = rowsOf<{ id: HandoffId }>(
+    await db.execute(sql`
+      SELECT h.id FROM agent_handoffs h
+      JOIN sessions s ON s.id = h.receiver_session_id
+      WHERE h.state = 'working' AND ${workOver(goesOn)}
+      ORDER BY h.opened_at LIMIT ${limit}`),
+  );
+  return rows.map(({ id }) => id);
+}
+
+/**
+ * Ends the handoff with what its session's last turn came to. False when it
+ * has moved on meanwhile: judged again under the lock.
+ */
+export async function settleHandoff(
+  tx: Database,
+  goesOn: SessionGoesOn,
+  id: HandoffId,
+): Promise<boolean> {
+  const handoff = await lockHandoff(tx, { id });
+  if (handoff?.state !== "working" || handoff.receiverSessionId === null) {
+    return false;
+  }
+  const [work] = rowsOf<EndedWork>(
+    await tx.execute(sql`
+      SELECT s.source_deleted_at IS NOT NULL AS source_deleted, last.sequence,
+        last.status, last.terminal_reason, last.result_json,
+        ${budgetRefusedOnTurn(sql`s.id`, sql`last.id`)} AS budget_refused
+      FROM sessions s ${LAST_TURN}
+      WHERE s.id = ${handoff.receiverSessionId}::uuid AND ${workOver(goesOn)}`),
+  );
+  if (work === undefined) return false;
+  const reason = endOf(work);
+  if (reason === "done") {
+    await writeMessage(tx, id, {
+      kind: "result",
+      writtenKey: `turn:${work.sequence}`,
+      text: resultTextOf(work.result_json) ?? "",
+      read: await readInSession(tx, handoff.receiverSessionId, work.sequence),
+    });
+  }
+  await moveHandoff(tx, handoff, { state: "ended", reason });
+  return true;
+}
