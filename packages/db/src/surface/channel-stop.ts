@@ -199,12 +199,13 @@ export async function stopChannelWork(
     input,
     slackSessionStopParticipation,
   );
+  const counts: EmergencyStopCounts = { ...stopped, posts: 0 };
+  counts.turns += await stopChannelConversationTurns(tx, place, team);
+  // After the turns: a turn that hands work on holds itself first.
   await stopChannelHandoffs(tx, {
     sessionIds: held,
     conversationIds: inChannel,
   });
-  const counts: EmergencyStopCounts = { ...stopped, posts: 0 };
-  counts.turns += await stopChannelConversationTurns(tx, place, team);
   counts.posts += await cancelChannelPosts(tx, place);
   return counts;
 }

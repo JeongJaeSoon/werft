@@ -1521,7 +1521,8 @@ export function createSlackSessionHandler(
       }
       if (stopped.outcome === "nothing_running") {
         // Nothing to stop: the word is no input, and only whoever wrote it is
-        // told, once per post.
+        // told, once per post. The thread heard already of work handed on.
+        if (handedOnStopped) return true;
         await deps.notices.record({
           ...here,
           slackUserId: event.user,
@@ -2037,6 +2038,39 @@ export function createSlackSessionHandler(
     ) {
       return;
     }
+    // A stop word stops what the thread's conversation had others do for its
+    // writer, mentioned or not. Work of the thread itself hears it below, and
+    // its own line is the one said here.
+    const handedOnStopped =
+      !fromBot &&
+      isStopRequest(withoutBotMention(event.text, agent.botUserId)) &&
+      (await deps.threadConversations.stopHandedOn(
+        {
+          agentId: agent.agentId,
+          teamId: claim.teamId,
+          channelId: event.channel,
+          threadTs,
+        },
+        event.user,
+        await deps.notices.threadEntry({
+          workspaceId: agent.workspaceId,
+          agentId: agent.agentId,
+          installationId: agent.installationId,
+          slackAppId: claim.slackAppId,
+          teamId: claim.teamId,
+          channelId: event.channel,
+          threadTs,
+          sessionId: null,
+          sessionLinkId: null,
+          notice: stoppedNotice({ outcome: "stopped", cancelled: 0 }),
+          onceKey: `${agent.installationId}:${surfaceRef}:stop:${event.ts}`,
+          readerSlackUserId: event.user,
+        }),
+      ));
+    if (handedOnStopped && found === null) {
+      deps.logger.info("Slack stop request ended work handed on", ids);
+      return;
+    }
     // A person's reply in a thread bound to work, mentioned or not: once the
     // rollout is on, M1 judges it before any session hears it.
     if (
@@ -2539,7 +2573,7 @@ export function createSlackSessionHandler(
         await deps.threadSessions.attach(found.id, sessionId);
       }
       const stopped = await stopRequest(caller, found, sessionId);
-      if (stopped) return;
+      if (stopped || handedOnStopped) return;
     }
     if (found !== null && sessionId !== null && found.openedByTs !== event.ts) {
       if (dm) await leaveShared(deps, writer, found.id, sessionId);

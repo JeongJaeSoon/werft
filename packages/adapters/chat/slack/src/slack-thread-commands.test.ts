@@ -250,12 +250,18 @@ describe("`!restart`", () => {
 
   function asked(
     went: unknown,
-    { work = true, attempts = 1, items = [] as unknown[] } = {},
+    {
+      work = true,
+      attempts = 1,
+      items = [] as unknown[],
+      handedOn = false,
+    } = {},
   ) {
     const seen = {
       alone: [] as unknown[],
       thread: [] as unknown[],
       keys: [] as unknown[],
+      handedOn: [] as unknown[],
     };
     const deps = {
       agents: {
@@ -294,6 +300,13 @@ describe("`!restart`", () => {
         recordInThread: async (line: Record<string, unknown>) => {
           const { notice, more, restarted, sessionLinkId } = line;
           seen.thread.push({ notice, more, restarted, sessionLinkId });
+        },
+        threadEntry: async (line: { notice: unknown }) => line.notice,
+      },
+      threadConversations: {
+        stopHandedOn: async (_thread: unknown, by: string, line: unknown) => {
+          seen.handedOn.push([by, line]);
+          return handedOn;
         },
       },
       logger: { info: () => {}, warn: () => {} },
@@ -364,11 +377,37 @@ describe("`!restart`", () => {
   test("a thread with no work tells its writer alone, and asks no session", async () => {
     const { seen, done } = asked(null, { work: false });
     expect(await done).toBe(true);
-    expect(seen).toEqual({
+    expect(seen).toMatchObject({
       alone: [{ message: "restartNothing" }],
       thread: [],
       keys: [],
     });
+  });
+
+  test("a thread with no work but some handed on for the writer stops that, its line written with the stop", async () => {
+    const { seen, done } = asked(null, { work: false, handedOn: true });
+    expect(await done).toBe(true);
+    expect(seen).toEqual({
+      alone: [],
+      thread: [],
+      keys: [],
+      handedOn: [["U0PERSON", { message: "sessionStopped" }]],
+    });
+  });
+
+  test("work that starts over stops what was handed on with it, which has no line of its own", async () => {
+    const { seen, done } = asked(
+      {
+        outcome: "restarted",
+        interrupted: false,
+        cancelled: 0,
+        closed: false,
+      },
+      { handedOn: true },
+    );
+    await done;
+    expect(seen.handedOn).toEqual([["U0PERSON", null]]);
+    expect(seen.thread).toMatchObject([{ notice: { message: "restarted" } }]);
   });
 
   test.each([
@@ -383,6 +422,8 @@ describe("`!restart`", () => {
       expect(await done).toBe(true);
       expect(seen.alone).toEqual([{ message }]);
       expect(seen.thread).toEqual([]);
+      // Work that did not start over leaves what was handed on going too.
+      expect(seen.handedOn).toEqual([]);
     },
   );
 

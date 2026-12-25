@@ -1,3 +1,5 @@
+import type { SurfaceOutboxEntry } from "../../ports/surface-outbox-store.ts";
+
 /** A Slack thread of the agent's, by its team, channel and root ts. */
 export type AgentThread = {
   agentId: string;
@@ -38,4 +40,17 @@ export interface ThreadConversationMutable {
     thread: AgentThread & { workspaceId: string; dm: boolean },
     muted: boolean,
   ): Promise<"changed" | "same" | "no_topic">;
+}
+
+export interface ThreadHandoffsStoppable {
+  /**
+   * Stops the work the agent handed to others from the thread's conversation
+   * for this Slack user, no one else's, and writes `line` with it. True as
+   * well where that line is written already: the same post, read again.
+   */
+  stopHandedOn(
+    thread: AgentThread,
+    slackUserId: string,
+    line: SurfaceOutboxEntry | null,
+  ): Promise<boolean>;
 }

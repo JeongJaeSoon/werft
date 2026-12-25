@@ -58,5 +58,6 @@ export { renameOutboxSources } from "./slack-outbox-entry.ts";
 export {
   dropSlackPostAuthors,
   recordSlackPostAuthors,
+  textAuthorsFor,
   touchSlackPostAuthors,
 } from "./slack-post-authors.ts";
