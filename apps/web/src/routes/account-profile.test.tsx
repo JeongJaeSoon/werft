@@ -210,6 +210,21 @@ describe("changing one's own name", () => {
   });
 });
 
+test.each([
+  [true, "프라이머리 오너"],
+  [false, "어드민"],
+])("one's own role, being the primary owner: %p", async (owner, role) => {
+  const { routes } = server();
+  const who = me();
+  renderAt("/account", {
+    ...routes,
+    "GET /v1/auth/me": () =>
+      json(200, { ...who, user: { ...who.user, primary_owner: owner } }),
+  });
+  within(await profile()).getByText(role);
+  screen.getByRole("button", { name: `Owner · ${role}` });
+});
+
 describe("a member's photo", () => {
   test("shows on the account page, in the sidebar, the member list and a team; who has none shows initials", async () => {
     const { history } = renderAt("/account", server(MY_PHOTO).routes);
