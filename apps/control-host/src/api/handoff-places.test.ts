@@ -132,7 +132,9 @@ const handInConversation = (
 ) => handInThread(db, world, conversationId, shareScope, sources);
 
 /** Work handed on in a session that a conversation there asked for. */
-async function handInSessionOf(kind: "public_channel" | "private_channel") {
+async function handInSessionOf(
+  kind: "public_channel" | "private_channel" | "dm",
+) {
   await db
     .update(sessions)
     .set({ parentConversationId: await placeOf(kind) })
@@ -241,40 +243,55 @@ describe("who sees the receiver's session", () => {
 });
 
 describe("[보안] a release that knows no handoffs", () => {
-  /** Handed on in each place, and whether one who may use both agents sees it. */
+  const handInSharedAs = async (scope: "workspace" | "private") => {
+    await shares().setShare(world.asker, world.giverSessionId, { scope });
+    return handIn(db, world);
+  };
+  /**
+   * Handed on in each place, whether one who may use both agents sees it, and
+   * the share it is read with.
+   */
   const places = {
     "a session of its asker's alone": [
-      async () => {
-        await shares().setShare(world.asker, world.giverSessionId, {
-          scope: "private",
-        });
-        return handIn(db, world);
-      },
+      () => handInSharedAs("private"),
       false,
+      "workspace",
     ],
     "a session of the workspace's": [
-      async () => {
-        await shares().setShare(world.asker, world.giverSessionId, {
-          scope: "workspace",
-        });
-        return handIn(db, world);
-      },
+      () => handInSharedAs("workspace"),
       true,
+      "workspace",
     ],
     "a session of a public channel": [
       () => handInSessionOf("public_channel"),
       true,
+      "workspace",
     ],
-    "a session of a private channel": [handInPrivateChannel.session, true],
+    "a session of a private channel": [
+      handInPrivateChannel.session,
+      true,
+      "private_channel",
+    ],
+    "a session of a direct message": [
+      () => handInSessionOf("dm"),
+      false,
+      "private",
+    ],
     "a direct message": [
       async () => handInConversation(await placeOf("dm"), "private"),
       false,
+      "private",
     ],
     "a thread of a public channel": [
       async () => handInConversation(await placeOf("public_channel"), null),
       true,
+      "workspace",
     ],
-    "a thread of a private channel": [handInPrivateChannel.thread, true],
+    "a thread of a private channel": [
+      handInPrivateChannel.thread,
+      true,
+      "private_channel",
+    ],
   } as const;
   type Place = keyof typeof places;
 
@@ -296,6 +313,7 @@ describe("[보안] a release that knows no handoffs", () => {
         asker: await seen(sessionId, world.asker),
         insider: await seen(sessionId, insider),
         outsider: await seen(sessionId, outsider),
+        scope: (await shares().getShare(world.asker, sessionId)).scope,
       }),
     };
   }
@@ -304,7 +322,8 @@ describe("[보안] a release that knows no handoffs", () => {
     "shows work of %s to the one who asked alone, and this one as before once it is back",
     async (place) => {
       const { sessionId, seenBy } = await handedIn(place);
-      const here = { asker: true, insider: places[place][1], outsider: false };
+      const [, insider, scope] = places[place];
+      const here = { asker: true, insider, outsider: false, scope };
       expect(await seenBy()).toEqual(here);
 
       const share = async () =>
@@ -337,6 +356,7 @@ describe("[보안] a release that knows no handoffs", () => {
         asker: true,
         insider: false,
         outsider: false,
+        scope: "private",
       });
 
       await set(kept);
