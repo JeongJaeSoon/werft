@@ -296,6 +296,14 @@ describe("words cut to one line", () => {
     ["before a bare URL", "ab https://a.example/x", 9, "ab…"],
     ["code closed again", "a `bcdef` g", 5, "a `bc…`"],
     ["a block of code as code in the line", "```\na\nb\n```", 20, "` a b `"],
+    ["bold closed again", "a *bcdef* g", 5, "a *bc…*"],
+    ["italics closed again, before Korean too", "a _나다라_ 마", 4, "a _나…_"],
+    ["a strike closed again", "~abcdef~", 3, "~ab…~"],
+    ["marks inside one another, the inner first", "*a _bcd_ e*", 5, "*a _b…_*"],
+    ["code before the bold around it", "*a `bcd` e*", 5, "*a `b…`*"],
+    ["nothing for bold that ended", "*ab* cdef", 6, "*ab* c…"],
+    ["nothing for a mark no reader sees as one", "2 * 3_a b*c", 8, "2 * 3_a…"],
+    ["nothing for a mark inside code", "`a *bcd* e`", 6, "`a *bc…`"],
   ])("%s", (_, text, max, shown) => {
     expect(slackOneLine(text, max)).toBe(shown);
   });
