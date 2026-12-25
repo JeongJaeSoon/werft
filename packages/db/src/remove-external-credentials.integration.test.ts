@@ -28,6 +28,7 @@ import {
 import { writeSecretInTx } from "./secrets/secret-values.ts";
 import { createPostgresInstallationSettingsStore } from "./sessions/installation-settings.ts";
 import { createPostgresSettingsDocumentStore } from "./sessions/settings-document.ts";
+import { exportedEntries } from "./testing/exported-entries.ts";
 import {
   CATALOG_MCP_DROP,
   migrationsThrough,
@@ -539,7 +540,7 @@ integration(
       expect(read.invalid).toEqual([]);
       expect(read.stored.size).toBe(0);
       const store = createPostgresSettingsDocumentStore(db, KEY);
-      const exported = await store.exportEntries();
+      const exported = await exportedEntries(db);
       const plan = await store.importEntries(
         parseSettingsDocument(settingsDocumentOf(exported.entries)),
         { dryRun: true, actor: null },

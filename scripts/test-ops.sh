@@ -898,16 +898,16 @@ record_release() {
     "$SOURCE_COMMIT" "$WORKER_IMAGE" "$SETTINGS_DIGEST" >> "${STATE_DIR}/history.log"
 }
 
-# Deploy's: the seed took the document into the empty installation. An
-# upgrade does not ask, since the console may change what the document says.
+# Deploy's: the seed took the document into the empty installation, as its
+# migrate container says (the seed takes all of it or nothing). An upgrade does
+# not ask, since the console may change what the document says.
 settings_applied() {
-  local notes
-  notes="$(mktemp)"
-  ops_compose run --rm --no-deps -T migrate bun run apps/control-host/src/cli/settings.ts \
-    import --document /settings/installation.json --dry-run </dev/null 2>"$notes" \
-    | jq -e '.add == []' >/dev/null \
-    || { cat "$notes" >&2; rm -f "${notes:?}"; die "the database does not hold the settings document the manifest names"; }
-  rm -f "${notes:?}"
+  local said
+  said="$(mktemp)"
+  { ops_compose logs --no-color --no-log-prefix migrate </dev/null >"$said" 2>&1 \
+    && grep -qF "seeded from the settings document /settings/installation.json " "$said"; } \
+    || { tail -n 30 "$said" >&2; rm -f "${said:?}"; die "the database does not hold the settings document the manifest names"; }
+  rm -f "${said:?}"
 }
 
 # Sessions with a checkpoint no collection has ended, one id per line.

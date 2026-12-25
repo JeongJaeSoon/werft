@@ -57,6 +57,7 @@ import { sessionCleanupsEn } from "./session-cleanups.ts";
 import { sessionListEn } from "./session-list.ts";
 import { sessionTaskEn } from "./session-task.ts";
 import { settingsEn } from "./settings.ts";
+import { settingsTransferEn } from "./settings-transfer.ts";
 import { shellEn } from "./shell.ts";
 import { skillLibraryEn } from "./skill-library.ts";
 import { skillRepositoriesEn } from "./skill-repositories.ts";
@@ -501,6 +502,7 @@ export const en: Record<MessageKey, string> = {
   ...agentReleasesEn,
   ...agentDockerEn,
   ...agentPackagesEn,
+  ...settingsTransferEn,
   ...agentOverviewEn,
   ...agentAdminsEn,
   ...agentBudgetEn,
