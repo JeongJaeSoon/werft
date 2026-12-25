@@ -249,13 +249,17 @@ describe("app Dockerfiles", () => {
         ...read(`${proxy}/${file}`).matchAll(/"@werft-ai\/system([^"]*)"/g),
       ])
       .map((match) => `packages/system/src${match[1]}.ts`);
-    const system = [...new Set(imported)].sort();
-    // What a copied file imports is not copied with it.
-    for (const file of system) {
-      for (const [, from] of read(file).matchAll(/from "([^"]+)"/g)) {
-        expect(from).toStartWith("node:");
+    // What a copied file imports beside it is copied too. A Set visits what is
+    // added to it on the way.
+    const files = new Set(imported);
+    for (const file of files) {
+      for (const [, from = ""] of read(file).matchAll(/from "([^"]+)"/g)) {
+        if (from.startsWith("./"))
+          files.add(`packages/system/src/${from.slice(2)}`);
+        else expect(from).toStartWith("node:");
       }
     }
+    const system = [...files].sort();
     const source = basePins["egress-proxy"].source;
     expect(source.match(/^RUN .*$/gm)).toEqual([
       "RUN apt-get update --error-on=any \\",

@@ -51,6 +51,7 @@ import {
   githubPolicyOfRow,
   routineOfTurn,
 } from "../github/index.ts";
+import { agentBudgetSpent } from "../limits/index.ts";
 import type { Database } from "../queries.ts";
 import {
   agentGitHubSettings,
@@ -64,6 +65,7 @@ import {
   sessions,
 } from "../schema.ts";
 import {
+  attemptAskerStands,
   insertAcceptance,
   insertPrincipalReceipt,
   insertSystemReceipt,
@@ -72,6 +74,7 @@ import {
   type SessionHoldParticipation,
   type SessionThreadNotices,
   sessionPushStopped,
+  submitterStands,
 } from "../sessions/index.ts";
 
 type Row = typeof pushRequests.$inferSelect;
@@ -1019,6 +1022,49 @@ export function createPostgresPushRequests(
           };
         }
       });
+    },
+
+    async stillAllowed(job) {
+      const [asked] = await db
+        .select({
+          request: pushRequests,
+          agentId: agents.id,
+          workspaceId: agents.workspaceId,
+          attemptId: pushIntents.attemptId,
+          turnId: pushIntents.turnId,
+        })
+        .from(pushRequests)
+        .innerJoin(sessions, eq(sessions.id, pushRequests.sessionId))
+        .leftJoin(agentReleases, eq(agentReleases.id, sessions.agentReleaseId))
+        .leftJoin(agents, eq(agents.id, agentReleases.agentId))
+        .leftJoin(pushIntents, eq(pushIntents.pushRequestId, pushRequests.id))
+        .where(eq(pushRequests.id, job.id));
+      if (asked === undefined) return false;
+      const { request, agentId, workspaceId, attemptId, turnId } = asked;
+      if (!(await sessionPushPolicy(db, request)).allows) return false;
+      // A session with no agent has no budget, and no one to judge by it.
+      if (agentId === null || workspaceId === null) return true;
+      const { sessionId } = request;
+      const { principal, actor_user_id } = request.requestedBy as ReceiptActor;
+      const [spent, stands] = await Promise.all([
+        agentBudgetSpent(db, workspaceId, agentId),
+        attemptId !== null && turnId !== null
+          ? attemptAskerStands(db, {
+              sessionId,
+              attemptId,
+              workspaceId,
+              agentId,
+              turnId,
+            })
+          : // Asked for over the API, outside any turn.
+            submitterStands(db, { id: sessionId, workspaceId }, agentId, {
+              actorId: actor_user_id,
+              requesterKind: principal.kind,
+              requesterId: principal.id,
+              requesterAuth: null,
+            }),
+      ]);
+      return stands && !spent;
     },
 
     finish(job, outcome) {

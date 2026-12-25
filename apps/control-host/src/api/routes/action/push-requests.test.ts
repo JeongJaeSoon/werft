@@ -180,6 +180,7 @@ function app(
     get: async (ownerId, _sessionId, id) =>
       ownerId === "owner-a" && id === PUSH ? PINNED : null,
     claimNextApproved: async () => null,
+    stillAllowed: async () => true,
     finish: async () => false,
     ...options.store,
   };

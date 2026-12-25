@@ -36,7 +36,8 @@ export const MENTION_TURN_OUTSIDE_RETRY = {
 /**
  * How long after a try ended its call still out is waited for: a topic takes
  * one call at a time, so a try again would be refused beside it. Past this
- * the try ends on the failure line.
+ * a try whose engine failed has its calls closed and is tried again; any
+ * other ends on the failure line.
  */
 export const MENTION_TURN_CALL_SETTLE_WAIT_MS = 30_000;
 /**
@@ -201,6 +202,11 @@ export interface MentionTurnRetryStore {
    * oldest first. `tell` reads the same again as it writes the line.
    */
   takenAfterLate(limit: number): Promise<ConversationTurnId[]>;
+  /**
+   * Closes the ended try's calls still out, so its topic's next call can go.
+   * What each reserved stays held until its report, which is cost alone.
+   */
+  closeCalls(turnId: ConversationTurnId): Promise<void>;
   /** Lets go of the input the try kept for one after it. */
   letGo(turnId: ConversationTurnId): Promise<void>;
   /**
