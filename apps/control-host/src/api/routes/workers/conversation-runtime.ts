@@ -26,7 +26,9 @@ import {
 import {
   type FollowUpToolCall,
   registerFollowUpToolRoute,
+  registerScheduledWorkToolRoute,
   registerWaitToolRoute,
+  type ScheduledWorkToolCall,
   type WaitToolCall,
 } from "../../conversation-follow-up-route.ts";
 import type { RuntimeEnrollmentService } from "../../conversation-runtime-enrollment.ts";
@@ -70,6 +72,7 @@ export function registerConversationRuntimeRoutes(
     readTools: Pick<ConversationReadTools, "call" | "decide">;
     followUpTool?: FollowUpToolCall;
     waitTool?: WaitToolCall;
+    scheduledWorkTool?: ScheduledWorkToolCall;
     runtimeTokenOf: (
       token: string | null,
     ) => Promise<ConversationRuntimeBearer | null>;
@@ -391,6 +394,10 @@ export function registerConversationRuntimeRoutes(
 
   registerFollowUpToolRoute(router, deps.followUpTool, { ownProcess, caller });
   registerWaitToolRoute(router, deps.waitTool, { ownProcess, caller });
+  registerScheduledWorkToolRoute(router, deps.scheduledWorkTool, {
+    ownProcess,
+    caller,
+  });
 }
 
 /**

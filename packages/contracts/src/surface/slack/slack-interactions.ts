@@ -62,6 +62,11 @@ export const SLACK_INTERACTION_ACTIONS = {
    */
   routineResume: "routine.resume",
   /**
+   * [Stop] on the line of a look back someone else asked for: the presser asks
+   * to cancel it. Its value is a {@link slackRoutineValueSchema} naming it.
+   */
+  followUpStop: "follow_up.stop",
+  /**
    * [Turn off] on the line telling a thread what its agent waits for. Its
    * value is a {@link slackWaitValueSchema}.
    */

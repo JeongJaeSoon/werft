@@ -11,6 +11,7 @@ import {
   type ConversationReadToolResponse,
   type ConversationRuntimeId,
   type ConversationRuntimeTurn,
+  type ConversationScheduledWorkToolResponse,
   type ConversationTurnId,
   type ConversationTurnResult,
   type ConversationTurnTake,
@@ -18,8 +19,13 @@ import {
   conversationHeartbeatResponseSchema,
   conversationNextTurnResponseSchema,
   conversationTurnResultResponseSchema,
+  type SCHEDULED_WORK_TOOL,
+  type ScheduledWorkToolArgs,
 } from "@werft-ai/contracts";
-import type { ConversationWaitToolArgs } from "@werft-ai/contracts/conversation-waits";
+import type {
+  CONVERSATION_WAIT_TOOL,
+  ConversationWaitToolArgs,
+} from "@werft-ai/contracts/conversation-waits";
 import { WorkerGatewayRequestError } from "@werft-ai/runtime-core";
 import { isTransientStatus } from "../gateway-client.ts";
 import { messageOf } from "../message-of.ts";
@@ -27,6 +33,10 @@ import { messageOf } from "../message-of.ts";
 /** A repository read tool the control host serves now, by name. */
 export type ConversationRepositoryReadToolName =
   (typeof CONVERSATION_TURN_REPOSITORY_READ_TOOLS)[number];
+/** A tool a person's turn acts with before its decision, by name. */
+export type ConversationActingTool =
+  | typeof CONVERSATION_WAIT_TOOL
+  | typeof SCHEDULED_WORK_TOOL;
 /** One read call: a read tool takes no argument, the others their own. */
 export type ConversationReadCall =
   | { tool: ConversationReadTool }
@@ -78,6 +88,14 @@ export interface ConversationTurnSource {
     args: ConversationWaitToolArgs,
     signal: AbortSignal,
   ): Promise<ConversationWaitToolResponse | { outcome: "turn_not_held" }>;
+  /** One scheduled work tool call, as readTool. */
+  scheduledWorkTool(
+    turn: Pick<ConversationRuntimeTurn, "turn_id" | "lease_id">,
+    args: ScheduledWorkToolArgs,
+    signal: AbortSignal,
+  ): Promise<
+    ConversationScheduledWorkToolResponse | { outcome: "turn_not_held" }
+  >;
   /**
    * Tells the control host the leases this runtime holds, which keeps each
    * from ending while the beats come. Returns the turns named that it holds
@@ -167,6 +185,7 @@ export class HttpConversationTurnSource implements ConversationTurnSource {
           "reads_first",
           "repository_read_tools",
           "wait_tools",
+          "scheduled_work_tools",
           "channel_read_tools",
           "instructions_notice",
           "instructions_bytes",
@@ -234,8 +253,22 @@ export class HttpConversationTurnSource implements ConversationTurnSource {
     return this.callTool("/wait-tool", turn, { args }, signal);
   }
 
+  async scheduledWorkTool(
+    turn: Pick<ConversationRuntimeTurn, "turn_id" | "lease_id">,
+    args: ScheduledWorkToolArgs,
+    signal: AbortSignal,
+  ): Promise<
+    ConversationScheduledWorkToolResponse | { outcome: "turn_not_held" }
+  > {
+    return this.callTool("/scheduled-work-tool", turn, { args }, signal);
+  }
+
   private async callTool<
-    Path extends "/read-tool" | "/decision-tool" | "/wait-tool",
+    Path extends
+      | "/read-tool"
+      | "/decision-tool"
+      | "/wait-tool"
+      | "/scheduled-work-tool",
   >(
     path: Path,
     turn: Pick<ConversationRuntimeTurn, "turn_id" | "lease_id">,

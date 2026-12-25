@@ -503,6 +503,7 @@ describe("conversation turns over the memory queue", () => {
           repository_read_tools: ["list_repositories"],
           channel_read_tools: ["read_channel"],
           wait_tools: ["wait_for"],
+          scheduled_work_tools: ["scheduled_work"],
           ...(followUps === undefined
             ? {}
             : { follow_up_tools: [...followUps] }),
@@ -546,9 +547,13 @@ describe("conversation turns over the memory queue", () => {
     ).toEqual(["read_channel"]);
     // Nor the wait tool.
     expect(followUpsOnly).not.toHaveProperty("wait_tools");
-    expect((await taken(["wait_tools"], tools)).wait_tools).toEqual([
-      "wait_for",
-    ]);
+    const waitsOnly = await taken(["wait_tools"], tools);
+    expect(waitsOnly.wait_tools).toEqual(["wait_for"]);
+    // Nor the scheduled work tool, either way.
+    expect(waitsOnly).not.toHaveProperty("scheduled_work_tools");
+    const workOnly = await taken(["scheduled_work_tools"], tools);
+    expect(workOnly.scheduled_work_tools).toEqual(["scheduled_work"]);
+    expect(workOnly).not.toHaveProperty("wait_tools");
     // A turn queued with none has none, whatever its runtime takes.
     expect(await taken(["follow_up_tools"], undefined)).not.toHaveProperty(
       "follow_up_tools",

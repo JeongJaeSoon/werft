@@ -56,12 +56,15 @@ export type SlackHome = {
     /** Who hears of the session's conversation, as its card is guarded. */
     conversationScope: SurfaceConversationScope | null;
   } | null>;
-  /** `refused` says neither why nor whether there is such a thing. */
+  /**
+   * `unchanged`: it was so already. `refused` says neither why nor whether
+   * there is such a thing.
+   */
   move(
     person: ConfirmedPerson,
     at: HomeAt,
     move: HomeMove,
-  ): Promise<"moved" | "refused">;
+  ): Promise<"moved" | "unchanged" | "refused">;
   /**
    * Unlinks an account of the person's own, for every agent. What they asked
    * for through it stops after, whatever comes of this call.

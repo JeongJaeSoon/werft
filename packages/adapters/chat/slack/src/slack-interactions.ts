@@ -3,8 +3,6 @@ import {
   type PendingQuestion,
   pushRequestIdSchema,
   type QuestionAnswer,
-  type RoutinePauseResult,
-  type RoutineResumeResult,
   requestIdSchema,
   SLACK_INTERACTION_ACTIONS,
   SLACK_NOTE_VIEW_CALLBACK,
@@ -116,8 +114,8 @@ import {
 import { slackOptionAnswer } from "./slack-question-card.ts";
 import { createRearmPress, type WaitRearmer } from "./slack-restart-notice.ts";
 import {
-  ROUTINE_PAUSE_NOTICES,
-  ROUTINE_RESUME_NOTICES,
+  ROUTINE_PRESS_NOTICES,
+  ROUTINE_PRESSES,
   type RoutinePauser,
   type RoutinePress,
 } from "./slack-routine-notice.ts";
@@ -748,11 +746,9 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
         ROUTINE_PROPOSAL_NOTICES,
       );
     }
-    if (action?.action_id === SLACK_INTERACTION_ACTIONS.routinePause) {
-      return pressRoutine(agentId, app, payload, action.value, "pause");
-    }
-    if (action?.action_id === SLACK_INTERACTION_ACTIONS.routineResume) {
-      return pressRoutine(agentId, app, payload, action.value, "resume");
+    const routineMove = ROUTINE_PRESSES.get(action?.action_id ?? "");
+    if (routineMove !== undefined) {
+      return pressRoutine(agentId, app, payload, action?.value, routineMove);
     }
     const press = action && presses.get(action.action_id);
     if (press) return press(agentId, app, payload, action.value);
@@ -974,7 +970,7 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
     app: { workspaceId: string; slackAppId: string; appId: string },
     payload: SlackBlockActionsPayload,
     raw: string | undefined,
-    move: "pause" | "resume",
+    move: keyof RoutinePauser,
   ): Promise<SlackInteractionOutcome> {
     let routineId: string;
     try {
@@ -1001,10 +997,11 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
         teamId: input.teamId,
         slackUserId: input.userId,
         channelId: input.channelId,
+        threadTs: input.threadTs,
         messageTs: payload.message.ts,
         routineId,
       };
-      let result: RoutinePauseResult | RoutineResumeResult;
+      let result: string;
       try {
         result =
           deps.routines === undefined
@@ -1014,16 +1011,16 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
         failedQuietly(pressed, error);
         result = "unavailable";
       }
-      const notice =
-        move === "pause"
-          ? ROUTINE_PAUSE_NOTICES[result as RoutinePauseResult]
-          : ROUTINE_RESUME_NOTICES[result as RoutineResumeResult];
+      const notices: Partial<Record<string, SlackNoticeMessage>> =
+        ROUTINE_PRESS_NOTICES[move];
       // Only a routine that is still there has a page; one not linked yet
       // is shown where to link.
       const origin = new URL(deps.connectUrl).origin;
       await tell(
         pressed,
-        SLACK_NOTICE_MESSAGES[pressed.locale][notice],
+        SLACK_NOTICE_MESSAGES[pressed.locale][
+          notices[result] ?? "routineResumeUnavailable"
+        ],
         ["paused", "already_paused", "resumed", "already_on"].includes(result)
           ? routineUrl(origin, agentId, routineId)
           : result === "unlinked"

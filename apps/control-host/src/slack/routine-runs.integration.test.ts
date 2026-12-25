@@ -2279,23 +2279,27 @@ describe.each(ENGINES)("a routine's runs (%s)", (engine) => {
   );
 
   describe("[Pause] on a run's line", () => {
-    const pauser = (bindings = createPostgresSurfaceBindingStore(db)) =>
-      slackRoutinePauser({
+    const pauser = (bindings = createPostgresSurfaceBindingStore(db)) => {
+      const { authorization, channelMembers } = wireAuthorization({
+        db,
+        apiUrl: slack.url,
+        appStore: createPostgresSlackAppStore(db, key),
+        secrets: () => createPostgresSecretStore(db, key),
+        logger,
+      });
+      return slackRoutinePauser({
         db,
         secrets: () => createPostgresSecretStore(db, key),
         botApi: createSlackBotApi({ apiUrl: slack.url }),
-        authorization: wireAuthorization({
-          db,
-          apiUrl: slack.url,
-          appStore: createPostgresSlackAppStore(db, key),
-          secrets: () => createPostgresSecretStore(db, key),
-          logger,
-        }).authorization,
+        authorization,
+        channelMembers,
+        logger,
         agents: createPostgresAgentIdentityStore(db),
         links: createPostgresLinkedAccountStore(db),
         bindings,
         consoleOrigin: null,
       });
+    };
     const press = (
       fixture: Fixture,
       routineId: string,
@@ -2309,6 +2313,7 @@ describe.each(ENGINES)("a routine's runs (%s)", (engine) => {
         teamId: TEAM,
         slackUserId: PERSON,
         channelId: CHANNEL,
+        threadTs: "1792800000.000100",
         messageTs: "1792800000.000100",
         routineId,
         ...more,
@@ -2354,11 +2359,14 @@ describe.each(ENGINES)("a routine's runs (%s)", (engine) => {
       expect(await pauseReceipts(routine.id)).toEqual([]);
     });
 
-    test("a press from another channel, on another agent's app, or naming no routine of the workspace reaches none", async () => {
+    test("a press from another channel by one linked to no one, on another agent's app, or naming no routine of the workspace reaches none", async () => {
       const fixture = await agentInSlack();
       const routine = await routineOf(fixture);
       expect([
-        await press(fixture, routine.id, { channelId: "C0ELSE" }),
+        await press(fixture, routine.id, {
+          channelId: "C0ELSE",
+          slackUserId: STRANGER,
+        }),
         await press(fixture, routine.id, { agentId: randomUUID() }),
         await press(fixture, randomUUID()),
         await press(fixture, routine.id, { workspaceId: randomUUID() }),
@@ -2380,6 +2388,7 @@ describe.each(ENGINES)("a routine's runs (%s)", (engine) => {
         teamId: TEAM,
         slackUserId: PERSON,
         channelId: CHANNEL,
+        threadTs: "1792800000.000200",
         messageTs: "1792800000.000200",
         routineId,
         ...more,
@@ -2404,7 +2413,7 @@ describe.each(ENGINES)("a routine's runs (%s)", (engine) => {
           sql`${schema.receipts.targetRef} -> 'resource' ->> 'id' = ${routine.id} AND ${schema.receipts.operation} = 'resume_routine'`,
         );
       expect(resumed?.actor).toMatchObject({
-        principal: { kind: "installation" },
+        principal: { kind: "user" },
         actor_user_id: fixture.ownerId,
       });
     });
@@ -2508,12 +2517,15 @@ describe.each(ENGINES)("a routine's runs (%s)", (engine) => {
       expect(await resume(fixture, routine.id)).toBe("resumed");
     });
 
-    test("[Turn back on] from another channel or another agent's app reaches none; a deleted routine says so", async () => {
+    test("[Turn back on] from another channel by one linked to no one, or on another agent's app, reaches none; a deleted routine says so", async () => {
       const fixture = await agentInSlack();
       const routine = await routineOf(fixture);
       expect(await press(fixture, routine.id)).toBe("paused");
       expect([
-        await resume(fixture, routine.id, { channelId: "C0ELSE" }),
+        await resume(fixture, routine.id, {
+          channelId: "C0ELSE",
+          slackUserId: STRANGER,
+        }),
         await resume(fixture, routine.id, { agentId: randomUUID() }),
       ]).toEqual(["unavailable", "unavailable"]);
       await createPostgresRoutineStore(db).remove(routine.id);

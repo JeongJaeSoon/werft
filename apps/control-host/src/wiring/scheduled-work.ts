@@ -1,0 +1,151 @@
+import type {
+  FollowUpItem,
+  ListFollowUpsResponse,
+} from "@werft-ai/contracts/follow-ups-api";
+import { listFollowUpsQuerySchema } from "@werft-ai/contracts/follow-ups-api";
+import {
+  createPostgresAgentGitHubStore,
+  createPostgresAgentStore,
+  createPostgresAgentWorkspaceMcpStore,
+  createPostgresFollowUpStore,
+  createPostgresRoutineStore,
+  createPostgresSurfaceBindingStore,
+  type Database,
+} from "@werft-ai/db";
+import {
+  type AuthorizationPolicy,
+  type Caller,
+  type ChannelMemberCheckable,
+  createConversationFollowUpService,
+  createRoutineService,
+  FOLLOW_UP_WAKING,
+  SessionServiceError,
+  type SurfaceBindingStore,
+  wouldAllow,
+} from "@werft-ai/platform";
+import type { HomeMove } from "./chat-slack.ts";
+
+export type ScheduledWorkDeps = {
+  db: Database;
+  authorization: AuthorizationPolicy;
+  /** Whether the person is in a private channel they turn a routine on in. */
+  channelMembers: Pick<
+    ChannelMemberCheckable,
+    "answerMembership" | "cachedMembership"
+  >;
+  bindings?: SurfaceBindingStore;
+  /** Whether a look back wakes its agent now; tests alone name another. */
+  followUps?: typeof FOLLOW_UP_WAKING;
+};
+
+/** What a move is refused with: that the person may not, that there is no such thing, or that it is past. */
+export const MOVE_REFUSALS: ReadonlySet<string> = new Set([
+  "FORBIDDEN",
+  "NOT_FOUND",
+  "BAD_REQUEST",
+]);
+const UNSEEN: ReadonlySet<string> = new Set(["FORBIDDEN", "NOT_FOUND"]);
+
+export const refusedBy = (error: unknown, codes: ReadonlySet<string>) =>
+  error instanceof SessionServiceError && codes.has(error.code);
+
+/**
+ * An agent's routines and look backs as the console gives them to a confirmed
+ * person, listed and moved. The Home tab, the buttons in a thread and what is
+ * said to the agent in words all come here, so none does what another would
+ * not.
+ */
+export function consoleScheduledWork(deps: ScheduledWorkDeps) {
+  const { db, authorization } = deps;
+  const lookBacksOn = (deps.followUps ?? FOLLOW_UP_WAKING) === "on";
+  const routines = createRoutineService({
+    authorization,
+    store: createPostgresRoutineStore(db),
+    bindings: deps.bindings ?? createPostgresSurfaceBindingStore(db),
+    github: createPostgresAgentGitHubStore(db),
+    workspaceMcp: createPostgresAgentWorkspaceMcpStore(db),
+    members: deps.channelMembers,
+    // Only a new routine asks these, and none is made here.
+    threads: { find: async () => "unavailable" },
+    sharingOf: async () => null,
+    watchChannel: async () => "not_in_channel",
+  });
+  const followUps = createConversationFollowUpService({
+    authorization,
+    agents: createPostgresAgentStore(db),
+    store: createPostgresFollowUpStore(db),
+  });
+
+  async function openLookBacks(caller: Caller, agentId: string) {
+    const items: FollowUpItem[] = [];
+    let cursor: string | undefined;
+    do {
+      const page: ListFollowUpsResponse = await followUps.list(
+        caller,
+        agentId,
+        listFollowUpsQuerySchema.parse({
+          state: "pending",
+          limit: 100,
+          ...(cursor === undefined ? {} : { cursor }),
+        }),
+      );
+      items.push(...page.items);
+      cursor = page.next_cursor ?? undefined;
+    } while (cursor !== undefined);
+    return items;
+  }
+
+  return {
+    /** Off until they wake their agent: a promise nobody keeps is not told. */
+    lookBacksOn,
+
+    /** All the console lists for the person; nothing of an agent they may not see. */
+    async listed(caller: Caller, agentId: string) {
+      try {
+        const [{ items }, lookBacks] = await Promise.all([
+          routines.list(caller, agentId),
+          lookBacksOn ? openLookBacks(caller, agentId) : [],
+        ]);
+        return {
+          routines: items.filter(({ state }) => state !== "ended"),
+          lookBacks,
+        };
+      } catch (error) {
+        // One who may not see the agent itself may still have work with it.
+        if (refusedBy(error, UNSEEN)) return { routines: [], lookBacks: [] };
+        throw error;
+      }
+    },
+
+    /** Whether the person may stop a look back someone else asked for. */
+    manages: (caller: Caller, agentId: string) =>
+      wouldAllow(authorization, caller, "routine.manage", {
+        kind: "agent",
+        id: agentId,
+      }),
+
+    /**
+     * `unchanged`: a routine another press moved there first. `refused` says
+     * neither why nor whether there is such a thing.
+     */
+    async move(
+      caller: Caller,
+      agentId: string,
+      { act, id }: HomeMove,
+    ): Promise<"moved" | "unchanged" | "refused"> {
+      try {
+        if (act === "follow_up_stop") {
+          await followUps.cancel(caller, agentId, id);
+          return "moved";
+        }
+        const { receipt_id } = await (act === "routine_pause"
+          ? routines.pause(caller, id)
+          : routines.resume(caller, id));
+        return receipt_id === null ? "unchanged" : "moved";
+      } catch (error) {
+        if (refusedBy(error, MOVE_REFUSALS)) return "refused";
+        throw error;
+      }
+    },
+  };
+}

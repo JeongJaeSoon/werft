@@ -21,6 +21,7 @@ export * from "./slack-notices.ts";
 export { ownAccountsUnusedText } from "./slack-own-account-notice.ts";
 export * from "./slack-restart-notice.ts";
 export * from "./slack-routine-notice.ts";
+export * from "./slack-scheduled-line.ts";
 export * from "./slack-settings.ts";
 export * from "./slack-wait-notice.ts";
 export * from "./slack-werft-line.ts";

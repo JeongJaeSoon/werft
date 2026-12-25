@@ -483,6 +483,11 @@ const SLACK_NOTICE_MESSAGES_KO = {
   routineResumeInactive: "계정이나 그 연결이 비활성이라 다시 켤 수 없어요",
   routineResumeUnavailable:
     "지금은 루틴을 다시 켜지 못했어요. 잠시 뒤 다시 눌러 주세요",
+  // What the presser of [Stop] on a look back alone is told.
+  followUpStopped: "한 번 다시 보기로 한 일을 멈췄어요",
+  followUpStopRefused: "권한이 없거나 이미 끝난 일이라 멈추지 못했어요",
+  followUpStopUnlinked: "Slack 계정을 연결한 사람만 멈출 수 있어요",
+  followUpStopUnavailable: "지금은 멈추지 못했어요. 잠시 뒤 다시 눌러 주세요",
   // The line that takes [Pause]'s place under a run's first line.
   routineRunEnded: "이 회차는 끝났어요",
   routineRunStopped: "이 회차는 멈췄어요",
@@ -871,6 +876,12 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     routineResumeInactive: "アカウントまたはその連携が無効なため再開できません",
     routineResumeUnavailable:
       "今はルーティンを再開できませんでした。しばらくしてからもう一度押してください",
+    followUpStopped: "一度だけの見直しを停止しました",
+    followUpStopRefused:
+      "権限がないか、すでに終了しているため、停止できませんでした",
+    followUpStopUnlinked: "Slackアカウントを連携した人だけが停止できます",
+    followUpStopUnavailable:
+      "今は停止できませんでした。しばらくしてからもう一度押してください",
     routineRunEnded: "この回は終了しました",
     routineRunStopped: "この回は停止しました",
     routineRunFailed: "この回は失敗しました",
@@ -1243,6 +1254,13 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "Your account or its link is inactive, so you can't turn it back on",
     routineResumeUnavailable:
       "The routine couldn't be turned back on right now. Press again in a moment",
+    followUpStopped: "The one-time follow-up is stopped",
+    followUpStopRefused:
+      "It wasn't stopped: it is over, or you don't have permission",
+    followUpStopUnlinked:
+      "Only someone who linked their Slack account can stop it",
+    followUpStopUnavailable:
+      "It couldn't be stopped right now. Press again in a moment",
     routineRunEnded: "This run finished",
     routineRunStopped: "This run was stopped",
     routineRunFailed: "This run failed",

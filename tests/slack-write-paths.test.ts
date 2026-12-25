@@ -82,6 +82,8 @@ test("each outbox row that names no session is one of these", () => {
     [`${db}/muted-lines.ts`]: 2,
     [`${db}/routine-proposals.ts`]: 1,
     [`${db}/routine-run-notices.ts`]: 3,
+    // What a person asked for in the thread itself, or pressed there.
+    [`${db}/scheduled-work.ts`]: 1,
     // The one line that says the thread's part has ended.
     [`${db}/detached-threads.ts`]: 1,
     // Of the agent and its channels.

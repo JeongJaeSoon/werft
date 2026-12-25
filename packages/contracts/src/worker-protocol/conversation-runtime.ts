@@ -504,6 +504,16 @@ export const conversationRuntimeTurnSchema = z
      */
     wait_tools: z.array(z.string().min(1).max(64)).min(1).max(32).optional(),
     /**
+     * The tools over what the agent does at set times the engine is given, by
+     * name: those of a person's call. Only in a turn handed to a runtime that
+     * said it takes the field (`takes`).
+     */
+    scheduled_work_tools: z
+      .array(z.string().min(1).max(64))
+      .min(1)
+      .max(32)
+      .optional(),
+    /**
      * The tools that read the chat's other channels the engine is given, by
      * name: those of a person's turn, and of the agent's reply in a thread it
      * is in. A runtime ends the topic's session after a turn that read with
@@ -555,6 +565,7 @@ export const CONVERSATION_TURN_TAKES = [
   "repository_read_tools",
   "follow_up_tools",
   "wait_tools",
+  "scheduled_work_tools",
   "channel_read_tools",
   "instructions_notice",
   "instructions_bytes",
@@ -1068,6 +1079,76 @@ export type ConversationWaitToolResponse = z.infer<
   typeof conversationWaitToolResponseSchema
 >;
 
+/** Tells, stops and offers to turn back on what the agent does at set times. */
+export const SCHEDULED_WORK_TOOL = "scheduled_work";
+export const scheduledWorkToolArgsSchema = z.discriminatedUnion("action", [
+  z.strictObject({ action: z.literal("list") }),
+  z.strictObject({ action: z.literal("stop"), id: z.uuid() }),
+  z.strictObject({ action: z.literal("resume"), id: z.uuid() }),
+]);
+export type ScheduledWorkToolArgs = z.infer<typeof scheduledWorkToolArgsSchema>;
+
+/** Why the tool does nothing. */
+export const SCHEDULED_WORK_REFUSAL_VALUES = [
+  // Not a person's message in Slack.
+  "tool_not_allowed",
+  // They are not in the private channel the turn is in now.
+  "not_channel_member",
+  // Whether they are a member of the workspace could not be told, or they
+  // are not.
+  "person_unconfirmed",
+  // Nothing with that id is told of where the turn is.
+  "not_found",
+  "account_not_linked",
+  "no_right",
+  // It is stopped, or on, already.
+  "already_stopped",
+  "already_on",
+  "unavailable",
+  "tool_call_limit",
+] as const;
+export type ScheduledWorkRefusal =
+  (typeof SCHEDULED_WORK_REFUSAL_VALUES)[number];
+
+/** A scheduled work tool call, as a follow-up tool's. */
+export const conversationScheduledWorkToolRequestSchema = z
+  .object({ ...leaseShape, args: scheduledWorkToolArgsSchema })
+  .strict();
+/**
+ * `listed`: what may be told where the turn is, as data for the model.
+ * `stopped`: it runs no more, and Werft said so in the thread. `asked`: Werft
+ * put a button for it in the thread, and nothing changes until a person
+ * presses it. `reason` is read as a follow-up tool's is.
+ */
+export const conversationScheduledWorkToolResponseSchema = z.discriminatedUnion(
+  "outcome",
+  [
+    z
+      .object({
+        outcome: z.literal("listed"),
+        text: z
+          .string()
+          .refine(
+            (text) =>
+              utf8.encode(text).length <=
+              CONVERSATION_READ_TOOL_RESULT_MAX_BYTES,
+          ),
+      })
+      .strict(),
+    z.object({ outcome: z.literal("stopped") }).strict(),
+    z.object({ outcome: z.literal("asked") }).strict(),
+    z
+      .object({
+        outcome: z.literal("refused"),
+        reason: z.string().regex(/^[a-z_]{1,64}$/),
+      })
+      .strict(),
+  ],
+);
+export type ConversationScheduledWorkToolResponse = z.infer<
+  typeof conversationScheduledWorkToolResponseSchema
+>;
+
 export const CONVERSATION_RUNTIME_ROUTE_PREFIX = "/conversation-runtime";
 /**
  * Where a runtime asks for its bearer, under /internal and alone on the
@@ -1107,6 +1188,10 @@ export const CONVERSATION_RUNTIME_ROUTES = {
   "/wait-tool": {
     request: conversationWaitToolRequestSchema,
     response: conversationWaitToolResponseSchema,
+  },
+  "/scheduled-work-tool": {
+    request: conversationScheduledWorkToolRequestSchema,
+    response: conversationScheduledWorkToolResponseSchema,
   },
   // Gives the bearer up, once the runtime has reported every turn it ran.
   "/leave": {

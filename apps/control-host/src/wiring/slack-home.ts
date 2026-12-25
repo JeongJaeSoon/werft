@@ -3,38 +3,24 @@ import {
   listSessionsQuerySchema,
   type RoutineSchedule,
 } from "@werft-ai/contracts";
-import { listFollowUpsQuerySchema } from "@werft-ai/contracts/follow-ups-api";
 import {
-  createPostgresAgentGitHubStore,
-  createPostgresAgentStore,
-  createPostgresAgentWorkspaceMcpStore,
-  createPostgresFollowUpStore,
   createPostgresGitHubOAuthStore,
   createPostgresLinkedAccountStore,
   createPostgresPendingRequests,
-  createPostgresRoutineStore,
   createPostgresSlackHomePlaces,
   createPostgresSlackInboundEventStore,
   createPostgresSlackOutboxStore,
-  createPostgresSurfaceBindingStore,
-  type Database,
   departedMembers,
   openTurnsSince,
 } from "@werft-ai/db";
 import type { StructuredLogger } from "@werft-ai/observability";
 import {
-  type AuthorizationPolicy,
   type Caller,
-  type ChannelMemberCheckable,
-  createConversationFollowUpService,
   createLinkedAccountService,
   createRequestsWaitingOn,
-  createRoutineService,
-  FOLLOW_UP_WAKING,
   type GitHubOAuthStore,
   type SecretKey,
   type SessionService,
-  SessionServiceError,
   type SurfaceInboundEventStore,
   type SurfaceProgressLink,
   wouldAllow,
@@ -49,21 +35,16 @@ import {
   type SlackHome,
   sessionUrl,
 } from "./chat-slack.ts";
+import {
+  consoleScheduledWork,
+  MOVE_REFUSALS,
+  refusedBy,
+  type ScheduledWorkDeps,
+} from "./scheduled-work.ts";
 import { slackHomeTabs } from "./slack-home-tabs.ts";
 
 type HomeDeps = Parameters<typeof slackHome>[0];
 type StartedSession = ListSessionsResponse["items"][number];
-
-// What a move is refused with, whatever the reason: that the person may not,
-// that there is no such thing, or that it is past.
-const MOVE_REFUSALS: ReadonlySet<string> = new Set([
-  "FORBIDDEN",
-  "NOT_FOUND",
-  "BAD_REQUEST",
-]);
-
-const refusedBy = (error: unknown, codes: ReadonlySet<string>) =>
-  error instanceof SessionServiceError && codes.has(error.code);
 
 const placeOf = (channelId: string | undefined): HomePlace =>
   channelId === undefined
@@ -78,25 +59,17 @@ const placeOf = (channelId: string | undefined): HomePlace =>
  * tab names and moves nothing the console would not. Both the slack role,
  * which draws the tab, and the api role, which takes its presses, use it.
  */
-export function slackHome(deps: {
-  db: Database;
-  authorization: AuthorizationPolicy;
-  sessions: Pick<SessionService, "listSessions">;
-  /** Whether the person is in a private channel they turn a routine on in. */
-  channelMembers: Pick<
-    ChannelMemberCheckable,
-    "answerMembership" | "cachedMembership"
-  >;
-  inbox: Pick<SurfaceInboundEventStore, "record">;
-  /** Whether the workspace is set up to link GitHub accounts. */
-  githubOAuth: Pick<GitHubOAuthStore, "client">;
-  consoleOrigin: string | null;
-  logger: Pick<StructuredLogger, "warn">;
-  /** Whether a look back wakes its agent now; tests alone name another. */
-  followUps?: typeof FOLLOW_UP_WAKING;
-}): SlackHome {
+export function slackHome(
+  deps: ScheduledWorkDeps & {
+    sessions: Pick<SessionService, "listSessions">;
+    inbox: Pick<SurfaceInboundEventStore, "record">;
+    /** Whether the workspace is set up to link GitHub accounts. */
+    githubOAuth: Pick<GitHubOAuthStore, "client">;
+    consoleOrigin: string | null;
+    logger: Pick<StructuredLogger, "warn">;
+  },
+): SlackHome {
   const { db, authorization } = deps;
-  const followUpsOn = (deps.followUps ?? FOLLOW_UP_WAKING) === "on";
   const places = createPostgresSlackHomePlaces(db);
   const outbox = createPostgresSlackOutboxStore(db);
   const waitingOn = createRequestsWaitingOn({
@@ -105,23 +78,7 @@ export function slackHome(deps: {
     departed: (workspaceId, userIds) =>
       departedMembers(db, workspaceId, userIds),
   });
-  const routines = createRoutineService({
-    authorization,
-    store: createPostgresRoutineStore(db),
-    bindings: createPostgresSurfaceBindingStore(db),
-    github: createPostgresAgentGitHubStore(db),
-    workspaceMcp: createPostgresAgentWorkspaceMcpStore(db),
-    members: deps.channelMembers,
-    // Only a new routine asks these, and none is made here.
-    threads: { find: async () => "unavailable" },
-    sharingOf: async () => null,
-    watchChannel: async () => "not_in_channel",
-  });
-  const followUps = createConversationFollowUpService({
-    authorization,
-    agents: createPostgresAgentStore(db),
-    store: createPostgresFollowUpStore(db),
-  });
+  const scheduledWork = consoleScheduledWork(deps);
   const tabs = slackHomeTabs(deps);
   const linkedAccounts = createLinkedAccountService({
     authorization,
@@ -228,85 +185,45 @@ export function slackHome(deps: {
     );
   }
 
-  async function routinesOf(
-    caller: Caller,
-    at: HomeAt,
-    userId: string,
-  ): Promise<HomeScheduled[]> {
-    const { items } = await routines.list(caller, at.agentId);
-    return items.flatMap((routine) =>
-      routine.created_by_user_id === userId && routine.state !== "ended"
-        ? [
-            {
-              kind: "routine" as const,
-              id: routine.id,
-              name: routine.name,
-              channelId: routine.channel_id,
-              // As the store read it: the wire's type alone forgets that.
-              schedule: routine.schedule as RoutineSchedule,
-              paused: routine.state === "paused",
-              may: {
-                pause: routine.allowed?.pause ?? false,
-                resume: routine.allowed?.resume ?? false,
-              },
-            },
-          ]
-        : [],
-    );
-  }
-
-  /** None until they wake their agent: a promise nobody keeps is not shown. */
-  async function looksBack(
-    caller: Caller,
-    at: HomeAt,
-    userId: string,
-  ): Promise<HomeScheduled[]> {
-    if (!followUpsOn) return [];
-    const mine: HomeScheduled[] = [];
-    let cursor: string | undefined;
-    do {
-      const page = await followUps.list(
-        caller,
-        at.agentId,
-        listFollowUpsQuerySchema.parse({
-          state: "pending",
-          limit: 100,
-          ...(cursor === undefined ? {} : { cursor }),
-        }),
-      );
-      for (const one of page.items) {
-        if (one.asked_by.kind !== "user" || one.asked_by.user_id !== userId) {
-          continue;
-        }
-        mine.push({
-          kind: "follow_up",
-          id: one.id,
-          note: one.note,
-          channelId: one.slack_thread?.channel_id ?? null,
-          dueAt: new Date(one.due_at),
-        });
-      }
-      cursor = page.next_cursor ?? undefined;
-    } while (cursor !== undefined);
-    return mine;
-  }
-
+  /** What the person made or asked for of what the console lists for them. */
   async function scheduled(
     caller: Caller,
     at: HomeAt,
     userId: string,
   ): Promise<HomeScheduled[]> {
-    try {
-      const [routines, backs] = await Promise.all([
-        routinesOf(caller, at, userId),
-        looksBack(caller, at, userId),
-      ]);
-      return [...routines, ...backs];
-    } catch (error) {
-      // One who may not see the agent itself may still have work with it.
-      if (refusedBy(error, new Set(["FORBIDDEN", "NOT_FOUND"]))) return [];
-      throw error;
-    }
+    const { routines, lookBacks } = await scheduledWork.listed(
+      caller,
+      at.agentId,
+    );
+    return [
+      ...routines
+        .filter((routine) => routine.created_by_user_id === userId)
+        .map((routine) => ({
+          kind: "routine" as const,
+          id: routine.id,
+          name: routine.name,
+          channelId: routine.channel_id,
+          // As the store read it: the wire's type alone forgets that.
+          schedule: routine.schedule as RoutineSchedule,
+          paused: routine.state === "paused",
+          may: {
+            pause: routine.allowed?.pause ?? false,
+            resume: routine.allowed?.resume ?? false,
+          },
+        })),
+      ...lookBacks
+        .filter(
+          ({ asked_by }) =>
+            asked_by.kind === "user" && asked_by.user_id === userId,
+        )
+        .map((one) => ({
+          kind: "follow_up" as const,
+          id: one.id,
+          note: one.note,
+          channelId: one.slack_thread?.channel_id ?? null,
+          dueAt: new Date(one.due_at),
+        })),
+    ];
   }
 
   return {
@@ -375,25 +292,12 @@ export function slackHome(deps: {
           };
     },
 
-    async move(person, at, { act, id }) {
-      const caller = consoleCallerOf(person, at.workspaceId);
-      try {
-        switch (act) {
-          case "routine_pause":
-            await routines.pause(caller, id);
-            break;
-          case "routine_resume":
-            await routines.resume(caller, id);
-            break;
-          case "follow_up_stop":
-            await followUps.cancel(caller, at.agentId, id);
-        }
-        return "moved";
-      } catch (error) {
-        if (refusedBy(error, MOVE_REFUSALS)) return "refused";
-        throw error;
-      }
-    },
+    move: (person, at, move) =>
+      scheduledWork.move(
+        consoleCallerOf(person, at.workspaceId),
+        at.agentId,
+        move,
+      ),
 
     async unlink(person, at, linkedAccountId) {
       try {

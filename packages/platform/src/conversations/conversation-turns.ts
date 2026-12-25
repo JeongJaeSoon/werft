@@ -1221,6 +1221,10 @@ export function createConversationRuntimeTurns(deps: {
     const takesWaitTools =
       input.takes?.includes("wait_tools" satisfies ConversationTurnTake) ===
       true;
+    const takesScheduledWorkTools =
+      input.takes?.includes(
+        "scheduled_work_tools" satisfies ConversationTurnTake,
+      ) === true;
     const takesChannelReadTools =
       input.takes?.includes(
         "channel_read_tools" satisfies ConversationTurnTake,
@@ -1249,13 +1253,14 @@ export function createConversationRuntimeTurns(deps: {
             },
           }),
     };
-    // Checked with the repository read, follow-up, wait and channel read
-    // tools the turn was queued with; a runtime that did not say it
-    // takes them is handed none.
+    // Checked with the repository read, follow-up, wait, scheduled work and
+    // channel read tools the turn was queued with; a runtime that did not say
+    // it takes them is handed none.
     const {
       repository_read_tools: repositoryReadTools,
       follow_up_tools: followUpTools,
       wait_tools: waitTools,
+      scheduled_work_tools: scheduledWorkTools,
       channel_read_tools: channelReadTools,
       ...checked
     } = deps.topicSessions === undefined
@@ -1276,6 +1281,9 @@ export function createConversationRuntimeTurns(deps: {
         : {}),
       ...(takesWaitTools && waitTools !== undefined
         ? { wait_tools: waitTools }
+        : {}),
+      ...(takesScheduledWorkTools && scheduledWorkTools !== undefined
+        ? { scheduled_work_tools: scheduledWorkTools }
         : {}),
       ...(takesChannelReadTools && channelReadTools !== undefined
         ? { channel_read_tools: channelReadTools }

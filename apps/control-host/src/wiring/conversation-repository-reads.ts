@@ -5,6 +5,7 @@ import {
   createPostgresAgentBudgetStore,
   createPostgresAgentWorkspaceMcpStore,
   createPostgresConversationWaitStore,
+  createPostgresLinkedAccountStore,
   createPostgresToldFollowUps,
   createPostgresTopicTurnContexts,
   type Database,
@@ -25,6 +26,7 @@ import {
 } from "@werft-ai/platform";
 import { agentSlackBotToken, type SlackTimeZoneApi } from "./chat-slack.ts";
 import { agentRepositoriesOn } from "./github-agent-context.ts";
+import { wireScheduledWorkTool } from "./scheduled-work-tool.ts";
 import type { SecretStoreSource } from "./slack-api.ts";
 import { waitReaderOf } from "./waits.ts";
 
@@ -108,7 +110,12 @@ export function wireConversationReads(
       | "channels"
       | "timeZoneOf"
     > &
-    Omit<Parameters<typeof slackTimeZoneOf>[0], "logger"> & {
+    Omit<Parameters<typeof slackTimeZoneOf>[0], "logger"> &
+    // Who may stop what the agent does at set times.
+    Pick<
+      Parameters<typeof wireScheduledWorkTool>[0],
+      "authorization" | "agents" | "bindings" | "botApi" | "channelMembers"
+    > & {
       /** The channel reads, and who is in the turn's channel. */
       channels: NonNullable<ReadToolDeps["channels"]> &
         Pick<ChannelReadAudience, "outsidersIn">;
@@ -119,7 +126,8 @@ export function wireConversationReads(
       logger: NonNullable<
         Parameters<typeof createTopicSessionChecks>[0]["logger"]
       > &
-        Parameters<typeof slackTimeZoneOf>[0]["logger"];
+        Parameters<typeof slackTimeZoneOf>[0]["logger"] &
+        Parameters<typeof wireScheduledWorkTool>[0]["logger"];
     },
 ) {
   const { store } = deps;
@@ -146,6 +154,12 @@ export function wireConversationReads(
       budgets,
       repositories: deps.gate,
       reader: waitReaderOf(deps.db, deps.gate),
+    }),
+    scheduledWorkTool: wireScheduledWorkTool({
+      ...deps,
+      links: createPostgresLinkedAccountStore(deps.db),
+      sharingOf,
+      outsidersIn: deps.channels?.outsidersIn,
     }),
     topicSessionChecks: createTopicSessionChecks({
       contexts,

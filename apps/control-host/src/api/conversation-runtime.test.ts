@@ -326,6 +326,12 @@ describe("a mention's conversation turn", () => {
       wait,
       wait,
     ]);
+    const work = ["scheduled_work"];
+    expect(queuedTurns.map((turn) => turn.scheduled_work_tools)).toEqual([
+      work,
+      work,
+      work,
+    ]);
     // One who called may ask of another channel, from a channel or their DM.
     // The search is not among them while no app asks for its scope.
     expect(queuedTurns.map((turn) => turn.channel_read_tools)).toEqual([

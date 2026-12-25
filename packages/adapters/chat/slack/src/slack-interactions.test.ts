@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 import { createHmac } from "node:crypto";
 import {
+  type LookBackStopResult,
   type PendingQuestion,
   parseAgentId,
   parseUserId,
@@ -104,6 +105,7 @@ let routineProposalStart: RoutineProposalStartResult | Error;
 let routinePause: RoutinePauseResult | Error;
 let dockerBlock: Awaited<ReturnType<DockerBlocker["block"]>> | Error;
 let routineResume: RoutineResumeResult | Error;
+let lookBackStop: LookBackStopResult | Error;
 let waitTurnOff: WaitTurnOffResult | Error;
 let presserLocale: "ko" | "ja" | "en";
 let progressLinks: Record<string, SurfaceProgressLink>;
@@ -153,6 +155,7 @@ beforeEach(() => {
   routinePause = "paused";
   dockerBlock = { result: "blocked", name: "Mina" };
   routineResume = "resumed";
+  lookBackStop = "stopped";
   waitTurnOff = "turned_off";
   presserLocale = "en";
   recorded = [];
@@ -472,6 +475,11 @@ function deps(): SlackInteractionDeps {
         calls.push({ method: "routine_resume", args: [input] });
         if (routineResume instanceof Error) throw routineResume;
         return routineResume;
+      },
+      stopLookBack: async (input) => {
+        calls.push({ method: "look_back_stop", args: [input] });
+        if (lookBackStop instanceof Error) throw lookBackStop;
+        return lookBackStop;
       },
     },
     waits: {
@@ -2072,8 +2080,9 @@ describe("the [Pause] button on a routine run's first line", () => {
   const pauseButton = (routineId: string) => {
     const blocks = slackRoutineRunBlocks({
       locale: "en",
-      routineId,
+      id: routineId,
       said: [],
+      action: "pause",
     });
     const actions = blocks.find(
       (block) => (block as { type: string }).type === "actions",
@@ -2099,6 +2108,7 @@ describe("the [Pause] button on a routine run's first line", () => {
         teamId: TEAM,
         slackUserId: LINKED,
         channelId: CHANNEL,
+        threadTs: THREAD_TS,
         messageTs: CARD_TS,
         routineId,
       },
@@ -2208,7 +2218,7 @@ describe("the [Turn back on] button on a paused look-around's line", () => {
     const routineId = crypto.randomUUID();
     const blocks = slackRoutineRunBlocks({
       locale: "en",
-      routineId,
+      id: routineId,
       said: [],
       action: "resume",
     });
@@ -2233,6 +2243,7 @@ describe("the [Turn back on] button on a paused look-around's line", () => {
         teamId: TEAM,
         slackUserId: LINKED,
         channelId: CHANNEL,
+        threadTs: THREAD_TS,
         messageTs: CARD_TS,
         routineId,
       },
@@ -2300,6 +2311,53 @@ describe("the [Turn back on] button on a paused look-around's line", () => {
       SLACK_NOTICE_MESSAGES.en.routineResumeUnavailable,
     );
   });
+});
+
+describe("the [Stop] button on a look back's line", () => {
+  const messages = SLACK_NOTICE_MESSAGES.en;
+
+  test("a press of it stops that look back for the presser and moves no routine", async () => {
+    const id = crypto.randomUUID();
+    const outcome = await send(press("follow_up.stop", { t: id }));
+    expect((outcome as { result: string }).result).toBe("routine:stopped");
+    expect(called("look_back_stop").map((c) => c.args[0])).toEqual([
+      {
+        agentId: AGENT,
+        workspaceId: WORKSPACE,
+        slackAppId: SLACK_APP,
+        appId: APP,
+        teamId: TEAM,
+        slackUserId: LINKED,
+        channelId: CHANNEL,
+        threadTs: THREAD_TS,
+        messageTs: CARD_TS,
+        routineId: id,
+      },
+    ]);
+    expect(called("routine_pause")).toEqual([]);
+    expect(called("routine_resume")).toEqual([]);
+  });
+
+  test.each([
+    ["stopped", messages.followUpStopped, false],
+    ["refused", messages.followUpStopRefused, false],
+    ["unlinked", messages.followUpStopUnlinked, true],
+    ["unavailable", messages.followUpStopUnavailable, false],
+  ] as const)(
+    "a press answered %s tells the presser alone, with no routine's page",
+    async (result, text, connects) => {
+      lookBackStop = result;
+      const id = crypto.randomUUID();
+      await send(press("follow_up.stop", { t: id }));
+      const told = called("ephemeral");
+      expect(told).toHaveLength(1);
+      const said = JSON.stringify(told[0]?.args);
+      expect(said).toContain(text);
+      expect(said).toContain(LINKED);
+      expect(said).not.toContain(id);
+      expect(said.includes("settings/linked-accounts")).toBe(connects);
+    },
+  );
 });
 
 describe("the [Start] button on a routine draft the agent proposed", () => {

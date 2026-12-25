@@ -19,6 +19,7 @@ import {
   createConversationRuntimeEnrollment,
   type FollowUpTool,
   liveRuntimes,
+  type ScheduledWorkTool,
 } from "@werft-ai/platform";
 import type { AmbiguousPathGuard } from "./ambiguous-path.ts";
 import { type ApiRouter, createInternalApiApp } from "./app.ts";
@@ -169,6 +170,7 @@ export function startConversationRuntimeEnrollment(deps: {
         readTools: Pick<ConversationReadTools, "call" | "decide">;
         followUpTool: Pick<FollowUpTool, "call">;
         waitTool: Pick<ConversationWaitTool, "call">;
+        scheduledWorkTool: Pick<ScheduledWorkTool, "call">;
       },
     ) =>
       conversationRuntimeRoutes(tokens, open, logger, {
@@ -176,6 +178,7 @@ export function startConversationRuntimeEnrollment(deps: {
         readTools: reads.readTools,
         followUpTool: reads.followUpTool,
         waitTool: reads.waitTool,
+        scheduledWorkTool: reads.scheduledWorkTool,
         enrollment: doors,
       }),
     /** What the API closes as it stops: the enrolment socket. */

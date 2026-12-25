@@ -67,7 +67,7 @@ const words = (drawn: Record<string, unknown>) =>
     (block) => block.text?.text ?? block.elements?.[0]?.text ?? "",
   );
 
-const mrkdwn = (text: string, accessory?: unknown) => ({
+const mrkdwn = (text: string, accessory?: Block["accessory"]) => ({
   type: "section",
   text: { type: "mrkdwn", text },
   ...(accessory === undefined ? {} : { accessory }),

@@ -21,6 +21,7 @@ import {
   createConversationRuntimeTurns,
   createMemoryConversationTurnQueue,
   type FollowUpTool,
+  type ScheduledWorkTool,
   type WorkerGateway,
   WorkerGatewayError,
 } from "@werft-ai/platform";
@@ -60,6 +61,17 @@ function harness(options: { settingTools?: false } = {}) {
     async call(input) {
       followUpCalls.push(input);
       return followUpAnswer;
+    },
+  };
+  const workCalls: unknown[] = [];
+  let workAnswer: Awaited<ReturnType<ScheduledWorkTool["call"]>> = {
+    outcome: "listed",
+    text: "{}",
+  };
+  const scheduledWork: Pick<ScheduledWorkTool, "call"> = {
+    async call(input) {
+      workCalls.push(input);
+      return workAnswer;
     },
   };
   const readCalls: unknown[] = [];
@@ -112,7 +124,11 @@ function harness(options: { settingTools?: false } = {}) {
         readTools,
         ...(options.settingTools === false
           ? {}
-          : { followUpTool: followUps, waitTool: waits }),
+          : {
+              followUpTool: followUps,
+              waitTool: waits,
+              scheduledWorkTool: scheduledWork,
+            }),
         runtimeTokenOf: enrolledRuntimeTokenOf([CURRENT, OTHER]),
       });
       registerWorkerRoutes(router, gateway);
@@ -190,6 +206,10 @@ function harness(options: { settingTools?: false } = {}) {
     followUpCalls,
     answerFollowUps(answer: typeof followUpAnswer) {
       followUpAnswer = answer;
+    },
+    workCalls,
+    answerWork(answer: typeof workAnswer) {
+      workAnswer = answer;
     },
     waitCalls,
     answerWaits(answer: typeof waitAnswer) {
@@ -508,6 +528,7 @@ describe("the conversation runtime's routes", () => {
       "/conversation-runtime/decision-tool",
       "/conversation-runtime/follow-up-tool",
       "/conversation-runtime/wait-tool",
+      "/conversation-runtime/scheduled-work-tool",
     ]) {
       expect(await errorOf(await h.post(path, null, {}))).toEqual({
         status: 401,
@@ -526,6 +547,7 @@ describe("the conversation runtime's routes", () => {
     expect(h.decideCalls).toEqual([]);
     expect(h.followUpCalls).toEqual([]);
     expect(h.waitCalls).toEqual([]);
+    expect(h.workCalls).toEqual([]);
   });
 
   test("a follow-up tool call carries its lease and arguments the follow-ups contract takes; the service's verdict on the turn is its status", async () => {
@@ -657,7 +679,54 @@ describe("the conversation runtime's routes", () => {
     }
   });
 
-  test("a control host built without the follow-up or the wait tool refuses it and sets nothing", async () => {
+  test("a scheduled work tool call carries its lease and arguments its contract takes; the service's verdict on the turn is its status", async () => {
+    const h = harness();
+    const call = {
+      runtime_id: runtimeId,
+      turn_id: crypto.randomUUID(),
+      lease_id: crypto.randomUUID(),
+      args: { action: "stop", id: crypto.randomUUID() },
+    };
+    const ask = (body: unknown) =>
+      h.post("/conversation-runtime/scheduled-work-tool", CURRENT, body);
+    for (const answer of [
+      { outcome: "listed", text: "{}" },
+      { outcome: "stopped" },
+      { outcome: "asked" },
+      { outcome: "refused", reason: "no_right" },
+    ] as const) {
+      h.answerWork(answer);
+      const answered = await ask(call);
+      expect<unknown>([answered.status, await answered.json()]).toEqual([
+        200,
+        answer,
+      ]);
+    }
+    expect(h.workCalls).toHaveLength(4);
+    expect(h.workCalls[0]).toEqual({
+      runtimeId: call.runtime_id,
+      token: CURRENT_TOKEN,
+      turnId: call.turn_id,
+      leaseId: call.lease_id,
+      args: call.args,
+    });
+    for (const args of [
+      { action: "stop" },
+      { action: "resume", id: "the weekly one" },
+      { action: "list", id: call.args.id },
+      { action: "delete", id: call.args.id },
+    ]) {
+      expect((await errorOf(await ask({ ...call, args }))).status).toBe(400);
+    }
+    expect(h.workCalls).toHaveLength(4);
+    h.answerWork({ outcome: "lease_expired" });
+    expect(await errorOf(await ask(call))).toEqual({
+      status: 409,
+      code: "REQUEST_EXPIRED",
+    });
+  });
+
+  test("a control host built without the follow-up, the wait or the scheduled work tool refuses it and sets nothing", async () => {
     const h = harness({ settingTools: false });
     for (const [path, args] of [
       ["follow-up-tool", { action: "cancel" }],
@@ -665,6 +734,7 @@ describe("the conversation runtime's routes", () => {
         "wait-tool",
         { action: "cancel", for: "pr_checks", pull_request_number: 12 },
       ],
+      ["scheduled-work-tool", { action: "list" }],
     ] as const) {
       const answered = await h.post(`/conversation-runtime/${path}`, CURRENT, {
         runtime_id: runtimeId,

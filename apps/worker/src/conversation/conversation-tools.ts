@@ -22,9 +22,11 @@ import {
   conversationChannelReadSchema,
   conversationDecisionSchema,
   copiesMessage,
+  SCHEDULED_WORK_TOOL,
   SEARCH_COPIED_REASON,
   SESSION_TITLE_MAX_GRAPHEMES,
   SLACK_TS_PATTERN,
+  scheduledWorkToolArgsSchema,
   TASK_INTERPRETATION_TEXT_MAX,
 } from "@werft-ai/contracts";
 import {
@@ -36,7 +38,13 @@ import {
   REPOSITORY_PATH_CHARS,
 } from "@werft-ai/contracts/repository-reads";
 import type { LocalTool, LocalToolServer } from "@werft-ai/runtime-core";
+import {
+  SCHEDULED_WORK_TOOL_DESCRIPTION,
+  SCHEDULED_WORK_TOOL_INPUT_SCHEMA,
+  scheduledWorkToolAnswer,
+} from "./scheduled-work-tool.ts";
 import type {
+  ConversationActingTool,
   ConversationReadCall,
   ConversationRepositoryReadToolName,
   ConversationTurnSource,
@@ -509,7 +517,7 @@ export class ConversationTools {
   constructor(
     private readonly source: Pick<
       ConversationTurnSource,
-      "readTool" | "decisionTool" | "waitTool"
+      "readTool" | "decisionTool" | "waitTool" | "scheduledWorkTool"
     >,
   ) {}
 
@@ -549,15 +557,15 @@ export class ConversationTools {
 
   /**
    * The tool server a session started on `key` gives its engine: the read
-   * tools, the repository and channel read tools it was started with, the wait
-   * tool where it `waits`, then its decision tools.
+   * tools, the repository and channel read tools it was started with, those it
+   * acts with, then its decision tools.
    */
   server(
     key: string,
     decisions: readonly ConversationTurnDecision[],
     repositoryReads: readonly ConversationRepositoryReadToolName[] = [],
     channelReads: readonly ChannelReadTool[] = [],
-    waits = false,
+    acting: readonly ConversationActingTool[] = [],
   ): LocalToolServer {
     const reads: LocalTool[] = CONVERSATION_READ_TOOL_VALUES.map((tool) => ({
       name: tool,
@@ -601,20 +609,25 @@ export class ConversationTools {
       inputSchema: DECISION_INPUT_SCHEMAS[tool],
       call: (signal, input) => this.decideFor(key, tool, input, signal),
     }));
-    const waiting: LocalTool[] = waits
-      ? [
-          {
-            name: CONVERSATION_WAIT_TOOL,
+    const acts: LocalTool[] = acting.map((tool) =>
+      tool === CONVERSATION_WAIT_TOOL
+        ? {
+            name: tool,
             description: WAIT_TOOL_DESCRIPTION,
             inputSchema: WAIT_TOOL_INPUT_SCHEMA,
             call: (signal, input) => this.wait(key, input, signal),
+          }
+        : {
+            name: tool,
+            description: SCHEDULED_WORK_TOOL_DESCRIPTION,
+            inputSchema: SCHEDULED_WORK_TOOL_INPUT_SCHEMA,
+            call: (signal, input) => this.scheduledWork(key, input, signal),
           },
-        ]
-      : [];
+    );
     return {
       name: CONVERSATION_TOOL_SERVER,
-      binding: `${CONVERSATION_TOOL_SERVER}-tools-8:${decisions.join(",")};${repositoryReads.join(",")};${channelReads.join(",")};${waits ? CONVERSATION_WAIT_TOOL : ""}`,
-      tools: [...reads, ...repositories, ...channels, ...waiting, ...decides],
+      binding: `${CONVERSATION_TOOL_SERVER}-tools-9:${decisions.join(",")};${repositoryReads.join(",")};${channelReads.join(",")};${acting.join(",")}`,
+      tools: [...reads, ...repositories, ...channels, ...acts, ...decides],
     };
   }
 
@@ -703,6 +716,41 @@ export class ConversationTools {
     } catch {
       return {
         text: `The call did not arrive, so it may not be waiting; call ${CONVERSATION_WAIT_TOOL} again.`,
+        isError: true,
+      };
+    }
+  }
+
+  private async scheduledWork(
+    key: string,
+    input: Record<string, unknown>,
+    signal: AbortSignal,
+  ): Promise<Answer> {
+    const turn = this.held.get(key);
+    if (turn === undefined) {
+      return { text: "No turn is running in this session.", isError: true };
+    }
+    const parsed = scheduledWorkToolArgsSchema.safeParse(input);
+    if (!parsed.success) {
+      return invalidCall(
+        SCHEDULED_WORK_TOOL,
+        parsed.error.issues.map((issue) => issue.path),
+      );
+    }
+    try {
+      const answer = await this.source.scheduledWorkTool(
+        turn,
+        parsed.data,
+        signal,
+      );
+      // A name read here may be said again: it is told where all may see it.
+      if (answer.outcome === "listed") {
+        this.told.get(key)?.said.push(wordsOf(answer.text));
+      }
+      return scheduledWorkToolAnswer(answer);
+    } catch {
+      return {
+        text: `The call did not arrive, so what it asked may or may not be done; call ${SCHEDULED_WORK_TOOL} with list to see.`,
         isError: true,
       };
     }
