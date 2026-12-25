@@ -54,6 +54,7 @@ export {
   sessionCheckpointsQuery,
   sessionEgressDenialsQuery,
   sessionGithubWorkQuery,
+  sessionHandoffsQuery,
   sessionLaunchRecordsQuery,
   sessionListStatusOf,
   sessionListsFilter,

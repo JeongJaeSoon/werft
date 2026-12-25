@@ -7017,7 +7017,7 @@ describe("세션 상세 레이아웃", () => {
       ["상세", "true"],
     ]);
     await user.click(within(tabs).getByRole("tab", { name: /^결과물/ }));
-    await waitFor(() => expect(history.location.search).toBe(""));
+    await waitFor(() => expect(history.location.search).toBe("?tab=outputs"));
     // Replaced, so Back leaves the session instead of walking the tabs.
     expect(history.length).toBe(before);
   });

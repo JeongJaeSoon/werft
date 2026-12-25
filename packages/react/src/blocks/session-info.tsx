@@ -1,5 +1,6 @@
 import { isApiError } from "@werft-ai/client";
 import type {
+  HandoffView,
   ReleaseUnappliedReason,
   SessionDetail as SessionDetailData,
   SessionShareView,
@@ -31,6 +32,7 @@ import { useAgentOpenable } from "../sessions.ts";
 import { LEVEL_NAME } from "./launch-records.tsx";
 import { focusLost } from "./session-actions.tsx";
 import { HEAD_LINK, SessionRename, useForkParts } from "./session-forks.tsx";
+import { HandedOverBy, handedRows } from "./session-handoffs.tsx";
 import { SlackMark } from "./slack-mark.tsx";
 import { SlackMessageLink, slackChannelWords } from "./slack-message-link.tsx";
 import { type BlockText, useBlockText } from "./text.ts";
@@ -96,7 +98,9 @@ export function SessionHeadLine({
   viewerUserId,
   onShowForks,
   routineSchedule,
+  received,
 }: ShareProps & {
+  readonly received: HandoffView | undefined;
   readonly routineSchedule: RoutineScheduleText | undefined;
   readonly session: SessionDetailData;
   readonly onShowForks: () => void;
@@ -166,7 +170,10 @@ export function SessionHeadLine({
     });
   }
   parts.push(...forkParts);
-  if (shareShows(t, share, shareFailure, mine)) {
+  // Whoever sees the place it came from sees it: its own share says less.
+  if (received) {
+    parts.push({ key: "handed", node: <HandedOverBy received={received} /> });
+  } else if (shareShows(t, share, shareFailure, mine)) {
     parts.push({
       key: "share",
       node: (
@@ -247,8 +254,11 @@ export function SessionInfo({
   viewerUserId,
   tokens,
   cost,
+  received,
 }: ShareProps & {
   readonly session: SessionDetailData;
+  /** The work it was opened to do, when another agent handed it over. */
+  readonly received: HandoffView | undefined;
   readonly title: ReactNode;
   /** Undefined until the turns are read, or with none. */
   readonly firstMessage: string | undefined;
@@ -260,6 +270,7 @@ export function SessionInfo({
   readonly cost: ReactNode;
 }) {
   const { t, locale } = useBlockText();
+  const { renderLink } = useWerft();
   const person = session.created_by?.display_name;
   const channel = session.channel;
   const ChannelIcon = channel ? CHANNEL_ICON[channel] : null;
@@ -328,24 +339,28 @@ export function SessionInfo({
       label: t("session.info.started"),
       value: <TableTime value={session.created_at} locale={locale} />,
     },
-    {
-      id: "share",
-      label: t("session.info.share"),
-      value: (
-        <>
-          <SessionShare
-            share={share}
-            failure={shareFailure}
-            onRetry={retryShare}
-            mine={startedBy(session, viewerUserId)}
-            labelled
-          />
-          {share && !shareFailure && shareAction
-            ? shareAction(session, share)
-            : null}
-        </>
-      ),
-    },
+    ...(received
+      ? handedRows(t, renderLink, received)
+      : [
+          {
+            id: "share",
+            label: t("session.info.share"),
+            value: (
+              <>
+                <SessionShare
+                  share={share}
+                  failure={shareFailure}
+                  onRetry={retryShare}
+                  mine={startedBy(session, viewerUserId)}
+                  labelled
+                />
+                {share && !shareFailure && shareAction
+                  ? shareAction(session, share)
+                  : null}
+              </>
+            ),
+          },
+        ]),
     ...(session.isolation_level
       ? [
           {

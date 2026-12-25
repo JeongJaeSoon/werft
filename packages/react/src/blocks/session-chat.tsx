@@ -58,6 +58,14 @@ import type {
   EventStreamState,
   SessionEventFrame,
 } from "../sessions.ts";
+import {
+  asks,
+  type ChatLine,
+  isByAgent,
+  type SessionHandoffs,
+  withHandoffs,
+} from "./session-handoff-lines.ts";
+import { HandedOn, HandoffMessage } from "./session-handoffs.tsx";
 import { cutOffReasonWords } from "./session-steps.ts";
 import { UnconfirmedWorkLine } from "./session-stopped.tsx";
 import type { SessionReminder, SessionWatching } from "./session-watching.ts";
@@ -617,20 +625,23 @@ export function destinationOf(denial: {
 }
 
 type ToolCallItem = Extract<ChatItem, { kind: "tool" }>;
+type ToolRun = { kind: "tools"; id: string; calls: ToolCallItem[] };
 
 /** The chat's lines with each run of tool calls drawn as one fold. */
-export function groupTools(
-  items: readonly ChatItem[],
-): (
-  | Exclude<ChatItem, ToolCallItem>
-  | { kind: "tools"; id: string; calls: ToolCallItem[] }
-)[] {
-  const out: ReturnType<typeof groupTools> = [];
+export function groupTools<T extends ChatLine>(
+  items: readonly T[],
+): (Exclude<T, ToolCallItem> | ToolRun)[] {
+  const out: (Exclude<T, ToolCallItem> | ToolRun)[] = [];
+  let run: ToolRun | null = null;
   for (const item of items) {
-    const last = out.at(-1);
-    if (item.kind !== "tool") out.push(item);
-    else if (last?.kind === "tools") last.calls.push(item);
-    else out.push({ kind: "tools", id: `tools:${item.id}`, calls: [item] });
+    if (item.kind !== "tool") {
+      out.push(item as Exclude<T, ToolCallItem>);
+      run = null;
+    } else if (run) run.calls.push(item);
+    else {
+      run = { kind: "tools", id: `tools:${item.id}`, calls: [item] };
+      out.push(run);
+    }
   }
   return out;
 }
@@ -640,7 +651,7 @@ export function groupTools(
  * words may come after it: a turn it stopped ends a moment later.
  */
 function withRestarts(
-  lines: ReturnType<typeof groupTools>,
+  lines: ReturnType<typeof groupTools<ChatLine>>,
   restarts: readonly SessionRestartItem[],
 ) {
   const out: (
@@ -648,17 +659,23 @@ function withRestarts(
     | { kind: "restart"; id: string; restart: SessionRestartItem }
   )[] = [];
   const left = [...restarts].sort((a, b) => a.at.localeCompare(b.at));
-  const place = (turnId: number) => {
-    while (left[0] && Number(left[0].through_turn_id ?? 0) < turnId) {
+  const place = (isBefore: (restart: SessionRestartItem) => boolean) => {
+    while (left[0] && isBefore(left[0])) {
       const restart = left.shift() as SessionRestartItem;
       out.push({ kind: "restart", id: `restart:${restart.at}`, restart });
     }
   };
   for (const line of lines) {
-    if (line.kind === "user") place(Number(line.turn.turn_id));
+    if (line.kind === "user") {
+      const turnId = Number(line.turn.turn_id);
+      place((restart) => Number(restart.through_turn_id ?? 0) < turnId);
+    } else if (line.kind === "exchanged" && asks(line.message)) {
+      // It stands for the turn it started, which has no line of its own.
+      place((restart) => Date.parse(restart.at) < Date.parse(line.at));
+    }
     out.push(line);
   }
-  place(Number.POSITIVE_INFINITY);
+  place(() => true);
   return out;
 }
 
@@ -669,6 +686,8 @@ export interface SessionChatProps {
   /** Where the session was started over, each drawn by `restartLine`. */
   readonly restarts?: readonly SessionRestartItem[] | undefined;
   readonly restartLine?: (restart: SessionRestartItem) => ReactNode;
+  /** The work the session was handed and handed on; undefined until read. */
+  readonly handoffs?: SessionHandoffs | undefined;
   /** The agent's name over its messages; a generic word without one. */
   readonly agentName?: string | undefined;
   /** Whether a call with no result yet still runs (the session is working). */
@@ -890,7 +909,8 @@ export function askerOf(
   opensForRoutine = false,
 ): Asker {
   const kind = turn.requester?.kind;
-  if (turn.requester?.carried || kind === "agent") return "platform";
+  if (turn.requester?.carried || kind === "agent" || isByAgent(turn))
+    return "platform";
   if (turn.routine || kind === "routine") return "routine";
   if (turn.created_by || kind === "user") return "person";
   // A server from before a turn's own routine: the session's opened it.
@@ -1025,6 +1045,7 @@ export function SessionChat({
   turns,
   restarts = [],
   restartLine,
+  handoffs,
   agentName,
   working = false,
   after,
@@ -1159,159 +1180,177 @@ export function SessionChat({
         </Text>
       ) : null}
       <ChatList aria-label={t("session.events")}>
-        {withRestarts(groupTools(lines), restarts).map((item) =>
-          item.kind === "restart" ? (
-            <li key={item.id}>{restartLine?.(item.restart)}</li>
-          ) : item.kind === "tools" ? (
-            <li key={item.id}>
-              <ChatToolGroup
-                summary={t("session.chat.tools", {
-                  count: item.calls.length,
-                })}
-                status={
-                  item.calls.some((call) => call.result?.error) ? (
-                    <Badge variant="red">{t("session.chat.failed")}</Badge>
-                  ) : working && item.calls.some((call) => !call.result) ? (
-                    <span className="flex-none text-caption text-[var(--werft-tone-progress-fg)]">
-                      {t("session.chat.running")}
-                    </span>
-                  ) : null
-                }
-              >
-                {item.calls.map((call) => (
-                  <ChatToolItem
-                    key={call.id}
-                    name={toolLabel(call.name)}
-                    target={toolTarget(call.input)}
-                    failed={call.result?.error === true}
-                    status={
-                      call.result?.error ? (
-                        <span className="sr-only">
-                          {t("session.chat.failed")}
-                        </span>
-                      ) : call.notRun ? (
-                        <Badge variant="gray">{t("session.chat.notRun")}</Badge>
-                      ) : call.result === null && working ? (
-                        <span className="flex-none text-caption text-[var(--werft-tone-progress-fg)]">
-                          {t("session.chat.running")}
-                        </span>
-                      ) : null
-                    }
-                  >
-                    {call.withheld ? (
-                      <Text variant="meta">{t("session.sourceDeleted")}</Text>
-                    ) : (
-                      <>
-                        <Text variant="meta">{t("session.chat.input")}</Text>
-                        <CodeBlock className="max-h-60 overflow-y-auto">
-                          {inputText(call.input)}
-                        </CodeBlock>
-                      </>
-                    )}
-                    {call.result === null || call.withheld ? null : (
-                      <>
-                        <Text variant="meta">{t("session.chat.result")}</Text>
-                        <CodeBlock className="max-h-60 overflow-y-auto">
-                          {call.result.text}
-                        </CodeBlock>
-                      </>
-                    )}
-                  </ChatToolItem>
-                ))}
-              </ChatToolGroup>
-            </li>
-          ) : (
-            <li key={item.id}>
-              {item.kind === "notice" ? (
-                <Text variant="meta" className="text-center">
-                  {time(item.at)} · {item.text}
-                  {item.noApprover ? noApproverAction?.() : null}
-                </Text>
-              ) : item.kind === "reminded" ? (
-                <RemindedLine item={item} when={when(item.at)} />
-              ) : item.kind === "reminder" ? (
-                <ReminderLine item={item} onTurnOff={onTurnOff} />
-              ) : item.kind === "user" ? (
-                <Instruction
-                  turn={item.turn}
-                  opening={item.turn.turn_id === opening?.turn_id}
-                  routine={routine}
-                  continued={watching?.continued.get(item.turn.turn_id)}
-                  time={time(item.at)}
-                />
-              ) : item.error &&
-                !item.withheld &&
-                !item.workspaceQuotaExceeded &&
-                item.ownershipLost === undefined ? (
-                // A failed turn is said once, as a line of the record, not
-                // as the agent's words.
-                <Text
-                  variant="meta"
-                  data-slot="session-turn-failed"
-                  className="text-center [overflow-wrap:anywhere]"
-                >
-                  <StatusDot
-                    status="failed"
-                    className="me-1.5 inline-block align-middle"
+        {withRestarts(groupTools(withHandoffs(lines, handoffs)), restarts).map(
+          (item) =>
+            item.kind === "restart" ? (
+              <li key={item.id}>{restartLine?.(item.restart)}</li>
+            ) : item.kind === "handed" ? (
+              <li key={item.id}>
+                <HandedOn handoffs={item.handoffs} />
+              </li>
+            ) : item.kind === "exchanged" ? (
+              <li key={item.id}>
+                {handoffs?.received ? (
+                  <HandoffMessage
+                    handoff={handoffs.received}
+                    message={item.message}
                   />
-                  <span className="whitespace-pre-wrap">
-                    {t("session.chat.turnFailed")}
-                    {item.budgetZero && budgetZeroSaid ? "" : ` · ${item.text}`}{" "}
-                    ({when(item.at)})
-                  </span>
-                </Text>
-              ) : (
-                <ChatMessage
-                  side="other"
-                  author={agent}
-                  time={time(item.at)}
-                  source={
-                    item.reminder ? (
-                      <span className="text-muted-foreground">
-                        {t("session.chat.reminder")}
+                ) : null}
+              </li>
+            ) : item.kind === "tools" ? (
+              <li key={item.id}>
+                <ChatToolGroup
+                  summary={t("session.chat.tools", {
+                    count: item.calls.length,
+                  })}
+                  status={
+                    item.calls.some((call) => call.result?.error) ? (
+                      <Badge variant="red">{t("session.chat.failed")}</Badge>
+                    ) : working && item.calls.some((call) => !call.result) ? (
+                      <span className="flex-none text-caption text-[var(--werft-tone-progress-fg)]">
+                        {t("session.chat.running")}
                       </span>
                     ) : null
                   }
-                  tone={item.error ? "error" : "default"}
                 >
-                  {item.withheld ? (
-                    <span className="text-muted-foreground">
-                      {t("session.sourceDeleted")}
-                    </span>
-                  ) : item.workspaceQuotaExceeded ? (
-                    t("session.chat.workspaceQuotaExceeded")
-                  ) : item.ownershipLost !== undefined ? (
-                    <div className="flex flex-col items-start gap-3">
-                      <span>
-                        {t(
-                          item.emergencyStopped
-                            ? "session.event.emergencyStopped"
-                            : (item.cutOffWords ??
-                                "session.event.workerOwnershipLost"),
-                        )}
-                      </span>
-                      {lostTurnAction?.(item.ownershipLost)}
-                      {item.workerGone ? (
-                        <span className="text-muted-foreground">
-                          {t("session.event.workerGoneNote")}
-                        </span>
-                      ) : null}
-                    </div>
-                  ) : (
-                    <Markdown
-                      text={item.text}
-                      fold={{
-                        more: t("session.events.more"),
-                        less: t("session.events.less"),
-                      }}
-                      tableLabel={t("session.events.table")}
-                      newTabLabel={t("session.events.newTab")}
+                  {item.calls.map((call) => (
+                    <ChatToolItem
+                      key={call.id}
+                      name={toolLabel(call.name)}
+                      target={toolTarget(call.input)}
+                      failed={call.result?.error === true}
+                      status={
+                        call.result?.error ? (
+                          <span className="sr-only">
+                            {t("session.chat.failed")}
+                          </span>
+                        ) : call.notRun ? (
+                          <Badge variant="gray">
+                            {t("session.chat.notRun")}
+                          </Badge>
+                        ) : call.result === null && working ? (
+                          <span className="flex-none text-caption text-[var(--werft-tone-progress-fg)]">
+                            {t("session.chat.running")}
+                          </span>
+                        ) : null
+                      }
+                    >
+                      {call.withheld ? (
+                        <Text variant="meta">{t("session.sourceDeleted")}</Text>
+                      ) : (
+                        <>
+                          <Text variant="meta">{t("session.chat.input")}</Text>
+                          <CodeBlock className="max-h-60 overflow-y-auto">
+                            {inputText(call.input)}
+                          </CodeBlock>
+                        </>
+                      )}
+                      {call.result === null || call.withheld ? null : (
+                        <>
+                          <Text variant="meta">{t("session.chat.result")}</Text>
+                          <CodeBlock className="max-h-60 overflow-y-auto">
+                            {call.result.text}
+                          </CodeBlock>
+                        </>
+                      )}
+                    </ChatToolItem>
+                  ))}
+                </ChatToolGroup>
+              </li>
+            ) : (
+              <li key={item.id}>
+                {item.kind === "notice" ? (
+                  <Text variant="meta" className="text-center">
+                    {time(item.at)} · {item.text}
+                    {item.noApprover ? noApproverAction?.() : null}
+                  </Text>
+                ) : item.kind === "reminded" ? (
+                  <RemindedLine item={item} when={when(item.at)} />
+                ) : item.kind === "reminder" ? (
+                  <ReminderLine item={item} onTurnOff={onTurnOff} />
+                ) : item.kind === "user" ? (
+                  <Instruction
+                    turn={item.turn}
+                    opening={item.turn.turn_id === opening?.turn_id}
+                    routine={routine}
+                    continued={watching?.continued.get(item.turn.turn_id)}
+                    time={time(item.at)}
+                  />
+                ) : item.error &&
+                  !item.withheld &&
+                  !item.workspaceQuotaExceeded &&
+                  item.ownershipLost === undefined ? (
+                  // A failed turn is said once, as a line of the record, not
+                  // as the agent's words.
+                  <Text
+                    variant="meta"
+                    data-slot="session-turn-failed"
+                    className="text-center [overflow-wrap:anywhere]"
+                  >
+                    <StatusDot
+                      status="failed"
+                      className="me-1.5 inline-block align-middle"
                     />
-                  )}
-                </ChatMessage>
-              )}
-            </li>
-          ),
+                    <span className="whitespace-pre-wrap">
+                      {t("session.chat.turnFailed")}
+                      {item.budgetZero && budgetZeroSaid
+                        ? ""
+                        : ` · ${item.text}`}{" "}
+                      ({when(item.at)})
+                    </span>
+                  </Text>
+                ) : (
+                  <ChatMessage
+                    side="other"
+                    author={agent}
+                    time={time(item.at)}
+                    source={
+                      item.reminder ? (
+                        <span className="text-muted-foreground">
+                          {t("session.chat.reminder")}
+                        </span>
+                      ) : null
+                    }
+                    tone={item.error ? "error" : "default"}
+                  >
+                    {item.withheld ? (
+                      <span className="text-muted-foreground">
+                        {t("session.sourceDeleted")}
+                      </span>
+                    ) : item.workspaceQuotaExceeded ? (
+                      t("session.chat.workspaceQuotaExceeded")
+                    ) : item.ownershipLost !== undefined ? (
+                      <div className="flex flex-col items-start gap-3">
+                        <span>
+                          {t(
+                            item.emergencyStopped
+                              ? "session.event.emergencyStopped"
+                              : (item.cutOffWords ??
+                                  "session.event.workerOwnershipLost"),
+                          )}
+                        </span>
+                        {lostTurnAction?.(item.ownershipLost)}
+                        {item.workerGone ? (
+                          <span className="text-muted-foreground">
+                            {t("session.event.workerGoneNote")}
+                          </span>
+                        ) : null}
+                      </div>
+                    ) : (
+                      <Markdown
+                        text={item.text}
+                        fold={{
+                          more: t("session.events.more"),
+                          less: t("session.events.less"),
+                        }}
+                        tableLabel={t("session.events.table")}
+                        newTabLabel={t("session.events.newTab")}
+                      />
+                    )}
+                  </ChatMessage>
+                )}
+              </li>
+            ),
         )}
         {finishedAt ? (
           <li>
