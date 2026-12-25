@@ -3,6 +3,7 @@ import type {
   AgentId,
   ConversationId,
   ConversationTopicId,
+  ConversationTurnId,
   InboundDropReason,
   SlackUserKind,
   WaitId,
@@ -32,6 +33,7 @@ import {
   leftForLaterTurns,
   lockWokenPlace,
   personPostedAt,
+  releaseKeptTurnRequest,
   repliesBecame,
   writeWokenTurn,
 } from "../conversations/index.ts";
@@ -89,7 +91,7 @@ const lastWoken = sql`(
   ORDER BY e.settled_at DESC LIMIT 1)`;
 
 type EndedTurn = {
-  id: string;
+  id: ConversationTurnId;
   created_at: Date | string;
   state: string;
   end_reason: string | null;
@@ -203,6 +205,8 @@ export function createPostgresThreadWaitWakes(
     shapes: readonly string[],
     now: Date,
   ): Promise<ThreadWaitJudged> {
+    // The wait has it tried again, as another turn.
+    await releaseKeptTurnRequest(tx, turn.id);
     const end = endOf(turn);
     if (end === "budget") {
       const held = { reason: "budget", cause: "budget" } as const;

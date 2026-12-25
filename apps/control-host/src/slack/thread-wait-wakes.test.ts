@@ -322,6 +322,11 @@ describe("a wait armed in a thread", () => {
       expect(await waits()).toEqual([
         expect.objectContaining({ state: "held", held_reason: "same_failure" }),
       ]);
+      // Nothing is left to be tried again but by the wait.
+      const kept = await w.client.query(
+        "SELECT 1 FROM conversation_turn_queue WHERE input_kept_until IS NOT NULL",
+      );
+      expect(kept.rows).toEqual([]);
     },
   );
 
