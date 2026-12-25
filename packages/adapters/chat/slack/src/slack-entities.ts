@@ -12,6 +12,21 @@ export function unescapeSlackText(text: string): string {
   );
 }
 
+/** An invisible character that keeps `<` and what follows from being read as one. */
+const WORD_JOINER = "\u2060";
+
+/**
+ * A post's text as it is held to be judged: decoded, with a mention its writer
+ * only typed (`&lt;@U1&gt;`) still told from one Slack made, which is read
+ * there after the escapes are gone.
+ */
+export const heldSlackText = (text: string): string =>
+  unescapeSlackText(text.replace(/&lt;(?=[@!])/g, `&lt;${WORD_JOINER}`));
+
+/** A held text (`heldSlackText`) as its writer typed it. */
+export const typedSlackText = (held: string): string =>
+  held.replaceAll(`<${WORD_JOINER}`, "<");
+
 /**
  * What one post asks. A held text an edit changed (`edited`) is decoded
  * already; the agent's mention is still taken out of it, as an edit may add
@@ -24,5 +39,5 @@ export function requestTextOf(
 ): string {
   return edited === undefined
     ? unescapeSlackText(withoutBotMention(text, botUserId))
-    : withoutBotMention(edited, botUserId);
+    : typedSlackText(withoutBotMention(edited, botUserId));
 }

@@ -35,7 +35,7 @@ import {
   type SurfaceInstallStore,
 } from "@werft-ai/platform";
 import { agentForSlackEvent } from "./slack-decision.ts";
-import { unescapeSlackText } from "./slack-entities.ts";
+import { heldSlackText } from "./slack-entities.ts";
 import {
   SLACK_PERSON_ACTIVITY_SUBTYPES,
   slackConversationKey,
@@ -454,7 +454,7 @@ function sourceChange(event: SlackEventCallback["event"]): SourceChange | null {
       ) {
         return null;
       }
-      if (typeof inner.text === "string") text = unescapeSlackText(inner.text);
+      if (typeof inner.text === "string") text = heldSlackText(inner.text);
     } else return null;
     ts = tsOf(inner.ts) ?? tsOf(previous?.ts);
   } else return null;

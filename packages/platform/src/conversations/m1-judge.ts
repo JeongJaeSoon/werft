@@ -41,6 +41,7 @@ import { MENTION_TURN_RETRY_DELAYS_MS } from "./mention-turn-retry-store.ts";
 import {
   namedInPost,
   namesOnlyOthers,
+  type PostNaming,
   type TeamBots,
 } from "./named-in-post.ts";
 import type { ChannelSummarySourceKey } from "./ports/channel-summary-store.ts";
@@ -92,18 +93,42 @@ const REASONS: Record<M1ModelReason, string> = {
 
 /** What the tag of a post that names others, and not the agent, says of it. */
 const NAMES_OTHERS = "mentions someone else, not the agent";
+/** What it says besides of one right after the agent's own question. */
+const AFTER_QUESTION = "right after the agent asked";
+/** What it says of such a one instead, when it is a mention and no word. */
+const BARE_ANSWER = "a mention and nothing else, right after the agent asked";
+/** How much of that question's end the tag shows. */
+const QUESTION_SHOWN_CHARS = 300;
+
+/** What a judged post's tag adds for whom it names. */
+function namingTag(naming: PostNaming | undefined): string {
+  if (naming === undefined || naming.names === "none") return "";
+  if (!("question" in naming)) return `; ${NAMES_OTHERS}`;
+  const question = naming.question
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(-QUESTION_SHOWN_CHARS);
+  const fact =
+    naming.names === "bare_answer"
+      ? BARE_ANSWER
+      : `${NAMES_OTHERS}, ${AFTER_QUESTION}`;
+  return `; ${fact}: ${JSON.stringify(question)}`;
+}
 
 /**
  * The fixed judgment rules, and the agent's instructions under them when
  * there are any. The channel's messages never go here. A reply in a thread
  * of work going on (`m1_to_task`) is also asked what it asks (`kind`).
- * `namesOthers`: a post to judge is tagged so (`m1Data`).
+ * `named`: whom the posts to judge name, as their tags say (`m1Data`).
  */
 export function m1System(
   instructions: string,
   grade?: JudgmentGrade,
-  namesOthers = false,
+  named: readonly PostNaming["names"][] = [],
 ): string {
+  const namesOthers = named.some(
+    (names) => names !== "none" && names !== "bare_answer",
+  );
   const task = grade === "m1_to_task";
   const engaged = grade === "m1_engaged";
   const lines = [
@@ -113,6 +138,16 @@ export function m1System(
     ...(namesOthers
       ? [
           `A tag that also says "${NAMES_OTHERS}" is a fact: the message mentions someone else and does not mention the agent. To mention someone is not always to address them: tell by the part the mentioned one has in the sentence. Spoken to ("@X what do you think?", "@X please check"), the message is theirs to answer: "quiet", even when the agent could answer it. Spoken of, as what the work is about or who gets it ("add @X as a reviewer", "write @X a summary", "also put in what @X asked"), the message is no word to them but a request to whoever does the work, the agent: "speak" when it is the agent's to do.`,
+        ]
+      : []),
+    ...(named.includes("answer")
+      ? [
+          `A tag that says besides "${AFTER_QUESTION}" gives the agent's own question, the message right before this one in the thread. When the words beside the mention only pick the mentioned one as the answer to it ("let's use @X", "@X please"), the message is said to the agent, which waits for it: "speak". When they ask or tell the mentioned one something instead ("@X can you check?"), it is theirs: "quiet".`,
+        ]
+      : []),
+    ...(named.includes("bare_answer")
+      ? [
+          `A tag that also says "${BARE_ANSWER}" gives the agent's own question, the message right before this one in the thread. A mention with no other word asks nothing of the mentioned one: when the question asks whom or what to pick, it is the answer, said to the agent, which waits for it: "speak", with "needs_agent". When it cannot answer the question, it calls the mentioned one: "quiet".`,
         ]
       : []),
     'Decide "speak" when the agent should step in for the [now] messages, "quiet" when it should stay out.',
@@ -152,18 +187,18 @@ export function m1System(
 /**
  * The fitted context as the one data block of the user message, each post
  * to judge tagged with its ts (`tsOf`), which a "speak" names, and with
- * whether it names others and not the agent.
+ * whom it names when that is not the agent (`namingOf`).
  */
 export function m1Data(
   fitted: Extract<FittedContext, { outcome: "fitted" }>,
   tsOf: (post: CurrentPost) => string | undefined = () => undefined,
-  namesOthers: (post: CurrentPost) => boolean = () => false,
+  namingOf: (post: CurrentPost) => PostNaming | undefined = () => undefined,
 ): string {
   return dataBlock(
     renderContext({ ...fitted, instructions: "" }, (post) => {
       const ts = tsOf(post);
       const tag = ts === undefined ? "now" : `now ts=${ts}`;
-      return namesOthers(post) ? `${tag}; ${NAMES_OTHERS}` : tag;
+      return `${tag}${namingTag(namingOf(post))}`;
     }),
   );
 }
@@ -237,6 +272,8 @@ export type M1Subject = {
   channelId: string;
   /** A reply's topic, whose earlier answers it reads; null for a batch. */
   topicId: ConversationTopicId | null;
+  /** A reply's Slack thread; absent for a batch. */
+  threadTs?: string;
   /** The batch id or the reply's input id: its call key's first part. */
   key: string;
   posts: readonly M1Post[];
@@ -356,7 +393,10 @@ type Deps = {
   executor: Pick<ConversationCallExecutor, "run">;
   /** Asked only of a post that names someone. */
   bots(
-    subject: Pick<M1Subject, "workspaceId" | "agentId" | "teamId">,
+    subject: Pick<
+      M1Subject,
+      "workspaceId" | "agentId" | "teamId" | "channelId" | "threadTs"
+    >,
   ): Promise<TeamBots>;
   clock?: () => number;
   sleep?: (ms: number) => Promise<void>;
@@ -418,15 +458,14 @@ export function createM1Judge(deps: Deps) {
   const sleep =
     deps.sleep ??
     ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
-  /** The posts that name others and not the agent, by whether bots alone. */
+  /** Whom each post names, by its input, for those that name anyone. */
   async function namingOthers(subject: M1Subject) {
-    const naming = { bots: new Set<string>(), others: new Set<string>() };
+    const naming = new Map<string, PostNaming>();
     const posts = subject.posts.filter((post) => namesOnlyOthers(post.body));
     if (posts.length === 0) return naming;
     const bots = await deps.bots(subject);
     for (const post of posts) {
-      const named = await namedInPost(post.body, bots);
-      if (named !== "none") naming[named].add(post.inputId);
+      naming.set(post.inputId, await namedInPost(post, bots));
     }
     return naming;
   }
@@ -440,8 +479,10 @@ export function createM1Judge(deps: Deps) {
     async namingBots(
       subject: M1Subject,
     ): Promise<{ posts: M1Post[]; record: M1Record } | null> {
-      const { bots } = await namingOthers(subject);
-      const posts = subject.posts.filter((post) => bots.has(post.inputId));
+      const naming = await namingOthers(subject);
+      const posts = subject.posts.filter(
+        ({ inputId }) => naming.get(inputId)?.names === "bots",
+      );
       if (posts.length === 0 || !(await deps.gate(subject))) return null;
       const release = await deps.release(subject);
       if (release.outcome !== "ready") return null;
@@ -486,17 +527,13 @@ export function createM1Judge(deps: Deps) {
         return notCalled("model_unavailable", release.releaseId);
       }
       const naming = await namingOthers(subject);
-      if (subject.posts.every((post) => naming.bots.has(post.inputId))) {
+      const named = subject.posts.map(
+        ({ inputId }) => naming.get(inputId)?.names ?? "none",
+      );
+      if (named.every((names) => names === "bots")) {
         return notCalled("addressed_to_other_agent", release.releaseId);
       }
-      const namesOthers = ({ inputId }: Pick<CurrentPost, "inputId">) =>
-        inputId !== null &&
-        (naming.others.has(inputId) || naming.bots.has(inputId));
-      const system = m1System(
-        release.instructions,
-        subject.grade,
-        subject.posts.some(namesOthers),
-      );
+      const system = m1System(release.instructions, subject.grade, named);
       const fitted = await deps.context.assemble(subject, {
         instructions: system,
         current: subject.posts,
@@ -525,7 +562,8 @@ export function createM1Judge(deps: Deps) {
             fitted,
             (post) =>
               post.inputId === null ? undefined : byInput.get(post.inputId)?.ts,
-            namesOthers,
+            ({ inputId }) =>
+              inputId === null ? undefined : naming.get(inputId),
           ),
         },
       ];

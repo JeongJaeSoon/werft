@@ -931,6 +931,7 @@ export function createPostgresM1JudgmentStore(db: Database): M1JudgmentStore {
               ? []
               : rowsOf<{
                   topic_id: ConversationTopicId;
+                  thread_ts: string | null;
                   received_at: Date | string;
                   body: string | null;
                   edit_mark: string | null;
@@ -943,6 +944,8 @@ export function createPostgresM1JudgmentStore(db: Database): M1JudgmentStore {
                 }>(
                   await db.execute(sql`
                   SELECT i.topic_id, i.received_at,
+                    (SELECT tt.slack_thread_ts FROM conversation_topics tt
+                      WHERE tt.id = i.topic_id) AS thread_ts,
                     COALESCE(i.body, t.message) AS body,
                     CASE WHEN i.requester_kind = 'slack_user'
                       THEN i.requester_id END AS replier,
@@ -1038,6 +1041,7 @@ export function createPostgresM1JudgmentStore(db: Database): M1JudgmentStore {
               teamId: row.slack_team_id,
               channelId: row.slack_channel_id,
               topicId: post.topic_id,
+              ...(post.thread_ts === null ? {} : { threadTs: post.thread_ts }),
               key: inputId,
               posts: [
                 {

@@ -77,7 +77,8 @@ function subjectOf(...posts: ReturnType<typeof post>[]): M1Subject {
 const teamBots: TeamBots = {
   own: ["U0BOT"],
   known: ["U0BOT", "U0NEXT"],
-  isBot: async (id) => id === "U0APP",
+  accountOf: async (id) => (id === "U0ANN" ? "person" : "bot"),
+  questionBefore: async () => null,
 };
 
 type Run = Parameters<
@@ -645,13 +646,59 @@ describe("a post that names others and not the agent", () => {
         grade,
       });
       expect(runs).toHaveLength(1);
-      expect(runs[0]?.system).toBe(m1System("", grade, true));
+      expect(runs[0]?.system).toBe(m1System("", grade, ["others"]));
       expect(runs[0]?.system).not.toBe(m1System("", grade));
       expect(contentOf(runs[0])).toContain(
         `| [now ts=1.1${TAG} <@U0ANN> what do you think?`,
       );
     },
   );
+
+  test.each(GRADES)(
+    "another agent alone right after the agent's own question (%s): judged, shown the question",
+    async (grade) => {
+      // The question on one line, its end alone.
+      const shown = JSON.stringify(`${"x".repeat(287)} Which "bot"?`);
+      for (const [body, names, fact] of [
+        ["<@U0NEXT>", "bare_answer", "a mention and nothing else"],
+        ["<@U0NEXT> please", "answer", "mentions someone else, not the agent"],
+      ] as const) {
+        const asked: string[] = [];
+        const { judge, runs } = judgeWith([quietAnswer()], {
+          bots: async () => ({
+            ...teamBots,
+            questionBefore: async (ts) => {
+              asked.push(ts);
+              return `${"x".repeat(400)}\nWhich "bot"?`;
+            },
+          }),
+        });
+        await judge.judge({ ...subjectOf(post(body, "1.1")), grade });
+        expect(asked).toEqual(["1.1"]);
+        expect(runs[0]?.system).toBe(m1System("", grade, [names]));
+        expect(contentOf(runs[0])).toContain(
+          `| [now ts=1.1; ${fact}, right after the agent asked: ${shown}] ${body}`,
+        );
+      }
+    },
+  );
+
+  test("the rules say what each tag says, and no other", () => {
+    const rules = {
+      others: "mentions someone else, not the agent",
+      answer: "right after the agent asked",
+      bare_answer: "a mention and nothing else, right after the agent asked",
+    };
+    const has = (names: Parameters<typeof m1System>[2]) =>
+      Object.values(rules).map((rule) =>
+        m1System("", "m1", names).includes(`"${rule}"`),
+      );
+    expect(has(["none"])).toEqual([false, false, false]);
+    expect(has(["none", "others"])).toEqual([true, false, false]);
+    expect(has(["bots"])).toEqual([true, false, false]);
+    expect(has(["answer"])).toEqual([true, true, false]);
+    expect(has(["bare_answer"])).toEqual([false, false, true]);
+  });
 
   test("in a batch the posts that name others alone are tagged, one that names the agent too or no one is not", async () => {
     const { judge, runs } = judgeWith([quietAnswer()]);

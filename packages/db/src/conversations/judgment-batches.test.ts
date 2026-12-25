@@ -1184,7 +1184,8 @@ describe("judgment batches", () => {
           bots: async () => ({
             own: ["U0BOT"],
             known: ["U0NEXT"],
-            isBot: async () => false,
+            accountOf: async () => "bot",
+            questionBefore: async () => null,
           }),
           release: async () => ({
             outcome: "ready",
@@ -1274,7 +1275,9 @@ describe("judgment batches", () => {
         const calls: number[] = [];
         const judge = createM1Judge({
           gate: async () => true,
-          bots: async () => ({ own: [], known: [], isBot: async () => false }),
+          bots: async () => {
+            throw new Error("no post names anyone");
+          },
           release: async () => ({
             outcome: "ready",
             releaseId: RELEASE,
@@ -1511,7 +1514,9 @@ describe("judgment batches", () => {
         let awake = 0;
         const real = createM1Judge({
           gate: async () => true,
-          bots: async () => ({ own: [], known: [], isBot: async () => false }),
+          bots: async () => {
+            throw new Error("no post names anyone");
+          },
           release: async (subject) => ({
             outcome: "ready",
             releaseId: RELEASE,

@@ -1277,13 +1277,18 @@ describe("a reply that calls another agent alone", () => {
   const REPLY = "100.000005";
   const BODY = "<@U0NEXT> and on Friday?";
   // Fails the test when the model is called.
+  const threads: (string | undefined)[] = [];
   const byRule = createM1Judge({
     gate: async () => true,
-    bots: async () => ({
-      own: ["U0AGENT"],
-      known: ["U0NEXT"],
-      isBot: async () => false,
-    }),
+    bots: async ({ threadTs }) => {
+      threads.push(threadTs);
+      return {
+        own: ["U0AGENT"],
+        known: ["U0NEXT"],
+        accountOf: async () => "bot",
+        questionBefore: async () => null,
+      };
+    },
     release: async () => ({
       outcome: "ready",
       releaseId: "release-1",
@@ -1343,7 +1348,10 @@ describe("a reply that calls another agent alone", () => {
 
   test("in a thread the agent took part in: no model, no turn, and the reason kept", async () => {
     await engagedReply(await place());
+    threads.length = 0;
     expect(await judge()).toEqual(leftToIt("m1_engaged"));
+    // The thread whose message before it is looked at.
+    expect(threads).toEqual(["100.000001"]);
   });
 
   test("edited to ask the agent before its record is written: judged again on the new text", async () => {

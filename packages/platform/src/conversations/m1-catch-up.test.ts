@@ -78,7 +78,9 @@ function channel(options: {
 
   const judge = createM1Judge({
     gate: async () => true,
-    bots: async () => ({ own: [], known: [], isBot: async () => false }),
+    bots: async () => {
+      throw new Error("no post names anyone");
+    },
     release: async () => ready,
     context: {
       assemble: async (_ref, input) => ({

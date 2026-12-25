@@ -1,5 +1,15 @@
-import { type LinkedAccountStore, namedInPost } from "@werft-ai/platform";
-import type { SlackBotApi } from "./slack-config-api.ts";
+import {
+  endsAsking,
+  type LinkedAccountStore,
+  type NamedAccount,
+  namedInPost,
+  namesOnlyOthers,
+  type SurfaceInboundClaim,
+} from "@werft-ai/platform";
+import type { SlackBotApi, SlackThreadApi } from "./slack-config-api.ts";
+import { unescapeSlackText } from "./slack-entities.ts";
+import type { SlackInboxLogger } from "./slack-inbox.ts";
+import { slackTsBefore } from "./slack-stopped-work.ts";
 
 /** Whether a post was written before its channel's approval, where it has one. */
 export const beforeApproval = (
@@ -7,26 +17,118 @@ export const beforeApproval = (
   approvedAt: Date | null | undefined,
 ): boolean => approvedAt != null && Number(ts) * 1000 < approvedAt.getTime();
 
-/**
- * Whether a post calls other agents or bots alone, so it is theirs to answer.
- * An account Slack cannot tell of is a person.
- */
-export async function callsBotsAlone(
+/** What Slack says an account a post names is. */
+export async function slackNamedAccount(
   slack: Pick<SlackBotApi, "userInfo">,
   botToken: string,
-  agent: { botUserId: string; werftBotUserIds: readonly string[] },
-  body: string,
-): Promise<boolean> {
-  const named = await namedInPost(body, {
-    own: [agent.botUserId],
-    known: agent.werftBotUserIds,
-    isBot: (id) =>
-      slack.userInfo(botToken, id).then(
-        (user) => user.is_bot === true,
-        () => false,
-      ),
+  slackUserId: string,
+): Promise<NamedAccount> {
+  const user = await slack.userInfo(botToken, slackUserId);
+  if (user.is_bot !== true) return "person";
+  return user.deleted === true ? "gone" : "bot";
+}
+
+/** How far back the message right before a reply is looked for. */
+const BEFORE_SECONDS = 7 * 24 * 60 * 60;
+/** One page of a thread is read; past it, what came right before is not known. */
+const BEFORE_MESSAGES = 200;
+/** The web link a task's answer ends with, on lines of its own. */
+const ANSWER_LINK = /\n\n<https?:\/\/[^<>|]+\|[^<>]*>\s*$/;
+
+/**
+ * The agent's own message right before the reply `ts` in its thread, when it
+ * ends as a question; null for any other, and when it cannot be told.
+ */
+export async function slackQuestionBefore(
+  slack: Pick<SlackThreadApi, "threadReplies">,
+  botToken: string,
+  { channelId, threadTs, ts }: Record<"channelId" | "threadTs" | "ts", string>,
+  botUserId: string,
+): Promise<string | null> {
+  if (threadTs === ts) return null;
+  const [seconds = "0", micros = "0"] = ts.split(".");
+  const oldest = `${Math.max(Number(seconds) - BEFORE_SECONDS, 0)}.${micros}`;
+  const { messages, nextCursor } = await slack.threadReplies(botToken, {
+    channelId,
+    threadTs,
+    limit: BEFORE_MESSAGES,
+    oldest,
+    latest: ts,
   });
-  return named === "bots";
+  if (nextCursor !== null) return null;
+  const last = messages
+    .filter((message) => slackTsBefore(message.ts, ts))
+    .reduce<(typeof messages)[number] | undefined>(
+      (a, b) => (a === undefined || slackTsBefore(a.ts, b.ts) ? b : a),
+      undefined,
+    );
+  // The thread's first message comes whatever its age: older ones may follow it.
+  if (last?.user !== botUserId || slackTsBefore(last.ts, oldest)) return null;
+  const text = unescapeSlackText(last.text.replace(ANSWER_LINK, ""));
+  return endsAsking(text) ? text : null;
+}
+
+/**
+ * The posts of one thread that call other agents or bots alone (`namedInPost`),
+ * so they are theirs to answer, read with no judgment.
+ */
+export function leftToBots(
+  deps: {
+    slack: Pick<SlackBotApi, "userInfo"> &
+      Pick<SlackThreadApi, "threadReplies">;
+    botToken(workspaceId: string, slackAppId: string): Promise<string | null>;
+    logger: Pick<SlackInboxLogger, "info">;
+  },
+  claim: Pick<
+    SurfaceInboundClaim,
+    "id" | "eventId" | "workspaceId" | "slackAppId"
+  >,
+  agent: { botUserId: string; werftBotUserIds: readonly string[] },
+  channelId: string,
+  threadTs: string,
+) {
+  /** `text`: as Slack sent it, or as an edit's is held (`heldSlackText`). */
+  const left = async (post: { ts: string; text: string }): Promise<boolean> => {
+    if (!namesOnlyOthers(post.text, [agent.botUserId])) return false;
+    const token = await deps.botToken(claim.workspaceId, claim.slackAppId);
+    if (token === null) return false;
+    const { names } = await namedInPost(
+      { ts: post.ts, body: post.text },
+      {
+        own: [agent.botUserId],
+        known: agent.werftBotUserIds,
+        accountOf: (id) =>
+          slackNamedAccount(deps.slack, token, id).catch(() => null),
+        questionBefore: (ts) =>
+          slackQuestionBefore(
+            deps.slack,
+            token,
+            { channelId, threadTs, ts },
+            agent.botUserId,
+          ).catch(() => null),
+      },
+    );
+    if (names !== "bots") return false;
+    deps.logger.info("Slack post calls another agent; left to it", {
+      id: claim.id,
+      event_id: claim.eventId,
+      ts: post.ts,
+    });
+    return true;
+  };
+  return {
+    left,
+    /** The route of a reply its work's turn takes: one left to them, quiet. */
+    async route<R extends string | { edited: string }>(
+      post: { ts: string; text: string },
+      route: R,
+    ): Promise<R | "quiet"> {
+      const text = typeof route === "string" ? post.text : route.edited;
+      return route !== "quiet" && (await left({ ts: post.ts, text }))
+        ? "quiet"
+        : route;
+    },
+  };
 }
 
 /** The console's agent list, for someone who can sign in to it. */

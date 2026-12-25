@@ -15471,7 +15471,7 @@ describe.each(ENGINES)(
 
       test("an edit to a mention of a reply that wrote one out: the work's turn takes it without the mention", async () => {
         const { fixture, handle, sessionId } = await workThread("queued");
-        // Written out, not a mention: its held text decodes to the edit's.
+        // Written out, not a mention: its held text looks the same as the edit's.
         await deliver(
           fixture,
           reply(`&lt;@${BOT_USER}&gt; and the step after`),

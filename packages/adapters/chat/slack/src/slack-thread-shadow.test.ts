@@ -202,7 +202,8 @@ describe("the shadow record in the session handler", () => {
       decision: "skip",
       reason: "addressed_to_other_user",
     });
-    expect(reachedBotToken).toBe(1);
+    // Whom it names is asked with it first, then the turn goes on to it.
+    expect(reachedBotToken).toBe(2);
   });
 
   const unrecorded: [
