@@ -707,6 +707,17 @@ test("a pass sends the answers of the turns it ended before any other step, and 
   expect(order).toEqual([...order].sort((a, b) => a - b));
 });
 
+test("each drain of the outbox is handed what the role keeps between passes", async () => {
+  const source = await Bun.file(new URL("./main.ts", import.meta.url)).text();
+  const drain = source.slice(
+    source.indexOf("const drainOutbox = ("),
+    source.indexOf("...by,"),
+  );
+  for (const kept of ["readersUntold", "dmOpenWait", "enqueueErrors"]) {
+    expect(drain).toContain(`\n        ${kept},`);
+  }
+});
+
 describe("a Slack pass without its database", () => {
   test("one that refuses the connection fails the pass", async () => {
     // No server listens on port 1, so every connection is refused at once.

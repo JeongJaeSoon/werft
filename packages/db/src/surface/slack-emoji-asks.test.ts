@@ -144,6 +144,8 @@ describe("the emoji on a message a turn is to answer", () => {
     state: "decided" | "no_decision";
     decision: "reply" | "spawn_task" | null;
     givenUp: boolean;
+    /** Where its answer's row stands; absent, it has none. */
+    said?: "sent" | "pending";
   }) {
     const agentId = await inChannel({ scopes: ["reactions:write"] });
     const conversationId = randomUUID();
@@ -175,6 +177,16 @@ describe("the emoji on a message a turn is to answer", () => {
           channel_id, ts, kind, conversation_turn_id)
         VALUES (${workspaceId}, ${agentId}, ${TEAM}, ${CHANNEL}, ${THREAD},
           'mention', ${turnId})`);
+      if (turn.said !== undefined) {
+        await tx.execute(sql`
+          INSERT INTO slack_outbox (id, workspace_id, agent_id, slack_app_id,
+            installation_id, kind, channel_id, thread_ts, body, dedupe_key,
+            status, conversation_turn_id)
+          VALUES (${randomUUID()}, ${workspaceId}, ${agentId}, ${randomUUID()},
+            ${randomUUID()}, 'conversation_reply', ${CHANNEL}, ${THREAD},
+            '{"text": "Here it is."}', ${`said:${turnId}`}, ${turn.said},
+            ${turnId})`);
+      }
       await openSlackRequestMark(tx, {
         workspaceId,
         agentId,
@@ -202,6 +214,23 @@ describe("the emoji on a message a turn is to answer", () => {
         wanted: "none",
         final: true,
       });
+    },
+  );
+
+  test.each([
+    ["sent", "white_check_mark"],
+    ["pending", "none"],
+  ] as const)(
+    "a turn a stop gave up with its answer %s shows %s",
+    async (said, wanted) => {
+      expect(
+        await askedOf({
+          state: "decided",
+          decision: "reply",
+          givenUp: true,
+          said,
+        }),
+      ).toMatchObject({ wanted, final: true });
     },
   );
 

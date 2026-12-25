@@ -573,16 +573,23 @@ async function keepsProgress(status: "pending" | "sent"): Promise<void> {
   );
 }
 
+/** A pause asked for, and its worker gone once the turn was done. */
+async function pauseHolds(): Promise<void> {
+  expect((await pause()).outcome).toBe("accepted");
+  await finishTurn(gateway, worker, "1");
+  await confirmExecutionGone(db, worker.executionId);
+}
+
 test("a pause or a stop the progress message says itself is not posted beside it", async () => {
   await keepsProgress("sent");
   await interrupt();
-  await pause();
+  await pauseHolds();
   expect(await told()).toEqual([]);
 });
 
 test("one the message cannot say, or not yet, is still told", async () => {
   await keepsProgress("pending");
-  await pause();
+  await pauseHolds();
   expect(await told()).toEqual([said("outsidePausedBy", NAME)]);
 });
 
