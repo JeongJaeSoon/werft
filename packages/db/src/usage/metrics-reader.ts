@@ -71,16 +71,16 @@ import {
 import { rowsOf } from "../statement-rows.ts";
 
 // A tally only grows, and its row stays while its agent's does.
-async function readOverheardUnlistenedDropped(db: Database) {
+async function readJudgmentTallies(db: Database) {
+  const total = (column: AnyColumn) =>
+    sql<number>`coalesce(sum(${column}), 0)::float8`.mapWith(Number);
   const [row] = await db
     .select({
-      count:
-        sql<number>`coalesce(sum(${judgmentChannelTallies.unlistenedCount}), 0)::float8`.mapWith(
-          Number,
-        ),
+      unlistened: total(judgmentChannelTallies.unlistenedCount),
+      malformed: total(judgmentChannelTallies.malformedCount),
     })
     .from(judgmentChannelTallies);
-  return row?.count ?? 0;
+  return row ?? { unlistened: 0, malformed: 0 };
 }
 
 const withinRecentRefusals = (column: AnyColumn) =>
@@ -264,6 +264,11 @@ export type PlatformMetricsSnapshot = {
    * agent stopped listening to the channel, every channel's tally summed.
    */
   overheardUnlistenedDropped: number;
+  /**
+   * Judgment and summary calls whose answer was not in the shape asked for,
+   * those asked again included, every channel's tally summed.
+   */
+  malformedAnswers: number;
   /** Agents' own turns' repository reads, by tool and what each came to. */
   repositoryReads: {
     tool: ConversationRepositoryReadTool;
@@ -354,7 +359,7 @@ export async function readPlatformMetrics(
     launchQueue,
     inputQueueOldestAgeSeconds,
     conversationTurns,
-    overheardUnlistenedDropped,
+    judgmentTallies,
     repositoryReads,
     sessionWorkerImages,
     storageUsedBytes,
@@ -380,7 +385,7 @@ export async function readPlatformMetrics(
     options.budget === null ? null : readLaunchQueue(db, options.budget),
     readInputQueueOldestAge(db),
     readConversationTurns(db),
-    readOverheardUnlistenedDropped(db),
+    readJudgmentTallies(db),
     readRepositoryReadTallies(db),
     readSessionWorkerImages(db),
     readStorageUsed(db),
@@ -409,7 +414,8 @@ export async function readPlatformMetrics(
     launchQueue,
     inputQueueOldestAgeSeconds,
     conversationTurns,
-    overheardUnlistenedDropped,
+    overheardUnlistenedDropped: judgmentTallies.unlistened,
+    malformedAnswers: judgmentTallies.malformed,
     repositoryReads,
     sessionWorkerImages,
     inputStorage: {

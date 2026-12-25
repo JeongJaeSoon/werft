@@ -67,6 +67,13 @@ export const CONNECTION_CHANGED = () =>
     "The server's connection changed while this was under way; try again",
   );
 
+/** A save over what another person saved since the caller last read it. */
+export const SAVED_SINCE = () =>
+  new SessionServiceError(
+    "VERSION_MISMATCH",
+    "Someone else changed these settings since they were read; read them again",
+  );
+
 export async function remoteCall<T>(call: () => Promise<T>): Promise<T> {
   try {
     return await call();
