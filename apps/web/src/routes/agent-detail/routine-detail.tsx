@@ -39,6 +39,8 @@ import {
   RowLines,
   RowList,
   RowListItem,
+  RowMenu,
+  RowMenuItem,
   Section,
   Skeleton,
   StatusText,
@@ -58,6 +60,7 @@ import { useRole } from "../../auth/guard.tsx";
 import { useAgentAccess } from "../../components/agent-access.tsx";
 import { LoadFailure } from "../../components/load-failure.tsx";
 import { PagedListFooter } from "../../components/paged-list-footer.tsx";
+import { reasonKey } from "../../components/refusal.ts";
 import { PHONE_LINE, PHONE_ROW } from "../../components/stacked-cells.ts";
 import {
   errorKey,
@@ -72,6 +75,7 @@ import {
   PickChannels,
   watchedChannels,
 } from "./routine-channels.tsx";
+import { RoutineEditDialog } from "./routine-form.tsx";
 import { RoutineHeld } from "./routine-held.tsx";
 import {
   KindBadge,
@@ -95,7 +99,9 @@ import { agentWorkspaceMcpQuery } from "./workspace-mcp.tsx";
 
 type RoutineDetail = components["schemas"]["RoutineDetail"];
 type RoutineRun = RoutineDetail["runs"][number];
-type Act = "pause" | "resume" | "delete";
+type Act = "pause" | "resume" | "delete" | "run";
+
+const OPEN_RUN_REFETCH_MS = 5_000;
 
 const RUN_STATE = {
   open: { label: "agent.routines.run.state.open", dot: "run" },
@@ -136,6 +142,15 @@ const RUN_REASON = {
   source_deleted: "agent.routines.run.reason.source_deleted",
 } as const satisfies Record<NonNullable<RoutineRun["reason"]>, MessageKey>;
 
+/** Why a run asked for now did not open, or null for any other refusal. */
+function runBlocked(t: Translate, error: ApiError): string | null {
+  const reason = reasonKey(error, RUN_REASON);
+  if (reason === null) return null;
+  return reason === RUN_REASON.previous_run_open
+    ? t("agent.routines.runNow.running")
+    : t("agent.routines.runNow.blocked", { reason: t(reason) });
+}
+
 export function RoutineDetailScreen() {
   const { id, routineId } = useParams({
     from: "/authed/agents/$id/routines/$routineId",
@@ -170,6 +185,11 @@ function RoutinePage({
       ) as Promise<RoutineDetail>,
     initialPageParam: null as string | null,
     getNextPageParam: (page) => page.next_cursor,
+    // A run started here gets its session, and ends, while the page is open.
+    refetchInterval: (query) =>
+      query.state.data?.pages[0]?.runs.some((run) => run.state === "open")
+        ? OPEN_RUN_REFETCH_MS
+        : false,
     retry: false,
   });
   const first = pages.data?.pages[0]?.routine;
@@ -300,6 +320,7 @@ function RoutineView({
   const [deleting, setDeleting] = useState(false);
   const names = usePeopleNames([routine]);
   const [picking, setPicking] = useState(false);
+  const [editing, setEditing] = useState(false);
   const allowed = routine.allowed;
   const watched = watchedChannels(routine);
   const watchesOthers = watched.some((id) => id !== routine.channel_id);
@@ -321,6 +342,10 @@ function RoutineView({
       if (kind === "delete") {
         await unwrap(client.DELETE("/v1/routines/{id}", path));
         return "agent.routines.deleted";
+      }
+      if (kind === "run") {
+        await unwrap(client.POST("/v1/routines/{id}/run", path));
+        return "agent.routines.runNow.opened";
       }
       const moved = await unwrap(
         kind === "pause"
@@ -365,6 +390,7 @@ function RoutineView({
       : routine.state === "paused" && allowed?.resume
         ? ("resume" as const)
         : null;
+  const editable = routine.state !== "ended" && allowed?.edit === true;
   // A look-around that watches other channels proposes in the home channel.
   const place = !watchesOthers ? (
     placeText(t, channelOf(routine.channel_id), routine)
@@ -423,8 +449,20 @@ function RoutineView({
         </PageBreadcrumb>
       }
       actions={
-        toggle || allowed?.set_channels ? (
+        toggle || editable || allowed?.set_channels ? (
           <>
+            {editable ? (
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => {
+                  setNotice("");
+                  setEditing(true);
+                }}
+              >
+                {t("agent.routines.edit")}
+              </Button>
+            ) : null}
             {allowed?.set_channels ? (
               <Button
                 type="button"
@@ -454,10 +492,38 @@ function RoutineView({
                 )}
               </Button>
             ) : null}
+            {editable ? (
+              <RowMenu
+                label={t("agent.routines.menu", { name: routine.name })}
+                disabled={act.isPending}
+              >
+                {(close) => (
+                  <RowMenuItem
+                    onSelect={() => {
+                      close();
+                      act.mutate("run");
+                    }}
+                  >
+                    {t("agent.routines.runNow")}
+                  </RowMenuItem>
+                )}
+              </RowMenu>
+            ) : null}
           </>
         ) : undefined
       }
+      stackBelow="wrap"
     >
+      {editing ? (
+        <RoutineEditDialog
+          routine={routine}
+          onClose={() => setEditing(false)}
+          onSaved={() => {
+            setEditing(false);
+            setNotice(t("agent.routines.edited"));
+          }}
+        />
+      ) : null}
       {picking ? (
         <PickChannels
           agentId={agent.id}
@@ -472,7 +538,10 @@ function RoutineView({
         />
       ) : null}
       {act.error ? (
-        <FieldError>{routineRefusal(t, act.error, role)}</FieldError>
+        <FieldError>
+          {(act.variables === "run" && runBlocked(t, act.error)) ||
+            routineRefusal(t, act.error, role)}
+        </FieldError>
       ) : null}
       <output
         aria-live="polite"
@@ -1074,6 +1143,9 @@ function RunTable({ runs }: { readonly runs: readonly RoutineRun[] }) {
               >
                 <TableCell className={PHONE_LINE}>
                   <TableTime value={run.scheduled_at} locale={locale} />
+                  {run.manual ? (
+                    <Text variant="meta">{t("agent.routines.run.manual")}</Text>
+                  ) : null}
                 </TableCell>
                 <TableCell keepOnPhone className={PHONE_LINE}>
                   <RowLines>

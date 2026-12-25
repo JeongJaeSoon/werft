@@ -312,7 +312,7 @@ describe("정해진 시간 실행 한 줄의 쪽", () => {
       await user.click(within(dialog).getByRole("button", { name: "저장" }));
       await waitFor(() => expect(screen.queryByText(why)).toBeNull());
       expect(screen.queryByRole("dialog")).toBeNull();
-      expect(sent).toEqual([{ instructions: line.instructions }]);
+      expect(sent).toEqual([{ instructions: line.instructions, revision: 3 }]);
     },
   );
 
@@ -654,7 +654,7 @@ describe("멈춤, 다시 켜기, 지우기", () => {
     await user.click(await screen.findByRole("button", { name: "다시 켜기" }));
     expect(
       await screen.findByText(
-        "이 비공개 채널에 있는 사람만 여기에 루틴을 만들거나 다시 켤 수 있습니다.",
+        "이 비공개 채널에 있는 사람만 여기에 루틴을 만들거나 고치거나 실행하거나 다시 켤 수 있습니다.",
       ),
     ).toBeDefined();
   });

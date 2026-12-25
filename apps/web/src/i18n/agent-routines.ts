@@ -58,8 +58,18 @@ export const agentRoutinesKo = {
   "agent.routines.deleteTitle": "{name} 지우기",
   "agent.routines.deleteConsequence":
     "더는 회차를 열지 않고 목록에서 빠집니다. 회차 기록은 남고, 이미 열린 회차는 이어 갑니다. 되돌릴 수 없습니다.",
+  "agent.routines.menu": "{name} 메뉴",
+  "agent.routines.edit": "고치기",
+  "agent.routines.edited": "저장했습니다.",
+  "agent.routines.runNow": "지금 실행",
+  "agent.routines.runNow.opened": "회차를 하나 열었습니다.",
+  "agent.routines.runNow.running":
+    "이미 도는 회차가 있어 새로 열지 않았습니다.",
+  "agent.routines.runNow.blocked": "회차를 열지 않았습니다: {reason}",
+  "agent.routines.refused.routine_changed":
+    "그 사이 루틴이 바뀌어 저장하지 않았습니다. 적은 글은 그대로 있습니다. 그래도 바꾸려면 아래의 지금 내용을 보고 다시 저장하세요.",
   "agent.routines.refused.not_channel_member":
-    "이 비공개 채널에 있는 사람만 여기에 루틴을 만들거나 다시 켤 수 있습니다.",
+    "이 비공개 채널에 있는 사람만 여기에 루틴을 만들거나 고치거나 실행하거나 다시 켤 수 있습니다.",
   "agent.routines.refused.no_run_left":
     "한 번 도는 일정의 시각이 이미 지났습니다.",
   "agent.routines.refused.binding_not_channel":
@@ -99,6 +109,7 @@ export const agentRoutinesKo = {
   "agent.routines.run.state.failed": "실패",
   "agent.routines.run.state.unknown": "알 수 없음",
   "agent.routines.run.serverDown": "서버가 쉼, {count}번",
+  "agent.routines.run.manual": "직접 실행",
   "agent.routines.run.reason.previous_run_open":
     "앞 회차가 아직 열려 있었습니다",
   "agent.routines.run.reason.failed": "회차가 실패했습니다",
@@ -211,6 +222,10 @@ export const agentRoutinesKo = {
   "agent.routines.form.title": "정해진 시간 실행 만들기",
   "agent.routines.form.hint":
     "회차마다 고른 채널 맨 위에 공지 한 줄을 올리고, 그 스레드에서 새 세션을 엽니다.",
+  "agent.routines.form.editTitle": "루틴 고치기",
+  "agent.routines.form.editHint":
+    "저장하면 이 할 일은 저장한 사람이 시킨 일이 되고, 다음 회차부터 고친 대로 돕니다. 이미 도는 회차는 앞의 할 일로 끝납니다.",
+  "agent.routines.form.now": "지금 저장된 내용",
   "agent.routines.form.name": "이름",
   "agent.routines.form.instructions": "할 일",
   "agent.routines.form.instructionsHint":
@@ -314,8 +329,18 @@ export const agentRoutinesEn: Record<keyof typeof agentRoutinesKo, string> = {
   "agent.routines.deleteTitle": "Delete {name}",
   "agent.routines.deleteConsequence":
     "It opens no more runs and leaves the list. Its runs stay on record, and a run already open goes on. This cannot be undone.",
+  "agent.routines.menu": "{name} menu",
+  "agent.routines.edit": "Edit",
+  "agent.routines.edited": "Saved.",
+  "agent.routines.runNow": "Run now",
+  "agent.routines.runNow.opened": "Opened a run.",
+  "agent.routines.runNow.running":
+    "No new run was opened: one is running already.",
+  "agent.routines.runNow.blocked": "No run was opened: {reason}",
+  "agent.routines.refused.routine_changed":
+    "Not saved: the routine changed in the meantime. What you wrote is still here. To change it anyway, look at what it says now below and save again.",
   "agent.routines.refused.not_channel_member":
-    "Only someone in this private channel can make a routine here or turn theirs on again.",
+    "Only someone in this private channel can make, edit, run or turn on a routine here.",
   "agent.routines.refused.no_run_left":
     "The time of this one-time schedule has passed.",
   "agent.routines.refused.binding_not_channel":
@@ -356,6 +381,7 @@ export const agentRoutinesEn: Record<keyof typeof agentRoutinesKo, string> = {
   "agent.routines.run.state.failed": "Failed",
   "agent.routines.run.state.unknown": "Unknown",
   "agent.routines.run.serverDown": "Server down, {count} times",
+  "agent.routines.run.manual": "Run by hand",
   "agent.routines.run.reason.previous_run_open":
     "The previous run was still open",
   "agent.routines.run.reason.failed": "The run failed",
@@ -471,6 +497,10 @@ export const agentRoutinesEn: Record<keyof typeof agentRoutinesKo, string> = {
   "agent.routines.form.title": "Create a scheduled run",
   "agent.routines.form.hint":
     "Each run posts one notice at the top of the chosen channel and opens a new session in its thread.",
+  "agent.routines.form.editTitle": "Edit routine",
+  "agent.routines.form.editHint":
+    "Once saved, the task is asked for by whoever saved it, and runs follow the change from the next one on. A run already open finishes with the task it was given.",
+  "agent.routines.form.now": "What is saved now",
   "agent.routines.form.name": "Name",
   "agent.routines.form.instructions": "Task",
   "agent.routines.form.instructionsHint": "What the agent is sent at each run.",
@@ -575,8 +605,18 @@ export const agentRoutinesJa: Record<keyof typeof agentRoutinesKo, string> = {
   "agent.routines.deleteTitle": "{name} を削除",
   "agent.routines.deleteConsequence":
     "これ以上実行を開かず、一覧から消えます。実行記録は残り、すでに開いている回は続きます。元に戻せません。",
+  "agent.routines.menu": "{name} のメニュー",
+  "agent.routines.edit": "編集",
+  "agent.routines.edited": "保存しました。",
+  "agent.routines.runNow": "今すぐ実行",
+  "agent.routines.runNow.opened": "実行を1回開きました。",
+  "agent.routines.runNow.running":
+    "すでに実行中の回があるため、新しく開きませんでした。",
+  "agent.routines.runNow.blocked": "実行を開きませんでした: {reason}",
+  "agent.routines.refused.routine_changed":
+    "その間にルーティンが変わったため、保存しませんでした。入力した内容は残っています。それでも変えるには、下の今の内容を見てからもう一度保存してください。",
   "agent.routines.refused.not_channel_member":
-    "この非公開チャンネルに参加している人だけが、ここでルーティンを作成したり再開したりできます。",
+    "この非公開チャンネルに参加している人だけが、ここでルーティンを作成、編集、実行、再開できます。",
   "agent.routines.refused.no_run_left":
     "1回だけのスケジュールの時刻はすでに過ぎています。",
   "agent.routines.refused.binding_not_channel":
@@ -617,6 +657,7 @@ export const agentRoutinesJa: Record<keyof typeof agentRoutinesKo, string> = {
   "agent.routines.run.state.failed": "失敗",
   "agent.routines.run.state.unknown": "不明",
   "agent.routines.run.serverDown": "サーバー停止、{count}回",
+  "agent.routines.run.manual": "手動で実行",
   "agent.routines.run.reason.previous_run_open": "前の回がまだ開いていました",
   "agent.routines.run.reason.failed": "実行に失敗しました",
   "agent.routines.run.reason.agent_stopped": "エージェントが停止していました",
@@ -728,6 +769,10 @@ export const agentRoutinesJa: Record<keyof typeof agentRoutinesKo, string> = {
   "agent.routines.form.title": "定期実行を作成",
   "agent.routines.form.hint":
     "回ごとに選んだチャンネルの先頭にお知らせを1件投稿し、そのスレッドで新しいセッションを開きます。",
+  "agent.routines.form.editTitle": "ルーティンを編集",
+  "agent.routines.form.editHint":
+    "保存すると、このタスクは保存した人の依頼になり、次回の実行から変更した内容で動きます。すでに実行中の回は前のタスクのまま終わります。",
+  "agent.routines.form.now": "今保存されている内容",
   "agent.routines.form.name": "名前",
   "agent.routines.form.instructions": "タスク",
   "agent.routines.form.instructionsHint": "回ごとにエージェントへ送る文です。",
