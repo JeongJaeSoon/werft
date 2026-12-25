@@ -351,6 +351,59 @@ describe("the work the Home tab shows a person", () => {
     expect(shown.scheduled).toHaveLength(2);
   }, 30_000);
 
+  test("what waits for its turn has no start", async () => {
+    const queued = await work(me, "Mine, queued");
+    await db
+      .delete(schema.attempts)
+      .where(eq(schema.attempts.sessionId, queued.id));
+    await db
+      .update(schema.turns)
+      .set({ status: "queued", startedAt: null, attemptId: null })
+      .where(eq(schema.turns.sessionId, queued.id));
+    await db
+      .update(schema.sessions)
+      .set({ status: "queued" })
+      .where(eq(schema.sessions.id, queued.id));
+    const shown = await workOf(me);
+    expect(
+      shown.running.find(({ sessionId }) => sessionId === queued.id)?.since,
+    ).toBeNull();
+  }, 30_000);
+
+  test("what was asked to stop is gone before it has ended, unless more waits", async () => {
+    const stopped = await work(me, "Mine, stopping");
+    const more = await work(me, "Mine, with more to do");
+    await client.exec("SET session_replication_role = replica");
+    for (const { id } of [stopped, more]) {
+      const [turn] = await db
+        .select({ id: schema.turns.id, attemptId: schema.turns.attemptId })
+        .from(schema.turns)
+        .where(eq(schema.turns.sessionId, id));
+      await db.insert(schema.controlIntents).values({
+        id: randomUUID(),
+        sessionId: id,
+        kind: "interrupt",
+        targetTurnId: turn?.id as number,
+        attemptId: turn?.attemptId as string,
+        receiptId: randomUUID(),
+        issuedAt: new Date(),
+      });
+    }
+    await db.insert(schema.turns).values({
+      sessionId: more.id,
+      sequence: 2,
+      message: "and this",
+      status: "queued",
+      channel: "slack",
+      requesterKind: "user",
+      requesterId: me.userId,
+    });
+    await client.exec("SET session_replication_role = origin");
+    const shown = (await workOf(me)).running.map(({ sessionId }) => sessionId);
+    expect(shown).toContain(more.id);
+    expect(shown).not.toContain(stopped.id);
+  }, 30_000);
+
   test("one who may answer for others is shown what names them, and what nobody else is there to answer", async () => {
     const calledIn = await work(
       other,

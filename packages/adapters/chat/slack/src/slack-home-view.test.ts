@@ -294,6 +294,19 @@ describe("the Home tab of a confirmed person", () => {
     expect(rows[5]?.accessory).toBeUndefined();
   });
 
+  test("work waiting for its turn is not said to have started", () => {
+    const drawn = view({
+      kind: "confirmed",
+      work: {
+        waiting: [],
+        running: [{ ...running, since: null }],
+        scheduled: [],
+      },
+      accounts: accountsOf(null),
+    });
+    expect(words(drawn)[1]).toEndWith("\n<#C0CS> · 차례를 기다리고 있어요");
+  });
+
   test("nothing someone wrote mentions anyone, links anywhere or breaks a line", () => {
     const drawn = view({
       kind: "confirmed",

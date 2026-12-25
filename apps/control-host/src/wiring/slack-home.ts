@@ -156,7 +156,7 @@ export function slackHome(
   async function running(caller: Caller, at: HomeAt): Promise<HomeRunning[]> {
     const sessions = await started(caller, at);
     const ids = sessions.map(({ id }) => id);
-    const [threads, since] = await Promise.all([
+    const [threads, open] = await Promise.all([
       places.threadsOf(at.agentId, ids),
       openTurnsSince(db, ids),
     ]);
@@ -169,14 +169,19 @@ export function slackHome(
       }))
         ? link.id
         : null;
+    // What was asked to stop leaves the list at the press, not once it ends.
+    const going = sessions.filter(({ id }) => !open.get(id)?.stopping);
     return Promise.all(
-      sessions.map(async (session) => {
+      going.map(async (session) => {
         const link = threads.get(session.id);
         return {
           sessionId: session.id,
           title: session.title,
           place: placeOf(link?.channelId),
-          since: since.get(session.id) ?? new Date(session.created_at),
+          since:
+            session.status === "queued"
+              ? null
+              : (open.get(session.id)?.since ?? new Date(session.created_at)),
           permalink: session.slack_permalink,
           webUrl: webUrl(session.id),
           stopLinkId: await stopLinkOf(session.id, link),

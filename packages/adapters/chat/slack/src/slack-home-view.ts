@@ -42,7 +42,8 @@ export type HomeRunning = {
   sessionId: string;
   title: string | null;
   place: HomePlace;
-  since: Date;
+  /** Since when it runs; null while it waits for its turn. */
+  since: Date | null;
   /** The Slack post it started from; null when it has none. */
   permalink: string | null;
   webUrl: string | null;
@@ -117,6 +118,7 @@ type HomeMessages = Readonly<{
   permissionFor: (title: string) => string;
   lookBack: string;
   once: (at: string) => string;
+  queued: string;
   elapsed: Readonly<
     Record<"now" | "minutes" | "hours" | "days", (count: number) => string>
   >;
@@ -186,6 +188,7 @@ export const SLACK_HOME_MESSAGES: Readonly<Record<UserLocale, HomeMessages>> = {
     permissionFor: (title) => `‘${title}’ 작업이 허락을 기다려요`,
     lookBack: "한 번 다시 보기",
     once: (at) => `${at}, 한 번`,
+    queued: "차례를 기다리고 있어요",
     elapsed: {
       now: () => "방금 시작했어요",
       minutes: (count) => `${count}분째`,
@@ -267,6 +270,7 @@ export const SLACK_HOME_MESSAGES: Readonly<Record<UserLocale, HomeMessages>> = {
     permissionFor: (title) => `「${title}」の作業が許可を待っています`,
     lookBack: "一度だけの見直し",
     once: (at) => `${at}、一度だけ`,
+    queued: "順番を待っています",
     elapsed: {
       now: () => "開始したばかりです",
       minutes: (count) => `${count}分経過`,
@@ -353,6 +357,7 @@ export const SLACK_HOME_MESSAGES: Readonly<Record<UserLocale, HomeMessages>> = {
     permissionFor: (title) => `“${title}” is waiting for permission`,
     lookBack: "One-time follow-up",
     once: (at) => `${at}, once`,
+    queued: "Waiting for its turn",
     elapsed: {
       now: () => "Just started",
       minutes: (count) => `${count} min so far`,
@@ -471,7 +476,8 @@ const placeText = (place: HomePlace, m: HomeMessages) =>
       ? m.dm
       : m.web;
 
-function elapsedText(since: Date, now: Date, m: HomeMessages): string {
+function elapsedText(since: Date | null, now: Date, m: HomeMessages): string {
+  if (since === null) return m.queued;
   const minutes = Math.floor((now.getTime() - since.getTime()) / 60_000);
   if (minutes < 1) return m.elapsed.now(0);
   if (minutes < 60) return m.elapsed.minutes(minutes);
