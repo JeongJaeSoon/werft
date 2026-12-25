@@ -771,6 +771,14 @@ function checkAuditExportKey(label: string, args: string[]): string[] {
   ) {
     fail("not a hook run between the ExternalSecret and migrate");
   }
+  const step = "packages/db/src/sessions/audit-export-key.ts";
+  if (
+    !JSON.stringify(migrate).includes(
+      `if [ -e ${step} ]; then bun run ${step}; fi`,
+    )
+  ) {
+    fail("migrate does not pass over the step in an image without its file");
+  }
   const readers: string[] = [];
   for (const m of renders[0] ?? []) {
     if (!m || m === first) continue;

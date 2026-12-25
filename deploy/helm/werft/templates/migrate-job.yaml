@@ -31,6 +31,9 @@ spec:
         - name: migrate
           image: {{ include "ap.image" (dict "root" . "name" "controlHost") }}
           imagePullPolicy: {{ .Values.images.pullPolicy }}
+          # An upgrade moves the egress proxy first, with this chart and the
+          # release before's control-host image, which may not have the last
+          # step's file.
           args:
             - sh
             - -c
@@ -40,7 +43,7 @@ spec:
               bun run --cwd packages/db db:migrate &&
               bun run packages/db/src/app-role.ts &&
               bun run apps/control-host/src/wiring/installation-config-carry.ts &&
-              bun run packages/db/src/sessions/audit-export-key.ts
+              if [ -e packages/db/src/sessions/audit-export-key.ts ]; then bun run packages/db/src/sessions/audit-export-key.ts; fi
           env:
             {{- include "ap.secretEnv" (dict "root" . "key" "DATABASE_URL") | nindent 12 }}
             # The apps' URL, read for its password. Optional here so that a
