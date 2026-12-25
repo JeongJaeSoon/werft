@@ -1367,13 +1367,18 @@ describe("routine store", () => {
   test("a keyed create makes one routine and its receipt; the key again answers it, with other words a conflict", async () => {
     const input = routineInput(world, { runTokenMax: 2_000_000 });
     const key = { idempotencyKey: "k-1", payloadHash: "hash-a" };
-    const made = await store.createAudited(input, { ...audit(), ...key });
+    const made = await store.createAudited(input, null, {
+      ...audit(),
+      ...key,
+    });
     const again = await store.createAudited(
       { ...input, id: crypto.randomUUID() },
+      null,
       { ...audit(), ...key },
     );
     const other = await store.createAudited(
       { ...input, id: crypto.randomUUID() },
+      null,
       { ...audit(), idempotencyKey: "k-1", payloadHash: "hash-b" },
     );
     if (made.outcome !== "created" || again.outcome !== "replayed") {

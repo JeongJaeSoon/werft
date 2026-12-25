@@ -8,12 +8,25 @@ import {
   parseAgentId,
   parseWorkspaceId,
 } from "@werft-ai/contracts";
-import { type Caller, workspaceMcpSubjectRef } from "@werft-ai/platform";
+import {
+  type Caller,
+  SecretKey,
+  workspaceMcpSubjectRef,
+} from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, asc, eq, isNull, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
-import { createApiConnection } from "../extensions/api-connections/api-connections.ts";
+import {
+  createApiConnection,
+  putApiConnectionKey,
+} from "../extensions/api-connections/api-connections.ts";
 import { createPostgresManagingTeamStore } from "../index.ts";
+import {
+  agentBudgetSpent,
+  budgetLimitOf,
+  budgetUsageOf,
+  saveBudgetLimit,
+} from "../limits/budget-accounts.ts";
 import type { Database } from "../queries.ts";
 import { createPostgresRoutineStore } from "../routines/routine-store.ts";
 import * as schema from "../schema.ts";
@@ -29,14 +42,18 @@ import {
   apiConnectionHosts,
   apiConnections,
   apiKeys,
+  budgetAccounts,
   catalogRepositories,
   egressBundleEntries,
   pendingRequests,
   receipts,
   routines,
+  turns,
+  workerCredentials,
   workspaceMcpConnections,
   workspaceMcpServers,
 } from "../schema.ts";
+import { createPostgresEgressForwardRead } from "../sessions/egress-forward.ts";
 import {
   type AskingWorld,
   askingSession,
@@ -270,7 +287,11 @@ async function connected(w: World) {
     repositories,
     named,
     teams,
-    keys: [await key(w, agentId), await key(w, agentId)],
+    // A second apart: they are listed oldest first.
+    keys: [
+      await key(w, agentId, { createdAt: new Date(Date.now() - 1_000) }),
+      await key(w, agentId),
+    ],
     routines: [(await routine(w)).id, (await routine(w)).id],
   } as const;
 }
@@ -464,6 +485,123 @@ describe("what a change of managing team takes along", () => {
     );
   });
 
+  test("[보안] a session that runs goes on, its next call to a cut address refused and to a kept one let out", async () => {
+    const w = await world();
+    const c = await connected(w);
+    // One without a value opens nothing.
+    for (const connectionId of c.secrets) {
+      const put = await db.transaction((tx) =>
+        putApiConnectionKey(
+          tx,
+          SecretKey.fromHex(randomBytes(32).toString("hex"), "TEST_KEY"),
+          {
+            workspaceId: parseWorkspaceId(w.workspaceId),
+            connectionId,
+            subject: { kind: "agent", agentId: parseAgentId(w.agentId) },
+            values: new Map([[1, `not-a-real-key-${connectionId}`]]),
+            setByUserId: null,
+          },
+        ),
+      );
+      expect(put.outcome).toBe("stored");
+    }
+    const { sessionId, attemptId } = await askingSession(
+      db,
+      w,
+      w.admin,
+      PERMISSION,
+    );
+    const [credential] = await db
+      .select({ tokenHash: workerCredentials.tokenHash })
+      .from(workerCredentials)
+      .where(
+        and(
+          eq(workerCredentials.attemptId, attemptId),
+          eq(workerCredentials.purpose, "egress_report"),
+        ),
+      );
+    if (!credential) throw new Error("the attempt has no report credential");
+    const read = createPostgresEgressForwardRead(db);
+    const calls = async () =>
+      Object.fromEntries(
+        await Promise.all(
+          [
+            "a.internal.example",
+            "b.internal.example",
+            "one.example.com",
+            "two.example.com",
+          ].map(async (host) => {
+            const { outcome } = await read.find({
+              ...credential,
+              host,
+              port: 443,
+              entryRules: true,
+              apiConnections: true,
+            });
+            return [host, outcome] as const;
+          }),
+        ),
+      );
+    expect(await calls()).toEqual({
+      "a.internal.example": "listed",
+      "b.internal.example": "listed",
+      "one.example.com": "listed",
+      "two.example.com": "listed",
+    });
+    await moved(w, firstOfEach(c));
+    expect(await calls()).toEqual({
+      "a.internal.example": "listed",
+      "b.internal.example": "unlisted",
+      "one.example.com": "listed",
+      "two.example.com": "unlisted",
+    });
+    expect(
+      await db
+        .select({ status: turns.status, attemptId: turns.attemptId })
+        .from(turns)
+        .where(eq(turns.sessionId, sessionId)),
+    ).toEqual([{ status: "running", attemptId }]);
+  });
+
+  test("the agent's monthly budget and what it spent this month go on, counted from no new start", async () => {
+    const w = await world();
+    const owner = { kind: "agent" as const, agentId: w.agentId };
+    await saveBudgetLimit(db, w.workspaceId, owner, { costUsd: 10 });
+    await db.insert(budgetAccounts).values({
+      id: randomUUID() as never,
+      workspaceId: w.workspaceId,
+      ownerKind: "agent",
+      ownerId: w.agentId,
+      periodStart: sql<string>`date_trunc('month', clock_timestamp() AT TIME ZONE 'UTC')::date`,
+      spentCostUsd: 7,
+    });
+    const spend = (costUsd: number) =>
+      db
+        .update(budgetAccounts)
+        .set({ spentCostUsd: sql`${budgetAccounts.spentCostUsd} + ${costUsd}` })
+        .where(eq(budgetAccounts.ownerId, w.agentId));
+    const month = async () => {
+      const limit = await budgetLimitOf(db, w.workspaceId, owner);
+      const { costUsd } = await budgetUsageOf(
+        db,
+        w.workspaceId,
+        owner,
+        limit ?? { costUsd: null, tokens: null },
+        () => sql`false`,
+      );
+      return {
+        limit: limit?.costUsd,
+        spent: costUsd.spent,
+        over: await agentBudgetSpent(db, w.workspaceId, w.agentId),
+      };
+    };
+    await moved(w);
+    expect(await month()).toEqual({ limit: 10, spent: 7, over: false });
+    // The new team's three are added to the former team's seven.
+    await spend(3);
+    expect(await month()).toEqual({ limit: 10, spent: 10, over: true });
+  });
+
   test("what the workspace opened to every agent, and another agent's own, stay", async () => {
     const w = await world();
     const { agentId: other } = await releaseAgent(
@@ -549,6 +687,50 @@ describe("what a change of managing team takes along", () => {
     });
     expect(await held(w)).toMatchObject({ named: [], teams: [] });
     expect((await reviewed(w)).removed_admins).toEqual([]);
+  });
+
+  test("[보안] a routine judged before the change is neither made nor turned on after it; one judged after is", async () => {
+    const w = await world();
+    const routineStore = createPostgresRoutineStore(db);
+    const old = await routine(w);
+    const audit = () => ({
+      principal: { ownerId: w.workspaceId },
+      receiptId: randomUUID(),
+    });
+    const make = (teamChangedAt: string | null) =>
+      routineStore.createAudited(
+        routineInput({ ...w, sessionId: "" }),
+        teamChangedAt,
+        { ...audit(), idempotencyKey: randomUUID(), payloadHash: "hash" },
+      );
+    const turnOn = async (teamChangedAt: string | null) => {
+      const result = await routineStore.moveAudited(
+        w.workspaceId,
+        old.id,
+        {
+          to: "on",
+          nextRunAt: old.nextRunAt,
+          makerChecked: true,
+          teamChangedAt,
+        },
+        audit(),
+      );
+      return typeof result === "string" ? result : result?.routine.state;
+    };
+    const before = await routineStore.teamChangedAt(w.agentId);
+    expect(before).toBeNull();
+    await moved(w);
+    expect((await make(before)).outcome).toBe("team_changed");
+    expect(await turnOn(before)).toBe("team_changed");
+    expect(await routinesOf(w.agentId)).toEqual([
+      "paused managing_team_changed",
+    ]);
+    const after = await routineStore.teamChangedAt(w.agentId);
+    expect((await make(after)).outcome).toBe("created");
+    expect(await turnOn(after)).toBe("on");
+    // Back with the first team, it is still another change.
+    await moved(w, {}, { teamId: w.from });
+    expect((await make(after)).outcome).toBe("team_changed");
   });
 
   test("going back to the first team connects nothing again", async () => {

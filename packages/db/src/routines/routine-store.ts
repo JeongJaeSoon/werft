@@ -68,7 +68,11 @@ import {
 import { rowsOf } from "../statement-rows.ts";
 import { writeSucceededReceipt } from "../succeeded-receipt.ts";
 import { emptyFindings } from "./look-around-channels.ts";
-import { routineTeamOf } from "./team-change-routines.ts";
+import {
+  lockedTeamStands,
+  routineTeamOf,
+  teamChangedAtOf,
+} from "./team-change-routines.ts";
 
 // The states each move may start from; any other move is refused.
 const ROUTINE_MOVES = {
@@ -342,6 +346,7 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
 
     holdOf: (routineId) => routineHoldOf(db, routineId),
     teamOf: (routineId) => routineTeamOf(db, routineId),
+    teamChangedAt: (agentId) => teamChangedAtOf(db, agentId),
 
     async find(workspaceId, routineId) {
       const [row] = rowsOf<RoutineRow>(
@@ -853,7 +858,7 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
       };
     },
 
-    createAudited: (input, audit) =>
+    createAudited: (input, teamChangedAt, audit) =>
       db.transaction(async (tx) => {
         const scope = createScope(
           input.workspaceId,
@@ -880,6 +885,9 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
             routine: routineOf(row),
             receiptId: existing.receiptId,
           };
+        }
+        if (!(await lockedTeamStands(tx, input.agentId, teamChangedAt))) {
+          return { outcome: "team_changed" as const };
         }
         const routine = await insertRoutine(tx, input, audit.principal);
         await insertAcceptance(
@@ -928,12 +936,11 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
         ) {
           return { routine: before, receiptId: null };
         }
-        if (move.to === "on") {
-          await tx.execute(
-            sql`SELECT 1 FROM agents WHERE id = ${before.agentId}::uuid FOR SHARE`,
-          );
-          const { changedAt } = await routineTeamOf(tx, routineId);
-          if (changedAt !== move.teamChangedAt) return "team_changed" as const;
+        if (
+          move.to === "on" &&
+          !(await lockedTeamStands(tx, before.agentId, move.teamChangedAt))
+        ) {
+          return "team_changed" as const;
         }
         const routine = await moveRoutine(
           tx,

@@ -190,7 +190,8 @@ function world(
   const summedSince: string[] = [];
   const saves: string[] = [];
   const holds = new Map<string, RoutineHold>();
-  // What a routine is judged under, and the change the store finds as it moves.
+  // What a routine, or an agent's next one, is judged under, and the change the
+  // store finds as it writes.
   const teams = new Map<string, RoutineTeam>();
   const stored = new Map<string, string>();
   const unused = () => {
@@ -232,8 +233,12 @@ function world(
       summedSince.push(new Date(since).toISOString());
       return { runs: 9, proposals: 3, started: 1, costUsd: "0.42" };
     },
-    createAudited: async (input, audit) => {
+    teamChangedAt: async (id) => teams.get(id)?.changedAt ?? null,
+    createAudited: async (input, teamChangedAt, audit) => {
       if (audit.idempotencyKey === "used") return { outcome: "conflict" };
+      if (teamChangedAt !== (stored.get(input.agentId) ?? null)) {
+        return { outcome: "team_changed" };
+      }
       const made = routine({ ...input, createdAt: NOW });
       created.push(made);
       return { outcome: "created", routine: made, receiptId: audit.receiptId };
@@ -534,6 +539,20 @@ describe("making a routine", () => {
       ),
     ).toBe("FORBIDDEN role");
     expect(asked).toEqual([startIn(BINDING, READER)]);
+    expect(created).toEqual([]);
+  });
+
+  test("[보안] the managing team changing between the judging and the making makes nothing", async () => {
+    const { service, created, stored } = world([startIn(BINDING, MAKER)]);
+    stored.set(AGENT, "2026-12-14 00:00:00.000001+00");
+    expect(
+      await outcome(
+        service.create(person(MAKER), AGENT, {
+          idempotencyKey: "k",
+          body: createBody(),
+        }),
+      ),
+    ).toBe("REVISION_CONFLICT");
     expect(created).toEqual([]);
   });
 

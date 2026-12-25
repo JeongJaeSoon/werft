@@ -56,6 +56,34 @@ export async function stopRoutinesOfTeam(
   ).map((row) => row.id);
 }
 
+/** `RoutineStore.teamChangedAt`. */
+export async function teamChangedAtOf(
+  db: Database,
+  agentId: string,
+): Promise<string | null> {
+  const [row] = rowsOf<{ changed_at: string }>(
+    await db.execute(sql`
+      SELECT c.changed_at::text AS changed_at FROM ${agentTeamChanges} c
+      WHERE c.agent_id = ${agentId}::uuid`),
+  );
+  return row?.changed_at ?? null;
+}
+
+/**
+ * Whether the agent's managing team is the one a routine was judged under, as
+ * of `changedAt`; its row is held, so a change waits for this transaction.
+ */
+export async function lockedTeamStands(
+  tx: Database,
+  agentId: string,
+  changedAt: string | null,
+): Promise<boolean> {
+  await tx.execute(
+    sql`SELECT 1 FROM agents WHERE id = ${agentId}::uuid FOR SHARE`,
+  );
+  return (await teamChangedAtOf(tx, agentId)) === changedAt;
+}
+
 /** `RoutineStore.teamOf`. */
 export async function routineTeamOf(
   db: Database,

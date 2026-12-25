@@ -186,7 +186,8 @@ export type RoutineCreateResult =
       routine: RoutineRecord;
       receiptId: string;
     }
-  | { outcome: "conflict" };
+  | { outcome: "conflict" }
+  | { outcome: "team_changed" };
 
 export type RoutineTurnOn = {
   to: "on";
@@ -305,6 +306,8 @@ export interface RoutineStore {
    */
   holdOf(routineId: string): Promise<RoutineHold | null>;
   teamOf(routineId: string): Promise<RoutineTeam>;
+  /** When the agent's managing team last changed; null when it never did. */
+  teamChangedAt(agentId: string): Promise<string | null>;
   /**
    * The `on` routines whose next run time has come, earliest first, `limit`
    * at most. Nothing is held: `claim` reads each again.
@@ -401,10 +404,13 @@ export interface RoutineStore {
   runSums(routineId: string, since: number): Promise<RoutineRunSums>;
   /**
    * `create` with a `create_routine` receipt, once per idempotency key: the
-   * key again with the same payload answers the routine it made.
+   * key again with the same payload answers the routine it made. It was judged
+   * as of `teamChangedAt`: `team_changed` when the agent's managing team
+   * changed since, nothing made.
    */
   createAudited(
     input: RoutineCreateInput,
+    teamChangedAt: string | null,
     audit: RoutineCreateAudit,
   ): Promise<RoutineCreateResult>;
   /**

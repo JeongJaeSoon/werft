@@ -56,6 +56,7 @@ always_with:
       - packages/db/src/action/pull-request-schedule-barriers.integration.test.ts
       - packages/db/src/claim-replay.integration.test.ts
       - packages/db/src/conversations/web-input-turn-locks.integration.test.ts
+      - packages/db/src/managing-team-overlap.integration.test.ts
       - packages/db/src/retire-catalog-mcp-locks.integration.test.ts
       - packages/db/src/scheduler/launch-plans.integration.test.ts
       - packages/db/src/scheduler/scheduler-store.integration.test.ts

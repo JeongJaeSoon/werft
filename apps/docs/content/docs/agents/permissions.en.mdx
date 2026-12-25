@@ -213,6 +213,7 @@ The agent's settings go over as they are. Connections, API keys and separately a
 | Audit records | Stay | Admins only | Admins only |
 
 - A connection or key someone adds after the dialog opened is cut too. Everything not picked is cut, and the change and the cutting happen together or not at all.
+- A turn started with a revoked API key, or by someone who can no longer use the agent, stops even while it runs.
 - A secret that goes over takes the addresses it goes to with it, and one that is cut loses them with it.
 - If someone in the new team, or the new team itself, was added separately, that entry goes away. They keep administering the agent through the responsible team.
 - After the change, the top of the Access tab lists what the new team should check. It goes away once the cut connections and repositories and the paused routines have all been checked. The value of a cut secret is not kept, so enter it again to reconnect.

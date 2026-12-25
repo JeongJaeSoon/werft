@@ -154,6 +154,13 @@ const runChannels = ({
         : { state: "waiting", reason: null }),
   }));
 
+/** What was judged was judged for a team that manages the agent no more. */
+const TEAM_CHANGED = () =>
+  new SessionServiceError(
+    "REVISION_CONFLICT",
+    "The agent's managing team changed meanwhile; try again",
+  );
+
 /**
  * `readable`: the caller may read the agent; a start-only caller gets no
  * instructions or places. `guest`: a Slack guest, who is not told of the
@@ -688,6 +695,7 @@ export function createRoutineService(deps: {
     ): Promise<{ created: boolean; response: RoutineReceiptResponse }> {
       const agentId = rawAgentId.toLowerCase();
       const { body } = input;
+      const teamChangedAt = await store.teamChangedAt(agentId);
       const place = await channelOf(caller, agentId, body.binding_id);
       if (body.kind === "look_around") {
         // Its places are for those who see the agent: refused before they
@@ -749,6 +757,7 @@ export function createRoutineService(deps: {
           sources,
           nextRunAt: first,
         },
+        teamChangedAt,
         {
           ...audit(caller),
           idempotencyKey: input.idempotencyKey,
@@ -761,6 +770,7 @@ export function createRoutineService(deps: {
           "This Idempotency-Key was used with a different body",
         );
       }
+      if (made.outcome === "team_changed") throw TEAM_CHANGED();
       const view = await viewFor(caller, agentId);
       return {
         created: made.outcome === "created",
@@ -983,12 +993,7 @@ export function createRoutineService(deps: {
       move,
       audit(caller),
     );
-    if (result === "team_changed") {
-      throw new SessionServiceError(
-        "REVISION_CONFLICT",
-        "The agent's managing team changed meanwhile; try again",
-      );
-    }
+    if (result === "team_changed") throw TEAM_CHANGED();
     if (result === null || result.routine.state === "deleted") {
       throw NOT_FOUND();
     }
