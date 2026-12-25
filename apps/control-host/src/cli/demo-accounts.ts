@@ -1,4 +1,4 @@
-import { randomBytes, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import {
   PASSWORD_MIN_LENGTH,
   passwordSchema,
@@ -23,6 +23,7 @@ import {
   INVITE_TTL_MS,
   managingWrite,
 } from "@werft-ai/platform";
+import { mint } from "@werft-ai/system";
 import { and, asc, eq, isNull, sql } from "drizzle-orm";
 import {
   generateWebSessionToken,
@@ -177,9 +178,7 @@ export async function seedDemoAccounts(
         );
         if ((await countUsers(tx)) > 0) return false;
         // The seed is its own setup link, issued and spent in this transaction.
-        const setupTokenHash = hashWebSessionToken(
-          randomBytes(32).toString("base64url"),
-        );
+        const setupTokenHash = hashWebSessionToken(mint("setupToken"));
         await issueSetupLink(tx, {
           id: randomUUID(),
           tokenHash: setupTokenHash,
