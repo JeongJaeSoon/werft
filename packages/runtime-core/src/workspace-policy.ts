@@ -165,7 +165,7 @@ export type WorkspacePolicy = {
      * name that ends in both asks (`.env.acme-prod`).
      */
     joiners: string[];
-    /** The other ends that ask. A name with none of them is judged. */
+    /** The other ends that ask, in a shell line and of the Read tool. */
     ends: string[];
     /**
      * What the shell completes a line with (`\*` is a literal star). A line

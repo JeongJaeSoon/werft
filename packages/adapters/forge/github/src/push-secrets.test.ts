@@ -280,6 +280,25 @@ describe("a push is not sent when a commit in it holds a secret", () => {
     );
   }, 30_000);
 
+  test("in files no session may read, of which only the one whose name holds a secret is not named", async () => {
+    const own = await repository();
+    await own.commit({
+      [`${own.secret}/.env.prod`]: "PORT=1\n",
+      "app/.env.prod": "PORT=2\n",
+      "server.pem": "x\n",
+    });
+    const at = await own.short("HEAD");
+    const { result } = await own.push();
+    if (result.status !== "refused") throw new Error("sent");
+    expect([...(result.files ?? [])].sort()).toEqual([
+      `[a file whose name is withheld] (secret file name, commit ${at})`,
+      `app/.env.prod (secret file name, commit ${at})`,
+      `server.pem (secret file name, commit ${at})`,
+      `the name of a file (test-secret, commit ${at})`,
+    ]);
+    expect(JSON.stringify(result).includes(own.secret)).toBe(false);
+  }, 30_000);
+
   test("in a file of any name kept from sessions, new, changed or renamed to one, and in no other", async () => {
     const names = [
       ".env.prod",

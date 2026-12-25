@@ -141,11 +141,12 @@ const ENV_LINES_IN_AUTO = [
 /** A refused name's word at the end of a longer name, joined to the rest. */
 const heldEnds = (word: string) =>
   envFiles.joiners.map((joiner) => `${refused.envFile}*${joiner}${word}`);
+/** The other ends that ask: one list for a shell line and the Read tool. */
+const OTHER_ENDS = envFiles.ends.map((end) => `${refused.envFile}*${end}`);
 /**
  * What auto asks of a name written out: one rule for a line and a name, not
  * one for each way a name may start, so that all the rules together stay
- * within a set size (`judged-groups.integration.test.ts` holds it). A shell
- * rule minds the case, so a word is here as it is usually written.
+ * within a set size (`judged-groups.integration.test.ts` holds it).
  */
 const ENV_NAME_ASKS_IN_AUTO = [
   ...envFiles.starts.map((start) => `${start}*`),
@@ -155,7 +156,7 @@ const ENV_NAME_ASKS_IN_AUTO = [
       ...heldEnds(`${word.charAt(0).toUpperCase()}${word.slice(1)}`),
       `${refused.envFile}.*${word.toUpperCase()}`,
     ]),
-    ...envFiles.ends.map((end) => `${refused.envFile}*${end}`),
+    ...OTHER_ENDS,
   ].flatMap((name) => [name, ...NAME_ENDS.map((after) => `${name}${after}*`)]),
 ].flatMap((name) => ENV_LINES_IN_AUTO.map((line) => `${line}${name}`));
 
@@ -190,8 +191,8 @@ function expansionAsks(pattern: string): string[] {
  * A pattern on a secret's name: refused, except that a name that only starts
  * with `envFile` (a sample such as `.env.example`) still asks, since the
  * shell rule syntax cannot leave the samples out of a refusal. In auto a line
- * written out asks by its name's last word, so a sample and a name nobody
- * listed are judged; one the shell completes asks as outside auto.
+ * written out asks by its name's last word, so that a sample does not; one
+ * the shell completes asks as outside auto.
  */
 function splitSecretNamed(
   patterns: string[],
@@ -227,12 +228,12 @@ const ENV_EDIT_ASKS_IN_AUTO = [
 ];
 
 /**
- * The Read tool on a name that ends as a refused one does. Relative to the
- * session's directory too, so that no rule repeats its path.
+ * The Read tool on a name that ends as one a shell line asks for. Relative to
+ * the session's directory too, so that no rule repeats its path.
  */
-const ENV_READ_ASKS = heldEnvWords()
-  .flatMap(heldEnds)
-  .map((name) => `Read(**/${name})`);
+const ENV_READ_ASKS = [...heldEnvWords().flatMap(heldEnds), ...OTHER_ENDS].map(
+  (name) => `Read(**/${name})`,
+);
 
 /** The secrets the read patterns name, as paths under a root for `Read`. */
 function secretReadPaths(root: string): string[] {
