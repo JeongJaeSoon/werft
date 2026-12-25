@@ -436,7 +436,7 @@ export const fromTurns = (as: "ot" | "t") => sql`FROM ${turns} ${sql.raw(as)}`;
  * Whether the platform runs the outer statement's cut-off turn `as` again by
  * itself: a `retry` turn goes on from it (cut-turn-retry.ts).
  */
-export const turnRunAgain = (as: '"turns"' | "ot" | "t") =>
+const turnRunAgain = (as: '"turns"' | "ot" | "t") =>
   sql<boolean>`EXISTS (SELECT 1 FROM turns rt
     WHERE rt.session_id = ${sql.raw(as)}.session_id
       AND rt.prepended_turn = ${sql.raw(as)}.sequence

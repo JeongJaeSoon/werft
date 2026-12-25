@@ -5,6 +5,8 @@ import {
   effectiveGitHubPolicy,
   GITHUB_FEATURES_NONE,
   type RuntimeConfig,
+  TURN_STORAGE_UNAVAILABLE_REASON,
+  TURN_WORKER_GONE_REASON,
   type WorkerCapabilities,
 } from "@werft-ai/contracts";
 import {
@@ -19,6 +21,7 @@ import { agentGitHubSettingsOf } from "../github/index.ts";
 import {
   createPostgresEgressForwardBinding,
   createPostgresSessionReader,
+  createPostgresSessionUnitOfWork,
   createPostgresWorkspaceMcpEgressStore,
 } from "../index.ts";
 import * as schema from "../schema.ts";
@@ -586,6 +589,75 @@ describe("a workspace server only the person's own account was connected to, whi
     const third = await poll(second.worker);
     expect(third.input?.message).toBe("third input");
     expect(await scene.said()).toEqual({ 2: LINE });
+  });
+
+  describe("of a turn that ended with a notice alone, not run again,", () => {
+    /** Its first turn cut off with the line kept, and no turn after it. */
+    async function endedWithNotice() {
+      const scene = await signedOutScene("needs_reauth");
+      const first = await scene.claimed();
+      await poll(first.worker);
+      expect(await scene.said()).toEqual({ 1: LINE });
+      await confirmExecutionGone(db, first.worker.executionId);
+      await db.update(schema.sessions).set({ restoreRetryAt: null });
+      expect(
+        await db
+          .select({
+            status: schema.turns.status,
+            reason: schema.turns.terminalReason,
+          })
+          .from(schema.turns),
+      ).toEqual([{ status: "failed", reason: TURN_WORKER_GONE_REASON }]);
+      const next = async () => {
+        const { worker } = await scene.claimed();
+        expect((await poll(worker)).input?.turn_id).toBe("2");
+        return worker;
+      };
+      return { ...scene, next };
+    }
+
+    test("is said on the turn that continues it, once", async () => {
+      const scene = await endedWithNotice();
+      const { outcome } = await createPostgresSessionUnitOfWork(
+        db,
+      ).appendInputAtomic({
+        principal: scene.by,
+        sessionId: scene.sessionId,
+        idempotencyKey: randomUUID(),
+        payloadHash: "continue:1",
+        message: "",
+        continueTurn: 1,
+        limits: { storageLimitBytes: 1e15 },
+      });
+      expect(outcome).toBe("accepted");
+      await scene.send();
+      const worker = await scene.next();
+      expect(await scene.said()).toEqual({ 2: LINE });
+
+      await finishTurn(gateway, worker, "2", false);
+      await scene.send("third input");
+      expect((await poll(worker)).input?.message).toBe("third input");
+      expect(await scene.said()).toEqual({ 2: LINE });
+    });
+
+    test.each([TURN_WORKER_GONE_REASON, TURN_STORAGE_UNAVAILABLE_REASON])(
+      "is said on the turn of the next message instead (%s)",
+      async (terminalReason) => {
+        const scene = await endedWithNotice();
+        await db.update(schema.turns).set({ terminalReason });
+        await scene.send("second input");
+        await scene.next();
+        expect(await scene.said()).toEqual({ 2: LINE });
+      },
+    );
+
+    test("is said on neither once they signed in again", async () => {
+      const scene = await endedWithNotice();
+      await scene.signIn(2);
+      await scene.send("second input");
+      await scene.next();
+      expect(await scene.said()).toEqual({});
+    });
   });
 
   test("is said to nobody while the account works, nor once others may read the session", async () => {

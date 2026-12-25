@@ -1,9 +1,11 @@
 import {
   canonicalJsonOfJson,
+  LOST_WORKER_TURN_REASONS,
   RELEASE_UNAPPLIED_REASONS,
   type ReleaseUnappliedReason,
   type RuntimeKind,
   type SessionExtension,
+  TURN_STORAGE_UNAVAILABLE_REASON,
   type WorkspaceMcpStart,
 } from "@werft-ai/contracts";
 import {
@@ -12,7 +14,7 @@ import {
   type SkillCallingOf,
   sessionExtensionsOf,
 } from "@werft-ai/platform";
-import { and, asc, eq, isNotNull, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import {
   type SessionStarts,
@@ -42,7 +44,6 @@ import {
 } from "./session-spec-pin.ts";
 import type { SessionThreadNotices } from "./thread-notices.ts";
 import { queuedTurnLimitedOn } from "./turn-caller-limit.ts";
-import { turnRunAgain } from "./turn-projections.ts";
 import { sameWorkspaceMcpServers } from "./workspace-mcp-egress.ts";
 
 const held = alias(agentReleases, "held_release");
@@ -183,11 +184,18 @@ async function previewMcpStart(
   return moved ?? null;
 }
 
+/** Of a failed turn: its thread is sent a notice in place of an answer. */
+const NOTICE_ALONE_REASONS = [
+  ...LOST_WORKER_TURN_REASONS,
+  TURN_STORAGE_UNAVAILABLE_REASON,
+];
+
 /**
  * Keeps on the turn about to start the servers its person has to sign in to
  * again before the session has them, for the line under its answer: each once
- * in the session until they do, which makes the connection another. A turn cut
- * off and run again has no answer for it to stand under, so it moves on.
+ * in the session until they do, which makes the connection another. A turn its
+ * worker was lost under is told of by a notice alone, with no line under it:
+ * what it kept was not said, and is the next one's to say while still due.
  */
 async function sayWhereToSignIn(
   tx: Database,
@@ -195,8 +203,7 @@ async function sayWhereToSignIn(
   turnId: number | undefined,
   start: WorkspaceMcpStart | null,
 ): Promise<void> {
-  const due = start?.sign_in_again ?? [];
-  if (turnId === undefined || due.length === 0) return;
+  if (turnId === undefined) return;
   const kepts = and(
     eq(turns.sessionId, sessionId),
     isNotNull(turns.signInAgain),
@@ -204,7 +211,15 @@ async function sayWhereToSignIn(
   await tx
     .update(turns)
     .set({ signInAgain: null })
-    .where(and(kepts, turnRunAgain('"turns"')));
+    .where(
+      and(
+        kepts,
+        eq(turns.status, "failed"),
+        inArray(turns.terminalReason, NOTICE_ALONE_REASONS),
+      ),
+    );
+  const due = start?.sign_in_again ?? [];
+  if (due.length === 0) return;
   const before = await tx
     .select({ turnId: turns.id, servers: turns.signInAgain })
     .from(turns)
