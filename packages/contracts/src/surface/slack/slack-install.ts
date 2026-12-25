@@ -9,6 +9,7 @@ import {
   receiptIdSchema,
   timestampSchema,
 } from "../../shared/index.ts";
+import { slackAppApprovalReturnSchema } from "./slack-app-approvals.ts";
 import { slackAppSchema } from "./slack-apps.ts";
 
 /**
@@ -96,6 +97,8 @@ export const completeSlackInstallResponseSchema = z
     finalized: z.boolean(),
     /** What those steps left for a person to do. */
     warnings: z.array(slackFinalizeWarningSchema),
+    /** Where the approval was started from; null for a first install. */
+    return_to: slackAppApprovalReturnSchema.nullable(),
   })
   .strict();
 
