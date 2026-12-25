@@ -3,6 +3,7 @@ import type { ReceiptRead } from "@werft-ai/contracts";
 import {
   agentRefsOf,
   maskAgentRefs,
+  onAnothersKey,
   targetsHidden,
 } from "./receipt-agent-refs.ts";
 
@@ -69,6 +70,40 @@ test("a skill switch that moved the skill masks the agents it took it from", () 
     action: "on",
     detached: { required: ["kept"], optional: [] },
   });
+});
+
+test("a person's key is another's to all but its owner, and to all when no owner is named", () => {
+  const [owner, other] = ["user-owner", "user-other"];
+  const onKey = (over: Partial<ReceiptRead>) =>
+    receipt({
+      operation: "revoke_api_key",
+      target_ref: {
+        resource: { kind: "api_key", id: "key-1" },
+        workspace_id: null,
+      },
+      ...over,
+    });
+  const by = (id: string) => ({
+    principal: { kind: "user" as const, id },
+    actor_user_id: id,
+    agent_id: null,
+  });
+  const own = onKey({ actor: by(owner), result: { agent_id: null } });
+  const byAdmin = onKey({
+    actor: by(other),
+    result: { agent_id: null, owner_user_id: owner },
+  });
+  const nobodys = onKey({ result: null });
+  const agents = onKey({ actor: by(other), result: { agent_id: AGENT } });
+  const told = [own, byAdmin, nobodys, agents].map((one) =>
+    [owner, other, null].map((reader) => !onAnothersKey(one, reader)),
+  );
+  expect(told).toEqual([
+    [true, false, false],
+    [true, false, false],
+    [false, false, false],
+    [true, true, true],
+  ]);
 });
 
 test("a result that is not an object comes back as it is", () => {

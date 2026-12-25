@@ -641,6 +641,12 @@ export function metricFamilies(snapshot: PlatformMetricsSnapshot): Family[] {
       samples: [{ labels: {}, value: snapshot.overheardUnlistenedDropped }],
     },
     {
+      name: "conversation_malformed_answers_total",
+      type: "counter",
+      help: "Judgment and channel summary calls whose answer was not in the shape asked for, those asked again included.",
+      samples: [{ labels: {}, value: snapshot.malformedAnswers }],
+    },
+    {
       name: "conversation_repository_reads_total",
       type: "counter",
       help: "Repository reads by agents' own conversation turns, by tool and outcome: read, or the reason it was refused (such as private_repository, repository_not_allowed or unavailable).",

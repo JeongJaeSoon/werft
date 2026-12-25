@@ -54,6 +54,7 @@ import {
   type PullRequestStore,
   type ScheduleRef,
 } from "../ports/pull-requests.ts";
+import { scanSettingsHold } from "./merge-scan-settings.ts";
 import { createAdminClose } from "./pull-request-admin-close.ts";
 import {
   createPullRequestBodyBuilder,
@@ -1162,6 +1163,15 @@ export function createPullRequestService(
               before,
               `The base branch \`${before.base}\` is the head of another open pull request, and merging would merge that one too.`,
             ),
+          );
+        }
+        const held = await scanSettingsHold(forge, pullRequest.number, before);
+        if (held !== null) {
+          return await refuse(
+            "merge_blocked",
+            fields,
+            undefined,
+            mergeBlockedDetails(before, held),
           );
         }
         const { id, defaultBranch } = await forge.getRepository();

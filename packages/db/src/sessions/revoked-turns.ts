@@ -44,6 +44,7 @@ const submitted = and(
  * Whether the person or key behind the attempt's newest turn could still ask
  * for it, for a credential lent before `interruptRevokedTurns` reaches the
  * turn or after it ended. True for a turn no person or key asked for.
+ * `turnId` names one of its turns (`turns.id`) instead of the newest.
  */
 export async function attemptAskerStands(
   db: Database,
@@ -52,6 +53,7 @@ export async function attemptAskerStands(
     attemptId: string;
     workspaceId: string;
     agentId: string;
+    turnId?: number;
   },
 ): Promise<boolean> {
   const [turn] = await db
@@ -67,6 +69,7 @@ export async function attemptAskerStands(
       and(
         eq(turns.sessionId, attempt.sessionId),
         eq(turns.attemptId, attempt.attemptId),
+        attempt.turnId === undefined ? undefined : eq(turns.id, attempt.turnId),
       ),
     )
     .orderBy(desc(turns.sequence))
