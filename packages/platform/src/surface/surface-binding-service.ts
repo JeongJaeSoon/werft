@@ -8,6 +8,7 @@ import {
   type PutSlackBindingResponse,
   type ReenableSlackBindingRequest,
   type ReenableSlackBindingResponse,
+  type RemoveSlackBindingResponse,
   type ResolveSlackBindingRequest,
   type ResolveSlackBindingResponse,
   type RoutineChannelRefusal,
@@ -528,6 +529,32 @@ export function createSurfaceBindingService(deps: {
       return {
         surface_binding_id: result.bindingId,
         receipt_id: result.outcome === "ended" ? result.receiptId : null,
+      };
+    },
+
+    /** Takes a channel Slack deleted off the agent's list. */
+    async removeSlackBinding(
+      caller: Caller,
+      agentId: string,
+      bindingId: string,
+    ): Promise<RemoveSlackBindingResponse> {
+      await permitted(caller, agentId);
+      const result = accepted(
+        await store.removeGone({
+          principal: caller,
+          workspaceId: caller.ownerId,
+          agentId,
+          bindingId,
+        }),
+        { conflict: () => bindingError("REVISION_CONFLICT", "notGone") },
+      );
+      // An outcome the store does not name is taken as a lost membership.
+      if (result.outcome !== "removed" && result.outcome !== "replayed") {
+        throw ACTOR_INACTIVE();
+      }
+      return {
+        surface_binding_id: result.bindingId,
+        receipt_id: result.outcome === "removed" ? result.receiptId : null,
       };
     },
 

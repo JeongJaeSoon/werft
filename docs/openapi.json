@@ -79759,6 +79759,33 @@
         ],
         "additionalProperties": false
       },
+      "RemoveSlackBindingResponse": {
+        "type": "object",
+        "properties": {
+          "surface_binding_id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "receipt_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "surface_binding_id",
+          "receipt_id"
+        ],
+        "additionalProperties": false
+      },
       "SearchSlackChannelsResponse": {
         "type": "object",
         "properties": {
@@ -171529,6 +171556,294 @@
         }
       }
     },
+    "/v1/agents/{id}/slack-bindings/{binding_id}": {
+      "delete": {
+        "operationId": "removeSlackBinding",
+        "tags": [
+          "Agents"
+        ],
+        "summary": "Take a deleted Slack channel off the agent's list",
+        "description": "Only for a binding that is `gone`: Slack deleted its channel, or no longer finds it. The binding is revoked and leaves `GET /v1/agents/{id}/slack-bindings`; what the agent answered there and the channel's sessions are kept, read by the same people as before, and posts still waiting to be sent there are cancelled. Any other binding answers 409 REVISION_CONFLICT with `details.reason_code` `not_gone`: set it `off` instead. Taking it off again answers the same id with a null `receipt_id`. If the bot joins the channel after all, the channel is bound anew. Admins and the agent's admins; API keys are refused. Writes a `set_surface_binding` receipt with the reason `removed_from_list`.\n\n**Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.",
+        "security": [
+          {
+            "cookieSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The agent's id.",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
+          },
+          {
+            "name": "binding_id",
+            "in": "path",
+            "required": true,
+            "description": "The Slack binding's id.",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
+          },
+          {
+            "name": "X-Requested-With",
+            "in": "header",
+            "required": false,
+            "description": "Required with a cookie session: the literal `werft-web`.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "werft-web"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Off the list, and the receipt; a null receipt when it was off already.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "example": {
+                  "surface_binding_id": "019a0000-0000-7000-8000-0000000000d1",
+                  "receipt_id": "019a0000-0000-7000-8000-0000000000e2"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/RemoveSlackBindingResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "- `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "UNAUTHORIZED"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "- `FORBIDDEN`: CSRF: the request lacks `X-Requested-With: werft-web` or is cross-site (`Sec-Fetch-Site`, `Origin`). Credential: a signed-in web session is required (`details.reason_code` `web_session_required`). Permission: where the description names who may call it, the signed-in member is not one of them.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "FORBIDDEN"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "- `NOT_FOUND`: The resource does not exist, its id is malformed, or it belongs to another owner. All three answer the same, so a response never reveals whether someone else's resource exists.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "NOT_FOUND"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "408": {
+            "description": "- `REQUEST_TIMEOUT`: The request body did not arrive in full within 15 seconds. The connection is closed; resend the request (with the same `Idempotency-Key`).",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "REQUEST_TIMEOUT"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "- `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "REVISION_CONFLICT"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "description": "- `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/RetryAfter"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "BACKEND_UNAVAILABLE"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/agents/{id}/slack-bindings/{binding_id}/reenable": {
       "post": {
         "operationId": "reenableSlackBinding",
@@ -204688,7 +205003,7 @@
           "Limits & receipts"
         ],
         "summary": "How a period's model calls went, and what each filter keeps",
-        "description": "Counts the model calls of a period by how they ended, with their tokens and the wait for the first response, in `buckets` in order; a part picked with `from` and `to` is one bucket. `scope=me` is the calls of the sessions the caller started and the conversation calls made for them; `scope=all` adds those of every agent whose usage the caller may read, which for the workspace's admins is every agent. Either way, a call of a session or conversation the caller may not see is in no figure, filter value or list, and nothing says it was left out: these figures can be lower than those of `GET /v1/usage/summary`.\n\n`period` ends with the bucket that is under way: `1h` has 12 of five minutes, `6h` 24 of fifteen minutes, `24h` 24 of an hour, `7d` 28 of six hours and `30d` 30 of a day, all cut on UTC. `from` and `to` go together and pick a part of it, no longer than the period. A call belongs to the time it ended at. Each filter may be repeated, and keeps the calls with any of its values; `q` is looked for in the names of the model, connection, agent, session and channel, whatever the case. An agent whose name `GET /v1/sessions` does not give the caller is here without its name and id, with `agent_hidden`: its calls count, and a filter, a text or a number of it finds what one that does not exist would.\n\n`results` counts by the result a person is shown: `succeeded`, four kinds of failure (`busy`, `refused`, `model_error`, `interrupted`), `stopped` by a person, and `unknown` for a call nothing said the end of. The last two are of no success or failure rate. `first_response` is the median and the 95th percentile of the time until the provider's answer began, to ten milliseconds, or to a tenth of a second for `30d`. `filters` counts, for each filter, what each of its values would keep under the other filters; a value the others leave nothing of has empty `results`. `period_call_count` is the period's, whatever the filters. `recorded_since` is the hour of the workspace's first recorded call, the same for every caller and filter, and null while there is none. It changes nothing.\n\n**Auth:** console only (cookie session); not for external callers; scope `sessions:read`.",
+        "description": "Counts the model calls of a period by how they ended, with their tokens and the wait for the first response, in `buckets` in order; a part picked with `from` and `to` is one bucket. `scope=me` is the calls of the sessions the caller started and the conversation calls made for them; `scope=all` adds those of every agent whose usage the caller may read, which for the workspace's admins is every agent. Either way, a call of a session or conversation the caller may not see is in no figure, filter value or list, and nothing says it was left out: these figures can be lower than those of `GET /v1/usage/summary`.\n\n`period` ends with the bucket that is under way: `1h` has 12 of five minutes, `6h` 24 of fifteen minutes, `24h` 24 of an hour, `7d` 28 of six hours and `30d` 30 of a day, all cut on UTC. `from` and `to` go together and pick a part of it, no longer than the period. A call belongs to the time it ended at. Each filter may be repeated, and keeps the calls with any of its values; `q` is looked for in the names of the model, connection, agent, session and channel, whatever the case. An agent whose name `GET /v1/sessions` does not give the caller is here without its name and id, with `agent_hidden`: its calls count, and a filter, a text or a number of it finds what one that does not exist would.\n\n`results` counts by the result a person is shown: `succeeded`, four kinds of failure (`busy`, `refused`, `model_error`, `interrupted`), `stopped` by a person, and `unknown` for a call nothing said the end of. The last two are of no success or failure rate. `first_response` is the median and the 95th percentile of the time until the provider's answer began, to ten milliseconds, or to a tenth of a second for `30d`. `filters` counts, for each filter, what each of its values would keep under the other filters; a value the others leave nothing of has empty `results`. `period_call_count` is the period's, whatever the filters but `q`, `session_id` and `conversation_id`. `recorded_since` is the hour of the workspace's first recorded call, the same for every caller and filter, and null while there is none. It changes nothing.\n\n**Auth:** console only (cookie session); not for external callers; scope `sessions:read`.",
         "x-scope": "sessions:read",
         "security": [
           {
@@ -206101,7 +206416,7 @@
           "Limits & receipts"
         ],
         "summary": "Find model calls by a number",
-        "description": "The calls a number names, newest first, whatever their period: the id of a call, a session, a conversation turn, an attempt or an agent, or the provider's own request id. An execution's id is looked for only for the workspace's admins. `found` says what the number is of. A number whose calls the caller may not see answers exactly as one that names none: `found` is null and `items` empty. A monitoring trace id finds nothing. It changes nothing.\n\n**Auth:** console only (cookie session); not for external callers; scope `sessions:read`.",
+        "description": "The calls a number names, newest first, whatever their period: the id of a call or its first eight characters, or the id of a session, a conversation turn, an attempt or an agent, or the provider's own request id. An execution's id is looked for only for the workspace's admins. `found` says what the number is of. A number whose calls the caller may not see answers exactly as one that names none: `found` is null and `items` empty. A monitoring trace id finds nothing. It changes nothing.\n\n**Auth:** console only (cookie session); not for external callers; scope `sessions:read`.",
         "x-scope": "sessions:read",
         "security": [
           {

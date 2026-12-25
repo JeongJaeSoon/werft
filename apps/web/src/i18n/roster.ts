@@ -95,7 +95,7 @@ export const rosterJa: Record<keyof typeof rosterKo, string> = {
   "roster.panelClose": "閉じる",
   "roster.active": "未完了のセッション {count}",
   "roster.openChat": "会話を開く",
-  "roster.openChatOff": "このエージェントは個人の会話を受け付けていません。",
+  "roster.openChatOff": "このエージェントは1対1の会話を受け付けていません。",
   "roster.openDetail": "詳細を見る",
   "roster.model": "モデル",
   "roster.team": "担当チーム",

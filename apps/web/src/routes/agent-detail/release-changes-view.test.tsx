@@ -1,0 +1,96 @@
+import { afterEach, describe, expect, test } from "bun:test";
+import { setupDom } from "@werft-ai/ui/test-support/dom";
+import type { Locale } from "../../i18n/i18n.tsx";
+import type { ReleaseChange } from "./release-changes.ts";
+
+// The DOM has to exist before the ui kit and Testing Library load.
+const { cleanup, render } = await setupDom();
+const { I18nProvider } = await import("../../i18n/i18n.tsx");
+const { ReleaseChangeList } = await import("./release-changes-view.tsx");
+
+afterEach(cleanup);
+
+const shown = (changes: readonly ReleaseChange[], locale: Locale = "ko") => {
+  const { container } = render(
+    <I18nProvider locale={locale}>
+      <ReleaseChangeList
+        changes={changes}
+        beforeLabel="before"
+        afterLabel="after"
+      />
+    </I18nProvider>,
+  );
+  return container.textContent ?? "";
+};
+
+const value = (
+  path: string,
+  before: string | null,
+  after: string | null,
+): ReleaseChange => ({
+  area: path.startsWith("tool_policy") ? "tools" : "settings",
+  field: { path },
+  kind: "value",
+  before,
+  after,
+});
+
+const CHANGES: readonly ReleaseChange[] = [
+  value("permission_mode", "default", "auto"),
+  value("provider.kind", "anthropic", "gateway"),
+  value("project_settings.claude_md", "false", "true"),
+  value("tool_policy.default.builtin", "allow", "ask"),
+  value("tool_policy.default.mcp", "ask", "deny"),
+  value("github.features.workflows", "false", "true"),
+  value("github.features.merge", "true", "false"),
+  {
+    area: "tools",
+    field: { key: "toolPolicy" },
+    kind: "list",
+    added: ["mcp__docs__search: ask"],
+    removed: ["Bash: allow"],
+  },
+  {
+    area: "settings",
+    field: { key: "language" },
+    kind: "value",
+    before: "ko",
+    after: "ja",
+  },
+];
+
+describe("the compared settings", () => {
+  test("a setting and its value read as on the settings' own screens", () => {
+    const text = shown(CHANGES);
+    for (const words of [
+      "도구 호출을 스스로 판단해 허용",
+      "기본 도구를 부를 때",
+      "MCP 도구를 부를 때",
+      "docs · search: 묻기",
+      "Bash: 허용",
+      "한국어",
+      "日本語",
+    ])
+      expect(text).toContain(words);
+  });
+
+  test("no name of the stored config is shown, in any language", () => {
+    for (const locale of ["ko", "en", "ja"] as const) {
+      const text = shown(CHANGES, locale);
+      expect(text).not.toMatch(
+        /permission_mode|project_settings|tool_policy|github\.features|provider\.|mcp__|\btrue\b|\bfalse\b/,
+      );
+      cleanup();
+    }
+  });
+
+  test("settings no screen names are one line, told without their names", () => {
+    const text = shown([
+      { area: "settings", field: { path: "limits.a" }, kind: "changed" },
+      { area: "settings", field: { path: "limits.b" }, kind: "changed" },
+    ]);
+    expect(text).not.toContain("limits");
+    expect(text.split("그 밖의 설정")).toHaveLength(2);
+    expect(text.split("변경됨")).toHaveLength(2);
+  });
+});

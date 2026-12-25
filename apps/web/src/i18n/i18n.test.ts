@@ -469,6 +469,8 @@ describe("i18n", () => {
     "agentCard.connection",
     "agentCard.connectionNone",
     "agent.releases.field.connection",
+    "agent.releases.field.providerKind",
+    "agent.releases.field.providerEndpoint",
     "agent.ready.releaseTodo",
     "agent.newSession.blocked.connection",
     "settings.connections.empty",

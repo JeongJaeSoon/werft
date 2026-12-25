@@ -145,8 +145,9 @@ export const agentGitHubKo = {
   "agentGitHub.activity.set_agent_github.on": "GitHub 사용 켬",
   "agentGitHub.activity.set_agent_github.off": "GitHub 사용 끔",
   "agentGitHub.activity.set_agent_github.settings": "GitHub 설정 저장",
-  "agentGitHub.activity.create_agent_release": "GitHub 설정을 바꾼 저장",
-  "agentGitHub.activity.activate_agent": "GitHub 설정을 바꾼 설정 전환",
+  "agentGitHub.activity.create_agent_release":
+    "에이전트 설정 저장(GitHub 설정이 바뀜)",
+  "agentGitHub.activity.activate_agent": "저장한 설정 적용(GitHub 설정이 바뀜)",
   "agentGitHub.activity.mint_github_token": "토큰 발급",
   "agentGitHub.activity.mint_github_token.failed": "토큰 거절",
   "agentGitHub.activity.dispatch_workflow": "워크플로 실행",
@@ -350,9 +351,9 @@ export const agentGitHubEn: Record<keyof typeof agentGitHubKo, string> = {
   "agentGitHub.activity.set_agent_github.off": "GitHub turned off",
   "agentGitHub.activity.set_agent_github.settings": "GitHub settings saved",
   "agentGitHub.activity.create_agent_release":
-    "Save that changed GitHub settings",
+    "Agent settings saved (GitHub settings changed)",
   "agentGitHub.activity.activate_agent":
-    "Settings switch that changed GitHub settings",
+    "Saved settings applied (GitHub settings changed)",
   "agentGitHub.activity.mint_github_token": "Token issued",
   "agentGitHub.activity.mint_github_token.failed": "Token refused",
   "agentGitHub.activity.dispatch_workflow": "Workflow run",
@@ -556,8 +557,10 @@ export const agentGitHubJa: Record<keyof typeof agentGitHubKo, string> = {
   "agentGitHub.activity.set_agent_github.on": "GitHub をオン",
   "agentGitHub.activity.set_agent_github.off": "GitHub をオフ",
   "agentGitHub.activity.set_agent_github.settings": "GitHub 設定を保存",
-  "agentGitHub.activity.create_agent_release": "GitHub 設定を変えた保存",
-  "agentGitHub.activity.activate_agent": "GitHub 設定を変えた設定の切り替え",
+  "agentGitHub.activity.create_agent_release":
+    "エージェントの設定を保存（GitHub の設定を変更）",
+  "agentGitHub.activity.activate_agent":
+    "保存した設定を適用（GitHub の設定を変更）",
   "agentGitHub.activity.mint_github_token": "トークン発行",
   "agentGitHub.activity.mint_github_token.failed": "トークン拒否",
   "agentGitHub.activity.dispatch_workflow": "ワークフロー実行",

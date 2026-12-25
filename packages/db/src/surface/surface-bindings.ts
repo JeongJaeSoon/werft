@@ -68,6 +68,7 @@ import {
 } from "./channel-stop.ts";
 import { heardListen, insertDmBindingRow } from "./dm-rows.ts";
 import { externalSharingRecords } from "./external-sharing.ts";
+import { removeGoneBinding } from "./gone-bindings.ts";
 import {
   noteOf,
   noteUntimedLeave,
@@ -588,6 +589,7 @@ export function createPostgresSurfaceBindingStore(
     change: (input) => save(db, input),
     emergencyStop: (input) => emergencyStop(db, input),
     endEmergencyStop: (input) => endEmergencyStop(db, input),
+    removeGone: (input) => removeGoneBinding(db, input),
     findBinding: (workspaceId, bindingId) =>
       findBinding(db, workspaceId, bindingId),
     async list(workspaceId, agentId, limit) {

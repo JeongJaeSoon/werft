@@ -68,6 +68,7 @@ function service(
   const reportModes: unknown[] = [];
   const store: SurfaceBindingStore = {
     emergencyStop: async () => ({ outcome: "not_found" }),
+    removeGone: async () => ({ outcome: "not_found" }),
     async set(input) {
       stored.push(input.channelKind);
       reportModes.push("reportMode" in input ? input.reportMode : "absent");
@@ -1061,7 +1062,13 @@ describe("each store outcome keeps its code, words, status and receipt byte for 
   // A kind outside every result type, and names every object inherits.
   const ODD = ["mystery", "toString", "constructor", "__proto__"];
 
-  type Method = "approve" | "reject" | "set" | "emergencyStop" | "reenable";
+  type Method =
+    | "approve"
+    | "reject"
+    | "set"
+    | "emergencyStop"
+    | "reenable"
+    | "removeGone";
   type Row = [Method, Record<string, unknown>, unknown];
   const resolveRows = (method: "approve" | "reject"): Row[] => [
     [
@@ -1184,6 +1191,30 @@ describe("each store outcome keeps its code, words, status and receipt byte for 
     ["reenable", { outcome: "not_found" }, NOT_FOUND],
     ["reenable", { outcome: "actor_inactive" }, INACTIVE],
     ...ODD.map((outcome): Row => ["reenable", { outcome }, INACTIVE]),
+    [
+      "removeGone",
+      { outcome: "removed", bindingId: "binding-1", receiptId: RECEIPT },
+      { surface_binding_id: "binding-1", receipt_id: RECEIPT },
+    ],
+    [
+      "removeGone",
+      { outcome: "replayed", bindingId: "binding-1" },
+      { surface_binding_id: "binding-1", receipt_id: null },
+    ],
+    ["removeGone", { outcome: "not_found" }, NOT_FOUND],
+    [
+      "removeGone",
+      { outcome: "conflict" },
+      error(
+        "REVISION_CONFLICT",
+        "Slack에서 없어진 채널만 목록에서 뺄 수 있어요. 목록을 새로 읽고 다시 시도하세요",
+        409,
+        { reason_code: "not_gone" },
+      ),
+    ],
+    ["removeGone", { outcome: "outranked" }, OUTRANKED],
+    ["removeGone", { outcome: "actor_inactive" }, INACTIVE],
+    ...ODD.map((outcome): Row => ["removeGone", { outcome }, INACTIVE]),
   ];
 
   async function answer(method: Method, result: Record<string, unknown>) {
@@ -1225,6 +1256,8 @@ describe("each store outcome keeps its code, words, status and receipt byte for 
         return bindings.reenableSlackBinding(caller, AGENT, "binding-1", {
           reason: "checked",
         });
+      case "removeGone":
+        return bindings.removeSlackBinding(caller, AGENT, "binding-1");
     }
   }
 
