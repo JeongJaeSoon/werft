@@ -128,15 +128,12 @@ function zonedFields(date: Date): ZonedFields {
   };
 }
 
-// The table cell's clock: en is 12-hour, ko and ja are 24-hour.
+// The table cell's clock: ja drops the hour's leading zero.
 function tableClock(
   { hour, minute }: ZonedFields,
   locale: TimestampLocale,
 ): string {
-  const h = Number(hour);
-  if (locale === "en")
-    return `${h % 12 || 12}:${minute} ${h < 12 ? "AM" : "PM"}`;
-  return locale === "ja" ? `${h}:${minute}` : `${hour}:${minute}`;
+  return `${locale === "ja" ? Number(hour) : hour}:${minute}`;
 }
 
 // The table cell's date, in the cell's own wording; a year only when it differs.

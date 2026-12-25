@@ -2,7 +2,7 @@ import type { UserLocale } from "../access-control/auth.ts";
 import type {
   AuthorizationDecision,
   AuthorizationReason,
-} from "../access-control/authorization.ts";
+} from "../access-control/authorization-requests.ts";
 import type { SlackSurfaceAction } from "../agents/surfaces.ts";
 import {
   TURN_STORAGE_UNAVAILABLE_REASON,
@@ -97,11 +97,18 @@ const SLACK_NOTICE_MESSAGES_KO = {
   cutRoutineOfGuest: "게스트가 마지막으로 저장한 루틴의 작업이에요",
   cutRoutineUnconfirmed:
     "구성원으로 확인되지 않은 사람이 마지막으로 저장한 루틴의 작업이에요",
-  startFresh: "작업이 중간에 끊겼어요. 이 대화에는 아직 저장 지점이 없어요.",
-  startFreshWarning:
-    "이전 대화 문맥 없이 같은 요청을 처음부터 다시 해요. 끊기기 전에 한 일은 확인이 필요해요.",
-  startFreshContinue: "새 문맥으로 계속",
-  startFreshContinued: "새 문맥에서 같은 요청을 다시 하고 있어요",
+  // A session that stopped before it answered: the thread's next message
+  // starts it over, and its first answer opens with what became of the earlier
+  // attempt.
+  startFresh:
+    "답하기 전에 작업이 끊겼어요. 이 스레드에 이어서 말하면 새로 시작해요.",
+  startedFresh:
+    "앞의 시도는 답하기 전에 끊겼어요. 이 스레드를 읽고 새로 시작했어요.",
+  startedFreshOutsideUnknown: "바깥에 한 일이 있는지는 확인하지 못했어요.",
+  // Whoever presses the button an earlier release put on that notice.
+  startFreshPressed: "이 스레드에 이어서 말하면 새로 시작해요",
+  startFreshGoneOn: "이 작업은 이미 이어졌어요",
+  startFreshEnded: "이 작업은 이미 끝났어요",
   repositoryRequired:
     "이 에이전트가 쓸 수 있는 저장소가 없거나(저장소를 고르지 않았거나, 카탈로그에서 빠졌거나, 워크스페이스 상한이 허용하지 않아요) 에이전트의 GitHub 설정을 읽을 수 없어 시작하지 못했어요. 에이전트 관리자가 웹 콘솔에서 GitHub 설정을 확인하고, 저장소가 필요하면 골라 저장해야 해요",
   // The thread's connect card for a start a missing GitHub piece refused:
@@ -212,6 +219,9 @@ const SLACK_NOTICE_MESSAGES_KO = {
   // A mention in a task's thread while the task wraps up (closing): taken
   // up once it is done, said once per closing.
   taskClosingWait: "작업을 마무리하고 있어요. 끝나면 이 글에 이어서 답할게요.",
+  // A mention in the thread of work that ended by itself, where the
+  // installation keeps ended work's threads.
+  workEnded: "이 스레드의 작업은 끝났습니다. 새 스레드에서 불러 주세요",
   // A post in the thread of work that is stopped or paused (admission): no
   // turn is made of it. Said in the thread once a stop for an unmentioned
   // reply, and to whoever mentioned the agent alone when the mention does
@@ -228,9 +238,9 @@ const SLACK_NOTICE_MESSAGES_KO = {
   workPausedInputHeld:
     "이 메시지를 받아 뒀어요. 이 작업은 답을 기다리다 일시 정지돼 있어요. 웹의 세션에서 요청에 답하면 그 답부터 반영하고, 이 메시지를 이어서 처리해요.",
   // The channel's one line when an admin emergency-stops the agent there.
-  emergencyStop: "관리자가 이 에이전트를 멈췄어요",
+  emergencyStop: "에이전트 관리자나 어드민이 이 에이전트를 멈췄어요",
   workPausedEmergencyStop:
-    "관리자가 이 채널의 에이전트를 멈췄을 때 이 작업도 일시 정지됐어요. 웹의 세션에서 다시 시작해야 이어져요. 멘션으로는 풀리지 않아요.",
+    "에이전트 관리자나 어드민이 이 채널의 에이전트를 멈췄을 때 이 작업도 일시 정지됐어요. 웹의 세션에서 다시 시작해야 이어져요. 멘션으로는 풀리지 않아요.",
   // Paused for heavy token use: a person's mention carries it on, unless its
   // spend is past the session's limits; then whoever mentioned it first in
   // that pause is told why, alone.
@@ -276,7 +286,7 @@ const SLACK_NOTICE_MESSAGES_KO = {
   // again from.
   mentionUnfinished: "답을 마치지 못했어요. 다시 보내 주세요",
   storageLimit:
-    "이 설치의 저장 한도에 남은 자리가 모자라 이 요청을 받지 못했어요. 관리자에게 한도를 올려 달라고 요청하세요",
+    "이 설치의 저장 한도에 남은 자리가 모자라 이 요청을 받지 못했어요. 어드민에게 한도를 올려 달라고 요청하세요",
   // Once in each thread whose turns not started yet were cancelled as the
   // agent's conversation switch left on.
   rolloutLowered: "이 에이전트가 지금 꺼져 있어 요청을 처리하지 못했어요.",
@@ -301,6 +311,17 @@ const SLACK_NOTICE_MESSAGES_KO = {
   // A GitHub tool refused for the same people; never says who.
   githubRefused:
     "이 작업에 게스트이거나 확인되지 않은 사람이 참여해 GitHub 도구(PR, 이슈, 리뷰, CI, push, workflow)를 쓰지 않았어요. 워크스페이스 구성원이 이어서 요청하면 쓸 수 있어요",
+  // Where a person's own MCP account would have come first
+  // (ownAccountsUnusedText).
+  ownAccountSignInAgent:
+    "{servers}: 개인 계정에 다시 로그인해야 해서 에이전트 계정으로 했어요. 웹 콘솔의 내 계정에서 다시 로그인할 수 있어요",
+  ownAccountSignInWorkspace:
+    "{servers}: 개인 계정에 다시 로그인해야 해서 워크스페이스 계정으로 했어요. 웹 콘솔의 내 계정에서 다시 로그인할 수 있어요",
+  ownAccountNone: "{servers}: 에이전트 계정으로 했어요",
+  // With no other account; {account} is ownAccountPage, linked where it can be.
+  ownAccountSignIn:
+    "{servers}에 다시 로그인해야 해요. 웹 콘솔의 {account}에서 로그인하면 다음 메시지부터 쓸 수 있어요",
+  ownAccountPage: "내 계정",
   // Under a turn's answer, once: the addresses the egress refused in it
   // (egressDeniedText).
   egressDenied:
@@ -337,6 +358,12 @@ const SLACK_NOTICE_MESSAGES_KO = {
   // answer or a person's input carries it on.
   approvalWaitExpired:
     "승인 요청의 기한이 지나 작업을 일시 정지했어요. 지금 요청에 답하면 이어지고, {continue}",
+  // One that could not pause on it ended there, taking no answer any more.
+  approvalWaitEnded:
+    "답이 없이 요청의 기한이 지나 작업을 멈췄어요. 세션에서 이어 말하면 다시 이어 가요.",
+  // The same, when it cut off work outside that nobody could confirm.
+  approvalWaitCut:
+    "답을 기다리던 요청이 만료되어 하던 일이 끊겼어요. 하던 일이 밖에 이미 반영됐을 수 있어요. 끝났는지는 확인하지 못했어요. 세션에서 이어 말하면 다시 이어 가요.",
   // A task the agent proposed on its own: its [Start] button, and what the
   // presser alone is told when the press starts nothing.
   proposalStart: "시작",
@@ -388,9 +415,9 @@ const SLACK_NOTICE_MESSAGES_KO = {
   // first post there since: {time} the last moment it may be restored. It
   // names nothing of the session, as anyone's post may bring it.
   cleanupHiddenTask:
-    "이 작업 세션은 오래 쓰지 않아 지워졌어요. {time}까지는 관리자가 되살릴 수 있어요.",
+    "이 작업 세션은 오래 쓰지 않아 지워졌어요. {time}까지는 어드민이 되살릴 수 있어요.",
   cleanupHiddenSession:
-    "이 세션은 오래 쓰지 않아 지워졌어요. {time}까지는 관리자가 되살릴 수 있어요.",
+    "이 세션은 오래 쓰지 않아 지워졌어요. {time}까지는 어드민이 되살릴 수 있어요.",
   // Once per deletion in the thread of a deleted session put back as its
   // restore days ran out, a push request or recovery decision still open.
   cleanupDeferredTask: "이 작업 세션은 정할 일이 남아 정리를 미뤘어요.",
@@ -490,7 +517,7 @@ const SLACK_NOTICE_MESSAGES_KO = {
   // row with no session may not name another channel). Guests leaving do not
   // end the pause; an admin turning it on does.
   agentAccountGuestPaused:
-    "이 채널에 게스트나 다른 조직 사람이 있어 에이전트 계정으로 도구를 쓰는 것을 멈췄어요. 관리자가 다시 켤 때까지 멈춰 있어요",
+    "이 채널에 게스트나 다른 조직 사람이 있어 에이전트 계정으로 도구를 쓰는 것을 멈췄어요. 에이전트 관리자나 어드민이 다시 켤 때까지 멈춰 있어요",
   agentAccountGuestPausedAdmin:
     "채널에 게스트나 다른 조직 사람이 들어와 그 채널의 에이전트 계정 쓰기를 멈췄어요. 모두 나가도 저절로 다시 켜지지 않아요. 다시 켜려면 이 에이전트의 채널 설정에서 에이전트 계정을 켜세요",
   agentAccountGuestsLeftAdmin:
@@ -569,11 +596,14 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     cutRoutineUnconfirmed:
       "メンバーと確認できていない人が最後に保存したルーティンの作業です",
     startFresh:
-      "作業が途中で途切れました。この会話にはまだ保存地点がありません。",
-    startFreshWarning:
-      "前の会話の文脈なしで、同じ依頼を最初からやり直します。途切れる前に行ったことは確認が必要です。",
-    startFreshContinue: "新しい文脈で続ける",
-    startFreshContinued: "新しい文脈で同じ依頼をやり直しています",
+      "返答する前に作業が中断されました。このスレッドに続けて書くと、新しく始めます。",
+    startedFresh:
+      "前回は返答する前に中断されました。このスレッドを読んで、新しく始めました。",
+    startedFreshOutsideUnknown:
+      "それまでに外部で何か行ったかどうかは確認できませんでした。",
+    startFreshPressed: "このスレッドに続けて書くと、新しく始めます",
+    startFreshGoneOn: "この作業はすでに続きが始まっています",
+    startFreshEnded: "この作業はすでに終了しています",
     repositoryRequired:
       "このエージェントが使えるリポジトリがないか(リポジトリが選ばれていない、カタログから外れている、またはワークスペースの上限が許可していません)、エージェントのGitHub設定を読み取れないため、開始できませんでした。エージェントの管理者がWebコンソールでGitHub設定を確認し、リポジトリが必要なら選んで保存する必要があります",
     githubAppMissing:
@@ -652,6 +682,8 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "{people} メッセージをお届けできませんでした。もう一度送ってください。",
     taskClosingWait:
       "作業をまとめています。終わったら、この投稿に続けて返信します。",
+    workEnded:
+      "このスレッドの作業は終了しました。新しいスレッドで呼んでください",
     workStopped:
       "この作業は停止しています。続けるには、私をメンションするか、Webで再開してください。",
     workPaused:
@@ -660,9 +692,9 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "この作業は回答を待ったまま一時停止しました。Webのセッションでリクエストに答えると続きます。メンションでは再開できません。",
     workPausedInputHeld:
       "このメッセージを受け取りました。この作業は回答を待ったまま一時停止しています。Webのセッションでリクエストに答えると、その回答を先に反映してから、このメッセージを処理します。",
-    emergencyStop: "管理者がこのエージェントを停止しました",
+    emergencyStop: "エージェント管理者か管理者がこのエージェントを停止しました",
     workPausedEmergencyStop:
-      "管理者がこのチャンネルのエージェントを停止したときに、この作業も一時停止しました。Webのセッションで再開すると続きます。メンションでは再開できません。",
+      "エージェント管理者か管理者がこのチャンネルのエージェントを停止したときに、この作業も一時停止しました。Webのセッションで再開すると続きます。メンションでは再開できません。",
     workPausedHeavyTokenUse:
       "トークンを多く使いました。続けるには一言残してください。",
     workPausedOverBudget:
@@ -709,6 +741,14 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "この作業にゲストまたは確認できない人が参加したため、エージェントが自分で続けた今回の作業では、接続されたツールを使いませんでした。メンバーが書き込むと続けられます",
     githubRefused:
       "この作業にゲストまたは確認できない人が参加したため、GitHub のツール (PR、イシュー、レビュー、CI、push、workflow) は使いませんでした。ワークスペースのメンバーが続けて依頼すれば使えます",
+    ownAccountSignInAgent:
+      "{servers}: 個人のアカウントに再ログインが必要なため、エージェントのアカウントで行いました。Webコンソールの「アカウント」から再ログインできます",
+    ownAccountSignInWorkspace:
+      "{servers}: 個人のアカウントに再ログインが必要なため、ワークスペースのアカウントで行いました。Webコンソールの「アカウント」から再ログインできます",
+    ownAccountNone: "{servers}: エージェントのアカウントで行いました",
+    ownAccountSignIn:
+      "{servers}に再ログインが必要です。Webコンソールの{account}からログインすると、次のメッセージから使えます",
+    ownAccountPage: "「アカウント」",
     egressDenied:
       "ブロックされた宛先: {hosts}。開けるのはワークスペースの管理者だけで、エージェントの管理者は許可を依頼できます",
     egressDeniedMore: "{hosts} ほか{count}件",
@@ -732,6 +772,10 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "Webのセッションで続けて話すと、リクエストを拒否として扱って再開します。",
     approvalWaitExpired:
       "承認リクエストの期限が切れたため、作業を一時停止しました。今リクエストに答えると続き、{continue}",
+    approvalWaitEnded:
+      "回答がないままリクエストの期限が切れたため、作業を止めました。セッションで続けて話すと再開します。",
+    approvalWaitCut:
+      "回答を待っていたリクエストの期限が切れたため、作業が途中で止まりました。進行中の作業がすでに外部に反映されている可能性があります。終わったかどうかは確認できませんでした。セッションで続けて話すと再開します。",
     proposalStart: "開始",
     proposalExpired:
       "この提案は期限が切れたため閉じました。必要なら私をメンションしてもう一度依頼してください",
@@ -854,7 +898,7 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     listenUnavailable:
       "今はチャンネルの設定を変更できませんでした。しばらくしてからもう一度押してください",
     agentAccountGuestPaused:
-      "このチャンネルにゲストか他の組織の人がいるため、エージェントのアカウントでツールを使うのを停止しました。管理者が再びオンにするまで停止したままです",
+      "このチャンネルにゲストか他の組織の人がいるため、エージェントのアカウントでツールを使うのを停止しました。エージェント管理者か管理者が再びオンにするまで停止したままです",
     agentAccountGuestPausedAdmin:
       "チャンネルにゲストか他の組織の人が参加したため、そのチャンネルでのエージェントのアカウント利用を停止しました。全員が退出しても自動ではオンに戻りません。再開するには、このエージェントのチャンネル設定でエージェントのアカウントをオンにしてください",
     agentAccountGuestsLeftAdmin:
@@ -925,11 +969,14 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     cutRoutineUnconfirmed:
       "Work of a routine last saved by someone not confirmed to be a member",
     startFresh:
-      "The work was cut off partway. This conversation has no save point yet.",
-    startFreshWarning:
-      "The same request runs again from the start, without the earlier conversation's context. What it did before it was cut off needs checking.",
-    startFreshContinue: "Continue in a new context",
-    startFreshContinued: "Running the same request again in a new context",
+      "The work was cut off before I could answer. Write in this thread and I will start again.",
+    startedFresh:
+      "The earlier attempt was cut off before it answered. I read this thread and started again.",
+    startedFreshOutsideUnknown:
+      "I could not confirm whether it had already done anything outside.",
+    startFreshPressed: "Write in this thread and I will start again",
+    startFreshGoneOn: "This work has already gone on",
+    startFreshEnded: "This work has already ended",
     repositoryRequired:
       "The agent couldn't start because it has no repository it can use (none was chosen, it was removed from the catalog, or the workspace ceiling does not allow it) or its GitHub settings can't be read. An agent admin needs to check the GitHub settings in the web console and, if a repository is needed, choose one and save",
     githubAppMissing:
@@ -1005,6 +1052,7 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "{people} Your message couldn't be delivered. Please send it again.",
     taskClosingWait:
       "I'm wrapping up the task. Once it's done, I'll reply to this message.",
+    workEnded: "The task in this thread has ended. Call me in a new thread",
     workStopped:
       "This task is stopped. To continue, mention me or resume it on the web.",
     workPaused:
@@ -1013,9 +1061,9 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "This task paused while waiting for an answer. It continues once the request is answered in its session on the web. A mention won't resume it.",
     workPausedInputHeld:
       "I've kept this message. This task is paused while it waits for an answer. Once the request is answered in its session on the web, I apply the answer first and then take this message.",
-    emergencyStop: "An admin stopped this agent",
+    emergencyStop: "An agent admin or an admin stopped this agent",
     workPausedEmergencyStop:
-      "This task was paused when an admin stopped the agent in this channel. It continues once it's resumed from its session on the web. A mention won't resume it.",
+      "This task was paused when an agent admin or an admin stopped the agent in this channel. It continues once it's resumed from its session on the web. A mention won't resume it.",
     workPausedHeavyTokenUse:
       "This work has used a lot of tokens. Reply here to keep going.",
     workPausedOverBudget:
@@ -1062,6 +1110,14 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "A guest or someone who could not be confirmed took part in this work, so the agent did not use connected tools while carrying on by itself. It can go on once a member writes here",
     githubRefused:
       "A guest or someone who could not be confirmed took part in this work, so the GitHub tools (pull requests, issues, reviews, CI, pushes, workflows) were not used. They work when a workspace member asks next",
+    ownAccountSignInAgent:
+      "{servers}: your own account needs signing in to again, so this was done on the agent's account. Sign in again under My account in the web console",
+    ownAccountSignInWorkspace:
+      "{servers}: your own account needs signing in to again, so this was done on the workspace's account. Sign in again under My account in the web console",
+    ownAccountNone: "{servers}: done on the agent's account",
+    ownAccountSignIn:
+      "You need to sign in again to {servers}. Do so under {account} in the web console, and it works from your next message",
+    ownAccountPage: "My account",
     egressDenied:
       "Blocked addresses: {hosts}. Only a workspace admin can open them; an agent admin can ask for that",
     egressDeniedMore: "{hosts} and {count} more",
@@ -1085,6 +1141,10 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "writing in its session on the web carries it on with the request declined.",
     approvalWaitExpired:
       "The approval request expired, so this task is paused. Answering it now carries the task on, and {continue}",
+    approvalWaitEnded:
+      "Nobody answered the request before it expired, so this task stopped. Writing in its session carries it on.",
+    approvalWaitCut:
+      "A request expired with no answer, which cut off the work in progress. It may already have taken effect outside. I could not confirm whether it finished. Writing in its session carries it on.",
     proposalStart: "Start",
     proposalExpired:
       "This proposal expired and is closed. Mention me to ask again if you still need it",
@@ -1209,7 +1269,7 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     listenUnavailable:
       "I couldn't change this channel's setting just now. Press again in a moment",
     agentAccountGuestPaused:
-      "A guest or someone from another organization is in this channel, so tools here no longer use the agent's account. It stays paused until an admin turns it back on",
+      "A guest or someone from another organization is in this channel, so tools here no longer use the agent's account. It stays paused until an agent admin or an admin turns it back on",
     agentAccountGuestPausedAdmin:
       "A guest or someone from another organization joined a channel, so the agent's account is paused there. It doesn't turn back on when they leave. To turn it back on, switch on the agent's account in this agent's channel settings",
     agentAccountGuestsLeftAdmin:
@@ -1338,89 +1398,6 @@ export function slackNoticeText(
     text = text.replaceAll("{time}", slackDateTime(notice.time));
   }
   return text;
-}
-
-/** How many refused addresses a turn's line names before it counts the rest. */
-export const EGRESS_DENIED_NAMED = 5;
-
-/**
- * The line under a turn's answer naming the addresses the egress refused in
- * it, with the agent's page where an admin asks for them when there is one.
- * Each address is code, so Slack makes no link of a host the session chose.
- */
-export function egressDeniedText(
-  locale: UserLocale,
-  addresses: readonly { host: string; port: number }[],
-  link?: string,
-): string {
-  const copy = SLACK_NOTICE_MESSAGES[locale];
-  const named = addresses
-    .slice(0, EGRESS_DENIED_NAMED)
-    .map(
-      ({ host, port }) =>
-        `\`${host.includes(":") ? `[${host}]` : host}:${port}\``,
-    )
-    .join(", ");
-  const rest = addresses.length - EGRESS_DENIED_NAMED;
-  const hosts =
-    rest > 0
-      ? copy.egressDeniedMore
-          .replace("{hosts}", () => named)
-          .replace("{count}", String(rest))
-      : named;
-  const line = copy.egressDenied.replace("{hosts}", () => hosts);
-  return link === undefined ? line : `${line}\n${link}`;
-}
-
-/**
- * The line a channel that turned public hears, in the notice languages a
- * channel post carries (it has no one reader), Korean first.
- */
-export function slackChannelNowPublicText(count: number): string {
-  return (["ko", "ja"] as const)
-    .map((locale) =>
-      slackNoticeText(locale, { message: "channelNowPublic", count }),
-    )
-    .join("\n");
-}
-
-/**
- * The line a channel's thread gets when a person sets it to "only when
- * mentioned": `person` and `bot` are the Slack mentions of whoever pressed
- * and of the agent's bot, filled in as given.
- */
-export function listenChangedText(
-  locale: UserLocale,
-  who: { person: string; bot: string },
-): string {
-  return SLACK_NOTICE_MESSAGES[locale].listenChanged
-    .replaceAll("{person}", () => who.person)
-    .replaceAll("{bot}", () => who.bot);
-}
-
-export function replyUndeliveredText(
-  locale: UserLocale,
-  people: readonly string[],
-): string {
-  return SLACK_NOTICE_MESSAGES[locale].replyUndelivered.replaceAll(
-    "{people}",
-    () => people.join(" "),
-  );
-}
-
-/**
- * What is added to that line once it is undone. `agentOff`: the agent's
- * speaking first is off, so the channel hears every message again but no
- * suggestion will go out.
- */
-export function listenUndoneText(
-  locale: UserLocale,
-  input: { person: string; agentOff: boolean },
-): string {
-  const messages = SLACK_NOTICE_MESSAGES[locale];
-  return messages[
-    input.agentOff ? "listenUndoneAgentOff" : "listenUndone"
-  ].replaceAll("{person}", () => input.person);
 }
 
 /**

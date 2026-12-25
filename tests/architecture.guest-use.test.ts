@@ -70,6 +70,8 @@ test("the stored guest setting is read in one place, whose answer the closed lit
       `${ROUTES}/workspaces.ts`,
       "apps/control-host/src/api/openapi.ts",
       "packages/client/src/schema.gen.ts",
+      // Defines the setting; it reads no stored value.
+      "packages/contracts/src/access-control/settings.ts",
       "packages/contracts/src/access-control/workspaces.ts",
     ].sort(),
   );

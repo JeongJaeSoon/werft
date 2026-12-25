@@ -3,6 +3,12 @@ import { type TurnStatus, UNFINISHED_TURN_STATUSES } from "@werft-ai/contracts";
 export { CLOSING_ADMISSION_STATES } from "@werft-ai/contracts";
 
 /**
+ * How a turn ends that a start_fresh decision left behind unanswered. Kept in
+ * this file, which imports none of the package's, for lists built on load.
+ */
+export const START_FRESH_REASON = "operator_start_fresh";
+
+/**
  * The terminals a worker reached by running the turn: each changed the
  * engine's conversation and possibly the workspace. `outcome_unknown` waits
  * on a recovery decision, and `cancelled` never ran.

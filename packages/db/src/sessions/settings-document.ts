@@ -3,15 +3,13 @@ import {
   canonicalJson,
   canonicalJsonOfJson,
   connectionKindSchema,
-  ENDED_SESSION_STATUSES,
+  ENDED_ADMISSION_STATES,
   isRecord,
-  type ModelRates,
   type ReceiptActor,
   type ReceiptOperation,
   storedWorkspaceSettingsSchema,
 } from "@werft-ai/contracts";
 import {
-  type CatalogRepositoryConfig,
   connectionNetworkOf,
   credentialSourceOf,
   type ExistingSettings,
@@ -22,8 +20,6 @@ import {
   planSettingsImport,
   type RoleAction,
   receiptActorOf,
-  repositoryAuthKindOf,
-  repositoryNameOf,
   type SecretKey,
   type SettingsConsoleResult,
   type SettingsDocumentStore,
@@ -37,11 +33,20 @@ import {
   type StoredModelBilling,
   storedModelRates,
   type TeamActor,
-  zeroedModelsOfAdd,
 } from "@werft-ai/platform";
-import { and, asc, eq, isNull, ne, type SQL, sql } from "drizzle-orm";
+import { and, asc, eq, isNull, ne, sql } from "drizzle-orm";
 import { lockManager, setJudgeIfUnset } from "../access-control/index.ts";
-import { lockCatalogWrites } from "../github/index.ts";
+import { deleteRepositoryConfigs } from "../agents/index.ts";
+import {
+  holdRepositoryPrivate,
+  insertRepositoryRow,
+  lockCatalogWrites,
+  removeRepositoryRow,
+  repositoryAuditOf,
+  repositoryEntryOf,
+  repositoryRowsIn,
+  unjudgedRepositories,
+} from "../github/index.ts";
 import {
   clearProviderRefusals,
   readProviderRefusals,
@@ -51,8 +56,6 @@ import {
   catalogRepositories,
   installationConfig,
   providerConnections,
-  repositoryConfigs,
-  secretValues,
   settingsGeneration,
 } from "../schema.ts";
 import { writeSecretInTx } from "../secrets/index.ts";
@@ -70,39 +73,16 @@ import {
   principalReceipt,
   systemReceipt,
 } from "./receipt-writes.ts";
+import { SETTINGS_CREDENTIAL as PURPOSE, storedLast4 } from "./sealed-last4.ts";
+import {
+  connectionAuditOf,
+  connectionRowsIn,
+  insertConnectionRow,
+  overrideOf,
+  receiptDestinationOf,
+} from "./setting-section.ts";
 
-const PURPOSE = "settings_credential";
-
-type RepositoryRow = typeof catalogRepositories.$inferSelect;
-
-/** The row as its settings entry: what the file would have spelled. */
-function repositoryEntryOf(row: RepositoryRow): unknown {
-  const auth =
-    row.authKind === "github_app" ? { kind: "github_app" } : row.auth;
-  return {
-    url: row.url,
-    branch: row.branch,
-    ...(auth === null ? {} : { auth }),
-  };
-}
-
-/** Each stored value's last four characters, by `<kind>:<id>`. */
-async function storedLast4(
-  tx: Database,
-  workspaceId: string | null,
-): Promise<Map<string, string>> {
-  if (workspaceId === null) return new Map();
-  const rows = await tx
-    .select({ ownerRef: secretValues.ownerRef, last4: secretValues.last4 })
-    .from(secretValues)
-    .where(
-      and(
-        eq(secretValues.workspaceId, workspaceId),
-        eq(secretValues.purpose, PURPOSE),
-      ),
-    );
-  return new Map(rows.map((row) => [row.ownerRef, row.last4]));
-}
+export { receiptDestinationOf } from "./setting-section.ts";
 
 async function existingIn(
   tx: Database,
@@ -120,7 +100,7 @@ async function existingIn(
   ];
   return {
     connections: new Map(
-      (await tx.select().from(providerConnections)).map((row) => {
+      (await connectionRowsIn(tx)).map((row) => {
         const [id, existing] = entryOf(
           "connection",
           row.id,
@@ -131,7 +111,7 @@ async function existingIn(
       }),
     ),
     repositories: new Map(
-      (await tx.select().from(catalogRepositories)).map((row) =>
+      (await repositoryRowsIn(tx)).map((row) =>
         entryOf(
           "repository",
           row.id,
@@ -144,76 +124,17 @@ async function existingIn(
   };
 }
 
-async function insertRow(
+function insertRow(
   tx: Database,
   add: SettingsImportAdd,
   createdBy: string | null,
   origin: "import" | "console" = "import",
   network: "public" | "private" | null = null,
 ): Promise<void> {
-  const source = credentialSourceOf(add.entry);
-  switch (add.kind) {
-    case "connection":
-      await tx.insert(providerConnections).values({
-        id: add.id,
-        definition: add.entry,
-        credentialSource: "stored",
-        origin,
-        createdBy,
-        network,
-        ...(add.models === undefined ? {} : { models: [...add.models.models] }),
-        ...(add.modelBilling === undefined && add.modelRates === undefined
-          ? {}
-          : {
-              billingOverrides: sql`(SELECT jsonb_object_agg(e.model, ${overrideOf(sql`e.set ->> 'billing'`, createdBy, sql`e.set -> 'rates'`)}) FROM jsonb_each(${JSON.stringify(importedOverrides(add))}::jsonb) AS e(model, set))`,
-            }),
-      });
-      return;
-    case "repository": {
-      const authKind = repositoryAuthKindOf(add.entry);
-      const { owner, name } = repositoryNameOf(add.entry);
-      const own = authKind !== "github_app";
-      await tx.insert(catalogRepositories).values({
-        id: add.id,
-        owner,
-        name,
-        url: add.entry.url,
-        branch: add.entry.branch,
-        authKind,
-        auth: own
-          ? (add.entry.auth as Record<string, unknown> | undefined)
-          : null,
-        credentialSource: own ? source : null,
-        // The console App's rows hold no GitHub id until a pick fills it,
-        // which the table takes from a seeded row only.
-        source: authKind === "github_app" ? "seed" : origin,
-        createdBy,
-        updatedBy: createdBy,
-        network,
-      });
-      return;
-    }
-  }
-}
-
-/**
- * An added connection's per-model entries: a model with rates is `per_token`
- * unless model_billing names it `none`.
- */
-function importedOverrides(
-  add: Extract<SettingsImportAdd, { kind: "connection" }>,
-): Record<string, { billing: ModelBilling; rates?: ModelRates }> {
-  const billings = add.modelBilling ?? {};
-  const rated = add.modelRates ?? {};
-  return Object.fromEntries(
-    [...new Set([...Object.keys(billings), ...Object.keys(rated)])].map(
-      (model) => {
-        const rates = Object.hasOwn(rated, model) ? rated[model] : undefined;
-        const billing = billings[model] ?? "per_token";
-        return [model, rates === undefined ? { billing } : { billing, rates }];
-      },
-    ),
-  );
+  const kept = { createdBy, origin, network };
+  return add.kind === "connection"
+    ? insertConnectionRow(tx, add, kept)
+    : insertRepositoryRow(tx, add, kept);
 }
 
 /** What modelBillingOf reads of a held connection row. */
@@ -241,87 +162,13 @@ function billingOf(
   };
 }
 
-/**
- * One model's stored charge: `billing`, by whom, at the database's now, and
- * `rates` unless `rates` is SQL null.
- */
-const overrideOf = (
-  billing: SQL,
-  by: string | null,
-  rates: SQL = sql`null::jsonb`,
-) =>
-  sql`(jsonb_build_object('billing', ${billing}, 'changed_by', ${by}::uuid, 'changed_at', to_jsonb(now())) || CASE WHEN ${rates} IS NULL THEN '{}'::jsonb ELSE jsonb_build_object('rates', ${rates}) END)`;
-
 const OPERATIONS = {
   connection: "import_connection",
   repository: "import_repository",
 } as const;
 
-/**
- * A connection's destination as a receipt keeps it: the endpoint's scheme,
- * host and port, and its host:port as the egress allowlists write it. URL
- * already lowers the host and turns an IDN into punycode; the
- * scheme's port fills a missing one, and the trailing dot and an IPv6
- * address's brackets go. Both are null for a row whose endpoint is no
- * http(s) URL.
- */
-export function receiptDestinationOf(endpoint: unknown): {
-  endpoint: string | null;
-  host_port: string | null;
-} {
-  if (typeof endpoint !== "string" || !URL.canParse(endpoint)) {
-    return { endpoint: null, host_port: null };
-  }
-  const url = new URL(endpoint);
-  // No port of ours to name for a scheme the proxy does not carry.
-  if (url.protocol !== "http:" && url.protocol !== "https:") {
-    return { endpoint: null, host_port: null };
-  }
-  const host = url.hostname
-    .replace(/^\[|\]$/g, "")
-    .replace(/\.$/, "")
-    .toLowerCase();
-  const port = url.port || (url.protocol === "https:" ? "443" : "80");
-  return { endpoint: url.origin, host_port: `${host}:${port}` };
-}
-
-function auditOf(add: SettingsImportAdd): Record<string, unknown> {
-  const credential_source = credentialSourceOf(add.entry);
-  switch (add.kind) {
-    case "connection": {
-      const zeroed = zeroedModelsOfAdd(add);
-      return {
-        connection_id: add.id,
-        kind: add.entry.kind,
-        ...receiptDestinationOf(add.entry.endpoint),
-        credential_source,
-        ...(add.entry.billing === "none" ? { billing: "none" } : {}),
-        ...(add.modelBilling === undefined
-          ? {}
-          : { model_billing: { ...add.modelBilling } }),
-        ...(add.modelRates === undefined
-          ? {}
-          : { model_rates: { ...add.modelRates } }),
-        ...(zeroed.length === 0 ? {} : { zeroed_models: zeroed }),
-      };
-    }
-    case "repository": {
-      const entry: CatalogRepositoryConfig = add.entry;
-      const { owner, name } = repositoryNameOf(entry);
-      return {
-        repository_id: add.id,
-        repository: `${owner}/${name}`,
-        // A row of this document has no GitHub id until a pick fills it.
-        github_repository_id: null,
-        url: entry.url,
-        branch: entry.branch,
-        auth_kind: repositoryAuthKindOf(entry),
-        credential_source,
-        source: "settings_document",
-      };
-    }
-  }
-}
+const auditOf = (add: SettingsImportAdd): Record<string, unknown> =>
+  add.kind === "connection" ? connectionAuditOf(add) : repositoryAuditOf(add);
 
 export function createPostgresSettingsDocumentStore(
   db: Database,
@@ -331,60 +178,6 @@ export function createPostgresSettingsDocumentStore(
   return {
     ...listRowsIn(db),
     ...consoleWrites(db, key),
-    exportEntries() {
-      return db.transaction(
-        async (tx) => {
-          const last4 = await storedLast4(tx, await secretOwnerWorkspace(tx));
-          const entries: SettingsEntries = {
-            connections: {},
-            connection_models: {},
-            repositories: {},
-          };
-          for (const row of await tx.select().from(providerConnections)) {
-            if (row.disabledAt !== null) continue;
-            entries.connections[row.id] =
-              row.definition as SettingsEntries["connections"][string];
-            if (row.models.length > 0) {
-              entries.connection_models ??= {};
-              entries.connection_models[row.id] = { models: [...row.models] };
-            }
-            // A model the row no longer lists keeps its setting for when it
-            // is listed again, but a document names only listed ones. A
-            // `per_token` model with rates is named under `model_rates`
-            // alone, which makes it `per_token` again on import.
-            const listed = Object.entries(row.billingOverrides).filter(
-              ([model]) => row.models.includes(model),
-            );
-            const rated = listed.flatMap(([model, set]) =>
-              set.rates === undefined ? [] : [[model, set.rates] as const],
-            );
-            if (rated.length > 0) {
-              entries.connection_model_rates ??= {};
-              entries.connection_model_rates[row.id] =
-                Object.fromEntries(rated);
-            }
-            const billing = listed.filter(
-              ([, set]) => set.rates === undefined || set.billing === "none",
-            );
-            if (billing.length > 0) {
-              entries.connection_model_billing ??= {};
-              entries.connection_model_billing[row.id] = Object.fromEntries(
-                billing.map(([model, set]) => [model, set.billing]),
-              );
-            }
-          }
-          for (const row of await tx.select().from(catalogRepositories)) {
-            if (row.removedAt !== null) continue;
-            entries.repositories[row.id] = repositoryEntryOf(
-              row,
-            ) as CatalogRepositoryConfig;
-          }
-          return { entries, last4 };
-        },
-        { isolationLevel: "repeatable read", accessMode: "read only" },
-      );
-    },
-
     async connectionUse({ connectionId }) {
       const result = await db.execute<{
         agents: string;
@@ -398,7 +191,7 @@ export function createPostgresSettingsDocumentStore(
             WHERE a.status = 'active' AND r.connection_id = ${connectionId}
           ) AS agents,
           (SELECT count(*) FROM sessions s
-            WHERE s.status NOT IN (${sqlLiterals(ENDED_SESSION_STATUSES)})
+            WHERE s.admission_state NOT IN (${sqlLiterals(ENDED_ADMISSION_STATES)})
               AND s.runtime_spec -> 'connection' ->> 'id' = ${connectionId}
           ) AS sessions,
           EXISTS (
@@ -992,18 +785,8 @@ function consoleWrites(
               .where(eq(providerConnections.id, owner.id));
             break;
           case "repository":
-            await tx
-              .update(catalogRepositories)
-              .set({
-                removedAt: at,
-                removedBy: actor.userId,
-                updatedBy: actor.userId,
-                updatedAt: at,
-              })
-              .where(eq(catalogRepositories.id, owner.id));
-            await tx
-              .delete(repositoryConfigs)
-              .where(eq(repositoryConfigs.repositoryId, owner.id));
+            await removeRepositoryRow(tx, owner.id, actor.userId);
+            await deleteRepositoryConfigs(tx, owner.id);
             break;
         }
         const receiptId = await consoleReceipt(
@@ -1202,34 +985,13 @@ export function createRepositoryNetworkCarry(db: Database): {
   ): Promise<{ outcome: "carried" | "unchanged"; receiptId?: string | null }>;
 } {
   return {
-    async unjudged() {
-      return db
-        .select({ id: catalogRepositories.id, url: catalogRepositories.url })
-        .from(catalogRepositories)
-        .where(
-          and(
-            isNull(catalogRepositories.removedAt),
-            isNull(catalogRepositories.network),
-          ),
-        )
-        .orderBy(asc(catalogRepositories.id));
-    },
+    unjudged: () => unjudgedRepositories(db),
     carryOperatorPrivate(id) {
       return db.transaction(async (tx) => {
         await lockCatalogWrites(tx);
         // Only a row with no network yet, as for a connection.
-        const [row] = await tx
-          .update(catalogRepositories)
-          .set({ network: "private" })
-          .where(
-            and(
-              eq(catalogRepositories.id, id),
-              isNull(catalogRepositories.removedAt),
-              isNull(catalogRepositories.network),
-            ),
-          )
-          .returning({ url: catalogRepositories.url });
-        if (row === undefined) return { outcome: "unchanged" as const };
+        const url = await holdRepositoryPrivate(tx, id);
+        if (url === undefined) return { outcome: "unchanged" as const };
         const workspaceId = await secretOwnerWorkspace(tx);
         if (workspaceId === null) {
           return { outcome: "carried" as const, receiptId: null };
@@ -1248,7 +1010,7 @@ export function createRepositoryNetworkCarry(db: Database): {
             },
             result: {
               repository_id: id,
-              host: URL.parse(row.url)?.host ?? null,
+              host: URL.parse(url)?.host ?? null,
               network: "private",
               by: "env_import",
             },

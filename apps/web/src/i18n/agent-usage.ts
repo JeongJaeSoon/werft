@@ -10,7 +10,7 @@ export const agentUsageKo = {
   "agentUsage.teamsRequired": "팀을 하나 이상 고르세요.",
   "agentUsage.teamsNone": "고를 수 있는 팀이 없습니다.",
   "agentUsage.note":
-    "담당 팀과 관리자는 늘 쓸 수 있습니다. 비용은 이 에이전트의 월 예산에서 나갑니다.",
+    "담당 팀, 에이전트 관리자, 어드민은 늘 쓸 수 있습니다. 비용은 이 에이전트의 월 예산에서 나갑니다.",
   "agentUsage.save": "저장",
   "agentUsage.confirmTitle": "쓸 수 있는 사람을 바꿀까요?",
   "agentUsage.confirm":
@@ -31,7 +31,7 @@ export const agentUsageEn: Record<keyof typeof agentUsageKo, string> = {
   "agentUsage.teamsRequired": "Choose at least one team.",
   "agentUsage.teamsNone": "There are no teams you can choose.",
   "agentUsage.note":
-    "The responsible team and admins can always use it. Costs come from this agent's monthly budget.",
+    "The responsible team, agent admins and admins can always use it. Costs come from this agent's monthly budget.",
   "agentUsage.save": "Save",
   "agentUsage.confirmTitle": "Change who can use this agent?",
   "agentUsage.confirm":
@@ -52,7 +52,7 @@ export const agentUsageJa: Record<keyof typeof agentUsageKo, string> = {
   "agentUsage.teamsRequired": "チームを1つ以上選んでください。",
   "agentUsage.teamsNone": "選べるチームがありません。",
   "agentUsage.note":
-    "担当チームと管理者はいつでも使えます。費用はこのエージェントの月間予算から出ます。",
+    "担当チーム、エージェント管理者、管理者はいつでも使えます。費用はこのエージェントの月間予算から出ます。",
   "agentUsage.save": "保存",
   "agentUsage.confirmTitle": "使える人を変更しますか？",
   "agentUsage.confirm":

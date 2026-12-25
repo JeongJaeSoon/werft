@@ -36,14 +36,12 @@ import {
   SESSION_LINK_ROLE_VALUES,
   SESSION_LINK_VISIBILITY_VALUES,
   type SessionLinkReportMode,
-  SLACK_APP_APPROVAL_RETURN_VALUES,
   SLACK_APP_KIND_VALUES,
   SLACK_APP_STATE_VALUES,
   SLACK_INBOUND_DROP_REASON_VALUES,
   SLACK_INBOUND_EVENT_STATUS_VALUES,
   SLACK_MANIFEST_SYNC_ERROR_VALUES,
   SLACK_SURFACE_ACTION_VALUES,
-  type SlackAppApprovalReturn,
   type SlackAppKind,
   type SlackAppState,
   type SlackInboundDropFields,
@@ -98,7 +96,7 @@ import {
   users,
   workspaces,
 } from "../schema.ts";
-import { bytea, sqlList, textArrayLiteral } from "../schema-shared.ts";
+import { sqlList, textArrayLiteral } from "../schema-shared.ts";
 import { sqlLiterals } from "../sql-literals.ts";
 
 /**
@@ -142,7 +140,15 @@ export const slackInstallations = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
+    /** The latest check that found it working; moves with each one. */
     verifiedAt: timestamp("verified_at", { withTimezone: true }),
+    /**
+     * When it last became `verified` from anything else. Null on installs
+     * made before it was recorded.
+     */
+    connectedAt: timestamp("connected_at", { withTimezone: true }),
+    /** Who installed the workspace's own app; null on an agent's app. */
+    connectedBy: uuid("connected_by"),
     revokedAt: timestamp("revoked_at", { withTimezone: true }),
   },
   (table) => [
@@ -373,41 +379,6 @@ export const slackApps = pgTable(
     check(
       "slack_apps_created_check",
       sql`${table.state} NOT IN ('created', 'deleting', 'deleted') OR (${table.appId} IS NOT NULL AND ${table.clientId} IS NOT NULL)`,
-    ),
-  ],
-);
-
-/**
- * Install links in flight: the sha256 of each OAuth `state`, never the
- * value, with who may complete it for which agent's app. A row is deleted
- * when the link is completed, whatever the outcome, or once it expired.
- */
-export const slackInstallStates = pgTable(
-  "slack_install_states",
-  {
-    stateHash: bytea("state_hash").primaryKey(),
-    workspaceId: uuid("workspace_id")
-      .notNull()
-      .references(() => workspaces.id),
-    agentId: uuid("agent_id").notNull(),
-    slackAppId: uuid("slack_app_id")
-      .notNull()
-      .references(() => slackApps.id),
-    actorUserId: uuid("actor_user_id").notNull(),
-    teamId: text("team_id").notNull(),
-    redirectUrl: text("redirect_url").notNull(),
-    /** The screen an approval was started from; null for a first install. */
-    returnTo: text("return_to").$type<SlackAppApprovalReturn>(),
-    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
-    createdAt: timestamp("created_at", { withTimezone: true })
-      .notNull()
-      .defaultNow(),
-  },
-  (table) => [
-    index("slack_install_states_expires_idx").on(table.expiresAt),
-    check(
-      "slack_install_states_return_to_check",
-      sql`${table.returnTo} IS NULL OR ${table.returnTo} IN (${sql.raw(sqlList(SLACK_APP_APPROVAL_RETURN_VALUES))})`,
     ),
   ],
 );
@@ -1224,6 +1195,8 @@ export const slackOutbox = pgTable(
     nextAttemptAt: timestamp("next_attempt_at", { withTimezone: true }),
     slackTs: text("slack_ts"),
     errorCode: text("error_code"),
+    /** The first of the row's own errors since a try ended without one. */
+    rowErrorSince: timestamp("row_error_since", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
@@ -1268,16 +1241,14 @@ export const slackOutbox = pgTable(
     /** The progress message a `progress` row updates; set on it alone. */
     progressKey: text("progress_key"),
     /**
-     * The post a `progress` row's send edits, read when the send began; null
-     * when it posts. A sent row whose `slack_ts` differs put the message up
-     * again.
+     * The post a `progress` row's send edits, read as it began; null when it
+     * posts. A sent row whose `slack_ts` differs put the message up again.
      */
     progressTs: text("progress_ts"),
     /**
      * The conversation turn a `conversation_reply` row answers, or a
      * `task_proposal` row's proposal was made in; set on those alone. No
-     * foreign key: deleting conversation records takes the row by its turn
-     * being gone.
+     * foreign key: deleting conversation records takes a row whose turn is gone.
      */
     conversationTurnId: uuid(
       "conversation_turn_id",
@@ -1401,6 +1372,9 @@ export const slackOutbox = pgTable(
     index("slack_outbox_uncertain_idx")
       .on(table.seq)
       .where(sql`${table.status} = 'uncertain' AND ${table.kind} = 'reply'`),
+    index("slack_outbox_row_error_idx")
+      .on(table.status)
+      .where(sql`${table.errorCode} = 'row_error'`),
   ],
 );
 

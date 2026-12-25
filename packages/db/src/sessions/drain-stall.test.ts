@@ -7,7 +7,6 @@ import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, eq, max, sql } from "drizzle-orm";
 import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
 import {
-  createPostgresSessionControl,
   createPostgresSessionReader,
   createSessionUnitOfWorkWithoutSurface as createPostgresSessionUnitOfWork,
   createPostgresWorkerPendingStore,
@@ -485,56 +484,6 @@ describe("a turn drains cut before any tool finished", () => {
     await drain(retried);
 
     expect(await held(retried.sessionId)).toEqual([]);
-  });
-
-  test("a turn start_fresh runs again is counted from zero", async () => {
-    const third = await drainedTimes(await start(), 3);
-    await host().finalize(third.principal, {
-      ...third.scope,
-      turn_id: third.turn,
-      finalize_key: `${third.scope.attempt_id}:${third.turn}`,
-      final_source_sequence: 0,
-      terminal: {
-        status: "outcome_unknown",
-        reason: "engine_lost",
-        result: null,
-        usage: null,
-      },
-      checkpoint: null,
-    });
-    // start_fresh runs a turn again only where nothing was committed.
-    await db
-      .delete(schema.checkpoints)
-      .where(eq(schema.checkpoints.sessionId, third.sessionId));
-    await db
-      .update(sessions)
-      .set({ checkpointRevision: null, executionId: null, podId: null })
-      .where(eq(sessions.id, third.sessionId));
-    const [session] = await db
-      .select({ revision: sessions.revision })
-      .from(sessions)
-      .where(eq(sessions.id, third.sessionId));
-    const decided = await createPostgresSessionControl(db).decideRecoveryAtomic(
-      {
-        principal: OWNER,
-        sessionId: third.sessionId,
-        idempotencyKey: crypto.randomUUID(),
-        payloadHash: crypto.randomUUID(),
-        decision: {
-          decision: "start_fresh",
-          expected_revision: session?.revision ?? -1,
-          reason: "go on",
-        },
-        now: new Date(),
-      },
-    );
-    expect(decided.outcome).toBe("accepted");
-    const again = await replace(third);
-    expect(again.turn).toBe("5");
-
-    await drain(again);
-
-    expect(await held(again.sessionId)).toEqual([]);
   });
 
   test.each([

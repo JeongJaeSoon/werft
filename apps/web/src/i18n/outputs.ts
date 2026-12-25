@@ -10,7 +10,7 @@ export const outputsKo = {
   "session.outputs.binary": "바이너리",
   "session.outputs.untracked": "새 파일 · 줄 수 안 셈",
   "session.outputs.changedFilesPartial":
-    "바뀐 파일이 많아 일부만 보입니다. 체크포인트마다 바뀐 파일은 활동 탭에서 봅니다.",
+    "바뀐 파일이 많아 일부만 보입니다. 저장 지점마다 바뀐 파일은 활동 탭에서 봅니다.",
   "session.outputs.download": "{name} 내려받기",
   "session.outputs.tooLarge": "너무 커서 보관하지 않음",
   "session.outputs.lines": "{count}줄",
@@ -74,7 +74,7 @@ export const outputsKo = {
   "session.outputs.stale":
     "아래는 앞서 받은 목록입니다. 지금과 다를 수 있습니다.",
   "session.outputs.noRecord":
-    "이 세션은 마지막 체크포인트의 기록이 남아 있지 않아 out/ 파일을 보일 수 없습니다.",
+    "이 세션은 마지막 저장 지점의 기록이 남아 있지 않아 out/ 파일을 보일 수 없습니다.",
   "session.outcomes.checkError.not_found":
     "마지막 확인에서 GitHub가 이 PR을 찾지 못했습니다. 상태는 그 전에 확인한 값입니다.",
   "session.outcomes.checkError.forge_failed":

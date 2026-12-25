@@ -5848,7 +5848,7 @@ integration("worker gateway on PostgreSQL", () => {
       })
       .from(sessions)
       .where(eq(sessions.id, session.session_id));
-    expect(stored).toEqual({ status: "stopped", pending: "mirror_error" });
+    expect(stored).toEqual({ status: "idle", pending: "mirror_error" });
   });
 
   test.each([

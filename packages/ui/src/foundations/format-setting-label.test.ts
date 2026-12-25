@@ -18,7 +18,7 @@ describe("formatSettingLabel", () => {
   test.each([
     ["ko", "11월 12일 03:04:23"],
     ["ja", "11月12日 3:04:23"],
-    ["en", "Nov 12, 3:04:23 AM"],
+    ["en", "Nov 12, 03:04:23"],
   ] as const)(
     "says the second in %s when a neighbour shares the minute",
     (locale, expected) => {

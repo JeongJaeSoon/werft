@@ -1042,3 +1042,40 @@ describe("PUT /v1/workspace/mcp-servers/{id}/accepted-auth-kinds", () => {
     );
   });
 });
+
+describe("POST /v1/workspace/mcp-servers/{id}/connect", () => {
+  test("hands the body to the service and answers the server", async () => {
+    const seen: unknown[] = [];
+    const response = await send(
+      {
+        connect: async (_caller, serverId, body) => {
+          seen.push(serverId, body);
+          return SERVER;
+        },
+      },
+      "POST",
+      `${one}/connect`,
+      JSON.stringify({ acknowledge_private: true }),
+    );
+    expect(response.status).toBe(200);
+    expect(seen).toEqual([SERVER_ID, { acknowledge_private: true }]);
+  });
+
+  test("a bad body never reaches the service; refusals keep their codes", async () => {
+    expect((await send({}, "POST", `${one}/connect`, "[]")).status).toBe(400);
+    expect(
+      (await send({}, "POST", `${one}/connect`, huge("token"))).status,
+    ).toBe(413);
+    expect(
+      (await send({}, "POST", `${base}/not-an-id/connect`, "{}")).status,
+    ).toBe(404);
+    await expectCodes(
+      (failing) => send({ connect: failing }, "POST", `${one}/connect`, "{}"),
+      [
+        ["BAD_REQUEST", 400],
+        ["FORBIDDEN", 403],
+        ["NOT_FOUND", 404],
+      ],
+    );
+  });
+});

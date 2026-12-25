@@ -33,6 +33,10 @@ type MadeApp = ListWorkspaceSlackAppsResponse["items"][number];
 
 const SLACK_APPS_ANCHOR = "slack-apps";
 
+/** The workspace's own app is no agent's: it has a section of its own. */
+export const agentSlackApps = (items: readonly MadeApp[]) =>
+  items.filter((item) => item.slack_app.kind === "agent");
+
 /** The apps the console made; only admins may read them. */
 export function useWorkspaceSlackApps() {
   const { client } = useWerft();
@@ -60,6 +64,7 @@ export function SlackApps() {
   const workspaceId = useMe()?.workspace?.id ?? "";
   const canManage = useHasPermission("workspace.manage");
   const apps = useWorkspaceSlackApps();
+  const made = agentSlackApps(apps.data?.items ?? []);
   const anchored = useLocation({
     select: (location) => location.hash === SLACK_APPS_ANCHOR,
   });
@@ -85,16 +90,16 @@ export function SlackApps() {
       titleAs="h3"
       title={t("workspace.slackApps")}
       description={t("workspace.slackAppsHint")}
-      box={apps.isPending || apps.isError || apps.data.items.length === 0}
+      box={apps.isPending || apps.isError || made.length === 0}
     >
       {apps.isPending ? (
         <Skeleton width="50%" label={t("status.loading.title")} />
       ) : apps.isError ? (
         <LoadFailure error={apps.error} onRetry={() => void apps.refetch()} />
-      ) : apps.data.items.length === 0 ? (
+      ) : made.length === 0 ? (
         <EmptyState size="sm" title={t("workspace.slackAppsEmpty")} />
       ) : (
-        <AppTable items={apps.data.items} />
+        <AppTable items={made} />
       )}
     </SettingsSection>
   );
@@ -131,12 +136,9 @@ function AppTable({ items }: { readonly items: readonly MadeApp[] }) {
         </TableHeader>
         <TableBody>
           {items.map((item) => {
-            const name =
-              item.slack_app.kind === "link"
-                ? t("workspace.slackAppsLinkApp")
-                : t("workspace.slackAppsAgentApp", {
-                    name: item.agent?.name ?? t("workspace.slackAppsNoAgent"),
-                  });
+            const name = t("workspace.slackAppsAgentApp", {
+              name: item.agent?.name ?? t("workspace.slackAppsNoAgent"),
+            });
             const updated = (
               <RelativeTime
                 value={item.slack_app.updated_at}
@@ -213,12 +215,8 @@ function AppTable({ items }: { readonly items: readonly MadeApp[] }) {
 
 function AppState({ item }: { readonly item: MadeApp }) {
   const { t } = useI18n();
-  const { state, kind, secrets } = item.slack_app;
-  const link = kind === "link";
-  // Sign in with Slack needs the client secret; an agent app needs its bot installed.
-  const connected =
-    state === "created" &&
-    (link ? secrets.slack_client_secret.configured : !!item.agent?.installed);
+  const { state } = item.slack_app;
+  const connected = state === "created" && !!item.agent?.installed;
   return (
     <RowLines>
       {state === "creating" ? (
@@ -227,14 +225,12 @@ function AppState({ item }: { readonly item: MadeApp }) {
         <Badge variant="red">{t("workspace.slackAppsDeleting")}</Badge>
       ) : connected ? (
         <Badge variant="green">{t("workspace.slackAppsConnected")}</Badge>
-      ) : link ? (
-        <Badge>{t("workspace.slackAppsNoSecret")}</Badge>
       ) : (
         <Badge>{t("workspace.slackAppsNotInstalled")}</Badge>
       )}
       {connected ? (
         <Text as="span" variant="meta" truncate className="max-w-full">
-          {link ? t("workspace.slackAppsSignIn") : `@${item.agent?.slug}`}
+          @{item.agent?.slug}
         </Text>
       ) : null}
     </RowLines>

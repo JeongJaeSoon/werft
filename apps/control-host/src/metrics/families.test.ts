@@ -34,6 +34,7 @@ function snapshot(
     waitingForCapacity: 0,
     heldRepliesUnanswered: 0,
     slackUninstallPurgesOverdue: 0,
+    slackOutbox: { rowErrors: 0, oldestWaitSeconds: 0 },
     toolCalls: [],
     providerUsage: [],
     launchQueue: { sessions: 0, oldestWaitSeconds: 0 },
@@ -136,7 +137,7 @@ describe("session state", () => {
     [row("idle", "resuming"), "idle", "idle"],
     [row("idle", "recovery_required"), "recovery_required", "idle"],
     [row("failed", "recovery_required"), "recovery_required", "failed"],
-    // A terminate that cut a running turn: stopped, yet waiting on a decision.
+    // An emergency stop that cut a running turn: it waits on a decision.
     [row("stopped", "recovery_required"), "recovery_required", "stopped"],
     [row("stopped", "active"), "ended", "stopped"],
     [row("idle", "closed"), "ended", "idle"],
@@ -215,6 +216,8 @@ const ALLOWED_LABELS: Record<string, string[]> = {
   seat_handover_late_total: [],
   held_replies_unanswered: [],
   slack_uninstall_purges_overdue: [],
+  slack_outbox_row_errors: [],
+  slack_outbox_oldest_wait_seconds: [],
   input_queue_oldest_age_seconds: [],
   egress_denials_last_10m: [],
   egress_denials_top_session_last_10m: [],

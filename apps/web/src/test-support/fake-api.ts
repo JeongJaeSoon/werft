@@ -2,7 +2,6 @@ import type { ApiClient } from "@werft-ai/client";
 import type {
   AuthMeResponse,
   GitHubOAuth,
-  GitHubSettingsConnection,
   GitHubSettingsInstallation,
   GitHubSettingsResponse,
   githubInstallationDetailSchema,
@@ -22,6 +21,7 @@ import {
   withQueryScope,
 } from "@werft-ai/core";
 import type { z } from "zod";
+import type { NamedConnection } from "../routes/github-permission-table.ts";
 
 export interface Recorded {
   readonly method: string;
@@ -371,7 +371,9 @@ export function memberMe(): AuthMeResponse {
  * one answers the rest, or their failures show beside its own.
  */
 export const EMPTY_ACCOUNT = {
-  "GET /v1/linked-accounts": () => json(200, { items: [] }),
+  "GET /v1/linked-accounts": () =>
+    json(200, { items: [], linkable_providers: ["slack", "github"] }),
+  "GET /v1/linked-accounts/mcp-servers": () => json(200, { items: [] }),
   "GET /v1/auth/me/login-methods": () =>
     json(200, { methods: [], linkable: [], can_change: true }),
   "GET /v1/auth/me/login-sessions": () => json(200, { sessions: [] }),
@@ -483,8 +485,8 @@ export const REVIEWER_CONNECTION = "1a2b3c4d-0000-4000-8000-00000000000b";
 
 /** An author App read from GitHub with its key taken, installed nowhere. */
 export function githubConnection(
-  over: Partial<GitHubSettingsConnection> = {},
-): GitHubSettingsConnection {
+  over: Partial<NamedConnection> = {},
+): NamedConnection {
   return {
     connection_id: AUTHOR_CONNECTION,
     role: "author",

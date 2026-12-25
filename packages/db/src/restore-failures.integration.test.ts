@@ -935,7 +935,7 @@ integration("startup failures before ready on PostgreSQL", () => {
     // Nothing to restore: retry_restore is not the way on.
     expect(await decide(session, "retry_restore")).toEqual(NOT_RESTORE_FAILED);
 
-    // Once the cause is fixed, start_fresh launches again.
+    // Once the cause is fixed, the message after a start_fresh launches again.
     const decided = await controls().decideRecoveryAtomic({
       principal: { ownerId: session.ownerId },
       sessionId: session.sessionId,
@@ -950,6 +950,16 @@ integration("startup failures before ready on PostgreSQL", () => {
     });
     expect(decided.outcome).toBe("accepted");
     expect((await sessionRow(session.sessionId)).restoreFailureCount).toBe(0);
+    expect(await launchable(session)).toBe(false);
+    const next = await inputs().appendInputAtomic({
+      principal: { ownerId: session.ownerId },
+      sessionId: session.sessionId,
+      idempotencyKey: crypto.randomUUID(),
+      payloadHash: crypto.randomUUID(),
+      message: "go on",
+      limits: { storageLimitBytes: 1e15 },
+    });
+    expect(next.outcome).toBe("accepted");
     expect(await launchable(session)).toBe(true);
   });
 
@@ -1112,7 +1122,7 @@ integration("startup failures before ready on PostgreSQL", () => {
     // The kill lands mid-startup; the fenced worker cannot release.
     await confirmExecutionGone(db, worker.executionId);
     const after = await sessionRow(session.sessionId);
-    expect(after.admissionState).toBe("stopped");
+    expect(after.admissionState).toBe("closed");
     expect(after.restoreFailureCount).toBe(0);
     expect(await systemEvents(session.sessionId, "startup_failed")).toEqual([]);
   });

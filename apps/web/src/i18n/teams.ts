@@ -47,7 +47,7 @@ export const teamsKo = {
   "teams.delete": "팀 삭제",
   "teams.deleted": "팀을 삭제했습니다: {name}",
   "teams.deleteHint":
-    "팀을 삭제하면 이 팀이 관리자로 있던 에이전트에서도 빠집니다.",
+    "팀을 삭제하면 이 팀이 에이전트 관리자로 있던 에이전트에서도 빠집니다.",
   "teams.deleteHasAgents":
     "담당하는 에이전트가 있으면 삭제할 수 없습니다. 먼저 에이전트의 담당 팀을 바꾸세요.",
   "teams.deleteTitle": "다음 팀을 삭제할까요? {name}",
@@ -102,7 +102,7 @@ export const teamsKo = {
   "teams.deleteManagesMore": "그 밖에 {count}개",
   "teams.directory.title": "팀",
   "teams.directory.intro":
-    "워크스페이스의 모든 팀과 팀원입니다. 에이전트는 팀이 맡고, 한 사람은 여러 팀에 속할 수 있습니다.",
+    "워크스페이스의 모든 팀과 구성원입니다. 에이전트는 팀이 맡고, 한 사람은 여러 팀에 속할 수 있습니다.",
   "teams.directory.listLabel": "모든 팀",
   "teams.directory.column.lead": "리드",
   "teams.directory.column.agents": "맡은 에이전트",
@@ -114,16 +114,16 @@ export const teamsKo = {
   "teams.directory.noName": "이름 없음",
   "teams.directory.myRole": "나는 {role}",
   "teams.directory.agentsHidden":
-    "이 팀이 맡은 에이전트는 그 팀 사람과 관리자에게만 보입니다.",
+    "이 팀이 맡은 에이전트는 그 팀 사람, 그 에이전트의 관리자, 어드민에게만 보입니다.",
   "teams.directory.agentsNone": "맡은 에이전트가 없습니다.",
   "teams.directory.adminNote":
-    "팀을 만들거나 사람을 넣고 빼는 일은 관리자가 합니다.",
-  "teams.directory.admins": "관리자: {names}",
+    "팀을 만들거나 사람을 넣고 빼는 일은 어드민이 합니다.",
+  "teams.directory.admins": "어드민: {names}",
   "teams.directory.adminNoteManages":
-    "팀원 이메일과 팀의 이번 달 사용액은 {place}에서 봅니다.",
+    "구성원 이메일과 팀의 이번 달 사용액은 {place}에서 봅니다.",
   "teams.directory.adminPlace": "관리 > 구성원 > 팀",
   "teams.directory.manage": "관리에서 바꾸기",
-  "teams.directory.pick": "팀을 고르면 팀원과 맡은 에이전트가 보입니다.",
+  "teams.directory.pick": "팀을 고르면 구성원과 맡은 에이전트가 보입니다.",
   "teams.directory.detailLabel": "팀 정보",
   "teams.directory.agentCount": "맡은 에이전트 {count}",
   "teams.directory.close": "닫기",
@@ -251,7 +251,7 @@ export const teamsEn: Record<keyof typeof teamsKo, string> = {
   "teams.directory.noName": "No name",
   "teams.directory.myRole": "Your role: {role}",
   "teams.directory.agentsHidden":
-    "The agents this team manages are visible only to its people and the admins.",
+    "The agents this team manages are visible only to its people, each agent's admins and the workspace's admins.",
   "teams.directory.agentsNone": "This team manages no agents.",
   "teams.directory.adminNote": "Admins create teams and add or remove people.",
   "teams.directory.admins": "Admins: {names}",
@@ -389,7 +389,7 @@ export const teamsJa: Record<keyof typeof teamsKo, string> = {
   "teams.directory.noName": "名前なし",
   "teams.directory.myRole": "自分は{role}",
   "teams.directory.agentsHidden":
-    "このチームが担当するエージェントは、そのチームの人と管理者にだけ表示されます。",
+    "このチームが担当するエージェントは、そのチームの人、そのエージェントの管理者、ワークスペースの管理者にだけ表示されます。",
   "teams.directory.agentsNone": "担当エージェントはありません。",
   "teams.directory.adminNote":
     "チームの作成や人の追加・削除は管理者が行います。",

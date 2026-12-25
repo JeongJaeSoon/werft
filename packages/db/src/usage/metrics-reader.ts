@@ -25,6 +25,7 @@ import {
   isNotNull,
   isNull,
   lte,
+  ne,
   sql,
 } from "drizzle-orm";
 import { readRepositoryReadTallies } from "../conversations/index.ts";
@@ -66,6 +67,7 @@ import {
   type WorkerStartupTotals,
 } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { readSlackOutboxState } from "../surface/index.ts";
 
 // A tally only grows, and its row stays while its agent's does.
 async function readJudgmentTallies(db: Database) {
@@ -231,6 +233,7 @@ export type PlatformMetricsSnapshot = {
    * day, not finished and not cancelled.
    */
   slackUninstallPurgesOverdue: number;
+  slackOutbox: Awaited<ReturnType<typeof readSlackOutboxState>>;
   /** `firstAt` is the earliest call of the name, whatever its outcome. */
   toolCalls: {
     name: string;
@@ -348,6 +351,7 @@ export async function readPlatformMetrics(
     waitingForCapacity,
     heldRepliesUnanswered,
     slackUninstallPurgesOverdue,
+    slackOutbox,
     toolCallRows,
     providerUsageRows,
     launchQueue,
@@ -373,6 +377,7 @@ export async function readPlatformMetrics(
     readWaitingForCapacity(db),
     readHeldRepliesUnanswered(db),
     readSlackUninstallPurgesOverdue(db),
+    readSlackOutboxState(db),
     readToolCalls(db),
     readProviderUsage(db),
     options.budget === null ? null : readLaunchQueue(db, options.budget),
@@ -401,6 +406,7 @@ export async function readPlatformMetrics(
     waitingForCapacity,
     heldRepliesUnanswered,
     slackUninstallPurgesOverdue,
+    slackOutbox,
     toolCalls: toolCallRows,
     providerUsage: providerUsageRows,
     launchQueue,
@@ -737,7 +743,14 @@ async function readOutcomeUnknownTurns(db: Database) {
   const [row] = await db
     .select({ count: sql<number>`count(*)`.mapWith(Number) })
     .from(turns)
-    .where(eq(turns.status, "outcome_unknown"));
+    .innerJoin(sessions, eq(sessions.id, turns.sessionId))
+    .where(
+      and(
+        eq(turns.status, "outcome_unknown"),
+        // One on a closed session waits for no one's decision.
+        ne(sessions.admissionState, "closed"),
+      ),
+    );
   return row?.count ?? 0;
 }
 

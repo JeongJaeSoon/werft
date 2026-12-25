@@ -122,6 +122,7 @@ import type { SkillsSearch } from "./routes/settings-skill-repositories.tsx";
 import { SkillRepositoryScreen } from "./routes/settings-skill-repository.tsx";
 import { SkillVersionScreen } from "./routes/settings-skill-review.tsx";
 import { SkillsScreen } from "./routes/settings-skills.tsx";
+import { SettingsTransferScreen } from "./routes/settings-transfer.tsx";
 import {
   SlackAppApprovalsScreen,
   type SlackAppApprovalsSearch,
@@ -419,6 +420,17 @@ const workspaceSlack = createRoute({
   component: WorkspaceSlackRoute,
 });
 
+// Slack sends the admin back here (`slackSystemInstallRedirectUrl`).
+const slackSystemInstall = createRoute({
+  getParentRoute: () => authed,
+  path: "/settings/workspace/integrations/slack/callback",
+  validateSearch: slackInstallSearch,
+  component: lazyRouteComponent(
+    () => import("./routes/workspace-slack-system-callback.tsx"),
+    "SlackSystemCallback",
+  ),
+});
+
 const workspaceGitHub = createRoute({
   getParentRoute: () => authed,
   path: "/settings/workspace/integrations/github",
@@ -464,6 +476,12 @@ const networkAccess = createRoute({
   path: "/settings/workspace/network-access",
   validateSearch: networkAccessSearch,
   component: NetworkAccessScreen,
+});
+
+const settingsTransfer = createRoute({
+  getParentRoute: () => authed,
+  path: "/settings/workspace/transfer",
+  component: SettingsTransferScreen,
 });
 
 const skills = createRoute({
@@ -764,6 +782,7 @@ const routeTree = root.addChildren([
     workspaceSettings,
     achievementRules,
     workspaceSlack,
+    slackSystemInstall,
     workspaceGitHub,
     workspaceGitHubNewApp,
     orgKeys,
@@ -771,6 +790,7 @@ const routeTree = root.addChildren([
     mcpServers,
     mcpServer,
     networkAccess,
+    settingsTransfer,
     skills,
     skillRepository,
     skill,

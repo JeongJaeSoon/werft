@@ -49,10 +49,10 @@ export const loginMethodsKo = {
   "loginMethods.reason.unconfirmed":
     "지금 쓰는 로그인 방법은 아직 확인되지 않았습니다. 원래 방법으로 로그인해 연결을 끊고 다시 연결하면 확인됩니다.",
   "loginMethods.reason.emergencyAdmin":
-    "비상 관리자의 비밀번호는 해제할 수 없습니다. 먼저 다른 어드민을 비상 관리자로 지정하세요.",
+    "비상 어드민의 비밀번호는 해제할 수 없습니다. 먼저 다른 어드민을 비상 어드민으로 지정하세요.",
   "loginMethods.none.title": "켜진 회사 로그인이 없습니다",
   "loginMethods.none.detail":
-    "관리자가 회사 로그인을 켜면 이 목록에 나타나고, 여기서 연결할 수 있습니다.",
+    "프라이머리 오너가 회사 로그인을 켜면 이 목록에 나타나고, 여기서 연결할 수 있습니다.",
   "loginMethods.unlinkTitle": "이 회사 로그인을 연결 해제할까요?",
   "loginMethods.unlinkTitle.password": "비밀번호 로그인을 연결 해제할까요?",
   "loginMethods.unlinkConsequence":
@@ -130,7 +130,7 @@ export const loginMethodsEn: Record<keyof typeof loginMethodsKo, string> = {
     "The emergency admin keeps their password. Name another admin as emergency admin first.",
   "loginMethods.none.title": "No company login is turned on",
   "loginMethods.none.detail":
-    "When an admin turns on a company login, it appears in this list and you can connect it here.",
+    "When the primary owner turns on a company login, it appears in this list and you can connect it here.",
   "loginMethods.unlinkTitle": "Disconnect this company login?",
   "loginMethods.unlinkTitle.password": "Disconnect password sign-in?",
   "loginMethods.unlinkConsequence":
@@ -209,7 +209,7 @@ export const loginMethodsJa: Record<keyof typeof loginMethodsKo, string> = {
     "緊急管理者のパスワードは解除できません。先に別の管理者を緊急管理者に指定してください。",
   "loginMethods.none.title": "有効な会社ログインがありません",
   "loginMethods.none.detail":
-    "管理者が会社ログインを有効にすると、この一覧に表示され、ここで連携できます。",
+    "プライマリーオーナーが会社ログインを有効にすると、この一覧に表示され、ここで連携できます。",
   "loginMethods.unlinkTitle": "この会社ログインの連携を解除しますか？",
   "loginMethods.unlinkTitle.password": "パスワードログインを解除しますか？",
   "loginMethods.unlinkConsequence":

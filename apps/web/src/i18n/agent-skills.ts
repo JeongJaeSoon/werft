@@ -38,7 +38,7 @@ export const agentSkillsKo = {
     "{name}은(는) 그사이 이 에이전트에서 빠져 바꾸지 않았습니다. 쓰려면 다시 추가하세요.",
   "agentSkills.followOff":
     "{name}은(는) 꺼져 있어 바꾸지 않았습니다. 켠 뒤 현재 버전을 따라가게 하세요.",
-  "agentSkills.hidden": "관리자가 숨김",
+  "agentSkills.hidden": "어드민이 숨김",
   "agentSkills.hiddenNote":
     "이 스킬은 워크스페이스 설정에서 꺼져 있습니다. 세션은 다음 턴부터 이 스킬 없이 돕니다.",
   "agentSkills.withdrawn": "회수됨",

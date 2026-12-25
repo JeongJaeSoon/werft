@@ -1,12 +1,12 @@
 import { z } from "zod";
 
-import { newSessionShareScopeSchema } from "../api/session.ts";
 import {
   receiptIdSchema,
   timestampSchema,
   userIdSchema,
   workspaceIdSchema,
 } from "../shared/index.ts";
+import { newSessionShareScopeSchema } from "../shared/session-share-scope.ts";
 import {
   authorizationActionSchema,
   principalSchema,
@@ -349,6 +349,51 @@ export const authMeResponseSchema = z
          * 14 days after it. The console shows a notice from it.
          */
         primary_owner_since: z.iso.datetime().exactOptional(),
+        /**
+         * The personal keys of theirs another admin revoked in the last 14
+         * days, newest first. The console shows a notice from it.
+         */
+        api_keys_revoked: z
+          .array(
+            z
+              .object({
+                name: z.string().nullable(),
+                revoked_at: z.iso.datetime(),
+              })
+              .strict(),
+          )
+          .exactOptional(),
+        /**
+         * Their own transfer of the primary owner role in the last 14 days,
+         * the latest. The console shows a notice from it, so that they learn
+         * of one they did not make.
+         */
+        primary_owner_given: z
+          .object({
+            at: z.iso.datetime(),
+            to_name: displayNameSchema,
+            /** Whether they sign in with a password, which they could change. */
+            password: z.boolean(),
+          })
+          .strict()
+          .exactOptional(),
+        /**
+         * For the primary owner: when the workspace's Slack app last stopped
+         * sending notices in the last 14 days, unless they took it out.
+         * `by_name` is null when Slack ended the app's token.
+         */
+        slack_notices_ended: z
+          .object({
+            at: z.iso.datetime(),
+            by_name: displayNameSchema.nullable(),
+          })
+          .strict()
+          .exactOptional(),
+        /**
+         * The login that sent this request. A notice of what was done with
+         * the person's account is closed for one login alone.
+         */
+        login_session_id: webSessionIdSchema.exactOptional(),
       })
       .strict()
       .nullable(),

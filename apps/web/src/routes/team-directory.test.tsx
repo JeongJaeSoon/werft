@@ -56,11 +56,11 @@ describe("the team page's head", () => {
     await screen.findByRole("heading", { level: 1, name: "팀" });
     expect(
       screen.getByText(
-        "워크스페이스의 모든 팀과 팀원입니다. 에이전트는 팀이 맡고, 한 사람은 여러 팀에 속할 수 있습니다.",
+        "워크스페이스의 모든 팀과 구성원입니다. 에이전트는 팀이 맡고, 한 사람은 여러 팀에 속할 수 있습니다.",
       ),
     ).toBeDefined();
     expect(
-      screen.getByText("팀을 만들거나 사람을 넣고 빼는 일은 관리자가 합니다."),
+      screen.getByText("팀을 만들거나 사람을 넣고 빼는 일은 어드민이 합니다."),
     ).toBeDefined();
     expect(screen.queryByRole("link", { name: "관리에서 바꾸기" })).toBeNull();
     expect(
@@ -82,7 +82,7 @@ describe("the team page's head", () => {
       "GET /v1/auth/me": () => json(200, memberMe()),
       "GET /v1/my-teams": mine,
     });
-    expect(await screen.findByText(/관리자: Ada, 이름 없음/)).toBeDefined();
+    expect(await screen.findByText(/어드민: Ada, 이름 없음/)).toBeDefined();
     member.container.remove();
 
     renderAt("/teams", {
@@ -90,7 +90,7 @@ describe("the team page's head", () => {
       "GET /v1/my-teams": mine,
     });
     await screen.findByRole("link", { name: "관리에서 바꾸기" });
-    expect(screen.queryByText(/관리자: Ada/)).toBeNull();
+    expect(screen.queryByText(/어드민: Ada/)).toBeNull();
   });
 
   test("whoever manages teams gets an outlined button and a note that both lead to the admin side", async () => {
@@ -101,7 +101,7 @@ describe("the team page's head", () => {
     const place = screen.getByRole("link", { name: "관리 > 구성원 > 팀" });
     expect(place.getAttribute("href")).toBe("/members/teams");
     expect(place.parentElement?.textContent).toBe(
-      "팀원 이메일과 팀의 이번 달 사용액은 관리 > 구성원 > 팀에서 봅니다.",
+      "구성원 이메일과 팀의 이번 달 사용액은 관리 > 구성원 > 팀에서 봅니다.",
     );
   });
 
@@ -310,11 +310,11 @@ describe("the team page", () => {
     expect(cells(row).slice(1)).toEqual([
       "없음",
       "1",
-      "—이 팀이 맡은 에이전트는 그 팀 사람과 관리자에게만 보입니다.",
+      "—이 팀이 맡은 에이전트는 그 팀 사람, 그 에이전트의 관리자, 어드민에게만 보입니다.",
     ]);
     const panel = screen.getByRole("complementary", { name: "팀 정보" });
     expect(said(panel)).toBe(
-      "문서 팀구성원 1명구성원 1이서준맡은 에이전트이 팀이 맡은 에이전트는 그 팀 사람과 관리자에게만 보입니다.",
+      "문서 팀구성원 1명구성원 1이서준맡은 에이전트이 팀이 맡은 에이전트는 그 팀 사람, 그 에이전트의 관리자, 어드민에게만 보입니다.",
     );
     const page = document.body.textContent ?? "";
     expect(page).not.toContain("정산 도우미");
@@ -375,7 +375,7 @@ describe("the team page", () => {
     expect(screen.queryByRole("table")).toBeNull();
     expect(
       screen.queryByText(
-        "이 팀이 맡은 에이전트는 그 팀 사람과 관리자에게만 보입니다.",
+        "이 팀이 맡은 에이전트는 그 팀 사람, 그 에이전트의 관리자, 어드민에게만 보입니다.",
       ),
     ).toBeNull();
   });
@@ -397,7 +397,7 @@ describe("the team page", () => {
     expect(screen.getByRole("table")).toBeDefined();
     expect(screen.queryByRole("link", { name: "플랫폼 팀" })).toBeNull();
     expect(
-      screen.queryByText("팀을 고르면 팀원과 맡은 에이전트가 보입니다."),
+      screen.queryByText("팀을 고르면 구성원과 맡은 에이전트가 보입니다."),
     ).toBeNull();
   });
 

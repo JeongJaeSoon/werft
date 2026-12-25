@@ -59,6 +59,11 @@ import {
   agentInstructionsJa,
   agentInstructionsKo,
 } from "./agent-instructions.ts";
+import {
+  agentIsolationEn,
+  agentIsolationJa,
+  agentIsolationKo,
+} from "./agent-isolation.ts";
 import { agentListEn, agentListJa, agentListKo } from "./agent-list.ts";
 import { agentMemoryEn, agentMemoryJa, agentMemoryKo } from "./agent-memory.ts";
 import { agentNewEn, agentNewJa, agentNewKo } from "./agent-new.ts";
@@ -172,6 +177,7 @@ import {
 } from "./network-access.ts";
 import { outputsEn, outputsJa, outputsKo } from "./outputs.ts";
 import { permissionsEn, permissionsJa, permissionsKo } from "./permissions.ts";
+import { personalMcpEn, personalMcpJa, personalMcpKo } from "./personal-mcp.ts";
 import { preferencesEn, preferencesJa, preferencesKo } from "./preferences.ts";
 import { rosterEn, rosterJa, rosterKo } from "./roster.ts";
 import {
@@ -187,6 +193,11 @@ import {
 import { sessionListEn, sessionListJa, sessionListKo } from "./session-list.ts";
 import { sessionTaskEn, sessionTaskJa, sessionTaskKo } from "./session-task.ts";
 import { settingsEn, settingsJa, settingsKo } from "./settings.ts";
+import {
+  settingsTransferEn,
+  settingsTransferJa,
+  settingsTransferKo,
+} from "./settings-transfer.ts";
 import { shellEn, shellJa, shellKo } from "./shell.ts";
 import {
   skillLibraryEn,
@@ -238,6 +249,11 @@ import {
   workspaceMcpJa,
   workspaceMcpKo,
 } from "./workspace-mcp.ts";
+import {
+  workspaceSlackSystemEn,
+  workspaceSlackSystemJa,
+  workspaceSlackSystemKo,
+} from "./workspace-slack-system.ts";
 
 const catalogs = { ko, ja, en } as const;
 const variables = (text: string) => (text.match(/\{\w+\}/g) ?? []).sort();
@@ -467,6 +483,10 @@ describe("i18n", () => {
     "agent.ready.releaseTodo",
     "agent.newSession.blocked.connection",
     "settings.connections.empty",
+    "settingsTransfer.in.connections",
+    "settingsTransfer.in.asWritten.hint",
+    "settingsTransfer.out.secrets.hint",
+    "settingsTransfer.kind.connection",
     "home.setup.connection",
     "home.setup.models",
     "session.blocked.catalogMismatch",
@@ -691,6 +711,19 @@ describe("i18n", () => {
     expect(korean.filter((text) => otherSpelling.test(text))).toEqual([]);
   });
 
+  test("roles and save points go by one name in Korean and Japanese", () => {
+    const old =
+      /주 소유자|팀원|(비상|워크스페이스|서버) 관리자|체크포인트|Primary Owner|プライマリオーナー/;
+    const said = [
+      ko,
+      ja,
+      statusKo,
+      RECEIPT_OPERATION_LABEL,
+      ERROR_GUIDANCE,
+    ].flatMap((catalog) => Object.values(catalog).map(String));
+    expect(said.filter((text) => old.test(text))).toEqual([]);
+  });
+
   test("no message sends people to the Release tab to make or turn on a release", () => {
     // A save makes the release now; the tab only lists them and rolls back.
     const pointsAtTab: Record<(typeof LOCALES)[number], RegExp> = {
@@ -808,7 +841,9 @@ describe("i18n", () => {
         agentSettingsKo,
         agentReleasesKo,
         agentPackagesKo,
+        settingsTransferKo,
         agentDockerKo,
+        agentIsolationKo,
         agentOverviewKo,
         agentAdminsKo,
         agentBudgetKo,
@@ -821,6 +856,7 @@ describe("i18n", () => {
         sessionListKo,
         flowKo,
         linkedKo,
+        personalMcpKo,
         loginMethodsKo,
         loginProvidersKo,
         loginSessionsKo,
@@ -837,6 +873,7 @@ describe("i18n", () => {
         runtimePackagesKo,
         apiKeysKo,
         workspaceKo,
+        workspaceSlackSystemKo,
         workspaceGeneralKo,
         workspaceMcpKo,
         networkAccessKo,
@@ -886,7 +923,9 @@ describe("i18n", () => {
         agentSettingsJa,
         agentReleasesJa,
         agentPackagesJa,
+        settingsTransferJa,
         agentDockerJa,
+        agentIsolationJa,
         agentOverviewJa,
         agentAdminsJa,
         agentBudgetJa,
@@ -899,6 +938,7 @@ describe("i18n", () => {
         sessionListJa,
         flowJa,
         linkedJa,
+        personalMcpJa,
         loginMethodsJa,
         loginProvidersJa,
         loginSessionsJa,
@@ -915,6 +955,7 @@ describe("i18n", () => {
         runtimePackagesJa,
         apiKeysJa,
         workspaceJa,
+        workspaceSlackSystemJa,
         workspaceGeneralJa,
         workspaceMcpJa,
         networkAccessJa,
@@ -964,7 +1005,9 @@ describe("i18n", () => {
         agentSettingsEn,
         agentReleasesEn,
         agentPackagesEn,
+        settingsTransferEn,
         agentDockerEn,
+        agentIsolationEn,
         agentOverviewEn,
         agentAdminsEn,
         agentBudgetEn,
@@ -977,6 +1020,7 @@ describe("i18n", () => {
         sessionListEn,
         flowEn,
         linkedEn,
+        personalMcpEn,
         loginMethodsEn,
         loginProvidersEn,
         loginSessionsEn,
@@ -993,6 +1037,7 @@ describe("i18n", () => {
         runtimePackagesEn,
         apiKeysEn,
         workspaceEn,
+        workspaceSlackSystemEn,
         workspaceGeneralEn,
         workspaceMcpEn,
         networkAccessEn,

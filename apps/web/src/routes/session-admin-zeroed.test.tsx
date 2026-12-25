@@ -109,9 +109,9 @@ const ZEROED = {
   models: [{ model: "claude-sonnet-5", call_count: 1, token_count: 1_100_000 }],
 };
 const LINE =
-  "관리자가 0원으로 바꿈: claude-sonnet-5 호출 1건, 토큰 1.1M개는 비용에 들어가지 않습니다";
+  "어드민이 0원으로 바꿈: claude-sonnet-5 호출 1건, 토큰 1.1M개는 비용에 들어가지 않습니다";
 
-describe("세션 상세: 관리자가 0원으로 바꾼 모델의 호출", () => {
+describe("세션 상세: 어드민이 0원으로 바꾼 모델의 호출", () => {
   for (const [who, signedIn] of [
     ["admin", me()],
     ["member", memberMe()],
@@ -130,7 +130,7 @@ describe("세션 상세: 관리자가 0원으로 바꾼 모델의 호출", () =>
     );
     // The progress line and the details tab both show the cost.
     expect(await screen.findAllByText("$3.00")).toHaveLength(2);
-    expect(screen.queryByText(/관리자가 0원으로 바꿈/)).toBeNull();
+    expect(screen.queryByText(/어드민이 0원으로 바꿈/)).toBeNull();
   });
 
   test("비용을 볼 수 없는 사람에게는 비용도 오류도 그리지 않는다", async () => {
@@ -150,6 +150,6 @@ describe("세션 상세: 관리자가 0원으로 바꾼 모델의 호출", () =>
   test("칸이 없는 옛 API의 답에도 적지 않는다", async () => {
     renderAt(`/sessions/${SESSION_ID}`, routes(me(), usage(undefined)));
     expect(await screen.findAllByText("$3.00")).toHaveLength(2);
-    expect(screen.queryByText(/관리자가 0원으로 바꿈/)).toBeNull();
+    expect(screen.queryByText(/어드민이 0원으로 바꿈/)).toBeNull();
   });
 });

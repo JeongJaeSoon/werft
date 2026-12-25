@@ -42,7 +42,14 @@ const MENU = {
   ko: [
     ["조직 설정", "일반", "로그인", "역할과 권한", "조직 API 키"],
     ["연결·도구", "앱 연동", "MCP 서버", "스킬 라이브러리"],
-    ["시스템 설정", "AI 모델", "세션 규칙", "응답 서버", "외부 사이트 접속"],
+    [
+      "시스템 설정",
+      "AI 모델",
+      "세션 규칙",
+      "응답 서버",
+      "외부 사이트 접속",
+      "설정 내보내기·가져오기",
+    ],
   ],
   en: [
     [
@@ -59,6 +66,7 @@ const MENU = {
       "Session rules",
       "Response servers",
       "Website access",
+      "Export & import",
     ],
   ],
   ja: [
@@ -70,6 +78,7 @@ const MENU = {
       "セッションルール",
       "応答サーバー",
       "外部サイトへのアクセス",
+      "設定の書き出し・取り込み",
     ],
   ],
 } as const;
@@ -81,6 +90,7 @@ const PATHS = [
     "/limits",
     "/conversation-runtimes",
     "/network-access",
+    "/transfer",
   ],
 ];
 const menuIn = (locale: keyof typeof MENU) =>
@@ -206,6 +216,7 @@ describe("settings in the app sidebar", () => {
         ["세션 규칙", `${SETTINGS}/limits`],
         ["응답 서버", PAGE],
         ["외부 사이트 접속", `${SETTINGS}/network-access`],
+        ["설정 내보내기·가져오기", `${SETTINGS}/transfer`],
       ]);
     } finally {
       registered.mockRestore();
@@ -241,6 +252,7 @@ describe("settings in the app sidebar", () => {
   // A row of the list and its page say one name: the h1 is the row's word.
   for (const [name, path] of [
     ["외부 사이트 접속", "/network-access"],
+    ["설정 내보내기·가져오기", "/transfer"],
     ["AI 모델", "/model-connections"],
     ["세션 규칙", "/limits"],
     ["조직 API 키", "/api-keys"],
@@ -351,7 +363,7 @@ describe("who each settings screen opens for", () => {
     missing(`${SETTINGS}/permissions`),
     refused(`${SETTINGS}/api-keys`),
     everyone(`${SETTINGS}/integrations/slack`),
-    everyone(`${SETTINGS}/integrations/github`),
+    refused(`${SETTINGS}/integrations/github`),
     refused(`${SETTINGS}/mcp-servers`),
     refused(`${SETTINGS}/mcp-servers/${crypto.randomUUID()}`),
     everyone(`${SETTINGS}/skills`),
@@ -359,6 +371,7 @@ describe("who each settings screen opens for", () => {
     refused(`${SETTINGS}/limits`),
     everyone(`${SETTINGS}/runtime/packages`),
     refused(`${SETTINGS}/network-access`),
+    refused(`${SETTINGS}/transfer`),
     missing("/audit-log"),
     missing("/agents/ownerless"),
     missing("/sessions/cleanups"),
