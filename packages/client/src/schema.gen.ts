@@ -3475,7 +3475,7 @@ export interface paths {
         };
         /**
          * Members of the workspace, oldest first
-         * @description Lists the workspace's members, disabled ones included, oldest membership first, `limit` per page (default 50, at most 100). Pass `next_cursor` back as `cursor` for the next page; it is null on the last one. `q` keeps the members whose display name or email contains it, ignoring case. `user_ids` (comma-separated, at most 100) keeps the members among those users, as one page of a screen that already holds the ids and needs their names or roles. Each row names the member's teams in `teams`, so a list needs no read per team. Each row's `actions` says, for the caller as the list was read, whether each role change, disable and enable would be accepted, and if not, why: the reason is the lower-cased error code the write answers with, or `unchanged` when it would answer 200 and change nothing. The write checks again when it runs. A client that validates responses strictly needs this version's schema to read the field.
+         * @description Lists the workspace's members, disabled ones included, oldest membership first, `limit` per page (default 50, at most 100). Pass `next_cursor` back as `cursor` for the next page; it is null on the last one. `q` keeps the members whose display name or email contains it, ignoring case. `user_ids` (comma-separated, at most 100) keeps the members among those users, as one page of a screen that already holds the ids and needs their names or roles. Each row names the member's teams in `teams`, so a list needs no read per team. `total` is how many members match on all pages. Each row's `actions` says, for the caller as the list was read, whether each role change, disable and enable would be accepted, and if not, why: the reason is the lower-cased error code the write answers with, or `unchanged` when it would answer 200 and change nothing. The write checks again when it runs. A client that validates responses strictly needs this version's schema to read the field.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope.
          */
@@ -3939,7 +3939,7 @@ export interface paths {
         head?: never;
         /**
          * Rename or describe an agent, or save its card and connection
-         * @description `name` and `description` change the agent itself: no version is made, and `description: null` clears it. Neither reaches a run. A `card` becomes a new version; existing versions never change, and a card equal to one the agent already has reuses it. A card or `connection_id` changes what the agent does: unless it equals what the agent runs (`release.status: unchanged`, no new settings), the save makes new settings of it and activates them (`applied`). `connection_id` alone saves the card the agent runs now on that connection; without a card or connection the agent's current ones are used. Refused settings (`failed`, with their `reason`) keeps the card version and leaves the request as the agent's `draft`; a save a newer one replaced answers `superseded` and changes nothing. `security_level` (`reduced`, `standard` or `highest`) sets how strong a fence the agent's workers run inside: it changes the row only, makes no new settings version, leaves the settings id and `activation_revision` as they are, and applies from the next worker that starts, not to one already running. `reduced` and `standard` are accepted unless below the installation's lowest worker level, which is refused first with 400 and `details.reason_code` `isolation_level_below_lowest`; where the installation has prepared no standard runtime, workers start at `reduced` instead once launches read the level. `highest`, where the installation has prepared no runtime for it, is refused with 400 and `details.reason_code` `isolation_level_unavailable`; asking for the level the agent already has is never refused. A change writes an `update_agent` receipt with `security_level` and `security_level_before` in its result; saving the value already stored writes none. The body is at most 320 KiB for a console session of a workspace admin, so `card.agents_md` can reach its 256 KiB, and the usual 64 KiB for a member's console session (413 beyond it). An API key gets 403 `web_session_required` whatever the size. `docker_policy` (`repository` or `blocked`) says whether the agent's workers may be given Docker: `repository`, the default, leaves it to the attached repository's file, and `blocked` is the admin's refusal, which always wins; no value turns Docker on by itself. Nothing reads the value yet when a worker starts, so for now it changes no behavior. It changes the row only, makes no new settings version, and a change writes an `update_agent` receipt with `docker_policy` and `docker_policy_before` in its result; saving the value already stored writes none. Admins and the agent's admins; API keys are refused.
+         * @description `name`, `description` and `character` change the agent itself: no version is made, and `description: null` clears it. None of them reaches a run. A change of `character` writes an `update_agent` receipt with `character` and `character_before` in its result. A `card` becomes a new version; existing versions never change, and a card equal to one the agent already has reuses it. A card or `connection_id` changes what the agent does: unless it equals what the agent runs (`release.status: unchanged`, no new settings), the save makes new settings of it and activates them (`applied`). `connection_id` alone saves the card the agent runs now on that connection; without a card or connection the agent's current ones are used. Refused settings (`failed`, with their `reason`) keeps the card version and leaves the request as the agent's `draft`; a save a newer one replaced answers `superseded` and changes nothing. `security_level` (`reduced`, `standard` or `highest`) sets how strong a fence the agent's workers run inside: it changes the row only, makes no new settings version, leaves the settings id and `activation_revision` as they are, and applies from the next worker that starts, not to one already running. `reduced` and `standard` are accepted unless below the installation's lowest worker level, which is refused first with 400 and `details.reason_code` `isolation_level_below_lowest`; where the installation has prepared no standard runtime, workers start at `reduced` instead once launches read the level. `highest`, where the installation has prepared no runtime for it, is refused with 400 and `details.reason_code` `isolation_level_unavailable`; asking for the level the agent already has is never refused. A change writes an `update_agent` receipt with `security_level` and `security_level_before` in its result; saving the value already stored writes none. The body is at most 320 KiB for a console session of a workspace admin, so `card.agents_md` can reach its 256 KiB, and the usual 64 KiB for a member's console session (413 beyond it). An API key gets 403 `web_session_required` whatever the size. `docker_policy` (`repository` or `blocked`) says whether the agent's workers may be given Docker: `repository`, the default, leaves it to the attached repository's file, and `blocked` is the admin's refusal, which always wins; no value turns Docker on by itself. Nothing reads the value yet when a worker starts, so for now it changes no behavior. It changes the row only, makes no new settings version, and a change writes an `update_agent` receipt with `docker_policy` and `docker_policy_before` in its result; saving the value already stored writes none. Admins and the agent's admins; API keys are refused.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
@@ -7355,7 +7355,7 @@ export interface paths {
         };
         /**
          * The workspace's teams, by name
-         * @description Every member reads it. `member_count` counts the active people only. `leads` names the team's active leads, earliest added first, each by `user_id` and `display_name` alone. Archived teams are left out. `q` keeps the teams whose name contains it, ignoring case. By `name`, then `id`, `limit` per page (default 50, at most 100). Pass `next_cursor` back as `cursor` for the next page; it is null on the last one. A cursor that does not decode to a position in that order answers 400; a cursor only positions the read, so one from another workspace shows nothing of it. A team renamed while the pages are read can show twice or not at all; every other team shows once.
+         * @description Every member reads it. `member_count` counts the active people only. `leads` names the team's active leads, earliest added first, each by `user_id`, `display_name` and `photo_url` alone. Archived teams are left out. `q` keeps the teams whose name contains it, ignoring case. `total` is how many teams match on all pages.By `name`, then `id`, `limit` per page (default 50, at most 100). Pass `next_cursor` back as `cursor` for the next page; it is null on the last one. A cursor that does not decode to a position in that order answers 400; a cursor only positions the read, so one from another workspace shows nothing of it. A team renamed while the pages are read can show twice or not at all; every other team shows once.
          *
          *     **Auth:** console only (cookie session); not for external callers; scope `sessions:read`.
          */
@@ -10543,6 +10543,13 @@ export interface components {
             slug: string;
             name: string;
             description?: string;
+            /** @description Left out, the agent gets a kind the workspace's other agents use least. */
+            character?: {
+                /** @enum {string} */
+                kind: "boat" | "whale" | "octopus" | "crab" | "lighthouse" | "submarine" | "gull" | "buoy" | "anchor" | "turtle" | "jellyfish" | "starfish" | "penguin" | "walrus" | "container" | "helmet" | "seahorse" | "seal" | "crane" | "lifebuoy";
+                /** @enum {string} */
+                color: "red" | "yellow" | "green" | "teal" | "blue" | "purple" | "pink" | "orange" | "slate" | "brown" | "mint" | "navy" | "sky" | "coral" | "amber";
+            };
             /** Format: uuid */
             managing_team_id: string;
             card: {
@@ -10587,6 +10594,12 @@ export interface components {
         UpdateAgentRequest: {
             name?: string;
             description?: string | null;
+            character?: {
+                /** @enum {string} */
+                kind: "boat" | "whale" | "octopus" | "crab" | "lighthouse" | "submarine" | "gull" | "buoy" | "anchor" | "turtle" | "jellyfish" | "starfish" | "penguin" | "walrus" | "container" | "helmet" | "seahorse" | "seal" | "crane" | "lifebuoy";
+                /** @enum {string} */
+                color: "red" | "yellow" | "green" | "teal" | "blue" | "purple" | "pink" | "orange" | "slate" | "brown" | "mint" | "navy" | "sky" | "coral" | "amber";
+            };
             packages_enabled?: boolean;
             /** @enum {string} */
             security_level?: "reduced" | "standard" | "highest";
@@ -10937,6 +10950,8 @@ export interface components {
                 id: string;
                 name: string;
                 email?: string;
+                /** @description The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none or are not named here, and from an API older than this field. */
+                photo_url?: string;
                 /** @enum {string} */
                 role: "admin" | "member";
                 /** @constant */
@@ -11340,6 +11355,8 @@ export interface components {
                 /** Format: uuid */
                 user_id: string;
                 display_name: string;
+                /** @description The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none or are not named here, and from an API older than this field. */
+                photo_url?: string;
             } | null;
             /**
              * @description Where the request that created the session came from: `web` for the console, `api` for an API key, `slack` for a chat surface. Null for an older session whose creating request cannot be told from what was recorded.
@@ -11449,6 +11466,8 @@ export interface components {
                     /** Format: uuid */
                     user_id: string;
                     display_name: string;
+                    /** @description The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none or are not named here, and from an API older than this field. */
+                    photo_url?: string;
                 } | null;
             } | null;
             /** @description When an admin stopped the session through `POST /v1/admin/sessions/{id}/terminate`, and the `justification` they gave (the stop's reason, which its `status` event already carries); not who. Such a session is not resumed and takes no `start_fresh` (403 FORBIDDEN, `details.reason_code` `admin_terminated`): its requester goes on in a new session. Null otherwise, and for a session an admin stopped before the field. Absent from a server older than the field. */
@@ -11576,6 +11595,8 @@ export interface components {
                 /** Format: uuid */
                 user_id: string;
                 display_name: string;
+                /** @description The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none or are not named here, and from an API older than this field. */
+                photo_url?: string;
             } | null;
             /**
              * @description Where the request that created the session came from: `web` for the console, `api` for an API key, `slack` for a chat surface. Null for an older session whose creating request cannot be told from what was recorded.
@@ -11699,6 +11720,8 @@ export interface components {
                     /** Format: uuid */
                     user_id: string;
                     display_name: string;
+                    /** @description The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none or are not named here, and from an API older than this field. */
+                    photo_url?: string;
                 } | null;
             } | null;
             /** @description When an admin stopped the session through `POST /v1/admin/sessions/{id}/terminate`, and the `justification` they gave (the stop's reason, which its `status` event already carries); not who. Such a session is not resumed and takes no `start_fresh` (403 FORBIDDEN, `details.reason_code` `admin_terminated`): its requester goes on in a new session. Null otherwise, and for a session an admin stopped before the field. Absent from a server older than the field. */
@@ -11785,6 +11808,8 @@ export interface components {
                     /** Format: uuid */
                     user_id: string;
                     name: string;
+                    /** @description The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none or are not named here, and from an API older than this field. */
+                    photo_url?: string;
                 } | null;
                 reason: string | null;
             } | null;
@@ -12009,6 +12034,8 @@ export interface components {
                 /** Format: uuid */
                 user_id: string;
                 display_name: string;
+                /** @description The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none or are not named here, and from an API older than this field. */
+                photo_url?: string;
             } | null;
             /**
              * @description Who the instruction is recorded as coming from, as stored. `kind` is `user` (a person: console, linked Slack account or personal key), `api_key` (a key no person holds, `id` the key), `slack_bot` (an allowed Slack bot, `id` its Slack user id) or `agent` (work the platform queued as the agent's own, such as the follow-up to a push decision, `id` the agent); a client takes any other kind as unknown. `auth_method` is the credential it came in on: `web_session`, `personal_key`, `agent_key`, `service_key`, `slack_link`, `slack_bot`, `unauthenticated`, `wait` or `push_decision` (not a credential: what an `agent` turn follows), any other value read as unknown; null when none was recorded. `carried` is true for a turn that took its requester from an earlier one, such as the continuation after an approval. Null for a turn with no requester recorded: one from before it was, or one the platform queued itself.
@@ -12152,6 +12179,8 @@ export interface components {
                 /** Format: uuid */
                 user_id: string;
                 display_name: string;
+                /** @description The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none or are not named here, and from an API older than this field. */
+                photo_url?: string;
             } | null;
             /**
              * @description Who the instruction is recorded as coming from, as stored. `kind` is `user` (a person: console, linked Slack account or personal key), `api_key` (a key no person holds, `id` the key), `slack_bot` (an allowed Slack bot, `id` its Slack user id) or `agent` (work the platform queued as the agent's own, such as the follow-up to a push decision, `id` the agent); a client takes any other kind as unknown. `auth_method` is the credential it came in on: `web_session`, `personal_key`, `agent_key`, `service_key`, `slack_link`, `slack_bot`, `unauthenticated`, `wait` or `push_decision` (not a credential: what an `agent` turn follows), any other value read as unknown; null when none was recorded. `carried` is true for a turn that took its requester from an earlier one, such as the continuation after an approval. Null for a turn with no requester recorded: one from before it was, or one the platform queued itself.
@@ -12987,6 +13016,8 @@ export interface components {
                     /** Format: uuid */
                     id: string;
                     display_name: string;
+                    /** @description The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none or are not named here, and from an API older than this field. */
+                    photo_url?: string;
                 };
             }[];
             /** @description Every such session the caller may read; `items` holds the newest 200. */
@@ -13077,6 +13108,8 @@ export interface components {
                         /** Format: uuid */
                         user_id: string;
                         display_name: string;
+                        /** @description The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none or are not named here, and from an API older than this field. */
+                        photo_url?: string;
                     } | null;
                     /**
                      * @description Who the instruction is recorded as coming from, as stored. `kind` is `user` (a person: console, linked Slack account or personal key), `api_key` (a key no person holds, `id` the key), `slack_bot` (an allowed Slack bot, `id` its Slack user id) or `agent` (work the platform queued as the agent's own, such as the follow-up to a push decision, `id` the agent); a client takes any other kind as unknown. `auth_method` is the credential it came in on: `web_session`, `personal_key`, `agent_key`, `service_key`, `slack_link`, `slack_bot`, `unauthenticated`, `wait` or `push_decision` (not a credential: what an `agent` turn follows), any other value read as unknown; null when none was recorded. `carried` is true for a turn that took its requester from an earlier one, such as the continuation after an approval. Null for a turn with no requester recorded: one from before it was, or one the platform queued itself.
@@ -13491,6 +13524,8 @@ export interface components {
                 /** Format: email */
                 email: string;
                 display_name: string;
+                /** @description The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none or are not named here, and from an API older than this field. */
+                photo_url?: string;
                 /** @enum {string} */
                 role: "admin" | "member";
                 disabled_at: string | null;
@@ -13498,8 +13533,6 @@ export interface components {
                 created_at: string;
                 /** @description Whether the member is the workspace's primary owner: an admin, and the only one who may audit read others' sessions and conversations. Absent from a server that has no such role. */
                 primary_owner?: boolean;
-                /** @description The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none, and from an API older than this field. */
-                photo_url?: string;
                 actions: {
                     change_role: {
                         admin: {
@@ -13562,6 +13595,8 @@ export interface components {
             next_cursor: string | null;
             /** @description The roles the caller may invite someone as now. The same on every page and search. */
             assignable_roles: ("admin" | "member")[];
+            /** @description How many people match, over every page. Absent from a server older than the field. */
+            total?: number;
         };
         MemberView: {
             /** Format: uuid */
@@ -13569,6 +13604,8 @@ export interface components {
             /** Format: email */
             email: string;
             display_name: string;
+            /** @description The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none or are not named here, and from an API older than this field. */
+            photo_url?: string;
             /** @enum {string} */
             role: "admin" | "member";
             disabled_at: string | null;
@@ -13844,6 +13881,8 @@ export interface components {
                                 /** Format: uuid */
                                 user_id: string;
                                 display_name: string;
+                                /** @description The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none or are not named here, and from an API older than this field. */
+                                photo_url?: string;
                             } | null;
                             /** Format: date-time */
                             at: string;
@@ -13899,6 +13938,8 @@ export interface components {
                     /** Format: uuid */
                     user_id: string;
                     display_name: string;
+                    /** @description The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none or are not named here, and from an API older than this field. */
+                    photo_url?: string;
                 } | null;
             };
             allowlist: {
@@ -13922,6 +13963,8 @@ export interface components {
                     /** Format: uuid */
                     user_id: string;
                     display_name: string;
+                    /** @description The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none or are not named here, and from an API older than this field. */
+                    photo_url?: string;
                 } | null;
             };
             allowlist: {
@@ -14851,6 +14894,8 @@ export interface components {
                     /** Format: email */
                     email: string;
                     display_name: string;
+                    /** @description The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none or are not named here, and from an API older than this field. */
+                    photo_url?: string;
                     eligible: boolean;
                 } | null;
                 enabled_providers: number;
@@ -14858,9 +14903,11 @@ export interface components {
             emergency_admin_candidates: {
                 /** Format: uuid */
                 user_id: string;
+                display_name: string;
+                /** @description The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none or are not named here, and from an API older than this field. */
+                photo_url?: string;
                 /** Format: email */
                 email: string;
-                display_name: string;
             }[];
             caller_has_provider_account: boolean;
         };
@@ -14874,6 +14921,8 @@ export interface components {
                     /** Format: email */
                     email: string;
                     display_name: string;
+                    /** @description The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none or are not named here, and from an API older than this field. */
+                    photo_url?: string;
                     eligible: boolean;
                 } | null;
                 enabled_providers: number;
@@ -15043,6 +15092,8 @@ export interface components {
                 /** Format: uuid */
                 user_id: string;
                 display_name: string;
+                /** @description The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none or are not named here, and from an API older than this field. */
+                photo_url?: string;
             }[];
         };
         ListAuditEventsResponse: {
@@ -15068,6 +15119,8 @@ export interface components {
                     id: string | null;
                     /** @description The target's name now. Null when it is deleted, has none or is not the caller's to see; the answer does not say which. */
                     name?: string | null;
+                    /** @description The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none or are not named here, and from an API older than this field. */
+                    photo_url?: string;
                 };
                 /** @description Only on a `session.audit_read` row that opened one turn's tool calls: that turn's position in the session in `target`. */
                 turn_id?: number;
@@ -15169,6 +15222,8 @@ export interface components {
                 id: string | null;
                 /** @description The target's name now. Null when it is deleted, has none or is not the caller's to see; the answer does not say which. */
                 name?: string | null;
+                /** @description The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none or are not named here, and from an API older than this field. */
+                photo_url?: string;
             };
             /** @description Only on a `session.audit_read` row that opened one turn's tool calls: that turn's position in the session in `target`. */
             turn_id?: number;
@@ -15273,6 +15328,8 @@ export interface components {
                 /** Format: uuid */
                 user_id: string;
                 display_name: string;
+                /** @description The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none or are not named here, and from an API older than this field. */
+                photo_url?: string;
             } | null;
         };
         PutSlackSecretResponse: {
@@ -15283,6 +15340,8 @@ export interface components {
                 /** Format: uuid */
                 user_id: string;
                 display_name: string;
+                /** @description The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none or are not named here, and from an API older than this field. */
+                photo_url?: string;
             } | null;
             /** Format: uuid */
             receipt_id: string;
@@ -15299,6 +15358,8 @@ export interface components {
                 /** Format: uuid */
                 user_id: string;
                 display_name: string;
+                /** @description The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none or are not named here, and from an API older than this field. */
+                photo_url?: string;
             } | null;
             urls: {
                 redirect_url: string | null;
@@ -15330,6 +15391,8 @@ export interface components {
                 /** Format: uuid */
                 user_id: string;
                 display_name: string;
+                /** @description The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none or are not named here, and from an API older than this field. */
+                photo_url?: string;
             } | null;
             urls: {
                 redirect_url: string | null;
@@ -16269,6 +16332,8 @@ export interface components {
                         /** Format: uuid */
                         user_id: string;
                         display_name: string;
+                        /** @description The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none or are not named here, and from an API older than this field. */
+                        photo_url?: string;
                     } | null;
                 };
                 /** Format: date-time */
@@ -16353,6 +16418,8 @@ export interface components {
                         /** Format: uuid */
                         user_id: string;
                         display_name: string;
+                        /** @description The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none or are not named here, and from an API older than this field. */
+                        photo_url?: string;
                     } | null;
                 };
                 /** Format: date-time */
@@ -16427,6 +16494,8 @@ export interface components {
                         /** Format: uuid */
                         user_id: string;
                         display_name: string;
+                        /** @description The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none or are not named here, and from an API older than this field. */
+                        photo_url?: string;
                     } | null;
                 };
                 /** Format: date-time */
@@ -16480,6 +16549,8 @@ export interface components {
                         /** Format: uuid */
                         user_id: string;
                         display_name: string;
+                        /** @description The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none or are not named here, and from an API older than this field. */
+                        photo_url?: string;
                     } | null;
                 };
                 /** Format: date-time */
@@ -16995,6 +17066,8 @@ export interface components {
                         /** Format: uuid */
                         user_id: string;
                         display_name: string;
+                        /** @description The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none or are not named here, and from an API older than this field. */
+                        photo_url?: string;
                     } | null;
                 } | null;
                 last_approved: {
@@ -17004,6 +17077,8 @@ export interface components {
                         /** Format: uuid */
                         user_id: string;
                         display_name: string;
+                        /** @description The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none or are not named here, and from an API older than this field. */
+                        photo_url?: string;
                     } | null;
                 } | null;
             }[];
@@ -17042,6 +17117,8 @@ export interface components {
                         /** Format: uuid */
                         user_id: string;
                         display_name: string;
+                        /** @description The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none or are not named here, and from an API older than this field. */
+                        photo_url?: string;
                     } | null;
                 } | null;
                 last_approved: {
@@ -17051,6 +17128,8 @@ export interface components {
                         /** Format: uuid */
                         user_id: string;
                         display_name: string;
+                        /** @description The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none or are not named here, and from an API older than this field. */
+                        photo_url?: string;
                     } | null;
                 } | null;
             } | null;
@@ -17061,6 +17140,8 @@ export interface components {
                     /** Format: uuid */
                     user_id: string;
                     display_name: string;
+                    /** @description The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none or are not named here, and from an API older than this field. */
+                    photo_url?: string;
                 } | null;
             } | null;
             /** @enum {string} */
@@ -17235,7 +17316,7 @@ export interface components {
                 /** Format: email */
                 email: string;
                 display_name: string;
-                /** @description The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none, and from an API older than this field. */
+                /** @description The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none or are not named here, and from an API older than this field. */
                 photo_url?: string;
                 locale: ("ko" | "ja" | "en") | null;
                 primary_owner?: boolean;
@@ -17337,6 +17418,8 @@ export interface components {
                 /** Format: uuid */
                 user_id: string;
                 display_name: string;
+                /** @description The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none or are not named here, and from an API older than this field. */
+                photo_url?: string;
             } | null;
             scopes: ("sessions:read" | "sessions:write" | "sessions:approve" | "sessions:control" | "sessions:recover")[];
             permissions: ("workspace.read" | "workspace.manage" | "workspace.emergency_stop" | "audit_retention.manage" | "audit_log.read" | "member.manage" | "team.manage" | "api_key.manage" | "api_key.manage_own" | "account.link" | "agent.create" | "agent.read" | "agent.settings_read" | "agent.manage" | "agent.emergency_stop" | "agent.admin.manage" | "agent.ownerless.manage" | "agent.usage.manage" | "agent.budget_read" | "agent.budget.manage" | "api_connection.manage" | "binding.manage" | "binding.approve" | "binding.reenable" | "routine.manage" | "routine.resume" | "session.read" | "session.submit" | "session.approve" | "session.control" | "session.recover" | "session.share" | "session.rename" | "session.audit_read" | "session.admin_list" | "audit_target.list" | "audit_slack_text.manage" | "session.cleanup_restore" | "session.execution_revoke" | "session.admin_close_pull_requests" | "conversation.view" | "conversation.post" | "task.spawn" | "usage.installation_read" | "usage.agent_read" | "usage.people_read" | "judgment.read" | "conversation_turn.read" | "egress_denial.read" | "egress_access.read" | "launch_record.read" | "egress_destination.read" | "egress_request.create" | "installation.settings.manage" | "login_method.manage" | "session_cleanup.manage" | "primary_owner.transfer" | "achievement_rule.manage" | "achievement.review" | "memory.read" | "memory.write" | "artifact.read" | "delivery.send" | "mcp.use")[];
@@ -17467,6 +17550,8 @@ export interface components {
                     /** Format: uuid */
                     user_id: string;
                     display_name: string;
+                    /** @description The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none or are not named here, and from an API older than this field. */
+                    photo_url?: string;
                 } | null;
                 /** @enum {string} */
                 status: "queued" | "running" | "needs_input" | "idle" | "failed" | "stopped";
@@ -17518,6 +17603,8 @@ export interface components {
             groups?: {
                 id: string | null;
                 name: string | null;
+                /** @description The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none or are not named here, and from an API older than this field. */
+                photo_url?: string;
                 /** @constant */
                 agent_hidden?: true;
                 session_count: number;
@@ -17698,6 +17785,8 @@ export interface components {
             top?: {
                 key: string | null;
                 label: string | null;
+                /** @description The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none or are not named here, and from an API older than this field. */
+                photo_url?: string;
                 /** @enum {string} */
                 kind: "key" | "none" | "deleted" | "hidden";
                 cost_usd: string;
@@ -17744,6 +17833,8 @@ export interface components {
                 };
                 key: string | null;
                 label: string | null;
+                /** @description The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none or are not named here, and from an API older than this field. */
+                photo_url?: string;
                 /** @constant */
                 agent_hidden?: true;
                 conversation?: {
@@ -17851,6 +17942,8 @@ export interface components {
                 cost_complete: boolean;
                 user_id: string | null;
                 label: string | null;
+                /** @description The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none or are not named here, and from an API older than this field. */
+                photo_url?: string;
             }[];
             totals: {
                 call_count: number;
@@ -17902,6 +17995,8 @@ export interface components {
                     /** Format: uuid */
                     user_id: string;
                     display_name: string;
+                    /** @description The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none or are not named here, and from an API older than this field. */
+                    photo_url?: string;
                 } | null;
                 /** Format: date-time */
                 created_at: string;
@@ -18336,6 +18431,13 @@ export interface components {
                 slug: string;
                 name: string;
                 description: string | null;
+                /** @description The drawing shown beside the agent's name. Every agent has one, chosen or given when it was made. Absent from a server older than the field. */
+                character?: {
+                    /** @enum {string} */
+                    kind: "boat" | "whale" | "octopus" | "crab" | "lighthouse" | "submarine" | "gull" | "buoy" | "anchor" | "turtle" | "jellyfish" | "starfish" | "penguin" | "walrus" | "container" | "helmet" | "seahorse" | "seal" | "crane" | "lifebuoy";
+                    /** @enum {string} */
+                    color: "red" | "yellow" | "green" | "teal" | "blue" | "purple" | "pink" | "orange" | "slate" | "brown" | "mint" | "navy" | "sky" | "coral" | "amber";
+                };
                 /** Format: uuid */
                 managing_team_id: string;
                 managing_team_name: string;
@@ -18353,6 +18455,8 @@ export interface components {
                         /** Format: uuid */
                         user_id: string;
                         name: string;
+                        /** @description The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none or are not named here, and from an API older than this field. */
+                        photo_url?: string;
                     } | null;
                     reason: string;
                 } | null;
@@ -18895,6 +18999,13 @@ export interface components {
                 slug: string;
                 name: string;
                 description: string | null;
+                /** @description The drawing shown beside the agent's name. Every agent has one, chosen or given when it was made. Absent from a server older than the field. */
+                character?: {
+                    /** @enum {string} */
+                    kind: "boat" | "whale" | "octopus" | "crab" | "lighthouse" | "submarine" | "gull" | "buoy" | "anchor" | "turtle" | "jellyfish" | "starfish" | "penguin" | "walrus" | "container" | "helmet" | "seahorse" | "seal" | "crane" | "lifebuoy";
+                    /** @enum {string} */
+                    color: "red" | "yellow" | "green" | "teal" | "blue" | "purple" | "pink" | "orange" | "slate" | "brown" | "mint" | "navy" | "sky" | "coral" | "amber";
+                };
                 /** Format: uuid */
                 managing_team_id: string;
                 managing_team_name: string;
@@ -18909,6 +19020,8 @@ export interface components {
                         /** Format: uuid */
                         user_id: string;
                         name: string;
+                        /** @description The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none or are not named here, and from an API older than this field. */
+                        photo_url?: string;
                     } | null;
                     reason: string;
                 } | null;
@@ -19097,12 +19210,14 @@ export interface components {
                 activated_at: string | null;
                 deactivated_at: string | null;
             }[];
-            /** @description The members of this workspace the rows above name by id, each once, by display name alone: never an email or a role. Empty when the caller is not told who they are; someone who is no member of the workspace has no entry. Absent from a server older than the field. */
+            /** @description The members of this workspace the rows above name by id, each once, by display name and photo alone: never an email or a role. Empty when the caller is not told who they are; someone who is no member of the workspace has no entry. Absent from a server older than the field. */
             people?: {
                 /** Format: uuid */
                 user_id: string;
                 /** @description Null for a person with no display name of their own. */
                 display_name: string | null;
+                /** @description The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none or are not named here, and from an API older than this field. */
+                photo_url?: string;
                 /** @description False once their membership of the workspace, or their account, is disabled. */
                 active: boolean;
             }[];
@@ -19225,6 +19340,13 @@ export interface components {
                 slug: string;
                 name: string;
                 description: string | null;
+                /** @description The drawing shown beside the agent's name. Every agent has one, chosen or given when it was made. Absent from a server older than the field. */
+                character?: {
+                    /** @enum {string} */
+                    kind: "boat" | "whale" | "octopus" | "crab" | "lighthouse" | "submarine" | "gull" | "buoy" | "anchor" | "turtle" | "jellyfish" | "starfish" | "penguin" | "walrus" | "container" | "helmet" | "seahorse" | "seal" | "crane" | "lifebuoy";
+                    /** @enum {string} */
+                    color: "red" | "yellow" | "green" | "teal" | "blue" | "purple" | "pink" | "orange" | "slate" | "brown" | "mint" | "navy" | "sky" | "coral" | "amber";
+                };
                 /** Format: uuid */
                 managing_team_id: string;
                 managing_team_name: string;
@@ -19239,6 +19361,8 @@ export interface components {
                         /** Format: uuid */
                         user_id: string;
                         name: string;
+                        /** @description The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none or are not named here, and from an API older than this field. */
+                        photo_url?: string;
                     } | null;
                     reason: string;
                 } | null;
@@ -19427,12 +19551,14 @@ export interface components {
                 activated_at: string | null;
                 deactivated_at: string | null;
             }[];
-            /** @description The members of this workspace the rows above name by id, each once, by display name alone: never an email or a role. Empty when the caller is not told who they are; someone who is no member of the workspace has no entry. Absent from a server older than the field. */
+            /** @description The members of this workspace the rows above name by id, each once, by display name and photo alone: never an email or a role. Empty when the caller is not told who they are; someone who is no member of the workspace has no entry. Absent from a server older than the field. */
             people?: {
                 /** Format: uuid */
                 user_id: string;
                 /** @description Null for a person with no display name of their own. */
                 display_name: string | null;
+                /** @description The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none or are not named here, and from an API older than this field. */
+                photo_url?: string;
                 /** @description False once their membership of the workspace, or their account, is disabled. */
                 active: boolean;
             }[];
@@ -19680,6 +19806,8 @@ export interface components {
                     /** Format: uuid */
                     id: string;
                     display_name: string;
+                    /** @description The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none or are not named here, and from an API older than this field. */
+                    photo_url?: string;
                 } | null;
                 scopes: ("sessions:read" | "sessions:write" | "sessions:approve" | "sessions:control" | "sessions:recover")[];
                 /** Format: date-time */
@@ -19715,6 +19843,8 @@ export interface components {
                     /** Format: uuid */
                     id: string;
                     display_name: string;
+                    /** @description The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none or are not named here, and from an API older than this field. */
+                    photo_url?: string;
                 } | null;
                 scopes: ("sessions:read" | "sessions:write" | "sessions:approve" | "sessions:control" | "sessions:recover")[];
                 /** Format: date-time */
@@ -19748,6 +19878,8 @@ export interface components {
                     /** Format: uuid */
                     id: string;
                     display_name: string;
+                    /** @description The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none or are not named here, and from an API older than this field. */
+                    photo_url?: string;
                 } | null;
                 scopes: ("sessions:read" | "sessions:write" | "sessions:approve" | "sessions:control" | "sessions:recover")[];
                 /** Format: date-time */
@@ -19805,9 +19937,13 @@ export interface components {
                     /** Format: uuid */
                     user_id: string;
                     display_name: string | null;
+                    /** @description The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none or are not named here, and from an API older than this field. */
+                    photo_url?: string;
                 }[];
             }[];
             next_cursor: string | null;
+            /** @description How many teams match, over every page. Absent from a server older than the field. */
+            total?: number;
         };
         TeamDetail: {
             /** Format: uuid */
@@ -19827,7 +19963,7 @@ export interface components {
                 user_id: string;
                 email: string;
                 display_name: string | null;
-                /** @description The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none, and from an API older than this field. */
+                /** @description The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none or are not named here, and from an API older than this field. */
                 photo_url?: string;
                 /** @enum {string} */
                 role: "lead" | "member";
@@ -19854,7 +19990,7 @@ export interface components {
                 /** Format: uuid */
                 user_id: string;
                 display_name: string | null;
-                /** @description The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none, and from an API older than this field. */
+                /** @description The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none or are not named here, and from an API older than this field. */
                 photo_url?: string;
                 /** @enum {string} */
                 role: "lead" | "member";
@@ -19979,6 +20115,8 @@ export interface components {
                 user_id: string;
                 email: string;
                 display_name: string | null;
+                /** @description The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none or are not named here, and from an API older than this field. */
+                photo_url?: string;
                 created_by: string | null;
                 /** Format: date-time */
                 created_at: string;
@@ -20015,6 +20153,13 @@ export interface components {
                 slug: string;
                 name: string;
                 description: string | null;
+                /** @description The drawing shown beside the agent's name. Every agent has one, chosen or given when it was made. Absent from a server older than the field. */
+                character?: {
+                    /** @enum {string} */
+                    kind: "boat" | "whale" | "octopus" | "crab" | "lighthouse" | "submarine" | "gull" | "buoy" | "anchor" | "turtle" | "jellyfish" | "starfish" | "penguin" | "walrus" | "container" | "helmet" | "seahorse" | "seal" | "crane" | "lifebuoy";
+                    /** @enum {string} */
+                    color: "red" | "yellow" | "green" | "teal" | "blue" | "purple" | "pink" | "orange" | "slate" | "brown" | "mint" | "navy" | "sky" | "coral" | "amber";
+                };
                 /** Format: uuid */
                 managing_team_id: string;
                 managing_team_name: string;
@@ -20029,6 +20174,8 @@ export interface components {
                         /** Format: uuid */
                         user_id: string;
                         name: string;
+                        /** @description The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none or are not named here, and from an API older than this field. */
+                        photo_url?: string;
                     } | null;
                     reason: string;
                 } | null;
@@ -20075,6 +20222,13 @@ export interface components {
                 slug: string;
                 name: string;
                 description: string | null;
+                /** @description The drawing shown beside the agent's name. Every agent has one, chosen or given when it was made. Absent from a server older than the field. */
+                character?: {
+                    /** @enum {string} */
+                    kind: "boat" | "whale" | "octopus" | "crab" | "lighthouse" | "submarine" | "gull" | "buoy" | "anchor" | "turtle" | "jellyfish" | "starfish" | "penguin" | "walrus" | "container" | "helmet" | "seahorse" | "seal" | "crane" | "lifebuoy";
+                    /** @enum {string} */
+                    color: "red" | "yellow" | "green" | "teal" | "blue" | "purple" | "pink" | "orange" | "slate" | "brown" | "mint" | "navy" | "sky" | "coral" | "amber";
+                };
                 /** Format: uuid */
                 managing_team_id: string;
                 managing_team_name: string;
@@ -20089,6 +20243,8 @@ export interface components {
                         /** Format: uuid */
                         user_id: string;
                         name: string;
+                        /** @description The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none or are not named here, and from an API older than this field. */
+                        photo_url?: string;
                     } | null;
                     reason: string;
                 } | null;
@@ -20135,6 +20291,13 @@ export interface components {
                     slug: string;
                     name: string;
                     description: string | null;
+                    /** @description The drawing shown beside the agent's name. Every agent has one, chosen or given when it was made. Absent from a server older than the field. */
+                    character?: {
+                        /** @enum {string} */
+                        kind: "boat" | "whale" | "octopus" | "crab" | "lighthouse" | "submarine" | "gull" | "buoy" | "anchor" | "turtle" | "jellyfish" | "starfish" | "penguin" | "walrus" | "container" | "helmet" | "seahorse" | "seal" | "crane" | "lifebuoy";
+                        /** @enum {string} */
+                        color: "red" | "yellow" | "green" | "teal" | "blue" | "purple" | "pink" | "orange" | "slate" | "brown" | "mint" | "navy" | "sky" | "coral" | "amber";
+                    };
                     /** Format: uuid */
                     managing_team_id: string;
                     managing_team_name: string;
@@ -20149,6 +20312,8 @@ export interface components {
                             /** Format: uuid */
                             user_id: string;
                             name: string;
+                            /** @description The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none or are not named here, and from an API older than this field. */
+                            photo_url?: string;
                         } | null;
                         reason: string;
                     } | null;
@@ -20198,6 +20363,13 @@ export interface components {
                 slug: string;
                 name: string;
                 description: string | null;
+                /** @description The drawing shown beside the agent's name. Every agent has one, chosen or given when it was made. Absent from a server older than the field. */
+                character?: {
+                    /** @enum {string} */
+                    kind: "boat" | "whale" | "octopus" | "crab" | "lighthouse" | "submarine" | "gull" | "buoy" | "anchor" | "turtle" | "jellyfish" | "starfish" | "penguin" | "walrus" | "container" | "helmet" | "seahorse" | "seal" | "crane" | "lifebuoy";
+                    /** @enum {string} */
+                    color: "red" | "yellow" | "green" | "teal" | "blue" | "purple" | "pink" | "orange" | "slate" | "brown" | "mint" | "navy" | "sky" | "coral" | "amber";
+                };
                 /** Format: uuid */
                 managing_team_id: string;
                 managing_team_name: string;
@@ -20212,6 +20384,8 @@ export interface components {
                         /** Format: uuid */
                         user_id: string;
                         name: string;
+                        /** @description The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none or are not named here, and from an API older than this field. */
+                        photo_url?: string;
                     } | null;
                     reason: string;
                 } | null;
@@ -20269,6 +20443,13 @@ export interface components {
                 slug: string;
                 name: string;
                 description: string | null;
+                /** @description The drawing shown beside the agent's name. Every agent has one, chosen or given when it was made. Absent from a server older than the field. */
+                character?: {
+                    /** @enum {string} */
+                    kind: "boat" | "whale" | "octopus" | "crab" | "lighthouse" | "submarine" | "gull" | "buoy" | "anchor" | "turtle" | "jellyfish" | "starfish" | "penguin" | "walrus" | "container" | "helmet" | "seahorse" | "seal" | "crane" | "lifebuoy";
+                    /** @enum {string} */
+                    color: "red" | "yellow" | "green" | "teal" | "blue" | "purple" | "pink" | "orange" | "slate" | "brown" | "mint" | "navy" | "sky" | "coral" | "amber";
+                };
                 managing_team_name: string;
                 active_release_id: string;
             }[];
@@ -20316,6 +20497,8 @@ export interface components {
                     /** Format: uuid */
                     user_id: string;
                     display_name: string;
+                    /** @description The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none or are not named here, and from an API older than this field. */
+                    photo_url?: string;
                 } | null;
                 connected_at: string | null;
                 granted_scope: string | null;
@@ -20350,6 +20533,8 @@ export interface components {
                 /** Format: uuid */
                 user_id: string;
                 display_name: string;
+                /** @description The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none or are not named here, and from an API older than this field. */
+                photo_url?: string;
             } | null;
             /** Format: date-time */
             created_at: string;
@@ -20383,6 +20568,8 @@ export interface components {
                         /** Format: uuid */
                         user_id: string;
                         display_name: string;
+                        /** @description The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none or are not named here, and from an API older than this field. */
+                        photo_url?: string;
                     } | null;
                     connected_at: string | null;
                     granted_scope: string | null;
@@ -20417,6 +20604,8 @@ export interface components {
                     /** Format: uuid */
                     user_id: string;
                     display_name: string;
+                    /** @description The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none or are not named here, and from an API older than this field. */
+                    photo_url?: string;
                 } | null;
                 /** Format: date-time */
                 created_at: string;
@@ -20622,6 +20811,8 @@ export interface components {
                     /** Format: uuid */
                     user_id: string;
                     display_name: string;
+                    /** @description The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none or are not named here, and from an API older than this field. */
+                    photo_url?: string;
                 } | null;
                 tool_count: number;
                 /** @enum {string} */
@@ -20649,6 +20840,8 @@ export interface components {
                         /** Format: uuid */
                         user_id: string;
                         display_name: string;
+                        /** @description The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none or are not named here, and from an API older than this field. */
+                        photo_url?: string;
                     } | null;
                     connected_at: string | null;
                     tool_count?: number | null;
@@ -20683,6 +20876,8 @@ export interface components {
                 /** Format: uuid */
                 user_id: string;
                 display_name: string;
+                /** @description The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none or are not named here, and from an API older than this field. */
+                photo_url?: string;
             } | null;
             /** Format: date-time */
             created_at: string;
@@ -20777,6 +20972,8 @@ export interface components {
                     /** Format: uuid */
                     user_id: string;
                     display_name: string;
+                    /** @description The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none or are not named here, and from an API older than this field. */
+                    photo_url?: string;
                 } | null;
                 note: string | null;
                 /** Format: date-time */
@@ -20794,6 +20991,8 @@ export interface components {
                 /** Format: uuid */
                 user_id: string;
                 display_name: string;
+                /** @description The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none or are not named here, and from an API older than this field. */
+                photo_url?: string;
             } | null;
             decided_at: string | null;
             scope: ("workspace" | "agent") | null;
@@ -23223,6 +23422,8 @@ export interface components {
                         /** Format: uuid */
                         user_id: string;
                         name: string;
+                        /** @description The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none or are not named here, and from an API older than this field. */
+                        photo_url?: string;
                     } | null;
                     reason: string;
                 } | null;
@@ -23370,12 +23571,14 @@ export interface components {
                 withheld: boolean;
             }[];
             next_cursor: string | null;
-            /** @description The members of this workspace the rows above name by id, each once, by display name alone: never an email or a role. Empty when the caller is not told who they are; someone who is no member of the workspace has no entry. Absent from a server older than the field. */
+            /** @description The members of this workspace the rows above name by id, each once, by display name and photo alone: never an email or a role. Empty when the caller is not told who they are; someone who is no member of the workspace has no entry. Absent from a server older than the field. */
             people?: {
                 /** Format: uuid */
                 user_id: string;
                 /** @description Null for a person with no display name of their own. */
                 display_name: string | null;
+                /** @description The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none or are not named here, and from an API older than this field. */
+                photo_url?: string;
                 /** @description False once their membership of the workspace, or their account, is disabled. */
                 active: boolean;
             }[];
@@ -24181,6 +24384,8 @@ export interface components {
                     /** Format: uuid */
                     id: string;
                     name: string;
+                    /** @description The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none or are not named here, and from an API older than this field. */
+                    photo_url?: string;
                 } | null;
             }[];
             next_cursor: string | null;
@@ -24201,6 +24406,8 @@ export interface components {
                 /** Format: uuid */
                 id: string;
                 name: string;
+                /** @description The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none or are not named here, and from an API older than this field. */
+                photo_url?: string;
             } | null;
             body: string;
         };
@@ -25065,12 +25272,14 @@ export interface components {
                     save_instructions?: boolean;
                 };
             };
-            /** @description The members of this workspace the rows above name by id, each once, by display name alone: never an email or a role. Empty when the caller is not told who they are; someone who is no member of the workspace has no entry. Absent from a server older than the field. */
+            /** @description The members of this workspace the rows above name by id, each once, by display name and photo alone: never an email or a role. Empty when the caller is not told who they are; someone who is no member of the workspace has no entry. Absent from a server older than the field. */
             people?: {
                 /** Format: uuid */
                 user_id: string;
                 /** @description Null for a person with no display name of their own. */
                 display_name: string | null;
+                /** @description The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none or are not named here, and from an API older than this field. */
+                photo_url?: string;
                 /** @description False once their membership of the workspace, or their account, is disabled. */
                 active: boolean;
             }[];
@@ -25154,6 +25363,8 @@ export interface components {
                 /** Format: uuid */
                 id: string;
                 name: string;
+                /** @description The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none or are not named here, and from an API older than this field. */
+                photo_url?: string;
             } | null;
         };
         GetSlackInstructionsHeadResponse: {
@@ -25213,6 +25424,8 @@ export interface components {
                         /** Format: uuid */
                         user_id: string;
                         name: string;
+                        /** @description The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none or are not named here, and from an API older than this field. */
+                        photo_url?: string;
                     } | null;
                     reason: string;
                 } | null;
@@ -25279,6 +25492,8 @@ export interface components {
                         /** Format: uuid */
                         user_id: string;
                         name: string;
+                        /** @description The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none or are not named here, and from an API older than this field. */
+                        photo_url?: string;
                     } | null;
                     reason: string;
                 } | null;
@@ -25343,6 +25558,8 @@ export interface components {
                         /** Format: uuid */
                         user_id: string;
                         name: string;
+                        /** @description The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none or are not named here, and from an API older than this field. */
+                        photo_url?: string;
                     } | null;
                     reason: string;
                 } | null;
@@ -51725,6 +51942,10 @@ export interface operations {
                      *           "slug": "finance",
                      *           "name": "Finance analyst",
                      *           "description": "Reads the quarterly reports and flags outliers.",
+                     *           "character": {
+                     *             "kind": "whale",
+                     *             "color": "blue"
+                     *           },
                      *           "managing_team_id": "019a0000-0000-7000-8000-00000000b0a1",
                      *           "managing_team_name": "Finance",
                      *           "status": "active",
@@ -77927,7 +78148,8 @@ export interface operations {
                      *           ]
                      *         }
                      *       ],
-                     *       "next_cursor": null
+                     *       "next_cursor": null,
+                     *       "total": 1
                      *     }
                      */
                     "application/json": components["schemas"]["ListTeamsResponse"];
@@ -80205,6 +80427,10 @@ export interface operations {
                      *         "slug": "finance",
                      *         "name": "Finance analyst",
                      *         "description": "Reads the quarterly reports and flags outliers.",
+                     *         "character": {
+                     *           "kind": "whale",
+                     *           "color": "blue"
+                     *         },
                      *         "managing_team_id": "019a0000-0000-7000-8000-00000000b0a1",
                      *         "managing_team_name": "Finance",
                      *         "status": "active",
@@ -81137,6 +81363,10 @@ export interface operations {
                      *             "slug": "finance",
                      *             "name": "Finance analyst",
                      *             "description": "Reads the quarterly reports and flags outliers.",
+                     *             "character": {
+                     *               "kind": "whale",
+                     *               "color": "blue"
+                     *             },
                      *             "managing_team_id": "019a0000-0000-7000-8000-00000000b0a1",
                      *             "managing_team_name": "Finance",
                      *             "status": "active",
@@ -81250,6 +81480,10 @@ export interface operations {
                      *         "slug": "finance",
                      *         "name": "Finance analyst",
                      *         "description": "Reads the quarterly reports and flags outliers.",
+                     *         "character": {
+                     *           "kind": "whale",
+                     *           "color": "blue"
+                     *         },
                      *         "managing_team_id": "019a0000-0000-7000-8000-00000000b0a1",
                      *         "managing_team_name": "Finance",
                      *         "status": "active",

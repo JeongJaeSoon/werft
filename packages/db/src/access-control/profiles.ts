@@ -5,7 +5,7 @@ import type {
   ProfileStore,
   RenameSelfInput,
 } from "@werft-ai/platform";
-import { and, eq, isNull, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import { DB_NOW } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import { loginMethods, memberships, userPhotos, users } from "../schema.ts";
@@ -139,12 +139,18 @@ export function createPostgresProfileStore(db: Database): ProfileStore {
     renameSelf: (input) => renameSelf(db, input),
     fillBlankName: (input) => fillBlankName(db, input),
     syncPhoto: (source, photo) => syncPhoto(db, source, photo),
-    async photoVersion(userId) {
-      const [row] = await db
-        .select({ version: userPhotos.version })
+    async photoVersions(workspaceId, userIds) {
+      const rows = await db
+        .select({ userId: userPhotos.userId, version: userPhotos.version })
         .from(userPhotos)
-        .where(eq(userPhotos.userId, userId));
-      return row?.version ?? null;
+        .innerJoin(memberships, eq(memberships.userId, userPhotos.userId))
+        .where(
+          and(
+            eq(memberships.workspaceId, workspaceId),
+            inArray(userPhotos.userId, [...userIds]),
+          ),
+        );
+      return new Map(rows.map(({ userId, version }) => [userId, version]));
     },
     async readPhoto(workspaceId, userId) {
       const [row] = await db

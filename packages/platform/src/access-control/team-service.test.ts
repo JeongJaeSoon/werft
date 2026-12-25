@@ -178,7 +178,6 @@ const PEOPLE: TeamMember[] = [
     addedBy: USERS.owner,
     addedAt: new Date("2026-10-12T00:00:00Z"),
     disabledAt: null,
-    photoVersion: "a1",
   },
   {
     userId: USERS.agent_admin,
@@ -188,7 +187,6 @@ const PEOPLE: TeamMember[] = [
     addedBy: USERS.admin,
     addedAt: new Date("2026-10-13T00:00:00Z"),
     disabledAt: new Date("2026-10-14T00:00:00Z"),
-    photoVersion: null,
   },
 ];
 
@@ -228,7 +226,7 @@ function recordingStore() {
     },
     async list(_workspaceId, query) {
       calls.push(`list:${JSON.stringify(query)}`);
-      return { items: [LISTED_ROW], nextCursor: "next" };
+      return { items: [LISTED_ROW], nextCursor: "next", total: 5 };
     },
     async get(_workspaceId, teamId) {
       calls.push(`get:${teamId}`);
@@ -670,7 +668,6 @@ describe("every member reads the teams (item 2014)", () => {
     managing_slack_channel_id: null,
   };
   // What main answered an admin and the team's own members, byte for byte.
-  const PHOTO_URL = `/v1/members/${USERS.team_member}/photo?v=a1`;
   const WHOLE = {
     ...TEAM_VIEW,
     members: [
@@ -682,7 +679,6 @@ describe("every member reads the teams (item 2014)", () => {
         added_by: USERS.owner,
         added_at: "2026-10-12T00:00:00.000Z",
         disabled_at: null,
-        photo_url: PHOTO_URL,
       },
       {
         user_id: USERS.agent_admin,
@@ -702,7 +698,6 @@ describe("every member reads the teams (item 2014)", () => {
         user_id: USERS.team_member,
         display_name: "Lead",
         role: "lead" as const,
-        photo_url: PHOTO_URL,
       },
     ],
   };
@@ -770,6 +765,7 @@ describe("every member reads the teams (item 2014)", () => {
           },
         ],
         next_cursor: "next",
+        total: 5,
       });
       expect(s.calls).toEqual([`list:${JSON.stringify(query)}`]);
     }
@@ -784,7 +780,7 @@ describe("every member reads the teams (item 2014)", () => {
       authorization: createAuthorizationPolicy({ agents, identity: keys }),
       store: {
         ...store,
-        list: async () => ({ items: rows, nextCursor: null }),
+        list: async () => ({ items: rows, nextCursor: null, total: 3 }),
         get: async (_workspaceId, teamId) => ({
           ...TEAM_ROW,
           id: teamId,

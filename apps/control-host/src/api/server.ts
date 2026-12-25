@@ -2116,6 +2116,7 @@ const app = createApiApp({
   identity,
   authorization,
   hiddenAgentRefs: sessions.hiddenAgentRefs,
+  photoVersions: profiles.photoVersions,
   skillUploads: skills !== undefined,
   slackEventResponses: counters.slackEventResponses,
   registerPublicRoutes: (router) => {
@@ -2299,9 +2300,7 @@ const app = createApiApp({
     });
     stream.routes(router);
   },
-  ...(settings.webDistDir === undefined
-    ? {}
-    : { webDistDir: settings.webDistDir }),
+  webDistDir: settings.webDistDir,
   readiness: shutdown.readiness(
     createReadinessProbe({
       db: probePool,

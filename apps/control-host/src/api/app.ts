@@ -42,6 +42,7 @@ import {
   type IdentityStore,
   InstallationConfigUnavailableError,
   InvalidCursorError,
+  messageOf,
   type ResolvedWebSession,
   roleHolds,
   SessionServiceError,
@@ -73,6 +74,11 @@ import {
   apiRouteConfig,
   buildOpenApiDocument,
 } from "./openapi.ts";
+import {
+  type PhotoVersions,
+  personPaths,
+  withPersonPhotos,
+} from "./person-photos.ts";
 import type { ReadinessProbe } from "./readiness.ts";
 import {
   type ApiErrorNote,
@@ -89,6 +95,7 @@ interface ApiVariables {
   // What every session service is called as.
   caller: Caller;
   hiddenAgentRefs: HiddenAgentRefs;
+  photoVersions: PhotoVersions;
   // Present on the cookie path only.
   webSession?: ResolvedWebSession;
   requestId: string;
@@ -167,8 +174,10 @@ function registerOpenApiRoute(
   const route = apiRouteConfig(operationId, options.basePath);
   const rank = V1_ROUTE_RANKS[operationId];
   const agentRefs = AGENT_REF_PATHS[operationId];
+  const people = personPaths().get(operationId);
   const middleware = [
     ...(rank === undefined ? [] : [rankedAs(rank)]),
+    ...(people === undefined ? [] : [withPersonPhotos(people)]),
     ...(agentRefs === undefined ? [] : [withoutHiddenAgents(agentRefs)]),
     ...(options.middleware ? [options.middleware] : []),
   ];
@@ -229,10 +238,12 @@ export interface CreateApiAppOptions {
   readiness?: ReadinessProbe;
   // Overrides REQUEST_DEADLINE_MS, for tests.
   requestDeadlineMs?: number;
-  webDistDir?: string;
+  webDistDir?: string | undefined;
   authorization?: AuthorizationPolicy;
   // Without one, an answer that names an agent (AGENT_REF_PATHS) fails.
   hiddenAgentRefs?: HiddenAgentRefs;
+  // Without one, no answer has a `photo_url`.
+  photoVersions?: PhotoVersions;
   // Without one, requests are not traced and nothing else changes.
   tracer?: Tracer;
   // The skill upload route is registered, so its larger body limit applies.
@@ -880,6 +891,15 @@ export function createApiApp(options: CreateApiAppOptions = {}): ApiRouter {
     (() => {
       throw new Error("nothing says which agents a caller is told of");
     });
+  // The answer is ready, and a write has landed: a photo never fails it.
+  const photoVersions: PhotoVersions = async (workspaceId, userIds) => {
+    try {
+      return (await options.photoVersions?.(workspaceId, userIds)) ?? new Map();
+    } catch (error) {
+      logger.warn("Photos not read", { error: messageOf(error) });
+      return new Map();
+    }
+  };
   v1.use("*", async (context, next) => {
     // Authenticate before touching the body, so an unauthenticated sender
     // cannot hold a connection open by dripping bytes; the key lookup is
@@ -982,6 +1002,7 @@ export function createApiApp(options: CreateApiAppOptions = {}): ApiRouter {
     context.set("ownerId", ownerScopeOf(authenticated.principal));
     context.set("caller", caller);
     context.set("hiddenAgentRefs", hiddenAgentRefs);
+    context.set("photoVersions", photoVersions);
     context.set("reauthenticate", authenticated.reauthenticate);
     if (authenticated.webSession) {
       context.set("webSession", authenticated.webSession);

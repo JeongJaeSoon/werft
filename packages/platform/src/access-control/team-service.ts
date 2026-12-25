@@ -19,7 +19,6 @@ import type {
   UpdateTeamRequest,
 } from "@werft-ai/contracts";
 import type { AuthorizationPolicy, Caller } from "./policy.ts";
-import { photoUrlOf } from "./ports/profile-store.ts";
 import type {
   Team,
   TeamActor,
@@ -131,7 +130,6 @@ function detailView(team: TeamDetail): TeamDetailView {
       user_id: member.userId,
       email: member.email,
       display_name: member.displayName,
-      ...photoUrlOf(member.userId, member.photoVersion),
       role: member.role,
       added_by: member.addedBy,
       added_at: member.addedAt.toISOString(),
@@ -149,7 +147,6 @@ function publicDetailView(team: TeamDetail): TeamPublicDetail {
       .map((member) => ({
         user_id: member.userId,
         display_name: member.displayName,
-        ...photoUrlOf(member.userId, member.photoVersion),
         role: member.role,
       })),
   };
@@ -262,6 +259,7 @@ export function createTeamService(deps: {
       return {
         items: page.items.map(teamListItemView),
         next_cursor: page.nextCursor,
+        total: page.total,
       };
     },
 

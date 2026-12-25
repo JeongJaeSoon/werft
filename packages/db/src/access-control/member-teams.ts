@@ -45,7 +45,6 @@ import {
   memberships,
   memberTeamMembers,
   memberTeams,
-  userPhotos,
   users,
   workspaces,
 } from "../schema.ts";
@@ -582,7 +581,16 @@ export function createPostgresTeamStore(db: Database): TeamStore {
 
     async list(workspaceId, query) {
       const cursor = query.cursor ? decodeTeamCursor(query.cursor) : null;
-      if (!UUID.test(workspaceId)) return { items: [], nextCursor: null };
+      if (!UUID.test(workspaceId)) {
+        return { items: [], nextCursor: null, total: 0 };
+      }
+      const matching = and(
+        eq(memberTeams.workspaceId, workspaceId),
+        isNull(memberTeams.archivedAt),
+        query.q === undefined
+          ? undefined
+          : sql`${memberTeams.name} ILIKE ${containsPattern(query.q)}`,
+      );
       // Inside a select list drizzle renders a column without its table, so a
       // bare "id" here would bind to member_team_members.id.
       const outerTeamId = sql`${memberTeams}.${sql.identifier(memberTeams.id.name)}`;
@@ -619,32 +627,26 @@ export function createPostgresTeamStore(db: Database): TeamStore {
           )`,
         })
         .from(memberTeams)
-        .where(
-          and(
-            eq(memberTeams.workspaceId, workspaceId),
-            isNull(memberTeams.archivedAt),
-            query.q === undefined
-              ? undefined
-              : sql`${memberTeams.name} ILIKE ${containsPattern(query.q)}`,
-            after(cursor),
-          ),
-        )
+        .where(and(matching, after(cursor)))
         .orderBy(asc(memberTeams.name), asc(memberTeams.id))
         .limit(query.limit + 1);
-      return pageOf(
-        rows.map(({ team, memberCount, leads }) => ({
-          id: team.id,
-          workspaceId: team.workspaceId,
-          name: team.name,
-          createdBy: team.createdBy,
-          createdAt: team.createdAt,
-          revision: team.revision,
-          memberCount,
-          managingSlackChannelId: team.managingSlackChannelId,
-          leads,
-        })),
-        query.limit,
-      );
+      return {
+        ...pageOf(
+          rows.map(({ team, memberCount, leads }) => ({
+            id: team.id,
+            workspaceId: team.workspaceId,
+            name: team.name,
+            createdBy: team.createdBy,
+            createdAt: team.createdAt,
+            revision: team.revision,
+            memberCount,
+            managingSlackChannelId: team.managingSlackChannelId,
+            leads,
+          })),
+          query.limit,
+        ),
+        total: await db.$count(memberTeams, matching),
+      };
     },
 
     async listJoined(workspaceId, userId, query) {
@@ -804,7 +806,6 @@ export function createPostgresTeamStore(db: Database): TeamStore {
               userId: memberTeamMembers.userId,
               email: users.email,
               displayName: users.displayName,
-              photoVersion: userPhotos.version,
               role: sql<TeamMemberRole>`${memberTeamMembers.role}`,
               addedBy: memberTeamMembers.addedBy,
               addedAt: memberTeamMembers.addedAt,
@@ -813,10 +814,6 @@ export function createPostgresTeamStore(db: Database): TeamStore {
             })
             .from(memberTeamMembers)
             .innerJoin(users, eq(users.id, memberTeamMembers.userId))
-            .leftJoin(
-              userPhotos,
-              eq(userPhotos.userId, memberTeamMembers.userId),
-            )
             .leftJoin(
               memberships,
               and(

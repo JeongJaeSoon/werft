@@ -6296,6 +6296,62 @@
             "type": "string",
             "maxLength": 2000
           },
+          "character": {
+            "description": "Left out, the agent gets a kind the workspace's other agents use least.",
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "boat",
+                  "whale",
+                  "octopus",
+                  "crab",
+                  "lighthouse",
+                  "submarine",
+                  "gull",
+                  "buoy",
+                  "anchor",
+                  "turtle",
+                  "jellyfish",
+                  "starfish",
+                  "penguin",
+                  "walrus",
+                  "container",
+                  "helmet",
+                  "seahorse",
+                  "seal",
+                  "crane",
+                  "lifebuoy"
+                ]
+              },
+              "color": {
+                "type": "string",
+                "enum": [
+                  "red",
+                  "yellow",
+                  "green",
+                  "teal",
+                  "blue",
+                  "purple",
+                  "pink",
+                  "orange",
+                  "slate",
+                  "brown",
+                  "mint",
+                  "navy",
+                  "sky",
+                  "coral",
+                  "amber"
+                ]
+              }
+            },
+            "required": [
+              "kind",
+              "color"
+            ],
+            "additionalProperties": false
+          },
           "managing_team_id": {
             "type": "string",
             "format": "uuid",
@@ -6495,6 +6551,61 @@
                 "type": "null"
               }
             ]
+          },
+          "character": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "boat",
+                  "whale",
+                  "octopus",
+                  "crab",
+                  "lighthouse",
+                  "submarine",
+                  "gull",
+                  "buoy",
+                  "anchor",
+                  "turtle",
+                  "jellyfish",
+                  "starfish",
+                  "penguin",
+                  "walrus",
+                  "container",
+                  "helmet",
+                  "seahorse",
+                  "seal",
+                  "crane",
+                  "lifebuoy"
+                ]
+              },
+              "color": {
+                "type": "string",
+                "enum": [
+                  "red",
+                  "yellow",
+                  "green",
+                  "teal",
+                  "blue",
+                  "purple",
+                  "pink",
+                  "orange",
+                  "slate",
+                  "brown",
+                  "mint",
+                  "navy",
+                  "sky",
+                  "coral",
+                  "amber"
+                ]
+              }
+            },
+            "required": [
+              "kind",
+              "color"
+            ],
+            "additionalProperties": false
           },
           "packages_enabled": {
             "type": "boolean"
@@ -8324,6 +8435,10 @@
                   "type": "string"
                 },
                 "email": {
+                  "type": "string"
+                },
+                "photo_url": {
+                  "description": "The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none or are not named here, and from an API older than this field.",
                   "type": "string"
                 },
                 "role": {
@@ -10691,6 +10806,10 @@
                   },
                   "display_name": {
                     "type": "string"
+                  },
+                  "photo_url": {
+                    "description": "The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none or are not named here, and from an API older than this field.",
+                    "type": "string"
                   }
                 },
                 "required": [
@@ -11121,6 +11240,10 @@
                             "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                           },
                           "display_name": {
+                            "type": "string"
+                          },
+                          "photo_url": {
+                            "description": "The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none or are not named here, and from an API older than this field.",
                             "type": "string"
                           }
                         },
@@ -11657,6 +11780,10 @@
                   },
                   "display_name": {
                     "type": "string"
+                  },
+                  "photo_url": {
+                    "description": "The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none or are not named here, and from an API older than this field.",
+                    "type": "string"
                   }
                 },
                 "required": [
@@ -12137,6 +12264,10 @@
                           },
                           "display_name": {
                             "type": "string"
+                          },
+                          "photo_url": {
+                            "description": "The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none or are not named here, and from an API older than this field.",
+                            "type": "string"
                           }
                         },
                         "required": [
@@ -12580,6 +12711,10 @@
                             "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                           },
                           "name": {
+                            "type": "string"
+                          },
+                          "photo_url": {
+                            "description": "The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none or are not named here, and from an API older than this field.",
                             "type": "string"
                           }
                         },
@@ -13673,6 +13808,10 @@
                   },
                   "display_name": {
                     "type": "string"
+                  },
+                  "photo_url": {
+                    "description": "The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none or are not named here, and from an API older than this field.",
+                    "type": "string"
                   }
                 },
                 "required": [
@@ -14277,6 +14416,10 @@
                     "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                   },
                   "display_name": {
+                    "type": "string"
+                  },
+                  "photo_url": {
+                    "description": "The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none or are not named here, and from an API older than this field.",
                     "type": "string"
                   }
                 },
@@ -17317,6 +17460,10 @@
                     },
                     "display_name": {
                       "type": "string"
+                    },
+                    "photo_url": {
+                      "description": "The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none or are not named here, and from an API older than this field.",
+                      "type": "string"
                     }
                   },
                   "required": [
@@ -17684,6 +17831,10 @@
                               "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                             },
                             "display_name": {
+                              "type": "string"
+                            },
+                            "photo_url": {
+                              "description": "The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none or are not named here, and from an API older than this field.",
                               "type": "string"
                             }
                           },
@@ -19591,6 +19742,10 @@
                   "minLength": 1,
                   "maxLength": 64
                 },
+                "photo_url": {
+                  "description": "The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none or are not named here, and from an API older than this field.",
+                  "type": "string"
+                },
                 "role": {
                   "type": "string",
                   "enum": [
@@ -19618,10 +19773,6 @@
                 "primary_owner": {
                   "description": "Whether the member is the workspace's primary owner: an admin, and the only one who may audit read others' sessions and conversations. Absent from a server that has no such role.",
                   "type": "boolean"
-                },
-                "photo_url": {
-                  "description": "The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none, and from an API older than this field.",
-                  "type": "string"
                 },
                 "actions": {
                   "type": "object",
@@ -19913,6 +20064,12 @@
               ]
             },
             "description": "The roles the caller may invite someone as now. The same on every page and search."
+          },
+          "total": {
+            "description": "How many people match, over every page. Absent from a server older than the field.",
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
           }
         },
         "required": [
@@ -19940,6 +20097,10 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 64
+          },
+          "photo_url": {
+            "description": "The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none or are not named here, and from an API older than this field.",
+            "type": "string"
           },
           "role": {
             "type": "string",
@@ -21327,8 +21488,11 @@
                                                 "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                                               },
                                               "display_name": {
-                                                "type": "string",
-                                                "minLength": 1
+                                                "type": "string"
+                                              },
+                                              "photo_url": {
+                                                "description": "The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none or are not named here, and from an API older than this field.",
+                                                "type": "string"
                                               }
                                             },
                                             "required": [
@@ -21686,9 +21850,11 @@
                         "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                       },
                       "display_name": {
-                        "type": "string",
-                        "minLength": 1,
-                        "maxLength": 64
+                        "type": "string"
+                      },
+                      "photo_url": {
+                        "description": "The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none or are not named here, and from an API older than this field.",
+                        "type": "string"
                       }
                     },
                     "required": [
@@ -21844,9 +22010,11 @@
                         "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                       },
                       "display_name": {
-                        "type": "string",
-                        "minLength": 1,
-                        "maxLength": 64
+                        "type": "string"
+                      },
+                      "photo_url": {
+                        "description": "The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none or are not named here, and from an API older than this field.",
+                        "type": "string"
                       }
                     },
                     "required": [
@@ -27248,6 +27416,10 @@
                       "display_name": {
                         "type": "string"
                       },
+                      "photo_url": {
+                        "description": "The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none or are not named here, and from an API older than this field.",
+                        "type": "string"
+                      },
                       "eligible": {
                         "type": "boolean"
                       }
@@ -27288,20 +27460,24 @@
                   "format": "uuid",
                   "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                 },
+                "display_name": {
+                  "type": "string"
+                },
+                "photo_url": {
+                  "description": "The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none or are not named here, and from an API older than this field.",
+                  "type": "string"
+                },
                 "email": {
                   "type": "string",
                   "maxLength": 254,
                   "format": "email",
                   "pattern": "^(?:[A-Za-z0-9_'+\\-]+\\.)*[A-Za-z0-9_'+\\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$"
-                },
-                "display_name": {
-                  "type": "string"
                 }
               },
               "required": [
                 "user_id",
-                "email",
-                "display_name"
+                "display_name",
+                "email"
               ],
               "additionalProperties": false
             }
@@ -27347,6 +27523,10 @@
                         "pattern": "^(?:[A-Za-z0-9_'+\\-]+\\.)*[A-Za-z0-9_'+\\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$"
                       },
                       "display_name": {
+                        "type": "string"
+                      },
+                      "photo_url": {
+                        "description": "The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none or are not named here, and from an API older than this field.",
                         "type": "string"
                       },
                       "eligible": {
@@ -28265,6 +28445,10 @@
                 },
                 "display_name": {
                   "type": "string"
+                },
+                "photo_url": {
+                  "description": "The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none or are not named here, and from an API older than this field.",
+                  "type": "string"
                 }
               },
               "required": [
@@ -28378,6 +28562,10 @@
                         "string",
                         "null"
                       ]
+                    },
+                    "photo_url": {
+                      "description": "The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none or are not named here, and from an API older than this field.",
+                      "type": "string"
                     }
                   },
                   "required": [
@@ -28789,6 +28977,10 @@
                       "string",
                       "null"
                     ]
+                  },
+                  "photo_url": {
+                    "description": "The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none or are not named here, and from an API older than this field.",
+                    "type": "string"
                   }
                 },
                 "required": [
@@ -29251,9 +29443,11 @@
                     "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                   },
                   "display_name": {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 64
+                    "type": "string"
+                  },
+                  "photo_url": {
+                    "description": "The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none or are not named here, and from an API older than this field.",
+                    "type": "string"
                   }
                 },
                 "required": [
@@ -29317,9 +29511,11 @@
                     "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                   },
                   "display_name": {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 64
+                    "type": "string"
+                  },
+                  "photo_url": {
+                    "description": "The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none or are not named here, and from an API older than this field.",
+                    "type": "string"
                   }
                 },
                 "required": [
@@ -29403,9 +29599,11 @@
                     "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                   },
                   "display_name": {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 64
+                    "type": "string"
+                  },
+                  "photo_url": {
+                    "description": "The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none or are not named here, and from an API older than this field.",
+                    "type": "string"
                   }
                 },
                 "required": [
@@ -29587,9 +29785,11 @@
                     "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                   },
                   "display_name": {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 64
+                    "type": "string"
+                  },
+                  "photo_url": {
+                    "description": "The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none or are not named here, and from an API older than this field.",
+                    "type": "string"
                   }
                 },
                 "required": [
@@ -34437,9 +34637,11 @@
                                 "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                               },
                               "display_name": {
-                                "type": "string",
-                                "minLength": 1,
-                                "maxLength": 64
+                                "type": "string"
+                              },
+                              "photo_url": {
+                                "description": "The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none or are not named here, and from an API older than this field.",
+                                "type": "string"
                               }
                             },
                             "required": [
@@ -34894,9 +35096,11 @@
                             "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                           },
                           "display_name": {
-                            "type": "string",
-                            "minLength": 1,
-                            "maxLength": 64
+                            "type": "string"
+                          },
+                          "photo_url": {
+                            "description": "The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none or are not named here, and from an API older than this field.",
+                            "type": "string"
                           }
                         },
                         "required": [
@@ -35244,9 +35448,11 @@
                             "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                           },
                           "display_name": {
-                            "type": "string",
-                            "minLength": 1,
-                            "maxLength": 64
+                            "type": "string"
+                          },
+                          "photo_url": {
+                            "description": "The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none or are not named here, and from an API older than this field.",
+                            "type": "string"
                           }
                         },
                         "required": [
@@ -35508,9 +35714,11 @@
                               "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                             },
                             "display_name": {
-                              "type": "string",
-                              "minLength": 1,
-                              "maxLength": 64
+                              "type": "string"
+                            },
+                            "photo_url": {
+                              "description": "The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none or are not named here, and from an API older than this field.",
+                              "type": "string"
                             }
                           },
                           "required": [
@@ -38404,9 +38612,11 @@
                                   "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                                 },
                                 "display_name": {
-                                  "type": "string",
-                                  "minLength": 1,
-                                  "maxLength": 64
+                                  "type": "string"
+                                },
+                                "photo_url": {
+                                  "description": "The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none or are not named here, and from an API older than this field.",
+                                  "type": "string"
                                 }
                               },
                               "required": [
@@ -38453,9 +38663,11 @@
                                   "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                                 },
                                 "display_name": {
-                                  "type": "string",
-                                  "minLength": 1,
-                                  "maxLength": 64
+                                  "type": "string"
+                                },
+                                "photo_url": {
+                                  "description": "The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none or are not named here, and from an API older than this field.",
+                                  "type": "string"
                                 }
                               },
                               "required": [
@@ -38658,9 +38870,11 @@
                                     "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                                   },
                                   "display_name": {
-                                    "type": "string",
-                                    "minLength": 1,
-                                    "maxLength": 64
+                                    "type": "string"
+                                  },
+                                  "photo_url": {
+                                    "description": "The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none or are not named here, and from an API older than this field.",
+                                    "type": "string"
                                   }
                                 },
                                 "required": [
@@ -38707,9 +38921,11 @@
                                     "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                                   },
                                   "display_name": {
-                                    "type": "string",
-                                    "minLength": 1,
-                                    "maxLength": 64
+                                    "type": "string"
+                                  },
+                                  "photo_url": {
+                                    "description": "The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none or are not named here, and from an API older than this field.",
+                                    "type": "string"
                                   }
                                 },
                                 "required": [
@@ -38773,9 +38989,11 @@
                             "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                           },
                           "display_name": {
-                            "type": "string",
-                            "minLength": 1,
-                            "maxLength": 64
+                            "type": "string"
+                          },
+                          "photo_url": {
+                            "description": "The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none or are not named here, and from an API older than this field.",
+                            "type": "string"
                           }
                         },
                         "required": [
@@ -39673,7 +39891,7 @@
                     "maxLength": 64
                   },
                   "photo_url": {
-                    "description": "The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none, and from an API older than this field.",
+                    "description": "The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none or are not named here, and from an API older than this field.",
                     "type": "string"
                   },
                   "locale": {
@@ -40093,9 +40311,11 @@
                     "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                   },
                   "display_name": {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 64
+                    "type": "string"
+                  },
+                  "photo_url": {
+                    "description": "The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none or are not named here, and from an API older than this field.",
+                    "type": "string"
                   }
                 },
                 "required": [
@@ -40987,6 +41207,10 @@
                         },
                         "display_name": {
                           "type": "string"
+                        },
+                        "photo_url": {
+                          "description": "The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none or are not named here, and from an API older than this field.",
+                          "type": "string"
                         }
                       },
                       "required": [
@@ -41220,6 +41444,10 @@
                     "string",
                     "null"
                   ]
+                },
+                "photo_url": {
+                  "description": "The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none or are not named here, and from an API older than this field.",
+                  "type": "string"
                 },
                 "agent_hidden": {
                   "type": "boolean",
@@ -42108,6 +42336,10 @@
                     "null"
                   ]
                 },
+                "photo_url": {
+                  "description": "The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none or are not named here, and from an API older than this field.",
+                  "type": "string"
+                },
                 "kind": {
                   "type": "string",
                   "enum": [
@@ -42341,6 +42573,10 @@
                     "string",
                     "null"
                   ]
+                },
+                "photo_url": {
+                  "description": "The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none or are not named here, and from an API older than this field.",
+                  "type": "string"
                 },
                 "agent_hidden": {
                   "type": "boolean",
@@ -42865,6 +43101,10 @@
                     "string",
                     "null"
                   ]
+                },
+                "photo_url": {
+                  "description": "The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none or are not named here, and from an API older than this field.",
+                  "type": "string"
                 }
               },
               "required": [
@@ -43088,6 +43328,10 @@
                           "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                         },
                         "display_name": {
+                          "type": "string"
+                        },
+                        "photo_url": {
+                          "description": "The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none or are not named here, and from an API older than this field.",
                           "type": "string"
                         }
                       },
@@ -45844,6 +46088,62 @@
                     }
                   ]
                 },
+                "character": {
+                  "description": "The drawing shown beside the agent's name. Every agent has one, chosen or given when it was made. Absent from a server older than the field.",
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "enum": [
+                        "boat",
+                        "whale",
+                        "octopus",
+                        "crab",
+                        "lighthouse",
+                        "submarine",
+                        "gull",
+                        "buoy",
+                        "anchor",
+                        "turtle",
+                        "jellyfish",
+                        "starfish",
+                        "penguin",
+                        "walrus",
+                        "container",
+                        "helmet",
+                        "seahorse",
+                        "seal",
+                        "crane",
+                        "lifebuoy"
+                      ]
+                    },
+                    "color": {
+                      "type": "string",
+                      "enum": [
+                        "red",
+                        "yellow",
+                        "green",
+                        "teal",
+                        "blue",
+                        "purple",
+                        "pink",
+                        "orange",
+                        "slate",
+                        "brown",
+                        "mint",
+                        "navy",
+                        "sky",
+                        "coral",
+                        "amber"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "color"
+                  ],
+                  "additionalProperties": false
+                },
                 "managing_team_id": {
                   "type": "string",
                   "format": "uuid",
@@ -45887,6 +46187,10 @@
                                   "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                                 },
                                 "name": {
+                                  "type": "string"
+                                },
+                                "photo_url": {
+                                  "description": "The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none or are not named here, and from an API older than this field.",
                                   "type": "string"
                                 }
                               },
@@ -48570,6 +48874,62 @@
                   }
                 ]
               },
+              "character": {
+                "description": "The drawing shown beside the agent's name. Every agent has one, chosen or given when it was made. Absent from a server older than the field.",
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "boat",
+                      "whale",
+                      "octopus",
+                      "crab",
+                      "lighthouse",
+                      "submarine",
+                      "gull",
+                      "buoy",
+                      "anchor",
+                      "turtle",
+                      "jellyfish",
+                      "starfish",
+                      "penguin",
+                      "walrus",
+                      "container",
+                      "helmet",
+                      "seahorse",
+                      "seal",
+                      "crane",
+                      "lifebuoy"
+                    ]
+                  },
+                  "color": {
+                    "type": "string",
+                    "enum": [
+                      "red",
+                      "yellow",
+                      "green",
+                      "teal",
+                      "blue",
+                      "purple",
+                      "pink",
+                      "orange",
+                      "slate",
+                      "brown",
+                      "mint",
+                      "navy",
+                      "sky",
+                      "coral",
+                      "amber"
+                    ]
+                  }
+                },
+                "required": [
+                  "kind",
+                  "color"
+                ],
+                "additionalProperties": false
+              },
               "managing_team_id": {
                 "type": "string",
                 "format": "uuid",
@@ -48612,6 +48972,10 @@
                                 "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                               },
                               "name": {
+                                "type": "string"
+                              },
+                              "photo_url": {
+                                "description": "The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none or are not named here, and from an API older than this field.",
                                 "type": "string"
                               }
                             },
@@ -49606,7 +49970,7 @@
             }
           },
           "people": {
-            "description": "The members of this workspace the rows above name by id, each once, by display name alone: never an email or a role. Empty when the caller is not told who they are; someone who is no member of the workspace has no entry. Absent from a server older than the field.",
+            "description": "The members of this workspace the rows above name by id, each once, by display name and photo alone: never an email or a role. Empty when the caller is not told who they are; someone who is no member of the workspace has no entry. Absent from a server older than the field.",
             "type": "array",
             "items": {
               "type": "object",
@@ -49622,6 +49986,10 @@
                     "string",
                     "null"
                   ]
+                },
+                "photo_url": {
+                  "description": "The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none or are not named here, and from an API older than this field.",
+                  "type": "string"
                 },
                 "active": {
                   "type": "boolean",
@@ -50296,6 +50664,62 @@
                   }
                 ]
               },
+              "character": {
+                "description": "The drawing shown beside the agent's name. Every agent has one, chosen or given when it was made. Absent from a server older than the field.",
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "boat",
+                      "whale",
+                      "octopus",
+                      "crab",
+                      "lighthouse",
+                      "submarine",
+                      "gull",
+                      "buoy",
+                      "anchor",
+                      "turtle",
+                      "jellyfish",
+                      "starfish",
+                      "penguin",
+                      "walrus",
+                      "container",
+                      "helmet",
+                      "seahorse",
+                      "seal",
+                      "crane",
+                      "lifebuoy"
+                    ]
+                  },
+                  "color": {
+                    "type": "string",
+                    "enum": [
+                      "red",
+                      "yellow",
+                      "green",
+                      "teal",
+                      "blue",
+                      "purple",
+                      "pink",
+                      "orange",
+                      "slate",
+                      "brown",
+                      "mint",
+                      "navy",
+                      "sky",
+                      "coral",
+                      "amber"
+                    ]
+                  }
+                },
+                "required": [
+                  "kind",
+                  "color"
+                ],
+                "additionalProperties": false
+              },
               "managing_team_id": {
                 "type": "string",
                 "format": "uuid",
@@ -50338,6 +50762,10 @@
                                 "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                               },
                               "name": {
+                                "type": "string"
+                              },
+                              "photo_url": {
+                                "description": "The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none or are not named here, and from an API older than this field.",
                                 "type": "string"
                               }
                             },
@@ -51332,7 +51760,7 @@
             }
           },
           "people": {
-            "description": "The members of this workspace the rows above name by id, each once, by display name alone: never an email or a role. Empty when the caller is not told who they are; someone who is no member of the workspace has no entry. Absent from a server older than the field.",
+            "description": "The members of this workspace the rows above name by id, each once, by display name and photo alone: never an email or a role. Empty when the caller is not told who they are; someone who is no member of the workspace has no entry. Absent from a server older than the field.",
             "type": "array",
             "items": {
               "type": "object",
@@ -51348,6 +51776,10 @@
                     "string",
                     "null"
                   ]
+                },
+                "photo_url": {
+                  "description": "The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none or are not named here, and from an API older than this field.",
+                  "type": "string"
                 },
                 "active": {
                   "type": "boolean",
@@ -52705,6 +53137,10 @@
                       },
                       "display_name": {
                         "type": "string"
+                      },
+                      "photo_url": {
+                        "description": "The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none or are not named here, and from an API older than this field.",
+                        "type": "string"
                       }
                     },
                     "required": [
@@ -52903,6 +53339,10 @@
                         },
                         "display_name": {
                           "type": "string"
+                        },
+                        "photo_url": {
+                          "description": "The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none or are not named here, and from an API older than this field.",
+                          "type": "string"
                         }
                       },
                       "required": [
@@ -53099,6 +53539,10 @@
                         "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                       },
                       "display_name": {
+                        "type": "string"
+                      },
+                      "photo_url": {
+                        "description": "The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none or are not named here, and from an API older than this field.",
                         "type": "string"
                       }
                     },
@@ -53423,6 +53867,10 @@
                           "string",
                           "null"
                         ]
+                      },
+                      "photo_url": {
+                        "description": "The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none or are not named here, and from an API older than this field.",
+                        "type": "string"
                       }
                     },
                     "required": [
@@ -53455,6 +53903,12 @@
                 "type": "null"
               }
             ]
+          },
+          "total": {
+            "description": "How many teams match, over every page. Absent from a server older than the field.",
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
           }
         },
         "required": [
@@ -53540,7 +53994,7 @@
                   ]
                 },
                 "photo_url": {
-                  "description": "The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none, and from an API older than this field.",
+                  "description": "The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none or are not named here, and from an API older than this field.",
                   "type": "string"
                 },
                 "role": {
@@ -53679,7 +54133,7 @@
                   ]
                 },
                 "photo_url": {
-                  "description": "The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none, and from an API older than this field.",
+                  "description": "The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none or are not named here, and from an API older than this field.",
                   "type": "string"
                 },
                 "role": {
@@ -54305,6 +54759,10 @@
                     "null"
                   ]
                 },
+                "photo_url": {
+                  "description": "The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none or are not named here, and from an API older than this field.",
+                  "type": "string"
+                },
                 "created_by": {
                   "anyOf": [
                     {
@@ -54487,6 +54945,62 @@
                   }
                 ]
               },
+              "character": {
+                "description": "The drawing shown beside the agent's name. Every agent has one, chosen or given when it was made. Absent from a server older than the field.",
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "boat",
+                      "whale",
+                      "octopus",
+                      "crab",
+                      "lighthouse",
+                      "submarine",
+                      "gull",
+                      "buoy",
+                      "anchor",
+                      "turtle",
+                      "jellyfish",
+                      "starfish",
+                      "penguin",
+                      "walrus",
+                      "container",
+                      "helmet",
+                      "seahorse",
+                      "seal",
+                      "crane",
+                      "lifebuoy"
+                    ]
+                  },
+                  "color": {
+                    "type": "string",
+                    "enum": [
+                      "red",
+                      "yellow",
+                      "green",
+                      "teal",
+                      "blue",
+                      "purple",
+                      "pink",
+                      "orange",
+                      "slate",
+                      "brown",
+                      "mint",
+                      "navy",
+                      "sky",
+                      "coral",
+                      "amber"
+                    ]
+                  }
+                },
+                "required": [
+                  "kind",
+                  "color"
+                ],
+                "additionalProperties": false
+              },
               "managing_team_id": {
                 "type": "string",
                 "format": "uuid",
@@ -54529,6 +55043,10 @@
                                 "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                               },
                               "name": {
+                                "type": "string"
+                              },
+                              "photo_url": {
+                                "description": "The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none or are not named here, and from an API older than this field.",
                                 "type": "string"
                               }
                             },
@@ -54784,6 +55302,62 @@
                     }
                   ]
                 },
+                "character": {
+                  "description": "The drawing shown beside the agent's name. Every agent has one, chosen or given when it was made. Absent from a server older than the field.",
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "enum": [
+                        "boat",
+                        "whale",
+                        "octopus",
+                        "crab",
+                        "lighthouse",
+                        "submarine",
+                        "gull",
+                        "buoy",
+                        "anchor",
+                        "turtle",
+                        "jellyfish",
+                        "starfish",
+                        "penguin",
+                        "walrus",
+                        "container",
+                        "helmet",
+                        "seahorse",
+                        "seal",
+                        "crane",
+                        "lifebuoy"
+                      ]
+                    },
+                    "color": {
+                      "type": "string",
+                      "enum": [
+                        "red",
+                        "yellow",
+                        "green",
+                        "teal",
+                        "blue",
+                        "purple",
+                        "pink",
+                        "orange",
+                        "slate",
+                        "brown",
+                        "mint",
+                        "navy",
+                        "sky",
+                        "coral",
+                        "amber"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "color"
+                  ],
+                  "additionalProperties": false
+                },
                 "managing_team_id": {
                   "type": "string",
                   "format": "uuid",
@@ -54826,6 +55400,10 @@
                                   "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                                 },
                                 "name": {
+                                  "type": "string"
+                                },
+                                "photo_url": {
+                                  "description": "The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none or are not named here, and from an API older than this field.",
                                   "type": "string"
                                 }
                               },
@@ -55072,6 +55650,62 @@
                         }
                       ]
                     },
+                    "character": {
+                      "description": "The drawing shown beside the agent's name. Every agent has one, chosen or given when it was made. Absent from a server older than the field.",
+                      "type": "object",
+                      "properties": {
+                        "kind": {
+                          "type": "string",
+                          "enum": [
+                            "boat",
+                            "whale",
+                            "octopus",
+                            "crab",
+                            "lighthouse",
+                            "submarine",
+                            "gull",
+                            "buoy",
+                            "anchor",
+                            "turtle",
+                            "jellyfish",
+                            "starfish",
+                            "penguin",
+                            "walrus",
+                            "container",
+                            "helmet",
+                            "seahorse",
+                            "seal",
+                            "crane",
+                            "lifebuoy"
+                          ]
+                        },
+                        "color": {
+                          "type": "string",
+                          "enum": [
+                            "red",
+                            "yellow",
+                            "green",
+                            "teal",
+                            "blue",
+                            "purple",
+                            "pink",
+                            "orange",
+                            "slate",
+                            "brown",
+                            "mint",
+                            "navy",
+                            "sky",
+                            "coral",
+                            "amber"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "kind",
+                        "color"
+                      ],
+                      "additionalProperties": false
+                    },
                     "managing_team_id": {
                       "type": "string",
                       "format": "uuid",
@@ -55114,6 +55748,10 @@
                                       "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                                     },
                                     "name": {
+                                      "type": "string"
+                                    },
+                                    "photo_url": {
+                                      "description": "The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none or are not named here, and from an API older than this field.",
                                       "type": "string"
                                     }
                                   },
@@ -55374,6 +56012,62 @@
                   }
                 ]
               },
+              "character": {
+                "description": "The drawing shown beside the agent's name. Every agent has one, chosen or given when it was made. Absent from a server older than the field.",
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "boat",
+                      "whale",
+                      "octopus",
+                      "crab",
+                      "lighthouse",
+                      "submarine",
+                      "gull",
+                      "buoy",
+                      "anchor",
+                      "turtle",
+                      "jellyfish",
+                      "starfish",
+                      "penguin",
+                      "walrus",
+                      "container",
+                      "helmet",
+                      "seahorse",
+                      "seal",
+                      "crane",
+                      "lifebuoy"
+                    ]
+                  },
+                  "color": {
+                    "type": "string",
+                    "enum": [
+                      "red",
+                      "yellow",
+                      "green",
+                      "teal",
+                      "blue",
+                      "purple",
+                      "pink",
+                      "orange",
+                      "slate",
+                      "brown",
+                      "mint",
+                      "navy",
+                      "sky",
+                      "coral",
+                      "amber"
+                    ]
+                  }
+                },
+                "required": [
+                  "kind",
+                  "color"
+                ],
+                "additionalProperties": false
+              },
               "managing_team_id": {
                 "type": "string",
                 "format": "uuid",
@@ -55416,6 +56110,10 @@
                                 "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                               },
                               "name": {
+                                "type": "string"
+                              },
+                              "photo_url": {
+                                "description": "The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none or are not named here, and from an API older than this field.",
                                 "type": "string"
                               }
                             },
@@ -55720,6 +56418,62 @@
                     }
                   ]
                 },
+                "character": {
+                  "description": "The drawing shown beside the agent's name. Every agent has one, chosen or given when it was made. Absent from a server older than the field.",
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "enum": [
+                        "boat",
+                        "whale",
+                        "octopus",
+                        "crab",
+                        "lighthouse",
+                        "submarine",
+                        "gull",
+                        "buoy",
+                        "anchor",
+                        "turtle",
+                        "jellyfish",
+                        "starfish",
+                        "penguin",
+                        "walrus",
+                        "container",
+                        "helmet",
+                        "seahorse",
+                        "seal",
+                        "crane",
+                        "lifebuoy"
+                      ]
+                    },
+                    "color": {
+                      "type": "string",
+                      "enum": [
+                        "red",
+                        "yellow",
+                        "green",
+                        "teal",
+                        "blue",
+                        "purple",
+                        "pink",
+                        "orange",
+                        "slate",
+                        "brown",
+                        "mint",
+                        "navy",
+                        "sky",
+                        "coral",
+                        "amber"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "color"
+                  ],
+                  "additionalProperties": false
+                },
                 "managing_team_name": {
                   "type": "string",
                   "minLength": 1
@@ -56008,9 +56762,11 @@
                         "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                       },
                       "display_name": {
-                        "type": "string",
-                        "minLength": 1,
-                        "maxLength": 64
+                        "type": "string"
+                      },
+                      "photo_url": {
+                        "description": "The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none or are not named here, and from an API older than this field.",
+                        "type": "string"
                       }
                     },
                     "required": [
@@ -56211,9 +56967,11 @@
                     "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                   },
                   "display_name": {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 64
+                    "type": "string"
+                  },
+                  "photo_url": {
+                    "description": "The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none or are not named here, and from an API older than this field.",
+                    "type": "string"
                   }
                 },
                 "required": [
@@ -56440,9 +57198,11 @@
                               "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                             },
                             "display_name": {
-                              "type": "string",
-                              "minLength": 1,
-                              "maxLength": 64
+                              "type": "string"
+                            },
+                            "photo_url": {
+                              "description": "The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none or are not named here, and from an API older than this field.",
+                              "type": "string"
                             }
                           },
                           "required": [
@@ -56643,9 +57403,11 @@
                           "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                         },
                         "display_name": {
-                          "type": "string",
-                          "minLength": 1,
-                          "maxLength": 64
+                          "type": "string"
+                        },
+                        "photo_url": {
+                          "description": "The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none or are not named here, and from an API older than this field.",
+                          "type": "string"
                         }
                       },
                       "required": [
@@ -57767,9 +58529,11 @@
                           "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                         },
                         "display_name": {
-                          "type": "string",
-                          "minLength": 1,
-                          "maxLength": 64
+                          "type": "string"
+                        },
+                        "photo_url": {
+                          "description": "The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none or are not named here, and from an API older than this field.",
+                          "type": "string"
                         }
                       },
                       "required": [
@@ -57927,9 +58691,11 @@
                               "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                             },
                             "display_name": {
-                              "type": "string",
-                              "minLength": 1,
-                              "maxLength": 64
+                              "type": "string"
+                            },
+                            "photo_url": {
+                              "description": "The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none or are not named here, and from an API older than this field.",
+                              "type": "string"
                             }
                           },
                           "required": [
@@ -58132,9 +58898,11 @@
                     "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                   },
                   "display_name": {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 64
+                    "type": "string"
+                  },
+                  "photo_url": {
+                    "description": "The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none or are not named here, and from an API older than this field.",
+                    "type": "string"
                   }
                 },
                 "required": [
@@ -58577,9 +59345,11 @@
                           "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                         },
                         "display_name": {
-                          "type": "string",
-                          "minLength": 1,
-                          "maxLength": 64
+                          "type": "string"
+                        },
+                        "photo_url": {
+                          "description": "The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none or are not named here, and from an API older than this field.",
+                          "type": "string"
                         }
                       },
                       "required": [
@@ -58655,9 +59425,11 @@
                     "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                   },
                   "display_name": {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 64
+                    "type": "string"
+                  },
+                  "photo_url": {
+                    "description": "The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none or are not named here, and from an API older than this field.",
+                    "type": "string"
                   }
                 },
                 "required": [
@@ -69819,6 +70591,10 @@
                                 },
                                 "name": {
                                   "type": "string"
+                                },
+                                "photo_url": {
+                                  "description": "The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none or are not named here, and from an API older than this field.",
+                                  "type": "string"
                                 }
                               },
                               "required": [
@@ -70769,7 +71545,7 @@
             ]
           },
           "people": {
-            "description": "The members of this workspace the rows above name by id, each once, by display name alone: never an email or a role. Empty when the caller is not told who they are; someone who is no member of the workspace has no entry. Absent from a server older than the field.",
+            "description": "The members of this workspace the rows above name by id, each once, by display name and photo alone: never an email or a role. Empty when the caller is not told who they are; someone who is no member of the workspace has no entry. Absent from a server older than the field.",
             "type": "array",
             "items": {
               "type": "object",
@@ -70785,6 +71561,10 @@
                     "string",
                     "null"
                   ]
+                },
+                "photo_url": {
+                  "description": "The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none or are not named here, and from an API older than this field.",
+                  "type": "string"
                 },
                 "active": {
                   "type": "boolean",
@@ -75768,6 +76548,10 @@
                         },
                         "name": {
                           "type": "string"
+                        },
+                        "photo_url": {
+                          "description": "The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none or are not named here, and from an API older than this field.",
+                          "type": "string"
                         }
                       },
                       "required": [
@@ -75889,6 +76673,10 @@
                     "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                   },
                   "name": {
+                    "type": "string"
+                  },
+                  "photo_url": {
+                    "description": "The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none or are not named here, and from an API older than this field.",
                     "type": "string"
                   }
                 },
@@ -79750,7 +80538,7 @@
             "additionalProperties": false
           },
           "people": {
-            "description": "The members of this workspace the rows above name by id, each once, by display name alone: never an email or a role. Empty when the caller is not told who they are; someone who is no member of the workspace has no entry. Absent from a server older than the field.",
+            "description": "The members of this workspace the rows above name by id, each once, by display name and photo alone: never an email or a role. Empty when the caller is not told who they are; someone who is no member of the workspace has no entry. Absent from a server older than the field.",
             "type": "array",
             "items": {
               "type": "object",
@@ -79766,6 +80554,10 @@
                     "string",
                     "null"
                   ]
+                },
+                "photo_url": {
+                  "description": "The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none or are not named here, and from an API older than this field.",
+                  "type": "string"
                 },
                 "active": {
                   "type": "boolean",
@@ -80184,6 +80976,10 @@
                   },
                   "name": {
                     "type": "string"
+                  },
+                  "photo_url": {
+                    "description": "The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none or are not named here, and from an API older than this field.",
+                    "type": "string"
                   }
                 },
                 "required": [
@@ -80494,6 +81290,10 @@
                                 "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                               },
                               "name": {
+                                "type": "string"
+                              },
+                              "photo_url": {
+                                "description": "The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none or are not named here, and from an API older than this field.",
                                 "type": "string"
                               }
                             },
@@ -80866,6 +81666,10 @@
                                 "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                               },
                               "name": {
+                                "type": "string"
+                              },
+                              "photo_url": {
+                                "description": "The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none or are not named here, and from an API older than this field.",
                                 "type": "string"
                               }
                             },
@@ -81240,6 +82044,10 @@
                                 "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                               },
                               "name": {
+                                "type": "string"
+                              },
+                              "photo_url": {
+                                "description": "The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none or are not named here, and from an API older than this field.",
                                 "type": "string"
                               }
                             },
@@ -131526,7 +132334,7 @@
           "Members"
         ],
         "summary": "Members of the workspace, oldest first",
-        "description": "Lists the workspace's members, disabled ones included, oldest membership first, `limit` per page (default 50, at most 100). Pass `next_cursor` back as `cursor` for the next page; it is null on the last one. `q` keeps the members whose display name or email contains it, ignoring case. `user_ids` (comma-separated, at most 100) keeps the members among those users, as one page of a screen that already holds the ids and needs their names or roles. Each row names the member's teams in `teams`, so a list needs no read per team. Each row's `actions` says, for the caller as the list was read, whether each role change, disable and enable would be accepted, and if not, why: the reason is the lower-cased error code the write answers with, or `unchanged` when it would answer 200 and change nothing. The write checks again when it runs. A client that validates responses strictly needs this version's schema to read the field.\n\n**Auth:** console only (cookie session); not for external callers; no scope.",
+        "description": "Lists the workspace's members, disabled ones included, oldest membership first, `limit` per page (default 50, at most 100). Pass `next_cursor` back as `cursor` for the next page; it is null on the last one. `q` keeps the members whose display name or email contains it, ignoring case. `user_ids` (comma-separated, at most 100) keeps the members among those users, as one page of a screen that already holds the ids and needs their names or roles. Each row names the member's teams in `teams`, so a list needs no read per team. `total` is how many members match on all pages. Each row's `actions` says, for the caller as the list was read, whether each role change, disable and enable would be accepted, and if not, why: the reason is the lower-cased error code the write answers with, or `unchanged` when it would answer 200 and change nothing. The write checks again when it runs. A client that validates responses strictly needs this version's schema to read the field.\n\n**Auth:** console only (cookie session); not for external callers; no scope.",
         "security": [
           {
             "cookieSession": []
@@ -136287,6 +137095,10 @@
                       "slug": "finance",
                       "name": "Finance analyst",
                       "description": "Reads the quarterly reports and flags outliers.",
+                      "character": {
+                        "kind": "whale",
+                        "color": "blue"
+                      },
                       "managing_team_id": "019a0000-0000-7000-8000-00000000b0a1",
                       "managing_team_name": "Finance",
                       "status": "active",
@@ -137320,7 +138132,7 @@
           "Agents"
         ],
         "summary": "Rename or describe an agent, or save its card and connection",
-        "description": "`name` and `description` change the agent itself: no version is made, and `description: null` clears it. Neither reaches a run. A `card` becomes a new version; existing versions never change, and a card equal to one the agent already has reuses it. A card or `connection_id` changes what the agent does: unless it equals what the agent runs (`release.status: unchanged`, no new settings), the save makes new settings of it and activates them (`applied`). `connection_id` alone saves the card the agent runs now on that connection; without a card or connection the agent's current ones are used. Refused settings (`failed`, with their `reason`) keeps the card version and leaves the request as the agent's `draft`; a save a newer one replaced answers `superseded` and changes nothing. `security_level` (`reduced`, `standard` or `highest`) sets how strong a fence the agent's workers run inside: it changes the row only, makes no new settings version, leaves the settings id and `activation_revision` as they are, and applies from the next worker that starts, not to one already running. `reduced` and `standard` are accepted unless below the installation's lowest worker level, which is refused first with 400 and `details.reason_code` `isolation_level_below_lowest`; where the installation has prepared no standard runtime, workers start at `reduced` instead once launches read the level. `highest`, where the installation has prepared no runtime for it, is refused with 400 and `details.reason_code` `isolation_level_unavailable`; asking for the level the agent already has is never refused. A change writes an `update_agent` receipt with `security_level` and `security_level_before` in its result; saving the value already stored writes none. The body is at most 320 KiB for a console session of a workspace admin, so `card.agents_md` can reach its 256 KiB, and the usual 64 KiB for a member's console session (413 beyond it). An API key gets 403 `web_session_required` whatever the size. `docker_policy` (`repository` or `blocked`) says whether the agent's workers may be given Docker: `repository`, the default, leaves it to the attached repository's file, and `blocked` is the admin's refusal, which always wins; no value turns Docker on by itself. Nothing reads the value yet when a worker starts, so for now it changes no behavior. It changes the row only, makes no new settings version, and a change writes an `update_agent` receipt with `docker_policy` and `docker_policy_before` in its result; saving the value already stored writes none. Admins and the agent's admins; API keys are refused.\n\n**Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.",
+        "description": "`name`, `description` and `character` change the agent itself: no version is made, and `description: null` clears it. None of them reaches a run. A change of `character` writes an `update_agent` receipt with `character` and `character_before` in its result. A `card` becomes a new version; existing versions never change, and a card equal to one the agent already has reuses it. A card or `connection_id` changes what the agent does: unless it equals what the agent runs (`release.status: unchanged`, no new settings), the save makes new settings of it and activates them (`applied`). `connection_id` alone saves the card the agent runs now on that connection; without a card or connection the agent's current ones are used. Refused settings (`failed`, with their `reason`) keeps the card version and leaves the request as the agent's `draft`; a save a newer one replaced answers `superseded` and changes nothing. `security_level` (`reduced`, `standard` or `highest`) sets how strong a fence the agent's workers run inside: it changes the row only, makes no new settings version, leaves the settings id and `activation_revision` as they are, and applies from the next worker that starts, not to one already running. `reduced` and `standard` are accepted unless below the installation's lowest worker level, which is refused first with 400 and `details.reason_code` `isolation_level_below_lowest`; where the installation has prepared no standard runtime, workers start at `reduced` instead once launches read the level. `highest`, where the installation has prepared no runtime for it, is refused with 400 and `details.reason_code` `isolation_level_unavailable`; asking for the level the agent already has is never refused. A change writes an `update_agent` receipt with `security_level` and `security_level_before` in its result; saving the value already stored writes none. The body is at most 320 KiB for a console session of a workspace admin, so `card.agents_md` can reach its 256 KiB, and the usual 64 KiB for a member's console session (413 beyond it). An API key gets 403 `web_session_required` whatever the size. `docker_policy` (`repository` or `blocked`) says whether the agent's workers may be given Docker: `repository`, the default, leaves it to the attached repository's file, and `blocked` is the admin's refusal, which always wins; no value turns Docker on by itself. Nothing reads the value yet when a worker starts, so for now it changes no behavior. It changes the row only, makes no new settings version, and a change writes an `update_agent` receipt with `docker_policy` and `docker_policy_before` in its result; saving the value already stored writes none. Admins and the agent's admins; API keys are refused.\n\n**Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.",
         "security": [
           {
             "cookieSession": []
@@ -190093,7 +190905,7 @@
           "Teams"
         ],
         "summary": "The workspace's teams, by name",
-        "description": "Every member reads it. `member_count` counts the active people only. `leads` names the team's active leads, earliest added first, each by `user_id` and `display_name` alone. Archived teams are left out. `q` keeps the teams whose name contains it, ignoring case. By `name`, then `id`, `limit` per page (default 50, at most 100). Pass `next_cursor` back as `cursor` for the next page; it is null on the last one. A cursor that does not decode to a position in that order answers 400; a cursor only positions the read, so one from another workspace shows nothing of it. A team renamed while the pages are read can show twice or not at all; every other team shows once.\n\n**Auth:** console only (cookie session); not for external callers; scope `sessions:read`.",
+        "description": "Every member reads it. `member_count` counts the active people only. `leads` names the team's active leads, earliest added first, each by `user_id`, `display_name` and `photo_url` alone. Archived teams are left out. `q` keeps the teams whose name contains it, ignoring case. `total` is how many teams match on all pages.By `name`, then `id`, `limit` per page (default 50, at most 100). Pass `next_cursor` back as `cursor` for the next page; it is null on the last one. A cursor that does not decode to a position in that order answers 400; a cursor only positions the read, so one from another workspace shows nothing of it. A team renamed while the pages are read can show twice or not at all; every other team shows once.\n\n**Auth:** console only (cookie session); not for external callers; scope `sessions:read`.",
         "x-scope": "sessions:read",
         "security": [
           {
@@ -190164,7 +190976,8 @@
                       ]
                     }
                   ],
-                  "next_cursor": null
+                  "next_cursor": null,
+                  "total": 1
                 },
                 "schema": {
                   "$ref": "#/components/schemas/ListTeamsResponse"
@@ -194610,6 +195423,10 @@
                     "slug": "finance",
                     "name": "Finance analyst",
                     "description": "Reads the quarterly reports and flags outliers.",
+                    "character": {
+                      "kind": "whale",
+                      "color": "blue"
+                    },
                     "managing_team_id": "019a0000-0000-7000-8000-00000000b0a1",
                     "managing_team_name": "Finance",
                     "status": "active",
@@ -196516,6 +197333,10 @@
                         "slug": "finance",
                         "name": "Finance analyst",
                         "description": "Reads the quarterly reports and flags outliers.",
+                        "character": {
+                          "kind": "whale",
+                          "color": "blue"
+                        },
                         "managing_team_id": "019a0000-0000-7000-8000-00000000b0a1",
                         "managing_team_name": "Finance",
                         "status": "active",
@@ -196725,6 +197546,10 @@
                     "slug": "finance",
                     "name": "Finance analyst",
                     "description": "Reads the quarterly reports and flags outliers.",
+                    "character": {
+                      "kind": "whale",
+                      "color": "blue"
+                    },
                     "managing_team_id": "019a0000-0000-7000-8000-00000000b0a1",
                     "managing_team_name": "Finance",
                     "status": "active",
