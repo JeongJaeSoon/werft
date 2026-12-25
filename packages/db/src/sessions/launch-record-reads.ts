@@ -18,14 +18,14 @@ import {
 } from "../schema.ts";
 import { sessionAgentOf } from "./egress-denials.ts";
 
-/** The runtime of the worker that took up the session and still holds its slot. */
-export async function runningRuntimeOf(
+/** How the worker that took up the session and still holds its slot was launched. */
+export async function runningLaunchOf(
   db: Database,
   executionId: string | null,
 ) {
   if (executionId === null) return null;
   const [running] = await db
-    .select({ runtime: launchPlans.runtime })
+    .select({ runtime: launchPlans.runtime, docker: launchPlans.docker })
     .from(workerLaunches)
     .innerJoin(launchPlans, eq(launchPlans.id, workerLaunches.planId))
     .where(
@@ -35,7 +35,12 @@ export async function runningRuntimeOf(
         isNotNull(launchPlans.launchedAt),
       ),
     );
-  return running ? workerRuntimeSchema.parse(running.runtime) : null;
+  return running
+    ? {
+        runtime: workerRuntimeSchema.parse(running.runtime),
+        docker: running.docker,
+      }
+    : null;
 }
 
 /** A cursor is the generation of the last record of the page before. */

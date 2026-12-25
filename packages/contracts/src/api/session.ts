@@ -913,6 +913,10 @@ export const sessionDetailSchema = sessionSummarySchema.extend({
     description:
       "The isolation level of the worker running the session now. Null while no worker runs it. Absent from a server older than the field.",
   }),
+  docker: z.boolean().optional().meta({
+    description:
+      "Whether the worker running the session now was started with Docker. Tools in such a session can read its session credentials. False while no worker runs it. Absent from a server older than the field.",
+  }),
   launch_records_readable: z.boolean().optional().meta({
     description:
       "Whether the caller may read `GET /v1/sessions/{id}/launch-records`: an admin of the workspace or of the session's agent. Absent from a server older than the field.",

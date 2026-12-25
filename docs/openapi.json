@@ -12956,6 +12956,10 @@
               }
             ]
           },
+          "docker": {
+            "description": "Whether the worker running the session now was started with Docker. Tools in such a session can read its session credentials. False while no worker runs it. Absent from a server older than the field.",
+            "type": "boolean"
+          },
           "launch_records_readable": {
             "description": "Whether the caller may read `GET /v1/sessions/{id}/launch-records`: an admin of the workspace or of the session's agent. Absent from a server older than the field.",
             "type": "boolean"
@@ -31527,6 +31531,113 @@
               "standard",
               "highest"
             ]
+          },
+          "worker_isolation_check": {
+            "type": "object",
+            "properties": {
+              "state": {
+                "type": "string",
+                "enum": [
+                  "passed",
+                  "failed",
+                  "unproven",
+                  "not_checked"
+                ]
+              },
+              "checked_at": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "reached": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "node_ports": {
+                "type": "array",
+                "items": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                }
+              }
+            },
+            "required": [
+              "state",
+              "checked_at",
+              "reached",
+              "node_ports"
+            ],
+            "additionalProperties": false
+          },
+          "docker_gate": {
+            "type": "object",
+            "properties": {
+              "state": {
+                "type": "string",
+                "enum": [
+                  "open",
+                  "closed"
+                ]
+              },
+              "checked_at": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "reason_codes": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "enum": [
+                    "host_devices_visible",
+                    "no_virtio_devices",
+                    "same_kernel_as_node",
+                    "not_a_vm_runtime",
+                    "network_reached",
+                    "admission_missing",
+                    "source_spoofed",
+                    "peer_impersonated",
+                    "no_kata_node",
+                    "target_unknown",
+                    "probe_unreadable",
+                    "ipv6_unproven",
+                    "settings_changed",
+                    "not_checked",
+                    "check_expired"
+                  ]
+                }
+              },
+              "reached": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "state",
+              "checked_at",
+              "reason_codes",
+              "reached"
+            ],
+            "additionalProperties": false
           }
         },
         "required": [
@@ -33067,6 +33178,113 @@
               "standard",
               "highest"
             ]
+          },
+          "worker_isolation_check": {
+            "type": "object",
+            "properties": {
+              "state": {
+                "type": "string",
+                "enum": [
+                  "passed",
+                  "failed",
+                  "unproven",
+                  "not_checked"
+                ]
+              },
+              "checked_at": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "reached": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "node_ports": {
+                "type": "array",
+                "items": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                }
+              }
+            },
+            "required": [
+              "state",
+              "checked_at",
+              "reached",
+              "node_ports"
+            ],
+            "additionalProperties": false
+          },
+          "docker_gate": {
+            "type": "object",
+            "properties": {
+              "state": {
+                "type": "string",
+                "enum": [
+                  "open",
+                  "closed"
+                ]
+              },
+              "checked_at": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "reason_codes": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "enum": [
+                    "host_devices_visible",
+                    "no_virtio_devices",
+                    "same_kernel_as_node",
+                    "not_a_vm_runtime",
+                    "network_reached",
+                    "admission_missing",
+                    "source_spoofed",
+                    "peer_impersonated",
+                    "no_kata_node",
+                    "target_unknown",
+                    "probe_unreadable",
+                    "ipv6_unproven",
+                    "settings_changed",
+                    "not_checked",
+                    "check_expired"
+                  ]
+                }
+              },
+              "reached": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "state",
+              "checked_at",
+              "reason_codes",
+              "reached"
+            ],
+            "additionalProperties": false
           },
           "receipt_id": {
             "type": "string",

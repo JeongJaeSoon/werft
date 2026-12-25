@@ -41,7 +41,7 @@ const PASSING: DockerGateEvidence = {
   impersonation: "held",
 };
 
-const judge = (change: Partial<DockerGateEvidence>) => {
+const judge = (change: Partial<DockerGateEvidence>): string[] => {
   const { verdict, reasonCodes } = judgeDockerGate({ ...PASSING, ...change });
   return [verdict, ...reasonCodes];
 };

@@ -161,7 +161,7 @@ import {
   type TurnPlace,
   withoutSurface,
 } from "./input-participation.ts";
-import { runningRuntimeOf } from "./launch-record-reads.ts";
+import { runningLaunchOf } from "./launch-record-reads.ts";
 import { type LineRead, sessionWaits, waitPosition } from "./line-waits.ts";
 import { inputSequence, refusesInput } from "./park-order.ts";
 import type { ContinuationSources } from "./parked-group.ts";
@@ -1696,9 +1696,11 @@ export function createPostgresSessionReader(
                     ),
                   )
                   .limit(1);
+          const running = await runningLaunchOf(tx, row.executionId);
           return {
             ...summary,
-            running_runtime: await runningRuntimeOf(tx, row.executionId),
+            running_runtime: running?.runtime ?? null,
+            docker: running?.docker ?? false,
             holds_execution: row.executionId !== null,
             ...(await sessionDetailFlags(tx, row)),
             ...(workspaceLimitMode === undefined

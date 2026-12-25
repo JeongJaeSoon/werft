@@ -6,6 +6,7 @@ import type {
 } from "@werft-ai/contracts";
 import {
   createPostgresInstallationConfigStore,
+  createPostgresIsolationChecks,
   type Database,
   type InstallationConfigStore,
 } from "@werft-ai/db";
@@ -29,6 +30,10 @@ import {
   savedAddressRefusals,
 } from "./egress/egress-allowlist.ts";
 import { freshLookup } from "./installation/installation-hosts.ts";
+import {
+  type IsolationResults,
+  isolationResultsReader,
+} from "./isolation-results.ts";
 
 /** Whether this API's object store could hold archived events. */
 export function sessionArchiveStatusOf(
@@ -44,9 +49,9 @@ export function sessionArchiveStatusOf(
 
 /**
  * The installation settings' store, with what the settings warn of beside
- * it: saved allowed addresses the console would refuse now. The trace
- * collector is read from this process's own settings, which server startup
- * has already parsed.
+ * it: saved allowed addresses the console would refuse now, and what the
+ * isolation checks last found. The trace collector is read from this
+ * process's own settings, which server startup has already parsed.
  */
 export function installationConfigStoreOf(db: Database) {
   const tracing = parseTracingSettings(process.env);
@@ -61,6 +66,10 @@ export function installationConfigStoreOf(db: Database) {
   return {
     ...createPostgresInstallationConfigStore(db),
     savedAddressRefusals: () => savedAddressRefusals(db, rules),
+    isolationResults: isolationResultsReader(
+      createPostgresIsolationChecks(db),
+      process.env,
+    ),
   };
 }
 
@@ -73,6 +82,8 @@ export function createInstallationConfigAdmin(deps: {
     "setValues" | "allowedAddresses" | "budgetTimeZoneChange"
   > & {
     savedAddressRefusals(): Promise<SavedAddressRefusal[]>;
+    /** What the isolation checks last found, where the installation runs any. */
+    isolationResults?(): Promise<IsolationResults>;
   };
   sessionArchive: SessionArchiveStatus;
   /** The conversation runtimes that are there, and what they say together. */
@@ -103,6 +114,7 @@ export function createInstallationConfigAdmin(deps: {
       ...(deps.isolation
         ? { lowest_isolation_level: lowestOf(deps.isolation()) }
         : {}),
+      ...(await deps.store.isolationResults?.()),
     };
   };
   return {

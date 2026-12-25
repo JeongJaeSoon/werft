@@ -132,14 +132,14 @@ export class FakeKubernetes {
   async podLog(
     namespace: string,
     name: string,
-    options: { container: string; tailLines: number; limitBytes: number },
+    options: { container: string; tailLines?: number; limitBytes: number },
   ) {
     this.calls.push({ body: options, kind: "pods", name, verb: "log" });
     this.fail("log", "pods");
     if (!this.objects.has(this.key(namespace, "pods", name))) return null;
     const lines = (this.logs.get(name) ?? "").split(/(?<=\n)/);
     return lines
-      .slice(-options.tailLines)
+      .slice(-(options.tailLines ?? lines.length))
       .join("")
       .slice(0, options.limitBytes);
   }
