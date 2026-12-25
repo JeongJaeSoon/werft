@@ -112,6 +112,7 @@ function Server({ server }: { readonly server: ListedMcpServer }) {
   const navigate = useNavigate();
   const role = useRole();
   const [outcome, setOutcome] = useState<Outcome | null>(null);
+  const [rulesOutcome, setRulesOutcome] = useState<Outcome | null>(null);
   const [dialog, setDialog] = useState<Dialog | null>(null);
   const [opener, setOpener] = useState<HTMLElement | null>(null);
   const close = () => setDialog(null);
@@ -228,7 +229,7 @@ function Server({ server }: { readonly server: ListedMcpServer }) {
       ),
     {
       onDone: (answer) =>
-        setOutcome({
+        setRulesOutcome({
           kind: "notice",
           text: t(
             answer.receipt_id === null
@@ -237,7 +238,7 @@ function Server({ server }: { readonly server: ListedMcpServer }) {
             { name },
           ),
         }),
-      onRefused: refused,
+      onRefused: (text) => setRulesOutcome({ kind: "error", text }),
     },
   );
   // `held`: another start is on its way out; a second would replace its flow.
@@ -510,8 +511,10 @@ function Server({ server }: { readonly server: ListedMcpServer }) {
               </RowAction>
             ) : null
           }
+          outcome={<OutcomeLine outcome={rulesOutcome} live />}
           onSave={(body, reset) => {
             setOutcome(null);
+            setRulesOutcome(null);
             rules.mutate(body, {
               onSuccess: reset,
               onError: (error) => {

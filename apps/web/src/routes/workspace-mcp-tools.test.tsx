@@ -169,7 +169,7 @@ describe("워크스페이스 MCP 도구 권한", () => {
     ]);
   });
 
-  test("a save over what someone else saved says so, shows what is saved now, and the next save starts from it", async () => {
+  test("a save over what someone else saved says so under the button, shows what is saved now, and the next save starts from it", async () => {
     let current = server();
     const { api } = renderAt(PAGE, {
       ...routes([]),
@@ -181,10 +181,9 @@ describe("워크스페이스 MCP 도구 권한", () => {
     const search = () =>
       (within(row).getByLabelText("search 관리자 값") as HTMLSelectElement)
         .value;
-    const save = () =>
-      user.click(
-        within(row).getByRole("button", { name: "wiki 도구 권한 저장" }),
-      );
+    const button = () =>
+      within(row).getByRole("button", { name: "wiki 도구 권한 저장" });
+    const save = () => user.click(button());
     await user.selectOptions(
       within(row).getByLabelText("search 관리자 값"),
       "allow",
@@ -193,11 +192,9 @@ describe("워크스페이스 MCP 도구 권한", () => {
       tools: server().tools.map((tool) => ({ ...tool, choice: "block" })),
     });
     await save();
-    expect(
-      await screen.findByText(
-        translate("ko", "workspaceMcp.error.VERSION_MISMATCH"),
-      ),
-    ).toBeDefined();
+    const said = translate("ko", "workspaceMcp.error.VERSION_MISMATCH");
+    await screen.findByText(said);
+    expect(button().nextElementSibling?.textContent).toBe(said);
     await waitFor(() => expect(search()).toBe("block"));
     await save();
     await waitFor(() =>

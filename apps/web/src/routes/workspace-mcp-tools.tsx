@@ -103,12 +103,15 @@ export function WorkspaceMcpTools({
   server,
   busy,
   actions,
+  outcome,
   onSave,
 }: {
   readonly server: WorkspaceMcpServer;
   readonly busy: boolean;
   /** Beside the section's title: what re-reads the tools. */
   readonly actions: ReactNode;
+  /** Under the save button: the page's top may be out of sight from there. */
+  readonly outcome: ReactNode;
   /**
    * `reset` runs once the server took it, or refused it over what someone
    * else saved: the form then shows what is saved now.
@@ -334,6 +337,7 @@ export function WorkspaceMcpTools({
         >
           {t("workspaceMcp.toolRules.save")}
         </Button>
+        {outcome}
       </div>
     </SettingsSection>
   );
