@@ -142,9 +142,9 @@ function endOf(
  * and how often, over a button that opens it for one who may.
  */
 export function slackHandoffLineBlocks(
-  input: Drawn & { lineId: string; blockId: string },
+  input: Drawn & { lineId: string },
 ): unknown[] {
-  const { locale, line, lineId, blockId } = input;
+  const { locale, line, lineId } = input;
   const words = SLACK_HANDOFF_MESSAGES[locale];
   const count = line.works.reduce(
     (sum, work) => sum + (work.readable ? work.messages.length : 0),
@@ -168,8 +168,9 @@ export function slackHandoffLineBlocks(
   return [
     {
       type: "plan",
-      // Slack wants a new one for each edit of a message.
-      block_id: blockId,
+      // The same in every edit, though Slack's reference asks for a new one: a
+      // new one closes the plan on whoever has it open.
+      block_id: `handoff_line:${lineId}`,
       title: handoffLineTitle(locale, handoffLineHead(line)),
       tasks,
     },

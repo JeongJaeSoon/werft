@@ -48,6 +48,7 @@ import { slackHandoffViewer } from "../wiring/slack-handoff-view.ts";
 
 type RowDelivery = ReturnType<typeof createRowDelivery>;
 type Task = {
+  task_id: string;
   title: string;
   status: string;
   details?: unknown;
@@ -153,7 +154,7 @@ async function pass(outcome?: "uncertain"): Promise<Post[]> {
 }
 
 /** The pass once `ms` went by, and with it the wait between two edits. */
-async function after(ms: number): Promise<Post[]> {
+async function after(ms: number, outcome?: "uncertain"): Promise<Post[]> {
   await sql("DELETE FROM slack_outbox_rate_blocks");
   await sql(
     `UPDATE slack_outbox SET next_attempt_at = NULL,
@@ -165,7 +166,7 @@ async function after(ms: number): Promise<Post[]> {
        judged_at = judged_at - $1 * interval '1 millisecond'`,
     ms,
   );
-  return pass();
+  return pass(outcome);
 }
 
 const SECOND = 1_000;
@@ -182,6 +183,7 @@ const plansOf = (posts: Post[]) =>
 
 /** The line as Slack has it after `posts`; one post or edit is expected. */
 function only(posts: Post[]): Post & {
+  id: string;
   title: string;
   tasks: Task[];
   button: boolean;
@@ -190,11 +192,12 @@ function only(posts: Post[]): Post & {
   expect(drawn).toHaveLength(1);
   const [post] = drawn as [Post];
   const [plan, actions] = post.blocks as [
-    { title: string; tasks: Task[] },
+    { block_id: string; title: string; tasks: Task[] },
     { type: string }?,
   ];
   return {
     ...post,
+    id: plan.block_id,
     title: plan.title,
     tasks: plan.tasks,
     button: actions?.type === "actions",
@@ -415,6 +418,13 @@ describe("the line of handed-on work", () => {
     expect(await soon()).toEqual([]);
     await finished(ids[1] as HandoffId, "The south sold 212.");
     const all = only(await soon());
+    // One who has it open keeps it open: Slack closes a plan of a new ID.
+    expect([half.id, all.id]).toEqual([both.id, both.id]);
+    for (const { tasks } of [half, all]) {
+      expect(tasks.map(({ task_id }) => task_id)).toEqual(
+        expect.arrayContaining(both.tasks.map(({ task_id }) => task_id)),
+      );
+    }
     expect(holds(all, "The north sold 200.")).toBe(true);
     expect(holds(all, "The south sold 212.")).toBe(true);
     expect(await lines()).toMatchObject([{ version: 3 }]);
@@ -429,7 +439,8 @@ describe("the line of handed-on work", () => {
         });
       await handsTo(receiver);
       await h.apiPass();
-      expect(only(await pass()).tasks).toHaveLength(1);
+      const one = only(await pass());
+      expect(one.tasks).toHaveLength(1);
       await handsTo(await h.receiver());
       expect(await soon()).toEqual([]);
       await h.apiPass();
@@ -437,6 +448,8 @@ describe("the line of handed-on work", () => {
       expect(both.edits).not.toBeNull();
       expect(both.tasks).toHaveLength(2);
       expect(both.tasks.every((task) => "details" in task)).toBe(true);
+      expect(both.id).toBe(one.id);
+      expect(both.tasks[0]?.task_id).toBe(one.tasks[0]?.task_id);
     });
   });
 
@@ -560,7 +573,17 @@ describe("the line of handed-on work", () => {
     expect(rows).toHaveLength(1);
   });
 
-  test("goes again when nobody can vouch for its send", async () => {
+  test("is edited again, under the same ID, when nobody can vouch for an edit", async () => {
+    const { id, post } = await working();
+    await finished(id);
+    expect(await after(31 * SECOND, "uncertain")).toEqual([]);
+    const again = only(await soon());
+    expect(again.edits).not.toBeNull();
+    expect(again.id).toBe(post.id);
+    expect(holds(again, RESULT)).toBe(true);
+  });
+
+  test("is not posted twice when nobody can vouch for its first send", async () => {
     await handedOn();
     await h.apiPass();
     expect(await pass("uncertain")).toEqual([]);
@@ -568,6 +591,10 @@ describe("the line of handed-on work", () => {
       "SELECT id FROM slack_outbox WHERE kind = 'handoff_line' AND status = 'uncertain'",
     );
     expect(rows).toHaveLength(1);
+    // It may be in Slack, where nothing says which post it is.
+    expect(await soon()).toEqual([]);
+    expect(await soon()).toEqual([]);
+    expect(await lines()).toMatchObject([{ live: false }]);
   });
 
   test("is not written in a channel that holds an emergency stop, and is once it is lifted", async () => {

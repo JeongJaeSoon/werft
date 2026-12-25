@@ -66,7 +66,6 @@ function drawn(line: HandoffLine) {
     locale: "en",
     line,
     lineId: LINE,
-    blockId: `handoff_line:${LINE}:3`,
     consoleOrigin: "https://werft.example",
   }) as [
     { type: string; block_id: string; title: string; tasks: Task[] },
@@ -85,7 +84,6 @@ describe("the line of handed-on work as Slack draws it", () => {
     const { plan, rest } = drawn(lineOf(work()));
     expect(plan).toMatchObject({
       type: "plan",
-      block_id: `handoff_line:${LINE}:3`,
       title: "Work handed to Numbers · 1 message",
     });
     // No row says that it goes on: it may as well wait for an approval.
@@ -104,6 +102,41 @@ describe("the line of handed-on work as Slack draws it", () => {
     ]);
     expect(wordsOf(plan.tasks[0])).toBe("Add up the sales.");
     expect(rest).toEqual([]);
+  });
+
+  // Slack closes a plan an edit gives a new ID, whoever has it open.
+  test("keeps its ID and those of its rows, whatever is edited and whichever agents are in it", () => {
+    const north = work({ receiverName: "North" });
+    const south = work({ receiverName: "South" });
+    const idsOf = (...works: HandoffLineWork[]) => {
+      const { plan } = drawn(lineOf(...works));
+      return {
+        plan: plan.block_id,
+        rows: plan.tasks.map(({ task_id }) => task_id),
+      };
+    };
+    const first = idsOf(north, south);
+    const [ofNorth, ofSouth] = first.rows as [string, string];
+    expect(ofNorth).not.toBe(ofSouth);
+
+    const answered = {
+      ...north,
+      standing: "failed" as const,
+      failure: "failed" as const,
+      messages: [...north.messages, said("question", "Which quarter?")],
+    };
+    const later = idsOf(answered, south);
+    expect(later.plan).toBe(first.plan);
+    expect(later.rows).toHaveLength(4);
+    expect([later.rows[0], later.rows[3]]).toEqual([ofNorth, ofSouth]);
+
+    // One fewer, one more before it, and its words taken out.
+    expect(idsOf(south)).toEqual({ plan: first.plan, rows: [ofSouth] });
+    const more = idsOf(work(), { ...south, readable: false, sessionId: null });
+    expect(more.plan).toBe(first.plan);
+    expect(more.rows[1]).toBe(ofSouth);
+
+    expect(JSON.stringify([first, later, more])).not.toContain(SESSION);
   });
 
   test("ends with its result, and marks what could not be done", () => {

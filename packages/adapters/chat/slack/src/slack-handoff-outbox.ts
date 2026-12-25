@@ -72,7 +72,6 @@ export function slackHandoffLines(deps: {
               locale,
               line,
               lineId: row.dedupeKey.split(":")[1] as string,
-              blockId: row.dedupeKey,
               consoleOrigin: deps.consoleOrigin,
             }),
           },
