@@ -663,6 +663,33 @@ describe("generated titles (94S-1005)", () => {
     });
   });
 
+  test("[보안] a session stopped for good is asked for no title, and a token it has buys none", async () => {
+    const stop = (sessionId: string) =>
+      db
+        .update(sessions)
+        .set({ sourceDeletedAt: new Date() })
+        .where(eq(sessions.id, sessionId));
+    const before = await firstTurnDone({ message: "one" });
+    await stop(before.sessionId);
+    expect(
+      await titles().issueAtomic({
+        ...before,
+        tokenHash: hash("s"),
+        ttlMs: 60_000,
+      }),
+    ).toEqual({ outcome: "skipped" });
+
+    const issued = await firstTurnDone({ message: "two" });
+    const token = { tokenHash: hash("t") };
+    await titles().issueAtomic({ ...issued, ...token, ttlMs: 60_000 });
+    expect(await titles().peekAuthorize(token)).not.toBeNull();
+    await stop(issued.sessionId);
+    expect(await titles().peekAuthorize(token)).toBeNull();
+    expect(await titles().authorizeAtomic(token)).toEqual({
+      outcome: "invalid_token",
+    });
+  });
+
   test("the call's usage is the session's, on an attempt that has ended", async () => {
     const { sessionId, attemptId } = await firstTurnDone({ message: "hello" });
     await db

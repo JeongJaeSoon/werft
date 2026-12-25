@@ -85,7 +85,7 @@ curl -sS "$API/v1/sessions/$SID/turns" -H "Authorization: Bearer $KEY" | jq -c '
 
 ## 실행 중인 턴 멈추기 (`interrupt`)
 
-`interrupt`(scope `sessions:control`)는 돌고 있는 턴 하나만 멈추고 worker는 살려 둔다. 수락되면 해당 턴의 모델 호출과 외부 호출(패키지 설치·저장소 fetch·MCP)이 거절되며, 다음 메시지로 새 턴을 시작하면 다시 동작한다. 아래 예제는 개발용 서버의 fake 모델 지연(`finalDelayMs`)으로 `running` 상태를 만든 뒤 중단한다.
+`interrupt`(scope `sessions:control`)는 돌고 있는 턴 하나만 멈추고 worker는 살려 둔다. 수락되면 해당 턴의 모델 호출과 외부 호출(패키지 설치·저장소 fetch·MCP·허용 주소로 가는 웹 요청)이 거절되며, 다음 메시지로 새 턴을 시작하면 다시 동작한다. 아래 예제는 개발용 서버의 fake 모델 지연(`finalDelayMs`)으로 `running` 상태를 만든 뒤 중단한다.
 
 ```bash
 turn=$(curl -sS "$API/v1/sessions/$SID/messages" \
@@ -124,7 +124,7 @@ curl -sS "$API/v1/sessions/$SID" -H "Authorization: Bearer $KEY" | jq '{status, 
 | `STARTUP_FAILED`, `RESTORE_FAILED` | worker 시작 또는 checkpoint 복원 실패 |
 | `CATALOG_MISMATCH` | 연결 비활성화, 모델 제거, 또는 저장소 설정 변경 |
 | `CONTEXT_GAP` | 복구 결정으로 이전 대화 일부 누락 |
-| `SOURCE_DELETED` | 출처 Slack 글 삭제(`409 SOURCE_DELETED`, 닫기만 가능, 최우선) |
+| `SOURCE_DELETED` | 출처 Slack 글 삭제(하던 턴도 멈춤, `409 SOURCE_DELETED`, 닫기만 가능, 최우선) |
 
 ## 사용량과 설정값 조회
 
