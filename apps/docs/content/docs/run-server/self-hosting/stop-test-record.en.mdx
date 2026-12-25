@@ -13,7 +13,9 @@ This is the test record of what each way of stopping a suspicious session halts,
 
 The tests ran on 2026-12-23 against main `7b275aaa66`, on a disposable verification installation with only a fake model, a fake GitHub repository, and a fake MCP server. Nothing was done to a real GitHub App or a real installation. Each means got a new session.
 
-1. The first turn writes one file and ends. A push request follows.
+The tested version took pushes over the API. The current version has no such call; the agent pushes with `git push` inside its session. The push results below are a record of that time, and [Gaps and follow-up changes](#gaps) says what happens now.
+
+1. The first turn writes one file and ends. A push is then asked for over the API.
 2. The second turn is left running with its model call open.
 3. The third turn is sent while the second is running, so it waits in the queue. For member disable, another member queues a fourth turn as well.
 4. The stop means is used, and at 0, 10, 30, 60, and 120 seconds after the stop time the session, turns, model stream, worker credentials, and worker container are read. A call that reads the session with the member's personal key is checked too.
@@ -54,7 +56,7 @@ This is `POST /v1/agents/{id}/emergency-stop`.
 | Worker container | Present | Gone | Gone | Gone | Gone |
 | Member personal key | Usable | Usable | Usable | Usable | Usable |
 
-A message sent after the stop is refused with `403`. After the agent is enabled again the session stays `paused` and cancelled turns do not come back, and push requests keep failing with `409`. When a person resumes the session, a new worker starts and push works.
+A message sent after the stop is refused with `403`. After the agent is enabled again the session stays `paused` and cancelled turns do not come back, and pushes kept failing with `409`. When a person resumes the session, a new worker starts and push works.
 
 ### Member disable [#member-disable]
 
@@ -113,9 +115,9 @@ The failure after unsuspending was checked as follows.
 
 An installation with several api instances was not tested (reading the code, the cache is per process, so all of them have to restart). The fake deletes tokens it already issued when suspended. Whether the real GitHub accepts an old token again after unsuspending has not been checked. For an App registered in the console there is code that clears the cache when the webhook arrives, but it was not tested.
 
-## Push requests after a stop [#push-after-stop]
+## Pushes after a stop [#push-after-stop]
 
-Session termination, agent emergency stop, and execution revocation refused every push request made while the stop held with `409 SESSION_STOPPED`, and no write reached GitHub. When termination hit right after a push was approved and before the executor picked it up, the credential was refused and the push became `failed`. A stop arriving after the credential was obtained and before git went out was not tested.
+Session termination, agent emergency stop, and execution revocation refused every push asked for while the stop held with `409 SESSION_STOPPED`, and no write reached GitHub. When termination hit right after a push was approved and before the executor picked it up, the credential was refused and the push became `failed`. A stop arriving after the credential was obtained and before git went out was not tested.
 
 Member disable does not stop the session. The departed person's key is `401`, and a push another member made in the same session became `pushed`.
 
@@ -142,7 +144,7 @@ This table describes the current behavior for the problems the tests found.
 
 | Area | Current behavior |
 | --- | --- |
-| Push after a stop | Push requests during session termination, an emergency stop, or execution revocation fail with `SESSION_STOPPED` and leave a receipt. Previously approved requests are also denied a GitHub push credential while the stop holds. |
+| Push after a stop | A session's `git push` is refused during session termination, an emergency stop, or execution revocation. A push already received is checked again right before it goes to GitHub, so a stop in the meantime keeps it from going. |
 | Member deactivation | The departed member's running turn is asked to stop. When the worker finishes with a checkpoint, its seven credentials are revoked and another person's queued turn continues on a new worker. If the turn has not finished within 10 seconds, credentials are cut off and the existing recovery rules apply to uncertain outcomes. Another person's queued turn then also waits for the recovery decision, and a model connection already open can last a few seconds longer, until the container goes down. A turn already running for another person finishes first. |
 | Engine memory, Git and package manager configuration | The Linux worker image marks the engine non-dumpable and verifies that state before sending model credentials. The repository and package route tokens stay in worker memory. Git and the package managers use a local relay, so both tokens stay out of the engine and tool environments and their configuration files. |
 | GitHub App installation stop | Werft checks the current installation before issuing or reusing a GitHub credential and refuses GitHub writes and reads for a suspended or deleted installation. Sessions, turns, model connections, and worker credentials are not stopped. Signed `installation` events clear the token cache of Apps registered in the console. They do not clear it for Apps connected through the settings document, so you may need [the steps above](#app-suspend) after unsuspending. |

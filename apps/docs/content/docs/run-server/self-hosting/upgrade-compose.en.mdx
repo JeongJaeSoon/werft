@@ -135,6 +135,49 @@ For releases up through `v0.6.13`, follow the corresponding version sections in 
 <a id="비공개-채널의-옛-세션을-옮기는-릴리스" />
 <a id="the-release-that-moves-old-private-channel-sessions" />
 
+<a id="v0619-다음-판으로-올릴-때" />
+### Upgrading past `v0.6.19`
+
+<a id="브랜치를-지키는-일을-github의-규칙에-맡기는-릴리스" />
+#### The release that leaves protecting branches to GitHub's rules
+
+The server of `v0.6.19` refused the default branch, the branch set for the repository, tags, branch deletions and forced pushes. From this release it no longer does, and GitHub's rules decide. **In a repository with no protection rule, the upgrade opens pushes to the default branch, tags, branch deletions and forced pushes. To protect a branch, turn on [GitHub's rules](/integrations/github#default-branch-protection) before you upgrade.** Tags and deployment environments are protected by GitHub's rules too. The server still checks [four things](/integrations/github#git-push).
+
+- **`git push` and `gh` work in the GitHub App's name in direct messages and "Only me" sessions too.** Earlier releases allowed it in shared sessions only. Who asked and what was pushed is shown only to people who can see that session.
+- In a session whose permission mode is `default`, a forced push and a deletion with `--delete` ask a person. In a session whose mode is `auto`, Claude Code's own rules decide.
+- An uploaded skill goes through the same checker as a push.
+- The set limits on the size of a push and on its number of branches are gone. A push is held in the api container's new volume, `push-scratch`, where all pushes together take up to `8` GiB. Check that the host's disk has that much room. It is not held in memory.
+
+<a id="push-요청이-없어지는-릴리스" />
+#### The release that removes push requests
+
+An agent now pushes with `git push` inside the session and opens the PR with a built-in tool. Push requests, which the server pushed after a turn ended, and PRs scheduled to open after such a push are gone.
+
+- **Waiting push requests and scheduled PRs end without being pushed.** Finish the waiting push requests before you upgrade and nothing has to be pushed again. What was left shows in the console and on its Slack card as not pushed because of the update, and the agent pushes it again when someone carries the conversation on. An approval given earlier does not carry over. For one that was on its way to GitHub during the upgrade, the server reads GitHub to see whether it arrived, and records it as unknown when it cannot tell.
+- **Seven built-in tools are gone.** Change saved instructions and skills that name them. When a session started on an earlier release calls one, the answer says what to use instead.
+
+| Removed tool | Use instead |
+| --- | --- |
+| `request_push`, `get_push_request` | `git push` |
+| `get_pull_request`, `get_ci_status`, `get_workflow_run` | `gh api` (read only) |
+| `close_pull_request`, `reopen_pull_request` | `state` of `update_pull_request` |
+
+- **The API paths under `/v1/sessions/{id}/push-requests` are gone.** Read the push records with `GET /v1/sessions/{id}/pushes`, and open and change PRs under `/v1/sessions/{id}/pull-requests`. Change scripts that call the old paths before you upgrade ([API guide](/reference/api-guide)).
+
+<a id="올리는-순서와-되돌리기" />
+#### Order and rollback
+
+Follow the [order](#2-control-host--egress-proxy--worker-순서) above: the api before the egress proxy and the worker. Until the api runs the new version, an egress proxy and a worker behave as in the earlier release. Reload open console tabs once every api runs the new version. A tab that was not reloaded cannot read a session's list of pushes. Even while an old and a new api run side by side, the same push request is not pushed twice.
+
+There is one migration, `0727_session_pushes`. It creates the table of push records, adds one column each to `agent_pushed_branches` and `agent_waits`, and widens the checks on `agent_waits`. Nothing is deleted, and the earlier release's push request tables stay.
+
+You can roll back to `v0.6.19`, and there is nothing to delete when you do. The following changes.
+
+- The default branch, tags, deletions and forced pushes are refused again, and so is `git push` in a private session.
+- A push request that ended in this release does not come back. Ask the agent again if you still need it.
+- A session that finished a turn in this release may go on as a new conversation, without the earlier one. The files of its workspace stay.
+- A session waiting for the CI of a commit with no PR may never be woken. Carry the conversation on to have the agent check again.
+
 <a id="v0618-다음-판으로-올릴-때" />
 ### Upgrading past `v0.6.18`
 

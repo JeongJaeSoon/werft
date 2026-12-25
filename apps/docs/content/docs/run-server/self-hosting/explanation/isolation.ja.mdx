@@ -160,7 +160,7 @@ redirect は `packages` route とリポジトリ route の Git LFS オブジェ�
 - **Go**: `/@v/list` では上位 `20` 件の `.info` `Time` を確認して保留バージョンを除き、`.info`・`@latest`・`.mod`・`.zip` は `Last-Modified` または `.info` 時刻で検査して `403` を返します。最上位バージョン、または go コマンドが latest として選ぶバージョン(最上位の release、`+incompatible` でないものを優先)が保留中のときは、proxy がそのバージョンの `go.mod` にある `retract` を代わりに読み、撤回されたバージョンも `/@v/list` から除きます(`go list -m -versions` に表示されません)。最上位バージョンが保留中の prerelease の場合は go より多く除くことがありますが、一覧からだけで、そのバージョンの保留が終われば解除されます。撤回されたバージョンも `go get <module>@<version>` のようにバージョンを指定すれば取得できます。残りのバージョンがすべて除かれて一覧が空になると go は `@latest` を問い合わせ、その答えが保留中のバージョンなら保留が終わるまで `403` を返します。その本文には取得できるようになる時刻と、待機を終えたバージョンは指定すれば取得できるという案内があります。`go.mod` を読めない場合(エラー・`5` 秒超過・`16` MiB 超過・解析失敗)はそのファイルの `retract` なしで一覧を返し、proxy ログに `Credential route Go retractions unread` 警告を残します。
 - **PyPI**: 公開時刻（PEP 700 `upload-time`）は JSON index（`Accept: application/vnd.pypi.simple.v1+json`、pip 22.2 以降の既定）にしかないため、待機中は HTML index と JSON API（`/pypi/<名前>/json`）を `403` で拒否します。JSON index ではバージョンごとに最後にアップロードされたファイルの時刻をそのバージョンの時刻とし、保留中のバージョンと時刻なしファイルを含むバージョンのファイルをすべて除いて `ETag` を再生成します。`pypi-files` のファイルはファイル名のバージョンで `Last-Modified` または先に読んだ index の時刻を検査して保留中なら `403` を返し、時刻が不明（index 未取得、時刻なしファイル）またはファイル名からバージョンを読めないファイルも `403` です。
 
-作業セッションの `request_push` は追加行に内部パッケージ route URL（`/packages/<npm|github-npm|rubygems|github-rubygems|go|gosum|pypi|pypi-files>/`）が含まれると `internal_registry_address` で拒否し、`get_push_request` の `push_error` に理由とファイルパスを返します（リモート既存行・削除行や別登録のリモート MCP サーバー書き込みは除外）。proxy ログには `Credential route`（`purpose: packages`・`registry`・`session_id`・`attempt_id`）、`Credential route redirect followed`（`to_host`・`to_port`）、`Credential route redirect refused`、`Credential route denied` が残ります。
+セッションの `git push` は追加行に内部パッケージ route URL（`/packages/<npm|github-npm|rubygems|github-rubygems|go|gosum|pypi|pypi-files>/`）が含まれると `internal_registry_address` で拒否し、`git push` の出力に理由とファイルパスを表示します（リモート既存行・削除行や別登録のリモート MCP サーバー書き込みは除外）。proxy ログには `Credential route`（`purpose: packages`・`registry`・`session_id`・`attempt_id`）、`Credential route redirect followed`（`to_host`・`to_port`）、`Credential route redirect refused`、`Credential route denied` が残ります。
 
 <a id="provider-키와-저장소-자격-증명" />
 ### provider キーとリポジトリ資格情報
@@ -332,7 +332,7 @@ system 設定は優先順位が最も低いため、セッション内で worksp
 
 worker イメージには GitHub CLI（`gh`、`/usr/local/bin/gh`、イメージサイズ約 `38`MB 増）が同梱されています。イメージにはログインも token もありません。
 
-GitHub をオンにしたエージェントの共有セッションは、`GH_TOKEN` と `GITHUB_TOKEN` にセッションごとに異なる仮の値を受け取り、`api.github.com:443` は許可するアドレスになくても開きます。egress proxy が HTTPS を検査し、リクエストごとに API に問い合わせます。
+GitHub をオンにしたエージェントのセッションは、共有セッションでも個人セッション（DM、自分だけ）でも、`GH_TOKEN` と `GITHUB_TOKEN` にセッションごとに異なる仮の値を受け取り、`api.github.com:443` は許可するアドレスになくても開きます。egress proxy が HTTPS を検査し、リクエストごとに API に問い合わせます。
 
 - `Authorization` が仮の値なら、GitHub App の読み取り専用 token に置き換えます。token はそのセッションが使えるリポジトリに絞ります。`GET`・`HEAD` と `POST /graphql` 以外のリクエストは `403`（`github_read_only`）と、使える経路の案内で拒否します。
 - 仮の値ではない認証情報は外し、認証なしのリクエストとして送ります。会話に貼り付けた token は `api.github.com` へ出ません。
@@ -341,6 +341,6 @@ GitHub をオンにしたエージェントの共有セッションは、`GH_TOK
 
 操作ごとに見える名前と記録は [GitHub 連携](/integrations/github#session-github)にあります。
 
-個人セッション（DM、自分だけ）と GitHub をオフにしたエージェントのセッションには仮の値がなく、`api.github.com` は許可するアドレスの規則だけに従います。行がなければ `gh --version`・`gh help` のようなオフラインコマンドのみ動作し、セッションで `GH_TOKEN` を設定しても proxy が `api.github.com:443` CONNECT を `destination is not allowlisted`（`Forbidden`）で拒否します。ワークスペース管理者が[許可するアドレス](/agents/network-access)に `api.github.com:443` を追加すると、これらのセッションは自身の token で GitHub API を直接呼べるようになり、この呼び出しにはプラットフォームの push ポリシーやブランチ制限が適用されません。これらのセッションの GitHub への書き込みを内蔵 `github` MCP サーバーのみに限定するには `api.github.com:443` を許可するアドレスに入れないでください。`gh` は worker Dockerfile がソースからビルドし、バージョンは `GH_VERSION` とソースの sha256 で固定され手動更新します。
+GitHub をオフにしたエージェントのセッションには仮の値がなく、`api.github.com` は許可するアドレスの規則だけに従います。行がなければ `gh --version`・`gh help` のようなオフラインコマンドのみ動作し、セッションで `GH_TOKEN` を設定しても proxy が `api.github.com:443` CONNECT を `destination is not allowlisted`（`Forbidden`）で拒否します。ワークスペース管理者が[許可するアドレス](/agents/network-access)に `api.github.com:443` を追加すると、これらのセッションは自身の token で GitHub API を直接呼べるようになり、この呼び出しはプラットフォームの push ポリシー、検査、記録を通りません。これらのセッションに GitHub へ書き込ませないためには、`api.github.com:443` を許可するアドレスに入れないでください。`gh` は worker Dockerfile がソースからビルドし、バージョンは `GH_VERSION` とソースの sha256 で固定され手動更新します。
 
 ツールが使うパッケージ runtime の追加は[自分の registry 用イメージのビルド](/run-server/self-hosting/build-images)に従います。

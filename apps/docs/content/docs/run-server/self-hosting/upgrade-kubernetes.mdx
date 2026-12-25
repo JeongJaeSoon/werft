@@ -224,6 +224,16 @@ scheduler는 worker가 내려간 지 24시간이 넘은 열린 세션의 작업 
 
 세부 원리(지원 창·rolling update·checkpoint 복원 계약)는 [단일 서버 업그레이드의 업그레이드 호환성](/run-server/self-hosting/upgrade-compose#업그레이드-호환성), drain 규칙은 [실행 격리](/run-server/self-hosting/explanation/isolation#계약이-오를-때-claim된-worker의-drain), 비워진 bucket 기동 거부는 [체크포인트 버킷 준비](/run-server/self-hosting/prepare-storage#비워진-bucket) 및 [백업과 복원](/run-server/self-hosting/backup-and-restore#kubernetes-설치)을 본다.
 
+### 브랜치를 지키는 일을 GitHub의 규칙에 맡기는 릴리스
+
+`v0.6.19` 다음 판부터 서버는 기본 브랜치, 태그, 브랜치 삭제, 강제 push를 거절하지 않고 GitHub의 규칙을 따른다. **보호 규칙이 없는 저장소는 업데이트하면 이 push가 모두 열린다. 브랜치를 보호하려면 올리기 전에 [GitHub의 규칙](/integrations/github#default-branch-protection)을 켠다.** 개인 세션에서도 `git push`와 `gh`를 쓰게 된다. 없어진 도구와 API, 대신 쓰는 것은 [단일 서버 업그레이드의 해당 릴리스 절](/run-server/self-hosting/upgrade-compose#브랜치를-지키는-일을-github의-규칙에-맡기는-릴리스)을 본다.
+
+- **기다리던 push 요청과 PR 예약은 올라가지 않고 끝난다.** 올리기 전에 기다리는 push 요청을 끝내 두면 다시 올릴 일이 없다. 이미 GitHub로 나가던 것은 GitHub를 읽어 올라갔는지 확인한다.
+- 위의 [단계](#단계)대로 egress proxy를 먼저, api를 그다음에 올린다. api가 새 판이 될 때까지 `git push`는 앞선 판처럼 움직인다. 모든 `api` Pod가 바뀐 뒤 열어 둔 콘솔을 새로 고친다. 앞선 `api` Pod와 새 Pod가 함께 떠 있어도 같은 push 요청이 두 번 올라가지는 않는다.
+- **`api` Pod에 `emptyDir` 볼륨 `push-scratch`가 더해진다.** 받은 push를 여기에 두고, Pod 하나가 `8`GiB까지 쓴다(볼륨의 `sizeLimit`는 `16Gi`). `api` Pod가 도는 노드의 디스크에 그만큼 자리가 있는지 본다.
+- migration은 `0727_session_pushes` 하나이고, 더하거나 조건을 넓히기만 한다.
+- `v0.6.19`로 되돌릴 수 있다. 되돌리면 달라지는 것은 [단일 서버 업그레이드](/run-server/self-hosting/upgrade-compose#올리는-순서와-되돌리기)와 같다.
+
 ### 세션 안의 `git push`가 열리는 릴리스
 
 `v0.6.18` 다음 판부터 GitHub를 켠 에이전트는 공유 세션 안의 `git push`로 GitHub에 push할 수 있다. 앞선 판은 모두 거절했다. **올리기 전에 지킬 브랜치를 [GitHub ruleset](/integrations/github#default-branch-protection)에 넣는다.** 서버가 거절하는 것과 push를 막는 법은 [단일 서버 업그레이드의 해당 릴리스 절](/run-server/self-hosting/upgrade-compose#세션-안의-git-push가-열리는-릴리스)을 본다.

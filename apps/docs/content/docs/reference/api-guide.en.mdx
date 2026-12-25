@@ -42,12 +42,9 @@ scripts/local.sh up --fake-model
 KEY=$(scripts/local.sh demo-key \
   --scopes sessions:read,sessions:write,sessions:approve,sessions:control,sessions:recover)
 AGENT=$(scripts/local.sh demo-agent release-notes)
-# The receipt of a push request is read with a second key, not the key that opened the session.
-APPROVER_KEY=$(scripts/local.sh demo-key --scopes sessions:read,sessions:approve)
 API=http://127.0.0.1:3000
 H=(-H "Authorization: Bearer $KEY" -H 'Content-Type: application/json')
 AUTH=("${H[@]}")
-APPROVE=(-H "Authorization: Bearer $APPROVER_KEY" -H 'Content-Type: application/json')
 # A key cannot answer a permission request or a question; the demo owner answers with a web login cookie.
 OWNER_COOKIE=$(curl -sS -o /dev/null -D - "$API/v1/auth/login" -H 'Content-Type: application/json' \
   -H 'X-Requested-With: werft-web' -d '{"email":"demo-owner@example.test","password":"demo-local-only"}' |
@@ -108,7 +105,7 @@ The tasks on this page need these scopes. Pick only the ones you use when you ma
 | scope | What it allows |
 | --- | --- |
 | `sessions:read` | Read sessions, turns, events, usage and outputs |
-| `sessions:write` | Create sessions, send messages, request a push |
+| `sessions:write` | Create sessions, send messages, open pull requests |
 | `sessions:approve` | Answer permission requests and questions (signed-in people only, [section 3](#3-answer-approvals-and-questions-in-pending-requests)) |
 | `sessions:control` | interrupt, pause, resume, terminate, close |
 | `sessions:recover` | Recovery decisions |
@@ -410,7 +407,7 @@ jq -e '.error.code == "SESSION_CLOSED"' /tmp/werft-closed.json
 
 - A closed session cannot be opened again. Messages and controls after it get `409 SESSION_CLOSED`.
 - An open permission request or question holds `close` until it is answered.
-- To push the result, request it after the `close` receipt is `succeeded` ([section 10](#10-request-the-push-of-a-sessions-result)).
+- To push the result, ask the agent before you close the session ([section 10](#10-what-a-session-pushed-and-its-pull-requests)). A push goes out only while a turn runs.
 
 ## 7. Recovery decisions for outcome_unknown and RECOVERY_REQUIRED
 
@@ -510,42 +507,22 @@ wait_for "/v1/sessions/$SID/turns/$RETRY_TURN" .status completed
 - The same key with a different body gets `409 IDEMPOTENCY_CONFLICT`. Use a new key for new work.
 - `429` and `503` carry a `Retry-After` header. Wait that many seconds, then send the same key and body again.
 
-## 10. Request the push of a session's result
+## 10. What a session pushed, and its pull requests
 
-OpenAPI: [`createPushRequest`](/reference/http-api/push-requests/createPushRequest), [`getPushRequest`](/reference/http-api/push-requests/getPushRequest)
+OpenAPI: [`listSessionPushes`](/reference/http-api/pushes-and-pull-requests/listSessionPushes), [`listPullRequests`](/reference/http-api/pushes-and-pull-requests/listPullRequests), [`openPullRequest`](/reference/http-api/pushes-and-pull-requests/openPullRequest)
 
-Push the session's commits to the `agent/<session-id>` branch of the GitHub repository.
+The agent pushes with `git push` inside its session. Over the API you read what it pushed and open a pull request from a branch it pushed.
 
-```sh
-curl -sS "$API/v1/sessions/$SID/push-requests" "${H[@]}" -H "Idempotency-Key: $(uuidgen)" -d '{}'
-```
-
-{/*
 ```bash
-push_request=$(curl -sS "$API/v1/sessions/$SID/push-requests" "${AUTH[@]}" \
-  -H "Idempotency-Key: $(uuidgen)" --data '{}')
-echo "$push_request" | jq -e --arg branch "agent/$SID" \
-  '.state == "approved" and .resolved_by.kind == "policy" and .target_branch == $branch and (.git_commit | test("^[0-9a-f]{40}$"))'
-PUSH_ID=$(echo "$push_request" | jq -r .id)
-curl -sS "$API/v1/receipts/$(echo "$push_request" | jq -r .resolution_receipt_id)" "${APPROVE[@]}" \
-  | jq -e '.operation == "resolve_push" and .result.verdict == "allow"'
-for _ in $(seq 1 30); do
-  pushed=$(curl -sS "$API/v1/sessions/$SID/push-requests/$PUSH_ID" "${AUTH[@]}")
-  echo "$pushed" | jq -e '.state == "pushed" or .state == "failed"' >/dev/null && break
-  sleep 1
-done
-curl -sS "$API/v1/receipts/$(echo "$pushed" | jq -r .push_receipt_id)" "${APPROVE[@]}" \
-  | jq '{operation, status, refusal: .result.refusal, remote_ref: .result.remote_ref, git_commit: .result.git_commit}'
+curl -sS "$API/v1/sessions/$SID/pushes" "${H[@]}" | jq '.items'
+curl -sS "$API/v1/sessions/$SID/pull-requests" "${H[@]}" | jq '.items'
 ```
-*/}
 
-- An empty body `{}` pushes the latest saved state.
-- When the agent's push policy is `allow`, the request is approved at once. With `deny` it gets `403 FORBIDDEN`.
-- Read `GET …/push-requests/{id}` with the `id` from the response until `state` is `pushed` or `failed`.
-- `409 PUSH_REQUEST_OPEN`: a request to the same branch is already open.
-- `409 PUSH_SOURCE_MISSING`: the session has no repository.
+- To have something pushed, ask the agent with a message.
+- Open a pull request with `POST …/pull-requests` and `{"head": "<branch>", "title": "…"}`.
+- `409 PUSH_NOT_PUSHED`: this session has no record of pushing that branch.
 
-For refusals, see [When a push is refused](/integrations/github#when-a-push-is-refused).
+For the reasons a push is refused, see [When a push is refused](/integrations/github#when-a-push-is-refused).
 
 ## 11. List and download session outputs
 

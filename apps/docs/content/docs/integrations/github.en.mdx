@@ -3,9 +3,9 @@ title: "Connect GitHub"
 description: Connect a GitHub App, configure repository and push policies per agent, and open PRs from session results
 ---
 
-Workspace admins can connect a GitHub App and set repository and capability limits, while users can push session commits to agent branches and open pull requests.
+Workspace admins connect a GitHub App and set repository and capability limits. Agents then push with `git push` inside a session and open pull requests.
 
-Werft never gives repository credentials to workers. Workers clone through the API egress proxy, and the API (control-host) performs push and pull request operations directly.
+Werft never gives repository credentials to workers. Workers clone through the API egress proxy. The API (control-host) takes each `git push`, checks it and sends it to GitHub, and it performs pull request operations directly.
 
 ## Connect a GitHub App and workspace settings
 
@@ -21,23 +21,24 @@ Creating an App from the console requires `CONSOLE_ORIGIN` (for example `https:/
 
 | Switch | Default | Required App permissions |
 | --- | --- | --- |
-| Base repository access (clone, push, PR) | Always required | `contents: write`, `pull_requests: write` |
+| Base repository access (clone, push, PR) | Always required | `contents: write`, `pull_requests: write` (and `issues: read` to read issues) |
 | **Edit workflow files and view CI results** | On | `workflows: write`, `actions: read`, `checks: read` |
 | **Run workflows directly (dispatch, rerun, cancel)** | Off | `actions: write` |
 | **Approve reviews** | Off | Review App: `contents: read`, `pull_requests: write` |
 | **Merge own pull requests** | Off | Author App: `contents: write`, `pull_requests: read` |
 
-A capability works only when both the workspace ceiling and the agent's GitHub tab enable it. Disabled capabilities are refused immediately with a reason code (`workflows_off`, `actions_off`, `review_off`, `merge_off`, or `over_workspace_ceiling` on REST) instead of asking a person. **Merge own pull requests** is toggled in the console's GitHub settings, and squash-merges only PRs opened by that session with ruleset bypass disabled (`bypass_rules: false`). A PR that changes the settings files of the [secret check](#secret-check) is not merged.
+A capability works only when both the workspace ceiling and the agent's GitHub tab enable it. Disabled capabilities are refused immediately with a reason code (`workflows_off`, `actions_off`, `review_off`, `merge_off`, or `over_workspace_ceiling` on REST) instead of asking a person. **Merge own pull requests** is toggled in the console's GitHub settings, and merges only PRs opened from commits that session pushed, with ruleset bypass disabled (`bypass_rules: false`). How it merges follows the repository's settings on GitHub: a squash unless told otherwise, a merge commit where squashing is off, and a rebase where that is off too. The tool's answer and the receipt say which was used. A PR that changes the settings files of the [secret check](#secret-check) is not merged.
 
 ### Default branch protection [#default-branch-protection]
 
-A push request only pushes to the session branch (`agent/<session-id>` or `agent/<session-id>-<suffix>`). A [`git push` inside a session](#git-push) also pushes to branches with other names. Both refuse the default branch and the branch set for the repository. Protect default branches in GitHub rulesets as well, and put any other branch the agent must not change (for example `release/*`) in the same ruleset.
+**GitHub's rules decide which branches can be pushed to.** Werft stops no push by the name of its branch. In a repository without rules, an agent can push straight to the default branch, make tags, delete branches and force-push. Put the branches you want to protect (the default branch, `release/*` and so on) and your tags in GitHub rulesets. Werft neither checks whether rules are on nor turns them on for you.
 
-1. Open repository **Settings → Rules → Rulesets → New branch ruleset** and target `Include default branch`.
-2. Enable **Restrict updates**, **Restrict deletions**, **Block force pushes**, and optionally **Require a pull request before merging**.
-3. Do not add the Werft GitHub App to the **Bypass list**.
+1. Open repository **Settings → Rules → Rulesets → New branch ruleset** and target `Include default branch`. Add the other branches to protect.
+2. Enable **Restrict deletions**, **Block force pushes** and **Require a pull request before merging**. Enable **Restrict updates** too if nobody may change the branch directly.
+3. To protect tags, enable the same rules in a **New tag ruleset**.
+4. Do not add the Werft GitHub App to the **Bypass list**.
 
-Adding a separate **Block force pushes** ruleset on `agent/*` prevents external force pushes. To skip CI on `agent/*` pushes, add `agent/**` to `on.push.branches-ignore` in your workflow.
+To protect deployments, turn on GitHub's branch rules and environment rules. A workflow that starts by itself on a push is run by GitHub, whatever Werft's **Run workflows directly** switch says. To skip CI on pushes to some branches, add their names to `on.push.branches-ignore` in your workflow.
 
 ### When token issuance fails
 
@@ -77,40 +78,59 @@ Console Apps target `github.com` only. For GHES repositories, import them in the
 
 Allow outbound traffic from the API and the egress proxy to `<ghes-host>:443`. The proxy puts the credential on that host by the repository row. For a GHES on a private address, put `<ghes-host>:443` in the API's `EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST` and the API keeps that repository as private at its next start. Changing `app_id`, `installation_id`, or `api_base` marks existing sessions on that repository as `CATALOG_MISMATCH`.
 
+Inside a session, `git push` works as it does for `github.com`. Issues, pull requests and CI are read with `gh api --hostname <ghes-host>`. Review approvals and workflow runs are not available on GHES.
+
 ## What the user does
 
 An agent admin turns on allowed repositories in the agent's **GitHub** tab. Changes on this tab save immediately. Turning on the first repository also saves the default push policy for attached repositories (`allow`). Pushes do not ask a person for approval, so to block them, turn the repository's switch off or use GitHub's repository rules. An agent whose pushes were blocked earlier shows a notice with **Unblock**. Once lifted, the block cannot be set again on this screen.
 
 1. Start a session with the repository's `repository_id` ([Start a session](/sessions/start)). Agents with GitHub configured can also start without a repository and attach repositories mid-session.
-2. Create a [push request](/approvals/request). When policy is `allow`, the request is approved immediately and pushed to `agent/<session-id>`.
-3. Once the request reaches `pushed`, open a pull request (requires `sessions:approve` or `sessions:write`).
+2. Ask the agent to push the branch and open a pull request. It pushes with [`git push`](#git-push) in its shell and opens the pull request with a built-in tool. The session's outputs list its pushes and pull requests.
+3. You can also open the pull request over the API (requires `sessions:approve` or `sessions:write`). `head` is a branch the session has pushed.
 
 ```bash
-curl -sS "$API/v1/sessions/$SID/push-requests/$PUSH_ID/pull-request" \
+curl -sS "$API/v1/sessions/$SID/pushes" -H "Authorization: Bearer $KEY" \
+  | jq '.items[0] | {repository_id, ref, commit, state}'
+curl -sS "$API/v1/sessions/$SID/pull-requests" \
   -H "Authorization: Bearer $KEY" \
   -H 'Content-Type: application/json' \
-  -d '{"title": "Add release notes", "body": "Written by the agent, approved by me."}' \
+  -d '{"head": "add-release-notes", "title": "Add release notes", "body": "Written by the agent, checked by me."}' \
   | jq '{number: .pull_request.number, url: .pull_request.url, created}'
 ```
 
-Reference: [`POST …/push-requests/{push_request_id}/pull-request`](/reference/http-api/push-requests/openPullRequest)
+Reference: [`GET /v1/sessions/{id}/pushes`](/reference/http-api/pushes-and-pull-requests/listSessionPushes), [`POST /v1/sessions/{id}/pull-requests`](/reference/http-api/pushes-and-pull-requests/openPullRequest)
 
-This call takes no `Idempotency-Key`. If a PR is already open for that branch, the existing PR is returned (`created: false`).
+This call takes no `Idempotency-Key`. If a PR is already open for that branch, the existing PR is returned (`created: false`). For an attached repository, send its `repository_id` as well.
 
-4. Add a comment when needed. If a comment with the same `marker` (default `status`) already exists, it is edited in place.
+4. Add a comment when needed. With a `marker`, the comment that has the same `marker` is edited. Without one, a new comment is always added.
 
 ```bash
-curl -sS "$API/v1/sessions/$SID/push-requests/$PUSH_ID/pull-request/comments" \
+curl -sS "$API/v1/sessions/$SID/pull-requests/7/comments" \
   -H "Authorization: Bearer $KEY" \
   -H 'Content-Type: application/json' \
   -d '{"body": "Tests pass on the agent branch."}'
 ```
 
-Reference: [`POST …/pull-request/comments`](/reference/http-api/push-requests/commentPullRequest)
+Reference: [`POST …/pull-requests/{number}/comments`](/reference/http-api/pushes-and-pull-requests/commentPullRequest)
 
-Titles, bodies, and comments redact secret-looking lines and neutralize `@mentions` and auto-close keywords such as `Closes #N`. The platform appends a footer containing the session id, commit, agent, and `Requested by`.
+Titles, bodies, and comments redact secret-looking lines and neutralize `@mentions` and words that would close an issue in another repository. `Fixes #1` for the same repository works. The platform appends a footer containing the session id, commit, agent, and `Requested by`.
 
-Inside a session, the agent uses built-in MCP tools for the same operations: `open_pull_request`, `update_pull_request` (with `expected_body_sha256` to guard concurrent edits), `get_pull_request` (reads any pull request of the session's repositories by number, whoever opened it; truncates bodies above 64 KiB), `comment_pull_request`, `close_pull_request`, `reopen_pull_request`, `merge_pull_request` (squash-merges only this session's PR when enabled and checks pass), and CI tools `get_ci_status` and `get_workflow_run` (read-only tokens, no human approval).
+### Tools the agent uses [#agent-tools]
+
+Inside a session, the agent uses GitHub with two commands and the nine tools of the built-in `github` MCP server.
+
+| Task | What it uses |
+| --- | --- |
+| Push | `git push` |
+| Read issues, pull requests, reviews and CI | `gh api` |
+| Open, change (close and reopen included), comment on and merge a pull request | `open_pull_request`, `update_pull_request`, `comment_pull_request`, `merge_pull_request` |
+| Review | `submit_review` |
+| Run or rerun a workflow | `dispatch_workflow`, `rerun_workflow` |
+| List and attach repositories | `list_repositories`, `attach_repository` |
+
+- `git push` and `gh api` run in the shell (Bash). An agent that cannot use Bash cannot push, so it cannot open a pull request, and it cannot read CI results.
+- A pull request opens only from a branch the session has pushed, and only while the branch still ends at the commit the session pushed. If someone else, or another session, has pushed to it since, the call is refused with `head_moved`. The same holds for taking over a pull request that is already open.
+- A merge takes the pull request's number and the commit that was checked. It does not happen if more commits came in since, if the target branch changed, or if the pull request is stacked on another. GitHub decides whether the pull request can be merged, and its reason is passed on when it cannot.
 
 <a id="approved-tool-calls" />
 ### Tool calls a person approved
@@ -129,10 +149,9 @@ For these tools in `default` mode, the server checks the approval record again j
 
 A call that already ran is not undone. A permission check that ends in an error counts as "cannot approve", and the call is refused. The server logs one warning line so operators can tell it apart from a storage fault (it carries the session id, request id and error name, never the error message).
 
-<a id="push가-거절되는-경우" />
 ## `gh` and `git push` inside a session [#session-github]
 
-In a shared session the agent can also use GitHub with `gh`, scripts and `git`. GitHub then sees the authoring GitHub App, and the real token never enters the session. This applies when GitHub is on for the agent and the repository is on `github.com`.
+When GitHub is on for the agent, it can also use GitHub with `gh`, scripts and `git`. Shared and private sessions (DM, only me) work the same, and so do `github.com` and GitHub Enterprise Server. GitHub sees the authoring GitHub App, and the real token never enters the session.
 
 | Action | Name GitHub sees | Where the key is attached | Record | What is stopped |
 | --- | --- | --- | --- | --- |
@@ -143,29 +162,35 @@ In a shared session the agent can also use GitHub with `gh`, scripts and `git`. 
 | GraphQL (`POST /graphql`) | App, read-only token | Egress proxy | One row per request | Only a token without write permission is attached |
 | Run or rerun Actions | App | Server (built-in `github` tools) | Receipt | The **Run workflows directly** switch, the allowed workflows, [branches an agent has pushed to or merged into](#git-push) |
 
-Other kinds of session work like this.
+The pushes and pull requests of a private session are listed only for people who can see that session. Commits and pull requests that are on GitHub can be seen by everyone who can see the repository.
 
-| Session | clone | push | PR | REST, GraphQL | Actions |
-| --- | --- | --- | --- | --- | --- |
-| Private session (DM, only me) | App | App, through push requests only | App, through the built-in tools only | No App token is attached; only the [allowed address](/agents/network-access) rules apply | App, through the built-in tools only |
-
-The token attached to REST and GraphQL reads the contents and pull requests of the repositories the session may use, and CI results too when **Edit workflow files and view CI results** is on. A credential Werft did not hand out, such as a token pasted into the conversation, is not sent to `api.github.com`. That request goes out signed in as no one and reads only what is public. No token is attached, and the request is refused with the reason, for a turn asked for by a guest or someone who could not be confirmed, a turn whose requester can no longer use the session, and an agent whose monthly budget is `0` or spent.
+The token attached to REST and GraphQL reads the contents and pull requests of the repositories the session may use. It also reads issues when the App has `issues: read`, and CI results when **Edit workflow files and view CI results** is on. A credential Werft did not hand out, such as a token pasted into the conversation, is not sent to `api.github.com`. That request goes out signed in as no one and reads only what is public. No token is attached, and the request is refused with the reason, for a turn asked for by a guest or someone who could not be confirmed, a turn whose requester can no longer use the session, and an agent whose monthly budget is `0` or spent.
 
 ### `git push` inside a session [#git-push]
 
-The server takes the push first, runs the same checks as for a push request, and sends only the commits that pass to GitHub in the App's name. A push that could not be checked is not sent. The output of `git push` shows the reason for a refusal in one line.
+The server takes the push first, checks it, and sends only the commits that pass to GitHub in the App's name. A push that could not be checked is not sent. The output of `git push` shows the reason for a refusal, one line for each branch and tag.
 
-- Only branches are pushed. The default branch, the branch set for the repository, tags and branch deletions are refused. No other branch name is blocked, so protect the branches you care about with a [ruleset](#default-branch-protection).
-- Nothing is overwritten by force. A push that would drop commits of the remote branch is refused on any branch, whether it uses `--force`, `--force-with-lease` or a `+` refspec. Fetch the remote branch, build on it and push again.
-- It does not go out from an agent whose pushes are blocked.
+The server checks four things.
+
+1. Whether the session may use GitHub now: the agent's GitHub is on and pushes to the repository are allowed, the requester can still use the session, the monthly budget is not spent, and the session is not stopped.
+2. Whether the commits share history with the repository. This keeps another repository's content from going there by mistake.
+3. Whether they add a package registry address that means something only inside this installation.
+4. Whether they hold a [secret](#secret-check).
+
+- Pushing to the default branch, making tags, deleting branches and tags, and force-pushing all work. To stop them, turn on [GitHub's rules](#default-branch-protection). When a rule stops a push, the output says which branch was stopped and the reason GitHub gave.
+- A rebased branch goes with `git push --force-with-lease`. It is refused if someone else's commit arrived in the meantime. Whether a person is asked before a force push depends on the session's [permission mode](/agents/permissions).
 - A push that changes workflow files goes out with a token that may do so only when **Edit workflow files and view CI results** is on.
-- No agent runs or reruns a workflow on a branch an agent has ever pushed to or merged a PR into (`pushed_ref_refused`). Merges into the default branch do not count. If the run is needed, a person starts it on GitHub. A branch an agent has just run a workflow on takes no push or merge for `1` minute, so try again shortly after. A run that could not be sent in time because other writes to GitHub were ahead of it is not started; run it again.
-- One push carries up to `32` MiB of new content. For more, use the built-in tool `request_push`. One push takes up to `50` branches; push more of them in parts. Git LFS files cannot be uploaded.
-- Each branch leaves a `push` receipt with the session, turn, branch, the commits before and after, and `identity: github_app`.
+- No agent runs or reruns a workflow on a branch or tag an agent has ever pushed to or merged a PR into (`pushed_ref_refused`). The default branch does not count. If a run on another branch is needed, a person starts it on GitHub. A branch an agent has just run a workflow on takes no push or merge for `1` minute, so try again shortly after. A run that could not be sent in time because other writes to GitHub were ahead of it is not started; run it again.
+- There is no fixed limit on the size of a push or its number of branches. When the disk the server holds pushes on (up to `8` GiB for all of them together) has too little room left, the push is refused and says so. Pushes that overlap wait their turn, and only one that gets no further for `5` minutes is cut off. Git LFS files cannot be uploaded.
+- A push goes out only while a turn runs.
+- The session, turn, requester, branch or tag, and the commits before and after are recorded before anything is sent. When they cannot be recorded, nothing is sent. The record shows in the session's outputs and in `GET /v1/sessions/{id}/pushes`, and a `push` receipt is left at the end. When the connection broke off and the result is unknown, the record says so. The agent then looks at the branch on GitHub to see whether the push arrived.
+- Commits get an `Agent-Session:` line and the requester's `Co-authored-by:` line by themselves. A push is not refused because a line is missing or the author is someone else.
 
 ### Secret check [#secret-check]
 
-Right before a `git push` or a push request goes to GitHub, the server checks every commit the remote does not have yet with [gitleaks](https://github.com/gitleaks/gitleaks). In each commit it looks at the lines that are new, the file names, the commit message and the author, and it finds a value a later commit removed as well. When it finds something that looks like a secret, or does not finish, nothing is sent. It does not find a value of a form gitleaks does not know.
+Right before a `git push` goes to GitHub, the server checks every commit the remote does not have yet with [gitleaks](https://github.com/gitleaks/gitleaks). In each commit it looks at the lines that are new, the file names, the commit message and the author, and it finds a value a later commit removed as well. For a tag, it reads the tag's message too. When it finds something that looks like a secret, or does not finish, nothing is sent. It does not find a value of a form gitleaks does not know.
+
+The title and body of a pull request, comments and review texts go through the same check before they are sent to GitHub. When one is stopped, it is not sent, and the agent is told which text and which line. A branch that was already pushed stays as it is, so the agent only corrects the text and calls again. Skills are checked by the same scanner as pushes when they are uploaded.
 
 - A file whose name agents may not read is stopped whatever it holds: `.env`, `.env.local`, `.npmrc`, `.yarnrc.yml`, `.pypirc`, `.netrc`, `service-account*.json`, `id_rsa*`, `*.pem`, `*.key`, `*.p12` and the like. Samples such as `.env.example` are not stopped. When a file of a stopped name has to go in, a person pushes it.
 - The agent is told only the file, the line, the name of the rule and the steps to fix it. It is not told the value, and a file name a value is found in is withheld too. The agent takes the value out of the commits and pushes again, or tells the requester when it cannot.
@@ -174,47 +199,35 @@ Right before a `git push` or a push request goes to GitHub, the server checks ev
 - Agents do not merge a PR that adds, changes, removes or renames `.gitleaksignore`, `.gitleaks.toml` or `gitleaks.toml`, nor one whose changed files could not all be read. A person merges it on GitHub.
 - Commits the remote already has are not checked. Replace a value that is already there with a new one from the service it belongs to.
 
+<a id="push가-거절되는-경우" />
 ## When a push is refused
 
-The API fast-forward pushes the pinned commit to `refs/heads/agent/<session-id>` (or `-<suffix>`). On failure, the `push` receipt records the reason in `refusal`.
+The output of `git push` shows the reason, and the `push` receipt records it in `refusal`.
 
 | `refusal` | Error code | Meaning |
 | --- | --- | --- |
-| `non_fast_forward` | `REVISION_CONFLICT` | The remote branch commit is not an ancestor of the commit to push |
-| `target_refused` | `FORBIDDEN` | The target branch of a push request is not `agent/<session-id>` or `agent/<session-id>-<suffix>`, or a `git push` sent a tag, tried to delete a branch or named more than `50` branches |
-| `default_branch` | `FORBIDDEN` | The branch is the catalog branch or the remote default branch |
+| `session_stopped` | `SESSION_STOPPED` | The session is stopped |
+| `repository_not_allowed` | `FORBIDDEN` | The agent's GitHub settings do not allow pushes to this repository |
+| `target_refused` | `FORBIDDEN` | The ref is neither a branch nor a tag |
+| `not_a_commit` | `FORBIDDEN` | A tag does not point at a commit, or something other than a commit was pushed to a branch |
+| `non_fast_forward` | `REVISION_CONFLICT` | Someone else moved the branch during the push. Fetch it, build on it and push again |
+| `unrelated_history` | `FORBIDDEN` | The commit shares no history with the repository. It may be another repository's content |
+| `internal_registry_address` | `FORBIDDEN` | A lockfile or another file holds a package registry address that means something only inside this installation |
 | `secret_found` | `FORBIDDEN` | A new commit holds what looks like a secret, or a file whose name agents may not read ([secret check](#secret-check)) |
 | `secret_check_unfinished` | `BACKEND_UNAVAILABLE` | The secret check did not finish. Push again |
 | `no_push_credential` | `FORBIDDEN` | No push credential is configured for the repository |
-| `catalog_changed` | `CATALOG_MISMATCH` | Repository URL or auth changed or was removed after the request |
-| `checkpoint_unavailable` | `CHECKPOINT_UNAVAILABLE` | The pinned checkpoint could not be read or verified |
-| `lease_expired` | `LEASE_EXPIRED` | The push lease expired before completion |
-| `remote_rejected` | `BACKEND_UNAVAILABLE` | GitHub did not take the push (an archived repository, a branch rule, or the App's write permission) |
-| `push_failed` | `BACKEND_UNAVAILABLE` | Token error, network failure, or workflow edit without `Workflows` permission |
+| `github_refused` | `GITHUB_REFUSED` | The agent's or the workspace's GitHub settings refused it (see `reason_code`) |
+| `remote_rejected` | `BACKEND_UNAVAILABLE` | GitHub did not take the push (a branch rule, an archived repository, or the App's write permission) |
+| `push_failed` | `BACKEND_UNAVAILABLE` | The push broke off on the way. A token could not be issued, or the network failed |
 
-When a push or a PR fails after the turn has ended, the person is told why and what to do, once, where they asked. A line stays in the session's conversation, and a request made in Slack is answered in its thread as well. The session's outputs show the same reason, and the agent starts its next turn knowing of the failure.
+For detailed diagnostics, find the `Push refused` line in API logs by `session_id` and `ref`.
 
-Check `Push refused` and `Push failed` lines in API logs using `push_request_id` for detailed diagnostics.
-
-## How a PR opens after push
-
-When a PR request is attached to a push (`POST …/pull-request?schedule=true`, returning 202 `scheduled`), control-host opens the PR automatically once the push reaches `pushed`. Before opening, it searches all PR states on the branch to avoid duplicates and posts one status notice in the linked Slack thread in the language picked as [Notification language](/integrations/slack#notification-language) describes.
-
-| State | Meaning |
-| --- | --- |
-| `due` | Push finished and PR opening is queued (retried up to 3 times) |
-| `opening` | A control-host instance is currently opening the PR |
-| `opened` | The PR opened and its number and URL are recorded |
-| `closed_unrecorded` | The PR was closed or merged before being recorded |
-| `uncertain` | Lookup failed (3 times) or multiple matching PRs exist |
-| `failed` | Opening failed (see `pr_error`) |
-| `cancelled` | Push failed so no PR was opened |
+## The branch a PR opens into
 
 A PR opens into the branch set for the repository. It opens into another branch (`base`) only when the person said which one; when nobody did, the agent does not ask.
 
 - If the repository does not have the named branch, no PR is opened and the answer says so (`base_not_found`). It is not opened into another branch instead. The same holds if the branch is gone by the time the PR would open.
 - If a PR is already open into another branch, it is left as it is, and the answer gives its number, address and current target branch (`base_differs`).
-- While a PR is only scheduled, the branch named last counts. The title and body stay those of the first call.
 
 ## Attaching a repository mid-session
 
@@ -223,7 +236,7 @@ Sessions for agents with GitHub configured start without a repository and attach
 - Attached repositories are added as a `<repository_id>` git remote with `<repository_id>/<branch>`. Create a working branch with `git switch -c <branch> <repository_id>/<branch>` before committing.
 - When the repository a person named cannot be used, the agent says so and stops. If it tries to attach another one, the server refuses it with `not_the_requested_repository`. Whether a repository that is not listed exists is not said.
 - Whether a branch a person named exists is checked on GitHub once the repository is attached (`requested_branch`). When it does not, the agent says so and does not make a new one of that name.
-- Fetches are capped at **300 seconds** and **2 GiB** (`fetch_timeout` or `fetch_too_large` on breach). While fetching, the tool returns `pending` (`final: false`); pass `wait_seconds` (0–7) to wait for completion.
+- There is no fixed limit on a repository's size or on how long its fetch takes. A fetch that gets no further for `5` minutes fails with `fetch_timeout`, and one the session's disk has no room for with `fetch_too_large`. While fetching, the tool returns `pending` (`final: false`); pass `wait_seconds` (0–7) to wait for completion.
 - Each attachment writes an `attach_repository` [receipt](/approvals/request#receipts). Transient connection errors (502/503) are safe to retry; `repository_not_allowed` requires a settings change. `allowed_in_newer_release` means the agent's changed settings already allow the repository. A session uses the changed settings from its next turn, so the repository can be attached after the next message. Only a preview session, or a session the changed settings could not be applied to, needs a new session.
 - When a session restores on another worker, remotes re-attach at the originally fetched commit. If that commit no longer exists upstream, a `repository_restore_failed` event is recorded and the repository becomes `failed` (`restore_failed`).
 
@@ -302,15 +315,13 @@ Werft keeps the time, event name, repository and result of each event for 7 days
 
 ## On the local stack
 
-`sample-app` on the local stack is registered against the stack's Git server, so pushes and PRs work locally. Calling open PR on an unpushed request returns `409 PUSH_NOT_PUSHED`.
+`sample-app` on the local stack is registered against the stack's Git server, so pushes and PRs work locally. Opening a PR from a branch the session has not pushed returns `409 PUSH_NOT_PUSHED`.
 
 ```bash
-UNPUSHED=$(curl -sS "$API/v1/sessions/$SID/push-requests" -H "Authorization: Bearer $KEY" \
-  | jq -r '[.items[] | select(.state != "pushed")][0].id')
-curl -sS "$API/v1/sessions/$SID/push-requests/$UNPUSHED/pull-request" \
+curl -sS "$API/v1/sessions/$SID/pull-requests" \
   -H "Authorization: Bearer $KEY" \
   -H 'Content-Type: application/json' \
-  -d '{"title": "Add release notes"}' | jq '{code: .error.code}'
+  -d '{"head": "never-pushed", "title": "Add release notes"}' | jq '{code: .error.code}'
 ```
 
 ```text
@@ -319,15 +330,15 @@ curl -sS "$API/v1/sessions/$SID/push-requests/$UNPUSHED/pull-request" \
 }
 ```
 
-Reference: [`GET /v1/sessions/{id}/push-requests`](/reference/http-api/push-requests/listPushRequests), [`POST …/pull-request`](/reference/http-api/push-requests/openPullRequest)
-
 | Response | Meaning |
 | --- | --- |
-| 409 `PUSH_NOT_PUSHED` | The push request is not `pushed` yet |
-| 409 `PULL_REQUEST_MISSING` | Open a PR before posting a comment |
-| 409 `CATALOG_MISMATCH` | Repository settings changed after the request |
+| 409 `PUSH_NOT_PUSHED` | This session has no record of pushing that branch |
+| 409 `REVISION_CONFLICT` | The branch does not end at the commit this session pushed (`head_moved`), or a PR is already open into another branch (`base_differs`) |
+| 409 `PULL_REQUEST_MISSING` | This session has no PR of that number |
+| 409 `CATALOG_MISMATCH` | Repository settings changed after the push |
+| 400 `BAD_REQUEST` | The text holds what looks like a secret (`secret_found`). Correct the places in `details.places` and send it again |
 | 403 `FORBIDDEN` | Caller lacks approve/write access or repository is not GitHub (`no_forge`) |
-| 503 `BACKEND_UNAVAILABLE` | GitHub call failed after retries |
+| 503 `BACKEND_UNAVAILABLE` | GitHub call failed after retries, or the secret check of the text did not finish (`secret_check_unfinished`) |
 
 ## Next steps
 
