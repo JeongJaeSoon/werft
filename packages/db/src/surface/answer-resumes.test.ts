@@ -210,7 +210,15 @@ async function posted(
   return ts;
 }
 
-type Verdict = "speak" | "quiet" | "start";
+/** The thread's first message mentioned the agent, and a session took it. */
+const agentCalledInThread = () =>
+  client.query(
+    "INSERT INTO conversation_engagements (workspace_id, agent_id, team_id, channel_id, ts, kind, session_id) VALUES ($1, $2, $3, $4, $5, 'mention', $6)",
+    [workspaceId, agentId, TEAM, CHANNEL, threadTs, randomUUID()],
+  );
+
+/** `unread`: no answer of the model could be read. */
+type Verdict = "speak" | "quiet" | "start" | "unread";
 
 /**
  * The runner over the real stores. Its judge speaks (or as `verdicts` say) to
@@ -290,24 +298,30 @@ function serverOf(
                   decision: "quiet",
                   reason: "human_conversation",
                 }
-              : {
-                  outcome: "judged",
-                  decision: "speak",
-                  reason: "needs_agent",
-                },
+              : verdict === "unread"
+                ? { outcome: "failed", decision: "quiet", reason: "malformed" }
+                : {
+                    outcome: "judged",
+                    decision: "speak",
+                    reason: "needs_agent",
+                  },
           refs: subject.posts.map((post) => post.ts),
           sources: { keys: [], overflow: false },
           releaseId: null,
           callKey: conversationCallKeySchema.parse(`${subject.key}:m1`),
           attempts: 1,
           summary: null,
-          target: verdict === "quiet" ? null : (target?.ts ?? null),
+          target:
+            verdict === "quiet" || verdict === "unread"
+              ? null
+              : (target?.ts ?? null),
           ...(verdict === "start"
             ? { taskReplyKind: "start", proposalId: options.proposal }
             : {}),
         },
         left: [],
         modelCalled: true,
+        ...(verdict === "unread" ? { unread: true } : {}),
       } as Awaited<ReturnType<M1Judge["judge"]>>;
     },
     catchUp: async () => ({
@@ -440,6 +454,19 @@ describe("an answer decided on whose server went down before it began", () => {
     expect(await judgments()).toMatchObject([
       { decision: "speak", answer_resume: "judged_again", due: false },
     ]);
+  });
+
+  test("one given though its judgment could not be read is gone on with too", async () => {
+    await agentCalledInThread();
+    await posted("and on Friday?");
+    const server = serverOf({ die: "before_turn" });
+    server.verdicts.push("unread");
+    await server.pass();
+    expect(await judgments()).toMatchObject([{ decision: "speak", due: true }]);
+    server.die = undefined;
+    server.ahead = ANSWER_START_MS + SEC;
+    await server.pass();
+    expect(server.turns.map((turn) => turn.body)).toEqual(["and on Friday?"]);
   });
 
   test("an overheard post goes back to its channel's next batch and is answered once", async () => {
@@ -1572,6 +1599,24 @@ describe.each(Object.keys(STOPS))("an emergency stop of %s", (kind) => {
     await posted("and now?");
     await server.pass();
     expect(server.turns.map((turn) => turn.body)).toEqual(["and now?"]);
+  });
+
+  test("lets go of an answer to a reply whose judgment could not be read", async () => {
+    await agentCalledInThread();
+    await posted("and on Friday?");
+    const server = serverOf({ die: "before_turn" });
+    server.verdicts.push("unread");
+    await server.pass();
+    expect(await judgments()).toMatchObject([{ decision: "speak", due: true }]);
+    server.die = undefined;
+    await halt.stop();
+    await halt.end();
+    server.ahead = ANSWER_START_MS + SEC;
+    await server.pass();
+    expect(server.turns).toEqual([]);
+    expect(await judgments()).toMatchObject([
+      { answer: "not_started", answer_resume: "stopped", due: false },
+    ]);
   });
 
   test("lets go of an overheard post it had decided to answer", async () => {
