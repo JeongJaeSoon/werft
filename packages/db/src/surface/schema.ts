@@ -994,15 +994,15 @@ export const conversationJudgments = pgTable(
       sql`${table.slackTeamId} ~ '^[A-Za-z0-9_-]{1,64}$' AND ${table.slackChannelId} ~ '^[A-Za-z0-9_-]{1,64}$' AND CASE WHEN ${table.outcome} = 'voided' THEN cardinality(${table.refs}) = 0 AND ${table.sources} IS NULL AND ${table.inputId} IS NULL ELSE cardinality(${table.refs}) >= 1 END`,
     ),
     // Judged all at once, and a reason of the outcome's own set: the model's
-    // six for a judged one, which alone may speak, or a target reason for a
-    // judged `quiet`. A voided one keeps no decision and, above, no place of
+    // six for a judged one, or a target reason for a judged `quiet`. Of the
+    // rest only a reply whose judgment could not be read may speak. A voided one keeps no decision and, above, no place of
     // what it read.
     check(
       "conversation_judgments_verdict_check",
       sql`CASE ${table.outcome}
         WHEN 'judged' THEN ${table.decision} IN (${sql.raw(sqlList(M1_DECISION_VALUES))}) AND (${table.reason} IN (${sql.raw(sqlList(M1_MODEL_REASON_VALUES))}) OR (${table.decision} = 'quiet' AND ${table.reason} IN (${sql.raw(sqlList(JUDGMENT_TARGET_REASON_VALUES))})))
         WHEN 'not_called' THEN ${table.decision} = 'quiet' AND ${table.reason} IN (${sql.raw(sqlList(JUDGMENT_NOT_CALLED_REASON_VALUES))})
-        WHEN 'failed' THEN ${table.decision} = 'quiet' AND ${table.reason} IN (${sql.raw(sqlList(JUDGMENT_FAILED_REASON_VALUES))})
+        WHEN 'failed' THEN ${table.reason} IN (${sql.raw(sqlList(JUDGMENT_FAILED_REASON_VALUES))}) AND (${table.decision} = 'quiet' OR (${table.decision} = 'speak' AND ${table.reason} = 'malformed' AND ${table.grade} IN ('m1', 'm1_engaged')))
         WHEN 'voided' THEN ${table.decision} IS NULL AND ${table.reason} IN (${sql.raw(sqlList(JUDGMENT_VOIDED_REASON_VALUES))})
         ELSE ${table.outcome} IS NULL AND ${table.decision} IS NULL AND ${table.reason} IS NULL
       END AND (${table.outcome} IS NULL) = (${table.judgedAt} IS NULL)`,
@@ -1029,7 +1029,7 @@ export const conversationJudgments = pgTable(
     // turn and its end follow from that alone.
     check(
       "conversation_judgments_answer_check",
-      sql`(${table.targetTs} IS NULL OR (${table.outcome} = 'judged' AND ${table.decision} = 'speak' AND ${table.targetTs} = ANY(${table.refs})) IS TRUE) AND (${table.turnId} IS NULL OR ${table.targetTs} IS NOT NULL) AND (${table.answer} IS NULL OR (${table.targetTs} IS NOT NULL AND ${table.answer} IN (${sql.raw(sqlList(JUDGMENT_ANSWER_VALUES))})))`,
+      sql`(${table.targetTs} IS NULL OR (${table.outcome} IN ('judged', 'failed') AND ${table.decision} = 'speak' AND ${table.targetTs} = ANY(${table.refs})) IS TRUE) AND (${table.turnId} IS NULL OR ${table.targetTs} IS NOT NULL) AND (${table.answer} IS NULL OR (${table.targetTs} IS NOT NULL AND ${table.answer} IN (${sql.raw(sqlList(JUDGMENT_ANSWER_VALUES))})))`,
     ),
     // `btw` and `tell` are a reply of work going on's; `start`, a reply of a
     // thread with an open proposal, the agent's took-part grade.
