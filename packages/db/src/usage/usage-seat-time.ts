@@ -5,6 +5,7 @@ import type { Database } from "../queries.ts";
 import {
   agentReleases,
   agents,
+  agentTeamPeriods,
   memberTeams,
   sessions,
   workerLaunches,
@@ -37,14 +38,19 @@ export async function readSeatTime(
                ${memberTeams.name} AS team_name,
                count(DISTINCT ${agents.id})::int AS agent_count,
                round(sum(extract(epoch FROM
-                 least(coalesce(${workerLaunches.slotReleasedAt}, now()), ${until})
-                 - greatest(${workerLaunches.slotReservedAt}, ${since})
+                 least(coalesce(${workerLaunches.slotReleasedAt}, now()), ${until}, tp.ended_at)
+                 - greatest(${workerLaunches.slotReservedAt}, ${since}, tp.started_at)
                )))::bigint AS seat_seconds
         FROM ${workerLaunches}
         JOIN ${sessions} ON ${sessions.id} = ${workerLaunches.sessionId}
         LEFT JOIN ${agentReleases} ON ${agentReleases.id} = ${sessions.agentReleaseId}
         LEFT JOIN ${agents} ON ${agents.id} = ${agentReleases.agentId}
-        LEFT JOIN ${memberTeams} ON ${memberTeams.id} = ${agents.managingTeamId}
+        -- One row per team that managed the agent while the seat was held in the
+        -- period, each with its own part; least and greatest pass nulls over.
+        LEFT JOIN ${agentTeamPeriods} tp ON tp.agent_id = ${agents.id}
+          AND tp.started_at < least(coalesce(${workerLaunches.slotReleasedAt}, now()), ${until})
+          AND tp.ended_at > greatest(${workerLaunches.slotReservedAt}, ${since})
+        LEFT JOIN ${memberTeams} ON ${memberTeams.id} = tp.team_id
         WHERE ${and(
           eq(sessions.ownerId, reach.ownerId),
           reach.agentId === undefined
@@ -52,7 +58,7 @@ export async function readSeatTime(
             : eq(agents.id, reach.agentId),
           reach.teamId === undefined
             ? undefined
-            : eq(agents.managingTeamId, reach.teamId),
+            : sql`tp.team_id = ${reach.teamId}`,
         )}
           AND ${workerLaunches.slotReservedAt} < least(${until}, now())
           AND (${workerLaunches.slotReleasedAt} IS NULL

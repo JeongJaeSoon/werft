@@ -6,7 +6,11 @@ import {
   namesOnlyOthers,
   type SurfaceInboundClaim,
 } from "@werft-ai/platform";
-import type { SlackBotApi, SlackThreadApi } from "./slack-config-api.ts";
+import type {
+  SlackBotApi,
+  SlackThreadApi,
+  SlackThreadMessage,
+} from "./slack-config-api.ts";
 import { unescapeSlackText } from "./slack-entities.ts";
 import type { SlackInboxLogger } from "./slack-inbox.ts";
 import { slackTsBefore } from "./slack-stopped-work.ts";
@@ -35,16 +39,21 @@ const BEFORE_MESSAGES = 200;
 /** The web link a task's answer ends with, on lines of its own. */
 const ANSWER_LINK = /\n\n<https?:\/\/[^<>|]+\|[^<>]*>\s*$/;
 
+/** A post of the agent's as its readers see it, its answer's link left out. */
+export const agentWords = (text: string) =>
+  unescapeSlackText(text.replace(ANSWER_LINK, ""));
+
 /**
- * The agent's own message right before the reply `ts` in its thread, when it
- * ends as a question; null for any other, and when it cannot be told.
+ * A thread up to its reply `ts`, that one included, oldest first. The thread's
+ * first message comes whatever its age, and others may be missing after it:
+ * the rest are all there from `oldest` on. Null for the thread's first message
+ * itself, and when one page does not hold them.
  */
-export async function slackQuestionBefore(
+export async function slackThreadUpTo(
   slack: Pick<SlackThreadApi, "threadReplies">,
   botToken: string,
   { channelId, threadTs, ts }: Record<"channelId" | "threadTs" | "ts", string>,
-  botUserId: string,
-): Promise<string | null> {
+): Promise<{ posts: SlackThreadMessage[]; oldest: string } | null> {
   if (threadTs === ts) return null;
   const [seconds = "0", micros = "0"] = ts.split(".");
   const oldest = `${Math.max(Number(seconds) - BEFORE_SECONDS, 0)}.${micros}`;
@@ -56,15 +65,32 @@ export async function slackQuestionBefore(
     latest: ts,
   });
   if (nextCursor !== null) return null;
-  const last = messages
-    .filter((message) => slackTsBefore(message.ts, ts))
-    .reduce<(typeof messages)[number] | undefined>(
-      (a, b) => (a === undefined || slackTsBefore(a.ts, b.ts) ? b : a),
-      undefined,
-    );
-  // The thread's first message comes whatever its age: older ones may follow it.
-  if (last?.user !== botUserId || slackTsBefore(last.ts, oldest)) return null;
-  const text = unescapeSlackText(last.text.replace(ANSWER_LINK, ""));
+  const posts = messages
+    .filter((message) => !slackTsBefore(ts, message.ts))
+    .sort((a, b) => (a.ts === b.ts ? 0 : slackTsBefore(a.ts, b.ts) ? -1 : 1));
+  return { posts, oldest };
+}
+
+/**
+ * The agent's own message right before the reply `ts` in its thread, when it
+ * ends as a question; null for any other, and when it cannot be told.
+ */
+export async function slackQuestionBefore(
+  slack: Pick<SlackThreadApi, "threadReplies">,
+  botToken: string,
+  place: Record<"channelId" | "threadTs" | "ts", string>,
+  botUserId: string,
+): Promise<string | null> {
+  const thread = await slackThreadUpTo(slack, botToken, place);
+  const last = thread?.posts.filter((post) => post.ts !== place.ts).at(-1);
+  if (
+    thread === null ||
+    last?.user !== botUserId ||
+    slackTsBefore(last.ts, thread.oldest)
+  ) {
+    return null;
+  }
+  const text = agentWords(last.text);
   return endsAsking(text) ? text : null;
 }
 

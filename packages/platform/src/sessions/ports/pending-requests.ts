@@ -41,11 +41,19 @@ export const REQUEST_CANCELLED_BY_WORKSPACE_STOP =
   "workspace_emergency_stopped" as const;
 /** The same for the deletion of its agent. */
 export const REQUEST_CANCELLED_BY_AGENT_DELETION = TURN_AGENT_DELETED_REASON;
-/** Every reason a stop of the agent or the workspace cancels a request with. */
+/**
+ * The same for a change of its agent's managing team, whose sessions go on:
+ * a live one's worker is told and settles it, a parked one settles `expired`
+ * so its turn can still be carried on, as a denial.
+ */
+export const REQUEST_CANCELLED_BY_TEAM_CHANGE =
+  "managing_team_changed" as const;
+/** Every reason the platform cancels a request with, for good. */
 export const REQUEST_STOP_REASONS = [
   REQUEST_CANCELLED_BY_AGENT_STOP,
   REQUEST_CANCELLED_BY_WORKSPACE_STOP,
   REQUEST_CANCELLED_BY_AGENT_DELETION,
+  REQUEST_CANCELLED_BY_TEAM_CHANGE,
 ] as const;
 export type RequestStopReason = (typeof REQUEST_STOP_REASONS)[number];
 
@@ -491,6 +499,8 @@ export type PendingControlResult =
       outcome: "ok";
       answers: DeliveredAnswer[];
       control: DeliveredControl | null;
+      /** This attempt's requests cancelled under it and not settled yet. */
+      cancelled?: string[];
     }
   | FenceRejection;
 

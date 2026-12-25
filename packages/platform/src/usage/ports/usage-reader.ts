@@ -53,10 +53,21 @@ export type SeatSessionRecord = {
 };
 
 /**
+ * A part of an agent's time whose usage a person reads: while a team they are
+ * inside managed it. The ends are the database's own text, as a Date would
+ * cut them short; null is open.
+ */
+export type AgentUsageSpan = {
+  agentId: string;
+  since: string | null;
+  until: string | null;
+};
+
+/**
  * Keeps only the sessions and conversation calls of the owner's agents that
- * the agent and team name: the team is the agent's managing team now, so an
- * agent that moved takes its past sessions along. An id the owner does not
- * have keeps nothing.
+ * the agent and team name: of a session, what was spent while the team managed
+ * the agent; the session itself is of the team it was made in. An id the owner
+ * does not have keeps nothing.
  */
 export type UsageNarrow = {
   ownerId: string;
@@ -87,8 +98,15 @@ export const HIDDEN_AGENT_ID = "00000000-0000-0000-0000-000000000000";
 
 export type UsageTotalsFilter =
   | UsageSummaryFilter
-  // Started from any release of the agent, whoever started them.
-  | { kind: "agent"; ownerId: string; agentId: string; narrow?: UsageNarrow };
+  // Started from any release of the agent, whoever started them; with `spans`,
+  // in one of them.
+  | {
+      kind: "agent";
+      ownerId: string;
+      agentId: string;
+      spans?: readonly AgentUsageSpan[];
+      narrow?: UsageNarrow;
+    };
 
 /**
  * The calls marked as of unknown price (`provider_usage.price_unknown`) of
@@ -505,13 +523,21 @@ export interface UsageReader extends LimitsReader {
   /**
    * Of the named agents, those of the workspace and not deleted, each with
    * what its sessions created at or after `since` and its conversation calls
-   * made since then cost, in millionths of a dollar (0 with none).
+   * made since then cost, in millionths of a dollar (0 with none). With
+   * `spans`, only the agents they name, and what was made in one of them.
    */
   agentCosts(
     ownerId: string,
     agentIds: readonly string[],
     since: Date,
+    spans?: readonly AgentUsageSpan[],
   ): Promise<ReadonlyMap<string, number>>;
+  /**
+   * What the person reads of the usage of each agent of the workspace: all of
+   * it for one a team of theirs always managed. An agent they read nothing of
+   * has no span. Read now, never kept.
+   */
+  agentSpans(ownerId: string, userId: string): Promise<AgentUsageSpan[]>;
   /** The owner's agents a session list would not name to the viewer. */
   agentsHiddenFrom(
     ownerId: string,

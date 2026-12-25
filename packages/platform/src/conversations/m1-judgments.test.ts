@@ -39,6 +39,7 @@ import {
   type M1Waiting,
   runReplyJudgments,
 } from "./m1-judgments.ts";
+import type { OpenQuestion } from "./open-question.ts";
 import type { ChannelSummaryWriteResult } from "./ports/channel-summary-store.ts";
 
 const quietLogger = { warn: () => {}, info: () => {} };
@@ -1419,6 +1420,109 @@ describe("runReplyJudgments", () => {
       expect(recorded).toEqual([]);
       expect(warned).toHaveLength(1);
       expect(JSON.stringify(warned)).not.toContain("thanks all");
+    });
+  });
+
+  describe("a reply whose writer the agent asked back", () => {
+    /** The judge's word on it: an answer, or not, once it has read the question. */
+    const run = async (
+      isAnswer: boolean,
+      options: {
+        openTo?: () => Promise<OpenQuestion | null>;
+        answered?: () => Promise<void>;
+        writes?: M1ReplyWrite[];
+      } = {},
+    ) => {
+      const plain = claimOf();
+      const claim = {
+        ...plain,
+        held: true,
+        replier: "U1",
+        subject: {
+          ...plain.subject,
+          topicId: conversationTopicIdSchema.parse(randomUUID()),
+        },
+      };
+      const did: string[] = [];
+      const warned: unknown[] = [];
+      const asked: ClaimedReplyJudgment[] = [];
+      const { store } = replyStore([claim], options.writes);
+      await runReplyJudgments({
+        store: {
+          ...store,
+          answerStarted: async () => void did.push("started"),
+        },
+        judge: judgeOf(async (subject, given) => {
+          const question = (await given?.questionTo?.()) ?? null;
+          return {
+            record: {
+              ...recordOf(subject, {
+                outcome: "judged",
+                decision: "speak",
+                reason: "needs_agent",
+              }),
+              target: "1.1",
+              ...(isAnswer && question !== null ? { answers: question } : {}),
+            },
+            left: [],
+            modelCalled: true,
+          };
+        }),
+        speaker: { speak: async () => void did.push("own turn") },
+        questions: {
+          openTo: async (reply) => {
+            asked.push(reply);
+            return options.openTo === undefined
+              ? {
+                  text: "Which?",
+                  answered:
+                    options.answered ??
+                    (async () => void did.push("their call")),
+                }
+              : options.openTo();
+          },
+        },
+        logger: { warn: (message, fields) => warned.push({ message, fields }) },
+        deadline: Number.POSITIVE_INFINITY,
+      });
+      return { claim, did, warned, asked };
+    };
+
+    test("one that answers is its writer's call of the agent, and no turn of the agent's own", async () => {
+      const { claim, did, asked } = await run(true);
+      expect(asked).toEqual([claim]);
+      expect(did).toEqual(["their call", "started"]);
+    });
+
+    test("one that does not is answered as any other", async () => {
+      expect((await run(false)).did).toEqual(["own turn", "started"]);
+    });
+
+    test("with nothing asked, or what was asked not read, it is answered as any other", async () => {
+      const none = await run(true, { openTo: async () => null });
+      expect(none.did).toEqual(["own turn", "started"]);
+      const unread = await run(true, {
+        openTo: async () => {
+          throw new Error("boom");
+        },
+      });
+      expect(unread.did).toEqual(["own turn", "started"]);
+      expect(unread.warned).toHaveLength(1);
+    });
+
+    test("one not handed on is left due for a later pass, with no turn in its place", async () => {
+      const { did, warned } = await run(true, {
+        answered: async () => {
+          throw new Error("boom");
+        },
+      });
+      expect(did).toEqual([]);
+      expect(warned).toHaveLength(1);
+      expect(JSON.stringify(warned)).not.toContain("thanks all");
+    });
+
+    test("one whose gate closed at its write calls nothing", async () => {
+      expect((await run(true, { writes: ["dropped"] })).did).toEqual([]);
     });
   });
 });

@@ -4,6 +4,7 @@ import { slackReactedSchema } from "./slack-emoji-ask.ts";
 import { heldSlackText, unescapeSlackText } from "./slack-entities.ts";
 import { withoutBotMention } from "./slack-mention.ts";
 import { postWithFiles, textWithFileNames } from "./slack-post-files.ts";
+import { slackAnsweredSchema } from "./slack-question-answer.ts";
 
 const slackMessageShape = z.object({
   type: z.enum(["app_mention", "message"]),
@@ -21,6 +22,8 @@ const slackMessageShape = z.object({
   channel_type: z.string().optional(),
   // Set by `createSlackReactionHandler`: the message an emoji asks about.
   reacted: slackReactedSchema.optional(),
+  // Set by `recordQuestionAnswer`: what a reply with no mention answers.
+  answered: slackAnsweredSchema.optional(),
 });
 
 /**

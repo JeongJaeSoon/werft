@@ -1,0 +1,90 @@
+import type {
+  Agent,
+  AgentOwnConnections,
+  ManagingTeamChangePreview,
+  ManagingTeamKeep,
+  ManagingTeamReview,
+  ManagingTeamReviewPart,
+} from "@werft-ai/contracts";
+import type { TeamActor } from "./team-store.ts";
+
+/**
+ * What a change of managing team cut and stopped, as it is kept. `null` for a
+ * change made before any of it was: that one cut nothing, API keys included.
+ */
+export type AgentTeamChangeRecord = {
+  cut: AgentOwnConnections;
+  removed_admins: { user_ids: string[]; team_ids: string[] };
+  revoked_api_key_count: number;
+  cancelled_request_count: number;
+};
+
+/**
+ * `team_not_found`: no live team by that id (for an admin).
+ * `team_not_allowed`: anyone else naming a team they are not in.
+ * `team_holding`: the team only holds agents that had none before teams were
+ * required; no one names it as a destination.
+ */
+type ManagingTeamRefusal = {
+  outcome:
+    | "not_found"
+    | "team_not_found"
+    | "team_not_allowed"
+    | "team_holding"
+    | "actor_inactive";
+};
+
+/**
+ * `team_empty`: the team has no active member, so the agent would have no
+ * admin through it.
+ */
+export type SetManagingTeamResult =
+  | { outcome: "set" | "unchanged"; agent: Agent }
+  | { outcome: "team_empty"; agentIds: string[] }
+  | ManagingTeamRefusal;
+
+export type PreviewManagingTeamResult =
+  | { outcome: "preview"; preview: ManagingTeamChangePreview }
+  /** The team has the agent already: there is no change to show. */
+  | { outcome: "unchanged" }
+  | { outcome: "team_empty"; agentIds: string[] }
+  | ManagingTeamRefusal;
+
+export interface ManagingTeamStore {
+  /**
+   * Never to null: a managing team is replaced, not cleared. What `keep` does
+   * not name is cut in the same transaction (`ManagingTeamKeep`).
+   */
+  set(input: {
+    actor: TeamActor;
+    receiptId: string;
+    agentId: string;
+    teamId: string;
+    keep: ManagingTeamKeep;
+  }): Promise<SetManagingTeamResult>;
+  /** What a change to `teamId` would do now, judged as `set` judges it. */
+  preview(input: {
+    actor: TeamActor;
+    agentId: string;
+    teamId: string;
+  }): Promise<PreviewManagingTeamResult>;
+  /** The agent's last change of managing team; null when it had none. */
+  review(
+    workspaceId: string,
+    agentId: string,
+  ): Promise<ManagingTeamReview | null>;
+  /**
+   * Marks a part of the change made at `changedAt` as gone through; one that
+   * a later change replaced is left as it is. `api_keys` is someone saying
+   * that the keys stay, with its receipt.
+   */
+  markReviewed(input: {
+    actor: TeamActor;
+    agentId: string;
+    part: ManagingTeamReviewPart;
+    changedAt: string;
+  }): Promise<
+    | { outcome: "reviewed"; review: ManagingTeamReview | null }
+    | { outcome: "not_found" | "actor_inactive" }
+  >;
+}

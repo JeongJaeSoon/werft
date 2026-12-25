@@ -159,7 +159,7 @@ describe("ConversationTools", () => {
     const OPTIONAL: Partial<Record<string, string[]>> = {
       spawn_task: ["repository"],
       propose_task: ["repository", "evidence", ...PROPOSAL_FOLDED_FIELDS],
-      propose_routine: ["run_token_max", "sources"],
+      propose_routine: ["time_zone", "run_token_max", "sources"],
     };
     for (const field of PROPOSAL_FOLDED_FIELDS) {
       expect(

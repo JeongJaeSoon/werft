@@ -20,6 +20,7 @@ import { createPostgresLinkedAccountStore } from "../access-control/linked-accou
 import { createPostgresSessionShareStore } from "../access-control/session-shares.ts";
 import { createPostgresSlackGuestSetting } from "../access-control/workspace-settings.ts";
 import {
+  createPostgresManagingTeamStore,
   createPostgresTurnInterrupts,
   interruptRevokedTurns,
 } from "../index.ts";
@@ -554,11 +555,12 @@ const takings: Record<string, () => Promise<Taking>> = {
       lost,
       kept,
       take: async (via) => {
-        const set = await createPostgresAgentAdminStore(via).setManagingTeam({
+        const set = await createPostgresManagingTeamStore(via).set({
           actor: acting(admin),
           receiptId: randomUUID(),
           agentId,
           teamId,
+          keep: { admin_user_ids: [idOf(named)] },
         });
         expect(set.outcome).toBe("set");
       },

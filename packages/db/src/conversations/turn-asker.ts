@@ -58,6 +58,19 @@ export async function turnClosedToAsker(
   );
 }
 
+/** The Slack user whose message the turn answers; null for any other turn. */
+export async function slackAskerOf(
+  db: Database,
+  turnId: string,
+): Promise<string | null> {
+  const [turn] = rowsOf<{ slack_user_id: string | null }>(
+    await db.execute(sql`
+      SELECT t.slack_subject ->> 'slackUserId' AS slack_user_id
+      FROM conversation_turns t WHERE t.id = ${turnId}::uuid`),
+  );
+  return turn?.slack_user_id ?? null;
+}
+
 /**
  * The same of a follow-up, by either of whom it is for. One a person set
  * again after a restart is theirs alone.

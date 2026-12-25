@@ -38,7 +38,9 @@ import {
   CONVERSATION_TURN_INSTRUCTIONS,
   createConversationTurnRunner,
   DECISION_ASKED_AGAIN,
+  turnInstructions,
   turnTools,
+  UNCALLED_TURN_INSTRUCTIONS,
 } from "./turn-runner.ts";
 
 const TOKEN = ["wec", "one-call-token"].join("_");
@@ -1077,7 +1079,20 @@ describe("a conversation turn's repository read tools", () => {
     expect(toolsOf(seen)).toEqual([...READS, ...OWN]);
     expect(seen.start?.bundle.instructions).toEqual([
       { text: CONVERSATION_TURN_INSTRUCTIONS },
+      { text: UNCALLED_TURN_INSTRUCTIONS },
     ]);
+  });
+
+  test("only a turn that proposes tasks and drafts no routine is told to have the person call it for one", () => {
+    const told = (decision_tools: ConversationRuntimeTurn["decision_tools"]) =>
+      turnInstructions({ ...turn, decision_tools }).some(
+        ({ text }) => text === UNCALLED_TURN_INSTRUCTIONS,
+      );
+    expect(told(["reply", "no_reply", "propose_task"])).toBe(true);
+    expect(told(["reply", "spawn_task", "propose_routine"])).toBe(false);
+    // A person's DM has no routine draft either, and proposes no task.
+    expect(told(["reply", "spawn_task", "no_reply"])).toBe(false);
+    expect(told(["introduce", "no_reply"])).toBe(false);
   });
 
   test("a turn given the wait tool has it, and the topic's next turn without it goes on in no session that has", async () => {
@@ -1126,6 +1141,7 @@ describe("a conversation turn's repository read tools", () => {
     expect(toolsOf(seen)).toEqual([...READS, ...repository, ...OWN]);
     expect(seen.start?.bundle.instructions).toEqual([
       { text: CONVERSATION_TURN_INSTRUCTIONS },
+      { text: UNCALLED_TURN_INSTRUCTIONS },
       { text: REPOSITORY_READ_INSTRUCTIONS },
     ]);
     expect(turnTools(given)).toEqual([...(seen.start?.config.tools ?? [])]);

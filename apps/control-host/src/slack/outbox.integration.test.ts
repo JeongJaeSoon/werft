@@ -3202,6 +3202,11 @@ describe.each(ENGINES)("the Slack outbox on %s", (engine) => {
         "link_closed",
       );
 
+      // Said within the day, before a close just now.
+      await db
+        .update(events)
+        .set({ createdAt: new Date(Date.now() - 60 * 60 * 1000) })
+        .where(eq(events.sessionId, sessionId));
       await db
         .update(sessionLinks)
         .set({ closedAt: new Date(), closedReason: "completed" });

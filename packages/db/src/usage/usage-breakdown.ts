@@ -1,16 +1,17 @@
 import type { UsageBreakdownBy } from "@werft-ai/contracts";
 import type { UsageSummaryFilter } from "@werft-ai/platform";
-import { type SQL, sql } from "drizzle-orm";
+import { sql } from "drizzle-orm";
 import {
   agentReleases,
-  agents,
   providerUsage,
   sessionModelUsage,
   sessionPreMeteringCost,
   sessions,
 } from "../schema.ts";
+import { sessionPart } from "../sessions/index.ts";
 import { pairTokenSums } from "./cache-hour-writes.ts";
 import { agentKey } from "./usage-filter.ts";
+import type { UsageParts } from "./usage-parts.ts";
 
 export type BreakdownFiguresRow = {
   key: string | null;
@@ -25,27 +26,27 @@ export type BreakdownFiguresRow = {
   cost_usd: string;
 };
 
-// Every model a session called, from the per-session rollup the period's
-// `pairs` select; the cost from before proxy metering is the null row. The
-// totals' count and cost are the sessions'.
-export function breakdownByModel(inPeriod: SQL, pairs: SQL, preMetered: SQL) {
+// Every model a session called, from the per-session rollup of `parts`; the
+// cost from before proxy metering is the null row. The totals' count and cost
+// are the sessions'.
+export function breakdownByModel(parts: UsageParts) {
   return sql`
     WITH picked AS (
-      SELECT count(*) AS session_count, sum(${sessions.costUsd}) AS cost_usd
-      FROM ${sessions}
-      WHERE ${inPeriod}
+      SELECT count(*) FILTER (WHERE ${sessionPart.made}) AS session_count,
+             sum(${sessionPart.costUsd}) AS cost_usd
+      FROM ${parts.sessions}
     ),
     models AS (
-      SELECT ${sessionModelUsage.model} AS model, count(*) AS session_count,
+      SELECT ${sessionModelUsage.model} AS model,
+             count(*) FILTER (WHERE part_made) AS session_count,
              ${pairTokenSums}, sum(${sessionModelUsage.costUsd}) AS cost_usd
-      FROM ${sessionModelUsage}
-      WHERE ${pairs}
+      FROM ${parts.pairs}
       GROUP BY ${sessionModelUsage.model}
     ),
     pre AS (
       SELECT count(*) AS session_count, sum(${sessionPreMeteringCost.costUsd}) AS cost_usd
       FROM ${sessionPreMeteringCost}
-      WHERE ${preMetered}
+      WHERE ${parts.madeOf(sessionPreMeteringCost.sessionCreatedAt, sessionPreMeteringCost.sessionId)}
     ),
     grouped AS (
       SELECT model AS key, false AS total, session_count, input_tokens, output_tokens,
@@ -85,14 +86,14 @@ export type UnknownPriceGroupRow = {
 // (provider_usage_session_price_unknown_idx holds them alone).
 export function unknownPriceByKey(
   filter: UsageSummaryFilter,
-  inPeriod: SQL,
+  parts: UsageParts,
   by: UsageBreakdownBy,
 ) {
   const key = {
     model: sql`${providerUsage.model}`,
     agent: agentKey(filter, sql`${agentReleases.agentId}`),
     user: sql`${sessions.createdByUserId}`,
-    team: sql`${agents.managingTeamId}`,
+    team: sessionPart.teamId,
   }[by];
   return sql`
     SELECT ${key}::text AS key, grouping(${key}) = 1 AS total,
@@ -100,10 +101,9 @@ export function unknownPriceByKey(
            coalesce(sum(${providerUsage.inputTokens} + ${providerUsage.outputTokens}
              + ${providerUsage.cacheCreationInputTokens} + ${providerUsage.cacheReadInputTokens}), 0) AS tokens
     FROM ${providerUsage}
-    JOIN ${sessions} ON ${sessions.id} = ${providerUsage.sessionId}
+    JOIN ${parts.sessions} ON ${parts.call}
     LEFT JOIN ${agentReleases} ON ${agentReleases.id} = ${sessions.agentReleaseId}
-    LEFT JOIN ${agents} ON ${agents.id} = ${agentReleases.agentId}
-    WHERE ${providerUsage.priceUnknown} AND ${inPeriod}
+    WHERE ${providerUsage.priceUnknown}
     GROUP BY GROUPING SETS ((${key}), ())`;
 }
 

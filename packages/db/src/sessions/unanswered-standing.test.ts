@@ -2,12 +2,14 @@ import { beforeAll, describe, expect, test } from "bun:test";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
-import { sessionStops } from "../schema.ts";
+import { sessionStops, sessions } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
 import {
   type LifecycleStep,
   sessionLifecycle,
 } from "../testing/session-lifecycle.ts";
+import { holdForLostCheckpoints } from "./lost-checkpoints.ts";
+import { messageStartsOver } from "./recovery-control.ts";
 import { expression, sessionAlias } from "./session-fragments.ts";
 import { stoppedWork } from "./stopped-work.ts";
 import { closedReasonMark } from "./turn-projections.ts";
@@ -91,6 +93,123 @@ test("a session with a saved answer that waits on a decision reads recovery, a p
     });
   }
 });
+
+const ANSWERS = [...RUNS, "turn_ended", "input", "input_taken"] as const;
+const AFRESH = [...ANSWERS, ...FAILS, "start_fresh", "input", ...RUNS] as const;
+
+// [steps, whether the store then loses the checkpoints, whether it waits]
+test.each<[string, readonly LifecycleStep[], boolean, boolean]>([
+  ["failed", [...RUNS, ...FAILS], false, false],
+  ["unknown", [...RUNS, "turn_unknown", "worker_gone"], false, false],
+  ["answered, failed", [...ANSWERS, ...FAILS], false, true],
+  [
+    "answered, unknown",
+    [...ANSWERS, "turn_unknown", "worker_gone"],
+    false,
+    true,
+  ],
+  ["answered, lost", [...RUNS, "turn_ended"], true, true],
+  ["answered, failed, lost", [...ANSWERS, ...FAILS], true, false],
+  [
+    "answered, unknown, lost",
+    [...ANSWERS, "turn_unknown", "worker_gone"],
+    true,
+    true,
+  ],
+  ["afresh, failed", [...AFRESH, ...FAILS], false, false],
+  ["afresh, unknown", [...AFRESH, "turn_unknown", "worker_gone"], false, false],
+  [
+    "afresh, failed, unknown",
+    [
+      ...AFRESH,
+      "turn_failed",
+      "input",
+      "input_taken",
+      "turn_unknown",
+      "worker_gone",
+    ],
+    false,
+    true,
+  ],
+  ["afresh, answered, lost", [...AFRESH, "turn_ended"], true, true],
+])(
+  "a session that waits on a person reads recovery just when its next message does not start it over: %s",
+  async (_, steps, lost, waits) => {
+    const read = await lifecycle.undone(lifecycle.db, async (tx) => {
+      const { sessionId } = await lifecycle.reach(tx, steps);
+      if (lost) {
+        const [row] = await tx
+          .select()
+          .from(sessions)
+          .where(eq(sessions.id, sessionId));
+        if (!row) throw new Error("no session");
+        await holdForLostCheckpoints(tx, row, new Date());
+        // The worker went with it, as far as this reads.
+        await tx
+          .update(sessions)
+          .set({ executionId: null })
+          .where(eq(sessions.id, sessionId));
+      }
+      const { admission, hold } = await standing(tx, sessionId);
+      return {
+        admission,
+        waits: hold?.startsWith("recovery:"),
+        startsOver: (await messageStartsOver(tx, sessionId)) !== null,
+      };
+    });
+    expect(read).toEqual({
+      admission: "recovery_required",
+      waits,
+      startsOver: !waits,
+    });
+  },
+);
+
+test("an answer from before a fresh start is none of the context whose first turn was never handed over", async () => {
+  const read = await lifecycle.undone(lifecycle.db, async (tx) => {
+    const { sessionId } = await lifecycle.reach(tx, [
+      ...RUNS,
+      "turn_ended",
+      "input",
+    ]);
+    // As a start_fresh after the answer leaves it, held before a worker came.
+    await tx
+      .update(sessions)
+      .set({
+        admissionState: "recovery_required",
+        executionId: null,
+        contextResetTurnSequence: 1,
+        contextResetCheckpointRevision: sessions.checkpointRevision,
+      })
+      .where(eq(sessions.id, sessionId));
+    return {
+      hold: (await standing(tx, sessionId)).hold,
+      left: (await messageStartsOver(tx, sessionId))?.plan.stopped?.reason,
+    };
+  });
+  expect(read).toEqual({ hold: "halted:2", left: "not_started" });
+});
+
+test.each([
+  [
+    "its worker was revoked",
+    { executionRevokedAt: new Date(), executionRevokedReason: "test" },
+  ],
+  ["an admin ended it", { adminStop: { at: "", reason: "" } }],
+] as const)(
+  "a session before its first answer reads recovery when %s",
+  async (_, stop) => {
+    const read = await lifecycle.undone(lifecycle.db, async (tx) => {
+      const { sessionId } = await lifecycle.reach(tx, [...RUNS, ...FAILS]);
+      await tx.update(sessions).set(stop).where(eq(sessions.id, sessionId));
+      return {
+        hold: (await standing(tx, sessionId)).hold,
+        startsOver: await messageStartsOver(tx, sessionId),
+      };
+    });
+    expect(read).toEqual({ hold: "recovery:1", startsOver: null });
+  },
+);
 
 test.each([
   ["before its last turn was done", [...RUNS, ...FAILS], ":cancelled"],

@@ -1,65 +1,31 @@
 import type { StoppedBeforeAnswerReason } from "@werft-ai/contracts";
-import { and, asc, eq, gt, inArray, sql } from "drizzle-orm";
+import { and, asc, eq, gt, inArray, type SQL, sql } from "drizzle-orm";
 import { INPUT_RECEIPT_OPERATIONS } from "../control-shared.ts";
 import type { Database } from "../queries.ts";
-import {
-  checkpoints,
-  queueMessages,
-  receipts,
-  type sessions,
-  turns,
-} from "../schema.ts";
+import { queueMessages, receipts, type sessions, turns } from "../schema.ts";
 import { wakeSlack } from "../slack-wake.ts";
 import { rowsOf } from "../statement-rows.ts";
-import { ranAfter } from "./context-gap.ts";
 import { cutTurnAfterRetrySince } from "./cut-turn-retry-since.ts";
 import { cutTurnTrace } from "./cut-turn-trace.ts";
 import { START_FRESH_REASON } from "./status-sets.ts";
 import { cancelledFor } from "./turn-stops.ts";
+import { contextOf, nothingSaved, unanswered } from "./unanswered.ts";
 
 type SessionRow = typeof sessions.$inferSelect;
 
-/**
- * A session that never committed a checkpoint, or whose checkpoints a
- * start_fresh retired with nothing but unknown turns run since: no context
- * is there to lose, so an unknown turn is not the operator's to settle
- * first. forgetLostCheckpoints retires the pointer as well but writes no turn
- * off; the turns that ran on the lost checkpoint keep such a session with the
- * operator.
- */
-export async function noCommittedCheckpoint(
-  tx: Database,
-  session: Pick<
-    SessionRow,
-    | "id"
-    | "checkpointRevision"
-    | "contextResetCheckpointRevision"
-    | "contextResetTurnSequence"
-  >,
-): Promise<boolean> {
-  if (session.checkpointRevision === null) return true;
-  if (
-    session.contextResetCheckpointRevision === null ||
-    session.checkpointRevision > session.contextResetCheckpointRevision
-  ) {
-    return false;
-  }
-  const after = session.contextResetTurnSequence ?? 0;
-  // A start_fresh writes off every turn its retired checkpoint covers.
-  const [covered] = await tx
-    .select({ sequence: turns.sequence })
-    .from(checkpoints)
-    .innerJoin(turns, eq(turns.id, checkpoints.turnId))
-    .where(
-      and(
-        eq(checkpoints.sessionId, session.id),
-        eq(checkpoints.revision, session.checkpointRevision),
-        gt(turns.sequence, after),
-      ),
-    )
-    .limit(1);
-  return covered === undefined && !(await ranAfter(tx, session.id, after));
+/** Whether `test`, a condition on what the caller names, holds. */
+async function holds(tx: Database, test: SQL): Promise<boolean> {
+  const [row] = rowsOf<{ yes: boolean }>(
+    await tx.execute(sql`SELECT coalesce(${test}, false) AS yes`),
+  );
+  return row?.yes === true;
 }
+
+/** nothingSaved for `session` as it was read. */
+export const noCommittedCheckpoint = (
+  tx: Database,
+  session: Parameters<typeof contextOf>[0],
+): Promise<boolean> => holds(tx, nothingSaved(contextOf(session)));
 
 export type StoppedBeforeAnswer = {
   /** The turn whose request is left behind: the last one handed over, or the
@@ -71,9 +37,9 @@ export type StoppedBeforeAnswer = {
 };
 
 /**
- * What a session that waits on a person stopped at, when nothing it could go
- * on from was saved and its last turn gave no answer; null for any other.
- * Such a session goes on with the next message, in a new context.
+ * What a session that waits on a person stopped at, when it is `unanswered`;
+ * null for any other. Such a session goes on with the next message, in a new
+ * context.
  */
 export async function stoppedBeforeAnswer(
   tx: Database,
@@ -82,10 +48,7 @@ export async function stoppedBeforeAnswer(
   if (
     (session.admissionState !== "recovery_required" &&
       session.admissionState !== "stopped") ||
-    // A checkpoint of this context, whatever became of the turns after it.
-    (session.checkpointRevision !== null &&
-      (session.contextResetCheckpointRevision === null ||
-        session.checkpointRevision > session.contextResetCheckpointRevision))
+    !(await holds(tx, unanswered(contextOf(session))))
   ) {
     return null;
   }
@@ -110,16 +73,8 @@ export async function stoppedBeforeAnswer(
     (turn) => turn.status !== "queued" && turn.deliveryStartedAt !== null,
   );
   const last = delivered.at(-1);
-  if (last?.status === "completed") return null;
   const turn = last ?? open.find((row) => row.status === "queued");
   if (turn === undefined) return null;
-  // The operator settles that one first: work a lost checkpoint held.
-  if (
-    delivered.some(({ status }) => status === "outcome_unknown") &&
-    !(await noCommittedCheckpoint(tx, session))
-  ) {
-    return null;
-  }
   let outsideUnknown = false;
   for (const { id, sequence, status } of delivered) {
     if (status === "completed") continue;
