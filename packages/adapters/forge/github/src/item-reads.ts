@@ -3,14 +3,19 @@ import {
   GITHUB_PAGE_ITEMS,
   type GitHubApi,
   type GitHubCallError,
+  type GitHubTextEdits,
   type GitHubTimelineEntry,
 } from "@werft-ai/platform";
 import { statusOf } from "./once-failure.ts";
+import { graphqlBaseOf, unexpected } from "./skill-blobs.ts";
 
 type Account = { login?: string; type?: string } | null;
 /** What of a timeline entry is read; each kind of entry has some of it. */
 type RawEntry = {
   event?: string;
+  sha?: string;
+  node_id?: string;
+  body?: string | null;
   created_at?: string;
   updated_at?: string;
   submitted_at?: string;
@@ -20,33 +25,95 @@ type RawEntry = {
   review_requester?: Account;
   performed_via_github_app?: { id?: number } | null;
   author?: { email?: string } | null;
-  committer?: { date?: string } | null;
+  committer?: { email?: string } | null;
+  /** Comments on lines or on a commit come as one entry of several. */
+  comments?: RawEntry[];
 };
 
-function entryOf(raw: RawEntry): GitHubTimelineEntry[] {
-  const at =
-    (raw.event === "commented" ? raw.updated_at : null) ??
-    raw.created_at ??
-    raw.submitted_at ??
-    raw.committer?.date;
-  if (raw.event === undefined || at === undefined) return [];
+/** The committer of a commit GitHub made for someone, on its site or API. */
+const GITHUB_COMMITTER = "noreply@github.com";
+
+function entriesOf(raw: RawEntry): GitHubTimelineEntry[] {
+  const { event = "unknown" } = raw;
+  if (raw.comments !== undefined) {
+    return raw.comments.flatMap((one) => entriesOf({ ...one, event }));
+  }
+  const at = raw.created_at ?? raw.submitted_at;
   // `actor` of an assignment or a review request may be the one it names.
   const by =
     raw.assigner ?? raw.review_requester ?? raw.actor ?? raw.user ?? null;
+  const committer = raw.committer?.email;
+  // A review has no time of its edit; one with no words has none to edit.
+  const edited =
+    raw.updated_at === undefined
+      ? event === "reviewed" && Boolean(raw.body)
+      : raw.body !== undefined && raw.updated_at !== raw.created_at;
   return [
     {
-      event: raw.event,
-      at: new Date(at),
+      event,
+      at: at === undefined ? null : new Date(at),
       actor:
         by?.login === undefined
           ? null
           : { login: by.login, isBot: by.type === "Bot" },
       appId: raw.performed_via_github_app?.id ?? null,
-      authorEmail:
-        raw.event === "committed" ? (raw.author?.email ?? null) : null,
+      key: raw.sha ?? raw.node_id ?? event,
+      email:
+        event !== "committed"
+          ? null
+          : ((committer === GITHUB_COMMITTER ? raw.author?.email : committer) ??
+            null),
+      // Without an id the read of its edits fails, as it should.
+      editable: edited ? (raw.node_id ?? event) : null,
     },
   ];
 }
+
+/** How many of a text's latest edits, and comments on lines, one read takes. */
+const EDITS = 10;
+const LINE_THREADS = 100;
+const LINE_COMMENTS = 20;
+
+const EDITS_OF = `fragment edits on Comment { id userContentEdits(first: ${EDITS}) {
+  totalCount nodes { editedAt editor { login __typename } } } }`;
+const ITEM_EDITS = `query($owner: String!, $repo: String!, $number: Int!) {
+  repository(owner: $owner, name: $repo) { issueOrPullRequest(number: $number) {
+    ...edits
+    ... on PullRequest { reviewThreads(first: ${LINE_THREADS}) { totalCount nodes {
+      comments(first: ${LINE_COMMENTS}) { totalCount nodes { ...edits } } } } }
+  } } } ${EDITS_OF}`;
+const TEXT_EDITS = `query($ids: [ID!]!) { nodes(ids: $ids) { ...edits } } ${EDITS_OF}`;
+
+type Listed<T> = { totalCount: number; nodes: T[] };
+type RawEdits = {
+  id: string;
+  userContentEdits: Listed<{
+    editedAt: string;
+    editor: { login: string; __typename: string } | null;
+  }>;
+};
+type RawItemEdits = RawEdits & {
+  reviewThreads?: Listed<{ comments: Listed<RawEdits> }>;
+};
+
+const editsOf = ({ id, userContentEdits }: RawEdits): GitHubTextEdits => ({
+  id,
+  latest: userContentEdits.nodes.map(({ editedAt, editor }) => {
+    const isBot = editor?.__typename === "Bot";
+    return {
+      at: new Date(editedAt),
+      // REST names a bot so; GraphQL leaves the suffix out.
+      editor: editor && {
+        login: isBot ? `${editor.login}[bot]` : editor.login,
+        isBot,
+      },
+    };
+  }),
+  total: userContentEdits.totalCount,
+});
+
+const allListed = ({ totalCount, nodes }: Listed<unknown>) =>
+  totalCount === nodes.length;
 
 /** The page GitHub's `link` header names last; `page` itself without one. */
 function lastPageOf(link: string | undefined, page: number): number {
@@ -59,9 +126,13 @@ export function itemReadsOf(deps: {
   /** One request each, never retried or held back. */
   once: Octokit;
   failed: (what: string, error: unknown) => GitHubCallError;
+  apiBase: string;
   target: { owner: string; repo: string };
   headers: { authorization: string };
-}): Pick<GitHubApi, "itemState" | "lastChangedItem" | "listItemTimeline"> {
+}): Pick<
+  GitHubApi,
+  "itemState" | "lastChangedItem" | "listItemTimeline" | "listItemEdits"
+> {
   const { once, failed, target, headers } = deps;
   return {
     async itemState(number) {
@@ -128,11 +199,60 @@ export function itemReadsOf(deps: {
           },
         );
         return {
-          entries: (data as RawEntry[]).flatMap(entryOf),
+          entries: (data as RawEntry[]).flatMap(entriesOf),
           lastPage: lastPageOf(answered.link, page),
         };
       } catch (error) {
         throw failed("timeline read", error);
+      }
+    },
+    async listItemEdits(number, ids) {
+      // Told by its status alone, as a REST answer is.
+      const ask = async <T>(query: string, variables: object): Promise<T> => {
+        const { data: answered } = (await once.request("POST /graphql", {
+          baseUrl: graphqlBaseOf(deps.apiBase),
+          query,
+          variables,
+          headers,
+        })) as { data: { data?: T | null; errors?: { type?: string }[] } };
+        if (answered.errors !== undefined || !answered.data) {
+          const unseen = answered.errors?.some(({ type }) =>
+            ["NOT_FOUND", "FORBIDDEN"].includes(type ?? ""),
+          );
+          throw Object.assign(unexpected("GitHub answered no edits"), {
+            status: unseen ? 404 : undefined,
+          });
+        }
+        return answered.data;
+      };
+      try {
+        const pages = Array.from(
+          { length: Math.ceil(ids.length / GITHUB_PAGE_ITEMS) },
+          (_, n) =>
+            ids.slice(n * GITHUB_PAGE_ITEMS, (n + 1) * GITHUB_PAGE_ITEMS),
+        );
+        const [{ repository }, ...named] = await Promise.all([
+          ask<{ repository: { issueOrPullRequest: RawItemEdits } }>(
+            ITEM_EDITS,
+            { ...target, number },
+          ),
+          ...pages.map((page) =>
+            ask<{ nodes: RawEdits[] }>(TEXT_EDITS, { ids: page }),
+          ),
+        ]);
+        const item = repository.issueOrPullRequest;
+        const threads = item.reviewThreads ?? { totalCount: 0, nodes: [] };
+        const onLines = threads.nodes.map(({ comments }) => comments);
+        return {
+          texts: [
+            item,
+            ...onLines.flatMap(({ nodes }) => nodes),
+            ...named.flatMap(({ nodes }) => nodes),
+          ].map(editsOf),
+          whole: [threads, ...onLines].every(allListed),
+        };
+      } catch (error) {
+        throw failed("edits read", error);
       }
     },
   };

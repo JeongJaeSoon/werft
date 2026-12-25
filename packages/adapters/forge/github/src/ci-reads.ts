@@ -15,7 +15,9 @@ type CiReads = Pick<
   GitHubApi,
   | "getWorkflowRun"
   | "getCommitCi"
-  | "listFinishedWorkflowRuns"
+  | "listWorkflowRuns"
+  | "checkedByActionsAlone"
+  | "listOpenPullRequestHeads"
   | "listPullRequestFiles"
   | "listPullRequestReviews"
   | "getRepositoryPermission"
@@ -41,9 +43,6 @@ export function logAddressRefusal(location: string): string | null {
   if (isIP(url.hostname.replace(/^\[|\]$/g, "")) !== 0) return "ip_literal";
   return null;
 }
-
-/** How many of a repository's latest finished runs one read asks for. */
-const FINISHED_RUNS = 30;
 
 const HANDED_ON = new Set([301, 302, 303, 307, 308]);
 
@@ -125,24 +124,51 @@ export function ciReadsOf(deps: {
           runs.data.total_count > runs.data.workflow_runs.length,
       };
     },
-    async listFinishedWorkflowRuns() {
+    async listWorkflowRuns() {
       try {
         const { data } = await once.request(
           "GET /repos/{owner}/{repo}/actions/runs",
-          {
-            ...target,
-            status: "completed",
-            per_page: FINISHED_RUNS,
-            headers,
-          },
+          { ...target, per_page: GITHUB_PAGE_ITEMS, headers },
         );
-        return data.workflow_runs.map((run) => ({
-          id: Number(run.id),
-          attempt: run.run_attempt ?? 1,
-          conclusion: run.conclusion ?? null,
-        }));
+        return {
+          runs: data.workflow_runs.map((run) => ({
+            id: Number(run.id),
+            attempt: run.run_attempt ?? 1,
+            status: run.status ?? null,
+            conclusion: run.conclusion ?? null,
+            createdAt: new Date(run.created_at),
+          })),
+          total: data.total_count,
+        };
       } catch (error) {
-        throw failed("finished workflow runs read", error);
+        throw failed("workflow runs read", error);
+      }
+    },
+    async checkedByActionsAlone(ref) {
+      try {
+        const { data } = await once.request(
+          "GET /repos/{owner}/{repo}/commits/{ref}/check-runs",
+          { ...target, ref, per_page: GITHUB_PAGE_ITEMS, headers },
+        );
+        return (
+          data.total_count === data.check_runs.length &&
+          data.check_runs.every(({ app }) => app?.slug === "github-actions")
+        );
+      } catch (error) {
+        throw failed("check runs read", error);
+      }
+    },
+    async listOpenPullRequestHeads(atMost) {
+      try {
+        const { data } = await once.request("GET /repos/{owner}/{repo}/pulls", {
+          ...target,
+          state: "open",
+          per_page: atMost,
+          headers,
+        });
+        return data.map(({ head }) => head.sha);
+      } catch (error) {
+        throw failed("open pull requests read", error);
       }
     },
     async listPullRequestFiles(number, page) {

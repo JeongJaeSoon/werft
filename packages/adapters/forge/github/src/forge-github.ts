@@ -683,6 +683,7 @@ export function createGitHubConnection(
       ...itemReadsOf({
         once,
         failed: (what, error) => onceFailure(logger, what, error),
+        apiBase,
         target,
         headers,
       }),

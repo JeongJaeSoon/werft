@@ -12,8 +12,10 @@ import {
 import { z } from "zod";
 import type { ConversationTaskDraft } from "../../../conversations/index.ts";
 import {
+  LOOK_AROUND_CHANGE_UNREAD,
   type LookAroundChangeReader,
   type LookAroundProposalSkip,
+  type LookAroundTargetChange,
   type LookAroundTargetReader,
   type LookAroundTargetScope,
   lookAroundTargetKey,
@@ -28,11 +30,10 @@ export type LookAroundProposalInput = {
   sourceId: string;
   item: LookAroundItem;
   /**
-   * When the item last changed. An issue's or pull request's as the server
-   * read it, without the changes the workspace's own Apps made, and null when
-   * it could not; any other item's as the model read it from its place.
+   * How the item changed. An issue's or pull request's as the server read it;
+   * any other item's as the model read it from its place.
    */
-  changedAt: number | null;
+  change: LookAroundTargetChange;
   draft: ConversationTaskDraft;
   /** Where its run's list puts it among the run's proposals. */
   importance: LookAroundImportance;
@@ -252,27 +253,29 @@ export function lookAroundPart(deps: {
             const item = itemOf(args.item);
             const run = await deps.store.lookAroundRun(call);
             const target = lookAroundTargetKey(args.source_id, item);
-            const changedAt = () => {
+            const readChange = () => {
               switch (item.kind) {
                 case "issue":
                 case "pull_request":
-                  return run && deps.readChange(run, target);
+                  return run === null
+                    ? LOOK_AROUND_CHANGE_UNREAD
+                    : deps.readChange(run, target);
                 // A post is as old as its ts, whatever the model says of it.
                 case "message":
-                  return Number(item.ts) * 1000;
+                  return { at: Number(item.ts) * 1000, undated: "" };
                 default:
-                  return Date.parse(args.changed_at);
+                  return { at: Date.parse(args.changed_at), undated: "" };
               }
             };
-            const [now, changed] = await Promise.all([
+            const [now, change] = await Promise.all([
               run && deps.readTarget(run, target),
-              changedAt(),
+              readChange(),
             ]);
             const outcome = await deps.store.propose(call, {
               proposalId,
               sourceId: args.source_id,
               item,
-              changedAt: changed,
+              change,
               draft: {
                 goal: args.goal,
                 doneWhen: args.done_when,

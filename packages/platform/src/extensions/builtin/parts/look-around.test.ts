@@ -1,6 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import type { LookAroundTargetKey, TaskProposalId } from "@werft-ai/contracts";
-import type { LookAroundTargetReading } from "../../../routines/index.ts";
+import {
+  LOOK_AROUND_CHANGE_UNREAD,
+  type LookAroundTargetChange,
+  type LookAroundTargetReading,
+} from "../../../routines/index.ts";
 import type { WerftMcpCall } from "../part.ts";
 import {
   LOOK_AROUND_TARGETS_PER_CALL,
@@ -35,7 +39,7 @@ function partWith(
   options: {
     readings?: Record<string, LookAroundTargetReading>;
     due?: LookAroundTargetDue[] | Error;
-    changedAt?: number;
+    change?: LookAroundTargetChange;
   } = {},
 ) {
   const changeRead: string[] = [];
@@ -75,7 +79,7 @@ function partWith(
       readChange: async (scope, target) => {
         expect(scope).toBe(RUN);
         changeRead.push(target);
-        return options.changedAt ?? null;
+        return options.change ?? LOOK_AROUND_CHANGE_UNREAD;
       },
       logger: { warn: (message) => warned.push(message) },
     }).tools ?? [];
@@ -137,7 +141,7 @@ describe("propose_task", () => {
     expect(asked[0]?.input).toMatchObject({
       sourceId: "src-issues",
       item: { kind: "task", taskId: "t-1" },
-      changedAt: Date.parse("2026-12-20T00:00:00Z"),
+      change: { at: Date.parse("2026-12-20T00:00:00Z"), undated: "" },
       draft: {
         goal: "Fix the flaky test",
         doneWhen: "CI is green on main",
@@ -157,8 +161,11 @@ describe("propose_task", () => {
     const post = (ts: string) =>
       tool.call({ ...ARGS, item: { kind: "message", ts } }, CALL);
     expect((await post("100.000001")).isError).toBeUndefined();
-    expect(asked.map(({ input }) => [input.item, input.changedAt])).toEqual([
-      [{ kind: "message", ts: "100.000001" }, 100_000.001],
+    expect(asked.map(({ input }) => [input.item, input.change])).toEqual([
+      [
+        { kind: "message", ts: "100.000001" },
+        { at: 100_000.001, undated: "" },
+      ],
     ]);
     for (const ts of ["100", "100.1", "the first post", ""]) {
       expect((await post(ts)).isError).toBe(true);
@@ -166,16 +173,20 @@ describe("propose_task", () => {
     expect(asked).toHaveLength(1);
   });
 
-  test("an issue or pull request changed when the server read it did, whatever the call says; one it could not read is none", async () => {
+  test("an issue or pull request changed as the server read it did, whatever the call says", async () => {
     for (const kind of ["issue", "pull_request"]) {
-      for (const changedAt of [0, 1_000, undefined]) {
+      for (const change of [
+        { at: 0, undated: "" },
+        { at: 1_000, undated: "a commit" },
+        LOOK_AROUND_CHANGE_UNREAD,
+      ]) {
         const { tool, asked, changeRead } = partWith(
           { outcome: "opened", expiresAt: new Date() },
           true,
-          changedAt === undefined ? {} : { changedAt },
+          { change },
         );
         await tool.call({ ...ARGS, item: { kind, number: 7 } }, CALL);
-        expect(asked[0]?.input.changedAt).toBe(changedAt ?? null);
+        expect(asked[0]?.input.change).toEqual(change);
         expect(changeRead).toEqual([key(7)]);
       }
     }

@@ -189,7 +189,10 @@ function harness(state: Partial<GitHubMcpSessionState> = {}) {
     itemState: unused,
     lastChangedItem: unused,
     listItemTimeline: unused,
-    listFinishedWorkflowRuns: unused,
+    listItemEdits: unused,
+    listWorkflowRuns: unused,
+    checkedByActionsAlone: unused,
+    listOpenPullRequestHeads: unused,
     getBranchHead: unused,
     hasBranch: async (branch) => {
       if (branch === "unreadable") {

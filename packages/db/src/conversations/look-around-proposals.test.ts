@@ -10,6 +10,7 @@ import type {
 } from "@werft-ai/contracts";
 import {
   type ClaimedRoutine,
+  LOOK_AROUND_CHANGE_UNREAD,
   type LookAroundProposalInput,
   lookAroundPart,
   lookAroundRunInput,
@@ -129,7 +130,7 @@ const proposeTask = () =>
   lookAroundPart({
     store: store(),
     readTarget: async () => "open",
-    readChange: async () => null,
+    readChange: async () => LOOK_AROUND_CHANGE_UNREAD,
     logger: { warn: () => {} },
   }).tools?.[0];
 
@@ -145,7 +146,7 @@ const proposal = (
   proposalId: crypto.randomUUID() as TaskProposalId,
   sourceId: ISSUES.id,
   item: { kind: "issue", number: 7 },
-  changedAt: Date.now() - 60_000,
+  change: { at: Date.now() - 60_000, undated: "" },
   draft: {
     goal: "fix the flaky test",
     doneWhen: "CI is green",
@@ -526,7 +527,7 @@ describe("a look-around run's turn", () => {
     expect(
       await store().propose(
         callOf(attemptId),
-        proposal({ changedAt: Date.now() + 2 * 3_600_000 }),
+        proposal({ change: { at: Date.now() + 2 * 3_600_000, undated: "" } }),
       ),
     ).toEqual({ outcome: "skipped", reason: "expired_without_change" });
     expect(await rows()).toHaveLength(1);
@@ -813,8 +814,11 @@ describe("a look-around proposal's target, read again", () => {
     });
     const attemptId = crypto.randomUUID();
     await turn("running", attemptId, { kind: "routine", id: routineId });
-    const again = (changedAt: number) =>
-      store().propose(callOf(attemptId), proposal({ changedAt }));
+    const again = (at: number) =>
+      store().propose(
+        callOf(attemptId),
+        proposal({ change: { at, undated: "" } }),
+      );
     expect(await again(startedAt + 1)).toEqual({
       outcome: "skipped",
       reason: "open_work",
@@ -828,6 +832,36 @@ describe("a look-around proposal's target, read again", () => {
       reason: "started_without_change",
     });
     expect((await again(startedAt + 1)).outcome).toBe("opened");
+  });
+
+  test("one ignored with a change of no certain time is proposed again once that change is another, and not while it is the same", async () => {
+    const { routineId } = await routineRun();
+    const attemptId = crypto.randomUUID();
+    await turn("running", attemptId, { kind: "routine", id: routineId });
+    const propose = (undated: string) =>
+      store().propose(
+        callOf(attemptId),
+        proposal({ change: { at: 0, undated } }),
+      );
+    const ignore = () =>
+      db
+        .update(taskProposals)
+        .set({
+          state: "expired",
+          openedAt: new Date(Date.now() - DAY),
+          expiresAt: new Date(Date.now() - 60_000),
+          endedAt: new Date(),
+        })
+        .where(eq(taskProposals.state, "open"));
+    const same = { outcome: "skipped", reason: "expired_without_change" };
+    expect((await propose("one")).outcome).toBe("opened");
+    await ignore();
+    expect(await propose("one")).toEqual(same);
+    expect((await propose("two")).outcome).toBe("opened");
+    // One ignored before the mark was kept says nothing of it.
+    await ignore();
+    await db.update(taskProposals).set({ undatedChanges: null });
+    expect((await propose("two")).outcome).toBe("opened");
   });
 
   test("one proposed before whose change could not be read is left to the next run, which opens whatever its marks; a first one is proposed", async () => {
@@ -848,7 +882,10 @@ describe("a look-around proposal's target, read again", () => {
     const propose = (number: number) =>
       store().propose(
         callOf(attemptId),
-        proposal({ item: { kind: "issue", number }, changedAt: null }),
+        proposal({
+          item: { kind: "issue", number },
+          change: LOOK_AROUND_CHANGE_UNREAD,
+        }),
       );
     expect((await propose(8)).outcome).toBe("opened");
     const runs = createPostgresRoutineStore(db);

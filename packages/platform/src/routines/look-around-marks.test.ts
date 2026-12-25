@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import type { GitHubApi } from "../action/ports/github-api.ts";
+import type { GitHubApi, GitHubListedRun } from "../action/ports/github-api.ts";
 import {
   GitHubCallError,
   type GitHubConversationReadKind,
@@ -19,11 +19,24 @@ const due = (
   agentIds: ["agent-1"],
   ...over,
 });
-const RUN = { id: 1, attempt: 1, conclusion: "success" };
+const daysAgo = (days: number) => new Date(Date.now() - days * 86_400_000);
+const RUN: GitHubListedRun = {
+  id: 1,
+  attempt: 1,
+  status: "completed",
+  conclusion: "success",
+  createdAt: daysAgo(1),
+};
 
 function world(options: {
   due: LookAroundMarkDue[];
-  runs?: (typeof RUN)[];
+  runs?: GitHubListedRun[];
+  /** How many runs GitHub has; as many as it listed unless told. */
+  total?: number;
+  /** The head commits of its open pull requests. */
+  heads?: string[];
+  /** The refs another CI than GitHub Actions checked too. */
+  checkedByOthers?: string[];
   changed?: { number: number; updatedAt: Date } | null;
   /** What a read as the agent, of the kind, is refused with. */
   refused?: (agentId: string, kind: GitHubConversationReadKind) => unknown;
@@ -41,7 +54,14 @@ function world(options: {
   const api = {
     getBranchHead: (branch: string) =>
       answer(`head ${branch}`, { commitSha: "c0ffee", treeSha: "t" }),
-    listFinishedWorkflowRuns: () => answer("runs", options.runs ?? [RUN]),
+    listWorkflowRuns: () => {
+      const runs = options.runs ?? [RUN];
+      return answer("runs", { runs, total: options.total ?? runs.length });
+    },
+    listOpenPullRequestHeads: (atMost: number) =>
+      answer("open pulls", (options.heads ?? []).slice(0, atMost)),
+    checkedByActionsAlone: (ref: string) =>
+      answer(`checks ${ref}`, !options.checkedByOthers?.includes(ref)),
     lastChangedItem: (list: string) => answer(list, options.changed ?? null),
   } as unknown as GitHubApi;
   const pass = () =>
@@ -94,9 +114,12 @@ describe("readLookAroundMarks", () => {
       "agent-1 ci_status",
       "agent-1 issue",
       "agent-1 pull_request",
+      "agent-1 pull_request",
       "agent-1 tree",
+      "checks heads/main",
       "head main",
       "issues",
+      "open pulls",
       "pulls",
       "runs",
     ]);
@@ -123,8 +146,42 @@ describe("readLookAroundMarks", () => {
     }
   });
 
-  test("a repository with no finished run has no CI mark", async () => {
+  test("a repository with no run, or with one not finished, has no CI mark", async () => {
     expect(await markOf({ runs: [] })).toBeNull();
+    for (const status of ["in_progress", "queued", "waiting", null]) {
+      const runs = [RUN, { ...RUN, id: 2, status, conclusion: null }];
+      expect(await markOf({ runs })).toBeNull();
+    }
+  });
+
+  test("runs the list leaves out leave no CI mark, unless each is too old to come to another result", async () => {
+    const listed = (...days: number[]) => ({
+      runs: days.map((day, id) => ({ ...RUN, id, createdAt: daysAgo(day) })),
+      total: days.length + 1,
+    });
+    expect(await markOf(listed(1, 2))).toBeNull();
+    expect(await markOf(listed(1, 65))).toBeNull();
+    expect(await markOf(listed(1, 67))).toMatch(/^[0-9a-f]{64}$/);
+    // Not the newest first, the last one listed says nothing of the rest.
+    expect(await markOf(listed(1, 80, 70))).toBeNull();
+  });
+
+  test("a check another CI made, on the branch or on an open pull request, leaves no CI mark", async () => {
+    const heads = ["aaaa", "bbbb"];
+    expect(await markOf({ heads })).toMatch(/^[0-9a-f]{64}$/);
+    for (const ref of ["heads/main", ...heads]) {
+      expect(await markOf({ heads, checkedByOthers: [ref] })).toBeNull();
+    }
+  });
+
+  test("more open pull requests than one mark reads leave no CI mark, and none of their checks is asked for", async () => {
+    const heads = (count: number) =>
+      Array.from({ length: count }, (_, n) => `head-${n}`);
+    expect(await markOf({ heads: heads(10) })).toMatch(/^[0-9a-f]{64}$/);
+    const { pass, asked, kept } = world({ due: [due("ci")], heads: heads(11) });
+    await pass();
+    expect(kept).toEqual([["ci", null]]);
+    expect(asked.filter((call) => call.startsWith("checks"))).toEqual([]);
   });
 
   test("an agent that may not read it is passed over for another that watches it", async () => {
@@ -137,7 +194,13 @@ describe("readLookAroundMarks", () => {
         refused: (agentId) => (agentId === "agent-1" ? refused : undefined),
       });
       await pass();
-      expect(asked).toEqual(["agent-2 ci_status", "runs"]);
+      expect(asked).toEqual([
+        "agent-2 ci_status",
+        "runs",
+        "agent-2 pull_request",
+        "open pulls",
+        "checks heads/main",
+      ]);
       expect(kept[0]?.[1]).toMatch(/^[0-9a-f]{64}$/);
     }
   });

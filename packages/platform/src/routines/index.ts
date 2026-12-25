@@ -9,7 +9,9 @@ export {
   lookAroundTargetVerdict,
 } from "./look-around-target-check.ts";
 export {
+  LOOK_AROUND_CHANGE_UNREAD,
   type LookAroundProposalSkip,
+  type LookAroundTargetChange,
   lookAroundTargetKey,
 } from "./look-around-targets.ts";
 export {

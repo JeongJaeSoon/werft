@@ -1533,6 +1533,31 @@ describe.each(ENGINES)("a routine's runs (%s)", (engine) => {
       misses: 0,
       runs: [ran, skipped, skipped, ran, skipped, ran, ran, skipped],
     });
+
+    // Saved instructions that differ are looked at once, though nothing
+    // changed; the same ones saved again are not.
+    const save = (instructions: string) =>
+      createPostgresRoutineStore(db).saveInstructionsAudited(
+        fixture.workspaceId,
+        routine.id,
+        instructions,
+        { principal: fixture.owner, receiptId: randomUUID() },
+      );
+    for (const [instructions, opens] of [
+      [INSTRUCTIONS, false],
+      ["look for flaky tests alone", true],
+      ["look for flaky tests alone", false],
+    ] as const) {
+      expect(await save(instructions)).not.toBeNull();
+      await dueAgain(routine.id);
+      expect(await pass()).toEqual({
+        ...NOTHING,
+        ...(opens ? { opened: 1, started: 1 } : { skipped: 1 }),
+      });
+      if (!opens) continue;
+      await db.update(schema.turns).set({ status: "completed" });
+      expect(await pass()).toEqual({ ...NOTHING, ended: 1 });
+    }
   });
 
   test("a run whose turn failed is recorded failed, for that reason, and counts as a miss", async () => {

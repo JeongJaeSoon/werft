@@ -5,6 +5,7 @@ import type {
   LookAroundWithdrawnReason,
 } from "@werft-ai/contracts";
 import type { GitHubConversationReadGate } from "../github/ports/github-gate.ts";
+import type { LookAroundTargetChange } from "./look-around-targets.ts";
 
 /**
  * A look-around target as the server reads it now. "gone": its repository
@@ -32,15 +33,11 @@ export type LookAroundTargetReader = (
   target: LookAroundTargetKey,
 ) => Promise<LookAroundTargetReading>;
 
-/**
- * When an issue or pull request was last changed by anyone but the
- * workspace's own Apps, in epoch ms: 0 when only they did, null when it could
- * not be read.
- */
+/** What anyone but the workspace's own Apps changed of an issue or pull request. */
 export type LookAroundChangeReader = (
   scope: LookAroundTargetScope,
   target: LookAroundTargetKey,
-) => Promise<number | null>;
+) => Promise<LookAroundTargetChange>;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 

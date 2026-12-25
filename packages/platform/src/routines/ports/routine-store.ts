@@ -199,7 +199,7 @@ export type ClaimedRoutine = {
   previousRunOpen: boolean;
 };
 
-/** A watched place's mark of change, as a look-around run keeps it. */
+/** A mark `lookAroundShouldOpen` compares, as a look-around run keeps it. */
 export type LookAroundRunMark = { sourceId: string; mark: string | null };
 
 /** What a pass does with the routine it holds: `routineTick`'s answer. */

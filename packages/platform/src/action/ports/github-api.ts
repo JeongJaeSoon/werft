@@ -75,13 +75,40 @@ export type GitHubRepositoryPermission = "admin" | "write" | "read" | "none";
 export type GitHubTimelineEntry = {
   /** GitHub's word for it: `commented`, `labeled`, `cross-referenced`. */
   event: string;
-  /** When it was made, or its words last edited. */
-  at: Date;
+  /**
+   * When GitHub took it. Null when it does not say: a commit's own dates are
+   * its maker's, and it may be pushed long after them.
+   */
+  at: Date | null;
   /** Null when GitHub names no account, as for a commit. */
-  actor: { login: string; isBot: boolean } | null;
+  actor: GitHubActor | null;
   appId: number | null;
-  /** A commit's author email; null for anything else. */
-  authorEmail: string | null;
+  /** Its commit's sha, or GitHub's id of it. */
+  key: string;
+  /** Who made its commit last, by email; null for anything else. */
+  email: string | null;
+  /** The node id of its words, when they may have been edited since. */
+  editable: string | null;
+};
+
+export type GitHubActor = { login: string; isBot: boolean };
+
+/** The edits of one text on an issue or pull request, its own included. */
+export type GitHubTextEdits = {
+  id: string;
+  /** The latest of them, each with GitHub's time and who made it. */
+  latest: { at: Date; editor: GitHubActor | null }[];
+  /** How many GitHub has. */
+  total: number;
+};
+
+/** A workflow run as its repository's list of runs holds it. */
+export type GitHubListedRun = {
+  id: number;
+  attempt: number;
+  status: string | null;
+  conclusion: string | null;
+  createdAt: Date;
 };
 
 /** One job of a workflow run. */
@@ -177,6 +204,16 @@ export interface GitHubApi {
     page: number,
   ): Promise<{ entries: GitHubTimelineEntry[]; lastPage: number }>;
   /**
+   * The edits of issue or pull request `number`'s own words, of its comments
+   * on lines, and of the texts `ids` names. `whole` is false when it has more
+   * comments on lines than were read. One request for every
+   * GITHUB_PAGE_ITEMS ids.
+   */
+  listItemEdits(
+    number: number,
+    ids: readonly string[],
+  ): Promise<{ texts: GitHubTextEdits[]; whole: boolean }>;
+  /**
    * Each file's `status` as GitHub lists the pull request's files, 100 a
    * page, reading at most `pages` pages. One request a page, as for
    * getPullRequest; `rateLimit` is the last response's.
@@ -271,10 +308,18 @@ export interface GitHubApi {
   ): Promise<ReadableStream<Uint8Array>>;
   /** Needs `checks: read` and `actions: read`; `perPage` runs of each list. */
   getCommitCi(sha: string, perPage: number): Promise<GitHubCommitCi>;
-  /** The repository's latest finished workflow runs, on any branch. One request. */
-  listFinishedWorkflowRuns(): Promise<
-    { id: number; attempt: number; conclusion: string | null }[]
-  >;
+  /**
+   * The repository's latest GITHUB_PAGE_ITEMS workflow runs on any branch,
+   * the newest made first, and how many it has. One request.
+   */
+  listWorkflowRuns(): Promise<{ runs: GitHubListedRun[]; total: number }>;
+  /**
+   * Whether GitHub Actions made every check of `ref`'s commit. False too when
+   * it has more than one page of them. One request.
+   */
+  checkedByActionsAlone(ref: string): Promise<boolean>;
+  /** The head commits of its open pull requests, `atMost` of them. One request. */
+  listOpenPullRequestHeads(atMost: number): Promise<string[]>;
   /** `sendBefore` as for a dispatch. */
   rerunWorkflow(
     runId: number,

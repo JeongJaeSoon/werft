@@ -52,12 +52,34 @@ function itemParts(item: LookAroundItem): [string, string | number] {
   }
 }
 
+/**
+ * What is known of the changes made to a target, each by anyone but the
+ * workspace's own Apps. A change whose time or maker is not certain is told
+ * in `undated`, never left out.
+ */
+export type LookAroundTargetChange = {
+  /** When the last one of a certain time was made; 0 for none. */
+  at: number;
+  /**
+   * One mark of every one of no certain time, which another such change
+   * moves; "" for none. Null when something of the target was not read.
+   */
+  undated: string | null;
+};
+
+export const LOOK_AROUND_CHANGE_UNREAD: LookAroundTargetChange = {
+  at: 0,
+  undated: null,
+};
+
 export type LookAroundProposal = {
   target: LookAroundTargetKey;
   state: TaskProposalState;
   expiresAt: number;
   /** When a person started its task; null when none opened. */
   startedAt: number | null;
+  /** The target's `undated` when it was proposed; null when not known. */
+  undated: string | null;
 };
 
 /** Work a look-around target led to, not closed yet. */
@@ -71,15 +93,16 @@ export type LookAroundProposalSkip =
   | "change_unread";
 
 /**
- * Why not to propose `target` now, or null to go ahead. `changedAt` is when
- * the target last changed, null when that could not be read; after a proposal
- * that expired or was started, only a change known to be made later than that
- * is a reason to propose again. A row still `open` past its time counts as
- * expired, before any pass closes it.
+ * Why not to propose `target` now, or null to go ahead. After a proposal that
+ * expired or was started, a change made since is a reason to propose again,
+ * and so is one that may have been: "without change" is said only when every
+ * change is known to be older. One not read leaves the target to the next
+ * run. A row still `open` past its time counts as expired, before any pass
+ * closes it.
  */
 export function lookAroundProposalSkip(input: {
   target: LookAroundTargetKey;
-  changedAt: number | null;
+  change: LookAroundTargetChange;
   now: number;
   proposals: readonly LookAroundProposal[];
   openWork: readonly LookAroundOpenWork[];
@@ -87,24 +110,30 @@ export function lookAroundProposalSkip(input: {
   if (input.openWork.some((w) => w.target === input.target)) {
     return "open_work";
   }
-  let lastExpiry = Number.NEGATIVE_INFINITY;
+  const { at, undated } = input.change;
+  let since = Number.NEGATIVE_INFINITY;
   let lastStart = Number.NEGATIVE_INFINITY;
+  // What was undated in each proposal that ended last.
+  let seen: (string | null)[] = [];
+  const ended = (when: number, proposal: LookAroundProposal) => {
+    if (when > since) seen = [];
+    if (when >= since) seen.push(proposal.undated);
+    since = Math.max(since, when);
+  };
   for (const proposal of input.proposals) {
     if (proposal.target !== input.target) continue;
     const expired =
       proposal.state === "expired" ||
       (proposal.state === "open" && input.now >= proposal.expiresAt);
     if (proposal.state === "open" && !expired) return "open_proposal";
-    if (expired) lastExpiry = Math.max(lastExpiry, proposal.expiresAt);
+    if (expired) ended(proposal.expiresAt, proposal);
     if (proposal.startedAt !== null) {
       lastStart = Math.max(lastStart, proposal.startedAt);
+      ended(proposal.startedAt, proposal);
     }
   }
-  if (input.changedAt === null) {
-    return Math.max(lastStart, lastExpiry) === Number.NEGATIVE_INFINITY
-      ? null
-      : "change_unread";
-  }
-  if (input.changedAt <= lastStart) return "started_without_change";
-  return input.changedAt <= lastExpiry ? "expired_without_change" : null;
+  if (at > since) return null;
+  if (undated === null) return "change_unread";
+  if (undated !== "" && seen.some((then) => then !== undated)) return null;
+  return at <= lastStart ? "started_without_change" : "expired_without_change";
 }

@@ -104,7 +104,16 @@ function app(
     listItemTimeline: async () => {
       throw new Error("not used");
     },
-    listFinishedWorkflowRuns: async () => {
+    listItemEdits: async () => {
+      throw new Error("not used");
+    },
+    listWorkflowRuns: async () => {
+      throw new Error("not used");
+    },
+    checkedByActionsAlone: async () => {
+      throw new Error("not used");
+    },
+    listOpenPullRequestHeads: async () => {
       throw new Error("not used");
     },
     hasBranch: async () => {

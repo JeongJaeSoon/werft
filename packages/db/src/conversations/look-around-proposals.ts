@@ -333,12 +333,13 @@ export function createPostgresLookAroundProposals(
           state: TaskProposalState;
           expires_at: Date | string;
           started_at: Date | string | null;
+          undated_changes: string | null;
           open_work: boolean;
           now: Date | string;
         }>(
           // A press whose task never opened started nothing.
           await tx.execute(sql`
-            SELECT p.target_key, p.state, p.expires_at,
+            SELECT p.target_key, p.state, p.expires_at, p.undated_changes,
               CASE WHEN p.started_session_id IS NOT NULL
                 THEN p.started_at END AS started_at,
               p.started_session_id IS NOT NULL
@@ -355,7 +356,7 @@ export function createPostgresLookAroundProposals(
         const reason = lookAroundProposalSkip({
           target,
           // One read as later than now is taken as now.
-          changedAt: input.changedAt && Math.min(input.changedAt, now),
+          change: { ...input.change, at: Math.min(input.change.at, now) },
           now,
           proposals: rows.flatMap((row) =>
             row.target_key === null
@@ -369,6 +370,7 @@ export function createPostgresLookAroundProposals(
                       row.started_at === null
                         ? null
                         : new Date(row.started_at).getTime(),
+                    undated: row.undated_changes,
                   },
                 ],
           ),
@@ -384,12 +386,13 @@ export function createPostgresLookAroundProposals(
           await tx.execute(sql`
             INSERT INTO task_proposals (
               id, workspace_id, agent_id, source_kind, routine_run_id,
-              target_key, target_state, importance, draft, state, opened_at,
-              expires_at
+              target_key, target_state, undated_changes, importance, draft,
+              state, opened_at, expires_at
             ) VALUES (
               ${input.proposalId}::uuid, ${run.workspaceId}::uuid,
               ${run.agentId}::uuid, 'look_around', ${run.runId}::uuid,
-              ${target}, ${input.targetState}, ${input.importance},
+              ${target}, ${input.targetState}, ${input.change.undated},
+              ${input.importance},
               ${JSON.stringify(input.draft)}::jsonb, 'open',
               now(), now() + ${openForMs} * interval '1 millisecond'
             )

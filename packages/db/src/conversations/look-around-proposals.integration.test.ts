@@ -92,7 +92,7 @@ integration("a look-around run's proposals of one target at once", () => {
             sourceId: SOURCE.id,
             // One issue, named as an issue or a pull request: one target.
             item: { kind: n % 2 === 0 ? "issue" : "pull_request", number: 7 },
-            changedAt: Date.now() - 60_000,
+            change: { at: Date.now() - 60_000, undated: "" },
             draft: { goal: `look ${n}`, doneWhen: "done", repository: null },
             importance: "medium",
             targetState: null,
