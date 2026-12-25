@@ -472,7 +472,7 @@ function RoutineView({
                   setPicking(true);
                 }}
               >
-                {t("agent.routines.pick.open")}
+                {t("agent.routines.pick.title")}
               </Button>
             ) : null}
             {toggle ? (

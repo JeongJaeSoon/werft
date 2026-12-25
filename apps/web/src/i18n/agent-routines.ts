@@ -185,7 +185,6 @@ export const agentRoutinesKo = {
   "agent.routines.place.homeWhy":
     "다른 채널을 보는 둘러보기는 홈 채널에 제안합니다",
   "agent.routines.place.noHome": "홈 채널이 없음",
-  "agent.routines.pick.open": "편집",
   "agent.routines.pick.title": "볼 채널",
   "agent.routines.pick.hint":
     "공개 채널만 고를 수 있습니다. 들어가지 않은 채널을 고르면 에이전트가 그 채널에 들어가고, 채널 사람들에게 보입니다.",
@@ -458,7 +457,6 @@ export const agentRoutinesEn: Record<keyof typeof agentRoutinesKo, string> = {
   "agent.routines.place.homeWhy":
     "A look-around that watches other channels proposes in the home channel",
   "agent.routines.place.noHome": "No home channel",
-  "agent.routines.pick.open": "Edit",
   "agent.routines.pick.title": "Channels to watch",
   "agent.routines.pick.hint":
     "Only public channels can be picked. If the agent hasn't joined one, it joins, and people in the channel see that.",
@@ -732,7 +730,6 @@ export const agentRoutinesJa: Record<keyof typeof agentRoutinesKo, string> = {
   "agent.routines.place.homeWhy":
     "ほかのチャンネルを見る見回りは、ホームチャンネルに提案します",
   "agent.routines.place.noHome": "ホームチャンネルなし",
-  "agent.routines.pick.open": "編集",
   "agent.routines.pick.title": "見るチャンネル",
   "agent.routines.pick.hint":
     "選べるのは公開チャンネルだけです。参加していないチャンネルを選ぶと、エージェントが参加し、チャンネルの人に表示されます。",

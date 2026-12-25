@@ -1081,7 +1081,7 @@ describe("둘러보기가 보는 채널", () => {
       },
     });
     const user = await setupUser();
-    await user.click(await screen.findByRole("button", { name: "편집" }));
+    await user.click(await screen.findByRole("button", { name: "볼 채널" }));
     const dialog = await screen.findByRole("dialog", { name: "볼 채널" });
     const box = (name: RegExp) =>
       within(dialog).findByRole("checkbox", { name });
@@ -1132,7 +1132,7 @@ describe("둘러보기가 보는 채널", () => {
         }),
     });
     const user = await setupUser();
-    await user.click(await screen.findByRole("button", { name: "편집" }));
+    await user.click(await screen.findByRole("button", { name: "볼 채널" }));
     const dialog = await screen.findByRole("dialog");
     const box = await within(dialog).findByRole("checkbox", {
       name: /#support/,
@@ -1165,7 +1165,7 @@ describe("둘러보기가 보는 채널", () => {
         json(200, { routine: line, receipt_id: null, refused: [] }),
     });
     const user = await setupUser();
-    const edit = await screen.findByRole("button", { name: "편집" });
+    const edit = await screen.findByRole("button", { name: "볼 채널" });
     await user.click(edit);
     const dialog = await screen.findByRole("dialog");
     expect(dialog.textContent).toContain("아직 홈 채널이 없습니다.");
@@ -1216,7 +1216,9 @@ describe("둘러보기가 보는 채널", () => {
       ),
     });
     expect(await screen.findByRole("button", { name: "멈춤" })).toBeDefined();
-    expect(screen.queryByRole("button", { name: "편집" }) === null).toBe(true);
+    expect(screen.queryByRole("button", { name: "볼 채널" }) === null).toBe(
+      true,
+    );
     await waitFor(() =>
       expect(factOf("보고하는 곳")).toStartWith("홈 채널 #home"),
     );
