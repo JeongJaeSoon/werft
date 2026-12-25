@@ -86,7 +86,7 @@ export const slackEn = {
   "slack.error.eventsUrl":
     "No https address is known for Slack to send events to. Ask an administrator to set CONSOLE_ORIGIN, or, when events enter apart from the console, have an admin fill in the events entrance under Settings > Connections & tools > App integrations > Slack.",
   "slack.error.creating":
-    "App creation is still being checked. Ask an administrator to check Slack for the app, then refresh.",
+    "The app is being created. Refresh in a moment to see how it went.",
   "slack.error.notInstalled":
     "Install the Slack app before connecting channels.",
   "slack.error.denied":

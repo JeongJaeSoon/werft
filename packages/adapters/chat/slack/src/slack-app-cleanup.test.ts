@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { scopesForRole } from "@werft-ai/contracts";
-import { callerFor } from "@werft-ai/platform";
+import { callerFor, SessionServiceError } from "@werft-ai/platform";
 import { createSlackAppCleanups } from "./slack-app-cleanup.ts";
 import { SlackApiError, SlackRateLimitedError } from "./slack-config-api.ts";
 import { createSlackConfigTokens } from "./slack-config-token.ts";
@@ -234,6 +234,21 @@ describe("a cleanup Slack does not let finish", () => {
             ? new SlackApiError("apps.manifest.delete", code, true)
             : error,
         );
+      expect(
+        await it.cleanups.run(await it.remove(await it.make())),
+      ).toMatchObject({ outcome: "failed", retrying });
+    },
+  );
+
+  test.each([
+    ["CONFIG_TOKEN_INVALID", false],
+    ["BACKEND_UNAVAILABLE", true],
+  ] as const)(
+    "a config token that answers %s: waits for an admin only when one has to replace it",
+    async (code, retrying) => {
+      const it = await setup();
+      it.slack.api.deleteApp = () =>
+        Promise.reject(new SessionServiceError(code, "no token"));
       expect(
         await it.cleanups.run(await it.remove(await it.make())),
       ).toMatchObject({ outcome: "failed", retrying });

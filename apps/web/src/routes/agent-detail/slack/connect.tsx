@@ -15,6 +15,7 @@ import { LoadFailure } from "../../../components/load-failure.tsx";
 import { useI18n } from "../../../i18n/i18n.tsx";
 import { useSlackApp } from "./actions.ts";
 import {
+  SlackAppCutShort,
   SlackDangerRows,
   SlackRemovalDialog,
   SlackTokenBlock,
@@ -43,9 +44,11 @@ export function SlackSkeleton() {
 
 export function SlackConnect({
   agentId,
+  name,
   active = true,
 }: {
   readonly agentId: string;
+  readonly name: string;
   readonly active?: boolean;
 }) {
   const { t } = useI18n();
@@ -107,7 +110,9 @@ export function SlackConnect({
           </Badge>
         </div>
         <SlackWarnings warnings={warnings} />
-        {record ? (
+        {record?.uncertain ? (
+          <SlackAppCutShort slack={slack} name={name} />
+        ) : record ? (
           <RowList variant="joined" framed={false}>
             {record.app_id ? (
               <SettingRow
@@ -250,7 +255,7 @@ export function SlackConnect({
           onOpenChange={setRevoking}
         />
       </section>
-      {record ? (
+      {record && !record.uncertain ? (
         <DangerZone
           id={SECTION.danger}
           tabIndex={-1}

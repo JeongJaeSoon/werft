@@ -82,6 +82,7 @@ export const STATE_BADGE = {
   connected: "green",
   error: "red",
   reinstall: "amber",
+  uncertain: "amber",
   pending: "gray",
   none: "gray",
 } as const satisfies Record<ReturnType<typeof slackState>, string>;
@@ -152,6 +153,7 @@ export function slackState(
   identity: object | undefined,
   record:
     | {
+        readonly uncertain?: boolean | undefined;
         readonly secrets: { readonly slack_bot_token: { configured: boolean } };
       }
     | null
@@ -163,7 +165,9 @@ export function slackState(
       ? "connected"
       : record?.secrets.slack_bot_token.configured
         ? "reinstall"
-        : record
-          ? "pending"
-          : "none";
+        : record?.uncertain
+          ? "uncertain"
+          : record
+            ? "pending"
+            : "none";
 }

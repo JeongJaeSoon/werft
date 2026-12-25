@@ -34,11 +34,11 @@ export function useSlackApp(agentId: string) {
   const connect = useMutation({
     onMutate: () => setNotice(""),
     mutationFn: async () => {
-      if (!record)
+      if (!record || record.uncertain)
         await unwrap(
           client.POST("/v1/agents/{id}/slack/app", {
             params: { path: { id: agentId } },
-            body: { replace_uncertain: false },
+            body: { replace_uncertain: record?.uncertain === true },
           }),
         );
       await refresh();
@@ -51,6 +51,8 @@ export function useSlackApp(agentId: string) {
     onSuccess: ({ authorize_url }) => {
       leave(authorize_url);
     },
+    // A creation cut short leaves an app record behind, which the screen shows.
+    onError: () => void refresh(),
   });
   const remove = useMutation({
     onMutate: () => setNotice(""),

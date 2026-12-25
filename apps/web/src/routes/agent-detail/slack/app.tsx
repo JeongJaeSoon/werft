@@ -7,6 +7,7 @@ import {
   FieldError,
   RelativeTime,
   RowAction,
+  RowListItem,
   RowMenu,
   RowMenuItem,
   RowMenuLink,
@@ -20,6 +21,7 @@ import { useHasPermission } from "../../../auth/guard.tsx";
 import { type MessageKey, useI18n } from "../../../i18n/i18n.tsx";
 import type { SlackActionSite, SlackApp } from "./actions.ts";
 import {
+  SlackAppCutShort,
   SlackDangerRows,
   SlackRemovalDialog,
   SlackTokenBlock,
@@ -259,6 +261,15 @@ export function SlackAppSection({
       </div>,
     );
   }
+  if (record.uncertain)
+    return section(null, {
+      rows: (
+        <RowListItem>
+          <SlackAppCutShort slack={slack} name={name} />
+        </RowListItem>
+      ),
+      foot: <SaveError error={connect.error} />,
+    });
   const appName = t("slack.appName", { name });
   const state = slackState(slack.readError, identity, record);
   // An older API sends no check; say nothing rather than guess.
@@ -426,7 +437,7 @@ export function SlackDangerSection({ slack }: { readonly slack: SlackApp }) {
   const { t } = useI18n();
   const [deleting, setDeleting] = useState(false);
   const [revoking, setRevoking] = useState(false);
-  if (!slack.record) return null;
+  if (!slack.record || slack.record.uncertain) return null;
   return (
     <>
       <DangerZone

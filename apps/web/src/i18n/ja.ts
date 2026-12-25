@@ -86,7 +86,7 @@ export const slackJa = {
   "slack.error.eventsUrl":
     "Slack がイベントを送る https アドレスが分かりません。運用者に CONSOLE_ORIGIN の設定を依頼するか、イベントをコンソールと別に受ける場合はワークスペースの管理者が 設定 > 連携・ツール > アプリ連携 > Slack のイベントの入口アドレスを入力してください。",
   "slack.error.creating":
-    "アプリの作成結果を確認中です。管理者に Slack 上のアプリを確認してもらい、更新してください。",
+    "アプリを作成中です。しばらくしてから更新すると結果が表示されます。",
   "slack.error.notInstalled":
     "チャンネルの接続前に Slack アプリをインストールしてください。",
   "slack.error.denied":

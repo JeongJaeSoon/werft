@@ -4264,7 +4264,6 @@ export const API_ROUTE_DECLARATIONS = [
     method: "post",
     path: "/v1/workspaces/{id}/slack/apps/{app_id}/cleanup",
     operationId: "recheckDeletedSlackApp",
-    screenPending: true,
     tag: "Workspace settings",
     summary: "Check a deleted Slack app again after removing it in Slack",
     description:

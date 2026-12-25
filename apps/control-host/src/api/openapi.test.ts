@@ -101,7 +101,6 @@ const SCREEN_PENDING_OPERATIONS = [
   "post /v1/admin/sessions/{id}/recovery-decisions",
   "post /v1/installation/settings/repositories/{id}/credential",
   "post /v1/workspace/api-connections",
-  "post /v1/workspaces/{id}/slack/apps/{app_id}/cleanup",
   "put /v1/agents/{id}/api-connections/{connection_id}/key",
   "put /v1/agents/{id}/caller-limits",
   "put /v1/workspace/api-connections/{id}/key",

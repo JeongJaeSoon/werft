@@ -22,6 +22,21 @@ export const agentSlackKo = {
   "agentSlack.checkAgain": "상태 다시 확인",
   "agentSlack.judgments.all": "모두 보기",
   "agentSlack.judgments.summary": "요약",
+  "slack.state.uncertain": "확인 필요",
+  "slack.appCheck.cutShort":
+    '만들다가 끊겨서 앱이 생겼는지 알 수 없습니다. Slack에 "{name}" 앱이 있으면 삭제한 뒤 다시 만드세요.',
+  "slack.appCheck.askAdmin":
+    "만들다가 끊겼습니다. 어드민이 콘솔에서 다시 만듭니다.",
+  "slack.appCheck.recreate": "다시 만들기",
+  "slack.appCheck.left":
+    "앱을 삭제했지만 Slack에 남아 있습니다. Slack에서 삭제한 뒤 [다시 확인]을 누르세요.",
+  "slack.appCheck.recheck": "다시 확인",
+  "slack.appCheck.openList": "Slack 앱 목록 열기",
+  "slack.appCheck.gone": "Slack에 {name} 앱이 남아 있지 않습니다.",
+  "slack.appCheck.retrying":
+    "Slack이 답하지 않았습니다. {name} 앱의 삭제는 Werft가 이어서 다시 시도합니다.",
+  "slack.appCheck.stillLeft":
+    "{name} 앱이 Slack에서 삭제됐는지 확인하지 못했습니다. Slack에서 앱을 삭제했는지 보고 다시 확인하세요.",
 } as const;
 
 export const agentSlackEn: Record<keyof typeof agentSlackKo, string> = {
@@ -48,6 +63,21 @@ export const agentSlackEn: Record<keyof typeof agentSlackKo, string> = {
   "agentSlack.checkAgain": "Check again",
   "agentSlack.judgments.all": "View all",
   "agentSlack.judgments.summary": "Summary",
+  "slack.state.uncertain": "Needs attention",
+  "slack.appCheck.cutShort":
+    'Creation was cut short, so the app may or may not exist. If Slack has a "{name}" app, delete it, then create it again.',
+  "slack.appCheck.askAdmin":
+    "Creation was cut short. An admin creates the app again in the console.",
+  "slack.appCheck.recreate": "Create again",
+  "slack.appCheck.left":
+    "The app was deleted here but is still in Slack. Delete it in Slack, then select Check again.",
+  "slack.appCheck.recheck": "Check again",
+  "slack.appCheck.openList": "Open Slack app list",
+  "slack.appCheck.gone": "{name} is no longer in Slack.",
+  "slack.appCheck.retrying":
+    "Slack did not answer. Werft keeps trying to delete {name}.",
+  "slack.appCheck.stillLeft":
+    "Could not confirm that {name} is out of Slack. See that the app is deleted there, then check again.",
 };
 
 export const agentSlackJa: Record<keyof typeof agentSlackKo, string> = {
@@ -75,4 +105,19 @@ export const agentSlackJa: Record<keyof typeof agentSlackKo, string> = {
   "agentSlack.checkAgain": "状態を再確認",
   "agentSlack.judgments.all": "すべて表示",
   "agentSlack.judgments.summary": "概要",
+  "slack.state.uncertain": "確認が必要",
+  "slack.appCheck.cutShort":
+    "作成が途中で止まり、アプリができたかどうか分かりません。Slack に「{name}」アプリがあれば削除してから、作り直してください。",
+  "slack.appCheck.askAdmin":
+    "作成が途中で止まりました。管理者がコンソールで作り直します。",
+  "slack.appCheck.recreate": "作り直す",
+  "slack.appCheck.left":
+    "アプリを削除しましたが、Slack に残っています。Slack で削除してから [再確認] を押してください。",
+  "slack.appCheck.recheck": "再確認",
+  "slack.appCheck.openList": "Slack のアプリ一覧を開く",
+  "slack.appCheck.gone": "{name} アプリは Slack に残っていません。",
+  "slack.appCheck.retrying":
+    "Slack が応答しませんでした。{name} アプリの削除は Werft が続けて再試行します。",
+  "slack.appCheck.stillLeft":
+    "{name} アプリが Slack から削除されたか確認できませんでした。Slack でアプリを削除したか見てから、再確認してください。",
 };
