@@ -1468,12 +1468,9 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
         ...("reason" in repaired ? { reason: repaired.reason } : {}),
       });
     }
+    const light = request.light_checkpoint === true;
     const previous = await timer.time("chain", () =>
-      this.#checkpointBefore(
-        bound,
-        request.revision,
-        request.light_checkpoint === true,
-      ),
+      this.#checkpointBefore(bound, request.revision, light),
     );
     const limits = this.#options.limits ?? DEFAULT_WORKSPACE_CAPTURE_LIMITS;
     const maxBundleBytes = limits.maxBundleBytes;
@@ -1518,15 +1515,12 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
           keepBranches: true,
           instructionFiles: this.#options.instructionFiles,
           // One server setting turns on all of the light checkpoint.
-          ...(request.light_checkpoint && {
-            writeIndex: true,
-            writeStash: true,
-          }),
+          ...(light && { writeIndex: true, writeStash: true }),
           ...extra,
         });
       captured = await timer.time("git", () =>
         captureOntoChain(capture, {
-          remote: request.light_checkpoint ? bound.remote : undefined,
+          remote: light ? bound.remote : undefined,
           history: { ...bound.history, authors: sessionAuthors(bound.claim) },
           previous,
           maxBundleBytes,
