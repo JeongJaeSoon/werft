@@ -1361,13 +1361,12 @@ export function createPostgresWorkspaceMcpStore(
         const before = acceptedOf(server).sort();
         const after = [...new Set(input.accepted ?? before)].sort();
         const layersBefore = layersOf(server);
-        const {
-          expectedAccepted: seen = before,
-          expectedLayers: seenLayers = layersBefore,
-        } = input;
+        const { expectedAccepted = before, expectedLayers = layersBefore } =
+          input;
         if (
-          [...seen].sort().join() !== before.join() ||
-          inLayerOrder(seenLayers).join() !== inLayerOrder(layersBefore).join()
+          [...expectedAccepted].sort().join() !== before.join() ||
+          inLayerOrder(expectedLayers).join() !==
+            inLayerOrder(layersBefore).join()
         ) {
           return { outcome: "stale" as const };
         }
