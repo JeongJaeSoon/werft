@@ -238,7 +238,7 @@ const answeredPushDeciderSchema = z.union([
       agent_release_id: agentReleaseIdSchema.nullable().meta({
         deprecated: true,
         description:
-          "Deprecated: the same value as `agent_settings_id`. Removed in the next release.",
+          "Same as `agent_settings_id`. Removed in the next release.",
       }),
     })
     .overwrite(withFormerNames({ agent_release_id: "agent_settings_id" })),

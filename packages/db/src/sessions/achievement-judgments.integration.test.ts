@@ -1339,7 +1339,9 @@ integration("achievement judgments on PostgreSQL", () => {
 
     const listed = await judgments.list(ws.workspaceId, sessionId, ws.viewer);
     if (listed === null) throw new Error("not listed");
-    expect(listSessionAchievementsResponseSchema.parse(listed)).toEqual(listed);
+    expect(listSessionAchievementsResponseSchema.parse(listed)).toMatchObject(
+      listed,
+    );
     expect(listed?.items).toHaveLength(3);
     expect(listed?.judgment).toMatchObject({
       id: judgment?.id,
@@ -2917,7 +2919,9 @@ integration("achievement judgments on PostgreSQL", () => {
   test("the list names each achievement's rule version and type, and gives the finished judgments and their cost", async () => {
     const ws = await workspace();
     const { sessionId, listed, file } = await decided(ws);
-    expect(listSessionAchievementsResponseSchema.parse(listed)).toEqual(listed);
+    expect(listSessionAchievementsResponseSchema.parse(listed)).toMatchObject(
+      listed,
+    );
     expect(file).toMatchObject({
       rule_title: "Counted",
       rule_version: 1,

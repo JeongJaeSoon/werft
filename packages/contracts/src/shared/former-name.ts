@@ -4,7 +4,7 @@ import type { z } from "zod";
 export const formerly = <T extends z.ZodType>(schema: T, now: string) =>
   schema.optional().meta({
     deprecated: true,
-    description: `Deprecated: the same value as \`${now}\`. Removed in the next release.`,
+    description: `Same as \`${now}\`. Removed in the next release.`,
   });
 
 /**
@@ -14,9 +14,9 @@ export const formerly = <T extends z.ZodType>(schema: T, now: string) =>
 export const withFormerNames =
   (formerNames: Readonly<Record<string, string>>) =>
   <T extends object>(value: T): T => {
-    const both = new Map(Object.entries(value));
-    for (const [now, former] of Object.entries(formerNames)) {
-      if (both.get(now) !== undefined) both.set(former, both.get(now));
+    const both = { ...value } as Record<string, unknown>;
+    for (const now in formerNames) {
+      if (now in both) both[formerNames[now] as string] = both[now];
     }
-    return Object.fromEntries(both) as T;
+    return both as T;
   };

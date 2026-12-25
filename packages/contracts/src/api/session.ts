@@ -1099,7 +1099,7 @@ export const createSessionRequestSchema = createSessionFieldsSchema
       body.preview !== true ||
       (body.settings_id !== undefined && body.agent_id === undefined),
     {
-      message: "A preview names the settings it tries: send settings_id alone",
+      message: "A preview takes settings_id alone",
       path: ["settings_id"],
     },
   );

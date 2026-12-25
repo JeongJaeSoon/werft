@@ -335,7 +335,7 @@ exports[`tools/list every tool has a description of its fields and an outputSche
                                     },
                                   ],
                                   "deprecated": true,
-                                  "description": "Deprecated: the same value as \`agent_settings_id\`. Removed in the next release.",
+                                  "description": "Same as \`agent_settings_id\`. Removed in the next release.",
                                 },
                                 "agent_settings_id": {
                                   "anyOf": [

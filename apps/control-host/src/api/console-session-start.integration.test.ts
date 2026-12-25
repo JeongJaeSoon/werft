@@ -421,7 +421,9 @@ integration("starting an agent's session from the console", () => {
     // Nor is the former name taken from a key.
     const former = await startOn(keyHeaders);
     expect(former.status).toBe(400);
-    expect((await former.json()).error.message).toContain("agent_id");
+    expect(
+      JSON.stringify((await former.json()).error.details.issues),
+    ).toContain("agent_release_id is no longer taken: send agent_id");
 
     // Published, the team sees it and starts it as any agent.
     const published = await send(

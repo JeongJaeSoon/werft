@@ -11080,28 +11080,28 @@ export interface components {
                 settings_version_no: number;
                 /**
                  * @deprecated
-                 * @description Deprecated: the same value as `settings_version_no`. Removed in the next release.
+                 * @description Same as `settings_version_no`. Removed in the next release.
                  */
                 release_version_no?: number;
                 /** @default null */
                 settings_label: string | null;
                 /**
                  * @deprecated
-                 * @description Deprecated: the same value as `settings_label`. Removed in the next release.
+                 * @description Same as `settings_label`. Removed in the next release.
                  */
                 release_label?: string | null;
                 /** @default null */
                 settings_is_active: boolean | null;
                 /**
                  * @deprecated
-                 * @description Deprecated: the same value as `settings_is_active`. Removed in the next release.
+                 * @description Same as `settings_is_active`. Removed in the next release.
                  */
                 release_is_active?: boolean | null;
                 /** @default null */
                 settings_unapplied_reason: ("engine_changed" | "connection_missing" | "model_removed" | "runtime_unshipped" | "credential_unbound" | "caller_limited" | "spec_unverified" | "skills_unresolved") | null;
                 /**
                  * @deprecated
-                 * @description Deprecated: the same value as `settings_unapplied_reason`. Removed in the next release.
+                 * @description Same as `settings_unapplied_reason`. Removed in the next release.
                  */
                 release_unapplied_reason?: ("engine_changed" | "connection_missing" | "model_removed" | "runtime_unshipped" | "credential_unbound" | "caller_limited" | "spec_unverified" | "skills_unresolved") | null;
                 /** @default null */
@@ -11336,28 +11336,28 @@ export interface components {
                 settings_version_no: number;
                 /**
                  * @deprecated
-                 * @description Deprecated: the same value as `settings_version_no`. Removed in the next release.
+                 * @description Same as `settings_version_no`. Removed in the next release.
                  */
                 release_version_no?: number;
                 /** @default null */
                 settings_label: string | null;
                 /**
                  * @deprecated
-                 * @description Deprecated: the same value as `settings_label`. Removed in the next release.
+                 * @description Same as `settings_label`. Removed in the next release.
                  */
                 release_label?: string | null;
                 /** @default null */
                 settings_is_active: boolean | null;
                 /**
                  * @deprecated
-                 * @description Deprecated: the same value as `settings_is_active`. Removed in the next release.
+                 * @description Same as `settings_is_active`. Removed in the next release.
                  */
                 release_is_active?: boolean | null;
                 /** @default null */
                 settings_unapplied_reason: ("engine_changed" | "connection_missing" | "model_removed" | "runtime_unshipped" | "credential_unbound" | "caller_limited" | "spec_unverified" | "skills_unresolved") | null;
                 /**
                  * @deprecated
-                 * @description Deprecated: the same value as `settings_unapplied_reason`. Removed in the next release.
+                 * @description Same as `settings_unapplied_reason`. Removed in the next release.
                  */
                 release_unapplied_reason?: ("engine_changed" | "connection_missing" | "model_removed" | "runtime_unshipped" | "credential_unbound" | "caller_limited" | "spec_unverified" | "skills_unresolved") | null;
                 /** @default null */
@@ -12965,7 +12965,7 @@ export interface components {
                 agent_settings_id: string | null;
                 /**
                  * @deprecated
-                 * @description Deprecated: the same value as `agent_settings_id`. Removed in the next release.
+                 * @description Same as `agent_settings_id`. Removed in the next release.
                  */
                 agent_release_id?: string | null;
                 /** @enum {string} */
@@ -13358,7 +13358,7 @@ export interface components {
                 kind: "policy";
                 /**
                  * @deprecated
-                 * @description Deprecated: the same value as `agent_settings_id`. Removed in the next release.
+                 * @description Same as `agent_settings_id`. Removed in the next release.
                  */
                 agent_release_id: string | null;
                 /** @enum {string} */
@@ -13923,7 +13923,7 @@ export interface components {
                 agent_settings_id: string | null;
                 /**
                  * @deprecated
-                 * @description Deprecated: the same value as `agent_settings_id`. Removed in the next release.
+                 * @description Same as `agent_settings_id`. Removed in the next release.
                  */
                 agent_release_id?: string | null;
                 /** Format: uuid */
@@ -14010,7 +14010,7 @@ export interface components {
                 agent_settings_id: string | null;
                 /**
                  * @deprecated
-                 * @description Deprecated: the same value as `agent_settings_id`. Removed in the next release.
+                 * @description Same as `agent_settings_id`. Removed in the next release.
                  */
                 agent_release_id?: string | null;
                 /** Format: uuid */
@@ -14072,7 +14072,7 @@ export interface components {
             active_settings_id: string | null;
             /**
              * @deprecated
-             * @description Deprecated: the same value as `active_settings_id`. Removed in the next release.
+             * @description Same as `active_settings_id`. Removed in the next release.
              */
             active_release_id?: string | null;
             github: {
@@ -16429,7 +16429,7 @@ export interface components {
                 settings_id: string;
                 /**
                  * @deprecated
-                 * @description Deprecated: the same value as `settings_id`. Removed in the next release.
+                 * @description Same as `settings_id`. Removed in the next release.
                  */
                 release_id?: string;
             } | {
@@ -16438,7 +16438,7 @@ export interface components {
                 settings_id: string;
                 /**
                  * @deprecated
-                 * @description Deprecated: the same value as `settings_id`. Removed in the next release.
+                 * @description Same as `settings_id`. Removed in the next release.
                  */
                 release_id?: string;
             } | {
@@ -16506,7 +16506,7 @@ export interface components {
                 settings_id: string;
                 /**
                  * @deprecated
-                 * @description Deprecated: the same value as `settings_id`. Removed in the next release.
+                 * @description Same as `settings_id`. Removed in the next release.
                  */
                 release_id?: string;
             } | {
@@ -16515,7 +16515,7 @@ export interface components {
                 settings_id: string;
                 /**
                  * @deprecated
-                 * @description Deprecated: the same value as `settings_id`. Removed in the next release.
+                 * @description Same as `settings_id`. Removed in the next release.
                  */
                 release_id?: string;
             } | {
@@ -16622,7 +16622,7 @@ export interface components {
                 settings_id: string;
                 /**
                  * @deprecated
-                 * @description Deprecated: the same value as `settings_id`. Removed in the next release.
+                 * @description Same as `settings_id`. Removed in the next release.
                  */
                 release_id?: string;
             } | {
@@ -16631,7 +16631,7 @@ export interface components {
                 settings_id: string;
                 /**
                  * @deprecated
-                 * @description Deprecated: the same value as `settings_id`. Removed in the next release.
+                 * @description Same as `settings_id`. Removed in the next release.
                  */
                 release_id?: string;
             } | {
@@ -18044,7 +18044,7 @@ export interface components {
                 active_settings_id: string | null;
                 /**
                  * @deprecated
-                 * @description Deprecated: the same value as `active_settings_id`. Removed in the next release.
+                 * @description Same as `active_settings_id`. Removed in the next release.
                  */
                 active_release_id?: string | null;
                 activation_revision: number;
@@ -18088,13 +18088,13 @@ export interface components {
                     settings_label: string | null;
                     /**
                      * @deprecated
-                     * @description Deprecated: the same value as `settings_label`. Removed in the next release.
+                     * @description Same as `settings_label`. Removed in the next release.
                      */
                     release_label?: string | null;
                     settings_model: string | null;
                     /**
                      * @deprecated
-                     * @description Deprecated: the same value as `settings_model`. Removed in the next release.
+                     * @description Same as `settings_model`. Removed in the next release.
                      */
                     release_model?: string | null;
                     draft_model?: string | null;
@@ -18615,7 +18615,7 @@ export interface components {
                 active_settings_id: string | null;
                 /**
                  * @deprecated
-                 * @description Deprecated: the same value as `active_settings_id`. Removed in the next release.
+                 * @description Same as `active_settings_id`. Removed in the next release.
                  */
                 active_release_id?: string | null;
                 activation_revision: number;
@@ -18792,7 +18792,7 @@ export interface components {
             }[];
             /**
              * @deprecated
-             * @description Deprecated: the same value as `settings_history`. Removed in the next release.
+             * @description Same as `settings_history`. Removed in the next release.
              */
             releases?: {
                 id: string;
@@ -18970,7 +18970,7 @@ export interface components {
             } | null;
             /**
              * @deprecated
-             * @description Deprecated: the same value as `active_settings`. Removed in the next release.
+             * @description Same as `active_settings`. Removed in the next release.
              */
             active_release?: {
                 id: string;
@@ -19066,7 +19066,7 @@ export interface components {
             }[];
             /**
              * @deprecated
-             * @description Deprecated: the same value as `unreadable_settings`. Removed in the next release.
+             * @description Same as `unreadable_settings`. Removed in the next release.
              */
             unreadable_releases?: {
                 id: string;
@@ -19125,7 +19125,7 @@ export interface components {
                 active_settings_id: string | null;
                 /**
                  * @deprecated
-                 * @description Deprecated: the same value as `active_settings_id`. Removed in the next release.
+                 * @description Same as `active_settings_id`. Removed in the next release.
                  */
                 active_release_id?: string | null;
                 activation_revision: number;
@@ -19302,7 +19302,7 @@ export interface components {
             }[];
             /**
              * @deprecated
-             * @description Deprecated: the same value as `settings_history`. Removed in the next release.
+             * @description Same as `settings_history`. Removed in the next release.
              */
             releases?: {
                 id: string;
@@ -19480,7 +19480,7 @@ export interface components {
             } | null;
             /**
              * @deprecated
-             * @description Deprecated: the same value as `active_settings`. Removed in the next release.
+             * @description Same as `active_settings`. Removed in the next release.
              */
             active_release?: {
                 id: string;
@@ -19576,7 +19576,7 @@ export interface components {
             }[];
             /**
              * @deprecated
-             * @description Deprecated: the same value as `unreadable_settings`. Removed in the next release.
+             * @description Same as `unreadable_settings`. Removed in the next release.
              */
             unreadable_releases?: {
                 id: string;
@@ -19607,14 +19607,14 @@ export interface components {
                 settings_id: string | null;
                 /**
                  * @deprecated
-                 * @description Deprecated: the same value as `settings_id`. Removed in the next release.
+                 * @description Same as `settings_id`. Removed in the next release.
                  */
                 release_id?: string | null;
                 version_id: string | null;
             };
             /**
              * @deprecated
-             * @description Deprecated: the same value as `settings_save`. Removed in the next release.
+             * @description Same as `settings_save`. Removed in the next release.
              */
             release?: {
                 /** @enum {string} */
@@ -19623,7 +19623,7 @@ export interface components {
                 settings_id: string | null;
                 /**
                  * @deprecated
-                 * @description Deprecated: the same value as `settings_id`. Removed in the next release.
+                 * @description Same as `settings_id`. Removed in the next release.
                  */
                 release_id?: string | null;
                 version_id: string | null;
@@ -19727,7 +19727,7 @@ export interface components {
             };
             /**
              * @deprecated
-             * @description Deprecated: the same value as `settings`. Removed in the next release.
+             * @description Same as `settings`. Removed in the next release.
              */
             release?: {
                 id: string;
@@ -19822,13 +19822,13 @@ export interface components {
             active_settings_id: string;
             /**
              * @deprecated
-             * @description Deprecated: the same value as `active_settings_id`. Removed in the next release.
+             * @description Same as `active_settings_id`. Removed in the next release.
              */
             active_release_id?: string;
             previous_settings_id: string | null;
             /**
              * @deprecated
-             * @description Deprecated: the same value as `previous_settings_id`. Removed in the next release.
+             * @description Same as `previous_settings_id`. Removed in the next release.
              */
             previous_release_id?: string | null;
             activation_revision: number;
@@ -20165,7 +20165,7 @@ export interface components {
                 active_settings_id: string | null;
                 /**
                  * @deprecated
-                 * @description Deprecated: the same value as `active_settings_id`. Removed in the next release.
+                 * @description Same as `active_settings_id`. Removed in the next release.
                  */
                 active_release_id?: string | null;
                 activation_revision: number;
@@ -20230,7 +20230,7 @@ export interface components {
                 active_settings_id: string | null;
                 /**
                  * @deprecated
-                 * @description Deprecated: the same value as `active_settings_id`. Removed in the next release.
+                 * @description Same as `active_settings_id`. Removed in the next release.
                  */
                 active_release_id?: string | null;
                 activation_revision: number;
@@ -20295,7 +20295,7 @@ export interface components {
                     active_settings_id: string | null;
                     /**
                      * @deprecated
-                     * @description Deprecated: the same value as `active_settings_id`. Removed in the next release.
+                     * @description Same as `active_settings_id`. Removed in the next release.
                      */
                     active_release_id?: string | null;
                     activation_revision: number;
@@ -20363,7 +20363,7 @@ export interface components {
                 active_settings_id: string | null;
                 /**
                  * @deprecated
-                 * @description Deprecated: the same value as `active_settings_id`. Removed in the next release.
+                 * @description Same as `active_settings_id`. Removed in the next release.
                  */
                 active_release_id?: string | null;
                 activation_revision: number;
@@ -20418,7 +20418,7 @@ export interface components {
                 active_settings_id: string;
                 /**
                  * @deprecated
-                 * @description Deprecated: the same value as `active_settings_id`. Removed in the next release.
+                 * @description Same as `active_settings_id`. Removed in the next release.
                  */
                 active_release_id?: string;
             }[];

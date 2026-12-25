@@ -318,7 +318,7 @@ integration("an agent's judgment model on PostgreSQL", () => {
     const refused = await service().updateAgent(owner, made.agent.id, {
       card: card("claude-haiku-0"),
     });
-    expect(refused.release).toMatchObject({
+    expect(refused.settings_save).toMatchObject({
       status: "failed",
       reason: "judgment_model_not_in_connection",
     });

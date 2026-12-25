@@ -10501,7 +10501,7 @@
                   },
                   "release_version_no": {
                     "deprecated": true,
-                    "description": "Deprecated: the same value as `settings_version_no`. Removed in the next release.",
+                    "description": "Same as `settings_version_no`. Removed in the next release.",
                     "type": "integer",
                     "exclusiveMinimum": 0,
                     "maximum": 9007199254740991
@@ -10520,7 +10520,7 @@
                   },
                   "release_label": {
                     "deprecated": true,
-                    "description": "Deprecated: the same value as `settings_label`. Removed in the next release.",
+                    "description": "Same as `settings_label`. Removed in the next release.",
                     "anyOf": [
                       {
                         "type": "string",
@@ -10540,7 +10540,7 @@
                   },
                   "release_is_active": {
                     "deprecated": true,
-                    "description": "Deprecated: the same value as `settings_is_active`. Removed in the next release.",
+                    "description": "Same as `settings_is_active`. Removed in the next release.",
                     "type": [
                       "boolean",
                       "null"
@@ -10569,7 +10569,7 @@
                   },
                   "release_unapplied_reason": {
                     "deprecated": true,
-                    "description": "Deprecated: the same value as `settings_unapplied_reason`. Removed in the next release.",
+                    "description": "Same as `settings_unapplied_reason`. Removed in the next release.",
                     "anyOf": [
                       {
                         "type": "string",
@@ -11517,7 +11517,7 @@
                   },
                   "release_version_no": {
                     "deprecated": true,
-                    "description": "Deprecated: the same value as `settings_version_no`. Removed in the next release.",
+                    "description": "Same as `settings_version_no`. Removed in the next release.",
                     "type": "integer",
                     "exclusiveMinimum": 0,
                     "maximum": 9007199254740991
@@ -11536,7 +11536,7 @@
                   },
                   "release_label": {
                     "deprecated": true,
-                    "description": "Deprecated: the same value as `settings_label`. Removed in the next release.",
+                    "description": "Same as `settings_label`. Removed in the next release.",
                     "anyOf": [
                       {
                         "type": "string",
@@ -11556,7 +11556,7 @@
                   },
                   "release_is_active": {
                     "deprecated": true,
-                    "description": "Deprecated: the same value as `settings_is_active`. Removed in the next release.",
+                    "description": "Same as `settings_is_active`. Removed in the next release.",
                     "type": [
                       "boolean",
                       "null"
@@ -11585,7 +11585,7 @@
                   },
                   "release_unapplied_reason": {
                     "deprecated": true,
-                    "description": "Deprecated: the same value as `settings_unapplied_reason`. Removed in the next release.",
+                    "description": "Same as `settings_unapplied_reason`. Removed in the next release.",
                     "anyOf": [
                       {
                         "type": "string",
@@ -18014,7 +18014,7 @@
                 },
                 "agent_release_id": {
                   "deprecated": true,
-                  "description": "Deprecated: the same value as `agent_settings_id`. Removed in the next release.",
+                  "description": "Same as `agent_settings_id`. Removed in the next release.",
                   "anyOf": [
                     {
                       "type": "string",
@@ -19871,7 +19871,7 @@
                           }
                         ],
                         "deprecated": true,
-                        "description": "Deprecated: the same value as `agent_settings_id`. Removed in the next release."
+                        "description": "Same as `agent_settings_id`. Removed in the next release."
                       },
                       "policy_source": {
                         "type": "string",
@@ -23077,7 +23077,7 @@
                 },
                 "agent_release_id": {
                   "deprecated": true,
-                  "description": "Deprecated: the same value as `agent_settings_id`. Removed in the next release.",
+                  "description": "Same as `agent_settings_id`. Removed in the next release.",
                   "anyOf": [
                     {
                       "type": "string",
@@ -23580,7 +23580,7 @@
               },
               "agent_release_id": {
                 "deprecated": true,
-                "description": "Deprecated: the same value as `agent_settings_id`. Removed in the next release.",
+                "description": "Same as `agent_settings_id`. Removed in the next release.",
                 "anyOf": [
                   {
                     "type": "string",
@@ -23928,7 +23928,7 @@
           },
           "active_release_id": {
             "deprecated": true,
-            "description": "Deprecated: the same value as `active_settings_id`. Removed in the next release.",
+            "description": "Same as `active_settings_id`. Removed in the next release.",
             "type": [
               "string",
               "null"
@@ -36309,7 +36309,7 @@
                     },
                     "release_id": {
                       "deprecated": true,
-                      "description": "Deprecated: the same value as `settings_id`. Removed in the next release.",
+                      "description": "Same as `settings_id`. Removed in the next release.",
                       "type": "string"
                     }
                   },
@@ -36331,7 +36331,7 @@
                     },
                     "release_id": {
                       "deprecated": true,
-                      "description": "Deprecated: the same value as `settings_id`. Removed in the next release.",
+                      "description": "Same as `settings_id`. Removed in the next release.",
                       "type": "string"
                     }
                   },
@@ -36710,7 +36710,7 @@
                     },
                     "release_id": {
                       "deprecated": true,
-                      "description": "Deprecated: the same value as `settings_id`. Removed in the next release.",
+                      "description": "Same as `settings_id`. Removed in the next release.",
                       "type": "string"
                     }
                   },
@@ -36732,7 +36732,7 @@
                     },
                     "release_id": {
                       "deprecated": true,
-                      "description": "Deprecated: the same value as `settings_id`. Removed in the next release.",
+                      "description": "Same as `settings_id`. Removed in the next release.",
                       "type": "string"
                     }
                   },
@@ -37247,7 +37247,7 @@
                     },
                     "release_id": {
                       "deprecated": true,
-                      "description": "Deprecated: the same value as `settings_id`. Removed in the next release.",
+                      "description": "Same as `settings_id`. Removed in the next release.",
                       "type": "string"
                     }
                   },
@@ -37269,7 +37269,7 @@
                     },
                     "release_id": {
                       "deprecated": true,
-                      "description": "Deprecated: the same value as `settings_id`. Removed in the next release.",
+                      "description": "Same as `settings_id`. Removed in the next release.",
                       "type": "string"
                     }
                   },
@@ -45046,7 +45046,7 @@
                 },
                 "active_release_id": {
                   "deprecated": true,
-                  "description": "Deprecated: the same value as `active_settings_id`. Removed in the next release.",
+                  "description": "Same as `active_settings_id`. Removed in the next release.",
                   "anyOf": [
                     {
                       "type": "string",
@@ -45241,7 +45241,7 @@
                     },
                     "release_label": {
                       "deprecated": true,
-                      "description": "Deprecated: the same value as `settings_label`. Removed in the next release.",
+                      "description": "Same as `settings_label`. Removed in the next release.",
                       "anyOf": [
                         {
                           "type": "string",
@@ -45265,7 +45265,7 @@
                     },
                     "release_model": {
                       "deprecated": true,
-                      "description": "Deprecated: the same value as `settings_model`. Removed in the next release.",
+                      "description": "Same as `settings_model`. Removed in the next release.",
                       "anyOf": [
                         {
                           "type": "string",
@@ -47809,7 +47809,7 @@
               },
               "active_release_id": {
                 "deprecated": true,
-                "description": "Deprecated: the same value as `active_settings_id`. Removed in the next release.",
+                "description": "Same as `active_settings_id`. Removed in the next release.",
                 "anyOf": [
                   {
                     "type": "string",
@@ -48714,7 +48714,7 @@
           },
           "releases": {
             "deprecated": true,
-            "description": "Deprecated: the same value as `settings_history`. Removed in the next release.",
+            "description": "Same as `settings_history`. Removed in the next release.",
             "type": "array",
             "items": {
               "type": "object",
@@ -49662,7 +49662,7 @@
           },
           "active_release": {
             "deprecated": true,
-            "description": "Deprecated: the same value as `active_settings`. Removed in the next release.",
+            "description": "Same as `active_settings`. Removed in the next release.",
             "anyOf": [
               {
                 "type": "object",
@@ -50164,7 +50164,7 @@
           },
           "unreadable_releases": {
             "deprecated": true,
-            "description": "Deprecated: the same value as `unreadable_settings`. Removed in the next release.",
+            "description": "Same as `unreadable_settings`. Removed in the next release.",
             "type": "array",
             "items": {
               "type": "object",
@@ -50464,7 +50464,7 @@
               },
               "active_release_id": {
                 "deprecated": true,
-                "description": "Deprecated: the same value as `active_settings_id`. Removed in the next release.",
+                "description": "Same as `active_settings_id`. Removed in the next release.",
                 "anyOf": [
                   {
                     "type": "string",
@@ -51369,7 +51369,7 @@
           },
           "releases": {
             "deprecated": true,
-            "description": "Deprecated: the same value as `settings_history`. Removed in the next release.",
+            "description": "Same as `settings_history`. Removed in the next release.",
             "type": "array",
             "items": {
               "type": "object",
@@ -52317,7 +52317,7 @@
           },
           "active_release": {
             "deprecated": true,
-            "description": "Deprecated: the same value as `active_settings`. Removed in the next release.",
+            "description": "Same as `active_settings`. Removed in the next release.",
             "anyOf": [
               {
                 "type": "object",
@@ -52819,7 +52819,7 @@
           },
           "unreadable_releases": {
             "deprecated": true,
-            "description": "Deprecated: the same value as `unreadable_settings`. Removed in the next release.",
+            "description": "Same as `unreadable_settings`. Removed in the next release.",
             "type": "array",
             "items": {
               "type": "object",
@@ -52992,7 +52992,7 @@
               },
               "release_id": {
                 "deprecated": true,
-                "description": "Deprecated: the same value as `settings_id`. Removed in the next release.",
+                "description": "Same as `settings_id`. Removed in the next release.",
                 "anyOf": [
                   {
                     "type": "string",
@@ -53027,7 +53027,7 @@
           },
           "release": {
             "deprecated": true,
-            "description": "Deprecated: the same value as `settings_save`. Removed in the next release.",
+            "description": "Same as `settings_save`. Removed in the next release.",
             "type": "object",
             "properties": {
               "status": {
@@ -53066,7 +53066,7 @@
               },
               "release_id": {
                 "deprecated": true,
-                "description": "Deprecated: the same value as `settings_id`. Removed in the next release.",
+                "description": "Same as `settings_id`. Removed in the next release.",
                 "anyOf": [
                   {
                     "type": "string",
@@ -53624,7 +53624,7 @@
           },
           "release": {
             "deprecated": true,
-            "description": "Deprecated: the same value as `settings`. Removed in the next release.",
+            "description": "Same as `settings`. Removed in the next release.",
             "type": "object",
             "properties": {
               "id": {
@@ -54112,7 +54112,7 @@
           },
           "active_release_id": {
             "deprecated": true,
-            "description": "Deprecated: the same value as `active_settings_id`. Removed in the next release.",
+            "description": "Same as `active_settings_id`. Removed in the next release.",
             "type": "string",
             "minLength": 1,
             "maxLength": 128
@@ -54131,7 +54131,7 @@
           },
           "previous_release_id": {
             "deprecated": true,
-            "description": "Deprecated: the same value as `previous_settings_id`. Removed in the next release.",
+            "description": "Same as `previous_settings_id`. Removed in the next release.",
             "anyOf": [
               {
                 "type": "string",
@@ -55927,7 +55927,7 @@
               },
               "active_release_id": {
                 "deprecated": true,
-                "description": "Deprecated: the same value as `active_settings_id`. Removed in the next release.",
+                "description": "Same as `active_settings_id`. Removed in the next release.",
                 "anyOf": [
                   {
                     "type": "string",
@@ -56238,7 +56238,7 @@
                 },
                 "active_release_id": {
                   "deprecated": true,
-                  "description": "Deprecated: the same value as `active_settings_id`. Removed in the next release.",
+                  "description": "Same as `active_settings_id`. Removed in the next release.",
                   "anyOf": [
                     {
                       "type": "string",
@@ -56540,7 +56540,7 @@
                     },
                     "active_release_id": {
                       "deprecated": true,
-                      "description": "Deprecated: the same value as `active_settings_id`. Removed in the next release.",
+                      "description": "Same as `active_settings_id`. Removed in the next release.",
                       "anyOf": [
                         {
                           "type": "string",
@@ -56856,7 +56856,7 @@
               },
               "active_release_id": {
                 "deprecated": true,
-                "description": "Deprecated: the same value as `active_settings_id`. Removed in the next release.",
+                "description": "Same as `active_settings_id`. Removed in the next release.",
                 "anyOf": [
                   {
                     "type": "string",
@@ -57112,7 +57112,7 @@
                 },
                 "active_release_id": {
                   "deprecated": true,
-                  "description": "Deprecated: the same value as `active_settings_id`. Removed in the next release.",
+                  "description": "Same as `active_settings_id`. Removed in the next release.",
                   "type": "string",
                   "minLength": 1,
                   "maxLength": 128
