@@ -4,8 +4,24 @@ import type {
   GitHubCeiling,
   GitHubSettingsConnection,
   GitHubSettingsInstallation,
+  GitHubSettingsResponse,
 } from "@werft-ai/contracts";
 import { githubPermissionsMissing } from "@werft-ai/core";
+
+/** A connection as the workspace's admins read it: the App is named. */
+export type NamedConnection = GitHubSettingsConnection & {
+  readonly name: string;
+  readonly app_id: number;
+  readonly html_url: string;
+};
+
+export function namedConnections(
+  settings: GitHubSettingsResponse,
+): NamedConnection[] {
+  return settings.connections.filter(
+    (connection): connection is NamedConnection => connection.name !== null,
+  );
+}
 
 /**
  * The ceiling features the console offers; issues has no work yet, and
@@ -131,7 +147,7 @@ export function featureMark(
 
 /** The App's page under its owner, where its permissions are set. */
 export function permissionsUrl(
-  connection: Pick<GitHubSettingsConnection, "owner" | "html_url">,
+  connection: Pick<NamedConnection, "owner" | "html_url">,
 ): string | null {
   const slug = new URL(connection.html_url).pathname
     .split("/")

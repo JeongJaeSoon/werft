@@ -597,10 +597,15 @@ describe("opening a fork's session", () => {
     expect(copied?.remoteBaseCommit).toBe(remoteBase);
   });
 
-  test("[보안] a fork of a session no guest may see is none either, told of the same channels", async () => {
+  test("[보안] a fork of a session no guest may see is none either, told of the same channels and of what a search found", async () => {
+    const foundBySearch = {
+      history: [],
+      search: [{ id: "C0READ", name: "read" }],
+      found_at: "2026-12-03T04:12:00.000Z",
+    };
     await db
       .update(sessions)
-      .set({ closedToGuests: true, toldChannelIds: ["C0READ"] })
+      .set({ closedToGuests: true, toldChannelIds: ["C0READ"], foundBySearch })
       .where(eq(sessions.id, source));
     const fork = await copiedFork();
     await createPostgresSessionUnitOfWork(db).acceptInputAtomic(
@@ -610,12 +615,14 @@ describe("opening a fork's session", () => {
       .select({
         closedToGuests: sessions.closedToGuests,
         toldChannelIds: sessions.toldChannelIds,
+        foundBySearch: sessions.foundBySearch,
       })
       .from(sessions)
       .where(eq(sessions.id, fork.id));
     expect(opened).toEqual({
       closedToGuests: true,
       toldChannelIds: ["C0READ"],
+      foundBySearch,
     });
   });
 
@@ -775,6 +782,12 @@ describe("opening a fork's session", () => {
       authKind: "none",
       toolDefault: "allow_all",
       tools: [{ name: "read", description: null }],
+    });
+    await db.insert(schema.workspaceMcpConnections).values({
+      serverId: wikiId,
+      subject: "workspace",
+      state: "active",
+      connectedAt: new Date(),
     });
     const accept = createPostgresSessionUnitOfWork(db);
     const first = await accept.acceptInputAtomic({

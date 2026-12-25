@@ -93,7 +93,8 @@ export function SessionsOverview({
             <TableHead scope="col" variant="nowrap" ratio={0}>
               {t("sessionList.admin.id")}
             </TableHead>
-            <TableHead scope="col" variant="nowrap" ratio={0.8}>
+            {/* Never gives way to a long source beside it: a cut time says less than a cut name. */}
+            <TableHead scope="col" variant="nowrap" ratio={0}>
               {t("sessionList.admin.started")}
             </TableHead>
             <TableHead scope="col" variant="numeric">

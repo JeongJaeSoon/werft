@@ -31,6 +31,7 @@ import {
 import { AgentDangerZone } from "./delete-agent.tsx";
 import { AgentDocker } from "./docker.tsx";
 import { AgentInstructions } from "./instructions.tsx";
+import { AgentIsolation } from "./isolation.tsx";
 import { AgentPackages } from "./packages.tsx";
 import {
   type Placed,
@@ -224,6 +225,7 @@ export function SettingsTab({
         {
           items: [
             { id: "set-basic", label: t("agent.basic.title") },
+            { id: "set-isolation", label: t("agent.isolation.title") },
             { id: "set-instr", label: t("agent.instructions.title") },
             { id: "set-skills", label: t("agentSkills.title") },
           ],
@@ -246,6 +248,9 @@ export function SettingsTab({
     >
       <TabSection anchor="set-basic">
         <AgentBasics detail={detail} manages={manages} />
+      </TabSection>
+      <TabSection anchor="set-isolation">
+        <AgentIsolation detail={detail} />
       </TabSection>
       <TabSection anchor="set-instr">
         <AgentInstructions detail={detail} releaseSection={releaseSection} />

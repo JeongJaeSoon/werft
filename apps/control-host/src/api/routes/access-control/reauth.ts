@@ -1,5 +1,6 @@
 import {
   type ConversationDeleteReason,
+  type ProvenAction,
   REAUTH_REASONS,
   type ReauthAction,
   startProviderLoginResponseSchema,
@@ -52,7 +53,7 @@ interface ReauthDeps {
   identity: Pick<IdentityStore, "transferPrimaryOwner">;
   scheduleDeletion?: ScheduleDeletion;
   authorization?: AuthorizationPolicy;
-  loginMethods?: Pick<LoginMethodStore, "reauthMethod">;
+  loginMethods?: Pick<LoginMethodStore, "reauthMethod" | "sessionIsFresh">;
   providers?: Pick<ProviderLogin, "startReauth">;
   logger?: StructuredLogger;
 }
@@ -90,6 +91,9 @@ export async function requireReauthActionPermitted(
         id: workspaceId,
       });
       return;
+    // Their own account, from their own session.
+    case "link_login_method":
+      return;
     default:
       return unhandled(kind);
   }
@@ -106,7 +110,7 @@ export async function runReauthAction(
   input: {
     who: { userId: string; workspaceId: string };
     caller: Caller;
-    action: ReauthAction;
+    action: ProvenAction;
     proof: ReauthProof;
     requestId: string;
   },
@@ -136,6 +140,7 @@ export async function runReauthAction(
         case "sender_changed":
         case "other_account":
         case "already_used":
+        case "method_unconfirmed":
           throw reauthRefused(deps.logger, who, outcome);
         case "not_live_admin":
           throw new SessionServiceError(
@@ -173,7 +178,7 @@ export async function runReauthAction(
   }
 }
 
-function reauthRefused(
+export function reauthRefused(
   logger: StructuredLogger | undefined,
   who: { userId: string; workspaceId: string },
   refusal: ReauthRefusal,
@@ -199,18 +204,15 @@ function reauthRefused(
         undefined,
         { reason_code: REAUTH_REASONS.otherAccount },
       );
+    case "method_unconfirmed":
+      return new SessionServiceError(
+        "FORBIDDEN",
+        "This session was signed in with a way to sign in that was connected without being confirmed; sign in another way",
+        undefined,
+        { reason_code: REAUTH_REASONS.methodUnconfirmed },
+      );
     default:
       return unhandled(refusal);
-  }
-}
-
-/** Without a password the role moves on the server, not by signing in again. */
-function refuseOperatorAction({ kind }: ReauthAction): void {
-  if (kind === "transfer_primary_owner") {
-    throw new SessionServiceError(
-      "FORBIDDEN",
-      "This account has no password; the operator moves the role on the server with admin set-primary-owner",
-    );
   }
 }
 
@@ -222,6 +224,10 @@ export function registerReauthRoute(
   router: ApiRouter,
   deps: ReauthDeps,
   ownSession: (context: Context) => ResolvedWebSession,
+  requireFreshSession: (
+    methods: Pick<LoginMethodStore, "sessionIsFresh">,
+    session: ResolvedWebSession,
+  ) => Promise<void>,
 ) {
   apiRoute(router, "startReauth", async (context) => {
     const session = ownSession(context);
@@ -234,6 +240,8 @@ export function registerReauthRoute(
     );
     const { providers, loginMethods: methods } = deps;
     if (!providers || !methods) throw providerOff();
+    const linking = action.kind === "link_login_method";
+    if (linking) await requireFreshSession(methods, session);
     const method = await storageMapped(() =>
       methods.reauthMethod({
         sessionId: session.sessionId,
@@ -249,7 +257,11 @@ export function registerReauthRoute(
       );
     }
     if (!method) throw providerOff();
-    refuseOperatorAction(action);
+    // Known now, so nobody is sent to sign in for nothing. A link still goes
+    // on, to end unconfirmed too.
+    if (!linking && !method.confirmed) {
+      throw reauthRefused(deps.logger, session, "method_unconfirmed");
+    }
     const { providerId } = method;
     const flow = await providerStep(deps.logger, providerId, () =>
       providers.startReauth({

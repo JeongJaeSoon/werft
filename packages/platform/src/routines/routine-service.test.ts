@@ -144,7 +144,7 @@ function routine(overrides: Partial<RoutineRecord> = {}): RoutineRecord {
 type Reach = {
   githubOn: boolean;
   repositories: unknown;
-  servers: { id: string; on: boolean }[];
+  servers: { id: string; on: boolean; unchecked?: boolean }[];
 };
 const REACH: Reach = {
   githubOn: true,
@@ -220,6 +220,10 @@ function world(
           r.agentId === agentId &&
           r.state !== "deleted",
       ),
+    makerOf: async ({ createdByUserId }) =>
+      createdByUserId === null
+        ? []
+        : [{ user_id: createdByUserId, display_name: "Mina", active: true }],
     runPage: async (_routineId, { viewer }) => {
       runViewers.push(viewer.userId);
       return { runs, nextCursor: null };
@@ -300,6 +304,7 @@ function world(
                 ({
                   serverId: server.id,
                   on: server.on,
+                  unchecked: server.unchecked,
                 }) as AgentWorkspaceMcpServerRow,
             )
           : null,
@@ -391,6 +396,38 @@ describe("who sees a routine's instructions", () => {
     ]);
     const detail = await service.get(person(READER), made.id, { limit: 50 });
     expect(detail.routine.instructions).toBe("sum up yesterday's failures");
+  });
+
+  test("[보안] who made it is named to a reader of the agent, and neither to who no longer reads it nor to a guest", async () => {
+    const made = routine();
+    const { service, authorization } = world([readAgent(READER)], [made]);
+    const named = async () =>
+      (await service.get(person(READER), made.id, { limit: 1 })).people;
+    expect(await named()).toEqual([
+      { user_id: MAKER, display_name: "Mina", active: true },
+    ]);
+    // Taken out of the agent after the detail was let through: no guest, and
+    // the name is judged again.
+    const { authorize } = authorization;
+    let reads = 0;
+    authorization.authorize = async (request) =>
+      request.action === "agent.read" && ++reads > 1
+        ? ({
+            outcome: "deny",
+            reason_code: "not_found",
+            effective_scopes: [],
+          } as unknown as AuthorizationDecision)
+        : authorize(request);
+    expect(await named()).toEqual([]);
+    expect(reads).toBeGreaterThan(1);
+    authorization.authorize = authorize;
+    authorization.conversationViewerOf = async () => ({
+      userId: READER,
+      agentIds: [AGENT],
+      presentIn: [],
+      guest: { dms: true, publicIn: [] },
+    });
+    expect(await named()).toEqual([]);
   });
 
   test("someone who may start work in its channel but not read the agent gets no instructions back from stopping it", async () => {
@@ -894,6 +931,28 @@ describe("making a look-around routine", () => {
       "ok 1",
       "BAD_REQUEST source_unreadable 0",
       "BAD_REQUEST source_unreadable 0",
+    ]);
+  });
+
+  test("a connector imported and not yet connected is no place to watch", async () => {
+    const { service, created } = world(
+      [startIn(BINDING, MAKER), readAgent(MAKER)],
+      [],
+      {},
+      { ...REACH, servers: [{ id: SERVER, on: true, unchecked: true }] },
+    );
+    const result = await outcome(
+      service.create(person(MAKER), AGENT, {
+        idempotencyKey: "k",
+        body: lookAround([
+          { kind: "past_tasks" },
+          { kind: "connector", server_id: SERVER },
+        ]),
+      }),
+    );
+    expect([result, created.length]).toEqual([
+      "BAD_REQUEST source_unreadable",
+      0,
     ]);
   });
 

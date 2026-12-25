@@ -465,7 +465,7 @@ export function wiredProposalPresses(
     continueTurn: async () => {
       throw new Error("not a turn press");
     },
-    startFreshTurn: async () => {
+    getSession: async () => {
       throw new Error("not a turn press");
     },
   } satisfies Partial<SessionService> as SlackInteractionsStageDeps["sessions"];
@@ -565,7 +565,12 @@ export function wiredProposalPresses(
       return targetReading;
     },
     channelReads: {
-      standing: async () => ({ elsewhere: false, open: true, channels: [] }),
+      standing: async () => ({
+        elsewhere: false,
+        open: true,
+        channels: [],
+        found: null,
+      }),
     },
     logger: new StructuredLogger({ sinks: [sink] }),
     agentSettings: {} as SlackInteractionsStageDeps["agentSettings"],

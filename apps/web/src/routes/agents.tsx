@@ -611,7 +611,7 @@ function AgentTable({ agents }: { readonly agents: readonly AgentListItem[] }) {
     return amount === 0 ? <Dash label={usd(0)} /> : usd(amount);
   };
   const shown = agents.flatMap((agent) => micros.get(agent.id) ?? []);
-  return (
+  const table = (
     <TableContainer label={t("agents.title")}>
       <Table stackOnPhone={true}>
         <TableHeader>
@@ -733,6 +733,12 @@ function AgentTable({ agents }: { readonly agents: readonly AgentListItem[] }) {
         </TableFooter>
       </Table>
     </TableContainer>
+  );
+  return (
+    <div className="flex min-w-0 flex-col gap-2">
+      {table}
+      <Text variant="meta">{t("agents.costOf")}</Text>
+    </div>
   );
 }
 

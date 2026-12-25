@@ -156,6 +156,15 @@ If you have to roll back anyway, know this first.
 - Cancel the deletions you want to cancel before you roll back.
 - A session opened in one of these threads while rolled back still shows after you upgrade again. In a hidden thread, restore the conversation and hide it again to hide that session with it. In a deleted thread, hide and delete it like any other conversation; it is never deleted by itself, and the record of the earlier deletion stays separate.
 
+<a id="로그인-방법이-확인됐는지-보는-릴리스" />
+#### The release that looks at whether a sign-in method is confirmed
+
+Every sign-in method that an earlier release connected to an existing account becomes **not confirmed**, whether the person connected it or it was linked automatically because the email matched. It still signs the person in as before. A session signed in with it cannot disconnect another method, and a primary owner without a password cannot transfer the role or delete a hidden conversation in the console with it.
+
+- **Before you upgrade, the primary owner checks that they can sign in with their original method.** That is the password, or the sign-in service the account was first made with.
+- If they cannot, the person who runs the server names another admin the primary owner with [`admin set-primary-owner`](/run-server/self-hosting/recover#프라이머리-오너가-사라졌을-때).
+- After the upgrade, sign in with the original method, disconnect the other one, then connect it again to confirm it ([linking and unlinking accounts](/run-server/self-hosting/sso#8-계정-연결과-끊기)).
+
 <a id="v0618-다음-판으로-올릴-때" />
 ### Upgrading past `v0.6.18`
 
@@ -225,6 +234,16 @@ Whichever files you use, if you run the response server on `v0.6.15` or earlier,
 - **Put the same limits in your own file.** Give each service of the control-host image `read_only: true`, `cap_drop: [ALL]`, `security_opt: ["no-new-privileges:true"]` and a `/tmp` tmpfs (`uid=1000,gid=1000`), of 1536 MiB for the `api` and 256 MiB for the others. Without them the services still run, but without the limits.
 - **If you set `API_MEMORY_MB` yourself, add 1024.** The `api`'s `/tmp` is memory and counts toward this limit. The default went from `7168` to `8192`.
 - There is nothing to delete when rolling back. An earlier release that ran on `CONVERSATION_RUNTIME_TOKEN` takes the value again if it is still in the settings, so keep it there while you may roll back.
+
+<a id="감사-기록의-사본을-만들-수-있는-릴리스" />
+#### The release that can keep a copy of the audit log
+
+The [copy of the audit log](/run-server/self-hosting/reference/storage#감사-기록의-사본) is off by default, and nothing changes until it is turned on. There is no value to enter. Only an installation with a compose file of its own that wants the copy adds the following. Turned on without it, the copy stays stopped with "The reconciler has no export key", and everything else runs as before.
+
+- Make a volume `audit-export-key` and mount it at `/run/werft/audit-export`, writable in migrate and read-only in the reconciler. Mount it in no other service.
+- End the migrate command with `bun run packages/db/src/sessions/audit-export-key.ts --create`.
+
+Do not back this volume up. If it is lost, migrate makes a new key and aligns the database.
 
 <a id="v0617-다음-판으로-올릴-때" />
 ### Upgrading past `v0.6.17`
@@ -455,7 +474,7 @@ This release's egress proxy does not read `EGRESS_PACKAGES_REDIRECT_ALLOWLIST`. 
 This release's egress proxy reads neither `EGRESS_CREDENTIAL_ALLOWLIST` nor `EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST`. A credential route opens only by the mark the API puts on each grant: model connections, repositories and MCP servers by their registered network (private ones to the private address rules, the rest as public https), the object store by the object store setting, and package registries by the packages route. A grant with no mark is refused. The console does not take these hosts as a workspace's allowed addresses. There is no migration.
 
 - **A row with an empty network is judged as public.** Unless it is https resolving to public addresses alone, no key goes to it. Connections and MCP servers registered in the console, and repositories in a settings document imported through the API, are judged as they are added, so there is nothing to do for them.
-- **Keep rows on private addresses private with the api's `EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST`.** At start the api keeps as private, once, the connections, repositories and MCP servers at a `host:port` on that list whose network is empty. Rows that already have a network are left as they are. A private GHES repository added from the command line (`bun run settings import`) or by the `PLATFORM_SETTINGS_DOCUMENT` seed is left with no network, carried when the api next starts, and refused until then. The route for attaching an internal-address model connection with the operator's settings import (`bun run settings import`) and this environment variable stays supported.
+- **Keep rows on private addresses private with the api's `EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST`.** At start the api keeps as private, once, the connections, repositories and MCP servers at a `host:port` on that list whose network is empty. Rows that already have a network are left as they are. A private GHES repository added by the `PLATFORM_SETTINGS_DOCUMENT` seed is left with no network, carried when the api next starts, and refused until then. The route for attaching an internal-address model connection with a settings document import (**Settings > System > Export & import** in the console) and this environment variable stays supported.
 - **The object store opens once the api has judged its address.** An object store on plain `http` at a public address is refused. While there is no judgment yet (the api has just started, or cannot tell the installation's own addresses for a moment), a worker's object store request is not refused: it gets a `503` to send again (`object_store_unjudged`), and the api judges again every 5 seconds. If no judgment ever comes, the worker stops at its startup wait limit and says why in the `worker.checkpoint.store_wait_ended` log line.
 - **Where the local stack's `localstack` service is the object store, do not upgrade the egress proxy alone first.** The scheduler reports that container's addresses in its place, so they count as the installation's own; this release's api opens the address that name answers with now for the object store grant alone, at the object store's `host:port`. Every other grant, and registering a connection or an MCP server, still refuses that address. An earlier api puts no mark on this object store's grant, and this release's proxy refuses it. That order is not supported: upgrade the api first, or both together.
 - **`EGRESS_CREDENTIAL_ALLOWLIST` opens nothing.** The api reads it only to leave its hosts out of the private list's carry.

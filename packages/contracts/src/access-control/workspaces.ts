@@ -1,6 +1,5 @@
 import { z } from "zod";
 
-import { PAYLOAD_TOO_LARGE_ISSUE } from "../api/session.ts";
 import {
   CHANNEL_HISTORY_DEFAULT_DAYS,
   CHANNEL_HISTORY_DEFAULT_POSTS,
@@ -18,6 +17,7 @@ import {
   userIdSchema,
   workspaceIdSchema,
 } from "../shared/index.ts";
+import { PAYLOAD_TOO_LARGE_ISSUE } from "../shared/message-text.ts";
 import { workspaceRoleSchema } from "./authorization.ts";
 
 export { WORKSPACE_ROLE_VALUES, workspaceRoleSchema } from "./authorization.ts";

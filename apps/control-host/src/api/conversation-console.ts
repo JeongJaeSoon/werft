@@ -30,6 +30,7 @@ import {
   createJudgmentReviewService,
   createThreadPostTexts,
   createWatchService,
+  type EndingNoticeService,
   type SessionCatalog,
   type SessionStartChannels,
   type StoppedWaitService,
@@ -77,6 +78,7 @@ export function conversationConsoleRoutes(deps: {
   catalog: Pick<SessionCatalog, "connections">;
   postTexts: ConsolePostTexts;
   stoppedWaits: StoppedWaitService;
+  endingNotices: EndingNoticeService;
   deletionRecords: Parameters<typeof createPostgresConversationHiding>[1];
   /** Names a hidden conversation's channel. */
   channels: SessionStartChannels;
@@ -155,7 +157,7 @@ export function conversationConsoleRoutes(deps: {
       registerConversationFollowUpRoutes(router, followUps);
       registerConversationHidingRoutes(router, hiding);
       registerSlackJudgmentRoutes(router, judgments);
-      registerWatchRoutes(router, watches, stoppedWaits);
+      registerWatchRoutes(router, watches, stoppedWaits, deps.endingNotices);
       registerDirectMessageRoutes(router, directMessages);
       registerDirectMessageWriteRoutes(router, directMessageWrites);
     },

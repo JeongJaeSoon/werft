@@ -26,7 +26,7 @@ const { renderAt, screen, waitFor, within } = await appHarness();
 
 const table = () =>
   screen.findByRole("table", {
-    name: "정해진 시간 실행",
+    name: "루틴",
   }) as Promise<HTMLElement>;
 
 const bodyRows = (list: HTMLElement, count: number) =>
@@ -36,7 +36,7 @@ const bodyRows = (list: HTMLElement, count: number) =>
     return found;
   });
 
-describe("에이전트 상세의 정해진 시간 실행 탭", () => {
+describe("에이전트 상세의 루틴 탭", () => {
   test("lists each routine with its state, kind, schedule in its own zone, where it reports and its next run, under the prototype's six column names", async () => {
     renderAt(TAB, {
       ...agentServer().routes,
@@ -150,9 +150,7 @@ describe("에이전트 상세의 정해진 시간 실행 탭", () => {
     expect(
       await screen.findByRole("heading", { name: "어제 실패한 배포" }),
     ).toBeDefined();
-    expect(
-      screen.queryByRole("table", { name: "정해진 시간 실행" }),
-    ).toBeNull();
+    expect(screen.queryByRole("table", { name: "루틴" })).toBeNull();
   });
 
   test("clicking a row opens the routine's page", async () => {
@@ -172,9 +170,7 @@ describe("에이전트 상세의 정해진 시간 실행 탭", () => {
       await screen.findByRole("heading", { name: "어제 실패한 배포" }),
     ).toBeDefined();
     expect(
-      screen
-        .getByRole("link", { name: "정해진 시간 실행" })
-        .getAttribute("href"),
+      screen.getByRole("link", { name: "루틴" }).getAttribute("href"),
     ).toBe(`/agents/${AGENT_ID}?tab=routines`);
   });
 
@@ -196,9 +192,7 @@ describe("에이전트 상세의 정해진 시간 실행 탭", () => {
     }
     // The page change is not immediate; give a wrong one time to show.
     await Bun.sleep(100);
-    expect(
-      screen.queryByRole("table", { name: "정해진 시간 실행" }),
-    ).not.toBeNull();
+    expect(screen.queryByRole("table", { name: "루틴" })).not.toBeNull();
     await user.click(cell as HTMLElement);
     expect(
       await screen.findByRole("heading", { name: "어제 실패한 배포" }),
@@ -211,9 +205,7 @@ describe("에이전트 상세의 정해진 시간 실행 탭", () => {
       ...memberRoutes,
       [`GET ${LIST}`]: () => listed([], 0, 0),
     });
-    expect(
-      await screen.findByText("정해진 시간 실행이 없습니다"),
-    ).toBeDefined();
+    expect(await screen.findByText("루틴이 없습니다")).toBeDefined();
     expect(screen.getByText("이 에이전트의 관리자가 만듭니다.")).toBeDefined();
     expect(screen.queryByRole("button", { name: "새 루틴" })).toBeNull();
   });
@@ -327,11 +319,11 @@ describe("에이전트 상세의 정해진 시간 실행 탭", () => {
         });
       },
     });
-    await screen.findByText("정해진 시간 실행이 없습니다");
+    await screen.findByText("루틴이 없습니다");
     const user = await setupUser();
     await user.click(await screen.findByRole("button", { name: "새 루틴" }));
     const dialog = await screen.findByRole("dialog", {
-      name: "정해진 시간 실행 만들기",
+      name: "루틴 만들기",
     });
     const form = within(dialog);
     await user.type(form.getByLabelText("이름"), "새 정리");
@@ -347,23 +339,17 @@ describe("에이전트 상세의 정해진 시간 실행 탭", () => {
     ).toBe(2);
     await user.selectOptions(form.getByLabelText("채널"), BINDING_ID);
     expect(
-      await form.findByText(
-        "이 에이전트에 켜진 정해진 시간 실행 41개, 하루 예상 60번",
-      ),
+      await form.findByText("이 에이전트에 켜진 루틴 41개, 하루 예상 60번"),
     ).toBeDefined();
     await user.selectOptions(form.getByLabelText("반복"), "daily");
     expect(
-      await form.findByText(
-        "이 에이전트에 켜진 정해진 시간 실행 41개, 하루 예상 1번",
-      ),
+      await form.findByText("이 에이전트에 켜진 루틴 41개, 하루 예상 1번"),
     ).toBeDefined();
     await user.selectOptions(form.getByLabelText("반복"), "every_hours");
     await user.clear(form.getByLabelText("몇 시간마다"));
     await user.type(form.getByLabelText("몇 시간마다"), "8");
     expect(
-      await form.findByText(
-        "이 에이전트에 켜진 정해진 시간 실행 41개, 하루 예상 3번",
-      ),
+      await form.findByText("이 에이전트에 켜진 루틴 41개, 하루 예상 3번"),
     ).toBeDefined();
     const start = form.getByRole("button", { name: "시작" });
     expect(start.getAttribute("aria-disabled")).toBeNull();
@@ -401,7 +387,7 @@ describe("에이전트 상세의 정해진 시간 실행 탭", () => {
       [`POST ${LIST}`]: () =>
         json(201, { routine: routine(), receipt_id: crypto.randomUUID() }),
     });
-    await screen.findByText("정해진 시간 실행이 없습니다");
+    await screen.findByText("루틴이 없습니다");
     const user = await setupUser();
     await user.click(await screen.findByRole("button", { name: "새 루틴" }));
     const form = within(await screen.findByRole("dialog"));
@@ -451,7 +437,7 @@ describe("에이전트 상세의 정해진 시간 실행 탭", () => {
       [`POST ${LIST}`]: () =>
         json(201, { routine: routine(), receipt_id: crypto.randomUUID() }),
     });
-    await screen.findByText("정해진 시간 실행이 없습니다");
+    await screen.findByText("루틴이 없습니다");
     const user = await setupUser();
     await user.click(await screen.findByRole("button", { name: "새 루틴" }));
     const form = within(await screen.findByRole("dialog"));
@@ -521,7 +507,7 @@ describe("에이전트 상세의 정해진 시간 실행 탭", () => {
       [`POST ${LIST}`]: () =>
         json(201, { routine: routine(), receipt_id: crypto.randomUUID() }),
     });
-    await screen.findByText("정해진 시간 실행이 없습니다");
+    await screen.findByText("루틴이 없습니다");
     const user = await setupUser();
     await user.click(await screen.findByRole("button", { name: "새 루틴" }));
     const form = within(await screen.findByRole("dialog"));
@@ -572,7 +558,7 @@ describe("에이전트 상세의 정해진 시간 실행 탭", () => {
         [`POST ${LIST}`]: () =>
           apiError(status, code, "refused", false, { reason_code: reason }),
       });
-      await screen.findByText("정해진 시간 실행이 없습니다");
+      await screen.findByText("루틴이 없습니다");
       const user = await setupUser();
       await user.click(await screen.findByRole("button", { name: "새 루틴" }));
       const form = within(await screen.findByRole("dialog"));
@@ -589,8 +575,8 @@ describe("에이전트 상세의 정해진 시간 실행 탭", () => {
   );
 
   for (const [locale, title, schedule] of [
-    ["en", "Scheduled runs", "Weekdays at 09:00 (Asia/Seoul)"],
-    ["ja", "定期実行", "平日 09:00（Asia/Seoul）"],
+    ["en", "Routines", "Weekdays at 09:00 (Asia/Seoul)"],
+    ["ja", "ルーティン", "平日 09:00（Asia/Seoul）"],
   ] as const) {
     test(`speaks ${locale}`, async () => {
       renderAt(

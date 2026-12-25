@@ -94,6 +94,8 @@ export const SESSION_TABLES_ON_PURGE = {
   session_achievements: "keep",
   session_cleanups: "keep",
   session_commit_attributions: "keep",
+  session_ending_notices: "purge",
+  session_endings: "purge",
   session_event_archives: "purge",
   // Where a session came from; its one text, the first input, is emptied
   // when the request ends.

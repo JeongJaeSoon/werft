@@ -147,7 +147,6 @@ import {
   createSessionShareService,
   createSessionTitler,
   createSettingsConsoleService,
-  createSettingsDocumentService,
   createSkillRepositoryService,
   createSkillService,
   createTaskClose,
@@ -201,6 +200,7 @@ import {
   wireBranchHeads,
   wireReleaseInstructions,
 } from "../wiring/release-instructions.ts";
+import { rereadOf, wireSettingsTransfer } from "../wiring/settings-transfer.ts";
 import { renderedHostExtractor } from "../wiring/skill-hosts.ts";
 import {
   slackActiveReleaseWarning,
@@ -215,7 +215,7 @@ import {
   wireSlackSessionPlace,
 } from "../wiring/slack-api.ts";
 import { startSlackSystemApp } from "../wiring/slack-system-app.ts";
-import { startWaitReads, waitWorkerHold, wireInbox } from "../wiring/waits.ts";
+import { startDueReads, waitWorkerHold, wireInbox } from "../wiring/waits.ts";
 import { startConfigReads } from "../wiring/werft-config-pass.ts";
 import {
   werftMcpStores,
@@ -380,10 +380,7 @@ import { registerTeamRoutes } from "./routes/access-control/teams.ts";
 import { registerAgentPullRequestRoutes } from "./routes/action/agent-pull-request.ts";
 import { registerPullRequestRoutes } from "./routes/action/pull-requests.ts";
 import { registerPushRequestRoutes } from "./routes/action/push-requests.ts";
-import {
-  refuseDeletedAgents,
-  registerAgentRoutes,
-} from "./routes/agents/agents.ts";
+import { registerAgentRoutes } from "./routes/agents/agents.ts";
 import { werftMcpParts } from "./routes/extensions/builtin/werft-mcp.ts";
 import { registerAgentWorkspaceMcpRoutes } from "./routes/extensions/mcp/agent-mcp.ts";
 import { registerPersonalMcpConnectionRoutes } from "./routes/extensions/mcp/personal-mcp-connections.ts";
@@ -472,6 +469,7 @@ import {
 } from "./storage-counter-check.ts";
 import { installedToolCatalogView } from "./tool-catalogs.ts";
 import { startTelemetryIngest } from "./tracing-startup.ts";
+import { refuseUnseenAgents } from "./unseen-agents.ts";
 import { wireUsageRoutes } from "./usage-wiring.ts";
 import { workerReportRoutes } from "./worker-report-routes.ts";
 
@@ -793,7 +791,7 @@ const usage = createUsageService({
     ...(await installationConfig.workerLimits()),
   }),
 });
-const { pendingRequests, stoppedWaits } = wireInbox(db, authorization);
+const { pendingRequests, ...inboxNotices } = wireInbox(db, authorization);
 const members = createMemberService({
   authorization,
   store: createPostgresMemberStore(db),
@@ -826,7 +824,7 @@ const conversationConsole = conversationConsoleRoutes({
   agents: agentStore,
   catalog,
   postTexts: slackPostTexts,
-  stoppedWaits,
+  ...inboxNotices,
   deletionRecords,
   channels: slackStartChannels,
 });
@@ -878,6 +876,7 @@ const installationConfigAdmin = createInstallationConfigAdmin({
   store: installationConfigStore,
   sessionArchive: sessionArchiveStatusOf(checkpointStorage),
   liveRuntimes: () => runtimeEnrollment.live(),
+  isolation: () => installed,
 });
 const lostCheckpointNoticesAdmin = createLostCheckpointNoticesAdmin({
   authorization,
@@ -1286,18 +1285,14 @@ const settingsDocumentStore = createPostgresSettingsDocumentStore(
   db,
   secretKey,
 );
-// The write already committed; the periodic refresh picks it up if this fails.
-const rereadSettings = () =>
-  catalogRegistry.refresh().catch((error: unknown) => {
-    logger.warn("Installation settings could not be reread after a write", {
-      error_name: error instanceof Error ? error.name : typeof error,
-    });
-  });
-const settingsDocument = createSettingsDocumentService({
+const rereadSettings = rereadOf(catalogRegistry, logger);
+const settingsTransfer = wireSettingsTransfer({
+  db,
   authorization,
   store: settingsDocumentStore,
   reread: rereadSettings,
-  repositoryNetwork: connectionNetwork,
+  network: connectionNetwork,
+  objectStoreUrl,
 });
 const settingsConsole = createSettingsConsoleService({
   authorization,
@@ -1333,12 +1328,12 @@ carryOperatorPrivateOnStart({
   },
   mcpServers: {
     rows: () => workspaceMcpStore.unjudged(),
-    carry: (workspaceId, serverId) =>
-      workspaceMcpStore.carryOperatorPrivate(workspaceId, serverId),
+    carry: workspaceMcpStore.carryOperatorPrivate,
   },
   // The same for repositories' git hosts.
   repositories: createRepositoryNetworkCarry(db),
 });
+void workspaceMcp.readUnreadAgentTools();
 const agentAdmins = createAgentAdminService({
   authorization,
   store: createPostgresAgentAdminStore(db),
@@ -1581,7 +1576,7 @@ const outcomeRefresher = createOutcomeRefresher({
   resolver: githubResolver,
   logger,
 }).start();
-const waitReads = startWaitReads(db, github, slackChannelMembers, logger);
+const dueReads = startDueReads(db, github, slackChannelMembers, logger);
 // A replica judges sessions with new evidence; only it writes achievements.
 const achievementJudgments = createPostgresAchievementJudgments(db);
 const judgmentEgress = createPostgresJudgmentEgress(db);
@@ -2157,7 +2152,7 @@ const app = createApiApp({
     registerPublicInviteRoutes(router, { ...auth, invites: inviteStore });
   },
   registerRoutes: (router) => {
-    refuseDeletedAgents(router, (workspaceId, agentId) =>
+    refuseUnseenAgents(router, authorization, (workspaceId, agentId) =>
       agentDeleted(db, workspaceId, agentId),
     );
     registerAuthRoutes(router, auth);
@@ -2195,7 +2190,7 @@ const app = createApiApp({
     registerCloseRoutes(router, sessions);
     registerReceiptRoutes(router, sessions);
     wireUsageRoutes(router, usage, { db, authorization, catalog, counters });
-    registerInstallationSettingsRoutes(router, settingsDocument);
+    registerInstallationSettingsRoutes(router, settingsTransfer);
     registerSettingsConsoleRoutes(router, settingsConsole);
     registerLoginProviderRoutes(router, providerAdmin);
     registerLoginSettingsRoutes(router, loginSettingsAdmin);
@@ -2391,7 +2386,7 @@ onStopSignals(
       [
         ...pushes.loops,
         { name: "outcome-refresher", close: () => outcomeRefresher.stop() },
-        { name: "wait-reads", close: () => waitReads.stop() },
+        ...dueReads,
         { name: "achievement-judge", close: () => achievementJudge.stop() },
         ...(m1Judgments === undefined
           ? []

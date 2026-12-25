@@ -14,11 +14,13 @@ import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { applyDeletionRecords } from "../apply-deletion-records.ts";
 import { createPostgresDirectMessageReadStore } from "../conversations/direct-message-reads.ts";
+import { createPostgresSessionControl } from "../index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { sessionHidingOf } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { deletionBucket } from "../testing/deletion-bucket.ts";
+import { deliverTurn, testWorkerGateway } from "../testing/gateway.ts";
 import {
   actIn,
   besideAgent,
@@ -30,10 +32,21 @@ import {
   hidingWorld,
   openedSession,
 } from "../testing/hiding.ts";
+import { confirmExecutionGone } from "../testing/launches.ts";
 import { idOf, person } from "../testing/people.ts";
 import { seedSessionCleanup } from "../testing/session-cleanups.ts";
 import { fixtureSessionThread } from "../testing/session-thread.ts";
-import { makeFixtureRelease, releaseAgent } from "../testing/spec-pins.ts";
+import {
+  claimLaunch,
+  executionRow,
+  sampleAppCatalog,
+  sessionRow,
+} from "../testing/sessions.ts";
+import {
+  makeFixtureRelease,
+  releaseAgent,
+  TEST_MODEL,
+} from "../testing/spec-pins.ts";
 import { createPostgresConversationHiding } from "./conversation-hiding.ts";
 import { sessionHeld } from "./emergency-stop-hold.ts";
 
@@ -211,6 +224,35 @@ describe("what was still to run", () => {
     await store.restore({ ...actIn(world, world.admin), hiddenId });
     expect(await state()).toEqual(stopped);
     expect(await sessionHeld(db, mine.sessionId)).toBe(false);
+  });
+
+  test("a session being closed stops its turn at once, and closes as asked", async () => {
+    const { sessionId } = await hidingThread(db, world, thread());
+    const gateway = testWorkerGateway(db, sampleAppCatalog([TEST_MODEL]));
+    const { worker } = await claimLaunch(db, gateway, sessionId);
+    await deliverTurn(gateway, worker);
+    const running = await sessionRow(db, sessionId);
+    const closed = await createPostgresSessionControl(db).closeAtomic({
+      principal: world.member,
+      sessionId,
+      idempotencyKey: randomUUID(),
+      payloadHash: randomUUID(),
+      expectedRevision: running.revision,
+      reason: null,
+      now: new Date(),
+    });
+    expect(closed.outcome).toBe("accepted");
+    await hide(byId(sessionId));
+    const { admissionState, leaseEpoch } = await sessionRow(db, sessionId);
+    expect({ admissionState, leaseEpoch }).toEqual({
+      admissionState: "closing",
+      leaseEpoch: running.leaseEpoch + 1,
+    });
+    const { desiredState } = await executionRow(db, worker.executionId);
+    expect(desiredState).toBe("terminated");
+    await confirmExecutionGone(db, worker.executionId);
+    expect((await sessionRow(db, sessionId)).admissionState).toBe("closed");
+    expect(await hiddenNow(sessionId)).toEqual([true]);
   });
 });
 

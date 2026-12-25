@@ -73,6 +73,7 @@ import { useLeave } from "../services.tsx";
 import {
   deletionRefusalKey,
   keepDeletionFlow,
+  METHOD_UNCONFIRMED,
 } from "./conversation-deletion-flow.ts";
 
 type Shown = {
@@ -525,6 +526,19 @@ function Deletion({ row, conversation, names }: Shown) {
             <AlertTitle>{t("hiddenConversations.refusedTitle")}</AlertTitle>
             <AlertDescription>
               {`${t(failed)} ${t("hiddenConversations.refusedKept")}`}
+              {failed === METHOD_UNCONFIRMED ? (
+                <>
+                  {" "}
+                  <TextLink
+                    underline="always"
+                    href={`${docsSiteUrl(locale)}run-server/self-hosting/recover/#2-로그인-복구-sso-장애`}
+                    target="_blank"
+                    newTabLabel={t("shell.docsNewTab")}
+                  >
+                    {t("hiddenConversations.resetDoc")}
+                  </TextLink>
+                </>
+              ) : null}
             </AlertDescription>
           </Alert>
         ) : null}

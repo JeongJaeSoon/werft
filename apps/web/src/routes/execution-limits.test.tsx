@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import type { ApiClient } from "@werft-ai/client";
 import {
   INSTALLATION_CONFIG,
   INSTALLATION_CONFIG_KEYS,
@@ -7,6 +8,7 @@ import {
   installationConfigEnvOf,
   installationConfigRemovedEnvOf,
 } from "@werft-ai/contracts";
+import { withQueryScope } from "@werft-ai/core";
 import { formatTimestamp } from "@werft-ai/ui";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
 import {
@@ -16,10 +18,12 @@ import {
 } from "../i18n/execution-limits.ts";
 import {
   apiError,
+  auditExport,
   coAdminMe,
   json,
   me,
   memberMe,
+  SCOPE,
 } from "../test-support/fake-api.ts";
 import { appHarness } from "../test-support/render-app.tsx";
 import {
@@ -35,6 +39,7 @@ import {
 } from "./execution-limits-data.ts";
 
 const { renderAt, screen, waitFor, within } = await appHarness();
+const { installationConfigQuery } = await import("./audit-export-status.tsx");
 
 const PAGE = "/settings/workspace/limits";
 const API = "/v1/installation-config";
@@ -66,6 +71,7 @@ const DEFAULTS = {
     }),
   ),
   session_archive: { available: true, reason: null },
+  audit_export: auditExport("off"),
 } as unknown as InstallationConfig;
 
 type Entry = { value?: unknown; saved?: boolean; blocked?: boolean };
@@ -172,7 +178,11 @@ describe("the page", () => {
     ]);
     const groups = {
       ...SECTION_ROWS,
-      keep: [...SECTION_ROWS.keep, ...SECTION_ROWS.history],
+      keep: [
+        ...SECTION_ROWS.keep,
+        ...SECTION_ROWS.history,
+        ...SECTION_ROWS.audit,
+      ],
       advanced: [...SECTION_ROWS.server, ...SECTION_ROWS.trace],
     };
     for (const id of [
@@ -233,6 +243,18 @@ describe("the page", () => {
         ),
       ).toEqual([]);
     }
+  });
+
+  test("the installation's lowest isolation level is read out with nothing to change it", async () => {
+    open({ ...DEFAULTS, lowest_isolation_level: "standard" });
+    const nav = await screen.findByRole("navigation", {
+      name: "이 쪽의 구역",
+    });
+    within(nav).getByRole("link", { name: "실행 격리 수준" });
+    const section = document.getElementById("isolation") as HTMLElement;
+    within(section).getByText("표준");
+    expect(within(section).queryAllByRole("button")).toEqual([]);
+    expect(within(section).queryAllByRole("combobox")).toEqual([]);
   });
 
   test("times and sizes read in the unit a person says them in", async () => {
@@ -469,6 +491,14 @@ describe("changing one value", () => {
 describe("a switch", () => {
   const toggle = () =>
     screen.findByRole("switch", { name: title("closeLinks") });
+
+  test("the thread link switch says a session a person ended is outside it", async () => {
+    open();
+    await toggle();
+    within(await rowOf("closeLinks")).getByText(
+      /사람이 종료한 세션의 연결은 이 설정과 상관없이 끊깁니다/,
+    );
+  });
 
   test("saves at once, only its own key", async () => {
     const { patches } = open();
@@ -835,6 +865,128 @@ describe("rows that only tell", () => {
     expect((await changeButton("archive")).hasAttribute("disabled")).toBe(
       false,
     );
+  });
+});
+
+describe("the audit log's copy", () => {
+  const toggle = () =>
+    screen.findByRole("switch", { name: title("auditExport") });
+  const standing = (
+    ...status: Parameters<typeof auditExport>
+  ): InstallationConfig => ({
+    ...config({ audit_export_enabled: { value: true, saved: true } }),
+    audit_export: auditExport(...status),
+  });
+  const row = async () => (await rowOf("auditExport")).textContent;
+
+  test("off by default, says nothing of how it stands, and turning it on sends only its key", async () => {
+    const { patches } = open();
+    const control = await toggle();
+    expect(control.getAttribute("aria-checked")).toBe("false");
+    expect(await row()).not.toContain("사본을 만들고");
+    await (await setupUser()).click(control);
+    await waitFor(() =>
+      expect(control.getAttribute("aria-checked")).toBe("true"),
+    );
+    expect(patches()).toEqual([{ audit_export_enabled: true }]);
+  });
+
+  test("without file storage it cannot be turned on, and the row says why", async () => {
+    open({
+      ...DEFAULTS,
+      audit_export: auditExport("unavailable", {
+        reason: "object_store_disabled",
+      }),
+    });
+    expect(await toggle()).toHaveProperty("disabled", true);
+    expect(await row()).toContain(
+      "파일 저장소가 꺼져 있어(CHECKPOINT_OBJECT_STORE=disabled) 켤 수 없습니다.",
+    );
+  });
+
+  test("running, it says exactly how many records wait, that earlier ones are still read, the last copy, and a storage that locks nothing", async () => {
+    open(
+      standing("running", {
+        waiting_rows: 12345,
+        oldest_waiting_at: "2026-12-25T01:00:00.000Z",
+        reading_earlier_rows: true,
+        last_uploaded_at: "2026-12-25T02:00:00.000Z",
+        object_lock: false,
+      }),
+    );
+    await toggle();
+    const text = await row();
+    for (const part of [
+      "사본을 만들고 있습니다.",
+      "12,345건",
+      formatTimestamp("2026-12-25T01:00:00.000Z", "ko"),
+      "더 늘 수 있습니다",
+      formatTimestamp("2026-12-25T02:00:00.000Z", "ko"),
+      "잠그지 않습니다",
+    ])
+      expect(text).toContain(part);
+  });
+
+  test.each([
+    ["object_store_failed", "저장한 것을 확인하지 못했습니다"],
+    ["key_missing", "내보내기 키가 없습니다"],
+    ["key_differs", "데이터베이스의 것과 다릅니다"],
+    ["object_store_disabled", "파일 저장소 설정이 꺼져 있습니다"],
+    ["rows_failed", "데이터베이스에서 기록을 읽지 못했거나"],
+  ] as const)(
+    "stopped by %s, it says since when and why",
+    async (reason, why) => {
+      open(
+        standing("stopped", {
+          reason,
+          stopped_since: "2026-12-25T01:00:00.000Z",
+          waiting_rows: 3,
+          oldest_waiting_at: "2026-12-25T01:00:00.000Z",
+        }),
+      );
+      await toggle();
+      const notice = within(await rowOf("auditExport")).getByRole("status");
+      expect(notice.textContent).toContain(
+        `${formatTimestamp("2026-12-25T01:00:00.000Z", "ko")}부터`,
+      );
+      expect(notice.textContent).toContain(why);
+      expect(notice.textContent).toContain("3건");
+    },
+  );
+
+  test("with no word from the reconciler it says to look there", async () => {
+    open(standing("waiting"));
+    await toggle();
+    expect(await row()).toContain("첫 사본을 만들 차례를 기다립니다");
+  });
+
+  // A read writes an audit row, so an open page would keep the copy busy.
+  test("the settings are read again by themselves only until the first copy is reported", () => {
+    const { refetchInterval } = installationConfigQuery(
+      withQueryScope({} as ApiClient, SCOPE),
+    );
+    if (typeof refetchInterval !== "function") throw new Error("no function");
+    const every = (data?: InstallationConfig) =>
+      refetchInterval({ state: { data } } as Parameters<
+        typeof refetchInterval
+      >[0]);
+    const checked_at = "2026-12-25T01:00:00.000Z";
+    expect(every(standing("waiting", { checked_at: null }))).toBe(15_000);
+    for (const data of [
+      undefined,
+      DEFAULTS,
+      standing("waiting", { checked_at }),
+      standing("running", { checked_at }),
+      standing("stopped", { checked_at, reason: "key_missing" }),
+    ])
+      expect(every(data)).toBe(false);
+  });
+
+  test("an API older than it shows no section for it", async () => {
+    const { audit_export: _, audit_export_enabled: __, ...older } = DEFAULTS;
+    open(older as InstallationConfig, {}, "ko", "warn");
+    await rowOf("archive");
+    expect(screen.queryByText("감사 기록 사본")).toBeNull();
   });
 });
 

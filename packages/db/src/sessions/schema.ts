@@ -1,4 +1,5 @@
 import {
+  type AnswerChannelsRead,
   BOUNDARY_STOP_REASON_VALUES,
   type BoundaryStopReason,
   GITHUB_POLICY_SOURCE_VALUES,
@@ -6,6 +7,7 @@ import {
   GITHUB_REVIEW_OUTCOME_STATE_VALUES,
   KILL_RECEIPT_OPERATIONS,
   MEMORY_ACCESS_VALUES,
+  type OwnAccountSignIn,
   PAUSE_REASON_VALUES,
   type PlatformPrompt,
   SESSION_OUTCOME_CHECK_ERROR_VALUES,
@@ -279,6 +281,9 @@ export const sessions = pgTable(
     // The Slack channels whose posts it was told of, by id alone, on a session
     // closed to guests. Null there: which ones is not known.
     toldChannelIds: text("told_channel_ids").array(),
+    // The channels a search found posts in that the session was started with,
+    // and when. Never what a post said.
+    foundBySearch: jsonb("found_by_search").$type<AnswerChannelsRead>(),
     // The spec this session runs: its release's `spec_source` with the
     // session's own model, and what it derives. The release stays immutable;
     // a model move rewrites these four with `model` in one statement. Same
@@ -659,6 +664,9 @@ export const turns = pgTable(
     // before that allow is answered (forward-allowed-turn.ts); written once.
     // Null when none was let out, and on turns from before the column.
     forwardAllowedAt: timestamp("forward_allowed_at", { withTimezone: true }),
+    // The MCP servers its person was told under it to sign in to again
+    // (release-follow.ts), with the connection each was told of. Null: none.
+    signInAgain: jsonb("sign_in_again").$type<OwnAccountSignIn[]>(),
   },
   (table) => [
     check(
@@ -1467,32 +1475,3 @@ export const turnContinuations = pgTable("turn_continuations", {
     .unique()
     .references(() => turns.id, { onDelete: "cascade" }),
 });
-
-// What a stop did, under the key of the request that asked for it: a retry
-// of that request replays it, so it never cancels or interrupts later work.
-export const sessionStops = pgTable(
-  "session_stops",
-  {
-    sessionId: uuid("session_id")
-      .notNull()
-      .references(() => sessions.id, { onDelete: "cascade" }),
-    idempotencyKey: text("idempotency_key").notNull(),
-    // Which request the row replays: a key used for one is a conflict for
-    // the other.
-    kind: text({ enum: ["stop", "restart"] })
-      .notNull()
-      .default("stop"),
-    cancelled: integer().notNull(),
-    // The turn sequence the stop interrupted; null when none was running.
-    runningTurnId: text("running_turn_id"),
-    // Whoever asked, when they may not control the session: the stop took
-    // their own queued input alone. Null: it took all there was.
-    ownInputOf: uuid("own_input_of"),
-    // Whether that stop left turns queued that they did not ask for.
-    othersWait: boolean("others_wait").notNull().default(false),
-    createdAt: timestamp("created_at", { withTimezone: true })
-      .notNull()
-      .defaultNow(),
-  },
-  (table) => [primaryKey({ columns: [table.sessionId, table.idempotencyKey] })],
-);

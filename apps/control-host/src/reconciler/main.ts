@@ -42,6 +42,8 @@ import {
   runWaitWakes,
   settleEndedAttemptExchanges,
   settleExpiredJudgmentExchanges,
+  settleSessionEndings,
+  settleStaleStatuses,
   sweepSlackPostAuthors,
   syncHandOffClosing,
   unknownBudgetByAccount,
@@ -64,6 +66,7 @@ import { withRoleDatabase } from "../job-database.ts";
 import { judgmentBufferDiskBytesFromEnv } from "../judgment-buffer-disk.ts";
 import { roleLogger } from "../role-logger.ts";
 import { installationConfigOf } from "../wiring/installation-config.ts";
+import { createAuditExportStep } from "./audit-export.ts";
 import {
   runDeadUnknownBudgetSettle,
   runUnknownBudgetReport,
@@ -81,6 +84,7 @@ import {
   runReconciler,
 } from "./reconcile.ts";
 import { runRuntimeExpiry } from "./runtime-expiry.ts";
+import { runSessionEndingPass } from "./session-endings.ts";
 import {
   runSessionForkCopy,
   sessionForkCopyOver,
@@ -96,6 +100,8 @@ import { runWaitWakePass } from "./wait-wakes.ts";
 // the job pool's 10s.
 const TOOL_CALL_BATCH_SIZE = 5_000;
 const TOOL_CALL_BUDGET_MS = 10_000;
+// The rest are looked at in the next pass, the longest due first.
+const SESSION_ENDINGS_A_PASS = 100;
 // Sign-in keys can be made faster than one batch a pass deletes.
 const AUTH_ATTEMPT_PURGE_BUDGET_MS = 2_000;
 const EARLIER_DELETES_BUDGET_MS = 5_000;
@@ -105,6 +111,7 @@ const purgeProcessedPayloads = processedSlackInboundPayloadPurge({
   budgetMs: 2_000,
   restMs: 24 * 60 * 60_000,
 });
+const runAuditExport = createAuditExportStep();
 
 /**
  * Whether this pass only reports: `--dry-run` makes it one whatever the
@@ -248,6 +255,12 @@ export async function reconcilerPass(
     dryRun,
     wake: (onError) => runWaitWakes(db, onError),
   });
+  await runSessionEndingPass({
+    logger,
+    dryRun,
+    settle: (onError) =>
+      settleSessionEndings(db, { limit: SESSION_ENDINGS_A_PASS, onError }),
+  });
   await runSharedTakeoverRelease({
     logger,
     dryRun,
@@ -303,6 +316,13 @@ export async function reconcilerPass(
     dryRun,
     logger,
     addUp: (options) => addUpModelCallDays(db, options),
+  });
+  await runAuditExport({
+    db,
+    dryRun,
+    enabled: () => installationConfigOf(db, logger).get("audit_export_enabled"),
+    environment,
+    logger,
   });
   // Last: it may spend its whole budget on one large object.
   await runSessionForkCopy({
@@ -386,6 +406,15 @@ export function reconcileOnce(
     parkDue: (options) => parkDueRequests(db, options),
     expireParked: (options) => expireParkedGroups(db, options),
     remindParked: (options) => remindParkedGroups(db, options),
+    settleStatuses: (options) =>
+      settleStaleStatuses(db, {
+        ...options,
+        onError: (sessionId, error) =>
+          logger.warn("Session status not settled", {
+            session_id: sessionId,
+            error: String(error),
+          }),
+      }),
     announceInputReturns: (options) => announceLapsedInputWaits(db, options),
     deleteExpiredWebSessions: (options) =>
       deleteExpiredWebSessions(db, options),

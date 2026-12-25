@@ -24,6 +24,7 @@ import {
 } from "@werft-ai/ui";
 import {
   ArrowLeft,
+  ArrowLeftRight,
   Book,
   BookOpen,
   Bot,
@@ -123,6 +124,7 @@ type NavPath =
   | "/settings/workspace/mcp-servers"
   | "/settings/workspace/network-access"
   | "/settings/workspace/skills"
+  | "/settings/workspace/transfer"
   | "/account"
   | "/my-sessions";
 
@@ -366,6 +368,11 @@ export function useWorkspaceSettingsNavGroups(): readonly NavGroup[] {
           to: "/settings/workspace/network-access",
           label: "networkAccess.nav",
           icon: Globe,
+        },
+        installationManage && {
+          to: "/settings/workspace/transfer",
+          label: "settingsTransfer.title",
+          icon: ArrowLeftRight,
         },
       ),
     },

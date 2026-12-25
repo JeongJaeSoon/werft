@@ -4,6 +4,7 @@ import { costUsdSchema } from "../domain/cost.ts";
 import { routineScheduleSchema } from "../domain/routine-schedule.ts";
 import {
   agentIdSchema,
+  namedPeopleSchema,
   opaqueCursorSchema,
   paginationQuerySchema,
   receiptIdSchema,
@@ -11,7 +12,8 @@ import {
   timestampSchema,
   userIdSchema,
 } from "../shared/index.ts";
-import { messageInputSchema, sessionTitleSchema } from "./session.ts";
+import { messageInputSchema } from "../shared/message-text.ts";
+import { sessionTitleSchema } from "./session.ts";
 
 // Routines from the console: an agent's task on a schedule, in a Slack
 // channel of its install. Calendar dates, time zones and schedules that can
@@ -353,6 +355,7 @@ export type GetRoutineQuery = z.infer<typeof getRoutineQuerySchema>;
 export const routineDetailSchema = z
   .object({
     routine: routineSchema,
+    people: namedPeopleSchema,
     runs: z.array(routineRunSchema),
     next_cursor: opaqueCursorSchema.nullable(),
     this_month: z

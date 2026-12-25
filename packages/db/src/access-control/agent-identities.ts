@@ -11,6 +11,7 @@ import type {
 import { receiptActorOf } from "@werft-ai/platform";
 import { and, asc, desc, eq, isNull, type SQL, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
+import { turnOffAccountIfRelinked } from "../agents/index.ts";
 import { UUID } from "../control-shared.ts";
 import { DB_NOW } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
@@ -84,6 +85,7 @@ async function writeReceipt(
   principal: Principal,
   operation: "link_agent_identity" | "revoke_agent_identity",
   identity: AgentIdentityRecord,
+  changed: { agent_account_public_channels?: false } = {},
 ): Promise<string> {
   const id = randomUUID();
   await insertPrincipalReceipt(tx, principal, {
@@ -105,6 +107,7 @@ async function writeReceipt(
       bot_user_id: identity.externalPrincipalId,
       credential_ref: identity.credentialRef,
       revision: identity.revision,
+      ...changed,
     },
   });
   return id;
@@ -154,7 +157,7 @@ async function link(
       .from(agents)
       .where(and(eq(agents.id, agentId), eq(agents.workspaceId, workspaceId)))
       .limit(1)
-      .for("key share");
+      .for("no key update");
     if (!agent || agent.status === "archived") {
       return { outcome: "agent_not_found" };
     }
@@ -209,6 +212,7 @@ async function link(
     if (bound === "ref_in_use") {
       return { outcome: "credential_ref_in_use" };
     }
+    const turnedOff = await turnOffAccountIfRelinked(tx, agentId);
     await tx.insert(agentIdentities).values({
       id,
       workspaceId,
@@ -227,6 +231,7 @@ async function link(
       input.principal,
       "link_agent_identity",
       identity,
+      turnedOff ? { agent_account_public_channels: false } : {},
     );
     return { outcome: "linked", identity, receiptId };
   });

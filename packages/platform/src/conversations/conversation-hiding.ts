@@ -345,6 +345,7 @@ export function createConversationHidingService(deps: {
         case "sender_changed":
         case "other_account":
         case "already_used":
+        case "method_unconfirmed":
           return change.outcome;
         case "sessions_changed":
           throw new SessionServiceError(

@@ -18,6 +18,7 @@ import {
   Text,
 } from "@werft-ai/ui";
 import { useEffect, useId, useState } from "react";
+import { useHasPermission } from "../../auth/guard.tsx";
 import { LoadFailure } from "../../components/load-failure.tsx";
 import { useI18n } from "../../i18n/i18n.tsx";
 import {
@@ -185,6 +186,7 @@ export function RepositoryList({
   readonly toggles: ReturnType<typeof useRepositoryToggles>;
 }) {
   const { t } = useI18n();
+  const admin = useHasPermission("workspace.manage");
   const idBase = useId();
   const { client } = useWerft();
   const [installation, setInstallation] = useState<number | undefined>();
@@ -235,7 +237,7 @@ export function RepositoryList({
   );
   const unavailable = own
     ? null
-    : installedUnavailableKey(list.data?.unavailable ?? null);
+    : installedUnavailableKey(list.data?.unavailable ?? null, admin);
 
   return (
     <div className="flex flex-col gap-3">
@@ -260,7 +262,14 @@ export function RepositoryList({
         <EmptyState
           framed
           size="sm"
-          title={t("agentGitHub.repositoriesNone")}
+          title={
+            admin
+              ? `${t("agentGitHub.repositoriesNone")} ${t("agentGitHub.repositoriesNoneNext")}`
+              : // The notice above already says whom to ask.
+                unavailable
+                ? t("agentGitHub.repositoriesNone")
+                : `${t("agentGitHub.repositoriesNone")} ${t("agentGitHub.askAdmin")}`
+          }
         />
       ) : (
         <TableContainer label={t("github.repos.title")} framed>

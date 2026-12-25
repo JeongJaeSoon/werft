@@ -11,6 +11,7 @@ import { agentEmergencyStopEn } from "./agent-emergency-stop.ts";
 import { agentFollowUpsEn } from "./agent-follow-ups.ts";
 import { agentGitHubEn } from "./agent-github.ts";
 import { agentInstructionsEn } from "./agent-instructions.ts";
+import { agentIsolationEn } from "./agent-isolation.ts";
 import { agentListEn } from "./agent-list.ts";
 import { agentMemoryEn } from "./agent-memory.ts";
 import { agentNewEn } from "./agent-new.ts";
@@ -24,6 +25,7 @@ import { agentSkillsEn } from "./agent-skills.ts";
 import { agentSlackEn } from "./agent-slack.ts";
 import { agentUsageEn } from "./agent-usage.ts";
 import { apiKeysEn } from "./api-keys.ts";
+import { auditExportEn } from "./audit-export.ts";
 import { auditLogEn } from "./audit-log.ts";
 import { auditViewEn } from "./audit-view.ts";
 import { authEn } from "./auth.ts";
@@ -51,6 +53,7 @@ import { modelsEn } from "./models.ts";
 import { networkAccessEn } from "./network-access.ts";
 import { outputsEn } from "./outputs.ts";
 import { permissionsEn } from "./permissions.ts";
+import { personalMcpEn } from "./personal-mcp.ts";
 import { preferencesEn } from "./preferences.ts";
 import { rosterEn } from "./roster.ts";
 import { runtimePackagesEn } from "./runtime-packages.ts";
@@ -58,6 +61,7 @@ import { sessionCleanupsEn } from "./session-cleanups.ts";
 import { sessionListEn } from "./session-list.ts";
 import { sessionTaskEn } from "./session-task.ts";
 import { settingsEn } from "./settings.ts";
+import { settingsTransferEn } from "./settings-transfer.ts";
 import { shellEn } from "./shell.ts";
 import { skillLibraryEn } from "./skill-library.ts";
 import { skillRepositoriesEn } from "./skill-repositories.ts";
@@ -224,7 +228,7 @@ export const slackEn = {
   "slack.appMenu": "Slack app menu",
   "slack.proactive": "Propose first",
   "slack.proactive.sentence.mixed":
-    "This agent proposes first in {proposing}, and answers only when called in {calling}.",
+    "Channels where it proposes first: {proposing}. Channels where it answers only when called: {calling}.",
   "slack.proactive.sentence.allProposing":
     "This agent proposes first in every connected channel.",
   "slack.proactive.sentence.allCalling":
@@ -239,7 +243,6 @@ export const slackEn = {
     "This agent proposes first in no channel. When called, it still answers.",
   "slack.proactive.unavailable":
     "This install has no conversation runtime, so Propose first cannot be turned on.",
-  "slack.proactive.more": "{names} and {count} more",
   "slack.proactive.offNote":
     "Off makes every channel the same as 'answer only when called'. Work already started and answers being waited for carry on.",
   "slack.proactive.threadNote":
@@ -441,7 +444,7 @@ export const slackEn = {
   "slack.emergencyStop.byUnknown": "Stopped at {at}. Reason: {reason}",
   "slack.emergencyStop.title": "Emergency stop in {channel}",
   "slack.emergencyStop.description":
-    "Stops what the agent is doing in this channel at once and turns the channel off. Work under way is cut off, and posts not sent yet are cancelled. The channel is told that an admin stopped the agent. A connection an admin had turned off stays off when the stop is lifted.",
+    "Stops what the agent is doing in this channel at once and turns the channel off. Work under way is cut off, and posts not sent yet are cancelled. The channel is told that an agent admin or an admin stopped the agent. A connection turned off on its own stays off when the stop is lifted.",
   "slack.emergencyStop.reason": "Reason",
   "slack.emergencyStop.reasonHint": "Kept in the audit log.",
   "slack.emergencyStop.reasonRequired": "Enter a reason.",
@@ -502,7 +505,9 @@ export const en: Record<MessageKey, string> = {
   ...agentSettingsEn,
   ...agentReleasesEn,
   ...agentDockerEn,
+  ...agentIsolationEn,
   ...agentPackagesEn,
+  ...settingsTransferEn,
   ...agentOverviewEn,
   ...agentAdminsEn,
   ...agentBudgetEn,
@@ -515,6 +520,7 @@ export const en: Record<MessageKey, string> = {
   ...sessionListEn,
   ...flowEn,
   ...linkedEn,
+  ...personalMcpEn,
   ...loginMethodsEn,
   ...loginProvidersEn,
   ...loginSessionsEn,
@@ -523,6 +529,7 @@ export const en: Record<MessageKey, string> = {
   ...executionLimitsEn,
   ...budgetZeroEn,
   ...slackApprovalsEn,
+  ...auditExportEn,
   ...auditLogEn,
   ...auditViewEn,
   ...outputsEn,

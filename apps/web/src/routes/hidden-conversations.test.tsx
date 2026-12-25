@@ -736,6 +736,11 @@ describe("한 대화와 삭제", () => {
       ],
       [
         "?code=c1&state=flow-1",
+        refused(403, "FORBIDDEN", "method_unconfirmed"),
+        /연결을 끊고 다시 연결하면 확인됩니다.*서버에서 비밀번호를 다시 정하는 방법/,
+      ],
+      [
+        "?code=c1&state=flow-1",
         refused(404, "NOT_FOUND"),
         /그 사이 이 대화의 상태가 바뀌었습니다/,
       ],

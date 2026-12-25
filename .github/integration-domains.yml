@@ -91,7 +91,7 @@ domains:
     shards: 6
     weights:
       packages/db/src/conversations/conversation-turn-queue.test.ts: 64
-      packages/db/scripts/restack-migration.test.ts: 62
+      packages/db/src/migration-order.integration.test.ts: 60
       packages/db/src/waits/wait-store.test.ts: 53
       packages/db/src/conversations/unasked-turns.test.ts: 47
       packages/db/src/app-role-audit.test.ts: 46
@@ -214,6 +214,7 @@ domains:
       - packages/client/
       - packages/storage/
       - docs/api/
+      - docs/architecture/settings.md
       - docs/openapi.json
       - deploy/helm/werft/values-aws.example.yaml
       - infra/compose.core.yml
@@ -447,6 +448,7 @@ domains:
       - packages/adapters/execution/local-docker/src/egress.
       - tests/credential-routes.
       - tests/package-routes.
+      - tests/mcp-session-renewal.
       - tests/sdk-egress-proxy.
       - tests/address-report-retries.
       - tests/egress-denial-memory.
@@ -569,6 +571,7 @@ domains:
       - tests/kind-smoke.
       - tests/kind-measure.
       - tests/local-sh.
+      - tests/migration-recheck.
       - tests/pages-target.
       - tests/pages-workflow.
       - tests/prepare-xfs.
@@ -732,6 +735,7 @@ domains:
       - packages/core/src/bundle-budget.test.ts
       - tests/a0-deferred-paths.
       - tests/a2-fragments.
+      - tests/agent-cost-window.
       - tests/architecture.
       - tests/bundle-total.
       - tests/codex-purge-setting.
@@ -763,6 +767,7 @@ domains:
       - tests/permission-results.
       - tests/receipt-agent-refs.
       - tests/receipt-writes.
+      - tests/schema-descriptions.
       - tests/server-auth-wiring.
       - tests/server-file-read.
       - tests/server-heartbeat-wiring.

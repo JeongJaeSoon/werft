@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import type { Database } from "@werft-ai/db";
 import * as schema from "@werft-ai/db";
+import { seedLoginProvider } from "@werft-ai/db/testing/login-provider";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import { memberNoticeWorld } from "./test-support/member-notices.ts";
@@ -38,9 +39,24 @@ test("a transfer reaches both people, and a revoke the key's owner, once each", 
   expect(texts).toHaveLength(2);
   expect(texts.join("\n")).toContain("박하린 님이 한빛랩의 프라이머리 오너를");
   const revoked = texts.find((text) => text.includes("API 키")) ?? "";
-  expect(revoked).toContain("관리자가 회원님의 API 키(“배포 스크립트”)");
+  expect(revoked).toContain("어드민이 회원님의 API 키(“배포 스크립트”)");
   expect(revoked).not.toContain("박하린");
   expect(revoked).not.toContain("글로 적은 까닭");
+});
+
+test("a way to sign in connected to an account reaches its person alone", async () => {
+  const w = await world(db);
+  const provider = await seedLoginProvider(db, {
+    issuer: "https://keycloak.example.invalid",
+    displayName: "Keycloak",
+  });
+  expect((await w.connectLogin(provider)).outcome).toBe("linked");
+  await step(db);
+  await step(db);
+  expect(w.told(w.to).map((message) => message.text)).toEqual([
+    expect.stringContaining("새 로그인 수단(Keycloak)이 연결되었습니다"),
+  ]);
+  expect(w.told(w.from)).toEqual([]);
 });
 
 test("a transfer finishes while Slack keeps a send waiting", async () => {

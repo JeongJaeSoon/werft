@@ -32,6 +32,7 @@ import { losingText, UsingAgentsSection } from "../components/using-agents.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
 import { useLeave } from "../services.tsx";
 import { markMcpSignIn } from "./mcp-sign-in-mark.ts";
+import { ConnectImported, uncheckedState } from "./workspace-mcp-connect.tsx";
 import {
   authName,
   CONNECTION_KINDS,
@@ -123,6 +124,7 @@ function Server({ server }: { readonly server: ListedMcpServer }) {
   };
 
   const { name, connection } = server;
+  const unchecked = server.unchecked === true;
   const oauth = server.auth_kind === "oauth";
   const noCredential = server.auth_kind === "none";
   const supported = oauth || noCredential || server.auth_kind === "bearer";
@@ -138,6 +140,9 @@ function Server({ server }: { readonly server: ListedMcpServer }) {
     takesOauth &&
     server.oauth?.dcr_supported === false &&
     !server.oauth.client_id;
+
+  const setsClient =
+    takesOauth && (manualClient || server.oauth?.dcr_supported === false);
 
   const [held, leaveFor] = useLeave();
   const start = useMutation<void, ApiError>({
@@ -270,8 +275,14 @@ function Server({ server }: { readonly server: ListedMcpServer }) {
       <SettingsSection
         title={t("workspaceMcp.connection")}
         badge={
-          <Badge variant={MCP_STATE_BADGE[connection.state]}>
-            {t(`workspaceMcp.state.${connection.state}`)}
+          <Badge
+            variant={unchecked ? "amber" : MCP_STATE_BADGE[connection.state]}
+          >
+            {t(
+              unchecked
+                ? uncheckedState(server)
+                : `workspaceMcp.state.${connection.state}`,
+            )}
           </Badge>
         }
         rows={
@@ -284,7 +295,11 @@ function Server({ server }: { readonly server: ListedMcpServer }) {
               title={t("workspaceMcp.column.auth")}
               description={authName(t, server.auth_kind)}
               actions={
-                supported && workspaceOn && !noCredential ? (
+                unchecked ? (
+                  supported ? (
+                    <ConnectImported server={server} onOutcome={setOutcome} />
+                  ) : null
+                ) : supported && workspaceOn && !noCredential ? (
                   <>
                     {oauth ? (
                       <RowAction
@@ -346,9 +361,11 @@ function Server({ server }: { readonly server: ListedMcpServer }) {
               meta={
                 <Text as="span" variant="meta" className="wrap-anywhere">
                   {[
-                    t("workspaceMcp.tools", {
-                      count: String(server.tools.length),
-                    }),
+                    unchecked
+                      ? t("workspaceMcp.unchecked.toolsUnread")
+                      : t("workspaceMcp.tools", {
+                          count: String(server.tools.length),
+                        }),
                     server.tools_skipped > 0
                       ? t("workspaceMcp.toolsSkipped", {
                           count: String(server.tools_skipped),
@@ -368,13 +385,17 @@ function Server({ server }: { readonly server: ListedMcpServer }) {
           </>
         }
       >
-        <Notices
-          server={server}
-          supported={supported}
-          workspaceOn={workspaceOn}
-          needsClient={needsClient}
-          manualClient={manualClient}
-        />
+        {unchecked ? (
+          <Text variant="sub">{t("workspaceMcp.unchecked.notice")}</Text>
+        ) : (
+          <Notices
+            server={server}
+            supported={supported}
+            workspaceOn={workspaceOn}
+            needsClient={needsClient}
+            manualClient={manualClient}
+          />
+        )}
       </SettingsSection>
       {supported && connected ? (
         <SettingsSection
@@ -432,28 +453,29 @@ function Server({ server }: { readonly server: ListedMcpServer }) {
         </SettingsSection>
       ) : null}
       <UsingAgentsSection agents={server.agents} />
-      {supported && !noCredential ? (
+      {supported && !noCredential && (!unchecked || setsClient) ? (
         <SettingsSection
           title={t("workspaceMcp.how")}
           rows={
             <>
-              <SettingRow
-                title={t("workspaceMcp.accepted")}
-                description={accepted
-                  .map((kind) => authName(t, kind))
-                  .join(" · ")}
-                actions={
-                  <RowAction
-                    disabled={busy}
-                    aria-label={t("workspaceMcp.acceptedFor", { name })}
-                    onClick={opens("accepted")}
-                  >
-                    {t("workspaceMcp.change")}
-                  </RowAction>
-                }
-              />
-              {takesOauth &&
-              (manualClient || server.oauth?.dcr_supported === false) ? (
+              {unchecked ? null : (
+                <SettingRow
+                  title={t("workspaceMcp.accepted")}
+                  description={accepted
+                    .map((kind) => authName(t, kind))
+                    .join(" · ")}
+                  actions={
+                    <RowAction
+                      disabled={busy}
+                      aria-label={t("workspaceMcp.acceptedFor", { name })}
+                      onClick={opens("accepted")}
+                    >
+                      {t("workspaceMcp.change")}
+                    </RowAction>
+                  }
+                />
+              )}
+              {setsClient ? (
                 <SettingRow
                   title={t("workspaceMcp.clientTitle", { name })}
                   description={
@@ -474,7 +496,7 @@ function Server({ server }: { readonly server: ListedMcpServer }) {
                   }
                 />
               ) : null}
-              {layers ? (
+              {layers && !unchecked ? (
                 <SettingRow
                   title={t("workspaceMcp.layers")}
                   description={layersText(t, layers)}
@@ -493,7 +515,7 @@ function Server({ server }: { readonly server: ListedMcpServer }) {
           }
         />
       ) : null}
-      {supported ? (
+      {supported && !unchecked ? (
         <WorkspaceMcpTools
           server={server}
           busy={busy}

@@ -208,6 +208,14 @@ async function fill(s: Seeded, options = { thread: true }): Promise<void> {
     VALUES (${id}, 1, 2, ${`session-archive/${sessionId}/1`}, 'v1',
       ${randomBytes(32).toString("hex")}, 2, 700, now(), now())`);
 
+  const endedBy = await receipt(ownerId);
+  await db.execute(sql`
+    INSERT INTO session_endings (receipt_id, session_id, open_push_ids)
+    VALUES (${endedBy}::uuid, ${id}, '{}')`);
+  await db.execute(sql`
+    INSERT INTO session_ending_notices (receipt_id, user_id, asked_as, way)
+    VALUES (${endedBy}::uuid, gen_random_uuid(), 'requester', 'inbox')`);
+
   // Usage: two calls the provider billed, three tool calls, one of them
   // denied by a person.
   const worker = createPostgresWorkerUnitOfWork(db);
@@ -523,6 +531,9 @@ const ROWS_OF: Partial<Record<keyof typeof PURGED_BY, (s: Seeded) => SQL>> = {
   worker_launches: (s) => sql`session_id = ${s.sessionId}::uuid
     OR execution_id = ${s.executionId}`,
   memory_mounts: (s) => sql`attempt_id = ${s.attemptId}`,
+  session_ending_notices: (s) => sql`receipt_id IN (
+    SELECT e.receipt_id FROM session_endings e
+    WHERE e.session_id = ${s.sessionId}::uuid)`,
 };
 
 /** The session's rows in each purged table. */

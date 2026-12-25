@@ -19,6 +19,12 @@ export type MemberNotice =
       kind: "primary_owner_given";
       facts: { to_name: string; by: "self" | "operator" };
     }
+  /**
+   * A way to sign in was connected to the person's account, or removed from
+   * it. `method`: the sign-in service's name, null for the password.
+   */
+  | { kind: "login_method_linked"; facts: { method: string | null } }
+  | { kind: "login_method_unlinked"; facts: { method: string | null } }
   /** Another person took the app out: its last notice, to the primary owner. */
   | { kind: "app_disconnected"; facts: { by_name: string } }
   /** To the primary owner. No `requester_name`: no person asked for the work. */
@@ -63,6 +69,8 @@ const KINDS: Record<MemberNotice["kind"], true> = {
   api_key_revoked: true,
   primary_owner_received: true,
   primary_owner_given: true,
+  login_method_linked: true,
+  login_method_unlinked: true,
   app_disconnected: true,
   conversation_hidden: true,
   conversation_hidden_yours: true,

@@ -347,10 +347,12 @@ describe("slackInboxPassSettings", () => {
       const store = createPostgresInstallationConfigStore(db);
       await store.importValue("slack_input_hold_sec", 120);
       await store.importValue("slack_task_reply_wait_sec", 45);
+      await store.importValue("slack_close_links", false);
       const logger = createLogger({ sinks: [] });
       const config = installationConfigOf(db, logger);
-      expect(await slackInboxPassSettings(config)).toEqual({
+      expect(await slackInboxPassSettings(config, logger)).toEqual({
         taskReplyWaitMs: 45_000,
+        closeLinks: false,
       });
       expect(
         (await slackOutboxPassSettings(config, slackRoleSettings(), logger))
@@ -361,16 +363,17 @@ describe("slackInboxPassSettings", () => {
     }
   });
 
-  test("a reply wait that cannot be read is none", async () => {
+  test("settings that cannot be read are no reply wait and links that will close", async () => {
     expect(
-      await slackInboxPassSettings({
-        get: async () => {
-          throw new InstallationConfigUnavailableError(
-            "slack_task_reply_wait_sec",
-          );
+      await slackInboxPassSettings(
+        {
+          get: async (key) => {
+            throw new InstallationConfigUnavailableError(key);
+          },
         },
-      }),
-    ).toEqual({ taskReplyWaitMs: null });
+        createLogger({ sinks: [] }),
+      ),
+    ).toEqual({ taskReplyWaitMs: null, closeLinks: true });
   });
 });
 

@@ -28,7 +28,7 @@ KEY=<api-key>
 H=(-H "Authorization: Bearer $KEY" -H 'Content-Type: application/json')
 ```
 
-권한 요청과 질문에는 본인의 로그인 쿠키로 답한다(3절). 콘솔에 화면이 아직 없는 관리 작업에는 API 키 대신 로그인 쿠키(`WERFT_COOKIE`)를 쓴다. 관리자가 콘솔에 로그인해 받은 세션 쿠키이며, 쿠키 이름은 `__Host-werft_session`이다. 콘솔에 로그인한 브라우저의 개발자 도구에서 이 쿠키의 값을 복사해 `__Host-werft_session=<값>` 꼴로 넣는다. 해당 예시는 `-H "Cookie: $WERFT_COOKIE"`로 보낸다. 쿠키는 API 키와 같은 비밀이므로 저장소·로그·채팅에 남기지 않는다.
+권한 요청과 질문에는 본인의 로그인 쿠키로 답한다(3절). 콘솔에 화면이 아직 없는 관리 작업에는 API 키 대신 로그인 쿠키(`WERFT_COOKIE`)를 쓴다. 어드민이 콘솔에 로그인해 받은 세션 쿠키이며, 쿠키 이름은 `__Host-werft_session`이다. 콘솔에 로그인한 브라우저의 개발자 도구에서 이 쿠키의 값을 복사해 `__Host-werft_session=<값>` 꼴로 넣는다. 해당 예시는 `-H "Cookie: $WERFT_COOKIE"`로 보낸다. 쿠키는 API 키와 같은 비밀이므로 저장소·로그·채팅에 남기지 않는다.
 
 ```sh
 WERFT_COOKIE=<login-cookie>
@@ -109,7 +109,7 @@ curl -sS "$API/v1" "${H[@]}"
 | --- | --- |
 | `sessions:read` | 세션·턴·이벤트·사용량·산출물 읽기 |
 | `sessions:write` | 세션 만들기, 메시지 보내기, push 요청 |
-| `sessions:approve` | 권한 요청·질문에 답하기(로그인한 사람만, [3절](#3-pending-requests의-승인질문에-답하기)) |
+| `sessions:approve` | PR 열기·코멘트. 권한 요청·질문에는 이 scope가 있는 키로도 답할 수 없고 로그인한 사람만 답한다([3절](#3-pending-requests의-승인질문에-답하기)) |
 | `sessions:control` | interrupt, pause, resume, terminate, close |
 | `sessions:recover` | 복구 결정 |
 
@@ -154,7 +154,7 @@ SID=$(echo "$created" | jq -r .session_id)
 
 - `400`: 본문이 틀렸거나 `Idempotency-Key`가 없다.
 - `404`: 에이전트를 찾을 수 없다.
-- `409 AGENT_NOT_RUNNABLE`: 에이전트가 지금 일할 수 없다. `details.reason_code`가 `agent_budget_zero`이면 월 예산이 $0이다. admin이 [예산을 정하면](/usage-and-limits#에이전트-월-예산-정하기) 바로 만들 수 있다.
+- `409 AGENT_NOT_RUNNABLE`: 에이전트가 지금 일할 수 없다. `details.reason_code`가 `agent_budget_zero`이면 월 예산이 $0이다. 어드민이 [예산을 정하면](/usage-and-limits#에이전트-월-예산-정하기) 바로 만들 수 있다.
 - `409 IDEMPOTENCY_CONFLICT`: 같은 키로 다른 본문을 보냈다.
 - `422 UNSUPPORTED_CAPABILITY`: 모델이나 저장소를 이 서버가 쓸 수 없다.
 
@@ -163,7 +163,7 @@ SID=$(echo "$created" | jq -r .session_id)
 제목을 주지 않으면 첫 메시지로 만든다. 나중에 바꾸려면 콘솔의 세션 화면 **상세** 탭에서 **이름 바꾸기**를 쓴다. API 키로는 바꿀 수 없다.
 
 - 제목은 80자까지다. 비거나 더 길면 `400`이다.
-- 세션을 만든 사람, 에이전트 관리자, admin만 바꿀 수 있다.
+- 세션을 만든 사람, 에이전트 관리자, 어드민만 바꿀 수 있다.
 
 ## 3. pending-requests의 승인·질문에 답하기
 
@@ -304,7 +304,7 @@ OpenAPI: [`interruptSession`](/reference/http-api/session-control/interruptSessi
 | `interrupt` | 돌고 있는 턴 하나를 끊는다 | `target_turn_id` |
 | `pause` | 세션을 멈춘다. 메시지는 받지 않는다 | `expected_revision` |
 | `resume` | 멈춘 세션을 다시 돌린다 | `expected_revision` |
-| `terminate` | 실행을 바로 내린다 | `expected_revision` |
+| `terminate` | 실행을 바로 내리고 세션을 닫는다. 다시 이어 갈 수 없다 | `expected_revision` |
 
 `expected_revision`에는 `GET /v1/sessions/{id}`의 `revision`을 넣는다.
 
@@ -336,16 +336,20 @@ resume=$(curl -sS "$API/v1/sessions/$SID/resume" "${AUTH[@]}" \
   --data "$(jq -nc --argjson revision "$(revision)" '{expected_revision:$revision}')")
 wait_for "/v1/receipts/$(echo "$resume" | jq -r .receipt_id)" .status succeeded
 wait_for "/v1/sessions/$SID" .admission_state active
-doomed=$(curl -sS "$API/v1/sessions/$SID/messages" "${AUTH[@]}" \
+doomed=$(curl -sS "$API/v1/sessions" "${AUTH[@]}" \
   -H "Idempotency-Key: $(uuidgen)" \
-  --data "$(jq -nc --arg message 'GATE-SPEC {"id":"guide-terminate","steps":[],"final":"never","finalDelayMs":300000}' '{message:$message}')")
-DOOMED_TURN=$(echo "$doomed" | jq -r .turn_id)
-wait_for "/v1/sessions/$SID/turns/$DOOMED_TURN" .status running
-terminate=$(curl -sS "$API/v1/sessions/$SID/terminate" "${AUTH[@]}" \
+  --data "$(jq -nc --arg agent "$AGENT" --arg message 'GATE-SPEC {"id":"guide-terminate","steps":[],"final":"never","finalDelayMs":300000}' \
+    '{agent_id:$agent, repository_id:"sample-app", message:$message}')")
+DOOMED=$(echo "$doomed" | jq -r .session_id)
+wait_for "/v1/sessions/$DOOMED/turns/1" .status running
+terminate=$(curl -sS "$API/v1/sessions/$DOOMED/terminate" "${AUTH[@]}" \
   -H "Idempotency-Key: $(uuidgen)" \
-  --data "$(jq -nc --argjson revision "$(revision)" '{expected_revision:$revision, reason:"api guide"}')")
+  --data "$(jq -nc --argjson revision "$(curl -sS "$API/v1/sessions/$DOOMED" "${AUTH[@]}" | jq .revision)" \
+    '{expected_revision:$revision, reason:"api guide"}')")
 echo "$terminate" | jq -e '.receipt_status == "accepted" and .external_effects_reverted == false'
+curl -sS "$API/v1/sessions/$DOOMED" "${AUTH[@]}" | jq -e '.admission_state == "closed"'
 wait_for "/v1/receipts/$(echo "$terminate" | jq -r .receipt_id)" .status succeeded
+curl -sS "$API/v1/sessions/$DOOMED/turns/1" "${AUTH[@]}" | jq -e '.status == "outcome_unknown"'
 ```
 */}
 
@@ -372,7 +376,7 @@ OpenAPI: [`closeSession`](/reference/http-api/session-control/closeSession), [`t
 | 쓰는 때 | 일을 마친 세션을 닫는다 | 멈춰야 하는 실행을 당장 내린다 | 복구할 수 없는 세션을 끝낸다 |
 | scope | `sessions:control` | `sessions:control` | `sessions:recover` |
 | 돌던 턴 | 끝까지 돌고 저장된다 | 바로 끝난다(`outcome_unknown`이 될 수 있다) | 이미 멈춘 세션에 쓴다 |
-| 결과 상태 | `closing` → `closed` | `stopping` → `stopped` | `closed` |
+| 결과 상태 | `closing` → `closed` | 요청 즉시 `closed` | `closed` |
 
 ```sh
 curl -sS "$API/v1/sessions/$SID/close" "${H[@]}" -H "Idempotency-Key: $(uuidgen)" \
@@ -422,7 +426,7 @@ OpenAPI: [`decideSessionRecovery`](/reference/http-api/recovery/decideSessionRec
 | --- | --- |
 | `abandon` | 그 턴을 버리고 이어 간다 |
 | `confirm_completed` | 그 턴이 끝까지 했다고 확인했다(`evidence_ref` 필요) |
-| `start_fresh` | 앞 문맥을 버리고 새로 시작한다 |
+| `start_fresh` | 앞 문맥을 버리고 새로 시작한다. 멈춘 요청은 다시 돌지 않으니 메시지로 새로 보낸다 |
 | `retry_restore` | 저장본을 다시 불러온다 |
 | `close` | 세션을 끝낸다 |
 
@@ -430,26 +434,6 @@ OpenAPI: [`decideSessionRecovery`](/reference/http-api/recovery/decideSessionRec
 curl -sS "$API/v1/sessions/$SID/recovery-decisions" "${H[@]}" -H "Idempotency-Key: $(uuidgen)" \
   -d '{"decision":"abandon","target_turn_id":"6","expected_revision":15,"reason":"no external effect"}'
 ```
-
-{/*
-```bash
-wait_for "/v1/sessions/$SID" .admission_state recovery_required
-curl -sS "$API/v1/sessions/$SID/turns/$DOOMED_TURN" "${AUTH[@]}" \
-  | jq -e '.status == "outcome_unknown"'
-decision=$(curl -sS "$API/v1/sessions/$SID/recovery-decisions" "${AUTH[@]}" \
-  -H "Idempotency-Key: $(uuidgen)" \
-  --data "$(jq -nc --arg turn "$DOOMED_TURN" --argjson revision "$(revision)" \
-    '{decision:"abandon", expected_revision:$revision, reason:"fake call had no external effect", target_turn_id:$turn}')")
-wait_for "/v1/receipts/$(echo "$decision" | jq -r .receipt_id)" .status succeeded
-curl -sS "$API/v1/receipts/$(echo "$decision" | jq -r .receipt_id)" "${AUTH[@]}" \
-  | jq -e '.result.resumable == true'
-recovery_resume=$(curl -sS "$API/v1/sessions/$SID/resume" "${AUTH[@]}" \
-  -H "Idempotency-Key: $(uuidgen)" \
-  --data "$(jq -nc --argjson revision "$(revision)" '{expected_revision:$revision}')")
-wait_for "/v1/receipts/$(echo "$recovery_resume" | jq -r .receipt_id)" .status succeeded
-wait_for "/v1/sessions/$SID" .admission_state active
-```
-*/}
 
 receipt의 `result.resumable`이 `true`면 `resume`으로 세션을 다시 돌린다.
 

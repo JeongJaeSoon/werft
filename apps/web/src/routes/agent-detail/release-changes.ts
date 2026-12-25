@@ -218,16 +218,18 @@ export function releaseChanges(
     (github?.actions_allow ?? []).map((rule) =>
       rule.ref === undefined ? rule.workflow : `${rule.workflow}@${rule.ref}`,
     );
-  // The snapshot's model and tools are compared as their own fields.
+  // The snapshot's models, language and tools are compared as their own fields.
   const {
     model: modelA,
     judgment_model: judgmentA,
+    language: languageA,
     tools: _toolsA,
     ...configA
   } = before.runtime_config_snapshot;
   const {
     model: modelB,
     judgment_model: judgmentB,
+    language: languageB,
     tools: _toolsB,
     ...configB
   } = after.runtime_config_snapshot;
@@ -313,8 +315,9 @@ export function releaseChanges(
     ...valueChange(
       "settings",
       { key: "language" },
-      cardA?.language,
-      cardB?.language,
+      // A release from before the snapshot held it ran by its card's.
+      cardA?.language ?? languageA,
+      cardB?.language ?? languageB,
     ),
   ];
   // A card field no row above reads, such as a legacy `instructions`.

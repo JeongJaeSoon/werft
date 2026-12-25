@@ -3739,7 +3739,7 @@ describe("Slack management", () => {
     {
       name: "names the missing secret store as the workspace Slack screen does",
       error: [503, "BACKEND_UNAVAILABLE", "secret store off", false, STORE_OFF],
-      text: "비밀 저장소를 사용할 수 없습니다. 관리자에게 저장소 설정을 확인해 달라고 요청하세요.",
+      text: "비밀 저장소를 사용할 수 없습니다. 운영자에게 저장소 설정을 확인해 달라고 요청하세요.",
       absent: ["서버가 응답하지 않습니다"],
     },
     {
@@ -3758,7 +3758,7 @@ describe("Slack management", () => {
         false,
         { reason_code: "slack_refused", slack_error: "invalid_manifest" },
       ],
-      text: "Slack이 요청을 거절했습니다(코드: invalid_manifest). 코드를 관리자에게 알려 주세요.",
+      text: "Slack이 요청을 거절했습니다(코드: invalid_manifest). 코드를 어드민에게 알려 주세요.",
       absent: ["비밀 저장소"],
     },
     {
@@ -3783,7 +3783,7 @@ describe("Slack management", () => {
         false,
         { reason_code: "events_url_unset" },
       ],
-      text: "Slack이 이벤트를 보낼 https 주소를 알 수 없습니다. 관리자에게 CONSOLE_ORIGIN 설정을 요청하거나, 이벤트를 콘솔과 따로 받으면 어드민이 설정 > 연결·도구 > 앱 연동 > Slack의 이벤트 입구 주소를 적으세요.",
+      text: "Slack이 이벤트를 보낼 https 주소를 알 수 없습니다. 운영자에게 CONSOLE_ORIGIN 설정을 요청하거나, 이벤트를 콘솔과 따로 받으면 어드민이 설정 > 연결·도구 > 앱 연동 > Slack의 이벤트 입구 주소를 적으세요.",
       absent: [],
     },
     {
@@ -3795,7 +3795,7 @@ describe("Slack management", () => {
         false,
         { reason_code: "something_new" },
       ],
-      text: "요청을 처리하지 못했습니다. 다시 시도해도 같을 수 있습니다(코드: something_new). 코드를 관리자에게 알려 주세요.",
+      text: "요청을 처리하지 못했습니다. 다시 시도해도 같을 수 있습니다(코드: something_new). 코드를 어드민에게 알려 주세요.",
       absent: ["비밀 저장소", "잠시 뒤 다시 시도"],
     },
     {
@@ -3829,7 +3829,7 @@ describe("Slack management", () => {
     {
       name: "shows the error code when a non-retryable 503 names no reason",
       error: [503, "BACKEND_UNAVAILABLE", "unavailable"],
-      text: "요청을 처리하지 못했습니다. 다시 시도해도 같을 수 있습니다(코드: BACKEND_UNAVAILABLE). 코드를 관리자에게 알려 주세요.",
+      text: "요청을 처리하지 못했습니다. 다시 시도해도 같을 수 있습니다(코드: BACKEND_UNAVAILABLE). 코드를 어드민에게 알려 주세요.",
       absent: ["비밀 저장소"],
     },
     {
@@ -4454,15 +4454,65 @@ describe("Slack private channel states", () => {
     expect(within(list).queryByRole("switch", { name: /C2/ })).toBeNull();
   });
 
-  test("shows a binding whose channel Slack deleted as inactive, with no invite or switch", async () => {
-    const gone: typeof BINDING = {
-      ...BINDING,
-      id: PRIVATE_ID,
-      external_surface_id: "C3",
-      home: false,
-      status: "gone",
-      revision: 5,
-    };
+  const gone: typeof BINDING = {
+    ...BINDING,
+    id: PRIVATE_ID,
+    external_surface_id: "C3",
+    home: false,
+    status: "gone",
+    revision: 5,
+  };
+
+  test("a channel Slack deleted can be taken off the list, once asked", async () => {
+    let listedNow = [BINDING, gone];
+    const { api } = renderAt(DETAIL, {
+      ...routes(APP, true),
+      [`GET ${PATH}/slack-bindings`]: () => json(200, { items: listedNow }),
+      [`DELETE ${PATH}/slack-bindings/${PRIVATE_ID}`]: () => {
+        listedNow = [BINDING];
+        return json(200, { surface_binding_id: PRIVATE_ID, receipt_id: ID });
+      },
+    });
+    const user = await setupUser();
+    const removals = () =>
+      api.calls.filter((call) => call.method === "DELETE").length;
+    const list = await screen.findByRole("table", { name: "채널" });
+    await user.click(
+      await within(list).findByRole("button", { name: "채널 ID: C3 빼기" }),
+    );
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog.textContent).toContain(
+      "이 채널에서 답한 기록과 세션은 그대로 남습니다.",
+    );
+    expect(removals()).toBe(0);
+    await user.click(within(dialog).getByRole("button", { name: "빼기" }));
+    await screen.findByText("채널 ID: C3을(를) 목록에서 뺐습니다.");
+    await waitFor(() => expect(within(list).queryByText("삭제됨")).toBeNull());
+    expect(removals()).toBe(1);
+  });
+
+  test("a refused removal says why and keeps the channel", async () => {
+    renderAt(DETAIL, {
+      ...routes(APP, true),
+      [`GET ${PATH}/slack-bindings`]: () =>
+        json(200, { items: [BINDING, gone] }),
+      [`DELETE ${PATH}/slack-bindings/${PRIVATE_ID}`]: () =>
+        apiError(409, "REVISION_CONFLICT", "no", false, {
+          reason_code: "not_gone",
+        }),
+    });
+    const user = await setupUser();
+    const list = await screen.findByRole("table", { name: "채널" });
+    await user.click(
+      await within(list).findByRole("button", { name: "채널 ID: C3 빼기" }),
+    );
+    const dialog = await screen.findByRole("dialog");
+    await user.click(within(dialog).getByRole("button", { name: "빼기" }));
+    await within(dialog).findByRole("alert");
+    expect(within(list).queryByText("삭제됨") === null).toBe(false);
+  });
+
+  test("shows a binding whose channel Slack deleted with its removal, and no invite or switch", async () => {
     renderAt(DETAIL, {
       ...routes(APP, true),
       [`GET ${PATH}/slack-bindings`]: () =>
@@ -4470,7 +4520,6 @@ describe("Slack private channel states", () => {
     });
     const list = await screen.findByRole("table", { name: "채널" });
     await within(list).findByText("삭제됨");
-    expect(within(list).getByText("비활성")).toBeDefined();
     expect(
       within(list).getByText("Slack에서 삭제된 채널입니다."),
     ).toBeDefined();

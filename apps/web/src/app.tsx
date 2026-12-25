@@ -5,8 +5,9 @@ import {
   RouterProvider,
 } from "@tanstack/react-router";
 import { type RenderLink, WerftProvider } from "@werft-ai/react";
-import { cn } from "@werft-ai/ui";
+import { cn, TimeDisplayProvider } from "@werft-ai/ui";
 import { type ReactNode, useCallback, useEffect, useState } from "react";
+import { useTimeDisplay } from "./components/time-display.ts";
 import { useToast } from "./components/toast.tsx";
 import { I18nProvider, type Locale, useI18n } from "./i18n/i18n.tsx";
 import { createAppRouter } from "./router.tsx";
@@ -33,6 +34,16 @@ const renderLink: RenderLink = ({
       params={{ id }}
       // A parent path counts as active by default; an agent link names no tab.
       activeOptions={{ exact: true }}
+      className={cn("text-link", className)}
+      title={title}
+      aria-label={label}
+    >
+      {children}
+    </Link>
+  ) : to === "account" ? (
+    <Link
+      to="/account"
+      hash={id}
       className={cn("text-link", className)}
       title={title}
       aria-label={label}
@@ -72,7 +83,9 @@ function Platform({
       onUnauthorized={onUnauthorized}
       {...(services.eventRetry ? { eventRetry: services.eventRetry } : {})}
     >
-      {children}
+      <TimeDisplayProvider value={useTimeDisplay()}>
+        {children}
+      </TimeDisplayProvider>
     </WerftProvider>
   );
 }

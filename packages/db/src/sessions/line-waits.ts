@@ -13,11 +13,17 @@ import {
   inArray,
   isNotNull,
   isNull,
+  ne,
   type SQL,
   sql,
 } from "drizzle-orm";
 import type { Database } from "../queries.ts";
-import { executions, unassignedSessions, workerLaunches } from "../schema.ts";
+import {
+  executions,
+  launchPlans,
+  unassignedSessions,
+  workerLaunches,
+} from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { awaitingLaunch, lineEntries, readLineFacts } from "./line-facts.ts";
 
@@ -38,7 +44,8 @@ type SessionWait = { reason: SessionWaitReason; since: Date };
 
 /**
  * Why each of `ids` waits to run, if it does: a launch waiting for room on a
- * worker first, else its place in the scheduler's line.
+ * worker first, else a hold by the installation's lowest isolation level,
+ * else its place in the scheduler's line.
  */
 export async function sessionWaits(
   db: Database,
@@ -94,7 +101,7 @@ export async function waitPosition(
 export type LineWait = {
   reason: Extract<
     SessionWaitReason,
-    "waiting_for_slot" | "waiting_after_slot_return"
+    "waiting_for_slot" | "waiting_after_slot_return" | "waiting_for_isolation"
   >;
   /** When its place in line counts from. */
   since: Date;
@@ -104,7 +111,8 @@ export type LineWait = {
  * Which of `ids` wait in the scheduler's line, and why. A session whose
  * last slot was given back after its first queued turn was sent gave it
  * back with that work waiting; one whose input came after its worker left
- * (an idle one let go) only waits for a slot.
+ * (an idle one let go) only waits for a slot. A hold made under a lowest
+ * level above `reduced` is one no slot ends.
  */
 export async function lineWaits(
   db: Database,
@@ -129,11 +137,31 @@ export async function lineWaits(
       )}) w_wait
     `),
   );
+  const floorHeld = new Set(
+    (
+      await db
+        .select({ sessionId: launchPlans.sessionId })
+        .from(launchPlans)
+        .where(
+          and(
+            inArray(launchPlans.sessionId, [...ids]),
+            isNull(launchPlans.workerLaunchId),
+            isNull(launchPlans.supersededAt),
+            eq(launchPlans.outcome, "hold"),
+            ne(launchPlans.installedLowest, "reduced"),
+          ),
+        )
+    ).map((plan) => plan.sessionId),
+  );
   return new Map(
     rows.map((row) => [
       row.session_id,
       {
-        reason: row.returned ? "waiting_after_slot_return" : "waiting_for_slot",
+        reason: floorHeld.has(row.session_id)
+          ? "waiting_for_isolation"
+          : row.returned
+            ? "waiting_after_slot_return"
+            : "waiting_for_slot",
         since: new Date(row.since),
       },
     ]),

@@ -491,6 +491,7 @@ export function createRowDelivery(deps: RowDeliveryDeps): RowDelivery {
       (claim.kind === "model_notice" ||
         claim.kind === "approval_dm" ||
         claim.kind === "agent_admin_dm" ||
+        claim.body.opens_session === true ||
         claim.dedupeKey.startsWith(APPROVAL_WAIT_DEDUPE_PREFIX)) &&
       linkedSession !== null
         ? sessionUrl(deps.consoleOrigin, linkedSession)

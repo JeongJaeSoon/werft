@@ -145,6 +145,41 @@ function PersonalNotice(props: {
   );
 }
 
+/** Every change is named, so that a later one does not cover an earlier one. */
+function LoginMethodChanges(props: {
+  changes: NonNullable<
+    NonNullable<AuthMeResponse["user"]>["login_methods_changed"]
+  >;
+  when: (at: string) => string;
+}) {
+  const { t, locale } = useI18n();
+  const nameOf = (method: string | null) =>
+    method ?? t("loginMethods.password");
+  const [latest, ...earlier] = props.changes;
+  if (latest === undefined) return null;
+  if (earlier.length === 0) {
+    return t(
+      latest.change === "linked"
+        ? "shell.loginMethods.linked"
+        : "shell.loginMethods.unlinked",
+      { when: props.when(latest.at), name: nameOf(latest.method) },
+    );
+  }
+  return t("shell.loginMethods.many", {
+    count: props.changes.length,
+    changes: new Intl.ListFormat(locale).format(
+      props.changes.map(({ change, method }) =>
+        t(
+          change === "linked"
+            ? "shell.loginMethods.many.linked"
+            : "shell.loginMethods.many.unlinked",
+          { name: nameOf(method) },
+        ),
+      ),
+    ),
+  });
+}
+
 /**
  * How often `me` is read again: as long as the server waits before it asks
  * Slack again, and only while the account could not be checked.
@@ -242,6 +277,11 @@ export function InstallationNotices() {
     "werft.slackNoticesEndedNoticeClosed",
     slackEnded?.at,
   );
+  const changes = user?.login_methods_changed ?? [];
+  const closeChanges = useLoginNotice(
+    "werft.loginMethodsNoticeClosed",
+    changes[0]?.at,
+  );
   const when = (at: string) =>
     new Intl.DateTimeFormat(locale, {
       month: "long",
@@ -254,6 +294,7 @@ export function InstallationNotices() {
     lost ||
     closeGiven !== undefined ||
     closeSlackEnded !== undefined ||
+    closeChanges !== undefined ||
     closeOwnerNotice !== undefined ||
     closeKeysNotice !== undefined ||
     slackAccount !== undefined;
@@ -295,6 +336,20 @@ export function InstallationNotices() {
               : "shell.ownerGiven.sso",
             { when: when(given.at), name: given.to_name },
           )}
+        </PersonalNotice>
+      ) : null}
+      {closeChanges ? (
+        <PersonalNotice
+          slot="login-methods-changed"
+          close={closeChanges}
+          closeLabel={t("shell.loginMethods.close")}
+        >
+          <LoginMethodChanges changes={changes} when={when} />{" "}
+          <Link asChild underline="always">
+            <RouterLink to="/account" hash="login-methods">
+              {t("shell.loginMethods.open")}
+            </RouterLink>
+          </Link>
         </PersonalNotice>
       ) : null}
       {slackEnded && closeSlackEnded ? (

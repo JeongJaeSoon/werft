@@ -299,6 +299,7 @@ beforeAll(async () => {
         logger,
       }),
       stoppedWaits: {} as never,
+      endingNotices: {} as never,
       deletionRecords: {} as never,
       channels: {} as never,
     }).register,

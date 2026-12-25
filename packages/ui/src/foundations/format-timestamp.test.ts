@@ -23,11 +23,11 @@ describe("formatClockTime", () => {
 });
 
 describe("formatTableDateTime", () => {
-  test("연도 없이 월·일과 시각을 적는다: ko·ja는 24시간제, en은 12시간제", () => {
+  test("연도 없이 월·일과 24시간제 시각을 적는다", () => {
     expect(formatTableDateTime(MORNING, "ko")).toBe("11월 11일 09:42");
     expect(formatTableDateTime(AFTERNOON, "ko")).toBe("11월 11일 15:05");
-    expect(formatTableDateTime(MORNING, "en")).toBe("Nov 11, 9:42 AM");
-    expect(formatTableDateTime(AFTERNOON, "en")).toBe("Nov 11, 3:05 PM");
+    expect(formatTableDateTime(MORNING, "en")).toBe("Nov 11, 09:42");
+    expect(formatTableDateTime(AFTERNOON, "en")).toBe("Nov 11, 15:05");
     expect(formatTableDateTime(MORNING, "ja")).toBe("11月11日 9:42");
     expect(formatTableDateTime(AFTERNOON, "ja")).toBe("11月11日 15:05");
   });
@@ -61,11 +61,9 @@ describe("formatTableDateTime 오늘·어제", () => {
     expect(formatTableDateTime(today, "ko", SEOUL)).toBe("오늘 13:52");
     expect(formatTableDateTime(yesterday, "ko", SEOUL)).toBe("어제 17:31");
     expect(formatTableDateTime(older, "ko", SEOUL)).toBe("12월 9일 09:02");
-    expect(formatTableDateTime(today, "en", SEOUL)).toBe("Today 1:52 PM");
-    expect(formatTableDateTime(yesterday, "en", SEOUL)).toBe(
-      "Yesterday 5:31 PM",
-    );
-    expect(formatTableDateTime(older, "en", SEOUL)).toBe("Dec 9, 9:02 AM");
+    expect(formatTableDateTime(today, "en", SEOUL)).toBe("Today 13:52");
+    expect(formatTableDateTime(yesterday, "en", SEOUL)).toBe("Yesterday 17:31");
+    expect(formatTableDateTime(older, "en", SEOUL)).toBe("Dec 9, 09:02");
     expect(formatTableDateTime(today, "ja", SEOUL)).toBe("今日 13:52");
     expect(formatTableDateTime(yesterday, "ja", SEOUL)).toBe("昨日 17:31");
     expect(formatTableDateTime(older, "ja", SEOUL)).toBe("12月9日 9:02");
@@ -75,13 +73,13 @@ describe("formatTableDateTime 오늘·어제", () => {
     const inSentence = { ...SEOUL, inSentence: true };
     expect(
       formatTableDateTime("2026-12-18T04:52:00.000Z", "en", inSentence),
-    ).toBe("today 1:52 PM");
+    ).toBe("today 13:52");
     expect(
       formatTableDateTime("2026-12-17T08:31:00.000Z", "en", inSentence),
-    ).toBe("yesterday 5:31 PM");
+    ).toBe("yesterday 17:31");
     expect(
       formatTableDateTime("2026-12-09T00:02:00.000Z", "en", inSentence),
-    ).toBe("Dec 9, 9:02 AM");
+    ).toBe("Dec 9, 09:02");
     expect(
       formatTableDateTime("2026-12-18T04:52:00.000Z", "ko", inSentence),
     ).toBe("오늘 13:52");
@@ -132,7 +130,7 @@ describe("formatTableDateTime 오늘·어제", () => {
       "어제 20:00",
     );
     expect(formatTableDateTime(at, "en", { now, timeZone: "UTC" })).toBe(
-      "Yesterday 8:00 PM",
+      "Yesterday 20:00",
     );
   });
 

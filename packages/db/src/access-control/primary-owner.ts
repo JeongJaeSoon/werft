@@ -1,5 +1,6 @@
 import { parseRequestId } from "@werft-ai/contracts";
 import type {
+  LoginMethodChange,
   NoticesEnded,
   PrimaryOwnerGiven,
   TransferPrimaryOwnerInput,
@@ -13,6 +14,7 @@ import {
   inArray,
   isNotNull,
   isNull,
+  type SQL,
   sql,
 } from "drizzle-orm";
 import type { Database } from "../queries.ts";
@@ -177,6 +179,47 @@ export async function noticesEndedByOthers(
     .orderBy(desc(receipts.createdAt), desc(receipts.id))
     .limit(1);
   return ended ?? null;
+}
+
+/**
+ * What a receipt's `result` calls the way to sign in it is about: its
+ * provider's name, a deleted one's too, or null for the password. A function
+ * declaration: `surface` calls it as its modules load, in a cycle with these.
+ */
+export function namedLoginMethod(result: SQL) {
+  return sql<string | null>`
+  CASE WHEN ${result} ->> 'kind' = 'password' THEN NULL ELSE coalesce(
+    (SELECT lp.display_name FROM login_providers lp
+     WHERE lp.issuer = ${result} ->> 'issuer'
+     ORDER BY lp.deleted_at DESC NULLS FIRST LIMIT 1),
+    ${result} ->> 'issuer') END`;
+}
+
+/** The ways to sign in connected to their account or removed, newest first. */
+export async function loginMethodChanges(
+  db: Database,
+  workspaceId: string,
+  userId: string,
+  since: Date,
+): Promise<LoginMethodChange[]> {
+  return db
+    .select({
+      at: receipts.createdAt,
+      change: sql<LoginMethodChange["change"]>`CASE ${receipts.operation}
+        WHEN 'link_login_method' THEN 'linked' ELSE 'unlinked' END`,
+      method: namedLoginMethod(sql`${receipts.result}`),
+    })
+    .from(receipts)
+    .where(
+      and(
+        eq(receipts.ownerId, workspaceId),
+        gt(receipts.createdAt, since),
+        sql`${receipts.operation} IN ('link_login_method', 'unlink_login_method')`,
+        sql`${receipts.actor} ->> 'actor_user_id' = ${userId}`,
+      ),
+    )
+    .orderBy(desc(receipts.createdAt), desc(receipts.id))
+    .limit(20);
 }
 
 /**

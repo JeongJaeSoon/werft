@@ -667,6 +667,23 @@ test("a turn's tool calls are read when first unfolded, with the reason, and not
               input: { command: "ls" },
               result: { is_error: true, text: "no such file" },
             },
+            ...(
+              [
+                "personal_connection",
+                "connection_not_recorded",
+                "may_hold_personal",
+              ] as const
+            ).map((reason) => ({
+              tool_call_id: reason,
+              name: `mcp__docs__${reason}`,
+              input: { query: reason },
+              result: null,
+              result_withheld: {
+                reason,
+                is_error: false,
+                at: "2026-12-24T05:00:00.000Z",
+              },
+            })),
           ],
           withheld: false,
           truncated: false,
@@ -687,6 +704,14 @@ test("a turn's tool calls are read when first unfolded, with the reason, and not
   await user.click(summary);
   expect(await screen.findByText("no such file")).toBeTruthy();
   expect(screen.getByText("결과 (오류)")).toBeTruthy();
+  for (const why of [
+    "개인 연결로 받은 결과라 보이지 않습니다.",
+    "어느 연결로 받은 결과인지 기록이 없어 보이지 않습니다.",
+    "개인 연결로 받은 자료가 들어 있을 수 있어 가렸습니다.",
+  ]) {
+    expect(screen.getByText(why)).toBeTruthy();
+  }
+  expect(screen.getAllByText(/^결과 · 2026/)).toHaveLength(3);
   await user.click(summary);
   await user.click(summary);
   expect(toolReads().map((call) => call.body)).toEqual([

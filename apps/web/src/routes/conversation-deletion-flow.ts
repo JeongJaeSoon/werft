@@ -1,10 +1,8 @@
 import type { ApiError } from "@werft-ai/client";
-import type {
-  ConversationDeleteReason,
-  REAUTH_REASONS,
-} from "@werft-ai/contracts";
+import type { ConversationDeleteReason } from "@werft-ai/contracts";
 import { reasonKey } from "../components/refusal.ts";
 import { errorKey, type MessageKey } from "../i18n/i18n.tsx";
+import type { ReauthReason } from "./owner-transfer.ts";
 
 const FLOW_KEY = "ap.conversationDeletion";
 
@@ -44,7 +42,9 @@ export function forgetDeletionFlow(): void {
   }
 }
 
-type ReauthReason = (typeof REAUTH_REASONS)[keyof typeof REAUTH_REASONS];
+/** The refusal whose last way on is written in the docs. */
+export const METHOD_UNCONFIRMED: MessageKey =
+  "hiddenConversations.methodUnconfirmed";
 
 const REASONS: Readonly<Record<ReauthReason | "sessions_changed", MessageKey>> =
   {
@@ -54,6 +54,7 @@ const REASONS: Readonly<Record<ReauthReason | "sessions_changed", MessageKey>> =
     other_account: "workspace.transfer.otherAccount",
     domain_not_allowed: "hiddenConversations.domain",
     password_required: "workspace.transfer.passwordNow",
+    method_unconfirmed: METHOD_UNCONFIRMED,
   };
 
 /** Why signing in again did not book the deletion: refused at the start, or once back. */

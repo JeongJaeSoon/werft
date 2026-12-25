@@ -19,6 +19,7 @@ import {
   FieldLabel,
   PageBreadcrumb,
   PageBreadcrumbLink,
+  RelativeTime,
   RowAction,
   Table,
   TableBody,
@@ -173,7 +174,11 @@ function MemberKeys() {
                         {key.last_used_at === null ? (
                           t("members.keys.neverUsed")
                         ) : (
-                          <TableTime value={key.last_used_at} locale={locale} />
+                          <RelativeTime
+                            value={key.last_used_at}
+                            locale={locale}
+                            tableForm
+                          />
                         )}
                       </TableCell>
                       <TableCell

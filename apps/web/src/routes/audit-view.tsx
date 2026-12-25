@@ -744,6 +744,17 @@ function Block({
 const CARD =
   "flex min-w-0 flex-col gap-3 rounded-card border border-border bg-card p-4";
 
+const RESULT_WITHHELD = {
+  personal_connection: "auditView.toolPersonal",
+  connection_not_recorded: "auditView.toolUnrecorded",
+  may_hold_personal: "auditView.toolMayHold",
+} as const satisfies Record<
+  NonNullable<
+    AuditToolCallsResponse["calls"][number]["result_withheld"]
+  >["reason"],
+  MessageKey
+>;
+
 /**
  * One turn's tool inputs and results, read the first time it is unfolded.
  * That request is its own audit record; folding and unfolding again is not.
@@ -755,7 +766,7 @@ function ToolBodies({
   readonly opened: Opened;
   readonly turnId: string;
 }) {
-  const { t } = useI18n();
+  const { locale, t } = useI18n();
   const { client } = useWerft();
   const [asked, setAsked] = useState(false);
   const read = useQuery({
@@ -824,6 +835,20 @@ function ToolBodies({
                 <CodeBlock className="max-h-60 overflow-y-auto">
                   {call.result.text}
                 </CodeBlock>
+              </>
+            ) : null}
+            {call.result_withheld ? (
+              <>
+                <Text variant="meta">
+                  {t(
+                    call.result_withheld.is_error
+                      ? "auditView.toolFailed"
+                      : "auditView.toolResult",
+                  )}
+                  {" · "}
+                  {formatTimestamp(call.result_withheld.at, locale)}
+                </Text>
+                <Text>{t(RESULT_WITHHELD[call.result_withheld.reason])}</Text>
               </>
             ) : null}
           </div>

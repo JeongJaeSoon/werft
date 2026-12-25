@@ -161,6 +161,42 @@ describe("chatItems with lines no event carries", () => {
   });
 });
 
+test("a session started over is one line between the request left behind and the next", () => {
+  const status = {
+    admission_state: "active",
+    phase: "queued",
+    context_reset_turn_id: "1",
+  };
+  const events = (data: Record<string, unknown>) => [
+    {
+      ...frame("1", "1", "1", {
+        event: "status",
+        data,
+      } as SessionEventFrame["payload"]),
+      turnId: null,
+      occurredAt: "2026-11-23T01:01:30.000Z",
+    },
+  ];
+  const said = (data: Record<string, unknown>) =>
+    shape(
+      chatItems(
+        events(data),
+        [turn("1", "Ask", null), turn("2", "Ask again", null)],
+        ({ key }) => key,
+      ),
+    );
+  const asks = [
+    ["user", "Ask", null],
+    ["user", "Ask again", null],
+  ];
+  expect(said({ ...status, stopped_before_answer: true })).toEqual([
+    asks[0],
+    ["notice", "session.event.startedOver"],
+    asks[1],
+  ] as ReturnType<typeof said>);
+  expect(said(status)).toEqual(asks as ReturnType<typeof said>);
+});
+
 describe("chatItems for a turn whose Slack message was deleted", () => {
   const format = () => "";
 
@@ -318,6 +354,33 @@ describe("chatItems for a turn its worker's lost lease cut off", () => {
       );
     },
   );
+
+  // An open session reads as idle after a stop: its turn is what tells of it.
+  test.each([
+    ["interrupted", "error_during_execution", ["session.event.turnStopped"]],
+    ["cancelled", "stop_requested", ["session.event.turnCancelled"]],
+    ["interrupted", "input_wait_parked", []],
+    ["interrupted", "input_wait_expired", []],
+    ["interrupted", "slot_yielded", []],
+    ["interrupted", "ran_long", []],
+    ["interrupted", "worker_drained", []],
+  ] as const)("a turn %s for %s adds the lines %j", (status, reason, lines) => {
+    const items = chatItems(
+      [],
+      [
+        {
+          ...turn("1", "Run the ten steps", null),
+          status,
+          terminal_reason: reason,
+          ended_at: "2026-11-23T01:01:30.000Z",
+        },
+      ],
+      ({ key }) => key,
+    );
+    expect(
+      items.flatMap((item) => (item.kind === "notice" ? [item.text] : [])),
+    ).toEqual([...lines]);
+  });
 
   test("each cut-off reason is marked apart: the lost lease, the gone worker, the emergency stop", () => {
     const marks = (terminal_reason: string) => {
@@ -600,12 +663,18 @@ describe("chatItems for a turn's wait on an answer", () => {
   test("an expiry is a notice line; a park, which the open request says itself, and a lost wait are none", () => {
     expect(
       chatItems(
-        [waited("5", "parked"), waited("6", "lost"), waited("7", "expired")],
+        [
+          waited("5", "parked"),
+          waited("6", "lost"),
+          waited("7", "expired"),
+          waited("8", "ended"),
+        ],
         [],
         (part) => part.key,
       ),
     ).toMatchObject([
       { kind: "notice", id: "7", text: "session.event.inputWaitExpired" },
+      { kind: "notice", id: "8", text: "session.event.inputWaitEnded" },
     ]);
   });
 });

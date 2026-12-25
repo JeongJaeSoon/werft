@@ -53,7 +53,7 @@ async function revision(sessionId: string): Promise<number> {
 
 describe("alpha path over public HTTP", () => {
   test(
-    "create → events → pending → answer → message → interrupt → pause → resume → terminate → recovery → resume",
+    "create → events → pending → answer → message → interrupt → pause → resume",
     async () => {
       // 1. create: the first turn writes under .kube/, which the policy
       // sends to a person in every mode. A shell line, or a write under
@@ -184,76 +184,14 @@ describe("alpha path over public HTTP", () => {
         )
       ).at(-1);
       expect(JSON.stringify(catResult?.data.data)).toContain("alpha");
-
-      // 9. terminate mid-turn → recovery decision → resume.
-      const doomed = await api.send(
-        sessionId,
-        scripted("q5", [], "never", 300_000),
-      );
-      await api.sessionUntil(
-        sessionId,
-        "runs the doomed turn",
-        (s) => s.current_turn_id === doomed.turn_id && s.status === "running",
-      );
-      await api.modelCallSeen("q5", 0);
-      const terminate = await api.control(sessionId, "terminate", {
-        expected_revision: await revision(sessionId),
-        reason: "e2e",
-      });
-      expect(terminate.status).toBe(202);
-      const stopped = await api.sessionUntil(
-        sessionId,
-        "needs a recovery decision",
-        (s) => s.admission_state === "recovery_required",
-      );
-      // The stop was asked for: stopped, not failed, while the unknown turn
-      // still holds the session for a recovery decision.
-      expect(stopped.status).toBe("stopped");
-      expect((await api.turn(sessionId, doomed.turn_id)).status).toBe(
-        "outcome_unknown",
-      );
-      const decision = await api.control(sessionId, "recovery-decisions", {
-        decision: "abandon",
-        expected_revision: stopped.revision,
-        reason: "e2e: the slow call had no effect",
-        target_turn_id: doomed.turn_id,
-      });
-      expect(decision.status).toBe(202);
-      const decided = await api.receiptUntil(
-        (decision.body as { receipt_id: string }).receipt_id,
-        (r) => r.status !== "accepted",
-      );
-      expect(decided).toMatchObject({
-        status: "succeeded",
-        result: { resulting_admission_state: "stopped", resumable: true },
-      });
-      expect((await api.turn(sessionId, doomed.turn_id)).status).toBe(
-        "cancelled",
-      );
-      const again = await api.control(sessionId, "resume", {
-        expected_revision: await revision(sessionId),
-      });
-      expect(again.status).toBe(202);
-      await api.sessionUntil(
-        sessionId,
-        "is active after recovery",
-        (s) => s.admission_state === "active",
-      );
-      const last = await api.send(
-        sessionId,
-        scripted("q6", [bash("cat .kube/hello.txt")], "still here"),
-      );
-      expect((await settleUnasked(sessionId, last.turn_id)).status).toBe(
-        "completed",
-      );
     },
     TIMEOUT,
   );
 });
 
-describe("recovery close over public HTTP", () => {
+describe("terminate over public HTTP", () => {
   test(
-    "terminate → confirm_completed refused without a covering checkpoint → close → resume is 409 SESSION_CLOSED",
+    "terminate mid-turn → closed at once → the worker goes → resume is 409 SESSION_CLOSED",
     async () => {
       const created = await api.createSession(
         scripted("x1", [], "never", 300_000),
@@ -274,42 +212,16 @@ describe("recovery close over public HTTP", () => {
         reason: "e2e",
       });
       expect(terminate.status).toBe(202);
-      const stopped = await api.sessionUntil(
-        sessionId,
-        "needs a recovery decision",
-        (s) => s.admission_state === "recovery_required",
-      );
-      expect((await api.turn(sessionId, "1")).status).toBe("outcome_unknown");
-
-      // Turn 1 never finished, so no checkpoint reaches it.
-      const confirm = await api.control(sessionId, "recovery-decisions", {
-        decision: "confirm_completed",
-        expected_revision: stopped.revision,
-        reason: "e2e: claims the unfinished turn completed",
-        target_turn_id: "1",
-        evidence_ref: "e2e://none",
-      });
-      expect(confirm.status).toBe(409);
-      expect((confirm.body as ErrorBody).error.code).toBe(
-        "CHECKPOINT_UNAVAILABLE",
-      );
-      expect((await api.turn(sessionId, "1")).status).toBe("outcome_unknown");
-
-      const close = await api.control(sessionId, "recovery-decisions", {
-        decision: "close",
-        expected_revision: stopped.revision,
-        reason: "e2e: give the session up",
-      });
-      expect(close.status).toBe(202);
-      const closed = await api.receiptUntil(
-        (close.body as { receipt_id: string }).receipt_id,
+      expect((await api.session(sessionId)).admission_state).toBe("closed");
+      const ended = await api.receiptUntil(
+        (terminate.body as { receipt_id: string }).receipt_id,
         (r) => r.status !== "accepted",
       );
-      expect(closed).toMatchObject({
+      expect(ended).toMatchObject({
         status: "succeeded",
-        result: { resulting_admission_state: "closed", resumable: false },
+        result: { execution_gone: true },
       });
-      expect((await api.session(sessionId)).admission_state).toBe("closed");
+      expect((await api.turn(sessionId, "1")).status).toBe("outcome_unknown");
 
       const resume = await api.control(sessionId, "resume", {
         expected_revision: await revision(sessionId),
@@ -317,7 +229,7 @@ describe("recovery close over public HTTP", () => {
       expect(resume.status).toBe(409);
       expect((resume.body as ErrorBody).error.code).toBe("SESSION_CLOSED");
 
-      // Close leaves no container of the session behind.
+      // Terminate leaves no container of the session behind.
       const left = await poll(
         "the closed session's containers to go",
         60_000,

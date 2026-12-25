@@ -21,6 +21,7 @@ import { slackSystemSender } from "./slack-sender-name.ts";
 import { SLACK_TOKEN_REVOKED_CODES } from "./slack-token-gone.ts";
 
 const SETTINGS_PATH = "/settings/workspace/integrations/slack";
+const LOGIN_METHODS_PATH = "/account#login-methods";
 
 export type NoticeWords = {
   title: string;
@@ -40,6 +41,16 @@ const quoted = (
   after: string,
 ) => (facts.key_name === null ? "" : `${before}${facts.key_name}${after}`);
 
+const method = (
+  {
+    facts,
+  }: Extract<
+    MemberNotice,
+    { kind: "login_method_linked" | "login_method_unlinked" }
+  >,
+  password: string,
+) => facts.method ?? password;
+
 // Product copy. An admin who revoked a key is only "an admin", and why is
 // left to the console: the reason is free text somebody typed.
 const COPY: Readonly<Record<UserLocale, Copy>> = {
@@ -50,7 +61,7 @@ const COPY: Readonly<Record<UserLocale, Copy>> = {
         case "api_key_revoked":
           return {
             title: "API 키가 폐기되었습니다",
-            body: `관리자가 회원님의 API 키${quoted(notice, "(“", "”)")}를 폐기했습니다. 이 키를 쓰던 프로그램은 더 이상 Werft에 접속할 수 없습니다. 까닭은 콘솔에서 볼 수 있습니다.`,
+            body: `어드민이 회원님의 API 키${quoted(notice, "(“", "”)")}를 폐기했습니다. 이 키를 쓰던 프로그램은 더 이상 Werft에 접속할 수 없습니다. 까닭은 콘솔에서 볼 수 있습니다.`,
             link: "내 API 키 열기",
             path: "/account#api-keys",
           };
@@ -73,15 +84,29 @@ const COPY: Readonly<Record<UserLocale, Copy>> = {
                 : "프라이머리 오너가 바뀌었습니다",
             body:
               notice.facts.by === "self"
-                ? `회원님 계정으로 ${workspace}의 프라이머리 오너를 ${notice.facts.to_name} 님에게 넘겼습니다. 직접 한 일이 아니라면 바로 워크스페이스 관리자에게 알리세요.`
-                : `서버 운영자가 ${workspace}의 프라이머리 오너를 회원님에서 ${notice.facts.to_name} 님으로 바꿨습니다. 모르는 일이라면 워크스페이스 관리자에게 물어보세요.`,
+                ? `회원님 계정으로 ${workspace}의 프라이머리 오너를 ${notice.facts.to_name} 님에게 넘겼습니다. 직접 한 일이 아니라면 바로 워크스페이스 어드민에게 알리세요.`
+                : `서버 운영자가 ${workspace}의 프라이머리 오너를 회원님에서 ${notice.facts.to_name} 님으로 바꿨습니다. 모르는 일이라면 워크스페이스 어드민에게 물어보세요.`,
             link: "콘솔 열기",
             path: "/",
+          };
+        case "login_method_linked":
+          return {
+            title: "로그인 수단이 연결되었습니다",
+            body: `회원님 계정에 새 로그인 수단(${method(notice, "비밀번호")})이 연결되었습니다. 직접 한 일이 아니라면 바로 연결을 해제하고 워크스페이스 어드민에게 알리세요.`,
+            link: "내 로그인 수단 열기",
+            path: LOGIN_METHODS_PATH,
+          };
+        case "login_method_unlinked":
+          return {
+            title: "로그인 수단의 연결이 해제되었습니다",
+            body: `회원님 계정에서 로그인 수단(${method(notice, "비밀번호")})의 연결이 해제되었습니다. 이제 이 수단으로는 로그인할 수 없습니다. 직접 한 일이 아니라면 바로 워크스페이스 어드민에게 알리세요.`,
+            link: "내 로그인 수단 열기",
+            path: LOGIN_METHODS_PATH,
           };
         case "app_disconnected":
           return {
             title: "Slack 알림이 꺼졌습니다",
-            body: `${notice.facts.by_name} 님이 ${workspace}의 Werft 앱을 Slack에서 해제했습니다. 이 앱의 마지막 알림입니다. 앱을 다시 설치할 때까지 보안 알림은 콘솔에만 보입니다. 모르는 일이라면 이 사람이나 다른 관리자에게 물어보세요.`,
+            body: `${notice.facts.by_name} 님이 ${workspace}의 Werft 앱을 Slack에서 해제했습니다. 이 앱의 마지막 알림입니다. 앱을 다시 설치할 때까지 보안 알림은 콘솔에만 보입니다. 모르는 일이라면 이 사람이나 다른 어드민에게 물어보세요.`,
             link: "Slack 설정 열기",
             path: SETTINGS_PATH,
           };
@@ -131,6 +156,20 @@ const COPY: Readonly<Record<UserLocale, Copy>> = {
                 : `The server's operator moved the primary owner role of ${workspace} from you to ${notice.facts.to_name}. If you didn't expect this, ask a workspace admin.`,
             link: "Open the console",
             path: "/",
+          };
+        case "login_method_linked":
+          return {
+            title: "A sign-in method was connected",
+            body: `A new sign-in method (${method(notice, "password")}) was connected to your account. If this wasn't you, disconnect it now and tell a workspace admin.`,
+            link: "Open my sign-in methods",
+            path: LOGIN_METHODS_PATH,
+          };
+        case "login_method_unlinked":
+          return {
+            title: "A sign-in method was disconnected",
+            body: `A sign-in method (${method(notice, "password")}) was disconnected from your account. It can no longer be used to sign in. If this wasn't you, tell a workspace admin right away.`,
+            link: "Open my sign-in methods",
+            path: LOGIN_METHODS_PATH,
           };
         case "app_disconnected":
           return {
@@ -185,6 +224,20 @@ const COPY: Readonly<Record<UserLocale, Copy>> = {
                 : `サーバーの運用者が、${workspace}のプライマリーオーナーをあなたから${notice.facts.to_name} さんに変更しました。心当たりがない場合は、ワークスペース管理者に確認してください。`,
             link: "コンソールを開く",
             path: "/",
+          };
+        case "login_method_linked":
+          return {
+            title: "ログイン方法が連携されました",
+            body: `あなたのアカウントに新しいログイン方法（${method(notice, "パスワード")}）が連携されました。心当たりがない場合は、すぐに連携を解除し、ワークスペース管理者に知らせてください。`,
+            link: "自分のログイン方法を開く",
+            path: LOGIN_METHODS_PATH,
+          };
+        case "login_method_unlinked":
+          return {
+            title: "ログイン方法の連携が解除されました",
+            body: `あなたのアカウントからログイン方法（${method(notice, "パスワード")}）の連携が解除されました。この方法ではログインできなくなりました。心当たりがない場合は、すぐにワークスペース管理者に知らせてください。`,
+            link: "自分のログイン方法を開く",
+            path: LOGIN_METHODS_PATH,
           };
         case "app_disconnected":
           return {

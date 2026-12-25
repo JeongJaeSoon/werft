@@ -228,6 +228,10 @@ scheduler は、worker が終了して 24 時間を過ぎた開いているセ�
 
 `v0.6.19` の次の版から、コンソールで会話を非表示にし、削除します。**非表示の会話があるときは、前の版に戻さないでください。** 前の版では、非表示の会話が再び表示されます。非表示の会話と予約した削除を確認する場所と、戻してからもう一度上げるとどうなるかは、[単一サーバーアップグレードの該当リリースの節](/run-server/self-hosting/upgrade-compose#대화를-숨기고-삭제하는-릴리스)を参照してください。
 
+### ログイン方法が確認されたかを見るリリース [#로그인-방법이-확인됐는지-보는-릴리스]
+
+`v0.6.19` の次の版から、前の版で既存のアカウントに追加で連携したログイン方法は、すべて **未確認** になります。**プライマリーオーナーは、上げる前に元の方法でログインできるか確認します。** ログインできない場合は、サーバーを管理する人が [`admin set-primary-owner`](/run-server/self-hosting/recover#프라이머리-오너가-사라졌을-때) で別の管理者を指定します。変わることと確認し直す方法は、[単一サーバーアップグレードの該当リリースの節](/run-server/self-hosting/upgrade-compose#로그인-방법이-확인됐는지-보는-릴리스)を参照してください。
+
 ### セッション内の `git push` が使えるようになるリリース [#세션-안의-git-push가-열리는-릴리스]
 
 `v0.6.18` の次の版から、GitHub をオンにしたエージェントは、共有セッション内の `git push` で GitHub に push できます。前の版はすべて拒否していました。**上げる前に、守りたいブランチを [GitHub ruleset](/integrations/github#default-branch-protection) に入れます。** サーバーが拒否するものと push を止める方法は、[単一サーバーアップグレードの該当リリースの節](/run-server/self-hosting/upgrade-compose#세션-안의-git-push가-열리는-릴리스)を参照してください。
@@ -407,6 +411,8 @@ kubectl -n werft exec deploy/werft-api -- bun run apps/control-host/src/cli/cut-
 helm -n werft history werft
 helm -n werft rollback werft <revision> --wait --timeout 10m
 ```
+
+`<revision>` には、`helm history` で `APP VERSION` が戻す先の版（例: `v0.6.18`）で、`STATUS` が `superseded` の revision のうち最後のものを入れます。すぐ前の revision は選びません。上の手順どおりにアップグレードすると、egress proxy、制御系、worker を順に入れ替え、新しい版の revision が 3 つできます。すぐ前のものは制御系がすでに新しい版なので、そこへ戻しても元に戻りません。手順 `3` の `upgrade-check.ts` も、この revision の値で実行します。
 
 ロールバックでは migrate hook が走らず DB は新 schema のまま残ります。[実行前ゲート](/run-server/self-hosting/upgrade-compose#실행-전-게이트)のロールバック下限と手順 `3` の手動 `upgrade-check.ts` 結果を確認した後にのみ戻してください。エージェントがほかのチャンネルを一度でも読んだ後(会話でも見回りでも)は、`v0.6.18` より前の版に戻さないでください。ロールフォワードを優先します。
 

@@ -1131,7 +1131,7 @@ describe("sessions list", () => {
     expect(screen.getByText("1 on this page")).toBeTruthy();
     // The start reads without its year; hovering it says how long ago.
     const time = row.querySelector("time") as HTMLElement;
-    expect(time.textContent).toMatch(/^Oct \d+, \d+:\d\d [AP]M$/);
+    expect(time.textContent).toMatch(/^Oct \d+, \d\d:\d\d$/);
     expect(
       document.getElementById(time.getAttribute("aria-describedby") ?? "")
         ?.textContent,
@@ -1226,7 +1226,7 @@ describe("sessions list", () => {
       "시작",
       "걸린 시간",
       "비용",
-      "관리자 종료",
+      "어드민 종료",
     ]);
     const row = link.closest("tr") as HTMLElement;
     const cells = within(row).getAllByRole("cell");
@@ -2753,7 +2753,7 @@ describe("session detail", () => {
     ],
     [
       "spend",
-      "이번 호출의 예상 사용량을 더하면 이 세션의 비용 또는 토큰 한도를 넘어 모델을 부르지 못했습니다. 관리자가 세션 규칙의 '세션 하나의 비용 최대치'나 '세션 하나의 토큰 최대치'를 올리면 풀립니다.",
+      "이번 호출의 예상 사용량을 더하면 이 세션의 비용 또는 토큰 한도를 넘어 모델을 부르지 못했습니다. 어드민이 세션 규칙의 '세션 하나의 비용 최대치'나 '세션 하나의 토큰 최대치'를 올리면 풀립니다.",
     ],
   ] as const) {
     test(`a call the session's ${session_limit} refusal stopped at its open says why, and what lifts it`, async () => {
@@ -2984,7 +2984,7 @@ describe("session detail", () => {
       if (!found) throw new Error("no finished line yet");
       return found;
     });
-    expect(line.textContent).toMatch(/^세션을 마쳤습니다 · .+$/);
+    expect(line.textContent).toMatch(/^세션을 닫음 · .+$/);
     expect(line.className).toContain("text-center");
     expect(line.querySelector("time")?.getAttribute("dateTime")).toBe(ended);
     // The last line of the conversation.
@@ -4402,9 +4402,10 @@ describe("a session waiting on a recovery decision", () => {
     const dialog = await screen.findByRole("alertdialog", {
       name: "이 세션을 끝낼까요?",
     });
-    // It says the close is for good, not the plain close's words.
-    expect(dialog.textContent).toContain("세션이 닫히고 다시 열 수 없습니다.");
-    expect(dialog.textContent).not.toContain("기록은 남습니다");
+    // It says the end is for good, and what to use instead.
+    expect(dialog.textContent).toContain(
+      "닫은 세션은 다시 이어 갈 수 없습니다. 나중에 이어 가려면 일시 정지를 쓰세요.",
+    );
     await user.click(
       within(dialog).getByRole("button", { name: "세션 끝내기" }),
     );
@@ -7518,7 +7519,10 @@ describe("세션 공유 범위", () => {
   test.each([
     [share(), "담당 팀이 보기(워크스페이스 모두)"],
     // A server before `audience` says no more than audience_limited.
-    [share({ audience_limited: true }), "담당 팀이 보기(담당 팀과 관리자)"],
+    [
+      share({ audience_limited: true }),
+      "담당 팀이 보기(담당 팀, 에이전트 관리자, 어드민)",
+    ],
     [
       share({ audience_limited: true, audience: "agent_users" }),
       "채널을 따름(이 에이전트를 쓸 수 있는 사람)",
@@ -8715,7 +8719,7 @@ describe("session steps", () => {
       await services.queryClient.invalidateQueries();
     });
     const given = await within(await sessionProgress()).findByText(
-      "다음 단계를 시작하지 못합니다. 저장 지점에서 복원하지 못했습니다. 관리자의 복구 결정을 기다립니다.",
+      "다음 단계를 시작하지 못합니다. 저장 지점에서 복원하지 못했습니다. 어드민의 복구 결정을 기다립니다.",
     );
     expect(given.className).toContain("text-destructive");
     expect(screen.queryByText(reopening) === null).toBe(true);

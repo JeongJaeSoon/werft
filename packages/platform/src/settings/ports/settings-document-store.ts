@@ -51,14 +51,6 @@ export type SettingsSeedResult =
 
 export interface SettingsDocumentStore {
   /**
-   * The rows not disabled or removed, as entries, and each stored value's
-   * last four characters by its reference; no value is opened.
-   */
-  exportEntries(): Promise<{
-    entries: SettingsEntries;
-    last4: ReadonlyMap<string, string>;
-  }>;
-  /**
    * Adds the entries whose id no row holds, in one transaction under the
    * settings writers' locks, or nothing when the plan has a conflict.
    * `actor` null is the operator's CLI: no one to check and a system

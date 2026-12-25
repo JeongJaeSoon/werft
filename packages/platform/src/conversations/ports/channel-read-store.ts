@@ -1,4 +1,5 @@
 import type {
+  CHANNEL_READ_WITHHELD_VALUES,
   ChannelReadMethod,
   ChannelReadRefusal,
   ConversationId,
@@ -37,6 +38,20 @@ export type TurnChannelRead = {
   until: Date | null;
   posts: number;
   refused: ChannelReadRefusal | null;
+};
+
+/** Why what a turn read is not used after all. */
+export type ChannelReadWithheld = (typeof CHANNEL_READ_WITHHELD_VALUES)[number];
+
+/** A channel whose posts a turn holds. */
+export type HeldChannelRead = {
+  channelId: string;
+  /** As Slack named it when it was read. */
+  channelName: string | null;
+  method: ChannelReadMethod;
+  /** When the turn first read it so, and how long ago by the store's clock. */
+  readAt: Date;
+  ageMs: number;
 };
 
 export interface ChannelReadStore {
@@ -82,17 +97,22 @@ export interface ChannelReadStore {
     read: TurnChannelRead,
   ): Promise<"recorded" | "turn_ended">;
   /**
-   * The channels whose posts the turn holds, and how it came by them;
-   * `withheld` once withhold ran.
+   * The channels whose posts the turn holds, how it came by them and how long
+   * ago it first did; why they are not used, once withhold ran.
    */
   channelsRead(
     turnId: ConversationTurnId,
-  ): Promise<{ channelId: string; method: ChannelReadMethod }[] | "withheld">;
+  ): Promise<HeldChannelRead[] | ChannelReadWithheld>;
   /**
-   * Marks what the turn read as not used. `said` takes the place of the
-   * words of one that decided already, and no proposal of it is started.
+   * Marks what the turn read as not used, for `why`. `said` takes the place
+   * of the words and the reason of one that decided already, and no proposal
+   * of it is started.
    */
-  withhold(turnId: ConversationTurnId, said: string): Promise<void>;
+  withhold(
+    turnId: ConversationTurnId,
+    why: ChannelReadWithheld,
+    said: { text: string; reason: string },
+  ): Promise<void>;
   /** The turn as a tool call of it is judged by; null once it is gone. */
   turnOf(turnId: ConversationTurnId): Promise<ConversationToolTurn | null>;
   /** The language the turn's thread is told things in. */

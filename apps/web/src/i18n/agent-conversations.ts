@@ -37,7 +37,7 @@ export const agentConversationsKo = {
   "agent.conversations.decision.spawn_task": "새 작업 세션 시작",
   "agent.conversations.decision.no_reply": "답하지 않음",
   "agent.conversations.decision.propose_task": "작업 제안",
-  "agent.conversations.decision.propose_routine": "정해진 시간 실행 초안",
+  "agent.conversations.decision.propose_routine": "루틴 초안",
   "agent.conversations.decision.introduce": "채널 소개",
   "agent.conversations.decision.report_channel": "둘러볼 채널 읽기",
   "agent.conversations.waiting.retrying": "다시 시도하는 중",
@@ -133,6 +133,8 @@ export const agentConversationsKo = {
     "Slack이 잠시 기다리라고 해 더 찾지 못함",
   "agent.conversations.detail.channelRead.withheld":
     "답을 올리기 전 다시 확인하지 못해 쓰지 않음",
+  "agent.conversations.detail.channelRead.answer_late":
+    "찾은 지 10분 안에 답을 올리지 못해 쓰지 않음",
   "agent.conversations.detail.message": "받은 글",
   "agent.conversations.detail.noMessage": "글로 받은 요청이 아닙니다",
   "agent.conversations.detail.slackOnlyMessage":
@@ -227,7 +229,7 @@ export const agentConversationsEn: Record<
   "agent.conversations.decision.spawn_task": "Started a task session",
   "agent.conversations.decision.no_reply": "No reply",
   "agent.conversations.decision.propose_task": "Proposed a task",
-  "agent.conversations.decision.propose_routine": "Drafted a scheduled run",
+  "agent.conversations.decision.propose_routine": "Drafted a routine",
   "agent.conversations.decision.introduce": "Introduced itself",
   "agent.conversations.decision.report_channel":
     "Read a channel for a look-around",
@@ -325,6 +327,8 @@ export const agentConversationsEn: Record<
     "Search stopped: Slack asked to wait",
   "agent.conversations.detail.channelRead.withheld":
     "Not used: couldn't be confirmed again before posting",
+  "agent.conversations.detail.channelRead.answer_late":
+    "Not used: the answer could not go out within 10 minutes of the search",
   "agent.conversations.detail.message": "Message",
   "agent.conversations.detail.noMessage": "This request was not a message",
   "agent.conversations.detail.slackOnlyMessage":
@@ -422,7 +426,7 @@ export const agentConversationsJa: Record<
   "agent.conversations.decision.spawn_task": "作業セッションを開始",
   "agent.conversations.decision.no_reply": "返信しない",
   "agent.conversations.decision.propose_task": "作業を提案",
-  "agent.conversations.decision.propose_routine": "定期実行の下書き",
+  "agent.conversations.decision.propose_routine": "ルーティンの下書き",
   "agent.conversations.decision.introduce": "チャンネルで自己紹介",
   "agent.conversations.decision.report_channel": "見回りでチャンネルを確認",
   "agent.conversations.waiting.retrying": "再試行中",
@@ -518,6 +522,8 @@ export const agentConversationsJa: Record<
     "Slackから待つよう求められ、それ以上探せませんでした",
   "agent.conversations.detail.channelRead.withheld":
     "投稿前に再確認できなかったため使いませんでした",
+  "agent.conversations.detail.channelRead.answer_late":
+    "検索から10分以内に回答を投稿できなかったため使いませんでした",
   "agent.conversations.detail.message": "受け取ったメッセージ",
   "agent.conversations.detail.noMessage": "メッセージによる依頼ではありません",
   "agent.conversations.detail.slackOnlyMessage":

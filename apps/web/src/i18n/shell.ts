@@ -86,8 +86,18 @@ export const shellKo = {
     "{when}에 Slack의 Werft 앱 연결이 끊긴 것을 확인했습니다. 앱이 없는 동안 보안 알림은 콘솔에만 보입니다.",
   "shell.slackEnded.open": "Slack 설정 보기",
   "shell.slackEnded.close": "닫기",
-  "shell.keysRevoked.one": "관리자가 내 API 키를 폐기했습니다: {name}",
-  "shell.keysRevoked.many": "관리자가 내 API 키 {count}개를 폐기했습니다.",
+  "shell.loginMethods.linked":
+    "{when}에 내 계정에 로그인 수단이 연결되었습니다: {name}. 내가 하지 않았다면 바로 연결을 해제하고 워크스페이스 어드민에게 알리세요.",
+  "shell.loginMethods.unlinked":
+    "{when}에 내 계정에서 로그인 수단의 연결이 해제되었습니다: {name}. 내가 하지 않았다면 바로 워크스페이스 어드민에게 알리세요.",
+  "shell.loginMethods.many":
+    "내 계정의 로그인 수단이 {count}번 바뀌었습니다: {changes}. 내가 하지 않은 것이 있다면 바로 로그인 수단을 확인하고 워크스페이스 어드민에게 알리세요.",
+  "shell.loginMethods.many.linked": "{name} 연결",
+  "shell.loginMethods.many.unlinked": "{name} 해제",
+  "shell.loginMethods.open": "내 로그인 수단 보기",
+  "shell.loginMethods.close": "닫기",
+  "shell.keysRevoked.one": "어드민이 내 API 키를 폐기했습니다: {name}",
+  "shell.keysRevoked.many": "어드민이 내 API 키 {count}개를 폐기했습니다.",
   "shell.keysRevoked.open": "내 API 키 보기",
   "shell.keysRevoked.close": "닫기",
   "shell.lostCheckpoints.closeFailed": "닫지 못했습니다.",
@@ -184,6 +194,16 @@ export const shellEn: Record<keyof typeof shellKo, string> = {
     "The Werft app was found disconnected in Slack on {when}. While there is no app, security notices show only in the console.",
   "shell.slackEnded.open": "See Slack settings",
   "shell.slackEnded.close": "Close",
+  "shell.loginMethods.linked":
+    "A sign-in method was connected to your account on {when}: {name}. If this wasn't you, disconnect it now and tell a workspace admin.",
+  "shell.loginMethods.unlinked":
+    "A sign-in method was disconnected from your account on {when}: {name}. If this wasn't you, tell a workspace admin now.",
+  "shell.loginMethods.many":
+    "Your sign-in methods changed {count} times: {changes}. If any of these wasn't you, check your sign-in methods now and tell a workspace admin.",
+  "shell.loginMethods.many.linked": "{name} connected",
+  "shell.loginMethods.many.unlinked": "{name} disconnected",
+  "shell.loginMethods.open": "See my sign-in methods",
+  "shell.loginMethods.close": "Close",
   "shell.keysRevoked.one": "An admin revoked your API key: {name}",
   "shell.keysRevoked.many": "An admin revoked {count} of your API keys.",
   "shell.keysRevoked.open": "See my API keys",
@@ -282,6 +302,16 @@ export const shellJa: Record<keyof typeof shellKo, string> = {
     "{when}に Slack の Werft アプリの連携が切れていることを確認しました。アプリがない間、セキュリティ通知はコンソールにのみ表示されます。",
   "shell.slackEnded.open": "Slack 設定を見る",
   "shell.slackEnded.close": "閉じる",
+  "shell.loginMethods.linked":
+    "{when}にあなたのアカウントにログイン方法が連携されました: {name}。心当たりがない場合は、すぐに連携を解除し、ワークスペース管理者に知らせてください。",
+  "shell.loginMethods.unlinked":
+    "{when}にあなたのアカウントからログイン方法の連携が解除されました: {name}。心当たりがない場合は、すぐにワークスペース管理者に知らせてください。",
+  "shell.loginMethods.many":
+    "あなたのアカウントのログイン方法が {count} 回変わりました: {changes}。心当たりのないものがある場合は、すぐにログイン方法を確認し、ワークスペース管理者に知らせてください。",
+  "shell.loginMethods.many.linked": "{name} の連携",
+  "shell.loginMethods.many.unlinked": "{name} の解除",
+  "shell.loginMethods.open": "自分のログイン方法を見る",
+  "shell.loginMethods.close": "閉じる",
   "shell.keysRevoked.one": "管理者があなたの API キーを失効しました: {name}",
   "shell.keysRevoked.many":
     "管理者があなたの API キー {count} 件を失効しました。",

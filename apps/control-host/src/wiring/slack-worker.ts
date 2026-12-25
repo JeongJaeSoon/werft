@@ -106,9 +106,13 @@ export interface SlackInboundDeps {
    * setting cannot be read.
    */
   taskReplyWaitMs?: number | null;
+  closeLinks?: boolean;
   mentionTurns: Param<typeof createSlackSessionHandler>["mentionTurns"];
   /** Slack's answers about channels and people, kept across passes. */
   audienceCache?: SlackAudienceCache;
+  trialConfig: NonNullable<
+    Param<typeof createSlackSessionHandler>["trialConfig"]
+  >;
   logger: StructuredLogger;
 }
 
@@ -154,6 +158,7 @@ export function wireSlackInbound(deps: SlackInboundDeps): SlackInboundHandler {
     ...(deps.taskReplyWaitMs === undefined
       ? {}
       : { taskReplyWaitMs: deps.taskReplyWaitMs }),
+    ...(deps.closeLinks === undefined ? {} : { closeLinks: deps.closeLinks }),
     mentionTurns: deps.mentionTurns,
     audience,
     sessions: deps.sessions,
@@ -168,6 +173,7 @@ export function wireSlackInbound(deps: SlackInboundDeps): SlackInboundHandler {
     consoleOrigin: deps.consoleOrigin,
     agentsUrl: slackAgentsUrl(deps.consoleOrigin),
     githubSetupUrls: slackGitHubSetupUrls(deps.consoleOrigin),
+    trialConfig: deps.trialConfig,
   });
   const memberJoined = createSlackMemberJoinedHandler({
     agents: deps.identities,

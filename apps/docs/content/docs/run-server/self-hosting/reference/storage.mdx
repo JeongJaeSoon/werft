@@ -46,7 +46,7 @@ checkpoint 하나의 transcript 합계(root + 모든 subagent JSONL 전체)는 `
 ### 상한을 넘으면
 
 - `durability.checkpoint_pending_reason`에 `transcript_too_large`(또는 `transcript_part_too_large`)를 기록하고 SSE `transcript_limit_reached` 이벤트를 보낸다. Slack 스레드에는 그때 크기와 기준, 이어 가는 길(새 세션, 또는 웹의 "새로 시작")을 세션마다 한 번 알린다.
-- 해당 turn은 `completed`로 끝나지만 checkpoint는 커밋되지 않아, 이후 새 메시지와 일반 `close`는 `409 CHECKPOINT_UNAVAILABLE`로 거절된다(새 세션 시작 또는 `start_fresh`·terminate 뒤 recovery close 사용).
+- 해당 turn은 `completed`로 끝나지만 checkpoint는 커밋되지 않아, 이후 새 메시지와 일반 `close`는 `409 CHECKPOINT_UNAVAILABLE`로 거절된다(새 세션 시작 또는 `start_fresh`·terminate 사용).
 - interrupt된 turn에서 checkpoint가 거절되면 `outcome_unknown`(`interrupt_checkpoint_unavailable`)으로 끝나 세션이 `recovery_required`가 된다. 마지막 커밋 checkpoint만 복원 지점으로 남는다(`CONTEXT_GAP`).
 
 <a id="결과물out-색인-상한" />
@@ -69,7 +69,7 @@ worker는 checkpoint마다 `out/` 아래 일반 파일을 색인해 manifest `ou
 - **preflight와 opt-out**: scheduler는 기동 첫 pass와 설정 변경 시 probe volume으로 XFS 바이트 용량과 `EXECUTION_WORKSPACE_QUOTA_INODES`를 검증하고(`<SCHEDULER_STATUS_FILE>.quota-verified` 마커에 `DOCKER_HOST` 등 해시 저장, `SCHEDULER_QUOTA_PREFLIGHT_MARKER`로 전달), 미지원 환경에서는 기동을 거절한다. preflight 실패 시에도 `reclaimWorkspaces`를 한 번 돌려 디스크를 확보한다. 커널 용량 강제 없이 돌리려면 `EXECUTION_WORKSPACE_QUOTA=off`를 명시한다(worker가 주기 측정 후 초과 턴 중단, `WORKSPACE_ENFORCE` 무관).
 - **inode helper와 이미지 검사**: 짧은 helper 컨테이너(`WORKER_IMAGE`, `CAP_SYS_ADMIN`·`MKNOD`, `NetworkMode none`, read-only rootfs)가 `xfs_quota`로 project `ihard`/`isoft`를 적용하며 `ISOLATION_CONTRACT` 지문에 반영한다. `/workspace` 외 `VOLUME` 선언 이미지는 `ImageVolumeError`로 거절한다.
 - **바이트 용량 최솟값(`1024` MiB)과 복원 여유**: checkpoint 복원은 bundle 사슬 `B`(최대 `256` MiB), untracked `U`(기본 `checkpoint_workspace_limit_bytes` `10` GiB 이내, `256` MiB 초과 파일은 `256` MiB 조각 분할), workspace `.git`(`W≈B`), instructions 객체 `I`, 작업 트리 `T`를 단계별로 차지한다.
-- **checkpoint 저장본 기준과 세션 디스크**: `checkpoint_workspace_limit_bytes`의 기본 `10` GiB는 기본 세션 디스크(`4096` MiB)보다 크다. 그래서 기본 배포에서는 저장본이 `10` GiB에 닿기 전에 세션 디스크가 먼저 차서 쓰기가 `ENOSPC`로 실패한다. 이 값을 올려도 세션 디스크(`EXECUTION_WORKSPACE_QUOTA_MB`, `worker.workspace.quotaMb`)를 같이 늘리지 않으면 달라지는 것이 없다. 복원은 아래 표처럼 `U`를 디스크에 다시 쓰므로, `U`가 세션 디스크에서 `2B + T + 256` MiB를 뺀 값을 넘으면 저장은 되어도 복원 공간이 모자란다. 관리자가 바꾼 값은 저장이 막혀 있던 세션에도 다음 저장부터 적용된다.
+- **checkpoint 저장본 기준과 세션 디스크**: `checkpoint_workspace_limit_bytes`의 기본 `10` GiB는 기본 세션 디스크(`4096` MiB)보다 크다. 그래서 기본 배포에서는 저장본이 `10` GiB에 닿기 전에 세션 디스크가 먼저 차서 쓰기가 `ENOSPC`로 실패한다. 이 값을 올려도 세션 디스크(`EXECUTION_WORKSPACE_QUOTA_MB`, `worker.workspace.quotaMb`)를 같이 늘리지 않으면 달라지는 것이 없다. 복원은 아래 표처럼 `U`를 디스크에 다시 쓰므로, `U`가 세션 디스크에서 `2B + T + 256` MiB를 뺀 값을 넘으면 저장은 되어도 복원 공간이 모자란다. 어드민이 바꾼 값은 저장이 막혀 있던 세션에도 다음 저장부터 적용된다.
 
 | 단계 | 동시 점유 | 최대 크기 |
 | --- | --- | --- |
@@ -97,6 +97,7 @@ Werft는 API key로 부르는 삭제 API를 제공하지 않는다. 세션과 �
 | 모델 호출의 결과와 걸린 시간(`model_calls`) | PostgreSQL | 무기한. 시도마다 한 줄이고, 세션 호출에는 실행 시도와 턴 번호, 대화 호출에는 대화 번호, 모든 호출에는 모델 회사가 답에 붙인 요청 번호와 메시지 번호도 적는다. 모델 회사가 오류로 답한 호출은 메시지 번호가 비어 있다. 답이 온 호출에는 사용량에 적는 것과 같은 토큰 수(입력, 출력, 캐시 쓰기, 캐시 읽기)도 적는다. 물음·답·오류 글은 남기지 않는다. 시간은 proxy가 요청을 보내기 시작한 때부터 응답 머리가 온 때와 응답이 끝난 때까지다 | 없음(세션을 정리해도 남는다) | 없음 |
 | 세션 이벤트 | PostgreSQL / `session-archive/` | 무기한 | 보관 job 이관 후 DB 제거, purge 시 삭제 | 세션 규칙 "이만큼 쉰 세션의 기록을 옮김"·"안 쓰는 세션 삭제" |
 | 권한 판정·도구 감사·막힌 주소 기록 | PostgreSQL | 무기한. 감사 기록 화면에는 기본 `90`일(`30`–`3650`일) 안의 것만 보인다 | 없음 | `POST /v1/workspaces/{id}/audit-retention`(화면에 보이는 기간) |
+| [감사 기록의 사본](#감사-기록의-사본) | checkpoint bucket `audit-log/` | 켠 설치에만 있고, 무기한 | 없음. 지우려면 운영자가 bucket에서 지운다 | 세션 규칙 "감사 기록의 사본을 파일 저장소에 두기" |
 | 로그인 세션 | PostgreSQL | `14`일(사용자당 최근 `10`개) | 재로그인 또는 만료 `30`일 뒤 reconciler | 없음 |
 | Slack 비공개 채널 멤버 캐시 | PostgreSQL | `5`분 | reconciler·멤버 변동·앱 해제 시 즉시 | 없음 |
 | Slack 설치 state | PostgreSQL | `600`초 | 사용 또는 재발급 시 | 없음 |
@@ -111,7 +112,7 @@ Werft는 API key로 부르는 삭제 API를 제공하지 않는다. 세션과 �
 | Slack 발송 줄(`slack_outbox`) | PostgreSQL | 무기한 | 안 쓰는 세션 정리 purge 시, 대화 삭제 시 본문만 | 없음 |
 | 숨긴 대화와 부탁(`hidden_conversations`·`hidden_sessions`·`conversation_hide_requests`, 내용 없음) | PostgreSQL | 무기한(되살리면 숨긴 줄은 삭제) | 되살리기 | 없음 |
 | 웹 DM·턴 상세 Slack 본문 캐시 | API 메모리 | `30`초(최대 `1,000` 스레드) | 만료·LRU·API 재시작 | 없음 |
-| 삭제·수정 표식(`deleted_sources`·`edited_sources`) | PostgreSQL | `70`분(참조가 있으면 유지, 관리자 삭제 표식 `admin_deleted`는 Slack 삭제 알림 전까지 유지) | reconciler | 없음 |
+| 삭제·수정 표식(`deleted_sources`·`edited_sources`) | PostgreSQL | `70`분(참조가 있으면 유지, 어드민 삭제 표식 `admin_deleted`는 Slack 삭제 알림 전까지 유지) | reconciler | 없음 |
 | API key·사용자·초대·연동·암호화 비밀값 | PostgreSQL | 무기한 | 비밀값은 연결·App 삭제 시 | 없음 |
 | transcript·checkpoint 객체 | bucket `sessions/<id>/` | 포인터 + 부모 `3`개 + 열린 push 고정분 | [checkpoint GC](/run-server/self-hosting/backup-and-restore#3-checkpoint-gc)·purge job | `checkpointGc.*`, 세션 규칙 |
 | 보관한 세션 이벤트 | bucket `session-archive/` | 무기한 | purge job | 세션 규칙 "안 쓰는 세션 삭제" |
@@ -194,7 +195,7 @@ Werft 밖에 이미 있는 사본은 삭제되지 않는다. 필요하면 각각
 예전 릴리스의 서버 명령으로 지운 대화에는 다음이 계속 적용된다. 그 명령은 없어졌고, 이제는 [숨긴 대화를 콘솔에서 삭제](#대화-숨기기와-삭제)한다.
 
 - 지운 기록을 출처로 가진 세션은 `admin_deleted` 표식으로 멈춘다(`SOURCE_DELETED`). 이 표식은 Slack에 글이 남아 있는 동안 지우지 않으므로 그 글은 다시 출처나 참고로 쓰이지 않는다. Slack에서 그 글이 지워졌다는 알림을 받으면 다른 삭제 표식처럼 정리한다. 표식에는 글 내용이 없다.
-- `v0.6.16`까지의 명령이 남긴 것은 reconciler가 대화마다 한 번 지운다. 지운 턴이 Slack에 올렸거나 올리려던 글의 발송 줄(`slack_outbox`), 지우던 때에 이미 끝난 루틴 턴, 채널 첫 소개가 제안한 작업이다. 지우던 때에 돌고 있던 루틴 턴과, 지운 뒤에 대기열에 들어갔거나 움직인 것은 남는다.
+- `v0.6.16`까지의 명령이 남긴 것은 reconciler가 대화마다 한 번 지운다. 지운 턴이 Slack에 올렸거나 올리려던 글의 발송 줄(`slack_outbox`), 지우던 때에 이미 끝난 루틴(정해진 시각마다 실행) 턴, 채널 첫 소개가 제안한 작업이다. 지우던 때에 돌고 있던 루틴 턴과, 지운 뒤에 대기열에 들어갔거나 움직인 것은 남는다.
 - 백업을 복원하면 [지운 기록](/run-server/self-hosting/backup-and-restore#백업-뒤에-지운-내용)대로 다시 지운다.
 
 ## 끝을 모르는 예산 예약 풀기
@@ -219,6 +220,54 @@ docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/budget-unknown.ts
 - 도는 turn, 대기 승인·질문, 열린 push가 있는 세션은 건너뛴다. `1000`개 또는 `8` MiB마다 JSONL.gz 객체를 생성해 legal hold와 대조를 마친 뒤에만 DB 행을 삭제한다.
 - Compose `maintenance`는 주 `1`회(`604800`초, 수동 `docker compose exec maintenance bun run apps/control-host/src/cli/session-archive.ts`), Helm은 `sessionArchive.schedule`(기본 `0 5 * * 0`)로 실행한다.
 - 되돌리기는 `bun run apps/control-host/src/cli/session-archive.ts restore <session id>`로 수행한다(다시 보관되지 않게 쉰 기간을 먼저 조정). 보관된 객체는 이벤트의 유일 사본이므로 bucket을 DB와 함께 백업한다([백업과 복원](/run-server/self-hosting/backup-and-restore#kubernetes-설치)).
+
+## 감사 기록의 사본
+
+세션 규칙 "감사 기록의 사본을 파일 저장소에 두기"(기본 꺼짐)를 켜면 reconciler가 이 설치의 모든 워크스페이스의 감사 행을 checkpoint bucket의 `audit-log/` 아래에 복사한다. 회사의 SIEM은 이 객체를 읽는다. Werft가 SIEM으로 직접 보내지는 않는다. object store를 끈 설치는 켤 수 없다.
+
+- **무엇이 가나.** `receipts`, `authz_decisions`, `tool_call_audits`, `egress_denials`, `egress_accesses`, `launch_plans`의 행이 간다. 켜기 전의 행도 간다. 끈 동안의 행은 다시 켜면 간다. 비밀 값은 가린다. 대화 내용은 이 표들에 없다.
+- **DB의 행은 그대로다.** 사본을 만들어도 DB에서 지우지 않으므로 DB와 백업의 크기는 줄지 않는다.
+- **확인한 것만 끝난 것으로 센다.** 객체를 올리고 다시 읽어 맞을 때만 끝난 것으로 적는다. 실패하면 다음 회차에 다시 올린다. 그래서 같은 행이 두 번 있을 수는 있어도 빠지지는 않는다.
+- **잠근다.** 보호 모드가 `locked`면 객체 version에 legal hold를 건다. 지워야 하면 운영자가 그 version의 legal hold를 풀고 지운다. checkpoint 정리와 세션 완전 삭제는 `audit-log/`를 건드리지 않는다. bucket의 만료 lifecycle도 두지 않는다.
+- **상태.** 세션 규칙 화면과 감사 기록 화면에 마지막으로 만든 때와 아직 사본이 없는 행의 수가 보인다. 멈추면 까닭과 멈춘 때가 보이고 reconciler가 오류 로그를 남긴다. "내보내기 키"가 없거나 다르다고 나오면 같은 버전으로 업그레이드 명령을 한 번 더 실행한다. 이 키는 설치가 만들고 맞추며 운영자가 넣는 값이 아니다.
+- **LocalStack을 쓰는 설치**는 사본도 같은 서버에 있다. 서버를 잃으면 함께 잃는다.
+
+객체는 gzip으로 묶은 JSON Lines다. 키는 `audit-log/<워크스페이스 id>/<표>/<첫 행의 UTC 날짜>/<첫 행의 시각>-<sha256 앞 16자>.jsonl.gz`이고, 워크스페이스에 속하지 않는 행은 워크스페이스 id 자리가 `_installation`이다. 줄 하나가 행 하나다.
+
+| 칸 | 뜻 |
+| --- | --- |
+| `table`, `id` | 어느 표의 어느 행인가 |
+| `version` | 그 행의 판 번호. 행이 바뀌면 더 큰 번호로 다시 간다 |
+| `row` | 행의 열 |
+| `counted` | `authz_decisions`에만 있다. 묶어 센 읽기의 횟수와 마지막 시각이고, 묶지 않은 행은 `null`이다 |
+
+SIEM을 붙일 때는 다음을 지킨다.
+
+- **읽기 권한은 `audit-log/`로 좁힌다.** bucket 전체를 읽게 하면 checkpoint와 대화 원문까지 읽힌다.
+
+```json
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Effect": "Allow",
+      "Action": "s3:GetObject",
+      "Resource": "arn:aws:s3:::<bucket>/audit-log/*"
+    },
+    {
+      "Effect": "Allow",
+      "Action": "s3:ListBucket",
+      "Resource": "arn:aws:s3:::<bucket>",
+      "Condition": { "StringLike": { "s3:prefix": "audit-log/*" } }
+    }
+  ]
+}
+```
+
+- **객체 생성 알림**을 쓰면 접두사 `audit-log/`로 거른다.
+- **중복은 `table`과 `id`로 가른다.** 같은 행이 여럿이면 `version`이 가장 큰 것이 지금 값이다. `version`은 64비트 정수이므로 정밀도를 잃지 않게 읽는다.
+
+DB를 백업에서 되살린 설치는 [복원 뒤에 할 일](/run-server/self-hosting/backup-and-restore#감사-기록의-사본)을 먼저 한다.
 
 ## workspace volume을 잃었을 때
 

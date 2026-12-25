@@ -104,7 +104,6 @@ export const baseline: Baseline = {
     "apps/control-host/src/api/routes/access-control/session-shares.ts -> packages/platform/src/sessions/session-service.ts",
     "apps/control-host/src/api/routes/access-control/session-shares.ts -> packages/platform/src/sessions/session-share-service.ts",
     "apps/control-host/src/api/routes/access-control/teams.ts -> packages/contracts/src/surface/slack/slack-channels.ts",
-    "apps/control-host/src/api/routes/agents/agents.ts -> packages/contracts/src/api/session.ts",
     "apps/control-host/src/api/routes/agents/dm-settings.ts -> packages/contracts/src/api/dm-settings.ts",
     "apps/control-host/src/api/routes/agents/routines.ts -> packages/contracts/src/api/routines.ts",
     "apps/control-host/src/api/routes/agents/routines.ts -> packages/platform/src/routines/routine-service.ts",
@@ -120,14 +119,12 @@ export const baseline: Baseline = {
     "apps/control-host/src/api/routes/extensions/skills/skills.ts -> packages/contracts/src/api/skills.ts",
     "apps/control-host/src/api/routes/memory/memory-access.ts -> packages/contracts/src/api/memory-access.ts",
     "apps/control-host/src/api/routes/memory/memory-refusals.ts -> packages/contracts/src/api/memory-refusals.ts",
-    "packages/contracts/src/access-control/auth.ts -> packages/contracts/src/api/session.ts",
     "packages/contracts/src/access-control/linked-accounts.ts -> packages/contracts/src/api/receipt.ts",
     "packages/contracts/src/access-control/session-share-requests.ts -> packages/contracts/src/api/direct-message-writes.ts",
     "packages/contracts/src/access-control/session-shares.ts -> packages/contracts/src/api/event.ts",
     "packages/contracts/src/access-control/session-shares.ts -> packages/contracts/src/api/session.ts",
     "packages/contracts/src/access-control/session-shares.ts -> packages/contracts/src/api/turn.ts",
     "packages/contracts/src/access-control/turn-requester.ts -> packages/contracts/src/waits/wait-words.ts",
-    "packages/contracts/src/access-control/workspaces.ts -> packages/contracts/src/api/session.ts",
     "packages/db/src/access-control/agent-authority.ts -> packages/db/src/sessions/schema.ts",
     "packages/db/src/access-control/agent-authority.ts -> packages/db/src/surface/schema.ts",
     "packages/db/src/access-control/agent-caller-limits.ts -> packages/db/src/sessions/schema.ts",
@@ -198,7 +195,6 @@ export const baseline: Baseline = {
     "packages/db/src/access-control/requester-locks.ts -> packages/platform/src/sessions/ports/session-share-store.ts",
     "packages/db/src/access-control/routine-writer.ts -> packages/contracts/src/routines/routines.ts",
     "packages/db/src/access-control/routine-writer.ts -> packages/platform/src/surface/linked-surface-kind.ts",
-    "packages/db/src/access-control/schema.ts -> packages/contracts/src/api/session.ts",
     // The foreign key pins the share to the session's owner and workspace.
     "packages/db/src/access-control/schema.ts -> packages/db/src/sessions/schema.ts",
     // The foreign key ties an agent identity to its workspace's Slack installation.
@@ -370,12 +366,10 @@ export const baseline: Baseline = {
     "packages/platform/src/access-control/policy.ts -> packages/platform/src/surface/ports/person-in-place.ts",
     "packages/platform/src/access-control/policy.ts -> packages/platform/src/surface/ports/surface-binding-store.ts",
     "packages/platform/src/access-control/ports/conversation-access.ts -> packages/platform/src/sessions/ports/session-share-store.ts",
-    "packages/platform/src/access-control/ports/identity-store.ts -> packages/contracts/src/api/session.ts",
     "packages/platform/src/access-control/ports/member-store.ts -> packages/contracts/src/api/session.ts",
     "packages/platform/src/access-control/ports/member-store.ts -> packages/platform/src/sessions/ports/session-share-store.ts",
     "packages/platform/src/access-control/ports/workspace-settings.ts -> packages/platform/src/surface/ports/surface-binding-store.ts",
     "packages/platform/src/access-control/routine-run-private-channels.ts -> packages/platform/src/sessions/ports/session-share-store.ts",
-    "packages/platform/src/access-control/sign-in-admin.ts -> packages/contracts/src/api/installation-config.ts",
     "packages/platform/src/access-control/task-proposal-list.ts -> packages/contracts/src/conversations/task-proposals-api.ts",
     "packages/platform/src/access-control/task-proposal-list.ts -> packages/contracts/src/conversations/task-proposals.ts",
     "packages/platform/src/access-control/task-proposal-list.ts -> packages/contracts/src/surface/slack/slack-judgments.ts",
@@ -452,7 +446,7 @@ export const baseline: Baseline = {
     "packages/platform/src/extensions/bundles/session-extensions.ts -> packages/contracts/src/api/session.ts",
     "packages/platform/src/extensions/bundles/session-extensions.ts -> packages/contracts/src/api/skills.ts",
     "packages/platform/src/extensions/mcp/agent-workspace-mcp-service.ts -> packages/contracts/src/api/workspace-mcp.ts",
-    "packages/platform/src/extensions/mcp/network.ts -> packages/contracts/src/api/workspace-mcp.ts",
+    "packages/platform/src/extensions/mcp/server-shape.ts -> packages/contracts/src/api/workspace-mcp.ts",
     "packages/platform/src/extensions/mcp/remote.ts -> packages/contracts/src/api/tool-names.ts",
     "packages/platform/src/extensions/mcp/remote.ts -> packages/contracts/src/api/workspace-mcp.ts",
     "packages/platform/src/extensions/mcp/server-view.ts -> packages/contracts/src/api/workspace-mcp.ts",
@@ -587,7 +581,6 @@ export const baseline: Baseline = {
     // Migration tooling under src that only packages/db/scripts and tests
     // load. drizzle-kit is a devDependency; as a dependency every image that
     // installs db would carry it.
-    "packages/db/src/migration-folder.ts -> drizzle-kit/api",
     "packages/db/src/schema-drift.ts -> drizzle-kit/api",
     // The `bun test` preload, a test-only file whose path is fixed (below).
     "packages/db/src/testing/pglite-release.ts -> @electric-sql/pglite",
@@ -599,7 +592,6 @@ export const baseline: Baseline = {
     "apps/web/src/routes/settings-skill-repository.tsx": 2557,
     "apps/worker/src/session-checkpoints.ts": 2052,
     "apps/worker/src/worker-host.ts": 3344,
-    "packages/adapters/chat/slack/src/slack-prompts.ts": 1547,
     "packages/adapters/chat/slack/src/slack-session-handler.ts": 3133,
     "packages/adapters/execution/local-docker/src/backend.ts": 2011,
     "packages/adapters/forge/github/src/forge-github.ts": 2040,

@@ -39,6 +39,8 @@ export type FakeRemoteOptions = {
   token?: (form: URLSearchParams) => Answer;
   registration?: () => Answer;
   toolPages?: unknown[][];
+  /** The one page of tools an accepted credential is shown; undefined shows `toolPages`. */
+  toolsOf?: (credential: string) => unknown[] | undefined;
   /** The cursor after page `at`; by default the next page's, none after the last. */
   toolCursor?: (at: number) => string | undefined;
   /** Answer MCP requests as an event stream. */
@@ -147,6 +149,8 @@ export function fakeRemote(options: FakeRemoteOptions = {}) {
     if (message.method === "notifications/initialized")
       return { status: 202, text: "" };
     if (message.method === "tools/list") {
+      const own = options.toolsOf?.(bearer ?? "");
+      if (own !== undefined) return reply({ tools: own });
       const pages = options.toolPages ?? [
         [{ name: "search_issues", description: "Find issues" }],
       ];
@@ -211,7 +215,7 @@ export function fakeRemote(options: FakeRemoteOptions = {}) {
 
   const http: OutboundHttp = async (request) => {
     requests.push(request);
-    const route = routes[`${request.method} ${request.url}`];
+    const route = routes[`${request.method} ${request.url.split("?", 1)[0]}`];
     return answer(route ? route(request) : { status: 404, text: "" });
   };
   return {
@@ -245,6 +249,7 @@ const NO_CONNECTION: WorkspaceMcpServerRecord["connection"] = {
   accessExpiresAt: null,
   grantedScope: null,
   refreshFailedAt: null,
+  toolList: null,
 };
 
 /**
@@ -362,6 +367,8 @@ export function memoryWorkspaceMcpStore(
           oauth: input.oauth,
           network: input.network,
           tools: [],
+          agentTools: [],
+          agentToolsWhole: true,
           toolsSkipped: 0,
           toolsIncomplete: null,
           toolsReadAt: null,
@@ -609,8 +616,59 @@ export function memoryWorkspaceMcpStore(
       }
       return copy(stored);
     },
-    async saveTools(input) {
+    async agentListsUnread() {
+      return [];
+    },
+    async serversOnForPerson() {
+      return new Set();
+    },
+    async pinCheck(input) {
       if (inactive.has(input.actorUserId)) return { outcome: "actor_inactive" };
+      const stored = held(input.workspaceId, input.serverId);
+      if (!stored) return { outcome: "not_found" };
+      if (stored.record.network !== "unchecked") {
+        return { outcome: "already_checked" };
+      }
+      stored.record.url = input.url;
+      stored.record.oauth = input.oauth;
+      return { outcome: "pinned", record: copy(stored) };
+    },
+    async finishCheck(input) {
+      if (inactive.has(input.actorUserId)) return { outcome: "actor_inactive" };
+      const stored = held(input.workspaceId, input.serverId);
+      if (!stored) return { outcome: "not_found" };
+      if (stored.record.network !== "unchecked") {
+        return { outcome: "already_checked" };
+      }
+      stored.record.url = input.url;
+      stored.record.network = input.network;
+      stored.record.oauth = input.oauth;
+      if (input.bearerToken !== null) {
+        stored.record.authKind = "bearer";
+        stored.bearer = input.bearerToken;
+      }
+      const { listed } = input;
+      if (listed !== null) {
+        stored.record.tools = listed.tools.map(({ name, description }) => ({
+          name,
+          description,
+        }));
+        stored.record.toolsReadAt = listed.readAt;
+        stored.record.connection = {
+          ...NO_CONNECTION,
+          state: "active",
+          generation: stored.record.connection.generation + 1,
+          connectedBy:
+            input.bearerToken === null ? null : personOf(input.actorUserId),
+          connectedAt: now(),
+        };
+      }
+      return { outcome: "checked", record: copy(stored) };
+    },
+    async saveTools(input) {
+      workspaceOnly(input.subject);
+      if (input.check === null || inactive.has(input.check.actorUserId))
+        return { outcome: "actor_inactive" };
       const stored = held(input.workspaceId, input.serverId);
       if (!stored) return { outcome: "not_found" };
       const { connection } = stored.record;

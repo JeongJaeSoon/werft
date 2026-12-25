@@ -21,19 +21,17 @@ let migrated: Promise<Blob> | undefined;
 /** The files outside the migrations that decide what a migrated database holds. */
 export interface KeySources {
   readonly migrate: string;
-  readonly drizzleMigrator: string;
-  readonly drizzlePackage: string;
+  readonly journal: string;
   readonly pglitePackage: string;
 }
 
 export function keySources(): KeySources {
   const path = (specifier: string) =>
     fileURLToPath(import.meta.resolve(specifier));
-  const drizzleMigrator = path("drizzle-orm/migrator");
+  const migrate = path("@werft-ai/db/migrate");
   return {
-    migrate: path("@werft-ai/db/migrate"),
-    drizzleMigrator,
-    drizzlePackage: join(dirname(drizzleMigrator), "package.json"),
+    migrate,
+    journal: join(dirname(migrate), "migration-journal.ts"),
     pglitePackage: join(
       dirname(path("@electric-sql/pglite")),
       "..",
@@ -44,8 +42,9 @@ export function keySources(): KeySources {
 
 /**
  * Names the migrated data directory by what produced it: every migration,
- * the migrator and the Drizzle and PGlite builds under it. Nothing else
- * decides whether a file left by an earlier process is still the right one.
+ * the code that reads and applies them and the PGlite build under it. Nothing
+ * else decides whether a file left by an earlier process is still the right
+ * one.
  */
 export function cacheKey(sources: KeySources = keySources()): string {
   const hash = createHash("sha256");

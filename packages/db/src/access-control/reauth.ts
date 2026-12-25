@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type {
+  LinkProof,
   ReauthMethod,
   ReauthProof,
   ReauthRefusal,
@@ -9,6 +10,7 @@ import type { Database } from "../queries.ts";
 import { loginMethods, loginProviders, users, webSessions } from "../schema.ts";
 import { notDeleted } from "../soft-delete.ts";
 import { liveOf } from "./login-sessions.ts";
+import { confirmsPerson } from "./login-settings.ts";
 
 /** The provider account a live session was signed in with. */
 async function sessionAccount(
@@ -16,7 +18,11 @@ async function sessionAccount(
   input: { sessionId: string; userId: string },
 ) {
   const [row] = await db
-    .select({ issuer: loginMethods.issuer, subject: loginMethods.subject })
+    .select({
+      issuer: loginMethods.issuer,
+      subject: loginMethods.subject,
+      confirmed: confirmsPerson(db),
+    })
     .from(webSessions)
     .innerJoin(
       loginMethods,
@@ -51,8 +57,12 @@ export async function reauthMethod(
         notDeleted(loginProviders),
       ),
     );
-  return provider ? { kind: "provider", providerId: provider.id } : null;
+  if (!provider) return null;
+  const { confirmed } = account;
+  return { kind: "provider", providerId: provider.id, confirmed };
 }
+
+type ReceiptExists = (tx: Database, id: string) => Promise<boolean>;
 
 /**
  * Why the proof no longer holds; null when it does. Ask with the user row
@@ -63,7 +73,7 @@ async function reauthRefusal(
   tx: Database,
   userId: string,
   proof: ReauthProof,
-  receiptExists: ReceiptWrites<never>["receiptExists"],
+  receiptExists: ReceiptExists,
 ): Promise<ReauthRefusal | null> {
   if (proof.kind === "password") {
     const [user] = await tx
@@ -80,14 +90,44 @@ async function reauthRefusal(
   if (account.issuer !== proof.issuer || account.subject !== proof.subject) {
     return "other_account";
   }
-  return (await receiptExists(tx, proof.confirmationId))
-    ? "already_used"
-    : null;
+  if (await receiptExists(tx, proof.confirmationId)) return "already_used";
+  return account.confirmed ? null : "method_unconfirmed";
+}
+
+/**
+ * The same for connecting one more way to sign in. Whoever cannot be
+ * confirmed may still connect it, but not as confirmed: neither from a
+ * provider that did not say when they signed in, nor from a way to sign in
+ * that is unconfirmed itself.
+ */
+export async function linkProofHolds(
+  tx: Database,
+  userId: string,
+  proof: LinkProof,
+  receiptExists: ReceiptExists,
+): Promise<{ refusal: ReauthRefusal } | { refusal: null; confirmed: boolean }> {
+  if (proof.kind === "password_entered") {
+    return { refusal: null, confirmed: true };
+  }
+  const refusal = await reauthRefusal(tx, userId, proof, receiptExists);
+  if (refusal === "method_unconfirmed") {
+    return { refusal: null, confirmed: false };
+  }
+  return refusal ? { refusal } : { refusal, confirmed: proof.timed };
+}
+
+/**
+ * The id the receipt of an action takes, written in the transaction that
+ * asked whether the proof holds: a confirmation at the provider is used up by
+ * it, and the key refuses a second one that did not wait for the lock.
+ */
+export function reauthReceiptId(proof: ReauthProof | LinkProof): string {
+  return proof.kind === "provider" ? proof.confirmationId : randomUUID();
 }
 
 /** The receipts, which are the sessions' to read and write. */
 type ReceiptWrites<Values> = {
-  receiptExists(tx: Database, id: string): Promise<boolean>;
+  receiptExists: ReceiptExists;
   insertRequestReceiptAs(
     tx: Database,
     id: string,
@@ -97,11 +137,9 @@ type ReceiptWrites<Values> = {
 
 /**
  * Does what a person proved themselves for, in the caller's transaction with
- * their user row locked (`lockPeople`). A confirmation at the provider is used
- * up by the receipt of what was done, which takes its id: so `act` answers
- * with that receipt, or with null when it did nothing and the confirmation
- * may still be used. The key refuses a second receipt that did not wait for
- * the lock.
+ * their user row locked (`lockPeople`). `act` answers with the receipt of what
+ * was done, which takes the proof's id (`reauthReceiptId`), or with null when
+ * it did nothing and a confirmation may still be used.
  */
 export async function onceProven<Outcome extends string, Values>(
   tx: Database,
@@ -119,11 +157,7 @@ export async function onceProven<Outcome extends string, Values>(
   if (refusal) return { outcome: refusal };
   const { outcome, receipt } = await act();
   if (receipt !== null) {
-    await receipts.insertRequestReceiptAs(
-      tx,
-      proof.kind === "provider" ? proof.confirmationId : randomUUID(),
-      receipt,
-    );
+    await receipts.insertRequestReceiptAs(tx, reauthReceiptId(proof), receipt);
   }
   return { outcome };
 }

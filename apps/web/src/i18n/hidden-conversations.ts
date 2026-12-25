@@ -233,6 +233,9 @@ export const hiddenConversationsKo = {
   "hiddenConversations.refusedKept": "대화는 숨긴 채로 있습니다.",
   "hiddenConversations.unproven":
     "로그인 서비스가 방금 다시 로그인했는지 확인해 주지 않아 본인인지 알 수 없습니다.",
+  "hiddenConversations.methodUnconfirmed":
+    "지금 쓰는 로그인 수단은 아직 확인되지 않았습니다. 원래 수단으로 로그인해 연결을 끊고 다시 연결하면 확인됩니다. 그래도 확인되지 않거나 원래 수단을 쓸 수 없으면 서버에서 비밀번호를 다시 정해야 합니다.",
+  "hiddenConversations.resetDoc": "서버에서 비밀번호를 다시 정하는 방법",
   "hiddenConversations.domain":
     "다시 로그인한 계정의 도메인을 워크스페이스가 허용하지 않습니다. 다른 계정으로 로그인했다면 지금 쓰는 계정으로 다시 해 보세요.",
 
@@ -527,6 +530,9 @@ export const hiddenConversationsEn: Record<
   "hiddenConversations.refusedKept": "The conversation stays hidden.",
   "hiddenConversations.unproven":
     "Your sign-in service does not confirm that you just signed in again, so it cannot be known that it is you.",
+  "hiddenConversations.methodUnconfirmed":
+    "The sign-in method you are using is not confirmed yet. Sign in with your original method, disconnect this one, then connect it again to confirm it. If it is still not confirmed, or you cannot use your original method, your password has to be reset on the server.",
+  "hiddenConversations.resetDoc": "How to reset a password on the server",
   "hiddenConversations.domain":
     "This workspace does not allow the domain of the account you signed in again with. If it was a different account, try again with the one you are using.",
 
@@ -818,6 +824,9 @@ export const hiddenConversationsJa: Record<
   "hiddenConversations.refusedKept": "会話は非表示のままです。",
   "hiddenConversations.unproven":
     "ログインサービスが、いま再ログインしたことを確認できないため、本人かどうか分かりません。",
+  "hiddenConversations.methodUnconfirmed":
+    "使用中のログイン方法はまだ確認されていません。元の方法でログインし、連携を解除してからもう一度連携すると確認されます。それでも確認されない場合や元の方法が使えない場合は、サーバーでパスワードを再設定する必要があります。",
+  "hiddenConversations.resetDoc": "サーバーでパスワードを再設定する方法",
   "hiddenConversations.domain":
     "再ログインしたアカウントのドメインはワークスペースで許可されていません。別のアカウントでログインした場合は、使用中のアカウントでやり直してください。",
 

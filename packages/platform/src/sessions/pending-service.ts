@@ -1,6 +1,7 @@
 import {
   ANSWERABLE_PENDING_REQUESTS_MAX,
   answerTextRefusal,
+  type EndingNoticeItem,
   type ListAnswerablePendingRequestsResponse,
   type ListPendingRequestsResponse,
   type PostSessionAnswerRequest,
@@ -47,8 +48,10 @@ export function createPendingRequestService(deps: {
   store: PendingRequestStore;
   /** The caller's stopped waits, listed beside what they may answer. */
   stoppedWaits?: { list(caller: Caller): Promise<StoppedWaitItem[]> };
+  /** The closed sessions whose unconfirmed work the caller is told of. */
+  endingNotices?: { list(caller: Caller): Promise<EndingNoticeItem[]> };
 }) {
-  const { authorization, store, stoppedWaits } = deps;
+  const { authorization, store, stoppedWaits, endingNotices } = deps;
   const mayAnswer = (actor: Caller, sessionId: string, requestId?: string) =>
     mayAnswerRequest(authorization, actor, sessionId, requestId);
 
@@ -160,6 +163,9 @@ export function createPendingRequestService(deps: {
             }),
         ...(stoppedWaits && {
           stopped_waits: await stoppedWaits.list(actor),
+        }),
+        ...(endingNotices && {
+          session_endings: await endingNotices.list(actor),
         }),
       };
     },

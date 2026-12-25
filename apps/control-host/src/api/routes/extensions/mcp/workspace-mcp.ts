@@ -1,5 +1,7 @@
-import { isIP } from "node:net";
-import type { OutboundHttp } from "@werft-ai/platform";
+import {
+  type OutboundHttp,
+  workspaceMcpServerUrlProblem,
+} from "@werft-ai/platform";
 import {
   entryHostPort,
   parseEgressAllowlist,
@@ -10,6 +12,8 @@ import {
   type PinnedRequest,
 } from "../../../oidc/provider-http.ts";
 import { outboundUnder } from "../../../outbound-http.ts";
+
+export { workspaceMcpServerUrlProblem };
 
 const entriesOf = (raw: string | undefined): string[] =>
   parseEgressAllowlist(raw).map(entryHostPort);
@@ -82,24 +86,6 @@ export function publicConnectionOutbound(
  */
 export function workspaceMcpPolicy(): NetworkPolicy {
   return { plainHttp: "refuse", privateHosts: [] };
-}
-
-/**
- * Why a workspace admin may not register this server URL, before anything
- * is resolved: http or https, and an https host named, not an address,
- * since the egress proxy checks a certificate for a name only. Plain http
- * is told after the name is resolved: only a private server may have it.
- * Null when the URL may go on.
- */
-export function workspaceMcpServerUrlProblem(
-  value: string,
-): "url_insecure" | "url_invalid" | null {
-  const url = new URL(value);
-  if (url.protocol === "http:") return null;
-  if (url.protocol !== "https:") return "url_insecure";
-  return isIP(url.hostname.replace(/^\[|\]$/g, "")) === 0
-    ? null
-    : "url_invalid";
 }
 
 /**

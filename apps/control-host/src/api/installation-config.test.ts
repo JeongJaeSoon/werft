@@ -3,6 +3,7 @@ import {
   type InstallationConfigEntries,
   scopesForRole,
 } from "@werft-ai/contracts";
+import type { AuditExportProgress } from "@werft-ai/db";
 import {
   addedRedirectHostOverlaps,
   callerFor,
@@ -13,6 +14,7 @@ import {
 import type { InstallationConfigSource } from "../wiring/installation-config.ts";
 import type { CheckpointStorageConfig } from "./checkpoints.ts";
 import {
+  auditExportStatusOf,
   createInstallationConfigAdmin,
   sessionArchiveStatusOf,
 } from "./installation-config.ts";
@@ -22,9 +24,10 @@ const WORKSPACE = "019a0000-0000-7000-8000-0000000000a1";
 const storage = (protection: "locked" | "unversioned") =>
   ({ protection }) as CheckpointStorageConfig;
 
-/** A view holding only the package download hosts, saved as given. */
-const viewWith = (redirectHosts: string[]) =>
+/** A view holding only what the answer reads, saved as given. */
+const viewWith = (redirectHosts: string[], exporting = false) =>
   ({
+    audit_export_enabled: { value: exporting },
     packages_redirect_hosts: {
       value: redirectHosts,
       default: [],
@@ -32,6 +35,11 @@ const viewWith = (redirectHosts: string[]) =>
       blocked: false,
     },
   }) as unknown as InstallationConfigEntries;
+
+/** The export is off in these scenes, and then nothing is counted. */
+const uncounted = async (): Promise<never> => {
+  throw new Error("the waiting rows were counted while the export is off");
+};
 
 const authorization = () =>
   createAuthorizationPolicy({
@@ -67,10 +75,189 @@ test("archiving is available only where the object store holds versions", () => 
   });
 });
 
+describe("how the audit export stands", () => {
+  const now = Date.parse("2026-12-25T12:00:00.000Z");
+  const ago = (minutes: number) => new Date(now - minutes * 60_000);
+  const statusOf = (
+    last: Partial<NonNullable<AuditExportProgress["last"]>> | null,
+    available = true,
+  ) =>
+    auditExportStatusOf({
+      available,
+      now,
+      progress: {
+        last: last && {
+          state: "running",
+          stateSince: ago(60),
+          locked: true,
+          checkedAt: ago(0),
+          uploadedAt: ago(2),
+          ...last,
+        },
+        waitingRows: 12,
+        oldestWaitingAt: ago(3),
+        readingEarlierRows: true,
+      },
+    });
+
+  test("off, and unavailable without an object store, with nothing counted", () => {
+    const idle = {
+      stopped_since: null,
+      checked_at: null,
+      waiting_rows: null,
+      oldest_waiting_at: null,
+      reading_earlier_rows: false,
+      last_uploaded_at: null,
+      object_lock: null,
+    };
+    expect(auditExportStatusOf({ available: true, progress: null })).toEqual({
+      ...idle,
+      state: "off",
+      reason: null,
+    });
+    expect(auditExportStatusOf({ available: false, progress: null })).toEqual({
+      ...idle,
+      state: "unavailable",
+      reason: "object_store_disabled",
+    });
+  });
+
+  test("running, with what waits and the last upload", () => {
+    expect(statusOf({})).toEqual({
+      state: "running",
+      reason: null,
+      stopped_since: null,
+      checked_at: "2026-12-25T12:00:00.000Z",
+      waiting_rows: 12,
+      oldest_waiting_at: "2026-12-25T11:57:00.000Z",
+      reading_earlier_rows: true,
+      last_uploaded_at: "2026-12-25T11:58:00.000Z",
+      object_lock: true,
+    });
+  });
+
+  test("waiting before the reconciler's first word and once it has said nothing for ten minutes", () => {
+    expect(statusOf(null)).toMatchObject({ state: "waiting", reason: null });
+    expect(statusOf({ checkedAt: ago(10) }).state).toBe("running");
+    expect(
+      statusOf({ checkedAt: ago(11), state: "object_store_failed" }),
+    ).toMatchObject({ state: "waiting", reason: null });
+  });
+
+  test("stopped with its reason and since when; a key that changed under ten minutes ago is an upgrade under way", () => {
+    expect(
+      statusOf({ state: "object_store_failed", stateSince: ago(1) }),
+    ).toMatchObject({
+      state: "stopped",
+      reason: "object_store_failed",
+      stopped_since: "2026-12-25T11:59:00.000Z",
+    });
+    for (const state of ["key_missing", "key_differs"] as const) {
+      expect(statusOf({ state, stateSince: ago(9) })).toMatchObject({
+        state: "running",
+        reason: null,
+      });
+      expect(statusOf({ state, stateSince: ago(10) })).toMatchObject({
+        state: "stopped",
+        reason: state,
+      });
+    }
+  });
+});
+
+describe("turning the audit export on", () => {
+  const adminWith = (reason: "object_store_disabled" | "unversioned") => {
+    const saves: unknown[] = [];
+    const admin = createInstallationConfigAdmin({
+      authorization: authorization(),
+      source: {
+        view: async () => viewWith([], saves.length > 0),
+      } as InstallationConfigSource,
+      store: {
+        setValues: async ({ values }) => {
+          saves.push(values);
+          return { changed: true };
+        },
+        allowedAddresses: async () => [],
+        budgetTimeZoneChange: async () => null,
+        savedAddressRefusals: async () => [],
+        auditExportProgress: async () => ({
+          last: null,
+          waitingRows: 0,
+          oldestWaitingAt: null,
+          readingEarlierRows: false,
+        }),
+      },
+      sessionArchive: { available: false, reason },
+      liveRuntimes: noRuntime,
+    });
+    return { admin, saves };
+  };
+
+  test("is refused without an object store, saying why, and turning it off is not", async () => {
+    const { admin, saves } = adminWith("object_store_disabled");
+    expect((await admin.read(signInAdmin())).audit_export).toMatchObject({
+      state: "unavailable",
+      reason: "object_store_disabled",
+    });
+    expect(
+      await refusalOf(
+        admin.change(signInAdmin(), { audit_export_enabled: true }),
+      ),
+    ).toMatchObject({
+      code: "BAD_REQUEST",
+      details: {
+        reason_code: "object_store_disabled",
+        issues: [{ path: "audit_export_enabled" }],
+      },
+    });
+    expect(saves).toEqual([]);
+    await admin.change(signInAdmin(), { audit_export_enabled: false });
+    expect(saves).toEqual([{ audit_export_enabled: false }]);
+  });
+
+  test("is saved over any bucket, one that keeps no versions too, and the answer says it waits for the reconciler", async () => {
+    const { admin, saves } = adminWith("unversioned");
+    const answer = await admin.change(signInAdmin(), {
+      audit_export_enabled: true,
+    });
+    expect(saves).toEqual([{ audit_export_enabled: true }]);
+    expect(answer.audit_export?.state).toBe("waiting");
+  });
+});
+
 const noRuntime = async () => ({
   runtimes: 0,
   turnsAtOnce: null,
   reportedAt: null,
+});
+
+test("the read says the lowest isolation level the deployment set, and nothing where it was not given", async () => {
+  const admin = (lowest?: "standard") =>
+    createInstallationConfigAdmin({
+      authorization: authorization(),
+      source: { view: async () => viewWith([]) } as InstallationConfigSource,
+      store: {
+        setValues: async () => ({ changed: false }),
+        allowedAddresses: async () => [],
+        savedAddressRefusals: async () => [],
+        budgetTimeZoneChange: async () => null,
+        auditExportProgress: uncounted,
+      },
+      sessionArchive: { available: true, reason: null },
+      liveRuntimes: noRuntime,
+      ...(lowest === undefined
+        ? {}
+        : {
+            isolation: () => ({ standard: true, highest: false, lowest }),
+          }),
+    });
+  expect(
+    (await admin("standard").read(signInAdmin())).lowest_isolation_level,
+  ).toBe("standard");
+  expect(await admin().read(signInAdmin())).not.toHaveProperty(
+    "lowest_isolation_level",
+  );
 });
 
 test("both the read and the save say whether this deployment can archive, and sums what every live runtime says it runs at once, and says how many there are", async () => {
@@ -97,6 +284,7 @@ test("both the read and the save say whether this deployment can archive, and su
       savedAddressRefusals: async () => [
         { host: "github.com:443", reason: "packages_redirect_host" },
       ],
+      auditExportProgress: uncounted,
     },
     sessionArchive: status,
     liveRuntimes: () =>
@@ -142,6 +330,7 @@ test("the read and the save say when a saved budget time zone starts cutting mon
       allowedAddresses: async () => [],
       budgetTimeZoneChange: async () => change,
       savedAddressRefusals: async () => [],
+      auditExportProgress: uncounted,
     },
     sessionArchive: { available: true, reason: null },
     liveRuntimes: noRuntime,
@@ -189,6 +378,7 @@ test("a member who saves installation settings is refused and nothing is stored 
       allowedAddresses: async () => [],
       budgetTimeZoneChange: async () => null,
       savedAddressRefusals: async () => [],
+      auditExportProgress: uncounted,
     },
     sessionArchive: { available: true, reason: null },
     liveRuntimes: noRuntime,
@@ -204,9 +394,14 @@ test("a member who saves installation settings is refused and nothing is stored 
     { kind: "web" },
     crypto.randomUUID(),
   );
-  await expect(
-    admin.change(member, { session_cleanup_after_days: 30 }),
-  ).rejects.toMatchObject({ code: "FORBIDDEN" });
+  for (const values of [
+    { session_cleanup_after_days: 30 },
+    { audit_export_enabled: true },
+  ]) {
+    await expect(admin.change(member, values)).rejects.toMatchObject({
+      code: "FORBIDDEN",
+    });
+  }
   expect(saves).toEqual([]);
 });
 
@@ -241,6 +436,7 @@ function overlapAdmin(saved: string[]) {
       allowedAddresses: async () => allowed,
       budgetTimeZoneChange: async () => null,
       savedAddressRefusals: async () => [],
+      auditExportProgress: uncounted,
     },
     sessionArchive: { available: true, reason: null },
     liveRuntimes: noRuntime,

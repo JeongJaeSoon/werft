@@ -27,6 +27,7 @@ import type {
   SlackBotSender,
   SlackThreadApi,
 } from "./slack-config-api.ts";
+import type { SlackTrialConfig } from "./slack-fold-trial.ts";
 import type { SlackInboxLogger } from "./slack-inbox.ts";
 import type { SlackNoticeSink } from "./slack-notice-sink.ts";
 import type { GitHubSetupUrls } from "./slack-start-refusals.ts";
@@ -73,6 +74,11 @@ export type SlackSessionHandlerDeps = BotTalkDeps & {
    */
   taskReplyWaitMs?: number | null;
   /**
+   * False when the thread of work that ended by itself keeps it
+   * (`slack_close_links` off): a mention there is told so, not held.
+   */
+  closeLinks?: boolean;
+  /**
    * Where a mention goes once the agent's rollout is on and the handling table
    * answers `m2`: a conversation turn, queued.
    */
@@ -118,5 +124,7 @@ export type SlackSessionHandlerDeps = BotTalkDeps & {
   agentsUrl: string;
   /** Where a connect card's button goes; absent for none. */
   githubSetupUrls?: GitHubSetupUrls;
+  /** What one trial agent's own app is read and set with. */
+  trialConfig?: SlackTrialConfig;
   newRequestId?: () => string;
 };
