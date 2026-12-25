@@ -72,6 +72,7 @@ import {
 import { TxSignal } from "../tx-abort.ts";
 import { tellPlaceFreed } from "./conversation-turn-queue.ts";
 import { lockedDeletedSource } from "./deleted-sources.ts";
+import { topicHiddenNow } from "./hidden-conversations.ts";
 
 const CALL_LIMITS = {
   values: CONVERSATION_CALL_LIMIT_VALUES,
@@ -249,8 +250,8 @@ const dmOffIn = (conversationId: string) =>
 
 /**
  * Why a turn cannot be written in its scope, or null when it can: the agent,
- * its conversation, and the topic, held so the buffer does not drop it
- * before the turn holds it.
+ * its conversation, and the topic, held so that the buffer does not drop it,
+ * nor a hide miss the turn, before the turn holds it.
  */
 export async function turnScopeIn(
   tx: Database,
@@ -315,7 +316,10 @@ export async function turnScopeIn(
     )
     .for("key share");
   if (!topic) return { outcome: "unknown_conversation" };
-  return null;
+  // Nothing starts in one an admin hid, nor says why.
+  return (await topicHiddenNow(tx, input.topicId))
+    ? { outcome: "channel_stopped" }
+    : null;
 }
 
 /** Raises what each request of a turn may carry, and so what each reserves. */

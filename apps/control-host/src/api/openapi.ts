@@ -94,7 +94,10 @@ import {
   completeWorkspaceMcpOAuthRequestSchema,
   connectWorkspaceMcpServerRequestSchema,
   consoleEventSchema,
+  conversationAuditReadRequestSchema,
   conversationAuditReadResponseSchema,
+  conversationHidingQuerySchema,
+  conversationHidingResponseSchema,
   conversationRuntimeTokenParamsSchema,
   conversationRuntimeTokensSchema,
   conversationTurnParamsSchema,
@@ -199,6 +202,9 @@ import {
   githubWebhookSettingsSchema,
   githubWorkflowRunSchema,
   healthResponseSchema,
+  hiddenConversationParamsSchema,
+  hiddenConversationSchema,
+  hideConversationRequestSchema,
   INSTALLATION_CONFIG,
   INSTALLATION_CONFIG_KEYS,
   imagePackageListSchema,
@@ -241,6 +247,7 @@ import {
   listAuditEventsResponseSchema,
   listAuditTargetsResponseSchema,
   listConnectionOptionsResponseSchema,
+  listConversationHideRequestsResponseSchema,
   listConversationTurnsQuerySchema,
   listConversationTurnsResponseSchema,
   listDepartedRequesterSessionsResponseSchema,
@@ -259,6 +266,8 @@ import {
   listFrozenSessionsResponseSchema,
   listGitHubAppsResponseSchema,
   listGitHubRepositoriesResponseSchema,
+  listHiddenConversationsQuerySchema,
+  listHiddenConversationsResponseSchema,
   listInvitesResponseSchema,
   listLaunchRecordsQuerySchema,
   listLaunchRecordsResponseSchema,
@@ -358,6 +367,8 @@ import {
   postSessionAnswerResponseSchema,
   postSessionMessageRequestSchema,
   postSessionMessageResponseSchema,
+  previewConversationHidingQuerySchema,
+  previewConversationHidingResponseSchema,
   previewManagingTeamChangeQuerySchema,
   previewRoutineRequestSchema,
   providerLoginCallbackRequestSchema,
@@ -446,6 +457,8 @@ import {
   renameWorkspaceRequestSchema,
   renameWorkspaceResponseSchema,
   requestBodyInvalidDetailsSchema,
+  requestConversationHidingRequestSchema,
+  requestConversationHidingResponseSchema,
   rerunWorkflowRequestSchema,
   rerunWorkflowResponseSchema,
   resendDmMirrorResponseSchema,
@@ -485,6 +498,7 @@ import {
   SLACK_SYSTEM_BOT_SCOPES,
   saveAgentResponseSchema,
   saveRoutineInstructionsRequestSchema,
+  scheduleConversationDeletionRequestSchema,
   scheduledPullRequestResponseSchema,
   searchSlackChannelsQuerySchema,
   searchSlackChannelsResponseSchema,
@@ -723,6 +737,9 @@ const requestComponents = {
   ListMembersQuery: listMembersQuerySchema,
   MemberPhotoQuery: memberPhotoQuerySchema,
   ListSessionCleanupsQuery: listSessionCleanupsQuerySchema,
+  PreviewConversationHidingQuery: previewConversationHidingQuerySchema,
+  ListHiddenConversationsQuery: listHiddenConversationsQuerySchema,
+  ConversationHidingQuery: conversationHidingQuerySchema,
   AuditTargetsQuery: auditTargetsQuerySchema,
   CountSessionsQuery: countSessionsQuerySchema,
   TimelineQuery: timelineQuerySchema,
@@ -846,6 +863,7 @@ const requestComponents = {
   CreateTeamRequest: createTeamRequestSchema,
   SetSessionShareRequest: setSessionShareRequestSchema,
   AuditReadRequest: auditReadRequestSchema,
+  ConversationAuditReadRequest: conversationAuditReadRequestSchema,
   AuditToolCallsRequest: auditToolCallsRequestSchema,
   AuditToolCallsResponse: auditToolCallsResponseSchema,
   AdminTerminateSessionRequest: adminTerminateSessionRequestSchema,
@@ -908,6 +926,17 @@ const responseComponents = {
   ListAuditTargetsResponse: listAuditTargetsResponseSchema,
   ListSessionCleanupsResponse: listSessionCleanupsResponseSchema,
   RestoreSessionCleanupResponse: restoreSessionCleanupResponseSchema,
+  PreviewConversationHidingResponse: previewConversationHidingResponseSchema,
+  HideConversationRequest: hideConversationRequestSchema,
+  ScheduleConversationDeletionRequest:
+    scheduleConversationDeletionRequestSchema,
+  HiddenConversation: hiddenConversationSchema,
+  ListHiddenConversationsResponse: listHiddenConversationsResponseSchema,
+  ListConversationHideRequestsResponse:
+    listConversationHideRequestsResponseSchema,
+  ConversationHidingResponse: conversationHidingResponseSchema,
+  RequestConversationHidingRequest: requestConversationHidingRequestSchema,
+  RequestConversationHidingResponse: requestConversationHidingResponseSchema,
   AdminRevokeSessionExecutionResponse:
     adminRevokeSessionExecutionResponseSchema,
   AdminRestoreSessionExecutionResponse:
@@ -1613,6 +1642,20 @@ const EXAMPLE_GITHUB_CONNECTION = {
 };
 const EXAMPLE_USER_ID = "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35";
 const EXAMPLE_AGENT_ID = "8d2c4f1a-6b3e-4a9d-b7c5-2e1f0a9b8c7d";
+const EXAMPLE_HIDDEN_CONVERSATION = {
+  id: "a2c4e6f8-0b1d-4f3a-9c5e-7d8b9a0c1e2f",
+  state: "hidden",
+  reason: "sensitive",
+  hidden_at: "2026-12-24T10:00:00Z",
+  hidden_by_user_id: EXAMPLE_USER_ID,
+  delete_reason: null,
+  delete_after: null,
+  deleted_at: null,
+  deletion_released_at: null,
+  name_id: EXAMPLE_SESSION_ID,
+  restorable: false,
+  conversation: null,
+};
 const EXAMPLE_ROUTINE = {
   id: "2f6c8e1a-4b7d-4c9e-a1f3-6d8b0c2e4a57",
   agent_id: EXAMPLE_AGENT_ID,
@@ -2921,9 +2964,16 @@ export const API_ROUTE_DECLARATIONS = [
         "An invite or a link flow only. `details.reason_code` is `login_method_linked` when a user already has this (issuer, subject), `issuer_linked` when the user linking already has another account of this issuer.",
       REVISION_CONFLICT:
         "A reauthentication flow only: the action no longer applies. For `transfer_primary_owner`, the other person is not an active admin of the workspace (`details.reason_code: not_eligible`).",
+      REQUEST_STALE:
+        "A reauthentication flow only, for `delete_conversation`: a deletion is already booked or under way (`details.reason_code: wrong_state`), or another number of sessions is hidden with it than the action's `session_count` (`sessions_changed`). `404` when the conversation is no longer hidden.",
     },
     errorCodes: {
-      409: ["LOGIN_LINK_REQUIRED", "ALREADY_EXISTS", "REVISION_CONFLICT"],
+      409: [
+        "LOGIN_LINK_REQUIRED",
+        "ALREADY_EXISTS",
+        "REVISION_CONFLICT",
+        "REQUEST_STALE",
+      ],
     },
     idempotent: false,
   },
@@ -6028,7 +6078,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Admin",
     summary: "What Audit view can open for one person, metadata only",
     description:
-      "The primary owner, signed in. Lists the DM conversations of the person named by `user_id`, the private channel conversations they asked something in, and the sessions they started that are frozen or that your own sharing does not reach. Newest activity first. Each row holds ids, the kind, the agent, the last activity and either the turn count or the session's status and share scope. It holds no text, title or summary, and nothing can be searched by content. Sessions hidden by the unused-session cleanup are left out. A person of another workspace lists nothing. Opening a row is a separate audit read with a reason.",
+      "The primary owner, signed in. Lists the topics of the DMs of the person named by `user_id`, the private channel threads they asked something in, and the sessions they started that are frozen, that an admin hid, or that your own sharing does not reach. Newest activity first. A conversation has one row per thread or topic, `topic_id`, and one with a null `topic_id` for what was written in none. Each row holds ids, the kind, the agent, the last activity, `hidden_at` once an admin hid it, and either the turn count or the session's status and share scope. It holds no text, title or summary, and nothing can be searched by content. Sessions hidden by the unused-session cleanup, and conversations deleted since, are left out. A person of another workspace lists nothing. Opening a row is a separate audit read with a reason.",
     auth: "session",
     query: "AuditTargetsQuery",
     success: {
@@ -6040,9 +6090,11 @@ export const API_ROUTE_DECLARATIONS = [
           {
             kind: "conversation",
             id: EXAMPLE_SESSION_ID,
+            topic_id: "019a0000-0000-7000-8000-0000000000f2",
             conversation_kind: "dm",
             agent_id: EXAMPLE_AGENT_ID,
             last_activity_at: "2026-11-02T09:00:00Z",
+            hidden_at: null,
             turn_count: 4,
           },
         ],
@@ -6112,6 +6164,236 @@ export const API_ROUTE_DECLARATIONS = [
     },
     errors: [401, 403, 404, 409, 503],
     errorCodes: { 409: ["REQUEST_STALE"] },
+    idempotent: false,
+  },
+  {
+    method: "get",
+    path: "/v1/admin/conversation-hiding-preview",
+    operationId: "previewConversationHiding",
+    tag: "Admin",
+    summary: "What hiding a conversation would take with it",
+    description:
+      "Admins, signed in. `conversation` names one: the id of a session of it or of its topic, the console address of the session, a link to a Slack message in it, or the first eight characters of a session's id. A conversation the caller may see answers with its place, its sessions and the copies made from them, and what stays elsewhere; the primary owner gets this for every conversation, without the titles they may not see. One the caller may not see answers `conversation: null` to a whole id or link, and `404` to eight characters, as one that is not there does. `state: hidden` is a conversation already in the caller's list. It changes nothing.",
+    auth: "session",
+    query: "PreviewConversationHidingQuery",
+    success: {
+      status: 200,
+      schema: "PreviewConversationHidingResponse",
+      description: "The conversation as the caller may know it.",
+      example: { state: "shown", conversation: null },
+    },
+    errors: [400, 401, 403, 404, 503],
+  },
+  {
+    method: "post",
+    path: "/v1/admin/hidden-conversations",
+    operationId: "hideConversation",
+    tag: "Admin",
+    summary: "Hide a conversation with its sessions",
+    description:
+      "Admins, signed in. Takes `conversation`, named as in `GET /v1/admin/conversation-hiding-preview`, with a `reason`, or `hide_request_id` for one a person asked to hide. The conversation is one Slack thread, one DM topic or one session no thread holds, with every agent's part in it and every session opened from it. What runs in them stops, and what waits for an answer is cancelled. From then on no list, page, search, API or agent shows it; its data stays on the server. Copies of its sessions are hidden too, but for those in `keep_session_ids`; one there that the caller may not see is hidden all the same, and the answer does not say so. Writes a `hide_conversation` receipt with ids, times and the reason. `409 REQUEST_STALE` (`already_hidden`) for one in the caller's list already; `404` for one that is not there, or that another admin hid and the caller may not see.",
+    auth: "session",
+    body: "HideConversationRequest",
+    requestExample: {
+      conversation: EXAMPLE_SESSION_ID,
+      reason: "sensitive",
+      keep_session_ids: [],
+    },
+    success: {
+      status: 201,
+      schema: "HiddenConversation",
+      description: "The hidden conversation, as the caller's list shows it.",
+      example: EXAMPLE_HIDDEN_CONVERSATION,
+    },
+    errors: [400, 401, 403, 404, 409, 413, 503],
+    errorCodes: { 409: ["REQUEST_STALE"] },
+    idempotent: false,
+  },
+  {
+    method: "get",
+    path: "/v1/admin/hidden-conversations",
+    operationId: "listHiddenConversations",
+    tag: "Admin",
+    summary: "The hidden conversations, last hidden first",
+    description:
+      "Admins, signed in. The primary owner gets every one. Another admin gets those they may see, and those they hid without seeing: the latter with `conversation: null`, by id and time alone. A hidden conversation the caller may not know of is not in the list and nothing says so. `restorable` is true where the caller may bring it back.",
+    auth: "session",
+    query: "ListHiddenConversationsQuery",
+    success: {
+      status: 200,
+      schema: "ListHiddenConversationsResponse",
+      description: "One page of the list.",
+      example: { items: [EXAMPLE_HIDDEN_CONVERSATION], next_cursor: null },
+    },
+    errors: [400, 401, 403, 503],
+  },
+  {
+    method: "get",
+    path: "/v1/admin/hidden-conversations/{id}",
+    operationId: "getHiddenConversation",
+    tag: "Admin",
+    summary: "One hidden conversation",
+    description:
+      "Admins, signed in. As one row of `GET /v1/admin/hidden-conversations`; `404` for one not in the caller's list.",
+    auth: "session",
+    success: {
+      status: 200,
+      schema: "HiddenConversation",
+      description: "The hidden conversation.",
+      example: EXAMPLE_HIDDEN_CONVERSATION,
+    },
+    errors: [401, 403, 404, 503],
+  },
+  {
+    method: "post",
+    path: "/v1/admin/hidden-conversations/{id}/restore",
+    operationId: "restoreHiddenConversation",
+    tag: "Admin",
+    summary: "Bring a hidden conversation back",
+    description:
+      "Admins, signed in: the primary owner for any conversation, another admin for one they may see now (`403` with `details.reason_code` `primary_owner_only` for one they hid without seeing). It shows again to whoever may see it now, with the share it had, and its agents read it again. A session hidden with another conversation as well stays hidden, and nothing that was stopped starts by itself. Writes a `restore_conversation` receipt. `409 REQUEST_STALE` (`wrong_state`) for one to be deleted.",
+    auth: "session",
+    success: { status: 204, description: "The conversation is back." },
+    errors: [401, 403, 404, 409, 503],
+    errorCodes: { 409: ["REQUEST_STALE"] },
+    idempotent: false,
+  },
+  {
+    method: "post",
+    path: "/v1/admin/hidden-conversations/{id}/deletion",
+    operationId: "scheduleConversationDeletion",
+    tag: "Admin",
+    summary: "Book the deletion of a hidden conversation, seven days from now",
+    description:
+      "The primary owner, signed in. Until `delete_after` it can be called off with `DELETE` on this path; from then on it cannot be undone. In an installation with an object store it is deleted again when a backup is restored; without one a restored backup may bring it back. A booking can be let go after a restore or a restart of the database server: the conversation stays hidden with `deletion_released_at` set, and the primary owner is told. Deleted are what was said in the conversation, its summaries and the records of when the agent joined in, and, within a day after that, the contents and files of every session hidden with it. The fact that the sessions ran, what they cost and the audit log stay, and so do messages in Slack and what agents remember. `session_count` is how many sessions you saw listed with it: nothing is booked when another was hidden with it since. Send your current password, which counts against your login failure window. An account that signs in only with a provider has none to send: it starts at POST /v1/auth/me/reauth/start with `action.kind: delete_conversation`, and the deletion is booked when the person has signed in again. Writes a `schedule_conversation_deletion` receipt, with the reason chosen and no content.",
+    auth: "session",
+    body: "ScheduleConversationDeletionRequest",
+    requestExample: {
+      reason: "personal_data",
+      session_count: 2,
+      current_password: "the password you sign in with",
+    },
+    success: { status: 204, description: "The deletion is booked." },
+    errors: [400, 401, 403, 404, 409, 413, 429, 503],
+    errorCodes: { 409: ["REQUEST_STALE"] },
+    errorNotes: {
+      FORBIDDEN:
+        "You are not the workspace's primary owner, or the current password is wrong.",
+      REQUEST_STALE:
+        "A deletion is already booked or under way (`details.reason_code: wrong_state`), or another number of sessions is hidden with it than `session_count` (`sessions_changed`).",
+    },
+    idempotent: false,
+  },
+  {
+    method: "delete",
+    path: "/v1/admin/hidden-conversations/{id}/deletion",
+    operationId: "cancelConversationDeletion",
+    tag: "Admin",
+    summary: "Call off the deletion of a hidden conversation",
+    description:
+      "The primary owner, signed in, until its `delete_after`. The conversation stays hidden and nothing of it was deleted. This is recorded in the object store as well, so that it holds in a database restored from a backup. Writes a `cancel_conversation_deletion` receipt. `409 REQUEST_STALE` (`wrong_state`) where no deletion is booked, or its days are over.",
+    auth: "session",
+    success: { status: 204, description: "The deletion is called off." },
+    errors: [401, 403, 404, 409, 503],
+    errorCodes: { 409: ["REQUEST_STALE"] },
+    idempotent: false,
+  },
+  {
+    method: "get",
+    path: "/v1/admin/conversation-hide-requests",
+    operationId: "listConversationHideRequests",
+    tag: "Admin",
+    summary: "The people who asked to have a conversation of theirs hidden",
+    description:
+      "Admins, signed in. The requests that wait, oldest first: who asked, when and the reason they chose. Which conversation it is, its kind and its place are not in it.",
+    auth: "session",
+    success: {
+      status: 200,
+      schema: "ListConversationHideRequestsResponse",
+      description: "The requests that wait.",
+      example: {
+        items: [
+          {
+            id: "b7d0c2f4-1e3a-4c5b-8d6e-9f0a1b2c3d4e",
+            requested_by_user_id: EXAMPLE_USER_ID,
+            requested_at: "2026-12-24T09:00:00Z",
+            reason: "sensitive",
+          },
+        ],
+      },
+    },
+    errors: [401, 403, 503],
+  },
+  {
+    method: "post",
+    path: "/v1/admin/conversation-hide-requests/{id}/refuse",
+    operationId: "refuseConversationHideRequest",
+    tag: "Admin",
+    summary: "Turn down a request to hide a conversation",
+    description:
+      "Admins, signed in. The conversation stays as it is and its person may ask again. Writes a `refuse_hide_request` receipt. `404` when the request no longer waits.",
+    auth: "session",
+    success: { status: 204, description: "The request no longer waits." },
+    errors: [401, 403, 404, 503],
+    idempotent: false,
+  },
+  {
+    method: "get",
+    path: "/v1/conversation-hiding",
+    operationId: "getConversationHiding",
+    tag: "Sessions",
+    summary: "Whether a conversation of the caller's is hidden, or asked to be",
+    description:
+      "Every member, signed in. `conversation_id` is the id of a session or of a DM topic. `may_request` is true for the person who started the conversation while it is not hidden. `hidden` answers those who could see it: when it was hidden, when they asked for it if they did, whom to ask to bring it back, whether its content is being deleted or was (`deletion`; nothing brings it back then), and whether its messages are in Slack. For any other id, one that does not exist included, all three are false or null.",
+    auth: "session",
+    query: "ConversationHidingQuery",
+    success: {
+      status: 200,
+      schema: "ConversationHidingResponse",
+      description: "What the caller may know of its hiding.",
+      example: { may_request: true, request: null, hidden: null },
+    },
+    errors: [400, 401, 403, 503],
+  },
+  {
+    method: "post",
+    path: "/v1/conversation-hide-requests",
+    operationId: "requestConversationHiding",
+    tag: "Sessions",
+    summary: "Ask the admins to hide a conversation of the caller's",
+    description:
+      "The person who started the conversation, signed in, with a reason if they choose one. It goes on as it is until an admin hides it. One request waits for a conversation at a time: asking again answers with the one that waits. `404` for a conversation the caller did not start, or one hidden already.",
+    auth: "session",
+    body: "RequestConversationHidingRequest",
+    requestExample: {
+      conversation_id: EXAMPLE_SESSION_ID,
+      reason: "sensitive",
+    },
+    success: {
+      status: 201,
+      schema: "RequestConversationHidingResponse",
+      description: "The request that waits.",
+      example: {
+        request: {
+          id: "b7d0c2f4-1e3a-4c5b-8d6e-9f0a1b2c3d4e",
+          requested_at: "2026-12-24T09:00:00Z",
+        },
+      },
+    },
+    errors: [400, 401, 403, 404, 413, 503],
+    idempotent: false,
+  },
+  {
+    method: "delete",
+    path: "/v1/conversation-hide-requests/{id}",
+    operationId: "withdrawConversationHideRequest",
+    tag: "Sessions",
+    summary: "Take back a request to hide a conversation",
+    description:
+      "The person who asked, signed in. `404` when it no longer waits, or is another's.",
+    auth: "session",
+    success: { status: 204, description: "The request no longer waits." },
+    errors: [401, 403, 404, 503],
     idempotent: false,
   },
   {
@@ -6584,7 +6866,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Messages & turns",
     summary: "Go on from a turn its worker's lost lease cut off",
     description:
-      "Queues a new turn with the input of turn `turn_id`, which ended `failed` with `terminal_reason` `worker_ownership_lost`, `worker_gone`, `storage_unavailable` or `emergency_stopped` (refused with 403 while its channel is stopped); the next worker takes it from the session's last checkpoint. The caller is judged as for `POST /v1/sessions/{id}/messages`: the person who asked or anyone who may write to the session, and on a private channel's session only a current member. One lost turn is continued once, whoever asks and from wherever, the Slack notice's Continue button included: a second request answers the first request's turn and receipt, whatever its `Idempotency-Key`, unless that turn was cancelled before it ran (by an emergency stop, say), when the lost turn may be continued again. Once any later turn follows the lost one (a message sent since, or one that waited behind it), one cancelled before it ran aside, the request is refused with 409 `CONTROL_SUPERSEDED` and nothing is queued. A `worker_ownership_lost` or `worker_gone` turn that left no trace of reaching outside (no call let out to an allowed address, no accepted MCP tool call) is run again by the platform itself, up to 3 runs of its input in all, while whoever asked for it may still use the agent: that run is this continuation, so a request answers with its turn. Any other lost turn is not run again by itself. What it did after the last checkpoint is not undone, so check it.",
+      "Queues a new turn with the input of turn `turn_id`, which ended `failed` with `terminal_reason` `worker_ownership_lost`, `worker_gone`, `storage_unavailable`, `conversation_hidden` or `emergency_stopped` (refused with 403 while its channel is stopped); the next worker takes it from the session's last checkpoint. The caller is judged as for `POST /v1/sessions/{id}/messages`: the person who asked or anyone who may write to the session, and on a private channel's session only a current member. One lost turn is continued once, whoever asks and from wherever, the Slack notice's Continue button included: a second request answers the first request's turn and receipt, whatever its `Idempotency-Key`, unless that turn was cancelled before it ran (by an emergency stop, say), when the lost turn may be continued again. Once any later turn follows the lost one (a message sent since, or one that waited behind it), one cancelled before it ran aside, the request is refused with 409 `CONTROL_SUPERSEDED` and nothing is queued. A `worker_ownership_lost` or `worker_gone` turn that left no trace of reaching outside (no call let out to an allowed address, no accepted MCP tool call) is run again by the platform itself, up to 3 runs of its input in all, while whoever asked for it may still use the agent: that run is this continuation, so a request answers with its turn. Any other lost turn is not run again by itself. What it did after the last checkpoint is not undone, so check it.",
     scope: "write",
     success: {
       status: 202,
@@ -10355,10 +10637,11 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Admin",
     summary: "Read a DM or private channel conversation, with a reason",
     description:
-      "The workspace's primary owner only, signed in; other admins, members and API keys get `403`. Returns one conversation's turns, newest first, `limit` per page (default 50). Each turn reads as `GET /v1/agents/{id}/conversation-turns/{turn_id}` gives it, with nothing withheld, and adds `session_ids`: the sessions its thread opened or handed the message to, which a session audit read opens. A web message's text is Werft's own. A Slack message's text is not stored, so it is read from Slack on each request, and `body_state` says why when it cannot be read: `deleted` in Slack; `no_access` when the agent's app was removed from the channel or uninstalled; `loading`, `not_loaded` or `unavailable` otherwise. What guests, people of another organization and people of a channel shared with one wrote is shown here too, unlike in every other read, and `author_kind` says who wrote each Slack message: `member`, `guest`, `external`, or `unconfirmed` when Slack did not say. None of it is stored or given to an agent. `slack_only` is a Slack message whose record Werft has let go, read the same way. Only the message a turn answered is shown, not other posts it read as context. While the workspace's `audit_slack_text_hidden` setting is on, a Slack message is not read at all: its `body_state` is `hidden` and `slack` still links to it.\n\nSend `justification_category`, `justification` and `justification_reference` with every request, next pages included, as for `POST /v1/sessions/{id}/audit-read`. A refused request reads nothing, from Slack included. Allowed and refused reads are each recorded. It only reads: there is no search by text and no way to read several conversations at once.",
+      "The workspace's primary owner only, signed in; other admins, members and API keys get `403`. Returns the turns of one row of `GET /v1/admin/audit-targets`, a thread or topic named by `topic_id` or what was written in none, hidden or not, newest first, `limit` per page (default 50). Each turn reads as `GET /v1/agents/{id}/conversation-turns/{turn_id}` gives it, with nothing withheld, and adds `session_ids`: the sessions its thread opened or handed the message to, which a session audit read opens. A web message's text is Werft's own. A Slack message's text is not stored, so it is read from Slack on each request, and `body_state` says why when it cannot be read: `deleted` in Slack; `no_access` when the agent's app was removed from the channel or uninstalled; `loading`, `not_loaded` or `unavailable` otherwise. What guests, people of another organization and people of a channel shared with one wrote is shown here too, unlike in every other read, and `author_kind` says who wrote each Slack message: `member`, `guest`, `external`, or `unconfirmed` when Slack did not say. None of it is stored or given to an agent. `slack_only` is a Slack message whose record Werft has let go, read the same way. Only the message a turn answered is shown, not other posts it read as context. While the workspace's `audit_slack_text_hidden` setting is on, a Slack message is not read at all: its `body_state` is `hidden` and `slack` still links to it.\n\nSend `justification_category`, `justification` and `justification_reference` with every request, next pages included, as for `POST /v1/sessions/{id}/audit-read`. A refused request reads nothing, from Slack included. Allowed and refused reads are each recorded. It only reads: there is no search by text and no way to read several threads at once.",
     auth: "session",
-    body: "AuditReadRequest",
+    body: "ConversationAuditReadRequest",
     requestExample: {
+      topic_id: "019a0000-0000-7000-8000-0000000000f2",
       justification_category: "security_incident",
       justification: "Checking a leaked token",
       justification_reference: "SEC-12",
@@ -10800,7 +11083,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Agents",
     summary: "The caller's own DM with the agent, across its topics",
     description:
-      "The signed-in person's own DM with the agent as one conversation: the newest `limit` messages of all its topics (default 50, at most 100), oldest first. Pass `next_cursor` back as `cursor` for the ones before; it is null when there are none. A cursor that does not decode answers 400. Each message has the fields GET /v1/agents/{id}/dm/topics/{topic_id} gives it, with its `topic_id` and `session_ids`: the sessions the message opened, in the order they opened. A session the caller may not read, or one the cleanup of unused sessions hid, is left out. A Slack message's text is read from its topic's Slack thread, as in the topic's read. `open` is true while a turn of any topic waits or runs: read again until it is false. `dm_enabled` and `rollout_on` are as in the topic list. Whoever calls, a workspace's admins included, reads only their own DM: there is no way here to name another person's. With no DM with the agent yet, or for an agent the caller may not see, the page is empty and nothing is created. A signed-in person only; API keys are refused. It changes nothing.",
+      "The signed-in person's own DM with the agent as one conversation: the newest `limit` messages of all its topics (default 50, at most 100), oldest first. Pass `next_cursor` back as `cursor` for the ones before; it is null when there are none. A cursor that does not decode answers 400. Each message has the fields GET /v1/agents/{id}/dm/topics/{topic_id} gives it, with its `topic_id` and `session_ids`: the sessions the message opened, in the order they opened. A session the caller may not read, or one the cleanup of unused sessions hid, is left out. A Slack message's text is read from its topic's Slack thread, as in the topic's read. `hidden_topics` lists, on every page, the topics an admin hid, with when each began and was hidden and, when the caller had asked for it, when they asked, with whether its content is being deleted or was and whether its messages are in Slack; nothing of them is among the messages. `open` is true while a turn of any topic waits or runs: read again until it is false. `dm_enabled` and `rollout_on` are as in the topic list. Whoever calls, a workspace's admins included, reads only their own DM: there is no way here to name another person's. With no DM with the agent yet, or for an agent the caller may not see, the page is empty and nothing is created. A signed-in person only; API keys are refused. It changes nothing.",
     auth: "session",
     query: "ListDmMessagesQuery",
     success: {
@@ -15651,6 +15934,10 @@ function paramsSchemaFor(path: string): z.ZodObject {
   if (path === "/v1/receipts/{id}") return receiptIdParamsSchema;
   if (path.startsWith("/v1/admin/session-cleanups/"))
     return restoreSessionCleanupParamsSchema;
+  if (path.includes("/hidden-conversations/{id}"))
+    return hiddenConversationParamsSchema;
+  if (path.includes("/conversation-hide-requests/{id}"))
+    return hiddenConversationParamsSchema;
   if (path.startsWith("/v1/agents/{id}/admins/")) return agentAdminParamsSchema;
   if (path.includes("{binding_id}")) return slackBindingParamsSchema;
   if (

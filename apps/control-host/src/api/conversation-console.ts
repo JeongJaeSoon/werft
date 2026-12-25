@@ -1,14 +1,18 @@
 import {
+  bookedDeletions,
   createDatabaseAgentAuthority,
   createPostgresConversationCalls,
+  createPostgresConversationHiding,
   createPostgresConversationInputStore,
   createPostgresConversationStore,
   createPostgresConversationTurnListStore,
   createPostgresConversationTurnQueue,
   createPostgresDirectMessageReadStore,
   createPostgresFollowUpStore,
+  createPostgresJudgmentReviewStore,
   createPostgresSessionRestartStore,
   createPostgresWaitListStore,
+  releasedDeletions,
   rolloutOf,
 } from "@werft-ai/db";
 import type { StructuredLogger } from "@werft-ai/observability";
@@ -16,18 +20,22 @@ import {
   type AgentStore,
   type AuditThreadReader,
   type AuthorizationPolicy,
+  type ConversationHidingService,
   type ConversationThreadReader,
   createAuditThreadPostTexts,
   createConversationCalls,
   createConversationFollowUpService,
+  createConversationHidingService,
   createConversationTurnListService,
   createDirectMessageReadService,
   createDirectMessageWriteService,
+  createJudgmentReviewService,
   createSessionRestartService,
   createThreadPostTexts,
   createWatchService,
   type EndingNoticeService,
   type SessionCatalog,
+  type SessionStartChannels,
   type StoppedWaitService,
   type ThreadPostTexts,
 } from "@werft-ai/platform";
@@ -35,9 +43,11 @@ import type { ApiRouter } from "./app.ts";
 import { installedRuntimeKinds } from "./catalog-config.ts";
 import { createWebInputConversationTurns } from "./conversation-runtime.ts";
 import { registerConversationFollowUpRoutes } from "./routes/surface/conversation-follow-ups.ts";
+import { registerConversationHidingRoutes } from "./routes/surface/conversation-hiding.ts";
 import { registerConversationTurnRoutes } from "./routes/surface/conversation-turns.ts";
 import { registerDirectMessageWriteRoutes } from "./routes/surface/direct-message-writes.ts";
 import { registerDirectMessageRoutes } from "./routes/surface/direct-messages.ts";
+import { registerSlackJudgmentRoutes } from "./routes/surface/slack-judgments.ts";
 import { registerWatchRoutes } from "./routes/surface/watches.ts";
 
 /** Chat posts' texts for the usual screens, and for an audit read apart. */
@@ -72,9 +82,32 @@ export function conversationConsoleRoutes(deps: {
   postTexts: ConsolePostTexts;
   stoppedWaits: StoppedWaitService;
   endingNotices: EndingNoticeService;
-}): (router: ApiRouter) => void {
+  deletionRecords: Parameters<typeof createPostgresConversationHiding>[1];
+  /** Names a hidden conversation's channel. */
+  channels: SessionStartChannels;
+}): {
+  register: (router: ApiRouter) => void;
+  /** For a sign-in that comes back with the proof a deletion asks for. */
+  scheduleDeletion: ConversationHidingService["scheduleDeletion"];
+  /** For the notice to a new primary owner. */
+  bookedDeletions: (workspaceId: string) => ReturnType<typeof bookedDeletions>;
+  /** For the notice to the primary owner of those let go. */
+  releasedDeletions: (
+    workspaceId: string,
+    since: Date,
+  ) => ReturnType<typeof releasedDeletions>;
+} {
   const { db, authorization, agents, catalog, stoppedWaits } = deps;
   const { postTexts, auditPostTexts } = deps.postTexts;
+  const hiding = createConversationHidingService({
+    authorization,
+    store: createPostgresConversationHiding(db, deps.deletionRecords),
+    channels: deps.channels,
+  });
+  const judgments = createJudgmentReviewService({
+    authorization,
+    store: createPostgresJudgmentReviewStore(db),
+  });
   const turnList = createConversationTurnListService({
     authorization,
     agents,
@@ -128,17 +161,25 @@ export function conversationConsoleRoutes(deps: {
     inputs: createPostgresConversationInputStore(db),
     turns: webTurns,
   });
-  return (router) => {
-    registerConversationTurnRoutes(router, turnList);
-    registerConversationFollowUpRoutes(router, followUps);
-    registerWatchRoutes(
-      router,
-      watches,
-      stoppedWaits,
-      restarts,
-      deps.endingNotices,
-    );
-    registerDirectMessageRoutes(router, directMessages);
-    registerDirectMessageWriteRoutes(router, directMessageWrites);
+  return {
+    scheduleDeletion: hiding.scheduleDeletion,
+    bookedDeletions: (workspaceId) => bookedDeletions(db, workspaceId),
+    releasedDeletions: (workspaceId, since) =>
+      releasedDeletions(db, workspaceId, since),
+    register(router) {
+      registerConversationTurnRoutes(router, turnList);
+      registerConversationFollowUpRoutes(router, followUps);
+      registerConversationHidingRoutes(router, hiding);
+      registerSlackJudgmentRoutes(router, judgments);
+      registerWatchRoutes(
+        router,
+        watches,
+        stoppedWaits,
+        restarts,
+        deps.endingNotices,
+      );
+      registerDirectMessageRoutes(router, directMessages);
+      registerDirectMessageWriteRoutes(router, directMessageWrites);
+    },
   };
 }

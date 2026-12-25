@@ -1703,7 +1703,7 @@ describe.each(Object.keys(STOPS))("an emergency stop of %s", (kind) => {
     // What a turn's read of the thread withholds, and whose words it hears.
     const place = { teamId: TEAM, channelId: CHANNEL, ts };
     expect(
-      await createPostgresConversationReadToolStore(db).deletedAmong(
+      await createPostgresConversationReadToolStore(db).withheldAmong(
         workspaceId,
         [place],
       ),

@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import type { RuntimeStart } from "@werft-ai/runtime-core";
 
 import { claudeRuntimeModule, claudeStartConfig } from "./contract.ts";
+import { HIDING_IS_ASKED_FOR } from "./repository-instructions.ts";
 import { buildSdkOptions } from "./runtime.ts";
 
 const AGENT_HEADING =
@@ -46,10 +47,10 @@ const appended = (agentInstructions?: string) =>
 describe("the agent's instructions", () => {
   test("sit in the system prompt between the platform's words and the repository's", () => {
     expect(appended("Review like a release manager.")).toMatchObject({
-      append: `Platform paragraph.\n\n${AGENT_HEADING}\n\nReview like a release manager.\n\n${REPO_HEADING}\n\nrepo rules`,
+      append: `Platform paragraph.\n\n${HIDING_IS_ASKED_FOR}\n\n${AGENT_HEADING}\n\nReview like a release manager.\n\n${REPO_HEADING}\n\nrepo rules`,
     });
     expect(appended()).toMatchObject({
-      append: `Platform paragraph.\n\n${REPO_HEADING}\n\nrepo rules`,
+      append: `Platform paragraph.\n\n${HIDING_IS_ASKED_FOR}\n\n${REPO_HEADING}\n\nrepo rules`,
     });
   });
 

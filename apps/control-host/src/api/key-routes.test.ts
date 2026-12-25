@@ -511,6 +511,7 @@ describe("a key's answer never reaches the self-approval judgment", () => {
           }),
           requestPlace: async () => null,
           cleanedUp: async () => null,
+          hiddenByAdmin: async () => false,
         },
       });
       const app = createApiApp({

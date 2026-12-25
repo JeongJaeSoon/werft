@@ -3,6 +3,7 @@ import type { PGlite } from "@electric-sql/pglite";
 import {
   TERMINAL_TURN_STATUS_VALUES,
   TURN_AGENT_DELETED_REASON,
+  TURN_CONVERSATION_HIDDEN_REASON,
   TURN_EMERGENCY_STOPPED_REASON,
   TURN_STATUS_VALUES,
 } from "@werft-ai/contracts";
@@ -46,13 +47,14 @@ const PURPOSES: EgressPurpose[] = [
 
 describe("egressTurnStopped, every case", () => {
   // The statuses a person's stop leaves on the turn, and the reason that
-  // marks an emergency stop's or an agent deletion's `failed`; everything
-  // else is not a stop.
+  // marks an emergency stop's, an agent deletion's or a hiding's `failed`;
+  // everything else is not a stop.
   const stoppedStatuses = new Set(["interrupted", "cancelled"]);
   const knownStatuses = new Set<string>(TURN_STATUS_VALUES);
   const stops: readonly (string | null)[] = [
     TURN_EMERGENCY_STOPPED_REASON,
     TURN_AGENT_DELETED_REASON,
+    TURN_CONVERSATION_HIDDEN_REASON,
   ];
   const reasons = [null, ...stops, "error"];
   const cells: { purpose: EgressPurpose; turn: LastHandedTurn }[] = [];

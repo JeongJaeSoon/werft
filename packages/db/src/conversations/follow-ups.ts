@@ -39,6 +39,7 @@ import {
   followUpWakes,
   stopUnstartedTry,
 } from "./follow-up-wake.ts";
+import { topicHidden, topicIdHidden } from "./hidden-conversations.ts";
 import { leftForLaterTurns } from "./input-texts.ts";
 import { leaseHeldUnder } from "./runtime-tokens.ts";
 import { threadWorkSession } from "./session-work.ts";
@@ -239,6 +240,7 @@ function seenRows(input: FollowUpsSeen): SQL[] {
     sql`f.workspace_id = ${input.workspaceId}::uuid`,
     uuidIn(sql`f.agent_id`, input.agentIds),
     conversationSeenBy(input.viewer, sql`c`),
+    sql`NOT ${topicIdHidden(sql`f.topic_id`)}`,
   ];
   if (input.askedBy !== undefined) {
     where.push(
@@ -277,7 +279,8 @@ async function findListed(tx: Database, workspaceId: string, id: string) {
   const [row] = rowsOf<ListedRow>(
     await tx.execute(
       listedRows(
-        sql`f.id = ${id}::uuid AND f.workspace_id = ${workspaceId}::uuid`,
+        sql`f.id = ${id}::uuid AND f.workspace_id = ${workspaceId}::uuid
+          AND NOT ${topicHidden("tp")}`,
       ),
     ),
   );

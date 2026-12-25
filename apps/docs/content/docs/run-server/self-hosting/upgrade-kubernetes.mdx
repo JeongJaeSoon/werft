@@ -232,6 +232,10 @@ scheduler는 worker가 내려간 지 24시간이 넘은 열린 세션의 작업 
 
 `v0.6.19` 다음 판부터, 앞선 판에서 이미 있는 계정에 더 연결한 로그인 방법은 모두 **확인되지 않음**이 된다. **프라이머리 오너는 올리기 전에 원래 방법으로 로그인되는지 확인한다.** 로그인되지 않으면 서버를 관리하는 사람이 [`admin set-primary-owner`](/run-server/self-hosting/recover#프라이머리-오너가-사라졌을-때)로 다른 어드민을 지정한다. 달라지는 것과 다시 확인하는 법은 [단일 서버 업그레이드의 해당 릴리스 절](/run-server/self-hosting/upgrade-compose#로그인-방법이-확인됐는지-보는-릴리스)을 본다.
 
+### 대화를 숨기고 삭제하는 릴리스
+
+`v0.6.19` 다음 판부터 콘솔에서 대화를 숨기고 삭제한다. **숨긴 대화가 있거나 삭제가 진행 중이면 앞선 판으로 되돌리지 않는다.** 앞선 판에서는 숨긴 대화가 다시 보인다. 숨긴 대화와 예약한 삭제를 보는 곳, 되돌렸다가 다시 올리면 어떻게 되는지는 [단일 서버 업그레이드의 해당 릴리스 절](/run-server/self-hosting/upgrade-compose#대화를-숨기고-삭제하는-릴리스)을 본다.
+
 ### 세션 안의 `git push`가 열리는 릴리스
 
 `v0.6.18` 다음 판부터 GitHub를 켠 에이전트는 공유 세션 안의 `git push`로 GitHub에 push할 수 있다. 앞선 판은 모두 거절했다. **올리기 전에 지킬 브랜치를 [GitHub ruleset](/integrations/github#default-branch-protection)에 넣는다.** 서버가 거절하는 것과 push를 막는 법은 [단일 서버 업그레이드의 해당 릴리스 절](/run-server/self-hosting/upgrade-compose#세션-안의-git-push가-열리는-릴리스)을 본다.

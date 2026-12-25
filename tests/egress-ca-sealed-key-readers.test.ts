@@ -9,6 +9,8 @@ describe("where the egress CA's sealed key is read", () => {
   const ROOT = join(import.meta.dir, "..");
   const STORE = "packages/db/src/sessions/egress-ca.ts";
   const SCHEMA = "packages/db/src/sessions/schema-executions.ts";
+  // Names every column there is, and reads none.
+  const COLUMNS = "packages/db/src/testing/words-at-deletion.ts";
 
   async function productSources(): Promise<Map<string, string>> {
     const sources = new Map<string, string>();
@@ -28,7 +30,7 @@ describe("where the egress CA's sealed key is read", () => {
         naming.push(path);
       }
     }
-    expect(naming.sort()).toEqual([STORE, SCHEMA]);
+    expect(naming.sort()).toEqual([STORE, SCHEMA, COLUMNS]);
   }, 30_000);
 
   test("[보안] the derivation label is one constant, used in the store alone", async () => {

@@ -131,6 +131,11 @@ import {
   githubUserLinkJa,
   githubUserLinkKo,
 } from "./github-user-link.ts";
+import {
+  hiddenConversationsEn,
+  hiddenConversationsJa,
+  hiddenConversationsKo,
+} from "./hidden-conversations.ts";
 import { homeEn, homeJa, homeKo } from "./home.ts";
 import {
   homeTimelineEn,
@@ -791,6 +796,14 @@ describe("i18n", () => {
     }
   });
 
+  test("English sentences are set apart by a space", () => {
+    expect(
+      Object.values(catalogs.en).filter((text) =>
+        /[a-z)}]\.[A-Z][a-z]* /.test(text),
+      ),
+    ).toEqual([]);
+  });
+
   test("MCP refusals keep the http exception and every url_invalid cause in every locale", () => {
     const expected = {
       ko: {
@@ -841,6 +854,7 @@ describe("i18n", () => {
         authKo,
         homeKo,
         homeTimelineKo,
+        hiddenConversationsKo,
         inboxKo,
         managingTeamChangeKo,
         membersKo,
@@ -925,6 +939,7 @@ describe("i18n", () => {
         authJa,
         homeJa,
         homeTimelineJa,
+        hiddenConversationsJa,
         inboxJa,
         managingTeamChangeJa,
         membersJa,
@@ -1009,6 +1024,7 @@ describe("i18n", () => {
         authEn,
         homeEn,
         homeTimelineEn,
+        hiddenConversationsEn,
         inboxEn,
         managingTeamChangeEn,
         membersEn,

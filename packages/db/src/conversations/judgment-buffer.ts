@@ -30,6 +30,7 @@ import {
   heldForReply,
 } from "./conversation-judgments.ts";
 import { threadEngagedBefore } from "./engaged-thread.ts";
+import { topicIdHidden } from "./hidden-conversations.ts";
 import { lockSlackSourceMark } from "./source-mark-lock.ts";
 import { noteProposalReply } from "./task-proposals.ts";
 
@@ -55,8 +56,9 @@ type SlackMessage = SlackChannelOf<{ ts: string }>;
  * active with its switch `shadow` or `on`, the channel is bound in use
  * (`ready`, mode `on`, hearing `free`, or `mention` for a reply held for
  * its own judgment, `heldForReply`, as `heardListen` reads them) and not
- * shared with another organization, and its conversation is not archived or deleted. The receive path asks the same through the
- * handling table; this is its database side, for what changes afterwards.
+ * shared with another organization, its conversation is not archived or
+ * deleted, and no admin hid the topic. The receive path asks the same through
+ * the handling table; this is its database side, for what changes afterwards.
  */
 export function stillListened(row: {
   agentId: SQL;
@@ -82,7 +84,8 @@ export function stillListened(row: {
   AND NOT EXISTS (
     SELECT 1 FROM conversation_topics t
     JOIN conversations c ON c.id = t.conversation_id
-    WHERE t.id = ${row.topicId} AND c.channel_state <> 'active'))`;
+    WHERE t.id = ${row.topicId} AND c.channel_state <> 'active')
+  AND NOT ${topicIdHidden(row.topicId)})`;
 }
 
 export const rowColumns = {
