@@ -274,7 +274,7 @@ export const hiddenConversationsKo = {
     "이 대화의 내용은 삭제하는 중이라 되살릴 수 없습니다.",
   "hiddenConversations.gone.deletingTopic":
     "이 주제의 대화는 삭제하는 중이라 되살릴 수 없습니다. 새로 쓰는 글은 새 주제로 시작합니다.",
-  "hiddenConversations.gone.deletedTitle": "삭제한 대화입니다",
+  "hiddenConversations.gone.deletedTitle": "삭제된 대화입니다",
   "hiddenConversations.gone.deletedBody":
     "이 대화의 내용은 삭제되어 되살릴 수 없습니다.",
   "hiddenConversations.gone.deletedTopic":

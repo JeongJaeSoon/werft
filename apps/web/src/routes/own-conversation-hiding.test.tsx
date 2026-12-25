@@ -177,8 +177,8 @@ describe("숨긴 세션의 옛 링크", () => {
   });
 
   test.each([
-    ["deleted", true, "삭제한 대화입니다"],
-    ["deleted", false, "삭제한 대화입니다"],
+    ["deleted", true, "삭제된 대화입니다"],
+    ["deleted", false, "삭제된 대화입니다"],
     ["deleting", true, "삭제하는 중인 대화입니다"],
   ] as const)(
     "삭제했거나 삭제하는 중이면 되살릴 수 없다고 말하고, Slack의 글은 있을 때만 말한다 (%#)",
@@ -196,6 +196,7 @@ describe("숨긴 세션의 옛 링크", () => {
         !in_slack,
       );
       expect(screen.queryByText(/부탁|알려 주세요/) === null).toBe(true);
+      expect(screen.queryByText(id.slice(0, 8)) === null).toBe(true);
     },
   );
 

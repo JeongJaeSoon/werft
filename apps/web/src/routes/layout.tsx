@@ -349,11 +349,11 @@ function usePhoneHead(
   const agents = useQuery({ ...agentsQuery(client), enabled: false });
   if (sessionId !== undefined) {
     // A session's line says its title and leads back to the person's own
-    // sessions, as the design draws it; untitled, unread or failed, the
-    // sessions row's word stands in.
+    // sessions, as the design draws it; untitled, unread or failed, that
+    // list's name stands in.
     const title = sessionRead.isError ? null : sessionRead.data?.title;
     return {
-      title: title ?? t("nav.sessions"),
+      title: title ?? t("shell.mySessions"),
       own: false,
       back: "/my-sessions",
     };

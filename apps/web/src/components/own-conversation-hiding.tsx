@@ -336,7 +336,9 @@ export function HiddenSession({
           </Text>
           {more.length > 0 ? <Text variant="sub">{more.join(" ")}</Text> : null}
         </div>
-        <Code title={sessionId}>{shortSessionId(sessionId)}</Code>
+        {deletion ? null : (
+          <Code title={sessionId}>{shortSessionId(sessionId)}</Code>
+        )}
         <Button asChild variant="outline" className="mt-2">
           <Link to="/my-sessions">{t("shell.mySessions")}</Link>
         </Button>
