@@ -57,7 +57,6 @@ const CONFIG: InstallationConfig = {
   workspace_detached_ttl_sec: unsaved(86_400),
   workspace_gc_min_age_sec: unsaved(3600),
   checkpoint_workspace_limit_bytes: unsaved(10_737_418_240),
-  checkpoint_light_write_enabled: unsaved(false),
   pending_request_park_after_sec: unsaved(300),
   parked_request_ttl_sec: unsaved(604_800),
   slack_events_global_per_minute: unsaved(1000),
@@ -233,6 +232,8 @@ describe("installation config routes", () => {
     [{ judgment_buffer_limit_per_channel: 100 }, ""],
     [{ queue_long_share_percent: 70 }, ""],
     [{ timed_park_enabled: true }, ""],
+    // Light checkpoints are closed in this build; no setting opens them.
+    [{ checkpoint_light_write_enabled: true }, ""],
     // The status is the deployment's, not a setting.
     [{ session_archive: { available: true, reason: null } }, ""],
     // An unknown key is the body's fault, not a key's.

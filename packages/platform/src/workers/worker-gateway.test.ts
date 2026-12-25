@@ -38,6 +38,7 @@ import {
 } from "../testing/catalog-fakes.ts";
 import { acceptAllCheckpoints } from "../testing/checkpoints.ts";
 import { releasePolicy } from "../testing/github-fakes.ts";
+import { LIGHT_CHECKPOINTS_OPEN } from "./checkpoint-settings.ts";
 import type {
   ClaimInput,
   EgressAuthorization,
@@ -2594,9 +2595,10 @@ describe("WorkerGateway", () => {
     expect(protocolCalls).toHaveLength(1);
   });
 
-  test("each ready checkpoint answer carries the workspace limit as saved now, not as the claim read it", async () => {
-    let workspaceLimit = 10 * 1024 ** 3;
-    let lightWrite = false;
+  const readyToSave = (options: {
+    checkpointWorkspaceLimitBytes?: () => Promise<number>;
+    checkpointLightWrite?: () => Promise<boolean>;
+  }) => {
     const instance = createWorkerGateway({
       work: work({
         async checkpointStateAtomic() {
@@ -2628,16 +2630,31 @@ describe("WorkerGateway", () => {
       },
       options: {
         sessionBudget: { costUsd: 1_000, tokens: null },
-        checkpointWorkspaceLimitBytes: async () => workspaceLimit,
-        checkpointLightWrite: async () => lightWrite,
+        ...options,
         leaseTtlMs: 30_000,
       },
     });
-    const ask = () =>
+    return () =>
       instance.requestCheckpoint(principal, {
         ...scope,
         preparation: { status: "ready" },
       });
+  };
+
+  test("no ready checkpoint answer asks for a light one while they are closed", async () => {
+    expect(LIGHT_CHECKPOINTS_OPEN).toBe(false);
+    const answer = await readyToSave({})();
+    expect(answer).toMatchObject({ status: "ready" });
+    expect(answer).not.toHaveProperty("light_checkpoint");
+  });
+
+  test("each ready checkpoint answer carries the workspace limit as saved now, not as the claim read it", async () => {
+    let workspaceLimit = 10 * 1024 ** 3;
+    let lightWrite = false;
+    const ask = readyToSave({
+      checkpointWorkspaceLimitBytes: async () => workspaceLimit,
+      checkpointLightWrite: async () => lightWrite,
+    });
     expect(await ask()).toMatchObject({
       checkpoint_workspace_limit_bytes: 10 * 1024 ** 3,
     });

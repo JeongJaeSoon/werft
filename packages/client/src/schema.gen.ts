@@ -10211,7 +10211,6 @@ export interface components {
             workspace_detached_ttl_sec?: number;
             workspace_gc_min_age_sec?: number;
             checkpoint_workspace_limit_bytes?: number;
-            checkpoint_light_write_enabled?: boolean;
             pending_request_park_after_sec?: number;
             parked_request_ttl_sec?: number;
             slack_events_global_per_minute?: number;
@@ -15730,12 +15729,6 @@ export interface components {
                 saved: boolean;
                 blocked: boolean;
             };
-            checkpoint_light_write_enabled: {
-                value: boolean;
-                default: boolean;
-                saved: boolean;
-                blocked: boolean;
-            };
             pending_request_park_after_sec: {
                 value: number;
                 default: number;
@@ -16085,12 +16078,6 @@ export interface components {
             checkpoint_workspace_limit_bytes: {
                 value: number;
                 default: number;
-                saved: boolean;
-                blocked: boolean;
-            };
-            checkpoint_light_write_enabled: {
-                value: boolean;
-                default: boolean;
                 saved: boolean;
                 blocked: boolean;
             };
@@ -38756,12 +38743,6 @@ export interface operations {
                      *         "saved": false,
                      *         "blocked": false
                      *       },
-                     *       "checkpoint_light_write_enabled": {
-                     *         "value": false,
-                     *         "default": false,
-                     *         "saved": false,
-                     *         "blocked": false
-                     *       },
                      *       "pending_request_park_after_sec": {
                      *         "value": 300,
                      *         "default": 300,
@@ -39160,12 +39141,6 @@ export interface operations {
                      *       "checkpoint_workspace_limit_bytes": {
                      *         "value": 10737418240,
                      *         "default": 10737418240,
-                     *         "saved": false,
-                     *         "blocked": false
-                     *       },
-                     *       "checkpoint_light_write_enabled": {
-                     *         "value": false,
-                     *         "default": false,
                      *         "saved": false,
                      *         "blocked": false
                      *       },

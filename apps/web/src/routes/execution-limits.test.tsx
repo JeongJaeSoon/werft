@@ -54,7 +54,6 @@ const NOT_ON_PAGE: InstallationConfigKey[] = [
   "turn_yield_after_sec",
   "conversation_cells",
   // Saved through the API alone.
-  "checkpoint_light_write_enabled",
   "pending_request_park_after_sec",
   "parked_request_ttl_sec",
   "slack_events_global_per_minute",

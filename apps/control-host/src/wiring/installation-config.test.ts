@@ -185,6 +185,19 @@ describe("createInstallationConfigSource", () => {
     expect(warnings).toEqual([]);
   });
 
+  test("a saved switch for light checkpoints opens nothing", async () => {
+    const { source, warnings } = sourceOver(
+      memoryStore({ checkpoint_light_write_enabled: true }),
+    );
+    expect(source.checkpointSettings()).not.toHaveProperty(
+      "checkpointLightWrite",
+    );
+    expect(await source.view()).not.toHaveProperty(
+      "checkpoint_light_write_enabled",
+    );
+    expect(warnings).toEqual([]);
+  });
+
   test("nothing saved is the default", async () => {
     const { source } = sourceOver(memoryStore());
     expect(await source.get("pending_request_ttl_sec")).toBe(1800);

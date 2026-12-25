@@ -337,7 +337,6 @@ export function createInstallationConfigSource(options: {
       return {
         workspaceEnforce: read("workspace_enforce"),
         checkpointWorkspaceLimitBytes: read("checkpoint_workspace_limit_bytes"),
-        checkpointLightWrite: read("checkpoint_light_write_enabled"),
       };
     },
 

@@ -355,21 +355,6 @@ export const INSTALLATION_CONFIG = installationSettings({
     applies: "next_session",
   },
   /**
-   * Whether a checkpoint leaves out the history the repository has, and
-   * carries the index and stash. Read at each capture. Once on, do not roll
-   * back to a release before this setting: turn it off first, and sessions
-   * saved while it was on may not open on the older release. Turned off, what
-   * was saved while on still restores.
-   */
-  checkpoint_light_write_enabled: {
-    schema: z.boolean(),
-    default: false,
-    applies: "now",
-    // Each installation turns it on once it will not go back to an older
-    // release, which a file from another one cannot know.
-    move: { file: false, why: "this_installation" },
-  },
-  /**
    * A permission or question unanswered this long parks its turn and frees
    * the worker; sooner when every slot is taken and a session waits for
    * one. A session's own `park_after_seconds` only shortens it; one no

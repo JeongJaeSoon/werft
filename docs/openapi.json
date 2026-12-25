@@ -5009,9 +5009,6 @@
             "minimum": 268435456,
             "maximum": 1099511627776
           },
-          "checkpoint_light_write_enabled": {
-            "type": "boolean"
-          },
           "pending_request_park_after_sec": {
             "type": "integer",
             "minimum": 1,
@@ -31332,30 +31329,6 @@
             ],
             "additionalProperties": false
           },
-          "checkpoint_light_write_enabled": {
-            "type": "object",
-            "properties": {
-              "value": {
-                "type": "boolean"
-              },
-              "default": {
-                "type": "boolean"
-              },
-              "saved": {
-                "type": "boolean"
-              },
-              "blocked": {
-                "type": "boolean"
-              }
-            },
-            "required": [
-              "value",
-              "default",
-              "saved",
-              "blocked"
-            ],
-            "additionalProperties": false
-          },
           "pending_request_park_after_sec": {
             "type": "object",
             "properties": {
@@ -32578,7 +32551,6 @@
           "workspace_detached_ttl_sec",
           "workspace_gc_min_age_sec",
           "checkpoint_workspace_limit_bytes",
-          "checkpoint_light_write_enabled",
           "pending_request_park_after_sec",
           "parked_request_ttl_sec",
           "slack_events_global_per_minute",
@@ -33155,30 +33127,6 @@
                 "type": "integer",
                 "minimum": 268435456,
                 "maximum": 1099511627776
-              },
-              "saved": {
-                "type": "boolean"
-              },
-              "blocked": {
-                "type": "boolean"
-              }
-            },
-            "required": [
-              "value",
-              "default",
-              "saved",
-              "blocked"
-            ],
-            "additionalProperties": false
-          },
-          "checkpoint_light_write_enabled": {
-            "type": "object",
-            "properties": {
-              "value": {
-                "type": "boolean"
-              },
-              "default": {
-                "type": "boolean"
               },
               "saved": {
                 "type": "boolean"
@@ -34422,7 +34370,6 @@
           "workspace_detached_ttl_sec",
           "workspace_gc_min_age_sec",
           "checkpoint_workspace_limit_bytes",
-          "checkpoint_light_write_enabled",
           "pending_request_park_after_sec",
           "parked_request_ttl_sec",
           "slack_events_global_per_minute",
@@ -111256,12 +111203,6 @@
                     "saved": false,
                     "blocked": false
                   },
-                  "checkpoint_light_write_enabled": {
-                    "value": false,
-                    "default": false,
-                    "saved": false,
-                    "blocked": false
-                  },
                   "pending_request_park_after_sec": {
                     "value": 300,
                     "default": 300,
@@ -111746,12 +111687,6 @@
                   "checkpoint_workspace_limit_bytes": {
                     "value": 10737418240,
                     "default": 10737418240,
-                    "saved": false,
-                    "blocked": false
-                  },
-                  "checkpoint_light_write_enabled": {
-                    "value": false,
-                    "default": false,
                     "saved": false,
                     "blocked": false
                   },

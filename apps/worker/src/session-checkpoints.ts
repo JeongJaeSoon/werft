@@ -1514,7 +1514,7 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
             : {}),
           keepBranches: true,
           instructionFiles: this.#options.instructionFiles,
-          // One server setting turns on all of the light checkpoint.
+          // The server asks for all of the light checkpoint or none of it.
           ...(light && { writeIndex: true, writeStash: true }),
           ...extra,
         });
