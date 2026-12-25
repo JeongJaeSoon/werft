@@ -170,7 +170,7 @@ export const agentMemoryUnplacedEn: Record<
   "agent.memory.unplaced.deleteAll":
     "The changes are deleted too, and this cannot be undone.",
   "agent.memory.unplaced.deleteRunning":
-    "Sessions running now that know this until they end, but cannot write it again: {count}.",
+    "Sessions running now ({count}) know this until they end, but cannot write it again.",
   "agent.memory.unplaced.deleteChecking": "Checking the running sessions",
   "agent.memory.unplaced.deletedOne": "Deleted “{name}”.",
   "agent.memory.unplaced.deletedMany": "Deleted {count} files.",
