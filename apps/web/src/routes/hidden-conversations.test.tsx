@@ -572,6 +572,20 @@ describe("한 대화와 삭제", () => {
     },
   );
 
+  test.each(["password", "oidc"] as const)(
+    "삭제하기 전에, 볼 수 있는 대화도 제목이 아니라 장소로 부른다(%s)",
+    async (method) => {
+      const title = `환불 문의 ${crypto.randomUUID()}`;
+      const conversation = conversationOf({ title });
+      renderAt(`${one}/delete`, {
+        ...oneServer(PRIMARY, () => ({ ...row, conversation })),
+        [METHODS]: methodsOf(method),
+      });
+      await screen.findByText("#support의 스레드");
+      expect(document.body.textContent?.includes(title)).toBe(false);
+    },
+  );
+
   test("삭제하기 전에, 계속되는 루틴과 결과를 확인하지 못한 일을 말한다", async () => {
     const routine = {
       id: crypto.randomUUID(),

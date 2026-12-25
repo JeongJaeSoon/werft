@@ -557,7 +557,11 @@ function Deletion({ row, conversation, names }: Shown) {
             </AlertDescription>
           </Alert>
         ) : null}
-        <ConversationHead conversation={conversation} names={names} />
+        {/* Once hidden it goes by its place, even to those who may see it. */}
+        <ConversationHead
+          conversation={{ ...conversation, title: null }}
+          names={names}
+        />
         <Section title={t("hiddenConversations.reason")}>
           <ReasonChoice
             ref={reasons}

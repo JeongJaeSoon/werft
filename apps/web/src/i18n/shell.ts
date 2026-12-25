@@ -183,9 +183,9 @@ export const shellEn: Record<keyof typeof shellKo, string> = {
     "We couldn't check your account in Slack. Ask a workspace admin to check the Slack connection.",
   "shell.primaryOwner": "You are now the primary owner of this workspace.",
   "shell.primaryOwner.deletion":
-    "1 conversation is booked for deletion. Deletion begins on {when}, and you can cancel it until then.",
+    "1 conversation is scheduled for deletion.Deletion begins on {when}, and you can cancel it until then.",
   "shell.primaryOwner.deletions":
-    "{count} conversations are booked for deletion. The first begins on {when}, and you can cancel each until it begins.",
+    "{count} conversations are scheduled for deletion. The first deletion begins on {when}, and you can cancel each one until it begins.",
   "shell.primaryOwner.deletionsOpen": "Open hidden conversations",
   "shell.primaryOwner.close": "Close",
   "shell.ownerGiven.password":
