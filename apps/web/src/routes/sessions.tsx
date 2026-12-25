@@ -53,6 +53,7 @@ import {
   budgetZeroRefusal,
   useBudgetZeroOnSession,
 } from "../components/budget-zero.tsx";
+import { DockerGuide } from "../components/docker-guide.tsx";
 import {
   CursorListFailure,
   type GoToPage,
@@ -800,6 +801,7 @@ export function SessionDetailScreen() {
         shareAction={(session, share) => (
           <SessionShareAction session={session} share={share} />
         )}
+        dockerGuide={<DockerGuide />}
         noApproverAction={(session) =>
           session.agent ? (
             <NoApproverAdminsLink agentId={session.agent.id} />

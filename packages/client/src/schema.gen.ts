@@ -11977,6 +11977,8 @@ export interface components {
             egress_accesses_readable?: boolean;
             /** @description The isolation level of the worker running the session now. Null while no worker runs it. Absent from a server older than the field. */
             isolation_level?: ("reduced" | "standard" | "highest") | null;
+            /** @description How the worker running the session now was started, of Docker. `on`: with it, so the session's tools can read its session credentials. `unavailable`: without it, though a repository asked for it, because the installation does not provide it. Null when no repository asked, when the agent blocks Docker, and while no worker runs the session. Absent from a server older than the field. */
+            docker?: ("on" | "unavailable") | null;
             /** @description Whether the caller may read `GET /v1/sessions/{id}/launch-records`: an admin of the workspace or of the session's agent. Absent from a server older than the field. */
             launch_records_readable?: boolean;
             /** @description What the session's worker images ran, as recorded at launch and checkpoint; `runtime.version` is instead the version its agent settings pinned. Absent from a server older than the field. */
@@ -15913,6 +15915,20 @@ export interface components {
             }[];
             /** @enum {string} */
             lowest_isolation_level?: "reduced" | "standard" | "highest";
+            worker_isolation_check?: {
+                /** @enum {string} */
+                state: "passed" | "failed" | "unproven" | "not_checked";
+                checked_at: string | null;
+                reached: string[];
+                node_ports: number[];
+            };
+            docker_gate?: {
+                /** @enum {string} */
+                state: "open" | "closed";
+                checked_at: string | null;
+                reason_codes: ("host_devices_visible" | "no_virtio_devices" | "same_kernel_as_node" | "not_a_vm_runtime" | "network_reached" | "admission_missing" | "source_spoofed" | "peer_impersonated" | "no_kata_node" | "target_unknown" | "probe_unreadable" | "ipv6_unproven" | "settings_changed" | "not_checked" | "check_expired")[];
+                reached: string[];
+            };
         };
         UpdateInstallationConfigResponse: {
             pending_request_ttl_sec: {
@@ -16245,6 +16261,20 @@ export interface components {
             }[];
             /** @enum {string} */
             lowest_isolation_level?: "reduced" | "standard" | "highest";
+            worker_isolation_check?: {
+                /** @enum {string} */
+                state: "passed" | "failed" | "unproven" | "not_checked";
+                checked_at: string | null;
+                reached: string[];
+                node_ports: number[];
+            };
+            docker_gate?: {
+                /** @enum {string} */
+                state: "open" | "closed";
+                checked_at: string | null;
+                reason_codes: ("host_devices_visible" | "no_virtio_devices" | "same_kernel_as_node" | "not_a_vm_runtime" | "network_reached" | "admission_missing" | "source_spoofed" | "peer_impersonated" | "no_kata_node" | "target_unknown" | "probe_unreadable" | "ipv6_unproven" | "settings_changed" | "not_checked" | "check_expired")[];
+                reached: string[];
+            };
             /** Format: uuid */
             receipt_id?: string;
         };

@@ -834,6 +834,9 @@ export const sessionForkSchema = z.object({
 });
 export type SessionFork = z.infer<typeof sessionForkSchema>;
 
+export const SESSION_DOCKER_VALUES = ["on", "unavailable"] as const;
+export type SessionDocker = (typeof SESSION_DOCKER_VALUES)[number];
+
 export const sessionDetailSchema = sessionSummarySchema.extend({
   workspace_retained_until: timestampSchema.nullable().optional().meta({
     description:
@@ -934,6 +937,10 @@ export const sessionDetailSchema = sessionSummarySchema.extend({
   isolation_level: securityLevelSchema.nullable().optional().meta({
     description:
       "The isolation level of the worker running the session now. Null while no worker runs it. Absent from a server older than the field.",
+  }),
+  docker: z.enum(SESSION_DOCKER_VALUES).nullable().optional().meta({
+    description:
+      "How the worker running the session now was started, of Docker. `on`: with it, so the session's tools can read its session credentials. `unavailable`: without it, though a repository asked for it, because the installation does not provide it. Null when no repository asked, when the agent blocks Docker, and while no worker runs the session. Absent from a server older than the field.",
   }),
   launch_records_readable: z.boolean().optional().meta({
     description:

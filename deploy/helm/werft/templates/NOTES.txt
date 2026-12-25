@@ -57,7 +57,10 @@ Worker namespace
 {{- with $docker.current }}
 
 Docker sessions
-  Docker sessions run in namespace {{ . }}, on RuntimeClass {{ (include "ap.workerRuntimeClasses" $ | fromJson).vm }} only.
+  No session runs Docker on this version yet. The scheduler checks whether this cluster
+  keeps such a session apart, with a Pod in namespace {{ . }} on RuntimeClass
+  {{ (include "ap.workerRuntimeClasses" $ | fromJson).vm }}; Installation settings show the last result. It creates a
+  ClusterRole that reads Nodes and that RuntimeClass.
 {{- if not $.Values.worker.vm.docker.namespace.create }}
   The chart did not make {{ . }}: label it for Pod Security Admission so:
     pod-security.kubernetes.io/enforce: privileged
