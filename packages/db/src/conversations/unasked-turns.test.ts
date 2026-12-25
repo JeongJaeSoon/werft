@@ -1755,7 +1755,9 @@ describe("a reply whose judgment could not be read", () => {
     const store = createPostgresM1JudgmentStore(db);
     const [claimed] = await store.claimReplies();
     if (claimed === undefined) throw new Error("one");
-    const { record } = await unread.judge(claimed.subject);
+    const { record } = await unread.judge(claimed.subject, {
+      rejudge: false,
+    });
     if (record === null) throw new Error("a record");
     await store.keepUnread(claimed.id, record, null);
     const later = (ms: number) =>

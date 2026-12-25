@@ -611,6 +611,25 @@ test.each(WAYS)(
   },
 );
 
+test("an agent paused and back on while a mention's next try is waited for does not take it up", async () => {
+  const a = await asked("mention");
+  await a.fails();
+  await a.pass();
+  await a.fails();
+  const status = (to: string) =>
+    client.query("UPDATE agents SET status = $2 WHERE id = $1", [
+      a.agentId,
+      to,
+    ]);
+  await status("paused");
+  await a.pass({ afterMs: 0 });
+  await status("active");
+  await a.pass({ afterMs: MINUTE_MS });
+  const { tries, sent } = await a.kept();
+  expect(tries).toHaveLength(2);
+  expect(sent.at(-1)?.text).toBe(LINES.agentInactive);
+});
+
 describe("a mention's turn that carries other people's", () => {
   const leaves = (userId: string) =>
     client.query(
