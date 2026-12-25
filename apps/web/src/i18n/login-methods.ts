@@ -25,7 +25,7 @@ export const loginMethodsKo = {
   "loginMethods.starting": "이동하는 중…",
   "loginMethods.state.unconfirmed": "확인되지 않음",
   "loginMethods.unconfirmed":
-    "이 로그인 방법은 아직 확인되지 않았습니다. 원래 방법으로 로그인해 연결을 끊고 다시 연결하면 확인됩니다.",
+    "이 로그인 수단은 아직 확인되지 않았습니다. 원래 수단으로 로그인해 연결을 끊고 다시 연결하면 확인됩니다. 다만 원래 로그인 서비스가 방금 로그인했는지 알려 주지 않으면 다시 연결해도 확인되지 않습니다.",
   "loginMethods.confirm.password":
     "본인인지 먼저 확인합니다. 비밀번호를 입력하면 {name} 로그인 화면으로 이동하고, 거기서 로그인하면 연결됩니다.",
   "loginMethods.confirm.passwordAction": "확인하고 계속",
@@ -47,7 +47,7 @@ export const loginMethodsKo = {
   "loginMethods.reason.last":
     "쓸 수 있는 로그인 수단이 이것뿐이라 연결을 해제할 수 없습니다.",
   "loginMethods.reason.unconfirmed":
-    "지금 쓰는 로그인 방법은 아직 확인되지 않았습니다. 원래 방법으로 로그인해 연결을 끊고 다시 연결하면 확인됩니다.",
+    "지금 쓰는 로그인 수단은 아직 확인되지 않았습니다. 원래 수단으로 로그인해 연결을 끊고 다시 연결하면 확인됩니다. 다만 원래 로그인 서비스가 방금 로그인했는지 알려 주지 않으면 다시 연결해도 확인되지 않습니다.",
   "loginMethods.reason.emergencyAdmin":
     "비상 어드민의 비밀번호는 해제할 수 없습니다. 먼저 다른 어드민을 비상 어드민으로 지정하세요.",
   "loginMethods.none.title": "켜진 회사 로그인이 없습니다",
@@ -59,7 +59,7 @@ export const loginMethodsKo = {
     "해제하면 이 로그인으로는 이 계정에 들어올 수 없습니다. 이 로그인으로 들어온 세션은 모두 로그아웃되고, 지금 세션이 그중 하나면 함께 로그아웃됩니다. 나중에 다시 연결할 수 있습니다.",
   "loginMethods.unlinkPhoto": "Google에서 읽어 온 사진도 지워집니다.",
   "loginMethods.unlinkRemaining":
-    "이 방법을 끊으면 남은 방법으로만 로그인할 수 있습니다. 남은 방법으로 로그인되는지 먼저 확인하세요.",
+    "이 수단을 끊으면 남은 수단으로만 로그인할 수 있습니다. 남은 수단으로 로그인되는지 먼저 확인하세요.",
   "loginMethods.unlinkConsequence.password":
     "비밀번호가 지워지고, 다시 정할 수 없습니다. 비밀번호로 로그인한 세션은 모두 로그아웃되고, 지금 세션이 그중 하나면 함께 로그아웃됩니다.",
   "loginMethods.done.unlinked":
@@ -67,7 +67,7 @@ export const loginMethodsKo = {
   "loginMethods.done.linked":
     "{name} 로그인을 연결했습니다. 이제 이 로그인으로도 같은 계정에 들어옵니다.",
   "loginMethods.done.linkedUnconfirmed":
-    "{name} 로그인을 연결했습니다. 이제 이 로그인으로도 같은 계정에 들어옵니다. 이 로그인 방법은 아직 확인되지 않았습니다.",
+    "{name} 로그인을 연결했습니다. 이제 이 로그인으로도 같은 계정에 들어옵니다. 이 로그인 수단은 아직 확인되지 않았습니다.",
   "loginMethods.error.gone": "이미 없는 로그인 수단입니다.",
   "loginMethods.error.providerOff": "이 공급자는 지금 쓸 수 없습니다.",
   "loginMethods.callback.taken":
@@ -103,7 +103,7 @@ export const loginMethodsEn: Record<keyof typeof loginMethodsKo, string> = {
   "loginMethods.starting": "Going there…",
   "loginMethods.state.unconfirmed": "not confirmed",
   "loginMethods.unconfirmed":
-    "This sign-in method is not confirmed yet. Sign in with your original method, disconnect this one, then connect it again to confirm it.",
+    "This sign-in method is not confirmed yet. Sign in with your original method, disconnect this one, then connect it again to confirm it. If your original sign-in service does not say that you just signed in, connecting again does not confirm it.",
   "loginMethods.confirm.password":
     "First confirm it is you. Enter your password to go to the {name} sign-in page; signing in there connects it.",
   "loginMethods.confirm.passwordAction": "Confirm and continue",
@@ -125,7 +125,7 @@ export const loginMethodsEn: Record<keyof typeof loginMethodsKo, string> = {
   "loginMethods.reason.last":
     "This is the only way you can sign in, so it cannot be disconnected.",
   "loginMethods.reason.unconfirmed":
-    "The sign-in method you are using is not confirmed yet. Sign in with your original method, disconnect this one, then connect it again to confirm it.",
+    "The sign-in method you are using is not confirmed yet. Sign in with your original method, disconnect this one, then connect it again to confirm it. If your original sign-in service does not say that you just signed in, connecting again does not confirm it.",
   "loginMethods.reason.emergencyAdmin":
     "The emergency admin keeps their password. Name another admin as emergency admin first.",
   "loginMethods.none.title": "No company login is turned on",
@@ -182,7 +182,7 @@ export const loginMethodsJa: Record<keyof typeof loginMethodsKo, string> = {
   "loginMethods.starting": "移動中…",
   "loginMethods.state.unconfirmed": "未確認",
   "loginMethods.unconfirmed":
-    "このログイン方法はまだ確認されていません。元の方法でログインし、連携を解除してからもう一度連携すると確認されます。",
+    "このログイン方法はまだ確認されていません。元の方法でログインし、連携を解除してからもう一度連携すると確認されます。ただし、ログインした直後かどうかを元のログインサービスが知らせない場合は、もう一度連携しても確認されません。",
   "loginMethods.confirm.password":
     "先に本人確認をします。パスワードを入力すると {name} のログイン画面に移動し、そこでログインすると連携されます。",
   "loginMethods.confirm.passwordAction": "確認して続ける",
@@ -204,7 +204,7 @@ export const loginMethodsJa: Record<keyof typeof loginMethodsKo, string> = {
   "loginMethods.reason.last":
     "使用できるログイン方法がこれだけのため、連携を解除できません。",
   "loginMethods.reason.unconfirmed":
-    "使用中のログイン方法はまだ確認されていません。元の方法でログインし、連携を解除してからもう一度連携すると確認されます。",
+    "使用中のログイン方法はまだ確認されていません。元の方法でログインし、連携を解除してからもう一度連携すると確認されます。ただし、ログインした直後かどうかを元のログインサービスが知らせない場合は、もう一度連携しても確認されません。",
   "loginMethods.reason.emergencyAdmin":
     "緊急管理者のパスワードは解除できません。先に別の管理者を緊急管理者に指定してください。",
   "loginMethods.none.title": "有効な会社ログインがありません",

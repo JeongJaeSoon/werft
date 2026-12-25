@@ -8,7 +8,7 @@ export const loginSessionsKo = {
   "loginSessions.browser": "브라우저",
   "loginSessions.unknownBrowser": "알 수 없는 브라우저",
   "loginSessions.browserOn": "{os}의 {browser}",
-  "loginSessions.methodLabel": "로그인 방법",
+  "loginSessions.methodLabel": "로그인 수단",
   "loginSessions.method.password": "비밀번호",
   "loginSessions.method.oidc": "OIDC 공급자",
   "loginSessions.notRecorded": "기록 없음",
