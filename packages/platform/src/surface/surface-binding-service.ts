@@ -26,6 +26,7 @@ import {
   OUTRANKED,
   requirePermitted,
   SessionServiceError,
+  unlessUnseen,
 } from "../access-control/index.ts";
 import type { AgentWelcomable } from "./ports/agent-welcomable.ts";
 import type { ChannelIntroductionStore } from "./ports/channel-introduction-store.ts";
@@ -509,10 +510,14 @@ export function createSurfaceBindingService(deps: {
       bindingId: string,
       request: ReenableSlackBindingRequest,
     ): Promise<ReenableSlackBindingResponse> {
-      await requirePermitted(authorization, caller, "binding.reenable", {
-        kind: "surface_binding",
-        id: bindingId,
-      });
+      // The channel's member need not see the agent; anyone else who does not
+      // is told of neither.
+      await unlessUnseen(authorization, caller, agentId, () =>
+        requirePermitted(authorization, caller, "binding.reenable", {
+          kind: "surface_binding",
+          id: bindingId,
+        }),
+      );
       const result = accepted(
         await store.endEmergencyStop({
           principal: caller,

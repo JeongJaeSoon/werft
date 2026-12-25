@@ -29,6 +29,7 @@ import {
   NOT_FOUND,
   requirePermitted,
   SessionServiceError,
+  unlessUnseen,
   wouldAllow,
 } from "../access-control/index.ts";
 import type { AgentWorkspaceMcpStore } from "../extensions/ports/agent-workspace-mcp-store.ts";
@@ -536,32 +537,6 @@ export function createRoutineService(deps: {
     return routine;
   };
 
-  /**
-   * Runs a judgement; a refusal of someone who may not see the agent reads as
-   * "not found", as the agent's own page answers them.
-   */
-  const unlessUnseen = async (
-    caller: Caller,
-    agentId: string,
-    judge: () => Promise<void>,
-  ) => {
-    try {
-      await judge();
-    } catch (error) {
-      if (
-        error instanceof SessionServiceError &&
-        error.code === "FORBIDDEN" &&
-        !(await wouldAllow(authorization, caller, "agent.read", {
-          kind: "agent",
-          id: agentId,
-        }))
-      ) {
-        throw NOT_FOUND();
-      }
-      throw error;
-    }
-  };
-
   const madeBy = (caller: Caller, routine: RoutineRecord) => {
     const person = personOf(caller);
     return person !== null && person === routine.createdByUserId;
@@ -569,7 +544,7 @@ export function createRoutineService(deps: {
 
   /** routine.manage on its agent, or the person who made it. */
   const requireOwnerOrManager = (caller: Caller, routine: RoutineRecord) =>
-    unlessUnseen(caller, routine.agentId, async () => {
+    unlessUnseen(authorization, caller, routine.agentId, async () => {
       if (madeBy(caller, routine)) return;
       await requirePermitted(authorization, caller, "routine.manage", {
         kind: "agent",
@@ -580,7 +555,7 @@ export function createRoutineService(deps: {
   /** Whether the routine's channel was asked about, which a live binding does. */
   const requireToResume = async (caller: Caller, routine: RoutineRecord) => {
     let asked = false;
-    await unlessUnseen(caller, routine.agentId, async () => {
+    await unlessUnseen(authorization, caller, routine.agentId, async () => {
       const found = await bindings.findLiveSlackChannel(
         routine.installationId,
         routine.channelId,
@@ -836,7 +811,7 @@ export function createRoutineService(deps: {
               routine.installationId,
               routine.channelId,
             );
-        await unlessUnseen(caller, routine.agentId, () =>
+        await unlessUnseen(authorization, caller, routine.agentId, () =>
           requirePermitted(
             authorization,
             caller,
@@ -883,7 +858,7 @@ export function createRoutineService(deps: {
       { channel_ids: asked }: SetRoutineChannelsRequest,
     ): Promise<SetRoutineChannelsResponse> {
       const routine = await liveRoutine(caller, routineId);
-      await unlessUnseen(caller, routine.agentId, () =>
+      await unlessUnseen(authorization, caller, routine.agentId, () =>
         requirePermitted(authorization, caller, "routine.manage", {
           kind: "agent",
           id: routine.agentId,

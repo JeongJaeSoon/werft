@@ -398,7 +398,7 @@ describe("who sees a routine's instructions", () => {
     expect(detail.routine.instructions).toBe("sum up yesterday's failures");
   });
 
-  test("[보안] who made it is named to a reader of the agent, and to no guest", async () => {
+  test("[보안] who made it is named to a reader of the agent, and neither to who no longer reads it nor to a guest", async () => {
     const made = routine();
     const { service, authorization } = world([readAgent(READER)], [made]);
     const named = async () =>
@@ -406,6 +406,21 @@ describe("who sees a routine's instructions", () => {
     expect(await named()).toEqual([
       { user_id: MAKER, display_name: "Mina", active: true },
     ]);
+    // Taken out of the agent after the detail was let through: no guest, and
+    // the name is judged again.
+    const { authorize } = authorization;
+    let reads = 0;
+    authorization.authorize = async (request) =>
+      request.action === "agent.read" && ++reads > 1
+        ? ({
+            outcome: "deny",
+            reason_code: "not_found",
+            effective_scopes: [],
+          } as unknown as AuthorizationDecision)
+        : authorize(request);
+    expect(await named()).toEqual([]);
+    expect(reads).toBeGreaterThan(1);
+    authorization.authorize = authorize;
     authorization.conversationViewerOf = async () => ({
       userId: READER,
       agentIds: [AGENT],

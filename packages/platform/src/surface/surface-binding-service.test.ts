@@ -996,16 +996,19 @@ describe("a member of a stopped private channel turns it on (reenable)", () => {
     );
   });
 
-  test("a refusal of the policy keeps its reason code and never reaches the store", async () => {
+  test("a refusal of the policy keeps its reason code for who sees the agent, is not found for who does not, and never reaches the store", async () => {
     let reached = false;
+    let seen = true;
     const bindings = createSurfaceBindingService({
       authorization: {
-        authorize: async () =>
-          ({
-            outcome: "deny",
-            reason_code: "not_channel_member",
-            effective_scopes: [],
-          }) as unknown as AuthorizationDecision,
+        authorize: async ({ action }) =>
+          (action === "agent.read" && seen
+            ? { outcome: "allow", reason_code: "ok", effective_scopes: [] }
+            : {
+                outcome: "deny",
+                reason_code: "not_channel_member",
+                effective_scopes: [],
+              }) as unknown as AuthorizationDecision,
       },
       store: {
         endEmergencyStop: async () => {
@@ -1027,6 +1030,14 @@ describe("a member of a stopped private channel turns it on (reenable)", () => {
       code: "FORBIDDEN",
       details: { reason_code: "not_channel_member" },
     });
+    seen = false;
+    expect(
+      await codeOf(
+        bindings.reenableSlackBinding(caller, AGENT, "binding-1", {
+          reason: "checked",
+        }),
+      ),
+    ).toBe("NOT_FOUND");
     expect(reached).toBe(false);
   });
 });
