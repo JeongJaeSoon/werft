@@ -41,16 +41,13 @@ test("its routes, settings, log events and deployment names carry no engine name
     ...read("apps/worker/src/conversation/config.ts").matchAll(
       /^ {2}([A-Z][A-Z0-9_]+)\?:/gm,
     ),
-    ...read("apps/control-host/src/api/conversation-runtime.ts").matchAll(
-      /env\.([A-Z][A-Z0-9_]+)/g,
-    ),
   ].map((match) => match[1]);
   const events = [
     ...read("apps/worker/src/conversation/conversation-host.ts").matchAll(
       /"(conversation_[a-z_.]+)"/g,
     ),
   ].map((match) => match[1]);
-  expect(settings.length).toBeGreaterThan(7);
+  expect(settings.length).toBeGreaterThan(4);
   expect(events.length).toBeGreaterThan(8);
   const names = [
     CONVERSATION_RUNTIME_ROUTE_PREFIX,

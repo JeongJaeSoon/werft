@@ -15,6 +15,7 @@ import { createPostgresMemberStore } from "../index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import {
+  agentAdminTeams,
   agents,
   memberships,
   memberTeamMembers,
@@ -177,6 +178,49 @@ describe("an agent's managing team keeps an active member, who administers it", 
         lockedAdministers(tx, w.ws, heldAgent, idOf(member)),
       ),
     ).toBe(false);
+  });
+
+  test("the admin list names who manages through each team: active members only, and of the holding team its lead", async () => {
+    const w = await world();
+    const named = async (name: string) => {
+      const who = await person(db, w.ws, "member");
+      await db
+        .update(users)
+        .set({ displayName: name })
+        .where(eq(users.id, idOf(who)));
+      return who;
+    };
+    const [lead, member, gone, disabled] = [
+      await named("Ada"),
+      await named("Bo"),
+      await named("Gone"),
+      await named("Disabled"),
+    ];
+    const team = await newTeam(db, w.owner);
+    await joinTeam(db, w.owner, team, lead, "lead");
+    for (const who of [member, gone, disabled]) {
+      await joinTeam(db, w.owner, team, who);
+    }
+    await removeFromTeam(w, team, gone);
+    await disable(w, disabled);
+    const held = await holdingTeam(w.ws);
+    await joinTeam(db, w.owner, held, lead, "lead");
+    await joinTeam(db, w.owner, held, member);
+
+    const store = createPostgresAgentAdminStore(db);
+    const own = await agentOf(w, team);
+    expect((await store.list(w.ws, own))?.managingTeam).toMatchObject({
+      teamId: team,
+      memberNames: ["Ada", "Bo"],
+    });
+
+    const kept = await agentOf(w, held);
+    await db
+      .insert(agentAdminTeams)
+      .values({ workspaceId: w.ws, agentId: kept, teamId: team });
+    const list = await store.list(w.ws, kept);
+    expect(list?.managingTeam.memberNames).toEqual(["Ada"]);
+    expect(list?.teams.map((one) => one.memberNames)).toEqual([["Ada", "Bo"]]);
   });
 
   test("removing the managing team's last active member is refused, naming the agents; with another active member it goes", async () => {

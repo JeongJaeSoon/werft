@@ -120,6 +120,11 @@ export type RoutineRunRead = Omit<RoutineRunRecord, "reason"> & {
   reason: RoutineRunReason | null;
   /** Its session's provider tokens now; read only while the run is open. */
   sessionTokensNow: number | null;
+  /**
+   * What its session cost, as a decimal string; null with no session, one
+   * another run or earlier work shares, or one whose cost `viewer` is not told.
+   */
+  costUsd: string | null;
   /** The run is open and its session is paused, or pausing, for its tokens. */
   pausedForTokens: boolean;
   /**
@@ -236,10 +241,9 @@ export type RoutineJoinedSession = {
   lastTurn: TurnStatus | null;
   /** A turn of it waits on a person, the last or one before queued ones. */
   awaitsInput: boolean;
-  /**
-   * A message a turn of it came from was deleted, and no turn of it is under
-   * way: none runs or waits on a person's answer.
-   */
+  /** A message a turn of it came from was deleted: it takes no turn again. */
+  sourceDeleted: boolean;
+  /** `sourceDeleted`, and no turn of it runs or waits on a person's answer. */
   stoppedOnDeletedSource: boolean;
   /** What it has spent so far. */
   providerTokens: number;

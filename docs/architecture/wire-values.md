@@ -89,7 +89,6 @@ Werft의 부분들이 서로 주고받는 값의 표입니다. 무엇이라 부�
 | --- | --- | --- | --- | --- | --- |
 | 암호화 마스터 키 `PLATFORM_SECRET_KEY` | 64자 16진수 | 운영자 → api, Slack 서버 | 환경 변수나 파일 | 저장하지 않음. 운영자가 바꿈 | 가림. 운영자 |
 | proxy 확인 키 `EGRESS_AUTHORIZER_TOKEN` | 32자 이상 | 운영자 → api와 proxy | 환경 변수, `Bearer` | 저장하지 않음. 운영자가 바꿈 | 가림. 운영자 |
-| 대화 서버 고정 키 `CONVERSATION_RUNTIME_TOKEN` | 32자 이상. 서버가 만드는 token의 앞 글자는 거절 | 운영자 → 대화 서버와 api | 환경 변수, `Bearer` | 해시만. `CONVERSATION_RUNTIME_TOKEN_PREVIOUS`에 옛 값을 함께 두고 바꿈 | 가림. 운영자 |
 | 다른 키에서 계산한 키 | 32바이트 | api 안에서만 | 로그인 쿠키, 계정 연결 쿠키, 로그인 시도 집계, 내장 MCP 허가서의 서명 | 저장하지 않음. 원래 키를 바꾸면 함께 바뀜 | 가림. 없음 |
 | Kubernetes 서비스 계정 token | Kubernetes가 정함 | Kubernetes → 대화 서버, 실행 배정기 | 파일, `Bearer` | 저장하지 않음. Kubernetes가 바꿈 | 가림. 운영자 |
 | 외부 접속 인증기관(CA)의 개인 키 | PKCS#8 | api가 만들고 api가 서명함. proxy로 가지 않음 | 없음 | 암호화. 730일. 바꾼 뒤 24시간은 옛 인증기관의 공개 인증서도 믿음 | 가림. 없음 |
@@ -102,7 +101,7 @@ Werft의 부분들이 서로 주고받는 값의 표입니다. 무엇이라 부�
 | 사이 | 약속 | 신분을 보이는 값 | 함께 가는 ID |
 | --- | --- | --- | --- |
 | worker → api | HTTP `/internal/worker/*` | 실행 시작 token으로 시작하고, 그 뒤 실행 token | 실행, 시도, 세션, 턴 |
-| 대화 서버 → api | HTTP 또는 Unix 소켓 `/conversation-runtime/*` | 대화 서버 token. 등록할 때는 Kubernetes 서비스 계정이나 Unix 소켓. 고정 키로도 시작할 수 있음 | 대화 서버, 턴, 맡은 번호 |
+| 대화 서버 → api | HTTP 또는 Unix 소켓 `/conversation-runtime/*` | 대화 서버 token. 등록할 때는 Kubernetes 서비스 계정이나 Unix 소켓 | 대화 서버, 턴, 맡은 번호 |
 | worker → proxy (정해진 서비스) | 모델 API, git, S3, MCP, 패키지 registry의 원래 모양 | 종류별 이용 token | 없음. token에서 찾음 |
 | worker → proxy (그 밖의 사이트) | HTTP proxy | 출발 주소와 외부 접속 추적 번호 | 외부 접속 추적 번호 |
 | proxy ↔ api | HTTP. 허락 묻기와 사용량 알리기 | proxy 확인 키 | 세션, 시도, 모델 호출 |
@@ -110,7 +109,7 @@ Werft의 부분들이 서로 주고받는 값의 표입니다. 무엇이라 부�
 | api → Slack, GitHub | 각 서비스의 API | 봇 token, 앱 token | 저장소, 채널 |
 | GitHub → api | webhook | 요청마다 새로 만드는 GitHub의 서명 | 전달, 저장소 |
 | 콘솔 → api | HTTP, 이벤트 스트림 | 웹 로그인 쿠키 | 세션, 턴, 이어보기 위치 |
-| SDK, CLI → api | HTTP | API 키 | 세션, 중복 방지 키 |
+| 사용자의 프로그램 → api | HTTP | API 키 | 세션, 중복 방지 키 |
 | api → proxy (판단, 요약, 제목, 판정) | 모델 API의 원래 모양 | 그 일에만 쓰는 token | 없음 |
 | 실행 배정기 → Kubernetes, Docker | 각자의 API | 서비스 계정, 소켓 | 실행 번호 |
 

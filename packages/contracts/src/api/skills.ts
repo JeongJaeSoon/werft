@@ -233,6 +233,10 @@ export const skillVersionSchema = z
     git: skillGitVersionSchema.nullable(),
     size_bytes: z.number().int().positive(),
     has_scripts: z.boolean(),
+    description: z.string().nullable().optional().meta({
+      description:
+        "What the skill does, from the `description` in its `SKILL.md`. Null on a version registered before the server kept it.",
+    }),
     review: skillReviewSchema.meta({
       description:
         "`superseded`: it was still `pending` when a newer version was approved or made current, so it no longer waits for review. A manager can still approve or reject it.",

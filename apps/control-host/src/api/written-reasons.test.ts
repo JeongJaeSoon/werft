@@ -15,6 +15,7 @@ import {
   decideEgressAllowRequestSchema,
   emergencyStopSlackBindingRequestSchema,
   MASKED_HEADER_NAME,
+  patchSlackBindingRequestSchema,
   pauseSessionRequestSchema,
   postSessionAnswerInputSchema,
   putSlackBindingRequestSchema,
@@ -97,6 +98,12 @@ const CASES: readonly Case[] = [
     field: "reason",
     schema: putSlackBindingRequestSchema,
     body: { channel_id: null, channel_kind: "dm", mode: "on" },
+  },
+  {
+    routes: ["PATCH /v1/agents/{id}/slack-bindings"],
+    field: "reason",
+    schema: patchSlackBindingRequestSchema,
+    body: { channel_id: "C0OPS", mode: "on" },
   },
   {
     routes: [
