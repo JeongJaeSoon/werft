@@ -83,7 +83,7 @@ API `/readyz` alone does not guarantee a safe upgrade. Database schema, worker p
 
 ## Pre-upgrade gates [#실행-전-게이트]
 
-- **Rollback and upgrade floors**: the current rollback floor is `v0.2.0` (or any later release marked irreversible in the changelog). Direct upgrades from `v0.3.0` or earlier are unsupported. The upgrade floor for `v0.6.16` and later is `v0.6.15` ([The release that removes the LiteLLM price snapshot](#litellm-단가-스냅샷을-지우는-릴리스)). Crossing below a floor requires restoring the pre-upgrade database backup.
+- **Rollback and upgrade floors**: for releases after `v0.6.19`, both the upgrade floor and the rollback floor are `v0.6.19`. From `v0.6.18` or earlier, upgrade to `v0.6.19` first, and roll back only to `v0.6.19` ([Upgrading past `v0.6.19`](#v0619-다음-판으로-올릴-때)). When you upgrade to one of `v0.6.16` through `v0.6.19`, the upgrade floor is `v0.6.15` ([The release that removes the LiteLLM price snapshot](#litellm-단가-스냅샷을-지우는-릴리스)). The rollback floor of those releases is `v0.2.0`, or any later release marked irreversible in the changelog. Direct upgrades from `v0.3.0` or earlier are unsupported. Crossing below a floor requires restoring the pre-upgrade database backup.
 - **Staging verification**: on a test installation with new control-host + previous worker, confirm turn `1` completes → remove worker → turn `2` completes from checkpoint with no `400 BAD_REQUEST` on worker API requests.
 - **Unknown settings and release rows**: current builds ignore unknown workspace setting keys and GitHub permission switches while isolating unreadable `agent_releases` rows into `unreadable_releases`. After storing new keys or switches, do not roll back to releases that reject them.
 
@@ -138,14 +138,18 @@ For releases up through `v0.6.13`, follow the corresponding version sections in 
 <a id="v0619-다음-판으로-올릴-때" />
 ### Upgrading past `v0.6.19`
 
+**From `v0.6.18` or earlier, upgrade to `v0.6.19` first, and roll back from this release only to `v0.6.19`.** There are two reasons. Servers of `v0.6.17` or earlier cannot read sessions once this release's migration is done ([The release that drops the user variable tables and column](#사용자-변수의-표와-열을-지우는-릴리스)). Servers of `v0.6.18` or earlier do not hide the `werft_` API keys this release issues when they write a log. From `v0.6.14` or earlier, upgrade to `v0.6.15` and then to `v0.6.19`.
+
 <a id="사용자-변수의-표와-열을-지우는-릴리스" />
 #### The release that drops the user variable tables and column
 
 The migration `drop_user_variable_structure` drops the two empty tables of the retired user variables and the column that kept variable names and version numbers on sessions. It also deletes the daily tool call totals that were added up per API key. No screen or API has read those rows since `v0.6.16`, and the overall and per-person totals stay. This cannot be undone. Audit records and conversations are not deleted.
 
-- **From `v0.6.17` or earlier, upgrade to `v0.6.18` or `v0.6.19` first.** Releases through `v0.6.17` read the dropped column with every session. If you upgrade directly, servers of the earlier release cannot read sessions from the end of the migration until they are replaced.
-- You can roll back to `v0.6.18` or `v0.6.19`. **Do not roll back to `v0.6.17` or earlier.** To return to one of those, restore the database from the backup taken before the upgrade.
-- It locks `sessions`, `agents` and `workspaces` for a moment. If it does not get a lock within 30 seconds, migrate fails. Run it again and it drops what is left.
+- **If you upgrade from `v0.6.17` or earlier without going through `v0.6.19`, the old servers cannot read sessions until they are replaced.** Those releases read the dropped column with every session. migrate neither warns about this nor stops. No data is lost.
+- **With every old server taken down, you can upgrade directly from `v0.6.15` through `v0.6.18`.** Skip the intermediate releases of [step 2](#2-control-host--egress-proxy--worker-순서) and run `upgrade` once with the final release. An `upgrade` that changes the worker image stops the old `api`, `slack`, `scheduler`, `reconciler` and session workers before it runs migrate. The old egress proxy and response servers are replaced after that, so issue new API keys only once `upgrade` is done.
+- **If you already upgraded directly**, take down the old servers that are left and finish the move to the new release. If `upgrade` stopped partway, run it again with the same release file.
+- To return to a release before `v0.6.19`, restore the database from the backup taken before the upgrade.
+- migrate locks `sessions`, `agents` and `workspaces`. While it waits for a lock (30 seconds at most each time), new reads and writes of these tables can wait behind it. If it does not get a lock within 30 seconds, migrate fails. Run it again and it drops what is left.
 
 <a id="v0618-다음-판으로-올릴-때" />
 ### Upgrading past `v0.6.18`
