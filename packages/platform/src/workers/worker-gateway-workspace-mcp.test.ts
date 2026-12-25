@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import {
   bootstrapClaimResponseSchema,
   LEGACY_WORKER_MCP_SERVERS,
+  type WorkerCapabilities,
 } from "@werft-ai/contracts";
 import {
   type SessionWorkspaceMcp,
@@ -91,12 +92,7 @@ function gatewayWith(
 
 function claimWith(
   result: ClaimResult,
-  capabilities?: {
-    workspace_mcp: true;
-    workspace_mcp_wide?: true;
-    workspace_mcp_ordered?: true;
-    werft_mcp?: true;
-  },
+  capabilities?: WorkerCapabilities,
 ): { claim: Promise<unknown>; asked: ClaimInput[] } {
   const asked: ClaimInput[] = [];
   const gateway = gatewayWith({
@@ -278,6 +274,52 @@ describe("workspace MCP servers in the claim", () => {
     expect(
       ((await none) as { runtime_config: object }).runtime_config,
     ).not.toHaveProperty("workspace_mcp_left_out");
+  });
+
+  test("a worker that announced workspace_mcp_sign_in_again is named the servers to sign in to, and any other claims without them", async () => {
+    const claimed = async (
+      capabilities: Parameters<typeof claimWith>[1],
+      signInAgain: string[],
+    ) => {
+      const { claim } = claimWith(
+        {
+          outcome: "claimed",
+          binding: {
+            ...binding,
+            signInAgain,
+            restore: {
+              revision: 1,
+              manifest_ref: "m",
+              manifest_sha256: "0".repeat(64),
+            },
+          },
+        },
+        capabilities,
+      );
+      const response = (await claim) as {
+        runtime_config: object;
+        restore_runtime_configs?: object[];
+      };
+      expect(bootstrapClaimResponseSchema.safeParse(response).success).toBe(
+        true,
+      );
+      expect(response.restore_runtime_configs?.length).toBeGreaterThan(0);
+      for (const config of response.restore_runtime_configs ?? []) {
+        expect(config).not.toHaveProperty("workspace_mcp_sign_in_again");
+      }
+      return response.runtime_config;
+    };
+    const announced = { workspace_mcp_sign_in_again: true } as const;
+    expect(await claimed(announced, ["mail"])).toHaveProperty(
+      "workspace_mcp_sign_in_again",
+      ["mail"],
+    );
+    for (const untold of [
+      await claimed({ workspace_mcp: true }, ["mail"]),
+      await claimed(announced, []),
+    ]) {
+      expect(untold).not.toHaveProperty("workspace_mcp_sign_in_again");
+    }
   });
 
   test("a worker that did not announce workspace_mcp_ordered is told to wait for one: 503, retryable", async () => {

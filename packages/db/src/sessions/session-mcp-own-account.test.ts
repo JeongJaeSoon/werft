@@ -260,19 +260,23 @@ async function nextListed(
   await db
     .insert(queueMessages)
     .values({ sessionId, turnId, kind: "message", payload: {} });
+  const start = await startNow(ofAttempt);
+  return start?.servers.flatMap(({ tools }) => tools) ?? null;
+}
+
+async function startNow(ofAttempt?: string) {
   const [session] = await db
     .select()
     .from(sessions)
     .where(eq(sessions.id, sessionId));
   if (!session?.agentReleaseId) throw new Error("no session");
-  const start = await captureWorkspaceMcpStart(
+  return captureWorkspaceMcpStart(
     db,
     session.agentReleaseId,
     null,
     false,
     nextMcpTurn(db, slackSessionPlaceParticipation, session, ofAttempt),
   );
-  return start?.servers.flatMap(({ tools }) => tools) ?? null;
 }
 
 const account = (userId: string, slackId: string) =>
@@ -448,6 +452,36 @@ describe("the account of whoever holds a session only they see", () => {
       await turn(1, { status: "running", ...asked(owner) });
     }
   });
+});
+
+test("signing in again is asked for only where the account would be used and no other is there", async () => {
+  const askedFor = async (by: Partial<typeof turns.$inferInsert>) => {
+    const listed = await nextListed(by);
+    const names = (await startNow())?.sign_in_again?.map(({ name }) => name);
+    return { listed, names };
+  };
+  await setConnection(`user:${owner}`, {
+    state: "needs_reauth",
+    reauthReason: "expired",
+  });
+  const elsewhere = {
+    listed: ["mcp__tracker__create"],
+    names: undefined,
+  };
+  expect(await askedFor(asked(owner))).toEqual(elsewhere);
+  await setConnection("workspace", { state: "none" });
+  expect(await askedFor(asked(owner))).toEqual({
+    listed: [],
+    names: ["tracker"],
+  });
+  const nothing = { listed: null, names: undefined };
+  // It would not be used for another's words, nor where others read.
+  expect(await askedFor(asked(await member()))).toEqual(nothing);
+  await db.update(sessionShares).set({ scope: "workspace" });
+  expect(await askedFor(asked(owner))).toEqual(nothing);
+  await db.update(sessionShares).set({ scope: "private" });
+  await setConnection(`user:${owner}`, { state: "none", reauthReason: null });
+  expect(await askedFor(asked(owner))).toEqual(nothing);
 });
 
 describe("whose words the turns act on", () => {

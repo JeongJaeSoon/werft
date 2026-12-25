@@ -109,8 +109,8 @@ const inProvider = (node: ReactNode, locale: "ko" | "en" | "ja" = "ko") =>
       <WerftProvider
         client={client}
         locale={locale}
-        renderLink={({ id, children, ...rest }) => (
-          <a href={`/sessions/${id}`} {...rest}>
+        renderLink={({ to, id, children, ...rest }) => (
+          <a href={`/${to}/${id}`} {...rest}>
             {children}
           </a>
         )}
@@ -331,6 +331,33 @@ describe("the activity tab's record", () => {
       const said = rows.map((row) => row.what);
       expect(said).toContain(signIn);
       expect(said).toContain(none);
+    },
+  );
+
+  test.each([
+    ["ko", "mail에 다시 로그인해야 합니다 · 내 계정 열기"],
+    ["en", "You need to sign in again to mail · Open my account"],
+    ["ja", "mailに再ログインが必要です · アカウントを開く"],
+  ] as const)(
+    "%s: a turn that had no account for a server links to where to sign in, and no other line does",
+    (locale, line) => {
+      const { view, rows } = record({
+        locale,
+        turns: [
+          turn("1", "2026-12-19T01:01:00.000Z", {
+            own_accounts_unused: [
+              { server: "docs", reason: "sign_in_again", used: "agent" },
+              { server: "mail", reason: "sign_in_again", used: "none" },
+            ],
+          }),
+        ],
+      });
+      expect(rows.map((row) => row.what)).toContain(line);
+      expect(
+        [...view.container.querySelectorAll("a")].map((link) =>
+          link.getAttribute("href"),
+        ),
+      ).toEqual(["/account/linked-accounts"]);
     },
   );
 

@@ -69,14 +69,29 @@ function snapshotOf(value: unknown): WorkspaceMcpStart["servers"] {
   return workspaceMcpStartSchema.safeParse(value).data?.servers ?? [];
 }
 
+/** The servers its person has to sign in to again for the session to have. */
+export const sessionSignInAgainOf = (session: {
+  workspaceMcpStart: unknown;
+}): string[] =>
+  (
+    workspaceMcpStartSchema.safeParse(session.workspaceMcpStart).data
+      ?.sign_in_again ?? []
+  ).map(({ name }) => name);
+
 /**
- * Whether two snapshots give a session the same servers and tools. What they
- * left out is apart: only a claim's notice reads it, and no worker runs it.
+ * Whether two snapshots give a session the same servers and tools, and name
+ * the same ones to be signed in to again: that is told as a worker starts.
+ * What they left out is apart: only a claim's notice reads it, and no worker
+ * runs it.
  */
 export function sameWorkspaceMcpServers(a: unknown, b: unknown): boolean {
-  return (
-    canonicalJsonOfJson(snapshotOf(a)) === canonicalJsonOfJson(snapshotOf(b))
+  const [one, other] = [a, b].map((workspaceMcpStart) =>
+    canonicalJsonOfJson([
+      snapshotOf(workspaceMcpStart),
+      sessionSignInAgainOf({ workspaceMcpStart }),
+    ]),
   );
+  return one === other;
 }
 
 /** The servers the session's snapshot left out, for its claim to tell. */

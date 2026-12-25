@@ -169,6 +169,8 @@ export type ChatItem =
       readonly at: string;
       readonly text: string;
       readonly noApprover?: true;
+      /** Its reader does what it asks on their own accounts' page. */
+      readonly signIn?: true;
     }
   | ({
       /** A reminder that went to the thread (`SessionWatching.reminders`). */

@@ -232,13 +232,13 @@ export const turnSummarySchema = z.object({
       z.object({
         server: z.string(),
         reason: z.enum(["sign_in_again", "not_connected"]),
-        used: z.enum(["agent", "workspace"]),
+        used: z.enum(["agent", "workspace", "none"]),
       }),
     )
     .optional()
     .meta({
       description:
-        "MCP servers the turn called on the `used` account, not the person's own: theirs needs `sign_in_again`, or is `not_connected` and the call could write.",
+        "MCP servers the turn called on the `used` account, not the person's own: theirs needs `sign_in_again`, or is `not_connected` and the call could write. With `none` there was no other account and the server had no tools: said of the session's first turn so, until they sign in.",
     }),
 });
 export const turnDetailSchema = turnSummarySchema.extend({
@@ -257,7 +257,7 @@ export type PostSessionMessageResponse = z.infer<
   typeof postSessionMessageResponseSchema
 >;
 export type TurnSummary = z.infer<typeof turnSummarySchema>;
-/** One server a turn called on another account than the person's own. */
+/** One server a turn used another account than the person's own on, or none. */
 export type OwnAccountUnused = NonNullable<
   TurnSummary["own_accounts_unused"]
 >[number];

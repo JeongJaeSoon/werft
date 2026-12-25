@@ -6,6 +6,7 @@ import {
   GITHUB_REVIEW_OUTCOME_STATE_VALUES,
   KILL_RECEIPT_OPERATIONS,
   MEMORY_ACCESS_VALUES,
+  type OwnAccountSignIn,
   PAUSE_REASON_VALUES,
   type PlatformPrompt,
   SESSION_OUTCOME_CHECK_ERROR_VALUES,
@@ -658,6 +659,9 @@ export const turns = pgTable(
     // before that allow is answered (forward-allowed-turn.ts); written once.
     // Null when none was let out, and on turns from before the column.
     forwardAllowedAt: timestamp("forward_allowed_at", { withTimezone: true }),
+    // The MCP servers its person was told under it to sign in to again
+    // (release-follow.ts), with the connection each was told of. Null: none.
+    signInAgain: jsonb("sign_in_again").$type<OwnAccountSignIn[]>(),
   },
   (table) => [
     check(

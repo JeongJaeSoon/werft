@@ -1,4 +1,9 @@
-import type { AgentId, UserId, WorkspaceMcpStart } from "@werft-ai/contracts";
+import type {
+  AgentId,
+  OwnAccountSignIn,
+  UserId,
+  WorkspaceMcpStart,
+} from "@werft-ai/contracts";
 import {
   type AgentWorkspaceMcpServerRow,
   type AgentWorkspaceMcpStore,
@@ -167,14 +172,16 @@ export type SessionMcpTurn = {
 
 /**
  * The servers (`rows`) as the account a call to each would use now is listed
- * them (`chooseMcpAccount`), without those no account is there for.
+ * them (`chooseMcpAccount`), without those no account is there for. Of these,
+ * `signInAgain` are the ones the holder's own would be used on, were it signed
+ * in to again.
  */
 async function listedToAccounts(
   db: Database,
   agent: OfAgent,
   rows: readonly RideRow[],
   turn: SessionMcpTurn,
-): Promise<RideRow[]> {
+): Promise<{ listed: RideRow[]; signInAgain: OwnAccountSignIn[] }> {
   const agentSubject = agentSubjectOf(agent.agentId);
   const holderId = turn.holderId as UserId | null;
   const ownSubject =
@@ -207,10 +214,7 @@ async function listedToAccounts(
   const place: McpAccountPlace = held.some((row) => row.subject !== SUBJECT)
     ? await turn.placeOf(agent)
     : { kind: "wide_web" };
-  // One to be signed in to again is as none, as for a call.
-  const own = held.filter(
-    (row) => row.subject === ownSubject && row.state === "active",
-  );
+  const own = held.filter((row) => row.subject === ownSubject);
   const ownOn =
     place.kind === "personal" && own.length > 0
       ? await turn.ownAccountOn(
@@ -218,13 +222,16 @@ async function listedToAccounts(
           rows.filter((row) => own.some(({ serverId }) => serverId === row.id)),
         )
       : [];
-  return rows.flatMap((row) => {
+  const signInAgain: OwnAccountSignIn[] = [];
+  const listed = rows.flatMap((row) => {
     const connectionOf = (subject: string) =>
       held.find((one) => one.serverId === row.id && one.subject === subject);
     const agents = connectionOf(agentSubject);
-    const persons = ownOn.includes(row.id)
+    const theirs = ownOn.includes(row.id)
       ? own.find(({ serverId }) => serverId === row.id)
       : undefined;
+    // One to be signed in to again is as none, as for a call.
+    const persons = theirs?.state === "active" ? theirs : undefined;
     const choice = chooseMcpAccount({
       place,
       personalChosen: false,
@@ -234,12 +241,19 @@ async function listedToAccounts(
         workspace: connectionOf(SUBJECT) !== undefined,
       },
     });
-    if (choice.outcome === "refused") return [];
+    if (choice.outcome === "refused") {
+      if (theirs !== undefined) {
+        const { id, name } = row;
+        signInAgain.push({ id, name, generation: theirs.generation });
+      }
+      return [];
+    }
     const used = { user: persons, agent: agents, workspace: undefined }[
       choice.account.kind
     ];
     return [used === undefined ? row : listedTo(row, used)];
   });
+  return { listed, signInAgain };
 }
 
 /**
@@ -256,7 +270,8 @@ async function listedToAccounts(
  *
  * With `nextTurn`, asked only when the agent or the session's holder has a
  * connection of their own, each server comes with the tools it lists to the
- * account a call there would use, and one with no account to use is left out.
+ * account a call there would use, and one with no account to use is left out,
+ * in `sign_in_again` when the holder's own would be back by signing in.
  * Without it, with the tools the workspace's account is listed: a session
  * about to be made has no turn yet to choose by.
  */
@@ -309,15 +324,16 @@ export async function captureWorkspaceMcpStart(
   const [some] = kept;
   if (some === undefined) return null;
   const agent = { workspaceId: some.workspaceId, agentId: some.agentId };
-  const listed =
+  const { listed, signInAgain } =
     nextTurn === undefined
-      ? kept
+      ? { listed: kept, signInAgain: [] }
       : await listedToAccounts(tx, agent, kept, nextTurn);
-  if (listed.length === 0) return null;
+  if (listed.length === 0 && signInAgain.length === 0) return null;
   const ride = await sessionRideOf(tx, agent, listed);
   return {
     servers: ride.carried,
     ...(ride.leftOut.length === 0 ? {} : { left_out: ride.leftOut }),
+    ...(signInAgain.length === 0 ? {} : { sign_in_again: signInAgain }),
   };
 }
 

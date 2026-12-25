@@ -308,6 +308,10 @@ const SLACK_NOTICE_MESSAGES_KO = {
   ownAccountSignInWorkspace:
     "{servers}: 개인 계정에 다시 로그인해야 해서 워크스페이스 계정으로 했어요. 웹 콘솔의 내 계정에서 다시 로그인할 수 있어요",
   ownAccountNone: "{servers}: 에이전트 계정으로 했어요",
+  // With no other account; {account} is ownAccountPage, linked where it can be.
+  ownAccountSignIn:
+    "{servers}에 다시 로그인해야 해요. 웹 콘솔의 {account}에서 로그인하면 다음 메시지부터 쓸 수 있어요",
+  ownAccountPage: "내 계정",
   // Under a turn's answer, once: the addresses the egress refused in it
   // (egressDeniedText).
   egressDenied:
@@ -719,6 +723,9 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     ownAccountSignInWorkspace:
       "{servers}: 個人のアカウントに再ログインが必要なため、ワークスペースのアカウントで行いました。Webコンソールの「アカウント」から再ログインできます",
     ownAccountNone: "{servers}: エージェントのアカウントで行いました",
+    ownAccountSignIn:
+      "{servers}に再ログインが必要です。Webコンソールの{account}からログインすると、次のメッセージから使えます",
+    ownAccountPage: "「アカウント」",
     egressDenied:
       "ブロックされた宛先: {hosts}。開けるのはワークスペースの管理者だけで、エージェントの管理者は許可を依頼できます",
     egressDeniedMore: "{hosts} ほか{count}件",
@@ -1075,6 +1082,9 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     ownAccountSignInWorkspace:
       "{servers}: your own account needs signing in to again, so this was done on the workspace's account. Sign in again under My account in the web console",
     ownAccountNone: "{servers}: done on the agent's account",
+    ownAccountSignIn:
+      "You need to sign in again to {servers}. Do so under {account} in the web console, and it works from your next message",
+    ownAccountPage: "My account",
     egressDenied:
       "Blocked addresses: {hosts}. Only a workspace admin can open them; an agent admin can ask for that",
     egressDeniedMore: "{hosts} and {count} more",

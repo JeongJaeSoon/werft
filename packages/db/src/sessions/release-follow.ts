@@ -4,6 +4,7 @@ import {
   type ReleaseUnappliedReason,
   type RuntimeKind,
   type SessionExtension,
+  type WorkspaceMcpStart,
 } from "@werft-ai/contracts";
 import {
   type ClaimCatalog,
@@ -181,6 +182,36 @@ async function previewMcpStart(
   return moved ?? null;
 }
 
+/**
+ * Keeps on the turn about to start the servers its person has to sign in to
+ * again before the session has them, for the line under its answer: each once
+ * in the session until they do, which makes the connection another.
+ */
+async function sayWhereToSignIn(
+  tx: Database,
+  sessionId: string,
+  turnId: number | undefined,
+  start: WorkspaceMcpStart | null,
+): Promise<void> {
+  const due = start?.sign_in_again ?? [];
+  if (turnId === undefined || due.length === 0) return;
+  const before = await tx
+    .select({ turnId: turns.id, servers: turns.signInAgain })
+    .from(turns)
+    .where(and(eq(turns.sessionId, sessionId), isNotNull(turns.signInAgain)));
+  const said = before.flatMap(({ servers }) => servers ?? []);
+  const unsaid = due.filter(
+    ({ id, generation }) =>
+      !said.some((one) => one.id === id && one.generation === generation),
+  );
+  if (unsaid.length === 0) return;
+  const kept = before.find((row) => row.turnId === turnId)?.servers ?? [];
+  await tx
+    .update(turns)
+    .set({ signInAgain: [...kept, ...unsaid] })
+    .where(eq(turns.id, turnId));
+}
+
 /** What a turn boundary reads of a session's place, and tells its thread by. */
 export type FollowSources = SessionPlaceNow & { notices: SessionThreadNotices };
 
@@ -270,7 +301,7 @@ export async function followActiveRelease(
   const releaseMoved = active.id !== session.agentReleaseId;
   if (!releaseMoved && host.releaseMovedOnly === true) return null;
   const [next] = await tx
-    .select({ parked: turnContinuations.parkedTurnId })
+    .select({ id: turns.id, parked: turnContinuations.parkedTurnId })
     .from(turns)
     .leftJoin(turnContinuations, eq(turnContinuations.turnId, turns.id))
     .where(and(eq(turns.sessionId, session.id), eq(turns.status, "queued")))
@@ -300,10 +331,14 @@ export async function followActiveRelease(
     typeof placed === "string"
       ? null
       : await sessionStartsNow(tx, session, active.id, nextTurn);
-  const startsMove =
-    typeof starts === "object" && starts !== null
-      ? startsMoveFrom(session, starts)
-      : null;
+  const taken = typeof starts === "object" ? starts : null;
+  await sayWhereToSignIn(
+    tx,
+    session.id,
+    next?.id,
+    taken?.workspaceMcpStart ?? null,
+  );
+  const startsMove = taken === null ? null : startsMoveFrom(session, taken);
   const startsMoved = startsMove !== null;
   if (
     !releaseMoved &&
@@ -322,7 +357,6 @@ export async function followActiveRelease(
     }
     return null;
   }
-  const taken = typeof starts === "object" && starts !== null ? starts : null;
   let judged = typeof placed === "string" ? placed : skills;
   if (starts === "caller_limited" && typeof judged !== "string") {
     judged = starts;

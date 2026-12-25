@@ -643,6 +643,12 @@ export async function enqueueSlackCapacityWaits(deps: {
   return waits.length;
 }
 
+// Where a person signs in to the accounts of their own.
+const ownAccountsUrl = (consoleOrigin: string | null) =>
+  consoleOrigin === null
+    ? undefined
+    : new URL("/account#linked-accounts", consoleOrigin).toString();
+
 // The agent's connections tab, where its admin sees blocked addresses and
 // asks for them.
 const agentAccessUrl = (consoleOrigin: string | null, agentId: string) =>
@@ -818,7 +824,11 @@ export async function enqueueSlackTurnAnswers(deps: {
       retrying ||
       alone !== null
         ? null
-        : ownAccountsUnusedText(locale, turn.ownAccountsUnused);
+        : ownAccountsUnusedText(
+            locale,
+            turn.ownAccountsUnused,
+            ownAccountsUrl(deps.consoleOrigin),
+          );
     const blocked =
       !turn.egressDenied?.length || card !== null || retrying || alone !== null
         ? null

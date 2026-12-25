@@ -28,6 +28,7 @@ export {
 } from "./mcp/call-decision.ts";
 export { WorkspaceMcpRemoteError } from "./mcp/remote.ts";
 export {
+  absentMcpServers,
   attachedMcpServers,
   type SessionAttachment,
   sessionAttachments,

@@ -265,7 +265,9 @@ export const githubRefusedOfTurn = sql<true | null>`(
 /**
  * The MCP servers the turn called on another account than the person's own,
  * each once, by name, as its receipts say to tell
- * (`ownAccountUnusedResult`). Null when it called none so.
+ * (`ownAccountUnusedResult`), and those it had none to call on until the
+ * person signs in again (`turns.sign_in_again`), while they alone read the
+ * session. Null when there is neither.
  */
 export const ownAccountsUnusedOfTurn = sql<NonNullable<
   SurfaceUnansweredTurn["ownAccountsUnused"]
@@ -287,6 +289,13 @@ export const ownAccountsUnusedOfTurn = sql<NonNullable<
       AND ur.target_ref->>'turn_id' = ${turns.sequence}::text
       AND ur.result ? 'own_account_unused'
     GROUP BY 1
+    UNION ALL
+    SELECT si.told->>'name', 'sign_in_again', 'none'
+    FROM jsonb_array_elements(${turns.signInAgain}) AS si(told)
+    WHERE EXISTS (
+      SELECT 1 FROM session_shares sis
+      WHERE sis.session_id = ${turns.sessionId} AND sis.scope = 'private'
+    )
   ) u
 )`;
 

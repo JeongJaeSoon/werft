@@ -1,5 +1,8 @@
 import { expect, test } from "bun:test";
-import { SLACK_NOTICE_MESSAGES } from "@werft-ai/contracts";
+import {
+  ownAccountsUnusedText,
+  SLACK_NOTICE_MESSAGES,
+} from "@werft-ai/contracts";
 import {
   type SurfaceOutboxEntry,
   type SurfaceUnansweredTurn,
@@ -175,6 +178,39 @@ test("a direct message's answer says once, under it, which servers were called o
     const [reply] = await textsFor([turn(1, { ...inDm, locale })]);
     expect(reply?.text).toContain(said);
   }
+});
+
+test("a server with no other account to call it on is asked to be signed in to again, with a link to where", async () => {
+  const signIn = (server: string) =>
+    ({ server, reason: "sign_in_again", used: "none" }) as const;
+  const page = "https://console.example/account#linked-accounts";
+  for (const [locale, said] of [
+    [
+      "ko",
+      `\`docs\`, \`mail\`에 다시 로그인해야 해요. 웹 콘솔의 [내 계정](${page})에서 로그인하면 다음 메시지부터 쓸 수 있어요`,
+    ],
+    [
+      "en",
+      `You need to sign in again to \`docs\`, \`mail\`. Do so under [My account](${page}) in the web console, and it works from your next message`,
+    ],
+    [
+      "ja",
+      `\`docs\`, \`mail\`に再ログインが必要です。Webコンソールの[「アカウント」](${page})からログインすると、次のメッセージから使えます`,
+    ],
+  ] as const) {
+    const [reply, ...rest] = await textsFor([
+      turn(1, {
+        channelId: "D0ASKER",
+        locale,
+        ownAccountsUnused: [signIn("docs"), signIn("mail")],
+      }),
+    ]);
+    expect(rest).toEqual([]);
+    expect(reply?.text).toEndWith(`\n\n${said}`);
+  }
+  expect(ownAccountsUnusedText("ko", [signIn("docs")])).toBe(
+    "`docs`에 다시 로그인해야 해요. 웹 콘솔의 내 계정에서 로그인하면 다음 메시지부터 쓸 수 있어요",
+  );
 });
 
 test.each(["again", "gave_up"] as const)(
