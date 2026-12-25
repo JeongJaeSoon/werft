@@ -43,6 +43,10 @@ import { readStartingRoutines } from "./routines/index.ts";
 import { routineRunTokens } from "./routines/run-token-pause.ts";
 import { createPostgresSchedulerStore as createSchedulerStoreWith } from "./scheduler/scheduler-store.ts";
 import {
+  createPostgresAchievementJudgments as createAchievementJudgmentsWith,
+  createPostgresJudgmentEgress as createJudgmentEgressWith,
+} from "./sessions/achievement-judgments.ts";
+import {
   remindParkedGroups as remindParkedGroupsWith,
   tellParkExpired,
 } from "./sessions/approval-reminders.ts";
@@ -743,6 +747,14 @@ export const createPostgresSessionPurge = (
 /** The pending requests: a deleted source hides its request and title. */
 export const createPostgresPendingRequests = (db: Database) =>
   createPendingRequestsWith(db, continuationSources);
+
+/** The achievement judgments: a session with a deleted source is not judged. */
+export const createPostgresAchievementJudgments = (db: Database) =>
+  createAchievementJudgmentsWith(db, sessionSources);
+
+/** The judge's calls, of the sessions that are judged alone. */
+export const createPostgresJudgmentEgress = (db: Database) =>
+  createJudgmentEgressWith(db, sessionSources);
 
 /** The fleet's reads across sessions, with the same sources withheld. */
 export const createPostgresSessionFleet = (db: Database) =>

@@ -8,6 +8,7 @@ import {
 import { eq, sql } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool, type PoolClient } from "pg";
+import { createPostgresJudgmentEgress } from "../index.ts";
 import {
   LOCK_SPACE,
   lockProviderExchange,
@@ -20,7 +21,6 @@ import {
   achievementJudgmentUsage,
   workspaces,
 } from "../schema.ts";
-import { createPostgresJudgmentEgress } from "./achievement-judgments.ts";
 import {
   createJudgmentExchangeLedger,
   settleExpiredJudgmentExchanges,
