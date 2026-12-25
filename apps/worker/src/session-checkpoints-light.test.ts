@@ -432,6 +432,32 @@ async function rewriteRemote(
   await git(origin, "gc", "--quiet", "--prune=now");
 }
 
+/** Commits on `branch` and pushes them, then goes on with one more. */
+async function pushedTo(branch: string) {
+  if (branch !== "main") {
+    await git(workspace, "switch", "--quiet", "--create", branch);
+  }
+  await commit(workspace, { "pushed.txt": "the session's, pushed\n" });
+  await git(workspace, "push", "--quiet", origin, `HEAD:${branch}`);
+  await git(workspace, "fetch", "--quiet", "origin");
+  // All of it is in what the session is on, so nothing of it stays behind.
+  await git(workspace, "branch", "early");
+  await commit(workspace, { "later.txt": "not pushed\n" });
+}
+
+async function pushedIsBack(
+  plan: Awaited<ReturnType<SessionCheckpoints["restorePlan"]>>,
+) {
+  expect(await read("pushed.txt")).toBe("the session's, pushed\n");
+  expect(await read("later.txt")).toBe("not pushed\n");
+  expect(plan.replacedBase?.commits).toEqual([
+    "write later.txt",
+    "write pushed.txt",
+  ]);
+  expect(plan.replacedBase?.branches).toEqual([]);
+  expect(plan.replacedBase?.lost).toBeUndefined();
+}
+
 describe("a light checkpoint", () => {
   test("restores onto an empty volume with every kind of local change", async () => {
     let before: Awaited<ReturnType<typeof state>> | undefined;
@@ -707,7 +733,15 @@ describe("a sealed volume of a repository session", () => {
     await writeFile(join(workspace, ".git", "info", "exclude"), "kept.log\n");
     await writeFile(join(workspace, "kept.log"), "installed\n");
     await work();
-    const from = await publish(port, gateway, objects);
+    return savedAndSealed({ port, gateway }, objects);
+  }
+
+  async function savedAndSealed(
+    { port, gateway }: { port: SessionCheckpoints; gateway: Gateway },
+    objects: MemoryCheckpointObjectStore,
+    generation = 1,
+  ) {
+    const from = await publish(port, gateway, objects, generation);
     const offer = await port.workspaceSeal();
     if (offer === undefined) throw new Error("nothing to seal");
     await writeFile(join(workspace, ".git", "werft-workspace-stamp"), nonce);
@@ -717,7 +751,7 @@ describe("a sealed volume of a repository session", () => {
   /** `lost` names a later pointer the plan gives up on for the sealed one. */
   async function reopen(
     { from, offer }: Awaited<ReturnType<typeof sealed>>,
-    lost?: number,
+    { lost, generation = 2 }: { lost?: number; generation?: number } = {},
   ) {
     const planned = () => {
       const answer = planOf(from);
@@ -744,7 +778,7 @@ describe("a sealed volume of a repository session", () => {
       false,
       (_event, fields) => logged.push(fields),
     );
-    const claim = await claimOf(gateway, 2);
+    const claim = await claimOf(gateway, generation);
     const plan = await port.restorePlan(
       {
         ...claim,
@@ -842,6 +876,46 @@ describe("a sealed volume of a repository session", () => {
     expect(next.manifest.workspace.remoteBase).not.toHaveProperty("merged");
   });
 
+  /** Taken as it is, then saved and sealed for the worker after it. */
+  async function reused(
+    volume: Awaited<ReturnType<typeof sealed>>,
+    generation: number,
+  ) {
+    const taken = await reopen(volume, { generation });
+    if (taken.plan.mode !== "resume") throw new Error("expected a resume plan");
+    expect(taken.plan.reusedVolume).toBe(true);
+    return savedAndSealed(taken, volume.from.objects, generation);
+  }
+
+  // The branch's tip, read at each start for its instructions, is then a
+  // commit the session itself pushed.
+  test("keeps what the session pushed when taken twice, gone from the remote since", async () => {
+    const first = await sealed("CLAUDE.md", { work: () => pushedTo("main") });
+
+    const { from } = await reused(await reused(first, 2), 3);
+
+    expect(from.manifest.workspace.remoteBase?.commits).toEqual(
+      first.from.manifest.workspace.remoteBase?.commits as string[],
+    );
+    await rewriteRemote({ "new.txt": "rewritten\n" });
+    await pushedIsBack(await (await replacement(from)).restore());
+  });
+
+  test("keeps what the session pushed when taken after a restore, gone from the remote since", async () => {
+    const first = await session(() => pushedTo("main"));
+    const restored = await replacement(first);
+    await restored.restore();
+    const volume = await savedAndSealed(restored, first.objects, 2);
+
+    const { from } = await reused(volume, 3);
+
+    expect(from.manifest.workspace.remoteBase?.commits).toEqual(
+      first.manifest.workspace.remoteBase?.commits as string[],
+    );
+    await rewriteRemote({ "new.txt": "rewritten\n" });
+    await pushedIsBack(await (await replacement(from)).restore());
+  });
+
   test("is restored over where only the stash of a light one changed", async () => {
     const volume = await sealed("CLAUDE.md", { work: workOfEveryKind });
     await git(workspace, "stash", "drop", "--quiet");
@@ -928,7 +1002,9 @@ describe("a sealed volume of a repository session", () => {
   test("is restored over where the restore falls back to it from a later one", async () => {
     const volume = await sealed();
 
-    const { logged } = await reopen(volume, volume.from.ref.revision + 1);
+    const { logged } = await reopen(volume, {
+      lost: volume.from.ref.revision + 1,
+    });
 
     expect(existsSync(join(workspace, "kept.log"))).toBe(false);
     expect(logged).toContainEqual(declinedFor("other_checkpoint"));
@@ -1229,32 +1305,6 @@ describe("a light checkpoint whose base commit is gone", () => {
       from.manifest.workspace.remoteBase?.merged as CheckpointMergedCommit[],
     );
   });
-
-  /** Commits on `branch` and pushes them, then goes on with one more. */
-  async function pushedTo(branch: string) {
-    if (branch !== "main") {
-      await git(workspace, "switch", "--quiet", "--create", branch);
-    }
-    await commit(workspace, { "pushed.txt": "the session's, pushed\n" });
-    await git(workspace, "push", "--quiet", origin, `HEAD:${branch}`);
-    await git(workspace, "fetch", "--quiet", "origin");
-    // All of it is in what the session is on, so nothing of it stays behind.
-    await git(workspace, "branch", "early");
-    await commit(workspace, { "later.txt": "not pushed\n" });
-  }
-
-  async function pushedIsBack(
-    plan: Awaited<ReturnType<SessionCheckpoints["restorePlan"]>>,
-  ) {
-    expect(await read("pushed.txt")).toBe("the session's, pushed\n");
-    expect(await read("later.txt")).toBe("not pushed\n");
-    expect(plan.replacedBase?.commits).toEqual([
-      "write later.txt",
-      "write pushed.txt",
-    ]);
-    expect(plan.replacedBase?.branches).toEqual([]);
-    expect(plan.replacedBase?.lost).toBeUndefined();
-  }
 
   test.each(["main", "fix"])(
     "brings back what the session pushed to %s, gone from the remote since",

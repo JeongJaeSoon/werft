@@ -29,7 +29,7 @@ import type { RuntimeResumePlan, WorkerCheckpointPort } from "./checkpoint.ts";
 import { localGit } from "./checkpoint-restore.ts";
 import type { WorkerLogger } from "./console-logger.ts";
 import type { EngineExitWatch } from "./engine-processes.ts";
-import { repositoryAccess } from "./light-checkpoint.ts";
+import { leftToTheRemote, repositoryAccess } from "./light-checkpoint.ts";
 import { messageOf } from "./message-of.ts";
 import { fetchCommitAlone } from "./remote-base.ts";
 import { RESTORE_SPOOL_PREFIX } from "./restore-plan-parts.ts";
@@ -252,7 +252,7 @@ export async function resumeSealedVolume(
     plan,
     bound: {
       instructions: current?.pins ?? InstructionsPins.of(undefined),
-      remote: commit === undefined ? from.remote : [commit, ...from.remote],
+      remote: leftToTheRemote(from.remote, commit),
       history: {
         merged: manifest.workspace.remoteBase?.merged,
         restored: head,
