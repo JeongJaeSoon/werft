@@ -563,7 +563,7 @@ if [ -n "$FROM_RELEASE" ]; then
     local message
     while read -r message; do
       console GET "/v1/agents/${agent}/dm/topics/$(jq -r .topic_id <<<"$message")" |
-        jq -c --argjson m "$message" '$m + {turns: [.messages[] | select(.id == $m.id) | .turns[] | {attempt, state, decision, end_reason, started_at, ended_at}]}'
+        jq -c --argjson m "$message" '$m + {turns: [.messages[] | select(.id == $m.id) | .turns[] | {id, attempt, state, decision, end_reason, started_at, ended_at, answered: (.answer != null)}]}'
     done <"$work/dm-sent.jsonl"
   }
   for _ in $(seq 1 30); do
@@ -599,18 +599,24 @@ if [ -n "$FROM_RELEASE" ]; then
   # call failed after that was answered, and the tallies count it as decided.
   grep -h 'conversation_turn\.ended.*"failed"' "$work"/pod-*.log |
     jq -r '"\(.turn_id) \(.timestamp) \(.version) \(.fields.reason) \(.fields.detail // "-") \(.fields.duration_ms)"' >"$work/dm-failed-turns" || true
-  answered_first=0
+  : >"$work/dm-answered-first"
   tried_again=0
   while read -r turn at version reason detail took; do
     decision="$(turn_sql "SELECT coalesce(decision, 'none') FROM conversation_turns WHERE id = '${turn}'")" || decision=unknown
-    if [ "$decision" = none ]; then tried_again=$((tried_again + 1)); else answered_first=$((answered_first + 1)); fi
+    if [ "$decision" = none ]; then tried_again=$((tried_again + 1)); else echo "$turn" >>"$work/dm-answered-first"; fi
     echo "failed turn ${turn}: ${at}, runtime ${version}, ${reason}/${detail} after ${took} ms, decision ${decision}"
     calls_of "t.id = '${turn}'" | tee "$work/dm-calls" || true
     while read -r call; do
       grep -F "$call" "$work"/pod-*.log | sed -n 's|.*/pod-||; 1,20p' || true
     done < <(sed -n 's/.*, call //p' "$work/dm-calls")
   done <"$work/dm-failed-turns"
-  echo "turns a runtime failed: ${answered_first} after their answer was recorded, ${tried_again} before it"
+  # answers: how many the person was given to the message of each such turn.
+  answers="$(jq -sc --rawfile failed "$work/dm-answered-first" '($failed | split("\n")) as $failed
+    | [.[] | select(any(.turns[]; .id | IN($failed[]))) | [.turns[] | select(.answered)] | length]' "$work/dm-turns.jsonl")"
+  echo "turns a runtime failed: $(jq length <<<"$answers") after their answer was recorded, ${tried_again} before it"
+  echo "answers the person got to each message whose turn failed after its answer: ${answers}"
+  jq -e --argjson turns "$(grep -c . "$work/dm-answered-first" || true)" 'length == $turns and all(. == 1)' <<<"$answers" >/dev/null ||
+    fail "a turn that failed after its answer was recorded lost the answer or gave it twice"
   # A message no turn answered: whether a model call of it was left open, which
   # is not tried again.
   jq -r 'select(all(.turns[]; .decision != "reply")) | "\(.id) \(.topic_id) \(.phase)"' "$work/dm-turns.jsonl" >"$work/dm-unanswered"
