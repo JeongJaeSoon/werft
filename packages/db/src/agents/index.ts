@@ -10,7 +10,9 @@ export { awaitingBudget } from "./awaiting-budget.ts";
 export {
   type ConversationGate,
   conversationGate,
+  type DayColumns,
   rolloutOf,
+  writeRollout,
 } from "./conversation-gate.ts";
 export { writeDmEnabled } from "./dm-enabled.ts";
 export { dmModeOf } from "./dm-mode.ts";

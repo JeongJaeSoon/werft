@@ -219,7 +219,7 @@ export interface ConversationCallStore {
   }): Promise<{ outcome: "timed_out" | "released" | "ended" }>;
   /**
    * Times out, as giveUpAtomic does, up to `limit` calls of no turn still in
-   * flight past CONVERSATION_CALL_STALE_MS from their start, the oldest
+   * flight past PROVIDER_EXCHANGE_LEASE_MS from their start, the oldest
    * first: their caller died or never gave them up. Says which.
    */
   timeOutStale(input: {

@@ -17,7 +17,7 @@ import {
 } from "@werft-ai/platform";
 import { and, asc, eq, isNotNull, isNull, ne, or, sql } from "drizzle-orm";
 import { lockManager } from "../access-control/index.ts";
-import { rolloutOf } from "../agents/index.ts";
+import { type DayColumns, rolloutOf, writeRollout } from "../agents/index.ts";
 import {
   createPostgresConversationRuntimeTokenStore,
   dropUnlistenedBuffer,
@@ -133,10 +133,7 @@ export async function setConversationRollout(
     const before = await rolloutOf(tx, input, "no key update");
     if (before === null) return { outcome: "not_found" };
     if (before === input.rollout) {
-      await tx
-        .update(agents)
-        .set(NO_SHADOW_DAY)
-        .where(eq(agents.id, input.agentId));
+      await writeRollout(tx, input.agentId, NO_SHADOW_DAY);
       return {
         outcome: "unchanged",
         before,
@@ -240,7 +237,7 @@ async function moveDay(
   day: DayColumns & { conversationShadowSince: Date | null },
 ): Promise<void> {
   if (agent.rollout === "on") {
-    await tx.update(agents).set(day).where(eq(agents.id, place.agentId));
+    await writeRollout(tx, place.agentId, day);
   } else {
     await changeRollout(
       tx,
@@ -412,20 +409,6 @@ export async function endShadowDays(
 const SHADOW_DAY = "shadow_day";
 const ANSWERS_WHEN_CALLED = "answers_when_called";
 
-type DayColumns = Pick<
-  typeof agents.$inferSelect,
-  "conversationShadowAwaitsInvite"
-> &
-  Partial<
-    Pick<
-      typeof agents.$inferSelect,
-      | "conversationShadowSince"
-      | "shadowDayStartedAt"
-      | "shadowDayEndedAt"
-      | "proactiveEnabled"
-    >
-  >;
-
 export async function changeRollout(
   tx: Database,
   input: Place & {
@@ -436,10 +419,10 @@ export async function changeRollout(
   before: ConversationRollout,
   shadowDay: DayColumns,
 ): Promise<ConversationRolloutChange> {
-  await tx
-    .update(agents)
-    .set({ conversationRollout: input.rollout, ...shadowDay })
-    .where(eq(agents.id, input.agentId));
+  await writeRollout(tx, input.agentId, {
+    conversationRollout: input.rollout,
+    ...shadowDay,
+  });
   const reportModesKept = await keepReportModes(
     tx,
     input.agentId,

@@ -42,7 +42,6 @@ export const tableWritesBaseline = {
     "packages/db/src/agents/agents.ts -> surface_bindings": 1,
     "packages/db/src/github/agent-github.ts -> agents": 1,
     "packages/db/src/surface/agent-proactive.ts -> agents": 1,
-    "packages/db/src/surface/conversation-rollout.ts -> agents": 2,
     "packages/db/src/surface/repository-docker-notices.ts -> repository_docker_notices": 2,
     "packages/db/src/surface/slack-apps.ts -> agents": 2,
     "packages/db/src/usage/agent-usage.ts -> agent_usage": 2,
