@@ -215,11 +215,7 @@ export function CutSecrets({ agentId }: { readonly agentId: string }) {
           : secrets.map((secret) => (
               <SettingRow
                 key={secret.id}
-                title={
-                  <Code size="inherit" className="wrap-anywhere">
-                    {secret.name}
-                  </Code>
-                }
+                title={<span className="wrap-anywhere">{secret.name}</span>}
                 badge={<CutBadge />}
                 description={
                   <Code className="wrap-anywhere">

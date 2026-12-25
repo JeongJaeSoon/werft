@@ -178,6 +178,11 @@ describe("담당 팀을 바꾸는 확인 창", () => {
         },
       }),
     );
+    // Read again, it would only be refused: the team manages the agent now.
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(
+      api.calls.filter((call) => call.path.endsWith("/managing-team/change")),
+    ).toHaveLength(1);
   });
 
   test("바뀔 것을 읽지 못하면 까닭을 말하고 바꿀 수 없다", async () => {

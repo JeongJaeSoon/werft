@@ -58,6 +58,8 @@ import type { TeamChoice } from "./managing-team.tsx";
 import { reasonCode } from "./refusal.ts";
 import type { Notify } from "./toast.tsx";
 
+const PREVIEW = "managing-team-change";
+
 /** The lists a change may keep something of, as the request names them. */
 type KeepKind = keyof ManagingTeamKeep;
 type Keep = Record<KeepKind, string[]>;
@@ -200,11 +202,7 @@ function ChangeForm({
   };
 
   const preview = useQuery<ManagingTeamChangePreview, ApiError>({
-    queryKey: [
-      ...queryKeysOf(client).agent(agent.id),
-      "managing-team-change",
-      teamId,
-    ],
+    queryKey: [...queryKeysOf(client).agent(agent.id), PREVIEW, teamId],
     queryFn: () =>
       unwrap(
         client.GET("/v1/agents/{id}/managing-team/change", {
@@ -234,10 +232,17 @@ function ChangeForm({
     onSettled: () => onBusy(false),
     onSuccess: async (_answer, { team: to }) => {
       onClose();
-      notify(t("managingTeam.saved", { name: to.name }));
+      notify(
+        t("managingTeam.saved", {
+          toTowards: named(to.name, towardsParticle),
+        }),
+      );
       // It touches the agent's connections, routines, keys, admins, requests
-      // and who sees them: every read on the screen.
-      await queryClient.invalidateQueries();
+      // and who sees them: every read on the screen but this form's own, which
+      // is still closing and has nothing left to ask.
+      await queryClient.invalidateQueries({
+        predicate: ({ queryKey }) => !queryKey.includes(PREVIEW),
+      });
     },
   });
 
@@ -371,7 +376,6 @@ function ownGroups(
       items: own.secrets.map((row) => ({
         id: row.id,
         name: row.name,
-        mono: true,
         note: hostsText(row.hosts),
       })),
     },

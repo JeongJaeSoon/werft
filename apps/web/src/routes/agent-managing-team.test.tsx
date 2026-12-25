@@ -165,9 +165,7 @@ describe("관리자 탭의 담당 팀", () => {
     expect(screen.getByRole("button", { name: "저장하는 중…" })).toBeDefined();
     expect(toast()).toBeUndefined();
     act(() => release());
-    await waitFor(() =>
-      expect(toast()).toBe("담당 팀을 영업(으)로 정했습니다."),
-    );
+    await waitFor(() => expect(toast()).toBe("담당 팀을 영업으로 정했습니다."));
     expect(
       (await screen.findByRole("link", { name: "영업" })).getAttribute("href"),
     ).toBe(`/members/teams/${OTHER_TEAM.id}`);

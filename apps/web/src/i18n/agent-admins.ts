@@ -54,7 +54,7 @@ export const agentAdminsKo = {
   "managingTeam.saving": "저장하는 중…",
   "managingTeam.audience":
     "담당 팀과 관리자가 아니면 이 에이전트의 설정을 볼 수 없습니다. 쓸 수 있는 사람은 이 에이전트를 부르고, 공개 채널에서 시작한 세션, 지금 들어가 있는 비공개 채널의 세션, 자기 세션과 공유받은 세션을 봅니다.",
-  "managingTeam.saved": "담당 팀을 {name}(으)로 정했습니다.",
+  "managingTeam.saved": "담당 팀을 {toTowards} 정했습니다.",
   "managingTeam.notAllowed": "내가 속한 팀만 담당 팀으로 정할 수 있습니다.",
   "managingTeam.noChoices": "담당 팀으로 고를 수 있는 다른 팀이 없습니다.",
   "agent.ownerless.badge": "관리자 없음",
@@ -141,7 +141,7 @@ export const agentAdminsEn: Record<keyof typeof agentAdminsKo, string> = {
   "managingTeam.saving": "Saving…",
   "managingTeam.audience":
     "Only the responsible team and admins see this agent's settings. People who can use the agent can call it, and see the sessions started in public channels, those of private channels they are in now, their own and the ones shared with them.",
-  "managingTeam.saved": "The responsible team is now {name}.",
+  "managingTeam.saved": "The responsible team is now {toTowards}.",
   "managingTeam.notAllowed": "You can only pick a team you are in.",
   "managingTeam.noChoices": "There is no other team you can pick.",
   "agent.ownerless.badge": "No admin",
@@ -227,7 +227,7 @@ export const agentAdminsJa: Record<keyof typeof agentAdminsKo, string> = {
   "managingTeam.saving": "保存中…",
   "managingTeam.audience":
     "このエージェントの設定を見られるのは、担当チームと管理者だけです。エージェントを使える人は、このエージェントを呼び出し、公開チャンネルで始めたセッション、今参加している非公開チャンネルのセッション、自分のセッションと共有されたセッションを見られます。",
-  "managingTeam.saved": "担当チームを「{name}」にしました。",
+  "managingTeam.saved": "担当チームを「{toTowards}」にしました。",
   "managingTeam.notAllowed": "自分が所属するチームだけを担当チームにできます。",
   "managingTeam.noChoices": "担当チームに選べるほかのチームがありません。",
   "agent.ownerless.badge": "管理者なし",
