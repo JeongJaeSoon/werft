@@ -239,7 +239,10 @@ const restart = (session: Session, key = "first") =>
     restart: true,
   });
 
-/** An operator goes on without the conversation of a session that stopped. */
+/**
+ * An operator goes on without the conversation of a session that stopped, and
+ * a message follows: input no worker took is not run again.
+ */
 async function startFresh(
   session: Session,
   stopped: Partial<typeof sessions.$inferInsert> = {},
@@ -261,6 +264,7 @@ async function startFresh(
     now: new Date(),
   });
   expect(decided.outcome).toBe("accepted");
+  await send(session);
 }
 
 const startedOver = (session: Session) =>
