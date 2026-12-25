@@ -711,7 +711,7 @@ for (const way of ["terminate", "close"] as const) {
     test("a tool is read-only as its server marks it to the account it was called on", async () => {
       const w = await world();
       const s = await working(w);
-      const tracker = await trackerServer(w, ["sync", "both"]);
+      const tracker = await trackerServer(w, ["sync", "both", "no_account"]);
       const own = idOf(w.requester);
       const readAt = new Date().toISOString();
       const listing = (readOnly: string[]) => ({
@@ -720,7 +720,7 @@ for (const way of ["terminate", "close"] as const) {
         skipped: 0,
         unlistable: null,
         incomplete: null,
-        tools: ["sync", "list_mine", "both"].map((name) => ({
+        tools: ["sync", "list_mine", "both", "apart"].map((name) => ({
           name,
           description: null,
           readOnly: readOnly.includes(name),
@@ -743,7 +743,7 @@ for (const way of ["terminate", "close"] as const) {
         {
           ...active,
           subject: `agent:${w.agentId}`,
-          toolList: listing(["both"]),
+          toolList: listing(["both", "apart"]),
         },
       ]);
       const persons = {
@@ -756,10 +756,22 @@ for (const way of ["terminate", "close"] as const) {
       await called(s, tracker, "list_mine", null, persons);
       for (const account of [persons, agents, {}])
         await called(s, tracker, "both", null, account);
+      // Marked to one of its two accounts, and to an account that is gone.
+      for (const account of [persons, agents])
+        await called(s, tracker, "apart", null, account);
+      await called(s, tracker, "no_account", null, {
+        ...persons,
+        connection_user_id: randomUUID(),
+      });
       const receiptId = await end(s, way);
       expect(await pass()).toBe(1);
       expect((await endingOf(receiptId)).work).toEqual([
-        { kind: "tool", server: "tracker", tool: "sync", outcome: "unknown" },
+        ...["apart", "no_account", "sync"].map((tool) => ({
+          kind: "tool" as const,
+          server: "tracker",
+          tool,
+          outcome: "unknown" as const,
+        })),
       ]);
     });
 

@@ -305,6 +305,18 @@ describe("the tools a server lists to each account", () => {
     await connect(own);
     at.shown.set(own, [read("search")]);
     await at.service.refreshAgentTools(at.admin, at.agentId, at.server.id);
+    // A sign-in that no longer holds may list the tool again once renewed.
+    const stands = (state: "active" | "needs_reauth") =>
+      db
+        .update(workspaceMcpConnections)
+        .set({
+          state,
+          reauthReason: state === "needs_reauth" ? "expired" : null,
+        })
+        .where(eq(workspaceMcpConnections.subject, `agent:${at.agentId}`));
+    await stands("needs_reauth");
+    expect(await dropped()).toBeUndefined();
+    await stands("active");
     expect(await dropped()).toEqual(["file_report"]);
     expect(await save({}, { search: "allow" })).toEqual({});
     expect(await dropped()).toBeUndefined();
