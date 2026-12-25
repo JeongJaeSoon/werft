@@ -49,13 +49,14 @@ export async function transferPrimaryOwner(
     return onceProven(tx, person, receiptWrites, async () => {
       const to = people.find((person) => person.userId === toUserId);
       if (!to?.live || to.role !== "admin") {
-        return { didNothing: { outcome: "not_live_admin" as const } };
+        return { outcome: "not_live_admin", receipt: null };
       }
-      const transferred = { outcome: "transferred" as const };
-      if (toUserId === fromUserId) return { didNothing: transferred };
+      if (toUserId === fromUserId) {
+        return { outcome: "transferred", receipt: null };
+      }
       await namePrimaryOwner(tx, workspaceId, toUserId);
       return {
-        did: transferred,
+        outcome: "transferred",
         receipt: {
           ownerId: workspaceId,
           requestId: parseRequestId(input.requestId),

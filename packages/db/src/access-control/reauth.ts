@@ -98,31 +98,32 @@ type ReceiptWrites<Values> = {
 /**
  * Does what a person proved themselves for, in the caller's transaction with
  * their user row locked (`lockPeople`). A confirmation at the provider is used
- * up by the receipt of what was done, which takes its id: so `act` hands the
- * receipt back with what it did, and one that says it did nothing leaves the
- * confirmation to be used. The key refuses a second receipt that did not wait
- * for the lock.
+ * up by the receipt of what was done, which takes its id: so `act` answers
+ * with that receipt, or with null when it did nothing and the confirmation
+ * may still be used. The key refuses a second receipt that did not wait for
+ * the lock.
  */
-export async function onceProven<Values, Done, Nothing>(
+export async function onceProven<Outcome extends string, Values>(
   tx: Database,
   person: { userId: string; proof: ReauthProof },
   receipts: ReceiptWrites<Values>,
-  act: () => Promise<{ did: Done; receipt: Values } | { didNothing: Nothing }>,
-): Promise<Done | Nothing | { outcome: ReauthRefusal }> {
+  act: () => Promise<{ outcome: Outcome; receipt: Values | null }>,
+): Promise<{ outcome: Outcome | ReauthRefusal }> {
   const { userId, proof } = person;
-  const outcome = await reauthRefusal(
+  const refusal = await reauthRefusal(
     tx,
     userId,
     proof,
     receipts.receiptExists,
   );
-  if (outcome) return { outcome };
-  const answer = await act();
-  if ("didNothing" in answer) return answer.didNothing;
-  await receipts.insertRequestReceiptAs(
-    tx,
-    proof.kind === "provider" ? proof.confirmationId : randomUUID(),
-    answer.receipt,
-  );
-  return answer.did;
+  if (refusal) return { outcome: refusal };
+  const { outcome, receipt } = await act();
+  if (receipt !== null) {
+    await receipts.insertRequestReceiptAs(
+      tx,
+      proof.kind === "provider" ? proof.confirmationId : randomUUID(),
+      receipt,
+    );
+  }
+  return { outcome };
 }
