@@ -6,7 +6,7 @@ import {
   expect,
   test,
 } from "bun:test";
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { PGlite } from "@electric-sql/pglite";
 import type { Caller } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
@@ -267,6 +267,41 @@ test("[보안] a deletion is booked for the primary owner of that moment alone, 
     }),
   ).toEqual({ outcome: "unproven", refusal: "sender_changed" });
   expect(await stateOf(id)).toBe("hidden");
+});
+
+test("[보안] one sign-in at the provider books one deletion", async () => {
+  const userId = idOf(world.primaryOwner);
+  const account = { issuer: "https://idp.example.invalid", subject: userId };
+  const loginMethodId = randomUUID();
+  const sessionId = randomUUID();
+  await db
+    .insert(schema.loginMethods)
+    .values({ id: loginMethodId, userId, kind: "oidc", ...account });
+  await db.insert(schema.webSessions).values({
+    id: sessionId,
+    userId,
+    tokenHash: randomBytes(32),
+    expiresAt: new Date(Date.now() + DAY),
+    loginMethodId,
+  });
+  const confirmationId = randomUUID();
+  const bookWith = (hiddenId: string) =>
+    hidingOf().scheduleDeletion({
+      ...actIn(world, world.primaryOwner),
+      hiddenId,
+      reason: "personal_data",
+      proof: { kind: "provider", sessionId, ...account, confirmationId },
+    });
+  const [first, second] = [
+    await hidden((await hidingThread(db, world, thread())).sessionId),
+    await hidden((await hidingThread(db, world, thread())).sessionId),
+  ];
+  expect(await bookWith(first)).toEqual({ outcome: "done" });
+  expect(await bookWith(second)).toEqual({
+    outcome: "unproven",
+    refusal: "already_used",
+  });
+  expect(await stateOf(second)).toBe("hidden");
 });
 
 describe("calling a deletion off", () => {

@@ -614,6 +614,11 @@ describe("한 대화와 삭제", () => {
       ],
       [
         "?code=c1&state=flow-1",
+        refused(403, "FORBIDDEN", "domain_not_allowed"),
+        /계정의 도메인을 워크스페이스가 허용하지 않습니다/,
+      ],
+      [
+        "?code=c1&state=flow-1",
         refused(404, "NOT_FOUND"),
         /그 사이 이 대화의 상태가 바뀌었습니다/,
       ],

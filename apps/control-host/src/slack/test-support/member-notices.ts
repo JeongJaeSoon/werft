@@ -139,7 +139,6 @@ export function memberNoticeWorld() {
           fromUserId: from.id,
           toUserId: to.id,
           proof: { kind: "password", passwordHash: "argon2id$placeholder" },
-          receiptId: randomUUID(),
           requestId: randomUUID(),
         }),
       /** The receipt an admin's revoke of the new owner's key leaves. */

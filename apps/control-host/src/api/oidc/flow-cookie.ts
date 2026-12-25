@@ -42,8 +42,16 @@ export type LoginFlow = {
   invite?: { inviteId: string };
   /** A `link` flow: who links, and the session they started it from. */
   link?: { userId: string; sessionId: string };
-  /** A `reauth` flow: who signs in again, from which session, to do what. */
-  reauth?: { userId: string; sessionId: string; action: ReauthAction };
+  /**
+   * A `reauth` flow: who signs in again, from which session, to do what, and
+   * the id the database knows this one confirmation by once it is used.
+   */
+  reauth?: {
+    userId: string;
+    sessionId: string;
+    action: ReauthAction;
+    confirmationId: string;
+  };
 };
 
 const PURPOSES: readonly string[] = [
@@ -80,7 +88,7 @@ function textsOf(value: unknown, names: readonly string[]): boolean {
 
 function reauthOf(value: unknown): boolean {
   return (
-    textsOf(value, ["userId", "sessionId"]) &&
+    textsOf(value, ["userId", "sessionId", "confirmationId"]) &&
     reauthActionSchema.safeParse((value as { action?: unknown }).action).success
   );
 }

@@ -161,7 +161,6 @@ async function transfer(from: Person, to: Person) {
       fromUserId: from.id,
       toUserId: to.id,
       proof: { kind: "password", passwordHash: sender?.hash ?? "" },
-      receiptId: randomUUID(),
       requestId: randomUUID(),
     }),
   ).toEqual({ outcome: "transferred" });

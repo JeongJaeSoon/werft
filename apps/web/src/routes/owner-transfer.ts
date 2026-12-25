@@ -30,6 +30,7 @@ const REASONS: Readonly<Record<ReauthReason | "not_eligible", MessageKey>> = {
   login_time_missing: UNPROVEN,
   login_time_stale: UNPROVEN,
   other_account: "workspace.transfer.otherAccount",
+  domain_not_allowed: "workspace.transfer.domain",
   password_required: "workspace.transfer.passwordNow",
   not_eligible: "workspace.transfer.notEligible",
 };

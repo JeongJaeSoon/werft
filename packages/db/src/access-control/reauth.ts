@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import type {
   ReauthMethod,
   ReauthProof,
@@ -56,12 +57,14 @@ export async function reauthMethod(
 /**
  * Why the proof no longer holds; null when it does. Ask with the user row
  * locked (`lockPeople`): a new password and a removed way to sign in wait
- * for that lock, or are seen here.
+ * for that lock, or are seen here. `receiptExists` reads the receipts, which
+ * are the sessions' to read: a confirmation with one was used.
  */
 export async function reauthRefusal(
   tx: Database,
   userId: string,
   proof: ReauthProof,
+  receiptExists: (tx: Database, id: string) => Promise<boolean>,
 ): Promise<ReauthRefusal | null> {
   if (proof.kind === "password") {
     const [user] = await tx
@@ -75,7 +78,19 @@ export async function reauthRefusal(
     userId,
   });
   if (!account) return "sender_changed";
-  return account.issuer === proof.issuer && account.subject === proof.subject
-    ? null
-    : "other_account";
+  if (account.issuer !== proof.issuer || account.subject !== proof.subject) {
+    return "other_account";
+  }
+  return (await receiptExists(tx, proof.confirmationId))
+    ? "already_used"
+    : null;
+}
+
+/**
+ * The id the receipt of an action takes, written in the transaction that
+ * asked `reauthRefusal`: a confirmation at the provider is used up by it, and
+ * the key refuses a second one that did not wait for the lock.
+ */
+export function reauthReceiptId(proof: ReauthProof): string {
+  return proof.kind === "provider" ? proof.confirmationId : randomUUID();
 }

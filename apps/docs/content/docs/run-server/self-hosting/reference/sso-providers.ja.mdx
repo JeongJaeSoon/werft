@@ -54,11 +54,11 @@ outcome: "プロバイダーごとの入力値と画面の理由コードを調�
 
 ### 再ログインによる本人確認 [#reauth]
 
-パスワードがなく SSO だけでログインするプライマリーオーナーは、[役割を移すとき](/run-server/self-hosting/users-and-keys#5-멤버-내보내기와-인수)に再ログインして本人であることを示します。werft は IdP に再ログインを要求し（`max_age=0`、Google 以外では `prompt=login` も）、返ってきた id_token の `auth_time` が要求した時刻以降かを確かめます。サーバーと IdP の時計のずれとして 60 秒までは許容します。`auth_time` がないか、それより古い場合は移しません。プロバイダーの名前ではなく、この値だけで決めます。
+パスワードがなく SSO だけでログインするプライマリーオーナーは、[役割を移すとき](/run-server/self-hosting/users-and-keys#5-멤버-내보내기와-인수)に再ログインして本人であることを示します。werft は IdP に再ログインを要求し（`max_age=0`、Google 以外では `prompt=login` も）、返ってきた id_token の `auth_time` が要求した時刻以降かを確かめます。`auth_time` と `iat` の間隔を、要求してから戻るまでにかかった時間と比べるので、サーバーと IdP の時計がずれていてもかまいません。どちらの値も秒単位なので、1 秒までは許容します。`auth_time` がないか、要求する前の時刻の場合は移しません。プロバイダーの名前ではなく、この値だけで決めます。1 回の再ログインで移せるのは 1 回だけです。
 
 | プロバイダー | `auth_time` |
 | --- | --- |
-| Google Workspace | 公開ドキュメントの id_token の項目にありません。届かない場合は[運用者コマンド](/run-server/self-hosting/recover#프라이머리-오너가-사라졌을-때)を使います |
+| Google Workspace | Google は、認証リクエストの `claims` で `auth_time` を求め、設定で有効にしたアプリにだけ送ります。werft は `claims` で求めないため届きません。[運用者コマンド](/run-server/self-hosting/recover#프라이머리-오너가-사라졌을-때)を使います |
 | Microsoft Entra ID | アプリ登録のオプションの要求（ID トークン）に `auth_time` を追加すると届きます |
 | そのほかの OIDC プロバイダー | 標準では、`max_age` を受け取ったプロバイダーは `auth_time` を送ります。送らないプロバイダーでは運用者コマンドを使います |
 
@@ -225,6 +225,7 @@ Keycloak はユーザーごとに `email_verified` を送ります。Keycloak �
 | `403` | `login_time_missing` | 再ログインで本人確認をするとき、IdP が `auth_time` を返しませんでした（[再ログインによる本人確認](#reauth)） |
 | `403` | `login_time_stale` | `auth_time` が再ログインを要求する前の時刻です。IdP が以前のログインのまま戻しました |
 | `403` | `other_account` | このセッションにログインしたアカウントとは別のアカウントで再ログインしました |
+| `403` | `domain_not_allowed` | プロバイダーでログインしたアカウントが、許可されたドメインの外です |
 | `409 REVISION_CONFLICT` | `password_required` | パスワードのあるアカウントが再ログインで本人確認をしようとしました。パスワードを使います |
 | `409 LOGIN_LINK_REQUIRED` | | 証明されたアドレスのアカウントにこのプロバイダーの別のアカウントがすでに接続されているか、招待での参加で招待と違うアドレスが証明されたので、プロバイダーのアカウントを結び付けませんでした |
 | `409 ALREADY_EXISTS` | `login_method_linked`、`issuer_linked` またはなし | `login_method_linked`：このプロバイダーのアカウントがすでにユーザーに接続されています（自分のアカウントを含む）。`issuer_linked`：接続しようとするユーザーに同じ issuer の別のアカウントがあります。なし：同じ issuer のプロバイダーをもう一つ作ろうとしました |

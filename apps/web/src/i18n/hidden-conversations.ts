@@ -218,6 +218,8 @@ export const hiddenConversationsKo = {
   "hiddenConversations.refusedKept": "대화는 숨긴 채로 있습니다.",
   "hiddenConversations.unproven":
     "로그인 서비스가 방금 다시 로그인했는지 확인해 주지 않아 본인인지 알 수 없습니다.",
+  "hiddenConversations.domain":
+    "다시 로그인한 계정의 도메인을 워크스페이스가 허용하지 않습니다. 다른 계정으로 로그인했다면 지금 쓰는 계정으로 다시 해 보세요.",
 
   "hiddenConversations.menu": "세션 메뉴",
   "hiddenConversations.ask": "숨기기 부탁",
@@ -483,6 +485,8 @@ export const hiddenConversationsEn: Record<
   "hiddenConversations.refusedKept": "The conversation stays hidden.",
   "hiddenConversations.unproven":
     "Your sign-in service does not confirm that you just signed in again, so it cannot be known that it is you.",
+  "hiddenConversations.domain":
+    "This workspace does not allow the domain of the account you signed in again with. If it was a different account, try again with the one you are using.",
 
   "hiddenConversations.menu": "Session menu",
   "hiddenConversations.ask": "Ask to hide",
@@ -746,6 +750,8 @@ export const hiddenConversationsJa: Record<
   "hiddenConversations.refusedKept": "会話は非表示のままです。",
   "hiddenConversations.unproven":
     "ログインサービスが、いま再ログインしたことを確認できないため、本人かどうか分かりません。",
+  "hiddenConversations.domain":
+    "再ログインしたアカウントのドメインはワークスペースで許可されていません。別のアカウントでログインした場合は、使用中のアカウントでやり直してください。",
 
   "hiddenConversations.menu": "セッションのメニュー",
   "hiddenConversations.ask": "非表示を依頼",

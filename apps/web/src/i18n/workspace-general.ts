@@ -55,6 +55,8 @@ export const workspaceGeneralKo = {
     "로그인 서비스가 방금 다시 로그인했는지 확인해 주지 않아 여기서 넘길 수 없습니다. 서버를 관리하는 사람에게 운영자 명령으로 넘겨 달라고 요청하세요.",
   "workspace.transfer.otherAccount":
     "지금 로그인한 계정과 다른 계정으로 다시 로그인했습니다. 같은 계정으로 다시 해 보세요.",
+  "workspace.transfer.domain":
+    "다시 로그인한 계정의 도메인을 워크스페이스가 허용하지 않아 넘기지 않았습니다. 다른 계정으로 로그인했다면 지금 쓰는 계정으로 다시 해 보세요.",
   "workspace.transfer.passwordNow":
     "이 계정에는 비밀번호가 있습니다. 비밀번호로 본인을 확인하세요.",
   "workspace.transfer.notOwner": "이제 프라이머리 오너가 아닙니다.",
@@ -134,6 +136,8 @@ export const workspaceGeneralEn: Record<
     "Your sign-in service does not confirm that you just signed in again, so the role cannot be transferred here. Ask the person who runs the server to transfer it with the operator command.",
   "workspace.transfer.otherAccount":
     "You signed in again with another account than the one you are using. Try again with the same account.",
+  "workspace.transfer.domain":
+    "This workspace does not allow the domain of the account you signed in again with, so the role was not transferred. If it was a different account, try again with the one you are using.",
   "workspace.transfer.passwordNow":
     "This account has a password. Confirm it is you with the password.",
   "workspace.transfer.notOwner": "You are no longer the primary owner.",
@@ -212,6 +216,8 @@ export const workspaceGeneralJa: Record<
     "再ログインした直後かどうかをログインサービスが知らせないため、ここでは移せません。サーバーを管理する人に、運用者コマンドで移すよう依頼してください。",
   "workspace.transfer.otherAccount":
     "使用中のアカウントとは別のアカウントで再ログインしました。同じアカウントでやり直してください。",
+  "workspace.transfer.domain":
+    "再ログインしたアカウントのドメインはワークスペースで許可されていないため、移しませんでした。別のアカウントでログインした場合は、使用中のアカウントでやり直してください。",
   "workspace.transfer.passwordNow":
     "このアカウントにはパスワードがあります。パスワードで本人確認をしてください。",
   "workspace.transfer.notOwner": "すでにプライマリーオーナーではありません。",

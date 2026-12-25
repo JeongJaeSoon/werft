@@ -50,6 +50,7 @@ const REASONS: Readonly<Record<ReauthReason, MessageKey>> = {
   login_time_missing: "hiddenConversations.unproven",
   login_time_stale: "hiddenConversations.unproven",
   other_account: "workspace.transfer.otherAccount",
+  domain_not_allowed: "hiddenConversations.domain",
   password_required: "workspace.transfer.passwordNow",
 };
 

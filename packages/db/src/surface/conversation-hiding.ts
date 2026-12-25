@@ -29,6 +29,7 @@ import { type SQL, sql } from "drizzle-orm";
 import {
   lockPeople,
   lockPrimaryOwner,
+  reauthReceiptId,
   reauthRefusal,
   sessionVisibleTo,
 } from "../access-control/index.ts";
@@ -63,6 +64,7 @@ import {
   failForksOf,
   hideSessions,
   insertPrincipalReceipt,
+  receiptExists,
   sessionHidingOf,
   stopSessionsWork,
   unhideSessions,
@@ -575,7 +577,12 @@ export function createPostgresConversationHiding(
         if (!(await lockPrimaryOwner(tx, workspaceId, userId))) {
           return { outcome: "primary_owner_only" };
         }
-        const refusal = await reauthRefusal(tx, userId, act.proof);
+        const refusal = await reauthRefusal(
+          tx,
+          userId,
+          act.proof,
+          receiptExists,
+        );
         if (refusal !== null) return { outcome: "unproven", refusal };
         const row = await lockedHidden(tx, workspaceId, hiddenId);
         if (row === null) return { outcome: "not_found" };
@@ -594,7 +601,7 @@ export function createPostgresConversationHiding(
         });
         await leaveReceipt(
           tx,
-          act,
+          { ...act, receiptId: reauthReceiptId(act.proof) },
           "schedule_conversation_deletion",
           row.session_id,
           {

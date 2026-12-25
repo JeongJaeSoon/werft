@@ -474,7 +474,6 @@ describe("transfer", () => {
       fromUserId: owner,
       toUserId,
       proof,
-      receiptId: randomUUID(),
       requestId: "req_transfer",
     });
   const transfer = (toUserId: string, passwordHash: string = hash) =>
@@ -588,17 +587,41 @@ describe("proving yourself with a provider", () => {
     sessionId: string;
     issuer: string;
     subject: string;
+    confirmationId?: string;
   }) =>
     (
       await transferPrimaryOwner(db, {
         workspaceId,
         fromUserId: owner,
         toUserId: next,
-        proof: { kind: "provider", ...proof },
-        receiptId: randomUUID(),
+        proof: { kind: "provider", confirmationId: randomUUID(), ...proof },
         requestId: "req_transfer",
       })
     ).outcome;
+
+  test("one confirmation counts for one transfer, and a refused one is not used up", async () => {
+    const sessionId = await sessionOf(await linkedTo(issuer, "one"));
+    const once = {
+      sessionId,
+      issuer,
+      subject: "one",
+      confirmationId: randomUUID(),
+    };
+    expect(await transfer({ ...once, subject: "two" })).toBe("other_account");
+    expect(await transfer(once)).toBe("transferred");
+    const [receipt] = await db
+      .select({ id: receipts.id })
+      .from(receipts)
+      .where(eq(receipts.operation, "transfer_primary_owner"));
+    expect(receipt?.id).toBe(once.confirmationId);
+    await name(client, workspaceId, owner);
+    expect(await transfer(once)).toBe("already_used");
+    expect(await isPrimaryOwner(db, owner, workspaceId)).toBe(true);
+    // Signing in once more is another confirmation.
+    expect(await transfer({ ...once, confirmationId: randomUUID() })).toBe(
+      "transferred",
+    );
+  });
 
   test("only the account the live session was signed in with moves the role", async () => {
     const first = await linkedTo(issuer, "one");

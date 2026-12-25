@@ -319,7 +319,6 @@ export function createConversationHidingService(deps: {
         workspaceId: caller.ownerId,
         userId,
         principal: caller,
-        receiptId: newId(),
         ...input,
       });
       if (change.outcome === "unproven") return change.refusal;

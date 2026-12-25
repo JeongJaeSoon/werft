@@ -152,11 +152,11 @@ export interface ConversationHidingStore {
   restore(input: HidingAct & { hiddenId: string }): Promise<HiddenChange>;
   /**
    * Books the deletion of a hidden conversation, days from now, for the
-   * primary owner who just proved who they are. `primary_owner_only` when
-   * the role moved since the caller checked it.
+   * primary owner who just proved who they are, by a proof its receipt uses
+   * up. `primary_owner_only` when the role moved since the caller checked it.
    */
   scheduleDeletion(
-    input: Omit<HidingAct, "viewer" | "all"> & {
+    input: Omit<HidingAct, "viewer" | "all" | "receiptId"> & {
       hiddenId: string;
       reason: ConversationDeleteReason;
       proof: ReauthProof;

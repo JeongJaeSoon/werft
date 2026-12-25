@@ -116,7 +116,6 @@ export type TransferPrimaryOwnerInput = {
   toUserId: string;
   /** What showed that the sender is there now. */
   proof: ReauthProof;
-  receiptId: string;
   requestId: string;
 };
 

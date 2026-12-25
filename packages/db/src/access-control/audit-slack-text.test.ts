@@ -327,6 +327,122 @@ test("a turn that carries answers on counts as Slack text by where they were typ
   expect(await read(randomUUID())).toEqual(new Map());
 });
 
+test("a turn that carries answers on is marked with who answered, never with who asked", async () => {
+  const workspaceId = randomUUID();
+  const sessionId = await session(workspaceId, "slack", "derived");
+  const { carrying } = turnsOf(sessionId);
+  type Answered = {
+    surface: "web" | "slack" | null;
+    kind?: "member" | "guest" | "external" | "unknown";
+    account?: string;
+  };
+  const installation = randomUUID();
+  const [asker, bora, kim] = [randomUUID(), randomUUID(), randomUUID()];
+  const kindOf = async (
+    requester: "member" | "guest",
+    ...answered: (Answered | "unanswered")[]
+  ) => {
+    const turnId = await carrying(
+      answered.map((one) => (one === "unanswered" ? one : one.surface)),
+    );
+    const [carried] = await db
+      .update(schema.turns)
+      .set({
+        channel: "slack",
+        requesterAuth: {
+          method: "slack_link",
+          installation_id: installation,
+          linked_account_id: asker,
+          linked_account_revision: 1,
+          slack_user_kind: requester,
+        },
+      })
+      .where(
+        and(
+          eq(schema.turns.sessionId, sessionId),
+          eq(schema.turns.sequence, Number(turnId)),
+        ),
+      )
+      .returning({ id: schema.turns.id });
+    const requests = await db
+      .select({ id: schema.pendingRequests.requestId })
+      .from(schema.pendingRequests)
+      .innerJoin(
+        schema.turnContinuations,
+        eq(
+          schema.turnContinuations.parkedTurnId,
+          schema.pendingRequests.turnId,
+        ),
+      )
+      .where(eq(schema.turnContinuations.turnId, carried?.id ?? 0))
+      .orderBy(schema.pendingRequests.createdAt);
+    for (const [at, one] of answered.entries()) {
+      if (one === "unanswered" || !one.kind) continue;
+      await db
+        .update(schema.pendingRequests)
+        .set({
+          answeredByKind: one.kind,
+          answeredBy: {
+            principal: one.account
+              ? { kind: "user", id: one.account }
+              : { kind: "installation", id: installation },
+            actor_user_id: one.account ?? null,
+            agent_id: null,
+          },
+        })
+        .where(eq(schema.pendingRequests.requestId, requests[at]?.id ?? ""));
+    }
+    const read = await auditReads(db).auditStoredTexts(workspaceId, sessionId, [
+      turnId,
+    ]);
+    return read.get(turnId)?.author_kind;
+  };
+  const slack = (kind: Answered["kind"], account?: string): Answered => ({
+    surface: "slack",
+    ...(kind && { kind }),
+    ...(account && { account }),
+  });
+  const web = (account: string): Answered => ({
+    surface: "web",
+    kind: "member",
+    account,
+  });
+
+  expect(await kindOf("guest", slack("member", bora))).toBe("member");
+  expect(await kindOf("member", slack("guest"))).toBe("guest");
+  expect(await kindOf("member", slack("external"), "unanswered")).toBe(
+    "external",
+  );
+  // One person's answers are that person's, wherever they gave each.
+  expect(
+    await kindOf("guest", slack("member", bora), slack("member", bora)),
+  ).toBe("member");
+  expect(await kindOf("guest", web(bora), slack("member", bora))).toBe(
+    "member",
+  );
+  // More than one person, or two who may be: nobody's kind is said.
+  expect(
+    await kindOf("member", slack("member", bora), slack("member", kim)),
+  ).toBe("unconfirmed");
+  expect(await kindOf("member", web(bora), slack("guest", kim))).toBe(
+    "unconfirmed",
+  );
+  expect(await kindOf("member", slack("guest"), slack("guest"))).toBe(
+    "unconfirmed",
+  );
+  expect(
+    await kindOf("member", slack("guest", bora), slack("member", bora)),
+  ).toBe("unconfirmed");
+  // Not kept, or Slack did not say.
+  expect(await kindOf("member", slack(undefined))).toBe("unconfirmed");
+  expect(await kindOf("member", slack("unknown"))).toBe("unconfirmed");
+  expect(await kindOf("member", { surface: null })).toBe("unconfirmed");
+  // Nobody wrote it in Slack.
+  expect(await kindOf("guest", web(bora))).toBe(null);
+  expect(await kindOf("guest", web(bora), web(kim))).toBe(null);
+  expect(await kindOf("guest", "unanswered")).toBe(null);
+});
+
 test("audit reads hide Slack text only once the primary owner turns it on, with a receipt", async () => {
   const workspaceId = randomUUID();
   await db
