@@ -20,6 +20,8 @@ Kiel은 Wache를 import하지 않습니다. Wache는 Kiel을 쓸 수 있습니�
 
 곁 모듈(`agents`, `access-control`, `extensions`, `memory`)은 Kiel과 Wache를 import하지 않습니다. 타입과 `ports/`도 검사합니다. 곁 모듈이 위층의 기능을 써야 한다면 자기 `ports/`에 필요한 인터페이스를 선언하고 위층에서 구현을 연결합니다.
 
+`Lotse`(`handoffs`)는 Kiel과 곁 모듈을 쓰고, Wache는 `Lotse`를 씁니다. Kiel과 곁 모듈은 `Lotse`를 import하지 않고, `Lotse`는 Wache를 import하지 않습니다. 거꾸로 불러야 하는 일은 부르는 쪽이 `ports/`에 인터페이스를 두고 `packages/db/src/index.ts`가 구현을 끼웁니다.
+
 `tests/architecture.test.ts`의 L1 시험은 `contracts`, `platform`, `db`, route 층(`apps/control-host/src/api/routes`)의 도메인 폴더를 아래 표의 모듈 칸에 따라 검사합니다. `apps/worker`는 패키지 전체를 Kiel로 봅니다. 걸침, 공용 폴더, 도메인 폴더 밖의 파일, 시험 파일과 그 밖의 Kiel 패키지는 제외합니다.
 
 패키지 진입점을 거쳐도 가져온 이름을 선언한 파일까지 확인합니다. `tests/architecture.baseline.ts`에는 남아 있는 파일 쌍을 Kiel → Wache(`kielToWacheImports`)와 곁 모듈 → Kiel·Wache(`sideToLayerImports`)로 나눠 기록합니다. 두 목록은 줄기만 합니다.
@@ -34,7 +36,7 @@ Kiel은 Wache를 import하지 않습니다. Wache는 Kiel을 쓸 수 있습니�
 | Musterrolle | 누구인지 확인하고, 해도 되는지 판정하고, 그 판정을 기록 | `access-control` |
 | Takelage | 스킬, 원격 MCP 서버, HTTP API 연결을 등록하고 검사해 에이전트에 제공한다 | `extensions` |
 | Logbuch | 에이전트 기억: 종류(agent, channel, person), 범위 판정, 세션에 넣기, 쓰기, 콘솔에서 보기와 고치기, 보존. 이것은 맡을 범위이고, 지금 코드에는 에이전트 기억 폴더의 거두기·되돌리기·격리 풀기·영구 삭제, 받지 않은 기록 목록, 세션의 attempt와 대화 turn에 폴더를 펴는 길이 있음 | `memory` |
-| Lotse | 세션과 세션 사이의 협업. 앞으로 올 모듈이고 아직 폴더가 없음 | 없음 |
+| Lotse | 세션과 세션 사이의 협업: 에이전트가 다른 에이전트에게 일을 맡기고 답을 돌려받는다 | `handoffs` |
 
 Werft는 제품 전체의 이름이고, 바깥에 내놓는 유일한 이름입니다.
 
@@ -113,6 +115,7 @@ Werft는 제품 전체의 이름이고, 바깥에 내놓는 유일한 이름입�
 | `inbound` | Wache | platform · db | 이벤트 박스의 공용 칸. 바깥에서 에이전트로 온 일과 그 결말을 남기는 표와 store. 낱말은 `waits`의 것을 쓴다 |
 | `routines` | Wache | contracts · platform · db | 정해진 시간에 실행할 루틴과 회차의 용어·표·store, 시간대와 서머타임을 반영한 일정 계산, 둘러보기 대상 확인 |
 | `waits` | Wache | contracts · platform · db | 기다리기(에이전트가 "이 일이 생기면 이어서 할게요"를 거는 것). 낱말과 순수 규칙(같은 꼴 세 번, 예산 멈춤, 끝나는 날, 이어 갈 세션 고르기), 기다리기 표와 store(걸기, 거두기, 읽기, 상태 바꾸기). GitHub를 읽어 일이 생겼는지 보는 돌기(API 복제본)와, 생긴 일을 판정해 세션에 turn을 세우는 돌기(reconciler). 이벤트 박스(바깥 일이 턴이 되기까지 남는 줄)의 낱말과 같은 것을 가르는 열쇠도 여기 둔다 |
+| `handoffs` | Lotse | contracts · platform · db | 에이전트가 다른 에이전트에게 맡긴 일. 낱말과 순수 규칙(어느 턴에서 맡기나, 무엇이 맡긴 쪽을 깨우나, 언제 사람을 기다리나), 맡긴 일과 주고받은 글의 표와 store, 맡은 세션을 여는 일 |
 | `extensions` | Takelage | platform · db · route | `skills` `bundles` `mcp` `builtin` `api-connections`. `builtin`(내장 werft MCP 서버와 그 안내)은 걸침: 제품 표면이고 호출 허가에 Kiel·Musterrolle이 관여 |
 | `memory` | Logbuch | platform · db · route | 에이전트 기억 폴더의 검사·상태 기계·store와, 에이전트 관리자가 받지 않은 기록을 읽는 콘솔 route(`GET /v1/agents/{id}/memory/refusals`). worker가 폴더를 받는 `/memory-files`와 turn이 바꾼 파일을 넘기는 `/memory-harvest`는 `workers`의 worker protocol에 있음 |
 | `achievements` | 걸침 | platform | 성과 규칙은 workspace 설정, 판정은 세션 결과. db·route 몫은 아직 `sessions`에 있음 |

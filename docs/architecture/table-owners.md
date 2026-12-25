@@ -259,4 +259,6 @@
 | `session_pre_metering_cost` | `usage` | 걸침. trigger가 쓴다(사용량 집계) |
 | `inbound_events` | `inbound` | Wache. 바깥에서 에이전트로 온 일(GitHub를 읽어 본 것, 기다리기에 닿은 Slack 스레드 답장)과 그 결말 한 줄. 글은 담지 않는다. 지우지 않고, 결말 칸만 한 번 고친다. 세션 정리에서 남긴다 |
 | `agent_waits` | `waits` | Wache. 에이전트가 "이 일이 생기면 이어서 할게요"를 건 한 줄. 걸 때부터 끝날 때까지 한 줄이고, 깨어나 다시 걸어도 같은 줄이다. 자리(세션 또는 대화 스레드. 둘 다 마지막으로 건 턴을 함께 적는다)와 대상(PR 체크·리뷰·머지, Slack 스레드 답장)이 같은 열린 줄은 하나이고 다시 걸면 바뀐다. 메모는 열려 있는 동안만 남는다. 세션 정리에서 남긴다 |
+| `agent_handoffs` | `handoffs` | Lotse. 에이전트가 다른 에이전트에게 맡긴 일 하나에 한 줄. 맡긴 턴(세션이나 대화)과 `send_key`가 같으면 한 줄이라 턴이 다시 돌아도 한 번만 맡긴다. 대화의 id에는 FK를 두지 않는다(Wache의 표). 처음 부탁한 사람과 그 사람이 들어온 길(`requester_auth`)을 함께 적어, 움직일 때마다 그 사람을 다시 판정한다. 세션 정리에서 남기고 제목만 비운다 |
+| `handoff_messages` | `handoffs` | Lotse. 두 에이전트가 주고받은 글. `written_key`가 같으면 한 줄이다. 온 Slack 글이 지워지거나 세션이 정리되면 글을 비운다 |
 <!-- table-owners:end -->
