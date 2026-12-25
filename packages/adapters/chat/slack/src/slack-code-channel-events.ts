@@ -168,7 +168,7 @@ export function createSlackCodeChannelEvents(
   deps: Omit<Parameters<typeof authorizeSlackInput>[0], "agents"> & {
     codeChannels: Pick<CodeChannelStore, "channelOf" | "returnToThread">;
     agents: Parameters<typeof agentForSlackEvent>[0];
-    stops: Pick<SessionStop, "stop">;
+    stops: Pick<SessionStop, "stop" | "stopArchived">;
     notices: Pick<SlackNoticeSink, "record">;
     slack: {
       userInfo(
@@ -185,62 +185,79 @@ export function createSlackCodeChannelEvents(
 ): SlackInboundHandler {
   const newRequestId = deps.newRequestId ?? (() => crypto.randomUUID());
 
-  // As whoever archived the channel, when they may stop the work; else as who
-  // had it moved there. It is stopped either way: nobody reads its channel.
+  // As whoever archived the channel, when they may stop the work; else as no
+  // one, for the archive. It is stopped either way: nobody reads its channel.
   async function stopReturned(
     claim: SurfaceInboundClaim,
     by: unknown,
     back: NonNullable<Awaited<ReturnType<CodeChannelStore["returnToThread"]>>>,
   ): Promise<void> {
-    const botToken = await deps.botToken(claim.workspaceId, claim.slackAppId);
-    if (botToken === null) {
-      throw new Error("The Slack app has no bot token stored");
-    }
-    const people = new Set(
-      [by, back.requestedSlackUserId].filter(
-        (id): id is string => typeof id === "string",
-      ),
-    );
-    for (const slackUserId of people) {
-      const requestId = newRequestId();
-      const decision = await authorizeSlackInput(deps, {
-        event: {
-          appId: claim.appId,
-          teamId: claim.teamId,
-          agentId: claim.agentId,
-        },
-        user: await deps.slack.userInfo(botToken, slackUserId),
-        action: "session.submit",
-        channel: { id: back.originChannelId, dm: false },
-        resource: {
-          kind: "session",
-          id: back.sessionId,
-          sessionAct: "control",
-        },
-        requestId,
-        connectUrl: deps.connectUrl,
-      });
-      if (
-        decision.status === "dropped" ||
-        decision.decision.outcome !== "allow"
-      ) {
-        continue;
-      }
-      const stopped = await deps.stops.stop(
-        slackCallerOf(decision, requestId),
+    const slackUserId = typeof by === "string" ? by : null;
+    const caller =
+      slackUserId === null
+        ? null
+        : await mayStop(claim, slackUserId, back).catch((error: unknown) => {
+            deps.logger.warn("Who archived a code channel is not known", {
+              session_id: back.sessionId,
+              error: error instanceof Error ? error.message : String(error),
+            });
+            return null;
+          });
+    const key = `slack-stop:archive:${claim.eventId}`;
+    let outcome: string =
+      caller === null
+        ? "not_permitted"
+        : (
+            await deps.stops.stop(caller, back.sessionId, {
+              idempotencyKey: key,
+            })
+          ).outcome;
+    if (outcome === "not_permitted" || outcome === "restricted") {
+      outcome = await deps.stops.stopArchived(
+        claim.workspaceId,
         back.sessionId,
-        { idempotencyKey: `slack-stop:archive:${claim.eventId}` },
+        {
+          idempotencyKey: `${key}:unasked`,
+          archivedBySlackUserId: slackUserId,
+        },
       );
-      deps.logger.info("Work stopped as its code channel was archived", {
-        session_id: back.sessionId,
-        outcome: stopped.outcome,
-      });
-      if (stopped.outcome === "not_permitted") continue;
-      return;
     }
-    deps.logger.warn("Work not stopped as its code channel was archived", {
+    deps.logger.info("Work stopped as its code channel was archived", {
       session_id: back.sessionId,
+      outcome,
     });
+  }
+
+  /** The person as one who stops the work; null for one who may not. */
+  async function mayStop(
+    claim: SurfaceInboundClaim,
+    slackUserId: string,
+    back: { sessionId: string; originChannelId: string },
+  ): Promise<ReturnType<typeof slackCallerOf> | null> {
+    const botToken = await deps.botToken(claim.workspaceId, claim.slackAppId);
+    if (botToken === null) return null;
+    const requestId = newRequestId();
+    const decision = await authorizeSlackInput(deps, {
+      event: {
+        appId: claim.appId,
+        teamId: claim.teamId,
+        agentId: claim.agentId,
+      },
+      user: await deps.slack.userInfo(botToken, slackUserId),
+      action: "session.submit",
+      channel: { id: back.originChannelId, dm: false },
+      resource: {
+        kind: "session",
+        id: back.sessionId,
+        sessionAct: "control",
+      },
+      requestId,
+      connectUrl: deps.connectUrl,
+    });
+    return decision.status === "dropped" ||
+      decision.decision.outcome !== "allow"
+      ? null
+      : slackCallerOf(decision, requestId);
   }
 
   return async (claim) => {
@@ -254,7 +271,11 @@ export function createSlackCodeChannelEvents(
       return deps.next(claim);
     }
     if (SHUT.has(event.type)) {
-      const back = await deps.codeChannels.returnToThread(claim, channel);
+      const back = await deps.codeChannels.returnToThread(
+        claim,
+        channel,
+        claim.receivedAt,
+      );
       if (back !== null) await stopReturned(claim, event.user, back);
       return deps.next(claim);
     }

@@ -128,16 +128,17 @@ export interface CodeChannelStore {
   /**
    * Takes the work back to its thread: a person archived or deleted the
    * channel. The session to stop, null when the channel is no open one of
-   * Werft's.
+   * Werft's. One taken back since `heardAt`, when Werft was told of it, is
+   * answered again: the stop after it did not go through.
    */
   returnToThread(
     app: CodeChannelApp,
     channelId: string,
+    heardAt?: Date,
   ): Promise<{
     id: CodeChannelId;
     sessionId: string;
     originChannelId: string;
-    requestedSlackUserId: string;
   } | null>;
   /** Marks the channels whose work closed; how many. */
   markEnded(): Promise<number>;

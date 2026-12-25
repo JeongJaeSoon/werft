@@ -93,7 +93,8 @@ export interface SlackInboundDeps {
   threadConversations: Param<
     typeof createSlackSessionHandler
   >["threadConversations"];
-  stops: Param<typeof createSlackSessionHandler>["stops"];
+  stops: Param<typeof createSlackSessionHandler>["stops"] &
+    Param<typeof createSlackCodeChannelEvents>["stops"];
   restarts: Param<typeof createSlackSessionHandler>["restarts"];
   pending: Param<typeof createSlackSessionHandler>["pending"];
   botTalk: Param<typeof createSlackSessionHandler>["botTalk"];

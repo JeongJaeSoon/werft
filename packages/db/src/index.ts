@@ -772,6 +772,7 @@ export const createPostgresSessionShareStore = (db: Database) =>
  */
 export const createPostgresSessionStops = (db: Database) =>
   createSessionStopsWith(db, {
+    ...continuationSources,
     queuedInputCancelled: slackSessionStopParticipation.queuedInputCancelled,
     waitsTakenBack: cancelSessionWaits,
     async contextRestarted(tx, restart) {

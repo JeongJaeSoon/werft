@@ -304,6 +304,7 @@ const CANCELLED: Record<
   readonly [woken: "holds" | "wakes", sent: "holds" | "wakes"]
 > = {
   stop_requested: ["holds", "holds"],
+  code_channel_archived: ["holds", "holds"],
   operator_abandoned: ["holds", "wakes"],
   permission_revoked: ["wakes", "wakes"],
   requester_disabled: ["wakes", "wakes"],

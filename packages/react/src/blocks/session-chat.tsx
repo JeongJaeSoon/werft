@@ -14,6 +14,7 @@ import {
   stashLeftOutOf,
   stoppedBackgroundCommands,
   TURN_AGENT_DELETED_REASON,
+  TURN_CODE_CHANNEL_ARCHIVED_REASON,
   TURN_EMERGENCY_STOPPED_REASON,
   TURN_INPUT_WAIT_EXPIRED_REASON,
   TURN_INPUT_WAIT_PARKED_REASON,
@@ -83,6 +84,7 @@ const TAKEN_BACK: Partial<Record<string, TurnEventMessageKey>> = {
   [TURN_AGENT_DELETED_REASON]: "session.event.agentDeleted",
   [TURN_PERMISSION_REVOKED_REASON]: "session.event.permissionRevoked",
   [TURN_SOURCE_DELETED_REASON]: "session.event.sourceDeleted",
+  [TURN_CODE_CHANNEL_ARCHIVED_REASON]: "session.event.codeChannelArchived",
 };
 
 /** An interrupted turn that goes on by itself, or that an event line tells of. */

@@ -16,7 +16,10 @@ import {
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
-import { createPostgresSessionShareStore } from "../index.ts";
+import {
+  createPostgresSessionShareStore,
+  createPostgresSessionStops,
+} from "../index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { stopChannelWork } from "./channel-stop.ts";
@@ -526,7 +529,6 @@ describe("a person archives the channel", () => {
       id,
       sessionId: work.session,
       originChannelId: ORIGIN,
-      requestedSlackUserId: "U1",
     });
     expect(await openLink()).toMatchObject([
       { channel_id: ORIGIN, thread_id: THREAD },
@@ -537,6 +539,60 @@ describe("a person archives the channel", () => {
     // Nothing of the channel holds the thread's words back any more.
     expect(await store().movedLink(SLACK_APP, ORIGIN, THREAD)).toBeNull();
     await asked();
+  });
+
+  test("the archive heard again names the work it took back, and a later one does not", async () => {
+    const id = await moved();
+    const heardAt = new Date(Date.now() - 60_000);
+    await store().returnToThread(SLACK_APP, CODE, heardAt);
+    const link = await openLink();
+    expect(
+      await store().returnToThread(SLACK_APP, CODE, heardAt),
+    ).toMatchObject({ id, sessionId: work.session });
+    expect(
+      await store().returnToThread(
+        SLACK_APP,
+        CODE,
+        new Date(Date.now() + 60_000),
+      ),
+    ).toBeNull();
+    expect(await openLink()).toEqual(link);
+  });
+
+  test("stopped for the archive, the work is still its thread's, open for the next message", async () => {
+    await moved();
+    await store().returnToThread(SLACK_APP, CODE);
+    await run(
+      `INSERT INTO turns (session_id, sequence, message, status, ended_at)
+       VALUES ($1, 1, 'go', 'completed', now()), ($1, 2, 'more', 'queued', NULL)`,
+      [work.session],
+    );
+    expect(
+      await createPostgresSessionStops(db).cancelQueued({
+        principal: { ownerId: WORKSPACE },
+        sessionId: work.session,
+        idempotencyKey: "archive",
+        archived: { bySlackUserId: "U9" },
+      }),
+    ).toMatchObject({ outcome: "cancelled", cancelled: 1, closed: false });
+    expect(await openLink()).toMatchObject([
+      { channel_id: ORIGIN, thread_id: THREAD },
+    ]);
+    expect(
+      (
+        await run("SELECT admission_state FROM sessions WHERE id = $1", [
+          work.session,
+        ])
+      ).rows,
+    ).toEqual([{ admission_state: "active" }]);
+    // The one line is the returned channel's; the stop adds none.
+    expect(
+      (
+        await run("SELECT kind FROM slack_outbox WHERE thread_ts = $1", [
+          THREAD,
+        ])
+      ).rows,
+    ).toEqual([]);
   });
 
   test("any other channel's archive takes nothing back", async () => {

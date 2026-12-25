@@ -406,25 +406,34 @@ export function createPostgresCodeChannelStore(db: Database): CodeChannelStore {
       await setState(id, sql`told_at = now()`, sql`told_at IS NULL`);
     },
 
-    returnToThread(app, channelId) {
+    returnToThread(app, channelId, heardAt) {
       return db.transaction(async (tx) => {
         const [row] = rowsOf<{
           id: string;
           sessionId: string;
-          requestedSlackUserId: string;
           linkId: string;
           originLinkId: string;
           originChannelId: string;
           originThreadTs: string;
+          state: "open" | "returned";
         }>(
           await tx.execute(sql`
-            SELECT ${place}, cc.link_id AS "linkId", cc.origin_link_id AS "originLinkId"
+            SELECT ${place}, cc.link_id AS "linkId",
+              cc.origin_link_id AS "originLinkId", cc.state
             FROM code_channels cc ${installed}
             WHERE si.app_id = ${app.appId} AND si.team_id = ${app.teamId}
-              AND cc.channel_id = ${channelId} AND cc.state = 'open'
+              AND cc.channel_id = ${channelId} AND (cc.state = 'open' OR (
+                cc.state = 'returned'
+                AND cc.archived_at >= ${heardAt?.toISOString() ?? null}::timestamptz))
             FOR UPDATE OF cc`),
         );
         if (row === undefined) return null;
+        const answer = {
+          id: codeChannelId(row.id),
+          sessionId: row.sessionId,
+          originChannelId: row.originChannelId,
+        };
+        if (row.state === "returned") return answer;
         const [origin] = rowsOf<{ bindingId: string }>(
           await tx.execute(sql`
             SELECT surface_binding_id AS "bindingId" FROM session_links
@@ -445,12 +454,7 @@ export function createPostgresCodeChannelStore(db: Database): CodeChannelStore {
           UPDATE code_channels SET state = 'returned', told_at = NULL,
             archived_at = now()
           WHERE id = ${row.id}::uuid`);
-        return {
-          id: codeChannelId(row.id),
-          sessionId: row.sessionId,
-          originChannelId: row.originChannelId,
-          requestedSlackUserId: row.requestedSlackUserId,
-        };
+        return answer;
       });
     },
 

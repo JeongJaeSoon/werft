@@ -195,6 +195,9 @@ describe("ahead of the other handlers", () => {
   let allowed: Set<string>;
   let asking = "";
   let stops: { by: string; session: string }[];
+  let archives: Record<string, unknown>[];
+  let unread: boolean;
+  let heard: (Date | undefined)[];
   let stopped: Awaited<ReturnType<SessionStop["stop"]>>;
 
   beforeEach(() => {
@@ -202,6 +205,9 @@ describe("ahead of the other handlers", () => {
     back = true;
     allowed = new Set(["U0ADA", "U0ASKER"]);
     stops = [];
+    archives = [];
+    unread = false;
+    heard = [];
     stopped = {
       outcome: "stopped",
       interrupted: true,
@@ -213,15 +219,16 @@ describe("ahead of the other handlers", () => {
   const handle = createSlackCodeChannelEvents({
     codeChannels: {
       channelOf: async () => at,
-      returnToThread: async (_app, channel) =>
-        back && channel === "C0CODE"
+      returnToThread: async (_app, channel, heardAt) => {
+        heard.push(heardAt);
+        return back && channel === "C0CODE"
           ? {
               id: codeChannelId(randomUUID()),
               sessionId: "session-1",
               originChannelId: "C0ORIGIN",
-              requestedSlackUserId: "U0ASKER",
             }
-          : null,
+          : null;
+      },
     },
     agents,
     links: {
@@ -259,11 +266,17 @@ describe("ahead of the other handlers", () => {
         stops.push({ by: String(caller.actor?.userId), session });
         return stopped;
       },
+      stopArchived: async (workspace, session, input) => {
+        archives.push({ workspace, session, ...input });
+        return "stopped";
+      },
     },
     notices,
     slack: {
-      userInfo: async (_token, id) =>
-        ({ id, isBot: false, teamId: APP.teamId }) as never,
+      userInfo: async (_token, id) => {
+        if (unread) throw new Error("user_not_found");
+        return { id, isBot: false, teamId: APP.teamId } as never;
+      },
     },
     botToken: async () => "token",
     connectUrl: "https://werft.example/connect",
@@ -348,16 +361,61 @@ describe("ahead of the other handlers", () => {
   ])("%s stops the work, as whoever did it", async (type) => {
     await handle(claimOf({ type, channel: "C0CODE", user: "U0ADA" }));
     expect(stops).toEqual([{ by: "U0ADA", session: "session-1" }]);
+    expect(archives).toEqual([]);
     expect(passed).toHaveLength(1);
   });
 
-  test("where they may not, or Slack names no one, it is stopped as whoever had it moved", async () => {
+  const archive = (user?: string) => ({
+    type: "channel_archive",
+    channel: "C0CODE",
+    ...(user === undefined ? {} : { user }),
+  });
+  const archivedBy = (user: string | null) => ({
+    workspace: WORKSPACE,
+    session: "session-1",
+    idempotencyKey: "slack-stop:archive:Ev0:unasked",
+    archivedBySlackUserId: user,
+  });
+
+  test("by someone who may not stop it, it is stopped for the archive and as no one", async () => {
     allowed = new Set(["U0ASKER"]);
-    await handle(
-      claimOf({ type: "channel_archive", channel: "C0CODE", user: "U0ADA" }),
-    );
-    await handle(claimOf({ type: "channel_deleted", channel: "C0CODE" }));
-    expect(stops.map(({ by }) => by)).toEqual(["U0ASKER", "U0ASKER"]);
+    await handle(claimOf(archive("U0ADA")));
+    expect([stops, archives]).toEqual([[], [archivedBy("U0ADA")]]);
+    expect(told).toEqual([]);
+  });
+
+  test("so it is when Slack names no one, or does not say who they are", async () => {
+    await handle(claimOf(archive()));
+    unread = true;
+    await handle(claimOf(archive("U0ADA")));
+    expect([stops, archives]).toEqual([
+      [],
+      [archivedBy(null), archivedBy("U0ADA")],
+    ]);
+  });
+
+  test.each(["not_permitted", "restricted"] as const)(
+    "so it is when their own stop is %s",
+    async (outcome) => {
+      stopped = { outcome };
+      await handle(claimOf(archive("U0ADA")));
+      expect(stops).toHaveLength(1);
+      expect(archives).toEqual([archivedBy("U0ADA")]);
+    },
+  );
+
+  test("work that had nothing running, or was over, is not stopped again", async () => {
+    for (const outcome of ["nothing_running", "closed"] as const) {
+      stopped = { outcome };
+      await handle(claimOf(archive("U0ADA")));
+    }
+    expect(archives).toEqual([]);
+  });
+
+  test("a retry says when Werft was told, so work taken back before is stopped yet", async () => {
+    const receivedAt = new Date("2026-12-26T02:00:00Z");
+    await handle({ ...claimOf(archive("U0ADA")), receivedAt });
+    expect(heard).toEqual([receivedAt]);
   });
 
   test("Werft's own archive, of work that is over, stops nothing", async () => {

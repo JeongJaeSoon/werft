@@ -20,8 +20,7 @@ const ko = {
   codeChannelLeftIdle: "코드 채널로 옮긴 작업이 활동이 없어 닫혔어요.",
   codeChannelFailed: "코드 채널로 옮긴 작업을 끝내지 못했어요.",
   // A person archived the code channel.
-  codeChannelArchived:
-    "코드 채널이 보관되어 하던 일을 멈췄어요. 이어서 하려면 이 스레드에서 저를 다시 불러 주세요.",
+  codeChannelArchived: "코드 채널이 보관되어 멈췄어요",
   // To someone who writes in the channel of work that is over, alone.
   codeChannelOver:
     "이 채널에서 하던 작업은 끝났어요. 더 맡기려면 원래 스레드에서 저를 불러 주세요.",
@@ -72,8 +71,7 @@ export const SLACK_CODE_CHANNEL_NOTICES = {
     codeChannelLeftIdle:
       "コードチャンネルに移した作業は、活動がないため閉じました。",
     codeChannelFailed: "コードチャンネルに移した作業を終えられませんでした。",
-    codeChannelArchived:
-      "コードチャンネルがアーカイブされたため、作業を止めました。続けるには、このスレッドでもう一度私を呼んでください。",
+    codeChannelArchived: "コードチャンネルがアーカイブされたため、止まりました",
     codeChannelOver:
       "このチャンネルで行っていた作業は終わりました。続きを頼むには、元のスレッドで私を呼んでください。",
     codeChannelNotApproved:
@@ -119,8 +117,7 @@ export const SLACK_CODE_CHANNEL_NOTICES = {
     codeChannelLeftIdle:
       "The work moved to a code channel was closed for inactivity.",
     codeChannelFailed: "The work moved to a code channel did not finish.",
-    codeChannelArchived:
-      "The code channel was archived, so I stopped working. To go on, call me again in this thread.",
+    codeChannelArchived: "Stopped because the code channel was archived",
     codeChannelOver:
       "The work in this channel is over. To ask for more, call me in the original thread.",
     codeChannelNotApproved:

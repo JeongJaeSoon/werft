@@ -124,6 +124,7 @@ export const RECEIPT_OPERATION_LABEL: Record<ReceiptOperation, string> = {
   cancel_wait: "기다리기 끄기",
   rearm_wait: "기다리기 다시 걸기",
   interject_look_around: "둘러보기 세션에 요청이 들어옴",
+  stop_archived_code_channel: "코드 채널이 보관됨",
   set_memory_ceiling: "워크스페이스 기억 상한 변경",
   set_audit_retention: "감사 기록 보존 기간 변경",
   set_audit_slack_text: "감사 보기의 Slack 원문 가림 변경",

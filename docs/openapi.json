@@ -25665,7 +25665,8 @@
               "cancel_follow_up",
               "cancel_wait",
               "rearm_wait",
-              "interject_look_around"
+              "interject_look_around",
+              "stop_archived_code_channel"
             ]
           },
           "target_ref": {

@@ -487,6 +487,11 @@ export const RECEIPT_OPERATION_VALUES = [
   // run's session, so the session no longer only reads: the routine, the turn
   // and who asked for it by kind.
   "interject_look_around",
+  // A session's work stopped as its Slack code channel was archived, with no
+  // actor: whoever archived it did not ask for a stop they may make. The turn
+  // cut, how much went with it, and the Slack user who archived the channel,
+  // null where Slack named no one.
+  "stop_archived_code_channel",
 ] as const;
 /**
  * Receipts that settle on the observed absence of the execution they asked

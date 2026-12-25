@@ -121,7 +121,7 @@ A task that grows long can go on in a Slack code channel instead of its thread. 
 - **When it moves**: Slack creates a new channel named after the task, and one line in the original thread says when it moved and where. It is still one task: calling the agent in the original thread reaches the same task, and the answer is posted in the thread you called from.
 - **In the code channel**: The agent answers without being mentioned. Stopping and approving work as they do in a thread. Approvals and questions are also in the console's inbox, and answering in one place closes both.
 - **When it is done**: The last result is posted once in the original thread, and then the code channel is archived. A task that was cancelled or did not finish leaves one line saying so.
-- **When a person archives the channel**: The task stops and goes back to its original thread. Call the agent again there to go on. Renaming the channel changes nothing about the task.
+- **When a person archives the channel**: Whoever archived it, the task stops and goes back to its original thread. Call the agent again there to go on. Renaming the channel changes nothing about the task.
 - **Who is brought in**: Slack invites whoever wrote the original message. If someone else moved a task from a private channel, that person is invited too.
 
 **When someone is not in the original channel**: So that people outside the original channel do not see what is in it, the two places share the work only while everyone in the code channel is also in the original channel. Otherwise, or when that cannot be confirmed, one fixed line and a link to the web session are posted instead, and messages written in the original thread do not reach the task. Once that person leaves, posting starts again.
