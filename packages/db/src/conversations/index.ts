@@ -144,6 +144,7 @@ export { emptyInputTextOf } from "./session-purge.ts";
 export { conversationSessionSourceParticipation } from "./session-source-participation.ts";
 export {
   sessionWorkClosed,
+  threadAttachedSession,
   threadWorkAdmission,
   threadWorkOver,
   threadWorkSession,
