@@ -17,15 +17,14 @@ test("no setting makes this version start a session with Docker, as the console 
 });
 
 test("the scheduler and the api add nothing to what the settings say", () => {
+  const scheduler = new URL("../scheduler/main.ts", import.meta.url);
+  const api = new URL("../api/catalog-config.ts", import.meta.url);
   for (const [file, line] of [
-    [
-      "scheduler/main.ts",
-      "installedIsolation: installedIsolation(environment),",
-    ],
-    ["api/catalog-config.ts", "const installed = installedIsolation(env);"],
-    ["api/catalog-config.ts", "installedIsolation: () => installed,"],
+    [scheduler, "installedIsolation: installedIsolation(environment),"],
+    [api, "const installed = installedIsolation(env);"],
+    [api, "installedIsolation: () => installed,"],
   ] as const) {
-    const source = readFileSync(new URL(`../${file}`, import.meta.url), "utf8");
-    expect(source.split(line).length, `${file}: ${removeIt}`).toBe(2);
+    const source = readFileSync(file, "utf8");
+    expect(source.split(line).length, `${line} ${removeIt}`).toBe(2);
   }
 });

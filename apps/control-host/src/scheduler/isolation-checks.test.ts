@@ -143,6 +143,21 @@ test("a closed gate is logged with its reasons and the node", async () => {
   ]);
 });
 
+test("what a check reached is stored with its result", async () => {
+  const { rows, state, tick } = keeper();
+  state.evidence = {
+    ...HELD,
+    probe: HELD.probe && {
+      ...HELD.probe,
+      targets: [{ answered: 1, name: "api", tried: 3 }],
+    },
+  };
+  await tick();
+  expect(rows).toMatchObject([
+    { details: { reached: ["api"] }, reasonCodes: ["network_reached"] },
+  ]);
+});
+
 test("other settings close the gate before the first check ends; the same ones leave it open", async () => {
   let finish: () => void = () => {};
   const under = new Promise<void>((resolve) => {
@@ -389,17 +404,33 @@ test("both runtimes' checks of a version are one result, stored once per Pod", a
   });
 });
 
-test("Compose, and a chart with neither check, start nothing", () => {
-  const start = (execution: unknown) =>
-    startIsolationChecks({
+test("each check starts by itself; Compose, and a chart with neither, start nothing", async () => {
+  const job = { EXECUTION_K8S_ISOLATION_CHECK_JOB: "werft-isolation-check" };
+  // No cluster and no database, so what does start can read neither, and says so.
+  const start = (execution: unknown, environment = {}) => {
+    const warned: string[] = [];
+    const started = startIsolationChecks({
       db: undefined as never,
-      environment: {},
+      environment,
       execution: execution as never,
       image: "",
-      logger: undefined as never,
+      logger: { warn: (message: string) => warned.push(message) } as never,
     });
-  expect(start({ backend: "local_docker" })).toBeNull();
-  expect(
-    start({ backend: "kubernetes", kubernetes: { docker: null } }),
-  ).toBeNull();
+    return { started, warned };
+  };
+  const kubernetes = (docker: unknown) => ({
+    backend: "kubernetes",
+    kubernetes: { docker, namespace: "agents" },
+  });
+  expect(start({ backend: "local_docker" }, job).started).toBeNull();
+  expect(start(kubernetes(null)).started).toBeNull();
+  for (const [execution, environment] of [
+    [kubernetes(null), job],
+    [kubernetes({ namespace: "agents-docker" }), {}],
+  ] as const) {
+    const { started, warned } = start(execution, environment);
+    expect(started).not.toBeNull();
+    while (warned.length === 0) await Bun.sleep(1);
+    await started?.stop();
+  }
 });

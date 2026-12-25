@@ -43,7 +43,12 @@ type Body = {
   metadata: { name: string; labels: Record<string, string> };
   spec: {
     affinity?: unknown;
-    containers: Array<{ name: string; env?: unknown[]; envFrom?: unknown }>;
+    containers: Array<{
+      name: string;
+      env?: unknown[];
+      envFrom?: unknown;
+      securityContext?: { privileged?: boolean };
+    }>;
     imagePullSecrets?: unknown;
     volumes: Array<Record<string, unknown>>;
   };
@@ -56,6 +61,8 @@ class Cluster extends FakeKubernetes {
   slotExit: number | null = null;
   starts = true;
   dryRuns: string[] = [];
+  /** The slots each dry run asked for as privileged. */
+  privileged: string[] = [];
   /** What the API server says to a dry run, by namespace. */
   refusal = (namespace: keyof typeof POLICY): Error | null =>
     new KubernetesApiError(
@@ -65,12 +72,15 @@ class Cluster extends FakeKubernetes {
       `pods "x" is forbidden: ValidatingAdmissionPolicy '${POLICY[namespace]}' with binding '${POLICY[namespace]}' denied request: no`,
     );
 
-  async request(method: string, path: string) {
+  async request(method: string, path: string, { body }: { body?: Body } = {}) {
     const dryRun = /^\/api\/v1\/namespaces\/([^/]+)\/pods\?dryRun=All$/.exec(
       path,
     )?.[1];
     if (method === "POST" && dryRun !== undefined) {
       this.dryRuns.push(dryRun);
+      for (const { name, securityContext } of body?.spec.containers ?? []) {
+        if (securityContext?.privileged) this.privileged.push(name);
+      }
       const refusal = this.refusal(dryRun as keyof typeof POLICY);
       if (refusal !== null) throw refusal;
       return {};
@@ -151,7 +161,12 @@ test("a check where everything read holds is still unproven: what the VM reaches
     reasonCodes: ["probe_unreadable"],
     verdict: "unproven",
   });
+  expect(result.podUid).toBeString();
   expect(cluster.dryRuns.sort()).toEqual(["agents", "agents-docker"]);
+  // The docker slot is privileged by itself: the worker's is what is refused.
+  expect(cluster.privileged.filter((name) => name === "worker")).toHaveLength(
+    2,
+  );
   expect([...cluster.objects.keys()]).toEqual([]);
 });
 
@@ -162,6 +177,14 @@ test("a slot on the node's own kernel fails", async () => {
     reasonCodes: ["same_kernel_as_node", "probe_unreadable"],
     verdict: "failed",
   });
+});
+
+test("a slot that wrote nothing leaves the check unproven, not without a result", async () => {
+  const cluster = new Cluster();
+  cluster.log = "";
+  const { error, evidence, kernels } = await run(cluster);
+  expect([error, evidence.slot, kernels]).toEqual([undefined, null, undefined]);
+  expect(judgeDockerGate(evidence).verdict).toBe("unproven");
 });
 
 test("a start script that refused is a failure, not a check that could not tell", async () => {
@@ -340,6 +363,11 @@ test("a session's slot is held to its node's boot; a check Pod is no session's",
     "pods",
     worker("check", { [LABELS.gate]: "docker" }),
   );
+  const plain = worker("plain");
+  await cluster.create("agents-docker", "pods", {
+    ...plain,
+    metadata: { ...plain.metadata, annotations: {} },
+  });
   const client = cluster.asClient();
   const pods = await listDockerSessionPods(client, config);
   expect(pods.map(({ name, running }) => [name, running])).toEqual([
