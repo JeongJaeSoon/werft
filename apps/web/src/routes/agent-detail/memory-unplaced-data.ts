@@ -101,12 +101,6 @@ export function useReadAgain(agentId: string) {
   const { client } = useWerft();
   const queryClient: QueryClient = useQueryClient();
   return async (gone: readonly UnplacedFile[] = []) => {
-    // A text read before it was deleted must not stay in this tab's cache.
-    for (const file of gone) {
-      queryClient.removeQueries({
-        queryKey: unplacedFileQuery(client, agentId, file).queryKey,
-      });
-    }
     await Promise.all(
       [
         "agent-memory-unplaced",
@@ -118,5 +112,12 @@ export function useReadAgain(agentId: string) {
         }),
       ),
     );
+    // A text read before it was deleted must not stay in this tab's cache.
+    // After the list, so a file still open is not asked for again.
+    for (const file of gone) {
+      queryClient.removeQueries({
+        queryKey: unplacedFileQuery(client, agentId, file).queryKey,
+      });
+    }
   };
 }

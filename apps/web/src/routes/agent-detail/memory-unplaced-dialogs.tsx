@@ -176,8 +176,10 @@ function MoveForm({
     onMutate: () => onBusy(true),
     onSettled: () => onBusy(false),
     onSuccess: async (moved, to) => {
-      onMoved(folderName(t, to), moved);
+      // The list first: closed before it, the dialog would give the keyboard
+      // back to a button that goes with the files.
       await readAgain();
+      onMoved(folderName(t, to), moved);
     },
     // Who hears the folder may have changed with what refused it.
     onError: () => void preview.refetch(),
@@ -457,8 +459,9 @@ export function DeleteFiles({
       return (answer as DeleteMemoryUnplacedFilesResponse).files;
     },
     onSuccess: async (deleted) => {
-      onDeleted(deleted);
+      // The list first, as after a move.
       await readAgain(files);
+      onDeleted(deleted);
     },
   });
   return (

@@ -101,7 +101,7 @@ export function UnplacedMemory({
         : [leftLine(t, names.get(document_id) ?? "", REFUSED[refused])],
     );
 
-  if (files.length === 0 && said === null) {
+  if (files.length === 0 && said === null && asking === null) {
     // An api from before these files were listed answers 404 for the path.
     return list.error === null ||
       (isApiError(list.error) && list.error.status === 404) ? null : (

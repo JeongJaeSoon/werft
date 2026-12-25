@@ -68,7 +68,11 @@ function world(
   return {
     ...agentServer().routes,
     "GET /v1/auth/me": () => json(200, me()),
-    [`GET ${BASE}`]: () => json(200, { files: here }),
+    // Late, as over a network: a screen is drawn before the list is read again.
+    [`GET ${BASE}`]: async () => {
+      await Bun.sleep(30);
+      return json(200, { files: here });
+    },
     ...Object.fromEntries(
       files.map((one) => [
         `GET ${BASE}/${one.document_id}`,
@@ -234,6 +238,9 @@ describe("에이전트 상세의 폴더를 정할 기억", () => {
         })),
       },
     ]);
+    await waitFor(() =>
+      expect(document.activeElement?.getAttribute("role")).toBe("status"),
+    );
     // None is left to place; the way back still stands.
     await waitFor(() =>
       expect(
@@ -415,6 +422,14 @@ describe("에이전트 상세의 폴더를 정할 기억", () => {
       { files: [{ document_id: TONE.document_id, revision: 3 }] },
     ]);
     expect(own.queryByRole("button", { name: "되돌리기" })).toBeNull();
+    // The button it was asked for with is gone: the keyboard is on the notice.
+    await waitFor(() =>
+      expect(document.activeElement?.getAttribute("role")).toBe("status"),
+    );
+    // It was open when it was deleted, and is not asked for again.
+    expect(
+      api.calls.filter(({ path }) => path === `${BASE}/${TONE.document_id}`),
+    ).toHaveLength(1);
     // Once its notice is closed, nothing is left of the place.
     await user.click(own.getByRole("button", { name: "알림 닫기" }));
     await waitFor(() =>
