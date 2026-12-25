@@ -9,7 +9,7 @@ import {
   remoteSaid,
   workflowsPermissionRefused,
 } from "./git-push.ts";
-import { startPushedRepositories } from "./testing/pushed-repository.ts";
+import { startPushedRepositories } from "./test-support/pushed-repository.ts";
 
 const MAIN = "refs/heads/main";
 const ROUTED = "http://127.0.0.1:1/packages/npm/a\n";
@@ -88,7 +88,7 @@ describe("remoteSaid", () => {
 
 let served: Awaited<ReturnType<typeof startPushedRepositories>>;
 beforeAll(async () => {
-  served = await startPushedRepositories();
+  served = await startPushedRepositories(inProcessPushScanner);
 });
 afterAll(async () => {
   await served.stop();

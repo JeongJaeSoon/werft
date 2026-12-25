@@ -22,6 +22,7 @@ import {
   type PullRequestWorldOptions,
   pullRequestWorld,
   RECORDED,
+  receiptId,
   refusalOf,
   SESSION,
   UNTRACED_SESSIONS,
@@ -807,7 +808,7 @@ describe("the gate", () => {
     world.failing = true;
     expect(await refusalOf(open(world))).toEqual({
       code: "BACKEND_UNAVAILABLE",
-      details: { refusal: "forge_failed", receipt_id: "receipt-1" },
+      details: { refusal: "forge_failed", receipt_id: receiptId(1) },
     });
   });
 });

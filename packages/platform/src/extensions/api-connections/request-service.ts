@@ -1,4 +1,3 @@
-import type { EgressDestinationNetwork } from "@werft-ai/contracts";
 import { OutsideError } from "@werft-ai/runtime-core";
 import { judgeEntryRequest } from "@werft-ai/system/entry-rules";
 import { GitHubGateError } from "../../github/ports/github-gate.ts";
@@ -137,7 +136,7 @@ export type ApiConnectionRefusal =
 
 /** A GitHub API a session goes to in the App's name. */
 export type SessionGitHubApi = {
-  network: EgressDestinationNetwork;
+  network: "public" | "private";
   /**
    * Null for api.github.com. An Enterprise Server's API stands under this
    * path of a host that also serves git and people, so there nothing else is

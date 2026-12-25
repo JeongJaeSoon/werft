@@ -5,6 +5,7 @@ import {
   type GitPushInput,
   type GitPushResult,
   isScanSettingsFile,
+  OutsideError,
   type Pushable,
   type PushReceivable,
   type PushRemote,
@@ -44,12 +45,7 @@ const EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
 /** A tag can name a tag. Nobody makes more of them than this on purpose. */
 const MAX_TAGS_DEEP = 10;
 
-/** Ends a push with an answer of its own. */
-class Refused extends Error {
-  constructor(readonly result: Extract<GitPushResult, { status: "refused" }>) {
-    super(result.detail);
-  }
-}
+type Refused = Extract<GitPushResult, { status: "refused" }>;
 
 /**
  * The git under a session's push: a throwaway bare repository that takes the
@@ -234,32 +230,33 @@ export function createGitPusher(options: {
           );
         }
         if (input.object !== null) {
-          await check(git, input, input.object, remote);
+          const refusal = await check(git, input, input.object, remote);
+          if (refusal !== null) return refusal;
         }
         if (!(await input.stillAllowed())) {
           return refused("push_failed", "the push is no longer allowed");
         }
         return await send(git, input);
       } catch (error) {
-        if (error instanceof Refused) return error.result;
+        if (error instanceof OutsideError) {
+          return refused("push_failed", error.message);
+        }
         throw error;
       }
     },
   };
 
-  /** Throws a {@link Refused} for a push that may not bring `object` to `ref`. */
+  /** Why the push may not bring `object` to `ref`; null when it may. */
   async function check(
     git: Git,
     input: GitPushInput,
     object: string,
     remote: ReturnType<typeof parseLsRemote>,
-  ): Promise<void> {
+  ): Promise<Refused | null> {
     const { commit, tags } = await peeled(git, object);
     const toTag = input.ref.startsWith("refs/tags/");
     if (commit === null || (tags.length > 0 && !toTag)) {
-      throw new Refused(
-        refused("not_a_commit", "the pushed object names no commit"),
-      );
+      return refused("not_a_commit", "the pushed object names no commit");
     }
     // By the remote's own word too: which branch it is can change meanwhile.
     const toDefault =
@@ -299,11 +296,9 @@ export function createGitPusher(options: {
       onDefault === null &&
       onBefore === null
     ) {
-      throw new Refused(
-        refused(
-          "unrelated_history",
-          "the pushed commit shares no history with the repository",
-        ),
+      return refused(
+        "unrelated_history",
+        "the pushed commit shares no history with the repository",
       );
     }
 
@@ -322,22 +317,19 @@ export function createGitPusher(options: {
         { outputLimitBytes: MAX_LISTED_BYTES },
       );
       if (!whole(changed)) {
-        throw new Refused(
-          refused(
-            "secret_check_unfinished",
-            "the changed files could not be listed",
-          ),
+        return refused(
+          "secret_check_unfinished",
+          "the changed files could not be listed",
         );
       }
       const settings = changed.stdout.split("\0").filter(isScanSettingsFile);
       if (settings.length > 0) {
-        throw new Refused({
-          ...refused(
-            "scan_settings_changed",
-            `${settings.length} files set what the secret check looks for`,
-          ),
-          files: await namesShown(input, settings),
-        });
+        return await refusedFor(
+          input,
+          settings,
+          "scan_settings_changed",
+          `${settings.length} files set what the secret check looks for`,
+        );
       }
     }
 
@@ -362,25 +354,22 @@ export function createGitPusher(options: {
       { outputLimitBytes: MAX_LISTED_BYTES },
     );
     if (!whole(added)) {
-      throw new Refused(
-        refused(
-          "push_failed",
-          "the new commits could not be read for the internal address check",
-        ),
+      return refused(
+        "push_failed",
+        "the new commits could not be read for the internal address check",
       );
     }
     const files = filesAddingInternalRoute(added.stdout, internalRoute);
     if (files.length > 0) {
-      throw new Refused({
-        ...refused(
-          "internal_registry_address",
-          `${files.length} files add an internal registry address`,
-        ),
-        files: await namesShown(input, files),
-      });
+      return await refusedFor(
+        input,
+        files,
+        "internal_registry_address",
+        `${files.length} files add an internal registry address`,
+      );
     }
 
-    await checkSecrets(git, input, { commit, tags, defaultTip, before });
+    return await checkSecrets(git, input, { commit, tags, defaultTip, before });
   }
 
   async function checkSecrets(
@@ -392,7 +381,7 @@ export function createGitPusher(options: {
       defaultTip: string | null;
       before: string | null;
     },
-  ): Promise<void> {
+  ): Promise<Refused | null> {
     const { commit, tags, defaultTip, before } = push;
     // As the default branch has it: one this push brings lets nothing by.
     const ignored =
@@ -404,11 +393,9 @@ export function createGitPusher(options: {
           );
     // Cut off, its last line could name another place than was written.
     if (ignored?.truncated === true) {
-      throw new Refused(
-        refused(
-          "secret_check_unfinished",
-          "the default branch's ignore file could not be read whole",
-        ),
+      return refused(
+        "secret_check_unfinished",
+        "the default branch's ignore file could not be read whole",
       );
     }
     const look = (not: readonly string[]) =>
@@ -439,37 +426,37 @@ export function createGitPusher(options: {
       secrets = await look([...tips, "--glob=refs/push/branches/*"]);
     }
     if (secrets.status === "unfinished") {
-      throw new Refused(refused("secret_check_unfinished", secrets.detail));
+      return refused("secret_check_unfinished", secrets.detail);
     }
     if (secrets.status === "found") {
-      throw new Refused({
+      return {
         ...refused(
           "secret_found",
           `the push holds ${secrets.total} secrets or secret files`,
         ),
         files: secrets.files,
-      });
+      };
     }
+    return null;
   }
 
-  /** File names as an answer may carry them. */
-  async function namesShown(
+  /** A refusal for `files`, whose names may hold a secret themselves. */
+  async function refusedFor(
     { directory }: GitPushInput,
     files: readonly string[],
-  ): Promise<string[]> {
+    refusal: Refused["refusal"],
+    detail: string,
+  ): Promise<Refused> {
     const names = await withheldNames(files.slice(0, MAX_PUSH_REFUSAL_FILES), {
       directory,
       scanner: options.scanner,
     });
-    if (names === null) {
-      throw new Refused(
-        refused(
+    return names === null
+      ? refused(
           "secret_check_unfinished",
           "the names of the files could not be checked",
-        ),
-      );
-    }
-    return names;
+        )
+      : { ...refused(refusal, detail), files: names };
   }
 }
 
@@ -482,8 +469,9 @@ type Run = (
 /** Ends the push when a fetch it cannot be judged without failed. */
 function got(what: string, result: GitCommandResult): void {
   if (result.exitCode !== 0) {
-    throw new Refused(
-      refused("push_failed", `git fetch of ${what} exited ${result.exitCode}`),
+    throw new OutsideError(
+      "git",
+      `git fetch of ${what} exited ${result.exitCode}`,
     );
   }
 }
@@ -598,10 +586,7 @@ export function workflowsPermissionRefused(stdout: string): boolean {
 const whole = (result: GitCommandResult) =>
   result.exitCode === 0 && result.truncated !== true;
 
-function refused(
-  refusal: Extract<GitPushResult, { status: "refused" }>["refusal"],
-  detail: string,
-): Extract<GitPushResult, { status: "refused" }> {
+function refused(refusal: Refused["refusal"], detail: string): Refused {
   return { status: "refused", refusal, detail };
 }
 

@@ -2,8 +2,11 @@ import { randomBytes } from "node:crypto";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import type { GitPushResult, PushScanResult } from "@werft-ai/platform";
-import { inProcessPushScanner } from "@werft-ai/platform/testing/push-scan";
+import type {
+  GitPushResult,
+  PushScanner,
+  PushScanResult,
+} from "@werft-ai/platform";
 import { defaultGitRunner, type GitCommandResult } from "@werft-ai/system";
 import {
   commitAll,
@@ -31,8 +34,18 @@ export type PushOptions = {
   beforeSend?: () => Promise<unknown>;
 };
 
-/** Served repositories, each with a copy to work in that `push` pushes from. */
-export async function startPushedRepositories() {
+/**
+ * Served repositories, each with a copy to work in that `push` pushes from.
+ * `scannerFor` makes the scanner of a push: the platform's in-process one,
+ * which only a test itself may import.
+ */
+export async function startPushedRepositories(
+  scannerFor: (state: {
+    secrets: readonly string[];
+    scanned: string[];
+    answer?: (names: readonly string[]) => PushScanResult | undefined;
+  }) => PushScanner,
+) {
   const root = await mkdtemp(join(tmpdir(), "pushed-repository-"));
   const server = await startGitHttpServer({ push: true });
   let made = 0;
@@ -121,7 +134,7 @@ export async function startPushedRepositories() {
         await writePushedPack(work, pack, objects, has);
         const scanned: string[] = [];
         const pusher = createGitPusher({
-          scanner: inProcessPushScanner({
+          scanner: scannerFor({
             secrets: [planted, ...(options.secrets ?? [])],
             scanned,
             ...(options.answer === undefined ? {} : { answer: options.answer }),

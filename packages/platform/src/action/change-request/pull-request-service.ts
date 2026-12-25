@@ -547,9 +547,9 @@ export function createPullRequestService(
         // whether or not this lands, so a failure is only logged.
         if (!opened.created) {
           await forge
-            .updatePullRequest(opened.number, {
-              edit: (current) => withPullRequestTail(current, tail),
-            })
+            .updatePullRequest(opened.number, {}, (current) =>
+              withPullRequestTail(current, tail),
+            )
             .catch((error: unknown) => {
               logger.warn("Pull request tail not updated", {
                 session_id: sessionId,
@@ -617,7 +617,7 @@ export function createPullRequestService(
       // A title or a state alone leaves the body; content writes it whole.
       const rewrites = body.body !== undefined || hasStructuredFields(body);
       let after: ForgePullRequest;
-      let written: Awaited<ReturnType<typeof bodyFor>> | null = null;
+      let written: Awaited<ReturnType<typeof bodyFor>> | undefined;
       try {
         if (rewrites) {
           const source = await sourceAt(
@@ -629,13 +629,17 @@ export function createPullRequestService(
           written = await bodyFor(forge, source, body, await tailFor(source));
         }
         await call.recheck();
-        after = await forge.updatePullRequest(number, {
-          ...(written === null ? {} : { edit: () => written?.body ?? "" }),
-          ...(body.title === undefined
-            ? {}
-            : { title: cleanTitle(body.title, redact) }),
-          ...(body.state === undefined ? {} : { state: body.state }),
-        });
+        const content = written?.body;
+        after = await forge.updatePullRequest(
+          number,
+          {
+            ...(body.title === undefined
+              ? {}
+              : { title: cleanTitle(body.title, redact) }),
+            ...(body.state === undefined ? {} : { state: body.state }),
+          },
+          content === undefined ? undefined : () => content,
+        );
       } catch (error) {
         // A reopen GitHub refuses (its branch is gone, or the branch has
         // another open pull request) lands here too.

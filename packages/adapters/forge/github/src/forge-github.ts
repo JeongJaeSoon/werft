@@ -492,7 +492,7 @@ export function createGitHubConnection(
         }
         return { statuses, rateLimit };
       },
-      async updatePullRequest(number, { edit, title, state }) {
+      async updatePullRequest(number, { title, state }, edit) {
         return await call("pull request update", async () => {
           const at = { ...target, pull_number: number, headers };
           const { data } = await client.request(

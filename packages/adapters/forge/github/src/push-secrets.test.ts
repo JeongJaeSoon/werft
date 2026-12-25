@@ -1,11 +1,12 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { inProcessPushScanner } from "@werft-ai/platform/testing/push-scan";
 import type { GitCommandResult } from "@werft-ai/system";
 import { parseChanges, parseCommits, parseIgnored } from "./push-secrets.ts";
-import { startPushedRepositories } from "./testing/pushed-repository.ts";
+import { startPushedRepositories } from "./test-support/pushed-repository.ts";
 
 let served: Awaited<ReturnType<typeof startPushedRepositories>>;
 beforeAll(async () => {
-  served = await startPushedRepositories();
+  served = await startPushedRepositories(inProcessPushScanner);
 });
 afterAll(async () => {
   await served.stop();

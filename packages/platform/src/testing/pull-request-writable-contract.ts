@@ -69,11 +69,9 @@ export function describePullRequestWritableContract(make: MakeForgeSubject) {
         await make();
       const number = await openPullRequest(await newBranch());
       const seen: string[] = [];
-      await api.updatePullRequest(number, {
-        edit: (current) => {
-          seen.push(current);
-          return `${current}\n\ntail`;
-        },
+      await api.updatePullRequest(number, {}, (current) => {
+        seen.push(current);
+        return `${current}\n\ntail`;
       });
       expect(seen).toEqual(["What the session did."]);
       expect(pullRequestOnForge(number)).toMatchObject({
@@ -107,13 +105,13 @@ export function describePullRequestWritableContract(make: MakeForgeSubject) {
       ).toMatchObject({ number, state: "open", closedAt: null });
     });
 
-    test("a merged pull request is not closed, and the refusal throws ForgeCredentialError", async () => {
+    test("a merged pull request does not reopen, and the refusal throws ForgeCredentialError", async () => {
       const { api, newBranch, openPullRequest, settleOnForge } = await make();
       const number = await openPullRequest(await newBranch());
       settleOnForge(number, "merged");
       expect(
         await api
-          .updatePullRequest(number, { state: "closed" })
+          .updatePullRequest(number, { state: "open" })
           .catch((error: unknown) => error),
       ).toBeInstanceOf(ForgeCredentialError);
     });

@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { pullRequestNumberSchema } from "../github/github-repository.ts";
 import {
   receiptIdSchema,
   sessionIdParamsSchema,
@@ -119,13 +120,6 @@ function checkContent(value: PullRequestContentInput, ctx: z.RefinementCtx) {
     });
   }
 }
-
-/** GitHub numbers a repository's pull requests within a 32-bit integer. */
-export const pullRequestNumberSchema = z
-  .number()
-  .int()
-  .positive()
-  .max(2_147_483_647);
 
 /** `/v1/sessions/{id}/pull-requests/{number}` and what is under it. */
 export const pullRequestParamsSchema = sessionIdParamsSchema.extend({

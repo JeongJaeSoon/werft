@@ -1,10 +1,9 @@
 import { useQuery } from "@tanstack/react-query";
 import { isApiError } from "@werft-ai/client";
-import {
-  SESSION_PUSH_UPDATE_REASON_VALUES,
-  type SessionDetail,
-  type SessionPush,
-  type SessionPushUpdateReason,
+import type {
+  SessionDetail,
+  SessionPush,
+  SessionPushUpdateReason,
 } from "@werft-ai/contracts";
 import { sessionPushesQuery } from "@werft-ai/core";
 import { useWerft } from "@werft-ai/react";
@@ -42,7 +41,7 @@ const UPDATE_REASON_KEY = {
 } as const satisfies Record<SessionPushUpdateReason, MessageKey>;
 
 const isUpdateReason = (reason: string): reason is SessionPushUpdateReason =>
-  (SESSION_PUSH_UPDATE_REASON_VALUES as readonly string[]).includes(reason);
+  Object.hasOwn(UPDATE_REASON_KEY, reason);
 
 /** Pushes by repository and ref, newest group first, each newest first. */
 function groupsOf(pushes: readonly SessionPush[]): [string, SessionPush[]][] {

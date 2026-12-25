@@ -89,10 +89,10 @@ export interface GitHubWorkStore
 }
 
 /**
- * GitHub work a session asks for beyond push and pull requests: dispatching an allow-listed workflow, reading a run,
- * rerunning one the platform dispatched, reviewing a pull request. Each goes
- * through the gate, which decides and issues; this service calls GitHub and
- * writes the receipt. Neither a receipt nor a log keeps dispatch inputs, a
+ * GitHub work a session asks for beyond push and pull requests: dispatching
+ * an allow-listed workflow, rerunning one the platform dispatched, reviewing
+ * a pull request. Each goes through the gate, which decides and issues; this
+ * service calls GitHub and writes the receipt. Neither a receipt nor a log keeps dispatch inputs, a
  * review's body or GitHub's error text.
  */
 export function createGitHubWorkService(deps: {

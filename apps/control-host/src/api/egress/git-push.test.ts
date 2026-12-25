@@ -99,6 +99,8 @@ type Session = {
   scan: NonNullable<Parameters<typeof inProcessPushScanner>[0]>;
   /** What the disk has room for; all of it when null. */
   room: number | null;
+  /** The repository is on github.com, not on an Enterprise Server. */
+  githubCom: boolean;
 };
 
 type Push = ReturnType<typeof createSessionPush>;
@@ -186,6 +188,7 @@ async function session(
     unwritten: null,
     scan: {},
     room: null,
+    githubCom: true,
     ...change,
   };
   const directory = join(root, name);
@@ -245,8 +248,9 @@ async function session(
     // The fake serves on localhost; workflows run on github.com only.
     connections: (id, role) => {
       const found = connect(id, role);
+      const { githubCom } = settings;
       return found?.kind === "fixed"
-        ? { ...found, connection: { ...found.connection, githubCom: true } }
+        ? { ...found, connection: { ...found.connection, githubCom } }
         : found;
     },
     store: {
@@ -831,6 +835,13 @@ describe("a session's own git push", () => {
       expect((await own.remote())[TOPIC]).toBe(theirs);
     });
 
+    test("to a GitHub Enterprise Server", async () => {
+      const own = await session({ githubCom: false });
+      const commit = await own.commit({ "a.txt": "a\n" });
+      expect((await own.gitPush(`HEAD:${TOPIC}`)).code).toBe(0);
+      expect((await own.remote())[TOPIC]).toBe(commit);
+    });
+
     test("of any number of branches", async () => {
       const own = await session();
       const commit = await own.commit({ "a.txt": "a\n" });
@@ -952,6 +963,21 @@ describe("a session's own git push", () => {
         change: { git: workflowRefused },
         ends: { refusal: "push_failed", reasonCode: "workflows_both_off" },
         said: "no workflows permission (workflows_both_off)",
+      },
+      {
+        name: "a workflow file, with workflows off in the agent's settings alone",
+        change: {
+          git: workflowRefused,
+          ceiling: { ...GITHUB_CEILING_NONE, workflows: true },
+        },
+        ends: { refusal: "push_failed", reasonCode: "workflows_off" },
+        said: "workflows_off",
+      },
+      {
+        name: "a workflow file, with workflows off in the workspace alone",
+        change: { git: workflowRefused, workflows: true },
+        ends: { refusal: "push_failed", reasonCode: "workflows_ceiling_off" },
+        said: "workflows_ceiling_off",
       },
       {
         name: "a workflow file GitHub refuses, with workflows on",

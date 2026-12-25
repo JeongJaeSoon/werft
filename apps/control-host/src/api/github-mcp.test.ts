@@ -8,6 +8,7 @@ import {
   test,
 } from "bun:test";
 import {
+  createHash,
   createHmac,
   generateKeyPairSync,
   randomBytes,
@@ -34,12 +35,11 @@ import {
   createPostgresMcpEgressStore,
   createPostgresMemberStore,
   createPostgresPullRequests,
-  createPostgresPushIntents,
-  createPostgresPushRequests,
+  createPostgresSessionAttributionStore,
+  createPostgresSessionPushes,
   createPostgresSessionUnitOfWork,
   createPostgresWorkerPendingStore,
   createPostgresWorkerUnitOfWork,
-  settleTurnPushIntents,
   turnRowPlace,
 } from "@werft-ai/db";
 import { fixtureAgent } from "@werft-ai/db/testing/fixture-agent";
@@ -58,9 +58,7 @@ import {
   createAuthorizationPolicy,
   createGitHubGate,
   createGitHubMcpServer,
-  createGitHubWorkService,
   createPullRequestService,
-  createPushRequestService,
   createWerftMcpServer,
   createWorkerGateway,
   emptyPermissionPolicy,
@@ -78,6 +76,11 @@ import {
   werftMcpToolNames,
 } from "@werft-ai/platform";
 import { acceptAllCheckpoints } from "@werft-ai/platform/testing/checkpoints";
+import {
+  HEAD,
+  PUSHED,
+  pullRequestWorld,
+} from "@werft-ai/platform/testing/pull-request-world";
 import { approvalInputHash } from "@werft-ai/runtime-core";
 import { REDACTED, sanitizeText } from "@werft-ai/system";
 import { type FakeGitHub, startFakeGitHub } from "@werft-ai/testkit";
@@ -152,11 +155,25 @@ const settings = (
   actions_allow: [],
 });
 
+const unused = async (): Promise<never> => {
+  throw new Error("not used");
+};
+/** The services no call here reaches. */
+const unusedServices = {
+  githubWork: {
+    dispatch: unused,
+    hasBranch: unused,
+    rerun: unused,
+    review: unused,
+  },
+  attachments: { list: unused, attach: unused },
+};
+
 let client: PGlite;
 let db: PgliteDatabase<typeof schema>;
 let serve: (request: Request) => Promise<Response>;
 let gateway: ReturnType<typeof createWorkerGateway>;
-let pushes: Array<{ actor: PushActor; sessionId: string }>;
+let opens: Array<{ actor: PushActor; sessionId: string }>;
 /** What the GitHub gate was asked for by the repository route. */
 let clones: Array<{ purpose: string }>;
 let werftParts: WerftMcpPart[];
@@ -169,7 +186,7 @@ let realServices:
 beforeEach(async () => {
   client = await migratedPGlite();
   db = drizzle(client, { schema });
-  pushes = [];
+  opens = [];
   clones = [];
   realServices = null;
   const authorization = createAuthorizationPolicy({
@@ -188,9 +205,6 @@ beforeEach(async () => {
       lookAroundTargets: async () => "unchecked",
       waitReader: {
         readToArm: async () => {
-          throw new Error("not used");
-        },
-        judgeReads: async () => {
           throw new Error("not used");
         },
       },
@@ -221,9 +235,6 @@ beforeEach(async () => {
       leaseTtlMs: 60_000,
     },
   });
-  const unused = async (): Promise<never> => {
-    throw new Error("not used");
-  };
   serve = createEgressAuthorizer({
     gateway,
     logger: createLogger({ sinks: [] }),
@@ -242,34 +253,16 @@ beforeEach(async () => {
         authorization,
         services: (bound) =>
           realServices?.(bound) ?? {
-            pushRequests: {
-              create: unused,
-              get: unused,
-              snapshot: unused,
-              requestIntent: async (actor, sessionId) => {
-                pushes.push({ actor, sessionId });
-                return { status: "unavailable" } as never;
-              },
-            },
+            ...unusedServices,
             pullRequests: {
-              schedule: unused,
-              open: unused,
-              read: unused,
+              open: async (actor, sessionId) => {
+                opens.push({ actor, sessionId });
+                return {} as never;
+              },
               update: unused,
               comment: unused,
-              setState: unused,
               merge: unused,
             },
-            githubWork: {
-              dispatch: unused,
-              getRun: unused,
-              ciStatus: unused,
-              hasBranch: unused,
-              readPullRequest: unused,
-              rerun: unused,
-              review: unused,
-            },
-            attachments: { list: unused, attach: unused },
           },
       }),
     },
@@ -409,7 +402,7 @@ async function seeded(
     },
   );
   const token = claim.runtime_config.mcp_servers?.[0]?.access.token;
-  // request_push is an intent of the running turn: give the attempt one.
+  // A call is judged on who asked for the running turn: give the attempt one.
   await db
     .update(schema.turns)
     .set({ status: "running", attemptId: claim.attempt_id })
@@ -485,18 +478,11 @@ describe("the built-in github MCP server on stored rows", () => {
     ]);
     expect(claim.runtime_config.tools).toEqual([
       "Read",
-      "mcp__github__request_push",
+      // A release pin's actions runs nothing directly (94S-2406).
       "mcp__github__open_pull_request",
-      "mcp__github__get_push_request",
-      "mcp__github__get_pull_request",
       "mcp__github__update_pull_request",
       "mcp__github__comment_pull_request",
-      "mcp__github__close_pull_request",
-      "mcp__github__reopen_pull_request",
       "mcp__github__merge_pull_request",
-      // A release pin's actions runs nothing directly (94S-2406).
-      "mcp__github__get_workflow_run",
-      "mcp__github__get_ci_status",
       "mcp__github__list_repositories",
       "mcp__github__attach_repository",
     ]);
@@ -542,33 +528,43 @@ describe("the built-in github MCP server on stored rows", () => {
     });
   });
 
-  test("a checkpoint made before get_pull_request was added still restores", async () => {
-    const { claim } = await seeded({ github: settings({ actions: true }) });
+  test("a checkpoint made with the tools of an earlier version still restores", async () => {
+    const { claim } = await seeded({ github: settings({ workflows: true }) });
     const current = claim.runtime_config;
-    expect(claim.restore_runtime_configs?.[0]).toMatchObject({
-      tools: ["Read"],
-    });
-    // Nor any tool added after it.
-    expect(claim.restore_runtime_configs).toContainEqual({
-      ...current,
-      tools: current.tools.filter(
-        (tool) =>
-          tool !== "mcp__github__get_pull_request" &&
-          tool !== "mcp__github__get_ci_status",
-      ),
-    });
-  });
-
-  test("a checkpoint made before get_ci_status was added still restores (94S-2398)", async () => {
-    const { claim } = await seeded({ github: settings({ actions: true }) });
-    const current = claim.runtime_config;
-    expect(current.tools).toContain("mcp__github__get_ci_status");
-    expect(claim.restore_runtime_configs).toContainEqual({
-      ...current,
-      tools: current.tools.filter(
-        (tool) => tool !== "mcp__github__get_ci_status",
-      ),
-    });
+    expect(current.tools.join()).not.toMatch(
+      /request_push|get_|close_|reopen_/,
+    );
+    // The lists of each version since the oldest checkpoint there can be.
+    const first = [
+      "request_push",
+      "open_pull_request",
+      "get_push_request",
+      "update_pull_request",
+      "comment_pull_request",
+      "close_pull_request",
+      "reopen_pull_request",
+      "merge_pull_request",
+      "get_workflow_run",
+      "list_repositories",
+      "attach_repository",
+    ];
+    for (const added of [
+      [],
+      ["get_pull_request"],
+      ["get_pull_request", "get_ci_status"],
+    ]) {
+      const { tools: _tools, ...unchanged } = current;
+      const had = claim.restore_runtime_configs?.find(
+        ({ tools }) => tools.length === 1 + first.length + added.length,
+      );
+      expect(had).toMatchObject(unchanged);
+      expect([...(had?.tools ?? [])].sort()).toEqual(
+        [
+          "Read",
+          ...[...first, ...added].map((tool) => `mcp__github__${tool}`),
+        ].sort(),
+      );
+    }
   });
 
   test("a checkpoint made while an old pin's actions still ran workflows restores (94S-2406)", async () => {
@@ -582,18 +578,18 @@ describe("the built-in github MCP server on stored rows", () => {
     expect(before?.mcp_servers).toEqual(current.mcp_servers);
   });
 
-  test("beside a retired catalog server, the configs a claim offers are today's only, none with that server", async () => {
+  test("beside a retired catalog server, no config a claim offers has that server", async () => {
     const { claim } = await seeded({ remote: true });
-    expect(
-      claim.restore_runtime_configs?.map((config) => [
-        config.mcp_servers?.map((server) => server.name),
-        config.tools.includes("mcp__github__get_pull_request"),
-        config.tools.some((tool) => tool.startsWith("mcp__github__")),
-      ]),
-    ).toEqual([
-      [undefined, false, false],
-      [["github"], false, true],
-    ]);
+    const offered = claim.restore_runtime_configs ?? [];
+    expect(offered.length).toBeGreaterThan(1);
+    for (const config of offered) {
+      const github = config.tools.some((tool) =>
+        tool.startsWith("mcp__github__"),
+      );
+      expect(config.mcp_servers?.map((server) => server.name)).toEqual(
+        github ? ["github"] : undefined,
+      );
+    }
   });
 
   test("a release without GitHub settings attaches no server", async () => {
@@ -625,14 +621,9 @@ describe("the built-in github MCP server on stored rows", () => {
         listed.body as { result: { tools: Array<{ name: string }> } }
       ).result.tools.map((tool) => tool.name),
     ).toEqual([
-      "request_push",
       "open_pull_request",
-      "get_push_request",
-      "get_pull_request",
       "update_pull_request",
       "comment_pull_request",
-      "close_pull_request",
-      "reopen_pull_request",
       "merge_pull_request",
       "list_repositories",
       "attach_repository",
@@ -650,12 +641,12 @@ describe("the built-in github MCP server on stored rows", () => {
       jsonrpc: "2.0",
       id: 2,
       method: "tools/call",
-      params: { name: "request_push", arguments: {} },
+      params: { name: "open_pull_request", arguments: { head: "fix/it" } },
     });
     expect(called.status).toBe(200);
-    expect(pushes).toHaveLength(1);
-    expect(pushes[0]?.sessionId).toBe(claim.session_id);
-    expect(pushes[0]?.actor.caller.actor).toMatchObject({
+    expect(opens).toHaveLength(1);
+    expect(opens[0]?.sessionId).toBe(claim.session_id);
+    expect(opens[0]?.actor.caller.actor).toMatchObject({
       principal: { kind: "user", id: userId },
       userId,
       agentId,
@@ -666,7 +657,10 @@ describe("the built-in github MCP server on stored rows", () => {
   // that skips that stage and calls the server is held to the same records.
   describe("a merge in a session whose engine asks a person", () => {
     const MERGE = "mcp__github__merge_pull_request";
-    const args = (id: string) => ({ push_request_id: id });
+    const args = (id: string) => ({
+      number: 7,
+      commit_sha: createHash("sha1").update(id).digest("hex"),
+    });
     const merge = (token: unknown, id: string) =>
       relay(token, {
         jsonrpc: "2.0",
@@ -1905,101 +1899,47 @@ describe("the built-in github MCP server in a session a routine opened", () => {
     return { routineId, runId, workspaceId: session.workspaceId };
   }
 
-  // The services as the server makes them, over the stored rows, with a
-  // checkpoint the push can read.
-  function realPushPath() {
-    const intents = createPostgresPushIntents(db);
-    let service: ReturnType<typeof createPushRequestService> | null = null;
-    realServices = (bound) => {
-      const unused = async (): Promise<never> => {
-        throw new Error("not used");
-      };
-      service = createPushRequestService({
-        authorization: bound,
-        store: createPostgresPushRequests(db),
-        intents,
-        source: {
-          readPushSource: async () => ({
-            status: "ready",
-            gitCommit: "a".repeat(40),
-            revision: 1,
-          }),
-          readPushSourceAt: async () => ({
-            status: "ready",
-            gitCommit: "a".repeat(40),
-            revision: 1,
-          }),
-        },
-        catalog,
-      });
-      return {
-        pushRequests: service,
-        pullRequests: {
-          schedule: createPullRequestService({
-            authorization: bound,
-            store: createPostgresPullRequests(db),
-            catalog,
-            gate: { grant: async () => null } as never,
-            branches: undefined as never,
-            redact: (line) => line,
-            attribution: {
-              attribution: async () => null,
-              requesterOfPushRequest: async () => null,
-            } as never,
-            consoleOrigin: null,
-            logger: { warn() {} },
-          }).schedule,
-          open: unused,
-          read: unused,
-          update: unused,
-          comment: unused,
-          setState: unused,
-          merge: unused,
-        },
-        githubWork: {
-          dispatch: unused,
-          getRun: unused,
-          ciStatus: unused,
-          hasBranch: unused,
-          readPullRequest: unused,
-          rerun: unused,
-          review: unused,
-        },
-        attachments: { list: unused, attach: unused },
-      };
-    };
-    return {
-      intents,
-      /** The turn ends with a checkpoint, and the runner makes the request. */
-      async finishTurn(sessionId: string) {
-        const [turn] = await db
-          .select({ id: schema.turns.id })
-          .from(schema.turns)
-          .where(eq(schema.turns.sessionId, sessionId));
-        if (turn === undefined) throw new Error("no turn");
-        await db.transaction((tx) =>
-          // Every intent here is pinned, so no thread is told of an ended one.
-          settleTurnPushIntents(
-            tx as never,
-            { enqueueEndedIntentNotices: async () => {} } as never,
-            { turnRowId: turn.id, completedRevision: 1 },
-          ),
-        );
-        const job = await intents.claimNext(60_000);
-        if (job === null) throw new Error("no pinned intent");
-        if (service === null) throw new Error("no service");
-        return service.createFromIntent(job);
+  /**
+   * Opens a pull request over the stored rows, from a branch the session
+   * pushed to a GitHub in memory.
+   */
+  async function openPullRequest(world: Awaited<ReturnType<typeof seeded>>) {
+    const [session] = await db
+      .select({ ownerId: schema.sessions.ownerId })
+      .from(schema.sessions)
+      .where(eq(schema.sessions.id, world.claim.session_id));
+    if (session === undefined) throw new Error("no session");
+    await createPostgresSessionPushes(db).begin({
+      ownerId: session.ownerId,
+      sessionId: world.claim.session_id,
+      turnId: "1",
+      actor: {
+        principal: { kind: "user", id: world.userId },
+        actor_user_id: world.userId,
+        agent_id: world.agentId,
       },
-    };
-  }
-
-  const requestPush = (token: unknown) =>
-    relay(token, {
+      requestId: randomUUID(),
+      repositoryId: "app",
+      policyApproval: null,
+      policyFields: null,
+      command: { ref: `refs/heads/${HEAD}`, previous: null, commit: PUSHED },
+    });
+    realServices = (bound) => ({
+      ...unusedServices,
+      pullRequests: pullRequestWorld({
+        authorization: bound,
+        store: createPostgresPullRequests(db),
+      }).service,
+    });
+    const { status, body } = await relay(world.token, {
       jsonrpc: "2.0",
       id: 7,
       method: "tools/call",
-      params: { name: "request_push", arguments: {} },
+      params: { name: "open_pull_request", arguments: { head: HEAD } },
     });
+    expect(status).toBe(200);
+    return JSON.stringify(body);
+  }
 
   const receiptsOf = async (operation: string) =>
     (
@@ -2015,144 +1955,42 @@ describe("the built-in github MCP server in a session a routine opened", () => {
       actor: actor as Record<string, unknown> | null,
     }));
 
-  test("a push and the pull request that follows it go through the server's verdict as the routine's installation, and the records name the routine", async () => {
-    const world = await seeded();
-    const { routineId, runId } = await routineOpened(world);
-    const path = realPushPath();
-    const asked = await requestPush(world.token);
-    expect(asked.status).toBe(200);
-    expect(JSON.stringify(asked.body)).toContain("deferred");
-    const [intent] = await db.select().from(schema.pushIntents);
-    expect(intent?.actor).toMatchObject({
-      principal: { kind: "installation" },
-      actor_user_id: null,
-      agent_id: world.agentId,
+  for (const startedByPerson of [false, true]) {
+    test(`a pull request of a routine's turn is opened as the routine's installation, and the records name the routine${startedByPerson ? ", in a thread a person opened too" : ""}`, async () => {
+      const world = await seeded();
+      const { routineId, runId } = await routineOpened(world, {
+        kind: "routine",
+        startedByPerson,
+      });
+      expect(await openPullRequest(world)).toContain("pull/7");
+      const [call] = await receiptsOf("call_mcp");
+      expect(call?.result).toMatchObject({
+        tool: "open_pull_request",
+        routine_id: routineId,
+        routine_run_id: runId,
+      });
+      const [opened] = await receiptsOf("open_pull_request");
+      expect(opened?.result).toMatchObject({ verdict: "allow", number: 7 });
+      expect(opened?.actor).toMatchObject({
+        principal: { kind: "installation" },
+        actor_user_id: null,
+        agent_id: world.agentId,
+      });
     });
-    const scheduled = await relay(world.token, {
-      jsonrpc: "2.0",
-      id: 8,
-      method: "tools/call",
-      params: {
-        name: "open_pull_request",
-        arguments: { push_intent_id: intent?.id, title: "Weekly report" },
-      },
-    });
-    expect(JSON.stringify(scheduled.body)).toContain("scheduled");
+  }
 
-    expect(await path.finishTurn(world.claim.session_id)).toBe("requested");
-    const [request] = await db.select().from(schema.pushRequests);
-    expect(request).toMatchObject({
-      state: "approved",
-      approvalBasis: "policy",
-      sessionId: world.claim.session_id,
-    });
-    expect(request?.requestedBy).toMatchObject({
-      principal: { kind: "installation" },
-      agent_id: world.agentId,
-    });
-    expect(request?.pullRequestIntent).not.toBeNull();
-
-    // Every record of the write names the routine and its run.
-    const call = (await receiptsOf("call_mcp")).find(
-      ({ result }) => result.tool === "open_pull_request",
-    );
-    expect(call?.result).toMatchObject({
-      routine_id: routineId,
-      routine_run_id: runId,
-    });
-    const [pushRecord] = await receiptsOf("request_push");
-    expect(pushRecord?.result).toMatchObject({
-      verdict: "allow",
-      routine_id: routineId,
-      routine_run_id: runId,
-    });
-    expect(pushRecord?.actor).toMatchObject({
-      principal: { kind: "installation" },
-      agent_id: world.agentId,
-    });
-  });
-
-  test("a push the agent's push policy denies is refused as in any session, and the refusal names the routine", async () => {
-    const world = await seeded();
-    const { routineId, runId, workspaceId } = await routineOpened(world);
-    // The agent's saved switches: pushing to an attached repository is off.
-    await db.insert(schema.agentGitHubSettings).values({
-      agentId: world.agentId,
-      workspaceId,
-      repositories: ["app"],
-      pushApproval: false,
-      features: settings().features,
-      actionsAllow: [],
-      pushAttached: "deny",
-      updatedBy: world.userId,
-    });
-    realPushPath();
-    const asked = await requestPush(world.token);
-    expect(asked.status).toBe(200);
-    expect(JSON.stringify(asked.body)).toContain("repository_not_allowed");
-    expect(await db.select().from(schema.pushIntents)).toEqual([]);
-    const [refusal] = await receiptsOf("request_push");
-    expect(refusal?.result).toMatchObject({
-      verdict: "refuse",
-      refusal: "repository_not_allowed",
-      routine_id: routineId,
-      routine_run_id: runId,
-    });
-  });
-
-  test("a routine's turn in a thread a person opened writes as the routine's installation, not the person, and the records name the routine", async () => {
-    const world = await seeded();
-    const { routineId, runId } = await routineOpened(world, {
-      kind: "routine",
-      startedByPerson: true,
-    });
-    const path = realPushPath();
-    const asked = await requestPush(world.token);
-    expect(asked.status).toBe(200);
-    expect(JSON.stringify(asked.body)).toContain("deferred");
-    const [intent] = await db.select().from(schema.pushIntents);
-    expect(intent?.actor).toMatchObject({
-      principal: { kind: "installation" },
-      actor_user_id: null,
-      agent_id: world.agentId,
-    });
-    expect(await path.finishTurn(world.claim.session_id)).toBe("requested");
-    const [record] = await receiptsOf("request_push");
-    expect(record?.result).toMatchObject({
-      verdict: "allow",
-      routine_id: routineId,
-      routine_run_id: runId,
-    });
-    expect(record?.actor).toMatchObject({
-      principal: { kind: "installation" },
-      actor_user_id: null,
-    });
-  });
-
-  test("a push another person asked for in a session someone else started is requested in that person's name", async () => {
+  test("a pull request another person asked for in a session someone else started is opened in that person's name", async () => {
     const world = await seeded();
     const speaker = randomUUID();
     await db
       .update(schema.turns)
       .set({ requesterKind: "user", requesterId: speaker })
       .where(eq(schema.turns.sessionId, world.claim.session_id));
-    const path = realPushPath();
-    const asked = await requestPush(world.token);
-    expect(JSON.stringify(asked.body)).toContain("deferred");
-    const [intent] = await db.select().from(schema.pushIntents);
-    expect(intent?.actor).toMatchObject({
+    expect(await openPullRequest(world)).toContain("pull/7");
+    const [opened] = await receiptsOf("open_pull_request");
+    expect(opened?.actor).toMatchObject({
       principal: { kind: "user", id: speaker },
       actor_user_id: speaker,
-    });
-    expect(await path.finishTurn(world.claim.session_id)).toBe("requested");
-    const [request] = await db.select().from(schema.pushRequests);
-    expect(request?.requestedBy).toMatchObject({
-      principal: { kind: "user", id: speaker },
-      actor_user_id: speaker,
-    });
-    const [record] = await receiptsOf("request_push");
-    expect(record?.actor).toMatchObject({
-      principal: { kind: "user", id: speaker },
     });
   });
 
@@ -2175,19 +2013,16 @@ describe("the built-in github MCP server in a session a routine opened", () => {
     expect(place?.place).toBe("scheduled");
   });
 
-  test("a person's turn in a routine's session, and its push, name no routine", async () => {
+  test("a person's turn in a routine's session, and its pull request, name no routine", async () => {
     const world = await seeded();
     await routineOpened(world, { kind: "user" });
-    const path = realPushPath();
-    const asked = await requestPush(world.token);
-    expect(asked.status).toBe(200);
-    expect(JSON.stringify(asked.body)).toContain("deferred");
-    expect(await path.finishTurn(world.claim.session_id)).toBe("requested");
-    const [record] = await receiptsOf("request_push");
-    expect(record?.result).toMatchObject({ verdict: "allow" });
-    expect(record?.result).not.toHaveProperty("routine_id");
-    expect(record?.result).not.toHaveProperty("routine_run_id");
-    expect(record?.actor).toMatchObject({
+    expect(await openPullRequest(world)).toContain("pull/7");
+    const [call] = await receiptsOf("call_mcp");
+    expect(call?.result).toMatchObject({ tool: "open_pull_request" });
+    expect(call?.result).not.toHaveProperty("routine_id");
+    expect(call?.result).not.toHaveProperty("routine_run_id");
+    const [opened] = await receiptsOf("open_pull_request");
+    expect(opened?.actor).toMatchObject({
       principal: { kind: "user", id: world.userId },
     });
   });
@@ -2222,9 +2057,7 @@ describe("the built-in github MCP server in a session a routine opened", () => {
       requesterKind: "routine",
       requesterId: routineId,
     });
-    expect(JSON.stringify((await requestPush(world.token)).body)).toContain(
-      "attempt_outside_requester",
-    );
+    expect(await openPullRequest(world)).toContain("attempt_outside_requester");
     const [record] = await receiptsOf("call_mcp");
     expect(record?.actor).toBeNull();
     expect(record?.result).toMatchObject({
@@ -2253,6 +2086,13 @@ describe("the built-in github MCP server by who asked for the attempt's turns", 
       id: 1,
       method: "tools/call",
       params: { name, arguments: args },
+    });
+  const open = (token: unknown) =>
+    call(token, "open_pull_request", { head: "fix/it" });
+  const merge = (token: unknown) =>
+    call(token, "merge_pull_request", {
+      number: 7,
+      commit_sha: "a".repeat(40),
     });
   const answerOf = (answer: { body: unknown }) => JSON.stringify(answer.body);
 
@@ -2295,26 +2135,24 @@ describe("the built-in github MCP server by who asked for the attempt's turns", 
     return speaker;
   }
 
-  test("a push in a member's turn", async () => {
+  test("a pull request ina member's turn", async () => {
     const world = await asked("member");
-    await call(world.token, "request_push");
-    expect(pushes.map(({ actor }) => actor.caller.actor?.userId)).toEqual([
+    await open(world.token);
+    expect(opens.map(({ actor }) => actor.caller.actor?.userId)).toEqual([
       world.speaker,
     ]);
   });
 
-  test("a push in a guest's turn", async () => {
+  test("a pull request ina guest's turn", async () => {
     const world = await asked("guest");
-    const answer = await call(world.token, "request_push");
-    expect(pushes).toEqual([]);
+    const answer = await open(world.token);
+    expect(opens).toEqual([]);
     expect(answerOf(answer)).toContain("forbidden");
   });
 
   test("a merge in a guest's turn", async () => {
     const world = await asked("guest");
-    const answer = await call(world.token, "merge_pull_request", {
-      push_request_id: randomUUID(),
-    });
+    const answer = await merge(world.token);
     expect(answerOf(answer)).toContain("forbidden");
   });
 
@@ -2360,36 +2198,32 @@ describe("the built-in github MCP server by who asked for the attempt's turns", 
     ).toEqual(["attach_repository", "list_repositories"]);
   });
 
-  test("a push after the turn", async () => {
+  test("a pull request after the turn", async () => {
     const world = await asked("guest");
     await turnEnds(world);
-    await call(world.token, "request_push");
-    expect(pushes).toEqual([]);
+    await open(world.token);
+    expect(opens).toEqual([]);
   });
 
   test("a merge after the turn", async () => {
     const world = await asked("guest");
     await turnEnds(world);
-    const answer = await call(world.token, "merge_pull_request", {
-      push_request_id: randomUUID(),
-    });
+    const answer = await merge(world.token);
     expect(answerOf(answer)).toContain("forbidden");
   });
 
   test("a merge in the next turn", async () => {
     const world = await asked("guest");
     await turnEnds(world, "member");
-    const answer = await call(world.token, "merge_pull_request", {
-      push_request_id: randomUUID(),
-    });
+    const answer = await merge(world.token);
     expect(answerOf(answer)).toContain("forbidden");
   });
 
-  test("a push in the next turn", async () => {
+  test("a pull request inthe next turn", async () => {
     const world = await asked("guest");
     const member = await turnEnds(world, "member");
-    const answer = await call(world.token, "request_push");
-    expect(pushes.map(({ actor }) => actor.caller.actor?.userId)).not.toContain(
+    const answer = await open(world.token);
+    expect(opens.map(({ actor }) => actor.caller.actor?.userId)).not.toContain(
       member,
     );
     expect(answerOf(answer)).toContain("forbidden");
@@ -2397,10 +2231,10 @@ describe("the built-in github MCP server by who asked for the attempt's turns", 
 
   test("the record of a refused call, one per tool and turn", async () => {
     const world = await asked("guest");
-    await call(world.token, "request_push");
-    await call(world.token, "request_push");
+    await open(world.token);
+    await open(world.token);
     const member = await turnEnds(world, "member");
-    await call(world.token, "request_push");
+    await open(world.token);
     const rows = await db
       .select({
         status: schema.receipts.status,
@@ -2426,7 +2260,7 @@ describe("the built-in github MCP server by who asked for the attempt's turns", 
         status: "failed",
         turn: "1",
         reason: "mcp_place_external",
-        tool: "request_push",
+        tool: "open_pull_request",
         agent: world.agentId,
         actor: {
           principal: { kind: "user", id: world.speaker },
@@ -2438,7 +2272,7 @@ describe("the built-in github MCP server by who asked for the attempt's turns", 
         status: "failed",
         turn: "2",
         reason: "attempt_outside_requester",
-        tool: "request_push",
+        tool: "open_pull_request",
         agent: world.agentId,
         actor: null,
       },
@@ -2465,7 +2299,7 @@ describe("the built-in github MCP server by who asked for the attempt's turns", 
     expect(await listed({ actor_user_id: member as string })).toEqual([]);
   });
 
-  test("a push in a member's turn of a new attempt", async () => {
+  test("a pull request ina member's turn of a new attempt", async () => {
     const world = await asked("guest");
     // The guest's turn ran on an attempt that is gone.
     await db
@@ -2483,8 +2317,8 @@ describe("the built-in github MCP server by who asked for the attempt's turns", 
       requesterId: speaker,
       requesterAuth: slackLink("member"),
     });
-    await call(world.token, "request_push");
-    expect(pushes.map(({ actor }) => actor.caller.actor?.userId)).toEqual([
+    await open(world.token);
+    expect(opens.map(({ actor }) => actor.caller.actor?.userId)).toEqual([
       speaker,
     ]);
   });
@@ -2594,17 +2428,17 @@ describe("the built-in github MCP server by who asked for the attempt's turns", 
         ["unconfirmed", "mcp_place_unconfirmed"],
       ] as const
     ).entries()) {
-      test(`a read and a push by who asked, way of asking ${wayNo + 1} (${n + 1})`, async () => {
+      test(`a pull request and a merge by who asked, way of asking ${wayNo + 1} (${n + 1})`, async () => {
         const world = await seeded();
         await askedBy(world, asker);
-        for (const tool of ["get_pull_request", "request_push"]) {
-          expect(answerOf(await call(world.token, tool))).toContain(reason);
+        for (const ask of [open, merge]) {
+          expect(answerOf(await ask(world.token))).toContain(reason);
         }
-        expect(pushes).toEqual([]);
+        expect(opens).toEqual([]);
       });
     }
 
-    test(`a push by who asked, way of asking ${wayNo + 1}`, async () => {
+    test(`a pull request by who asked, way of asking ${wayNo + 1}`, async () => {
       const world = await seeded();
       // No linked account says nothing of a person who did not come by Slack.
       const askers =
@@ -2614,9 +2448,9 @@ describe("the built-in github MCP server by who asked for the attempt's turns", 
       const speakers: string[] = [];
       for (const asker of askers) {
         speakers.push(await askedBy(world, asker));
-        await call(world.token, "request_push");
+        await open(world.token);
       }
-      expect(pushes.map(({ actor }) => actor.caller.actor?.userId)).toEqual(
+      expect(opens.map(({ actor }) => actor.caller.actor?.userId)).toEqual(
         speakers,
       );
     });
@@ -2628,12 +2462,10 @@ describe("the built-in github MCP server by who asked for the attempt's turns", 
       .update(schema.turns)
       .set({ status: "queued", attemptId: null })
       .where(eq(schema.turns.sessionId, world.claim.session_id));
-    for (const tool of ["get_pull_request", "request_push"]) {
-      expect(answerOf(await call(world.token, tool))).toContain(
-        "attempt_no_turn",
-      );
+    for (const ask of [open, merge]) {
+      expect(answerOf(await ask(world.token))).toContain("attempt_no_turn");
     }
-    expect(pushes).toEqual([]);
+    expect(opens).toEqual([]);
   });
 
   test("the records of two sessions, two tools and two reasons at one turn number stay apart", async () => {
@@ -2651,14 +2483,14 @@ describe("the built-in github MCP server by who asked for the attempt's turns", 
       agentId: state.agentId,
       turnId: state.turnId,
       actor: state.actor,
-      tool: "request_push",
+      tool: "open_pull_request",
       reason: "mcp_place_external",
       message: "refused",
     } as const;
     for (const record of [
       refusal,
       refusal,
-      { ...refusal, tool: "get_pull_request" },
+      { ...refusal, tool: "comment_pull_request" },
       { ...refusal, sessionId: randomUUID(), attemptId: "att_other" },
       { ...refusal, reason: "mcp_place_unconfirmed" as const },
     ]) {
@@ -2677,10 +2509,10 @@ describe("the built-in github MCP server by who asked for the attempt's turns", 
         .sort(),
     ).toEqual(
       [
-        `${first.claim.attempt_id} get_pull_request mcp_place_external`,
-        `${first.claim.attempt_id} request_push mcp_place_external`,
-        `${first.claim.attempt_id} request_push mcp_place_unconfirmed`,
-        "att_other request_push mcp_place_external",
+        `${first.claim.attempt_id} comment_pull_request mcp_place_external`,
+        `${first.claim.attempt_id} open_pull_request mcp_place_external`,
+        `${first.claim.attempt_id} open_pull_request mcp_place_unconfirmed`,
+        "att_other open_pull_request mcp_place_external",
       ].sort(),
     );
   });
@@ -2713,9 +2545,8 @@ describe("the built-in github MCP server by who asked for the attempt's turns", 
   });
 });
 
-describe("get_pull_request by number, on stored rows and a fake GitHub", () => {
+describe("a session's pull requests, on stored rows and a fake GitHub", () => {
   const PLATFORM_APP = 101;
-  const HEAD = "b".repeat(40);
   const keys = generateKeyPairSync("rsa", { modulusLength: 2048 });
   let github: FakeGitHub;
 
@@ -2729,20 +2560,6 @@ describe("get_pull_request by number, on stored rows and a fake GitHub", () => {
     });
     for (const name of ["app", "docs", "site"]) {
       await github.createRepository("agent", name, { "README.md": "hello\n" });
-      // Opened by an App that is not the platform's: no session of it did.
-      github.pullRequests("agent", name).push({
-        number: 7,
-        head: "someone/else",
-        head_sha: HEAD,
-        base: "main",
-        title: `Title in ${name}`,
-        body: `Body in ${name}`,
-        state: "open",
-        merged_at: null,
-        closed_at: null,
-        author_app_id: 999,
-        html_url: `${github.origin}/agent/${name}/pull/7`,
-      });
     }
   });
   afterAll(async () => {
@@ -2753,7 +2570,7 @@ describe("get_pull_request by number, on stored rows and a fake GitHub", () => {
   async function world() {
     const seed = await seeded({
       github: {
-        ...settings({ workflows: true, checks: true }),
+        ...settings(),
         repositories: ["app", "docs", "site"],
       },
     });
@@ -2768,12 +2585,27 @@ describe("get_pull_request by number, on stored rows and a fake GitHub", () => {
     if (member === undefined) throw new Error("no member");
     await db.insert(schema.githubWorkspaceSettings).values({
       workspaceId: member.workspaceId,
-      ceiling: GITHUB_CEILING_DEFAULT,
+      ceiling: { ...GITHUB_CEILING_DEFAULT, merge: true },
       repositoryCeiling: {
         repository_ids: ["app", "docs", "site"],
         github_app_repositories: "listed",
       },
     });
+    // Merging is the agent's own switch, which no release holds.
+    const features = { ...settings().features, merge: true };
+    await db.insert(schema.agentGitHubSettings).values({
+      agentId: seed.agentId,
+      workspaceId: member.workspaceId,
+      repositories: ["app", "docs", "site"],
+      pushApproval: false,
+      features,
+      actionsAllow: [],
+      updatedBy: seed.userId,
+    });
+    await db
+      .update(schema.sessions)
+      .set({ githubPolicySource: "agent" })
+      .where(eq(schema.sessions.id, seed.claim.session_id));
     // The workspace keeps an admin when the session's starter is deactivated.
     const otherAdmin = randomUUID();
     await db.insert(schema.users).values({
@@ -2820,34 +2652,59 @@ describe("get_pull_request by number, on stored rows and a fake GitHub", () => {
       connections: () => ({ kind: "fixed", connection }),
       store,
     });
-    realServices = (bound) => {
-      const unused = async (): Promise<never> => {
-        throw new Error("not used");
-      };
-      return {
-        pushRequests: {
-          create: unused,
-          get: unused,
-          snapshot: unused,
-          requestIntent: unused,
+    realServices = (bound) => ({
+      ...unusedServices,
+      pullRequests: createPullRequestService({
+        authorization: bound,
+        store: createPostgresPullRequests(db),
+        catalog: held,
+        gate,
+        branches: store,
+        redact: sanitizeText,
+        checkText: async () => null,
+        attribution: createPostgresSessionAttributionStore(db),
+        consoleOrigin: null,
+        logger: { warn() {} },
+      }),
+    });
+    /** Puts a branch with a commit of its own on GitHub. */
+    const branch = async (repositoryId: string) => {
+      const name = `fix/${randomUUID()}`;
+      const refs = await github.refs("agent", repositoryId);
+      await github.setRef(
+        "agent",
+        repositoryId,
+        `refs/heads/${name}`,
+        refs["refs/heads/main"] ?? "",
+      );
+      const commit = await github.writeFiles("agent", repositoryId, name, {
+        "fix.txt": name,
+      });
+      return { name, commit };
+    };
+    /** One this session pushed. */
+    const pushed = async (repositoryId: string) => {
+      const made = await branch(repositoryId);
+      await createPostgresSessionPushes(db).begin({
+        ownerId: member.workspaceId,
+        sessionId: seed.claim.session_id,
+        turnId: "1",
+        actor: {
+          principal: { kind: "user", id: seed.userId },
+          actor_user_id: seed.userId,
+          agent_id: seed.agentId,
         },
-        pullRequests: {
-          schedule: unused,
-          open: unused,
-          read: unused,
-          update: unused,
-          comment: unused,
-          setState: unused,
-          merge: unused,
+        requestId: randomUUID(),
+        repositoryId,
+        policyApproval: null,
+        policyFields: null,
+        command: {
+          ref: `refs/heads/${made.name}`,
+          previous: null,
+          commit: made.commit,
         },
-        githubWork: createGitHubWorkService({
-          authorization: bound,
-          gate,
-          store,
-          redact: (line) => line,
-        }),
-        attachments: { list: unused, attach: unused },
-      };
+      });
+      return made;
     };
     const before = {
       api: github.apiRequests.length,
@@ -2886,6 +2743,8 @@ describe("get_pull_request by number, on stored rows and a fake GitHub", () => {
         },
       },
       call,
+      branch,
+      pushed,
       /** What GitHub was asked since the session was made. */
       asked: () => ({
         api: github.apiRequests.slice(before.api),
@@ -2894,124 +2753,91 @@ describe("get_pull_request by number, on stored rows and a fake GitHub", () => {
     };
   }
 
-  test("reads one nobody opened through the platform, in the session's own repository and an added one, with a read-only token", async () => {
-    const w = await world();
-    for (const [args, name] of [
-      [{ number: 7 }, "app"],
-      [{ number: 7, repository_id: "app" }, "app"],
-      [{ number: 7, repository_id: "docs" }, "docs"],
-    ] as const) {
-      const read = await w.call("get_pull_request", args);
-      expect(read.body).toMatchObject({
-        ok: true,
-        result: {
-          number: 7,
-          url: `${github.origin}/agent/${name}/pull/7`,
-          state: "open",
-          title: `Title in ${name}`,
-          body: `Body in ${name}`,
-          head_sha: HEAD,
-          base: "main",
-          untrusted: true,
-        },
+  for (const repository_id of ["app", "docs"]) {
+    test(`from the branch it pushed to the merge, in ${repository_id === "app" ? "its own repository" : "an added one"}`, async () => {
+      const w = await world();
+      const { name, commit } = await w.pushed(repository_id);
+      const done = async (tool: string, args: Record<string, unknown>) => {
+        const { body } = await w.call(tool, { repository_id, ...args });
+        if (body?.ok !== true) throw new Error(JSON.stringify(body));
+        return body.result;
+      };
+      const { pull_request } = await done("open_pull_request", {
+        head: name,
+        title: "Fix it",
       });
-    }
-    const { api, tokens } = w.asked();
-    expect(api.map(({ method }) => method)).toEqual(["GET", "GET", "GET"]);
-    expect(tokens.length).toBeGreaterThan(0);
-    for (const { body } of tokens) {
-      const { permissions } = body as { permissions: Record<string, string> };
-      expect(permissions).toEqual({ pull_requests: "read" });
-    }
-  });
-
-  test("the body is answered whole, lines like the platform's closing ones included", async () => {
-    const w = await world();
-    const body = [
-      "Above",
-      "",
-      "---",
-      "<!-- werft:pr-tail -->",
-      `Opened in a Werft session · commit \`${HEAD.slice(0, 7)}\``,
-      "",
-      "<details><summary>Details</summary>",
-      "",
-      "- Session: `words of whoever wrote this`",
-      "- Agent: none, release none",
-      "- Push request: `p1`",
-      "- Trigger: unknown",
-      "- Started by: unknown",
-      "</details>",
-      "<!-- /werft:pr-tail -->",
-      "",
-      "Below",
-    ].join("\n");
-    const pull = {
-      ...github.pullRequests("agent", "docs")[0],
-      number: 8,
-      body,
-    };
-    github.pullRequests("agent", "docs").push(pull as never);
-    expect(
-      (await w.call("get_pull_request", { number: 8, repository_id: "docs" }))
-        .body,
-    ).toMatchObject({
-      ok: true,
-      result: { number: 8, body, body_truncated: false, untrusted: true },
+      const { number } = pull_request;
+      const there = () =>
+        github
+          .pullRequests("agent", repository_id)
+          .find((pull) => pull.number === number);
+      expect(there()).toMatchObject({
+        head: name,
+        base: "main",
+        title: "Fix it",
+        state: "open",
+      });
+      await done("comment_pull_request", { number, body: "Ready" });
+      for (const state of ["closed", "open"]) {
+        expect(await done("update_pull_request", { number, state })).toEqual(
+          expect.objectContaining({ state, changed: true }),
+        );
+        expect(there()?.state).toBe(state as never);
+      }
+      expect(
+        await done("merge_pull_request", { number, commit_sha: commit }),
+      ).toMatchObject({ merged: true, method: "squash", head_sha: commit });
+      expect(there()?.merged_at).not.toBeNull();
+      const receipts = await db
+        .select({
+          operation: schema.receipts.operation,
+          status: schema.receipts.status,
+        })
+        .from(schema.receipts);
+      for (const operation of [
+        "open_pull_request",
+        "comment_pull_request",
+        "update_pull_request",
+        "merge_pull_request",
+      ]) {
+        expect(receipts).toContainEqual({ operation, status: "succeeded" });
+      }
     });
-  });
+  }
 
-  test("one of a repository not added is refused with how to read it, and GitHub is asked nothing", async () => {
+  test("none is opened from a branch the session did not push", async () => {
     const w = await world();
-    // Allowed and not added, and one the catalog does not hold.
-    for (const repository_id of ["site", "nowhere"]) {
-      const { body } = await w.call("get_pull_request", {
-        number: 7,
-        repository_id,
-      });
-      expect(body).toMatchObject({
-        ok: false,
-        refusal: {
-          code: "github_refused",
-          details: { reason_code: "repository_not_allowed" },
-        },
-      });
-      expect(body.refusal.details.hint).toContain("`attach_repository`");
-    }
-    expect(w.asked()).toEqual({ api: [], tokens: [] });
-
-    await db
-      .update(schema.sessions)
-      .set({ attachedRepositoryIds: ["docs", "site"] })
-      .where(eq(schema.sessions.id, w.claim.session_id));
+    const { name } = await w.branch("app");
     expect(
-      (await w.call("get_pull_request", { number: 7, repository_id: "site" }))
-        .body,
-    ).toMatchObject({ ok: true, result: { title: "Title in site" } });
+      (await w.call("open_pull_request", { head: name })).body,
+    ).toMatchObject({ ok: false, refusal: { code: "not_pushed" } });
+    expect(w.asked().api.filter(({ method }) => method !== "GET")).toEqual([]);
   });
 
-  test("a number the repository has no pull request for is not found", async () => {
+  test("one in a repository not added is refused, and GitHub is asked nothing", async () => {
     const w = await world();
-    expect(
-      (await w.call("get_pull_request", { number: 404 })).body,
-    ).toMatchObject({ ok: false, refusal: { code: "not_found" } });
-  });
-
-  test("the pull request a conversation's proposal told the task to read again is read from its line", async () => {
-    const w = await world();
-    const line = /^- pull_request (\S+) #(\d+)$/.exec("- pull_request docs #7");
+    // Allowed and not added.
+    const { name } = await w.pushed("site");
     expect(
       (
-        await w.call("get_pull_request", {
-          repository_id: line?.[1],
-          number: Number(line?.[2]),
+        await w.call("open_pull_request", {
+          head: name,
+          repository_id: "site",
         })
       ).body,
-    ).toMatchObject({ ok: true, result: { title: "Title in docs" } });
+    ).toMatchObject({
+      ok: false,
+      refusal: { details: { reason_code: "repository_not_allowed" } },
+    });
+    expect(w.asked()).toEqual({ api: [], tokens: [] });
   });
 
   const stops: Array<
-    [string, (w: Awaited<ReturnType<typeof world>>) => Promise<unknown>]
+    [
+      what: string,
+      stop: (w: Awaited<ReturnType<typeof world>>) => Promise<unknown>,
+      answer?: { body: unknown },
+    ]
   > = [
     [
       "the agent's GitHub is off",
@@ -3020,6 +2846,7 @@ describe("get_pull_request by number, on stored rows and a fake GitHub", () => {
           .update(schema.agents)
           .set({ githubEnabled: false })
           .where(eq(schema.agents.id, w.agentId)),
+      { body: { ok: false, refusal: { code: "github_disabled" } } },
     ],
     [
       "the agent is stopped",
@@ -3056,15 +2883,14 @@ describe("get_pull_request by number, on stored rows and a fake GitHub", () => {
         ).toMatchObject({ outcome: "changed", effects: { turnsStopped: 1 } }),
     ],
   ];
-  for (const [what, stop] of stops) {
-    test(`once ${what}, it is refused as a CI read is, and GitHub is asked nothing`, async () => {
+  for (const [what, stop, answer] of stops) {
+    test(`once ${what}, none is opened, and GitHub is asked nothing`, async () => {
       const w = await world();
+      const { name } = await w.pushed("app");
       await stop(w);
-      const refused = { status: 403, body: null };
-      expect(await w.call("get_ci_status", { commit_sha: HEAD })).toEqual(
-        refused,
+      expect(await w.call("open_pull_request", { head: name })).toMatchObject(
+        answer ?? { status: 403, body: null },
       );
-      expect(await w.call("get_pull_request", { number: 7 })).toEqual(refused);
       expect(w.asked()).toEqual({ api: [], tokens: [] });
     });
   }

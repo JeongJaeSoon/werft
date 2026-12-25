@@ -115,11 +115,9 @@ describe("GitHub pull requests", () => {
     expect(github.tokenRequests.length - tokensBefore).toBe(1);
 
     const seen: string[] = [];
-    await forge.updatePullRequest(opened.number, {
-      edit: (current) => {
-        seen.push(current);
-        return `${current}\n\ntail`;
-      },
+    await forge.updatePullRequest(opened.number, {}, (current) => {
+      seen.push(current);
+      return `${current}\n\ntail`;
     });
     expect(seen).toEqual(["What the session did."]);
     expect(github.pullRequests("acme", "app")[0]?.body).toBe(
@@ -138,11 +136,11 @@ describe("GitHub pull requests", () => {
     const patches = github.apiRequests.filter(
       (request) => request.method === "PATCH",
     ).length;
-    await forge.updatePullRequest(opened.number, {
-      edit: (current) => current,
-      title: "Retitled",
-      state: "open",
-    });
+    await forge.updatePullRequest(
+      opened.number,
+      { title: "Retitled", state: "open" },
+      (current) => current,
+    );
     expect(
       github.apiRequests.filter((request) => request.method === "PATCH"),
     ).toHaveLength(patches);

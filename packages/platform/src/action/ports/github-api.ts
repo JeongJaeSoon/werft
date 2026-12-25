@@ -176,11 +176,8 @@ export interface GitHubApi {
    */
   updatePullRequest(
     number: number,
-    change: {
-      edit?: (body: string) => string;
-      title?: string;
-      state?: "open" | "closed";
-    },
+    change: { title?: string; state?: "open" | "closed" },
+    edit?: (body: string) => string,
   ): Promise<ForgePullRequest>;
   /**
    * Merges it by `method` on `sha`, which GitHub checks against the head,

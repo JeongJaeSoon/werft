@@ -30,6 +30,7 @@ import {
   createGitHubWorkService,
   createSessionAttributionService,
   createSessionOutcomeService,
+  createWrittenTextCheck,
   type GitHubConnection,
   type GitHubDispatchRecord,
   type GitHubGateReceipt,
@@ -38,6 +39,7 @@ import {
   type SessionOutcomeStore,
 } from "@werft-ai/platform";
 import { releasePolicy } from "@werft-ai/platform/testing/github";
+import { inProcessPushScanner } from "@werft-ai/platform/testing/push-scan";
 import { type FakeGitHub, startFakeGitHub } from "@werft-ai/testkit";
 import { hashApiKey } from "../../keys.ts";
 import { recordRouteErrors } from "../../route-error-coverage.ts";
@@ -70,6 +72,8 @@ const SECRET_INPUTS = {
   environment: "preview-input-value-7f3a",
   note: "second-input-value-c91e",
 };
+
+const KNOWN_SECRET = `known-${crypto.randomUUID()}`;
 
 const keys = generateKeyPairSync("rsa", { modulusLength: 2048 });
 const privateKey = keys.privateKey
@@ -142,6 +146,8 @@ function app(
     ceiling?: GitHubCeiling;
     repository?: "github" | "elsewhere";
     reviewer?: boolean;
+    /** The secret check of a review's text comes to no end. */
+    scanFails?: boolean;
     reviewerInstallationId?: number;
     settings?: AgentGitHub;
     policy?: EffectiveGitHubPolicy;
@@ -234,7 +240,7 @@ function app(
         dispatches.find(
           (row) => row.repositoryId === repositoryId && row.runId === runId,
         ) ?? null,
-      holdForRun: async (_repository, branch) => branch !== "feature/pushed",
+      holdForRun: async (_repository, { name }) => name !== "feature/pushed",
       ownPullRequest: async () => null,
       recordReceipt: async (receipt) => {
         receipts.push(receipt);
@@ -252,6 +258,15 @@ function app(
     }),
     gate,
     redact: sanitizeText,
+    checkText: createWrittenTextCheck({
+      scanner: inProcessPushScanner({
+        secrets: [KNOWN_SECRET],
+        ...(options.scanFails
+          ? { answer: () => ({ kind: "failed", reason: "timeout" }) }
+          : {}),
+      }),
+      logger: { warn: () => {} },
+    }),
     store: {
       recordReceipt: async (receipt) => {
         receipts.push(receipt);
@@ -1194,6 +1209,26 @@ describe("reviewing a pull request", () => {
     expect(sent.status).toBe(201);
     const posted = github.reviews("acme", "app", OPENED).at(-1)?.body;
     expect(posted).toBe("ping @​octocat please\ntoken [REDACTED]\nfine line");
+  });
+
+  test("a body with a secret, and one not checked to the end, sends no review and names the place alone", async () => {
+    const before = github.reviews("acme", "app", OPENED).length;
+    for (const [scanFails, status, said] of [
+      [false, 400, "body line 2"],
+      [true, 503, "could not be checked for secrets"],
+    ] as const) {
+      const target = app({ scanFails });
+      const refused = await review(target, {
+        event: "COMMENT",
+        commit_id: COMMIT,
+        body: `first line\nkey ${KNOWN_SECRET}`,
+      });
+      expect(refused.status).toBe(status);
+      const answer = JSON.stringify(refused.json);
+      expect(answer).toContain(said);
+      expect([answer, ...target.seen()].join("\n")).not.toContain(KNOWN_SECRET);
+    }
+    expect(github.reviews("acme", "app", OPENED).length).toBe(before);
   });
 
   test("a head that is not the commit is a 409 stale_commit and no review goes to GitHub", async () => {

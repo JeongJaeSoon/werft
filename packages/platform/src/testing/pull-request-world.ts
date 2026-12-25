@@ -1,10 +1,10 @@
-import type {
-  GitHubRefusal,
-  Principal,
-  PullRequest,
-  PullRequestMergeMethod,
+import {
+  type GitHubRefusal,
+  type Principal,
+  type PullRequest,
+  type PullRequestMergeMethod,
+  SESSION_SCOPE_VALUES,
 } from "@werft-ai/contracts";
-import { testCaller } from "@werft-ai/testkit";
 import { SessionServiceError } from "../access-control/index.ts";
 import {
   type AuthorizationPolicy,
@@ -12,6 +12,7 @@ import {
   type SessionAccess,
 } from "../access-control/policy.ts";
 import { createPullRequestService } from "../action/change-request/pull-request-service.ts";
+import type { PushActor } from "../action/change-request/push-decision.ts";
 import { createWrittenTextCheck } from "../action/change-request/written-text.ts";
 import {
   ForgeCredentialError,
@@ -85,11 +86,22 @@ export const human: Principal = {
   workspace_id: WORKSPACE,
   scopes: ["sessions:approve"],
 };
-export const actor = {
-  caller: testCaller(WORKSPACE),
+export const actor: PushActor = {
+  caller: {
+    ownerId: WORKSPACE,
+    subject: {
+      principal: { ...human, scopes: [...SESSION_SCOPE_VALUES] },
+      surface: { kind: "api" },
+    },
+    requestId: "request-1",
+  },
   principal: human,
   ownerId: WORKSPACE,
 };
+
+/** The id of the nth receipt a world wrote. */
+export const receiptId = (nth: number) =>
+  `00000000-0000-4000-8000-${String(nth).padStart(12, "0")}`;
 
 /** The pull request #7 the session opened from `HEAD`. */
 export const RECORDED: PullRequest = {
@@ -100,7 +112,7 @@ export const RECORDED: PullRequest = {
   head: HEAD,
   base: "develop",
   created_at: "2026-10-13T00:00:00.000Z",
-  receipt_id: "receipt-0",
+  receipt_id: receiptId(0),
 };
 
 export type ChangedFile = {
@@ -111,6 +123,8 @@ export type ChangedFile = {
 
 export type PullRequestWorldOptions = {
   authorization?: AuthorizationPolicy;
+  /** Stored rows in place of the ones in memory, which then stay empty. */
+  store?: PullRequestStore;
   /** The gate in front of GitHub; one that grants every work when absent. */
   gateOf?: (github: GitHubApi, catalog: SessionCatalog) => GitHubGate;
   gateRefusal?: GitHubRefusal;
@@ -236,7 +250,7 @@ export function pullRequestWorld(options: PullRequestWorldOptions = {}) {
     ...pull
   }: ForgePullRequest & { title: string; body: string }) => pull;
 
-  const store: PullRequestStore = {
+  const store: PullRequestStore = options.store ?? {
     previewAgent: async () => options.previewAgent ?? null,
     isFrozenSession: async () =>
       typeof options.frozen === "function"
@@ -266,12 +280,12 @@ export function pullRequestWorld(options: PullRequestWorldOptions = {}) {
       ) ?? null,
     recordReceipt: async (input) => {
       world.receipts.push(input);
-      return `receipt-${world.receipts.length}`;
+      return receiptId(world.receipts.length);
     },
     recordStateChange: async ({ url, ...input }) => {
       world.receipts.push(input);
       world.dueAgain.push(url);
-      return `receipt-${world.receipts.length}`;
+      return receiptId(world.receipts.length);
     },
     savePullRequest: async (input) => {
       world.receipts.push({
@@ -286,7 +300,7 @@ export function pullRequestWorld(options: PullRequestWorldOptions = {}) {
         head: input.head,
         base: input.base,
         created_at: "2026-10-13T00:00:00.000Z",
-        receipt_id: `receipt-${world.receipts.length}`,
+        receipt_id: receiptId(world.receipts.length),
       };
       world.saved.push(pullRequest);
       return {
@@ -384,7 +398,7 @@ export function pullRequestWorld(options: PullRequestWorldOptions = {}) {
         },
       };
     },
-    updatePullRequest: async (number, { edit, title, state }) => {
+    updatePullRequest: async (number, { title, state }, edit) => {
       world.calls.push(
         ["update", number, ...(state === undefined ? [] : [state])].join(" "),
       );

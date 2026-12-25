@@ -16,10 +16,10 @@ import {
   mergePullRequestResponseSchema,
   openPullRequestRequestSchema,
   openPullRequestResponseSchema,
-  pullRequestNumberSchema,
   updatePullRequestRequestSchema,
   updatePullRequestResponseSchema,
 } from "../api/pull-request.ts";
+import { pullRequestNumberSchema } from "../github/github-repository.ts";
 import {
   ACTION_REFUSAL_CODES,
   type ActionRefusalCode,
