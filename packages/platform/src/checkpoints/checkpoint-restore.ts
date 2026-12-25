@@ -1,5 +1,6 @@
 import type {
   CheckpointManifest,
+  CompatibilityMismatch,
   RestorableRuntime,
   RuntimeFingerprint,
 } from "@werft-ai/runtime-core";
@@ -10,7 +11,6 @@ import type {
   RestoreFallback,
   RestoreFallbackSkip,
   RestorePlan,
-  RestorePlanResult,
 } from "./checkpoint-service.ts";
 import { chainOf, own, parentOf } from "./checkpoint-support.ts";
 import type { CheckpointPointer } from "./ports/checkpoint-store.ts";
@@ -21,6 +21,27 @@ export type RestoreRuntime = {
   alternates: readonly string[];
   restorable: readonly RestorableRuntime[];
 };
+
+export type RestorePlanResult =
+  | { plan: RestorePlan; status: "ready" }
+  | { status: "none" }
+  | {
+      code: "CHECKPOINT_UNAVAILABLE";
+      /** Of a plan for the workspace alone: its checkpoint is damaged. */
+      damaged?: true;
+      reason: string;
+      status: "unavailable";
+    }
+  | {
+      code: "INCOMPATIBLE_CHECKPOINT";
+      /**
+       * Present when the pointer's checkpoint was damaged and it is the
+       * earlier `revision` that the runtime cannot resume.
+       */
+      fallback?: RestoreFallback & { revision: number };
+      mismatches: readonly CompatibilityMismatch[];
+      status: "incompatible";
+    };
 
 export function checkpointRestore(core: CheckpointCore) {
   const {

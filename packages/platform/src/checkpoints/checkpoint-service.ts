@@ -15,7 +15,6 @@ import type {
   CheckpointObjectStore,
   CheckpointOutput,
   CheckpointPreparation,
-  CompatibilityMismatch,
   ObjectHead,
   ObjectRef,
   StoredOutput,
@@ -188,27 +187,6 @@ export type RestoreFallback = {
    */
   skipped: readonly RestoreFallbackSkip[];
 };
-
-export type RestorePlanResult =
-  | { plan: RestorePlan; status: "ready" }
-  | { status: "none" }
-  | {
-      code: "CHECKPOINT_UNAVAILABLE";
-      /** Of a plan for the workspace alone: its checkpoint is damaged. */
-      damaged?: true;
-      reason: string;
-      status: "unavailable";
-    }
-  | {
-      code: "INCOMPATIBLE_CHECKPOINT";
-      /**
-       * Present when the pointer's checkpoint was damaged and it is the
-       * earlier `revision` that the runtime cannot resume.
-       */
-      fallback?: RestoreFallback & { revision: number };
-      mismatches: readonly CompatibilityMismatch[];
-      status: "incompatible";
-    };
 
 export type PushSourceResult =
   | {
