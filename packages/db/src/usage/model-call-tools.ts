@@ -65,13 +65,18 @@ export async function modelCallsOfTools(
   useEventIds: readonly number[],
 ): Promise<Map<number, string>> {
   if (useEventIds.length === 0) return new Map();
+  // The numbers first, each event's payload read once: an attempt may hold
+  // thousands of calls, and a payload may be large.
   const asked = rowsOf<{ event: string | number; call: string }>(
     await db.execute(sql`
-      SELECT e.id AS event, min(c.exchange_id) AS call
-      FROM ${events} e JOIN ${modelCalls} c
-        ON ${joined(sql`c`, sql`e`)} AND c.provider_message_id = ${MESSAGE}
-      WHERE e.id = ANY(${sql.param([...useEventIds])}::bigint[])
-      GROUP BY e.id HAVING count(*) = 1`),
+      WITH uses AS MATERIALIZED (
+        SELECT e.id, e.session_id, e.attempt_id, ${MESSAGE} AS message
+        FROM ${events} e
+        WHERE e.id = ANY(${sql.param([...useEventIds])}::bigint[]))
+      SELECT u.id AS event, min(c.exchange_id) AS call
+      FROM uses u JOIN ${modelCalls} c
+        ON ${joined(sql`c`, sql`u`)} AND c.provider_message_id = u.message
+      GROUP BY u.id HAVING count(*) = 1`),
   );
   const ids = sql.param([...new Set(asked.map(({ call }) => call))]);
   const read = await seenOnly(

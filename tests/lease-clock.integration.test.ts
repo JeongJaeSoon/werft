@@ -298,8 +298,11 @@ integration("worker lease on the monotonic clock end to end", () => {
     let attemptId: string | undefined;
     let lostReason: string | undefined;
     const logger: WorkerLogger = {
+      // The claim's ids are the logger's from here on, not one line's fields.
+      identify: (ids) => {
+        attemptId = ids.attempt_id ?? attemptId;
+      },
       info: (event, fields) => {
-        if (event === "worker.claimed") attemptId = String(fields?.attempt_id);
         if (event === "worker.stopping" && fields?.kind === "lost") {
           lostReason = String(fields?.reason);
         }
@@ -418,10 +421,10 @@ integration("worker lease on the monotonic clock end to end", () => {
       runtime,
       production: true,
       logger: {
+        identify: (ids) => {
+          seen.attemptId = ids.attempt_id ?? seen.attemptId;
+        },
         info: (event, fields) => {
-          if (event === "worker.claimed") {
-            seen.attemptId = String(fields?.attempt_id);
-          }
           if (event === "worker.stopping" && fields?.kind === "lost") {
             seen.lostReason = String(fields?.reason);
             seen.lostAt = performance.now();

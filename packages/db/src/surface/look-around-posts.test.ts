@@ -1146,6 +1146,72 @@ describe("what a look-around run proposed, in its routine's channel", () => {
       });
     });
 
+    test.each(["agent", "Slack team"] as const)(
+      "keeps the proposals, cards and list of another %s in a channel of the same id",
+      async (whose) => {
+        const id = await channel("C1");
+        const own = await run();
+        await proposal(own.runId, "one");
+        const other = await run();
+        const stay = [
+          await proposal(other.runId, "two"),
+          await proposal(other.runId, "three"),
+        ];
+        await post();
+        await sent(lookAroundPostKey(other.runId), "100.000200");
+        await post();
+        const theirs = [
+          lookAroundPostKey(other.runId),
+          ...stay.map(lookAroundProposalKey),
+        ];
+        // Handed over once posted: every row is as the other's own would be.
+        if (whose === "agent") {
+          const agentId = await fixtureAgent(db, {
+            id: randomUUID(),
+            workspaceId: world.workspaceId,
+            slug: "neighbour",
+            name: "Neighbour",
+            managingTeamId: await fixtureTeam(db, world.workspaceId),
+          });
+          await client.query(
+            "UPDATE task_proposals SET agent_id = $1 WHERE routine_run_id = $2",
+            [agentId, other.runId],
+          );
+          await client.query(
+            "UPDATE routines SET agent_id = $1 WHERE id = $2",
+            [agentId, other.routineId],
+          );
+          await client.query(
+            "UPDATE slack_outbox SET agent_id = $1 WHERE dedupe_key = ANY($2)",
+            [agentId, theirs],
+          );
+        } else {
+          const installationId = randomUUID();
+          await client.query(
+            `INSERT INTO slack_installations
+               (id, workspace_id, app_id, team_id, bot_user_id, status, verified_at)
+             SELECT $1, workspace_id, app_id, 'T2', bot_user_id, status, verified_at
+             FROM slack_installations WHERE team_id = 'T1'`,
+            [installationId],
+          );
+          await client.query(
+            "UPDATE routines SET installation_id = $1 WHERE id = $2",
+            [installationId, other.routineId],
+          );
+          await client.query(
+            "UPDATE slack_outbox SET installation_id = $1 WHERE dedupe_key = ANY($2)",
+            [installationId, theirs],
+          );
+        }
+
+        expect(await removeAllRecords(db, id)).toMatchObject({
+          counts: { posts: 1, proposals: 1 },
+        });
+        expect(await kept()).toEqual(stay);
+        expect(await keys()).toEqual(theirs);
+      },
+    );
+
     test("holds against a send claimed, and a pass begun, before it", async () => {
       const id = await channel("C1");
       const outbox = createPostgresSlackOutboxStore(db);
