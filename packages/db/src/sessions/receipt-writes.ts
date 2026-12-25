@@ -3,7 +3,7 @@ import {
   type ReceiptOperation,
   type RequestId,
 } from "@werft-ai/contracts";
-import { and, eq, inArray, type SQL, type SQLWrapper, sql } from "drizzle-orm";
+import { and, eq, inArray, type SQL, sql } from "drizzle-orm";
 import type { PgInsertValue } from "drizzle-orm/pg-core";
 import { receiptResultShown } from "../extensions/index.ts";
 import type { Database } from "../queries.ts";
@@ -103,8 +103,9 @@ export async function receiptExists(
 export function receiptsWrittenWith(
   tx: Database,
   row: {
-    ownerIds: SQLWrapper;
-    createdAt: SQLWrapper;
+    /** A subquery of them. */
+    ownerIds: SQL;
+    createdAt: SQL;
     operation: ReceiptOperation;
     /** What the receipt's result holds, at least. */
     result: SQL;

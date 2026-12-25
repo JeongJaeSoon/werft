@@ -33,7 +33,6 @@ import {
   memberships,
   users,
   webSessions,
-  workspaces,
 } from "../schema.ts";
 import {
   insertRequestReceipt,
@@ -283,10 +282,10 @@ export const userWorkspaceReceiptExists = (tx: Database, id: string) =>
  */
 export const confirmsPerson = (db: Database) => {
   const linkedByAddress = receiptsWrittenWith(db, {
-    ownerIds: db.select({ id: sql`${workspaces.id}::text` }).from(workspaces),
-    createdAt: loginMethods.createdAt,
+    ownerIds: sql`(SELECT w.id::text FROM workspaces w)`,
+    createdAt: sql`"login_methods"."created_at"`,
     operation: "link_login_method",
-    result: sql`jsonb_build_object('login_method_id', ${loginMethods.id}, 'via', 'verified_email')`,
+    result: sql`jsonb_build_object('login_method_id', "login_methods"."id", 'via', 'verified_email')`,
   });
   return sql<boolean>`coalesce(${loginMethods.confirmed}, ${notExists(linkedByAddress)})`;
 };
