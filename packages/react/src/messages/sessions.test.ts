@@ -112,9 +112,9 @@ describe("보일 이름이 없는 경로 알림", () => {
 // The settings screen's badge and the usage screen's section use the same
 // words (apps/web/src/i18n/settings.ts), so a session's line reads as the
 // same mark.
-describe("관리자가 0원으로 바꾼 호출의 표시", () => {
+describe("어드민이 0원으로 바꾼 호출의 표시", () => {
   const MARK = {
-    ko: "관리자가 0원으로 바꿈: ",
+    ko: "어드민이 0원으로 바꿈: ",
     en: "Set to no cost by an admin: ",
     ja: "管理者が0円に変更: ",
   } as const;

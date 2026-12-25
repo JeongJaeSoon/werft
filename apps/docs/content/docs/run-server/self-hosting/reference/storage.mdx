@@ -69,7 +69,7 @@ worker는 checkpoint마다 `out/` 아래 일반 파일을 색인해 manifest `ou
 - **preflight와 opt-out**: scheduler는 기동 첫 pass와 설정 변경 시 probe volume으로 XFS 바이트 용량과 `EXECUTION_WORKSPACE_QUOTA_INODES`를 검증하고(`<SCHEDULER_STATUS_FILE>.quota-verified` 마커에 `DOCKER_HOST` 등 해시 저장, `SCHEDULER_QUOTA_PREFLIGHT_MARKER`로 전달), 미지원 환경에서는 기동을 거절한다. preflight 실패 시에도 `reclaimWorkspaces`를 한 번 돌려 디스크를 확보한다. 커널 용량 강제 없이 돌리려면 `EXECUTION_WORKSPACE_QUOTA=off`를 명시한다(worker가 주기 측정 후 초과 턴 중단, `WORKSPACE_ENFORCE` 무관).
 - **inode helper와 이미지 검사**: 짧은 helper 컨테이너(`WORKER_IMAGE`, `CAP_SYS_ADMIN`·`MKNOD`, `NetworkMode none`, read-only rootfs)가 `xfs_quota`로 project `ihard`/`isoft`를 적용하며 `ISOLATION_CONTRACT` 지문에 반영한다. `/workspace` 외 `VOLUME` 선언 이미지는 `ImageVolumeError`로 거절한다.
 - **바이트 용량 최솟값(`1024` MiB)과 복원 여유**: checkpoint 복원은 bundle 사슬 `B`(최대 `256` MiB), untracked `U`(기본 `checkpoint_workspace_limit_bytes` `10` GiB 이내, `256` MiB 초과 파일은 `256` MiB 조각 분할), workspace `.git`(`W≈B`), instructions 객체 `I`, 작업 트리 `T`를 단계별로 차지한다.
-- **checkpoint 저장본 기준과 세션 디스크**: `checkpoint_workspace_limit_bytes`의 기본 `10` GiB는 기본 세션 디스크(`4096` MiB)보다 크다. 그래서 기본 배포에서는 저장본이 `10` GiB에 닿기 전에 세션 디스크가 먼저 차서 쓰기가 `ENOSPC`로 실패한다. 이 값을 올려도 세션 디스크(`EXECUTION_WORKSPACE_QUOTA_MB`, `worker.workspace.quotaMb`)를 같이 늘리지 않으면 달라지는 것이 없다. 복원은 아래 표처럼 `U`를 디스크에 다시 쓰므로, `U`가 세션 디스크에서 `2B + T + 256` MiB를 뺀 값을 넘으면 저장은 되어도 복원 공간이 모자란다. 관리자가 바꾼 값은 저장이 막혀 있던 세션에도 다음 저장부터 적용된다.
+- **checkpoint 저장본 기준과 세션 디스크**: `checkpoint_workspace_limit_bytes`의 기본 `10` GiB는 기본 세션 디스크(`4096` MiB)보다 크다. 그래서 기본 배포에서는 저장본이 `10` GiB에 닿기 전에 세션 디스크가 먼저 차서 쓰기가 `ENOSPC`로 실패한다. 이 값을 올려도 세션 디스크(`EXECUTION_WORKSPACE_QUOTA_MB`, `worker.workspace.quotaMb`)를 같이 늘리지 않으면 달라지는 것이 없다. 복원은 아래 표처럼 `U`를 디스크에 다시 쓰므로, `U`가 세션 디스크에서 `2B + T + 256` MiB를 뺀 값을 넘으면 저장은 되어도 복원 공간이 모자란다. 어드민이 바꾼 값은 저장이 막혀 있던 세션에도 다음 저장부터 적용된다.
 
 | 단계 | 동시 점유 | 최대 크기 |
 | --- | --- | --- |
@@ -110,7 +110,7 @@ Werft는 세션을 지우는 API를 제공하지 않는다. [안 쓰는 세션 �
 | 대화 턴 큐(`conversation_turn_queue`) | PostgreSQL | 대기 중 암호화 보관(효과 대기 최대 `60`분, 종료 `10`분 후 정리) | sweep | 없음 |
 | Slack 발송 줄(`slack_outbox`) | PostgreSQL | 무기한 | 안 쓰는 세션 정리 purge 시 | 없음 |
 | 웹 DM·턴 상세 Slack 본문 캐시 | API 메모리 | `30`초(최대 `1,000` 스레드) | 만료·LRU·API 재시작 | 없음 |
-| 삭제·수정 표식(`deleted_sources`·`edited_sources`) | PostgreSQL | `70`분(참조가 있으면 유지, 관리자 삭제 표식 `admin_deleted`는 Slack 삭제 알림 전까지 유지) | reconciler | 없음 |
+| 삭제·수정 표식(`deleted_sources`·`edited_sources`) | PostgreSQL | `70`분(참조가 있으면 유지, 어드민 삭제 표식 `admin_deleted`는 Slack 삭제 알림 전까지 유지) | reconciler | 없음 |
 | API key·사용자·초대·연동·암호화 비밀값 | PostgreSQL | 무기한 | 비밀값은 연결·App 삭제 시 | 없음 |
 | transcript·checkpoint 객체 | bucket `sessions/<id>/` | 포인터 + 부모 `3`개 + 열린 push 고정분 | [checkpoint GC](/run-server/self-hosting/backup-and-restore#3-checkpoint-gc)·purge job | `checkpointGc.*`, 세션 규칙 |
 | 보관한 세션 이벤트 | bucket `session-archive/` | 무기한 | purge job | 세션 규칙 "안 쓰는 세션 삭제" |

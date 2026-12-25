@@ -426,6 +426,18 @@ export function metricFamilies(snapshot: PlatformMetricsSnapshot): Family[] {
       samples: [{ labels: {}, value: snapshot.slackUninstallPurgesOverdue }],
     },
     {
+      name: "slack_outbox_row_errors",
+      type: "gauge",
+      help: "Posts to Slack still on record that were given up because working on them failed inside Werft on every try for an hour. Slack refusing one is not counted.",
+      samples: [{ labels: {}, value: snapshot.slackOutbox.rowErrors }],
+    },
+    {
+      name: "slack_outbox_oldest_wait_seconds",
+      type: "gauge",
+      help: "How long the longest-waiting post to Slack that may go has waited; 0 when none waits.",
+      samples: [{ labels: {}, value: snapshot.slackOutbox.oldestWaitSeconds }],
+    },
+    {
       name: "tool_calls_total",
       type: "counter",
       help: "Tool calls the engine made.",

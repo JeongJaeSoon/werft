@@ -5,6 +5,7 @@ import { setupDom, setupUser } from "../test-support/dom.ts";
 const { render, waitFor } = await setupDom();
 // Radix decides at import time whether a DOM exists; see test-support/dom.ts.
 const { RelativeTime } = await import("./relative-time.tsx");
+const { TimeDisplayProvider } = await import("../foundations/time-display.ts");
 
 const NOW = Date.parse("2026-10-24T15:14:02+09:00");
 const AT = "2026-10-24T14:59:00+09:00";
@@ -33,6 +34,35 @@ describe("RelativeTime", () => {
     expect(container.querySelector("time")?.getAttribute("datetime")).toBe(
       "2026-10-24T05:59:00.000Z",
     );
+  });
+
+  test("날짜와 시각을 고르면 칸이 바뀌고, 설명의 정확한 시각은 그대로다", () => {
+    const older = "2026-10-20T09:02:00+09:00";
+    const cells = (display: "relative" | "absolute") => {
+      const { container } = render(
+        <TimeDisplayProvider value={display}>
+          <RelativeTime value={AT} now={NOW} tableForm />
+          <RelativeTime value={older} now={NOW} tableForm />
+        </TimeDisplayProvider>,
+      );
+      return [...container.querySelectorAll("time")].map((time) => [
+        time.textContent,
+        document.getElementById(time.getAttribute("aria-describedby") ?? "")
+          ?.textContent,
+      ]);
+    };
+    const exact = [
+      "2026년 10월 24일 14:59:00 GMT+9",
+      "2026년 10월 20일 09:02:00 GMT+9",
+    ];
+    expect(cells("relative")).toEqual([
+      ["15분 전", exact[0]],
+      ["10월 20일", exact[1]],
+    ]);
+    expect(cells("absolute")).toEqual([
+      ["오늘 14:59", exact[0]],
+      ["10월 20일 09:02", exact[1]],
+    ]);
   });
 
   test("Tab focus로 정확한 시각이 열리고 포커스는 <time>에 남는다", async () => {

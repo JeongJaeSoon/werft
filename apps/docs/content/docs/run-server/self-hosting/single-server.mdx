@@ -223,13 +223,13 @@ TEST_OPS_OBJECT_STORE=s3 scripts/test-ops.sh deploy "$DEPLOYMENT_DIR/release.jso
 
 `deploy` 때 scheduler가 quota를 한 번 더 확인하며, 모든 서비스가 healthy가 돼야 한다. object store 방식은 첫 `deploy` 뒤 바꿀 수 없다.
 
-2. 첫 admin을 만드는 일회용 설정 링크를 파일로 발급한다. 출력 파일은 `DEPLOYMENT_DIR` 안에서 아직 없는 이름을 고르며(번들 디렉터리 안은 `SHA256SUMS` 검증 때문에 거절됨), `0600` 권한으로 생성되고 화면에는 파일 경로와 만료 시각만 표시된다.
+2. 첫 어드민을 만드는 일회용 설정 링크를 파일로 발급한다. 출력 파일은 `DEPLOYMENT_DIR` 안에서 아직 없는 이름을 고르며(번들 디렉터리 안은 `SHA256SUMS` 검증 때문에 거절됨), `0600` 권한으로 생성되고 화면에는 파일 경로와 만료 시각만 표시된다.
 
 ```bash
 scripts/test-ops.sh setup-link --email <admin-email> --out "$DEPLOYMENT_DIR/admin-link.json"
 ```
 
-파일 안의 `accept_url`(없으면 콘솔 주소 뒤에 `accept_path`)을 열어 지정한 이메일로 admin을 만든다. 브라우저가 없는 환경의 절차와 파일 형식은 [첫 admin과 사용자 key 발급](/run-server/self-hosting/users-and-keys)을 본다. 링크는 한 번 쓰면 무효가 되고 24시간 뒤 만료되며, 분실·만료 시 새 파일 이름으로 다시 발급하면 앞 링크가 무효화된다. admin이 이미 생성된 뒤에는 링크를 만들지 않고 종료 코드 1로 끝난다.
+파일 안의 `accept_url`(없으면 콘솔 주소 뒤에 `accept_path`)을 열어 지정한 이메일로 어드민을 만든다. 브라우저가 없는 환경의 절차와 파일 형식은 [첫 어드민과 사용자 key 발급](/run-server/self-hosting/users-and-keys)을 본다. 링크는 한 번 쓰면 무효가 되고 24시간 뒤 만료되며, 분실·만료 시 새 파일 이름으로 다시 발급하면 앞 링크가 무효화된다. 어드민이 이미 생성된 뒤에는 링크를 만들지 않고 종료 코드 1로 끝난다.
 
 3. 응답 서버(Slack 멘션·DM에 바로 답하는 프로세스. 설정과 명령에서는 conversation runtime)는 따로 켜지 않아도 함께 뜬다. 빼려면 `deploy`·`upgrade`·`start`에 `--no-conversation-runtime`을 붙이고, 다시 켜려면 `upgrade`나 `start`에 `--conversation-runtime`을 붙인다. 고른 값은 설치 상태에 남아 이후의 `start`·`upgrade`에도 적용된다. 런타임 때문에 `upgrade`가 멈췄으면 같은 manifest의 `upgrade`를 `--no-conversation-runtime`과 함께 다시 돌려 마친다.
 
@@ -276,7 +276,7 @@ TEST_OPS_OBJECT_STORE=s3 scripts/test-ops.sh upgrade "$DEPLOYMENT_DIR/release.js
 
 ## 다음에 읽을 곳
 
-[접속 경로](/run-server/self-hosting/access) → [첫 admin과 key](/run-server/self-hosting/users-and-keys) → [모델 연결](/run-server/self-hosting/model-connections). 운영 시작 전에 [백업과 복원](/run-server/self-hosting/backup-and-restore)을 설정한다.
+[접속 경로](/run-server/self-hosting/access) → [첫 어드민과 key](/run-server/self-hosting/users-and-keys) → [모델 연결](/run-server/self-hosting/model-connections). 운영 시작 전에 [백업과 복원](/run-server/self-hosting/backup-and-restore)을 설정한다.
 
 ## 이전 주소 안내
 
@@ -331,7 +331,7 @@ TEST_OPS_OBJECT_STORE=s3 scripts/test-ops.sh upgrade "$DEPLOYMENT_DIR/release.js
 <a id="7-最初の-owner-と-api-key" />
 <a id="7-첫-owner와-api-key" />
 
-[첫 admin과 사용자 key 발급](/run-server/self-hosting/users-and-keys#무엇을-하게-되나)
+[첫 어드민과 사용자 key 발급](/run-server/self-hosting/users-and-keys#무엇을-하게-되나)
 
 <a id="8-enter-the-model-key" />
 <a id="alternative-put-the-model-key-in-an-environment-variable" />

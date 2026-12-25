@@ -1,103 +1,105 @@
 import {
-  Field,
-  FieldContent,
-  FieldLabel,
-  RadioGroup,
-  RadioGroupItem,
+  SegmentedControl,
+  SegmentedControlItem,
+  SettingRow,
   SettingsSection,
-  Text,
 } from "@werft-ai/ui";
 import { type ReactNode, useId } from "react";
-import { chooseTheme, type Theme, useTheme } from "../components/theme.ts";
-import { LOCALE_NAMES, LOCALES, type Locale, useI18n } from "../i18n/i18n.tsx";
+import { chooseTheme, THEMES, useTheme } from "../components/theme.ts";
+import {
+  chooseTimeDisplay,
+  TIME_DISPLAYS,
+  useTimeDisplay,
+} from "../components/time-display.ts";
+import { LOCALE_NAMES, type Locale, useI18n } from "../i18n/i18n.tsx";
 
 const SECTION_ID = "preferences";
-const THEME_ORDER: readonly Theme[] = ["light", "dark", "system"];
+const LANGUAGE_ORDER: readonly Locale[] = ["ko", "en", "ja"];
 
 /**
- * How the console looks to the caller. The theme stays in this browser; the
- * language is also saved on the server (useSavedLocale), for Slack.
+ * How the console looks to the caller. Theme and time display stay in this
+ * browser; the language is also saved on the server (useSavedLocale), for
+ * Slack.
  */
 export function Preferences() {
   const { t, locale, setLocale } = useI18n();
   const theme = useTheme();
+  const timeDisplay = useTimeDisplay();
   return (
-    <SettingsSection id={SECTION_ID} tabIndex={-1} title={t("nav.preferences")}>
-      <ChoiceCard
-        title={t("common.language")}
-        hint={t("preferences.languageHint")}
-        value={locale}
-        onChange={(value) => setLocale(value as Locale)}
-        options={LOCALES.map((value) => ({
-          value,
-          // Each language in its own words, whatever the page shows now.
-          label: <span lang={value}>{LOCALE_NAMES[value]}</span>,
-          note: t(`preferences.languageNote.${value}`),
-        }))}
-      />
-      <ChoiceCard
-        title={t("shell.theme")}
-        hint={t("preferences.themeHint")}
-        value={theme}
-        onChange={(value) => chooseTheme(value as Theme)}
-        options={THEME_ORDER.map((value) => ({
-          value,
-          label: t(`shell.theme.${value}`),
-          note: t(`preferences.themeNote.${value}`),
-        }))}
-      />
-    </SettingsSection>
+    <SettingsSection
+      id={SECTION_ID}
+      tabIndex={-1}
+      title={t("nav.preferences")}
+      description={t("preferences.sectionHint")}
+      rows={
+        <>
+          <ChoiceRow
+            title={t("common.language")}
+            hint={t("preferences.languageHint")}
+            value={locale}
+            onChange={setLocale}
+            options={LANGUAGE_ORDER}
+            // Each language in its own words, whatever the page shows now.
+            label={(value) => <span lang={value}>{LOCALE_NAMES[value]}</span>}
+          />
+          <ChoiceRow
+            title={t("shell.theme")}
+            hint={t("preferences.themeHint")}
+            value={theme}
+            onChange={chooseTheme}
+            options={THEMES}
+            label={(value) => t(`shell.theme.${value}`)}
+          />
+          <ChoiceRow
+            title={t("preferences.time")}
+            hint={t("preferences.timeHint")}
+            value={timeDisplay}
+            onChange={chooseTimeDisplay}
+            options={TIME_DISPLAYS}
+            label={(value) => t(`preferences.time.${value}`)}
+          />
+        </>
+      }
+    />
   );
 }
 
-function ChoiceCard({
+function ChoiceRow<T extends string>({
   title,
   hint,
   value,
   onChange,
   options,
+  label,
 }: {
   readonly title: string;
   readonly hint: string;
-  readonly value: string;
-  readonly onChange: (value: string) => void;
-  readonly options: readonly {
-    readonly value: string;
-    readonly label: ReactNode;
-    readonly note: string;
-  }[];
+  readonly value: T;
+  readonly onChange: (value: T) => void;
+  readonly options: readonly T[];
+  readonly label: (value: T) => ReactNode;
 }) {
   const hintId = useId();
   return (
-    <SettingsSection
+    <SettingRow
+      // Beside three choices a phone leaves the words no room.
+      className="max-sm:flex max-sm:flex-col max-sm:content-start max-sm:gap-y-2 max-sm:[&>*]:self-start"
       title={title}
-      titleAs="h3"
-      description={hint}
-      descriptionId={hintId}
-    >
-      <div className="@container">
-        <RadioGroup
+      description={<span id={hintId}>{hint}</span>}
+      actions={
+        <SegmentedControl
           aria-label={title}
           aria-describedby={hintId}
           value={value}
-          onValueChange={onChange}
-          className="gap-2 @[560px]:grid-cols-3"
+          onValueChange={(next) => onChange(next as T)}
         >
           {options.map((option) => (
-            <FieldLabel key={option.value}>
-              <Field orientation="horizontal" className="items-start">
-                <RadioGroupItem value={option.value} />
-                <FieldContent className="gap-1">
-                  <span>{option.label}</span>
-                  <Text as="span" variant="meta">
-                    {option.note}
-                  </Text>
-                </FieldContent>
-              </Field>
-            </FieldLabel>
+            <SegmentedControlItem key={option} value={option}>
+              {label(option)}
+            </SegmentedControlItem>
           ))}
-        </RadioGroup>
-      </div>
-    </SettingsSection>
+        </SegmentedControl>
+      }
+    />
   );
 }

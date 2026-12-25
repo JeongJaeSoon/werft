@@ -200,7 +200,7 @@ describe("formatRelativeTime", () => {
     const form = { future: true, tableForm: true };
     const yesterday = "2026-10-23T17:31:00+09:00";
     expect(formatRelativeTime(yesterday, "en", NOW, form)).toBe(
-      "Yesterday 5:31 PM",
+      "Yesterday 17:31",
     );
     expect(formatRelativeTime(yesterday, "ko", NOW, form)).toBe("어제 17:31");
     expect(
@@ -208,7 +208,7 @@ describe("formatRelativeTime", () => {
     ).toBe("昨日 9:05");
     expect(
       formatRelativeTime("2026-10-25T00:05:00+09:00", "en", NOW, form),
-    ).toBe("Tomorrow 12:05 AM");
+    ).toBe("Tomorrow 00:05");
     const older = "2026-10-20T09:02:00+09:00";
     expect(formatRelativeTime(older, "en", NOW, form)).toBe("Oct 20");
     expect(formatRelativeTime(older, "ko", NOW, form)).toBe("10월 20일");

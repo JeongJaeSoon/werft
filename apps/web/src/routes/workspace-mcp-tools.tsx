@@ -60,6 +60,36 @@ function IsolatedSentence({
   });
 }
 
+/** A sentence that ends in the tools it is about; nothing when there is none. */
+function ToolsNamed({
+  tools,
+  one,
+  many,
+}: {
+  readonly tools: readonly string[];
+  readonly one:
+    | "workspaceMcp.toolRules.dropped"
+    | "workspaceMcp.toolRules.allowGoes";
+  readonly many:
+    | "workspaceMcp.toolRules.droppedMany"
+    | "workspaceMcp.toolRules.allowsGo";
+}) {
+  const { t } = useI18n();
+  if (tools.length === 0) return null;
+  return (
+    <Text as="p" variant="sub" className="wrap-anywhere">
+      <IsolatedSentence
+        template={
+          tools.length === 1
+            ? t(one, { name: "{name}" })
+            : t(many, { count: tools.length, names: "{names}" })
+        }
+        isolated={{ name: tools, names: tools }}
+      />
+    </Text>
+  );
+}
+
 type Choice = "follow" | "allow" | "block";
 
 /** What a server does with a tool no admin chose for, as a sentence. */
@@ -133,9 +163,14 @@ export function WorkspaceMcpTools({
   const shown: Draft = draft ?? { ...now, read: now };
   const name = server.name;
   const listed = new Set(server.tools.map((tool) => tool.name));
+  // Saved allows that go with the save, whatever is chosen here.
+  const goes = server.tool_allows_dropped ?? [];
   // A tool read away since the draft began: the server refuses a word for it.
   const dropped = Object.entries(shown.choices)
-    .filter(([tool, choice]) => choice !== "follow" && !listed.has(tool))
+    .filter(
+      ([tool, choice]) =>
+        choice !== "follow" && !listed.has(tool) && !goes.includes(tool),
+    )
     .map(([tool]) => tool);
   const unlistable = server.tools_unlistable ?? null;
   const save = () => {
@@ -312,21 +347,16 @@ export function WorkspaceMcpTools({
             </Table>
           </TableContainer>
         )}
-        {dropped.length === 0 ? null : (
-          <Text as="p" variant="sub" className="wrap-anywhere">
-            <IsolatedSentence
-              template={
-                dropped.length === 1
-                  ? t("workspaceMcp.toolRules.dropped", { name: "{name}" })
-                  : t("workspaceMcp.toolRules.droppedMany", {
-                      count: dropped.length,
-                      names: "{names}",
-                    })
-              }
-              isolated={{ name: dropped, names: dropped }}
-            />
-          </Text>
-        )}
+        <ToolsNamed
+          tools={dropped}
+          one="workspaceMcp.toolRules.dropped"
+          many="workspaceMcp.toolRules.droppedMany"
+        />
+        <ToolsNamed
+          tools={goes}
+          one="workspaceMcp.toolRules.allowGoes"
+          many="workspaceMcp.toolRules.allowsGo"
+        />
         <Button
           variant="outline"
           className="w-fit"

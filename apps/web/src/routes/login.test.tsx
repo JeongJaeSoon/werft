@@ -116,7 +116,7 @@ describe("로그인 수단 선택", () => {
     ).toBeNull();
   });
 
-  test("비밀번호 로그인을 닫은 설치는 공급자가 먼저이고, 폼은 '비상 관리자 로그인' 뒤에 있다", async () => {
+  test("비밀번호 로그인을 닫은 설치는 공급자가 먼저이고, 폼은 '비상 어드민 로그인' 뒤에 있다", async () => {
     renderAt("/login", closedMethods(GOOGLE));
     const choices = await screen.findByRole("region", { name: "SSO 로그인" });
     expect(
@@ -128,19 +128,19 @@ describe("로그인 수단 선택", () => {
 
     const user = await setupUser();
     await user.click(
-      screen.getByRole("button", { name: "비상 관리자 로그인" }),
+      screen.getByRole("button", { name: "비상 어드민 로그인" }),
     );
     const email = screen.getByRole("textbox", { name: "이메일" });
     // The button that had the focus is gone; the field takes it.
     await waitFor(() => expect(document.activeElement === email).toBe(true));
     expect(
       screen.getByText(
-        "이 설치는 비밀번호 로그인을 꺼 두었습니다. 비상 관리자만 비밀번호로 로그인할 수 있습니다.",
+        "이 설치는 비밀번호 로그인을 꺼 두었습니다. 비상 어드민만 비밀번호로 로그인할 수 있습니다.",
       ),
     ).toBeDefined();
     expect(screen.getByRole("button", { name: "로그인" })).toBeDefined();
     expect(
-      screen.queryByRole("button", { name: "비상 관리자 로그인" }) === null,
+      screen.queryByRole("button", { name: "비상 어드민 로그인" }) === null,
     ).toBe(true);
     // Still the provider first, and one set of buttons.
     expect(screen.getAllByRole("region").length).toBe(1);
@@ -162,7 +162,7 @@ describe("로그인 수단 선택", () => {
     const email = screen.getByRole("textbox", { name: "이메일" });
     expect((email as HTMLInputElement).value).toBe("owner@example.com");
     expect(
-      screen.queryByRole("button", { name: "비상 관리자 로그인" }) === null,
+      screen.queryByRole("button", { name: "비상 어드민 로그인" }) === null,
     ).toBe(true);
     // Clearing the field to retype it is not leaving the form: it stays,
     // and so does the keyboard.
@@ -171,7 +171,7 @@ describe("로그인 수단 선택", () => {
     expect((cleared as HTMLInputElement).value).toBe("");
     expect(document.activeElement === cleared).toBe(true);
     expect(
-      screen.queryByRole("button", { name: "비상 관리자 로그인" }) === null,
+      screen.queryByRole("button", { name: "비상 어드민 로그인" }) === null,
     ).toBe(true);
   });
 

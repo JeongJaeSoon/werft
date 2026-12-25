@@ -54,7 +54,7 @@ export function unrestoredPathsList(
 
 const COPY: Record<UserLocale, (list: string) => string> = {
   ko: (list) =>
-    `작업 공간을 체크포인트에서 되살리면서 .gitignore로 빠진 경로는 되살리지 않았어요. 필요하면 다시 만들어야 해요: ${list}. 에이전트에게도 같은 내용을 알렸어요.`,
+    `작업 공간을 저장 지점에서 되살리면서 .gitignore로 빠진 경로는 되살리지 않았어요. 필요하면 다시 만들어야 해요: ${list}. 에이전트에게도 같은 내용을 알렸어요.`,
   ja: (list) =>
     `チェックポイントから作業スペースを戻す際、.gitignore で除外されたパスは戻していません。必要なら作り直してください: ${list}。エージェントにも同じ内容を伝えました。`,
   en: (list) =>
@@ -109,7 +109,7 @@ const STASH_REASONS: Record<
 > = {
   ko: {
     ignored: (count) => `.gitignore로 빠지는 파일이 든 stash ${count}개`,
-    overLimit: (count) => `체크포인트 크기 한도를 넘어서 뺀 stash ${count}개`,
+    overLimit: (count) => `저장 지점의 크기 한도를 넘어서 뺀 stash ${count}개`,
     skipped: (count) => `git이 받지 않은 stash ${count}개`,
   },
   ja: {
@@ -238,7 +238,7 @@ export function remoteBaseRefusedDedupeKey(
 }
 
 const REFUSED_COPY: Record<UserLocale, string> = {
-  ko: `저장소에 접근할 수 없어서 세션을 이어 가지 못하고 있어요. 바꾼 파일은 체크포인트에 그대로 있어요. 접근 권한을 되돌린 뒤 '${RECOVERY_LABELS.ko.retryRestore}'를 눌러 주세요.`,
+  ko: `저장소에 접근할 수 없어서 세션을 이어 가지 못하고 있어요. 바꾼 파일은 저장 지점에 그대로 있어요. 접근 권한을 되돌린 뒤 '${RECOVERY_LABELS.ko.retryRestore}'를 눌러 주세요.`,
   ja: `リポジトリにアクセスできないため、セッションを続けられません。変更したファイルはチェックポイントに残っています。アクセス権を戻してから「${RECOVERY_LABELS.ja.retryRestore}」を押してください。`,
   en: `The session cannot go on because its repository cannot be reached. The changed files are still in the checkpoint. Give the access back, then choose ${RECOVERY_LABELS.en.retryRestore}.`,
 };

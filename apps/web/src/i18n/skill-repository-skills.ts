@@ -34,7 +34,7 @@ export const skillRepositorySkillsKo = {
   "skills.repos.wait.expired":
     "화면이 다시 읽기를 멈췄습니다. 확인이나 검사가 아직 끝나지 않았을 수 있습니다. 지금 보이는 것은 마지막으로 읽은 상태이고, 화면을 다시 열면 새로 읽습니다.",
   "skills.repos.reason.noVersion":
-    "현재 버전이 없습니다. 통과한 버전이 있었다면 관리자가 거절하거나 보관한 것입니다. 원본이 바뀌어 다음 확인이 통과하면 새 버전이 생깁니다.",
+    "현재 버전이 없습니다. 통과한 버전이 있었다면 어드민이 거절하거나 보관한 것입니다. 원본이 바뀌어 다음 확인이 통과하면 새 버전이 생깁니다.",
   "skills.repos.reason.currentUnchecked":
     "마지막 자동 검사는 현재 버전이 아닌 다른 버전의 것이라 결과를 보이지 않습니다. 다음 확인에서 현재 버전을 검사합니다.",
   "skills.repos.issue.name_changed":
@@ -70,7 +70,7 @@ export const skillRepositorySkillsKo = {
   "skills.repos.result.gate_unavailable":
     "자동 검사가 답하지 못했습니다(시간 초과, 실패). 통과로 치지 않으며 다음 확인 때 다시 검사합니다.",
   "skills.repos.result.withheld":
-    "관리자가 거절했거나 보관한 버전과 같은 내용이라 들이지 않습니다.",
+    "어드민이 거절했거나 보관한 버전과 같은 내용이라 들이지 않습니다.",
   "skills.repos.result.baseline_changed":
     "검사하는 동안 이 스킬의 다른 버전이 승인되거나 거절됐습니다. 다음 확인 때 다시 판정합니다.",
   "skills.repos.result.name_conflict":
@@ -148,13 +148,13 @@ export const skillRepositorySkillsKo = {
   "skills.repos.offDialog.confirm": "끄기",
   "skills.repos.onDialog.title": "스킬 켜기",
   "skills.repos.onDialog.consequence":
-    "켜면 이 스킬을 지정해 둔 에이전트 {count}개에 다시 적용됩니다. 그 에이전트의 새 세션은 관리자가 승인한 현재 버전을 받고, 이미 시작한 세션도 다음 턴부터 받습니다.",
+    "켜면 이 스킬을 지정해 둔 에이전트 {count}개에 다시 적용됩니다. 그 에이전트의 새 세션은 어드민이 승인한 현재 버전을 받고, 이미 시작한 세션도 다음 턴부터 받습니다.",
   "skills.repos.onDialog.unknown":
-    "켜면 이 스킬을 지정해 둔 에이전트가 있으면 그 에이전트에 다시 적용됩니다. 그 에이전트의 새 세션은 관리자가 승인한 현재 버전을 받고, 이미 시작한 세션도 다음 턴부터 받습니다.",
+    "켜면 이 스킬을 지정해 둔 에이전트가 있으면 그 에이전트에 다시 적용됩니다. 그 에이전트의 새 세션은 어드민이 승인한 현재 버전을 받고, 이미 시작한 세션도 다음 턴부터 받습니다.",
   "skills.repos.onDialog.confirm": "켜기",
   "skills.repos.approvals.title": "승인 대기",
   "skills.repos.approvals.description":
-    "자동 검사를 통과한 새 버전은 관리자가 승인해야 현재 버전이 됩니다. 승인하기 전까지 에이전트는 지금의 버전을 그대로 씁니다. 거절하려면 버전 기록에서 그 버전을 엽니다.",
+    "자동 검사를 통과한 새 버전은 어드민이 승인해야 현재 버전이 됩니다. 승인하기 전까지 에이전트는 지금의 버전을 그대로 씁니다. 거절하려면 버전 기록에서 그 버전을 엽니다.",
   "skills.repos.approval.title": "{name} v{version} 승인 대기",
   "skills.repos.approval.first":
     "첫 버전입니다. 승인하면 이 스킬의 현재 버전이 됩니다.",
