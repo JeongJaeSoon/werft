@@ -11,6 +11,11 @@ export const agentOverviewKo = {
   "agent.deleteTitle": "다음 에이전트를 삭제할까요? {name}",
   "agent.deleteConsequence":
     "도는 작업이 멈추고 기존 세션에는 새로 일을 시킬 수 없습니다. 제목과 공유는 바꿀 수 있습니다. 되돌릴 수 없습니다. 같은 식별자는 새 에이전트에 다시 쓸 수 있습니다.",
+  "agent.deleteSlackApp": "Slack 앱도 삭제",
+  "agent.deleteSlackAppHint":
+    "Slack에서 이 에이전트의 앱이 삭제되고, Slack에서 온 세션의 기록도 14영업일 안에 삭제됩니다. 되돌릴 수 없습니다. 콘솔에서 시작한 지난 세션은 남습니다.",
+  "agent.deleteOnlyAppDeleted":
+    "Slack 앱은 삭제했지만 에이전트는 삭제하지 못했습니다. {reason}",
   "session.agentDeleted": "삭제된 에이전트라 이어 갈 수 없습니다.",
   "agent.panel.none": "없음",
   "agent.overview.notActive":
@@ -97,6 +102,11 @@ export const agentOverviewEn: Record<keyof typeof agentOverviewKo, string> = {
   "agent.deleteTitle": "Delete agent {name}?",
   "agent.deleteConsequence":
     "Running work stops and existing sessions take no new work. Their title and sharing can still be changed. This cannot be undone. A new agent can use the same identifier.",
+  "agent.deleteSlackApp": "Delete its Slack app too",
+  "agent.deleteSlackAppHint":
+    "The agent's app is deleted in Slack, and the records of sessions that came from Slack are deleted within 14 business days. This cannot be undone. Past sessions started in the console stay.",
+  "agent.deleteOnlyAppDeleted":
+    "The Slack app was deleted, but the agent was not. {reason}",
   "session.agentDeleted":
     "The agent was deleted, so this session cannot go on.",
   "agent.panel.none": "None",
@@ -250,6 +260,11 @@ export const agentOverviewJa: Record<keyof typeof agentOverviewKo, string> = {
   "agent.deleteTitle": "エージェント「{name}」を削除しますか？",
   "agent.deleteConsequence":
     "実行中の作業は停止し、既存のセッションには新しい作業を依頼できません。タイトルと共有は変更できます。元に戻せません。同じ識別子は新しいエージェントで使えます。",
+  "agent.deleteSlackApp": "Slack アプリも削除",
+  "agent.deleteSlackAppHint":
+    "このエージェントのアプリが Slack から削除され、Slack から来たセッションの記録も 14 営業日以内に削除されます。元に戻せません。コンソールで始めた過去のセッションは残ります。",
+  "agent.deleteOnlyAppDeleted":
+    "Slack アプリは削除しましたが、エージェントは削除できませんでした。{reason}",
   "session.agentDeleted":
     "エージェントが削除されたため、このセッションは続けられません。",
   "agent.panel.none": "なし",
