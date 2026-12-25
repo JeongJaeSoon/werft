@@ -163,10 +163,26 @@ describe("parseM1Answer", () => {
       '{"decision":"maybe","reason":"unclear"}',
       '{"decision":"quiet","reason":"bored"}',
       '{"decision":"quiet","reason":"unclear","extra":1}',
-      '```json\n{"decision":"quiet","reason":"unclear"}\n```',
+      // Cut off at the token limit, and a quote left bare inside the line.
+      '{"decision":"quiet","reason":"unclear","summary":"someone as',
+      '{"decision":"quiet","reason":"unclear","summary":"said "yes""}',
+      "",
     ]) {
       expect(parseM1Answer(text)).toBeNull();
     }
+  });
+
+  test.each([
+    ["a code fence", (json: string) => `\`\`\`json\n${json}\n\`\`\``],
+    ["words before it", (json: string) => `Here is my decision:\n${json}`],
+    ["words after it", (json: string) => `${json}\nThe agent stays out.`],
+    ["both", (json: string) => `Sure.\n\`\`\`\n${json}\n\`\`\`\nDone.`],
+  ])("reads the object with %s around it", (_name, around) => {
+    expect(
+      parseM1Answer(
+        around('{"decision":"quiet","reason":"unclear","summary":"a {b} c"}'),
+      ),
+    ).toEqual({ decision: "quiet", reason: "unclear", summary: "a {b} c" });
   });
 
   test("takes a kind of any word, which costs the answer nothing", () => {
@@ -382,7 +398,8 @@ describe("the summary line in the answer", () => {
       null,
     );
     const failed = judgeWith([
-      { outcome: "malformed", callId: callId(), retryable: false },
+      { outcome: "malformed", callId: callId(), retryable: true },
+      { outcome: "malformed", callId: callId(), retryable: true },
     ]);
     expect(
       (await failed.judge.judge(subjectOf(post("a", "1.1")))).summary,
@@ -432,7 +449,6 @@ describe("a catch-up", () => {
         retryable: true,
       },
     ],
-    [{ outcome: "malformed", callId: callId() }],
     [{ outcome: "refused" }],
   ] as ConversationCallResult<unknown>[][])(
     "any outcome but an answer is no catch-up, called once (%j)",
@@ -446,6 +462,49 @@ describe("a catch-up", () => {
       expect(runs).toHaveLength(1);
     },
   );
+
+  test("an answer that could not be read is asked for once more, no further, and not past a closed gate", async () => {
+    const malformed = (): ConversationCallResult<unknown> => ({
+      outcome: "malformed",
+      callId: callId(),
+      retryable: true,
+    });
+    const schemaRefused: ConversationCallResult<unknown> = {
+      outcome: "provider_error",
+      callId: callId(),
+      status: 422,
+      retryable: true,
+      schemaLeftOut: true,
+    };
+    for (const first of [malformed(), schemaRefused]) {
+      const read = judgeWith([
+        first,
+        { outcome: "answered", callId: callId(), value: { summary: "a line" } },
+      ]);
+      const caught = await read.judge.catchUp(subjectOf(post("a", "1.1")));
+      expect(caught.outcome).toBe("caught_up");
+      expect(read.runs.map((run) => run.attempt)).toEqual([1, 2]);
+    }
+
+    const unread = judgeWith([malformed(), malformed()]);
+    expect(await unread.judge.catchUp(subjectOf(post("a", "1.1")))).toEqual({
+      outcome: "not_caught_up",
+      reason: "malformed",
+    });
+    expect(unread.runs).toHaveLength(M1_ATTEMPTS);
+
+    let open = true;
+    const stopped = judgeWith([malformed()], {
+      gate: () => open,
+      onRun: () => {
+        open = false;
+      },
+    });
+    expect(await stopped.judge.catchUp(subjectOf(post("a", "1.1")))).toEqual({
+      outcome: "closed",
+    });
+    expect(stopped.runs).toHaveLength(1);
+  });
 
   test("a closed gate calls nothing", async () => {
     const { judge, runs } = judgeWith([], { gate: () => false });
@@ -789,17 +848,124 @@ describe("createM1Judge", () => {
     expect(judged.record?.attempts).toBe(2);
   });
 
-  test("malformed output is quiet and not retried", async () => {
-    const { judge, runs } = judgeWith([
-      { outcome: "malformed", callId: callId(), retryable: false },
-    ]);
-    const judged = await judge.judge(subjectOf(post("a", "1.1")));
-    expect(runs).toHaveLength(1);
-    expect(judged.record?.verdict).toEqual({
+  describe("an answer that could not be read", () => {
+    const malformed = (): ConversationCallResult<unknown> => ({
+      outcome: "malformed",
+      callId: callId(),
+      retryable: true,
+    });
+    const unreadRecord = {
       outcome: "failed",
       decision: "quiet",
       reason: "malformed",
+    } as const;
+
+    test("is asked for once more, and the answer then read is the record", async () => {
+      const { judge, runs } = judgeWith([
+        malformed(),
+        {
+          outcome: "answered",
+          callId: callId(),
+          value: { decision: "speak", reason: "needs_agent", reply_to: "1.1" },
+        },
+      ]);
+      const judged = await judge.judge(subjectOf(post("a", "1.1")));
+      expect(runs.map((run) => run.attempt)).toEqual([1, 2]);
+      expect(judged.record?.verdict.outcome).toBe("judged");
+      expect(judged.unread).toBeUndefined();
     });
+
+    test("twice ends the judgment unread, with no third call", async () => {
+      const { judge, runs } = judgeWith([malformed(), malformed()]);
+      const judged = await judge.judge(subjectOf(post("a", "1.1")));
+      expect(runs).toHaveLength(M1_ATTEMPTS);
+      expect(judged.record?.verdict).toEqual(unreadRecord);
+      expect(judged.unread).toBe(true);
+    });
+
+    test.each([
+      ["then a timeout", true],
+      ["after one", false],
+    ])("%s is unread too", async (_name, first) => {
+      const timedOut: ConversationCallResult<unknown> = {
+        outcome: "timed_out",
+        callId: callId(),
+        retryable: true,
+      };
+      const { judge, runs } = judgeWith(
+        first ? [malformed(), timedOut] : [timedOut, malformed()],
+      );
+      const judged = await judge.judge(subjectOf(post("a", "1.1")));
+      expect(runs).toHaveLength(M1_ATTEMPTS);
+      expect(judged.record?.verdict).toEqual(unreadRecord);
+      expect(judged.unread).toBe(true);
+    });
+
+    test("asks no more once the gate closes (an emergency stop)", async () => {
+      let open = true;
+      const { judge, runs } = judgeWith([malformed()], {
+        gate: () => open,
+        onRun: () => {
+          open = false;
+        },
+      });
+      const judged = await judge.judge(subjectOf(post("a", "1.1")));
+      expect(runs).toHaveLength(1);
+      expect(judged.record).toBeNull();
+      expect(judged.unread).toBeUndefined();
+    });
+
+    test("whose next call the budget refuses is left as it is, not unread", async () => {
+      const { judge, runs } = judgeWith([
+        malformed(),
+        { outcome: "refused", rootKind: "none", accountId: null, by: "budget" },
+      ]);
+      const judged = await judge.judge(subjectOf(post("a", "1.1")));
+      expect(runs).toHaveLength(2);
+      expect(judged.record?.verdict).toEqual(unreadRecord);
+      expect(judged.unread).toBeUndefined();
+    });
+
+    test("two timeouts alone are no unread answer", async () => {
+      const { judge } = judgeWith([
+        { outcome: "timed_out", callId: callId(), retryable: true },
+        { outcome: "timed_out", callId: callId(), retryable: true },
+      ]);
+      const judged = await judge.judge(subjectOf(post("a", "1.1")));
+      expect(judged.unread).toBeUndefined();
+    });
+  });
+
+  test("a provider that holds to a schema is given the answer's, each grade its own kinds; another none", async () => {
+    const answer = (): ConversationCallResult<unknown> => ({
+      outcome: "answered",
+      callId: callId(),
+      value: { decision: "quiet", reason: "unclear" },
+    });
+    const schemaAt = async (
+      grade: M1Subject["grade"],
+      release: M1Release = { ...ready, jsonAnswers: true },
+    ) => {
+      const { judge, runs } = judgeWith([answer()], { release });
+      await judge.judge({ ...subjectOf(post("a", "1.1")), grade });
+      return runs[0]?.answerSchema as
+        | { properties: Record<string, unknown>; required: string[] }
+        | undefined;
+    };
+    expect(await schemaAt("m1", ready)).toBeUndefined();
+    const plain = ["decision", "reason", "reply_to", "summary"];
+    expect((await schemaAt("m1"))?.required).toEqual(plain);
+    expect((await schemaAt("buffer_m1"))?.required).toEqual(plain);
+    for (const [grade, words] of [
+      ["m1_to_task", ["btw", "tell"]],
+      ["m1_engaged", ["start", "other"]],
+    ] as const) {
+      const schema = await schemaAt(grade);
+      expect(schema?.required).toContain("kind");
+      expect(schema?.properties.kind).toEqual({
+        anyOf: [{ type: "string", enum: words }, { type: "null" }],
+      });
+    }
   });
 
   test("a provider error that is not retryable is not retried", async () => {
@@ -1399,6 +1565,7 @@ describe("M1 told by the proxy to wait its turn in the provider's line", () => {
           givenUp.push(id);
           return { outcome: "released" as const };
         },
+        countMalformed: async () => {},
       },
       egressUrl: "http://egress-proxy:3129/",
       // The proxy's answer to a call whose caller waits its turn itself.

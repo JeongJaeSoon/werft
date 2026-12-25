@@ -21,6 +21,12 @@ type ConnectionKindTraits = {
   endpointDefault: string | null;
   /** Whether a release runs an agent on it. */
   runsAgents: boolean;
+  /**
+   * Whether its Messages API holds an answer to a JSON schema
+   * (`output_config.format`). A proxy in front of any model may drop the
+   * field or refuse it, so it is not asked.
+   */
+  jsonAnswers: boolean;
   /** Null: no agent runs on it, so no one picks from its models. */
   modelListing: ModelListing | null;
 };
@@ -34,11 +40,13 @@ export const CONNECTION_KINDS = {
   anthropic: {
     endpointDefault: "https://api.anthropic.com",
     runsAgents: true,
+    jsonAnswers: true,
     modelListing: { paged: true, anthropicVersion: true, displayNames: true },
   },
   litellm: {
     endpointDefault: null,
     runsAgents: true,
+    jsonAnswers: false,
     modelListing: {
       paged: false,
       anthropicVersion: false,
@@ -49,6 +57,7 @@ export const CONNECTION_KINDS = {
   openai_decisions: {
     endpointDefault: "https://api.openai.com",
     runsAgents: false,
+    jsonAnswers: false,
     modelListing: null,
   },
 } as const satisfies Readonly<Record<ConnectionKind, ConnectionKindTraits>>;
