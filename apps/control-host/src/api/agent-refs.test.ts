@@ -133,8 +133,13 @@ function namingFields(schema: Schema, root: unknown = schema): string[] {
     if (node.items) walk(node.items, [...path, "*"], seen);
     const properties = node.properties ?? {};
     for (const [key, child] of Object.entries(properties)) {
-      // Beside `agent_hidden`, the reader says itself which it left out.
-      if (NAMES_AN_AGENT.test(key) && !("agent_hidden" in properties)) {
+      // Beside `agent_hidden`, the reader says itself which it left out. A yes
+      // or no, as `by_agent`, says that there is one and not which.
+      if (
+        NAMES_AN_AGENT.test(key) &&
+        child.type !== "boolean" &&
+        !("agent_hidden" in properties)
+      ) {
         const list = [child, ...(child.anyOf ?? [])].some(
           ({ type }) => type === "array",
         );

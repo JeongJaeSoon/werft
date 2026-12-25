@@ -11,6 +11,7 @@ import {
 } from "@werft-ai/platform";
 import { and, asc, eq, inArray, not, or, sql } from "drizzle-orm";
 import {
+  agentsNamedInSessions,
   sessionCostSeenBy,
   sessionVisibleTo,
 } from "../access-control/index.ts";
@@ -95,9 +96,14 @@ function viewOf(
     giverTitle: string | null;
     receiverName: string | null;
   },
+  told: ReadonlySet<string>,
   session: ReceiverSession | undefined,
   messages: HandoffMessageView[],
 ): HandoffView {
+  const agent = (id: string, name: string | null) =>
+    told.has(id)
+      ? { agent_id: id, name }
+      : { agent_id: null, name: null, agent_hidden: true as const };
   const { handoff } = row;
   // Work that never got a session is still the giver's alone.
   const readable = session !== undefined || handoff.receiverSessionId === null;
@@ -108,8 +114,7 @@ function viewOf(
     readable,
     title: readable ? handoff.title : null,
     giver: {
-      agent_id: handoff.giverAgentId,
-      name: row.giverName,
+      ...agent(handoff.giverAgentId, row.giverName),
       session_id: handoff.giverSessionId,
       session_title: row.giverTitle,
       turn_id:
@@ -118,8 +123,7 @@ function viewOf(
           : String(handoff.giverTurnSequence),
     },
     receiver: {
-      agent_id: handoff.receiverAgentId,
-      name: row.receiverName,
+      ...agent(handoff.receiverAgentId, row.receiverName),
       session: session ?? null,
     },
     created_at: handoff.createdAt.toISOString(),
@@ -167,9 +171,18 @@ export const createPostgresHandoffReader = (
           tx,
           rows.map(({ handoff }) => handoff.id),
         );
+        const told = await agentsNamedInSessions(
+          tx,
+          viewer,
+          rows.flatMap(({ handoff }) => [
+            handoff.giverAgentId,
+            handoff.receiverAgentId,
+          ]),
+        );
         const views = rows.map((row) =>
           viewOf(
             row,
+            told,
             receivers.get(row.handoff.receiverSessionId ?? ""),
             messages.get(row.handoff.id) ?? [],
           ),

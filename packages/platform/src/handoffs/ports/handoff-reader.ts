@@ -9,7 +9,8 @@ export interface HandoffReader {
   /**
    * As `viewer`, who sees the session itself, may read it now: what was
    * written goes with the session that does the work, so whoever may not see
-   * that one is told only who wrote and how often.
+   * that one is told only who wrote and how often. An agent the viewer is not
+   * told of elsewhere has neither its id nor its name here.
    */
   ofSession(
     sessionId: SessionId,

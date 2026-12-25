@@ -122,7 +122,7 @@ export async function makeReceiverPrivate(
     .values({ agentId: receiver.agentId, workspaceId, scope: "private" });
   await db
     .insert(memberTeams)
-    .values({ id: teamId, workspaceId, name: "the receiver's own" });
+    .values({ id: teamId, workspaceId, name: `of ${receiver.agentId}` });
   await db.insert(memberTeamMembers).values({
     id: randomUUID(),
     workspaceId,

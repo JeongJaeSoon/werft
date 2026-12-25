@@ -24,22 +24,25 @@ export const handoffMessageViewSchema = z.object({
 });
 export type HandoffMessageView = z.infer<typeof handoffMessageViewSchema>;
 
+/** One of the two agents: neither id nor name of one the viewer is not told of. */
+const handoffAgentSchema = z.object({
+  agent_id: agentIdSchema.nullable(),
+  name: z.string().nullable(),
+  agent_hidden: z.literal(true).optional(),
+});
+
 export const handoffViewSchema = z.object({
   id: handoffIdSchema,
   state: z.enum(HANDOFF_STATE_VALUES),
   end_reason: z.enum(HANDOFF_END_REASON_VALUES).nullable(),
   readable: z.boolean(),
   title: z.string().min(1).nullable(),
-  giver: z.object({
-    agent_id: agentIdSchema,
-    name: z.string().nullable(),
+  giver: handoffAgentSchema.extend({
     session_id: sessionIdSchema.nullable(),
     session_title: z.string().min(1).nullable(),
     turn_id: turnIdSchema.nullable(),
   }),
-  receiver: z.object({
-    agent_id: agentIdSchema,
-    name: z.string().nullable(),
+  receiver: handoffAgentSchema.extend({
     session: z
       .object({
         id: sessionIdSchema,

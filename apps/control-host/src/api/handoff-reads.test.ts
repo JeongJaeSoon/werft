@@ -89,11 +89,20 @@ async function colleague(): Promise<Caller> {
   return one;
 }
 
-const share = (scope: "workspace" | "private") =>
+const share = (
+  to:
+    | "workspace"
+    | "private"
+    | { scope: "people"; user_ids: ReturnType<typeof idOf>[] },
+) =>
   createSessionShareService({
     authorization: databasePolicy(db),
     store: createPostgresSessionShareStore(db),
-  }).setShare(world.asker, world.giverSessionId, { scope });
+  }).setShare(
+    world.asker,
+    world.giverSessionId,
+    typeof to === "string" ? { scope: to } : to,
+  );
 
 describe("the session that handed work on", () => {
   test("shows it from before its session opens to its end, with what was said and what it cost", async () => {
@@ -174,6 +183,43 @@ describe("the session that handed work on", () => {
       messages: null,
     });
     expect(JSON.stringify(withheld)).not.toContain("quarter");
+  });
+
+  test("[보안] names either agent, by id or name, only to those told of it", async () => {
+    const { workspaceId, giver, receiver, giverSessionId } = world;
+    const id = await handIn(db, world);
+    await pass();
+    const receiverSessionId = await receiverSessionOf(db, id);
+    // Of no team the agents are or were in.
+    const other = await person(db, workspaceId, "member");
+    await share({ scope: "people", user_ids: [idOf(other)] });
+    const viewer = { userId: idOf(other), apiKeyId: null, agentIds: [] };
+    const received = async () =>
+      (
+        await createPostgresHandoffReader(db).ofSession(
+          receiverSessionId,
+          viewer,
+        )
+      ).received;
+    const named = (agentId: string) => ({ agent_id: agentId, name: "release" });
+    const hidden = { agent_id: null, name: null, agent_hidden: true };
+    expect((await given(other)).receiver).toMatchObject(
+      named(receiver.agentId),
+    );
+    expect((await received())?.giver).toMatchObject(named(giver.agentId));
+
+    await makeReceiverPrivate(db, world);
+    expect(await given(other)).toMatchObject({
+      giver: named(giver.agentId),
+      receiver: { ...hidden, session: null },
+    });
+    expect(JSON.stringify(await read(giverSessionId, other))).not.toContain(
+      receiver.agentId,
+    );
+
+    await makeReceiverPrivate(db, { workspaceId, receiver: giver });
+    expect((await received())?.giver).toMatchObject(hidden);
+    expect(JSON.stringify(await received())).not.toContain(giver.agentId);
   });
 
   test("is refused to whoever may not read it", async () => {

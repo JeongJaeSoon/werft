@@ -87,10 +87,12 @@ export const shareScopeOf = (session: "sessions") =>
 
 /**
  * Whether `session` is shown to its person alone, the one kind a direct
- * message goes to.
+ * message goes to. A declaration, for turn-projections.ts: it asks while this
+ * file may still be loading.
  */
-export const privateSession = (session: SessionAlias) =>
-  condition(sql`(${readScope(session)} = 'private')`);
+export function privateSession(session: SessionAlias) {
+  return condition(sql`(${readScope(session)} = 'private')`);
+}
 
 // Shown to fewer people than a channel it was asked in: any scope but the
 // workspace's and the channel's own.

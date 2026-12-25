@@ -198,11 +198,18 @@ export function HandoffMessage({
   );
 }
 
+/**
+ * The agents of the work, each once. Of two the reader is not told of, nothing
+ * says whether they are one, so they count as two.
+ */
+const receiversOf = (handoffs: readonly HandoffView[]) =>
+  new Map(
+    handoffs.map(({ id, receiver }) => [receiver.agent_id ?? id, receiver]),
+  );
+
 /** Whose work it is, in a line: the one agent's name, or how many. */
 function agentsText(t: BlockText, handoffs: readonly HandoffView[]): string {
-  const agents = new Map(
-    handoffs.map(({ receiver }) => [receiver.agent_id, receiver]),
-  );
+  const agents = receiversOf(handoffs);
   const [first] = agents.values();
   if (agents.size === 2) return t("session.handoff.agents2");
   if (agents.size === 3) return t("session.handoff.agents3");
@@ -239,7 +246,7 @@ export function HandedOn({
     ? handoffs.filter(({ state }) => state !== "ended")
     : handoffs;
   const count = handoffs.reduce((sum, one) => sum + one.message_count, 0);
-  const many = new Set(handoffs.map((one) => one.receiver.agent_id)).size > 1;
+  const many = receiversOf(handoffs).size > 1;
   const messages = handoffs
     .flatMap((handoff) =>
       (handoff.messages ?? []).map((message) => ({ handoff, message })),
@@ -374,7 +381,7 @@ export function HandedComposer({
     <Text
       variant="meta"
       data-slot="session-handed-over"
-      className="min-h-[50px] content-center rounded-card border bg-surface-sunken px-3 py-2 text-control"
+      className="min-h-12.5 content-center rounded-card border bg-surface-sunken px-3 py-2 text-control"
     >
       {received
         ? withLink(

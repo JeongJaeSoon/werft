@@ -314,7 +314,9 @@ describe("the session that handed work on", () => {
     });
     const handed = await line();
     const summary = handed.querySelector("summary");
-    expect(summary?.textContent).toContain("메시지 4개");
+    expect(summary?.textContent).toBe(
+      "리뷰 도우미의 답을 기다리는 중 · 메시지 4개",
+    );
     if (summary) await (await setupUser()).click(summary);
     await waitFor(() =>
       expect(handed.textContent).toContain(
@@ -325,6 +327,34 @@ describe("the session that handed work on", () => {
     const row = document.querySelector("[data-slot=session-handoffs] li");
     expect(row?.textContent).toContain("볼 수 없는 세션");
     expect(row?.querySelector("a")).toBeNull();
+  });
+
+  test("counts each agent the reader is not told of, and names none", async () => {
+    const hidden = () =>
+      handoff({
+        readable: false,
+        title: null,
+        messages: null,
+        message_count: 1,
+        receiver: {
+          agent_id: null,
+          name: null,
+          agent_hidden: true,
+          session: null,
+        },
+      });
+    open({ given: [hidden(), hidden()] });
+    const handed = await line();
+    const summary = handed.querySelector("summary");
+    expect(summary?.textContent).toBe(
+      "에이전트 둘의 답을 기다리는 중 · 메시지 2개",
+    );
+    if (summary) await (await setupUser()).click(summary);
+    await waitFor(() =>
+      expect(handed.textContent).toContain(
+        "에이전트의 세션을 볼 수 있는 사람만",
+      ),
+    );
   });
 
   test("lists it in the first tab, open at first, with what it cost beside the session's own", async () => {
