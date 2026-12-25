@@ -61,6 +61,8 @@ export type SlackAudience = {
   authorUnheardReason(
     question: SlackAuthorQuestion,
   ): Promise<SlackUnheardReason | null>;
+  /** Who the author is to the install's team; null when Slack could not tell. */
+  authorKind(question: SlackAuthorQuestion): Promise<SlackUserKind | null>;
   /**
    * Whether another organization shares the channel; null when Slack could
    * not tell. An answer Slack gives is recorded on the channel's binding,
@@ -229,6 +231,7 @@ export function createSlackAudience(deps: {
 
   return {
     channelSharing,
+    authorKind,
     async authorUnheardReason(question) {
       return slackUnheardReasonOf({
         sharing: "internal",

@@ -1,6 +1,6 @@
 {
-  "id": "60765060-51aa-4fba-a117-c8e0134e0f86",
-  "prevId": "98c698ba-8384-4b55-9362-89d41c018da0",
+  "id": "a3102411-e5b5-4e8a-9bd0-4cd26fc9ac7f",
+  "prevId": "d2c8fcc4-e0b8-42db-a8c1-5a55d1593600",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -37324,6 +37324,50 @@
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.deletion_replay": {
+      "name": "deletion_replay",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "boolean",
+          "primaryKey": true,
+          "notNull": true,
+          "default": true
+        },
+        "served_by": {
+          "name": "served_by",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "written_in": {
+          "name": "written_in",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "replayed_at": {
+          "name": "replayed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "deletion_replay_single_row_check": {
+          "name": "deletion_replay_single_row_check",
+          "value": "\"deletion_replay\".\"id\""
+        }
+      },
       "isRLSEnabled": false
     },
     "public.look_around_marks": {

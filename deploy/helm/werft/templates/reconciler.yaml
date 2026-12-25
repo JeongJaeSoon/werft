@@ -1,4 +1,5 @@
 {{- $health := list "bun" "run" "apps/control-host/src/main.ts" "reconciler" "--health" -}}
+{{- $alive := include "ap.aliveCommand" "reconciler" -}}
 # Records intent in the database only; it touches no worker.
 apiVersion: apps/v1
 kind: Deployment
@@ -41,9 +42,9 @@ spec:
           # PASS_LOOP_ROLES.reconciler); 30s on top for startup.
           startupProbe:
             exec:
-              command: {{ toJson $health }}
+              command: {{ $alive }}
             periodSeconds: 10
-            timeoutSeconds: 5
+            timeoutSeconds: 10
             failureThreshold: 10
           readinessProbe:
             exec:
@@ -53,9 +54,9 @@ spec:
             failureThreshold: 3
           livenessProbe:
             exec:
-              command: {{ toJson $health }}
+              command: {{ $alive }}
             periodSeconds: 10
-            timeoutSeconds: 5
+            timeoutSeconds: 10
             failureThreshold: 3
           resources:
             {{- toYaml .Values.reconciler.resources | nindent 12 }}
