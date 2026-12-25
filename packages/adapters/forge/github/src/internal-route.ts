@@ -1,4 +1,4 @@
-import { MAX_INTERNAL_ADDRESS_FILES } from "@werft-ai/contracts";
+import { MAX_PUSH_REFUSAL_FILES } from "@werft-ai/contracts";
 
 /**
  * The egress proxy's packages routes, as a worker's package managers are
@@ -35,7 +35,7 @@ export function internalRouteMatcher(origins: readonly string[]): RegExp {
 
 /**
  * The files whose added lines in a `git diff -U0` hold a route address, as git
- * names them, at most `MAX_INTERNAL_ADDRESS_FILES`. Removed and context lines do not count.
+ * names them, at most `MAX_PUSH_REFUSAL_FILES`. Removed and context lines do not count.
  */
 export function filesAddingInternalRoute(
   diff: string,
@@ -61,7 +61,7 @@ export function filesAddingInternalRoute(
       !files.includes(file)
     ) {
       files.push(file);
-      if (files.length === MAX_INTERNAL_ADDRESS_FILES) break;
+      if (files.length === MAX_PUSH_REFUSAL_FILES) break;
     }
   }
   return files;

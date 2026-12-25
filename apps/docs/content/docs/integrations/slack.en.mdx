@@ -163,6 +163,8 @@ Mention the agent (or write directly in a DM) with a single `!` command to run i
 
 Agent admins and workspace admins can see recent judgments under **Slack > Judgment records** (`GET /v1/agents/{id}/slack/judgments`, web session only). **View all** opens the last 7 days of M1 judgment counts and the latest 50 records, filtered by reason and outcome. A private channel's records are shown only to people in it now, and the counts cover only the channels you can see. Message bodies are never stored; links open in Slack. Step-in judgments run within 3 minutes of posting; older backlogs fold into channel summaries (buffer cap `JUDGMENT_BUFFER_DISK_MB`, [Configuration reference](/run-server/self-hosting/reference/configuration)).
 
+When the judgment model's answer cannot be read, Werft asks once more. If that answer cannot be read either, the reason is recorded as **Unreadable answer**. The agent then answers a reply in a thread where someone called it, and stays quiet on a message that mentions only other people and on channel messages that did not call it.
+
 When you decide whether to move the conversation switch from `shadow` to `on`, read the shadow line in the judgment records. It counts only judgments over a day old.
 
 - **would have spoken**: judgments that stayed silent because of `shadow`, but would have spoken under `on`.

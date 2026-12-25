@@ -58,7 +58,7 @@ worker가 Werft 자신에게 보내는 요청(worker gateway, 그리고 설정�
 | 키는 누가 붙이나 | 서버가 GitHub App의 installation token을 붙이고 App 이름으로 움직입니다. | egress proxy가 등록한 자격 증명을 붙입니다. | 서버가 Slack token을 붙입니다. | 저장소 로그인은 egress proxy가 붙이고, object store 요청은 api가 하나씩 서명합니다. |
 | 무엇이 기록되나(어디서 보나) | receipt, 감사 기록, 세션 이벤트 | 세션 이벤트, egress proxy 로그의 `Credential route` 줄 | Slack thread의 게시물. 콘솔에서 보는 전송 기록은 확인 못 함 | 저장소는 접속 기록(`route: repository`), object store는 egress proxy 로그 |
 | 기본 켜짐·꺼짐 | 꺼짐. App을 연결하고 에이전트 **GitHub** 탭에서 저장소를 켜야 합니다. | 꺼짐. 등록한 서버가 없습니다. | 꺼짐. Slack 앱을 설치해야 합니다. | 등록한 저장소와 설정한 object store만 |
-| 에이전트 관리자나 어드민이 끄는 법 | **GitHub** 탭의 저장소 스위치를 끄거나 push 정책을 `deny`로 둡니다. | 서버를 지우거나 [도구 권한](/agents/permissions)에서 막습니다. | Slack 앱을 설치하지 않거나 제거합니다. | 에이전트에서 저장소를 뺍니다. |
+| 에이전트 관리자나 어드민이 끄는 법 | **GitHub** 탭의 저장소 스위치를 끕니다. push만 막으려면 GitHub의 저장소 규칙을 씁니다. | 서버를 지우거나 [도구 권한](/agents/permissions)에서 막습니다. | Slack 앱을 설치하지 않거나 제거합니다. | 에이전트에서 저장소를 뺍니다. |
 
 GitHub 도구는 App에 준 권한과 에이전트에 켠 저장소 안에서만 동작합니다. 저장소 스위치를 처음 켜면 push 정책은 `allow`로 저장됩니다([GitHub 연동](/integrations/github)). 공유 세션 안의 `git push`는 Werft 서버가 받아 [검사한 뒤](/integrations/github#git-push) App 이름으로 보냅니다. 세션이 등록한 저장소의 Git 호스트로 직접 push하는 길은 없습니다. 다른 호스트를 허용 주소로 열고 세션이 키를 들고 있으면 push가 닿을 수 있습니다.
 
