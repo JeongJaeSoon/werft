@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { presentPendingRequest } from "@werft-ai/contracts";
 import type {
   ThreadPostOutcome,
   ThreadPostTarget,
@@ -7,6 +8,7 @@ import { WERFT_MCP_INSTRUCTIONS } from "../instructions.ts";
 import { createWerftMcpServer, werftMcpToolNames } from "../server.ts";
 import { guidePart } from "./guide.ts";
 import {
+  THREAD_POST_REQUEST_TOOL,
   THREAD_POST_TEXT_MAX,
   THREAD_POST_TOOL,
   threadPostPart,
@@ -116,6 +118,18 @@ function posting(
     faults,
   };
 }
+
+test("a post waiting for an answer reads as one, with how it begins", () => {
+  expect(
+    presentPendingRequest(THREAD_POST_REQUEST_TOOL, {
+      text: "3 pm\n4 pm\n5 pm\n6 pm",
+    }),
+  ).toEqual({
+    verb: { key: "action.tool.postToThread" },
+    target: null,
+    excerpt: "3 pm\n4 pm\n5 pm\n…",
+  });
+});
 
 describe("what an engine is told as it connects", () => {
   const told = async (target: ThreadPostTarget | null) => {

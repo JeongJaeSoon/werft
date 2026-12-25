@@ -16513,6 +16513,7 @@
                                 "action.tool.closePullRequest",
                                 "action.tool.reopenPullRequest",
                                 "action.tool.attachRepository",
+                                "action.tool.postToThread",
                                 "action.tool.useTool",
                                 "action.tool.useMcpTool"
                               ]
@@ -16884,6 +16885,7 @@
                                 "action.tool.closePullRequest",
                                 "action.tool.reopenPullRequest",
                                 "action.tool.attachRepository",
+                                "action.tool.postToThread",
                                 "action.tool.useTool",
                                 "action.tool.useMcpTool"
                               ]
@@ -17287,6 +17289,7 @@
                                     "action.tool.closePullRequest",
                                     "action.tool.reopenPullRequest",
                                     "action.tool.attachRepository",
+                                    "action.tool.postToThread",
                                     "action.tool.useTool",
                                     "action.tool.useMcpTool"
                                   ]
