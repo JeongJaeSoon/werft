@@ -30,10 +30,7 @@ type Skip = { operationId: string; kind: Kind; why: string };
 // Each entry: `<operationId> <kind> <schema identifier> != <declared
 // components>`. Remove an entry once its handler passes the declared object;
 // the list must match exactly.
-const KNOWN_MISMATCHES: readonly string[] = [
-  // The union of the two declared bodies.
-  "openPullRequest response openPullRequestResultSchema != OpenPullRequestResponse|ScheduledPullRequestResponse",
-];
+const KNOWN_MISMATCHES: readonly string[] = [];
 
 // Registered handlers that hand none of the helpers a schema, so the scan
 // checks nothing of theirs. Add one here only with a reason it cannot.

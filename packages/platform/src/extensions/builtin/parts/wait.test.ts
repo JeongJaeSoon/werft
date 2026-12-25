@@ -94,6 +94,8 @@ describe("wait_for", () => {
     const answer = await ask({
       repository: "Acme/API",
       until: "2027-01-06T09:00:00+09:00",
+      // Named beside the commit, it changes nothing: checks are a commit's.
+      pull_request_number: 412,
     });
     expect(answer.isError).toBe(false);
     expect(answer.text).toContain("2026-12-30T00:00:00.000Z");
@@ -292,7 +294,6 @@ describe("wait_for", () => {
       { repository: "not a repository" },
       { commit_sha: undefined },
       { commit_sha: COMMIT.slice(0, 7) },
-      { pull_request_number: 412 },
       { ...REVIEW, for: "pr_checks" },
       { ...REVIEW, commit_sha: COMMIT },
       { ...REVIEW, pull_request_number: undefined },

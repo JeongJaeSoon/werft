@@ -914,10 +914,7 @@ export type SurfaceProgressLink = {
   threadId: string;
 };
 
-/**
- * A push request of an earlier version as its card shows it. `repositoryName`:
- * the catalog's owner/name, null when the catalog has no row for the id.
- */
+/** A push request of an earlier version as its card shows it. */
 export type SurfacePushDisplay = {
   repositoryId: string;
   repositoryName: string | null;

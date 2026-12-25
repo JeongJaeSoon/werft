@@ -961,6 +961,17 @@ export async function startFakeGitHub(
           : [{ id: 1, name: "ci", path: "ci.yml", state: "active" }];
       return Response.json({ total_count: workflows.length, workflows });
     }
+    // An open pull request stands on its branch, wherever a push took it.
+    if (rest.startsWith("/pulls")) {
+      for (const pull of found.pulls) {
+        if (pull.state !== "open") continue;
+        const tip = await runTestGit(
+          ["for-each-ref", "--format=%(objectname)", `refs/heads/${pull.head}`],
+          join(root, owner, `${name}.git`),
+        );
+        if (tip.trim() !== "") pull.head_sha = tip.trim();
+      }
+    }
     const pullJson = (pull: FakeGitHubPullRequest) => ({
       number: pull.number,
       html_url: pull.html_url,

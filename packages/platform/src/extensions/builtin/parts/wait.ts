@@ -45,7 +45,7 @@ const input = z
       ),
     pull_request_number: pullRequestNumberSchema
       .optional()
-      .describe("For `pr_review` and `pr_merged`."),
+      .describe("For `pr_review` and `pr_merged`; `pr_checks` goes by commit."),
     repository: ciReadRepositorySchema
       .optional()
       .describe("owner/name; leave out for the session's own repository."),
@@ -92,15 +92,10 @@ const input = z
       message: "Give the pull request's number",
     },
   )
-  .refine(
-    (args) =>
-      args.commit_sha === undefined || args.pull_request_number === undefined,
-    {
-      path: ["commit_sha"],
-      message:
-        "Give commit_sha for pr_checks, and pull_request_number alone for the others",
-    },
-  );
+  .refine((args) => args.for === "pr_checks" || args.commit_sha === undefined, {
+    path: ["commit_sha"],
+    message: "commit_sha is for pr_checks only",
+  });
 
 const DESCRIPTION = [
   "Waits for a commit's CI to finish, or for something to happen on a pull request, so this session's work goes on after the turn ends. Werft watches GitHub and starts a new turn here once it happens; you do not need to keep reading or sleep. When what is left depends on something others outside this session can see, such as CI, a review or a merge, start with this instead of holding the turn open.",
@@ -205,7 +200,7 @@ export function waitPart(deps: {
           input,
           async call(args, call) {
             const kind = args.for;
-            // The input holds one of the two.
+            // The input holds one of the two; checks go by the commit alone.
             const subject: WaitSubject =
               args.commit_sha === undefined
                 ? { pullRequestNumber: args.pull_request_number as number }
