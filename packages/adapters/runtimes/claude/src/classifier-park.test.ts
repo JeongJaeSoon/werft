@@ -476,7 +476,7 @@ describe("a refusal put to a person", () => {
     ["the main thread", {}],
     ["a subagent", { agent_id: "a1" }],
   ])(
-    "denied to %s, the same call is refused to every agent; another input or tool is judged as any",
+    "asked by %s, is of that tool and input; another input or tool is judged as any",
     async (_, asker) => {
       const asked: string[] = [];
       const { hook } = gates(
@@ -502,7 +502,7 @@ describe("a refusal put to a person", () => {
     },
   );
 
-  test("of two agents' same call, asked about side by side, the later word counts: an allow runs that agent's once, a denial leaves none to run", async () => {
+  test("and an allow of the same call, asked about side by side: the later word counts", async () => {
     const approval = { localId: "local", inputHash: "a".repeat(64) };
     const answers = new Map<string, (decision: PermissionDecision) => void>();
     const answer = async (id: string, decision: PermissionDecision) => {
@@ -538,7 +538,7 @@ describe("a refusal put to a person", () => {
     expect(await deniedLast.made({})).toEqual(refuses);
   });
 
-  test("a denial is lifted for the other agent by a person's allow alone: refused before auto mode judges it, the call has no pass of the check's to run by", async () => {
+  test("is lifted by a person's allow alone", async () => {
     const { ask, hook } = gates(
       { classifierApproval: true },
       async (request) =>

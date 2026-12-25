@@ -58,6 +58,7 @@ function rig(
     tool: string,
     input: Record<string, unknown>,
     id: string,
+    reason = "Looks risky",
   ) => {
     const callback = options.hooks?.[event]?.[0]?.hooks[0];
     if (callback === undefined) throw new Error(`${event} hook is required`);
@@ -67,7 +68,7 @@ function rig(
         tool_name: tool,
         tool_input: input,
         tool_use_id: id,
-        ...(event === "PermissionDenied" ? { reason: "Looks risky" } : {}),
+        ...(event === "PermissionDenied" ? { reason } : {}),
       } as never,
       id,
       { signal: new AbortController().signal },
@@ -165,6 +166,33 @@ describe("tool decisions the adapter reports", () => {
     expect(summary(observed)).toEqual([
       ["toolu_1", "Bash", "deny", "hook_deny"],
       ["toolu_2", "Bash", "allow", "permission_mode"],
+    ]);
+  });
+
+  test("a call auto mode blocks while a person's denial of the same call stands is recorded once, with nobody asked again", async () => {
+    const asked: string[] = [];
+    const { observed, hook } = rig(
+      { ...configOf({ permissionMode: "auto" }), classifierApproval: true },
+      {
+        onPermission: async (request) => {
+          asked.push(request.toolUseId);
+          return { behavior: "deny", message: "Denied.", byPeople: true };
+        },
+      },
+    );
+    const call = ["Bash", { command: "npm publish" }] as const;
+    await hook("PreToolUse", ...call, "toolu_1");
+    await hook("PreToolUse", ...call, "toolu_2");
+    await hook(
+      "PermissionDenied",
+      ...call,
+      "toolu_1",
+      "Classifier unavailable",
+    );
+    await hook("PermissionDenied", ...call, "toolu_2");
+    expect(asked).toEqual(["toolu_1"]);
+    expect(summary(observed)).toEqual([
+      ["toolu_2", "Bash", "deny", "hook_deny"],
     ]);
   });
 

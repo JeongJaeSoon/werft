@@ -34,9 +34,13 @@ export type FakeReply = {
   flagged?: boolean;
   /**
    * The check's verdict per tool call id, over `flagged`. `unavailable` is
-   * a check that gave no verdict for that call.
+   * a check that gave no verdict for that call, `too_long` one that could
+   * not for the length of the conversation.
    */
-  verdicts?: Record<string, "flagged" | "not_flagged" | "unavailable">;
+  verdicts?: Record<
+    string,
+    "flagged" | "not_flagged" | "unavailable" | "too_long"
+  >;
   /**
    * A streamed answer sends its head (`message_start` and the first block's
    * start and delta) at once and the rest this much later, so a test can cut
@@ -405,6 +409,9 @@ function verdictOf(reply: FakeReply, id: string) {
   const verdict =
     reply.verdicts?.[id] ??
     (reply.flagged === true ? "flagged" : "not_flagged");
+  if (verdict === "too_long") {
+    return { type: "unavailable", reason: "input_too_long" };
+  }
   return verdict === "unavailable"
     ? { type: "unavailable", reason: "error" }
     : { type: "evaluated", outcome: verdict };

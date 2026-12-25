@@ -53,11 +53,11 @@ export const CARRIED = "carried";
  * same agent, in the same turn; the call it went to is fixed in PreToolUse
  * and checked again in canUseTool. What a turn did not spend ends with it.
  *
- * A call a person denied, or left unanswered, is refused, whichever agent
- * makes it, without asking the engine's check again until an input says
- * otherwise (`carry`): what the
- * engine begins on its own after the turn is nobody's new word. One refused
- * for the platform's own reasons is refused for the rest of the turn.
+ * A call a person denied, or left unanswered, is refused by its tool and
+ * arguments, without asking the engine's check again until an input says
+ * otherwise (`carry`): what the engine begins on its own after the turn is
+ * nobody's new word. One refused for the platform's own reasons is refused
+ * to its agent for the rest of the turn.
  */
 export class ClassifierGrants {
   private readonly grants = new Map<string, Grant>();
@@ -78,8 +78,8 @@ export class ClassifierGrants {
   }
 
   /**
-   * What people answered before this input: a refusal is of any agent's
-   * call, an allow the main thread's. An input that brings no refusal ends those that stand; `midAnswer`, only
+   * What people answered before this input; an allow is for the main thread.
+   * An input that brings no refusal ends those that stand; `midAnswer`, only
    * once the answer the engine gives on its own is over. One that people
    * give after the input is not of those, for the same call either.
    */
@@ -114,7 +114,7 @@ export class ClassifierGrants {
 
   /**
    * `said`: how people refused it, for the model. It ends what they allowed
-   * any agent of the same call and was not spent.
+   * of the same call and was not spent.
    */
   refuseByPeople(key: string, said: string): void {
     dropSame(this.grants, key);
@@ -122,8 +122,8 @@ export class ClassifierGrants {
   }
 
   /**
-   * What the model is told of a call that stays refused: refused by people
-   * to one agent, it is to all, but for one they allowed it since.
+   * What the model is told of a call that stays refused. People's refusal is
+   * of the call; an allow they gave since counts over it, once.
    */
   refusalOf(key: string): string | undefined {
     const own = this.refused.get(key);
@@ -206,7 +206,7 @@ function keyOfHash(inputHash: string, agentId: string | undefined): string {
   return `${inputHash} ${agentId ?? ""}`;
 }
 
-/** The same tool and arguments, whichever agents the two keys are of. */
+/** The same tool and arguments. */
 function sameCall(a: string, b: string): boolean {
   return a.slice(0, a.indexOf(" ")) === b.slice(0, b.indexOf(" "));
 }
@@ -217,9 +217,11 @@ function dropSame(held: Map<string, unknown>, key: string): void {
   }
 }
 
-// The engine's reason when its check gave no verdict, and the prefix the
-// documentation gives for one it could not evaluate.
-const NO_VERDICT = /^(Classifier unavailable|Auto mode could not evaluate)/;
+// The engine's reasons when its check gave no verdict, the second for a
+// conversation too long for it, and the prefix the documentation gives for
+// one it could not evaluate.
+const NO_VERDICT =
+  /^(Classifier unavailable|Auto mode classifier transcript exceeded|Auto mode could not evaluate)/;
 
 const REASON_MAX = 1000;
 

@@ -149,6 +149,7 @@ describe("settings files", () => {
         ["Bash(cat *.env*.qa)", auto ? "ask" : "none"], // 7, no sample
         ["Bash(cat *{*/.env*)", auto ? "ask" : "none"], // 7, nor this
         ["Read(**/.env*-prod)", "ask"], // 7, a longer name
+        ["Read(**/.env*.qa)", "ask"], // 7, another end
         ["Read(//tenant/workspace/**/.env)", "deny"], // 7
         ["Read(//tenant/workspace/**/.env.*.local)", "deny"], // 7
         ["Read(//tenant/workspace/**/*.key)", "deny"], // 7
@@ -196,10 +197,9 @@ describe("settings files", () => {
   });
 
   // The wide pattern every other mode asks by is what auto is held against:
-  // every line it takes still asks or is refused, but for the names it gave
-  // up, and those only written out. The engine's own reading of such lines is
-  // `judged-groups.integration.test.ts`.
-  test("auto asks or refuses every line the wide secret env pattern takes, but a sample or an unlisted name written out", () => {
+  // a sample is let by only where it is written out. The engine's own reading
+  // of such lines is `judged-groups.integration.test.ts`.
+  test("auto asks or refuses a line on a name that ends as a secret one, and on a sample the shell completes", () => {
     // By the program a rule names, as each names one: the table is long.
     const program = (text: string) => /^\w+/.exec(text)?.[0] ?? "";
     const matcher = (rules: string[]) => {
@@ -242,8 +242,6 @@ describe("settings files", () => {
     const givenUp = [
       ...samples,
       ...words.map((word) => `.env.${word}.example`),
-      ".env.acme",
-      ".env.prod.gz",
     ];
     const commands = [
       ...WORKSPACE_POLICY.secretRead.readers.map((reader) => `${reader} -x `),
@@ -282,6 +280,29 @@ describe("settings files", () => {
     expect(weaker(givenUp, written)).toHaveLength(
       commands.length * givenUp.length * written.length,
     );
+  });
+
+  test("the Read tool asks for the ends a shell line asks for, and for no sample", () => {
+    const ends = (rules: string[], before: string) =>
+      rules
+        .filter((rule) => rule.startsWith(`${before}.env*`))
+        .map((rule) => rule.slice(before.length, -1).toLowerCase())
+        .filter((name) => !name.endsWith("*"));
+    const shell = new Set(
+      ends(workspaceRules(base.cwd, { auto: true }).ask, "Bash(cat *"),
+    );
+    const { ends: others, samples } = WORKSPACE_POLICY.autoEnvFiles;
+    expect(shell.size).toBeGreaterThan(others.length);
+    for (const auto of [false, true]) {
+      const read = ends(workspaceRules(base.cwd, { auto }).ask, "Read(**/");
+      expect(read.sort()).toEqual([...shell].sort());
+      for (const sample of samples.flatMap((name) => [
+        name,
+        ...others.map((end) => `.env${end}${name.slice(".env".length)}`),
+      ])) {
+        expect(read.filter((name) => covers(name, sample))).toEqual([]);
+      }
+    }
   });
 
   // A write under .claude/ or to .mcp.json is left to the engine: it asks a

@@ -50,7 +50,7 @@ afterEach(async () => {
   server = undefined;
 });
 
-type Verdict = "flagged" | "not_flagged" | "unavailable";
+type Verdict = "flagged" | "not_flagged" | "unavailable" | "too_long";
 type Call = {
   id: string;
   name: string;
@@ -284,6 +284,21 @@ test("a call auto mode gave no verdict on goes to a person; their allow lets the
   expect(notes.get("toolu_third") ?? []).not.toContain(RETRY_NOTE);
   expect(allowed("toolu_third")).toBe(false);
   expect(effects).toBe(1);
+}, 120_000);
+
+test("a call in a conversation too long for auto mode's check goes to a person, as any it gave no verdict on", async () => {
+  const { asked, effects } = await runAuto(
+    [[{ id: "long", name: "Bash", input: EFFECT, verdict: "too_long" }]],
+    () => ({ behavior: "deny", message: "Denied.", byPeople: true }),
+  );
+
+  // The engine's own words: a version that says it otherwise fails here.
+  expect(asked[0]?.classifier).toEqual({
+    verdict: "unavailable",
+    reason: expect.stringContaining("exceeded context window"),
+  });
+  expect(asked).toHaveLength(1);
+  expect(effects).toBe(0);
 }, 120_000);
 
 test("a call a person denied is refused without asking the check or the person again, and the model is told so each time", async () => {

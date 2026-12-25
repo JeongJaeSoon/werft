@@ -2,6 +2,7 @@ import { afterEach, expect, test } from "bun:test";
 import { existsSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { WORKSPACE_POLICY } from "@werft-ai/runtime-core";
 import {
   type FakeAnthropicServer,
   startFakeAnthropicServer,
@@ -574,8 +575,7 @@ const ENV_WRITES: Step[] = [
   write("w_sample_after_cd", ".env.dist", "ran", "asked"),
 ];
 
-// The Read tool opens what no rule names, so a longer name that ends in a
-// refused one's word has a rule of its own.
+// The Read tool asks by a name's last word, as a shell line does.
 const ENV_READS = (
   [
     ["asked", ".env.acme.prod"],
@@ -583,11 +583,17 @@ const ENV_READS = (
     ["asked", "app/.env.acme_staging"],
     ["asked", ".env.acme.PROD"],
     ["asked", ".env.example.bak"],
+    ...WORKSPACE_POLICY.autoEnvFiles.ends.map(
+      (end) => ["asked", `.env.acme${end}`] as const,
+    ),
+    ["asked", ".env.qa"],
+    ["asked", "app/.env.preview"],
+    ["asked", ".env.example.orig"],
     ["denied", ".env.prod"],
     ["ran", ".env.example"],
     ["ran", ".env.prod.example"],
-    ["ran", ".env.qa"],
-    ["ran", ".env.acme"],
+    ["ran", ".env.qa.example"],
+    ["ran", "app/.env.secrets.sample"],
   ] as const
 ).map(
   ([verdict, path], i): Step => ({
@@ -600,7 +606,7 @@ const ENV_READS = (
 );
 
 for (const mode of ["auto", "default"] as const) {
-  test(`${mode}: the Read tool asks for a name that ends as a refused one does, and opens a sample`, async () => {
+  test(`${mode}: the Read tool asks for a name that ends as a secret one, and opens a sample`, async () => {
     const { observed } = await run(mode, ENV_READS);
     const path = (step: Step) => step.input("").file_path;
     expect(ENV_READS.map((step) => [path(step), observed(step.id)])).toEqual(
