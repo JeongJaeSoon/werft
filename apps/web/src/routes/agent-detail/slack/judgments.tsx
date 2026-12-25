@@ -49,7 +49,7 @@ import {
   useSlackChannelNames,
   useSlackInstructionsHead,
   useSlackJudgments,
-  useSlackNotice,
+  useSlackProactive,
 } from "./queries.ts";
 import { SECTION, SECTION_TARGET, slackReason } from "./shared.ts";
 
@@ -379,7 +379,7 @@ export function SlackAllJudgments({
     activeRelease?.id ?? null,
     manages && snapshot != null && "commit" in snapshot,
   );
-  const rollout = useSlackNotice(agentId).data?.rollout;
+  const speaksFirst = useSlackProactive(agentId).data?.state;
   const nameOf = useChannelName(agentId, judgments.data);
   const data = shownOf(judgments, manages);
   return (
@@ -409,10 +409,10 @@ export function SlackAllJudgments({
         title={t("agentSlack.judgments.summary")}
         description={
           <>
-            {rollout === undefined ? null : (
+            {speaksFirst === undefined ? null : (
               <p className="m-0">
                 {t(
-                  rollout === "on"
+                  speaksFirst === "on"
                     ? "slack.judgments.hintOn"
                     : "slack.judgments.hintQuiet",
                 )}
@@ -448,24 +448,6 @@ export function SlackAllJudgments({
                         count: row.count,
                       }),
                     ),
-                  ].join(" · ")}
-                </Text>
-              ) : null}
-              {data.shadow_speech &&
-              (data.shadow_speech.speak > 0 ||
-                data.shadow_speech.quiet_called > 0) ? (
-                <Text variant="sub">
-                  {[
-                    t("slack.judgments.shadowSpeak", {
-                      count: data.shadow_speech.speak,
-                    }),
-                    t("slack.judgments.shadowSpeakCalled", {
-                      count: data.shadow_speech.speak_called,
-                    }),
-                    t("slack.judgments.shadowQuietCalled", {
-                      count: data.shadow_speech.quiet_called,
-                    }),
-                    t("slack.judgments.shadowSpeechHint"),
                   ].join(" · ")}
                 </Text>
               ) : null}

@@ -1,16 +1,6 @@
 export const agentSlackKo = {
   "agentSlack.cardHint": "이 에이전트가 Slack에서 쓰는 앱과 채널입니다.",
-  "agentSlack.mode.section": "대화 스위치",
-  "agentSlack.mode.title": "대화 방식",
-  "agentSlack.mode.hint":
-    "부르면 답하기를 켜면 멘션에 대화로 답하고, 세션 보고가 진행 메시지 하나로 바뀝니다.",
-  "agentSlack.mode.leaveOn":
-    "끄거나 조용히 듣기로 바꾸면 아직 시작하지 않은 답은 취소됩니다.",
-  "agentSlack.mode.off": "끔",
-  "agentSlack.mode.shadow": "조용히 듣기",
-  "agentSlack.mode.on": "부르면 답하기",
-  "agentSlack.mode.needsShadow": "조용히 듣기를 먼저 고르세요.",
-  "agentSlack.mode.adminOnly": "워크스페이스 어드민이 바꿀 수 있습니다.",
+  "agentSlack.conversation": "대화",
   "agentSlack.listen.column": "듣기",
   "agentSlack.listen.free": "모든 글",
   "agentSlack.listen.mention": "멘션만",
@@ -36,17 +26,7 @@ export const agentSlackKo = {
 
 export const agentSlackEn: Record<keyof typeof agentSlackKo, string> = {
   "agentSlack.cardHint": "The app and channels this agent uses in Slack.",
-  "agentSlack.mode.section": "Conversation switch",
-  "agentSlack.mode.title": "How it converses",
-  "agentSlack.mode.hint":
-    "With Answer when called, a conversation answers mentions and session reports fold into one progress message.",
-  "agentSlack.mode.leaveOn":
-    "Switching to Off or Listen quietly cancels replies that have not started.",
-  "agentSlack.mode.off": "Off",
-  "agentSlack.mode.shadow": "Listen quietly",
-  "agentSlack.mode.on": "Answer when called",
-  "agentSlack.mode.needsShadow": "Pick Listen quietly first.",
-  "agentSlack.mode.adminOnly": "A workspace admin can change this.",
+  "agentSlack.conversation": "Conversation",
   "agentSlack.listen.column": "Listens to",
   "agentSlack.listen.free": "Every message",
   "agentSlack.listen.mention": "Mentions only",
@@ -73,17 +53,7 @@ export const agentSlackEn: Record<keyof typeof agentSlackKo, string> = {
 export const agentSlackJa: Record<keyof typeof agentSlackKo, string> = {
   "agentSlack.cardHint":
     "このエージェントが Slack で使うアプリとチャンネルです。",
-  "agentSlack.mode.section": "会話スイッチ",
-  "agentSlack.mode.title": "会話の方式",
-  "agentSlack.mode.hint":
-    "「呼ばれたら答える」をオンにすると、メンションに会話で答え、セッションの報告が進行メッセージ1件にまとまります。",
-  "agentSlack.mode.leaveOn":
-    "オフまたは「静かに聞く」に変えると、まだ始まっていない返信は取り消されます。",
-  "agentSlack.mode.off": "オフ",
-  "agentSlack.mode.shadow": "静かに聞く",
-  "agentSlack.mode.on": "呼ばれたら答える",
-  "agentSlack.mode.needsShadow": "先に「静かに聞く」を選んでください。",
-  "agentSlack.mode.adminOnly": "ワークスペースの管理者が変更できます。",
+  "agentSlack.conversation": "会話",
   "agentSlack.listen.column": "聞く範囲",
   "agentSlack.listen.free": "すべての投稿",
   "agentSlack.listen.mention": "メンションのみ",

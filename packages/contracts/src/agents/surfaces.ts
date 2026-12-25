@@ -90,7 +90,8 @@ export const m1JudgmentsPerHourSchema = z
 /**
  * The agent's switch for the conversation layer. `off`: input takes the
  * path it always took. `shadow`: the same path, the layer's answer only
- * recorded. `on`: the layer decides.
+ * recorded. `on`: the layer decides, and an agent is raised to it once a
+ * response server is there.
  */
 export const CONVERSATION_ROLLOUT_VALUES = ["off", "shadow", "on"] as const;
 export const conversationRolloutSchema = z.enum(CONVERSATION_ROLLOUT_VALUES);

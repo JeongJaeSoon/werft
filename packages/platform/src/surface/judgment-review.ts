@@ -11,7 +11,6 @@ import {
   SLACK_JUDGMENT_WINDOW_DAYS,
   type SlackJudgmentChannel,
   slackMessageUrl,
-  TASK_PROPOSAL_OPEN_FOR_MS,
   TASK_PROPOSAL_OUTCOME_VALUES,
   type TaskClosedReason,
   type TaskProposalState,
@@ -75,16 +74,6 @@ export type DroppedTallyRow = Pick<
   "teamId" | "channelId" | "channelKind" | "m1JudgmentsPerHour"
 > & { unlistened: number; unjudged: number };
 
-/**
- * The window's judgments against a person's later mention of the agent in the
- * thread their message starts: `speak` the ones that spoke and made no turn.
- */
-export type ShadowSpeechTally = {
-  speak: number;
-  speakCalled: number;
-  quietCalled: number;
-};
-
 /** Whose judgments, and of them the ones in conversations `viewer` may see. */
 export type JudgmentsSeen = {
   workspaceId: string;
@@ -114,17 +103,6 @@ export interface JudgmentReviewStore {
   proposalTallies(
     input: JudgmentsSeen & { since: Date },
   ): Promise<TaskProposalTallyRow[]>;
-  /**
-   * The judgments of `since` to `settledBefore`, each against a mention up to
-   * `calledWithinMs` after it.
-   */
-  shadowSpeech(
-    input: JudgmentsSeen & {
-      since: Date;
-      settledBefore: Date;
-      calledWithinMs: number;
-    },
-  ): Promise<ShadowSpeechTally>;
 }
 
 type TaskProposalResult = NonNullable<TaskProposalView["result"]>;
@@ -178,21 +156,13 @@ export function createJudgmentReviewService(deps: {
         agentId,
         viewer: await conversationViewerFor(authorization, caller, [agentId]),
       };
-      const now = (await store.now()).getTime();
-      const since = new Date(now - SLACK_JUDGMENT_WINDOW_DAYS * DAY_MS);
-      // A person has one fixed day, the contracts' constant, to call the
-      // agent; an install's own proposal setting does not move it.
-      const settledBefore = new Date(now - TASK_PROPOSAL_OPEN_FOR_MS);
-      const [rows, proposalRows, dropped, speech, recent] = await Promise.all([
+      const since = new Date(
+        (await store.now()).getTime() - SLACK_JUDGMENT_WINDOW_DAYS * DAY_MS,
+      );
+      const [rows, proposalRows, dropped, recent] = await Promise.all([
         store.tallies({ ...seen, since }),
         store.proposalTallies({ ...seen, since }),
         store.droppedTallies(seen),
-        store.shadowSpeech({
-          ...seen,
-          since,
-          settledBefore,
-          calledWithinMs: TASK_PROPOSAL_OPEN_FOR_MS,
-        }),
         store.recent({
           ...seen,
           since,
@@ -270,12 +240,6 @@ export function createJudgmentReviewService(deps: {
           judged_at: item.judgedAt.toISOString(),
         })),
         proposals: proposalSummary(proposalRows),
-        shadow_speech: {
-          settled_before: settledBefore.toISOString(),
-          speak: speech.speak,
-          speak_called: speech.speakCalled,
-          quiet_called: speech.quietCalled,
-        },
       };
     },
   };

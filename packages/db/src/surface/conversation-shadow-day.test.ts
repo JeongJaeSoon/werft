@@ -480,17 +480,34 @@ describe("a new agent's shadow day", () => {
     expect(offered?.count).toBe(0);
   });
 
-  test("no conversation runtime has ever asked a turn: a first invite past its guest check is introduced, and the agent stays at off, still waiting, with no receipt", async () => {
+  for (const [name, reported] of [
+    ["has ever asked a turn", false],
+    ["is there now, though one was", true],
+  ] as const)
+    test(`no conversation runtime ${name}: a first invite past its guest check is introduced, and the agent stays at off, still waiting, with no receipt`, async () => {
+      const w = await world();
+      await runtime(reported, false);
+      expect(await w.invite("C0FIRST", INVITED_AT)).toBe("queued");
+      expect((await w.woken("C0FIRST")).outcome).toBe("issued");
+      expect(await w.agent()).toEqual({
+        rollout: "off",
+        awaitsInvite: true,
+        since: null,
+      });
+      expect(await w.receipts()).toEqual([]);
+    });
+
+  test("an agent that answers when called already begins its day while the conversation runtime is away", async () => {
     const w = await world();
-    await runtime(false);
+    await raiseToAnswering(db, INVITED_AT, 100);
+    await runtime(true, false);
     expect(await w.invite("C0FIRST", INVITED_AT)).toBe("queued");
     expect((await w.woken("C0FIRST")).outcome).toBe("issued");
     expect(await w.agent()).toEqual({
-      rollout: "off",
-      awaitsInvite: true,
-      since: null,
+      rollout: "on",
+      awaitsInvite: false,
+      since: INVITED_AT,
     });
-    expect(await w.receipts()).toEqual([]);
   });
 
   test("an invite after a conversation runtime has asked a turn begins the day from that invite, not from the one before", async () => {

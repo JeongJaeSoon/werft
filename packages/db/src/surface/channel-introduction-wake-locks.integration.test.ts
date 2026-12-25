@@ -21,7 +21,7 @@ import * as schema from "../schema.ts";
 import {
   agentIdentities,
   agents,
-  conversationRuntimeReports,
+  conversationRuntimeTokens,
   slackApps,
   slackInstallations,
   surfaceBindings,
@@ -56,9 +56,14 @@ integration("two wakes of one introduction on PostgreSQL", () => {
       options: "-c lock_timeout=10000",
     });
     db = drizzle(pool, { schema }) as unknown as Database;
-    await db
-      .insert(conversationRuntimeReports)
-      .values({ turnsAtOnce: 1, reportedAt: new Date() });
+    // The conversation runtime a first day waits for.
+    await db.insert(conversationRuntimeTokens).values({
+      id: randomUUID(),
+      seat: "seat",
+      tokenHash: Buffer.from(randomUUID()),
+      origin: "env",
+      reportedAt: new Date(),
+    });
   }, 60_000);
 
   afterAll(async () => {

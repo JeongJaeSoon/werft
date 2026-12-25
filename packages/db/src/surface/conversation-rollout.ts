@@ -19,7 +19,6 @@ import { and, asc, eq, isNotNull, isNull, ne, or, sql } from "drizzle-orm";
 import { lockManager } from "../access-control/index.ts";
 import { rolloutOf } from "../agents/index.ts";
 import {
-  conversationRuntimeReport,
   createPostgresConversationRuntimeTokenStore,
   dropUnlistenedBuffer,
   endUnstartedAgentTurns,
@@ -190,11 +189,10 @@ export async function lockForShadowDay(
  * an agent still waiting for it listens for a day from `listenFrom`, when the
  * channel could be heard (a private channel's approval, not its invite), and
  * answers when called meanwhile. Of two channels' passes one starts the day
- * and the other finds it started. True when this one started it. On an
- * install no conversation runtime has ever asked a turn on, nothing changes
- * and the agent keeps waiting, since a mention answered as a conversation
- * would go unanswered: its next invite, after a runtime reports, starts the
- * day.
+ * and the other finds it started. True when this one started it. An agent
+ * that still opens a session when called keeps waiting while no conversation
+ * runtime is there, since its mentions would go unanswered: its next invite,
+ * once one is back, starts the day.
  */
 export async function beginShadowDay(
   tx: Database,
@@ -205,7 +203,9 @@ export async function beginShadowDay(
   if (agent === undefined || shadowDayOf(agent) !== "awaits_invite") {
     return false;
   }
-  if ((await conversationRuntimeReport(tx)) === null) return false;
+  if (agent.rollout !== "on" && !(await runtimeThere(tx, new Date()))) {
+    return false;
+  }
   await moveDay(tx, place, agent, {
     conversationShadowAwaitsInvite: false,
     conversationShadowSince: listenFrom,

@@ -39,7 +39,7 @@ export const SECTION = {
 /** The tab's sections, in the side list's words. */
 export const SECTION_LABEL = {
   slack: "agent.tabs.slack",
-  mode: "agentSlack.mode.section",
+  mode: "agentSlack.conversation",
   channels: "slack.channels",
   search: "workspace.channelSearch",
   judgments: "slack.judgments",
@@ -114,11 +114,7 @@ export function slackReason(error: unknown, t: Translate): string | undefined {
     if (reason === "slack_bot_unknown") return t("slack.error.botUnknown");
     if (reason === "external_shared_channel")
       return t("agentSlack.listen.sharedOnly");
-    if (reason === "rollout_on_requires_shadow")
-      return t("agentSlack.mode.needsShadow");
   }
-  if (reasonCodeOf(error) === "workspace_admin_required")
-    return t("agentSlack.mode.adminOnly");
   if (
     code === "REVISION_CONFLICT" &&
     reasonCodeOf(error) === "conversation_runtime_missing"

@@ -281,8 +281,7 @@ export function createSlackSessionHandler(
         return place.rollout === "on" ? null : "current_path";
       }
       const lifecycleStop = lifecycleStopOf(place, live);
-      // An unbound thread the agent took part in lately: its replies are judged
-      // for the record (`m1_engaged`), never made a turn.
+      // A thread the agent was lately in: judged (`m1_engaged`), never a turn.
       const engaged =
         event.thread_ts !== undefined &&
         (await deps.buffer.engagedThread({

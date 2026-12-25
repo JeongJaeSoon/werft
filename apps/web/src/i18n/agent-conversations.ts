@@ -151,7 +151,7 @@ export const agentConversationsKo = {
   "agent.conversations.proposal.effect.expired_without_new_signal":
     "만료된 제안 뒤 새 글이 없어 내지 않음",
   "agent.conversations.proposal.effect.rollout_not_on":
-    "부르면 답하기가 꺼져 있어 내지 않음",
+    "대화로 답하지 않는 때라 내지 않음",
   "agent.conversations.proposal.effect.no_thread":
     "올릴 스레드가 없어 내지 않음",
   "agent.conversations.proposal.effect.channel_mention_only":
@@ -343,7 +343,7 @@ export const agentConversationsEn: Record<
   "agent.conversations.proposal.effect.expired_without_new_signal":
     "Not posted: nothing new since a proposal expired",
   "agent.conversations.proposal.effect.rollout_not_on":
-    "Not posted: answer when called is off",
+    "Not posted: it was not answering in conversations",
   "agent.conversations.proposal.effect.no_thread":
     "Not posted: no thread to post in",
   "agent.conversations.proposal.effect.channel_mention_only":
@@ -536,7 +536,7 @@ export const agentConversationsJa: Record<
   "agent.conversations.proposal.effect.expired_without_new_signal":
     "期限切れの提案以後に新しい投稿がないため出さず",
   "agent.conversations.proposal.effect.rollout_not_on":
-    "「呼ばれたら答える」がオフのため出さず",
+    "会話で答えていない間のため出さず",
   "agent.conversations.proposal.effect.no_thread":
     "投稿するスレッドがないため出さず",
   "agent.conversations.proposal.effect.channel_mention_only":
