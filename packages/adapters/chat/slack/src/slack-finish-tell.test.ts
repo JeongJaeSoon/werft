@@ -20,6 +20,7 @@ const due: SlackFinishTellDue = {
   channelId: "C0OPS",
   ts: "100.000100",
   slackUserId: "U0PERSON",
+  sessionId: "s",
   done: true,
   result: { ts: "100.000300", threadTs: "100.000100" },
 };
@@ -90,6 +91,15 @@ describe("telling who asked to be told", () => {
       expect(settled).toEqual(["U0PERSON"]);
     },
   );
+
+  test("the line names the session its thread is checked by as it goes, if there is one", async () => {
+    tells = [due, { ...due, slackUserId: "U0OTHER", sessionId: null }];
+    await sweep();
+    expect(sent.map(({ body }) => body.finished)).toEqual([
+      { channel_id: "C0OPS", session_id: "s" },
+      { channel_id: "C0OPS" },
+    ]);
+  });
 
   test("asked for again after it was sent, it is not sent again", async () => {
     await sweep();

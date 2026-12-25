@@ -337,6 +337,7 @@ const addressed = (
   -- before it closes every row with a session and no link in the thread.
   AND (${row}.kind <> 'agent_admin_dm' OR ${agentAdminDmHolds(db, row)})
   AND (${row}.kind <> 'budget_notice' OR ${budgetNoticeHolds(row)})
+  AND (${row}.kind <> 'finish_dm' OR ${stillShared(db, row)})
   -- An approval wait's direct message goes to a person, not to a thread.
   AND (${row}.session_id IS NULL OR ${row}.kind = 'approval_dm' OR EXISTS (
     SELECT 1 FROM session_links l

@@ -30,6 +30,7 @@ import {
 } from "./link-posting.ts";
 import { sessionNoticeLocale } from "./notice-locale.ts";
 import { channelReadByMembersNow } from "./slack-channel-left.ts";
+import { reopenSlackRequestMarks } from "./slack-request-marks.ts";
 
 /** The dedupe key prefix of the line a detached thread is told once. */
 const DETACHED_KEY_PREFIX = "thread_detached:";
@@ -46,11 +47,18 @@ export const linkDetached = () => sql`(l.revoked_at IS NOT NULL
 
 /**
  * Whether outbox row `row`, claimed before now, may still go: its thread not
- * detached since, and an approval wait's direct message to someone who still
- * sees the session.
+ * detached since, nor, for the line that work is done, the one it was asked in,
+ * and an approval wait's direct message to someone who still sees the session.
  */
 export const stillShared = (db: Database, row: SQL) => sql`(
-  CASE WHEN ${row}.kind = 'approval_dm' THEN ${approvalDmRecipientHolds(db, row)}
+  CASE ${row}.kind
+  WHEN 'approval_dm' THEN ${approvalDmRecipientHolds(db, row)}
+  WHEN 'finish_dm' THEN NOT EXISTS (
+    SELECT 1 FROM session_links l
+    WHERE l.session_id = (${row}.body->'finished'->>'session_id')::uuid
+      AND l.installation_id = ${row}.installation_id
+      AND l.channel_id = ${row}.body->'finished'->>'channel_id'
+      AND ${linkDetached()})
   ELSE NOT EXISTS (
     SELECT 1 FROM session_links l
     WHERE l.id = ${row}.session_link_id AND ${linkDetached()})
@@ -95,7 +103,8 @@ export const maySendNow = (db: Database, name: OutboxRowName) => {
  * Detaches for good the channel threads of narrowed sessions, among the links
  * `only` picks: the session goes on on the web alone, a wider share later
  * brings no thread back, and the thread is free for a new session. A thread
- * whose work had not ended is told once that it ended here.
+ * whose work had not ended is told once that it ended here. The agent's emoji
+ * come off the messages that asked for the work, ended or not.
  */
 async function detach(
   tx: Database,
@@ -111,6 +120,7 @@ async function detach(
       FOR NO KEY UPDATE OF l ${sql.raw(busy === "skip" ? "SKIP LOCKED" : "")}`),
   );
   if (links.length === 0) return 0;
+  const ids = links.map((link) => link.id);
   await tx
     .update(sessionLinks)
     .set({
@@ -119,12 +129,8 @@ async function detach(
       closedReason: sql`coalesce(${sessionLinks.closedReason}, 'abandoned')`,
       reportMode: closingReportMode(sql.raw('"session_links"')),
     })
-    .where(
-      inArray(
-        sessionLinks.id,
-        links.map((link) => link.id),
-      ),
-    );
+    .where(inArray(sessionLinks.id, ids));
+  await reopenSlackRequestMarks(tx, ids);
   for (const link of links) {
     if (!link.open) continue;
     if ((await sessionAdmission(tx, link.session_id)) === "closed") continue;

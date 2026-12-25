@@ -15,7 +15,12 @@ export type SlackFinishTell = {
   /** The message that asked for the work. */
   ts: string;
   slackUserId: string;
-  /** The work is done; else it ended with nothing to tell of. */
+  /** The session the work went on in; null for one a turn answered itself. */
+  sessionId: string | null;
+  /**
+   * The work is done; else it ended with nothing to tell of, or went on where
+   * its thread is told of it no more.
+   */
   done: boolean;
   /** The answer it ended in, else the asking message. */
   result: { ts: string; threadTs: string | null };
@@ -84,13 +89,14 @@ export function createPostgresSlackFinishTells(db: Database) {
         channel_id: string;
         ts: string;
         slack_user_id: string;
+        session_id: string | null;
         done: boolean;
         answer_ts: string | null;
         answer_thread_ts: string | null;
       }>(
         await db.execute(sql`
           SELECT w.workspace_id, w.agent_id, w.slack_app_id, w.installation_id,
-            w.team_id, w.channel_id, w.ts, f.slack_user_id,
+            w.team_id, w.channel_id, w.ts, f.slack_user_id, w.session_id,
             w.wanted = ${DONE} AS done,
             answer.slack_ts AS answer_ts, answer.thread_ts AS answer_thread_ts
           FROM (${marksAsTheyStand(
@@ -134,6 +140,7 @@ export function createPostgresSlackFinishTells(db: Database) {
         channelId: row.channel_id,
         ts: row.ts,
         slackUserId: row.slack_user_id,
+        sessionId: row.session_id,
         done: row.done,
         result:
           row.answer_ts === null

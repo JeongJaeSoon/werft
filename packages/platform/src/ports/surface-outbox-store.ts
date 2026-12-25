@@ -153,8 +153,8 @@ export type SurfacePromptCard = {
  * person who put the bell on a message that asked for work that it is done, in
  * their direct message with the agent (`channelId` is their Slack user id,
  * `threadTs` ""), with no session. It goes only while they may read the
- * channel the message is in (`body.finished`), once per message and person
- * (`finishDmKey`).
+ * channel the message is in and the work has not left its thread there
+ * (`body.finished`), once per message and person (`finishDmKey`).
  * `budget_notice`: Werft's own line that the agent reached a line of its
  * monthly budget, once per agent, month and line, at the top of its home
  * channel (`threadTs` ""), with no session. It goes only while the agent
@@ -491,8 +491,11 @@ export type SurfaceOutboxBody = {
    * for runs ignored in a row: the routine its [Turn back on] names.
    */
   resume_routine_id?: string;
-  /** On a `finish_dm`: the channel its work was asked in. */
-  finished?: { channel_id: string };
+  /**
+   * On a `finish_dm`: the channel its work was asked in, and the session it
+   * went on in, if any, whose thread there is checked again before it goes.
+   */
+  finished?: { channel_id: string; session_id?: string };
   /**
    * On an `approval_dm`: whether its person was told as the requester or as
    * one of the agent's admins, which is checked again before it goes.

@@ -150,6 +150,7 @@ export { adoptSessionParent } from "./session-parents.ts";
 export { emptyInputTextOf } from "./session-purge.ts";
 export { conversationSessionSourceParticipation } from "./session-source-participation.ts";
 export {
+  leftItsThread,
   sessionWorkClosed,
   threadAttachedSession,
   threadWorkAdmission,

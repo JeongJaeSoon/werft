@@ -30,7 +30,13 @@ import { sessionNoticeThread } from "./action-notices.ts";
 import { redrawParkedCards } from "./parked-card-redraws.ts";
 import { createPostgresSessionLinkStore } from "./session-links.ts";
 import { sessionSlackPlace } from "./session-slack-place.ts";
+import { createPostgresSlackFinishTells } from "./slack-finish-tells.ts";
 import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
+import {
+  holdSlackRequestMark,
+  settleSlackRequestMark,
+  slackRequestMarksDue,
+} from "./slack-request-marks.ts";
 
 let client: PGlite;
 let db: Database;
@@ -730,6 +736,318 @@ test("an approval wait's direct message follows the share's own people and teams
   expect(await goesTo(NAMED, "archived")).toBe(false);
   await shareAlone("private_channel");
   expect(await goesTo(ADMIN, "channel")).toBe(true);
+});
+
+/** The message that asked for the work at `at`: its emoji, and a turn of it. */
+async function asked(
+  at: Work,
+  work: { status: "running" | "completed"; settled?: boolean },
+  by: "mention" | "conversation" = "mention",
+) {
+  const emoji = work.status === "running" ? "eyes" : "white_check_mark";
+  await turn(1, work.status, null, at);
+  await client.query(
+    `UPDATE turns SET slack_message = jsonb_build_object('ts', $2::text)
+     WHERE session_id = $1 AND sequence = 1`,
+    [at.session, at.thread],
+  );
+  const turnId = randomUUID();
+  if (by === "conversation") {
+    const topicId = randomUUID();
+    await client.query(
+      `INSERT INTO conversation_topics (id, workspace_id, agent_id,
+         conversation_id, conversation_kind, slack_team_id, slack_channel_id,
+         slack_thread_ts)
+       VALUES ($1, $2, $3, $4, 'channel', 'T1', $5, $6)`,
+      [topicId, WORKSPACE, AGENT, randomUUID(), at.channel, at.thread],
+    );
+    await client.query(
+      `INSERT INTO conversation_turns (id, workspace_id, agent_id,
+         conversation_id, topic_id, origin, state, requester_kind,
+         requester_id, decision, decision_reason, ended_at)
+       SELECT $1, workspace_id, agent_id, conversation_id, id, 'm2', 'decided',
+         'user', $3, 'spawn_task', 'asked', now()
+       FROM conversation_topics WHERE id = $2`,
+      [turnId, topicId, CREATOR],
+    );
+  }
+  await client.query(
+    `INSERT INTO conversation_engagements (workspace_id, agent_id, team_id,
+       channel_id, ts, kind, session_id, conversation_turn_id)
+     VALUES ($1, $2, 'T1', $3, $4, 'mention', $5, $6)`,
+    [
+      WORKSPACE,
+      AGENT,
+      at.channel,
+      at.thread,
+      by === "mention" ? at.session : null,
+      by === "mention" ? null : turnId,
+    ],
+  );
+  await client.query(
+    `INSERT INTO slack_request_marks (workspace_id, agent_id, installation_id,
+       team_id, channel_id, ts, ask_ts, shown, placed, settled_at)
+     VALUES ($1, $2, $3, 'T1', $4, $5, $5, $6, ARRAY[$6],
+       CASE WHEN $7 THEN now() END)`,
+    [
+      WORKSPACE,
+      AGENT,
+      INSTALLATION,
+      at.channel,
+      at.thread,
+      emoji,
+      work.settled ?? work.status === "completed",
+    ],
+  );
+}
+
+describe("the agent's emoji on the message that asked", () => {
+  const due = () => slackRequestMarksDue(db, 10);
+  const oneDue = async () => {
+    const [mark, ...more] = await due();
+    expect(more).toEqual([]);
+    if (mark === undefined) throw new Error("no mark is due");
+    return mark;
+  };
+  const markOf = async (at: Work = work) =>
+    (
+      await client.query<{ placed: string[]; settled: boolean }>(
+        `SELECT placed, settled_at IS NOT NULL AS settled
+         FROM slack_request_marks WHERE ts = $1`,
+        [at.thread],
+      )
+    ).rows[0];
+  const waitOver = () =>
+    client.query("UPDATE slack_request_marks SET next_at = now()");
+  const LET_GO = { placed: [], settled: true };
+
+  describe.each(NARROWED)("shown to %s", (scope) => {
+    test.each([
+      ["at work", "running", "mention"],
+      ["done, its emoji to change no more", "completed", "mention"],
+      ["done, asked for in a conversation", "completed", "conversation"],
+    ] as const)(
+      "comes off as the thread is left, for work %s, and never goes on again",
+      async (_name, status, by) => {
+        await asked(work, { status }, by);
+        await asked(other, { status });
+        expect(await due()).toEqual([]);
+        await share(scope);
+        const mark = await oneDue();
+        expect(mark).toMatchObject({
+          ts: work.thread,
+          wanted: "none",
+          current: false,
+          placed: [status === "running" ? "eyes" : "white_check_mark"],
+          final: true,
+        });
+        expect(await holdSlackRequestMark(db, mark)).toBe(true);
+        await settleSlackRequestMark(db, mark, { kind: "shown" });
+        expect(await markOf()).toEqual(LET_GO);
+        // Whatever the session does since, shown to all again or not.
+        await turn(2, "running");
+        expect(await due()).toEqual([]);
+        await shareAlone("workspace");
+        expect(await due()).toEqual([]);
+        expect(await markOf()).toEqual(LET_GO);
+        expect((await markOf(other))?.placed).toHaveLength(1);
+      },
+    );
+  });
+
+  test("one Slack did not take off is asked for again, shown to all by then or not", async () => {
+    await asked(work, { status: "completed" });
+    await share("people");
+    const mark = await oneDue();
+    await holdSlackRequestMark(db, mark);
+    await settleSlackRequestMark(db, mark, { kind: "again", afterMs: 60_000 });
+    expect(await due()).toEqual([]);
+    await share("workspace");
+    await waitOver();
+    expect(await oneDue()).toMatchObject({
+      wanted: "none",
+      placed: ["white_check_mark"],
+    });
+  });
+
+  test("a try read before the change puts none on after it", async () => {
+    await asked(work, { status: "running" });
+    await client.query(
+      "UPDATE slack_request_marks SET shown = NULL, placed = '{}'",
+    );
+    const read = await oneDue();
+    expect(read.wanted).toBe("eyes");
+    await share("private");
+    expect(await holdSlackRequestMark(db, read)).toBe(false);
+    expect((await markOf())?.placed).toEqual([]);
+  });
+
+  test("one a try was putting on as the thread was left comes off once that try is over", async () => {
+    await asked(work, { status: "completed", settled: false });
+    await client.query(
+      "UPDATE slack_request_marks SET shown = 'eyes', placed = '{eyes}'",
+    );
+    const trying = await oneDue();
+    expect(trying).toMatchObject({ wanted: "white_check_mark", final: true });
+    expect(await holdSlackRequestMark(db, trying)).toBe(true);
+    await share("private");
+    // The try has the mark to itself still, and Slack answers it only now.
+    expect(await due()).toEqual([]);
+    await settleSlackRequestMark(db, trying, { kind: "shown" });
+    expect(await due()).toEqual([]);
+    await waitOver();
+    expect(await oneDue()).toMatchObject({
+      wanted: "none",
+      placed: ["eyes", "white_check_mark"],
+    });
+  });
+
+  test("stays in a DM, whose session its person alone sees", async () => {
+    const dm = await openWork("D1", "900.000300");
+    await asked(dm, { status: "completed" });
+    await share("private", dm);
+    expect(await due()).toEqual([]);
+    expect(await markOf(dm)).toEqual({
+      placed: ["white_check_mark"],
+      settled: true,
+    });
+  });
+
+  test("goes on for the thread's new session", async () => {
+    await asked(work, { status: "completed" });
+    await share("private");
+    const next = await openWork(work.channel, work.thread);
+    await asked({ ...next, thread: "900.000400" }, { status: "running" });
+    await client.query(
+      "UPDATE slack_request_marks SET shown = NULL, placed = '{}' WHERE ts = '900.000400'",
+    );
+    expect(
+      new Map((await due()).map(({ ts, wanted }) => [ts, wanted])),
+    ).toEqual(
+      new Map([
+        [work.thread, "none"],
+        ["900.000400", "eyes"],
+      ]),
+    );
+  });
+});
+
+describe("the bell on the message that asked", () => {
+  const tells = () => createPostgresSlackFinishTells(db);
+  const bell = (slackUserId: string, at: Work = work) =>
+    tells().tellWhenDone({
+      workspaceId: WORKSPACE,
+      teamId: "T1",
+      channelId: at.channel,
+      agentId: AGENT,
+      ts: at.thread,
+      slackUserId,
+    });
+  const PEOPLE = [SLACK_IDS[CREATOR] ?? "", SLACK_IDS[NAMED] ?? ""].sort();
+  /** Who the pass has to do with, and whether it tells them. */
+  const owed = async () =>
+    (await tells().due(10))
+      .map(({ slackUserId, done }) => [slackUserId, done] as const)
+      .sort();
+  const toNone = PEOPLE.map((who) => [who, false] as const);
+
+  /** The line that work is done, as the pass that read `at` done writes it. */
+  const finishLine = async (at: Work) => {
+    const tell = (await tells().due(10)).find(({ ts }) => ts === at.thread);
+    if (tell === undefined || tell.sessionId === null)
+      throw new Error("no tell");
+    expect(tell).toMatchObject({ done: true, sessionId: at.session });
+    await client.query(
+      `INSERT INTO slack_outbox (id, workspace_id, agent_id, slack_app_id,
+         installation_id, kind, channel_id, thread_ts, body, dedupe_key)
+       VALUES ($1, $2, $3, $4, $5, 'finish_dm', $6, '', $7, $8)`,
+      [
+        randomUUID(),
+        WORKSPACE,
+        AGENT,
+        APP,
+        INSTALLATION,
+        tell.slackUserId,
+        JSON.stringify({
+          text: `done ${at.thread}`,
+          finished: { channel_id: at.channel, session_id: tell.sessionId },
+        }),
+        `finish-dm:${at.thread}:${tell.slackUserId}`,
+      ],
+    );
+  };
+  const finishRows = async () =>
+    (
+      await client.query<{ status: string; error: string | null }>(
+        `SELECT status, error_code AS error FROM slack_outbox
+         WHERE kind = 'finish_dm' ORDER BY seq`,
+      )
+    ).rows;
+
+  test.each(NARROWED)(
+    "tells no one of work shown to %s, whenever it was put on and whoever by",
+    async (scope) => {
+      await asked(work, { status: "running" });
+      for (const who of PEOPLE) await bell(who);
+      expect(await owed()).toEqual([]);
+      await share(scope);
+      await client.query(
+        "UPDATE turns SET status = 'completed', ended_at = now()",
+      );
+      expect(await owed()).toEqual(toNone);
+      for (const tell of await tells().due(10)) await tells().settle(tell);
+      for (const who of PEOPLE) await bell(who);
+      expect(await owed()).toEqual(toNone);
+      // Shown to all again, the thread is told of it no more than before.
+      await shareAlone("workspace");
+      expect(await owed()).toEqual(toNone);
+    },
+  );
+
+  test("a line already written does not go once the thread is left, nor once all see the session again", async () => {
+    for (const at of [work, other]) {
+      await asked(at, { status: "completed" });
+      await client.query(
+        "UPDATE turns SET ended_at = now() - interval '1 hour'",
+      );
+      await bell(PEOPLE[0] ?? "", at);
+      await finishLine(at);
+    }
+    await share("team");
+    await share("workspace");
+    expect(await sends()).toEqual([ENDED, `done ${other.thread}`].sort());
+    expect(await finishRows()).toEqual([
+      { status: "failed", error: "not_addressed" },
+      { status: "sent", error: null },
+    ]);
+  });
+
+  test("a line whose send was about to begin as the thread was left does not go", async () => {
+    await asked(work, { status: "completed" });
+    await client.query("UPDATE turns SET ended_at = now() - interval '1 hour'");
+    await bell(PEOPLE[0] ?? "");
+    await finishLine(work);
+    const store = outbox();
+    const [claim] = await store.claim({ limit: 10, leaseMs: 30_000 });
+    if (claim === undefined) throw new Error("no claim");
+    expect(claim.kind).toBe("finish_dm");
+    await share("private");
+    expect(await store.beginSend(claim)).toBe(false);
+    await store.closeUnaddressed();
+    expect(await finishRows()).toEqual([
+      { status: "failed", error: "not_addressed" },
+    ]);
+  });
+
+  test("tells of work in a DM, whose session its person alone sees", async () => {
+    const dm = await openWork("D1", "900.000300");
+    await asked(dm, { status: "completed" });
+    await client.query("UPDATE turns SET ended_at = now() - interval '1 hour'");
+    await share("private", dm);
+    await bell(PEOPLE[0] ?? "", dm);
+    await finishLine(dm);
+    expect(await sends()).toEqual([`done ${dm.thread}`]);
+  });
 });
 
 describe("what the thread already shows", () => {
