@@ -174,13 +174,13 @@ export function createEgressForwardHandler(deps: {
         }),
         late,
       ]);
-      deps.logger.info("Egress token bind answered", {
+      deps.logger.info("Egress trace ID bind answered", {
         ...answer,
         answer_ms: Math.round(performance.now() - started),
       });
       return Response.json(answer);
     } catch (error) {
-      deps.logger.warn("Egress token bind not answered", {
+      deps.logger.warn("Egress trace ID bind not answered", {
         error: error instanceof Error ? error.message : String(error),
       });
       return unavailable("The token could not be bound");
