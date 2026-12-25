@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import {
+  ENDED_ADMISSION_STATES,
   GITHUB_CEILING_DEFAULT,
   type GitHubAppPermissions,
   type GitHubAppRole,
@@ -229,8 +230,6 @@ export function workspaceGitHubApps(
     .where(eq(githubApps.workspaceId, workspaceId));
 }
 
-const ENDED_SESSION_STATUSES = ["failed", "stopped"] as const;
-
 async function usageOf(
   db: Database,
   row: Pick<Row, "id" | "workspaceId" | "role">,
@@ -281,7 +280,7 @@ async function usageOf(
       and(
         eq(sessions.ownerId, row.workspaceId),
         inArray(sessions.repositoryId, pinned),
-        notInArray(sessions.status, [...ENDED_SESSION_STATUSES]),
+        notInArray(sessions.admissionState, [...ENDED_ADMISSION_STATES]),
       ),
     );
   return {

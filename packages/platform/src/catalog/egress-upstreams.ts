@@ -28,6 +28,11 @@ export type EgressUpstream = {
    * addresses), which the proxy never dials for this upstream.
    */
   deny?: readonly string[];
+  /**
+   * An MCP server's: a mark of the account in `headers`, which the proxy
+   * binds the server's session ids to. A proxy from before ignores it.
+   */
+  account?: string;
 };
 
 /** Where a provider route goes and how it authenticates there. */

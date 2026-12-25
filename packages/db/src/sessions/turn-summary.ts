@@ -1,5 +1,6 @@
 import {
   knownSurface,
+  type OwnAccountUnused,
   type TurnSummary,
   turnStatusSchema,
 } from "@werft-ai/contracts";
@@ -9,7 +10,10 @@ import {
   type TurnRecord,
 } from "@werft-ai/platform";
 import { type turns, users, workerLaunches } from "../schema.ts";
-import { workspaceToolsSkippedOfTurn } from "./turn-projections.ts";
+import {
+  ownAccountsUnusedOfTurn,
+  workspaceToolsSkippedOfTurn,
+} from "./turn-projections.ts";
 import { turnContextOf, turnTimingOf } from "./turn-timing.ts";
 
 export type TurnRead = {
@@ -21,6 +25,7 @@ export type TurnRead = {
   launchedAt: Date | null;
   /** Why it left the workspace's MCP servers unused; null when it did not. */
   toolsSkipped: NonNullable<TurnSummary["workspace_tools_skipped"]> | null;
+  ownAccountsUnused: readonly OwnAccountUnused[] | null;
 };
 
 /** What a read of a turn takes from beside its row, its session joined. */
@@ -28,6 +33,7 @@ export const turnBeside = () => ({
   creatorName: users.displayName,
   launchedAt: workerLaunches.createdAt,
   toolsSkipped: workspaceToolsSkippedOfTurn,
+  ownAccountsUnused: ownAccountsUnusedOfTurn,
 });
 
 // As stored: a kind or method this build does not know is shown, not dropped.
@@ -72,6 +78,7 @@ export function summarizeTurn(
     sourceDeletedAt,
     launchedAt,
     toolsSkipped,
+    ownAccountsUnused,
   }: TurnRead,
   checkpointRevision: number | null,
   agentId: string | null,
@@ -112,5 +119,8 @@ export function summarizeTurn(
     context: turnContextOf(row.resultJson),
     timing: turnTimingOf(row, launchedAt),
     ...(toolsSkipped === null ? {} : { workspace_tools_skipped: toolsSkipped }),
+    ...(ownAccountsUnused === null
+      ? {}
+      : { own_accounts_unused: [...ownAccountsUnused] }),
   };
 }

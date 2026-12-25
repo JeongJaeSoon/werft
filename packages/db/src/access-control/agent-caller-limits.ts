@@ -31,7 +31,10 @@ import {
 import { and, asc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
 import { UUID } from "../control-shared.ts";
 import { DB_NOW } from "../db-clock.ts";
-import { captureWorkspaceMcpStart } from "../extensions/index.ts";
+import {
+  captureWorkspaceMcpStart,
+  type SessionMcpTurn,
+} from "../extensions/index.ts";
 import {
   agentGitHubSettingsOf,
   captureGitHubPolicyStart,
@@ -378,8 +381,9 @@ export type SessionStarts = {
  * caller limits if it started on release `releaseId` now: for the person who
  * started it, on the channel its first turn came from, as a create takes
  * them, but read without locks, as a turn boundary reads them after the
- * session row. `caller_limited` when that person's limit would refuse such a
- * start; null when the release is gone.
+ * session row. Of its MCP servers, the tools are those of the account
+ * `nextTurn`'s calls use. `caller_limited` when that person's limit
+ * would refuse such a start; null when the release is gone.
  */
 export async function sessionStartsNow(
   tx: Database,
@@ -393,6 +397,7 @@ export async function sessionStartsNow(
     githubPolicyStart: unknown;
   },
   releaseId: string,
+  nextTurn: SessionMcpTurn,
 ): Promise<SessionStarts | "caller_limited" | null> {
   const release = await releaseFacts(tx, releaseId);
   if (release === null) return null;
@@ -420,6 +425,7 @@ export async function sessionStartsNow(
     releaseId,
     limit?.mcp_servers ?? null,
     false,
+    nextTurn,
   );
   if (limit !== null) {
     const reach = await reachOf(tx, releaseId, release, {

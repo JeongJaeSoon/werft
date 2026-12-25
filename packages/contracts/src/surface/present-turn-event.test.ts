@@ -726,7 +726,7 @@ describe("presentTurnEvent", () => {
     ).toMatchObject({ summary: [{ text: "input_wait" }] });
   });
 
-  test("requests that lapsed while the park holds the session say they still take an answer; those that count as declined say so", () => {
+  test("requests that lapsed while the park holds the session say they still take an answer; those that count as declined, and those their turn ended on, say so", () => {
     const lapsed = (stage: string) =>
       presentTurnEvent({
         event: "system",
@@ -738,6 +738,7 @@ describe("presentTurnEvent", () => {
         },
       }).summary;
     expect(lapsed("held")).toEqual([{ key: "session.event.inputWaitHeld" }]);
+    expect(lapsed("ended")).toEqual([{ key: "session.event.inputWaitEnded" }]);
     expect(lapsed("expired")).toEqual([
       { key: "session.event.inputWaitExpired" },
     ]);
@@ -920,6 +921,10 @@ describe("presentTurnEvent", () => {
         { key: "session.event.agentSettingsChanged" },
       ]);
     }
+    expect(
+      presentTurnEvent({ event: "system", data: { ...moved, only: "mcp" } })
+        .summary,
+    ).toEqual([{ key: "session.event.mcpToolsChanged" }]);
     expect(
       presentTurnEvent({
         event: "system",

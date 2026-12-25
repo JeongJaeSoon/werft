@@ -150,7 +150,10 @@ export type SessionThreadNotices = {
       unrestored: { paths: readonly string[]; count: number };
     },
   ): Promise<number>;
-  /** A park moved these requests' expiry: their posted cards say the old one. */
+  /**
+   * What these requests' posted cards say no longer holds: a park moved their
+   * expiry, or the answer they show was dropped unused.
+   */
   redrawParkedCards(
     tx: Database,
     input: { sessionId: string; requestIds: readonly string[] },

@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { parseUserId } from "@werft-ai/contracts";
 import type { WorkspaceMcpSubject } from "../../extensions/index.ts";
 import type {
   WorkspaceMcpAudience,
@@ -7,6 +8,7 @@ import type {
   WorkspaceMcpEgressStore,
   WorkspaceMcpSessionState,
 } from "../ports/workspace-mcp-egress.ts";
+import type { McpEgressRequest } from "./mcp-egress.ts";
 import { recordWorkspaceMcpServerRefusal } from "./mcp-server-refusal.ts";
 import { createWorkspaceMcpEgress } from "./workspace-mcp-egress.ts";
 
@@ -45,7 +47,14 @@ const state: WorkspaceMcpSessionState = {
   url: "https://docs.example.test/mcp",
   connection: { state: "active", generation: 3 },
   authKind: "oauth",
-  agentConnection: { state: "active", generation: 8, authKind: "bearer" },
+  agentConnection: {
+    state: "active",
+    generation: 8,
+    authKind: "bearer",
+    tools: ["mcp__docs__search"],
+    toolBlocks: {},
+  },
+  personConnection: null,
   audience: inChannels(channel()),
   network: null,
   tools: ["mcp__docs__search"],
@@ -56,6 +65,7 @@ const state: WorkspaceMcpSessionState = {
   attemptRequesters: "inside",
   actor: null,
   routine: null,
+  answersIn: ["public_channel"],
 };
 
 type Guests = "absent" | "present" | "unknown";
@@ -127,6 +137,7 @@ function world(
     paused,
     pauseErrors,
     subjects,
+    decide,
     goesOutOn,
   };
 }
@@ -229,15 +240,113 @@ describe("whose connection a workspace MCP call goes out on", () => {
   });
 
   test("outside a channel: the team's web sessions and a person's own use the agent's, wider ones the workspace's", async () => {
-    for (const [kind, account] of [
-      ["team_web", "agent"],
-      ["personal", "agent"],
-      ["wide_web", "workspace"],
+    for (const [audience, account] of [
+      [{ kind: "team_web" }, "agent"],
+      [{ kind: "personal", insideAgent: true }, "agent"],
+      [{ kind: "personal", insideAgent: false }, "workspace"],
+      [{ kind: "wide_web" }, "workspace"],
     ] as const) {
-      const at = world({ audience: { kind } });
-      expect([kind, await at.goesOutOn()]).toEqual([kind, account]);
+      const at = world({ audience });
+      expect([audience, await at.goesOutOn()]).toEqual([audience, account]);
       expect(at.asked).toEqual([]);
     }
+  });
+
+  test("the person's own goes first where only they see the answer, needs no other's, and is the receipt's", async () => {
+    const userId = parseUserId(crypto.randomUUID());
+    const personConnection = {
+      userId,
+      generation: 5,
+      authKind: "oauth" as const,
+      tools: state.tools,
+      toolBlocks: {},
+    };
+    for (const over of [
+      {},
+      { agentConnection: null },
+      {
+        agentConnection: null,
+        connection: { state: "none" as const, generation: 0 },
+      },
+    ]) {
+      const audience = { kind: "personal", insideAgent: false } as const;
+      const at = world({ personConnection, audience, ...over });
+      expect(await at.goesOutOn()).toBe("user");
+      expect(at.subjects).toEqual([{ kind: "user", userId }]);
+      expect(at.calls[0]?.result).toMatchObject({
+        connection_owner: "user",
+        connection_user_id: userId,
+        connection_auth_kind: "oauth",
+        connection_generation: 5,
+      });
+    }
+    for (const [audience, account] of [
+      [inChannels(channel()), "agent"],
+      [{ kind: "team_web" }, "agent"],
+      [{ kind: "wide_web" }, "workspace"],
+      [{ ...inChannels(channel()), routine: true } as never, "agent"],
+    ] as const) {
+      const at = world({ personConnection, audience });
+      expect(await at.goesOutOn()).toBe(account);
+      expect(at.calls[0]?.result.connection_user_id).toBeUndefined();
+    }
+  });
+
+  test("the receipt keeps that the person's own was not used: always while it is to be signed in to, and with none connected only for a write on the agent's", async () => {
+    const audience = { kind: "personal", insideAgent: true } as const;
+    const kept = async (
+      ownAccountUnused: NonNullable<
+        WorkspaceMcpSessionState["ownAccountUnused"]
+      > | null,
+      over: Partial<WorkspaceMcpSessionState> = {},
+    ) => {
+      const at = world({ audience, ownAccountUnused, ...over });
+      await at.goesOutOn();
+      return at.calls[0]?.result.own_account_unused;
+    };
+    const writes = state.tools.map((tool) => tool.split("__").at(-1) ?? "");
+    const none = (tools: string[]) => ({
+      reason: "not_connected" as const,
+      writes: tools,
+    });
+    const onWorkspace = { agentConnection: null };
+    expect([
+      await kept({ reason: "sign_in_again" }),
+      await kept({ reason: "sign_in_again" }, onWorkspace),
+      await kept(none(writes)),
+      await kept(none(writes), onWorkspace),
+      await kept(none([])),
+      await kept(null),
+    ]).toEqual([
+      "sign_in_again",
+      "sign_in_again",
+      "not_connected",
+      undefined,
+      undefined,
+      undefined,
+    ]);
+  });
+
+  test("a tool is judged on the list of the account the call uses, and one that account is not listed is refused with that said", async () => {
+    const own = { ...state.agentConnection, tools: [], unlisted: state.tools };
+    const agentLacks = { agentConnection: own as never };
+    const at = world(agentLacks);
+    expect(await at.goesOutOn()).toBe("FORBIDDEN");
+    expect(at.subjects).toEqual([]);
+    expect(at.refusals[0]).toMatchObject({
+      message: expect.stringContaining("to the account this call uses"),
+      result: { reason: "tool_not_allowed", tool: "search" },
+    });
+    // Off, the channel's calls are the workspace's, which is listed it.
+    const audience = inChannels(channel({ agentAccount: "off" }));
+    expect(await world({ ...agentLacks, audience }).goesOutOn()).toBe(
+      "workspace",
+    );
+    const workspaceLacks = { tools: [], unlisted: state.tools };
+    expect(await world(workspaceLacks).goesOutOn()).toBe("agent");
+    expect(await world({ ...workspaceLacks, audience }).goesOutOn()).toBe(
+      "FORBIDDEN",
+    );
   });
 
   test("an agent with no connection of its own uses the workspace's, and with neither the call is refused", async () => {
@@ -263,6 +372,8 @@ describe("whose connection a workspace MCP call goes out on", () => {
         state: "needs_reauth",
         generation: 9,
         authKind: "oauth",
+        tools: state.tools,
+        toolBlocks: {},
       },
     });
     expect(await at.goesOutOn()).toBe("CREDENTIAL_UNBOUND");
@@ -290,6 +401,75 @@ describe("whose connection a workspace MCP call goes out on", () => {
       expect(at.subjects).toEqual([]);
       expect(at.asked).toEqual([]);
     }
+  });
+
+  test("a server's session begun on one account is refused on another's, unrecorded, until one is begun on that", async () => {
+    const at = world({ connection: { state: "active", generation: 8 } });
+    const ask = (over: Partial<McpEgressRequest> = {}) =>
+      at.decide(fenced, { ...search, ...over });
+    const begun = async () => {
+      const decision = await ask({
+        rpc: { method: "initialize", tool: null },
+      });
+      if (decision?.kind !== "granted") throw new Error("not granted");
+      return decision.upstream.account ?? "";
+    };
+    const moved = { kind: "refused", reasonCode: "mcp_session_moved" };
+    const agents = await begun();
+    expect(agents).toMatch(/^[0-9a-f]{16}$/);
+    const own = {
+      userId: parseUserId(crypto.randomUUID()),
+      generation: 8,
+      authKind: "bearer",
+      tools: ["mcp__docs__search"],
+      toolBlocks: {},
+    } as const;
+    const agentConnection = at.now.agentConnection;
+    const personal = { kind: "personal", insideAgent: true } as const;
+    let before = agents;
+    for (const change of [
+      { audience: inChannels(channel({ agentAccount: "off" })) },
+      { audience: personal, personConnection: own },
+      {
+        personConnection: { ...own, userId: parseUserId(crypto.randomUUID()) },
+      },
+      // The same person's, signed in to again.
+      { personConnection: { ...own, generation: 9 } },
+      { audience: inChannels(channel()), personConnection: null },
+      {
+        agentConnection: agentConnection && {
+          ...agentConnection,
+          generation: 9,
+        },
+      },
+    ] satisfies Array<Partial<WorkspaceMcpSessionState>>) {
+      Object.assign(at.now, change);
+      const recorded = at.calls.length;
+      expect(await ask({ sessionAccount: before })).toMatchObject(moved);
+      // What only listens on the old account's session is cut, too; a call
+      // already under way there ends on it.
+      const listening = {
+        sessionAccount: before,
+        regrant: true,
+        rpc: { method: null, tool: null },
+      };
+      expect(await ask(listening)).toMatchObject(moved);
+      expect(
+        await ask({ sessionAccount: before, regrant: true }),
+      ).toMatchObject({ kind: "granted" });
+      expect([at.calls.length, at.refusals]).toEqual([recorded, []]);
+
+      const now = await begun();
+      expect(now).not.toBe(before);
+      expect(await ask({ sessionAccount: now })).toMatchObject({
+        kind: "granted",
+        upstream: { account: now },
+      });
+      expect(at.calls).toHaveLength(recorded + 1);
+      before = now;
+    }
+    // One from before the mark is of no known account.
+    expect(await ask({ sessionAccount: "none" })).toMatchObject(moved);
   });
 
   test("a server's own 401 or 403 is a receipt on the agent's connection, and the next call goes on the same one", async () => {

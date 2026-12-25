@@ -32,7 +32,10 @@ import {
 } from "./unrestored-input.ts";
 import type { Stop, WorkerHostOptions } from "./worker-host-types.ts";
 import { AttachLimitError } from "./workspace.ts";
-import { firstInputLine, leftOutInputLine } from "./workspace-mcp-left-out.ts";
+import {
+  absentServersInputLine,
+  firstInputLine,
+} from "./workspace-mcp-left-out.ts";
 import { reportReuseDeclined } from "./workspace-reuse.ts";
 
 /** What the startup steps read of the host, and the host's waits they run under. */
@@ -569,7 +572,7 @@ export class WorkerStartup {
       throw new Error(unsupportedFeaturesReason(claim.runtime, unmet));
     }
     this.reportStartup();
-    this.unrestoredLine = leftOutInputLine(claim.runtime_config);
+    this.unrestoredLine = absentServersInputLine(claim.runtime_config);
     if (this.startedOver) {
       this.unrestoredLine = [
         this.unrestoredLine,

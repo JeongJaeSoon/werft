@@ -453,6 +453,9 @@ describe("turns", () => {
     await turn(id, "cancelled", { ended: 0 });
     await turn(id, "outcome_unknown", { started: -10, ended: 0 });
     await turn(id, "running", { started: -10 });
+    // On a closed session it waits for no one's decision.
+    const closed = await session({ status: "stopped", admission: "closed" });
+    await turn(closed, "outcome_unknown", { started: -10, ended: 0 });
 
     const snapshot = await read();
     const byStatus = Object.fromEntries(

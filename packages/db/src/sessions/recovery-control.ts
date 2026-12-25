@@ -7,7 +7,6 @@ import {
   type ResumeReceiptResult,
 } from "@werft-ai/contracts";
 import type {
-  CallerLimitDimension,
   RecoveryDecisionInput,
   RecoveryDecisionResult,
   ResumeSessionInput,
@@ -53,7 +52,7 @@ import {
   contextCoverage,
   contextGap,
   distinctFromEach,
-  ranAfter,
+  raiseContextGap,
 } from "./context-gap.ts";
 import { CONTEXT_RESTART_CLEARED, retireContext } from "./context-restart.ts";
 import {
@@ -62,15 +61,15 @@ import {
   lockSessionForControl,
   openControl,
 } from "./control-locks.ts";
-import { enqueueWithin } from "./enqueue.ts";
+import { RECOVERY_DECISION, RESUME } from "./drain.ts";
+import { recordEnding } from "./ending-rows.ts";
 import type { SessionHoldParticipation } from "./input-participation.ts";
 import type { OutsideStopParticipation } from "./outside-stop.ts";
 import { type ContinuationSources, closeParkedGroup } from "./parked-group.ts";
 import { hasRestorePoint, restoreBaseRevision } from "./pause-policy.ts";
 import { cancelParkedRequests } from "./pending-requests.ts";
 import { awaitingInputAt } from "./pending-status.ts";
-import { textAuthorsAgain } from "./post-authors-since.ts";
-import { carriedTurnQueue } from "./queue-keys.ts";
+import { personWaitsOnTurn } from "./queue-keys.ts";
 import { insertAcceptance, principalReceipt } from "./receipt-writes.ts";
 import {
   INCOMPATIBLE_CHECKPOINT_REASON,
@@ -78,30 +77,26 @@ import {
   RESTORE_FAILURES_CLEARED,
   RUNTIME_RETIRED_REASON,
 } from "./restore-failures.ts";
-import {
-  queuedTurnCount,
-  RESUME,
-  resumePauseFamily,
-} from "./resume-control.ts";
+import { queuedTurnCount, resumePauseFamily } from "./resume-control.ts";
 import { agentBudgetRefusesSession, agentIsDeleted } from "./runnable-gates.ts";
 import { wakeScheduler } from "./scheduler-wake.ts";
-import { recordEvent, recordStatus } from "./session-events.ts";
+import { recordEvent, recordStatus, takeInputAgain } from "./session-events.ts";
 import { pinRefusesLive } from "./session-spec-pin.ts";
 import { RAN_TURN_STATUSES } from "./status-sets.ts";
 import {
-  callerLimitedReceiptError,
-  callerLimitedRefusal,
-  carriedTurnRefusal,
-} from "./turn-caller-limit.ts";
+  leaveBehind,
+  noCommittedCheckpoint,
+  type StoppedBeforeAnswer,
+  settledResultJson,
+  stoppedBeforeAnswer,
+} from "./stopped-before-answer.ts";
+import { callerLimitedRefusal } from "./turn-caller-limit.ts";
 import {
   pointerWorkspace,
   volumeIsStale,
   workspaceDamaged,
 } from "./workspace-volume.ts";
 
-const RECOVERY_DECISION = "recovery_decision";
-// The terminal reason of an unknown turn a start_fresh runs again as a new turn.
-export const START_FRESH_RERUN_REASON = "operator_start_fresh";
 // Control receipts a close supersedes: whichever of these is still open
 // was waiting on an outcome the close makes irrelevant.
 const SUPERSEDED_CONTROL_OPERATIONS = ["terminate", "resume", "pause", "close"];
@@ -354,43 +349,17 @@ function unknownInputReceiptOf(sessionId: string, turnSequence: number) {
   );
 }
 
-// What the turn keeps once an operator settles it. The worker's finalize
-// identity (finalize_key/finalize_hash) goes: a late finalize replay must
-// meet a conflict, not a status the worker vocabulary cannot parse. The
-// SDK result and usage, if the worker got that far, stay.
-function settledResultJson(
-  existing: unknown,
-  decision: {
-    decision: string;
-    evidence_ref: string | null;
-    reason: string;
-    rerun_turn?: number;
-  },
-): Record<string, unknown> {
-  const {
-    finalize_key: _key,
-    finalize_hash: _hash,
-    ...kept
-  } = existing && typeof existing === "object" && !Array.isArray(existing)
-    ? (existing as Record<string, unknown>)
-    : {};
-  return { ...kept, operator_decision: decision };
-}
-
 /**
  * abandon and confirm_completed settle one
  * outcome_unknown turn and leave the session `stopped`, where queued input
  * waits for an explicit resume and the decision receipt says whether one is
  * possible; close ends it. start_fresh and retry_restore put the session
- * back to work and dispatch its queued input. `hold.notices` tells a
- * requester a caller limit keeps from a turn start_fresh runs again.
+ * back to work and dispatch its queued input.
  */
 export function decideRecoveryAtomic(
   db: Database,
   input: RecoveryDecisionInput,
-  hold: SessionHoldParticipation &
-    Pick<ContinuationSources, "notices"> &
-    OutsideStopParticipation,
+  hold: SessionHoldParticipation & OutsideStopParticipation,
 ): Promise<RecoveryDecisionResult> {
   const sessionId = input.sessionId.toLowerCase();
   const scope: IdempotencyScope = {
@@ -413,13 +382,7 @@ export function decideRecoveryAtomic(
     } as const;
     const opened = await openControl(tx, attempt, scope, write, {
       payloadHash: input.payloadHash,
-      // The turn a byTurn start_fresh names pins what it decides.
-      expectedRevision:
-        input.byTurn &&
-        decision.decision === "start_fresh" &&
-        decision.target_turn_id !== undefined
-          ? null
-          : decision.expected_revision,
+      expectedRevision: decision.expected_revision,
       now: input.now,
       startedAt,
     });
@@ -457,22 +420,14 @@ export function decideRecoveryAtomic(
 
     let targetTurnRowId: number | null = null;
     let reset: ContextReset | null = null;
-    let refused: CallerLimitDimension | undefined;
     if (decision.decision === "start_fresh") {
-      const started = await startFresh(
+      const plan = await startFreshPlan(
         tx,
-        hold.notices,
         session,
         decision.target_turn_id ?? null,
-        decision.reason,
-        now,
       );
-      if (started.outcome !== "reset") return started;
-      reset = started.reset;
-      refused = started.refused;
-      // The checkpoint a parked turn would resume from is retired with the
-      // rest.
-      await cancelParkedRequests(tx, { sessionId }, now);
+      if ("refused" in plan) return plan.refused;
+      reset = await openNewContext(tx, session, plan, decision.reason, now);
     } else if (decision.decision === "retry_restore") {
       const refused = await retryRestore(tx, session, now);
       if (refused !== null) return refused;
@@ -605,15 +560,10 @@ export function decideRecoveryAtomic(
       result,
       now,
     });
-    return {
-      outcome: "accepted",
-      response: {
-        ...response,
-        ...(refused === undefined
-          ? {}
-          : { refused: callerLimitedRefusal(refused) }),
-      },
-    };
+    if (decision.decision === "close") {
+      await recordEnding(tx, session, response.receipt_id);
+    }
+    return { outcome: "accepted", response };
   });
 }
 
@@ -646,64 +596,27 @@ type ContextReset = {
  * unknown turn, which abandon or confirm_completed settles first, and never
  * while the last execution may still be running.
  */
-type StartFreshRefusal = Exclude<
+type DecisionRefusal = Exclude<
   RecoveryDecisionResult,
   { outcome: "accepted" | "replayed" }
 >;
 
-/**
- * A session that never committed a checkpoint, or whose checkpoints a
- * start_fresh retired with nothing but unknown turns run since: no context
- * is there to lose, so an unknown turn is not the operator's to settle
- * first. start_fresh runs it again instead. forgetLostCheckpoints retires
- * the pointer as well but writes no turn off; the turns that ran on the lost
- * checkpoint keep such a session with the operator.
- */
-async function noCommittedCheckpoint(
-  tx: Database,
-  session: Pick<
-    SessionRow,
-    | "id"
-    | "checkpointRevision"
-    | "contextResetCheckpointRevision"
-    | "contextResetTurnSequence"
-  >,
-): Promise<boolean> {
-  if (session.checkpointRevision === null) return true;
-  if (
-    session.contextResetCheckpointRevision === null ||
-    session.checkpointRevision > session.contextResetCheckpointRevision
-  ) {
-    return false;
-  }
-  const after = session.contextResetTurnSequence ?? 0;
-  // A start_fresh writes off every turn its retired checkpoint covers.
-  const [covered] = await tx
-    .select({ sequence: turns.sequence })
-    .from(checkpoints)
-    .innerJoin(turns, eq(turns.id, checkpoints.turnId))
-    .where(
-      and(
-        eq(checkpoints.sessionId, session.id),
-        eq(checkpoints.revision, session.checkpointRevision),
-        gt(turns.sequence, after),
-      ),
-    )
-    .limit(1);
-  return covered === undefined && !(await ranAfter(tx, session.id, after));
-}
+/** What a start_fresh leaves behind: turns it settles, and runs none of. */
+export type StartFreshPlan = {
+  unknown: number[];
+  stopped: StoppedBeforeAnswer | null;
+};
 
 /**
- * Why start_fresh would be refused now, or the unknown turns it would run
- * again; read by the decision and by the session detail's
- * start_fresh_available. targetTurnId, when given, has to name the earliest
- * unknown turn.
+ * Why start_fresh would be refused now, or what it would leave behind; read
+ * by the decision, by a message that opens a new context, and by the session
+ * detail. targetTurnId, when given, has to name the earliest unknown turn.
  */
-async function startFreshPlan(
+export async function startFreshPlan(
   tx: Database,
   session: SessionRow,
   targetTurnId: string | null,
-): Promise<{ refused: StartFreshRefusal } | { rerun: number[] }> {
+): Promise<{ refused: DecisionRefusal } | StartFreshPlan> {
   const eligible =
     session.admissionState === "recovery_required" ||
     (session.admissionState === "stopped" &&
@@ -748,34 +661,27 @@ async function startFreshPlan(
     return { refused: { outcome: "workspace_reclaiming" } };
   }
   if (pinRefusesLive(session)) return { refused: { outcome: "pin_required" } };
-  if (unknown === null) return { rerun: [] };
-  const rows = await tx
-    .select({ sequence: turns.sequence })
-    .from(turns)
-    .where(
-      and(eq(turns.sessionId, session.id), eq(turns.status, "outcome_unknown")),
-    )
-    .orderBy(turns.sequence);
-  return { rerun: rows.map((row) => row.sequence) };
-}
-
-/** Whether a start_fresh decision would be taken on the session now. */
-export async function startFreshAvailable(
-  tx: Database,
-  sessionId: string,
-): Promise<boolean> {
-  const [session] = await tx
-    .select()
-    .from(sessions)
-    .where(eq(sessions.id, sessionId))
-    .limit(1);
-  if (!session) return false;
-  if (session.podId !== null && session.executionId === null) return false;
-  return "rerun" in (await startFreshPlan(tx, session, null));
+  const rows =
+    unknown === null
+      ? []
+      : await tx
+          .select({ sequence: turns.sequence })
+          .from(turns)
+          .where(
+            and(
+              eq(turns.sessionId, session.id),
+              eq(turns.status, "outcome_unknown"),
+            ),
+          );
+  return {
+    unknown: rows.map((row) => row.sequence),
+    stopped: await stoppedBeforeAnswer(tx, session),
+  };
 }
 
 /**
- * Whether a notice of the outer statement's `turns` row offers start_fresh:
+ * Whether a notice of the outer statement's `turns` row says the next message
+ * starts the session over:
  * startFreshPlan's revoke and source checks and noCommittedCheckpoint, for
  * an unknown turn of its `sessions` row, spelled in SQL; a closed session
  * takes no decision. The plan refuses more than this reads (a workspace
@@ -783,135 +689,26 @@ export async function startFreshAvailable(
  */
 export const startFreshOffered = sql<boolean>`COALESCE(${turns.status} = 'outcome_unknown' AND ${sessions.admissionState} <> 'closed' AND ${sessions.executionRevokedAt} IS NULL AND ${sessions.sourceDeletedAt} IS NULL AND ${sessions.adminStop} IS NULL AND (${sessions.checkpointRevision} IS NULL OR (${sessions.checkpointRevision} <= ${sessions.contextResetCheckpointRevision} AND NOT EXISTS (SELECT 1 FROM turns ran WHERE ran.session_id = ${sessions.id} AND ran.sequence > COALESCE(${sessions.contextResetTurnSequence}, 0) AND ran.status IN (${sqlLiterals(RAN_TURN_STATUSES)}) AND ran.delivery_started_at IS NOT NULL AND ${distinctFromEach(sql`ran.terminal_reason`, CUT_OFF_TURN_REASONS)}) AND NOT EXISTS (SELECT 1 FROM checkpoints cp JOIN turns covered ON covered.id = cp.turn_id WHERE cp.session_id = ${sessions.id} AND cp.revision = ${sessions.checkpointRevision} AND covered.sequence > COALESCE(${sessions.contextResetTurnSequence}, 0)))), false)`;
 
-/**
- * An unknown turn start_fresh runs again: it ends cancelled and its input
- * receipt fails, and a new queued turn at the end of the queue carries the
- * same input, from the same requester and sources. What the first run did
- * outside is not undone. A caller limit that would refuse that input now
- * leaves no new turn, and the receipt fails with its refusal.
- */
-async function rerunUnknownTurn(
-  tx: Database,
-  notices: ContinuationSources["notices"],
-  sessionId: string,
-  sequence: number,
-  reason: string,
-  now: Date,
-): Promise<number | { refused: CallerLimitDimension }> {
-  const [old] = await tx
-    .select()
-    .from(turns)
-    .where(and(eq(turns.sessionId, sessionId), eq(turns.sequence, sequence)))
-    .limit(1);
-  if (!old) throw new Error(`Turn ${sequence} of ${sessionId} vanished`);
-  // The input runs again for its requester, whom a caller limit set since
-  // may refuse as it would refuse that input now: it is then not run again.
-  const limited = await carriedTurnRefusal(tx, notices, sessionId, old.id, "");
-  const [last] = await tx
-    .select({ sequence: sql<number>`max(${turns.sequence})` })
-    .from(turns)
-    .where(eq(turns.sessionId, sessionId));
-  const next = (last?.sequence ?? sequence) + 1;
-  await tx
-    .update(turns)
-    .set({
-      status: "cancelled",
-      terminalReason: START_FRESH_RERUN_REASON,
-      endedAt: now,
-      resultJson: settledResultJson(old.resultJson, {
-        decision: "start_fresh",
-        evidence_ref: null,
-        reason,
-        ...(limited === null ? { rerun_turn: next } : {}),
-      }),
-    })
-    .where(eq(turns.id, old.id));
-  await tx.delete(queueMessages).where(eq(queueMessages.turnId, old.id));
-  await tx
-    .update(receipts)
-    .set({
-      status: "failed",
-      error:
-        limited === null
-          ? {
-              code: "CONTROL_SUPERSEDED",
-              message: `input run again as turn ${next} by a start_fresh decision; effects the first run had outside are not reverted`,
-            }
-          : callerLimitedReceiptError(limited),
-      updatedAt: now,
-    })
-    .where(unknownInputReceiptOf(sessionId, sequence));
-  if (limited !== null) return { refused: limited };
-  const [turn] = await tx
-    .insert(turns)
-    .values({
-      sessionId,
-      sequence: next,
-      message: old.message,
-      status: "queued",
-      createdAt: sql`clock_timestamp()`,
-      actorId: old.actorId,
-      channel: old.channel,
-      // The Slack message stays the first turn's: the new one is no reply to it.
-      slackMessage: null,
-      traceContext: old.traceContext,
-      usageBasis: old.usageBasis,
-      usageTeamId: old.usageTeamId,
-      requesterKind: old.requesterKind,
-      requesterId: old.requesterId,
-      requesterAuth: old.requesterAuth,
-      // The Slack message is not carried, so its channel is kept here.
-      callerChannel: old.callerChannel ?? old.slackMessage?.channel_id ?? null,
-      callerLimitDigest: old.callerLimitDigest,
-      sources: old.sources,
-      textAuthors: textAuthorsAgain(old),
-      // What the first delivery put in front of the input is put there again.
-      prependedTurn: old.prependedTurn,
-      prependSkipReason: old.prependSkipReason,
-      sentByPerson: old.sentByPerson,
-      fromPersonMessage: old.fromPersonMessage,
-      ...(await carriedTurnQueue(tx, sessionId, old)),
-    })
-    .returning({ id: turns.id });
-  if (!turn) throw new Error("Failed to insert turn");
-  await enqueueWithin(tx, {
-    sessionId,
-    turnId: turn.id,
-    payload: { message: old.message },
-  });
-  return next;
-}
+/** That notice waits for the turn's worker: until it is gone the session takes
+ * no message. */
+export const startFreshWaits = sql<boolean>`(${sessions.executionId} IS NOT NULL AND ${startFreshOffered})`;
 
-async function startFresh(
+/**
+ * Takes a plan startFreshPlan did not refuse, under the session lock it was
+ * read under: what it leaves behind ends, and the session works again.
+ */
+export async function openNewContext(
   tx: Database,
-  notices: ContinuationSources["notices"],
   session: SessionRow,
-  targetTurnId: string | null,
+  plan: StartFreshPlan,
   reason: string,
   now: Date,
-): Promise<
-  | { outcome: "reset"; reset: ContextReset; refused?: CallerLimitDimension }
-  | StartFreshRefusal
-> {
-  const plan = await startFreshPlan(tx, session, targetTurnId);
-  if ("refused" in plan) return plan.refused;
-  // Read before the reruns: the unknown turns ran, and their context goes too.
+): Promise<ContextReset> {
+  // Read before the turns are settled: their context goes too.
   const { lastRanTurn } = await contextCoverage(tx, session);
-  let refused: CallerLimitDimension | undefined;
-  for (const sequence of plan.rerun) {
-    const rerun = await rerunUnknownTurn(
-      tx,
-      notices,
-      session.id,
-      sequence,
-      reason,
-      now,
-    );
-    if (typeof rerun !== "number") refused ??= rerun.refused;
-  }
   const gaveUp = Math.max(
     lastRanTurn ?? session.contextResetTurnSequence ?? 0,
-    ...plan.rerun,
+    await leaveBehind(tx, session.id, plan, reason, now),
   );
   const reset: ContextReset = {
     turnSequence: gaveUp === 0 ? null : gaveUp,
@@ -925,41 +722,89 @@ async function startFresh(
       ? await pointerWorkspace(tx, session)
       : null;
   const retired = await retireContext(tx, session, reset.turnSequence, now);
-  await tx
-    .update(sessions)
-    .set({
-      revision: sql`${sessions.revision} + 1`,
-      leaseEpoch: sql`${sessions.leaseEpoch} + 1`,
-      admissionState: "active",
-      status: queued > 0 ? "queued" : "idle",
-      ...retired,
-      // The operator's decision restores nothing, not a workspace either,
-      // and stands in for a restart still asked for: the next worker goes on
-      // from the session's volume. One behind the workspace is written over
-      // with the pointer's.
-      ...CONTEXT_RESTART_CLEARED,
-      workspaceRestoreRevision: staleRevision,
-      updatedAt: now,
-      workspaceReclaimedAt: null,
-    })
-    .where(eq(sessions.id, session.id));
+  const status = await takeInputAgain(tx, session.id, {
+    revision: sql`${sessions.revision} + 1`,
+    leaseEpoch: sql`${sessions.leaseEpoch} + 1`,
+    ...retired,
+    // The operator's decision restores nothing, not a workspace either,
+    // and stands in for a restart still asked for: the next worker goes on
+    // from the session's volume. One behind the workspace is written over
+    // with the pointer's.
+    ...CONTEXT_RESTART_CLEARED,
+    workspaceRestoreRevision: staleRevision,
+    updatedAt: now,
+    workspaceReclaimedAt: null,
+    workspaceStamp: null,
+  });
   await signalQueuedInput(tx, session, queued, now);
+  // The checkpoint a parked turn would resume from is retired with the rest.
+  await cancelParkedRequests(tx, { sessionId: session.id }, now);
   await recordStatus(tx, {
     sessionId: session.id,
-    phase: queued > 0 ? "queued" : "idle",
+    phase: status,
     extra: {
       admission_state: "active",
       context_reset_turn_id:
         reset.turnSequence === null ? null : String(reset.turnSequence),
+      ...(plan.stopped === null ? {} : { stopped_before_answer: true }),
     },
     turnRowId: null,
     now,
   });
-  return {
-    outcome: "reset",
-    reset,
-    ...(refused === undefined ? {} : { refused }),
-  };
+  return reset;
+}
+
+/**
+ * What a person's next message starts over, when the session waits on a
+ * person before its first answer: openNewContext takes both. Null when the
+ * message is refused as in any other recovery.
+ */
+export async function messageStartsOver(
+  tx: Database,
+  sessionId: string,
+): Promise<{ session: SessionRow; plan: StartFreshPlan } | null> {
+  const [session] = await tx
+    .select()
+    .from(sessions)
+    .where(eq(sessions.id, sessionId));
+  if (session?.admissionState !== "recovery_required") return null;
+  const plan = await startFreshPlan(tx, session, null);
+  return "refused" in plan || plan.stopped === null ? null : { session, plan };
+}
+
+/**
+ * Raises a context gap; and when a person already wrote after the turn that
+ * stopped the session before its first answer, goes on with what they wrote,
+ * as it would had the gap been raised before their message came.
+ */
+export async function raiseGapOrStartOver(
+  tx: Database,
+  gap: Parameters<typeof raiseContextGap>[1],
+): Promise<void> {
+  await raiseContextGap(tx, gap);
+  const startsOver = await messageStartsOver(tx, gap.session.id);
+  const endedAt = startsOver?.plan.stopped?.turn.endedAt;
+  if (!startsOver || !endedAt) return;
+  const [next] = await tx
+    .select({ id: turns.id })
+    .from(turns)
+    .where(
+      and(
+        eq(turns.sessionId, gap.session.id),
+        eq(turns.status, "queued"),
+        personWaitsOnTurn,
+        gt(turns.createdAt, endedAt),
+      ),
+    )
+    .limit(1);
+  if (next === undefined) return;
+  await openNewContext(
+    tx,
+    startsOver.session,
+    startsOver.plan,
+    "The next message started a new context",
+    gap.now,
+  );
 }
 
 /**
@@ -973,14 +818,10 @@ async function startFresh(
  * — an unknown turn, a context gap, a startup with nothing to restore — is
  * not answered by restoring the same checkpoint again.
  */
-async function retryRestore(
+export async function retryRestoreRefusal(
   tx: Database,
   session: SessionRow,
-  now: Date,
-): Promise<Exclude<
-  RecoveryDecisionResult,
-  { outcome: "accepted" | "replayed" }
-> | null> {
+): Promise<DecisionRefusal | null> {
   if (
     session.admissionState !== "recovery_required" ||
     (session.restoreFailureCount < RESTORE_FAILURE_LIMIT &&
@@ -1008,19 +849,24 @@ async function retryRestore(
     return { outcome: "workspace_reclaiming" };
   }
   if (pinRefusesLive(session)) return { outcome: "pin_required" };
+  return null;
+}
+
+async function retryRestore(
+  tx: Database,
+  session: SessionRow,
+  now: Date,
+): Promise<DecisionRefusal | null> {
+  const refusal = await retryRestoreRefusal(tx, session);
+  if (refusal !== null) return refusal;
   const queued = await queuedTurnCount(tx, session.id);
-  await tx
-    .update(sessions)
-    .set({
-      revision: sql`${sessions.revision} + 1`,
-      leaseEpoch: sql`${sessions.leaseEpoch} + 1`,
-      admissionState: "active",
-      status: queued > 0 ? "queued" : "idle",
-      ...RESTORE_FAILURES_CLEARED,
-      updatedAt: now,
-      workspaceReclaimedAt: null,
-    })
-    .where(eq(sessions.id, session.id));
+  await takeInputAgain(tx, session.id, {
+    revision: sql`${sessions.revision} + 1`,
+    leaseEpoch: sql`${sessions.leaseEpoch} + 1`,
+    ...RESTORE_FAILURES_CLEARED,
+    updatedAt: now,
+    workspaceReclaimedAt: null,
+  });
   await signalQueuedInput(tx, session, queued, now);
   return null;
 }
@@ -1128,6 +974,33 @@ async function confirmCompleted(
     .where(unknownInputReceiptOf(sessionId, turn.sequence));
 }
 
+/**
+ * The input receipts of a closed session's unknown turns stay unknown, but no
+ * longer say a recovery decision is waited for: nobody can make one.
+ */
+export async function closeUnknownInputs(
+  tx: Database,
+  sessionId: string,
+  now: Date,
+): Promise<void> {
+  await tx
+    .update(receipts)
+    .set({
+      error: {
+        code: "SESSION_CLOSED",
+        message: "the session closed before the turn's outcome was known",
+      },
+      updatedAt: now,
+    })
+    .where(
+      and(
+        inArray(receipts.operation, INPUT_RECEIPT_OPERATIONS),
+        eq(receipts.status, "unknown"),
+        sql`${receipts.targetRef}->>'session_id' = ${sessionId}`,
+      ),
+    );
+}
+
 // The session ends unrecoverable. Queued input is cancelled and pending
 // requests invalidated as for terminate; an execution still bound gets the
 // same kill outbox, and whatever control receipt was waiting on that kill
@@ -1148,6 +1021,7 @@ export async function closeSessionRow(
     },
     now,
   });
+  await closeUnknownInputs(tx, session.id, now);
   await cancelParkedRequests(tx, { sessionId: session.id }, now);
   await tx
     .update(pendingRequests)
@@ -1372,17 +1246,12 @@ export function resumeAtomic(
         : { refused: callerLimitedRefusal(parked.refused) };
 
     const queued = await queuedTurnCount(tx, sessionId);
-    await tx
-      .update(sessions)
-      .set({
-        revision: sql`${sessions.revision} + 1`,
-        leaseEpoch: sql`${sessions.leaseEpoch} + 1`,
-        admissionState: "active",
-        status: queued > 0 ? "queued" : "idle",
-        updatedAt: now,
-        workspaceReclaimedAt: null,
-      })
-      .where(eq(sessions.id, sessionId));
+    const status = await takeInputAgain(tx, sessionId, {
+      revision: sql`${sessions.revision} + 1`,
+      leaseEpoch: sql`${sessions.leaseEpoch} + 1`,
+      updatedAt: now,
+      workspaceReclaimedAt: null,
+    });
     await signalQueuedInput(tx, session, queued, now);
     // The revision the next worker restores: after a fallback, not the
     // damaged pointer.
@@ -1395,7 +1264,7 @@ export function resumeAtomic(
     };
     await recordStatus(tx, {
       sessionId,
-      phase: queued > 0 ? "queued" : "idle",
+      phase: status,
       extra: {
         admission_state: "active",
         resumed_from_checkpoint_revision: restoredFrom,

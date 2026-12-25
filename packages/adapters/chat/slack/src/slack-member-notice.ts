@@ -1,0 +1,424 @@
+import type { UserLocale } from "@werft-ai/contracts";
+import type {
+  MemberNotice,
+  MemberNoticeClaim,
+  MemberNoticeSettle,
+  MemberNoticeStore,
+} from "@werft-ai/platform";
+import {
+  SlackApiError,
+  type SlackBotSender,
+  type SlackSendResponse,
+} from "./slack-config-api.ts";
+import { type SlackInboxLogger, slackInboundBackoffMs } from "./slack-inbox.ts";
+import { escapeMrkdwn, plain } from "./slack-prompts.ts";
+import {
+  classifySlackSendResult,
+  SLACK_SEND_MAX_ATTEMPTS,
+} from "./slack-send-result.ts";
+import { slackSystemSender } from "./slack-sender-name.ts";
+import { SLACK_TOKEN_REVOKED_CODES } from "./slack-token-gone.ts";
+
+const SETTINGS_PATH = "/settings/workspace/integrations/slack";
+
+type Words = { title: string; body: string; link: string; path: string };
+
+type Copy = {
+  about: string;
+  words: (notice: MemberNotice, workspace: string) => Words;
+};
+
+const quoted = (
+  { facts }: Extract<MemberNotice, { kind: "api_key_revoked" }>,
+  before: string,
+  after: string,
+) => (facts.key_name === null ? "" : `${before}${facts.key_name}${after}`);
+
+// Product copy. An admin who revoked a key is only "an admin", and why is
+// left to the console: the reason is free text somebody typed.
+const COPY: Readonly<Record<UserLocale, Copy>> = {
+  ko: {
+    about: "알림만 보내는 앱입니다",
+    words: (notice, workspace) => {
+      switch (notice.kind) {
+        case "api_key_revoked":
+          return {
+            title: "API 키가 폐기되었습니다",
+            body: `어드민이 회원님의 API 키${quoted(notice, "(“", "”)")}를 폐기했습니다. 이 키를 쓰던 프로그램은 더 이상 Werft에 접속할 수 없습니다. 까닭은 콘솔에서 볼 수 있습니다.`,
+            link: "내 API 키 열기",
+            path: "/account#api-keys",
+          };
+        case "primary_owner_received":
+          return {
+            title: "프라이머리 오너가 되었습니다",
+            body: `${
+              notice.facts.from_name === null
+                ? `서버 운영자가 회원님을 ${workspace}의 프라이머리 오너로 정했습니다.`
+                : `${notice.facts.from_name} 님이 ${workspace}의 프라이머리 오너를 회원님에게 넘겼습니다.`
+            } 할 수 있는 일은 콘솔에서 볼 수 있습니다.`,
+            link: "워크스페이스 설정 열기",
+            path: "/settings/workspace",
+          };
+        case "primary_owner_given":
+          return {
+            title:
+              notice.facts.by === "self"
+                ? "프라이머리 오너를 넘겼습니다"
+                : "프라이머리 오너가 바뀌었습니다",
+            body:
+              notice.facts.by === "self"
+                ? `회원님 계정으로 ${workspace}의 프라이머리 오너를 ${notice.facts.to_name} 님에게 넘겼습니다. 직접 한 일이 아니라면 바로 워크스페이스 어드민에게 알리세요.`
+                : `서버 운영자가 ${workspace}의 프라이머리 오너를 회원님에서 ${notice.facts.to_name} 님으로 바꿨습니다. 모르는 일이라면 워크스페이스 어드민에게 물어보세요.`,
+            link: "콘솔 열기",
+            path: "/",
+          };
+        case "app_disconnected":
+          return {
+            title: "Slack 알림이 꺼졌습니다",
+            body: `${notice.facts.by_name} 님이 ${workspace}의 Werft 앱을 Slack에서 해제했습니다. 이 앱의 마지막 알림입니다. 앱을 다시 설치할 때까지 보안 알림은 콘솔에만 보입니다. 모르는 일이라면 이 사람이나 다른 어드민에게 물어보세요.`,
+            link: "Slack 설정 열기",
+            path: SETTINGS_PATH,
+          };
+        case "test":
+          return {
+            title: "시험 알림입니다",
+            body: "보안 알림이 이렇게 도착합니다. 하실 일은 없습니다.",
+            link: "Slack 설정 열기",
+            path: SETTINGS_PATH,
+          };
+      }
+    },
+  },
+  en: {
+    about: "This app only sends notices",
+    words: (notice, workspace) => {
+      switch (notice.kind) {
+        case "api_key_revoked":
+          return {
+            title: "Your API key was revoked",
+            body: `An admin revoked your API key${quoted(notice, " “", "”")}. Programs that used it can no longer reach Werft. The reason is in the console.`,
+            link: "Open my API keys",
+            path: "/account#api-keys",
+          };
+        case "primary_owner_received":
+          return {
+            title: "You are now the primary owner",
+            body: `${
+              notice.facts.from_name === null
+                ? `The server's operator made you the primary owner of ${workspace}.`
+                : `${notice.facts.from_name} transferred the primary owner role of ${workspace} to you.`
+            } The console shows what you can do.`,
+            link: "Open workspace settings",
+            path: "/settings/workspace",
+          };
+        case "primary_owner_given":
+          return {
+            title:
+              notice.facts.by === "self"
+                ? "You transferred the primary owner role"
+                : "The primary owner changed",
+            body:
+              notice.facts.by === "self"
+                ? `Your account transferred the primary owner role of ${workspace} to ${notice.facts.to_name}. If this wasn't you, tell a workspace admin right away.`
+                : `The server's operator moved the primary owner role of ${workspace} from you to ${notice.facts.to_name}. If you didn't expect this, ask a workspace admin.`,
+            link: "Open the console",
+            path: "/",
+          };
+        case "app_disconnected":
+          return {
+            title: "Slack notices are off",
+            body: `${notice.facts.by_name} disconnected the Werft app of ${workspace} from Slack. This is the app's last notice. Until it is installed again, security notices show only in the console. If you didn't expect this, ask them or another admin.`,
+            link: "Open Slack settings",
+            path: SETTINGS_PATH,
+          };
+        case "test":
+          return {
+            title: "This is a test notice",
+            body: "Security notices arrive like this. There is nothing to do.",
+            link: "Open Slack settings",
+            path: SETTINGS_PATH,
+          };
+      }
+    },
+  },
+  ja: {
+    about: "通知専用のアプリです",
+    words: (notice, workspace) => {
+      switch (notice.kind) {
+        case "api_key_revoked":
+          return {
+            title: "API キーが失効しました",
+            body: `管理者があなたの API キー${quoted(notice, "「", "」")}を失効しました。このキーを使っていたプログラムは Werft に接続できません。理由はコンソールで確認できます。`,
+            link: "自分の API キーを開く",
+            path: "/account#api-keys",
+          };
+        case "primary_owner_received":
+          return {
+            title: "プライマリーオーナーになりました",
+            body: `${
+              notice.facts.from_name === null
+                ? `サーバーの運用者があなたを${workspace}のプライマリーオーナーに設定しました。`
+                : `${notice.facts.from_name} さんが${workspace}のプライマリーオーナーをあなたに譲渡しました。`
+            }できることはコンソールで確認できます。`,
+            link: "ワークスペース設定を開く",
+            path: "/settings/workspace",
+          };
+        case "primary_owner_given":
+          return {
+            title:
+              notice.facts.by === "self"
+                ? "プライマリーオーナーを譲渡しました"
+                : "プライマリーオーナーが変わりました",
+            body:
+              notice.facts.by === "self"
+                ? `あなたのアカウントから、${workspace}のプライマリーオーナーを${notice.facts.to_name} さんに譲渡しました。心当たりがない場合は、すぐにワークスペース管理者に知らせてください。`
+                : `サーバーの運用者が、${workspace}のプライマリーオーナーをあなたから${notice.facts.to_name} さんに変更しました。心当たりがない場合は、ワークスペース管理者に確認してください。`,
+            link: "コンソールを開く",
+            path: "/",
+          };
+        case "app_disconnected":
+          return {
+            title: "Slack 通知がオフになりました",
+            body: `${notice.facts.by_name} さんが${workspace}の Werft アプリを Slack から解除しました。このアプリからの最後の通知です。アプリを再インストールするまで、セキュリティ通知はコンソールにのみ表示されます。心当たりがない場合は、本人か別の管理者に確認してください。`,
+            link: "Slack 設定を開く",
+            path: SETTINGS_PATH,
+          };
+        case "test":
+          return {
+            title: "テスト通知です",
+            body: "セキュリティ通知はこのように届きます。必要な操作はありません。",
+            link: "Slack 設定を開く",
+            path: SETTINGS_PATH,
+          };
+      }
+    },
+  },
+};
+
+/**
+ * The message. Its blocks are rich text, whose parts Slack never reads as
+ * markup, so a name shows as it was typed; `text`, for notifications and
+ * screen readers, is read as mrkdwn and is escaped.
+ */
+export function slackMemberNoticeMessage(
+  notice: MemberNotice & Pick<MemberNoticeClaim, "workspaceName" | "locale">,
+  consoleOrigin: string | null,
+): { text: string; blocks: unknown[] } {
+  const { about, words } = COPY[notice.locale];
+  const { title, body, link, path } = words(notice, notice.workspaceName);
+  const part = (...elements: unknown[]) => ({
+    type: "rich_text_section",
+    elements,
+  });
+  return {
+    text: escapeMrkdwn(`${title}\n${body}`),
+    blocks: [
+      {
+        type: "rich_text",
+        elements: [
+          part({ type: "text", text: `${title}\n`, style: { bold: true } }),
+          part({ type: "text", text: body }),
+          ...(consoleOrigin === null
+            ? []
+            : [
+                part(
+                  { type: "text", text: "\n" },
+                  {
+                    type: "link",
+                    url: new URL(path, consoleOrigin).toString(),
+                    text: link,
+                  },
+                ),
+              ]),
+        ],
+      },
+      {
+        type: "context",
+        elements: [
+          plain(
+            [
+              notice.workspaceName,
+              ...(consoleOrigin === null ? [] : [new URL(consoleOrigin).host]),
+              about,
+            ].join(" · "),
+          ),
+        ],
+      },
+    ],
+  };
+}
+
+/** What Slack's answer to try number `attempts` leaves the notice as. */
+export function slackMemberNoticeSettle(
+  attempts: number,
+  response: SlackSendResponse,
+): MemberNoticeSettle {
+  const { httpStatus, retryAfterHeader, body } = response;
+  const serverError = httpStatus >= 500;
+  // Slack may hold the message: an answer it gave no reason in, and no time
+  // to come back at, is not sent again.
+  if (
+    body === null &&
+    retryAfterHeader === null &&
+    (httpStatus < 300 || serverError)
+  ) {
+    return { status: "uncertain", errorCode: "unreadable_answer" };
+  }
+  const outcome = classifySlackSendResult({
+    // A server error that names its time waits as a rate limit does.
+    httpStatus: serverError && retryAfterHeader !== null ? 429 : httpStatus,
+    retryAfterHeader,
+    body,
+    attempts,
+  });
+  switch (outcome.kind) {
+    case "sent":
+      return { status: "sent", slackTs: outcome.ts };
+    case "failed":
+      return {
+        status: "failed",
+        errorCode: outcome.code,
+        disconnected: SLACK_TOKEN_REVOKED_CODES.has(outcome.code),
+      };
+    case "retry_after":
+      return retryOrFail(
+        attempts,
+        serverError ? `http_${httpStatus}` : "rate_limited",
+        outcome.waitMs,
+      );
+    case "retry":
+      return retryOrFail(
+        attempts,
+        outcome.code,
+        slackInboundBackoffMs(attempts),
+      );
+  }
+}
+
+const retryOrFail = (
+  attempts: number,
+  errorCode: string,
+  retryInMs: number,
+): MemberNoticeSettle =>
+  attempts >= SLACK_SEND_MAX_ATTEMPTS
+    ? { status: "failed", errorCode }
+    : { status: "pending", errorCode, retryInMs };
+
+type SendDeps = {
+  slack: Pick<SlackBotSender, "postMessage">;
+  consoleOrigin: string | null;
+};
+type NoticeLogger = Pick<SlackInboxLogger, "warn">;
+
+async function post(
+  deps: SendDeps,
+  claim: MemberNoticeClaim,
+  token: string,
+): Promise<MemberNoticeSettle> {
+  try {
+    const response = await deps.slack.postMessage(token, {
+      channelId: claim.slackUserId,
+      threadTs: "",
+      username: slackSystemSender(claim.workspaceName),
+      ...slackMemberNoticeMessage(claim, deps.consoleOrigin),
+    });
+    return slackMemberNoticeSettle(claim.attempts, response);
+  } catch (error) {
+    // No answer came: the message may have reached Slack.
+    return {
+      status: "uncertain",
+      errorCode: error instanceof SlackApiError ? error.code : "send_threw",
+    };
+  }
+}
+
+const logUnsent = (
+  logger: NoticeLogger,
+  claim: MemberNoticeClaim,
+  result: Exclude<MemberNoticeSettle, { status: "sent" }>,
+) =>
+  logger.warn("Slack member notice not sent", {
+    id: claim.id,
+    kind: claim.kind,
+    status: result.status,
+    error: result.errorCode,
+  });
+
+/**
+ * Sends the last notice of an app that was just taken out, with the token it
+ * had. It is tried once and never throws: the app is out either way.
+ */
+export function createSlackLastNotice(
+  deps: SendDeps & {
+    store: Pick<MemberNoticeStore, "settle">;
+    logger: NoticeLogger;
+  },
+) {
+  return async (claim: MemberNoticeClaim, token: string): Promise<void> => {
+    const answer = await post(deps, claim, token);
+    // Nothing sends it again: the app it would go through is out.
+    const result: MemberNoticeSettle =
+      answer.status === "pending"
+        ? { status: "failed", errorCode: answer.errorCode }
+        : answer;
+    if (result.status !== "sent") logUnsent(deps.logger, claim, result);
+    await deps.store.settle(claim, result).catch((error: unknown) =>
+      deps.logger.warn("Slack member notice not settled", {
+        id: claim.id,
+        error: error instanceof Error ? error.message : "error",
+      }),
+    );
+  };
+}
+export type SlackLastNotice = ReturnType<typeof createSlackLastNotice>;
+
+/**
+ * Sends the notices the workspaces' own Slack apps owe their members, each in
+ * a direct message, one at a time.
+ */
+export function createSlackMemberNotices(
+  deps: SendDeps & {
+    store: MemberNoticeStore;
+    botToken(workspaceId: string, slackAppId: string): Promise<string | null>;
+    logger: NoticeLogger;
+  },
+) {
+  const send = async (
+    claim: MemberNoticeClaim,
+  ): Promise<MemberNoticeSettle> => {
+    const token = await deps
+      .botToken(claim.workspaceId, claim.slackAppId)
+      .catch(() => null);
+    if (token === null) {
+      return retryOrFail(
+        claim.attempts,
+        "no_bot_token",
+        slackInboundBackoffMs(claim.attempts),
+      );
+    }
+    return post(deps, claim, token);
+  };
+  return {
+    async sweep(options: {
+      limit: number;
+      deadline: number;
+    }): Promise<{ sent: number; unsent: number }> {
+      await deps.store.collect(options.limit);
+      const swept = { sent: 0, unsent: 0 };
+      for (let taken = 0; taken < options.limit; taken += 1) {
+        if (Date.now() >= options.deadline) break;
+        const claim = await deps.store.claim();
+        if (claim === null) break;
+        const result = await send(claim);
+        await deps.store.settle(claim, result);
+        if (result.status === "sent") {
+          swept.sent += 1;
+          continue;
+        }
+        swept.unsent += 1;
+        logUnsent(deps.logger, claim, result);
+      }
+      return swept;
+    },
+  };
+}

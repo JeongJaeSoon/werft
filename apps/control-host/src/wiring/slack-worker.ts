@@ -105,6 +105,7 @@ export interface SlackInboundDeps {
    * setting cannot be read.
    */
   taskReplyWaitMs?: number | null;
+  closeLinks?: boolean;
   mentionTurns: Param<typeof createSlackSessionHandler>["mentionTurns"];
   /** Slack's answers about channels and people, kept across passes. */
   audienceCache?: SlackAudienceCache;
@@ -152,6 +153,7 @@ export function wireSlackInbound(deps: SlackInboundDeps): SlackInboundHandler {
     ...(deps.taskReplyWaitMs === undefined
       ? {}
       : { taskReplyWaitMs: deps.taskReplyWaitMs }),
+    ...(deps.closeLinks === undefined ? {} : { closeLinks: deps.closeLinks }),
     mentionTurns: deps.mentionTurns,
     audience,
     sessions: deps.sessions,

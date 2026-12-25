@@ -189,7 +189,7 @@ else
 fi
 ```
 
-기대: 대화 턴은 `finalDelayMs` 동안 걸리므로 작업은 멘션 40–50초 뒤에 돈다. 멈춘 뒤 작업의 턴은 하나뿐이고 `interrupted`(`error_during_execution`)다. "멈춰"는 입력이 되지 않는다. 세션은 `stopped`·`admission_state` `active`, receipt는 `create_session`·`interrupt`. 스레드에 `failure_notice` 한 줄(멈춤 안내, 아래 Gotchas의 언어)이 오고, 진행 메시지는 `다음 요청을 기다리고 있어요`로 고쳐진다. 상태의 마지막 값은 `active`다. 멈춤 단어 목록은 `packages/platform/src/surface/stop-request.ts`의 `STOP_REQUEST_WORDS`이고, 글 전체가 그 단어 하나일 때만 멈춘다. 봇 멘션을 뺀 뒤 Unicode 정규화(NFKC)와 앞뒤 공백, 끝의 `.`·`!`·`。`, 대소문자는 무시한다.
+기대: 대화 턴은 `finalDelayMs` 동안 걸리므로 작업은 멘션 40–50초 뒤에 돈다. 멈춘 뒤 작업의 턴은 하나뿐이고 `interrupted`(`error_during_execution`)다. "멈춰"는 입력이 되지 않는다. 세션은 `idle`·`admission_state` `active`, receipt는 `create_session`·`interrupt`. 스레드에 `failure_notice` 한 줄(멈춤 안내, 아래 Gotchas의 언어)이 오고, 진행 메시지는 `다음 요청을 기다리고 있어요`로 고쳐진다. 상태의 마지막 값은 `active`다. 멈춤 단어 목록은 `packages/platform/src/surface/stop-request.ts`의 `STOP_REQUEST_WORDS`이고, 글 전체가 그 단어 하나일 때만 멈춘다. 봇 멘션을 뺀 뒤 Unicode 정규화(NFKC)와 앞뒤 공백, 끝의 `.`·`!`·`。`, 대소문자는 무시한다.
 
 ### P-Z1-6 — 결정 없는 턴 세 번
 
@@ -350,7 +350,7 @@ T-G에서 `v0.6.13`을 고정한다. `v0.6.14`와 `v0.6.15`는 모두 `reads_fir
 - 문구의 언어: 넘김 안내는 요청자의 저장된 언어(`users.locale`), 멈춤 안내는 그 Slack 사람과 이어진 사용자의 언어로 온다. 저장된 언어가 없으면 기본값(영어)이다. 하루 한 번 안내는 사람의 언어를 읽지 않는다. rollout을 내려 취소한 턴의 안내(P-Z1-10)는 카드 `language`를 따른다. 이 run은 owner를 `web-user.mjs`로 만들고 언어를 저장하지 않아서, 넘김(`Continuing in the original thread ↗`), 멈춤(`Stopped the task as you asked. Write in this thread again to carry on.`), 하루 한 번(`This agent is turned off in this channel`), 서명 줄이 영어였고, 다시 하기·실패 문구와 진행 메시지는 한국어였다. 화면에서 언어를 저장한 run이면 넘김·멈춤 안내는 그 언어로 기대한다.
 - 런타임은 최대 20초짜리 long poll로 턴을 묻고, 서버는 그 기다림 중에 턴을 lease한다. 런타임이 내려가(SIGTERM이든 SIGKILL이든) 연결이 끊기면 api는 그 poll을 곧바로 끝내고 더는 lease하지 않는다. 멈춘 뒤의 멘션은 `queued`로 남아 다음 런타임이 받는다. 남는 틈은 둘이다: lease를 쓴 뒤 응답이 런타임에 닿기 전의 몇 ms, 그리고 턴을 쥔 채 SIGKILL된 런타임의 lease(약 2.5분 뒤 `lease_expired`).
 - mock 기록은 앱 표시 없이 쌓인다. 한 run에 Slack 에이전트를 하나만 둔다.
-- 스택을 내리기 전에 scheduler가 띄운 worker 컨테이너를 먼저 내린다. 작업 세션마다 실행을 멈추는 `terminate`를 보내고(보통 세션은 `stopped`로 남는다. `recovery_required` 세션은 닫힌다. 다시 쓸 세션이 아니므로 admission 조건은 주지 않는다) 컨테이너가 사라질 때까지 기다린다. 이미 닫힌 세션은 409다. 세션을 끝내는 것은 `close`이고 여기서는 쓰지 않는다. 세션의 작업 공간 volume(`werft-ws-<project>-…`)은 compose 밖이라 `down --volumes` 뒤에도 남는다.
+- 스택을 내리기 전에 scheduler가 띄운 worker 컨테이너를 먼저 내린다. 작업 세션마다 `terminate`를 보내고(세션은 바로 닫힌다. 다시 쓸 세션이 아니므로 admission 조건은 주지 않는다) 컨테이너가 사라질 때까지 기다린다. 이미 닫힌 세션은 409다. 세션의 작업 공간 volume(`werft-ws-<project>-…`)은 compose 밖이라 `down --volumes` 뒤에도 남는다.
 
 ```sh
 # Actor: owner.

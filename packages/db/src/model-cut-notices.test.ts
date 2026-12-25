@@ -40,11 +40,9 @@ import {
   users,
   workspaces,
 } from "./schema.ts";
+import { warnNearTranscriptLimit } from "./sessions/checkpoint-changes.ts";
 import { holdIncompatibleBeforeLaunch } from "./sessions/restore-failures.ts";
-import {
-  CHECKPOINT_RESTORE_FALLBACK,
-  warnNearTranscriptLimit,
-} from "./sessions/worker-unit-of-work.ts";
+import { CHECKPOINT_RESTORE_FALLBACK } from "./sessions/worker-unit-of-work.ts";
 import {
   enqueueCheckpointStorageLimitNotices,
   enqueueDrainHeldNotice,

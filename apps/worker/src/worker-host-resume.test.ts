@@ -323,7 +323,7 @@ describe("WorkerHost ready report", () => {
     },
   );
 
-  test("a claim with nothing to restore still names the one server left out", async () => {
+  test("a claim with nothing to restore still names the one server left out, and those to be signed in to again", async () => {
     const gateway = new FakeWorkerGateway({
       runtimeConfig: {
         model: "fake-model",
@@ -342,6 +342,7 @@ describe("WorkerHost ready report", () => {
             reason: "tools_unfinished",
           },
         ],
+        workspace_mcp_sign_in_again: ["mail", "sheets"],
       },
     });
     const { host, runtime } = harness(
@@ -363,6 +364,8 @@ describe("WorkerHost ready report", () => {
       [
         "1 workspace MCP server the agent has on did not fit in this session, so none of their tools can be called here. Servers ride whole in this order: the agent's own first, then the ones it called last, then the oldest.",
         "- wiki (4 tools): reading its tool list ran out of time before the end",
+        "",
+        "The person you are working for connected an account of their own to these MCP servers and has to sign in to it again: mail, sheets. No other account is there to use, so none of their tools can be called here. If the person asks for something that needs one of them, say they have to sign in again, under My account in the web console. The tools are back from the first message after they do.",
         "",
         "look it up",
       ].join("\n"),

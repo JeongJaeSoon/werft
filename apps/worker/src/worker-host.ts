@@ -14,7 +14,6 @@ import {
   DEFAULT_WORKSPACE_ENFORCE,
   EGRESS_TURN_STOPPED_REASON,
   MAX_TURN_COST_USD,
-  TURN_INPUT_WAIT_PARKED_REASON,
   TURN_INTERRUPTED_BEFORE_INPUT_REASON,
   TURN_STALLED_REASON,
   TURN_STORAGE_UNAVAILABLE_REASON,
@@ -102,6 +101,7 @@ import {
   unsavedTerminal,
   type WorkerHostOptions,
   type WorkerRunSummary,
+  waitEnd,
   waitsForSession,
 } from "./worker-host-types.ts";
 import { WakeupNotices } from "./worker-host-wakeups.ts";
@@ -485,6 +485,7 @@ export class WorkerHost {
         this.turn?.spans.decided(decided);
         this.turn?.phases.waitEnded(decided.localId);
       },
+      onExpired: () => this.approvals.endExpiredWait(this.engine),
       onSessionAllow: (allow) => this.approvals.holdSessionAllow(allow),
       ...(claim.runtime_config.classifier_approval === true
         ? { policyDigest: permissionPolicyDigest(claim.runtime_config) }
@@ -1805,9 +1806,7 @@ export class WorkerHost {
     const ask = interruptTurn?.boundaryStop;
     const cutEnd = boundaryEnd(ask, reported);
     const stopped = cutEnd !== undefined;
-    const settlement: Settlement = parked
-      ? { ...reported, reason: TURN_INPUT_WAIT_PARKED_REASON }
-      : (cutEnd ?? reported);
+    const settlement = waitEnd(interruptTurn, reported) ?? cutEnd ?? reported;
     this.wakeups.settled(settlement);
     // The event tail has to be durable before the turn is declared over: a
     // finalize that overtakes its own events publishes a closed turn whose

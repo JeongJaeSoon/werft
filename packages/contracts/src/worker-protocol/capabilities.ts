@@ -93,6 +93,11 @@ export const workerCapabilitiesSchema = z
      */
     workspace_mcp_ordered: z.literal(true).optional(),
     /**
+     * The worker tells the engine of `workspace_mcp_sign_in_again` once an
+     * attempt. A worker without the key is not sent it.
+     */
+    workspace_mcp_sign_in_again: z.literal(true).optional(),
+    /**
      * `runtime_config.extensions[].name` may be a repository skill's
      * `<source>:<name>`. A worker without it is never handed a claim that
      * pins such a name.

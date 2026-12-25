@@ -486,6 +486,8 @@ describe("what a caller writes to GitHub", () => {
       `${ACTION}/github/github-work-service.ts`,
       // Reads what became of a pull request, and clones.
       "packages/platform/src/sessions/outcome-refresher.ts",
+      // Reads what became of the work a session's end cut.
+      "packages/platform/src/sessions/session-ending-reads.ts",
       // Reads what a wait on a pull request waits for.
       "packages/platform/src/waits/wait-github-read.ts",
       "packages/platform/src/workers/worker-gateway.ts",

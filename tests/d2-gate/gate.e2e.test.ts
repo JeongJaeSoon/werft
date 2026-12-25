@@ -1310,8 +1310,8 @@ describe.skipIf(env === null)("D2 gate", () => {
     });
 
     // A stop a person asked for is another matter: nobody can say what the
-    // turn it cut did, so that turn is unknown and waits on an operator. The
-    // continued turn is terminated mid-run.
+    // turn it cut did, so that turn is unknown and runs nowhere again, and the
+    // session is closed. The continued turn is terminated mid-run.
     const terminated = await api.call(
       "POST",
       `/v1/sessions/${killedId}/terminate`,
@@ -1320,34 +1320,11 @@ describe.skipIf(env === null)("D2 gate", () => {
         reason: "d2 gate: stop the continued turn mid-run",
       },
     );
-    const [, unknown] = await waitFor(
-      "the terminated turn to settle",
-      async () => {
-        const found = await turnRows(killedId);
-        return found.every(
-          (t) => t.status !== "running" && t.status !== "queued",
-        )
-          ? found
-          : null;
-      },
-      120_000,
-    ).catch(() => turnRows(killedId));
-    const held = await sessionRow(killedId);
-    const decision = await api.call(
-      "POST",
-      `/v1/sessions/${killedId}/recovery-decisions`,
-      {
-        decision: "abandon",
-        expected_revision: (await api.session(killedId)).revision,
-        reason: "d2 gate: the terminated attempt has no confirmed effect",
-        target_turn_id: "2",
-      },
-    );
-    const receiptId = (decision.body as { receipt_id?: string }).receipt_id;
+    const receiptId = (terminated.body as { receipt_id?: string }).receipt_id;
     const receipt =
-      decision.status === 202 && receiptId !== undefined
+      terminated.status === 202 && receiptId !== undefined
         ? await waitFor(
-            `recovery receipt ${receiptId} to settle`,
+            `terminate receipt ${receiptId} to settle`,
             async () => {
               const found = (await api.call("GET", `/v1/receipts/${receiptId}`))
                 .body as { status?: string; result?: unknown };
@@ -1357,46 +1334,36 @@ describe.skipIf(env === null)("D2 gate", () => {
             250,
           )
         : null;
-    const [, cleaned] = await turnRows(killedId);
-    const cleanedSession = await sessionRow(killedId);
+    const terminatedTurns = await turnRows(killedId);
+    const unknown = terminatedTurns[1];
+    const ended = await sessionRow(killedId);
     report.check({
       id: "D-03",
-      criterion: "outcome_unknown 복구 결정",
+      criterion: "terminate는 세션을 닫음",
       title:
-        "an operator decision, not a worker restart, settles the turn a person's terminate left unknown",
-      input:
-        "terminate the session while its continued turn runs, then abandon turn 2 once the execution is confirmed gone",
+        "a person's terminate closes the session, and the turn it cut stays unknown and runs nowhere again",
+      input: "terminate the session while its continued turn runs",
       expected:
-        "terminate 202; turn outcome_unknown(execution_gone); recovery_required; then 202; recovery receipt succeeded; turn cancelled(operator_abandoned); session stopped",
+        "terminate 202; receipt succeeded once the execution is gone; turn 2 outcome_unknown(execution_gone) and no turn 3; session closed",
       actual: {
         terminate_status: terminated.status,
+        receipt,
+        turns: terminatedTurns.length,
         unknown: {
           status: unknown?.status,
           reason: unknown?.terminal_reason,
           unknown: unknown?.outcome_unknown,
-          admission: held.admission_state,
         },
-        response_status: decision.status,
-        receipt,
-        turn: {
-          status: cleaned?.status,
-          reason: cleaned?.terminal_reason,
-          unknown: cleaned?.outcome_unknown,
-        },
-        admission: cleanedSession.admission_state,
+        admission: ended.admission_state,
       },
       pass:
         terminated.status === 202 &&
+        receipt?.status === "succeeded" &&
+        terminatedTurns.length === 2 &&
         unknown?.status === "outcome_unknown" &&
         unknown.terminal_reason === "execution_gone" &&
         unknown.outcome_unknown === true &&
-        held.admission_state === "recovery_required" &&
-        decision.status === 202 &&
-        receipt?.status === "succeeded" &&
-        cleaned?.status === "cancelled" &&
-        cleaned?.terminal_reason === "operator_abandoned" &&
-        cleaned?.outcome_unknown === true &&
-        cleanedSession.admission_state === "stopped",
+        ended.admission_state === "closed",
     });
 
     // The lost turn's session goes on on a new worker. Its input runs again

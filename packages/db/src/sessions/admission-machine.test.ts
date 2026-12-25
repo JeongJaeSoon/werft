@@ -1,5 +1,10 @@
 import { expect, test } from "bun:test";
-import type { AdmissionState } from "@werft-ai/contracts";
+import {
+  type AdmissionState,
+  isCutOffTurnReason,
+  type SessionAction,
+  type SessionDetail,
+} from "@werft-ai/contracts";
 import {
   ADMISSION_EVENTS,
   ADMISSION_MOVES,
@@ -7,13 +12,13 @@ import {
   type AdmissionMove,
   admissionMove,
 } from "@werft-ai/platform";
-import { testCaller } from "@werft-ai/testkit/callers";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import {
   type LifecycleStep,
   type Observed,
   sessionLifecycle,
 } from "../testing/session-lifecycle.ts";
+import { availableActions } from "./available-actions.ts";
 
 const RUNS = ["worker_claimed", "input_taken"] as const;
 const SAVED = [...RUNS, "turn_ended"] as const;
@@ -27,6 +32,7 @@ const DIES = ["worker_claimed", "worker_gone"] as const;
 const SCENES: readonly (readonly LifecycleStep[])[] = [
   [],
   ["terminate"],
+  ["older_terminate"],
   ["worker_claimed", "worker_released"],
   [...DIES, ...DIES, "worker_claimed"],
   RUNS,
@@ -40,10 +46,17 @@ const SCENES: readonly (readonly LifecycleStep[])[] = [
   [...RUNS, "close"],
   [...RUNS, "close", "turn_failed"],
   [...RUNS, "input", "close", "turn_ended"],
-  [...RUNS, "input", "close", "worker_gone", "abandon"],
+  [...RUNS, "close", "turn_unknown"],
+  [...RUNS, "input", "interrupt", "worker_gone", "abandon"],
   [...RUNS, "terminate"],
-  [...RUNS, "terminate", "recovery_close"],
+  [...RUNS, "older_terminate"],
+  [...RUNS, "older_terminate", "recovery_close"],
+  [...RUNS, "execution_revoked"],
   [...RUNS, "turn_unknown"],
+  [...RUNS, "turn_unknown", "worker_gone"],
+  [...RUNS, "input", "turn_unknown", "worker_gone"],
+  [...RUNS, "turn_failed", "worker_gone"],
+  [...DIES, ...DIES, ...DIES],
   [...RUNS, "turn_unknown", "terminate"],
   [...RUNS, "turn_unknown", "recovery_close"],
   [...RUNS, "turn_failed"],
@@ -54,12 +67,15 @@ const SCENES: readonly (readonly LifecycleStep[])[] = [
   [...SAVED, "pause"],
   [...SAVED, "close"],
   [...SAVED, "terminate"],
-  [...SAVED, "terminate", "worker_gone"],
+  [...SAVED, "older_terminate"],
+  [...SAVED, "execution_revoked"],
+  [...SAVED, "execution_revoked", "worker_gone"],
   [...SAVED, "worker_released"],
   [...SAVED, "lease_expired", "close"],
   IDLE,
   [...IDLE, "pause"],
   [...IDLE, "input", "pause"],
+  [...IDLE, "input", ...DIES, ...DIES, "worker_claimed"],
   [...IDLE, "input", ...DIES, ...DIES, ...DIES],
   [...RESUMING, "worker_claimed"],
   [...RESUMING, ...DIES, ...DIES, "worker_claimed"],
@@ -67,6 +83,7 @@ const SCENES: readonly (readonly LifecycleStep[])[] = [
   [...RUNS_AGAIN, "turn_unknown", "worker_gone"],
   [...RUNS_AGAIN, "turn_unknown_saved", "worker_gone"],
   [...RUNS_AGAIN, "turn_failed", "restart", "pause"],
+  [...RUNS_AGAIN, "turn_failed", "input", "input_taken", "pause"],
   [...RUNS_AGAIN, "turn_failed", "worker_released"],
   // Work left unsaved is no gap: the next worker goes on, and it can be closed.
   [...RUNS, "turn_failed", "worker_released_unsaved"],
@@ -83,6 +100,32 @@ const STEPS: readonly [LifecycleStep, AdmissionEvent][] = [
   ["turn_unknown_saved", "turn_unknown"],
   ["worker_released_unsaved", "worker_released"],
 ].map(([step, event]) => [step as LifecycleStep, event as AdmissionEvent]);
+
+/** The step that asks for each action the session detail may offer. */
+const ACTIONS: Partial<Record<LifecycleStep, SessionAction>> = {
+  input: "message",
+  pause: "pause",
+  resume: "resume",
+  restart: "restart",
+  terminate: "terminate",
+  abandon: "abandon",
+  retry_restore: "retry_restore",
+  start_fresh: "start_fresh",
+};
+
+/** Where an action would be taken and is still not offered. */
+const LEFT_OUT: Partial<
+  Record<
+    SessionAction,
+    (from: AdmissionState, offered: Pick<SessionDetail, Stopped>) => boolean
+  >
+> = {
+  // It only drops what waits: nothing a person would restart runs there.
+  restart: (from) => ["pausing", "resuming", "stopping"].includes(from),
+  // Such a session has one way on.
+  abandon: (_, { stopped_before_answer: stopped }) => stopped !== null,
+};
+type Stopped = "stopped_before_answer";
 
 const expected = (from: AdmissionState, move: AdmissionMove | null) => {
   if (move === null) return "cannot happen";
@@ -102,26 +145,44 @@ const seen = ({ to, refused, receipts, told }: Observed) => ({
   told,
 });
 
+/** What a session that takes input reads as, by its turns alone. */
+const statusOf = (turns: Observed["standing"]["turns"]) => {
+  const has = (status: string) => turns.some((turn) => turn.status === status);
+  if (has("running")) return "running";
+  if (has("queued")) return "queued";
+  const last = turns.filter((turn) => turn.status !== "cancelled").at(-1);
+  return last?.status === "failed" && !isCutOffTurnReason(last.reason)
+    ? "failed"
+    : "idle";
+};
+
 test("every event on every state does what the table says, and every case of the table is met", async () => {
-  const lifecycle = sessionLifecycle(
-    await migratedPGlite(),
-    testCaller(crypto.randomUUID()),
-  );
+  const lifecycle = await sessionLifecycle(await migratedPGlite());
   const wrong: unknown[] = [];
   const met = new Map<string, Set<unknown>>();
 
   for (const scene of SCENES) {
     await lifecycle.undone(lifecycle.db, async (tx) => {
       const session = await lifecycle.reach(tx, scene);
-      const { admissionState: from } = await lifecycle.rowOf(
-        tx,
-        session.sessionId,
-      );
+      const row = await lifecycle.rowOf(tx, session.sessionId);
+      const { admissionState: from } = row;
       const facts = await lifecycle.factsOf(tx, session);
+      const offered = await availableActions(tx, row, 0);
       for (const [step, event] of STEPS) {
         const { observed } = await lifecycle.undone(tx, (inner) =>
           lifecycle.fire(inner, step, session),
         );
+        const action = ACTIONS[step];
+        const taken = observed !== null && observed.refused === null;
+        // Each action the session detail offers is taken, and none that a
+        // person would look for is left out where it would be.
+        if (
+          action !== undefined &&
+          offered.available_actions?.includes(action) !== taken &&
+          !(taken && LEFT_OUT[action]?.(from, offered))
+        ) {
+          wrong.push({ where: [...scene, step].join(", "), from, taken });
+        }
         if (observed === null) continue;
         const move = admissionMove(from, event, facts);
         const cell = `${from} ${event}`;
@@ -135,9 +196,22 @@ test("every event on every state does what the table says, and every case of the
         if (observed.openInterrupt) {
           wrong.push({ where, cell, got: "an interrupt outlives its turn" });
         }
-        // A start_fresh runs the unknown turn again, and wakes nobody for it.
-        const wakes = observed.turnEnded && event !== "start_fresh";
-        if (observed.wokeForTurn !== wakes) {
+        const { status, said, turns, workerWanted } = observed.standing;
+        const reads = statusOf(turns);
+        if (
+          observed.to === "active" &&
+          (status !== reads ||
+            // A session just made has told its stream nothing yet.
+            (said ?? reads) !== reads ||
+            (workerWanted && reads !== "queued"))
+        ) {
+          wrong.push({ where, cell, reads, standing: observed.standing });
+        }
+        // Whether its work went through is a person's to say.
+        if (observed.to === "recovery_required" && status === "idle") {
+          wrong.push({ where, cell, got: "idle before a person decided" });
+        }
+        if (observed.wokeForTurn !== observed.turnEnded) {
           wrong.push({ where, cell, got: "woke", wakes: observed.wokeForTurn });
         }
       }

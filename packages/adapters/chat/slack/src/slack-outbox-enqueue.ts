@@ -11,6 +11,7 @@ import {
   eventToolCall,
   inBudgetTimeZone,
   isLostWorkerTurnReason,
+  ownAccountsUnusedText,
   SLACK_NOTICE_MESSAGES,
   type SlackNoticeMessage,
   slackMirrorCorrelationIdSchema,
@@ -53,7 +54,6 @@ import {
   plain,
   slackOwnershipLostNotice,
   slackPromptMessage,
-  slackStartFreshNotice,
 } from "./slack-prompts.ts";
 import { slackProgressMessage } from "./slack-session-status.ts";
 
@@ -528,7 +528,9 @@ export function slackWorkReportDedupeKey(
   round: number | null,
 ): string {
   if (report === "started") return `work_start:${sessionLinkId}`;
-  const key = `needs_person:${sessionLinkId}:${report}:${turnId}`;
+  // One wait on a person, whichever way it reads.
+  const wait = report === "unanswered" ? "recovery" : report;
+  const key = `needs_person:${sessionLinkId}:${wait}:${turnId}`;
   return round === null ? key : `${key}:${round}`;
 }
 
@@ -536,6 +538,7 @@ const WORK_REPORT_MESSAGES = {
   started: "workStarted",
   needs_input: "needsPersonInput",
   recovery: "needsPersonRecovery",
+  unanswered: "startFresh",
 } as const satisfies Record<SurfaceWorkReportDue["report"], SlackNoticeMessage>;
 
 /**
@@ -642,6 +645,12 @@ export async function enqueueSlackCapacityWaits(deps: {
   return waits.length;
 }
 
+// Where a person signs in to the accounts of their own.
+const ownAccountsUrl = (consoleOrigin: string | null) =>
+  consoleOrigin === null
+    ? undefined
+    : new URL("/account#linked-accounts", consoleOrigin).toString();
+
 // The agent's connections tab, where its admin sees blocked addresses and
 // asks for them.
 const agentAccessUrl = (consoleOrigin: string | null, agentId: string) =>
@@ -694,8 +703,8 @@ export async function enqueueSlackTurnAnswers(deps: {
       turn.state === "failed" &&
       (isLostWorkerTurnReason(turn.terminalReason) ||
         turn.terminalReason === TURN_STORAGE_UNAVAILABLE_REASON);
-    // A turn of unknown outcome with no save point before it offers to run
-    // it again in a new context.
+    // After a turn of unknown outcome with no save point before it, the
+    // thread's next message starts over.
     const startFresh = !ownershipLost && turn.startFreshOffered === true;
     const refusal =
       turn.state === "completed" || ownershipLost || startFresh
@@ -720,8 +729,8 @@ export async function enqueueSlackTurnAnswers(deps: {
     // there is nothing for a person to press.
     const retrying = ownershipLost && turn.cutTurnRetry === "again";
     // A turn its worker's lost lease ended says so in place of "try again",
-    // with the button that goes on from it, and so does one start_fresh can
-    // run again; the last run of a cut-off turn's input says it was tried.
+    // with the button that goes on from it; the last run of a cut-off turn's
+    // input says it was tried.
     const card =
       ownershipLost && !retrying
         ? withOutsideRoutine(
@@ -736,14 +745,7 @@ export async function enqueueSlackTurnAnswers(deps: {
             locale,
             turn.outsideRoutine,
           )
-        : startFresh
-          ? slackStartFreshNotice({
-              locale,
-              sessionId: turn.sessionId,
-              turnId: turn.turnId,
-              ...(link_url === undefined ? {} : { linkUrl: link_url }),
-            })
-          : null;
+        : null;
     // A workspace admin reading a budget line no one else does is given the
     // page that sets the budget, in place of the session's link.
     const budgetUrl =
@@ -765,28 +767,30 @@ export async function enqueueSlackTurnAnswers(deps: {
           ? SLACK_NOTICE_MESSAGES[locale].cutTurnRetrying
           : card !== null
             ? card.text
-            : refusal != null
-              ? budgetRefusalText(
-                  locale,
-                  refusal,
-                  turn.budgetZeroReader ?? null,
-                  turn.budgetTellable ?? false,
-                )
-              : sessionLimit !== null
-                ? SLACK_NOTICE_MESSAGES[locale][
-                    sessionLimit === "spend"
-                      ? "sessionLimitSpend"
-                      : "sessionLimitUnknownPrice"
-                  ]
-                : turn.terminalReason === "no_capacity"
+            : startFresh
+              ? SLACK_NOTICE_MESSAGES[locale].startFresh
+              : refusal != null
+                ? budgetRefusalText(
+                    locale,
+                    refusal,
+                    turn.budgetZeroReader ?? null,
+                    turn.budgetTellable ?? false,
+                  )
+                : sessionLimit !== null
                   ? SLACK_NOTICE_MESSAGES[locale][
-                      turn.sessionPaused ? "noCapacityPaused" : "noCapacity"
+                      sessionLimit === "spend"
+                        ? "sessionLimitSpend"
+                        : "sessionLimitUnknownPrice"
                     ]
-                  : turn.terminalReason === TURN_TOOL_CALL_LIMIT_REASON
-                    ? SLACK_NOTICE_MESSAGES[locale].toolCallLimit
-                    : turn.terminalReason === TURN_STALLED_REASON
-                      ? SLACK_NOTICE_MESSAGES[locale].turnStalled
-                      : SLACK_NOTICE_MESSAGES[locale].failed;
+                  : turn.terminalReason === "no_capacity"
+                    ? SLACK_NOTICE_MESSAGES[locale][
+                        turn.sessionPaused ? "noCapacityPaused" : "noCapacity"
+                      ]
+                    : turn.terminalReason === TURN_TOOL_CALL_LIMIT_REASON
+                      ? SLACK_NOTICE_MESSAGES[locale].toolCallLimit
+                      : turn.terminalReason === TURN_STALLED_REASON
+                        ? SLACK_NOTICE_MESSAGES[locale].turnStalled
+                        : SLACK_NOTICE_MESSAGES[locale].failed;
     // Said once: in a channel to the person who asked alone, and of a turn
     // no one asked for only in the session's record; in a direct message,
     // where no one else reads, under the turn's own answer.
@@ -811,6 +815,17 @@ export async function enqueueSlackTurnAnswers(deps: {
       turn.githubRefused !== true || card !== null || retrying || alone !== null
         ? null
         : SLACK_NOTICE_MESSAGES[locale].githubRefused;
+    const otherAccount =
+      !turn.ownAccountsUnused?.length ||
+      card !== null ||
+      retrying ||
+      alone !== null
+        ? null
+        : ownAccountsUnusedText(
+            locale,
+            turn.ownAccountsUnused,
+            ownAccountsUrl(deps.consoleOrigin),
+          );
     const blocked =
       !turn.egressDenied?.length || card !== null || retrying || alone !== null
         ? null
@@ -830,10 +845,24 @@ export async function enqueueSlackTurnAnswers(deps: {
         : direct && addresses !== null
           ? addresses
           : SLACK_NOTICE_MESSAGES[locale].egressDeniedWithheld;
-    const unused = [skipped, githubRefused].filter((line) => line !== null);
+    const unused = [skipped, githubRefused, otherAccount].filter(
+      (line) => line !== null,
+    );
     const below = [...(direct ? unused : []), denied].filter(
       (line) => line !== null,
     );
+    // The first answer after an attempt that gave none says so once, first.
+    const above =
+      turn.state !== "completed" || turn.startedOver == null
+        ? []
+        : [
+            [
+              SLACK_NOTICE_MESSAGES[locale].startedFresh,
+              ...(turn.startedOver.outsideUnknown
+                ? [SLACK_NOTICE_MESSAGES[locale].startedFreshOutsideUnknown]
+                : []),
+            ].join(locale === "ja" ? "" : " "),
+          ];
     const called =
       turn.state === "completed" &&
       turn.endsWait === true &&
@@ -860,7 +889,7 @@ export async function enqueueSlackTurnAnswers(deps: {
             : "notice",
       surfaceUserId: alone,
       body: {
-        text: `${called}${[text, ...below].join("\n\n")}`,
+        text: `${called}${[...above, text, ...below].join("\n\n")}`,
         ...(below.length === 0 ? {} : { tail: below.join("\n\n") }),
         // In a channel the addresses are the only line below an answer.
         ...(direct || addresses === null ? {} : { for_members: addresses }),

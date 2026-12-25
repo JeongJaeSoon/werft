@@ -20,6 +20,7 @@ import {
   budgetReservations,
   conversationCalls,
   providerExchanges,
+  sessions,
   turns,
 } from "../schema.ts";
 import {
@@ -456,7 +457,8 @@ const listOf = (values: readonly string[]) =>
 const sizedCall = sql`${conversationCalls.callClass} IN (${listOf(["m1", "summary"])})`;
 
 // Reservations of unknown end whose call can no longer run: its turn ended
-// (cancelled or failed for a session's; any end for a conversation turn's),
+// (cancelled or failed for a session's, or of unknown outcome once the session
+// is closed; any end for a conversation turn's),
 // its lease ran out, and PROVIDER_CALL_MAX_MS passed. A session call names no
 // turn, and its turns' times are the API's clock: so no turn of its attempt
 // may be open or of unknown outcome, and every turn of the attempt within
@@ -474,6 +476,10 @@ function deadUnknownCandidates(
   const ofAttempt = sql`${turns.sessionId} = ${providerExchanges.sessionId} AND ${turns.attemptId} = ${providerExchanges.attemptId}`;
   const margin = sql`${TURN_CLOCK_MARGIN_MS}::double precision * interval '1 millisecond'`;
   const aroundOpen = sql`${turns.startedAt} <= ${providerExchanges.openedAt} + ${margin} AND (${turns.endedAt} IS NULL OR ${turns.endedAt} >= ${providerExchanges.openedAt} - ${margin})`;
+  // Of unknown outcome on a closed session: no one decides it any more.
+  const cutByClose = sql`(${turns.status} = 'outcome_unknown' AND EXISTS (
+    SELECT 1 FROM ${sessions}
+    WHERE ${sessions.id} = ${turns.sessionId} AND ${sessions.admissionState} = 'closed'))`;
   const sessionCallDead = sql`EXISTS (
     SELECT 1 FROM ${providerExchanges}
     WHERE ${providerExchanges.exchangeId} = ${budgetReservations.callId}
@@ -482,12 +488,12 @@ function deadUnknownCandidates(
       AND ${providerExchanges.openedAt} < ${callMaxPast}
       AND NOT EXISTS (
         SELECT 1 FROM ${turns}
-        WHERE ${ofAttempt}
+        WHERE ${ofAttempt} AND NOT ${cutByClose}
           AND ${turns.status} IN (${listOf(UNSETTLED_TURN_STATUSES)}))
       AND EXISTS (SELECT 1 FROM ${turns} WHERE ${ofAttempt} AND ${aroundOpen})
       AND NOT EXISTS (
         SELECT 1 FROM ${turns}
-        WHERE ${ofAttempt} AND ${aroundOpen}
+        WHERE ${ofAttempt} AND ${aroundOpen} AND NOT ${cutByClose}
           AND ${turns.status} NOT IN (${listOf(ENDED_SESSION_TURN)})))`;
   const conversationCallDead = sql`EXISTS (
     SELECT 1 FROM ${conversationCalls}

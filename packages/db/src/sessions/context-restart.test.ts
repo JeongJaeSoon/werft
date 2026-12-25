@@ -768,6 +768,7 @@ describe("the checkpoint kept for its workspace", () => {
       decision: "start_fresh",
       retired_checkpoint_revision: 0,
     });
+    await send(session.id, session.ownerId, "after the start over");
     const third = await launched(session.id);
     const claimed = await third.claim(CARRIES);
     expect(claimed.restore).toBeNull();

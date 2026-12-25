@@ -54,7 +54,7 @@ curl -sS -o /dev/null -w '%{http_code}\n' "$API/v1" -H "Authorization: Bearer $M
 
 A key revoked with `DELETE /v1/api-keys/{id}` receives `401` from the next request. Revoking an already revoked key makes no change and returns `receipt_id: null`.
 
-A workspace admin can revoke a personal key too ([Revoke a member's personal API key](/members#revoke-a-members-personal-api-key)). Your own list then returns that key with `admin_revocation.reason`, the reason the admin gave.
+A workspace admin can revoke a personal key too ([Revoke a member's personal API key](/members#revoke-a-members-personal-api-key)). Your own list then returns that key with `admin_revocation.reason`, the reason the admin gave. The owner's console shows a notice for 14 days. If the workspace has the [Werft app](/integrations/slack#werft-app) installed and the owner linked their Slack account, they also get one Slack DM.
 
 ## 3. Verify a key with the HTTP API
 

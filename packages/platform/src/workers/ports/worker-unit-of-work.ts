@@ -143,6 +143,9 @@ export type WorkerBinding = {
   // The servers the snapshot left out, whole; absent when none was. Only a
   // worker that announced `workspace_mcp_ordered` is bound to such a session.
   workspaceMcpLeftOut?: WorkspaceMcpLeftOut | undefined;
+  // The servers its person has to sign in to again for the session to have
+  // them, by name. Absent or empty: none.
+  signInAgain?: readonly string[];
   githubMcp?: SessionGitHubMcp | null;
   // The built-in (non-`mcp__`) tools the session's pinned caller limit denies
   // (`sessions.caller_limit.tools_deny`). Absent or empty: nothing is removed.

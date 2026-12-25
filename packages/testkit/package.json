@@ -13,6 +13,7 @@
     "./fake-anthropic": "./src/fakes/anthropic.ts",
     "./fake-mcp": "./src/fake-mcp.ts",
     "./fake-platform-mcp": "./src/fake-platform-mcp.ts",
+    "./fakes/account-mcp": "./src/fakes/account-mcp.ts",
     "./fakes/control-api": "./src/fakes/control-api.ts",
     "./fakes/cutting-proxy": "./src/fakes/cutting-proxy.ts",
     "./fakes/drain": "./src/fakes/drain.ts",

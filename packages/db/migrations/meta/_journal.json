@@ -3876,50 +3876,99 @@
     {
       "idx": 728,
       "version": "7",
-      "when": 1798192663919,
-      "tag": "0728_attached_environment",
+      "when": 1798191538235,
+      "tag": "0728_slack_system_app",
       "breakpoints": true
     },
     {
       "idx": 729,
       "version": "7",
-      "when": 1798193579026,
-      "tag": "0729_look_around_marks",
+      "when": 1798191538236,
+      "tag": "0729_slack_member_notices",
       "breakpoints": true
     },
     {
       "idx": 730,
       "version": "7",
-      "when": 1798194434089,
-      "tag": "0730_warm_launches",
+      "when": 1798191538237,
+      "tag": "0730_slack_system_app_install",
       "breakpoints": true
     },
     {
       "idx": 731,
       "version": "7",
-      "when": 1798195694999,
-      "tag": "0731_flaky_unicorn",
+      "when": 1798191538239,
+      "tag": "0731_session_endings",
       "breakpoints": true
     },
     {
       "idx": 732,
       "version": "7",
-      "when": 1798195695000,
-      "tag": "0732_unsaved_leave",
+      "when": 1798191538240,
+      "tag": "0732_mcp_connection_tools",
       "breakpoints": true
     },
     {
       "idx": 733,
       "version": "7",
-      "when": 1798198559340,
-      "tag": "0733_budget_limits_agent_cost",
+      "when": 1798191538241,
+      "tag": "0733_turn_sign_in_again",
       "breakpoints": true
     },
     {
       "idx": 734,
       "version": "7",
-      "when": 1798203526640,
-      "tag": "0734_drop_user_variable_structure",
+      "when": 1798191538242,
+      "tag": "0734_session_found_by_search",
+      "breakpoints": true
+    },
+    {
+      "idx": 735,
+      "version": "7",
+      "when": 1798205351567,
+      "tag": "0735_attached_environment",
+      "breakpoints": true
+    },
+    {
+      "idx": 736,
+      "version": "7",
+      "when": 1798205351568,
+      "tag": "0736_look_around_marks",
+      "breakpoints": true
+    },
+    {
+      "idx": 737,
+      "version": "7",
+      "when": 1798205351569,
+      "tag": "0737_warm_launches",
+      "breakpoints": true
+    },
+    {
+      "idx": 738,
+      "version": "7",
+      "when": 1798205351570,
+      "tag": "0738_flaky_unicorn",
+      "breakpoints": true
+    },
+    {
+      "idx": 739,
+      "version": "7",
+      "when": 1798205351571,
+      "tag": "0739_unsaved_leave",
+      "breakpoints": true
+    },
+    {
+      "idx": 740,
+      "version": "7",
+      "when": 1798205351572,
+      "tag": "0740_budget_limits_agent_cost",
+      "breakpoints": true
+    },
+    {
+      "idx": 741,
+      "version": "7",
+      "when": 1798205351573,
+      "tag": "0741_drop_user_variable_structure",
       "breakpoints": true
     }
   ]

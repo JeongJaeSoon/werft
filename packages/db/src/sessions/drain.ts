@@ -13,6 +13,9 @@ import { pauseBlocker } from "./pause-control.ts";
 
 export const PAUSE = "pause";
 export const CLOSE = "close";
+export const RESUME = "resume";
+export const TERMINATE = "terminate";
+export const RECOVERY_DECISION = "recovery_decision";
 
 /**
  * The initial drain observation deadline.

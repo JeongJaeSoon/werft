@@ -100,7 +100,7 @@ export type CutTurnSession = Pick<
  * over is left to a person's [Continue], as every cut-off turn was before.
  * Who started the session is not read: only the turn row and what it names.
  *
- * The new turn copies the cut-off one, as a start_fresh rerun does, and is
+ * The new turn copies the cut-off one, and is
  * the one continuation a person's [Continue] of that turn would queue: it
  * takes that continuation's key, so a press answers with it. Its launch
  * waits out the startup backoff, on the column the launch gate reads; the

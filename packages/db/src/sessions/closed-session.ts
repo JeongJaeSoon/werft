@@ -12,9 +12,10 @@ const unfinished = sql<boolean>`(${sessions.status} = 'failed' OR ${sessions.adm
  * writes it (closed-session.test.ts). `by` says who closed it: a task's own
  * `rule`; `other`, a person or the server for one, which leaves
  * `closed_unfinished` null; or `drain`, the end of a close begun earlier
- * (closingSession), a rule's judged on what the drain's last turn left.
+ * (closingSession), a rule's judged on what the drain's last turn left:
+ * unfinished in a `cut_drain`, whose worker went away under that turn.
  */
-export function closedSession(by: "rule" | "other" | "drain") {
+export function closedSession(by: "rule" | "other" | "drain" | "cut_drain") {
   return {
     admissionState: "closed" as const,
     status: "stopped" as const,
@@ -25,7 +26,7 @@ export function closedSession(by: "rule" | "other" | "drain") {
           ? null
           : sql<
               boolean | null
-            >`CASE WHEN ${sessions.closedUnfinished} IS NOT NULL THEN ${unfinished} END`,
+            >`CASE WHEN ${sessions.closedUnfinished} IS NOT NULL THEN ${by === "cut_drain" ? sql`true` : unfinished} END`,
   };
 }
 

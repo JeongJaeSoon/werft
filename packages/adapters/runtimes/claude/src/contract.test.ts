@@ -682,6 +682,7 @@ describe("claudeContractRun", () => {
     expect(await second).toEqual({
       behavior: "deny",
       message: "No answer arrived in time",
+      interrupt: true,
     });
     script.end();
   });
@@ -696,7 +697,7 @@ describe("claudeContractRun", () => {
     ],
     ["shutdown", { message: "This worker is shutting down" }],
     ["interrupt", { message: "The run stopped before this was answered" }],
-    ["expired", { message: "No answer arrived in time" }],
+    ["expired", { message: "No answer arrived in time", interrupt: true }],
     ["refused", { message: "The answer could not be applied" }],
   ] as const)(
     "settles a request cancelled for %s once, never as a person's deny, and announces nothing",

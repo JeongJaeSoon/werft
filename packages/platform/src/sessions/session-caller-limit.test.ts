@@ -285,12 +285,18 @@ describe("the key and the hash a write is handed", () => {
       sources: { direct: [], inherited: [] },
       standings: [],
     };
+    const foundBySearch = {
+      history: [],
+      search: [{ id: "C0READ", name: "read" }],
+      found_at: "2026-12-03T00:00:00.000Z",
+    };
     await service.createSession(actor, start as never);
     await service.createSession(actor, {
       ...start,
       ...slack,
       parentConversationId: "019a0000-0000-7000-8000-0000000000c1",
       closedToGuests: { channels: ["C0READ"] },
+      foundBySearch,
       readBefore,
     } as never);
     expect(
@@ -304,9 +310,11 @@ describe("the key and the hash a write is handed", () => {
       ...slack,
       parentConversationId: "019a0000-0000-7000-8000-0000000000c1",
       closedToGuests: { channels: ["C0READ"] },
+      foundBySearch,
       readBefore,
     });
     expect(accepted[0]).not.toHaveProperty("closedToGuests");
+    expect(accepted[0]).not.toHaveProperty("foundBySearch");
     expect(accepted[0]).not.toHaveProperty("readBefore");
   });
 

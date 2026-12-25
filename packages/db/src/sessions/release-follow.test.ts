@@ -526,8 +526,9 @@ describe("the MCP servers a session ran with, kept with its config when its pin 
     // A server of the workspace, which every session of its agents takes at
     // its start, and again at each turn boundary.
     if (servers.wiki) {
+      const serverId = randomUUID();
       await db.insert(schema.workspaceMcpServers).values({
-        id: randomUUID(),
+        id: serverId,
         workspaceId,
         name: "wiki",
         url: "https://wiki.example.invalid/mcp",
@@ -537,6 +538,12 @@ describe("the MCP servers a session ran with, kept with its config when its pin 
           { name: "read", description: null },
           { name: "search", description: null },
         ],
+      });
+      await db.insert(schema.workspaceMcpConnections).values({
+        serverId,
+        subject: "workspace",
+        state: "active",
+        connectedAt: new Date(),
       });
     }
     const sessionId = await queued(db, {
