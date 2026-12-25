@@ -1238,6 +1238,8 @@ export const slackOutbox = pgTable(
     nextAttemptAt: timestamp("next_attempt_at", { withTimezone: true }),
     slackTs: text("slack_ts"),
     errorCode: text("error_code"),
+    /** The first of the row's own errors since a try ended without one. */
+    rowErrorSince: timestamp("row_error_since", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
@@ -1282,16 +1284,14 @@ export const slackOutbox = pgTable(
     /** The progress message a `progress` row updates; set on it alone. */
     progressKey: text("progress_key"),
     /**
-     * The post a `progress` row's send edits, read when the send began; null
-     * when it posts. A sent row whose `slack_ts` differs put the message up
-     * again.
+     * The post a `progress` row's send edits, read as it began; null when it
+     * posts. A sent row whose `slack_ts` differs put the message up again.
      */
     progressTs: text("progress_ts"),
     /**
      * The conversation turn a `conversation_reply` row answers, or a
      * `task_proposal` row's proposal was made in; set on those alone. No
-     * foreign key: deleting conversation records takes the row by its turn
-     * being gone.
+     * foreign key: deleting conversation records takes a row whose turn is gone.
      */
     conversationTurnId: uuid(
       "conversation_turn_id",
@@ -1421,6 +1421,9 @@ export const slackOutbox = pgTable(
       .where(
         sql`${table.status} = 'uncertain' AND ${table.kind} = 'conversation_reply'`,
       ),
+    index("slack_outbox_row_error_idx")
+      .on(table.status)
+      .where(sql`${table.errorCode} = 'row_error'`),
   ],
 );
 

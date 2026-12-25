@@ -192,6 +192,7 @@ import {
 import { slackFollowUpStep, slackFollowUpWakes } from "./follow-up-wakes.ts";
 import { slackLinkedKindFill } from "./linked-kinds.ts";
 import { slackLookAroundChannels } from "./look-around-channels.ts";
+import { outboxStoreDown } from "./outbox-store-down.ts";
 import {
   slackPublishDms,
   slackPublishNoticeStep,
@@ -1296,6 +1297,7 @@ async function slackPass({
           passOver.signal,
         ),
         readersUntold,
+        storeDown: outboxStoreDown,
         logger,
         consoleOrigin,
         dmOpenWait,

@@ -1,6 +1,6 @@
 export const skillRepositoriesKo = {
   "skills.repos.description":
-    "GitHub 저장소(비공개 저장소는 Werft GitHub App을 설치한 뒤)를 추가하면 그 안의 스킬이 모두 나열되고 전부 꺼져 있습니다. 스위치를 켠 스킬은 자동 검사를 통과한 버전을 관리자가 승인하면 에이전트 설정 화면에 보이고, 쓸지는 에이전트마다 고릅니다. 새 버전도 승인해야 현재 버전이 됩니다.",
+    "GitHub 저장소(비공개 저장소는 Werft GitHub App을 설치한 뒤)를 추가하면 그 안의 스킬이 모두 나열되고 전부 꺼져 있습니다. 스위치를 켠 스킬은 자동 검사를 통과한 버전을 어드민이 승인하면 에이전트 설정 화면에 보이고, 쓸지는 에이전트마다 고릅니다. 새 버전도 승인해야 현재 버전이 됩니다.",
   "skills.repos.add": "저장소 추가",
   "skills.repos.empty": "추가한 저장소가 없습니다.",
   "skills.repos.table": "스킬 저장소",

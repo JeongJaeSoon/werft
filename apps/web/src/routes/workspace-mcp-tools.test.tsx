@@ -113,12 +113,12 @@ describe("워크스페이스 MCP 도구 권한", () => {
       within(tools)
         .getAllByRole("columnheader")
         .map((head) => head.textContent),
-    ).toEqual(["도구", "서버 표시", "지금", "관리자 값"]);
+    ).toEqual(["도구", "서버 표시", "지금", "어드민 값"]);
     const [, search, edit] = within(tools).getAllByRole("row");
     expect(search?.textContent).toContain("searchFinds pages읽기허용됨");
     expect(edit?.textContent).toContain("edit_page쓰기허용됨");
     expect(
-      (within(row).getByLabelText("edit_page 관리자 값") as HTMLSelectElement)
+      (within(row).getByLabelText("edit_page 어드민 값") as HTMLSelectElement)
         .value,
     ).toBe("allow");
     expect(row.textContent).toContain(
@@ -145,11 +145,11 @@ describe("워크스페이스 MCP 도구 권한", () => {
     const { row, user } = await opened();
     await user.click(within(row).getByRole("radio", { name: "모두 허용" }));
     await user.selectOptions(
-      within(row).getByLabelText("search 관리자 값"),
+      within(row).getByLabelText("search 어드민 값"),
       "block",
     );
     await user.selectOptions(
-      within(row).getByLabelText("edit_page 관리자 값"),
+      within(row).getByLabelText("edit_page 어드민 값"),
       "follow",
     );
     await user.click(
@@ -179,13 +179,13 @@ describe("워크스페이스 MCP 도구 권한", () => {
     });
     const { row, user } = await opened();
     const search = () =>
-      (within(row).getByLabelText("search 관리자 값") as HTMLSelectElement)
+      (within(row).getByLabelText("search 어드민 값") as HTMLSelectElement)
         .value;
     const button = () =>
       within(row).getByRole("button", { name: "wiki 도구 권한 저장" });
     const save = () => user.click(button());
     await user.selectOptions(
-      within(row).getByLabelText("search 관리자 값"),
+      within(row).getByLabelText("search 어드민 값"),
       "allow",
     );
     current = server({
@@ -277,7 +277,7 @@ describe("워크스페이스 MCP 도구 권한", () => {
     const { row, user } = await opened();
     await user.click(within(row).getByRole("radio", { name: "모두 허용" }));
     await user.selectOptions(
-      within(row).getByLabelText("search 관리자 값"),
+      within(row).getByLabelText("search 어드민 값"),
       "block",
     );
     await user.click(
@@ -292,7 +292,7 @@ describe("워크스페이스 MCP 도구 권한", () => {
       ),
     ).toBeDefined();
     expect(
-      (within(row).getByLabelText("search 관리자 값") as HTMLSelectElement)
+      (within(row).getByLabelText("search 어드민 값") as HTMLSelectElement)
         .value,
     ).toBe("block");
     expect(
@@ -318,6 +318,50 @@ describe("워크스페이스 MCP 도구 권한", () => {
     expect(row.textContent).not.toContain("초안에서 뺐습니다");
   });
 
+  test("the allows a save drops are named before it, apart from the draft's, and not after it", async () => {
+    let current = server();
+    renderAt(PAGE, {
+      ...routes([]),
+      [`GET ${LIST}`]: () => json(200, { items: [current] }),
+      [`POST ${TOOLS}/refresh`]: () => {
+        current = server({
+          tools: server().tools.filter(({ name }) => name === "search"),
+          tool_allows_dropped: ["edit_page"],
+        });
+        return json(200, current);
+      },
+      [`PUT ${TOOLS}`]: () => {
+        const { tool_allows_dropped: _, ...saved } = current;
+        current = saved;
+        return json(200, { server: current, receipt_id: RECEIPT_ID });
+      },
+    });
+    const { row, user } = await opened();
+    expect(row.textContent).not.toContain("저장하면");
+    await user.selectOptions(
+      within(row).getByLabelText("search 어드민 값"),
+      "block",
+    );
+    await user.click(
+      within(row).getByRole("button", { name: "wiki 도구 다시 읽기" }),
+    );
+    const line = await within(row).findByText(
+      (_, element) =>
+        element?.tagName === "P" &&
+        element.textContent ===
+          "저장하면 지금 서버 목록에 없는 도구의 허용을 뺍니다: edit_page",
+    );
+    const save = within(row).getByRole("button", {
+      name: "wiki 도구 권한 저장",
+    });
+    expect(
+      line.compareDocumentPosition(save) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(row.textContent).not.toContain("초안에서 뺐습니다");
+    await user.click(save);
+    await waitFor(() => expect(row.textContent).not.toContain("저장하면"));
+  });
+
   test("several tools read away are named on one line, not one line each", async () => {
     const listed = (names: string[]) =>
       server({
@@ -341,7 +385,7 @@ describe("워크스페이스 MCP 도구 권한", () => {
     const { row, user } = await opened();
     for (const tool of ["alpha", "beta", "gamma"]) {
       await user.selectOptions(
-        within(row).getByLabelText(`${tool} 관리자 값`),
+        within(row).getByLabelText(`${tool} 어드민 값`),
         "block",
       );
     }
@@ -532,6 +576,20 @@ describe("워크스페이스 MCP 도구 안내 문장, 세 언어", () => {
       ja: "サーバーから消えたツールを下書きから外しました: A",
     },
     {
+      name: "one allow a save drops",
+      key: "workspaceMcp.toolRules.allowGoes",
+      ko: "저장하면 지금 서버 목록에 없는 도구의 허용을 뺍니다: A",
+      en: "Saving removes the allow for a tool the server no longer lists: A",
+      ja: "保存すると、今サーバーの一覧にないツールの許可を外します: A",
+    },
+    {
+      name: "several allows a save drops",
+      key: "workspaceMcp.toolRules.allowsGo",
+      ko: "저장하면 지금 서버 목록에 없는 도구의 허용 3개를 뺍니다: A, B, C",
+      en: "Saving removes the allows for 3 tools the server no longer lists: A, B, C",
+      ja: "保存すると、今サーバーの一覧にないツールの許可 3 個を外します: A, B, C",
+    },
+    {
       name: "annotations that are not an object",
       key: "workspaceMcp.toolRules.unlistableAnnotations",
       ko: "세션이 이 서버의 도구 목록을 읽지 못해 허용된 도구도 쓰지 못합니다. 도구 t의 annotations가 객체가 아닙니다: null",
@@ -540,9 +598,25 @@ describe("워크스페이스 MCP 도구 안내 문장, 세 언어", () => {
     },
   ] as const;
 
-  test("the tool sentences are four rows", () => {
-    expect(SENTENCES).toHaveLength(4);
+  test("the tool sentences are six rows", () => {
+    expect(SENTENCES).toHaveLength(6);
   });
+
+  test.each(["ko", "en", "ja"] as const)(
+    "the screen names the allows a save drops, before it, in %s",
+    async (locale) => {
+      const { container } = renderAt(
+        `${PAGE}/${ID}`,
+        routes([server({ tool_allows_dropped: ["A", "B", "C"] })]),
+        locale,
+      );
+      await waitFor(() =>
+        expect(container.textContent).toContain(
+          say(locale, "workspaceMcp.toolRules.allowsGo"),
+        ),
+      );
+    },
+  );
 
   test.each(SENTENCES)("$name", ({ key, ko, en, ja }) => {
     expect(say("ko", key)).toBe(ko);

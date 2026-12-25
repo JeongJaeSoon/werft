@@ -261,12 +261,12 @@ export const workspaceMcpKo = {
     "읽기 허용은 서버가 알린 readOnlyHint를 그대로 믿습니다. 서버가 쓰기 도구를 읽기로 알리면 그 도구도 허용됩니다. 믿지 못하는 서버는 도구별로 막거나 서버를 끄세요.",
   "workspaceMcp.toolRules.column.hint": "서버 표시",
   "workspaceMcp.toolRules.column.now": "지금",
-  "workspaceMcp.toolRules.column.choice": "관리자 값",
+  "workspaceMcp.toolRules.column.choice": "어드민 값",
   "workspaceMcp.toolRules.hint.read": "읽기",
   "workspaceMcp.toolRules.hint.write": "쓰기",
   "workspaceMcp.toolRules.allowed": "허용됨",
   "workspaceMcp.toolRules.blocked": "차단됨",
-  "workspaceMcp.toolRules.choiceFor": "{name} 관리자 값",
+  "workspaceMcp.toolRules.choiceFor": "{name} 어드민 값",
   "workspaceMcp.toolRules.choice.follow": "기본값 따름",
   "workspaceMcp.toolRules.choice.allow": "허용",
   "workspaceMcp.toolRules.choice.block": "차단",
@@ -282,6 +282,10 @@ export const workspaceMcpKo = {
     "서버에서 사라진 도구를 초안에서 뺐습니다: {name}",
   "workspaceMcp.toolRules.droppedMany":
     "도구 {count}개({names})가 서버에서 사라져 초안에서 뺐습니다",
+  "workspaceMcp.toolRules.allowGoes":
+    "저장하면 지금 서버 목록에 없는 도구의 허용을 뺍니다: {name}",
+  "workspaceMcp.toolRules.allowsGo":
+    "저장하면 지금 서버 목록에 없는 도구의 허용 {count}개를 뺍니다: {names}",
   "workspaceMcp.toolRules.unlistable":
     "세션이 이 서버의 도구 목록을 읽지 못해 허용된 도구도 쓰지 못합니다. 도구 {tool}의 {hint} 값이 true나 false가 아닙니다: {value}",
   "workspaceMcp.toolRules.unlistableAnnotations":
@@ -302,7 +306,7 @@ export const workspaceMcpKo = {
   "workspaceMcp.unchecked.notice":
     "가져온 서버입니다. 연결을 확인하기 전에는 어느 에이전트도 쓰지 않습니다.",
   "workspaceMcp.unchecked.agent":
-    "워크스페이스 관리자가 먼저 연결해야 쓸 수 있습니다.",
+    "워크스페이스 어드민이 먼저 연결해야 쓸 수 있습니다.",
   "workspaceMcp.private.title": "사설 주소에 연결할까요?",
   "workspaceMcp.private.body":
     "{address} 주소는 사설 네트워크에 있습니다. 연결하면 모든 에이전트가 이 서버의 도구로 사설 네트워크에 닿을 수 있습니다.",
@@ -677,6 +681,10 @@ export const workspaceMcpEn: Record<keyof typeof workspaceMcpKo, string> = {
     "Removed from your draft, as the server no longer lists it: {name}",
   "workspaceMcp.toolRules.droppedMany":
     "Removed from your draft, as the server no longer lists these {count} tools: {names}",
+  "workspaceMcp.toolRules.allowGoes":
+    "Saving removes the allow for a tool the server no longer lists: {name}",
+  "workspaceMcp.toolRules.allowsGo":
+    "Saving removes the allows for {count} tools the server no longer lists: {names}",
   "workspaceMcp.toolRules.unlistable":
     "Sessions cannot read this server's tool list, so they cannot use any of its tools, allowed or not. The {hint} of tool {tool} is not true or false: {value}",
   "workspaceMcp.toolRules.unlistableAnnotations":
@@ -1081,6 +1089,10 @@ export const workspaceMcpJa: Record<keyof typeof workspaceMcpKo, string> = {
     "サーバーから消えたツールを下書きから外しました: {name}",
   "workspaceMcp.toolRules.droppedMany":
     "サーバーから消えたツール {count} 個({names})を下書きから外しました",
+  "workspaceMcp.toolRules.allowGoes":
+    "保存すると、今サーバーの一覧にないツールの許可を外します: {name}",
+  "workspaceMcp.toolRules.allowsGo":
+    "保存すると、今サーバーの一覧にないツールの許可 {count} 個を外します: {names}",
   "workspaceMcp.toolRules.unlistable":
     "セッションはこのサーバーのツール一覧を読めないため、許可したツールも使えません。ツール {tool} の {hint} が true でも false でもありません: {value}",
   "workspaceMcp.toolRules.unlistableAnnotations":

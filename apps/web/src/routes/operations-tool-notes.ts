@@ -3,8 +3,7 @@ import type { Locale } from "../i18n/i18n.tsx";
 /**
  * A line for each built-in engine tool in the tool activity table. The engine
  * names its tools but describes only MCP ones, which the API carries; these
- * fill in the rest. The whole fallback is this file, so dropping it
- * leaves built-in tools without a line and nothing else.
+ * fill in the rest.
  */
 const NOTES: Readonly<Record<Locale, Readonly<Record<string, string>>>> = {
   ko: {
@@ -165,10 +164,19 @@ const NOTES: Readonly<Record<Locale, Readonly<Record<string, string>>>> = {
   },
 };
 
+/** For a built-in tool that came after the lines above. */
+const BUILT_IN: Readonly<Record<Locale, string>> = {
+  ko: "내장 도구",
+  en: "Built-in tool",
+  ja: "組み込みツール",
+};
+
 export function builtinToolNote(
   locale: Locale,
   name: string,
 ): string | undefined {
+  // An MCP tool without a description of its own stays without a line.
+  if (name.startsWith("mcp__")) return undefined;
   const notes = NOTES[locale];
-  return Object.hasOwn(notes, name) ? notes[name] : undefined;
+  return Object.hasOwn(notes, name) ? notes[name] : BUILT_IN[locale];
 }

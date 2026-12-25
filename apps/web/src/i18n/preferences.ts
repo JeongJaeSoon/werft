@@ -1,14 +1,15 @@
 export const preferencesKo = {
   "preferences.lead": "나에게만 적용되는 설정입니다.",
+  "preferences.sectionHint":
+    "이 콘솔을 어떻게 보여 줄지 정합니다. 나에게만 적용됩니다.",
   "preferences.languageHint":
-    "메뉴와 안내 문구, 나에게 오는 Slack 알림에 쓰는 언어입니다. Slack 알림은 저장한 언어를 쓰고, 저장하지 않으면 영어입니다. 직접 입력한 내용은 바뀌지 않습니다.",
-  "preferences.languageNote.ko": "한국어",
-  "preferences.languageNote.ja": "일본어",
-  "preferences.languageNote.en": "영어",
-  "preferences.themeHint": "계정 메뉴에서도 바꿀 수 있습니다.",
-  "preferences.themeNote.light": "밝은 화면",
-  "preferences.themeNote.dark": "어두운 화면",
-  "preferences.themeNote.system": "기기 설정을 따름",
+    "메뉴와 안내 글, 나에게 오는 Slack 알림에 씁니다. 직접 입력한 내용은 바뀌지 않습니다.",
+  "preferences.themeHint": "시스템 설정을 고르면 기기 설정을 따릅니다.",
+  "preferences.time": "시간 표시",
+  "preferences.timeHint":
+    "목록과 표의 시각입니다. 시간대는 언제나 이 브라우저를 따릅니다. 만료일처럼 정확한 때가 필요한 곳은 늘 날짜와 시각으로 보입니다.",
+  "preferences.time.relative": "12분 전",
+  "preferences.time.absolute": "12월 16일 14:20",
   "preferences.account": "계정",
   "preferences.name": "표시 이름",
   "preferences.nameHint": "다른 구성원에게 보이는 이름입니다.",
@@ -28,15 +29,16 @@ export const preferencesKo = {
 
 export const preferencesEn: Record<keyof typeof preferencesKo, string> = {
   "preferences.lead": "Settings that apply to you alone.",
+  "preferences.sectionHint":
+    "How this console looks to you. Nobody else sees the change.",
   "preferences.languageHint":
-    "The language for menus, guidance text and the Slack notices you get. Slack notices use the saved language, or English when none is saved. What you type stays as is.",
-  "preferences.languageNote.ko": "Korean",
-  "preferences.languageNote.ja": "Japanese",
-  "preferences.languageNote.en": "English",
-  "preferences.themeHint": "You can also change it from the account menu.",
-  "preferences.themeNote.light": "Light screen",
-  "preferences.themeNote.dark": "Dark screen",
-  "preferences.themeNote.system": "Follow device setting",
+    "Used for menus, guidance and your Slack notices. What you type stays as is.",
+  "preferences.themeHint": "System follows your device setting.",
+  "preferences.time": "Time display",
+  "preferences.timeHint":
+    "Times in lists and tables. The time zone always follows this browser. Where the exact time matters, such as an expiry, you always see the date and time.",
+  "preferences.time.relative": "12 min ago",
+  "preferences.time.absolute": "Dec 16, 14:20",
   "preferences.account": "Account",
   "preferences.name": "Display name",
   "preferences.nameHint": "The name other members see.",
@@ -56,15 +58,16 @@ export const preferencesEn: Record<keyof typeof preferencesKo, string> = {
 
 export const preferencesJa: Record<keyof typeof preferencesKo, string> = {
   "preferences.lead": "自分だけに適用される設定です。",
+  "preferences.sectionHint":
+    "このコンソールの表示方法を決めます。自分だけに適用されます。",
   "preferences.languageHint":
-    "メニューや案内文、自分に届くSlack通知に使う言語です。Slack通知は保存した言語を使い、保存していないときは英語です。自分で入力した内容は変わりません。",
-  "preferences.languageNote.ko": "韓国語",
-  "preferences.languageNote.ja": "日本語",
-  "preferences.languageNote.en": "英語",
-  "preferences.themeHint": "アカウントメニューからも変更できます。",
-  "preferences.themeNote.light": "明るい画面",
-  "preferences.themeNote.dark": "暗い画面",
-  "preferences.themeNote.system": "デバイスの設定に従う",
+    "メニュー、案内文、自分へのSlack通知に使います。入力した内容は変わりません。",
+  "preferences.themeHint": "「システム設定」は端末の設定に従います。",
+  "preferences.time": "時刻の表示",
+  "preferences.timeHint":
+    "一覧と表の時刻です。タイムゾーンは常にこのブラウザーに従います。期限のように正確な日時が必要な所は、いつも日付と時刻で表示します。",
+  "preferences.time.relative": "12 分前",
+  "preferences.time.absolute": "12月16日 14:20",
   "preferences.account": "アカウント",
   "preferences.name": "表示名",
   "preferences.nameHint": "ほかのメンバーに表示される名前です。",
