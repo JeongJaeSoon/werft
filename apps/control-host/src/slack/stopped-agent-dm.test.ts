@@ -414,9 +414,20 @@ describe("a Slack DM to a stopped agent", () => {
       () => slack.users.set("U0GUEST", { isRestricted: true }),
     ],
   ];
-  test.each(OUTSIDERS)(
-    "from %s gets what it gets while the agent is on",
-    async (_who, user, prepare) => {
+  const STOPS: [string, (a: Agent) => Promise<void>, string][] = [
+    ["agent", (a) => a.stop(), LINES.agentInactive],
+    ["workspace", (a) => a.stopWorkspace(), LINES.workspaceStopped],
+  ];
+  test.each(
+    STOPS.flatMap(([what, stop, line]) =>
+      OUTSIDERS.map(
+        ([who, user, prepare]) =>
+          [who, what, user, prepare, stop, line] as const,
+      ),
+    ),
+  )(
+    "from %s gets the same while the %s is stopped",
+    async (_who, _what, user, prepare, stop, line) => {
       const a = await agentInSlack();
       await prepare(a);
       const writes = (second: number) => [
@@ -427,14 +438,14 @@ describe("a Slack DM to a stopped agent", () => {
       await a.takes(...writes(100));
       const on = await a.sent();
       expect(on.length).toBeGreaterThan(0);
-      await a.stop();
+      await stop(a);
       await client.query("TRUNCATE slack_outbox CASCADE");
       await a.takes(...writes(200));
       const stopped = await a.sent();
       expect(stopped.map(({ to, text }) => ({ to, text }))).toEqual(
         on.map(({ to, text }) => ({ to, text })),
       );
-      expect(JSON.stringify(stopped)).not.toContain(LINES.agentInactive);
+      expect(JSON.stringify(stopped)).not.toContain(line);
       expect(await a.turns()).toBe(0);
     },
   );
