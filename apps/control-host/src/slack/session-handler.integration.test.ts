@@ -397,6 +397,7 @@ async function agentInSlack(
     redirectUrl: "https://console.example/cb",
   });
   await createPostgresSlackAppStore(db, key).storeBotToken({
+    actor: null,
     workspaceId,
     slackAppId,
     scopes: [...BOT_SCOPES],
@@ -9123,10 +9124,15 @@ describe.each(ENGINES)(
         let unblockModel = Promise.withResolvers<Response>();
         const decisionScene = scene === "T-D2" || scene === "T-D3";
         const token = randomUUID();
-        // In the token table, as the API puts its own bearers there at
-        // start: a lease checks the row.
+        // In the token table: a lease checks the row.
         const tokens = createPostgresConversationRuntimeTokenStore(db);
-        await tokens.adoptEnv([hashToken(token)], new Date());
+        await tokens.enroll({
+          tokenHash: hashToken(token),
+          seat: "runtime-0",
+          runtimeId: randomUUID(),
+          via: { kind: "socket" },
+          now: new Date(),
+        });
         const runtime = await conversationResumeRuntime({
           turns,
           readTools,

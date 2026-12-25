@@ -1,15 +1,20 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 import {
   SLACK_ASK_MENU_CALLBACKS,
+  SLACK_FEATURES,
   SLACK_NOTICE_MESSAGES,
   type SlackMessageActionPayload,
   slackMessageActionPayloadSchema,
 } from "@werft-ai/contracts";
+import { askForHeldSlackFeatures } from "@werft-ai/testkit/slack-features";
 import { createAskMenuPress, slackAskMenuItems } from "./slack-ask-menu.ts";
 import { SlackApiError } from "./slack-config-api.ts";
 import type { SlackEmojiPicker } from "./slack-emoji-pick.ts";
 import type { PressHost } from "./slack-press-host.ts";
 
+askForHeldSlackFeatures("quick_asks");
+
+const SCOPES = SLACK_FEATURES.quick_asks.scopes;
 const AGENT = "019a0000-0000-7000-8000-0000000000a1";
 const POST = "1761300000.000100";
 const ADDRESS = "https://hooks.slack.com/app/T0/1/x";
@@ -107,11 +112,13 @@ async function choose(over: Record<string, unknown> = {}) {
 
 describe("the app's items in a message's menu", () => {
   test("three, in the agent's language, within what Slack takes", () => {
-    expect(
-      slackAskMenuItems(["commands"], "ko")?.map((one) => one.name),
-    ).toEqual(["맡기기", "조사만", "요약"]);
+    expect(slackAskMenuItems(SCOPES, "ko")?.map((one) => one.name)).toEqual([
+      "맡기기",
+      "조사만",
+      "요약",
+    ]);
     for (const locale of ["ko", "ja", "en"] as const) {
-      for (const item of slackAskMenuItems(["commands"], locale) ?? []) {
+      for (const item of slackAskMenuItems(SCOPES, locale) ?? []) {
         expect(item.type).toBe("message");
         expect(item.name.length).toBeLessThanOrEqual(24);
         expect(item.description.length).toBeLessThanOrEqual(150);
@@ -119,7 +126,7 @@ describe("the app's items in a message's menu", () => {
     }
   });
 
-  test("none before the app is asked to hold their scope", () => {
+  test("none for an app that may not hear them asked", () => {
     expect(slackAskMenuItems(["reactions:read"], "ko")).toBeUndefined();
   });
 });

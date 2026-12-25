@@ -1,4 +1,6 @@
 import {
+  SLACK_FEATURES,
+  slackAppCan,
   TURN_FILE_KIND_VALUES,
   TURN_FILES_OBJECT_DIRECTORY,
 } from "@werft-ai/contracts";
@@ -11,11 +13,7 @@ import {
   type WorkerSessionFiles,
 } from "@werft-ai/platform";
 import type { createCheckpointObjectStore } from "@werft-ai/storage";
-import {
-  createSlackFileReader,
-  SLACK_FILES_SCOPE,
-  slackBotToken,
-} from "./chat-slack.ts";
+import { createSlackFileReader, slackBotToken } from "./chat-slack.ts";
 import { slackApiOptions } from "./slack-api.ts";
 
 /** Where a session's files are in the object store, one object a file. */
@@ -77,7 +75,7 @@ export function wireSessionFiles(deps: {
     }
     const app = await deps.apps.findForAgent(owner.workspaceId, owner.agentId);
     const botToken =
-      app?.botScopes?.includes(SLACK_FILES_SCOPE) === true
+      app !== null && slackAppCan(app, SLACK_FEATURES.files)
         ? await slackBotToken(deps.secrets(), owner.workspaceId, app.id)
         : null;
     if (botToken === null) {

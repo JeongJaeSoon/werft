@@ -22,7 +22,6 @@ import {
 import type { AmbiguousPathGuard } from "./ambiguous-path.ts";
 import { type ApiRouter, createInternalApiApp } from "./app.ts";
 import {
-  type ConversationRuntimeConfig,
   conversationRuntimeRoutes,
   enrollmentSocketMounted,
 } from "./conversation-runtime.ts";
@@ -107,8 +106,8 @@ export function startConversationRuntimeEnrollment(deps: {
     ReturnType<typeof createPostgresConversationTurnQueue>,
     "endHeldByTokenIn" | "heldByToken" | "runtimeReport"
   >;
-  /** The runtime's launch settings: null while it is off, and no door opens. */
-  config: ConversationRuntimeConfig | null;
+  /** Whether the runtime is on (`runtimeCanEnroll`): no door opens while it is off. */
+  open: boolean;
   authorization: AuthorizationPolicy;
   guard: AmbiguousPathGuard;
   /** The listeners' logger, and what else the internal app is built with. */
@@ -116,8 +115,8 @@ export function startConversationRuntimeEnrollment(deps: {
     logger: StructuredLogger;
   };
 }) {
+  const { open } = deps;
   const { logger } = deps.listener;
-  const open = deps.config !== null;
   const tokens = createPostgresConversationRuntimeTokenStore(
     deps.db,
     deps.queue,
@@ -160,8 +159,8 @@ export function startConversationRuntimeEnrollment(deps: {
     }),
     /**
      * The internal listener's runtime routes, none while the runtime is off.
-     * This API's own bearers go into the token table first, which waits on
-     * the database: called once the API listens.
+     * An older API's env tokens are taken back first, which waits on the
+     * database: called once the API listens.
      */
     routes: (
       turns: ConversationRuntimeTurns,
@@ -170,7 +169,7 @@ export function startConversationRuntimeEnrollment(deps: {
         followUpTool: Pick<FollowUpTool, "call">;
       },
     ) =>
-      conversationRuntimeRoutes(tokens, deps.config, logger, {
+      conversationRuntimeRoutes(tokens, open, logger, {
         turns,
         readTools: reads.readTools,
         followUpTool: reads.followUpTool,

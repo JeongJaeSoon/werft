@@ -14,6 +14,7 @@
     "./fake-mcp": "./src/fake-mcp.ts",
     "./fake-platform-mcp": "./src/fake-platform-mcp.ts",
     "./fakes/control-api": "./src/fakes/control-api.ts",
+    "./fakes/cutting-proxy": "./src/fakes/cutting-proxy.ts",
     "./fakes/drain": "./src/fakes/drain.ts",
     "./fakes/egress-authorizer": "./src/fakes/egress-authorizer.ts",
     "./fakes/model-calls": "./src/fakes/model-calls.ts",
@@ -30,6 +31,7 @@
     "./property": "./src/property.ts",
     "./scripted-messages": "./src/fakes/scripted-messages.ts",
     "./secret-shapes": "./src/secret-shapes.ts",
+    "./slack-features": "./src/slack-features.ts",
     "./skill-marketplace-fixtures": "./src/skill-marketplace-fixtures.ts",
     "./tls-client-hello": "./src/tls-client-hello.ts",
     "./workspace": "./src/workspace.ts"

@@ -1,14 +1,17 @@
 import { describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
-import type { UserLocale } from "@werft-ai/contracts";
+import { SLACK_FEATURES, type UserLocale } from "@werft-ai/contracts";
 import type {
   SurfaceBindingRecord,
   SurfaceInboundClaim,
 } from "@werft-ai/platform";
+import { askForHeldSlackFeatures } from "@werft-ai/testkit/slack-features";
 import {
   createSlackAppHomeHandler,
   slackAppHomeView,
 } from "./slack-app-home.ts";
+
+askForHeldSlackFeatures("quick_asks");
 
 const WORKSPACE = randomUUID();
 const AGENT = randomUUID();
@@ -303,7 +306,10 @@ describe("the emoji an agent is called by", () => {
     "are all listed in %s where its app hears them",
     (locale) => {
       const listed = words(locale, true);
-      for (const sign of ["🤖", "🔍", "📝", "🛑", "👀", "🙋", "✅", "⚠️"]) {
+      for (const sign of [
+        ...["🤖", "🔍", "📝", "🛑", "🔔", "⋯"],
+        ...["👀", "🙋", "✅", "⚠️"],
+      ]) {
         expect(listed).toContain(sign);
         expect(words(locale, false)).not.toContain(sign);
       }
@@ -315,7 +321,7 @@ describe("opening the Home tab", () => {
   test("tells of emoji once the app may read them", async () => {
     for (const [botScopes, told] of [
       [["chat:write"], false],
-      [["chat:write", "reactions:read"], true],
+      [["chat:write", ...SLACK_FEATURES.quick_asks.scopes], true],
     ] as const) {
       const h = harness({ botScopes: [...botScopes] });
       await h.handle(

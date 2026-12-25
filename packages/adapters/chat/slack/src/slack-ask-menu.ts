@@ -2,10 +2,11 @@ import {
   SLACK_ASK_MENU,
   SLACK_ASK_MENU_CALLBACKS,
   SLACK_EMOJI_ASK_VALUES,
-  SLACK_MENU_SCOPE,
+  SLACK_FEATURES,
   SLACK_NOTICE_MESSAGES,
   type SlackMessageActionPayload,
   type SlackNoticeMessage,
+  slackAppCan,
   type UserLocale,
 } from "@werft-ai/contracts";
 import type {
@@ -19,12 +20,12 @@ import type { SlackInteractionOutcome } from "./slack-interactions.ts";
 import { slackWerftNoticeEphemeral } from "./slack-outbox-render.ts";
 import type { PressApp, PressHost } from "./slack-press-host.ts";
 
-/** The app's items in a message's ⋯ menu; none without the scope they need. */
+/** The app's items in a message's ⋯ menu; none while the feature is off. */
 export function slackAskMenuItems(
   botScopes: readonly string[],
   locale: UserLocale,
 ) {
-  if (!botScopes.includes(SLACK_MENU_SCOPE)) return undefined;
+  if (!slackAppCan({ botScopes }, SLACK_FEATURES.quick_asks)) return undefined;
   return SLACK_EMOJI_ASK_VALUES.map((ask) => ({
     ...SLACK_ASK_MENU[locale][ask],
     callback_id: SLACK_ASK_MENU_CALLBACKS[ask],

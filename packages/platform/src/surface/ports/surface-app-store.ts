@@ -256,17 +256,23 @@ export interface SurfaceAppStore {
     tokenUserId: string;
   }): Promise<SurfaceAppRecord>;
   /**
-   * Seals the bot token an install returned under the app, replacing an
-   * earlier one, and sets `bot_token_ref`. Null when the app is no longer
-   * `created`.
+   * In one transaction: reads the actor's right again under lock, seals the
+   * bot token an install returned under the app, replacing an earlier one,
+   * sets `bot_token_ref`, marks the app approved and writes its
+   * `approve_slack_app` receipt. Any other outcome stores nothing;
+   * `not_created`: the app is no longer one Slack has made.
    */
   storeBotToken(input: {
+    actor: SurfaceAppActor;
     workspaceId: string;
     slackAppId: string;
     botToken: string;
     /** What Slack granted the token. */
     scopes: readonly string[];
-  }): Promise<SurfaceAppRecord | null>;
+  }): Promise<
+    | { outcome: "stored"; app: SurfaceAppRecord }
+    | { outcome: "not_created" | "actor_inactive" | "outranked" }
+  >;
   /**
    * Records the scopes Slack says the stored bot token holds now, unless a
    * new token replaced the one read: `tokenVersion` is the secret version

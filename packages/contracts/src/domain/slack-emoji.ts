@@ -1,8 +1,5 @@
 import type { UserLocale } from "../access-control/auth.ts";
 
-/** The bot scope Slack tells an app of the emoji people put on with. */
-export const SLACK_EMOJI_SCOPE = "reactions:read";
-
 /** What a person asks of an agent by an emoji on someone's message. */
 export const SLACK_EMOJI_ASK_VALUES = ["take", "look", "tidy"] as const;
 export type SlackEmojiAsk = (typeof SLACK_EMOJI_ASK_VALUES)[number];
@@ -68,9 +65,6 @@ export function slackEmojiMeaning(name: unknown): SlackEmojiMeaning | null {
   if (typeof name !== "string") return null;
   return MEANINGS.get(name.replace(/::skin-tone-[2-6]$/, "")) ?? null;
 }
-
-/** The bot scope an app has its items in a message's ⋯ menu with. */
-export const SLACK_MENU_SCOPE = "commands";
 
 /** What the app's item for each ask is called in a message's ⋯ menu. */
 export const SLACK_ASK_MENU: Readonly<

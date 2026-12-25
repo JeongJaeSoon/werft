@@ -1,23 +1,28 @@
 import { randomBytes } from "node:crypto";
 import {
-  BOT_SCOPES,
   type CompleteSlackInstallRequest,
   type CompleteSlackInstallResponse,
   SLACK_INSTALL_STATE_TTL_SECONDS,
+  type SlackAppApprovalReturn,
   type SlackFinalizeWarning,
+  type StartSlackAppApprovalRequest,
   type StartSlackInstallResponse,
+  slackAppPermissions,
 } from "@werft-ai/contracts";
 import {
+  ACTOR_INACTIVE,
   type AgentIdentityStore,
   type AuthorizationPolicy,
   agentIdentityView,
   type Caller,
   hashToken,
   NOT_FOUND,
+  OUTRANKED,
   requirePermitted,
   SECRET_STORE_OFF,
   type SecretStore,
   SessionServiceError,
+  type SurfaceAppApprovalStore,
   type SurfaceAppLifecycle,
   type SurfaceAppLookup,
   type SurfaceAppRecord,
@@ -25,7 +30,7 @@ import {
   type SurfaceInstallStore,
   secretOwnerRef,
 } from "@werft-ai/platform";
-import { slackAppView } from "./slack-app-service.ts";
+import { type SlackAppService, slackAppView } from "./slack-app-service.ts";
 import {
   SlackApiError,
   type SlackConfigApi,
@@ -148,6 +153,26 @@ const unsettled = (what: string) =>
     `${what}; start the install again`,
   );
 
+/** Why a store that read the app and the caller's right again wrote nothing. */
+const refused = (outcome: "not_created" | "actor_inactive" | "outranked") =>
+  outcome === "not_created"
+    ? unsettled("This agent's Slack app changed")
+    : outcome === "outranked"
+      ? OUTRANKED()
+      : ACTOR_INACTIVE();
+
+/** A failure after the state was spent, naming the screen it was started from. */
+const returningTo = (
+  returnTo: SlackAppApprovalReturn | null,
+  error: unknown,
+) =>
+  error instanceof SessionServiceError && returnTo !== null
+    ? new SessionServiceError(error.code, error.message, error.retry, {
+        ...(error.details as object | undefined),
+        return_to: returnTo,
+      })
+    : error;
+
 /** The bot token's name: the identity's `credential_ref` and `bot_token_ref`. */
 export const slackBotTokenRef = (slackAppId: string) =>
   `${secretOwnerRef({ kind: "slack_app", id: slackAppId })}/slack_bot_token`;
@@ -161,6 +186,18 @@ function slackCallFailed(error: unknown): never {
   throw error;
 }
 
+/** The person signed in to the console; an API key is refused. */
+export function consoleUserOf(caller: Caller): string {
+  if (
+    caller.subject.surface.kind !== "web" ||
+    caller.subject.principal?.kind !== "user" ||
+    !caller.actor?.userId
+  ) {
+    throw FORBIDDEN_WEB_ONLY();
+  }
+  return caller.actor.userId;
+}
+
 export type SlackInstallService = ReturnType<typeof createSlackInstallService>;
 
 export function createSlackInstallService(deps: {
@@ -171,6 +208,8 @@ export function createSlackInstallService(deps: {
         Pick<SurfaceAppLifecycle, "storeBotToken">)
     | null;
   states: SurfaceInstallStore | null;
+  approvals: Pick<SurfaceAppApprovalStore, "startApproval">;
+  manifests: Pick<SlackAppService, "sendAgentAppManifest">;
   secrets: SecretStore | null;
   tokens: SlackConfigTokens | null;
   identities: AgentIdentityStore;
@@ -211,14 +250,88 @@ export function createSlackInstallService(deps: {
       kind: "agent",
       id: agentId,
     });
-    if (
-      caller.subject.surface.kind !== "web" ||
-      caller.subject.principal?.kind !== "user" ||
-      !caller.actor?.userId
-    ) {
-      throw FORBIDDEN_WEB_ONLY();
+    return consoleUserOf(caller);
+  }
+
+  /** The agent's app and who asks, once Slack's consent screen can be shown for it. */
+  async function installable(caller: Caller, agentId: string) {
+    const userId = await permitAgent(caller, agentId);
+    const { apps, tokens } = ready();
+    const workspaceId = caller.ownerId;
+    const app = await apps.findForAgent(workspaceId, agentId);
+    if (app === null) throw NOT_FOUND();
+    if (app.state === "creating") {
+      throw new SessionServiceError(
+        "SLACK_APP_CREATING",
+        "This agent's Slack app is being created",
+        undefined,
+        { slack_app_id: app.id, uncertain: false },
+      );
     }
-    return caller.actor.userId;
+    const { clientId, appId } = app;
+    if (app.state !== "created" || clientId === null || appId === null) {
+      throw unsettled("This agent's Slack app is being deleted");
+    }
+    const issuer = (await tokens.describe(workspaceId)).issuer;
+    const teamId = issuer?.teamId;
+    if (!teamId) throw configTokenInvalid("not_set");
+    // Another Slack user's token may be told an app it cannot manage is
+    // not there; GET /slack/app warns of that case instead.
+    if (
+      app.createdByTokenUser !== null &&
+      app.createdByTokenUser === issuer?.userId &&
+      // Slack's consent screen answers "Invalid client_id" for an app it
+      // does not have; only Slack saying so stops the link.
+      (await slackLacksApp(api, tokens, workspaceId, {
+        appId,
+        maker: app.createdByTokenUser,
+      }))
+    ) {
+      throw appGone(app);
+    }
+    return {
+      app,
+      agentId: agentId.toLowerCase(),
+      clientId,
+      teamId,
+      userId,
+    };
+  }
+
+  /** A fresh single-use link to Slack's consent screen, and its state to store. */
+  function linkFor(
+    target: Awaited<ReturnType<typeof installable>>,
+    returnTo: SlackAppApprovalReturn | null,
+  ) {
+    const { app, agentId, clientId, teamId, userId } = target;
+    const issuedAt = now();
+    const expiresAt = new Date(
+      issuedAt.getTime() + SLACK_INSTALL_STATE_TTL_SECONDS * 1000,
+    );
+    const value = randomBytes(32).toString("base64url");
+    return {
+      stateHash: hashToken(value),
+      state: {
+        workspaceId: app.workspaceId,
+        agentId,
+        slackAppId: app.id,
+        actorUserId: userId,
+        teamId,
+        redirectUrl: app.redirectUrl,
+        returnTo,
+        expiresAt,
+      },
+      issuedAt,
+      response: {
+        authorize_url: slackAuthorizeUrl({
+          clientId,
+          redirectUrl: app.redirectUrl,
+          state: value,
+          app,
+        }),
+        expires_at: expiresAt.toISOString(),
+      },
+    };
   }
 
   function refusalOf(
@@ -242,69 +355,38 @@ export function createSlackInstallService(deps: {
       caller: Caller,
       agentId: string,
     ): Promise<StartSlackInstallResponse> {
-      const userId = await permitAgent(caller, agentId);
-      const { apps, states, tokens } = ready();
-      const workspaceId = caller.ownerId;
-      const app = await apps.findForAgent(workspaceId, agentId);
-      if (app === null) throw NOT_FOUND();
-      if (app.state === "creating") {
-        throw new SessionServiceError(
-          "SLACK_APP_CREATING",
-          "This agent's Slack app is being created",
-          undefined,
-          { slack_app_id: app.id, uncertain: false },
-        );
-      }
-      if (
-        app.state !== "created" ||
-        app.clientId === null ||
-        app.appId === null
-      ) {
-        throw unsettled("This agent's Slack app is being deleted");
-      }
-      const issuer = (await tokens.describe(workspaceId)).issuer;
-      const teamId = issuer?.teamId;
-      if (!teamId) throw configTokenInvalid("not_set");
-      // Another Slack user's token may be told an app it cannot manage is
-      // not there; GET /slack/app warns of that case instead.
-      if (
-        app.createdByTokenUser !== null &&
-        app.createdByTokenUser === issuer?.userId &&
-        // Slack's consent screen answers "Invalid client_id" for an app it
-        // does not have; only Slack saying so stops the link.
-        (await slackLacksApp(api, tokens, workspaceId, {
-          appId: app.appId,
-          maker: app.createdByTokenUser,
-        }))
-      ) {
-        throw appGone(app);
-      }
-      const at = now();
-      const expiresAt = new Date(
-        at.getTime() + SLACK_INSTALL_STATE_TTL_SECONDS * 1000,
+      const target = await installable(caller, agentId);
+      const { stateHash, state, issuedAt, response } = linkFor(target, null);
+      await ready().states.issueState(stateHash, state, issuedAt);
+      return response;
+    },
+
+    /**
+     * As `start`, for an app that is installed already: Slack is first sent
+     * the manifest with all the app needs now, since its consent screen asks
+     * for nothing the manifest does not. Unless Slack answers that it took it,
+     * there is no link and nothing is recorded.
+     */
+    async startApproval(
+      caller: Caller,
+      agentId: string,
+      request: StartSlackAppApprovalRequest,
+    ): Promise<StartSlackInstallResponse> {
+      const target = await installable(caller, agentId);
+      await deps.manifests.sendAgentAppManifest(target.app);
+      const { stateHash, state, issuedAt, response } = linkFor(
+        target,
+        request.return_to,
       );
-      const state = randomBytes(32).toString("base64url");
-      await states.issueState(
-        hashToken(state),
-        {
-          workspaceId,
-          agentId: agentId.toLowerCase(),
-          slackAppId: app.id,
-          actorUserId: userId,
-          teamId,
-          redirectUrl: app.redirectUrl,
-          expiresAt,
-        },
-        at,
-      );
-      return {
-        authorize_url: slackAuthorizeUrl({
-          clientId: app.clientId,
-          redirectUrl: app.redirectUrl,
-          state,
-        }),
-        expires_at: expiresAt.toISOString(),
-      };
+      const started = await deps.approvals.startApproval({
+        actor: { principal: caller, action: ACTION },
+        stateHash,
+        state,
+        now: issuedAt,
+        scopes: slackAppPermissions(target.app).botScopes,
+      });
+      if (started !== "started") throw refused(started);
+      return response;
     },
 
     /**
@@ -333,142 +415,150 @@ export function createSlackInstallService(deps: {
       if (refusal !== null || state === null || app === null) {
         throw stateInvalid(refusal ?? "not_found");
       }
-      if (request.code === undefined) {
-        throw new SessionServiceError(
-          "SLACK_INSTALL_DENIED",
-          "The install was not approved in Slack",
-          undefined,
-          { slack_error: request.error ?? "unknown" },
-        );
-      }
-      const { appId, clientId } = app;
-      if (appId === null || clientId === null) throw stateInvalid("app");
-      const clientSecret = await secrets.get({
-        workspaceId: app.workspaceId,
-        owner: { kind: "slack_app", id: app.id },
-        purpose: "slack_client_secret",
-      });
-      if (clientSecret === null) {
-        throw new Error(`Slack app ${app.id} has no client secret`);
-      }
-
-      const grant = await api
-        .exchangeInstallCode({
-          clientId,
-          clientSecret,
-          code: request.code,
-          redirectUri: state.redirectUrl,
-        })
-        .catch(slackCallFailed);
-      if (grant.appId !== appId) throw rejected("app");
-      if (grant.enterpriseInstall) throw rejected("enterprise");
-      if (grant.teamId !== state.teamId) throw rejected("team");
-      const missing = BOT_SCOPES.filter(
-        (scope) => !grant.scopes.includes(scope),
-      );
-      if (missing.length > 0) {
-        throw rejected("scope", { missing_scopes: missing });
-      }
-
-      const stored = await apps.storeBotToken({
-        workspaceId: app.workspaceId,
-        slackAppId: app.id,
-        scopes: grant.scopes,
-        botToken: grant.botToken,
-      });
-      if (stored === null) throw unsettled("This agent's Slack app changed");
-      const bot = await api.botIdentity(grant.botToken).catch(slackCallFailed);
-      if (bot.appId !== appId) throw rejected("app");
-      if (bot.teamId !== state.teamId) throw rejected("team");
-
-      const recorded = await states.recordInstallation({
-        workspaceId: app.workspaceId,
-        appId,
-        teamId: bot.teamId,
-        botUserId: bot.botUserId,
-      });
-      if (recorded.outcome === "workspace_conflict") {
-        throw new SessionServiceError(
-          "SLACK_INSTALL_CONFLICT",
-          "This Slack app is already installed in that team for another workspace",
-        );
-      }
-      if (recorded.outcome === "revoked") {
-        throw unsettled("The install was revoked while it was recorded");
-      }
-
-      const linked = await identities.link({
-        principal: caller,
-        workspaceId: app.workspaceId,
-        agentId,
-        key: { appId, teamId: bot.teamId },
-        credentialRef: slackBotTokenRef(app.id),
-      });
-      let identity: Parameters<typeof agentIdentityView>[0];
-      let receiptId: string | null = null;
-      switch (linked.outcome) {
-        case "linked":
-          identity = linked.identity;
-          receiptId = linked.receiptId;
-          break;
-        case "exists":
-          identity = linked.identity;
-          break;
-        case "taken":
-          throw new SessionServiceError(
-            "AGENT_IDENTITY_TAKEN",
-            "This Slack app is linked to another agent",
-          );
-        case "credential_ref_in_use":
-          throw new SessionServiceError(
-            "CREDENTIAL_REF_IN_USE",
-            "The bot token's name is bound elsewhere",
-          );
-        case "agent_not_found":
-          throw NOT_FOUND();
-        case "outranked":
-        case "actor_inactive":
-          throw new SessionServiceError(
-            "FORBIDDEN",
-            "The caller no longer holds this right",
-            undefined,
-            { reason_code: "role" },
-          );
-        case "not_installed":
-          throw unsettled("The install was revoked while it was linked");
-      }
-
-      let finalized = false;
-      let warnings: SlackFinalizeWarning[] = [];
       try {
-        ({ finalized, warnings } = await finalize({
+        if (request.code === undefined) {
+          throw new SessionServiceError(
+            "SLACK_INSTALL_DENIED",
+            "The install was not approved in Slack",
+            undefined,
+            { slack_error: request.error ?? "unknown" },
+          );
+        }
+        const { appId, clientId } = app;
+        if (appId === null || clientId === null) throw stateInvalid("app");
+        const clientSecret = await secrets.get({
           workspaceId: app.workspaceId,
-          agentId,
+          owner: { kind: "slack_app", id: app.id },
+          purpose: "slack_client_secret",
+        });
+        if (clientSecret === null) {
+          throw new Error(`Slack app ${app.id} has no client secret`);
+        }
+
+        const grant = await api
+          .exchangeInstallCode({
+            clientId,
+            clientSecret,
+            code: request.code,
+            redirectUri: state.redirectUrl,
+          })
+          .catch(slackCallFailed);
+        if (grant.appId !== appId) throw rejected("app");
+        if (grant.enterpriseInstall) throw rejected("enterprise");
+        if (grant.teamId !== state.teamId) throw rejected("team");
+        const missing = slackAppPermissions(app).botScopes.filter(
+          (scope) => !grant.scopes.includes(scope),
+        );
+        if (missing.length > 0) {
+          throw rejected("scope", { missing_scopes: missing });
+        }
+
+        const stored = await apps.storeBotToken({
+          actor: { principal: caller, action: ACTION },
+          workspaceId: app.workspaceId,
           slackAppId: app.id,
+          scopes: grant.scopes,
+          botToken: grant.botToken,
+        });
+        if (stored.outcome !== "stored") throw refused(stored.outcome);
+        const bot = await api
+          .botIdentity(grant.botToken)
+          .catch(slackCallFailed);
+        if (bot.appId !== appId) throw rejected("app");
+        if (bot.teamId !== state.teamId) throw rejected("team");
+
+        const recorded = await states.recordInstallation({
+          workspaceId: app.workspaceId,
           appId,
           teamId: bot.teamId,
           botUserId: bot.botUserId,
-          installationId: recorded.installationId,
-          identityId: identity.id,
-        }));
-      } catch {
-        finalized = false;
-        warnings = [{ code: "finalize_failed" }];
+        });
+        if (recorded.outcome === "workspace_conflict") {
+          throw new SessionServiceError(
+            "SLACK_INSTALL_CONFLICT",
+            "This Slack app is already installed in that team for another workspace",
+          );
+        }
+        if (recorded.outcome === "revoked") {
+          throw unsettled("The install was revoked while it was recorded");
+        }
+
+        const linked = await identities.link({
+          principal: caller,
+          workspaceId: app.workspaceId,
+          agentId,
+          key: { appId, teamId: bot.teamId },
+          credentialRef: slackBotTokenRef(app.id),
+        });
+        let identity: Parameters<typeof agentIdentityView>[0];
+        let receiptId: string | null = null;
+        switch (linked.outcome) {
+          case "linked":
+            identity = linked.identity;
+            receiptId = linked.receiptId;
+            break;
+          case "exists":
+            identity = linked.identity;
+            break;
+          case "taken":
+            throw new SessionServiceError(
+              "AGENT_IDENTITY_TAKEN",
+              "This Slack app is linked to another agent",
+            );
+          case "credential_ref_in_use":
+            throw new SessionServiceError(
+              "CREDENTIAL_REF_IN_USE",
+              "The bot token's name is bound elsewhere",
+            );
+          case "agent_not_found":
+            throw NOT_FOUND();
+          case "outranked":
+          case "actor_inactive":
+            throw new SessionServiceError(
+              "FORBIDDEN",
+              "The caller no longer holds this right",
+              undefined,
+              { reason_code: "role" },
+            );
+          case "not_installed":
+            throw unsettled("The install was revoked while it was linked");
+        }
+
+        let finalized = false;
+        let warnings: SlackFinalizeWarning[] = [];
+        try {
+          ({ finalized, warnings } = await finalize({
+            workspaceId: app.workspaceId,
+            agentId,
+            slackAppId: app.id,
+            appId,
+            teamId: bot.teamId,
+            botUserId: bot.botUserId,
+            installationId: recorded.installationId,
+            identityId: identity.id,
+          }));
+        } catch {
+          finalized = false;
+          warnings = [{ code: "finalize_failed" }];
+        }
+        return {
+          slack_app: slackAppView(stored.app),
+          installation: {
+            id: recorded.installationId,
+            app_id: appId,
+            team_id: bot.teamId,
+            bot_user_id: bot.botUserId,
+            status: "verified",
+          },
+          agent_identity: agentIdentityView(identity),
+          receipt_id: receiptId,
+          finalized,
+          warnings,
+          return_to: state.returnTo,
+        };
+      } catch (error) {
+        throw returningTo(state.returnTo, error);
       }
-      return {
-        slack_app: slackAppView(stored),
-        installation: {
-          id: recorded.installationId,
-          app_id: appId,
-          team_id: bot.teamId,
-          bot_user_id: bot.botUserId,
-          status: "verified",
-        },
-        agent_identity: agentIdentityView(identity),
-        receipt_id: receiptId,
-        finalized,
-        warnings,
-      };
     },
   };
 }

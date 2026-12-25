@@ -9,82 +9,6 @@ import { workspaceParamsSchema } from "../../access-control/workspaces.ts";
 import { agentIdSchema, timestampSchema } from "../../shared/index.ts";
 
 /**
- * The bot scopes every agent app is created with and the authorize URL asks
- * for. Adding one grants the agent more authority in Slack, which is why a
- * test pins the list. `channels:join` lets the agent join a public channel
- * the console picks for it; `groups:write` lets it leave a private channel
- * whose invite an admin turned down. `chat:write.customize` shows an
- * instruction sent from the web or the API under its sender's name, and a
- * task's posts under "agent [task]". `reactions:write` puts the one 👀 on a
- * message the agent will answer; the app reads no one's reactions.
- * `im:write` opens the app's DM with a person who wrote to the agent from
- * the web first, to mirror that message there; nothing else opens one.
- */
-export const BOT_SCOPES = [
-  "assistant:write",
-  "app_mentions:read",
-  "chat:write",
-  "chat:write.customize",
-  "im:history",
-  "channels:history",
-  "groups:history",
-  "channels:read",
-  "groups:read",
-  "users:read",
-  "channels:join",
-  "groups:write",
-  "reactions:write",
-  "im:write",
-] as const;
-
-/**
- * The bot events Finalize registers once the events route can answer the
- * app's signed challenge; creation registers none. `member_joined_channel`
- * is how an invite to a private channel is noticed. The bot being removed
- * from a channel comes to the bot itself as `channel_left` (public) or
- * `group_left` (private); real Slack sent no `member_left_channel` for it,
- * which is kept for what the mock and older apps send. A channel being
- * archived, renamed or deleted comes as `channel_*` (public) or `group_*`
- * (private), on scopes the app already holds, as does a channel being
- * shared with another organization or no longer (`channel_shared`,
- * `channel_unshared`). `app_home_opened` draws the app's Home tab for the
- * person who opened it; it needs no scope. `agent_session_stopped` is Slack's
- * own stop button on a thread at work, which Slack shows only to an app
- * that takes it (`chat:write`). `user_change` and `team_join`
- * (`users:read`) keep the install's list of who is a guest or of another
- * organization; only those flags are read, never the rest of the profile.
- * An app made before
- * an event was added receives it once its manifest is sent again: by the
- * API's next start on its own, or by an events recheck.
- */
-export const SLACK_AGENT_BOT_EVENTS = [
-  "app_mention",
-  "message.im",
-  "message.channels",
-  "message.groups",
-  "member_joined_channel",
-  "member_left_channel",
-  "channel_left",
-  "group_left",
-  "channel_archive",
-  "channel_unarchive",
-  "group_archive",
-  "group_unarchive",
-  "channel_rename",
-  "group_rename",
-  "channel_deleted",
-  "group_deleted",
-  "channel_shared",
-  "channel_unshared",
-  "app_home_opened",
-  "agent_session_stopped",
-  "user_change",
-  "team_join",
-  "app_uninstalled",
-  "tokens_revoked",
-] as const;
-
-/**
  * `agent`: one app per agent, created by the platform. `link`: the
  * workspace's account-linking app, also platform-made. `manual`: an app a
  * person made, whose secrets a person enters.
@@ -249,6 +173,29 @@ export const slackManifestSyncSchema = z
   .strict();
 
 /**
+ * The features of `SLACK_FEATURES`, in its order. Named apart from it, so a
+ * browser that checks answers does not load every feature's scopes and events.
+ */
+export const SLACK_FEATURE_ID_VALUES = [
+  "base",
+  "reactions",
+  "direct_messages",
+  "files",
+  "quick_asks",
+] as const;
+export const slackFeatureIdSchema = z.enum(SLACK_FEATURE_ID_VALUES);
+export type SlackFeatureId = z.infer<typeof slackFeatureIdSchema>;
+
+/** A feature that is off until the app is approved again, and the scopes it lacks. */
+export const slackMissingFeatureSchema = z
+  .object({
+    feature: slackFeatureIdSchema,
+    scopes: z.array(z.string().min(1)).min(1),
+  })
+  .strict();
+export type SlackMissingFeature = z.infer<typeof slackMissingFeatureSchema>;
+
+/**
  * The bot scopes this build asks for that the app's install does not hold:
  * the manifest's scopes grew after the install, so an admin must send the
  * manifest and approve the install again (OAuth). Until then only what
@@ -278,7 +225,10 @@ export const getSlackAppResponseSchema = z
       })
       .strict(),
     manifest_sync: slackManifestSyncSchema.nullable(),
+    /** The same as `missing_features`, as scopes alone. */
     reauthorization: slackReauthorizationSchema.nullable(),
+    /** What is off until the app is approved again in Slack. */
+    missing_features: z.array(slackMissingFeatureSchema),
     warnings: z.array(
       z.discriminatedUnion("code", [
         slackWarningSchema,

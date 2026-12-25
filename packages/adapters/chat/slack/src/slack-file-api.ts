@@ -11,12 +11,6 @@ import {
   slackCaller,
 } from "./slack-config-api.ts";
 
-/**
- * The bot scope reading a file needs. An app without it is sent its messages
- * all the same, and says of a file that it cannot read it.
- */
-export const SLACK_FILES_SCOPE = "files:read";
-
 /** Where Slack keeps the files uploaded to it. */
 const SLACK_FILES_ORIGIN = "https://files.slack.com";
 const DOWNLOAD_TIMEOUT_MS = 60_000;

@@ -8,7 +8,9 @@ import {
 } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
+import { SLACK_FEATURES } from "@werft-ai/contracts";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
+import { askForHeldSlackFeatures } from "@werft-ai/testkit/slack-features";
 import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import type { Database } from "../queries.ts";
@@ -19,7 +21,8 @@ import { createPostgresSlackEmojiStore } from "./slack-emoji-asks.ts";
 const TEAM = "T0EMOJI";
 const CHANNEL = "C0EMOJI";
 const THREAD = "1792800000.000100";
-const SCOPE = "reactions:read";
+
+askForHeldSlackFeatures("quick_asks");
 
 let client: PGlite;
 let db: Database;
@@ -62,7 +65,7 @@ async function inChannel(
     appId,
     clientId: "1.1",
     redirectUrl: "https://console.example/cb",
-    botScopes: over.scopes ?? [SCOPE],
+    botScopes: over.scopes ?? [...SLACK_FEATURES.quick_asks.scopes],
   });
   await db.insert(schema.slackInstallations).values({
     id: installationId,

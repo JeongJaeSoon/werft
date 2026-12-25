@@ -135,7 +135,7 @@ describe("설정 › 관리자 없는 에이전트", () => {
       within(tab.closest("nav") as HTMLElement)
         .getAllByRole("link")
         .map((each) => each.getAttribute("aria-current")),
-    ).toEqual([null, "page"]);
+    ).toEqual([null, "page", null]);
     const orphanRow = (
       await screen.findByRole("link", { name: "주인 없는 봇" })
     ).closest("li") as HTMLElement;

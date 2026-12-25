@@ -18,7 +18,7 @@ import {
   post,
   RecordingSink,
   RUNTIME_BEARER,
-  RUNTIME_PREVIOUS_BEARER,
+  RUNTIME_OTHER_BEARER,
   RUNTIME_TOKEN,
   runtimeLaneOf,
   SESSION,
@@ -881,19 +881,18 @@ describe("conversation runtime lane", () => {
     expect(response.status).toBe(401);
   });
 
-  test("A16 the bearer being rotated out is taken, one a character off is not", async () => {
+  test("A16 a bearer a character off is not taken", async () => {
     const { send, trace } = lane();
     const body = batch({ traceId: trace });
-    const previous = await send(body, undefined, RUNTIME_PREVIOUS_BEARER);
     const off = await send(body, undefined, `${RUNTIME_BEARER.slice(0, -1)}X`);
-    expect([previous.status, off.status]).toEqual([200, 401]);
+    expect(off.status).toBe(401);
   });
 
   test("a lease taken under one token takes that token's spans and refuses another live token's 403", async () => {
-    const { send, sink, flush, trace } = lane({ tokenId: RUNTIME_TOKEN.id });
+    const { send, sink, flush, trace } = lane();
     const body = batch({ traceId: trace });
     const own = await send(body, undefined, RUNTIME_BEARER);
-    const other = await send(body, undefined, RUNTIME_PREVIOUS_BEARER);
+    const other = await send(body, undefined, RUNTIME_OTHER_BEARER);
     await flush();
     expect([own.status, other.status]).toEqual([200, 403]);
     expect(sink.sent).toHaveLength(1);
@@ -1042,7 +1041,6 @@ describe("conversation runtime lane", () => {
   test("S1 S2 the bearer alone picks the lane, both asks go to it, and a refusal never reaches the other", async () => {
     const credentials = {
       runtime: RUNTIME_BEARER,
-      previous: RUNTIME_PREVIOUS_BEARER,
       session: "tok",
       unknown: "unknown-bearer",
     } as const;
@@ -1050,12 +1048,6 @@ describe("conversation runtime lane", () => {
     // `not_held` is another runtime's turn.
     const expected = {
       runtime: {
-        valid: [0, 2, 200],
-        none: [0, 0, 400],
-        not_uuid: [0, 0, 400],
-        not_held: [0, 1, 403],
-      },
-      previous: {
         valid: [0, 2, 200],
         none: [0, 0, 400],
         not_uuid: [0, 0, 400],

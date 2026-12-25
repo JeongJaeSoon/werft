@@ -1,5 +1,6 @@
 import {
   CONVERSATION_TURN_BEAT_LEASE_MS,
+  CONVERSATION_TURN_FIRST_BEAT_LEASE_MS,
   CONVERSATION_TURN_LEASE_MS,
   CONVERSATION_TURN_TEXT_MAX,
   type ConversationId,
@@ -16,6 +17,7 @@ import {
   type ConversationTurnState,
   type ConversationTurnTake,
   type JudgmentAnswer,
+  WORKER_HEARTBEAT_INTERVAL_MS,
 } from "@werft-ai/contracts";
 import { delayOrAbort } from "../polling.ts";
 import type {
@@ -39,6 +41,7 @@ import {
   MENTION_TURN_PLACE_RETRY_MS,
   MENTION_TURN_RETRY_DELAYS_MS,
   MENTION_TURN_WAIT_LINE_MS,
+  type MentionTurnAttempt,
   type MentionTurnRetryStore,
 } from "./mention-turn-retry-store.ts";
 import type { ConversationRuntimeToken } from "./ports/runtime-token-store.ts";
@@ -386,7 +389,11 @@ export interface ConversationReplyStore {
 const tokenOf = (input: { token?: ConversationRuntimeToken }) =>
   input.token === undefined ? {} : { token: input.token };
 
-const outsideRetryGap = (outsideTries: number) => {
+const outsideRetryGap = (
+  reason: string,
+  { outsideTries, called }: MentionTurnAttempt,
+) => {
+  if (reason === "lease_expired" && !called && outsideTries === 1) return 0;
   const { retryGaps } = MENTION_TURN_OUTSIDE_RETRY;
   return (
     retryGaps[Math.min(outsideTries, retryGaps.length) - 1] ?? retryGaps[0]
@@ -649,11 +656,13 @@ export async function endMentionTurns(deps: {
       "reason" in outcome &&
       (MENTION_TURN_OUTSIDE_REASONS as readonly string[]).includes(
         outcome.reason,
-      );
+      )
+        ? outcome.reason
+        : undefined;
     const delay = placeRefused
       ? MENTION_TURN_PLACE_RETRY_MS
-      : outside
-        ? outsideRetryGap(attempt.outsideTries)
+      : outside !== undefined
+        ? outsideRetryGap(outside, attempt)
         : (MENTION_TURN_RETRY_DELAYS_MS[attempt.counted - 1] ?? 0);
     const nextAt = (attempt.endedAt ?? at).getTime() + delay;
     if (
@@ -1083,6 +1092,138 @@ export function createConversationRuntimeTurns(deps: {
   };
   const leaseMs = deps.leaseMs ?? CONVERSATION_TURN_LEASE_MS;
 
+  type Asked = {
+    runtimeId: ConversationRuntimeId;
+    token?: ConversationRuntimeToken;
+    takes?: readonly string[];
+  };
+
+  /** The turn leased, with all the server adds to it before it is answered. */
+  const readied = async (
+    leased: ConversationRuntimeTurn,
+    input: Asked,
+  ): Promise<ConversationRuntimeTurn> => {
+    const takesReadsFirst =
+      input.takes?.includes("reads_first" satisfies ConversationTurnTake) ===
+      true;
+    const takesRepositoryReadTools =
+      input.takes?.includes(
+        "repository_read_tools" satisfies ConversationTurnTake,
+      ) === true;
+    const takesFollowUpTools =
+      input.takes?.includes(
+        "follow_up_tools" satisfies ConversationTurnTake,
+      ) === true;
+    const takesChannelReadTools =
+      input.takes?.includes(
+        "channel_read_tools" satisfies ConversationTurnTake,
+      ) === true;
+    const takesInstructionsNotice =
+      input.takes?.includes(
+        "instructions_notice" satisfies ConversationTurnTake,
+      ) === true;
+    const takesInstructionsBytes =
+      input.takes?.includes(
+        "instructions_bytes" satisfies ConversationTurnTake,
+      ) === true;
+    // A folder that cannot be read is left out: the turn is leased
+    // already, and runs without it rather than not at all. Read first:
+    // the topic's session is checked against what the turn carries.
+    const files = await deps
+      .memory?.(leased.turn_id, leased.scope)
+      .catch(() => null);
+    const turn: ConversationRuntimeTurn = {
+      ...leased,
+      ...(files == null
+        ? {}
+        : {
+            memory: {
+              files: files.map(({ path, body }) => ({ path, body })),
+            },
+          }),
+    };
+    // Checked with the repository read, follow-up and channel read
+    // tools the turn was queued with; a runtime that did not say it
+    // takes them is handed none.
+    const {
+      repository_read_tools: repositoryReadTools,
+      follow_up_tools: followUpTools,
+      channel_read_tools: channelReadTools,
+      ...checked
+    } = deps.topicSessions === undefined
+      ? turn
+      : await deps.topicSessions.handOut(
+          turn,
+          input.runtimeId,
+          takesInstructionsNotice,
+          takesInstructionsBytes,
+        );
+    const handed: ConversationRuntimeTurn = {
+      ...checked,
+      ...(takesRepositoryReadTools && repositoryReadTools !== undefined
+        ? { repository_read_tools: repositoryReadTools }
+        : {}),
+      ...(takesFollowUpTools && followUpTools !== undefined
+        ? { follow_up_tools: followUpTools }
+        : {}),
+      ...(takesChannelReadTools && channelReadTools !== undefined
+        ? { channel_read_tools: channelReadTools }
+        : {}),
+    };
+    // Names that cannot be read are left out the same way: the turn
+    // then starts as a first try does.
+    const reads = takesReadsFirst
+      ? ((await deps.earlierReads?.(handed.turn_id).catch(() => undefined)) ??
+        [])
+      : [];
+    const carried: ConversationRuntimeTurn = {
+      ...handed,
+      ...(reads.length === 0 ? {} : { reads_first: [...reads] }),
+    };
+    await deps.leased?.(carried);
+    return carried;
+  };
+
+  /**
+   * `readied`, beating for the lease in the runtime's place meanwhile and once
+   * more as it is done: what the server waits for before it answers takes
+   * nothing of the runtime's time to its first beat, and the turn of a server
+   * that dies meanwhile still ends soon.
+   */
+  const readiedHeld = async (
+    leased: ConversationRuntimeTurn,
+    input: Asked,
+  ): Promise<ConversationRuntimeTurn> => {
+    // One that fails is made up for by the next, or by the runtime's own.
+    const beat = () =>
+      (deps.beats ?? deps.queue)
+        .beat({
+          runtimeId: input.runtimeId,
+          leases: [{ turnId: leased.turn_id, leaseId: leased.lease_id }],
+          now: now(),
+          beatLeaseMs: CONVERSATION_TURN_FIRST_BEAT_LEASE_MS,
+          ...tokenOf(input),
+        })
+        .catch(() => undefined);
+    const ready = new AbortController();
+    const beating = (async () => {
+      for (;;) {
+        await delayOrAbort(WORKER_HEARTBEAT_INTERVAL_MS, ready.signal);
+        if (ready.signal.aborted) return;
+        await beat();
+      }
+    })();
+    let turn: ConversationRuntimeTurn;
+    try {
+      turn = await readied(leased, input);
+    } finally {
+      ready.abort();
+      await beating;
+    }
+    await beat();
+    return turn;
+  };
+
   return {
     queue: deps.queue,
 
@@ -1132,28 +1273,9 @@ export function createConversationRuntimeTurns(deps: {
           );
         }
       }
-      const takesReadsFirst =
-        input.takes?.includes("reads_first" satisfies ConversationTurnTake) ===
-        true;
-      const takesRepositoryReadTools =
+      const beatsAtOnce =
         input.takes?.includes(
-          "repository_read_tools" satisfies ConversationTurnTake,
-        ) === true;
-      const takesFollowUpTools =
-        input.takes?.includes(
-          "follow_up_tools" satisfies ConversationTurnTake,
-        ) === true;
-      const takesChannelReadTools =
-        input.takes?.includes(
-          "channel_read_tools" satisfies ConversationTurnTake,
-        ) === true;
-      const takesInstructionsNotice =
-        input.takes?.includes(
-          "instructions_notice" satisfies ConversationTurnTake,
-        ) === true;
-      const takesInstructionsBytes =
-        input.takes?.includes(
-          "instructions_bytes" satisfies ConversationTurnTake,
+          "beats_at_once" satisfies ConversationTurnTake,
         ) === true;
       const deadline = now().getTime() + input.waitMs;
       for (;;) {
@@ -1165,66 +1287,13 @@ export function createConversationRuntimeTurns(deps: {
             runtimeId: input.runtimeId,
             now: at,
             leaseMs,
+            ...(beatsAtOnce
+              ? { firstBeatMs: CONVERSATION_TURN_FIRST_BEAT_LEASE_MS }
+              : {}),
             ...tokenOf(input),
           });
           if (leased !== null) {
-            // A folder that cannot be read is left out: the turn is leased
-            // already, and runs without it rather than not at all. Read first:
-            // the topic's session is checked against what the turn carries.
-            const files = await deps
-              .memory?.(leased.turn_id, leased.scope)
-              .catch(() => null);
-            const turn: ConversationRuntimeTurn = {
-              ...leased,
-              ...(files == null
-                ? {}
-                : {
-                    memory: {
-                      files: files.map(({ path, body }) => ({ path, body })),
-                    },
-                  }),
-            };
-            // Checked with the repository read, follow-up and channel read
-            // tools the turn was queued with; a runtime that did not say it
-            // takes them is handed none.
-            const {
-              repository_read_tools: repositoryReadTools,
-              follow_up_tools: followUpTools,
-              channel_read_tools: channelReadTools,
-              ...checked
-            } = deps.topicSessions === undefined
-              ? turn
-              : await deps.topicSessions.handOut(
-                  turn,
-                  input.runtimeId,
-                  takesInstructionsNotice,
-                  takesInstructionsBytes,
-                );
-            const handed: ConversationRuntimeTurn = {
-              ...checked,
-              ...(takesRepositoryReadTools && repositoryReadTools !== undefined
-                ? { repository_read_tools: repositoryReadTools }
-                : {}),
-              ...(takesFollowUpTools && followUpTools !== undefined
-                ? { follow_up_tools: followUpTools }
-                : {}),
-              ...(takesChannelReadTools && channelReadTools !== undefined
-                ? { channel_read_tools: channelReadTools }
-                : {}),
-            };
-            // Names that cannot be read are left out the same way: the turn
-            // then starts as a first try does.
-            const reads = takesReadsFirst
-              ? ((await deps
-                  .earlierReads?.(handed.turn_id)
-                  .catch(() => undefined)) ?? [])
-              : [];
-            const carried: ConversationRuntimeTurn = {
-              ...handed,
-              ...(reads.length === 0 ? {} : { reads_first: [...reads] }),
-            };
-            await deps.leased?.(carried);
-            return carried;
+            return await (beatsAtOnce ? readiedHeld : readied)(leased, input);
           }
           if (deadline - now().getTime() <= 0) return null;
           await change.wait(deadline);

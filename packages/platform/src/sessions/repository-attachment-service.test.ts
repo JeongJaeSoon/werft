@@ -79,13 +79,18 @@ function service(
     },
     now: () => clock,
   });
-  const attach = (repositoryId: string, attemptId = "att_1") =>
+  const attach = (
+    repositoryId: string,
+    attemptId = "att_1",
+    requestedRepository?: string,
+  ) =>
     attachments.attach({
       sessionId: SESSION,
       attemptId,
       actor,
       requestId: crypto.randomUUID(),
       repositoryId,
+      requestedRepository,
       ...(options.waitMs === undefined ? {} : { waitMs: options.waitMs }),
     });
   return {
@@ -548,6 +553,68 @@ describe("a session under the agent's settings", () => {
   });
 });
 
+describe("the repository the person named", () => {
+  test.each([
+    "docs",
+    "Docs",
+    "acme/docs",
+    "https://github.com/acme/docs",
+    "https://github.com/acme/docs.git",
+    "docs.git",
+  ])("%p is docs: it is attached", async (said) => {
+    const s = service();
+    expect(await s.attach("docs", "att_1", said)).toMatchObject({
+      repository_id: "docs",
+      status: "pending",
+    });
+  });
+
+  test.each(["doc", "docs-api", "acme/docs-api", "other/docs", "tools"])(
+    "%p is not docs: nothing is attached, and the receipt says why",
+    async (said) => {
+      const s = service();
+      expect(await refusal(s.attach("docs", "att_1", said))).toMatchObject({
+        code: "GITHUB_REFUSED",
+        details: { reason_code: "not_the_requested_repository" },
+      });
+      expect(s.store.rows.size).toBe(0);
+      expect(s.store.attached()).toEqual([]);
+      expect(s.store.receipts).toMatchObject([
+        {
+          status: "failed",
+          result: { reason_code: "not_the_requested_repository" },
+        },
+      ]);
+    },
+  );
+
+  test("the session's own repository is held to the name too", async () => {
+    const s = service();
+    expect(await s.attach("app", "att_1", "acme/app")).toMatchObject({
+      status: "attached",
+    });
+    expect(await refusal(s.attach("app", "att_1", "acme/api"))).toMatchObject({
+      details: { reason_code: "not_the_requested_repository" },
+    });
+  });
+
+  test("one the settings leave out is refused the same as one that does not exist, whatever it was called", async () => {
+    const answers = [];
+    for (const [id, said] of [
+      ["secret", undefined],
+      ["secret", "acme/secret"],
+      ["secret", "acme/docs"],
+      ["no-such-repository", "acme/no-such-repository"],
+    ] as const) {
+      answers.push(await refusal(service().attach(id, "att_1", said)));
+    }
+    expect(answers[0]?.details).toMatchObject({
+      reason_code: "repository_not_allowed",
+    });
+    expect(new Set(answers.map((a) => JSON.stringify(a))).size).toBe(1);
+  });
+});
+
 describe("a repository only the agent's active release allows", () => {
   // The session runs release-1 (app, docs); the owner then allowed tools,
   // and release-2 became active.
@@ -632,6 +699,7 @@ describe("a repository only the agent's active release allows", () => {
       ).toEqual({
         reason_code: "repository_not_allowed",
         receipt_id: "receipt-1",
+        hint: expect.any(String),
       });
     }
   });
@@ -728,6 +796,7 @@ describe("attach", () => {
         details: {
           reason_code: "repository_not_allowed",
           receipt_id: "receipt-1",
+          hint: expect.any(String),
         },
       });
       expect(s.store.receipts.map((r) => r.status)).toEqual(["failed"]);

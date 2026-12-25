@@ -1,8 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import {
+  GITHUB_FAILURE_WORDS,
+  PUSH_INTENT_REFUSAL_VALUES,
   USER_LOCALE_VALUES,
   WORKFLOWS_PUSH_REASON_VALUES,
 } from "@werft-ai/contracts";
+import { PULL_REQUEST_STAGE_ERRORS } from "../action/ports/pull-request-drain.ts";
 import {
   ACTION_NOTICE_RESULTS,
   type ActionNotice,
@@ -33,9 +36,48 @@ describe("action notices", () => {
         if (result === "pushed" || result === "pr_updated") {
           expect(text).toContain("aaaaaaa");
         }
-        if (result.endsWith("failed") || result === "pr_uncertain") {
-          expect(text).toContain("head_moved");
-        }
+      }
+    }
+  });
+
+  test("no failure shows its code: each says why in words, and only a cause nobody checked says it was not found", () => {
+    // Codes a notice carries that say no more than that it broke off.
+    const uncaused = ["push_failed", "forge_failed", "intent_invalid"];
+    const ended = [
+      ...PUSH_INTENT_REFUSAL_VALUES.map((code) => ["push_cancelled", code]),
+      ...[
+        "catalog_changed",
+        "checkpoint_unavailable",
+        "default_branch",
+        "github_refused",
+        "github_settings_unsupported",
+        "internal_registry_address",
+        "lease_expired",
+        "no_push_credential",
+        "non_fast_forward",
+        "push_failed",
+        "remote_rejected",
+        "unrelated_history",
+        "attribution_mismatch",
+      ].map((code) => ["push_failed", code]),
+      ...PULL_REQUEST_STAGE_ERRORS.filter(
+        (code) => code !== "target_refused",
+      ).map((code) => ["pr_failed", code]),
+    ] as Array<[ActionNotice["result"], string]>;
+    for (const locale of USER_LOCALE_VALUES) {
+      const say = (result: ActionNotice["result"], reason: string) =>
+        actionNoticeText(locale, { ...base, result, reason });
+      for (const [result, code] of ended) {
+        const text = say(result, code);
+        expect(text).toMatch(/^.*app agent\/s-1\n.{12,}$/);
+        expect(text).not.toContain(code);
+        expect(text.split("\n")[1] === say(result, "").split("\n")[1]).toBe(
+          uncaused.includes(code),
+        );
+        // Only the remote's own refusal speaks of the archive and access.
+        expect(/archived|アーカイブ/.test(text)).toBe(
+          code === "remote_rejected",
+        );
       }
     }
   });
@@ -53,14 +95,6 @@ describe("action notices", () => {
         expect(text).toMatch(/workflow/i);
         expect(text).not.toContain(WORKFLOWS_PUSH_REASON_VALUES[index]);
       }
-      // Another result with the same code keeps its own words.
-      expect(
-        actionNoticeText(locale, {
-          ...base,
-          result: "pr_failed",
-          reason: "workflows_off",
-        }),
-      ).toContain("(workflows_off)");
     }
     expect(actionNoticeText("ko", { ...failed, reason: "workflows_off" })).toBe(
       'push하지 못했어요: app agent/s-1\nworkflow 파일을 push하려면 Werft에서 "workflow 파일 수정과 CI 결과 보기"를 켜야 해요. 워크스페이스 어드민에게 에이전트 GitHub 설정에서 켜 달라고 요청하세요.',
@@ -100,13 +134,7 @@ describe("action notices", () => {
   // Slack notices speak 해요체; tests/korean-copy.test.ts (합니다체) covers
   // the console's screens, not the thread.
   test("every Korean thread notice is in 해요체", () => {
-    const reasons = [
-      ...WORKFLOWS_PUSH_REASON_VALUES,
-      "default_branch",
-      "non_fast_forward",
-      "repository_not_allowed",
-      "head_moved",
-    ];
+    const reasons = Object.keys(GITHUB_FAILURE_WORDS.en);
     for (const result of ACTION_NOTICE_RESULTS) {
       for (const reason of reasons) {
         const text = actionNoticeText("ko", { ...base, result, reason });
@@ -114,41 +142,6 @@ describe("action notices", () => {
         expect(text).not.toMatch(/(니다|십시오)/);
       }
     }
-  });
-
-  test("a refusal a person can act on says why and whom to ask, for a failed and for a cancelled push", () => {
-    const reasons = [
-      "default_branch",
-      "non_fast_forward",
-      "repository_not_allowed",
-    ] as const;
-    for (const locale of USER_LOCALE_VALUES) {
-      for (const result of ["push_failed", "push_cancelled"] as const) {
-        const texts = reasons.map((reason) =>
-          actionNoticeText(locale, { ...base, result, reason }),
-        );
-        expect(new Set(texts).size).toBe(texts.length);
-        for (const [index, text] of texts.entries()) {
-          expect(text).toContain("app agent/s-1\n");
-          expect(text).not.toContain(reasons[index]);
-        }
-      }
-      // A refusal with no words of its own keeps its code.
-      expect(
-        actionNoticeText(locale, {
-          ...base,
-          result: "push_failed",
-          reason: "lease_expired",
-        }),
-      ).toContain("(lease_expired)");
-    }
-    const ko = (reason: (typeof reasons)[number]) =>
-      actionNoticeText("ko", { ...base, result: "push_failed", reason });
-    expect(ko("default_branch")).toBe(
-      "push하지 못했어요: app agent/s-1\n기본 브랜치에는 바로 push하지 않아요. 에이전트에게 작업 브랜치로 push하고 PR을 열어 달라고 요청하세요.",
-    );
-    expect(ko("non_fast_forward")).toContain("원격 브랜치가 앞서 있어서");
-    expect(ko("repository_not_allowed")).toContain("에이전트 관리자에게");
   });
 
   test("the languages differ, and an unknown reader reads English", () => {

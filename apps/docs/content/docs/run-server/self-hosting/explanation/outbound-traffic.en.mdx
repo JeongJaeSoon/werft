@@ -16,7 +16,7 @@ The app does not single out services by name and refuse them. A known LLM servic
 - Metadata, loopback, link-local, multicast, reserved and unspecified addresses, and this installation's own addresses
 - Names that resolve to a mix of public and private addresses (`address_not_allowed`) and names that resolve to a private address (`resolves_to_private`). Write a private destination as an IP address and confirm it, and it opens as `private`.
 - The trace ingest address (`trace_collector_host`) and the package download addresses in the session rules (`packages_redirect_host`)
-- Addresses where Werft attaches a key or that it opens through a dedicated path: the address of a registered model connection, the Git host of a repository, the object store, a workspace MCP server and the package registries. These are reached only through the dedicated path. A model connection, a repository Git host and an MCP server cannot be added as allowed addresses. The public package registries, GitHub Packages and the object store are saved as allowed addresses with an "already open" notice only, and requests to them still take the dedicated path.
+- Addresses where Werft attaches a key or that it opens through a dedicated path: the address of a registered model connection, the Git host of a repository, the object store, a workspace MCP server and the package registries. These are reached only through the dedicated path. Adding one to the allowed addresses is not refused: it only shows an "already open" notice, and requests still take the dedicated path. A model connection address is the one [exception](/agents/network-access#credential-addresses).
 
 Requests a worker sends to Werft itself (the worker gateway and, when set, the trace ingest address) are open without registration. Worker Pods on Kubernetes have no DNS. Only when NetworkPolicy (`networkPolicy.enabled`, default `true`) is on and the cluster's CNI enforces it does a worker reach only ports `3128` and `3129` of the egress proxy. On a single server install, a worker sits on a dedicated network with no way out and meets only the egress proxy. The complete boundaries are in [execution backends and isolation](/run-server/self-hosting/explanation/isolation).
 
@@ -44,7 +44,7 @@ When you add an address in the console, the default is read-only (`GET`, `HEAD`,
 
 When a workspace admin turns on [public web reading](/agents/network-access#public-web-read), a public address that is not in the table also opens read only (`GET`, `HEAD`, `OPTIONS`) if it is reached by name. A request can still carry values out in its URL and headers, and that path opens to every public address. It is off by default.
 
-Calls to an LLM service through an allowed address do not go through a model connection (an internal litellm and so on), so they are not counted in Werft usage and cost. If you allow `api.github.com`, a session can call the GitHub API directly with its own token, and Werft's push policy and branch restrictions do not apply to those calls.
+Calls to an LLM service through an allowed address do not go through a model connection (an internal litellm and so on), so they are not counted in Werft usage and cost. If you allow `api.github.com`, private sessions and sessions of an agent with GitHub off can call the GitHub API directly with their own token, and Werft's push policy and branch restrictions do not apply to those calls. A shared session of an agent with GitHub on calls it with a [read-only GitHub App token](/integrations/github#session-github) even when you do not allow it, and a token of its own is removed on the way out.
 
 ## Traffic the system passes through for the agent [#brokered]
 
@@ -52,7 +52,7 @@ The container holds only a Werft token that works for that run. The egress proxy
 
 | Item | GitHub tools | MCP servers | Slack | Repository fetch and checkpoints |
 | --- | --- | --- | --- | --- |
-| Who starts it | The agent's `mcp__github__` tool calls | The agent's MCP tool calls | Session answers and notices | The worker (clone, fetch, LFS, checkpoint save and restore) |
+| Who starts it | The agent's `mcp__github__` tool calls, a `git push` in a shared session | The agent's MCP tool calls | Session answers and notices | The worker (clone, fetch, LFS, checkpoint save and restore) |
 | Where to | `api.github.com`, `github.com` (the registered address for GitHub Enterprise) | The server URL registered in the workspace | `slack.com`, `files.slack.com`, `hooks.slack.com` | The Git host of a registered repository, the object store bucket |
 | Path | Egress proxy `3129` → Werft server → GitHub | Egress proxy `3129` → MCP server | The server sends directly. | Egress proxy `3129` → target |
 | Who attaches the key | The server attaches the GitHub App installation token and acts under the App's name. | The egress proxy attaches the registered credential. | The server attaches the Slack token. | The egress proxy attaches the repository login, and the api signs each object store request. |
@@ -60,7 +60,7 @@ The container holds only a Werft token that works for that run. The egress proxy
 | On or off by default | Off. Connect the App and turn on the repository in the agent's **GitHub** tab. | Off. No server is registered. | Off. The Slack app must be installed. | Only registered repositories and the configured object store |
 | How an administrator turns it off | Turn off the repository switch in the **GitHub** tab or set the push policy to `deny`. | Delete the server or block it in [tool permissions](/agents/permissions). | Do not install the Slack app, or remove it. | Remove the repository from the agent. |
 
-GitHub tools work only within the permissions given to the App and the repositories turned on for the agent. Turning a repository switch on for the first time saves the push policy as `allow` ([GitHub integration](/integrations/github)). A `git push` inside a session does not reach the Git host of a registered repository. If another host is opened as an allowed address and the session holds a key, a push can reach it.
+GitHub tools work only within the permissions given to the App and the repositories turned on for the agent. Turning a repository switch on for the first time saves the push policy as `allow` ([GitHub integration](/integrations/github)). The Werft server takes a `git push` made in a shared session, [checks it](/integrations/github#git-push) and sends it in the App's name. A session has no way to push straight to the Git host of a registered repository. If another host is opened as an allowed address and the session holds a key, a push can reach it.
 
 When a workspace admin registers an [API connection](/agents/network-access#api-connections), its address opens. A workspace connection applies to every agent, and an agent connection to that agent only. A connection an agent admin registers [opens no new address](/agents/network-access#api-connection-addresses). The egress proxy adds the stored key only to requests whose HTTPS it inspects, and records one row for each request.
 

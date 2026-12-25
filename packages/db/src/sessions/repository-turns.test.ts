@@ -3,6 +3,7 @@ import { randomBytes } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import {
   GITHUB_CEILING_DEFAULT,
+  GITHUB_STAND_IN_NAMES,
   parseWorkspaceId,
   TURN_INPUT_WAIT_PARKED_REASON,
   TURN_INTERRUPTED_BEFORE_INPUT_REASON,
@@ -397,9 +398,10 @@ test("a session a person starts from a suggestion has the commands and values", 
     true,
     secretKey,
   );
-  expect(again.session_environment?.map((entry) => entry.source)).toEqual([
-    "repository_file",
-    "api_connection",
+  expect(again.session_environment?.map((entry) => entry.name)).toEqual([
+    "STAGE",
+    "SERVICE_KEY",
+    ...GITHUB_STAND_IN_NAMES,
   ]);
 });
 
@@ -449,14 +451,22 @@ test.each(["stays", "goes"] as const)(
     const { worker, claimed, input } = turn;
     expect(claimed.session_environment).toBeUndefined();
     expect(input.message).toBe("first input");
-    // Nor an API connection's stand-in, with a key to make one from.
+    // Nor an API connection's stand-in, with a key to make one from; only
+    // GitHub's, which read.
     const secretKey = SecretKey.fromHex(
       randomBytes(32).toString("hex"),
       "test",
     );
-    expect(
-      await claimRepositoryEnvironment(db, worker.scope, true, true, secretKey),
-    ).toEqual({});
+    const keyed = await claimRepositoryEnvironment(
+      db,
+      worker.scope,
+      true,
+      true,
+      secretKey,
+    );
+    expect(keyed.session_environment?.map(({ name }) => name)).toEqual([
+      ...GITHUB_STAND_IN_NAMES,
+    ]);
     const checkpoint = checkpointOf(sessionId, 0);
     await end(turn, input.turn_id, "failed", null, checkpoint);
     expect(await deliveries()).toEqual([]);

@@ -1,16 +1,17 @@
 import {
   formatSurfaceRef,
-  SLACK_EMOJI_SCOPE,
+  SLACK_FEATURES,
   type SlackEmojiAsk,
 } from "@werft-ai/contracts";
 import { type SQL, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { slackAppCanSql } from "./slack-app-features.ts";
 import { askedSession } from "./slack-request-marks.ts";
 
 /** Whether the `slack_apps` row `app` is told of an emoji put on a message. */
 export const hearsEmoji = (app: SQL) =>
-  sql`COALESCE(${SLACK_EMOJI_SCOPE} = ANY (${app}.bot_scopes), false)`;
+  slackAppCanSql(sql`${app}.bot_scopes`, SLACK_FEATURES.quick_asks);
 
 /** The message an emoji asked about, of the engagement row `e` it became. */
 export const emojiAboutTs = (e: SQL) =>

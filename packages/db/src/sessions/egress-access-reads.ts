@@ -150,6 +150,7 @@ export function createPostgresEgressAccessRead(
           requester_id: row.requesterId,
           connection_id: row.connectionId,
           connection_name: connectionName,
+          identity: row.identity as EgressRequestLine["identity"],
           key_level:
             row.keySubject === null
               ? "none"

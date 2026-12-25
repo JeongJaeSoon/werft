@@ -16,6 +16,7 @@ import {
   repositoryCeilingOf,
 } from "@werft-ai/contracts";
 import type {
+  AgentPushedBranches,
   GitHubGateStore,
   GitHubSettingsStore,
   GitHubWorkStore,
@@ -46,6 +47,7 @@ import {
   sessionPushStopped,
 } from "../sessions/index.ts";
 import { notDeleted } from "../soft-delete.ts";
+import { createPostgresAgentPushedBranches } from "./agent-pushed-branches.ts";
 
 /** A row a later image wrote in another shape reads all false; no row reads as the default. */
 function ceilingOf(stored: unknown): GitHubCeiling {
@@ -361,8 +363,10 @@ const sessionTarget = (sessionId: string) => ({
 export function createPostgresGitHubGateStore(
   db: Database,
   sessionHeld?: SessionHoldParticipation["sessionHeld"],
-): GitHubGateStore & GitHubWorkStore {
+): GitHubGateStore & GitHubWorkStore & AgentPushedBranches {
   return {
+    ...createPostgresAgentPushedBranches(db),
+
     async context(rawSessionId) {
       const sessionId = rawSessionId.toLowerCase();
       const [row] = await db

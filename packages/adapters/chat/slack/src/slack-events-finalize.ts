@@ -1,4 +1,3 @@
-import { SessionServiceError, type SurfaceAppLookup } from "@werft-ai/platform";
 import type { SlackAppService } from "./slack-app-service.ts";
 import type {
   SlackFinalizeResult,
@@ -22,7 +21,6 @@ export type SlackEventsFinalizeTarget = Pick<
  */
 export function createSlackEventsFinalize(deps: {
   apps: Pick<SlackAppService, "updateAgentAppManifest">;
-  agents: Pick<SurfaceAppLookup, "manifestAgent">;
   publicUrl: () => Promise<string | null>;
 }): (target: SlackEventsFinalizeTarget) => Promise<SlackFinalizeResult> {
   return async (target) => {
@@ -30,23 +28,10 @@ export function createSlackEventsFinalize(deps: {
     if (publicUrl === null) {
       return { finalized: false, warnings: [{ code: "events_url_unset" }] };
     }
-    const agent = await deps.agents.manifestAgent(
-      target.workspaceId,
-      target.agentId,
-    );
-    if (agent === null) {
-      throw new SessionServiceError("NOT_FOUND", "Resource not found");
-    }
     const { permissionsUpdated } = await deps.apps.updateAgentAppManifest(
       target.workspaceId,
       target.slackAppId,
-      {
-        name: agent.name,
-        botName: agent.slug,
-        description: agent.role,
-        language: agent.language,
-        eventsUrl: slackEventsUrl(publicUrl, target.agentId),
-      },
+      slackEventsUrl(publicUrl, target.agentId),
     );
     return {
       finalized: true,

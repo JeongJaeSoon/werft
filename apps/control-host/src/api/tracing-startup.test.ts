@@ -12,7 +12,6 @@ import { hashToken } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import { ambiguousPathGuard } from "./ambiguous-path.ts";
-import type { ConversationRuntimeConfig } from "./conversation-runtime.ts";
 import { startTelemetryIngest } from "./tracing-startup.ts";
 
 const ON = {
@@ -35,7 +34,7 @@ describe("startTelemetryIngest", () => {
 
   function start(
     settings: Parameters<typeof startTelemetryIngest>[0],
-    options: { conversationRuntime?: ConversationRuntimeConfig | null } = {},
+    options: { conversationRuntime?: boolean } = {},
   ) {
     const sink = new MemoryLogSink();
     const reads = { count: 0 };
@@ -50,7 +49,7 @@ describe("startTelemetryIngest", () => {
         db,
         logger: createLogger({ sinks: [sink] }),
         guard: ambiguousPathGuard({ warn: () => {} }),
-        conversationRuntime: options.conversationRuntime ?? null,
+        conversationRuntime: options.conversationRuntime ?? false,
         port: 0,
       },
     );
@@ -65,13 +64,15 @@ describe("startTelemetryIngest", () => {
 
   test("on, it listens, logs its port, and opens the conversation lane only with the runtime on", async () => {
     const bearer = ["runtime", "bearer", "ingest", "b".repeat(24)].join("-");
-    // In the token table, as the API puts its own bearers there at start.
-    await createPostgresConversationRuntimeTokenStore(db).adoptEnv(
-      [hashToken(bearer)],
-      new Date(),
-    );
+    await createPostgresConversationRuntimeTokenStore(db).enroll({
+      tokenHash: hashToken(bearer),
+      seat: "runtime-0",
+      runtimeId: crypto.randomUUID(),
+      via: { kind: "socket" },
+      now: new Date(),
+    });
     const answers: number[] = [];
-    for (const conversationRuntime of [{ tokens: [bearer] }, null]) {
+    for (const conversationRuntime of [true, false]) {
       const { listener: started, records } = start(parseTracingSettings(ON), {
         conversationRuntime,
       });

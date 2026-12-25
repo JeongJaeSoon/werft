@@ -1,7 +1,8 @@
 import {
   SLACK_BINDING_LIST_LIMIT,
-  SLACK_EMOJI_SCOPE,
+  SLACK_FEATURES,
   type SlackFinalizeWarning,
+  slackAppCan,
   type UserLocale,
 } from "@werft-ai/contracts";
 import type {
@@ -208,7 +209,7 @@ export function createSlackWelcome(deps: {
         workspaceId,
         agentId,
         agentName: found.agentName,
-        emoji: app.botScopes?.includes(SLACK_EMOJI_SCOPE) === true,
+        emoji: slackAppCan(app, SLACK_FEATURES.quick_asks),
         slackAppId: app.id,
         installationId: home.installationId,
         homeBindingId: home.id,

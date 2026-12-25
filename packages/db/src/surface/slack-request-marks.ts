@@ -1,4 +1,5 @@
 import {
+  SLACK_FEATURES,
   type SlackStatusEmoji,
   UNFINISHED_TURN_STATUSES,
 } from "@werft-ai/contracts";
@@ -20,6 +21,7 @@ import {
 import { sqlLiterals } from "../sql-literals.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { stopCovers } from "./emergency-stop-hold.ts";
+import { slackAppCanSql } from "./slack-app-features.ts";
 
 // The one emoji on a message that asked for work: what it should be is read
 // from where the work stands now, never from the events that led there, so a
@@ -46,9 +48,6 @@ export type SlackRequestMarkDue = {
   /** The work it was asked for is over: what goes on now stays. */
   final: boolean;
 };
-
-/** The bot scope an app puts an emoji on with; one without it holds no mark. */
-const REACTIONS_WRITE = "reactions:write";
 
 /**
  * Has the message that asked `askTs` show where its work stands from here on:
@@ -77,7 +76,7 @@ export async function openSlackRequestMark(
     JOIN slack_installations i ON i.app_id = a.app_id
       AND i.team_id = ${ask.teamId} AND i.status = 'verified'
     WHERE a.agent_id = ${ask.agentId}::uuid
-      AND ${REACTIONS_WRITE} = ANY (a.bot_scopes)
+      AND ${slackAppCanSql(sql`a.bot_scopes`, SLACK_FEATURES.reactions)}
     LIMIT 1
     ON CONFLICT (agent_id, team_id, channel_id, ts) DO UPDATE
       SET ask_ts = EXCLUDED.ask_ts, settled_at = NULL, tries = 0,

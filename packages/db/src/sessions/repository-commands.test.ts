@@ -341,6 +341,8 @@ test("old workers receive no values, only a note, and a stale fence gets neither
 test("a workspace connection reaches the session as its stand-in once it has a key", async () => {
   const secretKey = SecretKey.fromHex(randomBytes(32).toString("hex"), "test");
   await db.delete(schema.repositoryConfigs);
+  // With GitHub on, the session has GitHub's own stand-ins too.
+  await db.update(schema.agents).set({ githubEnabled: false });
   const [connection] = await db.select().from(schema.apiConnections);
   if (!connection) throw new Error("missing seed");
   const { id: connectionId, workspaceId } = connection;

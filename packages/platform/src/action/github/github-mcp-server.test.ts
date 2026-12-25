@@ -20,6 +20,7 @@ import {
   createAuthorizationPolicy,
 } from "../../access-control/policy.ts";
 import {
+  GitHubCallError,
   type GitHubGate,
   GitHubGateError,
   type GitHubWork,
@@ -187,6 +188,12 @@ function harness(state: Partial<GitHubMcpSessionState> = {}) {
     getRepository: unused,
     itemState: unused,
     getBranchHead: unused,
+    hasBranch: async (branch) => {
+      if (branch === "unreadable") {
+        throw new GitHubCallError("branch read", 502, "req-9");
+      }
+      return branch === "topic";
+    },
     readTree: unused,
     readBlob: unused,
     findPullRequestForBranch: unused,
@@ -1112,6 +1119,24 @@ describe("a session under the agent's settings", () => {
     });
   });
 
+  test("a workflow refused for its branch tells the agent why and who can start it", async () => {
+    const h = under({ github: github({ actions: true }) });
+    h.control.gateRefusal = "pushed_ref_refused";
+    for (const [tool, args] of [
+      ["dispatch_workflow", { workflow: "ci.yml", ref: "release/1" }],
+      ["rerun_workflow", { run_id: 7 }],
+    ] as const) {
+      expect(payload(await h.call(tool, args)).body.refusal).toMatchObject({
+        details: {
+          reason_code: "pushed_ref_refused",
+          hint: expect.stringMatching(
+            /^An agent has pushed to this branch.*ask a person to start it on GitHub$/,
+          ),
+        },
+      });
+    }
+  });
+
   test("submit_review cleans the body, and a moved head is a stale_commit refusal with no review sent", async () => {
     const h = under({ github: github({ review: true }) });
     const ok = payload(
@@ -1845,6 +1870,7 @@ describe("attach_repository", () => {
           details: {
             reason_code: "repository_not_allowed",
             receipt_id: "receipt-1",
+            hint: expect.any(String),
           },
         },
       },
@@ -1900,6 +1926,54 @@ describe("attach_repository", () => {
     });
     expect(h.attachmentStore.rows.get("docs")?.attemptId).toBe("att_1");
     expect(h.attachmentStore.requests).toEqual(["req-1"]);
+  });
+
+  test("the branch the person named is said to be there, not there or not read, and nothing is said of it before the repository is attached", async () => {
+    const h = harness();
+    const said = async (repository: string, branch: string) =>
+      payload(
+        await h.call("attach_repository", {
+          repository_id: repository,
+          requested_branch: branch,
+        }),
+      ).body.result as Record<string, unknown>;
+    for (const [name, exists] of [
+      ["topic", true],
+      ["gone", false],
+      ["unreadable", null],
+    ] as const) {
+      expect((await said("app", name)).requested_branch).toEqual({
+        name,
+        exists,
+      });
+    }
+    // Read with the token a fetch gets, for that repository alone.
+    expect(h.works).toMatchObject(
+      Array.from({ length: 3 }, () => ({
+        purpose: "clone",
+        repositoryId: "app",
+      })),
+    );
+    const pending = await said("docs", "topic");
+    expect(pending.status).toBe("pending");
+    expect(pending).not.toHaveProperty("requested_branch");
+    expect(h.works).toHaveLength(3);
+  });
+
+  test("another repository than the one the person named is refused by the platform", async () => {
+    const h = harness();
+    const answer = payload(
+      await h.call("attach_repository", {
+        repository_id: "docs",
+        requested_repository: "acme/docs-api",
+      }),
+    );
+    expect(answer.body.refusal).toMatchObject({
+      code: "not_the_requested_repository",
+      by: "platform",
+      retryable: false,
+    });
+    expect(h.attachmentStore.rows.size).toBe(0);
   });
 
   test("a repository already attached answers final at once", async () => {

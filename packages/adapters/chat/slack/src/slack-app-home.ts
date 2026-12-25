@@ -2,7 +2,8 @@ import {
   DEFAULT_USER_LOCALE,
   SLACK_BINDING_LIST_LIMIT,
   SLACK_EMOJI_GUIDE,
-  SLACK_EMOJI_SCOPE,
+  SLACK_FEATURES,
+  slackAppCan,
   type UserLocale,
 } from "@werft-ai/contracts";
 import type {
@@ -229,7 +230,7 @@ export function createSlackAppHomeHandler(deps: {
         botUserId: resolved.botUserId,
         channelIds,
         settingsUrl: deps.settingsUrl(agentId),
-        emoji: app?.botScopes?.includes(SLACK_EMOJI_SCOPE) === true,
+        emoji: slackAppCan(app ?? {}, SLACK_FEATURES.quick_asks),
       }),
     });
   };
