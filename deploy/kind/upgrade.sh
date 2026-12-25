@@ -405,23 +405,10 @@ if [ -n "$FROM_RELEASE" ]; then
     echo "$verdict" | jq -e '.verdict == "proceed" and .affected == []' >/dev/null ||
       fail "upgrade-check did not say proceed with nothing to approve"
   }
-  # console <method> <path> [body]: as the signed-in first owner.
-  console() {
-    local answered
-    answered="$(curl -sS --fail-with-body --max-time 10 -X "$1" "http://127.0.0.1:${console_port:-$API_PORT}$2" -H @"${auth}.approve" \
-      -H "Idempotency-Key: $(openssl rand -hex 16)" ${3:+-H 'Content-Type: application/json' -d "$3"})" ||
-      { echo "$1 $2: ${answered}" >&2; return 1; }
-    printf '%s\n' "$answered"
-  }
+  console() { kind_console "${console_port:-$API_PORT}" "$@"; }
   # A forward to a Pod replaced since it was opened answers nothing.
   open_api
-  agent="$(console GET /v1/agents | jq -r --arg r "$KIND_RELEASE_ID" '.. | objects | select(.active_release_id? == $r) | .id')"
-  [[ "$agent" =~ ^[0-9a-f-]{36}$ ]] || fail "the checks' agent was not found: '${agent}'"
-  console PUT "/v1/agents/${agent}/dm/settings" '{"dm_enabled":true}' >/dev/null
-  # On is reached from shadow only.
-  for mode in shadow on; do
-    console POST "/v1/agents/${agent}/slack/notice/rollout" "{\"rollout\":\"${mode}\"}" >/dev/null
-  done
+  kind_dm_agent "$API_PORT"
   runtime_pods() {
     k get pods -l app.kubernetes.io/component=conversation-runtime -o json |
       jq -r '.items[] | select(.metadata.deletionTimestamp == null) | "\(.metadata.name) \(.spec.containers[0].image)"' | sort

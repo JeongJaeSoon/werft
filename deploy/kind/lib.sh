@@ -121,6 +121,30 @@ kind_worker_namespace() {
     -o jsonpath='{.spec.template.spec.containers[0].env[?(@.name=="EXECUTION_K8S_NAMESPACE")].value}'
 }
 
+# kind_console <port> <method> <path> [body]: the api on that local port, asked
+# as the first owner signed in (kind_release_key's ${auth}.approve).
+kind_console() {
+  local answered
+  answered="$(curl -sS --fail-with-body --max-time 10 -X "$2" "http://127.0.0.1:$1$3" -H @"${auth:?}.approve" \
+    -H "Idempotency-Key: $(openssl rand -hex 16)" ${4:+-H 'Content-Type: application/json' -d "$4"})" ||
+    { echo "$2 $3: ${answered}" >&2; return 1; }
+  printf '%s\n' "$answered"
+}
+
+# kind_dm_agent <port>: sets agent to the checks' agent, with its one-to-one
+# conversations on. kind has no Slack, so a DM on the web is how a check there
+# has the conversation runtimes run a turn.
+kind_dm_agent() {
+  local mode
+  agent="$(kind_console "$1" GET /v1/agents | jq -r --arg r "$KIND_RELEASE_ID" '.. | objects | select(.active_release_id? == $r) | .id')"
+  [[ "$agent" =~ ^[0-9a-f-]{36}$ ]] || fail "the checks' agent was not found: '${agent}'"
+  kind_console "$1" PUT "/v1/agents/${agent}/dm/settings" '{"dm_enabled":true}' >/dev/null
+  # On is reached from shadow only.
+  for mode in shadow on; do
+    kind_console "$1" POST "/v1/agents/${agent}/slack/notice/rollout" "{\"rollout\":\"${mode}\"}" >/dev/null
+  done
+}
+
 # out_of_mesh <namespace> <pod>: fails unless the Pod has no istio-proxy or
 # istio-init container (1.31 and later inject the proxy as a native sidecar)
 # and carries both labels that keep it out.
