@@ -503,6 +503,11 @@ export function buildSdkOptions(
     ) {
       return {};
     }
+    // A judged refusal goes back to the model with its reason, and the
+    // engine asks a person itself once they keep coming (`refusedAtLimit`).
+    // One its check gave no verdict on, the engine never asks about.
+    const classifier = classifierOf(input.reason);
+    if (classifier.verdict === "blocked") return {};
     // The engine holds the refusal until this returns, and the model hears
     // of it only then: until then the call waits on a person.
     ledger.refusalWaiting(input.tool_use_id, input.agent_id);
@@ -512,7 +517,7 @@ export function buildSdkOptions(
       signal,
       tool,
       toolUseId: input.tool_use_id,
-      classifier: classifierOf(input.reason),
+      classifier,
     });
     if (decision.behavior === "deny" && decision.interrupt === true) {
       // Set aside for a park, not refused by anyone. The refusal is held
