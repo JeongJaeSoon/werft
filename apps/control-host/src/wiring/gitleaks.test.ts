@@ -16,7 +16,9 @@ import type { ScheduledCheck } from "@werft-ai/platform";
 import {
   GITLEAKS_CONFIG,
   GITLEAKS_MAX_CONCURRENT,
+  gitleaksPushScanner,
   gitleaksScanner,
+  GITLEAKS_TEXT_PREFIX as PREFIX,
   GITLEAKS_TEXT_PREFIX_LINES as SHIFT,
 } from "./gitleaks.ts";
 
@@ -50,11 +52,139 @@ const alive = (pid: number) => {
   }
 };
 
+describe("gitleaksPushScanner", () => {
+  const onDisk = (name: string, content: string | Uint8Array) => {
+    const from = join(dir, name);
+    writeFileSync(from, content);
+    return from;
+  };
+  const inMinute = () => Date.now() + 60_000;
+
+  test("reads each file past its first bytes, also one that is not text, and says on which lines", async () => {
+    const seen = join(dir, "push-seen");
+    const entry = (at: number, line: number, end: string) =>
+      `{"RuleID":"r${at}","File":"%s/tree/${at}/f","StartLine":${line + SHIFT}${end}}`;
+    const executable = fake(
+      [
+        `for a in "$@"; do printf '%s\\n' "$a"; done >${seen}.argv`,
+        `/bin/cat "$PWD/tree/0/f" >${seen}.0`,
+        `printf '[${entry(0, 2, `,"EndLine":${3 + SHIFT}`)},${entry(1, 1, "")}]' "$PWD" "$PWD"`,
+      ].join("\n"),
+    );
+    const root = scratch();
+    const zipped = Buffer.from([0x50, 0x4b, 3, 4, 0, 10, 0xff, 10, 1]);
+    const result = await gitleaksPushScanner({
+      executable,
+      scratchRoot: root,
+    }).scan(
+      [
+        { from: onDisk("0", zipped), path: "a/data.bin" },
+        { from: onDisk("1", "one\ntwo\n"), path: "go.sum" },
+      ],
+      inMinute(),
+    );
+    expect(result).toEqual({
+      kind: "scanned",
+      findings: [
+        { at: 0, rule: "r0", line: 2, lastLine: 3 },
+        // With no end told, to the end of the file.
+        { at: 1, rule: "r1", line: 1, lastLine: 3 },
+      ],
+    });
+    expect(readFileSync(`${seen}.0`)).toEqual(Buffer.concat([PREFIX, zipped]));
+    const argv = readFileSync(`${seen}.argv`, "utf8").split("\n");
+    expect(argv).toContain("--ignore-gitleaks-allow");
+    expect(argv).toContain("--redact");
+    expect(readdirSync(root)).toEqual([]);
+  });
+
+  /** Finds TOKEN in the first 100,000 bytes of each copy, as one read has them. */
+  const reading = fake(
+    [
+      "sep='['",
+      'for f in "$PWD"/tree/*/f; do',
+      '  for n in $(/usr/bin/head -c 100000 "$f" | /usr/bin/grep -an TOKEN | /usr/bin/cut -d: -f1); do',
+      `    printf '%s{"RuleID":"a","File":"%s","StartLine":%s,"EndLine":%s}' "$sep" "$f" "$n" "$n"`,
+      "    sep=,",
+      "  done",
+      "done",
+      `[ "$sep" = '[' ] && printf '['`,
+      "printf ']'",
+    ].join("\n"),
+  );
+  const read = async (from: string) => {
+    const result = await gitleaksPushScanner({
+      executable: reading,
+      scratchRoot: scratch(),
+    }).scan([{ from, path: "a" }], inMinute());
+    if (result.kind === "failed") throw new Error(result.reason);
+    return [...result.findings].sort((a, b) => a.line - b.line);
+  };
+  const onLines = (...lines: number[]) =>
+    lines.map((line) => ({ at: 0, rule: "a", line, lastLine: line }));
+
+  test("a long file is read to its end, also across the ends of its pieces, each place once", async () => {
+    const bytes = Buffer.from(`${"x".repeat(99)}\n`.repeat(2_000));
+    const at = [3, 57_342, 65_534, 114_686, 122_878, 199_990];
+    for (const offset of at) bytes.write("TOKEN", offset);
+    const lines = at.map((offset) => Math.floor(offset / 100) + 1);
+    expect(await read(onDisk("long", bytes))).toEqual(onLines(...lines));
+  });
+
+  test("a file in UTF-16 is read as its text, with or without a mark", async () => {
+    for (const mark of ["\ufeff", ""]) {
+      const text = `${mark}one\n두 줄\nTOKEN\n`;
+      const little = Buffer.from(text, "utf16le");
+      const big = Buffer.from(text, "utf16le").swap16();
+      expect(await read(onDisk("little", little))).toEqual(onLines(3));
+      expect(await read(onDisk("big", big))).toEqual(onLines(3));
+    }
+  });
+
+  test("answers nothing found only for a scan that ended", async () => {
+    const files = [{ from: onDisk("a", "x"), path: "a" }];
+    const scan = (body: string, deadline: number, timeoutMs?: number) =>
+      gitleaksPushScanner({
+        executable: fake(body),
+        scratchRoot: scratch(),
+        ...(timeoutMs === undefined ? {} : { timeoutMs }),
+      }).scan(files, deadline);
+    expect(await scan("printf '[]'", inMinute())).toEqual({
+      kind: "scanned",
+      findings: [],
+    });
+    expect(await scan("printf '[]'", Date.now())).toMatchObject({
+      kind: "failed",
+      reason: "timeout",
+    });
+    expect(await scan("/bin/sleep 5", Date.now() + 300)).toMatchObject({
+      kind: "failed",
+      reason: "timeout",
+    });
+    expect(await scan("/bin/sleep 5", inMinute(), 300)).toMatchObject({
+      kind: "failed",
+      reason: "timeout",
+    });
+    expect(await scan("exit 1", inMinute())).toMatchObject({
+      reason: "tool_failed",
+    });
+    expect(
+      await gitleaksPushScanner({
+        executable: fake("printf '[]'"),
+        scratchRoot: scratch(),
+      }).scan([{ from: join(dir, "gone"), path: "a" }], inMinute()),
+    ).toMatchObject({ reason: "tool_failed" });
+  });
+});
+
 describe("gitleaksScanner", () => {
   // h2non/filetype reads up to byte 32773 (the ISO 9660 mark). Only the image
   // smoke runs the real executable, so the unit tests pin the length.
   test("the text prefix reaches past the deepest byte filetype reads", () => {
-    expect(SHIFT).toBeGreaterThan(32_773);
+    expect(PREFIX.byteLength).toBeGreaterThan(32_773);
+    expect(PREFIX.toString().trim()).toBe("");
+    expect(PREFIX.toString().split("\n")).toHaveLength(SHIFT + 1);
+    expect(PREFIX.at(-1)).toBe(0x0a);
   });
 
   test("scans our copy with our config, our ignore path and no environment", async () => {
@@ -119,7 +249,7 @@ describe("gitleaksScanner", () => {
     expect(readFileSync(`${seen}.files`, "utf8")).toBe("./0/f\n./1/f\n");
     // Text is read past filetype's sniff, so no leading magic can skip it.
     expect(readFileSync(`${seen}.copied`, "utf8")).toBe(
-      `${"\n".repeat(SHIFT)}echo run\n\nexport X=1\n`,
+      `${PREFIX}echo run\n\nexport X=1\n`,
     );
     const env = readFileSync(`${seen}.env`, "utf8");
     expect(env).not.toContain("WERFT_GITLEAKS_TEST_INHERITED");

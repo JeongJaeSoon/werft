@@ -456,6 +456,8 @@ function reasonOf(outcome: Extract<PushOutcome, { state: "failed" }>): string {
     ({ commit, problems }) => `${commit.slice(0, 12)} (${problems.join(", ")})`,
   );
   return [
+    // Where first: what the agent looks for in a long line.
+    ...(files.length === 0 ? [] : [`files: ${files.join(", ")}`]),
     reasonCode === undefined ? message : `${message} (${reasonCode})`,
     ...commits,
   ].join("; ");

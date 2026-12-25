@@ -1,4 +1,4 @@
-import { randomBytes } from "node:crypto";
+import { mint, WIRE_VALUES } from "@werft-ai/system";
 import {
   type CatalogConnection,
   connectionOf,
@@ -14,7 +14,7 @@ import { hashToken } from "../token-hash.ts";
 import type { SessionTitleStore } from "./ports/session-title-store.ts";
 import { deriveSessionTitle } from "./session-title.ts";
 
-export const TITLE_TOKEN_PREFIX = "wet_";
+export const TITLE_TOKEN_PREFIX = WIRE_VALUES.titleToken.prefix;
 // Long enough for one short Messages call through the proxy, short enough
 // that a request whose API died mid-call stops authorizing soon after.
 const TITLE_TOKEN_TTL_MS = 2 * 60_000;
@@ -80,7 +80,7 @@ export function createSessionTitler(deps: {
       sessionId: string;
       attemptId: string;
     }): Promise<"applied" | "kept" | "skipped"> {
-      const token = `${TITLE_TOKEN_PREFIX}${randomBytes(32).toString("base64url")}`;
+      const token = mint("titleToken");
       const tokenHash = hashTitleToken(token);
       let issued: Awaited<ReturnType<SessionTitleStore["issueAtomic"]>>;
       try {
