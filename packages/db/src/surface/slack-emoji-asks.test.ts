@@ -17,6 +17,10 @@ import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { makeFixtureRelease, sessionPinColumns } from "../testing/spec-pins.ts";
 import { createPostgresSlackEmojiStore } from "./slack-emoji-asks.ts";
+import {
+  openSlackRequestMark,
+  slackRequestMarksDue,
+} from "./slack-request-marks.ts";
 
 const TEAM = "T0EMOJI";
 const CHANNEL = "C0EMOJI";
@@ -131,6 +135,80 @@ describe("the agents an emoji in a channel could be for", () => {
         [on, true],
       ]),
     );
+  });
+});
+
+describe("the emoji on a message a turn is to answer", () => {
+  /** A message an agent with the scope was asked by, its turn as given. */
+  async function askedOf(turn: {
+    state: "decided" | "no_decision";
+    decision: "reply" | "spawn_task" | null;
+    givenUp: boolean;
+  }) {
+    const agentId = await inChannel({ scopes: ["reactions:write"] });
+    const conversationId = randomUUID();
+    const topicId = randomUUID();
+    const turnId = randomUUID();
+    await db.transaction(async (tx) => {
+      await tx.execute(sql`SET LOCAL session_replication_role = replica`);
+      await tx.execute(sql`
+        INSERT INTO conversations (id, workspace_id, agent_id, kind, team_id, channel_id)
+        VALUES (${conversationId}, ${workspaceId}, ${agentId}, 'channel', ${TEAM}, ${CHANNEL})`);
+      await tx.execute(sql`
+        INSERT INTO conversation_topics (id, workspace_id, agent_id,
+          conversation_id, conversation_kind, slack_team_id, slack_channel_id,
+          slack_thread_ts)
+        VALUES (${topicId}, ${workspaceId}, ${agentId}, ${conversationId},
+          'channel', ${TEAM}, ${CHANNEL}, ${THREAD})`);
+      await tx.execute(sql`
+        INSERT INTO conversation_turns (id, workspace_id, agent_id,
+          conversation_id, topic_id, origin, state, requester_kind,
+          requester_id, decision, decision_reason, answer_text, ended_at,
+          given_up_at)
+        VALUES (${turnId}, ${workspaceId}, ${agentId}, ${conversationId},
+          ${topicId}, 'm2', ${turn.state}, 'user', ${randomUUID()},
+          ${turn.decision}, ${turn.decision === null ? null : "asked"},
+          ${turn.decision === "reply" ? "Here it is." : null}, now(),
+          ${turn.givenUp ? sql`now()` : null})`);
+      await tx.execute(sql`
+        INSERT INTO conversation_engagements (workspace_id, agent_id, team_id,
+          channel_id, ts, kind, conversation_turn_id)
+        VALUES (${workspaceId}, ${agentId}, ${TEAM}, ${CHANNEL}, ${THREAD},
+          'mention', ${turnId})`);
+      await openSlackRequestMark(tx, {
+        workspaceId,
+        agentId,
+        teamId: TEAM,
+        channelId: CHANNEL,
+        askTs: THREAD,
+      });
+    });
+    return slackMark(agentId);
+  }
+  const slackMark = async (agentId: string) =>
+    (await slackRequestMarksDue(db, 100)).find(
+      (mark) => mark.agentId === agentId,
+    );
+
+  test.each(["reply", "spawn_task"] as const)(
+    "a %s on its way shows it is at work; one an emergency stop gave up shows nothing more",
+    async (decision) => {
+      const turn = { state: "decided", decision } as const;
+      expect(await askedOf({ ...turn, givenUp: false })).toMatchObject({
+        wanted: "eyes",
+        final: false,
+      });
+      expect(await askedOf({ ...turn, givenUp: true })).toMatchObject({
+        wanted: "none",
+        final: true,
+      });
+    },
+  );
+
+  test("nor does one given up before it decided", async () => {
+    expect(
+      await askedOf({ state: "no_decision", decision: null, givenUp: true }),
+    ).toMatchObject({ wanted: "none", final: true });
   });
 });
 

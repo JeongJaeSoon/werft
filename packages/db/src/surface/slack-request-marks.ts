@@ -142,6 +142,11 @@ const emojiOf = (state: SQL) => sql`CASE
   WHEN ${state} = 'needs_input' OR ${state} = 'waiting:0:slack_reply' THEN ${HAND}
   ELSE ${EYES} END`;
 
+// An emergency stop gave the turn up with its answer not posted.
+const GIVEN_UP = sql.raw(
+  "(marks.given_up AND marks.said IS DISTINCT FROM 'sent')",
+);
+
 /**
  * The marks `m` that `which` takes, each with the emoji its work is at now
  * (`wanted`) and whether that changes no more (`final`). A turn with no session
@@ -156,7 +161,7 @@ export const marksAsTheyStand = (db: Database, which: SQL) => sql`
         ELSE CASE WHEN marks.asked_turn IN (${UNFINISHED})
           THEN ${EYES} ELSE ${STUCK} END END
       WHEN marks.session_id IS NOT NULL THEN ${emojiOf(sql`marks.state`)}
-      WHEN marks.turn_state = 'voided_by_delete' THEN ${NONE}
+      WHEN ${GIVEN_UP} OR marks.turn_state = 'voided_by_delete' THEN ${NONE}
       WHEN marks.turn_state = 'no_decision' AND marks.said IS NOT NULL
         THEN ${STUCK}
       WHEN marks.turn_state = 'decided' THEN CASE
@@ -178,7 +183,7 @@ export const marksAsTheyStand = (db: Database, which: SQL) => sql`
         OR (marks.state LIKE 'idle:%' AND marks.state NOT LIKE '%:cut')
         OR (marks.created_at < now() - make_interval(days => ${LEFT_DAYS})
           AND ${emojiOf(sql`marks.state`)} IN (${NONE}, ${STUCK}))
-      ELSE marks.turn_state = 'voided_by_delete'
+      ELSE ${GIVEN_UP} OR marks.turn_state = 'voided_by_delete'
         OR (marks.turn_state = 'no_decision' AND marks.said IS NOT NULL)
         OR (marks.turn_state = 'decided' AND (
           marks.said IN ('sent', 'failed', 'voided_by_delete')
@@ -190,6 +195,7 @@ export const marksAsTheyStand = (db: Database, which: SQL) => sql`
       m.installation_id, m.team_id, m.channel_id, m.ts, m.ask_ts,
       m.shown, m.placed, m.tries, m.next_at, m.created_at, e.session_id,
       ct.id AS conversation_turn_id, ct.state AS turn_state, ct.decision,
+      ct.given_up_at IS NOT NULL AS given_up,
       (SELECT o.status FROM slack_outbox o
         WHERE o.conversation_turn_id = ct.id
         ORDER BY o.seq DESC LIMIT 1) AS said,
