@@ -145,7 +145,8 @@ async function refusedRuns(
   await store().pause(stopped.id, "person");
   const scheduled = await stoppedWithRun(s, { manual: false, state: "open" });
   const over = await stoppedWithRun(s, { manual: true, state: "ended" });
-  const deleted = await routineOf(s);
+  // Its open run is no other routine's either.
+  const deleted = await stoppedWithRun(s, { manual: true, state: "open" });
   await store().remove(deleted.id);
   await makeFixtureRelease(db, { workspaceId: s.workspaceId });
   const [other] = (
