@@ -719,9 +719,7 @@ const {
   api: slackBotApi,
   join: slackJoin,
   welcome: slackWelcome,
-  startChannels: slackStartChannels,
-  threads: slackThreads,
-  postTexts: slackPostTexts,
+  ...slackLookups
 } = wireSlackBot({
   ...slackReads,
   bindings: surfaceBindingStore,
@@ -772,7 +770,7 @@ const sessions = createSessionService({
   catalog,
   releases: { ...agents, ...newSessionGitHubReaders(db) },
   extensions: extensionDeps,
-  slackChannels: slackStartChannels,
+  slackChannels: slackLookups.startChannels,
   callerLimits: createPostgresCallerLimitGate(db, logger),
   launchable: (spec) => launchableKind(spec.runtime.kind),
   limits: installationConfig.sessionLimits,
@@ -830,18 +828,16 @@ const conversationConsole = conversationConsoleRoutes({
   authorization,
   agents: agentStore,
   catalog,
-  postTexts: slackPostTexts,
-  startChannels: slackStartChannels,
+  ...slackLookups,
   ...inboxNotices,
 });
 const agentSettings = agentSettingRoutes({
   db,
   authorization,
   agents: agentStore,
-  routineThreads: slackThreads,
+  ...slackLookups,
   channelMembers: slackChannelMembers,
   channelSharing: slackChannelKinds,
-  startChannels: slackStartChannels,
   slackBindings,
   slackApps: slackStores.apps,
   catalog,
@@ -1770,7 +1766,7 @@ const conversationReadToolStore = createPostgresConversationReadToolStore(db);
 const conversationReads = wireConversationReads({
   store: conversationReadToolStore,
   db,
-  threads: slackThreads,
+  threads: slackLookups.threads,
   door: slackChannelMembers,
   events: sessionReader,
   gate: github,
@@ -2094,7 +2090,7 @@ const auth = {
 const slackPresses = wireSlackPresses({
   ...proposalStarts,
   sharing: slackChannelKinds,
-  startChannels: slackStartChannels,
+  startChannels: slackLookups.startChannels,
   signingSecrets: slackSigningSecrets,
   gate: slackEventsGateOf(installationConfig),
   db,

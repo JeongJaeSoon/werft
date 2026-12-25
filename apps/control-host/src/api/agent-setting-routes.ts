@@ -74,7 +74,7 @@ export function agentSettingRoutes(deps: {
   db: Parameters<typeof createPostgresMemoryAccessStore>[0];
   authorization: AuthorizationPolicy;
   agents: Pick<AgentStore, "get">;
-  routineThreads: RoutineThreadFinder;
+  threads: RoutineThreadFinder;
   channelMembers: ChannelMemberCheckable;
   channelSharing: ChannelSharingReadable;
   startChannels: SessionStartChannels;
@@ -117,7 +117,7 @@ export function agentSettingRoutes(deps: {
     bindings: createPostgresSurfaceBindingStore(db),
     github: createPostgresAgentGitHubStore(db),
     workspaceMcp: createPostgresAgentWorkspaceMcpStore(db),
-    threads: deps.routineThreads,
+    threads: deps.threads,
     members: deps.channelMembers,
     channelNames: channelNameGate(deps.startChannels),
     sharingOf,
