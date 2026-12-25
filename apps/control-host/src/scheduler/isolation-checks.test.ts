@@ -269,6 +269,10 @@ test("a slot that says nothing is waited on for two minutes, then closes the gat
     reasonCodes: ["probe_unreadable"],
     verdict: "unproven",
   });
+  // Told of once, however long the Pod runs on.
+  const after = rows.length;
+  await tick(1);
+  expect(rows).toHaveLength(after);
   expect(state.removed).toEqual([]);
 });
 
