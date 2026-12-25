@@ -157,7 +157,7 @@ export const personalMcpJa: Record<keyof typeof personalMcpKo, string> = {
   "personalMcp.consent.use":
     "自分のアカウントは、DM と「自分だけ」のセッションでのみ使います。",
   "personalMcp.consent.audit":
-    "プライマリオーナーは、理由を書いて監査閲覧でこれらのセッションの会話を読めます。",
+    "プライマリーオーナーは、理由を書いて監査閲覧でこれらのセッションの会話を読めます。",
   "personalMcp.consent.results":
     "自分のアカウントでツールが取得した内容は、監査閲覧でも表示されません。ただし、エージェントが回答やツールの入力に書き写した内容は表示されます。",
   "personalMcp.consent.leave":

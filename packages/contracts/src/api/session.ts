@@ -17,7 +17,6 @@ import { taskClosedReasonSchema } from "../domain/task.ts";
 import { unconfirmedWorkSchema } from "../domain/unconfirmed-work.ts";
 import {
   agentIdSchema,
-  agentReleaseIdSchema,
   pageSchema,
   receiptIdSchema,
   requestIdSchema,
