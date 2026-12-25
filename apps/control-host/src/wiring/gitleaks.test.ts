@@ -98,6 +98,49 @@ describe("gitleaksPushScanner", () => {
     expect(readdirSync(root)).toEqual([]);
   });
 
+  /** Finds TOKEN in the first 100,000 bytes of each copy, as one read has them. */
+  const reading = fake(
+    [
+      "sep='['",
+      'for f in "$PWD"/tree/*/f; do',
+      '  for n in $(/usr/bin/head -c 100000 "$f" | /usr/bin/grep -an TOKEN | /usr/bin/cut -d: -f1); do',
+      `    printf '%s{"RuleID":"a","File":"%s","StartLine":%s,"EndLine":%s}' "$sep" "$f" "$n" "$n"`,
+      "    sep=,",
+      "  done",
+      "done",
+      `[ "$sep" = '[' ] && printf '['`,
+      "printf ']'",
+    ].join("\n"),
+  );
+  const read = async (from: string) => {
+    const result = await gitleaksPushScanner({
+      executable: reading,
+      scratchRoot: scratch(),
+    }).scan([{ from, path: "a" }], inMinute());
+    if (result.kind === "failed") throw new Error(result.reason);
+    return [...result.findings].sort((a, b) => a.line - b.line);
+  };
+  const onLines = (...lines: number[]) =>
+    lines.map((line) => ({ at: 0, rule: "a", line, lastLine: line }));
+
+  test("a long file is read to its end, also across the ends of its pieces, each place once", async () => {
+    const bytes = Buffer.from(`${"x".repeat(99)}\n`.repeat(2_000));
+    const at = [3, 57_342, 65_534, 114_686, 122_878, 199_990];
+    for (const offset of at) bytes.write("TOKEN", offset);
+    const lines = at.map((offset) => Math.floor(offset / 100) + 1);
+    expect(await read(onDisk("long", bytes))).toEqual(onLines(...lines));
+  });
+
+  test("a file in UTF-16 is read as its text, with or without a mark", async () => {
+    for (const mark of ["\ufeff", ""]) {
+      const text = `${mark}one\n두 줄\nTOKEN\n`;
+      const little = Buffer.from(text, "utf16le");
+      const big = Buffer.from(text, "utf16le").swap16();
+      expect(await read(onDisk("little", little))).toEqual(onLines(3));
+      expect(await read(onDisk("big", big))).toEqual(onLines(3));
+    }
+  });
+
   test("answers nothing found only for a scan that ended", async () => {
     const files = [{ from: onDisk("a", "x"), path: "a" }];
     const scan = (body: string, deadline: number, timeoutMs?: number) =>

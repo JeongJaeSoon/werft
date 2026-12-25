@@ -97,14 +97,18 @@ const { gitleaksPushScanner } = await import("/app/apps/control-host/src/wiring/
 const { mkdtempSync, writeFileSync } = await import("node:fs");
 const dir = mkdtempSync("/tmp/push-");
 const binary = Buffer.concat([Buffer.from([0x50, 0x4b, 3, 4, 0, 0xff, 10]), enc(`TOKEN=${value}\n`)]);
-const pushed = [...planted, { path: "data.bin", bytes: binary }].map(({ path, bytes }, at) => {
+// gitleaks reads 100,000 bytes at a time: this one lies across the first end.
+const long = enc(`${"word ".repeat(19_996)}TOKEN=${value} ${"word ".repeat(20_000)}`);
+const wide = Buffer.from(`\uFEFFfirst\nTOKEN=${value}\n`, "utf16le");
+const others = [["data.bin", binary], ["long.txt", long], ["wide.txt", wide]];
+const pushed = [...planted, ...others.map(([path, bytes]) => ({ path, bytes }))].map(({ path, bytes }, at) => {
   writeFileSync(`${dir}/${at}`, bytes);
   return { from: `${dir}/${at}`, path };
 });
 const push = await gitleaksPushScanner().scan(pushed, Date.now() + 60_000);
 if (JSON.stringify(push).includes(value)) throw new Error("the answer to a push carries the token");
 const holding = push.kind === "scanned" ? [...new Set(push.findings.map((f) => pushed[f.at].path))].sort() : [];
-if (JSON.stringify(holding) !== JSON.stringify([...paths, "data.bin"].sort())) {
+if (JSON.stringify(holding) !== JSON.stringify([...paths, ...others.map(([path]) => path)].sort())) {
   throw new Error(`token in a push: ${push.kind} ${holding.join(", ")}`);
 }
 console.log(`the scan of a push finds it in ${holding.join(", ")}`);

@@ -167,12 +167,12 @@ REST と GraphQL に付く token は、セッションが使えるリポジト�
 
 ### シークレットの検査 [#secret-check]
 
-サーバーは `git push` と push リクエストを GitHub へ送る直前に、リモートにまだない commit をすべて [gitleaks](https://github.com/gitleaks/gitleaks) で検査します。後の commit で消した値も見つけます。シークレットと思われるものがあるか、検査が終わらない場合は送りません。
+サーバーは `git push` と push リクエストを GitHub へ送る直前に、リモートにまだない commit をすべて [gitleaks](https://github.com/gitleaks/gitleaks) で検査します。commit ごとに新しく入った行、ファイル名、commit メッセージと作成者を見て、後の commit で消した値も見つけます。シークレットと思われるものを見つけるか、検査が終わらない場合は送りません。gitleaks が知らない形の値は見つけられません。
 
 - エージェントが読めない名前のファイルは、内容に関係なく止めます。`.env`、`.env.local`、`.npmrc`、`.yarnrc.yml`、`.pypirc`、`.netrc`、`service-account*.json`、`id_rsa*`、`*.pem`、`*.key`、`*.p12` などです。`.env.example` のような見本は止めません。止まる名前のファイルを入れる必要がある場合は、人が直接 push します。
-- エージェントに伝えるのは、ファイル、行、ルール名と直す手順だけです。値は回答、画面、ログのどこにも出ません。エージェントは commit から値を取り除いてもう一度 push し、取り除けない場合は頼んだ人に知らせます。
-- push に含まれる `gitleaks:allow` コメント、`.gitleaks.toml`、`.gitleaksignore` は検査に使いません。
-- シークレットではないのに止まる場合は、人が GitHub で既定ブランチの `.gitleaksignore` に `<パス>:<ルール>:<行>` を 1 行追加します。次の push からその行は止まりません。
+- エージェントに伝えるのは、ファイル、行、ルール名と直す手順だけです。値は伝えず、ファイル名に値が見つかった場合はその名前も伏せます。エージェントは commit から値を取り除いてもう一度 push し、取り除けない場合は頼んだ人に知らせます。
+- 検査には gitleaks の既定のルールを使います。リポジトリの `.gitleaks.toml` は、既定ブランチのものも使いません。push に含まれる `gitleaks:allow` コメントと `.gitleaksignore` も使いません。
+- シークレットではないのに止まる場合は、人が GitHub で既定ブランチの `.gitleaksignore` に `<パス>:<ルール>:<行>` を 1 行追加します。次の push からその行は止まりません。ファイル名、commit メッセージ、作成者には例外を置けないため、直して commit を作り直します。
 - エージェントは `.gitleaksignore`、`.gitleaks.toml`、`gitleaks.toml` を追加、変更、削除、名前変更する PR をマージしません。変更されたファイルをすべて読めなかった PR も同じです。人が GitHub でマージします。
 - リモートにすでにある commit は検査しません。すでに上がった値は、そのサービスで発行し直して入れ替えてください。
 

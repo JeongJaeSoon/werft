@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import type { PushScanResult } from "@werft-ai/platform";
 import { inProcessPushScanner } from "@werft-ai/platform/testing/push-scan";
-import { defaultGitRunner } from "@werft-ai/system";
+import { defaultGitRunner, type GitCommandResult } from "@werft-ai/system";
 import {
   commitAll,
   type GitHttpServer,
@@ -13,7 +13,7 @@ import {
   startGitHttpServer,
 } from "@werft-ai/testkit/git-http";
 import { createGitPusher } from "./git-push.ts";
-import { parseChanges, parseIgnored } from "./push-secrets.ts";
+import { parseChanges, parseCommits, parseIgnored } from "./push-secrets.ts";
 
 let root: string;
 let server: GitHttpServer;
@@ -69,9 +69,13 @@ async function repository(start: Record<string, string> = {}) {
     /** Pushes HEAD to a new branch, and says what the remote has of it after. */
     async push(
       options: {
-        answer?: PushScanResult;
-        /** A git command that fails. */
+        /** What the scan answers instead, by the names of its files. */
+        answer?: (names: readonly string[]) => PushScanResult | undefined;
+        /** Further secrets, which may be several lines. */
+        secrets?: string[];
+        /** A git command that fails, or ends as `ending` says. */
         failing?: string;
+        ending?: (result: GitCommandResult) => GitCommandResult;
       } = {},
     ) {
       const directory = await mkdtemp(join(root, "push-"));
@@ -82,14 +86,19 @@ async function repository(start: Record<string, string> = {}) {
       const scanned: string[] = [];
       const result = await createGitPusher({
         scanner: inProcessPushScanner({
-          secrets: [secret],
+          secrets: [secret, ...(options.secrets ?? [])],
           scanned,
           ...(options.answer === undefined ? {} : { answer: options.answer }),
         }),
-        gitRunner: async (args, settings) =>
-          options.failing !== undefined && args.includes(options.failing)
+        gitRunner: async (args, settings) => {
+          const { failing, ending } = options;
+          if (failing === undefined || !args.includes(failing)) {
+            return defaultGitRunner(args, settings);
+          }
+          return ending === undefined
             ? { exitCode: 1, stdout: "", stderr: "" }
-            : defaultGitRunner(args, settings),
+            : ending(await defaultGitRunner(args, settings));
+        },
       }).push({
         directory,
         bundles: [bundle],
@@ -164,6 +173,89 @@ describe("a push is not sent when a commit in it holds a secret", () => {
     );
   }, 30_000);
 
+  test("in a message as it is stored, whatever encoding the commit names, and in who made it", async () => {
+    const own = await repository();
+    const by = async (name: string, message: string) => {
+      await own.git(
+        "-c",
+        `user.name=${name}`,
+        "-c",
+        "user.email=testkit@example.test",
+        "-c",
+        "i18n.commitEncoding=UTF-16LE",
+        "commit",
+        "--quiet",
+        "--allow-empty",
+        "-m",
+        message,
+      );
+      return await own.short("HEAD");
+    };
+    const first = await by("testkit", `change\n\nwith ${own.secret} in it`);
+    const second = await by(own.secret, "change");
+    expect((await own.push()).result).toMatchObject({
+      refusal: "secret_found",
+      files: expect.arrayContaining([
+        `commit message line 3 (test-secret, commit ${first})`,
+        `commit author or header (test-secret, commit ${second})`,
+      ]),
+    });
+  }, 30_000);
+
+  test("in the name of a new file, and the name is told nowhere", async () => {
+    const own = await repository();
+    const path = `notes/${own.secret}.txt`;
+    await own.commit({ [path]: "SECRET\n", "notes/a.txt": "a\n" });
+    const at = await own.short("HEAD");
+    expect((await own.push()).result).toEqual(
+      found(
+        `the name of a file (test-secret, commit ${at})`,
+        `[a file whose name is withheld]:1 (test-secret, commit ${at})`,
+      ),
+    );
+    // One the repository has already is only withheld.
+    const other = await repository();
+    const known = `${other.secret}/a.txt`;
+    await other.commit({ [known]: "a\n" });
+    await other.seed("main");
+    await other.commit({ [known]: "a\nb\n" });
+    expect((await other.push()).result).toMatchObject({ status: "pushed" });
+    await other.commit({ [known]: "a\nb\nSECRET\n" });
+    expect((await other.push()).result).toEqual(
+      found(
+        `[a file whose name is withheld]:3 (test-secret, commit ${await other.short("HEAD")})`,
+      ),
+    );
+  }, 30_000);
+
+  test("in several lines, of which the push changed one", async () => {
+    const own = await repository({ "key.txt": "first\nold\n" });
+    await own.commit({ "key.txt": "first\nnew\n" });
+    expect((await own.push({ secrets: ["first\nnew"] })).result).toEqual(
+      found(`key.txt:1 (test-secret, commit ${await own.short("HEAD")})`),
+    );
+  }, 30_000);
+
+  test("in a changed file whose old lines cannot be told from the new", async () => {
+    const own = await repository({ "a.ts": "a\n" });
+    await own.commit({ "a.ts": "a\nSECRET\n" });
+    const at = await own.short("HEAD");
+    for (const ending of [
+      undefined,
+      (result: GitCommandResult) => ({
+        ...result,
+        stdout: "",
+        truncated: true as const,
+      }),
+    ]) {
+      const { result } = await own.push({
+        failing: "--text",
+        ...(ending === undefined ? {} : { ending }),
+      });
+      expect(result).toEqual(found(`a.ts:2 (test-secret, commit ${at})`));
+    }
+  }, 30_000);
+
   test("in a file no session may read, whatever it holds and though it is gone again", async () => {
     const own = await repository();
     await own.commit({ "app/.env": "PORT=3000\n", "server.pem": "x\n" });
@@ -228,7 +320,16 @@ describe("what the repository has already is not the push's", () => {
     await other.commit({ "theirs.ts": "SECRET\n" });
     await other.seed("main");
     await other.git("switch", "--quiet", "work");
-    await other.git("merge", "--quiet", "--no-edit", "main");
+    await other.git(
+      "-c",
+      "user.name=testkit",
+      "-c",
+      "user.email=testkit@example.test",
+      "merge",
+      "--quiet",
+      "--no-edit",
+      "main",
+    );
     const { result, scanned } = await other.push();
     expect(result).toMatchObject({ status: "pushed" });
     expect(scanned).not.toContain("theirs.ts");
@@ -240,7 +341,8 @@ describe("only the default branch lets one by", () => {
 
   test("with its own ignore file, by file, rule and line", async () => {
     const own = await repository({
-      ".gitleaksignore": `# a sample\n\n${LINE}`,
+      // Far into a long file, too.
+      ".gitleaksignore": `# a sample\n\n${"# more\n".repeat(20_000)}${LINE}`,
     });
     await own.commit({ "a.ts": "SECRET\n" });
     expect((await own.push()).result).toMatchObject({ status: "pushed" });
@@ -264,22 +366,72 @@ describe("only the default branch lets one by", () => {
 });
 
 describe("a check that does not end leaves the push unsent", () => {
-  test("the scan gives no answer", async () => {
+  test.each([
+    ["the files' names", "names"],
+    ["the commits", "commit"],
+    ["the files", "a.ts"],
+  ])(
+    "the scan of %s alone gives no answer",
+    async (_, scanned) => {
+      const own = await repository();
+      await own.commit({ "a.ts": "a\n" });
+      const { result } = await own.push({
+        answer: (names) =>
+          names.includes(scanned)
+            ? { kind: "failed", reason: "timeout" }
+            : undefined,
+      });
+      expect(result).toEqual({
+        status: "refused",
+        refusal: "secret_check_unfinished",
+        detail: "the secret scan gave no answer: timeout",
+      });
+    },
+    30_000,
+  );
+
+  test.each(["--raw", "--encoding=none", "ls-files"])(
+    "git with %s is cut off",
+    async (failing) => {
+      const own = await repository();
+      await own.commit({ "a.ts": "a\n" });
+      const { result } = await own.push({
+        failing,
+        ending: (whole) => ({ ...whole, truncated: true }),
+      });
+      expect(result).toMatchObject({ refusal: "secret_check_unfinished" });
+    },
+    30_000,
+  );
+
+  test("a file is missing from the list of what to read", async () => {
     const own = await repository();
-    await own.commit({ "a.ts": "a\n" });
+    await own.commit({ "a.ts": "a\n", "b.ts": "SECRET\n" });
     const { result } = await own.push({
-      answer: { kind: "failed", reason: "timeout" },
+      failing: "ls-files",
+      ending: (whole) => ({
+        ...whole,
+        stdout: whole.stdout.slice(0, whole.stdout.indexOf("\0") + 1),
+      }),
     });
-    expect(result).toEqual({
-      status: "refused",
+    expect(result).toMatchObject({ refusal: "secret_check_unfinished" });
+  }, 30_000);
+
+  test("the default branch's ignore file is too long to be read whole", async () => {
+    const line = "a.ts:test-secret:1";
+    const own = await repository({
+      // Cut after 8 MiB, its last line would let line 1 by.
+      ".gitleaksignore": `${"#".repeat(8 * 1024 * 1024 - line.length - 1)}\n${line}2\n`,
+    });
+    await own.commit({ "a.ts": "SECRET\n" });
+    expect((await own.push()).result).toMatchObject({
       refusal: "secret_check_unfinished",
-      detail: "the secret scan gave no answer: timeout",
     });
   }, 30_000);
 
   test.each([
     "--raw",
-    "--format=%H%n%B",
+    "--encoding=none",
     "read-tree",
     "update-index",
     "ls-files",
@@ -311,6 +463,39 @@ describe("a check that does not end leaves the push unsent", () => {
     }
     expect(parseChanges("")).toEqual([]);
   });
+});
+
+test("a file with an internal address is not named when its name holds a secret", async () => {
+  const own = await repository();
+  await own.commit({
+    [`${own.secret}/bun.lock`]: "http://127.0.0.1:1/packages/npm/a\n",
+    "b/bun.lock": "http://127.0.0.1:1/packages/npm/a\n",
+  });
+  const { result } = await own.push();
+  if (result.status !== "refused") throw new Error("sent");
+  expect(result.refusal).toBe("internal_registry_address");
+  expect([...(result.files ?? [])].sort()).toEqual([
+    "[a file whose name is withheld]",
+    "b/bun.lock",
+  ]);
+  const unread = await own.push({
+    answer: () => ({ kind: "failed", reason: "timeout" }),
+  });
+  expect(unread.result).toMatchObject({ refusal: "secret_check_unfinished" });
+}, 30_000);
+
+test("commits listed in another shape are not read as nothing said", () => {
+  const commit = `commit ${"a".repeat(40)}\ntree ${"b".repeat(40)}\nauthor a`;
+  expect(parseCommits(`${commit}\n\n    one\n    two\0`)).toEqual([
+    {
+      commit: "a".repeat(40),
+      text: `tree ${"b".repeat(40)}\nauthor a\n\none\ntwo`,
+      above: 3,
+    },
+  ]);
+  expect(parseCommits(`${commit}\n`)).toHaveLength(1);
+  expect(parseCommits("tree x\n\n    one\0")).toBeNull();
+  expect(parseCommits("")).toEqual([]);
 });
 
 test("an ignore file's comments and blank lines name nothing", () => {

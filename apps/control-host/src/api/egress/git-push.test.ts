@@ -1107,8 +1107,34 @@ describe("[보안] a session's own git push", () => {
         said: "git reset ",
       },
       {
+        name: "a secret in a file's name",
+        change: { scan: { secrets: [MARKED] } },
+        files: { [`${MARKED}.txt`]: "a\n" },
+        ends: {
+          state: "failed",
+          refusal: "secret_found",
+          files: [
+            expect.stringMatching(/^the name of a file \(test-secret, commit /),
+          ],
+        },
+        said: "the name of a file (test-secret, commit ",
+      },
+      {
+        name: "as many files with long names as an answer lists, and how to go on",
+        files: Object.fromEntries(
+          Array.from({ length: 25 }, (_, at) => [
+            `${`${"long-".repeat(40)}/`.repeat(2)}${at}/.env`,
+            "PORT=3000\n",
+          ]),
+        ),
+        ends: { state: "failed", refusal: "secret_found" },
+        said: "git reset ",
+      },
+      {
         name: "commits the secret check did not get through",
-        change: { scan: { answer: { kind: "failed", reason: "timeout" } } },
+        change: {
+          scan: { answer: () => ({ kind: "failed", reason: "timeout" }) },
+        },
         ends: { state: "failed", refusal: "secret_check_unfinished" },
         said: "could not be checked for secrets",
       },
