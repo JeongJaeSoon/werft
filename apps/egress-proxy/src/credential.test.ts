@@ -6,7 +6,7 @@ import {
   expect,
   test,
 } from "bun:test";
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import { connect, createServer, type Socket } from "node:net";
 import { networkInterfaces, tmpdir } from "node:os";
@@ -263,39 +263,37 @@ describe("mcpCallOf", () => {
 });
 
 describe("bodyReservation", () => {
-  const headers = (entries: Record<string, string>) => new Headers(entries);
+  const MIB = 1024 * 1024;
+  const CHUNKED = { "transfer-encoding": "chunked" };
+  const of = (
+    purpose: Parameters<typeof bodyReservation>[1]["purpose"],
+    entries: Record<string, string>,
+    push: { push?: true } = {},
+  ) => bodyReservation(new Headers(entries), { purpose, ...push });
+
   test("reserves the declared length, and the route's largest, 32 MiB, for a chunked body", () => {
-    expect(bodyReservation(headers({}), "repository")).toEqual({ bytes: 0 });
-    expect(
-      bodyReservation(headers({ "content-length": "13" }), "provider"),
-    ).toEqual({ bytes: 13 });
-    expect(
-      bodyReservation(headers({ "transfer-encoding": "chunked" }), "provider"),
-    ).toEqual({ bytes: 32 * 1024 * 1024 });
-    expect(
-      bodyReservation(headers({ "transfer-encoding": "chunked" }), "mcp"),
-    ).toEqual({ bytes: 32 * 1024 * 1024 });
+    expect(of("repository", {})).toEqual({ bytes: 0 });
+    expect(of("provider", { "content-length": "13" })).toEqual({ bytes: 13 });
+    expect(of("provider", CHUNKED)).toEqual({ bytes: 32 * MIB });
+    expect(of("mcp", CHUNKED)).toEqual({ bytes: 32 * MIB });
   });
 
   test("refuses what could never fit, and an object body with no length", () => {
-    expect(
-      bodyReservation(
-        headers({ "content-length": String(32 * 1024 * 1024 + 1) }),
-        "provider",
-      ),
-    ).toEqual({ refused: 413 });
-    expect(
-      bodyReservation(
-        headers({ "content-length": String(32 * 1024 * 1024 + 1) }),
-        "object_store",
-      ),
-    ).toEqual({ bytes: 32 * 1024 * 1024 + 1 });
-    expect(
-      bodyReservation(
-        headers({ "transfer-encoding": "chunked" }),
-        "object_store",
-      ),
-    ).toEqual({ refused: 411 });
+    const over = { "content-length": String(32 * MIB + 1) };
+    expect(of("provider", over)).toEqual({ refused: 413 });
+    expect(of("repository", over)).toEqual({ refused: 413 });
+    expect(of("object_store", over)).toEqual({ bytes: 32 * MIB + 1 });
+    expect(of("object_store", CHUNKED)).toEqual({ refused: 411 });
+  });
+
+  test("reserves for a push of any size what of it is held at a time", () => {
+    const push = (entries: Record<string, string>) =>
+      of("repository", entries, { push: true });
+    expect(push({ "content-length": "13" })).toEqual({ bytes: 13 });
+    expect(push(CHUNKED)).toEqual({ bytes: 8 * MIB });
+    expect(push({ "content-length": String(5_000 * MIB) })).toEqual({
+      bytes: 8 * MIB,
+    });
   });
 });
 
@@ -4274,7 +4272,7 @@ describe("startCredentialProxy", () => {
     ).toBe(200);
   });
 
-  test("a push is asked about as one, and one too large hears why in git's own words", async () => {
+  test("a push is asked about as one", async () => {
     const up = upstream(() => new Response("ok"));
     const auth = authorizer(
       granting(`http://upstream.test:${up.port}`, [
@@ -4298,28 +4296,67 @@ describe("startCredentialProxy", () => {
         push: true,
       },
     ] as never);
-    const sent = up.seen.length;
-    // As git sends a large push: chunked, and read to its end before the
-    // answer, which git reads only then.
-    const big = new Uint8Array(1024 * 1024);
-    let chunks = 0;
-    const large = await fetch(`${origin}/repository/git-receive-pack`, {
-      method: "POST",
-      headers,
-      body: new ReadableStream({
-        pull(controller) {
-          chunks += 1;
-          if (chunks > 40) controller.close();
-          else controller.enqueue(big);
-        },
-      }),
+  });
+
+  test("a push larger than the room for bodies passes through, taken off the client no faster than it is read", async () => {
+    const MIB = 1024 * 1024;
+    let read = () => {};
+    const reading = new Promise<void>((resolve) => {
+      read = resolve;
     });
-    expect(large.status).toBe(200);
-    expect(await large.text()).toMatch(
-      /^[0-9a-f]{4}unpack more than 32 MiB .*mcp__github__request_push\n0000$/,
+    const arrived = createHash("sha256");
+    const headers: Array<string | null> = [];
+    const store = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      maxRequestBodySize: 1024 * MIB,
+      async fetch(request) {
+        headers.push(request.headers.get("content-length"));
+        await reading;
+        for await (const chunk of request.body ?? []) arrived.update(chunk);
+        return new Response("taken");
+      },
+    });
+    servers.push(store);
+    const auth = authorizer(
+      granting(`http://upstream.test:${store.port}`, [
+        ["authorization", "Bearer app"],
+      ]),
     );
-    expect(chunks).toBe(41);
-    expect(up.seen).toHaveLength(sent);
+    const server = proxy(auth.url, store.port ?? 0, {
+      bodyRooms: { other: 32 * MIB },
+    });
+    const sent = createHash("sha256");
+    const chunk = randomBytes(MIB);
+    let chunks = 0;
+    const push = fetch(
+      `http://127.0.0.1:${server.port}/repository/git-receive-pack`,
+      {
+        method: "POST",
+        headers: { authorization: `Bearer ${WORKER_TOKEN}` },
+        body: new ReadableStream({
+          pull(controller) {
+            if (chunks === 150) return controller.close();
+            chunks += 1;
+            sent.update(chunk);
+            controller.enqueue(chunk);
+          },
+        }),
+      },
+    );
+    // Until the sockets between them are full, and nothing more is taken.
+    let before = -1;
+    while (before !== chunks || chunks === 0) {
+      before = chunks;
+      await Bun.sleep(300);
+    }
+    expect(chunks).toBeLessThan(60);
+    read();
+    const answer = await push;
+    expect([answer.status, await answer.text()]).toEqual([200, "taken"]);
+    expect(chunks).toBe(150);
+    expect(arrived.digest("hex")).toBe(sent.digest("hex"));
+    expect(headers).toEqual([null]);
   });
 
   test("an upstream outside the policy is refused even when the authorizer names it", async () => {

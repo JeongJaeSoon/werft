@@ -114,9 +114,10 @@ describe("workerConfigFromEnv", () => {
       requestTimeoutMs: 30_000,
       startupTimeoutMs: 3_600_000,
     });
+    // A repository is attached as long as it fits in the workspace.
     expect(workerConfigFromEnv(launched).attachLimits).toEqual({
-      maxBytes: 2_147_483_648,
-      timeoutMs: 300_000,
+      silentMs: 300_000,
+      workspaceBytes: 4096 * 1024 * 1024,
     });
   });
 

@@ -560,7 +560,7 @@ describe("claimFingerprint", () => {
   test("the built-in github server reaches the engine as a proxy route with the egress token, and no GitHub token", () => {
     const runtimeConfig = {
       ...shipped["claude-coding-local"],
-      tools: ["Read", "mcp__github__request_push"],
+      tools: ["Read", "mcp__github__open_pull_request"],
       mcp_servers: [
         {
           name: "github",
@@ -591,7 +591,7 @@ describe("claimFingerprint", () => {
         name: "github",
         url: "http://egress-proxy:3129/mcp/github",
         token: claimToken.token,
-        tools: ["Read", "mcp__github__request_push"],
+        tools: ["Read", "mcp__github__open_pull_request"],
       }),
     ]);
     expect(JSON.stringify(profile)).not.toMatch(
@@ -602,7 +602,7 @@ describe("claimFingerprint", () => {
   test("platform and trusted reach the adapter's MCP server input, and move no checkpoint fingerprint", () => {
     const tools = [
       "Read",
-      "mcp__github__request_push",
+      "mcp__github__open_pull_request",
       "mcp__github__submit_review",
     ];
     const server = {
@@ -627,13 +627,13 @@ describe("claimFingerprint", () => {
       );
     const marked = profileOf({
       platform: true,
-      trusted: ["mcp__github__request_push"],
+      trusted: ["mcp__github__open_pull_request"],
     });
     expect(marked.bundle.mcpServers).toEqual([
       expect.objectContaining({
         name: "github",
         platform: true,
-        trusted: ["mcp__github__request_push"],
+        trusted: ["mcp__github__open_pull_request"],
       }),
     ]);
     const plain = profileOf({});
