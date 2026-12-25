@@ -30,11 +30,12 @@ import {
   hidingWorld,
   openedSession,
 } from "../testing/hiding.ts";
-import { idOf } from "../testing/people.ts";
+import { idOf, person } from "../testing/people.ts";
 import { seedSessionCleanup } from "../testing/session-cleanups.ts";
 import { fixtureSessionThread } from "../testing/session-thread.ts";
 import { makeFixtureRelease, releaseAgent } from "../testing/spec-pins.ts";
 import { createPostgresConversationHiding } from "./conversation-hiding.ts";
+import { sessionHeld } from "./emergency-stop-hold.ts";
 
 let client: PGlite;
 let db: Database;
@@ -140,13 +141,17 @@ describe("what is hidden with a conversation", () => {
       await hidingDm(db, world),
       await hidingDm(db, world),
     ];
-    await hide(byId(alone));
+    const { hiddenId } = await hide(byId(alone));
     await hide(byId(first.topicId), world.primaryOwner);
     expect(await hiddenNow(alone, first.sessionId, second.sessionId)).toEqual([
       true,
       true,
       false,
     ]);
+    // An admin who sees that session brings it back.
+    expect(
+      await store.restore({ ...actIn(world, world.admin), hiddenId }),
+    ).toEqual({ outcome: "done" });
   });
 
   test("nothing of it is changed but what was still to run, and restoring shows it as it was", async () => {
@@ -202,8 +207,10 @@ describe("what was still to run", () => {
       launches: 0,
     };
     expect(await state()).toEqual(stopped);
+    expect(await sessionHeld(db, mine.sessionId)).toBe(true);
     await store.restore({ ...actIn(world, world.admin), hiddenId });
     expect(await state()).toEqual(stopped);
+    expect(await sessionHeld(db, mine.sessionId)).toBe(false);
   });
 });
 
@@ -376,6 +383,25 @@ describe("a request to hide", () => {
       reason,
       requestId: randomUUID(),
     });
+  const toldOf = (who: Caller, id: string) => {
+    const { workspaceId, userId, viewer } = actIn(world, who);
+    return store.toldOf({ workspaceId, userId, viewer, ref: byId(id) });
+  };
+
+  test("whose copy of an unseen conversation was hidden with it is told so by the copy's link", async () => {
+    const dm = await hidingDm(db, world);
+    const copier = await person(db, world.workspaceId, "member");
+    const copy = await copyOf(
+      db,
+      world,
+      dm.sessionId,
+      copier,
+      (await hidingDm(db, world, copier)).conversationId,
+    );
+    await hide(byId(dm.sessionId), world.primaryOwner);
+    expect((await toldOf(copier, copy)).hidden === null).toBe(false);
+    expect((await toldOf(world.admin, copy)).hidden).toBeNull();
+  });
 
   test("only who started the conversation asks, once, and can take it back", async () => {
     const mine = await hidingThread(db, world, thread());
@@ -451,15 +477,7 @@ describe("a request to hide", () => {
 
     // Its person is told when, and that the primary owner brings it back; an
     // admin who could not have seen it is told nothing by its id.
-    const told = (who: Caller) => {
-      const { workspaceId, userId, viewer } = actIn(world, who);
-      return store.toldOf({
-        workspaceId,
-        userId,
-        viewer,
-        ref: { by: "id", id: dm.sessionId },
-      });
-    };
+    const told = (who: Caller) => toldOf(who, dm.sessionId);
     expect(await told(world.member)).toEqual({
       mayAsk: false,
       request: null,
