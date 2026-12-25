@@ -55,6 +55,7 @@ import {
   lockTeamsForRule,
   lockWritePermission,
   managingTeamAllowed,
+  namedPeople,
   ownerlessNow,
   revokeAgentIdentities,
   teamKeepsAdmin,
@@ -313,6 +314,11 @@ async function detailOf(
     ),
     versions: versions.map(versionOf),
     releases,
+    people: await namedPeople(
+      db,
+      workspaceId,
+      releases.map((release) => release.created_by),
+    ),
     active_release:
       releases.find((release) => release.id === agent.activeReleaseId) ?? null,
     unreadable_releases: read.flatMap((release) =>

@@ -384,6 +384,8 @@ describe("에이전트 명단 (/dm)", () => {
     await rowNames();
     const panel = panelOf();
     expect(await panel.findByText("$132.75")).toBeDefined();
+    // Sessions alone, unlike the agent list's 30-day cost.
+    expect(panel.getByText("30일 세션 비용")).toBeDefined();
     expect(panel.getByText("claude-opus-5-5")).toBeDefined();
     expect(panel.getByText("마지막 변경")).toBeDefined();
     expect(panel.getByText("12월 10일")).toBeDefined();

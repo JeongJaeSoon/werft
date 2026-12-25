@@ -16,7 +16,11 @@ import {
   Text,
 } from "@werft-ai/ui";
 import { useState } from "react";
-import { agentListsFilter, queryKeysOf } from "../../api/queries.ts";
+import {
+  agentListsFilter,
+  agentQuery,
+  queryKeysOf,
+} from "../../api/queries.ts";
 import { useRole } from "../../auth/guard.tsx";
 import { useManagesAgent } from "../../components/agent-access.tsx";
 import { agentRefusal } from "../../components/agent-refusal.ts";
@@ -26,6 +30,8 @@ import { useI18n } from "../../i18n/i18n.tsx";
 
 /** Weakest first. */
 const LEVELS: readonly SecurityLevel[] = ["reduced", "standard", "highest"];
+const lowers = (from: SecurityLevel, to: SecurityLevel) =>
+  LEVELS.indexOf(to) < LEVELS.indexOf(from);
 
 const WORDS = {
   reduced: {
@@ -94,14 +100,31 @@ export function AgentIsolation({ detail }: { readonly detail: AgentDetail }) {
   const manages = useManagesAgent();
   const { id, security_level: current } = detail.agent;
   const [lowering, setLowering] = useState<SecurityLevel | null>(null);
-  const save = useMutation<unknown, ApiError, SecurityLevel>({
-    mutationFn: (security_level) =>
-      unwrap(
+  const save = useMutation<
+    unknown,
+    ApiError,
+    { readonly level: SecurityLevel; readonly confirmed?: boolean }
+  >({
+    mutationFn: async ({ level, confirmed = false }) => {
+      // Someone may have raised it since this screen read it: what looks like
+      // raising here would then lower it unasked.
+      if (!confirmed) {
+        const latest = await queryClient.fetchQuery({
+          ...agentQuery(client, id),
+          staleTime: 0,
+        });
+        if (lowers(latest.agent.security_level, level)) {
+          setLowering(level);
+          return;
+        }
+      }
+      return unwrap(
         client.PATCH("/v1/agents/{id}", {
           params: { path: { id } },
-          body: { security_level },
+          body: { security_level: level },
         }),
-      ),
+      );
+    },
     onSettled: async () => {
       await queryClient.invalidateQueries({
         queryKey: queryKeysOf(client).agent(id),
@@ -121,9 +144,8 @@ export function AgentIsolation({ detail }: { readonly detail: AgentDetail }) {
           disabled={!manages || save.isPending}
           onValueChange={(value) => {
             const next = value as SecurityLevel;
-            if (LEVELS.indexOf(next) < LEVELS.indexOf(current))
-              setLowering(next);
-            else save.mutate(next);
+            if (lowers(current, next)) setLowering(next);
+            else save.mutate({ level: next });
           }}
         >
           <RowList variant="joined">
@@ -169,7 +191,7 @@ export function AgentIsolation({ detail }: { readonly detail: AgentDetail }) {
           confirmLabel={t("agent.isolation.lower")}
           cancelLabel={t("common.cancel")}
           onConfirm={() => {
-            if (lowering) save.mutate(lowering);
+            if (lowering) save.mutate({ level: lowering, confirmed: true });
             setLowering(null);
           }}
         />

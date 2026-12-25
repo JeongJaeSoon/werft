@@ -136,7 +136,7 @@ key의 만료는 발급할 때 정해진다. [로그인과 키의 최대 수명]
 
 사용자에게 key를 폐기할 연락 경로를 전달한다. 개인 key는 만든 사람이 **내 계정 › 개인 API 키**에서 폐기하고, 에이전트 key는 어드민이나 그 에이전트의 관리자가 폐기한다. 개인 key를 만든 사람이 폐기할 수 없으면 어드민이 [그 key만 폐기](/members)하거나 그 구성원을 비활성화한다([5단계](#5-멤버-내보내기와-인수)).
 
-세션의 실행 권한은 워크스페이스 어드민이 어드민 로그인 세션으로 API를 불러 회수하고 복원한다. `POST /v1/admin/sessions/{id}/execution-revocation`과 `POST /v1/admin/sessions/{id}/execution-restore`에 `{"reason": "<text>"}`를 보낸다. 화면은 아직 없다. 그 workspace의 세션만, 세션 id를 알 때만 된다. 공유 범위와 비공개 채널에 상관없이 되며, 응답과 기록에는 세션 내용이 담기지 않는다. API key로는 부를 수 없다.
+세션의 실행 권한은 워크스페이스 어드민이 로그인한 세션으로 API를 불러 회수하고 복원한다. `POST /v1/admin/sessions/{id}/execution-revocation`과 `POST /v1/admin/sessions/{id}/execution-restore`에 `{"reason": "<text>"}`를 보낸다. 화면은 아직 없다. 그 workspace의 세션만, 세션 id를 알 때만 된다. 공유 범위와 비공개 채널에 상관없이 되며, 응답과 기록에는 세션 내용이 담기지 않는다. API key로는 부를 수 없다.
 
 어드민이 복원할 수 없는 회수는 서버에서 운영자 CLI로 복원한다.
 

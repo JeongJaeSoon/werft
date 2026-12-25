@@ -218,8 +218,8 @@ function sessionScope(
   return filterSessions(db, sources, ownerId, query, viewer, false);
 }
 
-// From 00:00 UTC FLEET_COST_DAYS back, as the console's usage overview reads.
-const IN_COST_WINDOW = sql`${sessions.createdAt} >= date_trunc('day', now(), 'UTC') - make_interval(days => ${FLEET_COST_DAYS}::int)`;
+// The last FLEET_COST_DAYS UTC days, today's too, as the usage screen reads.
+const IN_COST_WINDOW = sql`${sessions.createdAt} >= date_trunc('day', now(), 'UTC') - make_interval(days => ${FLEET_COST_DAYS - 1}::int)`;
 // Of the sessions whose cost the viewer is told: 0 over no session, null over
 // some with none told.
 const costSum = (db: Database, viewer: SessionViewer) =>

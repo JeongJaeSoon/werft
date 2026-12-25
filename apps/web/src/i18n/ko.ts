@@ -232,7 +232,7 @@ export const slackKo = {
   "slack.appMenu": "Slack 앱 메뉴",
   "slack.proactive": "먼저 제안하기",
   "slack.proactive.sentence.mixed":
-    "이 에이전트는 {proposing}에서는 먼저 제안하고, {calling}에서는 부를 때만 답합니다.",
+    "먼저 제안하는 채널이 {proposing}개, 부를 때만 답하는 채널이 {calling}개입니다.",
   "slack.proactive.sentence.allProposing":
     "이 에이전트는 연결된 모든 채널에서 먼저 제안합니다.",
   "slack.proactive.sentence.allCalling":
@@ -247,7 +247,6 @@ export const slackKo = {
     "이 에이전트는 어느 채널에서도 먼저 제안하지 않습니다. 부르면 그대로 답합니다.",
   "slack.proactive.unavailable":
     "이 설치에는 대화 실행기가 없어 먼저 제안하기를 켤 수 없습니다.",
-  "slack.proactive.more": "{names} 외 {count}개",
   "slack.proactive.offNote":
     "끄면 모든 채널이 '부를 때만 답'과 같아집니다. 이미 시작한 일과 기다리는 답은 그대로 이어집니다.",
   "slack.proactive.threadNote":

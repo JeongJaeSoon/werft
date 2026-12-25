@@ -226,7 +226,7 @@ export const slackJa = {
   "slack.appMenu": "Slack アプリのメニュー",
   "slack.proactive": "先に提案する",
   "slack.proactive.sentence.mixed":
-    "このエージェントは {proposing} では先に提案し、{calling} では呼ばれたときだけ答えます。",
+    "先に提案するチャンネルは{proposing}件、呼ばれたときだけ答えるチャンネルは{calling}件です。",
   "slack.proactive.sentence.allProposing":
     "このエージェントは、つないだすべてのチャンネルで先に提案します。",
   "slack.proactive.sentence.allCalling":
@@ -241,7 +241,6 @@ export const slackJa = {
     "このエージェントは、どのチャンネルでも先に提案しません。呼ばれればそのまま答えます。",
   "slack.proactive.unavailable":
     "この環境には会話の実行環境がないため、「先に提案する」はオンにできません。",
-  "slack.proactive.more": "{names} ほか {count} 件",
   "slack.proactive.offNote":
     "オフにすると、すべてのチャンネルが「呼ばれたときだけ答える」と同じになります。すでに始めた作業と待っている返事はそのまま続きます。",
   "slack.proactive.threadNote":

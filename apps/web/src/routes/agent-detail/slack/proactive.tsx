@@ -11,7 +11,6 @@ import {
   Text,
 } from "@werft-ai/ui";
 import { useState } from "react";
-import { useManagesAgent } from "../../../components/agent-access.tsx";
 import { LoadFailure } from "../../../components/load-failure.tsx";
 import type { Notify } from "../../../components/toast.tsx";
 import {
@@ -19,32 +18,16 @@ import {
   UnansweredAgentsNotice,
 } from "../../../components/unanswered-agents.tsx";
 import { type Locale, type Translate, useI18n } from "../../../i18n/i18n.tsx";
-import {
-  slackKey,
-  useSlackBindings,
-  useSlackChannelNames,
-  useSlackProactive,
-} from "./queries.ts";
+import { slackKey, useSlackBindings, useSlackProactive } from "./queries.ts";
 import { type Binding, slackFailure, slackReason } from "./shared.ts";
 
 type Proactive = components["schemas"]["AgentProactive"];
 
-/** Past this many channels a sentence names three and counts the rest. */
-const NAMED_MAX = 4;
-const NAMED_SHORT = 3;
-
-const joinNames = (names: readonly string[], t: Translate) =>
-  names.length > NAMED_MAX
-    ? t("slack.proactive.more", {
-        names: names.slice(0, NAMED_SHORT).join(", "),
-        count: names.length - NAMED_SHORT,
-      })
-    : names.join(", ");
-
+/** How many channels do which: the list of channels under it names them. */
 function sentenceOf(
   data: Proactive,
-  proposing: readonly string[],
-  calling: readonly string[],
+  proposing: number,
+  calling: number,
   t: Translate,
   locale: Locale,
 ): string {
@@ -59,13 +42,10 @@ function sentenceOf(
     return t("slack.proactive.sentence.listening", {
       time: formatTimestamp(data.listening_until ?? "", locale),
     });
-  if (proposing.length > 0 && calling.length > 0)
-    return t("slack.proactive.sentence.mixed", {
-      proposing: joinNames(proposing, t),
-      calling: joinNames(calling, t),
-    });
-  if (proposing.length > 0) return t("slack.proactive.sentence.allProposing");
-  if (calling.length > 0) return t("slack.proactive.sentence.allCalling");
+  if (proposing > 0 && calling > 0)
+    return t("slack.proactive.sentence.mixed", { proposing, calling });
+  if (proposing > 0) return t("slack.proactive.sentence.allProposing");
+  if (calling > 0) return t("slack.proactive.sentence.allCalling");
   return t("slack.proactive.sentence.noChannels");
 }
 
@@ -87,7 +67,6 @@ export function SlackProactive({
   const key = slackKey(client, agentId);
   const read = useSlackProactive(agentId);
   const bindings = useSlackBindings(agentId);
-  const manages = useManagesAgent();
   const [confirming, setConfirming] = useState(false);
   const toggle = useMutation({
     // A read still in flight would land after the save and undo it.
@@ -127,30 +106,11 @@ export function SlackProactive({
         row.mode === "on" &&
         !row.emergency_stop,
     ) ?? [];
-  const names = useSlackChannelNames(
-    agentId,
-    live.map((row) => row.external_surface_id ?? ""),
-    manages,
-  );
-  const namesOf = (listen: Binding["listen"]) =>
-    live
-      .filter((row) => row.listen === listen)
-      .map((row) => {
-        const found = names.data?.items.find(
-          (item) =>
-            item.id === row.external_surface_id && item.state === "known",
-        );
-        return found
-          ? `#${found.name}`
-          : t("slack.channelId", { id: row.external_surface_id ?? "" });
-      });
+  const countOf = (listen: Binding["listen"]) =>
+    live.filter((row) => row.listen === listen).length;
   const data = read.data;
   const title = t("slack.proactive");
-  if (
-    data === undefined ||
-    bindings.data === undefined ||
-    (manages && live.length > 0 && names.isPending)
-  ) {
+  if (data === undefined || bindings.data === undefined) {
     const failure =
       (data === undefined && read.error) ||
       (bindings.data === undefined && bindings.error) ||
@@ -189,8 +149,8 @@ export function SlackProactive({
         title={title}
         description={sentenceOf(
           data,
-          namesOf("free"),
-          namesOf("mention"),
+          countOf("free"),
+          countOf("mention"),
           t,
           locale,
         )}
