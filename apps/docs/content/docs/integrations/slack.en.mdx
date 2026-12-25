@@ -173,7 +173,7 @@ Each channel's **Report mode** (`report_mode`) controls how session updates appe
 | `progress` | One status message edited in place, plus completion, needs-input, and failure reports |
 | `notify_only` | One `Started working` line plus completion, needs-input, and failure reports |
 
-In all three modes, what the agent says when background work finishes after its turn ended is posted once as a new message, one for each such answer. Output from tools along the way is not posted, and a muted thread gets no answer either.
+In all three modes, what the agent says when background work finishes after its turn ended is posted once as a new message, one for each such answer. Output from tools along the way is not posted, and a muted thread gets no answer either. An answer still not posted a day after it was given stays off the thread, and the conversation in the web console says so under that answer.
 
 When the conversation switch is `on`, DM turns can start new `private` tasks (`spawn_task`) or hand off the user's standalone web/API session into the DM thread.
 

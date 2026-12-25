@@ -1269,9 +1269,12 @@ export interface SurfaceOutboxStore {
   /**
    * Fails `pending` rows with nowhere left to go: a revoked installation, or
    * a link revoked, muted or turned to summary since the row was enqueued.
+   * `late`: an answer given after its turn over a day ago, sent for or not.
    */
   closeUnaddressed(): Promise<
-    Pick<SurfaceOutboxLost, "id" | "kind" | "channelId">[]
+    (Pick<SurfaceOutboxLost, "id" | "kind" | "channelId"> & {
+      late?: "tried" | "untried";
+    })[]
   >;
   /** `uncertain` replies whose thread has not been told so yet. */
   untoldUncertain(limit: number): Promise<SurfaceOutboxLost[]>;

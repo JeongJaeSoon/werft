@@ -14001,6 +14001,15 @@
               "additionalProperties": false
             }
           },
+          "slack_late_answers": {
+            "description": "The answers the agent gave on its own after the turn ended (`after_turn`) that were not posted to the Slack thread, as a day had passed since each was given: the ids of their `result` events in the session's event stream. Absent when there are none, and from a server before the field.",
+            "minItems": 1,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
           "terminal_reason": {
             "anyOf": [
               {
@@ -14643,6 +14652,15 @@
                 "reason"
               ],
               "additionalProperties": false
+            }
+          },
+          "slack_late_answers": {
+            "description": "The answers the agent gave on its own after the turn ended (`after_turn`) that were not posted to the Slack thread, as a day had passed since each was given: the ids of their `result` events in the session's event stream. Absent when there are none, and from a server before the field.",
+            "minItems": 1,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
             }
           },
           "terminal_reason": {
@@ -18089,6 +18107,15 @@
                           "reason"
                         ],
                         "additionalProperties": false
+                      }
+                    },
+                    "slack_late_answers": {
+                      "description": "The answers the agent gave on its own after the turn ended (`after_turn`) that were not posted to the Slack thread, as a day had passed since each was given: the ids of their `result` events in the session's event stream. Absent when there are none, and from a server before the field.",
+                      "minItems": 1,
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1
                       }
                     },
                     "terminal_reason": {
