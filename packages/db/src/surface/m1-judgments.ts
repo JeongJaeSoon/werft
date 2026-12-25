@@ -471,7 +471,7 @@ export async function giveUpAnswers(tx: Database, covered: SQL): Promise<void> {
       answer = CASE WHEN j.turn_id IS NULL THEN 'not_started' ELSE j.answer END,
       input_id = CASE WHEN j.answer_due_at IS NULL OR j.grade = 'm1_to_task'
         THEN j.input_id END
-    WHERE j.outcome = 'judged' AND j.target_ts IS NOT NULL
+    WHERE j.target_ts IS NOT NULL
       AND (j.answer IS NULL OR j.answer = 'replied')
       AND j.answer_resume IS DISTINCT FROM 'unconfirmed'
       AND (j.answer_due_at IS NOT NULL
@@ -990,12 +990,40 @@ export function createPostgresM1JudgmentStore(db: Database): M1JudgmentStore {
                   fresh_till: Date | string | null;
                   claim: string | null;
                   replier: string | null;
+                  called: boolean;
+                  bot_user_ids: string[];
                 }>(
                   await db.execute(sql`
                   SELECT i.topic_id, i.received_at,
                     COALESCE(i.body, t.message) AS body,
                     CASE WHEN i.requester_kind = 'slack_user'
                       THEN i.requester_id END AS replier,
+                    ARRAY(
+                      SELECT n.external_principal_id FROM agent_identities n
+                      JOIN slack_installations s ON s.id = n.installation_id
+                      WHERE n.agent_id = i.agent_id
+                        AND n.workspace_id = i.workspace_id
+                        AND n.provider = 'slack_bot' AND n.status = 'active'
+                        AND s.team_id = i.slack_team_id) AS bot_user_ids,
+                    -- A mention of the agent before the reply: the thread's
+                    -- first message, one a session took, or one a
+                    -- conversation turn answers, which keeps no input.
+                    EXISTS (
+                      SELECT 1 FROM conversation_topics tp
+                      JOIN conversation_engagements e
+                        ON e.agent_id = i.agent_id
+                        AND e.workspace_id = i.workspace_id
+                        AND e.team_id = i.slack_team_id
+                        AND e.channel_id = i.slack_channel_id
+                      WHERE tp.id = i.topic_id AND e.kind = 'mention'
+                        AND e.ts::numeric < i.slack_ts::numeric
+                        AND (e.ts = tp.slack_thread_ts OR EXISTS (
+                          SELECT 1 FROM conversation_inputs ci
+                          WHERE ci.topic_id = tp.id
+                            AND ci.slack_ts = e.ts) OR EXISTS (
+                          SELECT 1 FROM conversation_turns ct
+                          WHERE ct.id = e.conversation_turn_id
+                            AND ct.topic_id = tp.id))) AS called,
                     -- When a later claim's look gives the reply up: as long
                     -- as it is fresh, or its judge is taken to have died.
                     (SELECT least(${replyFreshTill()},
@@ -1038,6 +1066,8 @@ export function createPostgresM1JudgmentStore(db: Database): M1JudgmentStore {
           const claimed: ClaimedReplyJudgment = {
             id: row.id,
             held: row.held,
+            called: post.called,
+            botUserIds: post.bot_user_ids,
             freshTill: new Date(post.fresh_till ?? 0),
             ...(post.claim === null ? {} : { claim: post.claim }),
             ...(post.replier === null ? {} : { replier: post.replier }),

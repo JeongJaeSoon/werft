@@ -1095,6 +1095,123 @@ describe("runReplyJudgments", () => {
     ]);
   });
 
+  describe("a reply whose judgment could not be read", () => {
+    const unreadClaim = (
+      overrides: Partial<ClaimedReplyJudgment> = {},
+      reply: { grade?: M1Subject["grade"]; body?: string } = {},
+    ): ClaimedReplyJudgment => {
+      const claim = claimOf();
+      const [post] = claim.subject.posts;
+      if (post === undefined) throw new Error("one");
+      return {
+        ...claim,
+        held: true,
+        called: true,
+        ...overrides,
+        subject: {
+          ...claim.subject,
+          grade: reply.grade ?? "m1_engaged",
+          topicId: conversationTopicIdSchema.parse(randomUUID()),
+          posts: [{ ...post, body: reply.body ?? "and on Friday?" }],
+        },
+      };
+    };
+    const run = async (
+      claim: ClaimedReplyJudgment,
+      unread = true,
+      writes: M1ReplyWrite[] = [],
+    ) => {
+      const spoken: M1Spoken[] = [];
+      const { store, finished } = replyStore([claim], writes);
+      await runReplyJudgments({
+        store,
+        judge: judgeOf(async (subject) => ({
+          record: recordOf(subject, {
+            outcome: "failed",
+            decision: "quiet",
+            reason: "malformed",
+          }),
+          left: [],
+          modelCalled: true,
+          ...(unread ? { unread: true as const } : {}),
+        })),
+        speaker: { speak: async (each) => void spoken.push(each) },
+        logger: quietLogger,
+        deadline: Number.POSITIVE_INFINITY,
+      });
+      return { spoken, record: finished.at(-1)?.record };
+    };
+
+    test.each(["m1_engaged", "m1"] as const)(
+      "of a thread the agent was called in (%s) is answered once, and its record says why",
+      async (grade) => {
+        const { spoken, record } = await run(unreadClaim({}, { grade }));
+        expect(spoken.map((each) => each.target.ts)).toEqual(["1.1"]);
+        expect(record?.verdict).toEqual({
+          outcome: "failed",
+          decision: "speak",
+          reason: "malformed",
+        });
+        expect(record?.target).toBe("1.1");
+      },
+    );
+
+    test.each(["<@U0BOT> Fri?", "<@U0BEA> and <@U0BOT|agent>, Fri?"])(
+      "edited to name the agent, alone or with others, is answered (%s)",
+      async (body) => {
+        const { spoken } = await run(
+          unreadClaim({ botUserIds: ["U0BOT"] }, { body }),
+        );
+        expect(spoken).toHaveLength(1);
+      },
+    );
+
+    test.each([
+      [
+        "of a thread no one called the agent in",
+        unreadClaim({ called: false }),
+      ],
+      ["a session's turn took", unreadClaim({ held: false })],
+      [
+        "naming another person",
+        unreadClaim({ botUserIds: ["U0BOT"] }, { body: "<@U0BEA> and you?" }),
+      ],
+      [
+        "naming a group",
+        unreadClaim({}, { body: "<!subteam^S0OPS|@ops> look" }),
+      ],
+      ["of work going on", unreadClaim({}, { grade: "m1_to_task" })],
+    ])("%s stays quiet", async (_name, claim) => {
+      const { spoken, record } = await run(claim);
+      expect(spoken).toEqual([]);
+      expect(record?.verdict.decision).toBe("quiet");
+      expect(record?.target).toBeNull();
+    });
+
+    test("whose next try was stopped stays quiet", async () => {
+      const { spoken, record } = await run(unreadClaim(), false);
+      expect(spoken).toEqual([]);
+      expect(record?.verdict.decision).toBe("quiet");
+    });
+
+    test("is not answered when the gate closed at its write (an emergency stop)", async () => {
+      const { spoken } = await run(unreadClaim(), true, ["dropped"]);
+      expect(spoken).toEqual([]);
+    });
+
+    test("edited while judged to name another person stays quiet", async () => {
+      const { spoken, record } = await run(unreadClaim(), true, [
+        {
+          voided: "voided_by_edit",
+          rejudge: { body: "<@U0BEA> and you?", editMark: "m1", readAt: "t1" },
+        },
+        "written",
+      ]);
+      expect(spoken).toEqual([]);
+      expect(record?.verdict.decision).toBe("quiet");
+    });
+  });
+
   describe("a reply read as starting its thread's open proposal", () => {
     const proposalId = randomUUID() as TaskProposalId;
     const heldClaim = (): ClaimedReplyJudgment => {

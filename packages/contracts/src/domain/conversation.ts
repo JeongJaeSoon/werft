@@ -511,7 +511,11 @@ export type JudgmentReason = (typeof JUDGMENT_REASON_VALUES)[number];
 export type JudgmentRecordOutcome = JudgmentOutcome | "voided";
 export type JudgmentRecordReason = JudgmentReason | JudgmentVoidedReason;
 
-/** A judgment's result as its record keeps it; only `judged` can speak. */
+/**
+ * A judgment's result as its record keeps it. One not `judged` speaks only
+ * when no answer of the model could be read (`malformed`) and the reply is of
+ * a thread the agent was called in, which is answered rather than lost.
+ */
 export type JudgmentVerdict =
   | { outcome: "judged"; decision: M1Decision; reason: M1ModelReason }
   | { outcome: "judged"; decision: "quiet"; reason: JudgmentTargetReason }
@@ -520,7 +524,8 @@ export type JudgmentVerdict =
       decision: "quiet";
       reason: JudgmentNotCalledReason;
     }
-  | { outcome: "failed"; decision: "quiet"; reason: JudgmentFailedReason };
+  | { outcome: "failed"; decision: "quiet"; reason: JudgmentFailedReason }
+  | { outcome: "failed"; decision: "speak"; reason: "malformed" };
 
 /** The thread-reply rule's answer (slack-thread-shadow). */
 export type ThreadReplyRule = {

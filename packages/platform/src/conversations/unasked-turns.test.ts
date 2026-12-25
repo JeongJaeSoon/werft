@@ -634,6 +634,7 @@ describe("endMentionTurns with an unasked turn", () => {
             calls.push(`tell ${line} ${turnId}`);
             return told;
           },
+          closeCalls: async () => {},
           letGo: async () => {},
           keepUnanswered: async () => {},
           forgetUnanswered: async () => 0,

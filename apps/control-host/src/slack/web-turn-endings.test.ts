@@ -525,7 +525,7 @@ function egressAuthorizer() {
   };
 }
 
-test("a web input's try whose model call was never sent is tried again 10 s after it failed once the proxy says so, its reservation settled at nothing; a call nobody reported holds it until it is given up", async () => {
+test("a web input's try whose model call was never sent is tried again 10 s after it failed once the proxy says so, its reservation settled at nothing; one whose call nobody reported is tried again 30 s after it failed, the call closed and its reservation held", async () => {
   const outcomes: unknown[] = [];
   for (const reported of [true, false]) {
     const asked = await world(true);
@@ -577,28 +577,27 @@ test("a web input's try whose model call was never sent is tried again 10 s afte
       result: { outcome: "failed", reason: "engine_failed" },
       now: clock,
     });
-    for (const ms of [11_001, 31_001]) {
+    const tries: number[] = [];
+    for (const ms of [11_001, 30_999, 31_001]) {
       clock = new Date(start.getTime() + ms);
       await pass();
+      tries.push((await triesOf(asked.agentId)).length);
     }
-    const tries = (await triesOf(asked.agentId)).length;
-    if (reported) {
-      const second = await take();
-      await client.query(
-        `UPDATE conversation_turns SET state = 'decided',
-           decision = 'no_reply', ended_at = now() WHERE id = $1`,
-        [second.turn_id],
-      );
-      await queue.report({
-        turnId: second.turn_id,
-        leaseId: second.lease_id,
-        runtimeId,
-        result: { outcome: "completed", text: "" },
-        now: clock,
-      });
-      clock = new Date(start.getTime() + 120_000);
-      await pass();
-    }
+    const second = await take();
+    await client.query(
+      `UPDATE conversation_turns SET state = 'decided',
+         decision = 'no_reply', ended_at = now() WHERE id = $1`,
+      [second.turn_id],
+    );
+    await queue.report({
+      turnId: second.turn_id,
+      leaseId: second.lease_id,
+      runtimeId,
+      result: { outcome: "completed", text: "" },
+      now: clock,
+    });
+    clock = new Date(start.getTime() + 120_000);
+    await pass();
     const { rows } = await client.query(
       `SELECT c.state, c.cost_usd, r.state AS reservation
        FROM conversation_calls c
@@ -614,14 +613,14 @@ test("a web input's try whose model call was never sent is tried again 10 s afte
   }
   expect(outcomes).toEqual([
     {
-      tries: 2,
+      tries: [2, 2, 2],
       after: 2,
       call: { state: "settled", cost_usd: "0.000000", reservation: "settled" },
     },
     {
-      tries: 1,
-      after: 1,
-      call: { state: "in_flight", cost_usd: null, reservation: "reserved" },
+      tries: [1, 1, 2],
+      after: 2,
+      call: { state: "timed_out", cost_usd: null, reservation: "reserved" },
     },
   ]);
 });

@@ -398,6 +398,22 @@ export function createPostgresConversationCalls(
     providerRefused: (call) => providerRefused(db, call),
     issueAtomic: (input) => issueIn(db, input),
 
+    async countMalformed({ callId }) {
+      await db.execute(sql`
+        INSERT INTO judgment_channel_tallies (
+          workspace_id, agent_id, slack_team_id, slack_channel_id,
+          malformed_count, updated_at
+        )
+        SELECT c.workspace_id, c.agent_id, v.team_id, v.channel_id, 1, now()
+        FROM conversation_calls c
+        JOIN conversations v ON v.id = c.conversation_id
+        WHERE c.id = ${callId}::uuid
+          AND v.team_id IS NOT NULL AND v.channel_id IS NOT NULL
+        ON CONFLICT (agent_id, slack_team_id, slack_channel_id) DO UPDATE SET
+          malformed_count = judgment_channel_tallies.malformed_count + 1,
+          updated_at = EXCLUDED.updated_at`);
+    },
+
     issueMentionTurnAtomic(input) {
       const { message } = input;
       // The mentions and replies it carries are its sources too: one deleted

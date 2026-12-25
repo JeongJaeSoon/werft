@@ -51,6 +51,7 @@ import { createPostgresConversationCalls } from "./conversation-call-store.ts";
 import { createPostgresConversationTurnQueue } from "./conversation-turn-queue.ts";
 import { createPostgresJudgmentBatchStore } from "./judgment-batches.ts";
 import {
+  editBufferedMessage,
   holdBufferedInput,
   purgeJudgmentBuffer,
   tallyStaleTurn,
@@ -1263,6 +1264,340 @@ describe("an unasked turn the budget refused, told in its thread", () => {
       expect(await retries().tell(turnId, line)).toBe("silent");
     }
     expect(await lines()).toEqual([]);
+  });
+});
+
+describe("a reply whose judgment could not be read", () => {
+  const REPLY = "100.000005";
+  const MID_THREAD = "100.000003";
+  const BOT = "U0AGENT";
+  const unread: Pick<M1Judge, "judge"> = {
+    judge: async (subject) => ({
+      record: {
+        verdict: { outcome: "failed", decision: "quiet", reason: "malformed" },
+        refs: subject.posts.map((post) => post.ts),
+        sources: { keys: [], overflow: false },
+        releaseId: null,
+        callKey: conversationCallKeySchema.parse(`${subject.key}:m1`),
+        attempts: 2,
+        summary: null,
+        target: null,
+      },
+      left: [],
+      modelCalled: true,
+      unread: true,
+    }),
+  };
+
+  /** A mention at `ts` that a conversation turn answers. */
+  async function mention(
+    at: Pick<Place, "conversationId" | "topicId">,
+    ts: string,
+    of: {
+      agentId?: string;
+      channelId?: string;
+      retryOf?: ConversationTurnId;
+    } = {},
+  ): Promise<ConversationTurnId> {
+    const turnId = conversationTurnIdSchema.parse(randomUUID());
+    const issued = await calls().issueMentionTurnAtomic({
+      turnId,
+      tokenHash: hashConversationCallToken(randomUUID()),
+      workspaceId: WORKSPACE,
+      agentId: of.agentId ?? AGENT,
+      conversationId: at.conversationId,
+      topicId: at.topicId,
+      requesterUserId: randomUUID(),
+      written: [],
+      installationId: randomUUID(),
+      message: { teamId: TEAM, channelId: of.channelId ?? CHANNEL, ts },
+      releaseId: null,
+      connectionId: "conn-messages",
+      path: "/v1/messages",
+      ...LIMITS,
+      callKey: conversationCallKeySchema.parse(`turn-${turnId}:m2`),
+      ttlMs: 180_000,
+      ...(of.retryOf === undefined ? {} : { retryOf: of.retryOf }),
+    });
+    expect(issued.outcome).toBe("issued");
+    return turnId;
+  }
+
+  /** The thread's place in another conversation, its first message's ts the same. */
+  async function placeOf(agentId: string, channelId: string) {
+    const conversationId = conversationIdSchema.parse(randomUUID());
+    await client.query(
+      `INSERT INTO conversations (id, workspace_id, agent_id, kind, team_id, channel_id)
+       VALUES ($1, $2, $3, 'channel', $4, $5)`,
+      [conversationId, WORKSPACE, agentId, TEAM, channelId],
+    );
+    const topicId = conversationTopicIdSchema.parse(randomUUID());
+    await client.query(
+      `INSERT INTO conversation_topics (id, workspace_id, agent_id, conversation_id,
+        conversation_kind, slack_team_id, slack_channel_id, slack_thread_ts)
+       VALUES ($1, $2, $3, $4, 'channel', $5, $6, '100.000001')`,
+      [topicId, WORKSPACE, agentId, conversationId, TEAM, channelId],
+    );
+    return { conversationId, topicId };
+  }
+
+  /** A held reply in the thread at `place()`, called in as `call` writes. */
+  async function judged(
+    call: (at: Place) => Promise<unknown>,
+    editedTo?: string,
+  ) {
+    const at = await place();
+    await client.query(
+      `INSERT INTO agent_identities (id, workspace_id, agent_id, provider,
+        installation_id, external_principal_id, credential_ref)
+       VALUES ($1, $2, $3, 'slack_bot', $4, $5, 'bot-ref')`,
+      [randomUUID(), WORKSPACE, AGENT, at.installationId, BOT],
+    );
+    await call(at);
+    await db.transaction((tx) =>
+      holdBufferedInput(
+        tx,
+        { workspaceId: WORKSPACE, agentId: AGENT, teamId: TEAM },
+        {
+          topicId: at.topicId,
+          channelId: CHANNEL,
+          ts: REPLY,
+          buffered: { body: "and on Friday?", slackUserId: "U0P" },
+          judgment: "m1_engaged",
+        },
+      ),
+    );
+    if (editedTo !== undefined) {
+      const editedAt = new Date();
+      await client.query(
+        "INSERT INTO edited_sources (workspace_id, team_id, channel_id, ts, edited_at) VALUES ($1, $2, $3, $4, $5)",
+        [WORKSPACE, TEAM, CHANNEL, REPLY, editedAt.toISOString()],
+      );
+      await db.transaction((tx) =>
+        editBufferedMessage(tx, {
+          workspaceId: WORKSPACE,
+          teamId: TEAM,
+          channelId: CHANNEL,
+          ts: REPLY,
+          at: editedAt,
+          body: editedTo,
+        }),
+      );
+    }
+    const spoken: M1Spoken[] = [];
+    await runReplyJudgments({
+      store: createPostgresM1JudgmentStore(db),
+      judge: unread,
+      speaker: { speak: async (each) => void spoken.push(each) },
+      logger: { warn: () => {}, info: () => {} },
+      deadline: Number.POSITIVE_INFINITY,
+    });
+    return { at, spoken };
+  }
+  const records = async () =>
+    (
+      await client.query(
+        `SELECT outcome, decision, reason, target_ts, turn_id
+         FROM conversation_judgments WHERE agent_id = $1`,
+        [AGENT],
+      )
+    ).rows;
+
+  test("in a thread a mention called the agent in: one unasked turn, and the record it is tied to says it was unread", async () => {
+    const { at, spoken } = await judged((at) => mention(at, "100.000001"));
+    expect(spoken.map((each) => each.target.ts)).toEqual([REPLY]);
+    const [first] = spoken;
+    if (first === undefined) throw new Error("one");
+    const { turnId, issued } = issue(at, first.judgmentId, {
+      sources: [REPLY],
+    });
+    expect((await issued).outcome).toBe("issued");
+    expect(await records()).toEqual([
+      {
+        outcome: "failed",
+        decision: "speak",
+        reason: "malformed",
+        target_ts: REPLY,
+        turn_id: turnId,
+      },
+    ]);
+    // Judged and answered once: neither is done again.
+    expect(await createPostgresM1JudgmentStore(db).claimReplies()).toEqual([]);
+    expect(
+      (await issue(at, first.judgmentId, { sources: [REPLY] }).issued).outcome,
+    ).toBe("duplicate");
+    // The mention's turn, and the reply's one.
+    expect((await turnsOf()).rows).toHaveLength(2);
+  });
+
+  test.each<[string, (at: Place) => Promise<unknown>]>([
+    ["a conversation turn answers", (at) => mention(at, MID_THREAD)],
+    [
+      "a conversation turn's retry answers",
+      async (at) => {
+        const first = await mention(at, MID_THREAD);
+        await client.query(
+          `INSERT INTO conversation_turn_queue (turn_id, input_id, attempt,
+            topic_id, state, take_by, take_ms, outcome, ended_at)
+           SELECT id, gen_random_uuid(), 1, topic_id, 'ended', now(), 0,
+             '{}'::jsonb, now()
+           FROM conversation_turns WHERE id = $1`,
+          [first],
+        );
+        await mention(at, MID_THREAD, { retryOf: first });
+      },
+    ],
+    [
+      "a session took",
+      async (at) => {
+        const { sessionId } = await newPartitionedSession(db, "called-mid");
+        await client.query(
+          "UPDATE sessions SET status = 'idle', workspace_id = $2 WHERE id = $1",
+          [sessionId, WORKSPACE],
+        );
+        await client.query(
+          "UPDATE turns SET requester_kind = 'user', requester_id = $2 WHERE session_id = $1",
+          [sessionId, randomUUID()],
+        );
+        await db.transaction((tx) =>
+          takeSlackTurnInput(
+            tx,
+            { workspaceId: WORKSPACE, agentId: AGENT, teamId: TEAM },
+            {
+              topicId: at.topicId,
+              channelId: CHANNEL,
+              ts: MID_THREAD,
+              turn: { sessionId, sequence: 1 },
+              engagement: "mention",
+            },
+          ),
+        );
+      },
+    ],
+  ])(
+    "in a thread called in by a later message of it, which %s: answered",
+    async (_name, call) => {
+      const { spoken } = await judged(call);
+      expect(spoken.map((each) => each.target.ts)).toEqual([REPLY]);
+    },
+  );
+
+  test("edited to name the agent beside another person: answered", async () => {
+    const { spoken } = await judged(
+      (at) => mention(at, "100.000001"),
+      `<@U0BEA> <@${BOT}> and on Friday?`,
+    );
+    expect(spoken).toHaveLength(1);
+  });
+
+  test("the agent spoke first in the thread, or a mention called it after the reply or in another thread or channel, or called another agent: quiet, no turn", async () => {
+    const otherAgent = randomUUID();
+    const quiet: ((at: Place) => Promise<unknown>)[] = [
+      () =>
+        client.query(
+          `INSERT INTO conversation_engagements (workspace_id, agent_id, team_id,
+            channel_id, ts, kind, conversation_turn_id)
+           VALUES ($1, $2, $3, $4, '100.000001', 'proactive', $5)`,
+          [WORKSPACE, AGENT, TEAM, CHANNEL, randomUUID()],
+        ),
+      (at) => mention(at, "100.000009"),
+      async (at) =>
+        mention(
+          {
+            ...at,
+            topicId: await topic(at.conversationId, "90.000001"),
+          },
+          "90.000001",
+        ),
+      async () => {
+        const channelId = "C0ELSEWHERE";
+        await mention(await placeOf(AGENT, channelId), "100.000001", {
+          channelId,
+        });
+      },
+      async (at) => {
+        await fixtureAgent(db, {
+          id: otherAgent,
+          workspaceId: WORKSPACE,
+          managingTeamId: at.teamId,
+          slug: "other",
+          name: "other",
+          conversationRollout: "on",
+        });
+        await mention(await placeOf(otherAgent, CHANNEL), "100.000001", {
+          agentId: otherAgent,
+        });
+      },
+    ];
+    for (const call of quiet) {
+      await fresh();
+      const { spoken } = await judged(call);
+      expect(spoken).toEqual([]);
+      expect(await records()).toEqual([
+        {
+          outcome: "failed",
+          decision: "quiet",
+          reason: "malformed",
+          target_ts: null,
+          turn_id: null,
+        },
+      ]);
+    }
+  });
+
+  test("a failure of another reason, or of an overheard batch, cannot be recorded as speaking", async () => {
+    const at = await place();
+    const engaged = await spoke(at, REPLY, [REPLY], "m1_engaged");
+    const batch = await spoke(at);
+    for (const [id, reason] of [
+      [engaged, "timed_out"],
+      [batch, "malformed"],
+    ] as const) {
+      let error: unknown;
+      try {
+        await client.query(
+          "UPDATE conversation_judgments SET outcome = 'failed', reason = $2 WHERE id = $1",
+          [id, reason],
+        );
+      } catch (thrown) {
+        error = thrown;
+      }
+      expect(String(error)).toContain("conversation_judgments_verdict_check");
+    }
+  });
+
+  test("each answer not in its shape adds one to its channel's tally", async () => {
+    const at = await place();
+    const callId = conversationCallIdSchema.parse(randomUUID());
+    const issued = await calls().issueAtomic({
+      callId,
+      tokenHash: hashConversationCallToken(randomUUID()),
+      workspaceId: WORKSPACE,
+      agentId: AGENT,
+      conversationId: at.conversationId,
+      topicId: null,
+      callClass: "m1",
+      releaseId: null,
+      callKey: conversationCallKeySchema.parse(`${randomUUID()}:m1`),
+      attempt: 1,
+      root: { kind: "none" },
+      connectionId: "conn-messages",
+      path: "/v1/messages",
+      ...LIMITS,
+      reserve: conversationCallReserve(LIMITS),
+      unmetered: false,
+      pricedBy: "table",
+      ttlMs: 120_000,
+    });
+    expect(issued.outcome).toBe("issued");
+    await calls().countMalformed({ callId });
+    await calls().countMalformed({ callId });
+    const { rows } = await client.query(
+      `SELECT slack_channel_id, malformed_count::int AS malformed
+       FROM judgment_channel_tallies WHERE agent_id = $1`,
+      [AGENT],
+    );
+    expect(rows).toEqual([{ slack_channel_id: CHANNEL, malformed: 2 }]);
   });
 });
 

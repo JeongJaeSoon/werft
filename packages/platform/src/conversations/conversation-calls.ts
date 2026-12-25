@@ -1,4 +1,3 @@
-import { randomBytes } from "node:crypto";
 import {
   type AgentRelease,
   type BindingListen,
@@ -16,7 +15,9 @@ import {
   conversationCallKeySchema,
   releaseJudgmentModel,
 } from "@werft-ai/contracts";
+import { mint, WIRE_VALUES } from "@werft-ai/system";
 import {
+  connectionKindOf,
   connectionModels,
   connectionNetworkOf,
   connectionOf,
@@ -45,9 +46,11 @@ import type {
 } from "./ports/conversation-call-store.ts";
 import type { WrittenPost } from "./text-authors.ts";
 
-export const CONVERSATION_CALL_TOKEN_PREFIX = "wec_";
+export const CONVERSATION_CALL_TOKEN_PREFIX =
+  WIRE_VALUES.conversationCallToken.prefix;
 // A conversation turn's permit, good for each of its calls while it runs.
-export const CONVERSATION_TURN_PERMIT_TOKEN_PREFIX = "wct_";
+export const CONVERSATION_TURN_PERMIT_TOKEN_PREFIX =
+  WIRE_VALUES.conversationTurnToken.prefix;
 // One call's life: issued, used and answered. A token not used by then is
 // released by the reconciler; one in use is cut by the proxy's regrant.
 export const CONVERSATION_CALL_TOKEN_TTL_MS = 2 * 60_000;
@@ -187,7 +190,14 @@ export function judgmentCallOf(
     "id" | "connection_id" | "runtime_config_snapshot"
   >,
 ):
-  | { outcome: "ready"; releaseId: string; connectionId: string; model: string }
+  | {
+      outcome: "ready";
+      releaseId: string;
+      connectionId: string;
+      model: string;
+      /** The connection's provider can hold an answer to a JSON schema. */
+      jsonAnswers: boolean;
+    }
   | { outcome: "unavailable"; reason: ConversationCallUnavailable } {
   const model = releaseJudgmentModel(release);
   const found = callConnection(catalog, release.connection_id, model);
@@ -202,6 +212,8 @@ export function judgmentCallOf(
     releaseId: release.id,
     connectionId: release.connection_id,
     model,
+    jsonAnswers:
+      connectionKindOf(found.connection.provider.kind)?.jsonAnswers === true,
   };
 }
 
@@ -261,7 +273,7 @@ export function createConversationCalls(deps: {
         return { outcome: "unavailable", reason: "provider_refused" };
       const { connection } = found;
       const callId = conversationCallIdSchema.parse(crypto.randomUUID());
-      const token = `${CONVERSATION_CALL_TOKEN_PREFIX}${randomBytes(32).toString("base64url")}`;
+      const token = mint("conversationCallToken");
       const unmetered = operatorUnmetered(input.model, {
         billing: connection.provider.billing,
         billingOverrides: connection.billingOverrides,
@@ -332,7 +344,7 @@ export function createConversationCalls(deps: {
       );
       if ("reason" in found)
         return { outcome: "unavailable", reason: found.reason };
-      const token = `${CONVERSATION_TURN_PERMIT_TOKEN_PREFIX}${randomBytes(32).toString("base64url")}`;
+      const token = mint("conversationTurnToken");
       const issued = await deps.store.issueMentionTurnAtomic({
         ...input,
         tokenHash: hashConversationCallToken(token),
@@ -375,7 +387,7 @@ export function createConversationCalls(deps: {
       );
       if ("reason" in found)
         return { outcome: "unavailable", reason: found.reason };
-      const token = `${CONVERSATION_TURN_PERMIT_TOKEN_PREFIX}${randomBytes(32).toString("base64url")}`;
+      const token = mint("conversationTurnToken");
       const issued = await deps.store.issueWebInputTurnAtomic({
         ...input,
         tokenHash: hashConversationCallToken(token),
@@ -430,7 +442,7 @@ export function createConversationCalls(deps: {
       );
       if ("reason" in found)
         return { outcome: "unavailable", reason: found.reason };
-      const token = `${CONVERSATION_TURN_PERMIT_TOKEN_PREFIX}${randomBytes(32).toString("base64url")}`;
+      const token = mint("conversationTurnToken");
       if (await deps.store.providerRefused(input))
         return { outcome: "unavailable", reason: "provider_refused" };
       const issued = await deps.store.issueUnsolicitedTurnAtomic({
@@ -454,6 +466,10 @@ export function createConversationCalls(deps: {
      */
     giveUp(callId: ConversationCallId) {
       return deps.store.giveUpAtomic({ callId });
+    },
+    /** Counts a call whose answer its caller could not read. */
+    countMalformed(callId: ConversationCallId) {
+      return deps.store.countMalformed({ callId });
     },
     /**
      * Ends a turn issued here once its runtime is done with it, and its

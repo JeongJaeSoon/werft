@@ -27,7 +27,7 @@ Werft はリポジトリの資格情報を worker に渡さない。clone は wo
 | **レビュー承認** | オフ | レビュー承認用 App: `contents: read`、`pull_requests: write` |
 | **自分の PR をマージ** | オフ | 作成用 App: `contents: write`、`pull_requests: read` |
 
-各機能はワークスペース上限とエージェントの GitHub タブの両方がオンのときだけ動く。オフの機能は人への承認に回らず、理由コード（`workflows_off`、`actions_off`、`review_off`、`merge_off`、REST で上限超過時は `over_workspace_ceiling`）で拒否される。**自分の PR をマージ** はコンソールの GitHub 設定で切り替え、そのセッションが開いた PR だけを ruleset バイパスなし（`bypass_rules: false`）で squash マージする。
+各機能はワークスペース上限とエージェントの GitHub タブの両方がオンのときだけ動く。オフの機能は人への承認に回らず、理由コード（`workflows_off`、`actions_off`、`review_off`、`merge_off`、REST で上限超過時は `over_workspace_ceiling`）で拒否される。**自分の PR をマージ** はコンソールの GitHub 設定で切り替え、そのセッションが開いた PR だけを ruleset バイパスなし（`bypass_rules: false`）で squash マージする。[シークレットの検査](#secret-check)の設定ファイルを変える PR はマージしない。
 
 ### 既定ブランチの保護 [#default-branch-protection]
 
@@ -165,6 +165,17 @@ REST と GraphQL に付く token は、セッションが使えるリポジト�
 - 1 回に送れる新しい内容は `32` MiB までです。それより大きい場合は内蔵ツール `request_push` を使います。ブランチは 1 回に `50` 個まで送れます。それより多い場合は分けて push してください。Git LFS のファイルはアップロードできません。
 - ブランチごとに `push` receipt が残ります。セッション、ターン、ブランチ、前後の commit と `identity: github_app` が記録されます。
 
+### シークレットの検査 [#secret-check]
+
+サーバーは `git push` と push リクエストを GitHub へ送る直前に、リモートにまだない commit をすべて [gitleaks](https://github.com/gitleaks/gitleaks) で検査します。commit ごとに新しく入った行、ファイル名、commit メッセージと作成者を見て、後の commit で消した値も見つけます。シークレットと思われるものを見つけるか、検査が終わらない場合は送りません。gitleaks が知らない形の値は見つけられません。
+
+- エージェントが読めない名前のファイルは、内容に関係なく止めます。`.env`、`.env.local`、`.npmrc`、`.yarnrc.yml`、`.pypirc`、`.netrc`、`service-account*.json`、`id_rsa*`、`*.pem`、`*.key`、`*.p12` などです。`.env.example` のような見本は止めません。止まる名前のファイルを入れる必要がある場合は、人が直接 push します。
+- エージェントに伝えるのは、ファイル、行、ルール名と直す手順だけです。値は伝えず、ファイル名に値が見つかった場合はその名前も伏せます。エージェントは commit から値を取り除いてもう一度 push し、取り除けない場合は頼んだ人に知らせます。
+- 検査には gitleaks の既定のルールを使います。リポジトリの `.gitleaks.toml` は、既定ブランチのものも使いません。push に含まれる `gitleaks:allow` コメントと `.gitleaksignore` も使いません。
+- シークレットではないのに止まる場合は、人が GitHub で既定ブランチの `.gitleaksignore` に `<パス>:<ルール>:<行>` を 1 行追加します。次の push からその行は止まりません。ファイル名、commit メッセージ、作成者には例外を置けないため、直して commit を作り直します。
+- エージェントは `.gitleaksignore`、`.gitleaks.toml`、`gitleaks.toml` を追加、変更、削除、名前変更する PR をマージしません。変更されたファイルをすべて読めなかった PR も同じです。人が GitHub でマージします。
+- リモートにすでにある commit は検査しません。すでに上がった値は、そのサービスで発行し直して入れ替えてください。
+
 ## push が拒否される場合
 
 承認済み push リクエストは、API が固定された 1 つの commit を `refs/heads/agent/<session-id>`（または `-<suffix>`）へ fast-forward push する。失敗すると `push` receipt の `refusal` に理由が残る。
@@ -174,6 +185,8 @@ REST と GraphQL に付く token は、セッションが使えるリポジト�
 | `non_fast_forward` | `REVISION_CONFLICT` | リモートブランチの commit が push 対象の祖先ではない |
 | `target_refused` | `FORBIDDEN` | push リクエストの対象ブランチが `agent/<session-id>` 形式ではない、または `git push` がタグを送ったか、ブランチを削除しようとしたか、1 回に `50` 個を超えるブランチを送った |
 | `default_branch` | `FORBIDDEN` | カタログのブランチまたはリモート既定ブランチである |
+| `secret_found` | `FORBIDDEN` | 新しい commit に、シークレットと思われる値か、エージェントが読めない名前のファイルがある（[シークレットの検査](#secret-check)） |
+| `secret_check_unfinished` | `BACKEND_UNAVAILABLE` | シークレットの検査が終わらなかった。もう一度 push する |
 | `no_push_credential` | `FORBIDDEN` | そのリポジトリに push する資格情報がない |
 | `catalog_changed` | `CATALOG_MISMATCH` | リクエスト後にリポジトリ URL・認証が変更または削除された |
 | `checkpoint_unavailable` | `CHECKPOINT_UNAVAILABLE` | 固定した checkpoint を読めない、または検証できない |

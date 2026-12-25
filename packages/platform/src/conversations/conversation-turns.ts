@@ -731,7 +731,13 @@ export async function endMentionTurns(deps: {
       ) {
         return "wait";
       }
-      return giveUp("failed");
+      // An engine that failed left its call behind: its report may never
+      // come, and nothing the call says is used. Read from the end itself:
+      // the engine's own try again beside the call is refused its place.
+      if (!("reason" in outcome) || outcome.reason !== "engine_failed") {
+        return giveUp("failed");
+      }
+      await deps.retries.closeCalls(turnId);
     }
     if (attempt.endedAt !== null && at.getTime() < nextAt) return "wait";
     // Said once the next try's permit is written and the mention moved to
