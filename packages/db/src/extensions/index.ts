@@ -29,3 +29,4 @@ export {
   disconnectWorkspaceMcpOf,
   dropWorkspaceMcpConnectionsOf,
 } from "./mcp/workspace-mcp.ts";
+export { checkedServer } from "./mcp/workspace-mcp-records.ts";

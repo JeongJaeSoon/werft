@@ -1,7 +1,4 @@
-import type {
-  ExportSettingsResponse,
-  ImportSettingsResponse,
-} from "@werft-ai/contracts";
+import type { ImportSettingsResponse } from "@werft-ai/contracts";
 import {
   type AuthorizationPolicy,
   type Caller,
@@ -20,8 +17,6 @@ import {
   parseSettingsDocument,
   SettingsDocumentError,
   type SettingsEntries,
-  settingsDocumentDigest,
-  settingsDocumentOf,
   zeroedModelsOfAdd,
 } from "./settings-document.ts";
 
@@ -33,13 +28,48 @@ const OUTRANKED = () =>
     { reason_code: "role" },
   );
 
+/** An added repository's network, or the refusal of the whole import. */
+export function repositoryNetworkOf(
+  id: string,
+  judged: EndpointNetwork,
+): ConnectionNetwork {
+  if ("network" in judged) return judged.network;
+  const field = `repositories.${id}.url`;
+  if (
+    judged.problem === "installation_hosts_unavailable" ||
+    judged.problem === "installation_hosts_pending"
+  ) {
+    const retry = installationHostsRetry(judged.cause);
+    throw new SessionServiceError(
+      "BACKEND_UNAVAILABLE",
+      `${field}: ${installationHostsUnknown(judged.cause, judged.problem === "installation_hosts_pending")}; nothing was saved${retry === undefined ? "" : ", try again"}`,
+      retry,
+      { reason_code: judged.problem },
+    );
+  }
+  if (judged.problem === "unreachable") {
+    throw new SessionServiceError(
+      "BACKEND_UNAVAILABLE",
+      `${field}: the git host's name did not resolve; nothing was saved`,
+      undefined,
+      { reason_code: "endpoint_unreachable" },
+    );
+  }
+  throw new SessionServiceError(
+    "BAD_REQUEST",
+    `${field}: the git host resolves to an address a repository may never be fetched from; nothing was saved`,
+    undefined,
+    { reason_code: "address_not_allowed" },
+  );
+}
+
 /**
- * The settings document through the API: a signed-in owner exports it and
- * imports one; its credentials are `stored: true` only.
+ * A version 1 settings document through the API: a signed-in owner imports
+ * one whole or not at all; its credentials are `stored: true` only.
  */
 export function createSettingsDocumentService(deps: {
   authorization: AuthorizationPolicy;
-  store: Pick<SettingsDocumentStore, "exportEntries" | "importEntries">;
+  store: Pick<SettingsDocumentStore, "importEntries">;
   /** Reads the settings again after an import committed; never throws. */
   reread: () => Promise<void>;
   /**
@@ -69,40 +99,12 @@ export function createSettingsDocumentService(deps: {
     const networks = new Map<string, ConnectionNetwork>();
     for (const add of planned.add) {
       if (add.kind !== "repository") continue;
-      networks.set(add.id, networkOf(add.id, await judge(add.entry.url)));
+      networks.set(
+        add.id,
+        repositoryNetworkOf(add.id, await judge(add.entry.url)),
+      );
     }
     return networks;
-  }
-
-  function networkOf(id: string, judged: EndpointNetwork): ConnectionNetwork {
-    if ("network" in judged) return judged.network;
-    const field = `repositories.${id}.url`;
-    if (
-      judged.problem === "installation_hosts_unavailable" ||
-      judged.problem === "installation_hosts_pending"
-    ) {
-      const retry = installationHostsRetry(judged.cause);
-      throw new SessionServiceError(
-        "BACKEND_UNAVAILABLE",
-        `${field}: ${installationHostsUnknown(judged.cause, judged.problem === "installation_hosts_pending")}; nothing was saved${retry === undefined ? "" : ", try again"}`,
-        retry,
-        { reason_code: judged.problem },
-      );
-    }
-    if (judged.problem === "unreachable") {
-      throw new SessionServiceError(
-        "BACKEND_UNAVAILABLE",
-        `${field}: the git host's name did not resolve; nothing was saved`,
-        undefined,
-        { reason_code: "endpoint_unreachable" },
-      );
-    }
-    throw new SessionServiceError(
-      "BAD_REQUEST",
-      `${field}: the git host resolves to an address a repository may never be fetched from; nothing was saved`,
-      undefined,
-      { reason_code: "address_not_allowed" },
-    );
   }
 
   async function operator(caller: Caller): Promise<TeamActor> {
@@ -126,16 +128,6 @@ export function createSettingsDocumentService(deps: {
   }
 
   return {
-    async export(caller: Caller): Promise<ExportSettingsResponse> {
-      await operator(caller);
-      const { entries, last4 } = await store.exportEntries();
-      const document = settingsDocumentOf(entries, last4);
-      return {
-        document: document as ExportSettingsResponse["document"],
-        digest: settingsDocumentDigest(document),
-      };
-    },
-
     async import(
       caller: Caller,
       document: unknown,

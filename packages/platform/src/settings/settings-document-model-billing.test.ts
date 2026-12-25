@@ -85,9 +85,6 @@ describe("a settings document's model_billing", () => {
         decisions: { record: async () => {} },
       }),
       store: {
-        exportEntries: async () => {
-          throw new Error("not used");
-        },
         importEntries: async (...args) => {
           asked.push(args);
           throw new Error("not used");
@@ -291,13 +288,7 @@ describe("what an import makes cost nothing that the price data price", () => {
         conflicts: [],
         receipt_ids: [],
       };
-      const store: Pick<
-        SettingsDocumentStore,
-        "exportEntries" | "importEntries"
-      > = {
-        exportEntries: async () => {
-          throw new Error("not used");
-        },
+      const store: Pick<SettingsDocumentStore, "importEntries"> = {
         importEntries: async () => result,
       };
       const settings = createSettingsDocumentService({
