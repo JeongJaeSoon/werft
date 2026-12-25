@@ -75,7 +75,7 @@ An agent with no current settings is **unpublished** and visible only to its adm
 
 ## Check Docker use [#docker]
 
-Open **Settings → Docker** on the agent to see whether each linked repository requested Docker the last time Werft read `.werft/config.yaml`. Opening the page does not fetch the file from GitHub. If a read failed or the file was invalid, check whether the session uses the previous configuration or the default environment. A repository can only use Docker if the installation provides it.
+Open **Settings → Docker** on the agent to see whether each linked repository requested Docker the last time Werft read `.werft/config.yaml`. Opening the page does not fetch the file from GitHub. If a read failed or the file was invalid, check whether the session uses the previous configuration or the default environment. A repository can only use Docker if the installation provides it. On the current version, no installation provides Docker yet.
 
 The default is **Follow repository settings**. Anyone who can manage the agent can select **Block Docker** and confirm with **Block** to override all linked repositories. Running sessions start without Docker the next time they reopen. To allow requests again, select **Follow repository settings**. You cannot turn Docker on directly from this page.
 

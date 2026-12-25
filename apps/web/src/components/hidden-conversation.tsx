@@ -110,20 +110,30 @@ export function useRereadHidden() {
     ]);
 }
 
-type Counted =
-  | "hiddenConversations.sessions"
-  | "hiddenConversations.copies"
-  | "hiddenConversations.stopsRun"
-  | "hiddenConversations.stopsAsk"
-  | "hiddenConversations.opened"
-  | "hiddenConversations.madeUnseen"
-  | "hiddenConversations.memory"
-  | "hiddenConversations.left"
-  | "hiddenConversations.pulls"
-  | "hiddenConversations.lostSessions";
+/** What is said of one, by what is said of more. */
+const ONE = {
+  "hiddenConversations.sessions": "hiddenConversations.sessions.one",
+  "hiddenConversations.copies": "hiddenConversations.copies.one",
+  "hiddenConversations.stopsRun": "hiddenConversations.stopsRun.one",
+  "hiddenConversations.stopsAsk": "hiddenConversations.stopsAsk.one",
+  "hiddenConversations.opened": "hiddenConversations.opened.one",
+  "hiddenConversations.madeUnseen": "hiddenConversations.madeUnseen.one",
+  "hiddenConversations.memory": "hiddenConversations.memory.one",
+  "hiddenConversations.left": "hiddenConversations.left.one",
+  "hiddenConversations.pulls": "hiddenConversations.pulls.one",
+  "hiddenConversations.lostSessions": "hiddenConversations.lostSessions.one",
+} as const;
 
-export const counted = (t: Translate, key: Counted, count: number) =>
-  t(count === 1 ? `${key}.one` : key, { count });
+export const counted = (t: Translate, key: keyof typeof ONE, count: number) =>
+  t(count === 1 ? ONE[key] : key, { count });
+
+const PLACES = {
+  channel: "hiddenConversations.place.channel",
+  private_channel: "hiddenConversations.place.private_channel",
+  dm: "hiddenConversations.place.dm",
+  web: "hiddenConversations.place.web",
+  routine: "hiddenConversations.place.routine",
+} as const;
 
 /** Where a conversation was held, in words that hold none of its own. */
 export function placeText(
@@ -132,7 +142,7 @@ export function placeText(
 ): string {
   return name
     ? t("hiddenConversations.place.thread", { name: `#${name}` })
-    : t(`hiddenConversations.place.${kind}`);
+    : t(PLACES[kind]);
 }
 
 export function amountText(

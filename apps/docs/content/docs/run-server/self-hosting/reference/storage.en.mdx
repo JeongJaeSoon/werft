@@ -178,7 +178,7 @@ These columns may hold words that came from the conversation, and they stay when
 | Addresses and paths the sessions reached. Values after a question mark are masked before they are stored | `egress_requests.host`, `egress_requests.path`, `egress_denials.host`, `egress_accesses.host` | Audit records; they cannot be changed |
 | The reason typed to read it in Audit view | `authz_decisions.justification` | An audit record; it cannot be changed. Do not copy content into the reason |
 
-Every row of the audit log stays. In those of a deleted conversation, the files a refused push names (`receipts.result`) and the error text (`receipts.error`) are emptied, and the error text then says that a deletion emptied it. Who did what and when, the outcome, the error code, the branch and the commit stay as they were. Copies already exported keep what was there before.
+Every row of the audit log stays. In those of a deleted conversation, the files a refused push names (`receipts.result`) and the error text (`receipts.error`) are emptied, and the error text then says that a deletion emptied it. Who did what and when, the outcome, the error code, the branch and the commit stay as they were. Copies already exported, and the [copy in file storage](#감사-기록의-사본), keep what was there before.
 
 Copies that are already outside Werft are not deleted. Delete each where you need to:
 

@@ -222,6 +222,7 @@ describe("database schema", () => {
       "installation_component_addresses",
       "installation_config",
       "invites",
+      "isolation_checks",
       "judgment_batches",
       "judgment_buffer_overflows",
       "judgment_channel_tallies",

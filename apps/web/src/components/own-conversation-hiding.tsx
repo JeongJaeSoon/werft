@@ -43,6 +43,20 @@ import {
 } from "./hidden-conversation.tsx";
 import { useNotify } from "./toast.tsx";
 
+/** In place of a conversation that is deleted, or on its way to be. */
+const DELETION = {
+  deleting: {
+    title: "hiddenConversations.gone.deletingTitle",
+    body: "hiddenConversations.gone.deletingBody",
+    topic: "hiddenConversations.gone.deletingTopic",
+  },
+  deleted: {
+    title: "hiddenConversations.gone.deletedTitle",
+    body: "hiddenConversations.gone.deletedBody",
+    topic: "hiddenConversations.gone.deletedTopic",
+  },
+} as const;
+
 /** What the caller is told about hiding one conversation of theirs. */
 const ownHidingQuery = (client: ApiClient, conversationId: string) =>
   queryOptions({
@@ -308,7 +322,7 @@ export function HiddenSession({
     <Page
       title={t(
         deletion
-          ? `hiddenConversations.gone.${deletion}Title`
+          ? DELETION[deletion].title
           : asked
             ? "hiddenConversations.gone.mineTitle"
             : "hiddenConversations.gone.title",
@@ -326,7 +340,7 @@ export function HiddenSession({
         <div className="flex flex-col gap-1">
           <Text>
             {deletion
-              ? t(`hiddenConversations.gone.${deletion}Body`)
+              ? t(DELETION[deletion].body)
               : asked
                 ? t("hiddenConversations.gone.mineBody", {
                     asked: at(asked),
@@ -391,7 +405,7 @@ export function HiddenTopicText({
   return (
     <Text as="span" variant="meta">
       {deletion
-        ? t(`hiddenConversations.gone.${deletion}Topic`)
+        ? t(DELETION[deletion].topic)
         : requested_at
           ? t("hiddenConversations.gone.mineTopic", { at: at(hidden_at) })
           : t("hiddenConversations.gone.topic")}

@@ -6,6 +6,7 @@ export * from "./cost.ts";
 export * from "./hidden-conversations.ts";
 export * from "./hidden-sessions.ts";
 export * from "./input-origin.ts";
+export * from "./isolation-check.ts";
 export * from "./memory.ts";
 export * from "./model-call.ts";
 export * from "./recovery-labels.ts";

@@ -59,7 +59,11 @@ export async function transferPrimaryOwner(
       return { outcome: "not_primary_owner" };
     }
     const person = { userId: fromUserId, proof: input.proof };
-    return onceProven(tx, person, receiptWrites, async () => {
+    const writes = {
+      receiptExists: receiptWrites.receiptExists,
+      insertRequestReceiptAs: receiptWrites.insertRequestReceiptAs,
+    };
+    return onceProven(tx, person, writes, async () => {
       const to = people.find((person) => person.userId === toUserId);
       if (!to?.live || to.role !== "admin") {
         return { outcome: "not_live_admin", receipt: null };

@@ -29,6 +29,7 @@ test("one place reads a person off a Slack event, and every way in asks it", asy
     "apps/control-host/src/wiring/slack-routine-proposal-start.ts",
     "apps/control-host/src/wiring/slack-wait-turn-off.ts",
     `${SLACK}/slack-decision.ts`,
+    `${SLACK}/slack-hide-ask.ts`,
     `${SLACK}/slack-interactions.ts`,
     `${SLACK}/slack-session-handler.ts`,
     `${SLACK}/slack-thread-commands.ts`,

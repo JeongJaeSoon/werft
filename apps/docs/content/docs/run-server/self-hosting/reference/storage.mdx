@@ -178,7 +178,7 @@ purge job은 세션마다 내용을 지우기 전에 [지운 기록](/run-server
 | 세션이 나간 주소와 경로. 물음표 뒤의 값은 가려서 저장한다 | `egress_requests.host`, `egress_requests.path`, `egress_denials.host`, `egress_accesses.host` | 감사 기록이라 고칠 수 없다 |
 | 감사 보기로 읽을 때 적은 사유 | `authz_decisions.justification` | 감사 기록이라 고칠 수 없다. 사유에 내용을 옮겨 적지 않는다 |
 
-감사 기록의 행은 모두 남는다. 다만 삭제한 대화의 감사 기록에서는 거절된 push의 파일 목록(`receipts.result`)과 오류 글(`receipts.error`)을 비우고, 오류 글 자리에 삭제로 비웠다고 적는다. 누가 언제 무엇을 했는지, 결과, 오류 코드, 브랜치, commit은 그대로다. 이미 내보낸 사본에는 비우기 전의 것이 남는다.
+감사 기록의 행은 모두 남는다. 다만 삭제한 대화의 감사 기록에서는 거절된 push의 파일 목록(`receipts.result`)과 오류 글(`receipts.error`)을 비우고, 오류 글 자리에 삭제로 비웠다고 적는다. 누가 언제 무엇을 했는지, 결과, 오류 코드, 브랜치, commit은 그대로다. 이미 내보낸 사본과 [파일 저장소에 둔 사본](#감사-기록의-사본)에는 비우기 전의 것이 남는다.
 
 Werft 밖에 이미 있는 사본은 삭제되지 않는다. 필요하면 각각 삭제한다.
 
