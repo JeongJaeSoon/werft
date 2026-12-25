@@ -17,6 +17,8 @@ import type {
 } from "@werft-ai/contracts";
 import {
   TURN_BUDGET_EXCEEDED_REASON,
+  TURN_INPUT_WAIT_EXPIRED_REASON,
+  TURN_INPUT_WAIT_PARKED_REASON,
   TURN_STORAGE_UNAVAILABLE_REASON,
 } from "@werft-ai/contracts";
 import {
@@ -626,6 +628,18 @@ export function unsavedTerminal(
     status: "failed",
     reason: TURN_STORAGE_UNAVAILABLE_REASON,
   };
+}
+
+/** How a turn cut while it waited on a person ends; undefined unless that cut ended it. */
+export function waitEnd(
+  turn: Turn | undefined,
+  reported: Settlement,
+): Settlement | undefined {
+  if (reported.status !== "interrupted") return undefined;
+  if (turn?.parking)
+    return { ...reported, reason: TURN_INPUT_WAIT_PARKED_REASON };
+  if (turn?.waitExpired)
+    return { ...reported, reason: TURN_INPUT_WAIT_EXPIRED_REASON };
 }
 
 /** A turn cut at a limit settles with the limit's reason, unless something else ended it. */

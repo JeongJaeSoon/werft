@@ -14,8 +14,6 @@ import {
   DEFAULT_WORKSPACE_ENFORCE,
   EGRESS_TURN_STOPPED_REASON,
   MAX_TURN_COST_USD,
-  TURN_INPUT_WAIT_EXPIRED_REASON,
-  TURN_INPUT_WAIT_PARKED_REASON,
   TURN_INTERRUPTED_BEFORE_INPUT_REASON,
   TURN_STALLED_REASON,
   TURN_STORAGE_UNAVAILABLE_REASON,
@@ -103,6 +101,7 @@ import {
   unsavedTerminal,
   type WorkerHostOptions,
   type WorkerRunSummary,
+  waitEnd,
 } from "./worker-host-types.ts";
 import { WakeupNotices } from "./worker-host-wakeups.ts";
 import { WorkspaceQuota } from "./workspace-quota.ts";
@@ -484,7 +483,7 @@ export class WorkerHost {
         this.turn?.spans.decided(decided);
         this.turn?.phases.waitEnded(decided.localId);
       },
-      onExpired: () => this.endExpiredWait(),
+      onExpired: () => this.approvals.endExpiredWait(this.engine),
       onSessionAllow: (allow) => this.approvals.holdSessionAllow(allow),
       ...(claim.runtime_config.classifier_approval === true
         ? { policyDigest: permissionPolicyDigest(claim.runtime_config) }
@@ -1815,13 +1814,7 @@ export class WorkerHost {
     const ask = interruptTurn?.boundaryStop;
     const cutEnd = boundaryEnd(ask, reported);
     const stopped = cutEnd !== undefined;
-    const waitExpired =
-      interruptTurn?.waitExpired && reported.status === "interrupted";
-    const settlement: Settlement = parked
-      ? { ...reported, reason: TURN_INPUT_WAIT_PARKED_REASON }
-      : waitExpired
-        ? { ...reported, reason: TURN_INPUT_WAIT_EXPIRED_REASON }
-        : (cutEnd ?? reported);
+    const settlement = waitEnd(interruptTurn, reported) ?? cutEnd ?? reported;
     this.wakeups.settled(settlement);
     // The event tail has to be durable before the turn is declared over: a
     // finalize that overtakes its own events publishes a closed turn whose
@@ -2514,22 +2507,6 @@ export class WorkerHost {
       control_id: controlId ?? null,
       request_ids: approvals.map((approval) => approval.requestId),
     });
-    this.armInterruptGrace(turn);
-    this.sendInterrupt(run, turn);
-  }
-
-  /**
-   * A request held live expired: the turn ends there, on the interrupt's own
-   * terms, rather than let the model go on without the answer.
-   */
-  private endExpiredWait(): void {
-    const { engine: run, turn } = this;
-    if (run === undefined || turn === undefined || !cuttable(turn)) return;
-    turn.waitExpired = true;
-    turn.interrupting = true;
-    turn.interruptStartedAt = performance.now();
-    this.logger.info("worker.turn.wait_expired", { turn_id: turn.turnId });
-    this.pending?.cancelAll("interrupt", "Another request expired unanswered");
     this.armInterruptGrace(turn);
     this.sendInterrupt(run, turn);
   }

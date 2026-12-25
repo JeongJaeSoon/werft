@@ -34,6 +34,7 @@ import {
   type AllowVerdict,
   APPROVAL_CHECKPOINT_MS,
   ASK,
+  cuttable,
   SESSION_ALLOW_UNDECIDED_BACKOFF_MS,
   SESSION_ALLOW_UNDECIDED_HOLD_MS,
   SESSION_ALLOWS_HELD,
@@ -580,13 +581,28 @@ export class TurnApprovals {
       refresh: async () =>
         this.deps.pending?.refresh(this.deps.options.timeouts.requestTimeoutMs),
       declined: (turn) => this.deps.pending?.declineBoundaryStop(turn.turnId),
-      interrupt: (turn) => {
-        turn.interrupting = true;
-        turn.interruptStartedAt = performance.now();
-        this.deps.armInterruptGrace(turn);
-        this.deps.sendInterrupt(run, turn);
-      },
+      interrupt: (turn) => this.interrupt(run, turn),
     });
+  }
+
+  private interrupt(run: AgentRun, turn: Turn): void {
+    turn.interrupting = true;
+    turn.interruptStartedAt = performance.now();
+    this.deps.armInterruptGrace(turn);
+    this.deps.sendInterrupt(run, turn);
+  }
+
+  /**
+   * A request held live expired: the turn ends there, on the interrupt's own
+   * terms, rather than let the model go on without the answer.
+   */
+  endExpiredWait(run: AgentRun | undefined): void {
+    const { turn, pending, logger } = this.deps;
+    if (run === undefined || turn === undefined || !cuttable(turn)) return;
+    turn.waitExpired = true;
+    logger.info("worker.turn.wait_expired", { turn_id: turn.turnId });
+    pending?.cancelAll("interrupt", "Another request expired unanswered");
+    this.interrupt(run, turn);
   }
 
   /** The turn is over: what it waited on can no longer be resumed from. */
