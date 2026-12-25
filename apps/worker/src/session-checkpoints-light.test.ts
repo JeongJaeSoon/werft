@@ -1134,6 +1134,67 @@ describe("a sealed volume of a repository session", () => {
     await othersAheadIsBack("again.txt");
   });
 
+  test("holds its instructions and their history apart from the folder's objects", async () => {
+    const volume = await sealed("CLAUDE.md", { light: false });
+    const pinned = volume.offer.instructions_commit as string;
+    const tip = await commit(other, { "CLAUDE.md": "new rules\n" });
+    await git(other, "push", "--quiet", origin, "main");
+    // The folder has every one of the objects too.
+    await git(workspace, "fetch", "--quiet", "origin");
+
+    const { plan } = await reopen(volume, { light: false });
+
+    if (plan.mode !== "resume") throw new Error("expected a resume plan");
+    expect(plan.reusedVolume).toBe(true);
+    expect(String(plan.committedInstructions?.())).toContain("new rules");
+    const inside = join(workspace, ".git");
+    const [name = "", ...rest] = (await readdir(inside)).filter((entry) =>
+      entry.startsWith("werft-instructions-"),
+    );
+    expect(rest).toEqual([]);
+    const apart = join(inside, name);
+    expect(existsSync(join(apart, "objects", "info", "alternates"))).toBe(
+      false,
+    );
+    const listed = (at: string) =>
+      git(at, "rev-list", "--objects", "--no-object-names", pinned, tip);
+    expect((await listed(apart)).split("\n").sort()).toEqual(
+      (await listed(other)).split("\n").sort(),
+    );
+  });
+
+  test("is saved after the session took a pushed commit out of its history and pruned it", async () => {
+    const volume = await sealed("CLAUDE.md", {
+      light: false,
+      work: async () => {
+        await commit(workspace, { "kept.txt": "kept\n" });
+        await commit(workspace, { "mistake.txt": "a mistake\n" });
+        await git(workspace, "push", "--quiet", origin, "HEAD:main");
+      },
+    });
+    const { objects } = volume.from;
+    const { gateway, port, plan } = await reopen(volume, { light: false });
+    expect(plan).toMatchObject({ reusedVolume: true });
+    const mistake = (await git(workspace, "rev-parse", "HEAD")).trim();
+    await git(workspace, "reset", "--quiet", "--hard", "HEAD~1");
+    await commit(workspace, { "clean.txt": "clean\n" });
+    await git(workspace, "push", "--quiet", "--force", origin, "HEAD:main");
+    await git(workspace, "fetch", "--quiet", "origin");
+    await git(workspace, "reflog", "expire", "--expire=now", "--all");
+    await git(workspace, "gc", "--quiet", "--prune=now");
+    await expect(git(workspace, "cat-file", "-e", mistake)).rejects.toThrow();
+
+    await publish(port, gateway, objects, 2);
+    const next = await publish(port, gateway, objects, 2);
+
+    const from = { ...next, objects };
+    await (await replacement(from, { light: false, generation: 3 })).restore();
+    expect(await read("clean.txt")).toBe("clean\n");
+    expect(await git(workspace, "log", "-2", "--format=%s")).toBe(
+      "write clean.txt\nwrite kept.txt\n",
+    );
+  });
+
   test("is restored over where only the stash of a light one changed", async () => {
     const volume = await sealed("CLAUDE.md", { work: workOfEveryKind });
     await git(workspace, "stash", "drop", "--quiet");

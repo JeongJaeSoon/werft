@@ -35,7 +35,7 @@ import {
   storedChain,
 } from "./light-checkpoint.ts";
 import { messageOf } from "./message-of.ts";
-import { fetchCommitBeside } from "./remote-base.ts";
+import { fetchCommitApart } from "./remote-base.ts";
 import { RESTORE_SPOOL_PREFIX } from "./restore-plan-parts.ts";
 import { restoreUpstreams, unsoundObjects } from "./reused-git-checks.ts";
 import { settleReusedGitDirectory } from "./reused-git-directory.ts";
@@ -148,8 +148,8 @@ export async function removePlacedInstructions(input: {
  * The volume as it is, where it is still what the sealed checkpoint was
  * captured from; undefined to restore over it. Nothing the disk says is
  * believed beyond that: the instructions commit is the one the seal names,
- * whose objects here `unsoundObjects` checked against their names, and what
- * the next bundle may build on is read from the store.
+ * read from the remote alone and never from this disk's objects, and what the
+ * next bundle may build on is read from the store.
  */
 export async function resumeSealedVolume(
   options: SessionCheckpointsOptions,
@@ -189,16 +189,12 @@ export async function resumeSealedVolume(
     }
     const into = await mkdtemp(join(root, ".git", "werft-instructions-"));
     // With its history: a bundle that carries the commit carries all of it.
-    const fetched = await fetchCommitBeside(
-      access,
-      into,
-      commit,
-      join(root, ".git", "objects"),
-      signal,
-    ).catch((error: unknown) => {
-      if (signal.aborted) throw error;
-      return false;
-    });
+    const fetched = await fetchCommitApart(access, into, commit, signal).catch(
+      (error: unknown) => {
+        if (signal.aborted) throw error;
+        return false;
+      },
+    );
     if (!fetched) return declined("instructions_unfetched");
     current = await currentInstructions(
       options,
