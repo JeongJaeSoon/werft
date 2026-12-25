@@ -841,12 +841,11 @@ export async function startTaskProposal(
   let asked = false;
   // An earlier press, or one beside this, may have made the session without
   // filling the link; what it was asked is not what this press would ask.
-  let found = false;
   const madeBefore = async () => {
     const made = await deps.threads.made(link);
-    found = made !== null;
     return made === null ? null : parseSessionId(made);
   };
+  let openedHere = false;
   if (sessionId === null) sessionId = await madeBefore();
   if (sessionId === null) {
     const told = `${message}\n\n${SESSION_READ_TOO_MUCH}`;
@@ -900,6 +899,7 @@ export async function startTaskProposal(
       task: taskTerms(message, draft),
     };
     let opened: Awaited<ReturnType<typeof openThreadTask>>;
+    openedHere = true;
     try {
       opened = await openThreadTask(
         {
@@ -909,6 +909,7 @@ export async function startTaskProposal(
                 if (!(error instanceof SessionServiceError)) throw error;
                 const made = await madeBefore();
                 if (made === null) throw error;
+                openedHere = false;
                 return made;
               }),
           },
@@ -943,14 +944,15 @@ export async function startTaskProposal(
       );
     }
     sessionId = opened.sessionId;
-    asked = !found;
+    asked = openedHere;
   }
   // The thread's session is another task of the same post's: this one goes
   // into it as a message, keyed by its proposal so a press again adds it once.
-  // One found made by the press that started this proposal is not its own.
+  // To the press that started this proposal, any session it did not open
+  // itself is another's, though that one may not be recorded yet.
   if (
     proposal.siblingSessionId === sessionId ||
-    (found && proposal.state !== "started")
+    (!openedHere && proposal.state !== "started")
   ) {
     try {
       await deps.threads.append(caller, sessionId, {

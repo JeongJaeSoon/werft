@@ -6,7 +6,9 @@ import {
   type ConversationTopicId,
   type ConversationTurnId,
   type LookAroundTargetKey,
+  SLACK_INTERACTION_ACTIONS,
   SLACK_NOTICE_MESSAGES,
+  type TaskProposalId,
 } from "@werft-ai/contracts";
 import type { Database } from "@werft-ai/db";
 import * as schema from "@werft-ai/db";
@@ -1090,3 +1092,52 @@ describe("two presses of a proposal's [Start] and the one session they make", ()
     },
   );
 });
+
+test.each([{ beside: false }, { beside: true }])(
+  "two proposals of one post share a session, each one's task asked for: the second pressed while the first is opening $beside",
+  async ({ beside }) => {
+    const stage = await proposalPressStage(db);
+    const { slackUserId } = await stage.member();
+    const second = randomUUID() as TaskProposalId;
+    await db.execute(sql`
+      INSERT INTO task_proposals SELECT (jsonb_populate_record(p,
+        jsonb_build_object('id', ${second}::text, 'seq', 2))).*
+      FROM task_proposals p WHERE p.id = ${stage.proposalId}::uuid`);
+    const wired = wiredProposalPresses(db, stage);
+    const pressSecond = () =>
+      wired.press(slackUserId, {
+        actionId: SLACK_INTERACTION_ACTIONS.proposalStart,
+        proposalId: second,
+        ts: stage.cardTs,
+      });
+    if (beside) {
+      wired.onCreated(async () => {
+        const reading = Promise.withResolvers<void>();
+        // The second reads the thread until the first is over.
+        wired.onThreadRead(async () => {
+          reading.resolve();
+          await wired.results(1);
+        });
+        await pressSecond();
+        await reading.promise;
+      });
+    }
+    await wired.press(slackUserId);
+    await wired.results(1);
+    if (!beside) await pressSecond();
+
+    expect(await wired.results(2)).toEqual([
+      "proposal:started",
+      "proposal:started",
+    ]);
+    expect(wired.created).toHaveLength(1);
+    const sessionId = wired.created[0]?.sessionId ?? "none";
+    expect(wired.appended).toEqual([
+      { sessionId, message: expect.stringContaining(PROPOSAL_DRAFT.goal) },
+    ]);
+    expect(await proposalRow(db, second)).toMatchObject({
+      state: "started",
+      started_session_id: sessionId,
+    });
+  },
+);

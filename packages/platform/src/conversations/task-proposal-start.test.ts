@@ -1126,19 +1126,27 @@ describe("a press of a proposal's [Start]", () => {
       expect(closed).toEqual([proposal.turnId]);
     });
 
-    test("a session no other task of the post started is the thread's own: it is recorded as it is, with nothing added to it", async () => {
+    test.each([
+      ["none", null],
+      ["another session", crypto.randomUUID()],
+    ])(
+      "a session the thread holds already takes the task of the press that starts it, the sibling's read as %s",
+      async (_read, sibling) => {
+        const made = heldWithSession();
+        proposal.siblingSessionId = sibling;
+        expect(await run()).toBe("started");
+        expect(appended.map((input) => input.sessionId)).toEqual([made]);
+        expect(recorded).toEqual([made]);
+      },
+    );
+
+    test("its starter's next press takes the session the thread holds as its own, adding nothing to it", async () => {
       const made = heldWithSession();
+      proposal.state = "started";
+      proposal.startedByUserId = PRESSER;
       expect(await run()).toBe("started");
       expect(appended).toEqual([]);
       expect(recorded).toEqual([made]);
-
-      proposal.state = "open";
-      proposal.startedSessionId = null;
-      proposal.siblingSessionId = crypto.randomUUID();
-      held = null;
-      heldWithSession();
-      expect(await run()).toBe("started");
-      expect(appended).toEqual([]);
     });
 
     test("a session that cannot take it yet tells its starter alone to press again, and their next press adds it, keyed as before", async () => {

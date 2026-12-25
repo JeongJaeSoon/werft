@@ -431,6 +431,10 @@ export function wiredProposalPresses(
   let threadRefusal: Error | null = null;
   /** What the next session to be created is refused with, once. */
   let refuseNext: Error | null = null;
+  /** The messages put into a session already there. */
+  const appended: { sessionId: string; message: string }[] = [];
+  /** Run at each read of the thread, before Slack answers it. */
+  let beforeRead: () => Promise<void> = async () => {};
   /** Run once a session is made, before its maker is answered. */
   let afterCreate: () => Promise<void> = async () => {};
   const sessions = {
@@ -477,8 +481,9 @@ export function wiredProposalPresses(
         ReturnType<SessionService["createSession"]>
       >;
     },
-    appendMessage: async () => {
-      throw new Error("a [Start] press appends nothing");
+    appendMessage: async (_caller, sessionId, input) => {
+      appended.push({ sessionId, message: input.body.message });
+      return {} as Awaited<ReturnType<SessionService["appendMessage"]>>;
     },
     continueTurn: async () => {
       throw new Error("not a turn press");
@@ -543,6 +548,7 @@ export function wiredProposalPresses(
           cursor?: string;
         },
       ) => {
+        await beforeRead();
         if (threadRefusal !== null) throw threadRefusal;
         const from = Number(ask.cursor ?? 0);
         // The thread's first post comes with every page, whatever the range.
@@ -765,6 +771,11 @@ export function wiredProposalPresses(
     /** Slack refuses every read of the thread from now on, with `error`. */
     refuseThreadReads: (error: Error) => {
       threadRefusal = error;
+    },
+    appended,
+    /** Runs `run` at each read of the thread, before Slack answers it. */
+    onThreadRead: (run: () => Promise<void>) => {
+      beforeRead = run;
     },
     /** Runs `run` each time a session is made, before its maker is answered. */
     onCreated: (run: () => Promise<void>) => {
