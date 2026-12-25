@@ -106,13 +106,7 @@ async function postStands(tx: Database, id: string): Promise<boolean> {
   const [post] = await tx
     .select({ id: t.id })
     .from(t)
-    .where(
-      and(
-        eq(t.progressKey, progressKeyOf(id)),
-        eq(t.status, "sent"),
-        isNotNull(t.slackTs),
-      ),
-    )
+    .where(and(eq(t.progressKey, progressKeyOf(id)), isNotNull(t.slackTs)))
     .limit(1);
   return post !== undefined;
 }
