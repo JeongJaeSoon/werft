@@ -78,6 +78,10 @@ export const WORKER_CAPABILITIES: WorkerCapabilities = {
   // session-environment.ts keeps a repository's values out of the engine's
   // environment, and the Claude adapter hands them to Bash commands alone.
   session_shell_environment: true,
+  // The Claude adapter asks for an attached repository's values once the
+  // attach call ends (session-environment.ts), and sets them for the commands
+  // run while that repository is checked out.
+  attached_environment: true,
   // session-checkpoints.ts fetches what a light checkpoint leaves out before
   // it opens the bundles, or merges its changes onto a fresh clone.
   remote_base_restore: true,

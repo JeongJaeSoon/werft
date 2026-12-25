@@ -256,6 +256,9 @@ export type ClaimInput = {
   // The worker announced `session_shell_environment`: its claim may carry the
   // public values of its repositories' configuration files.
   sessionEnvironment?: true;
+  // The worker announced `attached_environment`: it sets the values of a
+  // repository attached later itself, so the model is not told them.
+  attachedEnvironment?: true;
   // It also announced `werft_mcp`, so it can report how their commands went.
   // A worker that cannot is never counted as silent.
   reportsRepositoryCommands?: true;

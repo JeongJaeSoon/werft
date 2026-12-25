@@ -352,6 +352,7 @@ export {
 } from "./sessions/post-authors-since.ts";
 export * from "./sessions/postgres-unit-of-work.ts";
 export {
+  attachedRepositoryEnvironment,
   claimRepositoryEnvironment,
   createPostgresRepositoryCommandStore,
   repositoryTurnInstructions,

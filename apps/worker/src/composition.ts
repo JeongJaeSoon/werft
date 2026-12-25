@@ -417,6 +417,9 @@ export function runtimeStart(
     ...(launch.toolDecisions === undefined
       ? {}
       : { toolDecisions: launch.toolDecisions }),
+    ...(launch.repositoryEnvironments === undefined
+      ? {}
+      : { repositoryEnvironments: launch.repositoryEnvironments }),
   };
 }
 

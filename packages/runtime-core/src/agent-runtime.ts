@@ -298,6 +298,19 @@ export type RuntimeStart = {
   bundle: RuntimeBundle;
   /** Told of each judgment on a tool call; absent, none is reported. */
   toolDecisions?: ToolDecisionObserver;
+  /**
+   * Asked after the agent attached a repository, before the model reads the
+   * answer: every one attached since the start, for `shellEnvironment` to be
+   * replaced by its values while it is checked out. Absent, none are set.
+   */
+  repositoryEnvironments?: () => Promise<readonly RepositoryEnvironment[]>;
+};
+
+export type RepositoryEnvironment = {
+  repositoryId: string;
+  /** Where it was attached, for work on a branch that follows no remote. */
+  commit: string;
+  values: Readonly<Record<string, string>>;
 };
 
 export interface AgentRuntime {

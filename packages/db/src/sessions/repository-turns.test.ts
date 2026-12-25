@@ -10,6 +10,7 @@ import {
   TURN_RAN_LONG_REASON,
   TURN_TIMEOUT_BEFORE_INPUT_REASON,
   type WorkerCapabilities,
+  type WorkerScope,
 } from "@werft-ai/contracts";
 import { SecretKey } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
@@ -39,7 +40,10 @@ import {
   releaseAgent,
   TEST_MODEL,
 } from "../testing/spec-pins.ts";
-import { claimRepositoryEnvironment } from "./repository-commands.ts";
+import {
+  attachedRepositoryEnvironment,
+  claimRepositoryEnvironment,
+} from "./repository-commands.ts";
 import { parkDueRequests } from "./timed-park.ts";
 
 // What a claim, a turn's delivery and its end do with a repository's
@@ -441,6 +445,38 @@ async function keyedConnection(sessionId: string) {
     .values({ connectionId: id, workspaceId, subject: "workspace" });
 }
 
+/** The session's repository, as if the agent had attached it. */
+async function attachedAt(
+  { session_id: sessionId, attempt_id: attemptId }: WorkerScope,
+  gitCommit: string,
+) {
+  const receiptId = crypto.randomUUID();
+  await db.insert(schema.receipts).values({
+    id: receiptId,
+    ownerId: sessionId,
+    operation: "attach_repository",
+    targetRef: { session_id: sessionId, turn_id: null, request_id: null },
+    status: "succeeded",
+    result: {},
+    error: null,
+    actor: {
+      principal: { kind: "user", id: "user" },
+      actor_user_id: "user",
+      agent_id: null,
+    },
+  });
+  await db.insert(schema.sessionRepositoryAttachments).values({
+    sessionId,
+    repositoryId: "sample-app",
+    attemptId,
+    branch: "main",
+    status: "attached",
+    gitCommit,
+    receiptId,
+    settledAt: new Date(),
+  });
+}
+
 test.each(["stays", "goes"] as const)(
   "a look-around turn gets no command and no value, and counts no silent run; a person who steps in gets them, whether its worker %s",
   async (what) => {
@@ -467,6 +503,17 @@ test.each(["stays", "goes"] as const)(
     expect(keyed.session_environment?.map(({ name }) => name)).toEqual([
       ...GITHUB_STAND_IN_NAMES,
     ]);
+    // Nor a repository attached during the run.
+    const commit = "a".repeat(40);
+    await attachedAt(worker.scope, commit);
+    const fence = {
+      sessionId,
+      attemptId: worker.scope.attempt_id,
+      leaseEpoch: worker.scope.lease_epoch,
+      executionGeneration: worker.scope.execution_generation,
+      authRevision: worker.scope.auth_revision,
+    };
+    expect(await attachedRepositoryEnvironment(db, fence)).toEqual([]);
     const checkpoint = checkpointOf(sessionId, 0);
     await end(turn, input.turn_id, "failed", null, checkpoint);
     expect(await deliveries()).toEqual([]);
@@ -476,6 +523,9 @@ test.each(["stays", "goes"] as const)(
     if (what === "stays") {
       // As text: this worker's engine was started without them.
       expect(next.message).toContain(publicValue);
+      expect(await attachedRepositoryEnvironment(db, fence)).toEqual([
+        { repository_id: "sample-app", commit, env: { STAGE: publicValue } },
+      ]);
     } else {
       expect(next.message).not.toContain(publicValue);
       expect(next.environment).toEqual(ENVIRONMENT);

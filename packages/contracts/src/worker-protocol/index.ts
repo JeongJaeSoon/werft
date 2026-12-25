@@ -86,6 +86,7 @@ import { workerScopeSchema } from "./worker-scope.ts";
 import { workspaceReuseSchema } from "./workspace-stamp.ts";
 
 export * from "./answered-calls.ts";
+export * from "./attached-environment.ts";
 export * from "./capabilities.ts";
 export * from "./checkpoint-block-reason.ts";
 export * from "./claim-git-identity.ts";

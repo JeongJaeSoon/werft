@@ -1,5 +1,46 @@
 import { expect, test } from "bun:test";
-import { sessionEnvironments } from "./session-environment.ts";
+import { WorkerGatewayRequestError } from "@werft-ai/runtime-core";
+import {
+  attachedEnvironments,
+  sessionEnvironments,
+} from "./session-environment.ts";
+
+test("an attached repository's values are held to the claim's rules, and one left with none is still named", async () => {
+  const commit = "a".repeat(40);
+  expect(
+    await attachedEnvironments(async () => ({
+      repositories: [
+        {
+          repository_id: "api",
+          commit,
+          env: {
+            STAGE: "test",
+            PATH: "/elsewhere",
+            GH_TOKEN: "x",
+            "bad-name": "x",
+            NUL: "a\0b",
+            LONG: "x".repeat(4097),
+          },
+        },
+        { repository_id: "docs", commit, env: { NODE_OPTIONS: "x" } },
+      ],
+    })),
+  ).toEqual([
+    { repositoryId: "api", commit, values: { STAGE: "test" } },
+    { repositoryId: "docs", commit, values: {} },
+  ]);
+});
+
+test("an API without the route sets nothing; any other failure is the caller's to tell", async () => {
+  const refused = (status: number) =>
+    attachedEnvironments(() =>
+      Promise.reject(
+        new WorkerGatewayRequestError(status, null, "refused", false),
+      ),
+    );
+  expect(await refused(404)).toEqual([]);
+  expect(refused(503)).rejects.toThrow("refused");
+});
 
 test("a console value always wins even if the repository value comes last", () => {
   const console = {

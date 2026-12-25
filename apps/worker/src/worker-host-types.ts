@@ -27,6 +27,7 @@ import {
   type ImageRuntime,
   type ParkedApproval,
   type RuntimeEvent,
+  type RuntimeStart,
   type ToolDecisionObserver,
   type TurnEnded,
   type WorkerGatewayClient,
@@ -98,6 +99,7 @@ export type RuntimeLaunch = RuntimeResumePlan & {
   principal: ClaimPrincipal;
   runtimeConfig: RuntimeConfig;
   toolDecisions?: ToolDecisionObserver;
+  repositoryEnvironments?: RuntimeStart["repositoryEnvironments"];
   /** The claim's; absent is a session with a repository. */
   workspace?: WorkspaceDescriptor;
 };

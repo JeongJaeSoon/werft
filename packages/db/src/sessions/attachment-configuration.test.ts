@@ -14,6 +14,7 @@ import {
 import { attachmentConfigurationDelivery } from "./attachment-configuration.ts";
 import { createPostgresRepositoryAttachments } from "./repository-attachments.ts";
 import {
+  attachedRepositoryEnvironment,
   claimRepositoryEnvironment,
   repositoryTurnInstructions,
 } from "./repository-commands.ts";
@@ -226,6 +227,108 @@ test("an older worker is told to wait for the attached repository's values", asy
   expect(answer).toContain("after the session has moved to a new worker");
   expect(answer).toContain("prepare-docs");
   expect(answer).not.toContain(unique);
+});
+
+test("a worker that sets the values is told their names, and fetches them under its fence", async () => {
+  const scope = {
+    session_id: sessionId,
+    attempt_id: attemptId,
+    lease_epoch: 1,
+    execution_generation: 1,
+    auth_revision: 0,
+  };
+  await claimRepositoryEnvironment(db, scope, true, true, null, true);
+  const answer = await attachmentConfigurationDelivery(db)(
+    { sessionId, attemptId, repositoryId, receiptId },
+    async () => "ok",
+  );
+  expect(answer).toContain("prepare-docs");
+  expect(answer).toContain('while a branch of "docs" is checked out');
+  expect(answer).toContain('["MODE","EXTRA"]');
+  for (const text of [unique, "attached", hidden])
+    expect(answer).not.toContain(text);
+
+  // The claim's own repositories are not listed: their values are set already.
+  expect(await attachedRepositoryEnvironment(db, fence)).toEqual([
+    {
+      repository_id: "docs",
+      commit: "c".repeat(40),
+      env: { MODE: unique, EXTRA: "attached" },
+    },
+  ]);
+  for (const stale of [
+    { attemptId: "other" },
+    { leaseEpoch: 2 },
+    { executionGeneration: 2 },
+    { authRevision: 1 },
+  ])
+    expect(
+      await attachedRepositoryEnvironment(db, { ...fence, ...stale }),
+    ).toEqual([]);
+});
+
+test("a connection's variable name is not set from an attached repository's file", async () => {
+  const connectionId = crypto.randomUUID();
+  await db
+    .insert(schema.apiConnections)
+    .values({ id: connectionId, workspaceId, name: "demo" });
+  await db.insert(schema.apiConnectionFields).values({
+    connectionId,
+    workspaceId,
+    fieldNo: 1,
+    envName: "EXTRA",
+    placement: "bearer",
+  });
+  const [attached] = await attachedRepositoryEnvironment(db, fence);
+  expect(attached?.env).toEqual({ MODE: unique });
+});
+
+test("each attached repository keeps its own value of a name they share, and one without a file is listed bare", async () => {
+  for (const [id, commit] of [
+    ["api", "a".repeat(40)],
+    ["bare", "b".repeat(40)],
+  ] as const) {
+    await db.insert(schema.sessionRepositoryAttachments).values({
+      sessionId,
+      repositoryId: id,
+      attemptId,
+      branch: "main",
+      status: "attached",
+      gitCommit: commit,
+      receiptId,
+      settledAt: new Date(),
+    });
+  }
+  expect(await attachedRepositoryEnvironment(db, fence)).toEqual([
+    {
+      repository_id: "docs",
+      commit: "c".repeat(40),
+      env: { MODE: unique, EXTRA: "attached" },
+    },
+    {
+      repository_id: "api",
+      commit: "a".repeat(40),
+      env: { MODE: "original" },
+    },
+    { repository_id: "bare", commit: "b".repeat(40), env: {} },
+  ]);
+});
+
+test("a repository revoked, attached by an earlier attempt, or asked for between turns gives no value", async () => {
+  await db.update(schema.agents).set({ githubEnabled: false });
+  expect(await attachedRepositoryEnvironment(db, fence)).toEqual([
+    { repository_id: "docs", commit: "c".repeat(40), env: {} },
+  ]);
+  await db.update(schema.agents).set({ githubEnabled: true });
+  await db
+    .update(schema.sessionRepositoryAttachments)
+    .set({ attemptId: "earlier" });
+  expect(await attachedRepositoryEnvironment(db, fence)).toEqual([]);
+  await db.update(schema.sessionRepositoryAttachments).set({ attemptId });
+  await db
+    .update(schema.turns)
+    .set({ status: "completed", endedAt: new Date() });
+  expect(await attachedRepositoryEnvironment(db, fence)).toEqual([]);
 });
 
 test("the next worker inherits the new values and resumes the attached repository", async () => {

@@ -474,6 +474,11 @@ describe("/internal/worker", () => {
         }),
       ),
     ).toEqual({ status: 403, code: "FORBIDDEN" });
+    expect(
+      await errorOf(
+        await post("attached-environment", binding.session_credential, forged),
+      ),
+    ).toEqual({ status: 403, code: "FORBIDDEN" });
     expect(seeded.session_id).toBe(binding.session_id);
   });
 

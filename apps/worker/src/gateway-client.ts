@@ -3,9 +3,12 @@ import {
   type AllowCheckResponse,
   type AppendEventsRequest,
   type AppendEventsResponse,
+  type AttachedEnvironmentRequest,
+  type AttachedEnvironmentResponse,
   allowCheckResponseSchema,
   apiErrorResponseSchema,
   appendEventsResponseSchema,
+  attachedEnvironmentResponseSchema,
   type BootstrapClaimRequest,
   type BootstrapClaimResponse,
   bootstrapClaimResponseSchema,
@@ -112,6 +115,7 @@ const REFUSABLE_CAPABILITIES = [
   "agents_md",
   "session_environment",
   "session_shell_environment",
+  "attached_environment",
 ] as const;
 
 // Only what a response body has to answer, so the worker never imports zod.
@@ -321,6 +325,16 @@ export class HttpWorkerGatewayClient implements WorkerGatewaySession {
     request: RepositoryPinsRequest,
   ): Promise<RepositoryPinsResponse> {
     return this.post("/repository-pins", request, repositoryPinsResponseSchema);
+  }
+
+  attachedEnvironment(
+    request: AttachedEnvironmentRequest,
+  ): Promise<AttachedEnvironmentResponse> {
+    return this.post(
+      "/attached-environment",
+      request,
+      attachedEnvironmentResponseSchema,
+    );
   }
 
   imagePackages(request: ImagePackagesRequest): Promise<ImagePackagesResponse> {

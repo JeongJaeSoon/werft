@@ -360,6 +360,9 @@ export const attempts = pgTable(
     acceptsSessionEnvironment: boolean("accepts_session_environment")
       .notNull()
       .default(false),
+    setsAttachedEnvironment: boolean("sets_attached_environment")
+      .notNull()
+      .default(false),
     reportsRepositoryCommands: boolean("reports_repository_commands")
       .notNull()
       .default(false),

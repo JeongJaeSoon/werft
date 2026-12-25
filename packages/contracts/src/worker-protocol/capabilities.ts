@@ -31,6 +31,13 @@ export const workerCapabilitiesSchema = z
      */
     session_shell_environment: z.literal(true).optional(),
     /**
+     * After an `attach_repository` call the worker asks for the repository's
+     * values (`/attached-environment`) and sets them for the agent's commands
+     * while that repository is checked out. A worker without the key has them
+     * told to the model as text.
+     */
+    attached_environment: z.literal(true).optional(),
+    /**
      * `runtime_config` may carry `disallowed_tools`, the deny rules the engine
      * is started with in every permission mode.
      */
