@@ -384,7 +384,7 @@ describe("a push that adds an address inside the installation", () => {
   }, 30_000);
 });
 
-describe("the files a secret check goes by change on the default branch only by a person's merge", () => {
+describe("files a push names in its answer", () => {
   const held = (...files: string[]) => ({
     status: "refused" as const,
     refusal: "scan_settings_changed" as const,

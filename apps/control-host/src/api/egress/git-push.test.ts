@@ -1403,7 +1403,7 @@ describe("a session's own git push", () => {
       expect(own.runs()).toEqual(["release/people"]);
     });
 
-    test("but the default branch, which runs what was pushed to it", async () => {
+    test("the default branch and a tag", async () => {
       const own = await session();
       const commit = await own.commit({ "a.txt": "a\n" });
       expect((await own.gitPush("HEAD:refs/heads/main")).code).toBe(0);

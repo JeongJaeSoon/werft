@@ -974,6 +974,29 @@ describe("what is left unconfirmed", () => {
     expect((await endingOf(receiptId)).nextLookAt).toBeNull();
   });
 
+  test("only the session's own pushes count, each once: those under way as it ended, and those since", async () => {
+    const w = await world();
+    const s = await working(w);
+    await sendInput(db, s.requester, s.sessionId, "and the tests");
+    const other = await working(w);
+    const ended = await pushOf(s);
+    await db
+      .update(sessionPushes)
+      .set({ state: "pushed", endedAt: sql`now()` })
+      .where(eq(sessionPushes.id, ended));
+    const underWay = await pushOf(s);
+    await pushOf(other);
+    const receiptId = await end(s, "terminate");
+    expect((await endingOf(receiptId)).openPushIds).toEqual([underWay]);
+    const since = await pushOf(s);
+    await pushOf(other);
+    await pass();
+    expect((await endingOf(receiptId)).work).toEqual([
+      { kind: "push", pushId: underWay, outcome: "open" },
+      { kind: "push", pushId: since, outcome: "open" },
+    ]);
+  });
+
   test("the last answer and the pass that gives up tell at most once, whichever is first", async () => {
     const w = await world();
     const s = await working(w);

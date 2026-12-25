@@ -35,12 +35,12 @@ describe("the names agents have pushed to", () => {
     expect(await branches.holdForRun(1, branch("release/ONE"))).toBe(true);
   });
 
-  test("nor does a branch of the name of a tag that was pushed", async () => {
+  test("a branch and a tag of one name", async () => {
     await branches.markPushed(9, tag("v1"));
     expect(await branches.holdForRun(9, branch("v1"))).toBe(false);
   });
 
-  test("the default branch runs what was pushed to it or merged into it", async () => {
+  test("the default branch, after a push and after a merge", async () => {
     await branches.markPushed(10, MAIN);
     expect(await branches.holdForRun(10, MAIN)).toBe(true);
     // It is asked for a run at any time, so it is held off none.
@@ -50,7 +50,7 @@ describe("the names agents have pushed to", () => {
     expect(await branches.holdForRun(10, MAIN)).toBe(true);
   });
 
-  test("but not beside a tag of its name, in whichever order they came", async () => {
+  test("the default branch and a tag, in whichever order they came", async () => {
     await branches.markPushed(11, tag("main"));
     expect(await branches.holdForRun(11, MAIN)).toBe(false);
 
@@ -64,7 +64,7 @@ describe("the names agents have pushed to", () => {
     expect(await branches.markPushed(13, tag("main"))).toBe(false);
   });
 
-  test("a branch that was the default when it was pushed to is as any other once it is not", async () => {
+  test("a branch that is no longer the default one", async () => {
     await branches.markPushed(14, MAIN);
     expect(await branches.holdForRun(14, branch("main"))).toBe(false);
     await branches.startMerge(15, MAIN);
