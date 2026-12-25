@@ -1,4 +1,4 @@
-import { canonicalJson, type PermissionClassifier } from "@werft-ai/contracts";
+import type { PermissionClassifier } from "@werft-ai/contracts";
 import { approvalInputHash, type CarriedAnswers } from "@werft-ai/runtime-core";
 
 /** The approval a let-through call ran by, for the audit. */
@@ -53,8 +53,9 @@ export const CARRIED = "carried";
  * same agent, in the same turn; the call it went to is fixed in PreToolUse
  * and checked again in canUseTool. What a turn did not spend ends with it.
  *
- * A call a person denied, or left unanswered, is refused without asking the
- * engine's check again until an input says otherwise (`carry`): what the
+ * A call a person denied, or left unanswered, is refused, whichever agent
+ * makes it, without asking the engine's check again until an input says
+ * otherwise (`carry`): what the
  * engine begins on its own after the turn is nobody's new word. One refused
  * for the platform's own reasons is refused for the rest of the turn.
  */
@@ -77,8 +78,8 @@ export class ClassifierGrants {
   }
 
   /**
-   * What people answered before this input, of the main thread's calls. An
-   * input that brings no refusal ends those that stand; `midAnswer`, only
+   * What people answered before this input: a refusal is of any agent's
+   * call, an allow the main thread's. An input that brings no refusal ends those that stand; `midAnswer`, only
    * once the answer the engine gives on its own is over. One that people
    * give after the input is not of those, for the same call either.
    */
@@ -95,7 +96,7 @@ export class ClassifierGrants {
     }
     for (const inputHash of refusedCallAllows) {
       const key = keyOfHash(inputHash, undefined);
-      this.refused.delete(key);
+      dropSame(this.refused, key);
       this.grants.set(key, {});
     }
     for (const { inputHash, outcome } of refusedCalls) {
@@ -111,15 +112,30 @@ export class ClassifierGrants {
     this.refused.set(key, { until: "turn", message: NOT_ALLOWED });
   }
 
-  /** `said`: how people refused it, for the model. */
+  /**
+   * `said`: how people refused it, for the model. It ends what they allowed
+   * any agent of the same call and was not spent.
+   */
   refuseByPeople(key: string, said: string): void {
-    this.grants.delete(key);
+    dropSame(this.grants, key);
     this.refused.set(key, { until: "input", message: refusedByPeople(said) });
   }
 
-  /** What the model is told of a call that stays refused. */
+  /**
+   * What the model is told of a call that stays refused: refused by people
+   * to one agent, it is to all, but for one they allowed it since.
+   */
   refusalOf(key: string): string | undefined {
-    return this.refused.get(key)?.message;
+    const own = this.refused.get(key);
+    if (own !== undefined) return own.message;
+    const grant = this.grants.get(key);
+    if (grant !== undefined && grant.reservedFor === undefined) return;
+    for (const [other, refusal] of this.refused) {
+      if (refusal.until !== "turn" && sameCall(other, key)) {
+        return refusal.message;
+      }
+    }
+    return undefined;
   }
 
   /**
@@ -185,8 +201,20 @@ export class ClassifierGrants {
   }
 }
 
+/** The hash, which has no space in it, then the agent. */
 function keyOfHash(inputHash: string, agentId: string | undefined): string {
-  return canonicalJson({ agent: agentId ?? null, input: inputHash });
+  return `${inputHash} ${agentId ?? ""}`;
+}
+
+/** The same tool and arguments, whichever agents the two keys are of. */
+function sameCall(a: string, b: string): boolean {
+  return a.slice(0, a.indexOf(" ")) === b.slice(0, b.indexOf(" "));
+}
+
+function dropSame(held: Map<string, unknown>, key: string): void {
+  for (const other of held.keys()) {
+    if (sameCall(other, key)) held.delete(other);
+  }
 }
 
 // The engine's reason when its check gave no verdict, and the prefix the

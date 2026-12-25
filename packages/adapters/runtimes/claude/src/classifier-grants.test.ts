@@ -66,7 +66,7 @@ describe("an allow carried from a parked turn", () => {
     expect(grants.reserve(key, "toolu_1")).toBe(false);
   });
 
-  test("a carried refusal is of the main thread's same call, not of other arguments, another tool's or a subagent's", () => {
+  test("a carried refusal is of the same call, whichever agent makes it, not of other arguments or another tool's", () => {
     const grants = new ClassifierGrants();
     grants.carry(
       { refusedCalls: [{ inputHash: approvalInputHash("Bash", INPUT) }] },
@@ -79,7 +79,23 @@ describe("an allow carried from a parked turn", () => {
         grants.keyOf("Read", INPUT, undefined),
         grants.keyOf("Bash", INPUT, "agent-1"),
       ].map((key) => key !== null && grants.refusalOf(key) !== undefined),
-    ).toEqual([true, false, false, false]);
+    ).toEqual([true, false, false, true]);
+  });
+
+  test("an allow carried for a call a subagent was refused for want of an answer runs it once for the main thread, and stands refused to nobody after", () => {
+    const { grants, key } = carried();
+    const subagents = grants.keyOf("Bash", INPUT, "agent-1") as string;
+    grants.refuseByPeople(subagents, "No answer arrived in time");
+    grants.carry(
+      { refusedCallAllows: [approvalInputHash("Bash", INPUT)] },
+      { midAnswer: true },
+    );
+    expect(grants.refusalOf(key)).toBeUndefined();
+    expect(grants.reserve(key, "toolu_1")).toBe(true);
+    // Until the host says the allow counts, it is refused to every agent.
+    expect(grants.refusalOf(subagents)).toBeDefined();
+    grants.confirmed(key);
+    expect(grants.refusalOf(subagents)).toBeUndefined();
   });
 
   test("an allow carried after the run itself refused the call for want of an answer takes that refusal's place", () => {
