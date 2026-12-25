@@ -324,15 +324,77 @@ describe("a summary fold", () => {
     expect(refused.written).toEqual([]);
     const failed = folderOf({
       answer: () => ({
-        outcome: "malformed",
+        outcome: "timed_out",
         callId: conversationCallIdSchema.parse(randomUUID()),
-        retryable: false,
+        retryable: true,
       }),
     });
     expect(await failed.folder.fold(subject)).toBe("failed");
     expect(failed.written).toEqual([]);
     expect(failed.calls).toHaveLength(1);
     expect(failed.log).toEqual(["claim", "release"]);
+  });
+
+  test("an answer that could not be read is asked for once more, no further, and not past a closed gate", async () => {
+    const malformed = (): ConversationCallResult<string> => ({
+      outcome: "malformed",
+      callId: conversationCallIdSchema.parse(randomUUID()),
+      retryable: true,
+    });
+    const read = folderOf({
+      release: { ...READY, jsonAnswers: true },
+      answer: (request) =>
+        request.attempt === 1
+          ? malformed()
+          : {
+              outcome: "answered",
+              callId: conversationCallIdSchema.parse(randomUUID()),
+              value: "people talked about the release",
+            },
+    });
+    expect(await read.folder.fold(subject)).toBe("written");
+    expect(read.calls.map((call) => call.attempt)).toEqual([1, 2]);
+    expect(read.calls[0]?.answerSchema).toEqual({
+      type: "object",
+      properties: { summary: { type: "string" } },
+      required: ["summary"],
+      additionalProperties: false,
+    });
+
+    // A request that may have failed for its schema: the next has none.
+    const refused = folderOf({
+      answer: (request) =>
+        request.attempt === 1
+          ? {
+              outcome: "provider_error",
+              callId: conversationCallIdSchema.parse(randomUUID()),
+              status: 422,
+              retryable: true,
+              schemaLeftOut: true,
+            }
+          : {
+              outcome: "answered",
+              callId: conversationCallIdSchema.parse(randomUUID()),
+              value: "people talked about the release",
+            },
+    });
+    expect(await refused.folder.fold(subject)).toBe("written");
+
+    const unread = folderOf({ answer: malformed });
+    expect(await unread.folder.fold(subject)).toBe("failed");
+    expect(unread.calls).toHaveLength(2);
+    expect(unread.calls[0]?.answerSchema).toBeUndefined();
+
+    let open = true;
+    const stopped = folderOf({
+      gate: () => open,
+      answer: () => {
+        open = false;
+        return malformed();
+      },
+    });
+    expect(await stopped.folder.fold(subject)).toBe("gate_closed");
+    expect(stopped.calls).toHaveLength(1);
   });
 
   test("told to wait in the provider's line, it asks again after the wait under its first call's key, so its second attempt keeps the place the first took", async () => {
