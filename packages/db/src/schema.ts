@@ -48,6 +48,7 @@ export * from "./sessions/schema-scheduler-totals.ts";
 export * from "./sessions/schema-stops.ts";
 export * from "./sessions/schema-turn-settled-totals.ts";
 export * from "./surface/schema.ts";
+export * from "./surface/schema-code-channels.ts";
 export * from "./surface/schema-install-states.ts";
 export * from "./surface/schema-introductions.ts";
 export * from "./surface/schema-member-notices.ts";

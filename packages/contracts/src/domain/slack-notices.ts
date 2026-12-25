@@ -14,7 +14,7 @@ import {
   withNamedAdmins,
 } from "./budget.ts";
 import { AGENT_BUDGET_NOTICE_MESSAGES } from "./slack-budget-notices.ts";
-
+import { SLACK_CODE_CHANNEL_NOTICES } from "./slack-code-channel-notices.ts";
 import { SLACK_THREAD_NOTICES } from "./slack-thread-notices.ts";
 
 // What the person a Slack decision refused sees, only them and once per
@@ -135,6 +135,7 @@ const SLACK_NOTICE_MESSAGES_KO = {
   callerLimitedTool:
     "이 에이전트를 쓰는 사람에게 걸린 제한 때문에 이 세션이 쓰는 도구를 쓸 수 없어요",
   ...SLACK_THREAD_NOTICES.ko,
+  ...SLACK_CODE_CHANNEL_NOTICES.ko,
   taskCloseNotPermitted: "이 작업을 닫을 권한이 없어요",
   // A press whose value is not of the message pressed (surface_mismatch).
   pressMismatch: "이 메시지에서는 그 요청을 처리할 수 없어요",
@@ -628,6 +629,7 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     callerLimitedTool:
       "このエージェントを使う人に設定された制限のため、このセッションが使うツールは使えません",
     ...SLACK_THREAD_NOTICES.ja,
+    ...SLACK_CODE_CHANNEL_NOTICES.ja,
     taskCloseNotPermitted: "この作業を閉じる権限がありません",
     pressMismatch: "このメッセージからはその操作はできません",
     pressEarlierCard:
@@ -999,6 +1001,7 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     callerLimitedTool:
       "A limit set on the people who use this agent doesn't allow a tool this session uses",
     ...SLACK_THREAD_NOTICES.en,
+    ...SLACK_CODE_CHANNEL_NOTICES.en,
     taskCloseNotPermitted: "You don't have permission to close this task",
     pressMismatch: "That request can't be made from this message",
     pressEarlierCard:
@@ -1346,6 +1349,8 @@ export type SlackNotice = {
   time?: Date;
   /** What a message's `{admins}` stands for. */
   admins?: NamedAdmins;
+  /** The Slack channel a message's `{channel}` names, by its id. */
+  channel?: string;
   /** A console page the line points to: where the person links their Slack account, or the agent list. */
   link_url?: string;
 };
@@ -1380,10 +1385,13 @@ export function slackDateTime(at: Date): string {
   return `<!date^${seconds}^{date_short_pretty} {time}|${fallback}>`;
 }
 
-/** A notice's words in one language, its `{count}`, `{time}` and `{admins}` filled in. */
+/** A notice's words in one language, its `{count}`, `{time}`, `{channel}` and `{admins}` filled in. */
 export function slackNoticeText(
   locale: UserLocale,
-  notice: Pick<SlackNotice, "message" | "count" | "time" | "admins">,
+  notice: Pick<
+    SlackNotice,
+    "message" | "count" | "time" | "admins" | "channel"
+  >,
 ): string {
   let text = withNamedAdmins(
     SLACK_NOTICE_MESSAGES[locale][notice.message],
@@ -1391,6 +1399,9 @@ export function slackNoticeText(
   );
   if (notice.count !== undefined) {
     text = text.replaceAll("{count}", String(notice.count));
+  }
+  if (notice.channel !== undefined) {
+    text = text.replaceAll("{channel}", `<#${notice.channel}>`);
   }
   if (notice.time !== undefined) {
     if (Number.isNaN(notice.time.getTime())) {

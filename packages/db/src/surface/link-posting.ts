@@ -1,5 +1,5 @@
 import { defaultReportMode } from "@werft-ai/contracts";
-import { surfaceToldKey } from "@werft-ai/platform";
+import { isCodeChannelEnd, surfaceToldKey } from "@werft-ai/platform";
 import { and, eq, type SQL, sql } from "drizzle-orm";
 import { UUID } from "../control-shared.ts";
 import type { Database } from "../queries.ts";
@@ -198,6 +198,8 @@ export async function linkTakesNew(
   if (link === undefined || link.closedAt === null) return true;
   // The line in place of a last report its thread is not shown.
   if (dedupeKey === surfaceToldKey(linkId)) return true;
+  // What the thread a code channel's work came from is told of its end.
+  if (isCodeChannelEnd(dedupeKey)) return true;
   // A follow-up of an answer stored before the link closed.
   if (
     link.lately &&

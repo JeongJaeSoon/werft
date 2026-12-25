@@ -1,4 +1,5 @@
 import {
+  createPostgresCodeChannelAsker,
   createPostgresProgressNoteStore,
   createPostgresRepositoryCommandStore,
   createPostgresThreadPeopleReader,
@@ -12,6 +13,7 @@ export function wireWerftMcpStores(db: Database) {
   return {
     statusStore: createPostgresWerftStatusStore(db),
     progressNotes: createPostgresProgressNoteStore(db),
+    codeChannels: createPostgresCodeChannelAsker(db),
     threadPeople: createPostgresThreadPeopleReader(db),
     repositoryCommands: createPostgresRepositoryCommandStore(db),
     waitArms: createPostgresWaitArmStore(db),

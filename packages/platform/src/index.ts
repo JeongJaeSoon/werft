@@ -133,6 +133,7 @@ export * from "./surface/linked-surface-kind.ts";
 export * from "./surface/ports/linked-surface-people.ts";
 export * from "./surface/ports/delivery.ts";
 export * from "./surface/ports/notifiable.ts";
+export * from "./surface/ports/code-channel-store.ts";
 export * from "./surface/ports/session-link-store.ts";
 export * from "./surface/ports/thread-conversation-readable.ts";
 export * from "./surface/ports/thread-personal-session-store.ts";

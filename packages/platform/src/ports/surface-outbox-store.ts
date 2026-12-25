@@ -394,12 +394,14 @@ export type SurfaceOutboxBody = {
   /**
    * On a `progress` row: what its blocks are drawn from as it is sent. `stage`
    * is the state's first word (`SurfaceProgressDue`); `stop` names the session
-   * and link its [Stop] acts on, absent where there is nothing to stop.
+   * and link its [Stop] acts on, absent where there is nothing to stop; `move`
+   * those of the button that moves the work to a code channel.
    */
   progress?: {
     stage: string;
     note: ProgressNoteText | null;
     stop?: { s: string; r: string };
+    move?: { s: string; r: string };
   };
   /** On a `progress` row: the post it names is deleted, not edited. */
   remove_post?: true;

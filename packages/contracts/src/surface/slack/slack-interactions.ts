@@ -34,6 +34,8 @@ export const SLACK_INTERACTION_ACTIONS = {
   turnStartFresh: "turn.start_fresh",
   /** Stops the work of a progress message; `r` is its session link. */
   workStop: "work.stop",
+  /** Moves the work of a progress message to a code channel; `r` as above. */
+  codeChannelOpen: "code_channel.open",
   /**
    * Retired: closed the task of a progress message. A press on one posted
    * before still does; `r` is its session link.

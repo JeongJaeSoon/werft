@@ -34,6 +34,8 @@ export type SurfaceProgressDue = SurfaceLinkedTurnTarget & {
   personName: string | null;
   /** When a stop was made, in epoch seconds; null for any other state. */
   since: number | null;
+  /** Whether a person may move the work to a code channel from here. */
+  movable: boolean;
 };
 
 /** What may follow the mark in a `state`, to its end, in the words of a regular expression. */

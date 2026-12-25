@@ -5,6 +5,7 @@ import {
   type AgentIdentityStore,
   type BoundReplyStore,
   type ChannelMemberStore,
+  type CodeChannelStore,
   type ConversationStore,
   createThreadSessionRouter,
   type JudgmentBufferStore,
@@ -14,6 +15,7 @@ import {
   type SurfaceCardSettleStore,
 } from "@werft-ai/platform";
 import {
+  type CodeChannelGate,
   createRowDelivery,
   createSlackAppHomeHandler,
   createSlackAudience,
@@ -21,6 +23,8 @@ import {
   createSlackChannelConversionHandler,
   createSlackChannelLifecycleHandler,
   createSlackChannelSharingHandler,
+  createSlackCodeChannelEvents,
+  createSlackCodeChannelInput,
   createSlackGuestPauseHandler,
   createSlackMemberCacheInvalidator,
   createSlackMemberJoinedHandler,
@@ -106,6 +110,7 @@ export interface SlackInboundDeps {
   emojiAsks: Param<typeof createSlackReactionHandler>["asks"];
   buffer: JudgmentBufferStore;
   boundReplies: BoundReplyStore;
+  codeChannels: { store: CodeChannelStore; gate: CodeChannelGate };
   /**
    * How long a reply of work going on waits for its judgment; null while its
    * setting cannot be read.
@@ -122,13 +127,15 @@ export interface SlackInboundDeps {
 }
 
 /**
- * The channel sharing handler wraps the member-cache void, which wraps the
+ * What a code channel's events are heard as goes first and wraps the channel
+ * sharing handler, which wraps the member-cache void, which wraps the
  * guest pause (when given), which wraps the channel conversion handler,
  * which wraps
  * the channel lifecycle handler, which wraps the
  * left-handler, which wraps the joined-handler, which wraps the Home tab
  * handler, which wraps the stop button's, which wraps the emoji's, which wraps
- * the session handler.
+ * what keeps a thread's words from work that left it, which wraps the session
+ * handler.
  */
 export function wireSlackInbound(deps: SlackInboundDeps): SlackInboundHandler {
   const { secrets } = deps;
@@ -229,7 +236,14 @@ export function wireSlackInbound(deps: SlackInboundDeps): SlackInboundHandler {
           slack: slackApi,
           botToken,
           logger: deps.logger,
-          next: sessionHandler,
+          next: createSlackCodeChannelInput({
+            codeChannels: deps.codeChannels.store,
+            gate: deps.codeChannels.gate,
+            agents: deps.identities,
+            notices: deps.notices,
+            logger: deps.logger,
+            next: sessionHandler,
+          }),
         }),
       }),
     }),
@@ -266,12 +280,25 @@ export function wireSlackInbound(deps: SlackInboundDeps): SlackInboundHandler {
             next: conversion,
           }),
   });
-  return createSlackChannelSharingHandler({
+  return createSlackCodeChannelEvents({
+    authorization: deps.authorization,
+    codeChannels: deps.codeChannels.store,
     agents: deps.identities,
-    audience,
+    links: deps.links,
     bindings: deps.bindings,
+    stops: deps.stops,
+    notices: deps.notices,
+    slack: slackApi,
     botToken,
-    next: chain,
+    connectUrl: slackConnectUrl(deps.consoleOrigin),
+    logger: deps.logger,
+    next: createSlackChannelSharingHandler({
+      agents: deps.identities,
+      audience,
+      bindings: deps.bindings,
+      botToken,
+      next: chain,
+    }),
   });
 }
 

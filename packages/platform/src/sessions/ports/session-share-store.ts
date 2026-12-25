@@ -63,6 +63,8 @@ export type PrivateChannelPlace = {
   channelId: string;
   /** No binding names the channel's kind: held private all the same. */
   kindUnknown?: true;
+  /** Of a code channel: where its work came from, and is still heard. */
+  openedFromChannelId?: string;
 };
 
 /** Where a request was asked, which decides who may answer it. */

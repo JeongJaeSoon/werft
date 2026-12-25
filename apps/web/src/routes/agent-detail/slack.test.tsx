@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import type { components } from "@werft-ai/client";
 import { READ_ONCE_MORE_MS } from "@werft-ai/core";
 import { setupUser, setViewport } from "@werft-ai/ui/test-support/dom";

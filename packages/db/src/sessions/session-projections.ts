@@ -102,6 +102,13 @@ const narrowed = (sessionId: SQL) =>
     WHERE nsh.session_id = ${sessionId}
       AND nsh.scope NOT IN ('workspace', 'private_channel'))`);
 
+/** The latest pull request of the session `session` names, as `pr`. */
+export const joinLatestPullRequest = (session: "cc.session_id") =>
+  sql`JOIN LATERAL (
+    SELECT o.url, o.state FROM session_outcomes o
+    WHERE o.session_id = ${sql.raw(session)} AND o.type = 'github_pull_request'
+    ORDER BY o.created_at DESC, o.id LIMIT 1) pr ON true`;
+
 /** Whether the session link `l` names is shown to fewer people than its channel. */
 export const linkedSessionNarrowed = narrowed(sql`l.session_id`);
 

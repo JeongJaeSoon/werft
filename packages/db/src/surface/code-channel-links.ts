@@ -1,0 +1,67 @@
+import { isChannelThread, SLACK_FEATURES } from "@werft-ai/contracts";
+import { type SQL, sql } from "drizzle-orm";
+import type { Database } from "../queries.ts";
+import { fromTurns, linkedSessionNarrowed } from "../sessions/index.ts";
+import { rowsOf } from "../statement-rows.ts";
+import { originThreadOfTurn } from "./code-channel-audience.ts";
+import { slackAppCanSql } from "./slack-app-features.ts";
+
+// What a session link's readers ask of code channels.
+
+/**
+ * Whether the button that moves work to a code channel stands under the
+ * progress message of the link `linkId`. The ask judges it all again.
+ */
+export const linkMovable = (linkId: SQL) => sql<boolean>`EXISTS (
+  SELECT 1 FROM session_links l
+  JOIN surface_bindings b ON b.id = l.surface_binding_id
+  JOIN slack_installations si ON si.id = l.installation_id
+  JOIN slack_apps sa ON sa.app_id = si.app_id
+  WHERE l.id = ${linkId} AND l.channel_id NOT LIKE 'D%'
+    AND ${slackAppCanSql(sql`sa.bot_scopes`, SLACK_FEATURES.code_channels)}
+    AND NOT b.external_shared AND NOT ${linkedSessionNarrowed}
+    AND NOT EXISTS (SELECT 1 FROM code_channels cc
+      WHERE cc.session_id = l.session_id AND cc.state IN ('asked', 'open')))`;
+
+/**
+ * Whether `at` is when the work of link `link` was still under the link it
+ * left as it moved, whose place is told of it.
+ */
+export const underEarlierLink = (link: SQL, at: SQL) => sql<boolean>`EXISTS (
+  SELECT 1 FROM code_channels mc
+  JOIN session_links ml ON ml.id IN (mc.origin_link_id, mc.link_id)
+  WHERE mc.session_id = ${link}.session_id AND ml.id <> ${link}.id
+    AND ml.closed_at > ${at})`;
+
+/**
+ * Of `turns` whose answers go to a code channel, those asked in the thread the
+ * work came from since it moved: they are answered there. By their row ids.
+ */
+export async function askedInOrigin(
+  db: Database,
+  turns: readonly { turnRowId: number; linkId: string; threadTs: string }[],
+): Promise<Map<number, { channelId: string; threadTs: string }>> {
+  const moved = turns.filter((turn) => isChannelThread(turn.threadTs));
+  if (moved.length === 0) return new Map();
+  const rows = rowsOf<{
+    id: number | string;
+    place: { channelId: string; threadTs: string } | null;
+  }>(
+    await db.execute(sql`
+      SELECT t.id, ${originThreadOfTurn(
+        sql`l.id`,
+        sql`t.slack_message->>'channel_id'`,
+        sql`t.created_at`,
+      )} AS place
+      ${fromTurns("t")} JOIN session_links l ON l.session_id = t.session_id
+      WHERE (t.id, l.id) IN (${sql.join(
+        moved.map((turn) => sql`(${turn.turnRowId}, ${turn.linkId}::uuid)`),
+        sql`, `,
+      )})`),
+  );
+  return new Map(
+    rows.flatMap(({ id, place }) =>
+      place === null ? [] : [[Number(id), place] as const],
+    ),
+  );
+}

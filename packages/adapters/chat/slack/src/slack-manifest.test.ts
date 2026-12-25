@@ -142,7 +142,7 @@ describe("agent app manifest", () => {
         },
         bot_user: { display_name: "release-notes", always_online: true },
         agent_view: { agent_description: "Writes the release notes" },
-        shortcuts: slackAskMenuItems(BOT_SCOPES, "en"),
+        shortcuts: slackAskMenuItems(BOT_SCOPES, "en") ?? [],
         code_channels: { enabled: true },
       },
       oauth_config: {

@@ -44,6 +44,7 @@ const row = (over: Partial<SurfaceProgressDue> = {}): Row => ({
   startedAt: STARTED,
   since: null,
   personName: null,
+  movable: false,
   sessionId: "s1",
   sessionLinkId: "l1",
   channelId: "C0PAY",

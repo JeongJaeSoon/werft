@@ -1,0 +1,643 @@
+import { randomUUID } from "node:crypto";
+import {
+  type CodeChannelRefusal,
+  codeChannelId,
+  DEFAULT_SURFACE_CEILING,
+  formatSurfaceRef,
+  SLACK_CHANNEL_THREAD_TS,
+  SLACK_FEATURES,
+  slackClock,
+  slackWerftWord,
+  type UserLocale,
+} from "@werft-ai/contracts";
+import {
+  type CodeChannelApp,
+  type CodeChannelAudience,
+  type CodeChannelPullRequest,
+  type CodeChannelStore,
+  type CodeChannelToEnd,
+  type CodeChannelToOpen,
+  type CodeChannelToTell,
+  codeChannelKeys,
+} from "@werft-ai/platform";
+import { type SQL, sql } from "drizzle-orm";
+import { originPrivateNow } from "../access-control/index.ts";
+import {
+  createPostgresConversationStore,
+  servedTitle,
+} from "../conversations/index.ts";
+import type { Database } from "../queries.ts";
+import {
+  fromSessions,
+  joinLatestPullRequest,
+  linkedSessionNarrowed,
+  sessionAdmission,
+} from "../sessions/index.ts";
+import { wakeSlack } from "../slack-wake.ts";
+import { rowsOf } from "../statement-rows.ts";
+import { lockChannelKind } from "./channel-scope.ts";
+import {
+  allInOriginNow,
+  codeChannelAudienceOf,
+  originAudienceOfLink,
+} from "./code-channel-audience.ts";
+import { linkDetached } from "./detached-threads.ts";
+import { closingReportMode } from "./link-posting.ts";
+import { slackAppCanSql } from "./slack-app-features.ts";
+
+const cc = sql.raw("cc");
+
+// What every step reads of a row, with where its thread is. An install Slack
+// revoked is asked nothing more.
+const place = sql`cc.id, cc.workspace_id AS "workspaceId",
+  cc.agent_id AS "agentId", sa.id AS "slackAppId",
+  cc.installation_id AS "installationId", si.team_id AS "teamId",
+  cc.session_id AS "sessionId", cc.origin_channel_id AS "originChannelId",
+  cc.origin_thread_ts AS "originThreadTs",
+  cc.requested_slack_user_id AS "requestedSlackUserId", cc.locale`;
+const installedOf = (row: "cc" | "l") => sql`
+  JOIN slack_installations si ON si.id = ${sql.raw(row)}.installation_id
+    AND si.status <> 'revoked'
+  JOIN slack_apps sa ON sa.app_id = si.app_id`;
+const installed = installedOf("cc");
+
+const installationOf = (app: CodeChannelApp) => sql`(
+  SELECT id FROM slack_installations
+  WHERE app_id = ${app.appId} AND team_id = ${app.teamId}
+    AND status <> 'revoked') i`;
+
+const secondsOf = (ms: number) =>
+  sql`make_interval(secs => ${Math.max(0, ms) / 1000})`;
+
+/** Holds `limit` due rows in `state` from other passes for `leaseMs`. */
+const claimed = async (
+  db: Database,
+  state: "asked" | "ended",
+  limit: number,
+  leaseMs: number,
+): Promise<string[]> =>
+  rowsOf<{ id: string }>(
+    await db.execute(sql`
+      UPDATE code_channels SET attempts = attempts + 1,
+        next_attempt_at = now() + ${secondsOf(leaseMs)}
+      WHERE id IN (
+        SELECT id FROM code_channels
+        WHERE state = ${state} AND next_attempt_at <= now()
+        ORDER BY next_attempt_at LIMIT ${limit} FOR UPDATE SKIP LOCKED)
+      RETURNING id`),
+  ).map((row) => row.id);
+
+const idsIn = (ids: readonly string[]) =>
+  sql`cc.id IN (${sql.join(
+    ids.map((id) => sql`${id}::uuid`),
+    sql`, `,
+  )})`;
+
+/** The link the work goes on under, else as the one before it was. */
+type NextLink = {
+  id: string;
+  /** The link the work leaves. */
+  from: string;
+  bindingId: string;
+  channelId: string;
+  threadTs: string;
+  /** Set for a code channel, which always keeps a progress message. */
+  progress: boolean;
+};
+
+/**
+ * Closes the link `from` and opens the work's next one, in the caller's
+ * transaction. What was told under the old link is not told again under the
+ * new: its mark starts past every turn the old one answered. False when the
+ * old link is no longer the work's.
+ */
+async function relink(tx: Database, next: NextLink): Promise<boolean> {
+  const [closed] = rowsOf<{ id: string }>(
+    await tx.execute(sql`
+      UPDATE session_links SET closed_at = now(), closed_reason = 'abandoned',
+        report_mode = ${closingReportMode(sql.raw('"session_links"'))}
+      WHERE id = ${next.from}::uuid AND closed_at IS NULL AND revoked_at IS NULL
+      RETURNING id`),
+  );
+  if (closed === undefined) return false;
+  await tx.execute(sql`
+    INSERT INTO session_links (id, workspace_id, owner_id, session_id, surface,
+      installation_id, surface_binding_id, surface_ref, channel_id, thread_id,
+      opened_by_ts, agent_id, release_id, role, report_mode,
+      mirror_instructions, post_prompts, muted, answered_through,
+      after_turn_since, created_by, created_at)
+    SELECT ${next.id}::uuid, l.workspace_id, l.owner_id, l.session_id, l.surface,
+      l.installation_id, ${next.bindingId}::uuid,
+      ${formatSurfaceRef(next.channelId, next.threadTs)}, ${next.channelId},
+      ${next.threadTs}, l.opened_by_ts, l.agent_id, l.release_id, l.role,
+      ${next.progress ? sql`'progress'` : sql`NULL`},
+      l.mirror_instructions, l.post_prompts,
+      ${next.progress ? sql`false` : sql`l.muted`},
+      greatest(l.answered_through, coalesce((
+        SELECT max(split_part(o.dedupe_key, ':', 3)::int) FROM slack_outbox o
+        WHERE o.session_link_id = l.id AND o.kind IN ('reply', 'failure_notice')
+          AND o.dedupe_key ~ '^(reply|failure):[0-9a-f-]{36}:[0-9]{1,9}$'), 0)),
+      now(), l.created_by, l.created_at
+    FROM session_links l WHERE l.id = ${next.from}::uuid`);
+  return true;
+}
+
+/**
+ * The last edit of the progress message of link `linkId`, when one is up: what
+ * became of it, no button, and none of the session's words.
+ */
+async function endProgressPost(
+  tx: Database,
+  linkId: string,
+  locale: UserLocale,
+): Promise<void> {
+  const said = slackWerftWord(locale, "moved");
+  const key = `progress:${linkId}`;
+  const body = {
+    text: said,
+    locale,
+    foot: { text: `${said} · ${slackClock(Date.now() / 1000)}` },
+    progress: { stage: "ended", note: null },
+  };
+  await tx.execute(sql`
+    INSERT INTO slack_outbox (id, workspace_id, agent_id, slack_app_id,
+      installation_id, kind, channel_id, thread_ts, body, dedupe_key, progress_key)
+    SELECT ${randomUUID()}::uuid, p.workspace_id, p.agent_id, p.slack_app_id,
+      p.installation_id, 'progress', p.channel_id, p.thread_ts,
+      ${JSON.stringify(body)}::jsonb, ${`${key}:0:closed:0:abandoned`}, ${key}
+    FROM slack_outbox p
+    WHERE p.progress_key = ${key} AND p.status IN ('sent', 'sending')
+    ORDER BY p.seq DESC LIMIT 1
+    ON CONFLICT (dedupe_key) DO NOTHING`);
+}
+
+export function createPostgresCodeChannelStore(db: Database): CodeChannelStore {
+  const setState = (id: string, change: SQL, only: SQL) =>
+    db.execute(
+      sql`UPDATE code_channels SET ${change} WHERE id = ${id}::uuid AND ${only}`,
+    );
+
+  return {
+    ask(input) {
+      return db.transaction(async (tx) => {
+        const refused = (reason: CodeChannelRefusal) => ({
+          outcome: "refused" as const,
+          reason,
+        });
+        const [link] = rowsOf<{
+          id: string;
+          workspaceId: string;
+          agentId: string;
+          installationId: string;
+          channelId: string;
+          threadTs: string;
+          narrowed: boolean;
+          can: boolean;
+          shared: boolean;
+          kind: string | null;
+          active: string | null;
+          activeChannel: string | null;
+        }>(
+          await tx.execute(sql`
+            SELECT l.id, l.workspace_id AS "workspaceId",
+              l.agent_id AS "agentId", l.installation_id AS "installationId",
+              l.channel_id AS "channelId", l.thread_id AS "threadTs",
+              ${linkedSessionNarrowed} AS narrowed,
+              ${slackAppCanSql(sql`sa.bot_scopes`, SLACK_FEATURES.code_channels)} AS can,
+              b.external_shared AS shared, b.surface_kind AS kind,
+              cc.state AS active, cc.channel_id AS "activeChannel"
+            FROM session_links l
+            JOIN surface_bindings b ON b.id = l.surface_binding_id
+            ${installedOf("l")}
+            LEFT JOIN code_channels cc ON cc.session_id = l.session_id
+              AND cc.state IN ('asked', 'open')
+            WHERE l.session_id = ${input.sessionId}::uuid
+              AND l.closed_at IS NULL AND l.revoked_at IS NULL
+            FOR UPDATE OF l`),
+        );
+        if ((await sessionAdmission(tx, input.sessionId)) === "closed") {
+          return refused("ended");
+        }
+        if (link === undefined) return refused("no_thread");
+        if (link.active === "asked") return { outcome: "opening" };
+        if (link.active === "open" && link.activeChannel !== null) {
+          return { outcome: "there", channelId: link.activeChannel };
+        }
+        if (link.channelId.startsWith("D")) return refused("direct");
+        if (link.narrowed) return refused("private_session");
+        if (link.shared) return refused("shared");
+        if (!link.can) return refused("not_approved");
+        const id = randomUUID();
+        await tx.execute(sql`
+          INSERT INTO code_channels (id, workspace_id, agent_id, session_id,
+            installation_id, origin_link_id, origin_channel_id,
+            origin_thread_ts, origin_private, requested_by,
+            requested_slack_user_id, locale)
+          VALUES (${id}::uuid, ${link.workspaceId}::uuid, ${link.agentId}::uuid,
+            ${input.sessionId}::uuid, ${link.installationId}::uuid,
+            ${link.id}::uuid, ${link.channelId}, ${link.threadTs},
+            ${link.kind !== "public_channel"}, ${input.requestedBy}::uuid,
+            ${input.slackUserId}, ${input.locale})`);
+        await wakeSlack(tx, "outbox");
+        return { outcome: "asked", id: codeChannelId(id) };
+      });
+    },
+
+    async toOpen(limit, leaseMs) {
+      const ids = await claimed(db, "asked", limit, leaseMs);
+      if (ids.length === 0) return [];
+      return rowsOf<CodeChannelToOpen>(
+        await db.execute(sql`
+          SELECT ${place}, cc.channel_id AS "channelId", cc.attempts,
+            (SELECT ${servedTitle("s")} ${fromSessions("s")}
+             WHERE s.id = cc.session_id) AS title
+          FROM code_channels cc ${installed} WHERE ${idsIn(ids)}`),
+      );
+    },
+
+    async opened(id, channelId) {
+      await setState(
+        id,
+        sql`channel_id = ${channelId}`,
+        sql`state = 'asked' AND channel_id IS NULL`,
+      );
+    },
+
+    move(id, { originPrivate, isPrivate }) {
+      return db.transaction(async (tx) => {
+        const [row] = rowsOf<{
+          sessionId: string;
+          installationId: string;
+          workspaceId: string;
+          agentId: string;
+          teamId: string;
+          channelId: string;
+          originLinkId: string;
+          locale: UserLocale;
+        }>(
+          await tx.execute(sql`
+            SELECT ${place}, cc.channel_id AS "channelId",
+              cc.origin_link_id AS "originLinkId"
+            FROM code_channels cc ${installed}
+            WHERE cc.id = ${id}::uuid AND cc.state = 'asked'
+              AND cc.channel_id IS NOT NULL
+            FOR UPDATE OF cc`),
+        );
+        if (row === undefined) return "gone";
+        await lockChannelKind(tx, row.installationId, row.channelId);
+        // The link as an ask, a detach and a close take it; the work may have
+        // left its thread, or ended, while Slack was asked.
+        const [link] = rowsOf<{ bindingId: string }>(
+          await tx.execute(sql`
+            SELECT l.surface_binding_id AS "bindingId" FROM session_links l
+            WHERE l.id = ${row.originLinkId}::uuid AND l.closed_at IS NULL
+              AND NOT ${linkDetached()}
+            FOR UPDATE OF l`),
+        );
+        if (
+          link === undefined ||
+          (await sessionAdmission(tx, row.sessionId)) === "closed"
+        ) {
+          return "gone";
+        }
+        const conversation = await createPostgresConversationStore(
+          tx,
+        ).findOrCreateConversation({
+          kind: "channel",
+          workspaceId: row.workspaceId,
+          agentId: row.agentId,
+          teamId: row.teamId,
+          channelId: row.channelId,
+        });
+        const { disclosure } = DEFAULT_SURFACE_CEILING;
+        // Approved as the channel the work came from is: whoever may read the
+        // code channel is held to the origin's members besides. A join event
+        // that came first left it waiting for an approval nobody has to give.
+        const [binding] = rowsOf<{ id: string }>(
+          await tx.execute(sql`
+            INSERT INTO surface_bindings (id, workspace_id, agent_id, surface,
+              installation_id, external_surface_id, surface_kind, mode, status,
+              ceiling_actions, ceiling_disclosure, agent_account, membership,
+              approved_at, approved_lifecycle_us, external_shared,
+              external_shared_at)
+            SELECT ${randomUUID()}::uuid, ob.workspace_id, ob.agent_id, 'slack',
+              ob.installation_id, ${row.channelId},
+              ${isPrivate ? "private_channel" : "public_channel"},
+              ob.mode, 'ready', ob.ceiling_actions, ${disclosure},
+              ob.agent_account, 'joined', now(),
+              (extract(epoch FROM now()) * 1000000)::bigint, false, now()
+            FROM surface_bindings ob WHERE ob.id = ${link.bindingId}::uuid
+            ON CONFLICT (installation_id, external_surface_id)
+              WHERE revoked_at IS NULL
+              DO UPDATE SET status = 'ready', membership = 'joined',
+                surface_kind = excluded.surface_kind, mode = excluded.mode,
+                approved_at = excluded.approved_at,
+                approved_lifecycle_us = excluded.approved_lifecycle_us,
+                external_shared = false,
+                external_shared_at = excluded.external_shared_at,
+                revision = surface_bindings.revision + 1, updated_at = now()
+            RETURNING id`),
+        );
+        if (binding === undefined) throw new Error("a code channel's binding");
+        const linkId = randomUUID();
+        const moved = await relink(tx, {
+          id: linkId,
+          from: row.originLinkId,
+          bindingId: binding.id,
+          channelId: row.channelId,
+          threadTs: SLACK_CHANNEL_THREAD_TS,
+          progress: true,
+        });
+        if (!moved) return "gone";
+        await tx.execute(sql`
+          UPDATE code_channels SET state = 'open', opened_at = now(),
+            origin_private = origin_private OR ${originPrivate},
+            conversation_id = ${conversation.id}::uuid, link_id = ${linkId}::uuid,
+            attempts = 0
+          WHERE id = ${id}::uuid`);
+        await endProgressPost(tx, row.originLinkId, row.locale);
+        return "moved";
+      });
+    },
+
+    async refuse(id, reason) {
+      await setState(
+        id,
+        sql`state = 'refused', refusal = ${reason}`,
+        sql`state = 'asked'`,
+      );
+    },
+
+    async retry(id, delayMs) {
+      await setState(
+        id,
+        sql`next_attempt_at = now() + ${secondsOf(delayMs)}`,
+        sql`state IN ('asked', 'open', 'ended')`,
+      );
+    },
+
+    async toTell(limit) {
+      const rows = rowsOf<
+        Omit<CodeChannelToTell, "openedAt"> & { openedAt: string | null }
+      >(
+        await db.execute(sql`
+          SELECT ${place}, cc.state, cc.refusal AS reason,
+            cc.channel_id AS "channelId", cc.opened_at AS "openedAt",
+            CASE WHEN cc.state = 'returned' THEN (
+              SELECT l.id FROM session_links l
+              WHERE l.session_id = cc.session_id AND l.closed_at IS NULL
+              LIMIT 1) ELSE cc.link_id END AS "linkId"
+          FROM code_channels cc ${installed}
+          WHERE cc.told_at IS NULL AND cc.state IN ('open', 'refused', 'returned')
+          ORDER BY cc.created_at LIMIT ${limit}`),
+      );
+      return rows.map(
+        (row) =>
+          ({
+            ...row,
+            ...(row.openedAt === null
+              ? {}
+              : { openedAt: new Date(row.openedAt) }),
+          }) as CodeChannelToTell,
+      );
+    },
+
+    async told(id) {
+      await setState(id, sql`told_at = now()`, sql`told_at IS NULL`);
+    },
+
+    returnToThread(app, channelId) {
+      return db.transaction(async (tx) => {
+        const [row] = rowsOf<{
+          id: string;
+          sessionId: string;
+          requestedSlackUserId: string;
+          linkId: string;
+          originLinkId: string;
+          originChannelId: string;
+          originThreadTs: string;
+        }>(
+          await tx.execute(sql`
+            SELECT ${place}, cc.link_id AS "linkId", cc.origin_link_id AS "originLinkId"
+            FROM code_channels cc ${installed}
+            WHERE si.app_id = ${app.appId} AND si.team_id = ${app.teamId}
+              AND cc.channel_id = ${channelId} AND cc.state = 'open'
+            FOR UPDATE OF cc`),
+        );
+        if (row === undefined) return null;
+        const [origin] = rowsOf<{ bindingId: string }>(
+          await tx.execute(sql`
+            SELECT surface_binding_id AS "bindingId" FROM session_links
+            WHERE id = ${row.originLinkId}::uuid`),
+        );
+        if (origin === undefined) return null;
+        const back = await relink(tx, {
+          id: randomUUID(),
+          from: row.linkId,
+          bindingId: origin.bindingId,
+          channelId: row.originChannelId,
+          threadTs: row.originThreadTs,
+          progress: false,
+        });
+        // The work closed first: its end is told as any other's.
+        if (!back) return null;
+        await tx.execute(sql`
+          UPDATE code_channels SET state = 'returned', told_at = NULL,
+            archived_at = now()
+          WHERE id = ${row.id}::uuid`);
+        return {
+          id: codeChannelId(row.id),
+          sessionId: row.sessionId,
+          originChannelId: row.originChannelId,
+          requestedSlackUserId: row.requestedSlackUserId,
+        };
+      });
+    },
+
+    async markEnded() {
+      return rowsOf(
+        await db.execute(sql`
+          UPDATE code_channels cc SET state = 'ended', ended_at = now(),
+            attempts = 0, next_attempt_at = now(),
+            told_at = coalesce(cc.told_at, now())
+          FROM session_links l
+          WHERE l.id = cc.link_id AND cc.state = 'open'
+            AND l.closed_at IS NOT NULL
+          RETURNING cc.id`),
+      ).length;
+    },
+
+    async toEnd(limit, leaseMs) {
+      const ids = await claimed(db, "ended", limit, leaseMs);
+      if (ids.length === 0) return [];
+      return rowsOf<CodeChannelToEnd>(
+        await db.execute(sql`
+          SELECT ${place}, cc.channel_id AS "channelId",
+            cc.link_id AS "linkId", l.closed_reason AS reason, cc.attempts
+          FROM code_channels cc ${installed}
+          JOIN session_links l ON l.id = cc.link_id
+          WHERE ${idsIn(ids)}`),
+      );
+    },
+
+    async endTold(id) {
+      const [row] = rowsOf<{ detached: boolean; status: string | null }>(
+        await db.execute(sql`
+          SELECT ${linkDetached()} AS detached, (
+            SELECT CASE
+              WHEN bool_or(o.status = 'sent') THEN 'sent'
+              WHEN bool_or(o.status IN ('pending', 'sending')) THEN 'waiting'
+              -- Slack may hold it: the thread is told that instead.
+              WHEN bool_or(o.status = 'uncertain') THEN 'uncertain' END
+            FROM slack_outbox o
+            WHERE starts_with(o.dedupe_key, ${codeChannelKeys.end(id, 0).slice(0, -1)})
+              OR o.dedupe_key IN (SELECT 'uncertain:' || u.id FROM slack_outbox u
+                WHERE starts_with(u.dedupe_key, ${codeChannelKeys.end(id, 0).slice(0, -1)}))
+          ) AS status
+          FROM code_channels cc JOIN session_links l ON l.id = cc.link_id
+          WHERE cc.id = ${id}::uuid`),
+      );
+      if (row === undefined || row.detached) return "told";
+      if (row.status === "sent") return "told";
+      return row.status === null ? "none" : "waiting";
+    },
+
+    async queueResult(id) {
+      const key = codeChannelKeys.end(id, 0).slice(0, -1);
+      const rows = rowsOf(
+        await db.execute(sql`
+          INSERT INTO slack_outbox (id, workspace_id, agent_id, slack_app_id,
+            installation_id, kind, channel_id, thread_ts, session_id,
+            session_link_id, body, dedupe_key, sources, sources_turn)
+          SELECT ${randomUUID()}::uuid, o.workspace_id, o.agent_id,
+            o.slack_app_id, o.installation_id, 'reply', cc.origin_channel_id,
+            cc.origin_thread_ts, o.session_id, o.session_link_id, o.body,
+            ${key} || (SELECT count(*) FROM slack_outbox e
+              WHERE starts_with(e.dedupe_key, ${key})), o.sources, o.sources_turn
+          FROM code_channels cc
+          JOIN slack_outbox o ON o.session_link_id = cc.link_id
+            AND o.kind = 'reply' AND NOT starts_with(o.dedupe_key, ${key})
+            AND o.status <> 'voided_by_delete' AND o.body ->> 'text' <> ''
+          WHERE cc.id = ${id}::uuid AND cc.state = 'ended'
+          ORDER BY o.seq DESC LIMIT 1
+          ON CONFLICT (dedupe_key) DO NOTHING
+          RETURNING id`),
+      );
+      return rows.length > 0;
+    },
+
+    async archived(id) {
+      await setState(
+        id,
+        sql`state = 'archived', archived_at = now()`,
+        sql`state = 'ended'`,
+      );
+    },
+
+    async channelOf(app, channelId) {
+      const [row] = rowsOf<{
+        openedAt: string | null;
+        open: boolean;
+        asked: boolean;
+      }>(
+        await db.execute(sql`
+          SELECT cc.opened_at AS "openedAt",
+            coalesce(cc.state = 'open', false) AS open,
+            (EXISTS (SELECT 1 FROM code_channels a
+              WHERE a.installation_id = i.id AND a.state = 'asked'
+                AND (a.channel_id IS NULL OR a.channel_id = ${channelId})
+                AND a.created_at > now() - interval '10 minutes')
+             AND NOT EXISTS (SELECT 1 FROM surface_bindings b
+              WHERE b.installation_id = i.id
+                AND b.external_surface_id = ${channelId}
+                AND b.revoked_at IS NULL)) AS asked
+          FROM ${installationOf(app)} LEFT JOIN code_channels cc
+            ON cc.installation_id = i.id AND cc.channel_id = ${channelId}
+            AND cc.opened_at IS NOT NULL AND cc.state <> 'returned'`),
+      );
+      if (row?.openedAt) {
+        return { openedAt: new Date(row.openedAt), open: row.open };
+      }
+      return row?.asked ? "opening" : null;
+    },
+
+    async isOpen(app, channelId) {
+      return (
+        rowsOf(
+          await db.execute(sql`
+            SELECT 1 FROM ${installationOf(app)}
+            JOIN code_channels cc ON cc.installation_id = i.id
+            WHERE cc.channel_id = ${channelId} AND cc.state = 'open'`),
+        ).length > 0
+      );
+    },
+
+    async movedLink(app, channelId, threadTs) {
+      const [row] = rowsOf<{ id: string }>(
+        await db.execute(sql`
+          SELECT cc.link_id AS id FROM ${installationOf(app)}
+          JOIN session_links ol ON ol.installation_id = i.id
+            AND ol.surface_ref = ${formatSurfaceRef(channelId, threadTs)}
+          JOIN code_channels cc ON cc.origin_link_id = ol.id
+            AND cc.state = 'open'
+          LIMIT 1`),
+      );
+      return row?.id ?? null;
+    },
+
+    async allInOrigin(id) {
+      const [row] = rowsOf<{ all: boolean }>(
+        await db.execute(sql`
+          SELECT ${allInOriginNow(cc)} AS all FROM code_channels cc
+          WHERE cc.id = ${id}::uuid`),
+      );
+      return row?.all === true;
+    },
+
+    async audienceOfRow(rowId) {
+      const [row] = rowsOf<{ audience: CodeChannelAudience | null }>(
+        await db.execute(sql`
+          SELECT ${codeChannelAudienceOf(sql.raw("o"))} AS audience
+          FROM slack_outbox o WHERE o.id = ${rowId}::uuid`),
+      );
+      return row?.audience ?? null;
+    },
+
+    async audienceOfLink(linkId) {
+      const [row] = rowsOf<{ audience: CodeChannelAudience }>(
+        await db.execute(originAudienceOfLink(sql`${linkId}::uuid`)),
+      );
+      return row?.audience ?? null;
+    },
+
+    async pullRequestsToShow(limit) {
+      const rows = rowsOf<
+        Omit<CodeChannelPullRequest, "repository" | "number" | "shows">
+      >(
+        await db.execute(sql`
+          SELECT ${place}, cc.channel_id AS "channelId", cc.link_id AS "linkId",
+            ${originPrivateNow(cc)} AS "originPrivate", pr.url, pr.state
+          FROM code_channels cc ${installed}
+          ${joinLatestPullRequest("cc.session_id")}
+          WHERE cc.state = 'open' AND cc.told_at IS NOT NULL
+            AND cc.next_attempt_at <= now()
+            AND cc.pull_request_shown IS DISTINCT FROM pr.url || ' ' || pr.state
+          ORDER BY cc.created_at LIMIT ${limit}`),
+      );
+      return rows.map((row) => {
+        const [, repository = "", number = "0"] =
+          /^https:\/\/[^/]+\/([^/]+\/[^/]+)\/pull\/(\d+)$/.exec(row.url) ?? [];
+        return {
+          ...row,
+          repository,
+          number: Number(number),
+          shows: `${row.url} ${row.state}`,
+        };
+      });
+    },
+
+    async pullRequestShown(id, shows) {
+      await setState(id, sql`pull_request_shown = ${shows}`, sql`true`);
+    },
+  };
+}

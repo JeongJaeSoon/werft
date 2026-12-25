@@ -1,0 +1,240 @@
+import type {
+  CodeChannelId,
+  CodeChannelRefusal,
+  UserLocale,
+} from "@werft-ai/contracts";
+import type { SurfaceOutboxKind } from "../../ports/surface-outbox-store.ts";
+
+/** The app and team a Slack event names, which are one installation. */
+export type CodeChannelApp = { appId: string; teamId: string };
+
+/** Work and the person who asked to move it to a code channel. */
+export type CodeChannelAsk = {
+  sessionId: string;
+  /** Null for a Slack account no member linked. */
+  requestedBy: string | null;
+  slackUserId: string;
+  locale: UserLocale;
+};
+
+export type CodeChannelAsked =
+  | { outcome: "asked"; id: CodeChannelId }
+  /** Asked before, and Slack has not answered yet. */
+  | { outcome: "opening" }
+  /** The work is in a code channel already. */
+  | { outcome: "there"; channelId: string }
+  | { outcome: "refused"; reason: CodeChannelRefusal };
+
+/** Where a code channel's lines go: the thread the work came from. */
+type CodeChannelPlace = {
+  id: CodeChannelId;
+  workspaceId: string;
+  agentId: string;
+  slackAppId: string;
+  installationId: string;
+  teamId: string;
+  sessionId: string;
+  originChannelId: string;
+  originThreadTs: string;
+  requestedSlackUserId: string;
+  locale: UserLocale;
+};
+
+/** An ask Slack is to be put to. */
+export type CodeChannelToOpen = CodeChannelPlace & {
+  /** The channel Slack said on an earlier try; null when it said none. */
+  channelId: string | null;
+  /** What the work is called, which the channel is named after. */
+  title: string | null;
+  attempts: number;
+};
+
+/** What became of an ask, or of its channel, that nobody was told yet. */
+export type CodeChannelToTell = CodeChannelPlace & {
+  /** The `session_links` row the work is under now. */
+  linkId: string | null;
+} & (
+    | { state: "open"; channelId: string; openedAt: Date }
+    | { state: "refused"; reason: CodeChannelRefusal }
+    | { state: "returned" }
+  );
+
+/** Work that ended in its code channel. */
+export type CodeChannelToEnd = CodeChannelPlace & {
+  channelId: string;
+  linkId: string;
+  reason: "completed" | "cancelled" | "failed" | "abandoned";
+  attempts: number;
+};
+
+/**
+ * How far the origin thread is told of the end. `told`: Slack has the line, or
+ * the thread is no longer the session's to be told. `waiting`: it is on its
+ * way. `none`: nothing was queued, or what was did not go out.
+ */
+export type CodeChannelEndTold = "told" | "waiting" | "none";
+
+/**
+ * Who a row may be read by: words of the session go to its code channel, or to
+ * the thread it came from, only while everyone in the code channel is in the
+ * origin channel too. Null for a row no such rule holds back.
+ */
+export type CodeChannelAudience = {
+  id: CodeChannelId;
+  workspaceId: string;
+  agentId: string;
+  installationId: string;
+  channelId: string;
+  originChannelId: string;
+  /** Whether the row goes to the origin thread, not to the code channel. */
+  toOrigin: boolean;
+};
+
+export type CodeChannelPullRequest = CodeChannelPlace & {
+  channelId: string;
+  linkId: string;
+  /** Whether the work came from a channel not known to be public. */
+  originPrivate: boolean;
+  url: string;
+  repository: string;
+  number: number;
+  state: "open" | "merged" | "closed";
+  /** What `pullRequestShown` is told once Slack shows it. */
+  shows: string;
+};
+
+export interface CodeChannelStore {
+  /** Keeps a person's ask, or says why the work stays in its thread. */
+  ask(input: CodeChannelAsk): Promise<CodeChannelAsked>;
+  /** Asks to put to Slack now, each held from other passes for `leaseMs`. */
+  toOpen(limit: number, leaseMs: number): Promise<CodeChannelToOpen[]>;
+  /** Keeps the channel Slack opened for the ask, before anything else. */
+  opened(id: CodeChannelId, channelId: string): Promise<void>;
+  /**
+   * Moves the work to the channel, in one transaction: its thread's link
+   * closes, the channel is the agent's and approved as the origin was, and the
+   * work's new link is of the channel. `gone`: the work ended, or left its
+   * thread, while Slack was asked. `kinds` is what Slack says of the two now.
+   */
+  move(
+    id: CodeChannelId,
+    kinds: { originPrivate: boolean; isPrivate: boolean },
+  ): Promise<"moved" | "gone">;
+  refuse(id: CodeChannelId, reason: CodeChannelRefusal): Promise<void>;
+  /** Looks at the ask, the end or the pull request again after `delayMs`. */
+  retry(id: CodeChannelId, delayMs: number): Promise<void>;
+  toTell(limit: number): Promise<CodeChannelToTell[]>;
+  told(id: CodeChannelId): Promise<void>;
+  /**
+   * Takes the work back to its thread: a person archived or deleted the
+   * channel. The session to stop, null when the channel is no open one of
+   * Werft's.
+   */
+  returnToThread(
+    app: CodeChannelApp,
+    channelId: string,
+  ): Promise<{
+    id: CodeChannelId;
+    sessionId: string;
+    originChannelId: string;
+    requestedSlackUserId: string;
+  } | null>;
+  /** Marks the channels whose work closed; how many. */
+  markEnded(): Promise<number>;
+  toEnd(limit: number, leaseMs: number): Promise<CodeChannelToEnd[]>;
+  endTold(id: CodeChannelId): Promise<CodeChannelEndTold>;
+  /**
+   * Queues the last answer for the origin thread, again after one Slack did
+   * not take. False when the work gave none.
+   */
+  queueResult(id: CodeChannelId): Promise<boolean>;
+  archived(id: CodeChannelId): Promise<void>;
+  /**
+   * What a channel is to an event from it: a code channel, when it opened, and
+   * whether its work goes on; `opening` while an ask of the app's waits for
+   * Slack, whose channel may be this one; else null.
+   */
+  channelOf(
+    app: CodeChannelApp,
+    channelId: string,
+  ): Promise<{ openedAt: Date; open: boolean } | "opening" | null>;
+  /** Whether the channel is one with work in it now. */
+  isOpen(app: CodeChannelApp, channelId: string): Promise<boolean>;
+  /** The link the work of a thread went on under in a code channel, if any. */
+  movedLink(
+    app: CodeChannelApp,
+    channelId: string,
+    threadTs: string,
+  ): Promise<string | null>;
+  /**
+   * Whether everyone in the code channel is in the origin channel too, by the
+   * member lists held now; false when that is not known.
+   */
+  allInOrigin(id: CodeChannelId): Promise<boolean>;
+  /** What decides whether an outbox row may go; null for one nothing holds. */
+  audienceOfRow(rowId: string): Promise<CodeChannelAudience | null>;
+  /** The open code channel under a link; null for any other link. */
+  audienceOfLink(linkId: string): Promise<CodeChannelAudience | null>;
+  /** Pull requests whose tab does not show what they are now. */
+  pullRequestsToShow(limit: number): Promise<CodeChannelPullRequest[]>;
+  pullRequestShown(id: CodeChannelId, shows: string): Promise<void>;
+}
+
+const END_PREFIX = "code_channel_end:";
+
+/** The outbox keys of what a code channel's work tells, one row each. */
+export const codeChannelKeys = {
+  opened: (id: CodeChannelId) => `code_channel_opened:${id}`,
+  moved: (id: CodeChannelId) => `code_channel_moved:${id}`,
+  refused: (id: CodeChannelId) => `code_channel_refused:${id}`,
+  returned: (id: CodeChannelId) => `code_channel_returned:${id}`,
+  pullRequest: (id: CodeChannelId, url: string) =>
+    `code_channel_pull_request:${id}:${url}`,
+  /** The end as the origin thread is told it; `n` counts its tries. */
+  end: (id: CodeChannelId, n: number) => `${END_PREFIX}${id}:${n}`,
+  /** The fixed line in place of the row `dedupeKey`. */
+  held: (id: CodeChannelId, dedupeKey: string) =>
+    `${dedupeKey.startsWith(END_PREFIX) ? END_PREFIX : "code_channel_held:"}${id}:held:${dedupeKey}`,
+} as const;
+
+/** Whether a closed link's row is the end its origin thread is told. */
+export const isCodeChannelEnd = (dedupeKey: string): boolean =>
+  dedupeKey.startsWith(END_PREFIX);
+
+/**
+ * What of a session goes out by an outbox row of each kind, and so what a code
+ * channel's rule holds back. `held`: the session's words, kept from a place
+ * someone could not read them in the origin. `elsewhere`: goes to no code
+ * channel and no origin thread of one. A new kind does not compile until it is
+ * here.
+ */
+export const CODE_CHANNEL_OUTBOX_PLACES = {
+  instruction: "held",
+  reply: "held",
+  input_notice: "held",
+  failure_notice: "held",
+  action_notice: "held",
+  model_notice: "held",
+  progress: "held",
+  reaction: "held",
+  conversation_reply: "elsewhere",
+  notice: "elsewhere",
+  welcome: "elsewhere",
+  input_mirror: "elsewhere",
+  channel_notice: "elsewhere",
+  emergency_stop_notice: "elsewhere",
+  approval_dm: "elsewhere",
+  task_proposal: "elsewhere",
+  routine_notice: "elsewhere",
+  routine_proposal: "elsewhere",
+  channel_introduction: "elsewhere",
+  publish_notice: "elsewhere",
+  channel_scope_notice: "elsewhere",
+  agent_admin_dm: "elsewhere",
+  listen_change: "elsewhere",
+  publish_dm: "elsewhere",
+  look_around_post: "elsewhere",
+  look_around_proposal: "elsewhere",
+  budget_notice: "elsewhere",
+  finish_dm: "elsewhere",
+} as const satisfies Record<SurfaceOutboxKind, "held" | "elsewhere">;

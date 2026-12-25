@@ -17,6 +17,7 @@ import {
   type SlackIntroductionItem,
   slackChannelIntroductionMessage,
 } from "./slack-channel-introduction.ts";
+import type { CodeChannelGate } from "./slack-code-channel-gate.ts";
 import {
   SlackApiError,
   type SlackBotApi,
@@ -312,6 +313,7 @@ export async function settleSlackCards(deps: {
    * now. Without it such a card is left to the next pass.
    */
   mayTell?: (told: SurfaceToldPlace) => Promise<"yes" | "no" | "unknown">;
+  codeChannels?: Pick<CodeChannelGate, "ofRow"> | undefined;
   /** The line under a reply or an open question; without it, none is redrawn. */
   foot?: SlackPostFootReader;
   /** For a started proposal's session link; none without it. */
@@ -379,7 +381,11 @@ export async function settleSlackCards(deps: {
           pass.deferred += 1;
           continue;
         }
-        const may = claim.told ? await deps.mayTell?.(claim.told) : "yes";
+        const told = claim.told ? await deps.mayTell?.(claim.told) : "yes";
+        const may =
+          told === "yes"
+            ? ((await deps.codeChannels?.ofRow(claim.id))?.may ?? told)
+            : told;
         // A reply is only ever drawn again with its own words, so where they
         // may not be told any more it stays as it is.
         if (

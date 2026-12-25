@@ -1,0 +1,58 @@
+import { type SQL, sql } from "drizzle-orm";
+import type { Database } from "../queries.ts";
+import { rowsOf } from "../statement-rows.ts";
+import { uuidIn } from "./conversation-visibility.ts";
+
+/**
+ * Whether the channel the work of `cc`, a `code_channels` row, came from is to
+ * be taken for private: it was as the work moved, or no live binding says it
+ * is public now.
+ */
+export const originPrivateNow = (cc: SQL) => sql<boolean>`(${cc}.origin_private
+  OR NOT EXISTS (
+    SELECT 1 FROM surface_bindings ob
+    WHERE ob.installation_id = ${cc}.installation_id
+      AND ob.external_surface_id = ${cc}.origin_channel_id
+      AND ob.revoked_at IS NULL AND ob.surface_kind = 'public_channel'))`;
+
+// A session's code channel, past the ask and not left again by a person who
+// archived it, whose work came from a private channel. An archived one still
+// holds what was said in it.
+const ofPrivateOrigin = () => sql`cc.conversation_id IS NOT NULL
+  AND cc.state <> 'returned' AND ${originPrivateNow(sql.raw("cc"))}`;
+
+/**
+ * Beside the door of where `session`, a session's id, was asked for: work a
+ * private channel moved to a code channel is seen by those in both.
+ */
+export const codeChannelOpenTo = (
+  session: SQL,
+  presentIn: readonly string[],
+): SQL =>
+  sql`NOT EXISTS (SELECT 1 FROM code_channels cc
+    WHERE cc.session_id = ${session} AND ${ofPrivateOrigin()}
+      AND NOT ${uuidIn(sql`cc.conversation_id`, presentIn)})`;
+
+/** The code channels `codeChannelOpenTo` asks about, of one session or all. */
+export const codeChannelPlaces = async (
+  db: Database,
+  workspaceId: string,
+  sessionId: string | null,
+) =>
+  rowsOf<{
+    conversationId: string;
+    agentId: string;
+    channelId: string;
+    /** Whoever is in the code channel has to be in this one too. */
+    openedFromChannelId: string;
+  }>(
+    await db.execute(sql`
+      SELECT cc.conversation_id AS "conversationId", cc.agent_id AS "agentId",
+        cc.channel_id AS "channelId",
+        cc.origin_channel_id AS "openedFromChannelId"
+      FROM code_channels cc
+      WHERE cc.workspace_id::text = ${workspaceId}
+        AND ${sessionId === null ? sql`true` : sql`cc.session_id = ${sessionId}::uuid`}
+        AND ${ofPrivateOrigin()}
+      ORDER BY cc.id`),
+  );

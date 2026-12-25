@@ -30,6 +30,8 @@ export const SESSION_TABLES_ON_PURGE = {
   checkpoint_outputs: "purge",
   checkpoint_restore_check: "purge",
   checkpoints: "purge",
+  // Where the work went on in Slack, no text, like its links.
+  code_channels: "keep",
   control_intents: "purge",
   conversation_engagements: "keep",
   // Kept because conversation_judgments points at it; the copy of a turn's

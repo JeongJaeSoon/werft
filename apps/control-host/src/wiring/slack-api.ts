@@ -9,6 +9,7 @@ import {
   createPostgresAgentStore,
   createPostgresChannelIntroductionStore,
   createPostgresChannelMemberStore,
+  createPostgresCodeChannelStore,
   createPostgresLinkedAccountStore,
   createPostgresMemberNoticeStore,
   createPostgresSessionPlaceChannels,
@@ -491,6 +492,9 @@ export interface SlackServicesStageDeps {
   mirrorEchoes: Param<typeof createSlackEventsService>["mirrorEchoes"];
   people: Param<typeof createSlackEventsService>["people"];
   searchPasses: Param<typeof createSlackEventsService>["searchPasses"];
+  codeChannels: NonNullable<
+    Param<typeof createSlackEventsService>["codeChannels"]
+  >;
   memberNotices: Param<typeof createSlackLastNotice>["store"];
   eventsGate: Param<typeof createSlackEventsService>["gate"];
   identities: AgentIdentityStore;
@@ -529,6 +533,7 @@ export function slackEventsStores(
   | "emoji"
   | "mirrorEchoes"
   | "people"
+  | "codeChannels"
   | "memberNotices"
 > {
   return {
@@ -541,6 +546,7 @@ export function slackEventsStores(
     },
     mirrorEchoes: createPostgresSlackOutboxStore(db),
     people: createPostgresSlackPeopleKindStore(db),
+    codeChannels: createPostgresCodeChannelStore(db),
   };
 }
 
@@ -673,6 +679,7 @@ export function wireSlackServices(
     mirrorEchoes: deps.mirrorEchoes,
     people: deps.people,
     searchPasses: deps.searchPasses,
+    codeChannels: deps.codeChannels,
     apps: appStore,
     identities: deps.identities,
     installs: deps.installs,
@@ -764,6 +771,7 @@ export function wireSlackInteractions(deps: SlackInteractionsStageDeps) {
     sessions: deps.sessions,
     stops: deps.stops,
     tasks: deps.tasks,
+    codeChannels: createPostgresCodeChannelStore(deps.db),
     proposals: slackTaskProposalStarter({ ...deps, links }),
     routines: slackRoutinePauser({ ...deps, links }),
     docker: slackDockerBlocker({ ...deps, links }),

@@ -63,6 +63,7 @@ import {
   SLACK_CARD_SETTLE_TIMING,
   settleSlackCards,
 } from "./slack-card-settle.ts";
+import { pressInCodeChannel } from "./slack-code-channel-events.ts";
 import type { SlackBotApi, SlackBotSender } from "./slack-config-api.ts";
 import {
   agentForSlackEvent,
@@ -1436,7 +1437,8 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
       const actions = slackBlockActionsPayloadSchema.safeParse(parsed.data);
       if (actions.success) {
         if (actions.data.api_app_id !== app.appId) return ok("app_mismatch");
-        return onAction(agentId, target, actions.data);
+        const pressed = await pressInCodeChannel(deps, target, actions.data);
+        return onAction(agentId, target, pressed);
       }
       const submit = slackViewSubmissionPayloadSchema.safeParse(parsed.data);
       if (submit.success) {

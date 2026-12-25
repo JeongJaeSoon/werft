@@ -9,7 +9,7 @@ import {
 } from "../test-support/fake-api.ts";
 import { appHarness, type Routes } from "../test-support/render-app.tsx";
 
-const { cleanup, renderAt, screen, waitFor, within } = await appHarness();
+const { renderAt, screen, waitFor, within } = await appHarness();
 
 const SLACK = "/settings/workspace/integrations/slack";
 const READING = `/v1/workspaces/${WORKSPACE_ID}/channel-reading`;

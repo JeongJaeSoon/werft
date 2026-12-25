@@ -586,7 +586,12 @@ export function createPostgresWaitReadStore(
         place && userId
           ? {
               userId,
-              channelIds: place.channels.map(({ channelId }) => channelId),
+              // Not its code channel: the thread it left is still heard.
+              channelIds: place.channels.flatMap((channel) =>
+                channel.openedFromChannelId === undefined
+                  ? [channel.channelId]
+                  : [],
+              ),
             }
           : null,
     };

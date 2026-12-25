@@ -1054,6 +1054,8 @@ export * from "./surface/bound-replies.ts";
 export * from "./surface/channel-introduction-turns.ts";
 export * from "./surface/channel-introductions.ts";
 export * from "./surface/channel-scope.ts";
+export * from "./surface/code-channel-asks.ts";
+export * from "./surface/code-channels.ts";
 export * from "./surface/conversation-proposals.ts";
 export { finishEarlierRecordDeletes } from "./surface/conversation-records.ts";
 export * from "./surface/conversation-replies.ts";

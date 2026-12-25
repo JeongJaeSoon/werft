@@ -52,6 +52,7 @@ export {
   authzDecisionsAuditSource,
   recordDecisionIn,
 } from "./authz-decisions.ts";
+export { originPrivateNow } from "./code-channel-door.ts";
 export {
   channelKindOf,
   conversationSeenBy,

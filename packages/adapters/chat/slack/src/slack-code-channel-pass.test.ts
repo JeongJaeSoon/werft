@@ -1,0 +1,498 @@
+import { beforeEach, describe, expect, test } from "bun:test";
+import { randomUUID } from "node:crypto";
+import {
+  CODE_CHANNEL_REFUSAL_NOTICE,
+  CODE_CHANNEL_REFUSALS,
+  codeChannelId,
+  SLACK_CHANNEL_THREAD_TS,
+  SLACK_NOTICE_MESSAGES,
+} from "@werft-ai/contracts";
+import {
+  type CodeChannelEndTold,
+  type CodeChannelPullRequest,
+  type CodeChannelToEnd,
+  type CodeChannelToOpen,
+  type CodeChannelToTell,
+  codeChannelKeys,
+  type SurfaceOutboxEntry,
+} from "@werft-ai/platform";
+import { createSlackCodeChannelApi } from "./slack-code-channel-api.ts";
+import {
+  createSlackCodeChannelPass,
+  nameOf,
+} from "./slack-code-channel-pass.ts";
+import { SlackApiError, type SlackBotApi } from "./slack-config-api.ts";
+import type { SlackNoticeRecord } from "./slack-notice-sink.ts";
+
+type SlackChannelPlace = Awaited<
+  ReturnType<NonNullable<SlackBotApi["channelPlace"]>>
+>;
+
+const ID = codeChannelId(randomUUID());
+const SESSION = randomUUID();
+const PLACE = {
+  id: ID,
+  workspaceId: randomUUID(),
+  agentId: randomUUID(),
+  slackAppId: randomUUID(),
+  installationId: randomUUID(),
+  teamId: "T1",
+  sessionId: SESSION,
+  originChannelId: "C0ORIGIN",
+  originThreadTs: "900.000100",
+  requestedSlackUserId: "U0ASKER",
+  locale: "en" as const,
+};
+const PUBLIC: SlackChannelPlace = {
+  kind: "public_channel",
+  sharing: "internal",
+};
+const PRIVATE: SlackChannelPlace = { ...PUBLIC, kind: "private_channel" };
+
+const refused = (method: string, code: string) =>
+  new SlackApiError(method, code, true);
+
+let toOpen: CodeChannelToOpen[];
+let toTell: CodeChannelToTell[];
+let toEnd: CodeChannelToEnd[];
+let pulls: CodeChannelPullRequest[];
+let places: Record<string, SlackChannelPlace | Error>;
+let fails: Record<string, Error>;
+let told: CodeChannelEndTold;
+let result: boolean;
+let mayShow: "yes" | "no" | "unknown";
+let moves: "moved" | "gone";
+/** What was done, in order: the store's steps and the calls to Slack. */
+let did: unknown[][];
+let queued: SurfaceOutboxEntry[];
+let notices: SlackNoticeRecord[];
+
+beforeEach(() => {
+  toOpen = [];
+  toTell = [];
+  toEnd = [];
+  pulls = [];
+  places = { C0ORIGIN: PUBLIC, C0CODE: PUBLIC };
+  fails = {};
+  told = "none";
+  result = true;
+  mayShow = "yes";
+  moves = "moved";
+  did = [];
+  queued = [];
+  notices = [];
+});
+
+function step<T>(name: string, answer: T) {
+  return async (...args: unknown[]): Promise<T> => {
+    did.push([name, ...args]);
+    const failure = fails[name];
+    if (failure !== undefined) throw failure;
+    return answer;
+  };
+}
+
+const run = () =>
+  createSlackCodeChannelPass({
+    store: {
+      toOpen: async () => toOpen,
+      toTell: async () => toTell,
+      toEnd: async () => toEnd,
+      pullRequestsToShow: async () => pulls,
+      markEnded: async () => 0,
+      endTold: async () => told,
+      queueResult: async () => {
+        did.push(["queueResult"]);
+        return result;
+      },
+      move: async (...args: unknown[]) => {
+        did.push(["move", ...args]);
+        return moves;
+      },
+      opened: step("opened", undefined),
+      refuse: step("refuse", undefined),
+      retry: step("retry", undefined),
+      told: step("told", undefined),
+      archived: step("archived", undefined),
+      pullRequestShown: step("shown", undefined),
+    } as unknown as Parameters<typeof createSlackCodeChannelPass>[0]["store"],
+    slack: {
+      channelPlace: async (_token, channelId) => {
+        const place = places[channelId];
+        if (place === undefined || place instanceof Error) {
+          throw place ?? new Error("no such channel here");
+        }
+        return place;
+      },
+      createCodeChannel: async (_token, input) => {
+        await step("create", undefined)(input);
+        return { channelId: "C0CODE" };
+      },
+      archiveCodeChannel: async (_token, channelId) =>
+        step("archive", undefined)(channelId),
+      invite: async (_token, input) => step("invite", undefined)(input),
+      showPullRequest: async (_token, input) => step("tab", undefined)(input),
+    },
+    gate: { ofLink: async () => mayShow },
+    outbox: {
+      enqueue: async (row) => {
+        did.push(["enqueue", row.dedupeKey]);
+        queued.push(row);
+        return { status: "enqueued" } as never;
+      },
+    },
+    notices: {
+      record: async (notice) => {
+        notices.push(notice);
+      },
+    },
+    botToken: async () => "token",
+    consoleOrigin: "https://werft.example",
+    logger: { info() {}, warn() {} },
+    leaseMs: 60_000,
+    now: () => 1_000,
+  })({ limit: 10, deadline: 2_000 });
+
+const steps = () => did.map(([name]) => name);
+const opening = (over: Partial<CodeChannelToOpen> = {}): CodeChannelToOpen => ({
+  ...PLACE,
+  channelId: null,
+  title: "Retry the webhook",
+  attempts: 1,
+  ...over,
+});
+
+describe("opening what was asked for", () => {
+  test("Slack is asked under the ask's own id, and its channel kept before anything else", async () => {
+    toOpen = [opening()];
+    await run();
+    expect(did).toEqual([
+      [
+        "create",
+        {
+          name: "Retry the webhook",
+          sessionId: ID,
+          originChannelId: "C0ORIGIN",
+          originMessageTs: "900.000100",
+        },
+      ],
+      ["opened", ID, "C0CODE"],
+      ["move", ID, { originPrivate: false, isPrivate: false }],
+    ]);
+  });
+
+  test("a channel an earlier pass was given is gone on with, not opened again", async () => {
+    toOpen = [opening({ channelId: "C0CODE", attempts: 2 })];
+    await run();
+    expect(steps()).toEqual(["move"]);
+  });
+
+  test("work of a private channel goes to a private one, and its asker is brought in", async () => {
+    places = { C0ORIGIN: PRIVATE, C0CODE: PRIVATE };
+    toOpen = [opening()];
+    await run();
+    expect(did.slice(-2)).toEqual([
+      ["invite", { channelId: "C0CODE", userId: "U0ASKER" }],
+      ["move", ID, { originPrivate: true, isPrivate: true }],
+    ]);
+  });
+
+  test("an asker who is in it already is no failure", async () => {
+    places = { C0ORIGIN: PRIVATE, C0CODE: PRIVATE };
+    fails.invite = refused("conversations.invite", "already_in_channel");
+    toOpen = [opening()];
+    await run();
+    expect(steps()).toContain("move");
+  });
+
+  test("[보안] a private channel's work never goes to a channel not known to be private", async () => {
+    for (const code of [
+      PUBLIC,
+      refused("conversations.info", "channel_not_found"),
+    ]) {
+      did = [];
+      places = { C0ORIGIN: PRIVATE, C0CODE: code };
+      toOpen = [opening()];
+      await run();
+      expect(did.slice(-2)).toEqual([
+        ["archive", "C0CODE"],
+        ["refuse", ID, "kind_unknown"],
+      ]);
+      expect(steps()).not.toContain("move");
+    }
+  });
+
+  test.each([
+    [
+      "Slack does not say what the channel is",
+      refused("conversations.info", "channel_not_found"),
+      "kind_unknown",
+    ],
+    ["a shared channel", { ...PUBLIC, sharing: "external" }, "shared"],
+    ["sharing Slack did not say", { ...PUBLIC, sharing: "unknown" }, "shared"],
+    ["a direct message", { ...PUBLIC, kind: "dm" }, "direct"],
+  ] as [string, SlackChannelPlace | Error, string][])(
+    "%s: nothing is opened",
+    async (_name, origin, reason) => {
+      places.C0ORIGIN = origin;
+      toOpen = [opening()];
+      await run();
+      expect(did).toEqual([["refuse", ID, reason]]);
+    },
+  );
+
+  test.each([
+    ["feature_disabled", "disabled"],
+    ["missing_scope", "not_approved"],
+    ["not_allowed_token_type", "not_approved"],
+    ["origin_channel_externally_shared", "shared"],
+    ["restricted_action", "restricted"],
+    ["user_not_enabled", "user_not_enabled"],
+    ["name_taken", "open_failed"],
+  ])("Slack refuses with %s: the work stays, for %s", async (code, reason) => {
+    fails.create = refused("agents.conversations.create", code);
+    toOpen = [opening()];
+    await run();
+    expect(did.slice(1)).toEqual([["refuse", ID, reason]]);
+  });
+
+  test("trouble that passes is tried again, a few times", async () => {
+    fails.create = refused("agents.conversations.create", "internal_error");
+    toOpen = [opening({ attempts: 1 }), opening({ attempts: 6 })];
+    await run();
+    expect(did.filter(([name]) => name !== "create")).toEqual([
+      ["retry", ID, 5_000],
+      ["refuse", ID, "open_failed"],
+    ]);
+  });
+
+  test("work that ended meanwhile leaves no channel open", async () => {
+    moves = "gone";
+    toOpen = [opening()];
+    await run();
+    expect(did.slice(-2)).toEqual([
+      ["archive", "C0CODE"],
+      ["refuse", ID, "ended"],
+    ]);
+  });
+});
+
+describe("telling what became of it", () => {
+  test("each reason the work stays is told to whoever asked, alone, and in their thread", async () => {
+    for (const reason of CODE_CHANNEL_REFUSALS) {
+      notices = [];
+      toTell = [{ ...PLACE, linkId: null, state: "refused", reason }];
+      await run();
+      expect(notices).toMatchObject([
+        {
+          slackUserId: "U0ASKER",
+          channelId: "C0ORIGIN",
+          threadTs: "900.000100",
+          notice: { message: CODE_CHANNEL_REFUSAL_NOTICE[reason] },
+          onceKey: codeChannelKeys.refused(ID),
+        },
+      ]);
+    }
+    expect(queued).toEqual([]);
+  });
+
+  test("the channel hears whose ask it was and that the result goes back; the thread, when and where", async () => {
+    toTell = [
+      {
+        ...PLACE,
+        linkId: "link-2",
+        state: "open",
+        channelId: "C0CODE",
+        openedAt: new Date("2026-12-26T01:00:00Z"),
+      },
+    ];
+    await run();
+    const [channel, thread] = queued;
+    expect(channel).toMatchObject({
+      channelId: "C0CODE",
+      threadTs: SLACK_CHANNEL_THREAD_TS,
+      sessionId: null,
+    });
+    const first = JSON.stringify(channel?.body);
+    expect(first).toContain("<@U0ASKER>");
+    expect(first).toContain(SLACK_NOTICE_MESSAGES.en.codeChannelOpened);
+    expect(first).toContain("https://slack.com/archives/C0ORIGIN/p900000100");
+    expect(thread).toMatchObject({
+      channelId: "C0ORIGIN",
+      threadTs: "900.000100",
+      sessionId: null,
+      sessionLinkId: null,
+    });
+    const line = JSON.stringify(thread?.body);
+    expect(line).toContain("<#C0CODE>");
+    expect(line).toMatch(/<!date\^1798246800/);
+    expect(did.at(-1)).toEqual(["told", ID]);
+  });
+});
+
+describe("the end", () => {
+  const ending = (over: Partial<CodeChannelToEnd> = {}): CodeChannelToEnd => ({
+    ...PLACE,
+    channelId: "C0CODE",
+    linkId: "link-2",
+    reason: "completed",
+    attempts: 1,
+    ...over,
+  });
+
+  test("[보안] a channel is archived only once Slack holds what the thread was told", async () => {
+    toEnd = [ending()];
+    for (const state of ["none", "waiting"] as const) {
+      told = state;
+      did = [];
+      await run();
+      expect(steps()).not.toContain("archive");
+      expect(steps()).toContain("retry");
+    }
+    told = "told";
+    did = [];
+    await run();
+    expect(did).toEqual([
+      ["archive", "C0CODE"],
+      ["archived", ID],
+    ]);
+  });
+
+  test("finished work posts its result, and one with none, or ended otherwise, a line of its own", async () => {
+    toEnd = [ending()];
+    await run();
+    expect(queued).toEqual([]);
+    result = false;
+    await run();
+    for (const reason of ["cancelled", "abandoned", "failed"] as const) {
+      toEnd = [ending({ reason })];
+      result = true;
+      await run();
+    }
+    const words = SLACK_NOTICE_MESSAGES.en;
+    expect(queued.map((row) => row.body.text)).toEqual([
+      words.codeChannelDone,
+      words.codeChannelCancelled,
+      words.codeChannelLeftIdle,
+      words.codeChannelFailed,
+    ]);
+    for (const row of queued) expect(row.channelId).toBe("C0ORIGIN");
+  });
+
+  test("a channel already archived is done with; one Slack will not archive is tried again", async () => {
+    told = "told";
+    toEnd = [ending()];
+    fails.archive = refused("agents.conversations.archive", "already_archived");
+    await run();
+    expect(steps()).toEqual(["archive", "archived"]);
+    did = [];
+    fails.archive = refused("agents.conversations.archive", "internal_error");
+    await run();
+    expect(steps()).toEqual(["archive", "retry"]);
+  });
+});
+
+describe("a pull request", () => {
+  const pull = (
+    over: Partial<CodeChannelPullRequest> = {},
+  ): CodeChannelPullRequest => ({
+    ...PLACE,
+    channelId: "C0CODE",
+    linkId: "link-2",
+    originPrivate: false,
+    url: "https://github.com/acme/shop/pull/42",
+    repository: "acme/shop",
+    number: 42,
+    state: "open",
+    shows: "https://github.com/acme/shop/pull/42 open",
+    ...over,
+  });
+
+  test("has its links in the channel, and a tab", async () => {
+    pulls = [pull()];
+    await run();
+    const line = JSON.stringify(queued[0]?.body);
+    expect(line).toContain("https://github.com/acme/shop/pull/42");
+    expect(line).toContain(`https://werft.example/sessions/${SESSION}`);
+    expect(did.slice(1)).toEqual([
+      [
+        "tab",
+        {
+          channelId: "C0CODE",
+          url: "https://github.com/acme/shop/pull/42",
+          viewKey: "acme/shop#42",
+          status: "open",
+        },
+      ],
+      ["shown", ID, "https://github.com/acme/shop/pull/42 open"],
+    ]);
+  });
+
+  test("without Slack's GitHub app the links stay, and the tab is not asked for again", async () => {
+    fails.tab = refused("agents.conversations.setView", "github_not_connected");
+    pulls = [pull()];
+    await run();
+    expect(queued).toHaveLength(1);
+    expect(did.at(-1)?.[0]).toBe("shown");
+  });
+
+  test("[보안] of a private channel's work is shown only while everyone there is in both", async () => {
+    pulls = [pull({ originPrivate: true })];
+    for (const may of ["no", "unknown"] as const) {
+      mayShow = may;
+      did = [];
+      await run();
+      expect(steps()).toEqual(["retry"]);
+    }
+    mayShow = "yes";
+    await run();
+    expect(steps()).toContain("tab");
+  });
+
+  test("[보안] what Slack is sent names the pull request and none of its changes", async () => {
+    const sent: { method: string; body: unknown }[] = [];
+    const api = createSlackCodeChannelApi({
+      apiUrl: "https://slack.invalid/api",
+      fetch: (async (input: Request | string | URL, init?: RequestInit) => {
+        const request = new Request(input as string, init);
+        sent.push({
+          method: new URL(request.url).pathname,
+          body: await request.json(),
+        });
+        return Response.json({ ok: true });
+      }) as typeof fetch,
+    });
+    await api.showPullRequest("token", {
+      channelId: "C0CODE",
+      url: "https://github.com/acme/shop/pull/42",
+      viewKey: "acme/shop#42",
+      status: "merged",
+    });
+    expect(sent).toEqual([
+      {
+        method: "/api/agents.conversations.setView",
+        body: {
+          channel_id: "C0CODE",
+          type: "pull_request",
+          view_key: "acme/shop#42",
+          pr_url: "https://github.com/acme/shop/pull/42",
+        },
+      },
+      {
+        method: "/api/agents.conversations.setProperties",
+        body: {
+          channel_id: "C0CODE",
+          code_channel: { pr_status: "merged" },
+        },
+      },
+    ]);
+  });
+});
+
+test("a channel's name is one line within Slack's bound, and never empty", () => {
+  expect(nameOf({ title: " a\n b ", locale: "en" })).toBe("a b");
+  expect([...nameOf({ title: "가".repeat(300), locale: "ko" })]).toHaveLength(
+    200,
+  );
+  expect(nameOf({ title: null, locale: "ko" })).toBe("맡긴 일");
+});

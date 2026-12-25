@@ -146,6 +146,7 @@ import {
   untoldBudgetAlerts,
 } from "./budget-notices.ts";
 import { calledMembers } from "./called-people.ts";
+import { askedInOrigin, underEarlierLink } from "./code-channel-links.ts";
 import {
   detachLinks,
   linkDetached,
@@ -1388,6 +1389,10 @@ export function createPostgresSlackOutboxStore(
           .map((row) => row.turnRowId),
       );
       const outside = await outsideRoutinesOf(db, rows);
+      const asked = await askedInOrigin(
+        db,
+        rows.map((row) => ({ ...row, linkId: row.sessionLinkId })),
+      );
       return rows.map(
         ({
           turnRowId,
@@ -1398,6 +1403,7 @@ export function createPostgresSlackOutboxStore(
           ...row
         }): SurfaceUnansweredTurn => ({
           ...withoutNullNotes(row),
+          ...asked.get(turnRowId),
           ...(startedOver === null
             ? {}
             : { startedOver: { outsideUnknown: startedOver } }),
@@ -1459,6 +1465,7 @@ export function createPostgresSlackOutboxStore(
             -- nor an answer from after it closed.
             AND et.created_at >= l.created_at
             AND (l.closed_at IS NULL OR e.created_at < l.closed_at)
+            AND NOT ${underEarlierLink(sql.raw("l"), sql`e.created_at`)}
             -- Nor, where only the work's ends are told, one from before such
             -- threads took them.
             AND (e.created_at >= l.after_turn_since
@@ -1513,6 +1520,14 @@ export function createPostgresSlackOutboxStore(
         LIMIT ${limit}`),
       );
       const replies: SurfaceAfterTurnReply[] = [];
+      const asked = await askedInOrigin(
+        db,
+        found.map((row) => ({
+          turnRowId: row.turn_row_id,
+          linkId: row.session_link_id,
+          threadTs: row.thread_ts,
+        })),
+      );
       for (const row of found) {
         // What the engine said after the previous such result of the turn,
         // newest first: the text that counts comes after the last tool call,
@@ -1539,6 +1554,7 @@ export function createPostgresSlackOutboxStore(
           installationId: row.installation_id,
           channelId: row.channel_id,
           threadTs: row.thread_ts,
+          ...asked.get(row.turn_row_id),
           locale: row.locale,
           turnId: row.turn_id,
           sources: row.sources,
@@ -1882,8 +1898,8 @@ export function createPostgresSlackOutboxStore(
           threadId: l.threadId,
         })
         .from(l)
-        // As keepsProgressMessage reads a link; the newest when there were
-        // several. A revoked link takes no more input (as a message there).
+        // As keepsProgressMessage reads a link; the open one, else the newest
+        // when there were several. A revoked link takes no more input (as a message there).
         .where(
           and(
             eq(l.sessionId, sessionId.toLowerCase()),
@@ -1892,7 +1908,11 @@ export function createPostgresSlackOutboxStore(
             isNull(l.revokedAt),
           ),
         )
-        .orderBy(sql`${l.createdAt} DESC`, sql`${l.id} DESC`)
+        .orderBy(
+          sql`${l.closedAt} IS NULL DESC`,
+          sql`${l.createdAt} DESC`,
+          sql`${l.id} DESC`,
+        )
         .limit(1);
       return row ?? null;
     },

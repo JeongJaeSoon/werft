@@ -73,6 +73,7 @@ import {
 } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { administers, agentUsable, workspaceManager } from "./administers.ts";
+import { codeChannelOpenTo, codeChannelPlaces } from "./code-channel-door.ts";
 import {
   channelKindOf,
   conversationSeenBy,
@@ -230,7 +231,7 @@ const doorOpenTo = (viewer: SessionViewer): SQL => {
   const at = sql`${sessions}.parent_conversation_id`;
   return sql`${viewer.guest ? sql`NOT ${sessions}.closed_to_guests AND ` : sql``}(CASE WHEN ${shareScope} = 'private_channel' THEN ${uuidIn(at, presentIn(viewer))}
       WHEN ${at} IS NULL THEN true
-      ELSE ${conversationVisibleTo(viewer, at)} END)`;
+      ELSE ${conversationVisibleTo(viewer, at)} END AND ${codeChannelOpenTo(sql`${sessions}.id`, presentIn(viewer))})`;
 };
 
 /**
@@ -871,8 +872,14 @@ export function createPostgresSessionShareStore(
       return row !== undefined;
     },
 
-    privateChannels: (ownerId, sessionId) =>
-      sessionChannels(db, ownerId, sessionId, "private"),
+    async privateChannels(ownerId, sessionId) {
+      if (sessionId !== null && !UUID.test(sessionId)) return [];
+      const [asked, moved] = await Promise.all([
+        sessionChannels(db, ownerId, sessionId, "private"),
+        codeChannelPlaces(db, ownerId, sessionId),
+      ]);
+      return [...asked, ...moved];
+    },
     publicChannels: (ownerId, sessionId) =>
       sessionChannels(db, ownerId, sessionId, "public"),
 

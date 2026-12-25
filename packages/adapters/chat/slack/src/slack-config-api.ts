@@ -1,4 +1,5 @@
 import {
+  isChannelThread,
   type SlackChannel,
   type SlackChannelSharing,
   type SlackUser,
@@ -10,7 +11,11 @@ import type { CreatedSurfaceApp, RotatedConfigToken } from "@werft-ai/platform";
 import { z } from "zod";
 import { rateLimitedBy, SlackApiError } from "./slack-api-error.ts";
 import { postWithFiles } from "./slack-post-files.ts";
-import type { SlackThreadApi, SlackThreadMessage } from "./slack-thread-api.ts";
+import {
+  type SlackThreadApi,
+  type SlackThreadMessage,
+  slackThreadField,
+} from "./slack-thread-api.ts";
 
 export type { SlackThreadApi, SlackThreadMessage };
 
@@ -1052,13 +1057,14 @@ export function createSlackBotApi(
     },
 
     async threadReplies(botToken, input) {
+      const whole = isChannelThread(input.threadTs);
       const answer = await call(
-        "conversations.replies",
+        whole ? "conversations.history" : "conversations.replies",
         {
           token: botToken,
           body: new URLSearchParams({
             channel: input.channelId,
-            ts: input.threadTs,
+            ...(whole ? {} : { ts: input.threadTs }),
             limit: String(input.limit),
             ...(input.oldest === undefined ? {} : { oldest: input.oldest }),
             ...(input.latest === undefined ? {} : { latest: input.latest }),
@@ -1074,13 +1080,16 @@ export function createSlackBotApi(
         messages: answer.messages
           .slice(0, input.limit)
           .map(postWithFiles)
+          .sort((a, b) => (whole ? a.ts.localeCompare(b.ts) : 0))
           .map(({ bot_id, user, thread_ts, ...message }) => ({
             ...message,
             ...(user === undefined ? {} : { user }),
             ...(bot_id === undefined ? {} : { botId: bot_id }),
             ...(thread_ts === undefined ? {} : { threadTs: thread_ts }),
           })),
-        nextCursor: answer.response_metadata?.next_cursor || null,
+        nextCursor: whole
+          ? null
+          : answer.response_metadata?.next_cursor || null,
       };
     },
 
@@ -1283,7 +1292,7 @@ export function createSlackBotApi(
           token: botToken,
           body: {
             channel_id: input.channelId,
-            thread_ts: input.threadTs,
+            ...slackThreadField(input.threadTs),
             status: input.status,
           },
         },
@@ -1353,7 +1362,7 @@ export function createSlackBotApi(
     postMessage(botToken, input) {
       return send("chat.postMessage", botToken, {
         channel: input.channelId,
-        ...(input.threadTs === "" ? {} : { thread_ts: input.threadTs }),
+        ...slackThreadField(input.threadTs),
         text: input.text,
         ...(input.username === undefined ? {} : { username: input.username }),
         ...(input.iconUrl === undefined ? {} : { icon_url: input.iconUrl }),
@@ -1411,7 +1420,7 @@ export function createSlackBotApi(
       const answer = await send("chat.postEphemeral", botToken, {
         channel: input.channelId,
         user: input.userId,
-        ...(input.threadTs === "" ? {} : { thread_ts: input.threadTs }),
+        ...slackThreadField(input.threadTs),
         text: input.text,
         ...(input.username === undefined ? {} : { username: input.username }),
         ...(input.blocks === undefined ? {} : { blocks: input.blocks }),

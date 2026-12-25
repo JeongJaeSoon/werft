@@ -4,6 +4,7 @@ import {
   type ConversationTopicId,
   type EngagementKind,
   formatSurfaceRef,
+  isChannelThread,
   messageTextSchema,
   RESTRICTED_BY_ADMIN_REASON,
   type SlackMessageRef,
@@ -1944,6 +1945,8 @@ export function createSlackSessionHandler(
       !fromBot &&
       event.thread_ts !== undefined &&
       event.thread_ts !== event.ts &&
+      // A code channel is the work's own: all said there is to it.
+      !isChannelThread(event.thread_ts) &&
       // An emoji asks outright, with no words for M1 to judge, which judged
       // an answer already.
       aboutNothing

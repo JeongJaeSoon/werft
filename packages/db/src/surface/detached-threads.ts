@@ -24,6 +24,7 @@ import {
 } from "../sessions/index.ts";
 import { wakeSlack } from "../slack-wake.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { codeChannelMayTake } from "./code-channel-audience.ts";
 import {
   AFTER_TURN_CLOSED_LINK_GRACE,
   closingReportMode,
@@ -93,7 +94,7 @@ export const toldPlaceOf = (name: OutboxRowName) => {
  */
 export const maySendNow = (db: Database, name: OutboxRowName) => {
   const row = sql.raw(name);
-  return sql`(${stillShared(db, row)}
+  return sql`(${stillShared(db, row)} AND ${codeChannelMayTake(row)}
   AND (${toDm(row)} OR NOT EXISTS (
     SELECT 1 ${fromToldSession(name)}
       AND NOT ${channelReadByMembersNow(sql`${row}.installation_id`, sql`${row}.channel_id`)})))`;

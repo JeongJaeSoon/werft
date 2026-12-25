@@ -191,6 +191,7 @@ import {
   slackChannelKindCheck,
   slackChannelKindCheckStep,
 } from "./channel-kind-check.ts";
+import { slackCodeChannelStep } from "./code-channels.ts";
 import { slackFollowUpStep, slackFollowUpWakes } from "./follow-up-wakes.ts";
 import { slackLinkedKindFill } from "./linked-kinds.ts";
 import { slackLookAroundChannels } from "./look-around-channels.ts";
@@ -479,6 +480,7 @@ export function slackSessionHandler(deps: {
     channelMembers,
     guestPauses,
     channelGuests,
+    codeChannels,
   } = slackSessionServices({ ...deps, catalog });
 
   const agentStore = createPostgresAgentStore(db);
@@ -515,6 +517,7 @@ export function slackSessionHandler(deps: {
     conversations: createPostgresConversationStore(db),
     buffer: createPostgresJudgmentBufferStore(db),
     boundReplies: createPostgresBoundReplyStore(db),
+    codeChannels,
     botTalk: createPostgresBotTalkFacts(db),
     ...(deps.taskReplyWaitMs === undefined
       ? {}
@@ -1270,13 +1273,17 @@ async function slackPass({
     // An approval wait's direct message the reconciler could not place in a
     // private channel, and a follow-up set there, ask Slack here, where Slack
     // may be asked.
-    const members = wireSlackChannelMembers({
+    const reads = {
+      db,
       apiUrl: slackApiUrlFrom(environment),
       ...send,
       appStore: createPostgresSlackAppStore(db, secretKey),
       secrets: () => createPostgresSecretStore(db, secretKey),
-      store: createPostgresChannelMemberStore(db),
       logger,
+    };
+    const members = wireSlackChannelMembers({
+      ...reads,
+      store: createPostgresChannelMemberStore(db),
     });
     const drainOutbox = (
       by: Pick<
@@ -1299,17 +1306,7 @@ async function slackPass({
         bindings: createPostgresSurfaceBindingStore(db),
         members,
         sharingOf: slackOutboxSharing({ db, secretKey, slack: slackApi }),
-        ...wireOutboxReadChecks(
-          {
-            db,
-            apiUrl: slackApiUrlFrom(environment),
-            ...send,
-            appStore: createPostgresSlackAppStore(db, secretKey),
-            secrets: () => createPostgresSecretStore(db, secretKey),
-            logger,
-          },
-          passOver.signal,
-        ),
+        ...wireOutboxReadChecks(reads, passOver.signal),
         readersUntold,
         storeDown: outboxStoreDown,
         logger,
@@ -1346,14 +1343,7 @@ async function slackPass({
         slackFollowUpWakes(wakeDeps)({ limit: settings.batchSize, deadline }),
       logger,
     );
-    const linkedKinds = wireLinkedSlackKinds({
-      db,
-      apiUrl: slackApiUrlFrom(environment),
-      ...send,
-      appStore: createPostgresSlackAppStore(db, secretKey),
-      secrets: () => createPostgresSecretStore(db, secretKey),
-      logger,
-    });
+    const linkedKinds = wireLinkedSlackKinds(reads);
     await slackFollowUpStep(
       () =>
         slackThreadWaitWakes({
@@ -1465,6 +1455,10 @@ async function slackPass({
       logger,
       limit: settings.batchSize,
     });
+    await slackCodeChannelStep(
+      { ...reads, outbox, botToken, consoleOrigin, leaseMs: settings.leaseMs },
+      { limit: settings.batchSize, deadline },
+    );
     // A routines' step that fails is logged and leaves the answers their pass.
     await slackRoutinesThenOutbox(
       config,

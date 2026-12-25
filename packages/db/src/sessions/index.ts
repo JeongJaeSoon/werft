@@ -271,6 +271,7 @@ export {
   endedByPerson,
   fromSessions,
   fromToldSession,
+  joinLatestPullRequest,
   joinSession,
   leftJoinSession,
   linkedSessionNarrowed,

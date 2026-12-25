@@ -57,6 +57,18 @@ const openByKey = (installationId: string, surfaceRef: string) =>
     isNull(t.closedAt),
   );
 
+// The open link of the code channel the thread's work moved to: a message in
+// the thread is still to that work.
+const movedFrom = (installationId: string, surfaceRef: string) =>
+  and(
+    isNull(t.closedAt),
+    sql`${t.id} IN (
+      SELECT cc.link_id FROM session_links ol
+      JOIN code_channels cc ON cc.origin_link_id = ol.id AND cc.state = 'open'
+      WHERE ol.installation_id = ${installationId.toLowerCase()}::uuid
+        AND ol.surface_ref = ${surfaceRef})`,
+  );
+
 /**
  * The advisory lock one reservation of a thread at a time holds, a mention's
  * and a DM hand-off's bind alike. The installation id is lowercased first.
@@ -117,7 +129,13 @@ export function createPostgresSessionLinkStore(db: Database): SessionLinkStore {
         .from(t)
         .where(openByKey(installationId, surfaceRef))
         .limit(1);
-      return row ?? null;
+      if (row !== undefined) return row;
+      const [moved] = await db
+        .select(columns)
+        .from(t)
+        .where(movedFrom(installationId, surfaceRef))
+        .limit(1);
+      return moved ?? null;
     },
 
     async closedSessions(installationId, surfaceRef) {
@@ -147,13 +165,18 @@ export function createPostgresSessionLinkStore(db: Database): SessionLinkStore {
         await tx.execute(
           sql`SELECT pg_advisory_xact_lock(hashtextextended(${sessionLinkReservationKey(installationId, input.surfaceRef)}, 0))`,
         );
-        const open = () =>
-          tx
-            .select(columns)
-            .from(t)
-            .where(openByKey(installationId, input.surfaceRef))
-            .limit(1)
-            .for("update");
+        const open = async () => {
+          for (const by of [openByKey, movedFrom]) {
+            const [link] = await tx
+              .select(columns)
+              .from(t)
+              .where(by(installationId, input.surfaceRef))
+              .limit(1)
+              .for("update");
+            if (link !== undefined) return [link];
+          }
+          return [];
+        };
         const [held] = await open();
         if (held) return { link: held, reserved: false };
         const [inserted] = await tx

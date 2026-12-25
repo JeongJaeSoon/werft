@@ -1,0 +1,739 @@
+// Work a person moves from its Slack thread to a code channel, as the store
+// keeps it: one channel per ask, one open link at a time, the end told before
+// the archive, and who may read what in the two places.
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { randomUUID } from "node:crypto";
+import type { PGlite } from "@electric-sql/pglite";
+import {
+  CODE_CHANNEL_REFUSALS,
+  type CodeChannelId,
+  SLACK_CHANNEL_THREAD_TS,
+} from "@werft-ai/contracts";
+import {
+  CODE_CHANNEL_OUTBOX_PLACES,
+  codeChannelKeys,
+  type SessionViewer,
+} from "@werft-ai/platform";
+import { migratedPGlite } from "@werft-ai/testkit/pglite";
+import { drizzle } from "drizzle-orm/pglite";
+import { createPostgresSessionShareStore } from "../index.ts";
+import type { Database } from "../queries.ts";
+import * as schema from "../schema.ts";
+import { createPostgresCodeChannelStore } from "./code-channels.ts";
+import { createPostgresSessionLinkStore } from "./session-links.ts";
+import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
+
+let client: PGlite;
+let db: Database;
+
+const WORKSPACE = randomUUID();
+const INSTALLATION = randomUUID();
+const AGENT = randomUUID();
+const BINDING = randomUUID();
+const APP = randomUUID();
+const TEAM = randomUUID();
+const ASKER = randomUUID();
+const SLACK_APP = { appId: "A0CODE", teamId: "T1" };
+const ORIGIN = "C0ORIGIN";
+const THREAD = "900.000100";
+const CODE = "C0CODE";
+
+type Work = { session: string; link: string };
+let work: Work;
+
+const run = (text: string, values: unknown[] = []) =>
+  client.query<Record<string, unknown>>(text, values);
+const store = () => createPostgresCodeChannelStore(db);
+const outbox = () => createPostgresSlackOutboxStore(db);
+
+async function openWork(threadTs = THREAD, channel = ORIGIN): Promise<Work> {
+  const [session, link] = [randomUUID(), randomUUID()];
+  await run(
+    `INSERT INTO sessions (id, owner_id, workspace_id, repository_mode,
+       agent_release_id, created_by_user_id)
+     VALUES ($1, $2::text, $2::uuid, 'none', 'rel-1', $3)`,
+    [session, WORKSPACE, ASKER],
+  );
+  await run(
+    `INSERT INTO session_links (id, workspace_id, owner_id, session_id,
+       installation_id, surface_binding_id, surface_ref, channel_id,
+       thread_id, opened_by_ts, agent_id, release_id, report_mode, created_at)
+     VALUES ($1, $2::uuid, $2::text, $3, $4, $5, $6, $7, $8, $8, $9, 'rel-1',
+       'progress', now() - interval '1 hour')`,
+    [
+      link,
+      WORKSPACE,
+      session,
+      INSTALLATION,
+      BINDING,
+      `${channel}:${threadTs}`,
+      channel,
+      threadTs,
+      AGENT,
+    ],
+  );
+  return { session, link };
+}
+
+const grant = (scopes: string[]) =>
+  run("UPDATE slack_apps SET bot_scopes = $1", [scopes]);
+const originIs = (kind: "public_channel" | "private_channel") =>
+  run("UPDATE surface_bindings SET surface_kind = $1 WHERE id = $2", [
+    kind,
+    BINDING,
+  ]);
+
+beforeEach(async () => {
+  client = await migratedPGlite();
+  // Only the rows the store reads; their foreign keys are not under test.
+  await client.exec("SET session_replication_role = replica");
+  db = drizzle(client, { schema }) as unknown as Database;
+  await run(
+    `INSERT INTO agents (id, workspace_id, slug, name, managing_team_id)
+     VALUES ($1, $2, 'coder', 'Coder', $3)`,
+    [AGENT, WORKSPACE, TEAM],
+  );
+  await run(
+    `INSERT INTO slack_apps (id, workspace_id, kind, agent_id, state, app_id,
+       client_id, redirect_url)
+     VALUES ($1, $2, 'agent', $3, 'created', $4, 'A0CODE.c',
+       'https://example.invalid/slack/callback')`,
+    [APP, WORKSPACE, AGENT, SLACK_APP.appId],
+  );
+  await grant(["code_channels:manage"]);
+  await run(
+    `INSERT INTO slack_installations (id, workspace_id, app_id, team_id)
+     VALUES ($1, $2, $3, $4)`,
+    [INSTALLATION, WORKSPACE, SLACK_APP.appId, SLACK_APP.teamId],
+  );
+  await run(
+    `INSERT INTO surface_bindings (id, workspace_id, agent_id, surface,
+       installation_id, external_surface_id, surface_kind, status, mode,
+       ceiling_actions, ceiling_disclosure, external_shared, external_shared_at)
+     VALUES ($1, $2, $3, 'slack', $4, $5, 'public_channel', 'ready', 'on',
+       '{}', 'full', false, now())`,
+    [BINDING, WORKSPACE, AGENT, INSTALLATION, ORIGIN],
+  );
+  work = await openWork();
+}, 60_000);
+
+afterEach(() => client.close());
+
+const ask = (session = work.session) =>
+  store().ask({
+    sessionId: session,
+    requestedBy: ASKER,
+    slackUserId: "U1",
+    locale: "en",
+  });
+
+async function asked(session = work.session): Promise<CodeChannelId> {
+  const answer = await ask(session);
+  if (answer.outcome !== "asked") throw new Error(answer.outcome);
+  return answer.id;
+}
+
+async function moved(
+  over: { originPrivate?: boolean; channel?: string; session?: string } = {},
+): Promise<CodeChannelId> {
+  const { originPrivate = false, channel = CODE } = over;
+  const id = await asked(over.session);
+  await store().opened(id, channel);
+  expect(
+    await store().move(id, { originPrivate, isPrivate: originPrivate }),
+  ).toBe("moved");
+  return id;
+}
+
+const openLink = async (session = work.session) =>
+  (
+    await run(
+      `SELECT id, channel_id, thread_id, created_at FROM session_links
+       WHERE session_id = $1 AND closed_at IS NULL`,
+      [session],
+    )
+  ).rows;
+const stateOf = async (id: CodeChannelId) =>
+  (await run("SELECT state FROM code_channels WHERE id = $1", [id])).rows[0]
+    ?.state;
+
+const members = async (channel: string, ids: string[], ageSeconds = 0) =>
+  run(
+    `INSERT INTO slack_channel_member_cache (installation_id, channel_id,
+       member_ids, fetched_at)
+     VALUES ($1, $2, $3, now() - make_interval(secs => $4))
+     ON CONFLICT (installation_id, channel_id) DO UPDATE
+       SET member_ids = excluded.member_ids, fetched_at = excluded.fetched_at`,
+    [INSTALLATION, channel, ids, ageSeconds],
+  );
+async function kinds(of: Record<string, "member" | "guest" | "external">) {
+  await run(
+    `INSERT INTO slack_people_reads (installation_id, read_at)
+     VALUES ($1, now()) ON CONFLICT (installation_id) DO NOTHING`,
+    [INSTALLATION],
+  );
+  for (const [id, kind] of Object.entries(of)) {
+    await run(
+      `INSERT INTO slack_people_kinds (installation_id, slack_user_id, kind,
+         seen_at) VALUES ($1, $2, $3, now())`,
+      [INSTALLATION, id, kind],
+    );
+  }
+}
+
+async function queue(input: {
+  kind: string;
+  key: string;
+  link: string;
+  channel: string;
+  thread: string;
+  session?: string | null;
+  body?: object;
+}): Promise<string> {
+  const id = randomUUID();
+  await run(
+    `INSERT INTO slack_outbox (id, workspace_id, agent_id, slack_app_id,
+       installation_id, kind, channel_id, thread_ts, body, dedupe_key,
+       session_id, session_link_id, progress_key)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
+    [
+      id,
+      WORKSPACE,
+      AGENT,
+      APP,
+      INSTALLATION,
+      input.kind,
+      input.channel,
+      input.thread,
+      JSON.stringify(input.body ?? { text: input.key }),
+      input.key,
+      input.session === undefined ? work.session : input.session,
+      input.link,
+      input.kind === "progress" ? input.key : null,
+    ],
+  );
+  return id;
+}
+
+/** A pass over the outbox: the keys of the rows that go. */
+async function sent() {
+  const box = outbox();
+  const going: string[] = [];
+  for (const claim of await box.claim({ limit: 30, leaseMs: 30_000 })) {
+    const begun = await box.beginSend(claim);
+    if (begun === false || typeof begun === "string") continue;
+    going.push(claim.dedupeKey);
+    await box.settle(claim, {
+      status: "sent",
+      slackTs: `901.${String(going.length).padStart(6, "0")}`,
+    });
+  }
+  return going.sort();
+}
+
+const endWork = (link: string, reason = "completed") =>
+  run(
+    "UPDATE session_links SET closed_at = now(), closed_reason = $2 WHERE id = $1",
+    [link, reason],
+  );
+
+describe("asking", () => {
+  test("a second press, before Slack answered or after, opens no second channel", async () => {
+    const id = await asked();
+    expect(await ask()).toEqual({ outcome: "opening" });
+    await store().opened(id, CODE);
+    await store().move(id, { originPrivate: false, isPrivate: false });
+    expect(await ask()).toEqual({ outcome: "there", channelId: CODE });
+    expect((await run("SELECT id FROM code_channels")).rows).toHaveLength(1);
+  });
+
+  test("every try asks Slack under one id, and a held ask is no other pass's", async () => {
+    const id = await asked();
+    const first = await store().toOpen(10, 60_000);
+    expect(first.map((row) => [row.id, row.attempts, row.channelId])).toEqual([
+      [id, 1, null],
+    ]);
+    expect(await store().toOpen(10, 60_000)).toEqual([]);
+    await store().opened(id, CODE);
+    await store().retry(id, 0);
+    const again = await store().toOpen(10, 60_000);
+    // The channel Slack said before the pass died is the one gone on with.
+    expect(again.map((row) => [row.id, row.attempts, row.channelId])).toEqual([
+      [id, 2, CODE],
+    ]);
+  });
+
+  test.each([
+    ["not_approved", () => grant(["chat:write"])],
+    ["shared", () => run("UPDATE surface_bindings SET external_shared = true")],
+    ["direct", () => run("UPDATE session_links SET channel_id = 'D0DIRECT'")],
+    [
+      "private_session",
+      () =>
+        run(
+          `INSERT INTO session_shares (session_id, owner_id, workspace_id, scope)
+           VALUES ($1, $2::text, $2::uuid, 'private')`,
+          [work.session, WORKSPACE],
+        ),
+    ],
+    ["no_thread", () => run("DELETE FROM session_links")],
+    ["ended", () => run("UPDATE sessions SET admission_state = 'closed'")],
+  ] as const)(
+    "%s: refused, and the work stays in its thread",
+    async (reason, given) => {
+      await given();
+      const before = await openLink();
+      expect(await ask()).toEqual({ outcome: "refused", reason });
+      expect(await openLink()).toEqual(before);
+      expect((await run("SELECT id FROM code_channels")).rows).toEqual([]);
+    },
+  );
+
+  test("each refusal the store keeps is one the asker is told, once", async () => {
+    for (const reason of CODE_CHANNEL_REFUSALS) {
+      const { session } = await openWork(`901.0${Math.random()}`.slice(0, 12));
+      const id = await asked(session);
+      await store().refuse(id, reason);
+      const told = await store().toTell(10);
+      expect(told).toMatchObject([
+        { id, state: "refused", reason, originChannelId: ORIGIN },
+      ]);
+      await store().told(id);
+      expect(await store().toTell(10)).toEqual([]);
+    }
+  });
+
+  test.each([
+    ["an app with the permission", null, true],
+    [
+      "one approved before it was asked for",
+      () => grant(["chat:write"]),
+      false,
+    ],
+    [
+      "a shared channel",
+      () => run("UPDATE surface_bindings SET external_shared = true"),
+      false,
+    ],
+    ["work asked to move already", () => asked(), false],
+  ] as const)(
+    "the button beside the stop: %s",
+    async (_name, given, movable) => {
+      await given?.();
+      await run(
+        `INSERT INTO turns (session_id, sequence, message, status)
+       VALUES ($1, 1, 'go', 'running')`,
+        [work.session],
+      );
+      const due = await outbox().progressDue?.(10, 60_000);
+      expect(due?.map((row) => row.movable)).toEqual([movable]);
+    },
+  );
+});
+
+describe("moving", () => {
+  test("closes the thread's link and opens the channel's, told from the thread all the same", async () => {
+    const [before] = await openLink();
+    await moved();
+    const [link] = await openLink();
+    expect(link).toMatchObject({
+      channel_id: CODE,
+      thread_id: SLACK_CHANNEL_THREAD_TS,
+      created_at: before?.created_at,
+    });
+    const links = createPostgresSessionLinkStore(db);
+    // Called in the thread it left, or written in the channel: one work.
+    for (const ref of [
+      `${ORIGIN}:${THREAD}`,
+      `${CODE}:${SLACK_CHANNEL_THREAD_TS}`,
+    ]) {
+      expect((await links.find(INSTALLATION, ref))?.sessionId).toBe(
+        work.session,
+      );
+    }
+    expect((await outbox().progressLink(work.session))?.id).toBe(
+      String(link?.id),
+    );
+    expect(await store().isOpen(SLACK_APP, CODE)).toBe(true);
+    expect(await store().movedLink(SLACK_APP, ORIGIN, THREAD)).toBe(
+      String(link?.id),
+    );
+  });
+
+  test("work that ended while Slack was asked is not moved", async () => {
+    const id = await asked();
+    await store().opened(id, CODE);
+    await endWork(work.link);
+    expect(
+      await store().move(id, { originPrivate: false, isPrivate: false }),
+    ).toBe("gone");
+    expect(await store().isOpen(SLACK_APP, CODE)).toBe(false);
+  });
+
+  test("the progress post it leaves is edited once more, with no button and no word of the work", async () => {
+    await run(
+      `INSERT INTO slack_outbox (id, workspace_id, agent_id, slack_app_id,
+         installation_id, kind, channel_id, thread_ts, body, dedupe_key,
+         session_id, session_link_id, progress_key, progress_ts, status, attempts)
+       VALUES ($1, $2, $3, $4, $5, 'progress', $6, $7, '{"text":"working"}',
+         'progress:' || $9::text || ':0:running:1', $8, $9::uuid,
+         'progress:' || $9::text, '900.1', 'sent', 1)`,
+      [
+        randomUUID(),
+        WORKSPACE,
+        AGENT,
+        APP,
+        INSTALLATION,
+        ORIGIN,
+        THREAD,
+        work.session,
+        work.link,
+      ],
+    );
+    await moved();
+    const rows = (
+      await run(
+        "SELECT body, session_id FROM slack_outbox WHERE status = 'pending'",
+      )
+    ).rows;
+    expect(rows).toMatchObject([
+      {
+        session_id: null,
+        body: { text: "Moved to a code channel", progress: { note: null } },
+      },
+    ]);
+    expect(JSON.stringify(rows)).not.toContain("stop");
+  });
+
+  test("a turn asked in the thread since is answered there, any other in the channel", async () => {
+    await moved();
+    const at = (channel: string) =>
+      JSON.stringify({ team_id: "T1", channel_id: channel, ts: "950.1" });
+    for (const [sequence, channel] of [
+      [1, ORIGIN],
+      [2, CODE],
+    ] as const) {
+      await run(
+        `INSERT INTO turns (session_id, sequence, message, status, ended_at,
+           created_at, slack_message)
+         VALUES ($1, $2, 'go', 'failed', now(), now() + interval '1 second', $3)`,
+        [work.session, sequence, at(channel)],
+      );
+    }
+    const due = await outbox().unansweredTurns(10);
+    expect(
+      due.map((turn) => [turn.turnId, turn.channelId, turn.threadTs]),
+    ).toEqual([
+      [1, ORIGIN, THREAD],
+      [2, CODE, SLACK_CHANNEL_THREAD_TS],
+    ]);
+  });
+
+  test("a turn the thread was answered before the move is not answered again in the channel", async () => {
+    await run(
+      `INSERT INTO turns (session_id, sequence, message, status, ended_at,
+         created_at)
+       VALUES ($1, 1, 'go', 'failed', now(), now() - interval '1 minute')`,
+      [work.session],
+    );
+    await queue({
+      kind: "failure_notice",
+      key: `failure:${work.link}:1`,
+      link: work.link,
+      channel: ORIGIN,
+      thread: THREAD,
+    });
+    await moved();
+    expect(await outbox().unansweredTurns(10)).toEqual([]);
+  });
+});
+
+describe("a person archives the channel", () => {
+  test("the work is back in its thread, and the thread is told once", async () => {
+    const id = await moved();
+    expect(await store().returnToThread(SLACK_APP, CODE)).toMatchObject({
+      id,
+      sessionId: work.session,
+      originChannelId: ORIGIN,
+      requestedSlackUserId: "U1",
+    });
+    expect(await openLink()).toMatchObject([
+      { channel_id: ORIGIN, thread_id: THREAD },
+    ]);
+    expect(await store().returnToThread(SLACK_APP, CODE)).toBeNull();
+    expect(await store().toTell(10)).toMatchObject([{ id, state: "returned" }]);
+    expect(await store().markEnded()).toBe(0);
+    // Nothing of the channel holds the thread's words back any more.
+    expect(await store().movedLink(SLACK_APP, ORIGIN, THREAD)).toBeNull();
+    await asked();
+  });
+
+  test("any other channel's archive takes nothing back", async () => {
+    await moved();
+    expect(await store().returnToThread(SLACK_APP, ORIGIN)).toBeNull();
+    expect(
+      await store().returnToThread({ ...SLACK_APP, teamId: "T2" }, CODE),
+    ).toBeNull();
+  });
+});
+
+describe("the end", () => {
+  async function ended(reason = "completed") {
+    const id = await moved();
+    const link = String((await openLink())[0]?.id);
+    await queue({
+      kind: "reply",
+      key: `reply:${link}:1`,
+      link,
+      channel: CODE,
+      thread: SLACK_CHANNEL_THREAD_TS,
+      body: { text: "the result" },
+    });
+    await run("UPDATE slack_outbox SET status = 'sent', attempts = 1");
+    await endWork(link, reason);
+    expect(await store().markEnded()).toBe(1);
+    return { id, link };
+  }
+
+  test("work that goes on is not ended, nor ended twice", async () => {
+    await moved();
+    expect(await store().markEnded()).toBe(0);
+    await endWork(String((await openLink())[0]?.id));
+    expect(await store().markEnded()).toBe(1);
+    expect(await store().markEnded()).toBe(0);
+  });
+
+  test("the last answer is queued for the thread, and told only once Slack holds it", async () => {
+    await members(CODE, ["U1"]);
+    await members(ORIGIN, ["U1"]);
+    const { id } = await ended();
+    expect(await store().toEnd(10, 60_000)).toMatchObject([
+      { id, reason: "completed", channelId: CODE },
+    ]);
+    expect(await store().endTold(id)).toBe("none");
+    expect(await store().queueResult(id)).toBe(true);
+    expect(await store().endTold(id)).toBe("waiting");
+    expect(await sent()).toEqual([codeChannelKeys.end(id, 0)]);
+    expect(
+      (
+        await run(
+          "SELECT channel_id, thread_ts, body FROM slack_outbox WHERE dedupe_key = $1",
+          [codeChannelKeys.end(id, 0)],
+        )
+      ).rows,
+    ).toEqual([
+      { channel_id: ORIGIN, thread_ts: THREAD, body: { text: "the result" } },
+    ]);
+    expect(await store().endTold(id)).toBe("told");
+  });
+
+  test("an answer Slack refused is queued again, and nothing says it was told", async () => {
+    const { id } = await ended();
+    await store().queueResult(id);
+    await run(
+      "UPDATE slack_outbox SET status = 'failed', error_code = 'internal_error' WHERE dedupe_key = $1",
+      [codeChannelKeys.end(id, 0)],
+    );
+    expect(await store().endTold(id)).toBe("none");
+    expect(await store().queueResult(id)).toBe(true);
+    expect(await store().endTold(id)).toBe("waiting");
+    expect(await stateOf(id)).toBe("ended");
+  });
+
+  test("work that gave no answer queues none", async () => {
+    const { id } = await ended("cancelled");
+    await run("DELETE FROM slack_outbox");
+    expect(await store().queueResult(id)).toBe(false);
+  });
+
+  test("a thread no longer the session's to tell is left alone", async () => {
+    const { id, link } = await ended();
+    await run("UPDATE session_links SET revoked_at = now() WHERE id = $1", [
+      link,
+    ]);
+    await run(
+      `INSERT INTO session_shares (session_id, owner_id, workspace_id, scope)
+       VALUES ($1, $2::text, $2::uuid, 'private')`,
+      [work.session, WORKSPACE],
+    );
+    expect(await store().endTold(id)).toBe("told");
+  });
+});
+
+describe("who may read it", () => {
+  const PEOPLE = {
+    U1: "member",
+    U2: "member",
+    G1: "guest",
+    X1: "external",
+  } as const;
+  /** Who is where, and whether words pass, for each kind of origin. */
+  const CASES: [string, string[], string[], boolean, boolean][] = [
+    ["the same people", ["U1"], ["U1", "U2"], true, true],
+    ["a member not in the origin", ["U1", "U2"], ["U1"], true, false],
+    ["a guest not in the origin", ["U1", "G1"], ["U1"], false, false],
+    ["a guest in both", ["U1", "G1"], ["U1", "G1"], true, true],
+    ["another organization's", ["U1", "X1"], ["U1"], false, false],
+    ["someone Slack did not say", ["U1", "U9"], ["U1"], false, false],
+  ];
+
+  test.each(CASES)("%s", async (_name, here, there, ofPublic, ofPrivate) => {
+    await kinds(PEOPLE);
+    await members(CODE, here);
+    await members(ORIGIN, there);
+    const id = await moved();
+    expect(await store().allInOrigin(id)).toBe(ofPublic);
+    // Made private since: judged as it is now.
+    await originIs("private_channel");
+    expect(await store().allInOrigin(id)).toBe(ofPrivate);
+  });
+
+  test.each([
+    ["no list of the code channel", async () => members(ORIGIN, ["U1"])],
+    [
+      "a list of the code channel past its time",
+      async () => {
+        await members(CODE, ["U1"], 6 * 60);
+        await members(ORIGIN, ["U1"]);
+      },
+    ],
+    [
+      "a list a change made void",
+      async () => {
+        await members(CODE, []);
+        await members(ORIGIN, ["U1"]);
+      },
+    ],
+  ] as const)("%s: taken as someone who may not", async (_name, given) => {
+    await kinds(PEOPLE);
+    await given();
+    const id = await moved({ originPrivate: true });
+    expect(await store().allInOrigin(id)).toBe(false);
+  });
+
+  test("a channel that was private as the work left stays so, whatever it is now", async () => {
+    await kinds(PEOPLE);
+    await members(CODE, ["U1", "U2"]);
+    await members(ORIGIN, ["U1"]);
+    const id = await moved({ originPrivate: true });
+    await originIs("public_channel");
+    expect(await store().allInOrigin(id)).toBe(false);
+  });
+
+  const HELD = Object.entries(CODE_CHANNEL_OUTBOX_PLACES).flatMap(
+    ([kind, place]) => (place === "held" ? [kind] : []),
+  );
+  test("each kind of row that carries the session's words waits on it, in both places", async () => {
+    await members(CODE, ["U1", "X1"]);
+    await members(ORIGIN, ["U1"]);
+    await moved({ originPrivate: true });
+    const link = String((await openLink())[0]?.id);
+    const rows: string[] = [];
+    for (const kind of HELD) {
+      for (const [channel, thread] of [
+        [CODE, SLACK_CHANNEL_THREAD_TS],
+        [ORIGIN, THREAD],
+      ] as const) {
+        const id = await queue({
+          kind,
+          key: `${kind}:${link}:${rows.length + 1}`,
+          link,
+          channel,
+          thread,
+        });
+        rows.push(id);
+        expect(await store().audienceOfRow(id)).toMatchObject({
+          toOrigin: channel === ORIGIN,
+        });
+      }
+    }
+    expect(rows).toHaveLength(HELD.length * 2);
+    expect(await sent()).toEqual([]);
+  });
+
+  test("from a public channel, what is said in the code channel is held from no one there", async () => {
+    await moved();
+    const link = String((await openLink())[0]?.id);
+    const at = { link, channel: CODE, thread: SLACK_CHANNEL_THREAD_TS };
+    const id = await queue({ ...at, kind: "reply", key: `reply:${link}:1` });
+    expect(await store().audienceOfRow(id)).toBeNull();
+    expect(await sent()).toEqual([`reply:${link}:1`]);
+  });
+
+  test("a line of Werft's own goes whoever is there", async () => {
+    await moved({ originPrivate: true });
+    const link = String((await openLink())[0]?.id);
+    const id = await queue({
+      kind: "failure_notice",
+      key: "code_channel_held:x",
+      link,
+      channel: CODE,
+      thread: SLACK_CHANNEL_THREAD_TS,
+      session: null,
+    });
+    expect(await store().audienceOfRow(id)).toBeNull();
+    expect(await sent()).toEqual(["code_channel_held:x"]);
+  });
+
+  test("on the web, work from a private channel is seen by those in both, before and after its end", async () => {
+    const origin = randomUUID();
+    await run("UPDATE sessions SET parent_conversation_id = $1", [origin]);
+    await run(
+      `INSERT INTO conversations (id, workspace_id, agent_id, kind, team_id, channel_id)
+       VALUES ($1, $2, $3, 'channel', 'T1', $4)`,
+      [origin, WORKSPACE, AGENT, ORIGIN],
+    );
+    await run(
+      "INSERT INTO memberships (workspace_id, user_id, role) VALUES ($1, $2, 'member')",
+      [WORKSPACE, ASKER],
+    );
+    await originIs("private_channel");
+    const shares = createPostgresSessionShareStore(db);
+    const sees = (present: string[]) => {
+      const viewer: SessionViewer = {
+        userId: ASKER,
+        apiKeyId: null,
+        agentIds: [AGENT],
+        privateChannels: present,
+      };
+      return shares.visibleTo(WORKSPACE, work.session, viewer);
+    };
+    expect(await sees([origin])).toBe(true);
+    const id = await moved({ originPrivate: true });
+    const [place] = (
+      await shares.privateChannels(WORKSPACE, work.session)
+    ).filter((found) => found.channelId === CODE);
+    expect(place).toMatchObject({ openedFromChannelId: ORIGIN });
+    const code = String(place?.conversationId);
+    for (const state of ["open", "ended", "archived"]) {
+      await run("UPDATE code_channels SET state = $2 WHERE id = $1", [
+        id,
+        state,
+      ]);
+      expect(
+        await Promise.all([[origin, code], [origin], [code], []].map(sees)),
+      ).toEqual([true, false, false, false]);
+    }
+  });
+});
+
+describe("what an event's channel is", () => {
+  test("opening until it is known, then open, then over; never another app's", async () => {
+    const at = (channel = CODE) => store().channelOf(SLACK_APP, channel);
+    expect(await at()).toBeNull();
+    const id = await asked();
+    expect(await at()).toBe("opening");
+    // A channel the agent is in already is no new one.
+    expect(await at(ORIGIN)).toBeNull();
+    await store().opened(id, CODE);
+    expect(await at("C0OTHER")).toBeNull();
+    await store().move(id, { originPrivate: false, isPrivate: false });
+    expect(await at()).toMatchObject({ open: true });
+    expect(
+      await store().channelOf({ ...SLACK_APP, appId: "A0OTHER" }, CODE),
+    ).toBeNull();
+    await endWork(String((await openLink())[0]?.id));
+    await store().markEnded();
+    expect(await at()).toMatchObject({ open: false });
+  });
+});
