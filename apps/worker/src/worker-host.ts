@@ -1092,22 +1092,24 @@ export class WorkerHost {
         const { timeouts } = this.options;
         const idleFor = performance.now() - lastInputAt;
         const asked = this.owedCapture.stopAskedBy(next);
-        if (this.wakeups.idledOut(run, idleFor, timeouts, next)) {
+        const goes = next.leave_unsaved === true;
+        if (
+          this.wakeups.idledOut(run, idleFor, timeouts, next) &&
+          (goes || asked !== null || this.owedCapture.idleExitDue())
+        ) {
           const ready = await this.owedCapture.readyToIdleOut(
             run,
             asked ?? idleFor - timeouts.idleTimeoutMs,
           );
           if (this.stopping !== undefined) return;
-          if (ready === "uncovered") {
-            // Tried again one idle timeout on, not on every poll: a capture
-            // the workspace refuses costs a full read of it each time.
-            lastInputAt = performance.now();
-            continue;
-          }
           if (ready === "wait") continue;
+          if (ready === "uncovered" && !goes) continue;
+          const unsaved =
+            ready === "uncovered" ? this.owedCapture.leftUnsaved() : undefined;
           this.stop({
             kind: "idle",
             reason: idleStopReason(asked, performance.now() - lastInputAt),
+            ...(unsaved && { cause: "unsaved", unsaved }),
           });
           return;
         }
@@ -3003,8 +3005,10 @@ export class WorkerHost {
     }
     const releasable = await this.settleBeforeRelease();
     // Under the lease still: the server seals nothing for an attempt without.
-    // Nor is a disk this attempt did not build anything to vouch for.
-    const vouched = !this.startup.leftoverDisk;
+    // Nor is a disk this attempt did not build anything to vouch for, or one
+    // that holds what no checkpoint does.
+    const unsaved = this.stopping?.unsaved;
+    const vouched = !this.startup.leftoverDisk && unsaved === undefined;
     if (releasable && vouched && !this.ownerLost && !this.released) {
       const within = this.withinGrace(this.options.timeouts.requestTimeoutMs);
       await sealBeforeRelease(this.options, this.scope, this.logger, within);
@@ -3027,6 +3031,7 @@ export class WorkerHost {
       turn_id: null,
       // The session shows it when a restore keeps failing.
       reason: this.scrubber.scrub(this.stopping?.reason ?? "loop ended"),
+      ...(unsaved && { unsaved }),
     };
     // A startup a signal cut short is not a failed one.
     const releasing = this.releaseCarrying(

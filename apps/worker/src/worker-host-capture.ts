@@ -649,8 +649,9 @@ export class OwedCapture {
    * that follows is of a workspace nothing is writing to. An exit with the
    * last turn still uncovered would leave the session to a recovery
    * decision, so the worker stays on (`uncovered`) and the session's next
-   * input carries on here; the debt is tried again at the next idle
-   * timeout, and once a capture lands, or a turn's own does, it may go.
+   * input carries on here; the debt is tried again on `idleRetryMs`, and once
+   * a capture lands, or a turn's own does, it may go. The caller goes without
+   * one only when the gateway tells it to (`leave_unsaved`).
    * `overMs` is how far past the idle timeout this is, or what the gateway
    * asked the stop for: the grace is over at once and the stopped commands
    * say so. That is no drain: a capture that fails keeps the worker on too.
@@ -720,6 +721,7 @@ export class OwedCapture {
     const owed = this.uncoveredTurn();
     if (owed === undefined || this.deps.stopping !== undefined) return "exit";
     if (overMs === "budget_spent") return "uncovered";
+    this.retryLater(owed);
     this.deps.logger.warn("worker.idle.stop_blocked", {
       reason: "uncovered_turn",
       turn_id: owed.turnId,
@@ -729,6 +731,37 @@ export class OwedCapture {
     });
     if (asked !== undefined) this.stopKept(asked, "capture_failed", owed);
     return "uncovered";
+  }
+
+  /**
+   * Whether an idle worker tries to go now: its last turn is covered, or the
+   * capture it owes is due again after the ones that failed.
+   */
+  idleExitDue(): boolean {
+    return performance.now() >= (this.owed?.idleRetryAt ?? 0);
+  }
+
+  private retryLater(owed: OwedCheckpoint): void {
+    const { idleRetryMs, idleRetrySpread } = this.outsideTurn;
+    const failures = owed.idleFailures ?? 0;
+    owed.idleFailures = failures + 1;
+    const step = idleRetryMs[Math.min(failures, idleRetryMs.length - 1)] ?? 0;
+    const spread = 1 + idleRetrySpread * (2 * Math.random() - 1);
+    owed.idleRetryAt =
+      owed.refused === "workspace_too_large"
+        ? Number.POSITIVE_INFINITY
+        : performance.now() + step * spread;
+  }
+
+  /** What the release names when the worker goes without its last save. */
+  leftUnsaved(): NonNullable<Stop["unsaved"]> | undefined {
+    const owed = this.uncoveredTurn();
+    return (
+      owed && {
+        turn_id: owed.turnId,
+        reason: owed.refused ?? "publish_failed",
+      }
+    );
   }
 
   /**

@@ -8,6 +8,7 @@ import type {
   MemoryFilesRequest,
   MemoryHarvestRequest,
   RefusedCall,
+  ReleaseRequest,
   RuntimeConfig,
   SessionRuntime,
   TerminalTurnStatus,
@@ -267,8 +268,10 @@ export type Stop = {
    * failure does.
    */
   requested?: true;
-  /** Why an idle stop came before the idle timeout, for the stop count. */
-  cause?: "budget_exceeded" | "drain_requested";
+  /** Why an idle stop is not the idle timeout's, for the stop count. */
+  cause?: "budget_exceeded" | "drain_requested" | "unsaved";
+  /** With `unsaved`: the turn no checkpoint covers, for the release to name. */
+  unsaved?: NonNullable<ReleaseRequest["unsaved"]>;
 };
 
 /**
@@ -454,6 +457,17 @@ export const OUTSIDE_TURN_CHECKPOINT = {
   retryHoldMs: 120_000,
   /** How long one commit keeps answering 5xx before it counts as failed. */
   commitRetryMs: 30_000,
+  /**
+   * From an idle worker's capture that failed to its next, the last step
+   * repeating, each spread by `idleRetrySpread` either way: the workers an
+   * outage of the store stopped do not all come back to it at once. A
+   * workspace over its limit is not read again: nothing changes it while
+   * idle, and each try reads all of it.
+   */
+  idleRetryMs: [
+    60_000, 120_000, 240_000, 480_000, 900_000,
+  ] as readonly number[],
+  idleRetrySpread: 0.1,
 };
 export type OutsideTurnCheckpoint = typeof OUTSIDE_TURN_CHECKPOINT;
 
@@ -473,6 +487,9 @@ export type OwedCheckpoint = {
   holdSpent: boolean;
   /** Why the last capture that failed was refused. */
   refused?: CaptureRefusal["reason"];
+  /** The idle worker's captures of it that failed, and when the next is due. */
+  idleFailures?: number;
+  idleRetryAt?: number;
 };
 
 /** Undefined for a refusal no later capture of this run can get past. */

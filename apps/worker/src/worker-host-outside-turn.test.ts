@@ -200,6 +200,8 @@ function harness(
       retryBackoffMs: [5],
       retryHoldMs: 2_000,
       commitRetryMs: 200,
+      idleRetryMs: [50],
+      idleRetrySpread: 0,
       ...overrides.outsideTurnCheckpoint,
     },
     ...(overrides.engines === undefined ? {} : { engines: overrides.engines }),
@@ -627,6 +629,132 @@ describe("WorkerHost checkpoints outside a turn", () => {
         call.checkpoint.revision,
       ]),
     ).toEqual([["1", 0]]);
+  });
+
+  const oneTurn: ScriptedStep[] = twoTurns.slice(0, 3);
+  const TOO_LARGE: CaptureRefusal = {
+    ...REFUSED,
+    reason: "workspace_too_large",
+  };
+
+  test("the captures of an idle worker that fail come ever further apart, and a workspace over its limit is not read again", async () => {
+    const tried = async (everyTime: CaptureRefusal, idleRetryMs: number[]) => {
+      const { captures, gateway, host, log } = harness(oneTurn, {
+        everyTime,
+        outsideTurnCheckpoint: { idleRetryMs, retryHoldMs: 1 },
+      });
+      gateway.enqueue("write a file");
+      const loop = host.runLoop();
+      await untilLogged(log, "worker.idle.stop_blocked");
+      await Bun.sleep(400);
+      host.drain("received SIGTERM");
+      await loop;
+      return captures.filter((capture) => capture.kind === "before_idle_exit");
+    };
+    const [again, held, large] = await Promise.all([
+      tried(REFUSED, [20, 60_000]),
+      tried(REFUSED, [60_000]),
+      tried(TOO_LARGE, [20]),
+    ]);
+    // The drain captures once more itself.
+    expect(again).toHaveLength(3);
+    expect(held).toHaveLength(2);
+    expect(large).toHaveLength(2);
+  });
+
+  /** An idle worker that could not save, told to go without; it holds a volume it can seal. */
+  async function toldToGo(
+    refused: { everyTime: CaptureRefusal } | { failures: CaptureRefusal[] },
+    refusesUnsaved = false,
+  ) {
+    const root = await mkdtemp(join(tmpdir(), "leave-unsaved-"));
+    await mkdir(join(root, ".git"));
+    const gateway = new FakeWorkerGateway();
+    gateway.refusesUnsaved = refusesUnsaved;
+    let seals = 0;
+    Object.assign(gateway, {
+      workspaceStamp: async () => {
+        seals += 1;
+        return { nonce: "seal-nonce" };
+      },
+    });
+    let captures: Capture[] = [];
+    try {
+      const { entries, host, log } = harness(oneTurn, {
+        engines: {
+          exited: async () => true,
+          running: [],
+          kill() {},
+          alone: async () => true,
+        },
+        gateway,
+        outsideTurnCheckpoint: { idleRetryMs: [60_000] },
+        port: (held) => {
+          const named =
+            "everyTime" in refused
+              ? namingPort(held, [], refused.everyTime)
+              : namingPort(held, refused.failures);
+          captures = named.captures;
+          return {
+            ...named.port,
+            workspaceSeal: async () => ({
+              revision: 0,
+              manifest_sha256: "a".repeat(64),
+              fingerprint: "d".repeat(64),
+            }),
+          };
+        },
+        sealRoot: root,
+      });
+      gateway.enqueue("write a file");
+      const loop = host.runLoop();
+      await untilLogged(log, "worker.idle.stop_blocked");
+      const before = captures.length;
+      gateway.askLeaveUnsaved();
+      const { outcome } = await loop;
+      return {
+        capturedAfter: captures.length - before,
+        gateway,
+        outcome,
+        seals,
+        stopped: entries.find((entry) => entry.event === "worker.stopped")
+          ?.fields,
+      };
+    } finally {
+      await rm(root, { force: true, recursive: true });
+    }
+  }
+
+  test("told to go without its last save, a worker captures once more, seals nothing and names the turn on its release", async () => {
+    const left = await toldToGo({ everyTime: TOO_LARGE });
+
+    expect(left.outcome).toBe("idle");
+    expect(left.capturedAfter).toBe(1);
+    expect(left.seals).toBe(0);
+    expect(left.gateway.releases.map((release) => release.unsaved)).toEqual([
+      { turn_id: "1", reason: "workspace_too_large" },
+    ]);
+    expect(left.stopped).toEqual(stopCounted("idle", "unsaved"));
+  });
+
+  test("told to go without its last save, a worker whose capture lands goes as any idle one does", async () => {
+    const left = await toldToGo({ failures: [REFUSED, REFUSED] });
+
+    expect(left.outcome).toBe("idle");
+    expect(left.gateway.checkpointCommits).toHaveLength(1);
+    expect(left.seals).toBe(1);
+    expect(left.gateway.releases).toHaveLength(1);
+    expect(left.gateway.releases[0]?.unsaved).toBeUndefined();
+    expect(left.stopped).toEqual(stopCounted("idle", "idle"));
+  });
+
+  test("a gateway that does not know the field still gets the release", async () => {
+    const { gateway } = await toldToGo({ everyTime: TOO_LARGE }, true);
+
+    expect(gateway.releases.map((release) => release.unsaved ?? null)).toEqual([
+      { turn_id: "1", reason: "workspace_too_large" },
+      null,
+    ]);
   });
 
   test("a hold ends at its limit, not a backoff step past it, and no capture starts once it has", async () => {
