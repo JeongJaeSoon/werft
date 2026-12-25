@@ -31,7 +31,11 @@ export TEST_OPS_PROJECT="$project"
 export TEST_OPS_ENV_FILE="$work/test-ops.env"
 export TEST_OPS_STATE_DIR="$work/state"
 export TEST_OPS_OBJECT_STORE=localstack
-export PATH="$here/bin:$PATH"
+mkdir "$work/bin"
+cp "$here/bin/docker" "$work/bin/"
+overlay="$work/bin/overlay.yml"
+cp "$here/slack-env.yml" "$overlay"
+export PATH="$work/bin:$PATH"
 
 finish() {
   local status=$? id
@@ -79,11 +83,7 @@ for i in "${!apps[@]}"; do
   wait "${pids[$i]}" || { echo "the ${apps[$i]} image was not built" >&2; exit 1; }
 done
 
-# bin/docker lays this over the installation: the mock Slack's addresses.
-export SCENE_OVERLAY="$here/slack-env.yml"
 if [ -n "${IMAGE_MIRROR:-}" ]; then
-  SCENE_OVERLAY="$work/overlay.yml"
-  cp "$here/slack-env.yml" "$SCENE_OVERLAY"
   # mirrored <service> <compose file>: the service's own digest, elsewhere.
   mirrored() {
     printf '  %s:\n    image: %s/%s@%s\n' "$1" "$IMAGE_MIRROR" "$1" \
@@ -92,7 +92,7 @@ if [ -n "${IMAGE_MIRROR:-}" ]; then
   {
     mirrored postgres infra/compose.core.yml
     mirrored localstack infra/compose.localstack.yml
-  } >>"$SCENE_OVERLAY"
+  } >>"$overlay"
 fi
 
 echo "== scripts/test-ops.sh deploy, with no option"
