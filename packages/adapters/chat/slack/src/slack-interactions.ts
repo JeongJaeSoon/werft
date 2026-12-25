@@ -81,6 +81,7 @@ import {
   type SlackSigningSecrets,
   verifySlackRequest,
 } from "./slack-events-service.ts";
+import { tryPlanWindow } from "./slack-fold-trial.ts";
 import type { SlackInboxLogger } from "./slack-inbox.ts";
 import { createListenPress, type ListenChanger } from "./slack-listen-press.ts";
 import {
@@ -682,6 +683,8 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
     payload: SlackBlockActionsPayload,
   ): Promise<SlackInteractionOutcome> {
     const [action] = payload.actions;
+    const tried = await tryPlanWindow(deps, agentId, app, payload);
+    if (tried) return ok("view_opened");
     if (action?.action_id === SLACK_INTERACTION_ACTIONS.proposalStart) {
       return pressProposalStart(
         agentId,
