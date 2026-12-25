@@ -95,6 +95,11 @@ export type WorkspacePolicy = {
    */
   secretRead: {
     readers: string[];
+    /**
+     * The readers whose operands are files and nothing else. The others take
+     * a text or a script too, where `process.env.test` is code.
+     */
+    openers: string[];
     /** Git verbs that print file content: `git show HEAD:.env`. */
     gitReaders: string[];
     /**
@@ -161,6 +166,12 @@ export type WorkspacePolicy = {
     /** Names that start so ask, whatever their last word is. */
     starts: string[];
     /**
+     * Code that reads as a longer name of `refused.envFile`: a file rule
+     * leaves these out, since the engine also holds a command's operands
+     * (`git diff -G process.env.test`) against it.
+     */
+    codeNames: string[];
+    /**
      * What joins a refused name's word (`heldEnvWords`) to one before it: a
      * name that ends in both asks (`.env.acme-prod`).
      */
@@ -210,6 +221,7 @@ const SHAPE = {
   fs: { allow: "list", ask: "list", askWhenSecretNamed: "list" },
   secretRead: {
     readers: "list",
+    openers: "list",
     gitReaders: "list",
     nameStarts: "list",
     clusterLetters: "text",
@@ -225,6 +237,7 @@ const SHAPE = {
   autoEnvFiles: {
     samples: "list",
     starts: "list",
+    codeNames: "list",
     joiners: "list",
     ends: "list",
     expansions: "list",

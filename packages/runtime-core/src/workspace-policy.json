@@ -187,6 +187,7 @@
   },
   "secretRead": {
     "readers": ["cat", "head", "tail", "grep", "rg", "sed"],
+    "openers": ["cat", "head", "tail"],
     "gitReaders": ["grep", "show", "diff", "log", "cat-file"],
     "nameStarts": [" ", "/", "\"", "'", "=", ":", "r", "R", "-f"],
     "clusterLetters": "nHiswNlcoF",
@@ -272,6 +273,7 @@
   "autoEnvFiles": {
     "samples": [".env.example", ".env.sample", ".env.template", ".env.dist"],
     "starts": [".envrc", ".env-", ".env_", ".env~", ".env/"],
+    "codeNames": ["process.env", "import.meta.env"],
     "joiners": [".", "-", "_"],
     "ends": [
       ".stag",

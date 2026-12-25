@@ -7,7 +7,7 @@ import {
 } from "@werft-ai/runtime-core";
 import { PLATFORM_AUTO_MODE, TRUSTED_PLATFORM_AUTO_MODE } from "./auto-mode.ts";
 import { modeSettings } from "./engine-settings.ts";
-import { workspaceRules } from "./workspace-permissions.ts";
+import { refusedFileNames, workspaceRules } from "./workspace-permissions.ts";
 
 const tools = new Set(["Bash", "Write"]);
 const base = {
@@ -121,8 +121,17 @@ describe("settings files", () => {
       for (const pattern of workspaceAskPatterns()) {
         const rule = `Bash(${pattern})`;
         if (auto && pattern.includes(".env*")) continue;
-        expect(kept.has(rule)).toBe(!(auto && judged.has(rule)));
+        if (kept.has(rule)) continue;
+        // No rule of its own: judged, held by a wider rule, or a name between
+        // quotes, which the engine takes off before it matches.
+        if ((auto && judged.has(rule)) || /["']/.test(pattern)) continue;
+        expect([rule, deny.some((other) => covers(other, rule))]).toEqual([
+          rule,
+          true,
+        ]);
       }
+      if (auto)
+        expect([...judged].filter((rule) => kept.has(rule))).toEqual([]);
       for (const wrapper of WORKSPACE_POLICY.shellWrappers) {
         expect(deny).toContain(`Bash(${wrapper})`);
       }
@@ -142,17 +151,22 @@ describe("settings files", () => {
         ["Edit(!**/.env.example)", auto ? "ask" : "none"], // 4, a sample let by
         [`${ws}/**/*.pem)`, "deny"], // 5
         [`${ws}/**/credentials*)`, "ask"], // 6, likewise
-        ["Bash(cat .env)", "deny"], // 7
-        ["Bash(cat .env.local)", "deny"], // 7
-        ["Bash(cat .env.local *)", "deny"], // 7
+        ["Bash(cat *.env)", "deny"], // 7
+        ["Bash(cat *.env.local)", "deny"], // 7
+        ["Bash(cat *.env.local *)", "deny"], // 7
         ["Bash(cat .env*)", "judged"], // 7, a sample file
         ["Bash(cat *.env*.qa)", auto ? "ask" : "none"], // 7, no sample
-        ["Bash(cat *{*/.env*)", auto ? "ask" : "none"], // 7, nor this
-        ["Read(**/.env*-prod)", "ask"], // 7, a longer name
-        ["Read(**/.env*.qa)", "ask"], // 7, another end
-        ["Read(//tenant/workspace/**/.env)", "deny"], // 7
-        ["Read(//tenant/workspace/**/.env.*.local)", "deny"], // 7
-        ["Read(//tenant/workspace/**/*.key)", "deny"], // 7
+        ["Bash(cat *{*.env*)", auto ? "ask" : "none"], // 7, nor this
+        ["Read(**/*.env*-prod)", "ask"], // 7, a longer name
+        ["Read(**/*.env*.qa)", "ask"], // 7, another end
+        ["Edit(**/*.env*.qa)", "ask"], // 7, the same name written
+        ["Read(**/.envrc*)", "ask"], // 7, a name that starts so
+        ["Read(**/*.env)", "deny"], // 7
+        ["Read(**/*.env.*.local)", "deny"], // 7
+        ["Read(!**/process.env.*)", "deny"], // 7, code and no file
+        ["Read(**/*.key)", "deny"], // 7
+        ["Bash(cat *.env.prod)", "deny"], // 7, wherever the name stands
+        ["Bash(git show *:*.env.prod)", "deny"], // 8, the same at a commit
         ["Bash(git *show*:.npmrc*)", "deny"], // 8
         ["Bash(git add *credentials*)", "deny"], // 9
         ["Bash(sed -i*)", "judged"], // 10
@@ -282,27 +296,152 @@ describe("settings files", () => {
     );
   });
 
-  test("the Read tool asks for the ends a shell line asks for, and for no sample", () => {
-    const ends = (rules: string[], before: string) =>
-      rules
-        .filter((rule) => rule.startsWith(`${before}.env*`))
-        .map((rule) => rule.slice(before.length, -1).toLowerCase())
-        .filter((name) => !name.endsWith("*"));
-    const shell = new Set(
-      ends(workspaceRules(base.cwd, { auto: true }).ask, "Bash(cat *"),
-    );
-    const { ends: others, samples } = WORKSPACE_POLICY.autoEnvFiles;
-    expect(shell.size).toBeGreaterThan(others.length);
-    for (const auto of [false, true]) {
-      const read = ends(workspaceRules(base.cwd, { auto }).ask, "Read(**/");
-      expect(read.sort()).toEqual([...shell].sort());
-      for (const sample of samples.flatMap((name) => [
-        name,
-        ...others.map((end) => `.env${end}${name.slice(".env".length)}`),
-      ])) {
-        expect(read.filter((name) => covers(name, sample))).toEqual([]);
-      }
-    }
+  // One list for every way to reach a file: a name added to the policy that
+  // a shell line, `Read` or `Edit` takes another way fails here.
+  test("a name asks or is refused alike in a shell line, Read and Edit, however its last word is joined and cased; a sample does neither", () => {
+    const { ends, samples, starts } = WORKSPACE_POLICY.autoEnvFiles;
+    const { envFile, envSecretNames } = WORKSPACE_POLICY.refused;
+    const { ask, deny } = workspaceRules(base.cwd, { auto: true });
+    const outside = workspaceRules(base.cwd, { auto: false });
+    const shell = (rules: string[], program: string) => {
+      const own = rules
+        .filter((rule) => rule.startsWith(`Bash(${program} `))
+        .map((rule) => asPattern(rule.slice("Bash(".length, -1)));
+      return (line: string) => own.some((rule) => rule.test(line));
+    };
+    // A file rule is a gitignore line that takes no notice of case.
+    const file = (rules: string[], tool: string) => {
+      const own = rules
+        .filter((rule) => rule.startsWith(`${tool}(**/`))
+        .map((rule) => rule.slice(`${tool}(**/`.length, -1))
+        .map(
+          (name) =>
+            new RegExp(asPattern(name).source.replaceAll("[^]*", "[^/]*"), "i"),
+        );
+      return (name: string) => own.some((rule) => rule.test(name));
+    };
+    const programs = ["cat", "head", "tail", "grep", "rg", "sed", "cp", "mv"];
+    const lines = (name: string) => [
+      ...programs.map((program) => [program, `${program} x app/${name}`]),
+      ["cat", `cat ${name}`],
+      ["git", `git show HEAD:${name}`],
+      ["git", `git add ${name}`],
+    ];
+    const shellBy = (rules: string[]) => {
+      const by = new Map(
+        [...programs, "git"].map((name) => [name, shell(rules, name)]),
+      );
+      return (name: string) =>
+        lines(name).map(([program, line]) =>
+          by.get(program as string)?.(line as string),
+        );
+    };
+    const verdicts = (rules: string[], tools: string[]) => {
+      const byShell = shellBy(rules);
+      const byFile = tools.map((tool) => file(rules, tool));
+      return (name: string) => [
+        ...new Set([...byShell(name), ...byFile.map((held) => held(name))]),
+      ];
+    };
+
+    const title = (word: string) =>
+      `${word.charAt(0).toUpperCase()}${word.slice(1)}`;
+    const words = ends
+      .filter((end) => end.startsWith("."))
+      .map((end) => end.slice(1));
+    expect(words.length).toBeGreaterThan(10);
+    const forms = (word: string) => [
+      `.env.acme.${word}`,
+      `.env.acme-${word}`,
+      `.env.acme_${word}`,
+      `.env.${word.toUpperCase()}`,
+      `.env.ACME_${word.toUpperCase()}`,
+      `.env.acme-${word.toUpperCase()}`,
+      `.env.${title(word)}`,
+    ];
+    const asked = [
+      ...words.flatMap((word) => [`.env.${word}`, ...forms(word)]),
+      ...heldEnvWords().flatMap((word) =>
+        // Joined by nothing, the capitals of a refused name itself are the
+        // file rule's to refuse.
+        forms(word).filter((name) => name.includes("acme")),
+      ),
+      ...starts.filter((start) => !start.endsWith("/")).map((s) => `${s}x`),
+      ".env.example~",
+    ];
+    const askedBy = verdicts(ask, ["Read", "Edit"]);
+    expect(
+      asked.map((n) => [n, askedBy(n)]).filter(([, v]) => `${v}` !== "true"),
+    ).toEqual([]);
+    const readOutside = file(outside.ask, "Read");
+    expect(asked.filter((name) => !readOutside(name))).toEqual([]);
+
+    const refusedNames = [
+      envFile,
+      ...envSecretNames.map((name) => name.replace("*", "acme")),
+    ];
+    const refusedBy = verdicts(deny, ["Read"]);
+    expect(
+      refusedNames
+        .map((n) => [n, refusedBy(n)])
+        .filter(([, v]) => `${v}` !== "true"),
+    ).toEqual([]);
+    // A longer name: by the shell where every operand is a file, and by the
+    // file rule, which the engine also holds a command's files against.
+    const refusedFile = file(deny, "Read");
+    const cat = shell(deny, "cat");
+    const git = shell(deny, "git");
+    expect(
+      refusedNames.filter(
+        (name) =>
+          !refusedFile(`web${name}`) ||
+          !cat(`cat app/web${name}`) ||
+          !git(`git show HEAD:web${name}`),
+      ),
+    ).toEqual([]);
+
+    const askedFile = [file(ask, "Read"), file(outside.ask, "Read")];
+    const sampled = samples.flatMap((sample) => [
+      sample,
+      `web${sample}`,
+      // `.key` in a name is refused to a copy and an add by itself.
+      ...[...words, ...heldEnvWords()]
+        .filter((word) => word !== "keys")
+        .map((word) => `.env.${word}${sample.slice(envFile.length)}`),
+    ]);
+    const askedShell = shellBy(ask);
+    const refusedShell = shellBy(deny);
+    expect(
+      sampled.filter(
+        (name) =>
+          refusedFile(name) ||
+          askedFile.some((held) => held(name)) ||
+          askedShell(name).includes(true) ||
+          refusedShell(name).includes(true),
+      ),
+    ).toEqual([]);
+  });
+
+  test("a refused call is told by its file's name, and by no other word", () => {
+    const denied = "Permission to use Bash with command … has been denied.";
+    const file =
+      "<tool_use_error>File is in a directory that is denied by your permission settings.</tool_use_error>";
+    const bash = (command: string, tool_response = denied) =>
+      refusedFileNames({ tool_input: { command }, tool_response });
+    expect(bash('cat README.md "app/web.env.prod"')).toEqual(["web.env.prod"]);
+    expect(bash("git show HEAD:.env.example HEAD:.env.local")).toEqual([
+      ".env.local",
+    ]);
+    expect(bash("tail server.key")).toEqual(["server.key"]);
+    expect(bash("git diff -G process.env.test .env")).toEqual([".env"]);
+    expect(bash("git config --global user.name bot")).toEqual([]);
+    expect(bash("cat .env", "KEY=1")).toEqual([]);
+    expect(
+      refusedFileNames({
+        tool_input: { file_path: "/w/app/.ENV.PROD" },
+        tool_response: file,
+      }),
+    ).toEqual([".ENV.PROD"]);
   });
 
   // A write under .claude/ or to .mcp.json is left to the engine: it asks a

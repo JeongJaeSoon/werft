@@ -131,34 +131,80 @@ const ENV_REFUSED = [refused.envFile, ...refused.envSecretNames].flatMap(
 );
 
 const envFiles = policy.autoEnvFiles;
-/** A shell line up to the name it reads, copies or commits. */
-const ENV_LINES_IN_AUTO = [
-  ...[...policy.secretRead.readers, ...policy.fs.askWhenSecretNamed].map(
-    (command) => `${command} *`,
-  ),
+const { openers, readers } = policy.secretRead;
+/** A line up to the name it opens or copies, where every operand is a file. */
+const FILE_LINES = [...openers, ...policy.fs.askWhenSecretNamed].map(
+  (command) => `${command} *`,
+);
+/** The same where an operand may be a text, a script or a message. */
+const TEXT_LINES = [
+  ...readers
+    .filter((command) => !openers.includes(command))
+    .map((command) => `${command} *`),
   "git *",
 ];
-/** A refused name's word at the end of a longer name, joined to the rest. */
-const heldEnds = (word: string) =>
+/** Where a file and no code starts in those: `process.env.CI` asks nobody. */
+const FILES_IN_TEXT_LINES = TEXT_LINES.flatMap((line) =>
+  [" ", "/", ...(line === "git *" ? [":"] : [])].map(
+    (start) => `${line}${start}`,
+  ),
+);
+/** A name that ends in a word, joined to the rest. */
+const joinedEnds = (word: string) =>
   envFiles.joiners.map((joiner) => `${refused.envFile}*${joiner}${word}`);
-/** The other ends that ask: one list for a shell line and the Read tool. */
-const OTHER_ENDS = envFiles.ends.map((end) => `${refused.envFile}*${end}`);
+const capitalized = (word: string) =>
+  `${word.charAt(0).toUpperCase()}${word.slice(1)}`;
+/** The words of `autoEnvFiles.ends`, and its ends that are no word (`~`). */
+const OTHER_WORDS = envFiles.ends
+  .filter((end) => end.startsWith("."))
+  .map((end) => end.slice(1));
+const OTHER_ENDS = envFiles.ends
+  .filter((end) => !end.startsWith("."))
+  .map((end) => `${refused.envFile}*${end}`);
+
 /**
  * What auto asks of a name written out: one rule for a line and a name, not
  * one for each way a name may start, so that all the rules together stay
- * within a set size (`judged-groups.integration.test.ts` holds it).
+ * within `RULES_SIZE`. A shell rule minds case, so capitals are spelled out.
  */
-const ENV_NAME_ASKS_IN_AUTO = [
-  ...envFiles.starts.map((start) => `${start}*`),
-  ...[
-    ...heldEnvWords().flatMap((word) => [
-      ...heldEnds(word),
-      ...heldEnds(`${word.charAt(0).toUpperCase()}${word.slice(1)}`),
-      `${refused.envFile}.*${word.toUpperCase()}`,
-    ]),
-    ...OTHER_ENDS,
-  ].flatMap((name) => [name, ...NAME_ENDS.map((after) => `${name}${after}*`)]),
-].flatMap((name) => ENV_LINES_IN_AUTO.map((line) => `${line}${name}`));
+const ENV_NAME_ASKS_IN_AUTO = (() => {
+  const under = (lines: string[], names: string[]) =>
+    names.flatMap((name) => lines.map((line) => `${line}${name}`));
+  const ended = (names: string[]) =>
+    names.flatMap((name) => [
+      name,
+      ...NAME_ENDS.map((after) => `${name}${after}*`),
+    ]);
+  const inCapitals = (word: string) =>
+    `${refused.envFile}.*${word.toUpperCase()}`;
+  return [
+    ...under(
+      [...FILE_LINES, ...TEXT_LINES],
+      [
+        ...envFiles.starts.map((start) => `${start}*`),
+        ...ended([
+          ...heldEnvWords().flatMap((word) => [
+            ...joinedEnds(word),
+            ...joinedEnds(capitalized(word)),
+            inCapitals(word),
+          ]),
+          ...OTHER_WORDS.map((word) => `${refused.envFile}*.${word}`),
+          ...OTHER_ENDS,
+        ]),
+      ],
+    ),
+    ...under(
+      [...FILE_LINES, ...FILES_IN_TEXT_LINES],
+      ended(
+        OTHER_WORDS.flatMap((word) => [
+          ...joinedEnds(word).slice(1),
+          `${refused.envFile}.*${capitalized(word)}`,
+          inCapitals(word),
+        ]),
+      ),
+    ),
+  ];
+})();
 
 const GIT_READ = new RegExp(
   `^git \\*(?:${policy.secretRead.gitReaders.join("|")})\\*+`,
@@ -166,6 +212,34 @@ const GIT_READ = new RegExp(
 
 /** A name written onto an option (`-nf.env`). */
 const ON_AN_OPTION = /-\w*f$/;
+const QUOTED = /["']/;
+
+/**
+ * The same refusals in fewer rules. The engine unquotes a word before it
+ * matches, so no rule has a name between quotes. A line of files is refused
+ * wherever the env name stands in it, so a longer name that ends as one
+ * (`web.env.prod`) is too; any other name written onto an option is refused
+ * by the option's last letter.
+ */
+function fewerRefusals(patterns: string[]): string[] {
+  const opened = new RegExp(`^(${openers.join("|")}) `);
+  return patterns
+    .filter((pattern) => !QUOTED.test(pattern))
+    .map((pattern) => {
+      if (!pattern.endsWith(ENV_NAME)) {
+        return pattern.replace(/\*-\w?f(?=\.|\w)/, "*f");
+      }
+      const command = opened.exec(pattern)?.[1];
+      if (command !== undefined) return `${command} *${ENV_NAME}`;
+      return pattern.replace(
+        /^git \*cat-file\*.*$/,
+        `git *cat-file*${ENV_NAME}`,
+      );
+    });
+}
+
+/** `git show HEAD:web.env.prod`: a file at a commit, which no code reads as. */
+const FILE_AT_A_COMMIT = `git show *:*${ENV_NAME}`;
 
 /**
  * A pattern that asks outside auto, kept in auto for the lines the shell
@@ -176,7 +250,10 @@ const ON_AN_OPTION = /-\w*f$/;
 function expansionAsks(pattern: string): string[] {
   const shared = pattern.replace(GIT_READ, "git *");
   if (ON_AN_OPTION.test(shared.slice(0, -ENV_NAME.length))) return [shared];
-  const parts = shared.split("*");
+  const command = shared.split(" ")[0] as string;
+  const parts = (
+    openers.includes(command) ? `${command} *${ENV_NAME}` : shared
+  ).split("*");
   return parts
     .slice(1)
     .flatMap((_, i) =>
@@ -200,17 +277,26 @@ function splitSecretNamed(
   ask: string[],
   auto: boolean,
 ): void {
-  const named = patterns.filter((pattern) => pattern.includes(ENV_NAME));
+  const named = (pattern: string) => pattern.endsWith(ENV_NAME);
+  const refusals = [...new Set([...fewerRefusals(patterns), FILE_AT_A_COMMIT])];
   deny.push(
-    ...patterns.filter((pattern) => !pattern.includes(ENV_NAME)),
-    ...named.flatMap((pattern) =>
-      ENV_REFUSED.map((name) => pattern.replace(ENV_NAME, name)),
-    ),
+    ...refusals.filter((pattern) => !named(pattern)),
+    ...refusals
+      .filter(named)
+      .flatMap((pattern) =>
+        ENV_REFUSED.map((name) => pattern.replace(ENV_NAME, name)),
+      ),
   );
+  const asked = patterns.filter(named);
   ask.push(
     ...(auto
-      ? new Set([...ENV_NAME_ASKS_IN_AUTO, ...named.flatMap(expansionAsks)])
-      : named),
+      ? new Set([
+          ...ENV_NAME_ASKS_IN_AUTO,
+          ...asked
+            .filter((pattern) => !QUOTED.test(pattern))
+            .flatMap(expansionAsks),
+        ])
+      : asked),
   );
 }
 
@@ -228,16 +314,111 @@ const ENV_EDIT_ASKS_IN_AUTO = [
 ];
 
 /**
- * The Read tool on a name that ends as one a shell line asks for. Relative to
- * the session's directory too, so that no rule repeats its path.
+ * The file tools on a name a shell line asks for, from the same lists, and on
+ * a longer name that ends as one. Relative to the session's directory too, so
+ * that no rule repeats its path. These rules take no notice of case.
  */
-const ENV_READ_ASKS = [...heldEnvWords().flatMap(heldEnds), ...OTHER_ENDS].map(
-  (name) => `Read(**/${name})`,
-);
+const ENV_FILE_ASKS = [
+  ...envFiles.starts.map((start) => `${start.replace("/", "/*")}*`),
+  ...[
+    ...[...heldEnvWords(), ...OTHER_WORDS].flatMap(joinedEnds),
+    ...OTHER_ENDS,
+  ].map((name) => `*${name}`),
+].flatMap((name) => [`Read(**/${name})`, `Edit(**/${name})`]);
 
-/** The secrets the read patterns name, as paths under a root for `Read`. */
-function secretReadPaths(root: string): string[] {
-  return refusedReadNames().map((name) => `Read(/${root}/**/${name})`);
+/**
+ * The secrets the read patterns name, refused to the file tools; an env name
+ * also at the end of a longer one. The engine holds a command's operands
+ * against these too, so code that reads as such a name is left out.
+ */
+function secretFileRefusals(): string[] {
+  const envNames = [refused.envFile, ...refused.envSecretNames];
+  return [
+    ...refusedReadNames().map(
+      (name) => `Read(**/${envNames.includes(name) ? "*" : ""}${name})`,
+    ),
+    ...envFiles.codeNames.flatMap((name) => [
+      `Read(!**/${name})`,
+      `Read(!**/${name}.*)`,
+    ]),
+  ];
+}
+
+/**
+ * What the ask and deny rules together may take of the request that carries
+ * them in auto. A session whose rules take more runs no tool, so that none
+ * runs without them. Raising it is no way to fit another name.
+ */
+export const RULES_SIZE = 700_000;
+
+/** What the engine writes around one rule there and beside them all, rounded up. */
+const AROUND_A_RULE = 36;
+const BESIDE_THE_RULES = 8_000;
+
+/** The size of the rules as the engine sends them, never less than it. */
+export function rulesSize(rules: { ask: string[]; deny: string[] }): number {
+  return [...rules.ask, ...rules.deny].reduce(
+    (size, rule) => size + JSON.stringify(rule).length + 1 + AROUND_A_RULE,
+    BESIDE_THE_RULES,
+  );
+}
+
+const FILE_REFUSED =
+  /denied by your permission settings|covered by a Read deny rule|^Permission to use Bash .*has been denied\.$/s;
+
+const REFUSED_FILE_NAMES = (() => {
+  const { codeNames } = envFiles;
+  const names = [
+    ...refusedReadNames(),
+    ...[refused.envFile, ...refused.envSecretNames].map((name) => `*${name}`),
+  ];
+  const matcher = (globs: string[]) =>
+    new RegExp(
+      `(?:^|/)(?:${globs
+        .map((glob) =>
+          glob
+            .split("*")
+            .map((part) => part.replace(/[.+?^${}()|[\]\\]/g, "\\$&"))
+            .join("[^/]*"),
+        )
+        .join("|")})$`,
+      "i",
+    );
+  return {
+    refused: matcher(names),
+    code: matcher(codeNames.flatMap((name) => [name, `${name}.*`])),
+  };
+})();
+
+/**
+ * The file names a refused call was refused for. The engine's own words name
+ * no file, or only the whole command.
+ */
+export function refusedFileNames(call: {
+  tool_input: unknown;
+  tool_response?: unknown;
+}): string[] {
+  const { tool_input: input, tool_response: response } = call;
+  const said = typeof response === "string" ? response : "";
+  if (!FILE_REFUSED.test(said.replace(/<\/?tool_use_error>/g, ""))) return [];
+  const { command, file_path: path } = (input ?? {}) as Record<string, unknown>;
+  const words =
+    typeof path === "string"
+      ? [path]
+      : typeof command === "string"
+        ? command.replace(/["'\\]/g, "").split(/[\s=:;|&<>(){}`,]+/)
+        : [];
+  return [
+    ...new Set(
+      words
+        .filter(
+          (word) =>
+            REFUSED_FILE_NAMES.refused.test(word) &&
+            !REFUSED_FILE_NAMES.code.test(word),
+        )
+        .map((word) => word.slice(word.lastIndexOf("/") + 1)),
+    ),
+  ];
 }
 
 /**
@@ -255,7 +436,8 @@ export function workspaceRules(
   // The engine applies an Edit rule to every file-writing tool.
   const roots = workspaceRoots(cwd);
   if (roots.length > 0) {
-    ask.push(...ENV_READ_ASKS, ...(mode.auto ? ENV_EDIT_ASKS_IN_AUTO : []));
+    ask.push(...(mode.auto ? ENV_EDIT_ASKS_IN_AUTO : []), ...ENV_FILE_ASKS);
+    deny.push(...secretFileRefusals());
   }
   for (const root of roots) {
     allow.push(`Edit(/${root}/**)`);
@@ -265,7 +447,6 @@ export function workspaceRules(
         `Edit(/${root}/${path})`,
       );
     }
-    deny.push(...secretReadPaths(root));
   }
   addBashRules(allow, ask, deny, mode.auto);
   return { allow, ask, deny };

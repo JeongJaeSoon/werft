@@ -862,9 +862,22 @@ const autoAsks = workspaceRules(PLACEHOLDER.workspace, { auto: true }).ask;
 const AUTO_BASH_ASKED = autoAsks
   .filter((rule) => rule.startsWith("Bash("))
   .map((rule) => rule.slice("Bash(".length, -1));
-const AUTO_PATH_ASKED = autoAsks
-  .filter((rule) => rule.startsWith("Edit(/"))
-  .map((rule) => new Bun.Glob(rule.slice("Edit(/".length, -1)));
+/** A file rule names a path from the root, or one under the workspace. */
+const pathGlobs = (rules: string[], tools: string[]) =>
+  rules.flatMap((rule) => {
+    const [, tool, path] = /^(\w+)\((?!!)(.*)\)$/.exec(rule) ?? [];
+    if (tool === undefined || path === undefined || !tools.includes(tool)) {
+      return [];
+    }
+    return [
+      new Bun.Glob(
+        path.startsWith("/")
+          ? path.slice(1)
+          : `${PLACEHOLDER.workspace}/${path}`,
+      ),
+    ];
+  });
+const AUTO_PATH_ASKED = pathGlobs(autoAsks, ["Edit"]);
 /** `*` is any run of characters, spaces and newlines included. */
 const matches = (glob: string, text: string): boolean => {
   const parts = glob.split("*");
@@ -884,9 +897,7 @@ const BASH_DENIED = placed
   .filter((rule) => rule.startsWith("Bash("))
   .map((rule) => rule.slice("Bash(".length, -1));
 // A Read deny refuses a write to the file too.
-const PATH_DENIED = placed
-  .filter((rule) => rule.startsWith("Edit(/") || rule.startsWith("Read(/"))
-  .map((rule) => new Bun.Glob(rule.slice("Edit(/".length, -1)));
+const PATH_DENIED = pathGlobs(placed, ["Edit", "Read"]);
 
 /**
  * Lines the policy keeps only because the shell writes into a path an Edit ask
@@ -911,9 +922,10 @@ const namedBy = (
       input.command,
       ...input.command.split(/\s*(?:&&|\|\||;|\|)\s*/),
     ];
-    return parts.some((part) =>
-      shell.some((pattern) => matches(pattern, part)),
-    );
+    // It matches a word with its quotes and without them.
+    return parts
+      .flatMap((part) => [part, part.replace(/["']/g, "")])
+      .some((part) => shell.some((pattern) => matches(pattern, part)));
   }
   const path = input.file_path ?? input.notebook_path;
   return typeof path === "string" && paths.some((glob) => glob.match(path));

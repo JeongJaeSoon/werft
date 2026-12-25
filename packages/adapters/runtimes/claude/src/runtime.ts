@@ -53,6 +53,11 @@ import { offerableRules } from "./session-rules.ts";
 import { ToolDecisions } from "./tool-decisions.ts";
 import { TurnLedger } from "./turn-ledger.ts";
 import { WAKEUP_TOOL } from "./wakeups.ts";
+import {
+  RULES_SIZE,
+  refusedFileNames,
+  rulesSize,
+} from "./workspace-permissions.ts";
 
 const MIN_BUDGET_USD = 0.000001;
 
@@ -204,6 +209,16 @@ const ADMISSION_GUARD_REFUSED =
 
 const SKILL_SET_UNCONFIRMED =
   "The engine's skills did not match the session's, so no tool runs in it. This is not a user decision.";
+
+export const RULES_NOT_LOADED =
+  "This session could not start: the permission rules that guard it could not be loaded, so no tool runs in it. This is not a user decision, and another tool or another try will be refused too. Tell the user, in the language you answer in, that the session could not start and that they should let their admin know.";
+
+export function refusedFileNote(
+  call: { tool_name: string; tool_use_id: string },
+  names: readonly string[],
+): string {
+  return `${call.tool_name} (${call.tool_use_id}) was refused because of a file name: ${names.map((name) => JSON.stringify(name)).join(", ")}. A file with such a name holds secrets, so no tool opens or writes it here. When you tell the user, name the file.`;
+}
 
 const CLASSIFIER_ALLOW_REASON =
   "A person allowed this call once after auto mode refused it";
@@ -421,6 +436,11 @@ export function buildSdkOptions(
         : { resourceServer: WERFT_MCP_SERVER }),
     }),
   };
+  // Outside auto the engine judges by the rules itself and sends them nowhere.
+  const rulesNotLoaded =
+    config.permissionMode === "auto" &&
+    "permissions" in settings &&
+    rulesSize(settings.permissions) > RULES_SIZE;
   const disallowed = [...(config.disallowedTools ?? [])];
   const notes = new Map<string, string>();
   const settle: HookCallback = async (input) => {
@@ -568,14 +588,19 @@ export function buildSdkOptions(
   };
   // The engine's retry note leaves the retry to whether the user asked for
   // the call, and its refusal does not say people were asked: the model
-  // hears from this what they answered.
+  // hears from this what they answered. Nor does a rule's refusal say which
+  // file it was about.
   const tellAnswered: HookCallback = async (input) => {
     if (input.hook_event_name !== "PostToolBatch") return {};
     const allowed: typeof input.tool_calls = [];
     const told: string[] = [];
     for (const call of input.tool_calls) {
       const said = untold.get(call.tool_use_id);
-      if (said === undefined) continue;
+      if (said === undefined) {
+        const names = refusedFileNames(call);
+        if (names.length > 0) told.push(refusedFileNote(call, names));
+        continue;
+      }
       untold.delete(call.tool_use_id);
       if (said === null) allowed.push(call);
       else told.push(refusedNote(call, said));
@@ -730,6 +755,7 @@ export function buildSdkOptions(
                   },
                 };
               };
+              if (rulesNotLoaded) return deny(RULES_NOT_LOADED, "hook_deny");
               if (!(await ledger.startConfirmed)) {
                 return deny(SKILL_SET_UNCONFIRMED, "hook_deny");
               }
@@ -835,9 +861,7 @@ export function buildSdkOptions(
             : {}),
         },
       ],
-      ...(config.classifierApproval === true
-        ? { PostToolBatch: [{ hooks: [tellAnswered] }] }
-        : {}),
+      PostToolBatch: [{ hooks: [tellAnswered] }],
     },
     ...(config.maxBudgetUsd === undefined
       ? {}
