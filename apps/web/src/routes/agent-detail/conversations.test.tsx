@@ -7,7 +7,13 @@ import {
   agentServer,
   TEAM_ID,
 } from "../../test-support/fake-agents.ts";
-import { apiError, json, me, USER_ID } from "../../test-support/fake-api.ts";
+import {
+  apiError,
+  json,
+  me,
+  memberPage,
+  USER_ID,
+} from "../../test-support/fake-api.ts";
 import { pacesOf } from "../../test-support/paces.ts";
 import { appHarness } from "../../test-support/render-app.tsx";
 
@@ -530,7 +536,7 @@ describe("대화 턴의 판단 까닭과 상세", () => {
         ...agentServer().routes,
         "GET /v1/auth/me": () => json(200, me()),
         "GET /v1/members": () =>
-          json(200, memberPage({ items: [owner], next_cursor: null })),
+          json(200, memberPage({ items: [], next_cursor: null })),
         [`GET ${TURNS}`]: () => json(200, { items, next_cursor: null }),
         [`GET ${TURNS}/${id(1)}`]: () => json(200, read),
         ...more,

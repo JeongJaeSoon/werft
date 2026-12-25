@@ -66,13 +66,13 @@ export const loginSessionsEn: Record<keyof typeof loginSessionsKo, string> = {
   "loginSessions.revoked": "That browser is logged out.",
   "loginSessions.alreadyGone":
     "That sign-in had already ended. The list has been read again.",
-  "loginSessions.revokeOthers": "Sign out everywhere else",
-  "loginSessions.revokeOthersTitle": "Sign out everywhere but this device?",
+  "loginSessions.revokeOthers": "Log out everywhere else",
+  "loginSessions.revokeOthersTitle": "Log out everywhere but this device?",
   "loginSessions.revokeOthersConsequence":
-    "Only the browser you are using now stays signed in. Others are signed out from their next request.",
-  "loginSessions.revokedOthers": "Signed out {count} other sign-ins.",
+    "Only the browser you are using now stays signed in. Others are logged out from their next request.",
+  "loginSessions.revokedOthers": "Logged out {count} other sign-ins.",
   "loginSessions.revokedOthersNone":
-    "There were no other devices to sign out. The list has been read again.",
+    "There were no other devices to log out. The list has been read again.",
 };
 
 export const loginSessionsJa: Record<keyof typeof loginSessionsKo, string> = {

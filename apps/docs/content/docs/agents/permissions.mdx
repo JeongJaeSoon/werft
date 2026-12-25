@@ -226,7 +226,7 @@ API는 `GET /v1/agents/{id}/usage`와 `PUT /v1/agents/{id}/usage`다(`If-Match` 
 
 ### 관리자 없는 에이전트
 
-활성 개인 관리자·관리자 구성원·담당 구성원(보관 팀은 `lead`)이 한 명도 남지 않으면 `ownerless: true`가 된다(워크스페이스 어드민과 보관된 에이전트는 제외). `ownerless_since`는 플랫폼이 몇 초 간격의 배치로 기록하며, 관리자가 다시 생기면 `ownerless`는 즉시 `false`, `ownerless_since`는 다음 갱신에서 `null`이 된다. `GET /v1/agents?ownerless=true`와 `GET /v1/agents/counts`의 `ownerless`로 조회할 수 있다.
+활성 상태인 개인 관리자, 관리자 팀의 구성원, 담당 팀의 구성원(보관 팀은 `lead`)이 한 명도 남지 않으면 `ownerless: true`가 된다(워크스페이스 어드민과 보관된 에이전트는 제외). `ownerless_since`는 플랫폼이 몇 초 간격의 배치로 기록하며, 관리자가 다시 생기면 `ownerless`는 즉시 `false`, `ownerless_since`는 다음 갱신에서 `null`이 된다. `GET /v1/agents?ownerless=true`와 `GET /v1/agents/counts`의 `ownerless`로 조회할 수 있다.
 
 멈추지 않은 에이전트는 관리자가 없어도 웹·API·Slack·에이전트 키로 새 세션과 기존 세션을 계속 실행한다. 필요하면 멈추거나 키를 회수하고, 아래 순서로 관리자를 복구한다.
 

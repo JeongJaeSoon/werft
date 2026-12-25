@@ -1347,6 +1347,26 @@ describe("에이전트 상세 탭", () => {
     ).toEqual(["변경 이력"]);
   });
 
+  test.each([
+    [{ display_name: "이민호", active: false }, "이민호 (비활성)"],
+    [{ display_name: null, active: true }, "이름 없는 구성원"],
+  ])("변경 이력의 만든 사람 %o는 %s로 보인다", async (person, shown) => {
+    const server = agentServer();
+    await released(server);
+    renderAt(`${DETAIL}?tab=release`, {
+      ...meOk,
+      ...server.routes,
+      [`GET /v1/agents/${AGENT_ID}`]: () =>
+        json(200, {
+          ...server.detail(),
+          people: [{ user_id: USER_ID, ...person }],
+        }),
+    });
+    const table = await screen.findByRole("table");
+    const row = within(table).getAllByRole("row")[1] as HTMLElement;
+    expect(releaseCells(row)[1]).toBe(shown);
+  });
+
   test("release가 없으면 빈 상태만 보이고 릴리스를 만드는 단추는 없다", async () => {
     renderAt(`${DETAIL}?tab=release`, { ...meOk, ...agentServer().routes });
     expect(await screen.findByText("아직 쓴 설정이 없습니다.")).toBeDefined();

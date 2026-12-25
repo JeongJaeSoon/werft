@@ -1,6 +1,6 @@
 import type {
   RemoveGoneBindingResult,
-  SurfaceBindingStore,
+  SurfaceBindingAdmin,
 } from "@werft-ai/platform";
 import { and, eq, sql } from "drizzle-orm";
 import { callerHoldsRight } from "../access-control/index.ts";
@@ -16,7 +16,7 @@ import {
 
 export async function removeGoneBinding(
   db: Database,
-  input: Parameters<SurfaceBindingStore["removeGone"]>[0],
+  input: Parameters<SurfaceBindingAdmin["removeGone"]>[0],
 ): Promise<RemoveGoneBindingResult> {
   const { workspaceId } = input;
   if (!UUID.test(input.agentId) || !UUID.test(input.bindingId)) {

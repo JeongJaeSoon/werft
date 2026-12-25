@@ -153,7 +153,11 @@ const PATHS: Record<string, (who: Who) => Promise<boolean>> = {
 /** Whether the list says it; one that does not tells of nothing left out. */
 function says(
   words: string,
-  list: { items: unknown[]; next_cursor: string | null; people?: unknown[] },
+  list: {
+    items: unknown[];
+    next_cursor: string | null;
+    people?: unknown[] | undefined;
+  },
 ) {
   if (JSON.stringify(list).includes(words)) return true;
   const { items, next_cursor, people = [], ...counts } = list;
