@@ -4760,6 +4760,7 @@ describe("egress and claim through the real GitHub gate", () => {
           ceilingRevision: 0,
         }),
         findDispatch: async () => null,
+        holdForRun: async () => true,
         ownPullRequest: async () => null,
         recordReceipt: async (receipt) => {
           receipts.push(receipt);

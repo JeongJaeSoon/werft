@@ -57,6 +57,7 @@ function service(
           turnSequence: 7,
           agentId: AGENT,
           binding: "10.0.3.2",
+          stopped: false,
         };
       },
       boundAt: async () => [],
@@ -504,6 +505,26 @@ describe("the open turn's mark that a call was let out", () => {
     });
     expect(await answer()).toEqual(STALE);
     expect(recorded).toEqual([]);
+  });
+
+  test("[보안] a stopped attempt is answered stale: its turn is not marked and no access is on the log", async () => {
+    const { answer, marks, accesses } = service(LISTED("public"), {
+      read: {
+        find: async () => LISTED("public"),
+        identity: async () => ({
+          workspaceId: WORKSPACE,
+          sessionId: SESSION,
+          attemptId: ATTEMPT,
+          turnSequence: 7,
+          agentId: AGENT,
+          binding: "10.0.3.2",
+          stopped: true,
+        }),
+        boundAt: async () => [],
+      },
+    });
+    expect(await answer()).toEqual(STALE);
+    expect([marks, accesses]).toEqual([[], []]);
   });
 
   test("a token dead since its row was read is answered stale and marks nothing", async () => {
@@ -993,6 +1014,7 @@ function startBoundToken() {
           turnSequence: 7,
           agentId: AGENT,
           binding: binding === "pending" ? "start_bind_pending" : binding,
+          stopped: false,
         };
       },
       boundAt: async () => [],
@@ -1083,6 +1105,7 @@ describe("whose attempt a token the proxy let through is", () => {
           turnSequence: null,
           agentId: null,
           binding: "10.0.3.2",
+          stopped: false,
         }),
         boundAt: unused,
       },

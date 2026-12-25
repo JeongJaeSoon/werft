@@ -1,5 +1,5 @@
 import { isPrivateAddress } from "@werft-ai/system/ip-address";
-import { MCP_PATH } from "./credential-route.ts";
+import { GIT_PUSH_PATH, MCP_PATH } from "./credential-route.ts";
 import { type RequestLimits, requestLimitsOf } from "./granted-request.ts";
 import { addressKey, hostKey, nat64Ipv4 } from "./host-key.ts";
 import {
@@ -170,7 +170,7 @@ export type EgressGrant = Billed & {
    * for the other routes, whose path comes from the route itself.
    */
   target: string | null;
-  /** The upstream was a `/mcp/<name>` path on the authorizer's listener. */
+  /** The upstream was a path on the authorizer's listener: the API itself. */
   builtin: boolean;
   /**
    * The authorizer's mark on what a workspace registered: judge its one
@@ -260,8 +260,9 @@ const REQUEST_TARGET = /^\/[!-~]*$/;
 export function parseGrant(
   body: unknown,
   /**
-   * The authorizer asked. An MCP upstream given as a `/mcp/<name>` path is a
-   * server the API serves itself on that listener, which no worker reaches.
+   * The authorizer asked. An upstream given as a `/mcp/<name>` or
+   * `/git-push/<repository>` path is what the API serves itself on that
+   * listener, which no worker reaches.
    */
   authorizer?: URL,
 ): EgressGrant | null {
@@ -314,7 +315,8 @@ export function parseGrant(
   ) {
     return null;
   }
-  const builtin = authorizer !== undefined && MCP_PATH.test(url);
+  const builtin =
+    authorizer !== undefined && (MCP_PATH.test(url) || GIT_PUSH_PATH.test(url));
   let parsed: URL;
   try {
     parsed = builtin ? new URL(url, authorizer) : new URL(url);

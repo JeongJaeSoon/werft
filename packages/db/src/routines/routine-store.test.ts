@@ -1597,6 +1597,7 @@ describe("routine store", () => {
     expect(await store.joinedSession(world.sessionId)).toEqual({
       lastTurn: first?.status as never,
       awaitsInput: false,
+      sourceDeleted: false,
       stoppedOnDeletedSource: false,
       providerTokens: 4_200,
     });
@@ -1613,6 +1614,7 @@ describe("routine store", () => {
     expect(await store.joinedSession(world.sessionId)).toEqual({
       lastTurn: "queued",
       awaitsInput: true,
+      sourceDeleted: false,
       stoppedOnDeletedSource: false,
       providerTokens: 4_200,
     });
@@ -1629,6 +1631,7 @@ describe("routine store", () => {
     expect(await store.joinedSession(world.sessionId)).toEqual({
       lastTurn: "interrupted",
       awaitsInput: false,
+      sourceDeleted: false,
       stoppedOnDeletedSource: false,
       providerTokens: 4_200,
     });
@@ -1695,6 +1698,7 @@ describe("routine store", () => {
       });
       await restsOnDeleted();
       expect(await store.joinedSession(world.sessionId)).toMatchObject({
+        sourceDeleted: true,
         stoppedOnDeletedSource: true,
       });
       const { stopped } = await store.finishRun(
@@ -1746,33 +1750,39 @@ describe("routine store", () => {
   test("a session whose turn is running when a message it rests on is deleted is not told as stopped until the turn is over", async () => {
     await lookAroundRun("running");
     await restsOnDeleted();
-    const stopped = async () =>
-      (await store.joinedSession(world.sessionId))?.stoppedOnDeletedSource;
-    expect(await stopped()).toBe(false);
+    expect(await store.joinedSession(world.sessionId)).toMatchObject({
+      sourceDeleted: true,
+      stoppedOnDeletedSource: false,
+    });
     await client.query(
-      "UPDATE turns SET status = 'completed', ended_at = now() WHERE session_id = $1",
+      "UPDATE turns SET status = 'interrupted', ended_at = now() WHERE session_id = $1",
       [world.sessionId],
     );
-    expect(await stopped()).toBe(true);
+    expect(await store.joinedSession(world.sessionId)).toMatchObject({
+      sourceDeleted: true,
+      stoppedOnDeletedSource: true,
+    });
   });
 
-  test("a failed run is told as closed on a deleted message only with no reason kept and such a session: without either it reads as it is kept", async () => {
+  test("a failed run is told as closed on a deleted message only with no reason kept, and with one deleted by its end", async () => {
     const { routine, runId } = await lookAroundRun("queued");
     await store.finishRun(runId, "failed", "source_deleted");
-    expect(await readReason(routine.id)).toEqual([["failed", null]]);
     await restsOnDeleted();
+    // Failed before reasons were kept, and before the message was deleted.
+    expect(await readReason(routine.id)).toEqual([["failed", null]]);
+    await client.query("UPDATE routine_runs SET ended_at = now()");
+    expect(await readReason(routine.id)).toEqual([
+      ["failed", "source_deleted"],
+    ]);
+    await client.query(
+      "UPDATE routines SET kind = 'task', sources = NULL WHERE id = $1",
+      [routine.id],
+    );
     expect(await readReason(routine.id)).toEqual([
       ["failed", "source_deleted"],
     ]);
     await client.query("UPDATE routine_runs SET reason = 'failed'");
     expect(await readReason(routine.id)).toEqual([["failed", "failed"]]);
-    // A task's run may have failed before reasons were kept.
-    await client.query("UPDATE routine_runs SET reason = NULL");
-    await client.query(
-      "UPDATE routines SET kind = 'task', sources = NULL WHERE id = $1",
-      [routine.id],
-    );
-    expect(await readReason(routine.id)).toEqual([["failed", null]]);
   });
 
   test("claim with a routine named holds that one alone, and none when its time has not come or it is not on", async () => {

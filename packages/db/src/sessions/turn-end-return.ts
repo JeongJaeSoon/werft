@@ -69,7 +69,7 @@ export function newTurnHeld(
     overBudget ||
     session.takeoverRequiredAt !== null ||
     // Nor one of a session a deleted source stopped: the turn this
-    // attempt holds finishes, and the session drains to paused.
+    // attempt holds is interrupted, and the session drains to paused.
     session.sourceDeletedAt !== null ||
     // Nor a turn queued before the session stopped taking new ones (a
     // transcript past the limits, or a mirror failure that outranked

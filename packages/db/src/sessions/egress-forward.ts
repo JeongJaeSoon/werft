@@ -4,7 +4,11 @@ import type {
   EgressForwardFinding,
   EgressForwardRead,
 } from "@werft-ai/platform";
-import { apiConnectionHeaderOf, egressHostsOpening } from "@werft-ai/platform";
+import {
+  apiConnectionHeaderOf,
+  egressHostsOpening,
+  isGitHubApi,
+} from "@werft-ai/platform";
 import { READ_ONLY_METHODS } from "@werft-ai/system/entry-rules";
 import {
   and,
@@ -28,6 +32,7 @@ import {
 import { agentIdOfRelease } from "../agents/index.ts";
 import { DB_NOW } from "../db-clock.ts";
 import { agentApiConnectionFields } from "../extensions/index.ts";
+import { sessionLendsGitHub } from "../github/index.ts";
 import type { Database } from "../queries.ts";
 import {
   agents,
@@ -40,6 +45,7 @@ import {
   workspaces,
 } from "../schema.ts";
 import { placedFor, plainAllow } from "./egress-bundle-match.ts";
+import { egressStopped, lastHandedTurn } from "./egress-turn.ts";
 import { attemptHoldsConditions } from "./fence.ts";
 
 const narrowed = (entry: {
@@ -57,7 +63,8 @@ const publicWebReadOf = (workspaceId: Column, agentId: SQL) =>
  * any entry names methods or paths every entry for it goes along, for the
  * proxy to judge each request by. An API connection a workspace admin
  * registered opens its own address where no entry names it; one an agent's
- * administrator registered opens none. With no allow it is otherwise
+ * administrator registered opens none. GitHub's API is opened the same way to
+ * a session that goes there in the App's name. With no allow it is otherwise
  * unlisted, unless public web read is on and the host is a name: then it
  * opens read-only and with no connection's key, its narrowed blocks still
  * holding. Whether the name's addresses are public is the proxy's to judge,
@@ -67,6 +74,7 @@ async function findForEntryRules(
   db: Database,
   where: {
     workspaceId: string;
+    sessionId: string;
     agentId: string | null;
     host: string;
     port: number;
@@ -120,12 +128,22 @@ async function findForEntryRules(
           })
         ).filter((field) => apiConnectionHeaderOf(field) !== null)
       : [];
-  const headers = fields.flatMap((field) => apiConnectionHeaderOf(field) ?? []);
+  const lendsGitHub =
+    where.apiConnections &&
+    isGitHubApi(where) &&
+    (await sessionLendsGitHub(db, where.sessionId));
+  const headers = [
+    ...fields.flatMap((field) => apiConnectionHeaderOf(field) ?? []),
+    ...(lendsGitHub ? ["authorization"] : []),
+  ];
   const connection =
     headers.length === 0
       ? {}
       : { connectionHeaders: [...new Set(headers)].sort() };
-  if (entries.length === 0 && fields.some((field) => field.opensAddress)) {
+  if (
+    entries.length === 0 &&
+    (lendsGitHub || fields.some((field) => field.opensAddress))
+  ) {
     return {
       outcome: "listed",
       workspaceId: where.workspaceId,
@@ -242,6 +260,7 @@ export function createPostgresEgressForwardRead(
       if (entryRules) {
         return findForEntryRules(db, {
           workspaceId,
+          sessionId: token.sessionId,
           agentId,
           host,
           port,
@@ -334,6 +353,8 @@ export function createPostgresEgressForwardRead(
           attemptId: attempts.id,
           agentId: agentIdOfRelease(sessions.agentReleaseId),
           binding: workerCredentials.binding,
+          lastTurn: lastHandedTurn(sessions.id, attempts.id),
+          sourceDeletedAt: sessions.sourceDeletedAt,
         })
         .from(workerCredentials)
         .innerJoin(attempts, eq(attempts.id, workerCredentials.attemptId))
@@ -361,7 +382,12 @@ export function createPostgresEgressForwardRead(
         )
         .orderBy(desc(turns.id))
         .limit(1);
-      return { ...token, turnSequence: turn?.sequence ?? null };
+      const { lastTurn, sourceDeletedAt, ...whose } = token;
+      return {
+        ...whose,
+        turnSequence: turn?.sequence ?? null,
+        stopped: egressStopped("forward", { lastTurn, sourceDeletedAt }),
+      };
     },
 
     async boundAt({ client }) {

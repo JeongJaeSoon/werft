@@ -275,6 +275,9 @@ import {
   type EgressAccessWriter,
   type EgressGrant,
   egressAccessRecorder,
+  type JudgmentEgressGrant,
+  type MeteredCallEgressGrant,
+  pushUpstream,
   webToolsConfigOf,
   withWebSearch,
 } from "./worker-gateway-egress-record.ts";
@@ -435,32 +438,6 @@ function generateSessionToken(): string {
 }
 
 /**
- * The judgment route's grant: no session or attempt, so a proxy from before
- * judgment grants, which requires both, refuses it rather than charging a
- * session.
- */
-export type JudgmentEgressGrant = {
-  judgment_id: string;
-  upstream: EgressUpstream;
-};
-
-/**
- * A metered call's grant: no session or attempt either, so a proxy from
- * before it refuses it. Its one request's limits, the request's bytes among
- * them, are what the call's reservation was priced at.
- */
-export type MeteredCallEgressGrant = {
-  call_id: string;
-  upstream: EgressUpstream;
-  request_limits: {
-    path: string;
-    model: string;
-    max_tokens: number;
-    max_request_bytes: number;
-  };
-};
-
-/**
  * The checkpoint service answers a bad checkpoint with a verdict and throws
  * only when it could not reach a verdict: S3, git or the manifest read
  * failed underneath it. Left alone, that throw becomes a non-retryable 500
@@ -567,6 +544,9 @@ export function createWorkerGateway(
     // a claim names it with no tools; a worker that announced `werft_mcp` is
     // given it either way.
     werftMcp?: { grantKey: Uint8Array; tools: readonly string[] };
+    // What the grants of a session's own `git push` are signed with. Absent,
+    // a push is refused.
+    gitPushGrantKey?: Uint8Array;
     // Absent, no attachment reaches a worker and its reports are dropped.
     attachments?: Pick<RepositoryAttachmentStore, "pending" | "settle">;
     // Absent, a worker fetches every attached repository at its branch tip,
@@ -2297,6 +2277,8 @@ export function createWorkerGateway(
         purpose: "provider" | "repository";
         /** repository only: another repository than the session's own. */
         repository_id?: string | undefined;
+        /** repository only: a push, which the API takes and checks itself. */
+        push?: true | undefined;
       } & ProxyAsks,
     ): Promise<EgressGrant> {
       if (request.purpose === "provider") {
@@ -2385,6 +2367,21 @@ export function createWorkerGateway(
         );
       };
       const other = request.repository_id;
+      if (request.push === true) {
+        const pushed = other ?? result.repository?.id;
+        if (deps.gitPushGrantKey === undefined || pushed == null) {
+          moved("session's repository");
+        }
+        const { sessionId, attemptId } = result;
+        return grant(
+          pushUpstream(
+            deps.gitPushGrantKey,
+            { sessionId, attemptId },
+            pushed,
+            now(),
+          ),
+        );
+      }
       // A session started without a repository reaches only the ones it
       // attached.
       if (result.repository === null) {
